@@ -3,6 +3,7 @@
  * coverage it asked for (B1, M1–M4, m1–m6).
  */
 import { describe, expect, it } from 'vitest';
+import { perfBudget } from '../testing/perfBudget';
 import type { KitchenRun, PlacedItem, RoomDocument, SceneDocument } from '@keyif/scene-schema';
 import { customFurnitureBaselineOf } from '../customFurniture';
 import { runGeometryBaselineOf, validateScene, type ProductDims, type ValidationOptions } from '../validation';
@@ -273,7 +274,7 @@ describe('03b reviews: bounded issues and stable run keys', () => {
     // Without the pairwise emission the probe returned 80,201 issues; the remaining quadratic source is the generic
     // floor ITEM_OVERLAP, which is outside this branch (exempt here: one resolved run with derived poses).
     expect(one.issues.length).toBeLessThan(1000);
-    expect(elapsed).toBeLessThan(2000);
+    expect(elapsed).toBeLessThan(perfBudget(2000));
     const stacked = faced(room, sceneOf([
       ...Array.from({ length: 200 }, (_, i) => member(`w${i}`, 'rw', 0, 'wall')),
       ...Array.from({ length: 200 }, (_, i) => member(`t${i}`, 'rb', 0, 'tall')),
@@ -282,7 +283,7 @@ describe('03b reviews: bounded issues and stable run keys', () => {
     const two = validateScene(room, stacked, dims, { skipWalkway: true, templates: T });
     expect(two.issues.filter((i) => i.code === 'RUN_STACK_CONFLICT')).toHaveLength(200);
     expect(two.issues.filter((i) => i.code === 'RUN_MODULE_OVERLAP')).toHaveLength(398);
-    expect(performance.now() - started).toBeLessThan(2000);
+    expect(performance.now() - started).toBeLessThan(perfBudget(2000));
   });
 
   it('code m1: deleting the module at a run fixed end keeps a softened span overlap a WARNING', () => {

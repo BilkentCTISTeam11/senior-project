@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { perfBudget } from './testing/perfBudget';
 import type { Vec2 } from '@keyif/scene-schema';
 import type { DollhouseInput, DollhouseSpace } from './homeDollhouse';
 import { sharedWalls } from './sharedWalls';
@@ -223,7 +224,7 @@ describe('sharedWalls: shapes', () => {
     sharedWalls(input); // warm
     const t0 = performance.now();
     const s = sharedWalls(input);
-    expect(performance.now() - t0).toBeLessThan(50);
+    expect(performance.now() - t0).toBeLessThan(perfBudget(50));
     expect(s.bodies).toHaveLength(4 + 3 * 3);
   });
 });

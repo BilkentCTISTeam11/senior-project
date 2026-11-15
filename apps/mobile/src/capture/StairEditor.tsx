@@ -2,7 +2,7 @@ import {
   createStairEditorState, homeStairs, homeViewAngle, levelFloorReference, stairEditorDirty, stairEditorDuplicatePair, stairEditorReducer, stairEditorRise, stairEditorSavePayload,
   stairEditorOnlySolidConflicts, stairEditorSolidConflictList,
   stairEditorCanUndo, stairEditorCanUseAutoWall, stairEditorCompliance, stairEditorPlacement, stairEditorReadOnly, stairEditorStepsSum, stairEditorV2View, stairEditorValidation, stairEditorWarnings,
-  nudgeFor, stairFootprintCentre, stairSpaceFloorY, stairEditorHasScan, stairScanFor, stairScanNotes, STAIR_SCAN_RISE_MISMATCH_NOTE,
+  nudgeFor, stairFootprintCentre, stairSpaceFloorY, stairEditorHasScan, stairScanPreview, stairScanEstimatedTread, stairScanNotes, STAIR_SCAN_RISE_MISMATCH_NOTE,
   type HomePlanInput, type HomeStairsInput, type PlanBounds, type StairEditorAction, type StairEditorState, type StairPresetId, type StairWarning,
 } from '@keyif/scene-engine';
 import type { Vec2 } from '@keyif/scene-schema';
@@ -371,10 +371,14 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
   const canAutoWall = !readOnly && stairEditorCanUseAutoWall(state);
   // P3-6l: the lower room's scanned stair boxes suggest a stair; computed for the two rooms only (the style of the draft is kept by the reducer).
   const hasScan = !readOnly && stairEditorHasScan(state, ctx);
-  const scan = useMemo(() => (hasScan ? stairScanFor(ctx, state.lowerSpaceId, state.upperSpaceId) : null), [hasScan, ctx, state.lowerSpaceId, state.upperSpaceId]);
+  // Read with the draft's riser count (the reading keeps it): the button and the notes then say what the press will do.
+  const scanRisers = state.draft.riserCount;
+  const scan = useMemo(() => (hasScan ? stairScanPreview(ctx, state.lowerSpaceId, state.upperSpaceId, scanRisers) : null), [hasScan, ctx, state.lowerSpaceId, state.upperSpaceId, scanRisers]);
   const scanNotes = scan
-    ? stairScanNotes(scan).map((r) => t(`homes.stairs.editor.scan.reason.${r.code}`, { value: r.value, cm: Math.round(Math.abs(r.value ?? 0) * 100), pct: Math.round((r.value ?? 0) * 100) })).join('; ')
+    ? stairScanNotes(scan).filter((r) => r.code !== 'TREAD_ESTIMATED' || !scan.homeParams).map((r) => t(`homes.stairs.editor.scan.reason.${r.code}`, { value: r.value, cm: Math.round(Math.abs(r.value ?? 0) * 100), pct: Math.round((r.value ?? 0) * 100) })).join('; ')
     : '';
+  // The suggestion's tread depth was guessed, not measured (a winder turn in a short hall): its own warning line, and the reason list leaves it out.
+  const scanTread = scan ? stairScanEstimatedTread(scan) : null;
   const autoWall = derived?.railings?.autoWall;
   const hasAutoWall = !!autoWall && (autoWall.left || autoWall.right || autoWall.inner || autoWall.outer);
   // P3-6m: a wall handrail was chosen on a side that stands against no wall: nothing is drawn there.
@@ -661,6 +665,7 @@ export function StairEditor({ home, connectionId, onClose }: { home: HomeDetail;
             {state.scanApplied && scan?.homeParams && <View testID="stair-scan-applied" style={{ gap: spacing[1] }}>
               <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[950], fontWeight: typography.weights.semibold }}>{L('scan.applied')}</Text>
               {scanNotes !== '' && <Text testID="stair-scan-reasons" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{scanNotes}</Text>}
+              {scanTread !== null && <Text testID="stair-scan-tread-estimated" accessibilityRole="alert" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.warningText, fontWeight: typography.weights.medium }}>{L('scan.treadEstimated', { cm: Math.round(scanTread * 100) })}</Text>}
               {scan.riseMismatch !== undefined && scan.riseMismatch >= STAIR_SCAN_RISE_MISMATCH_NOTE && <Text testID="stair-scan-mismatch" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{L('scan.mismatch', { cm: Math.round(scan.riseMismatch * 100) })}</Text>}
             </View>}
           </View>}

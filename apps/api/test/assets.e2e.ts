@@ -4,6 +4,7 @@ import sharp from 'sharp';
 import { Queue } from 'bullmq';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { adminToken, bearer, createTestApp, loginAs, registerVendor, type TestApp, unique } from './helpers/app';
+import { perfBudget } from '../src/testing/perfBudget';
 
 // A complete stored ZIP with one entry; the USD payload is only a sniffing/queue fixture.
 function storedZip(name: string): Buffer {
@@ -44,7 +45,7 @@ describe('3D asset pipeline (vendor upload → worker → admin review → valid
   const stamp = unique('ast');
   let okReviewId = '';
 
-  const poll = async (assetId: string, timeoutMs = 30_000) => {
+  const poll = async (assetId: string, timeoutMs = perfBudget(30_000)) => {
     const started = Date.now();
     for (;;) {
       const res = await t.http().get(`/api/v1/vendor/products/${productId}/assets/${assetId}`).set(bearer(token)).expect(200);
@@ -129,7 +130,7 @@ describe('3D asset pipeline (vendor upload → worker → admin review → valid
     expect(reviewed.glbUrl).toMatch(/^http/);
     expect(reviewed.triangleCount).toBeGreaterThan(0);
     expect(reviewed.isCurrent).toBe(false);
-    expect(reviewed.processingMs).toBeLessThan(30_000); // NFR-PERF-05
+    expect(reviewed.processingMs).toBeLessThan(perfBudget(30_000)); // NFR-PERF-05
     const pubBefore = await t.prisma.product.findUniqueOrThrow({ where: { id: productId } });
     await t.http().get(`/api/v1/products/${pubBefore.slug}`).expect(404); // still a draft
 

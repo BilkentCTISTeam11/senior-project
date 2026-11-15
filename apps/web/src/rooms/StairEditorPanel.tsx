@@ -32,7 +32,8 @@ import {
   stairRoomEligible,
   stairSpaceFloorY,
   stairEditorHasScan,
-  stairScanFor,
+  stairScanPreview,
+  stairScanEstimatedTread,
   stairScanNotes,
   STAIR_SCAN_RISE_MISMATCH_NOTE,
   type StairEditorAction,
@@ -166,10 +167,14 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
   const placement = useMemo(() => stairEditorPlacement(state, home), [state, home]);
   // P3-6l: the lower room's scanned stair boxes suggest a stair; computed for the two rooms only (the reducer keeps the draft's style).
   const hasScan = !stairEditorReadOnly(state) && stairEditorHasScan(state, home);
-  const scan = useMemo(() => (hasScan ? stairScanFor(home, state.lowerSpaceId, state.upperSpaceId) : null), [hasScan, home, state.lowerSpaceId, state.upperSpaceId]);
+  // Read with the draft's riser count (the reading keeps it): the button and the notes then say what the press will do.
+  const scanRisers = state.draft.riserCount;
+  const scan = useMemo(() => (hasScan ? stairScanPreview(home, state.lowerSpaceId, state.upperSpaceId, scanRisers) : null), [hasScan, home, state.lowerSpaceId, state.upperSpaceId, scanRisers]);
   const scanNotes = scan
-    ? stairScanNotes(scan).map((r) => t(`homes.stairs.editor.scan.reason.${r.code}`, { value: r.value, cm: Math.round(Math.abs(r.value ?? 0) * 100), pct: Math.round((r.value ?? 0) * 100) })).join('; ')
+    ? stairScanNotes(scan).filter((r) => r.code !== 'TREAD_ESTIMATED' || !scan.homeParams).map((r) => t(`homes.stairs.editor.scan.reason.${r.code}`, { value: r.value, cm: Math.round(Math.abs(r.value ?? 0) * 100), pct: Math.round((r.value ?? 0) * 100) })).join('; ')
     : '';
+  // The suggestion's tread depth was guessed, not measured (a winder turn in a short hall): its own warning line, and the reason list leaves it out.
+  const scanTread = scan ? stairScanEstimatedTread(scan) : null;
   const duplicate = stairEditorDuplicatePair(state, home);
   const stepsSum = stairEditorStepsSum(state, home);
   const readOnly = stairEditorReadOnly(state);
@@ -749,6 +754,7 @@ export function StairEditorPanel({ home, connectionId, onClose }: {
                 <div data-testid="stair-scan-applied" className="space-y-1 text-sm text-ink-700">
                   <p className="font-semibold text-ink-900">{t('homes.stairs.editor.scan.applied')}</p>
                   {scanNotes !== '' && <p data-testid="stair-scan-reasons">{scanNotes}</p>}
+                  {scanTread !== null && <p data-testid="stair-scan-tread-estimated" role="status" className="font-medium text-warning-700">{t('homes.stairs.editor.scan.treadEstimated', { cm: Math.round(scanTread * 100) })}</p>}
                   {scan.riseMismatch !== undefined && scan.riseMismatch >= STAIR_SCAN_RISE_MISMATCH_NOTE && <p data-testid="stair-scan-mismatch">{t('homes.stairs.editor.scan.mismatch', { cm: Math.round(scan.riseMismatch * 100) })}</p>}
                 </div>
               )}

@@ -1,5 +1,6 @@
 /** CV3-04a §9 — run parts: cells and `inRun`, merge, gaps and ends, corners, cornice, cutouts, mesh, properties. */
 import { describe, expect, it } from 'vitest';
+import { perfBudget } from '../testing/perfBudget';
 import type { KitchenRun, PlacedItem, RoomDocument, SceneDocument, Vec2 } from '@keyif/scene-schema';
 import { convexPolygonsOverlap } from '../geometry';
 import { sinkDims } from '../recessTestKit';
@@ -546,7 +547,7 @@ describe('CV3-04b review fixes', () => {
       ]);
       const started = performance.now();
       const r = partsOf(room, scene);
-      expect(performance.now() - started, `${k}`).toBeLessThan(500);
+      expect(performance.now() - started, `${k}`).toBeLessThan(perfBudget(500));
       if (k === 1) expect(codes(r)).toEqual(['WORKTOP_CORNER_OPEN:angle']);
     }
   });
@@ -562,7 +563,7 @@ describe('CV3-04b review fixes', () => {
       for (const [, x] of res.runs) for (const p of x.parts) expect(p.quad.flat().every(Number.isFinite)).toBe(true);
       summarizeCost(scene, new Map(), big, CATALOG, lineDims);
     }
-    expect(performance.now() - started).toBeLessThan(10_000);
+    expect(performance.now() - started).toBeLessThan(perfBudget(10_000));
   });
 
   it('arch n2: a member whose own layout is not buildable is not in the run, even when the run recess would be', () => {

@@ -14,6 +14,7 @@ import {
   STAIR_SCAN_MIN_TREAD,
   hasStairScanObjects,
   stairScanObjectsOf,
+  stairScanEstimatedTread,
   stairScanNotes,
   STAIR_SCAN_MAX_OBJECTS,
   stairFromScanObjects,
@@ -412,7 +413,7 @@ describe('stairFromScanObjects: rise, confidence, base', () => {
     const OBJECTS = [box(1.1, 1.64, 1.31, 0.55, 0, 0.82, Math.PI), box(0.99, 1.66, 1.28, 1.83, 1.33, 1.14, -HALF_PI), box(1.07, 0.64, 0.74, 2.13, 2.18, 0.79, 0)];
     const base = { ...defaultStairParams('STRAIGHT', 3.2), riserCount: 15 };
 
-    it('is a U with winders around a round well, steeper than 0.20 m (0.15 m, the editor minimum), medium, noted TREAD_REDUCED: offered and fitting the hall', () => {
+    it('is a U with winders around a round well, steeper than 0.20 m (0.15 m, the editor minimum), medium, noted TREAD_ESTIMATED: offered and fitting the hall', () => {
       // Earlier read as an L with winders and a 0.084 m tread (the end boxes' spans taken for the flights): refused. The owner built this stair by hand as a U.
       const r = stairFromScanObjects({ objects: OBJECTS, hallPolygon: HALL, rise: 3.2, base });
       expect(r.params).not.toBeNull();
@@ -425,6 +426,8 @@ describe('stairFromScanObjects: rise, confidence, base', () => {
       expect(r.params!.riserCount).toBe(15);
       expect(r.params!.treadDepth).toBeGreaterThanOrEqual(0.15);
       expect(r.confidence).not.toBe('high');
+      if (r.params!.treadDepth < STAIR_SCAN_MIN_TREAD) expect(codes(r)).toContain('TREAD_ESTIMATED');
+      else expect(stairScanEstimatedTread(r)).toBeNull();
       expect(codes(r)).not.toContain('OUTSIDE_HALL');
       expect(stairFits(r.params!, HALL, 0, 3.2)).toBe(true);
       const s = stairSuggestionForSpace({ x: 0, z: 0, rotationY: 0, elevation: 0, room: { floorPolygon: HALL, stairObjects: OBJECTS } }, 0, 3.2, base)!;
@@ -721,7 +724,13 @@ describe('Evim hall stair boxes (real data)', () => {
     expect(parts.reduce((x, y) => x + y, 0) / parts.length).toBeGreaterThan(0.8);
     expect(polygonIntersectionArea(fp, hallPolygon) / polygonArea(fp)).toBeGreaterThan(0.99);
     expect(r.confidence).not.toBe('high'); // the 0.15 m tread is the editor minimum
-    expect(codes(r)).toContain('TREAD_REDUCED');
+    // The tread was not measured: it is noted as a guess (shown at any confidence), never as a shrink.
+    expect(r.reasons).toContainEqual({ code: 'TREAD_ESTIMATED', value: p.treadDepth });
+    expect(codes(r)).not.toContain('TREAD_REDUCED');
+    expect(stairScanNotes(r).map((x) => x.code)).toContain('TREAD_ESTIMATED');
+    expect(stairScanNotes({ ...r, confidence: 'high' }).map((x) => x.code)).toContain('TREAD_ESTIMATED');
+    expect(stairScanEstimatedTread(r)).toBe(p.treadDepth);
+    expect(stairScanEstimatedTread({ params: null, reasons: r.reasons })).toBeNull();
     expect(codes(r)).not.toContain('OUTSIDE_HALL');
   });
 
