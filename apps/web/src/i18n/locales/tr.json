@@ -5264,7 +5264,8 @@
         "AUTO_photo": "Fotoğrafı ve ölçüsü uyduğu için kendiliğinden yerleştirildi",
         "KITCHEN_RUN": "Mutfak dolabı: taranan kutu olduğu gibi duruyor",
         "AUTO_SIZE": "Ölçüye göre yerleştirildi",
-        "AUTO_SIZE_ambiguous": "Ölçüye göre yerleştirildi · aynı ölçüde başka ürünler de var"
+        "AUTO_SIZE_ambiguous": "Ölçüye göre yerleştirildi · aynı ölçüde başka ürünler de var",
+        "AUTO_SIZE_loose": "Ölçüsü yakın bir ürün yerleştirildi (fark: {{n}} cm)"
       },
       "failed": "Taranan eşyalar eşleştirilemedi. Kutular olduğu gibi duruyor.",
       "refresh": "Yenile",

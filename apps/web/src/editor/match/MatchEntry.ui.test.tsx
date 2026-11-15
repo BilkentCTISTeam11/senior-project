@@ -172,6 +172,18 @@ describe('M9-5 sheet copy', () => {
     expect(sofa.getAttribute('data-row-state')).toBe('open');
   });
 
+  it('a loose size AUTO row says the product is close in size with the difference, and keeps Kutuya dön', () => {
+    const base = entry('sofa', { tier: 'AUTO', reasonCode: 'AUTO_SIZE', reasonTr: 'x', autoBasis: 'size', autoLoose: true });
+    const loose = proposalOf([{ ...base, candidates: base.candidates.map((c, i) => (i === 0 ? { ...c, sizeDeltaCm: { w: 0, d: 7.6, h: -2 } } : c)) }, entry('c1'), proposal.entries[2]!, proposal.entries[3]!, proposal.entries[4]!]);
+    mount({ proposal: loose });
+    open();
+    click(qa('button').find((b) => b.textContent === 'Tümünü yerleştir')!);
+    const sofa = rowOf('sofa')!;
+    expect(sofa.textContent).toContain('Ölçüsü yakın bir ürün yerleştirildi (fark: 8 cm)');
+    click([...sofa.querySelectorAll('button')].find((b) => b.textContent === 'Kutuya dön') as HTMLElement);
+    expect(sofa.getAttribute('data-row-state')).toBe('open');
+  });
+
   it('an AUTO row says how it was placed and can be swapped or returned to its box like any other', () => {
     mount();
     open();
@@ -226,12 +238,15 @@ describe('M9-5 sheet copy', () => {
 });
 
 describe('M9-5 copy helpers', () => {
-  const t = (key: string) => i18n.t(key);
+  const t = (key: string, options?: Record<string, unknown>) => i18n.t(key, options);
   it('worded codes ignore the worker\'s technical text (old runs too); every other code keeps the worker\'s sentence', () => {
     expect(reasonText(t, { reasonCode: 'R1', reasonTr: 'Hangisi? Kanıt yetersiz: davlumbaz mı klima mı?' })).not.toMatch(/Kanıt/);
     expect(reasonText(t, { reasonCode: 'AUTO', reasonTr: 'Otomatik: puan onayladığınız eşiğin üstünde', autoBasis: 'photo' })).toBe('Fotoğrafı ve ölçüsü uyduğu için kendiliğinden yerleştirildi');
     expect(reasonText(t, { reasonCode: 'AUTO_SIZE', reasonTr: 'x', autoBasis: 'size' })).toBe('Ölçüye göre yerleştirildi');
     expect(reasonText(t, { reasonCode: 'AUTO_SIZE', reasonTr: 'x', autoBasis: 'size', autoAmbiguous: true })).toBe('Ölçüye göre yerleştirildi · aynı ölçüde başka ürünler de var');
+    const cand = (w: number, d: number, h: number) => ({ sizeDeltaCm: { w, d, h } });
+    expect(reasonText(t, { reasonCode: 'AUTO_SIZE', reasonTr: 'x', autoBasis: 'size', autoLoose: true, candidates: [cand(-1.2, 8.4, 0)] })).toBe('Ölçüsü yakın bir ürün yerleştirildi (fark: 8 cm)');
+    expect(reasonText(t, { reasonCode: 'AUTO_SIZE', reasonTr: 'x', autoBasis: 'size', autoLoose: true, autoAmbiguous: true, candidates: [cand(0, 0, -12)] })).toBe('Ölçüsü yakın bir ürün yerleştirildi (fark: 12 cm)');
     expect(reasonText(t, { reasonCode: 'MATCH', reasonTr: 'Fotoğraf yok: sadece ölçü ve renk' })).toBe('Fotoğraf yok: sadece ölçü ve renk');
   });
 
@@ -241,6 +256,14 @@ describe('M9-5 copy helpers', () => {
     expect(make('photo')!.entries[0]!.autoBasis).toBe('photo');
     expect(make('guess')!.entries[0]!.autoBasis).toBeUndefined();
     expect(make(7)).not.toBeNull();
+  });
+
+  it('autoLoose is read tolerantly: only true on a size AUTO entry counts', () => {
+    const make = (autoLoose: unknown, autoBasis: unknown = 'size') => parseProposal({ ...proposal, entries: [{ ...proposal.entries[0], autoBasis, autoLoose }] });
+    expect(make(true)!.entries[0]!.autoLoose).toBe(true);
+    expect(make('true')!.entries[0]!.autoLoose).toBeUndefined();
+    expect(make(true, 'photo')!.entries[0]!.autoLoose).toBeUndefined();
+    expect(make(undefined)!.entries[0]!.autoLoose).toBeUndefined();
   });
 
   it('autoAmbiguous is read tolerantly: only true on a size AUTO entry counts, anything else is dropped, never a failed entry', () => {

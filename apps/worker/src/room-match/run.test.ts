@@ -449,4 +449,14 @@ describe('the worker repeats the API\'s flag and consent gate, the follow-up job
     expect(seen?.sizeAuto).toBeUndefined();
     expect(seen?.sizeAutoAmbiguous).toBeUndefined();
   });
+  it('ROOM_MATCH_SIZE_AUTO_MODE=fits reaches the engine as sizeAutoFits, only with sizeAuto', async () => {
+    let seen: MatchInput | undefined;
+    const both = { db: {} as never, runMatch: (async (i: MatchInput) => { seen = i; return ok; }) as never, ctx, log };
+    put(run());
+    await processMatchJob(job(), { ...both, sizeAuto: true, sizeAutoAmbiguous: true, sizeAutoFits: true });
+    expect(seen).toMatchObject({ sizeAuto: true, sizeAutoAmbiguous: true, sizeAutoFits: true });
+    store.runs.clear(); put(run());
+    await processMatchJob(job(), { ...both, sizeAutoFits: true });
+    expect(seen?.sizeAutoFits).toBeUndefined();
+  });
 });

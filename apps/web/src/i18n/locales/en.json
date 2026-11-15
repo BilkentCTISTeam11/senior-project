@@ -5271,7 +5271,8 @@
         "AUTO_photo": "Placed by itself because the photo and the size fit",
         "KITCHEN_RUN": "Kitchen cabinet: the scanned box stays as it is",
         "AUTO_SIZE": "Placed to match the size",
-        "AUTO_SIZE_ambiguous": "Placed to match the size · other products of the same size exist"
+        "AUTO_SIZE_ambiguous": "Placed to match the size · other products of the same size exist",
+        "AUTO_SIZE_loose": "A product of nearly the same size was placed (difference: {{n}} cm)"
       },
       "failed": "The scanned objects could not be matched. The boxes stay as they are.",
       "refresh": "Refresh",

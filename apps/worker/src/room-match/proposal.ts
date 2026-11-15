@@ -7,7 +7,7 @@ import type { SurfaceProposal } from './core/surface.js';
 import { dimsOf } from './core/objects.js';
 import type { PlanGroup } from './core/plan.js';
 import { memberSize, type Candidate } from './core/score.js';
-import { passesSizeAuto, sizeAutoAmbiguous } from './core/size-auto.js';
+import { maxAxisDeltaCm, passesSizeAuto, passesSizeAutoFits, sizeAutoAmbiguous } from './core/size-auto.js';
 
 /**
  * The proposal JSON of a run (spec 3.7), version 1. Ids, scores and room-local numbers only: no photo bytes, no world coordinates, no product
@@ -48,6 +48,8 @@ export interface ProposalEntry {
   autoBasis?: 'photo' | 'size';
   /** Only with `autoBasis: 'size'`: other products of the same size exist (rank 2 within the margin); placed anyway (ROOM_MATCH_SIZE_AUTO_AMBIGUOUS). The UI says so. */
   autoAmbiguous?: true;
+  /** Only with `autoBasis: 'size'` in mode `fits`: an axis is more than 3 cm / 5 % off the scanned box (the nearest-size product was placed). */
+  autoLoose?: true;
   candidates: ProposalCandidate[];
   generic?: { templateId: string };
   /** R1 (hood or air conditioner) and R2 (chandelier or fan). `decision: 'decided'` (R1): the evidence clearly favoured `chosen`, no question is asked; `question`: the user chooses (`default` is null for R1: never a silent default). */
@@ -122,6 +124,8 @@ export interface ProposalInput {
   sizeAuto?: boolean;
   /** ROOM_MATCH_SIZE_AUTO_AMBIGUOUS (with `sizeAuto`): the rank-2 margin is not required; the entry is marked `autoAmbiguous` when it was within it. */
   sizeAutoAmbiguous?: boolean;
+  /** ROOM_MATCH_SIZE_AUTO_MODE=fits: AUTO for every non-approximate entry whose best candidate fits (`passesSizeAutoFits`); marks `autoLoose` beyond the exact bars. */
+  sizeAutoFits?: boolean;
 }
 
 export function buildProposal(input: ProposalInput): MatchProposal {
@@ -202,15 +206,19 @@ export function buildProposal(input: ProposalInput): MatchProposal {
         entry.reasonTr = 'Kendiliğinden yerleştirildi';
       } else if (input.sizeAuto && top && captureKey && entry.kind === 'replace' && entry.tier === 'CHOOSE' && entry.basis === 'size' && !entry.approximate && !entry.mergedInto && !entry.place && !entry.conflict &&
         !isMatchOnlyCaptureKey(captureKey) && !(input.auto && input.auto.thresholds.tAuto[familyOf(captureKey)] !== undefined && input.auto.thresholds.sourceUserIds.includes(input.auto.userId)) &&
-        passesSizeAuto(dimsOf(o), top, entry.candidates[1], g.candidates[0]?.dimsFromGlb === true, input.sizeAutoAmbiguous === true)) {
+        (input.sizeAutoFits ? passesSizeAutoFits(top, g.candidates[0]?.dimsFromGlb === true) : passesSizeAuto(dimsOf(o), top, entry.candidates[1], g.candidates[0]?.dimsFromGlb === true, input.sizeAutoAmbiguous === true))) {
         // An approved PHOTO table for the family takes precedence (the branch above decided it); this is the rule for families nobody calibrated yet.
         entry.tier = 'AUTO';
         entry.autoBasis = 'size';
         entry.reasonCode = 'AUTO_SIZE';
         entry.reasonTr = 'Ölçüye göre yerleştirildi';
-        if (input.sizeAutoAmbiguous && sizeAutoAmbiguous(top, entry.candidates[1])) {
+        if ((input.sizeAutoAmbiguous || input.sizeAutoFits) && sizeAutoAmbiguous(top, entry.candidates[1])) {
           entry.autoAmbiguous = true;
           entry.reasonTr = 'Ölçüye göre yerleştirildi · aynı ölçüde başka ürünler de var';
+        }
+        if (input.sizeAutoFits && !passesSizeAuto(dimsOf(o), top, undefined, false, true)) {
+          entry.autoLoose = true;
+          entry.reasonTr = `Ölçüsü yakın bir ürün yerleştirildi (fark: ${Math.round(maxAxisDeltaCm(top))} cm)`;
         }
       }
       entries.push(entry);
@@ -225,11 +233,11 @@ export function buildProposal(input: ProposalInput): MatchProposal {
 }
 
 export function proposalCounts(p: MatchProposal, extra: Record<string, number> = {}): Record<string, number> {
-  const c: Record<string, number> = { entries: p.entries.length, choose: 0, approximate: 0, generic: 0, keep: 0, auto: 0, autoSize: 0, autoSizeAmbiguous: 0, questions: 0, kitchen: 0, withCandidates: 0 };
+  const c: Record<string, number> = { entries: p.entries.length, choose: 0, approximate: 0, generic: 0, keep: 0, auto: 0, autoSize: 0, autoSizeAmbiguous: 0, autoSizeLoose: 0, questions: 0, kitchen: 0, withCandidates: 0 };
   for (const e of p.entries) {
     if (e.tier === 'CHOOSE') c.choose!++;
     else if (e.tier === 'GENERIC') c.generic!++;
-    else if (e.tier === 'AUTO') { c.auto!++; if (e.autoBasis === 'size') { c.autoSize!++; if (e.autoAmbiguous) c.autoSizeAmbiguous!++; } }
+    else if (e.tier === 'AUTO') { c.auto!++; if (e.autoBasis === 'size') { c.autoSize!++; if (e.autoAmbiguous) c.autoSizeAmbiguous!++; if (e.autoLoose) c.autoSizeLoose!++; } }
     else c.keep!++;
     if (e.approximate) c.approximate!++;
     if (e.kind === 'question') c.questions!++;

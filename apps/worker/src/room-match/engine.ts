@@ -63,6 +63,11 @@ export interface MatchInput {
    * and marked `autoAmbiguous` when rivals of the same size exist. Candidates of equal score are then ordered by colour distance, size error, product id.
    */
   sizeAutoAmbiguous?: boolean;
+  /**
+   * ROOM_MATCH_SIZE_AUTO_MODE=fits (owner decision 2026-11-15, only with `sizeAuto`; implies the ambiguous behaviour): the best candidate is AUTO whenever it fits at scale 1
+   * in its exact class, is not approximate and not GLB-sized - no axis tolerance, no rank-2 margin. An entry more than 3 cm / 5 % off is marked `autoLoose`.
+   */
+  sizeAutoFits?: boolean;
   /** The capture's detection summary, read separately from the room (see `getDetectionSummary`). */
   detection?: DetectionInput;
   /** Crop metadata rows of the room (empty for a SIZE run). Bytes come from `ctx.crops`. */
@@ -218,7 +223,8 @@ export const runMatch: RunMatch = async (input, ctx) => {
     return appearanceSims({ siglip2: gal }, memberIds.flatMap((m) => (vecOf(m) ? [{ siglip2: vecOf(m)! }] : [])));
   };
 
-  const sizeAutoAmbiguous = input.sizeAuto === true && input.sizeAutoAmbiguous === true;
+  const sizeAutoFits = input.sizeAuto === true && input.sizeAutoFits === true;
+  const sizeAutoAmbiguous = sizeAutoFits || (input.sizeAuto === true && input.sizeAutoAmbiguous === true);
   const plan = await buildPlan(matchObjects, {
     products: catalogue.products, childrenOf: catalogue.childrenOf, productColours: catalogue.colours, objVecs, appearance,
     rankBy: MATCH_PARAMS.rankBy, top: limits.maxCandidates, missingVector: 'size-only', yieldFn, ...(sizeAutoAmbiguous ? { tieColour: true } : {}),
@@ -230,6 +236,7 @@ export const runMatch: RunMatch = async (input, ctx) => {
     ...(input.auto ? { auto: { thresholds: input.auto.thresholds, userId: input.run.userId, matcherVersion: input.run.matcherVersion } } : {}),
     ...(input.sizeAuto ? { sizeAuto: true } : {}),
     ...(sizeAutoAmbiguous ? { sizeAutoAmbiguous: true } : {}),
+    ...(sizeAutoFits ? { sizeAutoFits: true } : {}),
   });
   // P2: doors and windows (finish suggestion, products within 5 cm, glass question). The room is only read.
   let openingStats = { openings: 0, openingsWithCandidates: 0, openingsFinish: 0, openingsSkipped: 0 };
@@ -271,7 +278,7 @@ export const runMatch: RunMatch = async (input, ctx) => {
     productsBoundsMismatch: catalogue.boundsMismatch, photoObjects: photo?.objectsWithVectors ?? 0, photoCrops: photo?.cropsEmbedded ?? 0, photoCropsFailed: photo?.cropsFailed ?? 0, conflicts: conflicts.length, r1Decided: conflicts.filter((c) => c.rule === 'R1' && c.decision === 'decided').length, demoted: demoted.length, productsWithColour: catalogue.colours.size,
   });
   const result: MatchResult = {
-    kind: 'proposal', proposal, counts, params: { ...MATCH_PARAMS, ...(input.auto ? { tAuto: input.auto.thresholds.tAuto, autoConfigId: input.auto.configId } : {}), ...(input.sizeAuto ? { sizeAuto: { ...SIZE_AUTO_PARAMS, ...(sizeAutoAmbiguous ? { ambiguous: true } : {}) } } : {}), partialReasons }, catalogueVersion: catalogue.version, ...(partialReasons.length ? { partial: true } : {}),
+    kind: 'proposal', proposal, counts, params: { ...MATCH_PARAMS, ...(input.auto ? { tAuto: input.auto.thresholds.tAuto, autoConfigId: input.auto.configId } : {}), ...(input.sizeAuto ? { sizeAuto: { ...SIZE_AUTO_PARAMS, ...(sizeAutoAmbiguous ? { ambiguous: true } : {}), ...(sizeAutoFits ? { fits: true } : {}) } } : {}), partialReasons }, catalogueVersion: catalogue.version, ...(partialReasons.length ? { partial: true } : {}),
   };
   return result;
 };

@@ -46,6 +46,8 @@ export interface MatchEntry {
   autoBasis?: 'size' | 'photo';
   /** Only on a size-basis AUTO entry: other products of the same size exist (ROOM_MATCH_SIZE_AUTO_AMBIGUOUS). Absent for anything but `true`. */
   autoAmbiguous?: true;
+  /** Only on a size-basis AUTO entry: the placed product is more than 3 cm / 5 % off the scanned box (mode `fits`). Absent for anything but `true`. */
+  autoLoose?: true;
 }
 
 /** M9-4 P2: the proposal for one door or window of the room (additive `openings[]` of proposal v1). */
@@ -227,6 +229,7 @@ function parseEntry(v: unknown): MatchEntry | null {
     reasonTr: typeof v.reasonTr === 'string' ? v.reasonTr.slice(0, 200) : '',
     ...(v.autoBasis === 'size' || v.autoBasis === 'photo' ? { autoBasis: v.autoBasis } : {}),
     ...(v.autoAmbiguous === true && v.autoBasis === 'size' ? { autoAmbiguous: true as const } : {}),
+    ...(v.autoLoose === true && v.autoBasis === 'size' ? { autoLoose: true as const } : {}),
   };
 }
 

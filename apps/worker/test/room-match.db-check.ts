@@ -594,10 +594,10 @@ describe('S6 and the size AUTO against the real catalogue (the real engine, as t
   }
   afterAll(async () => { await pool.query('DELETE FROM products WHERE id = ANY($1::text[])', [made]); });
 
-  async function runRoom(objects: unknown[], sizeAuto: boolean, ambiguous = false) {
+  async function runRoom(objects: unknown[], sizeAuto: boolean, ambiguous = false, fits = false) {
     const roomId = await newRoom({ doc: roomDoc(objects) });
     const run = await ensureRun(matcher, await key(roomId));
-    const outcome = await processMatchJob({ type: 'match-room', roomId, pass: 'SIZE', runId: run.id }, { ...deps(runMatch), ...(sizeAuto ? { sizeAuto: true, ...(ambiguous ? { sizeAutoAmbiguous: true } : {}) } : {}) });
+    const outcome = await processMatchJob({ type: 'match-room', roomId, pass: 'SIZE', runId: run.id }, { ...deps(runMatch), ...(sizeAuto ? { sizeAuto: true, ...(ambiguous ? { sizeAutoAmbiguous: true } : {}), ...(fits ? { sizeAutoFits: true } : {}) } : {}) });
     const row = (await pool.query('SELECT status, proposal, counts, params FROM room_match_runs WHERE id = $1', [run.id])).rows[0];
     return { outcome, row, roomId };
   }
@@ -627,6 +627,18 @@ describe('S6 and the size AUTO against the real catalogue (the real engine, as t
     expect(entry.candidates.slice(0, 2).map((c: { productId: string }) => c.productId)).toEqual([...ids].sort()); // equal score and size error: the lower product id first (the third candidate is a seeded, near-size chair)
     expect(amb.row.params.sizeAuto).toMatchObject({ ambiguous: true });
     expect(amb.row.counts).toMatchObject({ auto: 1, autoSize: 1, autoSizeAmbiguous: 1 });
+  });
+  it('ROOM_MATCH_SIZE_AUTO_MODE=fits: a unique-size product 8 cm wider than the scanned chair is AUTO + autoLoose in the stored proposal (counts, params); the exact modes leave it CHOOSE', async () => {
+    const w = 0.901, h = 1.907, d = 0.897; // far from any seeded chair and from the other tests' products
+    const id = await product('sandalye', [w + 0.08, h, d], [w + 0.08, h, d]);
+    const exact = await runRoom([scanned('chair-3', 'seating.chair', w, h, d)], true, true);
+    expect(exact.row.proposal.entries.find((e: { capturedId: string }) => e.capturedId === 'chair-3').tier).toBe('CHOOSE');
+    const fit = await runRoom([scanned('chair-3', 'seating.chair', w, h, d)], true, true, true);
+    const entry = fit.row.proposal.entries.find((e: { capturedId: string }) => e.capturedId === 'chair-3');
+    expect(entry).toMatchObject({ tier: 'AUTO', autoBasis: 'size', autoLoose: true, reasonCode: 'AUTO_SIZE' });
+    expect(entry.candidates[0]).toMatchObject({ productId: id, fits: true });
+    expect(fit.row.params.sizeAuto).toMatchObject({ fits: true, ambiguous: true });
+    expect(fit.row.counts).toMatchObject({ autoSizeLoose: 1 });
   });
   it('S6: a sofa whose declared size (2.28 m) disagrees with its validated GLB (1.9 m) is read with the GLB bounds, counted, and no longer silently absent', async () => {
     const id = await product('kanepe', [2.281, 0.831, 0.971], [1.901, 0.831, 0.971]);

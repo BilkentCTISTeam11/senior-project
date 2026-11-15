@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FORBIDDEN_MATCHER_ENV, loadMatcherConfig, matcherEnvProblems } from './config.js';
+import { FORBIDDEN_MATCHER_ENV, loadMatcherConfig, matcherEnvProblems, sizeAutoFlags, sizeAutoModeOf } from './config.js';
 
 const base = { DATABASE_URL: 'postgresql://matcher@db/keyif' };
 const s3 = { S3_ENDPOINT: 'https://r2.example', S3_PRIVATE_BUCKET: 'renoda-private', S3_MATCHER_ACCESS_KEY_ID: 'id', S3_MATCHER_SECRET_ACCESS_KEY: 'secret' };
@@ -15,6 +15,22 @@ describe('matcher environment (M9-4 §3.1)', () => {
     expect(loadMatcherConfig(base).ROOM_MATCH_SIZE_AUTO_AMBIGUOUS).toBe(false);
     expect(loadMatcherConfig({ ...base, ROOM_MATCH_SIZE_AUTO_AMBIGUOUS: 'true' }).ROOM_MATCH_SIZE_AUTO_AMBIGUOUS).toBe(true);
     expect(loadMatcherConfig({ ...base, ROOM_MATCH_SIZE_AUTO_AMBIGUOUS: '0' }).ROOM_MATCH_SIZE_AUTO_AMBIGUOUS).toBe(false);
+  });
+  it('ROOM_MATCH_SIZE_AUTO_MODE: the two older booleans are aliases while it is unset, it wins when set, a bad value is refused', () => {
+    const mode = (env: Record<string, string>) => sizeAutoModeOf(loadMatcherConfig({ ...base, ...env }));
+    expect(mode({})).toBe('off');
+    expect(mode({ ROOM_MATCH_SIZE_AUTO: 'true' })).toBe('exact');
+    expect(mode({ ROOM_MATCH_SIZE_AUTO: 'true', ROOM_MATCH_SIZE_AUTO_AMBIGUOUS: 'true' })).toBe('exact-ambiguous');
+    expect(mode({ ROOM_MATCH_SIZE_AUTO_AMBIGUOUS: 'true' })).toBe('off'); // the flag alone does nothing
+    expect(mode({ ROOM_MATCH_SIZE_AUTO_MODE: 'fits' })).toBe('fits');
+    expect(mode({ ROOM_MATCH_SIZE_AUTO_MODE: 'fits', ROOM_MATCH_SIZE_AUTO: 'true' })).toBe('fits');
+    expect(mode({ ROOM_MATCH_SIZE_AUTO_MODE: 'off', ROOM_MATCH_SIZE_AUTO: 'true' })).toBe('off');
+    expect(mode({ ROOM_MATCH_SIZE_AUTO_MODE: ' ', ROOM_MATCH_SIZE_AUTO: 'true' })).toBe('exact'); // blank = unset (compose passes empty strings)
+    expect(() => loadMatcherConfig({ ...base, ROOM_MATCH_SIZE_AUTO_MODE: 'everything' })).toThrow(/ROOM_MATCH_SIZE_AUTO_MODE/);
+    expect(sizeAutoFlags('off')).toEqual({ sizeAuto: false, sizeAutoAmbiguous: false, sizeAutoFits: false });
+    expect(sizeAutoFlags('exact')).toEqual({ sizeAuto: true, sizeAutoAmbiguous: false, sizeAutoFits: false });
+    expect(sizeAutoFlags('exact-ambiguous')).toEqual({ sizeAuto: true, sizeAutoAmbiguous: true, sizeAutoFits: false });
+    expect(sizeAutoFlags('fits')).toEqual({ sizeAuto: true, sizeAutoAmbiguous: true, sizeAutoFits: true });
   });
   it('treats blank bucket settings as unset (compose passes empty strings)', () => {
     expect(loadMatcherConfig({ ...base, S3_PRIVATE_BUCKET: ' ', S3_MATCHER_ACCESS_KEY_ID: '', S3_ENDPOINT: '' }).S3_PRIVATE_BUCKET).toBeUndefined();

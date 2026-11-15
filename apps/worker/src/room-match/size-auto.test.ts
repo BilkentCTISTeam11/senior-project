@@ -236,4 +236,48 @@ describe('size-based AUTO through the engine (ROOM_MATCH_SIZE_AUTO)', () => {
       expect(noColour.p.entries[0]!.candidates.map((c) => c.productId)).toEqual(['m', 'z']);
     });
   });
+  describe('ROOM_MATCH_SIZE_AUTO_MODE=fits (owner decision 2026-11-15, second)', () => {
+    const fits = { sizeAuto: true, sizeAutoAmbiguous: true, sizeAutoFits: true } as const;
+    it('a product 8 cm bigger that still fits is AUTO, autoLoose, with the difference in the reason, params and counts; an exact one is AUTO without autoLoose', async () => {
+      const loose = await run([chair], [prod('p', 'sandalye', 0.58, 0.9, 0.5)], fits);
+      expect(loose.p.entries[0]).toMatchObject({ tier: 'AUTO', autoBasis: 'size', autoLoose: true, reasonCode: 'AUTO_SIZE', basis: 'size' });
+      expect(loose.p.entries[0]!.reasonTr).toBe('Ölçüsü yakın bir ürün yerleştirildi (fark: 8 cm)');
+      expect(loose.p.entries[0]!.candidates[0]!.fits).toBe(true);
+      expect(loose.res.kind === 'proposal' && loose.res.params).toMatchObject({ sizeAuto: { fits: true, ambiguous: true } });
+      expect(loose.res.kind === 'proposal' && loose.res.counts).toMatchObject({ autoSize: 1, autoSizeLoose: 1, autoSizeAmbiguous: 0 });
+      const exact = await run([chair], [prod('p', 'sandalye', 0.5, 0.9, 0.5)], fits);
+      expect(exact.p.entries[0]).toMatchObject({ tier: 'AUTO', autoBasis: 'size', reasonTr: 'Ölçüye göre yerleştirildi' });
+      expect(exact.p.entries[0]!.autoLoose).toBeUndefined();
+    });
+    it('exact (3 cm, 5 %) mode still leaves the same 8 cm product as CHOOSE: the old modes are unchanged', async () => {
+      expect((await run([chair], [prod('p', 'sandalye', 0.58, 0.9, 0.5)], { sizeAuto: true, sizeAutoAmbiguous: true })).p.entries[0]!.tier).toBe('CHOOSE');
+    });
+    it('no rank-2 margin: twins are AUTO and autoAmbiguous; the order is colour, size error, id', async () => {
+      const { p } = await run([chair], [prod('b', 'sandalye', 0.5, 0.9, 0.5), prod('a', 'sandalye', 0.5, 0.9, 0.5)], fits);
+      expect(p.entries[0]).toMatchObject({ tier: 'AUTO', autoAmbiguous: true });
+      expect(p.entries[0]!.candidates.map((c) => c.productId)).toEqual(['a', 'b']);
+    });
+    it('never AUTO: approximate (does not fit), GLB-sized, sibling class, match-only, merged curtain run, R1 conflict, no candidate', async () => {
+      expect((await run([chair], [prod('big', 'sandalye', 0.62, 0.9, 0.62)], fits)).p.entries[0]).toMatchObject({ tier: 'CHOOSE', approximate: true });
+      expect((await run([chair], [prod('p', 'sandalye', 0.5, 0.9, 0.5, { dimsFromGlb: true })], fits)).p.entries[0]!.tier).toBe('CHOOSE');
+      expect((await run([obj('a1', 'seating.armchair', 0.8, 0.9, 0.8)], [prod('s', 'armut-koltuk', 0.8, 0.9, 0.8)], fits)).p.entries[0]!.tier).not.toBe('AUTO');
+      expect((await run([obj('d1', 'decor.plant', 0.4, 1.0, 0.4)], [prod('v', 'bitki', 0.4, 1.0, 0.4)], fits)).p.entries[0]!.tier).toBe('CHOOSE');
+      expect((await run([chair], [], fits)).p.entries[0]!.tier).not.toBe('AUTO');
+      const curtain = (id: string, x: number) => obj(id, 'textiles.curtain', 1, 2.4, 0.1, { position: { x, y: 1.2, z: 0.1 } });
+      const merged = (await run([curtain('k1', 1), curtain('k2', 2)], [prod('cur', 'perde', 2, 2.4, 0.1, { anchor: 'WALL' })], fits)).p.entries.filter((e) => e.mergedInto || e.place);
+      expect(merged.length).toBeGreaterThan(0);
+      expect(merged.every((e) => e.tier !== 'AUTO')).toBe(true);
+      const hood = obj('hood', 'appliances.range_hood', 0.98, 0.52, 0.2, { source: 'DETECTOR', position: { x: 5.5, y: 2.1, z: 4 } });
+      const ac = obj('ac', 'climate.air_conditioner', 0.9, 0.3, 0.2, { source: 'DETECTOR', position: { x: 5.4, y: 2.2, z: 4 } });
+      const cat = [prod('hood-p', 'davlumbaz', 0.98, 0.52, 0.2), prod('klima-p', 'klima', 0.9, 0.3, 0.2)];
+      expect((await run([hood, ac], cat, fits)).p.entries.every((e) => e.tier !== 'AUTO')).toBe(true);
+      expect((await run([hood], cat, fits)).p.entries.find((e) => e.capturedId === 'hood')).toMatchObject({ kind: 'question', tier: 'KEEP' });
+    });
+    it('a group of identical chairs: the same loose product for every member', async () => {
+      const four = [1, 2, 3, 4].map((i) => obj(`c${i}`, 'seating.chair', 0.5, 0.9, 0.5));
+      const { p, res } = await run(four, [prod('a', 'sandalye', 0.56, 0.9, 0.5)], fits);
+      expect(p.entries.every((e) => e.tier === 'AUTO' && e.autoLoose === true && e.candidates[0]!.productId === 'a')).toBe(true);
+      expect(res.kind === 'proposal' && res.counts).toMatchObject({ autoSize: 4, autoSizeLoose: 4 });
+    });
+  });
 });
