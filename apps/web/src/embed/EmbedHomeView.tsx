@@ -231,6 +231,7 @@ function EmbeddedHome({ id }: { id: string | undefined }) {
                 onStateChange={setStageState}
                 viewAngle={viewAngle}
                 contents={overviewContents}
+                lowDetail
                 onDesign={(spaceId) => roomPicked(spaceId, 'design')}
                 onMenu={(spaceId) => roomPicked(spaceId, 'menu')}
               />

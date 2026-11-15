@@ -1,6 +1,6 @@
 import { emptyScene, SceneDocumentSchema } from '@keyif/scene-schema';
 import { describe, expect, it } from 'vitest';
-import { designHasContent, mergeRefusalException, planMergeConnections, type MergeConnectionRow } from './merge.rules';
+import { designHasContent, MERGE_CAPS, mergeRefusalException, mergeTooLarge, openingIdMapWithMovedStructureOpenings, planMergeConnections, type MergeConnectionRow } from './merge.rules';
 
 const A = 'space-a';
 const B = 'space-b';
@@ -156,5 +156,48 @@ describe('mergeRefusalException', () => {
     expect(e.getStatus()).toBe(409);
     expect(body(e)).toMatchObject({ code: 'ROOM_HAS_DESIGN', details: { roomId: 'r1', name: 'Stairs', count: 2 } });
     expect(body(e).message).toContain('Stairs');
+  });
+});
+
+describe('openingIdMapWithMovedStructureOpenings (review 2 item 5)', () => {
+  const so = (id: string) => ({ id, structureId: 's', type: 'DOOR' as const, width: 0.8, height: 2, sillHeight: 0, offset: 0.5, swing: 'NONE' as const });
+  it('adds an identity entry for each B interior-wall opening that is in the merged document and was not A\'s, so its connection is not marked stale', () => {
+    const base = new Map([['b-door', 'new-door']]);
+    const out = openingIdMapWithMovedStructureOpenings(base, { structureOpenings: [so('so1'), so('so-dropped'), so('so-clash')] }, { structureOpenings: [so('so-clash')] }, { structureOpenings: [so('so-clash'), so('so1')] });
+    expect([...out.entries()]).toEqual([['b-door', 'new-door'], ['so1', 'so1']]);
+    expect([...base.entries()]).toEqual([['b-door', 'new-door']]);
+  });
+  it('a connection through such an opening is re-pointed with its opening kept, not cleared', () => {
+    const r = row({ spaceAId: B, spaceBId: X, openingAId: 'so1', openingBId: 'x-door' });
+    const idMap = openingIdMapWithMovedStructureOpenings(map(), { structureOpenings: [so('so1')] }, {}, { structureOpenings: [so('so1')] });
+    const plan = planMergeConnections([r], A, B, idMap);
+    expect(plan.updates).toEqual([{ id: r.id, data: { spaceAId: A, openingAId: 'so1' } }]);
+    expect(plan).toMatchObject({ stale: 0, repointed: 1 });
+  });
+  it('without it (the old behaviour) the same row is stale: only a DROPPED opening may be', () => {
+    const r = row({ spaceAId: B, spaceBId: X, openingAId: 'so-dropped', openingBId: 'x-door' });
+    const idMap = openingIdMapWithMovedStructureOpenings(map(), { structureOpenings: [so('so-dropped')] }, {}, {});
+    expect(planMergeConnections([r], A, B, idMap)).toMatchObject({ stale: 1 });
+  });
+});
+
+describe('mergeTooLarge (review 2 A4)', () => {
+  const list = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `o${i}` }));
+  const doc = (o: { openings?: number; structureOpenings?: number; structures?: number; objects?: number }) =>
+    ({ openings: list(o.openings ?? 0), structureOpenings: list(o.structureOpenings ?? 0), structures: list(o.structures ?? 0), capturedObjects: list(o.objects ?? 0) }) as never;
+  it('the caps are the DTOs\': 20 openings, 20 interior-wall openings, 20 interior walls, 150 captured objects', () => {
+    expect(MERGE_CAPS).toEqual({ openings: 20, structureOpenings: 20, structures: 20, capturedObjects: 150 });
+  });
+  it('is null at the caps and when nothing grew past them', () => {
+    expect(mergeTooLarge(doc({ openings: 19 }), doc({ openings: 20, structureOpenings: 20, structures: 20, objects: 150 }))).toBeNull();
+    // a legacy room that is over a cap already is not refused for a list the merge did not grow
+    expect(mergeTooLarge(doc({ openings: 25 }), doc({ openings: 25, objects: 3 }))).toBeNull();
+  });
+  it('refuses a list that grew past its cap and names every count and cap', () => {
+    expect(mergeTooLarge(doc({ openings: 20 }), doc({ openings: 21, structureOpenings: 2 }))).toEqual({
+      openings: 21, structureOpenings: 2, structures: 0, objects: 0, maxOpenings: 20, maxStructureOpenings: 20, maxStructures: 20, maxObjects: 150, over: ['openings'],
+    });
+    expect(mergeTooLarge(doc({ objects: 149 }), doc({ objects: 151 }))).toMatchObject({ over: ['objects'], objects: 151 });
+    expect(mergeTooLarge(doc({ structureOpenings: 19 }), doc({ structureOpenings: 21, structures: 21 }))).toMatchObject({ over: ['structureOpenings', 'structures'] });
   });
 });

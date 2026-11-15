@@ -1,5 +1,5 @@
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { Alert } from '../components/ui/Alert';
@@ -11,32 +11,42 @@ import {
   LEVEL_KINDS, levelHasUnits, useAddLevel, useDeleteLevel, useOrderLevels, usePatchLevel,
   type BuildingLevel, type BuildingLevelKind,
 } from './buildings.api';
+import { parseNumber } from './parseNumber';
 
-/** Parses a typed decimal ("2,8" or "2.8"); null when it is not a finite number. */
-export const parseNumber = (raw: string): number | null => {
-  const text = raw.trim().replace(',', '.');
-  if (!/^[+-]?(\d+\.?\d*|\.\d+)$/.test(text)) return null; // plain decimals only: no 1e3, 0x10, Infinity
-  const n = Number(text);
-  return Number.isFinite(n) ? n : null;
-};
+export { parseNumber };
 
-function LevelRow({ buildingId, level, first, last, onMove, onError }: {
+function LevelRow({ buildingId, level, first, last, moveDisabled, onMove, onError, onOk }: {
   buildingId: string;
   level: BuildingLevel;
   first: boolean;
   last: boolean;
+  /** A reorder PUT (and the refetch after it) is out: no move may start from the current order. */
+  moveDisabled: boolean;
   onMove: (dir: -1 | 1) => void;
   onError: (error: unknown) => void;
+  /** A write of this row succeeded: an earlier error no longer describes the page. */
+  onOk: () => void;
 }) {
   const { t } = useTranslation();
   const patch = usePatchLevel(buildingId);
   const remove = useDeleteLevel(buildingId);
+  const removing = useRef(false); // set synchronously: a second click can arrive before the pending state has rendered
   const [name, setName] = useState(level.name);
   const [kind, setKind] = useState<BuildingLevelKind>(level.kind);
   const [elevation, setElevation] = useState(String(level.elevation));
+  const [confirming, setConfirming] = useState(false);
   const elevationValue = parseNumber(elevation);
   const dirty = name.trim() !== level.name || kind !== level.kind || elevationValue !== level.elevation;
   const valid = name.trim().length > 0 && elevationValue !== null;
+  const confirmDelete = () => {
+    if (removing.current) return;
+    removing.current = true;
+    remove.mutate(level.id, {
+      onSuccess: onOk,
+      onError: (e) => { setConfirming(false); onError(e); },
+      onSettled: () => { removing.current = false; },
+    });
+  };
   return (
     <li className="rounded-xl border border-ink-200 bg-white p-3" data-testid={`level-${level.id}`}>
       <div className="grid gap-2 sm:grid-cols-[1fr_10rem_7rem]">
@@ -48,20 +58,32 @@ function LevelRow({ buildingId, level, first, last, onMove, onError }: {
       </div>
       <div className="mt-2 flex flex-wrap gap-2">
         <Button size="sm" disabled={!dirty || !valid} loading={patch.isPending}
-          onClick={() => patch.mutate({ levelId: level.id, body: { name: name.trim(), kind, elevation: elevationValue! } }, { onError })}>
+          onClick={() => patch.mutate({ levelId: level.id, body: { name: name.trim(), kind, elevation: elevationValue! } }, { onSuccess: onOk, onError })}>
           {t('common.save')}
         </Button>
-        <Button size="sm" variant="secondary" disabled={first} aria-label={t('buildings.levels.moveUp', { name: level.name })} onClick={() => onMove(-1)}>
+        <Button size="sm" variant="secondary" disabled={first || moveDisabled} aria-label={t('buildings.levels.moveUp', { name: level.name })} onClick={() => onMove(-1)}>
           <ArrowUp className="size-4" aria-hidden />
         </Button>
-        <Button size="sm" variant="secondary" disabled={last} aria-label={t('buildings.levels.moveDown', { name: level.name })} onClick={() => onMove(1)}>
+        <Button size="sm" variant="secondary" disabled={last || moveDisabled} aria-label={t('buildings.levels.moveDown', { name: level.name })} onClick={() => onMove(1)}>
           <ArrowDown className="size-4" aria-hidden />
         </Button>
-        <Button size="sm" variant="ghost" loading={remove.isPending} aria-label={t('buildings.levels.delete', { name: level.name })}
-          onClick={() => remove.mutate(level.id, { onError })}>
-          <Trash2 className="size-4" aria-hidden />
-        </Button>
+        {!confirming && (
+          <Button size="sm" variant="ghost" aria-label={t('buildings.levels.delete', { name: level.name })} onClick={() => setConfirming(true)}>
+            <Trash2 className="size-4" aria-hidden />
+          </Button>
+        )}
       </div>
+      {confirming && (
+        <div className="mt-2 rounded-xl border border-danger-600/30 bg-danger-600/10 px-4 py-3 text-sm text-danger-600" data-testid={`level-confirm-${level.id}`}>
+          <p>{t('buildings.levels.deleteConfirm', { name: level.name })}</p>
+          <div className="mt-2 flex gap-2">
+            <Button size="sm" variant="danger" loading={remove.isPending} aria-label={t('buildings.levels.deleteYesNamed', { name: level.name })} onClick={confirmDelete}>
+              {t('buildings.levels.deleteYes')}
+            </Button>
+            <Button size="sm" variant="secondary" disabled={remove.isPending} onClick={() => setConfirming(false)}>{t('common.cancel')}</Button>
+          </div>
+        </div>
+      )}
     </li>
   );
 }
@@ -78,13 +100,18 @@ export function LevelsEditor({ buildingId, levels }: { buildingId: string; level
   const sorted = [...levels].sort((a, b) => a.sortOrder - b.sortOrder);
   const elevationValue = parseNumber(elevation);
 
+  const moving = useRef(false); // set synchronously: a second click can arrive before the pending state has rendered
+  // The next order is always computed from `sorted`, i.e. the latest order the server has confirmed: the mutation stays pending until
+  // its PUT answer is in the cache and the refetch after it has finished, and the buttons are disabled for that whole time.
   const move = (index: number, dir: -1 | 1) => {
+    if (order.isPending || moving.current) return;
     const ids = sorted.map((l) => l.id);
     const other = index + dir;
     if (other < 0 || other >= ids.length) return;
     [ids[index], ids[other]] = [ids[other]!, ids[index]!];
     setError(undefined);
-    order.mutate(ids, { onError: setError });
+    moving.current = true;
+    order.mutate(ids, { onError: setError, onSettled: () => { moving.current = false; } });
   };
   const blocking = levelHasUnits(error);
 
@@ -109,7 +136,8 @@ export function LevelsEditor({ buildingId, levels }: { buildingId: string; level
       <ul className="space-y-2">
         {sorted.map((level, i) => (
           <LevelRow key={`${level.id}:${level.name}:${level.kind}:${level.elevation}`} buildingId={buildingId} level={level}
-            first={i === 0} last={i === sorted.length - 1} onMove={(dir) => move(i, dir)} onError={setError} />
+            first={i === 0} last={i === sorted.length - 1} moveDisabled={order.isPending} onMove={(dir) => move(i, dir)} onError={setError}
+            onOk={() => setError(undefined)} />
         ))}
       </ul>
       <form
@@ -118,7 +146,7 @@ export function LevelsEditor({ buildingId, levels }: { buildingId: string; level
           e.preventDefault();
           if (!name.trim() || elevationValue === null) return;
           setError(undefined);
-          add.mutate({ name: name.trim(), kind, elevation: elevationValue }, { onSuccess: () => setName(''), onError: setError });
+          add.mutate({ name: name.trim(), kind, elevation: elevationValue }, { onSuccess: () => { setName(''); setError(undefined); }, onError: setError });
         }}
       >
         <Field label={t('buildings.levels.newName')} value={name} maxLength={80} onChange={(e) => setName(e.target.value)} />

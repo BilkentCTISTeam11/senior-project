@@ -37,6 +37,7 @@ import {
   type HomeDetail,
 } from '../capture/homeCapture.api';
 import { toast } from '../ui';
+import { forgetBlockLink, rememberBlockLink, useBlockLinkStore } from './blockLinkStore';
 import {
   blockMarks,
   blockPayload,
@@ -151,7 +152,6 @@ interface DragSession {
   moved: boolean;
   timer: ReturnType<typeof setTimeout> | null;
 }
-interface PendingLink { homeId: string; body: AddDoorBody; reason: 'inUse' | 'unknown' | 'changed' | 'gone' | 'other' }
 type DoorPick = Partial<BlockDoorPick>;
 type PickWithKind = BlockDoorPick & { kind: DoorKind };
 
@@ -175,7 +175,8 @@ export function useBlockPlacement(home: HomeDetail | undefined, viewAngle: numbe
   const [pick, setPick, pickRef] = useStateRef<DoorPick>({});
   const [doorResult, setDoorResult] = useState<{ snap: BlockDoorSnapResult; pick: BlockDoorPick } | null>(null);
   const [pair, setPair, pairRef] = useStateRef<PickWithKind | null>(null);
-  const [pendingLink, setPendingLink] = useState<PendingLink | null>(null);
+  // Review 2 minor 8: held outside the hook (the link call outlives the screen), per home.
+  const pendingLink = useBlockLinkStore((state) => (home ? state.links[home.id] ?? null : null));
   const [linkBusy, setLinkBusy] = useState(false);
 
   const draft = history.present;
@@ -359,8 +360,10 @@ export function useBlockPlacement(home: HomeDetail | undefined, viewAngle: numbe
     const next = { ...pickRef.current, ...patch };
     setPick(next);
     setDoorResult(null);
+    // A new pick invalidates the earlier pair: only a snap that succeeds now makes a (new) pair, so a failed or incomplete pick cannot leave the old pair to be linked.
+    setPair(null);
     runSnap(next);
-  }, [pickRef, runSnap, setPick]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [pickRef, runSnap, setPair, setPick]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const clearPick = useCallback(() => {
     setPair(null);
@@ -368,10 +371,8 @@ export function useBlockPlacement(home: HomeDetail | undefined, viewAngle: numbe
     setDoorResult(null);
   }, [setPair, setPick]);
 
-  const toggleDoor = useCallback(() => {
-    if (doorOpen) clearPick();
-    setDoorOpen(!doorOpen);
-  }, [clearPick, doorOpen]);
+  // Closing the picker only hides it: the pair a snap made stays (the link is created on save and the note says so); "Kapıyı değiştir" (`clearPick`) drops it.
+  const toggleDoor = useCallback(() => setDoorOpen(!doorOpen), [doorOpen]);
 
   // ── cancel and save ──
   const onCancel = useCallback(() => {
@@ -386,16 +387,16 @@ export function useBlockPlacement(home: HomeDetail | undefined, viewAngle: numbe
   const link = useCallback(async (homeId: string, body: AddDoorBody): Promise<boolean> => {
     try {
       await addDoorConnection(homeId, body);
-      setPendingLink(null);
+      forgetBlockLink(homeId);
       return true;
     } catch (error) {
       const { baseUpdatedAt: _stale, ...retry } = body;
-      setPendingLink({ homeId, body: retry, reason: doorLinkError(error) });
+      rememberBlockLink({ homeId, body: retry, reason: doorLinkError(error) });
       return false;
     }
   }, []);
 
-  const handleChanged = useCallback(async (b: HomeDetail, key: string, draftNow: PlacementDraft, block: BlockPose | null, ms: readonly BlockMember[]) => {
+  const handleChanged = useCallback(async (b: HomeDetail, key: string, draftNow: PlacementDraft, block: BlockPose | null, ms: readonly BlockMember[], doorLink: ((updatedAt: string) => AddDoorBody) | null) => {
     try {
       const fresh = await fetchHome(b.id);
       queryClient.setQueryData(homeKey(b.id), fresh);
@@ -405,8 +406,15 @@ export function useBlockPlacement(home: HomeDetail | undefined, viewAngle: numbe
         return !!s && !!p && s.placed && !placementPoseChanged({ x: s.x, z: s.z, rotationY: s.rotationY }, p);
       });
       if (done) {
-        toast.show(t('homes.block.saved'));
         reset();
+        // The write that "failed" went through, so its door link was never tried: do it now, with the fresh version (unless the home already holds the pair).
+        const body = doorLink?.(fresh.updatedAt);
+        const held = !!body && fresh.connections.some((c) => c.spaceAId === body.spaceAId && c.openingAId === body.openingAId && c.spaceBId === body.spaceBId && c.openingBId === body.openingBId);
+        if (body && !held) {
+          toast.show(t('homes.block.saved'));
+          const linked = await link(b.id, body);
+          toast.show(t(linked ? 'homes.block.savedLinked' : 'homes.block.linkFailed'));
+        } else toast.show(t('homes.block.saved'));
         return;
       }
       const freshBlock = pendingBlocks(fresh).find((x) => x.key === key);
@@ -423,7 +431,7 @@ export function useBlockPlacement(home: HomeDetail | undefined, viewAngle: numbe
     } catch {
       toast.show(t('common.error'));
     }
-  }, [reset, setBase, setHistory, t]);
+  }, [link, reset, setBase, setHistory, t]);
 
   const onSave = useCallback(async () => {
     const b = baseRef.current, key = keyRef.current, ms = membersRef.current;
@@ -439,23 +447,25 @@ export function useBlockPlacement(home: HomeDetail | undefined, viewAngle: numbe
       const warnings = Math.max(marks.crossings ?? 0, marks.overlaps);
       if (warnings > 0 && !(await ask(t('homes.placement.confirm.warn', { count: warnings }), undefined, anyway, cancel))) return;
       const block = currentBlock();
+      // The pair as it stands at the tap (reset clears it), and the link it asks for, built before the write so every path that ends in "saved" can use it.
+      const picked = pairRef.current;
+      const holds = !!picked && !!block && doorPairHolds(b, ms, picked, block);
+      const doorLink = picked && holds
+        ? (baseUpdatedAt: string): AddDoorBody => ({ kind: picked.kind, spaceAId: picked.oldSpaceId, openingAId: picked.oldDoorId, spaceBId: picked.newSpaceId, openingBId: picked.newDoorId, baseUpdatedAt })
+        : null;
       savingRef.current = true;
       setSaving(true);
       try {
         const placed = await placeCaptureBlock(b.id, key, { baseUpdatedAt: b.updatedAt, spaces: body.spaces });
-        const picked = pairRef.current;
-        const holds = !!picked && !!block && doorPairHolds(b, ms, picked, block);
         toast.show(t(picked && !holds ? 'homes.block.savedLinkDropped' : 'homes.block.saved'));
         reset();
-        if (picked && holds) {
-          const linked = await link(b.id, {
-            kind: picked.kind, spaceAId: picked.oldSpaceId, openingAId: picked.oldDoorId, spaceBId: picked.newSpaceId, openingBId: picked.newDoorId, baseUpdatedAt: placed.updatedAt,
-          });
+        if (doorLink) {
+          const linked = await link(b.id, doorLink(placed.updatedAt));
           toast.show(t(linked ? 'homes.block.savedLinked' : 'homes.block.linkFailed'));
         }
       } catch (error) {
         const kind = blockWriteError(error);
-        if (kind === 'blockChanged' || kind === 'changed') await handleChanged(b, key, draftNow, block, ms);
+        if (kind === 'blockChanged' || kind === 'changed') await handleChanged(b, key, draftNow, block, ms, doorLink);
         else if (kind === 'stairOverlap') toast.show(t('homes.placement.stairOverlap'));
         else if (kind === 'stairParams') toast.show(t('homes.placement.stairParams'));
         else if (kind === 'stairSolid') toast.show(t('homes.placement.stairSolid'));
@@ -564,7 +574,7 @@ export function useBlockPlacement(home: HomeDetail | undefined, viewAngle: numbe
 
   const pending = useMemo<PendingBlockView[]>(() => (home ? pendingBlocks(home).map((b) => ({ key: b.key, count: b.members.length })) : []), [home]);
   const linkModel: BlockLinkModel | null = pendingLink
-    ? { text: t(`homes.block.linkError.${pendingLink.reason}`), busy: linkBusy, onRetry: () => { void retryLink(); }, onClose: () => setPendingLink(null) }
+    ? { text: t(`homes.block.linkError.${pendingLink.reason}`), busy: linkBusy, onRetry: () => { void retryLink(); }, onClose: () => { if (home) forgetBlockLink(home.id); } }
     : null;
 
   return { pending, active: base !== null, dirty, enter, discard: reset, displayHome: applied, levelId, fitExtent, view, panel, link: linkModel };

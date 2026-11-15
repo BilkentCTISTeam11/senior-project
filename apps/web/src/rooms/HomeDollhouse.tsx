@@ -812,8 +812,15 @@ export default function HomeDollhouse({ home, levelId, selectedSpaceId, onSelect
   // The overview keeps its rule (rails outside only, walls cut).
   // P3-6q S3: the gallery voids are derived once and handed to the engine (the floor cuts and the guards read the same list). They read the
   // connections (the lower room of a stair makes no void), so they follow a stair draft: the same key as `dollhouse`.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const voids = useMemo(() => spaceVoids(home).voids, [roomsCtx, draft?.rev]);
+  const voids = useMemo(() => {
+    try {
+      return spaceVoids(home).voids;
+    } catch (error) { // like the overview and the plan: an engine throw leaves the floors uncut, it must not blank the 3D tab
+      if (typeof console !== 'undefined') console.warn('[spaceVoids] no gallery void is drawn', error);
+      return [];
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [roomsCtx, draft?.rev]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const dollhouse = useMemo(() => homeDollhouseStairs(home, roomsCtx, { separateWallHandrails: true, supportedWallHandrailsOnly: true, voids }), [roomsCtx, voids, draft?.rev]);
   const lifts = useMemo(() => (dollhouse.wallLifts ? indexWallLifts(dollhouse.wallLifts) : NO_WALL_LIFTS), [dollhouse]);

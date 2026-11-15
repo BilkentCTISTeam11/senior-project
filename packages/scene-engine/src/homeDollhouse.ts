@@ -103,6 +103,12 @@ export interface DollhouseWallHandrailPart {
   bodyId?: string;
   mesh: MeshData;
 }
+/** A room whose floor stayed uncut because the cut failed (`Dollhouse.floorCutFailures`). */
+export interface DollhouseFloorCutFailure {
+  spaceId: string;
+  reason: string;
+}
+
 export interface Dollhouse {
   rooms: DollhouseRoomGeometry[];
   /** P3-3f: the shared walls the rooms were built with (bodies, notes, inferred openings); absent when not asked for. */
@@ -116,6 +122,11 @@ export interface Dollhouse {
    * gallery void is what it was).
    */
   voidGuards?: VoidGuard[];
+  /**
+   * Review 2 E1: the rooms whose floor could not be cut although a stairwell or a gallery void reaches them (the cut failed on every grid
+   * of `CUT_FLOOR_GRIDS`): their floor is drawn whole. Absent when every cut worked (the normal case).
+   */
+  floorCutFailures?: DollhouseFloorCutFailure[];
   /** Home-frame bounds of the drawn rooms (floor polygons and heights) and stair meshes; null when none are drawn. */
   bounds: DollhouseBounds | null;
 }
@@ -395,9 +406,10 @@ export function homeDollhouseStairs(input: DollhouseInput, roomsCtx: DollhouseRo
     b = unionBounds(b, { minX, maxX, minZ, maxZ, minY, maxY });
   }
   const voids = options.voids ?? spaceVoids(input).voids;
-  const rooms = cutStairwells(roomsCtx.rooms, roomsCtx.spaces, homeStairList, voids);
+  const floorCutFailures: DollhouseFloorCutFailure[] = [];
+  const rooms = cutStairwells(roomsCtx.rooms, roomsCtx.spaces, homeStairList, voids, floorCutFailures);
   const guards = voidGuardsOf(input, roomsCtx, voids);
-  return { rooms, ...(roomsCtx.sharedWalls ? { sharedWalls: roomsCtx.sharedWalls } : {}), stairs, ...(wallLifts.length > 0 ? { wallLifts } : {}), ...(guards.length > 0 ? { voidGuards: guards } : {}), bounds: b };
+  return { rooms, ...(floorCutFailures.length > 0 ? { floorCutFailures } : {}), ...(roomsCtx.sharedWalls ? { sharedWalls: roomsCtx.sharedWalls } : {}), stairs, ...(wallLifts.length > 0 ? { wallLifts } : {}), ...(guards.length > 0 ? { voidGuards: guards } : {}), bounds: b };
 }
 
 /** P3-6q S3: the guards of the voids' cuts, for the upper rooms they cut (home-frame polygon, floor y as the room's own transform). */
@@ -472,6 +484,7 @@ function cutStairwells(
   spaces: readonly DollhouseSpace[],
   stairs: readonly ReturnType<typeof homeStairs>[number][],
   voids: readonly SpaceVoid[],
+  failures: DollhouseFloorCutFailure[],
 ): DollhouseRoomGeometry[] {
   const usable = stairs.filter((s) => s.layout && s.params && s.upperLevelId !== null);
   if (usable.length === 0 && voids.length === 0) return rooms.slice();
@@ -491,6 +504,11 @@ function cutStairwells(
       });
     } catch (e) {
       stairwellWarn(`floor cut failed for room ${room.roomId}; its floor stays uncut`, e);
+      failures.push({ spaceId: space.id, reason: e instanceof Error ? e.message : String(e) });
+      return room;
+    }
+    if (cut?.failed) {
+      failures.push({ spaceId: space.id, reason: cut.reason });
       return room;
     }
     if (!cut || !cut.floor.positions.every(finite)) return room;

@@ -694,3 +694,12 @@ it('boxes: the stair editor (editor=1) and the classic 3D (no drawable room) ask
   expect(state.props.every((p) => !('contents' in p))).toBe(true);
   expect(asked()).toEqual([]);
 });
+
+it('P3-9: the phone overview asks for the low-detail exterior skin and hands it the home as fetched (its saved exterior travels in it)', async () => {
+  state.home = stairHome;
+  await render('/embed/home/h1');
+  const props = state.overviewProps.at(-1)!;
+  expect(props.lowDetail).toBe(true);
+  expect(props.home).toBe(state.home);
+  expect('exterior' in props).toBe(false); // no draft in the embed: the overview reads the home's own settings
+});

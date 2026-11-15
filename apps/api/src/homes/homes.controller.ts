@@ -74,7 +74,7 @@ export class HomesController {
   }
 
   @Patch(':id')
-  @ApiOperation({ summary: 'Rename (null follows the primary room) and/or set the plan-export fields outerWallThickness (0.05..1.0 m) and northAngle (radians); an empty body is 400; stale baseUpdatedAt → 409 HOME_CHANGED' })
+  @ApiOperation({ summary: 'Rename (null follows the primary room) and/or set the plan-export fields outerWallThickness (0.05..1.0 m) and northAngle (radians) and the P3-9 exterior settings (an object replaces, null clears, 400 EXTERIOR_INVALID); an empty body is 400; stale baseUpdatedAt → 409 HOME_CHANGED' })
   @ApiOkResponse({ type: HomeDetailResponse })
   update(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateHomeDto) {
     return this.homes.updateHome(user.id, id, dto);

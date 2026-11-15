@@ -623,6 +623,46 @@
       "days": "{{count}} gün önce"
     }
   },
+  "buildings": {
+    "entry": {
+      "title": "Binalarım",
+      "summary_one": "{{count}} bina",
+      "summary_other": "{{count}} bina",
+      "label_one": "Binalarım, {{count}} bina",
+      "label_other": "Binalarım, {{count}} bina"
+    },
+    "listTitle": "Binalarım",
+    "screenTitle": "Bina",
+    "empty": "Henüz bina yok",
+    "unavailable": "Binalar bu sunucuda henüz kullanılamıyor.",
+    "emptyBody": "Binaları web'de oluşturabilirsiniz.",
+    "loadError": "Bina yüklenemedi. Bağlantınızı kontrol edip tekrar deneyin.",
+    "notFound": "Bina bulunamadı. Silinmiş olabilir ya da görme yetkiniz yok.",
+    "levels_one": "{{count}} kat",
+    "levels_other": "{{count}} kat",
+    "units_one": "{{count}} birim",
+    "units_other": "{{count}} birim",
+    "unitsTitle": "Birimler",
+    "unitsEmpty": "Bu binada henüz birim yok.",
+    "unit": {
+      "unnamed": "Adsız birim",
+      "number": "No {{no}}",
+      "estimate": "{{label}} (tahmini)",
+      "warnings_one": "{{count}} uyarı",
+      "warnings_other": "{{count}} uyarı",
+      "openHint": "Evi açar"
+    },
+    "kind": {
+      "FLAT": "Daire",
+      "SHOP": "Dükkan",
+      "OFFICE": "Ofis",
+      "STORAGE": "Depo",
+      "PARKING": "Otopark",
+      "COMMON": "Ortak alan",
+      "TECHNICAL": "Teknik",
+      "OTHER": "Diğer"
+    }
+  },
   "homes": {
     "netArea": "{{area}} m² (taramadan net alan)",
     "areaTable": {
@@ -647,6 +687,7 @@
       "title": "Tek oda yapılsın mı?",
       "confirm": "Tek oda yap",
       "changed": "Ev değişti, yeniden deneyin",
+      "refreshed": "Ev bu arada değişti; özet yenilendi. Yeniden kontrol edip onayla.",
       "done": "Tek oda yapıldı: {{a}} (“{{b}}” bölge).",
       "doneNoZone": "Tek oda yapıldı: {{a}}.",
       "fitHint": "Merdiven düzenleyicide “Alana sığdır” düğmesine bas.",

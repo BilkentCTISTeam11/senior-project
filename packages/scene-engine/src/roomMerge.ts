@@ -16,7 +16,7 @@ import { capturedPairOverlaps } from './capturedPairs';
 import { distanceToBoundary } from './geometry';
 import { NESTED_OVERLAP_SHARE } from './nestedPairs';
 import { differenceMulti, type MultiPoly2 } from './offsetRing';
-import { minAreaRect, pointInPolygon, polygonArea } from './polygon';
+import { ensureCounterClockwise, minAreaRect, pointInPolygon, polygonArea } from './polygon';
 import { SHARED_D_MAX, SHARED_OPENING_MERGE_RATIO, SHARED_PARALLEL_DEG } from './sharedWalls';
 import { polygonIntersectionArea } from './stairOverlap';
 import { hasCapturedStairs } from './stairRoom';
@@ -48,6 +48,13 @@ export const MERGE_THRESHOLDS = {
 
 /** Captured-object cap of a room (the capture DTO's cap, applied to the merged room too). */
 export const MERGE_MAX_OBJECTS = 150;
+/**
+ * Wall-opening cap of a room (the API's `ArrayMaxSize(20)` on a room's `openings`, applied to the merged room too): past it the kept room's
+ * openings cannot be edited any more and the merge is not undoable. Review 2 A4.
+ */
+export const MERGE_MAX_OPENINGS = 20;
+/** Cap of a room's structure openings (the same API limit as `MERGE_MAX_OPENINGS`). */
+export const MERGE_MAX_STRUCTURE_OPENINGS = 20;
 
 export type NestingKind = 'NESTED' | 'DUPLICATE' | 'PARTIAL' | 'APART';
 
@@ -210,6 +217,10 @@ export function mergeRoomIntoZone(a: MergeSide, b: MergeSide, options: { zoneNam
   if (Math.abs(floorDelta) > MERGE_THRESHOLDS.maxFloorDelta + EPS) return fail('MERGE_FLOOR_MISMATCH', { floorDelta, max: MERGE_THRESHOLDS.maxFloorDelta });
 
   const bRing = bFloor.map((p) => toA(p));
+  // Wall indexes refer to the counter-clockwise ring (`extrudeRoom` and every reader normalise first): a room stored the other way round
+  // keeps its openings under the same indexes, so the walls the openings are matched on are those of the normalised rings.
+  const bWalls = ensureCounterClockwise(bFloor).map((p) => toA(p));
+  const aWalls = ensureCounterClockwise(aFloor);
   const cls = classifyNesting(aFloor, bRing);
   const nestingDetails = { kind: cls.kind, share: cls.share, ratio: cls.ratio, outside: cls.outside };
   if (cls.smaller === 'a') return fail('MERGE_NOT_NESTED', { ...nestingDetails, reason: 'B_LARGER' });
@@ -232,8 +243,8 @@ export function mergeRoomIntoZone(a: MergeSide, b: MergeSide, options: { zoneNam
   let matched = 0;
   let droppedOpenings = 0;
   for (const o of bDoc.openings) {
-    const start = bRing[o.wallIndex];
-    const end = bRing[(o.wallIndex + 1) % bRing.length];
+    const start = bWalls[o.wallIndex];
+    const end = bWalls[(o.wallIndex + 1) % bWalls.length];
     const edge = start && end ? Math.hypot(end[0] - start[0], end[1] - start[1]) : 0;
     if (!start || !end || !(edge > 0)) {
       droppedOpenings++;
@@ -246,8 +257,8 @@ export function mergeRoomIntoZone(a: MergeSide, b: MergeSide, options: { zoneNam
     const mid: Vec2 = [(left[0] + right[0]) / 2, (left[1] + right[1]) / 2];
     let best: { j: number; d: number; lo: number; hi: number; len: number } | null = null;
     for (let j = 0; j < aWallCount; j++) {
-      const p0 = aFloor[j]!;
-      const p1 = aFloor[(j + 1) % aWallCount]!;
+      const p0 = aWalls[j]!;
+      const p1 = aWalls[(j + 1) % aWallCount]!;
       const len = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]);
       if (!(len > 0)) continue;
       const dirA: Vec2 = [(p1[0] - p0[0]) / len, (p1[1] - p0[1]) / len];
@@ -330,8 +341,24 @@ export function mergeRoomIntoZone(a: MergeSide, b: MergeSide, options: { zoneNam
   // ── caps (only when something moves; a room that was over a cap already is not refused for it) ──
   const objectTotal = aDoc.capturedObjects.length + movedObjects.length;
   const structureTotal = (aDoc.structures?.length ?? 0) + movedStructures.length;
-  if ((movedObjects.length > 0 && objectTotal > MERGE_MAX_OBJECTS) || (movedStructures.length > 0 && structureTotal > MAX_STRUCTURES)) {
-    return fail('MERGE_TOO_LARGE', { objects: objectTotal, maxObjects: MERGE_MAX_OBJECTS, structures: structureTotal, maxStructures: MAX_STRUCTURES });
+  const openingTotal = aDoc.openings.length + movedOpenings.length;
+  const structureOpeningTotal = (aDoc.structureOpenings?.length ?? 0) + movedStructureOpenings.length;
+  if (
+    (movedObjects.length > 0 && objectTotal > MERGE_MAX_OBJECTS) ||
+    (movedStructures.length > 0 && structureTotal > MAX_STRUCTURES) ||
+    (movedOpenings.length > 0 && openingTotal > MERGE_MAX_OPENINGS) ||
+    (movedStructureOpenings.length > 0 && structureOpeningTotal > MERGE_MAX_STRUCTURE_OPENINGS)
+  ) {
+    return fail('MERGE_TOO_LARGE', {
+      objects: objectTotal,
+      maxObjects: MERGE_MAX_OBJECTS,
+      structures: structureTotal,
+      maxStructures: MAX_STRUCTURES,
+      openings: openingTotal,
+      maxOpenings: MERGE_MAX_OPENINGS,
+      structureOpenings: structureOpeningTotal,
+      maxStructureOpenings: MERGE_MAX_STRUCTURE_OPENINGS,
+    });
   }
 
   // ── designs: an empty design never blocks (owner answer 1) ──

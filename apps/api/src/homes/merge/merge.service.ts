@@ -6,7 +6,7 @@ import { ConnectionSource, Prisma, type Room } from '../../generated/prisma/clie
 import { PrismaService } from '../../prisma/prisma.service';
 import { RoomsService } from '../../rooms/rooms.service';
 import { HomesService, LIVE_SPACE, notFound, type HomeDetailView, type LockedSpace } from '../homes.service';
-import { designHasContent, mergeRefusalException, planMergeConnections, type MergeConnectionPlan } from './merge.rules';
+import { designHasContent, mergeRefusalException, mergeTooLarge, openingIdMapWithMovedStructureOpenings, planMergeConnections, type MergeConnectionPlan } from './merge.rules';
 import type { MergeSpaceDto } from './dto/merge.dto';
 
 type Tx = Prisma.TransactionClient;
@@ -30,6 +30,9 @@ interface MergePlan {
   b: LockedSpace;
   aRoom: Room;
   bRoomId: string;
+  bRoomName: string;
+  /** The live designs of B the plan saw (all empty): the only ones the merge may soft-delete (spec §5 step 10). */
+  bDesignIds: string[];
   prepared: ReturnType<RoomsService['prepareMergeDocument']>;
   connections: MergeConnectionPlan;
 }
@@ -73,24 +76,34 @@ export class HomeMergeService {
       await tx.homeConnection.deleteMany({ where: { id: { in: plan.connections.deletes } } });
       for (const u of plan.connections.updates)
         await tx.homeConnection.update({ where: { id: u.id }, data: { ...u.data, source: ConnectionSource.USER } });
-      // As RoomsService.remove: B's designs (all empty, checked under the lock) and its room are soft-deleted, its space row stays.
-      // No purge: B's object crops are swept as the crops of a deleted room, its generated models are referenced by A now.
+      // As RoomsService.remove, through the same helper: B's room (detection summary cleared) and the empty designs the plan saw are
+      // soft-deleted, its space row stays. Spec §5 step 10: a live design of B the plan did not see (it cannot appear under the locks,
+      // so this is a guard, not a path) rolls everything back as ROOM_HAS_DESIGN.
       const now = new Date();
-      await tx.design.updateMany({ where: { roomId: plan.bRoomId, deletedAt: null }, data: { deletedAt: now } });
-      const removed = await tx.room.updateMany({ where: { id: plan.bRoomId, userId, deletedAt: null }, data: { deletedAt: now } });
-      if (removed.count === 0) throw new ConflictException({ code: 'ROOM_CHANGED', message: 'The room changed. Reload and try again.' });
+      const removed = await this.rooms.softDeleteRoomInTx(tx, userId, plan.bRoomId, now, { onlyDesigns: plan.bDesignIds });
+      if (!removed.deleted) throw new ConflictException({ code: 'ROOM_CHANGED', message: 'The room changed. Reload and try again.' });
+      if (removed.remainingDesigns > 0)
+        throw mergeRefusalException('ROOM_HAS_DESIGN', { roomId: plan.bRoomId, name: plan.bRoomName, count: removed.remainingDesigns }, new Map([[plan.bRoomId, removed.remainingDesigns]]));
       await this.homes.afterRoomDocument(tx, plan.a, plan.prepared.originShift, plan.prepared.document);
       await this.homes.afterRoomDeleted(tx, plan.b, now);
       return { plan, home: await this.homes.get(userId, homeId, tx) };
     });
     // After commit, like every capture write: a failed enqueue never fails the merge (the worker sweep recovers the PENDING row).
-    if (done.plan.prepared.changed) await this.rooms.enqueueCapture(done.plan.aRoom.id);
+    // The same follow-ups as `RoomsService.update` (capture check and matcher for A) and `RoomsService.remove` (B's match runs).
+    if (done.plan.prepared.changed) {
+      await this.rooms.enqueueCapture(done.plan.aRoom.id);
+      await this.rooms.enqueueMatch(done.plan.aRoom.id);
+    }
+    await this.rooms.afterRoomRemoved(userId, done.plan.bRoomId, { purgeObjectData: false });
     return { home: done.home, merge: done.plan.summary };
   }
 
   /**
    * Retry after a lost response: B's room is gone, A is live and carries the zone `zm_<B>` this merge made. No marker (the merge
    * made no zone) means no replay: the retry is a 404 for B and the client reloads. Another user's home never matches.
+   * The marker cannot be hand-made (review 2 item 9): the `zm_` zone-id prefix is reserved, and every client write that sends a zone
+   * with it is refused unless the room already stores that id (`RoomsService`, `assertNoForgedMergeZoneIds`). The replay itself writes
+   * nothing and answers only the caller's own home, so even a forged marker would leak or change nothing.
    */
   private async alreadyMerged(userId: string, homeId: string, bSpaceId: string, aSpaceId: string): Promise<boolean> {
     const b = await this.prisma.homeSpace.findFirst({
@@ -127,8 +140,9 @@ export class HomeMergeService {
     const bDoc = RoomDocumentSchema.safeParse(b.room.document);
     if (!aDoc.success || !bDoc.success) throw notNested('INVALID_DOCUMENT');
 
-    const designs = await db.design.findMany({ where: { roomId: { in: [a.roomId, b.roomId] }, deletedAt: null }, select: { roomId: true, scene: true } });
+    const designs = await db.design.findMany({ where: { roomId: { in: [a.roomId, b.roomId] }, deletedAt: null }, select: { id: true, roomId: true, scene: true } });
     const withContent = new Map<string, number>();
+    const bDesignIds = designs.filter((d) => d.roomId === b.roomId).map((d) => d.id);
     for (const d of designs) if (designHasContent(d.scene)) withContent.set(d.roomId, (withContent.get(d.roomId) ?? 0) + 1);
 
     const side = (s: typeof a, document: MergeSide['document']): MergeSide => ({
@@ -147,9 +161,14 @@ export class HomeMergeService {
 
     // The same validators as a room update; a rejection is a 422 MERGE_INVALID (or 400 OPENING_ABOVE_CEILING) and nothing is written.
     const prepared = this.rooms.prepareMergeDocument(a.room, merged.document);
+    // The API's own cap guard (review 2 A4), whatever the engine build says: the merged room must stay editable by a later PATCH.
+    const tooLarge = mergeTooLarge(aDoc.data, prepared.document);
+    if (tooLarge) throw mergeRefusalException('MERGE_TOO_LARGE', tooLarge);
 
     const connectionRows = await db.homeConnection.findMany({ where: { homeId }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
-    const connections = planMergeConnections(connectionRows, a.id, b.id, merged.openingIdMap);
+    // B's interior-wall openings move with their id: a connection through one stays on it (it is not "dropped", spec §3.3).
+    const openingIdMap = openingIdMapWithMovedStructureOpenings(merged.openingIdMap, bDoc.data, aDoc.data, prepared.document);
+    const connections = planMergeConnections(connectionRows, a.id, b.id, openingIdMap);
     // Spec §3.3: B was the lower space of a stair, so A has to be a stair room (A's own kind, or a captured stair in the merged room).
     if (connections.bLowerStair && !stairRoomEligible({ kind: a.kind, room: { hasCapturedStairs: merged.summary.mergedHasCapturedStair } }))
       throw new UnprocessableEntityException({
@@ -165,6 +184,8 @@ export class HomeMergeService {
       b: locked(b),
       aRoom: a.room,
       bRoomId: b.roomId,
+      bRoomName: b.room.name,
+      bDesignIds,
       prepared,
       connections,
     };

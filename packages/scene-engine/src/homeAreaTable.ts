@@ -74,7 +74,7 @@ export interface AreaZoneRow {
   id: string;
   name: string;
   typeLabel: string;
-  /** Net m², rounded to 0.01. The sub-rows partition `netAreaScan` (before the stair void and overlap deductions). */
+  /** Net m², rounded to 0.01. The sub-rows partition `netArea` (the scan minus the stair and gallery voids; before the overlap deduction). */
   area: number;
 }
 export interface AreaTableRow {
@@ -119,7 +119,7 @@ export interface AreaTableRow {
   countedArea: number;
   /**
    * P3-4: the room's valid zones in array order plus, last, the remainder named by the room (when it is at least 0.005 m²).
-   * Each m² is counted once, in this row; the sub-rows add up to `netAreaScan`. Absent for a room without valid zones.
+   * Each m² is counted once, in this row; the sub-rows add up to `netArea` (a void inside a zone is taken off that zone). Absent for a room without valid zones.
    */
   zoneRows?: AreaZoneRow[];
 }
@@ -187,13 +187,16 @@ const ZONE_REMAINDER_MIN = 0.005;
 
 /**
  * The sub-rows of a room with zones: one per zone (area rounded to 0.01) and the remainder named by the room. The rounding
- * rest goes on the last sub-row, so they add up exactly to `scan`.
+ * rest goes on the last sub-row, so they add up exactly to `target`, the room's net area (`netArea`: the scan minus the stair and
+ * gallery voids). A void inside a zone is taken off that zone (`inVoid`, m², one entry per zone; the floor that exists is shown),
+ * so the sub-rows add up to what the room's row says. Without a void `target` is `scan` and `inVoid` is all zero: the original rows.
  */
-function zoneSubRows(spaceId: string, name: string, typeLabel: string, pr: PlanRoom, scan: number): AreaZoneRow[] | undefined {
+function zoneSubRows(spaceId: string, name: string, typeLabel: string, pr: PlanRoom, scan: number, target: number, inVoid: readonly number[]): AreaZoneRow[] | undefined {
   if (pr.zones.length === 0) return undefined;
-  const rows: AreaZoneRow[] = pr.zones.map((z) => ({ id: z.id, name: z.name, typeLabel: z.roomType ? roomKindLabel('ROOM', z.roomType) : typeLabel, area: cm2(z.area) }));
-  const raw = pr.netArea - pr.zones.reduce((sum, z) => sum + z.area, 0);
-  const rest = cm2(scan - rows.reduce((sum, z) => sum + z.area, 0));
+  const floorOf = (z: PlanRoom['zones'][number], i: number) => Math.max(0, z.area - (inVoid[i] ?? 0));
+  const rows: AreaZoneRow[] = pr.zones.map((z, i) => ({ id: z.id, name: z.name, typeLabel: z.roomType ? roomKindLabel('ROOM', z.roomType) : typeLabel, area: cm2(floorOf(z, i)) }));
+  const raw = pr.netArea - (scan - target) - pr.zones.reduce((sum, z, i) => sum + floorOf(z, i), 0);
+  const rest = cm2(target - rows.reduce((sum, z) => sum + z.area, 0));
   if (raw >= ZONE_REMAINDER_MIN && rest > 0) rows.push({ id: spaceId, name, typeLabel, area: rest });
   else rows[rows.length - 1]!.area = cm2(rows[rows.length - 1]!.area + rest);
   return rows;
@@ -209,12 +212,41 @@ function multiArea(mp: ReadonlyArray<ReadonlyArray<readonly (readonly [number, n
   return a;
 }
 
+type Geom = ReturnType<typeof pc.union>;
+
+/**
+ * A polygon-clipping computation; when it throws (near-coincident edges of rotated rooms and mm-rounded rings can break it) the same
+ * computation is retried with every input snapped to a grid of 0.1, then 1, then 10 micrometres (the pattern of `offsetRing`).
+ * Rethrows the first error when every grid fails; the callers then keep the room as it was scanned.
+ */
+function clipWithGrids<T>(op: (snap: (g: Geom) => Geom) => T): T {
+  try {
+    return op((g) => g);
+  } catch (first) {
+    for (const q of [1e-7, 1e-6, 1e-5]) {
+      try {
+        return op((g) => g.map((poly) => poly.map((r) => r.map(([x, z]) => [Math.round(x / q) * q, Math.round(z / q) * q] as [number, number]))));
+      } catch {
+        /* next grid */
+      }
+    }
+    throw first;
+  }
+}
+
+/** The home-frame void rings that were taken off a room's row (stair openings and gallery cuts), by space id. */
+type VoidRings = ReadonlyMap<string, readonly (readonly Vec2[])[]>;
+
 /**
  * Overlaps between placed, valid rooms of one level and totalling class: an overlapping floor is counted once, in the larger room
  * (equal areas: the smaller space id is the larger one). Per room: `overlap` is its floor's area already under the rooms before it
  * (largest first), `nested` that nothing of it is left (< 0.005 m²). A failed clip leaves the room counted in full.
+ *
+ * Review 2 E2: the floors are those AFTER the voids (`voidRings`: what the row took off). A void lying in the overlap of two rooms
+ * is then deducted once: from both floors it is gone, and only what is left of them overlaps. A room without a void is clipped as
+ * it always was (the same calls on the same numbers). A room whose whole floor is void is never `nested` by itself.
  */
-function roomOverlaps(input: HomePlanInput, rooms: ReadonlyMap<string, Vec2[]>): { overlap: Map<string, number>; nested: Set<string> } {
+function roomOverlaps(input: HomePlanInput, rooms: ReadonlyMap<string, Vec2[]>, voidRings: VoidRings = new Map()): { overlap: Map<string, number>; nested: Set<string> } {
   const overlap = new Map<string, number>();
   const nested = new Set<string>();
   const classes = new Map<string, { id: string; poly: Vec2[]; area: number }[]>();
@@ -226,17 +258,25 @@ function roomOverlaps(input: HomePlanInput, rooms: ReadonlyMap<string, Vec2[]>):
   }
   for (const list of classes.values()) {
     list.sort((a, b) => (Math.abs(a.area - b.area) <= 1e-6 ? (a.id < b.id ? -1 : 1) : b.area - a.area));
-    let covered: ReturnType<typeof pc.union> | null = null;
+    let covered: Geom | null = null;
     for (const { id, poly } of list) {
-      const geom: [Ring[]] = [[ring(poly)]];
+      const holes = voidRings.get(id) ?? [];
       try {
-        if (covered) {
-          const own = multiArea(geom);
-          const rest = multiArea(pc.difference(geom, covered));
-          if (own - rest > 0) overlap.set(id, own - rest);
-          if (rest < 0.005) nested.add(id);
-        }
-        covered = covered ? pc.union(covered, geom) : pc.union(geom);
+        const next: Geom | null = clipWithGrids((snap) => {
+          const geom = snap([[ring(poly)]]);
+          const floor: Geom = holes.length > 0 ? pc.difference(geom, ...holes.map((h) => snap([[ring(h)]]))) : geom;
+          if (covered) {
+            const own = multiArea(floor);
+            const rest = multiArea(pc.difference(floor, snap(covered)));
+            if (own - rest > 0) overlap.set(id, own - rest);
+            else overlap.delete(id);
+            if (rest < 0.005 && (holes.length === 0 || own - rest > 0)) nested.add(id);
+            else nested.delete(id);
+          }
+          if (floor.length === 0) return covered;
+          return covered ? pc.union(snap(covered), floor) : pc.union(floor);
+        });
+        covered = next;
       } catch {
         /* a failed clip leaves the room counted in full */
       }
@@ -245,9 +285,13 @@ function roomOverlaps(input: HomePlanInput, rooms: ReadonlyMap<string, Vec2[]>):
   return { overlap, nested };
 }
 
-/** m² of each upper-level room taken up by a stair opening (the stair is counted on its lower level). */
-function stairVoids(input: HomePlanInput, stairs: readonly HomeStair[], rooms: ReadonlyMap<string, Vec2[]>): Map<string, number> {
+/**
+ * m² of each upper-level room taken up by a stair opening (the stair is counted on its lower level), and the opening rings that
+ * count (a stair under 0.005 m² in that room does not).
+ */
+function stairVoids(input: HomePlanInput, stairs: readonly HomeStair[], rooms: ReadonlyMap<string, Vec2[]>): { area: Map<string, number>; rings: Map<string, Vec2[][]> } {
   const out = new Map<string, number>();
+  const rings = new Map<string, Vec2[][]>();
   const spacesOf = new Map<string, HomePlanSpace[]>();
   for (const s of input.spaces) spacesOf.set(s.levelId, [...(spacesOf.get(s.levelId) ?? []), s]);
   for (const st of stairs) {
@@ -256,24 +300,32 @@ function stairVoids(input: HomePlanInput, stairs: readonly HomeStair[], rooms: R
       const poly = rooms.get(s.id);
       if (!poly) continue;
       try {
-        const hole = pc.intersection([[ring(poly)]], st.stairwell.map((r) => [ring(r)] as [Ring]));
-        let a = 0;
-        for (const p of hole) p.forEach((r, i) => (a += (i === 0 ? 1 : -1) * polygonArea(r as Vec2[])));
-        if (a > 0.005) out.set(s.id, (out.get(s.id) ?? 0) + a);
+        const a = clipWithGrids((snap) => {
+          const hole = pc.intersection(snap([[ring(poly)]]), snap(st.stairwell.map((r) => [ring(r)] as [Ring])));
+          let sum = 0;
+          for (const p of hole) p.forEach((r, i) => (sum += (i === 0 ? 1 : -1) * polygonArea(r as Vec2[])));
+          return sum;
+        });
+        if (a > 0.005) {
+          out.set(s.id, (out.get(s.id) ?? 0) + a);
+          rings.set(s.id, [...(rings.get(s.id) ?? []), ...st.stairwell.map((r) => r.map((p): Vec2 => [p[0], p[1]]))]);
+        }
       } catch {
         /* a failed clip leaves the room as scanned */
       }
     }
   }
-  return out;
+  return { area: out, rings };
 }
 
 /**
  * P3-6q: m² of each upper-level room's floor open to a tall room below, without what a stair opening of the same level already takes:
- * area(room ∩ (stair openings ∪ cuts)) - area(room ∩ stair openings), so a stair inside a cut is not counted twice.
+ * area(room ∩ (stair openings ∪ cuts)) - area(room ∩ stair openings), so a stair inside a cut is not counted twice. Also the cut
+ * rings of the rooms that have a deduction.
  */
-function galleryVoids(spaceVoids: readonly SpaceVoid[], stairs: readonly HomeStair[], rooms: ReadonlyMap<string, Vec2[]>): Map<string, number> {
+function galleryVoids(spaceVoids: readonly SpaceVoid[], stairs: readonly HomeStair[], rooms: ReadonlyMap<string, Vec2[]>): { area: Map<string, number>; rings: Map<string, Vec2[][]> } {
   const out = new Map<string, number>();
+  const ringsOut = new Map<string, Vec2[][]>();
   const cuts = new Map<string, { levelId: string; rings: Vec2[][] }>();
   for (const v of spaceVoids) {
     for (const c of v.cuts) {
@@ -286,18 +338,34 @@ function galleryVoids(spaceVoids: readonly SpaceVoid[], stairs: readonly HomeSta
     const poly = rooms.get(spaceId);
     if (!poly) continue;
     try {
-      const room: [Ring[]] = [[ring(poly)]];
-      const cutGeom = rings.map((r) => [ring(r)] as [Ring]);
-      const wells = stairs.filter((st) => st.upperLevelId === levelId).flatMap((st) => st.stairwell.map((r) => [ring(r)] as [Ring]));
-      const stair = wells.length > 0 ? multiArea(pc.intersection(room, wells)) : 0;
-      const removed = multiArea(pc.intersection(room, wells.length > 0 ? pc.union(wells, cutGeom) : cutGeom));
-      const a = removed - stair;
-      if (a > 0.005) out.set(spaceId, a);
+      const a = clipWithGrids((snap) => {
+        const room = snap([[ring(poly)]]);
+        const cutGeom = snap(rings.map((r) => [ring(r)] as [Ring]));
+        const wells = snap(stairs.filter((st) => st.upperLevelId === levelId).flatMap((st) => st.stairwell.map((r) => [ring(r)] as [Ring])));
+        const stair = wells.length > 0 ? multiArea(pc.intersection(room, wells)) : 0;
+        const removed = multiArea(pc.intersection(room, wells.length > 0 ? pc.union(wells, cutGeom) : cutGeom));
+        return removed - stair;
+      });
+      if (a > 0.005) {
+        out.set(spaceId, a);
+        ringsOut.set(spaceId, rings.map((r) => r.map((p): Vec2 => [p[0], p[1]])));
+      }
     } catch {
       /* a failed clip leaves the room as scanned */
     }
   }
-  return out;
+  return { area: out, rings: ringsOut };
+}
+
+/** m² of each zone of a room that lies in the room's voids (home frame); all zero without a void or when the clip fails. */
+function zoneVoidAreas(pr: PlanRoom, holes: readonly (readonly Vec2[])[] | undefined): number[] {
+  const none = pr.zones.map(() => 0);
+  if (!holes || holes.length === 0 || pr.zones.length === 0) return none;
+  try {
+    return pr.zones.map((z) => clipWithGrids((snap) => multiArea(pc.intersection(snap([[ring(z.polygon)]]), snap(holes.map((h) => [ring(h)] as [Ring]))))));
+  } catch {
+    return none;
+  }
 }
 
 export function homeAreaTable(input: HomePlanInput, options: AreaTableOptions = {}): AreaTable {
@@ -312,10 +380,15 @@ export function homeAreaTable(input: HomePlanInput, options: AreaTableOptions = 
     if (s.placed && hasPlanPolygon(s)) homeRooms.set(s.id, s.room.floorPolygon.map((p) => { const h = spaceToHome(s, 0, p); return [h.x, h.z] as Vec2; }));
   }
   const stairs = homeStairs(input);
-  const voids = stairVoids(input, stairs, homeRooms);
-  const galleryOf = galleryVoids(spaceVoids, stairs, homeRooms);
+  const stairOf = stairVoids(input, stairs, homeRooms);
+  const galleryResult = galleryVoids(spaceVoids, stairs, homeRooms);
+  const voids = stairOf.area;
+  const galleryOf = galleryResult.area;
   const tallIds = new Set(spaceVoids.map((v) => v.spaceId));
-  const { overlap, nested } = roomOverlaps(input, homeRooms);
+  // The void rings each room's row took off (home frame): the overlap deduction and the zone sub-rows work on the floor that is left.
+  const voidRings = new Map<string, Vec2[][]>();
+  for (const m of [stairOf.rings, galleryResult.rings]) for (const [id, rs] of m) voidRings.set(id, [...(voidRings.get(id) ?? []), ...rs]);
+  const { overlap, nested } = roomOverlaps(input, homeRooms, voidRings);
 
   const rows: AreaTableRow[] = [];
   const levelOrder = new Map(levels.map((l, i) => [l.id, i]));
@@ -348,7 +421,7 @@ export function homeAreaTable(input: HomePlanInput, options: AreaTableOptions = 
     }
     const below = placed ? areaBelowHeadroom(s.room) : null;
     const typeLabel = roomKindLabel(s.kind, s.roomType);
-    const zoneRows = zoneSubRows(s.id, s.room.name, typeLabel, pr, scan);
+    const zoneRows = zoneSubRows(s.id, s.room.name, typeLabel, pr, scan, net, placed ? zoneVoidAreas(pr, voidRings.get(s.id)) : pr.zones.map(() => 0));
     rows.push({
       spaceId: s.id,
       number: placed ? numbers.get(s.id) ?? null : null,

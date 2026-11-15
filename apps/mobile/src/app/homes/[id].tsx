@@ -5,8 +5,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, BackHandler, Pressable, ScrollView, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { renameHome, renameHomeLevel, useHome } from '../../capture/homeCapture.api';
-import { isHomeCaptureAvailable } from '../../capture/homeCapture';
-import { finalLayoutAcknowledged, useHomeCaptureStore } from '../../capture/homeCaptureStore';
+import { hasHomeCaptureStore, isHomeCaptureAvailable } from '../../capture/homeCapture';
+import { blockScanPending, useHomeCaptureStore } from '../../capture/homeCaptureStore';
 import { doorLinkCount, dollhouseRoomCount, HOME_ROOMS_LIMIT, hasDollhouseRooms, levelsWithSpaces, polygonArea } from '../../capture/savedHomes';
 import { HomeAreaTableCard } from '../../capture/HomeAreaTableCard';
 import { HomeOverlapCard } from '../../capture/HomeOverlapCard';
@@ -50,10 +50,12 @@ export default function HomeScreen() {
   const placement = useHomePlacement(data, viewAngle);
   // P3-5b: a pending scan (a block of the rooms one scan session added) is placed as one piece; its mode and the single-room mode never run together.
   const blockMode = useBlockPlacement(data, viewAngle);
-  // R2.4: while THIS phone's scan of a block is still running (or its final layout is not acknowledged) the block is not final: later rooms of the session would
-  // join the same block after it was placed. Scans of another device, and sessions whose files are gone, are not in the store: their blocks stay placeable.
+  // R2.4: while THIS phone's scan of a block is still running (or its final layout is not delivered, or rooms of it are still held, or its folder was
+  // not read yet after a cold start) the block is not final: later rooms of the session would join the same block after it was placed. Scans of another
+  // device, and sessions whose files are gone, are not on this phone: their blocks stay placeable. See `blockScanPending`.
   const scanSessions = useHomeCaptureStore((state) => state.sessions);
-  const scanRunning = (key: string) => Object.values(scanSessions).some((view) => view.sessionId.toLowerCase() === key && view.ledger.homeId === data?.id && !finalLayoutAcknowledged(view));
+  const localSessions = useHomeCaptureStore((state) => state.localSessions);
+  const scanRunning = (key: string) => blockScanPending(key, data?.id, { sessions: scanSessions, localSessions }, hasHomeCaptureStore());
   const mode = blockMode.active ? blockMode : placement;
   // The level tab the plan shows, so the layout mode opens on it.
   const [planLevel, setPlanLevel] = useState<string | null>(null);

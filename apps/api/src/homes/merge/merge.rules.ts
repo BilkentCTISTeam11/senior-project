@@ -1,6 +1,7 @@
 import { ConflictException, UnprocessableEntityException } from '@nestjs/common';
 import { SceneDocumentSchema } from '@keyif/scene-schema';
-import type { MergeRefusal } from '@keyif/scene-engine';
+import { MAX_STRUCTURES, MERGE_MAX_OBJECTS, type MergeRefusal } from '@keyif/scene-engine';
+import type { RoomDocument } from '@keyif/scene-schema';
 
 /**
  * P3-4d S2 rules that need no database (docs/tasks/mobile/P3-4d-nested-rooms-to-zones.md §3.3, §3.4, §5).
@@ -26,12 +27,49 @@ export function designHasContent(scene: unknown): boolean {
   );
 }
 
+/**
+ * The limits a later `PATCH /rooms/:id` or a capture enforces on the lists the merge fills (review 2 A4): 20 wall openings and 20
+ * interior-wall openings (the DTOs' `ArrayMaxSize(20)`), `MAX_STRUCTURES` interior walls and columns, 150 captured objects (the capture
+ * DTO's cap, `MERGE_MAX_OBJECTS`). A room over a cap that the merge did not push further is not refused for it (a legacy room).
+ */
+export const MERGE_CAPS = { openings: 20, structureOpenings: 20, structures: MAX_STRUCTURES, capturedObjects: MERGE_MAX_OBJECTS } as const;
+
+/**
+ * `MERGE_TOO_LARGE` details when the merged document (what `prepareMergeDocument` built) holds more of a list than its cap AND more than
+ * A held before (something moved in); null when every list is within its cap or did not grow. The API's own guard, so the answer does not
+ * depend on the engine build; the counts of every list are in the details, the engine's keys (`objects`, `structures`) among them.
+ */
+export function mergeTooLarge(
+  before: Pick<RoomDocument, 'openings' | 'structureOpenings' | 'structures' | 'capturedObjects'>,
+  after: Pick<RoomDocument, 'openings' | 'structureOpenings' | 'structures' | 'capturedObjects'>,
+): Record<string, unknown> | null {
+  const count = (d: typeof after) => ({
+    openings: d.openings.length,
+    structureOpenings: d.structureOpenings?.length ?? 0,
+    structures: d.structures?.length ?? 0,
+    objects: d.capturedObjects.length,
+  });
+  const was = count(before);
+  const now = count(after);
+  const caps = { openings: MERGE_CAPS.openings, structureOpenings: MERGE_CAPS.structureOpenings, structures: MERGE_CAPS.structures, objects: MERGE_CAPS.capturedObjects };
+  const over = (Object.keys(caps) as (keyof typeof caps)[]).filter((k) => now[k] > caps[k] && now[k] > was[k]);
+  if (over.length === 0) return null;
+  return {
+    ...now,
+    maxOpenings: caps.openings,
+    maxStructureOpenings: caps.structureOpenings,
+    maxStructures: caps.structures,
+    maxObjects: caps.objects,
+    over,
+  };
+}
+
 const REFUSAL_MESSAGES: Record<Exclude<MergeRefusal, 'ROOM_HAS_DESIGN'>, string> = {
   MERGE_NOT_NESTED: 'The two rooms are not nested: the smaller one does not lie inside the larger one.',
   MERGE_FLOOR_MISMATCH: 'The two floors are too far apart in height to be one room.',
   MERGE_KIND_MISMATCH: 'An outdoor space cannot be merged with an indoor room.',
   MERGE_HAS_AREAS: 'The smaller room has raised floor or ceiling areas, which cannot move into a zone.',
-  MERGE_TOO_LARGE: 'The merged room would hold more captured objects or structures than a room may.',
+  MERGE_TOO_LARGE: 'The merged room would hold more wall openings, interior-wall openings, interior walls or captured objects than a room may.',
   MERGE_NOT_ONE_PIECE: 'The merged floor would not be one piece.',
 };
 
@@ -54,6 +92,27 @@ export function mergeRefusalException(
     });
   }
   return new UnprocessableEntityException({ code, message: REFUSAL_MESSAGES[code], details });
+}
+
+type StructureOpeningHolder = Pick<RoomDocument, 'structureOpenings'>;
+
+/**
+ * Review 2 item 5 (spec §3.3: a connection goes stale only when its opening was DROPPED). The engine's `openingIdMap` lists B's wall
+ * openings only; B's interior-wall (structure) openings move with their id kept (a re-minted id on a clash cannot be recovered here:
+ * the engine does not report it, so that connection still goes stale, which is rare because opening ids are UUIDs). A B opening
+ * counts as moved when the merged document holds it and A did not hold that id before. Returns a new map; `openingIdMap` is not changed.
+ */
+export function openingIdMapWithMovedStructureOpenings(
+  openingIdMap: ReadonlyMap<string, string>,
+  b: StructureOpeningHolder,
+  a: StructureOpeningHolder,
+  merged: StructureOpeningHolder,
+): Map<string, string> {
+  const out = new Map(openingIdMap);
+  const aIds = new Set((a.structureOpenings ?? []).map((o) => o.id));
+  const mergedIds = new Set((merged.structureOpenings ?? []).map((o) => o.id));
+  for (const o of b.structureOpenings ?? []) if (mergedIds.has(o.id) && !aIds.has(o.id) && !out.has(o.id)) out.set(o.id, o.id);
+  return out;
 }
 
 /** The columns of a `home_connections` row the merge reads. */

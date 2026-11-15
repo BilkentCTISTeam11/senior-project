@@ -16,6 +16,7 @@ import {
   StairParamsSchema,
   StructureOpeningSchema,
   Vec2Schema,
+  type HomeExterior,
   type RaisedArea,
   type RoomDocument,
   type RoomZone,
@@ -34,6 +35,7 @@ import {
   type SpaceKind,
 } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { homeExteriorOf, parseHomeExteriorInput } from './homes.exterior';
 import { assertPlacementSolids, assertStairSolids, readHomeSolidInput } from './homes.solids';
 import { buildContents, CONTENTS_OBJECTS_PER_ROOM_READ_MAX, contentsEtag, type ContentsRoomInput, type ContentsSpaceRow, type HomeContentsBody } from './homes.contents';
 import { etagMatches } from '../buildings/buildings.rules';
@@ -169,6 +171,8 @@ export interface HomeDetailView {
   outerWallThickness: number | null;
   /** P3-8a/8c: the plan's north direction, radians; null = not set. */
   northAngle: number | null;
+  /** P3-9 S5: the exterior settings (roof, facade, ground, plot), validated by `HomeExteriorSchema`; null = not set (derived defaults). Detail only: never in the list or a public view. */
+  exterior: HomeExterior | null;
   levels: HomeLevelView[];
   spaces: HomeSpaceView[];
   connections: HomeConnectionView[];
@@ -308,12 +312,18 @@ export class HomesService {
    * `userId` has none (rooms written by the old API during a deploy, or inserted directly by fixtures). It acts only on
    * the caller's own rooms (another user's or an unknown room returns null). The space row is read FOR SHARE so a
    * concurrent move (which updates it) is waited for. Designs of the room still without a home (written by the old API
-   * during the deploy window) get its home in both branches. Returns null for templates, orphans and deleted rooms.
+   * during the deploy window) get its home in both branches. Returns null for templates, orphans and deleted rooms (in both branches: the existing branch re-reads the room under the space lock).
    */
   async ensureHome(tx: Tx, userId: string, roomId: string): Promise<{ homeId: string; spaceId: string } | null> {
     const existing = await this.spaceForShare(tx, userId, roomId);
-    // The existing branch does not check deleted_at/is_template: callers must have verified the room is live.
     if (existing) {
+      // Review 2 A3: the space lock above may have waited for a merge or a room delete that committed meanwhile (the space row stays,
+      // only the room is soft-deleted). The caller's own liveness check ran BEFORE that wait, so the room is read again here, in a new
+      // statement (READ COMMITTED: it sees the commit), while the space lock is held: a writer that soft-deletes the room holds that
+      // lock (the merge, `RoomsService.softDeleteRoomInTx`), so no delete can commit between this read and the caller's insert.
+      const live = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM rooms WHERE id = ${roomId} AND user_id = ${userId} AND deleted_at IS NULL AND is_template = false`;
+      if (live.length === 0) return null;
       await tx.design.updateMany({ where: { roomId, homeId: null }, data: { homeId: existing.homeId } });
       return existing;
     }
@@ -502,6 +512,7 @@ export class HomesService {
       customName: home.name,
       outerWallThickness: home.outerWallThickness,
       northAngle: home.northAngle,
+      exterior: homeExteriorOf(home.exterior),
       levels: home.levels.map(levelView),
       spaces: spaces.map((s) => homeSpaceView(s, geometry.get(s.room.id) ?? null)),
       connections: home.connections.map(connectionView),
@@ -602,17 +613,23 @@ export class HomesService {
 
   // ───────────────────────── write (§5.5) ─────────────────────────
 
-  /** PATCH /homes/:id. Fields left undefined stay as they are; `name: null` follows the primary room, `null` clears the others. */
+  /**
+   * PATCH /homes/:id. Fields left undefined stay as they are; `name: null` follows the primary room, `null` clears the others.
+   * `exterior` (P3-9 S5): an object replaces the stored one (never merged), validated as a whole by `HomeExteriorSchema` and stored as
+   * its parse, before the lock (400 EXTERIOR_INVALID, nothing is locked or written); `null` clears it. Opening ids named inside it
+   * are NOT checked against the home's rooms here: the engine reports a stale one.
+   */
   async updateHome(
     userId: string,
     id: string,
-    input: { name?: string | null; outerWallThickness?: number | null; northAngle?: number | null; baseUpdatedAt?: string },
+    input: { name?: string | null; outerWallThickness?: number | null; northAngle?: number | null; exterior?: unknown; baseUpdatedAt?: string },
   ): Promise<HomeDetailView> {
-    const { name, outerWallThickness, northAngle } = input;
-    if (name === undefined && outerWallThickness === undefined && northAngle === undefined)
+    const { name, outerWallThickness, northAngle, exterior } = input;
+    if (name === undefined && outerWallThickness === undefined && northAngle === undefined && exterior === undefined)
       throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'Nothing to update.' });
     if (outerWallThickness != null && !(outerWallThickness >= HOME_OUTER_WALL_MIN && outerWallThickness <= HOME_OUTER_WALL_MAX))
       throw new BadRequestException({ code: 'VALIDATION_FAILED', message: `outerWallThickness must be ${HOME_OUTER_WALL_MIN}..${HOME_OUTER_WALL_MAX} m.` });
+    const parsedExterior = exterior === undefined || exterior === null ? exterior : parseHomeExteriorInput(exterior);
     return this.prisma.$transaction(async (tx) => {
       await this.lock(tx, userId, id, input.baseUpdatedAt);
       await tx.home.update({
@@ -621,6 +638,7 @@ export class HomesService {
           ...(name !== undefined ? { name } : {}),
           ...(outerWallThickness !== undefined ? { outerWallThickness } : {}),
           ...(northAngle !== undefined ? { northAngle } : {}),
+          ...(parsedExterior !== undefined ? { exterior: parsedExterior === null ? Prisma.DbNull : (parsedExterior as Prisma.InputJsonValue) } : {}),
         },
       });
       return this.get(userId, id, tx);

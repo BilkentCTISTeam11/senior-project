@@ -23,6 +23,8 @@ interface Over {
   buildingLevels?: { id: string; sortOrder: number; elevation?: number }[];
   mapped?: { homeId: string }[];
   createError?: unknown;
+  /** `buildingUnit.findMany` inside a transaction (the placements batch reads the units it is about to write). */
+  batchUnits?: { homeId: string; updatedAt: Date }[];
 }
 
 function setup(over: Over = {}) {
@@ -56,7 +58,7 @@ function setup(over: Over = {}) {
       update: vi.fn(async () => { if (over.createError) throw over.createError; return {}; }),
       deleteMany: vi.fn(async () => ({ count: 1 })),
       findUniqueOrThrow: vi.fn(async () => ({ homeId: H, kind: 'FLAT', unitNo: '1', bbNo: null, deedGrossArea: null, bx: null, bz: null, bRotationY: null, by: 0, createdAt: date(1), updatedAt: date(2), levels: [] })),
-      findMany: vi.fn(async () => []),
+      findMany: vi.fn(async () => over.batchUnits ?? []),
     },
     buildingUnitLevel: { findMany: vi.fn(async () => over.mapped ?? []), deleteMany: vi.fn(async () => ({ count: 0 })), createMany: vi.fn(async () => ({ count: 1 })) },
   };
@@ -244,81 +246,340 @@ describe('building create, update, delete', () => {
   });
 });
 
+
+// ───────────────────────── read side: footprints, massing, detail ─────────────────────────
+
+const rectPoly = (x0: number, z0: number, x1: number, z1: number): [number, number][] => [[x0, z0], [x1, z0], [x1, z1], [x0, z1]];
+const BUILDING_ROW = { id: B, userId: U, name: 'n', blockName: null, kind: 'RESIDENTIAL', northAngle: null, createdAt: date(1), updatedAt: date(2) };
+const LEVEL_ROWS = [
+  { id: 'L0', buildingId: B, name: 'Zemin', kind: 'GROUND', sortOrder: 0, elevation: 0 },
+  { id: 'L1', buildingId: B, name: '1. Kat', kind: 'NORMAL', sortOrder: 1, elevation: 3 },
+];
+const levelRoom = (over: Record<string, unknown> = {}) => ({ levelId: 'hl0', floorPolygon: rectPoly(0, 0, 4, 3), x: 0, z: 0, rotationY: 0, floor: 0.05, ceilingHeight: 2.7, kind: 'ROOM', ...over });
+
+/** A service whose reads are routed by the SQL text; every raw query is logged. */
+function readSetup(opts: {
+  units?: unknown[];
+  levelRooms?: Record<string, unknown>[];
+  placedLevels?: { homeId: string; levelId: string }[];
+  infos?: { id: string; name: string | null; deletedAt: Date | null; updatedAt: Date }[];
+  areaLevels?: Record<string, unknown>[];
+  areaSpaces?: Record<string, unknown>[];
+  areaConnections?: Record<string, unknown>[];
+} = {}) {
+  const f = setup();
+  const queries: string[] = [];
+  const state = { infos: opts.infos };
+  f.prisma.building.findFirst.mockResolvedValue(BUILDING_ROW as never);
+  f.prisma.buildingLevel.findMany.mockResolvedValue(LEVEL_ROWS as never);
+  f.prisma.buildingLevel.findFirst.mockResolvedValue({ id: 'L1' } as never);
+  f.prisma.buildingUnit.findMany.mockResolvedValue((opts.units ?? []) as never);
+  f.prisma.$queryRaw = vi.fn(async (arg: TemplateStringsArray | { sql: string }) => {
+    const q = Array.isArray(arg) ? (arg as TemplateStringsArray).join('?') : (arg as { sql: string }).sql;
+    queries.push(q);
+    if (q.includes('FROM homes h WHERE h.id = ANY')) return state.infos ?? [{ id: H, name: 'Daire A', deletedAt: null, updatedAt: date(100) }];
+    if (q.includes('SELECT DISTINCT s.home_id')) return opts.placedLevels ?? [{ homeId: H, levelId: 'hl0' }];
+    if (q.includes('FROM home_levels') && !q.includes('home_spaces')) return opts.areaLevels ?? [];
+    if (q.includes('FROM home_connections')) return opts.areaConnections ?? [];
+    if (q.includes('document -> ')) return opts.areaSpaces ?? [];
+    if (q.includes('r.floor_polygon')) return opts.levelRooms ?? [levelRoom(), levelRoom({ floorPolygon: rectPoly(4.2, 0, 8, 3) })];
+    return [];
+  }) as never;
+  const has = (needle: string) => queries.filter((q) => q.includes(needle)).length;
+  return { ...f, queries, state, has, levelQueries: () => queries.filter((q) => q.includes('r.floor_polygon') && !q.includes('document ->')) };
+}
+const placedUnitRow = (over: Record<string, unknown> = {}) => ({
+  homeId: H, kind: 'FLAT', unitNo: '1', bbNo: '12', deedGrossArea: 90, updatedAt: date(200), bx: 1, bz: 2, bRotationY: 0, by: 0,
+  createdAt: date(1), home: { updatedAt: date(100) }, levels: [{ homeLevelId: 'hl0', buildingLevelId: 'L0' }], ...over,
+});
+
 describe('footprints (§5.1)', () => {
-  const unitRow = (homeUpdatedAt = date(100)) => ({
-    homeId: H, updatedAt: date(200), bx: 1, bz: 2, bRotationY: 0, by: 0, home: { updatedAt: homeUpdatedAt }, levels: [{ homeLevelId: 'hl0', buildingLevelId: 'L1' }],
+  const unitRow = (homeUpdatedAt = date(100)) => placedUnitRow({ home: { updatedAt: homeUpdatedAt }, levels: [{ homeLevelId: 'hl0', buildingLevelId: 'L1' }] });
+  const GOLDEN_ETAG = '"8e564aeb4787f4432616dfa2d87ad5b3"';
+  // Captured from the code before R3-3 (two units on one home level, one rotated room, one L-shape): /footprints must stay byte-identical.
+  const GOLDEN_BODY = '{"levelId":"L1","units":[{"homeId":"h1","placement":{"bx":1.5,"bz":-2,"bRotationY":0.7},"by":3,"fallback":false,"outline":[[[[0,0],[4.132185803721536,0],[4,0.3728343317994863],[4,3],[3.1,3],[3.1,6],[1.1,6],[1.1,5],[0.1,5],[0.1,3],[0,3]]],[[[4.012413254327545,-1.241184867977626],[7.642691913004848,-2.3641616532907164],[8.529252532988867,0.5018478140861018],[4.898973874311563,1.624824599399192],[4.488834122281402,0.2989542801341513],[4.2659165371661505,0],[4.396356726459959,0]]]]},{"homeId":"h2","placement":{"bx":1.5,"bz":-2,"bRotationY":0.7},"by":3,"fallback":false,"outline":[[[[0,0],[4.132185803721536,0],[4,0.3728343317994863],[4,3],[3.1,3],[3.1,6],[1.1,6],[1.1,5],[0.1,5],[0.1,3],[0,3]]],[[[4.012413254327545,-1.241184867977626],[7.642691913004848,-2.3641616532907164],[8.529252532988867,0.5018478140861018],[4.898973874311563,1.624824599399192],[4.488834122281402,0.2989542801341513],[4.2659165371661505,0],[4.396356726459959,0]]]]}]}';
+
+  it('the response is byte-identical to the one before the heights were added (golden body and tag)', async () => {
+    const rooms = [
+      levelRoom({ levelId: 'hl0', floorPolygon: rectPoly(0, 0, 4, 3) }),
+      levelRoom({ levelId: 'hl0', floorPolygon: rectPoly(4.2, 0, 8, 3), rotationY: 0.3 }),
+      levelRoom({ levelId: 'hl0', floorPolygon: [[0, 3.2], [3, 3.2], [3, 6], [1, 6], [1, 5], [0, 5]], x: 0.1 }),
+    ];
+    const mk = (h: string, t: number) => ({ homeId: h, updatedAt: date(200), bx: 1.5, bz: -2, bRotationY: 0.7, by: 3, home: { updatedAt: date(t) }, levels: [{ homeLevelId: 'hl0', buildingLevelId: 'L1' }] });
+    const f = readSetup({ units: [mk('h1', 100), mk('h2', 101)], levelRooms: rooms });
+    const res = await f.service.footprints(U, B, 'L1');
+    expect(res.etag).toBe(GOLDEN_ETAG);
+    expect(res.status === 200 && JSON.stringify(res.body)).toBe(GOLDEN_BODY);
   });
-  function footprintSetup(rows: ReturnType<typeof unitRow>[]) {
-    const f = setup();
-    const roomQueries: string[] = [];
-    f.prisma.buildingLevel.findFirst.mockResolvedValue({ id: 'L1' });
-    f.prisma.buildingUnit.findMany.mockResolvedValue(rows as never);
-    f.prisma.$queryRaw = vi.fn(async (strings: TemplateStringsArray) => {
-      roomQueries.push(strings.join('?'));
-      return [{ floorPolygon: [[0, 0], [4, 0], [4, 3], [0, 3]], x: 0, z: 0, rotationY: 0 }, { floorPolygon: [[4.2, 0], [8, 0], [8, 3], [4.2, 3]], x: 0, z: 0, rotationY: 0 }];
-    }) as never;
-    return { ...f, roomQueries };
-  }
 
   it('answers the closed outline of the unit’s rooms and never reads or returns a room document', async () => {
-    const f = footprintSetup([unitRow()]);
+    const f = readSetup({ units: [unitRow()] });
     const res = await f.service.footprints(U, B, 'L1');
     expect(res.status).toBe(200);
     if (res.status !== 200) return;
     expect(res.body.units).toHaveLength(1);
     expect(res.body.units[0]!.outline).toHaveLength(1); // the 0.2 m gap is closed: one outline
+    expect(Object.keys(res.body.units[0]!).sort()).toEqual(['by', 'fallback', 'homeId', 'outline', 'placement']); // no heights here
     expect(JSON.stringify(res.body)).not.toContain('document');
-    expect(f.roomQueries).toHaveLength(1);
-    expect(f.roomQueries[0]).toContain('r.floor_polygon');
-    expect(f.roomQueries[0]).not.toMatch(/document/i);
-    expect(f.roomQueries[0]).toMatch(/s\.placed/);
-    expect(f.roomQueries[0]).toMatch(/OUTDOOR/);
-    expect(f.roomQueries[0]).toMatch(/deleted_at IS NULL/);
+    const q = f.levelQueries();
+    expect(q).toHaveLength(1);
+    expect(q[0]).toContain('r.floor_polygon');
+    expect(q[0]).not.toMatch(/document/i);
+    expect(q[0]).toMatch(/s\.placed/);
+    expect(q[0]).toMatch(/OUTDOOR/);
+    expect(q[0]).toMatch(/deleted_at IS NULL/);
+  });
+
+  it('the level query also reads the heights from plain columns: level and space elevation, the room ceiling height and the space kind', async () => {
+    const f = readSetup({ units: [unitRow()] });
+    await f.service.footprints(U, B, 'L1');
+    const q = f.levelQueries()[0]!;
+    expect(q).toMatch(/hl\.elevation \+ s\.elevation/);
+    expect(q).toContain('r.ceiling_height');
+    expect(q).toMatch(/s\.kind::text AS kind/);
+    expect(q).toMatch(/JOIN home_levels hl ON hl\.id = s\.level_id/);
   });
 
   it('answers 304 without reading a room when If-None-Match matches, and the cache serves a repeated read', async () => {
-    const f = footprintSetup([unitRow()]);
+    const f = readSetup({ units: [unitRow()] });
     const first = await f.service.footprints(U, B, 'L1');
     const again = await f.service.footprints(U, B, 'L1', first.etag);
     expect(again).toEqual({ status: 304, etag: first.etag });
-    expect(f.roomQueries).toHaveLength(1);
+    expect(f.levelQueries()).toHaveLength(1);
     await f.service.footprints(U, B, 'L1'); // same versions, no If-None-Match: served from the cache
-    expect(f.roomQueries).toHaveLength(1);
+    expect(f.levelQueries()).toHaveLength(1);
   });
 
   it('a room write (a new home.updatedAt) changes the ETag and recomputes; a mappings-only unit write changes the ETag', async () => {
-    const f = footprintSetup([unitRow(date(100))]);
+    const f = readSetup({ units: [unitRow(date(100))] });
     const a = await f.service.footprints(U, B, 'L1');
     f.prisma.buildingUnit.findMany.mockResolvedValue([unitRow(date(101))] as never);
     const b = await f.service.footprints(U, B, 'L1', a.etag);
     expect(b.status).toBe(200);
     expect(b.etag).not.toBe(a.etag);
-    expect(f.roomQueries).toHaveLength(2);
+    expect(f.levelQueries()).toHaveLength(2);
     f.prisma.buildingUnit.findMany.mockResolvedValue([{ ...unitRow(date(101)), updatedAt: date(300) }] as never);
     expect((await f.service.footprints(U, B, 'L1')).etag).not.toBe(b.etag);
   });
 
   it('404 for a level that is not of the caller’s building', async () => {
-    const f = footprintSetup([]);
+    const f = readSetup();
     f.prisma.buildingLevel.findFirst.mockResolvedValue(null as never);
     await expect(f.service.footprints(U, B, 'L9')).rejects.toBeInstanceOf(NotFoundException);
   });
 });
 
-describe('detail and schedule queries read slim data only', () => {
-  it('the schedule query selects the floor polygon and the structures slice, never the whole document', async () => {
-    const f = setup();
-    f.prisma.building.findFirst.mockResolvedValue({ id: B, userId: U, name: 'n', blockName: null, kind: 'RESIDENTIAL', northAngle: null, createdAt: date(1), updatedAt: date(2) } as never);
-    f.prisma.buildingUnit.findMany.mockResolvedValue([{ homeId: H, kind: 'FLAT', unitNo: '1', bbNo: null, deedGrossArea: null, bx: null, bz: null, bRotationY: null, by: 0, createdAt: date(1), updatedAt: date(2), levels: [] }] as never);
-    const queries: string[] = [];
-    f.prisma.$queryRaw = vi.fn(async (strings: TemplateStringsArray) => { const q = strings.join('?'); queries.push(q); return q.includes('ANY') ? [{ id: H, name: 'Daire A', deletedAt: null }] : []; }) as never;
+describe('massing (GET /buildings/:id/massing, R3.4)', () => {
+  it('answers every level and the placed units with heights from plain columns, never reading a document', async () => {
+    const f = readSetup({ units: [placedUnitRow()] });
+    const res = await f.service.massing(U, B);
+    expect(res.status).toBe(200);
+    if (res.status !== 200) return;
+    expect(res.body.levels.map((l) => l.id)).toEqual(['L0', 'L1']);
+    const unit = res.body.units[0]!;
+    expect(unit).toMatchObject({ homeId: H, kind: 'FLAT', unitNo: '1', name: 'Daire A', placement: { bx: 1, bz: 2, bRotationY: 0 }, by: 0 });
+    expect(unit.levels).toHaveLength(1);
+    expect(unit.levels[0]).toMatchObject({ levelId: 'L0' });
+    expect(unit.levels[0]!.floorY).toBeCloseTo(0.05, 9);
+    expect(unit.levels[0]!.topY).toBeCloseTo(2.75, 9);
+    const json = JSON.stringify(res.body);
+    for (const key of ['document', 'bbNo', 'deedGrossArea']) expect(json).not.toContain(`"${key}"`);
+    expect(f.queries.some((q) => /document/i.test(q))).toBe(false);
+  });
+
+  it('reads only the placed units of live homes', async () => {
+    const f = readSetup({ units: [placedUnitRow()] });
+    await f.service.massing(U, B);
+    const where = (f.prisma.buildingUnit.findMany.mock.calls[0] as unknown as [{ where: Record<string, unknown> }])[0].where;
+    expect(where).toMatchObject({ buildingId: B, bx: { not: null }, home: { deletedAt: null } });
+  });
+
+  it('answers 304 from the light read alone (no room, no home-name query) when If-None-Match matches', async () => {
+    const f = readSetup({ units: [placedUnitRow()] });
+    const first = await f.service.massing(U, B);
+    const queriesAfterFirst = f.queries.length;
+    const again = await f.service.massing(U, B, first.etag);
+    expect(again).toEqual({ status: 304, etag: first.etag });
+    expect(f.queries.length).toBe(queriesAfterFirst);
+    const cold = readSetup({ units: [placedUnitRow()] });
+    expect(await cold.service.massing(U, B, first.etag)).toEqual({ status: 304, etag: first.etag });
+    expect(cold.queries).toHaveLength(0);
+  });
+
+  it('the ETag changes with a home write, a unit write, a mapping and a building level edit', async () => {
+    const tag = async (units: unknown[], levels = LEVEL_ROWS) => {
+      const f = readSetup({ units });
+      f.prisma.buildingLevel.findMany.mockResolvedValue(levels as never);
+      return (await f.service.massing(U, B)).etag;
+    };
+    const base = await tag([placedUnitRow()]);
+    expect(await tag([placedUnitRow({ home: { updatedAt: date(101) } })])).not.toBe(base);
+    expect(await tag([placedUnitRow({ updatedAt: date(201) })])).not.toBe(base);
+    expect(await tag([placedUnitRow({ levels: [{ homeLevelId: 'hl0', buildingLevelId: 'L1' }] })])).not.toBe(base);
+    expect(await tag([placedUnitRow()], [{ ...LEVEL_ROWS[0]!, elevation: 0.2 }, LEVEL_ROWS[1]!])).not.toBe(base);
+  });
+
+  it('a repeated read is served from the cache; a new home.updatedAt reads the rooms again', async () => {
+    const f = readSetup({ units: [placedUnitRow()] });
+    await f.service.massing(U, B);
+    const first = f.levelQueries().length;
+    await f.service.massing(U, B);
+    expect(f.levelQueries().length).toBe(first);
+    f.prisma.buildingUnit.findMany.mockResolvedValue([placedUnitRow({ home: { updatedAt: date(101) } })] as never);
+    await f.service.massing(U, B);
+    expect(f.levelQueries().length).toBe(first + 1);
+  });
+
+  it('404 for a building that is not the caller’s', async () => {
+    const f = readSetup();
+    f.prisma.building.findFirst.mockResolvedValue(null as never);
+    await expect(f.service.massing(U, B)).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('warns an unmapped home level: a placed room on a level with no mapping', async () => {
+    const f = readSetup({ units: [placedUnitRow()], placedLevels: [{ homeId: H, levelId: 'hl0' }, { homeId: H, levelId: 'hl9' }] });
+    const res = await f.service.massing(U, B);
+    if (res.status !== 200) throw new Error('200 expected');
+    expect(res.body.units[0]!.warnings).toEqual([{ code: 'UNMAPPED_LEVEL', homeLevelId: 'hl9' }]);
+  });
+});
+
+describe('placements batch (PATCH /buildings/:id/placements, R3.2 decision 13)', () => {
+  const triple = { bx: 1, bz: 2, bRotationY: 0.5 };
+  const item = (homeId: string, base = date(5000), over: Record<string, unknown> = {}) => ({ homeId, baseUpdatedAt: base.toISOString(), placement: triple, ...over });
+  const two = [{ homeId: 'h1', updatedAt: date(5000) }, { homeId: 'h2', updatedAt: date(6000) }];
+  const updatedRows = () => [placedUnitRow({ homeId: 'h1' }), placedUnitRow({ homeId: 'h2' })];
+
+  it('one transaction: the building row first, then the cleanup, and no home is ever locked or read', async () => {
+    const f = setup({ batchUnits: two });
+    f.tx.buildingUnit.findMany.mockResolvedValueOnce(two as never).mockResolvedValue(updatedRows() as never);
+    await f.service.updatePlacements(U, B, { units: [item('h1'), item('h2', date(6000))] });
+    expect(f.prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(f.log.slice(0, 2)).toEqual(['lock-building', 'cleanup']);
+    expect(f.log).not.toContain('lock-home');
+    expect(sqlOf(f.raw.mock.calls[0] as unknown[])).toMatch(/FROM buildings WHERE id = \? AND user_id = \? FOR NO KEY UPDATE/);
+    expect(f.raw.mock.calls.every((c) => !/FROM homes WHERE/.test(sqlOf(c as unknown[])))).toBe(true);
+  });
+
+  it('writes every unit with updatedAt set; null clears the whole triple; by is written with it, and left alone when absent', async () => {
+    const f = setup({ batchUnits: two });
+    f.tx.buildingUnit.findMany.mockResolvedValueOnce(two as never).mockResolvedValue(updatedRows() as never);
+    await f.service.updatePlacements(U, B, { units: [item('h1'), item('h2', date(6000), { placement: null }), ] });
+    const calls = f.tx.buildingUnit.update.mock.calls.map((c) => (c as unknown as [{ where: { homeId: string }; data: Record<string, unknown> }])[0]);
+    expect(calls).toHaveLength(2);
+    expect(calls[0]).toMatchObject({ where: { homeId: 'h1' }, data: { bx: 1, bz: 2, bRotationY: 0.5, updatedAt: expect.any(Date) } });
+    expect(calls[1]).toMatchObject({ where: { homeId: 'h2' }, data: { bx: null, bz: null, bRotationY: null, updatedAt: expect.any(Date) } });
+    expect(calls[0]!.data).not.toHaveProperty('by');
+    const withBy = setup({ batchUnits: [two[0]!] });
+    withBy.tx.buildingUnit.findMany.mockResolvedValueOnce([two[0]!] as never).mockResolvedValue([updatedRows()[0]] as never);
+    await withBy.service.updatePlacements(U, B, { units: [item('h1', date(5000), { by: 3 })] });
+    expect((withBy.tx.buildingUnit.update.mock.calls[0] as unknown as [{ data: object }])[0].data).toMatchObject({ bx: 1, by: 3 });
+  });
+
+  it('one stale item rejects the whole batch with 409 UNIT_CHANGED naming the unit, and writes nothing', async () => {
+    const f = setup({ batchUnits: two });
+    const error = await f.service.updatePlacements(U, B, { units: [item('h1'), item('h2', date(1))] }).catch((e: unknown) => e) as ConflictException;
+    expect(error).toBeInstanceOf(ConflictException);
+    expect(error.getResponse()).toMatchObject({ code: 'UNIT_CHANGED', details: { homeId: 'h2', homeIds: ['h2'] } });
+    expect(f.tx.buildingUnit.update).not.toHaveBeenCalled();
+  });
+
+  it('404 naming the homes that are not units of this building (also a removed unit, cleaned first); nothing written', async () => {
+    const f = setup({ batchUnits: [two[0]!] });
+    const error = await f.service.updatePlacements(U, B, { units: [item('h1'), item('zz')] }).catch((e: unknown) => e) as NotFoundException;
+    expect(error).toBeInstanceOf(NotFoundException);
+    expect(error.getResponse()).toMatchObject({ code: 'NOT_FOUND', details: { homeIds: ['zz'] } });
+    expect(f.tx.buildingUnit.update).not.toHaveBeenCalled();
+    expect(f.log.slice(0, 2)).toEqual(['lock-building', 'cleanup']);
+  });
+
+  it('400 for a duplicate home, an empty list, more than 50 units, a bad date or an item without a placement, before any lock', async () => {
+    const f = setup({ batchUnits: two });
+    await expect(f.service.updatePlacements(U, B, { units: [item('h1'), item('h1')] })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(f.service.updatePlacements(U, B, { units: [] })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(f.service.updatePlacements(U, B, { units: Array.from({ length: 51 }, (_, i) => item(`h${i}`)) })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(f.service.updatePlacements(U, B, { units: [item('h1', date(5000), {}), { homeId: 'h2', baseUpdatedAt: 'nope', placement: triple }] })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(f.service.updatePlacements(U, B, { units: [{ homeId: 'h1', baseUpdatedAt: date(5000).toISOString() } as never] })).rejects.toBeInstanceOf(BadRequestException);
+    expect(f.prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('a foreign or unknown building answers 404 before anything else', async () => {
+    const f = setup({ lock: [] });
+    await expect(f.service.updatePlacements(U, B, { units: [item('h1')] })).rejects.toBeInstanceOf(NotFoundException);
+    expect(f.tx.$executeRaw).not.toHaveBeenCalled();
+  });
+});
+
+describe('detail and schedule read slim data only (R3-4)', () => {
+  const spaceRow = (over: Record<string, unknown> = {}) => ({
+    id: 'sp1', homeId: H, levelId: 'hl0', kind: 'ROOM', roomType: 'LIVING', x: 0, z: 0, rotationY: 0, elevation: 0, placed: true, roomId: 'r1', name: 'Salon',
+    floorPolygon: rectPoly(0, 0, 4, 3), ceilingHeight: 2.6, structures: null, ...over,
+  });
+  const areaOpts = () => ({
+    units: [placedUnitRow({ levels: [{ homeLevelId: 'hl0', buildingLevelId: 'L0' }] })],
+    areaLevels: [{ id: 'hl0', homeId: H, name: 'Zemin', sortOrder: 0, elevation: 0 }],
+    areaSpaces: [spaceRow(), spaceRow({ id: 'sp2', roomId: 'r2', roomType: 'BEDROOM', floorPolygon: rectPoly(5, 0, 8, 3), x: 0 })],
+  });
+
+  it('the area queries select columns and the structures slice of the document once, never a whole document', async () => {
+    const f = readSetup(areaOpts());
     const view = await f.service.get(U, B);
-    const q = queries.find((x) => x.includes('floor_polygon'))!;
+    const q = f.queries.find((x) => x.includes('document -> '))!;
+    expect(q.match(/r\.document/g)).toHaveLength(1);
     expect(q).toContain("r.document -> 'structures'");
     expect(q.replace(/r\.document -> 'structures'/g, '')).not.toMatch(/document/);
-    expect(q).toMatch(/h\.deleted_at IS NULL/);
+    expect(q).toContain('r.floor_polygon');
+    expect(q).toContain('r.ceiling_height');
     expect(q).toMatch(/r\.deleted_at IS NULL/);
+    expect(q).toMatch(/ANY\(/);
+    expect(f.queries.find((x) => x.includes('FROM home_connections'))).toMatch(/kind::text = 'STAIR'/);
     expect(JSON.stringify(view)).not.toContain('"document"');
-    expect(view.schedule.areaBasis).toBe('SCAN_NET_PER_ROOM');
+  });
+
+  it('the schedule is computed through the home area table: basis HOME_AREA_TABLE, the unit net is the rooms’ total and carries the "3+1" hint', async () => {
+    const f = readSetup(areaOpts());
+    const view = await f.service.get(U, B);
+    expect(view.schedule.areaBasis).toBe('HOME_AREA_TABLE');
+    expect(view.schedule.rows[0]).toMatchObject({ netArea: 21, openArea: 0, roomSummary: { rooms: 1, salons: 1, label: '1+1' } });
+    expect(view.units[0]).toMatchObject({ homeId: H, roomSummary: { rooms: 1, salons: 1, label: '1+1' } });
+    expect(Array.isArray(view.units[0]!.warnings)).toBe(true);
+  });
+
+  it('the area entry is cached per (home, home.updatedAt): a second read and the CSV run no area query, a home write runs it again', async () => {
+    const f = readSetup(areaOpts());
+    await f.service.get(U, B);
+    expect(f.has("document -> 'structures'")).toBe(1);
+    await f.service.get(U, B);
+    await f.service.scheduleCsv(U, B);
+    expect(f.has("document -> 'structures'")).toBe(1);
+    f.state.infos = [{ id: H, name: 'Daire A', deletedAt: null, updatedAt: date(101) }];
+    await f.service.get(U, B);
+    expect(f.has("document -> 'structures'")).toBe(2); // the entry of the old version does not serve the new one
+  });
+
+  it('a home whose area table throws costs that unit its area (a note), never the building detail, and is not cached', async () => {
+    const f = readSetup(areaOpts());
+    const real = f.service.areaCache.getOrCompute.bind(f.service.areaCache);
+    f.service.areaCache.getOrCompute = vi.fn().mockRejectedValueOnce(new Error('boom')) as never;
+    const view = await f.service.get(U, B);
+    expect(view.schedule.rows[0]).toMatchObject({ netArea: 0, openArea: 0, notes: expect.arrayContaining(['alan hesaplanamadı']) });
+    f.service.areaCache.getOrCompute = real;
+    expect((await f.service.get(U, B)).schedule.rows[0]!.netArea).toBe(21);
+  });
+
+  it('a removed unit reads no rooms and no area; its warnings are empty', async () => {
+    const f = readSetup({ ...areaOpts(), infos: [{ id: H, name: null, deletedAt: date(9), updatedAt: date(100) }] });
+    const view = await f.service.get(U, B);
+    expect(view.units[0]).toMatchObject({ removed: true, warnings: [], roomSummary: null });
+    expect(f.has("document -> 'structures'")).toBe(0);
+  });
+
+  it('the unit’s warnings are the building checks: an elevation mismatch shows in the detail as in the massing', async () => {
+    const f = readSetup({ ...areaOpts(), units: [placedUnitRow({ by: 1 })] });
+    const view = await f.service.get(U, B);
+    expect(view.units[0]!.warnings.map((w) => w.code)).toContain('ELEVATION_MISMATCH');
+    const m = await f.service.massing(U, B);
+    if (m.status !== 200) throw new Error('200 expected');
+    expect(m.body.units[0]!.warnings).toEqual(view.units[0]!.warnings);
   });
 });

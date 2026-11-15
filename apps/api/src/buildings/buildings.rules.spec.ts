@@ -9,7 +9,10 @@ import {
   insertIndexByElevation,
   isPermutation,
   mappingProblem,
+  MASSING_ETAG_VERSION,
+  massingEtag,
   monotoneViolation,
+  placementBatchCheck,
   placementColumns,
   unitsBrokenByOrder,
 } from './buildings.rules';
@@ -123,5 +126,47 @@ describe('footprint ETag and cache validators (§5.1)', () => {
     expect(etagMatches('*', base)).toBe(true);
     expect(etagMatches('"other"', base)).toBe(false);
     expect(etagMatches(undefined, base)).toBe(false);
+  });
+});
+
+describe('massing ETag (R3.4)', () => {
+  const level = (over: Partial<Parameters<typeof massingEtag>[0][number]> = {}) => ({ id: 'L0', kind: 'GROUND', sortOrder: 0, elevation: 0, ...over });
+  const unit = (over: Partial<Parameters<typeof massingEtag>[1][number]> = {}) => ({
+    homeId: 'h1', homeUpdatedAt: new Date(1000), unitUpdatedAt: new Date(2000), mappings: [{ homeLevelId: 'a', buildingLevelId: 'L0' }], ...over,
+  });
+  const base = massingEtag([level()], [unit()]);
+  it('is stable, strong and quoted, independent of the order of levels, units and mappings', () => {
+    expect(base).toMatch(/^"[0-9a-f]{32}"$/);
+    expect(massingEtag([level()], [unit()])).toBe(base);
+    const levels = [level(), level({ id: 'L1', sortOrder: 1, elevation: 3 })];
+    const units = [unit(), unit({ homeId: 'h2', mappings: [{ homeLevelId: 'x', buildingLevelId: 'L0' }, { homeLevelId: 'y', buildingLevelId: 'L1' }] })];
+    const flipped = [{ ...units[1]!, mappings: [...units[1]!.mappings].reverse() }, units[0]!];
+    expect(massingEtag([...levels].reverse(), flipped)).toBe(massingEtag(levels, units));
+  });
+  it('changes with every input the body depends on: a level’s elevation, kind and order, a home write, a unit write, a mapping, the set of units', () => {
+    expect(massingEtag([level({ elevation: 0.1 })], [unit()])).not.toBe(base);
+    expect(massingEtag([level({ kind: 'BASEMENT' })], [unit()])).not.toBe(base);
+    expect(massingEtag([level({ sortOrder: 1 })], [unit()])).not.toBe(base);
+    expect(massingEtag([level({ id: 'L9' })], [unit()])).not.toBe(base);
+    expect(massingEtag([level(), level({ id: 'L1', sortOrder: 1, elevation: 3 })], [unit()])).not.toBe(base);
+    expect(massingEtag([level()], [unit({ homeUpdatedAt: new Date(1001) })])).not.toBe(base);
+    expect(massingEtag([level()], [unit({ unitUpdatedAt: new Date(2001) })])).not.toBe(base);
+    expect(massingEtag([level()], [unit({ mappings: [{ homeLevelId: 'b', buildingLevelId: 'L0' }] })])).not.toBe(base);
+    expect(massingEtag([level()], [])).not.toBe(base);
+  });
+  it('carries its own version and never equals a footprint tag over the same inputs', () => {
+    expect(MASSING_ETAG_VERSION).toBe('v1');
+    expect(massingEtag([level()], [unit()])).not.toBe(footprintEtag('L0', [unit()]));
+  });
+});
+
+describe('placementBatchCheck (PATCH /buildings/:id/placements)', () => {
+  const current = new Map([['h1', new Date(1000)], ['h2', new Date(2000)]]);
+  it('is clean when every item names a unit of the building at its current version', () => {
+    expect(placementBatchCheck([{ homeId: 'h1', baseUpdatedAt: new Date(1000) }, { homeId: 'h2', baseUpdatedAt: new Date(2000) }], current)).toEqual({ unknown: [], stale: [] });
+  });
+  it('names every stale unit and every home that is not a unit of this building, in the order of the items', () => {
+    expect(placementBatchCheck([{ homeId: 'h2', baseUpdatedAt: new Date(1) }, { homeId: 'zz', baseUpdatedAt: new Date(1) }, { homeId: 'h1', baseUpdatedAt: new Date(999) }], current))
+      .toEqual({ unknown: ['zz'], stale: ['h2', 'h1'] });
   });
 });

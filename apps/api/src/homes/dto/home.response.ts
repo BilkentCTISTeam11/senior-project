@@ -1,5 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import type { RaisedArea, RoomDocument, RoomZone, Vec2 } from '@keyif/scene-schema';
+import type { HomeExterior, RaisedArea, RoomDocument, RoomZone, Vec2 } from '@keyif/scene-schema';
+import { homeExteriorResponseApi } from '../homes.exterior';
 import { ZONE_READ_ITEM_SCHEMA } from '../../rooms/dto/room.dto';
 import type { HomeBoxSkipped, HomeContentObject, HomeContents, HomeRoomContents, StairScanObject } from '@keyif/scene-engine';
 import { ConnectionKind, ConnectionSource, RoomType, SpaceKind } from '../../generated/prisma/client';
@@ -139,6 +140,13 @@ export class HomeDetailResponse implements HomeDetailView {
   @ApiProperty({ type: String, nullable: true, description: 'The stored name; null = follows the primary room' }) customName!: string | null;
   @ApiProperty({ type: Number, nullable: true, description: 'P3-8c: the user’s estimate of the outer wall thickness, metres (0.05..1.0); null = not entered' }) outerWallThickness!: number | null;
   @ApiProperty({ type: Number, nullable: true, description: 'P3-8a/8c: the plan’s north direction, radians; null = not set' }) northAngle!: number | null;
+  @ApiProperty(
+    homeExteriorResponseApi(
+      'P3-9: the exterior settings of the outside view (roof, facade, ground, plot), as stored after `HomeExteriorSchema` of @keyif/scene-schema (defaults filled in, e.g. `roof.scope`); null = not set, show the derived defaults (also when the stored value is not readable by this API version). ' +
+      'Detail only: the homes list and every public share view omit it. Opening ids inside it are not validated against the rooms; the engine reports a stale one.',
+    ),
+  )
+  exterior!: HomeExterior | null;
   @ApiProperty({ type: [HomeLevelResponse] }) levels!: HomeLevelResponse[];
   @ApiProperty({ type: [HomeSpaceResponse], description: 'Live spaces, lowest level first' }) spaces!: HomeSpaceResponse[];
   @ApiProperty({ type: [HomeConnectionResponse] }) connections!: HomeConnectionResponse[];

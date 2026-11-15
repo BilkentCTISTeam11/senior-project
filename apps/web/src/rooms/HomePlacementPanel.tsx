@@ -233,7 +233,42 @@ export function PlacementConfirm({ title, children, confirm, cancel, onConfirm, 
   );
 }
 
-export function HomePlacementPanel({ home, levelId, viewAngle, selectedSpaceId, onSelect, onClose, onDirtyChange, blockKey }: {
+/**
+ * Leaving the page with unsaved work asks in the page, once: ONE router blocker and ONE `beforeunload` for whatever is unsaved. The home page mounts
+ * it for the layout mode AND the exterior draft together (a router keeps one active blocker, so two guards would fight), with the text of the case:
+ * the placement's own, the exterior's own, or one that names both. The layout panel mounts it itself only when it runs without the page's guard.
+ * A stage change (a search-param change) never asks.
+ */
+export function PageLeaveGuard({ placementDirty, exteriorDirty, onOpenChange }: { placementDirty: boolean; exteriorDirty: boolean; onOpenChange?: (open: boolean) => void }) {
+  const { t } = useTranslation();
+  const dirty = placementDirty || exteriorDirty;
+  const blocker = useBlocker(({ currentLocation, nextLocation }) => dirty && currentLocation.pathname !== nextLocation.pathname);
+  useEffect(() => {
+    if (!dirty) return;
+    const guard = (event: BeforeUnloadEvent) => { event.preventDefault(); };
+    window.addEventListener('beforeunload', guard);
+    return () => window.removeEventListener('beforeunload', guard);
+  }, [dirty]);
+  const blocked = blocker.state === 'blocked';
+  useEffect(() => {
+    onOpenChange?.(blocked);
+    return () => onOpenChange?.(false);
+  }, [blocked]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!blocked) return null;
+  const both = placementDirty && exteriorDirty;
+  const text = both
+    ? { title: t('homes.leave.bothTitle'), body: t('homes.leave.bothBody'), confirm: t('homes.leave.bothConfirm'), cancel: t('homes.placement.keepEditing') }
+    : exteriorDirty
+      ? { title: t('homes.exterior.discardTitle'), body: t('homes.exterior.discardBody'), confirm: t('homes.exterior.discardConfirm'), cancel: t('homes.exterior.keepEditing') }
+      : { title: t('homes.placement.discardTitle'), body: t('homes.placement.discardBody'), confirm: t('homes.placement.discardConfirm'), cancel: t('homes.placement.keepEditing') };
+  return (
+    <PlacementConfirm title={text.title} confirm={text.confirm} cancel={text.cancel} tone="danger" onCancel={() => blocker.reset()} onConfirm={() => blocker.proceed()}>
+      <p>{text.body}</p>
+    </PlacementConfirm>
+  );
+}
+
+export function HomePlacementPanel({ home, levelId, viewAngle, selectedSpaceId, onSelect, onClose, onDirtyChange, blockKey, pageGuard }: {
   home: HomeDetail;
   levelId: string;
   viewAngle: number;
@@ -245,6 +280,8 @@ export function HomePlacementPanel({ home, levelId, viewAngle, selectedSpaceId, 
   onDirtyChange?: (dirty: boolean) => void;
   /** P3-5 5b: the session key of the pending block to place; absent or null = the single-room mode. */
   blockKey?: string | null;
+  /** The page owns the leave guard (it covers this panel's unsaved layout and its own drafts): the panel mounts none; `open` = the page's prompt is showing. */
+  pageGuard?: { open: boolean };
 }) {
   const { t, i18n } = useTranslation();
   const queryClient = useQueryClient();
@@ -274,6 +311,8 @@ export function HomePlacementPanel({ home, levelId, viewAngle, selectedSpaceId, 
   const [doorLink, setDoorLink] = useState<DoorLink | null>(null);
   /** The block was placed; `link` is a door link that still has to be created (its first try failed). */
   const [saved, setSaved] = useState<{ link: DoorLink | null; failed: boolean } | null>(null);
+  /** The user moved the block, and a reload laid the history out again at that pose (undo cannot reach the start any more): still unsaved. */
+  const [blockMoved, setBlockMoved] = useState(false);
   /** A save or link request is in flight: `busy` is stale for two clicks in one tick, this is not. */
   const sending = useRef(false);
   /** What the pending proposal must still find unchanged when it runs. */
@@ -302,6 +341,7 @@ export function HomePlacementPanel({ home, levelId, viewAngle, selectedSpaceId, 
         if (sameBlockMembers(before, after)) setHistory({ ...history, base: home.spaces });
         else {
           const current = blockPoseOfDraft(before, history.present);
+          if (placementCanUndo(history)) setBlockMoved(true);
           setHistory(createPlacementHistory(current ? blockDraft(after, current) : blockStartDraft(home, blockKey!), home.spaces));
           setDoorLink(null);
           setSnapShown(null);
@@ -326,17 +366,12 @@ export function HomePlacementPanel({ home, levelId, viewAngle, selectedSpaceId, 
   const fitExtent = useMemo(() => placementFitExtent(basePlan, viewAngle, 0.5, drawnPlan) ?? undefined, [basePlan, drawnPlan, viewAngle]);
   const moved = useMemo(() => placementMoved(home.spaces, draft), [home.spaces, draft]);
   // Block mode: the block starts beside the plan and can be saved as it is, so only a change by the user is "unsaved".
-  const dirty = blockMode ? saved === null && placementCanUndo(history) : moved.length > 0;
-  // In-app navigation away from the page with an unsaved layout asks first (a reload or tab close is guarded below).
-  const blocker = useBlocker(({ currentLocation, nextLocation }) => dirty && currentLocation.pathname !== nextLocation.pathname);
+  const dirty = blockMode ? saved === null && (placementCanUndo(history) || blockMoved) : moved.length > 0;
+  // In-app navigation away from the page with an unsaved layout asks first (a reload or tab close too): by the page's guard when it has one
+  // (`pageGuard`), else by the `PageLeaveGuard` this panel mounts itself (`leaveOpen` = its prompt is showing).
+  const [leaveOpen, setLeaveOpen] = useState(false);
   useEffect(() => { onDirtyChange?.(dirty); }, [dirty]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => { onDirtyChange?.(false); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    if (!dirty) return;
-    const guard = (event: BeforeUnloadEvent) => { event.preventDefault(); };
-    window.addEventListener('beforeunload', guard);
-    return () => window.removeEventListener('beforeunload', guard);
-  }, [dirty]);
   useEffect(() => () => {
     if (timer.current !== null) clearTimeout(timer.current);
     if (alignTimer.current !== null) clearTimeout(alignTimer.current);
@@ -813,7 +848,7 @@ export function HomePlacementPanel({ home, levelId, viewAngle, selectedSpaceId, 
   };
 
   // ---- keys --------------------------------------------------------------------------------------------------------
-  const dialogOpen = dialog !== null || blocker.state === 'blocked';
+  const dialogOpen = dialog !== null || leaveOpen || pageGuard?.open === true;
   useEffect(() => {
     const onKey = (event: globalThis.KeyboardEvent) => {
       // Not while a dialog is open or a room is being dragged (the history must not move under the gesture).
@@ -1088,11 +1123,7 @@ export function HomePlacementPanel({ home, levelId, viewAngle, selectedSpaceId, 
         <Button size="sm" data-testid="placement-save" loading={busy} disabled={blockMode ? locked : !dirty || locked} onClick={save}>{t('homes.placement.save')}</Button>
       </div>
 
-      {blocker.state === 'blocked' && (
-        <PlacementConfirm title={t('homes.placement.discardTitle')} confirm={t('homes.placement.discardConfirm')} cancel={t('homes.placement.keepEditing')} tone="danger" onCancel={() => blocker.reset()} onConfirm={() => blocker.proceed()}>
-          <p>{t('homes.placement.discardBody')}</p>
-        </PlacementConfirm>
-      )}
+      {!pageGuard && <PageLeaveGuard placementDirty={dirty} exteriorDirty={false} onOpenChange={setLeaveOpen} />}
       {dialog?.kind === 'discard' && (
         <PlacementConfirm title={t('homes.placement.discardTitle')} confirm={t('homes.placement.discardConfirm')} cancel={t('homes.placement.keepEditing')} tone="danger" onCancel={() => setDialog(null)} onConfirm={() => { setDialog(null); onClose(); }}>
           <p>{t('homes.placement.discardBody')}</p>

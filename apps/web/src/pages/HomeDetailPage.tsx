@@ -15,10 +15,12 @@ import { PerfMeter } from '../embed/PerfMeter';
 import { toErrorText } from '../lib/errorText';
 import { cn } from '../lib/cn';
 import { DollhouseBoundary } from '../rooms/DollhouseBoundary';
+import { ExteriorCard, useExteriorDraft, type ExteriorDraft } from '../rooms/ExteriorCard';
+import { exteriorSkinWanted } from '../rooms/exteriorFlag';
 import { AreaTableCard } from '../rooms/AreaTableCard';
 import { OverlapCard } from '../rooms/OverlapCard';
 import { PlanExportDialog } from '../rooms/PlanExportDialog';
-import { HomePlacementPanel, PlacementConfirm } from '../rooms/HomePlacementPanel';
+import { HomePlacementPanel, PageLeaveGuard, PlacementConfirm } from '../rooms/HomePlacementPanel';
 import { HomePlanSvg } from '../rooms/HomePlanSvg';
 import { StairEditorPanel, type StairEditorCloseReason } from '../rooms/StairEditorPanel';
 import { stairCardVisible, StairsCard } from '../rooms/StairsCard';
@@ -78,6 +80,11 @@ export function HomeDetailPage() {
   // P3-5 5b: the session key of the pending block the layout mode places; null = the ordinary single-room layout mode.
   const [placeBlock, setPlaceBlock] = useState<string | null>(null);
   const [pendingView, setPendingView] = useState<View | null>(null);
+  // P3-9: the unsaved "Dış görünüm" draft lives here (not in the card) so it survives a change of view and the overview can preview it live.
+  // The card and its only preview (the overview's exterior skin) are behind the SAME flag (`exteriorSkinWanted`), read once here and handed to both.
+  const exteriorOn = exteriorSkinWanted(searchParams.toString());
+  const exterior = useExteriorDraft(home, exteriorOn);
+  const [leaveOpen, setLeaveOpen] = useState(false); // the page's leave prompt is showing (the layout panel pauses its keys meanwhile)
   const panelRef = useRef<HTMLElement>(null);
   const planRef = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLElement | null>(null);
@@ -301,6 +308,7 @@ export function HomeDetailPage() {
                 onClose={() => { setPlacing(false); setPlacingDirty(false); setPlaceBlock(null); }}
                 onDirtyChange={setPlacingDirty}
                 blockKey={placeBlock}
+                pageGuard={{ open: leaveOpen }}
               />
             ) : (
               <>
@@ -343,6 +351,8 @@ export function HomeDetailPage() {
       setMenuOpen={setMenuOpen}
       onDesign={open}
       onRename={(roomId, name, returnTo) => { setMenuOpen(false); openRename({ kind: 'room', name, roomId }, returnTo); }}
+      exterior={exterior.value}
+      skin={exteriorOn}
     />
   ) : null;
 
@@ -411,6 +421,8 @@ export function HomeDetailPage() {
       {overview ? (
         <>
           {overview}
+          {/* P3-9: the exterior settings (owner's own home page only; hidden when the API has no `home-exterior@1`). Not while the layout mode runs. */}
+          {!placing && <ExteriorCard home={home} ext={exterior} />}
           {/* Same lists as under the plan: the stairs card and every room of the home; a room opens its overview stage. */}
           <div data-testid="overview-lists">
             {listsOf(
@@ -476,6 +488,8 @@ export function HomeDetailPage() {
       )}
 
       {openDialog}
+      {/* The ONE leave guard of the page (a router keeps one active blocker): unsaved layout and/or unsaved exterior, each with its own text. */}
+      <PageLeaveGuard placementDirty={placing && placingDirty} exteriorDirty={exterior.dirty} onOpenChange={setLeaveOpen} />
       {!placing && <AreaTableCard home={home} zeroLevelId={zeroLevelId} voids={voids} />}
       {exportOpen && <PlanExportDialog home={home} zeroLevelId={zeroLevelId} onZeroLevelChange={setZeroLevelId} onClose={() => setExportOpen(false)} />}
       {pendingView && (
@@ -544,6 +558,10 @@ interface OverviewTabProps {
   onDesign: (room: { id: string; name: string }) => void;
   /** `returnTo`: the "..." button, where focus goes back to when the rename dialog closes. */
   onRename: (roomId: string, name: string, returnTo: HTMLElement | null) => void;
+  /** P3-9: the exterior settings to draw (the unsaved draft, else the saved ones); `undefined` = the API has none (the overview reads the home). */
+  exterior: ExteriorDraft['value'];
+  /** P3-9: draw the exterior skin (the page's reading of the flag, also what shows the card). */
+  skin: boolean;
 }
 
 /**
@@ -551,7 +569,7 @@ interface OverviewTabProps {
  * a level, and the room card (name, area, design, **Tasarla**, "...") in the room stage. Single column at every width: on a phone the
  * card sits under the 3D view with the page's gutter and sticks to the bottom of the screen.
  */
-function OverviewTab({ home, voids, overviewHome, stage, goStage, viewAngle, boxesOn, designs, designsReady, openReady, menuOpen, setMenuOpen, onDesign, onRename }: OverviewTabProps) {
+function OverviewTab({ home, voids, overviewHome, stage, goStage, viewAngle, boxesOn, designs, designsReady, openReady, menuOpen, setMenuOpen, onDesign, onRename, exterior, skin }: OverviewTabProps) {
   const { t, i18n } = useTranslation();
   const fmt = (n: number) => new Intl.NumberFormat(i18n.resolvedLanguage ?? 'tr', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(n);
   // P3-3e-3 S3: the furniture boxes of the chosen level; nothing is asked outside (the building stage loads no interiors).
@@ -605,7 +623,7 @@ function OverviewTab({ home, voids, overviewHome, stage, goStage, viewAngle, box
         <div className="mt-3">
           <DollhouseBoundary>
             <Suspense fallback={<p className="text-ink-500">{t('common.loading')}</p>}>
-              <HomeOverview home={home} state={stage} onStateChange={goStage} viewAngle={viewAngle} focusNav contents={contents} />
+              <HomeOverview home={home} state={stage} onStateChange={goStage} viewAngle={viewAngle} focusNav contents={contents} exterior={exterior} skin={skin} />
             </Suspense>
           </DollhouseBoundary>
         </div>

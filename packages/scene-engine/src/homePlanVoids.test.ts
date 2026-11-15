@@ -188,12 +188,14 @@ describe('homeAreaTable: the gallery void is taken off the room above', () => {
     const upper = (zones: RoomZone[] | undefined) => at('U', 'L1', 5, 4, -2.6, 0, { room: { ...(zones ? { zones } : {}) } });
     const strip = (x: AreaTable): AreaTable => JSON.parse(JSON.stringify(x, (k, v) => (k === 'zoneRows' ? undefined : v)));
 
-    it('the sub-rows still sum to netAreaScan and the deduction stays on the parent row', () => {
+    it('the sub-rows sum to the row\'s net area (the floor that exists) and the deduction stays on the parent row', () => {
+      // Review 2: the zone (12 m2) holds 1.6 m2 of the gallery cut, so its sub-row is 10.4 m2 and no remainder row is left (was: 12 + 8 = netAreaScan 20).
       const zones = [zone('z', 'Çalışma', 0, 0, 3, 4)];
       const withZones = homeAreaTable(gallery([R, upper(zones), B]));
       const row = rowOf(withZones, 'U');
-      expect(row.zoneRows).toHaveLength(2);
-      expect(row.zoneRows!.reduce((a, z) => a + z.area, 0)).toBeCloseTo(row.netAreaScan, 9);
+      expect(row.zoneRows).toHaveLength(1);
+      expect(row.zoneRows![0]!.area).toBeCloseTo(10.4, 2);
+      expect(row.zoneRows!.reduce((a, z) => a + z.area, 0)).toBeCloseTo(row.netArea, 9);
       expect(row.netAreaScan).toBe(20);
       expect(row.galleryVoid).toBe(9.6);
       expect(row.netArea).toBe(10.4);

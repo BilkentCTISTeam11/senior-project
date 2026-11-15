@@ -6,7 +6,7 @@ import { isApiError } from '../api/client';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
-import { homeKey, mergeSpace, previewMerge, type HomeDetail } from './homes.api';
+import { homeKey, isMergeRouteMissing, mergeSpace, previewMerge, refetchHome, type HomeDetail } from './homes.api';
 import { MergeDialog } from './MergeDialog';
 import { mergeDoneText, mergeLines, mergePlan, mergeRefusalText, stairsOfRemoved, type MergePlan, type MergeSummary } from './mergeNesting';
 import { useDeleteRoom } from './rooms.api';
@@ -36,7 +36,9 @@ function writeDismissed(homeId: string, keys: Set<string>) {
 /**
  * P3-6n: rooms scanned inside each other (the same place twice). One row per nested pair not dismissed. P3-4d S3: a NESTED pair (the small room
  * lies inside the large one) also offers "Tek oda yap" (the small room becomes a zone of the large one); the success sentence stays here after the
- * pair is gone. The web has no capability reader: a 404 without details from the merge route (an older API) hides the action.
+ * pair is gone. The web has no capability reader: the 404 of a server WITHOUT the merge route (`isMergeRouteMissing`) hides the action; the merge
+ * service's own 404s are real (the home or a room changed): the home reloads and the action stays. The confirmation is of the dry run it lists: the
+ * real merge carries the `updatedAt` the dry run was requested at, and a 409 HOME_CHANGED repeats the dry run on the reloaded home first.
  */
 export function OverlapCard({ home }: { home: HomeDetail }) {
   const [dismissed, setDismissed] = useState(() => readDismissed(home.id));
@@ -77,7 +79,8 @@ export function OverlapCard({ home }: { home: HomeDetail }) {
 }
 
 type MergeDialogData =
-  | { kind: 'confirm'; pairKey: string; plan: MergePlan; summary: MergeSummary }
+  /** `baseUpdatedAt`: the home version the dry run was requested at (what the real merge is guarded by); `rechecked`: the dry run was repeated after a change. */
+  | { kind: 'confirm'; pairKey: string; plan: MergePlan; summary: MergeSummary; baseUpdatedAt: string; rechecked: boolean }
   | { kind: 'refused'; text: string };
 
 interface RowsProps {
@@ -122,7 +125,7 @@ function OverlapRows({ home, open, onDismiss, mergeSupported, onMergeUnsupported
   /** A failed merge request: no route (hide the action), a changed home (reload), a refusal (its text, no confirm) or a plain error. */
   const mergeFailed = (e: unknown, plan: MergePlan) => {
     if (isApiError(e)) {
-      if (e.statusCode === 404 && e.details === undefined) {
+      if (isMergeRouteMissing(e)) {
         setDialog(null);
         onMergeUnsupported();
         return;
@@ -147,10 +150,11 @@ function OverlapRows({ home, open, onDismiss, mergeSupported, onMergeUnsupported
     inFlight.current = true;
     setMergeError(null);
     setPreviewing(k);
+    const baseUpdatedAt = home.updatedAt; // the version this dry run is requested at: the real merge is guarded by it, not by a later one
     try {
       const res = await previewMerge(home.id, plan.removedId, plan.intoId);
       if (!res.merge) throw new Error('merge dry run without a summary');
-      setDialog({ kind: 'confirm', pairKey: k, plan, summary: res.merge });
+      setDialog({ kind: 'confirm', pairKey: k, plan, summary: res.merge, baseUpdatedAt, rechecked: false });
     } catch (e) {
       mergeFailed(e, plan);
     } finally {
@@ -159,19 +163,43 @@ function OverlapRows({ home, open, onDismiss, mergeSupported, onMergeUnsupported
     }
   };
 
+  /**
+   * The home changed between the dry run and the confirmation (409 HOME_CHANGED): nothing was merged. Reload the home (the cache follows), repeat
+   * the dry run against that version and show its summary in the same dialog, so the user confirms what will actually happen. The pair must still
+   * be a nested pair; otherwise the dialog closes with "the home changed".
+   */
+  const recheck = async (k: string, plan: MergePlan) => {
+    try {
+      const fresh = await refetchHome(queryClient, home.id);
+      const pair = nestedPairs(fresh).find((p) => pairKey(p) === k);
+      const next = pair ? mergePlan(fresh, pair) : null;
+      if (!next) {
+        setDialog(null);
+        setMergeError('changed');
+        return;
+      }
+      const res = await previewMerge(home.id, next.removedId, next.intoId);
+      if (!res.merge) throw new Error('merge dry run without a summary');
+      setDialog({ kind: 'confirm', pairKey: k, plan: next, summary: res.merge, baseUpdatedAt: fresh.updatedAt, rechecked: true });
+    } catch (e) {
+      mergeFailed(e, plan);
+    }
+  };
+
   const confirmMerge = async () => {
     if (inFlight.current || dialog?.kind !== 'confirm') return;
-    const { pairKey: k, plan } = dialog;
+    const { pairKey: k, plan, baseUpdatedAt } = dialog;
     inFlight.current = true;
     setConfirming(true);
     try {
-      const res = await mergeSpace(queryClient, home.id, plan.removedId, plan.intoId, home.updatedAt);
+      const res = await mergeSpace(queryClient, home.id, plan.removedId, plan.intoId, baseUpdatedAt);
       const names = { a: nameOf(plan.intoId), b: nameOf(plan.removedId) };
       const text = mergeDoneText(t, res.merge, res.replay === true, names, stairsOfRemoved(home, plan).lower);
       setDialog(null);
       onMerged(k, text);
     } catch (e) {
-      mergeFailed(e, plan);
+      if (isApiError(e) && e.code === 'HOME_CHANGED') await recheck(k, plan);
+      else mergeFailed(e, plan);
     } finally {
       inFlight.current = false;
       setConfirming(false);
@@ -211,6 +239,7 @@ function OverlapRows({ home, open, onDismiss, mergeSupported, onMergeUnsupported
       {dialog?.kind === 'confirm' && (
         <MergeDialog
           lines={mergeLines(t, dialog.summary, { a: nameOf(dialog.plan.intoId), b: nameOf(dialog.plan.removedId) }, stairsOfRemoved(home, dialog.plan), i18n.resolvedLanguage ?? 'tr')}
+          notice={dialog.rechecked ? t('homes.merge.rechecked') : undefined}
           busy={confirming}
           onConfirm={() => void confirmMerge()}
           onClose={() => setDialog(null)}

@@ -91,6 +91,26 @@ describe('homeRoom/deselect and homeRoom/cleared (P3-6q: the host closes the ope
   });
 });
 
+describe('buildingUnit/open (P3-8a R3-8: the read-only building view asks the host to open one unit\'s home)', () => {
+  const open = { type: 'buildingUnit/open', homeId: '3f6c1c52-8a41-4d38-9b64-0d9f5a7b2c10' };
+  it('web -> host carries one safe home id, as object or JSON string', () => {
+    expect(parseWebToHost(open)).toEqual(open);
+    expect(parseWebToHost(JSON.stringify(open))).toEqual(open);
+    expect(parseWebToHost({ ...open, homeId: 'h_1-A' })).toEqual({ ...open, homeId: 'h_1-A' });
+    expect(parseWebToHost({ ...open, homeId: 'x'.repeat(64) })).not.toBeNull();
+  });
+  it('rejects a missing, empty, long, odd-character or non-string id, extra keys are stripped and a near-miss type is ignored', () => {
+    for (const homeId of [undefined, '', 'x'.repeat(65), 'a/b', '../x', 'a b', 'a?b', 'h\n1', 5, null, ['h1']]) expect(parseWebToHost({ type: 'buildingUnit/open', homeId })).toBeNull();
+    expect(parseWebToHost({ type: 'buildingUnit/open' })).toBeNull();
+    for (const type of ['buildingUnit/opened', 'buildingUnit/open ', 'BuildingUnit/open', 'buildingUnit/', 'building/open']) expect(parseWebToHost({ type, homeId: 'h1' })).toBeNull();
+    expect(parseWebToHost({ ...open, pad: 'x'.repeat(33 * 1024) })).toBeNull(); // 32 KB limit
+    expect(parseWebToHost('{"type":"buildingUnit/open","homeId":"h1"')).toBeNull();
+  });
+  it('is a page -> host message only', () => {
+    expect(parseHostToWeb(open)).toBeNull();
+  });
+});
+
 describe('summarizeFps', () => {
   it('computes p50 / p10 / avg with nearest rank', () => {
     const buckets = [60, 60, 60, 60, 60, 60, 60, 60, 30, 20];

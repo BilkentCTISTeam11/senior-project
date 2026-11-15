@@ -52,7 +52,7 @@ const tx = {
   $executeRaw: vi.fn(),
   userConsent: { findMany: vi.fn(), create: vi.fn() },
   roomOpening: { deleteMany: vi.fn(), createMany: vi.fn() },
-  design: { aggregate: vi.fn(), findMany: vi.fn(), updateMany: vi.fn() },
+  design: { aggregate: vi.fn(), findMany: vi.fn(), updateMany: vi.fn(), count: vi.fn() },
 };
 const prisma = { ...tx, $transaction: vi.fn() };
 const homes = { lockRoomHome: vi.fn(), afterRoomDocument: vi.fn(), afterRoomDeleted: vi.fn(), createForRoom: vi.fn(), ensureHomeNow: vi.fn() };
@@ -273,7 +273,12 @@ it('rename bypasses document parsing and CAS for legacy rooms', async () => {
   await service.update('owner', 'room', { name: 'renamed' });
   expect(tx.room.updateMany).toHaveBeenCalledWith({ where: { id: 'room', userId: 'owner', deletedAt: null }, data: { name: 'renamed' } });
   expect(tx.room.update).not.toHaveBeenCalled();
-  expect(prisma.$transaction).not.toHaveBeenCalled();
+  // Review 2 item 6 (was: no transaction at all): the rename is one short transaction that takes the home lock first, so
+  // `homes.updated_at` (the massing ETag's version) follows a name that a home without a name of its own displays. Still no CAS, no document parse.
+  expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+  expect(homes.lockRoomHome).toHaveBeenCalledWith(tx, 'room');
+  expect(homes.lockRoomHome.mock.invocationCallOrder[0]).toBeLessThan(tx.room.updateMany.mock.invocationCallOrder[0]!);
+  expect(homes.afterRoomDocument).not.toHaveBeenCalled();
 });
 
 it('confirmation leaves updated_at untouched so the same geometry baseUpdatedAt still passes', async () => {
@@ -1338,5 +1343,52 @@ describe('M9-4 P3 detection summary (capture write, retention, exposure)', () =>
     tx.room.findFirst.mockResolvedValue({ ...record, detectionSummary: good, space: null });
     const view = await service.getOwned('owner', 'room');
     expect(JSON.stringify(view)).not.toMatch(/detectionSummary|detection_summary|textiles\.cushion/);
+  });
+});
+
+describe('room delete, shared by remove and the merge (review 2 A3 and item 8)', () => {
+  const NOW = new Date('2026-11-15T12:00:00.000Z');
+  it('softDeleteRoomInTx locks the space row first, soft-deletes the designs and the room, and clears the detection summary', async () => {
+    tx.design.updateMany.mockResolvedValue({ count: 2 });
+    const out = await service.softDeleteRoomInTx(tx as never, 'owner', 'room', NOW);
+    expect(out).toEqual({ deleted: true, remainingDesigns: 0 });
+    expect(tx.$queryRaw.mock.calls[0]![0].join('?')).toMatch(/FROM home_spaces WHERE room_id = \? FOR NO KEY UPDATE/);
+    expect(tx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(tx.design.updateMany.mock.invocationCallOrder[0]!);
+    expect(tx.design.updateMany).toHaveBeenCalledWith({ where: { roomId: 'room', deletedAt: null }, data: { deletedAt: NOW } });
+    expect(tx.room.updateMany).toHaveBeenCalledWith({ where: { id: 'room', userId: 'owner', deletedAt: null }, data: { deletedAt: NOW, detectionSummary: expect.anything() } });
+    expect(String(tx.room.updateMany.mock.calls[0]![0].data.detectionSummary)).toMatch(/DbNull/i);
+  });
+  it('with onlyDesigns it soft-deletes just those and reports the live designs left (a design nobody planned for)', async () => {
+    tx.design.count.mockResolvedValue(1);
+    const out = await service.softDeleteRoomInTx(tx as never, 'owner', 'room', NOW, { onlyDesigns: ['d1'] });
+    expect(out).toEqual({ deleted: true, remainingDesigns: 1 });
+    expect(tx.design.updateMany).toHaveBeenCalledWith({ where: { roomId: 'room', deletedAt: null, id: { in: ['d1'] } }, data: { deletedAt: NOW } });
+    expect(tx.design.count).toHaveBeenCalledWith({ where: { roomId: 'room', deletedAt: null } });
+  });
+  it('a room that is not live is deleted: false', async () => {
+    tx.room.updateMany.mockResolvedValue({ count: 0 });
+    expect((await service.softDeleteRoomInTx(tx as never, 'owner', 'room', NOW)).deleted).toBe(false);
+  });
+  it('remove: home lock, the shared helper, afterRoomDeleted, then the purge and the match-run drop after commit', async () => {
+    homes.lockRoomHome.mockResolvedValue({ id: 'space' });
+    objectCrops.purgeRoomBestEffort.mockResolvedValue(undefined);
+    tx.design.updateMany.mockResolvedValue({ count: 0 });
+    await service.remove('owner', 'room');
+    expect(homes.lockRoomHome).toHaveBeenCalledWith(tx, 'room');
+    expect(homes.afterRoomDeleted).toHaveBeenCalledWith(tx, { id: 'space' }, expect.any(Date));
+    expect(objectCrops.purgeRoomBestEffort).toHaveBeenCalledWith('owner', 'room');
+  });
+  it('remove of a room that is gone in the transaction is a 404 and runs no follow-up', async () => {
+    tx.room.updateMany.mockResolvedValue({ count: 0 });
+    await expect(service.remove('owner', 'room')).rejects.toMatchObject({ response: { code: 'NOT_FOUND' } });
+    expect(homes.afterRoomDeleted).not.toHaveBeenCalled();
+    expect(objectCrops.purgeRoomBestEffort).not.toHaveBeenCalled();
+  });
+  it('afterRoomRemoved purges object data only when asked (the merge keeps B’s: its objects live in A now)', async () => {
+    objectCrops.purgeRoomBestEffort.mockResolvedValue(undefined);
+    await service.afterRoomRemoved('owner', 'room', { purgeObjectData: false });
+    expect(objectCrops.purgeRoomBestEffort).not.toHaveBeenCalled();
+    await service.afterRoomRemoved('owner', 'room', { purgeObjectData: true });
+    expect(objectCrops.purgeRoomBestEffort).toHaveBeenCalledWith('owner', 'room');
   });
 });

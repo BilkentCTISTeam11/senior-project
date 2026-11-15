@@ -91,6 +91,12 @@ export const WebToHostSchema = z.discriminatedUnion('type', [
    * `move` at most once per animation frame, `end` on release, `cancel` when the gesture is aborted (the stair keeps its place).
    */
   z.object({ type: z.literal('homeStair/drag'), phase: z.enum(['start', 'move', 'end', 'cancel']), point: z.tuple([z.number().finite(), z.number().finite()]) }),
+  /**
+   * P3-8a R3-8: "Evi aç" on a unit's card in the read-only building view (`/embed/building/:id`): the host opens that home's screen. The plain
+   * `nav` message cannot do it (it closes the panel for any path outside its scope). One message per tap; the id is the safe-id shape the
+   * host's routes accept, so a malformed one never parses.
+   */
+  z.object({ type: z.literal('buildingUnit/open'), homeId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/) }),
   z.object({ type: z.literal('error'), message: z.string().max(2000) }),
   /** M9-1f part 2: the page handled (or had already handled) this `placePending`; the app drops its pending entry. */
   z.object({ type: z.literal('placePendingAck'), handoffId: z.string().min(1).max(64) }),

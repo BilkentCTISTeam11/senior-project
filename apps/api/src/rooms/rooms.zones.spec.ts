@@ -4,7 +4,7 @@ import { ROOM_CAPTURE_QUEUE } from '@keyif/jobs';
 import { type RoomDocument, RoomDocumentSchema, type RoomZone, type Vec2 } from '@keyif/scene-schema';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ObjectCropsService } from '../capture/object-crops.service';
-import { RoomsService } from './rooms.service';
+import { RoomsService, sameRing } from './rooms.service';
 import { DesignsService } from './designs.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { EntitlementsService } from '../entitlements/entitlements.service';
@@ -196,11 +196,16 @@ describe('create paths carry zones', () => {
     expect((await service.createFromTemplate('owner', { templateKey: 'plain' })).document).not.toHaveProperty('zones');
   });
 
-  it('copyDocument (share copy) keeps zones', async () => {
-    const source = record(room({ zones: [right] }));
+  // Review 2 A1 (was: 'copyDocument (share copy) keeps zones'): the copy always crosses users (the accept refuses the owner's own design),
+  // and a zone is the owner's naming of the owner's space (after a merge its id is `zm_<space id>`): it never leaves the owner in v1.
+  it('copyDocument (share copy) drops the owner\'s zones, whatever their id', async () => {
+    const merged: RoomZone = { ...right, id: 'zm_01a1e0c4-1b76-7729-8e4b-d8f4092878f4' };
+    const source = record(room({ zones: [right, merged] }));
     tx.room.create.mockImplementation(async ({ data }) => ({ ...source, ...data, id: 'copy' }));
     await service.copyDocument(tx as never, 'owner', source as never, new Map());
-    expect(tx.room.create.mock.calls[0]?.[0].data.document.zones).toEqual([right]);
+    const stored = tx.room.create.mock.calls[0]?.[0].data.document;
+    expect(stored).not.toHaveProperty('zones');
+    expect(JSON.stringify(stored)).not.toContain('zm_');
   });
 });
 
@@ -260,5 +265,39 @@ describe('a floor polygon edit: zones follow, are clipped, and the count is repo
     const view = await service.update('owner', 'room', { floorPolygon: [[10, 20], [14, 20], [14, 24], [10, 24]] });
     expect(written().zones).toEqual([right]);
     expect(view).not.toHaveProperty('zonesDropped');
+  });
+});
+
+describe('the zm_ zone ids are reserved for merges (review 2 item 9)', () => {
+  const forged: RoomZone = { ...left, id: 'zm_01a1e0c4-1b76-7729-8e4b-d8f4092878f4' };
+  const kept = { ...right, id: 'zm_aaaaaaaa-0000-4000-8000-000000000001' };
+  it('update refuses a zone id with the prefix that the room does not store, naming the zone', async () => {
+    await expect(service.update('owner', 'room', { zones: [right, forged] as never })).rejects.toMatchObject({ response: { code: 'ZONES_INVALID', details: { index: 1 } } });
+    expect(tx.room.updateMany).not.toHaveBeenCalled();
+  });
+  it('update accepts it when the stored document already holds that id (an editor sends stored ids back), and other ids stay free', async () => {
+    tx.room.findFirst.mockResolvedValue(record(room({ zones: [kept] })));
+    await service.update('owner', 'room', { zones: [kept, left] as never });
+    expect(written().zones?.map((z) => z.id)).toEqual([kept.id, 'left']);
+  });
+  it('every create path refuses it too (rect, polygon, template and capture all end in create)', async () => {
+    await expect(service.createPolygon('owner', { name: 'P', ceilingHeight: 2.7, floorPolygon: square, zones: [forged] } as never)).rejects.toMatchObject({ response: { code: 'ZONES_INVALID' } });
+    expect(tx.room.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('sameRing (review 2 item 10)', () => {
+  it('is the same ring up to a rotation of the start vertex and a translation, to a millimetre', () => {
+    expect(sameRing(square, square)).toBe(true);
+    for (let k = 1; k < 4; k++) expect(sameRing(square, [...square.slice(k), ...square.slice(0, k)])).toBe(true);
+    expect(sameRing(square, [[14, 24], [10, 24], [10, 20], [14, 20]])).toBe(true);
+    expect(sameRing(square, square.map(([x, z]) => [x + 0.0004, z - 0.0004] as Vec2))).toBe(true);
+  });
+  it('is not a different shape, a different size or a different vertex count', () => {
+    expect(sameRing(square, [[0, 0], [4, 0], [4, 3], [0, 3]])).toBe(false);
+    expect(sameRing(square, [[0, 0], [4, 0], [4, 4.002], [0, 4]])).toBe(false);
+    expect(sameRing(square, [[0, 0], [4, 0], [4, 2], [4, 4], [0, 4]])).toBe(false);
+    expect(sameRing(square, [...square].reverse())).toBe(false); // the opposite winding is another ring (callers normalise winding first)
+    expect(sameRing([], [])).toBe(false);
   });
 });

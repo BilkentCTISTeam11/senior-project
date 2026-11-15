@@ -12,7 +12,7 @@ import { colors, spacing, typography } from '../theme';
 import { announce } from '../ui/announce';
 import { MAX_FONT_SCALE } from '../ui/fontScale';
 import { Button, Card, toast } from '../ui';
-import { homeKey, mergeHomeSpace, previewMergeHomeSpace, type HomeDetail, type MergeSummary } from './homeCapture.api';
+import { fetchHome, homeKey, mergeHomeSpace, previewMergeHomeSpace, type HomeDetail, type MergeSummary } from './homeCapture.api';
 import { HomeMergeDialog } from './HomeMergeDialog';
 import { mergeDoneText, mergeLines, mergePlan, mergeRefusalText, stairsOfRemoved, type MergePlan } from './mergeNesting';
 
@@ -28,7 +28,8 @@ async function readDismissed(homeId: string): Promise<string[]> {
 }
 
 type MergeDialogData =
-  | { kind: 'confirm'; pairKey: string; plan: MergePlan; summary: MergeSummary }
+  // `baseUpdatedAt`: the home version the dry run was asked against; the irreversible merge is guarded by THIS value, never by the live prop.
+  | { kind: 'confirm'; pairKey: string; plan: MergePlan; summary: MergeSummary; baseUpdatedAt: string; refreshed?: boolean }
   | { kind: 'refused'; text: string };
 
 /**
@@ -104,27 +105,62 @@ export function HomeOverlapCard({ home }: { home: HomeDetail }) {
     inFlight.current = true;
     setMergeError(null);
     setPreviewing(key);
+    // Read before the await: the version can only be older than (never newer than) what the server answered the dry run from.
+    const baseUpdatedAt = home.updatedAt;
     try {
       const result = await previewMergeHomeSpace(home.id, plan.removedId, plan.intoId);
       if (!result.merge) throw new Error('merge dry run without a summary');
-      setDialog({ kind: 'confirm', pairKey: key, plan, summary: result.merge });
+      setDialog({ kind: 'confirm', pairKey: key, plan, summary: result.merge, baseUpdatedAt });
     } catch (error) { mergeFailed(error, plan); }
     finally { inFlight.current = false; setPreviewing(null); }
   }
   async function confirmMerge() {
     if (inFlight.current || dialog?.kind !== 'confirm') return;
-    const { pairKey, plan } = dialog;
+    const { pairKey, plan, baseUpdatedAt } = dialog;
     inFlight.current = true;
     setConfirming(true);
     try {
-      const result = await mergeHomeSpace(home.id, plan.removedId, plan.intoId, home.updatedAt);
+      const result = await mergeHomeSpace(home.id, plan.removedId, plan.intoId, baseUpdatedAt);
       const text = mergeDoneText(t, result.merge, result.replay === true, { a: nameOf(plan.intoId), b: nameOf(plan.removedId) }, stairsOfRemoved(home, plan).lower);
       setDialog(null);
       setMerged((prev) => [...prev, pairKey]);
       setNotice(text);
       announce(text);
-    } catch (error) { mergeFailed(error, plan); }
+    } catch (error) {
+      if (error instanceof ApiError && error.code === 'HOME_CHANGED') await redoPreview(pairKey, plan);
+      else mergeFailed(error, plan);
+    }
     finally { inFlight.current = false; setConfirming(false); }
+  }
+  /**
+   * 409 HOME_CHANGED at the tap: the home moved on after the dry run, so the list the user confirmed is no longer what the merge would do.
+   * The fresh home is read, the dry run is repeated against its version and the NEW summary is shown (with a line saying so); nothing is merged
+   * until the user confirms again. A pair that is no longer nested, a refusal or a failed read ends in the usual messages.
+   */
+  async function redoPreview(pairKey: string, plan: MergePlan) {
+    let fresh: HomeDetail;
+    try {
+      fresh = await fetchHome(home.id);
+    } catch {
+      // The fresh home cannot be read: the old behaviour (reload, "the home changed").
+      void queryClient.invalidateQueries({ queryKey: homeKey(home.id) });
+      setDialog(null);
+      setMergeError('changed');
+      return;
+    }
+    queryClient.setQueryData(homeKey(home.id), fresh);
+    const pair = nestedPairs(fresh as unknown as HomePlanInput).find((p) => `${p.aId}|${p.bId}` === pairKey);
+    const freshPlan = pair ? mergePlan(fresh, pair) : null;
+    if (!freshPlan || freshPlan.removedId !== plan.removedId || freshPlan.intoId !== plan.intoId) {
+      setDialog(null);
+      setMergeError('changed');
+      return;
+    }
+    try {
+      const result = await previewMergeHomeSpace(fresh.id, plan.removedId, plan.intoId);
+      if (!result.merge) throw new Error('merge dry run without a summary');
+      setDialog({ kind: 'confirm', pairKey, plan, summary: result.merge, baseUpdatedAt: fresh.updatedAt, refreshed: true });
+    } catch (error) { mergeFailed(error, plan); }
   }
 
   const choosingPair = choosing ? pairs.find((p) => `${p.aId}|${p.bId}` === choosing) : undefined;
@@ -162,6 +198,7 @@ export function HomeOverlapCard({ home }: { home: HomeDetail }) {
     {mergeError && <Card><Text accessibilityRole="alert" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.danger }}>{mergeError === 'changed' ? t('homes.merge.changed') : t('common.error')}</Text></Card>}
     {dialog?.kind === 'confirm' && <HomeMergeDialog
       lines={mergeLines(t, dialog.summary, { a: nameOf(dialog.plan.intoId), b: nameOf(dialog.plan.removedId) }, stairsOfRemoved(home, dialog.plan), i18n.language)}
+      notice={dialog.refreshed ? t('homes.merge.refreshed') : undefined}
       busy={confirming} onConfirm={() => void confirmMerge()} onClose={() => setDialog(null)} />}
     {dialog?.kind === 'refused' && <HomeMergeDialog refusal={dialog.text} busy={false} onConfirm={() => undefined} onClose={() => setDialog(null)} />}
     {choosingPair && <ActionSheet title={t('homes.overlap.chooseTitle')} actions={[choice(choosingPair.aId), choice(choosingPair.bId)]} onClose={() => setChoosing(null)} />}
