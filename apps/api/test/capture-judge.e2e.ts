@@ -506,8 +506,11 @@ describe('OC-08 capture judge', () => {
     expect(ids).toEqual(expect.arrayContaining([good, next, cappedSecond]));
     expect(ids).not.toContain(ofSuspended);
     expect(ids).not.toContain(ofDeleted);
-    // The good scan's set is at the current required version: a higher requirement leaves it out.
-    expect(await candidates({ required: required + 1 })).not.toContain(good);
+    // A requirement above the version the good scan's set was uploaded under leaves it out. That version is the uploader's
+    // granted one, which may be above `required` (OBJECT_CAPTURE: required 1, latest 2), so it is read from the row.
+    const goodSet = await t.prisma.captureEvidence.findFirstOrThrow({ where: { assetId: good }, select: { consentVersion: true } });
+    expect(await candidates({ required: goodSet.consentVersion })).toContain(good);
+    expect(await candidates({ required: goodSet.consentVersion + 1 })).not.toContain(good);
 
     // The capped vendor reaches its 10 AUTO rows of today (FAILED counts) on its first scan: its second is left out, and a page
     // of one that starts after the first scan goes straight to the other vendor's scan.
