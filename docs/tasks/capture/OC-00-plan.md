@@ -83,6 +83,11 @@ product's door frames, routed band, grips and real handles "much better". From t
     live server as part of the next deploy of this branch, after the usual backup; setting it back is the rollback.
 21. **The referee's score does not rank or gate photo-model versions** (2026-11-14): the owner-approved chair v7
     scored 72 while v5 and v6, which he had corrected, scored 80. The vendor's acceptance and the code checks decide.
+22. **Wording read and approved by the owner** (2026-11-15, "okudum onaylıyorum", after being given both files): the
+    draft of `OBJECT_CAPTURE` text version 2 (tr and en) and the vendor advice sentences of OC-09
+    (`OC-09-advice-texts.md`, including the "ask our team" sentences as written, without a quota clause). Per rule 13
+    the consent text stays a draft, with its `TODO(owner, lawyer)` lines, until the lawyer releases it; the owner's
+    part is done. A later change of either text needs his reading again.
 16. **The flow:** add the product, take or upload its photos, the system sorts them and names what is missing, enter
     the measured size, then the model: scan with the phone (matte, organic products) or build from the photos (boxy,
     glossy, mirrored products), with the pre-check proposing which; the model goes to review.
