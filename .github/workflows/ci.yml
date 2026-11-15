@@ -8,6 +8,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      runs_on:
+        description: 'Runner labels as a JSON array, e.g. ["self-hosted","Windows","keyif-ci"]. Empty = the usual pool.'
+        required: false
+        default: ''
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
@@ -15,6 +20,12 @@ concurrency:
 
 permissions:
   contents: read
+
+# Every runner labelled self-hosted + keyif-ci takes jobs (the shared Mac and the Windows machines). On Windows the steps
+# run in Git Bash: the runner's PATH must resolve `bash` to Git's bash.exe, not the WSL launcher in System32.
+defaults:
+  run:
+    shell: bash
 
 env:
   NODE_VERSION: '22'
@@ -66,7 +77,7 @@ jobs:
   # services needed — nothing under src/**/*.spec.ts talks to Postgres/Redis/S3.
   verify:
     name: Lint, typecheck, unit tests
-    runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '["self-hosted","macOS","keyif-ci"]') }}
+    runs-on: ${{ fromJSON(inputs.runs_on || vars.CI_RUNS_ON || '["self-hosted","keyif-ci"]') }}
     timeout-minutes: 20
     # The self-hosted runner is a shared Mac (load average often 30-60): timing budgets and timeouts in tests are multiplied by this
     # (see perfBudget in the test helpers, the vitest/jest configs and infra/docker/blender-runner_test.py). Unset locally = 1.
@@ -130,7 +141,7 @@ jobs:
   # README lists them as separate, non-per-push checks.
   api-e2e:
     name: API integration tests (live stack)
-    runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '["self-hosted","macOS","keyif-ci"]') }}
+    runs-on: ${{ fromJSON(inputs.runs_on || vars.CI_RUNS_ON || '["self-hosted","keyif-ci"]') }}
     timeout-minutes: 30
     env:
       PERF_BUDGET_SCALE: '5'
@@ -210,6 +221,8 @@ jobs:
         run: |
           pnpm --filter @keyif/worker dev > worker.log 2>&1 &
           echo $! > worker.pid
+          # Git Bash: $! is an MSYS pid; keep the Windows pid so the stop step can end the whole process tree.
+          if [ "$RUNNER_OS" = "Windows" ]; then cat "/proc/$!/winpid" > worker.winpid; fi
           sleep 5
 
       - name: API integration tests
@@ -228,7 +241,10 @@ jobs:
         # A self-hosted runner keeps processes between jobs. Kill only the PID this job started (never by name:
         # the machine may run developers' workers), including its children.
         run: |
-          if [ -f worker.pid ]; then
+          if [ -f worker.winpid ]; then
+            # Windows has no pkill; taskkill /T ends the pnpm process and the node children it started.
+            taskkill //T //F //PID "$(cat worker.winpid)" > /dev/null 2>&1 || true
+          elif [ -f worker.pid ]; then
             pid=$(cat worker.pid)
             pkill -P "$pid" 2>/dev/null || true
             kill "$pid" 2>/dev/null || true
@@ -242,7 +258,7 @@ jobs:
   # heavier checks and are not run per push.
   mobile-export:
     name: Mobile bundle (iOS, Android, web)
-    runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '["self-hosted","macOS","keyif-ci"]') }}
+    runs-on: ${{ fromJSON(inputs.runs_on || vars.CI_RUNS_ON || '["self-hosted","keyif-ci"]') }}
     timeout-minutes: 20
     steps:
       - name: Checkout
