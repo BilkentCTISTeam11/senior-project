@@ -15,7 +15,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { ThrottlePerUser } from '../rate-limit/per-user-throttle';
 import { VendorScoped } from '../tenancy/tenant.guard';
 import { TenantService } from '../tenancy/tenant.service';
-import { ACCEPT_CONFIRMATION } from './accept-rules';
+import { ACCEPT_STATEMENTS, type AcceptStatement } from './accept-rules';
 import { CORRECTION_COUNT_KEYS, SIZE_MISMATCH_OPTIONS, type MarkRect } from './correction';
 import { PhotoModelAcceptService } from './photo-model-accept.service';
 import { PhotoModelService } from './photo-model.service';
@@ -211,15 +211,16 @@ export class PhotoModelSizeAnswerBody {
   @ApiPropertyOptional({ type: PhotoModelSizeBody, description: 'Required for NEW_SIZE' }) size?: PhotoModelSizeBody;
 }
 
-const CONFIRMATION_SCHEMA = { type: 'object' as const, additionalProperties: { type: 'string', enum: [ACCEPT_CONFIRMATION] } };
+const CONFIRMATION_SCHEMA = { type: 'object' as const, additionalProperties: { type: 'string', enum: [...ACCEPT_STATEMENTS] } };
 const TICK_SCHEMA = { type: 'object' as const, additionalProperties: { type: 'boolean', enum: [true] } };
 export class PhotoModelAcceptBody {
   @ApiPropertyOptional({
     ...CONFIRMATION_SCHEMA,
     description: 'Part 10: for each failed check (level FAIL) whose question was not answered: its code -> "PRODUCT_IS_LIKE_THIS" (the vendor confirms the product is like ' +
-      'this). Only codes of this version\'s FAIL rows.',
+      'this) or "ACCEPTED_AS_IS" (a row whose action is TEAM: the vendor accepts it as it is). Either word confirms the code; the statement RECORDED is the ' +
+      'server\'s own, from the version\'s rows: ACCEPTED_AS_IS when every FAIL row of the code is TEAM, else PRODUCT_IS_LIKE_THIS. Only codes of this version\'s FAIL rows.',
   })
-  confirmations?: Record<string, typeof ACCEPT_CONFIRMATION>;
+  confirmations?: Record<string, AcceptStatement>;
   @ApiPropertyOptional({ ...TICK_SCHEMA, description: 'Part 10: for each unchecked layer (version.uncheckedLayers): layer -> true (compared with the photos). Only this version\'s unchecked layers.' })
   comparedLayers?: Record<string, true>;
 }
@@ -269,7 +270,8 @@ export class VendorPhotoModelController {
       'this"), and every unchecked layer ticked as compared with the photos. Answers the projection. ' +
       `${GATES}; 400 OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED, ACCEPT_BODY_INVALID, ACCEPT_CONFIRMATION_UNKNOWN, ACCEPT_LAYER_UNKNOWN (details.key); 404 when the version is not ` +
       'a version of the live run; 409 PHOTO_MODEL_NO_RUN, PHOTO_MODEL_WORKING, PHOTO_MODEL_RUN_ENDING, PHOTO_MODEL_IN_REVIEW, PHOTO_MODEL_VERSION_UNAVAILABLE, ' +
-      'PHOTO_SET_CONSENT_OUTDATED, PHOTO_MODEL_ACCEPT_INCOMPLETE (details.unconfirmed: check codes; details.unticked: layers); 503 PHOTO_MODEL_FILE_UNAVAILABLE, QUEUE_UNAVAILABLE ' +
+      'PHOTO_SET_CONSENT_OUTDATED, PHOTO_MODEL_ACCEPT_INCOMPLETE (details.unconfirmed: check codes; details.unconfirmedChecks: [{ code, team }], team true when the ' +
+      'code is a fault of ours to accept as it is; details.unticked: layers); 503 PHOTO_MODEL_FILE_UNAVAILABLE, QUEUE_UNAVAILABLE ' +
       '(the model is kept as failed; accept again)',
   })
   @ApiOkResponse({ type: PhotoModelResponse })

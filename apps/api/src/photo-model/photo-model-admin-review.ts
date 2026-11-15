@@ -1,4 +1,6 @@
-import { ConflictException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { ConflictException, Inject, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { lockObjectProduct } from '../assets/object-promotion';
+import { CONSENT_POLICY, type ConsentPolicy, consentLockKey, objectCaptureRequiredVersion } from '../users/consent';
 import { PhotoModelAcceptStore } from './accept-store';
 import { type Prisma } from '../generated/prisma/client';
 import { isPhotoModelAssetTier } from '../capture-evidence/evidence-purpose';
@@ -28,6 +30,9 @@ export class PhotoModelAdminReview {
     private readonly storage: StorageService,
     // Review of part 10: the accept rows (M1, M3, minor 1). Required by Nest DI; optional only for TypeScript.
     private readonly accepts?: PhotoModelAcceptStore,
+    // Review of 82ad7418 (m2): the consent policy the retry's grant check reads. Required by Nest DI; optional only for
+    // TypeScript (without it no photo model is retryable).
+    @Inject(CONSENT_POLICY) private readonly policy?: ConsentPolicy,
   ) {}
 
   /** In the approve transaction (product lock held): the evidence id of the set the accepted model was built from, or null for any other asset. */
@@ -42,31 +47,67 @@ export class PhotoModelAdminReview {
    * 409 PHOTO_MODEL_NOT_LINKED). Returns who must still hold a consent (the set's uploader, the accepting user) and the set;
    * the caller takes their consent locks and reads the grants and the set again under them (`setStillLive`).
    */
-  async approvalFacts(tx: Prisma.TransactionClient, assetId: string): Promise<{ evidenceId: string | null; consentHolders: string[]; setLive: boolean }> {
+  async approvalFacts(tx: Prisma.TransactionClient, assetId: string): Promise<{
+    evidenceId: string | null; consentHolders: string[]; setLive: boolean;
+    /** Review of 82ad7418: the run to end with the approval (P2) and the accept row, for the audit entry (m1). */
+    runId: string | null; acceptId: string;
+  }> {
     const facts = await this.accepts?.decisionFacts(assetId, tx, true);
     if (!facts || !facts.linked) {
       throw new ConflictException({ code: 'PHOTO_MODEL_NOT_LINKED', message: 'No version of a model run names this model any more (it was accepted again, or its run is gone); it cannot be approved. Review the newer one.' });
     }
-    return { evidenceId: facts.evidenceId, consentHolders: [facts.uploaderId, facts.acceptedById].filter((id): id is string => id !== null), setLive: facts.setLive && facts.uploaderId !== null && facts.acceptedById !== null };
+    return {
+      evidenceId: facts.evidenceId, consentHolders: [facts.uploaderId, facts.acceptedById].filter((id): id is string => id !== null),
+      setLive: facts.setLive && facts.uploaderId !== null && facts.acceptedById !== null, runId: facts.runId, acceptId: facts.acceptId,
+    };
+  }
+
+  /**
+   * Review of 82ad7418 (P2), in the approve transaction after the asset became VALIDATED and its set expired: the run is
+   * ended with MODEL_APPROVED now (`endAfterApproval`), so it never reads ACCEPTED-and-idle to its vendor after the
+   * approval. False when the run was not live any more.
+   */
+  async endRunAfterApproval(tx: Prisma.TransactionClient, runId: string): Promise<boolean> {
+    return this.runs.endAfterApproval(runId, tx);
   }
 
   /**
    * Review M1 (a), in the retry's transaction: a FAILED photo-model asset goes back to process-asset only while a version
    * still names it, its run is live with its set, and nothing else of the run is on its way to or in review (the run's row
    * locked). Otherwise 409 ASSET_NOT_RETRYABLE: the vendor accepts the version again.
+   *
+   * Review of 82ad7418 (m2), as the approve does: the product lock first (the order of the accept and the approve: product,
+   * then run and consent locks, so the three cannot deadlock), the run row, the consent locks of the set's uploader and of
+   * the accepting user (in id order; a withdrawal takes the same lock before it expires that person's sets), and then the
+   * facts read AGAIN under them, with both grants (`consentsHold`): a withdrawal by an accepting user who did not upload the
+   * set expires none of the set, so only the grant shows it. 409 ASSET_NOT_RETRYABLE as well.
    */
-  async assertRetryable(tx: Prisma.TransactionClient, asset: { id: string; tier: string }): Promise<void> {
+  async assertRetryable(tx: Prisma.TransactionClient, asset: { id: string; tier: string; productId: string }): Promise<void> {
     if (!isPhotoModelAssetTier(asset.tier)) return;
-    const facts = await this.accepts?.decisionFacts(asset.id, tx, true);
-    if (!facts || !facts.linked || !facts.runLive || !facts.setLive || facts.otherOnItsWay) {
-      throw new ConflictException({ code: 'ASSET_NOT_RETRYABLE', message: 'This photo model can no longer be retried here; the vendor must accept the version again.' });
+    const refuse = () => new ConflictException({ code: 'ASSET_NOT_RETRYABLE', message: 'This photo model can no longer be retried here; the vendor must accept the version again.' });
+    const required = this.requiredConsentVersion();
+    if (!this.accepts || required === null) throw refuse();
+    if (!(await lockObjectProduct(tx, asset.productId))) throw refuse();
+    const first = await this.accepts.decisionFacts(asset.id, tx, true);
+    if (!first || !first.linked || !first.runLive || !first.setLive || first.otherOnItsWay || first.uploaderId === null || first.acceptedById === null) throw refuse();
+    for (const userId of [...new Set([first.uploaderId, first.acceptedById])].sort()) {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${consentLockKey(userId)}, 0))`;
     }
+    const facts = await this.accepts.decisionFacts(asset.id, tx, false, required);
+    if (!facts || !facts.linked || !facts.runLive || !facts.setLive || facts.otherOnItsWay || !facts.consentsHold) throw refuse();
   }
 
   /** The costs page's `retryable` for a photo-model asset: the same rule as `assertRetryable`, read without locks. */
   async retryable(assetId: string): Promise<boolean> {
-    const facts = await this.accepts?.decisionFacts(assetId);
-    return !!facts && facts.linked && facts.runLive && facts.setLive && !facts.otherOnItsWay;
+    const required = this.requiredConsentVersion();
+    if (required === null) return false;
+    const facts = await this.accepts?.decisionFacts(assetId, undefined, false, required);
+    return !!facts && facts.linked && facts.runLive && facts.setLive && !facts.otherOnItsWay && facts.consentsHold;
+  }
+
+  /** The version of OBJECT_CAPTURE that covers product photos; null without the policy (then nothing is retryable). */
+  private requiredConsentVersion(): number | null {
+    return this.policy ? objectCaptureRequiredVersion(this.policy, 'PRODUCT_PHOTOS') : null;
   }
 
   /** In the reject transaction: the run of a rejected photo model is READY again (the vendor may correct or accept another version). */

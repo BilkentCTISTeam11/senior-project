@@ -201,8 +201,8 @@ two jobs on the asset queue (`photo-model-scan`, `photo-model-render`). Nothing 
     - **What it does.** A vendor on the list accepts a version (`POST vendor/products/:id/photo-model/versions/:versionId/accept`);
       the version's GLB is copied to the product's raw prefix and becomes an asset of the new tier, checked by
       `process-asset` against the declared size and sent to the admin review queue. Approving it expires the photo set
-      it was built from (the run's files go 30 minutes after the next purge pass); rejecting it makes the run READY
-      again. The admin detail shows the run, the checks, the vendor's confirmations and rounds, and proxies the six
+      it was built from and ends the run in the same transaction (EXPIRED, reason MODEL_APPROVED; the run's files go 30
+      minutes later, with the purge); rejecting it makes the run READY again. The admin detail shows the run, the checks, the vendor's confirmations and rounds, and proxies the six
       renders and the GLB (catalog roles that may decide on models).
     - **Second migration `20261116130000_photo_model_accepts`** (one table, backfilled; foreign keys take a brief lock on
       products, runs, versions, assets and users; off-peak) ships in the same deploy. Its sweep (`PhotoModelAcceptSweep`,
@@ -221,11 +221,24 @@ two jobs on the asset queue (`photo-model-scan`, `photo-model-render`). Nothing 
          `PHOTO_MODEL_ENABLED=false` keeps it so): a code rollback to before part 10 is safe; the enum value may stay.
       2. **Once one exists:** roll the code back only to a build whose generated client knows `TIER3_PHOTO_MODEL` (part 10
          or later).
-      3. **To go back further:** switch the job off (`PHOTO_MODEL_ENABLED=false`, deploy), decide on every asset of the
-         tier (each is an owner decision: VALIDATED ones are published models; deleting them deletes the product's
-         model), remove them, run `apps/api/prisma/rollbacks/20261116130000_photo_model_accepts.sql` and then
-         `…/20261116120000_asset_tier_photo_model.sql` (it refuses while any asset of the tier exists and rebuilds the
-         enum, rewriting `assets_3d` under an exclusive lock: off-peak), deploy the old build, restart API and worker.
+      3. **To go back further**, in this order (the same order is written in both rollback files). The accept sweep, which
+         deletes the files the accepts table names, runs only in a part-10 build, so the files are cleared before the old
+         build is deployed, and the table is dropped only after:
+         1. switch the job off (`PHOTO_MODEL_ENABLED=false`, deploy);
+         2. end every live run that holds an accepted model: the vendor cancels it, or (owner's go) move its purge date
+            to now so the purge sweep ends it on its next pass (no route ends a run for an admin):
+            `UPDATE photo_model_runs SET purge_due_at = now() WHERE id = '<run id>' AND status IN ('PENDING', 'RUNNING', 'WAITING_WORKER', 'WAITING_VENDOR', 'WAITING_BUDGET', 'READY', 'ACCEPTED');`
+            (while such a run lives, a FAILED asset it still names keeps its files on purpose, for an admin's retry, and
+            the accepts rollback refuses);
+         3. decide on every asset of the tier (each is an owner decision: VALIDATED ones are published models; deleting
+            them deletes the product's model) and remove them;
+         4. wait until the accept sweep has deleted their files (30 minutes after each delete): the query in
+            `apps/api/prisma/rollbacks/20261116130000_photo_model_accepts.sql` returns nothing;
+         5. deploy the old build (no asset of the tier is left, so it reads every asset);
+         6. run `apps/api/prisma/rollbacks/20261116130000_photo_model_accepts.sql` (it refuses while a row still names
+            files to delete; the guard is not to be weakened);
+         7. run `…/20261116120000_asset_tier_photo_model.sql` (it refuses while any asset of the tier exists and rebuilds
+            the enum, rewriting `assets_3d` under an exclusive lock: off-peak), then restart API and worker.
 
 **Blender on the server (OC-02, from this release on)**:
 

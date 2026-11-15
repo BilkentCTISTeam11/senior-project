@@ -9,7 +9,8 @@ import { ASSET_ON_ITS_WAY, LIVE_RUN, PhotoModelStoreError, type PhotoModelDb } f
  * OC-10a part 10 review (M2, M3, M4, minor 1): the statements on `photo_model_accepts`, one row per accept (= per asset).
  *  - before the copy is written: `beginCopy` records the intended raw key (COPYING), so an orphan copy is findable;
  *  - in the accept's transaction: `complete` names the asset and stores THIS asset's acceptance record (ENQUEUE_PENDING);
- *  - after the commit: `markEnqueued`, or `abandon` (the accept was refused, or its enqueue failed and the asset is failed);
+ *  - after the transaction: `markEnqueued`; or, when it did not commit, `abandonIfCopying` (claims the row before the copy
+ *    is deleted; a row that did commit is never taken); or, when its enqueue failed, `abandonIfAssetFailed`;
  *  - the accept sweep (`PhotoModelAcceptSweep`) re-sends a job left unconfirmed, fails the asset after a bound, rejects a
  *    model in review whose photos or consents are gone, and deletes the files of an asset that does not stand.
  */
@@ -54,6 +55,11 @@ export const ACCEPT_BOUNDS = {
    * and USDZ derivatives after ADMIN_REVIEW, and the USDZ URL write has no status guard.
    */
   deleteGraceSeconds: 30 * 60,
+  /**
+   * Review of 82ad7418 (m7): a row taken by `filesToDelete` is not offered again for this long (above one pass's deletes),
+   * so a second API instance does not take it meanwhile; a pass that failed is retried after it.
+   */
+  deleteClaimSeconds: 10 * 60,
 } as const;
 
 /**
@@ -102,12 +108,45 @@ export class PhotoModelAcceptStore {
       UPDATE photo_model_accepts SET state = 'ENQUEUED', enqueue_after = NULL, updated_at = now() WHERE asset_id = ${assetId} AND state = 'ENQUEUE_PENDING'`;
   }
 
-  /** The accept was refused (before or in its transaction) or its enqueue failed for good. `filesDeleted`: the copy is known gone. */
-  async abandon(id: string, filesDeleted: boolean): Promise<void> {
+  /**
+   * Review of 82ad7418 (M-A, M-B): the copy of an accept whose transaction did NOT commit is claimed before it is deleted.
+   * Only a row still COPYING with no asset is taken (ABANDONED); a row whose transaction committed (ENQUEUE_PENDING or
+   * later: the caller saw an error although the commit went through) is never taken, so its copy, which is now the asset's
+   * raw file, stays. Returns:
+   *  - `CLAIMED`: this call took the row; the caller deletes the copy, then `markCopyDeleted`;
+   *  - `ABANDONED`: another path took it already (the orphan sweep); the commit cannot have happened (`complete` needs
+   *    COPYING), so deleting the copy again is safe (an object store delete is idempotent);
+   *  - `COMMITTED`: the accept committed; the copy is the asset's and must stay.
+   * Throws when the row cannot be read: the caller then deletes nothing (the orphan sweep claims it later).
+   */
+  async abandonIfCopying(id: string): Promise<'CLAIMED' | 'ABANDONED' | 'COMMITTED'> {
+    const claimed = await this.prisma.$queryRaw<{ id: string }[]>`
+      UPDATE photo_model_accepts SET state = 'ABANDONED', enqueue_after = NULL, updated_at = now()
+      WHERE id = ${id} AND state = 'COPYING' AND asset_id IS NULL AND asset_ref IS NULL RETURNING id`;
+    if (claimed.length === 1) return 'CLAIMED';
+    const [row] = await this.prisma.$queryRaw<{ state: string; asset_ref: string | null }[]>`SELECT state, asset_ref FROM photo_model_accepts WHERE id = ${id}`;
+    if (!row) throw new PhotoModelStoreError('INPUT_INVALID', 'the accept row is gone');
+    return row.state === 'ABANDONED' && row.asset_ref === null ? 'ABANDONED' : 'COMMITTED';
+  }
+
+  /** The copy of a row without an asset was deleted (after `abandonIfCopying` or the orphan claim). */
+  async markCopyDeleted(id: string): Promise<void> {
     await this.prisma.$executeRaw`
-      UPDATE photo_model_accepts SET state = 'ABANDONED', enqueue_after = NULL, updated_at = now(),
-        files_deleted_at = CASE WHEN ${filesDeleted} THEN COALESCE(files_deleted_at, now()) ELSE files_deleted_at END
-      WHERE id = ${id}`;
+      UPDATE photo_model_accepts SET files_deleted_at = COALESCE(files_deleted_at, now()), updated_at = now()
+      WHERE id = ${id} AND state = 'ABANDONED' AND asset_ref IS NULL`;
+  }
+
+  /**
+   * Review of 82ad7418 (M-A 1): the accept's enqueue failed. The row is ABANDONED only when its asset is known FAILED (the
+   * upload's rule wrote it); otherwise (the FAILED write failed too) the row stays ENQUEUE_PENDING with its asset PENDING,
+   * and the accept sweep re-sends the job and, after its bound, fails the asset. Returns whether the row was abandoned.
+   */
+  async abandonIfAssetFailed(id: string): Promise<boolean> {
+    const done = await this.prisma.$executeRaw`
+      UPDATE photo_model_accepts p SET state = 'ABANDONED', enqueue_after = NULL, updated_at = now()
+      WHERE p.id = ${id} AND p.state = 'ENQUEUE_PENDING'
+        AND EXISTS (SELECT 1 FROM assets_3d a WHERE a.id = p.asset_id AND a.status = 'FAILED')`;
+    return done === 1;
   }
 
   // ------------------------------------------------------------------------------------------------------------- reads
@@ -134,27 +173,38 @@ export class PhotoModelAcceptStore {
    * its version still names the asset (`linked`), the run (locked FOR UPDATE when asked), whether the run is live and its set
    * live, who uploaded the set, and whether anything ELSE of the run is on its way to or in review.
    */
-  async decisionFacts(assetId: string, db: PhotoModelDb = this.prisma, lockRun = false): Promise<{
+  async decisionFacts(assetId: string, db: PhotoModelDb = this.prisma, lockRun = false, requiredConsentVersion: number | null = null): Promise<{
     acceptId: string; runId: string | null; evidenceId: string | null; linked: boolean; runLive: boolean; setLive: boolean;
     uploaderId: string | null; acceptedById: string | null; otherOnItsWay: boolean;
+    /**
+     * Review of 82ad7418 (m2): both the set's uploader and the accepting user hold an OBJECT_CAPTURE grant that covers product
+     * photos (`consentHolds`, the evidence service's rule in SQL). False when `requiredConsentVersion` was not given.
+     */
+    consentsHold: boolean;
   } | null> {
     const [accept] = await db.$queryRaw<{ id: string; run_id: string | null; version_id: string | null; accepted_by_id: string | null }[]>`
       SELECT id, run_id, version_id, accepted_by_id FROM photo_model_accepts WHERE asset_id = ${assetId}`;
     if (!accept) return null;
     if (accept.run_id !== null && lockRun) await db.$queryRaw`SELECT id FROM photo_model_runs WHERE id = ${accept.run_id} FOR UPDATE`;
-    const [facts] = await db.$queryRaw<{ evidence_id: string | null; linked: boolean; run_live: boolean; set_live: boolean; uploader_id: string | null; other: boolean }[]>`
+    const consents = requiredConsentVersion === null
+      ? Prisma.sql`false`
+      : Prisma.sql`(e.uploaded_by_id IS NOT NULL AND ${consentHolds(Prisma.sql`e.uploaded_by_id`, requiredConsentVersion)}
+          AND ${accept.accepted_by_id}::text IS NOT NULL AND ${consentHolds(Prisma.sql`${accept.accepted_by_id}::text`, requiredConsentVersion)})`;
+    const [facts] = await db.$queryRaw<{ evidence_id: string | null; linked: boolean; run_live: boolean; set_live: boolean; uploader_id: string | null; other: boolean; consents: boolean }[]>`
       SELECT r.evidence_id,
         EXISTS (SELECT 1 FROM photo_model_versions v WHERE v.id = ${accept.version_id} AND v.asset_id = ${assetId}) AS linked,
         (r.status IN ${LIVE_RUN}) AS run_live,
         (e.id IS NOT NULL AND e.purged_at IS NULL AND e.expires_at > ${SET_LIVE_NOW}) AS set_live,
         e.uploaded_by_id AS uploader_id,
         EXISTS (SELECT 1 FROM photo_model_versions o JOIN assets_3d a ON a.id = o.asset_id
-          WHERE o.run_id = r.id AND a.id <> ${assetId} AND a.status IN ${ASSET_ON_ITS_WAY}) AS other
+          WHERE o.run_id = r.id AND a.id <> ${assetId} AND a.status IN ${ASSET_ON_ITS_WAY}) AS other,
+        ${consents} AS consents
       FROM photo_model_runs r LEFT JOIN capture_evidence e ON e.id = r.evidence_id
       WHERE r.id = ${accept.run_id}`;
     return {
       acceptId: accept.id, runId: accept.run_id, evidenceId: facts?.evidence_id ?? null, linked: facts?.linked === true, runLive: facts?.run_live === true,
       setLive: facts?.set_live === true, uploaderId: facts?.uploader_id ?? null, acceptedById: accept.accepted_by_id, otherOnItsWay: facts?.other === true,
+      consentsHold: facts?.consents === true,
     };
   }
 
@@ -223,12 +273,23 @@ export class PhotoModelAcceptStore {
     return rows.map((row) => ({ assetId: row.asset_id, productId: row.product_id }));
   }
 
-  /** M4: COPYING rows past the bound: their copies are orphans (a crash between the put and the commit). */
-  async orphanCopies(limit: number): Promise<{ id: string; rawKey: string }[]> {
+  /**
+   * M4, review of 82ad7418 (M-B, m7): COPYING rows past the bound (a crash between the put and the commit) are CLAIMED here,
+   * in one statement, before any file is deleted: each becomes ABANDONED only while it is still COPYING with no asset, and a
+   * row another transaction holds (an accept completing it right now, another API instance's sweep) is skipped. An accept
+   * that commits later finds its row ABANDONED (`complete` needs COPYING) and rolls back. Only the rows returned may have
+   * their copy deleted; after the delete, `markCopyDeleted`. A delete that fails leaves the row ABANDONED with no asset and
+   * no `files_deleted_at`, which `filesToDelete` takes again.
+   */
+  async claimOrphanCopies(limit: number): Promise<{ id: string; rawKey: string }[]> {
     const rows = await this.prisma.$queryRaw<{ id: string; raw_key: string }[]>`
-      SELECT id, raw_key FROM photo_model_accepts
-      WHERE state = 'COPYING' AND asset_id IS NULL AND created_at <= now() - (${ACCEPT_BOUNDS.orphanAfterSeconds}::int * interval '1 second')
-      ORDER BY created_at, id LIMIT ${limit}`;
+      WITH orphan AS (
+        SELECT id FROM photo_model_accepts
+        WHERE state = 'COPYING' AND asset_id IS NULL AND asset_ref IS NULL AND created_at <= now() - (${ACCEPT_BOUNDS.orphanAfterSeconds}::int * interval '1 second')
+        ORDER BY created_at, id LIMIT ${limit} FOR UPDATE SKIP LOCKED)
+      UPDATE photo_model_accepts p SET state = 'ABANDONED', enqueue_after = NULL, updated_at = now()
+      FROM orphan WHERE p.id = orphan.id AND p.state = 'COPYING' AND p.asset_id IS NULL
+      RETURNING p.id, p.raw_key`;
     return rows.map((row) => ({ id: row.id, rawKey: row.raw_key }));
   }
 
@@ -239,20 +300,34 @@ export class PhotoModelAcceptStore {
    * asset's last change. And (db-check review, delete rules) every row whose product or asset row was deleted outright: its
    * files have nothing left that stands. The product's id comes from the raw key (`products/<id>/raw/…`), the asset's from
    * `asset_ref`, so both survive the deletes.
+   *
+   * Review of 82ad7418:
+   *  - m6: a row whose product or asset row was deleted waits the same grace, counted from the row's `updated_at`, which the
+   *    table's trigger `photo_model_accepts_detached` sets when `ON DELETE SET NULL` empties `product_id` or `asset_id` (a
+   *    worker still in process-asset may write the derivatives after the delete);
+   *  - m7: the rows are CLAIMED in the same statement (FOR UPDATE SKIP LOCKED, then `updated_at` moved to now), and a row
+   *    claimed less than `deleteClaimSeconds` ago is not offered again, so two API instances sweeping at once do not both
+   *    take it. A pass that fails leaves the row; it is offered again after that time. A claim is not a lease that is checked
+   *    at the end: an object store delete is idempotent, so a late second delete harms nothing.
    */
   async filesToDelete(limit: number): Promise<{ id: string; productId: string; assetId: string | null; rawKey: string }[]> {
+    const grace = Prisma.sql`now() - (${ACCEPT_BOUNDS.deleteGraceSeconds}::int * interval '1 second')`;
     const rows = await this.prisma.$queryRaw<{ id: string; product_id: string; asset_id: string | null; raw_key: string }[]>`
-      SELECT p.id, split_part(p.raw_key, '/', 2) AS product_id, p.asset_ref AS asset_id, p.raw_key FROM photo_model_accepts p
-        LEFT JOIN assets_3d a ON a.id = p.asset_id
-        LEFT JOIN photo_model_runs r ON r.id = p.run_id
-      WHERE p.files_deleted_at IS NULL AND (
-        (p.state = 'ABANDONED' AND p.asset_ref IS NULL)
-        OR (p.state <> 'COPYING' AND (p.product_id IS NULL OR p.asset_id IS NULL))
-        OR (a.tier = 'TIER3_PHOTO_MODEL' AND a.updated_at <= now() - (${ACCEPT_BOUNDS.deleteGraceSeconds}::int * interval '1 second') AND (
-          a.status = 'REJECTED'
-          OR (a.status = 'FAILED' AND (r.id IS NULL OR r.status NOT IN ${LIVE_RUN}
-            OR NOT EXISTS (SELECT 1 FROM photo_model_versions v WHERE v.id = p.version_id AND v.asset_id = a.id))))))
-      ORDER BY p.updated_at, p.id LIMIT ${limit}`;
+      WITH due AS (
+        SELECT p.id FROM photo_model_accepts p
+          LEFT JOIN assets_3d a ON a.id = p.asset_id
+          LEFT JOIN photo_model_runs r ON r.id = p.run_id
+        WHERE p.files_deleted_at IS NULL AND p.updated_at <= now() - (${ACCEPT_BOUNDS.deleteClaimSeconds}::int * interval '1 second') AND (
+          (p.state = 'ABANDONED' AND p.asset_ref IS NULL)
+          OR (p.state <> 'COPYING' AND (p.product_id IS NULL OR p.asset_id IS NULL) AND p.updated_at <= ${grace})
+          OR (a.tier = 'TIER3_PHOTO_MODEL' AND a.updated_at <= ${grace} AND (
+            a.status = 'REJECTED'
+            OR (a.status = 'FAILED' AND (r.id IS NULL OR r.status NOT IN ${LIVE_RUN}
+              OR NOT EXISTS (SELECT 1 FROM photo_model_versions v WHERE v.id = p.version_id AND v.asset_id = a.id))))))
+        ORDER BY p.updated_at, p.id LIMIT ${limit}
+        FOR UPDATE OF p SKIP LOCKED)
+      UPDATE photo_model_accepts p SET updated_at = now() FROM due WHERE p.id = due.id AND p.files_deleted_at IS NULL
+      RETURNING p.id, split_part(p.raw_key, '/', 2) AS product_id, p.asset_ref AS asset_id, p.raw_key`;
     return rows.map((row) => ({ id: row.id, productId: row.product_id, assetId: row.asset_id, rawKey: row.raw_key }));
   }
 

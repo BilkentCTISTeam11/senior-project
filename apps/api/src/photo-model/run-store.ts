@@ -825,7 +825,27 @@ export class PhotoModelRunStore {
    * The vendor cancels a run of its own: `cancelUnscoped` for a run that is this vendor's. Returns whether a run was cancelled.
    */
   async cancelForVendor(vendorId: string, runId: string, endCode = 'CANCELLED_BY_VENDOR'): Promise<boolean> {
-    return (await this.cancelRuns(Prisma.sql`r.id = ${runId} AND r.vendor_id = ${vendorId}`, endCode, this.prisma)).length === 1;
+    // Review of 82ad7418 (m8): the service's `hasAssetInReview` was read without a lock; the statement asks again, on the row
+    // it updates: no accepted model of the run on its way, in review or approved (an approved one ends the run with
+    // MODEL_APPROVED in the approve's transaction; this is the backstop). Only the vendor's cancel: the system's
+    // (`cancelUnscoped`: a replaced set, a withdrawn consent) must end the run whatever its asset does.
+    const free = Prisma.sql`NOT EXISTS (SELECT 1 FROM photo_model_versions gv JOIN assets_3d ga ON ga.id = gv.asset_id
+      WHERE gv.run_id = r.id AND (ga.status IN ${ASSET_ON_ITS_WAY} OR ga.status = 'VALIDATED'))`;
+    return (await this.cancelRuns(Prisma.sql`r.id = ${runId} AND r.vendor_id = ${vendorId} AND ${free}`, endCode, this.prisma)).length === 1;
+  }
+
+  /**
+   * Review of 82ad7418 (P2): in the admin's approve transaction, after the asset became VALIDATED and its set expired: the
+   * run its accepted version belongs to is ENDED at once with MODEL_APPROVED (EXPIRED, `finished_at`, no lease, no round, a
+   * RENDERING version failed, its open questions closed: `endDueRuns`' writes), instead of on the purge's next pass. Until
+   * then the run read ACCEPTED and not in review, and a vendor's cancel would have ended it as CANCELLED_BY_VENDOR. The
+   * approve holds the product lock and the run row (`decisionFacts(lockRun)`), so nothing else moves the run meanwhile. Its
+   * files go as before: the purge deletes them after the grace from `finished_at`. Returns whether the run was ended (false:
+   * it was not live any more).
+   */
+  async endAfterApproval(runId: string, db: PhotoModelDb): Promise<boolean> {
+    const due = Prisma.sql`SELECT r.id, 'MODEL_APPROVED'::text AS reason FROM photo_model_runs r WHERE r.id = ${runId} AND r.status IN ${LIVE_RUN} FOR UPDATE OF r`;
+    return (await endRuns(db, due)).length === 1;
   }
 
   /**
@@ -1182,8 +1202,7 @@ export class PhotoModelRunStore {
  * holds (the sweep); without one it waits for them (enrolment, which must not leave a dead run in the way).
  */
 async function endDueRuns(db: PhotoModelDb, filter: Prisma.Sql, limit: number | null): Promise<{ id: string }[]> {
-  return db.$queryRaw<{ id: string }[]>`
-    WITH due AS (
+  return endRuns(db, Prisma.sql`
       SELECT r.id, CASE WHEN r.product_id IS NULL OR p.deleted_at IS NOT NULL THEN 'PRODUCT_GONE' WHEN r.vendor_id IS NULL THEN 'VENDOR_GONE'
                         -- Review minor 3: a run whose accepted model was approved ends because of that approval.
                         WHEN EXISTS (SELECT 1 FROM photo_model_versions av JOIN assets_3d aa ON aa.id = av.asset_id WHERE av.run_id = r.id AND aa.status = 'VALIDATED') THEN 'MODEL_APPROVED'
@@ -1193,7 +1212,13 @@ async function endDueRuns(db: PhotoModelDb, filter: Prisma.Sql, limit: number | 
       LEFT JOIN capture_evidence e ON e.id = r.evidence_id
       WHERE r.status IN ${LIVE_RUN} AND ${filter} AND ${DUE_RUN}
       ORDER BY r.created_at, r.id
-      ${limit === null ? Prisma.sql`FOR UPDATE OF r` : Prisma.sql`LIMIT ${limit} FOR UPDATE OF r SKIP LOCKED`}),
+      ${limit === null ? Prisma.sql`FOR UPDATE OF r` : Prisma.sql`LIMIT ${limit} FOR UPDATE OF r SKIP LOCKED`}`);
+}
+
+/** Ends the runs `due` selects (`id`, `reason`; rows locked FOR UPDATE by it): EXPIRED with the reason, and what goes with it. */
+async function endRuns(db: PhotoModelDb, due: Prisma.Sql): Promise<{ id: string }[]> {
+  return db.$queryRaw<{ id: string }[]>`
+    WITH due AS (${due}),
     ended AS (
       UPDATE photo_model_runs r SET status = 'EXPIRED', failure_code = due.reason, finished_at = now(),
         ${CLEAR_LEASE}, ${CLEAR_WORKER}, ${CLEAR_ROUND}, ${CLEAR_WAITS}

@@ -1128,3 +1128,34 @@ by the judge. New `PhotoModelAcceptSweep` (60 s, whatever the switch says).
   transaction is retried once on a deadlock. (7) An accept's queue refusal says "accept again". (8) The shared intake's
   refusal of an empty file is pinned. (9) The caller's and the uploader's grants are read again in the accept's
   transaction under their consent locks. (10) Only a CHECK question clears its FAIL, and a TEXT answer never does.
+
+### Review of 82ad7418: what changed (2026-11-15)
+
+Migration `20261116130000_photo_model_accepts` and its rollback were edited in place (never deployed): a row trigger
+`photo_model_accepts_detached`, a comment on the backfill, and one rollback order.
+
+- **Accept rows are claimed before a file is deleted (M-A, M-B, m7).** After a failed accept transaction the row is taken
+  (`COPYING` -> `ABANDONED`) before its copy is deleted; a row that already committed (the caller saw an error although the
+  commit went through) is never taken and its copy stays, the sweep then sends its job. After a refused enqueue the row is
+  `ABANDONED` only when its asset is known `FAILED`; else it stays `ENQUEUE_PENDING` and the sweep re-sends. The orphan
+  sweep claims in one statement (`FOR UPDATE SKIP LOCKED`, only rows still `COPYING`), and the file sweep claims its rows
+  in the statement that finds them (not offered again for 10 minutes). `abandonStuck` was NOT widened to `ABANDONED` rows:
+  an admin retry moves a FAILED asset back to PENDING with a real job while its row stays `ABANDONED`, and the widened
+  rule would fail a model the worker is processing.
+- **m6.** A product or asset deleted outright: its files wait the 30-minute grace from the delete (the trigger stamps
+  `updated_at` when `ON DELETE SET NULL` empties `product_id` or `asset_id`).
+- **m8.** The vendor's cancel statement itself refuses a run whose accepted model is on its way, in review or approved;
+  the system's cancels (replaced set, withdrawn consent) are unchanged.
+- **P2.** The approval ENDS the run in its own transaction (EXPIRED, `MODEL_APPROVED`), with the purge's writes; the purge
+  deletes the run's files after the grace as before. As a backstop, a live run whose newest accepted model is VALIDATED
+  offers no cancel and no correction. **P1.** `limits.canCorrect` is false while a model is on its way or in review.
+- **m1.** The sweep's automatic rejection sets no `reviewed_at`; it writes an audit entry (`actor_id = 'system'`, action
+  `asset.reject_auto`, `metadata.reasonCode = PHOTO_MODEL_CONSENT_GONE`) and is not counted among the vendor's rejected
+  models. The approve's audit entry carries `photoSetId`, `acceptId`, `runId`, `runEnded`.
+- **m2.** A retry of a photo model takes the product lock, the run row and the consent locks of the uploader and the
+  accepting user, then reads the facts and both grants again (409 `ASSET_NOT_RETRYABLE`); the costs page's `retryable`
+  reads the grants too. **m3.** Approving a photo model without its hooks is refused (503 `PHOTO_MODEL_REVIEW_UNAVAILABLE`).
+- **Accept statement (coordinator).** A confirmation may send `PRODUCT_IS_LIKE_THIS` or `ACCEPTED_AS_IS`; the stored
+  statement is the server's own: `ACCEPTED_AS_IS` when every FAIL row of the code has the vendor action TEAM, else
+  `PRODUCT_IS_LIKE_THIS`. The 409 `PHOTO_MODEL_ACCEPT_INCOMPLETE` adds `details.unconfirmedChecks: [{ code, team }]`; the
+  admin block adds `acceptedVersion.acceptedFails: [{ code, by, statement, questionId }]`.

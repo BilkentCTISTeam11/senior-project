@@ -3,6 +3,8 @@ import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnModuleD
 import { ASSET_JOB_OPTIONS, ASSET_QUEUE, type AssetJob } from '@keyif/jobs';
 import { type Queue } from 'bullmq';
 import { processAssetJob } from '../assets/asset-intake';
+import { AuditService } from '../audit/audit.service';
+import { AssetTier, type Prisma } from '../generated/prisma/client';
 import { AppConfigService } from '../config/app-config.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
@@ -13,6 +15,18 @@ import { PHOTO_MODEL_PURGE_BATCH, PHOTO_MODEL_PURGE_TICK_MS } from './runner-rul
 
 /** The asset's reason when its photos or a consent were withdrawn while it waited for the team (M3); the admin and the vendor read it. */
 export const CONSENT_GONE_REJECTION = 'Fotoğraflar ya da kullanım izni geri çekildi; bu model yayımlanamaz. (PHOTO_MODEL_CONSENT_GONE)';
+/** Review of 82ad7418 (m1): the reason code of that automatic rejection, in its audit entry's metadata. */
+export const CONSENT_GONE_CODE = 'PHOTO_MODEL_CONSENT_GONE';
+/** The `actor_id` of an audit entry the system wrote (no person decided). The audit log shows it as is. */
+export const SYSTEM_AUDIT_ACTOR = 'system';
+/**
+ * Review of 82ad7418 (m1): where a count of a vendor's rejected models must leave out the accept sweep's automatic
+ * rejections (the photos or a consent were withdrawn: nothing the vendor's model did). Spelled with `OR` so that a row with
+ * no reason is not dropped by SQL's NULL rules.
+ */
+export const NOT_A_SYSTEM_REJECTION: Prisma.Asset3DWhereInput = {
+  OR: [{ tier: { not: AssetTier.TIER3_PHOTO_MODEL } }, { rejectionReason: null }, { rejectionReason: { not: CONSENT_GONE_REJECTION } }],
+};
 /** The asset's reason when its process-asset job could not be confirmed queued after its re-sends (M2). */
 export const ENQUEUE_ABANDONED_REASON = 'Model işlenmek üzere kuyruğa alınamadı; sürümü yeniden onaylayın. (PHOTO_MODEL_NOT_QUEUED)';
 
@@ -54,6 +68,9 @@ export class PhotoModelAcceptSweep implements OnApplicationBootstrap, OnModuleDe
     private readonly config: AppConfigService,
     @Inject(CONSENT_POLICY) private readonly policy: ConsentPolicy,
     @InjectQueue(ASSET_QUEUE) private readonly queue: Pick<Queue<AssetJob>, 'add'>,
+    // Review of 82ad7418 (m1): the system rejection's audit entry. Required by Nest DI; optional only for TypeScript (a
+    // rejection without it throws, so nothing is rejected without its record).
+    private readonly audit?: AuditService,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -87,14 +104,23 @@ export class PhotoModelAcceptSweep implements OnApplicationBootstrap, OnModuleDe
   private async run(): Promise<PhotoModelAcceptSweepResult> {
     const result: PhotoModelAcceptSweepResult = { rejected: 0, resent: 0, abandoned: 0, orphans: 0, deleted: 0, failed: 0 };
     const required = objectCaptureRequiredVersion(this.policy, 'PRODUCT_PHOTOS');
-    for (const { assetId } of await this.accepts.consentGone(required, PHOTO_MODEL_PURGE_BATCH)) {
+    for (const { assetId, productId } of await this.accepts.consentGone(required, PHOTO_MODEL_PURGE_BATCH)) {
       if (this.stopped) return result;
       const rejected = await this.prisma.$transaction(async (tx) => {
+        // Review of 82ad7418 (m1): no `reviewed_at`, no `reviewed_by_id`: those mark a person's decision (the vendor insights
+        // count rejections by `reviewed_at`; the worker's own rejections leave it empty too). The decision is recorded in
+        // the audit log instead, as the system's, with its reason code, in the same transaction.
         const count = await tx.$executeRaw`
-          UPDATE assets_3d SET status = 'REJECTED', is_current = false, rejection_reason = ${CONSENT_GONE_REJECTION}, reviewed_at = now(), updated_at = now()
+          UPDATE assets_3d SET status = 'REJECTED', is_current = false, rejection_reason = ${CONSENT_GONE_REJECTION}, updated_at = now()
           WHERE id = ${assetId} AND status = 'ADMIN_REVIEW' AND tier = 'TIER3_PHOTO_MODEL'`;
-        if (count === 1) await this.runs.readyAfterRejection(assetId, tx);
-        return count === 1;
+        if (count !== 1) return false;
+        const runId = await this.runs.readyAfterRejection(assetId, tx);
+        if (!this.audit) throw new Error('the accept sweep has no audit service; a system rejection is never written without its record');
+        await this.audit.record({
+          actorId: SYSTEM_AUDIT_ACTOR, action: 'asset.reject_auto', targetType: 'asset', targetId: assetId, note: CONSENT_GONE_REJECTION,
+          metadata: { productId, reasonCode: CONSENT_GONE_CODE, runId, by: 'system' },
+        }, tx);
+        return true;
       });
       if (rejected) {
         result.rejected++;
@@ -116,14 +142,17 @@ export class PhotoModelAcceptSweep implements OnApplicationBootstrap, OnModuleDe
     }
     result.abandoned = (await this.accepts.abandonStuck(ENQUEUE_ABANDONED_REASON)).length;
 
-    for (const orphan of await this.accepts.orphanCopies(PHOTO_MODEL_PURGE_BATCH)) {
+    // Review of 82ad7418 (M-B): claimed first (ABANDONED only while still COPYING), deleted only when claimed.
+    for (const orphan of await this.accepts.claimOrphanCopies(PHOTO_MODEL_PURGE_BATCH)) {
       if (this.stopped) return result;
       try {
         await this.storage.deleteStrict(orphan.rawKey);
-        await this.accepts.abandon(orphan.id, true);
+        await this.accepts.markCopyDeleted(orphan.id);
         result.orphans++;
       } catch {
+        // The row stays ABANDONED without its delete date: `filesToDelete` takes it again.
         result.failed++;
+        this.log.warn(`Photo model accept ${orphan.id}: an orphan copy could not be deleted now; it is tried again.`);
       }
     }
 

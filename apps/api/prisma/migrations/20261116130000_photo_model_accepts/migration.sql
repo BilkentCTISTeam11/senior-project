@@ -13,6 +13,8 @@
 --         ENQUEUED          the job was queued;
 --         ABANDONED         the accept was refused, its enqueue failed for good, or its copy was orphaned.
 --   files_deleted_at        the raw copy and the processed files of a non-VALIDATED asset were deleted (M4).
+--   updated_at              the row's last change; also the moment its product or asset row was deleted (the trigger
+--                           below), from which the sweep's delete grace counts; and the sweep's claim of its files.
 -- Reviewed rollback: prisma/rollbacks/20261116130000_photo_model_accepts.sql.
 SET LOCAL lock_timeout = '10s';
 
@@ -63,8 +65,27 @@ ALTER TABLE "photo_model_accepts" ADD CONSTRAINT "photo_model_accepts_version_id
 ALTER TABLE "photo_model_accepts" ADD CONSTRAINT "photo_model_accepts_asset_id_fkey" FOREIGN KEY ("asset_id") REFERENCES "assets_3d"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 ALTER TABLE "photo_model_accepts" ADD CONSTRAINT "photo_model_accepts_accepted_by_id_fkey" FOREIGN KEY ("accepted_by_id") REFERENCES "users"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
+-- Review of 82ad7418 (m6): a delete of the product or the asset empties `product_id` / `asset_id` here (SET NULL above), but
+-- would leave `updated_at` at the row's last change, so the accept sweep's delete grace would count from the accept, not
+-- from the delete (a worker still in process-asset may write the derivatives after it). The referential action is an
+-- UPDATE of this table, so this row trigger fires for it and stamps the moment. `updated_at` is set only when one of the two
+-- goes from a value to NULL; any other update keeps what its statement wrote.
+CREATE FUNCTION "photo_model_accepts_detached"() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF (OLD."product_id" IS NOT NULL AND NEW."product_id" IS NULL) OR (OLD."asset_id" IS NOT NULL AND NEW."asset_id" IS NULL) THEN
+    NEW."updated_at" := now();
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER "photo_model_accepts_detached" BEFORE UPDATE ON "photo_model_accepts" FOR EACH ROW EXECUTE FUNCTION "photo_model_accepts_detached"();
+
 -- Backfill: every version accepted before this migration has its asset row; its record and raw key come from there. A raw
 -- key that does not have the scheme's shape (none should exist) is left out rather than failing the migration.
+-- Review of 82ad7418 (m5): this backfill covers only assets a version still names (an asset whose version was accepted again
+-- is left out) and records them as ENQUEUED (an asset still PENDING is then never re-sent by the accept sweep). That is
+-- deliberate and harmless: part 10 (0f0d5682) was never deployed anywhere, so no production database holds an accepted
+-- photo model before this migration; it is expected to insert no row. (On a development database with older accepts, an
+-- asset still PENDING after it is not re-sent: fail it by hand and accept the version again.)
 INSERT INTO "photo_model_accepts" ("id", "product_id", "run_id", "version_id", "asset_id", "asset_ref", "raw_key", "accepted_by_id", "acceptance", "state", "created_at", "updated_at")
 SELECT gen_random_uuid()::text, a."product_id", v."run_id", v."id", a."id", a."id", a."raw_object_key", v."accepted_by_id", v."acceptance", 'ENQUEUED',
        COALESCE(v."accepted_at", a."created_at"), now()

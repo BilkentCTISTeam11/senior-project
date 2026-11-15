@@ -10,6 +10,7 @@ import {
 } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { quotaUsage } from '../vendor/quota-usage';
+import { NOT_A_SYSTEM_REJECTION } from '../photo-model/accept.sweep';
 
 export const ACTIVE_WINDOW_DAYS = 30;
 const VIOLATION_WINDOW_DAYS = 90;
@@ -87,7 +88,8 @@ export class AdminVendorInsightsService {
         this.responseTime(vendorId, since),
         quotaUsage(this.prisma, vendorId, vendor.plan, now),
         // AI-08 repair children are system-made versions, not the vendor's uploads.
-        this.prisma.asset3D.count({ where: { product: { vendorId }, repairSourceAssetId: null, status: AssetStatus.REJECTED, reviewedAt: { gte: since } } }),
+        // Review of 82ad7418 (m1): the accept sweep's automatic rejections set no `reviewed_at`; excluded explicitly as well.
+        this.prisma.asset3D.count({ where: { product: { vendorId }, repairSourceAssetId: null, status: AssetStatus.REJECTED, reviewedAt: { gte: since }, ...NOT_A_SYSTEM_REJECTION } }),
         this.prisma.reviewReply.count({ where: { vendorId, status: ReplyStatus.REJECTED, decidedAt: { gte: since } } }),
         this.prisma.vendorAppeal.groupBy({ by: ['status'], where: { vendorId }, _count: { _all: true } }),
         this.lastActivity([{ id: vendor.id, updatedAt: vendor.updatedAt }]),

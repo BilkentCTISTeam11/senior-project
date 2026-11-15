@@ -20,6 +20,7 @@ import { AdminFamilyResponse, UpdateFamilyMemberDto } from './admin-product-fami
 import { AdminProductFamilyService } from './admin-product-family.service';
 import { AdminProductModerationService, type QueueView } from './admin-product-moderation.service';
 import { PLATFORM_PRODUCT_LOCKED } from '../config-lines/platform-owner';
+import { NOT_A_SYSTEM_REJECTION } from '../photo-model/accept.sweep';
 
 class ProductQueueQuery extends PageQueryDto {
   @ApiPropertyOptional({ enum: ['queue', 'taken_down'], default: 'queue' })
@@ -193,7 +194,8 @@ export class AdminProductsController {
       this.prisma.product.count({ where: { vendorId: product.vendorId, status: 'ACTIVE', deletedAt: null, takenDownAt: null } }),
       this.prisma.adminAuditLog.count({ where: { action: 'product.take_down', metadata: { path: ['vendorId'], equals: product.vendorId } } }),
       // System-rejected AI-08 repair children are not a vendor's rejected uploads.
-      this.prisma.asset3D.count({ where: { product: { vendorId: product.vendorId }, status: AssetStatus.REJECTED, repairSourceAssetId: null } }),
+      // Review of 82ad7418 (m1): nor the accept sweep's automatic rejections of photo models (photos or a consent withdrawn).
+      this.prisma.asset3D.count({ where: { product: { vendorId: product.vendorId }, status: AssetStatus.REJECTED, repairSourceAssetId: null, ...NOT_A_SYSTEM_REJECTION } }),
       // CV2-05v-3c: the family this product belongs to, hidden members included, so one colour is moderated with its context.
       this.families.forProduct(id),
     ]);

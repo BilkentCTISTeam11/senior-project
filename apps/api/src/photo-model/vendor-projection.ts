@@ -385,11 +385,17 @@ export function vendorRoundsOf(
 /** Part 9: the caps as the vendor sees them (see `VendorLimitsView`). `start` is `mayStartRound` for a correction round. */
 export function vendorLimitsOf(input: {
   roundsLeft: number; start: RoundStart; spendUsedUp: boolean; run: PhotoModelRunRow | null; versions: readonly PhotoModelVersionRow[]; now?: Date;
+  /**
+   * Review of 82ad7418: an accepted model of the run is on its way to or in review (P1), or approved (P2: the run is ending);
+   * either way the routes refuse a round, so `canCorrect` is false.
+   */
+  inReview?: boolean; approved?: boolean;
 }): VendorLimitsView {
   const reached = input.start.ok ? null : input.start.reason;
   const now = input.now ?? new Date();
   const { run } = input;
-  const idle = run !== null && (run.status === 'READY' || run.status === 'ACCEPTED') && run.purgedAt === null && run.purgeDueAt > now;
+  const idle = run !== null && (run.status === 'READY' || run.status === 'ACCEPTED') && run.purgedAt === null && run.purgeDueAt > now
+    && input.inReview !== true && input.approved !== true;
   return {
     roundsLeft: input.roundsLeft,
     allowance: input.spendUsedUp ? 'USED_UP' : 'AVAILABLE',
@@ -434,8 +440,9 @@ export function vendorRunOf(
     finishedAt: run.finishedAt?.toISOString() ?? null,
     expiresAt: run.purgeDueAt.toISOString(),
     filesPurged: run.purgedAt !== null,
-    // Review minor 4: a run whose accepted model waits for the team cannot be cancelled (the route answers 409).
-    canCancel: live && !inReview,
+    // Review minor 4: a run whose accepted model waits for the team cannot be cancelled (the route answers 409). Review of
+    // 82ad7418 (P2): nor one whose model was approved (the approve ends it; a run still live then is ending).
+    canCancel: live && !inReview && history.acceptedModelStatus !== 'VALIDATED',
     inReview,
     versions: ready.map((version) => vendorVersionOf(productId, version, live, shown.filter((question) => question.versionId === version.id).length)),
     questions: shown.map(vendorQuestionOf),

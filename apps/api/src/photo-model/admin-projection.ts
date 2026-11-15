@@ -1,3 +1,4 @@
+import { ACCEPT_STATEMENTS, type AcceptStatement } from './accept-rules';
 import type { CorrectionRow, QuestionRow } from './round-store';
 import type { PhotoModelRunRow, PhotoModelVersionRow } from './run-store';
 import { PHOTO_MODEL_PURGE_GRACE_SECONDS } from './run-store';
@@ -109,6 +110,13 @@ export interface AdminPhotoModelView {
     flags: AdminCheckView[];
     /** The vendor's acceptance as stored: who, when, each FAIL code with ANSWERED / CONFIRMED, and the layers ticked. */
     acceptance: unknown;
+    /**
+     * Coordinator's item after the review of 82ad7418: each accepted FAIL code read from `acceptance`, with how it was cleared
+     * and, for a confirmation, the statement recorded: PRODUCT_IS_LIKE_THIS (the vendor says the product looks like that) or
+     * ACCEPTED_AS_IS (a fault of ours the vendor accepted as it is; not a statement about the product). `statement` is null
+     * for an answered code, and for a stored entry without a known statement. Empty when the record holds no such list.
+     */
+    acceptedFails: AdminAcceptedFailView[];
     acceptedById: string | null;
     /**
      * Review of part 10: false when the version was accepted again since (it names a newer asset now). The block still shows
@@ -126,6 +134,25 @@ export interface AdminPhotoModelView {
   aiNote: { state: 'NONE'; reason: 'NOT_IN_THIS_SLICE' };
   /** Whether the calling admin's role may open the renders and the GLB (the roles that may decide on models). */
   canViewFiles: boolean;
+}
+
+export interface AdminAcceptedFailView {
+  code: string;
+  by: 'CONFIRMED' | 'ANSWERED';
+  statement: AcceptStatement | null;
+  questionId: string | null;
+}
+
+/** The `fails` of a stored acceptance record, each entry checked; anything else in the record is not read here. */
+export function acceptedFailsOf(acceptance: unknown): AdminAcceptedFailView[] {
+  const fails = isObject(acceptance) && Array.isArray(acceptance.fails) ? acceptance.fails : [];
+  const rows: AdminAcceptedFailView[] = [];
+  for (const entry of fails) {
+    if (!isObject(entry) || typeof entry.code !== 'string' || !WORD.test(entry.code) || (entry.by !== 'CONFIRMED' && entry.by !== 'ANSWERED')) continue;
+    const statement = entry.by === 'CONFIRMED' ? ACCEPT_STATEMENTS.find((word) => word === entry.statement) ?? null : null;
+    rows.push({ code: entry.code, by: entry.by, statement, questionId: typeof entry.questionId === 'string' ? entry.questionId : null });
+  }
+  return rows;
 }
 
 const adminBase = (assetId: string): string => `${PHOTO_MODEL_ROUTE_PREFIX}/admin/assets/${assetId}/photo-model`;
@@ -173,6 +200,7 @@ export function adminPhotoModelOf(input: {
       uncheckedLayers: [...new Set(checks.filter((row) => row.level === 'NOT_CHECKED').map((row) => row.layer))],
       flags: checks.filter((row) => row.level === 'FAIL' || row.level === 'FLAG'),
       acceptance: (input.accept ? input.accept.acceptance : accepted.acceptance) ?? null,
+      acceptedFails: acceptedFailsOf(input.accept ? input.accept.acceptance : accepted.acceptance),
       acceptedById: (input.accept ? input.accept.acceptedById : accepted.acceptedById) ?? null,
       linked: input.accept?.linked ?? true,
       renders: PHOTO_MODEL_VIEWS.filter((view) => renders.some((render) => render.view === view)).map((view) => ({ view, path: `${adminBase(input.assetId)}/renders/${view}` })),

@@ -54,10 +54,11 @@ function fixture(target: Row, photoModels?: PhotoModelAdminReview, withdrawn: Re
     userConsent: { findMany: vi.fn(async (q: { where: { userId: string } }) => (withdrawn.has(q.where.userId) ? [] : [{ textVersion: 2, withdrawnAt: null }])) },
   };
   const prisma = { $transaction: async <T>(fn: (t: typeof tx) => Promise<T>) => fn(tx) } as unknown as PrismaService;
-  const audit = { record: vi.fn(async () => undefined) } as unknown as AuditService;
+  const audits: unknown[] = [];
+  const audit = { record: vi.fn(async (entry: unknown) => { order.push('audit'); audits.push(entry); }) } as unknown as AuditService;
   const service = new CaptureEvidenceService(prisma, {} as EvidenceStorage, audit, DEFAULT_CONSENT_POLICY);
   const controller = new AdminAssetsController(prisma, audit, { presignReviewGet: vi.fn() } as unknown as StorageService, service, undefined, photoModels);
-  return { controller, expired, order, statements, tx };
+  return { controller, expired, order, statements, tx, audits, service, prisma, audit };
 }
 const admin = { id: 'admin-1' } as AuthUser;
 
@@ -78,20 +79,51 @@ describe('OC-05 approve and reject hooks', () => {
 
   // A fresh row each time: the fixture's claim writes into the row it is given.
   const model = (): Row => ({ id: 'model', productId: 'p', status: 'ADMIN_REVIEW', repairSourceAssetId: null, version: 3, isCurrent: false, tier: PHOTO_MODEL_ASSET_TIER });
-  const facts = (over: Record<string, unknown> = {}) => ({ evidenceId: 'set-built-from', consentHolders: ['u-uploader', 'u-accepter'], setLive: true, ...over });
+  const facts = (over: Record<string, unknown> = {}) => ({ evidenceId: 'set-built-from', consentHolders: ['u-uploader', 'u-accepter'], setLive: true, runId: 'run-1', acceptId: 'acc-1', ...over });
+  /** The admin hooks with `approvalFacts` answering `answers` in turn (the last repeats), each call recorded in the fixture's order. */
+  const hooksOf = (order: () => string[], ...answers: Record<string, unknown>[]) => {
+    let call = 0;
+    return {
+      approvalFacts: vi.fn(async () => { order().push(`facts:${call}`); return answers[Math.min(call++, answers.length - 1)]; }),
+      endRunAfterApproval: vi.fn(async () => { order().push('run:end'); return true; }),
+      afterRejection: vi.fn(async () => null),
+    };
+  };
 
   it('OC-10a part 10: approving a photo-model asset expires exactly the set its accepted version was built from, after the consent locks of uploader and accepter (id order)', async () => {
-    const hooks = { approvalFacts: vi.fn(async () => facts()), afterRejection: vi.fn(async () => null) };
+    let order: string[] = [];
+    const hooks = hooksOf(() => order, facts());
     const f = fixture(model(), hooks as unknown as PhotoModelAdminReview);
+    order = f.order;
     await f.controller.approve('model', admin);
     expect(hooks.approvalFacts).toHaveBeenCalledWith(f.tx, 'model');
     expect(f.expired).toEqual([['model'], ['set-built-from', 'p']]);
     expect(f.statements[1]).toBe("UPDATE capture_evidence SET expires_at = LEAST(expires_at, now()) WHERE id = ? AND product_id = ? AND purpose = 'PRODUCT_PHOTOS' AND purged_at IS NULL AND expires_at > now()");
-    // The locks a withdrawal takes, sorted, before any evidence is touched; the facts read again under them.
-    expect(f.order.filter((step) => step.startsWith('lock:consent'))).toEqual(['lock:consent:u-accepter', 'lock:consent:u-uploader']);
-    expect(f.order.indexOf('lock:consent:u-uploader')).toBeLessThan(f.order.indexOf('evidence:expire'));
+    // The facts, the locks a withdrawal takes (sorted), the facts read AGAIN under them, then the expiry, then the run's end.
+    expect(f.order.filter((step) => /^(facts|lock:consent|evidence|run)/.test(step))).toEqual([
+      'facts:0', 'lock:consent:u-accepter', 'lock:consent:u-uploader', 'facts:1', 'evidence:expire', 'evidence:expire', 'run:end',
+    ]);
     expect(hooks.approvalFacts).toHaveBeenCalledTimes(2);
     expect(hooks.afterRejection).not.toHaveBeenCalled();
+    // Review of 82ad7418 (P2): the run ends in the approve transaction; (m1) the audit entry names the set, the accept and the run.
+    expect(hooks.endRunAfterApproval).toHaveBeenCalledWith(f.tx, 'run-1');
+    expect(f.audits).toEqual([expect.objectContaining({
+      action: 'asset.approve', metadata: expect.objectContaining({ photoSetId: 'set-built-from', acceptId: 'acc-1', runId: 'run-1', runEnded: true }),
+    })]);
+  });
+
+  it('review of 82ad7418: live before the consent locks, gone under them (a withdrawal committed while the approve waited): 409, nothing expires, the run is not ended', async () => {
+    for (const [name, gone] of [['set ended', { setLive: false }], ['accepter gone', { consentHolders: ['u-uploader'] }]] as const) {
+      let order: string[] = [];
+      const hooks = hooksOf(() => order, facts(), facts(gone));
+      const f = fixture(model(), hooks as unknown as PhotoModelAdminReview);
+      order = f.order;
+      await expect(f.controller.approve('model', admin), name).rejects.toMatchObject({ response: { code: 'PHOTO_MODEL_CONSENT_GONE' } });
+      // The second read is the one that decided, and it came after both locks.
+      expect(f.order.filter((step) => /^(facts|lock:consent)/.test(step)), name).toEqual(['facts:0', 'lock:consent:u-accepter', 'lock:consent:u-uploader', 'facts:1']);
+      expect(f.order, name).not.toContain('evidence:expire');
+      expect(hooks.endRunAfterApproval, name).not.toHaveBeenCalled();
+    }
   });
 
   it('OC-10a review M1 (c): a photo model no version names any more is not approved (409 PHOTO_MODEL_NOT_LINKED); nothing expires', async () => {
@@ -120,14 +152,26 @@ describe('OC-05 approve and reject hooks', () => {
     expect(f.expired).toEqual([]);
   });
 
-  it('OC-10a review M1 (b): without the set it was built from, approving a photo-model asset expires NO product photo set (the live one may be a newer run\'s)', async () => {
+  it('review of 82ad7418 (m3): without the photo-model hooks a photo-model asset is NOT approved (503 PHOTO_MODEL_REVIEW_UNAVAILABLE, fails closed); nothing is written', async () => {
     expect(PHOTO_MODEL_ASSET_TIER).toBe('TIER3_PHOTO_MODEL');
     const f = fixture(model());
-    await f.controller.approve('model', admin);
+    await expect(f.controller.approve('model', admin)).rejects.toMatchObject({ status: 503, response: { code: 'PHOTO_MODEL_REVIEW_UNAVAILABLE' } });
+    expect(f.order).not.toContain('evidence:expire');
+    expect(f.audits).toEqual([]);
+    expect(f.order[0]).toBe('lock:product');
+    // Nor without the evidence service (the grants could not be read).
+    const g = fixture(model());
+    const bare = new AdminAssetsController(g.prisma, g.audit, { presignReviewGet: vi.fn() } as unknown as StorageService, undefined, undefined, hooksOf(() => [], facts()) as unknown as PhotoModelAdminReview);
+    await expect(bare.approve('model', admin)).rejects.toMatchObject({ response: { code: 'PHOTO_MODEL_REVIEW_UNAVAILABLE' } });
+    expect(g.audits).toEqual([]);
+  });
+
+  it('OC-10a review M1 (b), at the service: without the set it was built from, the expiry of a photo-model approval touches NO product photo set (the live one may be a newer run\'s)', async () => {
+    const f = fixture(model());
+    await f.service.expireForApprovedAsset(f.tx as never, { id: 'model', repairSourceAssetId: null, productId: 'p', tier: PHOTO_MODEL_ASSET_TIER }, null);
     // Its own (empty) scan rule only; the product's live set is left alone.
     expect(f.expired).toEqual([['model']]);
     expect(f.statements.some((statement) => statement.includes("purpose = 'PRODUCT_PHOTOS'"))).toBe(false);
-    expect(f.order[0]).toBe('lock:product');
   });
 
   it('OC-10a: approving a scan, a team model or a parametric model leaves the product\'s photo set alone', async () => {
@@ -168,8 +212,10 @@ describe('OC-05 wiring: the approve hook cannot be silently absent in the app', 
     expect(Reflect.getMetadata(MODULE_METADATA.IMPORTS, CaptureEvidenceModule)).toEqual([ConsentPolicyModule, PhotoModelModule]);
     expect(Reflect.getMetadata(MODULE_METADATA.EXPORTS, PhotoModelModule)).toContain(PHOTO_SET_RUN_SEAM);
     expect(Reflect.getMetadata(MODULE_METADATA.PROVIDERS, PhotoModelModule)).toContainEqual({ provide: PHOTO_SET_RUN_SEAM, useExisting: PhotoSetRunGuard });
-    // The stores module imports nothing of the evidence side: no cycle.
-    expect(Reflect.getMetadata(MODULE_METADATA.IMPORTS, PhotoModelModule) ?? []).toEqual([]);
+    // The stores module imports nothing of the evidence side: no cycle. Review of 82ad7418 (m2): only the consent policy, a
+    // leaf module that imports nothing of the app.
+    expect(Reflect.getMetadata(MODULE_METADATA.IMPORTS, PhotoModelModule) ?? []).toEqual([ConsentPolicyModule]);
+    expect(Reflect.getMetadata(MODULE_METADATA.IMPORTS, ConsentPolicyModule) ?? []).toEqual([]);
     // AppModule is read as text: importing it would load and validate the environment (ConfigModule.forRoot).
     const app = readFileSync(resolve(__dirname, '../app.module.ts'), 'utf8');
     expect(app).toMatch(/import \{ CaptureEvidenceModule \} from '\.\/capture-evidence\/capture-evidence\.module';/);

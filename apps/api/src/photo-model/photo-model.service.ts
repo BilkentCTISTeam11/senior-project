@@ -287,7 +287,15 @@ export class PhotoModelService {
     if (!run) throw conflict('PHOTO_MODEL_NO_RUN', 'This product has no model run to cancel.');
     if (await this.runs.hasAssetInReview(run.id)) throw conflict('PHOTO_MODEL_IN_REVIEW', 'A model of this run is being reviewed; it cannot be cancelled now.');
     const cancelled = await retryOnDeadlock(() => this.runs.cancelForVendor(input.vendorId, run.id));
-    if (!cancelled) throw conflict('PHOTO_MODEL_NO_RUN', 'This product has no model run to cancel.');
+    if (!cancelled) {
+      // Review of 82ad7418 (m8): the statement asks again whether an accepted model is on its way, in review or approved; say
+      // which refusal it was rather than "no run".
+      if (await this.runs.hasAssetInReview(run.id)) throw conflict('PHOTO_MODEL_IN_REVIEW', 'A model of this run is being reviewed; it cannot be cancelled now.');
+      if (await this.runs.liveRunForVendor(input.vendorId, input.productId)) {
+        throw conflict('PHOTO_MODEL_RUN_ENDING', 'The model of this run was approved; the run is ending.');
+      }
+      throw conflict('PHOTO_MODEL_NO_RUN', 'This product has no model run to cancel.');
+    }
     return this.view(input.vendorId, input.productId);
   }
 
@@ -310,7 +318,10 @@ export class PhotoModelService {
       this.runs.hasAssetInReview(run.id), this.accepts?.newestOfRun(run.id) ?? Promise.resolve(null),
     ]);
     const view = vendorRunOf(productId, run, versions, questions, { corrections, answered, inReview, acceptedModelStatus: accepted?.status ?? null });
-    return { run: view, roundsLeft: left, canStart: !view.canCancel, limits: vendorLimitsOf({ roundsLeft: left, start, spendUsedUp, run, versions }) };
+    // Review of 82ad7418 (P1, P2): the caps' `canCorrect` knows what the run's projection knows: a model in review, or an
+    // approved one (the approve ends the run in its transaction; this covers a run still live in the database).
+    const limits = vendorLimitsOf({ roundsLeft: left, start, spendUsedUp, run, versions, inReview, approved: accepted?.status === 'VALIDATED' });
+    return { run: view, roundsLeft: left, canStart: !view.canCancel, limits };
   }
 
   // ------------------------------------------------------------------------------------------- part 9: later rounds

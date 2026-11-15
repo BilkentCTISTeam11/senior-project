@@ -6,6 +6,7 @@ import type { AuditService } from '../audit/audit.service';
 import { AdminProductsController } from './admin-products.controller';
 import type { AdminProductModerationService } from './admin-product-moderation.service';
 import type { AdminProductFamilyService } from './admin-product-family.service';
+import { NOT_A_SYSTEM_REJECTION } from '../photo-model/accept.sweep';
 
 describe('AI-08: vendor summary on the admin product detail', () => {
   it('counts rejected uploads only: system-rejected repair children are not vendor rejections', async () => {
@@ -15,6 +16,7 @@ describe('AI-08: vendor summary on the admin product detail', () => {
     const controller = new AdminProductsController(prisma, { checks: vi.fn(async () => null) } as unknown as AdminProductModerationService,
       { forProduct: vi.fn(async () => null) } as unknown as AdminProductFamilyService, {} as AuditService, {} as MailService, {} as StorageService);
     await controller.detail('p');
-    expect(vi.mocked(prisma.asset3D.count)).toHaveBeenCalledWith({ where: { product: { vendorId: 'v' }, status: 'REJECTED', repairSourceAssetId: null } });
+    // Review of 82ad7418 (m1): nor the accept sweep's automatic rejections of photo models.
+    expect(vi.mocked(prisma.asset3D.count)).toHaveBeenCalledWith({ where: { product: { vendorId: 'v' }, status: 'REJECTED', repairSourceAssetId: null, ...NOT_A_SYSTEM_REJECTION } });
   });
 });

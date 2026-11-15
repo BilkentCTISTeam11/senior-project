@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { PHOTO_SET_RUN_SEAM } from '../capture-evidence/photo-set-run.seam';
+import { ConsentPolicyModule } from '../users/consent-policy.module';
 import { PhotoModelAcceptStore } from './accept-store';
 import { PhotoModelAdminReview } from './photo-model-admin-review';
 import { PhotoModelPause } from './photo-model.pause';
@@ -19,6 +20,9 @@ import { PhotoModelRunStore } from './run-store';
  * (the job module imports this module and gets the same instance).
  */
 @Module({
+  // Review of 82ad7418 (m2): the consent policy for the retry's grant check (`PhotoModelAdminReview`). A leaf module (it
+  // imports nothing of the app), so no cycle.
+  imports: [ConsentPolicyModule],
   providers: [
     PhotoModelRunStore, PhotoModelRoundStore, PhotoModelPause, PhotoSetRunGuard, { provide: PHOTO_SET_RUN_SEAM, useExisting: PhotoSetRunGuard },
     // Part 10: the admin's approve, reject and detail of an accepted photo model (`AdminModule` imports this module for it),

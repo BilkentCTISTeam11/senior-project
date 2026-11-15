@@ -17,13 +17,28 @@ import { vendorChecksOf } from './vendor-projection';
  * Nothing here reads a score (rule 21): only levels, codes and layers.
  */
 
-/** The one statement a confirmation may carry (the client shows its text; the API records it). */
+/** The statement recorded for a FAIL the vendor confirmed: the product is like this (a finding about the product). */
 export const ACCEPT_CONFIRMATION = 'PRODUCT_IS_LIKE_THIS';
+/**
+ * Coordinator's item after the review of 82ad7418 (rule 19): the statement recorded for a FAIL whose fault is ours (vendor
+ * action TEAM: a tile seam, a builder issue, a file validation row). The vendor's page asks "accept as it is" for such a
+ * row, not "the product is like this", so the record must not say the vendor confirmed the product looks like that.
+ */
+export const ACCEPT_AS_IS = 'ACCEPTED_AS_IS';
+/** The statements a client may send for a confirmation; either one confirms the code (the server records its own, below). */
+export const ACCEPT_STATEMENTS = [ACCEPT_CONFIRMATION, ACCEPT_AS_IS] as const;
+export type AcceptStatement = (typeof ACCEPT_STATEMENTS)[number];
 export const ACCEPT_BODY_KEYS = ['confirmations', 'comparedLayers'] as const;
 
 export interface AcceptRequirements {
   /** Check codes with a FAIL row, each once, in the table's order. */
   fails: string[];
+  /**
+   * The FAIL codes whose every FAIL row the vendor's projection marks TEAM (`vendorCheckAction`): confirming one records
+   * ACCEPTED_AS_IS. A code with any FAIL row the vendor can act on (CORRECT, ANSWER) records PRODUCT_IS_LIKE_THIS: that row
+   * is a finding about the product, and the page shows the code once.
+   */
+  team: string[];
   /** The FAIL codes whose question of this version was answered (and not with "no"): what needs no confirmation. */
   answered: { code: string; questionId: string }[];
   /** Layers with a NOT_CHECKED row, each once, in the table's order. */
@@ -32,7 +47,9 @@ export interface AcceptRequirements {
 
 export function acceptRequirements(checks: unknown, versionId: string, questions: readonly Pick<QuestionRow, 'id' | 'versionId' | 'source' | 'code' | 'kind' | 'status' | 'answer'>[]): AcceptRequirements {
   const rows = vendorChecksOf(checks);
-  const fails = [...new Set(rows.filter((row) => row.level === 'FAIL').map((row) => row.code))];
+  const failRows = rows.filter((row) => row.level === 'FAIL');
+  const fails = [...new Set(failRows.map((row) => row.code))];
+  const team = fails.filter((code) => failRows.every((row) => row.code !== code || row.action === 'TEAM'));
   const uncheckedLayers = [...new Set(rows.filter((row) => row.level === 'NOT_CHECKED').map((row) => row.layer))];
   const answered: AcceptRequirements['answered'] = [];
   for (const code of fails) {
@@ -43,7 +60,12 @@ export function acceptRequirements(checks: unknown, versionId: string, questions
       && candidate.status === 'ANSWERED' && answerCounts(candidate));
     if (question) answered.push({ code, questionId: question.id });
   }
-  return { fails, answered, uncheckedLayers };
+  return { fails, team, answered, uncheckedLayers };
+}
+
+/** The statement the server records for a confirmed FAIL code, from the version's own rows (never from the client). */
+export function statementOf(requirements: Pick<AcceptRequirements, 'team'>, code: string): AcceptStatement {
+  return requirements.team.includes(code) ? ACCEPT_AS_IS : ACCEPT_CONFIRMATION;
 }
 
 /**
@@ -64,7 +86,7 @@ function answerCounts(question: Pick<QuestionRow, 'kind' | 'answer'>): boolean {
 
 export type AcceptBody = { confirmations: string[]; comparedLayers: string[] };
 export type AcceptBodyRefusal =
-  /** Not `{ confirmations?: { <code>: 'PRODUCT_IS_LIKE_THIS' }, comparedLayers?: { <layer>: true } }`. */
+  /** Not `{ confirmations?: { <code>: 'PRODUCT_IS_LIKE_THIS' | 'ACCEPTED_AS_IS' }, comparedLayers?: { <layer>: true } }`. */
   | { code: 'ACCEPT_BODY_INVALID' }
   /** A confirmation names a code that is not a FAIL row of this version. */
   | { code: 'ACCEPT_CONFIRMATION_UNKNOWN'; key: string }
@@ -75,10 +97,14 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 const WORD = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 
 /**
- * The accept body, strictly: an object with at most the two keys; `confirmations` maps a check code to the literal
- * `PRODUCT_IS_LIKE_THIS`, `comparedLayers` maps a layer to `true` (an explicit value each, so a client cannot confirm by
- * sending a list it did not show). A key that is not a FAIL code (or an unchecked layer) of the version is refused, so a
- * stale page cannot confirm something the vendor never saw. Both maps may be left out or empty.
+ * The accept body, strictly: an object with at most the two keys; `confirmations` maps a check code to one of the literals
+ * `PRODUCT_IS_LIKE_THIS` or `ACCEPTED_AS_IS`, `comparedLayers` maps a layer to `true` (an explicit value each, so a client
+ * cannot confirm by sending a list it did not show). A key that is not a FAIL code (or an unchecked layer) of the version is
+ * refused, so a stale page cannot confirm something the vendor never saw. Both maps may be left out or empty.
+ *
+ * Which of the two literals the client sent is NOT recorded: the statement is derived from the version's own rows
+ * (`statementOf`), so a page that shows the wrong text, or a client that sends the other word, cannot make the record say
+ * what the vendor was not asked.
  */
 export function parseAcceptBody(body: unknown, requirements: AcceptRequirements): { ok: true; body: AcceptBody } | ({ ok: false } & AcceptBodyRefusal) {
   const value = body === undefined || body === null ? {} : body;
@@ -87,7 +113,7 @@ export function parseAcceptBody(body: unknown, requirements: AcceptRequirements)
   const compared = value.comparedLayers ?? {};
   if (!isRecord(confirmations) || !isRecord(compared)) return { ok: false, code: 'ACCEPT_BODY_INVALID' };
   for (const [key, statement] of Object.entries(confirmations)) {
-    if (!WORD.test(key) || statement !== ACCEPT_CONFIRMATION) return { ok: false, code: 'ACCEPT_BODY_INVALID' };
+    if (!WORD.test(key) || !(ACCEPT_STATEMENTS as readonly unknown[]).includes(statement)) return { ok: false, code: 'ACCEPT_BODY_INVALID' };
     if (!requirements.fails.includes(key)) return { ok: false, code: 'ACCEPT_CONFIRMATION_UNKNOWN', key };
   }
   for (const [key, ticked] of Object.entries(compared)) {
@@ -97,11 +123,19 @@ export function parseAcceptBody(body: unknown, requirements: AcceptRequirements)
   return { ok: true, body: { confirmations: Object.keys(confirmations), comparedLayers: Object.keys(compared) } };
 }
 
-/** What is still missing: FAIL codes neither answered nor confirmed, and unchecked layers not ticked. Both empty: the version may be accepted. */
-export function missingForAccept(requirements: AcceptRequirements, body: AcceptBody): { unconfirmed: string[]; unticked: string[] } {
+/**
+ * What is still missing: FAIL codes neither answered nor confirmed, and unchecked layers not ticked. Both empty: the version
+ * may be accepted. `unconfirmedChecks` repeats `unconfirmed` with, per code, whether it is a TEAM code (the page then shows
+ * "accept as it is" rather than "the product is like this"; coordinator's item after the review of 82ad7418).
+ */
+export function missingForAccept(requirements: AcceptRequirements, body: AcceptBody): {
+  unconfirmed: string[]; unconfirmedChecks: { code: string; team: boolean }[]; unticked: string[];
+} {
   const answered = new Set(requirements.answered.map((entry) => entry.code));
+  const unconfirmed = requirements.fails.filter((code) => !answered.has(code) && !body.confirmations.includes(code));
   return {
-    unconfirmed: requirements.fails.filter((code) => !answered.has(code) && !body.confirmations.includes(code)),
+    unconfirmed,
+    unconfirmedChecks: unconfirmed.map((code) => ({ code, team: requirements.team.includes(code) })),
     unticked: requirements.uncheckedLayers.filter((layer) => !body.comparedLayers.includes(layer)),
   };
 }
@@ -118,7 +152,7 @@ export function acceptanceRecord(input: { userId: string; at: Date; requirements
     acceptedById: input.userId,
     at: input.at.toISOString(),
     fails: input.requirements.fails.map((code) => (input.body.confirmations.includes(code)
-      ? { code, by: 'CONFIRMED', statement: ACCEPT_CONFIRMATION, ...(answered.has(code) ? { questionId: answered.get(code) } : {}) }
+      ? { code, by: 'CONFIRMED', statement: statementOf(input.requirements, code), ...(answered.has(code) ? { questionId: answered.get(code) } : {}) }
       : { code, by: 'ANSWERED', questionId: answered.get(code) ?? null })),
     comparedLayers: input.requirements.uncheckedLayers.filter((layer) => input.body.comparedLayers.includes(layer)),
   };

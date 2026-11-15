@@ -512,11 +512,29 @@ describe('PhotoModelRunStore: ends and the purge', () => {
     expect(calls[0]!.text).toContain("SET status = 'CANCELLED', failure_code = $1, finished_at = now(), purge_due_at = LEAST(r.purge_due_at, date_trunc('milliseconds', now()))");
     expect(calls[0]!.text).toContain(`WHERE r.id = $2 AND r.status IN (${PHOTO_MODEL_LIVE_STATUSES.map((status) => `'${status}'`).join(', ')})`);
     expect(calls[1]!.text).toContain('WHERE r.evidence_id = $2 AND r.status IN');
-    expect(calls[2]!.text).toContain('WHERE r.id = $2 AND r.vendor_id = $3 AND r.status IN');
+    // Review of 82ad7418 (m8): the vendor's cancel asks again, in its own statement, that no accepted model of the run is on
+    // its way, in review or approved; the system's cancels do not.
+    expect(calls[2]!.text).toContain("WHERE r.id = $2 AND r.vendor_id = $3 AND NOT EXISTS (SELECT 1 FROM photo_model_versions gv JOIN assets_3d ga ON ga.id = gv.asset_id "
+      + "WHERE gv.run_id = r.id AND (ga.status IN ('PENDING', 'CONVERTING', 'VALIDATING', 'ADMIN_REVIEW') OR ga.status = 'VALIDATED')) AND r.status IN");
+    expect(calls[0]!.text).not.toContain('NOT EXISTS');
+    expect(calls[1]!.text).not.toContain('NOT EXISTS');
     expect(calls[2]!.values).toEqual(['CANCELLED_BY_VENDOR', RUN, 'v1']);
     expect(calls[0]!.text).toContain("UPDATE photo_model_questions q SET status = 'CLOSED'");
     expect(calls[0]!.text).toContain("SET status = 'FAILED', failure_code = 'RUN_ENDED'");
     expect(await fake().runs.cancelForVendor('other', RUN)).toBe(false);
+  });
+
+  it('review of 82ad7418 (P2): the approve ends the run by id with MODEL_APPROVED, whatever the purge\'s due rule says, with the purge\'s own writes', async () => {
+    const { runs, calls, tx } = fake(() => [{ id: RUN }]);
+    expect(await runs.endAfterApproval(RUN, tx)).toBe(true);
+    const text = calls[0]!.text;
+    expect(text).toContain(`WITH due AS (SELECT r.id, 'MODEL_APPROVED'::text AS reason FROM photo_model_runs r WHERE r.id = $1 AND r.status IN (${PHOTO_MODEL_LIVE_STATUSES.map((status) => `'${status}'`).join(', ')}) FOR UPDATE OF r)`);
+    expect(text).toContain("SET status = 'EXPIRED', failure_code = due.reason, finished_at = now()");
+    expect(text).toContain("SET status = 'FAILED', failure_code = 'RUN_ENDED'");
+    expect(text).toContain("UPDATE photo_model_questions q SET status = 'CLOSED'");
+    expect(text).not.toContain('purge_due_at <= now()');
+    const ended = fake(() => []);
+    expect(await ended.runs.endAfterApproval(RUN, ended.tx)).toBe(false);
   });
 
   it('review B1, phase one: live runs whose files are due are ended as EXPIRED with the reason; no file is claimed', async () => {

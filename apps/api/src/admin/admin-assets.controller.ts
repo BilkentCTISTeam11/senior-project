@@ -1,4 +1,4 @@
-import { BadRequestException, Body, ConflictException, Controller, Get, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import { BadRequestException, Body, ConflictException, Controller, Get, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Query, ServiceUnavailableException } from '@nestjs/common';
 import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { IsEnum, IsIn, IsOptional, IsString, IsUUID, Length } from 'class-validator';
 import { assertRecessPromotable, editAssetRecess, lockAsset, lockObjectProduct, PromotionTargetError, RecessMetadataError, setCurrent } from '../assets/object-promotion';
@@ -161,10 +161,18 @@ export class AdminAssetsController {
       catch (error) { if (error instanceof PromotionTargetError) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Asset not found.' }); throw error; }
       // OC-05 §5: the approved model needs no photos; its root scan's evidence expires in this transaction (the sweep deletes it).
       // OC-10a part 10: for a photo model the photo set it was built from expires here as well (found through its version's
-      // run). The run stays ACCEPTED; with its set ended the purge sweep ends it (MODEL_APPROVED) and deletes its renders.
-      let photoSetId: string | null = null;
-      if (this.photoModels && isPhotoModelAssetTier(asset.tier)) photoSetId = await this.approvablePhotoModel(tx, asset.id);
-      await this.evidence?.expireForApprovedAsset(tx, { id: asset.id, repairSourceAssetId: asset.repairSourceAssetId, productId: asset.productId, tier: asset.tier }, photoSetId);
+      // run). Review of 82ad7418 (P2): its run ends here too (EXPIRED, MODEL_APPROVED); the purge deletes its renders after
+      // the grace. (m3) A photo model is never approved without the hooks that check it: the route refuses rather than
+      // publishing it unchecked.
+      let photoModel: { evidenceId: string | null; runId: string | null; acceptId: string } | null = null;
+      if (isPhotoModelAssetTier(asset.tier)) {
+        if (!this.photoModels || !this.evidence) {
+          throw new ServiceUnavailableException({ code: 'PHOTO_MODEL_REVIEW_UNAVAILABLE', message: 'A photo model cannot be approved right now: its checks are not available. Nothing was changed.' });
+        }
+        photoModel = await this.approvablePhotoModel(tx, asset.id);
+      }
+      await this.evidence?.expireForApprovedAsset(tx, { id: asset.id, repairSourceAssetId: asset.repairSourceAssetId, productId: asset.productId, tier: asset.tier }, photoModel?.evidenceId ?? null);
+      const runEnded = photoModel?.runId ? await this.photoModels!.endRunAfterApproval(tx, photoModel.runId) : false;
       const linked = await tx.modelRequest.findUnique({ where: { deliveredAssetId: id } });
       if (linked && linked.productId !== asset.productId) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Asset not found.' });
       // A team-made model for a Tier 1 request delivers the request with the approval (V31).
@@ -179,7 +187,11 @@ export class AdminAssetsController {
           targetType: 'asset',
           targetId: id,
           targetLabel: `${asset.product.name} · v${asset.version}`,
-          metadata: { productId: asset.productId, deliveredRequest: delivered.count > 0, recessDepth: asset.recessDepth, recessShape: asset.recessShape },
+          metadata: {
+            productId: asset.productId, deliveredRequest: delivered.count > 0, recessDepth: asset.recessDepth, recessShape: asset.recessShape,
+            // Review of 82ad7418 (m1): a photo model's approval names the set it expired, the accept that made it and its run.
+            ...(photoModel ? { photoSetId: photoModel.evidenceId, acceptId: photoModel.acceptId, runId: photoModel.runId, runEnded } : {}),
+          },
         },
         tx,
       );
@@ -288,12 +300,14 @@ export class AdminAssetsController {
    * read, the lock a withdrawal takes before it expires the person's sets, so a withdrawal cannot commit between this read and
    * the approval. Returns the set to expire.
    */
-  private async approvablePhotoModel(tx: Prisma.TransactionClient, assetId: string): Promise<string | null> {
-    const first = await this.photoModels!.approvalFacts(tx, assetId);
+  private async approvablePhotoModel(tx: Prisma.TransactionClient, assetId: string): Promise<{ evidenceId: string | null; runId: string | null; acceptId: string }> {
+    const photoModels = this.photoModels!;
+    const evidence = this.evidence!;
+    const first = await photoModels.approvalFacts(tx, assetId);
     for (const userId of [...new Set(first.consentHolders)].sort()) {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${consentLockKey(userId)}, 0))`;
     }
-    const facts = await this.photoModels!.approvalFacts(tx, assetId);
+    const facts = await photoModels.approvalFacts(tx, assetId);
     const gone = () => new ConflictException({
       code: 'PHOTO_MODEL_CONSENT_GONE',
       message: 'The photos this model was built from, or the consent to use them, were withdrawn; the model cannot be published. It is turned down automatically.',
@@ -301,13 +315,13 @@ export class AdminAssetsController {
     if (!facts.setLive || facts.consentHolders.length < 2) throw gone();
     for (const userId of facts.consentHolders) {
       try {
-        await this.evidence?.objectCaptureConsentVersion(tx, userId, 'PRODUCT_PHOTOS');
+        await evidence.objectCaptureConsentVersion(tx, userId, 'PRODUCT_PHOTOS');
       } catch (error) {
         if (error instanceof BadRequestException) throw gone();
         throw error;
       }
     }
-    return facts.evidenceId;
+    return { evidenceId: facts.evidenceId, runId: facts.runId, acceptId: facts.acceptId };
   }
 
   private async claim(tx: Prisma.TransactionClient, id: string, data: Prisma.Asset3DUpdateManyMutationInput, productId?: string) {

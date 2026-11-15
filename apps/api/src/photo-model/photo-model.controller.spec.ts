@@ -121,7 +121,10 @@ describe('OC-10a photo-model routes', () => {
     beginCopy: vi.fn(async (_input: Record<string, unknown>) => { order.push('accept.begin'); return 'accept-1'; }),
     complete: vi.fn(async (_input: Record<string, unknown>, _tx: unknown) => { order.push('accept.complete'); }),
     markEnqueued: vi.fn(async (_assetId: string) => { order.push('accept.enqueued'); }),
-    abandon: vi.fn(async (_id: string, deleted: boolean) => { order.push(`accept.abandon:${deleted}`); }),
+    // Review of 82ad7418 (M-A, M-B): the row is claimed before the copy is deleted; abandoned after a failed enqueue only for a FAILED asset.
+    abandonIfCopying: vi.fn(async (_id: string): Promise<'CLAIMED' | 'ABANDONED' | 'COMMITTED'> => { order.push('accept.claim'); return 'CLAIMED'; }),
+    markCopyDeleted: vi.fn(async (_id: string) => { order.push('accept.copy-deleted'); }),
+    abandonIfAssetFailed: vi.fn(async (_id: string) => { order.push('accept.abandon-failed'); return true; }),
     newestOfRun: vi.fn(async (_runId: string) => state.newestAccept),
   };
   const assertOwned = vi.fn(async (row: { vendorId: string } | null, vendorId: string) => { if (!row || row.vendorId !== vendorId) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Not found.' }); return row; });
@@ -421,6 +424,15 @@ describe('OC-10a photo-model routes', () => {
       state.inReview = true;
       expect((await http().post(`${base}/cancel`)).body.code).toBe('PHOTO_MODEL_IN_REVIEW');
       expect(runs.cancelForVendor).not.toHaveBeenCalled();
+    });
+    it('review of 82ad7418 (m8): when the statement refuses (an accept slipped in after the unlocked check, or the model was approved), the answer says which', async () => {
+      ready();
+      state.cancelled = false;
+      // Not in review at the first look, in review when asked again after the refusal.
+      runs.hasAssetInReview.mockImplementationOnce(async () => false).mockImplementationOnce(async () => true);
+      expect((await http().post(`${base}/cancel`)).body.code).toBe('PHOTO_MODEL_IN_REVIEW');
+      // Nothing in review, the run still live: its model was approved and it is ending.
+      expect((await http().post(`${base}/cancel`)).body.code).toBe('PHOTO_MODEL_RUN_ENDING');
     });
   });
 
@@ -957,7 +969,9 @@ describe('OC-10a photo-model routes', () => {
         expect([res.status, res.body.code], kind).toEqual([409, code]);
         const rawKey = `products/${productId}/raw/stamp-0123456789ab.glb`;
         expect(order, kind).toEqual([
-          'accept.begin', `put:${rawKey}`, 'lock:product', 'lock:consent:caller', 'lock:consent:u', 'consent:caller', 'consent:u', 'lockForAccept', `delete:${rawKey}`, 'accept.abandon:true',
+          'accept.begin', `put:${rawKey}`, 'lock:product', 'lock:consent:caller', 'lock:consent:u', 'consent:caller', 'consent:u', 'lockForAccept',
+          // Review of 82ad7418 (M-A 2): the row is claimed first; the copy is deleted only because the claim took it.
+          'accept.claim', `delete:${rawKey}`, 'accept.copy-deleted',
         ]);
       }
       expect(assetCreate).not.toHaveBeenCalled();
@@ -970,7 +984,24 @@ describe('OC-10a photo-model routes', () => {
       state.deleteFails = true;
       const res = await accept();
       expect([res.status, res.body.code]).toEqual([409, 'PHOTO_MODEL_IN_REVIEW']);
-      expect(acceptStore.abandon).toHaveBeenCalledWith('accept-1', false);
+      expect(acceptStore.abandonIfCopying).toHaveBeenCalledWith('accept-1');
+      expect(acceptStore.markCopyDeleted).not.toHaveBeenCalled();
+    });
+
+    it('review of 82ad7418 (M-A 2): when the row shows the accept committed although the call failed, the copy (now the asset\'s raw file) is NOT deleted; when the row cannot be read, nothing is deleted', async () => {
+      acceptable();
+      state.lock = { kind: 'IN_REVIEW' };
+      acceptStore.abandonIfCopying.mockImplementationOnce(async () => 'COMMITTED');
+      expect((await accept()).status).toBe(409);
+      expect(deleteObject).not.toHaveBeenCalled();
+      acceptStore.abandonIfCopying.mockImplementationOnce(async () => { throw new Error('db down'); });
+      expect((await accept()).status).toBe(409);
+      expect(deleteObject).not.toHaveBeenCalled();
+      expect(acceptStore.markCopyDeleted).not.toHaveBeenCalled();
+      // Taken by the orphan sweep meanwhile: the accept cannot have committed, so the copy is deleted (again; idempotent).
+      acceptStore.abandonIfCopying.mockImplementationOnce(async () => 'ABANDONED');
+      expect((await accept()).status).toBe(409);
+      expect(deleteObject).toHaveBeenCalledTimes(1);
     });
 
     it('review minor 9: the caller\'s and the uploader\'s grants are read again in the transaction, under their consent locks; a withdrawal there refuses and writes nothing', async () => {
@@ -992,13 +1023,47 @@ describe('OC-10a photo-model routes', () => {
       expect(res.body.message).toMatch(/accept the version again/);
       expect(res.body.message).not.toMatch(/upload/);
       expect(assetFail).toHaveBeenCalledWith({ where: { id: 'asset-new', status: 'PENDING' }, data: { status: 'FAILED', rejectionReason: expect.stringMatching(/yeniden onaylayın/) } });
-      expect(acceptStore.abandon).toHaveBeenCalledWith('accept-1', false);
+      // Review of 82ad7418 (M-A 1): abandoned only through the statement that asks for a FAILED asset.
+      expect(acceptStore.abandonIfAssetFailed).toHaveBeenCalledWith('accept-1');
       // The asset is FAILED: nothing of the run is on its way or in review (`hasAssetInReview` is false), so a second accept is taken.
       state.queueFails = false;
       const again = await accept();
       expect(again.status, JSON.stringify(again.body)).toBe(200);
       expect(runs.recordAccept).toHaveBeenCalledTimes(2);
       expect(acceptStore.markEnqueued).toHaveBeenCalledWith('asset-new');
+    });
+
+    it('review of 82ad7418 (M-A 1): the queue refused AND the asset could not be failed: still 503; the row is not abandoned (it stays for the sweep\'s re-send)', async () => {
+      acceptable();
+      state.queueFails = true;
+      assetFail.mockImplementationOnce(async () => { throw new Error('db down'); });
+      acceptStore.abandonIfAssetFailed.mockImplementationOnce(async () => false);
+      const res = await accept();
+      // The upload's rule throws the database error when its FAILED write fails; nothing is abandoned either way.
+      expect(res.status).toBeGreaterThanOrEqual(500);
+      expect(acceptStore.abandonIfAssetFailed).toHaveBeenCalledWith('accept-1');
+      expect(acceptStore.markEnqueued).not.toHaveBeenCalled();
+    });
+
+    it('coordinator\'s item: a FAIL that is a fault of ours is recorded ACCEPTED_AS_IS whatever word the client sent; the 409 says per code whether it is one', async () => {
+      const teamChecks = [
+        { code: 'PATTERN_SEAM', layer: 'surface', level: 'FAIL', question: false, reshoot: false },
+        { code: 'PARTS_INTERSECT', layer: 'structure', level: 'FAIL', question: false, reshoot: false },
+        { code: 'DETAIL_UNCHECKED', layer: 'detail', level: 'NOT_CHECKED', question: false, reshoot: false },
+      ];
+      state.run = runRow();
+      state.versions = [versionRow({ checks: teamChecks })];
+      const missing = await accept({ comparedLayers: { detail: true } });
+      expect(missing.body).toMatchObject({
+        code: 'PHOTO_MODEL_ACCEPT_INCOMPLETE',
+        details: { unconfirmed: ['PATTERN_SEAM', 'PARTS_INTERSECT'], unconfirmedChecks: [{ code: 'PATTERN_SEAM', team: true }, { code: 'PARTS_INTERSECT', team: false }] },
+      });
+      const res = await accept({ confirmations: { PATTERN_SEAM: 'PRODUCT_IS_LIKE_THIS', PARTS_INTERSECT: 'ACCEPTED_AS_IS' }, comparedLayers: { detail: true } });
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      const recorded = runs.recordAccept.mock.calls[0]![0] as { acceptance: { fails: unknown[] } };
+      expect(recorded.acceptance.fails).toEqual([
+        { code: 'PATTERN_SEAM', by: 'CONFIRMED', statement: 'ACCEPTED_AS_IS' }, { code: 'PARTS_INTERSECT', by: 'CONFIRMED', statement: 'PRODUCT_IS_LIKE_THIS' },
+      ]);
     });
 
     it('review minors 2 and 4: an accepted model turned down or not processed reads READY with its reason; a model in review cannot be cancelled', async () => {

@@ -9,12 +9,13 @@ import type { PrismaService } from '../prisma/prisma.service';
 import { ReviewObjectError, type StorageService } from '../storage/storage.service';
 import type { AuditService } from '../audit/audit.service';
 import { AdminAssetPhotoModelController } from './admin-asset-photo-model.controller';
-import { adminChecksOf, adminPhotoModelOf } from './admin-projection';
+import { acceptedFailsOf, adminChecksOf, adminPhotoModelOf } from './admin-projection';
 import { PhotoModelAdminReview } from './photo-model-admin-review';
 import type { CorrectionRow, PhotoModelRoundStore, QuestionRow } from './round-store';
 import { PHOTO_MODEL_PURGE_GRACE_SECONDS, type PhotoModelRunRow, type PhotoModelRunStore, type PhotoModelVersionRow } from './run-store';
 import { photoModelGlbKey, photoModelRenderKey, PHOTO_MODEL_VIEWS } from './storage-keys';
-import { vendorRunOf } from './vendor-projection';
+import { vendorLimitsOf, vendorRunOf } from './vendor-projection';
+import { DEFAULT_CONSENT_POLICY } from '../users/consent';
 
 /**
  * OC-10a part 10: what the admin sees of an accepted photo model (owner answer 3), and who may open its files. The block is
@@ -184,28 +185,62 @@ describe('OC-10a part 10: PhotoModelAdminReview', () => {
 
 describe('OC-10a review: the admin\'s gates on a photo model (M1, M3) and its own record (minor 1)', () => {
   const facts = (over: Record<string, unknown> = {}) => ({
-    acceptId: 'a', runId: RUN, evidenceId: 'e1', linked: true, runLive: true, setLive: true, uploaderId: 'u-up', acceptedById: 'u-acc', otherOnItsWay: false, ...over,
+    acceptId: 'a', runId: RUN, evidenceId: 'e1', linked: true, runLive: true, setLive: true, uploaderId: 'u-up', acceptedById: 'u-acc', otherOnItsWay: false,
+    consentsHold: true, ...over,
   });
-  const review = (decision: unknown) => new PhotoModelAdminReview({} as PhotoModelRunStore, {} as PhotoModelRoundStore, {} as StorageService,
-    { decisionFacts: vi.fn(async () => decision) } as never);
-  const tx = {} as never;
+  /** `decisions` answers the calls in turn (the last one repeats): the read before the consent locks, then the one under them. */
+  const review = (decision: unknown, ...later: unknown[]) => {
+    const answers = [decision, ...later];
+    let call = 0;
+    const decisionFacts = vi.fn(async (..._args: unknown[]) => { order.push(`facts:${call}`); return answers[Math.min(call++, answers.length - 1)]; });
+    const instance = new PhotoModelAdminReview({} as PhotoModelRunStore, {} as PhotoModelRoundStore, {} as StorageService, { decisionFacts } as never, DEFAULT_CONSENT_POLICY);
+    return Object.assign(instance, { decisionFacts });
+  };
+  const order: string[] = [];
+  const tx = {
+    $queryRaw: vi.fn(async (strings: TemplateStringsArray) => { order.push(strings.join('?').includes('FROM products') ? 'lock:product' : 'query'); return [{ kind: 'OBJECT' }]; }),
+    $executeRaw: vi.fn(async (_strings: TemplateStringsArray, ...values: unknown[]) => { order.push(`lock:${String(values[0])}`); return 1; }),
+  } as never;
+  const photoAsset = { id: ASSET, tier: 'TIER3_PHOTO_MODEL', productId: 'p1' };
 
   it('approval: refused with PHOTO_MODEL_NOT_LINKED when no accept made it or its version names another asset; else the set and who must hold a consent', async () => {
     for (const decision of [null, facts({ linked: false })]) {
       await expect(review(decision).approvalFacts(tx, ASSET)).rejects.toMatchObject({ response: { code: 'PHOTO_MODEL_NOT_LINKED' } });
     }
-    expect(await review(facts()).approvalFacts(tx, ASSET)).toEqual({ evidenceId: 'e1', consentHolders: ['u-up', 'u-acc'], setLive: true });
+    const linked = review(facts());
+    expect(await linked.approvalFacts(tx, ASSET)).toEqual({ evidenceId: 'e1', consentHolders: ['u-up', 'u-acc'], setLive: true, runId: RUN, acceptId: 'a' });
+    // Review of 82ad7418: the run row is locked (the third argument) in the approve's transaction.
+    expect(linked.decisionFacts).toHaveBeenCalledWith(ASSET, tx, true);
     expect((await review(facts({ uploaderId: null })).approvalFacts(tx, ASSET)).setLive).toBe(false);
   });
 
   it('retry: only linked, with a live run and set, and nothing else of the run on its way; other tiers are not asked', async () => {
-    await expect(review(facts()).assertRetryable(tx, { id: ASSET, tier: 'TIER3_PHOTO_MODEL' })).resolves.toBeUndefined();
+    await expect(review(facts()).assertRetryable(tx, photoAsset)).resolves.toBeUndefined();
     for (const over of [{ linked: false }, { runLive: false }, { setLive: false }, { otherOnItsWay: true }]) {
-      await expect(review(facts(over)).assertRetryable(tx, { id: ASSET, tier: 'TIER3_PHOTO_MODEL' }), JSON.stringify(over)).rejects.toMatchObject({ response: { code: 'ASSET_NOT_RETRYABLE' } });
+      await expect(review(facts(over)).assertRetryable(tx, photoAsset), JSON.stringify(over)).rejects.toMatchObject({ response: { code: 'ASSET_NOT_RETRYABLE' } });
       expect(await review(facts(over)).retryable(ASSET)).toBe(false);
     }
-    await expect(review(null).assertRetryable(tx, { id: ASSET, tier: 'TIER3_VENDOR_SCAN' })).resolves.toBeUndefined();
+    await expect(review(null).assertRetryable(tx, { ...photoAsset, tier: 'TIER3_VENDOR_SCAN' })).resolves.toBeUndefined();
     expect(await review(facts()).retryable(ASSET)).toBe(true);
+  });
+
+  it('review of 82ad7418 (m2): the retry takes the product lock, the run row, the consent locks of uploader and accepter (id order), then reads the facts and both grants again', async () => {
+    order.length = 0;
+    const r = review(facts());
+    await r.assertRetryable(tx, photoAsset);
+    expect(order).toEqual(['lock:product', 'facts:0', 'lock:consent:u-acc', 'lock:consent:u-up', 'facts:1']);
+    expect(r.decisionFacts).toHaveBeenNthCalledWith(1, ASSET, tx, true);
+    expect(r.decisionFacts).toHaveBeenNthCalledWith(2, ASSET, tx, false, 2);
+    // Live before the locks, gone under them (the accepting user withdrew meanwhile; the set does not expire for that): refused.
+    for (const gone of [{ consentsHold: false }, { setLive: false }, { linked: false }]) {
+      await expect(review(facts(), facts(gone)).assertRetryable(tx, photoAsset), JSON.stringify(gone)).rejects.toMatchObject({ response: { code: 'ASSET_NOT_RETRYABLE' } });
+    }
+    // The costs page's flag reads the grants too.
+    expect(await review(facts({ consentsHold: false })).retryable(ASSET)).toBe(false);
+    // Without the policy (a hand-built review) nothing is retryable: it fails closed.
+    const bare = new PhotoModelAdminReview({} as PhotoModelRunStore, {} as PhotoModelRoundStore, {} as StorageService, { decisionFacts: vi.fn(async () => facts()) } as never);
+    await expect(bare.assertRetryable(tx, photoAsset)).rejects.toMatchObject({ response: { code: 'ASSET_NOT_RETRYABLE' } });
+    expect(await bare.retryable(ASSET)).toBe(false);
   });
 
   it('minor 1: an asset the version no longer names keeps ITS acceptance in the block, and says it is not linked', () => {
@@ -215,6 +250,40 @@ describe('OC-10a review: the admin\'s gates on a photo model (M1, M3) and its ow
       accept: { linked: false, acceptance: own, acceptedById: 'u0' },
     })!;
     expect(view.acceptedVersion).toMatchObject({ linked: false, acceptance: own, acceptedById: 'u0' });
+  });
+
+  it('coordinator\'s item: the block lists each accepted FAIL with the statement stored for it (ACCEPTED_AS_IS for a fault of ours), checked entry by entry', () => {
+    const own = {
+      schemaVersion: 1, fails: [
+        { code: 'PATTERN_SEAM', by: 'CONFIRMED', statement: 'ACCEPTED_AS_IS' }, { code: 'PARTS_INTERSECT', by: 'CONFIRMED', statement: 'PRODUCT_IS_LIKE_THIS' },
+        { code: 'PART_FLOATS', by: 'ANSWERED', questionId: 'q1' }, { code: 'X', by: 'CONFIRMED', statement: 'SOMETHING_ELSE' }, { code: 'bad code', by: 'CONFIRMED' }, 'junk',
+      ],
+    };
+    const view = adminPhotoModelOf({
+      assetId: 'old-asset', run: runRow(), acceptedVersionId: V2, versions: [versionRow(1), accepted()], corrections: [], questions: [], filesDueAt: null, canViewFiles: true,
+      accept: { linked: true, acceptance: own, acceptedById: 'u0' },
+    })!;
+    expect(view.acceptedVersion.acceptedFails).toEqual([
+      { code: 'PATTERN_SEAM', by: 'CONFIRMED', statement: 'ACCEPTED_AS_IS', questionId: null },
+      { code: 'PARTS_INTERSECT', by: 'CONFIRMED', statement: 'PRODUCT_IS_LIKE_THIS', questionId: null },
+      { code: 'PART_FLOATS', by: 'ANSWERED', statement: null, questionId: 'q1' },
+      // An unknown word is never shown as a known statement.
+      { code: 'X', by: 'CONFIRMED', statement: null, questionId: null },
+    ]);
+    expect(acceptedFailsOf(null)).toEqual([]);
+    expect(acceptedFailsOf({ fails: 'x' })).toEqual([]);
+  });
+
+  it('review of 82ad7418 (P1, P2): `canCorrect` is false while the model is in review or approved; an approved model\'s live run cannot be cancelled', () => {
+    const ready = [versionRow(1)];
+    const base = { roundsLeft: 3, start: { ok: true } as never, spendUsedUp: false, run: runRow({ status: 'ACCEPTED' }), versions: ready };
+    expect(vendorLimitsOf(base).canCorrect).toBe(true);
+    expect(vendorLimitsOf({ ...base, inReview: true }).canCorrect).toBe(false);
+    expect(vendorLimitsOf({ ...base, approved: true }).canCorrect).toBe(false);
+    const run = runRow({ status: 'ACCEPTED' });
+    expect(vendorRunOf('p1', run, ready, [], { corrections: [], answered: [], inReview: false, acceptedModelStatus: 'VALIDATED' }).canCancel).toBe(false);
+    expect(vendorRunOf('p1', run, ready, [], { corrections: [], answered: [], inReview: true, acceptedModelStatus: 'ADMIN_REVIEW' }).canCancel).toBe(false);
+    expect(vendorRunOf('p1', run, ready, [], { corrections: [], answered: [], inReview: false, acceptedModelStatus: 'REJECTED' }).canCancel).toBe(true);
   });
 
   it('a failed round never reads the run\'s END code as its reason (an approval, the photos\' end)', () => {

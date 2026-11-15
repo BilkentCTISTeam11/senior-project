@@ -78,8 +78,10 @@ export class PhotoModelAcceptService {
    *     run's set still the product's live set (409 PHOTO_MODEL_RUN_ENDING) and its uploader's grant (409
    *     PHOTO_SET_CONSENT_OUTDATED): pieces of those photos are in the model that would be published;
    *  5. the body (400 ACCEPT_BODY_INVALID, ACCEPT_CONFIRMATION_UNKNOWN, ACCEPT_LAYER_UNKNOWN with `details.key`), then what
-   *     it lacks: 409 PHOTO_MODEL_ACCEPT_INCOMPLETE with `details.unconfirmed` (FAIL codes neither answered nor confirmed)
-   *     and `details.unticked` (unchecked layers not ticked);
+   *     it lacks: 409 PHOTO_MODEL_ACCEPT_INCOMPLETE with `details.unconfirmed` (FAIL codes neither answered nor confirmed),
+   *     `details.unconfirmedChecks` (the same codes as `{ code, team }`: team true for a fault of ours, "accept as it is")
+   *     and `details.unticked` (unchecked layers not ticked). The statement recorded per confirmed code is the server's own
+   *     (`statementOf`: ACCEPTED_AS_IS for a TEAM code, else PRODUCT_IS_LIKE_THIS), whichever of the two the client sent;
    *  6. the version's GLB from the review bucket (409 PHOTO_MODEL_VERSION_UNAVAILABLE when it is not there or not what its
    *     key names; 503 PHOTO_MODEL_FILE_UNAVAILABLE when storage cannot answer), checked as an upload is (`rawModelFormat`: a
    *     GLB under the raw cap; else 409 PHOTO_MODEL_VERSION_UNAVAILABLE);
@@ -114,7 +116,7 @@ export class PhotoModelAcceptService {
     if (!parsed.ok) {
       const field = parsed.code === 'ACCEPT_LAYER_UNKNOWN' ? 'comparedLayers' : 'confirmations';
       throw new BadRequestException({
-        code: parsed.code, field, message: 'Send { confirmations?: { <check code>: "PRODUCT_IS_LIKE_THIS" }, comparedLayers?: { <layer>: true } } for this version\'s own failed checks and unchecked layers.',
+        code: parsed.code, field, message: 'Send { confirmations?: { <check code>: "PRODUCT_IS_LIKE_THIS" | "ACCEPTED_AS_IS" }, comparedLayers?: { <layer>: true } } for this version\'s own failed checks and unchecked layers.',
         ...('key' in parsed ? { details: { key: parsed.key, field } } : {}),
       });
     }
@@ -164,16 +166,7 @@ export class PhotoModelAcceptService {
         return created;
       }));
     } catch (error) {
-      // Minor 5: a failed best-effort delete never masks the answer; the row then stays ABANDONED with its files, and the
-      // accept sweep deletes the copy later.
-      let deleted = false;
-      try {
-        await this.storage.deleteStrict(rawKey);
-        deleted = true;
-      } catch {
-        this.log.warn('Photo model accept: the copy of a refused accept could not be deleted now; the accept sweep deletes it.');
-      }
-      await this.accepts.abandon(acceptId, deleted).catch(() => undefined);
+      await this.dropCopyOfUncommitted(acceptId, rawKey);
       if (error instanceof AcceptRefused) throw error.answer;
       throw error;
     }
@@ -181,12 +174,42 @@ export class PhotoModelAcceptService {
     try {
       await enqueueAssetJob(this.queue, this.prisma, asset.id, processAssetJob({ id: asset.id, productId: product.id, rawObjectKey: rawKey, sourceFormat: AssetSourceFormat.GLB }, product), ACCEPT_ENQUEUE_REFUSAL);
     } catch (error) {
-      // The asset is FAILED now (the upload's rule): nothing of the run is on its way, the vendor accepts again.
-      await this.accepts.abandon(acceptId, false).catch(() => undefined);
+      // Review of 82ad7418 (M-A 1): the row is ABANDONED only when the asset is known FAILED (the upload's rule wrote it: nothing
+      // of the run is on its way, the vendor accepts again). When that write failed too, the asset is still PENDING: the row
+      // stays ENQUEUE_PENDING and the accept sweep re-sends the job (and fails the asset after its bound).
+      const abandoned = await this.accepts.abandonIfAssetFailed(acceptId).catch(() => false);
+      if (!abandoned) this.log.warn({ assetId: asset.id }, 'Photo model accept: the job was not queued and the asset is not known failed; the accept sweep sends it again.');
       throw error;
     }
     await this.accepts.markEnqueued(asset.id).catch(() => undefined);
     return this.photoModel.view(input.vendorId, input.productId);
+  }
+
+  /**
+   * Review of 82ad7418 (M-A 2, M-B): after the accept's transaction threw. The row is CLAIMED before the copy is deleted
+   * (`abandonIfCopying`): a transaction whose commit went through although the caller saw an error has its row past
+   * COPYING, and its copy, now the asset's raw file, stays (the accept sweep then sends its job). Minor 5: a failed
+   * delete never masks the answer; the row then stays ABANDONED without `files_deleted_at`, and the accept sweep deletes the
+   * copy later. When the row cannot even be read, nothing is deleted; the orphan sweep claims it after its bound.
+   */
+  private async dropCopyOfUncommitted(acceptId: string, rawKey: string): Promise<void> {
+    let claim: 'CLAIMED' | 'ABANDONED' | 'COMMITTED';
+    try {
+      claim = await this.accepts.abandonIfCopying(acceptId);
+    } catch {
+      this.log.warn('Photo model accept: the accept row of a failed accept could not be read; the accept sweep handles its copy.');
+      return;
+    }
+    if (claim === 'COMMITTED') {
+      this.log.warn({ acceptId }, 'Photo model accept: the accept committed although the call failed; its copy is kept and the accept sweep sends its job.');
+      return;
+    }
+    try {
+      await this.storage.deleteStrict(rawKey);
+      await this.accepts.markCopyDeleted(acceptId);
+    } catch {
+      this.log.warn('Photo model accept: the copy of a refused accept could not be deleted now; the accept sweep deletes it.');
+    }
   }
 
   /** A grant read in the accept's transaction (minor 9): the caller's refusal is the 400 of the route; the uploader's the 409. */

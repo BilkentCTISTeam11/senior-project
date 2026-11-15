@@ -7,9 +7,11 @@
 -- columns through its own generated enum table and throws "Value 'TIER3_PHOTO_MODEL' not found in enum 'AssetTier'", so
 -- every typed query that loads such an asset fails. Therefore:
 --   1. while no asset of the tier exists, the old build may be deployed first and this file run after (or never);
---   2. once one exists, stay on a build that knows the value, or: switch PHOTO_MODEL_ENABLED off, decide on and remove every
---      asset of the tier (an owner decision per asset), run rollbacks/20261116130000_photo_model_accepts.sql, then THIS
---      file, then deploy the old build.
+--   2. once one exists, stay on a build that knows the value, or follow the one order of docs/ops/deploy-ai-server.md
+--      ("Accept (OC-10a part 10)", step 3; the same as in rollbacks/20261116130000_photo_model_accepts.sql): switch
+--      PHOTO_MODEL_ENABLED off, end the live runs, decide on and remove every asset of the tier (an owner decision per
+--      asset), let the accept sweep delete their files, deploy the old build, run 20261116130000_photo_model_accepts.sql,
+--      then THIS file, then restart the API and the worker.
 --
 -- WHAT IT CAN UNDO. PostgreSQL cannot drop a value from an enum. Step 2 rebuilds "AssetTier" without the value (rename,
 -- create, convert the one column that uses it, drop the old type). `assets_3d.tier` is the only column of that type (the

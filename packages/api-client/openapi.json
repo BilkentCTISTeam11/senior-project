@@ -9847,11 +9847,12 @@
           "confirmations": {
             "additionalProperties": {
               "enum": [
-                "PRODUCT_IS_LIKE_THIS"
+                "PRODUCT_IS_LIKE_THIS",
+                "ACCEPTED_AS_IS"
               ],
               "type": "string"
             },
-            "description": "Part 10: for each failed check (level FAIL) whose question was not answered: its code -> \"PRODUCT_IS_LIKE_THIS\" (the vendor confirms the product is like this). Only codes of this version's FAIL rows.",
+            "description": "Part 10: for each failed check (level FAIL) whose question was not answered: its code -> \"PRODUCT_IS_LIKE_THIS\" (the vendor confirms the product is like this) or \"ACCEPTED_AS_IS\" (a row whose action is TEAM: the vendor accepts it as it is). Either word confirms the code; the statement RECORDED is the server's own, from the version's rows: ACCEPTED_AS_IS when every FAIL row of the code is TEAM, else PRODUCT_IS_LIKE_THIS. Only codes of this version's FAIL rows.",
             "type": "object"
           }
         },
@@ -30599,7 +30600,7 @@
             "bearer": []
           }
         ],
-        "summary": "Part 10: accepts a rendered version of the product's live run. It becomes the product's newest 3D model (tier TIER3_PHOTO_MODEL), is checked as an upload is and waits for the team's review; the team sees the model only from now on. Every failed check of the version must be answered or confirmed (\"the product is like this\"), and every unchecked layer ticked as compared with the photos. Answers the projection. 503 PHOTO_MODEL_UNAVAILABLE (switched off); 403 PHOTO_MODEL_NOT_OPEN (the vendor is not on the list yet); 400 OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED, ACCEPT_BODY_INVALID, ACCEPT_CONFIRMATION_UNKNOWN, ACCEPT_LAYER_UNKNOWN (details.key); 404 when the version is not a version of the live run; 409 PHOTO_MODEL_NO_RUN, PHOTO_MODEL_WORKING, PHOTO_MODEL_RUN_ENDING, PHOTO_MODEL_IN_REVIEW, PHOTO_MODEL_VERSION_UNAVAILABLE, PHOTO_SET_CONSENT_OUTDATED, PHOTO_MODEL_ACCEPT_INCOMPLETE (details.unconfirmed: check codes; details.unticked: layers); 503 PHOTO_MODEL_FILE_UNAVAILABLE, QUEUE_UNAVAILABLE (the model is kept as failed; accept again)",
+        "summary": "Part 10: accepts a rendered version of the product's live run. It becomes the product's newest 3D model (tier TIER3_PHOTO_MODEL), is checked as an upload is and waits for the team's review; the team sees the model only from now on. Every failed check of the version must be answered or confirmed (\"the product is like this\"), and every unchecked layer ticked as compared with the photos. Answers the projection. 503 PHOTO_MODEL_UNAVAILABLE (switched off); 403 PHOTO_MODEL_NOT_OPEN (the vendor is not on the list yet); 400 OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED, ACCEPT_BODY_INVALID, ACCEPT_CONFIRMATION_UNKNOWN, ACCEPT_LAYER_UNKNOWN (details.key); 404 when the version is not a version of the live run; 409 PHOTO_MODEL_NO_RUN, PHOTO_MODEL_WORKING, PHOTO_MODEL_RUN_ENDING, PHOTO_MODEL_IN_REVIEW, PHOTO_MODEL_VERSION_UNAVAILABLE, PHOTO_SET_CONSENT_OUTDATED, PHOTO_MODEL_ACCEPT_INCOMPLETE (details.unconfirmed: check codes; details.unconfirmedChecks: [{ code, team }], team true when the code is a fault of ours to accept as it is; details.unticked: layers); 503 PHOTO_MODEL_FILE_UNAVAILABLE, QUEUE_UNAVAILABLE (the model is kept as failed; accept again)",
         "tags": [
           "vendor"
         ]
