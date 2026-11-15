@@ -1,12 +1,12 @@
 import type { Me } from '@keyif/api-client';
 import { useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, findNodeHandle, InteractionManager, Linking, Platform, Pressable, Text, View } from 'react-native';
+import { InteractionManager, Linking, Platform, Pressable, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { queryClient } from '../api/queryClient';
 import { WEB_URL } from '../config';
 import { colors, spacing, typography } from '../theme';
 import { Button, Card } from '../ui';
-import { announce } from '../ui/announce';
+import { announceAfter, focusAccessibility } from '../ui/announce';
 import { ErrorText } from '../ui/ErrorText';
 import { MAX_FONT_SCALE } from '../ui/fontScale';
 import { consentText, consentUpdateRequired, type DetectorConsentType } from './detectorConsent';
@@ -39,9 +39,7 @@ export function DetectorConsentCard({ type, me, onDismiss, onGranted, onBusyChan
   const busyRef = useRef(false);
   useEffect(() => {
     if (!focusOnMount || (Platform.OS !== 'ios' && Platform.OS !== 'android')) return;
-    const handle = findNodeHandle(heading.current);
-    if (handle == null) return;
-    const task = InteractionManager.runAfterInteractions(() => AccessibilityInfo.setAccessibilityFocus(handle));
+    const task = InteractionManager.runAfterInteractions(() => focusAccessibility(heading.current));
     return () => task.cancel();
   }, [focusOnMount]);
   if (!text) return null;
@@ -56,8 +54,9 @@ export function DetectorConsentCard({ type, me, onDismiss, onGranted, onBusyChan
       await grantDetectorConsent(type);
       // The weights are downloaded only now (the sync itself re-checks the consent in `/me`).
       if (type === 'DETECTOR') void syncDetectorModel(queryClient.getQueryData<Me>(['me']));
-      // After the focus move to the next card (which would otherwise cut it off).
-      setTimeout(() => announce(t('consent.saved')), 600);
+      // After the focus move to the next card (which would otherwise cut it off). The card often closes right after a grant, so the
+      // announcement is not tied to it: it runs on a tracked timer (cancelled by the test setup, never left pending).
+      announceAfter(t('consent.saved'), 600);
       onGranted?.();
     } catch (failure) {
       const key = consentErrorKey(failure);

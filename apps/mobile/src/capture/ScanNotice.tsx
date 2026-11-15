@@ -1,9 +1,10 @@
 import { useRef } from 'react';
-import { AccessibilityInfo, findNodeHandle, Modal, Platform, ScrollView, Text, View } from 'react-native';
+import { Modal, ScrollView, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { Bullet } from './LegalText';
 import { colors, spacing, typography } from '../theme';
 import { Button, Card } from '../ui';
+import { focusAccessibility } from '../ui/announce';
 import { MAX_FONT_SCALE } from '../ui/fontScale';
 
 /**
@@ -14,11 +15,7 @@ export function ScanNotice({ visible, photos, onContinue, onCancel }: { visible:
   const { t, i18n } = useTranslation();
   const heading = useRef<Text>(null);
   // `onShow` fires when the sheet is on screen: the right moment to move VoiceOver focus to its heading.
-  const focusHeading = () => {
-    if (Platform.OS !== 'ios' && Platform.OS !== 'android') return;
-    const handle = findNodeHandle(heading.current);
-    if (handle != null) AccessibilityInfo.setAccessibilityFocus(handle);
-  };
+  const focusHeading = () => focusAccessibility(heading.current);
   const items = t('consent.legal.notice.items', { returnObjects: true }) as unknown as string[];
   const detector = `${t('consent.legal.notice.detectorOn')}${photos ? ` ${t('consent.legal.notice.photos')}` : ''}`;
   return (

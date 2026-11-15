@@ -1,12 +1,12 @@
 import type { Me } from '@keyif/api-client';
-import { useRef, useState } from 'react';
-import { AccessibilityInfo, findNodeHandle, Modal, Platform, ScrollView, Text, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { Modal, ScrollView, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { queryClient } from '../api/queryClient';
 import { useSession } from '../auth/session';
 import { colors, spacing, typography } from '../theme';
 import { Button, Card, ListRow, toast } from '../ui';
-import { announce } from '../ui/announce';
+import { announce, focusAccessibility } from '../ui/announce';
 import { ErrorText } from '../ui/ErrorText';
 import { MAX_FONT_SCALE } from '../ui/fontScale';
 import { DetectorConsentCard } from './DetectorConsentCard';
@@ -32,12 +32,19 @@ export function DetectorConsentSettings({ me }: { me: Me | undefined }) {
   const [grantBusy, setGrantBusy] = useState(false);
   const dialogHeading = useRef<Text>(null);
   const resultText = useRef<Text>(null);
+  // The delayed result focus/announcement belongs to this screen: it is cleared when the screen goes, and never scheduled after.
+  const mounted = useRef(true);
+  const resultTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      if (resultTimer.current) clearTimeout(resultTimer.current);
+      resultTimer.current = null;
+    };
+  }, []);
   if (!detectorAccountFlagged(me)) return null;
-  const focus = (target: Text | null) => {
-    if (Platform.OS !== 'ios' && Platform.OS !== 'android') return;
-    const handle = findNodeHandle(target);
-    if (handle != null) AccessibilityInfo.setAccessibilityFocus(handle);
-  };
+  const focus = (target: Text | null) => focusAccessibility(target);
 
   async function withdraw(type: DetectorConsentType) {
     const owner = useSession.getState().principal?.id;
@@ -62,7 +69,9 @@ export function DetectorConsentSettings({ me }: { me: Me | undefined }) {
       setResult(message);
       setWithdrawing(null);
       // After the dialog is gone (its dismissal would swallow an immediate announcement); focus follows the message.
-      setTimeout(() => { focus(resultText.current); announce(message); }, 700);
+      if (!mounted.current) return;
+      if (resultTimer.current) clearTimeout(resultTimer.current);
+      resultTimer.current = setTimeout(() => { resultTimer.current = null; focus(resultText.current); announce(message); }, 700);
     } catch (failure) {
       if (!ended) withdrawalEnded();
       void queryClient.invalidateQueries({ queryKey: ['me'] });
