@@ -4,7 +4,9 @@ import { CaptureAiModule } from '../capture-ai/capture-ai.module';
 import { ASSET_QUEUE } from '@keyif/jobs';
 import { CaptureModule } from '../capture/capture.module';
 import { CatalogModule } from '../catalog/catalog.module';
+import { AdminAssetEvidenceController } from './admin-asset-evidence.controller';
 import { AdminAssetsController } from './admin-assets.controller';
+import { AdminCapturePrechecksController } from './admin-capture-prechecks.controller';
 import { AdminAuditLogController } from './admin-audit-log.controller';
 import { AdminCampaignsController } from './admin-campaigns.controller';
 import { AdminCategoriesController } from './admin-categories.controller';
@@ -37,6 +39,9 @@ import { AdminVendorsController } from './admin-vendors.controller';
   controllers: [
     AdminVendorsController,
     AdminAssetsController,
+    // OC-09 A2 / A3: shoot photos for the reviewing admin; a product's pre-check history.
+    AdminAssetEvidenceController,
+    AdminCapturePrechecksController,
     AdminModelRequestsController,
     AdminCampaignsController,
     AdminVendorAppealsController,

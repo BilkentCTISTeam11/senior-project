@@ -204,7 +204,7 @@ export class AdminAssetsController {
   }
 
   @Get(':id')
-  @ApiOperation({ summary: 'A20: one version with its validation figures, the listing size and the version history' })
+  @ApiOperation({ summary: 'A20: one version with its validation figures, the listing size and the version history. `aiReview` is the AI judge\'s note (it decides nothing); `aiReviewInfo` says why there is none: state EXPECTED (reason ENROLMENT, REPAIR_CHILD, QUEUED, RETRY, BUDGET, OFF) or NONE (OFF, BUDGET, NOT_A_SCAN, PROCESSING, DECIDED, NO_RENDERS, NO_EVIDENCE, SUPERSEDED, NOT_REVIEWABLE, FAILED, SKIPPED); null when the newest judgement is done' })
   async detail(@Param('id', ParseUUIDPipe) id: string) {
     const asset = await this.prisma.asset3D.findUnique({
       where: { id },
@@ -241,9 +241,12 @@ export class AdminAssetsController {
     const { rawObjectKey: _raw, glbObjectKey, glbUrl: _url, mobileGlbUrl: _mobile, ...rest } = asset;
     const previewUrl = glbObjectKey ? await this.storage.presignGet(glbObjectKey) : null;
     const reviews = await this.judgements?.adminReviews([asset.id]);
+    const aiReview = reviews?.get(asset.id) ?? null;
     return {
       ...await assetReviewResponse(rest, this.storage), product, previewUrl, versions, modelRequest, comparison: compareSize(asset, asset.product),
-      ...(reviews ? { aiReview: reviews.get(asset.id) ?? null } : {}),
+      // OC-09 A1: `aiReviewInfo` says why there is no judgement to show (one is expected, or the reason there will be none).
+      // Admin detail only; the vendor asset routes never carry it.
+      ...(reviews && this.judgements ? { aiReview, aiReviewInfo: await this.judgements.adminReviewInfo(asset.id, aiReview) } : {}),
     };
   }
 

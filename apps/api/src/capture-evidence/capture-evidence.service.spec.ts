@@ -575,7 +575,111 @@ describe('OC-05 readers and expiry', () => {
   });
 });
 
-describe('OC-05 no key, link or image byte leaves the service', () => {
+describe('OC-09 A2 readFrame: one frame of a live set (the admin evidence proxy)', () => {
+  it('returns one frame as JPEG with one storage read, not the whole set', async () => {
+    const f = setup();
+    const set = await f.upload();
+    f.storage.getEvidence.mockClear();
+    const frame = await f.service.readFrame(set.id, 1);
+    expect(frame).toMatchObject({ contentType: 'image/jpeg', width: 200, height: 100 });
+    expect(frame.data.equals(f.objects.get(`${set.id}/1`)!)).toBe(true);
+    expect(f.storage.getEvidence.mock.calls).toEqual([[set.id, 1]]);
+    // Nothing but the bytes, their type and their size: no key, no link.
+    expect(Object.keys(frame).sort()).toEqual(['contentType', 'data', 'height', 'width']);
+  });
+
+  it('is 404 for a frame number outside the set, without a storage read', async () => {
+    const f = setup();
+    const set = await f.upload();
+    f.storage.getEvidence.mockClear();
+    for (const index of [2, 12, -1, 0.5, Number.NaN]) await expect(f.service.readFrame(set.id, index)).rejects.toMatchObject({ status: 404 });
+    await expect(f.service.readFrame(randomUUID(), 0)).rejects.toMatchObject({ status: 404 });
+    expect(f.storage.getEvidence).not.toHaveBeenCalled();
+  });
+
+  it.each<[string, (f: ReturnType<typeof setup>, id: string) => void | Promise<void>]>([
+    ['expired', (f) => f.db.advance(30 * DAY)],
+    ['withdrawn by the vendor', (f, id) => f.service.withdrawByVendor('vendor-a', id)],
+    ['approved (its evidence expired in the approve transaction)', async (f) => { await f.service.expireForApprovedAsset(f.db.prisma as never, { id: f.asset.id, repairSourceAssetId: null }); }],
+    ['of a product that was deleted', (f) => { f.product.deleted_at = new Date(); }],
+    ['expired by an admin', (f, id) => f.service.expireByAdmin(id, 'admin-1')],
+  ])('is 404 for a set that is %s, before the sweep ran and without a storage read', async (_label, kill) => {
+    const f = setup();
+    const set = await f.upload();
+    await kill(f, set.id);
+    expect(f.db.evidence[0]!.purged_at).toBeNull();
+    f.storage.getEvidence.mockClear();
+    await expect(f.service.readFrame(set.id, 0)).rejects.toMatchObject({ status: 404 });
+    expect(f.storage.getEvidence).not.toHaveBeenCalled();
+  });
+
+  it('a set that dies while its frame is read is 404: the bytes that were read are not returned', async () => {
+    const f = setup();
+    const set = await f.upload();
+    const stored = f.objects.get(`${set.id}/0`)!;
+    f.storage.getEvidence.mockImplementationOnce(async () => { await f.service.withdrawByVendor('vendor-a', set.id); return stored; });
+    await expect(f.service.readFrame(set.id, 0)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('checks the frame against its recorded hash', async () => {
+    const f = setup();
+    const set = await f.upload();
+    f.objects.set(`${set.id}/0`, Buffer.from('swapped'));
+    await expect(f.service.readFrame(set.id, 0)).rejects.toThrow(/does not match/);
+  });
+
+  it('a storage failure is 503 without the storage error (it can name a key); 404 when the set died meanwhile; 503 while storage is off', async () => {
+    const f = setup();
+    const set = await f.upload();
+    f.storage.getEvidence.mockRejectedValueOnce(Object.assign(new Error('GET https://bucket.example/evidence/x/00.jpg failed'), { Key: 'evidence/x/00.jpg' }));
+    const failed = await rejection(f.service.readFrame(set.id, 0));
+    expect(failed).toMatchObject({ status: 503, response: { code: 'EVIDENCE_STORAGE_UNAVAILABLE' } });
+    expect(JSON.stringify(failed)).not.toMatch(LEAK);
+    expect((failed as unknown as Error).cause).toBeUndefined();
+    f.storage.getEvidence.mockImplementationOnce(async () => { f.db.advance(31 * DAY); throw new Error('NoSuchKey evidence/x/00.jpg'); });
+    await expect(f.service.readFrame(set.id, 0)).rejects.toMatchObject({ status: 404 });
+    const off = setup({ enabled: false });
+    off.db.evidence.push({ ...f.db.evidence[0]!, id: randomUUID(), product_id: off.product.id, asset_id: off.asset.id, expires_at: Date.parse('2027-01-01T00:00:00Z') });
+    await expect(off.service.readFrame(off.db.evidence[0]!.id, 0)).rejects.toMatchObject({ status: 503, response: { code: 'EVIDENCE_STORAGE_UNAVAILABLE' } });
+  });
+});
+
+/**
+ * OC-05's boundary, amended by OC-09 A2. Image bytes leave the service through exactly two methods: `readFrames` (in process,
+ * for the API's own model calls) and `readFrame` (one frame, for the admin evidence proxy: the one route that sends a frame
+ * to a client, see `admin/admin-asset-evidence.controller.spec.ts`). Nothing else returns a byte, and nothing at all returns
+ * a key or a link.
+ */
+describe('OC-05 no key or link leaves the service, and image bytes only through readFrames and readFrame (OC-09 A2)', () => {
+  it('the methods that return bytes are exactly readFrames and readFrame', async () => {
+    const f = setup();
+    const set = await f.upload();
+    const holdsBytes = (value: unknown): boolean =>
+      Buffer.isBuffer(value) || value instanceof Uint8Array
+      || (Array.isArray(value) ? value.some(holdsBytes) : value !== null && typeof value === 'object' && Object.values(value).some(holdsBytes));
+    const results: Record<string, unknown> = {
+      upload: set,
+      forAsset: await f.service.forAsset(f.asset.id),
+      assertObjectCaptureConsent: await f.service.assertObjectCaptureConsent(f.user.id),
+      readFrames: await f.service.readFrames(set.id),
+      readFrame: await f.service.readFrame(set.id, 0),
+      // The rest only expire rows.
+      withdrawByVendor: await f.service.withdrawByVendor('vendor-a', set.id),
+      expireLiveSetsOfUser: await f.service.expireLiveSetsOfUser(f.db.prisma as never, f.user.id),
+      expireForApprovedAsset: await f.service.expireForApprovedAsset(f.db.prisma as never, { id: f.asset.id, repairSourceAssetId: null }),
+      expireByAdmin: await f.service.expireByAdmin(set.id, 'admin-1'),
+    };
+    expect(Object.keys(results).filter((name) => holdsBytes(results[name])).sort()).toEqual(['readFrame', 'readFrames']);
+    // Every public method is in the list above, so a new one cannot return bytes unseen.
+    const methods = Object.getOwnPropertyNames(CaptureEvidenceService.prototype)
+      .filter((name) => name !== 'constructor' && typeof Object.getOwnPropertyDescriptor(CaptureEvidenceService.prototype, name)?.value === 'function');
+    const internal = ['objectCaptureConsentVersion', 'preCheck', 'insertUnderLocks', 'expireAfterFailedWrite', 'liveSet'];
+    expect(methods.filter((name) => !internal.includes(name)).sort()).toEqual(Object.keys(results).sort());
+    const { readFrames: _frames, readFrame, ...others } = results;
+    expect(JSON.stringify(others)).not.toMatch(LEAK);
+    expect(JSON.stringify({ ...(readFrame as object), data: undefined })).not.toMatch(LEAK);
+  });
+
   it('in responses and log lines, on success and on every failure path', async () => {
     const f = setup();
     const responses: unknown[] = [];

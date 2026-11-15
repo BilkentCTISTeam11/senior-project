@@ -91,6 +91,63 @@ describe('vendor asset responses', () => {
   });
 });
 
+describe('OC-09 A1: aiReviewInfo is on the admin detail only', () => {
+  const INFO_WORDS = ['aiReviewInfo', 'ENROLMENT', 'NO_EVIDENCE', 'NOT_A_SCAN', 'REPAIR_CHILD', 'judgedAssetId', '"gate"', '"reason"'];
+
+  function adminDetail(store: FakeJudgeStore, judgements: CaptureJudgeService | undefined, id = ROOT) {
+    const row = { ...asset(id, 'ADMIN_REVIEW'), rawObjectKey: null, glbObjectKey: null, glbUrl: null, mobileGlbUrl: null, boundsWidth: null, boundsDepth: null, boundsHeight: null,
+      product: { id: 'p', kind: 'OBJECT', name: 'Gardırop', slug: 'g', width: 1, depth: 1, height: 1, anchorType: 'FLOOR', fixtureType: null, vendor: { id: VENDOR, companyName: 'V' } } };
+    const prisma = { asset3D: { findUnique: vi.fn(async () => row), findMany: vi.fn(async () => []) }, modelRequest: { findUnique: vi.fn(async () => null) } } as unknown as PrismaService;
+    return new AdminAssetsController(prisma, {} as AuditService, {} as StorageService, undefined, judgements).detail(id) as Promise<Record<string, unknown>>;
+  }
+
+  it('the admin detail says a judgement is expected, why there is none, and nothing once one is done', async () => {
+    const store = new FakeJudgeStore();
+    store.lineages.set(ROOT, rootLineage());
+    expect(await adminDetail(store, service(store))).toMatchObject({ aiReview: null, aiReviewInfo: { state: 'EXPECTED', reason: 'ENROLMENT' } });
+    store.lineages.set(ROOT, rootLineage([], { tier: 'TIER1_TEAM_MODEL' }));
+    expect(await adminDetail(store, service(store))).toMatchObject({ aiReview: null, aiReviewInfo: { state: 'NONE', reason: 'NOT_A_SCAN' } });
+    const judged = await storeWithDone(ROOT);
+    judged.lineages.set(ROOT, rootLineage());
+    expect(await adminDetail(judged, service(judged))).toMatchObject({ aiReview: { status: 'DONE' }, aiReviewInfo: null });
+    // Without the judge wired in (hand-built controllers of older tests) neither field is sent.
+    const bare = await adminDetail(store, undefined);
+    expect(bare).not.toHaveProperty('aiReview');
+    expect(bare).not.toHaveProperty('aiReviewInfo');
+  });
+
+  it('the admin list does not carry it (a page would cost two reads per row)', async () => {
+    const store = new FakeJudgeStore();
+    store.lineages.set(ROOT, rootLineage());
+    const prisma = { asset3D: { findMany: vi.fn(async () => [asset(ROOT, 'ADMIN_REVIEW')]), count: vi.fn(async () => 1) } } as unknown as PrismaService;
+    const page = await new AdminAssetsController(prisma, {} as AuditService, {} as StorageService, undefined, service(store)).list({});
+    expect(page.items[0]).not.toHaveProperty('aiReviewInfo');
+  });
+
+  it('no vendor asset route carries it or any of its words: an expected judgement is PENDING there, a missing one null', async () => {
+    const store = new FakeJudgeStore();
+    // ROOT is expected (the admin reads EXPECTED / ENROLMENT); `a2` is not a scan (the admin reads NONE / NOT_A_SCAN).
+    store.lineages.set(ROOT, rootLineage());
+    store.lineages.set('a2', { ...rootLineage([], { tier: 'TIER1_TEAM_MODEL' }), asset: { ...rootLineage([], { tier: 'TIER1_TEAM_MODEL' }).asset, id: 'a2' } });
+    const assets = [asset(ROOT, 'ADMIN_REVIEW'), asset('a2', 'ADMIN_REVIEW')];
+    const prisma = {
+      product: { findFirst: vi.fn(async () => ({ id: 'p', kind: 'OBJECT' })) },
+      asset3D: { findMany: vi.fn(async () => assets), findFirst: vi.fn(async ({ where }: { where: { id?: string } }) => assets.find((a) => a.id === where.id) ?? null) },
+    };
+    const judgements = service(store);
+    const info = vi.spyOn(judgements, 'adminReviewInfo');
+    const vendor = new VendorAssetsController(prisma as unknown as PrismaService, { assertOwned: vi.fn(async () => ({ id: 'p', kind: 'OBJECT' })) } as unknown as TenantService,
+      {} as StorageService, { assetBudget: {} } as unknown as AppConfigService, {} as Queue<AssetJob>, {} as AuditService, judgements);
+    const user = { id: 'u' } as AuthUser;
+    const req = { method: 'GET', originalUrl: '/' } as Request;
+    const list = await vendor.list(VENDOR, 'p', user, req);
+    expect(list.assets.map((a) => (a as { aiReview: unknown }).aiReview)).toStrictEqual([{ status: 'PENDING' }, null]);
+    const json = JSON.stringify([list, await vendor.one(VENDOR, 'p', ROOT, user, req), await vendor.one(VENDOR, 'p', 'a2', user, req)]);
+    for (const word of INFO_WORDS) expect(json, word).not.toContain(word);
+    expect(info).not.toHaveBeenCalled();
+  });
+});
+
 describe('admin asset responses', () => {
   it('the list carries the admin projection, read in one query per page', async () => {
     const store = await storeWithDone('a1');

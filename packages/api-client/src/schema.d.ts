@@ -215,7 +215,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** A20: one version with its validation figures, the listing size and the version history */
+        /** A20: one version with its validation figures, the listing size and the version history. `aiReview` is the AI judge's note (it decides nothing); `aiReviewInfo` says why there is none: state EXPECTED (reason ENROLMENT, REPAIR_CHILD, QUEUED, RETRY, BUDGET, OFF) or NONE (OFF, BUDGET, NOT_A_SCAN, PROCESSING, DECIDED, NO_RENDERS, NO_EVIDENCE, SUPERSEDED, NOT_REVIEWABLE, FAILED, SKIPPED); null when the newest judgement is done */
         get: operations["AdminAssetsController_detail_v1"];
         put?: never;
         post?: never;
@@ -236,6 +236,57 @@ export interface paths {
         put?: never;
         /** Approve a version under review: it becomes VALIDATED and the product’s current model */
         post: operations["AdminAssetsController_approve_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/assets/{id}/evidence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** OC-09: the live shoot-photo sets of a version (metadata only: no photo, no link). Readable by every catalog admin role. */
+        get: operations["AdminAssetEvidenceController_sets_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/assets/{id}/evidence/{evidenceId}/frames/{index}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** OC-09: one photo of an opened set, as JPEG bytes through the API (never a storage link). `Cache-Control: private, no-store`, no ETag. 403 EVIDENCE_ROLE_FORBIDDEN for a read-only role (although this is a GET); 403 EVIDENCE_VIEW_REQUIRED until the calling admin has opened the set with `POST …/view`; 404 when the set is not live any more, is not this version's, or has no such frame (then drop every photo of the set); 503 EVIDENCE_STORAGE_UNAVAILABLE; 429 above 60 a minute per admin. */
+        get: operations["AdminAssetEvidenceController_frame_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/assets/{id}/evidence/{evidenceId}/view": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** OC-09: open a photo set ("Show photos"). Writes the audit record `evidence.view` the first time the calling admin opens this set and returns the frame list; later calls write nothing. Only for roles that may approve or reject a model: 403 ADMIN_AREA_FORBIDDEN / EVIDENCE_ROLE_FORBIDDEN for a read-only role. 404 when the set is not live (expired, withdrawn, approved, product deleted) or is not this version's; 503 EVIDENCE_STORAGE_UNAVAILABLE while photo storage is off; 429 above 20 a minute per admin. */
+        post: operations["AdminAssetEvidenceController_view_v1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1305,6 +1356,23 @@ export interface paths {
         put?: never;
         /** Take a product down: hidden from customers until restored; reason required, vendor notified */
         post: operations["AdminProductsController_takeDown_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/products/{productId}/capture-prechecks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** OC-09: the newest pre-checks of a product (newest first; `limit` 1–50, default 20): what the model read and what the vendor was told. Calls no model. 404 for an unknown or non-object product. */
+        get: operations["AdminCapturePrechecksController_history_v1"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -5228,6 +5296,68 @@ export interface components {
             password: string;
             token: string;
         };
+        AdminAssetEvidenceResponse: {
+            /** @description Whether the calling admin's role may open the photos (the roles that may approve or reject a model) */
+            canViewFrames: boolean;
+            /** @description The live sets of the scan (of the root scan for a repaired version), newest first; today at most one */
+            sets: components["schemas"]["AdminEvidenceSet"][];
+            /**
+             * @description OFF: photo storage is switched off or not ready; no frame can be read
+             * @enum {string}
+             */
+            storage: "ON" | "OFF";
+        };
+        AdminEvidenceFrame: {
+            /** @description Size of the stored JPEG */
+            bytes: number;
+            height: number;
+            /** @description The frame number in `…/frames/:index` */
+            index: number;
+            width: number;
+        };
+        AdminEvidenceSet: {
+            /** @description Whether the AI judge may use this set (its consent version reaches the required one) */
+            aiUsable: boolean;
+            /** @description The OBJECT_CAPTURE consent text version the uploader accepted */
+            consentVersion: number;
+            /** Format: date-time */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description When the set stops being readable (30 days after the upload, or earlier: approval, withdrawal)
+             */
+            expiresAt: string;
+            frameCount: number;
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description What the photos are: frames kept beside a scan. (A product photo set has no asset and is not listed here.)
+             * @enum {string}
+             */
+            purpose: "SCAN_FRAMES";
+            /**
+             * Format: date-time
+             * @description When the calling admin first opened it
+             */
+            viewedAt: string | null;
+            /** @description Whether the calling admin has opened this set (their audited first look exists) */
+            viewedByMe: boolean;
+        };
+        AdminEvidenceViewResponse: {
+            /** Format: uuid */
+            evidenceId: string;
+            /** Format: date-time */
+            expiresAt: string;
+            /** @description True when this call wrote the audit record (the calling admin's first look at this set) */
+            firstView: boolean;
+            /** @description The frames, in order. Each is the stored photo (at most 1280 px); there is no smaller rendition. */
+            frames: components["schemas"]["AdminEvidenceFrame"][];
+            /**
+             * Format: date-time
+             * @description When the calling admin first opened the set
+             */
+            viewedAt: string;
+        };
         AdminFamilyMemberResponse: {
             /** @enum {string} */
             axis: "COLOUR" | "SIZE" | "COLOUR_SIZE" | "MATERIAL" | "COLOUR_MATERIAL" | "MATERIAL_SIZE" | "COLOUR_MATERIAL_SIZE" | "OTHER";
@@ -5258,6 +5388,50 @@ export interface components {
             members: components["schemas"]["AdminFamilyMemberResponse"][];
             /** @description Members that customers can see; a family needs two to be shown as one. */
             visibleCount: number;
+        };
+        AdminPrecheckHistoryResponse: {
+            /** @description The size declared now, in metres: what every `vendor.size` below was compared with */
+            declared: components["schemas"]["DeclaredSizeDto"];
+            /** @description The bound applied; `prechecks` holds at most this many */
+            limit: number;
+            /** @description Newest first */
+            prechecks: components["schemas"]["AdminPrecheckItem"][];
+            /** Format: uuid */
+            productId: string;
+        };
+        AdminPrecheckItem: {
+            /** Format: date-time */
+            createdAt: string;
+            /** @description The two declared ratios `read.frontRatio` is compared with now */
+            declaredRatios: components["schemas"]["DeclaredRatios"] | null;
+            /** Format: uuid */
+            id: string | null;
+            model: string;
+            promptVersion: string;
+            /** @description What the model read from the photos, as stored; null for a row that cannot be read back */
+            read: components["schemas"]["AdminPrecheckRead"] | null;
+            /** @enum {string} */
+            source: "PHOTOS" | "SCAN_FRAMES";
+            /** @description What the vendor is told of this pre-check (the vendor projection itself), with the size declared now */
+            vendor: components["schemas"]["CapturePrecheckResponse"] | null;
+        };
+        AdminPrecheckRead: {
+            blockers: ("THIN_PARTS" | "SEE_THROUGH" | "MIRROR" | "CHROME" | "HIGH_GLOSS")[];
+            /** @enum {string|null} */
+            complexity: "SIMPLE" | "MEDIUM" | "COMPLEX" | null;
+            conditions: ("REMOVE_ITEMS_ON_PRODUCT" | "MORE_LIGHT" | "LEFT_SIDE_DARK" | "RIGHT_SIDE_DARK" | "AGAINST_WALL_USE_FIXED_MODE" | "CLEAR_SURROUNDINGS")[];
+            /** @description Width over height of the front face as read from the first photo */
+            frontRatio: number | null;
+            /** @description Whether the first photo is a straight view of the front */
+            frontal: boolean | null;
+            photoSlots: ("FRONT" | "DIAGONAL_LEFT" | "DIAGONAL_RIGHT" | "SIDE" | "BACK" | "CLOSEUP" | null)[];
+            /** @enum {string|null} */
+            reflective: "NONE" | "PARTS" | "MAIN_SURFACE" | null;
+            /**
+             * @description The model's own route (the proposal after the blocker rule is `vendor.route`)
+             * @enum {string}
+             */
+            route: "SCAN" | "PHOTO" | "EITHER";
         };
         AlternativesDto: {
             /** @description Product ids already shown; never returned again. */
@@ -6566,6 +6740,15 @@ export interface components {
             reason?: string;
             /** @enum {string} */
             reasonCode?: "DOCUMENTS_MISSING" | "DOCUMENTS_INVALID" | "INFO_MISMATCH" | "LOCATION_UNVERIFIED" | "FRAUD_SUSPECTED" | "CUSTOMER_COMPLAINTS" | "MISLEADING" | "SPAM" | "ABUSIVE" | "PERSONAL_DATA" | "OFF_TOPIC" | "COPYRIGHT" | "QUALITY" | "POLICY_VIOLATION" | "RESOLVED" | "OTHER";
+        };
+        DeclaredRatios: {
+            depthOverHeight: number;
+            widthOverHeight: number;
+        };
+        DeclaredSizeDto: {
+            depth: number;
+            height: number;
+            width: number;
         };
         DeleteAccountDto: {
             /** @description The current password (re-authentication). */
@@ -9659,6 +9842,73 @@ export interface operations {
             };
         };
     };
+    AdminAssetEvidenceController_sets_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminAssetEvidenceResponse"];
+                };
+            };
+        };
+    };
+    AdminAssetEvidenceController_frame_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                evidenceId: string;
+                index: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The stored frame (JPEG, at most 1280 px) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                };
+            };
+        };
+    };
+    AdminAssetEvidenceController_view_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                evidenceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminEvidenceViewResponse"];
+                };
+            };
+        };
+    };
     AdminAssetsController_judge_v1: {
         parameters: {
             query?: never;
@@ -11517,6 +11767,29 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    AdminCapturePrechecksController_history_v1: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminPrecheckHistoryResponse"];
+                };
             };
         };
     };

@@ -65,7 +65,10 @@ const notFound = () => new NotFoundException({ code: 'NOT_FOUND', message: 'Not 
 /**
  * OC-05: capture evidence, the photos kept beside a root scan. Every path except the sweep only moves `expiresAt` to now;
  * the sweep (`CaptureEvidenceSweep`) is the one place that deletes objects. Nothing here returns, logs or audits an object key,
- * a link or image bytes (except `readFrames`, the in-process reader for the API's own model calls).
+ * a link or image bytes, with two exceptions that return bytes and nothing else: `readFrames`, the in-process reader for the
+ * API's own model calls, and `readFrame` (OC-09 A2), one frame of a live set for the admin evidence proxy
+ * (`admin/admin-asset-evidence.controller.ts`), which is the only route that sends a frame to a client: to an admin whose role
+ * may decide on models, after that admin's audited first look at the set. No link is ever handed out.
  */
 @Injectable()
 export class CaptureEvidenceService {
@@ -315,6 +318,31 @@ export class CaptureEvidenceService {
     // Expired while it was read (approval, withdrawal): not handed out.
     if (!(await this.liveSet(id))) throw notFound();
     return frames;
+  }
+
+  /**
+   * OC-09 A2: one frame of one live set, for the admin evidence proxy; the only reader besides `readFrames`, and the caller is
+   * the only route that sends a frame to a client. It reads a single object (never the whole set), checks it against its
+   * recorded hash, and looks at the set before and after the read: a set that is not live at either moment (expired, withdrawn,
+   * approved, its product deleted, its owner gone) answers 404 and no byte is returned. A frame number outside the set is 404
+   * too. A storage failure is 503, or 404 when the set died meanwhile (the sweep may have taken the object).
+   */
+  async readFrame(id: string, frame: number): Promise<{ data: Buffer; contentType: 'image/jpeg'; width: number; height: number }> {
+    const set = await this.liveSet(id);
+    const record = Number.isInteger(frame) && frame >= 0 ? set?.frames[frame] : undefined;
+    if (!set || !record) throw notFound();
+    if (!this.storage.enabled) throw unavailable();
+    let data: Buffer;
+    try {
+      data = await this.storage.getEvidence(set.id, frame);
+    } catch {
+      // Nothing of the storage error is passed on (it can name a key).
+      throw (await this.liveSet(id)) ? unavailable() : notFound();
+    }
+    if (createHash('sha256').update(data).digest('hex') !== record.sha256) throw new Error('capture evidence: a frame does not match its record');
+    // Expired while it was read (approval, withdrawal): not handed out.
+    if (!(await this.liveSet(id))) throw notFound();
+    return { data, contentType: 'image/jpeg', width: record.width, height: record.height };
   }
 
   private async liveSet(id: string): Promise<EvidenceSet | null> {

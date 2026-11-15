@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import type { StoredPrecheck } from './precheck-answer';
 import type { PrecheckSource } from './precheck-prompt';
-import type { PrecheckRow } from './precheck-rules';
+import type { AdminPrecheckRow, PrecheckRow } from './precheck-rules';
 
 export interface PrecheckInsert {
   productId: string;
@@ -20,6 +20,9 @@ const COLUMNS = {
   id: true, source: true, route: true, complexity: true, reflective: true, blockers: true, frontal: true, frontRatio: true, conditions: true, photoSlots: true,
   createdAt: true,
 } as const;
+
+/** OC-09 A3: what the admin history reads on top (never selected for a vendor read). */
+const ADMIN_COLUMNS = { ...COLUMNS, promptVersion: true, model: true } as const;
 
 /** OC-08c: the database side of the pre-check: the day's count from the ledger, the insert, the latest row of a product. */
 @Injectable()
@@ -53,5 +56,10 @@ export class CapturePrecheckStore {
   /** The newest pre-check of a product, or null. */
   latest(productId: string): Promise<PrecheckRow | null> {
     return this.prisma.capturePrecheck.findFirst({ where: { productId }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], select: COLUMNS });
+  }
+
+  /** OC-09 A3: the newest pre-checks of one product, newest first, at most `limit`. Rows of another product never match. */
+  list(productId: string, limit: number): Promise<AdminPrecheckRow[]> {
+    return this.prisma.capturePrecheck.findMany({ where: { productId }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: limit, select: ADMIN_COLUMNS });
   }
 }

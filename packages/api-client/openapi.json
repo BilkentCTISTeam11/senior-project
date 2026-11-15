@@ -37,6 +37,159 @@
         ],
         "type": "object"
       },
+      "AdminAssetEvidenceResponse": {
+        "properties": {
+          "canViewFrames": {
+            "description": "Whether the calling admin's role may open the photos (the roles that may approve or reject a model)",
+            "type": "boolean"
+          },
+          "sets": {
+            "description": "The live sets of the scan (of the root scan for a repaired version), newest first; today at most one",
+            "items": {
+              "$ref": "#/components/schemas/AdminEvidenceSet"
+            },
+            "type": "array"
+          },
+          "storage": {
+            "description": "OFF: photo storage is switched off or not ready; no frame can be read",
+            "enum": [
+              "ON",
+              "OFF"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "storage",
+          "canViewFrames",
+          "sets"
+        ],
+        "type": "object"
+      },
+      "AdminEvidenceFrame": {
+        "properties": {
+          "bytes": {
+            "description": "Size of the stored JPEG",
+            "type": "number"
+          },
+          "height": {
+            "type": "number"
+          },
+          "index": {
+            "description": "The frame number in `…/frames/:index`",
+            "maximum": 11,
+            "minimum": 0,
+            "type": "number"
+          },
+          "width": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "index",
+          "width",
+          "height",
+          "bytes"
+        ],
+        "type": "object"
+      },
+      "AdminEvidenceSet": {
+        "properties": {
+          "aiUsable": {
+            "description": "Whether the AI judge may use this set (its consent version reaches the required one)",
+            "type": "boolean"
+          },
+          "consentVersion": {
+            "description": "The OBJECT_CAPTURE consent text version the uploader accepted",
+            "type": "number"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "expiresAt": {
+            "description": "When the set stops being readable (30 days after the upload, or earlier: approval, withdrawal)",
+            "format": "date-time",
+            "type": "string"
+          },
+          "frameCount": {
+            "maximum": 12,
+            "minimum": 1,
+            "type": "number"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "purpose": {
+            "description": "What the photos are: frames kept beside a scan. (A product photo set has no asset and is not listed here.)",
+            "enum": [
+              "SCAN_FRAMES"
+            ],
+            "type": "string"
+          },
+          "viewedAt": {
+            "description": "When the calling admin first opened it",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "viewedByMe": {
+            "description": "Whether the calling admin has opened this set (their audited first look exists)",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "purpose",
+          "createdAt",
+          "expiresAt",
+          "frameCount",
+          "consentVersion",
+          "aiUsable",
+          "viewedByMe",
+          "viewedAt"
+        ],
+        "type": "object"
+      },
+      "AdminEvidenceViewResponse": {
+        "properties": {
+          "evidenceId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "expiresAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "firstView": {
+            "description": "True when this call wrote the audit record (the calling admin's first look at this set)",
+            "type": "boolean"
+          },
+          "frames": {
+            "description": "The frames, in order. Each is the stored photo (at most 1280 px); there is no smaller rendition.",
+            "items": {
+              "$ref": "#/components/schemas/AdminEvidenceFrame"
+            },
+            "type": "array"
+          },
+          "viewedAt": {
+            "description": "When the calling admin first opened the set",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "evidenceId",
+          "firstView",
+          "viewedAt",
+          "expiresAt",
+          "frames"
+        ],
+        "type": "object"
+      },
       "AdminFamilyMemberResponse": {
         "properties": {
           "axis": {
@@ -153,6 +306,219 @@
           "axis",
           "visibleCount",
           "members"
+        ],
+        "type": "object"
+      },
+      "AdminPrecheckHistoryResponse": {
+        "properties": {
+          "declared": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DeclaredSizeDto"
+              }
+            ],
+            "description": "The size declared now, in metres: what every `vendor.size` below was compared with"
+          },
+          "limit": {
+            "description": "The bound applied; `prechecks` holds at most this many",
+            "type": "number"
+          },
+          "prechecks": {
+            "description": "Newest first",
+            "items": {
+              "$ref": "#/components/schemas/AdminPrecheckItem"
+            },
+            "type": "array"
+          },
+          "productId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "productId",
+          "declared",
+          "limit",
+          "prechecks"
+        ],
+        "type": "object"
+      },
+      "AdminPrecheckItem": {
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "declaredRatios": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeclaredRatios"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The two declared ratios `read.frontRatio` is compared with now"
+          },
+          "id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "model": {
+            "type": "string"
+          },
+          "promptVersion": {
+            "type": "string"
+          },
+          "read": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdminPrecheckRead"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the model read from the photos, as stored; null for a row that cannot be read back"
+          },
+          "source": {
+            "enum": [
+              "PHOTOS",
+              "SCAN_FRAMES"
+            ],
+            "type": "string"
+          },
+          "vendor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CapturePrecheckResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the vendor is told of this pre-check (the vendor projection itself), with the size declared now"
+          }
+        },
+        "required": [
+          "id",
+          "createdAt",
+          "source",
+          "promptVersion",
+          "model",
+          "read",
+          "vendor",
+          "declaredRatios"
+        ],
+        "type": "object"
+      },
+      "AdminPrecheckRead": {
+        "properties": {
+          "blockers": {
+            "items": {
+              "enum": [
+                "THIN_PARTS",
+                "SEE_THROUGH",
+                "MIRROR",
+                "CHROME",
+                "HIGH_GLOSS"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "complexity": {
+            "enum": [
+              "SIMPLE",
+              "MEDIUM",
+              "COMPLEX",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "conditions": {
+            "items": {
+              "enum": [
+                "REMOVE_ITEMS_ON_PRODUCT",
+                "MORE_LIGHT",
+                "LEFT_SIDE_DARK",
+                "RIGHT_SIDE_DARK",
+                "AGAINST_WALL_USE_FIXED_MODE",
+                "CLEAR_SURROUNDINGS"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "frontRatio": {
+            "description": "Width over height of the front face as read from the first photo",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "frontal": {
+            "description": "Whether the first photo is a straight view of the front",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "photoSlots": {
+            "items": {
+              "enum": [
+                "FRONT",
+                "DIAGONAL_LEFT",
+                "DIAGONAL_RIGHT",
+                "SIDE",
+                "BACK",
+                "CLOSEUP",
+                null
+              ],
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": "array"
+          },
+          "reflective": {
+            "enum": [
+              "NONE",
+              "PARTS",
+              "MAIN_SURFACE",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "route": {
+            "description": "The model's own route (the proposal after the blocker rule is `vendor.route`)",
+            "enum": [
+              "SCAN",
+              "PHOTO",
+              "EITHER"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "route",
+          "complexity",
+          "reflective",
+          "blockers",
+          "frontal",
+          "frontRatio",
+          "conditions",
+          "photoSlots"
         ],
         "type": "object"
       },
@@ -4723,6 +5089,40 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "DeclaredRatios": {
+        "properties": {
+          "depthOverHeight": {
+            "type": "number"
+          },
+          "widthOverHeight": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "widthOverHeight",
+          "depthOverHeight"
+        ],
+        "type": "object"
+      },
+      "DeclaredSizeDto": {
+        "properties": {
+          "depth": {
+            "type": "number"
+          },
+          "height": {
+            "type": "number"
+          },
+          "width": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "width",
+          "depth",
+          "height"
+        ],
         "type": "object"
       },
       "DeleteAccountDto": {
@@ -15437,7 +15837,7 @@
             "bearer": []
           }
         ],
-        "summary": "A20: one version with its validation figures, the listing size and the version history",
+        "summary": "A20: one version with its validation figures, the listing size and the version history. `aiReview` is the AI judge's note (it decides nothing); `aiReviewInfo` says why there is none: state EXPECTED (reason ENROLMENT, REPAIR_CHILD, QUEUED, RETRY, BUDGET, OFF) or NONE (OFF, BUDGET, NOT_A_SCAN, PROCESSING, DECIDED, NO_RENDERS, NO_EVIDENCE, SUPERSEDED, NOT_REVIEWABLE, FAILED, SKIPPED); null when the newest judgement is done",
         "tags": [
           "admin"
         ]
@@ -15477,6 +15877,139 @@
           }
         ],
         "summary": "Approve a version under review: it becomes VALIDATED and the product’s current model",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/assets/{id}/evidence": {
+      "get": {
+        "operationId": "AdminAssetEvidenceController_sets_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminAssetEvidenceResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "OC-09: the live shoot-photo sets of a version (metadata only: no photo, no link). Readable by every catalog admin role.",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/assets/{id}/evidence/{evidenceId}/frames/{index}": {
+      "get": {
+        "operationId": "AdminAssetEvidenceController_frame_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "evidenceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "index",
+            "required": true,
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The stored frame (JPEG, at most 1280 px)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "OC-09: one photo of an opened set, as JPEG bytes through the API (never a storage link). `Cache-Control: private, no-store`, no ETag. 403 EVIDENCE_ROLE_FORBIDDEN for a read-only role (although this is a GET); 403 EVIDENCE_VIEW_REQUIRED until the calling admin has opened the set with `POST …/view`; 404 when the set is not live any more, is not this version's, or has no such frame (then drop every photo of the set); 503 EVIDENCE_STORAGE_UNAVAILABLE; 429 above 60 a minute per admin.",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/assets/{id}/evidence/{evidenceId}/view": {
+      "post": {
+        "operationId": "AdminAssetEvidenceController_view_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "evidenceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminEvidenceViewResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "OC-09: open a photo set (\"Show photos\"). Writes the audit record `evidence.view` the first time the calling admin opens this set and returns the frame list; later calls write nothing. Only for roles that may approve or reject a model: 403 ADMIN_AREA_FORBIDDEN / EVIDENCE_ROLE_FORBIDDEN for a read-only role. 404 when the set is not live (expired, withdrawn, approved, product deleted) or is not this version's; 503 EVIDENCE_STORAGE_UNAVAILABLE while photo storage is off; 429 above 20 a minute per admin.",
         "tags": [
           "admin"
         ]
@@ -18523,6 +19056,53 @@
           }
         ],
         "summary": "Take a product down: hidden from customers until restored; reason required, vendor notified",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/products/{productId}/capture-prechecks": {
+      "get": {
+        "operationId": "AdminCapturePrechecksController_history_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "productId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminPrecheckHistoryResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "OC-09: the newest pre-checks of a product (newest first; `limit` 1–50, default 20): what the model read and what the vendor was told. Calls no model. 404 for an unknown or non-object product.",
         "tags": [
           "admin"
         ]

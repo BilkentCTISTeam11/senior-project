@@ -38,3 +38,12 @@ export function adminMay(role: AdminRole, areas: readonly AdminArea[] | undefine
   if (!areas || areas.length === 0) return false;
   return areas.some((a) => ROLE_AREAS[role].includes(a));
 }
+
+/**
+ * Whether a role may change things in one of `areas` (for the catalog area: approve or reject a model). The write rule of
+ * `adminMay`, for the few GET routes that must be as closed as a write (OC-09 A2: a scan's shoot photos are shown only to
+ * admins who may decide on the model, although the route that serves them is a GET). No role at all is refused.
+ */
+export function adminMayWrite(role: AdminRole | undefined, areas: readonly AdminArea[]): boolean {
+  return role !== undefined && adminMay(role, areas, 'POST');
+}

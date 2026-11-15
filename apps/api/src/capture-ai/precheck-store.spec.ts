@@ -31,4 +31,20 @@ describe('CapturePrecheckStore', () => {
     expect(await store.latest('p')).toBeNull();
     expect(findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { productId: 'p' }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] }));
   });
+
+  it('OC-09 A3: the admin history is one product\'s rows, newest first, bounded, with the model and prompt but no ledger id', async () => {
+    const findMany = vi.fn(async (_args: { where: unknown; orderBy: unknown; take: number; select: Record<string, boolean> }) => []);
+    const store = new CapturePrecheckStore({ capturePrecheck: { findMany } } as unknown as PrismaService);
+    expect(await store.list('p', 20)).toEqual([]);
+    const { where, orderBy, take, select } = findMany.mock.calls[0]![0];
+    expect({ where, orderBy, take }).toEqual({ where: { productId: 'p' }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 20 });
+    expect(select).toMatchObject({ promptVersion: true, model: true });
+    for (const hidden of ['aiCallId', 'operationId', 'vendorId', 'requestedById']) expect(select).not.toHaveProperty(hidden);
+  });
+
+  it('OC-09 A3: the vendor\'s read of the latest pre-check still selects neither the model nor the prompt version', async () => {
+    const findFirst = vi.fn(async (_args: { select: Record<string, boolean> }) => null);
+    await new CapturePrecheckStore({ capturePrecheck: { findFirst } } as unknown as PrismaService).latest('p');
+    for (const hidden of ['model', 'promptVersion']) expect(findFirst.mock.calls[0]![0].select).not.toHaveProperty(hidden);
+  });
 });

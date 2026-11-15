@@ -12,7 +12,7 @@ import { precheckAnswerOf, type StoredPrecheck } from './precheck-answer';
 import { PRECHECK_PROMPT_VERSION, PRECHECK_SYSTEM, precheckTask, type PrecheckSource } from './precheck-prompt';
 import {
   PRECHECK_BUSY_TRIES, PRECHECK_BUSY_WAIT_MS, PRECHECK_MAX_PHOTOS, PRECHECK_VENDOR_DAILY, precheckCallTimeoutMs, precheckGate, precheckMessage,
-  secondsToNextUtcDay, utcDayStart, vendorPrecheck, type DeclaredSize, type PrecheckGate, type PrecheckRow, type VendorPrecheck,
+  adminPrecheck, secondsToNextUtcDay, utcDayStart, vendorPrecheck, type AdminPrecheck, type DeclaredSize, type PrecheckGate, type PrecheckRow, type VendorPrecheck,
 } from './precheck-rules';
 import { PRECHECK_SCHEMA } from './precheck-schema';
 import { CapturePrecheckStore } from './precheck-store';
@@ -144,6 +144,11 @@ export class CapturePrecheckService {
   async latest(product: { id: string } & DeclaredSize): Promise<VendorPrecheck | null> {
     const row = await this.store.latest(product.id);
     return row ? vendorPrecheck(row, product) : null;
+  }
+
+  /** OC-09 A3: a product's newest pre-checks for an admin (newest first, at most `limit`), with the size compared now. Never calls the model. */
+  async adminHistory(product: { id: string } & DeclaredSize, limit: number): Promise<AdminPrecheck[]> {
+    return (await this.store.list(product.id, limit)).map((row) => adminPrecheck(row, product));
   }
 
   /**

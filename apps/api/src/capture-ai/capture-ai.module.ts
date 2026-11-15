@@ -29,6 +29,7 @@ import { CapturePrecheckStore } from './precheck-store';
     CaptureJudgeRunner,
     { provide: JUDGE_REVIEW_READER, useExisting: StorageService },
   ],
-  exports: [CaptureJudgeService, CaptureJudgeRunner],
+  // OC-09 A3: the admin pre-check history (admin module) reads through the pre-check service.
+  exports: [CaptureJudgeService, CaptureJudgeRunner, CapturePrecheckService],
 })
 export class CaptureAiModule {}

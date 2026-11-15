@@ -200,6 +200,52 @@ export function vendorPrecheck(row: PrecheckRow, declared: DeclaredSize): Vendor
   };
 }
 
+// ---------------------------------------------------------------------------------------------------------- admin history
+
+/** A stored pre-check with the two columns only an admin reads. */
+export interface AdminPrecheckRow extends PrecheckRow {
+  promptVersion: string;
+  model: string;
+}
+
+/** Bounds of the admin history (`GET admin/products/:productId/capture-prechecks`). */
+export const PRECHECK_HISTORY_DEFAULT = 20;
+export const PRECHECK_HISTORY_MAX = 50;
+
+/**
+ * OC-09 A3: one pre-check as an admin reads it. `read` is what the model said of the photos, as stored; `vendor` is what the
+ * vendor is told of it: the vendor projection itself (`vendorPrecheck`), so the two can never differ. Both follow the size
+ * declared now (the vendor's own read does too): `size` and the size advice are today's verdict, not the one of the day the
+ * check ran. `declaredRatios` are the two figures `frontRatio` is compared with. A row whose route is not one of the list
+ * (it cannot be read back) keeps its place with `read` and `vendor` null.
+ */
+export interface AdminPrecheck {
+  id: string | null;
+  createdAt: string;
+  source: PrecheckSource;
+  promptVersion: string;
+  model: string;
+  read: StoredPrecheck | null;
+  vendor: VendorPrecheck | null;
+  /** The declared width over height and depth over height, as compared now; null when the declared size is not three positive numbers. */
+  declaredRatios: { widthOverHeight: number; depthOverHeight: number } | null;
+}
+
+export function adminPrecheck(row: AdminPrecheckRow, declared: DeclaredSize): AdminPrecheck {
+  const sides = [declared.width, declared.depth, declared.height];
+  return {
+    id: row.id,
+    createdAt: row.createdAt.toISOString(),
+    source: row.source === 'SCAN_FRAMES' ? 'SCAN_FRAMES' : 'PHOTOS',
+    promptVersion: row.promptVersion,
+    model: row.model,
+    read: storedPrecheckOf(row),
+    vendor: vendorPrecheck(row, declared),
+    declaredRatios: sides.every((side) => Number.isFinite(side) && side > 0)
+      ? { widthOverHeight: declared.width / declared.height, depthOverHeight: declared.depth / declared.height } : null,
+  };
+}
+
 // --------------------------------------------------------------------------------------------------------------- message
 
 /** The one user message: each photo after its label, then the task. No cache flag: every pre-check is its own photos. */

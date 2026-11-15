@@ -6,6 +6,7 @@ import type { StorageService } from '../storage/storage.service';
 import { CONSENT_POLICY, type ConsentPolicy } from '../users/consent';
 import type { JudgeBandLimits } from './judge-band';
 import { adminAiReview, lineageDecided, vendorAiReview, vendorBandOf, type AdminAiReview, type VendorAiReview } from './judge-projection';
+import { adminAiReviewInfo, type AdminAiReviewInfo } from './judge-review-info';
 import { JUDGE_PROMPT_VERSION } from './judge-prompt';
 import { judgeEvidence, judgeGate, judgeTarget, type JudgeGate } from './judge-rules';
 import { CaptureJudgeStore, type CandidateCursor } from './judge-store';
@@ -130,6 +131,20 @@ export class CaptureJudgeService {
       const lineage = lineages?.get(id);
       return [id, adminAiReview(own, gate, limits && lineage ? vendorBandOf(own, lineage, limits) : null)];
     }));
+  }
+
+  /**
+   * OC-09 A1: why one asset has no judgement to show (`judge-review-info.ts`), for the admin detail. `review` is that asset's
+   * admin projection (`adminReviews`). Two reads (the lineage, the live evidence sets); null when the newest row is a judgement
+   * or the asset is gone. Admin routes only: no vendor route calls this.
+   */
+  async adminReviewInfo(assetId: string, review: AdminAiReview | null): Promise<AdminAiReviewInfo | null> {
+    if (review?.status === 'DONE') return null;
+    const lineage = await this.store.lineage(assetId);
+    if (!lineage) return null;
+    // With a row the sets are not consulted (the row says what it waits for).
+    const sets = review ? [] : await this.evidence.forAsset(assetId);
+    return adminAiReviewInfo({ review, lineage, gate: this.gate(), sets, requiredConsentVersion: this.requiredConsentVersion });
   }
 
   /**
