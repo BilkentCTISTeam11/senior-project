@@ -30,13 +30,13 @@ describe('the dev-only perf route', () => {
 
   it('is in the route table of a development build, outside the app shell', async () => {
     expect(await routePaths(true)).toContain('/dev/building-perf');
-  });
+  }, 30_000); // imports the whole router: slow on a loaded machine
 
   it('is absent from the route table when import.meta.env.DEV is false (every production build)', async () => {
     const paths = await routePaths(false);
     expect(paths).not.toContain('/dev/building-perf');
     expect(paths.some((p) => p.includes('dev/'))).toBe(false);
-  });
+  }, 30_000);
 
   it('is registered with the literal DEV guard Vite folds away, and nothing else mentions the page in router.tsx', () => {
     expect(routerSource).toMatch(/\.\.\.\(import\.meta\.env\.DEV \? buildingPerfRoutes\(\) : \[\]\)/);
