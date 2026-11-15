@@ -1161,7 +1161,7 @@ export default function HomeOverview({ home, state, onStateChange, onDesign, onM
         id: r.spaceId,
         name: r.name.trim() || (r.roomType ? t(`roomType.${r.roomType}`) : t(`homes.kind.${r.kind}`)),
         area: r.area,
-        areaText: t('homes.area', { area: fmtArea(r.area) }),
+        areaText: t('homes.areaNet', { area: fmtArea(r.netArea) }),
         x: r.labelPoint![0],
         y: floorY.get(r.spaceId)! + 0.05,
         z: r.labelPoint![1],

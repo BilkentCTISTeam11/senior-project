@@ -1,0 +1,413 @@
+{
+ "straightNoBase": {
+  "params": {
+   "version": 1,
+   "type": "STRAIGHT",
+   "origin": [
+    1,
+    0.3999999999999999
+   ],
+   "direction": -1.5707963267948966,
+   "width": 1,
+   "riserCount": 11,
+   "treadDepth": 0.32
+  },
+  "confidence": "high",
+  "reasons": [
+   {
+    "code": "RISERS_ESTIMATED",
+    "value": 11
+   }
+  ],
+  "riseMismatch": 0,
+  "flights": 1
+ },
+ "straightBase12": {
+  "params": {
+   "version": 1,
+   "type": "STRAIGHT",
+   "origin": [
+    1,
+    0.3999999999999999
+   ],
+   "direction": -1.5707963267948966,
+   "width": 1,
+   "riserCount": 12,
+   "treadDepth": 0.291
+  },
+  "confidence": "high",
+  "reasons": [],
+  "riseMismatch": 0,
+  "flights": 1
+ },
+ "straightObservedFalse": {
+  "params": {
+   "version": 1,
+   "type": "STRAIGHT",
+   "origin": [
+    1,
+    0.3999999999999999
+   ],
+   "direction": -1.5707963267948966,
+   "width": 1,
+   "riserCount": 11,
+   "treadDepth": 0.32
+  },
+  "confidence": "high",
+  "reasons": [
+   {
+    "code": "EVIDENCE_NOT_OBSERVED"
+   },
+   {
+    "code": "RISERS_ESTIMATED",
+    "value": 11
+   }
+  ],
+  "riseMismatch": 0,
+  "flights": 1
+ },
+ "lLongNoBase": {
+  "params": {
+   "version": 2,
+   "type": "L",
+   "origin": [
+    0.6000000000000001,
+    0
+   ],
+   "direction": -1.5707963267948966,
+   "width": 1,
+   "riserCount": 16,
+   "treadDepth": 0.214,
+   "turn": "LEFT",
+   "flightSplit": 8,
+   "landingDepth": 1,
+   "flightGap": 0.1,
+   "landing": {
+    "kind": "LANDING"
+   }
+  },
+  "confidence": "high",
+  "reasons": [
+   {
+    "code": "RISERS_ESTIMATED",
+    "value": 16
+   }
+  ],
+  "riseMismatch": 0,
+  "flights": 2
+ },
+ "lLongBase14": {
+  "params": {
+   "version": 2,
+   "type": "L",
+   "origin": [
+    0.6000000000000001,
+    0
+   ],
+   "direction": -1.5707963267948966,
+   "width": 1,
+   "riserCount": 14,
+   "treadDepth": 0.25,
+   "turn": "LEFT",
+   "flightSplit": 7,
+   "landingDepth": 1,
+   "flightGap": 0.1,
+   "landing": {
+    "kind": "LANDING"
+   }
+  },
+  "confidence": "high",
+  "reasons": [],
+  "riseMismatch": 0,
+  "flights": 2
+ },
+ "evimStored": {
+  "params": {
+   "version": 2,
+   "type": "U",
+   "origin": [
+    0.5250002396101646,
+    -0.004941311101057935
+   ],
+   "direction": -1.57079646418195,
+   "width": 1.05,
+   "riserCount": 15,
+   "treadDepth": 0.15,
+   "turn": "LEFT",
+   "flightSplit": 3,
+   "landingDepth": 1.05,
+   "flightGap": 0.3,
+   "landing": {
+    "kind": "WINDERS",
+    "winderCount": 4
+   },
+   "well": {
+    "mode": "COLUMN",
+    "column": {
+     "shape": "ROUND",
+     "size": 0.2
+    }
+   }
+  },
+  "confidence": "medium",
+  "reasons": [
+   {
+    "code": "TREAD_ESTIMATED",
+    "value": 0.15
+   }
+  ],
+  "riseMismatch": 0.07,
+  "flights": 3
+ },
+ "evimNoBase": {
+  "params": null,
+  "confidence": "low",
+  "reasons": [
+   {
+    "code": "RISERS_ESTIMATED",
+    "value": 19
+   },
+   {
+    "code": "TREAD_CLAMPED",
+    "value": 0.084
+   },
+   {
+    "code": "OUTSIDE_HALL",
+    "value": 0.79
+   },
+   {
+    "code": "TREAD_TOO_SHORT",
+    "value": 0.15
+   }
+  ],
+  "riseMismatch": 0.07,
+  "flights": 3
+ },
+ "ownerLike15": {
+  "params": {
+   "version": 2,
+   "type": "U",
+   "origin": [
+    0.5250000000000001,
+    -4.672834550727959e-17
+   ],
+   "direction": -1.5707963267948968,
+   "width": 1.05,
+   "riserCount": 15,
+   "treadDepth": 0.15,
+   "turn": "LEFT",
+   "flightSplit": 3,
+   "landingDepth": 1.05,
+   "flightGap": 0.2,
+   "landing": {
+    "kind": "WINDERS",
+    "winderCount": 4
+   },
+   "well": {
+    "mode": "COLUMN",
+    "column": {
+     "shape": "ROUND",
+     "size": 0.1
+    }
+   }
+  },
+  "confidence": "medium",
+  "reasons": [
+   {
+    "code": "WIDTH_REDUCED",
+    "value": 1.05
+   },
+   {
+    "code": "TREAD_ESTIMATED",
+    "value": 0.15
+   }
+  ],
+  "riseMismatch": 0.1,
+  "flights": 3
+ },
+ "ownerLikeNoBase": {
+  "params": null,
+  "confidence": "low",
+  "reasons": [
+   {
+    "code": "RISERS_ESTIMATED",
+    "value": 18
+   },
+   {
+    "code": "TREAD_CLAMPED",
+    "value": 0.085
+   },
+   {
+    "code": "OUTSIDE_HALL",
+    "value": 0.92
+   },
+   {
+    "code": "TREAD_TOO_SHORT",
+    "value": 0.15
+   }
+  ],
+  "riseMismatch": 0.1,
+  "flights": 3
+ },
+ "spaceL": {
+  "params": {
+   "version": 2,
+   "type": "L",
+   "origin": [
+    0.6000000000000001,
+    0
+   ],
+   "direction": -1.5707963267948966,
+   "width": 1,
+   "riserCount": 16,
+   "treadDepth": 0.214,
+   "turn": "LEFT",
+   "flightSplit": 8,
+   "landingDepth": 1,
+   "flightGap": 0.1,
+   "landing": {
+    "kind": "LANDING"
+   }
+  },
+  "confidence": "high",
+  "reasons": [
+   {
+    "code": "RISERS_ESTIMATED",
+    "value": 16
+   }
+  ],
+  "riseMismatch": 0,
+  "flights": 2,
+  "homeParams": {
+   "version": 2,
+   "type": "L",
+   "origin": [
+    10,
+    4.4
+   ],
+   "direction": 0,
+   "width": 1,
+   "riserCount": 16,
+   "treadDepth": 0.214,
+   "turn": "LEFT",
+   "flightSplit": 8,
+   "landingDepth": 1,
+   "flightGap": 0.1,
+   "landing": {
+    "kind": "LANDING"
+   }
+  },
+  "fits": true
+ },
+ "spaceLBase": {
+  "params": {
+   "version": 2,
+   "type": "L",
+   "origin": [
+    0.6000000000000001,
+    0
+   ],
+   "direction": -1.5707963267948966,
+   "width": 1,
+   "riserCount": 14,
+   "treadDepth": 0.25,
+   "turn": "LEFT",
+   "flightSplit": 7,
+   "landingDepth": 1,
+   "flightGap": 0.1,
+   "landing": {
+    "kind": "LANDING"
+   }
+  },
+  "confidence": "high",
+  "reasons": [],
+  "riseMismatch": 0,
+  "flights": 2,
+  "homeParams": {
+   "version": 2,
+   "type": "L",
+   "origin": [
+    10,
+    4.4
+   ],
+   "direction": 0,
+   "width": 1,
+   "riserCount": 14,
+   "treadDepth": 0.25,
+   "turn": "LEFT",
+   "flightSplit": 7,
+   "landingDepth": 1,
+   "flightGap": 0.1,
+   "landing": {
+    "kind": "LANDING"
+   }
+  },
+  "fits": true
+ },
+ "spaceEvim": {
+  "params": {
+   "version": 2,
+   "type": "U",
+   "origin": [
+    0.5250002396101646,
+    -0.004941311101057935
+   ],
+   "direction": -1.57079646418195,
+   "width": 1.05,
+   "riserCount": 15,
+   "treadDepth": 0.15,
+   "turn": "LEFT",
+   "flightSplit": 3,
+   "landingDepth": 1.05,
+   "flightGap": 0.3,
+   "landing": {
+    "kind": "WINDERS",
+    "winderCount": 4
+   },
+   "well": {
+    "mode": "COLUMN",
+    "column": {
+     "shape": "ROUND",
+     "size": 0.2
+    }
+   }
+  },
+  "confidence": "medium",
+  "reasons": [
+   {
+    "code": "TREAD_ESTIMATED",
+    "value": 0.15
+   }
+  ],
+  "riseMismatch": 0.07,
+  "flights": 3,
+  "homeParams": {
+   "version": 2,
+   "type": "U",
+   "origin": [
+    -1.2547526192863223,
+    -0.46053566971181703
+   ],
+   "direction": -2.85679646418195,
+   "width": 1.05,
+   "riserCount": 15,
+   "treadDepth": 0.15,
+   "turn": "LEFT",
+   "flightSplit": 3,
+   "landingDepth": 1.05,
+   "flightGap": 0.3,
+   "landing": {
+    "kind": "WINDERS",
+    "winderCount": 4
+   },
+   "well": {
+    "mode": "COLUMN",
+    "column": {
+     "shape": "ROUND",
+     "size": 0.2
+    }
+   }
+  },
+  "fits": true
+ }
+}

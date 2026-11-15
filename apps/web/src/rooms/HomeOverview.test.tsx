@@ -145,7 +145,7 @@ it('draws the chosen level room by room (floors, labels with name and area) and 
   const labels = [...element.querySelectorAll('[data-testid="overview-label"]')];
   expect(labels.map((l) => l.getAttribute('data-space-id'))).toEqual(['s-a', 's-b']);
   expect(labels[0]!.textContent).toContain('s-a');
-  expect(labels[0]!.textContent).toContain('homes.area:12.0');
+  expect(labels[0]!.textContent).toContain('homes.areaNet:12.0');
   expect(element.querySelector('[data-testid="overview-scale"]')).not.toBeNull();
   expect(element.querySelector('[data-testid="overview-roof"]')).toBeNull();
   const t = targetOf(LEVEL1);

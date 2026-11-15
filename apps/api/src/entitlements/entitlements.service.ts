@@ -4,7 +4,7 @@ import { PrismaService } from '../prisma/prisma.service';
 
 /** Every plan-gated action funnels through here (FR-SUB-14: enforced server-side at the point of action). */
 export type UserAction =
-  'room.create' | 'design.create' | 'design.place' | 'capture' | 'ai.propose' | 'ai.room.draft';
+  'room.create' | 'design.create' | 'design.place' | 'capture' | 'ai.propose' | 'ai.room.draft' | 'building.create';
 export type VendorAction = 'listing.activate';
 
 export interface AiProposalContext {
@@ -130,6 +130,12 @@ export class EntitlementsService {
       case 'design.create':
         this.check(action, { used: ent.designs.used + 1, limit: ent.designs.limit });
         return;
+      case 'building.create': {
+        // P3-8a §8: not under the user lock (that is `assertBuildingCreate`, used by the create itself); a plain check for callers that only ask.
+        const sub = await this.activeSubscription(userId, db);
+        this.check(action, { used: (await db.building.count({ where: { userId } })) + 1, limit: sub.plan.buildingQuota });
+        return;
+      }
       case 'design.place':
         this.check(action, { used: count ?? 0, limit: ent.placementsPerDesign.limit });
         return;
@@ -160,6 +166,20 @@ export class EntitlementsService {
       const sub = await this.activeSubscription(userId, db);
       const used = await this.countRoomUnits(userId, db);
       this.check('room.create', { used: used + 1, limit: sub.plan.roomQuota });
+    });
+  }
+
+  /**
+   * P3-8a §8: the building-create quota check inside the caller's transaction, under the user lock (held to commit, so two
+   * creates of one user cannot both pass). Same QUOTA_EXCEEDED as `assertUser('building.create')`. The plan's `buildingQuota`
+   * is 0 on the free plan and after a downgrade: existing buildings stay readable and editable, only a create is refused.
+   * Lock order across the API: building row, then home rows, then this user lock (a create has no building row yet).
+   */
+  async assertBuildingCreate(userId: string, tx: Prisma.TransactionClient): Promise<void> {
+    await this.withUserLock(userId, tx, async (db) => {
+      const sub = await this.activeSubscription(userId, db);
+      const used = await db.building.count({ where: { userId } });
+      this.check('building.create', { used: used + 1, limit: sub.plan.buildingQuota });
     });
   }
 
@@ -310,14 +330,17 @@ export class EntitlementsService {
   }
 
   /**
-   * P3-quota §2: `rooms.used` counts homes, not rooms: the distinct homes that hold a live room of the user, plus every
-   * live room without a home space (legacy rows). User-owned rooms are never templates (templates have no owner), the
-   * filter is kept for safety. Uses rooms_user_id_idx and the unique home_spaces.room_id.
+   * P3-quota §2 + P3-8a §8: `rooms.used` counts units, not rooms: the distinct buildings that hold a home with a live room of
+   * the user (a building counts as one unit), the distinct homes outside any building that hold a live room, plus every
+   * live room without a home space (legacy rows). A soft-deleted home's unit row stays but its rooms are deleted, so it adds
+   * nothing. User-owned rooms are never templates (templates have no owner), the filter is kept for safety. Uses
+   * rooms_user_id_idx, the unique home_spaces.room_id and the primary key of building_units.
    */
   private async countRoomUnits(userId: string, db: Prisma.TransactionClient): Promise<number> {
     const [row] = await db.$queryRaw<{ n: number }[]>`
-      SELECT count(DISTINCT COALESCE(s.home_id, r.id))::int AS n
+      SELECT count(DISTINCT COALESCE(bu.building_id, s.home_id, r.id))::int AS n
         FROM rooms r LEFT JOIN home_spaces s ON s.room_id = r.id
+                     LEFT JOIN building_units bu ON bu.home_id = s.home_id
        WHERE r.user_id = ${userId} AND r.deleted_at IS NULL AND r.is_template = false`;
     return row?.n ?? 0;
   }

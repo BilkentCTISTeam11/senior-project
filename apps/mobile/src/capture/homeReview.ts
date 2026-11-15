@@ -1,9 +1,9 @@
-import { pointInPolygon, polygonArea, wallsOf } from '@keyif/scene-engine';
-import { RoomOpeningSchema, spaceToHome, StructureOpeningSchema, type RoomOpening, type SpaceKind, type StructureOpening, type Vec2 } from '@keyif/scene-schema';
+import { interiorWallAxis, pointInPolygon, polygonArea, wallsOf } from '@keyif/scene-engine';
+import { compensateOriginShift, RoomOpeningSchema, RoomStructureSchema, spaceToHome, StructureOpeningSchema, type RoomOpening, type SpaceKind, type StructureOpening, type Vec2 } from '@keyif/scene-schema';
 import type { HomeCaptureChip, HomeCaptureLayoutFile } from './homeCapture';
 import type { HomeDetail } from './homeCapture.api';
 import { DOOR_MATCH, WIDTH_MISMATCH } from './homeDoors';
-import { spaceChip, type RoomType } from './homePlacement';
+import { layoutPlacement, spaceChip, type RoomType } from './homePlacement';
 import type { ScanOpeningDescription } from './openingExclusions';
 import { conflictReasonsOf, conflictsOf, droppedItemsOf, finalLayoutAcknowledged, sessionEnded, type HomeSessionView } from './homeUploader';
 import { interiorOpeningsToCheck } from './interiorWallEdits';
@@ -58,6 +58,8 @@ export interface ReviewRoom {
   neighbourDoors: number;
   /** P3-2h §3: linked doors measured at different widths from the two rooms. */
   widthMismatches: number;
+  /** P3-5a: the room belongs to a session that adds rooms to an existing home: the server holds it unplaced until the user places it. */
+  resumed: boolean;
 }
 export interface ReviewLevel {
   id: string;
@@ -75,6 +77,8 @@ export interface ReviewModel {
   failedRooms: number;
   /** A layout PUT that failed for good at the current revision (shown with a retry). */
   layoutError: string | null;
+  /** P3-5a: the home this session adds rooms to was deleted: the review asks whether to save the session as a new home. */
+  homeGone: boolean;
   doorLinks: number;
   savedRooms: number;
   ended: boolean;
@@ -129,15 +133,37 @@ const homePoint = (space: Parameters<typeof spaceToHome>[0], elevation: number, 
 const sub = (a: Point, b: Point): Point => [a[0] - b[0], a[1] - b[1]];
 const dot = (a: Point, b: Point) => a[0] * b[0] + a[1] * b[1];
 
+/** P3-2g-d: a space's interior-wall openings as two end points (home frame) and the host direction; unreadable ones skipped. */
+function structureDoorFrames(space: Parameters<typeof spaceToHome>[0] & Pick<HomeDetail['spaces'][number], 'room'>, elevation: number):
+  { id: string; type: string; width: number; a: Point; b: Point; dir: Point }[] {
+  const hosts = new Map((space.room.structures ?? []).flatMap((structure) => {
+    const parsed = RoomStructureSchema.safeParse(structure);
+    return parsed.success && parsed.data.kind === 'WALL' ? [[parsed.data.id, interiorWallAxis(parsed.data)] as const] : [];
+  }));
+  return roomStructureOpeningsOf(space.room.structureOpenings).flatMap((opening) => {
+    const axis = hosts.get(opening.structureId);
+    if (!axis || !(axis.length > 0)) return [];
+    const at = (distance: number): Point => homePoint(space, elevation, [axis.start[0] + axis.dir[0] * distance, axis.start[1] + axis.dir[1] * distance]);
+    const start = at(0), end = at(axis.length);
+    return [{ id: opening.id, type: opening.type, width: opening.width, a: at(opening.offset), b: at(opening.offset + opening.width),
+      dir: [(end[0] - start[0]) / axis.length, (end[1] - start[1]) / axis.length] as Point }];
+  });
+}
+
+/** P3-5a: a session that adds rooms to an existing home and has no group: its rooms are saved unplaced (the user places them by hand). */
+const resumedUnplaced = (ledger: Pick<HomeSessionView['ledger'], 'resume'>) => !!ledger.resume && !ledger.resume.group;
+
 /**
  * P3-2f6f: the home's spaces that have a placement: every space except those of this scan's ledger rooms whose layout
  * entry has none (an unplaced room sits at the origin, so its walls would match by chance). Spaces from other scans
- * count as placed.
+ * count as placed, unless the server holds them unplaced (an earlier resumed session). All rooms of a resumed session without a group are
+ * unplaced: layout.json describes the session's own frame, but the server stores them at the origin.
  */
 export function placedSpaceIds(view: Pick<HomeSessionView, 'ledger' | 'layout'>, home: Pick<HomeDetail, 'spaces'> | undefined): Set<string> {
+  const resumed = resumedUnplaced(view.ledger);
   const unplaced = new Set(Object.entries(view.ledger.rooms).flatMap(([index, room]) =>
-    room.spaceId && !view.layout?.rooms.find((entry) => entry.index === Number(index))?.placement ? [room.spaceId] : []));
-  return new Set((home?.spaces ?? []).map((space) => space.id).filter((id) => !unplaced.has(id)));
+    room.spaceId && (resumed || !view.layout?.rooms.find((entry) => entry.index === Number(index))?.placement) ? [room.spaceId] : []));
+  return new Set((home?.spaces ?? []).filter((space) => (space as { placed?: boolean }).placed !== false).map((space) => space.id).filter((id) => !unplaced.has(id)));
 }
 
 /**
@@ -167,23 +193,30 @@ export function neighbourDoorHints(
     .flatMap((connection) => [connection.openingAId, connection.openingBId]).filter((id): id is string => !!id));
   const isDoor = (type: string) => type === 'DOOR' || type === 'OPENING';
   const hints: NeighbourDoorHint[] = [];
+  const myStructureDoors = structureDoorFrames(space, level.elevation).filter((door) => isDoor(door.type))
+    .map((door) => ({ centre: [(door.a[0] + door.b[0]) / 2, (door.a[1] + door.b[1]) / 2] as Point }));
   for (const other of home.spaces) {
     if (other.id === space.id || other.room.invalid || other.room.floorPolygon.length < 3 || (placed && !placed.has(other.id))) continue;
     const otherLevel = home.levels.find((candidate) => candidate.id === other.levelId);
     if (!otherLevel || Math.abs(otherLevel.elevation + other.elevation - floorY) > DOOR_MATCH.level) continue;
     const polygon = other.room.floorPolygon.map(([x, z]) => [x!, z!] as Point);
+    // Outer-wall doors and (P3-2g-d) doors kept on interior walls: each as its two ends and wall direction, home frame.
+    const sources: { id: string; type: string; width: number; a: Point; b: Point; otherDir: Point }[] = [];
     for (const opening of roomOpeningsOf(other.room.openings)) {
-      if (!isDoor(opening.type) || linked.has(opening.id)) continue;
       const wall = wallsOf(polygon)[opening.wallIndex];
       if (!wall || !(wall.length > 0)) continue;
       const at = (distance: number): Point => homePoint(other, otherLevel.elevation, [wall.start[0] + wall.dir[0] * distance, wall.start[1] + wall.dir[1] * distance]);
-      const a = at(opening.offset), b = at(opening.offset + opening.width);
       const wallStart = homePoint(other, otherLevel.elevation, wall.start), wallEnd = homePoint(other, otherLevel.elevation, wall.end);
       const otherLength = Math.hypot(wallEnd[0] - wallStart[0], wallEnd[1] - wallStart[1]);
       if (!(otherLength > 0)) continue;
-      const otherDir: Point = [(wallEnd[0] - wallStart[0]) / otherLength, (wallEnd[1] - wallStart[1]) / otherLength];
+      sources.push({ id: opening.id, type: opening.type, width: opening.width, a: at(opening.offset), b: at(opening.offset + opening.width),
+        otherDir: [(wallEnd[0] - wallStart[0]) / otherLength, (wallEnd[1] - wallStart[1]) / otherLength] });
+    }
+    for (const door of structureDoorFrames(other, otherLevel.elevation)) sources.push({ ...door, otherDir: door.dir });
+    for (const { id, type, width, a, b, otherDir } of sources) {
+      if (!isDoor(type) || linked.has(id)) continue;
       const centre: Point = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-      let best: { hint: NeighbourDoorHint; distance: number } | null = null;
+      let best: { hint: NeighbourDoorHint; distance: number; mine: (typeof walls)[number] } | null = null;
       for (const mine of walls) {
         if (Math.abs(dot(mine.dir, otherDir)) <= DOOR_MATCH.parallel) continue;
         const offset = sub(centre, mine.start);
@@ -191,13 +224,19 @@ export function neighbourDoorHints(
         const distance = Math.abs(offset[0] * mine.dir[1] - offset[1] * mine.dir[0]);
         const along = dot(offset, mine.dir);
         if (distance > DOOR_MATCH.centre || along < 0 || along > mine.length) continue;
-        if (!best || distance < best.distance) best = { hint: { wallIndex: mine.index, along, width: opening.width, roomName: other.room.name }, distance };
+        if (!best || distance < best.distance) best = { hint: { wallIndex: mine.index, along, width, roomName: other.room.name }, distance, mine };
       }
       if (!best) continue;
-      const { wallIndex, along, width } = best.hint;
+      const { wallIndex, along } = best.hint;
       const lo = along - width / 2 - DOOR_MATCH.tangential, hi = along + width / 2 + DOOR_MATCH.tangential;
       const covered = roomOpenings.some((mine) => isDoor(mine.type) && mine.wallIndex === wallIndex
-        && mine.offset < hi && mine.offset + mine.width > lo);
+        && mine.offset < hi && mine.offset + mine.width > lo)
+        // P3-2g-d: a door kept on this room's own interior wall at the same spot also answers the hint (±0.35 m).
+        || myStructureDoors.some((mine) => {
+          const offset = sub(mine.centre, best!.mine.start);
+          return Math.abs(offset[0] * best!.mine.dir[1] - offset[1] * best!.mine.dir[0]) <= DOOR_MATCH.centre
+            && Math.abs(dot(offset, best!.mine.dir) - along) <= DOOR_MATCH.tangential;
+        });
       if (!covered) hints.push(best.hint);
     }
   }
@@ -305,16 +344,31 @@ export function overlapShare(a: readonly Vec2[], b: readonly Vec2[]): number {
   return inside ? shared / inside : 0;
 }
 
-function homePolygon(home: HomeDetail, spaceId: string | undefined): HomePolygon | null {
+function homePolygon(home: HomeDetail, spaceId: string | undefined, session?: { layout: HomeCaptureLayoutFile | null; index: number; room: HomeSessionView['ledger']['rooms'][string] }): HomePolygon | null {
   const space = spaceId ? home.spaces.find((candidate) => candidate.id === spaceId) : undefined;
   const level = space ? home.levels.find((candidate) => candidate.id === space.levelId) : undefined;
   if (!space || !level || space.room.invalid || space.room.floorPolygon.length < 3) return null;
   const local = space.room.floorPolygon.map(([x, z]) => [x!, z!] as Vec2);
+  const area = polygonArea(local);
+  if (session) {
+    // P3-5a: a resumed room is stored unplaced, so its pose is taken from the session's own layout (its own frame, as `buildLayoutBody`
+    // does for the door match): rooms of the same session can still be compared with each other. Without a layout pose only the area is
+    // kept; its NaN floor height never counts as "same level", so no duplicate is claimed from the server pose.
+    const { layout, index, room } = session;
+    const own = layoutPlacement(layout, index, room.frame ? { ...room.frame, floorY: 0 } : null);
+    if (!own.placed) return { polygon: [], floorY: Number.NaN, area };
+    const pose = compensateOriginShift({ x: own.x, z: own.z, rotationY: own.rotationY }, [0, 0], room.origin ?? [0, 0]);
+    const polygon = local.map((p) => {
+      const point = spaceToHome({ ...pose, elevation: own.elevation }, own.levelElevation, p);
+      return [point.x, point.z] as Vec2;
+    });
+    return { polygon, floorY: own.levelElevation + own.elevation, area };
+  }
   const polygon = local.map((p) => {
     const point = spaceToHome(space, level.elevation, p);
     return [point.x, point.z] as Vec2;
   });
-  return { polygon, floorY: level.elevation + space.elevation, area: polygonArea(local) };
+  return { polygon, floorY: level.elevation + space.elevation, area };
 }
 
 /** A floor hint (+1 / −1 from "Kat değiştir") that the structure's storeys contradict. */
@@ -334,8 +388,9 @@ export function buildReviewModel(view: HomeSessionView, home: HomeDetail | undef
     .filter(({ room }) => room.state === 'saved' || room.state === 'pending' || (room.state === 'failed' && !room.dismissed))
     .sort((a, b) => a.index - b.index);
   const polygons = new Map<number, HomePolygon>();
+  const resumed = resumedUnplaced(ledger);
   if (home) for (const { index, room } of live) {
-    const polygon = room.state === 'saved' ? homePolygon(home, room.spaceId) : null;
+    const polygon = room.state === 'saved' ? homePolygon(home, room.spaceId, resumed ? { layout, index, room } : undefined) : null;
     if (polygon) polygons.set(index, polygon);
   }
   const placed = placedSpaceIds(view, home);
@@ -346,7 +401,7 @@ export function buildReviewModel(view: HomeSessionView, home: HomeDetail | undef
   live.forEach(({ index, room }, position) => {
     const layoutRoom = layout?.rooms.find((candidate) => candidate.index === index);
     const badges: ReviewBadge[] = [];
-    if (!layoutRoom?.placement) badges.push('unplaced');
+    if (resumed || !layoutRoom?.placement) badges.push('unplaced');
     else if (layoutRoom.estimated) badges.push('estimated');
     if (storyConflict(layout, live[position - 1]?.index, index, room.storyHint)) badges.push('story');
     const mine = polygons.get(index);
@@ -363,7 +418,8 @@ export function buildReviewModel(view: HomeSessionView, home: HomeDetail | undef
       chip: space ? spaceChip(space.kind as SpaceKind, space.roomType as RoomType | null, room.chip) : room.chip ?? null,
       state: removeFailed || room.state === 'failed' ? 'failed' : room.state === 'saved' ? 'saved' : 'pending',
       ...(error ? { error } : {}),
-      canRetry: (removeFailed || room.state === 'failed') && error !== 'CAPTURE_KEY_CONFLICT' && error !== 'OPENING_CONFLICT',
+      // HOME_NOT_FOUND: a retry cannot help; the deleted-home card offers "save as a new home".
+      canRetry: (removeFailed || room.state === 'failed') && error !== 'CAPTURE_KEY_CONFLICT' && error !== 'OPENING_CONFLICT' && error !== 'HOME_NOT_FOUND',
       canDismiss: room.state === 'failed',
       area: mine ? Math.round(mine.area * 10) / 10 : null,
       badges,
@@ -376,6 +432,7 @@ export function buildReviewModel(view: HomeSessionView, home: HomeDetail | undef
       openingConflictReasons: room.state === 'failed' && room.error === 'OPENING_CONFLICT' ? conflictReasonsOf(room) : [],
       neighbourDoors: 0,
       widthMismatches: 0,
+      resumed,
       ...(room.roomId ? { roomId: room.roomId } : {}),
       ...(room.spaceId ? { spaceId: room.spaceId } : {}),
       ...(space ? { levelId: space.levelId } : {}),
@@ -401,6 +458,7 @@ export function buildReviewModel(view: HomeSessionView, home: HomeDetail | undef
     pendingRooms: live.filter(({ room }) => room.state === 'pending').length,
     failedRooms: live.filter(({ room }) => room.state === 'failed' || (room.state === 'saved' && !!room.removeFailed)).length,
     layoutError: ledger.layout.error && ledger.layout.errorRevision === layoutRevision && !ledger.layout.dirty ? ledger.layout.error : null,
+    homeGone: ledger.resume?.homeGone === true,
     // P3-2f6e: only live links; a hidden linked door leaves its connection stale.
     doorLinks: (home?.connections ?? []).filter((connection) => !connection.stale && (connection.kind === 'DOOR' || connection.kind === 'OPENING')).length,
     savedRooms,

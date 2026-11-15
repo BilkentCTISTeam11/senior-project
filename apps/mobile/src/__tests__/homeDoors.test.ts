@@ -78,3 +78,33 @@ describe('stairs (minimal)', () => {
     expect(captureConnections([stair, second, first])).toHaveLength(0);
   });
 });
+
+describe('P3-2g-d: openings on interior walls', () => {
+  /** A's partition at x = 2 runs +z from (2,0), 3 m long; its door at offset 1.05 is centred at z = 1.5. */
+  const structureDoor = (offset = 1.05, type = 'DOOR', id = 'h1') => ({
+    id, type, host: 'structure' as const, start: [2, 0] as [number, number], dir: [0, 1] as [number, number], length: 3, offset, width: 0.9,
+  });
+  /** B's west outer wall (index 3) at x = 2.1, 0.1 m (half the wall thickness) from the partition. */
+  const outerB = (placementX = 2.1) => space('B', { placement: { x: placementX, z: 0, rotationY: 0 }, openings: [doorB()] });
+  it('links a structure door with an outer door of another room', () => {
+    expect(captureConnections([space('A', { openings: [structureDoor()] }), outerB()])).toEqual([
+      { kind: 'DOOR', a: { captureKey: 'A', openingId: 'h1' }, b: { captureKey: 'B', openingId: 'b1' } },
+    ]);
+  });
+  it('keeps the same bounds: 0.6 m centre, 0.35 m tangential, parallel, one door at least', () => {
+    expect(captureConnections([space('A', { openings: [structureDoor()] }), outerB(2.55)])).toHaveLength(1);
+    expect(captureConnections([space('A', { openings: [structureDoor()] }), outerB(2.65)])).toHaveLength(0);
+    expect(captureConnections([space('A', { openings: [structureDoor(1.45)] }), outerB()])).toHaveLength(0);
+    expect(captureConnections([space('A', { openings: [structureDoor(1.05, 'WINDOW')] }), outerB()])).toHaveLength(0);
+    expect(captureConnections([space('A', { openings: [structureDoor(1.05, 'OPENING')] }), space('B', { placement: { x: 2.1, z: 0, rotationY: 0 }, openings: [doorB(1.05, 'OPENING')] })])).toHaveLength(0);
+  });
+  it('follows the room placement (rotated frame) and links two structure doors; unreadable axes are skipped', () => {
+    const turned = space('B', { placement: { x: 0, z: 0, rotationY: Math.PI / 2 }, openings: [structureDoor()] });
+    expect(captureConnections([space('A', { openings: [structureDoor()] }), turned])).toHaveLength(0);
+    const other = space('B', { placement: { x: 0.1, z: 0, rotationY: 0 }, openings: [structureDoor(1.05, 'DOOR', 'h2')] });
+    expect(captureConnections([space('A', { openings: [structureDoor()] }), other])).toEqual([
+      { kind: 'DOOR', a: { captureKey: 'A', openingId: 'h1' }, b: { captureKey: 'B', openingId: 'h2' } },
+    ]);
+    expect(captureConnections([space('A', { openings: [{ ...structureDoor(), length: 0 }] }), outerB()])).toHaveLength(0);
+  });
+});

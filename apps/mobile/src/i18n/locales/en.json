@@ -627,6 +627,14 @@
     }
   },
   "homes": {
+    "netArea": "{{area}} m² (net area from scan)",
+    "areaTable": {
+      "title": "Area table",
+      "expand": "Expand the table",
+      "collapse": "Collapse the table",
+      "caption": "Areas are shown as {{label}} (net area from the scan).",
+      "subtotal": "subtotal"
+    },
     "overlap": {
       "text": "{{a}} and {{b}} overlap by {{share}}%",
       "hint": "The same place may have been scanned twice",
@@ -842,10 +850,15 @@
             "LAYOUT_ADJUSTED": "winder count or flight split moved to make it fit",
             "RISERS_ESTIMATED": "the riser count was estimated from the floor-to-floor height",
             "STEPS_DROPPED": "the per-step settings could not be kept, steps are uniform again",
-            "EVIDENCE_RISERS_REJECTED": "the measured riser heights were invalid and ignored",
-            "EVIDENCE_RISE_USED": "the measured floor-to-floor height was used",
-            "EVIDENCE_RISERS_USED": "the measured riser count was used",
-            "EVIDENCE_NOT_OBSERVED": "the measurement was not observed, only noted"
+            "EVIDENCE_RISERS_COUNTED": "the scan counted {{value}} risers",
+            "EVIDENCE_RISERS_DERIVED": "{{value}} risers were worked out from the floor-to-floor height; count them to confirm",
+            "EVIDENCE_RISERS_AMBIGUOUS": "the riser height was measured as ≈ {{cm}} cm, the riser count is not certain; count and enter it",
+            "EVIDENCE_RISE_DIFFERS": "the stair's height in the scan differs from the floor-to-floor height by {{cm}} cm",
+            "EVIDENCE_END_RISER_DIFFERS": "the first or last riser differs from the others by {{cm}} cm",
+            "EVIDENCE_TOP_UNCERTAIN": "the top landing was not seen or does not match the floor-to-floor height, the risers could not be counted",
+            "EVIDENCE_FIT_POOR": "the scan's alignment is poor, the step measurements were not used",
+            "EVIDENCE_GOING_USED": "the going was measured on a straight flight as ≈ {{cm}} cm",
+            "EVIDENCE_NOT_OBSERVED": "the steps could not be read from the scan"
           }
         },
         "hallTitle": "Mark \"{{name}}\" as a stair room?",
@@ -1765,6 +1778,20 @@
   },
   "capture": {
     "home": {
+      "resume": {
+        "loadError": "Could not load the home. Check your connection and try again.",
+        "full": "This home already has {{count}} rooms, the most it can hold.",
+        "start": "Continue / add rooms",
+        "startHint": "Adds new rooms to this home; the existing rooms stay as they are.",
+        "introTitle": "Add rooms to this home",
+        "intro": "You are adding rooms to {{name}} ({{count}} rooms). The new rooms do not start out placed next to the old ones: when the scan ends, place them by hand in the plan (Adjust placement) or align them with 'Fix the shifts'. The existing rooms and door links stay as they are.",
+        "levelTitle": "Which floor does the scan start on?",
+        "levelNewUp": "New upper floor",
+        "levelNewDown": "New lower floor",
+        "levelHelp": "The storey height is assumed to be 3.00 m; the real height is not measured.",
+        "remaining_one": "This home can take {{count}} more room.",
+        "remaining_other": "This home can take up to {{count}} more rooms."
+      },
       "start": "Scan a home",
       "startHint": "Saves several rooms and floors in one scan.",
       "introTitle": "Scan your home room by room",
@@ -1844,9 +1871,17 @@
         "generic": "The home scan could not start."
       },
       "review": {
+        "levelUnknown": "These rooms were added to the lowest floor of the home.",
+        "homeGone": {
+          "question": "The home was deleted. Save this scan as a new home?",
+          "body": "The rooms of this scan are still on your phone. If you save them as a new home they are added with the placement from this scan. Nothing is saved until you confirm. If you cancel, these rooms are not saved and their scans are removed from the phone after 14 days.",
+          "saveNew": "Save as a new home",
+          "cancel": "Cancel",
+          "roomHint": "The home was deleted; this room was not saved and its scan stays on your phone."
+        },
         "title": "Home scan",
-        "interrupted_one": "The scan stopped early; {{count}} room was saved. Resuming arrives in a later version.",
-        "interrupted_other": "The scan stopped early; {{count}} rooms were saved. Resuming arrives in a later version.",
+        "interrupted_one": "The scan stopped early; {{count}} room was saved. To continue, use \"Continue / add rooms\" on the home screen.",
+        "interrupted_other": "The scan stopped early; {{count}} rooms were saved. To continue, use \"Continue / add rooms\" on the home screen.",
         "state": {
           "saved": "Saved",
           "pending": "Saving…",
@@ -1858,6 +1893,7 @@
         "dismissed": "{{name}} removed from the list",
         "badges": {
           "unplaced": "Placement not found",
+          "unplacedResumed": "Not placed yet",
           "story": "Floor uncertain",
           "duplicate": "Possible duplicate",
           "estimated": "Estimated placement",
@@ -1866,6 +1902,7 @@
         },
         "badgeHints": {
           "unplaced": "Its place on the plan was not found; the room is saved.",
+          "unplacedResumed": "Not placed yet: put it in its place on the home plan",
           "estimated": "Its position is approximate; please check it.",
           "duplicate": "You may have scanned this room twice; you can delete the extra one.",
           "story": "The floor is uncertain; choose the right floor under Edit.",

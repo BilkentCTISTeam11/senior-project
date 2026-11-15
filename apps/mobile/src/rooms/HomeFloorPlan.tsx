@@ -140,7 +140,7 @@ function RoomLabel({ room, project, tag, t }: { room: PlanRoom; project: (p: Vec
   const showArea = showName && size.height >= FONT * 3.2 && size.width >= 6 * FONT * 0.6 + 6;
   const lines: { key: string; text: string; size: number; muted?: boolean }[] = [];
   if (showName) lines.push({ key: 'label', text: room.name, size: FONT });
-  if (showArea) lines.push({ key: 'area', text: t('homes.area', { area: room.area.toFixed(1) }), size: FONT - 1, muted: true });
+  if (showArea) lines.push({ key: 'area', text: t('homes.area', { area: room.netArea.toFixed(1) }), size: FONT - 1, muted: true });
   if (tag) lines.push({ key: 'tag', text: tag, size: FONT - 2, muted: true });
   if (lines.length === 0) return null;
   const [cx, cy] = project(room.labelPoint);
