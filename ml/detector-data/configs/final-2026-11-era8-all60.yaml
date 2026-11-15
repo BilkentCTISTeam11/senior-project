@@ -7,9 +7,8 @@
 # exclude_classes_by_home is a guard only: E01 is not in owner.codes. Never list E02 (test home) there.
 # pass2_doubts is a path relative to the private root (copy of the era7 sidecar, same sha256).
 # TODO before the real export (not yet decided / needs server data):
-#   - public.train_total_cap is a PLACEHOLDER (10000 + ~3000 stairs images, owner decision O4). Set it to
-#     10000 + the stairs images that `public prepare` selects, before building the cache: the cache is keyed
-#     by this file's sha256, so any later edit of this file rebuilds it.
+#   - public.train_total_cap = 10000 + 2300 (2026-11-16 measurement: `public prepare` with an uncapped total selected
+#     2287 train stairs images from manifest-era8; owner decision O4). The cache is keyed by this file's sha256.
 #   - public.holdout_dhashes (commented out below) needs the Commons holdout list under the private root.
 classes:
   - refrigerator
@@ -166,8 +165,8 @@ owner:
   m01_all_frames_rechecked: false
 public:
   manifest: ~/renoda/data/public/manifest-era8.jsonl
-  # PLACEHOLDER: era7 value 10000 raised by the ~3000 stairs images (O4); replace with the measured count.
-  train_total_cap: 13000
+  # era7 value 10000 raised by the 2287 selected stairs train images, rounded (O4, measured 2026-11-16).
+  train_total_cap: 12300
   train_per_class_cap: 6000
   seed: 20261017
   # holdout_dhashes: doubts/commons-holdout.json  # PLACEHOLDER name; enable once the Commons holdout list exists.

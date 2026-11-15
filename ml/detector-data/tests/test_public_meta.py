@@ -399,7 +399,7 @@ def test_committed_configs_class_counts_and_caps():
     directory = Path(__file__).parents[1] / 'configs'
     # The era8 cap is a placeholder (10000 + about 3000 stairs images, owner decision O4) until measured.
     for name, count, cap in [('pilot-2026-10', 48, 10000), ('full', 85, 40000), ('final-2026-11-era7-all60', 85, 10000),
-                             ('final-2026-11-era8-all60', 88, 13000)]:
+                             ('final-2026-11-era8-all60', 88, 12300)]:
         config = pm.load_export_config(directory / f'{name}.yaml')
         assert len(config['classes']) == count
         assert config['public']['train_total_cap'] == cap
