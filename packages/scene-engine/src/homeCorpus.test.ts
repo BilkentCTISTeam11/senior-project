@@ -29,27 +29,10 @@ import { polygonArea } from './polygon';
  *
  * One `it` per (home, invariant), so one failing home never hides the others. A case the engine does not meet today stays in the file with
  * its assertion unchanged: it is listed in `FINDINGS` (key `${homeId}:${invariant}`) with the observed numbers and runs as `it.fails`, so
- * the gate stays green while the finding is visible, and turns red the day the engine is fixed (the entry is then removed).
+ * the gate stays green while the finding is visible, and turns red the day the engine is fixed (the entry is then removed). No finding is open now.
  */
 const FINDINGS: Record<string, string> = {
-  // Finding F1 (stairwellOpening, the union of the tread polygons in stairwell.ts): the opening a stair cuts in the upper floor is not
-  // frame independent. Unrotated it is the clean outline (a straight stair: 4 vertices, a U stair: 10); in a rotated frame the union keeps
-  // every tread edge as a vertex on the straight sides (a straight stair: 14 to 24 vertices, a U stair: 17 to 29: cosmetic, areas agree to
-  // 0.01 m2). Two real topology defects on top of that, both on the villa's U stairs: at theta 0.7 / shift 13.7, -8.4 the outline of stair-u1 runs
-  // back over itself (a zero-width spike, 21 vertices, perimeter 10.02 m instead of 9.48 m) and stair-u2 falls into two rings (15 + 11 vertices);
-  // in a sweep of 16 angles with a shift that grows with the angle only (theta 0.05, shift 0) stair-u2 splits as well (21 + 11), the other 30
-  // stair poses gave one ring. The result depends on the shift as well as the angle, which points at floating-point near-coincident tread edges.
-  'a-evim:stairwell opening: no redundant collinear vertices': 'Evim stair (real data, direction -2.857 rad), unmoved: 17 vertices, 10 of them on a straight line (cosmetic)',
-  'b-evim-merged:stairwell opening: no redundant collinear vertices': 'same stair as Evim: 17 vertices, 10 redundant (cosmetic)',
-  'a-evim:moved: stairwell opening: no redundant collinear vertices': '17 vertices, 10 redundant (as unmoved; cosmetic)',
-  'b-evim-merged:moved: stairwell opening: no redundant collinear vertices': '17 vertices, 10 redundant (as unmoved; cosmetic)',
-  'e-duplex:moved: stairwell opening: no redundant collinear vertices': 'straight stair: 4 vertices unmoved, 20 moved (16 on a straight line; cosmetic)',
-  'f-villa:moved: stairwell opening: no redundant collinear vertices': 'U stair: 10 vertices unmoved, 21 moved (12 on a straight line; cosmetic)',
-  'h-stress17:moved: stairwell opening: no redundant collinear vertices': 'straight stair: 4 vertices unmoved, 14 moved (10 on a straight line; cosmetic)',
-  'f-villa:moved: stairwell opening: one spike-free ring per linear stair': 'REAL: stair-u1 has a spike in its outline; stair-u2 splits into two rings (15 + 11 vertices)',
-  'f-villa:rigid: the stair outlines of the drawing have the same length': 'REAL, consequence of the stairwell finding: the L1 drawing has A-STAIR-E- polylines 60 882 mm long unmoved and 62 088 mm moved (1 206 mm more, the spike); the L2 drawing has 5 stair polylines unmoved and 7 moved (the split ring)',
-  // Finding F2 (planDrawing, minor): the unrotated U stair's stairwell outline carries a repeated vertex (two vertices 1.7e-13 mm apart).
-  'f-villa:homePlanDrawing: no polyline repeats a vertex (consecutive vertices at least 1 micrometre apart)': 'A-STAIR-E- closed polyline of the L1 drawing, vertex 1 of 10 repeats vertex 2 (1.7e-13 mm); the DXF text carries two identical consecutive vertices (2290.0,-350.0 twice)',
+  // (none open: F1 stairwellOpening frame dependence and F2 the repeated stair vertex were fixed in stairwell.ts, see STAIRWELL_GRID and cleanOpeningRing)
 };
 
 const corpus = corpusHomes();
@@ -633,6 +616,15 @@ for (const home of corpus) {
       }
     });
 
+    caseOf(home, `${tag}stairwell opening: no vertex within 1 mm of the next one`, () => {
+      for (const s of stairsOf(input)) if (s.layout && !s.layout.radial) for (const r of s.stairwell) {
+        r.forEach((p, i) => {
+          const q = r[(i + 1) % r.length]!;
+          expect(Math.hypot(q[0] - p[0], q[1] - p[1]), `opening of ${s.connectionId}: vertex ${i} of ${r.length} is next to vertex ${(i + 1) % r.length}`).toBeGreaterThanOrEqual(1e-3);
+        });
+      }
+    });
+
     // ───────── purity and determinism ─────────
     caseOf(home, `${tag}no entry point changes its input (deep-frozen copy) and the DXF is deterministic`, () => {
       const frozen = deepFreeze(structuredClone(input)) as DollhouseInput;
@@ -781,6 +773,38 @@ for (const home of corpus) {
           expect(cb, `${key}: ${ca} A-STAIR-E- polylines unmoved, ${cb} moved`).toBe(ca);
           const [a, b] = [stairLength(drawings(input)[key]!), stairLength(drawings(moved)[key]!)];
           expect(Math.abs(a - b), `${key}: the A-STAIR-E- polylines are ${a.toFixed(0)} mm long unmoved and ${b.toFixed(0)} mm moved`).toBeLessThanOrEqual(Math.max(1, a * 1e-3));
+        }
+      });
+
+      caseOf(home, 'rigid: the stair outlines are congruent at 16 angles x 2 shifts (one simple ring per linear stair, same vertices, perimeter and area)', () => {
+        const ringsOf = (inp: DollhouseInput) => homeStairs(inp, (sp) => isDollhouseDrawable(sp, inp.levels)).filter((st) => st.layout && st.params && !st.layout.radial);
+        const perimeter = (r: readonly (readonly number[])[]) => sum(r.map((p, i) => Math.hypot(r[(i + 1) % r.length]![0]! - p[0]!, r[(i + 1) % r.length]![1]! - p[1]!)));
+        const reference = ringsOf(input);
+        if (reference.length === 0) return;
+        const shifts: [number, number][] = [[13.7, -8.4], [-61.3, 47.9]];
+        for (let k = 0; k < 16; k++) {
+          const theta = 0.05 + (k * 2 * Math.PI) / 16;
+          for (const [dx, dz] of shifts) {
+            const pose = `theta ${theta.toFixed(4)}, shift ${dx} / ${dz}`;
+            const m = movedHome(input, { theta, dx, dz });
+            expect(stairwellProblems(m), pose).toEqual([]);
+            const got = ringsOf(m);
+            expect(got.map((st) => st.connectionId), pose).toEqual(reference.map((st) => st.connectionId));
+            got.forEach((st, i) => {
+              const ref = reference[i]!;
+              expect(st.stairwell.map((r) => r.length), `${st.connectionId} vertices per ring (${pose})`).toEqual(ref.stairwell.map((r) => r.length));
+              st.stairwell.forEach((r, j) => {
+                const o = ref.stairwell[j]!;
+                expect(collinearVertices(r), `${st.connectionId} collinear vertices (${pose})`).toBe(0);
+                expect(Math.abs(perimeter(r) - perimeter(o)), `${st.connectionId} perimeter ${perimeter(r)} vs ${perimeter(o)} (${pose})`).toBeLessThanOrEqual(1e-3);
+                expect(Math.abs(ringArea(r) - ringArea(o)), `${st.connectionId} area ${ringArea(r)} vs ${ringArea(o)} (${pose})`).toBeLessThanOrEqual(1e-4);
+                r.forEach((p, v) => {
+                  const q = r[(v + 1) % r.length]!;
+                  expect(Math.hypot(q[0] - p[0], q[1] - p[1]), `${st.connectionId} vertex ${v} too close to the next (${pose})`).toBeGreaterThanOrEqual(1e-3);
+                });
+              });
+            });
+          }
         }
       });
 

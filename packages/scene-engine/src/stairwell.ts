@@ -28,6 +28,17 @@ export const STAIRWELL_MARGIN = 0.05;
 export const STAIRWELL_SNAP = 0.02;
 /** Overlap with a wall body or a structure under this area (m²) is ignored. */
 export const STAIRWELL_OVERLAP_MIN_AREA = 1e-3;
+/**
+ * The opening is built in the stair's own frame (first flight along +x), where every tread, landing and filler edge is axis aligned, and
+ * all pieces are snapped to this grid (metres, 0.1 micrometre) before the union: after the rigid motion into the home frame the same
+ * edge differs by ~1e-14, and `polygon-clipping` turns such near-coincident edges into slivers, holes, spikes or a second ring. The grid is
+ * far below anything drawn (a millimetre) and far above the float noise of a home 100 m from the origin.
+ */
+export const STAIRWELL_GRID = 1e-7;
+/** Cleaning of the outline: a vertex whose two edges turn by less than this (radians, sine of the angle) lies on a straight line and is removed. */
+export const STAIRWELL_COLLINEAR_ANGLE = 1e-5;
+/** Cleaning of the outline: a vertex closer than this (metres, 1 mm) to the kept one before it is a repeat and is removed. */
+export const STAIRWELL_MIN_EDGE = 1e-3;
 
 export interface StairwellOptions {
   slab?: number;
@@ -163,16 +174,19 @@ export function stairwellOpening(layout: StairLayout, upperY: number, opts: Stai
       }
     }
   }
+  // The union, the well exclusion and the cleaning run in the stair's own frame; the cleaned rings are turned back at the end.
+  const frame = stairFrameAngle(layout);
+  const toLocal = (r: Ring): Ring => snapRingToGrid(rotateRing(r, -frame), STAIRWELL_GRID);
+  const local = pieces.map((p): Poly => p.map(toLocal));
   let merged: MP;
   try {
-    merged = pc.union(pieces[0]!, ...pieces.slice(1));
+    merged = pc.union(local[0]!, ...local.slice(1));
   } catch (e) {
-    // Rotated stairs: pieces that meet along shared edges can differ by ~1e-16 and break polygon-clipping; retry on a coarse grid.
+    // Last resort: the pieces on a coarser grid (an unusual stair whose edges are not exact even in its own frame).
     let retry: MP | null = null;
-    for (const q of [1e-7, 1e-6]) {
-      const snap = (r: Ring): Ring => r.map(([x, z]) => [Math.round(x / q) * q, Math.round(z / q) * q] as [number, number]);
+    for (const q of [1e-6, 1e-5]) {
       try {
-        const sp = pieces.map((p): Poly => p.map(snap));
+        const sp = local.map((p): Poly => p.map((r) => snapRingToGrid(r, q)));
         retry = pc.union(sp[0]!, ...sp.slice(1));
         break;
       } catch {
@@ -186,13 +200,12 @@ export function stairwellOpening(layout: StairLayout, upperY: number, opts: Stai
     merged = retry;
   }
   if (opts.exclude && opts.exclude.length > 0) {
-    // Rotated stairs leave the well's edges and the opening's edges equal only to ~1e-16; polygon-clipping can fail on such
-    // near-coincident edges, so both sides are snapped to a 0.1 micrometre grid first (then 1 micrometre as a retry).
-    const exclude = opts.exclude;
-    for (const q of [1e-7, 1e-6]) {
-      const snap = (r: Ring): Ring => r.map(([x, z]) => [Math.round(x / q) * q, Math.round(z / q) * q] as [number, number]);
+    // The well's edges and the opening's edges are equal only to ~1e-14 when the well is not exactly in the stair's frame; the well is
+    // snapped to the same grid, then to a coarser one as a retry.
+    const exclude = opts.exclude.map((r) => rotateRing(toRing(r), -frame));
+    for (const q of [STAIRWELL_GRID, 1e-6]) {
       try {
-        merged = pc.difference(merged.map((poly) => poly.map(snap)), ...exclude.map((r): Poly => [snap(toRing(r))]));
+        merged = pc.difference(merged.map((poly) => poly.map((r) => snapRingToGrid(r, q))), ...exclude.map((r): Poly => [snapRingToGrid(r, q)]));
         break;
       } catch (e) {
         if (q === 1e-6) stairwellWarn('well exclusion failed; the opening keeps the well', e);
@@ -201,8 +214,61 @@ export function stairwellOpening(layout: StairLayout, upperY: number, opts: Stai
   }
   // Holes of the union (rings after the first of each polygon) are dropped on purpose: none exist for STRAIGHT / L / U.
   return merged
-    .filter((p) => Math.abs(ringArea(openRing(p[0]!))) > 1e-6)
-    .map((p) => ensureCounterClockwise(openRing(p[0]!)));
+    .map((p) => cleanOpeningRing(openRing(p[0]!)))
+    .filter((r) => r.length >= 3 && Math.abs(ringArea(r)) > 1e-6)
+    .map((r) => ensureCounterClockwise(rotateRing(r, frame).map((p) => [p[0], p[1]] as Vec2)));
+}
+
+/** The direction (radians) of the stair's own x axis: the first flight's walking direction, the radial start angle, else 0. */
+function stairFrameAngle(layout: StairLayout): number {
+  const f = layout.flights[0];
+  if (f) return Math.atan2(f.dir[1], f.dir[0]);
+  return layout.radial?.startAngle ?? 0;
+}
+
+/** Rotation about the origin by `angle`; exactly the identity for 0 (cos 1, sin 0), so an axis-aligned stair is not perturbed. */
+function rotateRing<T extends readonly number[]>(r: readonly T[], angle: number): [number, number][] {
+  if (angle === 0) return r.map((p) => [p[0]!, p[1]!] as [number, number]);
+  const c = Math.cos(angle);
+  const s = Math.sin(angle);
+  return r.map((p) => [p[0]! * c - p[1]! * s, p[0]! * s + p[1]! * c] as [number, number]);
+}
+
+/** Snaps to the grid via a multiply / divide by the inverse, so grid values print as the nearest decimal (0.35, not 0.35000000000000003). */
+function snapRingToGrid(r: Ring, grid: number): Ring {
+  const k = Math.round(1 / grid);
+  return r.map(([x, z]) => [Math.round(x * k) / k + 0, Math.round(z * k) / k + 0] as [number, number]);
+}
+
+/**
+ * Removes from a ring, until nothing changes: a vertex within `STAIRWELL_MIN_EDGE` of the one kept before it (a repeat), a vertex whose
+ * two edges turn by less than `STAIRWELL_COLLINEAR_ANGLE` (it lies on a straight line: every tread edge on a straight side), and a spike
+ * (an edge that runs back over the one before it, zero width). Each removal moves the outline by at most 1 mm (the minimum edge) or by about 1e-5 of an edge length (the collinear test).
+ */
+export function cleanOpeningRing(ring: readonly Vec2[] | Ring): Ring {
+  const r: Ring = ring.map((p) => [p[0]!, p[1]!] as [number, number]);
+  for (let guard = 0; guard < 1000 && r.length >= 3; guard++) {
+    let changed = false;
+    for (let i = 0; i < r.length && r.length >= 3; i++) {
+      const p = r[i]!;
+      const a = r[(i + r.length - 1) % r.length]!;
+      const b = r[(i + 1) % r.length]!;
+      const lu = Math.hypot(p[0] - a[0], p[1] - a[1]);
+      const lv = Math.hypot(b[0] - p[0], b[1] - p[1]);
+      let drop = lu < STAIRWELL_MIN_EDGE;
+      if (!drop && lv >= STAIRWELL_MIN_EDGE) {
+        const cross = ((p[0] - a[0]) * (b[1] - p[1]) - (p[1] - a[1]) * (b[0] - p[0])) / (lu * lv);
+        drop = Math.abs(cross) < STAIRWELL_COLLINEAR_ANGLE; // straight on, or a spike that turns back
+      }
+      if (drop) {
+        r.splice(i, 1);
+        i--;
+        changed = true;
+      }
+    }
+    if (!changed) break;
+  }
+  return r;
 }
 
 // ---- room-frame helpers --------------------------------------------------------------------------------------------
