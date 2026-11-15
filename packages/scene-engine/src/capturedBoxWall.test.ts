@@ -35,32 +35,22 @@ describe('wallForCapturedBox', () => {
     expect(wallForCapturedBox([], [1, 1], 0)).toBeUndefined();
   });
 
-  it('matches the nearest-wall rule of buildPlacedItem (pose path) over a grid of points and yaws', () => {
-    // buildPlacedItem: candidates = walls.map(project clamped); chosen = reduce(nearer by > 1e-9, or tie within 1e-9 and smaller angle).
-    const reference = (point: Vec2, rotationY: number) => {
-      const candidates = walls.map((wall) => {
-        const along = Math.max(0, Math.min(wall.length, (point[0] - wall.start[0]) * wall.dir[0] + (point[1] - wall.start[1]) * wall.dir[1]));
-        const x = wall.start[0] + wall.dir[0] * along;
-        const z = wall.start[1] + wall.dir[1] * along;
-        const angle = Math.atan2(wall.inwardNormal[0], wall.inwardNormal[1]);
-        const angularDistance = Math.abs(Math.atan2(Math.sin(rotationY - angle), Math.cos(rotationY - angle)));
-        return { wall, along, distance: Math.hypot(point[0] - x, point[1] - z), angularDistance };
-      });
-      return candidates.reduce((best, next) => {
-        if (next.distance < best.distance - 1e-9) return next;
-        if (Math.abs(next.distance - best.distance) <= 1e-9 && next.angularDistance < best.angularDistance) return next;
-        return best;
-      });
-    };
+  // `apps/web` `buildPlacedItem` calls this function (M9-7b S1a-3); its behaviour is pinned there (buildPlacedItem.test.ts), so no copy of its old rule lives here.
+  it('is a pure function of its inputs: nearest wall by a straight distance, along clamped, a grid with no tie', () => {
+    let checked = 0;
     for (let x = -0.5; x <= 4.5; x += 0.25) {
       for (let z = -0.5; z <= 4.5; z += 0.25) {
-        for (const yaw of [0, Math.PI / 2, Math.PI, -Math.PI / 2, 0.3]) {
-          const got = wallForCapturedBox(walls, [x, z], yaw)!;
-          const want = reference([x, z], yaw);
-          expect([got.wall.index, got.along, got.distance]).toEqual([want.wall.index, want.along, want.distance]);
-        }
+        const ranked = walls.map((w) => {
+          const along = Math.max(0, Math.min(w.length, (x - w.start[0]) * w.dir[0] + (z - w.start[1]) * w.dir[1]));
+          return { index: w.index, along, d: Math.hypot(x - (w.start[0] + w.dir[0] * along), z - (w.start[1] + w.dir[1] * along)) };
+        }).sort((a, b) => a.d - b.d);
+        if (ranked[1]!.d - ranked[0]!.d < 1e-6) continue;
+        const got = wallForCapturedBox(walls, [x, z], 0.3)!;
+        expect([got.wall.index, got.along, got.distance]).toEqual([ranked[0]!.index, ranked[0]!.along, ranked[0]!.d]);
+        checked++;
       }
     }
+    expect(checked).toBeGreaterThan(100);
   });
 });
 

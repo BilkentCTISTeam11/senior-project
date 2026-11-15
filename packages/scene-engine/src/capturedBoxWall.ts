@@ -2,12 +2,10 @@ import type { Vec2 } from '@keyif/scene-schema';
 import type { WallSegment } from './polygon';
 
 /**
- * M9-7b: which polygon wall a captured WALL box belongs to. It is the nearest-wall rule of `buildPlacedItem` (apps/web, the pose path) with
- * the same tie-break: project the point onto each candidate wall (clamped to the wall), take the nearest, and on a tie within 1e-9 m prefer
- * the wall whose inward-normal yaw is closest to `rotationY`. The rule is the same; the input point differs: the hints pass the box's back
- * face (`capturedBoxBackPoint`), `buildPlacedItem` passes the pose centre. `buildPlacedItem` also filters its candidates by `wallHasRoomFor`
- * (columns and interior walls) and, for a box wider than its wall, centres it at L/2; neither is done here. It keeps its own copy until the web
- * slice (S1a-3) calls this one.
+ * M9-7b: which polygon wall a captured WALL box belongs to. The one rule of the matcher's hints (`detectedPlacementHints`) and of the editor's `buildPlacedItem`
+ * (S1a-3): project the point onto each candidate wall (clamped to the wall), take the nearest, and on a tie within 1e-9 m prefer the wall whose inward-normal yaw
+ * is closest to `rotationY`. Both pass the box's back face (`capturedBoxBackPoint`; the pose centre when the box has no depth). `buildPlacedItem` filters its
+ * candidates by `wallHasRoomFor` (columns and interior walls) first and, for a box wider than its wall, centres it at L/2; neither is done here.
  *
  * `along` is the clamped projection and `rawAlong` the unclamped one (a box beyond a wall end). `walls` is the candidate list.
  */

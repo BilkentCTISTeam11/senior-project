@@ -5276,7 +5276,22 @@
         "KITCHEN_RUN": "Kitchen cabinet: the scanned box stays as it is",
         "AUTO_SIZE": "Placed to match the size",
         "AUTO_SIZE_ambiguous": "Placed to match the size · other products of the same size exist",
-        "AUTO_SIZE_loose": "A product of nearly the same size was placed (difference: {{n}} cm)"
+        "AUTO_SIZE_loose": "A product of nearly the same size was placed (difference: {{n}} cm)",
+        "LOW_QUALITY": "Approximate: the box was seen incompletely · {{reason}}"
+      },
+      "lowReason": {
+        "FRAGMENT": "a fragment",
+        "CLAMPED_W": "size at its limit",
+        "CLAMPED_H": "size at its limit",
+        "CLAMPED_D": "size at its limit",
+        "NO_OPENING": "no window",
+        "INSIDE_ROOMPLAN": "inside another object",
+        "STRADDLES_LEVEL": "on a step edge",
+        "LIFTED_TO_LEVEL": "on a raised area",
+        "PAST_WALL_END": "runs past the wall",
+        "LOW_SCORE": "seen only briefly",
+        "FEW_OBS": "seen only briefly",
+        "DUPLICATE": "a second box"
       },
       "failed": "The scanned objects could not be matched. The boxes stay as they are.",
       "refresh": "Refresh",

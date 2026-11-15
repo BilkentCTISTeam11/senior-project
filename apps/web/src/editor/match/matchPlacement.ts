@@ -50,13 +50,19 @@ export type MatchedItemResult =
  * replace flow (`buildPlacedItem`: wall snap, structures, lowest ceiling). The origin is always `'MATCH'`.
  * `at` overrides the centre (a merged curtain run is placed at the run's centre, `entry.place`). `rotationY` replaces the scan's yaw (the resolved front
  * yaw of M9-7a; it feeds the clamp, the level resolution and the item).
+ *
+ * M9-7b S1a-3: `level` is the worker's `entry.level` for a DETECTOR box: the normaliser saves y = 0 for every floor box, so `object.position.y` is not an
+ * observation. When given (and the box is an uncorrected DETECTOR box), the level it names is the observed one at BOTH comparison sites: `observedBaseY` and
+ * `previous` of `resolveFloorPlacement`, and the `LEVEL_MISMATCH` test against `level.y`. The order is: the yaw is resolved on the raw box (the caller), the
+ * footprint is clamped with that turned footprint, then the level is resolved for the footprint that will really stand there; a footprint that crosses the
+ * level's edge (a product larger than the box, or placed direct where the box was read sideways) is slid by at most 5 cm or refused, never lifted or buried.
  */
 export function buildMatchedItem(
   room: RoomDocument,
   scene: SceneDocument,
   product: EditorProduct,
   object: CapturedObject,
-  options: { at?: { x: number; z: number }; index?: LevelIndex; rotationY?: number } = {},
+  options: { at?: { x: number; z: number }; index?: LevelIndex; rotationY?: number; level?: { levelId: string | null; y: number } } = {},
 ): MatchedItemResult {
   const anchor = effectiveAnchor(object);
   // M9-7a: `options.rotationY` is the resolved front yaw (`resolveMatchYaw`); without it the item takes the scan's yaw as before (a merged curtain run).
@@ -64,7 +70,8 @@ export function buildMatchedItem(
   const x = options.at?.x ?? object.position.x;
   const z = options.at?.z ?? object.position.z;
   if (anchor !== 'FLOOR') {
-    const built = buildPlacedItem(room, scene, { ...product, anchorType: anchor }, { position: { x, y: object.position.y, z }, rotationY });
+    // `depth`: the scanned box's own depth (a wall box touches its wall with its back face, so the wall is chosen from there).
+    const built = buildPlacedItem(room, scene, { ...product, anchorType: anchor }, { position: { x, y: object.position.y, z }, rotationY, depth: object.depth });
     return { ok: true, item: { ...built, origin: 'MATCH' } };
   }
   const size = geometricSize(product);
@@ -72,11 +79,14 @@ export function buildMatchedItem(
   const obstacles = rug ? [] : (room.structures ?? []).map((s) => structureCorners(s));
   const clamped = clampFootprintClear({ cx: x, cz: z, width: size.width, depth: size.depth, rotationY }, room.floorPolygon, { obstacles });
   const index = options.index ?? createLevelIndex(room);
-  const previous = observedLevel(index, object.position.y);
+  // M9-7b: the level the worker named for an uncorrected detector box replaces the box's saved y = 0 (an observation it never was) at both sites below.
+  const named = options.level !== undefined && object.source === 'DETECTOR' && !object.userCorrected ? options.level : undefined;
+  const observedY = named ? named.y : object.position.y;
+  const previous = named ? { levelId: named.levelId } : observedLevel(index, object.position.y);
   const placed = resolveFloorPlacement({
     room,
     footprint: { cx: clamped.cx, cz: clamped.cz, width: size.width, depth: size.depth, rotationY },
-    observedBaseY: object.position.y,
+    observedBaseY: observedY,
     ...(previous ? { previous } : {}),
     slideBudget: MATCH_SLIDE_BUDGET,
     attract: false,
@@ -84,7 +94,7 @@ export function buildMatchedItem(
     ...(rug ? { ignoreStructures: true } : {}),
   });
   if (placed.reason === 'BLOCKED_STRADDLE' || placed.reason === 'BLOCKED_WALL' || placed.reason === 'BLOCKED_COLUMN') return { ok: false, reason: placed.reason };
-  if (index.levels.length > 0 && Math.abs(placed.y - object.position.y) > MATCH_LEVEL_TOLERANCE) return { ok: false, reason: 'LEVEL_MISMATCH' };
+  if (index.levels.length > 0 && Math.abs(placed.y - observedY) > MATCH_LEVEL_TOLERANCE) return { ok: false, reason: 'LEVEL_MISMATCH' };
   return {
     ok: true,
     item: {

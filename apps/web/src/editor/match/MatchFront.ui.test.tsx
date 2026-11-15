@@ -98,6 +98,20 @@ describe('M9-7a: the size a row shows is the product as it will be placed', () =
   });
 });
 
+// M9-7b S1a-3: a LOW-quality row is the "Yaklaşık" card with the reason in words; a box with no measured axis is not told "Sığmayabilir".
+describe('LOW-quality rows', () => {
+  it('shows the Yaklaşık chip and the reason; a fully unmeasured box says nothing about fit', () => {
+    const box = obj('a', 'climate.air_conditioner', 3, 0.1, { anchor: 'WALL', width: 0.5, depth: 0.25, height: 0.2 });
+    const ac = product('ac1', { name: 'Klima 1', categorySlug: 'klima', anchorType: 'WALL', allowedAnchors: ['WALL'], width: 0.9, depth: 0.25, height: 0.3 });
+    boot([box], [entry('a', { approximate: true, reasonCode: 'LOW_QUALITY', reasonTr: 'Yaklaşık: kutu eksik görüldü · ölçü sınırda', lowReason: 'CLAMPED_W', axisMask: [false, false, false], candidates: [{ productId: 'ac1', score: 0.6, sizeDeltaCm: { w: 40, d: 0, h: 10 }, fits: false }] })], [ac]);
+    const text = rowOf('a')!.textContent!;
+    expect(text).toContain('Yaklaşık: kutu eksik görüldü · ölçü sınırda');
+    expect(rowOf('a')!.querySelector('[data-testid="match-candidate"]')!.textContent).toContain('Yaklaşık');
+    expect(text).not.toContain('Sığmayabilir');
+    expect(text).not.toContain('cm büyük'); // nothing was measured, so no difference is claimed
+  });
+});
+
 // Review C3 (LOW): "Ölçüye göre yerleştirildi" is for a row the automatic apply placed.
 describe('C3: an AUTO row that was placed by a tap is not described as placed by itself', () => {
   const fridgeBox = obj('f', 'appliances.refrigerator', 3, 0.35, { width: 0.6, depth: 0.7, height: 1.8, source: 'ROOMPLAN' });

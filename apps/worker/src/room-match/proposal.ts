@@ -69,6 +69,8 @@ export interface ProposalEntry {
    * Absent: every axis was measured (RoomPlan and manual boxes, a corrected box).
    */
   axisMask?: [boolean, boolean, boolean];
+  /** M9-7b: on a LOW-quality entry (`reasonCode: 'LOW_QUALITY'`), the first hint reason: the editor words it in the user's language (`reasonTr` stays the Turkish line). */
+  lowReason?: DetectedReason;
   /** Why the box stays or why the tier is what it is (machine-readable). */
   reasonCode: string;
   reasonTr: string;
@@ -189,6 +191,7 @@ export function buildProposal(input: ProposalInput): MatchProposal {
       };
       if (approximate) entry.approximate = true;
       if (o.axisMask?.some((measured) => !measured)) entry.axisMask = [...o.axisMask];
+      if (reason.code === 'LOW_QUALITY' && g.low?.[0]) entry.lowReason = g.low[0];
       if (generic) entry.generic = generic;
       if (runLeader) entry.mergedInto = runLeader;
       if (place) entry.place = place;

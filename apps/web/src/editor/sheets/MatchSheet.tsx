@@ -312,6 +312,8 @@ function MatchRowView({ row, label, note, readOnly, yawContexts, onNotes }: { ro
     return applyFrontVeto(picks, { room, scene, products, ...(yawContexts ? { yawContexts } : {}) }).length < picks.length;
   }, [entry.tier, row.entries, room, scene, products, yawContexts]);
   const autoPlaced = entry.tier === 'AUTO' && (auto ? row.itemIds.some((id) => auto.itemIds.includes(id)) : !frontVetoed);
+  // A box with no measured axis says nothing about its size: "Sığmayabilir" would be a claim (the LOW row shows the "Yaklaşık" card instead).
+  const allMasked = entry.axisMask?.every((measured) => !measured) === true;
   const top = entry.candidates[0];
   const reason = reasonText(t, top ? { ...entry, candidates: [{ sizeDeltaCm: placedOf(top).sizeDeltaCm }] } : entry);
   // An AUTO entry that was not placed (the design was not fresh, or it is approximate) must not say it was placed by itself.
@@ -415,7 +417,7 @@ function MatchRowView({ row, label, note, readOnly, yawContexts, onNotes }: { ro
                   <span className="block text-xs text-ink-700">
                     {t('editor.match.size', { w: cm(p.width), d: cm(p.depth), h: cm(p.height) })}
                     {Math.abs(big) >= 2 ? ` · ${t(big > 0 ? 'editor.match.bigger' : 'editor.match.smaller', { n: Math.round(Math.abs(big)) })}` : ''}
-                    {!placed.fits ? ` · ${t('editor.match.mayNotFit')}` : ''}
+                    {!placed.fits && !allMasked ? ` · ${t('editor.match.mayNotFit')}` : ''}
                   </span>
                   {entry.approximate && <span className="mt-0.5 inline-block rounded-full bg-ink-100 px-2 py-0.5 text-xs text-ink-700">{t('editor.match.chip.approximate')}</span>}
                 </span>

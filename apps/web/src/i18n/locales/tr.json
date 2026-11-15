@@ -5269,7 +5269,22 @@
         "KITCHEN_RUN": "Mutfak dolabı: taranan kutu olduğu gibi duruyor",
         "AUTO_SIZE": "Ölçüye göre yerleştirildi",
         "AUTO_SIZE_ambiguous": "Ölçüye göre yerleştirildi · aynı ölçüde başka ürünler de var",
-        "AUTO_SIZE_loose": "Ölçüsü yakın bir ürün yerleştirildi (fark: {{n}} cm)"
+        "AUTO_SIZE_loose": "Ölçüsü yakın bir ürün yerleştirildi (fark: {{n}} cm)",
+        "LOW_QUALITY": "Yaklaşık: kutu eksik görüldü · {{reason}}"
+      },
+      "lowReason": {
+        "FRAGMENT": "parça",
+        "CLAMPED_W": "ölçü sınırda",
+        "CLAMPED_H": "ölçü sınırda",
+        "CLAMPED_D": "ölçü sınırda",
+        "NO_OPENING": "pencere yok",
+        "INSIDE_ROOMPLAN": "başka eşyanın içinde",
+        "STRADDLES_LEVEL": "seki kenarında",
+        "LIFTED_TO_LEVEL": "sekide",
+        "PAST_WALL_END": "duvardan taşıyor",
+        "LOW_SCORE": "az görüldü",
+        "FEW_OBS": "az görüldü",
+        "DUPLICATE": "ikinci kutu"
       },
       "failed": "Taranan eşyalar eşleştirilemedi. Kutular olduğu gibi duruyor.",
       "refresh": "Yenile",

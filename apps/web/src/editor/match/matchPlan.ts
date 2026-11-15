@@ -211,10 +211,14 @@ export function planMatchApply(ctx: MatchApplyContext, picks: readonly MatchPick
     // curtain run (`entry.place`) is a wall item: the wall decides its yaw, as before.
     const yaw = entry.place ? undefined : yawFor(yawContexts, object.id, entry, product);
     const rotationY = yaw === undefined ? undefined : normaliseAngle(yaw + (ctx.keepTurn?.get(object.id) ?? 0));
+    // M9-7b: the level the matcher found a detector box standing on (its saved y is a structural 0). Never applied to a box the user moved (a row tap may place
+    // over one): the correction is for what the scan saw, not for what the user relocated.
+    const level = entry.level && !edit?.move ? entry.level : undefined;
     const built = buildMatchedItem(room, scene, product, object, {
       index,
       ...(rotationY !== undefined ? { rotationY } : {}),
       ...(entry.place ? { at: { x: entry.place.x, z: entry.place.z } } : {}),
+      ...(level ? { level } : {}),
     });
     if (!built.ok) { skip(object.id, built.reason); continue; }
     const item = { id: ctx.newId(), ...built.item };
@@ -229,6 +233,13 @@ export function planMatchApply(ctx: MatchApplyContext, picks: readonly MatchPick
       // The schema allows one replacing item per scan only (`index.ts:851`): the other boxes of the run are hidden, not replaced.
       scene = withCapturedEdit(scene, memberId, { hidden: true });
       done.add(memberId);
+    }
+    // M9-7b (R5): the second boxes of the same item go with it. Only a twin that is still in the room, visible and untouched by the user (no move, colour, hiding or
+    // replacement of its own) is hidden; it comes back with the kept box on every revert, and an undo restores the whole commit.
+    for (const twinId of entry.absorbs ?? []) {
+      const twin = roomObjects.get(twinId);
+      if (!twin?.visible || twinId === object.id || done.has(twinId) || capturedEditFor(scene, twinId)) continue;
+      scene = withCapturedEdit(scene, twinId, { hidden: true });
     }
   }
   return { scene, placed, skipped };
@@ -382,7 +393,7 @@ export function planMatchRevert(
   const entries = new Map((ctx.proposal?.entries ?? []).map((e) => [e.capturedId, e]));
   for (const id of removed) {
     const leader = capturedOf.get(id);
-    for (const memberId of (leader && entries.get(leader)?.place?.members) || []) {
+    for (const memberId of [...((leader && entries.get(leader)?.place?.members) || []), ...((leader && entries.get(leader)?.absorbs) || [])]) {
       if (memberId !== leader && capturedEditFor(next, memberId)?.hidden) next = withCapturedEdit(next, memberId, { hidden: undefined });
     }
   }

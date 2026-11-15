@@ -78,6 +78,12 @@ describe('rule 1: a floor box on a raised level', () => {
     }
   });
 
+  it('a LOW entry names its first reason by code (the editor words it in the user\'s language); an OK entry has none', async () => {
+    const { p } = await run(room, bitki);
+    expect(entry(p, 'on')).toMatchObject({ reasonCode: 'LOW_QUALITY', lowReason: 'LIFTED_TO_LEVEL' });
+    expect(entry(p, 'off')).not.toHaveProperty('lowReason');
+  });
+
   it('the run counts say how many boxes are LOW', async () => {
     const { res } = await run(room, bitki);
     expect(res.counts).toMatchObject({ lowQuality: 1, hinted: 2, lowQualityShare: 0.5, levelEntries: 1, approximate: 1 });
