@@ -1,5 +1,5 @@
 import { Trash2 } from 'lucide-react';
-import { useId, useRef, useState } from 'react';
+import { lazy, Suspense, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 import { Alert } from '../components/ui/Alert';
@@ -8,6 +8,7 @@ import { Card } from '../components/ui/Card';
 import { Field, Select } from '../components/ui/Field';
 import { PageHeader } from '../components/ui/PageHeader';
 import { toErrorText } from '../lib/errorText';
+import { BuildingLayout } from './BuildingLayout';
 import { BuildingPlan } from './BuildingPlan';
 import { splitValidation } from './fieldErrors';
 import { NorthPreview } from './NorthArrow';
@@ -16,6 +17,9 @@ import { BUILDING_KINDS, isBuildingChanged, useDeleteBuilding, usePatchBuilding,
 import { LevelsEditor } from './LevelsEditor';
 import { SchedulePanel } from './SchedulePanel';
 import { UnitsPanel } from './UnitsPanel';
+
+/** R3-6: three.js stays out of this chunk; the 3D view loads when its tab is first opened. */
+const BuildingView3D = lazy(() => import('./BuildingView3D'));
 
 /** API property path -> form field, for the per-field message of a 400. */
 const HEADER_FIELDS = { name: 'name', blockName: 'blockName', kind: 'kind', northAngle: 'northAngle' };
@@ -137,22 +141,35 @@ function Header({ id, detail }: { id: string; detail: BuildingDetail }) {
 function ViewTabs({ id, detail }: { id: string; detail: BuildingDetail }) {
   const { t } = useTranslation();
   const tab = 'rounded-t-lg border-b-2 px-4 py-2 text-sm';
+  const [view, setView] = useState<'plan' | '3d' | 'layout'>('plan'); // R3-6 (3D) and R3-7 (layout)
+  const [layoutVisited, setLayoutVisited] = useState(false); // R3-7: once opened, the layout stays mounted (hidden) so an unsaved draft survives a tab switch
+  const on = (v: string) => (view === v ? 'border-emerald-600 font-semibold text-ink-950' : 'border-transparent text-ink-700 hover:text-ink-950');
   return (
     <div className="space-y-3">
       <div role="tablist" aria-label={t('buildings.tabs.label')} className="flex gap-1 border-b border-ink-200">
-        <button type="button" role="tab" id="building-tab-plan" aria-selected aria-controls="building-panel-plan" className={`${tab} border-emerald-600 font-semibold text-ink-950`}>
+        <button type="button" role="tab" id="building-tab-plan" aria-selected={view === 'plan'} aria-controls="building-panel-plan" onClick={() => setView('plan')} className={`${tab} ${on('plan')}`}>
           {t('buildings.tabs.plan')}
         </button>
-        <button type="button" role="tab" id="building-tab-3d" aria-selected={false} disabled className={`${tab} border-transparent text-ink-300 disabled:cursor-not-allowed`}>
+        <button type="button" role="tab" id="building-tab-3d" aria-selected={view === '3d'} aria-controls="building-panel-3d" onClick={() => setView('3d')} className={`${tab} ${on('3d')}`}>
           {t('buildings.tabs.view3d')}
         </button>
-        <button type="button" role="tab" id="building-tab-layout" aria-selected={false} disabled className={`${tab} border-transparent text-ink-300 disabled:cursor-not-allowed`}>
+        <button type="button" role="tab" id="building-tab-layout" aria-selected={view === 'layout'} aria-controls="building-panel-layout" onClick={() => { setLayoutVisited(true); setView('layout'); }} className={`${tab} ${on('layout')}`}>
           {t('buildings.tabs.layout')}
         </button>
       </div>
-      <div role="tabpanel" id="building-panel-plan" aria-labelledby="building-tab-plan">
-        <BuildingPlan buildingId={id} levels={detail.levels} units={detail.units} northAngle={detail.building.northAngle} />
-      </div>
+      {view === 'plan' && (
+        <div role="tabpanel" id="building-panel-plan" aria-labelledby="building-tab-plan">
+          <BuildingPlan buildingId={id} levels={detail.levels} units={detail.units} northAngle={detail.building.northAngle} />
+        </div>
+      )}
+      {view === '3d' && (
+        <div role="tabpanel" id="building-panel-3d" aria-labelledby="building-tab-3d">
+          <Suspense fallback={<p className="text-ink-500">{t('common.loading')}</p>}>
+            <BuildingView3D buildingId={id} levels={detail.levels} northAngle={detail.building.northAngle} />
+          </Suspense>
+        </div>
+      )}
+      {layoutVisited && <BuildingLayout buildingId={id} levels={detail.levels} units={detail.units} northAngle={detail.building.northAngle} active={view === 'layout'} />}
     </div>
   );
 }

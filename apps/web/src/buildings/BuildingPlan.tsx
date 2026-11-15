@@ -10,7 +10,7 @@ import { NorthArrow } from './NorthArrow';
 import { northToDegrees } from './northAngle';
 
 const PAD = 1;
-const ringPath = (ring: readonly (readonly [number, number])[]) => `M${ring.map(([x, z]) => `${x.toFixed(3)} ${z.toFixed(3)}`).join('L')}Z`;
+export const ringPath = (ring: readonly (readonly [number, number])[]) => `M${ring.map(([x, z]) => `${x.toFixed(3)} ${z.toFixed(3)}`).join('L')}Z`;
 
 /** Read-only plan of one building level: each placed unit's footprint (home frame -> building frame) fitted to the view. */
 export function BuildingPlan({ buildingId, levels, units, northAngle }: { buildingId: string; levels: BuildingLevel[]; units: BuildingUnit[]; northAngle: number | null }) {

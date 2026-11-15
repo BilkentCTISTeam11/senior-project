@@ -10,12 +10,13 @@ import { toErrorText } from '../lib/errorText';
 import { useHome, useHomes } from '../rooms/homes.api';
 import {
   BB_NO_MAX_LENGTH, MAX_DEED_AREA, UNIT_KINDS, UNIT_NO_MAX_LENGTH, isBuildingChanged, useAddUnit, usePatchUnit, useRemoveUnit,
-  type BuildingLevel, type BuildingUnit, type UnitKind,
+  type BuildingDetailUnit, type BuildingLevel, type UnitKind,
 } from './buildings.api';
 import { splitValidation } from './fieldErrors';
 import { degToRad, radToDeg } from './footprint';
 import { parseNumber } from './parseNumber';
 import { defaultUnitRotation } from './unitPlacement';
+import { summaryText, UnitWarnings } from './UnitWarnings';
 
 const round = (n: number, digits: number) => String(Math.round(n * 10 ** digits) / 10 ** digits);
 
@@ -26,10 +27,12 @@ const UNIT_FIELDS = { unitNo: 'unitNo', bbNo: 'bbNo', deedGrossArea: 'deedGrossA
  * One unit's plain form: kind, unit no, BB no, title-deed gross area (the user's own declaration, display only), `by`, placement
  * (degrees in the UI, radians on the wire; a NEW placement starts at `-homeViewAngle(home)`) and a per-home-level mapping (replace-all).
  */
-function UnitForm({ buildingId, unit, levels, onDone, onSaved, onError }: {
+function UnitForm({ buildingId, unit, levels, allUnits, onDone, onSaved, onError }: {
   buildingId: string;
-  unit: BuildingUnit;
+  unit: BuildingDetailUnit;
   levels: BuildingLevel[];
+  /** Every unit of the building: the warnings name the other unit of an overlap. */
+  allUnits: BuildingDetailUnit[];
   /** Cancel. */
   onDone: () => void;
   /** The save went through. */
@@ -112,6 +115,8 @@ function UnitForm({ buildingId, unit, levels, onDone, onSaved, onError }: {
   return (
     <form className="space-y-3 rounded-xl border border-ink-200 bg-white p-3" data-testid="unit-form" onSubmit={(e) => { e.preventDefault(); save(); }}>
       <h3 className="text-sm font-semibold">{t('buildings.units.edit', { name: unit.name })}</h3>
+      {unit.roomSummary && <p className="text-sm text-ink-700" data-testid="unit-summary">{summaryText(t, unit.roomSummary)}</p>}
+      <UnitWarnings warnings={unit.warnings} levels={levels} units={allUnits} />
       <div className="grid gap-2 sm:grid-cols-3">
         <Select label={t('buildings.units.kind')} value={kind} onChange={(e) => setKind(e.target.value as UnitKind)}>
           {UNIT_KINDS.map((k) => <option key={k} value={k}>{t(`buildings.unitKind.${k}`)}</option>)}
@@ -169,12 +174,12 @@ function UnitForm({ buildingId, unit, levels, onDone, onSaved, onError }: {
   );
 }
 
-const levelSummary = (unit: BuildingUnit, levels: BuildingLevel[]): string => {
+const levelSummary = (unit: BuildingDetailUnit, levels: BuildingLevel[]): string => {
   const ids = new Set(unit.mappings.map((m) => m.buildingLevelId));
   return levels.filter((l) => ids.has(l.id)).sort((a, b) => a.sortOrder - b.sortOrder).map((l) => l.name).join(', ');
 };
 
-export function UnitsPanel({ buildingId, levels, units }: { buildingId: string; levels: BuildingLevel[]; units: BuildingUnit[] }) {
+export function UnitsPanel({ buildingId, levels, units }: { buildingId: string; levels: BuildingLevel[]; units: BuildingDetailUnit[] }) {
   const { t } = useTranslation();
   const homes = useHomes();
   const add = useAddUnit(buildingId);
@@ -228,6 +233,7 @@ export function UnitsPanel({ buildingId, levels, units }: { buildingId: string; 
                 <th scope="col" className="py-1 pr-3">{t('buildings.units.kind')}</th>
                 <th scope="col" className="py-1 pr-3">{t('buildings.units.levels')}</th>
                 <th scope="col" className="py-1 pr-3">{t('buildings.units.state')}</th>
+                <th scope="col" className="py-1 pr-3">{t('buildings.warnings.column')}</th>
                 <th scope="col" className="py-1"><span className="sr-only">{t('buildings.units.actions')}</span></th>
               </tr>
             </thead>
@@ -236,11 +242,15 @@ export function UnitsPanel({ buildingId, levels, units }: { buildingId: string; 
                 <tr key={u.homeId} className="border-t border-ink-200 align-top" data-testid={`unit-${u.homeId}`}>
                   <td className="py-2 pr-3">{u.unitNo ?? '—'}</td>
                   <td className="py-2 pr-3">{u.removed ? <span className="text-ink-500">{t('buildings.units.removedName')}</span> : <Link className="underline" to={`/homes/${u.homeId}`}>{u.name}</Link>}</td>
-                  <td className="py-2 pr-3">{t(`buildings.unitKind.${u.kind}`)}</td>
+                  <td className="py-2 pr-3">
+                    {t(`buildings.unitKind.${u.kind}`)}
+                    {u.roomSummary && <span className="block text-xs text-ink-500" data-testid={`unit-summary-${u.homeId}`}>{summaryText(t, u.roomSummary)}</span>}
+                  </td>
                   <td className="py-2 pr-3">{levelSummary(u, levels) || '—'}</td>
                   <td className="py-2 pr-3">
                     {u.removed ? t('buildings.units.removed') : u.placement ? t('buildings.units.placed') : t('buildings.units.notPlaced')}
                   </td>
+                  <td className="py-2 pr-3">{!u.removed && <UnitWarnings warnings={u.warnings} levels={levels} units={units} />}</td>
                   <td className="space-x-1 whitespace-nowrap py-2">
                     {confirmRemove === u.homeId ? (
                       <div className="max-w-64 space-y-2 whitespace-normal text-sm text-danger-600" data-testid={`unit-confirm-${u.homeId}`}>
@@ -267,7 +277,7 @@ export function UnitsPanel({ buildingId, levels, units }: { buildingId: string; 
         </div>
       )}
       {units.filter((u) => u.homeId === editing).map((u) => (
-        <UnitForm key={`${u.homeId}:${u.updatedAt}`} buildingId={buildingId} unit={u} levels={levels} onDone={() => setEditing(null)} onSaved={() => { setEditing(null); ok(); }} onError={fail} />
+        <UnitForm key={`${u.homeId}:${u.updatedAt}`} buildingId={buildingId} unit={u} levels={levels} allUnits={units} onDone={() => setEditing(null)} onSaved={() => { setEditing(null); ok(); }} onError={fail} />
       ))}
       <form
         className="flex flex-wrap items-end gap-2"

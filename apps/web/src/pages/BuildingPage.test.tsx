@@ -587,7 +587,7 @@ it('a stale error goes away after a later success (add-home refusal, then a unit
   done();
 });
 
-it('view tabs: Plan is selected and holds the plan; 3D and Arrange are disabled placeholders for the next slices', async () => {
+it('view tabs: Plan is selected and holds the plan; 3D (R3-6, tests in BuildingView3D.test.tsx) and Arrange (R3-7, tests in BuildingLayout.test.tsx) are enabled', async () => {
   const { element, done } = await mount(routes, '/buildings/b1');
   await settle();
   await settle();
@@ -596,7 +596,7 @@ it('view tabs: Plan is selected and holds the plan; 3D and Arrange are disabled 
   const tabs = [...list.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
   expect(tabs.map((b) => b.textContent)).toEqual(['Plan', '3D', 'Arrange']);
   expect(tabs.map((b) => b.getAttribute('aria-selected'))).toEqual(['true', 'false', 'false']);
-  expect(tabs.map((b) => b.disabled)).toEqual([false, true, true]);
+  expect(tabs.map((b) => b.disabled)).toEqual([false, false, false]); // R3-7: the Arrange tab is enabled now (it was a disabled placeholder)
   const panel = element.querySelector('[role="tabpanel"]')!;
   expect(panel.getAttribute('aria-labelledby')).toBe(tabs[0]!.id);
   expect(tabs[0]!.getAttribute('aria-controls')).toBe(panel.id);

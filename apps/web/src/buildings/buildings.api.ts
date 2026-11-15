@@ -58,6 +58,18 @@ export interface BuildingUnit {
   /** Send as `baseUpdatedAt` of PATCH. */
   updatedAt: string;
 }
+/* `UnitWarning` (R3-3: a placement or height warning, never blocking) is declared with the massing types below. */
+/** The "3+1" hint (R3-4): an estimate from the scanned room types, always shown as "3+1 (tahmini)", never in a deed field. */
+export interface RoomSummary {
+  rooms: number;
+  salons: number;
+  label: string;
+}
+/** A unit of `GET /buildings/:id`: the plain unit plus its warnings and room summary (the unit writes answer without them). */
+export interface BuildingDetailUnit extends BuildingUnit {
+  warnings: UnitWarning[];
+  roomSummary: RoomSummary | null;
+}
 export interface ScheduleRow {
   homeId: string;
   blockName: string | null;
@@ -73,6 +85,8 @@ export interface ScheduleRow {
   deedGrossArea: number | null;
   roomCount: number;
   unplacedRooms: number;
+  /** The "3+1" hint; null = none. */
+  roomSummary: RoomSummary | null;
   removed: boolean;
   notes: string[];
 }
@@ -96,7 +110,7 @@ export interface Schedule {
 export interface BuildingDetail {
   building: Building;
   levels: BuildingLevel[];
-  units: BuildingUnit[];
+  units: BuildingDetailUnit[];
   schedule: Schedule;
 }
 export interface FootprintUnit {
@@ -110,6 +124,65 @@ export interface FootprintUnit {
 export interface Footprints {
   levelId: string;
   units: FootprintUnit[];
+}
+
+/**
+ * P3-8a Rev 3 R3-6: `GET /buildings/:id/massing` (shapes follow `MassingResponse` in packages/api-client). Outlines stay in each unit's
+ * HOME frame (`placement` maps them into the building frame). `floorY` and `topY` are BUILDING-frame heights that ALREADY include `by`:
+ * `massingToEngine` (buildingScene.ts) is the one place that turns them into the engine's home-frame floor and ceiling.
+ */
+export type UnitWarningCode = 'ELEVATION_MISMATCH' | 'CLEAR_HEIGHT' | 'UNMAPPED_LEVEL' | 'OVERLAP';
+export interface UnitWarning {
+  code: UnitWarningCode;
+  levelId?: string;
+  homeLevelId?: string;
+  value?: number;
+  limit?: number;
+  otherHomeId?: string;
+}
+export interface MassingLevelRow {
+  id: string;
+  elevation: number;
+  kind: BuildingLevelKind;
+  sortOrder: number;
+}
+export interface MassingUnitLevel {
+  /** The BUILDING level. */
+  levelId: string;
+  /** Multi-polygon in the unit's home frame: polygons of rings (outer first, holes after). */
+  outline: number[][][][];
+  /** BUILDING frame, includes `by`. */
+  floorY: number;
+  /** BUILDING frame, includes `by`: `floorY` + the level's largest ceiling height. */
+  topY: number;
+}
+export interface MassingUnitRow {
+  homeId: string;
+  kind: UnitKind;
+  unitNo: string | null;
+  name: string;
+  placement: UnitPlacement;
+  by: number;
+  levels: MassingUnitLevel[];
+  warnings: UnitWarning[];
+}
+export interface MassingBody {
+  levels: MassingLevelRow[];
+  units: MassingUnitRow[];
+}
+
+/** One unit of `PATCH /buildings/:id/placements`: the unit's own `updatedAt` as base, the whole triple or null (not placed). */
+export interface PlacementItem {
+  homeId: string;
+  baseUpdatedAt: string;
+  placement: UnitPlacement | null;
+  by?: number;
+}
+export interface PlacementsBody {
+  units: PlacementItem[];
+}
+export interface PlacementsResult {
+  units: BuildingUnit[];
 }
 
 export interface CreateBuildingBody {
@@ -161,6 +234,19 @@ export const useFootprints = (id: string | undefined, levelId: string | undefine
     enabled: Boolean(id) && Boolean(levelId),
   });
 
+/** Under `['buildings', id]`, so `invalidateBuilding` refetches it after every write. */
+export const massingKey = (id: string) => ['buildings', id, 'massing'] as const;
+
+/**
+ * The massing of the whole building (R3-6). `api()` is a plain `fetch` with the default cache mode; the response carries
+ * `ETag` + `Cache-Control: private, no-cache`, so the browser's HTTP cache revalidates with `If-None-Match` on its own and hands a
+ * 304 back to `fetch` as the cached 200: `api()` never sees a 304 (and must not set the header itself, or `fetch` would return the raw
+ * 304 and `api()` would throw). An unchanged body then keeps the same `data` reference (TanStack structural sharing), which is what
+ * the 3D view's geometry memo keys on.
+ */
+export const useBuildingMassing = (id: string | undefined) =>
+  useQuery({ queryKey: massingKey(id ?? ''), queryFn: () => api<MassingBody>(`${base(id ?? '')}/massing`), enabled: Boolean(id) });
+
 /** Every write refetches the detail (levels, units, schedule), the list counts and the footprints. */
 export const invalidateBuilding = (queryClient: QueryClient, id?: string) =>
   Promise.all([
@@ -172,6 +258,17 @@ export const invalidateBuilding = (queryClient: QueryClient, id?: string) =>
 export const BB_NO_MAX_LENGTH = 30;
 export const UNIT_NO_MAX_LENGTH = 20;
 export const MAX_DEED_AREA = 1_000_000;
+
+/** The home ids a 409 UNIT_CHANGED or a 404 of the batch names (`details.homeIds`, else `details.homeId`); null for any other error. */
+export function batchUnitIds(error: unknown): { code: 'UNIT_CHANGED' | 'NOT_FOUND'; homeIds: string[] } | null {
+  if (!isApiError(error)) return null;
+  const code = error.code === 'UNIT_CHANGED' ? 'UNIT_CHANGED' : error.code === 'NOT_FOUND' && error.statusCode === 404 ? 'NOT_FOUND' : null;
+  if (!code) return null;
+  const details = (typeof error.details === 'object' && error.details !== null ? error.details : {}) as { homeIds?: unknown; homeId?: unknown };
+  const ids = Array.isArray(details.homeIds) ? details.homeIds : typeof details.homeId === 'string' ? [details.homeId] : [];
+  const homeIds = ids.filter((x): x is string => typeof x === 'string');
+  return homeIds.length > 0 ? { code, homeIds } : null;
+}
 
 export const isBuildingChanged = (error: unknown): boolean => isApiError(error) && (error.code === 'BUILDING_CHANGED' || error.code === 'UNIT_CHANGED');
 
@@ -196,6 +293,8 @@ export const addUnit = (id: string, body: UnitBody & { homeId: string }) => api<
 export const updateUnit = (id: string, homeId: string, body: UnitBody & { baseUpdatedAt: string }) =>
   api<BuildingUnit>(`${base(id)}/units/${homeId}`, { method: 'PATCH', body });
 export const removeUnit = (id: string, homeId: string) => api<void>(`${base(id)}/units/${homeId}`, { method: 'DELETE' });
+/** R3-3: several units' placements in one transaction (`PATCH /buildings/:id/placements`); one stale or unknown unit refuses the whole batch. */
+export const savePlacements = (id: string, body: PlacementsBody) => api<PlacementsResult>(`${base(id)}/placements`, { method: 'PATCH', body });
 /** Saves the schedule as the API's CSV (UTF-8 with BOM, `;` separated). */
 export const downloadScheduleCsv = (id: string) => apiDownload(`${base(id)}/schedule.csv`, 'renoda-bina-alan-tablosu.csv');
 
@@ -240,6 +339,29 @@ export const useOrderLevels = (id: string) => {
     mutationFn: (levelIds: string[]) => orderLevels(id, levelIds),
     onSuccess: (levels) => {
       if (Array.isArray(levels)) queryClient.setQueryData<BuildingDetail>(buildingKey(id), (detail) => (detail ? { ...detail, levels } : detail));
+    },
+    onSettled: () => invalidateBuilding(queryClient, id),
+  });
+};
+/**
+ * The batch answers with the written units (plain rows: no warnings, no summary). Each goes into the cached detail over the old unit, so
+ * the unit keeps the warnings and the summary of the last read until the refetch below brings fresh ones; a unit the cache does not know is ignored.
+ */
+export function mergePlacementUnits(units: readonly BuildingDetailUnit[], written: readonly BuildingUnit[]): BuildingDetailUnit[] {
+  const byId = new Map(written.map((u) => [u.homeId, u]));
+  return units.map((u) => { const w = byId.get(u.homeId); return w ? { ...u, ...w } : u; });
+}
+/**
+ * The layout mode's save (R3-7). On success the answer is merged into the cached detail at once (the next `baseUpdatedAt` values are in hand
+ * before any refetch), then, like every other write, the building is refetched (also after a failure: a 409 means the server moved on) and the
+ * mutation stays pending until that has finished.
+ */
+export const useSavePlacements = (id: string) => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: PlacementsBody) => savePlacements(id, body),
+    onSuccess: (result) => {
+      if (Array.isArray(result?.units)) queryClient.setQueryData<BuildingDetail>(buildingKey(id), (detail) => (detail ? { ...detail, units: mergePlacementUnits(detail.units, result.units) } : detail));
     },
     onSettled: () => invalidateBuilding(queryClient, id),
   });
