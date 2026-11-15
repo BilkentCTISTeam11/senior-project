@@ -4954,7 +4954,10 @@
         "thicknessRange": "Kalınlık {{min}} ile {{max}} cm arasında olmalı.",
         "depthRange": "Derinlik {{min}} ile {{max}} cm arasında olmalı.",
         "baseRange": "Zeminden yükseklik {{min}} ile {{max}} cm arasında olmalı.",
-        "heightRange": "Yükseklik {{min}} ile {{max}} cm arasında olmalı."
+        "heightRange": "Yükseklik {{min}} ile {{max}} cm arasında olmalı.",
+        "skylightRange": "Genişlik ve derinlik {{min}} ile {{max}} cm arasında olmalı.",
+        "skylightWell": "Kuyu yüksekliği 0 ile 100 cm arasında olmalı.",
+        "skylightSplay": "Genişleme 0 ile 100 cm arasında olmalı."
       },
       "ceilingOpening": "Bu tavan bölgesinin kenarını bir açıklık (gömme spot / merdiven boşluğu) kesiyor; 3B'de çizilmiyor. Bölgeyi açıklığı kesmeyecek şekilde değiştirin.",
       "wall": {
@@ -5039,6 +5042,32 @@
         "height": "Yükseklik (cm)",
         "base": "Zeminden yükseklik (cm)",
         "finish": "Renk"
+      },
+      "skylight": {
+        "title": "Işıklık",
+        "add": "Işıklık ekle",
+        "list": "Işıklıklar",
+        "empty": "Henüz ışıklık yok. “Işıklık ekle” seçip plana bir dikdörtgen çizin (dokunmak 1 × 1 m koyar).",
+        "details": "Seçili ışıklık",
+        "defaultName": "Işıklık {{n}}",
+        "body": "Işıklık {{name}}",
+        "corner": "Işıklık köşesi {{n}}",
+        "rotate": "Işıklığı döndür",
+        "width": "Genişlik (cm)",
+        "depth": "Derinlik (cm)",
+        "well": "Kuyu yüksekliği, döşemenin üzerinde (cm)",
+        "splay": "Üstte genişleme (cm)",
+        "sizeRange": "Genişlik ve derinlik {{min}}–{{max}} cm. Duvarlara ve diğer açıklıklara 50 cm düz tavan kalır.",
+        "align": "Duvara hizala",
+        "delete": "Işıklığı sil",
+        "cap": "Bir tasarımda en fazla 8 ışıklık olur.",
+        "unpriced": "Fiyatlandırılmaz, genel cam. Fiyatlı katalog ışıklığı sonra gelecek.",
+        "added": "Işıklık eklendi",
+        "moved": "Işıklık güncellendi",
+        "hint": {
+          "select": "Düzenlemek için bir ışıklığa dokunun; köşelerini, döndürme topuzunu veya gövdesini sürükleyin.",
+          "add": "Planda bir dikdörtgen sürükleyin ya da 1 × 1 m ışıklık için dokunun."
+        }
       }
     },
     "areaEdit": {

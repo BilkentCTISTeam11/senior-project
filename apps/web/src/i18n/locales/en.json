@@ -4961,7 +4961,10 @@
         "thicknessRange": "The thickness must be between {{min}} and {{max}} cm.",
         "depthRange": "The depth must be between {{min}} and {{max}} cm.",
         "baseRange": "The height above the floor must be between {{min}} and {{max}} cm.",
-        "heightRange": "The height must be between {{min}} and {{max}} cm."
+        "heightRange": "The height must be between {{min}} and {{max}} cm.",
+        "skylightRange": "Width and depth must be between {{min}} and {{max}} cm.",
+        "skylightWell": "The well height must be between 0 and 100 cm.",
+        "skylightSplay": "The widening must be between 0 and 100 cm."
       },
       "ceilingOpening": "An opening of this ceiling (recessed spot / stairwell) crosses the zone's edge, so it is not drawn in 3D. Change the zone so it does not cross the opening.",
       "wall": {
@@ -5046,6 +5049,32 @@
         "height": "Height (cm)",
         "base": "Height above the floor (cm)",
         "finish": "Colour"
+      },
+      "skylight": {
+        "title": "Skylight",
+        "add": "Add skylight",
+        "list": "Skylights",
+        "empty": "No skylight yet. Pick “Add skylight” and draw a rectangle in the plan (a tap places a 1 × 1 m one).",
+        "details": "Selected skylight",
+        "defaultName": "Skylight {{n}}",
+        "body": "Skylight {{name}}",
+        "corner": "Skylight corner {{n}}",
+        "rotate": "Rotate skylight",
+        "width": "Width (cm)",
+        "depth": "Depth (cm)",
+        "well": "Well height above the slab (cm)",
+        "splay": "Widening at the top (cm)",
+        "sizeRange": "Width and depth {{min}}–{{max}} cm. 50 cm of flat ceiling stays to the walls and other openings.",
+        "align": "Align to wall",
+        "delete": "Delete skylight",
+        "cap": "A design can hold at most 8 skylights.",
+        "unpriced": "Not priced: generic glass. A catalogue skylight with a price comes later.",
+        "added": "Skylight added",
+        "moved": "Skylight updated",
+        "hint": {
+          "select": "Tap a skylight to edit it; drag its corners, the turn knob or its body.",
+          "add": "Drag a rectangle on the plan, or tap for a 1 × 1 m skylight."
+        }
       }
     },
     "areaEdit": {

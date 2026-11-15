@@ -1,4 +1,4 @@
-import { capturedYawToGlbFront } from '@keyif/scene-engine';
+import { capturedYawToGlbFront, type CeilingExposure } from '@keyif/scene-engine';
 import { surfaceCameraTarget } from './surfaceCamera';
 import { create } from 'zustand';
 import {
@@ -423,6 +423,10 @@ export interface EditorState {
   designZonesEnabled: boolean;
   /** LV-8f-2 `features.designWalls` (DESIGN_WALLS_ENABLED): the wall editor ("Duvar") shows only while it is on (and `VITE_DESIGN_WALLS_EDIT`); stored wall zones always render. */
   designWallsEnabled: boolean;
+  /** LV-8g-2 `features.designOpenings` (DESIGN_OPENINGS_ENABLED): the skylight editor shows only while it is on (and `VITE_DESIGN_OPENINGS_EDIT`); a stored skylight always renders. */
+  designOpeningsEnabled: boolean;
+  /** LV-8g-2: the API's hint whether the room's ceiling is open to the sky (recomputed per design GET); null = an older API. Greys the tool out and gates the sky card; the server stays the authority. */
+  ceilingExposure: CeilingExposure | null;
   /**
    * MOD-3b §3.1: the design-scoped modular catalogue (null = not loaded: the groups are then read-only), the product ids the
    * reader may see (what a save validates against) and the baseline of the loaded or last saved scene. `validateEditorScene`
@@ -616,6 +620,9 @@ export interface EditorState {
     designZonesEnabled?: boolean;
     /** LV-8f-2: `features.designWalls`. */
     designWallsEnabled?: boolean;
+    /** LV-8g-2: `features.designOpenings` and the design's `ceilingExposure`. */
+    designOpeningsEnabled?: boolean;
+    ceilingExposure?: CeilingExposure | null;
     /** MOD-3b §3.1: `fetchModularCatalogueForScene` (null = unavailable) and `features.modular`. */
     modularCatalog?: ModularCatalog | null;
     modularVisibleProductIds?: ReadonlySet<string>;
@@ -3800,6 +3807,8 @@ const state: EditorState = {
   materialColorEnabled: false,
   designZonesEnabled: false,
   designWallsEnabled: false,
+  designOpeningsEnabled: false,
+  ceilingExposure: null,
   layerTarget: null,
   modularCatalog: null,
   modularVisibleProductIds: undefined,
@@ -3949,6 +3958,8 @@ const state: EditorState = {
     materialColorEnabled = false,
     designZonesEnabled = false,
     designWallsEnabled = false,
+    designOpeningsEnabled = false,
+    ceilingExposure = null,
     modularCatalog = null,
     modularVisibleProductIds,
     modularEnabled = false,
@@ -3987,6 +3998,8 @@ const state: EditorState = {
       materialColorEnabled,
       designZonesEnabled,
       designWallsEnabled,
+      designOpeningsEnabled,
+      ceilingExposure,
       modularCatalog,
       modularVisibleProductIds,
       modularBaseline,

@@ -1,3 +1,4 @@
+import { designOpeningsDeclared } from './designOpenings/designOpeningsGate';
 import { useTranslation } from 'react-i18next';
 import { toErrorText } from '../lib/errorText';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -127,6 +128,8 @@ export interface DesignView {
 export interface DesignWithEvaluation extends DesignView {
   validation: ValidationResult;
   cost: CostSummary;
+  /** LV-8g-2: whether the room's ceiling is open to the sky (recomputed per GET; absent from an older API). */
+  ceilingExposure?: 'TOP' | 'COVERED' | 'UNKNOWN';
   /** CV3-01a: the gated features this environment offers (read and save; absent from an older API). */
   features?: { customFurniture: boolean; modular: boolean; itemParams?: boolean; curtainLayers?: boolean; skirting?: boolean; materialColor?: boolean; designZones?: boolean; designWalls?: boolean; designOpenings?: boolean };
 }
@@ -282,12 +285,16 @@ function mapEditorProductAsset(product: EditorProduct): EditorProduct {
  * wall-family kind before the owner turns it on. `VITE_DECLARE_DESIGN_WALLS` is the override: `0` withdraws the declaration (rollback without a
  * revert), `1` or unset declares it. `design-wall-openings-v1` and `design-openings-v1` stay undeclared. Pure so both lists stay pinned by a test.
  */
-export const declaredSceneCapabilities = (declareDesignWalls: boolean): readonly SceneCapability[] => [
+export const declaredSceneCapabilities = (declareDesignWalls: boolean, declareDesignOpenings = false): readonly SceneCapability[] => [
   'custom-furniture-v1', 'custom-furniture-v2', 'modular-v1', 'recess-ceiling-v1', 'curtain-layers-v1', 'skirting-v1', 'material-color-v1', 'design-zones-v1',
   ...(declareDesignWalls ? (['design-walls-v1'] as const) : []),
+  ...(declareDesignOpenings ? (['design-openings-v1'] as const) : []),
 ];
 export const SUPPORTED_SCENE_CAPABILITIES: readonly SceneCapability[] = declaredSceneCapabilities(
   (import.meta.env.VITE_DECLARE_DESIGN_WALLS as string | undefined) !== '0',
+  // LV-8g-2: `design-openings-v1` (ceiling openings) is declared ONLY by an explicit dev/e2e build (`VITE_DECLARE_DESIGN_OPENINGS=1`); the production
+  // declaration waits for the owner's retest and 8g-3 (spec §6). Default undeclared: a design holding a skylight opens read-only here.
+  designOpeningsDeclared(),
 );
 export const sceneCapabilityHeaders = () => ({ [SCENE_CAPABILITIES_HEADER]: SUPPORTED_SCENE_CAPABILITIES.join(',') });
 /** The capabilities `scene` needs that this build lacks: such a design opens read-only (review C-F10). */

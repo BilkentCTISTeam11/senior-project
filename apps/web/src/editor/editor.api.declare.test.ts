@@ -23,3 +23,20 @@ describe('LV-8f-3: design-walls-v1 declaration (spec section 6)', () => {
     expect(declaredSceneCapabilities(true)).not.toContain('design-openings-v1');
   });
 });
+
+describe('LV-8g-2: design-openings-v1 declaration (spec section 6)', () => {
+  const withSkylight = (): SceneDocument => ({ ...emptyScene('r'), designZones: [{ id: 's', kind: 'CEILING_OPENING', x: 3, z: 3, width: 1, depth: 1, wellDepth: 0.3, host: 'ROOF' }] } as SceneDocument);
+
+  it('is NOT declared by default (production): a design holding a skylight opens read-only', () => {
+    expect(SUPPORTED_SCENE_CAPABILITIES).not.toContain('design-openings-v1');
+    expect(declaredSceneCapabilities(true)).not.toContain('design-openings-v1');
+    expect(missingSceneCapabilities(withSkylight())).toEqual(['design-openings-v1']);
+  });
+
+  it('the dev override VITE_DECLARE_DESIGN_OPENINGS=1 adds exactly that key, after the wall key; the build then opens such a design editable', () => {
+    const dev = declaredSceneCapabilities(true, true);
+    expect(dev).toEqual([...BASE, 'design-walls-v1', 'design-openings-v1']);
+    expect(requiredSceneCapabilities(withSkylight()).filter((key) => !dev.includes(key))).toEqual([]);
+    expect(declaredSceneCapabilities(false, true)).toEqual([...BASE, 'design-openings-v1']);
+  });
+});

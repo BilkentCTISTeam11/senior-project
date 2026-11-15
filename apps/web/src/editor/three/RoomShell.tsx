@@ -79,6 +79,10 @@ import { arcVisible } from './doorArc';
 import { doorIsOpen, slidePose, slideSpecOf, type SlidePose, type SlideProductSpec } from './slidingProduct';
 import { draggedStructure } from '../structures';
 import { toGeometry } from './meshData';
+import { SkylightWells } from './skylight/SkylightWells';
+import { useSkylightStatus } from './skylight/skylightStatus';
+import { SkylightSkyCard } from './skylight/SkylightSkyCard';
+import { ceilingCutRings, skylightMeshes, skylightRings } from './skylight/skylightGeometry';
 import { requestLampShadowRefresh } from './lampShadows';
 import { isMultiTouchGesture } from './touchGesture';
 
@@ -667,6 +671,7 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
   // CV2-04g §5.1: the recessed spots' holes. The planes that carry one are rebuilt from their hole polygons (a plane whose
   // holes did not change keeps its geometry); every other plane keeps today's geometry untouched. Holes are frozen while a
   // spot is dragged (`selectCeilingHoles`), so a pointer move rebuilds nothing.
+  const ceilingExposure = useEditorStore((s) => s.ceilingExposure);
   const holeValidation = useEditorStore((s) => s.validation);
   const holeDragging = useEditorStore((s) => s.dragging);
   const holeSelectedId = useEditorStore((s) => s.selectedId);
@@ -701,6 +706,9 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
   );
   // Dev-server only (never in a build): the number of cut holes, read by the Playwright editor spec.
   const holeCount = [...holeFeed.values()].reduce((sum, plane) => sum + plane.holes.length, 0);
+  // LV-8g-2: a skylight is a hole of the flat plane too (`openingId`), so the stairwell guard counts RECESS holes only; a skylight cuts the slab itself.
+  const recessHoleCount = [...holeFeed.values()].reduce((sum, plane) => sum + plane.holes.filter((h) => h.openingId === undefined).length, 0);
+  const skylights = shellDesign.ceilingOpenings;
   useEffect(() => {
     if (!import.meta.env.DEV) return;
     document.documentElement.dataset.ceilingHoles = String(holeCount);
@@ -709,13 +717,22 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
   // P3-6i: dev-only, like the engine's stairwell fallbacks: the ceiling stays uncut over a stair because recess holes own it.
   const ceilingRingCount = stairView.ceilingRings.length;
   useEffect(() => {
-    if (import.meta.env.DEV && holeCount > 0 && ceilingRingCount > 0) stairwellWarn('ceiling left uncut under a stair: the room has recessed ceiling holes');
-  }, [holeCount, ceilingRingCount]);
+    if (import.meta.env.DEV && recessHoleCount > 0 && ceilingRingCount > 0) stairwellWarn('ceiling left uncut under a stair: the room has recessed ceiling holes');
+  }, [recessHoleCount, ceilingRingCount]);
   // P3-6i: the lower room's ceiling under a stair. All or nothing (dropped area, frame, slope: inside the engine; recess holes: here).
-  const ceilingCut = useMemo(
-    () => (holeCount > 0 ? null : cutCeilingForStairwell(shellRoom, stairView.ceilingRings)),
-    [shellRoom, stairView.ceilingRings, holeCount],
-  );
+  // LV-8g-2: the skylight rings join the same cut (slab top, hole sides, the shadow caster); with a recess hole only they are cut, so a stored
+  // skylight + stairwell still cuts both (spec §4.2.2: the combination is a BLOCK/WARNING, never a silent drop of the skylight cut).
+  const ceilingCut = useMemo(() => {
+    const { rings } = ceilingCutRings(stairView.ceilingRings, skylightRings(skylights), recessHoleCount);
+    return cutCeilingForStairwell(shellRoom, rings);
+  }, [shellRoom, stairView.ceilingRings, recessHoleCount, skylights]);
+  // LV-8g-2: a skylight whose slab cut failed lights nothing (the sky fill is skipped by `Lights`) and says so in development.
+  const skylightCutFailed = skylights.length > 0 && ceilingCut === null;
+  useEffect(() => {
+    useSkylightStatus.setState({ cutFailed: skylightCutFailed });
+    if (import.meta.env.DEV && skylightCutFailed) stairwellWarn('skylight ceiling cut failed; the slab stays closed and the sky fill is skipped');
+    return () => useSkylightStatus.setState({ cutFailed: false });
+  }, [skylightCutFailed]);
   const ceilingCutGeos = useMemo(
     () =>
       ceilingCut && {
@@ -739,7 +756,20 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
     },
     [ceilingCutGeos],
   );
-  const flatCeilingGeo = holeGeos.get('flat') ?? ceilingCutGeos?.ceiling ?? floorGeo;
+  // A skylight room draws the cut ceiling (stairwell and skylight rings) unless recess holes own the plane; every other room keeps today's choice.
+  const flatCeilingGeo = skylights.length > 0 && recessHoleCount === 0 && ceilingCutGeos ? ceilingCutGeos.ceiling : (holeGeos.get('flat') ?? ceilingCutGeos?.ceiling ?? floorGeo);
+  // LV-8g-2: the shaft above the slab and the glass pane (nothing without an opening).
+  const skylightGeos = useMemo(() => {
+    const m = skylightMeshes(room, skylights);
+    return { well: m.wells ? toGeometry(m.wells) : null, glass: m.glass ? toGeometry(m.glass) : null };
+  }, [room, skylights]);
+  useEffect(
+    () => () => {
+      skylightGeos.well?.dispose();
+      skylightGeos.glass?.dispose();
+    },
+    [skylightGeos],
+  );
   const frameHoleGeo = holeGeos.get('frame') ?? null;
   const ceilingFrameRiserGeos = useMemo(
     () => geometry.ceilingFrameRisers.map(toGeometry),
@@ -1477,6 +1507,13 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
           <meshStandardMaterial color={ceilingColor} roughness={0.9} side={DoubleSide} transparent />
         </mesh>
       )}
+      {/* LV-8g-2: the skylight's shaft and glass (fade with the ceiling) and the throwaway sky card (hidden above the ceiling and when COVERED). */}
+      {skylights.length > 0 && (
+        <>
+          <SkylightWells wellGeo={skylightGeos.well} glassGeo={skylightGeos.glass} alpha={ceilingAlpha} ceilingColor={ceilingColor} />
+          <SkylightSkyCard openings={skylights.length} exposure={ceilingExposure} room={room} lighting={scene.lighting} />
+        </>
+      )}
       <CeilingKornis room={room} rails={scene.curtainRails} />
       <CeilingHolePreview room={room} scene={scene} />
       {/*
@@ -1899,6 +1936,7 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
         <ShadowCaster geometry={floorEdgeGeo} />
         <ShadowCaster geometry={ceilingCutGeos?.ceiling ?? floorGeo} position={[0, room.ceilingHeight, 0]} />
         <ShadowCaster geometry={ceilingCutGeos?.slabTop ?? ceilingTopGeo} />
+        {skylightGeos.well && <ShadowCaster geometry={skylightGeos.well} />}
         {fittedCasters.map(({ key, ...caster }) => (
           <FittedOpeningCaster key={`shadow-fitted-opening-${key}`} {...caster} />
         ))}

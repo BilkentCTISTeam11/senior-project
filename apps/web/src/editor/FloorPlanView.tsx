@@ -33,6 +33,10 @@ import { designWallsEditEnabled } from './designWalls/designWallsGate';
 import { DesignWallsPlanLayer } from './designWalls/DesignWallsPlanLayer';
 import { DesignWallsPlanToolbar } from './designWalls/DesignWallsPlanToolbar';
 import { DesignWallsPlanReadOnly } from './designWalls/DesignWallsPlanReadOnly';
+import { designOpeningsEditEnabled } from './designOpenings/designOpeningsGate';
+import { DesignOpeningsPlanLayer } from './designOpenings/DesignOpeningsPlanLayer';
+import { DesignOpeningsPlanToolbar } from './designOpenings/DesignOpeningsPlanToolbar';
+import { DesignOpeningsPlanReadOnly } from './designOpenings/DesignOpeningsPlanReadOnly';
 import { labelPoint, regionLabelPoint } from './polygonLabel';
 import { PlanHomeStairs } from './PlanHomeStairs';
 import { isSlidingDoor, resolveOpeningProduct } from './openings';
@@ -508,10 +512,14 @@ export function FloorPlanView() {
         {designWallsEditEnabled() && <DesignWallsPlanLayer />}
         {/* LV-8f: the read-only drawing of a stored layer's boxes and new walls (nothing without a layer). */}
         <DesignWallsPlanReadOnly />
+        {/* LV-8g-2: the skylight layer (its own flag, default off) and the read-only symbol of a stored one (nothing without an opening). */}
+        {designOpeningsEditEnabled() && <DesignOpeningsPlanLayer />}
+        <DesignOpeningsPlanReadOnly />
       </svg>
       <AreaEditToolbar />
       {designZonesEditEnabled() && <DesignZonesPlanToolbar />}
       {designWallsEditEnabled() && <DesignWallsPlanToolbar />}
+      {designOpeningsEditEnabled() && <DesignOpeningsPlanToolbar />}
       {/* Room facts + selected-item clearances float above the bottom chrome. */}
       <div className="absolute bottom-[calc(0.75rem+3.5rem+0.75rem)] left-1/2 w-[min(92vw,560px)] -translate-x-1/2 rounded-2xl bg-ink-50/95 px-4 py-3 text-sm shadow-[0_6px_18px_rgba(26,23,20,0.16)] backdrop-blur md:bottom-[7.5rem]">
         <p>
