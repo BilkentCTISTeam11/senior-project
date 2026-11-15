@@ -245,13 +245,14 @@ struct HomeCaptureStore {
   }
 
   /// "Son odayı sil": the scan payload is dropped and the file keeps `removed: true`. An upload tombstone keeps its
-  /// ids, so the uploader can delete the server room.
+  /// ids, so the uploader can delete the server room. M9-2: the room's detector `marks` go with its scan.
   func markRemoved(_ ownerKey: String, sessionId: String, index: Int) throws {
     Self.lock.lock(); defer { Self.lock.unlock() }
     guard let name = homeCaptureRoomFileName(index) else { throw HomeCaptureStoreError.invalidArgument }
     let url = try fileURL(ownerKey, sessionId: sessionId, name: name)
     var room = try readObject(url)
     room.removeValue(forKey: "scan")
+    room.removeValue(forKey: "marks")
     room["removed"] = true
     room["final"] = true
     try write(room, to: url)
@@ -368,6 +369,67 @@ struct HomeCaptureStore {
       if (try? FileManager.default.removeItem(at: folder)) == nil { failures += 1 }
     }
     if failures > 0 { throw HomeCaptureStoreError.storage }
+  }
+
+  /// M9-2 D11: a DETECTOR withdrawal removes what the detector contributed to the room files that are still waiting for upload: the detected
+  /// items, the lane rows (`surfaceSuggestions`) and the raw scan id of the `marks` field (set to null), and sets `state: "stripped"`. Manual items
+  /// stay, as in the single-room strip. Scope: every session of the owner, or those started before `beforeEpochMs` (dated as in `deleteAll`; an
+  /// undatable folder counts as inside, because withdrawal errs on the side of removal). An active session is skipped (the JS sweep runs again
+  /// when the scan ends). Files that are `uploaded` or `removed` are skipped (a tombstone has no `marks`). The whole read-modify-write of a file runs
+  /// under the store lock, so it cannot race a tombstone write and bring `scan` back; `scan`, `layout.json` and every other field are never touched.
+  /// A file that cannot be read or written throws `.storage` after the others were handled; the call is idempotent. Returns the files rewritten.
+  @discardableResult
+  func stripDetections(_ ownerKey: String, beforeEpochMs: Double? = nil) throws -> Int {
+    Self.lock.lock(); defer { Self.lock.unlock() }
+    if let beforeEpochMs, !beforeEpochMs.isFinite { throw HomeCaptureStoreError.invalidArgument }
+    let owner = try ownerFolder(ownerKey, create: false)
+    let folders: [URL]
+    do {
+      folders = try FileManager.default.contentsOfDirectory(at: owner, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)
+    } catch {
+      let failure = error as NSError
+      if failure.domain == NSCocoaErrorDomain && failure.code == CocoaError.fileReadNoSuchFile.rawValue { return 0 }
+      throw HomeCaptureStoreError.storage
+    }
+    var rewritten = 0, failures = 0
+    for folder in folders where homeCaptureSessionId(folder.lastPathComponent) != nil && isCapturePathContained(folder, in: owner) {
+      if Self.active.contains(Self.key(folder)) { continue }
+      if let beforeEpochMs {
+        let started = (try? readObject(folder.appendingPathComponent("session.json")))?["startedAt"] as? String
+        let date = started.flatMap(homeCaptureParseISO) ?? (try? folder.resourceValues(forKeys: [.creationDateKey]).creationDate)
+        if let date, date.timeIntervalSince1970 * 1000 >= beforeEpochMs { continue }
+      }
+      guard let names = try? FileManager.default.contentsOfDirectory(atPath: folder.path) else { failures += 1; continue }
+      for name in names where name.hasPrefix("room-") && isHomeCaptureFileName(name) {
+        let url = folder.appendingPathComponent(name)
+        guard isCapturePathContained(url, in: folder) else { continue }
+        do {
+          var room = try readObject(url)
+          guard room["uploaded"] as? Bool != true, room["removed"] as? Bool != true, let marks = room["marks"] else { continue }
+          guard let stripped = Self.strippedMarks(marks) else {
+            room.removeValue(forKey: "marks") // not a marks object: unusable, and it may hold anything
+            try write(room, to: url); rewritten += 1
+            continue
+          }
+          if NSDictionary(dictionary: stripped).isEqual(to: marks as? [String: Any] ?? [:]) { continue }
+          room["marks"] = stripped
+          try write(room, to: url); rewritten += 1
+        } catch { failures += 1 }
+      }
+    }
+    if failures > 0 { throw HomeCaptureStoreError.storage }
+    return rewritten
+  }
+
+  /// The `marks` field without the detector's contribution (nil when `marks` is not an object).
+  static func strippedMarks(_ marks: Any) -> [String: Any]? {
+    guard var field = marks as? [String: Any] else { return nil }
+    let items = (field["items"] as? [Any] ?? []).compactMap { $0 as? [String: Any] }.filter { ($0["origin"] as? String) != "detected" }
+    field["items"] = items
+    field.removeValue(forKey: "surfaceSuggestions")
+    field["rawScanId"] = NSNull()
+    field["state"] = "stripped"
+    return field
   }
 
   // MARK: Retention

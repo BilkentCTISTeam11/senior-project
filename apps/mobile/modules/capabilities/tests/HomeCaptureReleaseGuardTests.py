@@ -5,7 +5,7 @@ Source-level guard over the new production files:
 - no ARWorldMap, no CapturedRoomData export/encode/archive, no USDZ/mesh/texture export, no camera image or depth,
   and no Codable encoding of CapturedRoom or CapturedStructure (comments are ignored);
 - the P3-2k preview box model (HomeCaptureMath.swift) is memory only: no file, RoomPlan or UIKit;
-- the bridge registers the seven functions and both events outside `#if DEBUG`, with the input validation calls.
+- the bridge registers the eight functions and both events outside `#if DEBUG`, with the input validation calls.
 
 M9-2 (home detector pipeline): the host names only `HomeRoomPipeline`, `HomeRoomPipelineOptions`, `HomeRoomLiveRouter` and `homeRoomPipeline(` of the M9 pipeline, uses
 the pipeline only as `pipeline?.` and the router only as `liveRouter?.`, ends the room before it stops the session, joins before it saves (the build task ends inside
@@ -23,7 +23,7 @@ FORBIDDEN = re.compile(
     r'CVPixelBuffer|CIImage|UIImage|jpegData|pngData|AVAssetWriter|ARFrame\b|texture|serializeStructure|'
     r'MultiRoomProbe|probe[A-Z]\w*\(')
 BRIDGE_FUNCTIONS = ['startHomeCapture', 'listHomeCaptures', 'readHomeCaptureFile', 'writeHomeCaptureLedger',
-                    'markHomeCaptureUploaded', 'deleteHomeCapture', 'deleteAllHomeCaptures']
+                    'markHomeCaptureUploaded', 'deleteHomeCapture', 'deleteAllHomeCaptures', 'stripHomeCaptureDetector']
 
 
 def code_lines(text):
@@ -153,6 +153,13 @@ class HomeCaptureReleaseGuardTests(unittest.TestCase):
                       'permitsCapabilityEntry(activeOperation)', 'activeOperation = .homeCapture',
                       'self.homeCapture?.interrupt()', 'interruptForPurge(ownerKey: ownerKey', 'deleteAll(ownerKey, beforeEpochMs: beforeEpochMs)']:
             self.assertIn(check, module)
+        # M9-2: the strip validates its inputs, never interrupts the host, and always runs both strips.
+        strip = module.split('AsyncFunction("stripHomeCaptureDetector")', 1)[1].split('\n    }\n', 1)[0]
+        for check in ['homeCaptureValidateOwner(ownerKey)', 'beforeEpochMs.isFinite', 'store.stripDetections(ownerKey, beforeEpochMs: beforeEpochMs)',
+                      'RoomScanStore.stripHomeSessions(ownerKey, beforeEpochMs: beforeEpochMs)', 'HomeCaptureStoreError.storage']:
+            self.assertIn(check, strip)
+        self.assertNotIn('interrupt', strip)
+        self.assertNotIn('runOnQueue', module.split('AsyncFunction("stripHomeCaptureDetector")', 1)[1].split('AsyncFunction("ensureDetectorModel")', 1)[0])
         utilities = (IOS / 'CaptureUtilities.swift').read_text(encoding='utf-8')
         self.assertEqual(debug_only_lines(utilities, ['homeCapture']), [])
         self.assertRegex(utilities, r'case room, ar, objectCapture, reconstruction, homeCapture')

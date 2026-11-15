@@ -111,6 +111,20 @@ public class CapabilitiesModule: Module {
         homeCaptureFileWork(promise) { try $0.deleteAll(ownerKey, beforeEpochMs: beforeEpochMs); return nil }
       }
     }.runOnQueue(.main)
+    // M9-2 D11: a DETECTOR withdrawal strips what the detector contributed to the home rooms still waiting for upload (the `marks` field of every inactive session of
+    // the owner started before the cutoff) and to the home raw scans (by the session's own start). Validated like deleteAllHomeCaptures, without the host interrupt
+    // (an active session is skipped natively; the JS sweep runs again when the scan ends). Both strips always run; a failure of either rejects STORAGE_FAILED.
+    AsyncFunction("stripHomeCaptureDetector") { (ownerKey: String, beforeEpochMs: Double?, promise: Promise) in
+      guard (try? homeCaptureValidateOwner(ownerKey)) != nil else { promise.reject("INVALID_ARGUMENT", "INVALID_ARGUMENT"); return }
+      if let beforeEpochMs, !beforeEpochMs.isFinite { promise.reject("INVALID_ARGUMENT", "INVALID_ARGUMENT"); return }
+      homeCaptureFileWork(promise) { store in
+        var failed = false
+        do { try store.stripDetections(ownerKey, beforeEpochMs: beforeEpochMs) } catch { failed = true }
+        do { try RoomScanStore.stripHomeSessions(ownerKey, beforeEpochMs: beforeEpochMs) } catch { failed = true }
+        if failed { throw HomeCaptureStoreError.storage }
+        return nil
+      }
+    }
     // The detector model store is a single-flight actor; these never block or fail a capture. The request carries a
     // presigned link: it is validated natively and never logged or echoed back.
     AsyncFunction("ensureDetectorModel") { (request: [String: Any]) async -> [String: Any] in

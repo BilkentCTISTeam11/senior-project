@@ -56,6 +56,7 @@ struct HomeCaptureTests {
     previewModel()
     previewOrbitLimits()
     try store()
+    try marksStrip()
     print("HomeCaptureTests: all checks passed")
   }
 
@@ -641,6 +642,103 @@ struct HomeCaptureTests {
     let pannedTarget = homeCapturePreviewClampTarget(SIMD3(0, -5, 0), floorY: 0, ceilingY: 2.5)
     let fixed = homeCapturePreviewClampElevation(eye: SIMD3(4, -3, 4), target: pannedTarget)
     check(pannedTarget.y == 0 && elevationDegrees(fixed, pannedTarget) >= 10 - 1e-9, "pan under the floor ends above it")
+  }
+
+  // MARK: - M9-2: the room file's `marks` field (strip, removal, tombstone)
+
+  static func marksStrip() throws {
+    let base = URL(fileURLWithPath: "/tmp/keyif-m9-2-marks-tests-" + UUID().uuidString, isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: base) }
+    let store = HomeCaptureStore(root: base.appendingPathComponent("home-captures", isDirectory: true))
+    let owner = "user_1-ABC"
+    let now = Date()
+    let scan: [String: Any] = ["version": 2, "walls": [["identifier": "w"]], "story": 0]
+    let manual: [String: Any] = ["key": "textiles.rug", "anchor": "FLOOR", "surface": "floor", "position": [1.0, -1.4, 0.5], "method": "capturedRoom", "reseated": true, "origin": "manual"]
+    let legacy: [String: Any] = ["key": "art.frame", "anchor": "WALL", "surface": "wall", "position": [0.0, 0.5, 1.0], "method": "capturedRoom", "reseated": false]
+    let detected: [String: Any] = ["key": "seating.chair", "anchor": "FLOOR", "surface": "floor", "position": [0.5, -1.4, 0.5], "method": "detector", "reseated": true, "origin": "detected",
+      "size": [0.5, 0.4], "score": 0.9, "n": 7, "view": [0.0, 1.0], "clusterId": UUID().uuidString.lowercased()]
+    func marksField(_ items: [[String: Any]], state: String = "committed") -> [String: Any] {
+      ["version": 1, "state": state, "detectorStatus": NSNull(), "items": items, "surfaceSuggestions": [["cls": "lamp"]], "rawScanId": "1700000000000-AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE"]
+    }
+    func writeRoom(_ session: String, _ index: Int, marks: [String: Any]?, extra: [String: Any] = [:]) throws {
+      var file: [String: Any] = ["version": 1, "index": index, "captureKey": UUID().uuidString.lowercased(), "chip": NSNull(), "final": false, "scan": scan]
+      if let marks { file["marks"] = marks }
+      for (key, value) in extra { file[key] = value }
+      try store.writeRoom(owner, sessionId: session, index: index, json: file)
+    }
+    func readRoom(_ session: String, _ index: Int) throws -> [String: Any] {
+      try JSONSerialization.jsonObject(with: Data(try store.read(owner, sessionId: session, name: "room-\(index).json")!.utf8)) as! [String: Any]
+    }
+    let old = UUID().uuidString, recent = UUID().uuidString, live = UUID().uuidString
+    try store.createSession(owner, sessionId: old, homeName: "Old", startedAt: now.addingTimeInterval(-3 * 24 * 3600))
+    try store.createSession(owner, sessionId: recent, homeName: "Recent", startedAt: now.addingTimeInterval(-600))
+    try store.createSession(owner, sessionId: live, homeName: "Live", startedAt: now.addingTimeInterval(-7200)) // stays active
+    for id in [old, recent] { store.setActive(owner, sessionId: id, false) }
+    try writeRoom(old, 0, marks: marksField([manual, detected, legacy]))
+    try writeRoom(old, 1, marks: nil) // a room without the pipeline: no field, not touched
+    try writeRoom(old, 2, marks: marksField([detected]), extra: ["uploaded": true]) // upload tombstones are skipped
+    try writeRoom(recent, 0, marks: marksField([manual, detected]))
+    try writeRoom(live, 0, marks: marksField([manual, detected]))
+    try store.writeLayout(owner, sessionId: old, json: ["version": 1, "revision": 4, "datumY": -1.4])
+    let layoutBefore = try store.read(owner, sessionId: old, name: "layout.json")
+    let cutoff = now.addingTimeInterval(-1800).timeIntervalSince1970 * 1000
+
+    expectError(.invalidArgument) { try store.stripDetections(owner, beforeEpochMs: .nan) }
+    expectError(.invalidArgument) { try store.stripDetections("../x") }
+    check(try store.stripDetections("never_used_owner") == 0, "no folder: nothing to do")
+    // The cutoff is the session start: the old session is stripped, the recent one and the active one are not.
+    check(try store.stripDetections(owner, beforeEpochMs: cutoff) == 1, "one file rewritten")
+    let strippedRoom = try readRoom(old, 0)
+    let field = strippedRoom["marks"] as! [String: Any]
+    let items = field["items"] as! [[String: Any]]
+    check(items.count == 2 && items.allSatisfy { ($0["origin"] as? String) != "detected" }, "manual items (explicit and legacy) stay, detected go")
+    check(items.map { $0["key"] as? String } == ["textiles.rug", "art.frame"], "manual items keep their order")
+    check(field["surfaceSuggestions"] == nil && field["rawScanId"] is NSNull && field["state"] as? String == "stripped" && field["version"] as? Int == 1, "lane rows and raw scan id gone, state stripped")
+    check(strippedRoom["scan"] != nil && (strippedRoom["scan"] as? [String: Any])?["story"] as? Int == 0 && strippedRoom["captureKey"] != nil && strippedRoom["final"] as? Bool == false, "scan and every other field untouched")
+    let layoutAfter = try store.read(owner, sessionId: old, name: "layout.json")
+    check(layoutAfter == layoutBefore, "layout.json untouched")
+    let untouched = try readRoom(old, 1)
+    check(untouched["marks"] == nil, "a room without marks is not touched")
+    let skipped = try readRoom(old, 2)
+    check(skipped["uploaded"] as? Bool == true && ((skipped["marks"] as! [String: Any])["items"] as! [Any]).count == 1, "an uploaded room file is skipped")
+    let recentField = try readRoom(recent, 0)["marks"] as! [String: Any], liveField = try readRoom(live, 0)["marks"] as! [String: Any]
+    check((recentField["items"] as! [Any]).count == 2, "a session after the cutoff is untouched")
+    check(liveField["state"] as? String == "committed", "an active session is skipped")
+    check(try store.stripDetections(owner, beforeEpochMs: cutoff) == 0, "idempotent")
+    // No cutoff: every inactive session; the active one still waits for the sweep at the scan's end.
+    check(try store.stripDetections(owner) == 1, "the recent session now")
+    let recentAfter = try readRoom(recent, 0)["marks"] as! [String: Any], liveAfter = try readRoom(live, 0)["marks"] as! [String: Any]
+    check((recentAfter["items"] as! [[String: Any]]).count == 1, "recent: manual only")
+    check((liveAfter["items"] as! [Any]).count == 2, "active still untouched")
+    store.setActive(owner, sessionId: live, false)
+    check(try store.stripDetections(owner) == 1, "after the host lets go")
+    let liveDone = try readRoom(live, 0)["marks"] as! [String: Any]
+    check(liveDone["state"] as? String == "stripped", "stripped")
+    // A marks field that is not an object is removed; a stripped field with nothing left is not rewritten.
+    try writeRoom(recent, 3, marks: nil, extra: ["marks": "garbage"])
+    let garbageStripped = try store.stripDetections(owner)
+    let garbageRoom = try readRoom(recent, 3)
+    check(garbageStripped == 1 && garbageRoom["marks"] == nil, "a corrupt marks member is removed")
+    // Another owner is isolated.
+    try store.createSession("other_owner", sessionId: old, homeName: "Other")
+    store.setActive("other_owner", sessionId: old, false)
+    try store.writeRoom("other_owner", sessionId: old, index: 0, json: ["version": 1, "index": 0, "captureKey": "k", "marks": marksField([detected]), "scan": scan])
+    check(try store.stripDetections(owner) == 0, "no rewrites for the owner")
+    let other = try JSONSerialization.jsonObject(with: Data(try store.read("other_owner", sessionId: old, name: "room-0.json")!.utf8)) as! [String: Any]
+    check(((other["marks"] as! [String: Any])["items"] as! [Any]).count == 1, "other owners untouched")
+
+    // "Son odayı sil" drops marks with the scan; an upload tombstone has no marks field at all.
+    try writeRoom(recent, 4, marks: marksField([manual, detected]))
+    try store.markRemoved(owner, sessionId: recent, index: 4)
+    let removed = try readRoom(recent, 4)
+    check(removed["marks"] == nil && removed["scan"] == nil && removed["removed"] as? Bool == true && removed["captureKey"] != nil, "markRemoved drops marks")
+    try writeRoom(recent, 5, marks: marksField([manual, detected]))
+    try store.markUploaded(owner, sessionId: recent, index: 5, ids: ["homeId": UUID().uuidString, "roomId": UUID().uuidString, "spaceId": UUID().uuidString])
+    let tombstone = try readRoom(recent, 5)
+    check(tombstone["marks"] == nil && tombstone["scan"] == nil && tombstone["uploaded"] as? Bool == true, "the upload tombstone has no marks")
+    // The room-file name whitelist is unchanged: marks live in room-<i>.json, no new file.
+    for name in ["marks.json", "room-1000.json", "room-0.marks.json", "detector.json"] { check(!isHomeCaptureFileName(name), name) }
+    print("Home capture marks field (strip, removal, tombstone): OK")
   }
 
   // MARK: - Store and bridge validation
