@@ -26,6 +26,7 @@ Not: liste editörü sunucu işareti desteklenene kadar kapalıdır; açmak içi
 2. Daha fazla it: ayak izi üst kota tam sığıyorsa üstüne çıkıyor mu; sığmıyorsa yapışık kalıyor mu? Geri çek: iniyor mu, titremiyor mu?
 3. Halı ve duvara monteli ürünler eskisi gibi mi? Podyumsuz odada hiçbir şey değişmemeli.
 4. Kayıtlı tasarımı aç: mevcut ürünler sessizce oynamamalı.
+5. Kenar ipucu (tarayıcıda, jsdom kanıtlamaz): sürüklerken kenara yapışınca 3B'de podyum kenarının üstünde, planda aynı kenarda 3 px'lik turuncu çizgi görünüyor mu (z-fighting/titreme yok, tıklamayı çalmıyor, bırakınca kayboluyor)? Üste çıkınca/inince "Başka bir zemin seviyesine çıktı / indi.", iki seviyeye taşan yerde "iki zemin seviyesine taşıyor; yerinde kaldı." yazısı çıkıyor ve bırakınca siliniyor mu? Podyumsuz odada hiçbir ek öğe olmamalı.
 
 ## ADR-1 stage 1a (free colour, flag MATERIAL_COLOR_ENABLED off by default)
 - Suggestion limitation: paints are found by paging the surface listing up to 5 pages client-side (no API paint filter); check a catalogue with more than 120 surface products.

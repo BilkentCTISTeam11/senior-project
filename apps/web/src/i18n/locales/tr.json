@@ -5239,7 +5239,9 @@
       "nameNumbered": "{{n}}. duvar"
     },
     "placement": {
-      "blockedJoinery": "Bu eşya yerleştirilen dolap / üniteye giriyor; yerinde kaldı."
+      "blockedJoinery": "Bu eşya yerleştirilen dolap / üniteye giriyor; yerinde kaldı.",
+      "blockedStraddle": "Bu eşya iki zemin seviyesine taşıyor; yerinde kaldı.",
+      "stepped": "Başka bir zemin seviyesine çıktı / indi."
     }
   },
   "messages": {

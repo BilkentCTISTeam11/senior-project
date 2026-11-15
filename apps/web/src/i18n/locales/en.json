@@ -5246,7 +5246,9 @@
       "nameNumbered": "wall {{n}}"
     },
     "placement": {
-      "blockedJoinery": "This item would go into built-in joinery; it stayed where it was."
+      "blockedJoinery": "This item would go into built-in joinery; it stayed where it was.",
+      "blockedStraddle": "This item would span two floor levels; it stayed where it was.",
+      "stepped": "Stepped onto another floor level."
     }
   },
   "messages": {

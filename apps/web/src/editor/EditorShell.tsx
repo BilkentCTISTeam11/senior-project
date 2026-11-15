@@ -37,6 +37,7 @@ import { DesignZonesPanel } from './designZones/DesignZonesPanel';
 import { designWallsEditEnabled } from './designWalls/designWallsGate';
 import { DesignWallsPanel } from './designWalls/DesignWallsPanel';
 import { JoineryHintText } from './designWalls/JoineryHintText';
+import { PlacementHintText } from './PlacementHintText';
 import { designOpeningsEditEnabled } from './designOpenings/designOpeningsGate';
 import { DesignOpeningsPanel } from './designOpenings/DesignOpeningsPanel';
 
@@ -365,6 +366,8 @@ export function EditorShell({
       {!walking && designOpeningsEditEnabled() && <DesignOpeningsPanel />}
       {/* LV-8f: the held-by-joinery hint (nothing unless a move was held). */}
       <JoineryHintText />
+      {/* LV-8h §10: stepped / blocked at a raised edge (nothing unless a floor drag hit one). */}
+      <PlacementHintText />
       {modularOpen && store.modularSheet && <ModularSheet key={modularSheetKey(store.modularSheet)} request={store.modularSheet} />}
 
       {/* Bottom row: view toggles · customize room · undo/redo — or just "exit tour" while walking. */}
