@@ -76,6 +76,8 @@ export class HomeCaptureService {
       throw error;
     }
     await this.rooms.enqueueCapture(view.room.id);
+    // M9-4 §7: home rooms get the SIZE pass (and PHOTO if crops exist); a no-op unless the matcher is on for this account.
+    await this.rooms.enqueueMatch(view.room.id);
     return { created: true, view };
   }
 

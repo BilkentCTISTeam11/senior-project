@@ -59,6 +59,7 @@ model User {
   rooms              Room[]
   homes              Home[]
   roomObjectCrops    RoomObjectCrop[]
+  roomMatchRuns      RoomMatchRun[]
   designs            Design[]
   inquiries          InquiryThread[]
   messages           Message[]
@@ -1157,6 +1158,7 @@ model ProductImage {
 
   catalogSourceImage   CatalogSourceImage?
   catalogSourceTexture CatalogSourceTexture?
+  vectors              ProductImageVector[]
 
   @@index([productId, sortOrder])
   @@map("product_images")
@@ -1210,6 +1212,21 @@ model Asset3D {
   recessDepth      Float?            @map("recess_depth")
   /// CV2-09a1: authored flange shape; RECTANGLE or CIRCLE (CV2-04g, ceiling spots) is admitted (DB CHECK).
   recessShape      String?           @map("recess_shape")
+  /// CV2-24 4c: per-asset drape of a duvet or bedspread (importer-written; DB CHECKs: all six null or all non-null, 0<=side,foot<=0.35, 0<down<=0.6 and down<bounds_height, 0.5<=ref<=2.5, version>=1, all finite). Null = flat.
+  drapeVersion     Int?              @map("drape_version") @db.SmallInt
+  drapeSide        Float?            @map("drape_side")
+  drapeFoot        Float?            @map("drape_foot")
+  drapeDown        Float?            @map("drape_down")
+  drapeRefW        Float?            @map("drape_ref_w")
+  drapeRefL        Float?            @map("drape_ref_l")
+  /// CV2-24 4c: the folded model (all seven null or all non-null, and only with the drape columns; 0<bounds<=2.5, triangles>0, size>0).
+  foldGlbUrl       String?           @map("fold_glb_url")
+  foldMobileGlbUrl String?           @map("fold_mobile_glb_url")
+  foldBoundsWidth  Float?            @map("fold_bounds_width")
+  foldBoundsDepth  Float?            @map("fold_bounds_depth")
+  foldBoundsHeight Float?            @map("fold_bounds_height")
+  foldTriangleCount Int?            @map("fold_triangle_count")
+  foldFileSize     Int?              @map("fold_file_size")
   /// AI-08: immutable source identity for one automatic repair attempt.
   repairSourceAssetId String? @map("repair_source_asset_id")
   repairInputHash String? @map("repair_input_hash")
@@ -1551,6 +1568,7 @@ model Room {
   openings    RoomOpening[]
   designs     Design[]
   objectCrops RoomObjectCrop[]
+  matchRuns   RoomMatchRun[]
   space       HomeSpace?
 
   @@index([userId])
@@ -1656,6 +1674,70 @@ model RoomObjectCrop {
   @@index([userId])
   @@index([createdAt])
   @@map("room_object_crops")
+}
+
+/// M9-4 (docs/tasks/mobile/M9-4-scan-to-editor-matcher-worker.md §3.3): one run of the scan-to-editor matcher for a room
+/// document (and, for PHOTO, a crop set). The matcher writes a PROPOSAL here and never a design. Shape rules (pass and status
+/// values, proposal size, the unique run identity) repeat as CHECKs/indexes in migration 20261114120000_room_match_runs.
+/// The status moves are in @keyif/jobs (canMoveRoomMatchRun).
+model RoomMatchRun {
+  id               String    @id @default(uuid(7))
+  roomId           String    @map("room_id")
+  userId           String    @map("user_id")
+  /// SIZE or PHOTO.
+  pass             String
+  /// QUEUED | RUNNING | READY | PARTIAL | FAILED | SUPERSEDED.
+  status           String    @default("QUEUED")
+  /// md5(rooms.document::text) the run was made for.
+  docHash          String    @map("doc_hash")
+  /// roomMatchCropSetHash of the room's crops, or `none`.
+  cropHash         String    @map("crop_hash")
+  matcherVersion   String    @map("matcher_version")
+  /// Max updated_at of the ACTIVE products plus the vector table version the proposal was ranked against.
+  catalogueVersion String?   @map("catalogue_version")
+  /// Thresholds and weights used.
+  params           Json?
+  /// The proposal (ids, scores and room-local numbers only; no photo bytes, no world coordinates). At most 256 KB.
+  proposal         Json?
+  counts           Json?
+  /// A code from ROOM_MATCH_ERROR_CODES, never free text.
+  errorCode        String?   @map("error_code")
+  /// Per-design decisions of the editor (P1c): accepted, rejected, swapped, conflict answers.
+  decisions        Json      @default("{}")
+  /// Times the sweep opened the run again.
+  attempts         Int       @default(0)
+  createdAt        DateTime  @default(now()) @map("created_at")
+  /// Last status write (the sweep reads it to find stuck runs).
+  updatedAt        DateTime  @default(now()) @map("updated_at")
+  finishedAt       DateTime? @map("finished_at")
+
+  room Room @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([roomId, pass, docHash, cropHash, matcherVersion])
+  @@index([roomId, createdAt])
+  @@map("room_match_runs")
+}
+
+/// M9-4 (§3.4): one embedding of a catalogue image per (model, revision). A new revision is written as new rows beside the old
+/// ones; the matcher reads only the revision of its MATCHER_VERSION. `vec` is SigLIP 2 base (768-d); the partial HNSW index
+/// (vector_cosine_ops, WHERE model = 'siglip2-base') lives in the migration (Prisma has no index type for it). `lab` is the dominant CIE Lab colour of the image.
+model ProductImageVector {
+  imageId   String                       @map("image_id")
+  model     String
+  revision  String
+  vec       Unsupported("vector(768)")
+  lab       Float[]                      @db.Real
+  /// The catalogue source of the image (abo, renoda-fixture, renoda-blender, renoda-sam3d today): the licence decision is per source, and a source's vectors
+  /// can be deleted by this key. 'unknown' (the default) is never read.
+  source    String                       @default("unknown")
+  createdAt DateTime                     @default(now()) @map("created_at")
+
+  image ProductImage @relation(fields: [imageId], references: [id], onDelete: Cascade)
+
+  @@id([imageId, model, revision])
+  @@index([source, model, revision], map: "product_image_vectors_source_idx")
+  @@map("product_image_vectors")
 }
 
 model Design {

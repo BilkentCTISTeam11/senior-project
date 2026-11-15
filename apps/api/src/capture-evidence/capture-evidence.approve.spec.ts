@@ -19,7 +19,9 @@ function fixture(target: Row) {
   const expired: unknown[][] = [];
   const order: string[] = [];
   const tx = {
-    $queryRaw: vi.fn(async (strings: TemplateStringsArray) => { order.push('lock:product'); expect(strings.join('?')).toMatch(/FROM products/); return [{ kind: 'OBJECT' }]; }),
+    $queryRaw: vi.fn(async (strings: TemplateStringsArray) => {
+      if (strings.join('?').includes('current_has_drape')) return [{ current_has_drape: false, target_has_drape: false }]; // CV2-24 4c drape guard
+      order.push('lock:product'); expect(strings.join('?')).toMatch(/FROM products/); return [{ kind: 'OBJECT' }]; }),
     $executeRaw: vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
       order.push('evidence:expire');
       expect(strings.join('?')).toMatch(/UPDATE capture_evidence SET expires_at = LEAST\(expires_at, now\(\)\)/);

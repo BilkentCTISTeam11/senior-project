@@ -349,6 +349,12 @@ export interface CaptureProbeLevel {
   available: boolean;
   stride?: number;
   interrupted?: boolean;
+  /** LV-1c: kept cells with a mixed up or down side (two heights in one cell); 0 when the grid was dropped. */
+  mixedCells?: number;
+  /** LV-1c: cells with at least five slope-class samples (down-facing, 15-75 degrees of tilt). */
+  slopeCells?: number;
+  /** LV-1c: the per-cell sparse sections (mixed heights, slope) were emptied to fit the 4 MB cap; `mixedCells` is then 0. */
+  gridSectionsDropped?: boolean;
   registration?: Record<string, unknown>;
   coverage?: Record<string, unknown>;
   [key: string]: unknown;

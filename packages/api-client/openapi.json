@@ -354,6 +354,77 @@
         },
         "type": "object"
       },
+      "AssetDrapeResponse": {
+        "properties": {
+          "down": {
+            "description": "Metres the longest hem hangs below the rest plane; the engine rests the model this far below the seat plane.",
+            "type": "number"
+          },
+          "foot": {
+            "description": "Metres the skirt reaches beyond the support footprint at the foot.",
+            "type": "number"
+          },
+          "refL": {
+            "description": "Reference mattress length (m) the model is built for.",
+            "type": "number"
+          },
+          "refW": {
+            "description": "Reference mattress width (m) the model is built for.",
+            "type": "number"
+          },
+          "side": {
+            "description": "Metres the skirt reaches beyond the support footprint on each side.",
+            "type": "number"
+          },
+          "version": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "version",
+          "side",
+          "foot",
+          "down",
+          "refW",
+          "refL"
+        ],
+        "type": "object"
+      },
+      "AssetFoldResponse": {
+        "properties": {
+          "boundsDepth": {
+            "type": "number"
+          },
+          "boundsHeight": {
+            "type": "number"
+          },
+          "boundsWidth": {
+            "type": "number"
+          },
+          "fileSize": {
+            "type": "number"
+          },
+          "glbUrl": {
+            "type": "string"
+          },
+          "mobileGlbUrl": {
+            "type": "string"
+          },
+          "triangleCount": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "glbUrl",
+          "mobileGlbUrl",
+          "boundsWidth",
+          "boundsDepth",
+          "boundsHeight",
+          "triangleCount",
+          "fileSize"
+        ],
+        "type": "object"
+      },
       "AssetRecessDto": {
         "properties": {
           "expectedUpdatedAt": {
@@ -491,6 +562,28 @@
               "number",
               "null"
             ]
+          },
+          "drape": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AssetDrapeResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "CV2-24: per-asset drape of a duvet or bedspread (null or absent = flat)."
+          },
+          "fold": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AssetFoldResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "CV2-24: the folded model of a draped duvet or bedspread (null or absent = none)."
           },
           "glbUrl": {
             "type": [
@@ -10088,6 +10181,28 @@
               "null"
             ]
           },
+          "drape": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AssetDrapeResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "CV2-24: per-asset drape of a duvet or bedspread (null or absent = flat)."
+          },
+          "fold": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AssetFoldResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "CV2-24: the folded model of a draped duvet or bedspread (null or absent = none)."
+          },
           "glbUrl": {
             "type": [
               "string",
@@ -11761,6 +11876,117 @@
         },
         "required": [
           "text"
+        ],
+        "type": "object"
+      },
+      "RoomMatchResponse": {
+        "properties": {
+          "run": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RoomMatchRunResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The newest run with a proposal for the current document, else the newest run that is not SUPERSEDED, or null when the room has none yet."
+          },
+          "stale": {
+            "description": "True when the run was made for an older document than the room has now: do not apply its proposal.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "stale",
+          "run"
+        ],
+        "type": "object"
+      },
+      "RoomMatchRunResponse": {
+        "properties": {
+          "catalogueVersion": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "counts": {
+            "additionalProperties": true,
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "decisions": {
+            "additionalProperties": true,
+            "description": "Per-design editor decisions (written by the editor, P1c).",
+            "type": "object"
+          },
+          "errorCode": {
+            "description": "A code (NOT_IMPLEMENTED, ROOM_GONE, RETRIES_EXHAUSTED ...), never free text.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "finishedAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "matcherVersion": {
+            "type": "string"
+          },
+          "pass": {
+            "enum": [
+              "SIZE",
+              "PHOTO"
+            ],
+            "type": "string"
+          },
+          "proposal": {
+            "additionalProperties": true,
+            "description": "Only READY and PARTIAL runs carry a proposal (ids, scores and room-local numbers; no photos).",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "status": {
+            "enum": [
+              "QUEUED",
+              "RUNNING",
+              "READY",
+              "PARTIAL",
+              "FAILED",
+              "SUPERSEDED"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "pass",
+          "status",
+          "matcherVersion",
+          "catalogueVersion",
+          "counts",
+          "proposal",
+          "decisions",
+          "errorCode",
+          "createdAt",
+          "finishedAt"
         ],
         "type": "object"
       },
@@ -25404,6 +25630,62 @@
           }
         ],
         "summary": "Give a room saved before wall ids its ids (idempotent; geometry unchanged); a lost race returns ROOM_CHANGED (409)",
+        "tags": [
+          "rooms"
+        ]
+      }
+    },
+    "/api/v1/rooms/{roomId}/match": {
+      "get": {
+        "operationId": "RoomMatchController_latest_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "roomId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomMatchResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "MATCH_DISABLED: the matcher is off or the account has no ROOM_DETECTOR feature. NOT_FOUND: not the caller's room, or it was deleted."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The latest scan-to-editor match run of one room (M9-4; owner only)",
         "tags": [
           "rooms"
         ]
