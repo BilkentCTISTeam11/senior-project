@@ -81,6 +81,17 @@
     state.frames[view.k].boxes.push({ id: crypto.randomUUID(), class: cls, box, instance_id: objectId, ignore: false, accepted: true, origin: 'owner', provenance: [] });
     return { frame: view.i, box, cls, objectId };
   }
+  // Box in image pixels (for boxes spanning both halves of a portrait frame).
+  function addImg(box, cls, objectId) {
+    if (!NEW.has(cls)) throw new Error('only new classes may be added: ' + cls);
+    box = box.map(Math.round);
+    if (box[2] - box[0] < 4 || box[3] - box[1] < 4) throw new Error('box too small');
+    if (box[0] < 0 || box[1] < 0 || box[2] > view.w || box[3] > view.h) throw new Error('box outside frame');
+    if (!state.objects.find(o => o.id === objectId)) state.objects.push({ id: objectId, class: cls });
+    else if (state.objects.find(o => o.id === objectId).class !== cls) throw new Error('object id used by another class');
+    state.frames[view.k].boxes.push({ id: crypto.randomUUID(), class: cls, box, instance_id: objectId, ignore: false, accepted: true, origin: 'owner', provenance: [] });
+    return { frame: view.i, box, cls, objectId };
+  }
   function flag(px, question) {
     const a = toImg(px[0], px[1]), b = toImg(px[2], px[3]);
     flags.push({ port: location.port, frame: view.i, k: view.k, box: [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])], q: String(question).slice(0, 600) });
@@ -101,7 +112,7 @@
     const b = await (await fetch('/api/state')).json(); const Lb = b.labels.labels || b.labels;
     return { finished: Lb.finished, frames: Object.keys(Lb.frames).length, ['exhaustive' + classes.length]: Object.values(Lb.frames).filter(f => f.exhaustive && (f.exhaustive_classes || []).length === classes.length).length, pending: Object.values(Lb.frames).reduce((n, f) => n + (f.pending_boxes || []).length, 0), revision: b.revision };
   }
-  window.__E7p2 = { frameView, bands, assertAllViewed, toImg, addBox, acceptPending, flag, flagsJson, hide, complexList, pendingFrames, NEW };
+  window.__E7p2 = { frameView, bands, assertAllViewed, toImg, addBox, addImg, acceptPending, flag, flagsJson, hide, complexList, pendingFrames, NEW };
   window.__E8 = { ...window.__E7p2, certifyAndFinish };
   return Object.keys(window.__E8);
 })();
