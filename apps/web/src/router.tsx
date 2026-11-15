@@ -105,6 +105,15 @@ import { VendorRoute } from './vendor/components/VendorRoute';
  *   /admin     admin console (ADMIN)
  */
 export const router = createBrowserRouter([
+  // LV-8i 8i-1a: the render feasibility spike. Dev server or an explicit VITE_RENDER_SPIKE build only; it needs no API and no login.
+  ...(import.meta.env.DEV || import.meta.env.VITE_RENDER_SPIKE === 'true'
+    ? [
+        {
+          path: '/dev/render-spike',
+          lazy: async () => ({ Component: (await import('./dev/render-spike/RenderSpikePage')).RenderSpikePage }),
+        },
+      ]
+    : []),
   { path: '/share/:token', Component: SharePage },
   // M9-3 §6: the privacy notice is public and outside the app shell (the phone opens it without signing in).
   { path: '/privacy', Component: PrivacyPage },
