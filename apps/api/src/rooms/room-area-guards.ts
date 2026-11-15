@@ -322,7 +322,7 @@ export function areaCapIssue(kind: AreaKind, input: unknown): AreaCapIssue | nul
  */
 export const CAPTURE_AREA_MAX = 1;
 
-/** Why a capture payload's area lists are refused (named `CAPTURE_AREAS_UNSUPPORTED`), or null. No holes, no preset, no group. */
+/** Why a capture payload's area lists are refused (named `CAPTURE_AREAS_UNSUPPORTED`), or null. No holes, no preset, no group, no slab thickness. */
 export function captureAreaIssue(raised: unknown, ceiling: unknown, frame?: unknown): string | null {
   // LV-3s §5: a frame is the ceiling concept of a capture; it does not come with a ceiling area.
   if (frame !== undefined && frame !== null && Array.isArray(ceiling) && ceiling.length > 0)
@@ -333,8 +333,12 @@ export function captureAreaIssue(raised: unknown, ceiling: unknown, frame?: unkn
     for (const item of list) {
       if (isObject(item) && (item.holes !== undefined || item.preset !== undefined || item.groupId !== undefined))
         return `A capture area in ${name} cannot carry holes, a preset or a group.`;
+      // LV-8d-3: a scan cannot observe a slab's thickness (a cloud or a cove lip is a design choice).
+      if (isObject(item) && item.thickness !== undefined) return `A capture area in ${name} cannot carry a slab thickness.`;
     }
   }
+  if (isObject(frame) && Array.isArray(frame.profile) && frame.profile.some((e: unknown) => isObject(e) && e.thickness !== undefined))
+    return 'A capture ceiling frame cannot carry a slab thickness.';
   return null;
 }
 
@@ -361,7 +365,7 @@ const hasDerivedShape = (a: Record<string, unknown>) => isObject(a.split) || isO
 
 /**
  * LV-3s §4.4: the geometry of two areas, each value rounded to the centimetre. Compared: x, z, width, depth, elevation, split,
- * bandSplit, a free polygon's vertices, holes (winding normalised), transition kind and run. A polygon or rectangle the server
+ * bandSplit, a free polygon's vertices, holes (winding normalised), transition kind and run, LV-8d-3 `thickness`. A polygon or rectangle the server
  * derives from a split or band line is not compared (the lines are). `split: null` counts as no split.
  */
 export function sameAreaGeometry(incoming: Record<string, unknown>, stored: Record<string, unknown>): boolean {
@@ -375,6 +379,8 @@ export function sameAreaGeometry(incoming: Record<string, unknown>, stored: Reco
   if (!looseEqual(incoming.split, stored.split) || !looseEqual(incoming.bandSplit, stored.bandSplit)) return false;
   if (!looseEqual(transitionOf(incoming), transitionOf(stored))) return false;
   if (!looseEqual(holesOf(incoming), holesOf(stored))) return false;
+  // LV-8d-3: a thickness-only change is a geometry edit (the slab is a different shape); `null` equals absent.
+  if (!looseEqual(incoming.thickness, stored.thickness)) return false;
   if (derived) return true;
   return (
     looseEqual(incoming.x, stored.x) && looseEqual(incoming.z, stored.z) && looseEqual(incoming.width, stored.width) &&
@@ -384,12 +390,12 @@ export function sameAreaGeometry(incoming: Record<string, unknown>, stored: Reco
 
 /**
  * LV-3s §4.4: the frame's geometry (`width`, `elevation`, `transition`) at centimetre precision. LV-8d: and the `profile` (each
- * entry's `run` and `drop`; an unknown key of a loose entry is not geometry).
+ * entry's `run`, `drop` and (LV-8d-3) `thickness`, `null` equal to absent; an unknown key of a loose entry is not geometry).
  */
 export function sameFrameGeometry(incoming: Record<string, unknown>, stored: Record<string, unknown>): boolean {
   const transitionOf = (a: Record<string, unknown>) => (isObject(a.transition) ? a.transition : undefined);
   const profileOf = (a: Record<string, unknown>) =>
-    Array.isArray(a.profile) ? a.profile.map((e) => (isObject(e) ? { run: e.run, drop: e.drop } : e)) : undefined;
+    Array.isArray(a.profile) ? a.profile.map((e) => (isObject(e) ? { run: e.run, drop: e.drop, thickness: e.thickness } : e)) : undefined;
   // Both sides carry a profile: width and elevation are derived from it (the server sets them), so only the profile is geometry. A
   // cm-rounded re-send of [{0.434, ..}] must not turn the origin because its derived sum rounds differently.
   if (Array.isArray(incoming.profile) && Array.isArray(stored.profile)) return looseEqual(profileOf(incoming), profileOf(stored));
@@ -502,4 +508,63 @@ export function deriveFrameFromProfile(input: unknown): unknown {
   const width = micro(run);
   const elevation = micro(drop);
   return { ...input, width: width > 0 ? width : DERIVED_PLACEHOLDER, elevation: elevation > 0 ? elevation : DERIVED_PLACEHOLDER };
+}
+
+
+// ───────────────────────── LV-8d-3: the slab `thickness` ─────────────────────────
+
+/** First `shapes` value of a client that knows the slab `thickness` (`UpdateRoomDto.shapes` doc). */
+export const SLAB_THICKNESS_SHAPES = 5;
+
+const knowsThickness = (shapes: number | undefined) => typeof shapes === 'number' && shapes >= SLAB_THICKNESS_SHAPES;
+
+/**
+ * LV-8d-3 stale-client guard for areas (mirrors `keepStoredCeilingTransitions`; runs next to it, before `keepAreaOrigin` so a kept
+ * thickness is no geometry change). A client below `shapes: 5` does not know `thickness`: an incoming area WITHOUT the key keeps the
+ * stored same-id area's thickness. Any `thickness` key, `null` included, is the client speaking for itself (a marked client's
+ * omission means "solid"). `null` clears and is stripped by {@link stripNullThickness} before the parse. Nothing else is compared.
+ */
+export function keepStoredCeilingThickness(incoming: unknown, stored: readonly { id: string; thickness?: number }[], shapes: number | undefined): unknown {
+  if (!Array.isArray(incoming) || knowsThickness(shapes)) return incoming;
+  return incoming.map((item: unknown) => {
+    if (!isObject(item) || 'thickness' in item) return item;
+    const match = stored.find((s) => s.thickness !== undefined && s.id === item.id);
+    return match ? { ...item, thickness: match.thickness } : item;
+  });
+}
+
+/**
+ * The same guard for the frame profile's entries: below `shapes: 5`, an entry WITHOUT `thickness` keeps the stored entry's thickness
+ * when the stored entry at the same index has the same `run` and `drop` (centimetre precision; the web draft rounds). Runs after
+ * `guardFrameProfile` (which has put the stored profile back when the client omitted it) and before `deriveFrameFromProfile`.
+ * An edited entry (different run or drop) keeps nothing: the lip was changed by a client that does not know it.
+ */
+export function keepStoredFrameThickness(incoming: unknown, stored: { profile?: unknown[] } | undefined, shapes: number | undefined): unknown {
+  if (!isObject(incoming) || knowsThickness(shapes) || !Array.isArray(incoming.profile) || !Array.isArray(stored?.profile)) return incoming;
+  const storedProfile = stored.profile;
+  return {
+    ...incoming,
+    profile: incoming.profile.map((entry: unknown, index: number) => {
+      if (!isObject(entry) || 'thickness' in entry) return entry;
+      const was = storedProfile[index];
+      if (!isObject(was) || was.thickness === undefined || was.thickness === null) return entry;
+      return nearStored(entry.run, was.run as number) && nearStored(entry.drop, was.drop as number) ? { ...entry, thickness: was.thickness } : entry;
+    }),
+  };
+}
+
+/**
+ * LV-8d-3: `thickness: null` means "solid" (like `transition: null`; the schema accepts only a number or absence). Strips the key from
+ * one area or frame object, from every item of an array, and from the entries of a frame's `profile`; anything else passes through.
+ */
+export function stripNullThickness(input: unknown): unknown {
+  if (Array.isArray(input)) return input.map(stripNullThickness);
+  if (!isObject(input)) return input;
+  let out = input;
+  if (out.thickness === null) {
+    const { thickness: _cleared, ...rest } = out;
+    out = rest;
+  }
+  if (Array.isArray(out.profile)) out = { ...out, profile: out.profile.map((e: unknown) => (isObject(e) && e.thickness === null ? (({ thickness: _c, ...rest }) => rest)(e) : e)) };
+  return out;
 }

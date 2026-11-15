@@ -1,6 +1,8 @@
 import { type CeilingArea, type RoomDocument, type Vec2 } from '@keyif/scene-schema';
 import { validateAreaGroups } from './areaGroups';
 import { validateCeilingAreas, type CeilingAreaIssue } from './ceilingAreas';
+import { SLAB_MIN_WALL_GAP } from './frameProfile';
+import { distancePointToSegment, footprintInsidePolygon } from './geometry';
 import { offsetPolygonPerEdge } from './offset';
 import { signedArea } from './polygon';
 
@@ -16,14 +18,23 @@ import { signedArea } from './polygon';
  *   a part strip has square ends. Refused when the room has no wall ids or the id is unknown.
  * - `ISLAND` (ada): `{ anchor: [x, z], width, depth, drop = 0.15 }`, one rectangle centred on `anchor`.
  *
+ * - `CLOUD` (LV-8d-3, asılı bulut panel): `{ anchor: [x, z], width, depth, drop = 0.30, thickness = 0.05, shape = 'RECT' | 'ROUND' }`, one thin
+ *   slab area (an area with `thickness`: air above and around it) centred on `anchor`; `ROUND` is a 32-gon inscribed in the width x depth
+ *   ellipse. It must keep `SLAB_MIN_WALL_GAP` (0.10 m) from every wall (`CLOUD_AT_WALL`: that is what makes it a cloud, not an island);
+ *   the slab rules of the validator (`CEILING_SLAB_INVALID`: range, overlap with another area or the frame) refuse the rest.
+ *
  * The preset params are stored as given (defaults filled in): `wallId` and the numbers carry no coordinates, `anchor` is the one point
  * a preset may hold and moves with the area when the room is re-anchored (`rooms.service` `shiftArea`); PELMET's `from`/`to` are
  * distances along the wall and never shift.
  */
-export type PresetKind = 'PELMET' | 'ISLAND';
+export type PresetKind = 'PELMET' | 'ISLAND' | 'CLOUD';
+/** The kinds the list editor offers (CLOUD joins with the web part, 8d-3b); `generatePreset` accepts `CLOUD` already. */
 export const PRESET_KINDS: readonly PresetKind[] = ['PELMET', 'ISLAND'];
 export const PELMET_DEFAULTS = Object.freeze({ depth: 0.18, drop: 0.2 });
 export const ISLAND_DEFAULTS = Object.freeze({ drop: 0.15 });
+export const CLOUD_DEFAULTS = Object.freeze({ drop: 0.3, thickness: 0.05, shape: 'RECT' as 'RECT' | 'ROUND' });
+/** LV-8d-3: a ROUND cloud is this many corners (divisible by 4, so the bounding box is exactly width x depth). */
+export const CLOUD_ROUND_SEGMENTS = 32;
 
 export type PresetRefusalReason =
   | 'PRESET_KIND_UNKNOWN'
@@ -31,6 +42,7 @@ export type PresetRefusalReason =
   | 'PELMET_NO_WALL_IDS'
   | 'PELMET_WALL_UNKNOWN'
   | 'PELMET_RANGE'
+  | 'CLOUD_AT_WALL'
   | 'PRESET_AREA_INVALID';
 
 export type PresetResult =
@@ -93,6 +105,14 @@ function pelmetStrip(polygon: readonly Vec2[], i: number, depth: number, from: n
   return [along(t0), along(t1), pushed(along(t1), depth), pushed(along(t0), depth)];
 }
 
+/** The smallest distance from an outline to the room's walls, measured both ways (the outline lies inside the room). */
+function distanceToWalls(outline: readonly Vec2[], room: readonly Vec2[]): number {
+  let best = Infinity;
+  for (const [p, q] of [[outline, room], [room, outline]] as const)
+    for (const pt of p) for (let i = 0; i < q.length; i++) best = Math.min(best, distancePointToSegment(pt, q[i]!, q[(i + 1) % q.length]!));
+  return best;
+}
+
 function toArea(polygon: readonly Vec2[], id: string, elevation: number, groupId: string): CeilingArea {
   // Counter-clockwise, millimetres, with the bounding rectangle the schema wants.
   const outline = signedArea(polygon) >= 0 ? [...polygon] : [...polygon].reverse();
@@ -112,7 +132,7 @@ function toArea(polygon: readonly Vec2[], id: string, elevation: number, groupId
 }
 
 export function generatePreset(kind: string, params: Record<string, unknown>, room: PresetRoom, options: PresetOptions = {}): PresetResult {
-  if (kind !== 'PELMET' && kind !== 'ISLAND') return refuse('PRESET_KIND_UNKNOWN', `Unknown preset kind ${String(kind).slice(0, 24)}.`);
+  if (kind !== 'PELMET' && kind !== 'ISLAND' && kind !== 'CLOUD') return refuse('PRESET_KIND_UNKNOWN', `Unknown preset kind ${String(kind).slice(0, 24)}.`);
   const p = params && typeof params === 'object' ? params : {};
   const others = options.replace && options.groupId !== undefined ? room.ceilingAreas.filter((a) => a.groupId !== options.groupId) : room.ceilingAreas;
   const groupId = options.groupId ?? freeGroupId(kind, room.ceilingAreas);
@@ -140,6 +160,30 @@ export function generatePreset(kind: string, params: Record<string, unknown>, ro
     if (!strip) return refuse('PELMET_RANGE', 'The wall of the pelmet has no length.');
     stored = { wallId: p.wallId, depth, drop, ...(from !== null ? { from } : {}), ...(to !== null ? { to } : {}) };
     area = toArea(strip, id, drop, groupId);
+  } else if (kind === 'CLOUD') {
+    const drop = p.drop === undefined ? CLOUD_DEFAULTS.drop : p.drop;
+    const thickness = p.thickness === undefined ? CLOUD_DEFAULTS.thickness : p.thickness;
+    const shape = p.shape === undefined ? CLOUD_DEFAULTS.shape : p.shape;
+    if (!isVec2(p.anchor) || !positive(p.width) || !positive(p.depth) || !positive(drop) || !positive(thickness) || (shape !== 'RECT' && shape !== 'ROUND')) {
+      return refuse('PRESET_PARAMS_INVALID', 'A cloud needs a centre point, a width, a depth, a drop and a thickness above zero, and a shape of RECT or ROUND.');
+    }
+    const [ax, az] = p.anchor;
+    stored = { anchor: [ax, az], width: p.width, depth: p.depth, drop, thickness, shape };
+    if (shape === 'ROUND') {
+      const [w, d] = [p.width as number, p.depth as number];
+      const ring: Vec2[] = Array.from({ length: CLOUD_ROUND_SEGMENTS }, (_, i) => {
+        const a = (2 * Math.PI * i) / CLOUD_ROUND_SEGMENTS;
+        return [ax + (w / 2) * Math.cos(a), az + (d / 2) * Math.sin(a)] as Vec2;
+      });
+      area = { ...toArea(ring, id, drop, groupId), thickness };
+    } else {
+      area = { id, x: mm(ax - p.width / 2), z: mm(az - p.depth / 2), width: mm(p.width), depth: mm(p.depth), elevation: drop, thickness, groupId };
+    }
+    // The wall gap first, with its own reason (an outline that leaves the room is the validator's `CEILING_AREA_OUTSIDE`).
+    const outline = area.polygon ?? ([[area.x, area.z], [area.x + area.width, area.z], [area.x + area.width, area.z + area.depth], [area.x, area.z + area.depth]] as Vec2[]);
+    if (footprintInsidePolygon(outline, room.floorPolygon) && distanceToWalls(outline, room.floorPolygon) < SLAB_MIN_WALL_GAP - 1e-9) {
+      return refuse('CLOUD_AT_WALL', 'A cloud must keep at least 10 cm from every wall; move it into the room.');
+    }
   } else {
     const drop = p.drop === undefined ? ISLAND_DEFAULTS.drop : p.drop;
     if (!isVec2(p.anchor) || !positive(p.width) || !positive(p.depth) || !positive(drop)) return refuse('PRESET_PARAMS_INVALID', 'An island needs a centre point, a width, a depth and a drop above zero.');

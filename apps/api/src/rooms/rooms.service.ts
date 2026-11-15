@@ -85,6 +85,9 @@ import {
   keepFrameOrigin,
   deriveFrameFromProfile,
   guardFrameProfile,
+  keepStoredCeilingThickness,
+  keepStoredFrameThickness,
+  stripNullThickness,
   resolveAreaList,
   stripAreaOrigin,
   stripFrameOrigin,
@@ -436,16 +439,21 @@ export class RoomsService {
     const ceilingAreasInput =
       dto.ceilingAreas !== undefined
         ? keepAreaOrigin(
-            keepStoredCeilingTransitions(
-              resolveAreaList(dto.ceilingAreas, {
-                kind: 'ceiling',
-                marked,
-                stored: current.ceilingAreas,
-                frames: storedCeilingFrames,
-                emptyKeepsAll,
-                onUnmarkedFullList,
-              }),
+            // LV-8d-3: below `shapes: 5` an area sent without `thickness` keeps the stored one (before the origin compare).
+            keepStoredCeilingThickness(
+              keepStoredCeilingTransitions(
+                resolveAreaList(dto.ceilingAreas, {
+                  kind: 'ceiling',
+                  marked,
+                  stored: current.ceilingAreas,
+                  frames: storedCeilingFrames,
+                  emptyKeepsAll,
+                  onUnmarkedFullList,
+                }),
+                current.ceilingAreas,
+              ),
               current.ceilingAreas,
+              dto.shapes,
             ),
             { stored: current.ceilingAreas, frames: storedCeilingFrames },
           )
@@ -472,8 +480,15 @@ export class RoomsService {
       dto.ceilingFrame !== undefined
         ? // LV-8d §10.10, in this order: stored transition, profile guard, derive width/elevation (before the schema parse and before
           // the origin compare), origin.
+          // LV-8d-3: between the profile guard and the derive, the entries' stored `thickness` is kept for a client below `shapes: 5`.
           keepFrameOrigin(
-            deriveFrameFromProfile(guardFrameProfile(keepStoredFrameTransition(dto.ceilingFrame, current.ceilingFrame), current.ceilingFrame, dto.shapes)),
+            deriveFrameFromProfile(
+              keepStoredFrameThickness(
+                guardFrameProfile(keepStoredFrameTransition(dto.ceilingFrame, current.ceilingFrame), current.ceilingFrame, dto.shapes),
+                current.ceilingFrame,
+                dto.shapes,
+              ),
+            ),
             current.ceilingFrame,
           )
         : current.ceilingFrame;
@@ -1234,7 +1249,7 @@ export class RoomsService {
     );
     // LV-5e: `transition: null` is the "clear" signal; the document never stores it (zod only accepts an object or absent).
     const parsedCeilingAreas = CeilingAreaSchema.array().safeParse(
-      stripNullTransition(stripNullDisplay(stripNullSplit(ceilingAreasInput))),
+      stripNullThickness(stripNullTransition(stripNullDisplay(stripNullSplit(ceilingAreasInput)))),
     );
     if (!parsedCeilingAreas.success) {
       const details = parsedCeilingAreas.error.issues.map((issue) => ({
@@ -1257,7 +1272,7 @@ export class RoomsService {
     // A client removes the frame by sending `null`; zod's `.optional()` only accepts `undefined`.
     const parsedCeilingFrame = CeilingFrameSchema.optional().safeParse(
       // LV-8d §10.10: create and capture derive width/elevation from a profile here (update already did, before the origin compare).
-      ceilingFrameInput === null ? undefined : deriveFrameFromProfile(stripNullTransition(ceilingFrameInput)),
+      ceilingFrameInput === null ? undefined : deriveFrameFromProfile(stripNullThickness(stripNullTransition(ceilingFrameInput))),
     );
     if (!parsedCeilingFrame.success) {
       const details = parsedCeilingFrame.error.issues.map((issue) => ({

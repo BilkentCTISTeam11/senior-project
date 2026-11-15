@@ -5449,6 +5449,8 @@ export interface components {
                     /** @enum {number} */
                     side: 1 | -1;
                 } | null;
+                /** @description LV-8d-3 slab thickness in metres; absent = a solid drop. See `shapes` 5 */
+                thickness?: number | null;
                 transition?: ({
                     /** @enum {string} */
                     kind: "CHAMFER";
@@ -5477,6 +5479,8 @@ export interface components {
                 profile?: {
                     drop: number;
                     run: number;
+                    /** @description LV-8d-3 slab thickness in metres; absent = a solid drop. See `shapes` 5 */
+                    thickness?: number;
                 }[];
                 transition?: {
                     /** @enum {string} */
@@ -5722,6 +5726,8 @@ export interface components {
                     /** @enum {number} */
                     side: 1 | -1;
                 } | null;
+                /** @description LV-8d-3 slab thickness in metres; absent = a solid drop. See `shapes` 5 */
+                thickness?: number | null;
                 transition?: ({
                     /** @enum {string} */
                     kind: "CHAMFER";
@@ -5750,6 +5756,8 @@ export interface components {
                 profile?: {
                     drop: number;
                     run: number;
+                    /** @description LV-8d-3 slab thickness in metres; absent = a solid drop. See `shapes` 5 */
+                    thickness?: number;
                 }[];
                 transition?: {
                     /** @enum {string} */
@@ -6360,6 +6368,8 @@ export interface components {
                     /** @enum {number} */
                     side: 1 | -1;
                 } | null;
+                /** @description LV-8d-3 slab thickness in metres; absent = a solid drop. See `shapes` 5 */
+                thickness?: number | null;
                 transition?: ({
                     /** @enum {string} */
                     kind: "CHAMFER";
@@ -6378,6 +6388,8 @@ export interface components {
                 profile?: {
                     drop: number;
                     run: number;
+                    /** @description LV-8d-3 slab thickness in metres; absent = a solid drop. See `shapes` 5 */
+                    thickness?: number | null;
                 }[] | null;
                 transition?: ({
                     /** @enum {string} */
@@ -6620,6 +6632,8 @@ export interface components {
                     /** @enum {number} */
                     side: 1 | -1;
                 } | null;
+                /** @description LV-8d-3 slab thickness in metres; absent = a solid drop. See `shapes` 5 */
+                thickness?: number | null;
                 transition?: ({
                     /** @enum {string} */
                     kind: "CHAMFER";
@@ -6638,6 +6652,8 @@ export interface components {
                 profile?: {
                     drop: number;
                     run: number;
+                    /** @description LV-8d-3 slab thickness in metres; absent = a solid drop. See `shapes` 5 */
+                    thickness?: number | null;
                 }[] | null;
                 transition?: ({
                     /** @enum {string} */
@@ -9369,6 +9385,8 @@ export interface components {
                     /** @enum {number} */
                     side: 1 | -1;
                 } | null;
+                /** @description LV-8d-3 slab thickness in metres; absent = a solid drop. See `shapes` 5 */
+                thickness?: number | null;
                 transition?: ({
                     /** @enum {string} */
                     kind: "CHAMFER";
@@ -9387,6 +9405,8 @@ export interface components {
                 profile?: {
                     drop: number;
                     run: number;
+                    /** @description LV-8d-3 slab thickness in metres; absent = a solid drop. See `shapes` 5 */
+                    thickness?: number | null;
                 }[] | null;
                 transition?: ({
                     /** @enum {string} */
@@ -9455,7 +9475,7 @@ export interface components {
                 x: number;
                 z: number;
             }[];
-            /** @description LV-8a stale-client marker, shared by `raisedAreas` and `ceilingAreas`: this client knows `polygon`, `holes`, `split`, `bandSplit`, `groupId`, `preset` and `transition` and sends full lists; `3` additionally means it knows ceiling `holes` (a ring-shaped ceiling area): with `2` or no marker a ceiling ring can be neither created nor changed (400 CEILING_HOLES_UNSUPPORTED), an unchanged one is restored by id and a one whose outline changed loses its holes. A marked list replaces the stored list as sent and needs `baseUpdatedAt` (400 BASE_REQUIRED without it, 409 ROOM_CHANGED when the room moved on). Without the marker a room that stores several areas keeps the areas the payload does not mention and restores keys an older client dropped. `4` additionally means the client knows the frame `profile`: a frame object sent without it keeps the stored profile, `profile: null` clears it. Never stored */
+            /** @description LV-8a stale-client marker, shared by `raisedAreas` and `ceilingAreas`: this client knows `polygon`, `holes`, `split`, `bandSplit`, `groupId`, `preset` and `transition` and sends full lists; `3` additionally means it knows ceiling `holes` (a ring-shaped ceiling area): with `2` or no marker a ceiling ring can be neither created nor changed (400 CEILING_HOLES_UNSUPPORTED), an unchanged one is restored by id and a one whose outline changed loses its holes. A marked list replaces the stored list as sent and needs `baseUpdatedAt` (400 BASE_REQUIRED without it, 409 ROOM_CHANGED when the room moved on). Without the marker a room that stores several areas keeps the areas the payload does not mention and restores keys an older client dropped. `4` additionally means the client knows the frame `profile`: a frame object sent without it keeps the stored profile, `profile: null` clears it. `5` additionally means it knows the slab `thickness` (a ceiling area and a profile entry): below 5 an area or entry sent without it keeps the stored thickness, `thickness: null` clears it. Never stored */
             shapes?: number;
             /** @description Replaces the doors/windows in interior walls (task 50-E); omit to leave them unchanged. Openings of an interior wall that `structures` removes are dropped. */
             structureOpenings?: components["schemas"]["StructureOpeningInputDto"][];

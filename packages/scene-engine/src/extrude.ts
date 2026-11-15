@@ -25,9 +25,10 @@ import {
   chamferGeometry,
   freeEdgeIntervals,
   droppedCeilingWallCaps,
+  areaSlabThickness,
 } from './ceilingAreas';
 import { ceilingFaces, type CeilingFace } from './ceilingSurface';
-import { frameLipDrop, frameProfileGeometry, frameRisers, hasFrameProfile, legacyFrameOf } from './frameProfile';
+import { frameBands, frameLipDrop, frameProfileGeometry, frameRisers, hasFrameProfile, legacyFrameOf } from './frameProfile';
 import { ceilingAreaRegion, hasCeilingHoles } from './ceilingRings';
 import { offsetPolygon } from './offset';
 import { ensureCounterClockwise, pointInPolygon, signedArea, wallsOf } from './polygon';
@@ -232,6 +233,13 @@ export interface RoomGeometry {
   /** The frame's open-centre edge, facing inward — its outer edge needs no riser, since it always
    * coincides with a room wall, which already provides that vertical surface up to the full height. */
   ceilingFrameRisers: MeshData[];
+  /**
+   * LV-8d-3: the TOP faces of thin slabs (a cloud area, a cove lip), at soffit + thickness, facing up, ceiling material, never picked.
+   * Empty unless some area or the frame profile carries a valid `thickness`. Never part of `droppedCeilingTops` / `ceilingFrameTops`
+   * (their index is the plane key of a recess hole) nor of `ceilingFaces` (heights). The slab's fascia are `riserMesh` entries of
+   * `droppedCeilingRisers` / `ceilingFrameRisers`, `thickness` high.
+   */
+  slabTops: MeshData[];
   /**
    * Columns and interior walls (task 40), one entry per `room.structures` item in the same order:
    * the floor-to-ceiling side faces (UVs in metres, like the walls) and the top face at ceiling
@@ -881,6 +889,7 @@ export function extrudeRoom(
   const droppedCeilingTops: MeshData[] = [];
   const droppedCeilingRisers: MeshData[] = [];
   const droppedCeilingWallCapMeshes: MeshData[] = [];
+  const slabTops: MeshData[] = [];
   // LV-5e-m1b: the ceiling tops come from the shared face list (`ceilingFaces`), so heights read by
   // validation and the meshes cannot drift apart. Only the risers are built here.
   // CV2-23 C0b: mesh only, so this derived room deliberately carries no `ceilingMembers` (members are not drawn here).
@@ -954,9 +963,13 @@ export function extrudeRoom(
       });
       continue;
     }
+    // LV-8d-3: a slab (a valid `thickness`) has a fascia of its own height on every free edge instead of the riser up to the ceiling,
+    // and a top face at the slab's top; it never reaches the other branches above (a slope, a split or holes refuse a thickness).
+    const slab = areaSlabThickness(dropped);
+    if (slab !== undefined) slabTops.push(planeMesh(corners, droppedY + slab, true));
     for (const edge of freeEdgeIntervals(poly, corners)) {
       for (const interval of edge.free) {
-        droppedCeilingRisers.push(riserMesh(edge.start, edge.dir, interval.from, interval.to, h, droppedY));
+        droppedCeilingRisers.push(riserMesh(edge.start, edge.dir, interval.from, interval.to, slab !== undefined ? droppedY + slab : h, droppedY));
       }
     }
   }
@@ -985,6 +998,13 @@ export function extrudeRoom(
       }
     };
     for (const riser of frameRisers(profileGeo)) faceRing(riser.ring, riser.facing, h - riser.topDrop, h - riser.bottomDrop);
+    // LV-8d-3: the top of a cove's lip, one quad per wall between the ledge's ring and the open ring, at the lip's top level.
+    const lip = frameBands(profileGeo).find((b) => b.thickness !== undefined);
+    if (lip) {
+      const n = lip.outer.length;
+      const y = h - lip.dropInner + lip.thickness!;
+      for (let i = 0; i < n; i++) slabTops.push(planeMesh([lip.outer[i]!, lip.outer[(i + 1) % n]!, lip.inner[(i + 1) % n]!, lip.inner[i]!], y, true));
+    }
     // The wall-side lip only when the profile starts with a vertical entry; a sloped start meets the wall line at the full height.
     const lipDrop = frameLipDrop(profileGeo);
     if (lipDrop !== null) faceRing(offsetPolygon(poly, -CEILING_FRAME_LIP_INSET), 'INWARD', h, h - lipDrop);
@@ -1052,6 +1072,7 @@ export function extrudeRoom(
     droppedCeilingWallCaps: droppedCeilingWallCapMeshes,
     ceilingFrameTops,
     ceilingFrameRisers,
+    slabTops,
     structures: (room.structures ?? []).map((s) =>
       structureMesh(
         s,

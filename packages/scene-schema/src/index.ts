@@ -308,6 +308,12 @@ export const CeilingAreaSchema = AreaBaseSchema.extend({
   split: CeilingSplitSchema.optional(),
   bandSplit: AreaBandSchema.optional(),
   transition: CeilingTransitionSchema.optional(),
+  /**
+   * LV-8d-3: a thin slab instead of a solid drop. Metres, 0.01 to 0.30 and at least 0.02 less than `elevation` (validator checks,
+   * `CEILING_SLAB_INVALID`; the schema only keeps it finite and positive). Absent: solid, unchanged in every byte. Heights and
+   * collisions are those of the solid twin; only the mesh (fascia, top face, no riser to the ceiling) and the recess rule change.
+   */
+  thickness: z.number().finite().positive().optional(),
 });
 export type CeilingArea = z.infer<typeof CeilingAreaSchema>;
 
@@ -320,6 +326,11 @@ export type CeilingArea = z.infer<typeof CeilingAreaSchema>;
 export const FrameStepSchema = z.looseObject({
   run: z.number().finite().nonnegative(),
   drop: z.number().finite().nonnegative(),
+  /**
+   * LV-8d-3: marks the LAST entry as a thin slab (a cove lip, `thickness` m thick at its `drop`) after a solid flat ledge of the same
+   * drop. Rules (`CEILING_SLAB_INVALID`) are validator checks; absent: a solid band, unchanged.
+   */
+  thickness: z.number().finite().positive().optional(),
 });
 export type FrameStep = z.infer<typeof FrameStepSchema>;
 

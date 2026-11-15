@@ -670,6 +670,9 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
     [geometry],
   );
   const ceilingFrameTopGeos = useMemo(() => geometry.ceilingFrameTops.map(toGeometry), [geometry]);
+  // LV-8d-3: the top faces of thin slabs (a cloud area, a cove lip). Ceiling material, fades with the ceiling, never picked, and not part
+  // of the dropped-top / frame-top lists (their index is the recess hole key).
+  const slabTopGeos = useMemo(() => geometry.slabTops.map(toGeometry), [geometry]);
   // CV2-04g §5.1: the recessed spots' holes. The planes that carry one are rebuilt from their hole polygons (a plane whose
   // holes did not change keeps its geometry); every other plane keeps today's geometry untouched. Holes are frozen while a
   // spot is dragged (`selectCeilingHoles`), so a pointer move rebuilds nothing.
@@ -921,6 +924,7 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
       droppedCeilingRiserGeos.forEach((geo) => geo.dispose());
       ceilingFrameTopGeos.forEach((geo) => geo.dispose());
       ceilingFrameRiserGeos.forEach((geo) => geo.dispose());
+      slabTopGeos.forEach((geo) => geo.dispose());
       structureGeos.forEach(({ sides, top }) => {
         sides.dispose();
         top.dispose();
@@ -962,6 +966,7 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
       droppedCeilingRiserGeos,
       ceilingFrameTopGeos,
       ceilingFrameRiserGeos,
+      slabTopGeos,
       structureGeos,
       wallGeos,
       cornerGeos,
@@ -1175,6 +1180,7 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
   const droppedCeilingRiserMeshes = useRef<(Mesh | null)[]>([]);
   const ceilingFrameTopMeshes = useRef<(Mesh | null)[]>([]);
   const ceilingFrameRiserMeshes = useRef<(Mesh | null)[]>([]);
+  const slabTopMeshes = useRef<(Mesh | null)[]>([]);
   const ceilingMesh = useRef<Mesh | null>(null);
   const ceilingEdgeMesh = useRef<Mesh | null>(null);
   const ceilingHoleSidesMesh = useRef<Mesh | null>(null);
@@ -1270,6 +1276,15 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
       material.depthWrite = ceilingAlpha.current > 0.5;
     });
     ceilingFrameRiserMeshes.current.forEach((mesh) => {
+      if (!mesh) return;
+      const material = mesh.material as Material & { opacity: number };
+      mesh.visible = ceilingAlpha.current > 0.02;
+      material.transparent = true;
+      material.opacity = ceilingAlpha.current;
+      material.depthWrite = ceilingAlpha.current > 0.5;
+    });
+    // LV-8d-3: a slab's top face fades with the ceiling like the dropped surfaces it belongs to.
+    slabTopMeshes.current.forEach((mesh) => {
       if (!mesh) return;
       const material = mesh.material as Material & { opacity: number };
       mesh.visible = ceilingAlpha.current > 0.02;
@@ -1483,6 +1498,21 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
           </mesh>
           <SurfaceTransitionOverlay geometry={geo} materialKey={ceilingKey} />
         </group>
+      ))}
+      {/* LV-8d-3: the top of a thin slab (cloud area, cove lip): ceiling material, never picked. */}
+      {slabTopGeos.map((geo, index) => (
+        <mesh
+          key={`slab-top-${index}`}
+          ref={(mesh) => {
+            slabTopMeshes.current[index] = mesh;
+          }}
+          name="shell-ceiling-slab-top"
+          geometry={geo}
+          receiveShadow
+          raycast={() => null}
+        >
+          <SurfaceMaterial product={ceilingSurface.product} variantId={scene.ceiling?.variantId} materialKey={ceilingKey} colorHex={scene.ceiling?.colorHex} transparent doubleSided />
+        </mesh>
       ))}
       <mesh
         ref={ceilingMesh}
