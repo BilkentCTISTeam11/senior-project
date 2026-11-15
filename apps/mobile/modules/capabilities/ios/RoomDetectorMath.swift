@@ -435,6 +435,12 @@ let detectorReflectionKey = "decor.wall_art"
 /// the others are `absorbed`.
 func detectorMergeWallBoxes(_ clusters: inout [DetectorCluster], absorbed: inout Set<Int>, manual: [DetectorManualPoint],
                             liveWalls: [RoomWallSnapshot], liveOpenings: [RoomOpeningSnapshot]) {
+  var leadOf: [Int: Int] = [:]
+  detectorMergeWallBoxes(&clusters, absorbed: &absorbed, manual: manual, liveWalls: liveWalls, liveOpenings: liveOpenings, leadOf: &leadOf)
+}
+/// `leadOf` maps each absorbed index to its lead's (M9-6: the live display hands a box over only along a real merge).
+func detectorMergeWallBoxes(_ clusters: inout [DetectorCluster], absorbed: inout Set<Int>, manual: [DetectorManualPoint],
+                            liveWalls: [RoomWallSnapshot], liveOpenings: [RoomOpeningSnapshot], leadOf: inout [Int: Int]) {
   struct Candidate { let index: Int; let hit: SurfaceHit; let rect: CGRect; let whole: Bool }
   var groups: [String: [Candidate]] = [:], groupOrder: [String] = []
   for index in clusters.indices {
@@ -507,7 +513,7 @@ func detectorMergeWallBoxes(_ clusters: inout [DetectorCluster], absorbed: inout
       m.sizeOverride = SIMD2(Float(maxX - minX), Float(maxY - minY))
       m.viewOverride = simd_length(viewSum) > 1e-3 ? simd_normalize(viewSum) : nil
       clusters[lead.index] = m
-      for item in ordered where item.index != lead.index { absorbed.insert(item.index) }
+      for item in ordered where item.index != lead.index { absorbed.insert(item.index); leadOf[item.index] = lead.index }
     }
   }
 }
@@ -663,7 +669,8 @@ func detectorLivePlanInterval(lastPlanMs: Double) -> Double {
 }
 /// `clusters` is the input with merged wall boxes in place of their best member; absorbed members keep their own data.
 /// `c4` (M9-1d C4): the verdict of every cluster that reached the C4 rules, by index; they only act when `DetectorC4Context.enabled`.
-struct DetectorMarkPlan { let reasons: [String]; let clusters: [DetectorCluster]; var c4: [DetectorC4Verdict?] = [] }
+/// `mergedInto` (M9-6): absorbed (`merged`) index -> the index of the lead that absorbed it, wall and ground merges alike; it changes no reason or cluster.
+struct DetectorMarkPlan { let reasons: [String]; let clusters: [DetectorCluster]; var c4: [DetectorC4Verdict?] = []; var mergedInto: [Int: Int] = [:] }
 /// Reasons in input order. First the wall boxes of box-like keys merge (`merged` for the absorbed ones). Clusters are then
 /// visited by `detectorRank` (ties keep input order): the single-cluster rules; then the live surface (a wall cluster whose
 /// wall cannot be resolved is `unplaceable`); for glass-prone wall classes, a point inside a live door or window is an
@@ -684,8 +691,8 @@ func detectorMarkPlan(_ input: [DetectorCluster], manual: [DetectorManualPoint],
                       c4: DetectorC4Context? = nil) -> DetectorMarkPlan {
   var clusters = input, absorbed = Set<Int>()
   let c4On = c4?.enabled == true
-  detectorMergeWallBoxes(&clusters, absorbed: &absorbed, manual: manual, liveWalls: liveWalls, liveOpenings: liveOpenings)
   var leadOf: [Int: Int] = [:]
+  detectorMergeWallBoxes(&clusters, absorbed: &absorbed, manual: manual, liveWalls: liveWalls, liveOpenings: liveOpenings, leadOf: &leadOf)
   detectorMergeGroundClusters(&clusters, absorbed: &absorbed, manual: manual,
     gate: c4On ? { a, b in
       // L2 gates only same-key ceiling lights; any other ceiling class (an undecidable gate included) merges by the old rules.
@@ -794,7 +801,7 @@ func detectorMarkPlan(_ input: [DetectorCluster], manual: [DetectorManualPoint],
       for i in clusters.indices where reasons[i] == "eligible" && verdicts[i]?.tierLow == true { clusters[i].tier = "low" }
     }
   }
-  return DetectorMarkPlan(reasons: reasons, clusters: clusters, c4: c4 == nil ? [] : verdicts)
+  return DetectorMarkPlan(reasons: reasons, clusters: clusters, c4: c4 == nil ? [] : verdicts, mergedInto: leadOf)
 }
 /// The `clusters` rows of the raw-scan block, best rank first (`ranked`); `clusters` are the plan's input (a merged row's `lead` is its lead's own
 /// observation), `marked` its output. Pure so the host tests can compare it with and without C4 (the only C4 member is `c4`).

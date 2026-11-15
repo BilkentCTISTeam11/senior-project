@@ -28,6 +28,9 @@ struct RoomLiveBox: Equatable {
   var yaw: Float
   var anchor: String
   var normal: SIMD3<Float>?
+  /// Detector only: the ids of the clusters this box's cluster absorbed in a wall or ground merge. A track under one of them is the same object, now led by
+  /// this cluster, so the tracker hands it over (and only then: a merge is the one way an id changes).
+  var aliases: [String] = []
 }
 
 /// What the plan hands the display: boxes by hysteresis generation. `laneBoxes` stays empty until S1-lane.
@@ -294,14 +297,13 @@ struct RoomLiveBoxTracker {
         matched.insert(i); update(i, with: box, now: now)
       } else { rest.append(box) }
     }
-    // Handover: a wall or ground merge changes the lead's id. An unmatched box takes over the nearest unmatched live track of the same key within the
-    // cluster radius of its surface; the closest pairs are assigned first, so the result does not depend on the box order.
+    // Handover, only along a real merge: a wall or ground merge makes another cluster the lead, so the box under its id carries the ids it absorbed
+    // (`aliases`). An unmatched box takes over the nearest unmatched live track under one of those ids. A track that merely missed a generation, or a
+    // neighbour of the same key, is never taken (that would draw a new box at once and send the returning original back to pending).
     var pairs: [(box: Int, track: Int, distance: Float)] = []
-    for (b, box) in rest.enumerated() {
-      let radius = detectorClusterRadius(roomLiveSurfaceName(box.anchor))
-      for i in tracks.indices where !matched.contains(i) && tracks[i].target.kind == kind && tracks[i].state != .leaving && tracks[i].target.key == box.key {
-        let d = simd_distance(tracks[i].target.center, box.center)
-        if d <= radius { pairs.append((b, i, d)) }
+    for (b, box) in rest.enumerated() where !box.aliases.isEmpty {
+      for i in tracks.indices where !matched.contains(i) && tracks[i].target.kind == kind && tracks[i].state != .leaving && box.aliases.contains(tracks[i].target.id) {
+        pairs.append((b, i, simd_distance(tracks[i].target.center, box.center)))
       }
     }
     pairs.sort { $0.distance != $1.distance ? $0.distance < $1.distance : ($0.box != $1.box ? $0.box < $1.box : $0.track < $1.track) }
@@ -358,8 +360,10 @@ struct RoomLiveBoxTracker {
       tracks[i].state = .leaving; tracks[i].fadeOut = RoomLiveTrackerRules.manualFade; stats.leftManual += 1
     }
     for box in boxes {
-      if let i = tracks.firstIndex(where: { $0.target.kind == .manual && $0.target.id == box.id && $0.state != .leaving }) {
+      // Undo then redo inside the fade: the leaving track comes back (one track per id), its opacity continuing from where it was.
+      if let i = tracks.firstIndex(where: { $0.target.kind == .manual && $0.target.id == box.id }) {
         tracks[i].target = box; tracks[i].center = box.center; tracks[i].size = box.size; tracks[i].yaw = box.yaw
+        if tracks[i].state == .leaving { tracks[i].state = .visible }
       } else {
         tracks.append(Track(target: box, center: box.center, size: box.size, yaw: box.yaw, state: .visible, fadeIn: RoomLiveTrackerRules.manualFade,
           fadeOut: RoomLiveTrackerRules.manualFade, createdAt: now))
@@ -514,18 +518,66 @@ func roomLiveFrame(_ views: [RoomLiveTrackView], camera: RoomLiveBoxCamera, ther
 /// dropped when the scan is saved, so it is not drawn either. The JS test is `distance > 0.5 + 1e-6`.
 let detectorLiveOutsideMax: Float = 0.5
 
+// MARK: JS mirror of the saved pose (outside-room rule)
+
+/// Mirrors `DETECTED_SIZES` of `markDefaults.ts` (depth = `size[1]`, by key then anchor; `ANY` covers every anchor). `RoomLiveBoxParityGuardTests.py` compares
+/// every table below with the TypeScript so a change there cannot drift silently.
+let roomLiveJSDetectedDepth: [String: [String: Float]] = [
+  "decor.plant": ["ANY": 0.5], "decor.mirror": ["WALL": 0.05, "FLOOR": 0.05], "decor.wall_art": ["ANY": 0.05], "appliances.range_hood": ["ANY": 0.45],
+  "textiles.curtain": ["ANY": 0.15], "climate.air_conditioner": ["WALL": 0.25, "FLOOR": 0.4], "climate.radiator": ["ANY": 0.1], "lighting.chandelier": ["ANY": 0.6]]
+/// Mirrors the `sizes` table of `markDefaults.ts` (depth = `size[1]`), used for keys without a `DETECTED_SIZES` row.
+let roomLiveJSMarkDepth: [String: Float] = [
+  "lighting.chandelier": 0.6, "lighting.pendant": 0.35, "lighting.spotlight": 0.1, "textiles.curtain": 0.15, "climate.air_conditioner": 0.25,
+  "textiles.rug": 1.4, "climate.radiator": 0.1]
+/// Mirrors `generic` of `markDefaults.ts` (depth = `[1]`).
+let roomLiveJSGenericDepth: [String: Float] = ["FLOOR": 0.6, "WALL": 0.15, "CEILING": 0.4, "SURFACE": 0.3]
+
+/// The depth `detectedMarkSize` gives a detected box of `key` on `anchor`: its `DETECTED_SIZES` depth (at least 5 cm), else the `markSize` depth.
+func roomLiveJSDepth(key: String, anchor: String) -> Float {
+  if !detectorFlatKeys.contains(key), let rows = roomLiveJSDetectedDepth[key], let depth = rows[anchor] ?? rows["ANY"] { return max(0.05, depth) }
+  return roomLiveJSMarkDepth[key] ?? roomLiveJSGenericDepth[anchor] ?? 0.6
+}
+
+/// Where `normalizeCapture.ts` puts a detected FLOOR or CEILING mark before its outside-room test (`:540-571`), as a plan-view point; nil when the mark is
+/// snapped against a wall (inside the room by construction, so never dropped):
+/// - an upright FLOOR key within `0.3 + depth / 2` of the nearest wall segment is moved to the wall point plus half a depth inward;
+/// - a flat FLOOR key (`textiles.rug`, lighting ceiling/spot/track keys) keeps its fused point;
+/// - any other upright FLOOR key moves half a depth along its viewing direction;
+/// - a CEILING key that may also sit on a wall (`allowsWall`) within 0.3 m of a wall is wall-attached (snapped); otherwise its fused point.
+/// `wallEdges` are the live wall centre lines (`PlacementRoom.wallEdges`); JS uses the processed walls, so items within centimetres of a threshold can differ.
+func roomLiveJSOutsideXZ(key: String, surface: String, position: SIMD3<Float>, view: SIMD2<Float>?, allowsWall: Bool, wallEdges: [PlacementEdge]) -> SIMD2<Float>? {
+  let point = SIMD2(position.x, position.z)
+  let distance = placementPolygonEdgeDistance(point, edges: wallEdges)
+  switch surface {
+  case "floor":
+    if detectorFlatKeys.contains(key) { return point }
+    let depth = roomLiveJSDepth(key: key, anchor: "FLOOR")
+    if distance <= 0.3 + depth / 2 + 1e-6 { return nil }
+    if let view, view.x.isFinite, view.y.isFinite, simd_length(view) > 1e-6 { return point + view / simd_length(view) * depth / 2 }
+    return point
+  case "ceiling":
+    return allowsWall && distance <= 0.3 + 1e-6 ? nil : point
+  default:
+    return point
+  }
+}
+
 /// The live mark plan (`detectorMarkPlan`, C4 off) as the boxes the Done snapshot would save at this moment (spec 4.2), in rank order:
 /// - `manualProximity` clusters are not drawn and their ids are listed (the user's own marker replaces them);
 /// - only `eligible` clusters are drawn; the plan's own `limit` and `keyLimit` already bound them, so there is no further cap;
-/// - a FLOOR or CEILING box whose centre is outside the live floor polygon by more than `detectorLiveOutsideMax` is hidden and counted (only when the
-///   polygon comes from the floor, `PlacementRoom.polygonSource == "floor"`; a wall-derived polygon applies no rule, as in JS the processed polygon decides);
+/// - a FLOOR or CEILING item that the saved scan would drop is hidden and counted: JS tests the pose AFTER its wall snap or half-depth shift
+///   (`roomLiveJSOutsideXZ`), not the live box centre, and drops it when that point is outside the floor polygon by more than `detectorLiveOutsideMax`
+///   (only when the polygon comes from the floor, `PlacementRoom.polygonSource == "floor"`; a wall-derived polygon applies no rule);
 /// - a cluster the snapshot would flag tier `low` (`detectorFlagRoomPlanOverlaps` on live RoomPlan boxes) is `.dashed`, every other one `.solid`. The flag is the
 ///   function itself run on a copy, so the style cannot differ from the saved tier;
 /// - a wall cluster needs its live wall for the box normal; one without it (the plan already made it `unplaceable`) or a box `detectorClusterBox` refuses
 ///   (structure and openings keys, non-finite values) is skipped.
+/// Each box carries the ids of the clusters its cluster absorbed (`aliases`, from `plan.mergedInto`).
 /// `walls` are the live walls the plan used; `ceilingHeight` is the live ceiling height as `publishClusterBoxes` has it. The label is the class name.
 func detectorLiveBoxes(plan: DetectorMarkPlan, walls: [RoomWallSnapshot], room: PlacementRoom, objects: [RoomColorObject], ceilingHeight: Float) -> RoomLiveBoxPlanOutput {
   var output = RoomLiveBoxPlanOutput()
+  var absorbedIds: [Int: [String]] = [:]
+  for (member, lead) in plan.mergedInto.sorted(by: { $0.key < $1.key }) where plan.clusters.indices.contains(member) { absorbedIds[lead, default: []].append(plan.clusters[member].clusterId) }
   var flagged = plan.clusters
   detectorFlagRoomPlanOverlaps(&flagged, reasons: plan.reasons, objects: objects)
   for index in detectorRankOrder(plan.clusters) {
@@ -543,15 +595,14 @@ func detectorLiveBoxes(plan: DetectorMarkPlan, walls: [RoomWallSnapshot], room: 
     }
     guard let box = detectorClusterBox(clusterId: c.clusterId, key: key, surface: c.surface, position: c.position, size: c.size, view: c.view,
       wallNormal: normal, ceilingHeight: ceilingHeight, confidence: c.maxScore, observations: c.n) else { continue }
-    if c.surface != "wall", room.polygonSource == "floor" {
-      let xz = SIMD2(box.center.x, box.center.z)
-      if !placementPolygonContains(xz, edges: room.edges), placementPolygonEdgeDistance(xz, edges: room.edges) > detectorLiveOutsideMax + 1e-6 {
-        output.hiddenOutside += 1
-        continue
-      }
+    if c.surface != "wall", room.polygonSource == "floor",
+      let xz = roomLiveJSOutsideXZ(key: key, surface: c.surface, position: c.position, view: c.view, allowsWall: c.entry.anchors.contains("WALL"), wallEdges: room.wallEdges),
+      !placementPolygonContains(xz, edges: room.edges), placementPolygonEdgeDistance(xz, edges: room.edges) > detectorLiveOutsideMax + 1e-6 {
+      output.hiddenOutside += 1
+      continue
     }
     output.boxes.append(RoomLiveBox(id: c.clusterId, kind: .detector, style: flagged[index].tier == "low" ? .dashed : .solid, key: key, label: c.entry.name,
-      center: box.center, size: box.size, yaw: box.yaw, anchor: box.anchor, normal: normal))
+      center: box.center, size: box.size, yaw: box.yaw, anchor: box.anchor, normal: normal, aliases: absorbedIds[index] ?? []))
   }
   return output
 }

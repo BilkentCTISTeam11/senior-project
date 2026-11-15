@@ -53,24 +53,50 @@ func lpReferenceBox(_ c: DetectorCluster) -> DetectorClusterBox? {
 }
 /// Distance outside the 8 x 6 m rectangle (0 inside), independent of the polygon code under test.
 func lpOutside(_ x: Float, _ z: Float) -> Float { hypot(max(abs(x) - 4, 0), max(abs(z) - 3, 0)) }
+/// Distance from a plan point to the nearest of the four wall segments (the rectangle's boundary): by hand, not through the wall-edge code under test.
+func lpWallDistance(_ x: Float, _ z: Float) -> Float {
+  let outside = lpOutside(x, z)
+  return outside > 0 ? outside : min(4 - abs(x), 3 - abs(z))
+}
+/// The reference for the outside-room rule: the steps of `normalizeCapture.ts:540-571` written out for this room, not the live box centre.
+/// Depths are what `detectedMarkSize` gives the fixture keys: plant 0.5 (DETECTED_SIZES), every other upright floor key 0.6 (generic FLOOR), mirror 0.05.
+func lpJSDropped(_ c: DetectorCluster) -> Bool {
+  guard c.surface != "wall" else { return false }
+  let key = c.entry.key!, x = c.position.x, z = c.position.z
+  var px = x, pz = z
+  if c.surface == "floor" {
+    if !detectorFlatKeys.contains(key) {
+      let depth: Float = key == "decor.plant" ? 0.5 : key == "decor.mirror" ? 0.05 : 0.6
+      if lpWallDistance(x, z) <= 0.3 + depth / 2 + 1e-6 { return false }  // snapped against the wall: inside, never dropped
+      if let v = c.view, simd_length(v) > 1e-6 { px += v.x / simd_length(v) * depth / 2; pz += v.y / simd_length(v) * depth / 2 }
+    }
+  } else if c.entry.anchors.contains("WALL"), lpWallDistance(x, z) <= 0.3 + 1e-6 { return false }  // a wall-capable ceiling key near a wall is wall-attached
+  return lpOutside(px, pz) > 0.5 + 1e-6
+}
 
 @main
 struct LivePlanTests {
   static func main() {
     // The fixture: fuse-grown clusters plus extra clusters outside the floor polygon and an item inside each RoomPlan box.
     var clusters = perfFuseGrown(target: 300, seed: 0xF1A7_012C)
-    // The fourth floor lamp is fused 0.25 m outside but is wide (0.8 m, so a 0.6 m deep box) and seen from inside the room: its box centre lies 0.3 m further
-    // out, 0.55 m outside, so the rule (which tests the box centre, as JS tests the shifted xz) hides it although its fused point is within 0.5 m.
+    // Outside the floor polygon: a lamp 1.2 m out (dropped when saved), one 0.3 m out and one 0.25 m out (both within 0.3 + depth / 2 of the wall, so JS snaps them
+    // against it and keeps them), a chandelier 2 m out (dropped), a spot 0.3 m out (kept) and a rug 0.6 m out (flat: keeps its fused point, dropped).
     let outsideFloor = [lpCluster(perfFloorLamp, "floor", SIMD3(5.2, 0, 0.5)), lpCluster(perfFloorLamp, "floor", SIMD3(4.3, 0, -1.8)),
       lpCluster(perfChandelier, "ceiling", SIMD3(6, 2.7, 1)), lpCluster(perfSpot, "ceiling", SIMD3(-4.3, 2.7, -2)),
-      lpCluster(perfFloorLamp, "floor", SIMD3(4.25, 0, 1.9), size: SIMD2(0.8, 1.2), view: SIMD2(1, 0))]
+      lpCluster(perfFloorLamp, "floor", SIMD3(4.25, 0, 1.9), size: SIMD2(0.8, 1.2), view: SIMD2(1, 0)),
+      lpCluster(perfRug, "floor", SIMD3(4.6, 0, -0.6), size: SIMD2(1.6, 1.2))]
     let insideRoomPlan = [lpCluster(perfPlant, "floor", SIMD3(-1, 0, 1)), lpCluster(perfFloorLamp, "floor", SIMD3(0.1, 0, 1), score: 0.95),
       lpCluster(perfRug, "floor", SIMD3(0.5, 0, -2), size: SIMD2(1.6, 1.2))]
-    clusters += outsideFloor + insideRoomPlan
+    // The extras must not merge with or duplicate a fuse-grown neighbour: clear the same surface within 2.5 m (plan view) of each.
+    let extras = outsideFloor + insideRoomPlan
+    clusters.removeAll { c in extras.contains { $0.surface == c.surface && hypot($0.position.x - c.position.x, $0.position.z - c.position.z) < 2.5 } }
+    clusters += extras
 
     // 1. The live plan equals the snapshot's plan with C4 off.
-    let snapshot = lpSnapshot(clusters)
-    let live = lpLive(clusters), plan = live.plan
+    // Per-key limits lifted so the extras are not pushed out by fuse-grown neighbours of the same key (the limits themselves are covered in section 7).
+    let wide = Dictionary(uniqueKeysWithValues: [perfPlant, perfFloorLamp, perfRug, perfChandelier, perfSpot, perfCurtain, perfMirror].map { ($0.key!, 40) })
+    let snapshot = lpSnapshot(clusters, keyLimits: wide)
+    let live = lpLive(clusters, keyLimits: wide), plan = live.plan
     check(plan.reasons == snapshot.plan.reasons, "c4 nil and a disabled C4 context give identical reasons")
     check(plan.clusters.count == snapshot.plan.clusters.count && zip(plan.clusters, snapshot.plan.clusters).allSatisfy { a, b in
       a.clusterId == b.clusterId && a.position == b.position && a.size == b.size && a.n == b.n && a.merged == b.merged && a.surface == b.surface }, "and identical clusters (ids, positions, sizes)")
@@ -80,13 +106,11 @@ struct LivePlanTests {
 
     // 2. See = get.
     let eligible = snapshot.eligible
-    let hiddenByRule = eligible.filter { c in
-      guard c.surface != "wall", let box = lpReferenceBox(c) else { return false }
-      return lpOutside(box.center.x, box.center.z) > 0.5 + 1e-6  // the box centre, not the fused point
-    }
-    let shiftedLamp = eligible.first { $0.entry.key == "lighting.floor_lamp" && $0.position.x == 4.25 }
-    check(shiftedLamp.map { lpOutside($0.position.x, $0.position.z) < 0.5 && lpReferenceBox($0).map { lpOutside($0.center.x, $0.center.z) > 0.5 } == true } == true
-      && hiddenByRule.contains { $0.position.x == 4.25 }, "the fixture has a lamp whose fused point is inside the 0.5 m band but whose box centre is outside it")
+    let hiddenByRule = eligible.filter { lpJSDropped($0) }
+    let snappedLamp = eligible.first { $0.entry.key == "lighting.floor_lamp" && $0.position.x == 4.25 }
+    check(snappedLamp != nil && lpOutside(4.25, 1.9) == 0.25 && !lpJSDropped(snappedLamp!) && lpOutside(snappedLamp!.position.x + 0.3, 1.9) < 0.6, "the fixture has an upright floor item outside the polygon that JS snaps against the wall and keeps")
+    let rugE = eligible.first { $0.entry.key == "textiles.rug" && abs($0.position.x - 4.6) < 0.01 }, lampE = eligible.first { $0.entry.key == "lighting.floor_lamp" && abs($0.position.x - 4.3) < 0.01 }
+    check(rugE.map { lpJSDropped($0) } == true && lampE.map { !lpJSDropped($0) } == true, "a flat rug 0.6 m outside is dropped by JS while a lamp 0.3 m outside is kept: \(eligible.filter { $0.entry.key == "textiles.rug" }.map { $0.position })")
     var refused = 0
     for c in eligible where c.surface == "wall" {
       var normal: SIMD3<Float>?
@@ -94,7 +118,7 @@ struct LivePlanTests {
       if normal == nil { refused += 1 }
     }
     let expected = eligible.map(\.clusterId).filter { id in !hiddenByRule.contains { $0.clusterId == id } }
-    check(!eligible.isEmpty && hiddenByRule.count >= 3, "the fixture has eligible clusters and some outside the room: \(eligible.count), \(hiddenByRule.count) outside")
+    check(!eligible.isEmpty && hiddenByRule.count >= 3 && !hiddenByRule.contains { $0.position.x == 4.25 }, "the fixture has eligible clusters and some outside the room: \(eligible.count), \(hiddenByRule.count) outside")
     check(live.output.boxes.map(\.id) == expected && refused == 0, "the live box ids equal the snapshot's eligible cluster ids in rank order, minus the outside-room ones: \(live.output.boxes.count) vs \(expected.count)")
     check(live.output.hiddenOutside == hiddenByRule.count, "and the outside-room clusters are counted: \(live.output.hiddenOutside) vs \(hiddenByRule.count)")
     let flaggedIds = Set(snapshot.eligible.filter { $0.tier == "low" }.map(\.clusterId))
@@ -159,12 +183,22 @@ struct LivePlanTests {
       check(withFloor.output.boxes.contains { $0.center.x == 4.3 } && !withFloor.output.boxes.contains { $0.center.x > 4.6 }, "a floor lamp 0.3 m outside is shown, one 0.8 m outside is hidden")
       check(!withFloor.output.boxes.contains { $0.key == "lighting.chandelier" }, "a ceiling chandelier 0.7 m outside is hidden")
       check(withFloor.output.hiddenOutside == 2, "and both hidden ones are counted: \(withFloor.output.hiddenOutside)")
-      // The rule tests the box centre: a wide lamp fused 0.25 m outside, seen from the room, is 0.55 m outside; the same lamp seen from outside is shown.
-      let wide = lpCluster(perfFloorLamp, "floor", SIMD3(4.25, 0, 1.9), size: SIMD2(0.8, 1.2), view: SIMD2(1, 0))
-      let wideOut = lpLive([wide], manual: []).output
-      check(wideOut.boxes.isEmpty && wideOut.hiddenOutside == 1, "a box whose centre is 0.55 m outside is hidden although its fused point is 0.25 m outside")
-      let wideIn = lpCluster(perfFloorLamp, "floor", SIMD3(4.25, 0, 1.9), size: SIMD2(0.8, 1.2), view: SIMD2(-1, 0))
-      check(lpLive([wideIn], manual: []).output.boxes.count == 1, "the same lamp seen from the other side has its centre 0.05 m inside and is shown")
+      // The rule follows the JS steps: an upright floor item within 0.3 + depth / 2 of a wall is snapped against it and kept, however far past the wall it was fused.
+      let snapped = lpCluster(perfFloorLamp, "floor", SIMD3(4.25, 0, 1.9), size: SIMD2(0.8, 1.2), view: SIMD2(1, 0))  // 0.25 m out, depth 0.6: kept
+      check(lpLive([snapped], manual: []).output.boxes.count == 1 && lpLive([snapped], manual: []).output.hiddenOutside == 0, "a lamp fused 0.25 m past the wall is snapped by JS and so is drawn")
+      let plantEdge = lpCluster(perfPlant, "floor", SIMD3(4.5, 0, 0)), plantOut = lpCluster(perfPlant, "floor", SIMD3(4.65, 0, 0))  // plant depth 0.5: snap up to 0.55 m
+      check(lpLive([plantEdge], manual: []).output.boxes.count == 1, "a plant 0.5 m outside is within 0.3 + 0.25 of the wall: kept")
+      check(lpLive([plantOut], manual: []).output.boxes.isEmpty && lpLive([plantOut], manual: []).output.hiddenOutside == 1, "a plant 0.65 m outside is beyond the snap and the 0.5 m line: hidden")
+      let mirrorEntry = perfEntry("mirror_floor", "decor.mirror", ["WALL", "FLOOR"])
+      check(lpLive([lpCluster(mirrorEntry, "floor", SIMD3(4.4, 0, 0))], manual: []).output.boxes.count == 1, "a floor mirror (depth 0.05) 0.4 m out is past the 0.325 snap but inside the 0.5 m line: kept")
+      check(lpLive([lpCluster(mirrorEntry, "floor", SIMD3(4.6, 0, 0))], manual: []).output.hiddenOutside == 1, "and 0.6 m out it is hidden")
+      let flatNear = lpCluster(perfRug, "floor", SIMD3(4.4, 0, 0), size: SIMD2(1.6, 1.2)), flatOut = lpCluster(perfRug, "floor", SIMD3(4.6, 0, 0), size: SIMD2(1.6, 1.2))
+      check(lpLive([flatNear], manual: []).output.boxes.count == 1 && lpLive([flatOut], manual: []).output.hiddenOutside == 1, "a flat rug keeps its fused point: 0.4 m out is kept, 0.6 m out is hidden")
+      // A ceiling key that may also sit on a wall is wall-attached within 0.3 m of a wall; one that may not keeps its point.
+      let wallCapable = perfEntry("ceiling_wall", "lighting.pendant", ["CEILING", "WALL"])
+      check(lpLive([lpCluster(wallCapable, "ceiling", SIMD3(4.25, 2.7, 0))], manual: []).output.boxes.count == 1, "a wall-capable ceiling item 0.25 m out is snapped to the wall and drawn")
+      check(lpLive([lpCluster(perfSpot, "ceiling", SIMD3(4.25, 2.7, 0))], manual: []).output.boxes.count == 1, "a ceiling-only item 0.25 m out is inside the 0.5 m line anyway")
+      check(lpLive([lpCluster(wallCapable, "ceiling", SIMD3(4.7, 2.7, 0))], manual: []).output.hiddenOutside == 1, "and 0.7 m out it is hidden")
       let withWalls = lpLive([near, far, ceiling, inside], manual: [], room: lpWallRoom)
       check(withWalls.output.boxes.count == 4 && withWalls.output.hiddenOutside == 0, "with a wall-derived polygon no outside rule applies")
       // A wall item beside the room is never hidden by the rule.
@@ -179,6 +213,14 @@ struct LivePlanTests {
       let out = lpLive([a, b], manual: []).output
       check(out.boxes.count == 1 && out.boxes[0].id == a.clusterId, "overlapping fragments give one box with the lead's id: \(out.boxes.map(\.id))")
       check(out.boxes[0].size.x > 1.9, "the merged box spans both fragments: \(out.boxes[0].size.x)")
+      check(out.boxes[0].aliases == [b.clusterId], "the merged box carries the id of the fragment it absorbed: \(out.boxes[0].aliases)")
+      // The merge relation the plan reports is the one the boxes use (wall and ground merges), and an unmerged cluster has no aliases.
+      let plan = lpLive([a, b], manual: []).plan
+      check(plan.mergedInto == [1: 0] && plan.reasons == ["eligible", "merged"], "plan.mergedInto maps the absorbed fragment to its lead: \(plan.mergedInto)")
+      let groundA = lpCluster(perfPlant, "floor", SIMD3(0, 0, 0), n: 6, score: 0.95, size: SIMD2(0.5, 0.8)), groundB = lpCluster(perfPlant, "floor", SIMD3(0.3, 0, 0), n: 4, score: 0.9, size: SIMD2(0.5, 0.8))
+      let ground = lpLive([groundA, groundB], manual: [], room: lpWallRoom, objects: [])
+      check(ground.output.boxes.count == 1 && ground.output.boxes[0].id == groundA.clusterId && ground.output.boxes[0].aliases == [groundB.clusterId], "a ground merge reports its absorbed id too: \(ground.output.boxes.map(\.aliases))")
+      check(lpLive([a], manual: []).output.boxes[0].aliases.isEmpty, "a lone fragment has no aliases")
       let alone = lpLive([a], manual: []).output.boxes
       check(alone.count == 1 && alone[0].size.x < 1.3, "a lone fragment keeps its own width")
     }

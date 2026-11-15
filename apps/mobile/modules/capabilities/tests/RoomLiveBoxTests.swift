@@ -216,6 +216,18 @@ struct RoomLiveBoxTests {
       r.setManual([m], now: rn); shown = lbTick(&r, rn, reduce: true)
       check(shown.count == 1 && shown[0].opacity == 1, "Reduce Motion: a manual mark is on at once")
       r.setManual([], now: rn); check(lbTick(&r, rn + 0.01, reduce: true).isEmpty, "Reduce Motion: undo is off at once")
+      // Undo then redo inside the fade: one track per id, revived (no duplicate drawn).
+      var v = RoomLiveBoxTracker(); var vn = 0.0
+      v.setManual([m], now: vn); _ = lbTick(&v, vn)
+      vn += 0.3; shown = lbTick(&v, vn)
+      v.setManual([], now: vn)
+      vn += 0.05; shown = lbTick(&v, vn)
+      check(shown.count == 1 && shown[0].opacity < 1, "undo starts a fade-out")
+      v.setManual([m], now: vn)
+      vn += 0.02; shown = lbTick(&v, vn)
+      check(shown.count == 1 && shown[0].id == m.id, "redo inside the fade revives the track: exactly one view with that id (\(shown.count))")
+      vn += 0.3; shown = lbTick(&v, vn)
+      check(shown.count == 1 && shown[0].opacity > 0.99, "and it is fully drawn afterwards, not removed with the old fade")
       // A style change applies at once; the label too.
       var s = RoomLiveBoxTracker(); var sn = 0.0, sg = 0
       lbVisible(&s, [a], gen: &sg, now: &sn)
@@ -234,49 +246,65 @@ struct RoomLiveBoxTests {
       check(shown.count == 1 && shown[0].box.kind == .lane && shown[0].box.style == .dotted, "a lane box is tracked like a detector box")
     }
 
-    // 5. Identity.
+    // 5. Identity: ids match; a handover happens only along a real merge (the box carries the ids it absorbed).
     do {
       let a = lbBox("A", key: "textiles.curtain", at: SIMD3(1, 1.2, -2), size: SIMD3(1.2, 2, 0.15), anchor: "WALL")
       var t = RoomLiveBoxTracker(); var now = 0.0, gen = 0
       lbVisible(&t, [a], gen: &gen, now: &now)
-      // The wall merge's lead changed: same key, 0.2 m away (radius 0.4 on a wall) -> a handover, no new track, no fade.
-      var b = a; b.id = "B"; b.center = SIMD3(1.2, 1.2, -2)
+      // A merge made another cluster the lead: the new box carries the absorbed id A, so the track is the same object: no new track, no fade.
+      var b = a; b.id = "B"; b.center = SIMD3(1.2, 1.2, -2); b.aliases = ["A"]
       gen += 1; t.apply(generation: gen, output: lbOut([b]), now: now)
       now += 0.02
       var views = lbTick(&t, now)
-      check(views.count == 1 && views[0].id == "B" && views[0].opacity > 0.99 && t.stats.handovers == 1 && t.trackCount == 1, "a changed cluster id in the radius is a handover: \(views.map(\.id)) \(t.stats.handovers)")
-      // A different key is a new track: the old one keeps counting its misses.
-      var c = b; c.id = "C"; c.key = "decor.mirror"
+      check(views.count == 1 && views[0].id == "B" && views[0].opacity > 0.99 && t.stats.handovers == 1 && t.trackCount == 1, "a lead change along a merge is a handover: \(views.map(\.id)) \(t.stats.handovers)")
+      // The same box under a new id WITHOUT a merge relation (same key, same place) is a new track: the original is not taken.
+      var c = b; c.id = "C"; c.aliases = []
       gen += 1; t.apply(generation: gen, output: lbOut([c]), now: now)
       now += 0.02; views = lbTick(&t, now)
-      check(views.count == 1 && views[0].id == "B" && t.trackCount == 1, "a different key starts a new (pending) track and the old one stays")
+      check(views.count == 1 && views[0].id == "B" && t.trackCount == 1 && t.stats.handovers == 1, "an unrelated new id is a new pending track and the old one stays")
       gen += 1; t.apply(generation: gen, output: lbOut([c]), now: now)
       for _ in 0..<8 { now += 0.05; views = lbTick(&t, now) }
       check(views.contains { $0.id == "C" } && views.contains { $0.id == "B" } && t.stats.handovers == 1, "after two generations C is drawn too and B has missed two")
       gen += 1; t.apply(generation: gen, output: lbOut([c]), now: now)
       for _ in 0..<10 { now += 0.05; views = lbTick(&t, now) }
       check(views.map(\.id) == ["C"], "and B leaves after its third missing generation: \(views.map(\.id))")
-      // Beyond the radius: a new track and the old one leaves by the hysteresis rule.
+      // Far apart or unrelated: no handover either.
       var t2 = RoomLiveBoxTracker(); var n2 = 0.0, g2 = 0
       lbVisible(&t2, [a], gen: &g2, now: &n2)
       var far = a; far.id = "F"; far.center = SIMD3(3, 1.2, -2)
       g2 += 1; t2.apply(generation: g2, output: lbOut([far]), now: n2)
       n2 += 0.02; views = lbTick(&t2, n2)
-      check(views.map(\.id) == ["A"] && t2.stats.handovers == 0, "beyond the radius there is no handover")
-      // The floor radius (0.6 m) is wider than a wall's (0.4 m).
-      var f = lbBox("P", key: "decor.plant", at: SIMD3(0, 0.25, -2)); var tf = RoomLiveBoxTracker(); var nf = 0.0, gf = 0
-      lbVisible(&tf, [f], gen: &gf, now: &nf)
-      f.id = "Q"; f.center = SIMD3(0.5, 0.25, -2)
-      gf += 1; tf.apply(generation: gf, output: lbOut([f]), now: nf)
-      check(tf.stats.handovers == 1, "a floor box hands over within 0.6 m")
-      // Two new ids and one track: the nearest takes over, the other starts new.
+      check(views.map(\.id) == ["A"] && t2.stats.handovers == 0, "an unrelated box elsewhere is no handover")
+      // Two merged boxes claim one track: the nearest takes it, the other starts new.
       var t3 = RoomLiveBoxTracker(); var n3 = 0.0, g3 = 0
       lbVisible(&t3, [a], gen: &g3, now: &n3)
-      var near1 = a; near1.id = "N1"; near1.center = SIMD3(1.3, 1.2, -2)
-      var near2 = a; near2.id = "N2"; near2.center = SIMD3(1.1, 1.2, -2)
+      var near1 = a; near1.id = "N1"; near1.center = SIMD3(1.3, 1.2, -2); near1.aliases = ["A"]
+      var near2 = a; near2.id = "N2"; near2.center = SIMD3(1.1, 1.2, -2); near2.aliases = ["A"]
       g3 += 1; t3.apply(generation: g3, output: lbOut([near1, near2]), now: n3)
       n3 += 0.02; views = lbTick(&t3, n3)
-      check(views.map(\.id) == ["N2"] && t3.stats.handovers == 1, "the nearest candidate takes the handover: \(views.map(\.id))")
+      check(views.map(\.id) == ["N2"] && t3.stats.handovers == 1, "the nearest claimant takes the handover: \(views.map(\.id))")
+      // Review M1 probe, generations g1-g5. A is visible after g2. In g3 it is missing one generation while an unrelated box X of the same key stands next to it.
+      // The original must not be taken (X would be drawn at once and A would go back to pending): A stays drawn, keeps its id, X appears after two generations.
+      var p = RoomLiveBoxTracker(); var pn = 0.0, pg = 0
+      var x = a; x.id = "X"; x.center = SIMD3(1.15, 1.2, -2)
+      lbVisible(&p, [a], gen: &pg, now: &pn)                                    // g1, g2: A visible
+      pg += 1; p.apply(generation: pg, output: lbOut([x]), now: pn)              // g3: A missing once, X new
+      pn += 0.02; views = lbTick(&p, pn)
+      check(views.map(\.id) == ["A"] && views[0].opacity > 0.99, "g3: the original is still drawn and X is not drawn yet: \(views.map(\.id))")
+      pg += 1; p.apply(generation: pg, output: lbOut([a, x]), now: pn)           // g4: A returns, X second generation
+      for _ in 0..<8 { pn += 0.05; views = lbTick(&p, pn) }
+      check(Set(views.map(\.id)) == ["A", "X"] && views.allSatisfy { $0.opacity > 0.99 }, "g4: A never went back to pending and X is drawn after its second generation: \(views.map(\.id))")
+      pg += 1; p.apply(generation: pg, output: lbOut([a, x]), now: pn)           // g5
+      pn += 0.05; views = lbTick(&p, pn)
+      check(Set(views.map(\.id)) == ["A", "X"] && p.stats.handovers == 0 && p.stats.appeared == 2 && p.stats.leftPlan == 0, "g5: both stay, with no handover, no rename and no departure: \(p.stats)")
+      // A track missing one generation is not renamed by a box that merely resembles it (same key, same place), merged or not: only an alias counts.
+      var q = RoomLiveBoxTracker(); var qn = 0.0, qg = 0
+      lbVisible(&q, [a], gen: &qg, now: &qn)
+      qg += 1; q.apply(generation: qg, output: lbOut([]), now: qn)
+      var twin = a; twin.id = "T"
+      qg += 1; q.apply(generation: qg, output: lbOut([twin]), now: qn)
+      qn += 0.02; views = lbTick(&q, qn)
+      check(views.map(\.id) == ["A"] && q.stats.handovers == 0, "a lookalike with a new id never takes a track that missed a generation")
     }
 
     // 6. Smoothing.
