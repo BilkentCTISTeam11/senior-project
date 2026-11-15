@@ -37,6 +37,8 @@ enum RoomProxy {
   /// per-frame slots, so six ceiling spots cannot starve the plants.
   static let hopelessAttempts = 12
   static let oversizeShare: Float = 0.98
+  /// The drift reference follows the cluster median with this gain per observation.
+  static let refGain: Float = 0.25
   /// Items thin on their own surface: depth cannot separate them from it, so they stay `ray` and their third axis is the class constant (`clamped`).
   static let thinKeys: Set<String> = detectorFlatKeys.union(["decor.mirror", "decor.wall_art"])
   /// Round items: the fallback of an unmeasured horizontal depth is their measured width.
@@ -57,7 +59,7 @@ enum RoomProxy {
      "bandBehindM": bandBehindM, "reads": [maxReads, fairReads], "detections": [maxDetections, fairDetections], "epsilon": [epsBaseM, epsRange],
      "minFrames": minFrames, "minSupportFrames": minSupportFrames, "bar": [barMin, barShare], "podiumMinM": podiumMinM, "snapExtraM": snapExtraM,
      "wallBackM": wallBackM, "spreadDeg": spreadDeg, "hysteresisDeg": hysteresisDeg, "wallSnapDeg": wallSnapDeg, "roundAspect": roundAspect, "areaTie": areaTie,
-     "extentPercentiles": [extentLo, extentHi], "verticalPercentiles": [verticalLo, verticalHi], "evictAfterS": evictAfterS, "fitIntervalS": fitIntervalS, "fitBudgetMs": fitBudgetMs]
+     "extentPercentiles": [extentLo, extentHi], "verticalPercentiles": [verticalLo, verticalHi], "evictAfterS": evictAfterS, "fitIntervalS": fitIntervalS, "driftRefGain": refGain, "fitBudgetMs": fitBudgetMs]
   }
 }
 
@@ -152,7 +154,7 @@ struct RoomProxyStore {
   let anchor: String
   var surfaceId: String?
   var origin: SIMD3<Float>
-  /// The cluster position when the store was anchored or last reset; drift is measured from it.
+  /// The drift reference: the cluster position at anchoring or reset, then following the median (gain `RoomProxy.refGain`); a jump away from it clears an established store.
   var ref: SIMD3<Float>
   var voxelSize = RoomProxy.voxelM
   var voxels = ContiguousArray<RoomProxyVoxel>()
@@ -334,7 +336,7 @@ extension RoomProxyStore {
   /// other axis that faces the mean camera position, as `detectorClusterBox` faces its box. Hysteresis keeps the old yaw until a new one differs by more than 10
   /// degrees on two consecutive fits (a wall-to-hull change adopts at once).
   private mutating func chooseYaw(centres: [SIMD3<Float>], centroid: SIMD3<Float>, scene: RoomProxyScene, camMean: SIMD3<Float>, viewDir: SIMD2<Float>,
-                                  flags: inout [String]) -> (wall: Int?, facing: String)? {
+                                  flags: inout [String], vote: Bool) -> (wall: Int?, facing: String)? {
     let vs = voxelSize
     var candidate: Float = 0, source = "wall", facing = "none", wallIndex: Int?
     if anchor == "WALL" {
@@ -382,7 +384,8 @@ extension RoomProxyStore {
     var used = candidate
     if let current = yaw {
       if yawSource == "wall" && source != "wall" { yawPending = 0 }
-      else if proxyAngleDiff(candidate, current) * 180 / .pi <= RoomProxy.hysteresisDeg { used = current; yawPending = 0 }
+      else if proxyAngleDiff(candidate, current) * 180 / .pi <= RoomProxy.hysteresisDeg { used = current; if vote { yawPending = 0 } }
+      else if !vote { used = current }
       else { yawPending += 1; if yawPending >= 2 { yawPending = 0 } else { used = current } }
     }
     if used == candidate { yawSource = source }
@@ -391,8 +394,9 @@ extension RoomProxyStore {
   }
 
   /// Fits the store (see `chooseYaw`): robust extents in the box frame (unweighted occupancy percentiles p3 / p97 plus one voxel), the support snap of the bottom, the
-  /// status per axis and the source. Mutates only the yaw state (hysteresis). The support bar scales with the cluster's ray face area.
-  mutating func fit(scene: RoomProxyScene, ceilingHeight: Float) -> RoomProxyFit {
+  /// status per axis and the source. Mutates only the yaw state (hysteresis; `vote: false` refits without counting as another consecutive vote, for the Done refit of a store that
+  /// has no new data). The support bar scales with the cluster's ray face area.
+  mutating func fit(scene: RoomProxyScene, ceilingHeight: Float, vote: Bool = true) -> RoomProxyFit {
     let vs = voxelSize
     var result = RoomProxyFit()
     result.frames = frames; result.views = views.count; result.spreadDeg = spread()
@@ -429,7 +433,7 @@ extension RoomProxyStore {
     if viewLength > 1e-3 { viewDir /= viewLength }
     for c in centres { centroid += c }
     centroid /= Float(supported)
-    guard let frame = chooseYaw(centres: centres, centroid: centroid, scene: scene, camMean: camMean, viewDir: viewDir, flags: &result.flags) else { return result }
+    guard let frame = chooseYaw(centres: centres, centroid: centroid, scene: scene, camMean: camMean, viewDir: viewDir, flags: &result.flags, vote: vote) else { return result }
     let yawUsed = yaw ?? 0
     result.yaw = yawUsed; result.yawSource = yawSource; result.facing = frame.facing
     let cosY = cos(yawUsed), sinY = sin(yawUsed)
@@ -601,9 +605,12 @@ struct RoomProxyStores {
       guard let si = slot(for: d, t: f.t) else { continue }
       taken += 1; stats.detections += 1
       slots[si].attempts += 1
-      if simd_distance(d.position, slots[si].ref) > 0.5 * d.radius {
+      // Drift: an established store (3 frames or more) is cleared when the cluster median jumps more than half the fuse radius away from the reference point. The
+      // reference follows the median with a gain of 0.25, so a median that wanders gradually (a floor item's front-bottom hit moves round it as the owner walks; a young
+      // cluster's median is still settling) never clears a store; only a jump does. A young store only follows.
+      if slots[si].frames >= RoomProxy.minFrames, simd_distance(d.position, slots[si].ref) > 0.5 * d.radius {
         slots[si].reset(at: d.position); stats.driftReset += 1
-      }
+      } else { slots[si].ref += (d.position - slots[si].ref) * RoomProxy.refGain }
       // The RoomPlan boxes whose projection meets the 2D box, nearest first, at most 4: their faces (not their volume) are rejected.
       if rects == nil { rects = f.scene.boxes.map { roomVoteProjectedRect($0.object, camera: camera) } }
       var boxes: [(Int, Float)] = []
@@ -794,7 +801,7 @@ extension RoomProxyStores {
     let start = ProcessInfo.processInfo.systemUptime
     let height = scene.ceiling - scene.floor
     for i in slots.indices {
-      let fit = slots[i].fit(scene: scene, ceilingHeight: height)
+      let fit = slots[i].fit(scene: scene, ceilingHeight: height, vote: slots[i].dirtySince != nil)
       slots[i].dirtySince = nil
       if !(slots[i].latched && fit.src != "depth") { slots[i].lastFit = fit; if fit.src == "depth" { slots[i].latched = true } }
     }

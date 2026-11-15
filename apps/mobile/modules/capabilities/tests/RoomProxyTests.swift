@@ -154,11 +154,11 @@ struct Item {
 /// Feeds the cameras one per frame (frame time 0, 1, 2 ... so the 1 Hz tick could run) and returns the stores.
 @discardableResult
 func feed(_ stores: inout RoomProxyStores, _ item: Item, prims: [Prim], objects: [RoomColorObject] = [], cams: [RoomCropCamera], clusterId: String? = nil, score: Float = 0.9, seed: UInt64 = 7,
-          t0: Double = 0, fair: Bool = false, noise: Bool = true) -> RoomProxyScene {
+          t0: Double = 0, fair: Bool = false, noise: Bool = true, positionAt: ((Int) -> SIMD3<Float>)? = nil) -> RoomProxyScene {
   let sc = scene(objects)
   for (i, cam) in cams.enumerated() {
     let map = render(cam, prims, width: depthW, height: depthH, seed: seed &+ UInt64(i) &* 977, noise: noise)
-    let d = RoomProxyDetection(id: 0, clusterId: clusterId ?? item.clusterId, key: item.key, anchor: item.anchor, surfaceId: item.surfaceId, score: score, rect: rect(of: item.aim, cam), position: item.position,
+    let d = RoomProxyDetection(id: 0, clusterId: clusterId ?? item.clusterId, key: item.key, anchor: item.anchor, surfaceId: item.surfaceId, score: score, rect: rect(of: item.aim, cam), position: positionAt?(i) ?? item.position,
       radius: item.anchor == "CEILING" ? 0.35 : item.anchor == "WALL" ? 0.4 : 0.6, faceArea: item.size.x * item.size.y, clusterN: 5)
     stores.observe(RoomProxyFrame(t: t0 + Double(i), camera: cam, raw: map, detections: [d], scene: sc, fair: fair))
   }
@@ -467,6 +467,21 @@ struct RoomProxyTests {
       _ = sc
     }
     do {
+      // A cluster median that wanders 0.35 m over the walk-round (a floor item's front-bottom hit moves round it) never clears the store: only a jump does. The store keeps
+      // its voxels and its depth is still measured.
+      var stores = RoomProxyStores()
+      let cams = arc(center: box.center, radius: 1.7, degrees: [-25, -12, 0, 12, 25, 18, -18, 8, -8, 20, -20, 5])
+      let sc = feed(&stores, boxItem, prims: [.box(center: box.center, half: box.half, yaw: 0)], cams: cams, positionAt: { i in boxItem.position + SIMD3(0.35 * Float(i) / 11, 0, 0) })
+      let fit = fitOf(stores, boxItem.clusterId, sc)
+      print("METRIC gradual drift 0.35 m: driftReset=\(stores.stats.driftReset) \(describe(fit))")
+      check(stores.stats.driftReset == 0, "a gradual drift of 0.35 m clears nothing: \(stores.stats.driftReset)")
+      check(fit.axes == [.measured, .measured, .measured] && stores.store(boxItem.clusterId)!.voxels.count > 100, "the store keeps its depth measured: \(describe(fit))")
+      // A young store (under 3 frames) only follows even a jump.
+      var young = RoomProxyStores()
+      feed(&young, boxItem, prims: [.box(center: box.center, half: box.half, yaw: 0)], cams: Array(cams.prefix(2)), positionAt: { i in boxItem.position + SIMD3(0.8 * Float(i), 0, 0) })
+      check(young.stats.driftReset == 0, "a young store is never cleared: \(young.stats.driftReset)")
+    }
+    do {
       // Aspect guard, raw only, thermal and the need-first selection.
       var stores = RoomProxyStores()
       let item = Item(key: "climate.radiator", anchor: "WALL", surfaceId: "W-N", position: SIMD3(0.2, 0.6, -2), aim: corners(SIMD3(0.2, 0.6, -1.85), SIMD3(0.3, 0.3, 0.15)), size: SIMD2(0.6, 0.6))
@@ -572,17 +587,17 @@ struct RoomProxyTests {
       let plain = detectorBoundedJSON(block)!
       check((plain["stats"] as? [String: Any])?["proxyDropped"] == nil, "no proxy member, no shed")
       let pad = String(repeating: "x", count: 200)
-      let big = rows.map { var r = $0; r["proxy"] = ["src": "ray", "pad1": pad, "pad2": pad, "pad3": pad, "pad4": pad, "pad5": pad, "pad6": pad, "pad7": pad, "pad8": pad, "pad9": pad, "pad10": pad, "pad11": pad, "pad12": pad, "pad13": pad, "pad14": pad, "pad15": pad, "pad16": pad] as [String: Any]; return r }
+      let big = rows.map { var r = $0; r["proxy"] = ["src": "ray", "pad1": pad, "pad2": pad, "pad3": pad, "pad4": pad, "pad5": pad, "pad6": pad, "pad7": pad, "pad8": pad, "pad9": pad, "pad10": pad, "pad11": pad, "pad12": pad, "pad13": pad, "pad14": pad, "pad15": pad, "pad16": pad, "pad17": pad, "pad18": pad, "pad19": pad, "pad20": pad, "pad21": pad, "pad22": pad, "pad23": pad, "pad24": pad] as [String: Any]; return r }
       block["clusters"] = big
       block["stats"] = ["inferred": 5, "proxy": ["stores": 2]] as [String: Any]
+      check((try? JSONSerialization.data(withJSONObject: block).count).map { $0 > 1_000_000 } == true, "the padded block is over the 1 MB ceiling by construction")
       let bounded = detectorBoundedJSON(block)
-      let boundedRows = bounded?["clusters"] as? [[String: Any]]
-      if let bounded, (try? JSONSerialization.data(withJSONObject: bounded).count).map({ $0 < 1_000_000 }) == true, let boundedRows {
-        // Either the block fit (no shed) or the proxy members were shed first and every row of the old block survived.
-        let shed = (bounded["stats"] as? [String: Any])?["proxyDropped"] as? Bool == true
-        check(!shed || (boundedRows.count == rows.count && boundedRows.allSatisfy { $0["proxy"] == nil }), "proxy members are shed before rows are thinned: \(boundedRows.count)/\(rows.count)")
-        print("METRIC byte budget: shed proxy first = \(shed), rows kept \(boundedRows.count)/\(rows.count)")
-      } else { check(false, "the bounded block must exist") }
+      guard let bounded, let boundedRows = bounded["clusters"] as? [[String: Any]] else { check(false, "the bounded block must exist"); return }
+      let shed = (bounded["stats"] as? [String: Any])?["proxyDropped"] as? Bool == true
+      check(shed && boundedRows.count == rows.count && boundedRows.allSatisfy { $0["proxy"] == nil } && (bounded["stats"] as? [String: Any])?["proxy"] != nil,
+        "the proxy rows are shed first (rows kept, stats.proxy kept): shed \(shed), rows \(boundedRows.count)/\(rows.count)")
+      check((try? JSONSerialization.data(withJSONObject: bounded).count).map { $0 < 1_000_000 } == true, "and the block then fits")
+      print("METRIC byte budget: shed proxy first = \(shed), rows kept \(boundedRows.count)/\(rows.count)")
     }
 
     // MARK: Determinism: the rows of a seeded multi-class scenario are one fixed fingerprint in every process (no Dictionary order, no hasher seed, no clock in the numbers).
