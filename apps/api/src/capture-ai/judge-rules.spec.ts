@@ -150,15 +150,25 @@ describe('OC-08 inputs hash', () => {
     const first = judgeInputsHash(input);
     expect(first).toMatch(/^[a-f0-9]{64}$/);
     expect(judgeInputsHash({ ...input, frameSha256: [...input.frameSha256] })).toBe(first);
-    expect(JUDGE_PROMPT_VERSION).toBe('judge-v1');
+    // OC-07 07e: the prompt no longer excuses a plain side by default, and the task carries the scan's facts.
+    expect(JUDGE_PROMPT_VERSION).toBe('judge-v2');
     expect(first).toBe(judgeInputsHash(JSON.parse(JSON.stringify(input)) as typeof input));
+    // Nothing known about the scan hashes as "no back panel, no flag", whether the facts are absent or empty.
+    expect(judgeInputsHash({ ...input, scan: { backPanel: false, closedSide: null } })).toBe(first);
   });
   it.each([
     ['model', { model: 'claude-opus-5-6' }], ['evidence', { evidenceId: 'ev2' }], ['frame order', { frameSha256: ['b'.repeat(64), 'a'.repeat(64)] }],
     ['a frame', { frameSha256: ['a'.repeat(64)] }], ['a render', { renderSha256: ['d'.repeat(64)] }], ['the size', { sizeMm: [1290, 1910, 510] as const }],
     ['the name', { name: 'Dolap' }], ['the category', { categoryId: 'cat2' }],
+    ['the back panel', { scan: { backPanel: true, closedSide: null } }],
+    ['the closed-side flag', { scan: { backPanel: false, closedSide: { phoneNoScanPass: true, fileSignals: false, view: null } } }],
   ])('changes with the %s', (_name, over) => {
     expect(judgeInputsHash({ ...input, ...over })).not.toBe(judgeInputsHash(input));
+  });
+  it('tells the closed-side bases and views apart', () => {
+    const flag = (phoneNoScanPass: boolean, fileSignals: boolean, view: 'back' | 'left' | null) =>
+      judgeInputsHash({ ...input, scan: { backPanel: false, closedSide: { phoneNoScanPass, fileSignals, view } } });
+    expect(new Set([flag(true, false, null), flag(false, true, 'back'), flag(true, true, 'back'), flag(false, true, 'left')]).size).toBe(4);
   });
   it('sizes are whole millimetres from the stored metres', () => {
     expect(sizeMm({ width: 1.2904, depth: 0.51, height: 1.9 })).toEqual([1290, 510, 1900]);

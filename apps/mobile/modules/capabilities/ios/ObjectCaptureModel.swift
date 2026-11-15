@@ -33,6 +33,10 @@ final class ObjectCaptureModel: ObservableObject {
   private var finishRequestedAt: TimeInterval?
   private var requestedError: String?
   private var ended = false
+  /// OC-07 07e: the capture's folder, and the passes of this capture (the SDK has no count of its own).
+  private var store: ObjectCaptureStore?
+  private var passes = ObjectCapturePassTally()
+  private var factsRecorded = false
 
   init(labels: [String: String], minShots: Int = objectCaptureDefaultMinShots) {
     self.labels = labels; self.minShots = max(1, minShots)
@@ -41,6 +45,7 @@ final class ObjectCaptureModel: ObservableObject {
 
   func start(store: ObjectCaptureStore) {
     guard session == nil, !ended else { return }
+    self.store = store
     let capture = ObjectCaptureSession()
     var config = ObjectCaptureSession.Configuration()
     config.checkpointDirectory = store.snapshots
@@ -186,11 +191,17 @@ final class ObjectCaptureModel: ObservableObject {
   func reset() { guard phase == "detecting", !paused else { return }; _ = session?.resetDetection(); refresh() }
   func capture() { guard canCapture else { return }; session?.startCapturing(); refresh() }
   func shoot() { guard canShoot else { return }; session?.requestImageCapture() }
-  func newPass() { guard canFinish, completedPass else { return }; session?.beginNewScanPass(); refresh() }
+  func newPass() {
+    guard canFinish, completedPass, let session else { return }
+    passes.beganNewPass()
+    session.beginNewScanPass()
+    refresh()
+  }
   func prepareFlip() { guard canFlip else { return }; preparingFlip = true; applyPauseState(); refresh() }
   func confirmFlip() {
     guard preparingFlip, !inactive, let session, session.state == .capturing,
       session.userCompletedScanPass, session.isPaused else { return }
+    passes.beganNewPass()
     session.beginNewScanPassAfterFlip()
     preparingFlip = false
     // The SDK may leave the next pass paused. Resume now, or on the first interactive poll.
@@ -202,8 +213,18 @@ final class ObjectCaptureModel: ObservableObject {
     guard canFinish, !finishRequested else { return }
     finishRequested = true
     finishRequestedAt = ProcessInfo.processInfo.systemUptime
+    // Before finish(): the session's pass flag and shot count are read while it is still capturing, and a FINISH_FAILED
+    // capture that is resumed keeps them.
+    recordFacts()
     session?.finish()
     refresh()
+  }
+  /// OC-07 07e: once per capture, at Finish or when an interruption keeps the images for a resume. A capture that is
+  /// deleted (cancelled, failed) needs none.
+  private func recordFacts() {
+    guard !factsRecorded, let session, let store else { return }
+    factsRecorded = true
+    store.recordCaptureFacts(passes.record(shotsTaken: session.numberOfShotsTaken, currentPassComplete: session.userCompletedScanPass))
   }
   func cancel(code: String = "CANCELLED") {
     guard !ended, requestedError == nil else { return }
@@ -212,6 +233,7 @@ final class ObjectCaptureModel: ObservableObject {
     if code == "CANCELLED" && (finishRequested || session?.state == .finishing) { return }
     requestedError = code
     guard let session else { terminal(code); return }
+    if code == "INTERRUPTED" { recordFacts() }
     session.cancel()
     refresh()
   }
@@ -223,6 +245,8 @@ final class ObjectCaptureModel: ObservableObject {
   }
   private func terminal(_ code: String?) {
     guard !ended else { return }
+    // A failure the SDK reports itself (no cancel from here) that keeps the images for a resume.
+    if code == "INTERRUPTED" || code == "FINISH_FAILED" { recordFacts() }
     ended = true
     observation?.cancel(); observation = nil
     for observer in observers { NotificationCenter.default.removeObserver(observer) }

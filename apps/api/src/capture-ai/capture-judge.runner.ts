@@ -8,7 +8,7 @@ import { AppConfigService } from '../config/app-config.service';
 import { CaptureJudgeService, JUDGE_REVIEW_READER, type JudgeReviewReader } from './capture-judge.service';
 import { judgeAnswerOf, type StoredJudgement } from './judge-answer';
 import { pickJudgeImages, type JudgeImagePlan } from './judge-images';
-import { JUDGE_SYSTEM, judgeTask } from './judge-prompt';
+import { JUDGE_SYSTEM, judgeScanFacts, judgeTask } from './judge-prompt';
 import {
   JUDGE_CHILD_WAIT_MS, JUDGE_FAILURES, JUDGE_HOLD_RETRY_MS, JUDGE_ROWS_PER_RUN, JUDGE_TICK_MS, JUDGE_TRANSIENT_RETRY_MS,
   judgeCallTimeoutMs, judgeEvidence, judgeFailureOf, judgeInputsHash, judgeMessage, judgeRowChange, judgeTarget, judgeTransientPauseMs, sizeMm,
@@ -190,9 +190,11 @@ export class CaptureJudgeRunner implements OnApplicationBootstrap, OnModuleDestr
 
     // 5. The inputs' fingerprint, kept with the row before the call; it also renews the lease and fails when it lapsed (m1).
     const model = modelForFeature('capture-judge', this.config);
+    // OC-07 07e: the back panel of a repair and the closed-side flag, from the asset's own metadata.
+    const scan = judgeScanFacts(target.judgeKind, facts.repairMetadata);
     const inputsHash = judgeInputsHash({
       model, evidenceId: set.id, frameSha256: plan.frames.map((index) => set.frames[index]!.sha256), renderSha256: renders.map((render) => render.sha256),
-      sizeMm: sizeMm(facts), name: facts.productName, categoryId: facts.categoryId,
+      sizeMm: sizeMm(facts), name: facts.productName, categoryId: facts.categoryId, scan,
     });
     if (!(await this.store.setInputsHash(row, inputsHash))) {
       this.log.warn(`Capture judge: judgement ${row.id} was not sent, its lease lapsed while its images were read.`);
@@ -202,7 +204,7 @@ export class CaptureJudgeRunner implements OnApplicationBootstrap, OnModuleDestr
 
     // 6. The call.
     const [widthMm, depthMm, heightMm] = sizeMm(facts);
-    const task = judgeTask({ kind: target.judgeKind, name: facts.productName, category: facts.categoryName, widthMm, depthMm, heightMm });
+    const task = judgeTask({ kind: target.judgeKind, name: facts.productName, category: facts.categoryName, widthMm, depthMm, heightMm, scan });
     let answer: StoredJudgement;
     let callId: string;
     let answeredBy: string;

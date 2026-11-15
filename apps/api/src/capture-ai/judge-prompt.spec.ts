@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { JUDGE_ADVICE_CODES, JUDGE_FLAW_CODES } from './codes';
-import { JUDGE_DATA_CLOSE, JUDGE_DATA_MAX_CHARS, JUDGE_DATA_OPEN, JUDGE_PROMPT_VERSION, JUDGE_SYSTEM, judgeDataLine, judgeFrameLabel, judgeRenderLabel, judgeTask, type JudgeTaskInput } from './judge-prompt';
+import { JUDGE_DATA_CLOSE, JUDGE_DATA_MAX_CHARS, JUDGE_DATA_OPEN, JUDGE_PROMPT_VERSION, JUDGE_SYSTEM, judgeDataLine, judgeFrameLabel, judgeRenderLabel, judgeScanFacts, judgeTask, type JudgeTaskInput } from './judge-prompt';
 
 const WARDROBE: JudgeTaskInput = { kind: 'ROOT', name: 'Indre 3 kapılı gardırop', category: 'gardirop', widthMm: 1290, depthMm: 510, heightMm: 1910 };
 
@@ -78,5 +78,77 @@ describe('OC-08 judge prompt', () => {
     // The privacy rule and the reflective rule are in it.
     expect(JUDGE_SYSTEM).toContain('Do not describe or mention a person, a face');
     expect(JUDGE_SYSTEM).toMatch(/mirror, chrome, glass and high-gloss lacquer/);
+  });
+});
+
+describe('OC-07 07e: a plain side is excused only where the repair put it', () => {
+  it('the system prompt no longer excuses a flat, plain back by default; the underside stays excused', () => {
+    expect(JUDGE_SYSTEM).not.toContain('A flat back or a flat underside in one plain colour is therefore expected');
+    expect(JUDGE_SYSTEM).toContain('A flat underside in one plain colour is therefore expected and is not a flaw.');
+    expect(JUDGE_SYSTEM).toContain('A flat back in one plain colour is expected only where the automatic repair put it there');
+    expect(JUDGE_SYSTEM).toContain('when the task says that the repair added a back panel');
+    // A side the reconstruction closed by itself: reported with an existing code, never excused as a panel.
+    expect(JUDGE_SYSTEM).toContain('close a side the camera never saw by itself');
+    expect(JUDGE_SYSTEM).toContain('list MISSING_PART');
+    expect(JUDGE_SYSTEM).toContain('Do not excuse a plain side of such a scan as a repair panel.');
+  });
+
+  it('a child says whether the repair added a back panel; a root says nothing of one', () => {
+    const panel = judgeTask({ ...WARDROBE, kind: 'CHILD', scan: { backPanel: true, closedSide: null } });
+    const none = judgeTask({ ...WARDROBE, kind: 'CHILD', scan: { backPanel: false, closedSide: null } });
+    expect(panel).toContain('The repair added a flat back panel');
+    expect(none).toContain('The repair added no back panel');
+    // Facts that are absent count as no panel.
+    expect(judgeTask({ ...WARDROBE, kind: 'CHILD' })).toContain('The repair added no back panel');
+    expect(judgeTask(WARDROBE)).not.toMatch(/back panel/);
+    expect(judgeTask({ ...WARDROBE, scan: { backPanel: false, closedSide: null } })).toBe(judgeTask(WARDROBE));
+  });
+
+  it('the closed-side flag tells the judge what is known, outside the vendor\'s data block', () => {
+    const phone = judgeTask({ ...WARDROBE, scan: { backPanel: false, closedSide: { phoneNoScanPass: true, fileSignals: false, view: null } } });
+    expect(phone).toContain('A side of this product may not have been shot: the phone reports that the vendor finished the scan without completing a full pass around the product.');
+    expect(phone).not.toContain('scan file has no opening');
+    const file = judgeTask({ ...WARDROBE, scan: { backPanel: false, closedSide: { phoneNoScanPass: true, fileSignals: true, view: 'back' } } });
+    expect(file).toContain('without completing a full pass around the product, and the scan file has no opening, and its side that faces the render called back is much coarser and plainer');
+    const unnamed = judgeTask({ ...WARDROBE, scan: { backPanel: false, closedSide: { phoneNoScanPass: false, fileSignals: true, view: null } } });
+    expect(unnamed).toContain('one of its sides is much coarser and plainer');
+    for (const task of [phone, file, unnamed]) {
+      expect(dataBlock(task)).toHaveLength(2);
+      expect(task.indexOf('may not have been shot')).toBeLessThan(task.indexOf(JUDGE_DATA_OPEN));
+      expect(task).not.toMatch(new RegExp('[\\u2013\\u2014]'));
+    }
+  });
+
+  it('a repaired child whose flag is the phone\'s alone is told that the panel is the unseen side, not pointed at the panel', () => {
+    const phoneOnly = { phoneNoScanPass: true, fileSignals: false, view: null };
+    const task = judgeTask({ ...WARDROBE, kind: 'CHILD', scan: { backPanel: true, closedSide: phoneOnly } });
+    expect(task).toContain('The repair added a flat back panel');
+    expect(task).toContain('The back panel of the repair closes the side the camera never saw.');
+    expect(task).toContain('on any other side, or in the renders before the repair, is still a flaw');
+    expect(task).not.toContain('A side of this product may not have been shot');
+    // Without a panel (a root, or a child without cap_back) the general sentence stands.
+    for (const input of [{ ...WARDROBE }, { ...WARDROBE, kind: 'CHILD' as const }]) {
+      expect(judgeTask({ ...input, scan: { backPanel: false, closedSide: phoneOnly } })).toContain('A side of this product may not have been shot');
+    }
+    // The file's own signal on a child keeps the general sentence: the made-up side is not known to be the panel's.
+    expect(judgeTask({ ...WARDROBE, kind: 'CHILD', scan: { backPanel: true, closedSide: { ...phoneOnly, fileSignals: true, view: 'left' } } }))
+      .toContain('faces the render called left');
+  });
+
+  it('judgeScanFacts reads the back panel of a child and the worker\'s closed-side record', () => {
+    const record = { schemaVersion: 1, code: 'CLOSED_SIDE_SUSPECTED', basis: ['FILE_SIGNALS'], side: 'back', phone: 'UNKNOWN' };
+    expect(judgeScanFacts('CHILD', { analysis: { operations: ['cap_back', 'fill_holes'] } })).toEqual({ backPanel: true, closedSide: null });
+    // A root is never told of a panel, whatever its analysis chose: the panel is the child's.
+    expect(judgeScanFacts('ROOT', { analysis: { operations: ['cap_back'] } })).toEqual({ backPanel: false, closedSide: null });
+    expect(judgeScanFacts('CHILD', { analysis: { operations: ['cap_base'] }, closedSide: record }))
+      .toEqual({ backPanel: false, closedSide: { phoneNoScanPass: false, fileSignals: true, view: 'back' } });
+    expect(judgeScanFacts('ROOT', { closedSide: { ...record, basis: ['PHONE_NO_SCAN_PASS'], side: null } }))
+      .toEqual({ backPanel: false, closedSide: { phoneNoScanPass: true, fileSignals: false, view: null } });
+    // Not suspected, another version, no basis, a foreign view, or no metadata: nothing is said.
+    for (const closedSide of [{ ...record, code: null }, { ...record, schemaVersion: 2 }, { ...record, basis: [] }, 'x', null]) {
+      expect(judgeScanFacts('ROOT', { closedSide }).closedSide).toBeNull();
+    }
+    expect(judgeScanFacts('ROOT', { closedSide: { ...record, side: 'top' } }).closedSide?.view).toBeNull();
+    expect(judgeScanFacts('ROOT', null)).toEqual({ backPanel: false, closedSide: null });
   });
 });

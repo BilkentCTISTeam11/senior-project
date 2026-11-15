@@ -127,13 +127,15 @@ export interface ScanTarget {
   repairSourceAssetId: string | null;
   glbObjectKey: string | null;
   repairMetadata: Record<string, unknown>;
+  /** OC-07 07e: what the phone shot, as the API stored it; null = unknown (an app without the facts). */
+  captureFacts?: unknown;
   declared: { width: number; depth: number; height: number };
 }
 
 /** Authoritative product dimensions and eligibility, never supplied by the queue. */
 export async function getScanTarget(assetId: string, productId: string): Promise<ScanTarget> {
   const { rows } = await pool.query(`SELECT a.id, a.product_id, a.tier, a.status,
-    a.repair_source_asset_id, a.glb_object_key, a.repair_metadata, p.kind, p.width, p.depth, p.height
+    a.repair_source_asset_id, a.glb_object_key, a.repair_metadata, a.capture_facts, p.kind, p.width, p.depth, p.height
     FROM assets_3d a JOIN products p ON p.id = a.product_id WHERE a.id = $1`, [assetId]);
   const row = rows[0];
   requireObjectTarget(row, productId);
@@ -141,6 +143,7 @@ export async function getScanTarget(assetId: string, productId: string): Promise
     id: row.id, productId: row.product_id, tier: row.tier, status: row.status,
     repairSourceAssetId: row.repair_source_asset_id, glbObjectKey: row.glb_object_key,
     repairMetadata: row.repair_metadata ?? {},
+    captureFacts: row.capture_facts ?? null,
     declared: { width: Number(row.width), depth: Number(row.depth), height: Number(row.height) },
   };
 }
@@ -236,6 +239,12 @@ export async function createPartialScanChild(input: RepairChildInput, partial: P
   } finally { client.release(); }
 }
 
+/** The root's `closedSide` record as a spreadable fragment, or nothing. */
+function closedSideOfSource(metadata: unknown): { closedSide?: Record<string, unknown> } {
+  const record = (metadata as { closedSide?: unknown } | null | undefined)?.closedSide;
+  return record !== null && typeof record === 'object' && !Array.isArray(record) ? { closedSide: record as Record<string, unknown> } : {};
+}
+
 /** Runs inside the caller's transaction, after the product and the source row are locked. */
 async function insertRepairChild(client: pg.PoolClient, input: RepairChildInput, source: Record<string, unknown> | undefined): Promise<RepairChild> {
   const version = input.algorithmVersion ?? 'heuristic-v1';
@@ -259,6 +268,8 @@ async function insertRepairChild(client: pg.PoolClient, input: RepairChildInput,
     analysis: input.analysis, ...(input.before === undefined ? {} : { before: input.before }),
     declared: input.declared, strategy: input.strategy ?? analysis?.strategy,
     enqueuePending: true, attempt: 0,
+    // OC-07 07e: the child that goes to review carries its root's closed-side flag (the source row is locked above).
+    ...closedSideOfSource(source.repair_metadata),
   };
   const strategy = metadata.strategy as { strategy?: string } | string | undefined;
   const strategyName = typeof strategy === 'string' ? strategy : strategy?.strategy;

@@ -3,6 +3,7 @@ import { getSessionVersion, signOutSuspended, useSession } from '../auth/session
 import { API_URL } from '../config';
 import i18n from '../i18n';
 import { refetchVendorStatus } from '../vendor/status';
+import type { CaptureFacts } from './captureFacts';
 import { nextEvidenceState } from './evidence';
 import { flushEvidence } from './evidenceUpload';
 import { isScanId, type ScanAsset } from './model';
@@ -27,7 +28,9 @@ export function uploadErrorMessage(error: unknown): string {
  * caller sets it only while that user is signed in and still consents; without it the frames are deleted with the capture.
  */
 export type UploadInput = { captureId: string; productId: string; vendorId: string; uri: string; bytes: number;
-  evidence?: { userId: string; consentVersion: number; grantedAt: string; frames: number } };
+  evidence?: { userId: string; consentVersion: number; grantedAt: string; frames: number };
+  /** OC-07 07e: what the phone shot; absent for a capture made before the facts were kept (the server reads "unknown"). */
+  captureFacts?: CaptureFacts };
 type UploadResult = { asset: ScanAsset; cleanupFailed: boolean };
 
 async function acceptUpload(input: UploadInput, asset: ScanAsset, onAccepted: (asset: ScanAsset) => void): Promise<UploadResult> {
@@ -106,6 +109,8 @@ export function uploadObjectCapture(input: UploadInput, options: {
     request.setRequestHeader('Authorization', `Bearer ${token}`);
     // React Native supplies the boundary; explicitly setting Content-Type would break multipart.
     const body = new FormData();
+    // Before the file, so the server has the text field when the file arrives.
+    if (input.captureFacts) body.append('captureFacts', JSON.stringify(input.captureFacts));
     body.append('file', { uri: input.uri, name: 'model.usdz', type: 'model/vnd.usdz+zip' } as unknown as Blob);
     request.upload.onprogress = (event) => {
       if (!cancelled && event.lengthComputable && event.total > 0) {

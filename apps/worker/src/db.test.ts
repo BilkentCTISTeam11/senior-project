@@ -125,6 +125,13 @@ describe('scan repair persistence', () => {
     const target = await getScanTarget('asset', 'product');
     expect(target.tier).toBe('TIER1_TEAM');
     expect(target.declared).toEqual({ width: 1, depth: 2, height: 3 });
+    // OC-07 07e: no capture facts is null (unknown), never anything else.
+    expect(target.captureFacts).toBeNull();
+    expect(String(query.mock.calls[0]![0])).toContain('a.capture_facts');
+    const facts = { schemaVersion: 1, userCompletedScanPass: false, shotsTaken: 23, scanPasses: 1, completedScanPasses: 0 };
+    query.mockResolvedValue({ rows: [{ id: 'asset', product_id: 'product', kind: 'OBJECT', tier: 'TIER3_VENDOR_SCAN', status: 'PENDING',
+      repair_source_asset_id: null, capture_facts: facts, width: 1, depth: 2, height: 3 }] });
+    expect((await getScanTarget('asset', 'product')).captureFacts).toEqual(facts);
   });
 
   it('claims atomically with bounded attempts and an expiring lease', async () => {
@@ -401,6 +408,21 @@ describe('repair versions (OC-07)', () => {
     await expect(createRepairChild(childInput(change as never))).rejects.toBeInstanceOf(AssetTargetError);
     expect(inserted()).toBeUndefined();
     expect(clientQuery).toHaveBeenLastCalledWith('ROLLBACK');
+  });
+
+  it('OC-07 07e: a child carries its root\'s closed-side record, and nothing when the root has none', async () => {
+    const { createRepairChild } = await import('./db.js');
+    const closedSide = { schemaVersion: 1, code: 'CLOSED_SIDE_SUSPECTED', basis: ['PHONE_NO_SCAN_PASS'], side: null, phone: 'NO_SCAN_PASS', file: null };
+    source({ repair_metadata: { state: 'ANALYSED', closedSide } });
+    const child = await createRepairChild(childInput());
+    expect(child.repairMetadata.closedSide).toEqual(closedSide);
+    expect(JSON.parse(inserted()![1][6] as string).closedSide).toEqual(closedSide);
+    clientQuery.mockClear();
+    for (const repair_metadata of [{ state: 'ANALYSED' }, { closedSide: null }, { closedSide: 'x' }, null]) {
+      source({ repair_metadata });
+      const plain = await createRepairChild(childInput());
+      expect(plain.repairMetadata).not.toHaveProperty('closedSide');
+    }
   });
 
   it.each(['heuristic-v1', 'heuristic-v2'] as const)('finds an existing %s child by its own version', async version => {

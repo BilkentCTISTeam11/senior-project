@@ -346,9 +346,242 @@ Open for the wiring: everything below that names the database, the pipeline or s
   floor-coloured surface.
 - **07d.** Mirroring the well-lit half, flattening light in scanned textures. Designed from a real scan.
 
+## 07e — What the phone shot, and the closed-side flag
+
+Status: built 2026-11-15 (not committed, not on a device). From OC-00 rule 27 and the case "a hallway chair, back
+closed by a draped sheet" in [OC-07-eval.md](OC-07-eval.md): Apple's reconstruction can close a side the camera never
+saw. The mesh then has no opening, and every v2 rule starts from an opening, so v2 can do nothing. Such a scan reached
+admin review unrepaired and unflagged, and the judge was told to excuse a plain back. 07e does two things. The phone
+tells the server what it shot. Until that evidence is all there is, a flag computed from the file is shown, and it
+repairs nothing.
+
+### What the phone sends (`captureFacts`)
+
+When the user taps Finish, or the scan is interrupted, the native model writes the facts into the capture's
+`meta.json`. The record stays `[String: String]`, because a non-string value would make the folder unparseable and
+pruned. The facts come back with every reconstruction result, a resumed one included. The upload sends them as one
+multipart text field, `captureFacts`, holding a JSON string. The field goes before the file:
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `schemaVersion` | `1` | |
+| `userCompletedScanPass` | boolean | At least one scan pass of this capture was completed. The SDK's own flag resets when a new pass begins, so the app counts. |
+| `shotsTaken` | integer 0–10000 | `ObjectCaptureSession.numberOfShotsTaken` at the end. |
+| `scanPasses` | integer 1–100 | Passes begun: 1, plus one per "new pass". |
+| `completedScanPasses` | integer 0–100 | Passes completed. Never more than `scanPasses`; it is 0 exactly when `userCompletedScanPass` is false. |
+
+- **Strict shape.** The API (`assets/capture-facts.ts`) parses the field with a strict zod schema. A field that is
+  present but malformed (bad JSON, an unknown key, an out-of-range value, the two counts disagreeing) is a 400
+  `CAPTURE_FACTS_INVALID`; the phone checks the same shape before sending. A missing field is accepted and stored as
+  NULL. NULL means **unknown** (an old app, a capture made before this build), never "complete".
+- **No personal data, no image data.** The facts are four numbers and a boolean.
+- **Stored** on `assets_3d.capture_facts` (jsonb, nullable; CHECK: NULL or a JSON object). Migration
+  `20261116140000_asset_capture_facts`, rollback `prisma/rollbacks/20261116140000_asset_capture_facts.sql`.
+- **Who reads it.**
+  - The worker reads it for the flag.
+  - The asset routes return it as `captureFacts`, because they return the row. This holds for both vendor routes
+    (`GET vendor/products/:id/assets` and `GET …/:assetId`) and the admin routes.
+
+**Camera directions are not sent.** `PhotogrammetrySession.Request.poses` / `Result.poses(Poses)`, with
+`posesBySample: [Int: Pose]` (translation and rotation), is available at iOS 17.0, the app's deployment target. The
+iPhoneOS 27.2 SDK's `RealityFoundation.swiftinterface` declares it, and the request would run in the same session
+before the raw shots are deleted. Two things are not established from the code or the headers, so poses stay out:
+
+1. **The frame.** Nothing states the frame of the poses relative to the output USDZ, which Apple centres and puts on
+   the floor. So "the direction relative to the object" cannot be computed honestly.
+2. **The reconstruction would be put at risk.** `ObjectReconstruction.run()` cancels the whole reconstruction on any
+   `.requestError`. Adding `.poses` to `process(requests:)` therefore needs error handling per request, which cannot
+   be tested without a device.
+
+A device test must show three things first:
+- the poses come back;
+- what they cost in time and size;
+- the camera positions lie outside the model's bounds, on the side that was shot.
+
+### The flag (`CLOSED_SIDE_SUSPECTED`)
+
+Computed in the worker (`repair/closed-side.ts`) for root vendor scans (`TIER3_VENDOR_SCAN`, not a repair child). It is
+computed on the normalised model, before validation. It needs no Blender, so it also works when Blender is off or the
+analysis fails. It is never a repair.
+
+**Rule.** Suspected when **either** of the following holds:
+
+- **The phone says so** (`PHONE_NO_SCAN_PASS`): `captureFacts.userCompletedScanPass === false`. This is the strong
+  signal.
+- **The file alone shows it** (`FILE_SIGNALS`). For old apps, and independent of the phone. **All** of these must
+  hold, on **the same side**:
+  1. **Closed.** The mesh, welded at 10 µm, has no boundary edge.
+  2. **Corner off the floor.** At least one corner of that side's footprint is off the floor (lowest point ≥ 10 % of
+     the height), while both corners of the opposite side touch it (lowest point ≤ max(1 cm, 1 % of the height)).
+  3. **Coarse.** The opposite facing has at least 4× the triangles per m² of that side.
+  4. **Plain.** That side's texture contrast is at most 0.70× its opposite's. The contrast is the mean absolute
+     luminance difference to the pixels 3 px away, at each triangle's UV centroid, weighted by area.
+
+**Footprint frame.** The footprint's smallest enclosing rectangle, turned by at most 45° from the file's axes. Sides
+are named after the file's directions (front = +Z), like the review renders. No side is assumed to be the product's
+front.
+
+**Calibration.** All thresholds are named constants calibrated on **one** real scan, the hallway chair. The numbers are
+the module's own measurements of the eval's `chair.glb`, read-only:
+
+| Signal | Unseen back vs front | Seen left vs right |
+| --- | --- | --- |
+| Triangle density ratio | 5.08× | 3.50× |
+| Contrast ratio | 0.59 | 0.58 |
+| Rear corners off the floor | 18.0 cm (back right) and 1.5 cm (back left) | — |
+
+- The front corners touch the floor (0.0 and 0.8 mm). The mesh is closed: 0 boundary edges, as Blender found.
+- The eval's Blender script gave 4.9× and 3.7× for density, and 0.58 and 0.69 for contrast. The differences come from
+  the facing classification and the sampling.
+- **On this scan, contrast does not tell a seen side from an unseen one.** The density ratio (threshold 4) and the corner
+  signal do. Contrast only keeps a detailed side from being flagged.
+- The file-only rule is built to under-flag: all four signals must agree on one side.
+- The rule flags only the chair's back. On the six synthetic repair fixtures it flags nothing (the open box, the closed
+  box, the side hole, the half chair, the empty mesh, the textured open box). They are plain boxes, so this is weak
+  evidence.
+- A product without legs (a wardrobe, a box), or one without a texture, is never flagged from the file alone. Only the
+  phone's fact covers it.
+- Before the file-only rule is trusted, it must be measured on the two recon-1 scans and on complete real scans (rule
+  18).
+
+**Stored** as `repair_metadata.closedSide`, beside `analysis` and `skipReasons`:
+
+```json
+{ "schemaVersion": 1, "code": "CLOSED_SIDE_SUSPECTED" | null, "basis": ["PHONE_NO_SCAN_PASS", "FILE_SIGNALS"],
+  "side": "front" | "back" | "left" | "right" | null, "phone": "NO_SCAN_PASS" | "SCAN_PASS" | "UNKNOWN",
+  "file": { "closed": bool, "boundaryEdgeCount": n, "sides": { … measured numbers … } } | null }
+```
+
+- **When it is stored.**
+  - When the scan goes to admin review: before the status changes.
+  - When the size check makes a partial-scan child: with the partial-scan metadata. A plain rejection does not store
+    it.
+- **A repair child copies its root's record** (`insertRepairChild`), so the model that is reviewed carries it.
+- **A failure of the computation is logged.** It never rejects the upload: the record is then `file: null`, and the
+  phone's fact still decides.
+
+### What the admin and the vendor see
+
+`repairReview.closedSide` is in every asset route, vendor and admin, whenever the record exists. Otherwise the key is
+absent:
+
+```json
+"closedSide": { "suspected": true, "code": "CLOSED_SIDE_SUSPECTED", "basis": ["PHONE_NO_SCAN_PASS"], "side": null,
+                "phone": "NO_SCAN_PASS", "advice": [{ "code": "SIDE_NOT_SHOT", "params": {} }] }
+```
+
+With `suspected: false`, `code` is null and `advice` is `[]`. The measured numbers stay in the database and are not
+sent.
+
+`advice` is also `[]` in one case: a repair child whose repair added a back panel and whose flag comes from the phone
+alone. The flag itself stays. There the panel is the side the camera never saw, and the approved rule says that such a
+panel needs no advice (owner question 6).
+
+The web (not changed here; another agent) needs:
+
+- **Admin model detail.** One line in the review card when `closedSide.suspected`, giving:
+  - the code;
+  - the basis: the phone reports no completed pass, or the file shows a closed, coarse, plain side;
+  - the side when there is one ("in the render called *back*").
+- **The vendor's model page.** The advice entry, through the shared advice texts, once the code is in the shared list
+  (below).
+- `captureFacts` may be shown to the admin as "pass completed: yes/no/unknown, N shots, N passes".
+
+**The vendor's sentence is not shipped yet.** The code `SIDE_NOT_SHOT` and its proposed sentences are in
+`packages/scene-schema` as `CAPTURE_PROPOSED_ADVICE_CODES` / `CAPTURE_PROPOSED_ADVICE_TEXTS`. They are not in
+`CAPTURE_ADVICE_CODES` and not in the texts the clients merge, so no client shows them: `captureAdviceOf` leaves an
+unknown code out. When the owner has read the sentence, it joins the shared list in one move:
+
+- the list;
+- the two JSON files;
+- the row in `OC-09-advice-texts.md`.
+
+Until then the vendor's response carries the code and the admin sees the flag. The proposed sentences:
+
+- tr: "Ürünün bir tarafı çekilmemiş görünüyor; modelde o taraf doğru olmayabilir. O tarafı da çekebiliyorsanız yeniden
+  çekin."
+- en: "One side of the product seems not to have been shot; the model may not be right on that side. If you can shoot
+  that side too, shoot again."
+
+### The judge (`judge-v2`)
+
+- **The system prompt.** A flat, plain side is no longer excused by default. It is expected only:
+  - in the "after repair" renders of a repaired model whose task says that the repair added a back panel;
+  - on the underside, which no scan sees.
+
+  A plain, smooth, coarse side in a scan that arrived closed may be a surface the reconstruction made up where the
+  camera never looked. Parts that are missing there are `MISSING_PART`, and the note says so. No flaw code is added,
+  because a new flaw code needs a schema bump and web labels.
+- **The task.** It now says two things per asset:
+  - whether the repair added a back panel (a child whose `analysis.operations` holds `cap_back`);
+  - when the flag is set, what is known: the phone reports that no full pass was completed, and/or the file shows a
+    closed side that is coarser and plainer than its opposite, and which render view that side faces.
+
+  One case is phrased differently: a repaired child with a back panel whose flag comes from the phone alone. This is
+  the usual wall-standing scan. There the task says that the panel closes the side the camera never saw, and that a
+  made-up surface elsewhere, or in the renders before the repair, is still a flaw. Without that sentence the judge would
+  be pointed at the repair's own panel.
+- **The version.** `JUDGE_PROMPT_VERSION` goes to `judge-v2`. Both facts are part of `judgeInputsHash`.
+  `JUDGE_SCHEMA_VERSION` is unchanged: the answer's shape and codes are the same.
+
+### Tests
+
+- **Swift host tests** (`util`): the facts record (strings only, clamped, consistent).
+- **Mobile jest:** reading the facts from a reconstruction result, and the upload's field.
+- **API:**
+  - the strict parser;
+  - the upload storing the facts or NULL, and the 400;
+  - the `closedSide` projection;
+  - the judge task and hash.
+- **Worker:**
+  - the measurements and the rule on small synthetic GLBs built in the test (a closed, legged box whose one side is
+    coarse, plain and off the floor; the same box seen all round; an open mesh);
+  - the pipeline storing the record and the child copying it.
+
+  An opt-in test runs on a real scan given by `CLOSED_SIDE_REAL_SCAN=/abs/path.glb`, read-only, without copying it into
+  the repo.
+- **Scene-schema:** the proposed code is outside the shipped lists, and its sentences follow the shared rules.
+
+### Not verified
+
+- **On a device:**
+  - the facts written at Finish and at an interruption, and kept across a resume;
+  - whether a front-and-sides arc can ever set `userCompletedScanPass` (if it can, only poses would catch the chair).
+- **The file rule beyond one scan:** its false positives on complete real scans, and its misses on unlegged products.
+- **Poses**, as above.
+
+### Owner questions (the conservative option is built)
+
+1. **Vendor sentence.**
+   - (a, recommended, built) Read the `SIDE_NOT_SHOT` sentences; they join the shared list after that.
+   - (b) Show the approved `RESHOOT_SIDE_PASS` now. It is less exact: it says "walk round more", which a vendor
+     against a wall cannot do.
+   - (c) Ship the proposed sentence unread.
+2. **Judge version bump.** `judge-v2` makes every scan in admin review with consented evidence eligible for one new
+   automatic judgement after the deploy, under the daily caps and the spending ceiling.
+   - (a, recommended) Accept.
+   - (b) Deploy with the judge switched off and switch it on later.
+3. **The flag in review.**
+   - (a, recommended, built) A visible flag only; the admin decides.
+   - (b) Approval asks the admin to confirm the flag.
+4. **A flaw code for an invented side.**
+   - (a, recommended, built) Not now: `MISSING_PART` plus the note.
+   - (b) Add one, with an admin label (schema bump, web).
+5. **Camera directions.**
+   - (a, recommended) One device test that logs the poses next to the model, not uploaded, before 07f.
+   - (b) Leave poses out for good and rely on the pass facts.
+6. **The advice on a repaired wall-standing scan.** The phone's fact fires on almost every scan finished without a full
+   pass, which is the "finish anytime" route that the back panel repairs.
+   - (a, recommended, built) No `SIDE_NOT_SHOT` advice on a child with a back panel whose flag is the phone's alone; the
+     admin flag stays.
+   - (b) Show it there too.
+7. **The phone's own texts.** `objectCapture.tips.server` and `objectCapture.native.finishAnytime` promise that the
+   server closes what was not shot. That is untrue for a side the reconstruction closed by itself. Replacements are
+   proposed in the report of this part and are not changed here.
+
 ## Out of scope
 
-- API, schema, mobile and review UI changes (D1 option 2 would be one).
+- API, schema, mobile and review UI changes (D1 option 2 would be one). 07e is the exception, as specified above.
 - Generative completion. A cap is a flat panel in the neighbouring colour.
 - Showing guessed faces to anyone: the record exists in the repair metadata only until OC-09 reads it.
 

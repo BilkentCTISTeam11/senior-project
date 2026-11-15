@@ -35,6 +35,8 @@ import { StorageService } from '../storage/storage.service';
 import { VendorScoped } from '../tenancy/tenant.guard';
 import { TenantService } from '../tenancy/tenant.service';
 
+import { CAPTURE_FACTS_MAX_CHARS, parseCaptureFacts } from './capture-facts';
+import { closedSideReview } from './closed-side-review';
 import { createAssetVersion, enqueueAssetJob, MAX_RAW_UPLOAD, processAssetJob, putRawModel, rawModelFormat } from './asset-intake';
 import { detectFormat } from './detect-format';
 import { assertDrapePreserved, assertNotDrapeProduct, assertRecessPromotable, editAssetRecess, lockObjectProduct, PromotionTargetError, RecessMetadataError, setCurrent } from './object-promotion';
@@ -62,11 +64,14 @@ export async function repairReviewMetadata(
     } catch { /* Missing private review storage never exposes public fallback links. */ }
   }
   const analysis = jsonObject(metadata.analysis);
+  // OC-07 07e: the closed-side flag beside the analysis; the key is absent when the worker stored no record.
+  const closedSide = closedSideReview(metadata, !!asset.repairSourceAssetId);
   return {
     sourceAssetId: asset.repairSourceAssetId ?? asset.id,
     state: typeof metadata.state === 'string' ? metadata.state : null,
     analysis: analysis ? { openBase: analysis.openBase, strategy: analysis.strategy, skipReasons: analysis.skipReasons, boundaryEdgeCount: analysis.boundaryEdgeCount, nonManifoldEdgeCount: analysis.nonManifoldEdgeCount } : null,
     previews,
+    ...(closedSide ? { closedSide } : {}),
   };
 }
 
@@ -146,9 +151,13 @@ export class VendorAssetsController {
 
   @Post('upload')
   @Throttle({ default: { limit: 20, ttl: 60_000 } })
-  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_RAW_UPLOAD, files: 1 } }))
+  // OC-07 07e: one optional text field besides the file (`captureFacts`); the limits keep other fields out.
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_RAW_UPLOAD, files: 1, fields: 1, fieldSize: CAPTURE_FACTS_MAX_CHARS } }))
   @ApiConsumes('multipart/form-data')
-  @ApiBody({ schema: { type: 'object', properties: { file: { type: 'string', format: 'binary' } } } })
+  @ApiBody({ schema: { type: 'object', properties: {
+    file: { type: 'string', format: 'binary' },
+    captureFacts: { type: 'string', description: 'Optional (OC-07 07e): JSON {schemaVersion:1, userCompletedScanPass, shotsTaken, scanPasses, completedScanPasses} from the phone. Absent = unknown.' },
+  } } })
   @ApiOperation({ summary: 'Upload a GLB / glTF / OBJ / FBX / USDZ scan (Tier 3); returns 202 with the pending asset (FR-AST-01/02)' })
   async upload(
     @VendorId() vendorId: string,
@@ -156,10 +165,12 @@ export class VendorAssetsController {
     @UploadedFile() file: Express.Multer.File | undefined,
     @CurrentUser() user: AuthUser,
     @Req() req: Request,
+    @Body('captureFacts') captureFactsField?: unknown,
   ) {
     const product = await this.owned(productId, vendorId, user, req);
     await assertNotDrapeProduct(this.prisma, product.id);
     if (!file) throw new BadRequestException({ code: 'FILE_REQUIRED', message: 'Attach the model in the "file" field.' });
+    const captureFacts = parseCaptureFacts(captureFactsField);
     // OC-10a part 10: the sniffing, the key scheme, the version under the product lock and the enqueue are `asset-intake.ts`,
     // shared with the photo model's accept.
     const format = rawModelFormat(file.buffer, file.originalname);
@@ -180,6 +191,8 @@ export class VendorAssetsController {
         rawObjectKey: rawKey,
         status: AssetStatus.PENDING,
         fileSize: file.size,
+        // NULL when the phone sent none: unknown, never "complete".
+        ...(captureFacts ? { captureFacts } : {}),
       },
     });
 

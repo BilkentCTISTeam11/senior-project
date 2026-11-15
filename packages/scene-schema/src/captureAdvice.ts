@@ -71,6 +71,18 @@ export const CAPTURE_LEAVE_CHECK_ADVICE_CODES = ['SHOOT_BLURRED', 'TAKE_CLOSEUP'
 export type CaptureLeaveCheckAdviceCode = (typeof CAPTURE_LEAVE_CHECK_ADVICE_CODES)[number];
 
 /**
+ * OC-07 07e: advice codes proposed, not yet read by the owner (OC-00 rules 22 and 25: a vendor sentence ships only after his
+ * reading). Deliberately NOT in `CAPTURE_ADVICE_CODES` and its sentences NOT in the texts the clients merge
+ * (`CAPTURE_ADVICE_TEXTS`): `captureAdviceOf` leaves an unknown code out, so no client shows it, while the API already sends
+ * it with the closed-side flag. `SIDE_NOT_SHOT`: one side of the product seems not to have been shot (the phone reports no
+ * completed scan pass, or the file shows a closed side much coarser and plainer than its opposite); the model may not be
+ * right there. Once read: move the code into its own list in `CAPTURE_ADVICE_CODES`, the sentences into both JSON files and
+ * `docs/tasks/capture/OC-09-advice-texts.md`, and delete it here.
+ */
+export const CAPTURE_PROPOSED_ADVICE_CODES = ['SIDE_NOT_SHOT'] as const;
+export type CaptureProposedAdviceCode = (typeof CAPTURE_PROPOSED_ADVICE_CODES)[number];
+
+/**
  * Every advice code a client may meet, and must have a text for: the judge's, the pre-check's conditions that the judge does
  * not share, the computed ones and the leave check's own. `USE_PHOTO_ROUTE` is the judge's to say and, in a pre-check, code's
  * (from the route rule).

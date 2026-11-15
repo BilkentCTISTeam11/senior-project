@@ -5,7 +5,7 @@ import type { EvidenceSet } from '../capture-evidence/capture-evidence.service';
 import { reviewManifestEntries, type ReviewEntry } from '../storage/review-keys';
 import type { JudgeView } from './codes';
 import type { JudgeKind, JudgeRenderPhase } from './judge-images';
-import { judgeFrameLabel, judgeRenderLabel, JUDGE_PROMPT_VERSION } from './judge-prompt';
+import { judgeFrameLabel, judgeRenderLabel, JUDGE_PROMPT_VERSION, type JudgeScanFacts } from './judge-prompt';
 import { JUDGE_SCHEMA_VERSION } from './judge-schema';
 
 /**
@@ -181,10 +181,14 @@ export function underAdminCap(today: number): boolean {
 export function judgeInputsHash(input: {
   model: string; evidenceId: string; frameSha256: readonly string[]; renderSha256: readonly string[];
   sizeMm: readonly [number, number, number]; name: string; categoryId: string;
+  /** OC-07 07e: the task's facts about the sides that were shot; part of what the call sees. */
+  scan?: JudgeScanFacts;
 }): string {
+  const closed = input.scan?.closedSide;
   const facts = [
     JUDGE_PROMPT_VERSION, JUDGE_SCHEMA_VERSION, input.model, input.evidenceId, [...input.frameSha256], [...input.renderSha256],
     [...input.sizeMm], input.name, input.categoryId,
+    [input.scan?.backPanel === true, closed ? [closed.phoneNoScanPass, closed.fileSignals, closed.view] : null],
   ];
   return createHash('sha256').update(JSON.stringify(facts)).digest('hex');
 }

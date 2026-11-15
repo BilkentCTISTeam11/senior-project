@@ -112,6 +112,14 @@ struct ObjectCaptureStore {
     if selectObjectCaptureEvidence(images: images, folder: folder) == 0 { try? removeEvidence() }
   }
 
+  /// OC-07 07e: what the phone shot (`objectCaptureFactsRecord`), merged into the record. Never throws: without it the
+  /// server reads "unknown".
+  func recordCaptureFacts(_ facts: [String: String]) {
+    guard var record = meta else { return }
+    for key in objectCaptureFactKeys { record[key] = facts[key] }
+    _ = try? JSONSerialization.data(withJSONObject: record).write(to: metaFile, options: .atomic)
+  }
+
   /// Deletes the frames and their owner's record; the images and the model stay.
   func removeEvidence() throws {
     let fm = FileManager.default
@@ -165,7 +173,7 @@ struct ObjectCaptureStore {
         }
       }
       var meta = ["productId": productId, "productName": productName, "vendorId": vendorId]
-      for key in evidenceOwnerKeys { if let value = record[key] { meta[key] = value } }
+      for key in evidenceOwnerKeys + objectCaptureFactKeys { if let value = record[key] { meta[key] = value } }
       let evidence = store.evidenceFiles
       return ["captureId": id.uuidString, "imageCount": store.imageCount, "hasModel": store.hasCompletedModel,
               "bytes": bytes, "createdAt": createdAt, "meta": meta, "evidenceCount": evidence.count, "evidence": evidence]

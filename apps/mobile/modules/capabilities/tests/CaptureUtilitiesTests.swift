@@ -225,12 +225,29 @@ struct CaptureUtilitiesTests {
     assert(prune(.parsed, "yesterday", folder: old) && !prune(.parsed, nil, folder: nil), "a record without a date: the folder's age")
     assert(!prune(.missing, "2026-10-01T12:00:00Z"), "a date is believed only from a parsed record")
 
+    // OC-07 07e: the capture facts are strings only, clamped and consistent.
+    let none = ObjectCapturePassTally().record(shotsTaken: 23, currentPassComplete: false)
+    assert(none == ["captureFactsVersion": "1", "captureUserCompletedScanPass": "false", "captureShotsTaken": "23",
+                    "captureScanPasses": "1", "captureCompletedScanPasses": "0"], "Finish after 20+ shots without a pass")
+    assert(Set(none.keys) == Set(objectCaptureFactKeys))
+    assert(ObjectCapturePassTally().record(shotsTaken: 40, currentPassComplete: true)["captureUserCompletedScanPass"] == "true")
+    var tally = ObjectCapturePassTally()
+    tally.beganNewPass()
+    let second = tally.record(shotsTaken: 61, currentPassComplete: false)
+    assert(second["captureScanPasses"] == "2" && second["captureCompletedScanPasses"] == "1" && second["captureUserCompletedScanPass"] == "true",
+           "the SDK's flag resets on a new pass; the first pass still counts")
+    assert(tally.record(shotsTaken: 90, currentPassComplete: true)["captureCompletedScanPasses"] == "2")
+    let clamped = objectCaptureFactsRecord(shotsTaken: -3, scanPasses: 0, completedScanPasses: 7)
+    assert(clamped["captureShotsTaken"] == "0" && clamped["captureScanPasses"] == "1" && clamped["captureCompletedScanPasses"] == "1")
+    assert(objectCaptureFactsRecord(shotsTaken: 99_999, scanPasses: 500, completedScanPasses: 500)["captureShotsTaken"] == "10000")
+    assert(objectCaptureFactsRecord(shotsTaken: 1, scanPasses: 500, completedScanPasses: 500)["captureScanPasses"] == "100")
+
     let cache = ObjectCaptureSupportCache()
     assert(cache.value == "unsupported")
     cache.store(true)
     DispatchQueue.concurrentPerform(iterations: 100) { _ in assert(cache.value == "supported") }
     cache.store(false)
     assert(cache.value == "unsupported")
-    print("PASS: frame thermal/rate, busy gate, wall matching/mod-pi yaw/rigid fit; detection blocking/low-light warning, UUID, space, labels, containment, throttle, BUSY, sticky interruption/grace, empty-folder cleanup, timeout settlement/late release, support cache, evidence runs/candidates/sharpest/Laplacian/target size/order, capture prune")
+    print("PASS: frame thermal/rate, busy gate, wall matching/mod-pi yaw/rigid fit; detection blocking/low-light warning, UUID, space, labels, containment, throttle, BUSY, sticky interruption/grace, empty-folder cleanup, timeout settlement/late release, support cache, evidence runs/candidates/sharpest/Laplacian/target size/order, capture prune, capture facts")
   }
 }

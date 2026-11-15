@@ -112,7 +112,8 @@ final class ObjectReconstruction {
         // The frames on disk and whose they are; JS sends them only for that user (OC-06 06b).
         result["evidence"] = store.evidenceFiles
         if let record = store.meta {
-          for key in ObjectCaptureStore.evidenceOwnerKeys { if let value = record[key] { result[key] = value } }
+          // OC-07 07e: what the phone shot travels with the model, a resumed one included.
+          for key in ObjectCaptureStore.evidenceOwnerKeys + objectCaptureFactKeys { if let value = record[key] { result[key] = value } }
         }
         // Completion is the explicit exception to the 4 Hz intermediate-progress limit.
         progress(1)

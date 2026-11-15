@@ -2,6 +2,7 @@ import { requireOptionalNativeModule } from 'expo';
 import { useEffect, useState } from 'react';
 import { Platform } from 'react-native';
 import i18n from '../i18n';
+import type { CaptureFactsRecord } from './captureFacts';
 
 export type ObjectCaptureSupport = 'supported' | 'unsupported';
 export type ObjectCaptureMeta = { productId: string; productName: string; vendorId: string };
@@ -17,12 +18,13 @@ export type EvidenceOwner = { evidenceUserId?: string; evidenceConsentVersion?: 
 export type EvidenceRequest = { userId: string; consentVersion: number; grantedAt: string };
 /** Mirrors the native retention rule: a capture folder is deleted 14 days after it was made. */
 export const OBJECT_CAPTURE_MAX_AGE_DAYS = 14;
-export type ObjectReconstructionResult = { uri: string; bytes: number; evidence?: EvidenceFrame[] } & EvidenceOwner;
+/** OC-07 07e: the capture facts travel as strings beside the owner keys; absent with a dev client older than this bundle. */
+export type ObjectReconstructionResult = { uri: string; bytes: number; evidence?: EvidenceFrame[] } & EvidenceOwner & CaptureFactsRecord;
 export type StoredObjectCapture = ObjectCaptureResult & {
   hasModel: boolean;
   bytes: number;
   createdAt: string;
-  meta: ObjectCaptureMeta & EvidenceOwner;
+  meta: ObjectCaptureMeta & EvidenceOwner & CaptureFactsRecord;
   // Absent with a dev client older than this bundle (bridge contract): then there are no frames.
   evidenceCount?: number;
   evidence?: EvidenceFrame[];

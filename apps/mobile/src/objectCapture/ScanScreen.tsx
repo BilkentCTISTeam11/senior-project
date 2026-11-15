@@ -31,6 +31,7 @@ import { phonePhotosEnabled, takePhonePhoto, type PhonePhoto } from './photos';
 import { loadScanWarning, PRECHECK_MAX_PHOTOS, runPrecheck, type PrecheckAnswer } from './precheck.api';
 import { useScanProducts } from './products.api';
 import { ScanProgress } from './Progress';
+import { captureFactsOf } from './captureFacts';
 import { recoverSentUpload, UploadUncertainError, uploadErrorMessage, uploadObjectCapture, type UploadInput } from './upload';
 import { discardSavedCapture, readUncertainUpload, readUploadReceipt, type UploadReceipt } from './uploadReceipts';
 
@@ -292,7 +293,7 @@ function ScanFlow({ vendorId, productId }: { vendorId: string; productId?: strin
     setError(null); setUploadProgress(0); setFinishing(false); setFlow({ ...flow, step: 'uploading' });
     let acceptedId: string | null = null;
     const operation = uploadObjectCapture({ captureId: flow.captureId, productId: meta.productId, vendorId, uri: flow.model.uri, bytes: flow.model.bytes,
-      evidence: evidenceOf(flow.model) }, {
+      evidence: evidenceOf(flow.model), captureFacts: captureFactsOf(flow.model) }, {
       onProgress: (value) => { if (alive(generation)) { setUploadProgress(value); setFinishing((current) => value === 0 ? false : value === 1 || current); } },
       onAccepted: (asset) => {
         acceptedId = asset.id;

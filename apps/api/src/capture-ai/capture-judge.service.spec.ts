@@ -25,7 +25,7 @@ describe('CaptureJudgeService.enrolAuto', () => {
   it('enrols a reviewable root with a live set at the required consent version, once per set and prompt version', async () => {
     const h = harness();
     expect(await h.service.enrolAuto()).toBe(1);
-    expect(h.store.rows[0]).toMatchObject({ assetId: ROOT, rootAssetId: ROOT, evidenceId: h.set.id, trigger: 'AUTO', status: 'PENDING', promptVersion: 'judge-v1', vendorId: VENDOR });
+    expect(h.store.rows[0]).toMatchObject({ assetId: ROOT, rootAssetId: ROOT, evidenceId: h.set.id, trigger: 'AUTO', status: 'PENDING', promptVersion: 'judge-v2', vendorId: VENDOR });
     expect(await h.service.enrolAuto()).toBe(0);
   });
   it.each([

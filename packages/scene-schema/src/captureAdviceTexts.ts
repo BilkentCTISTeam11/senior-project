@@ -15,3 +15,16 @@ export interface CaptureAdviceTextTree {
 }
 
 export const CAPTURE_ADVICE_TEXTS: { readonly tr: CaptureAdviceTextTree; readonly en: CaptureAdviceTextTree } = { tr, en };
+
+/**
+ * OC-07 07e: the sentences proposed for `CAPTURE_PROPOSED_ADVICE_CODES`, for the owner's reading. NOT merged by any client
+ * and not part of `CAPTURE_ADVICE_TEXTS`; they move into the JSON files once he has read them (see `captureAdvice.ts`).
+ */
+export const CAPTURE_PROPOSED_ADVICE_TEXTS: { readonly tr: Readonly<Record<string, string>>; readonly en: Readonly<Record<string, string>> } = {
+  tr: {
+    SIDE_NOT_SHOT: 'Ürünün bir tarafı çekilmemiş görünüyor; modelde o taraf doğru olmayabilir. O tarafı da çekebiliyorsanız yeniden çekin.',
+  },
+  en: {
+    SIDE_NOT_SHOT: 'One side of the product seems not to have been shot; the model may not be right on that side. If you can shoot that side too, shoot again.',
+  },
+};

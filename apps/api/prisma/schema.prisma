@@ -1259,6 +1259,8 @@ model Asset3D {
   repairAlgorithmVersion String? @map("repair_algorithm_version")
   repairStrategy String? @map("repair_strategy")
   repairMetadata Json? @map("repair_metadata")
+  /// OC-07 07e: what the phone shot (`assets/capture-facts.ts`, schemaVersion 1); NULL = unknown (an old app), never "complete".
+  captureFacts Json? @map("capture_facts")
   version          Int               @default(1)
   status           AssetStatus       @default(PENDING)
   rejectionReason  String?           @map("rejection_reason")

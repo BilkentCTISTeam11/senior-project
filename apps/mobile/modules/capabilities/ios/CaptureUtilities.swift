@@ -123,6 +123,28 @@ func objectCaptureCancelAsks(shots: Int) -> Bool { shots > 0 }
 func canFinishObjectCapture(capturing: Bool, paused: Bool, passComplete: Bool, shots: Int, minShots: Int) -> Bool {
   capturing && !paused && (passComplete || shots >= max(1, minShots))
 }
+// OC-07 07e: what the phone shot, kept in meta.json and sent with the model. meta.json stays `[String: String]` (a record
+// it cannot parse is pruned), so every fact is a string. `userCompletedScanPass` is "at least one scan pass of this capture
+// was completed": the SDK's own flag resets when a new pass begins, so the passes are counted here.
+let objectCaptureFactKeys = ["captureFactsVersion", "captureUserCompletedScanPass", "captureShotsTaken",
+                             "captureScanPasses", "captureCompletedScanPasses"]
+func objectCaptureFactsRecord(shotsTaken: Int, scanPasses: Int, completedScanPasses: Int) -> [String: String] {
+  let passes = min(100, max(1, scanPasses))
+  let completed = min(passes, max(0, completedScanPasses))
+  return ["captureFactsVersion": "1", "captureUserCompletedScanPass": completed > 0 ? "true" : "false",
+          "captureShotsTaken": String(min(10_000, max(0, shotsTaken))), "captureScanPasses": String(passes),
+          "captureCompletedScanPasses": String(completed)]
+}
+/// The passes of one capture. A new pass is begun only after a completed one (the model's guards), so it counts that one.
+struct ObjectCapturePassTally: Equatable {
+  private(set) var started = 1
+  private(set) var completed = 0
+  mutating func beganNewPass() { started += 1; completed += 1 }
+  /// The record at the end: the current pass counts when the session says it is complete.
+  func record(shotsTaken: Int, currentPassComplete: Bool) -> [String: String] {
+    objectCaptureFactsRecord(shotsTaken: shotsTaken, scanPasses: started, completedScanPasses: completed + (currentPassComplete ? 1 : 0))
+  }
+}
 // OC-06 06c-1: evidence frame selection, the pure part (the ImageIO part is ObjectCaptureEvidence.swift).
 /// `runs` consecutive, near-equal index ranges over `count` images; with fewer images than runs, one image per run.
 func evidenceRuns(count: Int, runs: Int) -> [Range<Int>] {

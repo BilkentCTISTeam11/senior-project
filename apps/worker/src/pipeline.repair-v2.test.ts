@@ -218,7 +218,8 @@ describe('size check for partial scans (D1)', () => {
       { sourceAssetId: 'source', productId: 'product', inputHash: sha256(input), normalizedInputKey: 'full/source',
         analysis: v2Analysis(), declared, algorithmVersion: 'heuristic-v2' },
       { normalizedInputKey: 'full/source', metadata: { schemaVersion: 1, state: 'ANALYSED', analysis: v2Analysis(), before: null, partialScan: { faces: ['back'] },
-        sizeCheck: 'REPAIR_CHILD' } },
+        // OC-07 07e: the closed-side record goes with it (here: no capture facts, and the mocked model cannot be measured).
+        sizeCheck: 'REPAIR_CHILD', closedSide: { schemaVersion: 1, code: null, basis: [], side: null, phone: 'UNKNOWN', file: null } } },
     );
     expect(mocks.putObject.mock.invocationCallOrder[0]).toBeLessThan(mocks.createPartialScanChild.mock.invocationCallOrder[0]!);
     expect(enqueue).toHaveBeenCalledExactlyOnceWith(v2Job);

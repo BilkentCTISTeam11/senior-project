@@ -16,6 +16,7 @@ import { issueReason } from './reason.js';
 import { analyseScan, analyseScanV2 } from './repair/analyse.js';
 import { repairScan, repairScanV2 } from './repair/repair.js';
 import { renderScan } from './repair/render.js';
+import { closedSideRecord, measureClosedSide, type ClosedSideRecord } from './repair/closed-side.js';
 import { analysisReportSchema, analysisReportV2Schema, renderManifestSchema, REPAIR_STRATEGY_MISMATCH, VIEWS, sha256, type AnalysisReport, type AnalysisReportV2 } from './repair/contracts.js';
 import { assertRepairQuality, assertRepairQualityV2, RepairQualityError } from './repair/heuristic.js';
 
@@ -130,6 +131,8 @@ async function processAsset(job: ProcessAssetJob, log: pino.Logger): Promise<Ass
       log.warn({ assetId: job.assetId, hasDefaultScene: sourceReport.hasDefaultScene, primitivesWithoutNormals: sourceReport.primitivesWithoutNormals }, 'GLB scene/normal gaps; reported only, mobile derivative repairs supported triangles');
     }
     doc = await normalizeGlb(doc);
+    // OC-07 07e: measured on the normalised model, for a root vendor scan, before anything decides its fate.
+    const closedSide = await closedSideOf(doc, sourceTarget, job.assetId, log);
     const out = await writeGlb(doc);
     const report = await inspectGlb(doc);
     const issues = validateGlb(report, out.length, budget, sourceTarget.declared);
@@ -151,7 +154,7 @@ async function processAsset(job: ProcessAssetJob, log: pino.Logger): Promise<Ass
       log.info({ assetId: job.assetId, issues: issues.map((i) => i.code) }, 'asset rejected');
       // OC-07 D1: after today's rejection is stored, a too-shallow partial scan may still get a v2 child.
       if (sizeCheck === 'unitError') log.info({ assetId: job.assetId }, 'size check: unit error, not analysed as a partial scan');
-      const repairedAssetId = sizeCheck === 'analyse' ? await partialScanChild(job, sourceTarget, out, log) : undefined;
+      const repairedAssetId = sizeCheck === 'analyse' ? await partialScanChild(job, sourceTarget, out, log, closedSide) : undefined;
       // Every way out of the check without a child: the rejection stands and no child will come.
       if (sizeCheck === 'analyse' && !repairedAssetId) await endSizeCheck(job.assetId, log);
       return done({ status: 'REJECTED', reason, triangleCount: report.triangleCount, fileSize: out.length, bounds: report.size,
@@ -164,6 +167,9 @@ async function processAsset(job: ProcessAssetJob, log: pino.Logger): Promise<Ass
     // it is validated at the product's declared size above (the model was built to that size), stored and sent to review.
     // Its review renders are the version's own six, which the API shows the admin from the run.
     const checkpoint = await scanCheckpoint(job, out, log, sourceTarget);
+    // OC-07 07e (rule 19, never silent): the flag is on the row before it reaches review, and before a repair child copies
+    // the root's record. A failed write fails the job (retried), rather than sending the scan to review without it.
+    if (closedSide) await saveRepairMetadata(job.assetId, { closedSide });
     const key = fullGlbObjectKey(job.assetId, job.productId, out);
     const url = await putObject(key, out, 'model/gltf-binary');
     await updateAsset(job.assetId, {
@@ -270,6 +276,21 @@ async function renderManifest(assetId: string, phase: 'before' | 'after', bytes:
     cameraRevision: 'gltf-six-v1', bounds: analysis.bounds, entries });
 }
 
+/**
+ * OC-07 07e: the closed-side record of a root vendor scan (null for anything else): the phone's fact and the file's signals.
+ * Never throws and never rejects: a measurement that fails leaves `file: null`, and the phone's fact still decides.
+ */
+async function closedSideOf(doc: Awaited<ReturnType<typeof readGlb>>, target: Awaited<ReturnType<typeof getScanTarget>>, assetId: string,
+  log: pino.Logger): Promise<ClosedSideRecord | null> {
+  if (target.tier !== 'TIER3_VENDOR_SCAN' || target.repairSourceAssetId) return null;
+  let signals = null;
+  try { signals = await measureClosedSide(doc); }
+  catch (err) { log.warn({ assetId, err }, 'closed-side measurement failed; only the phone\'s capture facts decide the flag'); }
+  const record = closedSideRecord(signals, target.captureFacts);
+  if (record.code) log.info({ assetId, basis: record.basis, side: record.side }, 'closed side suspected; flagged for review, not repaired');
+  return record;
+}
+
 type ScanCheckpoint = { analysis: AnalysisReport | AnalysisReportV2; before?: unknown; declared: ProcessAssetJob['declared'] };
 /** The version new scans are analysed with (OC-07). Only an explicit v2 switches; anything else is today's v1. */
 const configuredVersion = (): RepairAlgorithmVersion => (config.SCAN_REPAIR_VERSION === 'v2' ? 'heuristic-v2' : 'heuristic-v1');
@@ -366,7 +387,7 @@ async function endSizeCheck(assetId: string, log: pino.Logger): Promise<void> {
  * and gets a v2 child, all in one transaction; the enqueue that follows is reconciled by the sweeper if it fails.
  */
 async function partialScanChild(job: ProcessAssetJob, target: Awaited<ReturnType<typeof getScanTarget>>, bytes: Buffer,
-  log: pino.Logger): Promise<string | undefined> {
+  log: pino.Logger, closedSide: ClosedSideRecord | null): Promise<string | undefined> {
   const declared = target.declared;
   try {
     await blenderLineIdle(); // as in scanCheckpoint: the clock starts after the wait in the Blender line
@@ -390,7 +411,7 @@ async function partialScanChild(job: ProcessAssetJob, target: Awaited<ReturnType
       { sourceAssetId: job.assetId, productId: job.productId, inputHash, normalizedInputKey: key, analysis,
         declared, algorithmVersion: 'heuristic-v2' },
       { normalizedInputKey: key, metadata: { schemaVersion: 1, state: 'ANALYSED', analysis, before: null, partialScan: { faces: ['back'] },
-        sizeCheck: 'REPAIR_CHILD' } },
+        sizeCheck: 'REPAIR_CHILD', ...(closedSide ? { closedSide } : {}) } },
     );
     log.info({ assetId: job.assetId, repairedAssetId: child.id }, 'partial scan: source stays rejected, v2 repair child created');
     if (['ADMIN_REVIEW', 'VALIDATED', 'REJECTED'].includes(child.status)) return child.id;
