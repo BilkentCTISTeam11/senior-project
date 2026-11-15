@@ -35,6 +35,8 @@ import {
 } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { assertPlacementSolids, assertStairSolids, readHomeSolidInput } from './homes.solids';
+import { buildContents, CONTENTS_OBJECTS_PER_ROOM_READ_MAX, contentsEtag, type ContentsRoomInput, type ContentsSpaceRow, type HomeContentsBody } from './homes.contents';
+import { etagMatches } from '../buildings/buildings.rules';
 import {
   CONNECTION_PARAMS_MAX_BYTES,
   connectionShapeError,
@@ -186,6 +188,9 @@ export interface LockedSpace {
   /** P3-5 5b: the stored `session_pose` JSON (see `sessionPoseOf`); undefined when the caller did not read it. */
   sessionPose?: unknown;
 }
+
+/** `HomesService.contents`: 304 carries no body (the ETag still goes out). */
+export type ContentsResult = { status: 304; etag: string } | { status: 200; etag: string; body: HomeContentsBody };
 
 export const notFound = (what = 'Home') => new NotFoundException({ code: 'NOT_FOUND', message: `${what} not found.` });
 export const limit = (what: string, max: number) =>
@@ -503,6 +508,96 @@ export class HomesService {
       createdAt: home.createdAt.toISOString(),
       updatedAt: home.updatedAt.toISOString(),
     };
+  }
+
+  // ───────────────────────── contents (P3-3e-3 S2) ─────────────────────────
+
+  /**
+   * GET /homes/:id/contents?levelId= (docs/tasks/mobile/P3-3e3-furniture-boxes.md §2): the furniture boxes of the placed live rooms of ONE
+   * level, the scan's captured objects after the LATEST live design's edits. Read-only. The ETag comes from a light query (room and
+   * design versions, no document and no scene), so an unchanged level answers 304 without reading a single object. A home or level that
+   * is not the caller's answers 404 alike.
+   */
+  async contents(userId: string, id: string, levelId: string, ifNoneMatch?: string): Promise<ContentsResult> {
+    const home = await this.prisma.home.findFirst({ where: { id, userId, deletedAt: null, spaces: { some: LIVE_SPACE } }, select: { id: true } });
+    if (!home) throw notFound();
+    const level = await this.prisma.homeLevel.findFirst({ where: { id: levelId, homeId: id }, select: { id: true } });
+    if (!level) throw notFound('Level');
+    const spaces = await this.readContentsSpaces(userId, id, levelId);
+    const etag = contentsEtag(id, levelId, spaces);
+    if (etagMatches(ifNoneMatch, etag)) return { status: 304, etag };
+    return { status: 200, etag, body: buildContents(levelId, await this.readContentsRooms(spaces)) };
+  }
+
+  /**
+   * The light read: placed spaces of the level whose room is live, each with `rooms.updated_at` and its LATEST live design (newest
+   * `updated_at`, ties by id; the caller's own designs, as `listMine` and the editor's open rule). Timestamps as text keep microseconds
+   * (the generated-models purge sets `updated_at` by hand). Never touches `rooms.document` or `designs.scene`.
+   */
+  private async readContentsSpaces(userId: string, homeId: string, levelId: string): Promise<ContentsSpaceRow[]> {
+    const rows = await this.prisma.$queryRaw<{ space_id: string; room_id: string; room_updated_at: string; design_id: string | null; design_version: number | null; design_updated_at: string | null }[]>`
+      SELECT s.id AS space_id, r.id AS room_id, r.updated_at::text AS room_updated_at,
+             d.id AS design_id, d.version AS design_version, d.updated_at::text AS design_updated_at
+        FROM home_spaces s
+        JOIN rooms r ON r.id = s.room_id AND r.deleted_at IS NULL
+        LEFT JOIN LATERAL (
+          SELECT d.id, d.version, d.updated_at FROM designs d
+           WHERE d.room_id = r.id AND d.deleted_at IS NULL AND d.user_id = ${userId}
+           ORDER BY d.updated_at DESC, d.id DESC LIMIT 1
+        ) d ON true
+       WHERE s.home_id = ${homeId} AND s.level_id = ${levelId} AND s.placed
+       ORDER BY s.created_at ASC, s.id ASC`;
+    return rows.map((r) => ({
+      spaceId: r.space_id,
+      roomId: r.room_id,
+      roomUpdatedAt: r.room_updated_at,
+      designId: r.design_id,
+      designVersion: r.design_version === null ? null : Number(r.design_version),
+      designUpdatedAt: r.design_updated_at,
+    }));
+  }
+
+  /**
+   * The heavy read, by the ids the light read named (so the data and the ETag come from the same "latest design" decision): per room only
+   * the eleven fields of each captured object the views use (no `generatedModel`, `textureUrl`, `source`), the floor polygon and ceiling
+   * height columns; per design only `capturedEdits` and the ids of its items (and only when there is at least one edit).
+   */
+  private async readContentsRooms(spaces: readonly ContentsSpaceRow[]): Promise<ContentsRoomInput[]> {
+    if (spaces.length === 0) return [];
+    const roomIds = spaces.map((s) => s.roomId);
+    const designIds = spaces.flatMap((s) => (s.designId ? [s.designId] : []));
+    const rooms = await this.prisma.$queryRaw<{ id: string; floor_polygon: unknown; ceiling_height: number; objects: unknown }[]>`
+      SELECT r.id, r.floor_polygon, r.ceiling_height,
+             (SELECT COALESCE(jsonb_agg(jsonb_strip_nulls(jsonb_build_object('id', t.o->'id', 'category', t.o->'category', 'rawCategory', t.o->'rawCategory', 'anchor', t.o->'anchor',
+                                                            'width', t.o->'width', 'depth', t.o->'depth', 'height', t.o->'height', 'position', t.o->'position',
+                                                            'rotationY', t.o->'rotationY', 'visible', t.o->'visible', 'colorHex', t.o->'colorHex')) ORDER BY t.n), '[]'::jsonb)
+                FROM jsonb_array_elements(CASE WHEN jsonb_typeof(r.document->'capturedObjects') = 'array' THEN r.document->'capturedObjects' ELSE '[]'::jsonb END) WITH ORDINALITY AS t(o, n)
+               WHERE jsonb_typeof(t.o) = 'object' AND t.n <= ${CONTENTS_OBJECTS_PER_ROOM_READ_MAX}) AS objects
+        FROM rooms r WHERE r.id = ANY(${roomIds}::text[])`;
+    const designs = designIds.length === 0 ? [] : await this.prisma.$queryRaw<{ id: string; edits: unknown; item_ids: unknown }[]>`
+      SELECT d.id, d.scene->'capturedEdits' AS edits,
+             CASE WHEN jsonb_typeof(d.scene->'capturedEdits') = 'array' AND jsonb_array_length(d.scene->'capturedEdits') > 0
+                  THEN (SELECT COALESCE(jsonb_agg(it->'id'), '[]'::jsonb)
+                          FROM jsonb_array_elements(CASE WHEN jsonb_typeof(d.scene->'items') = 'array' THEN d.scene->'items' ELSE '[]'::jsonb END) AS it
+                         WHERE jsonb_typeof(it) = 'object')
+                  ELSE '[]'::jsonb END AS item_ids
+        FROM designs d WHERE d.id = ANY(${designIds}::text[])`;
+    const roomById = new Map(rooms.map((r) => [r.id, r]));
+    const designById = new Map(designs.map((d) => [d.id, d]));
+    return spaces.flatMap((s) => {
+      const room = roomById.get(s.roomId);
+      if (!room) return []; // deleted between the two reads: the next ETag differs, the client revalidates
+      const design = s.designId ? designById.get(s.designId) : undefined;
+      return [{
+        spaceId: s.spaceId,
+        objects: room.objects,
+        floorPolygon: room.floor_polygon,
+        ceilingHeight: Number(room.ceiling_height),
+        hasDesign: design !== undefined,
+        edits: design?.edits ?? [],
+        itemIds: design?.item_ids ?? [],
+      }];
+    });
   }
 
   // ───────────────────────── write (§5.5) ─────────────────────────

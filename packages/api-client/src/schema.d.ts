@@ -3211,6 +3211,26 @@ export interface paths {
         patch: operations["HomesController_updateConnection_v1"];
         trace?: never;
     };
+    "/api/v1/homes/{id}/contents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Furniture boxes of the placed rooms of one level (captured objects after the latest design’s edits), with an ETag
+         * @description P3-3e-3: per room `{ i, c, x, y, z, w, d, h, r, k? }` in the room frame (`y` is the box bottom). Hidden and replaced objects (the room’s latest live design) are absent; ceiling, structure, opening and surface objects never leave the server. At most 400 boxes per level (largest volume first); `truncated` counts the rest and `skipped` the dropped ones by rule. The ETag covers each room’s `updated_at` and its latest design’s id, version and `updated_at` (not the home’s), is computed before any object is read, and `If-None-Match` answers 304. Owner only; a foreign home or a level of another home is 404.
+         */
+        get: operations["HomesController_contents_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/homes/{id}/levels": {
         parameters: {
             query?: never;
@@ -7510,6 +7530,50 @@ export interface components {
             /** @description An opening it referenced was removed by a room edit */
             stale: boolean;
         };
+        HomeContentObjectResponse: {
+            /** @description Resolved taxonomy key, e.g. seating.sofa */
+            c: string;
+            /** @description Depth (room-frame z before the yaw), metres */
+            d: number;
+            /** @description Height, metres; clamped to the room’s ceiling */
+            h: number;
+            /** @description Captured object id (the id `capturedEdits` and the match proposal use) */
+            i: string;
+            /** @description Colour (the scan’s or the design’s edit); absent = the client picks a tone by category */
+            k?: string;
+            /** @description Yaw about +Y, radians (3 decimals) */
+            r: number;
+            /** @description Width (room-frame x before the yaw), metres */
+            w: number;
+            /** @description Box centre x in the room frame, metres (1 cm) */
+            x: number;
+            /** @description Box BOTTOM in the room frame, metres */
+            y: number;
+            /** @description Box centre z in the room frame, metres */
+            z: number;
+        };
+        HomeContentsResponse: {
+            /** Format: uuid */
+            levelId: string;
+            /** @description Only rooms with at least one box */
+            rooms: components["schemas"]["HomeRoomContentsResponse"][];
+            /** @description What the server dropped on this level, by rule */
+            skipped: components["schemas"]["HomeContentsSkippedResponse"];
+            /** @description Boxes dropped by the per-level cap of 400 (the largest are kept) */
+            truncated: number;
+        };
+        HomeContentsSkippedResponse: {
+            aboveCeiling: number;
+            /** @description Ceiling-anchored objects (lights, ducts) */
+            ceiling: number;
+            footprint: number;
+            hidden: number;
+            outside: number;
+            /** @description Structure, opening and surface roles (stairs, columns, doors, windows) */
+            role: number;
+            /** @description Non-finite or zero size, and objects that failed validation */
+            size: number;
+        };
         HomeDetailResponse: {
             connections: components["schemas"]["HomeConnectionResponse"][];
             /** Format: date-time */
@@ -7539,6 +7603,12 @@ export interface components {
             name: string;
             /** @description Stacking order, 0 = lowest */
             sortOrder: number;
+        };
+        HomeRoomContentsResponse: {
+            /** @description Largest volume first, ties by id */
+            objects: components["schemas"]["HomeContentObjectResponse"][];
+            /** @description The home space (placed, live) the boxes belong to */
+            spaceId: string;
         };
         HomeSpaceResponse: {
             /** @description true while scans place this space; false once the user placed it by hand */
@@ -16143,6 +16213,45 @@ export interface operations {
             };
             /** @description E22d STAIR_GEOMETRY_UNRESOLVED (details.spaceIds); also STAIR_PARAMS, STAIR_ROOM_NOT_ELIGIBLE; P3-6n STAIR_FOOTPRINT_OUTSIDE_ROOM (details.spaceId) only when the PATCH changes the footprint or the lower space (a railing-only PATCH of a legacy stair is not blocked); STAIR_GEOMETRY_UNRESOLVED is also raised with acknowledgeConflicts */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    HomesController_contents_v1: {
+        parameters: {
+            query: {
+                /** @description A level of this home */
+                levelId: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeContentsResponse"];
+                };
+            };
+            /** @description Not modified (If-None-Match matches the ETag) */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

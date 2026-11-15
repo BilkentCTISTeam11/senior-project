@@ -7769,6 +7769,135 @@
         ],
         "type": "object"
       },
+      "HomeContentObjectResponse": {
+        "properties": {
+          "c": {
+            "description": "Resolved taxonomy key, e.g. seating.sofa",
+            "type": "string"
+          },
+          "d": {
+            "description": "Depth (room-frame z before the yaw), metres",
+            "type": "number"
+          },
+          "h": {
+            "description": "Height, metres; clamped to the room’s ceiling",
+            "type": "number"
+          },
+          "i": {
+            "description": "Captured object id (the id `capturedEdits` and the match proposal use)",
+            "type": "string"
+          },
+          "k": {
+            "description": "Colour (the scan’s or the design’s edit); absent = the client picks a tone by category",
+            "pattern": "^#[0-9a-f]{6}$",
+            "type": "string"
+          },
+          "r": {
+            "description": "Yaw about +Y, radians (3 decimals)",
+            "type": "number"
+          },
+          "w": {
+            "description": "Width (room-frame x before the yaw), metres",
+            "type": "number"
+          },
+          "x": {
+            "description": "Box centre x in the room frame, metres (1 cm)",
+            "type": "number"
+          },
+          "y": {
+            "description": "Box BOTTOM in the room frame, metres",
+            "type": "number"
+          },
+          "z": {
+            "description": "Box centre z in the room frame, metres",
+            "type": "number"
+          }
+        },
+        "required": [
+          "i",
+          "c",
+          "x",
+          "y",
+          "z",
+          "w",
+          "d",
+          "h",
+          "r"
+        ],
+        "type": "object"
+      },
+      "HomeContentsResponse": {
+        "properties": {
+          "levelId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "rooms": {
+            "description": "Only rooms with at least one box",
+            "items": {
+              "$ref": "#/components/schemas/HomeRoomContentsResponse"
+            },
+            "type": "array"
+          },
+          "skipped": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/HomeContentsSkippedResponse"
+              }
+            ],
+            "description": "What the server dropped on this level, by rule"
+          },
+          "truncated": {
+            "description": "Boxes dropped by the per-level cap of 400 (the largest are kept)",
+            "type": "number"
+          }
+        },
+        "required": [
+          "levelId",
+          "truncated",
+          "skipped",
+          "rooms"
+        ],
+        "type": "object"
+      },
+      "HomeContentsSkippedResponse": {
+        "properties": {
+          "aboveCeiling": {
+            "type": "number"
+          },
+          "ceiling": {
+            "description": "Ceiling-anchored objects (lights, ducts)",
+            "type": "number"
+          },
+          "footprint": {
+            "type": "number"
+          },
+          "hidden": {
+            "type": "number"
+          },
+          "outside": {
+            "type": "number"
+          },
+          "role": {
+            "description": "Structure, opening and surface roles (stairs, columns, doors, windows)",
+            "type": "number"
+          },
+          "size": {
+            "description": "Non-finite or zero size, and objects that failed validation",
+            "type": "number"
+          }
+        },
+        "required": [
+          "hidden",
+          "role",
+          "ceiling",
+          "size",
+          "footprint",
+          "outside",
+          "aboveCeiling"
+        ],
+        "type": "object"
+      },
       "HomeDetailResponse": {
         "properties": {
           "connections": {
@@ -7864,6 +7993,26 @@
           "name",
           "sortOrder",
           "elevation"
+        ],
+        "type": "object"
+      },
+      "HomeRoomContentsResponse": {
+        "properties": {
+          "objects": {
+            "description": "Largest volume first, ties by id",
+            "items": {
+              "$ref": "#/components/schemas/HomeContentObjectResponse"
+            },
+            "type": "array"
+          },
+          "spaceId": {
+            "description": "The home space (placed, live) the boxes belong to",
+            "type": "string"
+          }
+        },
+        "required": [
+          "spaceId",
+          "objects"
         ],
         "type": "object"
       },
@@ -27873,6 +28022,66 @@
           }
         ],
         "summary": "Edit a STAIR connection (params and/or spaces); a CAPTURE stair becomes USER; stale baseUpdatedAt → 409 HOME_CHANGED",
+        "tags": [
+          "homes"
+        ]
+      }
+    },
+    "/api/v1/homes/{id}/contents": {
+      "get": {
+        "description": "P3-3e-3: per room `{ i, c, x, y, z, w, d, h, r, k? }` in the room frame (`y` is the box bottom). Hidden and replaced objects (the room’s latest live design) are absent; ceiling, structure, opening and surface objects never leave the server. At most 400 boxes per level (largest volume first); `truncated` counts the rest and `skipped` the dropped ones by rule. The ETag covers each room’s `updated_at` and its latest design’s id, version and `updated_at` (not the home’s), is computed before any object is read, and `If-None-Match` answers 304. Owner only; a foreign home or a level of another home is 404.",
+        "operationId": "HomesController_contents_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "A level of this home",
+            "in": "query",
+            "name": "levelId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeContentsResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "304": {
+            "description": "Not modified (If-None-Match matches the ETag)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Furniture boxes of the placed rooms of one level (captured objects after the latest design’s edits), with an ETag",
         "tags": [
           "homes"
         ]
