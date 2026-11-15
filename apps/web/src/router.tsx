@@ -99,6 +99,7 @@ import { VendorInvitePage } from './pages/auth/VendorInvitePage';
 import { AdminInvitePage } from './pages/auth/AdminInvitePage';
 import { VendorStockPage } from './pages/vendor/VendorStockPage';
 import { VendorRoute } from './vendor/components/VendorRoute';
+import { buildingPerfRoutes } from './buildings/buildingPerfRoutes';
 
 /**
  * One web deployable, three experiences separated by route and role (CON-17):
@@ -137,6 +138,9 @@ export const router = createBrowserRouter([
       return { Component: EmbedBuildingView };
     },
   },
+  // P3-8a R3-9: the building perf page (/dev/building-perf), development only. Keep the guard literal: Vite folds `import.meta.env.DEV`
+  // to `false` in a production build, which drops the factory and the page's chunk (asserted by buildings/buildingPerfRoute.test.tsx).
+  ...(import.meta.env.DEV ? buildingPerfRoutes() : []),
   {
     path: '/',
     element: (

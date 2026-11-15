@@ -8,6 +8,9 @@ Status: 2026-11-15. Branch `feature/p3-4-6q`. These are the two gates that [P3-0
 2. **The performance budget** (vision section 4, "what you see is what loads"): measured numbers for a large home. The engine half
    is a test (triangle and time budgets); the rendering half (fps) can only be measured on a device or in a browser by hand. Section 2.
 
+3. **The building view** (P3-8a Rev 3, R3-9; R3.7 of [P3-8a-building-model.md](P3-8a-building-model.md)): hard proxies in CI and the same fps method on a
+   dev-only page, with its own thresholds. Section 4.
+
 Nothing here touches a server, a database or the network. The Playwright specs of section 3 are **written, not run**.
 
 ## 1. Gate 1: the home corpus
@@ -83,7 +86,7 @@ from homes whose owners agreed (vision 3.7); run files stay outside the repo (`t
 | Normal mode | p10 >= 45 fps | same |
 | Furniture boxes | at most 400 per level, 12 triangles each (4 800), one draw call per room with boxes, `frameloop="demand"` unchanged | same |
 | Shell | under 5 000 triangles; baked home under 15 000; a 17-room 4-level home builds in under 50 ms on a desktop | P3-3e overview spec, asserted in `homeShell.test.ts` |
-| Building view | merged exteriors only, no interiors downloaded | vision section 4 |
+| Building view | merged exteriors only, no interiors downloaded; the fps thresholds and the CI proxies of the 3D building view are in section 4 | vision section 4, P3-8a Rev 3 R3.7 |
 
 ### The engine half (automatic)
 
@@ -181,3 +184,134 @@ Seeding uses only routes that exist: `POST /auth/register`, `POST /users/me/plan
 `PUT /homes/:id/capture-layout`, `GET /homes/:id`. **Unverified**: the consent version (4), the plan code, that `capture-layout` leaves unlisted spaces
 alone (all are listed), the capture categories of the stress seed, the save of the seeded stair without a solid conflict, the exact Turkish labels (read
 from `tr.json`, not rendered), the `Genişlik artır` stepper name. The first run settles them; a seeding failure prints the status and body.
+
+## 4. Building view (P3-8a Rev 3, R3-9)
+
+Status 2026-11-15: the CI proxies are asserted and pass; **no fps number has been measured by anyone** (no browser, no device was used to
+write this). The table in 4.4 is empty and the gate is **not met** until the owner fills it.
+
+### 4.1 Thresholds (R3.7 of P3-8a-building-model.md)
+
+| What | Threshold |
+|---|---|
+| Laptop (owner's Mac, Chrome, DevTools CPU 4x slowdown, `perf=1`, 60 s orbit/zoom) | p10 >= 45, p50 >= 55 |
+| iPhone, Normal mode | p10 >= 45 |
+| iPhone, Low Power Mode | p50 >= 29 and p10 >= 25 |
+| Draw calls (renderer) | <= 30 |
+| Triangles | <= 90 000 |
+| Massing JSON, 50 x 8 at the 32-vertex cap | <= 250 kB uncompressed |
+| Engine build of massing + meshes, 50 x 8 | <= 150 ms (CI scales it by `PERF_BUDGET_SCALE`) |
+| Tap (raycast of the merged level meshes + range lookup) | <= 5 ms |
+
+**A miss blocks the phone slice and sends the view back to merging fewer meshes or coarser outlines. It never lowers the gate.**
+
+### 4.2 The hard CI proxies and where they are asserted
+
+```sh
+pnpm --filter @keyif/web exec vitest run src/buildings/buildingPerf.test.ts --reporter=verbose      # prints the [R3-9 proxies] lines
+PERF_BUDGET_SCALE=5 pnpm --filter @keyif/scene-engine exec vitest run src/buildingPerfProxies.test.ts src/buildingMassing.test.ts   # CI value
+```
+
+| Proxy | Asserted in | Note |
+|---|---|---|
+| meshes + 2 (ground, compass) <= 30; triangles <= 90 000 for 50 x 8 (default, 32-vertex), 400 unit-levels at 32 and at the 64 cap | `packages/scene-engine/src/buildingMassing.test.ts` ("mesh budget on the synthetic building") and again, through the web body path, in `apps/web/src/buildings/buildingPerf.test.ts` | |
+| Build time 50 x 8 <= 150 ms x `PERF_BUDGET_SCALE` (best of 3 after a warm-up) | `buildingPerfProxies.test.ts` (engine) and `buildingPerf.test.ts` (web, one cold call incl. `massingToEngine`) | `buildingMassing.test.ts` keeps its own unscaled 450 ms check |
+| Massing JSON <= 250 kB (an upper bound of the wire size: outline coordinates in millimetres, but no tolerance coarsening as `buildings.massing.ts` applies) | `buildingPerf.test.ts` | the API shape lives in the web app, so it is asserted there |
+| Tap <= 5 ms | `buildingPerf.test.ts` (25 vertical rays through the merged level meshes with three's raycaster, no BVH, plus `unitAtFace`) and `buildingPerfProxies.test.ts` (range lookup alone) | measured on the page too |
+| The page: query, profile, proxies shown, orbit moves the camera and stops after 60 s, no geometry rebuild and no API call during the orbit, copied line has every field, route absent in production | `BuildingPerfPage.test.tsx`, `buildingPerfRoute.test.tsx` | jsdom, the R3F canvas is a stand-in; no GPU |
+
+Measured on the author's Mac (vitest, node; the page's own numbers on a device will differ):
+
+| Profile | draws (24 meshes + 2) | triangles | unit-levels | build, cold | JSON | tap, slowest of 25 |
+|---|---|---|---|---|---|---|
+| `units=50&levels=8` (12-20 vertices) | 26 | 4 218 | 50 | 56 ms | 20.2 kB | 1.6 ms (first call), 0.3 ms after |
+| `units=50&levels=8&vertices=32` | 26 | 6 156 | 50 | 62 ms | 28.2 kB | 0.7 ms |
+| `units=50&levels=8&vertices=32&stacked=1` (400 unit-levels, stress) | 26 | 47 840 | 400 | 593 ms | 170.4 kB | 2.8 ms |
+
+**Finding B1 (building view, for the owner).** The 400 unit-level stress profile builds in about 575 ms on a laptop (warm and cold alike), four times the R3.7 limit. R3.7 gates
+50 x 8 (5-7 units per level), where the build is 40-60 ms; the stress profile has only a tripwire (1.5 s x scale) so a regression shows, not the 150 ms limit.
+On a phone the stress profile will probably build in more than a second. Nothing is gated on it; if real buildings reach that size, the massing needs a worker or a
+cache of the outline unions. The 64-vertex stacked profile (not one of the three below; reachable only with `vertices=64` on the page) takes about 1.07 s and
+its JSON is 324 kB: it exceeds the 250 kB gate, but the endpoint and the view cap at 32 vertices (`MASSING_MAX_VERTICES`), so the real API never sends it.
+
+### 4.3 Device protocol (Türkçe, ev sahibi testi)
+
+Ortam: orkestratör dev yığınını açar ve adresi verir (`http://<Mac IP>:<web portu>`); telefon ve Mac aynı Wi-Fi'de olmalı. Sayfa yalnızca dev sunucusunda
+vardır (`/dev/building-perf`); üretim derlemesinde yoktur. Telefon için web sunucusu izinli ana makine adıyla açılmalı (bkz. 2. bölüm, hazırlık 2).
+
+**Üç profil** (her cihaz ve mod için sırayla):
+
+1. `/dev/building-perf?units=50&levels=8` (12-20 köşe, varsayılan)
+2. `/dev/building-perf?units=50&levels=8&vertices=32`
+3. `/dev/building-perf?units=50&levels=8&vertices=32&stacked=1` (400 daire-kat; stres profili, yalnızca bilgi için okunur; geçme ölçütü 1. ve 2. profildir)
+
+**A. Laptop (Mac, Chrome)**
+
+1. Sayfayı aç. `perf=1` kendiliğinden eklenir. Sağdaki kutuda "sert vekiller" (çizim çağrısı, üçgen, geometri süresi, JSON, seçim) görünür; çizim çağrısı, üçgen ve JSON
+   satırlarının yanında "tamam" yazmalı.
+2. DevTools'u aç: Performance, CPU: **4x slowdown**. Sonra DevTools panelini **kapat** (açık panel fps'i düşürür); throttle ayarı panel kapalıyken de kalır.
+3. "Cihaz notu" kutusuna `Mac Chrome CPU 4x` yaz.
+4. **Otomatik döndür** düğmesine bas. 60 saniye boyunca sekmeye ve fareye dokunma, sekme ön planda kalsın. Geri sayım bitince sonuç kutusu çıkar.
+5. **Sonucu kopyala** düğmesine bas ("Kopyalandı" yazar) ve tek satırı aşağıdaki tabloya yapıştır. Üç kez tekrarla; geçme için en kötü pencere sayılır.
+6. Ölçüt: **p10 >= 45 ve p50 >= 55**.
+
+**B. iPhone, Safari (dev sayfası), Normal mod**
+
+1. Ayarlar > Pil > Düşük Güç Modu **kapalı**. Şarj %50 üzeri, parlaklık sabit, diğer uygulamalar kapalı. Bir dakika bekle (ısınma dengelensin).
+2. Adresi Safari'de aç. "Cihaz notu"na model ve iOS sürümünü yaz (örnek: `iPhone 15, iOS 18.1, Normal`).
+3. **Otomatik döndür**'e bas; 60 saniye ekrana dokunma, ekran kilitlenmesin. Sonuç kutusu görününce ekran görüntüsü al.
+4. Telefon sayfayı `http://` ile açtığı için pano kullanılamaz: **Sonucu kopyala** metni seçer ve "elle kopyalayın" der; metne uzun bas > Kopyala ve bana mesaj olarak yapıştır
+   (ya da ekran görüntüsünü gönder).
+5. Üç profil için tekrarla. Ölçüt: **p10 >= 45**.
+
+**C. iPhone, Safari, Düşük Güç Modu**
+
+Ayarlar > Pil > Düşük Güç Modu **açık**; bir dakika bekle; B'deki adımları tekrarla, nota `Düşük Güç` yaz. Ölçüt: **p50 >= 29 ve p10 >= 25**.
+
+**D. Uygulamanın WebView'i (gerçek bina ekranı)**
+
+Dev sayfası uygulamanın WebView'inde açılmaz: WebView `/embed/building/:id` için yapılmıştır, dev sayfası `/dev/...` yolundadır ve Rev 3 (R3.7) bu ayak için gerçek bina
+ekranını ister. Dev-client sürümünde `apps/mobile/src/app/buildings/[id].tsx` adresin sonuna `perf=1` ekler; sol üstteki kutu `fps · p50 · p10` ve `draws · tris` gösterir.
+Otomatik döndürme ve satır kopyalama yoktur: 60 saniye iki parmakla sürekli döndür ve yakınlaştır. Kutu **son 20 saniyeyi** gösterir; 60. saniyede ekran görüntüsü al ve
+kutudaki değerleri tabloya elle yaz (nota `WebView, gerçek bina` ekle). Ölçütler B ve C ile aynıdır. Gerçek binanın dış hatları bir kez de burada ölçülür.
+
+### 4.4 Table to fill in
+
+Paste the copied line into "line". The page's own result is p50/p10/avg over the **whole 60 s** (60 one-second buckets of `requestAnimationFrame` callbacks under a
+continuous frame loop); the box at the top left of the view is a rolling 20 s window. A line marked `PARTIAL` is not a measurement.
+
+| profile | device / mode | p50 | p10 | draws | triangles | pass | line |
+|---|---|---|---|---|---|---|---|
+| 50 x 8, 12-20 vertices | Mac Chrome, CPU 4x | | | | | | |
+| 50 x 8, 32 vertices | Mac Chrome, CPU 4x | | | | | | |
+| 50 x 8, 32 vertices, stacked (stress) | Mac Chrome, CPU 4x | | | | | | |
+| 50 x 8, 12-20 vertices | iPhone Safari, Normal | | | | | | |
+| 50 x 8, 32 vertices | iPhone Safari, Normal | | | | | | |
+| 50 x 8, 32 vertices, stacked (stress) | iPhone Safari, Normal | | | | | | |
+| 50 x 8, 12-20 vertices | iPhone Safari, Low Power | | | | | | |
+| 50 x 8, 32 vertices | iPhone Safari, Low Power | | | | | | |
+| 50 x 8, 32 vertices, stacked (stress) | iPhone Safari, Low Power | | | | | | |
+| real building | iPhone app WebView, Normal (screenshot, by hand) | | | | | | |
+| real building | iPhone app WebView, Low Power (screenshot, by hand) | | | | | | |
+
+The gate is met when the 50 x 8 rows pass on the laptop and the iPhone (all three windows) and the owner has the table.
+
+### 4.5 What is NOT measured yet
+
+- **No fps number exists.** Nothing was run in a browser or on a device: not on the laptop, not in Safari, not in the app's WebView, not in Low Power Mode.
+- **The automatic orbit has never moved a real camera.** It gets the camera and the orbit controls from react-three-fiber's root registry (`_roots`, keyed by the
+  canvas) because `BuildingView3D` exposes no camera; that path is covered only by a jsdom test with a fake handle. If it finds nothing the page says so and the
+  window is counted for a manual orbit. Whether the real `OrbitControls` accepts the position writes without fighting them (damping, polar clamps) is unverified.
+- **Draw calls and triangles from `renderer.info` are only filled on the dev server** (`MODE === 'development'`); elsewhere the page shows the engine's mesh count
+  + 2 and its triangle count, labelled `engine`. The two have not been compared on a GPU.
+- **Level switching** (chips, "Sadece bu kat", picking) is not part of the automatic orbit, although R3.7's laptop run lists it; do it by hand during one extra window if wanted.
+- **R3.7's Playwright check does not exist.** R3.7 has Playwright read `renderer.info.render.calls <= 30` and `triangles <= 90 000` after the first frame; no spec was written
+  (the slice's edit list did not include `apps/web/e2e`). What CI asserts instead is the engine's mesh count + 2 and its triangle count, a stand-in for the renderer's. The page is
+  ready for the spec: on the dev server `[data-testid=proxy-draws]` and `[data-testid=proxy-triangles]` show the renderer's last-frame numbers labelled `(renderer)`.
+- **The iPhone copy fallback is unverified.** iOS Safari may ignore `select()` on a read-only field; the page drops `readOnly` for the selection and copy. If it still fails, long-press the
+  text field and copy by hand (4.3 B step 4).
+- **GPU time per frame** is not measured, and not in CI (headless has no reliable GPU timing). The fps method counts rAF callbacks, which equal rendered frames only under the
+  continuous loop that `perf=1` forces.
+- **Real homes' building views** (real outlines, real count of levels) are measured once more at the owner test; the synthetic building is a proxy.
+- Build time and tap time on a **device** are shown by the page but not gated there; only the CI machine has limits for them.
+
