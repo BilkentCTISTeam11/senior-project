@@ -233,11 +233,72 @@ private final class HomeRoomCoordinator: HomeRoomPipeline {
     marks.map { DetectorManualPoint(key: $0.key, position: $0.position) }
   }
 
-  // MARK: Commit (N2b)
+  // MARK: Commit
 
-  func commitRoom(generation: Int, index: Int, built: CapturedRoom, scan: [String: Any], captureKey: String, sessionStartedAtMs: Double) -> [String: Any]? { nil }
-  func commitFailed(index: Int) {}
-  func roomRemoved(index: Int) {}
+  /// The detector statuses that mean no detection could run: the room is `failed` with its manual marks only.
+  private static let refusedStatuses: Set<String> = ["MODEL_MISSING", "LOAD_FAILED", "MODEL_CONTRACT", "CLASSES_INVALID"]
+
+  /// Mirrors `RoomCaptureHost.completeScan` for one room, without colours or crops (D5, D7), synchronously on the main actor: the marks (manual first, then
+  /// the detected ones that fill the rest) are reseated into the built room's frame, the detector block is finished (rows get their processed position),
+  /// the raw scan is saved once and the room file's `marks` field is returned. The room file itself is written by the host, once.
+  func commitRoom(generation: Int, index: Int, built: CapturedRoom, scan: [String: Any], captureKey: String, sessionStartedAtMs: Double) -> [String: Any]? {
+    guard let commit = state.commitRoom(generation: generation), let current = run, current.generation == generation else { return nil }
+    defer { closeRun() }
+    let builtRoom = PlacementRoom(built)
+    let detected = commit.snapshotArrived ? current.detected : []
+    let merged = homeRoomMergeMarks(manual: current.manualMarks, detected: detected)
+    let marks = roomReseatMarkPositions(merged, liveWalls: current.liveWalls, processed: builtRoom).filter { $0.isFinite }
+    // Keys, counts, sizes and a room-local x/z per item (cm; the review plan's frame, never a session or absolute point).
+    let laneRows = commit.snapshotArrived ? detectorSurfaceRoomLocal(current.surface, floors: scan["floors"]) : []
+    let home: [String: Any] = ["index": index, "generation": generation, "didStartRepeats": commit.didStartRepeats]
+    var display: [String: Any]?
+    if let live = current.liveDisplay, let clean = detectorJSONValue(live) as? [String: Any] { display = clean }
+    var detector: [String: Any]?
+    var status: String?
+    if commit.snapshotArrived, var json = current.snapshotJSON {
+      status = json["status"] as? String
+      let matches = matchRoomWalls(live: current.liveWalls, processed: builtRoom.walls)
+      let fit = fitRoomWalls(matches)
+      let mapping = current.frozenLive == nil ? [:] : roomCropProcessedIds(live: current.liveObjects, processed: roomCropObjects(built),
+        liveWalls: current.liveWalls, processedWalls: builtRoom.walls)
+      json = detectorFinishBlock(json, matches: matches, fit: fit, liveToProcessed: mapping)
+      json["home"] = home
+      detector = detectorBoundedJSON(json)
+    } else if commit.snapshotArrived {
+      // The snapshot came but its block could not be bounded: say so, as the late stub does.
+      detector = ["status": "BLOCK_UNAVAILABLE", "home": home]
+    } else {
+      // The 3 s deadline passed first (or no snapshot reached the run): a late snapshot is dropped, never counted anywhere persistent.
+      var stub: [String: Any] = ["status": "SNAPSHOT_LATE", "late": true, "home": home]
+      if let display { stub["liveDisplay"] = display }
+      detector = stub
+    }
+    var rawScanId: String?
+    if let raw = homeRoomRawScan(scan: scan, marks: marks, laneRows: laneRows, detector: detector, sessionId: sessionId,
+      sessionStartedAtMs: sessionStartedAtMs, index: index, captureKey: captureKey) {
+      // A locked phone cannot write the protected file: the room keeps its `marks`, only the raw scan is lost (D9).
+      do { rawScanId = try RoomScanStore.save(ownerKey, json: raw)["id"] as? String }
+      catch { NSLog("Home room raw scan could not be stored") }
+    } else {
+      NSLog("Home room raw scan is not valid JSON")
+    }
+    if let rawScanId { rawScanIds[index] = rawScanId }
+    let marksState: HomeRoomMarksState
+    var refused: String?
+    if !commit.snapshotArrived { marksState = .late }
+    else if let status, Self.refusedStatuses.contains(status) { marksState = .failed; refused = status }
+    else { marksState = .committed }
+    return homeRoomMarksField(marks: marks, state: marksState, detectorStatus: refused, surfaceSuggestions: laneRows, rawScanId: rawScanId)
+  }
+
+  /// The room file write failed after the commit: the raw scan of that room goes too.
+  func commitFailed(index: Int) { removeRawScan(index) }
+  /// "Son odayı sil".
+  func roomRemoved(index: Int) { removeRawScan(index) }
+  private func removeRawScan(_ index: Int) {
+    guard let id = rawScanIds.removeValue(forKey: index) else { return }
+    try? RoomScanStore.delete(ownerKey, id: id)
+  }
 
   // MARK: Discard, teardown
 
