@@ -7451,6 +7451,8 @@
         "overlapWith": "Bu merdiven {{other}} ile çakışıyor: önce taşıyın",
         "issueOverlap": "Başka bir merdivenle çakışıyor: önce taşıyın.",
         "issueFootprintOutside": "Merdiven odasının dışında: önce taşıyın veya alana sığdırın",
+        "saveBlockedWhy": "Kaydedilemiyor:",
+        "handrailOnTopHint": "Duvar küpeşteden ayrıdır: alçak duvarın üstündeki küpeşte, duvar küpeşte \"Yok\" olsa da kalır.",
         "nestedWith": "Bu oda {{other}} ile iç içe taranmış",
         "solidWallN": "duvar {{n}}",
         "saveAnyway": "{{n}} çakışma var, yine de kaydet",
@@ -7497,7 +7499,7 @@
         "stepsShowMore": "Tümünü göster",
         "stepsShowLess": "Kısalt",
         "placement": "Yerleşim",
-        "planHint": "Planda bir yere tıklayarak merdivenin merkezini taşıyın.",
+        "planHint": "Merdiveni yalnızca sürükleyerek taşıyabilirsiniz; plana dokunmak onu taşımaz.",
         "viewUpper": "Üst kat",
         "viewLower": "Alt kat",
         "fit": "Alana sığdır",
@@ -7870,7 +7872,7 @@
       "zoomIn": "Yakınlaştır",
       "zoomOut": "Uzaklaştır",
       "reset": "Görünümü sıfırla",
-      "onlyLevel": "Sadece bu kat"
+      "allLevels": "Tümü"
     },
     "overview": {
       "tab": "Genel bakış",

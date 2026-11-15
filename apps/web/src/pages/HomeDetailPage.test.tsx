@@ -40,8 +40,8 @@ vi.mock('../rooms/rooms.api', () => ({
 vi.mock('../rooms/HomeDollhouse', () => {
   state.dollhouseLoaded = true;
   return {
-    default: ({ levelId, levelMode, selectedSpaceId, onSelect }: { levelId: string; levelMode?: string; selectedSpaceId: string | null; onSelect: (id: string) => void }) => (
-      <div data-testid="dollhouse" data-level={levelId} data-mode={levelMode ?? ''} data-selected={selectedSpaceId ?? ''}>
+    default: ({ levelId, levelMode, selectedSpaceId, onSelect, openSelected }: { levelId: string; levelMode?: string; selectedSpaceId: string | null; onSelect: (id: string) => void; openSelected?: boolean }) => (
+      <div data-testid="dollhouse" data-open={String(!!openSelected)} data-level={levelId} data-mode={levelMode ?? ''} data-selected={selectedSpaceId ?? ''}>
         <button type="button" onClick={() => onSelect('s-b')}>pick-b</button>
       </div>
     ),
@@ -416,6 +416,7 @@ it('shares the level tabs and the selection between the plan and the 3D view', a
   await click(button(view.element, 'Ground'));
   await click(button(view.element, 'pick-b'));
   expect(box().getAttribute('data-selected')).toBe('s-b');
+  expect(box().getAttribute('data-open')).toBe('true'); // P3-6p: the selected room opens on the home page
   expect(view.element.querySelector('[data-testid="home-room-panel"]')?.textContent).toContain('Bad');
   await click(button(view.element, 'homes.dollhouse.tabPlan'));
   expect(room(view.element, 's-b')).not.toBeNull();
@@ -423,23 +424,43 @@ it('shares the level tabs and the selection between the plan and the 3D view', a
   view.done();
 });
 
-it('"Sadece bu kat": a small switch next to the level tabs in 3D, off by default, maps to the dollhouse levelMode', async () => {
+it('E31: a level tab in 3D shows that level alone; "Tümü" (3D only) shows every level; the old "Sadece bu kat" switch is gone', async () => {
   const view = await render();
-  expect(view.element.querySelector('[data-testid="home-only-level"]')).toBeNull(); // plan: nothing to switch
+  const levelTabs = () => [...view.element.querySelectorAll('[role="tablist"]')].at(-1)!;
+  expect([...levelTabs().querySelectorAll('[role="tab"]')].map((b) => b.textContent)).toEqual(['Ground', 'First']); // plan: no "Tümü"
   await click(button(view.element, 'homes.dollhouse.tab3d'));
   await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
   const box = () => view.element.querySelector('[data-testid="dollhouse"]')!;
-  const toggle = view.element.querySelector<HTMLInputElement>('[data-testid="home-only-level"]')!;
-  expect(toggle.checked).toBe(false);
-  expect(toggle.closest('label')!.textContent).toBe('homes.dollhouse.onlyLevel');
-  expect(box().getAttribute('data-mode')).toBe('upTo');
-  await click(toggle);
-  expect(toggle.checked).toBe(true);
+  expect(view.element.querySelector('[data-testid="home-only-level"]')).toBeNull();
+  expect([...levelTabs().querySelectorAll('[role="tab"]')].map((b) => b.textContent)).toEqual(['Ground', 'First', 'homes.dollhouse.allLevels']);
+  // Default: the chosen level alone.
+  expect(box().getAttribute('data-level')).toBe('l1');
   expect(box().getAttribute('data-mode')).toBe('only');
   await click(button(view.element, 'First'));
   expect(box().getAttribute('data-level')).toBe('l2');
-  expect(box().getAttribute('data-mode')).toBe('only'); // the choice follows the level tabs
-  await click(toggle);
+  expect(box().getAttribute('data-mode')).toBe('only'); // not the floor below with it
+  // "Tümü": every level (the top level, with the ones below it).
+  await click(button(view.element, 'homes.dollhouse.allLevels'));
+  expect(box().getAttribute('data-level')).toBe('l2');
+  expect(box().getAttribute('data-mode')).toBe('upTo');
+  expect(button(view.element, 'homes.dollhouse.allLevels')!.getAttribute('aria-selected')).toBe('true');
+  expect(button(view.element, 'First')!.getAttribute('aria-selected')).toBe('false');
+  // The room list names the rooms of every level, and the "rename this level" button has no level to act on.
+  const names = [...view.element.querySelectorAll('[data-testid="home-room-list"] li')].map((li) => li.textContent ?? '').join('|');
+  for (const n of ['Salon', 'Bad', 'Attic']) expect(names).toContain(n);
+  expect(view.element.querySelector('[aria-label^="homes.renameLevelNamed"]')).toBeNull();
+  // Back to one level.
+  await click(button(view.element, 'Ground'));
+  expect(box().getAttribute('data-level')).toBe('l1');
+  expect(box().getAttribute('data-mode')).toBe('only');
+  expect(view.element.querySelector('[aria-label^="homes.renameLevelNamed"]')).not.toBeNull();
+  // The plan keeps the level and has no "Tümü"; coming back to 3D after "Tümü" keeps "Tümü".
+  await click(button(view.element, 'homes.dollhouse.allLevels'));
+  await click(button(view.element, 'homes.dollhouse.tabPlan'));
+  expect([...levelTabs().querySelectorAll('[role="tab"]')].map((b) => b.textContent)).toEqual(['Ground', 'First']);
+  expect(button(view.element, 'Ground')!.getAttribute('aria-selected')).toBe('true');
+  await click(button(view.element, 'homes.dollhouse.tab3d'));
+  await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
   expect(box().getAttribute('data-mode')).toBe('upTo');
   view.done();
 });
@@ -589,6 +610,20 @@ it('writes a stage change to the URL as a new history entry, keeps the other par
   await act(async () => { await view.router.navigate(-1); });
   expect(search(view.router).get('stage')).toBeNull();
   expect(overviewOf(view.element)?.getAttribute('data-stage')).toBe('out');
+  view.done();
+});
+
+it('retest 6: the overview tab has the same room list under it (all levels), and a row opens that room\'s stage', async () => {
+  const view = await render('', { overview: true });
+  const lists = view.element.querySelector('[data-testid="overview-lists"]')!;
+  expect(lists).not.toBeNull();
+  const rows = [...lists.querySelectorAll<HTMLElement>('[data-testid="home-room-list"] button')];
+  expect(rows.length).toBeGreaterThan(0);
+  expect(overviewOf(view.element)).not.toBeNull();
+  const salon = rows.find((b) => b.textContent?.includes('Salon'))!;
+  await click(salon);
+  expect(search(view.router).get('stage')).toBe('room');
+  expect(search(view.router).get('room')).toBe('s-a');
   view.done();
 });
 

@@ -18,6 +18,9 @@ const H = 520;
 const PADDING = 0.1;
 const FONT = 14;
 const DASH = '8 5';
+/** Plan stroke of every stair railing line (side rails and the wall handrail read the same; the wall handrail was a 0.7 px hairline). */
+const STAIR_RAIL_WIDTH = 1;
+const STAIR_RAIL_CLASS = 'stroke-ink-500';
 const MIN_ZOOM = 0.5;
 const MAX_ZOOM = 4;
 const STEP = 1.25;
@@ -161,8 +164,8 @@ function StairMarks({ stair, project, text }: { stair: PlanStair; project: (p: V
       {stair.well?.outline.map((ring, i) => <polygon key={`wl${i}`} data-testid={`home-plan-stair-well-${stair.connectionId}-${i}`} points={points(ring, project)} strokeLinejoin="round" strokeWidth={1.5} className="fill-white/80 stroke-ink-700" />)}
       {up && stair.treadLines.map((l, i) => line(l.a, l.b, `t${i}`, l.dashed))}
       {up && stair.breakLine && <polyline points={zigzag(project(stair.breakLine[0]), project(stair.breakLine[1]))} fill="none" className="stroke-ink-950" strokeWidth={1.5} />}
-      {stair.railings.map((rl, i) => rl.length >= 2 && <polyline key={`rl${i}`} data-testid={`home-plan-stair-railing-${stair.connectionId}-${i}`} points={points(rl, project)} fill="none" strokeWidth={1} className="stroke-ink-500" />)}
-      {(stair.wallRails ?? []).map((rl, i) => rl.length >= 2 && <polyline key={`wr${i}`} data-testid={`home-plan-stair-wall-rail-${stair.connectionId}-${i}`} points={points(rl, project)} fill="none" strokeWidth={0.7} strokeLinecap="round" className="stroke-ink-950" />)}
+      {stair.railings.map((rl, i) => rl.length >= 2 && <polyline key={`rl${i}`} data-testid={`home-plan-stair-railing-${stair.connectionId}-${i}`} points={points(rl, project)} fill="none" strokeWidth={STAIR_RAIL_WIDTH} className={STAIR_RAIL_CLASS} />)}
+      {(stair.wallRails ?? []).map((rl, i) => rl.length >= 2 && <polyline key={`wr${i}`} data-testid={`home-plan-stair-wall-rail-${stair.connectionId}-${i}`} points={points(rl, project)} fill="none" strokeWidth={STAIR_RAIL_WIDTH} strokeLinecap="round" className={STAIR_RAIL_CLASS} />)}
       {!up && stair.topEdge && line(stair.topEdge[0], stair.topEdge[1], 'top', false, 3)}
       {arrow.length >= 2 && <polyline points={arrow.map((p) => p.join(',')).join(' ')} fill="none" className="stroke-emerald-700" strokeWidth={2} />}
       {head && <polygon points={head} className="fill-emerald-700" />}

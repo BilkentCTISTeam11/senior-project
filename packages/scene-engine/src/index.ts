@@ -133,6 +133,7 @@ export * from './stairSeed';
 export * from './kitchenFromScan';
 export * from './cookies';
 export * from './wallFade';
+export * from './exteriorWalls';
 export * from './materialColor';
 export * from './designZones';
 export * from './designObstacles';

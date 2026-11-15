@@ -7458,6 +7458,8 @@
         "overlapWith": "This staircase overlaps {{other}}: move it first",
         "issueOverlap": "It overlaps another staircase: move it first.",
         "issueFootprintOutside": "The stair is outside its room: move it or fit it",
+        "saveBlockedWhy": "Cannot save:",
+        "handrailOnTopHint": "Separate from the wall handrail: the rail on top of the low wall stays even when the wall handrail is None.",
         "nestedWith": "This room was scanned inside {{other}}",
         "solidWallN": "wall {{n}}",
         "saveAnyway": "Save anyway ({{n}} conflicts)",
@@ -7504,7 +7506,7 @@
         "stepsShowMore": "Show all",
         "stepsShowLess": "Show fewer",
         "placement": "Placement",
-        "planHint": "Click the plan to move the stair's centre there.",
+        "planHint": "Move the stair only by dragging it; tapping the plan does not move it.",
         "viewUpper": "Upper level",
         "viewLower": "Lower level",
         "fit": "Fit to space",
@@ -7877,7 +7879,7 @@
       "zoomIn": "Zoom in",
       "zoomOut": "Zoom out",
       "reset": "Reset view",
-      "onlyLevel": "This floor only"
+      "allLevels": "All"
     },
     "overview": {
       "tab": "Overview",
