@@ -32,11 +32,16 @@ export function photoConsentText(version: number, language: string): ConsentText
 
 type ConsentMe = Pick<Me, 'consents' | 'objectCaptureConsent'>;
 
-/** The text version of the person's active OBJECT_CAPTURE grant, or null. */
-export function activePhotoConsentVersion(me: ConsentMe | undefined): number | null {
+/**
+ * The text version of the person's active OBJECT_CAPTURE grant, or null. A grant whose `grantedAt` is in `refused` does
+ * not count: the server refused it on a write (OBJECT_CAPTURE_CONSENT_OUTDATED / _REQUIRED: not a grant of a text that can
+ * be granted now), which the version alone in `GET /users/me` cannot show.
+ */
+export function activePhotoConsentVersion(me: ConsentMe | undefined, refused: readonly string[] = []): number | null {
   let newest: number | null = null;
   for (const consent of me?.consents ?? []) {
     if (consent.type !== PHOTO_CONSENT_TYPE || consent.withdrawnAt !== null || typeof consent.textVersion !== 'number') continue;
+    if (refused.includes(consent.grantedAt)) continue;
     if (newest === null || consent.textVersion > newest) newest = consent.textVersion;
   }
   return newest;
@@ -44,7 +49,7 @@ export function activePhotoConsentVersion(me: ConsentMe | undefined): number | n
 
 /**
  * - `loading`: the account is not read yet.
- * - `granted`: a grant of version 2 or later is active; photos may be uploaded.
+ * - `granted`: a grant of version 2 or later is active and the server has not refused it; photos may be uploaded.
  * - `ask`: show the text with its checkbox and the two choices.
  * - `unreleased`: the text for product photos cannot be granted here yet (still at version 1, a draft in production,
  *   or this build does not hold the text). The feature is "not available yet": that is not an error.
@@ -52,9 +57,9 @@ export function activePhotoConsentVersion(me: ConsentMe | undefined): number | n
  */
 export type PhotoConsentState = 'loading' | 'granted' | 'ask' | 'unreleased' | 'off';
 
-export function photoConsentState(me: ConsentMe | undefined, hasText: boolean): PhotoConsentState {
+export function photoConsentState(me: ConsentMe | undefined, hasText: boolean, refused: readonly string[] = []): PhotoConsentState {
   if (!me) return 'loading';
-  if ((activePhotoConsentVersion(me) ?? 0) >= PHOTO_CONSENT_MIN_VERSION) return 'granted';
+  if ((activePhotoConsentVersion(me, refused) ?? 0) >= PHOTO_CONSENT_MIN_VERSION) return 'granted';
   const policy = me.objectCaptureConsent;
   if (!policy || !policy.enabled) return 'off';
   if (policy.latest < PHOTO_CONSENT_MIN_VERSION || !policy.grantable || !hasText) return 'unreleased';
@@ -66,7 +71,8 @@ export function consentTextUnreleased(error: unknown): boolean {
   return isApiError(error) && (error.code === 'PHOTO_MODEL_CONSENT_TEXT_UNRELEASED' || error.code === 'CONSENT_TEXT_NOT_APPROVED');
 }
 
-interface Granted {
+export interface Granted {
+  /** False: the server kept a grant it already held and wrote none (`ConsentsService.grant`). */
   created: boolean;
   grantedAt: string;
   textVersion: number;

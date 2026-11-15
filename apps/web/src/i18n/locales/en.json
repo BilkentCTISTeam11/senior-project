@@ -1133,8 +1133,35 @@
         "message_report_restrict": "Conversation restricted",
         "plan_update": "Plan limits changed",
         "asset_retry": "3D job queued again",
-        "evidence_view": "Shoot photos viewed"
+        "evidence_view": "Shoot photos viewed",
+        "asset_retry_failed": "3D job could not be queued",
+        "asset_judge_request": "AI note requested",
+        "asset_reject_auto": "Rejected by the system: photos or consent withdrawn",
+        "capture_evidence_expire": "Shoot photos' keeping time ended",
+        "photo_model_caps_reset": "Photo-model limits reset",
+        "review_remove": "Review removed",
+        "vendor_bind_owner": "Vendor owner bound to an e-mail",
+        "model_request_deliver_failed": "Uploaded model could not be queued",
+        "product_curtain_type_update": "Curtain type updated",
+        "product_family_member_update": "Product family member updated",
+        "proxy_mesh_import": "Proxy mesh imported",
+        "config_platform_owner_create": "Platform vendor created",
+        "config_line_create": "Configurable line created",
+        "config_line_update": "Configurable line updated",
+        "config_template_create": "Template product added to a line",
+        "config_revision_create": "Template product revision added",
+        "modular_system_create": "Modular system created",
+        "modular_system_update": "Modular system updated",
+        "modular_system_status": "Modular system status changed",
+        "modular_revision_create": "Modular system revision added",
+        "modular_mapping_update": "Modular system mapping updated",
+        "match-calibration_export": "Calibration labels exported",
+        "match-calibration_propose": "Threshold table proposed",
+        "match-calibration_approve": "Threshold table approved",
+        "match-calibration_reject": "Threshold table rejected",
+        "match-calibration_revoke": "Threshold table revoked"
       },
+      "systemActor": "System",
       "types": {
         "vendor": "vendor",
         "vendor_appeal": "appeal",
@@ -8460,7 +8487,9 @@
       "granted": "You gave your consent for the photos.",
       "unreleased": "Building a model from photos is not available yet. You can start here once the consent text is published.",
       "off": "This feature cannot be used right now because photos cannot be kept.",
-      "loadFailed": "Your account could not be read. Try again."
+      "loadFailed": "Your account could not be read. Try again.",
+      "again": "The consent you gave does not count. You need to give it again.",
+      "notRenewed": "Your consent could not be renewed. You cannot send photos for now."
     },
     "size": {
       "title": "Product size",
@@ -8812,7 +8841,14 @@
       "unanswerable": "This question cannot be answered here.",
       "send": "Send the answers",
       "need": "Answer at least one question to send.",
-      "sent": "Your answers were received. A new version is being built."
+      "sent": "Your answers were received. A new version is being built.",
+      "option": {
+        "SIZE_MISMATCH": {
+          "KEEP_ENTERED": "Keep the size I entered",
+          "USE_SCAN": "Use the size in the scan",
+          "NEW_SIZE": "Use the new size I entered"
+        }
+      }
     },
     "sizeQuestion": {
       "title": "The size does not match the scan",

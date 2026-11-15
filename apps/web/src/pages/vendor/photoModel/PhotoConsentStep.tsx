@@ -17,6 +17,7 @@ import { usePhotoModelText } from './photoModelText';
 export function PhotoConsentStep({
   state,
   consent,
+  again = false,
   busy,
   error,
   onGrant,
@@ -24,6 +25,8 @@ export function PhotoConsentStep({
   state: PhotoConsentState;
   /** The text to show while `state` is `ask`. */
   consent: ConsentText | null;
+  /** The server refused a grant the person had given: the step says why it asks again. */
+  again?: boolean;
   busy: boolean;
   /** A failed grant, already as a sentence. */
   error: string | null;
@@ -59,6 +62,11 @@ export function PhotoConsentStep({
   }
   return frame(
     <>
+      {again && (
+        <p role="status" data-testid="photo-consent-again" className="text-sm font-semibold text-ink-950">
+          {text('consent.again')}
+        </p>
+      )}
       <p className="text-sm text-ink-700">{text('consent.intro')}</p>
       {consent.draft && (
         <p data-testid="photo-consent-draft" className="rounded-[10px] bg-ink-100 px-3 py-2 text-sm text-ink-700">

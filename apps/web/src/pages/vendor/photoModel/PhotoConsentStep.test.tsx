@@ -68,6 +68,13 @@ describe('photoConsentState', () => {
   ] as const)('%s', (expected, me, hasText) => {
     expect(photoConsentState(me as Pick<Me, 'consents' | 'objectCaptureConsent'> | undefined, hasText)).toBe(expected);
   });
+  it('a grant the server refused does not count: ask again (or the feature\'s own state); another grant of the same version does', () => {
+    const refused = ['2026-11-01T00:00:00.000Z'];
+    const newer = { ...grant(2), grantedAt: '2026-11-15T00:00:00.000Z' };
+    expect(photoConsentState({ consents: [grant(2)], objectCaptureConsent: policy() } as never, true, refused)).toBe('ask');
+    expect(photoConsentState({ consents: [grant(2)], objectCaptureConsent: policy({ grantable: false }) } as never, true, refused)).toBe('unreleased');
+    expect(photoConsentState({ consents: [grant(2), newer], objectCaptureConsent: policy() } as never, true, refused)).toBe('granted');
+  });
 });
 
 describe('PhotoConsentStep (the phone\'s ConsentCard is the reference)', () => {

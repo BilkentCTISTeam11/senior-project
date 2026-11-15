@@ -6,8 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as Client from '../api/client';
 import { ApiError } from '../api/client';
 import {
-  ME_QUERY_KEY, PHOTO_MODEL_RESTING_POLL_MS, PHOTO_MODEL_STATUSES, PHOTO_MODEL_WAITING_POLL_MS, PHOTO_MODEL_WORKING_POLL_MS, photoModelClosed, photoModelFilePath, photoModelOf, photoModelPollInterval,
-  photoSetOf, plainModelText, uploadPhotoSet, usePhotoModel, usePhotoSet,
+  ME_QUERY_KEY, PHOTO_CONSENT_REFUSED_KEY, PHOTO_MODEL_RESTING_POLL_MS, PHOTO_MODEL_STATUSES, PHOTO_MODEL_WAITING_POLL_MS, PHOTO_MODEL_WORKING_POLL_MS, photoModelClosed, photoModelFilePath, photoModelOf, photoModelPollInterval,
+  photoSetOf, plainModelText, refreshConsentOn, uploadPhotoSet, usePhotoModel, usePhotoSet,
 } from './photoModel.api';
 
 const mocks = vi.hoisted(() => ({ api: vi.fn(), upload: vi.fn() }));
@@ -153,6 +153,23 @@ describe('photoModelClosed (owner: hide the feature on 403 PHOTO_MODEL_NOT_OPEN 
   it('the account\'s query key restated here is the auth module\'s', async () => {
     const { meQueryKey } = await import('../auth/auth.api');
     expect(ME_QUERY_KEY).toEqual(meQueryKey);
+  });
+
+  it('a write refused for the consent remembers the active grants the account shows (9a4b0357), and nothing else does', async () => {
+    const { PHOTO_CONSENT_TYPE } = await import('./photoConsent');
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(ME_QUERY_KEY, {
+      consents: [
+        { type: PHOTO_CONSENT_TYPE, grantedAt: 'a', withdrawnAt: null, textVersion: 2 },
+        { type: PHOTO_CONSENT_TYPE, grantedAt: 'b', withdrawnAt: 'c', textVersion: 2 },
+        { type: 'CAPTURE', grantedAt: 'd', withdrawnAt: null, textVersion: 4 },
+      ],
+    });
+    refreshConsentOn(queryClient, error(409, 'PHOTO_MODEL_RUN_EXISTS'));
+    expect(queryClient.getQueryData(PHOTO_CONSENT_REFUSED_KEY)).toBeUndefined();
+    refreshConsentOn(queryClient, error(400, 'OBJECT_CAPTURE_CONSENT_OUTDATED'));
+    refreshConsentOn(queryClient, error(400, 'OBJECT_CAPTURE_CONSENT_REQUIRED'));
+    expect(queryClient.getQueryData(PHOTO_CONSENT_REFUSED_KEY)).toEqual(['a']);
   });
 
   it('is true for the two answers that mean "not for this vendor now", and for nothing else', () => {

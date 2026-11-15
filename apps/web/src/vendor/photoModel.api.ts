@@ -20,8 +20,28 @@ export const consentLost = (error: unknown): boolean => isApiError(error) && CON
  * route checks no consent (`PhotoModelService.cancel`), so it cannot be refused for that reason.
  */
 export function refreshConsentOn(queryClient: QueryClient, error: unknown): void {
-  if (consentLost(error)) void queryClient.invalidateQueries({ queryKey: meQueryKey });
+  if (!consentLost(error)) return;
+  // Since 9a4b0357 the server counts a grant only when its version, locale AND sha256 are those of a text that can be
+  // granted now; `GET /users/me` gives a grant's version only, so the account read again can still show the refused grant
+  // as active. The grants the account shows now are remembered as refused (by `grantedAt`): the page asks again until a
+  // grant it has not seen refused is there.
+  const me = queryClient.getQueryData<{ consents?: readonly { type: string; grantedAt: string; withdrawnAt: string | null }[] }>(meQueryKey);
+  const shown = (me?.consents ?? []).filter((consent) => consent.type === PHOTO_CONSENT_TYPE_NAME && consent.withdrawnAt === null).map((consent) => consent.grantedAt);
+  queryClient.setQueryData<readonly string[]>(PHOTO_CONSENT_REFUSED_KEY, (old = []) => [...new Set([...old, ...shown])]);
+  void queryClient.invalidateQueries({ queryKey: meQueryKey });
 }
+
+/** `photoConsent.ts` `PHOTO_CONSENT_TYPE`, restated for the same reason as `ME_QUERY_KEY`. */
+const PHOTO_CONSENT_TYPE_NAME = 'OBJECT_CAPTURE';
+/** The `grantedAt` of every OBJECT_CAPTURE grant the server refused on a write of this session (`refreshConsentOn`). */
+export const PHOTO_CONSENT_REFUSED_KEY = ['photo-consent-refused'] as const;
+
+/** The refused grants, as `refreshConsentOn` keeps them: never fetched, only written; kept for the session. */
+export function useRefusedPhotoConsents(): readonly string[] {
+  const query = useQuery<readonly string[]>({ queryKey: PHOTO_CONSENT_REFUSED_KEY, queryFn: () => [], enabled: false, staleTime: Infinity, gcTime: Infinity });
+  return query.data ?? NONE_REFUSED;
+}
+const NONE_REFUSED: readonly string[] = [];
 
 /**
  * OC-10a part 11: the vendor's photo set and photo-model run (`docs/tasks/capture/OC-10a-photo-model-job.md`, "As built

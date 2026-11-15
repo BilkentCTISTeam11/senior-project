@@ -1132,8 +1132,35 @@
         "message_report_restrict": "Görüşme kısıtlandı",
         "plan_update": "Plan limitleri değişti",
         "asset_retry": "3D işi yeniden kuyruğa alındı",
-        "evidence_view": "Çekim fotoğrafları görüntülendi"
+        "evidence_view": "Çekim fotoğrafları görüntülendi",
+        "asset_retry_failed": "3D işi kuyruğa eklenemedi",
+        "asset_judge_request": "Yapay zekâ notu istendi",
+        "asset_reject_auto": "Sistem reddetti: fotoğraflar ya da izin geri çekildi",
+        "capture_evidence_expire": "Çekim fotoğraflarının saklama süresi bitirildi",
+        "photo_model_caps_reset": "Fotoğraf modeli sınırları sıfırlandı",
+        "review_remove": "Yorum kaldırıldı",
+        "vendor_bind_owner": "Vendor sahibi e-postaya bağlandı",
+        "model_request_deliver_failed": "Yüklenen model kuyruğa eklenemedi",
+        "product_curtain_type_update": "Perde türü güncellendi",
+        "product_family_member_update": "Ürün ailesi üyesi güncellendi",
+        "proxy_mesh_import": "Proxy mesh içe aktarıldı",
+        "config_platform_owner_create": "Platform vendor'ı oluşturuldu",
+        "config_line_create": "Yapılandırılabilir seri oluşturuldu",
+        "config_line_update": "Yapılandırılabilir seri güncellendi",
+        "config_template_create": "Seriye şablon ürün eklendi",
+        "config_revision_create": "Şablon ürünün revizyonu eklendi",
+        "modular_system_create": "Modüler sistem oluşturuldu",
+        "modular_system_update": "Modüler sistem güncellendi",
+        "modular_system_status": "Modüler sistemin durumu değişti",
+        "modular_revision_create": "Modüler sistem revizyonu eklendi",
+        "modular_mapping_update": "Modüler sistem eşlemesi güncellendi",
+        "match-calibration_export": "Kalibrasyon etiketleri dışa aktarıldı",
+        "match-calibration_propose": "Eşik tablosu önerildi",
+        "match-calibration_approve": "Eşik tablosu onaylandı",
+        "match-calibration_reject": "Eşik tablosu reddedildi",
+        "match-calibration_revoke": "Eşik tablosu geri çekildi"
       },
+      "systemActor": "Sistem",
       "types": {
         "vendor": "vendor",
         "vendor_appeal": "itiraz",
@@ -8453,7 +8480,9 @@
       "granted": "Fotoğraflar için izin verdiniz.",
       "unreleased": "Fotoğraflardan model hazırlama henüz kullanıma açılmadı. İzin metni yayımlandığında buradan başlayabilirsiniz.",
       "off": "Fotoğraflar şu anda saklanamadığı için bu özellik kullanılamıyor.",
-      "loadFailed": "Hesap bilgileriniz okunamadı. Yeniden deneyin."
+      "loadFailed": "Hesap bilgileriniz okunamadı. Yeniden deneyin.",
+      "again": "Verdiğiniz izin geçerli sayılmıyor. İzni yeniden vermeniz gerekiyor.",
+      "notRenewed": "İzniniz yenilenemedi. Şimdilik fotoğraf gönderemezsiniz."
     },
     "size": {
       "title": "Ürün ölçüleri",
@@ -8805,7 +8834,14 @@
       "unanswerable": "Bu soru burada cevaplanamıyor.",
       "send": "Cevapları gönder",
       "need": "Göndermek için en az bir soruyu cevaplayın.",
-      "sent": "Cevaplarınız alındı. Yeni sürüm hazırlanıyor."
+      "sent": "Cevaplarınız alındı. Yeni sürüm hazırlanıyor.",
+      "option": {
+        "SIZE_MISMATCH": {
+          "KEEP_ENTERED": "Girdiğim ölçüler kalsın",
+          "USE_SCAN": "Taramadaki ölçüler kullanılsın",
+          "NEW_SIZE": "Girdiğim yeni ölçüler kullanılsın"
+        }
+      }
     },
     "sizeQuestion": {
       "title": "Ölçüler taramaya uymuyor",

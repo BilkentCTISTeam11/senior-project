@@ -612,6 +612,38 @@ describe('review of the committed page: the four majors and the page-level minor
     expect(q('[data-testid="photo-consent"]')!.getAttribute('data-consent-state')).toBe('ask');
   });
 
+  // 9a4b0357: the server counts only a grant of the exact text (version, locale, sha256) that can be granted now, and the
+  // account lists a grant by its version alone: after the refusal the account read again still shows the v2 grant.
+  it.each([
+    ['a new grant: the step says granted', { created: true, grantedAt: '2026-11-15T10:00:00.000Z', textVersion: 2 }, 'granted'],
+    ['the refused grant kept: the step says it was not renewed', { created: false, grantedAt: '2026-11-10T00:00:00.000Z', textVersion: 2 }, 'ask'],
+  ] as const)('a start refused as OBJECT_CAPTURE_CONSENT_OUTDATED while the account still lists the grant asks again; %s', async (_name, granted, after) => {
+    answers[`/vendor/products/${P}/photo-model`] = { run: null, roundsLeft: 4, canStart: true, limits: limits({ canCorrect: false }) };
+    answers[`POST /vendor/products/${P}/photo-model`] = error(400, 'OBJECT_CAPTURE_CONSENT_OUTDATED');
+    answers['POST /vendor/consents/object-capture/grant'] = () => {
+      // A written grant is a new active row beside the refused one, as the account lists it when read again.
+      if (granted.created) {
+        const me = answers['/users/me'] as { consents: unknown[] };
+        answers['/users/me'] = { ...me, consents: [{ type: 'OBJECT_CAPTURE', grantedAt: granted.grantedAt, withdrawnAt: null, textVersion: 2 }, ...me.consents] };
+      }
+      return granted;
+    };
+    await mount();
+    const consent = () => q('[data-testid="photo-consent"]')!;
+    expect(consent().getAttribute('data-consent-state')).toBe('granted');
+    await click(buttonIn(host, EN.start.button));
+    await flush();
+    expect(consent().getAttribute('data-consent-state')).toBe('ask');
+    expect(q('[data-testid="photo-consent-again"]')!.textContent).toBe(EN.consent.again);
+    await click(consent().querySelector('input[type="checkbox"]'));
+    await click(buttonIn(consent(), EN.consent.grant));
+    await flush();
+    expect(posts.at(-1)!.path).toBe('/vendor/consents/object-capture/grant');
+    expect(consent().getAttribute('data-consent-state')).toBe(after);
+    if (after === 'ask') expect(consent().textContent).toContain(EN.consent.notRenewed);
+    else expect(consent().textContent).toContain(EN.consent.granted);
+  });
+
   it('major 3: a transient 503 of the first read is an error with a retry, not "closed"', async () => {
     answers[`/vendor/products/${P}/photo-model`] = error(503, 'EVIDENCE_STORAGE_UNAVAILABLE');
     await mount();

@@ -9,7 +9,7 @@ import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { consentTextUnreleased, PHOTO_CONSENT_MIN_VERSION, photoConsentState, photoConsentText, useGrantPhotoConsent } from '../../vendor/photoConsent';
 import {
-  type PhotoModelRound, photoModelClosed, photoModelKey, photoSetKey, refreshConsentOn, storedPhotoPath, useCancelPhotoModel, usePhotoModel, usePhotoSet, useSendSizeAnswer, useStartPhotoModel,
+  type PhotoModelRound, photoModelClosed, photoModelKey, photoSetKey, refreshConsentOn, storedPhotoPath, useCancelPhotoModel, usePhotoModel, usePhotoSet, useRefusedPhotoConsents, useSendSizeAnswer, useStartPhotoModel,
 } from '../../vendor/photoModel.api';
 import { useVendorProduct } from '../../vendor/products.api';
 import { PhotoConsentStep } from './photoModel/PhotoConsentStep';
@@ -56,6 +56,8 @@ export function VendorPhotoModelPage() {
   const closed = modelClosed || (photoSet.isError && photoSet.data === undefined && photoModelClosed(photoSet.error) && !model.data?.run);
   const me = useMe();
   const grant = useGrantPhotoConsent();
+  // Grants the server refused on a write of this session: the account still lists them as active (see `refreshConsentOn`).
+  const refused = useRefusedPhotoConsents();
   const start = useStartPhotoModel(id);
   const cancel = useCancelPhotoModel(id);
   // A 429 (per account) says how long to wait: the button stays disabled until then.
@@ -142,7 +144,10 @@ export function VendorPhotoModelPage() {
   const set = photoSet.data ?? null;
   const policy = me.data?.objectCaptureConsent;
   const consentText = policy && policy.latest >= PHOTO_CONSENT_MIN_VERSION ? photoConsentText(policy.latest, i18n.language) : null;
-  const known = photoConsentState(me.data, consentText !== null);
+  const known = photoConsentState(me.data, consentText !== null, refused);
+  // The grant answered, but with the grant the server had already refused (it wrote no new one): saying "granted" would
+  // be false, and asking again would only repeat it.
+  const notRenewed = grant.isSuccess && grant.data?.created === false && refused.includes(grant.data.grantedAt);
   const consent = unreleased && known !== 'granted' ? 'unreleased' : known;
   // "Not available yet" hides the ways to upload and to start; a run that exists is still shown.
   const available = consent === 'granted' || consent === 'ask';
@@ -222,8 +227,15 @@ export function VendorPhotoModelPage() {
           key={consentText?.sha256 ?? 'no-text'}
           state={consent}
           consent={consentText}
+          again={refused.length > 0}
           busy={grant.isPending}
-          error={grant.isError && !consentTextUnreleased(grant.error) ? photoModelErrorText(text, i18n.language, grant.error) : null}
+          error={
+            notRenewed
+              ? text('consent.notRenewed')
+              : grant.isError && !consentTextUnreleased(grant.error)
+                ? photoModelErrorText(text, i18n.language, grant.error)
+                : null
+          }
           onGrant={(shown) => grant.mutate(shown, { onError: failed })}
         />
       )}
