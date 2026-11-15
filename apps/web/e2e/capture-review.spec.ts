@@ -205,6 +205,8 @@ test.describe('OC-09 E1: capture review at 360 × 640', () => {
     // The page only read: no write, and no admin route.
     expect(calls.filter((call) => call.method !== 'GET')).toEqual([]);
     expect(calls.filter((call) => call.path.startsWith('/admin/'))).toEqual([]);
+    // With CAPTURE_REVIEW_SHOTS=<dir> the page is saved for a human to look at.
+    if (process.env.CAPTURE_REVIEW_SHOTS) await page.screenshot({ path: `${process.env.CAPTURE_REVIEW_SHOTS}/vendor-model-360.png`, fullPage: true });
   });
 
   test('admin model detail: AI card, renders, photo card closed, pre-check history; no horizontal overflow, in reading order', async ({ page }) => {
@@ -239,8 +241,8 @@ test.describe('OC-09 E1: capture review at 360 × 640', () => {
     expect(calls.filter((call) => call.path.includes('/frames/') || call.path.endsWith('/view'))).toEqual([]);
 
     // The pre-check history: what the vendor was told beside what the model read, stacked at this width.
-    await expect(history.getByText('Satıcıya söylenen')).toBeVisible();
-    await expect(history.getByText('Modelin okuduğu')).toBeVisible();
+    await expect(history.getByRole('heading', { name: 'Satıcıya söylenen' }).first()).toBeVisible();
+    await expect(history.getByRole('heading', { name: 'Modelin okuduğu' }).first()).toBeVisible();
     expect(await top(history.locator('[data-precheck-side="model"]'))).toBeGreaterThan(await top(history.locator('[data-precheck-side="vendor"]')));
     await expect(history.getByText(/şu an beyan edilen ölçüyle/)).toBeVisible();
 
@@ -263,5 +265,6 @@ test.describe('OC-09 E1: capture review at 360 × 640', () => {
     }
     expect(await overflow(page), `wider than the viewport: ${JSON.stringify(await wide(page))}`).toBeLessThanOrEqual(0);
     expect(calls.filter((call) => call.method !== 'GET')).toEqual([]);
+    if (process.env.CAPTURE_REVIEW_SHOTS) await page.screenshot({ path: `${process.env.CAPTURE_REVIEW_SHOTS}/admin-model-360.png`, fullPage: true });
   });
 });
