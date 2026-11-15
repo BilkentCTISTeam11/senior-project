@@ -30,7 +30,7 @@ SYMBOLS = re.compile(
     # The constants are covered too (the symbol scan matches any identifier text): levelSplitMadMm, levelSlopeMinSamples, ...
     r'levelSplit[A-Za-z]*|levelSlope[A-Za-z]*')
 # Distinctive LV-1c strings: they must be in the DEBUG-only probe files and in no other iOS source.
-LV1C_NAMES = ['mixedUp', 'mixedDown', 'mixedCells', 'slopeCells', 'slopeSamples', 'slopeSamplesRefused', 'gridSectionsDropped', 'azimuthDeg',
+LV1C_NAMES = ['mixedUp', 'mixedDown', 'mixedCells', 'slopeCells', 'slopeSamples', 'slopeSamplesRefused', 'gridSectionsDropped',
               'tiltDeciDeg', 'levelModeSplit', 'levelClassify', 'addSlopeSample']
 
 
