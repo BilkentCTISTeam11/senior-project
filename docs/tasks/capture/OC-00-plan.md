@@ -138,6 +138,18 @@ product's door frames, routed band, grips and real handles "much better". From t
     unseen sides. Not yet read by him: the re-check's refusal sentences, `consent.notRenewed`, and the admin lines
     (closed-side note, capture facts, the audit action labels). He also asked for the test stack and the phone build
     to be updated with this evening's fixes.
+30. **Owner decisions of 2026-11-16, after his second hand test** (a chair judged 48, with a hole and melted legs,
+    went to admin review unchanged; he expected the AI to use the kept frames and have the faults fixed):
+    (a) **a low-judged scan does not go to the admin**; the vendor is told to shoot again with the advice. "Low" is a
+    score under 50 **and** a serious fault of shape, with a second check when the score is close to 50. This replaces
+    rule 11's "no automatic threshold" for this one use; a hold is neither approval nor rejection, and every failure
+    of the judge lets the scan through as before. (b) Order of work: the gate first, and at the same time a
+    measurement of whether a model can be built from the kept scan frames (OC-11 C0, at most 5 USD, approved); the
+    rebuild is wired in by what that shows; judge-directed hole closing comes last. (c) The consent version 2 draft
+    is amended now, while it is with the lawyer, to cover building a model from scan photos; he reads the changed
+    sentences first. Not asked yet, taken as the spec's recommendation until he says otherwise: outside the test
+    stack the gate starts in watch mode (Q1), only an admin can pull a held scan in (Q2), a held scan that is never
+    re-shot stays held (Q9). Spec: `OC-11-ai-directed-repair.md`.
 16. **The flow:** add the product, take or upload its photos, the system sorts them and names what is missing, enter
     the measured size, then the model: scan with the phone (matte, organic products) or build from the photos (boxy,
     glossy, mirrored products), with the pre-check proposing which; the model goes to review.
