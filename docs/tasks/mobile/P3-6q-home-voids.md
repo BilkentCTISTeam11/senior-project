@@ -1,6 +1,6 @@
 # P3-6q — Home voids: double-height spaces and galleries (spec)
 
-Status: spec rev 1, 2026-11-14. Part of [P3-6-stairs.md](P3-6-stairs.md) (the "Not built" item: P3-0 §3 `HomeVoid`,
+Status: spec **rev 2, 2026-11-15**: architect-reviewed against the code; §16 holds the build decisions and wins over the rev 1 text wherever they differ. Part of [P3-6-stairs.md](P3-6-stairs.md) (the "Not built" item: P3-0 §3 `HomeVoid`,
 P3-6 §d1/D4) and vision §3.3 ([P3-00-vision.md](P3-00-vision.md): "vertical voids are first-class", linked to the space or stair that
 causes them). Not started. Scene-engine first; API only in the last milestone. Paths below are in `packages/scene-engine/src`
 unless noted.
@@ -248,3 +248,56 @@ Each is independent and reversible until 6q-4. Order matters: 6q-3 area rows wai
 2. Gallery guard default 1.00 m BAR, editable.
 3. Barely tall (< 0.3 m) is INFO only, no void.
 4. Upper room over a tall room: cut, no warning.
+
+## 16. Rev 2: build decisions after the architect review (2026-11-15)
+
+**Corrected facts.** The stair edge / stairwell-guard height defaults to **1.10 m**, range 1.10-1.30 (`scene-schema/src/home.ts`
+`edgeHeight`), and `stairCompliance.ts` fails a guard under 1.10 m (PAİY Md. 38). `WALL_HANDRAIL_HEIGHT` 0.9 m is the wall
+handrail only. The 1.00 m gallery default in §6/§14 Q2 rested on the 0.9 m reading, so it goes back to the owner; until he
+answers the guard is a constant 1.10 m. Nothing stores an edited height before 6q-4 (derived voids have no row), so "editable"
+starts there. Line numbers cited in rev 1 have drifted; trust the function names.
+
+**Derivation (replaces the matching rules of §5).**
+- A SPACE void never comes from a space with `kind === 'STAIR_HALL'` or one that is the lower end of a STAIR connection
+  (`stairRoomEligible`): its hole is the stairwell. On `evimStairHome.json` the Stairs hall is 1.71 m taller than the next
+  floor and lies wholly under Living room 2; without this rule all 4.42 m² would be cut. Acceptance: Evim yields 0 SPACE voids
+  and an unchanged `HomeStair.stairwell`.
+- Tallness is tested per upper room at that room's own floor (floors of one level differ by up to 0.18 m in Evim), not at the
+  level's median.
+- Rings are clipped to the next level's closed outline (`LevelOutline.closed`): a tall wing beside a two-storey block is not
+  a void. The shell keeps its own `tall` subtraction; only manual voids (6q-4) are ever added to its rings.
+- An upper room is cut only where the overlap is at least 0.5 m² and at least 0.5 m deep (short side of its minimum-area
+  rectangle); a thinner strip is scan misalignment and is left alone.
+- An upper room that would lose 90 % or more of its floor is not cut: that is a stack with inconsistent heights, not a
+  gallery. It gets one INFO (`VOID_HEIGHT_INCONSISTENT`). Below that the owner's answer 4 holds: cut, no warning.
+- Parts of the tall room under a lowered ceiling (`ceilingAreas`) that does not reach the upper floor plus the margin are
+  taken out of the footprint when `ceilingElevationAt` makes that simple; otherwise v1 states it does not handle them.
+- Outdoor spaces of the upper level are never cut. A space without a ceiling height makes no void. The 0.5 m² minimum does
+  not apply to stair rings.
+- One exported table holds the thresholds (shell `TALL_MARGIN` 0.05, void 0.3, the cut tolerances) with a note per band.
+
+**API of the engine.** `spaceVoids(input)` is stair-independent (memoised by the web on `home.updatedAt`);
+`homeVoids(input, stairs)` adds the stair causes by delegating to `stairwellRingsFor`, so every stair output stays
+byte-identical. `edgesNeedingGuard`, `ManualVoid`, `also[]` and `clearTopY` leave the type until something uses them.
+
+**Rendering.** Void rooms do not join the dollhouse's `baseTall`: their walls stay at the low cut like every non-stair room
+(§6's "walls continue up as today" was wrong for the dollhouse and overview). `homeLevelGrounds` and the single-room stair
+view are unchanged in v1. A guard is drawn only on cut edges that lie inside an upper room; an open gallery edge on a room
+boundary cannot be told from a wall today and waits for a wall-open flag (6q-4), so device step 2 of §11 applies only to
+cut edges. The guard needs the guard path building extracted from `stairRailings.ts` with the stair output unchanged.
+
+**Area, plan, DXF.** The area table reads the merged void list in place of `stairVoids`; stair-only homes keep today's
+numbers and note text. A void stays a per-room deduction and note (`boşluk: çift yükseklik X m²`), not a new row type. The
+building schedule is unchanged. `homePlan` takes optional `{ voids, stairs }`; the plan and DXF draw a void outline on the
+existing stair-opening layer (no new DXF layer).
+
+**Slices** (S1 and S3 can run beside P3-4; S2 after P3-4's dollhouse change; S4 and S5 after P3-4's plan slice):
+| Slice | Content |
+|---|---|
+| S1 | `homeVoids.ts`: `spaceVoids`, thresholds table, tests incl. Evim (0 SPACE voids), wing, sliver, 90 % cap, three storeys |
+| S2 | stair merge (`homeVoids`), dollhouse cut via `voidRingsFor` (stairs delegated), shell options; all Evim suites unchanged |
+| S3 | gallery guard on cut edges (extract from `stairRailings.ts`), dollhouse `voidGuards`, web visibility |
+| S4 | `homePlan` voids, area table merged deduction, plan drawing |
+| S5 | web and phone plan marks, the info line |
+
+**Back to the owner:** the guard height (1.10 m by the regulation check vs the 1.00 m he chose on a wrong premise).
