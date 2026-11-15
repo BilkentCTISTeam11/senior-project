@@ -42,3 +42,6 @@ class-specific ignore regions for doubts, frames viewed only in the review tool.
 - A spiral stair has a post-and-bar guard on both sides (inner and outer): both are `balustrade`.
 - A stair seen only as a mirror reflection: no box (M52 f41, f43).
 - Applied: M55 +12 boxes, M52 +7 boxes from the flagged regions; both stores re-certified (all frames had been viewed).
+- Owner follow-up: the two-sided guard applies to every frame where the spiral stair shows, not only the two asked. Re-pass done on
+  the stair frames of M52 (+4 boxes: inner guard, one handrail, blurred guard) and M55 (+4: second-side guard in f7, f8, guard in f75);
+  inner and outer guards are separate objects (`balustrade_1`, `balustrade_2`). Both stores re-certified.
