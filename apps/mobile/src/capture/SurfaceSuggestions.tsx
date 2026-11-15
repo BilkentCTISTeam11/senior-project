@@ -14,7 +14,7 @@ import { announce } from '../ui/announce';
 import { MAX_FONT_SCALE } from '../ui/fontScale';
 import { readSurfaceCrop } from './objectCrops';
 import { dismissSurfaceRow, setSurfaceFocus, useCaptureStore } from './store';
-import { surfaceItemPlaces, surfaceMarkers, surfaceRowSlug, surfaceRowSlugFor, surfaceRows, type SurfaceItemPlace, type SurfaceObject } from './surfaceLane';
+import { surfaceItemPlaces, surfaceMarkers, surfaceRowSlug, surfaceRows, type SurfaceItemPlace, type SurfaceObject } from './surfaceLane';
 import type { SurfaceSuggestion } from './types';
 
 /** The sentence for where an item stood ("kanepenin üstünde", "yatakta", "konumu bulunamadı"), from the RoomPlan object categories. */
@@ -152,7 +152,7 @@ function SurfaceCard({ ownerKey, rawScanId, disabled, photos = false, onShowPlan
   const focusedCls = useCaptureStore((state) => state.surfaceFocus);
   const meta = useCaptureStore((state) => state.meta);
   const surfaceDismissed = useCaptureStore((state) => state.surfaceDismissed);
-  const slugOf = (row: SurfaceSuggestion) => surfaceRowSlugFor(row, objects);
+  const slugOf = (row: SurfaceSuggestion) => surfaceRowSlug(row);
   const candidates = surfaceRows({ meta, surfaceDismissed }).filter((row) => slugOf(row));
   const slugs = [...new Set(candidates.map((row) => slugOf(row)!))];
   const counts = useSlugCounts(slugs);

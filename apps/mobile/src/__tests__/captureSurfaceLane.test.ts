@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { requireOptionalNativeModule } from 'expo';
 import { Platform } from 'react-native';
 import { catalogCategoryForCaptureKey } from '@keyif/scene-schema';
-import { DETECTOR_CLASSES, DETECTOR_LABEL_ONLY_KEYS, DETECTOR_SURFACE_LANE_CLASSES, DETECTOR_SURFACE_ROW_LIMIT } from '../capture/detectorClasses';
+import { DETECTOR_CLASSES, detectorClassCategory, DETECTOR_LABEL_ONLY_KEYS, DETECTOR_SURFACE_LANE_CLASSES, DETECTOR_SURFACE_ROW_LIMIT } from '../capture/detectorClasses';
 import { normalizeCapture } from '../capture/normalizeCapture';
 import { cropFiles, genFiles } from '../capture/objectCropUpload';
 import { readSurfaceCrop } from '../capture/objectCrops';
@@ -11,7 +11,7 @@ import { sampleScanV2 } from '../capture/sample';
 import {
   applyOpeningCorrection, clearSurfacePick, discardCapture, dismissSurfaceRow, removeObject, removeOpening, reviewCapture, setSurfacePick, splitOpening, useCaptureStore,
 } from '../capture/store';
-import { normalizeSurfaceSuggestions, objectPhotosGranted, surfaceItemPlaces, surfaceMarkers, surfacePickList, surfaceRowSlug, surfaceRowSlugFor, SURFACE_PICK_MAX, type SurfaceObject } from '../capture/surfaceLane';
+import { normalizeSurfaceSuggestions, objectPhotosGranted, surfaceItemPlaces, surfaceMarkers, surfacePickList, surfaceRowSlug, SURFACE_PICK_MAX, type SurfaceObject } from '../capture/surfaceLane';
 import { startCapture } from '../capture/capture';
 import { setDetectorReadiness } from '../capture/detectorState';
 import { queryClient } from '../api/queryClient';
@@ -166,14 +166,22 @@ describe('normalizeCapture and the store', () => {
 });
 
 describe('catalogue slugs and the allowlist mirrors', () => {
-  it('rows without a catalogue category are the ones the card hides', () => {
-    expect(surfaceRowSlug({ key: 'textiles.cushion' })).toBeUndefined();
+  it('every lane class maps to a catalogue slug, and the slug is the class one', () => {
+    // M9 reads the match table: a cushion is `kirlent` (match-only), where the editor table has no slug for it.
+    expect(surfaceRowSlug({ cls: 'cushion', key: 'textiles.cushion' })).toBe('kirlent');
+    expect(catalogCategoryForCaptureKey('textiles.cushion')).toBeUndefined();
+    expect(surfaceRowSlug({ cls: 'kitchen_units', key: 'kitchen.base_cabinet' })).toBe('mutfak-dolabi');
     // CV2-22 (main) gave small appliances a catalogue leaf, so that row is no longer hidden.
-    expect(surfaceRowSlug({ key: 'appliances.small' })).toBe('kucuk-ev-aleti');
-    expect(surfaceRowSlug({ key: 'lighting.table_lamp' })).toBe('masa-lambasi');
-    expect(surfaceRowSlug({ key: 'decor' })).toBe('dekorasyon');
-    expect(surfaceRowSlug({ key: 'electronics' })).toBe('elektronik');
+    expect(surfaceRowSlug({ cls: 'small_appliance', key: 'appliances.small' })).toBe('kucuk-ev-aleti');
+    expect(surfaceRowSlug({ cls: 'table_lamp', key: 'lighting.table_lamp' })).toBe('masa-lambasi');
+    expect(surfaceRowSlug({ cls: 'decoration', key: 'decor' })).toBe('dekorasyon');
+    expect(surfaceRowSlug({ cls: 'security_camera', key: 'electronics' })).toBe('guvenlik-dedektor');
     expect(catalogCategoryForCaptureKey('appliances.microwave')).toBe('mikrodalga');
+    // The UI function agrees with the class table for every lane class, and none is left without a slug.
+    for (const cls of Object.keys(DETECTOR_SURFACE_LANE_CLASSES)) {
+      expect(detectorClassCategory(cls)).toBeDefined();
+      expect(surfaceRowSlug({ cls, key: DETECTOR_CLASSES[cls]! })).toBe(detectorClassCategory(cls));
+    }
   });
   it('mirrors the allowlist in Swift and tools/m9-replay (classes and limits)', () => {
     const swift = readFileSync(resolve(here, 'modules/capabilities/ios/RoomSurfaceLane.swift'), 'utf8');
@@ -371,15 +379,23 @@ describe('M9-1f rev 3: where an item stood', () => {
     const places = surfaceItemPlaces(place('cushion', [[1, 1], [4.2, 1], [8, 1.2], [11.1, 1], [8, 2.5]]), objects);
     expect(places.map((p) => [p.relation, p.carrier])).toEqual([['room', undefined], ['on', 'bed'], ['on', 'seat'], ['on', 'seat'], ['room', undefined]]);
   });
-  it('a cushion row whose items all stand on a bed uses the pillow slug when it exists, else keeps its own', () => {
-    const objects = [obj('bed', 4, 1, 2, 1.6), obj('sofa', 8, 1, 2, 0.9)];
-    const onBed = { key: 'textiles.cushion', count: 2, approx: false, score: 0.8, ...place('cushion', [[4, 1], [4.3, 1.1]]) };
-    const mixed = { ...onBed, ...place('cushion', [[4, 1], [8, 1]]) };
-    expect(surfaceRowSlugFor(onBed, objects, 'yastik')).toBe('yastik');
-    expect(surfaceRowSlugFor(mixed, objects, 'yastik')).toBe(surfaceRowSlug(onBed)); // the sofa keeps the class slug
-    // This branch's catalogue has no pillow slug: the constant is null, so the class slug stands.
-    expect(surfaceRowSlugFor(onBed, objects)).toBe(surfaceRowSlug(onBed));
-    expect(surfaceRowSlugFor({ ...onBed, cls: 'table_lamp', key: 'lighting.table_lamp' }, objects, 'yastik')).toBe('masa-lambasi');
+  it('a cushion row is kirlent whatever it stands on (bed, sofa, mixed or count-only), never yastik', () => {
+    const base = { key: 'textiles.cushion', count: 2, approx: false, score: 0.8 };
+    const rows = [
+      { ...base, ...place('cushion', [[4, 1], [4.3, 1.1]]) }, // both on the bed
+      { ...base, ...place('cushion', [[8, 1], [8.2, 1.1]]) }, // both on the sofa
+      { ...base, ...place('cushion', [[4, 1], [8, 1]]) }, // mixed
+      { ...base, count: 3, approx: true, ...place('cushion', []) }, // count-only
+    ];
+    for (const row of rows) expect(surfaceRowSlug(row)).toBe('kirlent');
+    expect(surfaceRowSlug({ ...rows[0]!, cls: 'table_lamp', key: 'lighting.table_lamp' })).toBe('masa-lambasi');
+  });
+  it('classes without a key of their own use their class-level slug (box, trash can, security)', () => {
+    for (const [cls, key, slug] of [
+      ['box', 'decor', 'kutu-sepet'], ['trash_can', 'decor', 'kutu-sepet'],
+      ['security_camera', 'electronics', 'guvenlik-dedektor'], ['smoke_detector', 'electronics', 'guvenlik-dedektor'],
+    ] as const) expect(surfaceRowSlug({ cls, key })).toBe(slug);
+    expect(surfaceRowSlug({ cls: 'decoration', key: 'decor' })).toBe('dekorasyon');
   });
   it('the dots are numbered like the lines and skip items without a position', () => {
     expect(surfaceMarkers(place('cushion', [[1, 2], undefined, [3, 4]]))).toEqual([{ n: 1, x: 1, z: 2 }, { n: 3, x: 3, z: 4 }]);
