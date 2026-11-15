@@ -228,6 +228,8 @@ const STRUCTURE_ITEM_SCHEMA: SchemaObject = {
 };
 
 const ZONE_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+/** An [x, z] pair as a tuple in a REQUEST: `prefixItems` makes the generated client type `[number, number]` (as scene-schema `Vec2`), not `number[]`. */
+const ZONE_VEC2_SCHEMA = { type: 'array', prefixItems: [{ type: 'number' }, { type: 'number' }], minItems: 2, maxItems: 2 } as unknown as SchemaObject;
 /** P3-4: the zone's `polygon` is room-frame [x, z] pairs; every coordinate must be finite (`1e400` parses to Infinity). */
 @ValidatorConstraint({ name: 'finiteZonePolygon', async: false })
 class FiniteZonePolygon implements ValidatorConstraintInterface {
@@ -247,8 +249,8 @@ class FiniteZonePoint implements ValidatorConstraintInterface {
 
 /** P3-4: the cut line of a `split` zone, as for the raised and ceiling areas (the zone is the piece on `side` of a-b). */
 export class RoomZoneSplitInputDto {
-  @ApiProperty({ type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 }) @Validate(FiniteZonePoint) a!: [number, number];
-  @ApiProperty({ type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 }) @Validate(FiniteZonePoint) b!: [number, number];
+  @ApiProperty(ZONE_VEC2_SCHEMA as never) @Validate(FiniteZonePoint) a!: [number, number];
+  @ApiProperty(ZONE_VEC2_SCHEMA as never) @Validate(FiniteZonePoint) b!: [number, number];
   @ApiProperty({ enum: [1, -1] }) @IsIn([1, -1]) side!: 1 | -1;
 }
 
@@ -263,13 +265,35 @@ export class RoomZoneInputDto {
   @ApiProperty({ enum: RoomTypeSchema.options, nullable: true, description: 'The zone\'s function (the `RoomType` of a space); null = none.' })
   @ValidateIf((_o: unknown, value: unknown) => value !== null)
   @IsIn(RoomTypeSchema.options) roomType!: RoomType | null;
-  @ApiProperty({ type: 'array', minItems: 3, maxItems: 32, items: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 }, description: 'Room frame, metres. Ignored for a zone with `split`: the server derives it.' })
+  @ApiProperty({ type: 'array', minItems: 3, maxItems: 32, items: ZONE_VEC2_SCHEMA, description: 'Room frame, metres. Ignored for a zone with `split`: the server derives it.' })
   @IsArray() @ArrayMinSize(3) @ArrayMaxSize(32) @Validate(FiniteZonePolygon) polygon!: [number, number][];
   @ApiPropertyOptional({ type: RoomZoneSplitInputDto, description: 'A straight cut: the zone is the piece of the floor on `side` of the line a-b, minus the zones before it. `null` is rejected.' })
   @ValidateIf((_o: unknown, value: unknown) => value !== undefined)
   @IsDefined() @ValidateNested() @Type(() => RoomZoneSplitInputDto) split?: RoomZoneSplitInputDto;
   @ApiProperty({ enum: ['SECTION', 'GEOMETRY', 'USER'] }) @IsIn(['SECTION', 'GEOMETRY', 'USER']) source!: RoomZone['source'];
 }
+/**
+ * OpenAPI shape of one stored `RoomDocument.zones` item on a read (`RoomZone`): the same keys as the input. Points stay plain
+ * `number[]` on purpose, like `floorPolygon`/`raisedAreas` on the home read: openapi-fetch's `Readable<T>` turns every tuple in a
+ * response into an array, so a tuple here would make `unwrap<HomeDetail>(client.GET(...))` fail to typecheck.
+ */
+const ZONE_VEC2_READ_SCHEMA: SchemaObject = { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 };
+export const ZONE_READ_ITEM_SCHEMA: SchemaObject = {
+  type: 'object',
+  required: ['id', 'name', 'roomType', 'polygon', 'source'],
+  properties: {
+    id: { type: 'string' },
+    name: { type: 'string' },
+    roomType: { type: 'string', enum: [...RoomTypeSchema.options], nullable: true },
+    polygon: { type: 'array', items: ZONE_VEC2_READ_SCHEMA },
+    split: {
+      type: 'object',
+      required: ['a', 'b', 'side'],
+      properties: { a: ZONE_VEC2_READ_SCHEMA, b: ZONE_VEC2_READ_SCHEMA, side: { type: 'number', enum: [1, -1] } },
+    },
+    source: { type: 'string', enum: ['SECTION', 'GEOMETRY', 'USER'] },
+  },
+};
 const ZONES_DESCRIPTION =
   'P3-4: named sub-areas of this one room (at most 8); zones need not tile the floor, the rest belongs to the space itself. ' +
   'A zone breaking a geometry rule is a 400 `ZONES_INVALID` with `details: { index, reason }`.';

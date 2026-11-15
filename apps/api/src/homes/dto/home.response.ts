@@ -1,5 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import type { RaisedArea, RoomDocument, RoomZone, Vec2 } from '@keyif/scene-schema';
+import { ZONE_READ_ITEM_SCHEMA } from '../../rooms/dto/room.dto';
 import type { StairScanObject } from '@keyif/scene-engine';
 import { ConnectionKind, ConnectionSource, RoomType, SpaceKind } from '../../generated/prisma/client';
 import type {
@@ -50,7 +51,7 @@ export class HomeSpaceRoomResponse implements HomeSpaceRoomView {
   raisedAreas!: RaisedArea[];
   @ApiPropertyOptional({
     type: 'array',
-    items: { type: 'object', additionalProperties: true },
+    items: ZONE_READ_ITEM_SCHEMA,
     description:
       'P3-4: named sub-areas of the room (open plan), room frame, metres: `{ id, name, roomType, polygon, split?, source }`, at most 8. ' +
       'The key is absent when the room has no zones (or they are unreadable); read it as `[]`.',

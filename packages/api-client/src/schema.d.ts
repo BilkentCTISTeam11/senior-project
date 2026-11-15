@@ -7147,7 +7147,19 @@ export interface components {
             }[];
             /** @description P3-4: named sub-areas of the room (open plan), room frame, metres: `{ id, name, roomType, polygon, split?, source }`, at most 8. The key is absent when the room has no zones (or they are unreadable); read it as `[]`. */
             zones?: {
-                [key: string]: unknown;
+                id: string;
+                name: string;
+                polygon: number[][];
+                /** @enum {string|null} */
+                roomType: "LIVING" | "DINING" | "KITCHEN" | "BEDROOM" | "KIDS" | "BATHROOM" | "WC" | "HALLWAY" | "STUDY" | "LAUNDRY" | "OUTDOOR" | "OFFICE" | "RETAIL" | "HOSPITALITY" | "GYM" | "CLINIC" | "SCHOOL" | "WAREHOUSE" | null;
+                /** @enum {string} */
+                source: "SECTION" | "GEOMETRY" | "USER";
+                split?: {
+                    a: number[];
+                    b: number[];
+                    /** @enum {number} */
+                    side: 1 | -1;
+                };
             }[];
         };
         HomeSummaryResponse: {
@@ -8726,7 +8738,10 @@ export interface components {
             id: string;
             name: string;
             /** @description Room frame, metres. Ignored for a zone with `split`: the server derives it. */
-            polygon: number[][];
+            polygon: [
+                number,
+                number
+            ][];
             /**
              * @description The zone's function (the `RoomType` of a space); null = none.
              * @enum {string|null}
@@ -8738,8 +8753,14 @@ export interface components {
             split?: components["schemas"]["RoomZoneSplitInputDto"];
         };
         RoomZoneSplitInputDto: {
-            a: number[];
-            b: number[];
+            a: [
+                number,
+                number
+            ];
+            b: [
+                number,
+                number
+            ];
             /** @enum {number} */
             side: 1 | -1;
         };

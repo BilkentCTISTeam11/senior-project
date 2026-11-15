@@ -300,4 +300,4 @@ existing stair-opening layer (no new DXF layer).
 | S4 | `homePlan` voids, area table merged deduction, plan drawing |
 | S5 | web and phone plan marks, the info line |
 
-**Back to the owner:** the guard height (1.10 m by the regulation check vs the 1.00 m he chose on a wrong premise).
+**Owner, 2026-11-15:** the gallery guard is 1.10 m (asked again after the 0.9 m premise was corrected).

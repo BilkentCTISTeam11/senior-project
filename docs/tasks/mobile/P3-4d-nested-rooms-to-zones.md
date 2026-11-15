@@ -194,3 +194,10 @@ The inverse would need, on top of this spec: a zone cut into a new Room, HomeSpa
 1. CLIP as the default generalises. One real pair (Evim) supports it. A nested scan with a real 0.4 m alcove sticking out would be clipped (under 0.5 m²) and lose floor; 0.85, 0.80 and 0.5 m² are guesses.
 2. The stair stays usable. After the merge it survives only through the legacy grace, still has 2 solid conflicts and a rise changed by 7.4 cm, and is re-pointed without re-validation. On the fixture "Sığdır" clears it, but that was computed on a snapshot; the owner may also read "merged" as "stair fixed".
 3. One transaction spans home, spaces, rooms, openings, connections and designs. Ordering errors would deadlock or orphan a design. The design gate is open: the owner's rule (any design blocks) is the fallback and the proposed refinement (only designs with items) rests on the observation that the editor creates empty designs.
+
+### Owner answers (2026-11-15, asked in the RoomPlan window, all recommendations)
+1. An empty design does not block the merge; only a design with content does. Empty designs go with the merge.
+2. The part of the smaller room that sticks out of the larger one is cut (CLIP); the larger room's floor, walls and doors stay.
+3. The merged room takes the larger room's ceiling height, with the warning in the confirmation (recommendation, not asked separately).
+4. The first version is not undoable; the confirmation says so. "Ayrı oda yap" comes later.
+

@@ -6374,7 +6374,100 @@
           "zones": {
             "description": "P3-4: named sub-areas of the room (open plan), room frame, metres: `{ id, name, roomType, polygon, split?, source }`, at most 8. The key is absent when the room has no zones (or they are unreadable); read it as `[]`.",
             "items": {
-              "additionalProperties": true,
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "polygon": {
+                  "items": {
+                    "items": {
+                      "type": "number"
+                    },
+                    "maxItems": 2,
+                    "minItems": 2,
+                    "type": "array"
+                  },
+                  "type": "array"
+                },
+                "roomType": {
+                  "enum": [
+                    "LIVING",
+                    "DINING",
+                    "KITCHEN",
+                    "BEDROOM",
+                    "KIDS",
+                    "BATHROOM",
+                    "WC",
+                    "HALLWAY",
+                    "STUDY",
+                    "LAUNDRY",
+                    "OUTDOOR",
+                    "OFFICE",
+                    "RETAIL",
+                    "HOSPITALITY",
+                    "GYM",
+                    "CLINIC",
+                    "SCHOOL",
+                    "WAREHOUSE",
+                    null
+                  ],
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "source": {
+                  "enum": [
+                    "SECTION",
+                    "GEOMETRY",
+                    "USER"
+                  ],
+                  "type": "string"
+                },
+                "split": {
+                  "properties": {
+                    "a": {
+                      "items": {
+                        "type": "number"
+                      },
+                      "maxItems": 2,
+                      "minItems": 2,
+                      "type": "array"
+                    },
+                    "b": {
+                      "items": {
+                        "type": "number"
+                      },
+                      "maxItems": 2,
+                      "minItems": 2,
+                      "type": "array"
+                    },
+                    "side": {
+                      "enum": [
+                        1,
+                        -1
+                      ],
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "a",
+                    "b",
+                    "side"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "roomType",
+                "polygon",
+                "source"
+              ],
               "type": "object"
             },
             "type": "array"
@@ -12511,11 +12604,16 @@
           "polygon": {
             "description": "Room frame, metres. Ignored for a zone with `split`: the server derives it.",
             "items": {
-              "items": {
-                "type": "number"
-              },
               "maxItems": 2,
               "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
               "type": "array"
             },
             "maxItems": 32,
@@ -12579,19 +12677,29 @@
       "RoomZoneSplitInputDto": {
         "properties": {
           "a": {
-            "items": {
-              "type": "number"
-            },
             "maxItems": 2,
             "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
             "type": "array"
           },
           "b": {
-            "items": {
-              "type": "number"
-            },
             "maxItems": 2,
             "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
             "type": "array"
           },
           "side": {
