@@ -10978,9 +10978,27 @@
             "description": "Current OBJECT_CAPTURE text version (the only one that can be granted)",
             "type": "integer"
           },
+          "productPhotos": {
+            "description": "This person's grant for product photos (version 2 or later), decided as every upload decides it: CURRENT, OUTDATED or NONE. Absent from an older server.",
+            "enum": [
+              "CURRENT",
+              "OUTDATED",
+              "NONE"
+            ],
+            "type": "string"
+          },
           "required": {
             "description": "Oldest OBJECT_CAPTURE text version an active grant needs for an evidence upload",
             "type": "integer"
+          },
+          "scanFrames": {
+            "description": "This person's grant for scan frames, decided as every upload decides it: CURRENT, OUTDATED (granted, but not to a text that counts now: ask again) or NONE. Absent from an older server.",
+            "enum": [
+              "CURRENT",
+              "OUTDATED",
+              "NONE"
+            ],
+            "type": "string"
           }
         },
         "required": [
@@ -33246,6 +33264,10 @@
             "multipart/form-data": {
               "schema": {
                 "properties": {
+                  "captureFacts": {
+                    "description": "Optional (OC-07 07e): JSON {schemaVersion:1, userCompletedScanPass, shotsTaken, scanPasses, completedScanPasses} from the phone. Absent = unknown.",
+                    "type": "string"
+                  },
                   "file": {
                     "format": "binary",
                     "type": "string"
@@ -33396,6 +33418,43 @@
           }
         ],
         "summary": "Set the recess depth/shape of a version that waits for admin review (CV2-09a1); every other status is admin-only",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/products/{productId}/assets/{assetId}/size-recheck": {
+      "post": {
+        "operationId": "VendorAssetsController_sizeRecheck_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "productId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "assetId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Re-check a scan turned down for its size alone against the current listed size, from the stored file (OC-00 rule 28 b). 202 with the new version (created: true) or with the version a repeat finds still on its way (created: false). 409 ASSET_RECHECK_NOT_ALLOWED (details.reason NOT_A_SIZE_REJECTION, CHECK_RUNNING, SIZE_UNCHANGED, SUPERSEDED), ASSET_RECHECK_BUSY, ASSET_RECHECK_FILE_GONE; 503 QUEUE_UNAVAILABLE",
         "tags": [
           "vendor"
         ]

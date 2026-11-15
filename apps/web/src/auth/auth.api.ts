@@ -35,7 +35,12 @@ export interface Me {
   entitlements: UserEntitlements;
   consents: { type: string; grantedAt: string; withdrawnAt: string | null; textVersion?: number | null }[];
   /** The OBJECT_CAPTURE policy as the server applies it (OC-08 part 4). Absent from a server older than this page. */
-  objectCaptureConsent?: { enabled: boolean; grantable: boolean; latest: number; required: number };
+  objectCaptureConsent?: {
+    enabled: boolean; grantable: boolean; latest: number; required: number;
+    /** Where this person's grant stands per purpose, as every use decides it. Absent from an older server. */
+    scanFrames?: 'CURRENT' | 'OUTDATED' | 'NONE';
+    productPhotos?: 'CURRENT' | 'OUTDATED' | 'NONE';
+  };
 }
 
 export interface PlanDefinition {

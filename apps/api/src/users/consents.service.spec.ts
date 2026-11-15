@@ -49,7 +49,10 @@ function harness(over: {
     userConsent: {
       count: vi.fn(async ({ where: w }) => rows.filter(where(w)).length),
       findFirst: vi.fn(async ({ where: w }) => rows.filter(where(w)).sort((a, b) => b.grantedAt.getTime() - a.grantedAt.getTime())[0] ?? null),
-      findMany: vi.fn(async ({ where: w }) => rows.filter(where(w))),
+      findMany: vi.fn(async ({ where: w, orderBy }: { where: Parameters<typeof where>[0]; orderBy?: { grantedAt?: 'desc' } }) => {
+        const hit = rows.filter(where(w));
+        return orderBy?.grantedAt === 'desc' ? hit.sort((a, b) => b.grantedAt.getTime() - a.grantedAt.getTime()) : hit;
+      }),
       create: vi.fn(async ({ data }) => { const r = { id: `c${++n}`, grantedAt: new Date(1_700_000_000_000 + n), withdrawnAt: null, ...data } as Row; rows.push(r); return r; }),
       updateMany: vi.fn(async ({ where: w, data }) => { const hit = rows.filter((r) => w.id.in.includes(r.id)); hit.forEach((r) => Object.assign(r, data)); return { count: hit.length }; }),
     },
@@ -346,6 +349,29 @@ describe('OC-08 part 4: ConsentsService.grant for OBJECT_CAPTURE', () => {
     expect(h.rows[0]).toMatchObject({ locale: 'en', textSha256: OC_SHA.en });
     expect(h.events).toHaveLength(1);
   });
+  it('C1: an active row of the latest version in another wording (another sha) does not stop a renewal: a new row and its evidence are written', async () => {
+    const h = harness();
+    h.rows.push({ id: 'draft', userId: USER, type: 'OBJECT_CAPTURE', textVersion: OC_LATEST, textSha256: SHA('e'), locale: 'tr', client: 'web', grantedAt: new Date(1_600_000_000_000), withdrawnAt: null });
+    await expect(h.grant('OBJECT_CAPTURE')).resolves.toMatchObject({ created: true, textVersion: OC_LATEST });
+    expect(h.rows.filter((r) => r.type === 'OBJECT_CAPTURE' && r.withdrawnAt === null).map((r) => r.textSha256)).toEqual([SHA('e'), OC_SHA.tr]);
+    expect(h.events).toEqual([{ event: 'grant', type: 'OBJECT_CAPTURE', version: OC_LATEST }]);
+    // Now a row that counts exists: the repeat keeps it.
+    await expect(h.grant('OBJECT_CAPTURE')).resolves.toMatchObject({ created: false });
+    expect(h.rows).toHaveLength(2);
+  });
+  it('C1: in production a row in a locale whose text is not released does not count; a grant of the released text is written', async () => {
+    const onlyTr = (_type: string, _version: number, locale: string) => locale === 'tr';
+    const h = harness({ production: true, approved: onlyTr });
+    h.rows.push({ id: 'en', userId: USER, type: 'OBJECT_CAPTURE', textVersion: OC_LATEST, textSha256: OC_SHA.en, locale: 'en', client: 'mobile', grantedAt: new Date(1_600_000_000_000), withdrawnAt: null });
+    await expect(h.grant('OBJECT_CAPTURE')).resolves.toMatchObject({ created: true });
+    expect(h.rows.map((r) => r.locale)).toEqual(['en', 'tr']);
+  });
+  it('C1: the detector types keep counting a row by its version (their use check does too): a row of another sha is reused', async () => {
+    const h = harness();
+    h.rows.push({ id: 'd', userId: USER, type: 'DETECTOR', textVersion: 1, textSha256: SHA('e'), locale: 'en', client: 'mobile', grantedAt: new Date(1_600_000_000_000), withdrawnAt: null });
+    await expect(h.grant('DETECTOR')).resolves.toMatchObject({ created: false });
+    expect(h.rows).toHaveLength(1);
+  });
   it('never runs the crop purge of the detector types, even with one pending', async () => {
     const h = harness({ purge: 'pending' });
     await h.grant('DETECTOR');
@@ -463,9 +489,31 @@ describe('OC-08 part 4: ConsentsService.objectCaptureStatus (GET /users/me)', ()
   it('reads required and latest from the policy, and `enabled` from evidence storage', () => {
     const policy: ConsentPolicy = { required: { ...DEFAULT_CONSENT_POLICY.required, OBJECT_CAPTURE: 2 }, latest: { ...DEFAULT_CONSENT_POLICY.latest, OBJECT_CAPTURE: 3 } };
     const texts = { ...DEFAULT_TEXTS, 'OBJECT_CAPTURE:3:tr': SHA('9') };
-    expect(harness({ policy, texts }).service.objectCaptureStatus('tr')).toEqual({ required: 2, latest: 3, enabled: true, grantable: true });
+    expect(harness({ policy, texts }).service.objectCaptureStatus('tr')).toEqual({ required: 2, latest: 3, enabled: true, grantable: true, scanFrames: 'NONE', productPhotos: 'NONE' });
     // The shipped policy (OC-10a part 2c): scan frames still need version 1, the text to grant is version 2.
-    expect(harness({ evidenceEnabled: false }).service.objectCaptureStatus('tr')).toEqual({ required: 1, latest: 2, enabled: false, grantable: true });
+    expect(harness({ evidenceEnabled: false }).service.objectCaptureStatus('tr')).toEqual({ required: 1, latest: 2, enabled: false, grantable: true, scanFrames: 'NONE', productPhotos: 'NONE' });
+  });
+  it('C2: the state per purpose, from the person\'s rows, as every use decides it (CURRENT / OUTDATED / NONE)', () => {
+    const row = (over: Partial<Row>): Row => ({ id: 'r', userId: USER, type: 'OBJECT_CAPTURE', textVersion: OC_LATEST, textSha256: OC_SHA.tr, locale: 'tr', client: 'web', grantedAt: new Date(1_700_000_000_000), withdrawnAt: null, ...over });
+    const status = (rows: Row[], over: Parameters<typeof harness>[0] = {}) => {
+      const s = harness(over).service.objectCaptureStatus('tr', rows);
+      return [s.scanFrames, s.productPhotos];
+    };
+    expect(status([])).toEqual(['NONE', 'NONE']);
+    // A grant of the latest text covers both purposes.
+    expect(status([row({})])).toEqual(['CURRENT', 'CURRENT']);
+    // Version 1 (still released) covers scan frames only; product photos need version 2.
+    expect(status([row({ textVersion: 1, textSha256: SHA('5') })])).toEqual(['CURRENT', 'OUTDATED']);
+    // The same version in another wording (a draft granted before its release changed it): outdated for both.
+    expect(status([row({ textSha256: SHA('e') })])).toEqual(['OUTDATED', 'OUTDATED']);
+    // A locale whose text is not released in production: outdated; outside production the draft counts.
+    const onlyTr = (_type: string, _version: number, locale: string) => locale === 'tr';
+    expect(status([row({ locale: 'en', textSha256: OC_SHA.en })], { production: true, approved: onlyTr })).toEqual(['OUTDATED', 'OUTDATED']);
+    expect(status([row({ locale: 'en', textSha256: OC_SHA.en })], { production: false, approved: onlyTr })).toEqual(['CURRENT', 'CURRENT']);
+    // A withdrawn grant, a row without the text hash, and another type are not grants of this consent.
+    expect(status([row({ withdrawnAt: new Date() })])).toEqual(['NONE', 'NONE']);
+    expect(status([row({ textSha256: null })])).toEqual(['NONE', 'NONE']);
+    expect(status([row({ type: 'DETECTOR', textVersion: 1, textSha256: SHA('a') })])).toEqual(['NONE', 'NONE']);
   });
   it('outside production a draft text is grantable; in production only an approved one', () => {
     expect(harness({ production: false, approved: false }).service.objectCaptureStatus('tr').grantable).toBe(true);

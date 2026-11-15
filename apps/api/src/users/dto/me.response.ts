@@ -2,6 +2,7 @@ import { ApiProperty } from '@nestjs/swagger';
 import { Role, UserFeature } from '../../generated/prisma/client';
 import { UserEntitlementsResponse } from '../../entitlements/dto/entitlements.response';
 import { type MeResponse } from '../users.controller';
+import { type ObjectCaptureConsentStanding } from '../consent';
 type MeVendor = NonNullable<MeResponse['vendor']>;
 type Consent = MeResponse['consents'][number];
 type ConsentRequirements = MeResponse['consentRequirements'];
@@ -34,6 +35,9 @@ export class ObjectCaptureConsentResponse implements ObjectCaptureConsent {
   @ApiProperty({ type: 'integer', description: 'Current OBJECT_CAPTURE text version (the only one that can be granted)' }) latest!: number;
   @ApiProperty({ type: Boolean, description: 'False while evidence storage is off; the client then hides the consent step and sends no frames' }) enabled!: boolean;
   @ApiProperty({ type: Boolean, description: 'False while this person\'s grant of the latest text would be refused: no text; in production a draft or a text not yet in effect; or the person is not a member of an approved vendor' }) grantable!: boolean;
+  // Declared optional (additive): a client must read a response of an older server, which does not send them, as unknown.
+  @ApiProperty({ enum: ['CURRENT', 'OUTDATED', 'NONE'], required: false, description: 'This person\'s grant for scan frames, decided as every upload decides it: CURRENT, OUTDATED (granted, but not to a text that counts now: ask again) or NONE. Absent from an older server.' }) scanFrames!: ObjectCaptureConsentStanding;
+  @ApiProperty({ enum: ['CURRENT', 'OUTDATED', 'NONE'], required: false, description: 'This person\'s grant for product photos (version 2 or later), decided as every upload decides it: CURRENT, OUTDATED or NONE. Absent from an older server.' }) productPhotos!: ObjectCaptureConsentStanding;
 }
 
 export class MeResponseDto implements MeResponse {

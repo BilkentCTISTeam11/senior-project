@@ -1079,6 +1079,7 @@
         "asset_approve": "3D model onaylandı",
         "asset_reject": "3D model reddedildi",
         "asset_recess_update": "Gömme derinliği güncellendi",
+        "asset_size_recheck": "3D model yeni ölçüyle yeniden kontrole gönderildi",
         "model_request_in_progress": "Model talebi başladı",
         "model_request_rejected": "Model talebi reddedildi",
         "model_request_deliver": "Model yüklendi",
@@ -1682,6 +1683,19 @@
       "renders": {
         "title": "Görüntüler",
         "none": "Bu sürüm için görüntü yok."
+      },
+      "closedSide": {
+        "basis": {
+          "PHONE_NO_SCAN_PASS": "Telefon tamamlanmış bir tarama turu bildirmedi.",
+          "FILE_SIGNALS": "Dosya kapalı, kaba ve düz bir taraf gösteriyor."
+        },
+        "side": "Görüntülerdeki adı: {{side}}."
+      },
+      "captureFacts": {
+        "known": "Çekim bilgisi · tur tamamlandı: {{completed}} · çekim: {{shots}} · başlanan tur: {{passes}}",
+        "unknown": "Çekim bilgisi · tur tamamlandı: bilinmiyor",
+        "yes": "evet",
+        "no": "hayır"
       },
       "ai": {
         "title": "Yapay zekâ notu",
@@ -6457,6 +6471,14 @@
     }
   },
   "vendorModel": {
+    "recheck": {
+      "size": "İlandaki ölçü artık {{size}} m. Taramayı yeniden çekmeden bu ölçüyle kontrol ettirebilirsiniz.",
+      "button": "Yeni ölçüyle kontrol et",
+      "errors": {
+        "ASSET_RECHECK_BUSY": "Bu ürünün daha yeni bir sürümü işleniyor veya incelemede. O sürüm bittikten sonra yeniden deneyin.",
+        "ASSET_RECHECK_FILE_GONE": "Bu sürümün dosyası artık yok. Modeli yeniden yükleyin."
+      }
+    },
     "scanWithPhone": "Telefonla 3B tara",
     "title": "3D Model Yaşam Döngüsü",
     "subtitle": "Yüklemeden yayın onayına kadar modelin tüm durumlarını izleyin.",

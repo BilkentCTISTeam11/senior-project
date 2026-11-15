@@ -46,6 +46,19 @@ function fixture(rows: Row[]) {
 const user = { id: 'u' } as AuthUser;
 const req = { method: 'POST', originalUrl: '/vendor/products/p/activate' } as Request;
 
+describe('OC-00 rule 28 (b): the listed size in the vendor product list', () => {
+  it('each item carries width, depth and height in metres, as stored (the phone shows them before a scan)', async () => {
+    const f = fixture([]);
+    (f.findMany as unknown as { mockImplementationOnce: (fn: () => Promise<unknown[]>) => void }).mockImplementationOnce(async () => [{
+      kind: 'OBJECT', id: 'p', slug: 'p', name: 'Sofa', status: 'DRAFT', price: 10, currency: 'TRY', surface: null, opening: null, curtain: null, category: null, images: [], isBundle: false,
+      sku: null, brand: null, viewCount: 0, placeCount: 0, updatedAt: new Date(0), takenDownAt: null, takedownReason: null, _count: { variants: 0, inquiries: 0, images: 0 },
+      assets: [], width: 1.8, depth: 0.9, height: 0.75,
+    }]);
+    const result = await f.controller.list('vendor', {} as never);
+    expect(result.items[0]).toMatchObject({ width: 1.8, depth: 0.9, height: 0.75 });
+  });
+});
+
 describe('AI-08: repair children in the vendor product list', () => {
   const source = (over: Partial<Row> = {}) => asset({ id: 'source', version: 1, status: 'ADMIN_REVIEW', ...over });
   const child = (over: Partial<Row> = {}) => asset({ id: 'child', version: 2, repairSourceAssetId: 'source', status: 'PENDING', ...over });

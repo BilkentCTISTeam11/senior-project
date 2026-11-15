@@ -12,7 +12,7 @@ import { ApiError } from '../../../api/client';
 import { meQueryKey, type Me } from '../../../auth/auth.api';
 import { captureTestI18n } from '../../../components/capture/captureTestI18n';
 import en from '../../../i18n/locales/en.json';
-import { type ConsentText, photoConsentState, photoConsentText, useGrantPhotoConsent } from '../../../vendor/photoConsent';
+import { type ConsentText, photoConsentAgain, photoConsentState, photoConsentText, useGrantPhotoConsent } from '../../../vendor/photoConsent';
 import { PhotoConsentStep } from './PhotoConsentStep';
 import { PhotoModelLink } from './PhotoModelLink';
 
@@ -74,6 +74,21 @@ describe('photoConsentState', () => {
     expect(photoConsentState({ consents: [grant(2)], objectCaptureConsent: policy() } as never, true, refused)).toBe('ask');
     expect(photoConsentState({ consents: [grant(2)], objectCaptureConsent: policy({ grantable: false }) } as never, true, refused)).toBe('unreleased');
     expect(photoConsentState({ consents: [grant(2), newer], objectCaptureConsent: policy() } as never, true, refused)).toBe('granted');
+  });
+  it('C2: the server\'s `productPhotos` decides when it is sent; OUTDATED asks again with the "again" line', () => {
+    const at = (productPhotos: 'CURRENT' | 'OUTDATED' | 'NONE', extra = {}) => ({ consents: [grant(2)], objectCaptureConsent: policy({ productPhotos, ...extra }) }) as never;
+    // A version-2 grant the server does not count (another wording, a locale not released): not granted, asked again.
+    expect(photoConsentState(at('OUTDATED'), true)).toBe('ask');
+    expect(photoConsentAgain(at('OUTDATED'))).toBe(true);
+    expect(photoConsentState(at('OUTDATED', { grantable: false }), true)).toBe('unreleased');
+    expect(photoConsentState(at('NONE'), true)).toBe('ask');
+    expect(photoConsentAgain(at('NONE'))).toBe(false);
+    expect(photoConsentState(at('CURRENT'), true)).toBe('granted');
+    // The server's state replaces the session's refused grants: CURRENT stands, and "again" follows the server alone.
+    expect(photoConsentState(at('CURRENT'), true, ['2026-11-01T00:00:00.000Z'])).toBe('granted');
+    expect(photoConsentAgain(at('CURRENT'), ['2026-11-01T00:00:00.000Z'])).toBe(false);
+    // A server without the field: the session's refused grants, as before.
+    expect(photoConsentAgain({ consents: [grant(2)], objectCaptureConsent: policy() } as never, ['x'])).toBe(true);
   });
 });
 

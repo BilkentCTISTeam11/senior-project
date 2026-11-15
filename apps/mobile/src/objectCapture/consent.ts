@@ -27,10 +27,19 @@ export function activeObjectCaptureGrant(me: ConsentMe | undefined): { textVersi
 }
 
 export type ObjectCaptureGrant = { textVersion: number; grantedAt: string };
-/** The grant the server accepts for an upload today (at least its required version), or null. */
+/**
+ * The grant the server accepts for a scan's frames today, or null. The server says where the grant stands
+ * (`objectCaptureConsent.scanFrames`, decided as every upload decides it: version, locale and the text's hash): only
+ * `CURRENT` counts, so a grant of an older wording or of a locale that is not released is asked again. A server older
+ * than that field sends none; then the version alone decides, as before.
+ */
 export function currentObjectCaptureGrant(me: ConsentMe | undefined): ObjectCaptureGrant | null {
   const grant = activeObjectCaptureGrant(me);
-  return grant && me?.objectCaptureConsent && grant.textVersion >= me.objectCaptureConsent.required ? grant : null;
+  const policy = me?.objectCaptureConsent;
+  if (!grant || !policy) return null;
+  const standing: unknown = (policy as { scanFrames?: unknown }).scanFrames;
+  if (standing === 'CURRENT' || standing === 'OUTDATED' || standing === 'NONE') return standing === 'CURRENT' ? grant : null;
+  return grant.textVersion >= policy.required ? grant : null;
 }
 /**
  * What is known about the grant. `unknown`: the account is not loaded, or its server sends no `objectCaptureConsent`
@@ -98,10 +107,12 @@ export async function grantObjectCaptureConsent(text: LegalText): Promise<void> 
   if (userId) await forgetObjectCaptureDecline(userId).catch(() => {});
   if (useSession.getState().principal?.id !== userId) return;
   // The grant is on the server. It goes into the cached account at once, so the flow goes on even when the refetch fails.
+  // The grant just accepted is of the latest text, which covers scan frames: the server's state says so too once it is read.
   queryClient.setQueryData<Me>(['me'], (me) => me && {
     ...me,
     consents: [...me.consents.filter((consent) => consent.type !== CONSENT_TYPE || consent.withdrawnAt !== null),
       { type: CONSENT_TYPE, grantedAt: granted.grantedAt, withdrawnAt: null, textVersion: granted.textVersion }],
+    ...(me.objectCaptureConsent && 'scanFrames' in me.objectCaptureConsent ? { objectCaptureConsent: { ...me.objectCaptureConsent, scanFrames: 'CURRENT' as const } } : {}),
   });
   await queryClient.invalidateQueries({ queryKey: ['me'] }).catch(() => {});
 }

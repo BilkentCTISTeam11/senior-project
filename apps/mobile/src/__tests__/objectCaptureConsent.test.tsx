@@ -117,6 +117,18 @@ describe('consent state', () => {
     expect(objectCaptureConsentState(me([grantRow({ textVersion: 1 })]), null, true)).toBe('ask');
     expect(objectCaptureConsentState(me([grantRow({ textVersion: 2 })]), null, true)).toBe('granted');
   });
+  it('C2: the server\'s state decides when it is sent: OUTDATED asks again whatever the version, CURRENT is granted', () => {
+    const latest = [grantRow({ textVersion: 2 })];
+    expect(objectCaptureConsentState(me(latest, { scanFrames: 'OUTDATED' } as never), null, true)).toBe('ask');
+    expect(currentObjectCaptureGrant(me(latest, { scanFrames: 'OUTDATED' } as never))).toBeNull();
+    expect(objectCaptureGrantKnowledge(me(latest, { scanFrames: 'OUTDATED' } as never))).toBe('none');
+    expect(objectCaptureConsentState(me(latest, { scanFrames: 'NONE' } as never), null, true)).toBe('ask');
+    expect(objectCaptureConsentState(me(latest, { scanFrames: 'CURRENT' } as never), null, true)).toBe('granted');
+    // CURRENT from the server stands even where the version alone would not have counted it.
+    expect(currentObjectCaptureGrant(me([grantRow({ textVersion: 1 })], { scanFrames: 'CURRENT' } as never))).toEqual({ textVersion: 1, grantedAt });
+    // An unknown value (a newer server) is not trusted: the version alone decides, as for a server without the field.
+    expect(objectCaptureConsentState(me(latest, { scanFrames: 'SOMETHING' } as never), null, true)).toBe('granted');
+  });
   it('remembers a decline for its text version only', () => {
     expect(objectCaptureConsentState(me([]), 2, true)).toBe('declined');
     expect(objectCaptureConsentState(me([]), 1, true)).toBe('ask');

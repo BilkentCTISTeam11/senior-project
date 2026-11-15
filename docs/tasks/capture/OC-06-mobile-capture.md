@@ -818,6 +818,65 @@ completed on the server."
 - the close-up round trip against a live server;
 - the 06d-4 child switch against a worker on `v2` with Blender on.
 
+## As built: OC-00 rule 28 and the consent state (2026-11-15, night; not committed)
+
+**A. The first model comes from the server (rule 28 a).**
+
+- The review step no longer offers "Gerçek ölçekte önizle". It keeps the model size, "İncelemeye yükle" and "Kaydı sil".
+- The status screen offers the same button (`objectCapture.flow.preview`, no new sentence) once the server is done. It
+  opens the server's USDZ (`usdzUrl` of the vendor asset routes) through the existing AR path (`product/ar.ts`
+  `viewInAR`). Only an `http(s)` link is opened. The native rules are unchanged:
+  - https always passes;
+  - http passes only for the host and port of `KeyifARAssetOrigin`, which `EXPO_PUBLIC_ASSET_URL` sets at build time;
+  - the file is downloaded into the app's cache under the URL's hash and capped at `arMaxBytes`.
+- Which file (`polling.ts` `scanPreviewOf`, `repairFollowOf`):
+  - A root in `ADMIN_REVIEW` that has a repair child (`repairedAssetId`, from the checkpoint) is now followed to that
+    child, like a size-rejected root (06d-4). The preview is the child's USDZ once the child is in review.
+  - If that child ends `REJECTED` or `FAILED`, no repair was made. The screen reads the root again at once, shows the
+    root (the model in review), offers the root's USDZ, and does not follow the child again.
+  - A root in review without a child and without its USDZ is polled on silently within the existing 10-minute limit.
+    The worker writes the review status, then makes the checkpoint child if there is one, and builds the root's USDZ
+    last (`pipeline.ts` `processAsset`). So when the USDZ appears with no child named, no child is coming.
+  - A rejected or failed version offers nothing. A rejected root has no public file: the worker stores only its
+    normalised model's key, with no URL. Nothing is said on screen; the existing rejection text stands.
+  - With Blender off, no USDZ is ever made, so no preview is offered and the screen polls until its limit.
+- The phone still keeps its own model file until the upload succeeds; only the preview of it is gone. Native code is
+  unchanged (the file-URL branch of `ARQuickLookPresentation` is now unused): **no new native build is needed**.
+
+**B1. The listed size on the tips step (rule 28 b).**
+
+- `GET vendor/products` items now carry `width`, `depth` and `height` (metres, as stored). The route declares no
+  response schema, so the client is unchanged.
+- The tips step ("Taramadan önce") shows the size in centimetres, as the web panel's size fields show it, above the
+  tips, with one sentence. Nothing is shown when a dimension is missing or not above zero.
+- The worker's limit is a ratio of 1.35 per axis against the better of the two footprint orientations (`glb.ts`
+  `validateGlb`). With v2 and Blender on, a size-only mismatch of a shallow scan can still lead to a repair child. The
+  sentence therefore says "çok farklıysa … reddedilebilir" and quotes no number.
+- "Web panelinde aç" on the status screen opens the product's page (`/vendor/products/:id`, the size fields) when the
+  shown rejection names `SCALE_MISMATCH`, and the model page otherwise.
+
+**C2 on the phone.** `consent.ts` `currentObjectCaptureGrant` follows `objectCaptureConsent.scanFrames` when the server
+sends it: only `CURRENT` counts. `OUTDATED` and `NONE` bring back the existing consent step. With them, frames of the old
+grant are deleted (`'none'`, as for a missing grant). From a server without the field, the version check stands as
+before. A grant just made sets `scanFrames: 'CURRENT'` in the cached account.
+
+**New sentences for the owner** (phone copy, "sen"):
+
+| Key | tr | en | Where |
+| --- | --- | --- | --- |
+| `objectCapture.flow.listedSize` | İlandaki ölçü: {{width}} × {{depth}} × {{height}} cm (genişlik × derinlik × yükseklik) | Listed size: {{width}} × {{depth}} × {{height}} cm (width × depth × height) | Tips step, above the tips |
+| `objectCapture.flow.listedSizeCheck` | Ürünün ölçüsü bu değilse taramadan önce web panelinde düzelt; model ilandaki ölçüden çok farklıysa tarama reddedilebilir. | If this is not the product's size, correct it in the web panel before you scan; a scan whose model is far from the listed size may be rejected. | Under it |
+
+Open for the owner: the review step's title "Modelini kontrol et" stays. With the preview gone, the step only shows the
+model's file size.
+
+**Only a device or a real server can confirm:**
+
+- that the AR download of the server's USDZ opens: the URL host against `KeyifARAssetOrigin`, and the file size against
+  `arMaxBytes`;
+- the child switch for a root in review on a worker with the checkpoint on;
+- how long the USDZ derivative takes after the review status.
+
 ## Open points from the 06b/06c review (2026-11-14)
 
 - `grantable` is computed by the server for the profile locale, while the card shows the app language. If one locale

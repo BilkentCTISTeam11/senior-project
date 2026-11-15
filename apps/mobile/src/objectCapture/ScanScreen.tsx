@@ -10,7 +10,6 @@ import { AccessibilityInfo, findNodeHandle, Modal, Platform, Text, View } from '
 import { ConsentCard } from '../legal/ConsentCard';
 import { useSession } from '../auth/session';
 import { queryClient } from '../api/queryClient';
-import { viewInAR, cancelARQuickLook, arErrorKey } from '../product/ar';
 import { MAX_FONT_SCALE } from '../ui/fontScale';
 import { colors, spacing, typography } from '../theme';
 import { ErrorText } from '../ui/ErrorText';
@@ -25,7 +24,7 @@ import {
   startObjectCapture, useObjectReconstructionProgress,
   type ObjectCaptureMeta, type ObjectReconstructionResult, type StoredObjectCapture,
 } from './objectCapture';
-import { canResumeCapture, canScanVendorProduct, currentModelState, isScanId, isScannableProduct, type ScanProduct } from './model';
+import { canResumeCapture, canScanVendorProduct, currentModelState, isScanId, isScannableProduct, listedSizeCm, type ScanProduct } from './model';
 import { readProductLeaveAdvice } from './leaveAdvice';
 import { phonePhotosEnabled, takePhonePhoto, type PhonePhoto } from './photos';
 import { loadScanWarning, PRECHECK_MAX_PHOTOS, runPrecheck, type PrecheckAnswer } from './precheck.api';
@@ -101,13 +100,11 @@ function ScanFlow({ vendorId, productId }: { vendorId: string; productId?: strin
     if (handle != null) AccessibilityInfo.setAccessibilityFocus(handle);
   }, [flow.step]);
   const [uploadProgress, setUploadProgress] = useState(0);
-  const [previewBusy, setPreviewBusy] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const cancelPending = useRef(false);
   const scope = useRef({ active: false, generation: 0, busy: false });
   const reconstructing = useRef<string | null>(null);
   const upload = useRef<ReturnType<typeof uploadObjectCapture> | null>(null);
-  const preview = useRef(false);
   const products = useScanProducts(vendorId, flow.step === 'picker');
   const fraction = useObjectReconstructionProgress(flow.step === 'reconstructing' ? flow.captureId ?? null : null);
   const alive = (generation: number) => scope.current.active && scope.current.generation === generation;
@@ -170,7 +167,6 @@ function ScanFlow({ vendorId, productId }: { vendorId: string; productId?: strin
       entry.current += 1; setPrechecking(null);
       upload.current?.cancel();
       if (reconstructing.current) void cancelReconstruction(reconstructing.current).catch(() => {});
-      if (preview.current) void cancelARQuickLook().catch(() => {});
     };
   }, [loadSaved]));
 
@@ -239,7 +235,7 @@ function ScanFlow({ vendorId, productId }: { vendorId: string; productId?: strin
       capture.hasModel, uncertainUploads[capture.captureId], capture.meta);
   };
   const discard = async (captureId: string, fromReview = false) => {
-    if (scope.current.busy || preview.current) return;
+    if (scope.current.busy) return;
     scope.current.busy = true;
     const generation = scope.current.generation;
     try {
@@ -273,19 +269,10 @@ function ScanFlow({ vendorId, productId }: { vendorId: string; productId?: strin
       }
     } finally { if (alive(generation)) scope.current.busy = false; }
   };
-  const previewModel = async () => {
-    if (!flow.model || !flow.meta || scope.current.busy || preview.current) return;
-    preview.current = true; setPreviewBusy(true);
-    const generation = scope.current.generation;
-    try {
-      await viewInAR({ name: flow.meta.productName, asset: { usdzUrl: flow.model.uri } as Parameters<typeof viewInAR>[0]['asset'] });
-    } catch (failure) {
-      const key = arErrorKey(failure);
-      if (alive(generation) && key) setError(t(key));
-    } finally { if (alive(generation)) { preview.current = false; setPreviewBusy(false); } }
-  };
+  // OC-00 rule 28 (a): no preview of the phone's own model here. The first model the vendor sees is the server's, from the
+  // status screen once the server is done (the repair child's file when a repair was made, the uploaded one otherwise).
   const sendModel = async () => {
-    if (!flow.meta || !flow.model || !flow.captureId || scope.current.busy || preview.current) return;
+    if (!flow.meta || !flow.model || !flow.captureId || scope.current.busy) return;
     scope.current.busy = true;
     const generation = scope.current.generation;
     const current = flow;
@@ -403,6 +390,11 @@ function ScanFlow({ vendorId, productId }: { vendorId: string; productId?: strin
     return () => { live = false; };
   }, [tipsProduct, consent.userId]);
   const keptEntries = keptAdvice && keptAdvice.productId === tipsProduct ? adviceEntries(keptAdvice.advice) : [];
+  // OC-00 rule 28 (b): the listed size, from the product list this flow read, so that a wrong listing is corrected before the scan.
+  const listed = tipsProduct
+    ? listedSizeCm(products.data?.pages.flatMap((page) => page.items).find((product) => product.id.toLowerCase() === tipsProduct.toLowerCase()))
+    : null;
+  const cmText = (value: number) => new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 1 }).format(value);
   // The requested product is picked once, the first time the picker is reached (after any resume step), as if tapped.
   // Not found among the vendor's scannable products (all pages) = stay in the picker. Back from tips then shows the picker.
   const requested = useRef(productId ?? null);
@@ -511,6 +503,10 @@ function ScanFlow({ vendorId, productId }: { vendorId: string; productId?: strin
             onGrant={() => { void answerConsent(true); }} onDecline={() => { void answerConsent(false); }} />
         : <Spinner />)}
       {flow.step === 'tips' && !consentStep && <>
+        {listed && <Card testID="object-capture-listed-size" style={{ gap: spacing[3] }}>
+          <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ fontWeight: typography.weights.semibold }}>{t('objectCapture.flow.listedSize', { width: cmText(listed.width), depth: cmText(listed.depth), height: cmText(listed.height) })}</Text>
+          {copy(t('objectCapture.flow.listedSizeCheck'))}
+        </Card>}
         <Card style={{ gap: spacing[3] }}><Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('objectCapture.flow.tips.title')}</Text>{['lighting', 'surface', 'walk', 'server'].map((key) => <Text key={key} maxFontSizeMultiplier={MAX_FONT_SCALE}>{t(`objectCapture.flow.tips.${key}`)}</Text>)}</Card>
         {keptEntries.length > 0 && <ScanAdviceCard testID="object-capture-kept-advice" advice={{ entries: keptEntries, band: null, none: false }} stopped={false} decides={false} />}
         <Button accessibilityLabel={t('objectCapture.flow.start')} onPress={() => { void start(); }}>{t('objectCapture.flow.start')}</Button>
@@ -522,9 +518,8 @@ function ScanFlow({ vendorId, productId }: { vendorId: string; productId?: strin
       </>}
       {flow.step === 'review' && flow.model && <>
         {copy(t('objectCapture.flow.fileSize', { mb: new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 1 }).format(flow.model.bytes / 1_048_576) }))}
-        <Button accessibilityLabel={t('objectCapture.flow.preview')} variant="secondary" loading={previewBusy} onPress={() => { void previewModel(); }}>{t('objectCapture.flow.preview')}</Button>
-        <Button accessibilityLabel={t('objectCapture.flow.upload')} disabled={previewBusy} onPress={() => { void sendModel(); }}>{t('objectCapture.flow.upload')}</Button>
-        <Button accessibilityLabel={t('objectCapture.flow.discard')} variant="danger" disabled={previewBusy} onPress={() => { if (flow.captureId) void discard(flow.captureId, true); }}>{t('objectCapture.flow.discard')}</Button>
+        <Button accessibilityLabel={t('objectCapture.flow.upload')} onPress={() => { void sendModel(); }}>{t('objectCapture.flow.upload')}</Button>
+        <Button accessibilityLabel={t('objectCapture.flow.discard')} variant="danger" onPress={() => { if (flow.captureId) void discard(flow.captureId, true); }}>{t('objectCapture.flow.discard')}</Button>
       </>}
       {flow.step === 'uncertain' && <>
         <Button accessibilityLabel={t('objectCapture.flow.checkAgain')} loading={checking} onPress={() => { void checkSentModel(); }}>{t('objectCapture.flow.checkAgain')}</Button>

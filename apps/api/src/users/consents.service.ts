@@ -18,8 +18,13 @@ import {
   type ConsentTexts,
   type DetectorConsentType,
   type GrantableConsentType,
+  consentRowsMatching,
+  grantableConsentTexts,
   isTextGrantable,
   OBJECT_CAPTURE_CONSENT,
+  objectCaptureConsentStanding,
+  type ConsentRowText,
+  type ObjectCaptureConsentStanding,
 } from './consent';
 import { ConsentEvidenceService } from './consent-evidence.service';
 import { ConsentStateService } from './consent-state.service';
@@ -41,6 +46,13 @@ export interface ObjectCaptureConsentStatus {
   enabled: boolean;
   /** False while a grant of the latest text would be refused (no such text; in production a draft or a text not yet in effect). */
   grantable: boolean;
+  /**
+   * Where this person's grant stands for each purpose, decided exactly as every use decides it (`objectCaptureConsentStanding`):
+   * CURRENT, OUTDATED (granted, but not to a text that counts now: ask again) or NONE. Additive: a client that does not
+   * read it keeps working.
+   */
+  scanFrames: ObjectCaptureConsentStanding;
+  productPhotos: ObjectCaptureConsentStanding;
 }
 
 export interface ObjectCaptureWithdrawal {
@@ -110,10 +122,19 @@ export class ConsentsService {
       }
       // An OBJECT_CAPTURE row without the text's hash predates 08a (the upload wrote it from a bare number): it is not a
       // grant, so a real grant is written beside it.
-      const existing = await tx.userConsent.findFirst({
+      const active = await tx.userConsent.findMany({
         where: { userId, type, withdrawnAt: null, textVersion: { gte: dto.textVersion }, ...(type === OBJECT_CAPTURE_CONSENT ? { textSha256: { not: null } } : {}) },
         orderBy: { grantedAt: 'desc' },
       });
+      // An OBJECT_CAPTURE row is kept instead of a new one only when it would count at use: a grant of a text that can be
+      // granted here now (version, locale and sha256 equal, as `objectCaptureConsentVersion` decides). A row of another
+      // wording or of a locale that is not grantable here would otherwise block every renewal (`created: false`) while each
+      // use still answers OBJECT_CAPTURE_CONSENT_OUTDATED. The detector types count a row by its version alone
+      // (`ConsentStateService.isCurrent`), so their shortcut already matches their use and is unchanged.
+      const counted = type === OBJECT_CAPTURE_CONSENT
+        ? consentRowsMatching(active, grantableConsentTexts(this.texts, type, dto.textVersion, latest, this.config.isProduction))
+        : active;
+      const existing = counted[0];
       if (existing) return { type, textVersion: existing.textVersion ?? dto.textVersion, grantedAt: existing.grantedAt.toISOString(), created: false };
       const row = await tx.userConsent.create({
         data: { userId, type, textVersion: dto.textVersion, textSha256: dto.textSha256, locale: dto.locale, client: dto.client ?? null },
@@ -167,18 +188,23 @@ export class ConsentsService {
   /**
    * `GET /users/me` `objectCaptureConsent`: the policy's versions, whether evidence storage is on, and whether a grant of the latest
    * text would pass the same text check `grant` makes. The text is looked up as the clients do (OC-06 06b): in the person's locale,
-   * falling back to `tr` when that locale has no text.
+   * falling back to `tr` when that locale has no text. `rows` are the person's consent rows (any type; only active
+   * OBJECT_CAPTURE rows with a text hash are read).
    */
-  objectCaptureStatus(userLocale: string): ObjectCaptureConsentStatus {
+  objectCaptureStatus(userLocale: string, rows: readonly (ConsentRowText & { type: string; withdrawnAt: Date | null })[] = []): ObjectCaptureConsentStatus {
     const type = OBJECT_CAPTURE_CONSENT;
     const latest = this.policy.latest[type];
     const own = (CONSENT_LOCALES as readonly string[]).includes(userLocale) && this.texts.sha256(type, latest, userLocale) !== undefined;
     const locale = own ? userLocale : 'tr';
+    const standing = (purpose: 'SCAN_FRAMES' | 'PRODUCT_PHOTOS') =>
+      objectCaptureConsentStanding(rows.filter((row) => row.type === type), this.policy, this.texts, purpose, this.config.isProduction).state;
     return {
       required: this.policy.required[type],
       latest,
       enabled: this.captureEvidence.enabled,
       grantable: isTextGrantable(this.texts, type, latest, locale, this.config.isProduction),
+      scanFrames: standing('SCAN_FRAMES'),
+      productPhotos: standing('PRODUCT_PHOTOS'),
     };
   }
 

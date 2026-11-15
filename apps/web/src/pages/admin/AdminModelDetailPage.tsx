@@ -117,7 +117,8 @@ export function AdminModelDetailPage() {
           <RecessCard key={a.id} asset={a} />
         </div>
       </div>
-      <ReviewRendersCard identity={assetIdentity(a)} repairReview={a.repairReview} selectedView={view} onSelectView={setView} onRetry={() => void detail.refetch()} />
+      <ReviewRendersCard identity={assetIdentity(a)} repairReview={a.repairReview} selectedView={view} onSelectView={setView} onRetry={() => void detail.refetch()}
+        captureFacts={a.captureFacts} rootScan={a.tier === 'TIER3_VENDOR_SCAN' && !a.repairSourceAssetId} />
       {a.tier === 'TIER3_VENDOR_SCAN' && <EvidencePhotosCard key={`photos:${a.id}`} assetId={a.id} />}
       {fromPhotos &&
         (a.photoModel ? (

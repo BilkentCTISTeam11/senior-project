@@ -5138,6 +5138,23 @@ export interface paths {
         patch: operations["VendorAssetsController_setPlacement_v1"];
         trace?: never;
     };
+    "/api/v1/vendor/products/{productId}/assets/{assetId}/size-recheck": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Re-check a scan turned down for its size alone against the current listed size, from the stored file (OC-00 rule 28 b). 202 with the new version (created: true) or with the version a repeat finds still on its way (created: false). 409 ASSET_RECHECK_NOT_ALLOWED (details.reason NOT_A_SIZE_REJECTION, CHECK_RUNNING, SIZE_UNCHANGED, SUPERSEDED), ASSET_RECHECK_BUSY, ASSET_RECHECK_FILE_GONE; 503 QUEUE_UNAVAILABLE */
+        post: operations["VendorAssetsController_sizeRecheck_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/vendor/products/{productId}/capture-evidence": {
         parameters: {
             query?: never;
@@ -8788,8 +8805,18 @@ export interface components {
             grantable: boolean;
             /** @description Current OBJECT_CAPTURE text version (the only one that can be granted) */
             latest: number;
+            /**
+             * @description This person's grant for product photos (version 2 or later), decided as every upload decides it: CURRENT, OUTDATED or NONE. Absent from an older server.
+             * @enum {string}
+             */
+            productPhotos?: "CURRENT" | "OUTDATED" | "NONE";
             /** @description Oldest OBJECT_CAPTURE text version an active grant needs for an evidence upload */
             required: number;
+            /**
+             * @description This person's grant for scan frames, decided as every upload decides it: CURRENT, OUTDATED (granted, but not to a text that counts now: ask again) or NONE. Absent from an older server.
+             * @enum {string}
+             */
+            scanFrames?: "CURRENT" | "OUTDATED" | "NONE";
         };
         ObjectCaptureWithdrawResponse: {
             /** @description Live photo sets of the caller that this call expired. */
@@ -19775,6 +19802,8 @@ export interface operations {
         requestBody: {
             content: {
                 "multipart/form-data": {
+                    /** @description Optional (OC-07 07e): JSON {schemaVersion:1, userCompletedScanPass, shotsTaken, scanPasses, completedScanPasses} from the phone. Absent = unknown. */
+                    captureFacts?: string;
                     /** Format: binary */
                     file?: string;
                 };
@@ -19852,6 +19881,26 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["AssetRecessResponse"];
                 };
+            };
+        };
+    };
+    VendorAssetsController_sizeRecheck_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+                assetId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

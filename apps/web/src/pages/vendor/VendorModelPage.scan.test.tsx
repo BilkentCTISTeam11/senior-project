@@ -16,6 +16,7 @@ vi.mock('../../vendor/products.api', () => ({
   useVendorAssets: () => ({ data: { budget: { maxTriangles: 50000, maxFileBytes: 5e6, maxTexturePx: 2048 }, assets: [] }, isPending: false, isError: false }),
   useUploadAsset: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useMakeAssetCurrent: () => ({ mutate: vi.fn(), isPending: false, isError: false, error: null }),
+  useRecheckAssetSize: () => ({ mutate: vi.fn(), isPending: false, isError: false, error: null }),
 }));
 vi.mock('../../vendor/model.api', () => ({ useSetAssetRecess: () => ({ mutate: vi.fn(), isPending: false, isError: false, error: null, isSuccess: false }) }));
 // OC-10a part 11: the link asks the API whether the photo model is open; it has its own tests.

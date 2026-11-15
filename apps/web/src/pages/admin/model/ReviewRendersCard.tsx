@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { AdminCard } from '../../../admin/components/AdminCard';
 import { BeforeAfterViewer } from '../../../components/capture/BeforeAfterViewer';
 import { useRepairPanes } from '../../../components/capture/repairPanes';
+import { ClosedSideNote } from './ClosedSideNote';
 
 /** The element a flaw's "view" button brings into sight. */
 export const REVIEW_RENDERS_ID = 'review-renders';
@@ -17,7 +18,13 @@ export function ReviewRendersCard({
   selectedView,
   onSelectView,
   onRetry,
+  captureFacts,
+  rootScan = false,
 }: {
+  /** OC-07 07e: the version's `captureFacts`, as sent; read only for a root vendor scan. */
+  captureFacts?: unknown;
+  /** A root vendor scan (TIER3_VENDOR_SCAN without a repair source): its capture facts are shown. */
+  rootScan?: boolean;
   /** `asset.id + updatedAt`: what the signed links of these renders are held by. */
   identity: string;
   /** `repairReview` of `GET admin/assets/:id`, as sent; absent for a version without repair metadata. */
@@ -31,6 +38,7 @@ export function ReviewRendersCard({
   return (
     <AdminCard title={t('admin.models.renders.title')} className="scroll-mt-4">
       <div id={REVIEW_RENDERS_ID}>
+        <ClosedSideNote repairReview={repairReview} captureFacts={captureFacts} rootScan={rootScan} />
         {panes.length === 0 ? (
           <p className="text-sm text-ink-500">{t('admin.models.renders.none')}</p>
         ) : (

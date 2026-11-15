@@ -57,9 +57,29 @@ export function activePhotoConsentVersion(me: ConsentMe | undefined, refused: re
  */
 export type PhotoConsentState = 'loading' | 'granted' | 'ask' | 'unreleased' | 'off';
 
+/**
+ * Where the person's grant stands for product photos, as the server decides it at every use
+ * (`objectCaptureConsent.productPhotos`: version, locale and the text's hash); null from a server that does not send it.
+ */
+export function serverPhotoConsent(me: ConsentMe | undefined): 'CURRENT' | 'OUTDATED' | 'NONE' | null {
+  const value: unknown = (me?.objectCaptureConsent as { productPhotos?: unknown } | undefined)?.productPhotos;
+  return value === 'CURRENT' || value === 'OUTDATED' || value === 'NONE' ? value : null;
+}
+
+/**
+ * Whether the step says why it asks again: the server says the grant does not count any more (OUTDATED), or, from a
+ * server without that state, a grant of this session was refused on a write.
+ */
+export function photoConsentAgain(me: ConsentMe | undefined, refused: readonly string[] = []): boolean {
+  const server = serverPhotoConsent(me);
+  return server !== null ? server === 'OUTDATED' : refused.length > 0;
+}
+
 export function photoConsentState(me: ConsentMe | undefined, hasText: boolean, refused: readonly string[] = []): PhotoConsentState {
   if (!me) return 'loading';
-  if ((activePhotoConsentVersion(me, refused) ?? 0) >= PHOTO_CONSENT_MIN_VERSION) return 'granted';
+  // The server's state, when it sends one, replaces the version check and the session's refused grants.
+  const server = serverPhotoConsent(me);
+  if (server !== null ? server === 'CURRENT' : (activePhotoConsentVersion(me, refused) ?? 0) >= PHOTO_CONSENT_MIN_VERSION) return 'granted';
   const policy = me.objectCaptureConsent;
   if (!policy || !policy.enabled) return 'off';
   if (policy.latest < PHOTO_CONSENT_MIN_VERSION || !policy.grantable || !hasText) return 'unreleased';
@@ -90,9 +110,13 @@ export function useGrantPhotoConsent() {
     onSuccess: (granted, shown) => {
       const grantedAt = typeof granted?.grantedAt === 'string' ? granted.grantedAt : new Date().toISOString();
       const textVersion = typeof granted?.textVersion === 'number' ? granted.textVersion : shown.version;
+      // A server that sends the state keeps a grant only when it counts now, and otherwise writes one of the text that was
+      // shown (C1): either way the grant counts for product photos (version 2 or later) and scan frames.
+      const counts = textVersion >= PHOTO_CONSENT_MIN_VERSION;
       queryClient.setQueryData<Me>(meQueryKey, (me) => me && {
         ...me,
         consents: [...me.consents.filter((consent) => consent.type !== PHOTO_CONSENT_TYPE || consent.withdrawnAt !== null), { type: PHOTO_CONSENT_TYPE, grantedAt, withdrawnAt: null, textVersion }],
+        ...(counts && me.objectCaptureConsent && serverPhotoConsent(me) !== null ? { objectCaptureConsent: { ...me.objectCaptureConsent, productPhotos: 'CURRENT' as const, scanFrames: 'CURRENT' as const } } : {}),
       });
       void queryClient.invalidateQueries({ queryKey: meQueryKey });
     },

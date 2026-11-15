@@ -579,6 +579,100 @@ Until then the vendor's response carries the code and the admin sees the flag. T
    server closes what was not shot. That is untrue for a side the reconstruction closed by itself. Replacements are
    proposed in the report of this part and are not changed here.
 
+### As built on the web (2026-11-15, night; not committed)
+
+- **Admin model detail** (`pages/admin/model/ClosedSideNote.tsx`), at the top of the "Görüntüler" card:
+  - When `closedSide.suspected` is set, one line: the code, then one sentence per basis, then the side as the renders
+    name it (`captureReview.view.<side>`), when there is a side.
+  - For a root vendor scan, a capture-facts line: pass completed yes / no / unknown, the shots, and the passes begun.
+    It reads "unknown" when `captureFacts` is NULL or of another shape. A repair child shows none, because the facts
+    are stored on the root only.
+  - Parsing is in `components/capture/closedSide.ts`.
+- **The vendor's model page** shows `closedSide.advice` through `CaptureAdviceList` (the shared advice texts), with no
+  heading. `SIDE_NOT_SHOT` is still proposed, so nothing shows; a test pins that. A shipped code in the same field
+  would show; a test pins that too.
+
+New admin sentences for the owner:
+
+| Key | tr | en |
+| --- | --- | --- |
+| `admin.models.closedSide.basis.PHONE_NO_SCAN_PASS` | Telefon tamamlanmış bir tarama turu bildirmedi. | The phone reported no completed scan pass. |
+| `admin.models.closedSide.basis.FILE_SIGNALS` | Dosya kapalı, kaba ve düz bir taraf gösteriyor. | The file shows a closed, coarse, plain side. |
+| `admin.models.closedSide.side` | Görüntülerdeki adı: {{side}}. | In the renders it is called {{side}}. |
+| `admin.models.captureFacts.known` | Çekim bilgisi · tur tamamlandı: {{completed}} · çekim: {{shots}} · başlanan tur: {{passes}} | Capture facts · pass completed: {{completed}} · shots: {{shots}} · passes begun: {{passes}} |
+| `admin.models.captureFacts.unknown` | Çekim bilgisi · tur tamamlandı: bilinmiyor | Capture facts · pass completed: unknown |
+| `admin.models.captureFacts.yes` / `.no` | evet / hayır | yes / no |
+
+### Re-checking a size rejection without scanning again (OC-00 rule 28 b; as built 2026-11-15, night; not committed)
+
+**Route.** `POST vendor/products/:productId/assets/:assetId/size-recheck`. It is throttled at 20 a minute and audited
+as `asset.size_recheck`.
+
+**Answers.**
+- 202 with the new version and `created: true`.
+- 202 with `created: false` when a repeat finds the version it made still on its way or in review (a double click).
+  Nest's reply applies the route's own code, so only `created` tells the two apart.
+- 409:
+  - `ASSET_RECHECK_NOT_ALLOWED` with `details.reason`, which is one of `NOT_A_SIZE_REJECTION`, `CHECK_RUNNING`,
+    `SIZE_UNCHANGED`, `SUPERSEDED`;
+  - `ASSET_RECHECK_BUSY`;
+  - `ASSET_RECHECK_FILE_GONE`.
+- 503 `QUEUE_UNAVAILABLE`.
+- 404 for a version of another product.
+
+**The rule** is one function, `assets/size-recheck.ts` `sizeRecheckBlock`. The vendor asset routes show its answer as
+`sizeRecheck: boolean`. A re-check is allowed only for a version that meets all of these:
+- a root `TIER3_VENDOR_SCAN` that the worker rejected (not an admin: `reviewedAt` NULL);
+- the worker's structured reason has `SCALE_MISMATCH` as its only issue;
+- the size check for partial scans is not `RUNNING`;
+- it has a raw key, and the object exists (asked only by the action);
+- the product's size, written as the worker writes it (metres, two decimals), differs from the rejection's
+  `params.listing`. That listing is the size the scan was checked against at its upload.
+- no newer version of the product is `PENDING`, `CONVERTING`, `VALIDATING` or `ADMIN_REVIEW`;
+- no newer root from the same raw file has been checked already, rejected again or approved (`SUPERSEDED`). Only
+  that newest check may be re-checked. A `FAILED` one, from a refused enqueue, does not count.
+
+**What it does.** All of it happens under the product lock, then the version's row lock:
+- It makes the next version with:
+  - the same raw key (shared, as a repair child shares its source's);
+  - the same tier and source format;
+  - `captureFacts` copied;
+  - status `PENDING`;
+  - no `fileSize` (the phone finds its own upload by size).
+- It moves the live `SCAN_FRAMES` set of every root of the product with that raw key to the new version (an
+  `UPDATE … asset_id`, no copy).
+- It writes the audit row.
+- After the commit it queues the normal `process-asset` job at the current size. That job runs conversion, the
+  closed-side flag, validation, the partial-scan size check, the checkpoint, review and the judge.
+
+**Why the set moves, and why consent still holds.**
+- A set belongs to the root it is kept beside. Without the move, approving the new version would leave the photos
+  alive, because `expireForApprovedAsset` keys on the root. The judge would also find none.
+- The set keeps its uploader and its consent version. Every use still checks the uploader's own consent
+  (`objectCaptureConsentVersion`). A withdrawal expires sets by uploader, wherever they are attached.
+- Nothing about consent is read or written by the re-check.
+- No migration.
+
+**A refused enqueue** fails the new version with `Kuyruğa eklenemedi; yeniden kontrolü biraz sonra tekrar başlatın.`
+(a new sentence). The old version stays eligible, so the re-check can be started again.
+
+**Web.** On the vendor model page, under each version for which `sizeRecheck` is true, there is a size sentence, a
+button and the refusal sentences. The new version becomes the newest and is followed and polled like any upload.
+
+New web sentences (vendor, "siz") and the audit label:
+
+| Key | tr | en |
+| --- | --- | --- |
+| `vendorModel.recheck.size` | İlandaki ölçü artık {{size}} m. Taramayı yeniden çekmeden bu ölçüyle kontrol ettirebilirsiniz. | The listed size is now {{size}} m. You can have the scan checked against it without scanning again. |
+| `vendorModel.recheck.button` | Yeni ölçüyle kontrol et | Check against the new size |
+| `vendorModel.recheck.errors.ASSET_RECHECK_BUSY` | Bu ürünün daha yeni bir sürümü işleniyor veya incelemede. O sürüm bittikten sonra yeniden deneyin. | A newer version of this product is being processed or is in review. Try again once that version is done. |
+| `vendorModel.recheck.errors.ASSET_RECHECK_FILE_GONE` | Bu sürümün dosyası artık yok. Modeli yeniden yükleyin. | The file of this version is gone. Upload the model again. |
+| `admin.audit.actions.asset_size_recheck` | 3D model yeni ölçüyle yeniden kontrole gönderildi | 3D model sent to be checked again against the new size |
+| API `RECHECK_ENQUEUE_REFUSAL.reason` (stored as the new version's reason) | Kuyruğa eklenemedi; yeniden kontrolü biraz sonra tekrar başlatın. | (message) The 3D queue is unavailable; start the re-check again later. |
+
+**Not handled.** If the phone's outbox sends frames for the old root after a re-check, they form a new set on the old
+root (a rejected root still takes evidence).
+
 ## Out of scope
 
 - API, schema, mobile and review UI changes (D1 option 2 would be one). 07e is the exception, as specified above.

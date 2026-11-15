@@ -20,7 +20,8 @@ import { forgetAssetLeaveAdvice } from './leaveAdvice';
 import { requestLeaveCheck, useLeaveCheck } from './leaveCheck.api';
 import { getObjectCaptureSupport } from './objectCapture';
 import { phonePhotosEnabled, takePhonePhoto, type PhonePhoto } from './photos';
-import { assetPollLimit, pollScanAsset, repairFollowOf } from './polling';
+import { assetPollLimit, hasScaleMismatch, pollScanAsset, repairFollowOf, scanPreviewOf } from './polling';
+import { arErrorKey, cancelARQuickLook, viewInAR } from '../product/ar';
 import { loadScanAsset } from './products.api';
 import { useEvidenceOutbox } from './useEvidenceOutbox';
 
@@ -117,6 +118,16 @@ function ScanStatus({ productId, assetId, productName, cleanupFailed }: {
   const expiresAt = useRef<number | null>(null);
   // OC-06 06d-4: the repair child this root is followed to, once the root names it.
   const child = useRef<string | null>(null);
+  // OC-00 rule 28 (a): the root was in review when its child was followed; `unfollowed`: that child ended rejected or failed
+  // (no repair was made), so the root, the model in review, is shown again and its child is not followed a second time.
+  const rootInReview = useRef(false);
+  const unfollowed = useRef(false);
+  // The same, for rendering (the poller's callbacks read the ref).
+  const [shownRootAgain, setShownRootAgain] = useState(false);
+  // The AR preview of the server's file; it is cancelled when the screen loses focus.
+  const [arBusy, setArBusy] = useState(false);
+  const [arError, setArError] = useState<string | null>(null);
+  const arOpen = useRef(false);
   // OC-06 06c-2: the scan's reference frames are sent from here too; the model's status never depends on them.
   const evidence = useEvidenceOutbox(assetId);
   const evidenceFailed = evidence === 'failed';
@@ -137,30 +148,43 @@ function ScanStatus({ productId, assetId, productName, cleanupFailed }: {
     setError(false);
     stopPolling.current = pollScanAsset({
       remainingMs: expiresAt.current - Date.now(),
-      load: (signal) => loadScanAsset(productId, child.current ?? assetId, signal),
+      load: async (signal) => {
+        const shown = await loadScanAsset(productId, child.current ?? assetId, signal);
+        // Rule 28 (a): the checkpoint child of a root in review ended without a repair; the root is read again at once.
+        if (child.current && rootInReview.current && (shown.status === 'REJECTED' || shown.status === 'FAILED')) {
+          child.current = null; unfollowed.current = true; setShownRootAgain(true);
+          return loadScanAsset(productId, assetId, signal);
+        }
+        return shown;
+      },
       onAsset: (result) => {
         // Every answer carries the id asked for: the root's, or, once followed, its repair child's (06d-4).
         if (result.id !== (child.current ?? assetId)) throw new Error('Unexpected asset id');
-        if (!child.current) {
+        if (!child.current && !unfollowed.current) {
           const follow = repairFollowOf(result);
-          if (follow.kind === 'follow') child.current = follow.childId;
+          if (follow.kind === 'follow') { child.current = follow.childId; rootInReview.current = follow.rootInReview; }
         }
         setAsset(result);
       },
       onError: () => setError(true),
       onTimeout: () => setTimedOut(true),
       // A root that is being completed is polled on (for its child), within the same limit; then its child as any asset.
-      keepPolling: (result) => (result.id === assetId && repairFollowOf(result).kind !== 'show') || aiReviewPending(result.aiReview),
+      // Rule 28 (a): also while the server's file for the preview is still to come.
+      keepPolling: (result) => (result.id === assetId && !unfollowed.current && repairFollowOf(result).kind !== 'show') || aiReviewPending(result.aiReview)
+        || scanPreviewOf(result, assetId).kind === 'waiting',
     });
   }, [assetId, productId]);
   useFocusEffect(useCallback(() => {
     active.current = true;
     startPolling();
-    return () => { active.current = false; stopPolling.current?.(); };
+    return () => {
+      active.current = false; stopPolling.current?.();
+      if (arOpen.current) void cancelARQuickLook().catch(() => {});
+    };
   }, [startPolling]));
   // 06d-4 rule 2: the root's size-only rejection reads as still being worked on until its child shows or the limit passes
   // (rule 5). It is told with the phone's existing "checking your model" line: no sentence of its own.
-  const completing = !!asset && asset.id === assetId && repairFollowOf(asset).kind !== 'show' && !timedOut;
+  const completing = !!asset && asset.id === assetId && !shownRootAgain && repairFollowOf(asset).kind !== 'show' && !timedOut;
   const approved = asset?.status === 'VALIDATED';
   // An approved model's frames are gone on the server, and so is the point of its kept leave-check answer.
   useEffect(() => { if (approved) void forgetAssetLeaveAdvice(assetId); }, [approved, assetId]);
@@ -174,6 +198,22 @@ function ScanStatus({ productId, assetId, productName, cleanupFailed }: {
   // While this screen still waits for the model, its repair or its tips: the result reaches the web panel's model page
   // (status, reason, versions with the repair child, tips) whether or not the screen stays open.
   const waiting = !error && !timedOut && (processing || advice === 'PENDING');
+  // OC-00 rule 28 (a): the AR preview opens only once the server is done, and only on the server's own file.
+  const preview = asset && !completing ? scanPreviewOf(asset, assetId) : null;
+  const previewUrl = preview?.kind === 'ready' ? preview.usdzUrl : null;
+  const openPreview = async () => {
+    if (!previewUrl || arOpen.current) return;
+    arOpen.current = true; setArBusy(true); setArError(null);
+    try {
+      await viewInAR({ name: productName, asset: { usdzUrl: previewUrl } as Parameters<typeof viewInAR>[0]['asset'] });
+    } catch (failure) {
+      const key = arErrorKey(failure);
+      if (active.current && key) setArError(t(key));
+    } finally { arOpen.current = false; setArBusy(false); }
+  };
+  // Rule 28 (b): a model turned down for its size opens the product's own page, where the listed size is corrected (and the
+  // stored scan can be checked again against it from the model page); anything else opens the model page.
+  const panelPath = reason && asset && hasScaleMismatch(asset.rejectionReason) ? `/vendor/products/${productId}` : `/vendor/products/${productId}/model`;
   useAnnouncement([!processing ? statusText : '', reason, cleanupFailed ? t('objectCapture.flow.cleanupFailed') : '', modelTimedOut ? t('objectCapture.flow.pollTimeout') : '', error ? t('objectCapture.flow.statusError') : '', adviceReady || leaveEntries.length > 0 ? t('objectCapture.advice.title') : ''].filter(Boolean).join('. ') || null);
   return <Screen scroll padded={false}>
     <AppBar title={t('objectCapture.flow.statusTitle')} back safeArea={false} />
@@ -192,7 +232,9 @@ function ScanStatus({ productId, assetId, productName, cleanupFailed }: {
       {error && !timedOut && <Button accessibilityLabel={t('common.retry')} variant="secondary" onPress={startPolling}>{t('common.retry')}</Button>}
       {leaveEntries.length > 0 && <ScanAdviceCard testID="object-capture-leave-check" advice={{ entries: leaveEntries, band: null, none: false }} stopped={false} footer={closeUps.footer} />}
       {advice && <ScanAdviceCard advice={advice} stopped={timedOut || error} />}
-      <Button accessibilityLabel={t('objectCapture.flow.openPanel')} variant="secondary" onPress={() => router.push({ pathname: '/vendor-panel', params: { path: `/vendor/products/${productId}/model` } })}>{t('objectCapture.flow.openPanel')}</Button>
+      {previewUrl && <Button testID="object-capture-preview" accessibilityLabel={t('objectCapture.flow.preview')} variant="secondary" loading={arBusy} onPress={() => { void openPreview(); }}>{t('objectCapture.flow.preview')}</Button>}
+      {!!arError && <ErrorText testID="object-capture-preview-error">{arError}</ErrorText>}
+      <Button accessibilityLabel={t('objectCapture.flow.openPanel')} variant="secondary" onPress={() => router.push({ pathname: '/vendor-panel', params: { path: panelPath } })}>{t('objectCapture.flow.openPanel')}</Button>
       <Button accessibilityLabel={t('objectCapture.flow.done')} onPress={() => router.replace('/(vendor)/vendor')}>{t('objectCapture.flow.done')}</Button>
     </View>
   </Screen>;

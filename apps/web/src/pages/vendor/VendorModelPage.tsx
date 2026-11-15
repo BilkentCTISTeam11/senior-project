@@ -16,11 +16,14 @@ import {
   type AssetBudget,
   type VendorAsset,
   useMakeAssetCurrent,
+  useRecheckAssetSize,
   useUploadAsset,
   useVendorAssets,
   useVendorProduct,
 } from '../../vendor/products.api';
 
+import { CaptureAdviceList } from '../../components/capture/CaptureAdviceList';
+import { closedSideOf } from '../../components/capture/closedSide';
 import { AiAdviceCard } from './model/AiAdviceCard';
 import { PhotoModelLink } from './photoModel/PhotoModelLink';
 import { RepairRendersSection } from './model/RepairRendersSection';
@@ -71,6 +74,10 @@ const formatBytes = (bytes: number | null): string => {
   return `${(bytes / (1024 * 1024)).toFixed(1).replace('.', ',')} MB`;
 };
 
+/** The listed size as the worker writes it in a size rejection (metres, two decimals), so the two read alike. */
+const listingText = (size: { width: number; depth: number; height: number }) =>
+  `${size.width.toFixed(2)} × ${size.depth.toFixed(2)} × ${size.height.toFixed(2)}`;
+
 /** Largest relative deviation between the measured model box and the declared product size. */
 function scaleDeviation(
   asset: VendorAsset,
@@ -100,6 +107,7 @@ export function VendorModelPage() {
   const assets = useVendorAssets(id, { tips: true });
   const upload = useUploadAsset();
   const makeCurrent = useMakeAssetCurrent();
+  const recheck = useRecheckAssetSize();
   const fileInput = useRef<HTMLInputElement>(null);
   // A manual pick only holds while the newest upload is the one it was made against; a new upload takes the focus.
   const [manualPick, setManualPick] = useState<{ id: string; newest: string | null } | null>(null);
@@ -333,6 +341,9 @@ export function VendorModelPage() {
               </dl>
               <Lock asset={selected} />
               <AiAdviceCard key={`advice:${selected.id}`} review={selected.aiReview} createdAt={selected.createdAt} />
+              {/* OC-07 07e: the closed-side flag's advice, through the shared texts only. Its code (SIDE_NOT_SHOT) is still a
+                  proposed one, so nothing shows until the owner releases its sentence into the shared list. */}
+              <CaptureAdviceList advice={closedSideOf(selected.repairReview)?.advice ?? null} className="mt-4 text-[13px] text-ink-700" />
               {(selected.status === 'ADMIN_REVIEW' || selected.status === 'VALIDATED') && (
                 <Recess key={selected.id} asset={selected} productId={product.data.id} editable={canPublish && selected.status === 'ADMIN_REVIEW'} readOnlyReason={selected.status === 'ADMIN_REVIEW' ? 'role' : 'status'} />
               )}
@@ -369,6 +380,25 @@ export function VendorModelPage() {
                       </span>
                     )}
                   </button>
+                  {/* OC-00 rule 28 (b): a scan turned down for its size alone, once the listed size was corrected. */}
+                  {asset.sizeRecheck === true && (
+                    <div className="mt-1 space-y-1.5" data-testid={`size-recheck-${asset.id}`}>
+                      <p className="text-xs text-ink-700">{t('vendorModel.recheck.size', { size: listingText(product.data) })}</p>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        className="min-h-11"
+                        disabled={!canPublish || recheck.isPending}
+                        loading={recheck.isPending && recheck.variables?.assetId === asset.id}
+                        onClick={() => id && recheck.mutate({ id, assetId: asset.id })}
+                      >
+                        {t('vendorModel.recheck.button')}
+                      </Button>
+                      {recheck.isError && recheck.variables?.assetId === asset.id && (
+                        <p role="alert" className="text-xs text-danger-600">{toErrorText(t, recheck.error, 'vendorModel.recheck')}</p>
+                      )}
+                    </div>
+                  )}
                   {asset.status === 'VALIDATED' && !asset.isCurrent && (
                     <Button
                       variant="ghost"

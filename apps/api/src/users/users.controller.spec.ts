@@ -33,7 +33,8 @@ describe('GET /users/me objectCaptureConsent', () => {
     const { users, consents } = controller('en', status);
     const me = await users.me({ id: 'user-a' } as AuthUser);
     expect(me.objectCaptureConsent).toEqual(status);
-    expect(consents.objectCaptureStatus).toHaveBeenCalledWith('en');
+    // C2: with the person's consent rows, from which the state per purpose is computed.
+    expect(consents.objectCaptureStatus).toHaveBeenCalledWith('en', []);
   });
 
   it.each([

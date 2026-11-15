@@ -222,6 +222,8 @@ export interface VendorAsset {
   aiReview?: unknown;
   /** OC-07: the repair's review renders, signed anew on every response; parsed where shown (`components/capture/repairPanes`). */
   repairReview?: unknown;
+  /** OC-00 rule 28 (b): this rejected scan can be checked again against the current listed size (`useRecheckAssetSize`). Absent from an older API. */
+  sizeRecheck?: boolean;
 }
 
 /**
@@ -398,6 +400,20 @@ export function useMakeAssetCurrent() {
       }),
     onSuccess: (_data, { id }) =>
       void queryClient.invalidateQueries({ queryKey: assetsKey(id) }),
+  });
+}
+
+/**
+ * OC-00 rule 28 (b): checks a scan turned down for its size alone again, against the product's current listed size, from
+ * the file stored with it (no new scan). The answer is the new version (or, for a repeat, the one still on its way); the
+ * list is read again either way, so the page follows the newest version.
+ */
+export function useRecheckAssetSize() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, assetId }: { id: string; assetId: string }) =>
+      api<VendorAsset & { created?: boolean }>(`/vendor/products/${id}/assets/${assetId}/size-recheck`, { method: 'POST', body: {} }),
+    onSettled: (_data, _error, { id }) => void queryClient.invalidateQueries({ queryKey: assetsKey(id) }),
   });
 }
 

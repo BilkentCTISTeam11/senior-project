@@ -127,6 +127,10 @@ export class VendorProductsController {
         currency: p.currency,
         category: p.category,
         thumbnailUrl: p.images[0]?.url ?? null,
+        // OC-00 rule 28 (b): the listed size in metres, which the phone shows before a scan (the scan is checked against it).
+        width: p.width,
+        depth: p.depth,
+        height: p.height,
         asset: p.assets[0] ?? null,
         isBundle: p.isBundle,
         sku: p.sku,

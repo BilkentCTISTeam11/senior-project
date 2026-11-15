@@ -16,8 +16,8 @@ import { PrismaService } from '../prisma/prisma.service';
 import { EVIDENCE_MAX_FRAMES, EvidenceStorage } from '../storage/evidence-storage.service';
 import { AppConfigService } from '../config/app-config.service';
 import {
-  CONSENT_POLICY, CONSENT_TEXTS, OBJECT_CAPTURE_CONSENT, consentLockKey, consentRowsMatching, grantableConsentTexts, type ConsentPolicy, type ConsentTexts,
-  isConsentRowCurrent, type ObjectCapturePurpose, objectCaptureRequiredVersion,
+  CONSENT_POLICY, CONSENT_TEXTS, consentLockKey, type ConsentPolicy, type ConsentTexts,
+  objectCaptureConsentStanding, type ObjectCapturePurpose, objectCaptureRequiredVersion,
 } from '../users/consent';
 import { isPhotoModelAssetTier } from './evidence-purpose';
 import { LIVE_EVIDENCE } from './evidence-sql';
@@ -125,15 +125,15 @@ export class CaptureEvidenceService {
       where: { userId, type: ConsentType.OBJECT_CAPTURE, withdrawnAt: null, textSha256: { not: null } },
       select: { textVersion: true, withdrawnAt: true, locale: true, textSha256: true },
     });
-    if (rows.length === 0) {
+    // The one decision, shared with `GET /users/me` (`objectCaptureConsent.scanFrames` / `.productPhotos`).
+    const standing = objectCaptureConsentStanding(rows, this.policy, this.texts, purpose, this.config.isProduction);
+    if (standing.state === 'NONE') {
       throw new BadRequestException({ code: 'OBJECT_CAPTURE_CONSENT_REQUIRED', message: purpose === 'SCAN_FRAMES' ? 'Consent to keep the scan photos is required.' : 'Consent to keep the product photos is required.', details });
     }
-    const grantable = grantableConsentTexts(this.texts, OBJECT_CAPTURE_CONSENT, required, this.policy.latest.OBJECT_CAPTURE, this.config.isProduction);
-    const current = consentRowsMatching(rows.filter((row) => isConsentRowCurrent('OBJECT_CAPTURE', row, required)), grantable);
-    if (current.length === 0) {
+    if (standing.state === 'OUTDATED' || standing.version === null) {
       throw new BadRequestException({ code: 'OBJECT_CAPTURE_CONSENT_OUTDATED', message: 'The consent given is for an older text; it has to be given again.', details });
     }
-    return Math.max(...current.map((row) => row.textVersion!));
+    return standing.version;
   }
 
   /**

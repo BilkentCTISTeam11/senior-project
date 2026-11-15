@@ -6,7 +6,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { I18nextProvider } from 'react-i18next';
 import type * as ReactRouter from 'react-router';
 import { MemoryRouter } from 'react-router';
-import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { testI18n } from '../../test-i18n';
 import { VendorModelPage } from './VendorModelPage';
 
@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   refetch: vi.fn(),
   fetchedAt: 0,
   options: undefined as { tips?: boolean } | undefined,
+  recheck: { mutate: vi.fn(), isPending: false, isError: false, error: null as unknown, variables: undefined as { assetId: string } | undefined },
 }));
 vi.mock('../../embed/host', () => ({ isEmbedded: () => false, postToHost: vi.fn() }));
 vi.mock('../../vendor/access', () => ({ useVendorAccess: () => ({ canPublish: true, canWrite: true }) }));
@@ -29,11 +30,12 @@ vi.mock('../../vendor/products.api', () => ({
   }),
   useUploadAsset: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useMakeAssetCurrent: () => ({ mutate: vi.fn(), isPending: false, isError: false, error: null }),
+  useRecheckAssetSize: () => mocks.recheck,
 }));
 vi.mock('../../vendor/model.api', () => ({ useSetAssetRecess: () => ({ mutate: vi.fn(), isPending: false, isError: false, error: null, isSuccess: false }) }));
 // OC-10a part 11: the link asks the API whether the photo model is open; it has its own tests.
 vi.mock('./photoModel/PhotoModelLink', () => ({ PhotoModelLink: () => null }));
-vi.mock('../../api/client', () => ({ isApiError: () => false }));
+vi.mock('../../api/client', () => ({ isApiError: (error: unknown) => !!error && typeof error === 'object' && 'code' in error }));
 vi.mock('react-router', async (original) => ({ ...(await original<typeof ReactRouter>()), useParams: () => ({ id: 'p' }) }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -212,4 +214,39 @@ it('W6v: an old answer refetches nothing for a version without both phases (no r
   mocks.fetchedAt = Date.now() - 10 * 60_000;
   await render([asset({ repairReview: repairReview(1, ['before']) })]);
   expect(mocks.refetch).not.toHaveBeenCalled();
+});
+
+const closedSide = (advice: unknown[]) => ({ suspected: true, code: 'CLOSED_SIDE_SUSPECTED', basis: ['PHONE_NO_SCAN_PASS'], side: null, phone: 'NO_SCAN_PASS', advice });
+it('OC-07 07e: the closed-side advice is shown through the shared advice texts (a shipped code proves the wiring)', async () => {
+  await render([asset({ repairReview: { ...repairReview(1, ['before']), closedSide: closedSide([{ code: 'RESHOOT_SIDE_PASS', params: {} }]) } })]);
+  expect(host.textContent).toContain(CAPTURE_ADVICE_TEXTS.en.RESHOOT_SIDE_PASS as string);
+});
+describe('OC-00 rule 28 (b): checking a size rejection again against the corrected listing', () => {
+  const sizeOnly = JSON.stringify({ issues: [{ code: 'SCALE_MISMATCH', params: { model: '0.50 × 0.50 × 0.90', listing: '1.00 × 1.00 × 1.80', units: 0 } }], text: 'x' });
+  const rejected = (extra: Record<string, unknown> = {}) => asset({ status: 'REJECTED', rejectionReason: sizeOnly, ...extra });
+  beforeEach(() => { mocks.recheck = { mutate: vi.fn(), isPending: false, isError: false, error: null, variables: undefined }; });
+  it('beside the version the API offers it for: the size sentence and the button, which re-checks that version', async () => {
+    await render([rejected({ sizeRecheck: true })]);
+    const box = host.querySelector('[data-testid="size-recheck-a1"]')!;
+    expect(box.textContent).toContain('The listed size is now 0.50 × 0.50 × 0.90 m. You can have the scan checked against it without scanning again.');
+    await act(async () => [...box.querySelectorAll('button')].find((b) => b.textContent === 'Check against the new size')!.click());
+    expect(mocks.recheck.mutate).toHaveBeenCalledWith({ id: 'p', assetId: 'a1' });
+  });
+  it('nothing where the API does not offer it (another rejection, an older API, a version in review)', async () => {
+    await render([rejected({ sizeRecheck: false }), rejected({ id: 'a0', version: 0 }), asset({ id: 'a2', version: 2 })]);
+    expect(host.querySelector('[data-testid^="size-recheck-"]')).toBeNull();
+    expect(host.textContent).not.toContain('Check against the new size');
+  });
+  it('a refusal reads as its own sentence under that version', async () => {
+    mocks.recheck = { mutate: vi.fn(), isPending: false, isError: true, error: { code: 'ASSET_RECHECK_BUSY', statusCode: 409 }, variables: { assetId: 'a1' } };
+    await render([rejected({ sizeRecheck: true })]);
+    expect(host.querySelector('[data-testid="size-recheck-a1"] [role="alert"]')!.textContent).toBe('A newer version of this product is being processed or is in review. Try again once that version is done.');
+  });
+});
+
+it('OC-07 07e: SIDE_NOT_SHOT, still a proposed code, shows nothing; nor does any other field of the flag', async () => {
+  await render([asset({ repairReview: { ...repairReview(1, ['before']), closedSide: closedSide([{ code: 'SIDE_NOT_SHOT', params: {} }]) } })]);
+  const page = host.textContent ?? '';
+  expect(page).not.toMatch(/SIDE_NOT_SHOT|CLOSED_SIDE|PHONE_NO_SCAN_PASS|NO_SCAN_PASS|captureAdvice\./);
+  expect(page).not.toContain('One side of the product seems not to have been shot');
 });

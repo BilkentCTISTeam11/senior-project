@@ -166,15 +166,17 @@ it('shows saved scans before the picker, and another vendor gets only Discard', 
   expect(capture.discardObjectCapture).toHaveBeenCalledWith(saved().captureId);
   expect(capture.reconstructObject).not.toHaveBeenCalled();
 });
-it('continues a completed model directly into review, with preview/upload/discard', async () => {
+it('continues a completed model directly into review, with upload/discard and no preview of the phone\'s own model (rule 28 a)', async () => {
   jest.mocked(capture.listObjectCaptures).mockResolvedValue([saved('vendor', true)]);
   const screen = await render(wrap(<ObjectCaptureScanScreen />));
   await fireEvent.press(screen.getByRole('button', { name: 'Continue scanning Chair' }));
   await waitFor(() => expect(screen.getByText('Model size: 2 MB')).toBeTruthy());
   expect(capture.reconstructObject).toHaveBeenCalledWith(saved().captureId);
   expect(screen.queryByRole('progressbar', { name: 'Creating the 3D model' })).toBeNull();
-  await fireEvent.press(screen.getByRole('button', { name: 'Preview at true scale' }));
-  expect(viewInAR).toHaveBeenCalledWith(expect.objectContaining({ name: 'Chair', asset: { usdzUrl: model.uri } }));
+  // OC-00 rule 28 (a): the first model the vendor sees comes from the server; the review step keeps what decides an upload.
+  expect(screen.queryByRole('button', { name: 'Preview at true scale' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Upload for review' })).toBeTruthy();
+  expect(viewInAR).not.toHaveBeenCalled();
   await fireEvent.press(screen.getByRole('button', { name: 'Discard' }));
   expect(capture.discardObjectCapture).toHaveBeenCalledWith(saved().captureId);
 });
@@ -502,8 +504,9 @@ describe('OC-09 M1b: one "scan anyway" confirm from the stored pre-check', () =>
 });
 
 describe('OC-09 M1c: advice on the status screen', () => {
+  // With its server USDZ (rule 28 a), so that only the tips keep the screen polling here.
   const asset = (aiReview: unknown, status: ScanAsset['status'] = 'ADMIN_REVIEW') =>
-    ({ id: mockParams.assetId, status, rejectionReason: null, aiReview });
+    ({ id: mockParams.assetId, status, rejectionReason: null, aiReview, usdzUrl: 'https://assets.test/model.usdz' });
   const show = async (aiReview: unknown) => {
     mockRoute.params = mockParams;
     jest.mocked(loadScanAsset).mockResolvedValue(asset(aiReview));
@@ -758,6 +761,120 @@ describe('OC-06 06d-4: the status screen follows a rejected root to its repair c
     expect(jest.mocked(loadScanAsset).mock.calls.every((call) => call[1] === rootId)).toBe(true);
     expect(screen.queryByText(i18n.t('objectCapture.flow.status.REJECTED'))).toBeNull();
     expect(screen.queryByText(i18n.t('objectCapture.flow.status.VALIDATING'))).toBeNull();
+  });
+});
+
+describe('OC-00 rule 28 (a): the first model the vendor sees is the server\'s, from the status screen', () => {
+  const rootId = mockParams.assetId;
+  const childId = '00000000-0000-4000-8000-000000000009';
+  const rootUsdz = 'https://assets.test/products/p/assets/root/model-1.usdz';
+  const childUsdz = 'https://assets.test/products/p/assets/child/model-2.usdz';
+  const root = (overrides: Partial<ScanAsset> = {}): ScanAsset => ({ id: rootId, status: 'ADMIN_REVIEW', rejectionReason: null, repairedAssetId: null, repair: null, aiReview: null, usdzUrl: null, ...overrides });
+  const child = (overrides: Partial<ScanAsset> = {}): ScanAsset => ({ id: childId, status: 'CONVERTING', rejectionReason: null, aiReview: null, usdzUrl: null, ...overrides });
+  beforeEach(() => { mockRoute.params = mockParams; jest.useFakeTimers(); });
+  afterEach(() => jest.useRealTimers());
+  const tick = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
+  const previewButton = (screen: Awaited<ReturnType<typeof render>>) => screen.queryByRole('button', { name: 'Preview at true scale' });
+
+  it('a root in review is followed to its checkpoint child; the preview opens the child\'s server USDZ once the child is done', async () => {
+    let answers = 0;
+    jest.mocked(loadScanAsset).mockImplementation(async (_product, id) => {
+      answers += 1;
+      if (id === childId) return answers < 5 ? child() : child({ status: 'ADMIN_REVIEW', usdzUrl: childUsdz });
+      // In review, no child and no USDZ yet (the checkpoint child comes before the root's USDZ), then the child is named.
+      return answers < 2 ? root() : root({ repairedAssetId: childId, repair: 'CHILD', usdzUrl: rootUsdz });
+    });
+    const screen = await render(wrap(<ObjectCaptureStatusScreen />));
+    await tick(0);
+    expect(previewButton(screen)).toBeNull();
+    await tick(3000); // the root names its child
+    expect(previewButton(screen)).toBeNull(); // never the root's file while a repair is on its way
+    await tick(3000); // the child, still converting
+    expect(screen.getByText(i18n.t('objectCapture.flow.status.CONVERTING'))).toBeTruthy();
+    expect(previewButton(screen)).toBeNull();
+    await tick(3000);
+    await tick(3000); // the child is in review with its USDZ
+    expect(screen.getByText(i18n.t('objectCapture.flow.status.ADMIN_REVIEW'))).toBeTruthy();
+    await fireEvent.press(previewButton(screen)!);
+    expect(viewInAR).toHaveBeenCalledWith({ name: 'Chair', asset: { usdzUrl: childUsdz } });
+    const calls = jest.mocked(loadScanAsset).mock.calls.length;
+    await tick(30_000);
+    expect(loadScanAsset).toHaveBeenCalledTimes(calls); // done: nothing more to wait for
+  });
+
+  it('a checkpoint child that ends rejected made no repair: the root (in review) is shown again with its own USDZ', async () => {
+    jest.mocked(loadScanAsset).mockImplementation(async (_product, id) => id === childId
+      ? child({ status: 'REJECTED', rejectionReason: JSON.stringify({ issues: [{ code: 'NO_SAFE_REPAIR' }], text: 'x' }) })
+      : root({ repairedAssetId: childId, repair: 'CHILD', usdzUrl: rootUsdz }));
+    const screen = await render(wrap(<ObjectCaptureStatusScreen />));
+    await tick(0);
+    await tick(3000);
+    expect(screen.getByText(i18n.t('objectCapture.flow.status.ADMIN_REVIEW'))).toBeTruthy();
+    expect(screen.queryByText(i18n.t('objectCapture.flow.status.REJECTED'))).toBeNull();
+    expect(screen.getByTestId('object-capture-reason').props.children).toBe('');
+    await fireEvent.press(previewButton(screen)!);
+    expect(viewInAR).toHaveBeenCalledWith({ name: 'Chair', asset: { usdzUrl: rootUsdz } });
+    const calls = jest.mocked(loadScanAsset).mock.calls.length;
+    await tick(30_000);
+    expect(loadScanAsset).toHaveBeenCalledTimes(calls); // the child is not followed a second time
+  });
+
+  it('a root in review without a child: polled on silently until its USDZ is there, then its own file', async () => {
+    jest.mocked(loadScanAsset).mockImplementation(async () => (jest.mocked(loadScanAsset).mock.calls.length < 3 ? root() : root({ usdzUrl: rootUsdz })));
+    const screen = await render(wrap(<ObjectCaptureStatusScreen />));
+    await tick(0);
+    expect(screen.getByText(i18n.t('objectCapture.flow.status.ADMIN_REVIEW'))).toBeTruthy();
+    expect(screen.queryByTestId('object-capture-no-need-to-wait')).toBeNull();
+    expect(previewButton(screen)).toBeNull();
+    await tick(3000);
+    await tick(3000);
+    await fireEvent.press(previewButton(screen)!);
+    expect(viewInAR).toHaveBeenCalledWith({ name: 'Chair', asset: { usdzUrl: rootUsdz } });
+    await tick(30_000);
+    expect(loadScanAsset).toHaveBeenCalledTimes(3);
+  });
+
+  it('a rejected root has no server file: no preview; a size rejection opens the product page, where the size is corrected (rule 28 b)', async () => {
+    const sizeOnly = JSON.stringify({ issues: [{ code: 'SCALE_MISMATCH', params: { model: '0.50 × 0.50 × 0.90', listing: '1.00 × 1.00 × 1.80', units: 0 } }], text: 'x' });
+    // Even a row that carries a USDZ link: a rejected version is never previewed.
+    jest.mocked(loadScanAsset).mockResolvedValue(root({ status: 'REJECTED', rejectionReason: sizeOnly, repair: 'NONE', usdzUrl: rootUsdz }));
+    const screen = await render(wrap(<ObjectCaptureStatusScreen />));
+    await tick(0);
+    expect(screen.getByText(i18n.t('objectCapture.flow.status.REJECTED'))).toBeTruthy();
+    expect(previewButton(screen)).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Open in web panel' }));
+    expect(router.push).toHaveBeenCalledWith({ pathname: '/vendor-panel', params: { path: `/vendor/products/${mockProduct.id}` } });
+  });
+
+  it('a link that is not http(s) is never opened', async () => {
+    jest.mocked(loadScanAsset).mockResolvedValue(root({ status: 'VALIDATED', usdzUrl: 'file:///container/model.usdz' }));
+    const screen = await render(wrap(<ObjectCaptureStatusScreen />));
+    await tick(0);
+    expect(previewButton(screen)).toBeNull();
+  });
+});
+
+describe('OC-00 rule 28 (b): the listed size on the tips step', () => {
+  it('shows the listing\'s size in centimetres with the sentence to correct it first', async () => {
+    const original = mockProducts.data.pages[0]!.items;
+    mockProducts.data.pages[0]!.items = [{ ...mockProduct, width: 1.8, depth: 0.905, height: 0.75 }];
+    try {
+      mockRoute.params = { productId: mockProduct.id };
+      const screen = await render(wrap(<ObjectCaptureScanScreen />));
+      await waitFor(() => expect(screen.getByTestId('object-capture-listed-size')).toBeTruthy());
+      expect(screen.getByText('Listed size: 180 × 90.5 × 75 cm (width × depth × height)')).toBeTruthy();
+      expect(screen.getByText(i18n.t('objectCapture.flow.listedSizeCheck'))).toBeTruthy();
+    } finally { mockProducts.data.pages[0]!.items = original; }
+  });
+  it('shows nothing without a usable size (an older server, a zero)', async () => {
+    const original = mockProducts.data.pages[0]!.items;
+    mockProducts.data.pages[0]!.items = [{ ...mockProduct, width: 1.8, depth: 0, height: 0.75 }];
+    try {
+      mockRoute.params = { productId: mockProduct.id };
+      const screen = await render(wrap(<ObjectCaptureScanScreen />));
+      await waitFor(() => expect(screen.getByText(i18n.t('objectCapture.flow.tips.title'))).toBeTruthy());
+      expect(screen.queryByTestId('object-capture-listed-size')).toBeNull();
+    } finally { mockProducts.data.pages[0]!.items = original; }
   });
 });
 

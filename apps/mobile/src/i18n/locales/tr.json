@@ -2731,6 +2731,8 @@
       "keepOpen": "Bu işlem birkaç dakika sürebilir. Model hazır olana kadar uygulamayı açık tut.",
       "progress": "%{{percent}}",
       "fileSize": "Model boyutu: {{mb}} MB",
+      "listedSize": "İlandaki ölçü: {{width}} × {{depth}} × {{height}} cm (genişlik × derinlik × yükseklik)",
+      "listedSizeCheck": "Ürünün ölçüsü bu değilse taramadan önce web panelinde düzelt; model ilandaki ölçüden çok farklıysa tarama reddedilebilir.",
       "preview": "Gerçek ölçekte önizle",
       "upload": "İncelemeye yükle",
       "uploadErrors": {

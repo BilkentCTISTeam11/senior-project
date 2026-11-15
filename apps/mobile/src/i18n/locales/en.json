@@ -2739,6 +2739,8 @@
       "keepOpen": "This can take a few minutes. Keep the app open until the model is ready.",
       "progress": "{{percent}}%",
       "fileSize": "Model size: {{mb}} MB",
+      "listedSize": "Listed size: {{width}} × {{depth}} × {{height}} cm (width × depth × height)",
+      "listedSizeCheck": "If this is not the product's size, correct it in the web panel before you scan; a scan whose model is far from the listed size may be rejected.",
       "preview": "Preview at true scale",
       "upload": "Upload for review",
       "uploadErrors": {

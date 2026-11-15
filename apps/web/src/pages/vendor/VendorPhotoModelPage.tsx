@@ -7,7 +7,7 @@ import { isApiError } from '../../api/client';
 import { useMe } from '../../auth/auth.api';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
-import { consentTextUnreleased, PHOTO_CONSENT_MIN_VERSION, photoConsentState, photoConsentText, useGrantPhotoConsent } from '../../vendor/photoConsent';
+import { consentTextUnreleased, PHOTO_CONSENT_MIN_VERSION, photoConsentAgain, photoConsentState, photoConsentText, useGrantPhotoConsent } from '../../vendor/photoConsent';
 import {
   type PhotoModelRound, photoModelClosed, photoModelKey, photoSetKey, refreshConsentOn, storedPhotoPath, useCancelPhotoModel, usePhotoModel, usePhotoSet, useRefusedPhotoConsents, useSendSizeAnswer, useStartPhotoModel,
 } from '../../vendor/photoModel.api';
@@ -227,7 +227,7 @@ export function VendorPhotoModelPage() {
           key={consentText?.sha256 ?? 'no-text'}
           state={consent}
           consent={consentText}
-          again={refused.length > 0}
+          again={photoConsentAgain(me.data, refused)}
           busy={grant.isPending}
           error={
             notRenewed

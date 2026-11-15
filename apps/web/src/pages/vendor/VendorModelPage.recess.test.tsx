@@ -21,6 +21,7 @@ vi.mock('../../vendor/products.api', () => ({
   useVendorAssets: () => ({ data: { budget: { maxTriangles: 50000, maxFileBytes: 5e6, maxTexturePx: 2048 }, assets: mocks.assets }, isPending: false, isError: false }),
   useUploadAsset: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useMakeAssetCurrent: () => ({ mutate: vi.fn(), isPending: false, isError: mocks.makeCurrentError !== null, error: mocks.makeCurrentError }),
+  useRecheckAssetSize: () => ({ mutate: vi.fn(), isPending: false, isError: false, error: null }),
 }));
 vi.mock('../../vendor/model.api', () => ({
   useSetAssetRecess: () => ({ mutate: mocks.save, isPending: mocks.pending, isError: mocks.saveError !== null, error: mocks.saveError, isSuccess: false }),

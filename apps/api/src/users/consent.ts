@@ -164,6 +164,35 @@ export function consentRowsMatching<T extends ConsentRowText>(rows: readonly T[]
   return rows.filter((row) => grantable.some((text) => row.textVersion === text.version && row.locale === text.locale && row.textSha256 === text.sha256));
 }
 
+/**
+ * Where a person's OBJECT_CAPTURE grant stands for one purpose (scan frames, product photos):
+ * - `CURRENT`: an active row with the text's hash is a grant of a text that can be granted here now, at the purpose's version
+ *   or later (version, locale and sha256 all equal: `consentRowsMatching`). `version` is the newest such row's.
+ * - `OUTDATED`: there are active rows with a hash, and none of them counts (an older version, another wording of the same
+ *   version, or a locale whose text is not grantable here). The person is asked to grant again.
+ * - `NONE`: no active row with a hash. A row without the hash was written by an upload before 08a from a bare number: it
+ *   never went through a grant and does not count.
+ *
+ * The one implementation of that decision: `CaptureEvidenceService.objectCaptureConsentVersion` (every use of the consent)
+ * throws on anything but CURRENT, and `GET /users/me` reports it per purpose (`objectCaptureConsent.scanFrames`, `.productPhotos`).
+ */
+export type ObjectCaptureConsentStanding = 'CURRENT' | 'OUTDATED' | 'NONE';
+export function objectCaptureConsentStanding(
+  rows: readonly (ConsentRowText & { type?: string; withdrawnAt: Date | null })[],
+  policy: ConsentPolicy,
+  texts: ConsentTexts,
+  purpose: ObjectCapturePurpose,
+  production: boolean,
+): { state: ObjectCaptureConsentStanding; version: number | null } {
+  const granted = rows.filter((row) => (row.type === undefined || row.type === OBJECT_CAPTURE_CONSENT) && row.withdrawnAt === null && row.textSha256 !== null);
+  if (granted.length === 0) return { state: 'NONE', version: null };
+  const required = objectCaptureRequiredVersion(policy, purpose);
+  const grantable = grantableConsentTexts(texts, OBJECT_CAPTURE_CONSENT, required, policy.latest.OBJECT_CAPTURE, production);
+  const current = consentRowsMatching(granted.filter((row) => isConsentRowCurrent('OBJECT_CAPTURE', row, required)), grantable);
+  if (current.length === 0) return { state: 'OUTDATED', version: null };
+  return { state: 'CURRENT', version: Math.max(...current.map((row) => row.textVersion!)) };
+}
+
 /** The types a consent depends on, root first, then the type itself (DETECTOR -> OBJECT_PHOTOS -> OBJECT_PHOTOS_GEN). */
 export function consentChain(type: DetectorConsentType): DetectorConsentType[] {
   const chain: DetectorConsentType[] = [type];

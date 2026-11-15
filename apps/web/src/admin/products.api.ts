@@ -158,6 +158,10 @@ export interface AssetDetail extends Omit<AssetRow, 'product'> {
    * link in `previews` is signed anew on every response; it is parsed where it is shown (`components/capture/repairPanes`).
    */
   repairReview?: unknown;
+  /** OC-07 07e: what the phone said it shot (root vendor scans; null = unknown). Parsed where shown (`components/capture/closedSide`). */
+  captureFacts?: unknown;
+  /** AI-08: the root scan this repaired version was made from; null for a root. */
+  repairSourceAssetId?: string | null;
   recessDepth: number | null;
   recessShape: string | null;
   /**

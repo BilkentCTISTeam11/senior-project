@@ -1080,6 +1080,7 @@
         "asset_approve": "3D model approved",
         "asset_reject": "3D model rejected",
         "asset_recess_update": "Recess depth updated",
+        "asset_size_recheck": "3D model sent to be checked again against the new size",
         "model_request_in_progress": "Model request started",
         "model_request_rejected": "Model request rejected",
         "model_request_deliver": "Model uploaded",
@@ -1683,6 +1684,19 @@
       "renders": {
         "title": "Renders",
         "none": "No renders for this version."
+      },
+      "closedSide": {
+        "basis": {
+          "PHONE_NO_SCAN_PASS": "The phone reported no completed scan pass.",
+          "FILE_SIGNALS": "The file shows a closed, coarse, plain side."
+        },
+        "side": "In the renders it is called {{side}}."
+      },
+      "captureFacts": {
+        "known": "Capture facts · pass completed: {{completed}} · shots: {{shots}} · passes begun: {{passes}}",
+        "unknown": "Capture facts · pass completed: unknown",
+        "yes": "yes",
+        "no": "no"
       },
       "ai": {
         "title": "AI note",
@@ -6464,6 +6478,14 @@
     }
   },
   "vendorModel": {
+    "recheck": {
+      "size": "The listed size is now {{size}} m. You can have the scan checked against it without scanning again.",
+      "button": "Check against the new size",
+      "errors": {
+        "ASSET_RECHECK_BUSY": "A newer version of this product is being processed or is in review. Try again once that version is done.",
+        "ASSET_RECHECK_FILE_GONE": "The file of this version is gone. Upload the model again."
+      }
+    },
     "scanWithPhone": "Scan in 3D with this phone",
     "title": "3D model lifecycle",
     "subtitle": "Follow every state of the model from upload to publishing approval.",

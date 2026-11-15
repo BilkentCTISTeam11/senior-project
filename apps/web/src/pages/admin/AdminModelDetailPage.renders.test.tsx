@@ -122,7 +122,8 @@ it('a root with only a before manifest: one pane, "Renders of the scan"', async 
 it('no manifest, or no repairReview at all: "No renders for this version", never an empty box', async () => {
   for (const asset of [response(1, null), response(1, []), response(1, null, { repairReview: null })]) {
     await render(asset);
-    expect(section().textContent).toBe('No renders for this version.');
+    // OC-07 07e: a root vendor scan also states what the phone said it shot (here nothing: unknown).
+    expect(section().textContent).toBe('Capture facts · pass completed: unknownNo renders for this version.');
     expect(images()).toHaveLength(0);
   }
 });
