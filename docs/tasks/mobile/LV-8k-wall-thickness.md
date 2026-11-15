@@ -154,3 +154,15 @@ minimum.
 short wall at a reflex corner with 0.6 m (uniform fallback), clockwise outline index mapping, thickness kept by id
 across a PATCH without a polygon and across a rename, sharing copy, 0.10 → absent, memo stability of the array, a
 deep niche near a reflex corner on a short wall.
+
+## 10. RoomPlan's answer (2026-11-15)
+
+RoomPlan agrees with 8k-1 as written and with the 8k-2 rule (typed thickness only on walls with no neighbour; a shared
+wall shows its derived body thickness read-only). Nothing of theirs is in flight on sharedWalls / homeShell caps /
+placementAlign. For 8k-2:
+1. Homes already carry one `outer_wall_thickness` per home (P3-8c-1, PATCH /homes/:id, 0.05–1.0 m), used by the plan
+   export for the outer-face estimate. A per-wall typed thickness wins over it for that wall.
+2. On `feature/p3-4-6q` (not on main) nested rooms can be merged (P3-4d): the larger room's walls and ids are kept,
+   the smaller room's walls go with it, so a typed thickness on the removed room is lost by design.
+3. `thickness` on `walls[]` must follow the same remap paths as wall ids and `surfaceColors.walls` on a floor-polygon
+   edit (8k-1 keeps it by id in `reconcileWallIds`).
