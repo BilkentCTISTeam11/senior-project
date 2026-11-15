@@ -1,13 +1,13 @@
 import {
   ROOM_MATCH_ERROR_CODES,
-  ROOM_MATCH_JOB_OPTIONS,
   ROOM_MATCH_STUCK_AFTER_MS,
   MATCHER_VERSION,
   roomMatchJobId,
   type RoomMatchJob,
 } from '@keyif/jobs';
 import type { Queue } from 'bullmq';
-import { failRun, reopenRun, roomsNeedingRerun, stuckRuns, type MatchDb, type RunRow } from './db.js';
+import { failRun, reopenRun, roomsNeedingRerun, roomsWithoutRun, stuckRuns, type MatchDb } from './db.js';
+import { queueRunJob } from './queue.js';
 import { openRunForCurrentRoom } from './run.js';
 
 /** A run is opened again this many times before it ends FAILED / STUCK. */
@@ -37,19 +37,10 @@ export async function sweepStuckRuns(db: MatchDb, queue: SweepQueue, opts: { ver
       continue;
     }
     if (!(await reopenRun(db, run.id))) continue;
-    await requeue(queue, run, jobId, existing);
+    await queueRunJob(queue, run);
     queued++;
   }
   return queued;
-}
-
-async function requeue(queue: SweepQueue, run: RunRow, jobId: string, existing: Awaited<ReturnType<SweepQueue['getJob']>>, extra: { priority?: number } = {}): Promise<void> {
-  if (existing) {
-    // A failed job keeps its attempts: reset them, or it gets one more try only. A completed one is removed so the same id can be added.
-    if ((await existing.getState()) === 'failed') { await existing.retry('failed', { resetAttemptsMade: true }); return; }
-    await existing.remove();
-  }
-  await queue.add('match-room', { type: 'match-room', roomId: run.room_id, pass: run.pass, runId: run.id }, { ...ROOM_MATCH_JOB_OPTIONS, ...extra, jobId });
 }
 
 /** At most this many (room, pass) pairs are opened per sweep tick, so a version bump over thousands of rooms is spread out and never floods the queue. */
@@ -77,14 +68,33 @@ export async function rerunAfterVersionBump(db: MatchDb, queue: SweepQueue, opts
     try {
       const run = await openRunForCurrentRoom(db, { roomId: pair.room_id, pass: pair.pass }, version);
       if (!run || run.status !== 'QUEUED') continue;
-      const jobId = roomMatchJobId({ roomId: run.room_id, pass: run.pass, docHash: run.doc_hash, cropHash: run.crop_hash, version: run.matcher_version });
-      const existing = await queue.getJob(jobId);
-      const state = existing ? await existing.getState() : undefined;
-      if (existing && state !== 'failed' && state !== 'completed') continue;
-      await requeue(queue, run, jobId, existing, { priority: RERUN_PRIORITY });
-      queued++;
+      if (await queueRunJob(queue, run, { priority: RERUN_PRIORITY })) queued++;
     } catch {
       continue;
+    }
+  }
+  return queued;
+}
+
+/**
+ * S5 (audit 2026-11-15): a room saved BEFORE the flag, the account's ROOM_DETECTOR or the matcher was on has no run and, until its next Save, never got one. Each tick
+ * opens the SIZE run of this version for the current document of up to `limit` such rooms (CAPTURE rooms of accounts the matcher may work on: `matcher_room_allowed`),
+ * under the same back-pressure and priority as the version-bump re-run. Returns how many runs were queued. The PHOTO pass is not backfilled: it needs crops, and those
+ * arrive with their own manifest.
+ */
+export async function backfillRoomsWithoutRun(db: MatchDb, queue: SweepQueue, opts: { version?: string; limit?: number } = {}): Promise<number> {
+  const version = opts.version ?? MATCHER_VERSION;
+  const counts = await queue.getJobCounts('wait', 'prioritized');
+  if ((counts.wait ?? 0) + (counts.prioritized ?? 0) > RERUN_MAX_WAITING) return 0;
+  const rooms = await roomsWithoutRun(db, version, opts.limit ?? RERUN_PER_TICK);
+  let queued = 0;
+  for (const r of rooms) {
+    try {
+      const run = await openRunForCurrentRoom(db, { roomId: r.room_id, pass: 'SIZE' }, version);
+      if (!run || run.status !== 'QUEUED') continue;
+      if (await queueRunJob(queue, run, { priority: RERUN_PRIORITY })) queued++;
+    } catch {
+      continue; // one poisoned room must not stop the tick; its QUEUED row, if any, is recovered by the stuck sweep
     }
   }
   return queued;

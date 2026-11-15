@@ -38,7 +38,8 @@ export class RoomMatchService {
     if (!room) throw notFound('Room');
     const runs = await this.prisma.roomMatchRun.findMany({
       where: { roomId, userId, status: { not: 'SUPERSEDED' } },
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      // On a created_at tie (a SIZE and a PHOTO run made in the same millisecond) the PHOTO run wins: 'PHOTO' sorts before 'SIZE' ascending, and `id` alone is random.
+      orderBy: [{ createdAt: 'desc' }, { pass: 'asc' }, { id: 'desc' }],
       take: 20,
     });
     // The newest run that holds a proposal for the room as it is now wins (a newer PHOTO run that failed must not hide a usable SIZE

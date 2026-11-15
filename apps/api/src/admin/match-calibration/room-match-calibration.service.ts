@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, PayloadTooLargeException, UnprocessableEntityException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, type OnApplicationBootstrap, PayloadTooLargeException, UnprocessableEntityException } from '@nestjs/common';
 import { familyOf, MATCHER_VERSION, parseApprovedThresholds, ROOM_MATCH_PROPOSAL_STATUSES, roomMatchCropSetHash } from '@keyif/jobs';
 import { Prisma } from '../../generated/prisma/client';
 import { AuditService } from '../../audit/audit.service';
@@ -85,7 +85,7 @@ function embedderOf(params: unknown): string | null {
  * Nothing here writes a room, a design or a run; it writes labels and threshold records.
  */
 @Injectable()
-export class RoomMatchCalibrationService {
+export class RoomMatchCalibrationService implements OnApplicationBootstrap {
   private readonly log = new Logger(RoomMatchCalibrationService.name);
   private warnedInvalid = false;
 
@@ -116,6 +116,34 @@ export class RoomMatchCalibrationService {
     if (!s.enabled || !s.adminIds.includes(adminId.toLowerCase())) throw disabled();
   }
 
+  /**
+   * Audit 2026-11-15 (LOW): an approved live table lists the source accounts it was approved for (`sourceUserIds`), and the worker, which cannot read the allowlist, trusts that
+   * list. When the allowlist (ROOM_MATCH_CALIBRATION_USER_IDS) no longer names one of them the approval no longer describes the owner's decision: the table is revoked
+   * (SUPERSEDED, like the kill switch) and the owner approves again for the accounts he lists now. Run at start (the allowlist is environment: it changes with a restart) and on
+   * every read of the configs. Never throws.
+   */
+  async revokeStaleApproved(): Promise<number> {
+    try {
+      const allowed = new Set(this.settings().userIds);
+      const rows = await this.prisma.roomMatchThresholdConfig.findMany({ where: { status: 'APPROVED' }, select: { id: true, params: true } });
+      let revoked = 0;
+      for (const row of rows) {
+        const live = parseApprovedThresholds(row.params);
+        if (!live || live.sourceUserIds.every((u) => allowed.has(u.toLowerCase()))) continue;
+        const done = await this.prisma.roomMatchThresholdConfig.updateMany({ where: { id: row.id, status: 'APPROVED' }, data: { status: 'SUPERSEDED', decidedAt: new Date() } });
+        if (done.count) { revoked++; this.log.warn({ event: 'match_calibration.approved_table_revoked', reason: 'allowlist_changed' }); }
+      }
+      return revoked;
+    } catch (error) {
+      this.log.warn({ event: 'match_calibration.revoke_stale_failed', err: (error as Error).name });
+      return 0;
+    }
+  }
+
+  async onApplicationBootstrap(): Promise<void> {
+    await this.revokeStaleApproved();
+  }
+
   /** The owner's source accounts that are still active customers with ROOM_DETECTOR (live, every call). */
   private async sources(): Promise<string[]> {
     const out: string[] = [];
@@ -130,7 +158,8 @@ export class RoomMatchCalibrationService {
     const rooms: RoomInfo[] = await this.prisma.room.findMany({
       where: { userId: { in: sources }, deletedAt: null, isTemplate: false, ...(roomId ? { id: roomId } : {}) },
       select: { id: true, name: true, userId: true, document: true },
-      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      // Newest first (audit 2026-11-15): with more rooms than MAX_ROOMS the oldest fall off, not the scans the owner just made.
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: MAX_ROOMS,
     }) as RoomInfo[];
     if (!rooms.length) return [];
@@ -367,6 +396,7 @@ export class RoomMatchCalibrationService {
   }
 
   async configs() {
+    await this.revokeStaleApproved();
     const rows = await this.prisma.roomMatchThresholdConfig.findMany({ orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 20 });
     return rows.map((r) => this.configView(r));
   }

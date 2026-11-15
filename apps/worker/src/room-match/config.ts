@@ -18,6 +18,11 @@ export const matcherEnvSchema = z.object({
   LOG_LEVEL: z.string().default('info'),
   /** Off by default: the process then idles and consumes nothing. */
   ROOM_MATCH_ENABLED: bool.default(false),
+  /**
+   * Owner decision 2026-11-15: an entry whose size is exact and unambiguous gets tier AUTO without a calibrated PHOTO table (core/size-auto.ts). Off by default;
+   * runs already made keep the tiers they were made with (the run identity does not include this flag), so a new Save or a MATCHER_VERSION bump produces the new tiers.
+   */
+  ROOM_MATCH_SIZE_AUTO: bool.default(false),
   /** The matcher's own database role (infra/matcher-db-role.sql): SELECT on rooms, crops and catalogue, INSERT/UPDATE on room_match_runs. */
   /** Required while the matcher is on (checked in `matcherEnvProblems`): an idle matcher needs no database. */
   DATABASE_URL: optional,

@@ -12,6 +12,28 @@ describe('boundsAgree (the reference gate: product size vs the validated GLB bou
   });
 });
 
+describe('S6: a product whose declared size disagrees with its GLB bounds', () => {
+  const load = async (product: Record<string, unknown>) => {
+    const db = { query: vi.fn(async (sql: string) => ({ rows: sql.includes('FROM products p') ? [{ id: 'p', anchor: 'FLOOR', slug: 'kanepe', updated_at: new Date(1), family_id: null, ...product }] : [], rowCount: 0 })) };
+    return makeCatalogueReader(db as never, { model: 'm', revision: 'r' }).load(() => new Set(['kanepe']));
+  };
+  it('is scored with the GLB bounds, counted, and never silently dropped (a 1.9 m GLB sofa declared 2.28 m)', async () => {
+    const data = await load({ width: 2.28, height: 0.85, depth: 0.95, bounds_width: 1.9, bounds_height: 0.85, bounds_depth: 0.95 });
+    expect(data.products).toEqual([{ productId: 'p', slug: 'kanepe', familyId: null, dims: [1.9, 0.85, 0.95], anchor: 'FLOOR', boundsOk: true, dimsFromGlb: true }]);
+    expect(data.boundsMismatch).toBe(1);
+  });
+  it('keeps the declared size when it agrees within 5 % or when the asset has no measured bounds; a broken declared size is replaced by the GLB bounds', async () => {
+    const agree = await load({ width: 1.95, height: 0.85, depth: 0.95, bounds_width: 1.9, bounds_height: 0.85, bounds_depth: 0.95 });
+    expect(agree.products[0]).toMatchObject({ dims: [1.95, 0.85, 0.95], boundsOk: true });
+    expect(agree.products[0]!.dimsFromGlb).toBeUndefined();
+    const unmeasured = await load({ width: 2.28, height: 0.85, depth: 0.95, bounds_width: null, bounds_height: null, bounds_depth: null });
+    expect(unmeasured.products[0]).toMatchObject({ dims: [2.28, 0.85, 0.95], boundsOk: true });
+    expect(unmeasured.boundsMismatch).toBe(0);
+    const broken = await load({ width: 0, height: 0.85, depth: 0.95, bounds_width: 1.9, bounds_height: 0.85, bounds_depth: 0.95 });
+    expect(broken.products[0]).toMatchObject({ dims: [1.9, 0.85, 0.95], dimsFromGlb: true });
+  });
+});
+
 describe('catalogue reader', () => {
   it('asks for the slugs the room needs, parameterised, and maps rows to products with the bounds gate', async () => {
     const rows: Record<string, unknown[]> = {
@@ -29,8 +51,10 @@ describe('catalogue reader', () => {
     const data = await reader.load((children) => new Set(['sandalye', ...(children.get('koltuk') ?? [])]));
     expect(data.products).toEqual([
       { productId: 'p1', slug: 'sandalye', familyId: 'f', dims: [0.5, 0.9, 0.5], anchor: 'FLOOR', boundsOk: true },
-      { productId: 'p2', slug: 'sandalye', familyId: null, dims: [1, 1, 1], anchor: 'FLOOR', boundsOk: false },
+      // S6 (audit 2026-11-15): the declared 1 m disagrees with the validated GLB's 2 m width: not dropped, scored with the GLB bounds
+      { productId: 'p2', slug: 'sandalye', familyId: null, dims: [2, 1, 1], anchor: 'FLOOR', boundsOk: true, dimsFromGlb: true },
     ]);
+    expect(data.boundsMismatch).toBe(1);
     expect(data.colours).toEqual(new Map([['p1', [50, 1, 2]]]));
     expect(data.version).toBe('2000.2.7');
     const productCall = db.query.mock.calls.find(([sql]) => String(sql).includes('FROM products p'))!;

@@ -125,7 +125,9 @@ export interface RoomMatchJob {
  * Bump on every change of the algorithm, its weights or thresholds: it is part of the run identity, so all rooms re-run. A value with
  * characters outside `[A-Za-z0-9._-]` would break the BullMQ job id (custom ids must not contain `:`).
  */
-export const MATCHER_VERSION = 'p1b.0';
+export const MATCHER_VERSION = 'p1b.1';
+// p1b.1 (audit 2026-11-15): a product whose declared size disagrees with its validated GLB's measured bounds by more than 5 % is no longer dropped, it is scored with
+// the GLB bounds (S6); the family used for AUTO is read from the normalised capture key. Entries gain the optional `autoBasis` (ROOM_MATCH_SIZE_AUTO, off by default).
 
 /**
  * The embedding space the matcher of this version reads and writes: SigLIP 2 base (Apache-2.0), 768-d, at this exact revision of the weights
@@ -184,6 +186,8 @@ export const ROOM_MATCH_ERROR_CODES = {
   STUCK: 'STUCK',
   /** The proposal would exceed the 256 KB cap of the run record. */
   PROPOSAL_TOO_LARGE: 'PROPOSAL_TOO_LARGE',
+  /** The per-job deadline of the matcher stopped the run (deterministic: retrying the same input would stop it again; not in ROOM_MATCH_RETRYABLE_CODES). */
+  DEADLINE: 'DEADLINE',
 } as const;
 export type RoomMatchErrorCode = typeof ROOM_MATCH_ERROR_CODES[keyof typeof ROOM_MATCH_ERROR_CODES];
 

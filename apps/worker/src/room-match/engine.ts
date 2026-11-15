@@ -7,6 +7,7 @@ import { candidateRows, laneSlugs, surfaceProposals } from './core/surface.js';
 import { compatFor, curtainOverDoor, kitchenCandidates, nestedInRoomPlanBox, objectsFromRoom, plausibilityRules, R1_DECIDE_MARGIN, R1_WEIGHTS, type MatchObject } from './core/objects.js';
 import { APPROX_MIN_SIZE, buildPlan, DEFAULT_THRESHOLD, SIZE_ONLY_EXTRA } from './core/plan.js';
 import { TAU } from './core/group.js';
+import { SIZE_AUTO_PARAMS } from './core/size-auto.js';
 import { APP_RANGE, appearanceSims, AXIS_W, FIT_TOL, type Gallery, WEIGHTS_NO_PHOTO, WEIGHTS_PHOTO, type AppSims } from './core/score.js';
 import type { CropRow } from './db.js';
 import { objectVectors, type PhotoStats } from './photo.js';
@@ -52,6 +53,11 @@ export interface MatchInput {
   room: RoomDocument;
   /** P1d-2: the owner's approved thresholds for this version and embedder, resolved by the plumbing (`resolveThresholds`). Absent: no AUTO tier. */
   auto?: { configId: string; thresholds: ApprovedThresholds };
+  /**
+   * ROOM_MATCH_SIZE_AUTO (owner decision 2026-11-15): entries of the size basis that pass the size rule (core/size-auto.ts) get tier AUTO with `autoBasis: 'size'`.
+   * The plumbing passes it only for a run whose account passed the gate (ROOM_DETECTOR) at the start of the job. Absent: exactly the proposal of before.
+   */
+  sizeAuto?: boolean;
   /** The capture's detection summary, read separately from the room (see `getDetectionSummary`). */
   detection?: DetectionInput;
   /** Crop metadata rows of the room (empty for a SIZE run). Bytes come from `ctx.crops`. */
@@ -73,7 +79,7 @@ export interface MatchContext {
 
 export type MatchResult =
   | { kind: 'proposal'; proposal: unknown; counts: Record<string, number>; params: Record<string, unknown>; catalogueVersion?: string; partial?: boolean }
-  | { kind: 'failed'; errorCode: Extract<RoomMatchErrorCode, 'NOT_IMPLEMENTED' | 'INVALID_INPUT'> };
+  | { kind: 'failed'; errorCode: Extract<RoomMatchErrorCode, 'NOT_IMPLEMENTED' | 'INVALID_INPUT' | 'DEADLINE'> };
 
 export type RunMatch = (input: MatchInput, ctx: MatchContext) => Promise<MatchResult>;
 
@@ -216,6 +222,7 @@ export const runMatch: RunMatch = async (input, ctx) => {
   const proposal = buildProposal({
     roomId: input.run.roomId, docHash: input.run.docHash, pass: input.run.pass, objects: matchObjects, captured, plan, conflicts, kitchen, demoted, templates: catalogue.proxyTemplates,
     ...(input.auto ? { auto: { thresholds: input.auto.thresholds, userId: input.run.userId, matcherVersion: input.run.matcherVersion } } : {}),
+    ...(input.sizeAuto ? { sizeAuto: true } : {}),
   });
   // P2: doors and windows (finish suggestion, products within 5 cm, glass question). The room is only read.
   let openingStats = { openings: 0, openingsWithCandidates: 0, openingsFinish: 0, openingsSkipped: 0 };
@@ -254,10 +261,10 @@ export const runMatch: RunMatch = async (input, ctx) => {
   const counts = proposalCounts(proposal, {
     ...openingStats, ...surfaceStats,
     objects: all.length, objectsCapped: capped, groups: plan.length, products: catalogue.products.length,
-    photoObjects: photo?.objectsWithVectors ?? 0, photoCrops: photo?.cropsEmbedded ?? 0, photoCropsFailed: photo?.cropsFailed ?? 0, conflicts: conflicts.length, r1Decided: conflicts.filter((c) => c.rule === 'R1' && c.decision === 'decided').length, demoted: demoted.length, productsWithColour: catalogue.colours.size,
+    productsBoundsMismatch: catalogue.boundsMismatch, photoObjects: photo?.objectsWithVectors ?? 0, photoCrops: photo?.cropsEmbedded ?? 0, photoCropsFailed: photo?.cropsFailed ?? 0, conflicts: conflicts.length, r1Decided: conflicts.filter((c) => c.rule === 'R1' && c.decision === 'decided').length, demoted: demoted.length, productsWithColour: catalogue.colours.size,
   });
   const result: MatchResult = {
-    kind: 'proposal', proposal, counts, params: { ...MATCH_PARAMS, ...(input.auto ? { tAuto: input.auto.thresholds.tAuto, autoConfigId: input.auto.configId } : {}), partialReasons }, catalogueVersion: catalogue.version, ...(partialReasons.length ? { partial: true } : {}),
+    kind: 'proposal', proposal, counts, params: { ...MATCH_PARAMS, ...(input.auto ? { tAuto: input.auto.thresholds.tAuto, autoConfigId: input.auto.configId } : {}), ...(input.sizeAuto ? { sizeAuto: SIZE_AUTO_PARAMS } : {}), partialReasons }, catalogueVersion: catalogue.version, ...(partialReasons.length ? { partial: true } : {}),
   };
   return result;
 };

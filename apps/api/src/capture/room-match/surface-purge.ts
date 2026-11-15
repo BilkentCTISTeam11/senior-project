@@ -57,3 +57,14 @@ export async function purgeDetectionSummaries(tx: Prisma.TransactionClient, user
   else await tx.$executeRaw`UPDATE rooms SET detection_summary = NULL WHERE user_id = ${userId} AND detection_summary IS NOT NULL`;
   await purgeSurfaceData(tx, userId, roomId);
 }
+
+/**
+ * Audit 2026-11-15 (LOW): `dropRoomRuns` is best effort (it never fails a room delete), so a failure left the runs and review state of a deleted room behind. The retention
+ * sweep deletes them: run rows and design-state rows of every room that is soft-deleted (the foreign-key cascade only fires on a hard delete). Idempotent; READY proposals of a
+ * deleted room are never shown, so there is nothing to keep.
+ */
+export async function sweepDeletedRoomMatchData(db: Prisma.TransactionClient): Promise<{ runs: number; states: number }> {
+  const states = await db.$executeRaw`DELETE FROM room_match_design_state s WHERE EXISTS (SELECT 1 FROM rooms r WHERE r.id = s.room_id AND r.deleted_at IS NOT NULL)`;
+  const runs = await db.$executeRaw`DELETE FROM room_match_runs m WHERE EXISTS (SELECT 1 FROM rooms r WHERE r.id = m.room_id AND r.deleted_at IS NOT NULL)`;
+  return { runs, states };
+}

@@ -3,7 +3,7 @@ import { Prisma, UserFeature } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { PrivateStorageService } from '../storage/private-storage.service';
 import { RoomMatchEnqueuer } from './room-match/room-match-enqueuer';
-import { sweepSurfaceData } from './room-match/surface-purge';
+import { sweepDeletedRoomMatchData, sweepSurfaceData } from './room-match/surface-purge';
 import { DetectorAccountGate } from './detector-account-gate';
 import { addGeneratedPurge, GeneratedModelsPurge, type GeneratedPurgeResult, noGeneratedPurge, redact, withdrawnCapture, withdrawnConsent } from './generated-models-purge';
 import { type ObjectCropListResponse, type ObjectCropManifestDto, type ObjectCropStoredResponse } from './dto/object-crops.dto';
@@ -369,6 +369,8 @@ export class ObjectCropsService implements OnApplicationBootstrap, OnApplication
         const crops = await this.sweep(now, tx);
         // M9-4 P3 (review S1/N4): the detection summaries and their copies in the match proposals of deleted rooms and accounts, and of accounts without ROOM_DETECTOR.
         await sweepSurfaceData(tx);
+        // Audit 2026-11-15: runs and review state of soft-deleted rooms (a best-effort `dropRoomRuns` that failed leaves them).
+        await sweepDeletedRoomMatchData(tx);
         // M9-3W: the D11 pass (generated models). It uses its own connections; the lock is held until this returns.
         const generated = this.generated ? addGeneratedPurge(noGeneratedPurge(), await this.generated.sweepGenerated(now)) : undefined;
         return generated ? { ...crops, generated } : crops;

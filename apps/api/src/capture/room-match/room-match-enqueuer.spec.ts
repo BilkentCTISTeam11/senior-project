@@ -200,6 +200,9 @@ describe('RoomMatchEnqueuer (M9-4 §3.2)', () => {
     expect(sqls[0]).toContain("entries = '{}'");
     expect(sqls[1]).toContain("pass = 'PHOTO'");
     expect(sqls[1]).toContain('NOT EXISTS');
+    // audit S3: only MATCH crops count as "the photos are still there" (a GEN photo is another consent's), in both statements
+    expect(sqls[0]).toContain("c.kind = 'MATCH'");
+    expect(sqls[1]).toContain("c.kind = 'MATCH'");
   });
   it('keeps the hash of the document from Postgres (md5(document::text)), never a client-side digest', async () => {
     await h.enqueuer.onRoomSaved(ROOM);

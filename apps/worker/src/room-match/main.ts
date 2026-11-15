@@ -8,9 +8,9 @@ import { loadMatcherConfig } from './config.js';
 import { makeCatalogueReader } from './catalogue.js';
 import { createCropReader } from './crop-reader.js';
 import { runMatch } from './engine.js';
-import { databaseRoleProblem, detectionSummaryGrantMissing, openingSpecGrantMissing, thresholdConfigGrantMissing } from './role-check.js';
+import { databaseRoleProblem, detectionSummaryGrantMissing, gateFunctionsMissing, openingSpecGrantMissing, thresholdConfigGrantMissing } from './role-check.js';
 import { markExhausted, processMatchJob } from './run.js';
-import { rerunAfterVersionBump, sweepStuckRuns } from './sweep.js';
+import { backfillRoomsWithoutRun, rerunAfterVersionBump, sweepStuckRuns } from './sweep.js';
 import type { ImageEmbedder } from './vectors.js';
 
 /**
@@ -42,6 +42,7 @@ if (!config.ROOM_MATCH_ENABLED) {
     process.exit(1);
   }
   if (await openingSpecGrantMissing(pool)) log.warn('matcher role cannot read product_opening_specs: runs carry no door/window proposals until infra/matcher-db-role.sql is re-applied');
+  if (await gateFunctionsMissing(pool)) log.error({ gateFunctionsMissing: true }, 'matcher role cannot call matcher_room_allowed / matcher_photo_allowed: no run can be opened or worked on until the API migration 20261114170000 is applied and infra/matcher-db-role.sql is re-applied');
   if (await detectionSummaryGrantMissing(pool)) log.warn({ detectionSummaryGrantMissing: true }, 'matcher role cannot read rooms.detection_summary: runs end PARTIAL without table and shelf proposals until the API migration is applied and infra/matcher-db-role.sql is re-applied');
   if (await thresholdConfigGrantMissing(pool)) log.warn({ thresholdConfigGrantMissing: true }, 'matcher role cannot read room_match_threshold_configs: runs carry no AUTO tier until the API migration 20261114150000 is applied and infra/matcher-db-role.sql is re-applied');
   const connection = new Redis(config.REDIS_URL, { maxRetriesPerRequest: null });
@@ -66,11 +67,11 @@ if (!config.ROOM_MATCH_ENABLED) {
   const worker = new Worker<RoomMatchJob>(
     ROOM_MATCH_QUEUE,
     (job) => // The per-job deadline sits inside the 2 min lock: an aborted run throws and is retried instead of holding the lock.
-    processMatchJob(job.data, { db: pool, runMatch, ctx: { crops, catalogue, embedder, signal: AbortSignal.timeout(RUN_DEADLINE_MS) }, log }),
+    processMatchJob(job.data, { db: pool, runMatch, ctx: { crops, catalogue, embedder, signal: AbortSignal.timeout(RUN_DEADLINE_MS) }, log, queue, sizeAuto: config.ROOM_MATCH_SIZE_AUTO }),
     // A long CPU-bound pass must yield to the event loop (P1b), or the 2 min lock expires and BullMQ runs the job again.
     { connection, concurrency: 1, lockDuration: 120_000 },
   );
-  worker.on('ready', () => log.info({ queue: ROOM_MATCH_QUEUE, version: MATCHER_VERSION, crops: !!crops, embedder: !!embedder }, 'matcher ready'));
+  worker.on('ready', () => log.info({ queue: ROOM_MATCH_QUEUE, version: MATCHER_VERSION, crops: !!crops, embedder: !!embedder, sizeAuto: config.ROOM_MATCH_SIZE_AUTO }, 'matcher ready'));
   worker.on('error', () => log.error('matcher queue connection failure'));
   worker.on('completed', (job, outcome) => log.info({ jobId: job.id, outcome }, 'match job done'));
   worker.on('failed', (job, err) => {
@@ -87,6 +88,7 @@ if (!config.ROOM_MATCH_ENABLED) {
     const pending = Promise.allSettled([
       sweepStuckRuns(pool, queue).then((n) => { if (n) log.info({ requeued: n }, 'stuck match runs queued again'); }),
       rerunAfterVersionBump(pool, queue).then((n) => { if (n) log.info({ queued: n, version: MATCHER_VERSION }, 'match runs queued for rooms of an older matcher version'); }),
+      backfillRoomsWithoutRun(pool, queue).then((n) => { if (n) log.info({ queued: n, version: MATCHER_VERSION }, 'match runs queued for rooms that had none'); }),
     ])
       .then((results) => { if (results.some((r) => r.status === 'rejected')) log.error('match sweep failed; will retry next interval'); })
       .finally(() => { sweeping = undefined; });

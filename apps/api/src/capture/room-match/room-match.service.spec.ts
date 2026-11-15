@@ -37,7 +37,7 @@ describe('RoomMatchService.latest', () => {
   it('reads the latest run that is not superseded, scoped to the owner', async () => {
     const { service, prisma } = build();
     await service.latest(USER, ROOM);
-    expect(prisma.roomMatchRun.findMany).toHaveBeenCalledWith({ where: { roomId: ROOM, userId: USER, status: { not: 'SUPERSEDED' } }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 20 });
+    expect(prisma.roomMatchRun.findMany).toHaveBeenCalledWith({ where: { roomId: ROOM, userId: USER, status: { not: 'SUPERSEDED' } }, orderBy: [{ createdAt: 'desc' }, { pass: 'asc' }, { id: 'desc' }], take: 20 });
   });
   it('answers run: null for a room without a run', async () => {
     expect(await build({ run: null }).service.latest(USER, ROOM)).toEqual({ run: null, stale: false, designs: {} });

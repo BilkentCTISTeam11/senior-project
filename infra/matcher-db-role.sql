@@ -67,6 +67,20 @@ BEGIN
   END IF;
 END
 $$;
+-- Audit 2026-11-15 S4: the matcher asks, per account, the one yes/no the API's gate answers at Save (ROOM_DETECTOR; for photos also the live DETECTOR and OBJECT_PHOTOS
+-- consents) through two SECURITY DEFINER functions: it never reads `users` or `user_consents`. Guarded like the grants above: applied before the API migration
+-- 20261114170000_room_match_gate_functions, the grant is skipped with a NOTICE; until then every gate answers NO (the matcher opens no run and works on none: fail closed).
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' AND p.proname = 'matcher_room_allowed')
+     AND EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' AND p.proname = 'matcher_photo_allowed') THEN
+    GRANT EXECUTE ON FUNCTION public.matcher_room_allowed(text) TO keyif_matcher;
+    GRANT EXECUTE ON FUNCTION public.matcher_photo_allowed(text) TO keyif_matcher;
+  ELSE
+    RAISE NOTICE 'matcher_room_allowed / matcher_photo_allowed missing: apply the API migration 20261114170000_room_match_gate_functions, then re-run this file';
+  END IF;
+END
+$$;
 -- What it writes: the run record, nothing else, and not its identity or the editor's `decisions`. (No DELETE: runs go with their room or
 -- account, and the API prunes them.)
 -- Read by column too: the proposal, counts, params and the editor's `decisions` are not for the matcher to read back.

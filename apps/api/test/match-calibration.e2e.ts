@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MATCHER_VERSION, parseApprovedThresholds, resolveThresholds, roomMatchCropSetHash } from '@keyif/jobs';
+import { RoomMatchCalibrationService } from '../src/admin/match-calibration/room-match-calibration.service';
 import { AppConfigService } from '../src/config/app-config.service';
 import { adminToken, bearer, createTestApp, registerUser, type TestApp } from './helpers/app';
 import { E2E_ADMIN_EMAIL } from './helpers/e2e-admin';
@@ -327,6 +328,38 @@ describe('M9-4 P1d calibration routes', () => {
     const third = (await post('/thresholds/propose', { matcherVersion: MATCHER_VERSION }).expect(200)).body;
     expect((await post(`/thresholds/configs/${third.id}/reject`).expect(200)).body.status).toBe('REJECTED');
     expect((await get('/thresholds/configs').expect(200)).body.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('audit LOW: the room list is newest first (with more rooms than the page holds, the newest scan is never the one cut off)', async () => {
+    const owner = await sourceAccount();
+    const newest = await scenario(owner.id, owner.token, 1); // created now: the 101st of 101 by age (the plan's room quota stops a customer long before that, so the fillers are inserted directly, dated 2020)
+    const document = (await t.prisma.room.findUniqueOrThrow({ where: { id: newest.roomId } })).document;
+    await t.prisma.room.createMany({ data: Array.from({ length: 100 }, (_, i) => ({ userId: owner.id, name: `older ${i}`, source: 'CAPTURE' as const, floorPolygon: [], ceilingHeight: 2.6, document: document as never, createdAt: new Date(Date.UTC(2020, 0, 1, 0, 0, i)) })) });
+    open([owner.id]);
+    const items = (await get('/tasks').expect(200)).body.items as { roomId: string }[];
+    expect(items.some((i) => i.roomId === newest.roomId)).toBe(true);
+  });
+
+  it('audit LOW: an allowlist change revokes an approved live table that names an account no longer on the list (on the next read and at start); an unchanged list keeps it', async () => {
+    const a = randomUUID();
+    const b = randomUUID();
+    await t.prisma.roomMatchThresholdConfig.deleteMany({});
+    const approved = await t.prisma.roomMatchThresholdConfig.create({
+      data: { status: 'APPROVED', matcherVersion: MATCHER_VERSION, digest: 'd'.repeat(64), createdById: adminId, decidedAt: new Date(), evidence: {}, params: { version: 1, tAuto: { seating: 0.7 }, basis: 'photo', embedder: REV, autoApply: true, sourceUserIds: [a, b] } },
+    });
+    open([a, b]);
+    await get('/thresholds/configs').expect(200);
+    expect((await t.prisma.roomMatchThresholdConfig.findUniqueOrThrow({ where: { id: approved.id } })).status).toBe('APPROVED'); // the list still names both
+    open([a]); // b was removed from the allowlist
+    await get('/thresholds/configs').expect(200);
+    expect((await t.prisma.roomMatchThresholdConfig.findUniqueOrThrow({ where: { id: approved.id } })).status).toBe('SUPERSEDED');
+    // and at start: a stale approval left over from before the restart is revoked by the bootstrap hook
+    const again = await t.prisma.roomMatchThresholdConfig.create({
+      data: { status: 'APPROVED', matcherVersion: MATCHER_VERSION, digest: 'e'.repeat(64), createdById: adminId, decidedAt: new Date(), evidence: {}, params: { version: 1, tAuto: { seating: 0.7 }, basis: 'photo', embedder: REV, autoApply: true, sourceUserIds: [b] } },
+    });
+    await t.app.get(RoomMatchCalibrationService).onApplicationBootstrap();
+    expect((await t.prisma.roomMatchThresholdConfig.findUniqueOrThrow({ where: { id: again.id } })).status).toBe('SUPERSEDED');
+    await t.prisma.roomMatchThresholdConfig.deleteMany({});
   });
 
   it('tuning is read-only statistics', async () => {

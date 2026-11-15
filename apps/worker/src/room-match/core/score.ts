@@ -163,6 +163,8 @@ export interface Product {
   anchor: string;
   /** False when the measured GLB bounds disagree with the product's size (the reference excludes such products). */
   boundsOk: boolean;
+  /** S6: `dims` are the validated GLB's measured bounds because the declared size disagreed with them by more than 5 % (catalogue.ts). */
+  dimsFromGlb?: boolean;
 }
 
 export interface GroupCtx {
@@ -187,6 +189,8 @@ export interface Candidate {
   score: number; scoreRaw: number; scoreScaled: number; scoreTinted: number;
   /** False when appearance did not take part for this product (no vector, `missingVector: 'size-only'`). */
   scoredWithPhoto: boolean;
+  /** S6: the product's size is its GLB's measured bounds (the declared size disagreed). */
+  dimsFromGlb?: true;
   ev: SizeEval;
 }
 
@@ -275,7 +279,7 @@ export function rankGroup(ctx: GroupCtx, products: readonly Product[], opts: Ran
         sizeRaw: round(ev.rawScore, 4), sizeScaled: round(ev.scaledScore, 4), scale: round(ev.scale, 4), swapped: rankBy === 'raw' ? ev.swappedRaw : ev.swappedScaled,
         fitsRaw: ev.fitsRaw, fitsScaled: ev.fitsScaled, heightOff,
       },
-      score: rankBy === 'raw' ? scoreRaw : scoreScaled, scoreRaw, scoreScaled, scoreTinted: round(total(ev.scaledScore, 1), 4), scoredWithPhoto: withPhoto, ev,
+      score: rankBy === 'raw' ? scoreRaw : scoreScaled, scoreRaw, scoreScaled, scoreTinted: round(total(ev.scaledScore, 1), 4), scoredWithPhoto: withPhoto, ...(p.dimsFromGlb ? { dimsFromGlb: true as const } : {}), ev,
     });
   }
   const errOf = (r: Candidate) => (rankBy === 'raw' ? r.ev.rawErr : r.ev.scaledErr);

@@ -13,7 +13,8 @@ import {
 import { DetectionSummarySchema, RoomDocumentSchema } from '@keyif/scene-schema';
 import { randomUUID } from 'node:crypto';
 import type { Logger } from 'pino';
-import { claimRun, ensureRun, failRun, findRun, finishWithProposal, getDetectionSummary, getRoom, getRun, listApprovedConfigs, listCrops, supersedeOlder, supersedeRun, type CropRow, type MatchDb, type RunRow } from './db.js';
+import { claimRun, ensureRun, failRun, findRun, finishWithProposal, getDetectionSummary, getRoom, getRun, listApprovedConfigs, listCrops, photoAllowed, roomAllowed, supersedeOlder, supersedeRun, type CropRow, type MatchDb, type RunRow } from './db.js';
+import { queueRunJob, type RunQueue } from './queue.js';
 import { MATCH_LIMITS, type DetectionInput, type MatchContext, type RunMatch } from './engine.js';
 
 /** The run record holds at most this many bytes of proposal (CHECK in migration 20261114120000, spec §3.3). */
@@ -42,6 +43,18 @@ export interface MatchDeps {
   ctx: MatchContext;
   log: Pick<Logger, 'info' | 'warn'>;
   version?: string;
+  /**
+   * The room-match queue. With it, the follow-up run of a superseded one gets its job at once (audit 2026-11-15, LOW: a QUEUED row without a job waited 15 to 25
+   * minutes for the stuck sweep). Absent (tests): the row is left for the sweep as before.
+   */
+  queue?: RunQueue;
+  /** ROOM_MATCH_SIZE_AUTO (owner decision 2026-11-15): entries that pass the size rule get tier AUTO. Off by default. */
+  sizeAuto?: boolean;
+}
+
+/** `/matcher/` gate refusal: the account is no longer one the matcher may work on (flag removed, consent withdrawn, account gone): the run ends SUPERSEDED, nothing is computed. */
+async function refused(db: MatchDb, run: RunRow): Promise<boolean> {
+  return !(run.pass === 'PHOTO' ? await photoAllowed(db, run.user_id) : await roomAllowed(db, run.user_id));
 }
 
 /**
@@ -69,12 +82,20 @@ export async function processMatchJob(job: RoomMatchJob, deps: MatchDeps): Promi
     await failRun(db, run.id, ROOM_MATCH_ERROR_CODES.ROOM_GONE);
     return 'FAILED';
   }
+  // S4 (audit 2026-11-15): the API's consent and flag gate ran when the run was made; the worker asks again before it reads a crop. A withdrawal whose purge is still
+  // pending (crops still stored) or a removed flag ends the run here, before any photo is listed or read.
+  if (await refused(db, run)) {
+    await supersedeRun(db, run.id);
+    log.info({ runId: run.id, pass: run.pass }, 'match run dropped: the account is no longer allowed (flag or consent)');
+    return 'SUPERSEDED';
+  }
   const crops = run.pass === 'PHOTO' ? await listCrops(db, run.room_id) : [];
   if (room.doc_hash !== run.doc_hash || cropHashOf(run.pass, crops) !== run.crop_hash) {
     await supersedeRun(db, run.id);
-    // The room has no run for what it holds now (a writer that queues nothing changed it: ensureWallIds, the generated-model purge): leave a
-    // QUEUED row for it, which the sweep queues. The API's own enqueue points do this with a job at once.
-    await openRunForCurrentRoom(db, { roomId: run.room_id, pass: run.pass }, version).catch(() => undefined);
+    // The room has no run for what it holds now (a writer that queues nothing changed it: ensureWallIds, the generated-model purge): open the run for it
+    // and queue its job at once (without a queue, a QUEUED row is left for the stuck sweep).
+    const next = await openRunForCurrentRoom(db, { roomId: run.room_id, pass: run.pass }, version).catch(() => undefined);
+    if (next && next.status === 'QUEUED' && deps.queue) await queueRunJob(deps.queue, next).catch(() => undefined);
     log.info({ runId: run.id, pass: run.pass }, 'match run superseded: the room changed');
     return 'SUPERSEDED';
   }
@@ -95,9 +116,14 @@ export async function processMatchJob(job: RoomMatchJob, deps: MatchDeps): Promi
       limits: MATCH_LIMITS,
       ...(detection ? { detection } : {}),
       ...(auto ? { auto } : {}),
+      ...(deps.sizeAuto ? { sizeAuto: true } : {}),
     },
     deps.ctx,
-  );
+  ).catch(async (e: unknown) => {
+    // The per-job deadline (main.ts) aborted the run: a deterministic code, not three more attempts that end RETRIES_EXHAUSTED (a code a new Save would open again).
+    if (deps.ctx.signal?.aborted) return { kind: 'failed' as const, errorCode: ROOM_MATCH_ERROR_CODES.DEADLINE };
+    throw e;
+  });
 
   if (result.kind === 'failed') {
     await failRun(db, run.id, result.errorCode);
@@ -111,7 +137,7 @@ export async function processMatchJob(job: RoomMatchJob, deps: MatchDeps): Promi
   // The crops are read once at the start; a purge or a new upload meanwhile must not leave a proposal made from photos that are gone.
   const after = await getRoom(db, run.room_id);
   const cropsAfter = run.pass === 'PHOTO' ? await listCrops(db, run.room_id) : [];
-  if (!after || after.deleted_at || after.doc_hash !== run.doc_hash || cropHashOf(run.pass, cropsAfter) !== run.crop_hash) {
+  if (!after || after.deleted_at || after.doc_hash !== run.doc_hash || cropHashOf(run.pass, cropsAfter) !== run.crop_hash || (run.pass === 'PHOTO' && (await refused(db, run)))) {
     await supersedeRun(db, run.id);
     return 'SUPERSEDED';
   }
@@ -203,6 +229,9 @@ const cropHashOf = (pass: RoomMatchPass, crops: Pick<CropRow, 'storage_key' | 's
 export async function openRunForCurrentRoom(db: MatchDb, job: Pick<RoomMatchJob, 'roomId' | 'pass'>, version: string): Promise<RunRow | undefined> {
   const room = await getRoom(db, job.roomId);
   if (!room || room.deleted_at || room.source !== 'CAPTURE' || !room.user_id) return undefined;
+  // S4: the worker-side openers (the delayed PHOTO fallback, the follow-up of a superseded run, the version-bump re-run, the backfill) ask the same flag and consent
+  // question the API asked at Save; a PHOTO run additionally needs the live photo consent.
+  if (!(job.pass === 'PHOTO' ? await photoAllowed(db, room.user_id) : await roomAllowed(db, room.user_id))) return undefined;
   const crops = job.pass === 'PHOTO' ? await listCrops(db, job.roomId) : [];
   // A PHOTO pass without crops has nothing to look at (the SIZE run covers the room).
   if (job.pass === 'PHOTO' && crops.length === 0) return undefined;

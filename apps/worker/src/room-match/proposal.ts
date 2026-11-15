@@ -7,6 +7,7 @@ import type { SurfaceProposal } from './core/surface.js';
 import { dimsOf } from './core/objects.js';
 import type { PlanGroup } from './core/plan.js';
 import { memberSize, type Candidate } from './core/score.js';
+import { passesSizeAuto } from './core/size-auto.js';
 
 /**
  * The proposal JSON of a run (spec 3.7), version 1. Ids, scores and room-local numbers only: no photo bytes, no world coordinates, no product
@@ -43,6 +44,8 @@ export interface ProposalEntry {
   /** True: the best product is below the threshold or does not fit (owner Q2a); one tap to change, no coloured box. */
   approximate?: true;
   basis: 'photo' | 'size';
+  /** Only on `tier: 'AUTO'`: what earned it. 'photo': the owner's approved per-family table (P1d-2). 'size': the exact-size rule (ROOM_MATCH_SIZE_AUTO, owner decision 2026-11-15). */
+  autoBasis?: 'photo' | 'size';
   candidates: ProposalCandidate[];
   generic?: { templateId: string };
   /** R1 (hood or air conditioner) and R2 (chandelier or fan). `decision: 'decided'` (R1): the evidence clearly favoured `chosen`, no question is asked; `question`: the user chooses (`default` is null for R1: never a silent default). */
@@ -113,6 +116,8 @@ export interface ProposalInput {
   templates: readonly ProxyTemplate[];
   /** P1d-2: the owner's approved thresholds, already checked for this version, embedder and account by the plumbing. Absent: no AUTO. */
   auto?: { thresholds: ApprovedThresholds; userId: string; matcherVersion: string };
+  /** ROOM_MATCH_SIZE_AUTO: an entry of the size basis that passes `passesSizeAuto` becomes AUTO with `autoBasis: 'size'` (never in a family that has an approved PHOTO table for this account). */
+  sizeAuto?: boolean;
 }
 
 export function buildProposal(input: ProposalInput): MatchProposal {
@@ -181,13 +186,24 @@ export function buildProposal(input: ProposalInput): MatchProposal {
       }
       // AUTO: the same predicate and threshold rule the owner calibrated with (@keyif/jobs). Never a merged curtain run (leader or member), an entry in a plausibility conflict (R1/R2: its answer is heuristic or pending), or anything but a plain replace (the labels include those entries, so the population is only wider than what AUTO acts on).
       const top = entry.candidates[0];
-      const captureKey = input.captured.get(id)?.category;
+      // Audit 2026-11-15 (LOW): the family is read from the NORMALISED capture key (`toCaptureKey`, as `objectsFromRoom` made it), not the raw stored category: the
+      // API's calibration page derives the family from the normalised key, and the two must agree on the owner's tAuto table.
+      const captureKey = o.category;
       if (input.auto && top && captureKey && entry.kind === 'replace' && entry.tier === 'CHOOSE' && !entry.approximate && !entry.mergedInto && !entry.place && !entry.conflict &&
         isAutoByThreshold(input.auto.thresholds, input.auto.userId, familyOf(captureKey),
           { basis: entry.basis, appearanceScored: top.components.appearance !== null, fits: top.fits, approximate: false, tier: entry.tier, matchOnly: isMatchOnlyCaptureKey(captureKey), score: top.score }, input.auto.matcherVersion)) {
         entry.tier = 'AUTO';
+        entry.autoBasis = 'photo';
         entry.reasonCode = 'AUTO';
         entry.reasonTr = 'Otomatik: puan onayladığınız eşiğin üstünde';
+      } else if (input.sizeAuto && top && captureKey && entry.kind === 'replace' && entry.tier === 'CHOOSE' && entry.basis === 'size' && !entry.approximate && !entry.mergedInto && !entry.place && !entry.conflict &&
+        !isMatchOnlyCaptureKey(captureKey) && !(input.auto && input.auto.thresholds.tAuto[familyOf(captureKey)] !== undefined && input.auto.thresholds.sourceUserIds.includes(input.auto.userId)) &&
+        passesSizeAuto(dimsOf(o), top, entry.candidates[1], g.candidates[0]?.dimsFromGlb === true)) {
+        // An approved PHOTO table for the family takes precedence (the branch above decided it); this is the rule for families nobody calibrated yet.
+        entry.tier = 'AUTO';
+        entry.autoBasis = 'size';
+        entry.reasonCode = 'AUTO_SIZE';
+        entry.reasonTr = 'Otomatik: ölçüsü birebir uyuyor';
       }
       entries.push(entry);
     }
@@ -201,11 +217,11 @@ export function buildProposal(input: ProposalInput): MatchProposal {
 }
 
 export function proposalCounts(p: MatchProposal, extra: Record<string, number> = {}): Record<string, number> {
-  const c: Record<string, number> = { entries: p.entries.length, choose: 0, approximate: 0, generic: 0, keep: 0, auto: 0, questions: 0, kitchen: 0, withCandidates: 0 };
+  const c: Record<string, number> = { entries: p.entries.length, choose: 0, approximate: 0, generic: 0, keep: 0, auto: 0, autoSize: 0, questions: 0, kitchen: 0, withCandidates: 0 };
   for (const e of p.entries) {
     if (e.tier === 'CHOOSE') c.choose!++;
     else if (e.tier === 'GENERIC') c.generic!++;
-    else if (e.tier === 'AUTO') c.auto!++;
+    else if (e.tier === 'AUTO') { c.auto!++; if (e.autoBasis === 'size') c.autoSize!++; }
     else c.keep!++;
     if (e.approximate) c.approximate!++;
     if (e.kind === 'question') c.questions!++;

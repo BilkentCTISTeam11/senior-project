@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { tinyJpeg } from '../src/capture/object-crops.fixtures';
 import { RoomMatchEnqueuer, RUN_KEEP_PER_ROOM } from '../src/capture/room-match/room-match-enqueuer';
+import { sweepDeletedRoomMatchData } from '../src/capture/room-match/surface-purge';
 import { bearer, createTestApp, registerUser, type TestApp } from './helpers/app';
 import { grantConsents } from './helpers/consents';
 
@@ -205,6 +206,59 @@ describe('M9-4 matcher enqueue and read route, ROOM_MATCH_ENABLED=true', () => {
       await t.prisma.roomMatchRun.deleteMany({ where: { roomId } }); // the aged QUEUED/RUNNING rows would look stuck to the matcher's own db-check
     }
   });
+  it('audit S3: only MATCH crops keep a PHOTO proposal alive; a room that holds GEN photos only loses its PHOTO runs and the choices made from them, one with a MATCH crop keeps both', async () => {
+    const a = await account(t);
+    const genOnly = await save(t, a.token);
+    const withMatch = await save(t, a.token);
+    const crop = (roomId: string, kind: 'GEN' | 'MATCH') => { const objectRef = randomUUID(); return t.prisma.roomObjectCrop.create({ data: { roomId, userId: a.id, objectRef, kind, index: 0, sha256: 'a'.repeat(64), bytes: 10, width: 10, height: 10, azimuthBin: 0, storageKey: `u/${a.id}/rooms/${roomId}/crops/${objectRef}/${kind === 'GEN' ? 'gen-' : ''}0.jpg` } }); };
+    await crop(genOnly, 'GEN');
+    await crop(withMatch, 'MATCH');
+    for (const roomId of [genOnly, withMatch]) {
+      await t.prisma.roomMatchRun.create({ data: { roomId, userId: a.id, pass: 'PHOTO', docHash: await docHash(t, roomId), cropHash: 'c'.repeat(32), matcherVersion: MATCHER_VERSION, status: 'READY', proposal: {}, finishedAt: new Date() } });
+      const design = await t.prisma.design.create({ data: { roomId, userId: a.id, name: 'd', scene: {} } });
+      await t.prisma.roomMatchDesignState.create({ data: { designId: design.id, roomId, userId: a.id, entries: { x: { state: 'kept' } } } });
+    }
+    const dropped = await t.app.get(RoomMatchEnqueuer).dropPhotoRunsWithoutCrops({ userId: a.id });
+    expect(dropped).toBe(1);
+    expect((await runs(t, genOnly)).filter((r) => r.pass === 'PHOTO')).toHaveLength(0);
+    expect((await runs(t, withMatch)).filter((r) => r.pass === 'PHOTO')).toHaveLength(1);
+    expect((await t.prisma.roomMatchDesignState.findFirstOrThrow({ where: { roomId: genOnly } })).entries).toEqual({});
+    expect((await t.prisma.roomMatchDesignState.findFirstOrThrow({ where: { roomId: withMatch } })).entries).toEqual({ x: { state: 'kept' } });
+  });
+
+  it('audit LOW: a SIZE and a PHOTO proposal created in the same millisecond - the PHOTO one is read (not a random id order)', async () => {
+    const a = await account(t);
+    const roomId = await save(t, a.token);
+    const at = new Date();
+    const hash = await docHash(t, roomId);
+    await t.prisma.roomMatchRun.deleteMany({ where: { roomId } });
+    const make = (pass: string, cropHash: string, id: string) => t.prisma.roomMatchRun.create({ data: { id, roomId, userId: a.id, pass, docHash: hash, cropHash, matcherVersion: MATCHER_VERSION, status: 'READY', proposal: { version: 1, entries: [] }, createdAt: at, finishedAt: at } });
+    // ids chosen so that `id desc` alone would pick the SIZE run
+    const tail = randomUUID().slice(-12);
+    await make('PHOTO', 'c'.repeat(32), `00000000-0000-7000-8000-${tail}`);
+    await make('SIZE', 'none', `ffffffff-ffff-7fff-8fff-${tail}`);
+    const read = await t.http().get(`/api/v1/rooms/${roomId}/match`).set(bearer(a.token)).expect(200);
+    expect(read.body.run).toMatchObject({ pass: 'PHOTO', status: 'READY' });
+  });
+
+  it('audit LOW: the retention sweep deletes the runs and review state a failed best-effort drop left behind for a soft-deleted room, and only those', async () => {
+    const a = await account(t);
+    const gone = await save(t, a.token);
+    const alive = await save(t, a.token);
+    for (const roomId of [gone, alive]) {
+      const design = await t.prisma.design.create({ data: { roomId, userId: a.id, name: 'd', scene: {} } });
+      await t.prisma.roomMatchDesignState.create({ data: { designId: design.id, roomId, userId: a.id } });
+    }
+    await t.prisma.room.update({ where: { id: gone }, data: { deletedAt: new Date() } }); // soft delete without dropRoomRuns
+    expect(await runs(t, gone)).toHaveLength(1);
+    const swept = await t.prisma.$transaction((tx) => sweepDeletedRoomMatchData(tx));
+    expect(swept.runs).toBeGreaterThanOrEqual(1);
+    expect(await runs(t, gone)).toHaveLength(0);
+    expect(await t.prisma.roomMatchDesignState.count({ where: { roomId: gone } })).toBe(0);
+    expect(await runs(t, alive)).toHaveLength(1);
+    expect(await t.prisma.roomMatchDesignState.count({ where: { roomId: alive } })).toBe(1);
+  });
+
   // M9-4 P3: the capture's detection summary (spec M9-4-P3-surface-lights-spec.md section 2). Needs the migration 20261114160000.
   describe('detection summary column', () => {
     const itemId = '0198f1a2-0000-4000-8000-0000000000a1';

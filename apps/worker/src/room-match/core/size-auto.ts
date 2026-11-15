@@ -1,0 +1,45 @@
+import type { Dims } from './group.js';
+
+/**
+ * Size-based AUTO (owner decision 2026-11-15; behind ROOM_MATCH_SIZE_AUTO, default off). Until the PHOTO pass is calibrated, an entry that is both
+ * exact in size and unambiguous may be placed without a tap. The rule is deliberately narrow: every threshold below is a named constant, and a product that is
+ * not in the exact class of the scanned object, does not fit at scale 1, is a data-inconsistent catalogue entry (size taken from the GLB), or has a rival that
+ * scores almost as well is never AUTO. The caller (proposal.ts) adds the structural conditions (a plain `replace` entry of the size basis, not "yaklasik", not
+ * match-only, not a merged curtain run, not in an R1/R2 conflict, no approved PHOTO table for the family).
+ *
+ * Not enforceable today: "object confidence not LOW". The room document does not carry a per-object confidence (RoomPlan's level is kept on openings only, the
+ * detector's score is not stored), so there is nothing to test; it needs a `confidence` field on the captured object first.
+ */
+/** Every axis of the product (as placed, in the orientation the score chose) is within this many metres of the scanned box. */
+export const SIZE_AUTO_MAX_DELTA_M = 0.03;
+/** ... and within this fraction of the scanned size (the stricter of the two bars decides). */
+export const SIZE_AUTO_MAX_REL = 0.05;
+/** The rank-2 candidate must score at least this much lower than rank 1 (score units 0..1: about a 12 cm size difference in size-only scoring), or be absent. */
+export const SIZE_AUTO_RANK2_MARGIN = 0.08;
+/** `components.category`: 1 = the catalogue slug of the scanned object's own class; a sibling class under the same root scores less and is never AUTO. */
+export const SIZE_AUTO_MIN_CATEGORY = 1;
+
+export interface SizeAutoCandidate {
+  score: number;
+  fits: boolean;
+  components: { category: number };
+  sizeDeltaCm: { w: number; d: number; h: number };
+}
+
+export const SIZE_AUTO_PARAMS = {
+  maxDeltaM: SIZE_AUTO_MAX_DELTA_M, maxRel: SIZE_AUTO_MAX_REL, rank2Margin: SIZE_AUTO_RANK2_MARGIN, minCategory: SIZE_AUTO_MIN_CATEGORY,
+} as const;
+
+/** True when `top` (rank 1) is exact in size and clearly ahead of `second` (rank 2, if any). `scanned` is [w, h, d] in metres; `topDimsFromGlb`: the product's size was taken from its GLB. */
+export function passesSizeAuto(scanned: Dims, top: SizeAutoCandidate, second: SizeAutoCandidate | undefined, topDimsFromGlb = false): boolean {
+  if (topDimsFromGlb) return false;
+  if (!top.fits || !(top.components.category >= SIZE_AUTO_MIN_CATEGORY)) return false;
+  const eps = 1e-9;
+  const axes: Array<[number, number]> = [[top.sizeDeltaCm.w, scanned[0]], [top.sizeDeltaCm.h, scanned[1]], [top.sizeDeltaCm.d, scanned[2]]];
+  for (const [deltaCm, scannedM] of axes) {
+    if (!Number.isFinite(deltaCm) || !(scannedM > 0)) return false;
+    const delta = Math.abs(deltaCm) / 100;
+    if (delta > SIZE_AUTO_MAX_DELTA_M + eps || delta > SIZE_AUTO_MAX_REL * scannedM + eps) return false;
+  }
+  return second === undefined || top.score - second.score >= SIZE_AUTO_RANK2_MARGIN - eps;
+}

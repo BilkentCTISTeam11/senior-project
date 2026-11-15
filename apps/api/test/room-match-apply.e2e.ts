@@ -77,6 +77,25 @@ describe('M9-4 P1c claim and review state, ROOM_MATCH_ENABLED=true', () => {
     expect(read.body.run.decisions).toEqual({});
   });
 
+  it('size AUTO (owner decision 2026-11-15): a proposal with AUTO entries of the size basis is read as stored and the apply claim places them once for a fresh design (replay 200, another claim 409), and a second fresh design claims on its own', async () => {
+    const s = await setup(t);
+    const proposal = {
+      version: 1, roomId: s.roomId, docHash: s.run.docHash, pass: 'SIZE',
+      entries: [{ capturedId: s.objectId, groupId: 'g1', kind: 'replace', tier: 'AUTO', autoBasis: 'size', basis: 'size', candidates: [{ productId: 'prod-1', score: 0.9, sizeDeltaCm: { w: 0, d: 0, h: 0 }, fits: true }], reasonCode: 'AUTO_SIZE', reasonTr: 'x' }],
+    };
+    await t.prisma.roomMatchRun.update({ where: { id: s.run.id }, data: { proposal, counts: { auto: 1, autoSize: 1 }, params: { sizeAuto: { maxDeltaM: 0.03 } } } });
+    const read = await t.http().get(`/api/v1/rooms/${s.roomId}/match`).set(bearer(s.a.token)).expect(200);
+    expect(read.body.run.proposal.entries[0]).toMatchObject({ tier: 'AUTO', autoBasis: 'size' });
+    expect(read.body.run.counts).toMatchObject({ auto: 1, autoSize: 1 });
+    const body = s.claimBody();
+    expect((await claim(t, s.a.token, s.roomId, body).expect(200)).body).toEqual({ claimed: true, runId: s.run.id, applyId: body.applyId });
+    await claim(t, s.a.token, s.roomId, body).expect(200); // the editor's retry: the same claim, nothing placed twice
+    expect(code(await claim(t, s.a.token, s.roomId, s.claimBody()).expect(409))).toBe('MATCH_APPLY_CLAIMED');
+    expect(await t.prisma.roomMatchDesignState.count({ where: { designId: s.design.id } })).toBe(1);
+    const second = (await t.http().post('/api/v1/designs').set(bearer(s.a.token)).send({ roomId: s.roomId, name: 'd2' }).expect(201)).body as { id: string; version: number };
+    await claim(t, s.a.token, s.roomId, s.claimBody({ designId: second.id, designVersion: second.version })).expect(200); // a fresh design takes its own claim
+  });
+
   it('two parallel claims: exactly one wins', async () => {
     const s = await setup(t);
     const results = await Promise.all([claim(t, s.a.token, s.roomId, s.claimBody()), claim(t, s.a.token, s.roomId, s.claimBody())]);

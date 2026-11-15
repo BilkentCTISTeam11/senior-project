@@ -17,13 +17,18 @@ const store = vi.hoisted(() => ({
   summaryReads: 0,
   approved: [] as { id: string; matcher_version: string; params: unknown }[],
   approvedError: undefined as unknown,
+  roomOk: true,
+  photoOk: true,
+  cropListed: 0,
 }));
 vi.mock('./db.js', () => ({
   getRun: async (_db: unknown, id: string) => store.runs.get(id),
   getRoom: async () => store.room,
   getDetectionSummary: async () => { store.summaryReads++; if (store.summaryError) throw store.summaryError; return store.summary; },
   findRun: async (_db: unknown, key: Record<string, string>) => [...store.runs.values()].find((r) => r.room_id === key.roomId && r.pass === key.pass && r.doc_hash === key.docHash && r.crop_hash === key.cropHash && r.matcher_version === key.version),
-  listCrops: async () => store.crops,
+  listCrops: async () => { store.cropListed++; return store.crops; },
+  roomAllowed: async () => store.roomOk,
+  photoAllowed: async () => store.photoOk,
   listApprovedConfigs: async () => { if (store.approvedError) throw store.approvedError; return store.approved; },
   ensureRun: async (_db: unknown, key: Record<string, string>) => {
     store.ensured++;
@@ -78,7 +83,7 @@ const go = (j: RoomMatchJob, runMatch: (i: MatchInput) => Promise<MatchResult>) 
 const status = (id = 'run-1') => store.runs.get(id)?.status;
 
 beforeEach(() => {
-  store.runs.clear(); store.calls.length = 0; store.crops = []; store.ensured = 0; store.summary = null; store.summaryError = undefined; store.summaryReads = 0; store.approved = []; store.approvedError = undefined;
+  store.runs.clear(); store.calls.length = 0; store.crops = []; store.ensured = 0; store.summary = null; store.summaryError = undefined; store.summaryReads = 0; store.approved = []; store.approvedError = undefined; store.roomOk = true; store.photoOk = true; store.cropListed = 0;
   store.room = { user_id: USER, source: 'CAPTURE', deleted_at: null, doc_hash: DOC, document } satisfies RoomRow;
   vi.clearAllMocks();
   resetDetectionWarnings();
@@ -361,5 +366,73 @@ describe('the approved thresholds (M9-4 P1d-2, spec 8.4)', () => {
     expect(log.warn).toHaveBeenCalledWith({ sqlState: '42501' }, expect.stringContaining('matcher role grant'));
     store.approvedError = Object.assign(new Error('boom'), { code: '57014' });
     await expect(readAutoThresholds({} as never, MATCHER_VERSION, log)).rejects.toThrow('boom');
+  });
+});
+
+describe('the worker repeats the API\'s flag and consent gate, the follow-up job and the deadline (audit 2026-11-15)', () => {
+  const photoRun = () => { store.crops = [crop(0)]; return put(run({ id: 'run-p', pass: 'PHOTO', crop_hash: cropHash([crop(0)] as never) })); };
+  const pj = (): RoomMatchJob => job({ pass: 'PHOTO', runId: 'run-p' });
+
+  it('S4: a PHOTO run of an account that withdrew OBJECT_PHOTOS (crops still stored: the purge is pending) is superseded before any crop is listed or any engine call', async () => {
+    photoRun();
+    store.photoOk = false;
+    const engine = vi.fn(async () => ok);
+    expect(await go(pj(), engine)).toBe('SUPERSEDED');
+    expect(status('run-p')).toBe('SUPERSEDED');
+    expect(engine).not.toHaveBeenCalled();
+    expect(store.cropListed).toBe(0); // not even the metadata was read
+    // the same account still gets its SIZE run (only the photo consent is gone)
+    put(run());
+    expect(await go(job(), async () => ok)).toBe('READY');
+  });
+  it('S4: a SIZE run of an account that lost ROOM_DETECTOR is superseded without calling the engine', async () => {
+    put(run());
+    store.roomOk = false;
+    const engine = vi.fn(async () => ok);
+    expect(await go(job(), engine)).toBe('SUPERSEDED');
+    expect(engine).not.toHaveBeenCalled();
+  });
+  it('S4: a consent withdrawn WHILE the engine works drops the PHOTO result (no proposal made from photos the account took back)', async () => {
+    photoRun();
+    expect(await go(pj(), async () => { store.photoOk = false; return ok; })).toBe('SUPERSEDED');
+    expect(status('run-p')).toBe('SUPERSEDED');
+  });
+  it('S4: the delayed PHOTO fallback (no run id) opens no run for an account without the photo consent, and the follow-up of a superseded run neither', async () => {
+    store.crops = [crop(0)];
+    store.photoOk = false;
+    expect(await go(job({ pass: 'PHOTO', runId: undefined }), async () => ok)).toBe('SKIPPED');
+    expect(store.ensured).toBe(0);
+    store.photoOk = true;
+    expect(await go(job({ pass: 'PHOTO', runId: undefined }), async () => ok)).toBe('READY'); // with the consent it opens the run and works
+    expect(store.ensured).toBe(1);
+  });
+  it('LOW: the follow-up run of a superseded run gets its job at once (no wait for the sweep)', async () => {
+    put(run());
+    store.room = { ...store.room!, doc_hash: 'b'.repeat(32) };
+    const queue = { getJob: vi.fn(async () => undefined), add: vi.fn(async () => ({})) };
+    expect(await processMatchJob(job(), { db: {} as never, runMatch: (async () => ok) as never, ctx, log, queue: queue as never })).toBe('SUPERSEDED');
+    expect(queue.add).toHaveBeenCalledWith('match-room', { type: 'match-room', roomId: ROOM, pass: 'SIZE', runId: expect.any(String) }, expect.objectContaining({ jobId: expect.stringContaining('b'.repeat(32)) }));
+    queue.add.mockClear();
+    store.room = { ...store.room!, doc_hash: 'c'.repeat(32) };
+    put(run({ id: 'run-2', doc_hash: 'b'.repeat(32) }));
+    queue.add.mockRejectedValueOnce(new Error('redis blip')); // a failed add never fails the job: the QUEUED row is the sweep's
+    expect(await processMatchJob(job({ runId: 'run-2' }), { db: {} as never, runMatch: (async () => ok) as never, ctx, log, queue: queue as never })).toBe('SUPERSEDED');
+  });
+  it('LOW: a run stopped by the per-job deadline ends FAILED / DEADLINE (deterministic, not retried), any other error still throws', async () => {
+    put(run());
+    const signal = AbortSignal.abort();
+    expect(await processMatchJob(job(), { db: {} as never, runMatch: (async () => { throw new Error('aborted'); }) as never, ctx: { crops: undefined, signal }, log })).toBe('FAILED');
+    expect(store.runs.get('run-1')).toMatchObject({ status: 'FAILED', error_code: 'DEADLINE' });
+    store.runs.clear(); put(run());
+    await expect(go(job(), async () => { throw new Error('db down'); })).rejects.toThrow('db down'); // no abort signal: infrastructure, retried
+  });
+  it('ROOM_MATCH_SIZE_AUTO is passed to the engine only when on', async () => {
+    put(run());
+    let seen: MatchInput | undefined;
+    await processMatchJob(job(), { db: {} as never, runMatch: (async (i: MatchInput) => { seen = i; return ok; }) as never, ctx, log, sizeAuto: true });
+    expect(seen?.sizeAuto).toBe(true);
+    store.runs.clear(); put(run());
+    await go(job(), async (i) => { seen = i; return ok; });
+    expect(seen?.sizeAuto).toBeUndefined();
   });
 });
