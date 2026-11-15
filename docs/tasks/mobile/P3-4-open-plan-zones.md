@@ -235,7 +235,12 @@ spans, whose geometry `interiorWalls.ts` exports additively), converted to the s
 ones with `PATCH /rooms/:id` and `baseUpdatedAt`; unchecking is the one tap; "Tek alan kalsın" unchecks all and is remembered,
 so the card does not come back. After the save a zone is removed from the plan's zone sheet.
 
-**Not changed without the owner:** the `OPEN_PLAN` scan hint. Rev 1 wanted to replace "bölge bölge tara" by "tek seferde tara";
+**Owner, 2026-11-15 ("ayrı ayrı ölçüm olsun; örneğin dış, giriş, living room"):** areas are scanned separately, so the
+`OPEN_PLAN` hint keeps its "bölge bölge tara" advice and rev 1's new text is dropped. Consequence: separately scanned open
+areas arrive as overlapping or nested rooms, so the nested-room → zone and merge work (P3-4d) matters more than proposals
+from one large scan, and its spec is written right after S1-S3.
+
+**Rev 1 text, superseded:** the `OPEN_PLAN` scan hint. Rev 1 wanted to replace "bölge bölge tara" by "tek seferde tara";
 that reverses the scanning advice and there is no accuracy evidence for large single scans. Open question for the owner.
 
 **Slices** (engine first; S2, S3, S4 in parallel after S1; S5 and S6 in parallel after S2-S4):
