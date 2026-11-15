@@ -247,6 +247,10 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
   private func updateMarkCount() {
     // See = get: the live plan drops a detector cluster at a hand-marked item as `manualProximity`, exactly as the Done snapshot does.
     detector?.manualMailbox.offer(marks.map { DetectorManualPoint(key: $0.key, position: $0.position) })
+    // M9-6 S3: every manual mark is a surface marker with its key's name from the moment it is placed; undo drops it from this list (it fades out at once).
+    if RoomLiveBoxes.manualEnabled {
+      liveOverlay?.setManual(marks.map { mark in roomLiveManualBox(mark, label: markKeys.first { $0.key == mark.key }?.name ?? mark.key) })
+    }
     colorMarks.offer(marks.map { RoomColorMark(id: $0.id, position: $0.position, normal: $0.hit.normal, kind: $0.hit.kind) })
     configure(addButton, title: (labels["addItem"] ?? "") + (marks.isEmpty ? "" : " (\(marks.count))"))
   }
