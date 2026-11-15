@@ -9,7 +9,7 @@ tutulur; bir iş başladığında ya da engeli kalktığında satırı güncelle
 |---|---|---|---|
 | LV-0a / LV-0b telefon ölçüm koşusu | LV-00-plan, LV-1c | Telefonda DEBUG tarama (hiç koşmadı) | Hangi kanalın (mesh / derinlik / ek geçiş) kullanılacağını bu belirler (Gate F) |
 | LV-1 kalibrasyon taramaları (L1–L7, S1–S7) | LV-1-calibration-capture | Ulaş'ın L/S taramaları | Ham tarama dosyaları `~/Downloads`'ta kalır, repoya girmez (CON-12) |
-| LV-2 eşiklerin ayarı ve telefonda doğrulama | LV-2-floor-extractor | LV-1 taramaları | Hesap çekirdeği sentetik veriyle yazılıyor (bkz. C) |
+| LV-2 eşiklerin ayarı, LV-2b (Swift çıkarıcı), LV-2c (telefonda örnekleyici) | LV-2-floor-extractor | LV-1 taramaları | LV-2a hazır. Bilinen sınırlar: ilişkili gürültüyü ilk tahmin göremiyor; 12 mm gürültüde bozuluyor; iki basamağı eksik merdiven dizisi yakalanmıyor; eşya kutusu olmayan alçak koltuk/bank "orta" çıkabiliyor; `riser` ölçülmüyor (null). Takip: Swift yorumu "ızgaranın sıfırı RoomPlan zemini" diye düzeltilecek |
 | LV-3 ilk teslim: bul + onayla (zemin) | LV-3 | LV-2 + taramalar | İnceleme ekranı, tek duvara bitişik yükseltilmiş alan |
 | LV-5a tepsi tavan taramadan | LV-5a-tray-ceiling | Taramalar + mezura: eğim genişliği, düz kenar genişliği, düşüş | Tavan kesiti (8d) hazır; LV-5a `profile` gönderecek |
 | LV-5d | LV-5d | Taramalar | |
@@ -45,7 +45,7 @@ tutulur; bir iş başladığında ya da engeli kalktığında satırı güncelle
 |---|---|
 | PR #160 (8d-3, 8k-1, 8i) | Açık; ayna CI'ı koşuyor; birleştirme Ulaş'ın kararı |
 | LV-8k-2 ortak duvar kalınlığı | Spec rev 2 hazır; ilk parça (2a + 2c-1: oda editöründe ortak duvar salt-okunur, niş 8 cm) `feature/lv-next`'te commit'li (cad1402f). Kalan parçalar B bölümünde |
-| LV-2 hesap çekirdeği | Sentetik veriyle yazılıyor (Ulaş 2026-11-15: "başlayabileceklerine başla"); eşikler taramalardan sonra |
+| LV-2a hesap çekirdeği (Python, çevrimdışı) | Yazıldı ve incelendi (`apps/mobile/scripts/lv1/lv2_floor.py`, sentetik sonuçlar `LV-2a-synthetic-results.md`, spec §13 Rev 3). Tüm eşikler geçici. Kalan: LV-2b (Swift), LV-2c (telefonda örnekleyici) ve eşik ayarı — hepsi A bölümünde, taramaları bekliyor |
 
 ## Kurallar (unutulmasın)
 

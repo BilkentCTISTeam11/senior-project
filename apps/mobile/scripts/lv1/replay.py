@@ -2,7 +2,7 @@
 (docs/tasks/mobile/LV-1c-grid-additions-stair-probe.md section 3, LV-6-stair-evidence.md sections 4, 5, 8).
 
 Run:  python3 -I apps/mobile/scripts/lv1/replay.py <raw-scan.json> [--profile x1,z1,x2,z2] [--refine]
-          [--stairs [--rise <m>] [--tape <tape.json>] [--patches-out <file.json>]]
+          [--stairs [--rise <m>] [--tape <tape.json>] [--patches-out <file.json>]] [--regions [--regions-out <file.json>]]
 Reads the scan only (never copies or writes it; --patches-out writes just the file it names); standard library only; numbers only: the output holds aggregates, patches and
 polygons, never a per-cell value.
 Frames: grid cells are in the session world frame; walls, objects and --profile points are in the processed frame.
@@ -32,6 +32,11 @@ Tape file (cm, bottom to top; measurements of the stair only):
    "widthsCm": [100.0, 101.0],      optional, information only
    "winders": [{"walkingLineCm": 22.0, "innerCm": 12.0}]   optional, listed, not compared}
 
+Option of the floor extractor (LV-2a, lv2_floor.py next to this file; LV-2 sections 4 and 5):
+  --regions             appends "== 5. regions": the `architecture` block (version 1, floor section "lv2-1") as JSON, then a short summary;
+                        provisional thresholds, SYNTHETIC-tested only. --refine selects the refined placement as for the other sections.
+  --regions-out <file>  writes the same block to a file (never over the scan; needs --regions).
+
 Grid sections read when present (old scans have none and work unchanged): grid.mixedUp / grid.mixedDown {row, lowMm, lowMadMm, lowN,
 highMm, highMadMm, highN} and grid.slope {row, count, medianMm, madMm, tiltDeciDeg, azimuthDeg}; `row` indexes the cell columns.
 """
@@ -42,7 +47,7 @@ import sys
 from collections import deque
 
 SENTINEL = -32768
-VALUE_OPTIONS = ("--profile", "--rise", "--tape", "--patches-out")  # options that take a value (joined as --name=value by main)
+VALUE_OPTIONS = ("--profile", "--rise", "--tape", "--patches-out", "--regions-out")  # options that take a value (joined as --name=value by main)
 MIN_CELLS = 100  # 0.25 m2 at 5 cm
 FIELDS = ("upCount", "upMedianMm", "upMadMm", "downCount", "downMedianMm", "downMadMm", "downTiltDeciDeg",
           "rangeCm", "incidenceDeg", "firstTick", "lastTick")
@@ -1210,6 +1215,119 @@ def print_tape_diff(d, tape):
 
 # ---- report -------------------------------------------------------------------------------------------------------
 
+# ---- LV-2a: the floor extractor (lv2_floor.py) --------------------------------------------------------------------------
+
+_LV2 = []
+
+
+def _lv2_floor():
+    """lv2_floor.py, loaded once by path (`python3 -I` does not put this script's folder on sys.path)."""
+    if not _LV2:
+        import importlib.util
+        here = os.path.dirname(os.path.abspath(__file__))
+        path = os.path.join(here, "lv2_floor.py")
+        if not os.path.isfile(path):
+            raise SystemExit("replay.py: --regions needs lv2_floor.py next to it (not found: %s)" % path)
+        spec = importlib.util.spec_from_file_location("lv2_floor", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _LV2.append(mod)
+    return _LV2[0]
+
+
+def scan_floor_polygon(raw):
+    """RoomPlan's floor polygon in the processed frame [(x, z)]: floors[].transform applied to polygonCorners (the serializer writes
+    {"x", "y", "z"}; a list is accepted), the floor of the LARGEST polygon area (the normalizer's rule, LV-2 4), or None."""
+    best = None
+    for f in raw.get("floors") or [] if isinstance(raw, dict) else []:
+        m = matrix16(f.get("transform")) if isinstance(f, dict) else None
+        if not m or not isinstance(f.get("polygonCorners"), list):
+            continue
+        pts = []
+        for c in f["polygonCorners"]:
+            v = (c.get("x"), c.get("y"), c.get("z")) if isinstance(c, dict) else tuple(c[:3]) if isinstance(c, (list, tuple)) and len(c) >= 3 else None
+            if v is None or not all(_num(a) for a in v):
+                pts = []
+                break
+            pts.append((m[0] * v[0] + m[4] * v[1] + m[8] * v[2] + m[12], m[2] * v[0] + m[6] * v[1] + m[10] * v[2] + m[14]))
+        if len(pts) >= 3 and (best is None or abs(signed_area(pts)) > abs(signed_area(best))):
+            best = pts
+    return best
+
+
+def regions_block(raw, refine=False):
+    """LV-2a: (architecture block, diagnostics) of a raw scan, the path `--regions` takes. Never raises: a scan without a usable grid
+    gives a block with no `floor` section. Frames and placement as the other sections (session -> processed fit, --refine);
+    `alignment.applied` is 'none' when there is no fit or the measured fit fails G-R's limits (a fit with no measured wall numbers is
+    not trusted either), 'walls' for the app's fit and 'wallsRefined' with --refine."""
+    lv2 = _lv2_floor()
+    try:
+        level = get(raw, "probe", "level") or {}
+        cells, cell = load_cells(level)
+    except (SystemExit, KeyError, TypeError, ValueError, IndexError, AttributeError):
+        level, cells, cell = (get(raw, "probe", "level") if isinstance(raw, dict) else None) or {}, {}, 0.05
+    if not isinstance(level, dict):
+        level = {}
+    if level.get("version", 1) != 1:     # LV-1c wrote version 1; a grid of another version is not read (no exception, no floor section)
+        block, diag = lv2.extract({}, 0.05, None, None, [], [], {}, {})
+        diag["notes"] = ["unsupported grid version %r" % (level.get("version"),)]
+        return block, diag
+    try:
+        xf = fit_from(get(level, "placement", "liveToProcessed"))
+        refined = False
+        if xf is not None and refine and fit_from(get(level, "registration", "processed")) is not None \
+                and not get(level, "registration", "processed", "fitDegenerate"):
+            xf, refined = xf.then(fit_from(get(level, "registration", "processed"))), True
+        which = "after" if refined else "before"
+        parts = fit_parts(level, which)
+        proc = get(level, "registration", "processed") or {}
+        matched = get(proc, which, "matchedFraction")
+        measured = "wallPeak" in parts and "wallMad" in parts and _num(matched)
+        good = measured and parts["wallPeak"] <= lv2.G_R_PEAK_MAX_M and parts["wallMad"] <= lv2.G_R_MAD_MAX_M and matched >= lv2.G_R_MATCHED_MIN
+        applied = "none" if xf is None or not good else ("wallsRefined" if refined else "walls")
+        fy = get(level, "placement", "floorYProcessed")
+        dy = (get(level, "placement", "liveToProcessed", "translationCm") or [0, 0, 0])[1] / 100 if xf is not None else 0.0
+        align = {"applied": applied, "wallPeak": parts.get("wallPeak", 0.0), "wallMad": parts.get("wallMad", 0.0),
+                 "matchedFraction": matched if _num(matched) else 0.0, "degenerate": bool(parts.get("degenerate", False)),
+                 "floorY": fy if _num(fy) else 0.0, "floorYSession": get(level, "placement", "floorYSession", default=(fy or 0.0) - dy),
+                 "liveToProcessedDy": dy}
+        stats = get(level, "gridStats") or {}
+        sampling = {"cell": cell, "stride": level.get("stride", 0), "frames": stats.get("framesUsed", 0), "seconds": level.get("durationSeconds", 0.0),
+                    "reducedRateSeconds": 0.0, "cellCapHit": level.get("cellCapHit", False),
+                    "segments": 1 + int(level["restarts"]) if _num(level.get("restarts")) and 0 <= level["restarts"] <= 1000
+                    else 2 if level.get("interrupted") else 1}
+        walls = [(w[1], w[2]) for w in scan_walls(raw) if not w[3]] if isinstance(raw, dict) else []
+        objects = scan_objects(raw, fy if _num(fy) else 0.0) if isinstance(raw, dict) else []
+        poly = scan_floor_polygon(raw)
+    except (KeyError, TypeError, ValueError, IndexError, AttributeError, ZeroDivisionError):
+        xf, align, sampling, walls, objects, poly = None, {}, {}, [], [], None
+    return lv2.extract(cells, cell, xf, poly, walls, objects, align, sampling)
+
+
+def print_regions(raw, refine, out_path):
+    block, diag = regions_block(raw, refine)
+    print("\n== 5. regions (LV-2a, provisional thresholds, SYNTHETIC-tested only; analysis lv2-1)")
+    print(json.dumps(block, sort_keys=True, separators=(",", ":")) if block is not None else "null  (block dropped: %s)" % diag.get("dropped"))
+    floor = (block or {}).get("floor")
+    if diag.get("error"):
+        print("extractor error: %s" % diag["error"])
+    if floor is None:
+        print("no floor section (%s)" % "; ".join(diag.get("notes", [])))
+    else:
+        print("applied=%s unplaced=%s base offset %.1f cm, noise MAD %.1f mm, coverage %.2f, levels %s, below resolution %d" % (
+            block["alignment"]["applied"], floor["unplaced"], floor["baseOffset"] * 100, floor["noiseMad"] * 1000, floor["coverage"],
+            [round(l["elevation"] * 100, 1) for l in floor["levels"]], floor["belowResolution"]))
+        for i, (r, d) in enumerate(zip(floor["regions"], diag["regions"])):
+            print("region %d: %+.1f cm, %.2f m2, %s, coverage %.2f, wall contact %.2f, object overlap %.2f, floor beneath %.2f, reachable %s, "
+                  "edges %d %s, low rules %s" % (i, r["elevation"] * 100, r["area"], r["confidence"], r["coverage"], r["wallContact"],
+                                                 r["objectOverlap"], r["floorBeneath"], r["reachable"], len(r["edges"]), d["edgeEvidence"], d["lowRules"]))
+        print("ramps %d, unknown patches %d, box checks %d" % (len(floor["ramps"]), len(floor["unknown"]), len(floor["boxChecks"])))
+    if out_path:
+        with open(out_path, "w", encoding="utf-8") as f:
+            json.dump(block, f, sort_keys=True, indent=1)
+        print("block written to %s" % out_path)
+
+
 def print_registration(level):
     reg = level.get("registration") or {}
     lp = get(level, "placement", "liveToProcessed") or {}
@@ -1254,14 +1372,21 @@ def main(argv):
 
     def option(name):
         return next((a.split("=", 1)[1] for a in argv if a.startswith(name + "=")), None)
-    profile_arg, rise_arg, tape_arg, out_arg = (option(n) for n in VALUE_OPTIONS)
+    profile_arg, rise_arg, tape_arg, out_arg, regions_out = (option(n) for n in VALUE_OPTIONS)
     stairs = "--stairs" in argv
+    regions = "--regions" in argv
     paths = [a for a in argv if not a.startswith("--")]
     if len(paths) != 1:
         raise SystemExit("usage: replay.py <raw-scan.json> [--profile x1,z1,x2,z2] [--refine] "
-                         "[--stairs [--rise <m>] [--tape <tape.json>] [--patches-out <file.json>]]")
+                         "[--stairs [--rise <m>] [--tape <tape.json>] [--patches-out <file.json>]] [--regions [--regions-out <file.json>]]")
     if not stairs and (rise_arg or tape_arg or out_arg):
         raise SystemExit("--rise, --tape and --patches-out need --stairs")
+    if regions_out and not regions:
+        raise SystemExit("--regions-out needs --regions")
+    if regions_out:   # never over the scan, and the folder must be writable (checked before anything is computed)
+        real = os.path.realpath(regions_out)
+        if os.path.realpath(paths[0]) == real or os.path.isdir(real) or not os.access(os.path.dirname(real), os.W_OK):
+            raise SystemExit("--regions-out: %s cannot be written (the scan itself, a folder, or no writable folder)" % regions_out)
     try:
         rise = float(rise_arg) if rise_arg is not None else None
     except ValueError:
@@ -1283,6 +1408,8 @@ def main(argv):
     level = get(raw, "probe", "level")
     if not level:
         raise SystemExit("no probe.level in this scan")
+    if regions:
+        _lv2_floor()   # a missing lv2_floor.py is one clear line, before anything is printed
     if stairs and not _num(get(level, "placement", "floorYProcessed")):
         raise SystemExit("--stairs needs probe.level.placement.floorYProcessed (the heights are relative to it); this scan has none")
     print_registration(level)
@@ -1301,6 +1428,8 @@ def main(argv):
         print("no floor level with >= %d cells" % MIN_CELLS)
         if stairs:
             print_stairs(level, raw, cells, cell, xf, refined, rise, tape, out_arg, placed)
+        if regions:
+            print_regions(raw, refine, regions_out)
         return
     base = levels[0][0]
     print("level  height(cm rel. base)  cells  area(m2)  [absolute rel. processed floor %.1f cm]" % (base / 10))
@@ -1344,6 +1473,8 @@ def main(argv):
             print("only one level: no step to cross")
     if stairs:
         print_stairs(level, raw, cells, cell, xf, refined, rise, tape, out_arg, placed)
+    if regions:
+        print_regions(raw, refine, regions_out)
 
 
 if __name__ == "__main__":

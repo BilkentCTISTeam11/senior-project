@@ -303,3 +303,53 @@ Expectation stated to the owner (unchanged): about ± 3 cm for large platforms, 
 7. Base search window removed (§5.3–§5.5). 8. Lattice statement (§5). 9. Switch mechanism (§6.3).
 10. Home capture: injected-session depth is measured, the stop between rooms is not; no live fit; grid swap (§6.3).
 11. Interruption keeps the last segment instead of dropping the section (§6.3).
+
+## 13. Rev 3 — LV-2a implementation notes (2026-11-15)
+
+What the offline implementation (`apps/mobile/scripts/lv1/lv2_floor.py`, `replay.py --regions`) does that this spec did not say, or says
+differently. LV-2a ran on **synthetic grids only** (`LV-2a-synthetic-results.md`); **every number below is provisional**, a named constant in
+`lv2_floor.py` to be calibrated in LV-1. LV-2b (Swift) must follow these notes, or LV-2a is changed first. Spec §4, §4.1 and §5 are otherwise
+unchanged.
+
+- **Area is share-weighted for mixed cells (§5.4, §5.6).** A cell holding two usable heights counts `MIXED_CELL_AREA` = 0.5 for each level
+  when "cells hold >= 0.25 m2" is tested (level, region). The literal rule counts the edge cells of a tread in full: a 0.9 m wide flight of
+  0.25 m treads (0.225 m2) then clears 0.25 m2.
+- **Join window (§5.4).** A height joins the nearest level within max(25 mm, 3 x `noiseMad`) (`LEVEL_JOIN_NOISE_K` = 3), not a fixed 25 mm: at
+  8 mm cell noise the fixed window tears holes into every level. The first `noiseMad` for separation and window comes from neighbour
+  differences of single-height cells (independent noise assumed), the reported one is the MAD of base cells 15 cm from another level.
+- **`edges[].riser` is nullable (§4.1).** It is `null`: the grid holds no near-vertical samples (the wall class goes to the DEBUG wall store,
+  never to the serialised grid). The contract and `types.ts` of LV-2d must allow `number | null`.
+- **Edges (§5.9).** Boundary points are cracks between a region cell and an in-room cell of another level, kept only where a cell of the
+  level it steps to (lower for a raised region, higher for a pit) is observed within 1 cell (`EDGE_POINT_WINDOW`; spec text says 2). Lines are
+  taken out one at a time (inliers 4 cm), collinear pieces across gaps up to 1 m are one edge, `observed` is the share of its length covered by
+  boundary points (so a gap lowers it), boundary points within 12 cm along an accepted line are the same edge, edges are ordered by
+  observed x length, edges under 0.3 observed are dropped (the best one is kept, flagged in the diagnostics, when none is left), at most 8.
+  `toElevation` is the level the edge steps to, relative to the base.
+- **Base and pits (§5.5).** The base is the lowest qualifying level unless that level is a *pit*: not the dominant (largest) level, under 30 %
+  of the observed floor (`PIT_MIN_SHARE`) **and** under 3.0 m2 (`PIT_MIN_AREA_M2`). Then the dominant level is the base and the lower one is a
+  region of negative elevation. A level lower than the base is always a region with `kind: "pit"`, confidence at most MEDIUM. A sunken room
+  section (>= 30 % or >= 3.0 m2) is the base as before (ring with a hole). The boundary blurs by ~0.5 m2 because the area is measured.
+- **New `kind` on a region (§4.1):** `"raised"` (default), `"pit"` (elevation < 0), `"tooHighForFloor"` (elevation > 0.60 m, `TOO_HIGH_M`).
+  Optional keys: `outlineFallback: true` (the outline was not simple and the convex hull is reported) and `droppedOuterArea` (m2 of other outer
+  loops of a diagonal pinch that were not drawn; only the largest loop is kept).
+- **Confidence (§5.11) adds:**
+  - LOW when the elevation is over 0.60 m (`tooHighForFloor`; kitchen counters, tables, beds stay regions, never an offer above LOW);
+  - LOW with reason `stairRun` for >= 3 regions of <= 0.8 m2 each, next to each other (boxes within 0.3 m), rising 0.10-0.25 m per step (one
+    missing tread allowed): part of a stair, left for LV-6;
+  - HIGH only up to 0.40 m (`MAX_PLAUSIBLE_RAISED_M`);
+  - not above MEDIUM when the smallest width is under 1.0 m and the region touches at most one wall (a wall is touched along >= 0.6 m of
+    outline within 10 cm of it) or when it is a pit.
+  - "Free-standing" (seat-height rule) means wallContact < 0.05. `floorBeneath` is counted over interior cells (edge cells excluded).
+- **The grid's zero.** Grid heights are relative to RoomPlan's floor plane, in the session frame (`placement.floorYSession`, the processed
+  `floorY` minus the fit's Y translation). They are the same plane; the Swift comment saying "relative to the processed floor" is imprecise.
+  *Follow-up, not done in this part:* correct that comment and LV-1 §3.4 wording in the next Swift change.
+- **Clipping (§5.8).** Regions are clipped to the floor polygon by cell centre (the mask), then snapped to walls within 7.5 cm; no polygon
+  boolean operation. Outlines come from marching squares on a smoothed signed field (3 x 3 binomial; mixed cells are 0, other cells -1) so a
+  missing edge cell does not notch them.
+- **`sampling.segments`** is `1 + level.restarts` (a scan without `restarts`: 2 when `interrupted`, else 1). `reducedRateSeconds` is not in the
+  dump and is 0. An unmeasured fit gives `alignment.applied = 'none'` (a measured fit over the G-R limits does too: peak 3 cm, MAD 3 cm,
+  matched fraction 0.5); the floor polygon is the one of the largest polygon area (native picks by bounding box: LV-2d aligns).
+- **`belowResolution`** is a count of coherent cell patches under the detectable minimum (a 3 x 3 median offset between max(8 mm, 2 x
+  `noiseMad`) and the level separation), not of physical features: one rug may count 3.
+- **Offline CLI:** `replay.py <scan> --regions [--regions-out <file>]` (the second flag is an addition); a grid `version` other than 1 gives a
+  block without `floor` and a note, no exception.
