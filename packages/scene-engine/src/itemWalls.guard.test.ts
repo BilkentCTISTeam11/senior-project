@@ -28,6 +28,7 @@ const ALLOWED: [string, string, string, number?][] = [
   ['packages/scene-engine/src/wallReproject.ts', 'wall = newWalls[item.wallIndex!]!;', 'reprojectWallItems skips run-owned items (M2)'],
   ['packages/scene-engine/src/wallReproject.ts', 'const current = item.wallIndex === undefined ? undefined : walls[item.wallIndex];', 'repairDetachedWallItems skips run-owned items (M2)'],
   ['apps/web/src/editor/editor.store.ts', 'const wall = item.wallIndex === undefined ? undefined : walls[item.wallIndex];', 'hangCurtains, curtainsOnRail (57-D) and railCurtainsOf (CV2-21c): curtains only', 3],
+  ['apps/web/src/editor/match/matchCurtain.ts', 'const wall = wallsOf(room.floorPolygon)[item.wallIndex];', 'a matched curtain (never a run member) hung on its window rail in the same commit (M9-7 review H2)'],
   ['apps/web/src/editor/curtainLayerRender.ts', 'const wall = item.wallIndex === undefined ? undefined : walls[item.wallIndex];', 'the render plan of curtains on a layered rail (CV2-21b): curtains only'],
   ['apps/web/src/editor/editor.store.ts', 'const wall = item.wallIndex === undefined ? undefined : wallsOf(room.floorPolygon)[item.wallIndex];', 'curtainsOnRailOf (57-D): curtains only'],
   ['apps/web/src/editor/editor.store.ts', 'const wall = item.wallIndex !== undefined ? walls[item.wallIndex] : undefined;', 'findDuplicatePlacement (58-A): duplicateItem refuses run members and slot guests (main c2d8d123 merge)'],

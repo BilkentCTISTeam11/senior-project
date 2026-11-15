@@ -162,3 +162,22 @@ describe('surface decisions (M9-4 P3)', () => {
     expect(mergeEntries({}, patch(over), 't')).toBeNull();
   });
 });
+
+describe('M9-7b S1c: the curtain question (answers validated against its options, candidates kept)', () => {
+  const curtains = { entries: [{ capturedId: 'k1', kind: 'question', candidates: [{ productId: 'perde1' }], question: { key: 'curtain-behind', options: ['window', 'balcony-door', 'none'] } }, { capturedId: 'k2', mergedInto: 'k1', candidates: [{ productId: 'perde1' }], question: { key: 'curtain-behind', options: ['window', 'balcony-door', 'none'] } }] };
+  it('accepts each option as an answer and only those', () => {
+    for (const answer of ['window', 'balcony-door', 'none']) expect(patchProblem(curtains, [{ capturedId: 'k1', state: 'answered', answer }]), answer).toBeNull();
+    expect(patchProblem(curtains, [{ capturedId: 'k1', state: 'answered', answer: 'maybe' }])).toMatch(/not an option/);
+    expect(patchProblem(curtains, [{ capturedId: 'k1', state: 'answered' }])).toMatch(/answer goes with answered only/);
+  });
+  it('the kept candidate can be accepted or swapped after a "yes" (it backs the placed item), and a foreign product cannot', () => {
+    expect(patchProblem(curtains, [{ capturedId: 'k1', state: 'accepted' }])).toBeNull();
+    expect(patchProblem(curtains, [{ capturedId: 'k1', state: 'swapped', productId: 'perde1' }])).toBeNull();
+    expect(patchProblem(curtains, [{ capturedId: 'k1', state: 'swapped', productId: 'other' }])).toMatch(/not a candidate/);
+  });
+  it('is stored per design like every other decision (the merge keeps the answer, the later entry of one body wins)', () => {
+    const merged = mergeEntries({}, [{ capturedId: 'k1', state: 'answered', answer: 'window' }, { capturedId: 'k1', state: 'answered', answer: 'none' }], 't');
+    expect(merged!.k1).toEqual({ state: 'answered', answer: 'none', at: 't' });
+  });
+});
+

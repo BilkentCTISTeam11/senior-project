@@ -1,4 +1,5 @@
 import type { Dims } from './group.js';
+import type { AxisMask } from './score.js';
 
 /**
  * Size-based AUTO (owner decision 2026-11-15; behind ROOM_MATCH_SIZE_AUTO, default off). Until the PHOTO pass is calibrated, an entry that is both
@@ -26,6 +27,13 @@ export interface SizeAutoCandidate {
   sizeDeltaCm: { w: number; d: number; h: number };
 }
 
+/**
+ * M9-7b (owner Q7 (a), confirmed as Q9 (a)): in mode `fits` a DETECTOR entry whose depth (or height, for a flat key) was not measured may still be AUTO,
+ * marked `autoLoose`: the unmeasured axis is left out of `fits`. Off, such an entry is never AUTO, which would also remove the detector AUTO placements
+ * of today. One switch for the whole matcher; LOW-quality entries are never AUTO either way.
+ */
+export const DETECTOR_MASKED_FITS_AUTO = true;
+
 /** The params block of a run (the ambiguous flag is added by the engine when ROOM_MATCH_SIZE_AUTO_AMBIGUOUS is on). */
 export const SIZE_AUTO_PARAMS = {
   maxDeltaM: SIZE_AUTO_MAX_DELTA_M, maxRel: SIZE_AUTO_MAX_REL, rank2Margin: SIZE_AUTO_RANK2_MARGIN, minCategory: SIZE_AUTO_MIN_CATEGORY,
@@ -36,14 +44,16 @@ export function passesSizeAutoFits(top: SizeAutoCandidate, topDimsFromGlb = fals
   return !topDimsFromGlb && top.fits && top.components.category >= SIZE_AUTO_MIN_CATEGORY;
 }
 
-/** The largest axis difference of a candidate, in cm (absolute). */
-export function maxAxisDeltaCm(c: SizeAutoCandidate): number {
-  return Math.max(Math.abs(c.sizeDeltaCm.w), Math.abs(c.sizeDeltaCm.h), Math.abs(c.sizeDeltaCm.d));
+/** The largest axis difference of a candidate, in cm (absolute), over the MEASURED axes only (an unmeasured default depth is not a difference). */
+export function maxAxisDeltaCm(c: SizeAutoCandidate, mask?: AxisMask): number {
+  return Math.max(mask && !mask[0] ? 0 : Math.abs(c.sizeDeltaCm.w), mask && !mask[1] ? 0 : Math.abs(c.sizeDeltaCm.h), mask && !mask[2] ? 0 : Math.abs(c.sizeDeltaCm.d));
 }
 
 /** True when `top` (rank 1) is exact in size and clearly ahead of `second` (rank 2, if any). `scanned` is [w, h, d] in metres; `topDimsFromGlb`: the product's size was taken from its GLB. */
-export function passesSizeAuto(scanned: Dims, top: SizeAutoCandidate, second: SizeAutoCandidate | undefined, topDimsFromGlb = false, allowAmbiguous = false): boolean {
+export function passesSizeAuto(scanned: Dims, top: SizeAutoCandidate, second: SizeAutoCandidate | undefined, topDimsFromGlb = false, allowAmbiguous = false, mask?: AxisMask): boolean {
   if (topDimsFromGlb) return false;
+  // Exact needs all three axes measured (M9-7b): an entry with a masked axis is never exact, so in mode `fits` it is `autoLoose` and in the other modes never AUTO.
+  if (mask && mask.some((measured) => !measured)) return false;
   if (!top.fits || !(top.components.category >= SIZE_AUTO_MIN_CATEGORY)) return false;
   const eps = 1e-9;
   const axes: Array<[number, number]> = [[top.sizeDeltaCm.w, scanned[0]], [top.sizeDeltaCm.h, scanned[1]], [top.sizeDeltaCm.d, scanned[2]]];

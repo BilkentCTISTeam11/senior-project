@@ -16,6 +16,16 @@ describe('M9-4 P1c proposal parser', () => {
     expect(parseProposal(proposalOf([{ ...entry('a'), candidates: Array(4).fill({ productId: 'p', score: 1, sizeDeltaCm: { w: 0, d: 0, h: 0 }, fits: true }) }]))).toBeNull();
     expect(parseProposal(proposalOf([{ ...entry('a'), candidates: [{ productId: 7 } as never] }]))).toBeNull();
   });
+  it('M9-7b: axisMask is read when some axis was not measured; a malformed or all-measured value drops the field and never the entry', () => {
+    const parse = (axisMask: unknown) => parseProposal(proposalOf([{ ...entry('a'), axisMask } as never]));
+    expect(parse([true, true, false])?.entries[0]!.axisMask).toEqual([true, true, false]);
+    for (const bad of [[true, true], [true, true, 'no'], 'x', null, [true, true, true], {}, [true, true, false, true]]) {
+      const p = parse(bad);
+      expect(p).not.toBeNull();
+      expect(p!.entries).toHaveLength(1);
+      expect(p!.entries[0]).not.toHaveProperty('axisMask');
+    }
+  });
   it('reads the review state defensively', () => {
     expect(parseDecisions(null)).toEqual({});
     const d = parseDecisions({ d1: { applied: { runId: 'r', applyId: 'a', at: 't', designVersion: 2 }, entries: { x: { state: 'kept', at: 't' }, y: { state: 'bogus' } } }, d2: 5 });

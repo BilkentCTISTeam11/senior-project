@@ -5,7 +5,8 @@ import { SurfacePicker } from './SurfacePicker';
 import { Canvas, useThree } from '@react-three/fiber';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { MathUtils } from 'three';
-import { effectiveRoom, fixtureOn, sceneBackground } from '@keyif/scene-engine';
+import { detectedDisplayObjects, detectedHintsForDisplay, effectiveRoom, fixtureOn, sceneBackground } from '@keyif/scene-engine';
+import { matchWebEnabled } from '../match/match.api';
 import { type CameraMode, useEditorStore } from '../editor.store';
 import { groupMemberIds } from '../modularEditing';
 import { useVisibleIssueIds } from '../IssueNotices';
@@ -158,6 +159,15 @@ function SceneContents({ stairView }: { stairView: RoomStairView }) {
   const designZones = scene?.designZones;
   const walkRoom = useMemo(() => (room ? effectiveRoom(room, { designZones }) : room), [room, designZones]);
   const captured = useEditorStore(selectEffectiveCapturedObjects);
+  // M9-7b S1b (owner Q6 (a)): unedited detector boxes are DRAWN at the pose the matcher's hints give them (display only: ids, picking, hide and replace stay on the real
+  // objects). Behind the match flag, like the hints themselves: without the matcher there is nothing the corrected pose agrees with.
+  const displayHints = useMemo(() => (matchWebEnabled() && room ? detectedHintsForDisplay(room) : undefined), [room]);
+  // Only the design's per-box edits matter for the display (which boxes the user touched), not every other scene change.
+  const capturedEdits = scene?.capturedEdits;
+  const display = useMemo(
+    () => (displayHints && room ? detectedDisplayObjects(room, { capturedEdits }, captured, displayHints) : undefined),
+    [displayHints, room, capturedEdits, captured],
+  );
   // Task 59: a marker shows while its issue is fresh, the issues panel is open, or the item is hovered or selected.
   const { blocked, warned } = useVisibleIssueIds();
   useEffect(() => invalidate(), [blocked, warned, invalidate]);
@@ -189,7 +199,7 @@ function SceneContents({ stairView }: { stairView: RoomStairView }) {
       <RoomShell room={shellRoom} scene={scene} stairView={stairView} />
       {/* P3-6i: the home's stairs (read-only, no pointer, no fade); already stale-frame checked. */}
       <HomeStairsLayer view={stairView} />
-      <CapturedObjectsMesh objects={captured} editable={canvasInteractive} />
+      <CapturedObjectsMesh objects={display?.objects ?? captured} outlined={display?.duplicates} editable={canvasInteractive} />
       {/* LV-8b step 4: the 3D "Düzenle" handles of the selected zone (flags default off: nothing is mounted). */}
       {areaEdit3d && <AreaEditHandles3D />}
       {/* LV-8e-3: the zone adapter of the same 3D handles (needs the zone flag as well). */}

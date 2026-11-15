@@ -117,7 +117,9 @@ describe('matcher engine (P1b)', () => {
     expect(p.entries.find((e) => e.capturedId === 'hood')).toMatchObject({ kind: 'replace', tier: 'CHOOSE', reasonCode: 'R1_HOOD', conflict: { decision: 'decided', chosen: 'appliances.range_hood' } });
   });
 
-  it('R3 and R4 keep the box of a curtain over an interior door and of a detector box inside another box, and leave them out of the groups', async () => {
+  // S1c (owner Q1 (c)): R3 no longer gives a curtain over an interior door up silently: it is asked about (a question) when there is a curtain product to ask with, and
+  // is a plain box with the usual reason when there is none. R4 is unchanged.
+  it('R4 keeps the box of a detector box inside another box and leaves it out of the groups; a curtain over an interior door is a question (R3 turned into the question, S1c)', async () => {
     const room = RoomDocumentSchema.parse({
       schemaVersion: 1, source: 'CAPTURE', originClass: 'A', floorPolygon: [[0, 0], [6, 0], [6, 5], [0, 5]], ceilingHeight: 2.6,
       openings: [{ id: 'd1', wallIndex: 0, type: 'DOOR', width: 0.9, height: 2.1, sillHeight: 0, offset: 1.0, swing: 'NONE' }],
@@ -129,9 +131,15 @@ describe('matcher engine (P1b)', () => {
     });
     const res = await runMatch(inputOf(room), { crops: undefined, catalogue: catalogue([prod('tvu', 'tv-unitesi', 1.6, 0.6, 0.5)]), yieldFn: noYield });
     const p = proposalOf(res);
-    expect(p.entries.find((e) => e.capturedId === 'curt')).toMatchObject({ tier: 'KEEP', reasonCode: 'R3', groupId: null });
+    // No curtain product: nothing to ask with, so the curtain is an ordinary box (no R3 any more).
+    expect(p.entries.find((e) => e.capturedId === 'curt')).toMatchObject({ tier: 'KEEP', reasonCode: 'CURTAIN_NO_PHOTO' });
+    expect(p.entries.find((e) => e.capturedId === 'curt')!.reasonCode).not.toBe('R3');
     expect(p.entries.find((e) => e.capturedId === 'plant')).toMatchObject({ tier: 'KEEP', reasonCode: 'R4', groupId: null });
-    expect(res.kind === 'proposal' && res.counts).toMatchObject({ demoted: 2, groups: 1 });
+    expect(res.kind === 'proposal' && res.counts).toMatchObject({ demoted: 1, groups: 2 });
+    // With a curtain product the same box is the question, with its candidate kept.
+    const withCurtain = proposalOf(await runMatch(inputOf(room), { crops: undefined, catalogue: catalogue([prod('tvu', 'tv-unitesi', 1.6, 0.6, 0.5), prod('perde', 'perde', 1.6, 2.4, 0.1)]), yieldFn: noYield }));
+    expect(withCurtain.entries.find((e) => e.capturedId === 'curt')).toMatchObject({ kind: 'question', tier: 'KEEP', reasonCode: 'CURTAIN_BEHIND', question: { key: 'curtain-behind', options: ['window', 'balcony-door', 'none'] }, approximate: true });
+    expect(withCurtain.entries.find((e) => e.capturedId === 'curt')!.candidates.map((c) => c.productId)).toEqual(['perde']);
   });
 
   it('caps the room at 64 objects and ends PARTIAL', async () => {

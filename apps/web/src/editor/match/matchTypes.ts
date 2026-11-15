@@ -48,6 +48,14 @@ export interface MatchEntry {
   autoAmbiguous?: true;
   /** Only on a size-basis AUTO entry: the placed product is more than 3 cm / 5 % off the scanned box (mode `fits`). Absent for anything but `true`. */
   autoLoose?: true;
+  /** M9-7b: the measured axes of the scanned box `[w, h, d]`, present only when one was NOT measured (a detector box's default depth, a clamped size). Malformed: dropped. */
+  axisMask?: readonly [boolean, boolean, boolean];
+  /** M9-7b: a FLOOR detector box that stands on a raised level (`levelId` null = the room floor): the level the product is placed on instead of the box's saved y = 0. Malformed: dropped. */
+  level?: { levelId: string | null; y: number };
+  /** M9-7b (R5): the second boxes of the same item; they are hidden with this entry when its product replaces it. Malformed: dropped. */
+  absorbs?: readonly string[];
+  /** M9-7b: on a LOW-quality entry (`reasonCode: 'LOW_QUALITY'`), the first hint reason code; the sheet words it in the user's language. Malformed: dropped. */
+  lowReason?: string;
 }
 
 /** M9-4 P2: the proposal for one door or window of the room (additive `openings[]` of proposal v1). */
@@ -230,7 +238,28 @@ function parseEntry(v: unknown): MatchEntry | null {
     ...(v.autoBasis === 'size' || v.autoBasis === 'photo' ? { autoBasis: v.autoBasis } : {}),
     ...(v.autoAmbiguous === true && v.autoBasis === 'size' ? { autoAmbiguous: true as const } : {}),
     ...(v.autoLoose === true && v.autoBasis === 'size' ? { autoLoose: true as const } : {}),
+    ...axisMaskOf(v.axisMask),
+    ...levelOf(v.level),
+    ...absorbsOf(v.absorbs),
+    ...(typeof v.lowReason === 'string' && /^[A-Z_]{1,32}$/.test(v.lowReason) ? { lowReason: v.lowReason } : {}),
   };
+}
+
+/** M9-7b: `level` and `absorbs` are additive and optional like `axisMask`: a malformed value drops the field only. */
+function levelOf(v: unknown): { level: { levelId: string | null; y: number } } | Record<string, never> {
+  if (!isRecord(v) || !num(v.y) || v.y < 0 || v.y > 20 || !(v.levelId === null || str(v.levelId, 64))) return {};
+  return { level: { levelId: v.levelId, y: v.y } };
+}
+function absorbsOf(v: unknown): { absorbs: readonly string[] } | Record<string, never> {
+  const ids = strings(v, 16);
+  return ids && ids.length > 0 ? { absorbs: ids } : {};
+}
+
+/** M9-7b: `axisMask` is additive and optional, so a malformed value (not three booleans, or all measured) drops the field, never the entry or the proposal. */
+function axisMaskOf(v: unknown): { axisMask: readonly [boolean, boolean, boolean] } | Record<string, never> {
+  if (!Array.isArray(v) || v.length !== 3 || !v.every((b) => typeof b === 'boolean')) return {};
+  const mask = v as [boolean, boolean, boolean];
+  return mask.every(Boolean) ? {} : { axisMask: [mask[0], mask[1], mask[2]] as const };
 }
 
 const STYLES: readonly string[] = ['SINGLE', 'DOUBLE', 'GLAZED'];

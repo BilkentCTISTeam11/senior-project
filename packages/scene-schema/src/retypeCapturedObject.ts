@@ -35,6 +35,8 @@ export function retypeCapturedObject(object: CapturedObject, key: string): Captu
   const next = { ...object, category: key, userCorrected: true };
   // M9-1c: a generated GLB of one kind is wrong for another.
   delete next.generatedModel;
+  // M9-7b S2: the capture quality describes the box as the detector saw it, as the old type; it no longer describes the retyped object.
+  delete next.captureQuality;
   const anchor = effectiveAnchor(object);
   if (definition.allowedAnchors.includes(anchor)) {
     next.anchor = anchor;

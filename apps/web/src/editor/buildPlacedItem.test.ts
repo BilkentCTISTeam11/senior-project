@@ -119,6 +119,40 @@ it('breaks nearest-wall corner ties by captured facing angle', () => {
       .wallIndex,
   ).toBe(0);
 });
+// M9-7b S1a-3: the wall of a captured wall box is chosen by `wallForCapturedBox` from the box's BACK face (the shared rule of the matcher's hints); these pin it
+// through `buildPlacedItem` itself (the rule used to be a copy in this file, and a copy of that copy was the only test).
+const wallProduct = { ...product, anchorType: 'WALL' as const };
+it('a wall box with a depth is attached to the wall its back face touches, even where its centre is nearer another wall', () => {
+  // A 0.6 m deep box in the corner of walls 0 (z = 0) and 3 (x = 0), facing +z: its centre (0.25, 0.3) is 0.25 from wall 3 and 0.3 from wall 0, its back face (0.25, 0) is ON wall 0.
+  const pose = { position: { x: 0.25, y: 1, z: 0.3 }, rotationY: 0 };
+  expect(buildPlacedItem(room, scene, wallProduct, { ...pose, depth: 0.6 }).wallIndex).toBe(0);
+  // Without a depth the point is the pose centre (an ordinary pose): the centre rule it always had.
+  expect(buildPlacedItem(room, scene, wallProduct, pose).wallIndex).toBe(3);
+});
+it('the wall pick over a grid of poses is the nearest wall (a straight distance, no tie), the depth-less pose being the centre', () => {
+  const walls = [0, 1, 2, 3].map((i) => ({ i, a: room.floorPolygon[i]!, b: room.floorPolygon[(i + 1) % 4]! }));
+  const dist = (x: number, z: number, w: (typeof walls)[number]) => {
+    const [ax, az] = w.a;
+    const [bx, bz] = w.b;
+    const t = Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (z - az) * (bz - az)) / ((bx - ax) ** 2 + (bz - az) ** 2)));
+    return Math.hypot(x - (ax + t * (bx - ax)), z - (az + t * (bz - az)));
+  };
+  let checked = 0;
+  for (let x = -0.3; x <= 6.3; x += 0.37) {
+    for (let z = -0.3; z <= 5.3; z += 0.41) {
+      const ranked = walls.map((w) => ({ i: w.i, d: dist(x, z, w) })).sort((p, q) => p.d - q.d);
+      if (ranked[1]!.d - ranked[0]!.d < 1e-6) continue; // a tie is decided by the facing, pinned separately
+      expect(buildPlacedItem(room, scene, wallProduct, { position: { x, y: 1, z }, rotationY: 0.2 }).wallIndex, `${x},${z}`).toBe(ranked[0]!.i);
+      checked++;
+    }
+  }
+  expect(checked).toBeGreaterThan(200);
+});
+it('a wall item added without a pose keeps the first wall and its nudge along it', () => {
+  const a = buildPlacedItem(room, scene, wallProduct);
+  expect(a.wallIndex).toBe(0);
+  expect(a.position.x).toBeCloseTo(3, 9); // the wall's middle, the first nudge being 0
+});
 it('preserves ordinary FLOOR and WALL add positions and the repeating nudge sequence', () => {
   const positions = [0, 1, 2, 3].map((count) => {
     const items = Array.from({ length: count }, (_, i) => ({

@@ -40,9 +40,12 @@ function CapturedPickingLayer() {
 export const CapturedObjectsMesh = memo(function CapturedObjectsMesh({
   objects,
   editable = false,
+  outlined,
 }: {
   objects: RoomDocument['capturedObjects'];
   editable?: boolean;
+  /** M9-7b S1b: the second boxes of one item (R5 twins): drawn as an outline only, still the real object for picking. */
+  outlined?: ReadonlySet<string>;
 }) {
   const query = useProxyTemplates();
   const templates = query.isError ? NO_TEMPLATES : (query.data ?? NO_TEMPLATES);
@@ -57,6 +60,7 @@ export const CapturedObjectsMesh = memo(function CapturedObjectsMesh({
             object={object}
             templates={templates}
             editable={editable}
+            outline={outlined?.has(object.id) === true}
           />
         ))}
     </group>
@@ -67,10 +71,12 @@ const CapturedObjectTemplate = memo(function CapturedObjectTemplate({
   object,
   templates,
   editable,
+  outline,
 }: {
   object: CapturedObject;
   templates: readonly ProxyTemplate[];
   editable: boolean;
+  outline: boolean;
 }) {
   // Picking depends on identity, kind/anchor and size, never the dragged pose or colour.
   const { id, category, rawCategory, anchor, width, depth, height } = object;
@@ -94,7 +100,7 @@ const CapturedObjectTemplate = memo(function CapturedObjectTemplate({
       ),
     [id, category, rawCategory, anchor, width, depth, height, templates],
   );
-  return <CapturedObjectProxy object={object} template={template} editable={editable} />;
+  return <CapturedObjectProxy object={object} template={outline ? undefined : template} editable={editable} outline={outline} />;
 });
 
 export const CapturedObjectProxy = memo(CapturedObjectProxyView);
@@ -102,26 +108,28 @@ export function CapturedObjectProxyView({
   object,
   template,
   editable,
+  outline = false,
 }: {
   object: CapturedObject;
   template?: ProxyTemplate;
   editable: boolean;
+  outline?: boolean;
 }) {
   const selected = useEditorStore((s) => s.selectedCapturedId === object.id);
   const select = useEditorStore((s) => s.selectCaptured);
   const dragHandlers = useCapturedDrag(object, editable);
   const box = capturedObjectBox(object);
-  const choice = chooseCapturedModel(object, template);
+  const choice = outline ? ({ kind: 'box' } as ReturnType<typeof chooseCapturedModel>) : chooseCapturedModel(object, template);
   const proxy = (
     <ModelErrorBoundary
       key={template ? `${template.id}:${template.glbUrl}` : 'box'}
-      fallback={<CapturedBox object={object} />}
+      fallback={<CapturedBox object={object} outline={outline} />}
     >
-      <Suspense fallback={<CapturedBox object={object} />}>
+      <Suspense fallback={<CapturedBox object={object} outline={outline} />}>
         {template ? (
           <CapturedProxy object={object} template={template} />
         ) : (
-          <CapturedBox object={object} />
+          <CapturedBox object={object} outline={outline} />
         )}
       </Suspense>
     </ModelErrorBoundary>
@@ -182,17 +190,17 @@ export function CapturedObjectProxyView({
   );
 }
 
-function CapturedBox({ object }: { object: CapturedObject }) {
+function CapturedBox({ object, outline = false }: { object: CapturedObject; outline?: boolean }) {
   const box = capturedObjectBox(object);
   return (
     <mesh position={box.position} rotation={box.rotation} raycast={() => null} {...renderExclude('proxy-box')}>
       <boxGeometry args={box.size} />
-      <meshStandardMaterial
-        color={object.colorHex ?? '#808080'}
-        transparent
-        opacity={0.6}
-        depthWrite={false}
-      />
+      {outline ? (
+        // M9-7b S1b: the second box of one item is only a wire outline (the kept box carries the item).
+        <meshBasicMaterial color="#808080" wireframe transparent opacity={0.5} depthWrite={false} />
+      ) : (
+        <meshStandardMaterial color={object.colorHex ?? '#808080'} transparent opacity={0.6} depthWrite={false} />
+      )}
     </mesh>
   );
 }

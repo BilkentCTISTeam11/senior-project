@@ -3605,6 +3605,7 @@
     "blockedSave": "Could not save: {{reason}}",
     "rotateLeft": "Rotate left",
     "rotateRight": "Rotate right",
+    "turn180": "Turn 180°",
     "rotationAngle": "Rotation angle (degrees)",
     "beamAngle": "Beam angle (degrees)",
     "beamCaption": "Beam angle",
@@ -5215,6 +5216,7 @@
         }
       },
       "demoted": "Some items placed from the scan now count as your own placements toward the plan limit.",
+      "frontFlipped": "The scan had this item facing the wall, so it was turned around. Use Turn 180° to undo.",
       "title": "Scanned objects",
       "running": "Matching scanned objects…",
       "ready_one": "Suggestions for scanned objects are ready ({{count}})",
@@ -5259,6 +5261,8 @@
       "bigger": "{{n}} cm bigger",
       "smaller": "{{n}} cm smaller",
       "mayNotFit": "May not fit",
+      "facingQuestion": "Facing the right way?",
+      "turn180": "Turn 180°",
       "revertNone": "Nothing to undo",
       "revertYes": "Back to boxes",
       "placedSkipped": "{{placed}} objects placed, {{skipped}} not placed: {{list}}",
@@ -5282,6 +5286,8 @@
         "climate.air_conditioner": "Air conditioner",
         "lighting.chandelier": "Chandelier",
         "climate.ceiling_fan": "Ceiling fan",
+        "window": "Yes, a window",
+        "balcony-door": "Yes, a balcony door",
         "none": "Neither"
       },
       "reason": {
@@ -5303,6 +5309,10 @@
       "summaryNone": "No suggestions waiting",
       "summaryPlaced_one": "{{count}} object placed in total",
       "summaryPlaced_other": "{{count}} objects placed in total",
+      "curtainNeedsWindow": "To place the curtain, a window has to be added to this wall.",
+      "curtainNeedsDoor": "To place the curtain, a balcony door has to be added to this wall.",
+      "curtainNo": "No, keep the box",
+      "curtainBehind": "Is there a window or a balcony door behind it?",
       "questionTitle": "Which one is this: {{options}}?",
       "or": " or ",
       "why": {
@@ -5315,7 +5325,23 @@
         "KITCHEN_RUN": "Kitchen cabinet: the scanned box stays as it is",
         "AUTO_SIZE": "Placed to match the size",
         "AUTO_SIZE_ambiguous": "Placed to match the size · other products of the same size exist",
-        "AUTO_SIZE_loose": "A product of nearly the same size was placed (difference: {{n}} cm)"
+        "CURTAIN_BEHIND": "If you say yes, your answer is saved; a curtain can only be placed once this wall has a window or a balcony door. If you say no, the box stays as it is.",
+        "AUTO_SIZE_loose": "A product of nearly the same size was placed (difference: {{n}} cm)",
+        "LOW_QUALITY": "Approximate: the box was seen incompletely · {{reason}}"
+      },
+      "lowReason": {
+        "FRAGMENT": "a fragment",
+        "CLAMPED_W": "size at its limit",
+        "CLAMPED_H": "size at its limit",
+        "CLAMPED_D": "size at its limit",
+        "NO_OPENING": "no window",
+        "INSIDE_ROOMPLAN": "inside another object",
+        "STRADDLES_LEVEL": "on a step edge",
+        "LIFTED_TO_LEVEL": "on a raised area",
+        "PAST_WALL_END": "runs past the wall",
+        "LOW_SCORE": "seen only briefly",
+        "FEW_OBS": "seen only briefly",
+        "DUPLICATE": "a second box"
       },
       "failed": "The scanned objects could not be matched. The boxes stay as they are.",
       "refresh": "Refresh",

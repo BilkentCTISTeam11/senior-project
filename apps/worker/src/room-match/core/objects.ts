@@ -1,6 +1,7 @@
-import { capturedPermissions, wallsOf } from '@keyif/scene-engine';
-import { matchCategoryForCaptureKey, toCaptureKey, type CapturedObject, type RoomDocument } from '@keyif/scene-schema';
+import { capturedPermissions, detectorAxisMask, wallsOf, type DetectedHint } from '@keyif/scene-engine';
+import { effectiveAnchor, matchCategoryForCaptureKey, toCaptureKey, type AnchorType, type CapturedObject, type CaptureQuality, type RoomDocument } from '@keyif/scene-schema';
 import type { Dims } from './group.js';
+import type { AxisMask } from './score.js';
 
 /**
  * The room's captured objects as the matcher sees them (port of tools/m9-match/m9_match/trial/objects.py, plus the plausibility rules R1 to R4
@@ -71,6 +72,12 @@ export interface MatchObject {
   replaceable: boolean;
   skipReason: string | null;
   wallType: boolean;
+  /** `effectiveAnchor` of the scanned box (M9-7a S5: a ceiling box is front-less, so the matcher may swap its w/d). Absent = FLOOR. */
+  anchor?: AnchorType;
+  /** M9-7b: the detector hint of this object (absent for RoomPlan, manual and uncorrectable objects, and when none was computed). */
+  hint?: DetectedHint;
+  /** M9-7b: the measured axes (`[w, h, d]`) of a DETECTOR box; absent = all measured. */
+  axisMask?: AxisMask;
 }
 export const dimsOf = (o: Pick<MatchObject, 'w' | 'h' | 'd'>): Dims => [o.w, o.h, o.d];
 
@@ -79,7 +86,18 @@ export const dimsOf = (o: Pick<MatchObject, 'w' | 'h' | 'd'>): Dims => [o.w, o.h
  * in the list as not replaceable (it still takes part in the plausibility rules). `capped` is the number of replaceable objects dropped over
  * `maxObjects` (the largest by volume stay).
  */
-export function objectsFromRoom(room: Pick<RoomDocument, 'capturedObjects'>, maxObjects = 64): { objects: MatchObject[]; capped: number } {
+/**
+ * M9-7b: the axes of a DETECTOR box that were measured. A detector box carries a default depth (a flat key, such as a rug, a default height), and an
+ * axis the normaliser clamped to a table bound (hint reasons `CLAMPED_W/H/D`) is a bound, not a measurement. Until S2 stores the per-axis status, this is
+ * the inference; `captureQuality.size` will replace it. Other sources have every axis.
+ */
+export function axisMaskFor(source: string | undefined, category: string, hint?: DetectedHint, userCorrected?: boolean, quality?: CaptureQuality): AxisMask | undefined {
+  // A box the user corrected has the user's own size: nothing about it is a default or a clamp.
+  if (userCorrected) return undefined;
+  return detectorAxisMask(source, category, hint?.reasons ?? [], quality);
+}
+
+export function objectsFromRoom(room: Pick<RoomDocument, 'capturedObjects'>, maxObjects = 64, hints?: ReadonlyMap<string, DetectedHint>): { objects: MatchObject[]; capped: number } {
   const all: MatchObject[] = [];
   for (const o of room.capturedObjects) {
     if (!o.visible) continue;
@@ -92,6 +110,9 @@ export function objectsFromRoom(room: Pick<RoomDocument, 'capturedObjects'>, max
       replaceable: !structure && permitted,
       skipReason: structure ? 'structure (never replaced)' : permitted ? null : 'not replaceable in the editor',
       wallType: startsWithAny(category, WALL_PREFIXES),
+      anchor: effectiveAnchor(o as CapturedObject),
+      ...(hints?.get(o.id) ? { hint: hints.get(o.id)! } : {}),
+      ...(axisMaskFor(o.source, category, hints?.get(o.id), o.userCorrected, o.captureQuality) ? { axisMask: axisMaskFor(o.source, category, hints?.get(o.id), o.userCorrected, o.captureQuality)! } : {}),
     });
   }
   // Only objects the matcher can replace count toward the cap: large structure boxes (walls, beams) would win a volume sort and push furniture out.

@@ -8,7 +8,7 @@ import { selectionToolbarVisible } from '../shellSelection';
 import { type ThreeEvent, useFrame, useThree } from '@react-three/fiber';
 import { memo, Suspense, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Copy, MoveUpRight, Lightbulb, LightbulbOff, Palette, Repeat2, RotateCcw, RotateCw, Trash2, X } from 'lucide-react';
+import { Copy, MoveUpRight, Lightbulb, LightbulbOff, Palette, RefreshCw, Repeat2, RotateCcw, RotateCw, Trash2, X } from 'lucide-react';
 import { Box3, Color, type Group, type Material, type Mesh, MeshStandardMaterial, type Object3D, Plane, Raycaster, type Texture, Vector3 } from 'three';
 import { type PlacedItem, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import {
@@ -42,7 +42,7 @@ import {
   itemDims,
   isCustomFurnitureItem,
 } from '@keyif/scene-engine';
-import { FloatingSelectionToolbar } from '../FloatingSelectionToolbar';
+import { FloatingSelectionToolbar, useBadgeSide } from '../FloatingSelectionToolbar';
 import { focusEditorMenu } from '../capturedAccessibility';
 import { availableVariants, hasFamily } from '../variants';
 import { type EditorProduct } from '../editor.api';
@@ -398,6 +398,12 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
             <RotateCw className="size-4" />
           </ToolbarButton>
           <RotationAngleInput item={item} />
+          {/* M9-7a: one tap for a product that came in facing the wrong way (a ceiling item's 180 degrees is not visible, so it has none). */}
+          {item.anchor !== 'CEILING' && (
+            <ToolbarButton label={t('editor.turn180')} onClick={() => rotateItem(item.id, Math.PI)}>
+              <RefreshCw className="size-4" aria-hidden />
+            </ToolbarButton>
+          )}
         </>
       )}
       {(item.anchor === 'WALL' || item.anchor === 'CEILING') && !locked &&
@@ -502,6 +508,7 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
 
 function RotationAngleInput({ item }: { item: PlacedItem }) {
   const { t } = useTranslation();
+  const side = useBadgeSide();
   const setRotation = useEditorStore((s) => s.setRotation);
   const [draft, setDraft] = useState(() => displayDegrees(item.rotationY));
   const input = useRef<HTMLInputElement>(null);
@@ -533,7 +540,13 @@ function RotationAngleInput({ item }: { item: PlacedItem }) {
   };
 
   return (
-    <div className="flex h-8 items-center rounded-md border border-ink-200 px-2 text-ink-700">
+    // Below md the field floats as a badge just above the toolbar, left of the deselect badge (`ToolbarButton cornerOnPhone`), instead of taking ~85 px of the
+    // row: with the "Çevir 180°" button the phone row (393 to 430 px) would wrap onto a second line (M9-7a review C2). From md up it is a slot in the row.
+    // A label: a tap anywhere on the pill focuses the field, and the pill is 44 px tall on a phone (WCAG 2.5.5), not just the field's text line.
+    <label
+      data-testid="rotation-angle"
+      className={`flex h-8 items-center rounded-md border border-ink-200 px-2 text-ink-700 max-md:absolute ${side === 'above' ? 'max-md:-top-12' : 'max-md:top-[calc(100%+0.75rem)]'} max-md:right-12 max-md:h-11 max-md:rounded-full max-md:bg-white max-md:px-4 max-md:shadow-md`}
+    >
       <input
         ref={input}
         type="number"
@@ -568,7 +581,7 @@ function RotationAngleInput({ item }: { item: PlacedItem }) {
       <span aria-hidden="true" className="text-xs">
         °
       </span>
-    </div>
+    </label>
   );
 }
 

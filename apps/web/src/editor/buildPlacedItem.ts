@@ -3,6 +3,7 @@ import {
   clampFootprintClear,
   designOf,
   effectiveRoom,
+  capturedBoxBackPoint,
   FLOOR_PLACEMENT,
   floorElevationAt,
   geometricSize,
@@ -11,6 +12,7 @@ import {
   productDimsOf,
   productKind,
   structureCorners,
+  wallForCapturedBox,
   wallsOf,
 } from '@keyif/scene-engine';
 import type { EditorProduct } from './editor.api';
@@ -21,6 +23,11 @@ import { clearAlong, wallHasRoomFor } from './wallSpans';
 export interface PlacementPose {
   position: Pick<Vec3, 'x' | 'z'> & Partial<Pick<Vec3, 'y'>>;
   rotationY: number;
+  /**
+   * The scanned box's depth (a captured replacement passes its object, which has one). A wall box touches its wall with its BACK face, half a depth behind its
+   * centre, so the wall is chosen from that point (`wallForCapturedBox`, the rule the matcher's hints use too). Without it the point is the pose centre.
+   */
+  depth?: number;
 }
 
 /** Pure placement defaults shared by add and captured replacement; caller supplies identity. */
@@ -41,7 +48,8 @@ export function buildPlacedItem(
   let cz =
     pose?.position.z ?? (Math.min(...zs) + Math.max(...zs)) / 2 + (scene.items.length % 2) * 0.3;
   // Captured rotationY comes from the object local X axis (normalizeCapture); product GLB front is assumed +Z.
-  // Whether scan-box yaw also describes the semantic front is an open phone-QA question; no offset is guessed.
+  // The scan's local +Z is its front (measured, M9-7a); a matched or replacing product's yaw is chosen by `resolveMatchYaw` (scene-engine matchYaw.ts)
+  // and arrives here in `pose.rotationY`.
   let rotationY = pose?.rotationY ?? 0;
   let wallIndex: number | undefined;
   if (anchor === 'WALL') {
@@ -49,36 +57,11 @@ export function buildPlacedItem(
     // Task 64: a wall whose free stretch a column or interior wall blocks for this item is not a candidate (all walls when none is).
     const usableWalls = allWalls.filter((wall) => wallHasRoomFor(wall, room.structures, size));
     const walls = usableWalls.length > 0 ? usableWalls : allWalls;
-    // Project onto each segment, then choose the nearest one with stable tie-breaking.
-    const candidates = walls.map((wall) => {
-      const along = pose
-        ? Math.max(
-            0,
-            Math.min(
-              wall.length,
-              (cx - wall.start[0]) * wall.dir[0] + (cz - wall.start[1]) * wall.dir[1],
-            ),
-          )
-        : Math.min(wall.length, wall.length / 2 + (scene.items.length % 3) * 0.3);
-      const x = wall.start[0] + wall.dir[0] * along,
-        z = wall.start[1] + wall.dir[1] * along;
-      const angle = Math.atan2(wall.inwardNormal[0], wall.inwardNormal[1]);
-      const angularDistance = Math.abs(
-        Math.atan2(Math.sin(rotationY - angle), Math.cos(rotationY - angle)),
-      );
-      return { wall, along, distance: Math.hypot(cx - x, cz - z), angularDistance };
-    });
+    // The nearest wall to the box's back face (the centre without a depth), the wall it faces on a tie (`wallForCapturedBox`, shared with the matcher's hints).
+    // Without a pose (an ordinary add) the first candidate wall is used and nudged along it.
     const chosen = pose
-      ? candidates.reduce((best, next) => {
-          if (next.distance < best.distance - 1e-9) return next;
-          if (
-            Math.abs(next.distance - best.distance) <= 1e-9 &&
-            next.angularDistance < best.angularDistance
-          )
-            return next;
-          return best;
-        })
-      : candidates[0]!;
+      ? wallForCapturedBox(walls, capturedBoxBackPoint({ x: cx, z: cz, depth: pose.depth ?? 0, rotationY }), rotationY)!
+      : { wall: walls[0]!, along: Math.min(walls[0]!.length, walls[0]!.length / 2 + (scene.items.length % 3) * 0.3) };
     const { wall } = chosen;
     // Task 64: then moved out of the stretches a column or interior wall blocks (no `from`: nearest allowed).
     const along = clearAlong(
