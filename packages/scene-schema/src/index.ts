@@ -491,7 +491,8 @@ export type RoomDocument = z.infer<typeof RoomDocumentSchema>;
 
 // ───────────────────────────── scene document ─────────────────────────────
 
-export const PlacementOriginSchema = z.enum(['MANUAL', 'AI']);
+// M9-4 P1c: `MATCH` is an item the scan-to-editor matcher placed (capability `match-origin-v1`, flag ROOM_MATCH_ENABLED).
+export const PlacementOriginSchema = z.enum(['MANUAL', 'AI', 'MATCH']);
 export type PlacementOrigin = z.infer<typeof PlacementOriginSchema>;
 
 // CV3-01a (custom furniture): per-field shapes only. Cross-item rules (run and slot references, corners, limits) are
@@ -1247,3 +1248,4 @@ export * from './designZones';
 export * from './paramSpec';
 export * from './configTemplates';
 export * from './homeExterior';
+export * from './detectionSummary';

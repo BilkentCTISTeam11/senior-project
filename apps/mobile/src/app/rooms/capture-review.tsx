@@ -12,10 +12,10 @@ import { CAPTURE_CONSENT_TEXT_VERSION } from '../../i18n';
 import { useSession } from '../../auth/session';
 import { RoomColorsCard } from '../../capture/RoomColorsCard';
 import { roomScanFileURL } from '../../capture/rawScans';
-import { captureConsentRequiredVersion, captureErrorRoute, saveCapture } from '../../capture/flow';
+import { captureCarriers, captureConsentRequiredVersion, captureErrorRoute, saveCapture } from '../../capture/flow';
 import { discardCapture, suggestedObjectIndices, useCaptureStore } from '../../capture/store';
-import { objectPhotosGranted, surfaceMarkers, surfacePickList } from '../../capture/surfaceLane';
-import { pendingProductIds, setPendingPlacements } from '../../editor/pendingPlacements';
+import { detectionSummaryAllowed, objectPhotosGranted, surfaceHandoffItems, surfaceMarkers } from '../../capture/surfaceLane';
+import { pendingHandoff, setPendingPlacements } from '../../editor/pendingPlacements';
 import { OpeningCorrections } from '../../capture/OpeningCorrections';
 import { addStateOnWall, OpeningWallPicker, type AddState } from '../../capture/OpeningList';
 import { reviewSelectedWall } from '../../capture/openingReview';
@@ -158,14 +158,18 @@ export default function CaptureReview() {
   async function save() {
     if (updateRequired) return;
     try {
-      const designId = await saveCapture();
+      const designId = await saveCapture({ detection: detectionSummaryAllowed(me.data) });
       if (designId) {
         // M9-1f part 2: with class picks, the incoming `place` product joins them in a one-shot hand-off (memory, not the URL: a WebView
         // remount replays a URL); without picks the existing `?place=` path stays as it was.
         // Merge with main (MOD-4/CV2-16c2): a configured `compose` draft only travels with `place` in the URL, so that product stays out
         // of the hand-off and keeps its URL path; the class picks still go through the hand-off. A captured room is a new room (`newRoom=1`).
-        const handoff = pendingProductIds(compose ? undefined : place, surfacePickList(useCaptureStore.getState()));
-        const picked = surfacePickList(useCaptureStore.getState()).length > 0 && setPendingPlacements(designId, handoff, 'capture') !== null;
+        // M9-1f B1: a class pick becomes one keyed chip per item that rests on a carrier (up to 3), else one unkeyed chip; keys only when the
+        // room was saved with the detection summary (an older API refuses it), so no chip names an item the server never heard of.
+        const after = useCaptureStore.getState();
+        const surfaceItems = surfaceHandoffItems(after, after.input?.capturedObjects ?? [], after.input ? captureCarriers({ ...after, input: after.input }) : new Map(), after.detectionSent);
+        const handoff = pendingHandoff(compose ? undefined : place, surfaceItems);
+        const picked = surfaceItems.length > 0 && setPendingPlacements(designId, handoff.productIds, 'capture', handoff.items) !== null;
         discardCapture();
         router.replace(`/editor/${designId}${newRoomEditorSearch(picked && !compose ? undefined : place, compose)}`);
       }

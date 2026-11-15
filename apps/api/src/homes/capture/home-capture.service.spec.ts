@@ -62,6 +62,7 @@ function setup() {
     updatePlacementsInTx: vi.fn(async (..._args: unknown[]) => { order.push('placements'); return [] as string[]; }),
   };
   const rooms = {
+    decideSummaryGate: vi.fn(async (): Promise<string | null | undefined> => undefined),
     createCaptureInTx: vi.fn(async () => {
       order.push('room');
       return { room: { id: 'room-new', homeId: null, spaceId: null }, originShift: [0.5, 0.25] };
@@ -135,6 +136,17 @@ describe('HomeCaptureService.captureRoom (§5.2)', () => {
     homes.lock.mockRejectedValueOnce(new NotFoundException({ code: 'NOT_FOUND' }));
     const error = await service.captureRoom('user', roomDto({ homeId: 'gone' })).catch((e: unknown) => e);
     expect((error as NotFoundException).getResponse()).toMatchObject({ code: 'HOME_NOT_FOUND' });
+  });
+
+  it('M9-4 P3 S1: the detection-summary gate is decided before the transaction opens and handed to the room write', async () => {
+    const { service, prisma, tx, rooms } = setup();
+    const calls: string[] = [];
+    rooms.decideSummaryGate.mockImplementation(async () => { calls.push('gate'); return null; });
+    prisma.$transaction.mockImplementation(async (fn: (t: unknown) => unknown) => { calls.push('transaction'); return fn(tx); });
+    tx.homeLevel.findMany.mockResolvedValue([{ id: 'ground', elevation: 0, sortOrder: 0, captureManaged: false }]);
+    await service.captureRoom('user', roomDto({ homeId: 'home' }));
+    expect(calls).toEqual(['gate', 'transaction']);
+    expect(rooms.createCaptureInTx).toHaveBeenLastCalledWith(tx, 'user', expect.anything(), { withHome: false, intoLiveHome: true, summaryGate: null });
   });
 
   it('P3-quota: a room into a home with live rooms uses no quota unit; a new home, or a locked home with no live room, pays one', async () => {

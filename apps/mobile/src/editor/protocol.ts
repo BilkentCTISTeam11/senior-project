@@ -41,8 +41,10 @@ export const HostToWebSchema = z.discriminatedUnion('type', [
     designId: z.string().min(1).max(64),
     handoffId: z.string().min(1).max(64),
     productIds: z.array(z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i)).min(1).max(8),
+    // M9-1f B1: per-item chips; a keyed one is a lane item resting on a scanned carrier (`s-<cluster uuid>`). An older page drops `items` and places one chip per product.
+    items: z.array(z.object({ productId: z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i), key: z.string().regex(/^s-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/).optional() })).min(1).max(8).optional(),
     source: z.enum(['capture', 'home', 'b1']).optional(),
-  }),
+  }).refine((m) => !m.items || m.items.every((item) => m.productIds.some((id) => id.toLowerCase() === item.productId.toLowerCase())), 'items must use the listed productIds'),
 ]);
 export type HostToWeb = z.infer<typeof HostToWebSchema>;
 
