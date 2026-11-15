@@ -35,6 +35,8 @@ tutulur; bir iş başladığında ya da engeli kalktığında satırı güncelle
 | Tarayıcı / telefon elle testleri, e2e | LV-8-retest-list | Ulaş'ın testi (ortak demo) | Hiçbiri koşmadı |
 | LV-3s: M8-11 adaylarının SCAN etiketi (mobil) | LV-3s | LV-3 ile birlikte | |
 | RoomPlan ev görünümünde alan kapakları (dollhouse dizileri) | LV-8c | RoomPlan | |
+| LV-8k-2b (ev okuma modeline `wallThickness`), 2d-1 (ev görünümü kabukları, kesit kapakları `wallCap`, merdiven engelleri), 2d-2 (ev kabuğu), 2e | LV-8k-2 rev 2 | RoomPlan: dosyalar onların; birlikte yapılacak | Sunucu ev bağlamını bilmiyor: etkisiz değer SHAPE kontrolünde sayılıyor (kayıtlı sınır) |
+| #160 ayna CI | — | Ulaş: `renoda-lv-8d3fix` içinden push (10dce550) + ayna koşusu | İlk koşu kırmızıydı: iki e2e testi özellik listesinde `wallThickness` beklemiyordu |
 | ADR-1 Q4 (tavan sistemi + hazır tavan), Q5/Q6 varsayılanları | LV-8-ADR-1 | Katalog (CV2-23) / Ulaş | `CEILING_PRESET` bölgesi o zamana kadar reddediliyor |
 
 ## C. Şimdi yürüyenler (engel yok)
@@ -42,7 +44,7 @@ tutulur; bir iş başladığında ya da engeli kalktığında satırı güncelle
 | İş | Durum |
 |---|---|
 | PR #160 (8d-3, 8k-1, 8i) | Açık; ayna CI'ı koşuyor; birleştirme Ulaş'ın kararı |
-| LV-8k-2 ortak duvar kalınlığı | Spec yazılıyor (RoomPlan kurala onay verdi; kod onlarla birlikte) |
+| LV-8k-2 ortak duvar kalınlığı | Spec rev 2 hazır; ilk parça (2a + 2c-1: oda editöründe ortak duvar salt-okunur, niş 8 cm) `feature/lv-next`'te commit'li (cad1402f). Kalan parçalar B bölümünde |
 | LV-2 hesap çekirdeği | Sentetik veriyle yazılıyor (Ulaş 2026-11-15: "başlayabileceklerine başla"); eşikler taramalardan sonra |
 
 ## Kurallar (unutulmasın)
