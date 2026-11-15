@@ -15,7 +15,7 @@ import { homeAreaTable } from './homeAreaTable';
 import type { HomePlanInput, HomePlanSpace } from './homePlan';
 import { nestedPairs } from './nestedPairs';
 import { polygonArea } from './polygon';
-import { classifyNesting, MERGE_MAX_OBJECTS, MERGE_THRESHOLDS, mergeRoomIntoZone, type MergeResult, type MergeSide } from './roomMerge';
+import { classifyNesting, MERGE_MAX_OBJECTS, MERGE_MAX_OPENINGS, MERGE_THRESHOLDS, mergeRoomIntoZone, type MergeResult, type MergeSide } from './roomMerge';
 import { validateZones, zoneAreas } from './zones';
 import evim from './__fixtures__/evimStairHome.json';
 
@@ -406,6 +406,69 @@ describe('mergeRoomIntoZone, B\'s wall openings', () => {
 });
 
 // ───────────────────────────── objects: caps, duplicates ─────────────────────────────
+describe('mergeRoomIntoZone, the wall-opening cap (review 2 A4)', () => {
+  /** A has 15 openings spread over its four walls; B (3 x 2.5, at the corner) can bring `n` more onto A's wall 0. */
+  const crowdedA = () => aSide({
+    openings: [
+      ...many(5, (i) => door(`a2-${i}`, 2, 0.1 + i * 1.15, 1)),
+      ...many(4, (i) => door(`a1-${i}`, 1, 0.1 + i * 1.2, 1)),
+      ...many(4, (i) => door(`a3-${i}`, 3, 0.1 + i * 1.2, 1)),
+      door('a0-0', 0, 3.3, 1),
+      door('a0-1', 0, 4.6, 1),
+    ],
+  });
+  const bBringing = (n: number) => bSide(0, 0.1, { openings: many(n, (i) => door(`b${i}`, 0, 0.1 + i * 0.5, 0.4)) });
+
+  it('the constant is the API cap of a room\'s openings', () => {
+    expect(MERGE_MAX_OPENINGS).toBe(20);
+  });
+  it('15 + 5 = 20 openings are fine', () => {
+    const r = ok(mergeRoomIntoZone(crowdedA(), bBringing(5), { mint: counter() }));
+    expect(r.document.openings).toHaveLength(20);
+    expect(r.summary.moved.openings).toBe(5);
+  });
+  it('15 + 6 = 21 openings are refused MERGE_TOO_LARGE with the counts and caps of the openings', () => {
+    const r = refused(mergeRoomIntoZone(crowdedA(), bBringing(6), { mint: counter() }));
+    expect(r.code).toBe('MERGE_TOO_LARGE');
+    expect(r.details).toMatchObject({ openings: 21, maxOpenings: 20 });
+    // the existing keys of the refusal are still there
+    expect(r.details).toMatchObject({ objects: 0, maxObjects: MERGE_MAX_OBJECTS });
+  });
+  it('a room that is over the cap already is not refused when nothing moves onto it', () => {
+    const over = aSide({ openings: many(22, (i) => door(`o${i}`, i % 4, 0.1 + Math.floor(i / 4) * 0.8, 0.5)) });
+    ok(mergeRoomIntoZone(over, bSide(1, 1), { mint: counter() }));
+  });
+  it('openings of B that are the same opening as one of A\'s, or are dropped, do not count', () => {
+    const b = bSide(0, 0.1, { openings: [...many(5, (i) => door(`b${i}`, 0, 0.1 + i * 0.5, 0.4)), door('same', 0, 3.3, 1)] });
+    const r = ok(mergeRoomIntoZone(crowdedA(), { ...b }, { mint: counter() }));
+    expect(r.document.openings.length).toBeLessThanOrEqual(20);
+  });
+});
+
+describe('mergeRoomIntoZone, a clockwise floor polygon (review 2)', () => {
+  // The wall index of an opening refers to the counter-clockwise ring (`extrudeRoom` and every reader normalise first), so the same room
+  // stored the other way round has the same openings under the same wall indexes.
+  const aOpenWalls = () => aSide({ openings: [door('a1', 2, 1.5)] });
+  const bWithWindow = (cw: boolean, pose: [number, number] = [0, 0.1]) => {
+    const ccw = rect(0, 0, 3, 2.5);
+    return side('b', doc(cw ? [...ccw].reverse() : ccw, { openings: [door('b-move', 0, 2.2, 0.7, { type: 'WINDOW', sillHeight: 0.9, height: 1.2 })] }), { pose: { ...POSE0, x: pose[0], z: pose[1] }, name: 'Kitchen', roomType: 'KITCHEN' });
+  };
+  it('B stored clockwise moves its opening onto A\'s wall exactly like B stored counter-clockwise', () => {
+    const ccw = ok(mergeRoomIntoZone(aOpenWalls(), bWithWindow(false), { mint: counter() }));
+    const cw = ok(mergeRoomIntoZone(aOpenWalls(), bWithWindow(true), { mint: counter() }));
+    expect(ccw.summary.moved.openings).toBe(1);
+    expect(cw.summary.moved.openings).toBe(1);
+    expect(cw.summary.dropped.openings).toBe(0);
+    expect(cw.document.openings).toEqual(ccw.document.openings);
+  });
+  it('A stored clockwise: the moved opening lands on the same wall index as for A counter-clockwise', () => {
+    const aCw = () => side('a', doc([...A_FLOOR].reverse(), { walls: [{ id: 'w0' }, { id: 'w1' }, { id: 'w2' }, { id: 'w3' }], openings: [door('a1', 2, 1.5)] }), { name: 'Living', roomType: 'LIVING' });
+    const ccw = ok(mergeRoomIntoZone(aOpenWalls(), bWithWindow(false), { mint: counter() }));
+    const cw = ok(mergeRoomIntoZone(aCw(), bWithWindow(false), { mint: counter() }));
+    expect(cw.document.openings.map((o) => [o.wallIndex, o.offset])).toEqual(ccw.document.openings.map((o) => [o.wallIndex, o.offset]));
+  });
+});
+
 describe('mergeRoomIntoZone, caps and duplicates', () => {
   it('150 captured objects are fine, 151 are refused MERGE_TOO_LARGE with the counts', () => {
     const objs = (n: number, p: string) => many(n, (i) => obj(`${p}${i}`, 1 + (i % 10) * 0.2, 1 + Math.floor(i / 10) * 0.1));

@@ -328,8 +328,13 @@ function snapRing(ring: readonly Vec2[], poly: readonly Vec2[]): Vec2[] {
 }
 
 /** The opening (room frame) with its vertices snapped to the walls within 2 cm, clipped to the room polygon. */
-function clipOpening(openRoom: readonly (readonly Vec2[])[], poly: readonly Vec2[]): MP {
-  const snapped = openRoom.map((r): Poly => [toRing(snapRing(r, poly))]);
+function clipOpening(openRoom: readonly (readonly Vec2[])[], poly: readonly Vec2[], grid: number | null = null): MP {
+  // On a retry grid the snapped vertices go back onto the grid: the projection onto a wall leaves them ~1e-16 off its line, and that
+  // near-coincidence with the wall edge is what `polygon-clipping` cannot resolve.
+  const snapped = openRoom.map((r): Poly => {
+    const ring = toRing(snapRing(r, poly));
+    return [grid === null ? ring : snapRingToGrid(ring, grid)];
+  });
   return pc.intersection(pc.union(snapped[0]!, ...snapped.slice(1)), [toRing(poly)]);
 }
 
@@ -411,7 +416,7 @@ const EMPTY_MESH = (): MeshData => ({ positions: new Float32Array(0), normals: n
  * Vertical strips along the cut edges that lie inside the room, facing into the hole: from y 0 (from the platform's
  * elevation where the edge runs through a raised area) down to -thickness.
  */
-function holeSides(remaining: MP, room: readonly Vec2[], raised: readonly { outline: Vec2[]; elevation: number }[]): MeshData {
+function holeSides(remaining: MP, room: readonly Vec2[], raised: readonly { outline: Vec2[]; elevation: number }[], onWall = 1e-6): MeshData {
   const roomMP: MP = [[toRing(room)]];
   const raisedMP = raised.map((r) => ({ mp: [[toRing(r.outline)]] as MP, outline: r.outline, elevation: r.elevation }));
   const pos: number[] = [];
@@ -438,7 +443,7 @@ function holeSides(remaining: MP, room: readonly Vec2[], raised: readonly { outl
         const b = r[(i + 1) % r.length]!;
         if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 1e-6) continue;
         // Edges lying on a room wall have the wall body behind them: no strip.
-        if (distToMP(roomMP, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2) < 1e-6) continue;
+        if (distToMP(roomMP, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2) < onWall) continue;
         // Split where the edge crosses a raised area's outline; inside one the strip starts at its elevation.
         const ts = new Set<number>([0, 1]);
         const ex = b[0] - a[0];
@@ -499,26 +504,111 @@ export interface CutFloorResult {
   raisedTops: MeshData[];
   raisedRisers: MeshData[];
   raisedWallCaps?: MeshData[];
+  /** Absent on a result: a failure is the `CutFloorFailure` of the same call, never a result with a flag. */
+  failed?: undefined;
+}
+/**
+ * Review 2 E1: the cut could not be computed on any grid although the opening may reach the room. The floor must then be left as it is
+ * AND the caller must say so (the dev warning is not a report): `homeDollhouse` lists the room in `Dollhouse.floorCutFailures`.
+ */
+export interface CutFloorFailure {
+  failed: true;
+  reason: string;
 }
 
-/** The cut of a room's floor parts by an opening already in the room frame; null when the opening misses the room. */
-export function cutRoomFloor(input: CutFloorInput): CutFloorResult | null {
+/**
+ * The retries of `cutRoomFloor` after the plain attempt, metres: the room polygon, the opening and the raised outlines are snapped to
+ * the grid in the room's own frame (a gallery cut shares edges with the polygon; after the home -> room turn they differ by ~1e-16 and
+ * `polygon-clipping` throws or leaves slivers), then a coarser one. The finest is far below anything drawn, the coarsest a tenth of a millimetre.
+ */
+export const CUT_FLOOR_GRIDS = [1e-7, 1e-6, 1e-5, 1e-4] as const;
+/** A cut piece or a floor piece under this area (m2) on a retry grid is an artefact of the snapping and is dropped. */
+const CUT_SLIVER_AREA = 1e-6;
+
+/** A multi-polygon without the rings that the snapping collapsed to a sliver or a spike (retry grids only). */
+function cleanMP(mp: MP): MP {
+  const out: MP = [];
+  for (const poly of mp) {
+    const rings: Poly = [];
+    poly.forEach((ring, i) => {
+      const clean = cleanOpeningRing(openRing(ring));
+      if (clean.length < 3 || Math.abs(ringArea(clean)) < CUT_SLIVER_AREA) {
+        if (i === 0) rings.length = 0;
+        return;
+      }
+      if (i === 0 || rings.length > 0) rings.push(clean);
+    });
+    if (rings.length > 0) out.push(rings);
+  }
+  return out;
+}
+
+interface FloorCut {
+  poly: Vec2[];
+  cut: MP;
+  remaining: MP;
+  outline: (area: CutFloorInput['raisedAreas'][number]) => Poly;
+  onWall: number;
+}
+
+/**
+ * One attempt (`grid` null: the plain one, exactly the original computation): the part of the opening inside the room and what is left
+ * of the floor. Null when the opening misses the room. Throws when `polygon-clipping` throws or when the two parts do not add up to the
+ * room (a result with a hole or a missing piece, which it can return without throwing).
+ */
+function floorCutOn(input: CutFloorInput, polyIn: Vec2[], grid: number | null): FloorCut | null {
+  const poly = grid === null ? polyIn : polyIn.map(([x, z]) => snapRingToGrid([[x, z]], grid)[0]! as Vec2);
+  const opening = grid === null ? input.opening : input.opening.map((r) => snapRingToGrid(toRing(r), grid));
+  if (grid !== null && Math.abs(ringArea(poly)) < 1e-6) throw new Error('room collapsed on the grid');
+  let cut = clipOpening(opening, poly, grid);
+  if (mpArea(cut) < 1e-6) return null;
+  let remaining = pc.difference([toRing(poly)], cut);
+  if (grid !== null) {
+    cut = cleanMP(cut);
+    remaining = cleanMP(remaining);
+  }
+  const roomArea = Math.abs(ringArea(poly));
+  const tol = 1e-5 + (grid ?? 0) * 8 * Math.sqrt(roomArea + 1);
+  if (!Number.isFinite(roomArea) || Math.abs(roomArea - mpArea(cut) - mpArea(remaining)) > tol) throw new Error('the cut and the floor left do not add up to the room');
+  const outline = (area: CutFloorInput['raisedAreas'][number]): Poly => {
+    const o = toRing(raisedOutline(area as never)); // the same corners extrudeRoom uses
+    return [grid === null ? o : snapRingToGrid(o, grid)];
+  };
+  return { poly, cut, remaining, outline, onWall: grid === null ? 1e-6 : Math.max(1e-6, grid * 2) };
+}
+
+/**
+ * The cut of a room's floor parts by an opening already in the room frame; null when the opening misses the room.
+ * Review 2 E1: the plain computation is tried first (byte-identical for every pose that works); when `polygon-clipping` throws or the
+ * result does not add up, the cut is computed on a snapped grid in the room's own frame, on coarser grids in turn (`CUT_FLOOR_GRIDS`). Only when
+ * every attempt failed the result is a `CutFloorFailure` (`failed: true`) and the caller keeps the floor and reports it.
+ */
+export function cutRoomFloor(input: CutFloorInput): CutFloorResult | CutFloorFailure | null {
   const poly = ensureCounterClockwise(input.floorPolygon.map((p) => [p[0], p[1]] as Vec2));
   if (input.opening.length === 0) return null;
-  let cut: MP;
-  try {
-    cut = clipOpening(input.opening, poly);
-  } catch {
-    return null;
+  let firstError: unknown;
+  for (const grid of [null, ...CUT_FLOOR_GRIDS]) {
+    try {
+      const found = floorCutOn(input, poly, grid);
+      if (!found) return null;
+      return buildFloorCut(input, found, poly);
+    } catch (e) {
+      firstError ??= e;
+    }
   }
-  if (mpArea(cut) < 1e-6) return null;
-  const room: Poly = [toRing(poly)];
-  const remaining = pc.difference(room, cut);
+  const reason = firstError instanceof Error ? firstError.message : String(firstError);
+  stairwellWarn(`floor cut failed on every grid; the floor stays uncut: ${reason}`);
+  return { failed: true, reason };
+}
+
+/** The meshes of a floor cut: the floor and its underside, the hole sides, the raised tops, risers and wall caps. */
+function buildFloorCut(input: CutFloorInput, found: FloorCut, poly: Vec2[]): CutFloorResult {
+  const { cut, remaining } = found;
   // Raised areas: the platform tops and the risers.
   const raisedTops = input.raisedTops.map((m, i) => {
     const area = input.raisedAreas[i];
     if (!area) return m;
-    const outline: Poly = [toRing(raisedOutline(area as never))]; // the same corners extrudeRoom uses
+    const outline = found.outline(area);
     if (mpArea(pc.intersection(outline, cut)) < 1e-9) return m;
     return planeFromMP(pc.difference(outline, cut), area.elevation, true);
   });
@@ -616,8 +706,9 @@ export function cutRoomFloor(input: CutFloorInput): CutFloorResult | null {
     floorBottom: empty ? EMPTY_MESH() : planeFromMP(remaining, -WALL_THICKNESS, false),
     floorHoleSides: holeSides(
       remaining,
-      poly,
+      found.poly,
       input.raisedAreas.map((r) => ({ outline: raisedOutline(r as never), elevation: r.elevation })),
+      found.onWall,
     ),
     raisedTops,
     raisedRisers,

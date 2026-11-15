@@ -479,24 +479,39 @@ export function facadeSegments(lv: EnvelopeLevel, input: DollhouseInput, o: Faca
 // ───────────────────────────── entrance, envelope ─────────────────────────────
 
 /**
- * P3-9 S1: the entrance: the first door (input order, then the room's opening order) of the LOWEST level that lies on the facade and
- * opens onto no balcony or terrace; folding glazing and passages never count (`isEntranceOpening`). It defines the generic "front" (road,
- * driveway side). `null` when the lowest level has none: the surroundings seed decides.
- * S1b: a door the user marked `EXTERIOR_DOOR` on the lowest level is preferred over the first door; a door marked `BALCONY` never counts.
+ * P3-9 S1: the entrance: a door of the LOWEST level that lies on the facade and opens onto no balcony or terrace; folding glazing and
+ * passages never count (`isEntranceOpening`). It defines the generic "front" (road, driveway side). `null` when the lowest level has none:
+ * the surroundings seed decides.
+ * S1b: a door the user marked `EXTERIOR_DOOR` on the lowest level is preferred; a door marked `BALCONY` never counts.
+ * Review 2: among the rest, a door with an exterior connection (a DOOR connection whose other side is nothing) is preferred over one
+ * without; ties go by space id, then the room's opening order, then the facade piece. The answer does not depend on the order of
+ * `input.spaces` (it used to be the first door in that order).
  */
 export function entranceOf(env: Pick<Envelope, 'levels' | 'segments'>, input: DollhouseInput): EnvelopeEntrance | null {
   const lowest = env.levels[0];
   if (!lowest) return null;
-  const order = new Map(input.spaces.map((s, i) => [s.id, i]));
   const slot = (spaceId: string, openingId: string) => input.spaces.find((s) => s.id === spaceId)?.room.openings.findIndex((x) => x.id === openingId) ?? 0;
-  let best: { seg: FacadeSegment; o: FacadeOpening; key: [number, number, number, number] } | null = null;
+  const exterior = new Set<string>();
+  for (const c of input.connections) {
+    if (c.kind !== 'DOOR') continue;
+    if (c.spaceAId && c.openingAId && !c.spaceBId) exterior.add(`${c.spaceAId}|${c.openingAId}`);
+    if (c.spaceBId && c.openingBId && !c.spaceAId) exterior.add(`${c.spaceBId}|${c.openingBId}`);
+  }
+  type Key = [number, number, string, number, number];
+  const before = (a: Key, b: Key): boolean => {
+    for (let i = 0; i < a.length; i++) {
+      if (a[i] === b[i]) continue;
+      return a[i]! < b[i]!;
+    }
+    return false;
+  };
+  let best: { seg: FacadeSegment; o: FacadeOpening; key: Key } | null = null;
   for (const seg of env.segments) {
     if (seg.levelId !== lowest.levelId) continue;
     for (const o of seg.openings) {
       if (o.type !== 'DOOR' || o.opensOnto !== null || !(o.kind === 'DOOR' || o.kind === 'SLIDING' || o.kind === 'ENTRANCE') || o.answer === 'BALCONY') continue;
-      const key: [number, number, number, number] = [o.answer === 'EXTERIOR_DOOR' ? 0 : 1, order.get(o.spaceId) ?? 1e9, slot(o.spaceId, o.openingId), o.part];
-      const first = best ? key.findIndex((k, i) => k !== best!.key[i]) : -1;
-      if (!best || (first >= 0 && key[first]! < best.key[first]!)) best = { seg, o, key };
+      const key: Key = [o.answer === 'EXTERIOR_DOOR' ? 0 : 1, exterior.has(`${o.spaceId}|${o.openingId}`) ? 0 : 1, o.spaceId, slot(o.spaceId, o.openingId), o.part];
+      if (!best || before(key, best.key)) best = { seg, o, key };
     }
   }
   return best ? { segmentId: best.seg.id, openingId: best.o.id, scannedOpeningId: best.o.openingId, spaceId: best.o.spaceId, levelId: lowest.levelId } : null;

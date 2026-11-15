@@ -200,6 +200,25 @@ function grow(polygon: MultiPoly2, d: number): MultiPoly2 {
   return g;
 }
 
+/** Two consecutive ring vertices closer than this (m, 1 micrometre) are one vertex; far below the 1e-5 weld of the mesh tests and anything drawn. */
+const REPEAT_EPS = 1e-6;
+
+/**
+ * A ring without consecutive repeated vertices (closer than `REPEAT_EPS`, the closing vertex included). The cells of a hip that meet at the apex of a
+ * square (or of any equal-sided hull) are clipped to a point that float noise splits in two: the extra vertex made a zero-area triangle that
+ * doubled the edges of the neighbouring cells and left the roof open at some rotations. The cells of an exact apex have no repeat: unchanged. A single gable over a notched plan has the same artefact where the grown patch is clipped on a retry grid
+ * (several vertices a few micrometres apart).
+ */
+function dropRepeats(ring: readonly Vec2[]): Vec2[] {
+  const out: Vec2[] = [];
+  for (const p of ring) {
+    const last = out[out.length - 1];
+    if (!last || Math.hypot(p[0] - last[0], p[1] - last[1]) > REPEAT_EPS) out.push(p);
+  }
+  while (out.length > 1 && Math.hypot(out[0]![0] - out[out.length - 1]![0], out[0]![1] - out[out.length - 1]![1]) <= REPEAT_EPS) out.pop();
+  return out;
+}
+
 function buildGable(outer: readonly Vec2[], patch: Poly2, eave: number, tan: number, overhang: number, ridgeShort: boolean): Built {
   const rect = minAreaRect(outer);
   const u: Vec2 = [Math.cos(rect.angle), Math.sin(rect.angle)];
@@ -225,7 +244,9 @@ function buildGable(outer: readonly Vec2[], patch: Poly2, eave: number, tan: num
     const k = -sign * tan;
     const plane: [number, number, number] = [k * across[0], k * across[1], eave + tan * half - k * (c[0] * across[0] + c[1] * across[1])];
     for (const poly of intersectMulti(grown, [[quad(sign)]])) {
-      cells.push({ ring: poly[0]!.map((p) => [p[0], p[1]] as Vec2), holes: poly.slice(1).map((h) => h.map((p) => [p[0], p[1]] as Vec2)), plane });
+      const ring = dropRepeats(poly[0]!.map((p) => [p[0], p[1]] as Vec2));
+      if (ring.length < 3) continue;
+      cells.push({ ring, holes: poly.slice(1).map((h) => dropRepeats(h.map((p) => [p[0], p[1]] as Vec2))).filter((h) => h.length >= 3), plane });
     }
   }
   const along_ = outer.map((p) => dot(p, ridge));
@@ -246,6 +267,7 @@ function buildHip(outer: readonly Vec2[], eave: number, tan: number, overhang: n
     for (const poly of grown) {
       let ring: Vec2[] = poly[0]!;
       for (let j = 0; j < n && ring.length >= 3; j++) if (j !== i) ring = clipHalfPlane(ring, (p) => d(j, p) - d(i, p));
+      ring = dropRepeats(ring);
       if (ring.length < 3 || Math.abs(signedArea(ring)) < 1e-9) continue;
       // h = eave + tan * d_i(p) with d_i(p) = n_i . P_i - n_i . p
       cells.push({ ring: ring.map((p) => [p[0], p[1]] as Vec2), holes: [], plane: [-tan * nOut[i]![0], -tan * nOut[i]![1], eave + tan * (nOut[i]![0] * hull[i]![0] + nOut[i]![1] * hull[i]![1])] });

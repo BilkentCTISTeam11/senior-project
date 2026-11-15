@@ -4,7 +4,7 @@ import { envelopeLevels } from './envelopeLevels';
 import type { EnvelopeOptions } from './envelopeTypes';
 import type { MeshData } from './extrude';
 import type { DollhouseInput } from './homeDollhouse';
-import type { MultiPoly2 } from './offsetRing';
+import { unionMulti, type MultiPoly2 } from './offsetRing';
 
 /**
  * P3-9 surroundings v1 (docs/tasks/mobile/P3-9-exterior-envelope.md section 4): a generic, address-free, deterministic neighbourhood
@@ -170,7 +170,7 @@ export interface SurroundingsEntrance {
 export interface SurroundingsInput {
   /** The home id: the seed when `plot.seed` is absent. */
   homeId: string;
-  /** The lowest level's closed outer outline (the home's ground outline), home frame, rings counter-clockwise, holes clockwise. */
+  /** The home's whole footprint (the union of every level's outer outline; for a one-level home its outline), home frame, rings counter-clockwise, holes clockwise. */
   outline: MultiPoly2;
   /** Y of the ground plane (home frame). */
   groundY: number;
@@ -623,8 +623,24 @@ export function surroundingsLayout(input: SurroundingsInput): SurroundingsLayout
 
 // ───────────────────────────── from the engine's envelope to the input ─────────────────────────────
 
+/**
+ * The home's whole footprint: the union of every level's outer outline (home frame, rings counter-clockwise, holes clockwise). A single
+ * outline (or equal ones) is returned as it is. `null` when the union fails or is empty: nothing is drawn rather than trees inside the house.
+ */
+function footprintOf(outers: readonly MultiPoly2[]): MultiPoly2 | null {
+  const parts = outers.filter((o) => o.length > 0);
+  if (parts.length === 0) return null;
+  if (parts.length === 1) return parts[0]!;
+  try {
+    const union = unionMulti(parts);
+    return union.length > 0 ? union : null;
+  } catch {
+    return null;
+  }
+}
+
 export interface SurroundingsGround {
-  /** The lowest level's closed outer outline. */
+  /** The home's whole footprint: the union of every level's outer outline (the plot, the trees and the neighbours keep clear of all of it). */
   outline: MultiPoly2;
   /** Underside of the lowest floor slab and the highest cap top (home frame). */
   baseY: number;
@@ -643,6 +659,9 @@ export function surroundingsGroundOf(input: DollhouseInput, o: EnvelopeOptions =
     const levels = envelopeLevels(input, o);
     const lowest = levels[0];
     if (!lowest || lowest.outer.length === 0) return null;
+    // Review 2 E3: the footprint is every level's outer outline, not the lowest alone (a small cellar under a larger floor).
+    const footprint = footprintOf(levels.map((l) => l.outer));
+    if (!footprint) return null;
     const segments = facadeSegments(lowest, input, { ...o, levels, belowSegments: [] });
     const found = entranceOf({ levels, segments }, input);
     let entrance: SurroundingsEntrance | null = null;
@@ -655,7 +674,7 @@ export function surroundingsGroundOf(input: DollhouseInput, o: EnvelopeOptions =
         entrance = { point: [seg.a[0] + dir[0] * u, seg.a[1] + dir[1] * u], normal: [seg.normal[0], seg.normal[1]] };
       }
     }
-    return { outline: lowest.outer, baseY: lowest.baseY, topY: Math.max(...levels.map((l) => l.capTopY)), entrance };
+    return { outline: footprint, baseY: lowest.baseY, topY: Math.max(...levels.map((l) => l.capTopY)), entrance };
   } catch {
     return null;
   }

@@ -3,7 +3,7 @@ import { ceilingAreaOutline, ceilingFrameOpenPolygon } from './ceilingAreas';
 import { isDollhouseDrawable, type DollhouseInput } from './homeDollhouse';
 import type { HomeStair } from './homeStairs';
 import { hasFootprint, levelOutline, lowerMedian, roomInfo, TALL_MARGIN, type RoomInfo } from './homeShell';
-import { differenceMulti, normalisePoly, offsetMulti, polyArea, unionMulti, type MultiPoly2, type Poly2 } from './offsetRing';
+import { closeRings, differenceMulti, normalisePoly, offsetMulti, polyArea, unionMulti, type MultiPoly2, type Poly2 } from './offsetRing';
 import { ensureCounterClockwise, minAreaRect } from './polygon';
 import { stairwellRingsFor, type StairwellSpace } from './roomStairwell';
 import { stairwellWarn } from './stairwell';
@@ -114,10 +114,41 @@ const area = (mp: MultiPoly2): number => mp.reduce((s, p) => s + polyArea(p), 0)
 const multiOf = (ring: readonly Vec2[]): MultiPoly2 => [[ring.map((p) => [p[0], p[1]] as Vec2)]];
 const rectMulti = (x0: number, z0: number, x1: number, z1: number): MultiPoly2 => [[[[x0, z0], [x1, z0], [x1, z1], [x0, z1]]]];
 
-/** The library has no intersection helper; `a - (a - b)` keeps the snap-and-retry of `differenceMulti`. */
+/**
+ * Structures thinner than twice this (m, 0.2 mm) are float noise, not geometry: the piece of a void (hairs, cracks, a hole that touches the
+ * outline) is opened by it. Far below the millimetre the rings are rounded to.
+ */
+const NOISE_WIDTH = 1e-4;
+
+/** A piece of a void that polygon-clipping left with a hole or a ring that visits a vertex twice (a spike): the marks of near-coincident edges. */
+function hasNoise(mp: MultiPoly2): boolean {
+  return mp.some((poly) => {
+    if (poly.length > 1) return true;
+    const seen = new Set<string>();
+    return poly.some((ring) => ring.some((p) => {
+      const k = `${Math.round(p[0] / 1e-7)},${Math.round(p[1] / 1e-7)}`;
+      if (seen.has(k)) return true;
+      seen.add(k);
+      return false;
+    }));
+  });
+}
+
+/**
+ * The library has no intersection helper; `a - (a - b)` keeps the snap-and-retry of `differenceMulti`. Review 2: where an edge of `a` coincides
+ * with an edge of `b` only up to float noise (a gallery cut shares the upper room's edges), the difference can leave a hole that touches the
+ * outline or a ring that runs back over itself, and the ring count then depended on the frame. Such a result is opened by `NOISE_WIDTH`
+ * (eroded and grown back: a crack or hair vanishes, a real shape is restored), the plain result is kept when it has none of those marks.
+ */
 function intersect(a: MultiPoly2, b: MultiPoly2): MultiPoly2 {
   if (a.length === 0 || b.length === 0) return [];
-  return differenceMulti(a, differenceMulti(a, b));
+  const plain = differenceMulti(a, differenceMulti(a, b));
+  if (!hasNoise(plain)) return plain;
+  try {
+    return offsetMulti(offsetMulti(plain, -NOISE_WIDTH), NOISE_WIDTH);
+  } catch {
+    return plain;
+  }
 }
 
 /** A polygon with holes as hole-free pieces: a horizontal line through the middle of each hole's box opens it into a notch. */
@@ -133,6 +164,24 @@ function holeFree(poly: Poly2, depth = 0): Ring[] {
     for (const piece of intersect([poly], half)) out.push(...holeFree(piece, depth + 1));
   }
   return out;
+}
+
+/**
+ * Gaps narrower than twice this (m, 0.2 mm) between the pieces of a void fill in: two upper rooms that touch with zero gap have cut pieces
+ * whose shared edge differs by ~1e-15 once the scan frames are turned, and a plain union merged them in some frames and left two rings in the
+ * others (the ids of the plan's voids follow the ring count). Far below the millimetre the rings are rounded to.
+ */
+const PIECE_CLOSE = 1e-4;
+
+/** The union of the pieces of a void, closed over float-noise gaps (a morphological closing); the plain union when the closing fails. */
+function unitePieces(parts: readonly MultiPoly2[]): MultiPoly2 {
+  const united = unionMulti(parts);
+  try {
+    const closed = closeRings(united, PIECE_CLOSE);
+    return closed.length > 0 ? closed : united;
+  } catch {
+    return united;
+  }
 }
 
 /** Millimetres; `+ 0` turns -0 into 0. */
@@ -344,7 +393,7 @@ function voidOn(r: RoomInfo, up: LevelData, rBox: Box, drops: readonly Drop[]): 
   const parts: MultiPoly2[] = cuts.map((c) => c.multi);
   if (tallHere && free.length > 0) parts.push(free);
   if (parts.length === 0) return { void: null, infos };
-  const rings = ringsOf(unionMulti(parts));
+  const rings = ringsOf(unitePieces(parts));
   if (rings.length === 0) return { void: null, infos };
   return {
     void: {

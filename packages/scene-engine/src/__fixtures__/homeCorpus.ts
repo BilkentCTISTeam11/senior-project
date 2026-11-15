@@ -322,6 +322,80 @@ function stress17(): DollhouseInput {
   } as DollhouseInput;
 }
 
+// ───────────────────────────── review 2: the homes the first eight did not have ─────────────────────────────
+
+/** (i) A gallery void under TWO overlapping upper rooms (the double deduction of the area table). */
+function voidUnderTwoUppers(): DollhouseInput {
+  const rooms: SpaceWithSession[] = [
+    makeSpace({ id: 'R', name: 'Salon', level: 'L0', roomType: 'LIVING', poly: box(0, 0, 6, 4), height: 5.6, openings: [door('d-r', 3, 1.0), windowAt('w-r', 0, 2.0, 2.4)] }),
+    makeSpace({ id: 'S', name: 'Mutfak', level: 'L0', roomType: 'KITCHEN', poly: box(-5.12, 0, 5, 4), openings: [door('d-s', 1, 1.0)] }),
+    makeSpace({ id: 'U1', name: 'Yatak odası 1', level: 'L1', roomType: 'BEDROOM', poly: box(-2, 0, 5, 4), openings: [door('d-u1', 3, 1.0)] }),
+    makeSpace({ id: 'U2', name: 'Yatak odası 2', level: 'L1', roomType: 'BEDROOM', poly: box(1, 0, 4, 7), openings: [windowAt('w-u2', 1, 1.0)] }),
+  ];
+  return { levels: LEVELS4.slice(0, 2), spaces: rooms, connections: [link('c-r-s', 'R', 'd-r', 'S', 'd-s')] } as DollhouseInput;
+}
+
+/** (j) A stair opening AND a gallery void in the same upper room (one wide room over the stair hall and part of the tall room). */
+function stairAndGallery(): DollhouseInput {
+  const rooms: SpaceWithSession[] = [
+    makeSpace({ id: 'R', name: 'Salon', level: 'L0', roomType: 'LIVING', poly: box(0, 0, 6, 4), height: 5.6, openings: [door('d-r', 3, 1.0)] }),
+    makeSpace({ id: 'A', name: 'Merdiven holü', level: 'L0', kind: 'STAIR_HALL', poly: box(-6.12, 0, 6, 2.2), openings: [door('d-a', 1, 0.6)] }),
+    makeSpace({ id: 'W', name: 'Geniş oda', level: 'L1', roomType: 'LIVING', poly: box(-7, 0, 10, 4), openings: [windowAt('w-w', 0, 1.0, 2.0), door('d-w', 2, 1.0)] }),
+    makeSpace({ id: 'T', name: 'Teras odası', level: 'L1', roomType: 'OFFICE', poly: box(3.12, 0, 3, 4), openings: [door('d-t', 3, 1.0)] }),
+  ];
+  return {
+    levels: LEVELS4.slice(0, 2),
+    spaces: rooms,
+    connections: [link('c-r-a', 'R', 'd-r', 'A', 'd-a'), stairConn(straightAt([-6.0, 1.1], 0), { id: 'stair-a-w', spaceAId: 'A', spaceBId: 'W' })],
+  } as DollhouseInput;
+}
+
+/** (k) Unequal upper floors: two upper rooms over the tall room at different floor heights (a raised floor of 40 cm). */
+function unequalUppers(): DollhouseInput {
+  const rooms: SpaceWithSession[] = [
+    makeSpace({ id: 'R', name: 'Salon', level: 'L0', roomType: 'LIVING', poly: box(0, 0, 6, 4), height: 5.6, openings: [door('d-r', 3, 1.0)] }),
+    makeSpace({ id: 'U1', name: 'Yatak odası', level: 'L1', roomType: 'BEDROOM', poly: box(-2, 0, 5, 4), openings: [door('d-u1', 3, 1.0)] }),
+    makeSpace({ id: 'U2', name: 'Çalışma (yüksek döşeme)', level: 'L1', roomType: 'STUDY', poly: box(3.12, 0, 3.5, 4), elevation: 0.4, openings: [windowAt('w-u2', 1, 1.0)] }),
+  ];
+  return { levels: LEVELS4.slice(0, 2), spaces: rooms, connections: [] } as DollhouseInput;
+}
+
+/** (l) A void spanning three storeys: a tall room whose ceiling (8.2 m) reaches through the next floor into the one above that. */
+function threeStoreyVoid(): DollhouseInput {
+  const rooms: SpaceWithSession[] = [
+    makeSpace({ id: 'R', name: 'Atrium', level: 'L0', roomType: 'LIVING', poly: box(0, 0, 6, 4), height: 8.2, openings: [door('d-r', 3, 1.0), windowAt('w-r', 0, 1.5, 2.4)] }),
+    makeSpace({ id: 'S', name: 'Depo', level: 'L0', roomType: 'LAUNDRY', poly: box(-3.12, 0, 3, 4), openings: [door('d-s', 1, 1.0)] }),
+    makeSpace({ id: 'U1', name: 'Galeri 1', level: 'L1', roomType: 'OFFICE', poly: box(-2, 0, 5, 4), openings: [door('d-u1', 3, 1.0)] }),
+    makeSpace({ id: 'U2', name: 'Galeri 2', level: 'L2', roomType: 'BEDROOM', poly: box(2, 0, 5, 4), openings: [door('d-u2', 3, 1.0)] }),
+  ];
+  return { levels: LEVELS4.slice(0, 3), spaces: rooms, connections: [link('c-r-s', 'R', 'd-r', 'S', 'd-s')] } as DollhouseInput;
+}
+
+/**
+ * (m) Clockwise rooms: a big room and a nook nested in its corner, both stored clockwise. Openings are indexed by the counter-clockwise ring
+ * (the convention of `extrudeRoom`), so the nook's window and door stand on the walls it shares with the big room.
+ */
+function clockwiseNest(): DollhouseInput {
+  const cw = (p: Vec2[]): Vec2[] => [...p].reverse();
+  const rooms: SpaceWithSession[] = [
+    makeSpace({ id: 'big', name: 'Salon', level: 'L0', roomType: 'LIVING', poly: cw(box(0, 0, 8, 6)), openings: [door('d-big', 2, 4.0), windowAt('w-big', 1, 1.5, 1.6), windowAt('w-big2', 2, 1.0, 1.2)] }),
+    makeSpace({ id: 'nook', name: 'Çalışma köşesi', level: 'L0', roomType: 'STUDY', poly: cw(box(0, 0.1, 3, 2.5)), openings: [windowAt('w-nook', 0, 1.0, 1.2), door('d-nook', 3, 0.8)] }),
+    makeSpace({ id: 'bath', name: 'Banyo', level: 'L0', roomType: 'BATHROOM', poly: box(8.12, 0, 2.5, 3), openings: [door('d-bath', 3, 0.5)] }),
+  ];
+  return { levels: LEVELS4.slice(0, 1), spaces: rooms, connections: [link('c-big-bath', 'big', 'd-big', 'bath', 'd-bath')] } as DollhouseInput;
+}
+
+/** (n) The lowest level is smaller than the one above (a 4 x 4 cellar under a 12 x 10 ground floor, the plot is read from the upper one). */
+function smallLowestLevel(): DollhouseInput {
+  const rooms: SpaceWithSession[] = [
+    makeSpace({ id: 'cellar', name: 'Kiler', level: 'L0', roomType: 'LAUNDRY', poly: box(0, 0, 4, 4), height: 2.4, openings: [door('d-c', 3, 1.0)] }),
+    makeSpace({ id: 'living', name: 'Salon', level: 'L1', roomType: 'LIVING', poly: box(-4, -3, 8, 6), openings: [door('d-l', 2, 1.0), windowAt('w-l', 0, 2.0, 2.4), door('d-entry', 0, 5.0)] }),
+    makeSpace({ id: 'kitchen', name: 'Mutfak', level: 'L1', roomType: 'KITCHEN', poly: box(4.12, -3, 4, 6), openings: [door('d-k', 3, 1.0), windowAt('w-k', 0, 1.0)] }),
+    makeSpace({ id: 'bed', name: 'Yatak odası', level: 'L1', roomType: 'BEDROOM', poly: box(-4, 3.12, 12.12, 3.8), openings: [door('d-b', 0, 1.0), windowAt('w-b', 2, 2.0, 1.6)] }),
+  ];
+  return { levels: LEVELS4.slice(0, 2), spaces: rooms, connections: [link('c-l-k', 'living', null, 'kitchen', 'd-k'), link('c-entry', 'living', 'd-entry', null, null)] } as DollhouseInput;
+}
+
 // ───────────────────────────── Evim and the merged Evim ─────────────────────────────
 
 export const EVIM_CORRIDOR = '01a1920d-d4da-7049-985c-eb1502e2907f';
@@ -374,6 +448,13 @@ export function corpusHomes(): CorpusHome[] {
     { id: 'f-villa', title: 'Villa: three levels, a balcony (OUTDOOR), a U stair and a straight stair', input: villa(), expect: expectOf({ rooms: 13, placed: 13, stairs: 2 }) },
     { id: 'g-unplaced-invalid', title: 'Flat with an unplaced block, a loose unplaced room and two invalid rooms', input: unplacedAndInvalid(), expect: expectOf({ rooms: 10, placed: 7, pendingBlocks: 1 }) },
     { id: 'h-stress17', title: '17 rooms on four levels, three stairs', input: stress17(), expect: expectOf({ rooms: 17, placed: 17, stairs: 3 }) },
+    // Review 2: the homes the first eight never had (a void under two overlapping upper rooms, a stair and a gallery in one room, ...).
+    { id: 'i-void-two-uppers', title: 'A gallery void under two overlapping upper rooms', input: voidUnderTwoUppers(), expect: expectOf({ rooms: 4, placed: 4, galleryVoids: 1, nestedPairs: 1 }) }, // U1 and U2 overlap by 12 m2: a pair of `nestedPairs`
+    { id: 'j-stair-and-gallery', title: 'A stair opening and a gallery void in the same upper room', input: stairAndGallery(), expect: expectOf({ rooms: 4, placed: 4, stairs: 1, galleryVoids: 1 }) },
+    { id: 'k-unequal-uppers', title: 'Unequal upper floors: two upper rooms over the tall room, one with a raised floor', input: unequalUppers(), expect: expectOf({ rooms: 3, placed: 3, galleryVoids: 1 }) },
+    { id: 'l-three-storey-void', title: 'A void spanning three storeys', input: threeStoreyVoid(), expect: expectOf({ rooms: 4, placed: 4, galleryVoids: 2 }) },
+    { id: 'm-clockwise-nest', title: 'Clockwise rooms: a nook nested in a big room, both stored clockwise', input: clockwiseNest(), expect: expectOf({ rooms: 3, placed: 3, nestedPairs: 1 }) },
+    { id: 'n-small-lowest-level', title: 'The lowest level is smaller than the one above it', input: smallLowestLevel(), expect: expectOf({ rooms: 4, placed: 4 }) },
   ];
   for (const h of homes) {
     // Evim is real data with a known overlapping stair hall (the finding the gate exists for): only the synthetic homes must be clean.

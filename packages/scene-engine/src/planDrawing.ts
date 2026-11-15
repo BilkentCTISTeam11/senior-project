@@ -1,7 +1,7 @@
 import { effectiveOpeningKind, type OpeningKind, spaceToHome, type Vec2 } from '@keyif/scene-schema';
 import type { DollhouseInput } from './homeDollhouse';
-import { homePlan, type HomePlan, type PlanDoor, type PlanRoom, type PlanVoid, type PlanWall } from './homePlan';
-import { spaceVoids, type SpaceVoid } from './homeVoids';
+import { homePlan, homeSpaceVoids, type HomePlan, type PlanDoor, type PlanRoom, type PlanVoid, type PlanWall } from './homePlan';
+import type { SpaceVoid } from './homeVoids';
 import { signedArea } from './polygon';
 import { homeViewAngle, rotatePlanPoint } from './homeView';
 import { levelFloorReference } from './levelFloor';
@@ -157,7 +157,7 @@ export interface PlanDrawingOptions {
   zeroLevelId?: string | null;
   /** "dış duvar kalınlığı" in metres, when the user entered one: a dashed outer face on A-WALLNME-, never an area. */
   outerWallThickness?: number | null;
-  /** P3-6q: `spaceVoids(input).voids`, when the caller has them memoised; absent = derived here, `[]` draws none. */
+  /** P3-6q: `homeSpaceVoids(input)`, when the caller has them memoised; absent = derived here, `[]` draws none. */
   voids?: readonly SpaceVoid[];
 }
 
@@ -286,7 +286,7 @@ export function homePlanDrawing(input: DollhouseInput, levelId: string | null, o
   const drawnWallBodies = new Set<string>();
   // P3-6q: the gallery voids are derived once for every level's plan.
   let voids: readonly SpaceVoid[] = options.voids ?? [];
-  if (!options.voids) { try { voids = spaceVoids(input).voids; } catch { voids = []; } }
+  if (!options.voids) voids = homeSpaceVoids(input); // the plan's and the area table's derivation (placeholder ceiling height, never throws)
 
   for (const lvl of shown) {
     const plan: HomePlan = homePlan(input, lvl.id, { voids });

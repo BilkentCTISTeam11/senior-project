@@ -454,7 +454,7 @@ describe('fuzz: random rectilinear plans (unions of rectangles, any rotation, pi
     };
   };
   it('every plan is either refused with a named limit or becomes one closed solid whose faces tile the footprint and sit above the drip line; nothing throws', () => {
-    let built = 0, refused = 0;
+    let built = 0, refused = 0, singles = 0;
     for (const seed of [11, 22]) {
       const r = lcg(seed);
       for (let n = 0; n < 90; n++) {
@@ -471,13 +471,13 @@ describe('fuzz: random rectilinear plans (unions of rectangles, any rotation, pi
         const env = buildEnvelope(moved, t);
         const roofs = buildRoofs(env, { v: 1, roof: { type: hip ? 'HIP' : 'GABLE', scope: 'TOP', pitchDeg: pitch, overhang, ridge } });
         const top = roofs[roofs.length - 1]!;
-        if (!top.wings) {
-          if (top.fallback) {
-            expect(top.wingRefusal, JSON.stringify(ring)).not.toBeNull();
-            refused++;
-          }
+        if (top.fallback) {
+          expect(top.wingRefusal, JSON.stringify(ring)).not.toBeNull();
+          refused++;
           continue;
         }
+        // Review 2: a single roof (a gable or hip over a rectangle-like plan) is part of the fuzz too: the same closed solid, the same tiling.
+        if (!top.wings) singles++;
         built++;
         const s = envelopeMeshes(env, [], roofs, null, 'HIGH').levels[0]!.slots;
         expect(edgeUsesBad([s.roof, s.soffit]), JSON.stringify({ ring, hip, pitch, overhang, ridge })).toBe(0);
@@ -490,6 +490,50 @@ describe('fuzz: random rectilinear plans (unions of rectangles, any rotation, pi
     }
     expect(built).toBeGreaterThan(100);
     expect(built + refused).toBeGreaterThan(100);
+    expect(singles).toBeGreaterThan(0);
+  });
+
+  it('review 2: single roofs over rectangles and squares (hip and gable, any rotation, pitch, overhang, ridge axis) are one closed solid that tiles the footprint', () => {
+    const r = lcg(33);
+    let hips = 0, squares = 0;
+    for (let n = 0; n < 160; n++) {
+      const w = 3 + Math.round(r() * 8) / 2, square = r() < 0.4, d = square ? w : 3 + Math.round(r() * 8) / 2;
+      const ring: Vec2[] = [[2, 3], [2 + w, 3], [2 + w, 3 + d], [2, 3 + d]];
+      const hip = r() < 0.6, pitch = 12 + r() * 35, overhang = r() < 0.3 ? 0 : r(), ridge = r() < 0.3 ? 'SHORT' : 'LONG';
+      const moved = movedHome(home([room({ id: 'a', x: 0, z: 0, w: 10, d: 6, polygon: ring })], 1), r() * Math.PI * 2, r() * 5, r() * 5);
+      const env = buildEnvelope(moved, t);
+      const roofs = buildRoofs(env, { v: 1, roof: { type: hip ? 'HIP' : 'GABLE', scope: 'TOP', pitchDeg: pitch, overhang, ridge } });
+      const top = roofs[roofs.length - 1]!;
+      expect(top.fallback, JSON.stringify({ ring, hip })).toBeFalsy();
+      expect(top.wings).toBeFalsy();
+      if (hip) hips++;
+      if (square) squares++;
+      const s = envelopeMeshes(env, [], roofs, null, 'HIGH').levels[0]!.slots;
+      expect(edgeUsesBad([s.roof, s.soffit]), JSON.stringify({ ring, hip, pitch, overhang, ridge, n })).toBe(0);
+      const area = (c: RoofResult['cells'][number]) => Math.abs(c.ring.reduce((a, p, i) => a + p[0] * c.ring[(i + 1) % c.ring.length]![1] - c.ring[(i + 1) % c.ring.length]![0] * p[1], 0)) / 2;
+      expect(top.cells.reduce((a, c) => a + area(c), 0)).toBeCloseTo(multiArea(top.grown), 3);
+    }
+    expect(hips).toBeGreaterThan(50);
+    expect(squares).toBeGreaterThan(30);
+  });
+
+  it('review 2: a single gable over a rectangle with one notched corner (fills 88 % or more) is one closed solid at any rotation', () => {
+    const r = lcg(44);
+    let singles = 0;
+    for (let n = 0; n < 120; n++) {
+      const w = 7 + Math.round(r() * 8) / 2, d = 5 + Math.round(r() * 6) / 2, nw = 1 + Math.round(r() * 3) / 2, nd = 1 + Math.round(r() * 3) / 2;
+      const ring: Vec2[] = [[0, 0], [w, 0], [w, d - nd], [w - nw, d - nd], [w - nw, d], [0, d]];
+      const pitch = 15 + r() * 30, overhang = r() < 0.3 ? 0 : r();
+      const moved = movedHome(home([room({ id: 'a', x: 0, z: 0, w: 10, d: 6, polygon: ring })], 1), r() * Math.PI * 2, r() * 40, r() * 40);
+      const env = buildEnvelope(moved, t);
+      const roofs = buildRoofs(env, { v: 1, roof: { type: 'GABLE', scope: 'TOP', pitchDeg: pitch, overhang, ridge: 'LONG' } });
+      const top = roofs[roofs.length - 1]!;
+      if (top.fallback) continue;
+      if (!top.wings) singles++;
+      const s = envelopeMeshes(env, [], roofs, null, 'HIGH').levels[0]!.slots;
+      expect(edgeUsesBad([s.roof, s.soffit]), JSON.stringify({ ring, pitch, overhang, n })).toBe(0);
+    }
+    expect(singles).toBeGreaterThan(20);
   });
 });
 

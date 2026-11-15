@@ -558,10 +558,11 @@ describe('the real Evim fixture', () => {
       const s = surroundingsStats(l);
       return { lod, neighbours: l.neighbours.length, trees: l.trees.length, drawCalls: s.drawCalls, triangles: s.triangles, entrance: ground!.entrance !== null };
     });
+    // Review 2 E3: HIGH was 52 trees / 4302 triangles; two trees stood inside the upper level's footprint (the layout read the ground floor only).
     // Evim's ground floor has no door on its outer wall (every scanned door is interior), so there is no entrance and no path.
     expect(rows).toEqual([
       { lod: 'LOW', neighbours: 8, trees: 28, drawCalls: 7, triangles: 926, entrance: false },
-      { lod: 'HIGH', neighbours: 16, trees: 52, drawCalls: 7, triangles: 4302, entrance: false },
+      { lod: 'HIGH', neighbours: 16, trees: 50, drawCalls: 7, triangles: 4166, entrance: false },
     ]);
   });
 });

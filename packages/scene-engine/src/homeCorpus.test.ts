@@ -5,19 +5,29 @@ import { homeContentsOf, homeBoxes, HOME_BOXES_MAX } from './homeBoxes';
 import { homeAreaTable, areaTableToCsv, type AreaTable } from './homeAreaTable';
 import { homeDollhouse, homeDollhouseRooms, homeDollhouseStairs, isDollhouseDrawable, stairMeshes, type DollhouseInput, type DollhouseSpace } from './homeDollhouse';
 import { homePlan, type HomePlan } from './homePlan';
-import { homeShellMeshes, homeLevelGrounds, upFacingArea } from './homeShell';
+import { homeShellMeshes, homeLevelGrounds, levelOutline, upFacingArea } from './homeShell';
 import { homeStairs, planStairsFor } from './homeStairs';
 import { homeVoids, spaceVoids, VOID_THRESHOLDS } from './homeVoids';
 import { nestedPairs, nestedShare } from './nestedPairs';
-import { sessionBlocks, type BlockSpaceLike } from './placementBlock';
+import { BLOCK_IDENTITY, blockDraft, blockMemberPose, sessionBlocks, type BlockMember, type BlockSpaceLike } from './placementBlock';
 import { homePlanDrawing, PLAN_LAYERS, type PlanDrawing } from './planDrawing';
 import { planDrawingToDxf } from './planDxf';
-import { classifyNesting } from './roomMerge';
+import { classifyNesting, MERGE_MAX_OPENINGS, mergeRoomIntoZone, type MergeSide } from './roomMerge';
 import { sharedWalls, SHARED_D_MAX, SHARED_D_MIN } from './sharedWalls';
 import type { StairWarningCode } from './stairs';
 import { structureCorners } from './structures';
 import { perfBudget } from './testing/perfBudget';
-import { validateZones, zoneAreas } from './zones';
+import { balconies } from './envelopeBalconies';
+import { buildEnvelope } from './envelopeFacade';
+import { envelopeMeshes } from './envelopeMeshes';
+import { buildRoofs } from './envelopeRoof';
+import { buildingChecks, buildingMassing, buildingMeshes, type BuildingLevelInput, type MassingUnit } from './buildingMassing';
+import { blockDoorSnap } from './blockDoorSnap';
+import { placementToHome } from './placementDraft';
+import { snapUnit } from './unitSnap';
+import { surroundingsGroundOf, surroundingsInputFor, surroundingsLayout } from './surroundings';
+import { expectedFloorArea, lcg, meshArea, unionMinusVoids } from './__fixtures__/homeOracles';
+import { resolveZones, validateZones, zoneAreas } from './zones';
 import { syntheticContents } from './__fixtures__/homeContentsFixture';
 import { corpusHomes, homePolygon, movedHome, MOTION, type CorpusHome, type SpaceWithSession } from './__fixtures__/homeCorpus';
 import { polygonArea } from './polygon';
@@ -209,8 +219,8 @@ const polyOf = (r: Rec): Vec2[] => { const pts: Vec2[] = []; r.g.forEach(([c, v]
 // ───────────────────────────── the corpus is what it says it is ─────────────────────────────
 
 describe('the home corpus', () => {
-  it('has the eight homes of the gate', () => {
-    expect(corpus.map((h) => h.id)).toEqual(['a-evim', 'b-evim-merged', 'c-flat31', 'd-open-plan-l', 'e-duplex', 'f-villa', 'g-unplaced-invalid', 'h-stress17']);
+  it('has the fourteen homes of the gate (the eight of the first review and the six of review 2)', () => {
+    expect(corpus.map((h) => h.id)).toEqual(['a-evim', 'b-evim-merged', 'c-flat31', 'd-open-plan-l', 'e-duplex', 'f-villa', 'g-unplaced-invalid', 'h-stress17', 'i-void-two-uppers', 'j-stair-and-gallery', 'k-unequal-uppers', 'l-three-storey-void', 'm-clockwise-nest', 'n-small-lowest-level']);
   });
 });
 
@@ -469,7 +479,8 @@ for (const home of corpus) {
         const hasIndoor = input.spaces.some((s) => s.levelId === l.levelId && isDollhouseDrawable(s, input.levels) && !isOutdoor(s));
         if (hasIndoor) {
           expect(l.closed.length, `closed outline of ${l.levelId}`).toBeGreaterThan(0);
-          expect(nonEmpty(l.cap), `cap of ${l.levelId}`).toBe(true);
+          // The cap is the level's roof where nothing stands over it (`capRegion`): a level wholly under the next one has none, by design.
+          expect(nonEmpty(l.cap), `cap of ${l.levelId}`).toBe(l.capRegion.length > 0);
         }
         expect(l.capTopY).toBeGreaterThan(l.capBottomY);
       }
@@ -922,6 +933,326 @@ describe('Evim facts the corpus was built from', () => {
     expect(after.total).toBeGreaterThan(101.8);
     expect(after.total).toBeLessThan(102);
   });
+});
+
+// ───────────────────────────── review 2: the wider gate ─────────────────────────────
+//
+// The first gate moved every home through ONE pose and never called the envelope, the surroundings, the building, the unit snap or the block
+// entry points. It would not have caught the gallery floor cut that fails in 1 % of the poses (E1), the void deducted twice in an overlap
+// (E2), the trees standing inside the upper floors (E3) or a merge that pushes a room past its opening cap (A4). Below, every home goes through
+// 24 seeded rigid motions for the dollhouse floor cut, the area table and the void rings, and through the entry points the gate never called.
+
+const POSES = 24;
+/** The seeded rigid motions of a home: the first four are quarter turns, the rest random turns and shifts up to 50 m. */
+const posesOf = (seed: number): { theta: number; dx: number; dz: number }[] => {
+  const r = lcg(seed);
+  return Array.from({ length: POSES }, (_, k) => ({ theta: k < 4 ? (k * Math.PI) / 2 : r() * Math.PI * 2, dx: (r() - 0.5) * 100, dz: (r() - 0.5) * 100 }));
+};
+const POSE_SEEDS = new Map(corpus.map((h, i) => [h.id, 1000 + i]));
+const voidShape = (input: DollhouseInput): string =>
+  spaceVoids(input).voids.map((v) => `${v.id}:${v.rings.length}:${v.cuts.map((c) => `${c.spaceId}=${c.rings.length}`).join(',')}`).join('|');
+
+describe('wider gate: 24 seeded rigid motions of every home', () => {
+  for (const home of corpus) {
+    const poses = posesOf(POSE_SEEDS.get(home.id)!);
+
+    caseOf(home, 'dollhouse: no floor cut fails, and every cut floor has the area of its room minus the cuts (1 cm2)', () => {
+      const base = voidShape(home.input);
+      for (const m of poses) {
+        const input = movedHome(home.input, m);
+        const sv = spaceVoids(input);
+        const stairs = homeStairs(input, (sp) => isDollhouseDrawable(sp, input.levels));
+        const d = homeDollhouse(input, { voids: sv.voids });
+        expect(d.floorCutFailures, `a floor cut failed at ${JSON.stringify(m)}`).toBeUndefined();
+        for (const room of d.rooms) {
+          const s = input.spaces.find((sp) => sp.id === room.spaceId)!;
+          const cutRings = sv.voids.flatMap((v) => v.cuts.filter((c) => c.spaceId === s.id)).flatMap((c) => c.rings);
+          if (cutRings.length === 0) continue;
+          const wells = stairs.filter((st) => st.upperLevelId === s.levelId).flatMap((st) => st.stairwell);
+          // A stair opening is measured at the room's own floor: only a room on its level's floor shares the level's opening.
+          if (wells.length > 0 && s.elevation !== 0) continue;
+          const want = expectedFloorArea(homePolygon(s), [...cutRings, ...wells]);
+          expect(meshArea(room.parts.floor), `${s.id} at ${JSON.stringify(m)}`).toBeCloseTo(want, 3);
+        }
+        expect(voidShape(input), 'the void rings do not depend on the frame').toBe(base);
+      }
+    });
+
+    caseOf(home, 'area table: the total is the union of the floors minus the voids (0.02 m2), in every pose', () => {
+      for (const m of [{ theta: 0, dx: 0, dz: 0 }, ...poses]) {
+        const input = movedHome(home.input, m);
+        const t = homeAreaTable(input);
+        expect(Math.abs(t.total - unionMinusVoids(input)), `total ${t.total} at ${JSON.stringify(m)}`).toBeLessThan(0.02);
+      }
+    });
+  }
+});
+
+describe('wider gate: the envelope, the balconies, the roofs and their meshes', () => {
+  const key = (p: number[]) => p.map((v) => Math.round(v / 1e-5)).join(',');
+  /** Directed edges of the welded meshes: every edge is used once in each direction (a closed solid). Returns the number of bad edges. */
+  const openEdges = (meshes: (MeshLike | undefined)[]): number => {
+    const d = new Map<string, number>();
+    for (const m of meshes) {
+      if (!m) continue;
+      for (let i = 0; i < m.indices.length / 3; i++) {
+        const k = [0, 1, 2].map((j) => {
+          const v = m.indices[i * 3 + j]! * 3;
+          return key([m.positions[v]!, m.positions[v + 1]!, m.positions[v + 2]!]);
+        });
+        for (const [a, b] of [[k[0]!, k[1]!], [k[1]!, k[2]!], [k[2]!, k[0]!]] as [string, string][]) if (a !== b) d.set(`${a}>${b}`, (d.get(`${a}>${b}`) ?? 0) + 1);
+      }
+    }
+    let bad = 0;
+    for (const [k, n] of d) {
+      const [a, b] = k.split('>');
+      if (n !== 1 || d.get(`${b}>${a}`) !== 1) bad++;
+    }
+    return bad;
+  };
+  for (const home of corpus) {
+    caseOf(home, 'buildEnvelope + balconies + buildRoofs + envelopeMeshes: finite meshes, closed pitched roofs, the same levels and facade in another frame', () => {
+      const sig = (input: DollhouseInput) => {
+        const env = buildEnvelope(input, { wallThickness: 0.3 });
+        const bal = balconies(input, env);
+        const flat = buildRoofs(env, null);
+        const flatMeshes = envelopeMeshes(env, bal, flat, null, 'HIGH');
+        expectMeshesOk(flatMeshes, 'flat envelope meshes');
+        for (const type of ['GABLE', 'HIP'] as const) {
+          const roofs = buildRoofs(env, { v: 1, roof: { type, scope: 'TOP', pitchDeg: 30, overhang: 0.4 } });
+          const built = envelopeMeshes(env, bal, roofs, null, 'HIGH');
+          expectMeshesOk(built, `${type} envelope meshes`);
+          for (const [i, roof] of roofs.entries()) {
+            if (roof.fallback || roof.type === 'FLAT' || roof.type === 'TERRACE') continue;
+            // The `soffit` slot also holds the underside of an overhang (a floor standing out over the one below): the pair is one solid only without one.
+            if ((env.levels.find((l) => l.levelId === roof.levelId)?.overhang.length ?? 0) > 0) continue;
+            const slots = built.levels.find((l) => l.levelId === roof.levelId)?.slots;
+            expect(openEdges([slots?.roof, slots?.soffit]), `${type} roof ${i} of ${home.id} is one closed solid`).toBe(0);
+          }
+        }
+        return { levels: env.levels.length, segments: env.segments.length, outer: env.levels.map((l) => Math.round(Math.abs(sum(l.outer.map((poly) => ringArea(poly[0]!) - sum(poly.slice(1).map(ringArea))))) * 10) / 10), balconies: bal.length };
+      };
+      const a = sig(home.input);
+      const b = sig(movedHome(home.input, { theta: 2.1, dx: 31, dz: -17 }));
+      expect(b.levels).toBe(a.levels);
+      expect(b.segments).toBe(a.segments);
+      expect(b.balconies).toBe(a.balconies);
+      b.outer.forEach((v, i) => expect(v).toBeCloseTo(a.outer[i]!, 0));
+    });
+
+    caseOf(home, 'surroundingsLayout: no tree and no neighbour inside the home\'s whole footprint (every level), 12 seeds', () => {
+      const env = buildEnvelope(home.input, { wallThickness: 0.3 });
+      const ground = surroundingsGroundOf(home.input, { wallThickness: 0.3 });
+      if (env.levels.length === 0) {
+        expect(ground).toBeNull();
+        return;
+      }
+      expect(ground).not.toBeNull();
+      const rings = env.levels.flatMap((l) => l.outer.map((poly) => poly[0]! as Vec2[]));
+      const inside = (p: readonly number[]) => rings.some((r) => pointInRing([p[0]!, p[1]!], r));
+      for (let seed = 0; seed < 12; seed++) {
+        const lay = surroundingsLayout(surroundingsInputFor(ground!, { homeId: home.id, plot: { style: 'SUBURB', seed } as never, lod: 'HIGH' }));
+        for (const t of lay.trees) expect(inside([t.x, t.z]), `tree at ${t.x.toFixed(2)}, ${t.z.toFixed(2)} (seed ${seed})`).toBe(false);
+        for (const n of lay.neighbours) {
+          expect(n.corners.some((c) => inside(c)), `neighbour corner inside (seed ${seed})`).toBe(false);
+          expect(rings.some((r) => r.some((c) => pointInRing(c, n.corners))), `home corner inside a neighbour (seed ${seed})`).toBe(false);
+        }
+        if (lay.plot) for (const r of rings) expect(r.every((c) => Number.isFinite(c[0]) && Number.isFinite(c[1]))).toBe(true);
+      }
+    });
+  }
+});
+
+/** Even-odd containment of a point in a ring. */
+function pointInRing(p: readonly [number, number], ring: readonly (readonly number[])[]): boolean {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const a = ring[i]!, b = ring[j]!;
+    if (a[1]! > p[1] !== b[1]! > p[1] && p[0] < ((b[0]! - a[0]!) * (p[1] - a[1]!)) / (b[1]! - a[1]!) + a[0]!) inside = !inside;
+  }
+  return inside;
+}
+
+describe('wider gate: a building made of two corpus homes, and the unit snap', () => {
+  const unitOf = (h: CorpusHome, bx: number, bz: number): MassingUnit => ({
+    homeId: h.id,
+    kind: 'FLAT',
+    placement: { bx, bz, bRotationY: 0 },
+    by: 0,
+    levels: h.input.levels.flatMap((l) => {
+      const closed = levelOutline(h.input, l.id).closed;
+      if (closed.length === 0) return [];
+      const ceilings = h.input.spaces.filter((s) => s.levelId === l.id && usable(s)).map((s) => s.room.ceilingHeight);
+      return [{ levelId: l.id, outline: closed, floorY: l.elevation, maxCeiling: Math.max(...ceilings) }];
+    }),
+  });
+  const widthOf = (h: CorpusHome) => Math.max(...h.input.spaces.filter(usable).flatMap((s) => homePolygon(s).map((p) => p[0]))) - Math.min(...h.input.spaces.filter(usable).flatMap((s) => homePolygon(s).map((p) => p[0])));
+  const pairs: [string, string][] = [['c-flat31', 'e-duplex'], ['f-villa', 'h-stress17'], ['n-small-lowest-level', 'l-three-storey-void'], ['j-stair-and-gallery', 'm-clockwise-nest']];
+  for (const [aId, bId] of pairs) {
+    it(`buildingMassing + buildingChecks + buildingMeshes: ${aId} next to ${bId}`, () => {
+      const a = corpus.find((h) => h.id === aId)!, b = corpus.find((h) => h.id === bId)!;
+      const levels: BuildingLevelInput[] = LEVELS_OF(a, b);
+      // B stands clear of A: the outlines are home-frame and far apart, so no overlap warning is expected.
+      const ua = unitOf(a, -Math.min(...a.input.spaces.filter(usable).flatMap((s) => homePolygon(s).map((p) => p[0]))), 0);
+      const ub = unitOf(b, widthOf(a) + 6 - Math.min(...b.input.spaces.filter(usable).flatMap((s) => homePolygon(s).map((p) => p[0]))), 0);
+      const input = { levels, units: [ua, ub] };
+      const massing = buildingMassing(input);
+      expectAllFinite(massing, 'massing');
+      expect(massing.fallback).toBe(false);
+      expect(massing.levels.map((l) => l.id)).toEqual(levels.map((l) => l.id));
+      for (const u of [ua, ub]) for (const l of u.levels) {
+        expect(massing.levels.find((x) => x.id === l.levelId)!.prisms.some((p) => p.homeId === u.homeId), `${u.homeId} has a prism on ${l.levelId}`).toBe(true);
+      }
+      const checks = buildingChecks(input);
+      for (const u of [ua, ub]) expect(checks.byUnit[u.homeId]!.filter((w) => w.code === 'OVERLAP'), `${u.homeId} overlaps nothing`).toEqual([]);
+      const meshes = buildingMeshes(massing);
+      expectMeshesOk(meshes.levels.map((l) => [l.units, l.slab]), 'building meshes');
+      for (const l of meshes.levels) {
+        expect(sum(l.ranges.map((r) => r.triCount)), `${l.levelId}: the face ranges cover the units mesh`).toBe(l.units.indices.length / 3);
+        expect(Array.from(l.edges).every(Number.isFinite)).toBe(true);
+      }
+      // A moved unit moves its prisms and nothing else.
+      const moved = buildingMassing({ levels, units: [ua, { ...ub, placement: { ...ub.placement!, bx: ub.placement!.bx + 10 } }] });
+      expect(moved.levels.map((l) => l.prisms.length)).toEqual(massing.levels.map((l) => l.prisms.length));
+    });
+  }
+  const LEVELS_OF = (...homes: CorpusHome[]): BuildingLevelInput[] => {
+    const all = new Map<string, BuildingLevelInput>();
+    for (const h of homes) for (const l of h.input.levels) all.set(l.id, { id: l.id, kind: l.id === 'L0' ? 'GROUND' : 'NORMAL', sortOrder: l.sortOrder, elevation: l.elevation });
+    return [...all.values()].sort((x, y) => x.sortOrder - y.sortOrder);
+  };
+
+  it('snapUnit: a unit dropped near another snaps to a finite pose that stays put when the gesture continues', () => {
+    const a = corpus.find((h) => h.id === 'c-flat31')!, b = corpus.find((h) => h.id === 'e-duplex')!;
+    const outlineOf = (h: CorpusHome) => levelOutline(h.input, 'L0').closed;
+    const w = widthOf(a);
+    for (const gap of [0.05, 0.14, 0.3, 0.45, 2]) {
+      const raw = { x: w + gap, z: 0.3, rotationY: 0.01 };
+      const input = { id: b.id, outline: outlineOf(b), start: { x: w + 6, z: 0, rotationY: 0 }, pose: raw, others: [{ id: a.id, outline: outlineOf(a), pose: { x: 0, z: 0, rotationY: 0 } }] };
+      const r1 = snapUnit(input, { radius: 0.15 });
+      expectAllFinite(r1, `snap at ${gap}`);
+      expect(Math.hypot(r1.pose.x - raw.x, r1.pose.z - raw.z), `the snap moves the unit by less than the band at gap ${gap}`).toBeLessThan(0.9);
+      const r2 = snapUnit({ ...input, pose: r1.pose }, { radius: 0.15, previous: r1.state });
+      expect(r2.pose.x).toBeCloseTo(r1.pose.x, 6);
+      expect(r2.pose.z).toBeCloseTo(r1.pose.z, 6);
+      expect(r2.pose.rotationY).toBeCloseTo(r1.pose.rotationY, 6);
+    }
+  });
+});
+
+describe('wider gate: scan-session blocks of the pending-block home', () => {
+  const g = corpus.find((h) => h.id === 'g-unplaced-invalid')!;
+  const blocks = sessionBlocks(g.input.spaces as unknown as BlockSpaceLike[]);
+  it('sessionBlocks finds the one pending block with its two members; blockDraft puts each member at its session pose turned and shifted by the block pose', () => {
+    expect(blocks).toHaveLength(1);
+    const { members } = blocks[0]!;
+    expect(members.map((m) => m.id)).toEqual(['pending1', 'pending2']);
+    expect(blockDraft(members, BLOCK_IDENTITY)).toEqual({ pending1: { x: 0, z: 0, rotationY: 0 }, pending2: { x: 3.6, z: 0.4, rotationY: 0.1 } });
+    for (const yaw of [0, 0.9, -2.4, Math.PI]) {
+      const block = { dx: 12.5, dz: -7.25, yaw };
+      const draft = blockDraft(members, block);
+      for (const m of members) {
+        const want = rotateY([m.pose.x, m.pose.z], yaw);
+        expect(draft[m.id]!.x).toBeCloseTo(want[0] + block.dx, 9);
+        expect(draft[m.id]!.z).toBeCloseTo(want[1] + block.dz, 9);
+        expect(draft[m.id]!.rotationY).toBeCloseTo(m.pose.rotationY + yaw, 9);
+        expect(blockMemberPose(m.pose, block)).toEqual(draft[m.id]);
+      }
+      // Turning the whole block keeps the distances inside it.
+      const d0 = Math.hypot(members[0]!.pose.x - members[1]!.pose.x, members[0]!.pose.z - members[1]!.pose.z);
+      expect(Math.hypot(draft.pending1!.x - draft.pending2!.x, draft.pending1!.z - draft.pending2!.z)).toBeCloseTo(d0, 9);
+    }
+  });
+  it('blockDoorSnap puts the new door against the old one: the door centres end up a wall apart, across the wall, in every block pose it proposes', () => {
+    const { members } = blocks[0]!;
+    const placed = g.input.spaces.filter((s) => s.placed) as never[];
+    const old = g.input.spaces.find((s) => s.id === 'living')!;
+    const oldDoor = old.room.openings.find((o) => o.id === 'd-liv')!;
+    // The pending room gets a door to snap with (the corpus room has none).
+    const withDoor: BlockMember[] = members.map((m) => (m.id === 'pending1' ? { ...m, room: { ...m.room, openings: [{ id: 'd-new', wallIndex: 3, type: 'DOOR', width: 0.9, height: 2.1, sillHeight: 0, offset: 1.0, swing: 'INWARD_RIGHT' } as never] } } : m));
+    const res = blockDoorSnap({ levels: g.input.levels, placed, oldSpaceId: 'living', oldDoorId: 'd-liv', members: withDoor, newSpaceId: 'pending1', newDoorId: 'd-new' });
+    expect(['OK', 'AMBIGUOUS', 'NO_MATCH', 'LEVEL', 'WIDTH']).toContain(res.reason);
+    expect(res.reason === 'OK' || res.reason === 'AMBIGUOUS').toBe(true);
+    expect(res.block).not.toBeNull();
+    expectAllFinite(res, 'door snap');
+    for (const cand of res.candidates) {
+      const pose = blockDraft(withDoor, cand.block).pending1!;
+      const poly = withDoor[0]!.room.floorPolygon as Vec2[];
+      const wallA = poly[3]!, wallB = poly[0]!;
+      const along = Math.hypot(wallB[0] - wallA[0], wallB[1] - wallA[1]);
+      const u = (1.0 + 0.45) / along;
+      const newCentre = placementToHome(pose, [wallA[0] + (wallB[0] - wallA[0]) * u, wallA[1] + (wallB[1] - wallA[1]) * u]);
+      const op = old.room.floorPolygon as Vec2[];
+      const oa = op[oldDoor.wallIndex]!, ob = op[(oldDoor.wallIndex + 1) % op.length]!;
+      const ol = Math.hypot(ob[0] - oa[0], ob[1] - oa[1]);
+      const ou = (oldDoor.offset + oldDoor.width / 2) / ol;
+      const oc = rotateY([oa[0] + (ob[0] - oa[0]) * ou, oa[1] + (ob[1] - oa[1]) * ou], old.rotationY);
+      const oldCentre: Vec2 = [oc[0] + old.x, oc[1] + old.z];
+      expect(Math.hypot(newCentre[0] - oldCentre[0], newCentre[1] - oldCentre[1])).toBeCloseTo(Math.hypot(cand.offsetAlong, cand.gapAcross), 6);
+    }
+  });
+});
+
+describe('wider gate: mergeRoomIntoZone on every nested pair, resolveZones on every zoned room', () => {
+  const sideOf = (input: DollhouseInput, id: string): MergeSide => {
+    const s = input.spaces.find((x) => x.id === id)!;
+    const lvl = input.levels.find((l) => l.id === s.levelId)!;
+    const r = s.room;
+    return {
+      spaceId: s.id, roomId: r.id, name: r.name, kind: s.kind as MergeSide['kind'], roomType: s.roomType as MergeSide['roomType'],
+      pose: { x: s.x, z: s.z, rotationY: s.rotationY, elevation: s.elevation }, levelElevation: lvl.elevation, hasLiveItemsDesign: false,
+      document: deepFreeze(structuredClone({
+        schemaVersion: 1, source: 'CAPTURE', originClass: 'A', floorPolygon: r.floorPolygon.map((p) => [p[0], p[1]] as Vec2), ceilingHeight: r.ceilingHeight,
+        openings: [...r.openings], capturedObjects: [], raisedAreas: [], ceilingAreas: [], structures: [...r.structures], structureOpenings: [...r.structureOpenings],
+        ...(r.zones ? { zones: [...r.zones] } : {}),
+      })) as unknown as MergeSide['document'],
+    };
+  };
+  for (const home of corpus) {
+    const pairs = nestedPairs(home.input);
+    if (pairs.length === 0) continue;
+    for (const pair of pairs) {
+      caseOf(home, `mergeRoomIntoZone(${pair.aId}, ${pair.bId}) is a value, mutates nothing, keeps the openings of B on A's walls and stays under the opening cap`, () => {
+        for (const input of [home.input, movedHome(home.input)]) {
+          const a = sideOf(input, pair.aId), b = sideOf(input, pair.bId);
+          const r = mergeRoomIntoZone(a, b, { mint: (() => { let n = 0; return () => `mg${++n}`; })() });
+          if (!r.ok) {
+            expect(['MERGE_NOT_NESTED', 'MERGE_FLOOR_MISMATCH', 'MERGE_HAS_AREAS', 'MERGE_TOO_LARGE', 'MERGE_KIND_MISMATCH', 'ROOM_HAS_DESIGN']).toContain(r.code);
+            continue;
+          }
+          expect(r.document.openings.length).toBeLessThanOrEqual(MERGE_MAX_OPENINGS);
+          expect(r.summary.moved.openings + r.summary.matchedOpenings + r.summary.dropped.openings).toBe(b.document.openings.length);
+          expect(r.document.zones?.some((z) => z.id === `zm_${pair.bId}`)).toBe(true);
+          expectAllFinite(r.document.openings, 'merged openings');
+          expect(r.document.openings.every((o) => o.wallIndex >= 0 && o.wallIndex < r.document.floorPolygon.length)).toBe(true);
+        }
+      });
+    }
+  }
+  it('a clockwise nook keeps its window and door on the walls it shares with the clockwise big room (none dropped)', () => {
+    const input = corpus.find((h) => h.id === 'm-clockwise-nest')!.input;
+    const r = mergeRoomIntoZone(sideOf(input, 'big'), sideOf(input, 'nook'), { mint: (() => { let n = 0; return () => `mg${++n}`; })() });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.summary.dropped.openings).toBe(0);
+    expect(r.summary.moved.openings + r.summary.matchedOpenings).toBe(2);
+  });
+  for (const home of corpus) {
+    for (const s of home.input.spaces.filter((x) => (x.room.zones?.length ?? 0) > 0)) {
+      caseOf(home, `resolveZones(${s.id}): the stored zones resolve to themselves, also on the reversed floor, and their areas fit in the room`, () => {
+        const zones = s.room.zones!;
+        const floor = s.room.floorPolygon as Vec2[];
+        for (const f of [floor, [...floor].reverse()]) {
+          const res = resolveZones(f, zones);
+          expect(res.ok, JSON.stringify(res)).toBe(true);
+          if (!res.ok) continue;
+          expect(res.zones.map((z) => z.id)).toEqual(zones.map((z) => z.id));
+          const areas = zoneAreas({ floorPolygon: f, structures: [...s.room.structures], zones: res.zones });
+          expect(sum(areas.zones.map((z) => z.area)) + (areas.remainder ?? 0)).toBeCloseTo(areas.net ?? polygonArea(f), 3);
+        }
+      });
+    }
+  }
 });
 
 // ───────────────────────────── triangle counts (vision section 4, the engine half of gate 2) ─────────────────────────────

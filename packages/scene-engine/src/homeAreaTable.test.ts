@@ -268,7 +268,7 @@ describe('zones as informational sub-rows (P3-4 S3)', () => {
     const row = rowOf(homeAreaTable(home([living([zone('out', 'Dışarıda', 4, 0, 9, 3)])])), 'Salon');
     expect(row.zoneRows).toBeUndefined();
   });
-  it('keeps the stair void on the parent row; the sub-rows still sum to the scanned net area of an upper room', () => {
+  it('keeps the stair void on the parent row; the sub-rows sum to the net area of an upper room (the floor that exists; review 2: was the scanned net area)', () => {
     const upper = (zones: RoomZone[] | undefined) => space('Üst', 'L1', { room: { name: 'Üst', floorPolygon: rect(5, 4), ...(zones ? { zones } : {}) } });
     const lower = at('Alt', 5, 4, 0, 0);
     const homeOf2 = (zones: RoomZone[] | undefined) =>
@@ -279,7 +279,7 @@ describe('zones as informational sub-rows (P3-4 S3)', () => {
     expect(row.stairVoid).toBeGreaterThan(0);
     expect(row.netArea).toBeCloseTo(row.netAreaScan - row.stairVoid, 9);
     expect(row.notes.some((n) => n.startsWith('boşluk: merdiven'))).toBe(true);
-    expect(row.zoneRows!.reduce((a, z) => a + z.area, 0)).toBeCloseTo(row.netAreaScan, 9);
+    expect(row.zoneRows!.reduce((a, z) => a + z.area, 0)).toBeCloseTo(row.netArea, 9);
     expect(stripZones(t)).toEqual(stripZones(homeAreaTable(homeOf2(undefined))));
   });
   it('keeps the counted area of a partly overlapped room with zones', () => {
