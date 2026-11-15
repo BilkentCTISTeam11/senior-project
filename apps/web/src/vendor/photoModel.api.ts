@@ -99,6 +99,36 @@ export type PhotoModelCheckLevel = (typeof PHOTO_MODEL_CHECK_LEVELS)[number];
 export const PHOTO_MODEL_CHECK_ACTIONS = ['ANSWER', 'CORRECT', 'RESHOOT', 'TEAM', 'NONE'] as const;
 export type PhotoModelCheckAction = (typeof PHOTO_MODEL_CHECK_ACTIONS)[number];
 
+/**
+ * Part 8 review: why a frame is not measured, on a FRAME_UNMEASURED row that is NOT_CHECKED (the API's `VENDOR_FRAME_REASONS`).
+ * A scan helps only for NO_SCAN and SCAN_UNUSABLE, and only for a model started after it.
+ */
+export const PHOTO_MODEL_FRAME_REASONS = ['NO_SCAN', 'SCAN_UNUSABLE', 'NOT_THIN_FRAME', 'FRAME_LAYER_FAILED', 'BUDGET', 'PRODUCT_LIMIT', 'FEET_UNMATCHED', 'NOT_MEASURED'] as const;
+export type PhotoModelFrameReason = (typeof PHOTO_MODEL_FRAME_REASONS)[number];
+/**
+ * Part 8 review: what a COUNT_DIFFERS or PARTS_REMOVED row that is FAIL or FLAG found (the API's `VENDOR_CHECK_SOURCES`):
+ * COUNT_DIFFERS: STATED, SCAN; PARTS_REMOVED: PARTS, FRAME_BARS, FRAME_BARS_DRAFTED.
+ */
+export const PHOTO_MODEL_CHECK_SOURCES = ['STATED', 'SCAN', 'PARTS', 'FRAME_BARS', 'FRAME_BARS_DRAFTED'] as const;
+export type PhotoModelCheckSource = (typeof PHOTO_MODEL_CHECK_SOURCES)[number];
+/** Part 8 review: how a version of layer FRAME ran: as the frame layer, or as a parts correction. */
+export const PHOTO_MODEL_RAN_AS = ['FRAME', 'PARTS'] as const;
+export type PhotoModelRanAs = (typeof PHOTO_MODEL_RAN_AS)[number];
+
+/** A row's `reason`, allow-listed; only a FRAME_UNMEASURED row that is NOT_CHECKED carries one. Anything else is absent. */
+export function checkReasonOf(row: { code: string; level: string }, value: unknown): PhotoModelFrameReason | undefined {
+  return row.code === 'FRAME_UNMEASURED' && row.level === 'NOT_CHECKED' ? member(PHOTO_MODEL_FRAME_REASONS, value) ?? undefined : undefined;
+}
+/**
+ * A row's `sources`, allow-listed, in the list's order; only a COUNT_DIFFERS or PARTS_REMOVED row that is FAIL or FLAG carries
+ * them. A word this build does not know is left out, and a list with no known word is absent (the row's neutral sentence).
+ */
+export function checkSourcesOf(row: { code: string; level: string }, value: unknown): PhotoModelCheckSource[] | undefined {
+  if ((row.code !== 'COUNT_DIFFERS' && row.code !== 'PARTS_REMOVED') || (row.level !== 'FAIL' && row.level !== 'FLAG') || !Array.isArray(value)) return undefined;
+  const known = PHOTO_MODEL_CHECK_SOURCES.filter((source) => value.includes(source));
+  return known.length > 0 ? known : undefined;
+}
+
 export interface PhotoModelCheck {
   code: string;
   layer: string;
@@ -107,6 +137,10 @@ export interface PhotoModelCheck {
   reshoot: boolean;
   /** Null from a server that does not send it yet, or with a word this build does not know: the row is read as before. */
   action: PhotoModelCheckAction | null;
+  /** Part 8 review: why the frame is not measured (FRAME_UNMEASURED, NOT_CHECKED); absent when not sent or not known. */
+  reason?: PhotoModelFrameReason;
+  /** Part 8 review: what a COUNT_DIFFERS or PARTS_REMOVED finding found; absent when not sent or no word is known. */
+  sources?: PhotoModelCheckSource[];
 }
 export interface PhotoModelRender {
   view: PhotoModelView;
@@ -130,6 +164,8 @@ export interface PhotoModelVersion {
   renders: PhotoModelRender[];
   glbApiPath: string | null;
   accepted: boolean;
+  /** Part 8 review: only on a version of layer FRAME, how it ran (PARTS: as a parts correction); absent otherwise. */
+  ranAs?: PhotoModelRanAs;
 }
 export const PHOTO_MODEL_QUESTION_KINDS = ['COUNT', 'CHOICE', 'YES_NO', 'TEXT'] as const;
 export interface PhotoModelQuestion {
@@ -287,7 +323,12 @@ function versionOf(value: unknown): PhotoModelVersion | null {
     const layer = word(row?.layer);
     const level = member(PHOTO_MODEL_CHECK_LEVELS, row?.level);
     if (row && code && layer && level) {
-      checks.push({ code, layer, level, question: row.question === true, reshoot: row.reshoot === true, action: member(PHOTO_MODEL_CHECK_ACTIONS, row.action) });
+      const reason = checkReasonOf({ code, level }, row.reason);
+      const sources = checkSourcesOf({ code, level }, row.sources);
+      checks.push({
+        code, layer, level, question: row.question === true, reshoot: row.reshoot === true, action: member(PHOTO_MODEL_CHECK_ACTIONS, row.action),
+        ...(reason ? { reason } : {}), ...(sources ? { sources } : {}),
+      });
     }
   }
   const renders: PhotoModelRender[] = [];
@@ -304,6 +345,7 @@ function versionOf(value: unknown): PhotoModelVersion | null {
     renders: PHOTO_MODEL_VIEWS.flatMap((view) => renders.find((render) => render.view === view) ?? []),
     glbApiPath: photoModelFilePath(version.glbPath, 'glb'),
     accepted: version.accepted === true,
+    ...(version.layer === 'FRAME' && member(PHOTO_MODEL_RAN_AS, version.ranAs) ? { ranAs: member(PHOTO_MODEL_RAN_AS, version.ranAs)! } : {}),
   };
 }
 

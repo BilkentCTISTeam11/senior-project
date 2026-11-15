@@ -606,6 +606,41 @@ describe('part 13: the history', () => {
     expect(host.innerHTML).not.toMatch(/COUNT_DIFFERS<|>FRAME<|vendorPhotoModel\./);
   });
 
+  it('part 8 review: a FRAME correction run as parts says so in the history, on the card and beside its parent; each row reads what it found, in the accept step too', async () => {
+    const framed = version(V2, 2, {
+      parentVersionId: V1, origin: 'CORRECTION', layer: 'FRAME', ranAs: 'PARTS',
+      checks: [
+        { code: 'COUNT_DIFFERS', layer: 'counts', level: 'FAIL', question: false, reshoot: false, action: 'CORRECT', sources: ['STATED'] },
+        { code: 'PARTS_REMOVED', layer: 'structure', level: 'FAIL', question: false, reshoot: false, action: 'CORRECT', sources: ['PARTS'] },
+        { code: 'FRAME_UNMEASURED', layer: 'frame', level: 'NOT_CHECKED', question: false, reshoot: false, action: 'NONE', reason: 'NO_SCAN' },
+      ],
+      uncheckedLayers: ['frame'],
+    });
+    const frameRound = { id: 'rf', origin: 'CORRECTION', layer: 'FRAME', baseVersionId: V1, createdAt: '2026-11-15T10:00:00.000Z', state: 'DONE', versionId: V2, versionN: 2,
+      points: [{ text: 'Four legs, not three.', photo: null, render: null, counts: { LEGS: 4 } }], answers: [] };
+    answers[`/vendor/products/${P}/photo-model`] = state({ versions: [framed, version(V1, 1)], rounds: [frameRound] });
+    await mount();
+    const entry = q('[data-history-entry="CORRECTION"]')!;
+    expect(entry.querySelector('[data-history-ran-as]')!.textContent).toBe(EN.version.ranAsParts);
+    const card = q('[data-testid="photo-model-version"]')!;
+    expect(card.querySelector('[data-testid="photo-model-version-origin"]')!.textContent).toBe(`${EN.history.origin.CORRECTION} · ${EN.round.layer.FRAME.title}`);
+    expect(card.querySelector('[data-testid="photo-model-version-ran-as"]')!.textContent).toBe(EN.version.ranAsParts);
+    expect(card.querySelector('[data-check-code="COUNT_DIFFERS"]')!.firstChild!.textContent).toBe(EN.version.checks.source.COUNT_DIFFERS.STATED);
+    expect([...card.querySelectorAll('[data-testid="photo-model-unchecked"] li')].map((li) => li.textContent)).toEqual([EN.version.checks.reason.FRAME_UNMEASURED.SCAN]);
+    await click(buttonIn(entry, 'Compare version 2 with the previous one'));
+    const origins = entry.querySelector('[data-testid="old-beside-new-origins"]')!;
+    expect([...origins.querySelectorAll('li')].map((li) => li.textContent)).toEqual([
+      `Version 1 (previous) · ${EN.history.first}`,
+      `Version 2 · ${EN.history.origin.CORRECTION} · ${EN.round.layer.FRAME.title}${EN.version.ranAsParts}`,
+    ]);
+    // The accept step reads the row's own sentence, as the card does.
+    await click(buttonIn(card, EN.accept.open.replace('{{n}}', '2')));
+    const step = q('[data-testid="photo-model-accept"]')!;
+    expect(step.querySelector('[data-accept-key="COUNT_DIFFERS"] p')!.textContent).toBe(EN.version.checks.source.COUNT_DIFFERS.STATED);
+    expect(step.querySelector('[data-accept-key="PARTS_REMOVED"] p')!.textContent).toBe(EN.version.checks.FAIL.PARTS_REMOVED);
+    expect(host.innerHTML).not.toMatch(/NO_SCAN|STATED<|vendorPhotoModel\./);
+  });
+
   it('send again puts the failed round\'s points back; a render mark of another version is dropped and the form says so', async () => {
     answers[`/vendor/products/${P}/photo-model`] = state({ versions: [v2(), version(V1, 1)], rounds });
     await mount();

@@ -7582,7 +7582,7 @@
           "PART_CLAMPED": "Bir parça ürünün ölçülerinin dışına taştığı için kısaltıldı.",
           "PARTS_REMOVED": "Önceki modeldeki bir parça bu modelde yok.",
           "CHANGED_OUTSIDE_LAYER": "Düzeltmede istenmeyen bir şey de değişti.",
-          "COUNT_DIFFERS": "Belirttiğiniz ayak sayısı modeldeki ayak sayısıyla aynı değil. Modelin ayaklarını fotoğraflarınızla karşılaştırın."
+          "COUNT_DIFFERS": "Modeldeki ayak sayısı, belirttiğiniz sayıyla ya da ürünün taramasıyla uyuşmuyor. Modelin ayaklarını fotoğraflarınızla karşılaştırın."
         },
         "FLAG": {
           "SIZE_MISMATCH": "Girdiğiniz ölçüler taramadaki ölçülerden farklı olabilir. Ürünün ölçülerini kontrol edin.",
@@ -7591,15 +7591,34 @@
           "PATTERN_SCALE": "Bir yüzeydeki desenin boyutu farklı olabilir. Modeli fotoğraflarınızla karşılaştırın.",
           "SWATCH_TOO_SMALL": "Bir yüzeyin dokusu için fotoğraf yeterince yakın değil. O yüzeyin yakın çekimini ekleyin.",
           "SWATCH_NO_PHOTO": "Bir yüzeyin dokusu fotoğraflardan alınamadı. O yüzeyin yakın çekimini ekleyin.",
-          "SLOT_MISSING": "Gerekli görünümlerden biri eksik. Eksik görünümün fotoğrafını ekleyin."
+          "SLOT_MISSING": "Gerekli görünümlerden biri eksik. Eksik görünümün fotoğrafını ekleyin.",
+          "PARTS_REMOVED": "İnce metal iskelet taramadan ölçülerek kuruldu; fotoğraflardan çizilen iskeletten daha az çubuk parçası var. Modeldeki iskeleti fotoğraflarınızla karşılaştırın."
         },
         "NOT_CHECKED": {
           "SIZE_UNCHECKED": "Ölçüler kontrol edilemedi, çünkü ürünün taraması yok. Girdiğiniz ölçüleri kontrol edin.",
           "FRAME_UNMEASURED": "İnce metal iskeletin yeri ölçülmedi. Modeldeki iskeleti fotoğraflarınızla karşılaştırın. Ürün tarandıktan sonra başlatılan bir modelde iskelet bazen ölçülebilir.",
           "DETAIL_UNCHECKED": "Kulp ve çerçeve gibi ayrıntılar kendiliğinden kontrol edilmez. Bunları fotoğraflarınızla karşılaştırın.",
           "COUNTS_UNCHECKED": "Belirttiğiniz sayılar kendiliğinden kontrol edilmedi. Modeli fotoğraflarınızla karşılaştırın."
+        },
+        "source": {
+          "COUNT_DIFFERS": {
+            "STATED": "Belirttiğiniz ayak sayısı modeldeki ayak sayısıyla aynı değil. Modelin ayaklarını fotoğraflarınızla karşılaştırın.",
+            "SCAN": "Modelde ürünün taramasındakinden daha az ayak var. Modelin ayaklarını fotoğraflarınızla karşılaştırın."
+          },
+          "PARTS_REMOVED": {
+            "FRAME_BARS": "İnce metal iskelette önceki modeldekinden daha az çubuk parçası var."
+          }
+        },
+        "reason": {
+          "FRAME_UNMEASURED": {
+            "SCAN": "İnce metal iskeletin yeri ölçülmedi, çünkü bu model için kullanılabilecek bir tarama yoktu. Modeldeki iskeleti fotoğraflarınızla karşılaştırın. Ürün tarandıktan sonra başlatılan bir modelde iskelet bazen ölçülebilir.",
+            "NOT_THIN_FRAME": "İnce metal iskeletin yeri ölçülmedi, çünkü modelde ince metal çubuklardan bir iskelet bulunmadı. Modeli fotoğraflarınızla karşılaştırın.",
+            "FEET_UNMATCHED": "İnce metal iskelet taramadan kuruldu, ancak modelde taramadakinden daha az ayak olduğu için ölçülmüş sayılmadı. Modeldeki iskeleti fotoğraflarınızla karşılaştırın.",
+            "OTHER": "İnce metal iskeletin yeri ölçülmedi. Modeldeki iskeleti fotoğraflarınızla karşılaştırın."
+          }
         }
       },
+      "ranAsParts": "Bu düzeltme parça düzeltmesi olarak yapıldı.",
       "unchecked": {
         "title": "Kontrol edilmeyenler",
         "intro": "Bu bölümler kendiliğinden kontrol edilmedi. Modeli fotoğraflarınızla karşılaştırın."

@@ -7,14 +7,15 @@ import {
   type PhotoModelVersion, PHOTO_MODEL_VIEWS, type PhotoModelView,
 } from '../../../vendor/photoModel.api';
 import { runReasonText } from './PhotoModelRunCard';
-import { checkRowSentence, dateTimeText, type PhotoModelText, usePhotoModelText } from './photoModelText';
+import { checkRowSentence, dateTimeText, type PhotoModelText, usePhotoModelText, versionOriginLine, versionRanAsLine } from './photoModelText';
 
 /**
  * The check rows that changed from `before` to `after`, as sentences: a finding (FAIL or FLAG) that is new, and one that
  * is gone. A row is its level and code; a pass and an unchecked layer say nothing here. A change of a code this build has no sentence for is one neutral line.
  */
 export function changedChecks(text: PhotoModelText, before: readonly PhotoModelCheck[], after: readonly PhotoModelCheck[]): { added: string[]; resolved: string[]; other: boolean } {
-  const key = (row: PhotoModelCheck) => `${row.level}:${row.code}`;
+  // Part 8 review: what a row found is part of it (COUNT_DIFFERS from the stated count, then from the scan, is a change).
+  const key = (row: PhotoModelCheck) => `${row.level}:${row.code}:${(row.sources ?? []).join(',')}`;
   // Findings only: a layer nothing checked is not "fixed" when it is checked, nor "new" when it is not.
   const findings = (rows: readonly PhotoModelCheck[]) => rows.filter((row) => row.level === 'FAIL' || row.level === 'FLAG');
   const was = new Set(findings(before).map(key));
@@ -89,8 +90,24 @@ function OldBesideNew({ before, after }: { before: PhotoModelVersion; after: Pho
   const panes = [pane('before', before, text('history.old', { n: before.n })), pane('after', after, text('history.new', { n: after.n }))].flatMap((entry) => entry ?? []);
   const purged = before.renders.length === 0 || after.renders.length === 0;
   const { added, resolved, other } = changedChecks(text, before.checks, after.checks);
+  // Part 8 review: which round and layer made each side (the history's own words), and a frame correction run as parts.
+  const origins = ([[before, 'history.old'], [after, 'history.new']] as const).flatMap(([version, label]) => {
+    const name = text(label, { n: version.n });
+    const line = versionOriginLine(text, version);
+    return name && line ? [{ id: version.id, line: `${name} · ${line}`, ranAs: versionRanAsLine(text, version) }] : [];
+  });
   return (
     <div className="space-y-3 rounded-[10px] border border-ink-200 p-3" data-testid="old-beside-new" data-before={before.n} data-after={after.n}>
+      {origins.length > 0 && (
+        <ul className="space-y-0.5 text-sm text-ink-700" data-testid="old-beside-new-origins">
+          {origins.map(({ id, line, ranAs }) => (
+            <li key={id}>
+              {line}
+              {ranAs && <span className="block text-ink-900">{ranAs}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
       {purged ? (
         <p className="text-sm text-ink-700">{text('history.purged')}</p>
       ) : (
@@ -198,6 +215,7 @@ export function PhotoModelHistory({
                 {[text(`history.origin.${round.origin}`), layer].filter(Boolean).join(' · ')}
               </p>
               <p className="text-xs text-ink-500">{[when, state].filter(Boolean).join(' · ')}</p>
+              {version && versionRanAsLine(text, version) && <p data-history-ran-as className="text-sm text-ink-900">{versionRanAsLine(text, version)}</p>}
               {round.points.length > 0 && (
                 <ol className="list-decimal space-y-1 pl-5 text-sm text-ink-900">
                   {round.points.map((point, index) => (

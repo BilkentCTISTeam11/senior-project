@@ -7589,7 +7589,7 @@
           "PART_CLAMPED": "One part reached outside the product's size and was shortened.",
           "PARTS_REMOVED": "A part of the previous model is missing in this one.",
           "CHANGED_OUTSIDE_LAYER": "Something changed that the correction did not ask for.",
-          "COUNT_DIFFERS": "The number of legs you stated is not the number of legs in the model. Compare the model's legs with your photos."
+          "COUNT_DIFFERS": "The number of legs in the model does not match the number you stated or the product's scan. Compare the model's legs with your photos."
         },
         "FLAG": {
           "SIZE_MISMATCH": "The size you entered may differ from the scan. Check the product's size.",
@@ -7598,15 +7598,34 @@
           "PATTERN_SCALE": "The size of the pattern on one surface may differ. Compare the model with your photos.",
           "SWATCH_TOO_SMALL": "The photo is not close enough for the texture of one surface. Add a close-up of that surface.",
           "SWATCH_NO_PHOTO": "The texture of one surface could not be taken from the photos. Add a close-up of that surface.",
-          "SLOT_MISSING": "One of the required views is missing. Add a photo of the missing view."
+          "SLOT_MISSING": "One of the required views is missing. Add a photo of the missing view.",
+          "PARTS_REMOVED": "The thin metal frame was built by measuring the scan; it has fewer bar pieces than the frame drawn from the photos. Compare the frame in the model with your photos."
         },
         "NOT_CHECKED": {
           "SIZE_UNCHECKED": "The size could not be checked because the product has no scan. Check the size you entered.",
           "FRAME_UNMEASURED": "The place of the thin metal frame was not measured. Compare the frame in the model with your photos. For a model started after the product is scanned, the frame can sometimes be measured.",
           "DETAIL_UNCHECKED": "Details such as handles and frames are not checked automatically. Compare them with your photos.",
           "COUNTS_UNCHECKED": "The numbers you stated were not checked automatically. Compare the model with your photos."
+        },
+        "source": {
+          "COUNT_DIFFERS": {
+            "STATED": "The number of legs you stated is not the number of legs in the model. Compare the model's legs with your photos.",
+            "SCAN": "The model has fewer legs than the product's scan shows. Compare the model's legs with your photos."
+          },
+          "PARTS_REMOVED": {
+            "FRAME_BARS": "The thin metal frame has fewer bar pieces than in the previous model."
+          }
+        },
+        "reason": {
+          "FRAME_UNMEASURED": {
+            "SCAN": "The place of the thin metal frame was not measured because there was no scan that could be used for this model. Compare the frame in the model with your photos. For a model started after the product is scanned, the frame can sometimes be measured.",
+            "NOT_THIN_FRAME": "The place of the thin metal frame was not measured because no frame of thin metal bars was found in the model. Compare the model with your photos.",
+            "FEET_UNMATCHED": "The thin metal frame was built from the scan, but it does not count as measured because the model has fewer legs than the scan shows. Compare the frame in the model with your photos.",
+            "OTHER": "The place of the thin metal frame was not measured. Compare the frame in the model with your photos."
+          }
         }
       },
+      "ranAsParts": "This correction was made as a parts correction.",
       "unchecked": {
         "title": "Not checked",
         "intro": "These parts were not checked automatically. Compare the model with your photos."

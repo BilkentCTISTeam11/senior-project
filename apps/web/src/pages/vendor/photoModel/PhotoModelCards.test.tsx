@@ -9,10 +9,12 @@ import type * as Client from '../../../api/client';
 import { captureTestI18n } from '../../../components/capture/captureTestI18n';
 import en from '../../../i18n/locales/en.json';
 import tr from '../../../i18n/locales/tr.json';
-import { photoModelOf, type PhotoModelState } from '../../../vendor/photoModel.api';
+import { type AcceptRequirements, type PhotoModelCheck, photoModelOf, type PhotoModelState } from '../../../vendor/photoModel.api';
+import { acceptItems } from './PhotoModelAccept';
+import { changedChecks } from './PhotoModelHistory';
 import { PhotoModelRunCard } from './PhotoModelRunCard';
 import { PhotoModelVersionCard } from './PhotoModelVersionCard';
-import { photoModelErrorText, photoModelText } from './photoModelText';
+import { photoModelErrorText, photoModelText, type PhotoModelText } from './photoModelText';
 
 const mocks = vi.hoisted(() => ({ apiBlob: vi.fn() }));
 vi.mock('../../../api/client', async (original) => ({ ...(await original<typeof Client>()), apiBlob: mocks.apiBlob }));
@@ -511,6 +513,103 @@ describe('PhotoModelVersionCard: the first model as its vendor sees it', () => {
       const unchecked = host.querySelector('[data-testid="photo-model-unchecked"]')!;
       expect(unchecked.textContent).toContain(EN.version.layer.frame);
       expect([...unchecked.querySelectorAll('li')].map((li) => li.textContent)).toEqual([EN.version.checks.NOT_CHECKED.FRAME_UNMEASURED]);
+    });
+  });
+
+  describe('part 8 review: the sentence by what a row found, and which round made the version', () => {
+    const row = (code: string, level: string, action: string, layer: string, extra: Record<string, unknown> = {}) => ({ ...check(code, level, layer), action, ...extra });
+    const C = EN.version.checks;
+    const findings = () => [...host.querySelectorAll('[data-testid="photo-model-checks"] li')].map((li) => li.firstChild!.textContent);
+    const showWith = (version: Record<string, unknown>, handlers: { onCorrect?: (layer: string) => void; onConfirm?: (code: string) => void } = {}) => {
+      const parsed = photoModelOf({ run: wireRun({ versions: [wireVersion({ uncheckedLayers: [], ...version })], questions: [] }) }).run!;
+      return act(async () => root.render(
+        <I18nextProvider i18n={i18n}>
+          <PhotoModelVersionCard version={parsed.versions[0]!} questions={[]} {...handlers} />
+        </I18nextProvider>,
+      ));
+    };
+
+    it('COUNT_DIFFERS: the stated count, the scan, both or none sent each read a sentence that is true for it', async () => {
+      const cases: [unknown, string][] = [[['STATED'], C.source.COUNT_DIFFERS.STATED], [['SCAN'], C.source.COUNT_DIFFERS.SCAN], [['STATED', 'SCAN'], C.FAIL.COUNT_DIFFERS], [undefined, C.FAIL.COUNT_DIFFERS], [['NEW_SOURCE'], C.FAIL.COUNT_DIFFERS]];
+      for (const [sources, sentence] of cases) {
+        await showWith({ layer: 'FRAME', origin: 'CORRECTION', parentVersionId: 'p', checks: [row('COUNT_DIFFERS', 'FAIL', 'CORRECT', 'counts', sources === undefined ? {} : { sources })] });
+        expect(findings(), JSON.stringify(sources)).toEqual([sentence]);
+      }
+      expect(C.FAIL.COUNT_DIFFERS).not.toBe(C.source.COUNT_DIFFERS.STATED);
+    });
+
+    it('PARTS_REMOVED as a FLAG on a first version: its sentence, the correction leads to the frame, no "taken away" and no "confirm"', async () => {
+      const corrected: string[] = [];
+      const confirmed: string[] = [];
+      await showWith({ checks: [row('PARTS_REMOVED', 'FLAG', 'CORRECT', 'structure', { sources: ['FRAME_BARS_DRAFTED'] })], band: 'GOOD' }, { onCorrect: (layer) => corrected.push(layer), onConfirm: (code) => confirmed.push(code) });
+      expect(findings()).toEqual([C.FLAG.PARTS_REMOVED]);
+      expect(host.querySelector('[data-check-explain]')).toBeNull();
+      expect(host.querySelector('[data-check-confirm]')).toBeNull();
+      await click(button(C.correct));
+      expect(corrected).toEqual(['frame']);
+      expect(confirmed).toEqual([]);
+    });
+
+    it('PARTS_REMOVED FAIL: fewer frame bars alone reads its own sentence and keeps "confirm" without "a part was taken away"; with a part gone, both sentences', async () => {
+      const corrected: string[] = [];
+      await showWith({ layer: 'FRAME', origin: 'CORRECTION', parentVersionId: 'p', checks: [row('PARTS_REMOVED', 'FAIL', 'CORRECT', 'structure', { sources: ['FRAME_BARS'] })] }, { onCorrect: (layer) => corrected.push(layer), onConfirm: () => {} });
+      expect(findings()).toEqual([C.source.PARTS_REMOVED.FRAME_BARS]);
+      expect(host.querySelector('[data-check-explain]')).toBeNull();
+      expect(host.querySelector('[data-check-confirm]')).not.toBeNull();
+      await click(button(C.correct));
+      expect(corrected).toEqual(['frame']);
+      await showWith({ layer: 'PARTS', origin: 'CORRECTION', parentVersionId: 'p', checks: [row('PARTS_REMOVED', 'FAIL', 'CORRECT', 'structure', { sources: ['PARTS', 'FRAME_BARS'] })] }, { onCorrect: (layer) => corrected.push(layer), onConfirm: () => {} });
+      expect(findings()).toEqual([`${C.FAIL.PARTS_REMOVED} ${C.source.PARTS_REMOVED.FRAME_BARS}`]);
+      expect(host.querySelector('[data-check-explain]')!.textContent).toBe(C.explain.PARTS_REMOVED);
+      await click(button(C.correct));
+      expect(corrected).toEqual(['frame', 'structure']);
+    });
+
+    it('FRAME_UNMEASURED by its reason: a scan to come only where one would help', async () => {
+      const cases: [string | undefined, string][] = [
+        ['NO_SCAN', C.reason.FRAME_UNMEASURED.SCAN], ['SCAN_UNUSABLE', C.reason.FRAME_UNMEASURED.SCAN], ['NOT_THIN_FRAME', C.reason.FRAME_UNMEASURED.NOT_THIN_FRAME],
+        ['FEET_UNMATCHED', C.reason.FRAME_UNMEASURED.FEET_UNMATCHED], ['BUDGET', C.reason.FRAME_UNMEASURED.OTHER], ['NOT_MEASURED', C.reason.FRAME_UNMEASURED.OTHER],
+        ['SOMETHING_NEW', C.NOT_CHECKED.FRAME_UNMEASURED], [undefined, C.NOT_CHECKED.FRAME_UNMEASURED],
+      ];
+      for (const [reason, sentence] of cases) {
+        await showWith({ layer: 'FRAME', origin: 'CORRECTION', parentVersionId: 'p', uncheckedLayers: ['frame'], checks: [row('FRAME_UNMEASURED', 'NOT_CHECKED', 'NONE', 'frame', reason ? { reason } : {})] });
+        expect([...host.querySelectorAll('[data-testid="photo-model-unchecked"] li')].map((li) => li.textContent), String(reason)).toEqual([sentence]);
+      }
+    });
+
+    it('the version says which round and layer made it, and a frame correction run as parts says so', async () => {
+      await showWith({});
+      expect(host.querySelector('[data-testid="photo-model-version-origin"]')!.textContent).toBe(EN.history.first);
+      expect(host.querySelector('[data-testid="photo-model-version-ran-as"]')).toBeNull();
+      await showWith({ n: 3, origin: 'CORRECTION', layer: 'FRAME', parentVersionId: 'p', ranAs: 'PARTS' });
+      expect(host.querySelector('[data-testid="photo-model-version-origin"]')!.textContent).toBe(`${EN.history.origin.CORRECTION} · ${EN.round.layer.FRAME.title}`);
+      expect(host.querySelector('[data-testid="photo-model-version-ran-as"]')!.textContent).toBe(EN.version.ranAsParts);
+      await showWith({ n: 3, origin: 'CORRECTION', layer: 'FRAME', parentVersionId: 'p', ranAs: 'FRAME' });
+      expect(host.querySelector('[data-testid="photo-model-version-ran-as"]')).toBeNull();
+      await showWith({ n: 4, origin: 'ANSWER', layer: null, parentVersionId: 'p' });
+      expect(host.querySelector('[data-testid="photo-model-version-origin"]')!.textContent).toBe(EN.history.origin.ANSWER);
+    });
+
+    it('item 8: unknown FAIL codes in the accept step read the numbered neutral line, with or without a row; the history says other checks changed', () => {
+      const text: PhotoModelText = (key, options) => photoModelText(i18n, key, options);
+      const items = acceptItems(text, { confirm: [{ code: 'NEW_ONE', team: false }, { code: 'COUNT_DIFFERS', team: false }, { code: 'NEW_TWO', team: false }], layers: [], answered: [] } as unknown as AcceptRequirements, [
+        { ...row('NEW_ONE', 'FAIL', 'CORRECT', 'structure') }, { ...row('COUNT_DIFFERS', 'FAIL', 'CORRECT', 'counts'), sources: ['SCAN'] },
+      ] as PhotoModelCheck[]);
+      expect(items.map((item) => item.sentence)).toEqual([EN.accept.failOther.replace('{{n}}', '1'), C.source.COUNT_DIFFERS.SCAN, EN.accept.failOther.replace('{{n}}', '2')]);
+      const changed = changedChecks(text, [], [row('NEW_FLAG', 'FLAG', 'CORRECT', 'structure') as PhotoModelCheck]);
+      expect(changed).toEqual({ added: [], resolved: [], other: true });
+      // A finding whose source changed is a change (new and fixed), not "no change".
+      const before = [{ ...row('COUNT_DIFFERS', 'FAIL', 'CORRECT', 'counts'), sources: ['STATED'] }] as PhotoModelCheck[];
+      const after = [{ ...row('COUNT_DIFFERS', 'FAIL', 'CORRECT', 'counts'), sources: ['SCAN'] }] as PhotoModelCheck[];
+      expect(changedChecks(text, before, after)).toEqual({ added: [C.source.COUNT_DIFFERS.SCAN], resolved: [C.source.COUNT_DIFFERS.STATED], other: false });
+    });
+
+    it('an unknown FLAG that asks a correction of the vendor is not dropped silently: the neutral line', async () => {
+      await showWith({ checks: [row('A_NEW_FLAG', 'FLAG', 'CORRECT', 'structure')] });
+      expect(host.querySelector('[data-testid="photo-model-checks"]')!.textContent).toBe(`${C.title}${C.other}`);
+      // One that asks nothing stays silent (the builder's own repairs).
+      await showWith({ checks: [row('A_NEW_FLAG', 'FLAG', 'NONE', 'structure')] });
+      expect(host.querySelector('[data-testid="photo-model-checks"]')!.textContent).toBe(`${C.title}${C.none}`);
     });
   });
 

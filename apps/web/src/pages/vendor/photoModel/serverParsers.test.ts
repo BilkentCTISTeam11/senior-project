@@ -1,7 +1,11 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import en from '../../../i18n/locales/en.json';
 import tr from '../../../i18n/locales/tr.json';
-import { acceptBodyOf, acceptRequirementsOf, checkIsTeam, photoModelOf } from '../../../vendor/photoModel.api';
+import { adminCheckSourcesOf, adminFrameReasonOf } from '../../admin/model/photoModelAdmin';
+import {
+  acceptBodyOf, acceptRequirementsOf, checkIsTeam, PHOTO_MODEL_CHECK_SOURCES, PHOTO_MODEL_FRAME_REASONS, photoModelOf,
+} from '../../../vendor/photoModel.api';
+import { checkRowSentence, type PhotoModelText } from './photoModelText';
 import { MODEL_OUTCOME_REASONS } from './PhotoModelRunCard';
 import { cleanSentence, roundInput, type RoundDraft } from './roundDraft';
 // The sources that write check rows, as text (read, never run): the package's table and every photo-model module of the API.
@@ -24,7 +28,12 @@ type ServerModules = {
   parseAcceptBody: (body: unknown, requirements: AcceptRequirements) => { ok: true; body: { confirmations: string[]; comparedLayers: string[] } } | { ok: false; code: string };
   missingForAccept: (requirements: AcceptRequirements, body: { confirmations: string[]; comparedLayers: string[] }) => { unconfirmed: string[]; unticked: string[] };
   vendorCheckAction: (row: { code: string; layer: string; level: string; question: boolean; reshoot: boolean }) => string;
-  vendorChecksOf: (checks: unknown) => { code: string; layer: string; level: string; question: boolean; reshoot: boolean; action: string }[];
+  vendorChecksOf: (checks: unknown) => { code: string; layer: string; level: string; question: boolean; reshoot: boolean; action: string; reason?: string; sources?: string[] }[];
+  /** Part 8 review: the closed lists of a row's `reason` and `sources`, and how the projection reads them from a row's detail. */
+  VENDOR_FRAME_REASONS: readonly string[];
+  VENDOR_CHECK_SOURCES: readonly string[];
+  vendorFrameReasonOf: (detail: unknown) => string;
+  vendorCheckSourcesOf: (code: string, detail: unknown) => string[];
   VENDOR_RUN_REASONS: readonly string[];
   /** Rule 23 (a): the reason of a turned-down model from its cause (`turned-down.ts`); MODEL_TURNED_DOWN for none. */
   turnedDownReasonOf: (cause: 'TEAM' | 'CHECKS' | 'CONSENT_GONE' | null) => string;
@@ -241,11 +250,199 @@ describe('the accept step against the server\'s own accept rules (review of f25b
     }
     expect([...scraped]).toEqual(expect.arrayContaining(['COUNT_DIFFERS', 'COUNTS_UNCHECKED', 'PARTS_REMOVED', 'CHANGED_OUTSIDE_LAYER', 'FRAME_END_LOOSE', 'FRAME_UNMEASURED']));
 
-    // What each code can be, as the table and the API write it (OK says nothing on the page and is left out).
-    type Level = 'FAIL' | 'FLAG' | 'NOT_CHECKED';
-    // A finding of a check that `CHECK_CALIBRATED` still holds back is a FLAG; once calibrated, a FAIL (`table.ts` `finding`).
-    const finding = (code: string): Level[] => (server.CHECK_CALIBRATED[code] === true ? ['FAIL'] : ['FAIL', 'FLAG']);
-    const EMITTED: Record<string, { layer: string; levels: Level[]; question?: boolean; reshoot?: boolean }> = {
+    const EMITTED = emittedCodes();
+    expect([...scraped].filter((code) => !EMITTED[code]), 'a code the API writes that this test (and the page) does not know').toEqual([]);
+
+    // Part 8 review (item 7): a new LEVEL of a known code fails here too. The levels each code is written with, read from the
+    // same sources, must be among the levels the map below holds (PARTS_REMOVED as a FLAG without a sentence would fail).
+    const writtenLevels = scrapedLevels();
+    for (const [code, level] of [['PARTS_REMOVED', 'FLAG'], ['PARTS_REMOVED', 'FAIL'], ['COUNT_DIFFERS', 'FAIL'], ['SWATCH_TOO_SMALL', 'FLAG'], ['FRAME_UNMEASURED', 'NOT_CHECKED'], ['COUNTS_UNCHECKED', 'NOT_CHECKED']] as const) {
+      expect(writtenLevels.get(code), `the scraper reads ${code} ${level}`).toContain(level);
+    }
+    const unknownLevels = [...writtenLevels].flatMap(([code, levels]) => [...levels].filter((level) => level !== 'OK' && !EMITTED[code]?.levels.includes(level as Level)).map((level) => `${code} ${level}`));
+    expect(unknownLevels, 'a level the API writes for a code that this test (and the page) does not know').toEqual([]);
+
+    expect(missingSentences(EMITTED, { en, tr })).toEqual([]);
+    // Part 8's own rows each have their own sentence (not only the layer's name).
+    for (const [level, code] of [['FAIL', 'COUNT_DIFFERS'], ['FAIL', 'FRAME_END_LOOSE'], ['FAIL', 'PARTS_REMOVED'], ['FLAG', 'PARTS_REMOVED'], ['NOT_CHECKED', 'FRAME_UNMEASURED'], ['NOT_CHECKED', 'COUNTS_UNCHECKED']] as const) {
+      expect(sentence(en, level, code), `en ${level}.${code}`).toBeTruthy();
+      expect(sentence(tr, level, code), `tr ${level}.${code}`).toBeTruthy();
+    }
+    // The check is not vacuous: a locale without the FLAG's sentence is reported.
+    const withoutFlag = structuredClone(en) as typeof en;
+    delete (withoutFlag.vendorPhotoModel.version.checks.FLAG as Record<string, string>).PARTS_REMOVED;
+    expect(missingSentences(EMITTED, { en: withoutFlag })).toEqual(['en FLAG.PARTS_REMOVED']);
+  });
+
+  it('part 8 review: every reason and source the API can send is a word the page knows, with its own sentence in tr and en', () => {
+    expect([...PHOTO_MODEL_FRAME_REASONS]).toEqual([...server.VENDOR_FRAME_REASONS]);
+    expect([...PHOTO_MODEL_CHECK_SOURCES]).toEqual([...server.VENDOR_CHECK_SOURCES]);
+    for (const [name, locale] of [['en', en], ['tr', tr]] as const) {
+      const text = textOf(locale);
+      const base = sentence(locale, 'NOT_CHECKED', 'FRAME_UNMEASURED');
+      for (const reason of PHOTO_MODEL_FRAME_REASONS) {
+        const own = checkRowSentence(text, { code: 'FRAME_UNMEASURED', level: 'NOT_CHECKED', reason });
+        expect(own, `${name} ${reason}`).toBeTruthy();
+        expect(own, `${name} ${reason}: its own sentence, not the generic one`).not.toBe(base);
+      }
+      // Only NO_SCAN and SCAN_UNUSABLE speak of a scan to come; FEET_UNMATCHED had one.
+      const scanHint = sentence(locale, 'NOT_CHECKED', 'FRAME_UNMEASURED')!.split('. ').at(-1)!;
+      for (const reason of PHOTO_MODEL_FRAME_REASONS) {
+        expect(checkRowSentence(text, { code: 'FRAME_UNMEASURED', level: 'NOT_CHECKED', reason })!.includes(scanHint), `${name} ${reason}`).toBe(reason === 'NO_SCAN' || reason === 'SCAN_UNUSABLE');
+      }
+      const counts = (sources?: string[]) => checkRowSentence(text, { code: 'COUNT_DIFFERS', level: 'FAIL', sources });
+      expect(counts(['STATED'])).toBe((locale.vendorPhotoModel.version.checks.source.COUNT_DIFFERS as Record<string, string>).STATED);
+      expect(counts(['SCAN'])).toBe((locale.vendorPhotoModel.version.checks.source.COUNT_DIFFERS as Record<string, string>).SCAN);
+      // Both, or none sent: the sentence that is true for either.
+      expect(counts(['STATED', 'SCAN'])).toBe(sentence(locale, 'FAIL', 'COUNT_DIFFERS'));
+      expect(counts()).toBe(sentence(locale, 'FAIL', 'COUNT_DIFFERS'));
+      expect(new Set([counts(['STATED']), counts(['SCAN']), counts()]).size).toBe(3);
+      const parts = (level: string, sources?: string[]) => checkRowSentence(text, { code: 'PARTS_REMOVED', level, sources });
+      expect(parts('FAIL', ['PARTS'])).toBe(sentence(locale, 'FAIL', 'PARTS_REMOVED'));
+      expect(parts('FAIL', ['FRAME_BARS'])).toBe(locale.vendorPhotoModel.version.checks.source.PARTS_REMOVED.FRAME_BARS);
+      expect(parts('FAIL', ['PARTS', 'FRAME_BARS'])).toBe(`${sentence(locale, 'FAIL', 'PARTS_REMOVED')} ${locale.vendorPhotoModel.version.checks.source.PARTS_REMOVED.FRAME_BARS}`);
+      expect(parts('FAIL', ['PARTS', 'FRAME_BARS_DRAFTED'])).toBe(`${sentence(locale, 'FAIL', 'PARTS_REMOVED')} ${sentence(locale, 'FLAG', 'PARTS_REMOVED')}`);
+      expect(parts('FLAG', ['FRAME_BARS_DRAFTED'])).toBe(sentence(locale, 'FLAG', 'PARTS_REMOVED'));
+      expect(parts('FLAG')).toBe(sentence(locale, 'FLAG', 'PARTS_REMOVED'));
+      expect(parts('FAIL')).toBe(sentence(locale, 'FAIL', 'PARTS_REMOVED'));
+      expect(textOf(locale)('version.ranAsParts')).toBeTruthy();
+    }
+  });
+
+  it('part 8 review: rows with real details through the server\'s projection and the page\'s parser read the sentence of what they found', () => {
+    const rows = [
+      { code: 'COUNT_DIFFERS', layer: 'counts', level: 'FAIL', question: false, reshoot: false, detail: { count: 1, counted: [{ key: 'LEGS', source: 'SCAN', scanFeet: 4, built: 4 }, { key: 'LEGS', source: 'VENDOR', stated: 3, built: 4 }] } },
+      { code: 'PARTS_REMOVED', layer: 'structure', level: 'FLAG', question: false, reshoot: false, detail: { count: 0, parts: [], frameBars: { before: 9, after: 7, drafted: true } } },
+      { code: 'FRAME_UNMEASURED', layer: 'frame', level: 'NOT_CHECKED', question: false, reshoot: false, detail: { outcome: 'UNMEASURED', frameLayer: 'FEET_UNMATCHED' } },
+      { code: 'COUNT_DIFFERS', layer: 'counts', level: 'OK', question: false, reshoot: false, detail: { count: 0, counted: [] } },
+    ];
+    const projected = server.vendorChecksOf(rows);
+    expect(projected.map((row) => [row.reason, row.sources])).toEqual([[undefined, ['STATED']], [undefined, ['FRAME_BARS_DRAFTED']], ['FEET_UNMATCHED', undefined], [undefined, undefined]]);
+    // The PARTS_REMOVED FLAG is the vendor's to correct (CORRECTABLE_FLAGS).
+    expect(projected[1]!.action).toBe('CORRECT');
+    const version = photoModelOf({ run: { id: 'r', status: 'READY', questions: [], rounds: [], versions: [{ id: V1, n: 1, origin: 'FIRST', checks: projected, renders: [], glbPath: null }] } }).run!.versions[0]!;
+    const text = textOf(en);
+    const checks = en.vendorPhotoModel.version.checks;
+    expect(version.checks.map((row) => checkRowSentence(text, row))).toEqual([checks.source.COUNT_DIFFERS.STATED, checks.FLAG.PARTS_REMOVED, checks.reason.FRAME_UNMEASURED.FEET_UNMATCHED, null]);
+  });
+
+  it('part 8 review: the parser keeps reason, sources and ranAs only as closed words on the rows that carry them', () => {
+    const row = (extra: Record<string, unknown>) => ({ code: 'COUNT_DIFFERS', layer: 'counts', level: 'FAIL', question: false, reshoot: false, ...extra });
+    const run = photoModelOf({
+      run: {
+        id: 'r', status: 'READY', questions: [], rounds: [],
+        versions: [
+          { id: V1, n: 3, origin: 'CORRECTION', layer: 'FRAME', ranAs: 'PARTS', renders: [], glbPath: null, checks: [
+            row({ sources: ['SCAN', 'WHAT'] }),
+            row({ sources: ['WHAT'] }),
+            row({ sources: 'SCAN' }),
+            row({ level: 'OK', sources: ['SCAN'] }),
+            row({ code: 'FRAME_UNMEASURED', layer: 'frame', level: 'NOT_CHECKED', reason: 'NO_SCAN', sources: ['SCAN'] }),
+            row({ code: 'FRAME_UNMEASURED', layer: 'frame', level: 'NOT_CHECKED', reason: 'SOMETHING_NEW' }),
+            row({ code: 'FRAME_UNMEASURED', layer: 'frame', level: 'OK', reason: 'NO_SCAN' }),
+          ] },
+          { id: '66666666-6666-4666-8666-666666666666', n: 2, origin: 'CORRECTION', layer: 'FRAME', ranAs: 'SURFACE', renders: [], glbPath: null, checks: [] },
+          { id: '77777777-7777-4777-8777-777777777777', n: 1, origin: 'FIRST', layer: null, ranAs: 'PARTS', renders: [], glbPath: null, checks: [] },
+        ],
+      },
+    }).run!;
+    expect(run.versions.map((version) => version.ranAs)).toEqual(['PARTS', undefined, undefined]);
+    expect(run.versions[0]!.checks.map((check) => [check.reason, check.sources])).toEqual([
+      [undefined, ['SCAN']], [undefined, undefined], [undefined, undefined], [undefined, undefined],
+      ['NO_SCAN', undefined], [undefined, undefined], [undefined, undefined],
+    ]);
+  });
+
+  it('part 8 review: the admin card reads a row\'s reason and sources from its raw detail exactly as the vendor projection does', () => {
+    // Every stored word the projection maps, read from its own source, and words it does not know.
+    const projection = Object.entries(photoModelSources).find(([path]) => path.endsWith('/vendor-projection.ts'))![1];
+    const map = /const FRAME_REASON[^=]*= \{([^}]*)\}/.exec(projection)?.[1] ?? '';
+    const stored = [...map.matchAll(/\b([A-Z][A-Z0-9_]+):/g)].map((match) => match[1]!);
+    expect(stored.length).toBeGreaterThan(10);
+    const details: unknown[] = [
+      null, 'NO_SCAN', {}, { reason: 'NOT_RUN' }, { frameLayer: 42, reason: 'FEW_FEET' }, { frameLayer: 'UNKNOWN_WORD' },
+      ...stored.flatMap((word) => [{ frameLayer: word }, { reason: word }]),
+    ];
+    for (const detail of details) expect(adminFrameReasonOf(detail), JSON.stringify(detail)).toBe(server.vendorFrameReasonOf(detail));
+    // A name of Object.prototype is not a stored word (the API's plain-object lookup would return the function; the frame layer
+    // only ever stores its closed words, so it does not arise there).
+    expect(adminFrameReasonOf({ frameLayer: 'toString' })).toBe('NOT_MEASURED');
+    const sourceDetails: unknown[] = [
+      null, {}, { count: 2 }, { count: 0, frameBars: { before: 5, after: 4 } }, { count: 1, frameBars: { drafted: true } }, { frameBars: 'x' },
+      { counted: [{ source: 'VENDOR', stated: 4, built: 4 }, { source: 'SCAN', scanFeet: 4, built: 3 }] },
+      { counted: [{ source: 'SCAN', scanFeet: 4, built: 5 }, { source: 'VENDOR', stated: 3, built: 4 }, 'x', null] },
+      { counted: [{ source: 'SCAN', scanFeet: '4', built: 3 }, { source: 'VENDOR', stated: '3', built: 4 }] }, { counted: 'x' },
+    ];
+    for (const code of ['COUNT_DIFFERS', 'PARTS_REMOVED', 'SIZE_MISMATCH']) {
+      for (const detail of sourceDetails) expect(adminCheckSourcesOf(code, detail), `${code} ${JSON.stringify(detail)}`).toEqual(server.vendorCheckSourcesOf(code, detail));
+    }
+  });
+
+  it('OC-00 rule 23 (a): every reason the server derives for a turned-down model is a reason of the list, with its own sentence, and the page reads it as a model outcome', () => {
+    const derived = [server.turnedDownReasonOf('TEAM'), server.turnedDownReasonOf('CHECKS'), server.turnedDownReasonOf('CONSENT_GONE'), server.turnedDownReasonOf(null)];
+    expect(derived).toEqual(['MODEL_TURNED_DOWN_BY_TEAM', 'MODEL_TURNED_DOWN_BY_CHECKS', 'MODEL_TURNED_DOWN_CONSENT_GONE', 'MODEL_TURNED_DOWN']);
+    for (const reason of derived) {
+      expect(server.VENDOR_RUN_REASONS).toContain(reason);
+      expect(MODEL_OUTCOME_REASONS).toContain(reason);
+      expect((en.vendorPhotoModel.run.reason as Record<string, string>)[reason], `en ${reason}`).toBeTruthy();
+      expect((tr.vendorPhotoModel.run.reason as Record<string, string>)[reason], `tr ${reason}`).toBeTruthy();
+    }
+  });
+});
+
+// ── The code-coverage map (OC-00 rule 19) and its readers ────────────────────────────────────────────────────────────
+
+type Level = 'FAIL' | 'FLAG' | 'NOT_CHECKED';
+type Emitted = Record<string, { layer: string; levels: Level[]; question?: boolean; reshoot?: boolean }>;
+type Locale = typeof en | typeof tr;
+
+/** A locale as the page's text function (no interpolation is needed for the sentences read here). */
+function textOf(locale: Locale): PhotoModelText {
+  return (key: string) => {
+    let node: unknown = locale.vendorPhotoModel;
+    for (const part of key.split('.')) node = node !== null && typeof node === 'object' ? (node as Record<string, unknown>)[part] : undefined;
+    return typeof node === 'string' ? node : null;
+  };
+}
+function sentence(locale: Locale, level: string, code: string): string | undefined {
+  return (locale.vendorPhotoModel.version.checks as unknown as Record<string, Record<string, string> | undefined>)[level]?.[code];
+}
+
+/**
+ * The levels each code is written with, read from the sources that write check rows (never run): the package's `row('CODE',
+ * 'layer', <level>`, the API's `row('CODE', <level>` (round checks), its row literals (`code: 'CODE', layer: …, level: <level>`),
+ * a row a frame-layer rule rewrites (`if (row.code === 'CODE') { … level: <level> … }`), and the projection's correctable FLAGs.
+ * Every quoted level word of the level's expression counts.
+ */
+function scrapedLevels(): Map<string, Set<string>> {
+  const levels = new Map<string, Set<string>>();
+  const add = (code: string, expression: string) => {
+    for (const match of expression.matchAll(/'(FAIL|FLAG|OK|NOT_CHECKED)'/g)) {
+      if (!levels.has(code)) levels.set(code, new Set());
+      levels.get(code)!.add(match[1]!);
+    }
+  };
+  for (const match of checksTableSource.matchAll(/\brow\('([A-Z][A-Z0-9_]+)', '[a-z]+', ([^,]*),/g)) add(match[1]!, match[2]!);
+  for (const [path, source] of Object.entries(photoModelSources)) {
+    if (path.endsWith('.spec.ts')) continue;
+    for (const match of source.matchAll(/\brow\('([A-Z][A-Z0-9_]+)', ([^,]*),/g)) add(match[1]!, match[2]!);
+    for (const match of source.matchAll(/\bcode: '([A-Z][A-Z0-9_]+)', layer: [^,]+, level: ([^,]*),/g)) add(match[1]!, match[2]!);
+    for (const match of source.matchAll(/\brow\.code === '([A-Z][A-Z0-9_]+)'\) (?:\{|return)/g)) {
+      const rest = source.slice(match.index! + match[0].length);
+      const end = Math.min(...[rest.search(/\brow\.code === /), rest.indexOf('return row;')].filter((index) => index >= 0), rest.length);
+      for (const level of rest.slice(0, end).matchAll(/\blevel: ([^,}]*)/g)) add(match[1]!, level[1]!);
+    }
+    const correctable = /const CORRECTABLE_FLAGS[^=]*= \[([^\]]*)\]/.exec(source)?.[1];
+    for (const code of correctable?.matchAll(/'([A-Z][A-Z0-9_]+)'/g) ?? []) add(code[1]!, "'FLAG'");
+  }
+  return levels;
+}
+
+/** What each code can be, as the table and the API write it (OK says nothing on the page and is left out). */
+function emittedCodes(): Emitted {
+  // A finding of a check that `CHECK_CALIBRATED` still holds back is a FLAG; once calibrated, a FAIL (`table.ts` `finding`).
+  const finding = (code: string): Level[] => (server.CHECK_CALIBRATED[code] === true ? ['FAIL'] : ['FAIL', 'FLAG']);
+  const EMITTED: Emitted = {
       SIZE_UNCHECKED: { layer: 'size', levels: ['NOT_CHECKED'] },
       SIZE_MISMATCH: { layer: 'size', levels: finding('SIZE_MISMATCH'), question: true },
       BUILDER: { layer: 'structure', levels: [] },
@@ -266,52 +463,37 @@ describe('the accept step against the server\'s own accept rules (review of f25b
       // A validator's code is written as its own FAIL row of the file layer (always TEAM, below).
       GLB_VALIDATION: { layer: 'file', levels: ['NOT_CHECKED'] },
       SLOT_MISSING: { layer: 'photos', levels: ['FLAG'], reshoot: true },
-      PARTS_REMOVED: { layer: 'structure', levels: ['FAIL'] },
+      // Part 8 review (M2): a FLAG too, when the frame measured from the scan has fewer pieces than the drafted one.
+      PARTS_REMOVED: { layer: 'structure', levels: ['FAIL', 'FLAG'] },
       CHANGED_OUTSIDE_LAYER: { layer: 'structure', levels: ['FAIL'] },
       COUNTS_UNCHECKED: { layer: 'counts', levels: ['NOT_CHECKED'] },
       COUNT_DIFFERS: { layer: 'counts', levels: ['FAIL'] },
-    };
-    for (const [code, level] of Object.entries(server.BUILDER_ISSUE_LEVEL)) {
-      if (level === 'FAIL' || level === 'FLAG') EMITTED[code] ??= { layer: 'structure', levels: [level] };
-    }
-    expect([...scraped].filter((code) => !EMITTED[code]), 'a code the API writes that this test (and the page) does not know').toEqual([]);
+  };
+  for (const [code, level] of Object.entries(server.BUILDER_ISSUE_LEVEL)) {
+    if (level === 'FAIL' || level === 'FLAG') EMITTED[code] ??= { layer: 'structure', levels: [level] };
+  }
+  return EMITTED;
+}
 
-    // FLAGs that need nothing of the vendor and say nothing on the page by design: the builder repaired the model itself
-    // (a part written twice is built once; a photo on a reflective material, a swatch on one, is left off).
-    const SILENT_FLAGS = ['DUPLICATE_PART', 'PHOTO_ON_REFLECTIVE', 'SWATCH_ON_REFLECTIVE'];
-    type Locale = { vendorPhotoModel: { version: { checks: object; layer: object } } };
-    const sentence = (locale: Locale, level: string, code: string) => (locale.vendorPhotoModel.version.checks as Record<string, Record<string, string> | undefined>)[level]?.[code];
-    const layerName = (locale: Locale, layer: string) => (locale.vendorPhotoModel.version.layer as Record<string, string>)[layer];
-    const missing: string[] = [];
-    for (const [code, { layer, levels, question = false, reshoot = false }] of Object.entries(EMITTED)) {
-      for (const [name, locale] of [['en', en], ['tr', tr]] as const) {
-        if (!layerName(locale, layer)) missing.push(`${name} version.layer.${layer}`);
-        for (const level of levels) {
-          const own = sentence(locale, level, code);
-          // A FAIL that is our own code's fault (TEAM) reads "our team looks at it"; every other FAIL is the vendor's and has its sentence.
-          if (level === 'FAIL' && !own && server.vendorCheckAction({ code, layer, level, question, reshoot }) !== 'TEAM') missing.push(`${name} FAIL.${code}`);
-          if (level === 'FLAG' && !own && !SILENT_FLAGS.includes(code)) missing.push(`${name} FLAG.${code}`);
-          // A NOT_CHECKED row is named at least by its layer among what nothing checked.
-          if (level === 'NOT_CHECKED' && !own && !layerName(locale, layer)) missing.push(`${name} NOT_CHECKED.${code}`);
-        }
+/** The sentences the map asks for that a locale does not have (`<locale> <level>.<code>`, or a layer's name). */
+function missingSentences(emitted: Emitted, locales: Partial<Record<'en' | 'tr', Locale>>): string[] {
+  // FLAGs that need nothing of the vendor and say nothing on the page by design: the builder repaired the model itself
+  // (a part written twice is built once; a photo on a reflective material, a swatch on one, is left off).
+  const SILENT_FLAGS = ['DUPLICATE_PART', 'PHOTO_ON_REFLECTIVE', 'SWATCH_ON_REFLECTIVE'];
+  const layerName = (locale: Locale, layer: string) => (locale.vendorPhotoModel.version.layer as Record<string, string>)[layer];
+  const missing: string[] = [];
+  for (const [code, { layer, levels, question = false, reshoot = false }] of Object.entries(emitted)) {
+    for (const [name, locale] of Object.entries(locales)) {
+      if (!layerName(locale, layer)) missing.push(`${name} version.layer.${layer}`);
+      for (const level of levels) {
+        const own = sentence(locale, level, code);
+        // A FAIL that is our own code's fault (TEAM) reads "our team looks at it"; every other FAIL is the vendor's and has its sentence.
+        if (level === 'FAIL' && !own && server.vendorCheckAction({ code, layer, level, question, reshoot }) !== 'TEAM') missing.push(`${name} FAIL.${code}`);
+        if (level === 'FLAG' && !own && !SILENT_FLAGS.includes(code)) missing.push(`${name} FLAG.${code}`);
+        // A NOT_CHECKED row is named at least by its layer among what nothing checked.
+        if (level === 'NOT_CHECKED' && !own && !layerName(locale, layer)) missing.push(`${name} NOT_CHECKED.${code}`);
       }
     }
-    expect(missing).toEqual([]);
-    // Part 8's own rows each have their own sentence (not only the layer's name).
-    for (const [level, code] of [['FAIL', 'COUNT_DIFFERS'], ['FAIL', 'FRAME_END_LOOSE'], ['FAIL', 'PARTS_REMOVED'], ['NOT_CHECKED', 'FRAME_UNMEASURED'], ['NOT_CHECKED', 'COUNTS_UNCHECKED']] as const) {
-      expect(sentence(en, level, code), `en ${level}.${code}`).toBeTruthy();
-      expect(sentence(tr, level, code), `tr ${level}.${code}`).toBeTruthy();
-    }
-  });
-
-  it('OC-00 rule 23 (a): every reason the server derives for a turned-down model is a reason of the list, with its own sentence, and the page reads it as a model outcome', () => {
-    const derived = [server.turnedDownReasonOf('TEAM'), server.turnedDownReasonOf('CHECKS'), server.turnedDownReasonOf('CONSENT_GONE'), server.turnedDownReasonOf(null)];
-    expect(derived).toEqual(['MODEL_TURNED_DOWN_BY_TEAM', 'MODEL_TURNED_DOWN_BY_CHECKS', 'MODEL_TURNED_DOWN_CONSENT_GONE', 'MODEL_TURNED_DOWN']);
-    for (const reason of derived) {
-      expect(server.VENDOR_RUN_REASONS).toContain(reason);
-      expect(MODEL_OUTCOME_REASONS).toContain(reason);
-      expect((en.vendorPhotoModel.run.reason as Record<string, string>)[reason], `en ${reason}`).toBeTruthy();
-      expect((tr.vendorPhotoModel.run.reason as Record<string, string>)[reason], `tr ${reason}`).toBeTruthy();
-    }
-  });
-});
+  }
+  return missing;
+}

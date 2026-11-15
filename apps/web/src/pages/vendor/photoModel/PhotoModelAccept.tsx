@@ -5,9 +5,9 @@ import { Alert } from '../../../components/ui/Alert';
 import { Button } from '../../../components/ui/Button';
 import { cn } from '../../../lib/cn';
 import {
-  acceptIncompleteOf, type AcceptInput, type AcceptMissing, type AcceptRequirements, type PhotoModelVersion, withAcceptDetails,
+  acceptIncompleteOf, type AcceptInput, type AcceptMissing, type AcceptRequirements, type PhotoModelCheck, type PhotoModelVersion, withAcceptDetails,
 } from '../../../vendor/photoModel.api';
-import { photoModelErrorText, type PhotoModelText, usePhotoModelText, useRetryWait } from './photoModelText';
+import { checkRowSentence, photoModelErrorText, type PhotoModelText, type SentenceRow, usePhotoModelText, useRetryWait } from './photoModelText';
 
 /** What the vendor has ticked in the accept step of one version (kept by the page, so a check row can tick one). */
 export interface AcceptDraft {
@@ -32,11 +32,15 @@ export interface AcceptItem {
  * The step's lines as sentences, never as codes (OC-00 rules 12 and 19). A code or layer this build has no text for is
  * still listed (the server would refuse the accept without it), with a numbered neutral sentence.
  */
-export function acceptItems(text: PhotoModelText, requirements: AcceptRequirements): AcceptItem[] {
+export function acceptItems(text: PhotoModelText, requirements: AcceptRequirements, checks: readonly PhotoModelCheck[] = []): AcceptItem[] {
   let otherCodes = 0;
   let otherLayers = 0;
   const codes = requirements.confirm.map(({ code, team }): AcceptItem => {
-    const own = text(`version.checks.FAIL.${code}`);
+    // The sentence of the version's FAIL rows of the code, as the card shows it (part 8 review: by what each row found); a
+    // code with no row in the version (the server named it) reads its base sentence.
+    const rows: readonly SentenceRow[] = checks.filter((row) => row.code === code && row.level === 'FAIL');
+    const sentences = [...new Set((rows.length > 0 ? rows : [{ code, level: 'FAIL' }]).flatMap((row) => checkRowSentence(text, row) ?? []))];
+    const own = sentences.length > 0 ? sentences.join(' ') : null;
     return { kind: 'code', key: code, team, sentence: own ?? text('accept.failOther', { n: ++otherCodes }) ?? '' };
   });
   const layers = requirements.layers.map((layer): AcceptItem => {
@@ -119,7 +123,7 @@ export const PhotoModelAccept = forwardRef<HTMLElement, {
     confirm: merged.confirm.filter((entry) => !refused.code.includes(entry.code)),
     layers: merged.layers.filter((layer) => !refused.layer.includes(layer)),
   };
-  const items = acceptItems(text, requirements);
+  const items = acceptItems(text, requirements, version.checks);
   const ticked = (item: AcceptItem) => (item.kind === 'code' ? draft.codes : draft.layers).includes(item.key);
   const marked = refusalKeys(error);
   const isMarked = (item: AcceptItem) => (item.kind === 'code' ? marked.code : marked.layer).includes(item.key);

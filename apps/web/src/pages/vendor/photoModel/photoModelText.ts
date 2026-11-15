@@ -32,14 +32,77 @@ export function usePhotoModelText(): PhotoModelText {
 
 const WORD = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 
+/** What `checkRowSentence` reads of a row: its level and code, and (part 8 review) the frame reason and the sources it found. */
+export interface SentenceRow {
+  level: string;
+  code: string;
+  reason?: string | undefined;
+  sources?: readonly string[] | undefined;
+}
+
+/** FRAME_UNMEASURED (NOT_CHECKED) by its reason: four sentences (`version.checks.reason.FRAME_UNMEASURED.*`). */
+const FRAME_REASON_SENTENCE: Readonly<Record<string, string>> = {
+  NO_SCAN: 'SCAN', SCAN_UNUSABLE: 'SCAN', NOT_THIN_FRAME: 'NOT_THIN_FRAME', FEET_UNMATCHED: 'FEET_UNMATCHED',
+  FRAME_LAYER_FAILED: 'OTHER', BUDGET: 'OTHER', PRODUCT_LIMIT: 'OTHER', NOT_MEASURED: 'OTHER',
+};
+/** PARTS_REMOVED: one sentence per source, in the API's order. FRAME_BARS_DRAFTED is the FLAG's own sentence. */
+const PARTS_REMOVED_SENTENCE: Readonly<Record<string, string>> = {
+  PARTS: 'version.checks.FAIL.PARTS_REMOVED', FRAME_BARS: 'version.checks.source.PARTS_REMOVED.FRAME_BARS', FRAME_BARS_DRAFTED: 'version.checks.FLAG.PARTS_REMOVED',
+};
+
 /**
- * The sentence a vendor reads for one check row (`version.checks.<level>.<code>`), or null when there is none: a pass says
- * nothing, and a code this build has no sentence for has none. The vendor's version card and history use it, and the admin's
- * photo-model card shows the same sentence beside the code (OC-00 rule 23 (b)).
+ * The sentence a vendor reads for one check row, or null when there is none: a pass says nothing, and a code this build has
+ * no sentence for has none. The base sentence is `version.checks.<level>.<code>`, true for every cause of the row; part 8's
+ * review refines three codes by what the row says (a missing refinement falls back to the base):
+ *  - FRAME_UNMEASURED (NOT_CHECKED) by `reason`: a scan could help (NO_SCAN, SCAN_UNUSABLE), the legs are not a thin metal
+ *    frame, fewer legs than the scan's feet, or not measured (the rest). Without a reason, the base sentence.
+ *  - COUNT_DIFFERS (FAIL) by `sources`: the stated count alone, the scan alone; both, or none sent: the base, which says
+ *    either may differ.
+ *  - PARTS_REMOVED by `sources`: one sentence per source, joined (a part gone, fewer frame bars than the corrected version's,
+ *    fewer than the frame first drawn). Without sources, the base of its level.
+ * The vendor's version card, history and accept step use it, and the admin's photo-model card shows the same sentence beside
+ * the code (OC-00 rule 23 (b)).
  */
-export function checkRowSentence(text: PhotoModelText, row: { level: string; code: string }): string | null {
+export function checkRowSentence(text: PhotoModelText, row: SentenceRow): string | null {
   if (row.level === 'OK' || !WORD.test(row.level) || !WORD.test(row.code)) return null;
-  return text(`version.checks.${row.level}.${row.code}`);
+  const base = () => text(`version.checks.${row.level}.${row.code}`);
+  const sources = row.sources ?? [];
+  if (row.code === 'FRAME_UNMEASURED' && row.level === 'NOT_CHECKED' && row.reason && Object.hasOwn(FRAME_REASON_SENTENCE, row.reason)) {
+    return text(`version.checks.reason.FRAME_UNMEASURED.${FRAME_REASON_SENTENCE[row.reason]}`) ?? base();
+  }
+  if (row.code === 'COUNT_DIFFERS' && row.level === 'FAIL' && sources.length === 1 && (sources[0] === 'STATED' || sources[0] === 'SCAN')) {
+    return text(`version.checks.source.COUNT_DIFFERS.${sources[0]}`) ?? base();
+  }
+  if (row.code === 'PARTS_REMOVED' && (row.level === 'FAIL' || row.level === 'FLAG') && sources.length > 0) {
+    const lines = sources.flatMap((source) => (Object.hasOwn(PARTS_REMOVED_SENTENCE, source) ? text(PARTS_REMOVED_SENTENCE[source]!) ?? [] : []));
+    return lines.length > 0 ? [...new Set(lines)].join(' ') : base();
+  }
+  return base();
+}
+
+/**
+ * Part 8 review: a PARTS_REMOVED finding about the frame's bars only (no part gone) is corrected in the frame: its "ask for a
+ * correction" leads to the frame layer (`layerOfCheck`), not to the parts.
+ */
+export function correctionCheckLayer(row: { code: string; layer: string; sources?: readonly string[] | undefined }): string {
+  const sources = row.sources ?? [];
+  return row.code === 'PARTS_REMOVED' && sources.length > 0 && sources.every((source) => source === 'FRAME_BARS' || source === 'FRAME_BARS_DRAFTED') ? 'frame' : row.layer;
+}
+
+/**
+ * A version's origin and layer as one line, from the history's own words: "First model", or the round's origin and the
+ * layer's title ("Correction · Thin metal frame"). Null when this build has no word for either.
+ */
+export function versionOriginLine(text: PhotoModelText, version: { origin: string | null; layer: string | null; parentVersionId: string | null }): string | null {
+  if (version.origin === 'FIRST' || (version.origin === null && version.parentVersionId === null)) return text('history.first');
+  const origin = version.origin && WORD.test(version.origin) ? text(`history.origin.${version.origin}`) : null;
+  const layer = version.layer && WORD.test(version.layer) ? text(`round.layer.${version.layer}.title`) : null;
+  return [origin, layer].filter(Boolean).join(' · ') || null;
+}
+
+/** Part 8 review: a frame correction that ran as a parts correction (`ranAs: 'PARTS'`) says so; null for any other version. */
+export function versionRanAsLine(text: PhotoModelText, version: { layer: string | null; ranAs?: string | undefined }): string | null {
+  return version.layer === 'FRAME' && version.ranAs === 'PARTS' ? text('version.ranAsParts') : null;
 }
 
 /** The labels of some slots, in the list's order, joined for a sentence. Slots without a label are left out. */

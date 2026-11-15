@@ -1,6 +1,7 @@
 import {
-  answerValueOf, checkIsTeam, PHOTO_MODEL_ACCEPT_WIRE, PHOTO_MODEL_CHECK_ACTIONS, PHOTO_MODEL_CHECK_LEVELS, PHOTO_MODEL_VIEWS, type PhotoModelAnswerValue, type PhotoModelCheckLevel,
-  type PhotoModelRound, photoModelRoundsOf, type PhotoModelView, plainModelText,
+  answerValueOf, checkIsTeam, checkReasonOf, checkSourcesOf, PHOTO_MODEL_ACCEPT_WIRE, PHOTO_MODEL_CHECK_ACTIONS, PHOTO_MODEL_CHECK_LEVELS, PHOTO_MODEL_VIEWS,
+  type PhotoModelAnswerValue, type PhotoModelCheckLevel, type PhotoModelCheckSource, type PhotoModelFrameReason, type PhotoModelRanAs, type PhotoModelRound, photoModelRoundsOf,
+  type PhotoModelView, plainModelText,
 } from '../../../vendor/photoModel.api';
 
 /**
@@ -41,6 +42,10 @@ export interface AdminPhotoModelCheck {
    * action when the API sends one (`PHOTO_MODEL_ACCEPT_WIRE.checkAction`), else derived as the API derives it (`checkIsTeam`).
    */
   team: boolean;
+  /** Part 8 review: the row's frame reason, as the vendor read it (`checkReasonOf`; derived from the detail when not sent). */
+  reason?: PhotoModelFrameReason;
+  /** Part 8 review: the row's sources, as the vendor read them (`checkSourcesOf`; derived from the detail when not sent). */
+  sources?: PhotoModelCheckSource[];
 }
 export interface AdminPhotoModelVersion {
   id: string;
@@ -52,6 +57,8 @@ export interface AdminPhotoModelVersion {
   createdAt: string | null;
   acceptedAt: string | null;
   assetId: string | null;
+  /** Part 8 review: on a version of layer FRAME, how it ran, when the API sends it (the admin projection does not yet). */
+  ranAs?: PhotoModelRanAs;
 }
 /**
  * What a CONFIRMED row's stored statement says, allow-listed (`PHOTO_MODEL_ACCEPT_WIRE.statement`): "the product is like
@@ -125,6 +132,46 @@ function plainValue(value: unknown): string | null {
   return null;
 }
 
+/**
+ * The stored frame layer's word as the vendor's reason (the API's `vendorFrameReasonOf`, `FRAME_REASON`): the admin projection
+ * sends the row's raw detail, not the vendor's reading, so the card reads it the same way (`serverParsers.test.ts` holds the
+ * two together). An unknown word is NOT_MEASURED, as there.
+ */
+const FRAME_REASON: Readonly<Record<string, PhotoModelFrameReason>> = {
+  NO_SCAN: 'NO_SCAN', LANDMARKS_BLOCKED: 'SCAN_UNUSABLE', FEW_FEET: 'SCAN_UNUSABLE', NO_FRAME: 'NOT_THIN_FRAME', BAR_TOO_THICK: 'NOT_THIN_FRAME',
+  CALL_FAILED: 'FRAME_LAYER_FAILED', ANSWER_UNUSABLE: 'FRAME_LAYER_FAILED', NO_BARS: 'FRAME_LAYER_FAILED', DID_NOT_BUILD: 'FRAME_LAYER_FAILED',
+  INPUT_TOO_LARGE: 'FRAME_LAYER_FAILED', MAP_FAILED: 'FRAME_LAYER_FAILED', RETRIES_USED: 'FRAME_LAYER_FAILED',
+  BUDGET: 'BUDGET', PRODUCT_CAPPED: 'PRODUCT_LIMIT', FEET_UNMATCHED: 'FEET_UNMATCHED', NOT_RUN: 'NOT_MEASURED',
+};
+export function adminFrameReasonOf(detail: unknown): PhotoModelFrameReason {
+  const found = record(detail);
+  const value = found ? (typeof found.frameLayer === 'string' ? found.frameLayer : found.reason) : null;
+  return (typeof value === 'string' && Object.hasOwn(FRAME_REASON, value) ? FRAME_REASON[value] : undefined) ?? 'NOT_MEASURED';
+}
+/** The causes of a COUNT_DIFFERS or PARTS_REMOVED row from its raw detail (the API's `vendorCheckSourcesOf`). */
+export function adminCheckSourcesOf(code: string, detail: unknown): PhotoModelCheckSource[] {
+  const found = record(detail);
+  if (!found) return [];
+  if (code === 'COUNT_DIFFERS') {
+    const sources: PhotoModelCheckSource[] = [];
+    const counted: unknown[] = Array.isArray(found.counted) ? found.counted : [];
+    for (const entry of counted.flatMap((item): Record<string, unknown>[] => { const counts = record(item); return counts ? [counts] : []; })) {
+      if (entry.source === 'VENDOR' && typeof entry.stated === 'number' && entry.built !== entry.stated) sources.push('STATED');
+      if (entry.source === 'SCAN' && typeof entry.scanFeet === 'number' && typeof entry.built === 'number' && entry.built < entry.scanFeet) sources.push('SCAN');
+    }
+    return (['STATED', 'SCAN'] as const).filter((source) => sources.includes(source));
+  }
+  if (code === 'PARTS_REMOVED') {
+    const bars = record(found.frameBars);
+    return [
+      ...(typeof found.count === 'number' && found.count > 0 ? ['PARTS' as const] : []),
+      ...(bars && bars.drafted !== true ? ['FRAME_BARS' as const] : []),
+      ...(bars && bars.drafted === true ? ['FRAME_BARS_DRAFTED' as const] : []),
+    ];
+  }
+  return [];
+}
+
 function checkOf(value: unknown): AdminPhotoModelCheck | null {
   const row = record(value);
   const code = word(row?.code);
@@ -139,10 +186,15 @@ function checkOf(value: unknown): AdminPhotoModelCheck | null {
   }
   const reshoot = row.reshoot === true;
   const action = PHOTO_MODEL_CHECK_ACTIONS.find((known) => known === row[PHOTO_MODEL_ACCEPT_WIRE.checkAction]) ?? null;
+  // Part 8 review: the vendor's reason and sources, as sent when the API sends them, else read from the raw detail as the
+  // vendor projection reads it, so the sentence beside the code is the one the vendor saw (OC-00 rule 23 (b)).
+  const reason = checkReasonOf({ code, level }, row.reason ?? (code === 'FRAME_UNMEASURED' && level === 'NOT_CHECKED' ? adminFrameReasonOf(row.detail) : undefined));
+  const sources = checkSourcesOf({ code, level }, row.sources ?? adminCheckSourcesOf(code, row.detail));
   return {
     code, layer, level, question: row.question === true, reshoot, independent: word(row.independent),
     calibrated: typeof row.calibrated === 'boolean' ? row.calibrated : null, detail,
     team: level === 'FAIL' && checkIsTeam({ code, layer, level, reshoot, action }),
+    ...(reason ? { reason } : {}), ...(sources ? { sources } : {}),
   };
 }
 
@@ -161,6 +213,7 @@ function versionOf(value: unknown): AdminPhotoModelVersion | null {
   return {
     id: versionId ?? `n${n}`, n, parentVersionId: id(version.parentVersionId), origin: word(version.origin), layer: word(version.layer), status: word(version.status),
     createdAt: date(version.createdAt), acceptedAt: date(version.acceptedAt), assetId: id(version.assetId),
+    ...(version.layer === 'FRAME' && (version.ranAs === 'FRAME' || version.ranAs === 'PARTS') ? { ranAs: version.ranAs } : {}),
   };
 }
 

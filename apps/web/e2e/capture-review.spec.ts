@@ -798,6 +798,75 @@ test.describe('OC-10a parts 12 and 13: corrections at 360 × 640', () => {
     await expect(page.locator('body')).not.toContainText(/vendorPhotoModel\.|captureReview\.|COUNTS_UNCHECKED|PART_FLOATS/);
     expect(calls.filter((call) => call.method !== 'GET')).toEqual([]);
   });
+
+  test('part 8 review: the frame\'s rows by what they found, the layer on each version, a frame correction run as parts', async ({ page }) => {
+    // Version 1: the frame measured from the scan, with fewer legs than the scan's feet and fewer pieces than the drawn frame.
+    const first = {
+      ...readyVersion, band: 'NEEDS_WORK',
+      checks: [
+        { code: 'COUNT_DIFFERS', layer: 'counts', level: 'FAIL', question: false, reshoot: false, action: 'CORRECT', sources: ['SCAN'] },
+        { code: 'PARTS_REMOVED', layer: 'structure', level: 'FLAG', question: false, reshoot: false, action: 'CORRECT', sources: ['FRAME_BARS_DRAFTED'] },
+        { code: 'FRAME_UNMEASURED', layer: 'frame', level: 'NOT_CHECKED', question: false, reshoot: false, action: 'NONE', reason: 'FEET_UNMATCHED' },
+        { code: 'DETAIL_UNCHECKED', layer: 'detail', level: 'NOT_CHECKED', question: false, reshoot: false, action: 'NONE' },
+      ],
+      uncheckedLayers: ['frame', 'detail'],
+    };
+    // Version 2: a FRAME correction that ran as a parts correction (the legs are not thin metal bars in the model).
+    const second = {
+      ...secondVersion, layer: 'FRAME', ranAs: 'PARTS',
+      checks: [
+        { code: 'PARTS_REMOVED', layer: 'structure', level: 'FAIL', question: false, reshoot: false, action: 'CORRECT', sources: ['PARTS'] },
+        { code: 'FRAME_UNMEASURED', layer: 'frame', level: 'NOT_CHECKED', question: false, reshoot: false, action: 'NONE', reason: 'NOT_THIN_FRAME' },
+        { code: 'DETAIL_UNCHECKED', layer: 'detail', level: 'NOT_CHECKED', question: false, reshoot: false, action: 'NONE' },
+      ],
+      uncheckedLayers: ['frame', 'detail'],
+    };
+    const frameRound = { ...doneRound, layer: 'FRAME', points: [{ text: 'Dört ayak var, ince metal çubuklar.', photo: null, render: null, counts: { LEGS: 4 } }] };
+    const pm: PhotoModelMock = {
+      consentVersion: 2,
+      model: () => ({ run: run({ status: 'READY', step: null, versions: [second, first], questions: [], rounds: [frameRound] }), roundsLeft: 4, canStart: false, limits: limitsOf({ roundsLeft: 4 }) }),
+      set: () => photoSet(['FRONT', 'DIAGONAL_LEFT', 'SIDE']),
+      round: () => pm.model(),
+      rounds: [],
+    };
+    const calls = await mock(page, 'VENDOR_USER', pm);
+    await page.goto(`/vendor/products/${PRODUCT}/photo-model`);
+    const version = page.getByTestId('photo-model-version');
+    await expect(version).toHaveAttribute('data-version', '2');
+    await expect(version.getByTestId('photo-model-version-origin')).toHaveText('Düzeltme · İnce metal iskelet');
+    await expect(version.getByTestId('photo-model-version-ran-as')).toHaveText('Bu düzeltme parça düzeltmesi olarak yapıldı.');
+    await expect(version.locator('[data-check-code="PARTS_REMOVED"]')).toContainText('Önceki modeldeki bir parça bu modelde yok.');
+    await expect(version.getByTestId('photo-model-unchecked')).toContainText('modelde ince metal çubuklardan bir iskelet bulunmadı');
+    await shotsOf(page, 'photo-model-frame-as-parts-360.png', version);
+
+    const history = page.getByTestId('photo-model-history');
+    const entry = history.locator('[data-history-entry="CORRECTION"]');
+    await expect(entry.locator('[data-history-ran-as]')).toHaveText('Bu düzeltme parça düzeltmesi olarak yapıldı.');
+    await entry.getByRole('button', { name: '2. sürümü öncekiyle karşılaştır' }).click();
+    const pair = entry.getByTestId('old-beside-new');
+    await expect(pair.getByTestId('old-beside-new-origins').getByRole('listitem')).toHaveText([
+      '1. sürüm (önceki) · İlk model',
+      '2. sürüm · Düzeltme · İnce metal iskeletBu düzeltme parça düzeltmesi olarak yapıldı.',
+    ]);
+    expect(await overflow(page), `wider than the viewport: ${JSON.stringify(await wide(page))}`).toBeLessThanOrEqual(0);
+    await shotsOf(page, 'photo-model-frame-compare-360.png', pair);
+
+    // Version 1: the first model's frame rows, the FLAG with its own sentence and the way into a correction.
+    await history.locator('[data-history-entry="FIRST"]').getByRole('button', { name: '1. sürümü göster' }).click();
+    await expect(version).toHaveAttribute('data-version', '1');
+    await expect(version.getByTestId('photo-model-version-origin')).toHaveText('İlk model');
+    await expect(version.locator('[data-check-code="COUNT_DIFFERS"]')).toContainText('Modelde ürünün taramasındakinden daha az ayak var.');
+    const flag = version.locator('[data-check-code="PARTS_REMOVED"]');
+    await expect(flag).toContainText('fotoğraflardan çizilen iskeletten daha az çubuk parçası var');
+    await expect(flag.locator('[data-check-explain], [data-check-confirm]')).toHaveCount(0);
+    await expect(version.getByTestId('photo-model-unchecked')).toContainText('modelde taramadakinden daha az ayak olduğu için ölçülmüş sayılmadı');
+    expect(await overflow(page), `wider than the viewport: ${JSON.stringify(await wide(page))}`).toBeLessThanOrEqual(0);
+    await shotsOf(page, 'photo-model-frame-first-360.png', version);
+
+    await expect(page.locator('body')).not.toContainText(LEAKS);
+    await expect(page.locator('body')).not.toContainText(/vendorPhotoModel\.|FRAME_BARS|FEET_UNMATCHED|NOT_THIN_FRAME|COUNT_DIFFERS|PARTS_REMOVED/);
+    expect(calls.filter((call) => call.method !== 'GET')).toEqual([]);
+  });
 });
 
 // ── OC-10a part 10: accepting a version, the stored photos, the admin's photo-model card ────────────────────────────

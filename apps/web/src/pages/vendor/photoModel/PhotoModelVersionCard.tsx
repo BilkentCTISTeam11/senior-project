@@ -6,7 +6,9 @@ import { Button } from '../../../components/ui/Button';
 import { cn } from '../../../lib/cn';
 import { useHeldBlob } from '../../../lib/heldBlob';
 import { type PhotoModelCheck, type PhotoModelQuestion, type PhotoModelVersion, type PhotoModelView } from '../../../vendor/photoModel.api';
-import { checkRowSentence, fileGone, photoModelErrorText, type PhotoModelText, usePhotoModelText, useRetryWait } from './photoModelText';
+import {
+  checkRowSentence, correctionCheckLayer, fileGone, photoModelErrorText, type PhotoModelText, usePhotoModelText, useRetryWait, versionOriginLine, versionRanAsLine,
+} from './photoModelText';
 
 const ModelCanvas = lazy(() => import('../../../components/catalog/ModelCanvas'));
 
@@ -29,11 +31,28 @@ export interface CheckFinding {
   sentence: string;
   /** What happens next, when the row says: our team looks at it, or a question below asks about it. */
   note: string | null;
-  /** The row's code, layer and action (part 12: a CORRECT row leads into the correction form with its layer). */
+  /**
+   * The row's code, level, layer and action (part 12: a CORRECT row leads into the correction form with its layer; part 8
+   * review: a PARTS_REMOVED row about the frame's bars only leads to the frame, `correctionCheckLayer`).
+   */
   code: string;
+  level: PhotoModelCheck['level'];
   layer: string;
   action: PhotoModelCheck['action'];
+  /** Part 8 review: the row found a part gone (or did not say what it found): the "a part was taken away" explanation is true. */
+  partGone: boolean;
 }
+
+/**
+ * Rows that explain themselves and offer "the product is like this" (part 10): only a FAIL (the accept step lists FAILs only),
+ * and a PARTS_REMOVED only when a part is gone (its explanation says so; a row about the frame's bars alone does not).
+ */
+export function explainsItself(finding: Pick<CheckFinding, 'code' | 'level' | 'partGone'>): boolean {
+  if (finding.level !== 'FAIL') return false;
+  return finding.code === 'CHANGED_OUTSIDE_LAYER' || (finding.code === 'PARTS_REMOVED' && finding.partGone);
+}
+/** Part 10: a FAIL of these codes can be confirmed "the product is like this" from the card (the accept step lists it). */
+const CONFIRMABLE = ['PARTS_REMOVED', 'CHANGED_OUTSIDE_LAYER'];
 export function checkSentences(
   text: PhotoModelText,
   checks: readonly PhotoModelCheck[],
@@ -53,7 +72,8 @@ export function checkSentences(
     }
     if (!sentence) {
       if (row.action === 'TEAM') team = true;
-      else if (row.level === 'FAIL' || row.question || row.reshoot) other = true;
+      // Item 8 of the part 8 review: a FLAG without a sentence that still asks something of the vendor is not dropped silently.
+      else if (row.level === 'FAIL' || row.question || row.reshoot || row.action === 'CORRECT' || row.action === 'ANSWER' || row.action === 'RESHOOT') other = true;
       continue;
     }
     // ANSWER points to a question only when one of its code is listed (it may be answered already, or past the five shown).
@@ -64,7 +84,8 @@ export function checkSentences(
           ? text('version.checks.action.ANSWER')
           : null;
     if (!findings.some((known) => known.sentence === sentence && known.note === note && known.action === row.action)) {
-      findings.push({ sentence, note, code: row.code, layer: row.layer, action: row.action });
+      const partGone = row.code !== 'PARTS_REMOVED' || !row.sources || row.sources.includes('PARTS');
+      findings.push({ sentence, note, code: row.code, level: row.level, layer: correctionCheckLayer(row), action: row.action, partGone });
     }
   }
   return { findings, unchecked, other, team };
@@ -279,6 +300,8 @@ export function PhotoModelVersionCard({
 }) {
   const text = usePhotoModelText();
   const title = text('version.title', { n: version.n });
+  const origin = versionOriginLine(text, version);
+  const ranAs = versionRanAsLine(text, version);
   const layers = version.uncheckedLayers.flatMap((layer) => text(`version.layer.${layer}`) ?? []);
   const open = questions.filter((question) => (question.versionId === null || question.versionId === version.id) && !excludeQuestionIds.includes(question.id)).flatMap((question) => {
     const sentence = questionText(text, question);
@@ -293,6 +316,9 @@ export function PhotoModelVersionCard({
         <CaptureBandChip band={version.band} />
         {version.accepted && <span className="rounded-full border border-ink-200 px-3 py-1.5 text-xs font-semibold text-ink-900">{text('version.accepted')}</span>}
       </div>
+      {/* Part 8 review: which round made it and in which layer, and a frame correction that ran as a parts correction. */}
+      {origin && <p data-testid="photo-model-version-origin" className="text-sm text-ink-700">{origin}</p>}
+      {ranAs && <p data-testid="photo-model-version-ran-as" className="text-sm text-ink-900">{ranAs}</p>}
       {note}
 
       {compare ?? <Renders version={version} />}
@@ -302,11 +328,14 @@ export function PhotoModelVersionCard({
         <h3 className="text-sm font-semibold text-ink-950">{text('version.checks.title')}</h3>
         {findings.length > 0 ? (
           <ul className="list-disc space-y-1.5 pl-5 text-sm text-ink-900">
-            {findings.map(({ sentence, note: rowNote, code, layer, action }) => {
-              // PARTS_REMOVED and CHANGED_OUTSIDE_LAYER: what happened, and both ways out (correct it, or confirm it in the accept step).
-              const explain = text(`version.checks.explain.${code}`);
+            {findings.map((finding) => {
+              const { sentence, note: rowNote, code, level, layer, action } = finding;
+              // PARTS_REMOVED and CHANGED_OUTSIDE_LAYER (FAIL): what happened, and both ways out (correct it, or confirm it in the
+              // accept step). Part 8 review: a PARTS_REMOVED FLAG (the frame measured from the scan) is not confirmed there, and a
+              // FAIL about the frame's bars alone keeps "confirm" without the "a part was taken away" explanation.
+              const explain = explainsItself(finding) ? text(`version.checks.explain.${code}`) : null;
               const correct = onCorrect && action === 'CORRECT' ? text('version.checks.correct') : null;
-              const confirm = explain && onConfirm ? text('version.checks.confirm') : null;
+              const confirm = onConfirm && level === 'FAIL' && CONFIRMABLE.includes(code) ? text('version.checks.confirm') : null;
               return (
                 <li key={`${sentence}|${rowNote ?? ''}|${action ?? ''}`} data-check-code={code}>
                   {sentence}
