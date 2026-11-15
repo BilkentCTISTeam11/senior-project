@@ -401,7 +401,7 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
       let cluster = clusters[index]
       guard cluster.n >= 2 else { continue }
       detections.append(RoomProxyDetection(id: c.id, clusterId: cluster.clusterId, key: c.key, anchor: cluster.surface.uppercased(), surfaceId: cluster.surfaceId, score: c.score, rect: c.rect,
-        position: cluster.position, radius: detectorClusterRadius(cluster.surface), faceArea: cluster.size.x * cluster.size.y, clusterN: cluster.n))
+        position: cluster.position, radius: detectorClusterRadius(cluster.surface), faceArea: cluster.size.x * cluster.size.y, clusterN: cluster.n, width: cluster.size.x))
     }
     let scene = RoomProxyScene(walls: snapshot.walls, floor: snapshot.floor, ceiling: snapshot.ceiling, edges: snapshot.edges, objects: objects)
     proxyStores.observe(RoomProxyFrame(t: t, camera: camera, raw: raw, detections: detections, scene: scene, fair: thermalState == "fair"))

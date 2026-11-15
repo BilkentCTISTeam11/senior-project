@@ -66,10 +66,10 @@ class RoomProxyBoxGuardTests(unittest.TestCase):
             self.assertNotIn('RoomDepthMap', '\n'.join(l for _, l in code_lines(body) if re.match(r'\s{2}(private\(set\) )?(private )?(var|let) ', l)))
         voxel = re.search(r'struct RoomProxyVoxel \{([^}]*)\}', self.math).group(1)
         self.assertEqual(set(re.findall(r':\s*(\w+)', voxel)), {'Int16', 'UInt16', 'UInt8'})
-        self.assertEqual(re.findall(r'(\w+)\s*:', voxel), ['x', 'y', 'z', 'hits', 'last', 'frames', 'pad'])
+        self.assertEqual(re.findall(r'(\w+)\s*:', voxel), ['x', 'y', 'z', 'hits', 'last', 'frames', 'seed'])
         for member in re.findall(r'^\s{2}(?:private\(set\) )?(?:private )?(?:var|let)\s+(\w+)', store, re.M):
             self.assertIn(member, {'clusterId', 'key', 'anchor', 'surfaceId', 'origin', 'ref', 'voxelSize', 'voxels', 'index', 'views', 'frames', 'lastFrame', 'attempts',
-                                   'capDrops', 'rangeSum', 'rangeN', 'faceArea', 'outsideSince', 'dirtySince', 'yaw', 'yawSource', 'yawPending', 'latched', 'lastFit', 'coarse', 'bytes'})
+                                   'capDrops', 'driftResets', 'highN', 'samplesN', 'rangeSum', 'rangeN', 'faceArea', 'outsideSince', 'dirtySince', 'yaw', 'yawSource', 'yawPending', 'latched', 'lastFit', 'coarse', 'bytes'})
         for member in re.findall(r'^\s{2}(?:private\(set\) )?(?:private )?(?:var|let)\s+(\w+)', container, re.M):
             self.assertIn(member, {'slots', 'lookup', 'stats', 'frameCounter', 'lastScene', 'lastTick', 'observeMs', 'fitMs', 'count', 'bytes'})
 
@@ -78,12 +78,15 @@ class RoomProxyBoxGuardTests(unittest.TestCase):
         keys = set(re.findall(r'row\["(\w+)"\]|"(\w+)":', row))
         names = {a or b for a, b in keys}
         self.assertTrue(names <= {'src', 'axes', 'frames', 'voxels', 'views', 'spreadDeg', 'yawSource', 'facing', 'flags', 'on', 'defaultFrom', 'baseAboveFloor', 'standoff', 'snap',
-                                  'box', 'fit', 'deltaVsRay', 'center', 'size', 'yaw'}, names)
+                                  'box', 'fit', 'deltaVsRay', 'center', 'size', 'yaw', 'raw', 'bottom', 'top', 'frontN', 'restN', 'azimuthDeg', 'smearM', 'highShare', 'rangeM', 'capDrops',
+                                  'coarse', 'driftResets', 'wallBacked', 'union'}, names)
         for name in ('observations', 'voxel', 'samples', 'points', 'pixels', 'image'):
             self.assertNotIn(f'"{name}"', row)
 
-    def test_shadow_is_off_by_default_and_not_wired_to_js(self):
-        self.assertRegex(self.math, r'static let shadowEnabled = false')
+    def test_shadow_is_build_scoped_on_in_debug_off_in_release_and_not_wired_to_js(self):
+        # The owner's dev client (DEBUG) is the scan-day build: on there, off in Release. No other value, no other condition.
+        self.assertRegex(self.math, r'#if DEBUG\s+static let shadowEnabled = true\s+#else\s+static let shadowEnabled = false\s+#endif')
+        self.assertEqual(len(re.findall(r'static let shadowEnabled = ', self.math)), 2)
         self.assertRegex(self.detector, r'proxyShadow: Bool = RoomProxy\.shadowEnabled')
         module = (IOS / 'CapabilitiesModule.swift').read_text(encoding='utf-8')
         self.assertNotIn('proxyShadow', module)
