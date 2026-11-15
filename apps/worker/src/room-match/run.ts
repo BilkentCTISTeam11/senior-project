@@ -50,6 +50,8 @@ export interface MatchDeps {
   queue?: RunQueue;
   /** ROOM_MATCH_SIZE_AUTO (owner decision 2026-11-15): entries that pass the size rule get tier AUTO. Off by default. */
   sizeAuto?: boolean;
+  /** ROOM_MATCH_SIZE_AUTO_AMBIGUOUS: with `sizeAuto`, the rank-2 margin is not required (see `MatchInput.sizeAutoAmbiguous`). */
+  sizeAutoAmbiguous?: boolean;
 }
 
 /** `/matcher/` gate refusal: the account is no longer one the matcher may work on (flag removed, consent withdrawn, account gone): the run ends SUPERSEDED, nothing is computed. */
@@ -116,7 +118,7 @@ export async function processMatchJob(job: RoomMatchJob, deps: MatchDeps): Promi
       limits: MATCH_LIMITS,
       ...(detection ? { detection } : {}),
       ...(auto ? { auto } : {}),
-      ...(deps.sizeAuto ? { sizeAuto: true } : {}),
+      ...(deps.sizeAuto ? { sizeAuto: true, ...(deps.sizeAutoAmbiguous ? { sizeAutoAmbiguous: true } : {}) } : {}),
     },
     deps.ctx,
   ).catch(async (e: unknown) => {

@@ -58,6 +58,11 @@ export interface MatchInput {
    * The plumbing passes it only for a run whose account passed the gate (ROOM_DETECTOR) at the start of the job. Absent: exactly the proposal of before.
    */
   sizeAuto?: boolean;
+  /**
+   * ROOM_MATCH_SIZE_AUTO_AMBIGUOUS (owner decision 2026-11-15, only with `sizeAuto`): the rank-2 margin is not required, the best candidate is placed anyway
+   * and marked `autoAmbiguous` when rivals of the same size exist. Candidates of equal score are then ordered by colour distance, size error, product id.
+   */
+  sizeAutoAmbiguous?: boolean;
   /** The capture's detection summary, read separately from the room (see `getDetectionSummary`). */
   detection?: DetectionInput;
   /** Crop metadata rows of the room (empty for a SIZE run). Bytes come from `ctx.crops`. */
@@ -213,9 +218,10 @@ export const runMatch: RunMatch = async (input, ctx) => {
     return appearanceSims({ siglip2: gal }, memberIds.flatMap((m) => (vecOf(m) ? [{ siglip2: vecOf(m)! }] : [])));
   };
 
+  const sizeAutoAmbiguous = input.sizeAuto === true && input.sizeAutoAmbiguous === true;
   const plan = await buildPlan(matchObjects, {
     products: catalogue.products, childrenOf: catalogue.childrenOf, productColours: catalogue.colours, objVecs, appearance,
-    rankBy: MATCH_PARAMS.rankBy, top: limits.maxCandidates, missingVector: 'size-only', yieldFn,
+    rankBy: MATCH_PARAMS.rankBy, top: limits.maxCandidates, missingVector: 'size-only', yieldFn, ...(sizeAutoAmbiguous ? { tieColour: true } : {}),
   });
 
   const captured = new Map(room.capturedObjects.map((c) => [c.id, c]));
@@ -223,6 +229,7 @@ export const runMatch: RunMatch = async (input, ctx) => {
     roomId: input.run.roomId, docHash: input.run.docHash, pass: input.run.pass, objects: matchObjects, captured, plan, conflicts, kitchen, demoted, templates: catalogue.proxyTemplates,
     ...(input.auto ? { auto: { thresholds: input.auto.thresholds, userId: input.run.userId, matcherVersion: input.run.matcherVersion } } : {}),
     ...(input.sizeAuto ? { sizeAuto: true } : {}),
+    ...(sizeAutoAmbiguous ? { sizeAutoAmbiguous: true } : {}),
   });
   // P2: doors and windows (finish suggestion, products within 5 cm, glass question). The room is only read.
   let openingStats = { openings: 0, openingsWithCandidates: 0, openingsFinish: 0, openingsSkipped: 0 };
@@ -264,7 +271,7 @@ export const runMatch: RunMatch = async (input, ctx) => {
     productsBoundsMismatch: catalogue.boundsMismatch, photoObjects: photo?.objectsWithVectors ?? 0, photoCrops: photo?.cropsEmbedded ?? 0, photoCropsFailed: photo?.cropsFailed ?? 0, conflicts: conflicts.length, r1Decided: conflicts.filter((c) => c.rule === 'R1' && c.decision === 'decided').length, demoted: demoted.length, productsWithColour: catalogue.colours.size,
   });
   const result: MatchResult = {
-    kind: 'proposal', proposal, counts, params: { ...MATCH_PARAMS, ...(input.auto ? { tAuto: input.auto.thresholds.tAuto, autoConfigId: input.auto.configId } : {}), ...(input.sizeAuto ? { sizeAuto: SIZE_AUTO_PARAMS } : {}), partialReasons }, catalogueVersion: catalogue.version, ...(partialReasons.length ? { partial: true } : {}),
+    kind: 'proposal', proposal, counts, params: { ...MATCH_PARAMS, ...(input.auto ? { tAuto: input.auto.thresholds.tAuto, autoConfigId: input.auto.configId } : {}), ...(input.sizeAuto ? { sizeAuto: { ...SIZE_AUTO_PARAMS, ...(sizeAutoAmbiguous ? { ambiguous: true } : {}) } } : {}), partialReasons }, catalogueVersion: catalogue.version, ...(partialReasons.length ? { partial: true } : {}),
   };
   return result;
 };

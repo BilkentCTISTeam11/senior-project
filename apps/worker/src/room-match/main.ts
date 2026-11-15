@@ -67,11 +67,11 @@ if (!config.ROOM_MATCH_ENABLED) {
   const worker = new Worker<RoomMatchJob>(
     ROOM_MATCH_QUEUE,
     (job) => // The per-job deadline sits inside the 2 min lock: an aborted run throws and is retried instead of holding the lock.
-    processMatchJob(job.data, { db: pool, runMatch, ctx: { crops, catalogue, embedder, signal: AbortSignal.timeout(RUN_DEADLINE_MS) }, log, queue, sizeAuto: config.ROOM_MATCH_SIZE_AUTO }),
+    processMatchJob(job.data, { db: pool, runMatch, ctx: { crops, catalogue, embedder, signal: AbortSignal.timeout(RUN_DEADLINE_MS) }, log, queue, sizeAuto: config.ROOM_MATCH_SIZE_AUTO, sizeAutoAmbiguous: config.ROOM_MATCH_SIZE_AUTO_AMBIGUOUS }),
     // A long CPU-bound pass must yield to the event loop (P1b), or the 2 min lock expires and BullMQ runs the job again.
     { connection, concurrency: 1, lockDuration: 120_000 },
   );
-  worker.on('ready', () => log.info({ queue: ROOM_MATCH_QUEUE, version: MATCHER_VERSION, crops: !!crops, embedder: !!embedder, sizeAuto: config.ROOM_MATCH_SIZE_AUTO }, 'matcher ready'));
+  worker.on('ready', () => log.info({ queue: ROOM_MATCH_QUEUE, version: MATCHER_VERSION, crops: !!crops, embedder: !!embedder, sizeAuto: config.ROOM_MATCH_SIZE_AUTO, sizeAutoAmbiguous: config.ROOM_MATCH_SIZE_AUTO && config.ROOM_MATCH_SIZE_AUTO_AMBIGUOUS }, 'matcher ready'));
   worker.on('error', () => log.error('matcher queue connection failure'));
   worker.on('completed', (job, outcome) => log.info({ jobId: job.id, outcome }, 'match job done'));
   worker.on('failed', (job, err) => {

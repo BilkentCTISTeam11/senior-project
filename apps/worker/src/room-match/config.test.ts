@@ -11,6 +11,11 @@ describe('matcher environment (M9-4 §3.1)', () => {
     expect(config.S3_PRIVATE_BUCKET).toBeUndefined();
     expect(loadMatcherConfig({ ...base, ROOM_MATCH_ENABLED: 'true' }).ROOM_MATCH_ENABLED).toBe(true);
   });
+  it('ROOM_MATCH_SIZE_AUTO_AMBIGUOUS is off by default and read like the other booleans', () => {
+    expect(loadMatcherConfig(base).ROOM_MATCH_SIZE_AUTO_AMBIGUOUS).toBe(false);
+    expect(loadMatcherConfig({ ...base, ROOM_MATCH_SIZE_AUTO_AMBIGUOUS: 'true' }).ROOM_MATCH_SIZE_AUTO_AMBIGUOUS).toBe(true);
+    expect(loadMatcherConfig({ ...base, ROOM_MATCH_SIZE_AUTO_AMBIGUOUS: '0' }).ROOM_MATCH_SIZE_AUTO_AMBIGUOUS).toBe(false);
+  });
   it('treats blank bucket settings as unset (compose passes empty strings)', () => {
     expect(loadMatcherConfig({ ...base, S3_PRIVATE_BUCKET: ' ', S3_MATCHER_ACCESS_KEY_ID: '', S3_ENDPOINT: '' }).S3_PRIVATE_BUCKET).toBeUndefined();
   });

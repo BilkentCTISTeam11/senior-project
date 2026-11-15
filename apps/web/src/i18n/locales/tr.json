@@ -5263,7 +5263,8 @@
         "AUTO_size": "Ölçüsü uyduğu için kendiliğinden yerleştirildi",
         "AUTO_photo": "Fotoğrafı ve ölçüsü uyduğu için kendiliğinden yerleştirildi",
         "KITCHEN_RUN": "Mutfak dolabı: taranan kutu olduğu gibi duruyor",
-        "AUTO_SIZE": "Ölçüye göre yerleştirildi"
+        "AUTO_SIZE": "Ölçüye göre yerleştirildi",
+        "AUTO_SIZE_ambiguous": "Ölçüye göre yerleştirildi · aynı ölçüde başka ürünler de var"
       },
       "failed": "Taranan eşyalar eşleştirilemedi. Kutular olduğu gibi duruyor.",
       "refresh": "Yenile",

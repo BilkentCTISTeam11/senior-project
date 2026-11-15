@@ -23,6 +23,12 @@ export const matcherEnvSchema = z.object({
    * runs already made keep the tiers they were made with (the run identity does not include this flag), so a new Save or a MATCHER_VERSION bump produces the new tiers.
    */
   ROOM_MATCH_SIZE_AUTO: bool.default(false),
+  /**
+   * Owner decision 2026-11-15 (after the first run on a real salon: rank 2 was always within the margin, so size-based AUTO placed nothing). With ROOM_MATCH_SIZE_AUTO
+   * on, the rank-2 margin is not required: the best candidate (equal scores: colour distance, size error, product id) is placed and the entry is marked
+   * `autoAmbiguous`. Meant until PHOTO similarity is calibrated. Off by default; without ROOM_MATCH_SIZE_AUTO it does nothing.
+   */
+  ROOM_MATCH_SIZE_AUTO_AMBIGUOUS: bool.default(false),
   /** The matcher's own database role (infra/matcher-db-role.sql): SELECT on rooms, crops and catalogue, INSERT/UPDATE on room_match_runs. */
   /** Required while the matcher is on (checked in `matcherEnvProblems`): an idle matcher needs no database. */
   DATABASE_URL: optional,

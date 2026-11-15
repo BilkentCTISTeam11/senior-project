@@ -64,6 +64,8 @@ export interface PlanDeps {
   runDims?: (memberIds: readonly string[]) => readonly Dims[] | undefined;
   /** Yield to the event loop between groups (a CPU-bound pass must not hold the 120 s queue lock). */
   yieldFn?: () => Promise<void>;
+  /** Order candidates of equal score by colour distance to the group's colour first (ROOM_MATCH_SIZE_AUTO_AMBIGUOUS). */
+  tieColour?: boolean;
   /** Products of one catalogue family, for the curtain inheritance. */
   familyProducts?: (familyId: string | null, productId: string) => readonly Product[];
 }
@@ -126,7 +128,7 @@ export async function buildPlan(objs: readonly MatchObject[], deps: PlanDeps): P
       category: cat, memberDims: dims, compat, wallType: members[0]!.wallType, hasMemberPhoto: members.some((m) => hasPhotoOf(m.id)),
       colourLab: meanLab(labs),
     };
-    const rankOpts = { rankBy, top: deps.top, missingVector: deps.missingVector, productColours: deps.productColours, material: deps.materialFor ? (pid: string) => deps.materialFor!(g.members, pid) : undefined };
+    const rankOpts = { rankBy, top: deps.top, missingVector: deps.missingVector, tieColour: deps.tieColour, productColours: deps.productColours, material: deps.materialFor ? (pid: string) => deps.materialFor!(g.members, pid) : undefined };
     const appSims = deps.appearance?.(g.members, cat) ?? {};
     let { top, stats } = rankGroup(ctx, deps.products, { ...rankOpts, appSims });
     const hasPhoto = stats.weights === 'photo';
