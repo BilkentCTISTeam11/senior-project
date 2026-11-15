@@ -1,6 +1,7 @@
 /** P3 merge readiness (E): the Python release guards over the native sources run with `pnpm test` (python3 -B, no bytecode). */
 import { spawnSync } from 'child_process';
 import path from 'path';
+import { perfBudget } from '../test-utils/perfBudget';
 
 const TESTS_DIR = path.resolve(__dirname, '../../modules/capabilities/tests');
 const GUARDS = ['MultiRoomProbeReleaseGuardTests.py', 'RoomProbeReleaseGuardTests.py', 'HomeCaptureReleaseGuardTests.py', 'DetectorReleaseGuardTests.py'];
@@ -20,12 +21,12 @@ describe('native release guards', () => {
   for (const file of GUARDS) {
     guard(`${file} passes`, () => {
       const result = spawnSync('python3', ['-B', path.join(TESTS_DIR, file)], {
-        cwd: TESTS_DIR, encoding: 'utf8', timeout: 120_000, env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' },
+        cwd: TESTS_DIR, encoding: 'utf8', timeout: perfBudget(120_000), env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' },
       });
       if (result.error || result.status !== 0) {
         throw new Error(`${file} failed (exit ${String(result.status)}${result.error ? `, ${result.error.message}` : ''})\n--- stdout ---\n${result.stdout}\n--- stderr ---\n${result.stderr}`);
       }
       expect(result.status).toBe(0);
-    }, 150_000);
+    }, perfBudget(150_000));
   }
 });
