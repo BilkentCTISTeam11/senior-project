@@ -64,7 +64,8 @@ export function MatchBanner() {
     case 'stillRunning': text = live = t('editor.match.stillRunning'); actions = retry; break;
     case 'running': text = live = t('editor.match.running'); break;
     case 'auto':
-      text = live = t('editor.match.autoApplied', { count: auto?.itemIds.length ?? 0 });
+      // The same number the entry chip and the sheet's header say ("N öneri sizi bekliyor"): what is still open, whatever was placed by itself.
+      text = live = `${t('editor.match.autoApplied', { count: auto?.itemIds.length ?? 0 })}${counts.open > 0 ? ` · ${t('editor.match.summary', { count: counts.open })}` : ''}`;
       // One "Geri al": it comes first, then "İncele".
       actions = (
         <>
