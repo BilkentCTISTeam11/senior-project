@@ -403,13 +403,17 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
     clusterMailbox.offer(boxes)
   }
   /// On `queue`: the live mark plan as boxes for the display (M9-6 S1). It is `detectorMarkPlan` exactly as the Done snapshot calls it, with the live walls and
-  /// openings, the host's manual marks and C4 off (every acting C4 branch is gated by it; the snapshot passes a disabled context), so the boxes are the clusters
+  /// openings, the host's manual marks and the snapshot's C4 context (none while C4 is disabled, where every acting branch is gated off), so the boxes are the clusters
   /// the snapshot would save at this moment. Runs after the lane block and at most once per `detectorLivePlanInterval(lastPlanMs:)`, which keeps it within about
   /// 4 % of the queue; the cached cluster medians (S0) make a plan cost 1.6 ms at 300 clusters and 22 ms at 1200 on a Mac.
   private func publishLiveBoxes(snapshot: PlacementRoom, liveRoom: CapturedRoom, scene: RoomVoteScene, t: Double) {
     if let last = lastLivePlanAt, t - last < detectorLivePlanInterval(lastPlanMs: lastPlanMs) { return }
     let start = CACurrentMediaTime()
-    let plan = detectorMarkPlan(clusters, manual: manualMailbox.peek(), liveWalls: snapshot.walls, liveOpenings: placementOpenings(liveRoom), keyLimits: keyLimits, c4: nil)
+    // The snapshot's own C4 context (frozen live room), so the boxes follow the saved marks if C4 is ever enabled; with C4 off (today) nothing acts, so none is built.
+    let openings = placementOpenings(liveRoom)
+    let c4Context = c4Enabled ? DetectorC4Context(enabled: true, floor: snapshot.floor, ceiling: snapshot.ceiling, walls: snapshot.walls, openings: openings,
+      objects: scene.objects, footprint: snapshot.edges) : nil
+    let plan = detectorMarkPlan(clusters, manual: manualMailbox.peek(), liveWalls: snapshot.walls, liveOpenings: openings, keyLimits: keyLimits, c4: c4Context)
     let output = detectorLiveBoxes(plan: plan, walls: snapshot.walls, room: snapshot, objects: scene.objects, ceilingHeight: ceilingHeight)
     liveBoxMailbox.offer(output)
     let ms = (CACurrentMediaTime() - start) * 1000
