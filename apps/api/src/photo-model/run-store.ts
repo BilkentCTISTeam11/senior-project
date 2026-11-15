@@ -373,6 +373,9 @@ export class PhotoModelRunStore {
    *  - WAITING_BUDGET, and its date has come.
    * WAITING_VENDOR, READY and ACCEPTED are never claimed: they wait for a person. A row that used its three claims of the
    * step is left to `failInterrupted`. FOR UPDATE SKIP LOCKED keeps two runners apart; the outer guard repeats the lease.
+   * The locking SELECT is a MATERIALIZED CTE, so it runs exactly once: as `id IN (SELECT … LIMIT 1 FOR UPDATE SKIP LOCKED)`
+   * the planner may run it once per outer row, and each run can lock another row that the statement then never updates —
+   * concurrent claims find every due row locked and take nothing (seen as one of six taken in the db-check).
    */
   async claim(): Promise<ClaimedRun | null> {
     const token = randomUUID();
@@ -382,9 +385,7 @@ export class PhotoModelRunStore {
       round_tasks: unknown; work: unknown; scan_measure: unknown; worker_tries: number; worker_done: boolean; worker_failure_code: string | null;
       deadline_passed: boolean | null; prompt_version: string; operation_id: string; purge_due_at: Date; created_at: Date;
     }[]>`
-      UPDATE photo_model_runs SET status = 'RUNNING', lease_until = now() + interval '480 seconds', lease_token = ${token}, attempts = attempts + 1,
-        next_attempt_at = NULL, resume_at = NULL
-      WHERE (lease_until IS NULL OR lease_until < now()) AND id IN (
+      WITH due AS MATERIALIZED (
         SELECT id FROM photo_model_runs
         WHERE attempts < 3 AND (
           (status = 'PENDING' AND (next_attempt_at IS NULL OR next_attempt_at <= now()))
@@ -394,7 +395,11 @@ export class PhotoModelRunStore {
         ORDER BY created_at, id
         LIMIT 1
         FOR UPDATE SKIP LOCKED)
-      RETURNING id, product_id, vendor_id, evidence_id, scan_asset_id, step, attempts, round_id, round_origin, round_layer, round_base_version_id,
+      UPDATE photo_model_runs r SET status = 'RUNNING', lease_until = now() + interval '480 seconds', lease_token = ${token}, attempts = attempts + 1,
+        next_attempt_at = NULL, resume_at = NULL
+      FROM due
+      WHERE r.id = due.id AND (r.lease_until IS NULL OR r.lease_until < now())
+      RETURNING r.id, product_id, vendor_id, evidence_id, scan_asset_id, step, attempts, round_id, round_origin, round_layer, round_base_version_id,
         round_tasks, work, scan_measure, worker_tries, (worker_result_at IS NOT NULL) AS worker_done, worker_failure_code,
         (worker_deadline_at <= now()) AS deadline_passed, prompt_version, operation_id, purge_due_at, created_at`;
     if (!row) return null;

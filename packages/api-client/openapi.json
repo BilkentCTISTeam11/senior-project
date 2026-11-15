@@ -10302,7 +10302,7 @@
       "PhotoModelResponse": {
         "properties": {
           "canStart": {
-            "description": "The product has no live run",
+            "description": "The product has no live run (false also while its accepted model is on its way, in review or approved and the run is ending)",
             "type": "boolean"
           },
           "limits": {

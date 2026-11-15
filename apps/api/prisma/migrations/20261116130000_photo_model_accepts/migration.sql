@@ -13,6 +13,9 @@
 --         ENQUEUED          the job was queued;
 --         ABANDONED         the accept was refused, its enqueue failed for good, or its copy was orphaned.
 --   files_deleted_at        the raw copy and the processed files of a non-VALIDATED asset were deleted (M4).
+--   enqueue_since, job_id   when the current wait for a confirmed process-asset job began (the accept's commit, or an
+--                           admin's retry of the asset) and that job's id; the sweep's re-send uses the id and its two
+--                           bounds count from the time (after f4e04259: a retry whose enqueue and put-back both failed).
 --   updated_at              the row's last change; also the moment its product or asset row was deleted (the trigger
 --                           below), from which the sweep's delete grace counts; and the sweep's claim of its files.
 -- Reviewed rollback: prisma/rollbacks/20261116130000_photo_model_accepts.sql.
@@ -34,6 +37,8 @@ CREATE TABLE "photo_model_accepts" (
     "state" TEXT NOT NULL DEFAULT 'COPYING',
     "enqueue_tries" INTEGER NOT NULL DEFAULT 0,
     "enqueue_after" TIMESTAMP(3),
+    "enqueue_since" TIMESTAMP(3),
+    "job_id" TEXT,
     "files_deleted_at" TIMESTAMP(3),
     "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -47,7 +52,9 @@ CREATE TABLE "photo_model_accepts" (
     CONSTRAINT "photo_model_accepts_asset_check" CHECK (("state" <> 'COPYING' OR ("asset_id" IS NULL AND "asset_ref" IS NULL))
         AND ("asset_id" IS NULL OR "asset_ref" = "asset_id")),
     CONSTRAINT "photo_model_accepts_acceptance_check" CHECK ("acceptance" IS NULL OR jsonb_typeof("acceptance") = 'object'),
-    CONSTRAINT "photo_model_accepts_enqueue_check" CHECK ("enqueue_tries" BETWEEN 0 AND 10)
+    CONSTRAINT "photo_model_accepts_enqueue_check" CHECK ("enqueue_tries" BETWEEN 0 AND 10),
+    -- A wait for a confirmed enqueue knows when it began and which job it waits for (the re-send uses that job id).
+    CONSTRAINT "photo_model_accepts_outbox_check" CHECK ("state" <> 'ENQUEUE_PENDING' OR ("enqueue_since" IS NOT NULL AND "job_id" IS NOT NULL))
 );
 
 CREATE UNIQUE INDEX "photo_model_accepts_asset_id_key" ON "photo_model_accepts"("asset_id");
@@ -86,8 +93,9 @@ CREATE TRIGGER "photo_model_accepts_detached" BEFORE UPDATE ON "photo_model_acce
 -- deliberate and harmless: part 10 (0f0d5682) was never deployed anywhere, so no production database holds an accepted
 -- photo model before this migration; it is expected to insert no row. (On a development database with older accepts, an
 -- asset still PENDING after it is not re-sent: fail it by hand and accept the version again.)
-INSERT INTO "photo_model_accepts" ("id", "product_id", "run_id", "version_id", "asset_id", "asset_ref", "raw_key", "accepted_by_id", "acceptance", "state", "created_at", "updated_at")
+INSERT INTO "photo_model_accepts" ("id", "product_id", "run_id", "version_id", "asset_id", "asset_ref", "raw_key", "accepted_by_id", "acceptance", "state",
+  "enqueue_since", "job_id", "created_at", "updated_at")
 SELECT gen_random_uuid()::text, a."product_id", v."run_id", v."id", a."id", a."id", a."raw_object_key", v."accepted_by_id", v."acceptance", 'ENQUEUED',
-       COALESCE(v."accepted_at", a."created_at"), now()
+       COALESCE(v."accepted_at", a."created_at"), 'asset-' || a."id", COALESCE(v."accepted_at", a."created_at"), now()
 FROM "photo_model_versions" v JOIN "assets_3d" a ON a."id" = v."asset_id"
 WHERE a."tier"::text = 'TIER3_PHOTO_MODEL' AND a."raw_object_key" ~ ('^products/' || a."product_id" || '/raw/[0-9a-z]+-[0-9a-f]{12}\.glb$');

@@ -58,7 +58,7 @@ import { ThreadedPhotoModelBuilder, type PhotoModelBuilder } from '../src/photo-
 import { AdminAssetsController } from '../src/admin/admin-assets.controller';
 import type { AuthUser } from '../src/auth/auth.types';
 import { acceptRequirements } from '../src/photo-model/accept-rules';
-import { PhotoModelAcceptStore } from '../src/photo-model/accept-store';
+import { ACCEPT_BOUNDS, PhotoModelAcceptStore } from '../src/photo-model/accept-store';
 import { CONSENT_GONE_REJECTION, ENQUEUE_ABANDONED_REASON, NOT_A_SYSTEM_REJECTION, PhotoModelAcceptSweep, SYSTEM_AUDIT_ACTOR } from '../src/photo-model/accept.sweep';
 import { AdminCostsController } from '../src/admin/admin-costs.controller';
 import { PhotoModelAcceptService } from '../src/photo-model/photo-model-accept.service';
@@ -1626,5 +1626,122 @@ describe('review of 82ad7418: the accept rows under failures and races, the admi
     await processed(asset!.id);
     const block = (await a.admin.detail(asset!.id, asAdmin)).photoModel!;
     expect(block.acceptedVersion.acceptedFails.map((entry) => [entry.code, entry.statement])).toEqual(stored.map((entry) => [entry.code, entry.statement]));
+  });
+});
+
+describe('after f4e04259: an admin retry the accept sweep can recover, and `canStart` while a model is under way', () => {
+  /** A FAILED photo model a version names, its run live: what an admin may retry. Its accept row is old (accepted long ago). */
+  async function failedModel() {
+    const f = await fixture();
+    const t = setup();
+    const a = acceptSetup(t);
+    const runId = await t.start(f);
+    const version = await toReady(t, runId);
+    await a.accepts.accept({ vendorId: f.vendorId, productId: f.productId, versionId: version.id, userId: f.userId, body: ticks(version) });
+    const [asset] = await q('SELECT id, raw_object_key FROM assets_3d WHERE product_id = $1', [f.productId]);
+    await q(`UPDATE assets_3d SET status = 'FAILED', rejection_reason = 'işlenemedi', updated_at = now() WHERE id = $1`, [asset!.id]);
+    await q(`UPDATE photo_model_accepts SET created_at = now() - interval '2 hours', enqueue_since = now() - interval '2 hours' WHERE asset_id = $1`, [asset!.id]);
+    // The queue's options are recorded too (the job id).
+    const sent: { job: Row; jobId: string }[] = [];
+    Object.assign(a.queue, { add: async (_name: string, job: Row, options: { jobId: string }) => { if (a.queue.refuse) throw new Error('queue down'); sent.push({ job, jobId: options.jobId }); } });
+    return { f, t, a, runId, asset: asset!, sent };
+  }
+
+  it('the queue refuses and the put-back to FAILED fails too: the model stays PENDING, its row waits for the RETRY\'s job, and the sweep sends that job (not failing it at once although the accept is old)', async () => {
+    const { a, asset, sent } = await failedModel();
+    let transactions = 0;
+    const broken = prismaWith({
+      $transaction: async (...args: unknown[]) => {
+        // The retry's own transaction commits; the put-back's fails.
+        if (transactions++ === 0) return (prisma.$transaction as (...inner: unknown[]) => Promise<unknown>)(...args);
+        throw new Error('db down');
+      },
+    });
+    a.queue.refuse = true;
+    const costs = new AdminCostsController(broken, {} as never, audit, a.queue as never, {} as never, config, a.review);
+    await expect(costs.retry(asset.id, asAdmin)).rejects.toThrow('db down');
+    expect((await one('SELECT status FROM assets_3d WHERE id = $1', [asset.id])).status).toBe('PENDING');
+    const row = await acceptRow(asset.id);
+    expect(row).toMatchObject({ state: 'ENQUEUE_PENDING', enqueue_tries: 0 });
+    expect(row.job_id).toMatch(new RegExp(`^asset-${asset.id}-retry-\\d+$`));
+    // Compared in SQL: the column is TIMESTAMP without a zone, which the driver would read in the machine's zone.
+    expect((await one(`SELECT enqueue_since > now() - interval '1 minute' AS fresh FROM photo_model_accepts WHERE asset_id = $1`, [asset.id])).fresh).toBe(true);
+
+    // Before the re-send is due, a pass neither sends nor fails it: the bound counts from the retry, not from the old accept.
+    a.queue.refuse = false;
+    await a.sweep.runOnce();
+    expect((await one('SELECT status FROM assets_3d WHERE id = $1', [asset.id])).status).toBe('PENDING');
+    // (Filtered by asset: the sweep works on the whole table, and rows of other cases may be due too.)
+    const ours = () => sent.filter((entry) => entry.job.assetId === asset.id);
+    expect(ours()).toEqual([]);
+    // Due: the retry's job is sent with the retry's id, and the row confirmed.
+    await q(`UPDATE photo_model_accepts SET enqueue_after = now() - interval '1 second' WHERE asset_id = $1`, [asset.id]);
+    await a.sweep.runOnce();
+    expect(ours()).toEqual([{ job: expect.objectContaining({ type: 'process-asset', assetId: asset.id }), jobId: row.job_id }]);
+    expect(await acceptRow(asset.id)).toMatchObject({ state: 'ENQUEUED' });
+  });
+
+  it('the queue stays down: after the re-sends the retried model is FAILED with the readable reason (nothing stays PENDING without a job)', async () => {
+    const { a, asset } = await failedModel();
+    let transactions = 0;
+    const broken = prismaWith({
+      $transaction: async (...args: unknown[]) => {
+        if (transactions++ === 0) return (prisma.$transaction as (...inner: unknown[]) => Promise<unknown>)(...args);
+        throw new Error('db down');
+      },
+    });
+    a.queue.refuse = true;
+    await expect(new AdminCostsController(broken, {} as never, audit, a.queue as never, {} as never, config, a.review).retry(asset.id, asAdmin)).rejects.toThrow('db down');
+    await q(`UPDATE photo_model_accepts SET enqueue_after = now() - interval '1 second', enqueue_tries = ${ACCEPT_BOUNDS.maxResends} WHERE asset_id = $1`, [asset.id]);
+    await a.sweep.runOnce();
+    expect(await one('SELECT status, rejection_reason FROM assets_3d WHERE id = $1', [asset.id])).toEqual({ status: 'FAILED', rejection_reason: ENQUEUE_ABANDONED_REASON });
+    expect(await acceptRow(asset.id)).toMatchObject({ state: 'ABANDONED' });
+  });
+
+  it('a retry whose job is queued confirms the row; one the worker has taken is confirmed by the sweep and never failed; a refused enqueue put back to FAILED ends the wait', async () => {
+    const { a, asset, sent } = await failedModel();
+    const costs = costsWith(a.review, a.queue);
+    expect(await costs.retry(asset.id, asAdmin)).toEqual({ id: asset.id, status: 'PENDING' });
+    const ours = sent.filter((entry) => entry.job.assetId === asset.id);
+    expect(ours).toHaveLength(1);
+    expect(ours[0]!.jobId).toMatch(new RegExp(`^asset-${asset.id}-retry-\\d+$`));
+    expect(await acceptRow(asset.id)).toMatchObject({ state: 'ENQUEUED', job_id: ours[0]!.jobId });
+
+    // The confirmation was lost; the worker took the job (CONVERTING) and the wait's bounds have passed: confirmed, not failed.
+    await q(`UPDATE photo_model_accepts SET state = 'ENQUEUE_PENDING', enqueue_after = now() - interval '1 second', enqueue_since = now() - interval '2 hours' WHERE asset_id = $1`, [asset.id]);
+    await q(`UPDATE assets_3d SET status = 'CONVERTING' WHERE id = $1`, [asset.id]);
+    await a.sweep.runOnce();
+    expect((await one('SELECT status FROM assets_3d WHERE id = $1', [asset.id])).status).toBe('CONVERTING');
+    expect(await acceptRow(asset.id)).toMatchObject({ state: 'ENQUEUED' });
+
+    // Failed again, retried with the queue down and the put-back working: FAILED again and the row's wait ended.
+    await q(`UPDATE assets_3d SET status = 'FAILED', updated_at = now() WHERE id = $1`, [asset.id]);
+    a.queue.refuse = true;
+    expect(await refusal(costs.retry(asset.id, asAdmin))).toMatchObject({ status: 503, code: 'QUEUE_UNAVAILABLE' });
+    expect((await one('SELECT status FROM assets_3d WHERE id = $1', [asset.id])).status).toBe('FAILED');
+    expect(await acceptRow(asset.id)).toMatchObject({ state: 'ABANDONED' });
+  });
+
+  it('`canStart` is false while the accepted model is on its way or in review, and the start refuses under the product lock (no second run)', async () => {
+    const f = await fixture();
+    const t = setup();
+    const a = acceptSetup(t);
+    const runId = await t.start(f);
+    const version = await toReady(t, runId);
+    await a.accepts.accept({ vendorId: f.vendorId, productId: f.productId, versionId: version.id, userId: f.userId, body: ticks(version) });
+    const [asset] = await q('SELECT id FROM assets_3d WHERE product_id = $1', [f.productId]);
+    for (const status of ['PENDING', 'ADMIN_REVIEW']) {
+      await q('UPDATE assets_3d SET status = $2 WHERE id = $1', [asset!.id, status]);
+      const view = await a.service.view(f.vendorId, f.productId);
+      expect(view.canStart, status).toBe(false);
+      expect(view.run, status).toMatchObject({ inReview: true, canCancel: false });
+      expect(await refusal(a.service.start({ vendorId: f.vendorId, productId: f.productId, userId: f.userId })), status).toMatchObject({ status: 409, code: 'PHOTO_MODEL_RUN_EXISTS' });
+      expect((await q('SELECT id FROM photo_model_runs WHERE product_id = $1', [f.productId])).map((row) => row.id), status).toEqual([runId]);
+    }
+    // Approved: the run ended in the approve's transaction; nothing of it stands in the way (the start then needs new photos).
+    await processed(asset!.id);
+    await a.admin.approve(asset!.id, asAdmin);
+    expect((await a.service.view(f.vendorId, f.productId)).canStart).toBe(true);
+    expect(await refusal(a.service.start({ vendorId: f.vendorId, productId: f.productId, userId: f.userId }))).toMatchObject({ status: 409, code: 'PHOTO_SET_REQUIRED' });
   });
 });

@@ -73,7 +73,7 @@ describe('OC-10a review: the accept sweep', () => {
   });
 
   it('M2: an unconfirmed job is sent again with its own job id and confirmed; a refused re-send is counted; stuck ones are failed with the reason', async () => {
-    const due = { assetId: 'a1', productId: 'p1', rawKey: 'products/p1/raw/x-0123456789ab.glb', tries: 0, width: 1, depth: 0.5, height: 0.8 };
+    const due = { assetId: 'a1', productId: 'p1', rawKey: 'products/p1/raw/x-0123456789ab.glb', jobId: 'asset-a1', tries: 0, width: 1, depth: 0.5, height: 0.8 };
     const f = sweepWith({ dueResends: vi.fn(async () => [due]), abandonStuck: vi.fn(async () => ['a9']) });
     expect(await f.sweep.runOnce()).toMatchObject({ resent: 1, abandoned: 1 });
     expect(f.queue.add).toHaveBeenCalledWith('process-asset', {
@@ -87,6 +87,13 @@ describe('OC-10a review: the accept sweep', () => {
     expect(await refused.sweep.runOnce()).toMatchObject({ resent: 0 });
     expect(refused.calls).toContain('noted:a1');
     expect(refused.calls).not.toContain('enqueued:a1');
+  });
+
+  it('after f4e04259: a wait started by an admin retry is re-sent with the RETRY\'s job id (the accept\'s id may still be held by the failed job)', async () => {
+    const due = { assetId: 'a1', productId: 'p1', rawKey: 'products/p1/raw/x-0123456789ab.glb', jobId: 'asset-a1-retry-1700000000000', tries: 1, width: 1, depth: 0.5, height: 0.8 };
+    const f = sweepWith({ dueResends: vi.fn(async () => [due]) });
+    expect(await f.sweep.runOnce()).toMatchObject({ resent: 1 });
+    expect(f.queue.add).toHaveBeenCalledWith('process-asset', expect.objectContaining({ assetId: 'a1' }), expect.objectContaining({ jobId: 'asset-a1-retry-1700000000000' }));
   });
 
   it('M4: an orphan copy is deleted and its row abandoned; an asset\'s raw copy and ITS processed files (and no other asset\'s) are deleted, then the row says so', async () => {

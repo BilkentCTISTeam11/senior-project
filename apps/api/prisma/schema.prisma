@@ -2986,6 +2986,10 @@ model PhotoModelAccept {
   state          String    @default("COPYING")
   enqueueTries   Int       @default(0) @map("enqueue_tries")
   enqueueAfter   DateTime? @map("enqueue_after")
+  /// When the current wait for a confirmed process-asset job began (the accept's commit, or an admin's retry); the outbox's bounds count from it.
+  enqueueSince   DateTime? @map("enqueue_since")
+  /// That job's id (`asset-<id>` for the accept, the retry's own id for a retry); the sweep re-sends with it.
+  jobId          String?   @map("job_id")
   filesDeletedAt DateTime? @map("files_deleted_at")
   createdAt      DateTime  @default(now()) @map("created_at")
   updatedAt      DateTime  @default(now()) @map("updated_at")

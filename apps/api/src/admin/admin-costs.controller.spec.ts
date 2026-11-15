@@ -81,12 +81,55 @@ describe('OC-10a review M1 (a): admin retry of a failed photo model', () => {
     return { ...f, controller };
   };
 
+  /** The photo-model hooks of the retry, each call recorded in `order` with the step it belongs to. */
+  const hooksWith = (order: string[], over: Record<string, unknown> = {}) => ({
+    assertRetryable: vi.fn(async () => { order.push('assertRetryable'); }),
+    requeueForRetry: vi.fn(async (_tx: unknown, _asset: unknown, jobId: string) => { order.push(`requeue:${jobId}`); }),
+    retryQueued: vi.fn(async () => { order.push('retryQueued'); }),
+    retryNotQueued: vi.fn(async () => { order.push('retryNotQueued'); }),
+    ...over,
+  });
+
   it('goes back to the queue only when the run\'s rules allow it, asked in the retry\'s transaction before the claim', async () => {
-    const assertRetryable = vi.fn(async () => undefined);
-    const f = withHooks({ assertRetryable });
+    const order: string[] = [];
+    const hooks = hooksWith(order);
+    const f = withHooks(hooks);
     expect(await f.controller.retry('model', admin)).toEqual({ id: 'model', status: 'PENDING' });
-    expect(assertRetryable).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ id: 'model', tier: 'TIER3_PHOTO_MODEL' }));
+    expect(hooks.assertRetryable).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ id: 'model', tier: 'TIER3_PHOTO_MODEL' }));
     expect(f.queue.add).toHaveBeenCalledWith('process-asset', expect.objectContaining({ assetId: 'model', sourceFormat: 'GLB' }), expect.anything());
+  });
+
+  it('after f4e04259: the accept row waits for the retry\'s OWN job id in the retry\'s transaction (after the claim), and is confirmed once the job is queued', async () => {
+    const order: string[] = [];
+    const hooks = hooksWith(order);
+    const f = withHooks(hooks);
+    f.updateMany.mockImplementation(async () => { order.push('claim'); return { count: 1 }; });
+    f.queue.add.mockImplementation(async () => { order.push('queue.add'); });
+    await f.controller.retry('model', admin);
+    const jobId = (f.queue.add.mock.calls[0] as unknown[])[2] as { jobId: string };
+    expect(jobId.jobId).toMatch(/^asset-model-retry-\d+$/);
+    expect(order).toEqual(['assertRetryable', 'claim', `requeue:${jobId.jobId}`, 'queue.add', 'retryQueued']);
+    expect(hooks.requeueForRetry).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ id: 'model', tier: 'TIER3_PHOTO_MODEL' }), jobId.jobId);
+  });
+
+  it('after f4e04259: the queue refuses: the asset goes back to FAILED and the row\'s wait ends in that transaction; when that put-back fails too, the row is left waiting for the sweep', async () => {
+    const order: string[] = [];
+    const hooks = hooksWith(order);
+    const f = withHooks(hooks);
+    f.queue.add.mockImplementation(async () => { throw new Error('redis down'); });
+    await expect(f.controller.retry('model', admin)).rejects.toMatchObject({ response: { code: 'QUEUE_UNAVAILABLE' } });
+    expect(hooks.retryNotQueued).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ id: 'model' }));
+    expect(hooks.retryQueued).not.toHaveBeenCalled();
+    // The put-back's transaction fails (its asset write throws): nothing ends the row's wait, so the sweep re-sends the job.
+    const order2: string[] = [];
+    const hooks2 = hooksWith(order2);
+    const g = withHooks(hooks2);
+    g.queue.add.mockImplementation(async () => { throw new Error('redis down'); });
+    let call = 0;
+    g.updateMany.mockImplementation(async () => { if (call++ === 0) return { count: 1 }; throw new Error('db down'); });
+    await expect(g.controller.retry('model', admin)).rejects.toThrow('db down');
+    expect(hooks2.requeueForRetry).toHaveBeenCalledTimes(1);
+    expect(hooks2.retryNotQueued).not.toHaveBeenCalled();
   });
 
   it('refused (409 ASSET_NOT_RETRYABLE, "accept the version again") when no version names it, its run or set ended, or another model of the run is on its way; and without the hooks', async () => {

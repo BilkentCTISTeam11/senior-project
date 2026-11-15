@@ -1078,6 +1078,22 @@ describe('OC-10a photo-model routes', () => {
       expect((await http().get(base)).body.run).toMatchObject({ status: 'ACCEPTED', reason: null, inReview: true, canCancel: false });
     });
 
+    it('after f4e04259: `canStart` is false while the run is live, also while its model is on its way, in review or approved-and-ending; true once it ended', async () => {
+      acceptable();
+      state.run = runRow({ status: 'ACCEPTED' });
+      for (const [status, inReview] of [['PENDING', true], ['ADMIN_REVIEW', true], ['VALIDATED', false], ['REJECTED', false]] as const) {
+        state.newestAccept = { assetId: 'asset-new', status };
+        state.inReview = inReview;
+        const body = (await http().get(base)).body;
+        expect(body.canStart, status).toBe(false);
+        // The cancel offer agrees with the route: only a turned-down model's run may be cancelled.
+        expect(body.run.canCancel, status).toBe(status === 'REJECTED');
+      }
+      state.inReview = false;
+      state.run = runRow({ status: 'EXPIRED', failureCode: 'MODEL_APPROVED', finishedAt: at });
+      expect((await http().get(base)).body).toMatchObject({ canStart: true, run: { status: 'EXPIRED', reason: 'MODEL_APPROVED' } });
+    });
+
     it('per account: the eleventh accept of one account in a minute is 429; refused before anything is read', async () => {
       acceptable();
       state.inReview = true;

@@ -203,7 +203,7 @@ export class CaptureEvidenceService {
     const consentVersion = await this.objectCaptureConsentVersion(tx, input.userId);
     // One live set per asset: the earlier one goes.
     await tx.$executeRaw`
-      UPDATE capture_evidence SET expires_at = LEAST(expires_at, now())
+      UPDATE capture_evidence SET expires_at = LEAST(expires_at, date_trunc('milliseconds', now()))
       WHERE asset_id = ${eligible.id} AND purged_at IS NULL AND expires_at > now()`;
     const [counted] = await tx.$queryRaw<{ live: number }[]>`
       SELECT count(*)::int AS live FROM capture_evidence
@@ -224,7 +224,7 @@ export class CaptureEvidenceService {
   private async expireAfterFailedWrite(id: string): Promise<void> {
     try {
       await this.prisma.$executeRaw`
-        UPDATE capture_evidence SET expires_at = LEAST(expires_at, now()), purge_lease_until = NULL WHERE id = ${id}`;
+        UPDATE capture_evidence SET expires_at = LEAST(expires_at, date_trunc('milliseconds', now())), purge_lease_until = NULL WHERE id = ${id}`;
     } catch {
       this.log.error('Capture evidence: a failed upload could not be expired; the sweep takes it when its upload lease lapses.');
     }
@@ -250,7 +250,7 @@ export class CaptureEvidenceService {
   ): Promise<number> {
     const root = asset.repairSourceAssetId ?? asset.id;
     const scans = await tx.$executeRaw`
-      UPDATE capture_evidence SET expires_at = LEAST(expires_at, now())
+      UPDATE capture_evidence SET expires_at = LEAST(expires_at, date_trunc('milliseconds', now()))
       WHERE asset_id = ${root} AND purged_at IS NULL AND expires_at > now()`;
     if (!isPhotoModelAssetTier(asset.tier) || !asset.productId) return scans;
     if (photoSetId === null) {
@@ -261,7 +261,7 @@ export class CaptureEvidenceService {
       return scans;
     }
     const photos = await tx.$executeRaw`
-      UPDATE capture_evidence SET expires_at = LEAST(expires_at, now())
+      UPDATE capture_evidence SET expires_at = LEAST(expires_at, date_trunc('milliseconds', now()))
       WHERE id = ${photoSetId} AND product_id = ${asset.productId} AND purpose = 'PRODUCT_PHOTOS' AND purged_at IS NULL AND expires_at > now()`;
     return scans + photos;
   }
@@ -269,7 +269,7 @@ export class CaptureEvidenceService {
   /** The vendor withdraws a set: it expires at once. Repeating it is fine; another vendor's set is 404. */
   async withdrawByVendor(vendorId: string, id: string): Promise<void> {
     const rows = await this.prisma.$queryRaw<{ id: string }[]>`
-      UPDATE capture_evidence SET expires_at = LEAST(expires_at, now())
+      UPDATE capture_evidence SET expires_at = LEAST(expires_at, date_trunc('milliseconds', now()))
       WHERE id = ${id} AND vendor_id = ${vendorId} RETURNING id`;
     if (rows.length === 0) throw notFound();
   }
@@ -278,7 +278,7 @@ export class CaptureEvidenceService {
   async expireByAdmin(id: string, adminId: string): Promise<void> {
     await this.prisma.$transaction(async (tx) => {
       const rows = await tx.$queryRaw<{ id: string; product_id: string | null; asset_id: string | null; frame_count: number }[]>`
-        UPDATE capture_evidence SET expires_at = LEAST(expires_at, now())
+        UPDATE capture_evidence SET expires_at = LEAST(expires_at, date_trunc('milliseconds', now()))
         WHERE id = ${id} RETURNING id, product_id, asset_id, frame_count`;
       const row = rows[0];
       if (!row) throw notFound();
@@ -296,7 +296,7 @@ export class CaptureEvidenceService {
    */
   async expireLiveSetsOfUser(tx: Pick<Prisma.TransactionClient, '$executeRaw'>, userId: string): Promise<number> {
     return tx.$executeRaw`
-      UPDATE capture_evidence SET expires_at = LEAST(expires_at, now())
+      UPDATE capture_evidence SET expires_at = LEAST(expires_at, date_trunc('milliseconds', now()))
       WHERE uploaded_by_id = ${userId} AND purged_at IS NULL AND expires_at > now()`;
   }
 

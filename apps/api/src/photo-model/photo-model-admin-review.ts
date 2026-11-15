@@ -7,7 +7,7 @@ import { isPhotoModelAssetTier } from '../capture-evidence/evidence-purpose';
 import { type PhotoModelObject, ReviewObjectError, StorageService } from '../storage/storage.service';
 import { adminPhotoModelOf, type AdminPhotoModelView } from './admin-projection';
 import { PhotoModelRoundStore } from './round-store';
-import { PhotoModelRunStore } from './run-store';
+import { PhotoModelRunStore, PhotoModelStoreError } from './run-store';
 import { isGlbKeyOf, parseRenders, type PhotoModelView } from './storage-keys';
 
 const notFound = () => new NotFoundException({ code: 'NOT_FOUND', message: 'Not found.' });
@@ -95,6 +95,35 @@ export class PhotoModelAdminReview {
     }
     const facts = await this.accepts.decisionFacts(asset.id, tx, false, required);
     if (!facts || !facts.linked || !facts.runLive || !facts.setLive || facts.otherOnItsWay || !facts.consentsHold) throw refuse();
+  }
+
+  /**
+   * After f4e04259 (coordinator), in the retry's transaction after the asset was set PENDING: the accept row waits for the
+   * retry's job (`requeueForRetry`), so a retry whose enqueue and put-back both fail is re-sent by the accept sweep and,
+   * after its bounds, failed. Other tiers: nothing. Without the store the retry is refused (it cannot be made recoverable).
+   */
+  async requeueForRetry(tx: Prisma.TransactionClient, asset: { id: string; tier: string }, jobId: string): Promise<void> {
+    if (!isPhotoModelAssetTier(asset.tier)) return;
+    const refuse = () => new ConflictException({ code: 'ASSET_NOT_RETRYABLE', message: 'This photo model can no longer be retried here; the vendor must accept the version again.' });
+    if (!this.accepts) throw refuse();
+    try {
+      await this.accepts.requeueForRetry(asset.id, jobId, tx);
+    } catch (error) {
+      if (error instanceof PhotoModelStoreError) throw refuse();
+      throw error;
+    }
+  }
+
+  /** The retry's job reached the queue: the accept row is confirmed (a failure here is left to the sweep, which confirms it). */
+  async retryQueued(asset: { id: string; tier: string }): Promise<void> {
+    if (!isPhotoModelAssetTier(asset.tier) || !this.accepts) return;
+    await this.accepts.markEnqueued(asset.id);
+  }
+
+  /** In the put-back transaction (the asset FAILED again): the accept row's wait ends. */
+  async retryNotQueued(tx: Prisma.TransactionClient, asset: { id: string; tier: string }): Promise<void> {
+    if (!isPhotoModelAssetTier(asset.tier) || !this.accepts) return;
+    await this.accepts.retryNotQueued(asset.id, tx);
   }
 
   /** The costs page's `retryable` for a photo-model asset: the same rule as `assertRetryable`, read without locks. */

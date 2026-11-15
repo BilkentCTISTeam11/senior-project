@@ -1159,3 +1159,19 @@ Migration `20261116130000_photo_model_accepts` and its rollback were edited in p
   statement is the server's own: `ACCEPTED_AS_IS` when every FAIL row of the code has the vendor action TEAM, else
   `PRODUCT_IS_LIKE_THIS`. The 409 `PHOTO_MODEL_ACCEPT_INCOMPLETE` adds `details.unconfirmedChecks: [{ code, team }]`; the
   admin block adds `acceptedVersion.acceptedFails: [{ code, by, statement, questionId }]`.
+
+### After f4e04259: two residuals closed (2026-11-15)
+
+Migration `20261116130000_photo_model_accepts` edited in place again (not deployed): columns `enqueue_since` and `job_id`,
+CHECK `photo_model_accepts_outbox_check` (an ENQUEUE_PENDING row has both), the backfill fills them.
+
+- **An admin retry is recoverable.** The retry's transaction (after the asset is set PENDING) makes the accept row wait
+  again: ENQUEUE_PENDING with the retry's own job id (`asset-<id>-retry-<ms>`), tries at zero, `enqueue_since` now. A
+  queued job confirms it; a refused enqueue whose put-back to FAILED succeeds ends the wait (ABANDONED) in the put-back's
+  transaction. When the put-back fails as well, the accept sweep re-sends the retry's job (not `asset-<id>`, which the failed
+  job may still hold in the queue, so a re-send with it would be dropped) and, after 3 re-sends or 30 minutes from the
+  retry, fails the asset with the readable reason. Both bounds now count from `enqueue_since` (the accept or the retry),
+  not from the accept's `created_at`. A model the worker has taken is no longer PENDING: the sweep only confirms its row.
+- **`canStart`** is "no live run of the product": false while the accepted model is on its way, in review or approved and
+  the run is ending (it was `!canCancel`, true in those states). The start itself refuses a second live run under the
+  product lock (`enrol`, partial unique index: 409 `PHOTO_MODEL_RUN_EXISTS`).

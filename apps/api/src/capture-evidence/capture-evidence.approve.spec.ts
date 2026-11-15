@@ -36,7 +36,7 @@ function fixture(target: Row, photoModels?: PhotoModelAdminReview, withdrawn: Re
       if (strings.join('?').includes('pg_advisory_xact_lock')) { order.push(`lock:${String(values[0])}`); return 1; }
       order.push('evidence:expire');
       statements.push(strings.join('?').replace(/\s+/g, ' ').trim());
-      expect(strings.join('?')).toMatch(/UPDATE capture_evidence SET expires_at = LEAST\(expires_at, now\(\)\)/);
+      expect(strings.join('?')).toMatch(/UPDATE capture_evidence SET expires_at = LEAST\(expires_at, date_trunc\('milliseconds', now\(\)\)\)/);
       expired.push(values); return 1;
     }),
     asset3D: {
@@ -98,7 +98,7 @@ describe('OC-05 approve and reject hooks', () => {
     await f.controller.approve('model', admin);
     expect(hooks.approvalFacts).toHaveBeenCalledWith(f.tx, 'model');
     expect(f.expired).toEqual([['model'], ['set-built-from', 'p']]);
-    expect(f.statements[1]).toBe("UPDATE capture_evidence SET expires_at = LEAST(expires_at, now()) WHERE id = ? AND product_id = ? AND purpose = 'PRODUCT_PHOTOS' AND purged_at IS NULL AND expires_at > now()");
+    expect(f.statements[1]).toBe("UPDATE capture_evidence SET expires_at = LEAST(expires_at, date_trunc('milliseconds', now())) WHERE id = ? AND product_id = ? AND purpose = 'PRODUCT_PHOTOS' AND purged_at IS NULL AND expires_at > now()");
     // The facts, the locks a withdrawal takes (sorted), the facts read AGAIN under them, then the expiry, then the run's end.
     expect(f.order.filter((step) => /^(facts|lock:consent|evidence|run)/.test(step))).toEqual([
       'facts:0', 'lock:consent:u-accepter', 'lock:consent:u-uploader', 'facts:1', 'evidence:expire', 'evidence:expire', 'run:end',

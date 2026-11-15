@@ -41,11 +41,14 @@ const rowOf = (row: AcceptDbRow): PhotoModelAcceptRow => ({
   acceptance: row.acceptance, state: row.state, filesDeletedAt: row.files_deleted_at, createdAt: row.created_at,
 });
 
+/** The process-asset job id of an accept's own enqueue (the upload's scheme, `enqueueAssetJob`). */
+export const acceptJobId = (assetId: string): string => `asset-${assetId}`;
+
 /** The bounds of the outbox and of the deletes, in seconds. Literal-free: passed to the SQL. */
 export const ACCEPT_BOUNDS = {
   /** A job is re-sent when it was not confirmed queued this long after the commit (a crash between commit and enqueue). */
   resendAfterSeconds: 120,
-  /** After this many re-sends (or this long after the accept) a PENDING asset is failed, so the vendor may accept again. */
+  /** After this many re-sends (or this long after the wait began: the accept, or an admin's retry) a PENDING asset is failed, so the vendor may accept again. */
   maxResends: 3,
   abandonAfterSeconds: 30 * 60,
   /** A COPYING row this old has no transaction left that could complete it: its copy is an orphan. */
@@ -97,12 +100,37 @@ export class PhotoModelAcceptStore {
     if (hasScoreKey(input.acceptance)) throw new PhotoModelStoreError('SCORE_KEY', 'the acceptance holds a "score" key (plan rule 21)');
     const done = await db.$executeRaw`
       UPDATE photo_model_accepts SET asset_id = ${input.assetId}, asset_ref = ${input.assetId}, acceptance = ${JSON.stringify(input.acceptance)}::jsonb, state = 'ENQUEUE_PENDING',
-        enqueue_after = now() + (${ACCEPT_BOUNDS.resendAfterSeconds}::int * interval '1 second'), updated_at = now()
+        enqueue_after = now() + (${ACCEPT_BOUNDS.resendAfterSeconds}::int * interval '1 second'), enqueue_since = now(), job_id = ${acceptJobId(input.assetId)}, updated_at = now()
       WHERE id = ${input.id} AND state = 'COPYING' AND asset_id IS NULL`;
     if (done !== 1) throw new PhotoModelStoreError('INPUT_INVALID', 'the accept row is not COPYING; the accept is rolled back');
   }
 
-  /** The job was queued (by the accept, or by the sweep). */
+  /**
+   * After f4e04259 (coordinator): an admin's retry of a FAILED photo model, in the retry's transaction, after the asset was
+   * set PENDING. The row waits again for a confirmed job (ENQUEUE_PENDING), with the RETRY's job id, the tries at zero and
+   * its bounds counted from now. So when the retry's enqueue fails and its put-back to FAILED fails too, the accept sweep
+   * re-sends that job (not `asset-<id>`, which a failed job may still hold in the queue for a week, so a re-send with it
+   * would be dropped as a duplicate) and, after its bounds, fails the asset. A model the worker has taken is no longer
+   * PENDING: the sweep then only confirms the row, never fails it. Throws (the retry rolls back) unless exactly one row
+   * moved: a row still COPYING or whose files were deleted is not a model that can be processed again.
+   */
+  async requeueForRetry(assetId: string, jobId: string, db: PhotoModelDb): Promise<void> {
+    const moved = await db.$executeRaw`
+      UPDATE photo_model_accepts SET state = 'ENQUEUE_PENDING', job_id = ${jobId}, enqueue_since = now(), enqueue_tries = 0,
+        enqueue_after = now() + (${ACCEPT_BOUNDS.resendAfterSeconds}::int * interval '1 second'), updated_at = now()
+      WHERE asset_id = ${assetId} AND state <> 'COPYING' AND files_deleted_at IS NULL`;
+    if (moved !== 1) throw new PhotoModelStoreError('INPUT_INVALID', 'the accept row of the retried asset cannot wait for a job');
+  }
+
+  /** After f4e04259: the retry's job was not queued and the asset was put back to FAILED in `db`'s transaction: the wait ends. */
+  async retryNotQueued(assetId: string, db: PhotoModelDb): Promise<void> {
+    await db.$executeRaw`
+      UPDATE photo_model_accepts p SET state = 'ABANDONED', enqueue_after = NULL, updated_at = now()
+      WHERE p.asset_id = ${assetId} AND p.state = 'ENQUEUE_PENDING'
+        AND EXISTS (SELECT 1 FROM assets_3d a WHERE a.id = p.asset_id AND a.status = 'FAILED')`;
+  }
+
+  /** The job was queued (by the accept, by a retry, or by the sweep). */
   async markEnqueued(assetId: string): Promise<void> {
     await this.prisma.$executeRaw`
       UPDATE photo_model_accepts SET state = 'ENQUEUED', enqueue_after = NULL, updated_at = now() WHERE asset_id = ${assetId} AND state = 'ENQUEUE_PENDING'`;
@@ -211,18 +239,22 @@ export class PhotoModelAcceptStore {
   // ------------------------------------------------------------------------------------------------------------- sweep
 
   /** M2: assets still PENDING whose job was not confirmed queued in time: to re-send, with what the job needs. */
-  async dueResends(limit: number): Promise<{ assetId: string; productId: string; rawKey: string; tries: number; width: number; depth: number; height: number }[]> {
+  async dueResends(limit: number): Promise<{ assetId: string; productId: string; rawKey: string; jobId: string; tries: number; width: number; depth: number; height: number }[]> {
     // An asset the worker has already taken is no longer PENDING: its row is confirmed here first.
     await this.prisma.$executeRaw`
       UPDATE photo_model_accepts p SET state = 'ENQUEUED', enqueue_after = NULL, updated_at = now()
       FROM assets_3d a WHERE a.id = p.asset_id AND p.state = 'ENQUEUE_PENDING' AND a.status <> 'PENDING'`;
-    const rows = await this.prisma.$queryRaw<{ asset_id: string; product_id: string; raw_key: string; enqueue_tries: number; width: number; depth: number; height: number }[]>`
-      SELECT p.asset_id, p.product_id, p.raw_key, p.enqueue_tries, pr.width, pr.depth, pr.height
+    // After f4e04259: the bound counts from the start of the current wait (`enqueue_since`: the accept, or an admin's retry),
+    // and the re-send uses that wait's job id.
+    const rows = await this.prisma.$queryRaw<{ asset_id: string; product_id: string; raw_key: string; job_id: string; enqueue_tries: number; width: number; depth: number; height: number }[]>`
+      SELECT p.asset_id, p.product_id, p.raw_key, p.job_id, p.enqueue_tries, pr.width, pr.depth, pr.height
       FROM photo_model_accepts p JOIN assets_3d a ON a.id = p.asset_id JOIN products pr ON pr.id = p.product_id
       WHERE p.state = 'ENQUEUE_PENDING' AND a.status = 'PENDING' AND p.enqueue_after <= now()
-        AND p.enqueue_tries < ${ACCEPT_BOUNDS.maxResends}::int AND p.created_at > now() - (${ACCEPT_BOUNDS.abandonAfterSeconds}::int * interval '1 second')
+        AND p.enqueue_tries < ${ACCEPT_BOUNDS.maxResends}::int AND p.enqueue_since > now() - (${ACCEPT_BOUNDS.abandonAfterSeconds}::int * interval '1 second')
       ORDER BY p.enqueue_after, p.id LIMIT ${limit}`;
-    return rows.map((row) => ({ assetId: row.asset_id, productId: row.product_id, rawKey: row.raw_key, tries: row.enqueue_tries, width: row.width, depth: row.depth, height: row.height }));
+    return rows.map((row) => ({
+      assetId: row.asset_id, productId: row.product_id, rawKey: row.raw_key, jobId: row.job_id, tries: row.enqueue_tries, width: row.width, depth: row.depth, height: row.height,
+    }));
   }
 
   /** A re-send was tried: counted, and the next one later (whether it reached the queue or not; the asset's status tells). */
@@ -242,7 +274,7 @@ export class PhotoModelAcceptStore {
       WITH stuck AS (
         SELECT p.id AS accept_id, p.asset_id FROM photo_model_accepts p JOIN assets_3d a ON a.id = p.asset_id
         WHERE p.state = 'ENQUEUE_PENDING' AND a.status = 'PENDING'
-          AND (p.enqueue_tries >= ${ACCEPT_BOUNDS.maxResends}::int OR p.created_at <= now() - (${ACCEPT_BOUNDS.abandonAfterSeconds}::int * interval '1 second'))
+          AND (p.enqueue_tries >= ${ACCEPT_BOUNDS.maxResends}::int OR p.enqueue_since <= now() - (${ACCEPT_BOUNDS.abandonAfterSeconds}::int * interval '1 second'))
         FOR UPDATE OF p SKIP LOCKED),
       failed AS (
         UPDATE assets_3d a SET status = 'FAILED', rejection_reason = ${reason}, updated_at = now()

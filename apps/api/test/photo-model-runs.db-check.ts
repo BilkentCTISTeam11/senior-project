@@ -442,7 +442,8 @@ describe('OC-10a part 2b: the claim', () => {
     expect(foreign, 'claimable runs this case did not make').toEqual([]);
     const claims = await Promise.all(Array.from({ length: 12 }, (_unused, index) => stores[index % 3]!.runs.claim()));
     const taken = claims.filter((claim): claim is ClaimedRun => claim !== null);
-    expect(taken.map((claim) => claim.id).sort()).toEqual([...enrolledIds].sort());
+    const after = await q(`SELECT id, status, attempts, (lease_until > now()) AS leased, next_attempt_at, resume_at, created_at FROM photo_model_runs WHERE id = ANY($1::text[]) ORDER BY created_at, id`, [enrolledIds]);
+    expect(taken.map((claim) => claim.id).sort(), `the six runs after the claims: ${JSON.stringify(after)}`).toEqual([...enrolledIds].sort());
     expect(new Set(taken.map((claim) => claim.leaseToken)).size).toBe(6);
     for (const claim of taken) {
       expect(await run(claim.id)).toMatchObject({ status: 'RUNNING', lease_token: claim.leaseToken, leased: true, attempts: 1 });

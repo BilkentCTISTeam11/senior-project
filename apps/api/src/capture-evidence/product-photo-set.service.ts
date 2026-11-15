@@ -329,7 +329,7 @@ export class ProductPhotoSetService {
     for (const set of current.filter((row) => row.complete)) await this.runs.mayReplace(tx, { productId: input.productId, evidenceId: set.id });
     // Uploads that never finished (dead, or another create in flight, which then answers 409 EVIDENCE_EXPIRED) end here.
     await tx.$executeRaw`
-      UPDATE capture_evidence SET expires_at = LEAST(expires_at, now())
+      UPDATE capture_evidence SET expires_at = LEAST(expires_at, date_trunc('milliseconds', now()))
       WHERE product_id = ${input.productId} AND purpose = 'PRODUCT_PHOTOS' AND purged_at IS NULL AND expires_at > now()
         AND jsonb_array_length(frames) <> frame_count`;
     const id = randomUUID();
@@ -364,7 +364,7 @@ export class ProductPhotoSetService {
     // One live set per product: every other one goes, below its full term (also one whose 30 days lapsed but which the sweep
     // has not purged yet: it still holds the unique index's place).
     await tx.$executeRaw`
-      UPDATE capture_evidence SET expires_at = LEAST(expires_at - interval '1 millisecond', now())
+      UPDATE capture_evidence SET expires_at = LEAST(expires_at - interval '1 millisecond', date_trunc('milliseconds', now()))
       WHERE product_id = ${input.productId} AND purpose = 'PRODUCT_PHOTOS' AND id <> ${id} AND purged_at IS NULL
         AND (expires_at > now() OR expires_at = created_at + interval '30 days')`;
     const stored = await tx.$queryRaw<{ id: string }[]>`
@@ -421,7 +421,7 @@ export class ProductPhotoSetService {
   private async expireAfterFailedWrite(id: string): Promise<void> {
     try {
       await this.prisma.$executeRaw`
-        UPDATE capture_evidence SET expires_at = LEAST(expires_at, now()), purge_lease_until = NULL WHERE id = ${id} AND jsonb_array_length(frames) <> frame_count`;
+        UPDATE capture_evidence SET expires_at = LEAST(expires_at, date_trunc('milliseconds', now())), purge_lease_until = NULL WHERE id = ${id} AND jsonb_array_length(frames) <> frame_count`;
     } catch {
       this.log.error('Product photo set: a failed upload could not be expired; the sweep takes it when its write lease lapses.');
     }

@@ -259,7 +259,8 @@ export class CaptureJudgeStore {
 
   /**
    * The claim, one statement: the oldest due PENDING row that is not leased (or whose lease lapsed) and has an attempt left gets
-   * the lease (300 seconds), the token and `attempts + 1` before anything is read or spent. SKIP LOCKED keeps two runners apart.
+   * the lease (300 seconds), the token and `attempts + 1` before anything is read or spent. SKIP LOCKED keeps two runners apart;
+   * the locking SELECT is a MATERIALIZED CTE so that it runs exactly once (see `PhotoModelRunStore.claim`).
    * Whether the row's 20 minutes of waiting for a repair child are over is computed here, on the database's clock (m9).
    */
   async claim(): Promise<ClaimedJudgement | null> {
@@ -268,15 +269,17 @@ export class CaptureJudgeStore {
       id: string; asset_id: string; root_asset_id: string; evidence_id: string | null; trigger: 'AUTO' | 'ADMIN'; attempts: number; created_at: Date;
       child_wait_over: boolean;
     }[]>`
-      UPDATE capture_judgements SET lease_until = now() + interval '300 seconds', lease_token = ${token}, attempts = attempts + 1
-      WHERE status = 'PENDING' AND id IN (
+      WITH due AS MATERIALIZED (
         SELECT id FROM capture_judgements
         WHERE status = 'PENDING' AND attempts < 2 AND (next_attempt_at IS NULL OR next_attempt_at <= now())
           AND (lease_until IS NULL OR lease_until < now())
         ORDER BY created_at, id
         LIMIT 1
         FOR UPDATE SKIP LOCKED)
-      RETURNING id, asset_id, root_asset_id, evidence_id, "trigger"::text AS trigger, attempts, created_at,
+      UPDATE capture_judgements j SET lease_until = now() + interval '300 seconds', lease_token = ${token}, attempts = attempts + 1
+      FROM due
+      WHERE j.id = due.id AND j.status = 'PENDING'
+      RETURNING j.id, asset_id, root_asset_id, evidence_id, "trigger"::text AS trigger, attempts, created_at,
         (created_at <= now() - interval '20 minutes') AS child_wait_over`;
     return row
       ? {

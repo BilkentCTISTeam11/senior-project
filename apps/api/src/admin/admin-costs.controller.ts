@@ -180,6 +180,8 @@ export class AdminCostsController {
     // clone or mis-parse the source's upload into the child and relabel it as repaired. The worker's own reconciliation owns its retries.
     if (asset.repairSourceAssetId) throw claimLost(true, { code: 'ASSET_NOT_RETRYABLE', message: 'A repaired version cannot be retried here; the uploaded scan stays reviewable on its own.' });
     if (!generated && !asset.rawObjectKey) throw claimLost(true, { code: 'ASSET_NOT_RETRYABLE', message: 'The source file of this job is gone; ask for a new upload.' });
+    // A new job id: the failed job may still be kept by the queue for a week.
+    const jobId = `asset-${id}-retry-${Date.now()}`;
     await this.prisma.$transaction(async (tx) => {
       // OC-10a review M1 (a): a photo model goes back to the queue only while a version names it, its run and set are live and
       // nothing else of the run is on its way or in review, asked under the run's lock (409 ASSET_NOT_RETRYABLE otherwise).
@@ -193,6 +195,9 @@ export class AdminCostsController {
         const exists = await tx.asset3D.count({ where: { id, productId: asset.productId, product: { kind: 'OBJECT' } } });
         throw claimLost(exists > 0, { code: 'ASSET_NOT_FAILED', message: 'This job is no longer failed.' }, '3D job not found.');
       }
+      // After f4e04259: a photo model's accept row waits for THIS job in the same transaction, so the accept sweep re-sends it
+      // (and fails the asset after its bounds) when the enqueue below and its put-back both fail.
+      await this.photoModels?.requeueForRetry(tx, asset, jobId);
       await this.audit.record({ actorId: admin.id, action: 'asset.retry', targetType: 'asset', targetId: id, targetLabel: product.name, metadata: { version: asset.version, tier: asset.tier } }, tx);
     });
     const declared = { width: product.width, depth: product.depth, height: product.height };
@@ -201,17 +206,20 @@ export class AdminCostsController {
       ? { type: 'generate-parametric', assetId: id, productId: product.id, declared, anchorType: geometry.anchorType, photoUrl: product.images[0]?.url }
       : { type: 'process-asset', assetId: id, productId: product.id, rawObjectKey: asset.rawObjectKey!, sourceFormat: asset.sourceFormat as Exclude<AssetSourceFormat, 'GENERATED'>, declared };
     try {
-      // A new job id: the failed job may still be kept by the queue for a week.
-      await this.queue.add(job.type, job, { ...ASSET_JOB_OPTIONS, jobId: `asset-${id}-retry-${Date.now()}` });
+      await this.queue.add(job.type, job, { ...ASSET_JOB_OPTIONS, jobId });
     } catch {
       // The claim committed but no job exists: put the asset back to FAILED (with its old reason) so it stays visible
-      // in the failed list and can be retried again, and record that this retry did not reach the queue.
+      // in the failed list and can be retried again, and record that this retry did not reach the queue. (A photo model's
+      // accept row ends its wait in the same transaction; if this transaction fails, the accept sweep re-sends the job.)
       await this.prisma.$transaction(async (tx) => {
         await tx.asset3D.updateMany({ where: { id, productId: asset.productId, product: { kind: 'OBJECT' }, status: AssetStatus.PENDING }, data: { status: AssetStatus.FAILED, rejectionReason: asset.rejectionReason } });
+        await this.photoModels?.retryNotQueued(tx, asset);
         await this.audit.record({ actorId: admin.id, action: 'asset.retry_failed', targetType: 'asset', targetId: id, targetLabel: product.name, metadata: { version: asset.version } }, tx);
       });
       throw new ServiceUnavailableException({ code: 'QUEUE_UNAVAILABLE', message: 'The 3D queue is unavailable; the job is still failed. Try again later.' });
     }
+    // A failed confirmation is left to the accept sweep (it confirms a row whose asset the worker took, or re-sends the same job id).
+    await this.photoModels?.retryQueued(asset).catch(() => undefined);
     return { id, status: AssetStatus.PENDING };
   }
 }

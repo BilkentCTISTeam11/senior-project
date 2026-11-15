@@ -132,7 +132,8 @@ export class PhotoModelAcceptSweep implements OnApplicationBootstrap, OnModuleDe
       if (this.stopped) return result;
       const job = processAssetJob({ id: due.assetId, productId: due.productId, rawObjectKey: due.rawKey, sourceFormat: 'GLB' }, due);
       try {
-        await this.queue.add(job.type, job, { ...ASSET_JOB_OPTIONS, jobId: `asset-${due.assetId}` });
+        // The wait's own job id (the accept's `asset-<id>`, or an admin retry's): a job that did reach the queue is not doubled.
+        await this.queue.add(job.type, job, { ...ASSET_JOB_OPTIONS, jobId: due.jobId });
         await this.accepts.markEnqueued(due.assetId);
         result.resent++;
       } catch {

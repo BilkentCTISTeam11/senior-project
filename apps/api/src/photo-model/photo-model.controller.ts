@@ -175,7 +175,7 @@ class PhotoModelLimitsResponse implements VendorLimitsView {
 export class PhotoModelResponse implements VendorPhotoModelView {
   @ApiProperty({ type: PhotoModelRunResponse, nullable: true, description: 'The product\'s live run, else its latest ended one, else null' }) run!: VendorRunView | null;
   @ApiProperty({ type: 'integer', description: 'Correction rounds the product may still start, over all of its runs' }) roundsLeft!: number;
-  @ApiProperty({ description: 'The product has no live run' }) canStart!: boolean;
+  @ApiProperty({ description: 'The product has no live run (false also while its accepted model is on its way, in review or approved and the run is ending)' }) canStart!: boolean;
   @ApiProperty({ type: PhotoModelLimitsResponse, description: 'Part 9: the product\'s caps in words, and what the vendor can do' }) limits!: VendorLimitsView;
 }
 

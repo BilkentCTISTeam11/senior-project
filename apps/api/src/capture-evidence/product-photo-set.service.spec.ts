@@ -105,18 +105,18 @@ function fakeDb() {
   async function executeRaw(strings: TemplateStringsArray, ...v: unknown[]): Promise<number> {
     const sql = sqlOf(strings);
     if (sql.startsWith('SELECT pg_advisory_xact_lock(hashtextextended(?, 0))')) { events.push('lock:consent'); return 1; }
-    if (sql.startsWith('UPDATE capture_evidence SET expires_at = LEAST(expires_at, now()) WHERE product_id = ?') && sql.endsWith('AND jsonb_array_length(frames) <> frame_count')) {
+    if (sql.startsWith("UPDATE capture_evidence SET expires_at = LEAST(expires_at, date_trunc('milliseconds', now())) WHERE product_id = ?") && sql.endsWith('AND jsonb_array_length(frames) <> frame_count')) {
       events.push('db:end-unfinished');
       const rows = evidence.filter(e => e.product_id === v[0] && e.purpose === 'PRODUCT_PHOTOS' && e.purged_at === null && e.expires_at > clock && !complete(e));
       rows.forEach(e => { e.expires_at = Math.min(e.expires_at, clock); }); return rows.length;
     }
-    if (sql.includes("LEAST(expires_at - interval '1 millisecond', now()) WHERE product_id = ? AND purpose = 'PRODUCT_PHOTOS' AND id <> ?")) {
+    if (sql.includes("LEAST(expires_at - interval '1 millisecond', date_trunc('milliseconds', now())) WHERE product_id = ? AND purpose = 'PRODUCT_PHOTOS' AND id <> ?")) {
       events.push('db:end-others');
       const rows = evidence.filter(e => e.product_id === v[0] && e.purpose === 'PRODUCT_PHOTOS' && e.id !== v[1] && e.purged_at === null && (e.expires_at > clock || fullTerm(e)));
       rows.forEach(e => { e.expires_at = Math.min(e.expires_at - 1, clock); }); return rows.length;
     }
     if (sql.includes("SET purge_lease_until = now() + interval '600 seconds' WHERE id = ?")) { events.push('db:lease'); evidence.find(e => e.id === v[0])!.purge_lease_until = clock + 600_000; return 1; }
-    if (sql.includes('LEAST(expires_at, now()), purge_lease_until = NULL WHERE id = ? AND jsonb_array_length(frames) <> frame_count')) {
+    if (sql.includes("LEAST(expires_at, date_trunc('milliseconds', now())), purge_lease_until = NULL WHERE id = ? AND jsonb_array_length(frames) <> frame_count")) {
       events.push('db:expire-failed'); const row = evidence.find(e => e.id === v[0] && !complete(e)); if (!row) return 0;
       row.expires_at = Math.min(row.expires_at, clock); row.purge_lease_until = null; return 1;
     }

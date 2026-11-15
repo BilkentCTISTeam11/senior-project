@@ -17,7 +17,7 @@ import { onlyKeys, parseAnswer, parseCorrectionRound, QUESTIONS_PER_VERSION_MAX,
 import { PhotoModelAcceptStore } from './accept-store';
 import { PhotoModelPause } from './photo-model.pause';
 import { PhotoModelRoundStore, type QueueRoundOutcome } from './round-store';
-import { isWorkingStatus, mayStartRound, PHOTO_MODEL_ROUND_RESERVE_MICRO_USD, roundsLeft, type PhotoModelCaps } from './run-state';
+import { isLiveStatus, isWorkingStatus, mayStartRound, PHOTO_MODEL_ROUND_RESERVE_MICRO_USD, roundsLeft, type PhotoModelCaps } from './run-state';
 import { PhotoModelRunStore, type EnrolRunOutcome, type PhotoModelVersionRow } from './run-store';
 import { photoModelGate, PHOTO_MODEL_PROMPT_VERSION, type PhotoModelGate } from './runner-rules';
 import { isGlbKeyOf, parseRenders, type PhotoModelView } from './storage-keys';
@@ -321,7 +321,10 @@ export class PhotoModelService {
     // Review of 82ad7418 (P1, P2): the caps' `canCorrect` knows what the run's projection knows: a model in review, or an
     // approved one (the approve ends the run in its transaction; this covers a run still live in the database).
     const limits = vendorLimitsOf({ roundsLeft: left, start, spendUsedUp, run, versions, inReview, approved: accepted?.status === 'VALIDATED' });
-    return { run: view, roundsLeft: left, canStart: !view.canCancel, limits };
+    // Coordinator's item after f4e04259: "no live run", as the field says. It was `!canCancel`, which read true while a
+    // model was on its way, in review or approved-and-ending (the run is live then, only its cancel is refused). The start
+    // itself refuses a second live run under the product lock (`enrol`: the partial unique index, 409 PHOTO_MODEL_RUN_EXISTS).
+    return { run: view, roundsLeft: left, canStart: !isLiveStatus(run.status), limits };
   }
 
   // ------------------------------------------------------------------------------------------- part 9: later rounds

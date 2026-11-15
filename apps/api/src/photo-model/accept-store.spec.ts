@@ -28,7 +28,7 @@ describe('OC-10a review: PhotoModelAcceptStore', () => {
     expect(f.calls[0]!.text).toContain("'COPYING'");
     await f.store.complete({ id: 'a', assetId: 'asset-1', acceptance: { schemaVersion: 1 } }, f.tx);
     expect(f.calls[1]!.text).toContain("state = 'ENQUEUE_PENDING'");
-    expect(f.calls[1]!.text).toContain("WHERE id = $5 AND state = 'COPYING' AND asset_id IS NULL");
+    expect(f.calls[1]!.text).toContain("WHERE id = $6 AND state = 'COPYING' AND asset_id IS NULL");
     expect(f.calls[1]!.text).toContain('asset_id = $1, asset_ref = $2');
     const stale = fake((call) => (call.text.startsWith('UPDATE photo_model_accepts SET asset_id') ? 0 : undefined));
     await expect(stale.store.complete({ id: 'a', assetId: 'x', acceptance: {} }, stale.tx)).rejects.toThrow(PhotoModelStoreError);
@@ -116,6 +116,28 @@ describe('OC-10a review: PhotoModelAcceptStore', () => {
     expect(f.calls[2]!.text).toContain("UPDATE assets_3d a SET status = 'FAILED'");
     expect(f.calls[2]!.text).toContain("a.status = 'PENDING' RETURNING");
     expect(f.calls[2]!.text).toContain("SET state = 'ABANDONED'");
+    // After f4e04259: both bounds count from the start of the current wait, not from the accept; the re-send uses its job id.
+    expect(f.calls[1]!.text).toContain("p.enqueue_since > now() - ($");
+    expect(f.calls[1]!.text).toContain('p.job_id');
+    expect(f.calls[2]!.text).toContain("p.enqueue_since <= now() - ($");
+    expect(`${f.calls[1]!.text} ${f.calls[2]!.text}`).not.toContain('created_at');
+  });
+
+  it('after f4e04259: complete records the accept\'s job id and the wait\'s start; an admin retry makes the row wait for the retry\'s job; a failed put-back is not needed for that', async () => {
+    const f = fake();
+    await f.store.complete({ id: 'a', assetId: 'asset-1', acceptance: {} }, f.tx);
+    expect(f.calls[0]!.text).toContain('enqueue_since = now(), job_id = $');
+    expect(f.calls[0]!.values).toContain('asset-asset-1');
+    await f.store.requeueForRetry('asset-1', 'asset-asset-1-retry-5', f.tx);
+    const requeue = f.calls[1]!;
+    expect(requeue.text).toContain("SET state = 'ENQUEUE_PENDING', job_id = $1, enqueue_since = now(), enqueue_tries = 0");
+    expect(requeue.text).toContain("WHERE asset_id = $3 AND state <> 'COPYING' AND files_deleted_at IS NULL");
+    expect(requeue.values).toEqual(['asset-asset-1-retry-5', ACCEPT_BOUNDS.resendAfterSeconds, 'asset-1']);
+    const none = fake((call) => (call.text.startsWith('UPDATE photo_model_accepts SET state = \'ENQUEUE_PENDING\'') ? 0 : undefined));
+    await expect(none.store.requeueForRetry('asset-1', 'j', none.tx)).rejects.toThrow(PhotoModelStoreError);
+    await f.store.retryNotQueued('asset-1', f.tx);
+    expect(f.calls[2]!.text).toContain("SET state = 'ABANDONED'");
+    expect(f.calls[2]!.text).toContain("p.state = 'ENQUEUE_PENDING' AND EXISTS (SELECT 1 FROM assets_3d a WHERE a.id = p.asset_id AND a.status = 'FAILED')");
   });
 
   it('M4 filesToDelete: refused accepts, REJECTED assets, FAILED assets only once unlinked or their run is not live; never VALIDATED or on its way; after the grace', async () => {

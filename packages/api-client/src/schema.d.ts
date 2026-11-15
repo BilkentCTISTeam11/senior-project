@@ -8441,7 +8441,7 @@ export interface components {
             view: "front" | "front_left" | "front_right" | "left" | "top_front" | "back_left";
         };
         PhotoModelResponse: {
-            /** @description The product has no live run */
+            /** @description The product has no live run (false also while its accepted model is on its way, in review or approved and the run is ending) */
             canStart: boolean;
             /** @description Part 9: the product's caps in words, and what the vendor can do */
             limits: components["schemas"]["PhotoModelLimitsResponse"];
