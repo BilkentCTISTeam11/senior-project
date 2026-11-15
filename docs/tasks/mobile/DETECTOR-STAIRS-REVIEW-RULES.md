@@ -35,3 +35,10 @@ class-specific ignore regions for doubts, frames viewed only in the review tool.
 
 ## Open edge cases to settle on the first 20 real frames
 - Stair void with only a guard and no visible stair; mezzanine guards; stair under balcony; stairs seen through glass; shop escalators (not stairs).
+
+## Owner answers (2026-11-15, questionnaire M55/M52)
+- Box partial views: a stair seen only from below, only its side, or cut by the frame edge is still `stairs`; balusters seen alone are
+  `balustrade`; a visible top rail is `handrail`. The stair reads as a whole even when the front is not visible.
+- A spiral stair has a post-and-bar guard on both sides (inner and outer): both are `balustrade`.
+- A stair seen only as a mirror reflection: no box (M52 f41, f43).
+- Applied: M55 +12 boxes, M52 +7 boxes from the flagged regions; both stores re-certified (all frames had been viewed).
