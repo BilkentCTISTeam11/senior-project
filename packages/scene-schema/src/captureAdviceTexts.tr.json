@@ -47,5 +47,13 @@
     "SIDE": "Yan",
     "BACK": "Arka",
     "CLOSEUP": "Yakın çekim"
+  },
+  "slotHint": {
+    "FRONT": "Ürünün ön yüzünü tam karşıdan, tamamı görünecek şekilde çekin.",
+    "DIAGONAL_LEFT": "Ürünü sol ön köşesinden, önü ve sol yanı birlikte görünecek şekilde çekin.",
+    "DIAGONAL_RIGHT": "Ürünü sağ ön köşesinden, önü ve sağ yanı birlikte görünecek şekilde çekin.",
+    "SIDE": "Ürünün bir yanını tam karşıdan, tamamı görünecek şekilde çekin.",
+    "BACK": "Ürünün arka yüzünü tam karşıdan çekin.",
+    "CLOSEUP": "Dokuyu, deseni ve kulp gibi küçük parçaları yakından çekin."
   }
 }

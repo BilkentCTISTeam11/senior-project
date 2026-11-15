@@ -22,6 +22,7 @@ import {
 } from '../../vendor/products.api';
 
 import { AiAdviceCard } from './model/AiAdviceCard';
+import { PhotoModelLink } from './photoModel/PhotoModelLink';
 import { RepairRendersSection } from './model/RepairRendersSection';
 
 const ModelCanvas = lazy(() => import('../../components/catalog/ModelCanvas'));
@@ -173,6 +174,8 @@ export function VendorModelPage() {
             {t('vendorModel.scanWithPhone')}
           </Button>
         )}
+        {/* OC-10a part 11: the model from photos, only where the server opens it for this vendor. */}
+        {(product.data.kind ?? 'OBJECT') === 'OBJECT' && <PhotoModelLink productId={product.data.id} className="min-h-9" />}
         <Link
           to="/vendor/3d-support"
           className="inline-flex h-9 items-center rounded-[9px] border border-ink-200 bg-white px-4 text-[13px] font-semibold hover:bg-ink-100"

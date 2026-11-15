@@ -18,6 +18,8 @@ vi.mock('../../vendor/products.api', () => ({
   useMakeAssetCurrent: () => ({ mutate: vi.fn(), isPending: false, isError: false, error: null }),
 }));
 vi.mock('../../vendor/model.api', () => ({ useSetAssetRecess: () => ({ mutate: vi.fn(), isPending: false, isError: false, error: null, isSuccess: false }) }));
+// OC-10a part 11: the link asks the API whether the photo model is open; it has its own tests.
+vi.mock('./photoModel/PhotoModelLink', () => ({ PhotoModelLink: () => null }));
 vi.mock('react-router', async (original) => ({ ...(await original<typeof ReactRouter>()), useParams: () => ({ id }) }));
 vi.mock('react-i18next', async (original) => ({
   ...(await original<typeof ReactI18next>()),

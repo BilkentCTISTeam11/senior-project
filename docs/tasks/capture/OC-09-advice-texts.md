@@ -125,6 +125,19 @@ product "cannot be scanned": the scan button stays and the proposal is "not reco
 | `slot.BACK` | Arka | Back |
 | `slot.CLOSEUP` | Yakın çekim | Close-up |
 
+## What to shoot for each photo slot (OC-10a part 11)
+
+One sentence under each slot of the vendor's "model from photos" page.
+
+| Key | tr | en |
+| --- | --- | --- |
+| `slotHint.FRONT` | Ürünün ön yüzünü tam karşıdan, tamamı görünecek şekilde çekin. | Shoot the front of the product straight on, with all of it in the frame. |
+| `slotHint.DIAGONAL_LEFT` | Ürünü sol ön köşesinden, önü ve sol yanı birlikte görünecek şekilde çekin. | Shoot from the front left corner, so that the front and the left side both show. |
+| `slotHint.DIAGONAL_RIGHT` | Ürünü sağ ön köşesinden, önü ve sağ yanı birlikte görünecek şekilde çekin. | Shoot from the front right corner, so that the front and the right side both show. |
+| `slotHint.SIDE` | Ürünün bir yanını tam karşıdan, tamamı görünecek şekilde çekin. | Shoot one side of the product straight on, with all of it in the frame. |
+| `slotHint.BACK` | Ürünün arka yüzünü tam karşıdan çekin. | Shoot the back of the product straight on. |
+| `slotHint.CLOSEUP` | Dokuyu, deseni ve kulp gibi küçük parçaları yakından çekin. | Shoot the texture, the pattern and small parts such as a handle from close up. |
+
 ## Points for the owner's reading
 
 1. **"ekibimize başvurun" and the plan quota.** `USE_PHOTO_ROUTE` sends the vendor to the team for a model from

@@ -151,11 +151,13 @@ export const captureReviewBandKey = (band: CaptureReviewBand): string => `${CAPT
 export const captureRouteKey = (route: CaptureRoute): string => `${CAPTURE_ADVICE_NAMESPACE}.route.${route}`;
 export const captureScanBlockerKey = (blocker: CaptureScanBlocker): string => `${CAPTURE_ADVICE_NAMESPACE}.blocker.${blocker}`;
 export const capturePhotoSlotKey = (slot: CapturePhotoSlot): string => `${CAPTURE_ADVICE_NAMESPACE}.slot.${slot}`;
+/** OC-10a part 11: what to shoot for a slot, in one sentence. */
+export const capturePhotoSlotHintKey = (slot: CapturePhotoSlot): string => `${CAPTURE_ADVICE_NAMESPACE}.slotHint.${slot}`;
 
 /**
  * Every key a client's locale must hold: one sentence per advice code, one label per part and per band, and for the
- * pre-check one sentence per route proposal and per scan blocker and one label per photo slot. Flaws are not here (they are
- * an admin's, under OC-09's own keys).
+ * pre-check one sentence per route proposal and per scan blocker and one label per photo slot, and for the photo route
+ * one sentence per slot that says what to shoot. Flaws are not here (they are an admin's, under OC-09's own keys).
  */
 export function captureAdviceKeys(): string[] {
   return [
@@ -165,6 +167,7 @@ export function captureAdviceKeys(): string[] {
     ...CAPTURE_ROUTES.map(captureRouteKey),
     ...CAPTURE_SCAN_BLOCKERS.map(captureScanBlockerKey),
     ...CAPTURE_PHOTO_SLOTS.map(capturePhotoSlotKey),
+    ...CAPTURE_PHOTO_SLOTS.map(capturePhotoSlotHintKey),
   ];
 }
 

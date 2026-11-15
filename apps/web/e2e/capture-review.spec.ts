@@ -1,3 +1,5 @@
+import { mkdirSync } from 'node:fs';
+import { deflateSync } from 'node:zlib';
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
 
 /**
@@ -14,6 +16,46 @@ const SET = '33333333-3333-4333-8333-333333333333';
 const VIEWS = ['front', 'back', 'left', 'right', 'top', 'bottom'] as const;
 /** A 1 × 1 PNG: the renders' pixels do not matter here, their boxes do. */
 const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+
+/** A PNG of `width × height` from a colour per pixel, so a screenshot shows a shape and not a blank box (OC-10a part 11). */
+function png(width: number, height: number, colour: (x: number, y: number) => [number, number, number]): Buffer {
+  const table = Array.from({ length: 256 }, (_, n) => {
+    let c = n;
+    for (let k = 0; k < 8; k += 1) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    return c >>> 0;
+  });
+  const crc = (bytes: Buffer) => {
+    let c = 0xffffffff;
+    for (const byte of bytes) c = table[(c ^ byte) & 0xff]! ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const chunk = (type: string, data: Buffer) => {
+    const head = Buffer.alloc(8);
+    head.writeUInt32BE(data.length, 0);
+    head.write(type, 4, 'latin1');
+    const tail = Buffer.alloc(4);
+    tail.writeUInt32BE(crc(Buffer.concat([head.subarray(4), data])), 0);
+    return Buffer.concat([head, data, tail]);
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header.set([8, 2, 0, 0, 0], 8);
+  const rows = Buffer.alloc((width * 3 + 1) * height);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) rows.set(colour(x, y), y * (width * 3 + 1) + 1 + x * 3);
+  }
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', header), chunk('IDAT', deflateSync(rows)), chunk('IEND', Buffer.alloc(0))]);
+}
+/** A render: a chair-ish block on a light ground. */
+const RENDER = png(256, 256, (x, y) => {
+  const seat = y > 120 && y < 150 && x > 60 && x < 196;
+  const back = y > 40 && y <= 120 && x > 60 && x < 84;
+  const leg = y >= 150 && y < 220 && ((x > 64 && x < 74) || (x > 182 && x < 192));
+  return seat || back || leg ? [120, 84, 52] : [236, 236, 232];
+});
+/** A product photo as a phone might give it (a PNG; the page re-encodes it as baseline JPEG). */
+const PHOTO = png(640, 480, (x, y) => [180 + ((x >> 4) % 2) * 40, 150 + ((y >> 4) % 2) * 40, 120]);
 
 const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url');
 const token = (role: 'VENDOR_USER' | 'ADMIN') =>
@@ -117,7 +159,23 @@ function answer(path: string): unknown {
   return { items: [], data: [], total: 0, page: 1, pageSize: 20, nextCursor: null };
 }
 
-async function mock(page: Page, role: 'VENDOR_USER' | 'ADMIN'): Promise<Calls> {
+/**
+ * OC-10a part 11: what the photo-model routes answer in a test. Without it the feature is not open for the vendor (403
+ * PHOTO_MODEL_NOT_OPEN), as for every vendor outside the first opening: the other pages then show no link to it.
+ */
+interface PhotoModelMock {
+  /** The OBJECT_CAPTURE grant of `/users/me`: its text version, or null for none. */
+  consentVersion: number | null;
+  /** `GET …/photo-model`, read again on every poll. */
+  model: () => unknown;
+  /** `GET …/photo-set`. */
+  set: () => unknown;
+  /** `POST …/photo-set` (and `/photos`): what it answers; the request is kept in `uploads`. */
+  upload?: () => unknown;
+  uploads?: { contentType: string; bytes: number; slots: string | null; files: number; jpegFiles: number }[];
+}
+
+async function mock(page: Page, role: 'VENDOR_USER' | 'ADMIN', photoModel?: PhotoModelMock): Promise<Calls> {
   const calls: Calls = [];
   await page.addInitScript(([key, value]) => localStorage.setItem(key!, value!), ['keyif.auth', JSON.stringify({ state: { accessToken: token(role) }, version: 0 })]);
   // Turkish, whatever the browser says: the assertions below read the Turkish copy.
@@ -129,8 +187,36 @@ async function mock(page: Page, role: 'VENDOR_USER' | 'ADMIN'): Promise<Calls> {
     const method = route.request().method();
     calls.push({ method, path });
     const json = (body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
-    if (path === '/users/me') return json(me(role));
+    if (path === '/users/me') {
+      const version = photoModel?.consentVersion ?? null;
+      return json({
+        ...me(role),
+        consents: version === null ? [] : [{ type: 'OBJECT_CAPTURE', grantedAt: '2026-11-10T08:00:00.000Z', withdrawnAt: null, textVersion: version }],
+        objectCaptureConsent: { enabled: true, grantable: true, latest: 2, required: 1 },
+      });
+    }
     if (path === '/auth/refresh') return json({ statusCode: 401, code: 'UNAUTHORIZED' }, 401);
+    const photoRoute = path.startsWith(`/vendor/products/${PRODUCT}/photo-`);
+    if (photoRoute && !photoModel) return json({ statusCode: 403, code: 'PHOTO_MODEL_NOT_OPEN', message: 'not open' }, 403);
+    if (photoModel && path === `/vendor/products/${PRODUCT}/photo-model` && method === 'GET') return json(photoModel.model());
+    if (photoModel && path === `/vendor/products/${PRODUCT}/photo-set` && method === 'GET') return json(photoModel.set());
+    if (photoModel && path.startsWith(`/vendor/products/${PRODUCT}/photo-model/versions/`) && path.includes('/renders/')) {
+      return route.fulfill({ status: 200, contentType: 'image/png', body: RENDER });
+    }
+    if (photoModel?.upload && method === 'POST' && (path === `/vendor/products/${PRODUCT}/photo-set` || path === `/vendor/products/${PRODUCT}/photo-set/photos`)) {
+      // What the browser sent: a multipart body with `slots` first and the re-encoded photos as JPEG.
+      const request = route.request();
+      const raw = request.postDataBuffer() ?? Buffer.alloc(0);
+      const text = raw.toString('latin1');
+      photoModel.uploads?.push({
+        contentType: request.headers()['content-type'] ?? '',
+        bytes: raw.length,
+        slots: /name="slots"\r\n\r\n([^\r]*)/.exec(text)?.[1] ?? null,
+        files: (text.match(/name="photos"; filename=/g) ?? []).length,
+        jpegFiles: (text.match(/Content-Type: image\/jpeg\r\n\r\n\xff\xd8\xff/g) ?? []).length,
+      });
+      return json(photoModel.upload(), 201);
+    }
     // Nothing in these tests writes: a POST would be the photo look, a judge request or a decision.
     if (method !== 'GET') return json({ statusCode: 500, code: 'UNEXPECTED_WRITE', message: `${method} ${path}` }, 500);
     return json(answer(path));
@@ -266,5 +352,186 @@ test.describe('OC-09 E1: capture review at 360 × 640', () => {
     expect(await overflow(page), `wider than the viewport: ${JSON.stringify(await wide(page))}`).toBeLessThanOrEqual(0);
     expect(calls.filter((call) => call.method !== 'GET')).toEqual([]);
     if (process.env.CAPTURE_REVIEW_SHOTS) await page.screenshot({ path: `${process.env.CAPTURE_REVIEW_SHOTS}/admin-model-360.png`, fullPage: true });
+  });
+});
+
+// ── OC-10a part 11: the vendor's model from photos ──────────────────────────────────────────────────────────────────
+
+const VERSION = '55555555-5555-4555-8555-555555555555';
+const PM_VIEWS = ['front', 'front_left', 'front_right', 'left', 'top_front', 'back_left'] as const;
+const photoSet = (slots: readonly string[]) => ({
+  photoSet: {
+    id: SET, createdAt: '2026-11-15T09:00:00.000Z', expiresAt: '2026-12-15T09:00:00.000Z', frontIndex: 0,
+    photos: slots.map((slot, index) => ({ index, slot, width: 2048, height: 1536 })), missing: [], maxPhotos: 12,
+  },
+});
+/** Words the vendor must never see on this page (OC-00 rule 12), each also planted in the mocked answers below. */
+const LEAKS = /claude|fable|pm-draft|score|puan|USD|maliyet|SECRET|41234|token/i;
+const planted = { score: 87.5, costUsd: 1.42, model: 'claude-fable-5-2-20261001', promptVersion: 'pm-draft-v3', draft: { parts: ['SECRET_PART'] }, buildReport: { triangles: 41234 } };
+const run = (extra: Record<string, unknown>) => ({
+  id: 'run-1', status: 'WORKING', step: 'DRAFTING', reason: null, resumeAt: null, createdAt: '2026-11-15T09:10:00.000Z', finishedAt: null,
+  expiresAt: '2026-12-15T09:00:00.000Z', filesPurged: false, canCancel: true, versions: [], questions: [], ...planted, ...extra,
+});
+const readyVersion = {
+  id: VERSION, n: 1, origin: 'FIRST', layer: null, createdAt: '2026-11-15T09:16:00.000Z', band: 'NEEDS_WORK', accepted: false, ...planted,
+  checks: [
+    { code: 'PARTS_INTERSECT', layer: 'structure', level: 'FAIL', question: true, reshoot: false, action: 'ANSWER', detail: { depthMm: 14.9 } },
+    { code: 'PATTERN_SEAM', layer: 'materials', level: 'FAIL', question: false, reshoot: false, action: 'TEAM' },
+    { code: 'COLOUR_DIFFERS', layer: 'materials', level: 'FLAG', question: false, reshoot: false, action: 'CORRECT' },
+    { code: 'SIZE_UNCHECKED', layer: 'size', level: 'NOT_CHECKED', question: false, reshoot: false, action: 'NONE' },
+    { code: 'DETAIL_UNCHECKED', layer: 'detail', level: 'NOT_CHECKED', question: false, reshoot: false, action: 'NONE' },
+  ],
+  uncheckedLayers: ['size', 'detail'],
+  renders: PM_VIEWS.map((view) => ({ view, path: `/api/v1/vendor/products/${PRODUCT}/photo-model/versions/${VERSION}/renders/${view}` })),
+  glbPath: `/api/v1/vendor/products/${PRODUCT}/photo-model/versions/${VERSION}/glb`,
+};
+const questions = [
+  { id: 'q1', versionId: VERSION, source: 'CHECK', code: 'PARTS_INTERSECT', kind: 'YES_NO', options: [], photoIndex: null, text: null, params: { count: 2 } },
+  { id: 'q2', versionId: VERSION, source: 'MODEL', code: 'MATERIAL', kind: 'CHOICE', options: ['Metal', 'Ahşap'], photoIndex: 1, text: 'Ayaklar metal mi, ahşap mı?', params: {} },
+];
+const shots = process.env.CAPTURE_REVIEW_SHOTS;
+if (shots) mkdirSync(shots, { recursive: true });
+
+test.describe('OC-10a part 11: model from photos at 360 × 640', () => {
+  test.use({ viewport: { width: 360, height: 640 } });
+
+  test('photo slots: six views with what to shoot, the consent text, and a real re-encode and upload', async ({ page }) => {
+    let stored: readonly string[] | null = null;
+    const pm: PhotoModelMock = {
+      consentVersion: null,
+      model: () => ({ run: null, roundsLeft: 6, canStart: true, ...planted }),
+      set: () => (stored ? photoSet(stored) : { photoSet: null }),
+      upload: () => {
+        stored = ['FRONT', 'DIAGONAL_LEFT', 'SIDE'];
+        return photoSet(stored).photoSet;
+      },
+      uploads: [],
+    };
+    const calls = await mock(page, 'VENDOR_USER', pm);
+    await page.goto(`/vendor/products/${PRODUCT}/photo-model`);
+    await expect(page.getByRole('heading', { level: 1, name: 'Fotoğraflardan model' })).toBeVisible();
+
+    // The consent first: the legal package's text with the draft note, a checkbox, two equal choices.
+    const consent = page.getByTestId('photo-consent');
+    await expect(consent).toHaveAttribute('data-consent-state', 'ask');
+    await expect(consent.getByTestId('photo-consent-draft')).toHaveText('Bu metin taslaktır; avukat onayından sonra yayımlanır.');
+    const grant = consent.getByRole('button', { name: 'İzin ver', exact: true });
+    const decline = consent.getByRole('button', { name: 'İzin verme', exact: true });
+    await expect(grant).toBeDisabled();
+    const [g, d] = [(await grant.boundingBox())!, (await decline.boundingBox())!];
+    expect(Math.abs(g.height - d.height)).toBeLessThanOrEqual(1);
+    expect(g.height).toBeGreaterThanOrEqual(44);
+    if (shots) await page.screenshot({ path: `${shots}/photo-model-consent-360.png`, fullPage: true });
+
+    // The slots: six, each with one sentence of what to shoot; the required ones marked missing.
+    const slots = page.getByTestId('photo-slots');
+    await expect(slots.locator('[data-photo-slot]')).toHaveCount(6);
+    await expect(slots.locator('[data-photo-slot="FRONT"]')).toContainText('Ürünün ön yüzünü tam karşıdan, tamamı görünecek şekilde çekin.');
+    await expect(slots.locator('[data-missing]')).toHaveCount(4);
+    await expect(page.getByTestId('photo-model-size')).toContainText('Genişlik 55 cm · Derinlik 60 cm · Yükseklik 90 cm');
+    await expect(page.getByRole('button', { name: 'Modelimi oluştur' })).toBeDisabled();
+
+    // Grant (the server's answer is mocked), then choose three photos and upload them.
+    await consent.getByRole('checkbox').check();
+    await page.route(`**/api/v1/vendor/consents/object-capture/grant`, (route) => {
+      pm.consentVersion = 2;
+      return route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ created: true, grantedAt: '2026-11-15T09:05:00.000Z', textVersion: 2 }) });
+    });
+    await grant.click();
+    await expect(consent).toHaveAttribute('data-consent-state', 'granted');
+    for (const slot of ['FRONT', 'DIAGONAL_LEFT', 'SIDE']) {
+      await page.getByTestId(`photo-file-${slot}`).setInputFiles({ name: `${slot.toLowerCase()}.png`, mimeType: 'image/png', buffer: PHOTO });
+    }
+    await expect(slots.locator('[data-photo-slot] img')).toHaveCount(3);
+    await expect(slots.locator('[data-missing]')).toHaveCount(0);
+    if (shots) await page.screenshot({ path: `${shots}/photo-model-slots-360.png`, fullPage: true });
+    await slots.getByRole('button', { name: 'Fotoğrafları yükle' }).click();
+    await expect(slots.getByText('Fotoğraflar yüklendi.')).toBeVisible();
+    // The browser re-encoded each PNG as a JPEG and sent the views in the order of the files.
+    expect(pm.uploads).toHaveLength(1);
+    expect(pm.uploads![0]!.contentType).toMatch(/^multipart\/form-data; boundary=/);
+    expect(pm.uploads![0]!.slots).toBe('FRONT,DIAGONAL_LEFT,SIDE');
+    expect(pm.uploads![0]!.files).toBe(3);
+    expect(pm.uploads![0]!.jpegFiles).toBe(3);
+    // The set is read again: the start is open now.
+    await expect(page.getByRole('button', { name: 'Modelimi oluştur' })).toBeEnabled();
+
+    await expect(page.locator('body')).not.toContainText(LEAKS);
+    expect(await overflow(page), `wider than the viewport: ${JSON.stringify(await wide(page))}`).toBeLessThanOrEqual(0);
+    expect(calls.filter((call) => call.path.startsWith('/admin/'))).toEqual([]);
+  });
+
+  test('a working run: the step in the vendor\'s words, cancel, polled while it works', async ({ page }) => {
+    let reads = 0;
+    const pm: PhotoModelMock = {
+      consentVersion: 2,
+      model: () => {
+        reads += 1;
+        return { run: run({ status: 'WORKING', step: reads < 2 ? 'PREPARING' : 'DRAFTING' }), roundsLeft: 6, canStart: false };
+      },
+      set: () => photoSet(['FRONT', 'DIAGONAL_LEFT', 'SIDE']),
+    };
+    const calls = await mock(page, 'VENDOR_USER', pm);
+    await page.goto(`/vendor/products/${PRODUCT}/photo-model`);
+    const working = page.getByTestId('photo-model-working');
+    await expect(working).toContainText('Modeliniz hazırlanıyor.');
+    // The next poll, about 2.5 s later, brings the next step.
+    await expect(working.locator('[data-run-step]')).toHaveText('Ürünün parçaları ve ölçüleri çıkarılıyor.', { timeout: 6_000 });
+    await expect(page.getByTestId('photo-model-expires')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Çalışmayı iptal et' })).toBeVisible();
+    // Photos cannot be added while it works; the button to start is not offered.
+    await expect(page.getByTestId('photo-upload-reason')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Modelimi oluştur' })).toHaveCount(0);
+    await expect(page.locator('body')).not.toContainText(LEAKS);
+    expect(await overflow(page), `wider than the viewport: ${JSON.stringify(await wide(page))}`).toBeLessThanOrEqual(0);
+    expect(calls.filter((call) => call.method !== 'GET')).toEqual([]);
+    if (shots) {
+      await page.getByTestId('photo-model-run').scrollIntoViewIfNeeded();
+      await page.screenshot({ path: `${shots}/photo-model-working-360.png`, fullPage: true });
+    }
+  });
+
+  test('the first ready version: six renders fetched with the token, the band, checks as sentences, questions read-only', async ({ page }) => {
+    const pm: PhotoModelMock = {
+      consentVersion: 2,
+      model: () => ({ run: run({ status: 'READY', step: null, versions: [readyVersion], questions }), roundsLeft: 6, canStart: false }),
+      set: () => photoSet(['FRONT', 'DIAGONAL_LEFT', 'SIDE']),
+    };
+    const calls = await mock(page, 'VENDOR_USER', pm);
+    await page.goto(`/vendor/products/${PRODUCT}/photo-model`);
+    const version = page.getByTestId('photo-model-version');
+    await expect(version.getByRole('heading', { name: 'Model, 1. sürüm' })).toBeVisible();
+    await expect(version.locator('[data-capture-band]')).toHaveText('Geliştirilmeli');
+    // The renders: six view buttons of at least 44 px, the shown one loaded as a blob through the API.
+    const radios = version.getByRole('radio');
+    await expect(radios).toHaveCount(6);
+    for (const radio of await radios.all()) expect((await radio.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    const image = version.getByRole('img', { name: 'Model görüntüsü, Ön' });
+    await expect(image).toBeVisible();
+    expect(await image.getAttribute('src')).toMatch(/^blob:/);
+    await version.getByRole('radio', { name: 'Sol ön', exact: true }).click();
+    await expect(version.getByRole('img', { name: 'Model görüntüsü, Sol ön' })).toBeVisible();
+    // The checks: sentences; the team's fault says so; nothing checked is named; the questions are read-only.
+    const checks = version.getByTestId('photo-model-checks');
+    await expect(checks.getByRole('listitem')).toHaveCount(3);
+    await expect(checks).toContainText('ekibimiz buna bakacak');
+    await expect(version.getByTestId('photo-model-unchecked')).toContainText('Ölçü, Ayrıntılar');
+    const asked = version.getByTestId('photo-model-questions');
+    await expect(asked.getByRole('listitem')).toHaveCount(2);
+    await expect(asked).toContainText('Ayaklar metal mi, ahşap mı?');
+    await expect(asked.locator('input, button, textarea, select')).toHaveCount(0);
+    await expect(version.getByTestId('photo-model-soon')).toBeVisible();
+    // The 3D preview stays closed until asked for: the GLB is not fetched.
+    await expect(version.getByRole('button', { name: '3B önizlemeyi aç' })).toBeVisible();
+    expect(calls.filter((call) => call.path.endsWith('/glb'))).toEqual([]);
+    // Only the views shown were asked for. (The dev server runs React's StrictMode, which starts every effect twice and
+    // aborts the first: so each view may appear twice here; in production it is fetched once.)
+    expect([...new Set(calls.filter((call) => call.path.includes('/renders/')).map((call) => call.path.split('/').at(-1)))]).toEqual(['front', 'front_left']);
+
+    await expect(page.locator('body')).not.toContainText(LEAKS);
+    await expect(page.locator('body')).not.toContainText(/PARTS_INTERSECT|PATTERN_SEAM|NOT_CHECKED|vendorPhotoModel\./);
+    expect(await overflow(page), `wider than the viewport: ${JSON.stringify(await wide(page))}`).toBeLessThanOrEqual(0);
+    expect(calls.filter((call) => call.method !== 'GET')).toEqual([]);
+    if (shots) await page.screenshot({ path: `${shots}/photo-model-ready-360.png`, fullPage: true });
   });
 });

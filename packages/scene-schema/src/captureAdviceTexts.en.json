@@ -47,5 +47,13 @@
     "SIDE": "Side",
     "BACK": "Back",
     "CLOSEUP": "Close-up"
+  },
+  "slotHint": {
+    "FRONT": "Shoot the front of the product straight on, with all of it in the frame.",
+    "DIAGONAL_LEFT": "Shoot from the front left corner, so that the front and the left side both show.",
+    "DIAGONAL_RIGHT": "Shoot from the front right corner, so that the front and the right side both show.",
+    "SIDE": "Shoot one side of the product straight on, with all of it in the frame.",
+    "BACK": "Shoot the back of the product straight on.",
+    "CLOSEUP": "Shoot the texture, the pattern and small parts such as a handle from close up."
   }
 }

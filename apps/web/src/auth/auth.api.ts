@@ -32,7 +32,9 @@ export interface Me {
   createdAt: string;
   vendor: { id: string; status: string; companyName: string; slug: string } | null;
   entitlements: UserEntitlements;
-  consents: { type: string; grantedAt: string; withdrawnAt: string | null }[];
+  consents: { type: string; grantedAt: string; withdrawnAt: string | null; textVersion?: number | null }[];
+  /** The OBJECT_CAPTURE policy as the server applies it (OC-08 part 4). Absent from a server older than this page. */
+  objectCaptureConsent?: { enabled: boolean; grantable: boolean; latest: number; required: number };
 }
 
 export interface PlanDefinition {

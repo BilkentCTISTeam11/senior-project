@@ -78,6 +78,7 @@ import { VendorImportPage } from './pages/vendor/VendorImportPage';
 import { VendorInquiriesPage } from './pages/vendor/VendorInquiriesPage';
 import { VendorInquiryDetailPage } from './pages/vendor/VendorInquiryDetailPage';
 import { VendorModelPage } from './pages/vendor/VendorModelPage';
+import { VendorPhotoModelPage } from './pages/vendor/VendorPhotoModelPage';
 import { VendorProductReviewsPage } from './pages/vendor/VendorProductReviewsPage';
 import { VendorProductsPage } from './pages/vendor/VendorProductsPage';
 import { VendorReviewAnalyticsPage } from './pages/vendor/VendorReviewAnalyticsPage';
@@ -309,6 +310,15 @@ export const router = createBrowserRouter([
         element: (
           <VendorRoute statuses={['APPROVED']}>
             <VendorModelPage />
+          </VendorRoute>
+        ),
+      },
+      {
+        // OC-10a part 11: the model from photos. Under /vendor, so the mobile app's panel webview opens it like any vendor page.
+        path: 'products/:id/photo-model',
+        element: (
+          <VendorRoute statuses={['APPROVED']}>
+            <VendorPhotoModelPage />
           </VendorRoute>
         ),
       },

@@ -48,8 +48,9 @@ describe('translation keys', () => {
   it('one key per advice code, part and band, and none for flaws or scores', () => {
     const keys = captureAdviceKeys();
     expect(keys).toHaveLength(
-      CAPTURE_ADVICE_CODES.length + CAPTURE_ADVICE_PARTS.length + CAPTURE_REVIEW_BANDS.length + CAPTURE_ROUTES.length + CAPTURE_SCAN_BLOCKERS.length + CAPTURE_PHOTO_SLOTS.length,
+      CAPTURE_ADVICE_CODES.length + CAPTURE_ADVICE_PARTS.length + CAPTURE_REVIEW_BANDS.length + CAPTURE_ROUTES.length + CAPTURE_SCAN_BLOCKERS.length + CAPTURE_PHOTO_SLOTS.length * 2,
     );
+    expect(keys).toContain('captureAdvice.slotHint.DIAGONAL_LEFT');
     expect(keys).toContain('captureAdvice.route.PHOTO');
     expect(keys).toContain('captureAdvice.blocker.SEE_THROUGH');
     expect(keys).toContain('captureAdvice.slot.DIAGONAL_LEFT');
@@ -208,6 +209,7 @@ describe('CAPTURE_ADVICE_TEXTS', () => {
     ...CAPTURE_ADVICE_CODES.map((code) => `captureAdvice.${code}`),
     ...CAPTURE_ROUTES.map((route) => `captureAdvice.route.${route}`),
     ...CAPTURE_SCAN_BLOCKERS.map((blocker) => `captureAdvice.blocker.${blocker}`),
+    ...CAPTURE_PHOTO_SLOTS.map((slot) => `captureAdvice.slotHint.${slot}`),
   ];
 
   it.each(['tr', 'en'] as const)('%s holds every key of the list and no other', (lang) => {

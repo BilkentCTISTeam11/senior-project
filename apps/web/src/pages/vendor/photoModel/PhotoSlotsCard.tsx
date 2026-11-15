@@ -1,0 +1,357 @@
+import { CAPTURE_PHOTO_REQUIRED, CAPTURE_PHOTO_SLOTS, capturePhotoSlotHintKey, capturePhotoSlotKey, missingPhotoSlots, type CapturePhotoSlot } from '@keyif/scene-schema';
+import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { isApiError } from '../../../api/client';
+import { Alert } from '../../../components/ui/Alert';
+import { Button } from '../../../components/ui/Button';
+import { consentTextUnreleased } from '../../../vendor/photoConsent';
+import { encodeProductPhoto, PhotoEncodeError, type EncodedPhoto } from '../../../vendor/photoEncode';
+import { PHOTO_SET_MAX_PHOTOS, PHOTO_SET_MIN_PHOTOS, type PhotoSet, type PhotoUpload, uploadPhotoSet } from '../../../vendor/photoModel.api';
+import { dateText, missingGroupNames, photoModelErrorText, usePhotoModelText } from './photoModelText';
+
+interface ChosenPhoto {
+  key: number;
+  slot: CapturePhotoSlot;
+  file: File;
+  /** An object URL of the chosen file, for its thumbnail; revoked when the pick goes. */
+  url: string;
+}
+
+type Phase = { kind: 'encoding'; done: number; total: number } | { kind: 'uploading'; sent: number | null };
+
+/** Why photos cannot be added to the set right now: a model is being built from it, or one was built from it. */
+export type PhotoSetUse = 'WORKING' | 'IN_USE' | null;
+
+/** How a slot counts towards the required views: alone, as one of a group, or not at all. */
+function requirementOf(slot: CapturePhotoSlot): 'required' | 'oneOf' | 'optional' {
+  const group = CAPTURE_PHOTO_REQUIRED.find((slots) => slots.includes(slot));
+  return !group ? 'optional' : group.length === 1 ? 'required' : 'oneOf';
+}
+
+/**
+ * OC-10a part 11 (spec D2): the product's photos by view. Each slot says in one sentence what to shoot (the shared
+ * slot texts), whether it is required and whether it is still missing. Chosen files are encoded again in the browser
+ * (baseline JPEG, 2048 px, under 2 MB, no metadata: `photoEncode.ts`) and sent with progress.
+ *
+ * Three ways to send: create (no set yet: 3 to 12 photos with every required view), append (behind the last photo;
+ * refused while a model run uses the set) and replace (a whole new set; it ends the run, so it asks first).
+ *
+ * The stored photos are not shown: the API serves a product photo to nobody through this route. A slot shows how many
+ * are stored; thumbnails are only of files chosen now, from the file itself.
+ */
+export function PhotoSlotsCard({
+  productId,
+  photoSet,
+  consentGranted,
+  use,
+  hasRun,
+  onUploaded,
+  onConsentUnreleased,
+  onPendingChange,
+  encode = encodeProductPhoto,
+  upload = uploadPhotoSet,
+}: {
+  productId: string;
+  photoSet: PhotoSet | null;
+  consentGranted: boolean;
+  use: PhotoSetUse;
+  /** The product has a live run: replacing the set ends it, and the warning says so. */
+  hasRun: boolean;
+  /** The set changed on the server (or may have): read it and the run again. */
+  onUploaded: () => void;
+  /** The server answered that the consent text is not released: the page shows the feature as not available yet. */
+  onConsentUnreleased: () => void;
+  /** True while files are chosen but not sent, or a send is under way: the start waits for it. */
+  onPendingChange?: (pending: boolean) => void;
+  encode?: (file: Blob) => Promise<EncodedPhoto>;
+  upload?: (productId: string, mode: 'create' | 'replace' | 'append', photos: readonly PhotoUpload[], onProgress: (sent: number | null) => void) => Promise<unknown>;
+}) {
+  const { i18n } = useTranslation();
+  const text = usePhotoModelText();
+  const [picks, setPicks] = useState<ChosenPhoto[]>([]);
+  const [replacing, setReplacing] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [phase, setPhase] = useState<Phase | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState(false);
+  const inputs = useRef(new Map<CapturePhotoSlot, HTMLInputElement>());
+  const nextKey = useRef(0);
+  const urls = useRef(new Set<string>());
+  const alive = useRef(true);
+
+  useEffect(() => {
+    alive.current = true;
+    const held = urls.current;
+    return () => {
+      alive.current = false;
+      for (const url of held) URL.revokeObjectURL(url);
+      held.clear();
+    };
+  }, []);
+
+  const pending = picks.length > 0 || phase !== null;
+  useEffect(() => onPendingChange?.(pending), [pending, onPendingChange]);
+
+  const release = (list: readonly ChosenPhoto[]) => {
+    for (const pick of list) {
+      URL.revokeObjectURL(pick.url);
+      urls.current.delete(pick.url);
+    }
+  };
+  const clearPicks = () => {
+    setPicks((current) => {
+      release(current);
+      return [];
+    });
+  };
+
+  const mode: 'create' | 'replace' | 'append' = !photoSet ? 'create' : replacing ? 'replace' : 'append';
+  const stored = mode === 'append' ? photoSet?.photos ?? [] : [];
+  const max = photoSet?.maxPhotos ?? PHOTO_SET_MAX_PHOTOS;
+  const total = stored.length + picks.length;
+  const busy = phase !== null;
+  const blocked = mode === 'append' ? use : null;
+  // What is still missing once the chosen files are sent: the set's views (when adding to it) with the chosen ones.
+  const missing = missingPhotoSlots([...stored.map((photo) => photo.slot), ...picks.map((pick) => pick.slot)]);
+  const missingNames = missingGroupNames(text, missing);
+
+  const add = (slot: CapturePhotoSlot, files: File[]) => {
+    setError(null);
+    setDone(false);
+    const room = Math.max(0, max - total);
+    const taken = files.slice(0, room);
+    if (taken.length < files.length) setError(text('slots.full', { max }));
+    const added = taken.map((file) => {
+      const url = URL.createObjectURL(file);
+      urls.current.add(url);
+      return { key: nextKey.current++, slot, file, url };
+    });
+    if (added.length > 0) setPicks((current) => [...current, ...added]);
+  };
+  const remove = (key: number) => {
+    setPicks((current) => {
+      release(current.filter((pick) => pick.key === key));
+      return current.filter((pick) => pick.key !== key);
+    });
+  };
+
+  /** Why the chosen files cannot be sent yet, as a sentence; null when they can. */
+  const reason = ((): string | null => {
+    if (blocked) return text(`slots.appendBlocked.${blocked}`);
+    if (picks.length === 0) return mode === 'append' ? text('slots.reason.none') : text('slots.reason.min', { min: PHOTO_SET_MIN_PHOTOS });
+    if (mode !== 'append' && picks.length < PHOTO_SET_MIN_PHOTOS) return text('slots.reason.min', { min: PHOTO_SET_MIN_PHOTOS });
+    if (mode !== 'append' && missing.length > 0) return text('slots.reason.missing', { slots: missingNames });
+    if (total > max) return text('slots.reason.max', { max, over: total - max });
+    if (!consentGranted) return text('slots.reason.consent');
+    return null;
+  })();
+
+  const send = async () => {
+    setConfirming(false);
+    setError(null);
+    setDone(false);
+    const list = picks;
+    const encoded: PhotoUpload[] = [];
+    setPhase({ kind: 'encoding', done: 0, total: list.length });
+    for (const [index, pick] of list.entries()) {
+      try {
+        encoded.push({ blob: (await encode(pick.file)).blob, slot: pick.slot });
+      } catch (failure) {
+        if (!alive.current) return;
+        const why = failure instanceof PhotoEncodeError ? failure.reason : 'UNREADABLE';
+        setPhase(null);
+        setError(text(`slots.encode.${why}`, { name: pick.file.name || text(capturePhotoSlotKey(pick.slot)) || '' }));
+        return;
+      }
+      if (!alive.current) return;
+      setPhase({ kind: 'encoding', done: index + 1, total: list.length });
+    }
+    setPhase({ kind: 'uploading', sent: 0 });
+    try {
+      await upload(productId, mode, encoded, (sent) => alive.current && setPhase({ kind: 'uploading', sent }));
+      if (!alive.current) return;
+      clearPicks();
+      setReplacing(false);
+      setDone(true);
+      onUploaded();
+    } catch (failure) {
+      if (!alive.current) return;
+      if (consentTextUnreleased(failure)) onConsentUnreleased();
+      setError(photoModelErrorText(text, i18n.language, failure));
+      // The server's picture of the set differs from the page's (a set exists, or is gone): read it again.
+      if (isApiError(failure) && failure.statusCode !== 400 && failure.statusCode !== 413) onUploaded();
+    } finally {
+      if (alive.current) setPhase(null);
+    }
+  };
+
+  const title = text('slots.title');
+  const expires = mode === 'append' ? dateText(i18n.language, photoSet?.expiresAt) : null;
+  const percent = phase?.kind === 'uploading' && phase.sent !== null ? Math.round(phase.sent * 100) : null;
+
+  return (
+    <section aria-label={title ?? undefined} data-testid="photo-slots" data-photo-mode={mode} className="space-y-4 rounded-[14px] border border-ink-200 bg-white p-4 sm:p-5">
+      <div className="space-y-1">
+        {title && <h2 className="text-lg font-semibold text-ink-950">{title}</h2>}
+        <p className="text-sm text-ink-700">{text('slots.intro', { min: PHOTO_SET_MIN_PHOTOS, max })}</p>
+        {mode === 'replace' && (
+          <p data-testid="replace-mode" className="text-sm font-semibold text-ink-950">
+            {text('slots.replaceMode')}
+            {/* Said before anything is chosen, and asked again before the upload. */}
+            {hasRun && ` ${text('slots.replaceModeRun') ?? ''}`}
+          </p>
+        )}
+      </div>
+
+      <ul className="space-y-3">
+        {CAPTURE_PHOTO_SLOTS.map((slot) => {
+          const label = text(capturePhotoSlotKey(slot));
+          // A slot without a label cannot be offered: the vendor would not know what it is.
+          if (!label) return null;
+          const hint = text(capturePhotoSlotHintKey(slot));
+          const requirement = requirementOf(slot);
+          const isMissing = missing.some((group) => group.includes(slot));
+          const storedHere = stored.filter((photo) => photo.slot === slot).length;
+          const chosen = picks.filter((pick) => pick.slot === slot);
+          return (
+            <li key={slot} data-photo-slot={slot} data-missing={isMissing || undefined} className="space-y-2 rounded-[10px] border border-ink-200 p-3">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <h3 className="text-sm font-semibold text-ink-950">{label}</h3>
+                <span className="rounded-full bg-ink-100 px-2 py-0.5 text-xs text-ink-700">{text(`slots.${requirement}`)}</span>
+                {isMissing && (
+                  <span data-testid="slot-missing" className="rounded-full border border-ink-950 px-2 py-0.5 text-xs font-semibold text-ink-950">
+                    {text('slots.missing')}
+                  </span>
+                )}
+              </div>
+              {hint && <p className="text-sm text-ink-700">{hint}</p>}
+              {storedHere > 0 && <p className="text-xs text-ink-500">{text('slots.stored', { count: storedHere })}</p>}
+              {chosen.length > 0 && (
+                <ul className="flex flex-wrap gap-2">
+                  {chosen.map((pick, index) => (
+                    <li key={pick.key} className="relative">
+                      <img src={pick.url} alt={text('slots.previewAlt', { slot: label, n: index + 1 }) ?? ''} className="size-20 rounded-[8px] bg-ink-100 object-cover" />
+                      <button
+                        type="button"
+                        disabled={busy}
+                        aria-label={text('slots.removeNamed', { slot: label, n: index + 1 }) ?? undefined}
+                        onClick={() => remove(pick.key)}
+                        className="mt-1 flex min-h-11 w-20 items-center justify-center rounded-[8px] border border-ink-200 bg-white text-xs font-semibold text-ink-950 hover:bg-ink-100 disabled:text-ink-300"
+                      >
+                        {text('slots.remove')}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <div>
+                <button
+                  type="button"
+                  disabled={busy || blocked !== null || total >= max}
+                  onClick={() => inputs.current.get(slot)?.click()}
+                  aria-label={text('slots.chooseFor', { slot: label }) ?? undefined}
+                  className="inline-flex min-h-11 items-center rounded-[9px] border border-ink-200 bg-white px-4 text-sm font-semibold text-ink-950 hover:bg-ink-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500 disabled:cursor-not-allowed disabled:text-ink-300"
+                >
+                  {text('slots.choose')}
+                </button>
+                <input
+                  ref={(element) => {
+                    if (element) inputs.current.set(slot, element);
+                    else inputs.current.delete(slot);
+                  }}
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  tabIndex={-1}
+                  aria-hidden
+                  className="sr-only"
+                  data-testid={`photo-file-${slot}`}
+                  onChange={(event) => {
+                    const files = [...(event.target.files ?? [])];
+                    event.target.value = '';
+                    add(slot, files);
+                  }}
+                />
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+
+      <p className="text-sm text-ink-700">{text('slots.total', { count: total, max })}</p>
+      {expires && <p className="text-xs text-ink-500">{text('slots.expires', { date: expires })}</p>}
+
+      {phase?.kind === 'encoding' && (
+        <p role="status" data-testid="photo-progress" className="text-sm text-ink-950">
+          {text('slots.preparing', { done: phase.done, total: phase.total })}
+        </p>
+      )}
+      {phase?.kind === 'uploading' && (
+        <div data-testid="photo-progress" className="space-y-1">
+          <p role="status" className="text-sm text-ink-950">
+            {percent === null ? text('slots.uploadingUnknown') : text('slots.uploading', { percent })}
+          </p>
+          <progress className="block h-2 w-full" max={100} value={percent ?? undefined} aria-label={text('slots.uploadingUnknown') ?? undefined} />
+        </div>
+      )}
+      {error && <Alert tone="danger">{error}</Alert>}
+      {done && !error && <Alert tone="success">{text('slots.uploaded')}</Alert>}
+
+      {confirming ? (
+        <div role="alertdialog" aria-label={text('slots.replaceStart') ?? undefined} data-testid="replace-confirm" className="space-y-3 rounded-[10px] border border-ink-950 p-3">
+          <p className="text-sm text-ink-950">{text(hasRun ? 'slots.replaceWarnRun' : 'slots.replaceWarn')}</p>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <Button variant="danger" className="min-h-11" onClick={() => void send()}>
+              {text('slots.replaceConfirm')}
+            </Button>
+            <Button variant="secondary" className="min-h-11" onClick={() => setConfirming(false)}>
+              {text('slots.keep')}
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-2">
+          {reason && !busy && (
+            <p data-testid="photo-upload-reason" className="text-sm text-ink-700">
+              {reason}
+            </p>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <Button className="min-h-11" disabled={reason !== null} loading={busy} onClick={() => (mode === 'replace' ? setConfirming(true) : void send())}>
+              {text(mode === 'create' ? 'slots.upload' : mode === 'replace' ? 'slots.replaceUpload' : 'slots.append')}
+            </Button>
+            {mode === 'append' && (
+              <Button
+                variant="secondary"
+                className="min-h-11"
+                disabled={busy}
+                onClick={() => {
+                  clearPicks();
+                  setError(null);
+                  setDone(false);
+                  setReplacing(true);
+                }}
+              >
+                {text('slots.replaceStart')}
+              </Button>
+            )}
+            {mode === 'replace' && (
+              <Button
+                variant="secondary"
+                className="min-h-11"
+                disabled={busy}
+                onClick={() => {
+                  clearPicks();
+                  setError(null);
+                  setReplacing(false);
+                }}
+              >
+                {text('slots.replaceCancel')}
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
