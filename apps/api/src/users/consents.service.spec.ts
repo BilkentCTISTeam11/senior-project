@@ -209,6 +209,34 @@ describe('ConsentsService.withdraw', () => {
     expect(await h.service.withdraw(USER, 'TRAINING')).toEqual({ purge: 'pending' });
     expect(h.events.map((e) => e.event)).toContain('training_purge_pending');
   });
+  it('S4: a DETECTOR withdrawal nulls the stored detection summaries and strips the surface copies in the same transaction, after the consent update; the other types do not', async () => {
+    const h = harness();
+    await all(h);
+    const calls: string[] = [];
+    (h.db.$executeRaw as unknown as { mockImplementation: (f: (q: unknown) => Promise<number>) => void }).mockImplementation(async (q: unknown) => { calls.push(String((q as string[]).join('?')).trim().split(/\s+/).slice(0, 3).join(' ')); return 0; });
+    const update = h.db.userConsent.updateMany.getMockImplementation()!;
+    h.db.userConsent.updateMany.mockImplementationOnce(async (a: unknown) => { calls.push('consent update'); return update(a as never); });
+    h.db.$transaction.mockClear();
+    await h.service.withdraw(USER, 'DETECTOR');
+    expect(calls.filter((c) => !c.startsWith('SELECT')).slice(0, 4)).toEqual(['consent update', 'UPDATE rooms SET', 'UPDATE room_match_runs SET', 'UPDATE room_match_design_state s']);
+    expect(h.db.$transaction).toHaveBeenCalledTimes(1); // one transaction for the consent rows and the summaries
+    const joined = calls.join('|');
+    h.db.$executeRaw.mockClear();
+    calls.length = 0;
+    await h.service.withdraw(USER, 'TRAINING');
+    await h.service.withdraw(USER, 'OBJECT_PHOTOS');
+    expect(joined).toContain('UPDATE rooms SET');
+    expect(calls.join('|')).not.toMatch(/rooms|room_match/);
+  });
+  it('S4: a repeat of the DETECTOR withdrawal, and a person without any consent row, still purge the summaries (data can outlive a half-finished withdrawal)', async () => {
+    const h = harness();
+    h.db.$executeRaw.mockClear();
+    await h.service.withdraw(USER, 'DETECTOR');
+    const sql = (h.db.$executeRaw.mock.calls as unknown as unknown[][]).map((c) => String((c[0] as string[]).join('?')));
+    expect(sql.some((q) => q.includes('UPDATE rooms SET detection_summary = NULL'))).toBe(true);
+    expect(sql.some((q) => q.includes("proposal - 'surface'"))).toBe(true);
+    expect(h.events).toHaveLength(0); // still no evidence for someone who never held it
+  });
   it('a person who never held the consents still gets the purge (data can exist without a row) but no evidence', async () => {
     const h = harness();
     expect(await h.service.withdraw(USER, 'DETECTOR')).toEqual({ purge: 'done' });

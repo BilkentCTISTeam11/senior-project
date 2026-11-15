@@ -13,7 +13,7 @@ import { Button, Card } from '../ui';
 import { announce } from '../ui/announce';
 import { MAX_FONT_SCALE } from '../ui/fontScale';
 import { readSurfaceCrop } from './objectCrops';
-import { dismissSurfaceRow, setSurfaceFocus, useCaptureStore } from './store';
+import { dismissSurfaceRow, setSurfaceFocus, setSurfaceShown, useCaptureStore } from './store';
 import { surfaceItemPlaces, surfaceMarkers, surfaceRowSlug, surfaceRows, type SurfaceItemPlace, type SurfaceObject } from './surfaceLane';
 import type { SurfaceSuggestion } from './types';
 
@@ -169,6 +169,10 @@ function SurfaceCard({ ownerKey, rawScanId, disabled, photos = false, onShowPlan
     focus(next.target === 'header' ? header.current : nodes.current.get(next.target));
     announce(next.message);
   }, [signature]);
+  // M9-1f B1: only the rows the user could see (and dismiss) may go into the capture's detection summary.
+  // While the catalogue counts load no row is shown, so `surfaceShown` is empty: a Save in that window sends no summary and no keys (it degrades to the
+  // unkeyed B2 hand-off; accepted, the counts normally arrive long before the user reaches Save).
+  useEffect(() => { setSurfaceShown(signature ? signature.split('|') : []); }, [signature]);
   if (!rows.length) return null;
   return <Card testID="capture-surface" style={{ gap: spacing[3] }}>
     <Text ref={header} testID="capture-surface-header" accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.surface.title')}</Text>

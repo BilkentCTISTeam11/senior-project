@@ -22,6 +22,9 @@ import { useEditorStore } from './editor.store';
 import { IssuePills, IssuesStatusButton, useIssueNoticeClock } from './IssueNotices';
 import { IssuesSheet } from './sheets/IssuesSheet';
 import { GuestListSheet } from './sheets/GuestListSheet';
+import { MatchSheet } from './sheets/MatchSheet';
+import { MatchBanner } from './match/MatchBanner';
+import { MatchEntryChip } from './match/MatchEntryChip';
 import { FloorPlanView } from './FloorPlanView';
 import { AiPreviewBanner, AiRuntime, AiSheet, AiStatusPill } from './sheets/AiSheet';
 import { CatalogSheet } from './sheets/CatalogSheet';
@@ -138,7 +141,7 @@ export function EditorShell({
       : t('editor.saved', { v: store.version });
 
   return (
-    <div className="fixed inset-0 overflow-hidden bg-ink-100" data-testid="editor">
+    <div className="fixed inset-0 overflow-hidden bg-ink-100 outline-none" tabIndex={-1} data-testid="editor">
       <SurfacePlacementUI />
       <EditorAnnouncements />
       {/* Viewport fills the screen; everything else floats above it. */}
@@ -258,6 +261,7 @@ export function EditorShell({
       </div>
 
       {/* Notices: save errors, validation badges (FR-DSN-26), elevation wall switcher (FR-DSN-25). */}
+      {/* M9-5 W2: the match banner, chip and unsaved line stay clear of the tool rail below md (they leave 60 px on the right), so their tap targets are never under a floating button. */}
       <div className="pointer-events-none absolute left-1/2 top-[68px] z-10 flex w-[min(92vw,640px)] -translate-x-1/2 flex-col items-center gap-1.5 md:top-24">
         <PlacementNotice />
         {placeNotice && (
@@ -270,6 +274,8 @@ export function EditorShell({
             {spotsNotice}
           </Alert>
         )}
+        <MatchBanner />
+        <MatchEntryChip />
         {saveError && (
           <div className="pointer-events-auto w-full">
             <Alert tone="danger">
@@ -366,6 +372,7 @@ export function EditorShell({
       {!walking && designOpeningsEditEnabled() && <DesignOpeningsPanel />}
       {/* LV-8f: the held-by-joinery hint (nothing unless a move was held). */}
       <JoineryHintText />
+      {!readOnly && !walking && store.sheet === 'match' && <MatchSheet onClose={closeSheet} />}
       {/* LV-8h §10: stepped / blocked at a raised edge (nothing unless a floor drag hit one). */}
       <PlacementHintText />
       {modularOpen && store.modularSheet && <ModularSheet key={modularSheetKey(store.modularSheet)} request={store.modularSheet} />}

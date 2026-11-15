@@ -18,6 +18,23 @@ export const matcherEnvSchema = z.object({
   LOG_LEVEL: z.string().default('info'),
   /** Off by default: the process then idles and consumes nothing. */
   ROOM_MATCH_ENABLED: bool.default(false),
+  /**
+   * Owner decision 2026-11-15: an entry whose size is exact and unambiguous gets tier AUTO without a calibrated PHOTO table (core/size-auto.ts). Off by default;
+   * runs already made keep the tiers they were made with (the run identity does not include this flag), so a new Save or a MATCHER_VERSION bump produces the new tiers.
+   */
+  ROOM_MATCH_SIZE_AUTO: bool.default(false),
+  /**
+   * Owner decision 2026-11-15 (after the first run on a real salon: rank 2 was always within the margin, so size-based AUTO placed nothing). With ROOM_MATCH_SIZE_AUTO
+   * on, the rank-2 margin is not required: the best candidate (equal scores: colour distance, size error, product id) is placed and the entry is marked
+   * `autoAmbiguous`. Meant until PHOTO similarity is calibrated. Off by default; without ROOM_MATCH_SIZE_AUTO it does nothing.
+   */
+  ROOM_MATCH_SIZE_AUTO_AMBIGUOUS: bool.default(false),
+  /**
+   * Owner decision 2026-11-15 (second): the one switch. off | exact (= ROOM_MATCH_SIZE_AUTO) | exact-ambiguous (= ROOM_MATCH_SIZE_AUTO + _AMBIGUOUS) | fits: every
+   * suggestion that fits at scale 1 except Yaklaşık is placed (no axis tolerance beyond the engine's fit, no rank-2 margin); entries more than 3 cm / 5 % off are
+   * marked `autoLoose`. When set it wins over the two older booleans, which keep working as aliases when it is not set (`sizeAutoModeOf`).
+   */
+  ROOM_MATCH_SIZE_AUTO_MODE: optional.pipe(z.enum(['off', 'exact', 'exact-ambiguous', 'fits']).optional()),
   /** The matcher's own database role (infra/matcher-db-role.sql): SELECT on rooms, crops and catalogue, INSERT/UPDATE on room_match_runs. */
   /** Required while the matcher is on (checked in `matcherEnvProblems`): an idle matcher needs no database. */
   DATABASE_URL: optional,
@@ -86,4 +103,16 @@ export function loadMatcherConfig(env: NodeJS.ProcessEnv): MatcherConfig {
   if (!parsed.success) problems.push(...parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`));
   if (problems.length) throw new Error(`Invalid matcher environment:\n${problems.map((p) => `  ${p}`).join('\n')}`);
   return (parsed as { data: MatcherConfig }).data;
+}
+
+export type SizeAutoMode = 'off' | 'exact' | 'exact-ambiguous' | 'fits';
+/** The effective size-AUTO mode: ROOM_MATCH_SIZE_AUTO_MODE when set, else the two older booleans (ROOM_MATCH_SIZE_AUTO, then _AMBIGUOUS needs it). */
+export function sizeAutoModeOf(c: Pick<MatcherConfig, 'ROOM_MATCH_SIZE_AUTO' | 'ROOM_MATCH_SIZE_AUTO_AMBIGUOUS' | 'ROOM_MATCH_SIZE_AUTO_MODE'>): SizeAutoMode {
+  if (c.ROOM_MATCH_SIZE_AUTO_MODE) return c.ROOM_MATCH_SIZE_AUTO_MODE;
+  if (!c.ROOM_MATCH_SIZE_AUTO) return 'off';
+  return c.ROOM_MATCH_SIZE_AUTO_AMBIGUOUS ? 'exact-ambiguous' : 'exact';
+}
+/** The flags `processMatchJob` takes for a mode. */
+export function sizeAutoFlags(mode: SizeAutoMode): { sizeAuto: boolean; sizeAutoAmbiguous: boolean; sizeAutoFits: boolean } {
+  return { sizeAuto: mode !== 'off', sizeAutoAmbiguous: mode === 'exact-ambiguous' || mode === 'fits', sizeAutoFits: mode === 'fits' };
 }

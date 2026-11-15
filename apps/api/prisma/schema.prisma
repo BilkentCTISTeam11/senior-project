@@ -60,6 +60,11 @@ model User {
   homes              Home[]
   roomObjectCrops    RoomObjectCrop[]
   roomMatchRuns      RoomMatchRun[]
+  roomMatchDesignStates RoomMatchDesignState[]
+  matchCalibrationLabels RoomMatchCalibrationLabel[] @relation("CalibrationSource")
+  matchCalibrationLabelled RoomMatchCalibrationLabel[] @relation("CalibrationLabeller")
+  matchThresholdConfigsCreated RoomMatchThresholdConfig[] @relation("ThresholdCreator")
+  matchThresholdConfigsApproved RoomMatchThresholdConfig[] @relation("ThresholdApprover")
   designs            Design[]
   inquiries          InquiryThread[]
   messages           Message[]
@@ -1559,6 +1564,8 @@ model Room {
   document      Json
   captureStatus RoomCaptureStatus? @map("capture_status")
   captureReport Json?              @map("capture_report")
+  /// M9-4 P3: the capture's lane summary (scene-schema DetectionSummary, resolved form). Never in `document`, never in a response; NULL after a delete.
+  detectionSummary Json?           @map("detection_summary")
   schemaVersion Int                @default(1) @map("schema_version")
   createdAt     DateTime           @default(now()) @map("created_at")
   updatedAt     DateTime           @updatedAt @map("updated_at")
@@ -1569,6 +1576,8 @@ model Room {
   designs     Design[]
   objectCrops RoomObjectCrop[]
   matchRuns   RoomMatchRun[]
+  matchDesignStates RoomMatchDesignState[]
+  matchCalibrationLabels RoomMatchCalibrationLabel[]
   space       HomeSpace?
 
   @@index([userId])
@@ -1719,6 +1728,95 @@ model RoomMatchRun {
   @@map("room_match_runs")
 }
 
+/// M9-4 P1c (spec 2.2): the review state and the apply claim of the matcher's proposal, one row per design. Independent of any run row, so
+/// it outlives supersede, prune and the purge of PHOTO runs; it goes with the design, the room and the user.
+model RoomMatchDesignState {
+  designId  String   @id @map("design_id")
+  roomId    String   @map("room_id")
+  userId    String   @map("user_id")
+  /// `{runId, applyId, at, designVersion}` once the editor claimed the automatic apply; null before.
+  applied   Json?
+  /// `{[capturedId]: {state, productId?, answer?, at}}`.
+  entries   Json     @default("{}")
+  updatedAt DateTime @default(now()) @map("updated_at")
+
+  design Design @relation(fields: [designId], references: [id], onDelete: Cascade)
+  room   Room   @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([roomId])
+  @@index([userId])
+  @@map("room_match_design_state")
+}
+
+/// M9-4 P1d (docs/tasks/mobile/M9-4-P1d-calibration-spec.md 3): one label of the owner's calibration page for one candidate of one scanned object. A SNAPSHOT
+/// (derived ids, scores, enums; no image): `run_id` is a plain column because runs are pruned and superseded and the labels must survive that; they cascade
+/// with the room and the source account. All snapshot columns are copied by the server from the stored proposal and room document.
+model RoomMatchCalibrationLabel {
+  id               String   @id @default(uuid(7))
+  roomId           String   @map("room_id")
+  /// The source account (the owner's test account) the room belongs to.
+  userId           String   @map("user_id")
+  labellerId       String?  @map("labeller_id")
+  runId            String   @map("run_id")
+  matcherVersion   String   @map("matcher_version")
+  catalogueVersion String?  @map("catalogue_version")
+  /// `model@revision` of the embedder that scored the run.
+  embedder         String?
+  pass             String
+  capturedId       String   @map("captured_id")
+  groupId          String?  @map("group_id")
+  category         String
+  family           String
+  productId        String   @map("product_id")
+  rank             Int
+  score            Float
+  basis            String
+  appearanceScored Boolean  @map("appearance_scored")
+  fits             Boolean
+  approximate      Boolean
+  tier             String
+  components       Json?
+  sizeDeltaCm      Json?    @map("size_delta_cm")
+  /// SAME | SIMILAR | DIFFERENT | SKIP.
+  label            String
+  labelledAt       DateTime @default(now()) @map("labelled_at")
+  updatedAt        DateTime @default(now()) @map("updated_at")
+
+  room     Room  @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user     User  @relation("CalibrationSource", fields: [userId], references: [id], onDelete: Cascade)
+  labeller User? @relation("CalibrationLabeller", fields: [labellerId], references: [id], onDelete: SetNull)
+
+  @@unique([runId, capturedId, productId])
+  @@index([matcherVersion, family])
+  @@index([roomId])
+  @@map("room_match_calibration_labels")
+}
+
+/// M9-4 P1d (spec 3, 8): a per-family T_auto table derived from the labels. PROPOSED by the server, APPROVED only by the owner's explicit click. In P1d
+/// no process reads it (the matcher does not), so an approval changes no proposal. One PROPOSED and one APPROVED per matcher version (partial unique indexes
+/// in the migration). `evidence` holds aggregates only.
+model RoomMatchThresholdConfig {
+  id             String    @id @default(uuid(7))
+  /// PROPOSED | APPROVED | SUPERSEDED | REJECTED.
+  status         String
+  matcherVersion String    @map("matcher_version")
+  params         Json
+  evidence       Json
+  digest         String
+  createdById    String?   @map("created_by")
+  approvedById   String?   @map("approved_by")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  decidedAt      DateTime? @map("decided_at")
+  note           String?
+
+  createdBy  User? @relation("ThresholdCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  approvedBy User? @relation("ThresholdApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+
+  @@index([matcherVersion, status])
+  @@map("room_match_threshold_configs")
+}
+
 /// M9-4 (§3.4): one embedding of a catalogue image per (model, revision). A new revision is written as new rows beside the old
 /// ones; the matcher reads only the revision of its MATCHER_VERSION. `vec` is SigLIP 2 base (768-d); the partial HNSW index
 /// (vector_cosine_ops, WHERE model = 'siglip2-base') lives in the migration (Prisma has no index type for it). `lab` is the dominant CIE Lab colour of the image.
@@ -1763,6 +1861,7 @@ model Design {
   messages Message[]
   shares DesignShare[]
   copyInvites DesignCopyInvite[]
+  matchState RoomMatchDesignState?
 
   @@index([userId])
   @@index([roomId])

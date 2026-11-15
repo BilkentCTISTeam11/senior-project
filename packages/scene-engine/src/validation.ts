@@ -59,6 +59,7 @@ import { designOf, effectiveRoom, type DesignRoom } from './effectiveRoom';
 import { obstacleHit, WALKWAY_OBSTACLE_MAX_BASE_Y } from './designObstacles';
 import { ceilingOpeningItemIssues, ceilingOpeningProductIssues, type CeilingOpeningEnv } from './ceilingOpenings';
 import { capturedPairOverlaps } from './capturedPairs';
+import { convexIntersectionArea } from './layout/cohesion';
 import { ensureCounterClockwise, pointInPolygon, wallsOf, type WallSegment } from './polygon';
 import { floorElevationAt, footprintTouchesBothLevels } from './raisedAreas';
 import { isHangingWall, structureBottom, structureCorners } from './structures';
@@ -1141,6 +1142,19 @@ export function validateScene(
   const ctx = itemCheckContext(room, scene, polygon, opt, layout, products);
   const { structures } = ctx;
 
+  // M9-5: a matcher product that replaced a scanned box starts out where that box was. Overlaps the scan itself already had
+  // (the box against the boxes next to it, the box against the box another matcher product replaced) are the scan's, not the
+  // user's: they are not reported again unless the product overlaps more than its box did. A product that grows into a wall,
+  // a door, or a neighbour beyond its box stays reported.
+  const scanFootprints = matchScanFootprints(room, scene);
+  /** True when `current` overlaps `other` no more than the scan footprint `scan` did against `scanOther` (and did at all). */
+  const noWorseThanScan = (scan: Vec2[] | undefined, scanOther: Vec2[], current: Vec2[], currentOther: Vec2[]) => {
+    if (!scan) return false;
+    const before = convexIntersectionArea(scan, scanOther);
+    return before > 0 && convexIntersectionArea(current, currentOther) <= before + INHERITED_OVERLAP_SLACK_M2;
+  };
+
+
   // Task 61 (B1): items taller than the room that rest at their lowest legal y (`selfTooTall`); 61-H: a BLOCK like every
   // above-ceiling case, this set only picks the message; a SURFACE guest inherits it from its host.
   const tooTall = new Set(placed.filter((p) => selfTooTall(p, room)).map((p) => p.id));
@@ -1351,6 +1365,8 @@ export function validateScene(
       // Rugs lie under everything.
       if (ka === 'rug' || kb === 'rug') continue;
       if (!convexPolygonsOverlap(a.corners, b.corners)) continue;
+      const scanB = scanFootprints.get(b.id);
+      if (scanB && noWorseThanScan(scanFootprints.get(a.id), scanB, a.corners, b.corners)) continue;
       // A chair may tuck under a table as long as its centre (the seat) stays outside the table top.
       if ((ka === 'table' && kb === 'chair') || (ka === 'chair' && kb === 'table')) {
         const chair = ka === 'chair' ? a : b;
@@ -1375,6 +1391,7 @@ export function validateScene(
     if (productKind(floorItems[i]!.dims, floorItems[i]!.anchor) === 'rug') continue;
     for (const c of captured) {
       if (convexPolygonsOverlap(floorItems[i]!.corners, c.corners)) {
+        if (noWorseThanScan(scanFootprints.get(floorItems[i]!.id), c.corners, floorItems[i]!.corners, c.corners)) continue;
         issues.push({
           code: 'CAPTURED_OVERLAP',
           severity: 'WARNING',
@@ -1591,6 +1608,36 @@ export function validateScene(
 }
 
 /** CV2-16d0c: the stored scene's door/window products by opening id, for `ValidationOptions.previousOpeningProducts`. */
+/** Tolerance (m2, 50 cm2) for "no more overlap than the scan had": a product a few millimetres bigger than its box is still the scan's overlap. */
+const INHERITED_OVERLAP_SLACK_M2 = 0.005;
+
+/**
+ * M9-5: for every matcher item (origin MATCH) that replaces a scanned box, the footprint of that box (with the user's move applied, as the
+ * matcher places at the effective pose). Items the user placed themselves are not here: their overlaps are always theirs.
+ */
+function matchScanFootprints(room: Pick<RoomDocument, 'capturedObjects'>, scene: Pick<SceneDocument, 'items' | 'capturedEdits'>): Map<string, Vec2[]> {
+  const out = new Map<string, Vec2[]>();
+  if (!scene.capturedEdits?.length) return out;
+  const matchIds = new Set(scene.items.filter((i) => i.origin === 'MATCH').map((i) => i.id));
+  if (matchIds.size === 0) return out;
+  const objects = new Map(room.capturedObjects.map((o) => [o.id, o]));
+  for (const edit of scene.capturedEdits) {
+    const object = edit.replacedByItemId && matchIds.has(edit.replacedByItemId) ? objects.get(edit.capturedId) : undefined;
+    if (!object) continue;
+    out.set(
+      edit.replacedByItemId!,
+      footprintCorners({
+        cx: object.position.x + (edit.move?.dx ?? 0),
+        cz: object.position.z + (edit.move?.dz ?? 0),
+        width: object.width,
+        depth: object.depth,
+        rotationY: object.rotationY + (edit.move?.dRotationY ?? 0),
+      }),
+    );
+  }
+  return out;
+}
+
 export function previousOpeningProductsOf(scene: Pick<SceneDocument, 'openings'>): Map<string, string> {
   return new Map((scene.openings ?? []).flatMap((f) => (f.productId ? [[f.openingId, f.productId] as [string, string]] : [])));
 }
