@@ -519,6 +519,8 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
           let proxy = proxyStores.snapshot(clusters: marked, mergedInto: plan.mergedInto, scene: scene, liveWalls: liveWalls, costMs: latency(proxyCost), fitCostMs: latency(proxyStores.fitMs))
           clusterRows = proxyAttachRows(rows, proxy: proxy.rows)
           stats["proxy"] = proxy.stats
+          // Next to the host's `late` flag: how long the Done refit took on this queue (a slow phone or a -Onone dev build).
+          block["proxySnapshotMs"] = proxy.stats["snapshotMs"] ?? NSNull()
         } else { stats["proxy"] = ["noRoom": true] as [String: Any] }
       }
       block["frames"] = frameLog.rows; block["detections"] = detectionLog.rows; block["clusters"] = clusterRows

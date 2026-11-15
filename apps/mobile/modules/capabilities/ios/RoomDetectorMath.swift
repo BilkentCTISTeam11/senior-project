@@ -1010,6 +1010,7 @@ func detectorBoundedJSONCore(_ value: [String: Any]) -> [String: Any]? {
   }
   /// M9-7b P1: the shadow proxy members (about 40 KB: the cluster rows' `proxy`, `stats.proxy`, `settings.proxy`) are shed LAST among the optional members: only when none of
   /// them is left to drop and before a core row array is thinned; nothing changes when no proxy member is present.
+  /// Shed order with the shadow on (L3): `alt` pairs, then the C4 members, then the optional members (largest first), then the proxy members, then the core row arrays thin.
   func hasProxy() -> Bool {
     (result["clusters"] as? [[String: Any]])?.contains(where: { $0["proxy"] != nil }) == true || (result["stats"] as? [String: Any])?["proxy"] != nil
       || (result["settings"] as? [String: Any])?["proxy"] != nil

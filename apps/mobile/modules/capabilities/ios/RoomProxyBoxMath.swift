@@ -38,6 +38,8 @@ enum RoomProxy {
   static let verticalLo: Float = 0.01, verticalHi: Float = 0.99
   static let footprintMarginM: Float = 0.1, maxBoxesPerDetection = 4
   static let evictAfterS = 5.0, fitIntervalS = 1.0, fitBudgetMs = 5.0, aspectTolerance = 0.01
+  /// The fit tick always fits this many dirty stores (oldest first) before the time budget applies.
+  static let minFitsPerTick = 6
   /// A store that took this many detections and never reached `minFrames` (flush items: all samples fall in the rejection band) stops competing for the
   /// per-frame slots, so six ceiling spots cannot starve the plants.
   static let hopelessAttempts = 12
@@ -48,6 +50,10 @@ enum RoomProxy {
   static let roundAzimuthDeg: Float = 150
   /// The foreground band behind the near mode is capped at 1.2 x the cluster width (at least 0.35 m), so furniture behind a small item stays out.
   static let bandWidthShare: Float = 1.2, bandMinM: Float = 0.35
+  /// A fitted width over 1.2 x the ray width + 3 cm is flagged `touching`: w and d are then not measured.
+  static let touchingShare: Float = 1.2, touchingSlackM: Float = 0.03
+  /// An item narrower than this many voxels (ray width) is `slender`: nothing is measured.
+  static let slenderVoxels: Float = 3
   /// Only a curtain reaches the floor and the ceiling; every other wall item keeps its measured bottom and top.
   static let wallSnapKeys: Set<String> = ["textiles.curtain"]
   /// The drift reference follows the cluster median with this gain per observation.
@@ -61,24 +67,35 @@ enum RoomProxy {
     "decor.plant": 1.5, "lighting.chandelier": 1.5, "climate.ceiling_fan": 1.5, "lighting.pendant": 1.2]
   static let defaultExtentM: Float = 1.0
   static func extent(_ key: String) -> Float { extentM[key] ?? defaultExtentM }
+  /// How far behind the near mode the foreground band reaches: the class extent, capped at max(0.35 m, 1.2 x the cluster width, the class's largest measurable depth). A cap built
+  /// on the width alone is unsound (a 0.3 m wide item seen from the side is 0.8 m deep along the ray: reading d 0.51 `measured`, centre 17 cm off), so the largest depth the fit
+  /// may report is always inside it; with the class table that makes the cap inert (`capped` false), and it stays as a guard for a class added with a larger extent. When it does
+  /// cut, the samples that touch it are counted and the third axis is not measured (`bandCapped`).
+  static func bandBehind(key: String, anchor: String, width: Float) -> (behind: Float, capped: Bool) {
+    let e = extent(key)
+    guard width > 0 else { return (e, false) }
+    let upper = depthRange(key: key, anchor: anchor, widthUpper: detectorClassRanges(key: key, anchor: anchor, ceilingHeight: 2.6).width.upperBound).upperBound
+    let cap = max(bandMinM, bandWidthShare * width, upper)
+    return (min(e, cap), cap < e)
+  }
   static func epsilon(_ range: Float) -> Float { epsBaseM + epsRange * range }
   /// The measurable range of the third axis: the standoff of a wall item, the horizontal depth of a floor or ceiling item.
   static func depthRange(key: String, anchor: String, widthUpper: Float) -> ClosedRange<Float> { anchor == "WALL" ? 0.02...1.0 : 0.05...max(0.6, widthUpper) }
   /// The only row members (numbers, statuses and counters). `raw` is the fit before any clamp or snap: size [w, h, d] and bottom, top above the floor.
   static let rowKeys: Set<String> = ["src", "box", "axes", "frames", "voxels", "views", "spreadDeg", "yawSource", "facing", "flags", "defaultFrom", "baseAboveFloor",
-    "standoff", "snap", "fit", "deltaVsRay", "on", "raw", "frontN", "restN", "azimuthDeg", "highShare", "rangeM", "capDrops", "coarse", "smearM", "driftResets", "union", "wallBacked"]
+    "standoff", "snap", "fit", "deltaVsRay", "on", "raw", "frontN", "restN", "azimuthDeg", "highShare", "rangeM", "capDrops", "coarse", "smearM", "driftResets", "union", "wallBacked", "componentN", "supportedN"]
   /// `round`: a declared round class (plant, chandelier, ceiling fan, pendant) took the wall-direction yaw; `lowAspect`: any other class whose footprint is under 1.25 : 1
   /// (or under 8 cells) did the same; `noSeed`: no near-mode voxel was marked, so the whole store was used.
-  static let flagVocabulary: Set<String> = ["oversize", "lowBase", "wallBacked", "coarse", "capDrop", "thin", "round", "lowAspect", "noSeed", "snapFloor", "snapCeiling"]
+  static let flagVocabulary: Set<String> = ["oversize", "lowBase", "wallBacked", "coarse", "capDrop", "thin", "round", "lowAspect", "noSeed", "bandCapped", "touching", "slender", "snapFloor", "snapCeiling"]
   static var settingsJSON: [String: Any] {
     ["voxelM": voxelM, "coarseVoxelM": coarseVoxelM, "maxVoxels": maxVoxels, "maxStores": maxStores, "maxViews": maxViews, "sampleDepthM": [minDepth, maxDepth],
      "bandBehindM": bandBehindM, "reads": [maxReads, fairReads], "detections": [maxDetections, fairDetections], "epsilon": [epsBaseM, epsRange],
      "minFrames": minFrames, "minSupportFrames": minSupportFrames, "bar": [barMin, barShare], "podiumMinM": podiumMinM, "snapExtraM": snapExtraM,
      "wallBackM": wallBackM, "spreadDeg": spreadDeg, "hysteresisDeg": hysteresisDeg, "wallSnapDeg": wallSnapDeg, "roundAspect": roundAspect, "areaTie": areaTie,
-     "extentPercentiles": [extentLo, extentHi], "verticalPercentiles": [verticalLo, verticalHi], "evictAfterS": evictAfterS, "fitIntervalS": fitIntervalS, "driftRefGain": refGain, "fitBudgetMs": fitBudgetMs,
+     "extentPercentiles": [extentLo, extentHi], "verticalPercentiles": [verticalLo, verticalHi], "evictAfterS": evictAfterS, "fitIntervalS": fitIntervalS, "driftRefGain": refGain, "fitBudgetMs": fitBudgetMs, "minFitsPerTick": minFitsPerTick,
      "shadowEnabled": shadowEnabled, "extentM": extentM, "defaultExtentM": defaultExtentM, "roundKeys": roundKeys.sorted(), "thinKeys": thinKeys.sorted(),
      "depthRange": ["wall": [0.02, 1.0], "other": [0.05, "max(0.6, class width upper bound)"]], "rest": ["gapVoxels": 2, "pct": 0.05, "minShare": 0.10, "min": 8], "azimuthDeg": roundAzimuthDeg,
-     "bandCap": ["share": bandWidthShare, "minM": bandMinM], "snapBandExtra": "eps + voxel + 4 cm", "wallSnapKeys": ["textiles.curtain"]]
+     "bandCap": ["share": bandWidthShare, "minM": bandMinM], "touching": [touchingShare, touchingSlackM], "slenderVoxels": slenderVoxels, "snapBandExtra": "eps + voxel + 4 cm", "wallSnapKeys": ["textiles.curtain"]]
   }
 }
 
@@ -175,6 +192,8 @@ struct RoomProxyFit {
   var smearM: Float = 0
   var driftResets = 0
   var unionOf = 0
+  /// Supported voxels before and after the own-component filter.
+  var supportedN = 0, componentN = 0
 }
 
 // MARK: - The store
@@ -201,10 +220,13 @@ struct RoomProxyStore {
   var attempts = 0
   var capDrops = 0
   var driftResets = 0
-  var highN = 0, samplesN = 0
+  var highN = 0, samplesN = 0, capTouch = 0
   var rangeSum: Float = 0
   var rangeN = 0
   var faceArea: Float = 0
+  /// The cluster's ray width (m), from the detection: the own-component filter cannot tell a surface touching the item from the item (a sofa 5 cm beside a plant), so a fitted width
+  /// well over the ray width is flagged `touching`.
+  var rayWidth: Float = 0
   var outsideSince: Double?
   var dirtySince: Double?
   var yaw: Float?
@@ -295,7 +317,7 @@ struct RoomProxyStore {
     for i in index.indices { index[i] = 0 }
     voxelSize = RoomProxy.voxelM
     origin = position; ref = position; views.removeAll(keepingCapacity: true)
-    frames = 0; lastFrame = -1; rangeSum = 0; rangeN = 0; capDrops = 0; highN = 0; samplesN = 0
+    frames = 0; lastFrame = -1; rangeSum = 0; rangeN = 0; capDrops = 0; highN = 0; samplesN = 0; capTouch = 0
   }
   mutating func admitView(cam: SIMD3<Float>, ray: SIMD3<Float>) {
     if views.count < RoomProxy.maxViews, roomDepthAdmitsView(views, cam: cam, ray: ray) { views.append(RoomDepthView(cam: cam, ray: ray)) }
@@ -467,8 +489,8 @@ extension RoomProxyStore {
   /// The component of the voxels that took a near-mode sample in the central part of the detection box (the item's own front surface), connected through 12 cm cells (26
   /// neighbours on that coarser grid, which bridges the 1-2 voxel gaps of a thinly sampled or grazing face): furniture behind the item (a sofa, a wall of shelves) is another
   /// component and stays out. With no seed voxel every voxel counts (flag `noSeed`). Membership only: the result does not depend on the order of any container.
-  private func ownComponent() -> [Bool]? {
-    let size = max(1, Int((0.12 / voxelSize).rounded()))
+  func ownComponent(cellMetres: Float = 0.12) -> [Bool]? {
+    let size = max(1, Int((cellMetres / voxelSize).rounded()))
     func floorDiv(_ a: Int) -> Int { a >= 0 ? a / size : -((-a + size - 1) / size) }
     func key(_ x: Int, _ y: Int, _ z: Int) -> Int64 { (Int64(x + 1 << 20) << 42) | (Int64(y + 1 << 20) << 21) | Int64(z + 1 << 20) }
     var cellOf = [Int64](repeating: 0, count: voxels.count)
@@ -509,16 +531,18 @@ extension RoomProxyStore {
     var centres: [SIMD3<Float>] = []
     centres.reserveCapacity(voxels.count)
     let minFrames = UInt8(RoomProxy.minSupportFrames)
-    for i in voxels.indices where voxels[i].frames >= minFrames && (component?[i] ?? true) {
+    var supportedAll = 0
+    for i in voxels.indices where voxels[i].frames >= minFrames {
       let v = voxels[i]
       var neighbour = false
       search: for dx in -1...1 { for dy in -1...1 { for dz in -1...1 where dx != 0 || dy != 0 || dz != 0 {
         if let j = find(Int(v.x) + dx, Int(v.y) + dy, Int(v.z) + dz), voxels[j].frames >= minFrames { neighbour = true; break search }
       } } }
-      if neighbour { centres.append(centre(v)) }
+      if neighbour { supportedAll += 1; if component?[i] ?? true { centres.append(centre(v)) } }
     }
     let supported = centres.count
-    result.voxels = supported
+    result.voxels = supported; result.supportedN = supportedAll; result.componentN = supported
+    if capTouch >= max(3, samplesN / 50) { result.flags.append("bandCapped") }
     guard supported >= 3 else { return result }
     let spec = detectorClassRanges(key: key, anchor: anchor, ceilingHeight: ceilingHeight)
     let bar = max(RoomProxy.barMin, RoomProxy.barShare * faceArea / (vs * vs))
@@ -582,7 +606,9 @@ extension RoomProxyStore {
     if anchor == "WALL", let wi = frame.wall {
       let w = scene.walls[wi]
       nWall = w.origin.x * sinY + w.origin.z * cosY
-      depth = max(0, proxyQuantile(ns.map { $0 - nWall }.sorted(), RoomProxy.extentHi)); nMid = nWall + depth / 2
+      // The standoff is the front face's voxel centre (p97). In a coarse (8 cm) store the noise tail fills the next cell out and that centre reads up to 6 cm too far (0.200 for a
+      // 0.14 curtain): half a voxel is taken off, which keeps the error under the 5 cm target.
+      depth = max(0, proxyQuantile(ns.map { $0 - nWall }.sorted(), RoomProxy.extentHi) - (coarse ? vs / 2 : 0)); nMid = nWall + depth / 2
       result.frontN = depth
     } else {
       let nExt = Self.trimmed(ns, RoomProxy.extentLo, RoomProxy.extentHi)
@@ -618,12 +644,21 @@ extension RoomProxyStore {
       return .measured
     }
     result.rawSize = SIMD3(widthM, top - bottom, depth)
+    if rayWidth > 0, widthM > RoomProxy.touchingShare * rayWidth + RoomProxy.touchingSlackM { result.flags.append("touching") }
+    // Slender: an item narrower than 3 voxels (a lamp pole) is below the resolution, and its nearer upper part falls outside the foreground band (a tall thin item seen
+    // from above reads half its height): no axis is measured.
+    let slender = rayWidth > 0 && rayWidth < RoomProxy.slenderVoxels * vs
+    if slender { result.flags.append("slender") }
     var w = widthM, h = heightM, d = depth
-    let heightIsRoom = abs(spec.height.upperBound - ceilingHeight) < 1e-3
-    let wStatus = status(&w, spec.width, gate), hStatus = status(&h, spec.height, gate, roomHigh: heightIsRoom)
+    // Only a curtain can be as tall as the room; a cabinet that reaches the ceiling is `clamped` and `oversize` in any room height.
+    let heightIsRoom = RoomProxy.wallSnapKeys.contains(key) && abs(spec.height.upperBound - ceilingHeight) < 1e-3
+    var wStatus = status(&w, spec.width, gate)
+    if result.flags.contains("touching") || slender { wStatus = .default }
+    let hStatus = slender ? RoomProxyAxis.default : status(&h, spec.height, gate, roomHigh: heightIsRoom)
     if (wStatus == .clamped && widthM >= spec.width.upperBound * RoomProxy.oversizeShare) || (hStatus == .clamped && !heightIsRoom && heightM >= spec.height.upperBound * RoomProxy.oversizeShare) {
       result.flags.append("oversize")
     }
+    if result.flags.contains("bandCapped") || result.flags.contains("touching") || slender { depthMeasurable = false }
     var dStatus = status(&d, RoomProxy.depthRange(key: key, anchor: anchor, widthUpper: spec.width.upperBound), depthMeasurable)
     if RoomProxy.thinKeys.contains(key) {
       dStatus = .clamped; d = detectorClassDepth(key: key, anchor: anchor, width: w)
@@ -759,7 +794,7 @@ struct RoomProxyStores {
       let accepted = sample(map: map, camera: camera, detection: d, near: stat.d, scene: f.scene, wall: wall, boxes: boxIndices, fair: f.fair, store: si, frameId: frameId)
       if accepted == 0 { stats.rejected += 1; continue }
       if slots[si].lastFrame != frameCounter { slots[si].frames += 1; slots[si].lastFrame = frameCounter }
-      slots[si].faceArea = d.faceArea
+      slots[si].faceArea = d.faceArea; slots[si].rayWidth = d.width
       let centre = placementImageRay(u: Float(d.rect.midX) * camera.resolution.x, v: Float(d.rect.midY) * camera.resolution.y, intrinsics: camera.intrinsics, cameraTransform: camera.transform)
       slots[si].admitView(cam: cam, ray: centre.direction)
       if slots[si].dirtySince == nil { slots[si].dirtySince = f.t }
@@ -778,9 +813,9 @@ struct RoomProxyStores {
     let reads = fair ? RoomProxy.fairReads : RoomProxy.maxReads
     let stride = max(1, Int(ceil(sqrt(Double((x1 - x0 + 1) * (y1 - y0 + 1)) / Double(reads)))))
     let phaseX = frameCounter % stride, phaseY = (frameCounter / stride) % stride
-    // Behind the near mode: the class's own depth along the ray, capped at 1.2 x the cluster width (at least 0.35 m) so furniture behind a small item stays out.
-    var behind = RoomProxy.extent(d.key)
-    if d.width > 0 { behind = min(behind, max(RoomProxy.bandMinM, RoomProxy.bandWidthShare * d.width)) }
+    // Behind the near mode: the class's own depth along the ray (`bandBehind`); furniture behind the item is kept out by the own-component filter of the fit.
+    let band = RoomProxy.bandBehind(key: d.key, anchor: d.anchor, width: d.width)
+    let behind = band.behind
     let lo = max(RoomProxy.minDepth, near - RoomProxy.bandBehindM), hi = min(RoomProxy.maxDepth, near + behind)
     // Seed voxels: near-mode samples (within the near band) of the central 60 % of the box, the item's own front surface.
     let cxn = Float(rect.midX) * Float(w), cyn = Float(rect.midY) * Float(h), hwx = Float(rect.width) * RoomDepth.centralShare * Float(w) / 2, hhy = Float(rect.height) * RoomDepth.centralShare * Float(h) / 2
@@ -791,7 +826,7 @@ struct RoomProxyStores {
     let side: Float = wallPlane.map { simd_dot(cam - $0.origin, $0.normal) >= 0 ? 1 : -1 } ?? 1
     let boxList = boxes.map { scene.boxes[$0] }
     let confidence = map.confidence
-    var accepted = 0, high = 0
+    var accepted = 0, high = 0, capTouch = 0
     var rangeSum: Float = 0
     var y = y0 + phaseY
     while y <= y1 {
@@ -832,11 +867,12 @@ struct RoomProxyStores {
         let seed = abs(z - near) <= RoomDepth.nearBand && abs(Float(x) + 0.5 - cxn) <= hwx && abs(Float(y) + 0.5 - cyn) <= hhy
         slots[si].add(p, frame: frameId, seed: seed)
         accepted += 1; rangeSum += z
+        if band.capped, z >= hi - 0.04 { capTouch += 1 }
         if let confidence, confidence[i] >= 2 { high += 1 }
       }
       y += stride
     }
-    if accepted > 0 { slots[si].rangeSum += rangeSum; slots[si].rangeN += accepted; slots[si].samplesN += accepted; slots[si].highN += high }
+    if accepted > 0 { slots[si].rangeSum += rangeSum; slots[si].rangeN += accepted; slots[si].samplesN += accepted; slots[si].highN += high; slots[si].capTouch += capTouch }
     return accepted
   }
 
@@ -855,7 +891,8 @@ struct RoomProxyStores {
     let start = ProcessInfo.processInfo.systemUptime
     var done = 0
     for i in dirty {
-      if done > 0, (ProcessInfo.processInfo.systemUptime - start) * 1000 >= RoomProxy.fitBudgetMs { stats.fitDeferred += dirty.count - done; break }
+      // At least `minFitsPerTick` stores a tick whatever the clock says (a -Onone dev build is 10-25 x slower, and a pure time budget starved it: 499 deferred), then the time budget.
+      if done >= RoomProxy.minFitsPerTick, (ProcessInfo.processInfo.systemUptime - start) * 1000 >= RoomProxy.fitBudgetMs { stats.fitDeferred += dirty.count - done; break }
       let fit = slots[i].fit(scene: scene, ceilingHeight: scene.ceiling - scene.floor)
       apply(fit, to: i)
       done += 1
@@ -873,14 +910,14 @@ struct RoomProxyStores {
   /// A merged lead's fit: the union of its members' stores (read-only), re-keyed on the lead's grid at the coarser of the members' resolutions. Voxels that fall
   /// together add their hits and combine their frames as in one store; the union is capped like one store. Views admit in member order; the frame count is the
   /// largest of the members (they saw the same frames).
-  func union(lead leadId: String, members: [String], faceArea: Float) -> RoomProxyStore? {
+  func union(lead leadId: String, members: [String], faceArea: Float, rayWidth: Float = 0) -> RoomProxyStore? {
     let ids = [leadId] + members
     let parts = ids.compactMap { store($0) }
     guard let base = parts.first else { return nil }
     var out = RoomProxyStore(clusterId: leadId, key: base.key, anchor: base.anchor, surfaceId: base.surfaceId, position: base.origin)
     out.voxelSize = parts.map(\.voxelSize).max() ?? RoomProxy.voxelM
     out.yaw = base.yaw; out.yawSource = base.yawSource; out.yawPending = base.yawPending; out.latched = base.latched
-    out.faceArea = faceArea
+    out.faceArea = faceArea; out.rayWidth = rayWidth
     for part in parts {
       for v in part.voxels { out.merge(part.centre(v), hits: v.hits, last: v.last, frames: v.frames, seed: v.seed) }
       out.frames = max(out.frames, part.frames); out.rangeSum += part.rangeSum; out.rangeN += part.rangeN; out.attempts += part.attempts
@@ -901,6 +938,7 @@ func proxyRow(_ fit: RoomProxyFit, ray: DetectorClusterBox?, on: Bool) -> [Strin
   if fit.size.x > 0 || fit.restN > 0 || fit.voxels > 0 {
     row["raw"] = ["size": [fit.rawSize.x, fit.rawSize.y, fit.rawSize.z], "bottom": fit.rawBottom, "top": fit.rawTop] as [String: Any]
     row["frontN"] = fit.frontN; row["restN"] = fit.restN; row["azimuthDeg"] = fit.azimuthDeg; row["smearM"] = fit.smearM
+    row["componentN"] = fit.componentN; row["supportedN"] = fit.supportedN
   }
   row["highShare"] = fit.highShare; row["rangeM"] = fit.rangeM; row["capDrops"] = fit.capDrops; row["coarse"] = fit.coarse; row["driftResets"] = fit.driftResets
   row["wallBacked"] = fit.flags.contains("wallBacked")
@@ -954,7 +992,12 @@ extension RoomProxyStores {
                          costMs: [String: Any], fitCostMs: [String: Any]) -> RoomProxySnapshot {
     let start = ProcessInfo.processInfo.systemUptime
     let height = scene.ceiling - scene.floor
+    // Only the dirty stores are refitted (the cached fit of every other store is reused): a dev build at -Onone spent 274 ms refitting 96 full stores, which eats into the 3 s
+    // Done timeout. A store that never got a fit is fitted too (cheap: it has no supported voxels).
+    var refit = 0
     for i in slots.indices {
+      if slots[i].dirtySince == nil, slots[i].lastFit != nil { continue }
+      refit += 1
       let fit = slots[i].fit(scene: scene, ceilingHeight: height, vote: slots[i].dirtySince != nil)
       slots[i].dirtySince = nil
       if !(slots[i].latched && fit.src != "depth") { slots[i].lastFit = fit; if fit.src == "depth" { slots[i].latched = true } }
@@ -968,7 +1011,7 @@ extension RoomProxyStores {
     for lead in members.keys.sorted() where lead < clusters.count {
       let ids = members[lead]!.filter { $0 < clusters.count }.map { clusters[$0].clusterId }
       let leadCluster = clusters[lead]
-      guard var u = union(lead: leadCluster.clusterId, members: ids, faceArea: leadCluster.size.x * leadCluster.size.y) else { continue }
+      guard var u = union(lead: leadCluster.clusterId, members: ids, faceArea: leadCluster.size.x * leadCluster.size.y, rayWidth: leadCluster.size.x) else { continue }
       var fit = u.fit(scene: scene, ceilingHeight: height)
       fit.memberHash = proxyMemberHash([leadCluster.clusterId] + ids)
       fit.unionOf = 1 + ids.filter { store($0) != nil }.count
@@ -993,7 +1036,7 @@ extension RoomProxyStores {
     var stats: [String: Any] = ["stores": slots.count, "evicted": self.stats.evicted, "denied": self.stats.denied, "noDepth": self.stats.noDepth, "noRaw": self.stats.noRaw,
       "rejected": self.stats.rejected, "noWall": self.stats.noWall, "aspectSkip": self.stats.aspectSkip, "fitDeferred": self.stats.fitDeferred, "driftReset": self.stats.driftReset,
       "thermalSkipped": self.stats.thermalSkipped, "frames": self.stats.frames, "detections": self.stats.detections, "fitTicks": self.stats.fitTicks,
-      "bytesMax": max(self.stats.bytesMax, bytes), "storesMax": self.stats.storesMax, "unions": unions, "deniedByKey": self.stats.deniedByKey, "costMs": costMs, "fitMs": fitCostMs]
+      "bytesMax": max(self.stats.bytesMax, bytes), "storesMax": self.stats.storesMax, "unions": unions, "snapshotRefits": refit, "deniedByKey": self.stats.deniedByKey, "costMs": costMs, "fitMs": fitCostMs]
     var share: [String: Any] = [:]
     for anchor in measured.keys.sorted() { let r = measured[anchor]!; share[anchor] = ["stores": r[0], "depth": r[1], "w": r[2], "h": r[3], "d": r[4]] as [String: Int] }
     stats["measuredShare"] = share

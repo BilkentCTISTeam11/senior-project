@@ -154,12 +154,12 @@ struct Item {
 /// Feeds the cameras one per frame (frame time 0, 1, 2 ... so the 1 Hz tick could run) and returns the stores.
 @discardableResult
 func feed(_ stores: inout RoomProxyStores, _ item: Item, prims: [Prim], objects: [RoomColorObject] = [], cams: [RoomCropCamera], clusterId: String? = nil, score: Float = 0.9, seed: UInt64 = 7,
-          t0: Double = 0, fair: Bool = false, noise: Bool = true, positionAt: ((Int) -> SIMD3<Float>)? = nil, width: Float = 0) -> RoomProxyScene {
+          t0: Double = 0, fair: Bool = false, noise: Bool = true, positionAt: ((Int) -> SIMD3<Float>)? = nil) -> RoomProxyScene {
   let sc = scene(objects)
   for (i, cam) in cams.enumerated() {
     let map = render(cam, prims, width: depthW, height: depthH, seed: seed &+ UInt64(i) &* 977, noise: noise)
     let d = RoomProxyDetection(id: 0, clusterId: clusterId ?? item.clusterId, key: item.key, anchor: item.anchor, surfaceId: item.surfaceId, score: score, rect: rect(of: item.aim, cam), position: positionAt?(i) ?? item.position,
-      radius: item.anchor == "CEILING" ? 0.35 : item.anchor == "WALL" ? 0.4 : 0.6, faceArea: item.size.x * item.size.y, clusterN: 5, width: width)
+      radius: item.anchor == "CEILING" ? 0.35 : item.anchor == "WALL" ? 0.4 : 0.6, faceArea: item.size.x * item.size.y, clusterN: 5, width: item.size.x)  // the production width: the cluster's ray width
     stores.observe(RoomProxyFrame(t: t0 + Double(i), camera: cam, raw: map, detections: [d], scene: sc, fair: fair))
   }
   return sc
@@ -284,7 +284,7 @@ struct RoomProxyTests {
       let item = Item(key: "appliances.heater_floor", anchor: "FLOOR", surfaceId: nil, position: SIMD3(0, 0, -0.2), aim: corners(SIMD3(0, 0.4, -0.4), SIMD3(0.15, 0.4, 0.4)), size: SIMD2(0.3, 0.8))
       let sc = feed(&stores, item, prims: [.box(center: SIMD3(0, 0.4, -0.4), half: half, yaw: .pi / 2)], cams: arc(center: SIMD3(0, 0.4, -0.4), radius: 1.7, degrees: [-25, -12, 0, 12, 25, 18, -18]))
       let fit = fitOf(stores, item.clusterId, sc)
-      print("METRIC floor box turned: \(describe(fit))")
+      print("METRIC floor box turned: component \(fit.componentN) \(describe(fit))")
       check(near(fit.size.x, 0.3, 0.05) && near(fit.size.z, 0.8, 0.12) && fit.axes[2] == .measured, "the viewed face is w (0.3), d is within 15 % of 0.8: \(fit.size)")
       check(cerr(fit, SIMD3(0, 0.4, -0.4)) <= 0.10, "turned box: centre within 10 cm: \(cerr(fit, SIMD3(0, 0.4, -0.4)))")
       check(deg(proxyAngleDiff(fit.yaw, 0)) <= 8, "the front faces the camera (+z): \(deg(fit.yaw))")
@@ -425,15 +425,16 @@ struct RoomProxyTests {
       print("METRIC full-height curtain: \(describe(cf))")
       check(cf.flags.contains("snapFloor") && cf.flags.contains("snapCeiling") && near(cf.size.y, 2.5, 0.03), "a full-height curtain snaps to both: \(cf.flags) h \(cf.size.y)")
       check(cf.rawBottom > 0.01 || cf.rawTop < 2.5, "the pre-snap bottom and top are logged: \(cf.rawBottom) \(cf.rawTop)")
+      check(cf.flags.contains("coarse") && cf.standoff.map { $0 <= 0.14 + 0.05 } == true && cf.axes[2] == .measured, "a coarse (8 cm) store reads the 0.14 m curtain standoff within the 5 cm target: \(cf.standoff ?? -1)")
     }
 
     // MARK: H5: furniture behind the item stays out. A plant 0.5 m in front of a wide box primitive (no RoomPlan box): only the plant's own component is fitted, with and without the width cap.
     do {
       let behind = Prim.box(center: SIMD3(0, 0.6, -1.2), half: SIMD3(0.8, 0.6, 0.25), yaw: 0)
       let item = Item(key: "decor.plant", anchor: "FLOOR", surfaceId: nil, position: SIMD3(0, 0, 0.05), aim: corners(SIMD3(0, 0.5, -0.2), SIMD3(0.25, 0.5, 0.25)), size: SIMD2(0.5, 1.0))
-      for cap in [Float(0), 0.5] {
+      for cap in [Float(0)] {
         var stores = RoomProxyStores()
-        let sc = feed(&stores, item, prims: [.cylinder(x: 0, z: -0.2, r: 0.25, y0: 0, y1: 1.0), behind], cams: arc(center: SIMD3(0, 0.5, -0.2), radius: 1.7, degrees: [-15, -10, -5, 0, 5, 10, 15, -12, 8, 3]), width: cap)
+        let sc = feed(&stores, item, prims: [.cylinder(x: 0, z: -0.2, r: 0.25, y0: 0, y1: 1.0), behind], cams: arc(center: SIMD3(0, 0.5, -0.2), radius: 1.7, degrees: [-15, -10, -5, 0, 5, 10, 15, -12, 8, 3]))
         let fit = fitOf(stores, item.clusterId, sc)
         let store = stores.store(item.clusterId)!
         let farthest = store.voxels.map { store.centre($0).z }.min() ?? 0
@@ -441,6 +442,121 @@ struct RoomProxyTests {
         check(near(fit.size.x, 0.5, 0.1) && cerr(fit, SIMD3(0, 0.5, -0.2)) <= 0.10 && !fit.flags.contains("noSeed"), "furniture behind the plant is excluded (cap \(cap)): \(describe(fit))")
         if cap == 0 { check(farthest < -0.9, "without the cap the furniture is in the store (the component filter alone does the work): \(farthest)") }
       }
+    }
+
+    // MARK: M2: only a curtain may be as tall as the room. A tall cabinet in a 2.4 m and in a 2.6 m room is `clamped` and `oversize` in both (direct synthetic stores, no rendering).
+    func syntheticStore(key: String, anchor: String, position: SIMD3<Float>, views: [(SIMD3<Float>, SIMD3<Float>)], faceArea: Float = 0.5, rayWidth: Float = 0.5, frames: Int = 5,
+                        points: (Int) -> (SIMD3<Float>, Bool)?, count: Int = 900) -> RoomProxyStore {
+      var s = RoomProxyStore(clusterId: "syn", key: key, anchor: anchor, surfaceId: anchor == "WALL" ? "W-N" : nil, position: position)
+      for i in 0..<count { if let (p, seed) = points(i) { s.add(p, frame: UInt16(1 + i % frames), seed: seed) } }
+      s.frames = frames; s.faceArea = faceArea; s.rayWidth = rayWidth; s.rangeSum = 2 * 100; s.rangeN = 100
+      for v in views { s.admitView(cam: v.0, ray: simd_normalize(v.1)) }
+      return s
+    }
+    func roomScene(ceiling: Float) -> RoomProxyScene { RoomProxyScene(walls: walls, floor: 0, ceiling: ceiling, edges: placement.edges, objects: []) }
+    for ceiling in [Float(2.4), 2.6] {
+      var rng = Rng(state: 31)
+      let height = ceiling - 0.03
+      var store = syntheticStore(key: "storage.cabinet_tall", anchor: "FLOOR", position: SIMD3(0, 0, -0.3), views: [(SIMD3(0, 1.4, 1.8), SIMD3(0, -0.1, -1)), (SIMD3(1, 1.4, 1.5), SIMD3(-0.5, -0.1, -1))], rayWidth: 0.8,
+        points: { _ in (SIMD3((rng.unit() - 0.5) * 0.8, rng.unit() * height, 0.2 + rng.unit() * 0.01), true) }, count: 6000)
+      let fit = store.fit(scene: roomScene(ceiling: ceiling), ceilingHeight: ceiling)
+      check(fit.axes[1] == .clamped && fit.flags.contains("oversize"), "a cabinet as tall as a \(ceiling) m room is clamped + oversize (a room-high rule is for curtains only): \(describe(fit))")
+    }
+
+    // MARK: M4: the non-round third-axis gate, one condition at a time. (a) a 50 degree view spread with a thin rest: d default. (b) a rich rest with a 10 degree spread: d default. (c) both: measured.
+    do {
+      func box(restShare: Float, spread: Float) -> RoomProxyFit {
+        var rng = Rng(state: 77)
+        let a = spread * .pi / 360
+        var store = syntheticStore(key: "appliances.heater_floor", anchor: "FLOOR", position: SIMD3(0, 0, -0.2), views: [(SIMD3(-1.7 * sin(a), 1.4, 1.7 * cos(a)), SIMD3(sin(a), -0.2, -cos(a))), (SIMD3(1.7 * sin(a), 1.4, 1.7 * cos(a)), SIMD3(-sin(a), -0.2, -cos(a)))],
+          faceArea: 0.45, rayWidth: 0.5,
+          points: { _ in
+            let front = rng.unit() >= restShare
+            // the front face at n = +0.2 (z = -0.2), the rest on the side faces at depth 0.04 ... 0.4 behind it
+            return front ? (SIMD3((rng.unit() - 0.5) * 0.5, 0.05 + rng.unit() * 0.85, -0.2), true) : (SIMD3(0.25, 0.05 + rng.unit() * 0.85, -0.2 - 0.06 - rng.unit() * 0.34), false)
+          })
+        return store.fit(scene: sc0, ceilingHeight: 2.5)
+      }
+      let thin = box(restShare: 0.003, spread: 50), rich = box(restShare: 0.35, spread: 30), both = box(restShare: 0.35, spread: 50)
+      print("METRIC gate: thin rest \(thin.restN) spread \(Int(thin.spreadDeg)) -> \(thin.axes[2]); rich rest \(rich.restN) spread \(Int(rich.spreadDeg)) -> \(rich.axes[2]); both -> \(both.axes[2]) d \(fmt(both.size.z))")
+      check(thin.spreadDeg >= 35 && thin.restN < 8 && thin.axes[2] == .default, "spread over 35 degrees but a thin rest (\(thin.restN) voxels): d stays default")
+      check(rich.spreadDeg < 35 && rich.restN >= 8 && rich.axes[2] == .default, "a rich rest (\(rich.restN)) with a \(Int(rich.spreadDeg)) degree spread: d stays default")
+      check(both.axes[2] == .measured && near(both.size.z, 0.46, 0.08), "both conditions: d measured within 8 cm of 0.46 (front to the far side edge): \(both.size.z) \(both.axes[2])")
+    }
+
+    // MARK: B2, direct: a round item whose nearest wall is W-N (normal +z) seen only from the +x side takes the quarter turn that faces the cameras (yaw +90), and from -x yaw -90.
+    for (camX, expected) in [(Float(1.7), Float(90)), (-1.7, -90)] as [(Float, Float)] {
+      var rng = Rng(state: 5)
+      var store = syntheticStore(key: "decor.plant", anchor: "FLOOR", position: SIMD3(0, 0, -1.2), views: [(SIMD3(camX, 1.4, -1.2), SIMD3(-camX, -0.3, 0)), (SIMD3(camX, 1.4, -0.9), SIMD3(-camX, -0.3, -0.3))], faceArea: 0.5, rayWidth: 0.5,
+        points: { _ in let a = (rng.unit() - 0.5) * .pi; return (SIMD3(0.25 * cos(a) * (camX > 0 ? 1 : -1), 0.06 + rng.unit() * 0.9, -1.2 + 0.25 * sin(a)), true) })
+      let fit = store.fit(scene: sc0, ceilingHeight: 2.5)
+      check(fit.yawSource == "wall" && fit.facing == "none" && abs(deg(fit.yaw) - expected) < 1, "quarter turn toward the cameras at x \(camX): yaw \(deg(fit.yaw)) expected \(expected)")
+    }
+
+    // MARK: Band cap: `bandBehind` never cuts below the class's largest measurable depth; with the class table and the production width it is inert, so the turned box above is measured.
+    do {
+      for (key, anchor) in [("decor.plant", "FLOOR"), ("climate.radiator", "WALL"), ("lighting.chandelier", "CEILING"), ("textiles.curtain", "WALL"), ("storage.cabinet_tall", "FLOOR"), ("lighting.floor_lamp", "FLOOR")] {
+        for width in [Float(0.06), 0.3, 0.5, 1.0, 2.0] {
+          let band = RoomProxy.bandBehind(key: key, anchor: anchor, width: width)
+          let depthUpper = RoomProxy.depthRange(key: key, anchor: anchor, widthUpper: detectorClassRanges(key: key, anchor: anchor, ceilingHeight: 2.6).width.upperBound).upperBound
+          check(!band.capped && band.behind == RoomProxy.extent(key), "the band cap is inert for \(key) at width \(width): \(band)")
+          check(band.behind >= min(RoomProxy.extent(key), depthUpper), "the band reaches the class depth bound for \(key)")
+        }
+      }
+      check(RoomProxy.bandBehind(key: "decor.plant", anchor: "FLOOR", width: 0) == (RoomProxy.extent("decor.plant"), false), "no width: the class extent")
+    }
+
+    // MARK: M1: the Done refit fits only the dirty stores, and a tick fits at least `minFitsPerTick` whatever the clock says.
+    do {
+      var stores = RoomProxyStores()
+      let prims: [Prim] = [.cylinder(x: 0, z: -0.4, r: 0.25, y0: 0, y1: 1.0)]
+      let cam = camera(SIMD3(0, 1.4, 1.3), SIMD3(0, 0.5, -0.4))
+      for k in 0..<10 {
+        let item = Item(key: "decor.plant", anchor: "FLOOR", surfaceId: nil, position: SIMD3(0, 0, -0.1), aim: corners(SIMD3(0, 0.5, -0.4), SIMD3(0.25, 0.5, 0.25)), size: SIMD2(0.5, 1))
+        feed(&stores, item, prims: prims, cams: [cam, cam], clusterId: "m\(k)", seed: UInt64(k), t0: Double(k * 2))
+      }
+      stores.tick(t: 100, topIds: [])
+      let fitted = (0..<10).filter { stores.store("m\($0)")?.lastFit != nil }.count
+      check(fitted >= RoomProxy.minFitsPerTick, "a tick fits at least \(RoomProxy.minFitsPerTick) dirty stores: \(fitted), deferred \(stores.stats.fitDeferred)")
+      stores.tick(t: 102, topIds: [])
+      check((0..<10).allSatisfy { stores.store("m\($0)")?.lastFit != nil }, "and the rest on the next tick")
+      // Dirty one store only, then the snapshot refits only that one.
+      let item = Item(key: "decor.plant", anchor: "FLOOR", surfaceId: nil, position: SIMD3(0, 0, -0.1), aim: corners(SIMD3(0, 0.5, -0.4), SIMD3(0.25, 0.5, 0.25)), size: SIMD2(0.5, 1))
+      feed(&stores, item, prims: prims, cams: [cam], clusterId: "m3", seed: 99, t0: 200)
+      let clusters = (0..<10).map { DetectorCluster(cls: "potted_plant", entry: RoomDetectorClass(cls: "potted_plant", key: "decor.plant", name: "p", anchors: ["FLOOR"], roomPlanDuplicate: false), surface: "floor", surfaceId: nil, n: 6, maxScore: 0.9,
+        points: [SIMD3(0, 0, -0.1)], sizes: [SIMD2(0.5, 1)], clusterId: "m\($0)") }
+      let snap = stores.snapshot(clusters: clusters, mergedInto: [:], scene: sc0, liveWalls: walls, costMs: [:], fitCostMs: [:])
+      check(snap.stats["snapshotRefits"] as? Int == 1 && snap.rows.count == 10, "the Done refit fits only the dirty store and reuses the cached fits of the rest: \(snap.stats["snapshotRefits"] ?? "-"), rows \(snap.rows.count)")
+      check(snap.stats["snapshotMs"] != nil, "snapshotMs is logged")
+    }
+
+    // MARK: M5: a plant 10 and 20 cm in front of a shelf, and a thin pole. What the own-component filter does is reported, not assumed.
+    for gap in [Float(0.10), 0.20] {
+      var stores = RoomProxyStores()
+      let item = Item(key: "decor.plant", anchor: "FLOOR", surfaceId: nil, position: SIMD3(0, 0, -0.25), aim: corners(SIMD3(0, 0.5, -0.5), SIMD3(0.25, 0.5, 0.25)), size: SIMD2(0.5, 1.0))
+      let shelf = Prim.box(center: SIMD3(0, 0.9, -0.75 - gap - 0.15), half: SIMD3(0.8, 0.9, 0.15), yaw: 0)
+      let sc = feed(&stores, item, prims: [.cylinder(x: 0, z: -0.5, r: 0.25, y0: 0, y1: 1.0), shelf], cams: arc(center: SIMD3(0, 0.5, -0.5), radius: 1.6, degrees: [-15, -10, -5, 0, 5, 10, 15, -12, 8, 3]))
+      let fit = fitOf(stores, item.clusterId, sc)
+      check(fit.componentN < fit.supportedN && near(fit.size.x, 0.5, 0.08) && !fit.flags.contains("touching"), "a shelf \(Int(gap * 100)) cm behind the plant (its visible surface is 35+ cm away) is another component: supported \(fit.supportedN) component \(fit.componentN) w \(fit.size.x)")
+      print("METRIC plant \(Int(gap * 100)) cm in front of a shelf: supported \(fit.supportedN) component \(fit.componentN) \(describe(fit))")
+    }
+    do {
+      // Touching: a sofa-like box 5 cm beside the plant (visible surfaces within one 12 cm cell of each other).
+      var stores = RoomProxyStores()
+      let item = Item(key: "decor.plant", anchor: "FLOOR", surfaceId: nil, position: SIMD3(0, 0, -0.25), aim: corners(SIMD3(0, 0.5, -0.5), SIMD3(0.25, 0.5, 0.25)), size: SIMD2(0.5, 1.0))
+      let sofa = Prim.box(center: SIMD3(0.7, 0.45, -0.5), half: SIMD3(0.4, 0.45, 0.4), yaw: 0)
+      let sc = feed(&stores, item, prims: [.cylinder(x: 0, z: -0.5, r: 0.25, y0: 0, y1: 1.0), sofa], cams: arc(center: SIMD3(0, 0.5, -0.5), radius: 1.6, degrees: [-30, -20, -10, 0, 10, -15, 8, 3, -25, 5]))
+      let fit = fitOf(stores, item.clusterId, sc)
+      check(fit.flags.contains("touching") && fit.axes[0] == .default && fit.axes[2] == .default && fit.componentN == fit.supportedN, "a sofa 5 cm beside the plant merges with it: the fit says so (touching) instead of calling w and d measured: \(describe(fit))")
+      print("METRIC plant 5 cm beside a sofa: supported \(fit.supportedN) component \(fit.componentN) \(describe(fit))")
+    }
+    do {
+      var stores = RoomProxyStores()
+      let pole = Item(key: "lighting.floor_lamp", anchor: "FLOOR", surfaceId: nil, position: SIMD3(0, 0, -0.25), aim: corners(SIMD3(0, 0.75, -0.4), SIMD3(0.03, 0.75, 0.03)), size: SIMD2(0.06, 1.5))
+      let sc = feed(&stores, pole, prims: [.cylinder(x: 0, z: -0.4, r: 0.03, y0: 0, y1: 1.5)], cams: arc(center: SIMD3(0, 0.75, -0.4), radius: 1.6, degrees: [-15, -10, -5, 0, 5, 10, 15, -12, 8, 3, -3, 6]))
+      let fit = fitOf(stores, pole.clusterId, sc)
+      check(fit.flags.contains("slender") && fit.axes == [.default, .default, .default] && fit.src == "ray", "a 6 cm lamp pole is below the resolution: nothing measured, flagged slender: \(describe(fit))")
+      print("METRIC floor-lamp pole: \(describe(fit)) supported \(fit.supportedN) component \(fit.componentN) raw \(fit.rawSize) rawTop \(fit.rawTop) voxels \(stores.store(pole.clusterId)!.voxels.count) maxY \(stores.store(pole.clusterId)!.voxels.map { stores.store(pole.clusterId)!.centre($0).y }.max() ?? -1)")
     }
 
     // MARK: M7: the smear. A cluster point 0.25 m off the item (below the reset threshold) shows as smearM about 0.25; a well-placed one stays small. L10: a square footprint of a non-round class is `lowAspect`.
@@ -659,7 +775,7 @@ struct RoomProxyTests {
       let deltaSize = ((row["deltaVsRay"] as? [String: Any])?["size"] as? [Float]) ?? []
       check(deltaSize.count == 3 && near(deltaSize[2], 0.2, 0.05), "deltaVsRay: the standoff (0.3 m) against the class depth of the ray box (0.1 m): \(deltaSize)")
       let statKeys: Set<String> = ["stores", "evicted", "denied", "noDepth", "noRaw", "rejected", "noWall", "aspectSkip", "fitDeferred", "driftReset", "thermalSkipped", "frames", "detections", "fitTicks", "bytesMax",
-        "storesMax", "unions", "costMs", "fitMs", "measuredShare", "snapshotMs", "deniedByKey"]
+        "storesMax", "unions", "costMs", "fitMs", "measuredShare", "snapshotMs", "deniedByKey", "snapshotRefits"]
       check(Set(snap.stats.keys).isSubset(of: statKeys), "stats keys are whitelisted: \(snap.stats.keys.sorted())")
       // Privacy: nothing of the voxels leaves: the serialised block holds no more numbers than the fixed members.
       let text = String(data: jsonData(["row": row, "stats": snap.stats]), encoding: .utf8)!
@@ -743,13 +859,16 @@ struct RoomProxyTests {
     else if let golden = proxyGoldens[optimised ? 1 : 0] { check(fp == golden, "the proxy rows equal the pinned fingerprint (same in every process): 0x\(String(fp, radix: 16))") }
     print("fingerprint 0x\(String(fp, radix: 16))")
 
-    // MARK: Budgets (the -O build only; a -Onone build prints the numbers): per frame, the fit tick, the snapshot, the memory.
-    if optimised { try budgets() }
+    // MARK: Budgets (gates in the -O build; a -Onone build prints the same lines): per frame, the fit tick, the snapshot, the memory.
+    try budgets()
     if failures > 0 { print("\(failures) FAILED"); exit(1) }
     print("PASS proxy")
   }
 
+  /// The cost lines. Gates (`gate`) are checked in the -O build only; a -Onone build (what a DEBUG dev client runs) prints the same lines, informational, with fewer repeats.
   static func budgets() throws {
+    func gate(_ condition: Bool, _ message: String) { if optimised { check(condition, message) } }
+    let mode = optimised ? "-O" : "-Onone"
     // Per frame: 6 proxy detections of 256 x 192 raw depth, 8 walls, 6 RoomPlan boxes and 96 stores (all rejected samples included).
     let eight: [RoomWallSnapshot] = walls + [RoomWallSnapshot(identifier: "W-X1", x: 0, y: 1.25, z: -1.9, yaw: 0, width: 0.5, height: 2.5, depth: 0.1), RoomWallSnapshot(identifier: "W-X2", x: 1.9, y: 1.25, z: 0, yaw: .pi / 2, width: 0.5, height: 2.5, depth: 0.1),
       RoomWallSnapshot(identifier: "W-X3", x: 0, y: 1.25, z: 1.9, yaw: .pi, width: 0.5, height: 2.5, depth: 0.1), RoomWallSnapshot(identifier: "W-X4", x: -1.9, y: 1.25, z: 0, yaw: -.pi / 2, width: 0.5, height: 2.5, depth: 0.1)]
@@ -770,19 +889,19 @@ struct RoomProxyTests {
       stores.observe(RoomProxyFrame(t: Double(k), camera: cam, raw: map, detections: [filler], scene: sc, fair: false))
     }
     var samples: [Double] = []
-    for i in 0..<130 {
+    for i in 0..<(optimised ? 130 : 50) {
       let start = ProcessInfo.processInfo.systemUptime
       // The per-frame scene (wall trigonometry, box inverses) is part of the added cost.
       let frameScene = RoomProxyScene(walls: eight, floor: placement.floor, ceiling: placement.ceiling, edges: placement.edges, objects: objects)
       stores.observe(RoomProxyFrame(t: 100 + Double(i), camera: cam, raw: map, detections: detections, scene: frameScene, fair: false))
       let ms = (ProcessInfo.processInfo.systemUptime - start) * 1000
-      if i >= 30 { samples.append(ms) }  // warm-up
+      if i >= (optimised ? 30 : 10) { samples.append(ms) }  // warm-up
     }
     samples.sort()
     let p50 = samples[samples.count / 2], p95 = samples[Int(Double(samples.count) * 0.95)], mx = samples.last!
-    print("COST proxy per frame (6 detections, 256x192, 8 walls, 6 boxes, \(stores.count) stores): p50=\(String(format: "%.3f", p50)) ms p95=\(String(format: "%.3f", p95)) max=\(String(format: "%.3f", mx)) ms")
-    check(p50 < 1.0, "the proxy adds < 1.0 ms per inferred frame (p50): \(p50)")
-    check(stores.stats.detections >= 6 * 100, "the cost fixture really ran six detections a frame: \(stores.stats.detections)")
+    print("COST proxy (\(mode)) per frame (6 detections, 256x192, 8 walls, 6 boxes, \(stores.count) stores): p50=\(String(format: "%.3f", p50)) ms p95=\(String(format: "%.3f", p95)) max=\(String(format: "%.3f", mx)) ms")
+    gate(p50 < 1.0, "the proxy adds < 1.0 ms per inferred frame (p50): \(p50)")
+    check(stores.stats.detections >= 6 * 40, "the cost fixture really ran six detections a frame: \(stores.stats.detections)")
 
     // The TICK frame (once a second, a different budget from the per-frame one above): the frame's proxy pass plus the rank list of the top 96 of 1350 clusters (`detectorRankOrder`)
     // plus the fit tick with 12 dirty stores (6 from the timed frame, 6 left dirty by a frame before it), as `RoomDetector.runProxyShadow` does on a tick.
@@ -791,7 +910,7 @@ struct RoomProxyTests {
       let other = detections.enumerated().map { i, d in RoomProxyDetection(id: 200 + i, clusterId: "u\(i)", key: d.key, anchor: d.anchor, surfaceId: nil, score: d.score, rect: d.rect, position: d.position, radius: d.radius, faceArea: d.faceArea, clusterN: 6) }
       for i in 0..<3 { stores.observe(RoomProxyFrame(t: 300 + Double(i), camera: cam, raw: map, detections: other, scene: sc, fair: false)) }
       var tickSamples: [Double] = []
-      for i in 0..<40 {
+      for i in 0..<(optimised ? 40 : 16) {
         let t = 400 + Double(i) * 2
         stores.observe(RoomProxyFrame(t: t - 1, camera: cam, raw: map, detections: other, scene: sc, fair: false))
         let start = ProcessInfo.processInfo.systemUptime
@@ -801,14 +920,14 @@ struct RoomProxyTests {
           let top = detectorRankOrder(clusters).prefix(RoomProxy.maxStores).map { clusters[$0].clusterId }
           stores.tick(t: t, topIds: Array(top))
         }
-        if i >= 10 { tickSamples.append((ProcessInfo.processInfo.systemUptime - start) * 1000) }
+        if i >= (optimised ? 10 : 4) { tickSamples.append((ProcessInfo.processInfo.systemUptime - start) * 1000) }
       }
       tickSamples.sort()
       var rankMs: [Double] = []
       for _ in 0..<15 { let st = ProcessInfo.processInfo.systemUptime; _ = detectorRankOrder(clusters).prefix(96).map { clusters[$0].clusterId }; rankMs.append((ProcessInfo.processInfo.systemUptime - st) * 1000) }
       rankMs.sort()
-      print("COST proxy TICK frame (pass + rank of 1350 clusters + fit of the dirty stores): p50=\(String(format: "%.3f", tickSamples[tickSamples.count / 2])) ms p95=\(String(format: "%.3f", tickSamples[Int(Double(tickSamples.count) * 0.95)])) max=\(String(format: "%.3f", tickSamples.last!)) ms; the rank list alone p50=\(String(format: "%.3f", rankMs[rankMs.count / 2])) ms; fitTicks \(stores.stats.fitTicks) fitDeferred \(stores.stats.fitDeferred)")
-      check(tickSamples[tickSamples.count / 2] < 7.0, "a tick frame (1 ms pass + rank + the 5 ms fit budget) stays under 7 ms (p50): \(tickSamples[tickSamples.count / 2])")
+      print("COST proxy (\(mode)) TICK frame (pass + rank of 1350 clusters + fit of the dirty stores): p50=\(String(format: "%.3f", tickSamples[tickSamples.count / 2])) ms p95=\(String(format: "%.3f", tickSamples[Int(Double(tickSamples.count) * 0.95)])) max=\(String(format: "%.3f", tickSamples.last!)) ms; the rank list alone p50=\(String(format: "%.3f", rankMs[rankMs.count / 2])) ms; fitTicks \(stores.stats.fitTicks) fitDeferred \(stores.stats.fitDeferred)")
+      gate(tickSamples[tickSamples.count / 2] < 7.0, "a tick frame (1 ms pass + rank + the 5 ms fit budget) stays under 7 ms (p50): \(tickSamples[tickSamples.count / 2])")
     }
 
     // The fit tick: 12 dirty stores of 1024 voxels (a box surface) within 5 ms; the snapshot of 96 such stores within 60 ms; the memory of 96 full stores.
@@ -839,24 +958,24 @@ struct RoomProxyTests {
     check(probeFit.yawSource == "hull" || probeFit.yawSource == "wallSnap", "the cost fixture runs the hull path: \(probeFit.yawSource) \(probeFit.flags) voxels \(probeFit.voxels)")
     check(probeFit.restN >= 8 && !probeFit.flags.contains("noSeed") && probeFit.axes[2] != .default, "and the component, the rest evidence and the depth fit: rest \(probeFit.restN) \(probeFit.axes)")
     var fits: [Double] = []
-    for round in 0..<12 {
+    for round in 0..<(optimised ? 12 : 3) {
       var batch = (0..<12).map { fullStore("x\($0)", $0 + round) }
       let start = ProcessInfo.processInfo.systemUptime
       for i in batch.indices { _ = batch[i].fit(scene: sc, ceilingHeight: 2.5) }
       fits.append((ProcessInfo.processInfo.systemUptime - start) * 1000)
     }
     fits.sort()
-    print("COST proxy fit of 12 dirty stores x 1024 voxels: p50=\(String(format: "%.3f", fits[fits.count / 2])) ms p95=\(String(format: "%.3f", fits[Int(Double(fits.count) * 0.95)])) max=\(String(format: "%.3f", fits.last!)) ms")
-    check(fits[fits.count / 2] <= 5, "12 dirty stores fit within 5 ms (p50): \(fits[fits.count / 2])")
+    print("COST proxy (\(mode)) fit of 12 dirty stores x 1024 voxels: p50=\(String(format: "%.3f", fits[fits.count / 2])) ms p95=\(String(format: "%.3f", fits[Int(Double(fits.count) * 0.95)])) max=\(String(format: "%.3f", fits.last!)) ms")
+    gate(fits[fits.count / 2] <= 5, "12 dirty stores fit within 5 ms (p50): \(fits[fits.count / 2])")
     var snaps: [Double] = []
     var bytes = 0
-    for round in 0..<5 {
+    for round in 0..<(optimised ? 5 : 1) {
       var all = RoomProxyStores()
       for k in 0..<96 {
         let d = RoomProxyDetection(id: k, clusterId: "q\(k)", key: "decor.plant", anchor: "FLOOR", surfaceId: nil, score: 0.9, rect: detections[0].rect, position: SIMD3(0, 0, 0), radius: 0.6, faceArea: 0.6, clusterN: 6)
         all.observe(RoomProxyFrame(t: Double(k), camera: cam, raw: map, detections: [d], scene: sc, fair: false))
       }
-      check(all.count == 96, "96 stores for the snapshot gate")
+      gate(all.count == 96, "96 stores for the snapshot gate")
       // Replace the thin stores by full ones through the public surface: a snapshot of the real stores plus 96 full fits timed separately below.
       let start = ProcessInfo.processInfo.systemUptime
       var full = (0..<96).map { fullStore("y\($0)", $0 + round) }
@@ -868,12 +987,12 @@ struct RoomProxyTests {
       _ = building
     }
     snaps.sort()
-    print("COST proxy snapshot fit of 96 stores x 1024 voxels: p50=\(String(format: "%.3f", snaps[snaps.count / 2])) ms max=\(String(format: "%.3f", snaps.last!)) ms; memory of 96 full stores: \(bytes) bytes")
-    check(snaps[snaps.count / 2] <= 60, "the snapshot fit of 96 stores is within 60 ms: \(snaps[snaps.count / 2])")
-    check(bytes <= 2_621_440, "96 full stores stay within 2.5 MB: \(bytes)")
+    print("COST proxy (\(mode)) snapshot fit of 96 stores x 1024 voxels: p50=\(String(format: "%.3f", snaps[snaps.count / 2])) ms max=\(String(format: "%.3f", snaps.last!)) ms; memory of 96 full stores: \(bytes) bytes")
+    gate(snaps[snaps.count / 2] <= 60, "the snapshot fit of 96 stores is within 60 ms: \(snaps[snaps.count / 2])")
+    gate(bytes <= 2_621_440, "96 full stores stay within 2.5 MB: \(bytes)")
     // The snapshot function itself on a store set (stores that exist after normal frames), mergedInto empty.
     var timed: [Double] = []
-    for _ in 0..<5 {
+    for _ in 0..<(optimised ? 5 : 2) {
       var copy = stores
       let clusters = (0..<6).map { DetectorCluster(cls: "potted_plant", entry: RoomDetectorClass(cls: "potted_plant", key: "decor.plant", name: "p", anchors: ["FLOOR"], roomPlanDuplicate: false), surface: "floor", surfaceId: nil, n: 6, maxScore: 0.9,
         points: [SIMD3(0, 0, 0)], sizes: [SIMD2(0.4, 1)], clusterId: "t\($0)") }
@@ -882,10 +1001,10 @@ struct RoomProxyTests {
       timed.append((ProcessInfo.processInfo.systemUptime - start) * 1000)
     }
     timed.sort()
-    print("COST proxy snapshot() of \(stores.count) real stores: p50=\(String(format: "%.3f", timed[timed.count / 2])) ms")
+    print("COST proxy (\(mode)) snapshot() of \(stores.count) real stores: p50=\(String(format: "%.3f", timed[timed.count / 2])) ms")
   }
 }
 
 /// Pinned fingerprints of the seeded rows as the raw scan logs them (rounded to 3 decimals by `detectorJSONValue`, then to 2 for the hash), taken in separate processes of both builds (index 0: -Onone, 1: -O).
 /// Replaced only if the scenarios above change; `KEYIF_PRINT_GOLDENS=1` prints the new value.
-let proxyGoldens: [UInt64?] = [0x5eaeaf498c98ac5c, 0x5eaeaf498c98ac5c]
+let proxyGoldens: [UInt64?] = [0x877de8d4eab4a028, 0x877de8d4eab4a028]

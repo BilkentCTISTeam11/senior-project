@@ -1,7 +1,9 @@
-"""Tests for proxy_compare.py on SYNTHETIC numbers only (a hand-made scan block and tape table; never point this at a real scan in a test).
+"""Tests for proxy_compare.py on SYNTHETIC numbers only (a hand-made 4 x 3 m room, scan block and tape table; never point this at a real scan in a test).
 Run: python3 -I tools/m9-replay/test_proxy_compare.py."""
+import itertools
 import json
 import math
+import random
 import subprocess
 import sys
 import tempfile
@@ -12,86 +14,145 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import proxy_compare as pc  # noqa: E402
 
+# Room x in [-2, 2], z in [-1.5, 1.5], floor 0, ceiling 2.5. Wall 1 (z = -1.5) has an inward normal, wall 3 (x = 2) an OUTWARD one: the compare decides the inside from the room's centre.
+WALLS = [
+    {'id': 'AAAA0001-0000', 'x': 0, 'y': 1.25, 'z': -1.5, 'yaw': 0.0, 'width': 4.0, 'height': 2.5},
+    {'id': 'BBBB0002-0000', 'x': 0, 'y': 1.25, 'z': 1.5, 'yaw': math.pi, 'width': 4.0, 'height': 2.5},
+    {'id': 'CCCC0003-0000', 'x': 2, 'y': 1.25, 'z': 0, 'yaw': math.pi / 2, 'width': 3.0, 'height': 2.5},
+    {'id': 'DDDD0004-0000', 'x': -2, 'y': 1.25, 'z': 0, 'yaw': -math.pi / 2, 'width': 3.0, 'height': 2.5},
+]
 
-def row(cid, key, surface, pos, size, centre, axes=('measured', 'measured', 'measured'), src='depth', **extra):
-    proxy = {'src': src, 'axes': list(axes), 'frames': 8, 'flags': [], 'box': {'center': centre, 'size': size, 'yaw': 0.0}}
+
+def proc_wall(row):
+    c, s = math.cos(row['yaw']), math.sin(row['yaw'])
+    t = [c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, row['x'], row['y'], row['z'], 1]
+    return {'identifier': row['id'], 'transform': t, 'dimensions': {'x': row['width'], 'y': row['height']}}
+
+
+def proxy_row(cid, key, surface, centre, size, axes=('measured', 'measured', 'measured'), src='depth', yaw=0.0, **extra):
+    box = {'center': centre, 'size': size, 'yaw': yaw}
+    proxy = {'src': src, 'axes': list(axes), 'frames': 8, 'flags': [], 'facing': 'view'}
+    proxy['box' if src == 'depth' else 'fit'] = box
+    if src != 'depth':
+        proxy['box'] = {'center': centre, 'size': [0.5, 0.5, 0.1], 'yaw': 0.0}      # the RAY box: a different, wrong one
     proxy.update(extra)
-    return {'clusterId': cid, 'key': key, 'surface': surface, 'position': pos, 'proxy': proxy}
+    return {'clusterId': cid, 'key': key, 'surface': surface, 'position': centre, 'proxy': proxy}
 
 
-SCAN = {'detector': {'liveWalls': [{'y': 1.25, 'height': 2.5}], 'clusters': [
-    row('aaaa1111', 'climate.radiator', 'wall', [0.2, 0.6, -2], [0.6, 0.62, 0.31], [0.2, 0.6, -1.85]),
-    row('aaaa2222', 'climate.radiator', 'wall', [2.2, 0.6, -2], [0.9, 0.62, 0.31], [2.2, 0.6, -1.85]),
-    row('bbbb1111', 'decor.plant', 'floor', [0, 0, 0], [0.45, 1.0, 0.45], [0, 0.5, -0.2], axes=('measured', 'measured', 'default'), baseAboveFloor=0.0),
-    row('cccc1111', 'decor.wall_art', 'wall', [1, 1.4, -2], [0.5, 0.5, 0.05], [1, 1.4, -1.97], src='ray'),
-    {'clusterId': 'dddd', 'key': 'decor.plant', 'surface': 'floor', 'position': [3, 0, 3], 'size': [0.4, 1]},
-]}}
-TRUTH = {'items': [
-    {'id': 'rad-1', 'key': 'climate.radiator', 'near': [0.25, 0.6, -2.0], 'size': [0.6, 0.6, 0.3], 'bottom': 0.3},
-    {'id': 'rad-2', 'key': 'climate.radiator', 'clusterId': 'aaaa2', 'size': [0.6, 0.6, 0.3]},
-    {'id': 'plant-1', 'key': 'decor.plant', 'near': [0, 0, 0], 'size': [0.5, 1.0, 0.5], 'bottom': 0.0, 'center': [0, 0.5, -0.25]},
-    {'id': 'art-1', 'key': 'decor.wall_art', 'near': [1, 1.4, -2], 'size': [0.5, 0.5, 0.03]},
-    {'id': 'ghost', 'key': 'decor.plant', 'near': [9, 0, 9], 'size': [0.4, 1.0, 0.4]},
-]}
+def scan(rows):
+    return {'detector': {'liveWalls': WALLS, 'clusters': rows}, 'walls': [proc_wall(w) for w in WALLS],
+            'windows': [{'parentIdentifier': 'AAAA0001-0000', 'transform': [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0.5, 1.2, -1.5, 1], 'dimensions': {'x': 1.2, 'y': 1.0}}]}
+
+
+# A radiator on wall 1: its left edge 1.0 m from the left corner (looking at the wall from inside, the left corner is x = -2), so its centre is at x = -2 + 1.0 + 0.3 = -0.7.
+RAD_TRUTH = {'id': 'rad', 'key': 'climate.radiator', 'wall': 1, 'fromCorner': 'left', 'alongM': 1.0, 'size': [0.6, 0.6, 0.12], 'bottom': 0.12}
+PLANT_TRUTH = {'id': 'plant', 'key': 'decor.plant', 'walls': {'1': 0.5, '3': 0.8}, 'size': [0.5, 1.0, 0.5], 'bottom': 0.0, 'angleToWall': 'parallel'}
 
 
 class ProxyCompare(unittest.TestCase):
-    def setUp(self):
-        self.rep = pc.report(SCAN, TRUTH)
-        self.by = {i['id']: i for i in self.rep['items']}
+    def test_wall_numbers_lengths_corners_and_openings(self):
+        text = pc.list_walls(scan([]))
+        self.assertIn('wall 1  id AAAA0001  length 4.00 m  left corner: wall 4  right corner: wall 3', text)
+        self.assertIn('window 1.20 x 1.00 m, centre 2.50 m from the left corner', text)      # x = 0.5 is 2.5 m from the left end at x = -2
+        self.assertIn('wall 3  id CCCC0003  length 3.00 m', text)
 
-    def test_matching_by_cluster_prefix_and_by_nearest_row(self):
-        self.assertEqual(self.by['rad-1']['clusterId'], 'aaaa1111')
-        self.assertEqual(self.by['rad-2']['clusterId'], 'aaaa2222')
-        self.assertEqual(self.rep['unmatched'], ['ghost'])
-        self.assertEqual(self.rep['proxyRows'], 4)
+    def test_wall_item_error_from_the_tape_along_the_wall(self):
+        rep = pc.report(scan([proxy_row('r1', 'climate.radiator', 'wall', [-0.7 + 0.03, 0.42, -1.44], [0.6, 0.6, 0.12])]), {'items': [RAD_TRUTH]})
+        e = rep['items'][0]
+        self.assertAlmostEqual(e['errors']['centre']['errCm'], 3.0, 1)
+        self.assertAlmostEqual(e['errors']['base']['errCm'], 0.0, 1)
+        self.assertEqual(e['verdict'], 'pass')
+        self.assertTrue(rep['classes']['climate.radiator']['ok'])
 
-    def test_errors_and_verdicts_against_the_targets(self):
-        r1 = self.by['rad-1']
-        self.assertEqual(r1['errors']['w']['errCm'], 0.0)
-        self.assertAlmostEqual(r1['errors']['h']['errPct'], 3.3, 1)
-        self.assertAlmostEqual(r1['errors']['d']['errCm'], 1.0, 1)           # standoff 31 vs 30 cm, target 4 cm
-        self.assertAlmostEqual(r1['errors']['base']['errCm'], -0.0 + (0.6 - 0.62 / 2 - 0.0 - 0.3) * 100, 1)
-        self.assertEqual(r1['verdict'], 'pass')
-        r2 = self.by['rad-2']
-        self.assertEqual(r2['verdict'], 'fail')
-        self.assertIn('w', r2['fails'])                                      # 0.9 against 0.6 is 50 %, target 10 %
+    def test_floor_item_distances_from_two_walls_and_the_outward_wall(self):
+        # The plant centre 0.5 m from wall 1 (z = -1.0) and 0.8 m from wall 3 (x = 1.2); wall 3's stored normal points outward, the distance is still taken into the room.
+        rep = pc.report(scan([proxy_row('p1', 'decor.plant', 'floor', [1.2, 0.5, -1.0], [0.5, 1.0, 0.5], yaw=0.0)]), {'items': [PLANT_TRUTH]})
+        e = rep['items'][0]
+        self.assertEqual(e['errors']['centre']['errCm'], 0.0)
+        self.assertEqual(e['errors']['yaw']['errDeg'], 0.0)
+        self.assertEqual(e['verdict'], 'pass')
 
-    def test_a_default_axis_is_not_an_error_and_never_on_groups_have_no_verdict(self):
-        p = self.by['plant-1']
-        self.assertEqual(p['status']['d'], 'default')
-        self.assertNotIn('d', p.get('fails', []))                            # d 0.45 vs 0.5 is 10 % but it is `default`
-        self.assertAlmostEqual(p['errors']['centre']['errCm'], 5.0, 1)
-        self.assertEqual(p['verdict'], 'pass')
-        self.assertEqual(self.by['art-1']['verdict'], 'ray-only')
+    def test_yaw_is_modulo_180_and_modulo_90_when_w_and_d_may_swap(self):
+        truth = dict(PLANT_TRUTH, key='storage.heater', angleToWall='parallel')
+        row = lambda yaw, axes: proxy_row('h1', 'storage.heater', 'floor', [1.2, 0.5, -1.0], [0.5, 1.0, 0.5], axes=axes, yaw=yaw)
+        wall_dir = math.atan2(pc.walls_of(scan([]))[0].axis[1], pc.walls_of(scan([]))[0].axis[0])
+        self.assertAlmostEqual(wall_dir, 0.0)
+        # A front facing the opposite way (yaw + pi) is the same box: 0 deg error. A quarter turn is 90 deg for a measured depth and 0 for a default one.
+        self.assertEqual(pc.compare_item(truth, row(math.pi, ('measured',) * 3), pc.walls_of(scan([])), 0)['errors']['yaw']['errDeg'], 0.0)
+        self.assertEqual(pc.compare_item(truth, row(math.pi / 2, ('measured',) * 3), pc.walls_of(scan([])), 0)['errors']['yaw']['errDeg'], 90.0)
+        self.assertEqual(pc.compare_item(truth, row(math.pi / 2, ('measured', 'measured', 'default')), pc.walls_of(scan([])), 0)['errors']['yaw']['errDeg'], 0.0)
 
-    def test_per_class_measured_rate_and_the_switch_on_rule(self):
-        classes = self.rep['classes']
-        self.assertEqual(classes['climate.radiator']['measured'], {'w': 2, 'h': 2, 'd': 2})
-        self.assertFalse(classes['climate.radiator']['switchOn'])            # one failing item
-        self.assertFalse(classes['decor.plant']['switchOn'])                 # one item only: the rule needs two
-        self.assertFalse(classes['decor.wall_art']['switchOn'])              # never switched on
+    def test_a_ray_row_is_judged_on_its_fit_not_on_the_ray_box(self):
+        row = proxy_row('p2', 'decor.plant', 'floor', [1.2, 0.5, -1.0], [0.9, 1.0, 0.9], axes=('measured', 'measured', 'default'), src='ray')
+        rep = pc.report(scan([row]), {'items': [PLANT_TRUTH]})
+        e = rep['items'][0]
+        self.assertAlmostEqual(e['errors']['w']['errPct'], 80.0, 1)         # the 0.9 fit against the 0.5 tape, not the 0.5 ray box that would show 0
+        self.assertEqual(e['rayBox']['size'], [0.5, 0.5, 0.1])
+        self.assertEqual(e['verdict'], 'fail')
 
-    def test_cli_prints_a_table_and_writes_json(self):
+    def test_default_depth_shift_for_the_centre(self):
+        # A frontal plant: the fit's guessed d 0.3 puts the centre 0.1 m in front of the true 0.5 deep pot centre; with the true depth known that is not a centre error.
+        row = proxy_row('p3', 'decor.plant', 'floor', [1.2, 0.5, -1.0 + 0.1], [0.5, 1.0, 0.3], axes=('measured', 'measured', 'default'), yaw=0.0)
+        e = pc.compare_item(PLANT_TRUTH, row, pc.walls_of(scan([])), 0)
+        self.assertAlmostEqual(e['errors']['centre']['errCm'], 0.0, 1)
+
+    def test_switch_on_needs_depth_boxes_a_measured_axis_and_a_tape_position(self):
+        ray_rows = [proxy_row(f'x{i}', 'decor.plant', 'floor', [1.2, 0.5, -1.0], [0.5, 1.0, 0.5], axes=('default',) * 3, src='ray') for i in range(2)]
+        t = [dict(PLANT_TRUTH, id=f'p{i}', clusterId=f'x{i}') for i in range(2)]
+        self.assertFalse(pc.report(scan(ray_rows), {'items': t})['classes']['decor.plant']['switchOn'])        # two ray rows with every axis default must not switch a class on
+        depth_rows = [proxy_row(f'y{i}', 'decor.plant', 'floor', [1.2, 0.5, -1.0], [0.5, 1.0, 0.5]) for i in range(2)]
+        t = [dict(PLANT_TRUTH, id=f'p{i}', clusterId=f'y{i}') for i in range(2)]
+        self.assertTrue(pc.report(scan(depth_rows), {'items': t})['classes']['decor.plant']['switchOn'])
+        no_position = [{k: v for k, v in i.items() if k != 'walls'} for i in t]
+        self.assertFalse(pc.report(scan(depth_rows), {'items': no_position})['classes']['decor.plant']['switchOn'])   # no tape position: no switch-on
+        self.assertFalse(pc.report(scan(depth_rows[:1]), {'items': t[:1]})['classes']['decor.plant']['switchOn'])     # one item only
+
+    def test_merged_rows_are_skipped_and_noseed_rows_are_listed_apart(self):
+        merged = proxy_row('m1', 'climate.radiator', 'wall', [-0.7, 0.42, -1.44], [0.6, 0.6, 0.12])
+        merged['reason'] = 'merged'
+        noseed = proxy_row('n1', 'decor.plant', 'floor', [1.2, 0.5, -1.0], [0.5, 1.0, 0.5], flags=['noSeed'])
+        rep = pc.report(scan([merged, noseed]), {'items': [RAD_TRUTH, PLANT_TRUTH]})
+        self.assertEqual(rep['unmatched'], ['rad'])
+        self.assertEqual(rep['items'][0]['verdict'], 'noSeed')
+        self.assertEqual(rep['noSeedRows'], ['n1'])
+        self.assertFalse(rep['classes']['decor.plant']['switchOn'])
+
+    def test_the_assignment_is_optimal(self):
+        rng = random.Random(3)
+        walls = pc.walls_of(scan([]))
+        for _ in range(30):
+            alongs = [rng.uniform(1.0, 2.0) for _ in range(5)]
+            items = [{'id': i, 'key': 'climate.radiator', 'wall': 1, 'fromCorner': 'left', 'alongM': a, 'size': [0.4, 0.4, 0.1]} for i, a in enumerate(alongs)]
+            rows = [proxy_row(f'r{j}', 'climate.radiator', 'wall', [-2 + rng.uniform(1.0, 2.4), 0.4, -1.4], [0.4, 0.4, 0.1]) for j in range(5)]
+            picked = pc.assign(items, rows, walls)
+            total = sum(pc.cost(items[i], rows[j], walls) for i, j in picked.items())
+            best = min(sum(pc.cost(items[i], rows[p[i]], walls) for i in range(5)) for p in itertools.permutations(range(5)))
+            self.assertEqual(len(picked), 5)
+            self.assertAlmostEqual(total, best, places=6)
+
+    def test_cluster_id_prefix_forces_the_row(self):
+        near = proxy_row('aaaa', 'climate.radiator', 'wall', [-0.7, 0.42, -1.44], [0.6, 0.6, 0.12])
+        far = proxy_row('bbbb', 'climate.radiator', 'wall', [1.5, 0.42, -1.44], [0.6, 0.6, 0.12])
+        rep = pc.report(scan([near, far]), {'items': [dict(RAD_TRUTH, clusterId='bbbb')]})
+        self.assertEqual(rep['items'][0]['clusterId'], 'bbbb')
+
+    def test_cli_walls_and_report(self):
         with tempfile.TemporaryDirectory() as tmp:
-            scan, truth, out = Path(tmp) / 'scan.json', Path(tmp) / 'truth.json', Path(tmp) / 'out.json'
-            scan.write_text(json.dumps(SCAN)); truth.write_text(json.dumps(TRUTH))
-            done = subprocess.run([sys.executable, '-I', str(HERE / 'proxy_compare.py'), str(scan), str(truth), '--json', str(out)], capture_output=True, text=True)
+            s, t, out = Path(tmp) / 'scan.json', Path(tmp) / 'truth.json', Path(tmp) / 'out.json'
+            s.write_text(json.dumps(scan([proxy_row('r1', 'climate.radiator', 'wall', [-0.7, 0.42, -1.44], [0.6, 0.6, 0.12])])))
+            t.write_text(json.dumps({'items': [RAD_TRUTH, PLANT_TRUTH]}))
+            walls = subprocess.run([sys.executable, '-I', str(HERE / 'proxy_compare.py'), str(s), '--walls'], capture_output=True, text=True)
+            self.assertEqual(walls.returncode, 0, walls.stderr)
+            self.assertIn('wall 2', walls.stdout)
+            done = subprocess.run([sys.executable, '-I', str(HERE / 'proxy_compare.py'), str(s), str(t), '--json', str(out)], capture_output=True, text=True)
             self.assertEqual(done.returncode, 0, done.stderr)
             self.assertIn('per class', done.stdout)
-            self.assertIn('no proxy row for: ghost', done.stdout)
+            self.assertIn('no proxy row for: plant', done.stdout)
             self.assertEqual(json.loads(out.read_text())['floorY'], 0.0)
 
-    def test_yaw_and_group_mapping(self):
-        self.assertEqual(pc.group_of('decor.plant', 'floor'), 'floorUpright')
-        self.assertEqual(pc.group_of('lighting.chandelier', 'ceiling'), 'ceilingHanging')
-        self.assertEqual(pc.group_of('textiles.curtain', 'wall'), 'curtain')
-        item = {'id': 'y', 'key': 'decor.plant', 'size': [0.45, 1.0, None], 'yawDeg': 30}
-        r = row('x', 'decor.plant', 'floor', [0, 0, 0], [0.45, 1.0, 0.45], [0, 0.5, 0])
-        r['proxy']['box']['yaw'] = math.radians(45)
-        out = pc.compare_item(item, r, 0.0)
-        self.assertEqual(out['errors']['yaw']['errDeg'], 15.0)
-        self.assertIn('yaw', out['fails'])
+    def test_docstring_has_the_turkish_how_to(self):
+        self.assertIn('TURKCE KULLANIM', pc.__doc__)
+        self.assertGreaterEqual(len([l for l in pc.__doc__.split('TURKCE KULLANIM')[1].split('TRUTH.json')[0].splitlines() if l.strip()[:2].rstrip('.').isdigit()]), 7)
 
 
 if __name__ == '__main__':
