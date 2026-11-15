@@ -9,6 +9,7 @@ class-specific doubt regions before export, same as era7 pass-2 doubts. Frame-le
 | store | frames | complex | era8 boxes (stairs/balustrade/handrail) | teacher suggestions (kept) | flags | revision | on-disk check |
 |---|---|---|---|---|---|---|---|
 | M55 (pilot, 2026-11-15) | 90 | 3 | 24 / 13 / 2 | 10 (3 accepted as is, rest redrawn or cleared) | 14 (2 resolved) | 148 | 90/90 frames exhaustive 88, `applied_class_additions` [era7, era8], pending 0, old-class boxes identical to `labels.pre-add-pending.json` |
+| M52 (2026-11-15) | 60 | 0 | 4 / 0 / 0 | 6 (3 accepted, rest mirror/false) | 9 (mirror vs direct, partial guard) | 157 | certified 60/60 exhaustive 88, pending 0 |
 
 Notes
 - M55 has a spiral stair (furniture store, one physical stair `stairs_1`, guard `balustrade_1`, top rail `handrail_1`). The teachers found it in
@@ -34,3 +35,9 @@ Notes
 - M55 flags (12 open) must become era8 doubt regions: export reads one `pass2_doubts` sidecar ({code: [{frame_id, bbox, classes}]},
   `export.py:617`), so the era8 config must merge the era7 doubts with the era8 flags (frame index -> frame id via `manifest.keyframes`).
 - The questionnaire gateway (8902) now reads the era8 dir; era7 questions were all answered before the switch.
+
+## Revert results (2026-11-15)
+- 53 stores returned to era7 state (finished, applied [era7], pending 0): the 38 zero-suggestion stores plus M02, and M03, M05, M09, M10,
+  M12, M13, M21, M24, M34, M35, M36, M38, M49, M56. Five stores I had opened in the review page differed in `labels.timing` (review-session
+  metadata written by the page); the script now keeps the current `timing` and ignores it in the comparison.
+- Remaining unfinished, queued for full certification: M41, M47, M51, M54, M60. Certified: M55, M52.
