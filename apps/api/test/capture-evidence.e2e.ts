@@ -111,7 +111,7 @@ describe('OC-05 capture evidence upload', () => {
   it('GET /users/me names the accepted OBJECT_CAPTURE versions beside the existing requirements', async () => {
     const me = await t.http().get('/api/v1/users/me').set(bearer(a)).expect(200);
     // Outside production the draft text is grantable (as for every consent text); the stand-in storage is on.
-    expect(me.body.objectCaptureConsent).toEqual({ required: 1, latest: OC, enabled: true, grantable: true });
+    expect(me.body.objectCaptureConsent).toEqual({ required: 1, latest: OC, enabled: true, grantable: true, scanFrames: 'CURRENT', productPhotos: 'CURRENT' });
     // `consentRequirements` is the other consents' map (CAPTURE and, since M9-3b, the four detector types): OC-05 adds nothing to it.
     expect(Object.keys(me.body.consentRequirements)).toContain('CAPTURE');
     expect(Object.keys(me.body.consentRequirements)).not.toContain('OBJECT_CAPTURE');
@@ -170,7 +170,7 @@ describe('OC-05 capture evidence upload', () => {
       expect(await t.prisma.captureEvidence.count({ where: { productId: productA } })).toBe(before);
       // OC-08 part 4 / OC-06 06e: /users/me says so, and the client hides the consent step.
       const me = await t.http().get('/api/v1/users/me').set(bearer(a)).expect(200);
-      expect(me.body.objectCaptureConsent).toEqual({ required: 1, latest: OC, enabled: false, grantable: true });
+      expect(me.body.objectCaptureConsent).toEqual({ required: 1, latest: OC, enabled: false, grantable: true, scanFrames: 'CURRENT', productPhotos: 'CURRENT' });
     } finally {
       store.enabled = true;
     }

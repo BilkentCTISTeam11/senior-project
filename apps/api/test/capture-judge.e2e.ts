@@ -177,7 +177,7 @@ describe('OC-08 capture judge', () => {
     expect(result.gate).toBe('ON');
     const [row] = await rows(assetId);
     expect(row).toMatchObject({
-      status: 'DONE', trigger: 'AUTO', rootAssetId: assetId, evidenceId, attempts: 1, promptVersion: 'judge-v1', operationId: `judge-${row!.id}`,
+      status: 'DONE', trigger: 'AUTO', rootAssetId: assetId, evidenceId, attempts: 1, promptVersion: 'judge-v2', operationId: `judge-${row!.id}`,
       score: 64, layout: 70, detail: 60, materials: 58, model: 'claude-opus-5-5', leaseToken: null, leaseUntil: null, skipReason: null,
     });
     expect(row!.aiCallId).toMatch(/^call-\d+$/);
