@@ -14,7 +14,7 @@ import { useMediaQuery } from '../lib/useMediaQuery';
 import { clampTarget, easeInOut, FOV, roomWallVisibility, type CameraFrame } from './dollhouseView';
 import { buildGeos, RoomMesh, WebglBoundary, type Registry, type RoomGeos } from './HomeDollhouse';
 import type { HomeDetail } from './homes.api';
-import { overviewRooms } from './overviewHome';
+import { overviewRooms, overviewVoids } from './overviewHome';
 import { labelSize, nestedLabelIds, offsetNestedLabels, pixelsPerMetre, scaleBar, visibleLabelIds, type LabelBox } from './overviewLabels';
 import {
   contextBand, initialStage, lerpStageTarget, levelsByElevation, moveDuration, overviewHomeFrom, stageTarget, stageUp,
@@ -315,6 +315,14 @@ interface StairVisual {
   railMat: MeshStandardMaterial;
 }
 
+/** P3-6q S3: a gallery guard (one mesh) standing on the floor of `levelId`; it has its own material, faded with its level. */
+interface GuardVisual {
+  id: string;
+  levelId: string;
+  geo: BufferGeometry;
+  mat: MeshStandardMaterial;
+}
+
 interface LabelData {
   id: string;
   name: string;
@@ -340,6 +348,8 @@ interface SceneProps {
   levelGround: LevelGroundVisual | null;
   occluderMat: MeshBasicMaterial;
   stairs: StairVisual[];
+  /** P3-6q S3: the gallery guards; shown with their level exactly as a stair's upper part is. */
+  guards: GuardVisual[];
   /** The level whose rooms are drawn one by one (cut-away walls, floor picking); null: every level is baked. */
   renderLevels: readonly string[];
   renderRooms: DollhouseRoomGeometry[];
@@ -629,6 +639,18 @@ function Scene(props: SceneProps) {
         if (upper.position) upper.position.y = up?.offsetY ?? 0;
       }
     }
+    // P3-6q S3: a gallery guard stands on its level's floor: it follows the level like the stair's upper part (shown while the level is, at
+    // half alpha or more, riding its slide), and, like a stair, only where the stage draws that level's content (outside, or the chosen level):
+    // during a move at either end of it (`tg.state` is the target end only), so the guard does not vanish before its floor has faded.
+    const ends = anim.current ? [anim.current.from.state, anim.current.to.state] : [tg.state];
+    for (const guard of l.guards) {
+      const gLevel = tg.levels[guard.levelId];
+      fade(guard.mat, gLevel?.alpha ?? 0);
+      const node = objects.current.get(`void-guard:${guard.id}`);
+      if (!node) continue;
+      node.visible = ends.some((e) => e.stage === 'out' || e.levelId === guard.levelId) && levelShown(guard.levelId) && (gLevel?.alpha ?? 0) >= 0.5;
+      if (node.position) node.position.y = gLevel?.offsetY ?? 0;
+    }
     invalidate();
   }, [invalidate]);
 
@@ -908,6 +930,9 @@ function Scene(props: SceneProps) {
           {s.upper && <group ref={reg(`stair-upper:${s.id}`)}><mesh name={`stair-upper-${s.id}`} geometry={s.upper} material={s.mat} /></group>}
         </group>
       ))}
+      {p.guards.map((g) => (
+        <group key={g.id} ref={reg(`void-guard:${g.id}`)}><mesh name={`void-guard-${g.id}`} geometry={g.geo} material={g.mat} /></group>
+      ))}
     </>
   );
 }
@@ -1065,7 +1090,9 @@ export default function HomeOverview({ home, state, onStateChange, onDesign, onM
   // Rooms are extruded once per saved version of the home, by the same call the page uses for its model (`overviewRooms`), so the
   // page never offers a room this view does not draw; the stairs (and the floor cuts) follow.
   const roomsCtx = useMemo(() => overviewRooms(home), [home]);
-  const dollhouse = useMemo(() => homeDollhouseStairs(home, roomsCtx, { separateWallHandrails: true }), [home, roomsCtx]);
+  // P3-6q S3: the gallery voids (cut into the upper floors, guarded at the cut edges), derived once per saved version of the home.
+  const voids = useMemo(() => overviewVoids(home), [home]);
+  const dollhouse = useMemo(() => homeDollhouseStairs(home, roomsCtx, { separateWallHandrails: true, voids }), [home, roomsCtx, voids]);
 
   const overview = useMemo<OverviewHome>(() => {
     const derived = new Map(homeStairs(home, (sp) => isDollhouseDrawable(sp, home.levels)).map((s) => [s.connectionId, s]));
@@ -1116,6 +1143,11 @@ export default function HomeOverview({ home, state, onStateChange, onDesign, onM
     return { list, geos };
   }, [dollhouse]);
   useEffect(() => () => { for (const g of stairVisuals.geos) g.dispose(); for (const v of stairVisuals.list) { v.mat.dispose(); v.railMat.dispose(); } }, [stairVisuals]);
+  const guardVisuals = useMemo<GuardVisual[]>(() => (dollhouse.voidGuards ?? []).flatMap((g) => {
+    const geo = plain(g.mesh);
+    return geo ? [{ id: `${g.voidId}-${g.spaceId}`, levelId: g.levelId, geo, mat: stairMaterial() }] : [];
+  }), [dollhouse]);
+  useEffect(() => () => { for (const g of guardVisuals) { g.geo.dispose(); g.mat.dispose(); } }, [guardVisuals]);
 
   // Retain both ends of a move until it settles. Geometry maps below stay stable as this set changes.
   const levelNow = target.state.levelId;
@@ -1233,6 +1265,7 @@ export default function HomeOverview({ home, state, onStateChange, onDesign, onM
               levelGround={levelGround}
               occluderMat={fixed.occluder}
               stairs={stairVisuals.list}
+              guards={guardVisuals}
               renderLevels={renderLevels}
               renderRooms={renderRooms}
               geos={geos}

@@ -63,6 +63,7 @@ export * from './proxyPicker';
 export * from './captureChecks';
 export * from './zones';
 export * from './homeVoids';
+export * from './voidGuard';
 
 export * from './floorProfile';
 export * from './homePlan';

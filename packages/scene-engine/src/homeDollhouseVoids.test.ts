@@ -237,3 +237,42 @@ describe('Evim: no space voids, the dollhouse is what it was', () => {
     expect(a.stairs.length).toBeGreaterThan(0);
   });
 });
+
+describe('homeDollhouse: voidGuards', () => {
+  const input = gallery();
+
+  it('the gallery home has one guard, in U on the upper level, on the cut edge off the walls', () => {
+    const d = homeDollhouse(input);
+    expect(d.voidGuards).toHaveLength(1);
+    const g = d.voidGuards![0]!;
+    expect(g).toMatchObject({ voidId: 'SPACE:R:L1', spaceId: 'U', levelId: 'L1' });
+    expect(g.runs).toHaveLength(1);
+    const b = meshBox(g.mesh);
+    // U's floor is at y 2.8; the cut edge x = 0 in the home frame, the rail set back onto U's floor (x < 0).
+    expect(b.y0).toBeCloseTo(2.8, 6);
+    expect(b.y1).toBeCloseTo(3.9, 6);
+    expect(b.x1).toBeLessThan(0);
+  });
+
+  it('follows the voids it was given: { voids: [] } and a home without voids give []', () => {
+    const ctx = homeDollhouseRooms(input);
+    // Absent (not an empty list) without a guard, so the output of a home with no gallery void is what it was.
+    expect(homeDollhouseStairs(input, ctx, { voids: [] }).voidGuards).toBeUndefined();
+    expect(homeDollhouse(input, { voids: [] }).voidGuards).toBeUndefined();
+    expect(homeDollhouse(homeOf([U, B], [], TWO)).voidGuards).toBeUndefined();
+    expect(homeDollhouseStairs(input, ctx, { voids: spaceVoids(input).voids }).voidGuards).toEqual(homeDollhouseStairs(input, ctx).voidGuards);
+  });
+
+  it('a room on a floor of its own (elevation) gets the guard at that floor', () => {
+    const raised = homeOf([R, at('U', 'L1', 5, 4, -2.6, 0, { elevation: 0.1 }), B], [], TWO);
+    const g = homeDollhouse(raised).voidGuards!;
+    expect(g).toHaveLength(1);
+    expect(meshBox(g[0]!.mesh).y0).toBeCloseTo(2.9, 6);
+  });
+
+  it('Evim has none, and its other output is unchanged', () => {
+    const e = evim as never as DollhouseInput;
+    expect(homeDollhouse(e).voidGuards).toBeUndefined();
+    expect(homeDollhouse(e, { voids: [] }).voidGuards).toBeUndefined();
+  });
+});

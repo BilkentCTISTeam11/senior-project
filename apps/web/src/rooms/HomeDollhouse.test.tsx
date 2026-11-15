@@ -1533,3 +1533,65 @@ describe('P3-6o: walls between the camera and the focus fade (classic 3B)', () =
     });
   });
 });
+
+// P3-6q S3: the gallery guard (the engine's `voidGuards`) stands on the cut edge inside the upper room, shown while its level is.
+describe('gallery void guard', () => {
+  const GALLERY_LEVELS = [{ id: 'l1', name: 'Ground', elevation: 0, sortOrder: 0 }, { id: 'l2', name: 'First', elevation: 2.8, sortOrder: 1 }];
+  const rectOf = (w: number, d: number) => [[0, 0], [w, 0], [w, d], [0, d]];
+  const roomAt = (id: string, levelId: string, w: number, d: number, x: number, ceilingHeight = 2.6) => space(id, levelId, { x, room: { ...space(id, levelId).room, floorPolygon: rectOf(w, d), ceilingHeight } });
+  // A 6 x 4 living room 5.6 m high; the upper room overlaps 40 % of it (x 0..2.4), and a room beside it.
+  const gallery = (connections: unknown[] = []) => ({
+    ...home([roomAt('s-r', 'l1', 6, 4, 0, 5.6), roomAt('s-u', 'l2', 5, 4, -2.6), roomAt('s-b', 'l2', 4, 4, -6.6)]),
+    levels: GALLERY_LEVELS, connections,
+  }) as unknown as HomeDetail;
+  const guards = () => [...element.querySelectorAll('mesh[name^="void-guard-"]')].map((m) => m.getAttribute('name'));
+
+  it('draws one guard mesh on the upper level, only while that level is shown', async () => {
+    await modeRender(gallery(), 'l1');
+    expect(guards()).toEqual([]);
+    await act(async () => { root!.render(<HomeDollhouse home={gallery()} levelId="l2" selectedSpaceId={null} onSelect={vi.fn()} />); });
+    expect(guards()).toEqual(['void-guard-SPACE:s-r:l2-s-u']);
+    await act(async () => { root!.render(<HomeDollhouse home={gallery()} levelId="l1" selectedSpaceId={null} onSelect={vi.fn()} />); });
+    expect(guards()).toEqual([]);
+  });
+
+  it('levelMode only: the guard of the shown upper level, none while the lower level alone is shown', async () => {
+    await modeRender(gallery(), 'l1', { levelMode: 'only' });
+    expect(guards()).toEqual([]);
+    await act(async () => { root!.render(<HomeDollhouse home={gallery()} levelId="l2" selectedSpaceId={null} onSelect={vi.fn()} levelMode="only" />); });
+    expect(guards()).toEqual(['void-guard-SPACE:s-r:l2-s-u']);
+  });
+
+  it('takes no pointer handlers: a click on it selects nothing', async () => {
+    const onSelect = vi.fn();
+    await modeRender(gallery(), 'l2', { onSelect });
+    const mesh = element.querySelector('mesh[name^="void-guard-"]')!;
+    await act(async () => { mesh.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it('Evim and a home without a gallery void draw none', async () => {
+    await modeRender(evimFixture as unknown as HomeDetail, 'l2');
+    expect(guards()).toEqual([]);
+    await act(async () => { root!.render(<HomeDollhouse home={home()} levelId="l2" selectedSpaceId={null} onSelect={vi.fn()} />); });
+    expect(guards()).toEqual([]);
+  });
+
+  it('a stair draft that makes the tall room the lower end of a stair removes the guard, on the draft revision only', async () => {
+    const draft = gallery([{ id: 'c9', kind: 'STAIR', spaceAId: 's-r', spaceBId: 's-u', openingAId: null, openingBId: null, stale: false, params }]);
+    await modeRender(gallery(), 'l2', { draft: { rev: 0 } });
+    expect(guards()).toHaveLength(1);
+    // Same rev: nothing is recomputed, the guard stays.
+    await act(async () => { root!.render(<HomeDollhouse home={draft} levelId="l2" selectedSpaceId={null} onSelect={vi.fn()} draft={{ rev: 0 }} />); });
+    expect(guards()).toHaveLength(1);
+    await act(async () => { root!.render(<HomeDollhouse home={draft} levelId="l2" selectedSpaceId={null} onSelect={vi.fn()} draft={{ rev: 1 }} />); });
+    expect(guards()).toEqual([]);
+  });
+
+  it('computes the space voids once per version and hands them to the engine', async () => {
+    vi.mocked(engine.homeDollhouseStairs).mockClear();
+    await modeRender(gallery(), 'l2');
+    const call = vi.mocked(engine.homeDollhouseStairs).mock.calls.at(-1)!;
+    expect((call[2] as { voids?: unknown[] }).voids).toHaveLength(1);
+  });
+});

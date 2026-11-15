@@ -14,6 +14,7 @@ import { railingsMesh, type RailingPath } from './stairRailings';
 import { cutRoomFloor, stairwellWarn } from './stairwell';
 import { homeStairs, type HomeStair } from './homeStairs';
 import { spaceCutRingsFor, spaceVoids, voidRingsFor, type SpaceVoid } from './homeVoids';
+import { voidGuards, type VoidGuard, type VoidGuardRoom } from './voidGuard';
 import type { HomePlanInput, HomePlanRoom, HomePlanSpace } from './homePlan';
 import { ensureCounterClockwise, wallsOf, type WallSegment } from './polygon';
 import type { RoomSharedWalls, SharedWalls } from './sharedWalls';
@@ -109,6 +110,12 @@ export interface Dollhouse {
   stairs: DollhouseStair[];
   /** P3-6m: the walls a wall handrail stands against; the classic 3B leaves them uncut. Absent without a supported wall rail. */
   wallLifts?: DollhouseWallLift[];
+  /**
+   * P3-6q S3: the guard rails along the cut edges of the gallery voids inside the upper rooms (see `voidGuards`), one entry per upper room of a
+   * void, in the home frame. Shown when the guard's level is shown. Absent without a guard (like `wallLifts`: the output of a home without a
+   * gallery void is what it was).
+   */
+  voidGuards?: VoidGuard[];
   /** Home-frame bounds of the drawn rooms (floor polygons and heights) and stair meshes; null when none are drawn. */
   bounds: DollhouseBounds | null;
 }
@@ -387,8 +394,33 @@ export function homeDollhouseStairs(input: DollhouseInput, roomsCtx: DollhouseRo
     }
     b = unionBounds(b, { minX, maxX, minZ, maxZ, minY, maxY });
   }
-  const rooms = cutStairwells(roomsCtx.rooms, roomsCtx.spaces, homeStairList, options.voids ?? spaceVoids(input).voids);
-  return { rooms, ...(roomsCtx.sharedWalls ? { sharedWalls: roomsCtx.sharedWalls } : {}), stairs, ...(wallLifts.length > 0 ? { wallLifts } : {}), bounds: b };
+  const voids = options.voids ?? spaceVoids(input).voids;
+  const rooms = cutStairwells(roomsCtx.rooms, roomsCtx.spaces, homeStairList, voids);
+  const guards = voidGuardsOf(input, roomsCtx, voids);
+  return { rooms, ...(roomsCtx.sharedWalls ? { sharedWalls: roomsCtx.sharedWalls } : {}), stairs, ...(wallLifts.length > 0 ? { wallLifts } : {}), ...(guards.length > 0 ? { voidGuards: guards } : {}), bounds: b };
+}
+
+/** P3-6q S3: the guards of the voids' cuts, for the upper rooms they cut (home-frame polygon, floor y as the room's own transform). */
+function voidGuardsOf(input: DollhouseInput, roomsCtx: DollhouseRooms, voids: readonly SpaceVoid[]): VoidGuard[] {
+  if (voids.length === 0) return [];
+  const cutRooms = new Set(voids.flatMap((v) => v.cuts.map((c) => c.spaceId)));
+  const elevationOf = new Map(input.levels.map((l) => [l.id, l.elevation]));
+  const guardRooms: VoidGuardRoom[] = [];
+  roomsCtx.rooms.forEach((room, i) => {
+    const space = roomsCtx.spaces[i]!;
+    if (!cutRooms.has(space.id)) return;
+    const polygon = space.room.floorPolygon.map((p) => {
+      const h = spaceToHome(space, elevationOf.get(space.levelId)!, [p[0], p[1]]);
+      return [h.x, h.z] as Vec2;
+    });
+    guardRooms.push({ id: space.id, levelId: space.levelId, polygon, floorY: room.transform.y });
+  });
+  try {
+    return voidGuards(voids, guardRooms);
+  } catch (e) {
+    stairwellWarn('void guard failed; no gallery guard is drawn', e);
+    return [];
+  }
 }
 
 /** Sets `bodyId` on a part whose host stretch of the wall is replaced by a shared body (the rail then fades with that body). */
