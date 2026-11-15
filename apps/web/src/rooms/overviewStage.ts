@@ -33,6 +33,8 @@ export interface OverviewRoom {
   spaceId: string;
   levelId: string;
   box: OverviewBox;
+  /** E31: an outdoor space (balcony, terrace, garden). The ground plate lies under the lowest INDOOR floor (`homeShellMeshes`), so `groundLift` leaves these out. */
+  outdoor?: boolean;
 }
 
 export interface OverviewStair {
@@ -99,11 +101,6 @@ export interface StairStageState {
    * (the incoming one as non-pickable context through its floor opening, the outgoing one), the others fade out.
    */
   alpha: number;
-  /**
-   * Level stage on the stair's upper level: the flight stands on the lower storey, which is only a low cross-section there, so
-   * the flight itself is not drawn (it would hang in the air under the slab); the stairwell guard on the upper floor stays.
-   */
-  mainHidden?: true;
   /** The level of the stair that is not shown while the other one is, whose connected hall is drawn as a ghost. */
   ghostLevelId: string | null;
   /** The hall room on `ghostLevelId` (when the stair names it). */
@@ -131,6 +128,12 @@ export interface StageTarget {
   orbit: OrbitLimits;
   pickable: readonly OverviewPickable[];
   stairs: StairStageState[];
+  /**
+   * E31: metres the ground plate is raised from its place under the lowest floor (`groundLift`). 0 outside; in the level and room
+   * stages the chosen level's own floor, so a chosen upper level stands ON the ground instead of hanging in the air above it (the
+   * owner: its height offset need not show). Interpolated with the stage move.
+   */
+  groundLift: number;
 }
 
 /** Stage change duration, ms. */
@@ -178,7 +181,7 @@ export function roomBoxOf(room: Pick<DollhouseRoomGeometry, 'transform' | 'walls
 
 /** An `OverviewHome` from the dollhouse rooms (rooms without a box are left out). */
 export function overviewHomeFrom(
-  rooms: readonly Pick<DollhouseRoomGeometry, 'spaceId' | 'levelId' | 'transform' | 'walls' | 'height'>[],
+  rooms: readonly (Pick<DollhouseRoomGeometry, 'spaceId' | 'levelId' | 'transform' | 'walls' | 'height'> & Partial<Pick<DollhouseRoomGeometry, 'kind' | 'roomType'>>)[],
   levels: readonly OverviewLevel[],
   stairs: readonly OverviewStair[] = [],
   viewAngle = 0,
@@ -186,7 +189,9 @@ export function overviewHomeFrom(
   const out: OverviewRoom[] = [];
   for (const r of rooms) {
     const box = roomBoxOf(r);
-    if (box) out.push({ spaceId: r.spaceId, levelId: r.levelId, box });
+    // The engine's rule (`isOutdoorSpace`): the kind or the room type says OUTDOOR.
+    const outdoor = r.kind === 'OUTDOOR' || r.roomType === 'OUTDOOR';
+    if (box) out.push({ spaceId: r.spaceId, levelId: r.levelId, box, ...(outdoor ? { outdoor } : {}) });
   }
   return { levels: levels.map((l) => ({ id: l.id, elevation: l.elevation })), rooms: out, stairs, viewAngle };
 }
@@ -268,6 +273,21 @@ export function contextBand(home: OverviewHome, levelId: string): [number, numbe
     return [floor, floor + lowWallHeight(FALLBACK_LEVEL_HEIGHT)];
   }
   return [Math.min(...rooms.map((r) => r.box.minY + 0.1)), Math.max(...rooms.map((r) => lowCutY(r.box)))];
+}
+
+/**
+ * E31: how far the ground plate rises for a chosen level: from the home's lowest INDOOR floor (where `homeShellMeshes` lays the
+ * plate; a garden or balcony below it does not count) to the level's own lowest indoor floor, never down. A level without an indoor
+ * room uses its elevation.
+ */
+export function groundLift(home: OverviewHome, levelId: string | null): number {
+  const level = home.levels.find((l) => l.id === levelId);
+  const indoor = home.rooms.filter((r) => !r.outdoor);
+  if (!level || indoor.length === 0) return 0;
+  const base = Math.min(...indoor.map((r) => r.box.minY));
+  const own = indoor.filter((r) => r.levelId === level.id).map((r) => r.box.minY);
+  const floor = own.length > 0 ? Math.min(...own) : level.elevation - 0.1;
+  return Number.isFinite(base) && Number.isFinite(floor) ? Math.max(0, floor - base) : 0;
 }
 
 // -- State ----------------------------------------------------------------------------------------------------------------
@@ -366,17 +386,16 @@ export function mergeStageParams(current: URLSearchParams, state: OverviewState)
 
 // -- Targets --------------------------------------------------------------------------------------------------------------
 
-function stairStates(home: OverviewHome, levels: Record<string, LevelStageState>, chosen: string | null, levelStage = false): StairStageState[] {
+function stairStates(home: OverviewHome, levels: Record<string, LevelStageState>, chosen: string | null): StairStageState[] {
   const shown = (id: string) => !!levels[id] && levels[id]!.visible && levels[id]!.alpha > 0;
   return (home.stairs ?? []).map((s) => {
     const lo = shown(s.lowerLevelId), up = shown(s.upperLevelId);
     const touchesChosen = chosen === null || s.lowerLevelId === chosen || s.upperLevelId === chosen;
     const drawn = (lo || up) && touchesChosen;
     const alpha = drawn ? 1 : 0;
-    if (!drawn || (lo && up)) {
-      const hidden = levelStage && drawn && chosen === s.upperLevelId;
-      return { connectionId: s.connectionId, drawn, alpha, ...(hidden ? { mainHidden: true as const } : {}), ghostLevelId: null, ghostSpaceId: null };
-    }
+    // E31: the flight of a stair that ARRIVES on the chosen level is drawn too: the ground plate stands under the chosen level with a
+    // hole at the stairwell, so the flight is seen going down through the opening (and nowhere else).
+    if (!drawn || (lo && up)) return { connectionId: s.connectionId, drawn, alpha, ghostLevelId: null, ghostSpaceId: null };
     return lo
       ? { connectionId: s.connectionId, drawn, alpha, ghostLevelId: s.upperLevelId, ghostSpaceId: s.upperSpaceId ?? null }
       : { connectionId: s.connectionId, drawn, alpha, ghostLevelId: s.lowerLevelId, ghostSpaceId: s.lowerSpaceId ?? null };
@@ -411,7 +430,7 @@ export function stageTarget(stage: OverviewStage, home: OverviewHome, levelId: s
     return {
       state, frame: pose, levels, levelOrder, roomDim, capsOn: true, wallMode: 'all', wallCut,
       orbit: { minPolar: 20 * DEG, maxPolar: 85 * DEG, baseAzimuth: azimuthOf(pose), minDistance: d * 0.4, maxDistance: d * 2.5 },
-      pickable: ['levels'], stairs: stairStates(home, levels, null),
+      pickable: ['levels'], stairs: stairStates(home, levels, null), groundLift: 0,
     };
   }
 
@@ -434,7 +453,7 @@ export function stageTarget(stage: OverviewStage, home: OverviewHome, levelId: s
     return {
       state, frame: pose, levels, levelOrder, roomDim, capsOn: false, wallMode: 'all', wallCut,
       orbit: { minPolar: 25 * DEG, maxPolar: 70 * DEG, baseAzimuth: azimuthOf(pose), minDistance: d * 0.35, maxDistance: d * 1.8 },
-      pickable: ['rooms'], stairs: stairStates(home, levels, chosen, true),
+      pickable: ['rooms'], stairs: stairStates(home, levels, chosen), groundLift: groundLift(home, chosen),
     };
   }
 
@@ -446,7 +465,7 @@ export function stageTarget(stage: OverviewStage, home: OverviewHome, levelId: s
   return {
     state, frame: pose, levels, levelOrder, roomDim, capsOn: false, wallMode: 'all', wallCut,
     orbit: { minPolar: 20 * DEG, maxPolar: 75 * DEG, baseAzimuth: azimuthOf(pose), minDistance: d * 0.3, maxDistance: d * ROOM_ZOOM_OUT },
-    pickable: ['rooms'], stairs: stairStates(home, levels, chosen),
+    pickable: ['rooms'], stairs: stairStates(home, levels, chosen), groundLift: groundLift(home, chosen),
   };
 }
 
@@ -466,7 +485,7 @@ const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 
 /**
  * Blend of two targets; `t` is already eased (0 = a, 1 = b; the endpoints return `a` and `b` themselves). Camera, offsets,
- * dims, alphas and the wall cut heights interpolate; a level stays visible while either end shows it; clip bands, caps, wall mode, orbit limits
+ * dims, alphas, the wall cut heights and the ground lift interpolate; a level stays visible while either end shows it; clip bands, caps, wall mode, orbit limits
  * and pickability do not interpolate: the orbit limits and pickability of `b` apply only at t = 1 (a's before, none are
  * pickable while moving), caps are on only if both ends have them on, and walls are all shown only if both ends show all.
  */
@@ -491,7 +510,7 @@ export function lerpStageTarget(a: StageTarget, b: StageTarget, t: number): Stag
     const x = a.stairs.find((s) => s.connectionId === id), y = b.stairs.find((s) => s.connectionId === id);
     if (!x || !y) { stairs.push({ ...(y ?? x!) }); continue; }
     const ghost = t < 0.5 ? x : y;
-    stairs.push({ connectionId: id, drawn: x.drawn || y.drawn, alpha: mix(x.alpha, y.alpha, t), ...(ghost.mainHidden ? { mainHidden: true as const } : {}), ghostLevelId: ghost.ghostLevelId, ghostSpaceId: ghost.ghostSpaceId });
+    stairs.push({ connectionId: id, drawn: x.drawn || y.drawn, alpha: mix(x.alpha, y.alpha, t), ghostLevelId: ghost.ghostLevelId, ghostSpaceId: ghost.ghostSpaceId });
   }
   return {
     state: b.state,
@@ -505,5 +524,6 @@ export function lerpStageTarget(a: StageTarget, b: StageTarget, t: number): Stag
     orbit: a.orbit,
     pickable: [],
     stairs,
+    groundLift: mix(a.groundLift, b.groundLift, t),
   };
 }

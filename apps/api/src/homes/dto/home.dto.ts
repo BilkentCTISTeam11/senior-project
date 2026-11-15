@@ -22,7 +22,7 @@ import {
 import { HOME_MAX_ELEVATION, HOME_MAX_OFFSET } from '@keyif/scene-schema';
 import { ConnectionKind, RoomType, SpaceKind } from '../../generated/prisma/client';
 import { OptionalNotNull, Raw } from './optional-fields';
-import { HOME_LIMITS } from '../homes.rules';
+import { HOME_LIMITS, HOME_OUTER_WALL_MAX, HOME_OUTER_WALL_MIN } from '../homes.rules';
 
 const FINITE = { allowNaN: false, allowInfinity: false } as const;
 /** Generous bound on a rotation, radians: finite, and far beyond any meaningful turn. */
@@ -36,12 +36,28 @@ class BaseUpdatedAtDto {
 }
 
 export class UpdateHomeDto extends BaseUpdatedAtDto {
-  @ApiProperty({ type: String, nullable: true, minLength: 1, maxLength: 80, description: 'null shows the primary room’s name' })
+  @ApiPropertyOptional({ type: String, nullable: true, minLength: 1, maxLength: 80, description: 'null shows the primary room’s name; absent leaves the name unchanged' })
   @Raw()
-  @ValidateIf((_, value) => value !== null)
+  @ValidateIf((_, value) => value !== undefined && value !== null)
   @IsString()
   @Length(1, 80)
-  name!: string | null;
+  name?: string | null;
+
+  @ApiPropertyOptional({ type: Number, nullable: true, minimum: HOME_OUTER_WALL_MIN, maximum: HOME_OUTER_WALL_MAX, description: 'P3-8c: the user’s estimate of the outer wall thickness, metres; null clears it; absent leaves it unchanged' })
+  @Raw()
+  @ValidateIf((_, value) => value !== undefined && value !== null)
+  @IsNumber(FINITE)
+  @Min(HOME_OUTER_WALL_MIN)
+  @Max(HOME_OUTER_WALL_MAX)
+  outerWallThickness?: number | null;
+
+  @ApiPropertyOptional({ type: Number, nullable: true, description: 'P3-8a/8c: the plan’s north direction, radians; null clears it; absent leaves it unchanged' })
+  @Raw()
+  @ValidateIf((_, value) => value !== undefined && value !== null)
+  @IsNumber(FINITE)
+  @Min(-MAX_ROTATION)
+  @Max(MAX_ROTATION)
+  northAngle?: number | null;
 }
 
 export class CreateLevelDto extends BaseUpdatedAtDto {

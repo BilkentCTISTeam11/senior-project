@@ -2571,6 +2571,179 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/buildings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** My buildings with level and unit counts */
+        get: operations["BuildingsController_list_v1"];
+        put?: never;
+        /**
+         * Create a building (and optional levels, sorted by elevation); quota check under the user lock
+         * @description The free plan has no building quota (403 QUOTA_EXCEEDED, action building.create); premium plans allow 3. Answers the detail shape of GET /buildings/:id.
+         */
+        post: operations["BuildingsController_create_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/buildings/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Building, levels, units and the unit schedule
+         * @description Units carry home id, name, kind, numbers, placement, level mapping and `removed`. The schedule is computed server-side from rooms’ floor polygons and interior structures through slim queries (never room documents); `schedule.areaBasis` says how the areas are counted.
+         */
+        get: operations["BuildingsController_get_v1"];
+        put?: never;
+        post?: never;
+        /** Delete the building for good (hard); its units and level mappings go, the homes stay */
+        delete: operations["BuildingsController_remove_v1"];
+        options?: never;
+        head?: never;
+        /** Rename, set block, kind or north angle; stale baseUpdatedAt → 409 BUILDING_CHANGED; an empty change is 400 */
+        patch: operations["BuildingsController_update_v1"];
+        trace?: never;
+    };
+    "/api/v1/buildings/{id}/footprints": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Footprints of every placed unit on one building level (home frame), with an ETag
+         * @description Closed (gaps up to 0.5 m) and simplified (at most 64 vertices per ring) outlines of the unit’s placed indoor rooms on the home levels mapped to this building level, read from `rooms.floor_polygon` only. The ETag covers the level, each unit’s home and unit row versions and its mapping; `If-None-Match` answers 304.
+         */
+        get: operations["BuildingsController_footprints_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/buildings/{id}/levels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add a level (placed in the order by elevation; at most 40, 422 BUILDING_LIMIT) */
+        post: operations["BuildingsController_addLevel_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/buildings/{id}/levels/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Rewrite the whole level order: levelIds is a permutation of the building’s levels, lowest first */
+        put: operations["BuildingsController_reorderLevels_v1"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/buildings/{id}/levels/{levelId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a level; 409 LEVEL_HAS_UNITS (details.units) while units are mapped to it */
+        delete: operations["BuildingsController_removeLevel_v1"];
+        options?: never;
+        head?: never;
+        /** Rename, set kind or elevation of a level (the order changes only through PUT levels/order) */
+        patch: operations["BuildingsController_updateLevel_v1"];
+        trace?: never;
+    };
+    "/api/v1/buildings/{id}/schedule.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The unit schedule as CSV (UTF-8 with BOM, `;` separated, decimal comma); owner only */
+        get: operations["BuildingsController_schedule_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/buildings/{id}/units": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add one of my homes as a unit (at most 50 per building)
+         * @description 422 UNIT_HOME_INVALID when the home is not one of the caller’s live homes, 422 BUILDING_LIMIT at 50 units, 422 MAPPING_INVALID for a bad level mapping; 409 HOME_IN_OTHER_BUILDING, UNIT_EXISTS, UNIT_NO_TAKEN, MAPPING_CONFLICT.
+         */
+        post: operations["BuildingsController_addUnit_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/buildings/{id}/units/{homeId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove the home from the building (the home stays) */
+        delete: operations["BuildingsController_removeUnit_v1"];
+        options?: never;
+        head?: never;
+        /**
+         * Edit a unit in one write: kind, numbers, deed area, placement (the whole triple or null), by, replace-all level mappings
+         * @description Stale baseUpdatedAt (the unit’s) → 409 UNIT_CHANGED; an empty change is 400. The unit row’s updatedAt is bumped on every write, mappings included.
+         */
+        patch: operations["BuildingsController_updateUnit_v1"];
+        trace?: never;
+    };
     "/api/v1/capture/detector-model": {
         parameters: {
             query?: never;
@@ -3163,8 +3336,8 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Rename (null follows the primary room); stale baseUpdatedAt → 409 HOME_CHANGED */
-        patch: operations["HomesController_rename_v1"];
+        /** Rename (null follows the primary room) and/or set the plan-export fields outerWallThickness (0.05..1.0 m) and northAngle (radians); an empty body is 400; stale baseUpdatedAt → 409 HOME_CHANGED */
+        patch: operations["HomesController_update_v1"];
         trace?: never;
     };
     "/api/v1/homes/{id}/capture-layout": {
@@ -5577,6 +5750,91 @@ export interface components {
             rebind: boolean;
             vendorId: string;
         };
+        BuildingDetailResponse: {
+            building: components["schemas"]["BuildingResponse"];
+            levels: components["schemas"]["BuildingLevelResponse"][];
+            schedule: components["schemas"]["ScheduleResponse"];
+            units: components["schemas"]["BuildingUnitResponse"][];
+        };
+        /** @enum {string} */
+        BuildingKind: "RESIDENTIAL" | "COMMERCIAL" | "MIXED" | "OTHER";
+        BuildingLevelInputDto: {
+            /** @description Finished floor in the building frame, metres */
+            elevation: number;
+            /** @default NORMAL */
+            kind: components["schemas"]["BuildingLevelKind"];
+            /** @example 1. Kat */
+            name: string;
+        };
+        /** @enum {string} */
+        BuildingLevelKind: "BASEMENT" | "SEMI_BASEMENT" | "GROUND" | "NORMAL" | "MEZZANINE" | "ROOF_FLOOR" | "TERRACE" | "ATTIC";
+        BuildingLevelResponse: {
+            /** @description Finished floor in the building frame, metres */
+            elevation: number;
+            id: string;
+            kind: components["schemas"]["BuildingLevelKind"];
+            name: string;
+            /** @description 0 = lowest */
+            sortOrder: number;
+        };
+        BuildingResponse: {
+            blockName: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            id: string;
+            kind: components["schemas"]["BuildingKind"];
+            name: string;
+            /** @description Radians, counter-clockwise in plan view from the building frame’s -z axis to north */
+            northAngle: number | null;
+            /**
+             * Format: date-time
+             * @description Send back as baseUpdatedAt of PATCH
+             */
+            updatedAt: string;
+        };
+        BuildingSummaryResponse: {
+            blockName: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            id: string;
+            kind: components["schemas"]["BuildingKind"];
+            levelCount: number;
+            name: string;
+            /** @description Radians, counter-clockwise in plan view from the building frame’s -z axis to north */
+            northAngle: number | null;
+            /** @description Units whose home is live */
+            unitCount: number;
+            /**
+             * Format: date-time
+             * @description Send back as baseUpdatedAt of PATCH
+             */
+            updatedAt: string;
+        };
+        BuildingUnitResponse: {
+            bbNo: string | null;
+            /** @description Building elevation of home-frame y = 0 */
+            by: number;
+            /** Format: date-time */
+            createdAt: string;
+            /** @description User-typed title-deed gross area, m², display only */
+            deedGrossArea: number | null;
+            /** Format: uuid */
+            homeId: string;
+            kind: components["schemas"]["UnitKind"];
+            mappings: components["schemas"]["UnitMappingResponse"][];
+            /** @description The home’s name, or its primary room’s; empty for a removed home */
+            name: string;
+            /** @description Home frame → building frame; null = not placed */
+            placement: components["schemas"]["UnitPlacementResponse"] | null;
+            /** @description The home was deleted; the row stays until the next unit write removes it */
+            removed: boolean;
+            unitNo: string | null;
+            /**
+             * Format: date-time
+             * @description Send back as baseUpdatedAt of PATCH
+             */
+            updatedAt: string;
+        };
         BulkReviewedDto: {
             ids: string[];
         };
@@ -5882,6 +6140,10 @@ export interface components {
             levels: components["schemas"]["HomeLevelResponse"][];
             /** @description Home name, or the primary room’s name when none was set */
             name: string;
+            /** @description P3-8a/8c: the plan’s north direction, radians; null = not set */
+            northAngle: number | null;
+            /** @description P3-8c: the user’s estimate of the outer wall thickness, metres (0.05..1.0); null = not entered */
+            outerWallThickness: number | null;
             /** @description Entries not applied; the rest of the layout was */
             skipped: components["schemas"]["CaptureSkippedResponse"][];
             /** @description Live spaces, lowest level first */
@@ -6433,6 +6695,38 @@ export interface components {
             vendors: {
                 [key: string]: unknown;
             }[];
+        };
+        CreateBuildingDto: {
+            /** @example A Blok */
+            blockName?: string;
+            /** @default RESIDENTIAL */
+            kind: components["schemas"]["BuildingKind"];
+            /** @description Sorted by elevation (stable), sortOrder 0 = lowest */
+            levels?: components["schemas"]["BuildingLevelInputDto"][];
+            /** @example Güneş Apartmanı */
+            name: string;
+            /** @description Radians, counter-clockwise in plan view from the building frame’s -z axis to north */
+            northAngle?: number;
+        };
+        CreateBuildingUnitDto: {
+            /** @description Bağımsız bölüm no; null clears it */
+            bbNo?: string | null;
+            /** @description Building elevation of home-frame y = 0 */
+            by?: number;
+            /** @description User-typed title-deed gross area, m², display only; null clears it */
+            deedGrossArea?: number | null;
+            /**
+             * Format: uuid
+             * @description One of the user’s live homes that is in no building
+             */
+            homeId: string;
+            kind?: components["schemas"]["UnitKind"];
+            /** @description Replace-all: the unit’s level mapping after the write (monotone in sortOrder); [] clears it */
+            mappings?: components["schemas"]["UnitLevelMappingDto"][];
+            /** @description The whole triple, or null for "not placed"; absent leaves it unchanged */
+            placement?: components["schemas"]["UnitPlacementDto"] | null;
+            /** @description Daire / kapı no, unique per building; null clears it */
+            unitNo?: string | null;
         };
         CreateCategoryDto: {
             name: string;
@@ -7356,6 +7650,21 @@ export interface components {
             /** @enum {string} */
             type: "SELECT" | "MULTI_SELECT" | "NUMBER_UNIT" | "TEXT";
         };
+        FootprintUnitResponse: {
+            by: number;
+            /** @description A clipping step threw: the un-closed outline (or the raw rooms) is shown */
+            fallback: boolean;
+            /** Format: uuid */
+            homeId: string;
+            /** @description Multi-polygon in the unit’s HOME frame: polygons of rings (outer first, holes after); the client applies the placement */
+            outline: number[][][][];
+            placement: components["schemas"]["UnitPlacementResponse"];
+        };
+        FootprintsResponse: {
+            /** Format: uuid */
+            levelId: string;
+            units: components["schemas"]["FootprintUnitResponse"][];
+        };
         ForgotPasswordDto: {
             /** @example ayse@example.com */
             email: string;
@@ -7435,6 +7744,10 @@ export interface components {
             levels: components["schemas"]["HomeLevelResponse"][];
             /** @description Home name, or the primary room’s name when none was set */
             name: string;
+            /** @description P3-8a/8c: the plan’s north direction, radians; null = not set */
+            northAngle: number | null;
+            /** @description P3-8c: the user’s estimate of the outer wall thickness, metres (0.05..1.0); null = not entered */
+            outerWallThickness: number | null;
             /** @description Live spaces, lowest level first */
             spaces: components["schemas"]["HomeSpaceResponse"][];
             /**
@@ -9006,6 +9319,10 @@ export interface components {
         RenameDto: {
             name: string;
         };
+        ReorderBuildingLevelsDto: {
+            /** @description A permutation of the building’s level ids, lowest first */
+            levelIds: string[];
+        };
         ReorderDto: {
             ids: string[];
         };
@@ -9194,6 +9511,63 @@ export interface components {
             rotationY: number;
             x: number;
             z: number;
+        };
+        ScheduleAreaPairResponse: {
+            netArea: number;
+            openArea: number;
+        };
+        ScheduleLevelTotalResponse: {
+            /** Format: uuid */
+            levelId: string;
+            name: string;
+            netArea: number;
+            openArea: number;
+        };
+        ScheduleResponse: {
+            /**
+             * @description Per-room scan net area; without the stair-void and nested-room adjustments of the home area table
+             * @enum {string}
+             */
+            areaBasis: "SCAN_NET_PER_ROOM";
+            areaBasisNote: string;
+            /** @description "taramadan net alan" */
+            areaLabel: string;
+            notice: string;
+            rows: components["schemas"]["ScheduleRowResponse"][];
+            toleranceNote: string;
+            totals: components["schemas"]["ScheduleTotalsResponse"];
+        };
+        ScheduleRowResponse: {
+            bbNo: string | null;
+            blockName: string | null;
+            deedGrossArea: number | null;
+            /** Format: uuid */
+            homeId: string;
+            kind: components["schemas"]["UnitKind"];
+            kindLabel: string;
+            levelIds: string[];
+            levelNames: string[];
+            name: string;
+            /** @description m², taramadan net alan of the placed indoor and circulation rooms */
+            netArea: number;
+            notes: string[];
+            /** @description m², OUTDOOR spaces */
+            openArea: number;
+            removed: boolean;
+            roomCount: number;
+            unitNo: string | null;
+            unplacedRooms: number;
+        };
+        ScheduleTotalsResponse: {
+            netArea: number;
+            /** @description "Ortak alanlar dahil değildir." */
+            note: string;
+            openArea: number;
+            perLevel: components["schemas"]["ScheduleLevelTotalResponse"][];
+            removedCount: number;
+            unitCount: number;
+            /** @description Rooms on a home level with no building level */
+            unmapped: components["schemas"]["ScheduleAreaPairResponse"];
         };
         SessionResponse: {
             email: string;
@@ -9394,6 +9768,76 @@ export interface components {
             expiresIn: number;
             refreshToken: string;
         };
+        /** @enum {string} */
+        UnitKind: "FLAT" | "SHOP" | "OFFICE" | "STORAGE" | "PARKING" | "COMMON" | "TECHNICAL" | "OTHER";
+        UnitLevelMappingDto: {
+            /**
+             * Format: uuid
+             * @description A level of this building
+             */
+            buildingLevelId: string;
+            /**
+             * Format: uuid
+             * @description A level of the unit’s home
+             */
+            homeLevelId: string;
+        };
+        UnitMappingResponse: {
+            /** Format: uuid */
+            buildingLevelId: string;
+            /** Format: uuid */
+            homeLevelId: string;
+        };
+        UnitPlacementDto: {
+            /** @description Radians about +Y */
+            bRotationY: number;
+            /** @description Metres, home frame origin in the building frame */
+            bx: number;
+            bz: number;
+        };
+        UnitPlacementResponse: {
+            bRotationY: number;
+            bx: number;
+            bz: number;
+        };
+        UpdateBuildingDto: {
+            /**
+             * Format: date-time
+             * @description Building updatedAt the client loaded; required; mismatch → 409 BUILDING_CHANGED
+             */
+            baseUpdatedAt: string;
+            /** @description null clears it; absent leaves it unchanged */
+            blockName?: string | null;
+            kind?: components["schemas"]["BuildingKind"];
+            name?: string;
+            /** @description Radians; null clears it; absent leaves it unchanged */
+            northAngle?: number | null;
+        };
+        UpdateBuildingLevelDto: {
+            elevation?: number;
+            kind?: components["schemas"]["BuildingLevelKind"];
+            name?: string;
+        };
+        UpdateBuildingUnitDto: {
+            /**
+             * Format: date-time
+             * @description The unit’s updatedAt the client loaded; required; mismatch → 409 UNIT_CHANGED
+             */
+            baseUpdatedAt: string;
+            /** @description Bağımsız bölüm no; null clears it */
+            bbNo?: string | null;
+            /** @description Building elevation of home-frame y = 0 */
+            by?: number;
+            /** @description User-typed title-deed gross area, m², display only; null clears it */
+            deedGrossArea?: number | null;
+            kind?: components["schemas"]["UnitKind"];
+            /** @description Replace-all: the unit’s level mapping after the write (monotone in sortOrder); [] clears it */
+            mappings?: components["schemas"]["UnitLevelMappingDto"][];
+            /** @description The whole triple, or null for "not placed"; absent leaves it unchanged */
+            placement?: components["schemas"]["UnitPlacementDto"] | null;
+            /** @description Daire / kapı no, unique per building; null clears it */
+            unitNo?: string | null;
+        };
         UpdateCategoryDto: {
             name?: string;
             /** @description English name; null or omitted shows the Turkish one */
@@ -9475,8 +9919,12 @@ export interface components {
              * @description Home updatedAt the client loaded; mismatch → 409 HOME_CHANGED
              */
             baseUpdatedAt?: string;
-            /** @description null shows the primary room’s name */
-            name: string | null;
+            /** @description null shows the primary room’s name; absent leaves the name unchanged */
+            name?: string | null;
+            /** @description P3-8a/8c: the plan’s north direction, radians; null clears it; absent leaves it unchanged */
+            northAngle?: number | null;
+            /** @description P3-8c: the user’s estimate of the outer wall thickness, metres; null clears it; absent leaves it unchanged */
+            outerWallThickness?: number | null;
         };
         UpdateLevelDto: {
             /**
@@ -14092,6 +14540,436 @@ export interface operations {
             };
         };
     };
+    BuildingsController_list_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BuildingSummaryResponse"][];
+                };
+            };
+        };
+    };
+    BuildingsController_create_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateBuildingDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BuildingDetailResponse"];
+                };
+            };
+            /** @description QUOTA_EXCEEDED (action building.create) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    BuildingsController_get_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BuildingDetailResponse"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    BuildingsController_remove_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    BuildingsController_update_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateBuildingDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BuildingResponse"];
+                };
+            };
+            /** @description BUILDING_CHANGED */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    BuildingsController_footprints_v1: {
+        parameters: {
+            query: {
+                /** @description A level of this building */
+                levelId: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FootprintsResponse"];
+                };
+            };
+            /** @description Not modified (If-None-Match matches the ETag) */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    BuildingsController_addLevel_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BuildingLevelInputDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BuildingLevelResponse"];
+                };
+            };
+        };
+    };
+    BuildingsController_reorderLevels_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReorderBuildingLevelsDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BuildingLevelResponse"][];
+                };
+            };
+            /** @description LEVEL_ORDER_BREAKS_MAPPING (details.homeIds) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description LEVEL_ORDER_INVALID (not a permutation) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    BuildingsController_removeLevel_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                levelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LEVEL_HAS_UNITS */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    BuildingsController_updateLevel_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                levelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateBuildingLevelDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BuildingLevelResponse"];
+                };
+            };
+        };
+    };
+    BuildingsController_schedule_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description CSV */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+        };
+    };
+    BuildingsController_addUnit_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateBuildingUnitDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BuildingUnitResponse"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    BuildingsController_removeUnit_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                homeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    BuildingsController_updateUnit_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                homeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateBuildingUnitDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BuildingUnitResponse"];
+                };
+            };
+            /** @description UNIT_CHANGED, UNIT_NO_TAKEN, MAPPING_CONFLICT */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description MAPPING_INVALID */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     DetectorModelController_detectorModel_v1: {
         parameters: {
             query?: {
@@ -15475,7 +16353,7 @@ export interface operations {
             };
         };
     };
-    HomesController_rename_v1: {
+    HomesController_update_v1: {
         parameters: {
             query?: never;
             header?: never;

@@ -22,7 +22,7 @@ import { stairWellGeometry, type StairWellGeometry, type WellVec3 } from './stai
  *   follows the outer boundary of the fan (inset toward the pivot), the inner side the core / well edge (the chords of the
  *   winders, `RAILING_INSET` outside the core). Heights follow the tread each point stands on.
  * - A LOW_WALL well with `handrailOnTop` gets a handrail on the wall top (the stepped `topPaths`, rail top = wall top +
- *   0.04); a LOW_WALL or FULL well replaces the flights' inner rails (the wall is the barrier).
+ *   0.05, `WELL_TOP_RAIL_THICKNESS`); a LOW_WALL or FULL well replaces the flights' inner rails (the wall is the barrier).
  * - The wall handrail (LEFT / RIGHT / BOTH, left / right of each flight) runs along the flights at 0.90 m, 0.065 m
  *   inside the wall face, with brackets about every metre. It is a handrail only (not drawn in the plan).
  * - The stairwell guard (e3b): along the opening's edges at the upper floor, `edgeHeight` high, offset 0.03 m onto the
@@ -47,6 +47,8 @@ import { stairWellGeometry, type StairWellGeometry, type WellVec3 } from './stai
 export const RAILING_INSET = 0.03;
 export const HANDRAIL_WIDTH = 0.05;
 export const HANDRAIL_THICKNESS = 0.04;
+/** Retest: the handrail on top of a low well wall is a 5 x 5 cm section (the other handrails stay 5 x 4 cm), so it reads as a handrail. Pinned equal to `WELL_HANDRAIL_THICKNESS` of stairWellGeometry. */
+export const WELL_TOP_RAIL_THICKNESS = 0.05;
 /** Baluster width: the nominal width `stairCompliance` uses for the clear gap (spacing - width). */
 export const BALUSTER_WIDTH = STAIR_BALUSTER_NOMINAL_WIDTH;
 export const GLASS_THICKNESS = 0.012;
@@ -655,7 +657,7 @@ export function stairRailings(input: StairRailingsInput): StairRailingsGeometry 
   if (well && well.kind === 'LOW_WALL' && well.handrailOnTop) {
     for (const tp of well.topPaths) {
       const c = new Chain();
-      for (const q of tp) c.add(q[0], q[1] + HANDRAIL_THICKNESS, q[2], q[1], 'edge');
+      for (const q of tp) c.add(q[0], q[1] + WELL_TOP_RAIL_THICKNESS, q[2], q[1], 'edge');
       if (c.points.length < 2) continue;
       const joined = joinToGuard(c);
       const path = makePath('well', 'HANDRAIL', 0, c);
@@ -692,6 +694,34 @@ export function stairRailings(input: StairRailingsInput): StairRailingsGeometry 
       brackets.push({ at, toWall: toWallAt(nominal[0], nominal[2]) });
     }
   };
+  // P3-6h: one wall handrail along a contact range (a stretch of the stair edge that stands against a wall).
+  const wallRange = (rg: StairWallRange): void => {
+    const pts = rg.pts;
+    if (pts.length < 2) return;
+    const leftN: Vec2 = [-(pts[1]![1] - pts[0]![1]), pts[1]![0] - pts[0]![0]];
+    const off = offsetLeft(pts, dot2(leftN, rg.outward[0]!) > 0 ? -WALL_HANDRAIL_GAP : WALL_HANDRAIL_GAP);
+    const c = new Chain();
+    off.forEach((q, i) => c.add(q[0], rg.surface[i]! + WALL_HANDRAIL_HEIGHT, q[1], rg.surface[i]!, 'flight'));
+    if (c.points.length < 2) return;
+    const path = makePath('wall', 'HANDRAIL', 0, c);
+    const support = { supported: true, spans: mergeSpans(rg.spans ?? []), brackets: [] as RailingBracket[] };
+    path.wallSupport = support;
+    paths.push(path);
+    const before = brackets.length;
+    addBrackets(path, (x, z) => {
+      let best = 0;
+      let bd = Infinity;
+      for (let i = 0; i + 1 < pts.length; i++) {
+        const d = segDistance([x, z], pts[i]!, pts[i + 1]!);
+        if (d < bd - 1e-9) {
+          bd = d;
+          best = i;
+        }
+      }
+      return rg.outward[best]!;
+    });
+    support.brackets = brackets.slice(before);
+  };
   if (r.wallHandrail !== 'NONE') {
     const sides: ('LEFT' | 'RIGHT')[] = r.wallHandrail === 'BOTH' ? ['LEFT', 'RIGHT'] : [r.wallHandrail];
     layout.flights.forEach((f, fi) => {
@@ -716,37 +746,16 @@ export function stairRailings(input: StairRailingsInput): StairRailingsGeometry 
         support.brackets = brackets.slice(before);
       }
     });
+    // P3-6n: the winders and the landings are the outer side of the stair (the convention of the auto-wall below), so an explicit
+    // handrail on that side also runs along their wall ranges, like the auto-wall does. Only where a wall stands behind them.
+    if (input.wallContact && !layout.radial && sides.includes(innerIsLeft ? 'RIGHT' : 'LEFT')) {
+      for (const rg of [...input.wallContact.winders, ...input.wallContact.landings]) wallRange(rg);
+    }
   }
+
   // P3-6h: auto-wall: a wall handrail along every range of a side that stands against a wall.
   const autoWall = { left: false, right: false, inner: false, outer: false };
   if (contact) {
-    const wallRange = (rg: StairWallRange): void => {
-      const pts = rg.pts;
-      if (pts.length < 2) return;
-      const leftN: Vec2 = [-(pts[1]![1] - pts[0]![1]), pts[1]![0] - pts[0]![0]];
-      const off = offsetLeft(pts, dot2(leftN, rg.outward[0]!) > 0 ? -WALL_HANDRAIL_GAP : WALL_HANDRAIL_GAP);
-      const c = new Chain();
-      off.forEach((q, i) => c.add(q[0], rg.surface[i]! + WALL_HANDRAIL_HEIGHT, q[1], rg.surface[i]!, 'flight'));
-      if (c.points.length < 2) return;
-      const path = makePath('wall', 'HANDRAIL', 0, c);
-      const support = { supported: true, spans: mergeSpans(rg.spans ?? []), brackets: [] as RailingBracket[] };
-      path.wallSupport = support;
-      paths.push(path);
-      const before = brackets.length;
-      addBrackets(path, (x, z) => {
-        let best = 0;
-        let bd = Infinity;
-        for (let i = 0; i + 1 < pts.length; i++) {
-          const d = segDistance([x, z], pts[i]!, pts[i + 1]!);
-          if (d < bd - 1e-9) {
-            bd = d;
-            best = i;
-          }
-        }
-        return rg.outward[best]!;
-      });
-      support.brackets = brackets.slice(before);
-    };
     for (const f of contact.flights) for (const rg of [...f.left, ...f.right]) wallRange(rg);
     for (const rg of [...contact.winders, ...contact.landings]) wallRange(rg);
     const left = contact.flights.some((f) => f.left.length > 0);
@@ -1092,7 +1101,7 @@ export function railingsMesh(paths: readonly RailingPath[], newels: readonly Rai
           if (eA === 0 && rise < 0) eA = (HANDRAIL_THICKNESS * rise) / run;
         }
       }
-      side = segmentBox(mb, a, b, HANDRAIL_WIDTH, HANDRAIL_THICKNESS, true, eA, eB, side);
+      side = segmentBox(mb, a, b, HANDRAIL_WIDTH, path.kind === 'well' ? WELL_TOP_RAIL_THICKNESS : HANDRAIL_THICKNESS, true, eA, eB, side);
       const len = Math.hypot(b[0] - a[0], b[2] - a[2]);
       if (path.style === 'GLASS' && len > 1e-4) {
         const ta = a[1] - HANDRAIL_THICKNESS;

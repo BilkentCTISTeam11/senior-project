@@ -119,10 +119,15 @@ it('Göz: U with a gap only; open / column / infill controls dispatch', async ()
   const h0 = Number(q('stair-stepper-infillHeight')!.dataset.value);
   await click(stepper('infillHeight', 1));
   expect(Number(q('stair-stepper-infillHeight')!.dataset.value)).toBeCloseTo(h0 + 0.05, 5);
+  // Retest: the top-rail checkbox sits in the Korkuluk section next to the wall handrail, with its hint (not in Göz), and only for a low wall.
+  expect(q('stair-section-goz')!.contains(q('stair-infill-handrail'))).toBe(false);
+  expect(q('stair-section-korkuluk')!.contains(q('stair-infill-handrail'))).toBe(true);
+  expect(q('stair-infill-handrail-hint')!.textContent).toBe('homes.stairs.editor.handrailOnTopHint');
   await click(q('stair-infill-handrail'));
   await click(q('stair-save'));
   expect(saved().well).toMatchObject({ mode: 'INFILL', infill: { kind: 'LOW_WALL', handrailOnTop: false } });
   await click(radio('infill-FULL'));
+  expect(q('stair-infill-handrail')).toBeNull();
   expect(q('stair-stepper-infillHeight')).toBeNull();
   await click(radio('well-OPEN'));
   expect(q('stair-stepper-infillHeight')).toBeNull();

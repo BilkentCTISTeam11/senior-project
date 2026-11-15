@@ -23,10 +23,11 @@ export default function HomeDollhouseScreen() {
   const roomActions = useHomeRoomActions(home.data);
   const close = useCallback(() => { if (router.canGoBack()) router.back(); else router.replace('/rooms'); }, []);
   const fellBack = useRef(false);
-  const loadFailed = useCallback(() => {
+  const loadFailed = useCallback((reason?: string) => {
     if (fellBack.current) return;
     fellBack.current = true;
-    toast.show(t('homes.view3dFailed'));
+    // The reason stays in the toast: without it a silent fall back to the plan looks like "the 3B is not there".
+    toast.show(reason ? `${t('homes.view3dFailed')} (hata: ${reason})` : t('homes.view3dFailed'));
     close();
   }, [t, close]);
   const title = home.data?.name || t('homes.dollhouseTitle');

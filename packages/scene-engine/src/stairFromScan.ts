@@ -1,7 +1,8 @@
 import pc from 'polygon-clipping';
-import { StairParamsSchema, spaceToHome, toCaptureKey, type StairParams, type Vec2 } from '@keyif/scene-schema';
+import { STAIR_EVIDENCE_MAX_PER_ROOM, StairParamsSchema, spaceToHome, toCaptureKey, type StairEvidence, type StairParams, type Vec2 } from '@keyif/scene-schema';
 import { footprintCorners } from './geometry';
 import { polygonArea } from './polygon';
+import { STAIR_EVIDENCE_APPLY_DERIVED, STAIR_EVIDENCE_MIN_OVERLAP, STAIR_EVIDENCE_MIN_OVERLAP_POOR, stairEvidenceFitPoor, stairEvidenceSummary, type StairEvidenceSummary } from './stairEvidence';
 import { raisedOutline } from './raisedAreas';
 import { STAIR_DEFAULT_TREAD, STAIR_MAX_RISERS, STAIR_MIN_RISERS, STAIR_TARGET_RISE, defaultStairParams, pointInOrNearPolygon, stairFits } from './stairDefaults';
 import { polygonIntersectionArea } from './stairOverlap';
@@ -87,29 +88,54 @@ export type StairScanReasonCode =
   /**
    * The tread depth is a guess, not a measurement (value = the guessed tread depth, m): a winder U-turn's boxes do not measure the
    * tread, and the hall was too short for a tread of `STAIR_SCAN_MIN_TREAD`, so a steeper one was taken. Shown at any confidence.
-   * LV-6 (measured treads) replaces this guess.
+   * LV-6a keeps this guess for a winder turn (wedges cannot be measured); LV-6e fits the turn to the scanned treads.
    */
   | 'TREAD_ESTIMATED'
   /** ... only the winder count / flight split was moved to make it fit. */
   | 'LAYOUT_ADJUSTED'
   | 'RISERS_ESTIMATED'
-  /** The current draft's per-step list (STRAIGHT) could not be kept: the suggestion is not STRAIGHT, or observed risers replaced it. */
+  /** The current draft's per-step list (STRAIGHT) could not be kept: the suggestion is not STRAIGHT, or an observed riser count replaced it. */
   | 'STEPS_DROPPED'
-  /** `evidence.observed` came with riser heights that are too few or hold a bad value (value = how many were given). */
-  | 'EVIDENCE_RISERS_REJECTED'
-  /** Observed evidence replaced the input rise (value = the difference, m). */
-  | 'EVIDENCE_RISE_USED'
-  | 'EVIDENCE_RISERS_USED'
-  | 'EVIDENCE_NOT_OBSERVED';
+  /** The scan evidence is not a stair (too few treads, or no plausible plan): it changed nothing. Information only. */
+  | 'EVIDENCE_NOT_OBSERVED'
+  /** The risers were counted in the scan: floor, every tread and the top were seen (value = the riser count). Information only. */
+  | 'EVIDENCE_RISERS_COUNTED'
+  /** The riser count was derived from the home's rise and the measured mean riser, the only count that fits (value = the riser count). Always shown. */
+  | 'EVIDENCE_RISERS_DERIVED'
+  /** The measured mean riser fits more than one riser count: the count is the draft's or the estimate (value = the mean riser, m). Always shown. */
+  | 'EVIDENCE_RISERS_AMBIGUOUS'
+  /** A counted stair's top is higher or lower than the home's rise (value = the difference, m); the drawn stair keeps the home's rise. Always shown. */
+  | 'EVIDENCE_RISE_DIFFERS'
+  /** The first or the last riser differs from the others (value = the difference, m). Always shown. */
+  | 'EVIDENCE_END_RISER_DIFFERS'
+  /** The top seen may be a mid landing or the home's rise is off: the count was not taken from it. Always shown. */
+  | 'EVIDENCE_TOP_UNCERTAIN'
+  /** The scan's registration is poor and the evidence could not be bound to the stair safely: it was not used. Always shown. */
+  | 'EVIDENCE_FIT_POOR'
+  /** The tread depth is the going measured along a straight run of the scan (value = the going, m). Information only. */
+  | 'EVIDENCE_GOING_USED';
 export interface StairScanReason {
   code: StairScanReasonCode;
   value?: number;
 }
+/**
+ * What the scan evidence gives the reading (LV-6, `stairEvidenceSummary` is the only producer). The rise is never replaced by evidence.
+ * `observed` false only adds its `reasons` (`EVIDENCE_NOT_OBSERVED`, or `EVIDENCE_FIT_POOR` when the evidence was not bound).
+ */
 export interface StairScanEvidence {
-  riserHeights?: number[];
-  treadDepths?: number[];
-  totalRise?: number;
   observed: boolean;
+  /** Counted or derived riser count: replaces the draft's or the estimated count. */
+  riserCount?: number;
+  /** Mean riser measured, m: information only. */
+  meanRiser?: number;
+  /** Going measured along a straight run, m: replaces the tread depth read from the boxes (not a winder turn's fitted one). */
+  going?: number;
+  /** Largest minus smallest going of the runs, m; over 0.03 lowers the confidence to medium when the going is used. */
+  goingSpread?: number;
+  /** Treads in the runs the going comes from: an L or U takes the going when they are at least half of its treads. */
+  goingTreads?: number;
+  /** Reasons the evidence brings (counted, derived, ambiguous, rise differs, ...), appended to the result's reasons. */
+  reasons?: StairScanReason[];
 }
 export interface StairScanInput {
   /** The lower room's captured objects, room frame (already normalised). Anything that is not a visible stair is skipped. */
@@ -122,7 +148,7 @@ export interface StairScanInput {
   base?: StairParams;
   /** The room's raised areas: a stairs box that matches one is a platform, not a flight. */
   raisedAreas?: readonly StairScanArea[];
-  /** LV-6: unused until measured data exists (see `evidence` rules in the spec). */
+  /** LV-6: what the scan evidence of this stair says (see `StairScanEvidence`). */
   evidence?: StairScanEvidence;
 }
 export interface StairScanResult {
@@ -254,13 +280,24 @@ function distToBoundary(p: Vec2, polygon: readonly Vec2[]): number {
   return best;
 }
 
-/** True when the box's footprint bounds match the raised area's rectangle within `STAIR_SCAN_RAISED_MATCH` on every edge. */
+/** True when the box's footprint bounds match the raised area's rectangle (and, for a polygon area, its outline) within `STAIR_SCAN_RAISED_MATCH` on every edge. */
 function matchesRaisedArea(o: StairScanObject, areas: readonly StairScanArea[]): boolean {
   const ring = boxRing(o);
   const x0 = Math.min(...ring.map((q) => q[0])), x1 = Math.max(...ring.map((q) => q[0]));
   const z0 = Math.min(...ring.map((q) => q[1])), z1 = Math.max(...ring.map((q) => q[1]));
   const t = STAIR_SCAN_RAISED_MATCH + 1e-9;
-  if (areas.some((a) => Math.abs(a.x - x0) <= t && Math.abs(a.z - z0) <= t && Math.abs(a.x + a.width - x1) <= t && Math.abs(a.z + a.depth - z1) <= t)) return true;
+  const boxArea = o.width * o.depth;
+  // A polygon raised area (LV-4m, with its split) matches by bounds only when the box also lies mostly inside the real outline;
+  // a rectangular area keeps the plain bounds match.
+  const insideOutline = (a: StairScanArea): boolean => {
+    if (!a.polygon || !a.split) return true;
+    try {
+      return boxArea > 1e-9 && polygonIntersectionArea(ring, raisedOutline(a)) / boxArea >= STAIR_SCAN_RAISED_INSIDE - 1e-9;
+    } catch {
+      return false;
+    }
+  };
+  if (areas.some((a) => Math.abs(a.x - x0) <= t && Math.abs(a.z - z0) <= t && Math.abs(a.x + a.width - x1) <= t && Math.abs(a.z + a.depth - z1) <= t && insideOutline(a))) return true;
   // LV-4m: a split raised side is a polygon; the box is a platform when most of it lies inside the outline at about that height.
   const area = o.width * o.depth;
   return areas.some((a) => {
@@ -457,20 +494,13 @@ export function stairFromScanObjects(input: StairScanInput): StairScanResult {
     if (!(rise > 0)) return fail(n, { code: 'RISE_UNKNOWN' });
   }
   const ev = input.evidence;
-  let observedHeights: number[] | undefined;
+  let observedCount: number | undefined;
   if (ev) {
-    if (!ev.observed) reasons.push({ code: 'EVIDENCE_NOT_OBSERVED' });
+    if (!ev.observed) reasons.push(...(ev.reasons && ev.reasons.length > 0 ? ev.reasons : [{ code: 'EVIDENCE_NOT_OBSERVED' as const }]));
     else {
-      if (ev.totalRise !== undefined && finite(ev.totalRise) && ev.totalRise > 0 && Math.abs(ev.totalRise - rise) > 0.03) {
-        reasons.push({ code: 'EVIDENCE_RISE_USED', value: mm(Math.abs(ev.totalRise - rise)) });
-        rise = ev.totalRise;
-      }
-      if (ev.riserHeights !== undefined) {
-        if (ev.riserHeights.length >= STAIR_MIN_RISERS && ev.riserHeights.every((h) => finite(h) && h > 0)) {
-          observedHeights = ev.riserHeights;
-          reasons.push({ code: 'EVIDENCE_RISERS_USED', value: ev.riserHeights.length });
-        } else reasons.push({ code: 'EVIDENCE_RISERS_REJECTED', value: ev.riserHeights.length });
-      }
+      if (ev.reasons) reasons.push(...ev.reasons);
+      // A count is taken only when its riser height is buildable, like the draft's (0.10 to 0.25 m).
+      if (ev.riserCount !== undefined && Number.isInteger(ev.riserCount) && ev.riserCount >= STAIR_MIN_RISERS && ev.riserCount <= STAIR_MAX_RISERS && rise / ev.riserCount >= 0.1 - 1e-9 && rise / ev.riserCount <= 0.25 + 1e-9) observedCount = ev.riserCount;
     }
   }
   if (rise < 0.1) return fail(n, { code: 'RISE_TOO_LOW', value: mm(rise) });
@@ -624,15 +654,15 @@ export function stairFromScanObjects(input: StairScanInput): StairScanResult {
   const L2 = n > 1 ? beyondMiddle(lastIdx) : 0;
 
   // 6. Risers, tread depth, split, gap, landing. The riser count is the user's choice: the current draft's count stays (while its
-  // riser height is buildable), observed evidence may replace it, and only a stair without a usable draft takes the estimate.
+  // riser height is buildable), an observed (counted or derived) count may replace it, and only a stair without a usable draft takes the estimate.
   // A STRAIGHT draft's per-step list stays only for a STRAIGHT suggestion (the steps then also give the riser count).
   const b = input.base;
   const riseEach = STAIR_TARGET_RISE;
-  const keepSteps = !!b?.steps && b.steps.length > 0 && b.type === 'STRAIGHT' && type === 'STRAIGHT' && !observedHeights;
+  const keepSteps = !!b?.steps && b.steps.length > 0 && b.type === 'STRAIGHT' && type === 'STRAIGHT' && observedCount === undefined;
   const baseCount = keepSteps ? b!.steps!.length : b?.riserCount;
   const baseUsable = baseCount !== undefined && Number.isInteger(baseCount) && baseCount >= STAIR_MIN_RISERS && baseCount <= STAIR_MAX_RISERS && (keepSteps || (rise / baseCount >= 0.1 - 1e-9 && rise / baseCount <= 0.25 + 1e-9));
   let riserCount = clamp(Math.round(rise / riseEach), STAIR_MIN_RISERS, STAIR_MAX_RISERS);
-  if (observedHeights) riserCount = clamp(observedHeights.length, STAIR_MIN_RISERS, STAIR_MAX_RISERS);
+  if (observedCount !== undefined) riserCount = clamp(observedCount, STAIR_MIN_RISERS, STAIR_MAX_RISERS);
   else if (baseUsable) riserCount = baseCount!;
   else reasons.push({ code: 'RISERS_ESTIMATED', value: riserCount });
   if (b?.steps && !keepSteps) reasons.push({ code: 'STEPS_DROPPED' });
@@ -680,7 +710,16 @@ export function stairFromScanObjects(input: StairScanInput): StairScanResult {
       }
     } else landing = { kind: 'LANDING' };
   }
-  const rawTread = walking / treads;
+  // LV-6: the going measured along a straight run replaces the tread the boxes give (STRAIGHT; an L or U when the runs hold at least
+  // half of its treads: the number of runs says nothing, one flight can split into two runs). A stair with winders keeps its guess (wedges look like treads to the evidence, spec 5.3), and so
+  // does a winder turn fitted below (the reason goes with it).
+  const evGoing = ev?.observed && ev.going !== undefined && finite(ev.going) && ev.going > 0 ? ev.going : undefined;
+  const goingUsed = evGoing !== undefined && landing?.kind !== 'WINDERS' && (type === 'STRAIGHT' || ev!.goingTreads === undefined || ev!.goingTreads * 2 >= treads - 1e-9);
+  const rawTread = goingUsed ? evGoing! : walking / treads;
+  if (goingUsed) {
+    reasons.push({ code: 'EVIDENCE_GOING_USED', value: mm(evGoing!) });
+    if (ev!.goingSpread !== undefined && ev!.goingSpread > 0.03 + 1e-9) lower('medium');
+  }
   const treadDepth = clamp(mm(rawTread), 0.15, 0.5);
   if (Math.abs(treadDepth - rawTread) > 0.005) reasons.push({ code: 'TREAD_CLAMPED', value: mm(rawTread) });
 
@@ -853,13 +892,16 @@ export function stairScanObjectsOf(objects: readonly unknown[]): StairScanObject
 }
 
 const INFO_REASONS: ReadonlySet<StairScanReasonCode> = new Set<StairScanReasonCode>([
-  'LOW_BOX_IGNORED', 'RAISED_AREA_BOX_IGNORED', 'BOXES_MERGED', 'RISERS_ESTIMATED', 'EVIDENCE_NOT_OBSERVED', 'EVIDENCE_RISERS_USED',
+  'LOW_BOX_IGNORED', 'RAISED_AREA_BOX_IGNORED', 'BOXES_MERGED', 'RISERS_ESTIMATED', 'EVIDENCE_NOT_OBSERVED', 'EVIDENCE_RISERS_COUNTED', 'EVIDENCE_GOING_USED',
 ]);
-const ALWAYS_NOTED: ReadonlySet<StairScanReasonCode> = new Set<StairScanReasonCode>(['STEPS_DROPPED', 'EVIDENCE_RISERS_REJECTED', 'TREAD_ESTIMATED']);
+const ALWAYS_NOTED: ReadonlySet<StairScanReasonCode> = new Set<StairScanReasonCode>([
+  'STEPS_DROPPED', 'TREAD_ESTIMATED', 'EVIDENCE_RISERS_DERIVED', 'EVIDENCE_RISERS_AMBIGUOUS', 'EVIDENCE_RISE_DIFFERS', 'EVIDENCE_END_RISER_DIFFERS',
+  'EVIDENCE_TOP_UNCERTAIN', 'EVIDENCE_FIT_POOR',
+]);
 /**
- * The reasons a person should read: for a high-confidence suggestion only `STEPS_DROPPED`, `EVIDENCE_RISERS_REJECTED` and
- * `TREAD_ESTIMATED` (what it did to the draft or the measurements, or a size it guessed; the housekeeping reasons never count),
- * else every reason that is not housekeeping. A suggestion without params always lists its reasons.
+ * The reasons a person should read: for a high-confidence suggestion only `ALWAYS_NOTED` (what it did to the draft, a size it guessed,
+ * or what the scan evidence says that the person must check; the housekeeping and information reasons never count), else every reason
+ * that is not housekeeping or information. A suggestion without params always lists its reasons.
  */
 export function stairScanNotes(result: Pick<StairScanResult, 'params' | 'confidence' | 'reasons'>): StairScanReason[] {
   // Two reasons say what the suggestion did to the person's own draft or measurements: they are shown at any confidence.
@@ -886,6 +928,8 @@ export interface StairScanSpace {
     floorPolygon: readonly Vec2[];
     stairObjects?: readonly StairScanObject[];
     raisedAreas?: readonly StairScanArea[];
+    /** LV-6: the scan evidence of the room's stairs (at most two); bound to a stair by its ROI (`pickStairEvidence`). */
+    stairEvidence?: readonly StairEvidence[];
   };
 }
 
@@ -903,6 +947,64 @@ export interface StairScanSuggestion extends StairScanResult {
   homeParams: StairParams | null;
   /** False when the recognised stair does not fit the hall; `params` and `homeParams` are then null. */
   fits: boolean;
+  /** LV-6: the summary of the evidence bound to this stair (what the scan saw: treads, mean riser, runs), for the UI's lines. */
+  evidence?: StairEvidenceSummary;
+}
+
+/**
+ * Which evidence belongs to the room's stairs (LV-6 5.5): the one whose ROI holds the largest share of the flight boxes' area,
+ * `sum area(box in roi) / sum area(box)` over the visible stairs boxes of at least `STAIR_SCAN_MIN_HEIGHT`; none under
+ * `STAIR_EVIDENCE_MIN_OVERLAP`. A poor fit cannot be placed by its ROI: it is bound only when it is the room's one evidence (nothing
+ * to confuse it with); with several, a poor best candidate binds nothing (`poorUnbound`). Pure; the box list is the stair's, not an index.
+ */
+export function pickStairEvidence(
+  objects: readonly StairScanObject[],
+  evidences: readonly StairEvidence[] | undefined,
+  raisedAreas?: readonly StairScanArea[],
+): { evidence: StairEvidence | null; overlap: number; poorUnbound: boolean } {
+  type Picked = { evidence: StairEvidence | null; overlap: number; poorUnbound: boolean };
+  const none: Picked = { evidence: null, overlap: 0, poorUnbound: false };
+  if (!evidences || evidences.length === 0) return none;
+  const list = evidences.slice(0, STAIR_EVIDENCE_MAX_PER_ROOM);
+  // The flight boxes the reading takes: a box that is a raised platform is not one.
+  const boxes = objects.filter((o) => isStairObject(o) && o.height >= STAIR_SCAN_MIN_HEIGHT && finite(o.width) && finite(o.depth) && o.width > 0 && o.depth > 0 && [o.position.x, o.position.z, o.rotationY].every(finite) && !(raisedAreas && matchesRaisedArea(o, raisedAreas)));
+  const total = boxes.reduce((a, o) => a + o.width * o.depth, 0);
+  if (total <= 1e-9) return none;
+  let overlap = 0;
+  let bestEvidence: StairEvidence | null = null;
+  for (const e of list) {
+    const roi = Array.isArray(e?.roi) ? e.roi.filter((q) => Array.isArray(q) && finite(q[0]) && finite(q[1])) : [];
+    if (roi.length < 3) continue;
+    const share = boxes.reduce((a, o) => a + polygonIntersectionArea(boxRing(o), roi), 0) / total;
+    if (!bestEvidence || share > overlap + 1e-12) {
+      bestEvidence = e;
+      overlap = share;
+    }
+  }
+  if (!bestEvidence) return none;
+  if (stairEvidenceFitPoor(bestEvidence)) {
+    // A poor fit: its ROI may be off, so the usual overlap cannot be asked for. The room's only evidence is still bound when its ROI
+    // touches the boxes at all (the lower floor); anything else binds nothing and says so.
+    if (list.length === 1 && overlap >= STAIR_EVIDENCE_MIN_OVERLAP_POOR - 1e-12) return { evidence: bestEvidence, overlap, poorUnbound: false };
+    return { evidence: null, overlap, poorUnbound: true };
+  }
+  if (overlap < STAIR_EVIDENCE_MIN_OVERLAP - 1e-12) return { evidence: null, overlap, poorUnbound: false };
+  return { evidence: bestEvidence, overlap, poorUnbound: false };
+}
+
+/** The reading's evidence input from a summary: only a counted or derived count is a riser count; an ambiguous one is a note. */
+export function stairScanEvidenceOf(summary: StairEvidenceSummary, applyDerived: boolean = STAIR_EVIDENCE_APPLY_DERIVED): StairScanEvidence {
+  if (!summary.observed) return { observed: false, reasons: summary.reasons };
+  // A counted count is applied; a derived one only once the probe allows it (until then it stays a note).
+  const count = summary.count.kind === 'counted' || (summary.count.kind === 'derived' && applyDerived) ? summary.count.value : undefined;
+  return {
+    observed: true,
+    ...(count !== undefined ? { riserCount: count } : {}),
+    ...(summary.meanRiser !== undefined ? { meanRiser: summary.meanRiser } : {}),
+    ...(summary.going !== undefined ? { going: summary.going, ...(summary.goingTreads !== undefined ? { goingTreads: summary.goingTreads } : {}) } : {}),
+    ...(summary.goingSpread !== undefined ? { goingSpread: summary.goingSpread } : {}),
+    reasons: summary.reasons,
+  };
 }
 
 /**
@@ -916,17 +1018,21 @@ export function stairSuggestionForSpace(
   base?: StairParams,
 ): StairScanSuggestion | null {
   if (!hasStairScanObjects(space) || space.room.floorPolygon.length < 3) return null;
+  const picked = pickStairEvidence(space.room.stairObjects ?? [], space.room.stairEvidence, space.room.raisedAreas);
+  const summary = picked.evidence ? stairEvidenceSummary(picked.evidence, rise) : undefined;
+  const evidence: StairScanEvidence | undefined = summary ? stairScanEvidenceOf(summary) : picked.poorUnbound ? { observed: false, reasons: [{ code: 'EVIDENCE_FIT_POOR' }] } : undefined;
   const result = stairFromScanObjects({
     objects: space.room.stairObjects ?? [],
     hallPolygon: space.room.floorPolygon,
     rise: rise ?? 0,
     ...(base ? { base } : {}),
     ...(space.room.raisedAreas ? { raisedAreas: space.room.raisedAreas } : {}),
+    ...(evidence ? { evidence } : {}),
   });
   const fits = !result.reasons.some((r) => r.code === 'OUTSIDE_HALL');
-  if (!result.params || !fits) return { ...result, params: null, homeParams: null, fits };
+  if (!result.params || !fits) return { ...result, params: null, homeParams: null, fits, ...(summary ? { evidence: summary } : {}) };
   const h = spaceToHome(space, levelElevation, result.params.origin);
   const homeParams: StairParams = { ...result.params, origin: [h.x, h.z], direction: result.params.direction + space.rotationY };
-  return { ...result, homeParams, fits };
+  return { ...result, homeParams, fits, ...(summary ? { evidence: summary } : {}) };
 }
 

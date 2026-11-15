@@ -3545,9 +3545,6 @@
     "on": "Açık",
     "off": "Kapalı",
     "brightness": "Parlaklık",
-    "colour": "Renk",
-    "colourWarm": "Sıcak",
-    "colourCool": "Soğuk",
     "brightnessFor": "{{name}} parlaklığı",
     "colorTemperature": "Renk sıcaklığı",
     "presetColor": "Sahneye göre",
@@ -3946,8 +3943,6 @@
       "depth": "Derinlik (cm)",
       "elevation": "İniş miktarı (cm)",
       "planLabel": "-{{height}} cm",
-      "thickness": "Kalınlık (cm)",
-      "thicknessNone": "Dolu",
       "invalidNumbers": "Konum ve ölçüler geçerli sayılar olmalı; genişlik, derinlik ve iniş miktarı sıfırdan büyük olmalı.",
       "mode": "Tavan biçimi",
       "modeArea": "Özel alan",
@@ -3984,7 +3979,9 @@
           "SLAB_NOT_LAST": "Işık dudağı kesitin son adımı olmalı ve yalnızca bir tane olabilir.",
           "SLAB_NEEDS_LEDGE": "Işık dudağından önce, aynı inişte düz ve dolu bir kenar olmalı."
         }
-      }
+      },
+      "thickness": "Kalınlık (cm)",
+      "thicknessNone": "Dolu"
     },
     "ceilingStep": {
       "tapHint": "Basamak çizgisinin iki ucuna dokun.",
@@ -4052,6 +4049,12 @@
           "TRAILING_RISER": "Son adım dikey olamaz; kesit kendiliğinden ana tavana döner.",
           "FLAT_AT_CEILING": "Ana tavan yüksekliğinde düz bir adım olamaz; önce tavanı indirin."
         },
+        "CEILING_FRAME_TOO_WIDE_RING": {
+          "MITRE_TOO_LONG": "Bu kesit odanın dar bir köşesine sığmıyor; genişliği azaltın.",
+          "DEGENERATE": "Bu kesit oda şekline sığmıyor.",
+          "PARALLEL": "Bu kesit odanın bir köşesinde çizilemiyor; ölçüleri değiştirin.",
+          "NESTING": "Kesit, odanın ortasında açık bir alan bırakmalı; toplam genişliği azaltın."
+        },
         "CEILING_SLAB_INVALID": {
           "THICKNESS_RANGE": "Dudağın kalınlığı 1 ile 30 cm arasında olmalı ve üstünde en az 2 cm boşluk kalmalı.",
           "SLAB_ON_SLOPE": "Işık dudağı eğimli olamaz; dudağın inişi, öncesindeki düz kenarla aynı olmalı.",
@@ -4062,12 +4065,6 @@
           "SLAB_OVERLAP": "Bu kural çerçeve için geçerli değil.",
           "SLAB_NOT_LAST": "Işık dudağı kesitin son adımı olmalı ve yalnızca bir tane olabilir.",
           "SLAB_NEEDS_LEDGE": "Işık dudağından önce, aynı inişte düz ve dolu bir kenar olmalı."
-        },
-        "CEILING_FRAME_TOO_WIDE_RING": {
-          "MITRE_TOO_LONG": "Bu kesit odanın dar bir köşesine sığmıyor; genişliği azaltın.",
-          "DEGENERATE": "Bu kesit oda şekline sığmıyor.",
-          "PARALLEL": "Bu kesit odanın bir köşesinde çizilemiyor; ölçüleri değiştirin.",
-          "NESTING": "Kesit, odanın ortasında açık bir alan bırakmalı; toplam genişliği azaltın."
         }
       },
       "readOnly": "Bu tavan kesiti bu sürümde düzenlenemiyor",
@@ -4093,6 +4090,7 @@
         "addStep": "Adım ekle",
         "removeStep": "Adımı kaldır",
         "maxSteps": "En fazla {{count}} adım eklenebilir.",
+        "invalidNumbers": "Tüm ölçüler 0 ya da daha büyük geçerli sayılar olmalı.",
         "stepThickness": "Kalınlık (cm)",
         "stepThicknessNone": "Dolu",
         "lip": {
@@ -4108,8 +4106,7 @@
             "lipSlope": "Işık dudağı eğimli kenarla birlikte olmaz; eğimi kaldırın ya da dudağı kapatın.",
             "lipDrop": "Işık dudağı için iniş en az 15 cm olmalı (ışık şeridi için 15-25 cm boşluk)."
           }
-        },
-        "invalidNumbers": "Tüm ölçüler 0 ya da daha büyük geçerli sayılar olmalı."
+        }
       }
     },
     "structures": {
@@ -4375,9 +4372,9 @@
         "clearance": "{{need}} cm gerekiyor, burada {{have}} cm; asma tavan altına koy ya da daha küçük boy seç.",
         "dropOnly": "Bu spot yalnızca asma tavan altına yerleştirilebilir.",
         "overlap": "Başka bir tavan ürünü yolda. Spotu halkaları ona değmeyecek şekilde taşıyın.",
-        "slab": "Bu panel ince olduğu için spot gömülemez. Spotu düz tavana ya da asma tavanın kalın kısmına koyun.",
         "limit": "Bir tavan seviyesine en fazla 64 gömme spot yerleştirilebilir. Önce birini kaldırın.",
-        "size": "Bu spot için açılacak delik çok küçük olurdu, yerleştirilemez. Başka bir ürün seçin."
+        "size": "Bu spot için açılacak delik çok küçük olurdu, yerleştirilemez. Başka bir ürün seçin.",
+        "slab": "Bu panel ince olduğu için spot gömülemez. Spotu düz tavana ya da asma tavanın kalın kısmına koyun."
       },
       "reasons": {
         "flagOff": "Gömme tavan spotları şu anda kullanılamıyor, bu ürün yerleştirilemez.",
@@ -4388,12 +4385,12 @@
         "hostDisabled": "Bu yüzey gömme ürün kabul etmiyor. Bir tezgâh veya mutfak/lavabo dolabı seçin.",
         "wallHost": "Duvara monte dolaba gömme ürün konamaz. Zeminde duran bir tezgâh seçin.",
         "overlap": "Gömme ürünler üst üste biniyor. Birini, birbirine değmeyecek şekilde taşıyın.",
-        "slab": "Bu panel ince; spotu düz kenara ya da tavana koyun.",
         "size": "Bu ürünün açıklığı çok küçük kalacağı için gömülemiyor. Başka bir ürün seçin.",
         "limit": "Bir tezgâhta en fazla 4 açıklık gösterilebilir. Birini kaldırın veya başka bir yüzey seçin.",
         "height": "Ürünün yüksekliği artık tezgâhına uymuyor. Taşıyın veya tasarımı yeniden yükleyerek hizalayın.",
         "support": "Burada yeterli düz tezgâh yok. Başka bir noktaya taşıyın.",
-        "host": "Bu ürün geçerli bir tezgâha bağlı değil. Ona yeniden bir yüzey seçin."
+        "host": "Bu ürün geçerli bir tezgâha bağlı değil. Ona yeniden bir yüzey seçin.",
+        "slab": "Bu panel ince; spotu düz kenara ya da tavana koyun."
       }
     },
     "pickWallForOpeningPrompt": "Kapının/pencerenin ekleneceği duvara tıklayın",
@@ -5042,7 +5039,6 @@
       "errorItem": "{{name}}: {{reason}}",
       "reasonAboveCeiling": "tavanın üstüne çıkıyor",
       "reasonRecessDrop": "asma tavan altındaki gömme spot artık sığmıyor; önce spotu taşıyın, küçültün ya da kaldırın",
-      "reasonRecessSlab": "altındaki panel ince olduğu için gömme spot orada duramaz; spotu düz tavana ya da kalın kısma taşıyın ya da kaldırın",
       "reasonOutside": "odanın dışında kalıyor",
       "reasonDoorFrame": "kapı/pencere çerçevesine giriyor",
       "reasonFloor": "zeminin altında kalıyor",
@@ -5063,7 +5059,8 @@
       "dropHint": "{{min}}–{{max}} cm",
       "dropClamped": "Sarkma en fazla {{max}} cm olabilir; {{max}} cm yapıldı",
       "dropAdjusted": "Sarkma {{cm}} cm yapıldı",
-      "dropReadout": "Sarkma {{cm}} cm"
+      "dropReadout": "Sarkma {{cm}} cm",
+      "reasonRecessSlab": "altındaki panel ince olduğu için gömme spot orada duramaz; spotu düz tavana ya da kalın kısma taşıyın ya da kaldırın"
     },
     "run": {
       "locked": "Mutfak dizisindeki modüller şimdilik yalnızca silinebilir.",
@@ -5395,7 +5392,6 @@
       "ringHint": "Halkalı tavan alanı: {{count}} orta açıklık. Açıklıkları plandan düzenleyin; ortadaki tavan açıklıkta ana yükseklikte kalır.",
       "originScanned": "Taramadan ölçüldü (≈ {{cm}} cm)",
       "originEdited": "Taramadan, elle düzeltildi (tarama: ≈ {{cm}} cm)",
-      "slabCleared": "Panel kalınlığı kaldırıldı: bu şekil ince panel olamaz.",
       "groupDetach": "Ayır",
       "groupDetachConfirm": "{{count}} alan ayrı satırlara ayrılacak; grup bilgisi silinir.",
       "limit": "En fazla alan sayısına ulaşıldı ({{count}}).",
@@ -5430,18 +5426,12 @@
           "NO_SPLIT": "Bu çizgi odayı ikiye ayırmıyor"
         }
       },
-      "groupMixed": "Üyeler farklı yüksekliklerde"
+      "groupMixed": "Üyeler farklı yüksekliklerde",
+      "slabCleared": "Panel kalınlığı kaldırıldı: bu şekil ince panel olamaz."
     },
     "areaPreset": {
       "PELMET": "Perde kovanı",
       "ISLAND": "Ada",
-      "CLOUD": "Asılı panel",
-      "thickness": "Kalınlık (cm)",
-      "shape": "Panel şekli",
-      "shapes": {
-        "RECT": "Dikdörtgen",
-        "ROUND": "Yuvarlak"
-      },
       "add": "Hazır şekil ekle",
       "kind": "Şekil",
       "wall": "Duvar",
@@ -5462,8 +5452,15 @@
         "PELMET_NO_WALL_IDS": "Bu odanın duvarları henüz numaralanmadı; perde kovanı için sayfayı yenileyip tekrar deneyin.",
         "PELMET_WALL_UNKNOWN": "Seçilen duvar bu odada yok.",
         "PELMET_RANGE": "Perde kovanı duvarın üzerinde kalmalı.",
-        "CLOUD_AT_WALL": "Asılı panel duvardan en az 10 cm uzakta olmalı; paneli odanın içine alın.",
-        "PRESET_AREA_INVALID": "Bu ölçüde hazır şekil odaya sığmıyor."
+        "PRESET_AREA_INVALID": "Bu ölçüde hazır şekil odaya sığmıyor.",
+        "CLOUD_AT_WALL": "Asılı panel duvardan en az 10 cm uzakta olmalı; paneli odanın içine alın."
+      },
+      "CLOUD": "Asılı panel",
+      "thickness": "Kalınlık (cm)",
+      "shape": "Panel şekli",
+      "shapes": {
+        "RECT": "Dikdörtgen",
+        "ROUND": "Yuvarlak"
       }
     },
     "design": {
@@ -5737,26 +5734,6 @@
         "DESIGN_ZONE_GEOMETRY": "Bölgenin şekli geçersiz."
       }
     },
-    "wallThickness": {
-      "title": "Duvar kalınlığı",
-      "field": "Kalınlık (cm, {{min}} ile {{max}} arası)",
-      "default": "Varsayılan ({{cm}} cm)",
-      "hint": "{{name}}: odanın iç ölçüsü değişmez, duvar dışa doğru kalınlaşır.",
-      "nicheLimit": "Bu duvarda niş en çok {{cm}} cm derin olabilir.",
-      "nicheNotice": "Bu tasarımda duvarın yeni kalınlığından daha derin {{count}} niş var. Nişler silinmez, duvarın izin verdiği kadar derin çizilir; derinliklerini azaltabilirsiniz.",
-      "uniform": "Bu kalınlıklar odanın şekline sığmıyor. Oda şimdilik hep {{cm}} cm'lik duvarlarla çiziliyor; bir duvarın kalınlığını azaltın.",
-      "range": "Duvar kalınlığı {{min}} ile {{max}} cm arasında olmalı.",
-      "saved": "Duvar kalınlığı güncellendi",
-      "undo": "Kalınlığı geri al",
-      "err": {
-        "RANGE": "Duvar kalınlığı 10 ile 60 cm arasında olmalı.",
-        "SHAPE": "Bu kalınlık odanın şekline sığmıyor: duvarlar birbirine giriyor. Daha ince bir değer deneyin.",
-        "UNKNOWN_WALL": "Bu duvar artık odada yok. Sayfayı yenileyip tekrar deneyin.",
-        "NO_WALL_IDS": "Duvarlar henüz numaralanmadı. Birazdan tekrar deneyin.",
-        "GENERIC": "Duvar kalınlığı kaydedilemedi. Sayfayı yenileyip tekrar deneyin.",
-        "FEATURE_DISABLED": "Duvar kalınlığı bu ortamda henüz açık değil."
-      }
-    },
     "wallName": {
       "fromDoor": "Kapı duvarından {{cm}} cm",
       "fromWindow": "Pencere duvarından {{cm}} cm",
@@ -5786,6 +5763,29 @@
       "blockedJoinery": "Bu eşya yerleştirilen dolap / üniteye giriyor; yerinde kaldı.",
       "blockedStraddle": "Bu eşya iki zemin seviyesine taşıyor; yerinde kaldı.",
       "stepped": "Başka bir zemin seviyesine çıktı / indi."
+    },
+    "colour": "Renk",
+    "colourWarm": "Sıcak",
+    "colourCool": "Soğuk",
+    "wallThickness": {
+      "title": "Duvar kalınlığı",
+      "field": "Kalınlık (cm, {{min}} ile {{max}} arası)",
+      "default": "Varsayılan ({{cm}} cm)",
+      "hint": "{{name}}: odanın iç ölçüsü değişmez, duvar dışa doğru kalınlaşır.",
+      "nicheLimit": "Bu duvarda niş en çok {{cm}} cm derin olabilir.",
+      "nicheNotice": "Bu tasarımda duvarın yeni kalınlığından daha derin {{count}} niş var. Nişler silinmez, duvarın izin verdiği kadar derin çizilir; derinliklerini azaltabilirsiniz.",
+      "uniform": "Bu kalınlıklar odanın şekline sığmıyor. Oda şimdilik hep {{cm}} cm'lik duvarlarla çiziliyor; bir duvarın kalınlığını azaltın.",
+      "range": "Duvar kalınlığı {{min}} ile {{max}} cm arasında olmalı.",
+      "saved": "Duvar kalınlığı güncellendi",
+      "undo": "Kalınlığı geri al",
+      "err": {
+        "RANGE": "Duvar kalınlığı 10 ile 60 cm arasında olmalı.",
+        "SHAPE": "Bu kalınlık odanın şekline sığmıyor: duvarlar birbirine giriyor. Daha ince bir değer deneyin.",
+        "UNKNOWN_WALL": "Bu duvar artık odada yok. Sayfayı yenileyip tekrar deneyin.",
+        "NO_WALL_IDS": "Duvarlar henüz numaralanmadı. Birazdan tekrar deneyin.",
+        "GENERIC": "Duvar kalınlığı kaydedilemedi. Sayfayı yenileyip tekrar deneyin.",
+        "FEATURE_DISABLED": "Duvar kalınlığı bu ortamda henüz açık değil."
+      }
     }
   },
   "messages": {
@@ -7309,6 +7309,24 @@
     "back": "Odalarıma dön",
     "area": "{{area}} m²",
     "roomLabel": "{{name}}, {{type}}, {{area}}",
+    "export": {
+      "title": "Planı dışa aktar",
+      "button": "Planı dışa aktar",
+      "levels": "Katlar",
+      "allLevels": "Tüm katlar (her kat ayrı dosya)",
+      "zeroLevel": "±0,00 kotu olan kat",
+      "outerWall": "Dış duvar kalınlığı (cm)",
+      "outerWallHint": "İsteğe bağlı; {{min}}–{{max}} cm. Çizimde kesikli çizgiyle, tahmini olarak gösterilir; alanları değiştirmez.",
+      "outerWallInvalid": "{{min}}–{{max}} cm arasında bir sayı girin.",
+      "ack": "Bu çizimin resmi bir belge olmadığını anladım",
+      "acked": "onaylandı",
+      "saveFailed": "Dış duvar kalınlığı kaydedilemedi; çizim yine de indirildi.",
+      "dxf": "DXF indir",
+      "areaTable": "Alan tablosu",
+      "csv": "CSV indir",
+      "subtotal": "ara toplam"
+    },
+    "areaNet": "{{area}} m² · taramadan net alan",
     "renameHome": "Evi yeniden adlandır",
     "renameLevel": "Katı yeniden adlandır",
     "renameLevelNamed": "Katı yeniden adlandır: {{name}}",
@@ -7511,10 +7529,15 @@
             "LAYOUT_ADJUSTED": "dönel basamak sayısı veya kol bölünmesi sığması için kaydırıldı",
             "RISERS_ESTIMATED": "basamak sayısı kat yüksekliğinden tahmin edildi",
             "STEPS_DROPPED": "basamak tek tek ayarları korunamadı, düzgün basamaklara dönüldü",
-            "EVIDENCE_RISERS_REJECTED": "ölçülen basamak yükseklikleri geçersiz, yok sayıldı",
-            "EVIDENCE_RISE_USED": "ölçülen kat yüksekliği kullanıldı",
-            "EVIDENCE_RISERS_USED": "ölçülen basamak sayısı kullanıldı",
-            "EVIDENCE_NOT_OBSERVED": "ölçüm gözlenmemiş, yalnızca not edildi"
+            "EVIDENCE_RISERS_COUNTED": "taramada {{value}} basamak sayıldı",
+            "EVIDENCE_RISERS_DERIVED": "kat yüksekliğinden {{value}} basamak hesaplandı; sayarak doğrulayın",
+            "EVIDENCE_RISERS_AMBIGUOUS": "basamak yüksekliği ≈ {{cm}} cm ölçüldü, basamak sayısı kesin değil; sayarak girin",
+            "EVIDENCE_RISE_DIFFERS": "taramadaki merdiven yüksekliği kat yüksekliğinden {{cm}} cm farklı",
+            "EVIDENCE_END_RISER_DIFFERS": "ilk veya son basamağın yüksekliği diğerlerinden {{cm}} cm farklı",
+            "EVIDENCE_TOP_UNCERTAIN": "üst sahanlık görülmedi veya kat yüksekliğiyle uyuşmuyor, basamaklar sayılamadı",
+            "EVIDENCE_FIT_POOR": "tarama hizası zayıf, basamak ölçüleri kullanılmadı",
+            "EVIDENCE_GOING_USED": "basamak genişliği düz kolda ≈ {{cm}} cm ölçüldü",
+            "EVIDENCE_NOT_OBSERVED": "taramada basamaklar okunamadı"
           }
         },
         "hallTitle": "\"{{name}}\" merdiven odası olarak işaretlensin mi?",
@@ -7526,6 +7549,8 @@
         "overlapWith": "Bu merdiven {{other}} ile çakışıyor: önce taşıyın",
         "issueOverlap": "Başka bir merdivenle çakışıyor: önce taşıyın.",
         "issueFootprintOutside": "Merdiven odasının dışında: önce taşıyın veya alana sığdırın",
+        "saveBlockedWhy": "Kaydedilemiyor:",
+        "handrailOnTopHint": "Duvar küpeşteden ayrıdır: alçak duvarın üstündeki küpeşte, duvar küpeşte \"Yok\" olsa da kalır.",
         "nestedWith": "Bu oda {{other}} ile iç içe taranmış",
         "solidWallN": "duvar {{n}}",
         "saveAnyway": "{{n}} çakışma var, yine de kaydet",
@@ -7572,7 +7597,7 @@
         "stepsShowMore": "Tümünü göster",
         "stepsShowLess": "Kısalt",
         "placement": "Yerleşim",
-        "planHint": "Planda bir yere tıklayarak merdivenin merkezini taşıyın.",
+        "planHint": "Merdiveni yalnızca sürükleyerek taşıyabilirsiniz; plana dokunmak onu taşımaz.",
         "viewUpper": "Üst kat",
         "viewLower": "Alt kat",
         "fit": "Alana sığdır",
@@ -7945,7 +7970,7 @@
       "zoomIn": "Yakınlaştır",
       "zoomOut": "Uzaklaştır",
       "reset": "Görünümü sıfırla",
-      "onlyLevel": "Sadece bu kat"
+      "allLevels": "Tümü"
     },
     "overview": {
       "tab": "Genel bakış",
@@ -8077,6 +8102,147 @@
       "notFoundTitle": "Bu sürüm bulunamadı",
       "notFoundBody": "İstediğin aydınlatma metni sürümü yok.",
       "currentLink": "Güncel aydınlatma metnini aç"
+    }
+  },
+  "buildings": {
+    "title": "Binalarım",
+    "myBuildings": "Binalarım",
+    "new": "Yeni bina",
+    "create": "Bina oluştur",
+    "empty": "Henüz binan yok",
+    "emptyBody": "Bir bina oluştur, evlerini kat ve daire olarak yerleştir.",
+    "counts": "{{levels}} · {{units}}",
+    "levelCount_one": "{{count}} kat",
+    "levelCount_other": "{{count}} kat",
+    "unitCount_one": "{{count}} daire",
+    "unitCount_other": "{{count}} daire",
+    "loadFailed": "Bina yüklenemedi. Bağlantını kontrol edip tekrar dene.",
+    "retry": "Tekrar dene",
+    "seePlans": "Planları gör",
+    "invalidNumber": "Geçerli bir sayı gir",
+    "changed": "Bu kayıt sen bakarken değişti; güncel hali yüklendi. Değişikliğini kontrol edip tekrar kaydet.",
+    "delete": "Binayı sil",
+    "deleteYes": "Evet, sil",
+    "deleteConfirm": "“{{name}}” silinsin mi? Evler silinmez, yalnızca bina kaydı ve yerleşimleri gider.",
+    "deleteNote": "Bina verisi yalnızca bu sayfada ve alan tablosunun CSV dosyasında görünür; başka dışa aktarmalara girmez.",
+    "fields": {
+      "name": "Bina adı",
+      "blockName": "Blok",
+      "kind": "Tür"
+    },
+    "kind": {
+      "RESIDENTIAL": "Konut",
+      "COMMERCIAL": "Ticari",
+      "MIXED": "Karma",
+      "OTHER": "Diğer"
+    },
+    "levelKind": {
+      "BASEMENT": "Bodrum",
+      "SEMI_BASEMENT": "Yarı bodrum",
+      "GROUND": "Zemin",
+      "NORMAL": "Normal kat",
+      "MEZZANINE": "Asma kat",
+      "ROOF_FLOOR": "Çatı katı",
+      "TERRACE": "Teras",
+      "ATTIC": "Çatı arası"
+    },
+    "unitKind": {
+      "FLAT": "Daire",
+      "SHOP": "Dükkan",
+      "OFFICE": "Ofis",
+      "STORAGE": "Depo",
+      "PARKING": "Otopark",
+      "COMMON": "Ortak alan",
+      "TECHNICAL": "Teknik",
+      "OTHER": "Diğer"
+    },
+    "levels": {
+      "title": "Katlar",
+      "empty": "Henüz kat yok.",
+      "name": "Kat adı",
+      "newName": "Yeni kat adı",
+      "kind": "Kat türü",
+      "elevation": "Kot (m)",
+      "add": "Kat ekle",
+      "moveUp": "{{name}} katını yukarı al",
+      "moveDown": "{{name}} katını aşağı al",
+      "delete": "{{name}} katını sil"
+    },
+    "units": {
+      "title": "Daireler",
+      "empty": "Bu binada henüz ev yok.",
+      "unitNo": "Daire no",
+      "name": "Ad",
+      "kind": "Tür",
+      "levels": "Katlar",
+      "state": "Durum",
+      "actions": "İşlemler",
+      "removedName": "(silinmiş ev)",
+      "removed": "Ev silinmiş",
+      "placed": "Yerleşti",
+      "notPlaced": "Yerleşmedi",
+      "editShort": "Düzenle",
+      "editNamed": "{{name}} dairesini düzenle",
+      "edit": "Daire: {{name}}",
+      "remove": "Çıkar",
+      "removeNamed": "{{name}} evini binadan çıkar",
+      "by": "Taban kotu (m)",
+      "byHint": "Evin 0 noktasının bina kotu",
+      "placement": "Yerleşim",
+      "bx": "x (m)",
+      "bz": "z (m)",
+      "rotation": "Dönüş (derece)",
+      "clearPlacement": "Yerleşimi kaldır",
+      "place": "Yerleştir",
+      "unplaced": "Yerleşmedi",
+      "mapping": "Kat eşleşmesi",
+      "mappingUnavailable": "Evin katları okunamadı; kat eşleşmesi değişmeden kalır.",
+      "homeLevel": "{{name}} (evdeki kat)",
+      "noLevel": "Eşleşmedi",
+      "pickHome": "Ev ekle",
+      "pickPlaceholder": "Bir ev seç…",
+      "noHomes": "Eklenecek ev yok",
+      "addHome": "Ev ekle"
+    },
+    "schedule": {
+      "title": "Alan tablosu",
+      "csv": "CSV indir",
+      "areaLabel": "taramadan net alan",
+      "net": "Net m²",
+      "open": "Açık alan m²",
+      "notes": "Not",
+      "levelTotal": "{{name}} toplamı",
+      "unmapped": "Katı eşleşmemiş",
+      "total": "Toplam ({{count}} bağımsız bölüm)"
+    },
+    "plan": {
+      "title": "Kat planı",
+      "levels": "Kat seç",
+      "noLevels": "Planı görmek için önce kat ekle.",
+      "empty": "Bu katta yerleşmiş daire yok.",
+      "svgTitle": "{{level}} planı",
+      "svgDesc": "{{count}} dairenin yaklaşık yerleşimi",
+      "caption": "Yaklaşık yerleşim",
+      "openUnit": "{{name}} evini aç",
+      "unplacedTitle": "Yerleşmeyenler",
+      "unplaced": "yerleşmedi"
+    },
+    "errors": {
+      "QUOTA_EXCEEDED": "Bina oluşturma hakkın bu planda yok ya da doldu.",
+      "LEVEL_ORDER_BREAKS_MAPPING": "Bu kat sırası bir dairenin kat eşleşmesini bozar; önce eşleşmeyi değiştir.",
+      "UNIT_EXISTS": "Bu ev zaten bu binada.",
+      "HOME_IN_OTHER_BUILDING": "Bu ev zaten başka bir binada.",
+      "MAPPING_CONFLICT": "Bu kat eşleşmesi başka bir daireyle ya da kat sırasıyla çakışıyor; değiştirip tekrar dene.",
+      "MAPPING_INVALID": "Kat eşleşmesi geçersiz: her ev katını bu binanın bir katına, her kata en fazla bir kez eşle ve kat sırasını koru.",
+      "UNIT_NO_TAKEN": "Bu binadaki başka bir bağımsız bölümde bu numara zaten var.",
+      "BUILDING_CHANGED": "Bina sen bakarken değişti.",
+      "UNIT_CHANGED": "Daire sen bakarken değişti.",
+      "LEVEL_HAS_UNITS": "Bu kata eşleşmiş daireler var; önce onların kat eşleşmesini değiştir:",
+      "LEVEL_ORDER_INVALID": "Kat sırası geçersiz; sayfayı yenile.",
+      "BUILDING_LIMIT": "Bir binada en fazla 50 daire ve 40 kat olabilir; sınıra ulaştın.",
+      "UNIT_HOME_INVALID": "Bu ev eklenemez: sana ait olmayabilir ya da silinmiş olabilir.",
+      "NOT_FOUND": "Bina bulunamadı. Silinmiş olabilir.",
+      "CONFLICT": "Bu ev başka bir binada olabilir ya da kayıt değişmiş. Sayfayı yenileyip tekrar dene."
     }
   },
   "render": {
