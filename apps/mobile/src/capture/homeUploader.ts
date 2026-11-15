@@ -410,7 +410,8 @@ function postedSpace(result: CaptureHomeRoomResult, body: CaptureHomeRoomBody): 
   if (!document || !Array.isArray(document.floorPolygon) || !Array.isArray(document.openings)) return null;
   return {
     id: result.spaceId, kind: body.kind, roomType: body.roomType ?? null, levelId: result.levelId, x: 0, z: 0, rotationY: 0,
-    elevation: 0, placed: body.placed !== false, scanPose: null, captureManaged: true,
+    elevation: 0, placed: body.placed !== false, scanPose: null,
+    sessionPose: null, captureManaged: true,
     room: {
       id: result.room.id, name: result.room.name, ceilingHeight: result.room.ceilingHeight,
       floorPolygon: document.floorPolygon as number[][], openings: document.openings as Record<string, unknown>[],

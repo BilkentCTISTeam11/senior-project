@@ -158,7 +158,7 @@ export class HomeMergeService {
         details: { spaceId: a.id },
       });
 
-    const locked = (s: typeof a): LockedSpace => ({ id: s.id, homeId: s.homeId, x: s.x, z: s.z, rotationY: s.rotationY, scanPose: s.scanPose });
+    const locked = (s: typeof a): LockedSpace => ({ id: s.id, homeId: s.homeId, x: s.x, z: s.z, rotationY: s.rotationY, scanPose: s.scanPose, sessionPose: s.sessionPose });
     return {
       summary: { ...merged.summary, connections: { removed: connections.removed, repointed: connections.repointed, stale: connections.stale } },
       a: locked(a),

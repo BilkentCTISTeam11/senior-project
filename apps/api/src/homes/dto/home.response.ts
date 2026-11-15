@@ -11,6 +11,7 @@ import type {
   HomeSpaceView,
   HomeSummaryView,
   ScanPose,
+  SessionPose,
 } from '../homes.service';
 
 export class HomeSummaryResponse implements HomeSummaryView {
@@ -86,6 +87,13 @@ export class ScanPoseResponse implements ScanPose {
   @ApiProperty({ description: 'Radians about +Y' }) rotationY!: number;
 }
 
+export class SessionPoseResponse implements SessionPose {
+  @ApiProperty({ description: 'The scan session that gave the pose (its UUID); the unplaced spaces of one home with the same key are one block' }) key!: string;
+  @ApiProperty({ description: 'Metres, in the session’s own frame' }) x!: number;
+  @ApiProperty() z!: number;
+  @ApiProperty({ description: 'Radians about +Y' }) rotationY!: number;
+}
+
 export class HomeSpaceResponse implements HomeSpaceView {
   @ApiProperty() id!: string;
   @ApiProperty() levelId!: string;
@@ -103,6 +111,12 @@ export class HomeSpaceResponse implements HomeSpaceView {
     description: 'P3-3d: where the capture put the space before the user placed it by hand (written the first time a placed, capture-managed space is moved manually; cleared when a capture layout places it again); null otherwise. Send it back through PUT /homes/:id/placements to restore it.',
   })
   scanPose!: ScanPoseResponse | null;
+  @ApiProperty({
+    type: SessionPoseResponse,
+    nullable: true,
+    description: 'P3-5 5b: the pose a resumed capture session gave this space in the session’s own frame; non-null only while the space is unplaced (every placement clears it). Group the unplaced spaces by key to get a block, place it with PUT /homes/:id/capture-blocks/:sessionKey/placement. x and z of an unplaced space stay the home origin.',
+  })
+  sessionPose!: SessionPoseResponse | null;
   @ApiProperty({ type: HomeSpaceRoomResponse }) room!: HomeSpaceRoomResponse;
 }
 

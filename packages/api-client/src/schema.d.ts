@@ -3136,6 +3136,26 @@ export interface paths {
         patch: operations["HomesController_update_v1"];
         trace?: never;
     };
+    "/api/v1/homes/{id}/capture-blocks/{sessionKey}/placement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Place a pending scan (block) of a resumed capture session with explicit poses, in one transaction
+         * @description P3-5 5b. A block is the set of the home’s live unplaced spaces whose sessionPose.key (GET /homes/:id) is sessionKey. The body names EVERY member of the block, each with its pose in the home frame (the client sends poses, never deltas); a listed space that is not a member (placed, another session’s, another home’s, unknown) or a member left out is 409 BLOCK_CHANGED with details { missing, unexpected } and nothing is written. Owner only, baseUpdatedAt required (409 HOME_CHANGED on a stale base; no no-op shortcut: a retry after a lost response answers HOME_CHANGED or BLOCK_CHANGED and the client reloads). Each member is written like PUT /homes/:id/placements (placed, captureManaged false, sessionPose cleared); stairs of a moved lower space are re-based and the stair overlap and solid checks run (409 STAIR_OVERLAP, 409 STAIR_GEOMETRY_CONFLICT, 422 STAIR_PARAMS as there). Then the CAPTURE stairs whose both ends are members are seeded (a stair that cannot be seeded stays unseeded). The answer is the home as GET /homes/:id.
+         */
+        put: operations["HomeCaptureController_placeCaptureBlock_v1"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/homes/{id}/capture-layout": {
         parameters: {
             query?: never;
@@ -5931,16 +5951,19 @@ export interface components {
         CaptureLayoutSpaceDto: {
             /** Format: uuid */
             captureKey: string;
+            /** @description Floor offset relative to the level, metres. Required unless placed is false; with placed false (P3-5 5b) it is written for a still unplaced, capture-managed space */
             elevation?: number;
-            /** @description Required unless placed is false; matched to a level within ±0.5 m */
+            /** @description Required unless placed is false; matched to a level within ±0.5 m. With placed false (P3-5 5b): moves a still unplaced, capture-managed space to that level; the level must be in levels or already in the home (400 VALIDATION_FAILED otherwise) */
             levelElevation?: number;
             /**
-             * @description false: keep the stored placement
+             * @description false: keep the stored placement (x, z, rotationY and placed are never written for such a space; see levelElevation, elevation and sessionPose)
              * @default true
              */
             placed: boolean;
             /** @description Radians about +Y */
             rotationY?: number;
+            /** @description P3-5 5b: only with placed false. The space origin’s pose in the scan session’s own frame (the frame x/z/rotationY of a placed item use); stored (re-anchored by the room’s capture anchor, key kept) for a still unplaced, capture-managed space and cleared by every placement. Ignored for a placed item. */
+            sessionPose?: components["schemas"]["CaptureSessionPoseDto"];
             x?: number;
             z?: number;
         };
@@ -6129,6 +6152,18 @@ export interface components {
             surfaceColors?: components["schemas"]["SurfaceColorsInputDto"];
             /** @description P3-4: named sub-areas of this one room (at most 8); zones need not tile the floor, the rest belongs to the space itself. A zone breaking a geometry rule is a 400 `ZONES_INVALID` with `details: { index, reason }`. */
             zones?: components["schemas"]["RoomZoneInputDto"][];
+        };
+        CaptureSessionPoseDto: {
+            /**
+             * Format: uuid
+             * @description The scan session (a UUID made on the device); the unplaced spaces of one home with the same key are one block
+             */
+            key: string;
+            /** @description Radians about +Y */
+            rotationY: number;
+            /** @description Room local frame (as submitted) → the session frame, metres */
+            x: number;
+            z: number;
         };
         /**
          * @description Clients must tolerate codes added later (log and ignore)
@@ -7521,6 +7556,8 @@ export interface components {
             rotationY: number;
             /** @description P3-3d: where the capture put the space before the user placed it by hand (written the first time a placed, capture-managed space is moved manually; cleared when a capture layout places it again); null otherwise. Send it back through PUT /homes/:id/placements to restore it. */
             scanPose: components["schemas"]["ScanPoseResponse"] | null;
+            /** @description P3-5 5b: the pose a resumed capture session gave this space in the session’s own frame; non-null only while the space is unplaced (every placement clears it). Group the unplaced spaces by key to get a block, place it with PUT /homes/:id/capture-blocks/:sessionKey/placement. x and z of an unplaced space stay the home origin. */
+            sessionPose: components["schemas"]["SessionPoseResponse"] | null;
             /** @description Room local frame → home frame, metres */
             x: number;
             z: number;
@@ -9410,6 +9447,15 @@ export interface components {
             unitCount: number;
             /** @description Rooms on a home level with no building level */
             unmapped: components["schemas"]["ScheduleAreaPairResponse"];
+        };
+        SessionPoseResponse: {
+            /** @description The scan session that gave the pose (its UUID); the unplaced spaces of one home with the same key are one block */
+            key: string;
+            /** @description Radians about +Y */
+            rotationY: number;
+            /** @description Metres, in the session’s own frame */
+            x: number;
+            z: number;
         };
         SessionResponse: {
             email: string;
@@ -15836,6 +15882,86 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HomeDetailResponse"];
+                };
+            };
+        };
+    };
+    HomeCaptureController_placeCaptureBlock_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                sessionKey: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdatePlacementsDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeDetailResponse"];
+                };
+            };
+            /** @description VALIDATION_FAILED (body, a space listed twice, an empty list, a pose out of range, sessionKey not a UUID) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not a customer account */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description HOME_NOT_FOUND: home unknown, another user’s or soft-deleted */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description HOME_CHANGED (stale baseUpdatedAt), BLOCK_CHANGED (details.missing / details.unexpected: space ids), STAIR_OVERLAP, STAIR_GEOMETRY_CONFLICT */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description STAIR_PARAMS: a re-based stair would leave the valid range of the home frame */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description RATE_LIMITED */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };

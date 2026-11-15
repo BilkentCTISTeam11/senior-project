@@ -20,4 +20,8 @@ describe('CATALOG_CAPABILITIES', () => {
     expect(CATALOG_CAPABILITIES).toContain('room-zones@1');
     expect(CATALOG_CAPABILITIES).toContain('home-merge@1');
   });
+
+  it('reports the capture blocks of P3-5 5b (session pose and the block placement endpoint)', () => {
+    expect(CATALOG_CAPABILITIES).toContain('capture-blocks@1');
+  });
 });

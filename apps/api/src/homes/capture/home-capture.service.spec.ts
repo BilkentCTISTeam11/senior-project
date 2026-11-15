@@ -57,8 +57,9 @@ function setup() {
     $transaction: vi.fn(async (fn: (t: unknown) => unknown) => fn(tx)),
   };
   const homes = {
-    lock: vi.fn(async () => { order.push('lock'); }),
+    lock: vi.fn(async (..._args: unknown[]) => { order.push('lock'); }),
     get: vi.fn(async () => ({ id: 'home', levels: [], spaces: [], connections: [] })),
+    updatePlacementsInTx: vi.fn(async (..._args: unknown[]) => { order.push('placements'); return [] as string[]; }),
   };
   const rooms = {
     createCaptureInTx: vi.fn(async () => {
@@ -447,5 +448,219 @@ describe('HomeCaptureService.captureLayout stair seeding (P3-6i i3)', () => {
     tx.homeLevel.findMany.mockResolvedValue([{ id: 'ground', elevation: 0, sortOrder: 0, captureManaged: true }]);
     await service.captureLayout('user', 'home', { ...body(), levels: [{ elevation: 0, name: 'Zemin kat' }], spaces: [], connections: [] });
     expect(tx.$executeRaw).not.toHaveBeenCalled();
+  });
+});
+
+const SESSION = '00000000-0000-4000-8000-0000000000b1';
+const SESSION2 = '00000000-0000-4000-8000-0000000000b2';
+
+/** P3-5 5b S2 (Rev 2 D3, D4): an unplaced capture room of a resumed session gets its session pose, level and elevation, never x, z or placed. */
+describe('HomeCaptureService.captureLayout unplaced rows (P3-5 5b S2, D3)', () => {
+  const space = (id: string, captureKey: string, extra: Record<string, unknown> = {}) => ({
+    id, roomId: `room-${id}`, captureKey, captureManaged: true, captureAnchorX: 0, captureAnchorZ: 0, levelId: 'ground', x: 0, z: 0, rotationY: 0, elevation: 0, placed: false, scanPose: null, sessionPose: null, ...extra,
+  });
+  const pose = (extra: Record<string, unknown> = {}) => ({ key: SESSION, x: 3, z: 4, rotationY: 0, ...extra });
+  const body = (spaces: CaptureLayoutDto['spaces'], levels: CaptureLayoutDto['levels'] = [{ elevation: 0, name: 'Zemin kat' }, { elevation: 2.8, name: '1. kat' }]): CaptureLayoutDto => ({ levels, spaces, connections: [] });
+  const ground = { id: 'ground', elevation: 0, sortOrder: 0, captureManaged: true, name: 'Zemin kat' };
+  function run(rows: Record<string, unknown>[], levels: Record<string, unknown>[] = [ground]) {
+    const ctx = setup();
+    ctx.tx.homeSpace.findMany.mockResolvedValueOnce(rows).mockResolvedValue([{ levelId: 'ground' }, { levelId: 'level-new' }, { levelId: 'upper' }]);
+    ctx.tx.homeLevel.findMany.mockResolvedValue(levels);
+    return ctx;
+  }
+  const dataOf = (tx: ReturnType<typeof setup>['tx'], n = 0) => (tx.homeSpace.update.mock.calls[n]![0] as { data: Record<string, unknown> }).data;
+
+  it('writes the compensated session pose, the level and the elevation of an unplaced row, and nothing else', async () => {
+    const { service, tx } = run([space('a', KEY, { captureAnchorX: 1, captureAnchorZ: 0.5 })]);
+    await service.captureLayout('user', 'home', body([{ captureKey: KEY, placed: false, levelElevation: 2.8, elevation: 0.1, sessionPose: pose() }] as never));
+    expect(tx.homeLevel.create).toHaveBeenCalledTimes(1);
+    expect(tx.homeSpace.update).toHaveBeenCalledTimes(1);
+    // The anchor is added (rotation 0): the same compensation as a placed row.
+    expect(tx.homeSpace.update).toHaveBeenCalledWith({ where: { id: 'a' }, data: { levelId: 'level-new', elevation: 0.1, sessionPose: { key: SESSION, x: 4, z: 4.5, rotationY: 0 } } });
+    const data = dataOf(tx);
+    for (const forbidden of ['x', 'z', 'rotationY', 'placed', 'captureManaged', 'scanPose']) expect(data).not.toHaveProperty(forbidden);
+  });
+
+  it('each of the three fields is written on its own', async () => {
+    const level = run([space('a', KEY)]);
+    await level.service.captureLayout('user', 'home', body([{ captureKey: KEY, placed: false, levelElevation: 0.2 }] as never));
+    expect(level.tx.homeSpace.update).not.toHaveBeenCalled(); // already on that level
+    const up = run([space('a', KEY)], [ground, { id: 'upper', elevation: 2.8, sortOrder: 1, captureManaged: true, name: '1. kat' }]);
+    await up.service.captureLayout('user', 'home', body([{ captureKey: KEY, placed: false, levelElevation: 2.8 }] as never));
+    expect(dataOf(up.tx)).toEqual({ levelId: 'upper' });
+    const elevation = run([space('a', KEY)]);
+    await elevation.service.captureLayout('user', 'home', body([{ captureKey: KEY, placed: false, elevation: -0.2 }] as never));
+    expect(dataOf(elevation.tx)).toEqual({ elevation: -0.2 });
+    const onlyPose = run([space('a', KEY)]);
+    await onlyPose.service.captureLayout('user', 'home', body([{ captureKey: KEY, placed: false, sessionPose: pose() }] as never));
+    expect(dataOf(onlyPose.tx)).toEqual({ sessionPose: { key: SESSION, x: 3, z: 4, rotationY: 0 } });
+  });
+
+  it('a plain placed:false item (single session) writes nothing and creates no level', async () => {
+    const { service, tx } = run([space('a', KEY)]);
+    await service.captureLayout('user', 'home', body([{ captureKey: KEY, placed: false }]));
+    expect(tx.homeSpace.update).not.toHaveBeenCalled();
+    expect(tx.homeLevel.create).not.toHaveBeenCalled();
+  });
+
+  it('an identical retry writes nothing', async () => {
+    const stored = { key: SESSION, x: 4, z: 4.5, rotationY: 0 };
+    const { service, tx } = run([space('a', KEY, { captureAnchorX: 1, captureAnchorZ: 0.5, elevation: 0.1, sessionPose: stored })]);
+    await service.captureLayout('user', 'home', body([{ captureKey: KEY, placed: false, levelElevation: 0, elevation: 0.1, sessionPose: pose() }] as never));
+    expect(tx.homeSpace.update).not.toHaveBeenCalled();
+  });
+
+  it('a row that is already placed is not unplaced, re-levelled or given a pose again by a later placed:false item', async () => {
+    const { service, tx } = run([space('a', KEY, { placed: true, x: 7 })]);
+    await service.captureLayout('user', 'home', body([{ captureKey: KEY, placed: false, levelElevation: 2.8, elevation: 1, sessionPose: pose() }] as never));
+    expect(tx.homeSpace.update).not.toHaveBeenCalled();
+    expect(tx.homeLevel.create).not.toHaveBeenCalled();
+  });
+
+  it('a user-edited unplaced row is skipped (USER_EDITED), with no level created for it', async () => {
+    const { service, tx } = run([space('a', KEY, { captureManaged: false })]);
+    const view = await service.captureLayout('user', 'home', body([{ captureKey: KEY, placed: false, levelElevation: 2.8, sessionPose: pose() }] as never));
+    expect(view.skipped).toEqual([{ kind: 'space', ref: KEY, code: 'USER_EDITED' }]);
+    expect(tx.homeSpace.update).not.toHaveBeenCalled();
+    expect(tx.homeLevel.create).not.toHaveBeenCalled();
+  });
+
+  it('a levelElevation that matches no level of the home or the body is 400 VALIDATION_FAILED', async () => {
+    const { service, tx } = run([space('a', KEY)]);
+    await expect(service.captureLayout('user', 'home', body([{ captureKey: KEY, placed: false, levelElevation: 9 }] as never))).rejects.toBeInstanceOf(BadRequestException);
+    expect(tx.homeSpace.update).not.toHaveBeenCalled();
+  });
+
+  it('D4: placing a row clears its session pose, even when the placement itself is unchanged; a row without one is written as before', async () => {
+    const stored = { key: SESSION, x: 1, z: 1, rotationY: 0 };
+    const cleared = run([space('a', KEY, { placed: true, x: 3, sessionPose: stored })]);
+    await cleared.service.captureLayout('user', 'home', body([{ captureKey: KEY, levelElevation: 0, x: 3, z: 0, rotationY: 0, elevation: 0 }]));
+    expect(cleared.tx.homeSpace.update).toHaveBeenCalledTimes(1);
+    expect(dataOf(cleared.tx)).toMatchObject({ x: 3, placed: true, sessionPose: Prisma.DbNull });
+    const plain = run([space('a', KEY, { placed: false })]);
+    await plain.service.captureLayout('user', 'home', body([{ captureKey: KEY, levelElevation: 0, x: 3, z: 0, rotationY: 0, elevation: 0 }]));
+    expect(dataOf(plain.tx)).toEqual({ levelId: 'ground', x: 3, z: 0, rotationY: 0, elevation: 0, placed: true });
+  });
+
+  it('D8: connections between unplaced rows are inserted, and a repeat of the same body keeps them (the scope names the rows)', async () => {
+    const ctx = setup();
+    const { tx } = ctx;
+    tx.homeSpace.findMany.mockResolvedValueOnce([space('a', KEY), space('b', KEY2)]).mockResolvedValue([{ levelId: 'ground' }]);
+    tx.homeLevel.findMany.mockResolvedValue([ground]);
+    tx.homeConnection.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+    tx.$queryRaw.mockResolvedValue([
+      { id: 'room-a', floor_polygon: [[0, 0], [1, 0], [1, 1]], openings: [{ id: 'o1', wallIndex: 0, type: 'DOOR', width: 0.8, height: 2, sillHeight: 0, offset: 0, swing: 'NONE' }], structure_openings: null },
+      { id: 'room-b', floor_polygon: [[0, 0], [1, 0], [1, 1]], openings: [{ id: 'o2', wallIndex: 0, type: 'DOOR', width: 0.8, height: 2, sillHeight: 0, offset: 0, swing: 'NONE' }], structure_openings: null },
+    ]);
+    const spaces = [{ captureKey: KEY, placed: false }, { captureKey: KEY2, placed: false }] as CaptureLayoutDto['spaces'];
+    const connections = [{ kind: 'DOOR' as const, a: { captureKey: KEY, openingId: 'o1' }, b: { captureKey: KEY2, openingId: 'o2' } }];
+    await ctx.service.captureLayout('user', 'home', { levels: [], spaces, connections });
+    expect(tx.homeConnection.createMany).toHaveBeenCalledTimes(1);
+    tx.homeConnection.createMany.mockClear();
+    tx.homeSpace.findMany.mockResolvedValueOnce([space('a', KEY), space('b', KEY2)]).mockResolvedValue([{ levelId: 'ground' }]);
+    tx.homeConnection.findMany.mockResolvedValueOnce([{ id: 'c1', kind: 'DOOR', spaceAId: 'a', openingAId: 'o1', spaceBId: 'b', openingBId: 'o2' }]);
+    await ctx.service.captureLayout('user', 'home', { levels: [], spaces, connections });
+    expect(tx.homeConnection.createMany).not.toHaveBeenCalled();
+    expect(tx.homeConnection.deleteMany).not.toHaveBeenCalled();
+  });
+});
+
+/** P3-5 5b S2 (Rev 2 D5, D7): `PUT /homes/:id/capture-blocks/:sessionKey/placement`. */
+describe('HomeCaptureService.placeCaptureBlock (P3-5 5b S2, D7)', () => {
+  const BASE = '2026-11-15T10:00:00.000Z';
+  const member = (id: string, extra: Record<string, unknown> = {}) => ({ id, placed: false, sessionPose: { key: SESSION, x: 0, z: 0, rotationY: 0 }, ...extra });
+  const poses = (...ids: string[]) => ids.map((id, i) => ({ id, x: 10 + i, z: 5, rotationY: 0 }));
+  function run(rows: Record<string, unknown>[]) {
+    const ctx = setup();
+    ctx.tx.homeSpace.findMany.mockResolvedValueOnce(rows);
+    return ctx;
+  }
+  async function refusal(promise: Promise<unknown>) {
+    const error = (await promise.then(() => null, (e: unknown) => e)) as ConflictException | null;
+    expect(error).toBeInstanceOf(ConflictException);
+    return error!.getResponse() as { code: string; details?: Record<string, string[]> };
+  }
+
+  it('locks the home with the base first, checks the members, places them through the shared core, then answers the home', async () => {
+    const { service, tx, homes, order } = run([member('a'), member('b'), member('c'), member('other', { sessionPose: { key: SESSION2, x: 0, z: 0, rotationY: 0 } }), member('placed', { placed: true, sessionPose: null })]);
+    const view = await service.placeCaptureBlock('user', 'home', SESSION, { baseUpdatedAt: BASE, spaces: poses('c', 'a', 'b') });
+    expect(homes.lock).toHaveBeenCalledWith(tx, 'user', 'home', BASE);
+    expect(homes.updatePlacementsInTx).toHaveBeenCalledWith(tx, 'home', poses('c', 'a', 'b'));
+    expect(order).toEqual(['lock', 'placements']);
+    expect(view).toEqual({ id: 'home', levels: [], spaces: [], connections: [] });
+    expect(homes.get).toHaveBeenCalledWith('user', 'home', tx);
+  });
+
+  it('a partial set is 409 BLOCK_CHANGED naming the members left out; nothing is placed', async () => {
+    const { service, homes } = run([member('a'), member('b'), member('c')]);
+    const body = await refusal(service.placeCaptureBlock('user', 'home', SESSION, { baseUpdatedAt: BASE, spaces: poses('a', 'b') }));
+    expect(body).toMatchObject({ code: 'BLOCK_CHANGED', details: { missing: ['c'], unexpected: [] } });
+    expect(homes.updatePlacementsInTx).not.toHaveBeenCalled();
+  });
+
+  it('a placed space, another session’s space, an unknown or foreign id is 409 BLOCK_CHANGED naming the unexpected ids', async () => {
+    const rows = [member('a'), member('placed', { placed: true, sessionPose: null }), member('other', { sessionPose: { key: SESSION2, x: 0, z: 0, rotationY: 0 } }), member('plain', { sessionPose: null })];
+    for (const stray of ['placed', 'other', 'plain', 'foreign']) {
+      const { service, homes } = run(rows);
+      const body = await refusal(service.placeCaptureBlock('user', 'home', SESSION, { baseUpdatedAt: BASE, spaces: poses('a', stray) }));
+      expect(body).toMatchObject({ code: 'BLOCK_CHANGED', details: { missing: [], unexpected: [stray] } });
+      expect(homes.updatePlacementsInTx).not.toHaveBeenCalled();
+    }
+  });
+
+  it('a key with no member left (placed meanwhile) is 409 BLOCK_CHANGED', async () => {
+    const { service } = run([member('a', { placed: true, sessionPose: null })]);
+    expect(await refusal(service.placeCaptureBlock('user', 'home', SESSION, { baseUpdatedAt: BASE, spaces: poses('a') }))).toMatchObject({ code: 'BLOCK_CHANGED', details: { unexpected: ['a'] } });
+  });
+
+  it('a stale base is HOME_CHANGED from the lock, before any read', async () => {
+    const { service, tx, homes } = run([member('a')]);
+    homes.lock.mockRejectedValue(new ConflictException({ code: 'HOME_CHANGED', message: 'x' }));
+    expect(await refusal(service.placeCaptureBlock('user', 'home', SESSION, { baseUpdatedAt: BASE, spaces: poses('a') }))).toMatchObject({ code: 'HOME_CHANGED' });
+    expect(tx.homeSpace.findMany).not.toHaveBeenCalled();
+  });
+
+  it('an unknown or foreign home is 404 HOME_NOT_FOUND', async () => {
+    const { service, homes } = run([member('a')]);
+    homes.lock.mockRejectedValue(new NotFoundException({ code: 'NOT_FOUND', message: 'x' }));
+    await expect(service.placeCaptureBlock('user', 'home', SESSION, { baseUpdatedAt: BASE, spaces: poses('a') })).rejects.toMatchObject({ response: { code: 'HOME_NOT_FOUND' } });
+  });
+
+  it('a space listed twice or a base that is not a date is 400 before the transaction', async () => {
+    const { service, prisma } = run([member('a')]);
+    await expect(service.placeCaptureBlock('user', 'home', SESSION, { baseUpdatedAt: BASE, spaces: [...poses('a'), ...poses('a')] })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(service.placeCaptureBlock('user', 'home', SESSION, { baseUpdatedAt: 'x', spaces: poses('a') })).rejects.toBeInstanceOf(BadRequestException);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  describe('stairs between members', () => {
+    const seed = { version: 1, type: 'STRAIGHT', origin: [2, 4], direction: 0, width: 0.9, riserCount: 14, treadDepth: 0.25 };
+    it('seeds the CAPTURE stairs whose two ends are both members, after the placement', async () => {
+      seedMock.mockReset().mockReturnValue(seed);
+      const { service, tx } = run([member('low'), member('up')]);
+      tx.homeConnection.findMany
+        .mockResolvedValueOnce([{ spaceAId: 'low', spaceBId: 'up' }, { spaceAId: 'low', spaceBId: 'old' }, { spaceAId: 'old', spaceBId: 'up' }]) // stairs of the home
+        .mockResolvedValueOnce([{ id: 'stair', spaceAId: 'low', spaceBId: 'up', params: null }]); // seeding rows
+      tx.homeLevel.findMany.mockResolvedValue([{ id: 'ground', elevation: 0, sortOrder: 0 }, { id: 'upper', elevation: 2.8, sortOrder: 1 }]);
+      tx.homeSpace.findMany.mockResolvedValueOnce([
+        { id: 'low', levelId: 'ground', kind: 'STAIR_HALL', roomType: null, x: 10, z: 5, rotationY: 0, elevation: 0, placed: true, captureManaged: false, room: { id: 'room-low', name: 'Hol', ceilingHeight: 2.6 } },
+        { id: 'up', levelId: 'upper', kind: 'ROOM', roomType: null, x: 11, z: 5, rotationY: 0, elevation: 0, placed: true, captureManaged: false, room: { id: 'room-up', name: 'Oda', ceilingHeight: 2.6 } },
+      ]);
+      tx.$queryRaw.mockResolvedValue([]);
+      await service.placeCaptureBlock('user', 'home', SESSION, { baseUpdatedAt: BASE, spaces: poses('low', 'up') });
+      expect(seedMock).toHaveBeenCalledTimes(1);
+      expect(seedMock.mock.calls[0]![1]).toEqual({ spaceAId: 'low', spaceBId: 'up' });
+      expect(tx.homeConnection.update).toHaveBeenCalledWith({ where: { id: 'stair' }, data: { params: seed } });
+      expect(tx.homeConnection.findMany).toHaveBeenNthCalledWith(1, { where: { homeId: 'home', source: 'CAPTURE', kind: 'STAIR' }, select: expect.any(Object) });
+    });
+
+    it('does no seeding work when no CAPTURE stair has both ends in the block', async () => {
+      seedMock.mockReset();
+      const { service, tx } = run([member('a'), member('b')]);
+      tx.homeConnection.findMany.mockResolvedValueOnce([{ spaceAId: 'a', spaceBId: 'old' }]);
+      await service.placeCaptureBlock('user', 'home', SESSION, { baseUpdatedAt: BASE, spaces: poses('a', 'b') });
+      expect(seedMock).not.toHaveBeenCalled();
+      expect(tx.$executeRaw).not.toHaveBeenCalled();
+    });
   });
 });

@@ -2248,24 +2248,33 @@
             "type": "string"
           },
           "elevation": {
+            "description": "Floor offset relative to the level, metres. Required unless placed is false; with placed false (P3-5 5b) it is written for a still unplaced, capture-managed space",
             "maximum": 500,
             "minimum": -500,
             "type": "number"
           },
           "levelElevation": {
-            "description": "Required unless placed is false; matched to a level within ±0.5 m",
+            "description": "Required unless placed is false; matched to a level within ±0.5 m. With placed false (P3-5 5b): moves a still unplaced, capture-managed space to that level; the level must be in levels or already in the home (400 VALIDATION_FAILED otherwise)",
             "maximum": 500,
             "minimum": -500,
             "type": "number"
           },
           "placed": {
             "default": true,
-            "description": "false: keep the stored placement",
+            "description": "false: keep the stored placement (x, z, rotationY and placed are never written for such a space; see levelElevation, elevation and sessionPose)",
             "type": "boolean"
           },
           "rotationY": {
             "description": "Radians about +Y",
             "type": "number"
+          },
+          "sessionPose": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CaptureSessionPoseDto"
+              }
+            ],
+            "description": "P3-5 5b: only with placed false. The space origin’s pose in the scan session’s own frame (the frame x/z/rotationY of a placed item use); stored (re-anchored by the room’s capture anchor, key kept) for a still unplaced, capture-managed space and cleared by every placement. Ignored for a placed item."
           },
           "x": {
             "maximum": 10000,
@@ -3096,6 +3105,39 @@
           "floorPolygon",
           "openings",
           "capturedObjects"
+        ],
+        "type": "object"
+      },
+      "CaptureSessionPoseDto": {
+        "properties": {
+          "key": {
+            "description": "The scan session (a UUID made on the device); the unplaced spaces of one home with the same key are one block",
+            "format": "uuid",
+            "type": "string"
+          },
+          "rotationY": {
+            "description": "Radians about +Y",
+            "maximum": 1000,
+            "minimum": -1000,
+            "type": "number"
+          },
+          "x": {
+            "description": "Room local frame (as submitted) → the session frame, metres",
+            "maximum": 10000,
+            "minimum": -10000,
+            "type": "number"
+          },
+          "z": {
+            "maximum": 10000,
+            "minimum": -10000,
+            "type": "number"
+          }
+        },
+        "required": [
+          "key",
+          "x",
+          "z",
+          "rotationY"
         ],
         "type": "object"
       },
@@ -7880,6 +7922,17 @@
             ],
             "description": "P3-3d: where the capture put the space before the user placed it by hand (written the first time a placed, capture-managed space is moved manually; cleared when a capture layout places it again); null otherwise. Send it back through PUT /homes/:id/placements to restore it."
           },
+          "sessionPose": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SessionPoseResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "P3-5 5b: the pose a resumed capture session gave this space in the session’s own frame; non-null only while the space is unplaced (every placement clears it). Group the unplaced spaces by key to get a block, place it with PUT /homes/:id/capture-blocks/:sessionKey/placement. x and z of an unplaced space stay the home origin."
+          },
           "x": {
             "description": "Room local frame → home frame, metres",
             "type": "number"
@@ -7900,6 +7953,7 @@
           "placed",
           "captureManaged",
           "scanPose",
+          "sessionPose",
           "room"
         ],
         "type": "object"
@@ -15140,6 +15194,32 @@
           "perLevel",
           "unmapped",
           "note"
+        ],
+        "type": "object"
+      },
+      "SessionPoseResponse": {
+        "properties": {
+          "key": {
+            "description": "The scan session that gave the pose (its UUID); the unplaced spaces of one home with the same key are one block",
+            "type": "string"
+          },
+          "rotationY": {
+            "description": "Radians about +Y",
+            "type": "number"
+          },
+          "x": {
+            "description": "Metres, in the session’s own frame",
+            "type": "number"
+          },
+          "z": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "key",
+          "x",
+          "z",
+          "rotationY"
         ],
         "type": "object"
       },
@@ -27396,6 +27476,121 @@
           }
         ],
         "summary": "Rename (null follows the primary room) and/or set the plan-export fields outerWallThickness (0.05..1.0 m) and northAngle (radians); an empty body is 400; stale baseUpdatedAt → 409 HOME_CHANGED",
+        "tags": [
+          "homes"
+        ]
+      }
+    },
+    "/api/v1/homes/{id}/capture-blocks/{sessionKey}/placement": {
+      "put": {
+        "description": "P3-5 5b. A block is the set of the home’s live unplaced spaces whose sessionPose.key (GET /homes/:id) is sessionKey. The body names EVERY member of the block, each with its pose in the home frame (the client sends poses, never deltas); a listed space that is not a member (placed, another session’s, another home’s, unknown) or a member left out is 409 BLOCK_CHANGED with details { missing, unexpected } and nothing is written. Owner only, baseUpdatedAt required (409 HOME_CHANGED on a stale base; no no-op shortcut: a retry after a lost response answers HOME_CHANGED or BLOCK_CHANGED and the client reloads). Each member is written like PUT /homes/:id/placements (placed, captureManaged false, sessionPose cleared); stairs of a moved lower space are re-based and the stair overlap and solid checks run (409 STAIR_OVERLAP, 409 STAIR_GEOMETRY_CONFLICT, 422 STAIR_PARAMS as there). Then the CAPTURE stairs whose both ends are members are seeded (a stair that cannot be seeded stays unseeded). The answer is the home as GET /homes/:id.",
+        "operationId": "HomeCaptureController_placeCaptureBlock_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "sessionKey",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePlacementsDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeDetailResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "VALIDATION_FAILED (body, a space listed twice, an empty list, a pose out of range, sessionKey not a UUID)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not a customer account"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "HOME_NOT_FOUND: home unknown, another user’s or soft-deleted"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "HOME_CHANGED (stale baseUpdatedAt), BLOCK_CHANGED (details.missing / details.unexpected: space ids), STAIR_OVERLAP, STAIR_GEOMETRY_CONFLICT"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "STAIR_PARAMS: a re-based stair would leave the valid range of the home frame"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "RATE_LIMITED"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Place a pending scan (block) of a resumed capture session with explicit poses, in one transaction",
         "tags": [
           "homes"
         ]
