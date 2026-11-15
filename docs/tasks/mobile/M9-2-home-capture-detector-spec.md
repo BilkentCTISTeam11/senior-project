@@ -1080,3 +1080,9 @@ KVKK/consent v4 gate before customers is unchanged.
   - snapshot-versus-build timing on a hot phone;
   - overlay alignment in the home host.
 - **The doorway false-positive rate** (D2). It is measured in the round.
+
+## Owner answers (2026-11-15, question dialog)
+
+- **Q1:** (a) "Eşya ekle" in the home scan only for accounts where the detector runs, this round.
+- **Q2 raw-scan cap:** (a) raise to 40 per owner / 60 per device for the test round (slice N0); the 14-day limit is unchanged.
+- **Q3 home detector outside dev clients:** (b) in any build with `EXPO_PUBLIC_HOME_CAPTURE=1`, for accounts that carry ROOM_DETECTOR and hold the current DETECTOR + OBJECT_PHOTOS consents. Orchestrator note (standing rule, unchanged): ROOM_DETECTOR is still set per account by the owner only; no bulk assignment and no release to real users before the licence review (16.4) and the lawyer; sharing a home raw scan stays dev-only in code until the lawyer amendment of the DETECTOR text. No `__DEV__` gate on the home detector itself.
