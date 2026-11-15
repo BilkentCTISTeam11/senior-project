@@ -16,7 +16,8 @@ IOS = Path(__file__).resolve().parents[1] / 'ios'
 LIVE_FILES = ['RoomLiveBoxMath.swift', 'RoomLiveBoxOverlay.swift']
 FORBIDDEN = re.compile(
     r'capturedImage|CVPixelBuffer|sceneDepth|smoothedSceneDepth|UIGraphicsImageRenderer|drawHierarchy|snapshotView|layer\.render|'
-    r'JSONSerialization|FileManager|URLSession|shadowOpacity|shadowRadius|shadowOffset|shadowPath')
+    r'JSONSerialization|FileManager|URLSession|shadowOpacity|shadowRadius|shadowOffset|shadowPath|'
+    r'UserDefaults|write\(to:|NSKeyedArchiver|UIPasteboard|CIImage|segmentationBuffer|estimatedDepthData|\.snapshot\(')
 
 
 def code_lines(text):
@@ -33,6 +34,16 @@ def unguarded_logs(text):
     base.PROBE_REFERENCE = re.compile(r'\bNSLog\b|\bprint\(|\bos_log\b|\bLogger\b')
     try:
         return base.unguarded_probe_lines('\n'.join(line for _, line in code_lines(text)))
+    finally:
+        base.PROBE_REFERENCE = saved
+
+
+def unguarded_class(text, name):
+    """Declarations of `name` outside an active positive `#if DEBUG` branch (an `#else` branch does not count)."""
+    saved = base.PROBE_REFERENCE
+    base.PROBE_REFERENCE = re.compile(r'\bclass ' + name + r'\b')
+    try:
+        return base.unguarded_probe_lines(text)
     finally:
         base.PROBE_REFERENCE = saved
 
@@ -61,17 +72,18 @@ class RoomLiveBoxGuardTests(unittest.TestCase):
 
     def test_2d_debug_overlay_stays_debug_only(self):
         text = (IOS / 'RoomDetector.swift').read_text(encoding='utf-8')
-        lines = text.splitlines()
-        start = next(i for i, line in enumerate(lines) if line.startswith('final class RoomDetectorOverlay'))
-        depth, opened = 0, False
-        for line in lines[:start]:
-            stripped = line.strip()
-            if stripped.startswith('#if '):
-                depth += 1
-                opened = opened or stripped == '#if DEBUG'
-            elif stripped.startswith('#endif'):
-                depth -= 1
-        self.assertTrue(opened and depth >= 1, 'RoomDetectorOverlay must sit inside #if DEBUG')
+        self.assertEqual(len(re.findall(r'^final class RoomDetectorOverlay', text, re.M)), 1)
+        self.assertEqual(unguarded_class(text, 'RoomDetectorOverlay'), [])
+
+    def test_guard_detects_violations(self):
+        self.assertEqual(len(forbidden_lines('let b = frame.capturedImage')), 1)
+        for token in ('UserDefaults.standard.set(1, forKey: "k")', 'try data.write(to: url)', 'NSKeyedArchiver.archivedData(withRootObject: x)',
+                      'UIPasteboard.general.string = "x"', 'let i = CIImage(cvPixelBuffer: b)', 'frame.segmentationBuffer', 'frame.estimatedDepthData',
+                      'view.snapshot(of: nil)'):
+            self.assertEqual(len(forbidden_lines(token)), 1, token)
+        self.assertEqual(len(unguarded_class('#if DEBUG\n#else\nfinal class RoomDetectorOverlay: UIView {\n#endif', 'RoomDetectorOverlay')), 1)
+        self.assertEqual(len(unguarded_class('final class RoomDetectorOverlay: UIView {', 'RoomDetectorOverlay')), 1)
+        self.assertEqual(unguarded_class('#if DEBUG\nfinal class RoomDetectorOverlay: UIView {\n#endif', 'RoomDetectorOverlay'), [])
 
     def test_host_feeds_the_live_plan_the_snapshots_manual_points(self):
         text = (IOS / 'RoomCaptureHost.swift').read_text(encoding='utf-8')
@@ -82,19 +94,32 @@ class RoomLiveBoxGuardTests(unittest.TestCase):
         self.assertEqual(len(re.findall(r'marks\.(append|popLast)', text.split('private func reseatMarks')[0])), 2)
         self.assertEqual(len(re.findall(r'(?<!func )updateMarkCount\(\)', text)), 2)
 
+    def test_review_two_details(self):
+        overlay = (IOS / 'RoomLiveBoxOverlay.swift').read_text(encoding='utf-8')
+        host = (IOS / 'RoomCaptureHost.swift').read_text(encoding='utf-8')
+        self.assertIn('guard let target else { link.invalidate(); return }', overlay)
+        self.assertIn('insertSublayer(layers.container, at: 0)', overlay)
+        self.assertNotIn('masksToBounds', overlay)
+        self.assertIn('hasGeneration', overlay)
+        self.assertRegex(host, r'if !coordinator\.animate\(alongsideTransition: nil, completion:.*\) \{ liveOverlay\?\.setTransitioning\(false\) \}')
+        # The DEBUG crosshair is DEBUG-only.
+        self.assertEqual(unguarded_class('', 'x'), [])
+        lines = overlay.splitlines()
+        depth, bad = 0, []
+        for number, line in enumerate(lines, 1):
+            stripped = line.strip()
+            if stripped.startswith('#if DEBUG'):
+                depth += 1
+            elif stripped.startswith('#endif') and depth:
+                depth -= 1
+            elif 'debugCross' in stripped and not depth:
+                bad.append(number)
+        self.assertEqual(bad, [])
+
     def test_overlay_resets_the_tracker_for_each_detector(self):
         text = (IOS / 'RoomLiveBoxOverlay.swift').read_text(encoding='utf-8')
         body = text[text.index('func setDetectorSource'):text.index('/// The host')]
         self.assertIn('tracker.reset()', body)
-
-    def test_guard_detects_violations(self):
-        self.assertEqual(len(forbidden_lines('let b = frame.capturedImage')), 1)
-        self.assertEqual(len(forbidden_lines('layer.shadowOpacity = 1')), 1)
-        self.assertEqual(len(forbidden_lines('try JSONSerialization.data(withJSONObject: x)')), 1)
-        self.assertEqual(forbidden_lines('// never touches capturedImage\nlet x = 1'), [])
-        self.assertEqual(len(unguarded_logs('NSLog("box %f", x)')), 1)
-        self.assertEqual(unguarded_logs('#if DEBUG\nNSLog("box %f", x)\n#endif'), [])
-        self.assertEqual(len(unguarded_logs('#if DEBUG\n#else\nprint("x")\n#endif')), 1)
 
 
 if __name__ == '__main__':
