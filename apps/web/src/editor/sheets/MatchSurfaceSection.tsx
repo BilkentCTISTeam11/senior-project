@@ -3,18 +3,13 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '../../lib/cn';
 import { useEditorStore } from '../editor.store';
-import { addSurfaceToTray, keepSurface, reopenSurface } from '../match/surfaceActions';
+import { capturedLabel } from '../capturedEdits';
+import { addSurfaceToTray, keepSurface, placeSurfaceRow, reopenSurface, splitByCarrier } from '../match/surfaceActions';
 import { openSurfaceRows, type SurfaceItemLine, type SurfaceItemState, type SurfaceRow } from '../match/surfaceRows';
 import { FOCUS_HEADING, PRIMARY, SECONDARY } from './matchSheetStyles';
 
 const focusRow = (cls: string) =>
   requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-testid="match-surface-row"][data-surface-cls="${typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(cls) : cls}"] h3`)?.focus());
-
-/** An open item rests on a scanned carrier that no product replaces yet: its chip can only be placed after that (the tray says so later, the status line says so now). */
-function needsCarrierFirst(row: SurfaceRow): boolean {
-  const edits = useEditorStore.getState().scene?.capturedEdits ?? [];
-  return row.openItems.some((item) => item.carrier && !edits.some((e) => e.capturedId === item.carrier!.carrierId && e.replacedByItemId));
-}
 
 const STATE_KEY: Record<Exclude<SurfaceItemState, 'open'>, string> = { chipped: 'inTray', placed: 'placed', kept: 'kept' };
 
@@ -40,7 +35,7 @@ const statusFor = (t: (key: string, options?: Record<string, unknown>) => string
  * ekle" fills the tray with keyed chips (the user places each one, on the carrier's replacement when it has one); "Gerek yok" records `kept`.
  * Nothing here changes the scene. Read-only while the proposal is stale.
  */
-export function MatchSurfaceSection({ rows, readOnly, onSummary }: { rows: readonly SurfaceRow[]; readOnly: boolean; onSummary: (text: string) => void }) {
+export function MatchSurfaceSection({ rows, readOnly, onSummary }: { rows: readonly SurfaceRow[]; readOnly: boolean; onSummary: (text: string, undoable?: boolean) => void }) {
   const { t } = useTranslation();
   const [chosen, setChosen] = useState<Record<string, string>>({});
   const open = openSurfaceRows(rows).length;
@@ -57,9 +52,11 @@ export function MatchSurfaceSection({ rows, readOnly, onSummary }: { rows: reado
   );
 }
 
-function SurfaceRowView({ row, readOnly, chosen, onChoose, onSummary }: { row: SurfaceRow; readOnly: boolean; chosen: string | undefined; onChoose: (productId: string) => void; onSummary: (text: string) => void }) {
+function SurfaceRowView({ row, readOnly, chosen, onChoose, onSummary }: { row: SurfaceRow; readOnly: boolean; chosen: string | undefined; onChoose: (productId: string) => void; onSummary: (text: string, undoable?: boolean) => void }) {
   const { t, i18n } = useTranslation();
   const products = useEditorStore((s) => s.products);
+  const scene = useEditorStore((s) => s.scene);
+  const room = useEditorStore((s) => s.room);
   const [busy, setBusy] = useState(false);
   const titleId = `match-surface-${row.cls}`;
   const name = t('editor.match.surface.rowName', { name: captureKeyLabel(row.captureKey, i18n.language.startsWith('tr') ? 'tr' : 'en') || row.cls, count: row.items.length });
@@ -71,6 +68,28 @@ function SurfaceRowView({ row, readOnly, chosen, onChoose, onSummary }: { row: S
   const candidates = isOpen ? row.showcase.filter((c) => products[c.productId]) : [];
   const selected = candidates.find((c) => c.productId === chosen)?.productId ?? candidates[0]?.productId;
 
+  // One tap places what can be placed now (the carrier is already a product); the rest waits for its carrier and the row says which one.
+  const { ready, waiting } = splitByCarrier(row, scene);
+  const waitingNames = [...new Set(waiting.flatMap((item) => {
+    const carrier = item.carrier && room?.capturedObjects.find((o) => o.id === item.carrier!.carrierId);
+    return carrier ? [capturedLabel(carrier, i18n.language).toLocaleLowerCase(i18n.language)] : [];
+  }))];
+  const waitingUnknown = waiting.some((item) => !item.carrier);
+  const place = async () => {
+    if (readOnly || busy) return;
+    setBusy(true);
+    try {
+      const r = await placeSurfaceRow(row, selected);
+      const parts = [
+        r.placed > 0 ? t('editor.match.surface.placedN', { count: r.placed }) : '',
+        r.failed > 0 ? t('editor.match.surface.placeFailed', { count: r.failed }) : '',
+      ].filter(Boolean);
+      onSummary(parts.length > 0 ? statusFor(t, name, parts.join('. ')) : '', r.placed > 0);
+    } finally {
+      setBusy(false);
+      focusRow(row.cls);
+    }
+  };
   const add = async () => {
     if (readOnly || busy) return;
     setBusy(true);
@@ -82,7 +101,7 @@ function SurfaceRowView({ row, readOnly, chosen, onChoose, onSummary }: { row: S
         result.covered > 0 ? t('editor.match.surface.covered', { count: result.covered }) : '',
         result.failed > 0 ? t('editor.match.surface.failed', { count: result.failed }) : '',
       ].filter(Boolean);
-      if (result.added + result.covered > 0 && needsCarrierFirst(row)) parts.push(t('editor.match.surface.carrierHint'));
+      if (result.added + result.covered > 0 && waitingNames.length > 0) parts.push(t('editor.match.surface.carrierHint', { carrier: waitingNames.join(', ') }));
       onSummary(parts.length > 0 ? statusFor(t, name, parts.join('. ')) : '');
     } finally {
       setBusy(false);
@@ -109,6 +128,12 @@ function SurfaceRowView({ row, readOnly, chosen, onChoose, onSummary }: { row: S
         </ul>
       )}
       {isOpen && <p id={whyId} className="mt-1 text-xs text-ink-700">{t(`editor.match.surface.reason.${row.reasonCode}`)}</p>}
+      {isOpen && waiting.length > 0 && (
+        <p data-testid="match-surface-waiting" className="mt-1 text-xs font-semibold text-ink-950">
+          {waitingNames.length > 0 ? t('editor.match.surface.waitingFor', { carrier: waitingNames.join(', '), count: waiting.length }) : t('editor.match.surface.waitingUnknown', { count: waiting.length })}
+          {waitingNames.length > 0 && waitingUnknown ? ` ${t('editor.match.surface.waitingUnknown', { count: waiting.filter((i) => !i.carrier).length })}` : ''}
+        </p>
+      )}
 
       {candidates.length > 0 && (
         <ul className="mt-2 flex flex-col gap-2" aria-label={`${t('editor.match.surface.candidates')}: ${name}`}>
@@ -146,8 +171,13 @@ function SurfaceRowView({ row, readOnly, chosen, onChoose, onSummary }: { row: S
       )}
 
       <div className="mt-2 flex flex-wrap gap-2">
-        {isOpen && row.addable && (
-          <button type="button" data-testid="match-surface-add" disabled={readOnly} aria-disabled={busy || undefined} aria-describedby={whyId} className={cn(PRIMARY, 'aria-disabled:cursor-wait aria-disabled:opacity-50')} aria-label={named('editor.match.surface.add')} onClick={() => void add()}>
+        {isOpen && ready.length > 0 && (
+          <button type="button" data-testid="match-surface-place" disabled={readOnly} aria-disabled={busy || undefined} aria-describedby={whyId} className={cn(PRIMARY, 'aria-disabled:cursor-wait aria-disabled:opacity-50')} aria-label={named('editor.match.surface.place')} onClick={() => void place()}>
+            {t('editor.match.surface.place')}
+          </button>
+        )}
+        {isOpen && row.addable && waiting.length > 0 && (
+          <button type="button" data-testid="match-surface-add" disabled={readOnly} aria-disabled={busy || undefined} aria-describedby={whyId} className={cn(ready.length > 0 ? SECONDARY : PRIMARY, 'aria-disabled:cursor-wait aria-disabled:opacity-50')} aria-label={named('editor.match.surface.add')} onClick={() => void add()}>
             {t('editor.match.surface.add')}
           </button>
         )}

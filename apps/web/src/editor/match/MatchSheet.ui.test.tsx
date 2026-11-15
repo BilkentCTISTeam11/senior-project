@@ -85,7 +85,7 @@ describe('M9-4 P1c review sheet', () => {
     expect(sofa.textContent).toContain('80×80×90 cm');
     expect(sofa.textContent).toContain('12 cm büyük');
     expect(sofa.textContent).not.toMatch(/0[.,]7/);
-    expect(q('[data-testid="match-summary"]')!.textContent).toBe('0 yerleştirildi · 3 seçilebilir · 2 soru');
+    expect(q('[data-testid="match-summary"]')!.textContent).toBe('5 öneri sizi bekliyor');
     expect(rowOf('c1')!.textContent).toContain('× 2');
   });
 
@@ -122,17 +122,45 @@ describe('M9-4 P1c review sheet', () => {
     expect(rowOf('sofa')!.getAttribute('data-row-state')).toBe('reviewed');
   });
 
-  it('"Tümünü geri al" asks first, then brings the boxes back; accepted items stay and the confirmation says how many', () => {
+  it('"Tümünü geri al" asks first, then returns EVERY matcher item (the ones the user tapped too) to its box in one commit; "Geri al" brings them and their review marks back', () => {
     click(q('[data-testid="match-place-all"]'));
     click(byText(rowOf('c1')!, 'Tamam'));
+    const past = state().past.length;
     click(q('[data-testid="match-revert-all"]'));
     const confirm = q('[data-testid="match-revert-confirm"]')!;
     expect(confirm.getAttribute('role')).toBe('alertdialog');
-    expect(confirm.textContent).toContain('Taramadaki kutular geri gelsin mi?');
-    expect(confirm.textContent).toContain('2 eşya kalacak');
+    expect(confirm.textContent).toContain('Yerleştirilen 4 eşya kaldırılsın');
+    expect(confirm.textContent).toContain('Bunların 2 tanesini siz seçmiştiniz');
+    expect(confirm.textContent).not.toMatch(/Ctrl/);
     click(q('[data-testid="match-revert-yes"]'));
-    expect(state().scene!.items.map((i) => i.productId)).toEqual(['p1', 'p1']); // the two accepted chairs stay
+    expect(state().scene!.items).toEqual([]); // the accepted chairs went too
+    expect(state().past.length).toBe(past + 1);
     expect(rowOf('sofa')!.getAttribute('data-row-state')).toBe('open');
+    expect(rowOf('c1')!.getAttribute('data-row-state')).toBe('open');
+    // The review marks are cleared (no stale "accepted" survives for a later placement) and the result line offers "Geri al".
+    expect(useMatchStore.getState().design?.entries.c1?.state).toBe('reverted');
+    expect(q('[data-testid="match-result"]')!.textContent).toContain('4 eşya kutularına döndü.');
+    click(q('[data-testid="match-result-undo"]'));
+    expect(state().scene!.items).toHaveLength(4);
+    expect(useMatchStore.getState().design?.entries.c1?.state).toBe('accepted');
+    expect(rowOf('c1')!.getAttribute('data-row-state')).toBe('reviewed');
+    expect(q('[data-testid="match-result-undo"]')).toBeNull();
+  });
+
+  it('the result line drops "Geri al" as soon as the scene is no longer the one the action made', () => {
+    click(q('[data-testid="match-place-all"]'));
+    expect(q('[data-testid="match-result-undo"]')).not.toBeNull();
+    act(() => state().commit((s) => ({ ...s, items: s.items.slice(1) })));
+    expect(q('[data-testid="match-result-undo"]')).toBeNull();
+  });
+
+  it('a placement over a stale "accepted" mark clears the mark (undo the item, place all again: not shown as confirmed)', () => {
+    click(byText(rowOf('sofa')!, 'Yerleştir'));
+    expect(rowOf('sofa')!.getAttribute('data-row-state')).toBe('reviewed');
+    act(() => state().undo());
+    click(q('[data-testid="match-place-all"]'));
+    expect(rowOf('sofa')!.getAttribute('data-row-state')).toBe('placed');
+    expect(useMatchStore.getState().design?.entries.sofa?.state).toBe('reverted');
   });
 
   it('"Hangisi?" R1 has no preselected answer; "Hiçbiri" hides the box (a design edit, not a room change), and can be undone', () => {
@@ -159,6 +187,27 @@ describe('M9-4 P1c review sheet', () => {
     click(rowOf('fan')!.querySelector('[data-answer="lighting.chandelier"]'));
     expect(state().scene!.capturedEdits).toEqual([{ capturedId: 'fan', hidden: true }]);
     expect(state().past.length).toBe(past + 1);
+  });
+
+  it('a stale proposal stops placing but never taking items back; after the poll gave up it says so and offers "Tekrar dene"', () => {
+    click(q('[data-testid="match-place-all"]'));
+    act(() => useMatchStore.setState({ stale: true }));
+    expect(byText(rowOf('sofa')!, 'Kutuya dön')!.disabled).toBe(false);
+    expect(q('[data-testid="match-revert-all"]')!.hasAttribute('disabled')).toBe(false);
+    click(byText(rowOf('sofa')!, 'Kutuya dön'));
+    expect(rowOf('sofa')!.getAttribute('data-row-state')).toBe('open');
+    expect(q('[data-testid="match-stale-retry"]')).toBeNull();
+    act(() => useMatchStore.setState({ gaveUp: true }));
+    expect(q('[data-testid="match-stale"]')!.textContent).toContain('Öneriler güncellenemedi');
+    expect(q('[data-testid="match-stale-retry"]')!.textContent).toBe('Tekrar dene');
+  });
+
+  it('"Kutu kalsın" is not a dead end: the kept row offers "Yeniden öner" and is open again', () => {
+    click(byText(rowOf('c1')!, 'Kutu kalsın'));
+    expect(rowOf('c1')!.getAttribute('data-row-state')).toBe('kept');
+    click(q('[data-testid="match-reopen-kept"]'));
+    expect(rowOf('c1')!.getAttribute('data-row-state')).toBe('open');
+    expect(useMatchStore.getState().design?.entries.c1?.state).toBe('reverted');
   });
 
   it('a stale proposal is read-only', () => {
@@ -258,6 +307,8 @@ describe('M9-4 P1c banner', () => {
     act(() => useMatchStore.setState({ disabled: true }));
     expect(q('[data-testid="match-banner"]')).toBeNull();
     act(() => useMatchStore.setState({ disabled: false, status: 'FAILED' }));
-    expect(q('[data-testid="match-banner"]')).toBeNull();
+    // A failed run is told, not hidden (M9-5): the boxes stay and the banner says so, with a way to look again.
+    expect(q('[data-testid="match-banner"]')!.textContent).toBe('Taranan eşyalar eşleştirilemedi. Kutular olduğu gibi duruyor.');
+    expect(q('[data-testid="match-refresh"]')).not.toBeNull();
   });
 });

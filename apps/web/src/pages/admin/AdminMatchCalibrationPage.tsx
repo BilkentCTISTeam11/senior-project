@@ -16,7 +16,7 @@ const TABS: Tab[] = ['label', 'thresholds', 'tuning'];
 
 /**
  * M9-4 P1d: the owner's calibration page (docs/tasks/mobile/M9-4-P1d-calibration-spec.md). Behind `VITE_ROOM_MATCH_CALIBRATION` and the API's allowlists:
- * any 404 from the API renders the "off" state. Nothing becomes effective here: an approval is a record the matcher does not read yet.
+ * any 404 from the API renders the "off" state. An approval with `autoApply` (the "Onayla ve AUTO'yu aç" confirmation) is read by the matcher from its next run, for the owner's own test accounts only (P1d-2); an older approval without it is a record only.
  */
 export function AdminMatchCalibrationPage() {
   const { t } = useTranslation();

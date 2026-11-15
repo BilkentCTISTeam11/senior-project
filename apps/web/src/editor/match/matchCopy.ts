@@ -1,0 +1,14 @@
+import type { MatchEntry } from './matchTypes';
+
+/**
+ * The words a person reads for a proposal entry's reason. The worker writes `reasonTr`, and runs stored earlier still carry its older, more technical
+ * texts ("Kanıt yetersiz", "Otomatik: puan ..."); these codes are worded here, in the editor's own language files, whatever the run says. Every other code
+ * keeps the worker's plain sentence.
+ */
+const WORDED = new Set(['R1', 'R2', 'R1_AC', 'R1_HOOD', 'AUTO', 'KITCHEN_RUN']);
+
+export function reasonText(t: (key: string, options?: Record<string, unknown>) => string, entry: Pick<MatchEntry, 'reasonCode' | 'reasonTr' | 'autoBasis'>): string {
+  if (!WORDED.has(entry.reasonCode)) return entry.reasonTr;
+  const key = entry.reasonCode === 'AUTO' ? `AUTO_${entry.autoBasis ?? 'photo'}` : entry.reasonCode;
+  return t(`editor.match.why.${key}`);
+}

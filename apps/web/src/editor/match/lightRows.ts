@@ -1,4 +1,5 @@
 import type { RoomDocument, SceneDocument } from '@keyif/scene-schema';
+import type { MatchRow } from './matchPlan';
 import type { MatchProposal } from './matchTypes';
 
 /**
@@ -24,6 +25,8 @@ export interface LightRow {
   scanned: number;
   /** Of those, the ones now replaced by an item the matcher proposed and the user placed (origin MATCH). */
   placed: number;
+  /** Rows of this class the matcher offers a catalogue product for and nobody decided yet: one tap places their top product ("Önerileri yerleştir"). */
+  choosable: MatchRow[];
 }
 
 /** One row per class that has at least one mark. A member counts as placed only when it has a proposal entry and its replacement is a MATCH item. */
@@ -31,10 +34,11 @@ export function buildLightRows(
   room: Pick<RoomDocument, 'capturedObjects'>,
   proposal: Pick<MatchProposal, 'entries'> | null,
   scene: Pick<SceneDocument, 'items' | 'capturedEdits'>,
+  rows: readonly MatchRow[] = [],
 ): LightRow[] {
   const proposed = new Set((proposal?.entries ?? []).map((e) => e.capturedId));
   const matchItems = new Set(scene.items.filter((i) => i.origin === 'MATCH').map((i) => i.id));
-  const rows: LightRow[] = [];
+  const out: LightRow[] = [];
   for (const cls of ORDER) {
     const members = room.capturedObjects.filter((o) => o.visible && o.source === 'DETECTOR' && LIGHT_CLASSES[cls].includes(o.category));
     if (members.length === 0) continue;
@@ -42,9 +46,11 @@ export function buildLightRows(
       const replacedBy = scene.capturedEdits?.find((e) => e.capturedId === o.id)?.replacedByItemId;
       return proposed.has(o.id) && !!replacedBy && matchItems.has(replacedBy);
     }).length;
-    rows.push({ cls, scanned: members.length, placed });
+    const ids = new Set(members.map((o) => o.id));
+    const choosable = rows.filter((r) => r.kind === 'choose' && r.state === 'open' && r.entry.candidates.length > 0 && r.entries.some((e) => ids.has(e.capturedId)));
+    out.push({ cls, scanned: members.length, placed, choosable });
   }
-  return rows;
+  return out;
 }
 
 /** The ceiling-type classes: only these can stand in for the default ceiling spots (a floor lamp or a wall sconce does not light the room the same way). */

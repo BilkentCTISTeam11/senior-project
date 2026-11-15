@@ -15,7 +15,7 @@ import { Button } from '../../../components/ui/Button';
 const TONE: Record<FamilyReport['status'], ChipTone> = { ok: 'success', insufficient: 'neutral', 'no-threshold': 'warning', unstable: 'danger', unconfirmed: 'warning' };
 const dateOf = (iso: string | null) => (iso ? new Date(iso).toLocaleString() : '–');
 
-/** M9-4 P1d spec 7-8: the per-family derivation, the proposal, and the owner's explicit "Onayla" (a record: the matcher does not read it yet). */
+/** M9-4 P1d spec 7-8: the per-family derivation, the proposal, and the owner's explicit "Onayla" (an approval with `autoApply` is read by the matcher, P1d-2; one without it is a record only). */
 export function ThresholdsTab() {
   const { t } = useTranslation();
   const status = useCalibrationStatus();

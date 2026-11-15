@@ -3,6 +3,8 @@ import { withCapturedEdit } from '../capturedEdits';
 import { fetchProductsBatch } from '../editor.api';
 import { guestsOf } from '../guests';
 import { useEditorStore } from '../editor.store';
+import type { SceneDocument } from '@keyif/scene-schema';
+import type { DecisionPatch } from './match.api';
 import { useMatchStore } from './match.store';
 import { choosePicks, planMatchRevert, rowPicks, type MatchApplyPlan, type MatchRow, type MatchSkipReason } from './matchPlan';
 
@@ -52,11 +54,29 @@ export function placeRow(row: MatchRow, productId: string): RowNotes {
   return notesOf(plan, [row]);
 }
 
-/** "Tümünü yerleştir": the top candidate of every open choice row in one commit, no decisions (the items stay "Önerildi"). */
+/** A row that carries an old `accepted` / `swapped` (the item was undone or removed meanwhile) and gets a fresh placement without a decision: its mark is cleared. */
+const staleReviewed = (capturedId: string): boolean => {
+  const state = ui().design?.entries[capturedId]?.state;
+  return state === 'accepted' || state === 'swapped';
+};
+
+/**
+ * "Tümünü yerleştir": the top candidate of every open choice row in one commit; the items stay "Önerildi". A stale review mark of an object that is
+ * placed again here (the earlier item was undone) is cleared with a `reverted` record, so the new item is not shown as confirmed.
+ */
 export function placeAll(rows: readonly MatchRow[]): RowNotes {
   const products = editor().products;
   const plan = editor().applyMatchPicks(choosePicks(rows, (id) => !!products[id]));
-  return plan ? notesOf(plan, rows) : {};
+  if (!plan) return {};
+  const stale = plan.placed.filter((p) => staleReviewed(p.capturedId));
+  if (stale.length > 0) ui().decide(stale.map((p) => ({ capturedId: p.capturedId, state: 'reverted' as const })));
+  return notesOf(plan, rows);
+}
+
+/** "Önerileri yerleştir" on a light class: its candidates are fetched first, then the same one-commit placement as "Tümünü yerleştir". */
+export async function placeLightRows(rows: readonly MatchRow[]): Promise<RowNotes> {
+  await ensureCandidateProducts(rows);
+  return placeAll(rows);
 }
 
 /** "Tamam" / "Tümünü kabul": marks placed matcher items as reviewed; the scene does not change. */
@@ -84,15 +104,45 @@ export function boxBack(row: MatchRow): RowNotes {
 /** What "Tümünü geri al" would do, for the confirmation (nothing is changed). */
 export function previewRevertAll() {
   const scene = editor().scene;
-  if (!scene) return { removed: [] as string[], keptAccepted: 0, keptGuests: 0 };
+  if (!scene) return { removed: [] as string[], chosen: 0, keptSurface: 0, keptGuests: 0, capturedIds: [] as string[] };
   return planMatchRevert({ scene, proposal: ui().proposal, decisions: ui().design, remove: (s) => s });
 }
 
-/** "Tümünü geri al": one commit; accepted items and items with guests stay. */
-export function revertAll(): void {
-  editor().revertMatch({ proposal: ui().proposal, decisions: ui().design });
-  const auto = ui().auto;
-  if (auto) ui().setAuto(null);
+/** What "Tümünü geri al" did, for the result line's "Geri al": the scene it produced and the review marks it replaced. */
+export interface RevertAllResult {
+  count: number;
+  scene: SceneDocument | null;
+  previous: DecisionPatch[];
+}
+
+/**
+ * "Tümünü geri al": ONE commit that returns every matcher item (the ones the user tapped too) to its scanned box, and records `reverted` for each
+ * (a later "Tümünü geri al" or a stale "accepted" can then never mistake them). Items that carry products and surface guests stay.
+ */
+export function revertAll(): RevertAllResult {
+  const before = ui().design;
+  const plan = editor().revertMatch({ proposal: ui().proposal, decisions: before });
+  if (ui().auto) ui().setAuto(null);
+  if (!plan || plan.removed.length === 0) return { count: 0, scene: null, previous: [] };
+  const previous = plan.capturedIds.flatMap((id): DecisionPatch[] => {
+    const d = before?.entries[id];
+    return d && (d.state === 'accepted' || d.state === 'swapped') ? [{ capturedId: id, state: d.state, ...(d.productId ? { productId: d.productId } : {}) }] : [];
+  });
+  ui().decide(plan.capturedIds.map((id) => ({ capturedId: id, state: 'reverted' as const })));
+  return { count: plan.removed.length, scene: editor().scene, previous };
+}
+
+/** "Geri al" in the result line of `revertAll`: an undo while the scene is still the one the revert made; the earlier review marks come back. */
+export function undoRevertAll(result: RevertAllResult): boolean {
+  if (!result.scene || editor().scene !== result.scene) return false;
+  editor().undo();
+  ui().decide(result.previous);
+  return true;
+}
+
+/** "Yeniden öner" on a row whose box was kept: the row is open again (a `reverted` record, nothing changes in the scene). */
+export function reopenKept(row: MatchRow): void {
+  ui().decide(row.entries.map((e) => ({ capturedId: e.capturedId, state: 'reverted' as const })));
 }
 
 /** The banner's "Geri al" after the automatic apply: an undo while the scene is still the applied one, else the scene-based revert. */

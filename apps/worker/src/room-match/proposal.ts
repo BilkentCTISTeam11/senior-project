@@ -156,7 +156,7 @@ export function buildProposal(input: ProposalInput): MatchProposal {
         entry.kind = 'kitchen-config'; entry.tier = 'KEEP'; entry.candidates = [];
         delete entry.approximate;
         entry.question = { key: 'kitchen-modules', options: ['yes', 'no'] };
-        entry.reasonCode = 'KITCHEN_RUN'; entry.reasonTr = 'Mutfak modülü: mutfağı modüllerle kurmak ister misiniz?';
+        entry.reasonCode = 'KITCHEN_RUN'; entry.reasonTr = 'Mutfak dolabı: taranan kutu olduğu gibi duruyor';
       }
       const conflict = conflictOf.get(id);
       if (conflict) {
@@ -164,7 +164,7 @@ export function buildProposal(input: ProposalInput): MatchProposal {
         if (conflict.rule === 'R1' && conflict.decision === 'decided' && id === conflict.members[0]) {
           if (entry.candidates.length) {
             entry.reasonCode = conflict.chosen === 'climate.air_conditioner' ? 'R1_AC' : 'R1_HOOD';
-            entry.reasonTr = conflict.chosen === 'climate.air_conditioner' ? 'Ocak yok: kanıtlar klima diyor, klima olarak eşleştirildi' : 'Davlumbaz olarak eşleştirildi';
+            entry.reasonTr = conflict.chosen === 'climate.air_conditioner' ? 'Ocak görünmediği için klima olarak eşleştirildi' : 'Davlumbaz olarak eşleştirildi';
           }
         }
         // R1 undecided: the hood-or-AC box is the doubtful one; R2: the fan (the default is the chandelier). Both become a question.
@@ -173,7 +173,7 @@ export function buildProposal(input: ProposalInput): MatchProposal {
           entry.kind = 'question'; entry.tier = 'KEEP';
           entry.question = { key: 'which-one', options: conflict.alternatives };
           entry.reasonCode = conflict.rule;
-          entry.reasonTr = conflict.rule === 'R1' ? 'Hangisi? Kanıt yetersiz: davlumbaz mı klima mı?' : 'Hangisi? Avize ve tavan vantilatörü aynı yerde';
+          entry.reasonTr = conflict.rule === 'R1' ? 'Hangisi olduğunu siz söyleyin: davlumbaz mı, klima mı?' : 'Avize ve tavan vantilatörü aynı yerde: hangisi olduğunu siz söyleyin';
           // An R1 question preselects nothing, so it carries no product, no approximate flag and no generic model of either kind (those would be
           // an implicit hood choice); the user picks first and the editor then asks for candidates of that class.
           if (conflict.rule === 'R1') { entry.candidates = []; delete entry.approximate; delete entry.generic; }
@@ -187,7 +187,7 @@ export function buildProposal(input: ProposalInput): MatchProposal {
           { basis: entry.basis, appearanceScored: top.components.appearance !== null, fits: top.fits, approximate: false, tier: entry.tier, matchOnly: isMatchOnlyCaptureKey(captureKey), score: top.score }, input.auto.matcherVersion)) {
         entry.tier = 'AUTO';
         entry.reasonCode = 'AUTO';
-        entry.reasonTr = 'Otomatik: puan onayladığınız eşiğin üstünde';
+        entry.reasonTr = 'Kendiliğinden yerleştirildi';
       }
       entries.push(entry);
     }

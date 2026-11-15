@@ -1,7 +1,11 @@
 import { create } from 'zustand';
 import type { MatchSnapshot, DecisionPatch } from './match.api';
 import { patchMatchDecisions } from './match.api';
-import type { MatchDesignDecisions, MatchProposal } from './matchTypes';
+import { MATCH_STATES, type MatchDesignDecisions, type MatchProposal } from './matchTypes';
+
+const RETRY_FIRST_MS = 4_000;
+const RETRY_MAX_MS = 60_000;
+const MAX_PENDING = 256;
 
 /**
  * M9-4 P1c: what the match UI shows (banner, review sheet). Driven by `useMatchProposal`; nothing here is saved in the design.
@@ -27,6 +31,8 @@ export interface MatchUiState {
   bannerDismissed: boolean;
   /** The 5-minute poll ended while the run was still computing. */
   gaveUp: boolean;
+  /** Decisions that could not be sent yet: they stay on this device and are sent again. */
+  decisionsUnsaved: boolean;
   reset: (roomId: string | null, designId: string | null) => void;
   setSnapshot: (s: MatchSnapshot) => void;
   setDisabled: () => void;
@@ -37,47 +43,137 @@ export interface MatchUiState {
   /** A pick of a door or window is running (one at a time; every opening action is disabled meanwhile). */
   pickBusy: boolean;
   setPickBusy: (busy: boolean) => void;
-  /** Records review decisions: local state at once, the PATCH after 400 ms (batched, one quiet retry). */
+  /** Records review decisions: local state at once, the PATCH after 400 ms (batched; undelivered ones are kept and retried). */
   decide: (entries: DecisionPatch[], runId?: string | null) => void;
 }
 
-const empty = { pickBusy: false, disabled: false, status: 'NONE' as const, runId: null, stale: false, proposal: null, lastSurface: null, design: undefined, auto: null, notice: null, bannerDismissed: false, gaveUp: false };
+const empty = { pickBusy: false, disabled: false, status: 'NONE' as const, runId: null, stale: false, proposal: null, lastSurface: null, design: undefined, auto: null, notice: null, bannerDismissed: false, gaveUp: false, decisionsUnsaved: false };
 /** A decision remembers the run the sheet showed when it was made: a pick that changes the room starts a new run before the batch is sent. */
-type Queued = DecisionPatch & { runId: string | null };
+type Queued = DecisionPatch & { runId: string | null; tries?: number };
+/** Waiting to be sent (new decisions and the ones a failed send put back). */
 let queue: Queued[] = [];
 /** The batch being sent: it stays part of the local state until the PATCH resolves (a snapshot in that window must not flicker it back). */
 let inflight: Queued[] = [];
 let timer: ReturnType<typeof setTimeout> | null = null;
+let retryTimer: ReturnType<typeof setTimeout> | null = null;
+let retryDelay = RETRY_FIRST_MS;
+let sending = false;
 
-async function flush(retry = true): Promise<void> {
+// ---- Persistence: a decision that could not be sent survives a reload (per design, localStorage, every access guarded) ----
+const storageKey = (designId: string) => `keyif.match.pending.${designId}`;
+function persist(designId: string | null, list: readonly Queued[]): void {
+  if (!designId) return;
+  try {
+    if (list.length === 0) localStorage.removeItem(storageKey(designId));
+    else localStorage.setItem(storageKey(designId), JSON.stringify(list.slice(-MAX_PENDING)));
+  } catch {
+    // storage unavailable: the in-memory queue still retries for this session
+  }
+}
+function load(designId: string): Queued[] {
+  try {
+    const raw = localStorage.getItem(storageKey(designId));
+    const parsed: unknown = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((e): e is Queued => typeof e === 'object' && e !== null && typeof (e as Queued).capturedId === 'string' && MATCH_STATES.includes((e as Queued).state)).slice(-MAX_PENDING);
+  } catch {
+    return [];
+  }
+}
+const save = () => persist(useMatchStore.getState().designId, [...inflight, ...queue]);
+
+const statusOf = (error: unknown): number | null =>
+  typeof error === 'object' && error !== null && 'statusCode' in error && typeof (error as { statusCode: unknown }).statusCode === 'number' ? (error as { statusCode: number }).statusCode : null;
+
+function scheduleRetry(): void {
+  if (retryTimer) return;
+  retryTimer = setTimeout(() => {
+    retryTimer = null;
+    void flush();
+  }, retryDelay);
+  retryDelay = Math.min(retryDelay * 2, RETRY_MAX_MS);
+}
+
+/** Puts undelivered decisions back (for the design they belong to) and arms the retry. */
+function requeue(designId: string, list: Queued[]): void {
+  if (list.length === 0) return;
+  if (useMatchStore.getState().designId === designId) {
+    queue = [...list, ...queue];
+    save();
+    useMatchStore.setState({ decisionsUnsaved: true });
+    scheduleRetry();
+  } else {
+    persist(designId, [...list, ...load(designId)]);
+  }
+}
+
+/**
+ * Sends the queue. Never drops a decision silently: offline or a server error keeps it (persisted, retried with a growing pause, on `online`, on
+ * the tab coming back, on every snapshot and on "Tekrar dene"); a "run gone" (404) is sent again on the current run, a few times; only a refusal
+ * that cannot change (400, 413) discards the entry, with a console warning.
+ */
+async function flush(): Promise<void> {
   const { roomId, designId, runId: currentRun } = useMatchStore.getState();
+  if (timer) { clearTimeout(timer); timer = null; }
+  if (!roomId || !designId || queue.length === 0 || sending) return;
   const entries = queue;
   queue = [];
-  timer = null;
-  if (!roomId || !designId || entries.length === 0) return;
-  try {
-    // Last write per object wins inside one batch; each batch goes to the run its decisions were made on.
-    const byId = new Map(entries.map((e) => [e.capturedId, e]));
-    const all = [...byId.values()];
-    inflight = all;
-    const byRun = new Map<string, DecisionPatch[]>();
-    for (const { runId, ...patch } of all) {
-      const target = runId ?? currentRun;
-      if (target) byRun.set(target, [...(byRun.get(target) ?? []), patch]);
-    }
-    for (const [runId, patches] of byRun) {
-      for (let i = 0; i < patches.length; i += 64) await patchMatchDecisions(roomId, { designId, runId, entries: patches.slice(i, i + 64) });
-    }
-    inflight = [];
-  } catch (error) {
-    inflight = [];
-    // A refusal (4xx) will not change on a retry; offline or a server error: the local state wins for the session, one quiet retry.
-    const refused = typeof error === 'object' && error !== null && 'statusCode' in error && typeof (error as { statusCode: unknown }).statusCode === 'number' && (error as { statusCode: number }).statusCode < 500;
-    if (retry && !refused) {
-      queue = [...entries, ...queue];
-      timer = setTimeout(() => void flush(false), 4000);
+  // Last write per object wins inside one batch; each batch goes to the run its decisions were made on.
+  const all = [...new Map(entries.map((e) => [e.capturedId, e])).values()];
+  inflight = all;
+  sending = true;
+  const byRun = new Map<string, Queued[]>();
+  for (const e of all) {
+    const target = e.runId ?? currentRun;
+    if (target) byRun.set(target, [...(byRun.get(target) ?? []), e]);
+  }
+  const undelivered: Queued[] = all.filter((e) => !(e.runId ?? currentRun)); // no run to send to yet: wait for the next snapshot
+  let failedHard = false;
+  for (const [runId, list] of byRun) {
+    for (let i = 0; i < list.length; i += 64) {
+      const batch = list.slice(i, i + 64);
+      if (failedHard) { undelivered.push(...batch); continue; }
+      try {
+        await patchMatchDecisions(roomId, { designId, runId, entries: batch.map(({ runId: _r, tries: _t, ...patch }) => patch) });
+      } catch (error) {
+        const status = statusOf(error);
+        if (status === 400 || status === 413) {
+          console.warn('match decisions refused', status, batch.length);
+          continue;
+        }
+        failedHard = true;
+        if (status === 404) {
+          // The run is gone (a new one replaced it): the next snapshot names the current run.
+          undelivered.push(...batch.filter((e) => (e.tries ?? 0) < 3).map((e) => ({ ...e, runId: null, tries: (e.tries ?? 0) + 1 })));
+        } else undelivered.push(...batch);
+      }
     }
   }
+  inflight = [];
+  sending = false;
+  if (undelivered.length > 0) {
+    // Only the ones that are not newer decisions on the same object.
+    const newer = new Set(queue.map((e) => e.capturedId));
+    requeue(designId, undelivered.filter((e) => !newer.has(e.capturedId)));
+  } else {
+    retryDelay = RETRY_FIRST_MS;
+    save();
+    if (queue.length === 0) useMatchStore.setState({ decisionsUnsaved: false });
+  }
+  if (queue.length > 0 && !retryTimer && !timer && undelivered.length === 0) timer = setTimeout(() => void flush(), 400);
+}
+
+/** Tries again now ("Tekrar dene", `online`, the tab coming back, a snapshot): the pause is reset. */
+export function retryDecisions(): void {
+  if (queue.length === 0) return;
+  if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
+  retryDelay = RETRY_FIRST_MS;
+  void flush();
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('online', retryDecisions);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') retryDecisions(); });
 }
 
 export const useMatchStore = create<MatchUiState>((set, get) => ({
@@ -85,15 +181,21 @@ export const useMatchStore = create<MatchUiState>((set, get) => ({
   designId: null,
   ...empty,
   reset: (roomId, designId) => {
-    // Decisions of the last 400 ms are sent before the state is forgotten (the sender reads the ids first).
-    if (queue.length > 0 && get().roomId) void flush(false);
-    queue = [];
+    // Decisions of the last 400 ms are sent before the state is forgotten (the sender reads the ids first); the ones that fail are kept for this design.
+    if (queue.length > 0 && get().roomId) void flush();
+    else save();
+    queue = designId ? load(designId) : [];
     inflight = [];
     if (timer) clearTimeout(timer);
+    if (retryTimer) clearTimeout(retryTimer);
     timer = null;
-    set({ roomId, designId, ...empty });
+    retryTimer = null;
+    retryDelay = RETRY_FIRST_MS;
+    set({ roomId, designId, ...empty, decisionsUnsaved: queue.length > 0 });
+    // Decisions a former session could not send: try once the run is known (the first snapshot), and soon in any case.
+    if (queue.length > 0) scheduleRetry();
   },
-  setSnapshot: (s) =>
+  setSnapshot: (s) => {
     set((prev) => ({
       status: s.status,
       runId: s.runId,
@@ -102,7 +204,10 @@ export const useMatchStore = create<MatchUiState>((set, get) => ({
       lastSurface: s.proposal ? s.proposal.surface : prev.lastSurface,
       // The server's state is the base; decisions written here but not yet sent stay on top.
       design: mergeLocal(prev.designId ? s.designs[prev.designId] : undefined, [...inflight, ...queue]),
-    })),
+    }));
+    // A snapshot is a sign the server answers: undelivered decisions go again (on the current run when theirs is gone).
+    if (queue.length > 0 && s.runId) retryDecisions();
+  },
   setDisabled: () => set({ disabled: true }),
   setAuto: (auto) => set({ auto }),
   setNotice: (notice) => set({ notice }),
@@ -123,6 +228,7 @@ export const useMatchStore = create<MatchUiState>((set, get) => ({
     }));
     const runId = forRun ?? get().runId;
     queue.push(...entries.map((e) => ({ ...e, runId })));
+    save();
     if (timer) clearTimeout(timer);
     timer = setTimeout(() => void flush(), 400);
   },
@@ -139,6 +245,12 @@ function mergeLocal(server: MatchDesignDecisions | undefined, pending: readonly 
 export function resetMatchQueueForTests(): void {
   queue = [];
   inflight = [];
+  sending = false;
+  retryDelay = RETRY_FIRST_MS;
   if (timer) clearTimeout(timer);
+  if (retryTimer) clearTimeout(retryTimer);
   timer = null;
+  retryTimer = null;
+  try { for (const k of Object.keys(localStorage)) if (k.startsWith('keyif.match.pending.')) localStorage.removeItem(k); } catch { /* none */ }
+  useMatchStore.setState({ decisionsUnsaved: false });
 }
