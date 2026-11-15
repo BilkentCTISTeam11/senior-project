@@ -1,7 +1,8 @@
 # CV2-24 — Bedding as separate guest products on beds (66-B soft-host rules, 66-C assets and sets)
 
-Status: SPEC rev 15 (2026-11-15). **Rev 15 applies the architect review of rev 14 (`CV2-24-architect-review-rev14.md`, F1-F23) and the owner answers to Q12/Q14 (§4.2b).** Rev 14 replaces the drape geometry of rev 9-13 (§4.2a.1, .3, .8 geometry rows, .9, .10) with the owner-accepted rev 16b design of `CV2-24-cloth-drape-plan.md`: a cloth-simulated SLAB duvet, a separate FITTED SHEET (çarşaf) asset, and frozen 4.2.3 cloth meshes (new §4.2b).** Rev 7 replaced the orientation tolerances with the depth contract shared with 66-D (§4). Rev 8 makes the bed depth minimum explicit and records the 66-D size-choice and bed-replace behaviours (§5).
+Status: SPEC rev 15 — FINAL, pending implementation (2026-11-15; owner answers Q12-Q17 recorded as D17-D20). **Rev 15 applies the architect review of rev 14 (`CV2-24-architect-review-rev14.md`, F1-F23) and the owner answers to Q12/Q14 (§4.2b).** Rev 14 replaces the drape geometry of rev 9-13 (§4.2a.1, .3, .8 geometry rows, .9, .10) with the owner-accepted rev 16b design of `CV2-24-cloth-drape-plan.md`: a cloth-simulated SLAB duvet, a separate FITTED SHEET (çarşaf) asset, and frozen 4.2.3 cloth meshes (new §4.2b).** Rev 7 replaced the orientation tolerances with the depth contract shared with 66-D (§4). Rev 8 makes the bed depth minimum explicit and records the 66-D size-choice and bed-replace behaviours (§5).
 - **Rev 15 (2026-11-15, architect review of rev 14, verdict "not ready for 4g-4j as written"; owner answers Q12 and Q14):**
+  - **Owner answers 2026-11-15 recorded as D17-D20; questions 12-17 closed; status FINAL pending implementation.**
   - **Data model:**
     - a per-`drape_version` rules table in `drape-v1.json` v4, mirrored as an engine constant with a parity test; an unknown version fails closed (F1);
     - no `drape_head_offset` column: a version-keyed head-offset constant, and the depth undersize check uses `supportL + headOffset` (F8);
@@ -65,6 +66,10 @@ Split of the work:
 | Architect 1 | The soft-host v2 migration **fails closed** (`RAISE EXCEPTION`) when a guest leaf is missing. CV2-22 rev 3 §4.5 states the same | §3.2 |
 | Architect 6 | **No throw in a set that contains a duvet.** Every set's default arrangement is pairwise disjoint (fit-tested) | §4.4 |
 | Architect 9 | Width auto-pick, layering and category spots are owned by **66-D** in the editor window. **B2 goes ACTIVE only after 66-D is live** | §5, §8 |
+| D20 (rev 15, owner 2026-11-15) | **Fitted-sheet leaf `carsaf`** (title "Çarşaf"), with **all 8 duvet colourways** (ranforce beyaz / gri / bej / toz-pembe, saten ekru / antrasit, çizgili lacivert-beyaz, keten haki): every duvet colourway then has a matched "nevresim takımı"; 6 widths × 8 = 48 sheet assets | §4.2b.5, 4i0 |
+| D19 (rev 15, owner 2026-11-15) | **Bedspread = thin slab:** side drop 0.15-0.25 m below the mattress top, **no turn-down**, head end **not** under the pillows (it starts after the pillow zone, head offset 0.55 like the duvet) | §4.2b.3, step 4m |
+| D18 (rev 15, owner 2026-11-15) | **"Nevresim takımı"** = bundle of existing members with a matched colourway, price = sum, **no set discount**, width resolved at placement, swapping a slot removes that member from the set, 2 pillowcases for widths ≥ 140 and 1 for ≤ 120 | §4.2b.6, step 4l |
+| D17 (rev 15, owner 2026-11-15) | **6 fitted sheets per colourway** (one per width, built to the 0.235 mattress, top-aligned), not 18; bedspread rebuilt as a thin slab (Q12); frozen meshes in the repo with a hash manifest (Q14) | §4.2b.2, §4.2b.5 |
 | D16 (rev 14) | **Flags and visibility unchanged:** `bedding-fold-v1` / `bedding-drape-v1` behind `BEDDING_DRAPE_ENABLED`; every B2 product stays **HIDDEN** until the engine step and the capability-aware web are live. The engine/editor work is **unowned** (ClickUp z8tj1j079v) | §5a.1b, §4.2b.8 |
 | D15 (rev 14, owner; rev 15 defaults) | **Swappable bundle slots on a bed:** pillows; nevresim / fitted sheet; top layer = duvet OR blanket (exclusive), each swappable on its own (`slotKind` on the leaf rule). **The baza is not a slot.** "Nevresim takımı" = proposed as a **bundle of existing members with a matched colourway** (price = sum, width resolved at placement, a swapped slot leaves the set); new ids only for new goods (flanged pillowcases) | §4.2b.6 |
 | D14 (rev 14, rev 15) | **Support rule:** the duvet starts **0.55 m after the mattress head end** (support l = L + 0.008 − 0.55; owner-accepted value, Kreativ reference 0.50 ± 0.05); the turn-down band sits at its head edge; the pillows lie on the fitted sheet. Head offset = a **version-keyed constant** (no column); depth undersize uses `supportL + headOffset`; centring gate ≤ 0.005 per asset | §4.2b.4 |
@@ -531,7 +536,7 @@ after that rebuild and a re-bake against the fitted-sheet envelope.
   - a longer drop than the duvet (a bedspread covers more of the bed, e.g. side hem 0.15-0.25 m below the mattress top);
   - the mapped corners;
   - simulated against the fitted-sheet envelope;
-  - no turn-down, head end at the mattress head end (headOffset 0; it goes under the pillows) unless the owner wants it like the duvet.
+  - no turn-down; the head end does **not** go under the pillows: it starts after the pillow zone, head offset 0.55 like the duvet (D19, owner 2026-11-15); drop 0.15-0.25 m (D19).
 - Its look round, freeze and manifest version come **after** this spec revision. Until then no bedspread is frozen or imported.
 
 **4.2b.4 Support footprint, placement, engine numbers (D14; F3, F5, F6, F8)**
@@ -584,11 +589,11 @@ after that rebuild and a re-bake against the fitted-sheet envelope.
 - Zero penetration into the mattress. The geometry is identical on 4.2.3 and 5.2.2; only the GLB encoding differs.
 
 *One model per width (6 per colourway), built to the tallest mattress (0.235), top-aligned at the mattress top (F10, F16).*
-- **This changes the owner's Q13 pick** (one model per mattress height, 18 per colourway). The three B1 mattress heights differ by only 5 mm steps
+- **Owner accepted 6 per colourway on 2026-11-15 (D17)**, replacing his earlier pick of 18. The three B1 mattress heights differ by only 5 mm steps
   (0.225/0.230/0.235). On a 0.225 mattress the hem runs 8-10 mm below the mattress bottom, into the opaque base/frame top, which hides it.
 - There is no engine stretch (the scene schema has no per-item scale), no `soft_host_mattress_h` column, no importer or mirror write and no pick-by-height
   rule.
-- **Reversible at spec stage.** The orchestrator informs the owner.
+- Decided (D17).
 - 4i gate: sheet vs all four B1 frame-box styles, with penetration allowed **only below the mattress-bottom plane** (receipt `sinkBelowMattressM`), and
   sheet vs mattress 0.
 - Fall back to two heights (12 per colourway) only if that gate fails on a style.
@@ -602,7 +607,7 @@ the mattress top. A guest without `down` would float 0.23 m high.
   overhang.
 - Not folded. Layer 0 on the soft host.
 
-*Product.* Own leaf (step 4i0), own material (white and the ranforce colourways), own receipts.
+*Product.* Own leaf `carsaf` ("Çarşaf", step 4i0), own material, **all 8 duvet colourways** (D20), own receipts.
 
 **4.2b.6 Bundle slots and the "nevresim takımı" set (D15; F19-F23; proposed defaults)**
 
@@ -619,11 +624,11 @@ The baza is **not** a slot: it belongs to the bed product.
 - Swapping is a replace of the guest in that slot (66-A / 66-D replace flow).
 - This is an engine/editor item for 4k; nothing in 4g-4j depends on it.
 
-*Set "nevresim takımı" (F20-F23; proposed default, owner may override).*
+*Set "nevresim takımı" (F20-F23; owner-decided 2026-11-15, D18).*
 - It is a **bundle (registry kind `bundle`, §4.3) of existing members with a matched colourway**: duvet (cover) + fitted sheet + pillowcases. It is **not**
   new product ids for existing goods.
 - New ids only for genuinely new items (pillowcases with a flange edge, a later pillow task).
-- Pricing: price = sum of the members. The set does not replace the separate products.
+- Pricing: price = sum of the members, **no set discount**. The set does not replace the separate products.
 - Pillowcases: 2 for widths ≥ 140, 1 for ≤ 120.
 - The width is resolved at placement from the bed (the existing width auto-pick), so there is one set per colourway, not per width.
 - After placement each member is an independent guest. A swapped slot leaves the set: the price is shown per item, no discount is lost silently, the
@@ -645,7 +650,7 @@ It also holds a top-level **`rules`** table keyed by `drape_version`. Version 4:
 |---|---|---|---|
 | yorgan-nevresim | 0.55 | 0.025 / 0.008 | `|width − 2 side − (refW + 0.025)|`, `|depth − foot − (refL + 0.008 − 0.55)|`, and `0.05 ≤ height − down ≤ 0.20` (no thickness equality) |
 | carsaf (fitted sheet) | 0 | 0.014 / 0.014 | side = foot = 0, `|width − (refW + 0.014)|`, `|depth − (refL + 0.014)|`, `|height − down − 0.007| ≤ 0.002` |
-| yatak-ortusu | set by the slab rebuild | | (later version or row) |
+| yatak-ortusu | 0.55 (D19) | set by the slab rebuild | (row added with the 4m manifest version) |
 
 - scene-engine mirrors the table as `DRAPE_RULES_BY_VERSION`, with a parity test against the JSON.
 - **An unknown `drape_version` fails closed**: no drape, the product is flat, like a vendor model.
@@ -1223,11 +1228,11 @@ The 2026-11-10 answers are in §0a. The 2026-11-14 answers (drops accepted; size
 9. **Vendor bedding (R10-F5).** v1 refuses vendor uploads and promotions into the two drape leaves (admin and importer only), because a new asset version would lose the drape metadata. OK?
 10. **Defaults kept unless you object:**
 12. **(rev 14) Bedspread look.** *Answered 2026-11-15:* rebuild the bedspread as a thin slab like the duvet (later round, step 4m).
-13. **(rev 14) Fitted sheet heights.** *Owner picked 18 per colourway (one per mattress height); rev 15 adopts the architect's 6 per colourway built to the 0.235 mattress (heights differ by 5 mm, the hem sinks ≤ 10 mm into the opaque base). Reversible; the orchestrator informs the owner. Open only if the owner insists on 18.*
+13. **(rev 14) Fitted sheet heights.** *Answered 2026-11-15 (D17):* 6 per colourway, built to the 0.235 mattress.
 14. **(rev 14) Frozen meshes location.** *Answered 2026-11-15:* in the repo with a hash manifest (no LFS).
-15. **(rev 14) "Nevresim takımı".** *Default proposed in §4.2b.6* (bundle of existing members with a matched colourway, price = sum, width resolved at placement, does not replace the separate products, 2 pillowcases ≥ 140 / 1 ≤ 120). Open: confirm the default and whether a set discount is wanted.
-16. **(rev 15) Bedspread slab parameters (§4.2b.3):** drop length (proposed side hem 0.15-0.25 m below the mattress top), turn-down or not, head end under the pillows (proposed) or like the duvet.
-17. **(rev 15) Fitted-sheet leaf name and colourways (step 4i0, 4i):** `carsaf` and white + the ranforce colourways?
+15. **(rev 14) "Nevresim takımı".** *Answered 2026-11-15 (D18):* bundle of existing members with a matched colourway, price = sum, no set discount, width resolved at placement, a swapped slot leaves the set, 2 pillowcases ≥ 140 / 1 ≤ 120.
+16. **(rev 15) Bedspread slab.** *Answered 2026-11-15 (D19):* drop 0.15-0.25 m, no turn-down, head end not under the pillows.
+17. **(rev 15) Fitted-sheet leaf and colourways.** *Answered 2026-11-15 (D20):* leaf `carsaf` ("Çarşaf"), all 8 duvet colourways.
 
 11. **(rev 12, owner question 9 in the rev 12 header) Idealised drop.** *(Answered by rev 14 for the duvet: the slab has a short drop and the fitted sheet covers the mattress.)* To hide the mattress and keep the hem level the model hangs 0.30 m (duvet) / 0.38 m (bedspread) on all sides, whatever the real size; a real 200×220 duvet would hang about 0.16 m on the sides of a 160 bed. The size stays in the name and description. Acceptable, or should the real sizes be changed (larger covers) so that reality matches the 3D?
 
