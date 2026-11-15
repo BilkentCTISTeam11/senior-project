@@ -1,9 +1,11 @@
 # M9-7b: Detector box accuracy, from capture to editor placement
 
-Status: draft **rev 2** (2026-11-15), for architect review. No code yet.
+Status: draft **rev 3** (2026-11-15), after the architect review (`M9-7b-architect-review.md`). No code yet.
 - Rev 1 was the first draft. **Rev 2** applies the owner's answer to Q7 (Owner answers): the depth-measured **3D proxy box** is now
   mandatory for every fused detector class. It becomes slices P1 (log-only) and P2 (switch-on per class), and it is the box that
   M9-6 draws live and that the editor gets. Rev 2 changes are marked **(rev 2)**. The change list is §12.
+- **Rev 3** applies every BLOCK and HIGH of the review and most MEDIUMs. Changes are marked **(rev 3)**, review ids in
+  brackets ([B1], [H3], ...). The change list is §13. Where a rev 3 text contradicts an older paragraph, rev 3 wins.
 Owner request (2026-11-15): "Dedektör kutularının hassasiyeti". Detector boxes should land in the editor where the real item is,
 at a believable size, and the matcher's product should take that pose.
 Related: M9-1a (detector production), M9-1d (RoomPlan-first and C4 depth evidence), M9-1f (surface lane and carriers), M9-2
@@ -302,8 +304,16 @@ completeness):
   - Correction applies only when `object.userCorrected === false` and the design has no `capturedEdit.move`, `hidden` or
     `replacedByItemId` for it.
   - It is computed, never written into `room.document` (the room is the scan's evidence).
+  - **(rev 3) [H2]** The hint function is **room-level only**: it reads `source`, `visible` and `userCorrected`. The design-level
+    skips (move, hidden, replaced) stay where they already are, in `planMatchApply` (`matchPlan.ts:149-155`).
 - **One rule set, two consumers.** The same pure function feeds the worker (tier and size for the matcher) and the web
   (placement for apply, and optionally the box display). This keeps the proposal and the placement in agreement.
+  - **(rev 3) [H2] The worker decides; the web applies what the worker decided.** Placement outputs travel in the proposal
+    (`entry.place`, new `entry.level`). The web does not recompute them for apply. Only S1b display, which is not apply,
+    computes hints on the web.
+  - S1a bumps `MATCHER_VERSION` (`packages/jobs/src/index.ts:128`) to `p1b.4`, so every room re-runs with the new rules.
+    **Owner impact:** approved PHOTO calibration tables are bound to a matcher version (`resolveThresholds`,
+    `room-match-population.ts:84-94`), so any approved p1b.3 table stops applying until it is approved again (§9 Q10).
 - **Uncertain means a box.** A LOW-quality detector object is never AUTO in any `ROOM_MATCH_SIZE_AUTO_MODE`, `fits`
   included. Its CHOOSE entry is `approximate` ("Yaklaşık: en yakın ürün"). Nothing is deleted.
 - **Additive and versioned.** No change to existing fields. The new stored field carries `v: 1`. Old rooms run through the
@@ -325,6 +335,15 @@ export interface DetectedHint {
 export function detectedPlacementHints(room: RoomDocument, opts?: { index?: LevelIndex }): Map<string, DetectedHint>;
 ```
 
+**(rev 3)** Additions to the interface:
+- `quality` keeps the values `'OK' | 'LOW'`. In code it is named `hintQuality` so it does not clash with the native A1c
+  `tier: 'LOW'` [L1].
+- New reasons:
+  - `LIFTED_TO_LEVEL` (rule 1);
+  - `LOW_SCORE` and `FEW_OBS` (S2).
+- `duplicateOf` is set only by the narrowed R5 (rule 4).
+- `opening` is set only for a real room opening. The "is there a window behind it" question is S1c (§3.2b), not a hint.
+
 - It acts only on `source === 'DETECTOR'`, visible and not `userCorrected`.
 - It is deterministic and has no I/O. Its tests use the existing `matchTestKit`/fixture style.
 - The thresholds below are named exported constants, and each one is justified.
@@ -340,11 +359,32 @@ export function detectedPlacementHints(room: RoomDocument, opts?: { index?: Leve
    - Risk: a plant standing *beside* a podium with half its footprint over it. That case is caught as `STRADDLES_LEVEL`,
      which keeps the box.
    - RoomPlan objects are untouched (their y is observed).
+   - **(rev 3) [H1] Corrections.**
+     - **The straddle signal.** `levelOfFootprint` (`floorPlacement.ts:397-410`) returns the lowest touched level for a
+       straddler, so it cannot tell a straddle apart. Add one export next to it:
+       `levelFitOfFootprint(room, footprint, index?) → { fit: 'one' | 'straddle' | 'flat'; levelId: string | null; y: number }`,
+       built on the existing `fitOf`. `levelOfFootprint` keeps its behaviour.
+     - **Both comparison sites change.** `buildMatchedItem` (`matchPlacement.ts:74-93`) uses the observed height twice: as
+       `observedBaseY`/`previous` for `resolveFloorPlacement`, and in the `LEVEL_MISMATCH` test
+       `|placed.y − object.position.y|`. For a DETECTOR object with `entry.level`, both use `entry.level.y`, and `previous`
+       is `{ levelId: entry.level.levelId }`.
+     - **The xz is biased for a raised item.** The native FLOOR anchor is the ray through the 2D box bottom, hit on the
+       RoomPlan floor plane (`RoomDetector.swift:282-293`). For an item on a podium of elevation e, seen from camera
+       height H, that hit lies behind the item by the factor H/(H − e). With H = 1.4 m and e = 0.35 m that is +33 %: at
+       2 m the saved centre is about 0.65 m too far away. The saved object has no view direction, so S1 cannot correct
+       this.
+       - Consequence: an object that rule 1 lifts gets the reason `LIFTED_TO_LEVEL`, and its `hintQuality` is `LOW`. It is
+         placed on the level on a tap (owner Q3 (a)), but **never AUTO**, until P2 gives a measured centre and base.
+     - A FLOOR object whose `level` is the room floor gets no `level` field (today's path).
+     - The fixtures model the bias: the podium-plant fixture places the saved centre behind the podium by the formula above.
 2. **Wall-end clamp.**
    - For WALL boxes, `along` is clamped to [w/2, L − w/2] on the normaliser's wall, the same rule as `buildPlacedItem`.
    - If w > L, the box is left as it is and gets `PAST_WALL_END` (LOW).
    - Evidence: 6 curtains and 1 mirror in the real scans spill past a wall end.
    - Products are already clamped. This rule matters for the box display (S1b) and for the matcher's run geometry.
+   - **(rev 3) [M3]** "The normaliser's wall" is re-derived: the nearest polygon wall to the box's back-face centre, with the
+     yaw tie-break `buildPlacedItem` uses. That function is moved or exported from scene-engine (`wallForCapturedBox`), so
+     both rule 2 and `buildPlacedItem` call it. Its behaviour is pinned with today's `buildPlacedItem` tests first.
 3. **Curtain to opening.**
    - A detector curtain whose along-span overlaps a WINDOW, or a DOOR/OPENING, on its wall within
      `CURTAIN_OPENING_REACH = 0.4 m` is bound to it (`opening`).
@@ -360,6 +400,29 @@ export function detectedPlacementHints(room: RoomDocument, opts?: { index?: Leve
    - A whole curtain with no opening keeps its measured width and gets `NO_OPENING` (LOW), pending owner Q1.
    - R3 stays as it is and runs first. Binding to a DOOR therefore applies only to doors R3 does not catch (1.2 m wide or
      more, or overlapped less than 50 %). R3's interaction with curtains over balcony doors goes to owner Q1(c).
+   - **(rev 3) [H4] How the run is actually built.**
+     - Today's runs are formed **inside one C group** (`plan.ts:114-125`). C groups need every axis within 10 %
+       (`group.ts:29-34`), so a 0.4 m fragment and a 0.9 m panel on the same window are never in one group. "An
+       extension of `curtainRuns`" therefore cannot work.
+     - Binding happens **before grouping**, in `objectsFromRoom`.
+       - The bound curtains of one opening become **one run**: the leader is the widest member (ties broken by id), and
+         the others are its members.
+       - Only the leader enters grouping, with the run dims `[runWidth, max h, max d]` given through the existing
+         `runDims` hook (`plan.ts:64,114`).
+       - The members leave the plan. Each gets an entry with `mergedInto` = the leader, as merged run members do today.
+     - **Every** bound curtain gets `entry.place = { x, z, width, members }`, a single one included (`members: [id]`).
+       Today `places` is set only for `run.length > 1`.
+     - Opening runs are exempt from `RUN_MAX_WIDTH = 2.8` (`curtains.ts:8`). Their width is fixed by the opening.
+       Unbound curtains keep today's run rules unchanged.
+     - `runWidth = max(member span along the wall, opening width + 2 × CURTAIN_OVERHANG)`. The centre is the opening's
+       centre, even when the members' span is off-centre.
+     - **By design, a bound curtain is never AUTO:** both AUTO branches require `!entry.place` (`proposal.ts:200,207`).
+     - In the SIZE pass a curtain group without a photographed curtain is `keep-box` anyway (`plan.ts:154`). The binding
+       matters for the PHOTO pass and for where the web places the product.
+     - The web needs no new code for curtains. `planMatchApply` already places at `entry.place` and hides
+       `place.members` (`matchPlan.ts:157-172`).
+   - **(rev 3) [H6]** The owner chose Q1 (c), "ask in review". That question is **not** part of S1a. It is slice S1c
+     (§3.2b). Until S1c ships, an unbound curtain is `NO_OPENING` (LOW) and R3 is unchanged.
 4. **Duplicates.**
    - Two detector objects of the same category are duplicates when:
      - their centres are closer than the native fuse radius of their anchor (`detectorClusterRadius`: ceiling 0.35, wall 0.4,
@@ -370,9 +433,40 @@ export function detectedPlacementHints(room: RoomDocument, opts?: { index?: Leve
    - Reason for the radius: observations that close would have fused natively, so two clusters there are two tracks of
      one object (drift or reseat).
    - Evidence: 4 chandelier pairs, up to 4 plant pairs (1 by centre distance, 3 by overlap), 1 AC pair.
+   - **(rev 3) [H5] Narrowed; the rev 2 rule above is replaced.**
+     - The rev 2 reasoning ("observations that close would have fused natively") is wrong.
+       - `detectorFuse` (`RoomDetectorMath.swift:835-852`) adds each observation to the nearest cluster within the radius.
+         Two clusters whose medians later drift together are never re-fused.
+       - The native **ground merge** (`:505-523,540-616`) already merges related FLOOR/CEILING clusters of one key, up to a
+         per-key cap: chandelier and plant 1.5 m, AC 0.8 m.
+       - Wall boxes are merged natively when they overlap or lie within 10 cm (`:400-416`).
+       - A plain centre-distance rule would therefore demote real items: pendant pairs over a table, a gallery wall of
+         30 cm frames (the WALL radius is 0.4 m), plants grouped together.
+     - **R5, rev 3.** Two DETECTOR objects are duplicates only when **all** of these hold:
+       - they have the same category and anchor, and the anchor is FLOOR or CEILING (never WALL, never curtains);
+       - they are related by the native rule: horizontal centre distance ≤ max(the anchor's fuse radius, half the larger
+         footprint diagonal), and |Δy| ≤ 0.5 m;
+       - the union of the two footprints stays within the per-key cap of `detectorGroundCaps` (default 2 m). The constants
+         move into scene-schema next to `detectedSizes` and are pinned by a parity test;
+       - **(a)** the smaller box's centre lies inside the larger box in 3D, **and (b)** the volume overlap is ≥ 50 % of
+         the smaller box.
+     - In effect R5 replays the native merge for rooms captured before it existed, or after a reseat moved the medians.
+     - **Components** are built by union-find over the pairs. The largest volume is kept, ties broken by captured id.
+       Neither object of a pair may be `userCorrected`.
+     - **Order (worker):** R3 → R4 → R5 → kitchen → R1/R2 [M4]. A twin that is a member of an R2 pair is not demoted: the
+       question wins.
+     - **The twin's box.** `planMatchApply` hides only `entry.place.members` (`matchPlan.ts:166-172`), so a demoted twin
+       would stay a visible box next to the placed product. Recommended: when the kept object is replaced, the twin is
+       hidden the same way, via `entry.absorbs: string[]` on the kept entry. That is owner question **Q8**. Until it is
+       answered, S1a ships R5 with the twin as KEEP and visible (rev 2 behaviour).
+     - S1a-1 re-counts the evidence pairs under this rule, with read-only SELECTs, derived numbers only. If it catches
+       none of the 9 pairs, R5 is dropped from S1a.
 5. **Inside a RoomPlan box.** R4 (fully inside) is unchanged. A detector object whose *centre* lies inside a RoomPlan box of
    another category but is not fully inside gets `INSIDE_ROOMPLAN` (LOW). Evidence: 21/42 plants and 8/28 wall art.
    Carrier placement waits for S3 depth (owner Q4).
+   - **(rev 3) [M1]** "Inside" is a **3D** test: the footprint and the y range, as R4 does (`objects.ts:328-336`), with
+     `NESTED_GROW_M`. A 2D test would flag wall art hanging above a sideboard. S1a-1 re-counts the evidence with the 3D
+     test.
 6. **Clamp inference for already-saved rooms.**
    - An axis equal to a `detectedMarkSize` bound (within ±1e-4) is `CLAMPED_W` or `CLAMPED_H`. For an upright class, h equal
      to the ceiling (within ±1e-3) also counts as `CLAMPED_H`. Either reason makes the quality LOW.
@@ -380,6 +474,13 @@ export function detectedPlacementHints(room: RoomDocument, opts?: { index?: Leve
    - The bounds table moves from `apps/mobile/src/capture/markDefaults.ts` to `packages/scene-schema` (`detectedSizes.ts`).
      Mobile re-exports it, and a parity test pins it.
    - Evidence: AC w 4 and h 3, curtain w 7, plant h 3.
+   - **(rev 3) [M2] What moves.**
+     - `DETECTED_SIZES`, `FLAT_DETECTED_KEYS` and `detectedMarkSize` move.
+     - So do `markSize` with its `sizes` and `generic` tables (`markDefaults.ts:26-38`). For unlisted keys
+       `detectedMarkSize` depends on them, and rule 6 needs the same bounds.
+     - Mobile re-exports all of them unchanged.
+     - A **third copy** exists natively: `detectorBoxSpecs` (`RoomCropGen.swift:315-324`). Its unlisted-key rule differs
+       from JS (0.1–2.5 m, not half to twice the default). It is left alone in S1. P2 replaces it (§3.6.6 item 6).
 7. **Depth axis.** For every DETECTOR object, d is a default (1.2). S1 changes the matcher so that, for DETECTOR objects:
    - the d axis is excluded from `passesSizeAuto`, and from `fits` when the class is upright;
    - entries scored this way are never `autoBasis: 'size'` exact AUTO unless S2 marks the depth axis as measured, which no
@@ -397,6 +498,33 @@ export function detectedPlacementHints(room: RoomDocument, opts?: { index?: Leve
      - Before P2 every d is `DEFAULT`, so this is exactly rule 7 (a).
      - After P2, a class whose proxy measured all three axes can reach `fits` on all three axes. Exact size-AUTO stays behind
        the scan-day gate (§5).
+   - **(rev 3) [H3] The mechanics, which replace the "narrows" wording above.**
+     - **The axis mask.** Every `MatchObject` gets `axisMask: [w, h, d]` booleans. For a DETECTOR object, an axis is in
+       the mask only when its status is `MEASURED`: from `captureQuality.size` (S2), otherwise from rule 6's inference
+       (`CLAMPED_*` → out) and the anchor rule (upright: d out; flat: h out). `CLAMPED` axes are out too. MANUAL and
+       ROOMPLAN objects have a full mask in v1: MANUAL marks also carry a default depth (`markSize`), but changing them
+       is not in this spec's scope.
+     - The mask applies to **three** things:
+       - `fits` (`score.ts:37`), per member;
+       - the size error `weightedErr` (`score.ts:34-36`): masked axes get weight 0 and the remaining weights are
+         renormalised;
+       - the w/d **orientation choice** in `sizeEval` (`score.ts:46-70`). An orientation is chosen on the masked error
+         only. When d is masked, the swap is chosen on the w error alone: the measured width is compared with the
+         product's w and with its d.
+     - `sizeDeltaCm` keeps all three axes unchanged. M9-7a infers the orientation from it.
+     - If a group mixes masks, each member is scored with its own mask; the group mean is unchanged (`score.ts:51`).
+     - `passesSizeAuto` (`size-auto.ts:44-55`) checks only the axes in the entry's mask. An entry with any masked axis
+       is never exact (`autoBasis: 'size'` without `autoLoose`): in mode `fits` it is always `autoLoose`, and in modes
+       `exact`/`exact-ambiguous` it is never AUTO.
+     - **What this does in mode `fits`, said plainly.** Today a detector object whose *default* depth disagrees with a
+       product by more than max(15 %, 4 cm) does not fit, so it is `approximate` and not AUTO. With the mask it can fit and
+       becomes AUTO `autoLoose`. Example: a wall AC with default d 0.25 against a 0.20 m product. In mode `fits` this
+       **widens** AUTO for OK-quality detector objects. LOW objects stay excluded. This follows the owner's Q7 reading
+       ("the default depth is left out of size checks"), but it is asked explicitly as **Q9**. Until Q9 is answered, S1a
+       ships the mask with this widening switched off: in mode `fits`, a DETECTOR entry with a masked axis is not AUTO.
+       The flag is a named constant, `DETECTOR_MASKED_FITS_AUTO = false`.
+     - The photo-AUTO predicate gets the masked `fits` as well. The `MATCHER_VERSION` bump voids the p1b.3 tables anyway
+       (§3.1).
 
 **Worker wiring.**
 - `objectsFromRoom` attaches the hint.
@@ -404,12 +532,76 @@ export function detectedPlacementHints(room: RoomDocument, opts?: { index?: Leve
   in `proposal.ts:200-218`.
 - Counts (`approximate`, a new `lowQuality`, `r5`) go into the run's `counts`.
 - The params block records the hint version (`detectedHintsVersion: 1`).
+- **(rev 3) [H7] What LOW means mechanically.**
+  - A LOW object is planned as a **singleton group**: it never links in `groupItems`, so it never shapes an OK group.
+    This is the R3/R4 rationale, `engine.ts:136`.
+  - Its entry gets `approximate: true` **without** the size re-rank of `plan.ts:157-161`.
+    - Reason: that re-rank orders by size only. For a box whose width is clamped at a minimum (an AC at 0.5 m whose
+      real width is about 0.9 m), the nearest-size product is the smallest AC, which is systematically wrong.
+    - The candidates are the group's own, scored with the axis mask.
+    - If there are none, the entry is KEEP.
+  - The reason code is `LOW_QUALITY`. `reasonTr` is "Yaklaşık: kutu eksik görüldü" plus the first reason in Turkish:
+    - `FRAGMENT`: "parça"
+    - `CLAMPED_*`: "ölçü sınırda"
+    - `NO_OPENING`: "pencere yok"
+    - `INSIDE_ROOMPLAN`: "başka eşyanın içinde"
+    - `STRADDLES_LEVEL`: "seki kenarında"
+    - `LIFTED_TO_LEVEL`: "sekide"
+    - `PAST_WALL_END`: "duvardan taşıyor"
+    - `LOW_SCORE`/`FEW_OBS`: "az görüldü"
+    
+    An unknown code already falls back to `reasonTr` on the web (`matchCopy.ts:11`), so new copy keys are optional [M15].
+  - New entry fields:
+    - `level?: { levelId: string | null; y: number }`, on FLOOR DETECTOR entries with a raised level (rule 1);
+    - `absorbs?: string[]`, only after Q8.
+  - `MATCHER_VERSION` becomes `p1b.4` (§3.1). The golden test is updated deliberately and the diff reviewed.
 
 **Web wiring.**
 - `buildMatchedItem` takes the hint (level, curtain `place`) for DETECTOR objects.
 - `autoPicks` already skips `approximate`.
+- **(rev 3) [H1][H2] Concretely:**
+  - `parseEntry` (`matchTypes.ts`) reads `level` leniently: a malformed value is dropped, never the entry or the proposal.
+  - `planMatchApply` passes `entry.level` to `buildMatchedItem` as `options.level`.
+  - For a DETECTOR FLOOR object with `options.level`, `observedBaseY`, `previous` and the `LEVEL_MISMATCH` comparison
+    all use `level.y` / `level.levelId` (`matchPlacement.ts:74-93`).
+  - Without `options.level` nothing changes.
+  - The web never calls `detectedPlacementHints` for apply. It does so only for S1b display.
 - S1b (optional, owner Q6): the editor's box renderer draws an unedited DETECTOR box at the hint pose: level y, wall-end
   clamp, and duplicates drawn as a dashed outline. This is display only, and the stored box is unchanged.
+
+### 3.2b (rev 3) S1c: "is there a window behind this curtain?" (owner Q1 (c)) [H6]
+
+This slice ships after S1a, and it is web + worker only. It reuses the existing `kind: 'question'` entry and the decision
+API, which already validates an answer against `question.options` (`room-match-decisions.ts:67-74`).
+
+- **Which curtains are asked about.**
+  - Every DETECTOR curtain that rule 3 leaves unbound (`NO_OPENING`).
+  - Every curtain that R3 demotes today: a door narrower than 1.2 m. The owner's answer says Q1 (c) covers those
+    balcony-door curtains, so R3 turns from a silent KEEP into this question.
+- **One question per wall, not per box.**
+  - The questioned curtains of one wall form one question entry. Its leader is the widest box; the others get
+    `mergedInto`.
+  - 22 boxes on about 15 walls in the sample give about 15 questions, not 22.
+- **The entry.**
+  - `kind: 'question'`, `tier: 'KEEP'`;
+  - `question = { key: 'curtain-behind', options: ['window', 'balcony-door', 'none'] }`;
+  - `reasonCode: 'CURTAIN_BEHIND'`, with `reasonTr` "Bu perdenin arkasında pencere ya da balkon kapısı var mı?".
+  - **Unlike R1, the entry keeps its candidates.** The leader is planned as a singleton group with the run width
+    `max(member span)`, so the candidates exist when the user answers.
+- **The answer.** It is per design (decisions), like every other answer. The worker never reads it.
+  - `window` or `balcony-door`: on the web the row becomes an open choose row with the entry's candidates.
+    - It is still `approximate` when any member is a FRAGMENT, because the width is unknown without an opening.
+    - It is placed at the members' span centre.
+    - It is never AUTO.
+  - `none`: the row is closed and the boxes stay.
+  - Unanswered: the row stays a question, and the boxes stay.
+- **No room edit.** S1c never creates an opening in the room. Whether "yes" should also add a WINDOW/DOOR opening to the
+  room (a room PATCH, with a width the user then edits) is owner question **Q1d**.
+- **Copy.** New i18n keys `editor.match.question.curtainBehind.{title,window,balconyDoor,none}`.
+- **Tests.**
+  - Worker: one question per wall, candidates kept, R3 → question, `MATCHER_VERSION` bumped again if S1c ships separately.
+  - API: the answers validate against the options (existing code, plus one new spec case).
+  - Web: answer `window` → an open approximate choose row; answer `none` → closed; no AUTO in any mode.
 
 ### 3.3 S2: stored capture quality (schema field, mobile JS + API, no native rebuild)
 
@@ -421,7 +613,8 @@ captureQuality?: {
   score: number;          // cluster max score, 0..1
   n: number;              // observations, int 1..10000
   size: { w: 'MEASURED' | 'CLAMPED' | 'DEFAULT'; h: ...; d: ... };   // from detectedMarkSize: raw vs bound vs default
-  wallIndex?: number;     // WALL (and wall-attached CEILING): the wall it was snapped to
+  // (rev 3) wallIndex removed [H8]: stale after a polygon edit, and S1 re-derives the wall
+  facing?: 'WALL' | 'VIEW' | 'NONE';  // (rev 3) [H10] where rotationY came from; NONE = no front known
   preSnap?: { baseYM?: number };  // raw box bottom above the floor before the normaliser's clamp (WALL items in S2; FLOOR only after S3 depth)
   fragment?: true;        // native S3 only: the size median rests on truncated boxes
   tier?: 'LOW';           // native A1c tier (today memory-only)
@@ -446,18 +639,62 @@ captureQuality?: {
   - Removed when the user retypes or moves the object (the quality no longer describes it).
 - **Validation.** Zod bounds, and an unknown `v` parses and is ignored. This matters because an older reader must not drop the
   object list (see the `AreaPresetSchema` note, `index.ts:212-216`, `AreaPresetSchema` at `:217`).
+- **(rev 3) [B1][H8] Corrections to the three bullets above, which they replace.**
+  - **API DTO, the BLOCK.** The global `ValidationPipe` runs with `forbidNonWhitelisted: true` (`apps/api/src/main.ts:33-34`).
+    `CapturedObjectInputDto` is nested and validated (`room.dto.ts:582-607,679`). A build that sends `captureQuality` to an
+    API without the field therefore gets **400 on every capture upload**. That covers home capture, through
+    `CaptureHomeRoomDto extends CaptureRoomDto` (`home-capture.dto.ts:32`), and uploads queued on the phone.
+    - The DTO gets `@ApiPropertyOptional(...) @Allow() captureQuality?: unknown`, as `raisedAreas` does
+      (`room.dto.ts:613-622`).
+    - The service parses it with `CaptureQualitySchema.safeParse`. A failure **drops the field silently**; the API never
+      answers 400 because of it.
+    - It is kept only when `source === 'DETECTOR'`.
+  - **Deploy order.** The API (DTO + schema) is merged and deployed first, on every environment the build talks to. Only
+    then may a mobile build that sends the field ship. The mobile change sits behind a constant
+    `SEND_CAPTURE_QUALITY`, set true in the build that follows the API deploy.
+  - **Schema.** `captureQuality: CaptureQualitySchema.optional().catch(undefined)` in `CapturedObjectSchema`. A future `v`,
+    or any malformed value, then becomes `undefined` and never fails `RoomDocumentSchema`. The inner schema is
+    `z.object({ v: z.literal(1), ... })`, not strict, so a v1 reader ignores new optional members.
+  - **The real write paths.** `UpdateRoomDto` carries no `capturedObjects`, only `capturedObjectVisibility`
+    (`room.dto.ts:536`), so "stripped from PATCH" needs no code. The writers are:
+    - capture create (`rooms.service.ts:1121` spreads the input object);
+    - retype: `retypeCapturedObject` (`packages/scene-schema/src/retypeCapturedObject.ts:34`) spreads the object, so it
+      **deletes `captureQuality`** next to `generatedModel`.
+  - A **move** is a per-design `capturedEdit`, never a room write, so the room field cannot be "removed on move". Consumers
+    ignore the quality of a moved object (S1 already skips moved objects at apply).
+  - **`wallIndex` is removed from v1.** A later polygon edit makes it stale, and S1 re-derives the wall anyway (rule 2).
+  - **New in v1: `facing?: 'WALL' | 'VIEW' | 'NONE'`** [H10]. It says where `rotationY` came from:
+    - `WALL`: the wall normal;
+    - `VIEW`: the camera-facing side;
+    - `NONE`: no facing information (today's free-standing floor box with yaw 0, or a P2 hull axis with no known front).
+    
+    S2 sets `WALL` for wall-attached items, `NONE` for upright FLOOR items not snapped to a wall, and `WALL` for those
+    snapped. **M9-7a's NO_FACING rule must read this field** when present, instead of `|rotationY| ≤ 1e-9`. That is a
+    coordination item for M9-7a; this spec does not edit it.
+  - **Readers.**
+    - Zod strips unknown keys, so an older worker, web or API parse simply loses the field and never fails.
+    - The raw-JSON readers (`homes.service.ts:190`) are unaffected.
+    - Shares exclude `capturedObjects` (`sharing.dto.ts:82`).
+    - The RoomPlan window's P3 code reads through the same schema package.
+    - No API path re-parses with an old schema and writes back (checked at this head).
+    - The DETECTOR consent strip (boxes dropped without consent) drops the field with its object.
 - **Privacy.** Numbers about a box only. No image, no pose and no session coordinate. `preSnap` is a scalar distance and
   height in room units, and it is not a world coordinate.
 - **Use.**
   - S1 prefers `captureQuality.size` over the clamp inference.
   - `score < 0.6` or `n < 5` → LOW. These are the native mark bars (`n >= 3`, class threshold 0.5–1) plus a margin; they will
     be re-tuned after scan day.
+    - **(rev 3) [M16]** The reasons are `LOW_SCORE` and `FEW_OBS`.
+    - `score` and `n` are stored nowhere today, so these bars cannot be checked against the 7 scans.
+    - The run counts gain `lowQuality` and `lowQualityShare`. If the first real scans after S2 show a LOW share above 40 %
+      of a room's detector objects, the bars are revisited before anything relies on them.
   - No wall-distance field is stored. Native wall points lie on the RoomPlan wall plane (1.1), so a pre-snap wall distance
     would only measure the gap between the RoomPlan plane and the polygon edge. That is not detector error.
   - `preSnap.baseYM` is meaningful only for WALL items until S3 depth gives FLOOR items a real bottom.
   - Real detector error is measured on scan day (section 5) and in the S3a log, never from stored fields.
   - It satisfies the `size-auto.ts:9-10` "object confidence not LOW" condition.
 - The mobile app ships it as a JS change in the next build. Old rooms simply lack the field.
+  - **(rev 3)** It ships only after the API deploy (see the deploy order above).
 
 ### 3.4 S3: capture-side accuracy (native rebuild; log-only first, as in M9-1d)
 
@@ -503,7 +740,9 @@ Every change lives in the shared cluster math (`RoomDetectorMath.swift`), so the
 | `CURTAIN_OPENING_REACH` | 0.4 m | Rod overhang plus fragment offsets. 12/48 curtains bind at this reach. |
 | `CURTAIN_OVERHANG` | 0.15 m per side (owner Q2) | Usual rod overhang. Measured whole-curtain width / window width has p50 0.95, p90 1.35. |
 | Fragment | bottom > 0.3 m and h < 0.6 × ceiling, or w = 0.4 m bound | Separates the 20 floating boxes from the 14 full-height and 14 floor-standing ones |
-| Duplicate | centres < native fuse radius (0.35 / 0.4 / 0.6 m), or volume overlap > 30 % | Native fusion radius (`RoomDetectorMath.swift:360`) |
+| Duplicate **(rev 3)** | FLOOR/CEILING only: related by the native ground-merge rule, union within the per-key cap, the smaller box's centre inside the larger (3D), and overlap ≥ 50 % of the smaller | Mirrors `detectorGroundRelated` and `detectorGroundCaps` (`RoomDetectorMath.swift:505-523`) [H5]. Rev 2's "centre < fuse radius or > 30 %" is withdrawn. |
+| Podium minimum **(rev 3)** | 0.12 m | P1 support snap [H9]. Observed podiums are 0.24–0.40 m. |
+| Proxy support snap **(rev 3)** | ε(r) + 0.04 m | The rejection band plus one voxel [H9] |
 | Clamp bound | equality to ±1e-4 (±1e-3 for the ceiling) | `detectedMarkSize` writes the bound exactly |
 | LOW from S2 | score < 0.6 or n < 5 | Native mark bars plus a margin. Re-tune after scan day. |
 | Truncation `EDGE_PX` | 8 px | About 1.3 % of 640 px. Needs a log-only check first. |
@@ -556,7 +795,8 @@ only while thermal is below `serious`.
 1. **Near mode.** Reuse that candidate's `roomDepthStat` (`RoomDepthShadowMath.swift:120-159`): raw map first, else smoothed;
    `d` is its 20th percentile.
 2. **One full-box strided pass.** It generalises `roomDepthExtremeY` (`:171-193`), so `bottomY`/`topY` come from the same
-   pass and no third read is added.
+   pass and no third read is added. **(rev 3) Superseded by §3.6.10 item 1: the proxy gets its own pass, and the existing
+   functions stay byte-identical.**
    - At most **256 reads** per detection, **128 at `fair`**.
    - At most **6 proxy detections** per frame, the best by score, out of the shadow's 8.
    - A sample is kept when:
@@ -743,6 +983,10 @@ The fit runs at most **once per second per dirty store**, on the detector queue:
    - Switching a class on after scan day is a **JS change with no native code change**. It ships with the next app build,
      like S2.
    - The table and the native raw-scan rows record which classes were on.
+   - **(rev 3) [M2]** The per-key ranges travel in the same class table: `proxyRange: { w, h, d }`. Native decodes them,
+     and `detectorBoxSpecs` (`RoomCropGen.swift:315-324`) is no longer the proxy's source. So the native clamp and the JS
+     `detectedMarkSize` clamp are one table for every switched-on class, and "see = get" holds for sizes. A class switched
+     on without `proxyRange` is refused at decode (it stays `ray`) and counted.
 
 #### 3.6.7 Budgets
 
@@ -751,7 +995,7 @@ The fit runs at most **once per second per dirty store**, on the detector queue:
   - Gate: it adds **< 1.0 ms per inferred frame** (the `depthopt` convention, `tests/RoomDepthShadowTests.swift:442-446`).
   - Phone assumption: 2–3× the Mac, so about 2–3 ms. That is under 1 % of the 1 s frame interval at `fair`.
   - Logged on the phone as `stats.proxy.costMs` {p50, p95, max} and counted in `post`.
-- **Fit.** 60 dirty stores × 1024 voxels on the Mac `-O` must take ≤ 5 ms. It runs at most once per second, next to the M9-6
+- **Fit.** **(rev 3) Replaced by §3.6.10 item 7.** Rev 2 text: 60 dirty stores × 1024 voxels on the Mac `-O` must take ≤ 5 ms. It runs at most once per second, next to the M9-6
   live plan, which is ≤ 4 % of the queue (M9-6 §4.2). Logged as `stats.proxy.fitMs`.
 - **Memory (hard caps).**
   - A voxel record is 12 B (Int16 × 3, UInt16 hits, UInt16 lastFrame, UInt8 frames, 1 B padding).
@@ -759,6 +1003,8 @@ The fit runs at most **once per second per dirty store**, on the detector queue:
   - Each store also holds ≤ 16 views (24 B each).
   - **96 stores × (1024 × 12 + 16 × 24) B ≈ 1.2 MB of payload.** The host test asserts ≤ **2.5 MB** including container
     overhead, measured as count × `MemoryLayout.stride` plus the dictionary capacity.
+    - **(rev 3) [H11]** A Swift `Dictionary` cannot meet this: capacity rounds up to 2048 buckets for 1024 voxels, about
+      28–30 KB a store, or 2.8 MB for 96. It also iterates in a per-process random order. The storage is §3.6.10 item 6.
   - The per-frame scratch (≤ 6 × 256 samples) is reused.
 - **Thermal.**
   - `fair`: 128 reads per detection and at most 4 proxy detections; the fit is unchanged.
@@ -794,6 +1040,117 @@ The fit runs at most **once per second per dirty store**, on the detector queue:
   - **What the owner sees meanwhile:** M9-6's white box with today's geometry (default d). The editor box also has the
     default d. Size checks skip default axes (rule 7 (a)).
 
+#### 3.6.10 (rev 3) Corrections to §3.6.1–3.6.7 (these win over the text above)
+
+1. **Its own strided pass [M5].**
+   - `roomDepthStat` and `roomDepthExtremeY` (`RoomDepthShadowMath.swift:117-193`) stay byte-identical, so `c4-golden` and
+     the B-shadow rows do not change.
+   - The proxy reads the full box in its own pass: at most 256 reads per detection, 128 at `fair`.
+   - It reuses only the candidate's `d` from `roomDepthStat`.
+2. **Raw depth only [M7].**
+   - `smoothedSceneDepth` is temporally filtered and lags while the phone moves, which smears voxels.
+   - The proxy accumulates only the raw `sceneDepth` map with its confidence. A frame with only the smoothed map counts in
+     `stats.proxy.noRaw` and adds nothing.
+3. **Coverage [M6].**
+   - **Stride phase.** The pass starts at `(x0 + f mod s, y0 + ⌊f / s⌋ mod s)`, where `f` is the admitted-frame counter and
+     `s` the stride. Successive frames then sample different pixels.
+     - Reason: at 128–256 reads over a large box the spacing is about 8 cm, larger than a 4 cm voxel. Each voxel is then
+       hit in about 25 % of frames, and "≥ 2 frames" rarely holds after 3–5 frames.
+   - **Support bar.** "≥ 24 supported voxels" becomes `max(12, 0.15 × A / 0.04²)`, where A is the projected face area of
+     the cluster's ray box in m².
+   - **Choosing which detections get the proxy.** The 6 (4 at `fair`) proxy detections of a frame are chosen **by need
+     first**: stores with < 3 frames, then < 8 frames, then the rest. Ties go by score. High-score spotlights then do not
+     starve plants.
+4. **Support snap [H9]** (replaces the 0.06 m floor snap of §3.6.3 step 3).
+   - Samples within ε of a support are rejected (step 4), so the lowest kept sample sits about ε above its support.
+   - **Support planes** for a FLOOR item:
+     - the live floor;
+     - the top face of a live RoomPlan box whose footprint contains the store's xz centroid.
+   - Let `b` = the p3 bottom and `s` = the highest support plane below `b`.
+     - If `b − s ≤ ε(r) + 0.04` (r = the median range of the store's samples), the bottom **is** `s`: `snap: 'floor'` or
+       `snap: 'box'`.
+     - Otherwise the bottom is measured. A measured base under 0.12 m above the floor is treated as the floor, with flag
+       `lowBase`. No podium is lower than that in the data: 0.24–0.40 m (§2).
+   - `baseAboveFloor` = the bottom minus the live floor.
+   - The same rule applies to the wall standoff (the back face is the wall plane) and to the ceiling top (the ceiling
+     plane), which rev 2 already does.
+   - The test "plant on a 0.35 m podium box → `baseAboveFloor` = 0.35 ± 0.02" now passes through `snap: 'box'`.
+     A new case: a plant on the floor at 3.5 m range → `baseAboveFloor` = 0, `snap: 'floor'`, no podium.
+5. **Axes, yaw and facing [H10]** (replaces §3.6.3 step 2 for FLOOR/CEILING).
+   - **u (w) and n (d).** The minimum-area rectangle gives two axes. u, the width, is the axis most perpendicular to the
+     store's mean admitted view direction projected on xz, so w is the face the camera saw, as in the ray box. n, the
+     depth, is the other.
+   - **Yaw** is reported in the `rotationY` convention: `atan2(fx, fz)` of the front normal. The front is the side of n
+     that faces the mean camera position, as in `detectorClusterBox` (`RoomCropGen.swift:357-363`). The facing is
+     therefore `VIEW`, never a real front.
+   - **Hysteresis.** A new fit replaces the yaw only when it differs from the current yaw by > 10° on **two consecutive**
+     fits, or when the yaw source changes from `wall` to `hull`. Otherwise the yaw is kept and only the extents are refit
+     along the kept axes.
+   - **`box3d` gains `facing`:**
+     - `wall` for WALL items and wall-backed FLOOR items;
+     - `view` for a hull yaw;
+     - `none` for a round item, where the yaw is a wall direction only.
+
+     The normaliser maps it to `captureQuality.facing` (`WALL`/`VIEW`/`NONE`), and M9-7a reads that field (§3.3).
+6. **Store layout and determinism [H11]** (replaces the voxel dictionary implied in §3.6.2 step 5).
+   - Per store:
+     - a `ContiguousArray<Voxel>` of ≤ 1024 records of 12 B, in insertion order;
+     - an open-addressing index `[UInt16]` of 2048 slots (4 KB), key = the packed `(x, y, z)` Int16 coordinates, with a
+       fixed multiplicative hash (no `Hasher`, so no per-process seed);
+     - ≤ 16 views.
+   - About 16.5 KB a store, 1.6 MB for 96. The assert of ≤ 2.5 MB stays.
+   - Every iteration (hull input, percentiles, eviction ties, the coarsening to 8 cm) runs in insertion order, or in an
+     explicit sort with id tie-breaks. The same input therefore gives the same output in every process, and the goldens
+     are stable.
+   - `lastFrame` is a `UInt16` compared modulo 2¹⁶ [L2].
+7. **Budgets [H11].**
+   - Per frame: unchanged, < 1.0 ms added on the Mac `-O`.
+   - **Fit tick.** The fixture is 12 dirty stores × 1024 voxels, and the fit must take ≤ 5 ms on the Mac `-O`.
+     - Reason: at 4–6 proxy detections per admitted frame and about 1 Hz, about 6–12 stores are dirty per second.
+     - The 26-neighbour support uses the store's own index, not a dictionary.
+     - If a tick has more dirty stores than fit in 5 ms, the oldest-dirty go first and the rest wait for the next tick;
+       count `stats.proxy.fitDeferred`.
+   - **Snapshot fit.** All ≤ 96 stores are fitted once at Done, with a separate gate of ≤ 60 ms on the Mac `-O`. This is
+     off the per-frame path, before the marks are built.
+8. **Eviction hysteresis [M8].** A store is evicted only when both hold:
+   - its cluster has been outside the best 96 by `detectorRank` for ≥ 5 s;
+   - it has no `src: 'depth'` fit.
+
+   Otherwise rank churn empties stores before they ever reach 3 frames. Evictions are still counted.
+9. **Drift [M9].**
+   - A store whose cluster median position moves more than half the fuse radius from the store's voxel centroid is
+     cleared and counted in `stats.proxy.driftReset`.
+   - A latched `depth` box then falls back to its last fit until the store refills. The box is never dropped.
+10. **Aspect guard [M10].**
+    - Back-projection is correct as specified: the pose, intrinsics, image resolution and depth all come from one
+      `FrameSample`, that is one `ARFrame` (`RoomFrameTap.swift:26-42`). The depth pixels map to image pixels by
+      normalised coordinates × image resolution (`RoomDepthShadowMath.swift:184-185`).
+    - That mapping holds only when the depth map and the image have the same aspect. A frame whose aspects differ by more
+      than 1 % is skipped and counted in `stats.proxy.aspectSkip`.
+11. **Extents [M11].**
+    - p3/p97 are taken over **supported voxels, each counted once** (occupancy), not weighted by `hits`. Hits over-weight
+      the side seen most.
+    - An unweighted p3–p97 + 1 voxel under-reads a uniform face by about 2–4 % over 0.6–2 m, which is within the targets.
+12. **"Footprint" in step 4 [M13]** means the live floor polygon (`snapshot.edges`). "Inside the footprint" (floor/ceiling
+    rejection) means inside the store's current xz hull grown by 0.1 m.
+13. **Seam [M12]** (replaces the `store:` argument of §3.6.6 item 5).
+    - The 1 Hz fit writes a **fitted-box cache** keyed by the lead `clusterId` plus a hash of the sorted member
+      `clusterId`s (from `DetectorMarkPlan.leadOf`). The cache lives with `proxyStores`.
+    - `detectorBox3d(cluster:, fitted: FittedProxyBox?, walls:, ceilingHeight:)` reads that cache and never fits inside a
+      plan.
+    - A merged lead whose member set has no cached fit yet uses the lead's own fit, or the ray box.
+14. **Host test sources [M14].** `proxy`/`proxyopt` = the `depth` source list + `RoomCropGen.swift` (pure,
+    `RoomCropGen.swift:1-6`; needed for `detectorClusterBox` and `deltaVsRay`) + `RoomProxyBoxMath.swift`.
+    New cases:
+    - determinism: the same fixture run twice in separate processes gives byte-equal rows;
+    - stride phase coverage: 5 frames of a static AC reach the support bar;
+    - need-first selection;
+    - the support snap at 1, 2 and 3.5 m range;
+    - u/d assignment and yaw hysteresis under a seeded noise sweep;
+    - the drift reset;
+    - the aspect skip;
+    - raw-only accumulation.
+
 ## 4. Interactions
 
 - **M9-6 live boxes.**
@@ -820,6 +1177,18 @@ The fit runs at most **once per second per dirty store**, on the detector queue:
   on a RoomPlan carrier. Moving them onto the carrier is S3 or later (Q4).
 - **Matcher tiers.** LOW means `approximate` or KEEP and is never AUTO. The depth axis is excluded for DETECTOR objects.
   Photo AUTO (P1d tables) also requires quality OK.
+- **(rev 3) M9-7a (front direction, same worktree, edited separately).** Three seams; M9-7a's text is not changed here.
+  - **Orientation inference.** M9-7a infers the orientation from `sizeDeltaCm`. Rule 7's axis mask keeps `sizeDeltaCm`
+    unchanged, but it changes which orientation is chosen when d is masked (§3.2 rule 7, rev 3). M9-7a's swap counts
+    (§2.4 there) are therefore re-measured after S1a.
+  - **NO_FACING.** M9-7a's R5 detects "no facing" as `|rotationY| ≤ 1e-9` far from walls. P2 writes hull yaws with no
+    known front. M9-7a should read `captureQuality.facing` (S2) when it is present.
+  - **Version.** M9-7a says "no MATCHER_VERSION bump", while 7b S1a bumps to `p1b.4`. If both land, the one that lands
+    second rebases onto the bump; 7a's web-only logic is unaffected by it.
+- **(rev 3) `assertMatchBacking`** (`designs.service.ts:960-1030`) needs no change [L5]:
+  - R5 and LOW KEEP entries carry no candidates, so they never back a MATCH item;
+  - the members of a bound run are hidden, not replaced;
+  - an S1c question entry keeps its candidates, so its leader can back the item after a "window" answer.
 
 ## 5. Ground truth on scan day (cheap, about 20 minutes; **(rev 2) about 30 minutes** with item 11)
 
@@ -922,6 +1291,27 @@ ground truth shows p90 within 3 cm on the measured axes, and never on a default 
   - `normalizeCapture` fills `captureQuality` from a v2 payload with score, n, surfaceId and a size that hits a bound;
   - old payloads → no field.
 - **API (S2):** create keeps it, PATCH strips it, retype or move removes it, an unknown `v` parses.
+  - **(rev 3)** It is accepted on `/rooms/capture` **and** on the home-capture route (no 400 under
+    `forbidNonWhitelisted`).
+  - A malformed or `v: 2` value is dropped silently, and the room is still created.
+  - It is kept only for DETECTOR objects.
+  - A retype deletes it.
+  - `RoomDocumentSchema` parses a document with `captureQuality: { v: 2 }` and yields `undefined` for it.
+- **(rev 3) scene-engine and worker, S1a additions:**
+  - `levelFitOfFootprint`: one / straddle / flat;
+  - the podium-plant fixture with the H/(H − e) xz bias → `LIFTED_TO_LEVEL`, LOW, never AUTO;
+  - a single bound curtain gets `place`; fragments of different sizes on one window become one run (they would be two
+    C groups today);
+  - a 2.6 m window run is not split by `RUN_MAX_WIDTH`;
+  - R5: a pendant pair 0.3 m apart whose boxes do not overlap ≥ 50 % → **not** duplicates; a gallery wall → never R5;
+  - LOW objects are singleton groups without the size re-rank; a clamped AC's candidates are not the smallest AC;
+  - the axis mask: a masked d does not decide the orientation, `sizeDeltaCm` is unchanged, and in mode `fits` with
+    `DETECTOR_MASKED_FITS_AUTO = false` a masked entry is not AUTO;
+  - `MATCHER_VERSION` is `p1b.4`.
+- **(rev 3) web, S1a-3:**
+  - `parseEntry` with a malformed `level` keeps the entry;
+  - `buildMatchedItem` with `options.level` places the podium plant without `LEVEL_MISMATCH`, and both comparison sites
+    are covered.
 - **Native (S3a):** Swift unit tests for the truncation filter (box at the edge → no size sample), the occlusion guard, and
   the depth promotion agreement rule. Log-only, so placement output does not change.
 - **(rev 2) Native proxy (P1)**: new host targets `proxy` (`-Onone`) and `proxyopt` (`-O`, `KEYIF_HOST_OPTIMISED=1`) in
@@ -974,6 +1364,17 @@ ground truth shows p90 within 3 cm on the measured axes, and never on a default 
 | S3b | Switch native estimates on after comparison | yes | no |
 | **P1 (rev 2, mandatory)** | 3D proxy shadow: `RoomProxyBoxMath.swift` (sampler, stores, fit, rows), the generalised full-box pass, `DetectorMarkPlan.leadOf`, the `proxyBox` class flag (decoded, off), `clusters[].proxy` and `stats.proxy`, host targets `proxy`/`proxyopt`. Log-only. | yes | no |
 | **P2 (rev 2, mandatory)** | Switch-on per class: `detectorBox3d` seam (M9-6 live boxes and mark output), `box3d` v1 in the mark JSON, reseat without the y override, the `normalizeCapture` `box3d` path, `captureQuality.box/baseYM`, the matcher per-axis rule, `proxyBox: true` per class in `detectorClasses.ts`. | yes (once); later classes are JS only | additive optional (S2 fields) |
+
+**(rev 3) S1a is split, and S1c is new.** These rows replace the S1a row above.
+
+| Slice | Scope | Ready |
+|---|---|---|
+| S1a-1 | `packages/scene-engine/src/detectedPlacement.ts` with rules 1–6 (rev 3) and `levelFitOfFootprint`; the `detectedSizes` move with `markSize`/`sizes`/`generic` and the ground-merge constants; the parity tests; `wallForCapturedBox`; the read-only re-count of the R5 and 3D INSIDE evidence. Pure, no consumer. | **yes** |
+| S1a-2 | Worker: hints in `objectsFromRoom`; opening runs before grouping (`runDims`) and `place` for single curtains; R5 in the demotion loop; LOW singleton groups without the size re-rank; the axis mask in `fits`/`weightedErr`/`sizeEval`/`passesSizeAuto` with `DETECTOR_MASKED_FITS_AUTO = false`; `entry.level`; counts; `MATCHER_VERSION` `p1b.4`; the golden diff reviewed. | yes, after S1a-1 |
+| S1a-3 | Web: lenient `entry.level` parsing; `buildMatchedItem` `options.level` at both comparison sites. | yes, after S1a-2 |
+| S1c | The curtain question (§3.2b), worker + web, with R3 turned into the question. | after S1a-3; Q1d can stay open |
+| S2 | As above, plus [B1]: the API DTO `@Allow`, the silent parse, `.catch`, the retype delete, `facing`, no `wallIndex`; **API deployed before** the mobile build that sends the field (`SEND_CAPTURE_QUALITY`). | **yes** (API part first) |
+| P1 | As above, plus §3.6.10. | yes, after M9-6 S0 is merged |
 
 **(rev 2) Dependency order.**
 1. **M9-6 S0** (cached medians) goes first. P1 touches the same struct and file.
@@ -1074,6 +1475,33 @@ ground truth shows p90 within 3 cm on the measured axes, and never on a default 
 - **(rev 2) PQ4. On the scan day, should test builds also draw the shadow proxy box?**
   - (a) No: only today's white box. The comparison comes from the log. **(recommended; two boxes would confuse the test)**
   - (b) Yes: a second, cyan box in DEBUG builds only.
+- **(rev 3) Q1d. When you answer "yes, there is a window behind this curtain" (S1c), should the room also get a window?**
+  - (a) No. Only the curtain row opens, with the measured width, never automatic. **(recommended; no room edit from a review
+    answer)**
+  - (b) Yes. A window is added to that wall at the curtain's span, and you then correct its size in the room editor.
+- **(rev 3) Q8. Two boxes of the same chandelier or plant (R5): when the product replaces the kept box, what happens to the
+  second box?**
+  - (a) It is hidden too, as the extra boxes of a curtain run are today. **(recommended)**
+  - (b) It stays visible as a box ("Aynı eşyanın ikinci kutusu: kutu kalsın").
+- **(rev 3) Q9. Size mode "fits": a detector box whose depth was not measured.**
+  - Today a box whose *guessed* depth disagrees with a product is not placed automatically. If the guessed depth is left
+    out (rule 7), such boxes would be placed automatically as "en yakın ölçü".
+  - (a) Never automatic until the depth is measured (P2). The row stays a suggestion. **(recommended, "uncertain means a
+    box"; S1a ships this)**
+  - (b) Automatic as "en yakın ölçü" (`autoLoose`), as the rev 2 text read your Q7 answer.
+- **(rev 3) Q10. The rule change bumps the matcher version (p1b.3 → p1b.4).**
+  - An approved photo-automatic table applies only to its own version. Any table approved for p1b.3 stops applying until
+    you approve it again on the calibration page.
+  - (a) Accept: re-approve after the first p1b.4 runs. **(recommended)**
+  - (b) Hold S1a-2 until a photo calibration round is due anyway.
+
+**(rev 3) For the lawyer list (proposed L14; not a blocker; legal texts are not edited here).**
+- The DETECTOR text says recognition is done "kamera görüntüsünden" (`packages/legal/documents/detector/tr/v1.md:3`).
+- P1/P2 (and today's log-only B-shadow/C4) also read the LiDAR depth inside the detector boxes, to measure each recognised
+  item's box.
+- Only box numbers leave the phone, which matches "türü, ölçüsü ve odadaki yeri, bir kutu olarak" (`:6`). The privacy text
+  names the depth sensor for scanning in general (`privacy/tr/v1.md:77`).
+- Question: should the DETECTOR text also say that the depth sensor is used to measure the recognised items?
 
 ## 10. Not verified
 
@@ -1145,3 +1573,68 @@ ground truth shows p90 within 3 cm on the measured axes, and never on a default 
   - S2 statuses are per key (flat keys);
   - the view spread is a yaw spread;
   - a class switch ships with the next app build.
+
+## 13. (rev 3) Rev 3 changes (from `M9-7b-architect-review.md`)
+
+- **[B1] S2 API.** The nested DTO under `forbidNonWhitelisted` gets `@Allow()`, with a silent zod parse and
+  `.optional().catch(undefined)` in the schema. The API is deployed before the mobile build that sends the field
+  (`SEND_CAPTURE_QUALITY`). Home capture is covered through the inherited DTO.
+- **[H1] Rule 1.**
+  - Both comparison sites in `buildMatchedItem` change.
+  - New `levelFitOfFootprint` (straddle signal).
+  - The H/(H − e) xz bias of raised items is documented; lifted items are `LIFTED_TO_LEVEL`, LOW, never AUTO.
+- **[H2] Parity.**
+  - The worker decides, and the proposal carries `place` and the new `level`.
+  - The hints are room-level only.
+  - `MATCHER_VERSION` → `p1b.4`, which voids the approved p1b.3 photo tables (Q10).
+- **[H3] Rule 7.**
+  - An axis mask in `fits`, the size error, the orientation choice and `passesSizeAuto`; `CLAMPED` axes are masked too;
+    `sizeDeltaCm` is unchanged.
+  - The "narrows" claim is corrected: in mode `fits` the mask widens AUTO. That widening ships off
+    (`DETECTOR_MASKED_FITS_AUTO = false`) pending Q9.
+- **[H4] Curtain runs.**
+  - Built before grouping through `runDims`.
+  - `place` for single bound curtains.
+  - Exempt from `RUN_MAX_WIDTH`.
+  - Never AUTO, by design.
+- **[H5] R5.**
+  - FLOOR/CEILING only, mirroring the native ground merge and caps, plus centre-inside and ≥ 50 % overlap.
+  - Ordered and deterministic.
+  - The twin's visibility is Q8.
+  - The evidence is re-counted in S1a-1.
+- **[H6] Owner Q1 (c)** is specified as slice S1c (§3.2b): one question per wall, candidates kept, R3 turned into the
+  question, no room edit (Q1d).
+- **[H7] LOW.** Singleton group, `approximate` without the size re-rank, `LOW_QUALITY` reason text.
+- **[H8] S2 writers.**
+  - Capture create and retype (which deletes the field); there is no PATCH path, and a move is design-level.
+  - `wallIndex` is dropped.
+  - `facing` is added.
+- **[H9] P1 support snap** with ε + 1 voxel, a 0.12 m podium minimum and `snap: floor|box`. The podium test is now
+  passable.
+- **[H10] P1 axes.** w is the viewed face; yaw is in the `rotationY` convention with hysteresis; `box3d.facing` →
+  `captureQuality.facing`; the M9-7a NO_FACING seam is noted.
+- **[H11] P1 storage.**
+  - A flat array plus an open-addressing index, and deterministic iteration.
+  - Memory about 1.6 MB.
+  - Fit gate 12 dirty stores ≤ 5 ms; snapshot gate 96 stores ≤ 60 ms; `fitDeferred` counted.
+- **MEDIUMs applied:**
+  - [M1] 3D INSIDE test;
+  - [M2] the complete sizes move, and `proxyRange` in the class table for P2;
+  - [M3] the shared wall function;
+  - [M4] R5 order;
+  - [M5] the proxy's own depth pass, C4 byte-identical;
+  - [M6] stride phase, a scaled support bar, need-first selection;
+  - [M7] raw depth only;
+  - [M8] eviction hysteresis;
+  - [M9] drift reset;
+  - [M10] aspect guard;
+  - [M11] occupancy percentiles;
+  - [M12] the fitted-box cache seam;
+  - [M13] footprint defined;
+  - [M14] test sources plus `RoomCropGen.swift`;
+  - [M15] lenient parsing and reason fallback;
+  - [M16] LOW share monitored.
+- **New owner questions:** Q1d, Q8, Q9, Q10. **Lawyer:** L14 (proposed): depth use in the DETECTOR consent text.
+- **Slices:**
+  - S1a is split into S1a-1/2/3 and S1c is added.
+  - Ready now: S1a-1 and S2 (API first). P1 is ready after M9-6 S0.
