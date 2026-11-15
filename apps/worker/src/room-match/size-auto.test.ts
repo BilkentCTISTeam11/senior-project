@@ -97,10 +97,18 @@ describe('size-based AUTO through the engine (ROOM_MATCH_SIZE_AUTO)', () => {
     expect(res.kind === 'proposal' && res.params).toMatchObject({ sizeAuto: { maxDeltaM: 0.03, maxRel: 0.05, rank2Margin: SIZE_AUTO_RANK2_MARGIN, minCategory: 1 } });
     expect(res.kind === 'proposal' && res.counts).toMatchObject({ auto: 1, autoSize: 1, choose: 0 });
   });
-  it('a rotated scan (width and depth swapped against the product) is judged in the orientation the score chose', async () => {
-    const { p } = await run([obj('c1', 'seating.chair', 0.7, 0.9, 0.5)], [prod('p', 'sandalye', 0.5, 0.9, 0.7)], { sizeAuto: true });
+  // M9-7a S5 (matcher p1b.4): only a FRONT-LESS product is scored turned 90 degrees (the editor turns it too). This test was a chair; a chair has a front the
+  // editor keeps, so it is a coffee table now, and the chair case below pins the new rule.
+  it('a rotated front-less scan (width and depth swapped against the product) is judged in the orientation the score chose', async () => {
+    const { p } = await run([obj('t1', 'tables.coffee', 1.2, 0.45, 0.6)], [prod('p', 'sehpa', 0.6, 0.45, 1.2)], { sizeAuto: true });
     expect(p.entries[0]).toMatchObject({ tier: 'AUTO', autoBasis: 'size' });
     expect(p.entries[0]!.candidates[0]!.sizeDeltaCm).toEqual({ w: 0, d: 0, h: 0 });
+  });
+  it('S5: a fronted scan is scored the way it is placed: a chair that would fit only turned sideways is not AUTO and its delta is the direct one', async () => {
+    const { p } = await run([obj('c1', 'seating.chair', 0.7, 0.9, 0.5)], [prod('p', 'sandalye', 0.5, 0.9, 0.7)], { sizeAuto: true });
+    expect(p.entries[0]!.tier).not.toBe('AUTO');
+    expect(p.entries[0]!.candidates[0]!.sizeDeltaCm).toEqual({ w: -20, d: 20, h: 0 });
+    expect(p.entries[0]!.candidates[0]!.fits).toBe(false);
   });
   it('a group of identical chairs: every member is AUTO together', async () => {
     const { p } = await run([chair, obj('c2', 'seating.chair', 0.5, 0.9, 0.5)], [prod('p', 'sandalye', 0.5, 0.9, 0.5)], { sizeAuto: true });

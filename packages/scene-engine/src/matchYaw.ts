@@ -15,7 +15,7 @@ import { layoutKinds } from './layout/kinds';
 import { wallsOf, type WallSegment } from './polygon';
 import { productDimsOf, type ProductDimsSource } from './productDims';
 import { structureFaces } from './structures';
-import { productKind } from './validation';
+import { productKind, type ProductDims } from './validation';
 
 /**
  * M9-7a: which way a matched product faces when it replaces a scanned box ("ön yüz yönü"). Pure; no clock, store or network.
@@ -236,17 +236,23 @@ function distanceToSegment(p: P2, s: WallSegment): number {
 
 // ---- Classes ----
 
+/**
+ * Spec 4.2: the front-less test, shared with the matcher (`apps/worker` `rankGroup` allows a w/d swap only for a front-less product, M9-7a S5), so the
+ * orientation the matcher scores is the one the editor places. A wall-type key is never front-less (the worker never swaps it, and a ceiling hood or
+ * AC box still has a front). Otherwise front-less when the box hangs from the ceiling, the product slug is one of `FRONTLESS_SLUGS`, or the product is a
+ * rug by kind. `height` is the product's height (a rug is a flat product); `boxAnchor` is `effectiveAnchor` of the scanned box.
+ */
+export function matchFrontless(input: { captureKey: string; boxAnchor: AnchorType; categorySlug?: string; height: number }): boolean {
+  if (MATCH_WALL_PREFIXES.some((p) => input.captureKey.startsWith(p))) return false;
+  if (input.boxAnchor === 'CEILING' || FRONTLESS_SLUGS.has(input.categorySlug ?? '')) return true;
+  return productKind({ categorySlug: input.categorySlug, height: input.height } as ProductDims, 'FLOOR') === 'rug';
+}
+
 /** Slug-and-key classification (spec 4.2). The classes are tested in order: front-less wins over seating (puf, armut-koltuk). */
 export function matchYawClass(box: MatchYawBox, product: YawProduct): MatchYawClass {
   if (box.anchor === 'WALL') return 'WALL';
-  const key = captureKeyOf(box);
-  const wallKey = MATCH_WALL_PREFIXES.some((p) => key.startsWith(p));
   const dims = productDimsOf(product);
-  if (
-    !wallKey &&
-    (box.anchor === 'CEILING' || FRONTLESS_SLUGS.has(product.categorySlug ?? '') || productKind(dims, 'FLOOR') === 'rug')
-  )
-    return 'FRONTLESS';
+  if (matchFrontless({ captureKey: captureKeyOf(box), boxAnchor: box.anchor, categorySlug: product.categorySlug, height: dims.height })) return 'FRONTLESS';
   const kinds = layoutKinds(dims, 'FLOOR');
   if (kinds.includes('seating') || kinds.includes('tuckingSeat') || kinds.includes('solidSeat')) return 'SEAT';
   return 'FRONTED';

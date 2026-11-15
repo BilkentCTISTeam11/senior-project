@@ -1,8 +1,9 @@
-import { candidateOrientation, frontVeto, matcherDims, MATCH_BOUNDS_AGREEMENT, MATCH_EXACT_MAX_M, MATCH_EXACT_MAX_REL, MATCH_FIT_ABS, MATCH_FIT_TOL, MATCH_WALL_PREFIXES } from '@keyif/scene-engine';
+import { candidateOrientation, frontVeto, matchYawClass, matcherDims, MATCH_BOUNDS_AGREEMENT, MATCH_EXACT_MAX_M, MATCH_EXACT_MAX_REL, MATCH_FIT_ABS, MATCH_FIT_TOL, MATCH_WALL_PREFIXES } from '@keyif/scene-engine';
 import { describe, expect, it } from 'vitest';
 import { BOUNDS_AGREEMENT, boundsAgree } from './catalogue.js';
-import { WALL_PREFIXES } from './core/objects.js';
-import { FIT_ABS, FIT_TOL, fits, memberSize, sizeEval, type AxisMask } from './core/score.js';
+import { COMPAT, WALL_PREFIXES } from './core/objects.js';
+import { FIT_ABS, FIT_TOL, fits, memberSize, sizeEval, swapAllowed, type AxisMask } from './core/score.js';
+import { toCaptureKey, type AnchorType } from '@keyif/scene-schema';
 import { passesSizeAuto, SIZE_AUTO_MAX_DELTA_M, SIZE_AUTO_MAX_REL } from './core/size-auto.js';
 
 // M9-7a spec 7.1 T27: `scene-engine/src/matchYaw.ts` mirrors six matcher constants (the editor reads the matcher's size decision back from the
@@ -107,5 +108,34 @@ describe('matchYaw behaviour against the worker predicates, WITH axis masks', ()
   it('with width and depth both unmeasured the read-back is always unknown (the worker had no evidence either)', () => {
     const mask: AxisMask = [false, true, false];
     expect(candidateOrientation({ width: 0.5, depth: 0.5 }, { w: 10, d: -20 }, { width: 0.6, height: 1, depth: 0.3 }, mask)).toBe('unknown');
+  });
+});
+
+// M9-7a S5: the matcher scores a product turned 90 degrees only when the editor places it turned, i.e. when it is FRONT-LESS. Both sides decide it with
+// `matchFrontless` (scene-engine); this walks every (capture key, catalogue slug) pair of the matcher's COMPAT table, with a flat, a normal and a tall
+// product and a floor and a ceiling box, and fails when the worker's swap decision and the editor's class ever disagree.
+describe('S5: the worker swaps exactly the products the editor calls front-less', () => {
+  it('every COMPAT pair, both anchors, three heights', () => {
+    let pairs = 0;
+    for (const [rawKey, slugs] of [...Object.entries(COMPAT), ['appliances.refrigerator', [['buzdolabi', 1]]], ['lighting.spotlight', [['spot', 1]]]] as Array<[string, ReadonlyArray<readonly [string, number]>]>) {
+      const key = toCaptureKey(rawKey);
+      for (const [slug] of slugs) for (const boxAnchor of ['FLOOR', 'CEILING'] as AnchorType[]) for (const height of [0.02, 0.45, 2]) {
+        const wallType = WALL_PREFIXES.some((p) => key.startsWith(p));
+        const worker = swapAllowed({ category: key, wallType, ceiling: boxAnchor === 'CEILING' }, { slug, dims: [0.6, height, 0.9] });
+        const editor = matchYawClass(
+          { id: 'b', category: key, width: 0.6, depth: 0.9, height, position: { x: 1, z: 1 }, rotationY: 0, anchor: wallType && boxAnchor === 'FLOOR' ? 'WALL' : boxAnchor },
+          { id: 'p', anchorType: 'FLOOR', categorySlug: slug, width: 0.6, depth: 0.9, height },
+        );
+        // A wall-type key is never swapped by the worker, and the editor's class for it is WALL (a wall box) or FRONTED (a ceiling-anchored hood), never FRONTLESS.
+        expect(worker, `${key} / ${slug} / ${boxAnchor} / h ${height}`).toBe(editor === 'FRONTLESS');
+        pairs++;
+      }
+    }
+    expect(pairs).toBeGreaterThan(150);
+  });
+  it('the offline reference policy swaps every non-wall product (the golden replay)', () => {
+    expect(swapAllowed({ category: 'seating.chair', wallType: false }, { slug: 'sandalye', dims: [0.5, 0.9, 0.5] }, 'all')).toBe(true);
+    expect(swapAllowed({ category: 'seating.chair', wallType: false }, { slug: 'sandalye', dims: [0.5, 0.9, 0.5] })).toBe(false);
+    expect(swapAllowed({ category: 'decor.mirror', wallType: true }, { slug: 'ayna', dims: [0.5, 0.9, 0.05] }, 'all')).toBe(false);
   });
 });

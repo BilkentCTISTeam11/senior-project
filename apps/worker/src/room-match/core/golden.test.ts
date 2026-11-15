@@ -1,10 +1,11 @@
 import { readFileSync } from 'node:fs';
+import { effectiveAnchor } from '@keyif/scene-schema';
 import { describe, expect, it } from 'vitest';
 import type { Lab } from './colour.js';
 import type { Dims } from './group.js';
 import { buildPlan, type PlanGroup } from './plan.js';
 import { compatFor, WALL_PREFIXES, type MatchObject } from './objects.js';
-import type { AppSims, Product } from './score.js';
+import type { AppSims, Product, SwapPolicy } from './score.js';
 
 /**
  * Golden test against a trial `plan.json` of an owner scan (room 01a1c1dc, scan "salon2", 72 objects; the offline reference tools/m9-match produced
@@ -27,7 +28,7 @@ const fx = JSON.parse(readFileSync(new URL('./__fixtures__/golden-salon2-plan.js
 
 const objects: MatchObject[] = fx.objects.map((o) => ({
   id: o.id, category: o.category, source: '', w: o.dims[0], h: o.dims[1] + o.nudge * 1e-6, d: o.dims[2], colorHex: o.colorHex, x: 0, y: 0, z: 0, rotationY: 0,
-  replaceable: true, skipReason: null, wallType: WALL_PREFIXES.some((p) => o.category.startsWith(p)),
+  replaceable: true, skipReason: null, wallType: WALL_PREFIXES.some((p) => o.category.startsWith(p)), anchor: effectiveAnchor({ category: o.category }),
 }));
 const sims = new Map(fx.pairSims.flatMap((p) => [[`${p.a}|${p.b}`, p.sim], [`${p.b}|${p.a}`, p.sim]] as const));
 const products: Product[] = fx.products.map((p) => ({ productId: p.id, slug: p.slug, familyId: p.familyId, dims: p.dims, anchor: p.anchor, boundsOk: true }));
@@ -36,9 +37,10 @@ const photo = new Set(fx.objects.filter((o) => o.photo).map((o) => o.id));
 const near = (got: number, want: number, tol: number, msg: string) => expect(Math.abs(got - want), `${msg}: ${got} vs ${want}`).toBeLessThanOrEqual(tol);
 const groupOf = (ids: readonly string[]) => fx.groups.find((g) => g.members.join() === [...ids].sort().join())!;
 
-function run(rankBy: 'scaled' | 'raw', production = false): Promise<PlanGroup[]> {
+// The offline reference lets every non-wall product swap w and d; production (M9-7a S5) lets only a front-less one. The reference replay passes 'all'.
+function run(rankBy: 'scaled' | 'raw', production = false, swap: SwapPolicy = production ? 'frontless' : 'all'): Promise<PlanGroup[]> {
   return buildPlan(objects, {
-    products, productColours: colours, rankBy, threshold: fx.threshold, tau: fx.tau,
+    products, productColours: colours, rankBy, threshold: fx.threshold, tau: fx.tau, swap,
     hasPhoto: (id) => photo.has(id),
     // plan.json has no box positions, so curtain runs cannot be rebuilt; this plan merged none (no `place` rows), so every box is its own run.
     runDims: (ids) => ids.map((id) => { const o = objects.find((x) => x.id === id)!; return [o.w, o.h, o.d] as Dims; }),
@@ -133,6 +135,32 @@ describe('golden: the trial plan.json of an owner scan', () => {
     const production = await run('raw', true);
     const benzer = (p: PlanGroup[]) => p.filter((g) => g.decision === 'benzer').length;
     const flips = production.filter((g) => g.decision !== reference.find((r) => r.id === g.id)!.decision).length;
-    expect({ reference: benzer(reference), production: benzer(production), flips }).toEqual({ reference: 38, production: 30, flips: 10 });
+    // M9-7a S5 (matcher p1b.4): production scores a fronted product the way the editor places it (no w/d swap); the numbers below moved from
+    // { production: 30, flips: 10 } because of the five groups listed in the next test.
+    expect({ reference: benzer(reference), production: benzer(production), flips }).toEqual({ reference: 38, production: 28, flips: 12 });
+  });
+
+  it('M9-7a S5: every group of the owner scan whose production result moves when only front-less products may swap, and why', async () => {
+    const before = await run('raw', true, 'all');
+    const after = await run('raw', true, 'frontless');
+    const sw = (c: PlanGroup['candidates'][number] | undefined) => (c ? (c.components.swapped ? 'swapped' : 'direct') : 'none');
+    const moved = after.flatMap((g) => {
+      const a = before.find((x) => x.id === g.id)!;
+      const top = (x: PlanGroup) => x.candidates[0];
+      const changed = a.decision !== g.decision || top(a)?.productId !== top(g)?.productId || sw(top(a)) !== sw(top(g)) || Math.abs((top(a)?.score ?? 0) - (top(g)?.score ?? 0)) > 1e-9;
+      return changed ? [`${g.category}: ${a.decision} -> ${g.decision}, top ${sw(top(a))} -> ${sw(top(g))}`] : [];
+    });
+    // All five are fronted products (hob, oven, chair, two cabinets) that were scored sideways before. Reasons: hob and oven keep their keep-box decision (the
+    // direct fit is as bad as the sideways one) with a slightly lower score; the chair and one cabinet used to pass `fits` only turned 90 degrees, which the
+    // editor never places (the front decides, M9-7a), so they are no longer a match; the other cabinet keeps its match, scored direct.
+    expect(moved).toEqual([
+      'appliances.hob: keep-box -> keep-box, top swapped -> direct',
+      'appliances.oven: keep-box -> keep-box, top swapped -> direct',
+      'seating.chair: benzer -> keep-box, top swapped -> direct',
+      'storage.cabinet: benzer -> keep-box, top swapped -> none',
+      'storage.cabinet: benzer -> benzer, top swapped -> direct',
+    ]);
+    // No front-less group moved: the rule only touches fronted products.
+    expect(after.filter((g) => ['tables.coffee', 'textiles.rug', 'lighting.chandelier', 'decor.plant'].includes(g.category)).every((g) => !moved.some((m) => m.startsWith(g.category)))).toBe(true);
   });
 });

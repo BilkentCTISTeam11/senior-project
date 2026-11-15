@@ -1,5 +1,5 @@
 import { capturedPermissions, detectorAxisMask, wallsOf, type DetectedHint } from '@keyif/scene-engine';
-import { matchCategoryForCaptureKey, toCaptureKey, type CapturedObject, type RoomDocument } from '@keyif/scene-schema';
+import { effectiveAnchor, matchCategoryForCaptureKey, toCaptureKey, type AnchorType, type CapturedObject, type RoomDocument } from '@keyif/scene-schema';
 import type { Dims } from './group.js';
 import type { AxisMask } from './score.js';
 
@@ -72,6 +72,8 @@ export interface MatchObject {
   replaceable: boolean;
   skipReason: string | null;
   wallType: boolean;
+  /** `effectiveAnchor` of the scanned box (M9-7a S5: a ceiling box is front-less, so the matcher may swap its w/d). Absent = FLOOR. */
+  anchor?: AnchorType;
   /** M9-7b: the detector hint of this object (absent for RoomPlan, manual and uncorrectable objects, and when none was computed). */
   hint?: DetectedHint;
   /** M9-7b: the measured axes (`[w, h, d]`) of a DETECTOR box; absent = all measured. */
@@ -108,6 +110,7 @@ export function objectsFromRoom(room: Pick<RoomDocument, 'capturedObjects'>, max
       replaceable: !structure && permitted,
       skipReason: structure ? 'structure (never replaced)' : permitted ? null : 'not replaceable in the editor',
       wallType: startsWithAny(category, WALL_PREFIXES),
+      anchor: effectiveAnchor(o as CapturedObject),
       ...(hints?.get(o.id) ? { hint: hints.get(o.id)! } : {}),
       ...(axisMaskFor(o.source, category, hints?.get(o.id), o.userCorrected) ? { axisMask: axisMaskFor(o.source, category, hints?.get(o.id), o.userCorrected)! } : {}),
     });

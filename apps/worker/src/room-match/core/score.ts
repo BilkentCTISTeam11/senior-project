@@ -1,3 +1,4 @@
+import { matchFrontless } from '@keyif/scene-engine';
 import { deltaE2000, type Lab } from './colour.js';
 import { dedupeFamilyCandidates } from './families.js';
 import type { Dims } from './group.js';
@@ -187,6 +188,8 @@ export interface GroupCtx {
   memberMasks?: ReadonlyArray<AxisMask | undefined>;
   compat: Readonly<Record<string, number>>;
   wallType: boolean;
+  /** Every member box hangs from the ceiling (M9-7a S5: such a box is front-less whatever the product is). */
+  ceiling?: boolean;
   /** At least one member has a photo vector. */
   hasMemberPhoto: boolean;
   colourLab: Lab | null;
@@ -209,6 +212,20 @@ export interface Candidate {
   ev: SizeEval;
 }
 
+/**
+ * Which products may be scored turned 90 degrees (w and d swapped). 'frontless' (production, M9-7a S5): only a front-less product, i.e. the ones the editor
+ * places in the orientation the matcher scored (a coffee table, a rug, a ceiling light ...); a fronted product (a fridge, a chair) is scored the way it is
+ * placed, so its score, size delta and `fits` describe what the user gets. 'all': every non-wall product, the offline reference's behaviour (the golden
+ * replay of the trial `plan.json` only).
+ */
+export type SwapPolicy = 'frontless' | 'all';
+
+/** The one place that decides whether a product may be swapped for a group; shares `matchFrontless` with the editor's `matchYawClass` (parity test). */
+export function swapAllowed(ctx: Pick<GroupCtx, 'category' | 'wallType' | 'ceiling'>, product: Pick<Product, 'slug' | 'dims'>, policy: SwapPolicy = 'frontless'): boolean {
+  if (ctx.wallType) return false;
+  return policy === 'all' || matchFrontless({ captureKey: ctx.category, boxAnchor: ctx.ceiling ? 'CEILING' : 'FLOOR', categorySlug: product.slug, height: product.dims[1] });
+}
+
 export interface RankStats {
   candidates: number; excluded: { noCompat: number; bounds: number; badDims: number }; familyHidden: number; weights: 'photo' | 'no-photo';
 }
@@ -228,6 +245,8 @@ export interface RankOptions {
   /** Among candidates of the same score, the one whose colour is nearer the group's colour (dE2000) comes first, before the size error; a product without colour comes after one with. */
   tieColour?: boolean;
   productColours: ReadonlyMap<string, Lab>;
+  /** See `SwapPolicy`. Default 'frontless'. */
+  swap?: SwapPolicy;
   /**
    * Zero-shot material overlap of the group with a product, 0..1 (reference: SigLIP 2 text tower). Not provided in production (no text tower
    * ships): the weight is then dropped and the other weights renormalise, as the reference does for any missing component.
@@ -249,7 +268,7 @@ export function rankGroup(ctx: GroupCtx, products: readonly Product[], opts: Ran
     if (c <= 0) { excluded.noCompat++; continue; }
     if (!p.boundsOk) { excluded.bounds++; continue; }
     if (Math.min(...p.dims) <= 0) { excluded.badDims++; continue; }
-    const ev = FLEX_WIDTH_CATEGORIES.has(ctx.category) ? widthEval(ctx.memberDims, p.dims) : sizeEval(ctx.memberDims, p.dims, !ctx.wallType, undefined, ctx.memberMasks);
+    const ev = FLEX_WIDTH_CATEGORIES.has(ctx.category) ? widthEval(ctx.memberDims, p.dims) : sizeEval(ctx.memberDims, p.dims, swapAllowed(ctx, p, opts.swap), undefined, ctx.memberMasks);
     const noVector = hasPhoto && opts.missingVector === 'size-only' && !Object.values(appSims).some((m) => m.has(p.productId));
     const withPhoto = hasPhoto && !noVector;
     const pw: Weights = withPhoto ? WEIGHTS_PHOTO : WEIGHTS_NO_PHOTO;

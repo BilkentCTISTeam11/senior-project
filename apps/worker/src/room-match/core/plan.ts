@@ -5,7 +5,7 @@ import { curtainRuns, runPlace, type RunBox } from './curtains.js';
 import { groupItems, TAU, type Dims, type GItem, type Group, type Similarity } from './group.js';
 import type { MatchObject } from './objects.js';
 import { compatFor, dimsOf } from './objects.js';
-import { FLEX_WIDTH_CATEGORIES, rankGroup, type AppSims, type Candidate, type Product, type RankBy, type RankStats } from './score.js';
+import { FLEX_WIDTH_CATEGORIES, rankGroup, type AppSims, type Candidate, type Product, type RankBy, type RankStats, type SwapPolicy } from './score.js';
 
 export const DEFAULT_THRESHOLD = 0.6;
 /** A group with no photo must beat the threshold by this much. */
@@ -63,6 +63,8 @@ export interface PlanDeps {
   top?: number;
   /** See `RankOptions.missingVector`. */
   missingVector?: 'zero' | 'size-only';
+  /** See `SwapPolicy`. Default 'frontless'; only the golden replay of the offline reference passes 'all'. */
+  swap?: SwapPolicy;
   /**
    * M9-7b: curtain runs built before grouping, by leader id (an opening's bound curtains, `detectedOpeningRuns`). The leader's own dims are already the
    * run's; it is grouped alone and gets this `place` (a single bound curtain too). Its members are not in the plan.
@@ -138,10 +140,10 @@ export async function buildPlan(objs: readonly MatchObject[], deps: PlanDeps): P
     const fixed = members.length === 1 ? deps.fixedRuns?.get(members[0]!.id) : undefined;
     if (fixed) places.set(members[0]!.id, { ...fixed, members: [...fixed.members] });
     const ctx = {
-      category: cat, memberDims: dims, ...(flex.has(cat) ? {} : { memberMasks: members.map((m) => m.axisMask) }), compat, wallType: members[0]!.wallType, hasMemberPhoto: members.some((m) => hasPhotoOf(m.id)),
+      category: cat, memberDims: dims, ...(flex.has(cat) ? {} : { memberMasks: members.map((m) => m.axisMask) }), compat, wallType: members[0]!.wallType, ceiling: members.every((m) => m.anchor === 'CEILING'), hasMemberPhoto: members.some((m) => hasPhotoOf(m.id)),
       colourLab: meanLab(labs),
     };
-    const rankOpts = { rankBy, top: deps.top, missingVector: deps.missingVector, tieColour: deps.tieColour, productColours: deps.productColours, material: deps.materialFor ? (pid: string) => deps.materialFor!(g.members, pid) : undefined };
+    const rankOpts = { rankBy, top: deps.top, missingVector: deps.missingVector, tieColour: deps.tieColour, ...(deps.swap ? { swap: deps.swap } : {}), productColours: deps.productColours, material: deps.materialFor ? (pid: string) => deps.materialFor!(g.members, pid) : undefined };
     const appSims = deps.appearance?.(g.members, cat) ?? {};
     let { top, stats } = rankGroup(ctx, deps.products, { ...rankOpts, appSims });
     const hasPhoto = stats.weights === 'photo';
