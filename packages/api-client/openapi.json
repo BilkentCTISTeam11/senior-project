@@ -743,6 +743,313 @@
         ],
         "type": "object"
       },
+      "BuildingDetailResponse": {
+        "properties": {
+          "building": {
+            "$ref": "#/components/schemas/BuildingResponse"
+          },
+          "levels": {
+            "items": {
+              "$ref": "#/components/schemas/BuildingLevelResponse"
+            },
+            "type": "array"
+          },
+          "schedule": {
+            "$ref": "#/components/schemas/ScheduleResponse"
+          },
+          "units": {
+            "items": {
+              "$ref": "#/components/schemas/BuildingUnitResponse"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "building",
+          "levels",
+          "units",
+          "schedule"
+        ],
+        "type": "object"
+      },
+      "BuildingKind": {
+        "enum": [
+          "RESIDENTIAL",
+          "COMMERCIAL",
+          "MIXED",
+          "OTHER"
+        ],
+        "type": "string"
+      },
+      "BuildingLevelInputDto": {
+        "properties": {
+          "elevation": {
+            "description": "Finished floor in the building frame, metres",
+            "maximum": 500,
+            "minimum": -500,
+            "type": "number"
+          },
+          "kind": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/BuildingLevelKind"
+              }
+            ],
+            "default": "NORMAL"
+          },
+          "name": {
+            "example": "1. Kat",
+            "maxLength": 80,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "elevation"
+        ],
+        "type": "object"
+      },
+      "BuildingLevelKind": {
+        "enum": [
+          "BASEMENT",
+          "SEMI_BASEMENT",
+          "GROUND",
+          "NORMAL",
+          "MEZZANINE",
+          "ROOF_FLOOR",
+          "TERRACE",
+          "ATTIC"
+        ],
+        "type": "string"
+      },
+      "BuildingLevelResponse": {
+        "properties": {
+          "elevation": {
+            "description": "Finished floor in the building frame, metres",
+            "type": "number"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/BuildingLevelKind"
+              }
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "sortOrder": {
+            "description": "0 = lowest",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "sortOrder",
+          "elevation"
+        ],
+        "type": "object"
+      },
+      "BuildingResponse": {
+        "properties": {
+          "blockName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/BuildingKind"
+              }
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "northAngle": {
+            "description": "Radians, counter-clockwise in plan view from the building frame’s -z axis to north",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "updatedAt": {
+            "description": "Send back as baseUpdatedAt of PATCH",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "blockName",
+          "kind",
+          "northAngle",
+          "createdAt",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "BuildingSummaryResponse": {
+        "properties": {
+          "blockName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/BuildingKind"
+              }
+            ]
+          },
+          "levelCount": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          },
+          "northAngle": {
+            "description": "Radians, counter-clockwise in plan view from the building frame’s -z axis to north",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "unitCount": {
+            "description": "Units whose home is live",
+            "type": "number"
+          },
+          "updatedAt": {
+            "description": "Send back as baseUpdatedAt of PATCH",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "blockName",
+          "kind",
+          "northAngle",
+          "createdAt",
+          "updatedAt",
+          "levelCount",
+          "unitCount"
+        ],
+        "type": "object"
+      },
+      "BuildingUnitResponse": {
+        "properties": {
+          "bbNo": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "by": {
+            "description": "Building elevation of home-frame y = 0",
+            "type": "number"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "deedGrossArea": {
+            "description": "User-typed title-deed gross area, m², display only",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "homeId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/UnitKind"
+              }
+            ]
+          },
+          "mappings": {
+            "items": {
+              "$ref": "#/components/schemas/UnitMappingResponse"
+            },
+            "type": "array"
+          },
+          "name": {
+            "description": "The home’s name, or its primary room’s; empty for a removed home",
+            "type": "string"
+          },
+          "placement": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UnitPlacementResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Home frame → building frame; null = not placed"
+          },
+          "removed": {
+            "description": "The home was deleted; the row stays until the next unit write removes it",
+            "type": "boolean"
+          },
+          "unitNo": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updatedAt": {
+            "description": "Send back as baseUpdatedAt of PATCH",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "homeId",
+          "name",
+          "kind",
+          "unitNo",
+          "bbNo",
+          "deedGrossArea",
+          "placement",
+          "by",
+          "mappings",
+          "removed",
+          "createdAt",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
       "BulkReviewedDto": {
         "properties": {
           "ids": {
@@ -1887,6 +2194,20 @@
             "description": "Home name, or the primary room’s name when none was set",
             "type": "string"
           },
+          "northAngle": {
+            "description": "P3-8a/8c: the plan’s north direction, radians; null = not set",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "outerWallThickness": {
+            "description": "P3-8c: the user’s estimate of the outer wall thickness, metres (0.05..1.0); null = not entered",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
           "skipped": {
             "description": "Entries not applied; the rest of the layout was",
             "items": {
@@ -1911,6 +2232,8 @@
           "id",
           "name",
           "customName",
+          "outerWallThickness",
+          "northAngle",
           "levels",
           "spaces",
           "connections",
@@ -3927,6 +4250,118 @@
           "total",
           "itemCount",
           "unpriced"
+        ],
+        "type": "object"
+      },
+      "CreateBuildingDto": {
+        "properties": {
+          "blockName": {
+            "example": "A Blok",
+            "maxLength": 40,
+            "minLength": 1,
+            "type": "string"
+          },
+          "kind": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/BuildingKind"
+              }
+            ],
+            "default": "RESIDENTIAL"
+          },
+          "levels": {
+            "description": "Sorted by elevation (stable), sortOrder 0 = lowest",
+            "items": {
+              "$ref": "#/components/schemas/BuildingLevelInputDto"
+            },
+            "maxItems": 40,
+            "type": "array"
+          },
+          "name": {
+            "example": "Güneş Apartmanı",
+            "maxLength": 80,
+            "minLength": 1,
+            "type": "string"
+          },
+          "northAngle": {
+            "description": "Radians, counter-clockwise in plan view from the building frame’s -z axis to north",
+            "type": "number"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "CreateBuildingUnitDto": {
+        "properties": {
+          "bbNo": {
+            "description": "Bağımsız bölüm no; null clears it",
+            "maxLength": 30,
+            "minLength": 1,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "by": {
+            "description": "Building elevation of home-frame y = 0",
+            "maximum": 500,
+            "minimum": -500,
+            "type": "number"
+          },
+          "deedGrossArea": {
+            "description": "User-typed title-deed gross area, m², display only; null clears it",
+            "maximum": 1000000,
+            "minimum": 0,
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "homeId": {
+            "description": "One of the user’s live homes that is in no building",
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/UnitKind"
+              }
+            ]
+          },
+          "mappings": {
+            "description": "Replace-all: the unit’s level mapping after the write (monotone in sortOrder); [] clears it",
+            "items": {
+              "$ref": "#/components/schemas/UnitLevelMappingDto"
+            },
+            "maxItems": 20,
+            "type": "array"
+          },
+          "placement": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UnitPlacementDto"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The whole triple, or null for \"not placed\"; absent leaves it unchanged"
+          },
+          "unitNo": {
+            "description": "Daire / kapı no, unique per building; null clears it",
+            "maxLength": 20,
+            "minLength": 1,
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "homeId"
         ],
         "type": "object"
       },
@@ -7069,6 +7504,69 @@
         ],
         "type": "object"
       },
+      "FootprintUnitResponse": {
+        "properties": {
+          "by": {
+            "type": "number"
+          },
+          "fallback": {
+            "description": "A clipping step threw: the un-closed outline (or the raw rooms) is shown",
+            "type": "boolean"
+          },
+          "homeId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "outline": {
+            "description": "Multi-polygon in the unit’s HOME frame: polygons of rings (outer first, holes after); the client applies the placement",
+            "items": {
+              "items": {
+                "items": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "maxItems": 2,
+                  "minItems": 2,
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              "type": "array"
+            },
+            "type": "array"
+          },
+          "placement": {
+            "$ref": "#/components/schemas/UnitPlacementResponse"
+          }
+        },
+        "required": [
+          "homeId",
+          "placement",
+          "by",
+          "fallback",
+          "outline"
+        ],
+        "type": "object"
+      },
+      "FootprintsResponse": {
+        "properties": {
+          "levelId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "units": {
+            "items": {
+              "$ref": "#/components/schemas/FootprintUnitResponse"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "levelId",
+          "units"
+        ],
+        "type": "object"
+      },
       "ForgotPasswordDto": {
         "properties": {
           "email": {
@@ -7307,6 +7805,20 @@
             "description": "Home name, or the primary room’s name when none was set",
             "type": "string"
           },
+          "northAngle": {
+            "description": "P3-8a/8c: the plan’s north direction, radians; null = not set",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "outerWallThickness": {
+            "description": "P3-8c: the user’s estimate of the outer wall thickness, metres (0.05..1.0); null = not entered",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
           "spaces": {
             "description": "Live spaces, lowest level first",
             "items": {
@@ -7324,6 +7836,8 @@
           "id",
           "name",
           "customName",
+          "outerWallThickness",
+          "northAngle",
           "levels",
           "spaces",
           "connections",
@@ -13309,6 +13823,24 @@
         ],
         "type": "object"
       },
+      "ReorderBuildingLevelsDto": {
+        "properties": {
+          "levelIds": {
+            "description": "A permutation of the building’s level ids, lowest first",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 40,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "levelIds"
+        ],
+        "type": "object"
+      },
       "ReorderDto": {
         "properties": {
           "ids": {
@@ -14039,6 +14571,231 @@
           "x",
           "z",
           "rotationY"
+        ],
+        "type": "object"
+      },
+      "ScheduleAreaPairResponse": {
+        "properties": {
+          "netArea": {
+            "type": "number"
+          },
+          "openArea": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "netArea",
+          "openArea"
+        ],
+        "type": "object"
+      },
+      "ScheduleLevelTotalResponse": {
+        "properties": {
+          "levelId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "netArea": {
+            "type": "number"
+          },
+          "openArea": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "levelId",
+          "name",
+          "netArea",
+          "openArea"
+        ],
+        "type": "object"
+      },
+      "ScheduleResponse": {
+        "properties": {
+          "areaBasis": {
+            "description": "Per-room scan net area; without the stair-void and nested-room adjustments of the home area table",
+            "enum": [
+              "SCAN_NET_PER_ROOM"
+            ],
+            "type": "string"
+          },
+          "areaBasisNote": {
+            "type": "string"
+          },
+          "areaLabel": {
+            "description": "\"taramadan net alan\"",
+            "type": "string"
+          },
+          "notice": {
+            "type": "string"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/ScheduleRowResponse"
+            },
+            "type": "array"
+          },
+          "toleranceNote": {
+            "type": "string"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/ScheduleTotalsResponse"
+          }
+        },
+        "required": [
+          "areaBasis",
+          "areaBasisNote",
+          "areaLabel",
+          "rows",
+          "totals",
+          "toleranceNote",
+          "notice"
+        ],
+        "type": "object"
+      },
+      "ScheduleRowResponse": {
+        "properties": {
+          "bbNo": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "blockName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "deedGrossArea": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "homeId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/UnitKind"
+              }
+            ]
+          },
+          "kindLabel": {
+            "type": "string"
+          },
+          "levelIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "levelNames": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          },
+          "netArea": {
+            "description": "m², taramadan net alan of the placed indoor and circulation rooms",
+            "type": "number"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "openArea": {
+            "description": "m², OUTDOOR spaces",
+            "type": "number"
+          },
+          "removed": {
+            "type": "boolean"
+          },
+          "roomCount": {
+            "type": "number"
+          },
+          "unitNo": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "unplacedRooms": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "homeId",
+          "blockName",
+          "unitNo",
+          "bbNo",
+          "name",
+          "kind",
+          "kindLabel",
+          "levelIds",
+          "levelNames",
+          "netArea",
+          "openArea",
+          "deedGrossArea",
+          "roomCount",
+          "unplacedRooms",
+          "removed",
+          "notes"
+        ],
+        "type": "object"
+      },
+      "ScheduleTotalsResponse": {
+        "properties": {
+          "netArea": {
+            "type": "number"
+          },
+          "note": {
+            "description": "\"Ortak alanlar dahil değildir.\"",
+            "type": "string"
+          },
+          "openArea": {
+            "type": "number"
+          },
+          "perLevel": {
+            "items": {
+              "$ref": "#/components/schemas/ScheduleLevelTotalResponse"
+            },
+            "type": "array"
+          },
+          "removedCount": {
+            "type": "number"
+          },
+          "unitCount": {
+            "type": "number"
+          },
+          "unmapped": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ScheduleAreaPairResponse"
+              }
+            ],
+            "description": "Rooms on a home level with no building level"
+          }
+        },
+        "required": [
+          "unitCount",
+          "removedCount",
+          "netArea",
+          "openArea",
+          "perLevel",
+          "unmapped",
+          "note"
         ],
         "type": "object"
       },
@@ -14805,6 +15562,236 @@
         ],
         "type": "object"
       },
+      "UnitKind": {
+        "enum": [
+          "FLAT",
+          "SHOP",
+          "OFFICE",
+          "STORAGE",
+          "PARKING",
+          "COMMON",
+          "TECHNICAL",
+          "OTHER"
+        ],
+        "type": "string"
+      },
+      "UnitLevelMappingDto": {
+        "properties": {
+          "buildingLevelId": {
+            "description": "A level of this building",
+            "format": "uuid",
+            "type": "string"
+          },
+          "homeLevelId": {
+            "description": "A level of the unit’s home",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "homeLevelId",
+          "buildingLevelId"
+        ],
+        "type": "object"
+      },
+      "UnitMappingResponse": {
+        "properties": {
+          "buildingLevelId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "homeLevelId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "homeLevelId",
+          "buildingLevelId"
+        ],
+        "type": "object"
+      },
+      "UnitPlacementDto": {
+        "properties": {
+          "bRotationY": {
+            "description": "Radians about +Y",
+            "maximum": 1000,
+            "minimum": -1000,
+            "type": "number"
+          },
+          "bx": {
+            "description": "Metres, home frame origin in the building frame",
+            "maximum": 10000,
+            "minimum": -10000,
+            "type": "number"
+          },
+          "bz": {
+            "maximum": 10000,
+            "minimum": -10000,
+            "type": "number"
+          }
+        },
+        "required": [
+          "bx",
+          "bz",
+          "bRotationY"
+        ],
+        "type": "object"
+      },
+      "UnitPlacementResponse": {
+        "properties": {
+          "bRotationY": {
+            "type": "number"
+          },
+          "bx": {
+            "type": "number"
+          },
+          "bz": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "bx",
+          "bz",
+          "bRotationY"
+        ],
+        "type": "object"
+      },
+      "UpdateBuildingDto": {
+        "properties": {
+          "baseUpdatedAt": {
+            "description": "Building updatedAt the client loaded; required; mismatch → 409 BUILDING_CHANGED",
+            "format": "date-time",
+            "type": "string"
+          },
+          "blockName": {
+            "description": "null clears it; absent leaves it unchanged",
+            "maxLength": 40,
+            "minLength": 1,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/BuildingKind"
+              }
+            ]
+          },
+          "name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "type": "string"
+          },
+          "northAngle": {
+            "description": "Radians; null clears it; absent leaves it unchanged",
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "baseUpdatedAt"
+        ],
+        "type": "object"
+      },
+      "UpdateBuildingLevelDto": {
+        "properties": {
+          "elevation": {
+            "maximum": 500,
+            "minimum": -500,
+            "type": "number"
+          },
+          "kind": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/BuildingLevelKind"
+              }
+            ]
+          },
+          "name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "UpdateBuildingUnitDto": {
+        "properties": {
+          "baseUpdatedAt": {
+            "description": "The unit’s updatedAt the client loaded; required; mismatch → 409 UNIT_CHANGED",
+            "format": "date-time",
+            "type": "string"
+          },
+          "bbNo": {
+            "description": "Bağımsız bölüm no; null clears it",
+            "maxLength": 30,
+            "minLength": 1,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "by": {
+            "description": "Building elevation of home-frame y = 0",
+            "maximum": 500,
+            "minimum": -500,
+            "type": "number"
+          },
+          "deedGrossArea": {
+            "description": "User-typed title-deed gross area, m², display only; null clears it",
+            "maximum": 1000000,
+            "minimum": 0,
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "kind": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/UnitKind"
+              }
+            ]
+          },
+          "mappings": {
+            "description": "Replace-all: the unit’s level mapping after the write (monotone in sortOrder); [] clears it",
+            "items": {
+              "$ref": "#/components/schemas/UnitLevelMappingDto"
+            },
+            "maxItems": 20,
+            "type": "array"
+          },
+          "placement": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UnitPlacementDto"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The whole triple, or null for \"not placed\"; absent leaves it unchanged"
+          },
+          "unitNo": {
+            "description": "Daire / kapı no, unique per building; null clears it",
+            "maxLength": 20,
+            "minLength": 1,
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "baseUpdatedAt"
+        ],
+        "type": "object"
+      },
       "UpdateCategoryDto": {
         "properties": {
           "name": {
@@ -15037,18 +16024,31 @@
             "type": "string"
           },
           "name": {
-            "description": "null shows the primary room’s name",
+            "description": "null shows the primary room’s name; absent leaves the name unchanged",
             "maxLength": 80,
             "minLength": 1,
             "type": [
               "string",
               "null"
             ]
+          },
+          "northAngle": {
+            "description": "P3-8a/8c: the plan’s north direction, radians; null clears it; absent leaves it unchanged",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "outerWallThickness": {
+            "description": "P3-8c: the user’s estimate of the outer wall thickness, metres; null clears it; absent leaves it unchanged",
+            "maximum": 1,
+            "minimum": 0.05,
+            "type": [
+              "number",
+              "null"
+            ]
           }
         },
-        "required": [
-          "name"
-        ],
         "type": "object"
       },
       "UpdateLevelDto": {
@@ -23742,6 +24742,707 @@
         ]
       }
     },
+    "/api/v1/buildings": {
+      "get": {
+        "operationId": "BuildingsController_list_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/BuildingSummaryResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "My buildings with level and unit counts",
+        "tags": [
+          "buildings"
+        ]
+      },
+      "post": {
+        "description": "The free plan has no building quota (403 QUOTA_EXCEEDED, action building.create); premium plans allow 3. Answers the detail shape of GET /buildings/:id.",
+        "operationId": "BuildingsController_create_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateBuildingDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BuildingDetailResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "QUOTA_EXCEEDED (action building.create)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create a building (and optional levels, sorted by elevation); quota check under the user lock",
+        "tags": [
+          "buildings"
+        ]
+      }
+    },
+    "/api/v1/buildings/{id}": {
+      "delete": {
+        "operationId": "BuildingsController_remove_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Delete the building for good (hard); its units and level mappings go, the homes stay",
+        "tags": [
+          "buildings"
+        ]
+      },
+      "get": {
+        "description": "Units carry home id, name, kind, numbers, placement, level mapping and `removed`. The schedule is computed server-side from rooms’ floor polygons and interior structures through slim queries (never room documents); `schedule.areaBasis` says how the areas are counted.",
+        "operationId": "BuildingsController_get_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BuildingDetailResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Building, levels, units and the unit schedule",
+        "tags": [
+          "buildings"
+        ]
+      },
+      "patch": {
+        "operationId": "BuildingsController_update_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateBuildingDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BuildingResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "BUILDING_CHANGED"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Rename, set block, kind or north angle; stale baseUpdatedAt → 409 BUILDING_CHANGED; an empty change is 400",
+        "tags": [
+          "buildings"
+        ]
+      }
+    },
+    "/api/v1/buildings/{id}/footprints": {
+      "get": {
+        "description": "Closed (gaps up to 0.5 m) and simplified (at most 64 vertices per ring) outlines of the unit’s placed indoor rooms on the home levels mapped to this building level, read from `rooms.floor_polygon` only. The ETag covers the level, each unit’s home and unit row versions and its mapping; `If-None-Match` answers 304.",
+        "operationId": "BuildingsController_footprints_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "A level of this building",
+            "in": "query",
+            "name": "levelId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FootprintsResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "304": {
+            "description": "Not modified (If-None-Match matches the ETag)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Footprints of every placed unit on one building level (home frame), with an ETag",
+        "tags": [
+          "buildings"
+        ]
+      }
+    },
+    "/api/v1/buildings/{id}/levels": {
+      "post": {
+        "operationId": "BuildingsController_addLevel_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BuildingLevelInputDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BuildingLevelResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Add a level (placed in the order by elevation; at most 40, 422 BUILDING_LIMIT)",
+        "tags": [
+          "buildings"
+        ]
+      }
+    },
+    "/api/v1/buildings/{id}/levels/order": {
+      "put": {
+        "operationId": "BuildingsController_reorderLevels_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReorderBuildingLevelsDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/BuildingLevelResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "LEVEL_ORDER_BREAKS_MAPPING (details.homeIds)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "LEVEL_ORDER_INVALID (not a permutation)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Rewrite the whole level order: levelIds is a permutation of the building’s levels, lowest first",
+        "tags": [
+          "buildings"
+        ]
+      }
+    },
+    "/api/v1/buildings/{id}/levels/{levelId}": {
+      "delete": {
+        "operationId": "BuildingsController_removeLevel_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "levelId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "LEVEL_HAS_UNITS"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Delete a level; 409 LEVEL_HAS_UNITS (details.units) while units are mapped to it",
+        "tags": [
+          "buildings"
+        ]
+      },
+      "patch": {
+        "operationId": "BuildingsController_updateLevel_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "levelId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateBuildingLevelDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BuildingLevelResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Rename, set kind or elevation of a level (the order changes only through PUT levels/order)",
+        "tags": [
+          "buildings"
+        ]
+      }
+    },
+    "/api/v1/buildings/{id}/schedule.csv": {
+      "get": {
+        "operationId": "BuildingsController_schedule_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "CSV"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The unit schedule as CSV (UTF-8 with BOM, `;` separated, decimal comma); owner only",
+        "tags": [
+          "buildings"
+        ]
+      }
+    },
+    "/api/v1/buildings/{id}/units": {
+      "post": {
+        "description": "422 UNIT_HOME_INVALID when the home is not one of the caller’s live homes, 422 BUILDING_LIMIT at 50 units, 422 MAPPING_INVALID for a bad level mapping; 409 HOME_IN_OTHER_BUILDING, UNIT_EXISTS, UNIT_NO_TAKEN, MAPPING_CONFLICT.",
+        "operationId": "BuildingsController_addUnit_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateBuildingUnitDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BuildingUnitResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Add one of my homes as a unit (at most 50 per building)",
+        "tags": [
+          "buildings"
+        ]
+      }
+    },
+    "/api/v1/buildings/{id}/units/{homeId}": {
+      "delete": {
+        "operationId": "BuildingsController_removeUnit_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "homeId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Remove the home from the building (the home stays)",
+        "tags": [
+          "buildings"
+        ]
+      },
+      "patch": {
+        "description": "Stale baseUpdatedAt (the unit’s) → 409 UNIT_CHANGED; an empty change is 400. The unit row’s updatedAt is bumped on every write, mappings included.",
+        "operationId": "BuildingsController_updateUnit_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "homeId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateBuildingUnitDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BuildingUnitResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "UNIT_CHANGED, UNIT_NO_TAKEN, MAPPING_CONFLICT"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "MAPPING_INVALID"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Edit a unit in one write: kind, numbers, deed area, placement (the whole triple or null), by, replace-all level mappings",
+        "tags": [
+          "buildings"
+        ]
+      }
+    },
     "/api/v1/capture/detector-model": {
       "get": {
         "operationId": "DetectorModelController_detectorModel_v1",
@@ -25873,7 +27574,7 @@
         ]
       },
       "patch": {
-        "operationId": "HomesController_rename_v1",
+        "operationId": "HomesController_update_v1",
         "parameters": [
           {
             "in": "path",
@@ -25911,7 +27612,7 @@
             "bearer": []
           }
         ],
-        "summary": "Rename (null follows the primary room); stale baseUpdatedAt → 409 HOME_CHANGED",
+        "summary": "Rename (null follows the primary room) and/or set the plan-export fields outerWallThickness (0.05..1.0 m) and northAngle (radians); an empty body is 400; stale baseUpdatedAt → 409 HOME_CHANGED",
         "tags": [
           "homes"
         ]

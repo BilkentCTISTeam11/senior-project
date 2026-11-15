@@ -1,4 +1,4 @@
-import { ConflictException, GoneException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, GoneException, NotFoundException } from '@nestjs/common';
 import { Logger } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 import { QuotaExceededException, type EntitlementsService } from '../../entitlements/entitlements.service';
@@ -315,6 +315,16 @@ describe('HomeCaptureService.captureLayout (§5.3)', () => {
     const error = await service.captureLayout('user', 'home', body()).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(NotFoundException);
     expect((error as NotFoundException).getResponse()).toMatchObject({ code: 'CAPTURE_SPACE_NOT_FOUND', details: { captureKey: KEY2 } });
+    expect(tx.homeSpace.update).not.toHaveBeenCalled();
+  });
+
+  it('P3-5a review: a connection whose two spaces are both absent from spaces is 400 before any read or write; one named side is fine', async () => {
+    const { service, tx, homes } = setup();
+    const stray = body({ spaces: [body().spaces[0]!], connections: [{ kind: 'STAIR', a: { captureKey: KEY2 }, b: { captureKey: 'k3' } }] });
+    const error = await service.captureLayout('user', 'home', stray).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(BadRequestException);
+    expect((error as BadRequestException).getResponse()).toMatchObject({ code: 'CONNECTION_SPACE_NOT_NAMED', details: { ref: 'connections[0]' } });
+    expect(homes.lock).not.toHaveBeenCalled();
     expect(tx.homeSpace.update).not.toHaveBeenCalled();
   });
 

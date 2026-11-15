@@ -52,6 +52,11 @@ jest.mock('../rooms/rooms.api', () => ({
   refreshRooms: jest.fn().mockResolvedValue(undefined),
 }));
 jest.mock('../rooms/FloorPlanCanvas', () => ({ FloorPlanCanvas: jest.fn(() => null) }));
+// P3-5a: the capture screen reads the home it resumes (`useHome`); these tests never resume one and most render without a query client.
+jest.mock('../capture/homeCapture.api', () => ({
+  ...jest.requireActual('../capture/homeCapture.api'),
+  useHome: jest.fn(() => ({ data: undefined, isError: false, refetch: jest.fn() })),
+}));
 // P3-2f7c: the editor's sheet has a GestureHandlerRootView and an animated view inside its Modal.
 jest.mock('react-native-gesture-handler', () => jest.requireActual('../test-utils/gestureMocks').gestureHandlerMock());
 jest.mock('react-native-reanimated', () => jest.requireActual('../test-utils/gestureMocks').reanimatedMock());

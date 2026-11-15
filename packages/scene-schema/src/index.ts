@@ -1215,6 +1215,7 @@ export * from './taxonomy/catalog';
 export * from './retypeCapturedObject';
 
 export * from './home';
+export * from './stairEvidence';
 export * from './capabilities';
 export * from './designZones';
 export * from './paramSpec';

@@ -190,7 +190,7 @@ describe('homePlan', () => {
 
   it('returns empty lists and null bounds for an empty or unknown level', () => {
     for (const id of ['L0', 'nope']) {
-      expect(homePlan(home([]), id)).toEqual({ rooms: [], walls: [], doors: [], links: [], stairs: [], bounds: null, stripBounds: null, extent: null });
+      expect(homePlan(home([]), id)).toEqual({ rooms: [], walls: [], columns: [], doors: [], links: [], stairs: [], bounds: null, stripBounds: null, extent: null });
     }
     const other = homePlan(home([space('a')]), 'L9');
     expect(other.rooms).toEqual([]);

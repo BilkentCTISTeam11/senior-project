@@ -7,7 +7,7 @@ import { RoomsService, type RoomView } from '../../rooms/rooms.service';
 import { connectionShapeError, HOME_LIMITS, openingIdsOf, orderStairSpaces } from '../homes.rules';
 import { HomesService, homeSpaceView, limit, LIVE_SPACE, roomGeometries, type HomeDetailView } from '../homes.service';
 import type { CaptureHomeRoomDto, CaptureLayoutDto } from './dto/home-capture.dto';
-import { capturePlacement, diffConnections, LEVEL_MATCH_TOLERANCE, matchLevel, rankByElevation, stairSeedUpdate, unorderedPair, type LevelLike } from './home-capture.rules';
+import { capturePlacement, connectionsInScope, diffConnections, LEVEL_MATCH_TOLERANCE, matchLevel, rankByElevation, stairSeedUpdate, unorderedPair, type LevelLike } from './home-capture.rules';
 
 type Tx = Prisma.TransactionClient;
 
@@ -169,6 +169,12 @@ export class HomeCaptureService {
     const spaceKeys = dto.spaces.map((s) => s.captureKey);
     if (new Set(spaceKeys).size !== spaceKeys.length)
       throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'A captureKey is listed twice in spaces.' });
+    // P3-5a review: a connection is only diffed (and an opening-in-use guard only applies) for a space the body names; one that
+    // names none of its two spaces would be inserted again by every PUT, so it is refused.
+    const named = new Set(spaceKeys);
+    const stray = dto.connections.findIndex((c) => !named.has(c.a.captureKey) && !named.has(c.b.captureKey));
+    if (stray >= 0)
+      throw new BadRequestException({ code: 'CONNECTION_SPACE_NOT_NAMED', message: 'A connection must have at least one of its spaces named in spaces.', details: { ref: `connections[${stray}]` } });
     return this.prisma.$transaction(async (tx) => {
       await this.lockHome(tx, userId, homeId);
       const skipped: CaptureSkippedView[] = [];
@@ -240,10 +246,16 @@ export class HomeCaptureService {
         skipped.push({ kind: 'connection', ref: `connections[${d.index}]`, code: 'USER_EDITED' });
         return false;
       });
-      const existing = await tx.homeConnection.findMany({
-        where: { homeId, source: ConnectionSource.CAPTURE },
-        select: { id: true, kind: true, spaceAId: true, spaceBId: true, openingAId: true, openingBId: true },
-      });
+      // P3-5a G1: only CAPTURE links of spaces this body names are diffed, so a later session (which names its own rooms
+      // only) cannot delete the door links of an earlier one. A single session names all its rooms: unchanged for it.
+      const namedIds = new Set(dto.spaces.map((s) => byKey.get(s.captureKey)!.id));
+      const existing = connectionsInScope(
+        await tx.homeConnection.findMany({
+          where: { homeId, source: ConnectionSource.CAPTURE },
+          select: { id: true, kind: true, spaceAId: true, spaceBId: true, openingAId: true, openingBId: true },
+        }),
+        namedIds,
+      );
       const diff = diffConnections(existing, desired);
       if (diff.remove.length > 0) await tx.homeConnection.deleteMany({ where: { id: { in: diff.remove } } });
       if (diff.insert.length > 0) {

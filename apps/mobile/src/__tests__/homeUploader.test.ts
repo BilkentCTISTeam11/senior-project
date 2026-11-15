@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ApiError } from '@keyif/api-client';
 import { openingsOverlap } from '@keyif/scene-engine';
 import { useSession } from '../auth/session';
@@ -6,7 +7,10 @@ import { queryClient } from '../api/queryClient';
 import * as native from '../capture/homeCapture';
 import type { HomeCaptureLayoutFile, HomeCaptureRoomFile, HomeCaptureSessionEntry } from '../capture/homeCapture';
 import { fetchHome, postCaptureHomeRoom, putCaptureLayout } from '../capture/homeCapture.api';
+import { rotateY } from '@keyif/scene-schema';
 import {
+  buildLayoutBody,
+  doorOpenings,
   droppedItemsOf,
   roomTerminal,
   updateHomeLedger,
@@ -16,10 +20,12 @@ import {
   reconcileLedger,
   resetHomeUploaderForTests,
   resumeHomeUploads,
+  saveResumedAsNewHome,
   scheduleHomeUpload,
   useHomeCaptureStore,
   type HomeCaptureLedger,
 } from '../capture/homeUploader';
+import { readResumeIntent, rememberResumeIntent } from '../capture/resumeIntents';
 import { captureTransform, sampleScanV2 } from '../capture/sample';
 import i18n from '../i18n';
 import { on, partitionScan, scan, wallFrom } from '../test-utils/interiorWallScan';
@@ -87,7 +93,8 @@ function created(homeId = 'home-1') {
 const consent = { type: 'CAPTURE', grantedAt: '2026-10-01T00:00:00Z', withdrawnAt: null as string | null, textVersion: 4 };
 const network = () => new ApiError(0, 'NETWORK_ERROR', 'offline');
 
-beforeEach(() => {
+beforeEach(async () => {
+  await AsyncStorage.clear();
   resetHomeUploaderForTests();
   disk = {};
   calls = [];
@@ -795,5 +802,326 @@ describe('P3-2g §6.4: interior walls refused by the API', () => {
       { type: 'DOOR', width: 0.9, reason: 'INTERIOR_WALL', hostIssue: 'JUNCTION' },
       { type: 'DOOR', width: 0.9, reason: 'INTERIOR_WALL' },
     ]);
+  });
+});
+
+describe('P3-5a: a session that adds rooms to an existing home', () => {
+  const start = () => useHomeCaptureStore.setState({ resume: { [SESSION]: { homeId: 'home-1' } } });
+
+  it('posts every room with the chosen homeId (no homeName), unplaced, and keeps the id in the ledger', async () => {
+    start();
+    seed([room(0), room(1)]);
+    jest.mocked(fetchHome).mockResolvedValue({ ...homeDetail(), levels: [{ id: 'level-0', name: 'Zemin kat', elevation: 0, sortOrder: 0 }, { id: 'level-1', name: '1. kat', elevation: 2.8, sortOrder: 1 }] } as never);
+    await scheduleHomeUpload(OWNER, SESSION);
+    const bodies = jest.mocked(postCaptureHomeRoom).mock.calls.map(([body]) => body);
+    expect(bodies).toHaveLength(2);
+    for (const body of bodies) {
+      expect(body).toMatchObject({ homeId: 'home-1', placed: false });
+      expect(body).not.toHaveProperty('homeName');
+      expect(body).not.toHaveProperty('x');
+    }
+    expect(ledger()).toMatchObject({ homeId: 'home-1', resume: { homeId: 'home-1', levels: [0, 2.8] }, rooms: { 0: { state: 'saved' }, 1: { state: 'saved' } } });
+  });
+
+  it('writes the resume intent to the ledger before the first POST and the first POST after an app restart still joins the home', async () => {
+    jest.useFakeTimers();
+    start();
+    seed([room(0)]);
+    let onDiskAtPost: unknown;
+    jest.mocked(postCaptureHomeRoom).mockImplementationOnce(async () => { onDiskAtPost = clone(ledger()); throw network(); });
+    await scheduleHomeUpload(OWNER, SESSION);
+    // The intent was already on disk when the first POST went out.
+    expect(onDiskAtPost).toMatchObject({ homeId: 'home-1', resume: { homeId: 'home-1' } });
+    // The store entry is taken over by the ledger.
+    expect(useHomeCaptureStore.getState().resume).toEqual({});
+    expect(ledger()).toMatchObject({ homeId: 'home-1', resume: { homeId: 'home-1' }, rooms: { 0: { state: 'pending' } } });
+    // The app dies here: nothing is left in memory, the pass runs again from the files alone.
+    resetHomeUploaderForTests();
+    jest.mocked(postCaptureHomeRoom).mockClear();
+    jest.useRealTimers();
+    await scheduleHomeUpload(OWNER, SESSION, { force: true });
+    expect(jest.mocked(postCaptureHomeRoom).mock.calls[0]![0]).toMatchObject({ homeId: 'home-1', placed: false });
+    expect(jest.mocked(postCaptureHomeRoom).mock.calls[0]![0]).not.toHaveProperty('homeName');
+  });
+
+  it('a non-resume session writes its ledger exactly as before (no resume key, no extra write before the first POST)', async () => {
+    seed([room(0)]);
+    await scheduleHomeUpload(OWNER, SESSION);
+    expect(calls.slice(0, 2)).toEqual(['ledger', `post:${KEYS[0]}`]);
+    expect(ledger()).not.toHaveProperty('resume');
+  });
+
+  it('without a group the rooms go to the home’s lowest level, not the session’s own datum elevation', async () => {
+    start();
+    const file = layout(1, [0]);
+    file.rooms[0]!.placement = { yaw: 0, x: 0, z: 0, floorY: 3 };
+    file.stories = [{ story: 0, floorY: 3 }];
+    seed([room(0)], { layout: file });
+    jest.mocked(fetchHome).mockResolvedValue({ ...homeDetail(), levels: [{ id: 'l-b', name: 'Bodrum kat', elevation: -2.8, sortOrder: 0 }, { id: 'level-0', name: 'Zemin kat', elevation: 0, sortOrder: 1 }] } as never);
+    await scheduleHomeUpload(OWNER, SESSION);
+    expect(jest.mocked(postCaptureHomeRoom).mock.calls[0]![0]).toMatchObject({ placed: false, levelElevation: -2.8 });
+    expect(jest.mocked(putCaptureLayout).mock.calls.at(-1)![1].spaces[0]).toEqual({ captureKey: KEYS[0], placed: false });
+  });
+
+  it('a failed home fetch leaves `levels` unset (not []) and a later pass fetches again', async () => {
+    jest.useFakeTimers();
+    start();
+    seed([room(0)]);
+    jest.mocked(fetchHome).mockRejectedValueOnce(network());
+    await scheduleHomeUpload(OWNER, SESSION);
+    expect(ledger().resume).toEqual({ homeId: 'home-1' });
+    expect(ledger().resume).not.toHaveProperty('levels');
+    jest.mocked(fetchHome).mockResolvedValue({ ...homeDetail(), levels: [{ id: 'level-0', name: 'Zemin kat', elevation: 0, sortOrder: 0 }, { id: 'level-1', name: '1. kat', elevation: 2.8, sortOrder: 1 }] } as never);
+    await scheduleHomeUpload(OWNER, SESSION, { force: true });
+    expect(ledger().resume).toMatchObject({ levels: [0, 2.8] });
+  });
+
+  it('the layout names only this session’s rooms, unplaced and without connections', async () => {
+    start();
+    seed([room(0), room(1)]);
+    await scheduleHomeUpload(OWNER, SESSION);
+    const body = jest.mocked(putCaptureLayout).mock.calls.at(-1)![1];
+    expect(body.spaces).toEqual([{ captureKey: KEYS[0], placed: false }, { captureKey: KEYS[1], placed: false }]);
+    expect(body.connections).toEqual([]);
+    expect(body.levels).toEqual([]);
+  });
+
+  it('a session without resume is unchanged: placed rooms, own frame', async () => {
+    seed([room(0)]);
+    await scheduleHomeUpload(OWNER, SESSION);
+    expect(jest.mocked(postCaptureHomeRoom).mock.calls[0]![0]).toMatchObject({ placed: true, homeName: 'Evim' });
+    expect(ledger()).not.toHaveProperty('resume');
+  });
+
+  it('a gone home is not replaced by a new one: the room fails with HOME_NOT_FOUND and nothing is created', async () => {
+    start();
+    seed([room(0)]);
+    jest.mocked(postCaptureHomeRoom).mockRejectedValue(new ApiError(404, 'HOME_NOT_FOUND', 'gone'));
+    await scheduleHomeUpload(OWNER, SESSION);
+    expect(jest.mocked(postCaptureHomeRoom)).toHaveBeenCalledTimes(1);
+    expect(ledger()).toMatchObject({ homeId: 'home-1', rooms: { 0: { state: 'failed', error: 'HOME_NOT_FOUND' } } });
+  });
+
+  it('P3-2g-d: a door kept on an interior wall is matched with an outer door of the next room; its opening id is posted', () => {
+    const frame = { rotation: 0, minX: 0, minZ: 0, floorY: 0 };
+    const ledgerRoom = (key: string, id: string) => ({ captureKey: key, state: 'saved', roomId: `room-${id}`, spaceId: id, chip: 'living', frame });
+    const base: HomeCaptureLedger = {
+      version: 1, sessionId: SESSION, homeId: 'home-1', homeName: 'Evim', layout: { sentRevision: null, anchor: 0 },
+      rooms: { 0: ledgerRoom(KEYS[0]!, 's0'), 1: ledgerRoom(KEYS[1]!, 's1') },
+    } as never;
+    const file = layout(2, [0, 1]);
+    file.rooms[0]!.placement = { yaw: 0, x: 0, z: 0, floorY: 0 };
+    file.rooms[1]!.placement = { yaw: 0, x: 2, z: 0, floorY: 0 };
+    // Room 0 (4 x 3) has a partition at x = 2 (start (2,0), running +z); its door spans z 1.05..1.95. Room 1's west wall is at x = 2.
+    const host = { id: 'h1', kind: 'WALL', shape: 'RECT', x: 2, z: 1.5, width: 3, depth: 0.1, rotationY: -Math.PI / 2 };
+    const hostDoor = { id: 'hd', structureId: 'h1', type: 'DOOR', width: 0.9, height: 2.1, sillHeight: 0, offset: 1.05, swing: 'NONE' };
+    const outerDoor = { id: 'od', type: 'DOOR', wallIndex: 3, offset: 1.05, width: 0.9, height: 2.1, sillHeight: 0, swing: 'NONE' };
+    const detail = homeDetail(['s0', 's1']);
+    detail.spaces[0]!.room = { ...detail.spaces[0]!.room, structures: [host] as never, structureOpenings: [hostDoor] as never };
+    detail.spaces[1]!.room = { ...detail.spaces[1]!.room, openings: [outerDoor] as never };
+    expect(buildLayoutBody(base, file, detail as never).connections).toEqual([
+      { kind: 'DOOR', a: { captureKey: KEYS[0], openingId: 'hd' }, b: { captureKey: KEYS[1], openingId: 'od' } },
+    ]);
+    // An API without 2g-a omits the fields: the outer doors alone, no throw.
+    const old = { ...detail, spaces: detail.spaces.map((space) => ({ ...space, room: { ...space.room, structures: undefined, structureOpenings: undefined } })) };
+    expect(buildLayoutBody(base, file, old as never).connections).toEqual([]);
+    // A host that is not a WALL, or an unknown host id, gives no door.
+    expect(doorOpenings([], [hostDoor], [{ ...host, kind: 'COLUMN' }])).toEqual([]);
+    expect(doorOpenings([], [{ ...hostDoor, structureId: 'zz' }], [host])).toEqual([]);
+  });
+
+  it('buildLayoutBody composes the group (5b writes it): rotation, shift, level height, names from the home’s levels', () => {
+    const frame = { rotation: 0, minX: 0, minZ: 0, floorY: 0 };
+    const base: HomeCaptureLedger = {
+      version: 1, sessionId: SESSION, homeId: 'home-1', homeName: 'Evim', layout: { sentRevision: null, anchor: 0 },
+      rooms: { 0: { captureKey: KEYS[0], state: 'saved', roomId: 'room-1', spaceId: 'space-1', chip: 'living', frame } },
+    } as never;
+    const file = layout(1, [0]);
+    file.rooms[0]!.placement = { yaw: 0, x: 5, z: 0, floorY: 0 };
+    const plain = buildLayoutBody(base, file, homeDetail(['space-1']) as never);
+    expect(plain.spaces[0]).toMatchObject({ placed: true, x: 5, z: 0, levelElevation: 0 });
+    const group = { dx: 10, dz: 2, yaw: Math.PI / 2, dy: 2.8 };
+    const grouped = buildLayoutBody({ ...base, resume: { homeId: 'home-1', levels: [0], group } }, file, homeDetail(['space-1']) as never);
+    const [rx, rz] = rotateY([5, 0], group.yaw);
+    expect(grouped.spaces[0]).toMatchObject({ placed: true, levelElevation: 2.8, rotationY: group.yaw });
+    expect((grouped.spaces[0] as { x: number }).x).toBeCloseTo(rx + 10, 3);
+    expect((grouped.spaces[0] as { z: number }).z).toBeCloseTo(rz + 2, 3);
+    // The session's datum level is the home's first floor: named from the home's levels, not "Zemin kat".
+    expect(grouped.levels).toEqual([{ elevation: 2.8, name: i18n.t('capture.home.levels.above', { n: 1 }) }]);
+  });
+});
+
+describe('P3-5a fixes: base level, kill before the first pass, a deleted home', () => {
+  const levelsOf = (...elevations: number[]) => elevations.map((elevation, i) => ({ id: `level-${i}`, name: `L${i}`, elevation, sortOrder: i }));
+  const start = (baseElevation?: number) => useHomeCaptureStore.setState({ resume: { [SESSION]: { homeId: 'home-1', ...(baseElevation !== undefined ? { baseElevation } : {}) } } });
+  const homeWith = (...elevations: number[]) => jest.mocked(fetchHome).mockResolvedValue({ ...homeDetail(), levels: levelsOf(...elevations) } as never);
+  const postedBodies = () => jest.mocked(postCaptureHomeRoom).mock.calls.map(([body]) => body);
+
+  describe('defect 1: the level the scan starts on', () => {
+    it('a scan started on the first floor (2.8) of a home [0, 2.8] is posted at 2.8, unplaced', async () => {
+      start(2.8);
+      seed([room(0), room(1)]);
+      homeWith(0, 2.8);
+      await scheduleHomeUpload(OWNER, SESSION);
+      for (const body of postedBodies()) expect(body).toMatchObject({ homeId: 'home-1', placed: false, levelElevation: 2.8, levelName: i18n.t('capture.home.levels.above', { n: 1 }) });
+      expect(ledger().resume).toMatchObject({ homeId: 'home-1', baseElevation: 2.8 });
+    });
+    it('a session that climbs a stair (0 and +2.9 in its own datum) started on 2.8 puts its second storey at about 5.7', async () => {
+      start(2.8);
+      const file = layout(2, [0, 1]);
+      file.rooms[1]!.placement = { yaw: 0, x: 5, z: 0, floorY: 2.9 };
+      file.rooms[1]!.story = 1;
+      file.stories = [{ story: 0, floorY: 0 }, { story: 1, floorY: 2.9 }];
+      seed([room(0), room(1)], { layout: file });
+      homeWith(0, 2.8);
+      await scheduleHomeUpload(OWNER, SESSION);
+      const [first, second] = postedBodies();
+      expect(first!.levelElevation).toBeCloseTo(2.8, 5);
+      expect(second!.levelElevation).toBeCloseTo(5.7, 5);
+      expect(second).toMatchObject({ placed: false, levelName: i18n.t('capture.home.levels.above', { n: 2 }) });
+    });
+    it('"Yeni üst kat" on a home [0] posts at 3.0 as "1. kat"; "Yeni alt kat" at -3.0 as the basement', async () => {
+      start(3);
+      seed([room(0)]);
+      homeWith(0);
+      await scheduleHomeUpload(OWNER, SESSION);
+      expect(postedBodies()[0]).toMatchObject({ levelElevation: 3, levelName: i18n.t('capture.home.levels.above', { n: 1 }) });
+      resetHomeUploaderForTests();
+      jest.mocked(postCaptureHomeRoom).mockClear();
+      disk = {};
+      start(-3);
+      seed([room(0)]);
+      await scheduleHomeUpload(OWNER, SESSION);
+      expect(postedBodies()[0]).toMatchObject({ levelElevation: -3, levelName: i18n.t('capture.home.levels.basement') });
+    });
+    it('an old ledger without baseElevation keeps the lowest level of the home', async () => {
+      start();
+      seed([room(0)]);
+      homeWith(0, 2.8);
+      await scheduleHomeUpload(OWNER, SESSION);
+      expect(postedBodies()[0]).toMatchObject({ placed: false, levelElevation: 0 });
+      expect(ledger().resume).not.toHaveProperty('baseElevation');
+    });
+  });
+
+  describe('defect 4: the intent survives a kill before the first pass', () => {
+    it('with only the stored intent (memory store empty) the first POST carries homeId and the ledger gets resume', async () => {
+      await rememberResumeIntent(OWNER, SESSION, { homeId: 'home-1', baseElevation: 2.8 });
+      expect(useHomeCaptureStore.getState().resume).toEqual({});
+      seed([room(0)]);
+      homeWith(0, 2.8);
+      await scheduleHomeUpload(OWNER, SESSION);
+      expect(postedBodies()[0]).toMatchObject({ homeId: 'home-1', placed: false, levelElevation: 2.8 });
+      expect(postedBodies()[0]).not.toHaveProperty('homeName');
+      expect(ledger()).toMatchObject({ homeId: 'home-1', resume: { homeId: 'home-1', baseElevation: 2.8 } });
+    });
+    it('the intent is still stored after the ledger write, and a lost upload.json restores resume from it', async () => {
+      await rememberResumeIntent(OWNER, SESSION, { homeId: 'home-1', baseElevation: 2.8 });
+      seed([room(0)]);
+      homeWith(0, 2.8);
+      await scheduleHomeUpload(OWNER, SESSION);
+      expect(await readResumeIntent(OWNER, SESSION)).toEqual({ homeId: 'home-1', baseElevation: 2.8 });
+      delete disk[SESSION]!.files['upload.json'];
+      resetHomeUploaderForTests();
+      jest.mocked(postCaptureHomeRoom).mockClear();
+      await scheduleHomeUpload(OWNER, SESSION, { force: true });
+      expect(ledger()).toMatchObject({ homeId: 'home-1', resume: { homeId: 'home-1', baseElevation: 2.8 }, rooms: { 0: { state: 'saved' } } });
+    });
+    it('reconcileLedger restores resume and homeId from the intent when the ledger is lost; without an intent it adds nothing', () => {
+      const files = [room(0)];
+      const rebuilt = reconcileLedger(null, null, SESSION, files, { homeId: 'home-1', baseElevation: 3 });
+      expect(rebuilt).toMatchObject({ homeId: 'home-1', resume: { homeId: 'home-1', baseElevation: 3 } });
+      expect(reconcileLedger(null, null, SESSION, files)).not.toHaveProperty('resume');
+      // A stored ledger that already has resume keeps it.
+      const kept = reconcileLedger({ ...rebuilt, resume: { homeId: 'home-1', baseElevation: 5 } }, null, SESSION, files, { homeId: 'home-9', baseElevation: 3 });
+      expect(kept.resume).toEqual({ homeId: 'home-1', baseElevation: 5 });
+    });
+    it('prunes the entries of sessions that no longer exist (after the grace period); a fresh entry stays', async () => {
+      const old = '11111111-1111-4111-8111-111111111111';
+      const fresh = '22222222-2222-4222-8222-222222222222';
+      await rememberResumeIntent(OWNER, old, { homeId: 'home-1' }, Date.now() - 3 * 86_400_000);
+      await rememberResumeIntent(OWNER, fresh, { homeId: 'home-1' });
+      await rememberResumeIntent(OWNER, SESSION, { homeId: 'home-1' }, Date.now() - 3 * 86_400_000);
+      seed([room(0)]);
+      await resumeHomeUploads(OWNER);
+      await scheduleHomeUpload(OWNER, SESSION);
+      expect(await readResumeIntent(OWNER, old)).toBeNull();
+      expect(await readResumeIntent(OWNER, fresh)).not.toBeNull();
+      expect(await readResumeIntent(OWNER, SESSION)).not.toBeNull();
+    });
+    it('a failed intent read fails the pass (retried later) instead of posting without homeId', async () => {
+      jest.useFakeTimers();
+      jest.spyOn(console, 'warn').mockImplementation(() => {});
+      const get = jest.spyOn(AsyncStorage, 'getItem').mockRejectedValueOnce(new Error('storage'));
+      try {
+        seed([room(0)]);
+        await scheduleHomeUpload(OWNER, SESSION);
+        expect(postCaptureHomeRoom).not.toHaveBeenCalled();
+      } finally {
+        get.mockRestore();
+      }
+    });
+  });
+
+  describe('defect 3: the home was deleted', () => {
+    it('records homeGone, holds every room (files kept), posts nothing more, and a second pass posts nothing', async () => {
+      start(2.8);
+      seed([room(0), room(1)]);
+      homeWith(0, 2.8);
+      jest.mocked(postCaptureHomeRoom).mockRejectedValue(new ApiError(404, 'HOME_NOT_FOUND', 'gone'));
+      await scheduleHomeUpload(OWNER, SESSION);
+      expect(postCaptureHomeRoom).toHaveBeenCalledTimes(1);
+      expect(ledger()).toMatchObject({ homeId: 'home-1', resume: { homeId: 'home-1', homeGone: true },
+        rooms: { 0: { state: 'failed', error: 'HOME_NOT_FOUND' }, 1: { state: 'failed', error: 'HOME_NOT_FOUND' } } });
+      expect(disk[SESSION]!.files['room-0.json']).toMatchObject({ scan: expect.anything() });
+      expect(disk[SESSION]!.files['room-1.json']).toMatchObject({ scan: expect.anything() });
+      await scheduleHomeUpload(OWNER, SESSION, { force: true });
+      expect(postCaptureHomeRoom).toHaveBeenCalledTimes(1);
+      expect(disk[SESSION]).toBeDefined();
+    });
+    it('a 404 on the layout PUT of a resumed session records homeGone too (and does not retry it)', async () => {
+      start(0);
+      seed([room(0)]);
+      homeWith(0);
+      jest.mocked(putCaptureLayout).mockRejectedValue(new ApiError(404, 'HOME_NOT_FOUND', 'gone'));
+      await scheduleHomeUpload(OWNER, SESSION);
+      expect(ledger().resume).toMatchObject({ homeGone: true });
+      expect(ledger().layout.error).toBeUndefined();
+      await scheduleHomeUpload(OWNER, SESSION, { force: true });
+      expect(putCaptureLayout).toHaveBeenCalledTimes(1);
+    });
+    it('a 404 on the level snapshot fetch records homeGone before any room is posted', async () => {
+      start(0);
+      seed([room(0)]);
+      jest.mocked(fetchHome).mockRejectedValue(new ApiError(404, 'HOME_NOT_FOUND', 'gone'));
+      await scheduleHomeUpload(OWNER, SESSION);
+      expect(postCaptureHomeRoom).not.toHaveBeenCalled();
+      expect(ledger()).toMatchObject({ resume: { homeGone: true }, rooms: { 0: { state: 'failed', error: 'HOME_NOT_FOUND' } } });
+    });
+    it('"save as a new home" posts without homeId, placed by the session layout, and the intent does not come back', async () => {
+      await rememberResumeIntent(OWNER, SESSION, { homeId: 'home-1', baseElevation: 2.8 });
+      seed([room(0), room(1)]);
+      homeWith(0, 2.8);
+      jest.mocked(postCaptureHomeRoom).mockRejectedValue(new ApiError(404, 'HOME_NOT_FOUND', 'gone'));
+      await scheduleHomeUpload(OWNER, SESSION);
+      // Nothing is posted until the user taps; the one failed attempt was the old home's.
+      expect(postCaptureHomeRoom).toHaveBeenCalledTimes(1);
+      jest.mocked(postCaptureHomeRoom).mockClear();
+      jest.mocked(postCaptureHomeRoom).mockImplementation(async (body) => { calls.push(`post:${body.captureKey}`); return created('home-2') as never; });
+      await saveResumedAsNewHome(OWNER, SESSION);
+      const bodies = postedBodies();
+      expect(bodies).toHaveLength(2);
+      expect(bodies[0]).toMatchObject({ homeName: 'Evim', placed: true, levelElevation: 0 });
+      expect(bodies[0]).not.toHaveProperty('homeId');
+      expect(bodies[1]).toMatchObject({ homeId: 'home-2', placed: true });
+      expect(ledger()).not.toHaveProperty('resume');
+      expect(ledger()).toMatchObject({ homeId: 'home-2', rooms: { 0: { state: 'saved' }, 1: { state: 'saved' } } });
+      expect(await readResumeIntent(OWNER, SESSION)).toBeNull();
+      // Another pass (or a lost ledger) never turns it back into a resumed session.
+      delete disk[SESSION]!.files['upload.json'];
+      resetHomeUploaderForTests();
+      await scheduleHomeUpload(OWNER, SESSION, { force: true });
+      expect(ledger()).not.toHaveProperty('resume');
+    });
   });
 });

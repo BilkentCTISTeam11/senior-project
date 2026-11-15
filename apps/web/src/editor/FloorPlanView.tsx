@@ -16,12 +16,14 @@ import {
   doorSwingPolygon,
   footprintCorners,
   geometricSize,
+  interiorWallFaces,
   isHangingWall,
   placedItemRotationY,
   raisedHoles,
   stepEdges,
   polygonArea,
   structureCorners,
+  swingArc,
   wallsOf,
   effectiveProduct,
 } from '@keyif/scene-engine';
@@ -484,6 +486,41 @@ export function FloorPlanView() {
             </g>
           );
         })}
+        {/* P3-2g-e: doors and windows kept on interior walls, after the wall bodies. The host comes from the same list as the
+            polygons above, so a dragged wall carries its doors. */}
+        {(() => {
+          const hosts = new Map((structureDrafts ?? room.structures ?? []).filter((x) => x.kind === 'WALL').map((x) => [x.id, x] as const));
+          return (room.structureOpenings ?? []).map((o) => {
+            const host = hosts.get(o.structureId);
+            if (!host) return null;
+            const faces = interiorWallFaces(host);
+            const face = faces[0];
+            const ax = face.start[0] + face.dir[0] * o.offset + face.inwardNormal[0] * -host.depth / 2;
+            const az = face.start[1] + face.dir[1] * o.offset + face.inwardNormal[1] * -host.depth / 2;
+            const bx = ax + face.dir[0] * o.width;
+            const bz = az + face.dir[1] * o.width;
+            const arcFace = o.swing.startsWith('INWARD') ? faces[0] : faces[1];
+            const arc =
+              o.type === 'DOOR' && o.swing !== 'NONE' && !isSlidingDoor(scene, o, products)
+                ? swingArc(arcFace, o, arcFace.inwardNormal)
+                : null;
+            return (
+              <g key={o.id} data-testid="structure-opening-plan" data-structure-id={o.structureId} data-type={o.type} data-selected={activeOpeningId === o.id}>
+                {activeOpeningId === o.id && <line x1={ax} y1={az} x2={bx} y2={bz} stroke="#059669" strokeWidth={Math.max(0.2, host.depth + 0.08)} strokeDasharray="0.08 0.04" />}
+                <line x1={ax} y1={az} x2={bx} y2={bz} stroke={o.type === 'WINDOW' ? '#5b8fc9' : '#ffffff'} strokeWidth={host.depth} />
+                {arc && (
+                  <polygon
+                    data-testid="structure-opening-arc"
+                    points={arc.map((p) => p.join(',')).join(' ')}
+                    fill="rgba(201,100,58,0.15)"
+                    stroke="#c9643a"
+                    strokeWidth={0.02}
+                  />
+                )}
+              </g>
+            );
+          });
+        })()}
         {/* Captured objects (proxies) */}
         {captured
           .filter((c) => c.visible)

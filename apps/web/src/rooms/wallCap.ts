@@ -30,7 +30,7 @@ export interface WallCapDoc {
    * P3-3f: the intervals of the room's own walls that a shared body replaces (`sharedWallSkips`; `u` along the wall, `y` above the
    * room's floor). The body draws its own cap there, so the room's band is left out over them (no sliver of cap enters the neighbour).
    */
-  skips?: readonly { wallIndex: number; u0: number; u1: number; y0: number; y1: number }[];
+  skips?: readonly { wallIndex: number; u0: number; u1: number; y0: number; y1: number; corners?: boolean }[];
 }
 
 /** True when an opening is a hole through the wall at the height `cut` (its span contains the cut). */
@@ -71,6 +71,10 @@ export function wallCapShape(room: { walls: readonly WallSegment[]; height: numb
       if (u1 - u0 < EPS) continue;
       const outward: Vec2 = [-w.inwardNormal[0], -w.inwardNormal[1]];
       gaps.push(rect(w.start, w.dir, outward, u0, u1, -GAP_INWARD, thickness * 2));
+      // E31: a wall that stands at full height up to its end takes its corner with it (the corner block is drawn with the wall):
+      // no cap is left inside the corner, where it would show through the wall when it fades.
+      if (k.corners && u0 < 1e-3) gaps.push(rect(w.start, w.dir, outward, -thickness * 2, 0, 0, thickness * 2));
+      if (k.corners && u1 > w.length - 1e-3) gaps.push(rect(w.start, w.dir, outward, w.length, w.length + thickness * 2, 0, thickness * 2));
     }
     const band = differenceMulti(offsetRing(polygon, thickness), [[polygon]], ...gaps);
     const pieces: MultiPoly2[] = [band];
