@@ -26,6 +26,7 @@ import {
 } from '@keyif/scene-engine';
 import type { Vec2 } from '@keyif/scene-schema';
 import { useEditorStore } from '../editor.store';
+import { useProfiledRoom } from '../wallProfile.store';
 import { isMultiTouchGesture, onSecondFinger } from '../three/touchGesture';
 import { type DragView } from '../areaEdit.store';
 import { handleKey } from '../areaEdit/areaEditActions';
@@ -151,12 +152,13 @@ export function DesignZonesPlanLayer() {
     if (active && selectedId && !zones.some((z) => z.id === selectedId)) useDesignZoneEdit.getState().select(null);
   }, [active, selectedId, zones]);
 
+  const profiledForIssues = useProfiledRoom(room); // LV-8k-2
   const issueIds = useMemo(() => {
     if (!active || !room || !layer?.length) return new Set<string>();
     // The design under the room depends on the layer only (never on items): the memo keys are the room and the layer.
-    const issues = designLayerIssues(layer, designOf(effectiveRoom(room, { designZones: layer })), baseline ?? []);
+    const issues = designLayerIssues(layer, designOf(effectiveRoom(profiledForIssues ?? room, { designZones: layer })), baseline ?? []);
     return new Set(issues.filter((i) => i.severity === 'BLOCK').flatMap((i) => [...i.zoneIds, ...(typeof i.details?.otherZoneId === 'string' ? [i.details.otherZoneId] : [])]));
-  }, [active, room, layer, baseline]);
+  }, [active, room, profiledForIssues, layer, baseline]);
 
   const cancel = useCallback(() => {
     const rt = run.current;

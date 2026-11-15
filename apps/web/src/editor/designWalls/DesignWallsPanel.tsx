@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ensureRoomWallIds } from '../../rooms/rooms.api';
 import { useTranslation } from 'react-i18next';
-import { designLayerIssues, designOf, effectiveRoom, wallsOf, wallThicknessOf, type DesignRoom } from '@keyif/scene-engine';
+import { designLayerIssues, designOf, effectiveRoom, profileRoom, wallsOf, wallThicknessOf, type DesignRoom } from '@keyif/scene-engine';
 import { isDesignZoneOfKind, type DesignZone, type Joinery, type MaterialRef, type NewWall, type WallZone } from '@keyif/scene-schema';
 import { cn } from '../../lib/cn';
 import { formatPrice } from '../../catalog/catalog.api';
@@ -49,6 +49,7 @@ import {
 } from './designWallActions';
 import { useDesignWallEdit, type JoineryType, type WallTool } from './designWalls.store';
 import { WallThicknessField } from './WallThicknessField';
+import { useWallProfileStore } from '../wallProfile.store';
 import { wallThicknessEnabled } from '../wallThicknessGate';
 import { itemRect, WallStrip } from './WallStrip';
 import { wallNoticeText } from './wallText';
@@ -83,7 +84,9 @@ export function DesignWallsPanel() {
   const products = useEditorStore((s) => s.products);
   const canUndo = useEditorStore((s) => s.past.length > 0);
   const canRedo = useEditorStore((s) => s.future.length > 0);
-  const effective = useMemo(() => (room ? (effectiveRoom(room, { designZones: layer }) as DesignRoom) : null), [room, layer]);
+  // LV-8k-2: the room under its wall profile (shared walls read as the default body: 0.08 niche cap, WARNING for stored deeper niches).
+  const wallProfile = useWallProfileStore((s) => s.profile);
+  const effective = useMemo(() => (room ? (effectiveRoom(profileRoom(room, wallProfile), { designZones: layer }) as DesignRoom) : null), [room, layer, wallProfile]);
   const design = useMemo(() => (effective ? designOf(effective) : null), [effective]);
   const issues = useMemo(() => (room && design && layer?.length ? designLayerIssues(layer, design, baseline ?? []) : []), [room, design, layer, baseline]);
   const cost = useCostSummary();
@@ -340,7 +343,8 @@ function SelectedItem({
   const materialColorEnabled = useEditorStore((s) => s.materialColorEnabled);
   const setRect = (patch: Partial<NonNullable<typeof rect>>) => rect && setWallItemRect(zone.id, { ...rect, ...patch });
   const resolved = isZone ? design.wallZones.find((w) => w.zoneId === zone.id) : undefined;
-  const cap = nicheMaxCm(room, Math.max(0, wallIndex));
+  const wallProfile = useWallProfileStore((s) => s.profile);
+  const cap = nicheMaxCm(room, Math.max(0, wallIndex), wallProfile);
   const library = wallMaterialsInGroup('paint');
   const liningCm = isZone && (zone as WallZone).protrusion !== undefined ? cm((zone as WallZone).protrusion!) : null;
   const nicheCm = isZone && (zone as WallZone).niche !== undefined ? cm((zone as WallZone).niche!) : null;
@@ -404,7 +408,7 @@ function SelectedItem({
             <CmField label={t('editor.design.wall.niche')} value={nicheCm ?? 0} min={0} max={NICHE_SCHEMA_MAX_CM} testid="wall-niche" onCommit={(v) => (v === 0 ? setNiche(zone.id, null) : setNiche(zone.id, v))} />
           </div>
           <p className="text-xs text-ink-600" data-testid="wall-niche-cap">
-            {t('editor.design.wall.nicheCap', { cm: cap, body: Math.round(wallThicknessOf(room, Math.max(0, wallIndex)) * 100) })} · {LINING_MIN_CM}–{LINING_MAX_CM} / {NICHE_MIN_CM}–{cap}
+            {t('editor.design.wall.nicheCap', { cm: cap, body: Math.round(wallThicknessOf(profileRoom(room, wallProfile), Math.max(0, wallIndex)) * 100) })} · {LINING_MIN_CM}–{LINING_MAX_CM} / {NICHE_MIN_CM}–{cap}
           </p>
           {liningCm !== null && (
             <p data-testid="wall-lining-effect" className="text-xs text-ink-700">

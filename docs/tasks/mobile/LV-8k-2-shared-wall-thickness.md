@@ -236,3 +236,7 @@ shell (a typed wall there is ignored in the home view: recorded, tested); `Dollh
 **More tests.** d = 0.29 / 0.31 / 0.45 with T = 0.40; a wall shared with two neighbours; interior structure walls are
 not neighbours; input order independence; a wall PATCH refreshes the profile; phone WebView; standalone room; home
 fetch 403; balcony; stacked ledge.
+
+**Recorded limits (first part, 8k-2a + 2c-1).**
+- The server has no home context: an inactive typed value (on a shared wall) still counts in the PATCH `SHAPE` check (`apps/api/src/rooms/wall-thickness.ts`), and the server niche cap is the typed cap. Only the client uses the profile.
+- The home copy is cached up to 60 s and the first paint has no profile yet, so a typed value can briefly show as active on a shared wall.

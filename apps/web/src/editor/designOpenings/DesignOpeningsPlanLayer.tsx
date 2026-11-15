@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { createWallIndex, designLayerIssues, designOf, effectiveRoom, labelsFor, type WallIndex } from '@keyif/scene-engine';
 import { CEILING_OPENING_LIMITS, type CeilingOpening, type Vec2 } from '@keyif/scene-schema';
 import { useEditorStore } from '../editor.store';
+import { useProfiledRoom } from '../wallProfile.store';
 import { planMapper } from '../areaEdit/planMapper';
 import { labelLines } from '../areaEdit/wallLabelText';
 import { isMultiTouchGesture, onSecondFinger } from '../three/touchGesture';
@@ -100,11 +101,12 @@ export function DesignOpeningsPlanLayer() {
   useEffect(() => {
     if (active && selectedId && !openings.some((o) => o.id === selectedId)) useDesignOpeningEdit.getState().select(null);
   }, [active, selectedId, openings]);
+  const profiledForIssues = useProfiledRoom(room); // LV-8k-2
   const redIds = useMemo(() => {
     if (!active || !room || openings.length === 0) return new Set<string>();
-    const issues = designLayerIssues(layer ?? [], designOf(effectiveRoom(room, { designZones: layer })), baseline ?? []);
+    const issues = designLayerIssues(layer ?? [], designOf(effectiveRoom(profiledForIssues ?? room, { designZones: layer })), baseline ?? []);
     return new Set(issues.filter((i) => i.severity === 'BLOCK').flatMap((i) => [...i.zoneIds, ...(typeof i.details?.otherZoneId === 'string' ? [i.details.otherZoneId] : [])]));
-  }, [active, room, layer, baseline, openings.length]);
+  }, [active, room, profiledForIssues, layer, baseline, openings.length]);
 
   const cancel = useCallback(() => {
     const rt = run.current;

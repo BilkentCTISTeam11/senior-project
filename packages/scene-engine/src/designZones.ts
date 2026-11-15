@@ -37,6 +37,7 @@ import { roundPointInRoom } from './areaEdit';
 import { convexPolygonsOverlap, distanceToBoundary, polygonsOverlapArea } from './geometry';
 import { WALL_THICKNESS, type WallNiche } from './extrude';
 import { NICHE_BACK, nicheDepthMax } from './wallThickness';
+import { profileRoom, type WallThicknessProfile } from './homeWallThickness';
 import { HEADROOM_EPSILON, MIN_HEADROOM } from './headroom';
 import { ensureCounterClockwise, pointInPolygon, polygonArea, validatePolygon, wallsOf } from './polygon';
 import { areaOutline, floorElevationAt, raisedRegion } from './raisedAreas';
@@ -232,8 +233,13 @@ export const NICHE_BACK_WALL = NICHE_BACK;
  * 2 cm back wall, capped by the schema's niche bound: 0.08 m on a default wall, 0.23 m on a 25 cm wall. ONE function: every reader of the
  * body depth of a niche goes through it.
  */
-export function nicheMax(room: Pick<RoomDocument, 'floorPolygon'> & { walls?: readonly Pick<RoomWall, 'thickness'>[] | undefined }, wallIndex: number): number {
-  return nicheDepthMax(room, wallIndex);
+export function nicheMax(
+  room: Pick<RoomDocument, 'floorPolygon'> & { walls?: readonly Pick<RoomWall, 'thickness'>[] | undefined },
+  wallIndex: number,
+  profile?: WallThicknessProfile | null,
+): number {
+  // LV-8k-2: with a profile (the room inside its home) a shared wall's cap is the default body's 0.08 whatever it stores; without one, 8k-1 exactly.
+  return nicheDepthMax(profile ? profileRoom(room, profile) : room, wallIndex);
 }
 /** Overlap of a span / box with a scanned opening counts above this length or height (m). */
 const OPENING_TOLERANCE = 0.001;

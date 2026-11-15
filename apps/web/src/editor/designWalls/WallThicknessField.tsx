@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { WALL_THICKNESS_RANGE, nicheMax, wallNames, wallShellFallsBack, wallThicknessOf, type ResolvedDesign } from '@keyif/scene-engine';
+import { WALL_THICKNESS_RANGE, nicheMax, profileRoom, wallNames, wallShellFallsBack, wallThicknessOf, type ResolvedDesign } from '@keyif/scene-engine';
 import type { RoomDocument } from '@keyif/scene-schema';
 import { Button } from '../../components/ui/Button';
 import { wallNameText } from '../areaEdit/wallLabelText';
 import { useWallThicknessEdit } from './wallThickness.store';
 import { useSetWallThickness } from './useWallThickness';
+import { useWallProfileStore } from '../wallProfile.store';
 
 const btn = 'min-h-11 min-w-11';
 const MIN_CM = Math.round(WALL_THICKNESS_RANGE.min * 100);
@@ -17,12 +18,19 @@ const DEFAULT_CM = MIN_CM;
  * design layer, and sits with the wall tools because a niche's depth limit follows it. "Varsayılan (10 cm)" clears the value; "Geri al" puts the last change
  * back in one step (the room is not in the scene history). Shown also: the niche limit of this wall, a notice when the open design has niches deeper than the
  * new cap (they are drawn at the cap, never deleted), and a notice when the room's thicknesses cannot be drawn (the shell then stays uniform).
+ *
+ * LV-8k-2: with the room's wall profile (the room inside its home) a wall shared with a neighbour shows the DERIVED body thickness read-only ("Komşu odayla ortak
+ * duvar"); a typed value that is stored but inactive there is said so and can still be cleared; the niche limit is the profile's per-wall cap (0.08 there).
+ * Without a profile (standalone room, public share, failed home fetch, unsaved outline edit) the field is exactly the 8k-1 field.
  */
 export function WallThicknessField({ room, wallId, wallIndex, design }: { room: RoomDocument; wallId: string; wallIndex: number; design: ResolvedDesign | null }) {
   const { t } = useTranslation();
   const { set, pending } = useSetWallThickness();
   const last = useWallThicknessEdit((s) => s.last);
   const announce = useWallThicknessEdit((s) => s.announce);
+  const profile = useWallProfileStore((s) => s.profile);
+  const entry = profile?.walls[wallIndex];
+  const sharedWall = Boolean(entry?.shared);
   const currentCm = Math.round(wallThicknessOf(room, wallIndex) * 100);
   const [text, setText] = useState(String(currentCm));
   const [shown, setShown] = useState(currentCm);
@@ -35,9 +43,10 @@ export function WallThicknessField({ room, wallId, wallIndex, design }: { room: 
     const entry = wallNames({ floorPolygon: room.floorPolygon, openings: room.openings, walls: room.walls })[wallIndex];
     return entry ? wallNameText(t, entry) : t('editor.design.wall.n', { n: wallIndex + 1 });
   })();
-  const nicheCapCm = Math.round(nicheMax(room, wallIndex) * 100);
+  const nicheCapCm = Math.round(nicheMax(room, wallIndex, profile) * 100);
+  const derivedCm = Math.round((entry?.derived ?? 0) * 100);
   const tooDeep = design ? design.conflicts.filter((c) => c.code === 'WALL_ZONE_NICHE_TOO_DEEP').length : 0;
-  const fallsBack = wallShellFallsBack(room);
+  const fallsBack = wallShellFallsBack(profileRoom(room, profile));
 
   const apply = async (thickness: number | null) => {
     setError(null);
@@ -61,23 +70,24 @@ export function WallThicknessField({ room, wallId, wallIndex, design }: { room: 
     if (rounded === currentCm) return setError(null);
     void apply(rounded === DEFAULT_CM ? null : rounded / 100);
   };
-  const stored = currentCm !== DEFAULT_CM;
-  const undo = last && last.wallId === wallId ? last : null;
+  const stored = currentCm !== DEFAULT_CM; // a typed value is stored (active, or inactive on a shared wall)
+  const undo = !sharedWall && last && last.wallId === wallId ? last : null;
 
   return (
     <section data-testid="wall-thickness" aria-label={t('editor.wallThickness.title')} className="space-y-2 border-t border-ink-100 pt-4">
       <h3 className="text-sm font-medium">{t('editor.wallThickness.title')}</h3>
       <div className="flex flex-wrap items-end gap-3">
         <label className="text-xs text-ink-600">
-          {t('editor.wallThickness.field', { min: MIN_CM, max: MAX_CM })}
+          {sharedWall ? t('editor.wallThickness.sharedField') : t('editor.wallThickness.field', { min: MIN_CM, max: MAX_CM })}
           <input
             type="number"
             inputMode="decimal"
             min={MIN_CM}
             max={MAX_CM}
             step={1}
-            value={text}
-            disabled={pending}
+            value={sharedWall ? derivedCm : text}
+            disabled={pending || sharedWall}
+            readOnly={sharedWall}
             data-testid="wall-thickness-input"
             onChange={(e) => setText(e.target.value)}
             onBlur={commit}
@@ -92,12 +102,26 @@ export function WallThicknessField({ room, wallId, wallIndex, design }: { room: 
           {t('editor.wallThickness.undo')}
         </Button>
       </div>
-      <p className="text-xs text-ink-600" data-testid="wall-thickness-hint">
-        {t('editor.wallThickness.hint', { name })}
-      </p>
+      {sharedWall ? (
+        <>
+          <p className="text-xs text-ink-600" data-testid="wall-thickness-shared">
+            {t('editor.wallThickness.shared', { name, cm: derivedCm })}
+          </p>
+          {entry?.inactiveTyped && (
+            <p className="text-xs text-ink-600" data-testid="wall-thickness-inactive">
+              {t('editor.wallThickness.inactive', { cm: currentCm })}
+            </p>
+          )}
+        </>
+      ) : (
+        <p className="text-xs text-ink-600" data-testid="wall-thickness-hint">
+          {t('editor.wallThickness.hint', { name })}
+        </p>
+      )}
       <p className="text-xs text-ink-600" data-testid="wall-thickness-niche">
-        {t('editor.wallThickness.nicheLimit', { cm: nicheCapCm })}
+        {t(sharedWall ? 'editor.wallThickness.nicheLimitShared' : 'editor.wallThickness.nicheLimit', { cm: nicheCapCm })}
       </p>
+
       {tooDeep > 0 && (
         <p role="status" data-testid="wall-thickness-niche-notice" className="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800">
           {t('editor.wallThickness.nicheNotice', { count: tooDeep })}

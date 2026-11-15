@@ -23,6 +23,7 @@ import { CapturedObjectsMesh } from './CapturedObjectsMesh';
 import { RoomShell } from './RoomShell';
 import { HomeStairsLayer } from './HomeStairsLayer';
 import { useEditorHomeStairs } from '../useEditorHomeStairs';
+import { useWallProfileStore } from '../wallProfile.store';
 import type { RoomStairView } from '@keyif/scene-engine';
 import { RunPartsLayer } from './RunPartsLayer';
 import { WalkthroughRig } from './WalkthroughRig';
@@ -105,6 +106,8 @@ function CaptureView() {
 }
 
 function SceneContents({ stairView }: { stairView: RoomStairView }) {
+  // LV-8k-2: the room's wall profile (null without a trustworthy home), published by `WallProfileSync`.
+  const wallProfile = useWallProfileStore((s) => s.profile);
   const readOnly = useEditorStore((s) => s.readOnly);
   const room = useEditorStore((s) => s.room);
   // AI-06: while a proposal is under review the merged preview scene is drawn instead of the real one.
@@ -186,7 +189,7 @@ function SceneContents({ stairView }: { stairView: RoomStairView }) {
         <CameraRig room={room} mode={mode} />
       )}
       <InspectController />
-      <RoomShell room={shellRoom} scene={scene} stairView={stairView} />
+      <RoomShell room={shellRoom} scene={scene} stairView={stairView} wallProfile={wallProfile} />
       {/* P3-6i: the home's stairs (read-only, no pointer, no fade); already stale-frame checked. */}
       <HomeStairsLayer view={stairView} />
       <CapturedObjectsMesh objects={captured} editable={canvasInteractive} />

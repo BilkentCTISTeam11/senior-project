@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { designOf, effectiveRoom, structureCorners, wallsOf, type DesignRoom } from '@keyif/scene-engine';
 import { type NewWall, type Vec2 } from '@keyif/scene-schema';
 import { useEditorStore } from '../editor.store';
+import { useProfiledRoom } from '../wallProfile.store';
 import { planMapper, type PlanMapper } from '../areaEdit/planMapper';
 import { finishColor } from '../designZones/zoneColors';
 import { useDesignZoneEdit } from '../designZones/designZones.store';
@@ -95,7 +96,8 @@ export function DesignWallsPlanLayer() {
     return () => window.removeEventListener('keydown', esc);
   }, [active]);
 
-  const design = useMemo(() => (active && room ? designOf(effectiveRoom(room, { designZones: layer }) as DesignRoom) : null), [active, room, layer]);
+  const profiled = useProfiledRoom(room); // LV-8k-2: the room under its wall profile
+  const design = useMemo(() => (active && profiled ? designOf(effectiveRoom(profiled, { designZones: layer }) as DesignRoom) : null), [active, profiled, layer]);
   if (!active || !room || !design) return null;
   const px = mpp;
   const walls = wallsOf(room.floorPolygon);

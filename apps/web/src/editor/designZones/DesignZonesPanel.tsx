@@ -6,6 +6,7 @@ import { cn } from '../../lib/cn';
 import { formatPrice } from '../../catalog/catalog.api';
 import { Button } from '../../components/ui/Button';
 import { useEditorStore } from '../editor.store';
+import { useProfiledRoom } from '../wallProfile.store';
 import { FLOOR_MATERIALS, wallMaterialsInGroup } from '../materials';
 import { Sheet } from '../sheets/Sheet';
 import { useCostSummary } from '../sheets/CostSheet';
@@ -42,7 +43,8 @@ export function DesignZonesPanel() {
   const notice = useDesignZoneEdit((s) => s.notice);
   const relevel = useDesignZoneEdit((s) => s.relevel);
   const cameraMode = useEditorStore((s) => s.cameraMode);
-  const effective = useMemo(() => (room ? (effectiveRoom(room, { designZones: layer }) as DesignRoom) : null), [room, layer]);
+  const profiled = useProfiledRoom(room); // LV-8k-2: the room under its wall profile (the same object without one)
+  const effective = useMemo(() => (profiled ? (effectiveRoom(profiled, { designZones: layer }) as DesignRoom) : null), [profiled, layer]);
   const design = useMemo(() => (effective ? designOf(effective) : null), [effective]);
   const issues = useMemo(() => (room && design && layer?.length ? designLayerIssues(layer, design, baseline ?? []) : []), [room, design, layer, baseline]);
   const cost = useCostSummary();

@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { designOf, effectiveRoom, structureCorners, type DesignRoom } from '@keyif/scene-engine';
 import { isDesignZoneOfKind, type NewWall } from '@keyif/scene-schema';
 import { useEditorStore } from '../editor.store';
+import { useProfiledRoom } from '../wallProfile.store';
 import { finishColor } from '../designZones/zoneColors';
 import { designWallsEditEnabled } from './designWallsGate';
 import { useDesignWallEdit } from './designWalls.store';
@@ -18,7 +19,8 @@ export function DesignWallsPlanReadOnly() {
   const layer = useEditorStore((s) => s.scene?.designZones);
   const editing = useDesignWallEdit((s) => s.open) && designWallsEditEnabled();
   const has = Boolean(layer?.some((z) => z.kind === 'JOINERY' || z.kind === 'NEW_WALL'));
-  const design = useMemo(() => (has && room ? designOf(effectiveRoom(room, { designZones: layer }) as DesignRoom) : null), [has, room, layer]);
+  const profiled = useProfiledRoom(room); // LV-8k-2
+  const design = useMemo(() => (has && profiled ? designOf(effectiveRoom(profiled, { designZones: layer }) as DesignRoom) : null), [has, profiled, layer]);
   if (!design || editing) return null;
   const walls = (layer ?? []).filter((z): z is NewWall => isDesignZoneOfKind(z, 'NEW_WALL'));
   return (

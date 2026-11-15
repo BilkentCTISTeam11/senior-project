@@ -1,6 +1,7 @@
 import { designLayerIssues, designOf, effectiveRoom, type DesignLayerIssue } from '@keyif/scene-engine';
 import { CEILING_OPENING_LIMITS, isDesignZoneOfKind, type CeilingOpening, type DesignZone } from '@keyif/scene-schema';
 import { useEditorStore } from '../editor.store';
+import { profiledRoomNow } from '../wallProfile.store';
 import { commitLayer, newZoneId, zonesOf } from '../designZones/designZoneActions';
 import type { ZoneNotice } from '../designZones/designZones.store';
 import { alignedRotation, normRotation, r2, type OpeningRectLike } from './openingGeometry';
@@ -30,7 +31,7 @@ export function firstRefusal(issues: readonly DesignLayerIssue[], id: string): Z
 export function layerRefusal(next: readonly DesignZone[], id: string): ZoneNotice | null {
   const { room, designZonesBaseline, ceilingExposure } = ed();
   if (!room) return { code: 'DESIGN_ZONE_GEOMETRY' };
-  const design = designOf(effectiveRoom(room, { designZones: next as DesignZone[] }));
+  const design = designOf(effectiveRoom(profiledRoomNow(room), { designZones: next as DesignZone[] })); // LV-8k-2: under the wall profile
   const issues = designLayerIssues(next, design, designZonesBaseline ?? [], ceilingExposure ? { exposure: ceilingExposure } : undefined);
   const refusal = firstRefusal(issues, id);
   if (refusal) return refusal;

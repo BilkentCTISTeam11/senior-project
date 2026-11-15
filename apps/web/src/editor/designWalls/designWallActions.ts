@@ -1,6 +1,7 @@
-import { designLayerIssues, designOf, effectiveRoom, nicheMax, type DesignLayerIssue } from '@keyif/scene-engine';
+import { designLayerIssues, designOf, effectiveRoom, nicheMax, type DesignLayerIssue, type WallThicknessProfile } from '@keyif/scene-engine';
 import { DESIGN_LIMITS, DesignZoneSchema, isDesignZoneOfKind, type DesignZone, type Joinery, type MaterialRef, type NewWall, type RoomDocument, type Vec2, type WallZone } from '@keyif/scene-schema';
 import { useEditorStore } from '../editor.store';
+import { profiledRoomNow } from '../wallProfile.store';
 import { surfaceRef } from '../surfaceProducts';
 import { commitLayer, newZoneId, zonesOf } from '../designZones/designZoneActions';
 import { useDesignWallEdit, type JoineryType } from './designWalls.store';
@@ -59,11 +60,12 @@ const refusalOf = (issues: readonly DesignLayerIssue[]): { code: string; params?
 export function issuesOfLayer(layer: readonly DesignZone[]): DesignLayerIssue[] {
   const { room, designZonesBaseline } = ed();
   if (!room || layer.length === 0) return [];
-  return designLayerIssues(layer, designOf(effectiveRoom(room, { designZones: layer as DesignZone[] })), designZonesBaseline ?? []);
+  return designLayerIssues(layer, designOf(effectiveRoom(profiledRoomNow(room), { designZones: layer as DesignZone[] })), designZonesBaseline ?? []);
 }
 
 /** The deepest niche (cm) of a wall: the engine's `nicheMax` (wall body less the back wall), shown next to the stepper. */
-export const nicheMaxCm = (room: RoomDocument, wallIndex: number): number => Math.round(nicheMax(room, wallIndex) * 100);
+/** LV-8k-2: with the room's wall profile a shared wall's limit is 0.08 (its typed thickness is inactive there). */
+export const nicheMaxCm = (room: RoomDocument, wallIndex: number, profile?: WallThicknessProfile | null): number => Math.round(nicheMax(room, wallIndex, profile) * 100);
 
 // ───────────────────────────── write side ─────────────────────────────
 

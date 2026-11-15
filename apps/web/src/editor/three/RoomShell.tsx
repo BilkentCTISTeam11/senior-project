@@ -46,7 +46,9 @@ import {
   cutCeilingForStairwell,
   EMPTY_ROOM_STAIR_VIEW,
   stairwellWarn,
+  profileRoom,
   type RoomStairView,
+  type WallThicknessProfile,
 } from '@keyif/scene-engine';
 import { DEFAULT_CEILING_KEY, materialByKey, resolveCeilingKey } from '../materials';
 import { shellWallThicknesses } from '../wallThicknessGate';
@@ -603,7 +605,7 @@ export function applyAlpha(group: Group, alpha: number, modeBase = 1): void {
  * the user turns the camera behind fades out (IKEA-Kreativ style), the others fade back in.
  */
 /** `stairView` (P3-6i) must already pass the stale-frame rule (`useEditorHomeStairs`); without it the shell is drawn as before. */
-export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { room: RoomDocument; scene: SceneDocument; stairView?: RoomStairView }) {
+export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW, wallProfile }: { room: RoomDocument; scene: SceneDocument; stairView?: RoomStairView; wallProfile?: WallThicknessProfile | null }) {
   const products = useEditorStore((s) => s.products);
   const fittedOf = (o: RoomOpening | StructureOpening) => resolveOpeningProduct(scene, o, products);
   const openingFinishes = scene.openings;
@@ -614,7 +616,9 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
   // rises, ceiling presets and their levels come through the extrusion; the floor finishes of the layer are drawn by `DesignFloorZones`.
   // Ceiling openings and designed (wall) openings do not render yet (their capabilities are not declared); wall zones, new walls and joinery do (LV-8f).
   const designZones = scene.designZones;
-  const shellRoom = useMemo(() => effectiveRoom(room, { designZones }), [room, designZones]);
+  // LV-8k-2: under a wall profile (the room inside its home) a SHARED wall's typed thickness is not drawn, the single-room shell keeps its default 0.10 body there
+  // (the neighbour's wall is not in this view) and its niches are capped at 0.08; free walls draw their typed value. No profile (or no shared wall that stores a value): the same room object.
+  const shellRoom = useMemo(() => effectiveRoom(profileRoom(room, wallProfile), { designZones }), [room, designZones, wallProfile]);
   const designFloorFinishes = designOf(shellRoom).floorFinishes;
   // LV-8e-3: finish-only ceiling zones (priced and rendered before `DESIGN_ZONES_ENABLED` can be on anywhere).
   const designCeilingZones = designOf(shellRoom).ceilingZones;

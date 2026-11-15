@@ -19,6 +19,7 @@ import {
 } from '@keyif/scene-engine';
 import { isDesignZoneOfKind, type DesignZone, type MaterialRef, type Vec2 } from '@keyif/scene-schema';
 import { dimsOf, recessRootGeometryMapOf, useEditorStore } from '../editor.store';
+import { profiledRoomNow } from '../wallProfile.store';
 import { surfaceRef } from '../surfaceProducts';
 import { useDesignZoneEdit, type ZoneSurface } from './designZones.store';
 
@@ -306,7 +307,7 @@ export function setZoneLevel(zoneId: string, riseCm: number | null): boolean {
 export function layerIssuesNow(): DesignLayerIssue[] {
   const { room, scene, designZonesBaseline } = ed();
   if (!room || !scene?.designZones?.length) return [];
-  const eff = effectiveRoom(room, scene);
+  const eff = effectiveRoom(profiledRoomNow(room), scene); // LV-8k-2: under the wall profile
   return designLayerIssues(scene.designZones, designOf(eff), designZonesBaseline ?? []);
 }
 

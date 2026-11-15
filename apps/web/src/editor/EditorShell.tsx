@@ -26,6 +26,7 @@ import { MatchSheet } from './sheets/MatchSheet';
 import { MatchBanner } from './match/MatchBanner';
 import { MatchEntryChip } from './match/MatchEntryChip';
 import { FloorPlanView } from './FloorPlanView';
+import { WallProfileSync } from './useEditorWallProfile';
 import { AiPreviewBanner, AiRuntime, AiSheet, AiStatusPill } from './sheets/AiSheet';
 import { CatalogSheet } from './sheets/CatalogSheet';
 import type { EquivalentReference } from './equivalents';
@@ -369,6 +370,8 @@ export function EditorShell({
       {!walking && designZonesEditEnabled() && <DesignZonesPanel />}
       {/* LV-8f-2/3: the wall panel (its own flag, default off: nothing is mounted). */}
       {!walking && designWallsEditEnabled() && <DesignWallsPanel />}
+      {/* LV-8k-2: publishes the room's wall profile (nothing is drawn; nothing without a query client). */}
+      <WallProfileSync />
       {/* LV-8g-2: the skylight panel (its own flag, default off: nothing is mounted). */}
       {!walking && designOpeningsEditEnabled() && <DesignOpeningsPanel />}
       {/* LV-8f: the held-by-joinery hint (nothing unless a move was held). */}

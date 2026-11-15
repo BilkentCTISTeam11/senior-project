@@ -1,5 +1,6 @@
 import { capturedYawToGlbFront, type CeilingExposure } from '@keyif/scene-engine';
 import { surfaceCameraTarget } from './surfaceCamera';
+import { profiledRoomNow } from './wallProfile.store';
 import { create } from 'zustand';
 import {
   type AnchorType,
@@ -1611,7 +1612,7 @@ function matchPlanFor(state: EditorState, base: SceneDocument, picks: readonly M
 }
 
 export function validateEditorScene(
-  room: RoomDocument,
+  roomFacts: RoomDocument,
   scene: SceneDocument,
   products: Record<string, EditorProduct>,
   baseline: PreviousAnchors,
@@ -1619,6 +1620,8 @@ export function validateEditorScene(
   customBaseline: EditorFurnitureBaseline,
   options: ValidationOptions & { modularContext?: ModularContext } = {},
 ): ValidationResult {
+  // LV-8k-2: the save gate reads the room under the wall profile (a shared wall's niche cap is 0.08), the same object when there is none.
+  const room = profiledRoomNow(roomFacts);
   const dims = dimsOf(products);
   const templates = customBaseline.templates ?? EMPTY_TEMPLATES;
   // MOD-3b §3.1: the modular catalogue, baseline and visible products of the open design (an explicit `modularContext` wins:

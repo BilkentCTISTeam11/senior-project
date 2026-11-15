@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { designLayerIssues, designOf, effectiveRoom, type DesignRoom } from '@keyif/scene-engine';
+import { designLayerIssues, designOf, effectiveRoom, factsOf, type DesignRoom } from '@keyif/scene-engine';
+import { useProfiledRoom } from '../wallProfile.store';
 import { isDesignZoneOfKind, type DesignZone, type Joinery, type WallZone } from '@keyif/scene-schema';
 import { useEditorStore } from '../editor.store';
 import { isMultiTouchGesture, onSecondFinger } from '../three/touchGesture';
@@ -73,11 +74,12 @@ export function WallStrip({ wallId, wallIndex, length, room }: { wallId: string;
   const holes = useMemo(() => openingRects(room, wallIndex), [room, wallIndex]);
   const zones = useMemo(() => wallZonesOf(layer ?? [], wallId), [layer, wallId]);
   const boxes = useMemo(() => joineryOf(layer ?? [], wallId), [layer, wallId]);
+  const profiled = useProfiledRoom(factsOf(room)); // LV-8k-2: the raw room under its wall profile
   const red = useMemo(() => {
     if (!layer?.length) return new Set<string>();
-    const issues = designLayerIssues(layer, designOf(effectiveRoom(room as never, { designZones: layer }) as DesignRoom), baseline ?? []);
+    const issues = designLayerIssues(layer, designOf(effectiveRoom((profiled ?? room) as never, { designZones: layer }) as DesignRoom), baseline ?? []);
     return new Set(issues.filter((i) => i.severity === 'BLOCK').flatMap((i) => [...i.zoneIds, ...(typeof i.details?.otherZoneId === 'string' ? [i.details.otherZoneId] : [])]));
-  }, [layer, room, baseline]);
+  }, [layer, room, profiled, baseline]);
   const selected = [...zones, ...boxes].find((z) => z.id === selectedId) as WallZone | Joinery | undefined;
   const selectedRect = selected ? itemRect(selected, ceiling) : null;
 
