@@ -1,6 +1,9 @@
 # M9-7b: Detector box accuracy, from capture to editor placement
 
-Status: draft rev 1 (2026-11-15), for architect review. No code yet.
+Status: draft **rev 2** (2026-11-15), for architect review. No code yet.
+- Rev 1 was the first draft. **Rev 2** applies the owner's answer to Q7 (Owner answers): the depth-measured **3D proxy box** is now
+  mandatory for every fused detector class. It becomes slices P1 (log-only) and P2 (switch-on per class), and it is the box that
+  M9-6 draws live and that the editor gets. Rev 2 changes are marked **(rev 2)**. The change list is §12.
 Owner request (2026-11-15): "Dedektör kutularının hassasiyeti". Detector boxes should land in the editor where the real item is,
 at a believable size, and the matcher's product should take that pose.
 Related: M9-1a (detector production), M9-1d (RoomPlan-first and C4 depth evidence), M9-1f (surface lane and carriers), M9-2
@@ -40,6 +43,16 @@ Related: M9-1a (detector production), M9-1d (RoomPlan-first and C4 depth evidenc
   evidence that C4 already computes, and bind curtains to openings.
 - **Scan-day ground truth** (section 5) is the only real accuracy measure. Its result decides whether detector boxes can ever
   earn exact-size AUTO.
+- **(rev 2) 3D proxy box, mandatory (§3.6).**
+  - Today a detector box has two measured axes (ray × pixels) and a per-class default third axis.
+  - The owner requires a real 3D box with all three axes and the true position measured, comparable to RoomPlan's boxes.
+  - Design: per cluster, back-project the LiDAR depth inside the 2D box over many frames. Separate the object from the wall,
+    floor, ceiling and RoomPlan boxes behind it. Keep a bounded voxel summary. Fit yaw and three robust extents, each with a
+    `measured | clamped | default` status.
+  - The same box is what M9-6 draws live, what the mark JSON carries (`box3d` v1) and what the editor gets.
+  - It ships log-only first (P1). It is switched on per class (P2) when that class meets the scan-day tape targets.
+  - Where LiDAR cannot measure an axis, the class fallback stays and is labelled `default`, for example: glass, mirror faces,
+    flush spots, and floor items seen only from the front.
 
 ## 1. Facts from code (branch `docs/m9-7-placement-specs` = main 320969b5)
 
@@ -125,6 +138,107 @@ Related: M9-1a (detector production), M9-1d (RoomPlan-first and C4 depth evidenc
   - duplicates;
   - clamp and default size awareness in the AUTO tiers;
   - box spill past wall ends (boxes only; products are clamped).
+
+### 1.5 (rev 2) Depth available to a 3D proxy box (iOS, `apps/mobile/modules/capabilities/ios/`)
+
+Paths in this subsection are relative to that folder unless they start with `docs/` or `tests/`. `tests/` means
+`apps/mobile/modules/capabilities/tests/`.
+
+**Is depth on during a RoomPlan scan?**
+- The app runs a plain `RoomCaptureSession.Configuration()` (`RoomCaptureHost.swift:376`) and sets no frame semantics itself.
+- **Measured on the phone** (LV-0 probe): RoomPlan's own session runs with `frameSemantics = 24`, which is `.sceneDepth` +
+  `.smoothedSceneDepth`. Both maps were present in ≥ 99.7 % of sampled frames (`docs/tasks/mobile/LV-0-results.md:25,27,42`).
+  - This is a measurement of RoomPlan's behaviour, not a documented guarantee. P1 logs presence again
+    (`stats.depth.framesWithSceneDepth`, `RoomDetector.swift:238,436`).
+
+**How a frame's depth reaches the detector.**
+- The tap polls `session.currentFrame` (`RoomFrameTap.swift:151`). The tap does not own the session delegate.
+- `FrameSample` records `hasSceneDepth`/`hasSmoothedSceneDepth` (`RoomFrameTap.swift:35-36`).
+- It copies both maps, each with its confidence map, **only** when both of these hold (`:37-42`):
+  - `captureDepth` is true, which is wired to `RoomDetector.wantsDepth` (`RoomCaptureHost.swift:117`;
+    `RoomDetector.swift:131`: loaded, not stopped, not refused, not busy);
+  - tracking is normal.
+- `RoomDepthMap.copy` (`RoomDepthCopy.swift:9-37`) makes a row-wise copy:
+  - depth: Float32 metres, **planar** (along the camera axis);
+  - confidence: UInt8 0/1/2 (low/medium/high).
+  - It accepts **any size up to 4096** (`:11`; `RoomDepthShadowMath.swift:80-84`).
+- **Resolution is not pinned in code.**
+  - 256×192 is only the size of the synthetic fixture in the C4 cost test (`tests/RoomDepthShadowTests.swift:445`).
+  - The real size is logged per scan as `stats.depth.width/height` (`RoomDepthShadowMath.swift:495,823-825`). No validation
+    doc records a phone value yet (§10).
+- **Lifetime.** The copies live as long as the sample, for one consumer call. They are never stored, logged or sent
+  (`RoomFrameTap.swift:20-21`; CON-12 header `RoomDepthShadowMath.swift:8-10`).
+
+**Rate (how many depth frames an object gets).**
+- The tap runs at 2 Hz nominal, 1 Hz at `fair`, and 0 at `serious`/`critical` (`CaptureUtilities.swift:151-158`).
+- Depth is copied only on frames the detector admits.
+- **LV-0 measured `fair` for most or all of each scan** (`docs/tasks/mobile/LV-0-results.md:29`). In practice that is
+  about 1 depth frame per second, and an object in view for 10 s gets about 10 depth frames from a handful of viewpoints.
+- The B-shadow block is skipped at `serious`/`critical` and the skip is counted (`RoomDetector.swift:330`). No frames arrive
+  then anyway.
+
+**What reads depth today (all log-only, except the surface lane's counting).**
+- **B-shadow observation, per candidate.** It runs for every fused class except SURFACE-first and label-only keys
+  (`RoomDetectorMath.swift:408`; `RoomDetector.swift:302-305`). Limits and gates:
+  - at most 8 candidates per frame, the best by score (`RoomDepthShadowMath.swift:27,502`);
+  - at most 400 strided reads, over the **central 60 %** of the box only (`:14,19,123-129`);
+  - a sample is valid when it is finite, in [0.3, 8] m and of confidence ≥ medium (`:20,26,139`);
+  - the near mode `d` is the 20th percentile, inside a **±0.25 m** band (`:22-24,150-157`).
+  - It produces one world point: the **front surface** at `d`, not a centre (`:523-527`). The size is still 2D: the box at
+    1 m × `d` (`:530`).
+  - For FLOOR keys only, a full-box pass yields `bottomY` (5th percentile of world heights in a ±0.3 m band, `:164-193,529`).
+  - These observations go to **B-shadow tracks**, not to clusters. A track is matched to the old cluster only at snapshot,
+    by ≤ 1.5 m horizontal distance (`:774-781`).
+- **C4 per-cluster evidence.** It is attached to the fused cluster, but **only for the 7 `DetectorC4.keys`**: mirror, AC,
+  chandelier, spotlight, ceiling light, ceiling fan and track (`RoomDetectorMath.swift:1019`; gates
+  `RoomDetector.swift:339`, `RoomDepthShadowMath.swift:544`).
+  - Per observation it keeps `depthM`, `point` (the same front-surface point), `size` = max(w, h) as one scalar (`:558`),
+    and `topY` for CEILING only (`:559`).
+  - The per-cluster summary holds the medians, a point residual and the view spread. Its lists are capped at 16 samples and
+    8 views (`RoomDetectorMath.swift:1030,1113-1155`).
+  - It is logged in `clusters[].c4` and acts only with `c4Enabled`, which defaults to false (`RoomDetector.swift:65-72`).
+- **C4 ROI counters, mirrors only.** At most 4 candidates per frame and 150 samples each (`RoomDepthShadowMath.swift:17-18`).
+  Each sample's ray is crossed with the wall plane, and behind-wall and in-front counts are taken (`:276-324`). **This is
+  the existing per-sample "distance to the wall plane" code** that the proxy's wall standoff reuses.
+- **Surface lane (M9-1f).** Its box centre is the depth point plus half an *estimated* depth along the ray. That depth is
+  0.8 × width, clamped to 0.05–0.6 m (`RoomSurfaceLane.swift:159-180,389-394`). It is a heuristic third axis, not a
+  measurement.
+- **Consequence.** **No code measures a third axis or a centre for any class.** Curtains, plants, radiators, wall art, hoods
+  and rugs have no per-cluster depth at all. The proxy box needs a **new per-cluster accumulator for every fused class**.
+  It should reuse the full-box strided pass (`roomDepthExtremeY`, `:171-193`) and add no third read of the map.
+
+**Cost gates and budgets that exist.**
+- `depthopt` (`tests/run-host-tests.sh:4,28-30`): the C4 evidence must add **< 1 ms per frame** in the `-O` build. Fixture:
+  8 mirror candidates, 256×192 raw + smoothed (`tests/RoomDepthShadowTests.swift:442-446`). Measured: +0.02 ms
+  (`docs/tasks/mobile/M9-1d-C4-false-marks-spec.md:168`).
+- `laneopt` (`tests/run-host-tests.sh:5,37-39`): surface lane p95 ≤ 1.5 ms per inferred frame
+  (`tests/RoomSurfaceLaneTests.swift:414-415`).
+- Phone (LV-0 probe, not the detector): depth copy p95 ≤ 0.13 ms; the probe's own depth processing p95 2.5–2.9 ms, max 9.6 ms
+  (`docs/tasks/mobile/LV-0-results.md:111-115`).
+- The per-frame `post` cost is logged as p50/p95/max (`RoomDetector.swift:426`). The B-shadow cost and the copy cost are
+  logged separately (`:347-348,434`).
+
+**What a box is today (the live box M9-6 draws and the crop recorder frames).**
+- `detectorClusterBox` (`RoomCropGen.swift:331-369`) builds the box like this:
+  - **Size:** w and h are the measured ray size, clamped per key. **d is the `detectorBoxSpecs` constant** (`:313-324`), or
+    0.15 m on a wall and 0.8 × w (0.2–0.6 m) on the floor for unlisted keys (`:344-347`).
+  - **Wall:** flush on the wall normal.
+  - **Floor:** the front-bottom point + d/2 along the view, facing the camera.
+  - **Ceiling:** hung from the anchor.
+- `publishClusterBoxes` (`RoomDetector.swift:371-388`) offers ≤ 60 of these to `clusterMailbox`, which the crop recorder
+  reads. M9-6 must not change that mailbox's semantics (consent scope, M9-6 §1.2).
+
+**Things the proxy must respect.**
+- Cluster arrays are copied by `detectorMarkPlan` (`RoomDetector.swift:397-399`). After M9-6 they are also copied by the live
+  plan about once a second, and M9-6 S0 adds `didSet` median caches to `DetectorCluster` (M9-6 §4.0).
+- Clusters grow to about 1350 in a real-sized room (M9-6 §8.1). The hard cap is 3000 (`RoomDetectorMath.swift:845`).
+- `DetectorMarkPlan` exports `reasons` and `clusters` only (`RoomDetectorMath.swift:639`). Two internals stay inside it:
+  - which members a wall merge absorbed into which lead (`:490`);
+  - the ground merge's `leadOf` map (`:548,616`).
+- **The native reseat overwrites the height of non-wall marks** with the processed floor or ceiling (`RoomCaptureHost.swift:330-333`).
+  A measured podium base would be lost there.
+- `television` is a RoomPlan category. The detector never boxes it; a TV box is only a veto source for other classes
+  (`RoomDetector.swift:336`). TV screens are therefore **not** a proxy-box case.
 
 ## 2. Measurements (local `keyif_m9`, read-only SELECTs, derived numbers only)
 
@@ -273,6 +387,14 @@ export function detectedPlacementHints(room: RoomDocument, opts?: { index?: Leve
      (shown as "en yakın ölçü").
    - **This narrows today's owner decision on `ROOM_MATCH_SIZE_AUTO_MODE` for every detector object, including those with
      quality OK. It ships only after owner Q7.**
+   - **(rev 2) Q7 is answered (Owner answers).** Rule 7 (a) is the interim rule. It generalises to a per-axis rule once P2
+     ships:
+     - for DETECTOR objects, an axis takes part in `fits` and in `passesSizeAuto` **only when
+       `captureQuality.size[axis] === 'MEASURED'`**;
+     - curtains still compare width only (FLEX).
+     - Before P2 every d is `DEFAULT`, so this is exactly rule 7 (a).
+     - After P2, a class whose proxy measured all three axes can reach `fits` on all three axes. Exact size-AUTO stays behind
+       the scan-day gate (§5).
 
 **Worker wiring.**
 - `objectsFromRoom` attaches the hint.
@@ -301,8 +423,14 @@ captureQuality?: {
   preSnap?: { baseYM?: number };  // raw box bottom above the floor before the normaliser's clamp (WALL items in S2; FLOOR only after S3 depth)
   fragment?: true;        // native S3 only: the size median rests on truncated boxes
   tier?: 'LOW';           // native A1c tier (today memory-only)
+  box?: 'DEPTH' | 'RAY';  // (rev 2) DEPTH = the P2 proxy box was used (mark carried `box3d`); RAY or absent = today's ray box
+  baseYM?: number;        // (rev 2) measured bottom above the processed floor (FLOOR, `box3d` only); replaces preSnap.baseYM for FLOOR
 }
 ```
+
+- **(rev 2)** With `box3d` (§3.6.6), `size.{w,h,d}` take the proxy's per-axis status. `MEASURED` stays `MEASURED` unless the
+  `detectedMarkSize` clamp changes the value; then it becomes `CLAMPED`. `clamped` maps to `CLAMPED` and `default` to
+  `DEFAULT`. Without `box3d`, S2 behaves as written: w and h are `MEASURED` or `CLAMPED`, and d is `DEFAULT`.
 
 - **Where it is set.** Only `normalizeCapture` sets it, only for `source: 'DETECTOR'`, and from fields that are already
   present.
@@ -343,8 +471,11 @@ Every change lives in the shared cluster math (`RoomDetectorMath.swift`), so the
      row of the 2D box lies inside a projected RoomPlan box), the ray hits the floor behind the item, so the position is too
      far and the size too large.
    - With the guard, such an observation adds no point or size. It only counts.
-3. **Depth-promoted position and size for FLOOR and CEILING.**
-   - C4 already computes per-observation depth `point`, `size` and `topY` (`RoomDetectorMath.swift:1102-1153`).
+3. **Depth-promoted position and size for FLOOR and CEILING.** **(rev 2: superseded by the proxy box, §3.6.)** The proxy's
+   centre, base and drop *are* the depth promotion, for every class. This item is no longer built separately. Its agreement
+   rule survives as the P1 log comparison of ray versus proxy (§3.6.9). Rev 1 text, kept for reference:
+   - C4 already computes per-observation depth `point`, `size` and `topY` (`RoomDetectorMath.swift:1102-1153`). **(rev 2
+     correction)** It does so only for the 7 C4 keys. `size` is a scalar and `point` is the front surface (§1.5).
    - When at least `minObs` depth samples agree, the ray-plane point is replaced:
      - FLOOR: horizontal position from the depth point, `baseY` = the depth bottom. This is the observed base that LV needs
        for podiums.
@@ -371,6 +502,278 @@ Every change lives in the shared cluster math (`RoomDetectorMath.swift`), so the
 | LOW from S2 | score < 0.6 or n < 5 | Native mark bars plus a margin. Re-tune after scan day. |
 | Truncation `EDGE_PX` | 8 px | About 1.3 % of 640 px. Needs a log-only check first. |
 
+### 3.6 (rev 2) The 3D proxy box (mandatory; slices P1 and P2)
+
+**Goal.**
+- Each fused detector cluster gets an **oriented 3D box in live ARSession world space**: centre, (w, h, d) and yaw.
+- The box is measured from LiDAR depth accumulated over all the frames that saw the object. Ray-plane hits are not used
+  for it.
+- Each axis carries a status:
+  - `measured`;
+  - `clamped`: measured, but forced into the class range or onto the plane offset;
+  - `default`: not measurable, so the class fallback.
+- The same box is:
+  - the M9-6 live box;
+  - the saved mark's `box3d`;
+  - the editor object (through `normalizeCapture`).
+- "Comparable to RoomPlan" means an oriented box with a real centre and extents. It does **not** mean the same accuracy on
+  every class: §3.6.5 lists where LiDAR cannot deliver.
+
+#### 3.6.1 Where it lives (pure Swift, host-testable)
+
+- **New file `RoomProxyBoxMath.swift`.**
+  - It imports Foundation, CoreGraphics and simd only, like `RoomDepthShadowMath.swift`. No `#if canImport(RoomPlan)` code.
+  - It holds the per-observation sampler, the store, the fit and the JSON rows.
+- **The store is outside `DetectorCluster`.** It is a queue-owned `DetectorProxyStores`, keyed by `clusterId`:
+  - `DetectorCluster` is copied by every mark plan (§1.5);
+  - M9-6 S0 adds caches to that struct;
+  - a value-type voxel set inside it would be copied once a second.
+- `RoomDetector` owns one `proxyStores` beside `depthShadow` and resets it in `stop()`, as `depthShadow` is reset
+  (`RoomDetector.swift:493`).
+- **Allocation.**
+  - A cluster gets a store only after it passes the cheap gates: n ≥ 2, a fused class, a key that is not label-only and not
+    SURFACE.
+  - Stores are limited to the **96 best clusters by `detectorRank`**.
+  - When a better cluster needs a slot, the lowest-ranked store is evicted. Evictions are counted in `stats.proxy.evicted`.
+  - Rationale: 60 marks is the ceiling (`detectorMarkLimit`), plus a margin for clusters still rising in rank.
+- **Merges.**
+  - `DetectorMarkPlan` gets an additive `leadOf: [Int: Int]`, filled by the wall merge (`:490`) and the ground merge
+    (`:616`, which already has `leadOf`).
+  - The fit of a merged lead uses the **union** of its members' stores, read-only and capped like one store. No store is
+    mutated by a plan.
+
+#### 3.6.2 Per observation (on the detector queue, inside the B-shadow block)
+
+The observation runs for a detection that was fused into a cluster with a store, whose B-shadow statistic is `ok`, and
+only while thermal is below `serious`.
+
+1. **Near mode.** Reuse that candidate's `roomDepthStat` (`RoomDepthShadowMath.swift:120-159`): raw map first, else smoothed;
+   `d` is its 20th percentile.
+2. **One full-box strided pass.** It generalises `roomDepthExtremeY` (`:171-193`), so `bottomY`/`topY` come from the same
+   pass and no third read is added.
+   - At most **256 reads** per detection, **128 at `fair`**.
+   - At most **6 proxy detections** per frame, the best by score, out of the shadow's 8.
+   - A sample is kept when:
+     - its confidence is ≥ medium (high is counted separately);
+     - its depth is in [0.3, **4.0**] m (precision falls with range);
+     - its depth lies in the class foreground band [d − 0.10, d + `proxyExtent(key)`].
+   - The existing ±0.25 m near band is not used here: it would cut plant canopies and chandeliers.
+3. **Back-project** with `roomDepthBackProject` (`:202-207`; planar depth).
+4. **Background and occluder rejection.** Prepare once per frame, as `RoomDepthC4Prep` does (`:213-255`). A sample is
+   dropped when it lies:
+   - within `ε = 0.03 m + 1 % of range` of the cluster's **own surface**: its live wall (by `surfaceId`) for WALL, the
+     floor plane for FLOOR, the ceiling plane for CEILING;
+   - **behind** that surface by more than ε. This removes mirror reflections and the view through glass; it uses the
+     wall-plane crossing of the C4 ROI (`:276-324`);
+   - within ε of **any other live wall rectangle**, or of the floor or ceiling plane inside the footprint;
+   - **inside a live RoomPlan box** grown by 0.02 m. That is the cabinet a plant stands on, or the sofa in front of a lamp.
+     Only boxes whose projected rect meets the 2D box are tested, at most 4.
+   - outside the footprint by more than 0.1 m.
+   - The near band already drops occluders in front of the object (a chair before a plant).
+5. **Accumulate** into the cluster's store:
+   - **4 cm voxels**, with integer coordinates relative to the store's anchor (Int16);
+   - per voxel: `hits` (UInt16), `frames` (UInt8, counted when the frame id differs from `lastFrame`) and `lastFrame`;
+   - per store: up to **16 admitted views** (camera position and centre ray, the B-shadow rule of 0.4 m or 12°,
+     `RoomDepthShadowMath.swift:31,398-400`), the frame count and the high-confidence share.
+6. **Count, don't keep.** A detection whose statistic is not `ok`, or whose samples were all rejected, only increments
+   `noDepth` or `rejected`. It never adds a voxel.
+
+#### 3.6.3 Fit (yaw, extents, centre)
+
+The fit runs at most **once per second per dirty store**, on the detector queue:
+- piggybacked on the M9-6 live-plan cadence when M9-6 is present (M9-6 §4.2);
+- otherwise on its own one-second check;
+- always at snapshot.
+
+1. **Support.**
+   - Use only voxels seen in ≥ 2 frames. This removes flying pixels at depth edges and people walking through.
+   - Drop voxels with no supported voxel among their 26 neighbours.
+2. **Yaw.**
+   - **WALL:** the live wall's yaw. The back face is the wall plane.
+   - **FLOOR and CEILING:**
+     1. Take the minimum-area rectangle of the convex hull of the supported voxel centres in xz (rotating calipers).
+     2. If it is within 12° of the nearest live wall direction (mod 90°), snap to that direction.
+     3. If the hull has < 8 voxels, or the rectangle's aspect is < 1.25 (a round item: plant, chandelier, fan), use the
+        nearest live wall's direction.
+   - The yaw source (`hull`, `wallSnap` or `wall`) is logged.
+3. **Extents** in the box frame (u along, v up, n the third axis), using count-weighted **p3/p97** plus one voxel per axis.
+   - **WALL:** n is the standoff, from 0 at the wall to the p97 of the samples' distance in front of the wall plane.
+   - **FLOOR:**
+     - bottom: the p3 height. Within 0.06 m of the live floor it snaps to the floor. Otherwise it stays measured, for
+       example a podium; `baseAboveFloor` is logged.
+     - top: the p97 height.
+   - **CEILING:**
+     - top: the ceiling plane;
+     - bottom: the p3 height (the drop).
+4. **Centre** = the box-frame midpoint of the extents, transformed to world. This is the measured position. It replaces the
+   ray-plane point and the front-bottom + d/2 rule.
+5. **Status per axis.**
+   - `measured` needs all of these:
+     - ≥ **3 frames** contributing to the store;
+     - ≥ **24 supported voxels**;
+     - a value inside the class range.
+   - **The horizontal depth axis of FLOOR and CEILING items** also needs one of:
+     - **wall-backed:** the far face lies within 0.08 m of a live wall, so the far face is the wall;
+     - a **horizontal spread ≥ 35°** among the store's admitted views.
+     - Seen only from the front, the back of a free-standing item is hidden. Then the axis is `default`.
+   - **WALL items** measure n from a single view, because the back is the wall.
+   - `clamped`:
+     - the measured value lies outside the class range (`detectorBoxSpecs`, plus a new per-key depth range), so it is
+       clamped to the range;
+     - or the extent hit the class maximum, which suggests two objects fused. This also sets the flag `oversize`.
+   - `default`: not measurable. The class fallback is used, as today.
+     - For classes declared round (plant, chandelier, ceiling fan, pendant), the fallback for d is the measured w, with
+       `defaultFrom: 'round'`. This is still `default`, never `measured`.
+6. **Box source.**
+   - `src: 'depth'` when w and h are both `measured`. Any `default` axis is filled from the fallback.
+   - Otherwise `src: 'ray'`, and the box is exactly today's `detectorClusterBox`. Nothing gets worse than today.
+   - Once a cluster's box is `depth`, it stays `depth` for the rest of the scan (latched). Its axes may still change between
+     `measured` and `clamped`. This keeps the live box from flipping between two geometries.
+
+#### 3.6.4 Third axis by anchor (what "every class" honestly means)
+
+| Anchor | w, h | Third axis | Position |
+|---|---|---|---|
+| WALL (radiator, AC, hood, curtain, wall art, mirror, sconce) | measured on the wall plane | **standoff** from the wall plane, measurable from one view | along and height from voxels; flush by construction |
+| CEILING (chandelier, fan, pendant) | diameter measured | **drop** measurable from one view; the second horizontal diameter needs a side view or the `round` default | xz from voxels |
+| FLOOR (plant, heater, floor lamp, dispenser) | w and h measured | **depth needs a side view (≥ 35°) or a backing wall**; often `default` | xz from voxels; base measured (podiums) |
+| Flat FLOOR/CEILING (rug, ceiling light, spot, track) | w and d measured (rug); flush lights often < 24 voxels | height is the class constant (`clamped`) | xz from voxels |
+
+#### 3.6.5 Where LiDAR fails (fallbacks kept, said honestly)
+
+- **Mirrors and glass.**
+  - LiDAR returns the reflected or transmitted scene behind the wall. That is the C4 `roiBehind` signal. Those samples are
+    dropped by step 4, and the mirror surface itself is often low-confidence.
+  - Third axis: the **plane offset**, the p97 standoff clamped to [0.01, 0.06] m. It is `measured` when inside that range,
+    else `clamped`.
+  - w and h: from the frame's voxels when there are enough, else from the ray (`src: 'ray'`).
+- **Wall art.** It is flat on the wall: depth = plane offset in [0.01, 0.08] m, as above. Glazed frames behave like a mirror.
+- **Curtains.**
+  - Opaque fabric returns well, so the standoff is measurable. Sheer curtains give a low valid share and fall back to the
+    ray box.
+  - **Width stays governed by S1 rule 3** (opening binding). Proxy width measures only the fragment that was seen.
+- **Small or flush ceiling items** (spot, plafonyer, track): usually fewer than 24 voxels after the ceiling-plane rejection,
+  so `src: 'ray'` with the class height. *Inference, not verified:* the 256×192 map is reported to be upsampled from a much
+  coarser LiDAR dot grid, so items a few centimetres thick blur into the ceiling.
+- **Dark or glossy items** (a black AC, a steel hood): low confidence. They fall back per axis.
+- **Plants:** sparse foliage gives holes, which p3/p97 over many frames tolerates. The pot base is often hidden, so the base
+  falls back to the floor or level snap.
+- **Beyond 4 m** no sample counts. Items seen only from far away stay `ray`.
+- **TV screens:** not a case (§1.5).
+
+#### 3.6.6 What it feeds
+
+1. **Mark JSON** (`SurfacePlacement.swift:301-345`). A new optional member, additive and versioned, written for detected
+   marks **only for classes switched on (P2)**:
+
+   ```json
+   "box3d": { "v": 1, "src": "depth", "center": [x, y, z], "size": [w, h, d], "yaw": 0.12,
+              "axes": ["measured", "measured", "default"], "defaultFrom": "class",
+              "frames": 7, "voxels": 212, "views": 4, "spreadDeg": 38,
+              "baseAboveFloor": 0.33, "standoff": 0.21, "flags": ["wallBacked"] }
+   ```
+
+   - It is in live world coordinates, like `position`. `baseAboveFloor` is FLOOR only and `standoff` WALL only. A CEILING box's
+     top is the ceiling plane, so its h is the drop and needs no extra member.
+   - `position`, `size` and `view` stay as today, so older JS ignores `box3d` and keeps working.
+   - `RoomMark.isFinite` covers the new numbers.
+   - **Reseat** (`RoomCaptureHost.swift:311-340`):
+     - The centre moves with `placementFitPoint` and the yaw with `placementFitDirection` (as `view` is rotated at
+       `:328,333`), **without** the y override of `:331`.
+     - FLOOR: y is rebuilt as the processed floor + `baseAboveFloor` + h/2.
+     - CEILING: y is the processed ceiling − h/2 (the top stays on the ceiling).
+     - WALL: the back-face point goes through `reseatPlacementWall`, plus normal × d/2.
+2. **`normalizeCapture.ts`**, when `mark.box3d?.v === 1` and every number is finite:
+   - **Size per axis:**
+     - `measured` goes through the `detectedMarkSize` clamp. If the clamp changes it, the axis becomes `CLAMPED`.
+     - `clamped` keeps its value.
+     - `default` takes today's default, or w when `defaultFrom` is `round`.
+   - **FLOOR and CEILING:**
+     - xz = the projected centre and `rotationY` = the projected yaw;
+     - **the wall snap at `:552-565` is bypassed** unless `flags` has `wallBacked`;
+     - the front-bottom + d/2 shift is not applied.
+     - y:
+       - FLOOR: `baseAboveFloor`, clamped to [0, ceiling − h], instead of the hard-coded 0 at `:575`;
+       - CEILING: `ceilingHeight − h`, as today, but with the measured drop as h.
+   - **WALL:** still projected onto the polygon wall and flush. The inward offset is the measured d/2.
+   - `captureQuality` (S2): `size.{w,h,d}` from `axes`, `box: 'DEPTH'`, and `baseYM` for FLOOR.
+   - **Effect on M9-6.** This closes M9-6 §12's "saved pose" divergence for switched-on classes: the live box and the saved
+     box come from the same centre and yaw.
+   - Old payloads, and marks without `box3d`, follow today's path unchanged.
+3. **S1 hints.**
+   - Rule 1 (floor level): with `captureQuality.baseYM`, `observedBaseY` is a real observation. The level lookup becomes a
+     cross-check: a mismatch over 0.10 m gives LOW, it does not override.
+   - Rule 6 (clamp inference) is skipped when `captureQuality.size` exists.
+4. **Matcher:** the per-axis rule in §3.2 rule 7 (rev 2).
+5. **M9-6 live overlay.**
+   - **The seam.** One new pure function, `detectorBox3d(cluster:, store:, walls:, ceilingHeight:) -> DetectorClusterBox?`,
+     returns the proxy box when the class is switched on and `src == 'depth'`. Otherwise it returns exactly
+     `detectorClusterBox(...)`. It returns the same struct, so the M9-6 `RoomLiveBox` conversion is unchanged.
+   - **Both callers use it:** M9-6's `detectorLiveBoxes` (M9-6 §4.2, step 3 "Box") and the snapshot's mark output. This is
+     how "the white box I see is the box I get" holds.
+   - **The crop recorder keeps `detectorClusterBox`/`clusterMailbox` unchanged** (consent scope, M9-6 §1.2). Photo framing
+     may therefore differ slightly from the live box. This is accepted: the crop only frames a photo.
+   - **Before P2** (M9-6 ships first): the live box is today's box (§1.5: ray w/h, `detectorBoxSpecs` d, wall flush, floor
+     front-bottom + d/2 facing the camera).
+   - **After P2, per class:** the live box is the proxy box. Its first fit can change size by more than 50 % or yaw by more
+     than 45°; M9-6 §5.3 snaps that with an opacity dip.
+   - **No new M9-6 style** in v1 (owner PQ1).
+6. **Per-class switch.**
+   - A new optional `proxyBox: true` per class in the JS class table (`apps/mobile/src/capture/detectorClasses.ts`). It is
+     decoded leniently into `RoomDetectorClass`, like `glassProne` (`RoomDetectorMath.swift:26,32-42`), in P1 already.
+   - Switching a class on after scan day is a **JS change with no native rebuild**.
+   - The table and the native raw-scan rows record which classes were on.
+
+#### 3.6.7 Budgets
+
+- **Per frame, detector queue (Mac `-O`, new host target `proxyopt`).**
+  - Fixture: 6 proxy detections, 256×192 raw + smoothed synthetic depth, 8 walls, 6 RoomPlan boxes and 96 stores.
+  - Gate: it adds **< 1.0 ms per inferred frame** (the `depthopt` convention, `tests/RoomDepthShadowTests.swift:442-446`).
+  - Phone assumption: 2–3× the Mac, so about 2–3 ms. That is under 1 % of the 1 s frame interval at `fair`.
+  - Logged on the phone as `stats.proxy.costMs` {p50, p95, max} and counted in `post`.
+- **Fit.** 60 dirty stores × 1024 voxels on the Mac `-O` must take ≤ 5 ms. It runs at most once per second, next to the M9-6
+  live plan, which is ≤ 4 % of the queue (M9-6 §4.2). Logged as `stats.proxy.fitMs`.
+- **Memory (hard caps).**
+  - A voxel record is 12 B (Int16 × 3, UInt16 hits, UInt16 lastFrame, UInt8 frames, 1 B padding).
+  - Each store holds **≤ 1024 voxels**. When it reaches the cap, it coarsens once to 8 cm and sets the flag `coarse`.
+  - Each store also holds ≤ 16 views (24 B each).
+  - **96 stores × (1024 × 12 + 16 × 24) B ≈ 1.2 MB of payload.** The host test asserts ≤ **2.5 MB** including container
+    overhead, measured as count × `MemoryLayout.stride` plus the dictionary capacity.
+  - The per-frame scratch (≤ 6 × 256 samples) is reused.
+- **Thermal.**
+  - `fair`: 128 reads per detection and at most 4 proxy detections; the fit is unchanged.
+  - `serious`/`critical`: no frames arrive (rate 0), and the B-shadow skip already covers it. The last fitted boxes stay
+    valid, and M9-6 §5.4 decides what is drawn.
+
+#### 3.6.8 Privacy
+
+- Depth samples exist only inside one consumer call (§1.5). Voxels exist only in detector-queue memory and are dropped at
+  `stop()`.
+- Neither is ever written to the raw scan, the room, a log or the server, and neither is uploaded.
+- The raw-scan block gets per-cluster **box numbers** only: centre, size, yaw, statuses and counts. That is the same class of
+  data as today's `clusters[].position/size`. The saved room gets only the box numbers in the object.
+- CON-12 is unchanged. Tests use synthetic numeric depth only, never images or depth from the owner's home.
+
+#### 3.6.9 Rollout
+
+- **P1, shadow (log-only).**
+  - The proxy runs and its box is logged beside today's ray box:
+    - `clusters[].proxy` = { box, axes, src, frames, voxels, views, spreadDeg, yawSource, flags, `deltaVsRay` };
+    - `stats.proxy` = { stores, evicted, noDepth, rejected, costMs, fitMs, bytesMax, measuredShare per anchor }.
+  - Nothing else changes: marks, live boxes, crops and JS.
+  - The P1 build should be the scan-day build. Otherwise there is nothing to compare with the tape.
+- **Scan day (§5, extended).** The tape table is compared with:
+  - the saved room (S1, S2);
+  - the raw-scan `clusters[].proxy` rows. The raw scan is exported through the route used for the C4 replay
+    (`tools/m9-replay`), and a new pure compare is added there.
+  - Output per class: errors per axis and the **`measured` rate**, which is reported, not assumed.
+- **P2, switch-on per class.**
+  - `proxyBox: true` is set for a class when **all** of its measured tape items meet §5's proxy targets, with at least
+    2 items.
+  - The other classes stay `src: 'ray'`.
+  - **What the owner sees meanwhile:** M9-6's white box with today's geometry (default d). The editor box also has the
+    default d. Size checks skip default axes (rule 7 (a)).
+
 ## 4. Interactions
 
 - **M9-6 live boxes.**
@@ -379,9 +782,17 @@ Every change lives in the shared cluster math (`RoomDetectorMath.swift`), so the
     sizing.
   - A LOW cluster (S3: fragment, few observations) may be drawn dashed. That is M9-6's choice; the flag comes from here.
   - S1 is editor-side and does not affect M9-6.
+  - **(rev 2)** The proxy box reaches M9-6 through one seam, `detectorBox3d` (§3.6.6 item 5).
+    - M9-6 ships first with today's 2-axis boxes.
+    - P1 changes nothing that M9-6 draws.
+    - P2 swaps the geometry per class. It changes one call in M9-6's `detectorLiveBoxes` (code owned by P2; the M9-6 spec
+      is not edited).
+    - P1 needs M9-6 S0 merged first: both touch `RoomDetectorMath.swift` and the cluster arrays.
+    - The fit uses M9-6's live-plan cadence when it is present.
 - **LV raised floors.**
   - S1 rule 1 replaces the fake `observedBaseY = 0` with the level under the footprint. S3 replaces it with a depth-observed
-    base.
+    base. **(rev 2)** In practice that is the proxy's `baseAboveFloor` (P2, `captureQuality.baseYM`), and the native reseat
+    keeps it (§3.6.6 item 1).
   - `LEVEL_MISMATCH` and `MATCH_LEVEL_TOLERANCE` keep their meaning, so a true contradiction is still refused.
   - Ceiling items keep `lowestCeilingOverFootprint` on apply.
   - The normaliser's flat `ceilingHeight − h` for boxes is left alone; S1b display may use the LV ceiling.
@@ -390,7 +801,7 @@ Every change lives in the shared cluster math (`RoomDetectorMath.swift`), so the
 - **Matcher tiers.** LOW means `approximate` or KEEP and is never AUTO. The depth axis is excluded for DETECTOR objects.
   Photo AUTO (P1d tables) also requires quality OK.
 
-## 5. Ground truth on scan day (cheap, about 20 minutes)
+## 5. Ground truth on scan day (cheap, about 20 minutes; **(rev 2) about 30 minutes** with item 11)
 
 **Items (8–10, one tape measure).** Each wall item is located by distance from a named room corner along its wall. Each floor
 or ceiling item is located by distances from two named walls.
@@ -405,6 +816,17 @@ or ceiling item is located by distances from two named walls.
 8. Range hood: width, bottom height, corner to left edge.
 9. Rug: width × depth, distances to two walls.
 10. Control: one wall length and the ceiling height. This bounds RoomPlan's own error, so it is not blamed on the detector.
+11. **(rev 2) Third axis:**
+    - radiator, AC and hood: depth from the wall to the front face;
+    - curtain: the stack's distance from the wall at mid-height;
+    - wall art and mirror: the front face's distance from the wall;
+    - plant on the floor and plant on the podium: canopy width in two directions (front-to-back and side-to-side);
+    - chandelier: both horizontal diameters and the drop;
+    - podium: its height (already in item 7);
+    - one free-standing floor item that is not round (heater or floor lamp base): w, d and the angle to the nearest wall,
+      estimated by eye as parallel, 45° or other.
+    - While scanning, note for each floor item whether it was walked around or seen only from the front. This explains
+      `default` results.
 
 **Entry.**
 - A table in the window's Turkish test artifact (owner Q5(a)), one row per item, holding the same numbers as above.
@@ -415,6 +837,9 @@ or ceiling item is located by distances from two named walls.
   - bound opening or not;
   - hint quality.
 - The report goes into the validation doc. No photo is taken or stored for this.
+- **(rev 2)** The P1 shadow boxes are compared by a pure compare in `tools/m9-replay`. It reads the raw-scan
+  `clusters[].proxy` rows (exported as for the C4 replay) and the same tape table. It reports per item: Δ centre, Δ base or
+  drop, Δ w, Δ h, Δ third axis, Δ yaw, and the status of each axis. Per class it reports the `measured` rate.
 
 **Acceptance targets** (p80 over the measured items of a class after S1 or S3; derived from what the matcher needs):
 
@@ -425,6 +850,24 @@ or ceiling item is located by distances from two named walls.
 | Ceiling (chandelier, spot) | xz ≤ 15 cm | diameter ≤ 15 %; drop ≤ 10 cm | Matched on w/h; the drop decides headroom |
 | Floor upright (plant, heater) | xz ≤ 15 cm; level correct on every podium item | h ≤ 15 % | Level errors are refusals today |
 | Rug | centre ≤ 15 cm | w, d ≤ 10 % | Flat: both axes measured |
+
+**(rev 2) Proxy-box switch-on targets (P2), per class.**
+- With 2–3 items per class from one home, the rule is **all measured items within the target** (not p80), with at least
+  2 items in the class.
+- An axis that came out `default` is not counted as an error. It is reported in the `measured` rate.
+
+| Class group | Centre | Base / drop | w, h | Third axis | Yaw |
+|---|---|---|---|---|---|
+| Wall upright (radiator, AC, hood) | along ≤ 8 cm | base ≤ 5 cm | w ≤ 10 %, h ≤ 15 % | standoff ≤ 4 cm | wall (exact) |
+| Flat wall (art, mirror) | along ≤ 8 cm | base ≤ 5 cm | w, h ≤ 10 % | front face ≤ 3 cm (plane offset) | wall |
+| Curtains | (width and centre by S1 rule 3) | top ≤ 5 cm | (S1) | standoff ≤ 5 cm | wall |
+| Floor upright (plant, heater, floor lamp) | xz ≤ 10 cm | base ≤ 4 cm, podium level correct | w ≤ 15 %, h ≤ 10 % | d ≤ 15 % when `measured` | ≤ 10° when not round |
+| Ceiling hanging (chandelier, fan, pendant) | xz ≤ 10 cm | drop ≤ 6 cm | diameter ≤ 15 % | 2nd diameter ≤ 15 % when `measured` | — |
+| Rug | centre ≤ 10 cm | — | w, d ≤ 10 % | (height: class constant) | ≤ 10° |
+| Flush ceiling (spot, ceiling light, track) | xz ≤ 10 cm | — | ≤ 20 % | (height: class constant, never measured) | — |
+
+- A class that does not reach its targets stays `src: 'ray'`: today's box, with rule 7 (a).
+- *Inference:* the floor-upright third axis may stay mostly `default` unless the owner walks around items (owner PQ3).
 
 **Exact size-AUTO** (3 cm **and** 5 %) is not a target for detector boxes. It becomes possible for a class only if the
 ground truth shows p90 within 3 cm on the measured axes, and never on a default axis.
@@ -461,7 +904,39 @@ ground truth shows p90 within 3 cm on the measured axes, and never on a default 
 - **API (S2):** create keeps it, PATCH strips it, retype or move removes it, an unknown `v` parses.
 - **Native (S3a):** Swift unit tests for the truncation filter (box at the edge → no size sample), the occlusion guard, and
   the depth promotion agreement rule. Log-only, so placement output does not change.
-- **Manual:** scan day per section 5 before and after S1, and after S3b. Evidence goes in the validation doc.
+- **(rev 2) Native proxy (P1)**: new host targets `proxy` (`-Onone`) and `proxyopt` (`-O`, `KEYIF_HOST_OPTIMISED=1`) in
+  `tests/run-host-tests.sh`.
+  - Each target has an explicit source list (the `depth` list plus `RoomProxyBoxMath.swift`) and keeps
+    `-warnings-as-errors`. Both are added to the default list.
+  - Fixtures are **synthetic numeric depth only**. A test renders `RoomDepthMap`s by ray-casting analytic scenes from chosen
+    camera poses: walls, floor, ceiling, boxes and cylinders, with seeded noise, confidence levels and dropouts.
+  - Cases:
+    - a 0.6 × 0.6 × 0.3 m radiator on a wall → standoff within 1 cm, w and h within 2 cm, all `measured`;
+    - a box 0.5 × 0.4 × 0.9 m on the floor, seen only frontally → d `default`;
+    - the same box with a 40° view spread → d `measured` within 3 cm, yaw within 5°;
+    - the same box yawed 30° from the walls → hull yaw; at 8° → `wallSnap`;
+    - a cylinder plant 0.5 m across → aspect < 1.25, wall yaw, d `default` with `defaultFrom: 'round'`;
+    - a plant on a 0.35 m RoomPlan podium box → the podium's samples are rejected and `baseAboveFloor` = 0.35 ± 0.02;
+    - a mirror with samples behind the wall → those are rejected, d = plane offset, `clamped` or `measured` per §3.6.5;
+    - a chandelier → drop within 3 cm, diameter within 5 %;
+    - a flush spot → `src: 'ray'`;
+    - a chair occluding half of a plant → the near band drops it;
+    - flying pixels at depth edges in a single frame → removed by the ≥ 2-frames rule;
+    - store eviction at 97 clusters;
+    - the voxel cap and coarsening;
+    - the union of a wall merge through `leadOf`;
+    - `proxyBox` absent or of the wrong type → off; decoding never fails.
+  - **Budgets:** `proxyopt` asserts < 1.0 ms added per frame and fit ≤ 5 ms (§3.6.7). The memory test asserts ≤ 2.5 MB.
+  - **Equivalence:** with every class off, the marks, `clusterMailbox` boxes, `clusters[]` rows (except the new `proxy`
+    member) and `c4-golden` are unchanged.
+- **(rev 2) P2:**
+  - native: `detectorBox3d` returns `detectorClusterBox`'s value bit for bit when off or `ray`;
+  - reseat keeps `baseAboveFloor` and rotates the yaw;
+  - mobile: `normalizeCapture` with `box3d` → the podium y, no wall snap, measured d, `captureQuality.box: 'DEPTH'`; without
+    `box3d` → output identical to today (golden);
+  - worker: per-axis status rule in `fits`/`passesSizeAuto`.
+- **Manual:** scan day per section 5 before and after S1, and after S3b. Evidence goes in the validation doc. **(rev 2)** The
+  P1 build is the scan-day build (§3.6.9).
 
 ## 7. Slices
 
@@ -471,8 +946,24 @@ ground truth shows p90 within 3 cm on the measured axes, and never on a default 
 | S1b | Editor box display at the hint pose (optional, owner Q6) | no | no |
 | S2 | `captureQuality` v1: schema, normaliser, API create/strip | no (JS build) | additive optional |
 | S0/S4 | Scan-day ground truth and `detectedAccuracyReport`, before S1 and after S3b | no | no |
-| S3a | Native truncation, occlusion and depth promotion, curtain/opening, log-only | yes | no |
+| S3a | Native truncation, occlusion and depth promotion, curtain/opening, log-only. **(rev 2)** Depth promotion is dropped (superseded by P1); truncation and occlusion stay because they improve the `ray` fallback. | yes | no |
 | S3b | Switch native estimates on after comparison | yes | no |
+| **P1 (rev 2, mandatory)** | 3D proxy shadow: `RoomProxyBoxMath.swift` (sampler, stores, fit, rows), the generalised full-box pass, `DetectorMarkPlan.leadOf`, the `proxyBox` class flag (decoded, off), `clusters[].proxy` and `stats.proxy`, host targets `proxy`/`proxyopt`. Log-only. | yes | no |
+| **P2 (rev 2, mandatory)** | Switch-on per class: `detectorBox3d` seam (M9-6 live boxes and mark output), `box3d` v1 in the mark JSON, reseat without the y override, the `normalizeCapture` `box3d` path, `captureQuality.box/baseYM`, the matcher per-axis rule, `proxyBox: true` per class in `detectorClasses.ts`. | yes (once); later classes are JS only | additive optional (S2 fields) |
+
+**(rev 2) Dependency order.**
+1. **M9-6 S0** (cached medians) goes first. P1 touches the same struct and file.
+2. In parallel:
+   - **M9-6 S1-core → S1-view → S3** ship the phone round with **today's 2-axis boxes**;
+   - **7b S1a** and **S2** go ahead (no native change).
+3. **7b P1** (+ S3a), on top of M9-6 S0. If it is ready, it rides in the M9-6 phone-round build; otherwise it goes in the
+   next build. **P1 must be in the scan-day build.**
+4. **Scan day** (S0/S4 with item 11) produces the per-class verdicts.
+5. **7b P2:**
+   - the native code and the JS path ship once;
+   - classes are switched on per verdict, which is a JS change only.
+   - P2 needs M9-6 S1-core (for the seam) and S2 (for `captureQuality`).
+6. **S3b** as before.
 
 ## 8. Risks
 
@@ -486,6 +977,30 @@ ground truth shows p90 within 3 cm on the measured axes, and never on a default 
 - **S2 field leaking into older clients.** The field is optional and unknown versions are ignored. Server-owned stripping
   follows the `AreaOrigin` precedent.
 - **S3 changes live boxes.** M9-6 must use the same math. S3a is log-only so a regression is visible before it ships.
+- **(rev 2) Few depth frames.**
+  - At `fair` (most of a scan, §1.5) an object gets about 1 depth frame per second.
+  - Fast walk-throughs may leave stores under 3 frames, which means `ray`.
+  - Mitigation: the `measured` rate is reported per class, and owner PQ3 decides about a hint.
+- **(rev 2) Floor third axis mostly `default`.**
+  - Items seen only from the front cannot have a measured back.
+  - This is reported honestly; it is not covered up with a prior. Round items use w as the fallback (still `default`).
+- **(rev 2) World drift and relocalisation.**
+  - Voxels are fixed world points. A RoomPlan re-alignment during the scan smears a store over two poses, and the box grows.
+  - Mitigation: p3/p97 percentiles, the class maximum (`oversize` → `clamped`), and the existing fuse radius, which already
+    splits clusters that jump.
+  - *Not measurable before a phone test.*
+- **(rev 2) Two objects in one cluster** (plants 0.6 m apart in the ground merge): the hull spans both. The class maximum
+  sets `oversize`. The width falls back to `clamped`, and the matcher treats it as unmeasured for AUTO.
+- **(rev 2) Cost on the phone.** The gate is on the Mac (< 1 ms per frame). The phone factor is assumed to be 2–3×.
+  `stats.proxy.costMs` and `post` show it. The thermal policy halves the reads at `fair`.
+- **(rev 2) Live box jumps at P2.** The first proxy fit can differ from the ray box by more than 50 %. M9-6 §5.3 snaps it with
+  an opacity dip. A class whose fit keeps oscillating between `ray` and `depth` would flicker. To avoid that, a cluster that
+  has switched to `depth` stays `depth` (latched) for the rest of the scan.
+- **(rev 2) Crop framing differs from the live box** for switched-on classes, because the crop recorder keeps
+  `detectorClusterBox` (consent scope). This is accepted and documented.
+- **(rev 2) Mirror and glass false fits.** If behind-wall rejection fails, for example when the wall plane is off by more
+  than ε, a reflection could feed the store. The ≥ 2-frames rule and the C4 evidence limit this. Mirror and wall-art classes
+  switch on last.
 
 ## 9. Open questions for the owner
 
@@ -516,6 +1031,24 @@ ground truth shows p90 within 3 cm on the measured axes, and never on a default 
   - (a) Leave depth out of the size comparison. A detector object is never "exact-size AUTO"; in `fits` mode it may be
     placed as "en yakın ölçü" (`autoLoose`). **(recommended)**
   - (b) Keep today's behaviour, where the default depth is compared like a measured one, until scan day.
+  - **(rev 2) Answered by the owner's requirement** (Owner answers): the proxy box is built (§3.6), and rule 7 (a) is the
+    interim rule, generalised per axis. It is not asked again.
+- **(rev 2) PQ1. What to show when an axis could not be measured (`default`), live and in the editor.**
+  - (a) The same white box with the class default for that axis, live and in the editor. The editor's object detail says
+    "derinlik tahmini" for such boxes. Matching ignores that axis. **(recommended)**
+  - (b) Draw the unmeasured faces dashed live (a new M9-6 style), and the same in the editor.
+  - (c) Do not save boxes with a `default` axis. Items would be lost.
+- **(rev 2) PQ2. When a class is switched on.**
+  - (a) After one scan day in your home with all measured items of the class within target. It is re-checked at the next
+    home scan, and the class goes back to `ray` if it fails. **(recommended)**
+  - (b) After two homes, like the C4 acceptance. This is slower.
+- **(rev 2) PQ3. A hint to show large floor items from the side.**
+  - (a) No hint in v1. The `measured` rate from the scan day decides. **(recommended)**
+  - (b) A small chip "Yandan da göster" near a large floor item whose depth is still `default` after 5 s in view.
+  - (c) Always, for every floor item.
+- **(rev 2) PQ4. On the scan day, should test builds also draw the shadow proxy box?**
+  - (a) No: only today's white box. The comparison comes from the log. **(recommended; two boxes would confuse the test)**
+  - (b) Yes: a second, cyan box in DEBUG builds only.
 
 ## 10. Not verified
 
@@ -526,6 +1059,21 @@ ground truth shows p90 within 3 cm on the measured axes, and never on a default 
 - The raised-area count used bounding rectangles, not `polygon` outlines.
 - The behaviour of `resolveFloorPlacement` for those 9 plants was inferred from code (`matchPlacement.ts:79-93`) and not run.
   An S1 failing test pins it first.
+- **(rev 2)** The phone's depth map size (only the 256×192 fixture exists, §1.5). It is logged in `stats.depth.width/height`
+  of the next raw scan.
+
+## 11. (rev 2) Unknown before a phone test
+
+- The depth map resolution and the confidence distribution inside a RoomPlan session on the owner's phone.
+- The share of high and medium confidence on the item classes: dark ACs, steel hoods, sheer curtains, foliage, glazed art.
+- **The `measured` rate per axis and class** in a normal walk-through, especially the floor third axis.
+- The real per-frame cost and the fit cost on the phone, and their thermal effect. The Mac gate assumes a 2–3× factor.
+- How much RoomPlan re-alignment or ARKit relocalisation smears the stores during a scan.
+- Flying-pixel magnitude at depth edges, and whether the 2-frame support rule is enough.
+- Whether ε = 3 cm + 1 % of range separates a flat item from its wall: art at 1–2 cm standoff may sit inside the noise
+  and come out `clamped`.
+- Whether mirrors produce clean behind-wall rejection on real walls.
+- The proxy accuracy itself against the tape (the §5 targets).
 
 ## Owner answers (2026-11-15, question dialog)
 
@@ -536,3 +1084,32 @@ ground truth shows p90 within 3 cm on the measured axes, and never on a default 
 - **Q5 tape measurements:** (a) a table in this window's Turkish test artifact (orchestrator default; the owner was told).
 - **Q7 depth of detector boxes:** the owner did not pick an option. His words: "ışın ile dedektör kutuların derinliğini ölçmese de proxy 3 boyutlu kutu yapabilmesi gerekiyor." Orchestrator's reading (told to the owner, to be corrected by him if wrong): the detector must produce a real 3D proxy box (all three axes measured) like RoomPlan's, even though the ray method cannot measure depth. So the native depth-based box (S3) is a requirement, not an optional later slice, and it must also feed the M9-6 live boxes. Until a box has a measured third axis, rule 7 (a) applies: the default depth is left out of size checks and the box is never exact-size AUTO.
 - Q6 (show unedited boxes at the corrected pose) is not answered yet.
+- **(rev 2) How rev 2 applies the Q7 requirement.** It is a requirement for every fused class. Where LiDAR cannot measure an
+  axis, the box keeps the class fallback, and the axis is labelled `default`, not presented as measured (§3.6.4–3.6.5).
+  PQ1–PQ4 (§9) are new and not answered yet.
+
+## 12. Rev 2 changes
+
+- §0: a summary bullet for the mandatory 3D proxy box.
+- §1.5 (new): verified depth facts.
+  - Depth is on in RoomPlan's session: measured, not configured.
+  - Copy conditions; resolution not pinned.
+  - Real tap rates; what B-shadow and C4 compute, and for which keys.
+  - Today's box geometry; cost gates; constraints (cluster copies, merge maps, reseat y override, TV not boxed).
+- §3.2 rule 7: Q7 answered; generalised to a per-axis status rule.
+- §3.3 S2: `captureQuality.box` and `baseYM`; size statuses from `box3d`.
+- §3.4 S3a item 3: superseded by the proxy box. The C4 depth facts are corrected (7 keys only, scalar size, front-surface
+  point).
+- §3.6 (new): the proxy box design.
+  - Store, sampler, fit and status rules.
+  - Third axis by anchor, and the failure cases.
+  - `box3d` v1, reseat, the normaliser path, matcher, the M9-6 seam and the class switch.
+  - Budgets, privacy and rollout.
+- §4: the M9-6 and LV interactions for the proxy.
+- §5: third-axis tape items (item 11, about 30 min in all); the P1 replay compare; per-class switch-on targets (all items
+  within target).
+- §6: host targets `proxy`/`proxyopt` with synthetic depth cases; P2 tests.
+- §7: slices P1 and P2 and the dependency order with M9-6.
+- §8: new risks.
+- §9: Q7 marked answered; PQ1–PQ4 added.
+- §10–11: new unknowns.
