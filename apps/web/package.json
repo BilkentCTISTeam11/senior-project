@@ -25,6 +25,7 @@
     "i18next-browser-languagedetector": "8.2.1",
     "lucide-react": "1.44.0",
     "maplibre-gl": "6.9.0",
+    "oidn-webgpu": "0.6.0",
     "openapi-fetch": "0.17.0",
     "qrcode-generator": "2.0.4",
     "react": "19.2.8",
@@ -33,6 +34,9 @@
     "react-router": "8.3.1",
     "tailwind-merge": "3.6.0",
     "three": "0.186.0",
+    "three-gpu-pathtracer": "0.0.27",
+    "three-mesh-bvh": "0.9.16",
+    "xatlas-web": "0.1.0",
     "zod": "4.6.1",
     "zustand": "5.0.15"
   },

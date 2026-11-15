@@ -18,6 +18,7 @@ import {
 } from './designOpeningActions';
 import { useDesignOpeningEdit } from './designOpenings.store';
 import { openingNoticeText } from './openingText';
+import { layerIssueText } from '../designZones/zoneText';
 
 const btn = 'min-h-11 min-w-11';
 const cm = (m: number) => Math.round(m * 100);
@@ -151,7 +152,7 @@ export function DesignOpeningsPanel() {
             <p className="text-xs text-ink-600" data-testid="opening-unpriced">{t('editor.design.skylight.unpriced')}</p>
             {issues.map((issue, i) => (
               <p key={i} role="alert" data-testid="opening-issue" data-code={issue.code} className="rounded-xl bg-danger-50 px-3 py-2 text-xs text-danger-600">
-                {t(`editor.issues.${issue.code}`, { defaultValue: issue.message, ...(issue.details ?? {}) })}
+                {layerIssueText(t, issue.code, issue.details, issue.message)}
               </p>
             ))}
           </section>

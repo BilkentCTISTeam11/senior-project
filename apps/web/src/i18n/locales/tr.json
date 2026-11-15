@@ -3967,8 +3967,21 @@
         "CEILING_TRANSITION_INVALID": "Eğimli geçiş bu alana uymuyor.",
         "AREA_GROUP_INVALID": "Grup bilgisi geçersiz.",
         "AREA_ID_DUPLICATE": "İki alan aynı kimliği taşıyor.",
-        "AREA_STEP_SHAPE": "Bu alan çizgiyle bölünemez."
-      }
+        "AREA_STEP_SHAPE": "Bu alan çizgiyle bölünemez.",
+        "CEILING_SLAB_INVALID": {
+          "THICKNESS_RANGE": "Kalınlık 1 ile 30 cm arasında olmalı ve panelin üstünde en az 2 cm boşluk kalmalı.",
+          "SLAB_ON_SLOPE": "Eğimli kenarlı bir alan ince panel olamaz; eğimi kaldırın ya da kalınlığı boş bırakın.",
+          "SLAB_ON_RISER": "Dikey basamak ince panel olamaz.",
+          "SLAB_ON_RING": "Orta açıklıklı (halkalı) bir alan ince panel olamaz.",
+          "SLAB_ON_SPLIT": "Basamak çizgisiyle belirlenen bir alan ince panel olamaz.",
+          "SLAB_AT_WALL": "İnce panel her duvardan en az 10 cm uzakta olmalı; paneli odanın içine alın.",
+          "SLAB_OVERLAP": "İnce panel başka bir alçak alanla ya da tavan çerçevesiyle üst üste binemez.",
+          "SLAB_NOT_LAST": "Işık dudağı kesitin son adımı olmalı ve yalnızca bir tane olabilir.",
+          "SLAB_NEEDS_LEDGE": "Işık dudağından önce, aynı inişte düz ve dolu bir kenar olmalı."
+        }
+      },
+      "thickness": "Kalınlık (cm)",
+      "thicknessNone": "Dolu"
     },
     "ceilingStep": {
       "tapHint": "Basamak çizgisinin iki ucuna dokun.",
@@ -4041,6 +4054,17 @@
           "DEGENERATE": "Bu kesit oda şekline sığmıyor.",
           "PARALLEL": "Bu kesit odanın bir köşesinde çizilemiyor; ölçüleri değiştirin.",
           "NESTING": "Kesit, odanın ortasında açık bir alan bırakmalı; toplam genişliği azaltın."
+        },
+        "CEILING_SLAB_INVALID": {
+          "THICKNESS_RANGE": "Dudağın kalınlığı 1 ile 30 cm arasında olmalı ve üstünde en az 2 cm boşluk kalmalı.",
+          "SLAB_ON_SLOPE": "Işık dudağı eğimli olamaz; dudağın inişi, öncesindeki düz kenarla aynı olmalı.",
+          "SLAB_ON_RISER": "Dikey bir basamak ışık dudağı olamaz; dudağın genişliği olmalı.",
+          "SLAB_ON_RING": "Bu kural çerçeve için geçerli değil.",
+          "SLAB_ON_SPLIT": "Bu kural çerçeve için geçerli değil.",
+          "SLAB_AT_WALL": "Bu kural çerçeve için geçerli değil.",
+          "SLAB_OVERLAP": "Bu kural çerçeve için geçerli değil.",
+          "SLAB_NOT_LAST": "Işık dudağı kesitin son adımı olmalı ve yalnızca bir tane olabilir.",
+          "SLAB_NEEDS_LEDGE": "Işık dudağından önce, aynı inişte düz ve dolu bir kenar olmalı."
         }
       },
       "readOnly": "Bu tavan kesiti bu sürümde düzenlenemiyor",
@@ -4066,7 +4090,23 @@
         "addStep": "Adım ekle",
         "removeStep": "Adımı kaldır",
         "maxSteps": "En fazla {{count}} adım eklenebilir.",
-        "invalidNumbers": "Tüm ölçüler 0 ya da daha büyük geçerli sayılar olmalı."
+        "invalidNumbers": "Tüm ölçüler 0 ya da daha büyük geçerli sayılar olmalı.",
+        "stepThickness": "Kalınlık (cm)",
+        "stepThicknessNone": "Dolu",
+        "lip": {
+          "label": "Gizli ışık dudağı",
+          "run": "Dudak genişliği (cm)",
+          "thickness": "Dudak kalınlığı (cm)",
+          "needsDrop": "Işık dudağı için iniş en az {{min}} cm olmalı.",
+          "block": {
+            "slope": "Eğimli kenarla birlikte kullanılamaz; önce eğimi kaldırın.",
+            "noLedge": "Dudaktan önce genişliği olan düz bir kenar gerekir."
+          },
+          "errors": {
+            "lipSlope": "Işık dudağı eğimli kenarla birlikte olmaz; eğimi kaldırın ya da dudağı kapatın.",
+            "lipDrop": "Işık dudağı için iniş en az 15 cm olmalı (ışık şeridi için 15-25 cm boşluk)."
+          }
+        }
       }
     },
     "structures": {
@@ -4147,7 +4187,7 @@
       "DESIGN_CEILING_CONCEPT_CONFLICT": "Tavan hazır tasarımları henüz kullanılamıyor.",
       "DESIGN_ZONE_PRODUCT_UNSUPPORTED": "Bu tür tasarım bölgesi henüz katalog ürünü kullanamaz; bir renk veya malzeme seçin.",
       "WALL_ZONE_NICHE_OVER_OPENING": "Duvar nişi bir kapıya veya pencereye taşıyor.",
-      "WALL_ZONE_NICHE_TOO_DEEP": "Duvar nişi duvarın izin verdiğinden (8 cm) daha derin olamaz.",
+      "WALL_ZONE_NICHE_TOO_DEEP": "Duvar nişi duvarın izin verdiğinden ({{maxCm}} cm) daha derin olamaz.",
       "NEW_WALL_BLOCKS_OPENING": "Yeni duvar bir kapıyı veya pencereyi kapatır.",
       "NEW_WALL_OVERLAPS_SOLID": "Yeni duvar başka bir yeni duvara, duvar kalınlaştırmasına veya yerleşik dolaba biniyor.",
       "JOINERY_OVERLAPS_JOINERY": "İki yerleşik dolap kutusu üst üste biniyor.",
@@ -4333,7 +4373,8 @@
         "dropOnly": "Bu spot yalnızca asma tavan altına yerleştirilebilir.",
         "overlap": "Başka bir tavan ürünü yolda. Spotu halkaları ona değmeyecek şekilde taşıyın.",
         "limit": "Bir tavan seviyesine en fazla 64 gömme spot yerleştirilebilir. Önce birini kaldırın.",
-        "size": "Bu spot için açılacak delik çok küçük olurdu, yerleştirilemez. Başka bir ürün seçin."
+        "size": "Bu spot için açılacak delik çok küçük olurdu, yerleştirilemez. Başka bir ürün seçin.",
+        "slab": "Bu panel ince olduğu için spot gömülemez. Spotu düz tavana ya da asma tavanın kalın kısmına koyun."
       },
       "reasons": {
         "flagOff": "Gömme tavan spotları şu anda kullanılamıyor, bu ürün yerleştirilemez.",
@@ -4348,7 +4389,8 @@
         "limit": "Bir tezgâhta en fazla 4 açıklık gösterilebilir. Birini kaldırın veya başka bir yüzey seçin.",
         "height": "Ürünün yüksekliği artık tezgâhına uymuyor. Taşıyın veya tasarımı yeniden yükleyerek hizalayın.",
         "support": "Burada yeterli düz tezgâh yok. Başka bir noktaya taşıyın.",
-        "host": "Bu ürün geçerli bir tezgâha bağlı değil. Ona yeniden bir yüzey seçin."
+        "host": "Bu ürün geçerli bir tezgâha bağlı değil. Ona yeniden bir yüzey seçin.",
+        "slab": "Bu panel ince; spotu düz kenara ya da tavana koyun."
       }
     },
     "pickWallForOpeningPrompt": "Kapının/pencerenin ekleneceği duvara tıklayın",
@@ -5017,7 +5059,8 @@
       "dropHint": "{{min}}–{{max}} cm",
       "dropClamped": "Sarkma en fazla {{max}} cm olabilir; {{max}} cm yapıldı",
       "dropAdjusted": "Sarkma {{cm}} cm yapıldı",
-      "dropReadout": "Sarkma {{cm}} cm"
+      "dropReadout": "Sarkma {{cm}} cm",
+      "reasonRecessSlab": "altındaki panel ince olduğu için gömme spot orada duramaz; spotu düz tavana ya da kalın kısma taşıyın ya da kaldırın"
     },
     "run": {
       "locked": "Mutfak dizisindeki modüller şimdilik yalnızca silinebilir.",
@@ -5383,7 +5426,8 @@
           "NO_SPLIT": "Bu çizgi odayı ikiye ayırmıyor"
         }
       },
-      "groupMixed": "Üyeler farklı yüksekliklerde"
+      "groupMixed": "Üyeler farklı yüksekliklerde",
+      "slabCleared": "Panel kalınlığı kaldırıldı: bu şekil ince panel olamaz."
     },
     "areaPreset": {
       "PELMET": "Perde kovanı",
@@ -5408,7 +5452,15 @@
         "PELMET_NO_WALL_IDS": "Bu odanın duvarları henüz numaralanmadı; perde kovanı için sayfayı yenileyip tekrar deneyin.",
         "PELMET_WALL_UNKNOWN": "Seçilen duvar bu odada yok.",
         "PELMET_RANGE": "Perde kovanı duvarın üzerinde kalmalı.",
-        "PRESET_AREA_INVALID": "Bu ölçüde hazır şekil odaya sığmıyor."
+        "PRESET_AREA_INVALID": "Bu ölçüde hazır şekil odaya sığmıyor.",
+        "CLOUD_AT_WALL": "Asılı panel duvardan en az 10 cm uzakta olmalı; paneli odanın içine alın."
+      },
+      "CLOUD": "Asılı panel",
+      "thickness": "Kalınlık (cm)",
+      "shape": "Panel şekli",
+      "shapes": {
+        "RECT": "Dikdörtgen",
+        "ROUND": "Yuvarlak"
       }
     },
     "design": {
@@ -5711,6 +5763,29 @@
       "blockedJoinery": "Bu eşya yerleştirilen dolap / üniteye giriyor; yerinde kaldı.",
       "blockedStraddle": "Bu eşya iki zemin seviyesine taşıyor; yerinde kaldı.",
       "stepped": "Başka bir zemin seviyesine çıktı / indi."
+    },
+    "colour": "Renk",
+    "colourWarm": "Sıcak",
+    "colourCool": "Soğuk",
+    "wallThickness": {
+      "title": "Duvar kalınlığı",
+      "field": "Kalınlık (cm, {{min}} ile {{max}} arası)",
+      "default": "Varsayılan ({{cm}} cm)",
+      "hint": "{{name}}: odanın iç ölçüsü değişmez, duvar dışa doğru kalınlaşır.",
+      "nicheLimit": "Bu duvarda niş en çok {{cm}} cm derin olabilir.",
+      "nicheNotice": "Bu tasarımda duvarın yeni kalınlığından daha derin {{count}} niş var. Nişler silinmez, duvarın izin verdiği kadar derin çizilir; derinliklerini azaltabilirsiniz.",
+      "uniform": "Bu kalınlıklar odanın şekline sığmıyor. Oda şimdilik hep {{cm}} cm'lik duvarlarla çiziliyor; bir duvarın kalınlığını azaltın.",
+      "range": "Duvar kalınlığı {{min}} ile {{max}} cm arasında olmalı.",
+      "saved": "Duvar kalınlığı güncellendi",
+      "undo": "Kalınlığı geri al",
+      "err": {
+        "RANGE": "Duvar kalınlığı 10 ile 60 cm arasında olmalı.",
+        "SHAPE": "Bu kalınlık odanın şekline sığmıyor: duvarlar birbirine giriyor. Daha ince bir değer deneyin.",
+        "UNKNOWN_WALL": "Bu duvar artık odada yok. Sayfayı yenileyip tekrar deneyin.",
+        "NO_WALL_IDS": "Duvarlar henüz numaralanmadı. Birazdan tekrar deneyin.",
+        "GENERIC": "Duvar kalınlığı kaydedilemedi. Sayfayı yenileyip tekrar deneyin.",
+        "FEATURE_DISABLED": "Duvar kalınlığı bu ortamda henüz açık değil."
+      }
     }
   },
   "messages": {
@@ -8260,6 +8335,73 @@
       "UNIT_HOME_INVALID": "Bu ev eklenemez: sana ait olmayabilir ya da silinmiş olabilir.",
       "NOT_FOUND": "Bina bulunamadı. Silinmiş olabilir.",
       "CONFLICT": "Bu ev başka bir binada olabilir ya da kayıt değişmiş. Sayfayı yenileyip tekrar dene."
+    }
+  },
+  "render": {
+    "title": "Render",
+    "button": "Render",
+    "checking": "Cihaz kontrol ediliyor…",
+    "unsupportedTitle": "Bu cihazda render yapılamıyor",
+    "reasons": {
+      "PHONE": "Bu cihazda henüz desteklenmiyor; bir bilgisayarda deneyin.",
+      "NO_WEBGPU": "Tarayıcınız WebGPU desteklemiyor.",
+      "NO_ADAPTER": "Kullanılabilir bir ekran kartı bulunamadı.",
+      "LIMITS_TOO_LOW": "Ekran kartı bu iş için yetersiz.",
+      "DEVICE_FAILED": "Ekran kartı başlatılamadı.",
+      "BACKEND_FALLBACK": "Tarayıcı WebGPU'yu gerçekten kullanamıyor."
+    },
+    "refusalTitle": "Render başlatılamadı",
+    "refusals": {
+      "CAMERA_OUTSIDE": "Render için odanın içinden bir bakış seçin",
+      "CAMERA_MODE": "Render yalnızca oda içinden yapılır. Kamera menüsünden gezinti görünümünü seçin.",
+      "NOT_PERSPECTIVE": "Render yalnızca oda içinden yapılır. Kamera menüsünden gezinti görünümünü seçin.",
+      "NO_SOURCE": "Görünüm henüz hazır değil. Biraz sonra tekrar deneyin.",
+      "NO_ROOM": "Oda henüz yüklenmedi."
+    },
+    "failureTitle": "Render durdu",
+    "failures": {
+      "DEVICE_LOST": "Ekran kartı bağlantısı koptu.",
+      "GPU_ERROR": "Ekran kartı bir hata verdi.",
+      "LOAD_FAILED": "Render bileşeni yüklenemedi. Bağlantınızı kontrol edip tekrar deneyin.",
+      "BUILD_FAILED": "Sahne render için hazırlanamadı.",
+      "READBACK_FAILED": "Görüntü okunamadı.",
+      "PREPARE_FAILED": "Sahne render için hazırlanamadı. Sayfayı yenileyip tekrar deneyin."
+    },
+    "phase": {
+      "preparing": "Hazırlanıyor…",
+      "building": "Sahne hazırlanıyor…",
+      "accumulating": "Işık hesaplanıyor…",
+      "denoising": "Gürültü temizleniyor…",
+      "done": "Hazır",
+      "cancelled": "Durduruldu",
+      "failed": "Durdu"
+    },
+    "progress": "%{{percent}} · {{seconds}} sn",
+    "remaining": "yaklaşık {{seconds}} sn kaldı",
+    "denoiseFailed": "Gürültü temizlenemedi; temizlenmemiş görüntü gösteriliyor.",
+    "stop": "Durdur",
+    "stopping": "Durduruluyor…",
+    "hiddenTab": "Sekme arka planda, render bekliyor",
+    "loadingView": "Render açılıyor…",
+    "openFailed": "Render açılamadı, sayfayı yenileyin",
+    "save": "Kaydet",
+    "share": "Paylaş",
+    "close": "Kapat",
+    "retry": "Yeniden dene",
+    "brightness": "Parlaklık",
+    "size": "Boyut",
+    "sizeStandard": "Standart (1280)",
+    "sizeLarge": "Büyük (1920)",
+    "saveFailed": "Görüntü kaydedilemedi.",
+    "imageAlt": "Render görüntüsü",
+    "notes": {
+      "estimated": "Işık değerleri tahminidir",
+      "dark": "Hiç ışık açık değil",
+      "recess": "{{name}}: tezgâh oyuğu çizilmedi",
+      "unsupported": "{{name}}: tam doğru çizilemedi",
+      "loading": "{{name}}: model yüklenmediği için çizilmedi",
+      "interiorDoors": "İç kapılardan gelen ışık gün ışığı sayıldı",
+      "more": "ve {{count}} tane daha"
     }
   }
 }

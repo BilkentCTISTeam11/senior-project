@@ -6013,6 +6013,8 @@ export interface components {
                     /** @enum {number} */
                     side: 1 | -1;
                 } | null;
+                /** @description LV-8d-3 slab thickness in metres; absent = a solid drop. See `shapes` 5 */
+                thickness?: number | null;
                 transition?: ({
                     /** @enum {string} */
                     kind: "CHAMFER";
@@ -6041,6 +6043,8 @@ export interface components {
                 profile?: {
                     drop: number;
                     run: number;
+                    /** @description LV-8d-3 slab thickness in metres; absent = a solid drop. See `shapes` 5 */
+                    thickness?: number;
                 }[];
                 transition?: {
                     /** @enum {string} */
@@ -6299,6 +6303,8 @@ export interface components {
                     /** @enum {number} */
                     side: 1 | -1;
                 } | null;
+                /** @description LV-8d-3 slab thickness in metres; absent = a solid drop. See `shapes` 5 */
+                thickness?: number | null;
                 transition?: ({
                     /** @enum {string} */
                     kind: "CHAMFER";
@@ -6327,6 +6333,8 @@ export interface components {
                 profile?: {
                     drop: number;
                     run: number;
+                    /** @description LV-8d-3 slab thickness in metres; absent = a solid drop. See `shapes` 5 */
+                    thickness?: number;
                 }[];
                 transition?: {
                     /** @enum {string} */
@@ -6987,6 +6995,8 @@ export interface components {
                     /** @enum {number} */
                     side: 1 | -1;
                 } | null;
+                /** @description LV-8d-3 slab thickness in metres; absent = a solid drop. See `shapes` 5 */
+                thickness?: number | null;
                 transition?: ({
                     /** @enum {string} */
                     kind: "CHAMFER";
@@ -7005,6 +7015,8 @@ export interface components {
                 profile?: {
                     drop: number;
                     run: number;
+                    /** @description LV-8d-3 slab thickness in metres; absent = a solid drop. See `shapes` 5 */
+                    thickness?: number | null;
                 }[] | null;
                 transition?: ({
                     /** @enum {string} */
@@ -7249,6 +7261,8 @@ export interface components {
                     /** @enum {number} */
                     side: 1 | -1;
                 } | null;
+                /** @description LV-8d-3 slab thickness in metres; absent = a solid drop. See `shapes` 5 */
+                thickness?: number | null;
                 transition?: ({
                     /** @enum {string} */
                     kind: "CHAMFER";
@@ -7267,6 +7281,8 @@ export interface components {
                 profile?: {
                     drop: number;
                     run: number;
+                    /** @description LV-8d-3 slab thickness in metres; absent = a solid drop. See `shapes` 5 */
+                    thickness?: number | null;
                 }[] | null;
                 transition?: ({
                     /** @enum {string} */
@@ -7518,6 +7534,8 @@ export interface components {
             modular: boolean;
             /** @description CV2-25 skirting presets are enabled in this environment (SKIRTING_ENABLED). */
             skirting: boolean;
+            /** @description LV-8k: a wall's typed thickness can be set (WALL_THICKNESS_ENABLED); off, a new or changed thickness is refused (422 FEATURE_DISABLED). */
+            wallThickness: boolean;
         };
         DesignModularCatalogueResponse: {
             systems: components["schemas"]["DesignModularSystemResponse"][];
@@ -10413,6 +10431,8 @@ export interface components {
                     /** @enum {number} */
                     side: 1 | -1;
                 } | null;
+                /** @description LV-8d-3 slab thickness in metres; absent = a solid drop. See `shapes` 5 */
+                thickness?: number | null;
                 transition?: ({
                     /** @enum {string} */
                     kind: "CHAMFER";
@@ -10431,6 +10451,8 @@ export interface components {
                 profile?: {
                     drop: number;
                     run: number;
+                    /** @description LV-8d-3 slab thickness in metres; absent = a solid drop. See `shapes` 5 */
+                    thickness?: number | null;
                 }[] | null;
                 transition?: ({
                     /** @enum {string} */
@@ -10499,7 +10521,7 @@ export interface components {
                 x: number;
                 z: number;
             }[];
-            /** @description LV-8a stale-client marker, shared by `raisedAreas` and `ceilingAreas`: this client knows `polygon`, `holes`, `split`, `bandSplit`, `groupId`, `preset` and `transition` and sends full lists; `3` additionally means it knows ceiling `holes` (a ring-shaped ceiling area): with `2` or no marker a ceiling ring can be neither created nor changed (400 CEILING_HOLES_UNSUPPORTED), an unchanged one is restored by id and a one whose outline changed loses its holes. A marked list replaces the stored list as sent and needs `baseUpdatedAt` (400 BASE_REQUIRED without it, 409 ROOM_CHANGED when the room moved on). Without the marker a room that stores several areas keeps the areas the payload does not mention and restores keys an older client dropped. `4` additionally means the client knows the frame `profile`: a frame object sent without it keeps the stored profile, `profile: null` clears it. Never stored */
+            /** @description LV-8a stale-client marker, shared by `raisedAreas` and `ceilingAreas`: this client knows `polygon`, `holes`, `split`, `bandSplit`, `groupId`, `preset` and `transition` and sends full lists; `3` additionally means it knows ceiling `holes` (a ring-shaped ceiling area): with `2` or no marker a ceiling ring can be neither created nor changed (400 CEILING_HOLES_UNSUPPORTED), an unchanged one is restored by id and a one whose outline changed loses its holes. A marked list replaces the stored list as sent and needs `baseUpdatedAt` (400 BASE_REQUIRED without it, 409 ROOM_CHANGED when the room moved on). Without the marker a room that stores several areas keeps the areas the payload does not mention and restores keys an older client dropped. `4` additionally means the client knows the frame `profile`: a frame object sent without it keeps the stored profile, `profile: null` clears it. `5` additionally means it knows the slab `thickness` (a ceiling area and a profile entry): below 5 an area or entry sent without it keeps the stored thickness, `thickness: null` clears it. Never stored */
             shapes?: number;
             /** @description Replaces the doors/windows in interior walls (task 50-E); omit to leave them unchanged. Openings of an interior wall that `structures` removes are dropped. */
             structureOpenings?: components["schemas"]["StructureOpeningInputDto"][];
@@ -10527,6 +10549,8 @@ export interface components {
             }[];
             /** @description CV3-01a: one id per edge of `floorPolygon`, sent only with it (else WALL_IDS_INVALID). An id is kept when it names a wall of this room and is not repeated; any other is replaced by a new one. Send it with every edit that adds or removes a corner; without it ids carry over only when the walls clearly stay in place. */
             wallIds?: string[];
+            /** @description LV-8k: sets (a number) or clears (`null`) the thickness of the listed walls, by wall id; walls not listed keep theirs, and every PATCH keeps stored thicknesses by wall id. Never together with `floorPolygon` (400 WALL_THICKNESS_INVALID, reason WITH_POLYGON). 400 WALL_THICKNESS_INVALID with `details.reason` (and `details.wallId` when one wall is meant): NO_WALL_IDS, DUPLICATE_ID, UNKNOWN_WALL, RANGE (0.10 to 0.60 m) or SHAPE (the bodies do not make a simple outline). A new or changed value while WALL_THICKNESS_ENABLED is off answers 422 FEATURE_DISABLED; clearing and the stored value sent again are allowed. Lowering a thickness under a stored niche is never refused (the niche is drawn at the new cap and warned). */
+            wallThickness?: components["schemas"]["WallThicknessInputDto"][];
             /** @description P3-4: named sub-areas of this one room (at most 8); zones need not tile the floor, the rest belongs to the space itself. A zone breaking a geometry rule is a 400 `ZONES_INVALID` with `details: { index, reason }`. Replaces the zones; omit to leave them unchanged (they follow a floor polygon edit and are clipped to it, see `zonesDropped`), an empty array removes them all. `null` is rejected. */
             zones?: components["schemas"]["RoomZoneInputDto"][];
         };
@@ -10714,6 +10738,12 @@ export interface components {
         WallColorInputDto: {
             colorHex: string;
             wallIndex: number;
+        };
+        WallThicknessInputDto: {
+            /** @description Metres, 0.10 to 0.60 (rounded to 1 cm; 0.10 is the default and is stored as absent). `null` clears the wall's value. A range or shape problem answers 400 WALL_THICKNESS_INVALID with `details.reason`. */
+            thickness: number | null;
+            /** @description The id of a wall of the room (`document.walls[i].id`). */
+            wallId: string;
         };
         WarnDto: {
             /** @description Sent to the person. */

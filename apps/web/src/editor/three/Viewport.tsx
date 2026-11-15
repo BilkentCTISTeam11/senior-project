@@ -40,6 +40,8 @@ import { ZoneHandles3D } from '../designZones/ZoneHandles3D';
 import { AreaEditToolbar3D } from '../areaEdit/AreaEditToolbar3D';
 import { draftAreasOver } from '../areaEdit/draftShellRoom';
 import { areaEdit3dEnabled } from '../sheets/areaListGate';
+import { RenderBridge } from '../render/RenderBridge';
+import { useRenderUi } from '../render/renderUi.store';
 
 /**
  * Safety net for stuck drags. If a drag's own onPointerUp/onPointerCancel never runs (a lost
@@ -296,6 +298,8 @@ export function Viewport() {
 
   // CV3-02 §10: draw calls and triangles next to the PerfMeter fps (dev builds with ?perf=1 only).
   const rendererOverlay = rendererOverlayEnabled(window.location.search);
+  // LV-8i: a render pauses the live frame loop through this (false, i.e. R3F's default 'always', unless a render runs).
+  const loopPaused = useRenderUi((s) => s.liveLoopPaused);
 
   const revealCanvas = () => {
     if (reducedMotion) return;
@@ -304,6 +308,7 @@ export function Viewport() {
   return (
     <div className="relative size-full bg-ink-100">
       <Canvas
+        frameloop={loopPaused ? 'never' : 'always'}
         shadows
         dpr={[1, 1.75]}
         orthographic={ortho}
@@ -345,6 +350,7 @@ export function Viewport() {
         <SceneContents stairView={stairView} />
         <EnvironmentLifecycle />
         {rendererOverlay && <RendererInfoProbe />}
+        {import.meta.env.VITE_RENDER === 'true' && <RenderBridge />}
       </Canvas>
       <SelectedItemToolbar />
       <InspectDimensionsLabel />

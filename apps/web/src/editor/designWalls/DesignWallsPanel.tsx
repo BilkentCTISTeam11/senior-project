@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ensureRoomWallIds } from '../../rooms/rooms.api';
 import { useTranslation } from 'react-i18next';
-import { designLayerIssues, designOf, effectiveRoom, wallsOf, WALL_BODY, type DesignRoom } from '@keyif/scene-engine';
+import { designLayerIssues, designOf, effectiveRoom, wallsOf, wallThicknessOf, type DesignRoom } from '@keyif/scene-engine';
 import { isDesignZoneOfKind, type DesignZone, type Joinery, type MaterialRef, type NewWall, type WallZone } from '@keyif/scene-schema';
 import { cn } from '../../lib/cn';
 import { formatPrice } from '../../catalog/catalog.api';
@@ -48,8 +48,11 @@ import {
   wallZonesOf,
 } from './designWallActions';
 import { useDesignWallEdit, type JoineryType, type WallTool } from './designWalls.store';
+import { WallThicknessField } from './WallThicknessField';
+import { wallThicknessEnabled } from '../wallThicknessGate';
 import { itemRect, WallStrip } from './WallStrip';
 import { wallNoticeText } from './wallText';
+import { layerIssueText } from '../designZones/zoneText';
 
 const btn = 'min-h-11 min-w-11';
 const JOINERY_TYPES: JoineryType[] = ['tv-unit', 'wardrobe', 'shelving', 'bench', 'custom'];
@@ -73,6 +76,7 @@ export function DesignWallsPanel() {
   const joineryType = useDesignWallEdit((s) => s.joineryType);
   const zonesSurface = useDesignZoneEdit((s) => s.surface);
   const room = useEditorStore((s) => s.room);
+  const wallThicknessOn = useEditorStore((s) => s.wallThicknessEnabled);
   const layer = useEditorStore((s) => s.scene?.designZones);
   const scene = useEditorStore((s) => s.scene);
   const baseline = useEditorStore((s) => s.designZonesBaseline);
@@ -192,6 +196,7 @@ export function DesignWallsPanel() {
             </p>
 
             {wall && wallId && <WallStrip wallId={wallId} wallIndex={wallIndex} length={wall.length} room={effective} />}
+            {wallThicknessEnabled() && wallThicknessOn && wall && wallId && <WallThicknessField key={wallId} room={room} wallId={wallId} wallIndex={wallIndex} design={design} />}
             <p role="status" aria-live="polite" className="sr-only" data-testid="wall-announce">
               <Announce />
             </p>
@@ -328,13 +333,14 @@ function SelectedItem({
   const isNew = isDesignZoneOfKind(zone, 'NEW_WALL');
   const rect = isZone || isBox ? itemRect(zone, effective.ceilingHeight) : null;
   const finish = (zone as { finish?: MaterialRef }).finish;
-  const wallIndex = isZone || isBox ? wallIndexOfId(useEditorStore.getState().room!, (zone as WallZone | Joinery).wallId) : -1;
+  const room = useEditorStore((s) => s.room)!;
+  const wallIndex = isZone || isBox ? wallIndexOfId(room, (zone as WallZone | Joinery).wallId) : -1;
   const lines = (cost?.surfaceLines ?? []).filter((l) => l.zoneIds?.includes(zone.id));
   const current: MaterialRef = finish ?? { key: surfaceRef(useEditorStore.getState().scene!, 'WALL', isZone || isBox ? wallIndex : undefined).key };
   const materialColorEnabled = useEditorStore((s) => s.materialColorEnabled);
   const setRect = (patch: Partial<NonNullable<typeof rect>>) => rect && setWallItemRect(zone.id, { ...rect, ...patch });
   const resolved = isZone ? design.wallZones.find((w) => w.zoneId === zone.id) : undefined;
-  const cap = nicheMaxCm(useEditorStore.getState().room!, Math.max(0, wallIndex));
+  const cap = nicheMaxCm(room, Math.max(0, wallIndex));
   const library = wallMaterialsInGroup('paint');
   const liningCm = isZone && (zone as WallZone).protrusion !== undefined ? cm((zone as WallZone).protrusion!) : null;
   const nicheCm = isZone && (zone as WallZone).niche !== undefined ? cm((zone as WallZone).niche!) : null;
@@ -364,7 +370,7 @@ function SelectedItem({
         <ul data-testid="wall-issues" className="space-y-1">
           {issues.map((i, k) => (
             <li key={`${i.code}-${k}`} role="alert" data-code={i.code} className={cn('rounded-xl px-3 py-1.5 text-xs', i.severity === 'BLOCK' ? 'bg-danger-50 text-danger-600' : 'bg-amber-50 text-amber-800')}>
-              {t(`editor.issues.${i.code}`, { defaultValue: i.message, ...(i.details ?? {}) })}
+              {layerIssueText(t, i.code, i.details, i.message)}
             </li>
           ))}
         </ul>
@@ -398,7 +404,7 @@ function SelectedItem({
             <CmField label={t('editor.design.wall.niche')} value={nicheCm ?? 0} min={0} max={NICHE_SCHEMA_MAX_CM} testid="wall-niche" onCommit={(v) => (v === 0 ? setNiche(zone.id, null) : setNiche(zone.id, v))} />
           </div>
           <p className="text-xs text-ink-600" data-testid="wall-niche-cap">
-            {t('editor.design.wall.nicheCap', { cm: cap, body: Math.round(WALL_BODY * 100) })} · {LINING_MIN_CM}–{LINING_MAX_CM} / {NICHE_MIN_CM}–{cap}
+            {t('editor.design.wall.nicheCap', { cm: cap, body: Math.round(wallThicknessOf(room, Math.max(0, wallIndex)) * 100) })} · {LINING_MIN_CM}–{LINING_MAX_CM} / {NICHE_MIN_CM}–{cap}
           </p>
           {liningCm !== null && (
             <p data-testid="wall-lining-effect" className="text-xs text-ink-700">

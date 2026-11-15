@@ -434,6 +434,8 @@ export interface EditorState {
   designWallsEnabled: boolean;
   /** LV-8g-2 `features.designOpenings` (DESIGN_OPENINGS_ENABLED): the skylight editor shows only while it is on (and `VITE_DESIGN_OPENINGS_EDIT`); a stored skylight always renders. */
   designOpeningsEnabled: boolean;
+  /** LV-8k `features.wallThickness` (WALL_THICKNESS_ENABLED): the "Duvar kalınlığı" field shows only while it is on (and `VITE_WALL_THICKNESS`); a stored thickness always renders. */
+  wallThicknessEnabled: boolean;
   /** LV-8g-2: the API's hint whether the room's ceiling is open to the sky (recomputed per design GET); null = an older API. Greys the tool out and gates the sky card; the server stays the authority. */
   ceilingExposure: CeilingExposure | null;
   /**
@@ -631,6 +633,8 @@ export interface EditorState {
     designWallsEnabled?: boolean;
     /** LV-8g-2: `features.designOpenings` and the design's `ceilingExposure`. */
     designOpeningsEnabled?: boolean;
+    /** LV-8k: `features.wallThickness`. */
+    wallThicknessEnabled?: boolean;
     ceilingExposure?: CeilingExposure | null;
     /** MOD-3b §3.1: `fetchModularCatalogueForScene` (null = unavailable) and `features.modular`. */
     modularCatalog?: ModularCatalog | null;
@@ -3977,6 +3981,7 @@ const state: EditorState = {
   designZonesEnabled: false,
   designWallsEnabled: false,
   designOpeningsEnabled: false,
+  wallThicknessEnabled: false,
   ceilingExposure: null,
   layerTarget: null,
   modularCatalog: null,
@@ -4128,6 +4133,7 @@ const state: EditorState = {
     designZonesEnabled = false,
     designWallsEnabled = false,
     designOpeningsEnabled = false,
+    wallThicknessEnabled = false,
     ceilingExposure = null,
     modularCatalog = null,
     modularVisibleProductIds,
@@ -4169,6 +4175,7 @@ const state: EditorState = {
       designZonesEnabled,
       designWallsEnabled,
       designOpeningsEnabled,
+      wallThicknessEnabled,
       ceilingExposure,
       modularCatalog,
       modularVisibleProductIds,

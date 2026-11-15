@@ -242,7 +242,7 @@ export interface DesignModularCatalogue {
 
 /** The design read also tells the editor which gated features this environment offers (CV3-01a Part E). */
 export interface DesignDetail extends DesignSaveResult {
-  features: { customFurniture: boolean; modular: boolean; itemParams: boolean; curtainLayers: boolean; skirting: boolean; materialColor: boolean; designZones: boolean; designWalls: boolean; designOpenings: boolean };
+  features: { customFurniture: boolean; modular: boolean; itemParams: boolean; curtainLayers: boolean; skirting: boolean; materialColor: boolean; designZones: boolean; designWalls: boolean; designOpenings: boolean; wallThickness: boolean };
   /**
    * LV-8g spec §4.1: whether the room's ceiling is open to the sky, recomputed on EVERY read (a level added later changes it). Only a hint so the
    * editor can grey the skylight tool out early; the server stays the authority. Present only while `DESIGN_OPENINGS_ENABLED` is on or the
@@ -314,6 +314,7 @@ export class DesignsService {
       designZones: this.config.get('DESIGN_ZONES_ENABLED'),
       designWalls: this.config.get('DESIGN_WALLS_ENABLED'),
       designOpenings: this.config.get('DESIGN_OPENINGS_ENABLED'),
+      wallThickness: this.config.get('WALL_THICKNESS_ENABLED'),
     };
   }
 

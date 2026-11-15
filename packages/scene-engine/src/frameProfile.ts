@@ -31,6 +31,95 @@ const FLAT_EPS = 1e-6;
 /** The smallest region (m2) of an exact inset of a ceiling (the open centre of a frame, a dropped area, the rest of a split). */
 export const MIN_REGION_AREA = 0.05;
 
+/** LV-8d-3: the thickness range of a slab (a thin drop with air above it), metres. */
+export const SLAB_MIN_THICKNESS = 0.01;
+export const SLAB_MAX_THICKNESS = 0.3;
+/** LV-8d-3: the least air between the slab's top and the main ceiling (`drop - thickness`), metres. */
+export const SLAB_MIN_AIR = 0.02;
+/** LV-8d-3: a slab AREA keeps this far from every wall, metres (frame lips never touch a wall: a solid band precedes them). */
+export const SLAB_MIN_WALL_GAP = 0.1;
+
+/** LV-8d-3: why a `thickness` is refused (`CEILING_SLAB_INVALID.reason`). */
+export type SlabReason =
+  | 'THICKNESS_RANGE'
+  | 'SLAB_ON_SLOPE'
+  | 'SLAB_ON_RISER'
+  | 'SLAB_ON_RING'
+  | 'SLAB_ON_SPLIT'
+  | 'SLAB_AT_WALL'
+  | 'SLAB_OVERLAP'
+  | 'SLAB_NOT_LAST'
+  | 'SLAB_NEEDS_LEDGE';
+
+export const SLAB_REASON_TEXT: Record<SlabReason, string> = {
+  THICKNESS_RANGE: 'A slab must be 1 to 30 cm thick and leave at least 2 cm of air above it.',
+  SLAB_ON_SLOPE: 'A slab cannot have a sloped edge.',
+  SLAB_ON_RISER: 'A slab cannot be a vertical step.',
+  SLAB_ON_RING: 'A slab cannot have holes.',
+  SLAB_ON_SPLIT: 'A slab cannot be a step zone (split or band).',
+  SLAB_AT_WALL: 'A slab must keep at least 10 cm from every wall.',
+  SLAB_OVERLAP: 'A slab cannot overlap another dropped area or the ceiling frame.',
+  SLAB_NOT_LAST: 'Only the last entry of a ceiling frame profile can be a slab, and only one.',
+  SLAB_NEEDS_LEDGE: 'A slab lip needs a flat solid ledge of the same drop before it.',
+};
+
+/** LV-8d-3: a `thickness` is present (`undefined` and a stored `null` mean a solid drop). */
+export const hasThickness = (v: unknown): boolean => v !== undefined && v !== null;
+
+/** LV-8d-3: `THICKNESS_RANGE` when `thickness` is not a finite number in range or leaves less than 2 cm of air under `drop`. */
+export function slabRangeIssue(thickness: unknown, drop: unknown): 'THICKNESS_RANGE' | null {
+  if (typeof thickness !== 'number' || !Number.isFinite(thickness)) return 'THICKNESS_RANGE';
+  if (thickness < SLAB_MIN_THICKNESS - 1e-9 || thickness > SLAB_MAX_THICKNESS + 1e-9) return 'THICKNESS_RANGE';
+  if (typeof drop !== 'number' || !Number.isFinite(drop) || drop - thickness < SLAB_MIN_AIR - 1e-9) return 'THICKNESS_RANGE';
+  return null;
+}
+
+/** LV-8d-3: the slab entry of a profile: its index `k` (the band's entry index) and thickness. */
+export interface FrameSlab {
+  k: number;
+  thickness: number;
+}
+
+/**
+ * LV-8d-3: the reason a profile's slab marking is refused, or `null` (no slab entry, or a valid one). Checked on the first
+ * entry that carries a `thickness`: `THICKNESS_RANGE`, `SLAB_ON_RISER` (`run: 0`), `SLAB_NOT_LAST` (another entry follows or
+ * another carries a thickness: exactly one slab entry, the last), `SLAB_ON_SLOPE` (its drop differs from the one before),
+ * `SLAB_NEEDS_LEDGE` (no entry before it, or that one is a vertical step, or not flat: the ledge is a solid flat band with
+ * `run > 0` at the SAME drop). Garbage entries never throw.
+ */
+export function slabReasonOfSteps(steps: readonly FrameStep[]): SlabReason | null {
+  const s = steps.findIndex((e) => hasThickness(e?.thickness));
+  if (s < 0) return null;
+  const step = steps[s]!;
+  if (slabRangeIssue(step.thickness, step.drop)) return 'THICKNESS_RANGE';
+  if (!(step.run > 0)) return 'SLAB_ON_RISER';
+  if (s !== steps.length - 1 || steps.some((e, i) => i !== s && hasThickness(e?.thickness))) return 'SLAB_NOT_LAST';
+  const before = s > 0 ? steps[s - 1]! : undefined;
+  const beforeDrop = before ? before.drop : 0;
+  if (Math.abs(step.drop - beforeDrop) >= FLAT_EPS) return 'SLAB_ON_SLOPE';
+  if (!before || !(before.run > 0)) return 'SLAB_NEEDS_LEDGE';
+  const ledgeStart = s > 1 ? steps[s - 2]!.drop : 0;
+  if (Math.abs(before.drop - ledgeStart) >= FLAT_EPS) return 'SLAB_NEEDS_LEDGE';
+  return null;
+}
+
+/** LV-8d-3: the valid slab entry of a profile, or `null` (none, or refused: a refused slab is drawn as its solid twin). */
+export function slabOfSteps(steps: readonly FrameStep[]): FrameSlab | null {
+  if (!Array.isArray(steps) || slabReasonOfSteps(steps) !== null) return null;
+  const k = steps.findIndex((e) => hasThickness(e?.thickness));
+  return k < 0 ? null : { k, thickness: steps[k]!.thickness as number };
+}
+
+/** LV-8d-3: {@link slabReasonOfSteps} for a frame (`null` for a frame without a profile). */
+export function frameSlabReason(frame: Pick<CeilingFrame, 'profile'>): SlabReason | null {
+  return hasFrameProfile(frame) ? slabReasonOfSteps(frame.profile) : null;
+}
+
+/** LV-8d-3: {@link slabOfSteps} for a frame (`null` for a frame without a profile). */
+export function frameSlabOf(frame: Pick<CeilingFrame, 'profile'> | undefined | null): FrameSlab | null {
+  return hasFrameProfile(frame) ? slabOfSteps(frame.profile) : null;
+}
+
 export type FrameProfileReason =
   | 'EMPTY'
   | 'TOO_MANY'
@@ -270,17 +359,23 @@ export interface FrameBand {
   dropInner: number;
   /** Both ends at the same height. */
   flat: boolean;
+  /** LV-8d-3: set only on the band of a valid slab entry (a cove lip): its thickness, metres. */
+  thickness?: number;
 }
 
 /** The bands of a valid profile geometry, in order. */
 export function frameBands(geo: Extract<FrameProfileResult, { ok: true }>): FrameBand[] {
   const bands: FrameBand[] = [];
+  const slab = slabOfSteps(geo.steps);
   let outer = geo.poly;
   let drop = 0;
   geo.steps.forEach((step, k) => {
     if (step.run > 0) {
       const inner = geo.rings[k]!;
-      bands.push({ k, outer, inner, dropOuter: drop, dropInner: step.drop, flat: Math.abs(step.drop - drop) < FLAT_EPS });
+      bands.push({
+        k, outer, inner, dropOuter: drop, dropInner: step.drop, flat: Math.abs(step.drop - drop) < FLAT_EPS,
+        ...(slab && slab.k === k ? { thickness: slab.thickness } : {}),
+      });
       outer = inner;
     }
     drop = step.drop;
@@ -303,7 +398,8 @@ export interface FrameRiser {
 
 /**
  * The risers of a valid profile: one per `run: 0` entry after the first (on that entry's ring), and the closing riser on the last
- * ring when the last drop is not 0. The wall-side start (a profile that begins with a `run: 0` entry) is the lip, see
+ * ring when the last drop is not 0 (LV-8d-3: for a valid cove, the closing riser on the last solid band's ring down to the slab's top,
+ * then the lip's fascia on the last ring). The wall-side start (a profile that begins with a `run: 0` entry) is the lip, see
  * {@link frameLipDrop}, not a riser here.
  */
 export function frameRisers(geo: Extract<FrameProfileResult, { ok: true }>): FrameRiser[] {
@@ -319,6 +415,14 @@ export function frameRisers(geo: Extract<FrameProfileResult, { ok: true }>): Fra
     });
   });
   const last = geo.steps[geo.steps.length - 1]!.drop;
+  const slab = slabOfSteps(geo.steps);
+  if (slab) {
+    // LV-8d-3: a cove. The closing riser belongs to the last SOLID band (the ledge before the lip): it stands on that band's inner
+    // ring and runs down to the slab's top level (`D - T`); the lip has only its fascia (height T, on the open ring) and top face.
+    risers.push({ ring: geo.rings[slab.k - 1]!, topDrop: 0, bottomDrop: last - slab.thickness, facing: 'INWARD' });
+    risers.push({ ring: geo.open, topDrop: last - slab.thickness, bottomDrop: last, facing: 'INWARD' });
+    return risers;
+  }
   if (last > FLAT_EPS) risers.push({ ring: geo.open, topDrop: 0, bottomDrop: last, facing: 'INWARD' });
   return risers;
 }

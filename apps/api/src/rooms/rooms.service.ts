@@ -70,6 +70,8 @@ import { StorageService } from '../storage/storage.service';
 import { DesignsService } from './designs.service';
 import { resolveDetectionSummary } from './detection-summary';
 import { ConsentStateService } from '../users/consent-state.service';
+import { AppConfigService } from '../config/app-config.service';
+import { applyWallThickness, planWallThickness } from './wall-thickness';
 import { type ApplyOpeningProductDto } from './dto/opening-product.dto';
 import { CAPTURE_COLOR_CONSENT_VERSION, CAPTURE_CONSENT_LATEST_VERSION, CAPTURE_CONSENT_REQUIRED_VERSION, isCurrentConsent, LEGACY_CAPTURE_CONSENT_VERSION } from '../users/consent';
 import {
@@ -91,6 +93,9 @@ import {
   keepFrameOrigin,
   deriveFrameFromProfile,
   guardFrameProfile,
+  keepStoredCeilingThickness,
+  keepStoredFrameThickness,
+  stripNullThickness,
   resolveAreaList,
   stripAreaOrigin,
   stripFrameOrigin,
@@ -182,6 +187,8 @@ export class RoomsService {
     @Optional() private readonly storage?: StorageService,
     /** M9-4: queues the scan-to-editor matcher after a capture room was written. Absent in older positional test constructions. */
     @Optional() private readonly matcher?: RoomMatchEnqueuer,
+    /** LV-8k: the `WALL_THICKNESS_ENABLED` flag; absent in positional test constructions, which reads as off. */
+    @Optional() private readonly config?: AppConfigService,
   ) {}
 
   async listMine(userId: string): Promise<RoomView[]> {
@@ -456,6 +463,10 @@ export class RoomsService {
     if (dto.floorPolygon && signedArea(dto.floorPolygon.map(([x, z]) => [round(x), round(z)] as Vec2)) < 0
       && hasWallKeyedData(current))
       throw new BadRequestException({ code: 'POLYGON_WINDING', message: 'The floor polygon must be counter-clockwise.' });
+    // LV-8k: validated against the STORED room (never together with a polygon); a throw here is a 400 / 422 before anything is built.
+    const wallThicknessPlan = dto.wallThickness !== undefined
+      ? planWallThickness(current, dto.wallThickness, { withPolygon: dto.floorPolygon !== undefined, enabled: this.config?.get('WALL_THICKNESS_ENABLED') === true })
+      : null;
     const polygon = dto.floorPolygon ?? current.floorPolygon;
     const ceilingHeight = dto.ceilingHeight ?? current.ceilingHeight;
     const openings = dto.openings
@@ -504,16 +515,21 @@ export class RoomsService {
     const ceilingAreasInput =
       dto.ceilingAreas !== undefined
         ? keepAreaOrigin(
-            keepStoredCeilingTransitions(
-              resolveAreaList(dto.ceilingAreas, {
-                kind: 'ceiling',
-                marked,
-                stored: current.ceilingAreas,
-                frames: storedCeilingFrames,
-                emptyKeepsAll,
-                onUnmarkedFullList,
-              }),
+            // LV-8d-3: below `shapes: 5` an area sent without `thickness` keeps the stored one (before the origin compare).
+            keepStoredCeilingThickness(
+              keepStoredCeilingTransitions(
+                resolveAreaList(dto.ceilingAreas, {
+                  kind: 'ceiling',
+                  marked,
+                  stored: current.ceilingAreas,
+                  frames: storedCeilingFrames,
+                  emptyKeepsAll,
+                  onUnmarkedFullList,
+                }),
+                current.ceilingAreas,
+              ),
               current.ceilingAreas,
+              dto.shapes,
             ),
             { stored: current.ceilingAreas, frames: storedCeilingFrames },
           )
@@ -540,8 +556,15 @@ export class RoomsService {
       dto.ceilingFrame !== undefined
         ? // LV-8d §10.10, in this order: stored transition, profile guard, derive width/elevation (before the schema parse and before
           // the origin compare), origin.
+          // LV-8d-3: between the profile guard and the derive, the entries' stored `thickness` is kept for a client below `shapes: 5`.
           keepFrameOrigin(
-            deriveFrameFromProfile(guardFrameProfile(keepStoredFrameTransition(dto.ceilingFrame, current.ceilingFrame), current.ceilingFrame, dto.shapes)),
+            deriveFrameFromProfile(
+              keepStoredFrameThickness(
+                guardFrameProfile(keepStoredFrameTransition(dto.ceilingFrame, current.ceilingFrame), current.ceilingFrame, dto.shapes),
+                current.ceilingFrame,
+                dto.shapes,
+              ),
+            ),
             current.ceilingFrame,
           )
         : current.ceilingFrame;
@@ -594,7 +617,11 @@ export class RoomsService {
       structureOpenings,
       // Carried-over openings follow their wall out; ones the client just sent must be valid.
       dto.structureOpenings === undefined,
-      (input) => reconcileWallIds(current.floorPolygon, current.walls, input, dto.wallIds ?? undefined).walls,
+      // LV-8k: `reconcileWallIds` keeps each kept wall's other fields (the thickness) by id on EVERY PATCH; a `wallThickness` plan is applied after it.
+      (input) => {
+        const walls = reconcileWallIds(current.floorPolygon, current.walls, input, dto.wallIds ?? undefined).walls;
+        return wallThicknessPlan ? applyWallThickness(walls, wallThicknessPlan) : walls;
+      },
       zonesInput,
     );
     assertOpeningKinds(dto.openings ?? [], dto.structureOpenings ?? []);
@@ -1391,7 +1418,7 @@ export class RoomsService {
     );
     // LV-5e: `transition: null` is the "clear" signal; the document never stores it (zod only accepts an object or absent).
     const parsedCeilingAreas = CeilingAreaSchema.array().safeParse(
-      stripNullTransition(stripNullDisplay(stripNullSplit(ceilingAreasInput))),
+      stripNullThickness(stripNullTransition(stripNullDisplay(stripNullSplit(ceilingAreasInput)))),
     );
     if (!parsedCeilingAreas.success) {
       const details = parsedCeilingAreas.error.issues.map((issue) => ({
@@ -1414,7 +1441,7 @@ export class RoomsService {
     // A client removes the frame by sending `null`; zod's `.optional()` only accepts `undefined`.
     const parsedCeilingFrame = CeilingFrameSchema.optional().safeParse(
       // LV-8d §10.10: create and capture derive width/elevation from a profile here (update already did, before the origin compare).
-      ceilingFrameInput === null ? undefined : deriveFrameFromProfile(stripNullTransition(ceilingFrameInput)),
+      ceilingFrameInput === null ? undefined : deriveFrameFromProfile(stripNullThickness(stripNullTransition(ceilingFrameInput))),
     );
     if (!parsedCeilingFrame.success) {
       const details = parsedCeilingFrame.error.issues.map((issue) => ({
