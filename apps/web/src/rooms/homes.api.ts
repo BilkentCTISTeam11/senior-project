@@ -54,6 +54,11 @@ export interface HomeSpaceView {
   scanPose?: { x: number; z: number; rotationY: number } | null;
   /** P3-3d: true while scans place the space; false once it was placed by hand (the alignment proposal leaves such a room alone). Absent counts as true. */
   captureManaged?: boolean;
+  /**
+   * P3-5 5b: for an UNPLACED room of a resumed scan session, where the room is in that session's own frame and the session's key; null
+   * once it is placed (or for a room that never belonged to a block). Spaces with the same `key` are one block (`sessionBlocks`).
+   */
+  sessionPose?: { key: string; x: number; z: number; rotationY: number } | null;
   room: HomeSpaceRoomView;
 }
 export interface HomeConnectionView {
@@ -293,6 +298,23 @@ export const savePlacements = (homeId: string, body: { baseUpdatedAt: string; sp
 export const refetchHome = (queryClient: QueryClient, homeId: string): Promise<HomeDetail> =>
   queryClient.fetchQuery({ queryKey: homeKey(homeId), queryFn: () => api<HomeDetail>(`/homes/${homeId}`), staleTime: 0 });
 
+// ---- P3-5 5b S6 block placement ------------------------------------------------------------------------------------------------
+
+/**
+ * `PUT /homes/:id/capture-blocks/:sessionKey/placement`: the poses of EVERY member of one pending scan (block) in the home frame, in one
+ * transaction. `baseUpdatedAt` is required (409 HOME_CHANGED when stale); a listed room that is not a member, or a member left out, is
+ * 409 BLOCK_CHANGED. Answers the home detail like `savePlacements`, which the caller puts in the cache.
+ */
+export const placeCaptureBlock = (homeId: string, sessionKey: string, body: { baseUpdatedAt: string; spaces: PlacementSpaceBody[] }) =>
+  api<HomeDetail>(`/homes/${homeId}/capture-blocks/${sessionKey}/placement`, { method: 'PUT', body });
+
+/**
+ * `POST /homes/:id/connections` for a DOOR between two rooms through their openings (the connection is USER-made, so later capture
+ * layouts never touch it). `baseUpdatedAt` is optional. Answers the home detail.
+ */
+export const addDoorConnection = (homeId: string, body: { spaceAId: string; openingAId: string; spaceBId: string; openingBId: string; baseUpdatedAt?: string }) =>
+  api<HomeDetail>(`/homes/${homeId}/connections`, { method: 'POST', body: { kind: 'DOOR', ...body } });
+
 export type PlacementErrorKind = 'changed' | 'stairOverlap' | 'stairParams' | 'stairSolid' | 'stairSolidUnresolved' | 'gone' | 'other';
 
 /** What a failed placement save means for the panel (the caller refetches on `changed`). */
@@ -306,4 +328,10 @@ export function placementErrorKind(error: unknown): PlacementErrorKind {
   if (error.code === 'STAIR_GEOMETRY_UNRESOLVED') return 'stairSolidUnresolved';
   if (error.statusCode === 404) return 'gone';
   return 'other';
+}
+
+/** What a failed BLOCK placement save means: BLOCK_CHANGED is "reload and try again" like HOME_CHANGED; the rest as `placementErrorKind`. */
+export function blockPlacementErrorKind(error: unknown): PlacementErrorKind {
+  if (isApiError(error) && error.code === 'BLOCK_CHANGED') return 'changed';
+  return placementErrorKind(error);
 }

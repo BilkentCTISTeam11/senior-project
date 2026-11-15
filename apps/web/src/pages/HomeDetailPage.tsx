@@ -3,7 +3,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
-import { defaultPlanLevel, homePlan, homeViewAngle, polygonArea, type SpaceVoid } from '@keyif/scene-engine';
+import { defaultPlanLevel, homePlan, homeViewAngle, polygonArea, sessionBlocks, type SpaceVoid } from '@keyif/scene-engine';
 import { isApiError } from '../api/client';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
@@ -73,6 +73,8 @@ export function HomeDetailPage() {
   // P3-3d: the layout mode (rooms placed by hand on the plan); `placingDirty` = it holds unsaved changes; `pendingView` = a view switch it asked about.
   const [placing, setPlacing] = useState(false);
   const [placingDirty, setPlacingDirty] = useState(false);
+  // P3-5 5b: the session key of the pending block the layout mode places; null = the ordinary single-room layout mode.
+  const [placeBlock, setPlaceBlock] = useState<string | null>(null);
   const [pendingView, setPendingView] = useState<View | null>(null);
   const panelRef = useRef<HTMLElement>(null);
   const planRef = useRef<HTMLDivElement>(null);
@@ -171,6 +173,20 @@ export function HomeDetailPage() {
   const typeOf = (room: { roomType: string | null; kind: string }) => (room.roomType ? t(`roomType.${room.roomType}`) : t(`homes.kind.${room.kind}`));
   const linkCount = (spaceId: string) => home.connections.filter((c) => !c.stale && c.spaceBId && (c.spaceAId === spaceId || c.spaceBId === spaceId)).length;
 
+  // P3-5 5b: the scans that still wait to be placed (unplaced rooms with a session pose), one block per scan session.
+  const blocks = sessionBlocks(home.spaces);
+  /** "Yerleştir": the plan view on the lowest level the block's rooms are on, in block mode. */
+  const startBlock = (key: string) => {
+    const block = blocks.find((b) => b.key === key);
+    const first = levels.find((l) => block?.members.some((m) => m.levelId === l.id));
+    setPickedView('plan');
+    if (first) setPicked(first.id);
+    setAllLevels(false);
+    setSelected(null);
+    setPlaceBlock(key);
+    setPlacing(true);
+  };
+
   const closePanel = () => {
     const spaceId = selected;
     setSelected(null);
@@ -218,6 +234,7 @@ export function HomeDetailPage() {
         if (placing && next !== 'plan') {
           if (placingDirty) { setPendingView(next as View); return; }
           setPlacing(false);
+          setPlaceBlock(null);
         }
         setPickedView(next as View);
       }}
@@ -274,14 +291,15 @@ export function HomeDetailPage() {
                 viewAngle={viewAngle}
                 selectedSpaceId={selected}
                 onSelect={setSelected}
-                onClose={() => { setPlacing(false); setPlacingDirty(false); }}
+                onClose={() => { setPlacing(false); setPlacingDirty(false); setPlaceBlock(null); }}
                 onDirtyChange={setPlacingDirty}
+                blockKey={placeBlock}
               />
             ) : (
               <>
                 {plan.rooms.some((r) => !r.invalid && r.polygon.length >= 3) && (
                   <div className="mb-2 flex justify-end">
-                    <Button size="sm" variant="secondary" data-testid="home-placement-toggle" disabled={!!stairEdit} onClick={() => setPlacing(true)}>
+                    <Button size="sm" variant="secondary" data-testid="home-placement-toggle" disabled={!!stairEdit} onClick={() => { setPlaceBlock(null); setPlacing(true); }}>
                       <MapPinned className="size-4" aria-hidden />{t('homes.placement.toggle')}
                     </Button>
                   </div>
@@ -362,6 +380,24 @@ export function HomeDetailPage() {
       {error === 'changed' && !dialog && <Alert tone="danger">{t('homes.changed')}</Alert>}
 
       {!placing && <OverlapCard home={home} />}
+      {!placing && blocks.length > 0 && (
+        <section data-testid="home-block-card" aria-label={t('homes.block.label')} className="space-y-2 rounded-xl border border-ink-200 bg-white p-3">
+          {blocks.map((b, i) => (
+            <div key={b.key} data-testid={`home-block-${b.key}`} className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-sm font-medium text-ink-950">{t('homes.block.pending', { count: b.members.length })}</p>
+              <Button
+                size="sm"
+                data-testid={`home-block-place-${b.key}`}
+                disabled={!!stairEdit}
+                {...(blocks.length > 1 ? { 'aria-label': t('homes.block.placeNth', { n: i + 1, count: b.members.length }) } : {})}
+                onClick={() => startBlock(b.key)}
+              >
+                <MapPinned className="size-4" aria-hidden />{t('homes.block.place')}
+              </Button>
+            </div>
+          ))}
+        </section>
+      )}
       {/* The view tabs are rendered once, above both branches, so a stage change (or a switch of view) never remounts the focused tab. */}
       {viewTabs}
       {overview ? (
@@ -441,7 +477,7 @@ export function HomeDetailPage() {
           cancel={t('homes.placement.keepEditing')}
           tone="danger"
           onCancel={() => setPendingView(null)}
-          onConfirm={() => { const next = pendingView; setPendingView(null); setPlacing(false); setPlacingDirty(false); setPickedView(next); }}
+          onConfirm={() => { const next = pendingView; setPendingView(null); setPlacing(false); setPlacingDirty(false); setPlaceBlock(null); setPickedView(next); }}
         >
           <p>{t('homes.placement.discardBody')}</p>
         </PlacementConfirm>

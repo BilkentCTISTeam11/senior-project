@@ -6972,7 +6972,45 @@
         "stairParams": "Bu yerleşimde merdiven geçerli sınırların dışına çıkıyor; odayı daha az kaydırın.",
         "stairSolid": "Bu yerleşimde bir merdiven duvara, kolona ya da başka bir katı cisme çarpıyor; odayı biraz kaydırın.",
         "stairSolidUnresolved": "Bu yerleşimde merdivenin çevresindeki geometri doğrulanamadı; hiçbir şey kaydedilmedi."
+      },
+      "block": {
+        "label": "Yerleştirilecek tarama",
+        "banner": "Yeni taranan odalar tek blok olarak planın yanında duruyor. Bloğu sürükleyin ve döndürün; odaların birbirine göre konumu değişmez. Kaydet'e basana kadar hiçbir şey saklanmaz.",
+        "afterNote": "Vazgeçerseniz tarama yerleştirilmeyi beklemeye devam eder.",
+        "hint": "Bir odayı sürükleyin: bütün blok birlikte hareket eder (Esc sürüklemeyi iptal eder). Ok tuşları bloğu 1 cm (Shift: 5 cm) kaydırır; [ ve ] ya da R ve Shift+R 1° döndürür; Ctrl+Z veya Cmd+Z geri alır.",
+        "title_one": "Yeni tarama: {{count}} oda",
+        "title_other": "Yeni tarama: {{count}} oda",
+        "marks": "Eski odalarla üst üste binen: {{overlaps}} · kesişen duvar: {{crossings}}",
+        "marksNone": "Eski odalarla üst üste binme yok.",
+        "doorTool": "Kapıdan yerleştir",
+        "doorHintNew": "Yeni odalardan birinin kapısına tıklayın.",
+        "doorHintOld": "Şimdi eski odalardan birinin kapısına tıklayın (başka bir kattaysa o kata geçin).",
+        "doorPickLabel": "{{room}} kapısı",
+        "snap": {
+          "ok": "Kapı {{width}} cm. Genişlik farkı {{delta}} cm, duvar aralığı ≈ {{gap}} cm (tahmin; kapı eşleşmesi ölçü değildir).",
+          "AMBIGUOUS": "İki yerleşim mümkün; birini seçin.",
+          "LEVEL": "Bu iki kapı farklı katlarda; yerleştirilmedi.",
+          "WIDTH": "Kapı genişlikleri {{delta}} cm farklı, bu aynı kapı olamaz; yerleştirilmedi.",
+          "NO_MATCH": "Kapı eşleşmedi; yerleştirilmedi. Bloğu elle yerleştirebilirsiniz."
+        },
+        "candidates": "Yerleşim seçenekleri",
+        "candidate": "Seçenek {{n}} (eski odalarla {{area}} m² örtüşme)",
+        "changed": "Ev değişti, yeniden deneyin",
+        "gone": "Bu tarama artık yerleştirilmeyi beklemiyor; başka yerde yerleştirilmiş ya da silinmiş olabilir.",
+        "close": "Kapat",
+        "savedTitle": "Odalar yerleştirildi",
+        "linkFailed": "Odalar yerleştirildi ama kapı bağlantısı kurulamadı.",
+        "linkRetry": "Kapıyı bağla",
+        "saveOverlap_one": "Yeni odalar eski odaların üstüne biniyor ({{count}} oda çifti).",
+        "saveOverlap_other": "Yeni odalar eski odaların üstüne biniyor ({{count}} oda çifti)."
       }
+    },
+    "block": {
+      "label": "Bekleyen taramalar",
+      "pending_one": "{{count}} yeni oda yerleştirilmeyi bekliyor",
+      "pending_other": "{{count}} yeni oda yerleştirilmeyi bekliyor",
+      "place": "Yerleştir",
+      "placeNth": "{{n}}. taramanın {{count}} odasını yerleştir"
     },
     "stairs": {
       "heading": "Merdivenler",
