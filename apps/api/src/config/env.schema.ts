@@ -132,6 +132,14 @@ export const envSchema = z.object({
   S3_FORCE_PATH_STYLE: bool.default(true),
   ASSET_PUBLIC_URL: z.string().url(),
   /**
+   * The private review bucket (renders and photo-model files). Its readers take it from `process.env` on each call
+   * (storage/review-keys.ts), and Nest copies only the VALIDATED keys of a `.env` file into `process.env`: without this
+   * line a value that lives in a `.env` file never arrived there, and the judge and the photo model stayed idle with
+   * NO_REVIEW_STORAGE (found on the local test stack, 2026-11-15). A value from the process environment (compose) was
+   * never affected. Empty = no review storage.
+   */
+  S3_REVIEW_BUCKET: z.string().trim().optional().default(''),
+  /**
    * OC-05 capture evidence: a private bucket of its own with a key pair of its own (endpoint and region are the S3_ ones). All
    * three together or none; empty = evidence off (the upload answers 503). Checked in `validateEnv` (evidenceStorageError).
    */
