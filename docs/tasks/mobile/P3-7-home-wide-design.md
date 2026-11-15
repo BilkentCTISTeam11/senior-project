@@ -204,4 +204,41 @@ read-only layer next to `HomeStairsLayer` (S9)? E4 Any plan to let `load()` hold
 
 ### Owner answers (2026-11-15, asked in the RoomPlan window)
 1. A home design set uses ONE design right; a copy uses one more; at most 5 sets per home; the item cap stays per room.
-Questions 2 to 4 (public link, item cap scope, bulk finish) are not answered yet; the build waits for them and for the editor team's E1-E4.
+2. **Public link: YES** ("Evet, bağlantı olsun"; the recommendation was no). See Rev 2 below; this is a new slice, S10, and it does not ship before the
+   lawyer has seen the text.
+3. Item cap: **per room** (as today; a set has no total cap).
+4. Bulk finish: **yes, with a confirmation dialog that lists the rooms, undoable in one step**; zone floors inside a room are kept (§5.2 as written).
+
+The build still waits for the editor team's E1-E4 (S5, S9).
+
+## Rev 2 (2026-11-15): public link for a home design set (slice S10)
+This replaces the "Sharing, privacy" row of §2.1 ("owner-only") for sets. Single-design sharing (`DesignShare`) is unchanged.
+
+**What a link exposes.** One link shows the plan of a whole home: every room's polygon, openings, levels, stairs and the placed products. That is more
+than a single-room share (`toPublicRoom`) and, with an address or a name next to it, identifies a household. So:
+
+1. **Explicit act, not a default.** A set is private until the owner creates a link. Creating one shows a dialog that states in plain Turkish what becomes
+   visible ("evin bütün katlarının planı ve seçili odalardaki ürünler; bağlantıyı bilen herkes görür") and requires a tick; the API stores who, when and the
+   text version (a new `ConsentType` value or a row on the share; decided with the architect, see below). No tick, no link.
+2. **Owner picks the scope.** Room multi-select, all on by default; a room left out is drawn as an empty outline with no name, items or finishes (the
+   outline cannot be dropped without breaking the plan). Outdoor spaces and the exterior (`homes.exterior`) are included only if ticked.
+3. **Never in the public payload:** home name, address or location fields, owner name or e-mail, scan photos, raw scan files, capture session ids, internal
+   ids of spaces not in scope, scanned furniture boxes of rooms not in scope, the building a home is mapped to. Room names are sent only for rooms in
+   scope; a "hide room names" switch sends the room type label instead. A new `toPublicHome` view lists fields by allow-list (not by spreading the row).
+4. **Revocation and expiry.** `HomeDesignShare { id, homeDesignId, tokenHash unique, createdById, createdAt, expiresAt?, revokedAt?, scope Json,
+   consentVersion }`, same token hashing as `DesignShare`. Default expiry 30 days (owner may choose 7 / 30 / none); revoke is immediate; revoked, expired
+   and unknown tokens all answer 404 with the same body. The set's page lists live links with "İptal et".
+5. **Automatic revocation.** Deleting the set, the home or the account, and soft-deleting a room in scope, revoke (set, home, account) or shrink
+   (room) the link in the same transaction; P3-4d merge of a room in scope drops it from the scope.
+6. **Live, not a snapshot.** A link shows the saved state at read time, as `DesignShare` does. The dialog says so. Frozen snapshots stay out (§2.2).
+7. **Crawlers and abuse.** `X-Robots-Tag: noindex, nofollow` and `Cache-Control: private, no-store` on the public read; the same throttle as the
+   single-design public read (60/min); the token is never logged; no `Referer` leak (`Referrer-Policy: no-referrer` on the public page).
+8. **Limits.** At most 3 live links per set. Plan gating follows single-design sharing (no new plan flag unless the owner asks).
+
+**Blocked on (not buildable today):** (a) the lawyer pack sent 2026-11-14 does not cover publishing a home plan by link; the privacy notice and the
+dialog text need a clause, so S10 waits for the lawyer's answer; (b) an architect and a security review of this revision (not done; this section is
+the orchestrator's draft); (c) S1-S3 (the set itself) and E1-E4. S10 is ordered last: S1..S9 ship owner-only first.
+
+**Tests S10 must carry:** allow-list snapshot of the public payload on the Evim fixture (no name, address, e-mail, session id); a room out of scope has
+no items and no name; revoked / expired / unknown all 404 with equal bodies; delete set / home / account revokes; merge and room delete shrink the
+scope; throttle; headers.
