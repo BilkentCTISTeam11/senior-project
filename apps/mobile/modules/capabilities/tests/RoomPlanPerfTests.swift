@@ -137,7 +137,13 @@ struct RoomPlanPerfTests {
       d.add(point: SIMD3(100, 100, 100), size: SIMD2(100, 100), score: 0.9)
       check(sameBits(c.position, SIMD3(2, 2, 2)) && !sameBits(d.position, c.position), "a copy does not share the cache")
       let memberwise = DetectorCluster(cls: "x", entry: perfPlant, surface: "floor", surfaceId: nil, n: 3, maxScore: 0.8)
-      check(sameBits(memberwise.position, .zero) && sameBits(memberwise.size, .zero), "the memberwise init still compiles and starts at 0")
+      check(sameBits(memberwise.position, .zero) && sameBits(memberwise.size, .zero), "the init with the old labels still compiles and starts at 0")
+      // Points and sizes passed to the initialiser are median-ed there (an observer cannot run in an init).
+      let seeded = DetectorCluster(cls: "x", entry: perfPlant, surface: "floor", surfaceId: nil, n: 3, maxScore: 0.8,
+        points: [SIMD3(1, 2, 3), SIMD3(5, 6, 7), SIMD3(2, 9, 4)], sizes: [SIMD2(0.2, 0.4), SIMD2(0.6, 0.1)])
+      check(sameBits(seeded.position, SIMD3(2, 6, 4)) && sameBits(seeded.size, SIMD2(0.4, 0.25)) && sameBits(seeded.position, perfReferencePosition(seeded.points)), "points and sizes passed to the init give fresh medians: \(seeded.position) \(seeded.size)")
+      var grown = seeded; grown.add(point: SIMD3(100, 100, 100), size: SIMD2(9, 9), score: 0.9)
+      check(sameBits(grown.position, perfReferencePosition(grown.points)), "and a later add keeps them current")
     }
 
     // 2. The plan is unchanged by the cache: every fixture cluster's cache equals the recomputed median, and the plan output fingerprints

@@ -287,10 +287,10 @@ struct DetectorCluster {
   var n = 0
   var maxScore: Float = 0
   /// M9-6 S0: the medians are cached and recomputed by the `didSet` observers, so a direct assignment (a test, a merge) is seen too.
-  /// A property observer does not run inside an initialiser: do not pass `points` or `sizes` to the memberwise `init` (nothing does).
+  /// A property observer does not run inside an initialiser, so the explicit `init` below computes both caches itself.
   var points: [SIMD3<Float>] = [] { didSet { medianPosition = Self.medianPoint(points) } }
   var sizes: [SIMD2<Float>] = [] { didSet { medianSize = Self.medianSize(sizes) } }
-  /// The cached `position` / `size` medians (internal only because a private stored member would make the memberwise `init` private); never assign.
+  /// The cached `position` / `size` medians; read-only outside the struct.
   private(set) var medianPosition = SIMD3<Float>.zero
   private(set) var medianSize = SIMD2<Float>.zero
   /// Horizontal unit directions from the camera to each hit (x, z), kept like `points`.
@@ -314,6 +314,18 @@ struct DetectorCluster {
   var c4 = DetectorC4Evidence()
   /// Minted at the cluster's first fuse and never changed (a wall merge keeps its lead's id); `det:<clusterId>` is the saved object's sourceId.
   var clusterId = UUID().uuidString.lowercased()
+  /// The memberwise initialiser the struct had before the cache (same labels, order and defaults), plus the cache: `points` and `sizes` passed here are
+  /// median-ed once, which the `didSet` observers cannot do inside an initialiser.
+  init(cls: String, entry: RoomDetectorClass, surface: String, surfaceId: String?, n: Int = 0, maxScore: Float = 0, points: [SIMD3<Float>] = [], sizes: [SIMD2<Float>] = [],
+       views: [SIMD2<Float>] = [], merged: Bool = false, mergedFrom: Int = 1, positionOverride: SIMD3<Float>? = nil, sizeOverride: SIMD2<Float>? = nil,
+       viewOverride: SIMD2<Float>? = nil, overlap: String? = nil, tier: String? = nil, conflict: RoomMarkConflict? = nil, obsN: Int = 0, scoreSum: Float = 0,
+       altStats: [String: DetectorAltStat] = [:], c4: DetectorC4Evidence = DetectorC4Evidence(), clusterId: String = UUID().uuidString.lowercased()) {
+    self.cls = cls; self.entry = entry; self.surface = surface; self.surfaceId = surfaceId
+    self.n = n; self.maxScore = maxScore; self.points = points; self.sizes = sizes; self.views = views
+    self.merged = merged; self.mergedFrom = mergedFrom; self.positionOverride = positionOverride; self.sizeOverride = sizeOverride; self.viewOverride = viewOverride
+    self.overlap = overlap; self.tier = tier; self.conflict = conflict; self.obsN = obsN; self.scoreSum = scoreSum; self.altStats = altStats; self.c4 = c4; self.clusterId = clusterId
+    medianPosition = Self.medianPoint(points); medianSize = Self.medianSize(sizes)
+  }
   var position: SIMD3<Float> { positionOverride ?? medianPosition }
   var size: SIMD2<Float> { sizeOverride ?? medianSize }
   /// The per-axis median of the observations, exactly the arithmetic the computed `position` / `size` used before the cache (empty is 0).
