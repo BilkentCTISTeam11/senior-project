@@ -75,10 +75,14 @@ export * from './capturedEdits';
 
 export * from './proxyPicker';
 export * from './captureChecks';
+export * from './zones';
+export * from './homeVoids';
+export * from './voidGuard';
 
 export * from './floorProfile';
 export * from './homePlan';
 export * from './nestedPairs';
+export * from './roomMerge';
 export * from './homeDollhouse';
 export * from './homeShell';
 export * from './homeStairs';

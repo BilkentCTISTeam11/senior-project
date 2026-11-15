@@ -2046,6 +2046,14 @@
             "maximum": 10000,
             "minimum": -10000,
             "type": "number"
+          },
+          "zones": {
+            "description": "P3-4: named sub-areas of this one room (at most 8); zones need not tile the floor, the rest belongs to the space itself. A zone breaking a geometry rule is a 400 `ZONES_INVALID` with `details: { index, reason }`.",
+            "items": {
+              "$ref": "#/components/schemas/RoomZoneInputDto"
+            },
+            "maxItems": 8,
+            "type": "array"
           }
         },
         "required": [
@@ -3103,6 +3111,14 @@
           },
           "surfaceColors": {
             "$ref": "#/components/schemas/SurfaceColorsInputDto"
+          },
+          "zones": {
+            "description": "P3-4: named sub-areas of this one room (at most 8); zones need not tile the floor, the rest belongs to the space itself. A zone breaking a geometry rule is a 400 `ZONES_INVALID` with `details: { index, reason }`.",
+            "items": {
+              "$ref": "#/components/schemas/RoomZoneInputDto"
+            },
+            "maxItems": 8,
+            "type": "array"
           }
         },
         "required": [
@@ -5491,6 +5507,14 @@
               "type": "object"
             },
             "type": "array"
+          },
+          "zones": {
+            "description": "P3-4: named sub-areas of this one room (at most 8); zones need not tile the floor, the rest belongs to the space itself. A zone breaking a geometry rule is a 400 `ZONES_INVALID` with `details: { index, reason }`.",
+            "items": {
+              "$ref": "#/components/schemas/RoomZoneInputDto"
+            },
+            "maxItems": 8,
+            "type": "array"
           }
         },
         "required": [
@@ -6374,6 +6398,14 @@
             "description": "metres",
             "example": 4.2,
             "type": "number"
+          },
+          "zones": {
+            "description": "P3-4: named sub-areas of this one room (at most 8); zones need not tile the floor, the rest belongs to the space itself. A zone breaking a geometry rule is a 400 `ZONES_INVALID` with `details: { index, reason }`.",
+            "items": {
+              "$ref": "#/components/schemas/RoomZoneInputDto"
+            },
+            "maxItems": 8,
+            "type": "array"
           }
         },
         "required": [
@@ -8062,6 +8094,107 @@
               "type": "object"
             },
             "type": "array"
+          },
+          "zones": {
+            "description": "P3-4: named sub-areas of the room (open plan), room frame, metres: `{ id, name, roomType, polygon, split?, source }`, at most 8. The key is absent when the room has no zones (or they are unreadable); read it as `[]`.",
+            "items": {
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "polygon": {
+                  "items": {
+                    "items": {
+                      "type": "number"
+                    },
+                    "maxItems": 2,
+                    "minItems": 2,
+                    "type": "array"
+                  },
+                  "type": "array"
+                },
+                "roomType": {
+                  "enum": [
+                    "LIVING",
+                    "DINING",
+                    "KITCHEN",
+                    "BEDROOM",
+                    "KIDS",
+                    "BATHROOM",
+                    "WC",
+                    "HALLWAY",
+                    "STUDY",
+                    "LAUNDRY",
+                    "OUTDOOR",
+                    "OFFICE",
+                    "RETAIL",
+                    "HOSPITALITY",
+                    "GYM",
+                    "CLINIC",
+                    "SCHOOL",
+                    "WAREHOUSE",
+                    null
+                  ],
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "source": {
+                  "enum": [
+                    "SECTION",
+                    "GEOMETRY",
+                    "USER"
+                  ],
+                  "type": "string"
+                },
+                "split": {
+                  "properties": {
+                    "a": {
+                      "items": {
+                        "type": "number"
+                      },
+                      "maxItems": 2,
+                      "minItems": 2,
+                      "type": "array"
+                    },
+                    "b": {
+                      "items": {
+                        "type": "number"
+                      },
+                      "maxItems": 2,
+                      "minItems": 2,
+                      "type": "array"
+                    },
+                    "side": {
+                      "enum": [
+                        1,
+                        -1
+                      ],
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "a",
+                    "b",
+                    "side"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "roomType",
+                "polygon",
+                "source"
+              ],
+              "type": "object"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -9296,6 +9429,280 @@
           "status",
           "companyName",
           "slug"
+        ],
+        "type": "object"
+      },
+      "MergeBZonesResponse": {
+        "properties": {
+          "dropped": {
+            "type": "number"
+          },
+          "kept": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "kept",
+          "dropped"
+        ],
+        "type": "object"
+      },
+      "MergeCeilingChangeResponse": {
+        "properties": {
+          "from": {
+            "description": "The removed room's ceiling height, m",
+            "type": "number"
+          },
+          "to": {
+            "description": "A's ceiling height, m: the merged room keeps it",
+            "type": "number"
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ],
+        "type": "object"
+      },
+      "MergeConnectionsResponse": {
+        "properties": {
+          "removed": {
+            "description": "Deleted: the doors between A and B, duplicates, openings already in use",
+            "type": "number"
+          },
+          "repointed": {
+            "description": "Kept and re-pointed from B to A (marked USER)",
+            "type": "number"
+          },
+          "stale": {
+            "description": "Of those, how many lost their opening and are marked stale",
+            "type": "number"
+          }
+        },
+        "required": [
+          "removed",
+          "repointed",
+          "stale"
+        ],
+        "type": "object"
+      },
+      "MergeDroppedResponse": {
+        "properties": {
+          "openings": {
+            "description": "Wall openings that lie on no wall of A, do not fit or collide: not moved",
+            "type": "number"
+          },
+          "structureOpenings": {
+            "type": "number"
+          },
+          "structures": {
+            "description": "Structures whose centre is outside A's floor",
+            "type": "number"
+          }
+        },
+        "required": [
+          "openings",
+          "structures",
+          "structureOpenings"
+        ],
+        "type": "object"
+      },
+      "MergeMovedResponse": {
+        "properties": {
+          "objects": {
+            "type": "number"
+          },
+          "openings": {
+            "description": "Wall openings of the removed room put on a wall of A (new ids)",
+            "type": "number"
+          },
+          "structureOpenings": {
+            "type": "number"
+          },
+          "structures": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "objects",
+          "structures",
+          "structureOpenings",
+          "openings"
+        ],
+        "type": "object"
+      },
+      "MergeSpaceDto": {
+        "properties": {
+          "baseUpdatedAt": {
+            "description": "Home updatedAt the client loaded; required unless dryRun; mismatch → 409 HOME_CHANGED (a retry of a merge that already happened is answered before this check)",
+            "format": "date-time",
+            "type": "string"
+          },
+          "dryRun": {
+            "description": "true: runs every check and answers the summary (merge only), takes no lock and writes nothing; baseUpdatedAt is ignored",
+            "type": "boolean"
+          },
+          "intoSpaceId": {
+            "description": "The larger room A that absorbs the space named in the path; its own id is 400",
+            "format": "uuid",
+            "type": "string"
+          },
+          "zoneName": {
+            "description": "Name of the zone; default: the name of the merged room",
+            "maxLength": 40,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "intoSpaceId"
+        ],
+        "type": "object"
+      },
+      "MergeSpaceResponse": {
+        "properties": {
+          "home": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/HomeDetailResponse"
+              }
+            ],
+            "description": "The home after the merge; absent for a dry run"
+          },
+          "merge": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MergeSummaryResponse"
+              }
+            ],
+            "description": "What the merge did (dry run: what it would do); absent on a replay (nothing was computed)"
+          },
+          "replay": {
+            "description": "true: the merge had already happened (a retry after a lost response); nothing was written, `home` is current",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "MergeSummaryResponse": {
+        "properties": {
+          "bZones": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MergeBZonesResponse"
+              }
+            ],
+            "description": "The removed room's own zones"
+          },
+          "ceilingChange": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MergeCeilingChangeResponse"
+              }
+            ],
+            "description": "Present when the two ceilings differ by more than 0.30 m"
+          },
+          "ceilingWarning": {
+            "type": "boolean"
+          },
+          "clippedArea": {
+            "description": "m²: the part of the removed room outside A's floor, cut off",
+            "type": "number"
+          },
+          "connections": {
+            "$ref": "#/components/schemas/MergeConnectionsResponse"
+          },
+          "dropped": {
+            "$ref": "#/components/schemas/MergeDroppedResponse"
+          },
+          "duplicates": {
+            "description": "Pairs of captured boxes (one per room) that look like the same object scanned twice; kept, the capture check asks",
+            "type": "number"
+          },
+          "floorDelta": {
+            "description": "m: the removed room's floor height minus A's; its objects move by it, a stair from or to it changes its rise by the same amount",
+            "type": "number"
+          },
+          "intoSpaceId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "matchedOpenings": {
+            "description": "Openings of the removed room that are the same opening as one of A's (not moved)",
+            "type": "number"
+          },
+          "mergedHasCapturedStair": {
+            "description": "A visible captured stair is in the merged room (a stair from the removed room needs a stair room)",
+            "type": "boolean"
+          },
+          "moved": {
+            "$ref": "#/components/schemas/MergeMovedResponse"
+          },
+          "removedSpaceId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "zone": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MergeZoneResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The zone the removed room became; null when it did not validate (zoneSkipped says why)"
+          },
+          "zoneSkipped": {
+            "enum": [
+              "TOO_SMALL",
+              "TOO_NARROW",
+              "NOT_ONE_PIECE",
+              "ZONE_LIMIT",
+              "INVALID"
+            ],
+            "type": "string"
+          },
+          "zoneSkippedReason": {
+            "description": "The validator's message when zoneSkipped is INVALID",
+            "type": "string"
+          }
+        },
+        "required": [
+          "intoSpaceId",
+          "removedSpaceId",
+          "zone",
+          "clippedArea",
+          "floorDelta",
+          "ceilingWarning",
+          "moved",
+          "dropped",
+          "matchedOpenings",
+          "duplicates",
+          "bZones",
+          "mergedHasCapturedStair",
+          "connections"
+        ],
+        "type": "object"
+      },
+      "MergeZoneResponse": {
+        "properties": {
+          "area": {
+            "description": "m², net of the zones inside it",
+            "type": "number"
+          },
+          "id": {
+            "description": "`zm_<removed space id>`: the marker a retry recognises",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "area"
         ],
         "type": "object"
       },
@@ -14382,6 +14789,11 @@
           "updatedAt": {
             "format": "date-time",
             "type": "string"
+          },
+          "zonesDropped": {
+            "description": "P3-4, PATCH only: present only when above 0 - how many stored zones the floor polygon edit dropped because they no longer fit (zones that still fit were clipped to the new floor). Absent when none was dropped.",
+            "minimum": 1,
+            "type": "integer"
           }
         },
         "required": [
@@ -14425,6 +14837,134 @@
           "WAREHOUSE"
         ],
         "type": "string"
+      },
+      "RoomZoneInputDto": {
+        "properties": {
+          "id": {
+            "description": "1-64 characters of [A-Za-z0-9_-]; unique within the room. Zone ids are kept as sent.",
+            "pattern": "^[A-Za-z0-9_-]{1,64}$",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 40,
+            "minLength": 1,
+            "type": "string"
+          },
+          "polygon": {
+            "description": "Room frame, metres. Ignored for a zone with `split`: the server derives it.",
+            "items": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            "maxItems": 32,
+            "minItems": 3,
+            "type": "array"
+          },
+          "roomType": {
+            "description": "The zone's function (the `RoomType` of a space); null = none.",
+            "enum": [
+              "LIVING",
+              "DINING",
+              "KITCHEN",
+              "BEDROOM",
+              "KIDS",
+              "BATHROOM",
+              "WC",
+              "HALLWAY",
+              "STUDY",
+              "LAUNDRY",
+              "OUTDOOR",
+              "OFFICE",
+              "RETAIL",
+              "HOSPITALITY",
+              "GYM",
+              "CLINIC",
+              "SCHOOL",
+              "WAREHOUSE",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source": {
+            "enum": [
+              "SECTION",
+              "GEOMETRY",
+              "USER"
+            ],
+            "type": "string"
+          },
+          "split": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RoomZoneSplitInputDto"
+              }
+            ],
+            "description": "A straight cut: the zone is the piece of the floor on `side` of the line a-b, minus the zones before it. `null` is rejected."
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "roomType",
+          "polygon",
+          "source"
+        ],
+        "type": "object"
+      },
+      "RoomZoneSplitInputDto": {
+        "properties": {
+          "a": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          },
+          "b": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          },
+          "side": {
+            "enum": [
+              1,
+              -1
+            ],
+            "type": "number"
+          }
+        },
+        "required": [
+          "a",
+          "b",
+          "side"
+        ],
+        "type": "object"
       },
       "RouteDto": {
         "properties": {
@@ -17261,6 +17801,14 @@
               "type": "string"
             },
             "maxItems": 40,
+            "type": "array"
+          },
+          "zones": {
+            "description": "P3-4: named sub-areas of this one room (at most 8); zones need not tile the floor, the rest belongs to the space itself. A zone breaking a geometry rule is a 400 `ZONES_INVALID` with `details: { index, reason }`. Replaces the zones; omit to leave them unchanged (they follow a floor polygon edit and are clipped to it, see `zonesDropped`), an empty array removes them all. `null` is rejected.",
+            "items": {
+              "$ref": "#/components/schemas/RoomZoneInputDto"
+            },
+            "maxItems": 8,
             "type": "array"
           }
         },
@@ -28227,6 +28775,111 @@
           }
         ],
         "summary": "Place a space: level, kind, room type and transform into the home frame",
+        "tags": [
+          "homes"
+        ]
+      }
+    },
+    "/api/v1/homes/{id}/spaces/{spaceId}/merge": {
+      "post": {
+        "description": "P3-4d. The space in the path (B) is removed and becomes the zone `zm_<B space id>` of `intoSpaceId` (A): A’s floor, walls, wall ids, colours, ceiling height and doors stay (the part of B outside A’s floor is cut off); B’s captured objects, structures, interior openings and the wall openings that lie on a wall of A move into A (new opening ids). The server classifies the pair from the stored geometry (nested: at least 85 % of B inside A, B at most 80 % of A, at most 0.5 m² outside); the client’s preview is never trusted. Connections: those between A and B are deleted, those of B are re-pointed to A and become USER rows (duplicates dropped, STAIR rows kept, an opening that did not move is cleared and the row marked stale). A STAIR that starts in B needs A to be a stair room. Designs: an empty design of B goes with it, a design of B with at least one item blocks (409 ROOM_HAS_DESIGN, details roomId, name, count). One transaction: a rejection of the merged document is 422 MERGE_INVALID and nothing is written. dryRun true answers `{ merge }` (no home) after every check, takes no lock and writes nothing. A retry after a lost response (B gone, A carries the zone) answers 200 `{ home, replay: true }` before the baseUpdatedAt check and writes nothing; when the merge made no zone there is no marker and the retry is 404 NOT_FOUND (details.spaceId): reload the home. There is no undo; deleting the zone later does not bring B back.",
+        "operationId": "HomeMergeController_mergeSpace_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "spaceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MergeSpaceDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MergeSpaceResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "VALIDATION_FAILED (body, baseUpdatedAt missing without dryRun, intoSpaceId equal to the path space); OPENING_ABOVE_CEILING: a moved opening is taller than A’s ceiling"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "NOT_FOUND: home unknown or another user’s; a space that is not a live space of this home (details.spaceId)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "HOME_CHANGED (stale baseUpdatedAt), ROOM_HAS_DESIGN (a design with items; details roomId, name, count), ROOM_CHANGED (a concurrent room write): nothing is written"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "MERGE_NOT_NESTED (details.reason NOT_PLACED, DIFFERENT_LEVEL, INVALID_DOCUMENT, INVALID_GEOMETRY, B_LARGER, or kind/share/ratio/outside), MERGE_FLOOR_MISMATCH, MERGE_KIND_MISMATCH, MERGE_HAS_AREAS, MERGE_TOO_LARGE, MERGE_NOT_ONE_PIECE, MERGE_INVALID (details.code: the room validator that rejected the merged document), STAIR_ROOM_NOT_ELIGIBLE (details.spaceId: B starts a stair and A is not a stair room)"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "RATE_LIMITED"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Merge a nested room into the larger room as one zone (not undoable)",
         "tags": [
           "homes"
         ]

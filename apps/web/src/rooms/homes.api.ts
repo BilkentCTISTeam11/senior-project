@@ -1,7 +1,8 @@
 import { useQuery, type QueryClient } from '@tanstack/react-query';
 import type { DollhouseInput, HomePlanInput } from '@keyif/scene-engine';
-import type { RaisedArea, RoomOpening, RoomStructure, StructureOpening } from '@keyif/scene-schema';
+import type { RaisedArea, RoomOpening, RoomStructure, RoomZone, StructureOpening } from '@keyif/scene-schema';
 import { api, isApiError } from '../api/client';
+import type { MergeResponse } from './mergeNesting';
 
 /**
  * P3-3b homes API (hand-written, as the rest of the web; shapes follow `HomeSummaryResponse` / `HomeDetailResponse`
@@ -32,6 +33,8 @@ export interface HomeSpaceRoomView {
   structures: RoomStructure[];
   /** P3-3c: raised floor areas for the dollhouse. */
   raisedAreas?: RaisedArea[];
+  /** P3-4: the named sub-areas of an open-plan room (room frame, metres); absent = none. The plan and the area table read them. */
+  zones?: RoomZone[];
   /** P3-6k: RoomPlan saw a stair in this room (derived by the server); with kind STAIR_HALL it makes the room a stair room. */
   hasCapturedStairs?: boolean;
   /** P3-6l: the room's scanned stairs boxes (room frame, geometry and category only); the editor suggests a stair from them. */
@@ -251,6 +254,22 @@ export function mapStairError(queryClient: QueryClient, homeId: string, error: u
   if (error.code === 'STAIR_FOOTPRINT_OUTSIDE_ROOM') return { kind: 'footprintOutside' };
   if (error.code === 'CONNECTION_INVALID') return { kind: 'invalid' };
   return { kind: 'other' };
+}
+
+// ---- P3-4d merge ("Tek oda yap") -----------------------------------------------------------------------------------
+
+/**
+ * `POST /homes/:id/spaces/:spaceId/merge` (`:spaceId` = the smaller room B, which becomes a zone of `intoSpaceId`). A dry run writes and
+ * takes no lock and answers the summary only; it is the data of the confirmation, so nothing is refetched.
+ */
+export const previewMerge = (homeId: string, spaceId: string, intoSpaceId: string) =>
+  api<MergeResponse>(`/homes/${homeId}/spaces/${spaceId}/merge`, { method: 'POST', body: { intoSpaceId, dryRun: true } });
+
+/** The real merge (not undoable), guarded by the home's `updatedAt`; `replay: true` is the retry of a merge that already happened. */
+export async function mergeSpace(queryClient: QueryClient, homeId: string, spaceId: string, intoSpaceId: string, baseUpdatedAt: string): Promise<MergeResponse> {
+  const result = await api<MergeResponse>(`/homes/${homeId}/spaces/${spaceId}/merge`, { method: 'POST', body: { intoSpaceId, baseUpdatedAt } });
+  await invalidateHomes(queryClient);
+  return result;
 }
 
 // ---- P3-3d manual placement ----------------------------------------------------------------------------------------

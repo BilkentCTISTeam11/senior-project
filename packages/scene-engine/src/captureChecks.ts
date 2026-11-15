@@ -101,6 +101,7 @@ export function roomCaptureFingerprint(room: RoomDocument): string {
   return captureFingerprint({
     ...room,
     walls: undefined,
+    zones: undefined, // P3-4: labelled sub-areas the checks do not read; saving one never re-queues them
     ...(room.raisedAreas ? { raisedAreas: areasWithoutDisplayKeys(room.raisedAreas) } : {}),
     ...(room.ceilingAreas ? { ceilingAreas: areasWithoutDisplayKeys(room.ceilingAreas) } : {}),
   });

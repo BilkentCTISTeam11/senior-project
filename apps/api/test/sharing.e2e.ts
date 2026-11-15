@@ -106,6 +106,20 @@ describe('design sharing', () => {
     }
   });
 
+  it('P3-4: zones of the room are not part of the public share view in v1', async () => {
+    const zone = { id: 'kitchen', name: 'Gizli Mutfak', roomType: 'KITCHEN', polygon: [[4, 0], [8, 0], [8, 8], [4, 8]], source: 'USER' };
+    const patched = await t.http().patch(`${path}/rooms/${roomId}`).set(bearer(a.accessToken)).send({ zones: [zone] }).expect(200);
+    expect(patched.body.document.zones).toEqual([zone]);
+    try {
+      const s = await share();
+      const res = await t.http().get(`${path}/public/shares/${s.token}`).expect(200);
+      expect(res.body.room.document).not.toHaveProperty('zones');
+      expect(JSON.stringify(res.body)).not.toContain('Gizli Mutfak');
+    } finally {
+      await t.http().patch(`${path}/rooms/${roomId}`).set(bearer(a.accessToken)).send({ zones: [] }).expect(200);
+    }
+  });
+
   it('serves explicit anonymous views and current saved state; stores only hashes and returns unique 256-bit tokens', async () => {
     const one = await share(),
       two = await share();

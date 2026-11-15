@@ -3,14 +3,14 @@ import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type P
 import { useTranslation } from 'react-i18next';
 import {
   homePlan, rotatePlanPoint, sharedBodySpans, viewBoundsOf,
-  type HomePlan, type PlacementPose, type PlacementSnapLine, type PlanBounds, type PlanDoor, type PlanRoom, type PlanStair, type SharedWalls,
+  type HomePlan, type PlacementPose, type PlacementSnapLine, type PlanBounds, type PlanDoor, type PlanRoom, type PlanStair, type PlanZone, type SharedWalls, type SpaceVoid,
 } from '@keyif/scene-engine';
 import type { Vec2 } from '@keyif/scene-schema';
 import { cn } from '../lib/cn';
 import type { HomeDetail } from './homes.api';
 import { sharedWallsOf } from './overviewHome';
-import { hitRoom, moveMatrix, movePoint, ROOM_HIT_MARGIN_PX, type DoorChip } from './placementView';
-import { roomTone, TONE_FILL } from './roomTone';
+import { hitRoom, moveMatrix, moveRoomPose, ROOM_HIT_MARGIN_PX, useHomeSpaceVoids, type DoorChip } from './placementView';
+import { roomTone, TONE_FILL, type RoomTone } from './roomTone';
 
 /** P3-3b: the plan of one home level; read-only drawing, rooms are focusable buttons that report their space id. */
 const W = 800;
@@ -73,6 +73,16 @@ export function fit(extent: PlanBounds, angle = 0) {
 }
 
 const roomFill = (room: Pick<PlanRoom, 'kind' | 'roomType'>) => TONE_FILL[roomTone(room)];
+/** P3-4: a zone is the room's tone (its own type when it has one) at about 12 %, a stronger shade of the same token than the room's fill so it shows on it. */
+const ZONE_TINT: Record<RoomTone, string> = {
+  outdoor: 'fill-emerald-600/12',
+  corridor: 'fill-ink-500/12',
+  other: 'fill-ink-500/12',
+  wet: 'fill-copper-600/12',
+  living: 'fill-emerald-600/12',
+};
+const zoneTint = (room: Pick<PlanRoom, 'kind' | 'roomType'>, zone: Pick<PlanZone, 'roomType'>) =>
+  ZONE_TINT[zone.roomType ? roomTone({ kind: 'ROOM', roomType: zone.roomType }) : roomTone(room)];
 
 const points = (polygon: readonly Vec2[], project: (p: Vec2) => Vec2) => polygon.map((p) => project(p).join(',')).join(' ');
 
@@ -124,6 +134,40 @@ function RoomLabel({ room, project, tag, area, notPlaced, manual }: { room: Plan
         <text
           key={line.key}
           data-testid={`home-plan-${line.key}-${room.spaceId}`}
+          x={cx}
+          y={top + i * lineHeight}
+          textAnchor="middle"
+          dominantBaseline="central"
+          fontSize={line.size}
+          className={cn('pointer-events-none select-none', line.muted ? 'fill-ink-700' : 'fill-ink-950')}
+        >
+          {line.text}
+        </text>
+      ))}
+    </>
+  );
+}
+
+/** P3-4: the name and the area of a zone at its label point, in the room label's style but smaller; a line is left out where the zone is too small for it. */
+function ZoneLabel({ zone, project, area }: { zone: PlanZone; project: (p: Vec2) => Vec2; area: string }) {
+  const xs = zone.polygon.map((p) => project(p)[0]), ys = zone.polygon.map((p) => project(p)[1]);
+  const width = Math.max(...xs) - Math.min(...xs), height = Math.max(...ys) - Math.min(...ys);
+  const size = FONT - 2;
+  const showName = width >= zone.name.length * size * 0.6 + 6 && height >= size * 1.8;
+  const showArea = showName && height >= size * 3.2 && width >= area.length * size * 0.6 + 6;
+  const lines: { key: string; text: string; size: number; muted?: boolean }[] = [];
+  if (showName) lines.push({ key: 'name', text: zone.name, size });
+  if (showArea) lines.push({ key: 'area', text: area, size: size - 1, muted: true });
+  if (lines.length === 0) return null;
+  const [cx, cy] = project(zone.labelPoint);
+  const lineHeight = size * 1.3;
+  const top = cy - ((lines.length - 1) * lineHeight) / 2;
+  return (
+    <>
+      {lines.map((line, i) => (
+        <text
+          key={line.key}
+          data-testid={`home-plan-zone-${line.key}-${zone.id}`}
           x={cx}
           y={top + i * lineHeight}
           textAnchor="middle"
@@ -280,6 +324,11 @@ interface HomePlanSvgBase {
    * frame. With a turn, `fitExtent` is in the view frame (`viewBoundsOf(points, viewAngle)`). Default 0: no turn.
    */
   viewAngle?: number;
+  /**
+   * P3-6q: the gallery voids of the home (`useHomeSpaceVoids`, derived once per saved version by the caller); absent = derived here.
+   * Layout mode draws the layer's plan and never derives them.
+   */
+  voids?: readonly SpaceVoid[];
 }
 
 /** The stair editor's gestures (P3-6h). Never together with layout mode. */
@@ -309,10 +358,12 @@ interface LayoutGestureProps {
 
 export type HomePlanSvgProps = HomePlanSvgBase & (StairGestureProps | LayoutGestureProps);
 
-export function HomePlanSvg({ home, levelId, selectedSpaceId, onSelect, onPlanPoint, fitExtent, viewAngle = 0, dragStairId, onStairDrag, onStairRotate, placement }: HomePlanSvgProps) {
+export function HomePlanSvg({ home, levelId, selectedSpaceId, onSelect, onPlanPoint, fitExtent, viewAngle = 0, voids: givenVoids, dragStairId, onStairDrag, onStairRotate, placement }: HomePlanSvgProps) {
   const { t, i18n } = useTranslation();
   const layout = placement !== undefined;
-  const ownPlan = useMemo(() => (layout ? null : homePlan(home, levelId)), [home, levelId, layout]);
+  const ownVoids = useHomeSpaceVoids(layout || givenVoids ? null : home);
+  const voids = givenVoids ?? ownVoids;
+  const ownPlan = useMemo(() => (layout ? null : homePlan(home, levelId, { voids })), [home, levelId, layout, voids]);
   const plan = placement ? placement.plan : ownPlan!;
   const level = home.levels.find((l) => l.id === levelId);
   const [camera, setCamera] = useState<Camera>(HOME_CAMERA);
@@ -673,8 +724,8 @@ export function HomePlanSvg({ home, levelId, selectedSpaceId, onSelect, onPlanPo
             const selected = room.spaceId === selectedSpaceId;
             const activate = () => onSelect?.(room.spaceId);
             const isMovingRoom = isMoving(room.spaceId) && moveTransform !== null;
-            // The label of the moving room stays upright and follows the room: its polygon and label point are moved by the same pose change.
-            const shown: PlanRoom = isMovingRoom ? { ...room, polygon: room.polygon.map((p) => movePoint(moving!.from, moving!.to, p)), labelPoint: room.labelPoint ? movePoint(moving!.from, moving!.to, room.labelPoint) : null } : room;
+            // The label of the moving room stays upright and follows the room: its polygon, label point and zones are moved by the same pose change.
+            const shown: PlanRoom = isMovingRoom ? moveRoomPose(moving!.from, moving!.to, room) : room;
             return (
               <g
                 key={room.spaceId}
@@ -706,7 +757,31 @@ export function HomePlanSvg({ home, levelId, selectedSpaceId, onSelect, onPlanPo
                     )}
                   />
                 ))}
+                {carried(isMovingRoom, (room.zones ?? []).map((zone) => (
+                  <polygon
+                    key={zone.id}
+                    data-testid={`home-plan-zone-${zone.id}`}
+                    points={points(zone.polygon, project)}
+                    strokeLinejoin="round"
+                    strokeWidth={1.5}
+                    strokeDasharray="5 4"
+                    className={cn('pointer-events-none stroke-ink-500', zoneTint(room, zone))}
+                    aria-hidden
+                  />
+                )), `${room.spaceId}-zones`)}
+                {(shown.zones ?? []).map((zone) => (
+                  <ZoneLabel key={zone.id} zone={zone} project={project} area={t('homes.area', { area: fmtArea(zone.area) })} />
+                ))}
                 <RoomLabel room={shown} project={project} tag={!room.placed} area={t('homes.area', { area: fmtArea(room.area) })} notPlaced={t('homes.plan.notPlaced')} manual={placement && placement.manualIds.has(room.spaceId) ? placement.manualText : null} />
+              </g>
+            );
+          })}
+          {(plan.voids ?? []).map((v) => {
+            const [vx, vy] = project(v.labelPoint);
+            return (
+              <g key={v.id} className="pointer-events-none" aria-hidden>
+                <polygon data-testid={`home-plan-void-${v.id}`} points={points(v.polygon, project)} strokeLinejoin="round" strokeWidth={1.5} className="fill-white/80 stroke-ink-700" />
+                <text data-testid={`home-plan-void-label-${v.id}`} x={vx} y={vy} textAnchor="middle" dominantBaseline="central" fontSize={FONT - 1} className="select-none fill-ink-950">{t('homes.plan.void')}</text>
               </g>
             );
           })}

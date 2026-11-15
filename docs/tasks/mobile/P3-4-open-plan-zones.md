@@ -1,6 +1,7 @@
 # P3-4 — Open plan, zones, partitions, "separate room?"
 
-Status: spec, rev 1 (2026-11-14), for architect review. Parent: [P3-00-vision.md](P3-00-vision.md) §1 "Room boundaries" and
+Status: spec, **rev 2 (2026-11-15)**: architect-reviewed against the code; §11 holds the build decisions and wins over the
+rev 1 text wherever they differ. Owner answers in §10's last block. Parent: [P3-00-vision.md](P3-00-vision.md) §1 "Room boundaries" and
 §3.5 "Boundaries are inferred, then confirmed". Depends on P3-0, P3-2, P3-3d. Thresholds below are provisional: they are
 first guesses to calibrate on the owner's scans (§3.4).
 
@@ -182,3 +183,72 @@ bölünmeli, geçiş çizilmeli; tasarımı olan odada uyarı vermeli.
 2. Splitting a room that has a design is blocked in v1 (`ROOM_HAS_DESIGN`); offer "bölge olarak tut" instead.
 3. Area table: one room with sub-rows.
 4. No half-height wall model now; a zone divider only.
+
+## 11. Rev 2: build decisions after the architect review (2026-11-15)
+
+**Scope.** P3-4 builds slices S1-S6 below. Split, merge and nested-room → zone (4d) move to their own spec, P3-4d: they
+need an exclusion in `sharedWalls`, `placementAlign` (pairs must sit 0.11-0.29 m apart, so two halves would be pushed
+apart) and the door matcher, plus a transaction, identity and idempotency design. Until then the cards offer neither
+"Ayrı oda" nor "Bölge yap mı?"; an ASK_SEPARATE outcome is shown as a ZONES proposal. Owner answer 2 holds trivially.
+
+**Baseline corrections.** The net area table, `PlanRoom.netArea` and the plan export exist (P3-8c-1); `deriveSplitRegion`
+is in `ceilingSplit.ts`; `HomePlanSvg.tsx` (web) and `HomeFloorPlan.tsx` (phone) are two renderers; the body cap is a
+global 100 kB JSON limit; a nested-pair engine exists (`nestedPairs.ts`).
+
+**Schema.** Type `RoomZone`, field `RoomDocument.zones` (optional, max 8):
+`{ id, name (1..40), roomType: RoomType | null, polygon: Vec2[] (3..32, room frame, CCW, simple, mm), split?: AreaSplit, source: 'SECTION' | 'GEOMETRY' | 'USER' }`.
+There is no `confirmed` field: only confirmed zones are stored. scene-schema gets a zod `RoomType` matching the Prisma enum.
+
+**Geometry rules (`zones.ts`).**
+- `validateZones`: inside the floor (1 cm tolerance), pairwise overlap ≤ 1 cm², each ≥ 2 m² and ≥ 1.2 m wide. Inference
+  proposes only ≥ 4 m² and ≥ 1.8 m, except the corridor "Hol" rule (≥ 2 m²).
+- A `split` zone is derived by the server (`deriveSplitRegion`), then reduced by the zones before it in the array
+  (polygon-clipping); the result must be one simple polygon, else `ZONES_INVALID`. A USER polygon is validated, never trusted
+  beyond that.
+- Zones need not tile the floor; the remainder is the space itself. `zonesFromCut` returns ONE zone when one side's label is
+  the space's own function (the other side is the remainder), two otherwise. `HomeSpace.roomType` is never changed by zones.
+- `zoneAt(room, point)`: the first zone in array order that contains the point (boundary included, 1 mm); the remainder is `null`.
+- `zoneAreas(room)` partitions the room's **net** area: a zone's polygon minus the structure footprints inside it. The stair
+  void and the overlap deduction stay on the parent row.
+- `roomCaptureFingerprint` ignores `zones` (a zone save must not re-queue the capture check).
+
+**Floor polygon edit** (also by the room editor, which does not know zones): `split` zones are re-derived, free polygons are
+clipped to the new floor, a zone that falls under the validation minimum is dropped, and the PATCH response carries an additive
+`zonesDropped: number`. Zones follow the frame shift (a polygon shift is new code; `shiftIntoNewFrame` handles rectangles).
+
+**API.** `zones` on the three room DTOs (create, update, capture) and `buildDocument`; 400 `ZONES_INVALID`; omitted keeps,
+`[]` clears. The home read carries zones: the SQL slice in `roomGeometries`, `RoomGeometrySchema`, `HomeSpaceRoomView`, the
+api-client and `HomePlanRoom.zones`. Public share views do not include zones in v1. Deploy order: API before clients (the DTOs
+reject unknown keys).
+
+**Area table and drawings.** Zones are informational sub-rows under their room (`countedArea` 0, not in subtotals; the last
+sub-row is the remainder, named by the room); totals are unchanged by zones. No PAİY 29 check and no short side per zone in
+v1. The plan drawing and DXF get a zone layer (dashed outline, name). The dollhouse tint is its own mesh above the floor and
+the raised bands.
+
+**Web.** The zone UI lives in the home views (`apps/web/src/rooms`: plan, overview), not in `apps/web/src/editor`; it writes
+`PATCH /rooms/:id { zones }` only and reuses the pure engine functions for drawing a cut.
+
+**Phone.** The home flow drops the scan file after upload, so proposals are computed at upload time (sections plus the R6
+spans, whose geometry `interiorWalls.ts` exports additively), converted to the stored room frame and kept in the ledger
+(`zoneProposals` per room, with `dismissed`). The card on the home review lists them pre-checked; "Bitti" writes the checked
+ones with `PATCH /rooms/:id` and `baseUpdatedAt`; unchecking is the one tap; "Tek alan kalsın" unchecks all and is remembered,
+so the card does not come back. After the save a zone is removed from the plan's zone sheet.
+
+**Owner, 2026-11-15 ("ayrı ayrı ölçüm olsun; örneğin dış, giriş, living room"):** areas are scanned separately, so the
+`OPEN_PLAN` hint keeps its "bölge bölge tara" advice and rev 1's new text is dropped. Consequence: separately scanned open
+areas arrive as overlapping or nested rooms, so the nested-room → zone and merge work (P3-4d) matters more than proposals
+from one large scan, and its spec is written right after S1-S3.
+
+**Rev 1 text, superseded:** the `OPEN_PLAN` scan hint. Rev 1 wanted to replace "bölge bölge tara" by "tek seferde tara";
+that reverses the scanning advice and there is no accuracy evidence for large single scans. Open question for the owner.
+
+**Slices** (engine first; S2, S3, S4 in parallel after S1; S5 and S6 in parallel after S2-S4):
+| Slice | Content | Files |
+|---|---|---|
+| S1 | schema, `zones.ts` (validate, zoneAt, zoneAreas, shift, zonesFromCut, reflexCuts), fingerprint | scene-schema `index.ts`; scene-engine `zones.ts`, `captureChecks.ts`, `index.ts` |
+| S2 | API pass-through, polygon-edit policy, home read projection, api-client | `apps/api/src/rooms`, `homes.service.ts`, `packages/api-client` |
+| S3 | read models: `PlanRoom.zones`, area table sub-rows and CSV, plan drawing and DXF zone layer | `homePlan.ts`, `homeAreaTable.ts`, `planDrawing.ts`, `planDxf.ts`, `planCommon.ts` |
+| S4 | inference (`zoneInference.ts`: openPlanCuts, inferZoneProposals, thresholds), R6 span geometry | scene-engine `zoneInference.ts`; mobile `interiorWalls.ts` |
+| S5 | phone proposal flow, card, ledger, i18n | mobile `homeUploader.ts`, `homeReview.ts`, `home-review.tsx`, `ZoneProposalCard.tsx` |
+| S6 | renderers and zone management outside the editor | web `HomePlanSvg.tsx`, `HomeDollhouse.tsx`, `HomeOverview.tsx`; mobile `HomeFloorPlan.tsx` |

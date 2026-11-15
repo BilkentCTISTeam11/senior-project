@@ -15,4 +15,9 @@ describe('CATALOG_CAPABILITIES', () => {
   it('reports the hanging-wall schema of P3-2g-i', () => {
     expect(CATALOG_CAPABILITIES).toContain('structure-drop@1');
   });
+
+  it('reports the room zones of P3-4 and the merge endpoint of P3-4d', () => {
+    expect(CATALOG_CAPABILITIES).toContain('room-zones@1');
+    expect(CATALOG_CAPABILITIES).toContain('home-merge@1');
+  });
 });

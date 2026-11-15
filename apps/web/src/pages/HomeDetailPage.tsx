@@ -3,7 +3,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
-import { defaultPlanLevel, homePlan, homeViewAngle, polygonArea } from '@keyif/scene-engine';
+import { defaultPlanLevel, homePlan, homeViewAngle, polygonArea, type SpaceVoid } from '@keyif/scene-engine';
 import { isApiError } from '../api/client';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
@@ -23,6 +23,7 @@ import { StairEditorPanel, type StairEditorCloseReason } from '../rooms/StairEdi
 import { stairCardVisible, StairsCard } from '../rooms/StairsCard';
 import { handleHomeChanged, invalidateAfterHomeRename, renameHome, renameHomeLevel, useHome, type HomeDetail } from '../rooms/homes.api';
 import { pageOverviewHome } from '../rooms/overviewHome';
+import { useHomeSpaceVoids } from '../rooms/placementView';
 import {
   mergeStageParams, parseStageParams,
   type OverviewHome, type OverviewState,
@@ -107,14 +108,16 @@ export function HomeDetailPage() {
   const levels = useMemo(() => [...(home?.levels ?? [])].sort((a, b) => a.sortOrder - b.sortOrder), [home?.levels]);
   const levelId = home && (picked && home.levels.some((l) => l.id === picked) ? picked : defaultPlanLevel(home));
   const level = levels.find((l) => l.id === levelId);
-  const plan = useMemo(() => (home && levelId ? homePlan(home, levelId) : null), [home, levelId]);
+  // P3-6q: the gallery voids are derived once per saved version and given to every plan and table below.
+  const voids = useHomeSpaceVoids(home);
+  const plan = useMemo(() => (home && levelId ? homePlan(home, levelId, { voids }) : null), [home, levelId, voids]);
   // The plan and the 3D default camera are aligned to the walls: one angle per home.
   const viewAngle = useMemo(() => (home ? homeViewAngle(home) : 0), [home?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const selectedSpace = home?.spaces.find((s) => s.id === selected);
   // The 3D view draws lower levels too, so a selected room may sit on another level than the tab.
   const selectedPlan = useMemo(
-    () => (home && selectedSpace && selectedSpace.levelId !== levelId ? homePlan(home, selectedSpace.levelId) : plan),
-    [home, selectedSpace, levelId, plan],
+    () => (home && selectedSpace && selectedSpace.levelId !== levelId ? homePlan(home, selectedSpace.levelId, { voids }) : plan),
+    [home, selectedSpace, levelId, plan, voids],
   );
   const selectedRoom = selectedPlan?.rooms.find((r) => r.spaceId === selected && !r.invalid);
 
@@ -125,7 +128,7 @@ export function HomeDetailPage() {
   const stage = useMemo(() => (overviewHome ? parseStageParams(searchParams, overviewHome) : null), [overviewHome, searchParams]);
   const showAll = view === '3d' && allLevels && levels.length >= 2;
   // "Tümü": the room list names the rooms of every level, lowest first.
-  const allRooms = useMemo(() => (home && showAll ? levels.flatMap((l) => homePlan(home, l.id).rooms) : null), [home, showAll, levels]);
+  const allRooms = useMemo(() => (home && showAll ? levels.flatMap((l) => homePlan(home, l.id, { voids }).rooms) : null), [home, showAll, levels, voids]);
   // A stage change is a history entry (browser back goes one stage up); room to room replaces the entry. Other params and the router
   // state (the `place` intent can arrive in it) are kept.
   // The room menu belongs to one stage: it closes when the stage or the room changes, whatever caused it (browser back or forward too).
@@ -199,7 +202,7 @@ export function HomeDetailPage() {
   };
 
   const listRooms = allRooms ?? plan.rooms;
-  const overviewListRooms = view === 'overview' ? home.levels.flatMap((l) => homePlan(home, l.id).rooms) : [];
+  const overviewListRooms = view === 'overview' ? home.levels.flatMap((l) => homePlan(home, l.id, { voids }).rooms) : [];
   const tabItems = [...levels.map((l) => ({ id: l.id, label: l.name })), ...(view === '3d' ? [{ id: ALL_LEVELS, label: t('homes.dollhouse.allLevels') }] : [])];
   const tabValue = showAll ? ALL_LEVELS : levelId;
   const viewTabs = (
@@ -283,7 +286,7 @@ export function HomeDetailPage() {
                     </Button>
                   </div>
                 )}
-                <HomePlanSvg key={levelId} home={home} levelId={levelId} selectedSpaceId={selected} onSelect={setSelected} viewAngle={viewAngle} />
+                <HomePlanSvg key={levelId} home={home} levelId={levelId} selectedSpaceId={selected} onSelect={setSelected} viewAngle={viewAngle} voids={voids} />
               </>
             )}
           </div>
@@ -302,6 +305,7 @@ export function HomeDetailPage() {
   const overview = view === 'overview' && stage && overviewHome ? (
     <OverviewTab
       home={home}
+      voids={voids}
       overviewHome={overviewHome}
       stage={stage}
       goStage={goStage}
@@ -428,7 +432,7 @@ export function HomeDetailPage() {
       )}
 
       {openDialog}
-      {!placing && <AreaTableCard home={home} zeroLevelId={zeroLevelId} />}
+      {!placing && <AreaTableCard home={home} zeroLevelId={zeroLevelId} voids={voids} />}
       {exportOpen && <PlanExportDialog home={home} zeroLevelId={zeroLevelId} onZeroLevelChange={setZeroLevelId} onClose={() => setExportOpen(false)} />}
       {pendingView && (
         <PlacementConfirm
@@ -477,6 +481,8 @@ export function HomeDetailPage() {
 
 interface OverviewTabProps {
   home: HomeDetail;
+  /** The gallery voids of `home` (derived once by the page). */
+  voids: readonly SpaceVoid[];
   overviewHome: OverviewHome;
   stage: OverviewState;
   goStage: (next: OverviewState) => void;
@@ -497,16 +503,16 @@ interface OverviewTabProps {
  * a level, and the room card (name, area, design, **Tasarla**, "...") in the room stage. Single column at every width: on a phone the
  * card sits under the 3D view with the page's gutter and sticks to the bottom of the screen.
  */
-function OverviewTab({ home, overviewHome, stage, goStage, viewAngle, designs, designsReady, openReady, menuOpen, setMenuOpen, onDesign, onRename }: OverviewTabProps) {
+function OverviewTab({ home, voids, overviewHome, stage, goStage, viewAngle, designs, designsReady, openReady, menuOpen, setMenuOpen, onDesign, onRename }: OverviewTabProps) {
   const { t, i18n } = useTranslation();
   const fmt = (n: number) => new Intl.NumberFormat(i18n.resolvedLanguage ?? 'tr', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(n);
   const levelOf = (id: string | null) => home.levels.find((l) => l.id === id);
   /** `homePlan`'s net area (P3-8c); the polygon area when the plan does not carry the room. */
   const netAreas = useMemo(() => {
     const byRoom = new Map<string, number>();
-    for (const l of home.levels) for (const r of homePlan(home, l.id).rooms) byRoom.set(r.spaceId, r.netArea);
+    for (const l of home.levels) for (const r of homePlan(home, l.id, { voids }).rooms) byRoom.set(r.spaceId, r.netArea);
     return byRoom;
-  }, [home]);
+  }, [home, voids]);
   const netAreaOf = (s: HomeDetail['spaces'][number]) =>
     netAreas.get(s.id) ?? polygonArea(s.room.floorPolygon.map((p) => [p[0], p[1]] as [number, number]));
   const level = stage.stage === 'out' ? undefined : levelOf(stage.levelId);

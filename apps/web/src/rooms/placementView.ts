@@ -1,8 +1,10 @@
+import { useMemo } from 'react';
 import {
   ALIGN_BIG_MOVE_M,
   ALIGN_BIG_TURN_DEG,
   applyPlacementDraft,
   ensureCounterClockwise,
+  homeSpaceVoids,
   placementDoorSegments,
   placementPivot,
   placementShift,
@@ -26,6 +28,7 @@ import {
   type SharedWallBody,
   type SharedWallNote,
   type SharedWalls,
+  type SpaceVoid,
 } from '@keyif/scene-engine';
 import type { Vec2 } from '@keyif/scene-schema';
 import type { HomeDetail, HomeSpaceView } from './homes.api';
@@ -104,6 +107,21 @@ export function ghostLevelId(levels: readonly { id: string; sortOrder: number }[
 export function movePoint(from: PlacementPose, to: PlacementPose, p: Vec2): Vec2 {
   // local = R(-r)(p - pos); in `rotateY`'s sense R(-r) is `rotatePlanPoint(+r)`.
   return placementToHome(to, rotatePlanPoint([p[0] - from.x, p[1] - from.z], from.rotationY));
+}
+
+/**
+ * A room drawn with pose `from`, as it looks when shown with pose `to`: the outline, the label point and the zones (outline and label
+ * point; P3-4) go through `movePoint`; the rest (name, areas, flags) is the room's own. The label of a moving room stays upright and
+ * follows the room, while the drawn outlines are carried by the `moveMatrix` transform.
+ */
+export function moveRoomPose(from: PlacementPose, to: PlacementPose, room: PlanRoom): PlanRoom {
+  const move = (p: Vec2) => movePoint(from, to, p);
+  return {
+    ...room,
+    polygon: room.polygon.map(move),
+    labelPoint: room.labelPoint ? move(room.labelPoint) : null,
+    zones: (room.zones ?? []).map((z) => ({ ...z, polygon: z.polygon.map(move), labelPoint: move(z.labelPoint) })),
+  };
 }
 
 /**
@@ -354,4 +372,19 @@ export function alignResidualLines(residual: readonly PlacementAlignResidual[]):
     lines.push({ reason: r.reason, spaceIds: r.spaceIds, cm });
   }
   return lines;
+}
+
+/**
+ * P3-6q: the gallery voids of a home (`homeSpaceVoids`), derived once per saved version and handed to every `homePlan` and
+ * `homeAreaTable` call, which would otherwise derive them again on each call. The key is the spaces and levels (react-query keeps
+ * the very arrays across a refetch that changed nothing) plus the lower ends of the STAIR connections (the one thing the derivation
+ * reads from the connections): a stair draft frame changes the connections' params only, so it does not derive again.
+ * `null` (the caller was given the voids, or draws a plan that is not its own) derives nothing and returns `[]`.
+ */
+const NO_VOIDS: SpaceVoid[] = [];
+export function useHomeSpaceVoids(home: HomeDetail | null | undefined): SpaceVoid[] {
+  const stairLower = home ? home.connections.filter((c) => c.kind === 'STAIR').map((c) => c.spaceAId).sort().join('|') : '';
+  const spaces = home?.spaces, levels = home?.levels;
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `home` is read through its spaces, levels and stair lower ends only (see above)
+  return useMemo(() => (home ? homeSpaceVoids(home) : NO_VOIDS), [spaces, levels, stairLower]);
 }

@@ -9,6 +9,7 @@ import HomeOverview, { bodyCutY, levelClipPlanes, look, roomCutPlane, setTranslu
 import type { HomeDetail } from './homes.api';
 import { pageOverviewHome } from './overviewHome';
 import { overviewHomeFrom, stageTarget, type OverviewState } from './overviewStage';
+import evimFixture from '../../../../packages/scene-engine/src/__fixtures__/evimStairHome.json';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -963,3 +964,57 @@ it('E22b: the scene asks the engine for separated wall handrails and draws no ro
   expect(seen.options.every((o) => (o as { separateWallHandrails?: boolean } | undefined)?.separateWallHandrails === true)).toBe(true);
   expect(element.querySelector('mesh[name="floor-s-c"]')).toBeNull(); // the upper storey's rooms are not drawn (nor pickable)
 });
+
+// P3-6q S3: the gallery guard follows its level's visibility like the stair's upper part.
+{
+  const rectOf = (w: number, d: number) => [[0, 0], [w, 0], [w, d], [0, d]];
+  const roomAt = (id: string, levelId: string, w: number, d: number, x: number, ceilingHeight = 2.6) => space(id, levelId, { x, room: { ...space(id, levelId).room, floorPolygon: rectOf(w, d), ceilingHeight } });
+  const gallery = () => ({
+    ...home([roomAt('s-r', 'l1', 6, 4, 0, 5.6), roomAt('s-u', 'l2', 5, 4, -2.6), roomAt('s-b', 'l2', 4, 4, -6.6)]),
+    levels: [{ id: 'l1', name: 'Ground', elevation: 0, sortOrder: 0 }, { id: 'l2', name: 'First', elevation: 2.8, sortOrder: 1 }],
+  }) as unknown as HomeDetail;
+  const guardPart = () => element.querySelector('[name^="void-guard-"]')?.parentElement as unknown as { visible: boolean; position?: { y: number } } | null;
+  const LEVEL2: OverviewState = { stage: 'level', levelId: 'l2', spaceId: null };
+
+  it('P3-6q S3: a gallery void draws a guard mesh that shows with its (upper) level only and slides with it', async () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('reduce'), addEventListener: () => {}, removeEventListener: () => {} }));
+    const h = gallery();
+    await render(OUT, h);
+    expect(element.querySelectorAll('[name^="void-guard-"]')).toHaveLength(1);
+    expect(guardPart()!.visible).toBe(true); // the whole home: both levels show
+    guardPart()!.position = { y: -1 };
+    await rerender(LEVEL1, h);
+    expect(guardPart()!.visible).toBe(false); // the upper floor slid away: no guard hanging in the air
+    await rerender(LEVEL2, h);
+    expect(guardPart()!.visible).toBe(true);
+    expect(guardPart()!.position!.y).toBe(0);
+  });
+
+  it('P3-6q S3: leaving the upper level, the guard stays while its floor is still shown during the move and goes with it at the end', async () => {
+    vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'performance'] });
+    const h = gallery();
+    await render(OUT, h);
+    await rerender(LEVEL2, h);
+    await act(async () => { vi.advanceTimersByTime(1000); });
+    expect(guardPart()!.visible).toBe(true);
+    await rerender(LEVEL1, h);
+    await act(async () => { vi.advanceTimersByTime(16); }); // the first frame starts the clock
+    await act(async () => { vi.advanceTimersByTime(100); });
+    expect(guardPart()!.visible).toBe(true); // the move has begun: l2 is still shown, so is its guard (`tg.state` is already the target)
+    await act(async () => { vi.advanceTimersByTime(1500); });
+    expect(guardPart()!.visible).toBe(false);
+  });
+
+  it('P3-6q S3: Evim and a home without a gallery void draw no guard mesh', async () => {
+    await render(OUT, evimFixture as unknown as HomeDetail);
+    expect(element.querySelectorAll('[name^="void-guard-"]')).toHaveLength(0);
+    await rerender(OUT, home());
+    expect(element.querySelectorAll('[name^="void-guard-"]')).toHaveLength(0);
+  });
+
+  it('P3-6q S3: the view hands the engine the space voids it derived', async () => {
+    await render(OUT, gallery());
+    const last = seen.options.at(-1) as { voids?: { id: string }[] };
+    expect(last.voids?.map((v) => v.id)).toEqual(['SPACE:s-r:l2']);
+  });
+}

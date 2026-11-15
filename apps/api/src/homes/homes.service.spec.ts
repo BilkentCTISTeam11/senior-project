@@ -125,6 +125,41 @@ describe('roomGeometries (P3-2g §5.1)', () => {
   });
 });
 
+describe('zones in the home read (P3-4 S2)', () => {
+  const floorPolygon = [[0, 0], [4, 0], [4, 4], [0, 4]];
+  const zone = { id: 'kitchen', name: 'Mutfak', roomType: 'KITCHEN', polygon: [[2, 0], [4, 0], [4, 4], [2, 4]], source: 'USER' };
+  const read = async (row: Record<string, unknown>) => {
+    const db = { $queryRaw: vi.fn(async () => [{ id: 'r', floor_polygon: floorPolygon, openings: [], structure_openings: null, structures: null, ...row }]) };
+    const map = await roomGeometries(db as never, ['r']);
+    return { geometry: map.get('r') ?? null, sql: sqlOf(db.$queryRaw.mock.calls[0] as unknown[]) };
+  };
+  const space = {
+    id: 's', levelId: 'l', kind: 'ROOM' as const, roomType: null, x: 1, z: 2, rotationY: 0, elevation: 0, placed: true, captureManaged: true, scanPose: null,
+    room: { id: 'r', name: 'Salon', ceilingHeight: 2.6 },
+  };
+
+  it('reads only the zones slice of the document, leniently', async () => {
+    const ok = await read({ zones: [zone] });
+    expect(ok.sql).toContain("document->'zones' AS zones");
+    expect(ok.geometry?.zones).toEqual([zone]);
+    expect((await read({ zones: null })).geometry?.zones).toEqual([]);
+    for (const zones of [[{ ...zone, roomType: 'GARAGE' }], 'oops', [{ ...zone, name: '' }]]) {
+      const { geometry } = await read({ zones });
+      expect(geometry).not.toBeNull();
+      expect(geometry?.zones).toEqual([]);
+      expect(geometry?.floorPolygon).toEqual(floorPolygon);
+    }
+  });
+
+  it('the space view carries zones when the room has some and has no zones key when it has none', async () => {
+    const withZones = homeSpaceView(space, (await read({ zones: [zone] })).geometry);
+    expect(withZones.room.zones).toEqual([zone]);
+    const without = homeSpaceView(space, (await read({ zones: null })).geometry);
+    expect(without.room).not.toHaveProperty('zones');
+    expect(homeSpaceView(space, null).room).not.toHaveProperty('zones');
+  });
+});
+
 describe('HomesService.updatePlacements (P3-3d)', () => {
   const stairParams = { version: 1, type: 'STRAIGHT', origin: [1, 1], direction: 0, width: 0.9, riserCount: 14, treadDepth: 0.2 };
   function setupPlacements(rows: Record<string, unknown>[], stairs: Record<string, unknown>[] = []) {

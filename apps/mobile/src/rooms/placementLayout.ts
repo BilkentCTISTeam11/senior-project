@@ -199,6 +199,7 @@ export function placementAlignInput(home: Pick<HomeDetail, 'levels' | 'spaces' |
         structureOpenings: s.room.structureOpenings as unknown as AlignRoom['structureOpenings'],
         structures: s.room.structures as unknown as AlignRoom['structures'],
         raisedAreas: s.room.raisedAreas as unknown as AlignRoom['raisedAreas'],
+        zones: s.room.zones as unknown as AlignRoom['zones'],
       },
     })),
   };

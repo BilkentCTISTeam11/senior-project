@@ -100,6 +100,22 @@ export async function saveRoomOpenings(
   return room;
 }
 
+// ---- P3-4d: a room scanned inside another one becomes a zone of it ("Tek oda yap") ----------------------------------
+export type MergeResult = JsonOk<ApiPaths['/api/v1/homes/{id}/spaces/{spaceId}/merge']['post'], 200>;
+export type MergeSummary = NonNullable<MergeResult['merge']>;
+const MERGE_PATH = '/api/v1/homes/{id}/spaces/{spaceId}/merge' as const;
+
+/** Dry run: every check, no lock, nothing written; the answer is the data of the confirmation (so nothing is refetched). `spaceId` is the smaller room. */
+export function previewMergeHomeSpace(homeId: string, spaceId: string, intoSpaceId: string): Promise<MergeResult> {
+  return unwrap<MergeResult>(client.POST(MERGE_PATH, { params: { path: { id: homeId, spaceId } }, body: { intoSpaceId, dryRun: true } }));
+}
+/** The real merge (not undoable), guarded by the home's `updatedAt` (409 HOME_CHANGED); `replay: true` is the retry of a merge that already happened. */
+export async function mergeHomeSpace(homeId: string, spaceId: string, intoSpaceId: string, baseUpdatedAt: string): Promise<MergeResult> {
+  const result = await unwrap<MergeResult>(client.POST(MERGE_PATH, { params: { path: { id: homeId, spaceId } }, body: { intoSpaceId, baseUpdatedAt } }));
+  await afterHomeEdit(homeId);
+  return result;
+}
+
 // ---- P3-3d: place rooms by hand (PUT /homes/:id/placements) ------------------------------------------------------
 export type PlacementsBody = JsonBody<ApiPaths['/api/v1/homes/{id}/placements']['put']>;
 

@@ -1,9 +1,9 @@
 import pc from 'polygon-clipping';
 import { describe, expect, it } from 'vitest';
-import type { Vec2 } from '@keyif/scene-schema';
+import type { RoomStructure, RoomZone, Vec2 } from '@keyif/scene-schema';
 import type { DollhouseInput, DollhouseSpace } from './homeDollhouse';
 import { areaTableToCsv, homeAreaTable, type AreaTable, type AreaTableRow } from './homeAreaTable';
-import { LEVELS, rect, space } from './roomStairTestKit';
+import { LEVELS, STRAIGHT, rect, space, stairConn } from './roomStairTestKit';
 
 /**
  * P3-8c §4: an overlapping floor is counted once, in the larger room. Layouts are axis-aligned on a 0.1 m grid, so every area
@@ -219,5 +219,89 @@ describe('counted areas add up (generated layouts)', () => {
         expect(rows.reduce((a, r) => a + r.countedArea, 0)).toBeCloseTo(unionArea(placed), 6);
       }
     }
+  });
+});
+
+describe('zones as informational sub-rows (P3-4 S3)', () => {
+  const zone = (id: string, name: string, x0: number, z0: number, x1: number, z1: number, roomType: RoomZone['roomType'] = null): RoomZone =>
+    ({ id, name, roomType, polygon: [[x0, z0], [x1, z0], [x1, z1], [x0, z1]], source: 'USER' });
+  const kitchen = zone('k', 'Mutfak', 0, 0, 3, 2.5, 'KITCHEN');
+  const column = { id: 'c', kind: 'COLUMN', shape: 'RECT', x: 1, z: 1, width: 0.4, depth: 0.4, rotationY: 0 } as RoomStructure;
+  const living = (zones: RoomZone[] | undefined, extra: Partial<DollhouseSpace['room']> = {}) =>
+    at('Salon', 5, 6, 0, 0, { roomType: 'LIVING', room: { name: 'Salon', floorPolygon: rect(5, 6), ...(zones ? { zones } : {}), ...extra } });
+  /** The table without the zone data: what the same home gives today. */
+  const stripZones = (t: AreaTable): AreaTable => JSON.parse(JSON.stringify(t, (k, v) => (k === 'zoneRows' ? undefined : v)));
+
+  it('lists the kitchen zone and the remainder under the room; the sub-rows sum to the room net area', () => {
+    const row = rowOf(homeAreaTable(home([living([kitchen])])), 'Salon');
+    expect(row.zoneRows).toEqual([
+      { id: 'k', name: 'Mutfak', typeLabel: 'Mutfak', area: 7.5 },
+      { id: row.spaceId, name: 'Salon', typeLabel: 'Salon', area: 22.5 },
+    ]);
+    expect(row.netAreaScan).toBe(30);
+    expect(row.zoneRows!.reduce((a, z) => a + z.area, 0)).toBeCloseTo(row.netAreaScan, 9);
+  });
+  it('changes nothing else: totals, subtotals, counted areas, notes and counts equal the table of the same home without zones', () => {
+    const withZones = homeAreaTable(home([living([kitchen]), at('Hol', 2, 2, 6, 0, { kind: 'STAIR_HALL' })]));
+    const without = homeAreaTable(home([living(undefined), at('Hol', 2, 2, 6, 0, { kind: 'STAIR_HALL' })]));
+    expect(stripZones(withZones)).toEqual(stripZones(without));
+    expect(without.rows.some((r) => 'zoneRows' in r)).toBe(false);
+    expect(rowOf(withZones, 'Hol').zoneRows).toBeUndefined();
+  });
+  it('takes a column inside a zone off that sub-row, not the remainder', () => {
+    const row = rowOf(homeAreaTable(home([living([kitchen], { structures: [column] })])), 'Salon');
+    expect(row.zoneRows!.map((z) => z.area)).toEqual([7.34, 22.5]);
+    expect(row.netAreaScan).toBe(29.84);
+  });
+  it('puts the rounding rest on the last sub-row so the sub-rows add up exactly', () => {
+    const zones = [zone('a', 'A', 0, 0, 1.5, 1.55), zone('b', 'B', 2, 0, 3.5, 1.55), zone('c', 'C', 0, 3, 1.5, 4.55)];
+    const row = rowOf(homeAreaTable(home([living(zones)])), 'Salon');
+    expect(row.zoneRows).toHaveLength(4);
+    expect(Math.round(row.zoneRows!.reduce((a, z) => a + z.area, 0) * 100)).toBe(Math.round(row.netAreaScan * 100));
+    for (const z of row.zoneRows!) expect(Math.round(z.area * 100) / 100).toBe(z.area);
+  });
+  it('has no remainder sub-row when the zones cover the room', () => {
+    const row = rowOf(homeAreaTable(home([living([zone('all', 'Hepsi', 0, 0, 5, 6)])])), 'Salon');
+    expect(row.zoneRows).toEqual([{ id: 'all', name: 'Hepsi', typeLabel: 'Salon', area: 30 }]);
+  });
+  it('ignores an invalid zone set', () => {
+    const row = rowOf(homeAreaTable(home([living([zone('out', 'Dışarıda', 4, 0, 9, 3)])])), 'Salon');
+    expect(row.zoneRows).toBeUndefined();
+  });
+  it('keeps the stair void on the parent row; the sub-rows still sum to the scanned net area of an upper room', () => {
+    const upper = (zones: RoomZone[] | undefined) => space('Üst', 'L1', { room: { name: 'Üst', floorPolygon: rect(5, 4), ...(zones ? { zones } : {}) } });
+    const lower = at('Alt', 5, 4, 0, 0);
+    const homeOf2 = (zones: RoomZone[] | undefined) =>
+      ({ levels: [{ ...LEVELS[0]!, name: 'Zemin' }, { ...LEVELS[1]!, name: 'Birinci kat' }], spaces: [lower, upper(zones)], connections: [stairConn(STRAIGHT, { spaceAId: 'Alt', spaceBId: 'Üst' })] }) as unknown as DollhouseInput;
+    const zones = [zone('z', 'Çalışma', 0, 0, 3, 4)];
+    const t = homeAreaTable(homeOf2(zones));
+    const row = rowOf(t, 'Üst');
+    expect(row.stairVoid).toBeGreaterThan(0);
+    expect(row.netArea).toBeCloseTo(row.netAreaScan - row.stairVoid, 9);
+    expect(row.notes.some((n) => n.startsWith('boşluk: merdiven'))).toBe(true);
+    expect(row.zoneRows!.reduce((a, z) => a + z.area, 0)).toBeCloseTo(row.netAreaScan, 9);
+    expect(stripZones(t)).toEqual(stripZones(homeAreaTable(homeOf2(undefined))));
+  });
+  it('keeps the counted area of a partly overlapped room with zones', () => {
+    const lap = (zones: RoomZone[] | undefined) => home([at('A', 4, 3, 0, 0), at('B', 4, 3, 3, 0, { room: { name: 'B', floorPolygon: rect(4, 3), ...(zones ? { zones } : {}) } })]);
+    const t = homeAreaTable(lap([zone('z', 'Köşe', 0, 0, 2, 3)]));
+    expect(rowOf(t, 'B').countedArea).toBe(9);
+    expect(rowOf(t, 'B').overlapArea).toBe(3);
+    expect(rowOf(t, 'B').zoneRows!.map((z) => z.area)).toEqual([6, 6]);
+    expect(stripZones(t)).toEqual(stripZones(homeAreaTable(lap(undefined))));
+  });
+  it('writes one CSV line per sub-row after the room, escaping user text like a room name; totals stay as they are', () => {
+    const zones = [zone('f', '=SUM(A1)', 0, 0, 3, 2.5, 'KITCHEN'), zone('s', 'Yemek; köşe', 3, 0, 5, 2.5)];
+    const csv = areaTableToCsv(homeAreaTable(home([living(zones)])));
+    const lines = csv.split('\r\n');
+    const i = lines.findIndex((l) => l.split(';')[1] === 'Salon');
+    expect(lines.slice(i + 1, i + 4)).toEqual([
+      ";  – '=SUM(A1);Mutfak;;7,50;;;;",
+      ';"  – Yemek; köşe";Salon;;5,00;;;;',
+      ';  – Salon;Salon;;17,50;;;;',
+    ]);
+    // Everything but the sub-row lines is the CSV of the same home without zones.
+    const plain = areaTableToCsv(homeAreaTable(home([living(undefined)])));
+    expect([...lines.slice(0, i + 1), ...lines.slice(i + 4)].join('\r\n')).toBe(plain);
   });
 });

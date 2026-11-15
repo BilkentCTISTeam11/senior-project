@@ -1278,4 +1278,139 @@ describe('homes', () => {
       expect(spaceOf(await home(u, a.homeId), a.spaceId).scanPose).toEqual({ x: 1, z: 2, rotationY: 0.5 });
     });
   });
+
+  /** P3-4 S2: zones live in the room document; the home read carries them; a floor edit moves, clips or drops them. */
+  describe('zones (P3-4 S2)', () => {
+    const square = [[0, 0], [4, 0], [4, 4], [0, 4]];
+    const left = { id: 'salon', name: 'Salon', roomType: 'LIVING', polygon: [[0, 0], [2, 0], [2, 4], [0, 4]], source: 'USER' };
+    const right = { id: 'mutfak', name: 'Mutfak', roomType: 'KITCHEN', polygon: [[2, 0], [4, 0], [4, 4], [2, 4]], source: 'USER' };
+    type Made = { id: string; homeId: string; spaceId: string };
+    async function polygonRoom(u: User, name = 'Acik plan'): Promise<Made> {
+      return (await t.http().post(`${api}/rooms/polygon`).set(bearer(u.accessToken)).send({ name, ceilingHeight: 2.6, floorPolygon: square }).expect(201)).body;
+    }
+    const patch = (u: User, roomId: string, body: Record<string, unknown>) => t.http().patch(`${api}/rooms/${roomId}`).set(bearer(u.accessToken)).send(body);
+    const roomDoc = async (u: User, roomId: string) => (await t.http().get(`${api}/rooms/${roomId}`).set(bearer(u.accessToken)).expect(200)).body.document;
+    const spaceOf = (h: { spaces: { id: string; x: number; z: number; room: Record<string, unknown> }[] }, spaceId: string) => h.spaces.find((x) => x.id === spaceId)!;
+
+    it('keeps zones when a request omits them (also an old client re-sending everything else), replaces them and clears them with []', async () => {
+      const u = await premium();
+      const room = await polygonRoom(u);
+      const set = await patch(u, room.id, { zones: [left, right] }).expect(200);
+      expect(set.body.document.zones).toEqual([left, right]);
+      expect(set.body).not.toHaveProperty('zonesDropped');
+      expect((await roomDoc(u, room.id)).zones).toEqual([left, right]);
+      await patch(u, room.id, { ceilingHeight: 2.8 }).expect(200);
+      expect((await roomDoc(u, room.id)).zones).toEqual([left, right]);
+      const oldClient = await patch(u, room.id, { floorPolygon: square, ceilingHeight: 2.8, openings: [], raisedAreas: [], ceilingAreas: [], structures: [], structureOpenings: [] }).expect(200);
+      expect(oldClient.body.document.zones).toEqual([left, right]);
+      expect(oldClient.body).not.toHaveProperty('zonesDropped');
+      const replaced = await patch(u, room.id, { zones: [right] }).expect(200);
+      expect(replaced.body.document.zones).toEqual([right]);
+      const cleared = await patch(u, room.id, { zones: [] }).expect(200);
+      expect(cleared.body.document).not.toHaveProperty('zones');
+      expect((await roomDoc(u, room.id))).not.toHaveProperty('zones');
+      await patch(u, room.id, { zones: null }).expect(400);
+    });
+
+    it('a split zone is derived by the server (the client polygon is not trusted) and moves with the floor', async () => {
+      const u = await premium();
+      const room = await polygonRoom(u);
+      const cut = { id: 'cut', name: 'Mutfak', roomType: 'KITCHEN', polygon: [[0, 0], [1, 0], [1, 1]], split: { a: [2, 0], b: [2, 4], side: -1 }, source: 'GEOMETRY' };
+      const set = await patch(u, room.id, { zones: [cut] }).expect(200);
+      expect(set.body.document.zones).toEqual([{ ...cut, polygon: right.polygon }]);
+      const grown = await patch(u, room.id, { floorPolygon: [[0, 0], [6, 0], [6, 4], [0, 4]] }).expect(200);
+      expect(grown.body.document.zones).toEqual([{ ...cut, polygon: [[2, 0], [6, 0], [6, 4], [2, 4]] }]);
+    });
+
+    it('answers 400 ZONES_INVALID with the index and the reason: overlap, outside the floor, and sent zones are never clipped to a new floor', async () => {
+      const u = await premium();
+      const room = await polygonRoom(u);
+      const overlap = await patch(u, room.id, { zones: [right, { ...left, polygon: [[1, 0], [3, 0], [3, 4], [1, 4]] }] }).expect(400);
+      expect(overlap.body).toMatchObject({ code: 'ZONES_INVALID', message: 'Zones overlap.', details: { index: 1, reason: 'Zones overlap.' } });
+      const outside = await patch(u, room.id, { zones: [{ ...right, polygon: [[3, 0], [6, 0], [6, 4], [3, 4]] }] }).expect(400);
+      expect(outside.body).toMatchObject({ code: 'ZONES_INVALID', details: { index: 0, reason: 'The zone leaves the floor.' } });
+      const shrink = await patch(u, room.id, { floorPolygon: [[0, 0], [2.5, 0], [2.5, 4], [0, 4]], zones: [right] }).expect(400);
+      expect(shrink.body.code).toBe('ZONES_INVALID');
+      expect((await roomDoc(u, room.id)).floorPolygon).toEqual(square);
+      const create = await t.http().post(`${api}/rooms/polygon`).set(bearer(u.accessToken))
+        .send({ name: 'Bad', ceilingHeight: 2.6, floorPolygon: square, zones: [right, { ...left, polygon: [[1, 0], [3, 0], [3, 4], [1, 4]] }] }).expect(400);
+      expect(create.body.code).toBe('ZONES_INVALID');
+    });
+
+    it('the home read returns the zones of a room (and no zones key for a room without any)', async () => {
+      const u = await premium();
+      const room = await polygonRoom(u);
+      expect(spaceOf(await home(u, room.homeId), room.spaceId).room).not.toHaveProperty('zones');
+      await patch(u, room.id, { zones: [left, right] }).expect(200);
+      const read = spaceOf(await home(u, room.homeId), room.spaceId);
+      expect(read.room.zones).toEqual([left, right]);
+      await patch(u, room.id, { zones: [] }).expect(200);
+      expect(spaceOf(await home(u, room.homeId), room.spaceId).room).not.toHaveProperty('zones');
+    });
+
+    it('an origin shift keeps the zone where it stood against the walls that did not move, so also in the home frame', async () => {
+      const u = await premium();
+      const room = await polygonRoom(u);
+      await patch(u, room.id, { zones: [right] }).expect(200);
+      const before = spaceOf(await home(u, room.homeId), room.spaceId);
+      const homeX = (s: { x: number; room: Record<string, unknown> }) => s.x + (s.room.zones as { polygon: number[][] }[])[0]!.polygon[0]![0]!;
+      expect(homeX(before)).toBe(2);
+      // The west wall moves 1 m out: the new polygon starts at x = -1, so the room origin moves by (-1, 0).
+      const edited = await patch(u, room.id, { floorPolygon: [[-1, 0], [4, 0], [4, 4], [-1, 4]] }).expect(200);
+      expect(edited.body.document.floorPolygon).toEqual([[0, 0], [5, 0], [5, 4], [0, 4]]);
+      expect(edited.body.document.zones[0].polygon).toEqual([[3, 0], [5, 0], [5, 4], [3, 4]]);
+      expect(edited.body).not.toHaveProperty('zonesDropped');
+      const after = spaceOf(await home(u, room.homeId), room.spaceId);
+      expect(after.x).toBe(-1);
+      expect(homeX(after)).toBe(homeX(before));
+      // The same polygon re-sent at another origin is a moved room, not an edited one: the zone goes with it.
+      const moved = await patch(u, room.id, { floorPolygon: [[10, 20], [15, 20], [15, 24], [10, 24]] }).expect(200);
+      expect(moved.body.document.zones[0].polygon).toEqual([[3, 0], [5, 0], [5, 4], [3, 4]]);
+    });
+
+    it('a floor polygon edit clips a zone that still fits and drops one that no longer does, and says how many (zonesDropped)', async () => {
+      const u = await premium();
+      const room = await polygonRoom(u);
+      await patch(u, room.id, { zones: [left, right] }).expect(200);
+      // 4 -> 3.5 m wide: the kitchen keeps 1.5 m x 4 m, nothing is dropped.
+      const clipped = await patch(u, room.id, { floorPolygon: [[0, 0], [3.5, 0], [3.5, 4], [0, 4]] }).expect(200);
+      expect(clipped.body.document.zones.map((z: { id: string; polygon: number[][] }) => [z.id, z.polygon])).toEqual([
+        ['salon', left.polygon],
+        ['mutfak', [[2, 0], [3.5, 0], [3.5, 4], [2, 4]]],
+      ]);
+      expect(clipped.body).not.toHaveProperty('zonesDropped');
+      // 3.5 -> 2.5 m wide: the kitchen would keep 0.5 m, so it goes.
+      const dropped = await patch(u, room.id, { floorPolygon: [[0, 0], [2.5, 0], [2.5, 4], [0, 4]] }).expect(200);
+      expect(dropped.body.zonesDropped).toBe(1);
+      expect(dropped.body.document.zones.map((z: { id: string }) => z.id)).toEqual(['salon']);
+      expect((await roomDoc(u, room.id)).zones.map((z: { id: string }) => z.id)).toEqual(['salon']);
+      // A later PATCH of the same room does not report it again.
+      expect(await patch(u, room.id, { ceilingHeight: 2.9 }).expect(200).then((r) => r.body)).not.toHaveProperty('zonesDropped');
+    });
+
+    it('a zone-only PATCH leaves the capture status alone and queues no capture check; a geometry edit still does', async () => {
+      const u = await premium();
+      const saved = (await t.http().post(`${api}/rooms/capture`).set(bearer(u.accessToken)).send({
+        name: 'C', ceilingHeight: 2.7, floorPolygon: square, openings: [], capturedObjects: [], consent: true, consentVersion: 3,
+      }).expect(201)).body as Made;
+      await t.prisma.room.update({ where: { id: saved.id }, data: { captureStatus: 'VALIDATED' } });
+      const zoned = await patch(u, saved.id, { zones: [left, right] }).expect(200);
+      expect(zoned.body.captureStatus).toBe('VALIDATED');
+      expect((await t.prisma.room.findUniqueOrThrow({ where: { id: saved.id } })).captureStatus).toBe('VALIDATED');
+      await patch(u, saved.id, { zones: [] }).expect(200);
+      expect((await t.prisma.room.findUniqueOrThrow({ where: { id: saved.id } })).captureStatus).toBe('VALIDATED');
+      const geometry = await patch(u, saved.id, { ceilingHeight: 2.9 }).expect(200);
+      expect(geometry.body.captureStatus).toBe('PENDING');
+    });
+
+    it('a capture can carry zones in its own frame (they move with its origin shift)', async () => {
+      const u = await premium();
+      const saved = (await t.http().post(`${api}/rooms/capture`).set(bearer(u.accessToken)).send({
+        name: 'C', ceilingHeight: 2.7, floorPolygon: [[10, 20], [14, 20], [14, 24], [10, 24]], openings: [], capturedObjects: [], consent: true, consentVersion: 3,
+        zones: [{ ...right, polygon: [[12, 20], [14, 20], [14, 24], [12, 24]] }],
+      }).expect(201)).body as Made & { document: { zones: unknown[] } };
+      expect(saved.document.zones).toEqual([right]);
+      expect(spaceOf(await home(u, saved.homeId), saved.spaceId).room.zones).toEqual([right]);
+    });
+  });
 });

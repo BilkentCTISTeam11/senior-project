@@ -1,8 +1,9 @@
 import pc from 'polygon-clipping';
 import { spaceToHome, type Vec2 } from '@keyif/scene-schema';
 import { ceilingElevationAt } from './ceilingAreas';
-import { homePlan, type HomePlanInput, type HomePlanSpace } from './homePlan';
-import { homeStairs } from './homeStairs';
+import { homePlan, homeSpaceVoids, type HomePlanInput, type HomePlanSpace, type PlanRoom } from './homePlan';
+import { homeStairs, type HomeStair } from './homeStairs';
+import type { SpaceVoid } from './homeVoids';
 import { homeViewAngle } from './homeView';
 import { minAreaRect, pointInPolygon, polygonArea } from './polygon';
 import {
@@ -64,6 +65,18 @@ export function areaGroupOf(kind: string, roomType: string | null): AreaGroupKey
   return 'INDOOR';
 }
 
+/**
+ * P3-4: an informational sub-row of a room with zones. Not a counted row: it never reaches a subtotal, the total, the counts
+ * or a note.
+ */
+export interface AreaZoneRow {
+  /** The zone's id; the last sub-row, the remainder named by the room itself, carries the room's space id. */
+  id: string;
+  name: string;
+  typeLabel: string;
+  /** Net m², rounded to 0.01. The sub-rows partition `netAreaScan` (before the stair void and overlap deductions). */
+  area: number;
+}
 export interface AreaTableRow {
   spaceId: string;
   /** `Z-01`; null for a room that is not placed (never numbered, never counted). */
@@ -75,12 +88,17 @@ export interface AreaTableRow {
   group: AreaGroupKey;
   placed: boolean;
   invalid: boolean;
-  /** Net area as counted in the table, m² (rounded to 0.01): `netAreaScan` minus any stair void above a stair. */
+  /** Net area as counted in the table, m² (rounded to 0.01): `netAreaScan` minus the stair void and the gallery void. */
   netArea: number;
   /** `PlanRoom.netArea` as scanned, m² (rounded to 0.01). */
   netAreaScan: number;
   /** Stair void taken off this room because the stair is counted on the level below, m² (0 when none). */
   stairVoid: number;
+  /**
+   * P3-6q: the part of this room's floor open to a tall room below (a double-height space), taken off like the stair void, m² (0 when
+   * none). Where a stair opening lies inside it, only the rest is here: stairVoid + galleryVoid is the removed floor, counted once.
+   */
+  galleryVoid: number;
   /** Metres from `ceilingHeight`; null when unknown. */
   netHeight: number | null;
   /** Short side of the room's smallest bounding rectangle, metres; null without a polygon. */
@@ -99,6 +117,11 @@ export interface AreaTableRow {
   overlapArea: number;
   /** What the row adds to its subtotal, m²: `netArea` minus `overlapArea` for a counted row, 0 for any other (rounded to 0.01). */
   countedArea: number;
+  /**
+   * P3-4: the room's valid zones in array order plus, last, the remainder named by the room (when it is at least 0.005 m²).
+   * Each m² is counted once, in this row; the sub-rows add up to `netAreaScan`. Absent for a room without valid zones.
+   */
+  zoneRows?: AreaZoneRow[];
 }
 export interface AreaTableGroup {
   key: AreaGroupKey;
@@ -123,6 +146,8 @@ export interface AreaTable {
 }
 export interface AreaTableOptions {
   zeroLevelId?: string | null;
+  /** P3-6q: `spaceVoids(...).voids` of the home, when the caller has them memoised; absent = derived here. */
+  voids?: readonly SpaceVoid[];
 }
 
 const cm2 = (v: number) => Math.round(v * 100) / 100;
@@ -156,6 +181,23 @@ export function areaBelowHeadroom(room: HomePlanSpace['room'], limit = LOW_HEADR
 }
 
 const inTotals = (g: AreaGroupKey) => g !== 'OUTDOOR';
+
+/** Smallest remainder that gets a sub-row of its own (m²); anything less is rounding noise and stays on the last zone. */
+const ZONE_REMAINDER_MIN = 0.005;
+
+/**
+ * The sub-rows of a room with zones: one per zone (area rounded to 0.01) and the remainder named by the room. The rounding
+ * rest goes on the last sub-row, so they add up exactly to `scan`.
+ */
+function zoneSubRows(spaceId: string, name: string, typeLabel: string, pr: PlanRoom, scan: number): AreaZoneRow[] | undefined {
+  if (pr.zones.length === 0) return undefined;
+  const rows: AreaZoneRow[] = pr.zones.map((z) => ({ id: z.id, name: z.name, typeLabel: z.roomType ? roomKindLabel('ROOM', z.roomType) : typeLabel, area: cm2(z.area) }));
+  const raw = pr.netArea - pr.zones.reduce((sum, z) => sum + z.area, 0);
+  const rest = cm2(scan - rows.reduce((sum, z) => sum + z.area, 0));
+  if (raw >= ZONE_REMAINDER_MIN && rest > 0) rows.push({ id: spaceId, name, typeLabel, area: rest });
+  else rows[rows.length - 1]!.area = cm2(rows[rows.length - 1]!.area + rest);
+  return rows;
+}
 
 /** A row says its overlap from this size on (m²); a thinner sliver along a shared wall is still counted once, without a row note. */
 const OVERLAP_NOTE_MIN = 0.05;
@@ -204,11 +246,11 @@ function roomOverlaps(input: HomePlanInput, rooms: ReadonlyMap<string, Vec2[]>):
 }
 
 /** m² of each upper-level room taken up by a stair opening (the stair is counted on its lower level). */
-function stairVoids(input: HomePlanInput, rooms: ReadonlyMap<string, Vec2[]>): Map<string, number> {
+function stairVoids(input: HomePlanInput, stairs: readonly HomeStair[], rooms: ReadonlyMap<string, Vec2[]>): Map<string, number> {
   const out = new Map<string, number>();
   const spacesOf = new Map<string, HomePlanSpace[]>();
   for (const s of input.spaces) spacesOf.set(s.levelId, [...(spacesOf.get(s.levelId) ?? []), s]);
-  for (const st of homeStairs(input)) {
+  for (const st of stairs) {
     if (!st.upperLevelId || st.stairwell.length === 0) continue;
     for (const s of spacesOf.get(st.upperLevelId) ?? []) {
       const poly = rooms.get(s.id);
@@ -226,17 +268,53 @@ function stairVoids(input: HomePlanInput, rooms: ReadonlyMap<string, Vec2[]>): M
   return out;
 }
 
+/**
+ * P3-6q: m² of each upper-level room's floor open to a tall room below, without what a stair opening of the same level already takes:
+ * area(room ∩ (stair openings ∪ cuts)) - area(room ∩ stair openings), so a stair inside a cut is not counted twice.
+ */
+function galleryVoids(spaceVoids: readonly SpaceVoid[], stairs: readonly HomeStair[], rooms: ReadonlyMap<string, Vec2[]>): Map<string, number> {
+  const out = new Map<string, number>();
+  const cuts = new Map<string, { levelId: string; rings: Vec2[][] }>();
+  for (const v of spaceVoids) {
+    for (const c of v.cuts) {
+      const at = cuts.get(c.spaceId) ?? { levelId: v.levelId, rings: [] };
+      at.rings.push(...c.rings);
+      cuts.set(c.spaceId, at);
+    }
+  }
+  for (const [spaceId, { levelId, rings }] of cuts) {
+    const poly = rooms.get(spaceId);
+    if (!poly) continue;
+    try {
+      const room: [Ring[]] = [[ring(poly)]];
+      const cutGeom = rings.map((r) => [ring(r)] as [Ring]);
+      const wells = stairs.filter((st) => st.upperLevelId === levelId).flatMap((st) => st.stairwell.map((r) => [ring(r)] as [Ring]));
+      const stair = wells.length > 0 ? multiArea(pc.intersection(room, wells)) : 0;
+      const removed = multiArea(pc.intersection(room, wells.length > 0 ? pc.union(wells, cutGeom) : cutGeom));
+      const a = removed - stair;
+      if (a > 0.005) out.set(spaceId, a);
+    } catch {
+      /* a failed clip leaves the room as scanned */
+    }
+  }
+  return out;
+}
+
 export function homeAreaTable(input: HomePlanInput, options: AreaTableOptions = {}): AreaTable {
   const levels = planLevels(input, options.zeroLevelId);
   const levelOf = new Map(levels.map((l) => [l.id, l]));
   const numbers = planRoomNumbers(input, homeViewAngle(input), options.zeroLevelId);
   const homeRooms = new Map<string, Vec2[]>();
   const planRoomOf = new Map<string, ReturnType<typeof homePlan>['rooms'][number]>();
-  for (const l of input.levels) for (const r of homePlan(input, l.id).rooms) planRoomOf.set(r.spaceId, r);
+  const spaceVoids = options.voids ?? homeSpaceVoids(input);
+  for (const l of input.levels) for (const r of homePlan(input, l.id, { voids: spaceVoids }).rooms) planRoomOf.set(r.spaceId, r);
   for (const s of input.spaces) {
     if (s.placed && hasPlanPolygon(s)) homeRooms.set(s.id, s.room.floorPolygon.map((p) => { const h = spaceToHome(s, 0, p); return [h.x, h.z] as Vec2; }));
   }
-  const voids = stairVoids(input, homeRooms);
+  const stairs = homeStairs(input);
+  const voids = stairVoids(input, stairs, homeRooms);
+  const galleryOf = galleryVoids(spaceVoids, stairs, homeRooms);
+  const tallIds = new Set(spaceVoids.map((v) => v.spaceId));
   const { overlap, nested } = roomOverlaps(input, homeRooms);
 
   const rows: AreaTableRow[] = [];
@@ -248,7 +326,8 @@ export function homeAreaTable(input: HomePlanInput, options: AreaTableOptions = 
     const placed = s.placed && hasPlanPolygon(s);
     const scan = cm2(pr.netArea);
     const stairVoid = placed ? cm2(Math.min(voids.get(s.id) ?? 0, scan)) : 0;
-    const net = cm2(scan - stairVoid);
+    const galleryVoid = placed ? cm2(Math.min(galleryOf.get(s.id) ?? 0, scan - stairVoid)) : 0;
+    const net = cm2(scan - stairVoid - galleryVoid);
     const rect = pr.polygon.length >= 3 ? minAreaRect(pr.polygon) : null;
     const shortSide = rect ? rect.width : null;
     const notes: string[] = [];
@@ -260,17 +339,21 @@ export function homeAreaTable(input: HomePlanInput, options: AreaTableOptions = 
     else if (placed && lap >= OVERLAP_NOTE_MIN) notes.push(`üst üste biniyor: ${commaNumber(lap)} m² toplamda bir kez sayıldı`);
     else if (pr.overlaps) notes.push('üst üste biniyor');
     if (stairVoid > 0) notes.push(`boşluk: merdiven ${commaNumber(stairVoid)} m² (alt katta sayıldı)`);
+    if (galleryVoid >= 0.005) notes.push(`boşluk: çift yükseklik ${commaNumber(galleryVoid)} m² (alt katta sayıldı)`);
+    if (placed && tallIds.has(s.id)) notes.push('çift yükseklik');
     const min = s.kind === 'CORRIDOR' ? PAIY29_MINIMUMS.HALLWAY : s.roomType ? PAIY29_MINIMUMS[s.roomType] : undefined;
     if (min && !s.room.invalid) {
       if (min.area !== undefined && net < min.area - 0.005) notes.push(`PAİY 29 ${min.label} asgarisi ${commaNumber(min.area)} m² altında`);
       if (min.short !== undefined && shortSide !== null && shortSide < min.short - 0.005) notes.push(`PAİY 29 ${min.label} kısa kenar asgarisi ${commaNumber(min.short)} m altında`);
     }
     const below = placed ? areaBelowHeadroom(s.room) : null;
+    const typeLabel = roomKindLabel(s.kind, s.roomType);
+    const zoneRows = zoneSubRows(s.id, s.room.name, typeLabel, pr, scan);
     rows.push({
       spaceId: s.id,
       number: placed ? numbers.get(s.id) ?? null : null,
       name: s.room.name,
-      typeLabel: roomKindLabel(s.kind, s.roomType),
+      typeLabel,
       levelId: s.levelId,
       levelName: lvl?.name ?? '',
       group: areaGroupOf(s.kind, s.roomType),
@@ -279,6 +362,7 @@ export function homeAreaTable(input: HomePlanInput, options: AreaTableOptions = 
       netArea: net,
       netAreaScan: scan,
       stairVoid,
+      galleryVoid,
       netHeight: typeof s.room.ceilingHeight === 'number' && Number.isFinite(s.room.ceilingHeight) ? s.room.ceilingHeight : null,
       shortSide,
       below180: below === null ? null : cm2(below),
@@ -287,6 +371,7 @@ export function homeAreaTable(input: HomePlanInput, options: AreaTableOptions = 
       nested: isNested,
       overlapArea: lap,
       countedArea: placed && !isNested ? cm2(net - lap) : 0,
+      ...(zoneRows ? { zoneRows } : {}),
     });
   }
   rows.sort((a, b) => (levelOrder.get(a.levelId) ?? 0) - (levelOrder.get(b.levelId) ?? 0)
@@ -349,6 +434,11 @@ export function areaTableToCsv(table: AreaTable): string {
         num(r.netArea), num(r.netHeight), num(r.shortSide), r.below180 === null ? BELOW_UNKNOWN : num(r.below180),
         cell(r.notes.join('; '), true),
       ].join(';'));
+      // P3-4: zone sub-rows, informational. The zone name is user text: guarded like a room name, then indented.
+      for (const z of r.zoneRows ?? []) {
+        const name = /^[=+\-@\t]/.test(z.name) ? `'${z.name}` : z.name;
+        lines.push(['', `  – ${name}`, z.typeLabel, '', num(z.area), '', '', '', ''].map((c) => cell(c, true)).join(';'));
+      }
     }
     line(pad([`${g.title} ara toplam`, '', '', '', num(g.subtotal)]));
   }

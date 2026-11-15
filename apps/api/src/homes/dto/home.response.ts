@@ -1,5 +1,6 @@
-import { ApiProperty } from '@nestjs/swagger';
-import type { RaisedArea, RoomDocument, Vec2 } from '@keyif/scene-schema';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import type { RaisedArea, RoomDocument, RoomZone, Vec2 } from '@keyif/scene-schema';
+import { ZONE_READ_ITEM_SCHEMA } from '../../rooms/dto/room.dto';
 import type { StairScanObject } from '@keyif/scene-engine';
 import { ConnectionKind, ConnectionSource, RoomType, SpaceKind } from '../../generated/prisma/client';
 import type {
@@ -48,6 +49,14 @@ export class HomeSpaceRoomResponse implements HomeSpaceRoomView {
     description: 'Raised floor areas (rectangles, split or band pieces, free polygons with optional `holes`; LV-8a); empty when none or unreadable',
   })
   raisedAreas!: RaisedArea[];
+  @ApiPropertyOptional({
+    type: 'array',
+    items: ZONE_READ_ITEM_SCHEMA,
+    description:
+      'P3-4: named sub-areas of the room (open plan), room frame, metres: `{ id, name, roomType, polygon, split?, source }`, at most 8. ' +
+      'The key is absent when the room has no zones (or they are unreadable); read it as `[]`.',
+  })
+  zones?: RoomZone[];
   @ApiProperty({ description: 'RoomPlan saw a stair in this room (a visible captured structure.stairs object); false when none or unreadable. With kind STAIR_HALL it makes the room a stair room, the only kind of room a stair may start in' })
   hasCapturedStairs!: boolean;
   @ApiProperty({

@@ -3484,6 +3484,26 @@ export interface paths {
         patch: operations["HomesController_updateSpace_v1"];
         trace?: never;
     };
+    "/api/v1/homes/{id}/spaces/{spaceId}/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Merge a nested room into the larger room as one zone (not undoable)
+         * @description P3-4d. The space in the path (B) is removed and becomes the zone `zm_<B space id>` of `intoSpaceId` (A): A’s floor, walls, wall ids, colours, ceiling height and doors stay (the part of B outside A’s floor is cut off); B’s captured objects, structures, interior openings and the wall openings that lie on a wall of A move into A (new opening ids). The server classifies the pair from the stored geometry (nested: at least 85 % of B inside A, B at most 80 % of A, at most 0.5 m² outside); the client’s preview is never trusted. Connections: those between A and B are deleted, those of B are re-pointed to A and become USER rows (duplicates dropped, STAIR rows kept, an opening that did not move is cleared and the row marked stale). A STAIR that starts in B needs A to be a stair room. Designs: an empty design of B goes with it, a design of B with at least one item blocks (409 ROOM_HAS_DESIGN, details roomId, name, count). One transaction: a rejection of the merged document is 422 MERGE_INVALID and nothing is written. dryRun true answers `{ merge }` (no home) after every check, takes no lock and writes nothing. A retry after a lost response (B gone, A carries the zone) answers 200 `{ home, replay: true }` before the baseUpdatedAt check and writes nothing; when the merge made no zone there is no marker and the retry is 404 NOT_FOUND (details.spaceId): reload the home. There is no undo; deleting the zone later does not bring B back.
+         */
+        post: operations["HomeMergeController_mergeSpace_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/inquiries": {
         parameters: {
             query?: never;
@@ -6103,6 +6123,8 @@ export interface components {
             /** @description Room local frame (as submitted) → home frame; required unless placed is false */
             x?: number;
             z?: number;
+            /** @description P3-4: named sub-areas of this one room (at most 8); zones need not tile the floor, the rest belongs to the space itself. A zone breaking a geometry rule is a 400 `ZONES_INVALID` with `details: { index, reason }`. */
+            zones?: components["schemas"]["RoomZoneInputDto"][];
         };
         CaptureHomeRoomResponse: {
             home: components["schemas"]["CaptureHomeRefResponse"];
@@ -6359,6 +6381,8 @@ export interface components {
                 z: number;
             }[];
             surfaceColors?: components["schemas"]["SurfaceColorsInputDto"];
+            /** @description P3-4: named sub-areas of this one room (at most 8); zones need not tile the floor, the rest belongs to the space itself. A zone breaking a geometry rule is a 400 `ZONES_INVALID` with `details: { index, reason }`. */
+            zones?: components["schemas"]["RoomZoneInputDto"][];
         };
         /**
          * @description Clients must tolerate codes added later (log and ignore)
@@ -7044,6 +7068,8 @@ export interface components {
                 x: number;
                 z: number;
             }[];
+            /** @description P3-4: named sub-areas of this one room (at most 8); zones need not tile the floor, the rest belongs to the space itself. A zone breaking a geometry rule is a 400 `ZONES_INVALID` with `details: { index, reason }`. */
+            zones?: components["schemas"]["RoomZoneInputDto"][];
         };
         CreateProductDto: {
             /**
@@ -7293,6 +7319,8 @@ export interface components {
              * @example 4.2
              */
             width: number;
+            /** @description P3-4: named sub-areas of this one room (at most 8); zones need not tile the floor, the rest belongs to the space itself. A zone breaking a geometry rule is a 400 `ZONES_INVALID` with `details: { index, reason }`. */
+            zones?: components["schemas"]["RoomZoneInputDto"][];
         };
         CreateShareDto: {
             /** @description Omitted means no expiry. */
@@ -7804,6 +7832,22 @@ export interface components {
             structures: {
                 [key: string]: unknown;
             }[];
+            /** @description P3-4: named sub-areas of the room (open plan), room frame, metres: `{ id, name, roomType, polygon, split?, source }`, at most 8. The key is absent when the room has no zones (or they are unreadable); read it as `[]`. */
+            zones?: {
+                id: string;
+                name: string;
+                polygon: number[][];
+                /** @enum {string|null} */
+                roomType: "LIVING" | "DINING" | "KITCHEN" | "BEDROOM" | "KIDS" | "BATHROOM" | "WC" | "HALLWAY" | "STUDY" | "LAUNDRY" | "OUTDOOR" | "OFFICE" | "RETAIL" | "HOSPITALITY" | "GYM" | "CLINIC" | "SCHOOL" | "WAREHOUSE" | null;
+                /** @enum {string} */
+                source: "SECTION" | "GEOMETRY" | "USER";
+                split?: {
+                    a: number[];
+                    b: number[];
+                    /** @enum {number} */
+                    side: 1 | -1;
+                };
+            }[];
         };
         HomeSummaryResponse: {
             id: string;
@@ -8115,6 +8159,99 @@ export interface components {
             id: string;
             slug: string;
             status: string;
+        };
+        MergeBZonesResponse: {
+            dropped: number;
+            kept: number;
+        };
+        MergeCeilingChangeResponse: {
+            /** @description The removed room's ceiling height, m */
+            from: number;
+            /** @description A's ceiling height, m: the merged room keeps it */
+            to: number;
+        };
+        MergeConnectionsResponse: {
+            /** @description Deleted: the doors between A and B, duplicates, openings already in use */
+            removed: number;
+            /** @description Kept and re-pointed from B to A (marked USER) */
+            repointed: number;
+            /** @description Of those, how many lost their opening and are marked stale */
+            stale: number;
+        };
+        MergeDroppedResponse: {
+            /** @description Wall openings that lie on no wall of A, do not fit or collide: not moved */
+            openings: number;
+            structureOpenings: number;
+            /** @description Structures whose centre is outside A's floor */
+            structures: number;
+        };
+        MergeMovedResponse: {
+            objects: number;
+            /** @description Wall openings of the removed room put on a wall of A (new ids) */
+            openings: number;
+            structureOpenings: number;
+            structures: number;
+        };
+        MergeSpaceDto: {
+            /**
+             * Format: date-time
+             * @description Home updatedAt the client loaded; required unless dryRun; mismatch → 409 HOME_CHANGED (a retry of a merge that already happened is answered before this check)
+             */
+            baseUpdatedAt?: string;
+            /** @description true: runs every check and answers the summary (merge only), takes no lock and writes nothing; baseUpdatedAt is ignored */
+            dryRun?: boolean;
+            /**
+             * Format: uuid
+             * @description The larger room A that absorbs the space named in the path; its own id is 400
+             */
+            intoSpaceId: string;
+            /** @description Name of the zone; default: the name of the merged room */
+            zoneName?: string;
+        };
+        MergeSpaceResponse: {
+            /** @description The home after the merge; absent for a dry run */
+            home?: components["schemas"]["HomeDetailResponse"];
+            /** @description What the merge did (dry run: what it would do); absent on a replay (nothing was computed) */
+            merge?: components["schemas"]["MergeSummaryResponse"];
+            /** @description true: the merge had already happened (a retry after a lost response); nothing was written, `home` is current */
+            replay?: boolean;
+        };
+        MergeSummaryResponse: {
+            /** @description The removed room's own zones */
+            bZones: components["schemas"]["MergeBZonesResponse"];
+            /** @description Present when the two ceilings differ by more than 0.30 m */
+            ceilingChange?: components["schemas"]["MergeCeilingChangeResponse"];
+            ceilingWarning: boolean;
+            /** @description m²: the part of the removed room outside A's floor, cut off */
+            clippedArea: number;
+            connections: components["schemas"]["MergeConnectionsResponse"];
+            dropped: components["schemas"]["MergeDroppedResponse"];
+            /** @description Pairs of captured boxes (one per room) that look like the same object scanned twice; kept, the capture check asks */
+            duplicates: number;
+            /** @description m: the removed room's floor height minus A's; its objects move by it, a stair from or to it changes its rise by the same amount */
+            floorDelta: number;
+            /** Format: uuid */
+            intoSpaceId: string;
+            /** @description Openings of the removed room that are the same opening as one of A's (not moved) */
+            matchedOpenings: number;
+            /** @description A visible captured stair is in the merged room (a stair from the removed room needs a stair room) */
+            mergedHasCapturedStair: boolean;
+            moved: components["schemas"]["MergeMovedResponse"];
+            /** Format: uuid */
+            removedSpaceId: string;
+            /** @description The zone the removed room became; null when it did not validate (zoneSkipped says why) */
+            zone: components["schemas"]["MergeZoneResponse"] | null;
+            /** @enum {string} */
+            zoneSkipped?: "TOO_SMALL" | "TOO_NARROW" | "NOT_ONE_PIECE" | "ZONE_LIMIT" | "INVALID";
+            /** @description The validator's message when zoneSkipped is INVALID */
+            zoneSkippedReason?: string;
+        };
+        MergeZoneResponse: {
+            /** @description m², net of the zones inside it */
+            area: number;
+            /** @description `zm_<removed space id>`: the marker a retry recognises */
+            id: string;
+            name: string;
         };
         MessageResponse: {
             attachedDesign: components["schemas"]["AttachedDesignResponse"] | null;
@@ -9449,9 +9586,42 @@ export interface components {
             templateKey: string | null;
             /** Format: date-time */
             updatedAt: string;
+            /** @description P3-4, PATCH only: present only when above 0 - how many stored zones the floor polygon edit dropped because they no longer fit (zones that still fit were clipped to the new floor). Absent when none was dropped. */
+            zonesDropped?: number;
         };
         /** @enum {string} */
         RoomType: "LIVING" | "DINING" | "KITCHEN" | "BEDROOM" | "KIDS" | "BATHROOM" | "WC" | "HALLWAY" | "STUDY" | "LAUNDRY" | "OUTDOOR" | "OFFICE" | "RETAIL" | "HOSPITALITY" | "GYM" | "CLINIC" | "SCHOOL" | "WAREHOUSE";
+        RoomZoneInputDto: {
+            /** @description 1-64 characters of [A-Za-z0-9_-]; unique within the room. Zone ids are kept as sent. */
+            id: string;
+            name: string;
+            /** @description Room frame, metres. Ignored for a zone with `split`: the server derives it. */
+            polygon: [
+                number,
+                number
+            ][];
+            /**
+             * @description The zone's function (the `RoomType` of a space); null = none.
+             * @enum {string|null}
+             */
+            roomType: "LIVING" | "DINING" | "KITCHEN" | "BEDROOM" | "KIDS" | "BATHROOM" | "WC" | "HALLWAY" | "STUDY" | "LAUNDRY" | "OUTDOOR" | "OFFICE" | "RETAIL" | "HOSPITALITY" | "GYM" | "CLINIC" | "SCHOOL" | "WAREHOUSE" | null;
+            /** @enum {string} */
+            source: "SECTION" | "GEOMETRY" | "USER";
+            /** @description A straight cut: the zone is the piece of the floor on `side` of the line a-b, minus the zones before it. `null` is rejected. */
+            split?: components["schemas"]["RoomZoneSplitInputDto"];
+        };
+        RoomZoneSplitInputDto: {
+            a: [
+                number,
+                number
+            ];
+            b: [
+                number,
+                number
+            ];
+            /** @enum {number} */
+            side: 1 | -1;
+        };
         RouteDto: {
             routed: boolean;
         };
@@ -10241,6 +10411,8 @@ export interface components {
             }[];
             /** @description CV3-01a: one id per edge of `floorPolygon`, sent only with it (else WALL_IDS_INVALID). An id is kept when it names a wall of this room and is not repeated; any other is replaced by a new one. Send it with every edit that adds or removes a corner; without it ids carry over only when the walls clearly stay in place. */
             wallIds?: string[];
+            /** @description P3-4: named sub-areas of this one room (at most 8); zones need not tile the floor, the rest belongs to the space itself. A zone breaking a geometry rule is a 400 `ZONES_INVALID` with `details: { index, reason }`. Replaces the zones; omit to leave them unchanged (they follow a floor polygon edit and are clipped to it, see `zonesDropped`), an empty array removes them all. `null` is rejected. */
+            zones?: components["schemas"]["RoomZoneInputDto"][];
         };
         UpdateSpaceDto: {
             /**
@@ -16722,6 +16894,77 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HomeDetailResponse"];
+                };
+            };
+        };
+    };
+    HomeMergeController_mergeSpace_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                spaceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MergeSpaceDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MergeSpaceResponse"];
+                };
+            };
+            /** @description VALIDATION_FAILED (body, baseUpdatedAt missing without dryRun, intoSpaceId equal to the path space); OPENING_ABOVE_CEILING: a moved opening is taller than A’s ceiling */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description NOT_FOUND: home unknown or another user’s; a space that is not a live space of this home (details.spaceId) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description HOME_CHANGED (stale baseUpdatedAt), ROOM_HAS_DESIGN (a design with items; details roomId, name, count), ROOM_CHANGED (a concurrent room write): nothing is written */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description MERGE_NOT_NESTED (details.reason NOT_PLACED, DIFFERENT_LEVEL, INVALID_DOCUMENT, INVALID_GEOMETRY, B_LARGER, or kind/share/ratio/outside), MERGE_FLOOR_MISMATCH, MERGE_KIND_MISMATCH, MERGE_HAS_AREAS, MERGE_TOO_LARGE, MERGE_NOT_ONE_PIECE, MERGE_INVALID (details.code: the room validator that rejected the merged document), STAIR_ROOM_NOT_ELIGIBLE (details.spaceId: B starts a stair and A is not a stair room) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description RATE_LIMITED */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };

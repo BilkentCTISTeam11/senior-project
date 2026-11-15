@@ -83,6 +83,16 @@ describe('sharing view allowlists', () => {
     expect(plain.document).not.toHaveProperty('structures');
     expect(plain.document).not.toHaveProperty('structureOpenings');
   });
+  it('P3-4: zones are not part of a public share view in v1, neither the key nor a zone name', () => {
+    const zones = [{ id: 'kitchen', name: 'Gizli Mutfak', roomType: 'KITCHEN', polygon: [[2, 0], [4, 0], [4, 3], [2, 3]], source: 'USER' }];
+    const doc = RoomDocumentSchema.parse({
+      schemaVersion: 1, source: 'CAPTURE', originClass: 'A', floorPolygon: [[0, 0], [4, 0], [4, 3], [0, 3]], ceilingHeight: 3, zones,
+    });
+    expect(doc.zones).toHaveLength(1);
+    const publicRoom = toPublicRoom({ id: 'room', name: 'Room', ceilingHeight: 3, document: doc } as unknown as Room);
+    expect(publicRoom.document).not.toHaveProperty('zones');
+    expect(JSON.stringify(publicRoom)).not.toContain('Gizli Mutfak');
+  });
   it('includes the wall ids (CV3-01a), so shared references resolve', () => {
     const walls = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
     const doc = RoomDocumentSchema.parse({
