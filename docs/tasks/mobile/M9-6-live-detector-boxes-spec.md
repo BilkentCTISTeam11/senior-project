@@ -300,7 +300,7 @@ unless they start with `apps/` or `docs/`. Line numbers are from main 320969b5.
   - `t − lastLivePlanAt ≥ livePlanInterval`.
 
 **Cadence.**
-- `livePlanInterval = min(5.0, max(0.9, 0.025 × lastPlanMs))` seconds, which keeps the plan at ≤ 2.5 % of the queue:
+- `livePlanInterval = min(5.0, max(0.9, 0.025 × lastPlanMs))` seconds, which keeps the plan at ≤ 4 % of the queue (more only at the 5 s cap, for plans of 200 ms or longer):
   - 0.9 s and not 1.0 s, so a 1 Hz tap with timer tolerance does not skip every other frame;
   - for example, a 40 ms plan → 1.0 s, a 100 ms plan → 2.5 s, a 200 ms or slower plan → 5 s.
 - The plan also runs when nothing changed, because manual points and live walls/openings change without a fuse.
@@ -477,7 +477,8 @@ user stands close to them.
 - **Drawing.** Add the filled centre dot (§4.4) and the chip with `RoomMarkKey.name`.
 - **Host wiring.** `updateMarkCount()` (`:218-221`) is already called after every mark and every undo. Extend it to:
   - `liveOverlay?.setManual(marks.map(roomLiveManualBox))`, using the `RoomMarkKey.name` lookup by key from `markKeys`;
-  - `detector?.manualMailbox.offer(marks.map { DetectorManualPoint(key: $0.key, position: $0.position) })`.
+  - `detector?.manualMailbox.offer(marks.map { DetectorManualPoint(key: $0.key, position: $0.position) })`. This line
+    ships in S1-view, not S3 (see = get).
 - **Appear and undo.**
   - Manual marks appear at once, with no hysteresis and a fade-in of 0.15 s.
   - Undo removes the marker at once, with a fade-out of 0.15 s (none with Reduce Motion).
@@ -619,9 +620,9 @@ The tracker is pure and advanced by two inputs:
   growing it via `detectorFuse` is fast; before S0, growing 1200 took minutes.
 - **Phone budget.** Assume 2-3× the Mac.
   - About 5 ms per plan at 300 clusters, about 60 ms at 1200.
-  - The §4.2 cadence keeps the queue share ≤ 2.5 % in every case.
+  - The §4.2 cadence keeps the queue share ≤ 4 % up to the 5 s cap. A 250 ms phone plan at the 3000 cap is 5 %.
   - The worst admitted-frame delay is one plan.
-- **Ceiling.** If a plan exceeds **150 ms**, the interval goes to 5 s (§4.2). `stats.liveBoxes.intervalMax` shows it.
+- **Ceiling.** A plan of **200 ms** or longer gives the 5 s interval (§4.2). `stats.liveBoxes.intervalMax` shows it.
 - **No pre-filter.** The rev 1.1 pre-filter fallback is removed: it keeps the `observations` noise and does not reduce
   the cost.
 
@@ -680,7 +681,7 @@ The tracker is pure and advanced by two inputs:
 | `RoomCaptureHost.swift` | S1-view | See the wiring list below. |
 | `tests/RoomLiveBoxGuardTests.py` (new) | S1-view | §11 privacy guard. |
 | `docs/tasks/mobile/M9-1a-detector-production.md` | S1-view | Amend `:211` (§4.7). |
-| `RoomCaptureHost.swift` | S3 | Manual boxes and the manual mailbox in `updateMarkCount` (§4.6). |
+| `RoomCaptureHost.swift` | S3 | Manual boxes (`setManual`) in `updateMarkCount` (§4.6). |
 | `tests/run-host-tests.sh` | S0, S1-core | Targets `planopt`, `livebox`, `liveboxopt`, `liveplan`, added to the default list (sources below). |
 
 `RoomCaptureHost.swift` wiring in S1-view:
@@ -691,6 +692,9 @@ The tracker is pure and advanced by two inputs:
 - Attach `liveDisplay` (`:476-492`).
 - Add `viewWillTransition(to:with:)` → `setTransitioning`.
 - In DEBUG, set `detectorOverlay.drawsBoxes = false`.
+- Feed the manual mailbox in `updateMarkCount` (§4.6, second bullet). It is a one-liner, but it is required for
+  see = get: without it, a detector box at a hand-marked item stays drawn although the snapshot drops it as
+  `manualProximity`.
 
 **Host source lists** (`tests/run-host-tests.sh`). The `crop` set alone does not compile the lane conversion (review
 M5, verified). Use:
@@ -858,7 +862,7 @@ M5, verified). Use:
 | **S0** | Cached medians, equivalence tests, `planopt` gate. | S (~150 lines incl. tests) | — |
 | **S1-core** | `RoomLiveBoxMath` (projection, clipping, tracker, chips, `detectorLiveBoxes`, mailboxes), `placementViewportToImage`, the detector live plan, cadence and stats, host tests. No UIKit. | M (~450 lines incl. tests) | S0 |
 | **S1-view** | `RoomLiveBoxOverlay`, host wiring, rotation, DEBUG `drawsBoxes`, `liveDisplay` stats, guard test, docs amend. | M (~350 lines) | S1-core |
-| **S3** | Manual markers: `roomLiveMarkerEdges` (already in S1-core if convenient), `setManual`, `updateMarkCount` wiring, manual mailbox feed, undo removal, chip pinning. | S (~150 lines incl. tests) | S1-view |
+| **S3** | Manual markers: `roomLiveMarkerEdges` (already in S1-core if convenient), `setManual` and its `updateMarkCount` wiring, undo removal, chip pinning. The manual mailbox feed is in S1-view. | S (~150 lines incl. tests) | S1-view |
 | **S1-lane** | `laneLiveBoxes`, dotted style, cap 20, label by `cls`. | S (~120 lines incl. tests) | S1-core; owner §O2 |
 | **S2** | Home scan wiring plus the wall-occlusion test. | S on top of M9-2 | **Blocked: M9-2 Phase 1 not implemented** |
 
@@ -907,6 +911,8 @@ M5, verified). Use:
 - **M8.** Rotation hides the overlay during the transition.
 - **M9.** Acceptance uses throughput, `planMs` and `alignPt`, not inference p95.
 - **M10.** The cadence threshold is 0.9 s.
+- **Follow-up.** The cadence share is corrected to ≤ 4 % (5 s cap from 200 ms). The manual mailbox feed moves to
+  S1-view.
 - **M11.** The work is re-sliced into S0, S1-core, S1-view, S3 and S1-lane.
 - **LOW.**
   - The contradictory "only when something changed" text is gone.

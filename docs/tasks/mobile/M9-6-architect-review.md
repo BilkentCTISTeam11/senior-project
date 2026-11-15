@@ -7,8 +7,9 @@ worktree. No repository code was changed. Two scratch benchmarks were built with
 
 **Verdict on rev 1.1: not ready to implement.** One BLOCK (the live-plan cost is wrong by one to three orders of
 magnitude) and four HIGH findings (three places where the boxes the user sees differ from what is saved, and a
-rendering cost). Rev 2 of the spec applies every BLOCK and HIGH item and most MEDIUM ones. Rev 2 is implementable
-after the owner answers §O.
+rendering cost). Rev 2 of the spec applies every BLOCK and HIGH item and most MEDIUM ones. Rev 2 is ready to
+implement now for S0 and S1-core. O1 and O2 (§O) only change the S1-view and S1-lane styling defaults (dashed, dotted),
+so that work proceeds on those defaults unless the owner overrides them.
 
 Paths are relative to `apps/mobile/modules/capabilities/ios/` unless they start with `apps/` or `docs/`.
 
@@ -222,7 +223,7 @@ These were checked against the code and are correct (line numbers are main 32096
   - No `ARFrame` must escape the tick; see M4 for `autoreleasepool`.
   - The mailboxes are fine with locks once they are `let` (M4).
   - The tracker lives on main only.
-- **(3) Cost.** See B1. With cached medians and the adaptive cadence the plan uses under 1 % of the detector queue
+- **(3) Cost.** See B1. With cached medians and the adaptive cadence the plan uses under 1 % of the detector queue at 300 clusters, and at most about 4-5 % at the 3000 cap
   for normal scans. The heat added by drawing is H4.
 - **(4) See = get.** H1, H2 and H3 are the gaps, plus L5 and the hysteresis lag at Done: a box that became eligible in
   the last 1-2 s is saved but was never drawn. That lag is accepted and listed in §12.
