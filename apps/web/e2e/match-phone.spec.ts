@@ -85,7 +85,8 @@ async function mockApi(page: Page, port: string, opts: MockOptions = {}) {
     if (path === `/designs/${DESIGN_ID}` && method === 'GET') return json({ ...design, ...evaluation });
     if (path === `/designs/${DESIGN_ID}` && method === 'PUT') { calls.put += 1; return json({ ...design, version: 2, scene: route.request().postDataJSON().scene, ...evaluation }); }
     if (path === `/rooms/${ROOM_ID}`) return json({ id: ROOM_ID, name: 'Salon', source: 'ROOMPLAN', area: 24, ceilingHeight: 2.7, designCount: 1, document: room, updatedAt: '2026-01-01T00:00:00.000Z' });
-    if (path === `/rooms/${ROOM_ID}/match`) return json({ stale: false, designs: {}, run: { id: RUN_ID, pass: 'SIZE', status: 'READY', matcherVersion: 'p1b.0', catalogueVersion: null, counts: null, proposal: opts.proposal ?? richProposal, decisions: {}, errorCode: null, createdAt: '2026-01-01T00:00:00.000Z', finishedAt: '2026-01-01T00:00:00.000Z' } });
+    // The server stores the claim of an automatic apply and returns it with the decisions (`applied`): the sheet reads it to say a row was placed by itself.
+    if (path === `/rooms/${ROOM_ID}/match`) return json({ stale: false, designs: calls.apply.length > 0 ? { [DESIGN_ID]: { applied: { runId: RUN_ID, applyId: 'x', at: '2026-01-01T00:00:00.000Z', designVersion: 1 }, entries: {} } } : {}, run: { id: RUN_ID, pass: 'SIZE', status: 'READY', matcherVersion: 'p1b.0', catalogueVersion: null, counts: null, proposal: opts.proposal ?? richProposal, decisions: {}, errorCode: null, createdAt: '2026-01-01T00:00:00.000Z', finishedAt: '2026-01-01T00:00:00.000Z' } });
     if (path === `/rooms/${ROOM_ID}/match/apply`) { calls.apply.push(route.request().postDataJSON()); return json({ claimed: true, runId: RUN_ID, applyId: 'x' }); }
     if (path === `/rooms/${ROOM_ID}/match/decisions`) {
       calls.patch.push(route.request().postDataJSON());
