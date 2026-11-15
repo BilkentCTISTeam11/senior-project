@@ -264,3 +264,9 @@ Order: S1 and S2 are independent and can run in parallel; S3 needs S2; S4 needs 
 1. **Recommendation: yes, store each new room's pose in its scan session's frame on the server (one nullable `jsonb` column `home_spaces.session_pose`, an additive migration, plus one new endpoint `PUT /homes/:id/capture-blocks/:sessionKey/placement`).** It is what lets the block be formed after "Bitti", on the web, or on another day, and it is a schema and API change that needs the API owner's go like G1. Alternative: no schema change, the phone keeps the session folder (`layout.json`, ledger) until the block is placed or dismissed (14-day retention, that phone only, no web, no later placement after the files expire). Do you approve the server column and endpoint?
 2. **Recommendation: a block moves and turns in the plane only; its floor comes from the level chosen at scan start.** The scan's own storeys keep their offsets (a climbed stair puts the next room one storey up). Alternative: let the user also shift the block vertically (a new `dy`, a level picker in the card), which adds a level-change path to the placement call and the stair checks. Is plane-only enough for the first release?
 3. **Recommendation: phone first (S1 to S5), web block mode (S6) in the same branch before the PR, so the home can be finished from either side.** Alternative: ship the phone only and put the web in a later release (the server already holds the block, so nothing is lost, but a block left pending cannot be placed from the web until then). Should the web mode be part of this release?
+
+### Owner answers to rev 2 (2026-11-15, asked in the RoomPlan window)
+1. The session pose is stored on the server (`home_spaces.session_pose`, one additive migration) with the block placement endpoint.
+2. A block moves and turns in the plane only (recommendation, not asked separately).
+3. The web block mode is part of this release, after the phone.
+
