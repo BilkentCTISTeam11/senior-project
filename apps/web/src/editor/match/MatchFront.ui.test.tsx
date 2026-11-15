@@ -66,6 +66,15 @@ describe('M9-7a: the size a row shows is the product as it will be placed', () =
     expect(coffeeRow).not.toContain('cm büyük');
   });
 
+  it('the autoLoose sentence of a placed row states the difference of the orientation that was placed (6 cm direct, not the sideways 0 cm)', () => {
+    const box = obj('f', 'appliances.refrigerator', 3, 0.35, { width: 0.6, depth: 0.66, height: 1.8, source: 'ROOMPLAN' });
+    const p = product('fr3', { name: 'Buzdolabı 3', categorySlug: 'buzdolabi', width: 0.66, depth: 0.6, height: 1.8 });
+    boot([box], [entry('f', { tier: 'AUTO', autoBasis: 'size', autoLoose: true, reasonCode: 'AUTO_SIZE', candidates: [cand('fr3', 0)] })], [p]);
+    act(() => host.querySelector<HTMLElement>('[data-testid="match-place-all"]')!.click());
+    expect(rowOf('f')!.getAttribute('data-row-state')).toBe('placed');
+    expect(rowOf('f')!.textContent).toContain('Ölçüsü yakın bir ürün yerleştirildi (fark: 6 cm)');
+  });
+
   it('a near-square fronted candidate that passes direct shows the small direct delta and fits', () => {
     const box = obj('f', 'appliances.refrigerator', 3, 0.35, { width: 0.6, depth: 0.62, height: 1.8, source: 'ROOMPLAN' });
     const p = product('fr2', { name: 'Buzdolabı 2', categorySlug: 'buzdolabi', width: 0.62, depth: 0.6, height: 1.8 });
