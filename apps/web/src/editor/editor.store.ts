@@ -179,12 +179,15 @@ import {
 } from '@keyif/scene-engine';
 import { type AiMergeContext, type AiProposal, type AiSelection } from './ai/ai.types';
 import { mergeAiProposal, AiMergeError, newBlockIssues } from './ai/mergeProposal';
+import { planMatchApply, planMatchRevert, type MatchApplyPlan, type MatchPick, type MatchRevertPlan } from './match/matchPlan';
+import type { MatchDesignDecisions, MatchProposal } from './match/matchTypes';
 import { joineryPlacementInput } from './designWalls/placementObstacles';
 import { buildPlacedItem } from './buildPlacedItem';
 import { lowestCeilingForWallMount, lowestCeilingOverFootprint, lowestCeilingOverItem } from './lowestCeilingOverItem';
 import { clampAlongClear, clearAlong, wallHasRoomFor } from './wallSpans';
 import { placeDecision } from './placementLimit';
-import { type PendingPlacement, type PendingPlaceResult, newPendingId } from './pendingPlacements';
+import { type PendingPlacement, type PendingPlaceResult, PENDING_KEY, keyPlaced, markKeyPlaced, newPendingId, pendingKeyId } from './pendingPlacements';
+import { carrierGuestOrigin, getCarrierLookup, notifyKeyPlaced, planCarrierGuest, reparentedGuestOrigin, type CarrierRef } from './match/carrierPlacement';
 import { isHostItem, onTopSpot, showsGuestList, siblingDims } from './guests';
 import {
   changesRunContent,
@@ -269,6 +272,8 @@ export type Sheet =
   | 'issues'
   /** Task 66-A: "Üzerindekiler", the products on the selected product (the host is the selection). */
   | 'guests'
+  /** M9-4 P1c: "Taranan eşyalar", the review of the scan-to-editor matcher's proposal. */
+  | 'match'
   | 'ai';
 
 const UNDO_DEPTH = 30; // FR-DSN-10
@@ -356,7 +361,11 @@ export interface EditorState {
   pendingPick: { guestId: string; entryId: string } | null;
   /** Products of the last hand-off that could not even enter the tray (no model, plan limit, unavailable); a dismissible count. */
   pendingSkipped: number;
-  addPendingPlacements: (entries: { productId: string; source: PendingPlacement['source'] }[]) => PendingPlacement[];
+  /**
+   * Adds chips (one quota check per item is the caller's). A keyed entry (M9-1f B1) has the deterministic id `pend-<key>`: one already in the
+   * tray, or whose key was placed before (`placedKeys` of this design), is not added again. Returns the chips actually added.
+   */
+  addPendingPlacements: (entries: { productId: string; source: PendingPlacement['source']; key?: string }[]) => PendingPlacement[];
   removePendingPlacement: (id: string) => void;
   setPendingSkipped: (count: number) => void;
   /** Tap on a chip: places the product the way the catalogue does (a SURFACE product opens the host pick, the chip then goes on placing). */
@@ -640,6 +649,22 @@ export interface EditorState {
   resetCaptured: (id: string) => void;
   startReplaceCaptured: (id: string) => void;
   replaceCaptured: (id: string, product: EditorProduct, limit?: number | null) => string | null;
+  /**
+   * M9-4 P1c: places the picked catalogue products over their scanned objects in ONE commit (`planMatchApply`: every item origin `MATCH`, floor
+   * height from `resolveFloorPlacement`, a pick that cannot be placed is skipped with its reason). `removeItemIds` are the matcher items a swap
+   * replaces (removed in the same commit). The products must already be in the store (`addProducts`). Null: nothing could change (read-only, no room).
+   */
+  applyMatchPicks: (picks: readonly MatchPick[], options?: { allowEdited?: boolean; removeItemIds?: readonly string[] }) => MatchApplyPlan | null;
+  /** M9-4 P1c: what `applyMatchPicks` would do on the current scene (nothing is committed). */
+  previewMatchPicks: (picks: readonly MatchPick[], options?: { allowEdited?: boolean }) => MatchApplyPlan | null;
+  /** M9-4 P1c: turns matcher items into the user's own (MANUAL) placements in one commit: what the editor does when the server refuses their origin, so the save can go through the normal quota check. */
+  demoteMatchItems: (ids: readonly string[]) => void;
+  /** M9-4 P1c: removes matcher items (`planMatchRevert`) in ONE commit; the boxes come back. */
+  revertMatch: (context: { proposal: MatchProposal | null; decisions: MatchDesignDecisions | undefined }, only?: readonly string[]) => MatchRevertPlan | null;
+  /** M9-4 P1c: hides several scanned boxes in ONE commit (a "Hangisi?" answer, "Hiçbiri"). */
+  hideCapturedMany: (ids: readonly string[]) => void;
+  /** M9-4 P1c: the replace catalogue of a scanned object, opened on a category branch (a "Hangisi?" answer). */
+  openCatalogForCaptured: (id: string, branch: string | null) => void;
   setHoveredCaptured: (id: string | null) => void;
   setHoveredItem: (id: string | null) => void;
   setHoveredHandle: (handle: 'height' | 'sun' | null) => void;
@@ -1563,6 +1588,24 @@ function modularBaselineFor(
   return modularBaselineOf(saved, catalog, { room, ...(visibleProductIds ? { visibleProductIds } : {}) });
 }
 
+/** The match plan of `picks` over `base` for the editor's room, products and plan limit; validation is judged against the editor's baselines. */
+function matchPlanFor(state: EditorState, base: SceneDocument, picks: readonly MatchPick[], options: { allowEdited?: boolean }): MatchApplyPlan {
+  const { room, products } = state;
+  const verdicts = new WeakMap<SceneDocument, ValidationResult>();
+  const check = (candidate: SceneDocument) => {
+    let v = verdicts.get(candidate);
+    if (!v) {
+      v = validateEditorScene(room!, candidate, products, state.validationBaseline, state.surfaceValidationBaseline, state.customFurnitureBaseline, { skipWalkway: true });
+      verdicts.set(candidate, v);
+    }
+    return v;
+  };
+  return planMatchApply(
+    { room: room!, scene: base, products, newId, allowEdited: options.allowEdited === true, blocksNew: (before, after) => newBlockIssues(check(before), check(after)).length > 0 },
+    picks,
+  );
+}
+
 export function validateEditorScene(
   room: RoomDocument,
   scene: SceneDocument,
@@ -1818,6 +1861,14 @@ function wallForNewItem(
 }
 
 /**
+ * P3 review S4: a matcher (MATCH) surface guest that leaves its host (becomes a wall or floor root, a curtain) has no scanned replacement of its own,
+ * so the server would refuse the origin on the first save: it becomes the user's own (MANUAL) placement. Anything else keeps its origin.
+ */
+function lostHostOrigin(item: PlacedItem): { origin?: 'MANUAL' } {
+  return item.origin === 'MATCH' && item.parentItemId !== undefined ? { origin: 'MANUAL' } : {};
+}
+
+/**
  * A floor item put on the wall nearest its back (D3): centred on its foot point on that wall, kept
  * inside the wall's ends, back face flush, facing the room (D5), at its category's mounting height
  * under the lowest ceiling over its footprint (D4). Null when no wall is long enough for it.
@@ -1844,7 +1895,7 @@ function mountOnWall(room: RoomDocument, item: PlacedItem, product: EditorProduc
       lowestCeilingOver(room, x, z, size, rotationY),
     );
   const { parentItemId: _parent, ...rest } = item;
-  return { ...rest, anchor: 'WALL', wallIndex: wall.index, rotationY, position: { x, y, z } };
+  return { ...rest, ...lostHostOrigin(item), anchor: 'WALL', wallIndex: wall.index, rotationY, position: { x, y, z } };
 }
 
 /**
@@ -1873,7 +1924,7 @@ function standOnFloor(room: RoomDocument, item: PlacedItem, product: EditorProdu
   const z = host
     ? host.position.z + Math.cos(angle) * step
     : item.position.z + (wall ? wall.inwardNormal[1] * WALL_RELEASE_STEP : 0);
-  const floorItem: PlacedItem = { ...rest, anchor: 'FLOOR', rotationY };
+  const floorItem: PlacedItem = { ...rest, ...lostHostOrigin(item), anchor: 'FLOOR', rotationY };
   const position = settleOnFloor(
     room,
     floorItem,
@@ -2014,6 +2065,8 @@ function remountForSwap(item: PlacedItem, product: EditorProduct, target: 'WALL'
     productId: product.id,
     assetVersion: product.asset?.version ?? 1,
     variantId: null,
+    // M9-4 P1c: another product is the user's own placement (a matcher item keeps MATCH only among its candidates, via the review sheet).
+    ...(item.origin === 'MATCH' ? { origin: 'MANUAL' as const } : {}),
   };
   // 57-D review: a curtain only ever remounts onto a korniş or a rail (the nearest one), on its rod.
   if (CURTAIN_CATEGORIES.has(product.categorySlug ?? '')) {
@@ -2271,7 +2324,7 @@ function rotateGroup(target: { itemId: string } | { compositionId: string }, tur
 }
 
 /** `scene` without the items in `removed` (and their lighting entries, fixture link and captured replacements). */
-function withoutItems(scene: SceneDocument, removed: ReadonlySet<string>): SceneDocument {
+export function withoutItems(scene: SceneDocument, removed: ReadonlySet<string>): SceneDocument {
   let next = scene;
   for (const edit of scene.capturedEdits ?? []) {
     if (edit.replacedByItemId && removed.has(edit.replacedByItemId))
@@ -3052,7 +3105,7 @@ function ceilingFallbackItem(
     .sort((a, b) => width(b) - width(a));
   for (const member of smaller) {
     const products = { ...state.products, [member.id]: member };
-    let candidate: PlacedItem = { ...item, productId: member.id, assetVersion: member.asset?.version ?? 1 };
+    let candidate: PlacedItem = { ...item, productId: member.id, assetVersion: member.asset?.version ?? 1, ...(item.origin === 'MATCH' ? { origin: 'MANUAL' as const } : {}) };
     const dims = itemDims(candidate, dimsOf(products));
     if (!dims || !isCeilingRecessGuest(dims)) continue;
     const pinned = pinnedY(room, scene, candidate, products, member);
@@ -3185,6 +3238,75 @@ function pickSurface(guest: PlacedItem): { ok: true } | { ok: false; notice: str
     cameraMode: cameraMode === 'FLOOR_PLAN' ? 'ORBIT' : cameraMode,
   });
   return { ok: true };
+}
+
+/**
+ * M9-1f B1: tray chips that already showed a carrier note ("replace the carrier first" / "cannot carry"). A warned chip still re-runs the
+ * carrier plan on its next tap (the replacement may have landed since): it places when the plan is ok, else it opens the host pick without a
+ * second note, so a refused carrier is never a dead end. Not persisted (a reload starts the chip fresh).
+ */
+const carrierWarned = new Set<string>();
+
+/** A tray chip is done: it leaves the tray and a keyed one records its key (a rebuild never re-adds it) and tells the decision hook. */
+function finishPendingChip(entryId: string): void {
+  const state = useEditorStore.getState();
+  const entry = state.pendingPlacements.find((e) => e.id === entryId);
+  carrierWarned.delete(entryId);
+  useEditorStore.setState((s) => ({
+    pendingPlacements: s.pendingPlacements.filter((e) => e.id !== entryId),
+    pendingPick: s.pendingPick?.entryId === entryId ? null : s.pendingPick,
+  }));
+  if (entry?.key) recordPlacedKey(state.designId, entry.key);
+}
+function recordPlacedKey(designId: string | null, key: string): void {
+  if (designId) markKeyPlaced(designId, key);
+  notifyKeyPlaced(key);
+}
+
+/**
+ * The carrier path of `placePendingPlacement` (M9-1f B1): the guard set of the paths it bypasses (`addItem`, `pickSurface`), then the pure plan
+ * (`planCarrierGuest`), then ONE commit (origin MATCH when `carrierGuestOrigin` says so, else MANUAL). Undefined: not applicable here, the caller takes the host pick. A refusal is a
+ * chip note, shown once: a chip that was warned before (`warned`) returns undefined for a refused plan (no second note), so the host pick opens.
+ */
+function placeOnCarrier(entry: PendingPlacement, product: EditorProduct, carrier: CarrierRef, warned: boolean): PendingPlaceResult | undefined {
+  const store = useEditorStore.getState();
+  const { room, scene } = store;
+  if (!room || !scene) return undefined;
+  if (store.dragging || store.cameraMode === 'WALKTHROUGH') return { ok: false, reason: 'missing' };
+  // A recessed ceiling spot with no resolved depth is never placed as an ordinary spot (the notice is the same as `addItem`'s).
+  const flagOff = ceilingRecessProductRefusal(product);
+  if (flagOff) {
+    useEditorStore.setState({ placementNotice: flagOff, placementNoticeSeq: store.placementNoticeSeq + 1 });
+    return { ok: false, reason: flagOff };
+  }
+  // The authoritative batch geometry of the guest, as `addItem` re-hydrates it.
+  if (!store.products[product.id] || (product.resolvedRecessDepth ?? 0) > 0 || product.recessPlacementReason) store.addProducts([product]);
+  const products = useEditorStore.getState().products;
+  const plan = planCarrierGuest(
+    { room, scene, guestProduct: product, carrier, guestId: newId() },
+    { dims: dimsOf(products), hostEligible, support: (items, guest) => supportGuestDetailed(room, items, products, guest, true) },
+  );
+  if (!plan.ok) {
+    if (plan.kind === 'noCarrier' || warned) return undefined;
+    carrierWarned.add(entry.id);
+    const params = { carrierId: carrier.carrierId };
+    return plan.kind === 'cannotCarry'
+      ? { ok: false, reason: plan.reason ?? 'editor.pending.carrierCannotCarry', params }
+      : { ok: false, reason: 'editor.pending.carrierNotReplaced', params };
+  }
+  if (plan.guest.parentItemId && isRunLocked(scene, plan.guest.parentItemId)) return { ok: false, reason: RUN_LOCKED };
+  // An open host pick (or its tray link) is cancelled first: this placement replaces it.
+  if (store.surfacePick || store.pendingPick) store.cancelSurfacePick();
+  const before = useEditorStore.getState().scene;
+  // Owner decision 2026-11-15: a candidate of THIS surface entry on the MATCH host that replaced the carrier is a matcher placement (the server
+  // earns it from the run); anything else is the user's own (MANUAL, counted).
+  const guest: PlacedItem = { ...plan.guest, origin: carrierGuestOrigin(scene, carrier, product.id) };
+  useEditorStore.getState().commit((s) => ({ ...s, items: [...s.items, guest] }));
+  // A refused commit keeps its own notice (a run lock) and the chip.
+  if (useEditorStore.getState().scene === before) return { ok: false, reason: RUN_LOCKED };
+  useEditorStore.setState({ ...selectionPatch({ item: guest.id }), placementNotice: null });
+  finishPendingChip(entry.id);
+  return { ok: true, state: 'placed' };
 }
 
 /** Reason a root drag frame was refused (a carried recessed guest no longer fits), shown once when the drag ends. */
@@ -3587,15 +3709,26 @@ const state: EditorState = {
   pendingPick: null,
   pendingSkipped: 0,
   addPendingPlacements: (entries) => {
-    const added = entries.map((entry) => ({ id: newPendingId(), productId: entry.productId, source: entry.source }));
+    const { pendingPlacements: current, designId } = get();
+    const taken = new Set(current.map((e) => e.id));
+    const added: PendingPlacement[] = [];
+    for (const entry of entries) {
+      const key = entry.key !== undefined && PENDING_KEY.test(entry.key) ? entry.key : undefined;
+      const id = key ? pendingKeyId(key) : newPendingId();
+      if (taken.has(id) || (key && designId && keyPlaced(designId, key))) continue;
+      taken.add(id);
+      added.push({ id, productId: entry.productId, source: entry.source, ...(key ? { key } : {}) });
+    }
     if (added.length) set((s) => ({ pendingPlacements: [...s.pendingPlacements, ...added] }));
     return added;
   },
-  removePendingPlacement: (id) =>
+  removePendingPlacement: (id) => {
+    carrierWarned.delete(id);
     set((s) => ({
       pendingPlacements: s.pendingPlacements.filter((entry) => entry.id !== id),
       pendingPick: s.pendingPick?.entryId === id ? null : s.pendingPick,
-    })),
+    }));
+  },
   setPendingSkipped: (count) => set({ pendingSkipped: count }),
   placePendingPlacement: (id) => {
     const { pendingPlacements, products, room, scene, readOnly, placementLimit } = get();
@@ -3606,11 +3739,37 @@ const state: EditorState = {
     // unknown product is never placed from the tray, and a read-only design takes nothing.
     if (!room || !scene || readOnly || !product || product.bundleMembers?.length) return { ok: false, reason: 'missing' };
     if (product.available === false) return { ok: false, reason: 'editor.pending.unavailable' };
+    // M9-1f B1: a keyed chip whose lane item rested on a scanned carrier goes onto that carrier's replacement (one commit). Owner decision
+    // 2026-11-15: when the guest is a candidate of that surface entry and its host is the MATCH item that replaced the carrier it is a MATCH placement,
+    // which uses no plan quota (the 64 cap and the no-3D rule still apply); every other placement is MANUAL and counted.
+    // A chip without a usable carrier (no proposal, item or carrier, a product that is not a plain SURFACE guest) takes today's path below: the
+    // host pick (MANUAL). A chip that was warned before re-runs the plan (the replacement may exist now) and falls to the host pick without a second note.
+    let carrierPending = false;
+    const carrier = entry.key ? getCarrierLookup()(entry.key) : undefined;
+    const onCarrier = !!carrier && carrier !== 'pending' && product.anchorType === 'SURFACE' && !isRecessGuest(productDimsOf(product)) && !product.recessPlacementReason;
+    const matchGuest = onCarrier && carrierGuestOrigin(scene, carrier, product.id) === 'MATCH';
     // The plan limit is not known yet: wait rather than place past a limit that may apply (like duplicate, a quiet refusal).
-    if (placementLimit === undefined) return { ok: false, reason: 'missing' };
-    const decision = placeDecision(product, countedPlacements(scene, room), placementLimit);
-    if (decision === 'no3d') return { ok: false, reason: 'editor.no3dModel' };
-    if (decision === 'quota') return { ok: false, reason: 'editor.placementLimit' };
+    const refusal = (): PendingPlaceResult | undefined => {
+      if (placementLimit === undefined) return { ok: false, reason: 'missing' };
+      const decision = placeDecision(product, countedPlacements(scene, room), placementLimit);
+      return decision === 'no3d' ? { ok: false, reason: 'editor.no3dModel' } : decision === 'quota' ? { ok: false, reason: 'editor.placementLimit' } : undefined;
+    };
+    if (matchGuest) {
+      if (placeDecision(product, 0, null) === 'no3d') return { ok: false, reason: 'editor.no3dModel' };
+    } else {
+      const refused = refusal();
+      if (refused) return refused;
+    }
+    if (carrier === 'pending') carrierPending = true;
+    else if (onCarrier) {
+      const outcome = placeOnCarrier(entry, product, carrier, carrierWarned.has(id));
+      if (outcome) return outcome;
+      // The carrier path did not apply (no usable box data): the host pick below is a MANUAL placement, so the plan quota applies after all.
+      if (matchGuest) {
+        const refused = refusal();
+        if (refused) return refused;
+      }
+    }
     const result = get().addItem(product);
     if (!result.ok) {
       // The chip says what is missing; the generic host notice would only repeat it.
@@ -3619,9 +3778,11 @@ const state: EditorState = {
     }
     if (get().surfacePick?.guest.id === result.value) {
       set({ pendingPick: { guestId: result.value, entryId: id } });
+      // The tray is hidden while the pick is open, so a "waiting for the position" reason goes through the notice line.
+      if (carrierPending) set({ placementNotice: 'editor.pending.carrierPending', placementNoticeSeq: get().placementNoticeSeq + 1 });
       return { ok: true, state: 'picking' };
     }
-    set((s) => ({ pendingPlacements: s.pendingPlacements.filter((e) => e.id !== id) }));
+    finishPendingChip(id);
     return { ok: true, state: 'placed' };
   },
   placementHint: null,
@@ -3722,6 +3883,7 @@ const state: EditorState = {
     if (get().scene === before) return false;
     // M9-1f part 2: a tray chip goes when its guest is placed, not when its pick opens.
     const link = get().pendingPick;
+    const linkedChip = link?.guestId === guest.id ? get().pendingPlacements.find((e) => e.id === link.entryId) : undefined;
     set((s) => ({
       surfacePick: null,
       ...selectionPatch({ item: guest.id }),
@@ -3730,6 +3892,11 @@ const state: EditorState = {
         ? { pendingPlacements: s.pendingPlacements.filter((e) => e.id !== link.entryId), pendingPick: null }
         : {}),
     }));
+    // M9-1f B1: a keyed chip placed by the host pick records its key too.
+    if (linkedChip) {
+      carrierWarned.delete(linkedChip.id);
+      if (linkedChip.key) recordPlacedKey(get().designId, linkedChip.key);
+    }
     return true;
   },
   moveSurfaceGuest: (id, origin, direction, grabOffset = { x: 0, z: 0 }, grabLift = 0) => {
@@ -3762,7 +3929,9 @@ const state: EditorState = {
       hit.host.id === guest.parentItemId,
     );
     if (!supported || sameSurfacePlacement(guest, supported)) return;
-    get().commit((s) => ({ ...s, items: s.items.map((i) => (i.id === id ? supported : i)) }), {
+    // P3 review S4: a matcher guest dragged onto another host keeps MATCH only on a MATCH host whose carrier lists its product (as the server judges it).
+    const placed: PlacedItem = hit.host.id !== guest.parentItemId && guest.origin === 'MATCH' ? { ...supported, origin: reparentedGuestOrigin(scene, guest, hit.host.id) } : supported;
+    get().commit((s) => ({ ...s, items: s.items.map((i) => (i.id === id ? placed : i)) }), {
       transient: get().dragging,
     });
   },
@@ -3972,6 +4141,7 @@ const state: EditorState = {
     const surfaceValidationBaseline = previousSurfaceBindingsOf(saved);
     const customFurnitureBaseline = editorFurnitureBaseline(saved, templates);
     const modularBaseline = modularBaselineFor(saved, room, modularCatalog, modularVisibleProductIds);
+    carrierWarned.clear();
     set({
       surfacePick: null,
       // The tray itself is the persisted per-design record, hydrated by `usePendingPlacements` after a load (a reload of the same
@@ -4195,6 +4365,59 @@ const state: EditorState = {
     );
     set({ ...selectionPatch({ item: item.id }), capturedNotice: null, hoveredCapturedId: null });
     return item.id;
+  },
+  previewMatchPicks: (picks, options = {}) => {
+    const { room, scene, readOnly } = get();
+    if (readOnly || !room || !scene) return null;
+    return matchPlanFor(get(), scene, picks, options);
+  },
+  applyMatchPicks: (picks, options = {}) => {
+    const { room, scene, readOnly } = get();
+    if (readOnly || !room || !scene) return null;
+    let plan: MatchApplyPlan | null = null;
+    get().commit((current) => {
+      const base = options.removeItemIds?.length ? withoutItems(current, new Set(options.removeItemIds)) : current;
+      plan = matchPlanFor(get(), base, picks, options);
+      // A swap that could not place everything changes nothing (the old item stays); so does a pick list that placed nothing.
+      if (plan.placed.length === 0 || (base !== current && plan.skipped.length > 0)) {
+        plan = { ...plan, scene: current, placed: [] };
+        return current;
+      }
+      return plan.scene;
+    });
+    return plan;
+  },
+  revertMatch: (context, only) => {
+    const { room, scene, readOnly } = get();
+    if (readOnly || !room || !scene) return null;
+    let plan: MatchRevertPlan | null = null;
+    get().commit((current) => {
+      plan = planMatchRevert({ scene: current, proposal: context.proposal, decisions: context.decisions, remove: withoutItems }, only);
+      return plan.scene;
+    });
+    return plan;
+  },
+  demoteMatchItems: (ids) => {
+    const wanted = new Set(ids);
+    get().commit((scene) => {
+      if (!scene.items.some((i) => wanted.has(i.id) && i.origin === 'MATCH')) return scene;
+      return { ...scene, items: scene.items.map((i) => (wanted.has(i.id) && i.origin === 'MATCH' ? { ...i, origin: 'MANUAL' as const } : i)) };
+    });
+    // Told, not silent: these items now count toward the plan like any other placement.
+    set((s) => ({ placementNotice: s.scene?.items.some((i) => wanted.has(i.id) && i.origin === 'MANUAL') ? 'editor.match.demoted' : s.placementNotice, placementNoticeSeq: s.placementNoticeSeq + 1 }));
+  },
+  hideCapturedMany: (ids) => {
+    const room = get().room;
+    const known = ids.filter((id) => room?.capturedObjects.some((o) => o.id === id));
+    if (known.length === 0) return;
+    get().commit((scene) => known.reduce((next, id) => withCapturedEdit(next, id, { hidden: true }), scene));
+    set((s) => ({ ...(s.selectedCapturedId && known.includes(s.selectedCapturedId) ? selectionPatch(null) : {}), hoveredCapturedId: null }));
+  },
+  openCatalogForCaptured: (id, branch) => {
+    const { room, scene } = get();
+    const object = room && scene && effectiveCapturedObjects(room, scene).find((o) => o.id === id && o.visible);
+    if (object && capturedPermissions(object).replace)
+      set((s) => ({ placementNotice: null, surfacePick: null, ...sheetPatch(s, 'catalog', true), catalogBranch: branch, catalogSession: s.catalogSession + 1, replaceTarget: { kind: 'captured', id }, guestListReturn: null, addOnTopHostId: null }));
   },
   setHoveredCaptured: (id) => set({ hoveredCapturedId: id }),
   setHoveredItem: (id) => set({ hoveredItemId: id }),
@@ -5022,7 +5245,10 @@ const state: EditorState = {
       scene.lighting.fixtures?.find((fixture) => fixture.itemId === itemId),
       target ? { id: target.productId } : undefined,
     );
-    get().commit(() => stamped.scene);
+    // M9-4 P1c: a matcher item the user swaps for another product through the ordinary replace is the user's own placement now: origin MANUAL, so
+    // it uses the plan quota (a swap among the matcher's candidates goes through `applyMatchPicks` and keeps MATCH).
+    const own = target?.origin === 'MATCH' ? { ...stamped.scene, items: stamped.scene.items.map((i) => (i.id === itemId ? { ...i, origin: 'MANUAL' as const } : i)) } : stamped.scene;
+    get().commit(() => own);
     if (stamped.dropped) set({ placementNotice: 'editor.opticNotAccepted', placementNoticeSeq: get().placementNoticeSeq + 1 });
     return { ok: true, value: undefined };
   },
@@ -5353,6 +5579,7 @@ const state: EditorState = {
       const { parentItemId: _parent, ...rest } = item;
       const curtain: PlacedItem = {
         ...rest,
+        ...lostHostOrigin(item),
         anchor: 'WALL',
         wallIndex: hung.wallIndex,
         rotationY: hung.rotationY,

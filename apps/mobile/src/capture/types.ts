@@ -189,7 +189,7 @@ export interface CaptureMeta {
   /** M9-1f: the surface lane's rows, memory only (no room-document, API or schema field). Kept by every meta rebuild in the store. */
   surfaceSuggestions?: SurfaceSuggestion[];
 }
-export type CaptureRoomInput = Omit<CaptureRoomBody, 'name' | 'consent' | 'floorPolygon'> & {
+export type CaptureRoomInput = Omit<CaptureRoomBody, 'name' | 'consent' | 'floorPolygon' | 'detectionSummary'> & {
   floorPolygon: Vec2[];
 };
 

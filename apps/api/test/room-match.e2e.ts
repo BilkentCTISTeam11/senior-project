@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { tinyJpeg } from '../src/capture/object-crops.fixtures';
 import { RoomMatchEnqueuer, RUN_KEEP_PER_ROOM } from '../src/capture/room-match/room-match-enqueuer';
+import { sweepDeletedRoomMatchData } from '../src/capture/room-match/surface-purge';
 import { bearer, createTestApp, registerUser, type TestApp } from './helpers/app';
 import { grantConsents } from './helpers/consents';
 
@@ -129,7 +130,7 @@ describe('M9-4 matcher enqueue and read route, ROOM_MATCH_ENABLED=true', () => {
     await t.prisma.roomMatchRun.update({ where: { id: size!.id }, data: { status: 'READY', proposal, counts: { objects: 1 }, finishedAt: new Date() } });
     expect((await t.http().get(`/api/v1/rooms/${roomId}/match`).set(bearer(a.token)).expect(200)).body.run).toMatchObject({ status: 'READY', proposal, counts: { objects: 1 } });
     await t.prisma.roomMatchRun.update({ where: { id: size!.id }, data: { status: 'SUPERSEDED' } });
-    expect((await t.http().get(`/api/v1/rooms/${roomId}/match`).set(bearer(a.token)).expect(200)).body).toEqual({ run: null, stale: false });
+    expect((await t.http().get(`/api/v1/rooms/${roomId}/match`).set(bearer(a.token)).expect(200)).body).toEqual({ run: null, stale: false, designs: {} });
   });
 
   it('the table refuses malformed rows (status, pass, SIZE with crops, oversized or missing proposal, free-text error, duplicate identity)', async () => {
@@ -204,5 +205,105 @@ describe('M9-4 matcher enqueue and read route, ROOM_MATCH_ENABLED=true', () => {
     } finally {
       await t.prisma.roomMatchRun.deleteMany({ where: { roomId } }); // the aged QUEUED/RUNNING rows would look stuck to the matcher's own db-check
     }
+  });
+  it('audit S3: only MATCH crops keep a PHOTO proposal alive; a room that holds GEN photos only loses its PHOTO runs and the choices made from them, one with a MATCH crop keeps both', async () => {
+    const a = await account(t);
+    const genOnly = await save(t, a.token);
+    const withMatch = await save(t, a.token);
+    const crop = (roomId: string, kind: 'GEN' | 'MATCH') => { const objectRef = randomUUID(); return t.prisma.roomObjectCrop.create({ data: { roomId, userId: a.id, objectRef, kind, index: 0, sha256: 'a'.repeat(64), bytes: 10, width: 10, height: 10, azimuthBin: 0, storageKey: `u/${a.id}/rooms/${roomId}/crops/${objectRef}/${kind === 'GEN' ? 'gen-' : ''}0.jpg` } }); };
+    await crop(genOnly, 'GEN');
+    await crop(withMatch, 'MATCH');
+    for (const roomId of [genOnly, withMatch]) {
+      await t.prisma.roomMatchRun.create({ data: { roomId, userId: a.id, pass: 'PHOTO', docHash: await docHash(t, roomId), cropHash: 'c'.repeat(32), matcherVersion: MATCHER_VERSION, status: 'READY', proposal: {}, finishedAt: new Date() } });
+      const design = await t.prisma.design.create({ data: { roomId, userId: a.id, name: 'd', scene: {} } });
+      await t.prisma.roomMatchDesignState.create({ data: { designId: design.id, roomId, userId: a.id, entries: { x: { state: 'kept' } } } });
+    }
+    const dropped = await t.app.get(RoomMatchEnqueuer).dropPhotoRunsWithoutCrops({ userId: a.id });
+    expect(dropped).toBe(1);
+    expect((await runs(t, genOnly)).filter((r) => r.pass === 'PHOTO')).toHaveLength(0);
+    expect((await runs(t, withMatch)).filter((r) => r.pass === 'PHOTO')).toHaveLength(1);
+    expect((await t.prisma.roomMatchDesignState.findFirstOrThrow({ where: { roomId: genOnly } })).entries).toEqual({});
+    expect((await t.prisma.roomMatchDesignState.findFirstOrThrow({ where: { roomId: withMatch } })).entries).toEqual({ x: { state: 'kept' } });
+  });
+
+  it('audit LOW: a SIZE and a PHOTO proposal created in the same millisecond - the PHOTO one is read (not a random id order)', async () => {
+    const a = await account(t);
+    const roomId = await save(t, a.token);
+    const at = new Date();
+    const hash = await docHash(t, roomId);
+    await t.prisma.roomMatchRun.deleteMany({ where: { roomId } });
+    const make = (pass: string, cropHash: string, id: string) => t.prisma.roomMatchRun.create({ data: { id, roomId, userId: a.id, pass, docHash: hash, cropHash, matcherVersion: MATCHER_VERSION, status: 'READY', proposal: { version: 1, entries: [] }, createdAt: at, finishedAt: at } });
+    // ids chosen so that `id desc` alone would pick the SIZE run
+    const tail = randomUUID().slice(-12);
+    await make('PHOTO', 'c'.repeat(32), `00000000-0000-7000-8000-${tail}`);
+    await make('SIZE', 'none', `ffffffff-ffff-7fff-8fff-${tail}`);
+    const read = await t.http().get(`/api/v1/rooms/${roomId}/match`).set(bearer(a.token)).expect(200);
+    expect(read.body.run).toMatchObject({ pass: 'PHOTO', status: 'READY' });
+  });
+
+  it('audit LOW: the retention sweep deletes the runs and review state a failed best-effort drop left behind for a soft-deleted room, and only those', async () => {
+    const a = await account(t);
+    const gone = await save(t, a.token);
+    const alive = await save(t, a.token);
+    for (const roomId of [gone, alive]) {
+      const design = await t.prisma.design.create({ data: { roomId, userId: a.id, name: 'd', scene: {} } });
+      await t.prisma.roomMatchDesignState.create({ data: { designId: design.id, roomId, userId: a.id } });
+    }
+    await t.prisma.room.update({ where: { id: gone }, data: { deletedAt: new Date() } }); // soft delete without dropRoomRuns
+    expect(await runs(t, gone)).toHaveLength(1);
+    const swept = await t.prisma.$transaction((tx) => sweepDeletedRoomMatchData(tx));
+    expect(swept.runs).toBeGreaterThanOrEqual(1);
+    expect(await runs(t, gone)).toHaveLength(0);
+    expect(await t.prisma.roomMatchDesignState.count({ where: { roomId: gone } })).toBe(0);
+    expect(await runs(t, alive)).toHaveLength(1);
+    expect(await t.prisma.roomMatchDesignState.count({ where: { roomId: alive } })).toBe(1);
+  });
+
+  // M9-4 P3: the capture's detection summary (spec M9-4-P3-surface-lights-spec.md section 2). Needs the migration 20261114160000.
+  describe('detection summary column', () => {
+    const itemId = '0198f1a2-0000-4000-8000-0000000000a1';
+    const summary = { version: 1, lane: [{ cls: 'cushion', key: 'textiles.cushion', count: 1, approx: false, items: [{ id: itemId, size: [0.4, 0.4], carrierIndex: 0, local: [0.2, 0.1] }] }] };
+    const sofa = { category: 'seating.sofa', rawCategory: 'sofa', source: 'ROOMPLAN', anchor: 'FLOOR', width: 2, depth: 0.9, height: 0.9, position: { x: 2, y: 0, z: 2 }, rotationY: 0, visible: true };
+    const withSummary = (detectionSummary: unknown) => ({ ...capture, capturedObjects: [sofa], detectionSummary });
+    const stored = async (roomId: string) => (await t.prisma.$queryRaw<{ s: unknown; u: Date }[]>`SELECT detection_summary AS s, updated_at AS u FROM rooms WHERE id = ${roomId}`)[0]!;
+
+    it('stores the resolved form (carrier id, not index), exposes it in no response, and leaves updated_at as the response says', async () => {
+      const a = await account(t);
+      const res = await t.http().post('/api/v1/rooms/capture').set(bearer(a.token)).send(withSummary(summary)).expect(201);
+      const row = await stored(res.body.id);
+      const carrierId = res.body.document.capturedObjects[0].id as string;
+      expect(row.s).toEqual({ version: 1, lane: [{ cls: 'cushion', key: 'textiles.cushion', items: [{ id: itemId, size: [0.4, 0.4], carrierId, local: [0.2, 0.1] }] }] });
+      expect(row.u.toISOString()).toBe(res.body.updatedAt);
+      for (const path of [`/api/v1/rooms/${res.body.id}`, '/api/v1/rooms']) {
+        const body = JSON.stringify((await t.http().get(path).set(bearer(a.token)).expect(200)).body);
+        expect(body).not.toMatch(/detection|textiles\.cushion/);
+        expect(body).not.toContain(itemId);
+      }
+      expect(JSON.stringify(res.body)).not.toContain(itemId);
+      await t.http().delete(`/api/v1/rooms/${res.body.id}`).set(bearer(a.token)).expect(204);
+      expect((await stored(res.body.id)).s).toBeNull(); // a delete clears it
+    });
+
+    it('a malformed, oversized or ungated summary never fails the scan: the room saves and the column stays NULL', async () => {
+      const a = await account(t);
+      const six = { version: 1, lane: [{ cls: 'cushion', key: 'textiles.cushion', count: 6, approx: false, items: Array.from({ length: 6 }, (_, i) => ({ id: `0198f1a2-0000-4000-8000-0000000001${i}0`, size: [0.4, 0.4] })) }] };
+      const tooMany = { ...six, lane: [{ ...six.lane[0]!, items: [...six.lane[0]!.items, six.lane[0]!.items[0]] }] };
+      const first = await t.http().post('/api/v1/rooms/capture').set(bearer(a.token)).send(withSummary('not an object')).expect(201);
+      const second = await t.http().post('/api/v1/rooms/capture').set(bearer(a.token)).send(withSummary(tooMany)).expect(201);
+      const ok = await t.http().post('/api/v1/rooms/capture').set(bearer(a.token)).send(withSummary(six)).expect(201); // six cushions is valid
+      expect((await stored(first.body.id)).s).toBeNull();
+      expect((await stored(second.body.id)).s).toBeNull();
+      expect((await stored(ok.body.id)).s).not.toBeNull();
+      const plain = await account(t, { flagged: false }); // no ROOM_DETECTOR: dropped, and the scan still saves
+      const dropped = await t.http().post('/api/v1/rooms/capture').set(bearer(plain.token)).send({ ...withSummary(summary), consent: true }).expect(201);
+      expect((await stored(dropped.body.id)).s).toBeNull();
+    });
+
+    it('the table refuses a value over 16 KB (octet_length of the jsonb text)', async () => {
+      const a = await account(t);
+      const res = await t.http().post('/api/v1/rooms/capture').set(bearer(a.token)).send(withSummary(summary)).expect(201);
+      expect((await stored(res.body.id)).s).not.toBeNull();
+      await expect(t.prisma.$executeRaw`UPDATE rooms SET detection_summary = ${JSON.stringify({ pad: 'x'.repeat(17_000) })}::jsonb WHERE id = ${res.body.id}`).rejects.toThrow();
+    });
   });
 });

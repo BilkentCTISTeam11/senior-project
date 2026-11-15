@@ -27,7 +27,9 @@ import {
   overheadPose,
 } from './cameraTransition';
 import { sunHandleFrame, type VisibleWindow } from './sunHandleFrame';
-import { lightingVisibleWindow } from '../sheets/sheetSnap';
+import { halfRatioOf, lightingVisibleWindow } from '../sheets/sheetSnap';
+import { selectEffectiveCapturedObjects } from '../capturedSelectors';
+import { shiftPoseIntoWindow } from './focusFrame';
 import { applyPinchZoom, pinchCentreNdc, type PinchState, pinchStateOf } from './pinchZoom';
 import { touchCount, watchTouchPositions } from './touchPositions';
 import { onSecondFinger } from './touchGesture';
@@ -80,6 +82,7 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
   const mutableCamera = useRef(camera);
   const request = useEditorStore((s) => s.cameraRequest);
   const selectedId = useEditorStore((s) => s.selectedId);
+  const selectedCapturedId = useEditorStore((s) => s.selectedCapturedId);
   const scene = useEditorStore((s) => s.scene);
   const sheet = useEditorStore((s) => s.sheet);
   const sheetSnap = useEditorStore((s) => s.sheetSnap);
@@ -135,7 +138,7 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
   const phoneLightingSnap = lightingMode && size.width < 768 ? sheetSnap : null;
   const lightingWindow = useMemo(
     (): VisibleWindow =>
-      lightingVisibleWindow(size.width, size.height, sheet ? sheetSnap : null),
+      lightingVisibleWindow(size.width, size.height, sheet ? sheetSnap : null, halfRatioOf(sheet)),
     [size.width, size.height, sheet, sheetSnap],
   );
   const lightingDistance = useMemo(() => {
@@ -227,7 +230,7 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
 
   const poseForFrame = (kind: 'reset' | 'focus'): CameraPose => {
     const target = new Vector3(bounds.cx, room.ceilingHeight * 0.35, bounds.cz);
-    const focusing = kind === 'focus' && selectedId && mode !== 'TOP_3D' && mode !== 'ELEVATION';
+    const focusing = kind === 'focus' && (selectedId || selectedCapturedId) && mode !== 'TOP_3D' && mode !== 'ELEVATION';
     // Give the farther handle room at every azimuth, including straight overhead, only while the
     // lighting controls are open. Explicit focus requests keep their usual close-up framing.
     if (lightingMode && !focusing)
@@ -236,8 +239,13 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
         fov: DEFAULT_FOV,
       };
     if (focusing) {
-      const item = scene?.items.find((i) => i.id === selectedId);
+      const item = selectedId ? scene?.items.find((i) => i.id === selectedId) : undefined;
       if (item) target.set(item.position.x, item.position.y + 0.4, item.position.z);
+      else if (selectedCapturedId) {
+        // M9-5: a scanned box (a review row's "Göster" or a tap on the row).
+        const box = selectEffectiveCapturedObjects(useEditorStore.getState()).find((o) => o.id === selectedCapturedId);
+        if (box) target.set(box.position.x, box.position.y + box.height / 2, box.position.z);
+      }
     }
     const dist = focusing ? Math.max(2.5, bounds.span * 0.6) : bounds.span * 1.35;
     const position = new Vector3();
@@ -268,11 +276,13 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
         target.z + dist * 0.85,
       );
     }
-    return {
+    const pose: CameraPose = {
       position: [position.x, position.y, position.z],
       target: [target.x, target.y, target.z],
       fov,
     };
+    // M9-5: the scan review panel covers part of the view (the lower part of a phone); the object it points at goes into the part that stays visible.
+    return focusing && sheet === 'match' ? shiftPoseIntoWindow(pose, lightingWindow, aspect) : pose;
   };
 
   const currentPose = (): CameraPose => {

@@ -19,6 +19,7 @@ import { usePendingPlacements } from './usePendingPlacements';
 import { DefaultSpotsNotice, useDefaultSpotCount } from './defaultSpotsUi';
 import { toErrorText } from '../lib/errorText';
 import { usePrefetchCategoryTrees } from '../catalog/categories.api';
+import { useMatchProposal } from './match/useMatchProposal';
 
 // FR-DSN-11. Owner decision 2026-11-11 (ClickUp z8tj1hf692): 10 s idle instead of 2 min, so an edit reaches the server
 // before the user leaves or wonders whether it was kept.
@@ -134,7 +135,7 @@ export function EditorPage() {
    * Resolves to the error text shown, or null when it saved (61-H: the room form awaits this). `blocked` is true when
    * the server refused it with PLACEMENT_BLOCKED (task 59: only the manual save paths open the issues panel then).
    */
-  const runSave = async (autosave = false): Promise<{ message: string | null; blocked: boolean }> => {
+  const runSave = async (autosave = false, noNavigate = false): Promise<{ message: string | null; blocked: boolean }> => {
     const s = useEditorStore.getState();
     if (s.readOnly || !s.scene || !s.designId) return { message: t('common.error'), blocked: false };
     // A save bumps the design version: a same-key retry of a pending AI request would then meet VERSION_CONFLICT.
@@ -155,6 +156,9 @@ export function EditorPage() {
     // CV2-19 C: a new-room default surface product the server refuses (delisted since the page loaded) is put back to the built-in
     // key (only the target the refusal names) and the save is retried, once per target, so a stale default can never leave the design dirty and unsaveable.
     const restored = new Set<string>();
+    // M9-4 P1c: the server refused the matcher origin of some items (their scan or product is no longer backed by a run): they become the user's own
+    // placements and the save goes again once; if that hits the quota the normal quota message follows. Never a dead autosave.
+    let demoted = false;
     for (;;) {
       const sent = useEditorStore.getState();
       try {
@@ -179,6 +183,14 @@ export function EditorPage() {
           restored.add(e.field);
           continue;
         }
+        if (!demoted && isApiError(e) && e.code === 'MATCH_ORIGIN_INVALID') {
+          const ids = (e.details as { itemIds?: unknown } | undefined)?.itemIds;
+          if (Array.isArray(ids) && ids.length > 0) {
+            demoted = true;
+            useEditorStore.getState().demoteMatchItems(ids.filter((id): id is string => typeof id === 'string'));
+            continue;
+          }
+        }
         if (isApiError(e) && e.code === 'VERSION_CONFLICT') message = t('editor.conflict');
         else if (isApiError(e) && e.code === 'SCENE_CAPABILITY_REQUIRED') {
           outdated.current = true;
@@ -196,6 +208,12 @@ export function EditorPage() {
           // Kaydet and Ctrl+S still go to the plans page.
           if (autosave) {
             autosaveOff.current = true;
+            message = t('apiErrors.QUOTA_EXCEEDED', { defaultValue: toErrorText(t, e) });
+            setSaveError(message);
+            return { message, blocked: false };
+          }
+          // The match apply (M9-4 P1c) saves with `noNavigate`: a refused quota is a plain failure there, never a trip to /plans.
+          if (noNavigate) {
             message = t('apiErrors.QUOTA_EXCEEDED', { defaultValue: toErrorText(t, e) });
             setSaveError(message);
             return { message, blocked: false };
@@ -258,6 +276,17 @@ export function EditorPage() {
     return () => window.removeEventListener('keydown', onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // M9-4 P1c: the scan-to-editor matcher's proposal (inert unless VITE_ROOM_MATCH=1 and the server answers).
+  useMatchProposal({
+    roomId: room.data?.id,
+    designId,
+    editable,
+    // P2/P3: a scan with no detected objects can still have an opening proposal or small items on surfaces (`surface[]`), which only the
+    // proposal itself tells: any scanned room asks (a 404 MATCH_DISABLED or an empty proposal costs one request).
+    hasScan: (room.data?.document.capturedObjects.length ?? 0) > 0 || room.data?.document.source === 'CAPTURE',
+    save: async () => (await runSave(false, true)).message,
+  });
 
   if (design.isError || room.isError || loadError)
     return (

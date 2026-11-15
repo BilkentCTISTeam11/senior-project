@@ -1,5 +1,5 @@
 import { MATCHER_EMBEDDING } from '@keyif/jobs';
-import { RoomDocumentSchema } from '@keyif/scene-schema';
+import { DetectionSummarySchema, RoomDocumentSchema } from '@keyif/scene-schema';
 import { createHash } from 'node:crypto';
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
@@ -189,6 +189,65 @@ describe('matcher engine (P1b)', () => {
       expect(cat.galleries).toBe(1);
     });
 
+    describe('AUTO tier (P1d-2): only the owner-approved table, photo basis, rank 1, never approximate', () => {
+      const OWNER = '22222222-2222-4222-8222-222222222222';
+      const table = (tAuto: Record<string, number>, users = [OWNER]) => ({ configId: 'cfg-1', thresholds: { version: 1 as const, tAuto, embedder: `${MATCHER_EMBEDDING.model}@${MATCHER_EMBEDDING.revision}`, basis: 'photo' as const, autoApply: true as const, sourceUserIds: users } });
+      const gallery = () => Gallery.fromRows([{ productId: 'look-alike', imageId: 'img-a', sortOrder: 0, vec: Float32Array.from(pad(1, 0)) }, { productId: 'other', imageId: 'img-b', sortOrder: 0, vec: Float32Array.from(pad(0, 1)) }]);
+      const run = async (auto: ReturnType<typeof table> | undefined, over: { chairs?: unknown[]; cat?: CatalogueReader } = {}) => {
+        const cat = over.cat ?? catalogue([prod('other', 'sandalye', 0.5, 0.9, 0.5), prod('look-alike', 'sandalye', 0.5, 0.9, 0.5)], { gallery: gallery() });
+        const input = { ...inputOf(roomOf((over.chairs ?? [chairs[0]!]) as never), 'PHOTO', [crop('c1', 0)]), ...(auto ? { auto } : {}) };
+        return runMatch(input, ctxOf(cat, embedder(pad(1, 0))));
+      };
+
+      it('a candidate above its family threshold becomes AUTO for the owner account, with the table recorded in params and counts', async () => {
+        const res = await run(table({ seating: 0.5 }));
+        const e = proposalOf(res).entries[0]!;
+        expect(e).toMatchObject({ tier: 'AUTO', reasonCode: 'AUTO', basis: 'photo', kind: 'replace' });
+        expect(e.candidates[0]).toMatchObject({ productId: 'look-alike', fits: true });
+        expect(res).toMatchObject({ counts: { auto: 1, choose: 0 }, params: { tAuto: { seating: 0.5 }, autoConfigId: 'cfg-1' } });
+      });
+
+      it('a group of identical chairs: every member is AUTO together (they share one candidate list)', async () => {
+        const input = { ...inputOf(roomOf(chairs), 'PHOTO', [crop('c1', 0), crop('c2', 0)]), auto: table({ seating: 0.5 }) };
+        const cat = catalogue([prod('look-alike', 'sandalye', 0.5, 0.9, 0.5)], { gallery: gallery() });
+        const p = proposalOf(await runMatch(input, ctxOf(cat, embedder(pad(1, 0)))));
+        expect(p.entries.map((e) => e.tier)).toEqual(['AUTO', 'AUTO']);
+      });
+
+      it('never AUTO for an entry in a plausibility conflict (a hood box decided as an air conditioner keeps its R1 reason)', async () => {
+        const hoodBox = obj('hood', 'appliances.range_hood', 0.98, 0.52, 0.2, { source: 'DETECTOR', position: { x: 5.5, y: 2.1, z: 4 } });
+        const galleryRows = [
+          { productId: 'klima-p', imageId: 'img-ac', sortOrder: 0, vec: Float32Array.from(pad(1, 0)) },
+          { productId: 'hood-p', imageId: 'img-hood', sortOrder: 0, vec: Float32Array.from(pad(0, 1)) },
+        ];
+        const cat = catalogue([prod('hood-p', 'davlumbaz', 0.9, 0.5, 0.5), prod('klima-p', 'klima', 0.9, 0.3, 0.2)], { galleryRows });
+        const p = proposalOf(await runMatch({ ...inputOf(roomOf([hoodBox]), 'PHOTO', [crop('hood', 0)]), auto: table({ appliances: 0.01 }) }, ctxOf(cat, embedder(pad(1, 0)))));
+        expect(p.entries[0]).toMatchObject({ reasonCode: 'R1_AC', conflict: { decision: 'decided' } });
+        expect(p.entries[0]!.tier).not.toBe('AUTO');
+      });
+
+      it('stays CHOOSE: no table, a threshold above the score, a family without a threshold, another account, a size-only run', async () => {
+        expect(proposalOf(await run(undefined)).entries[0]!.tier).toBe('CHOOSE');
+        const imperfect = catalogue([prod('look-alike', 'sandalye', 0.55, 0.9, 0.5)], { gallery: gallery() });
+        expect(proposalOf(await run(table({ seating: 0.5 }), { cat: imperfect })).entries[0]!.tier).toBe('AUTO');
+        expect(proposalOf(await run(table({ seating: 0.995 }), { cat: imperfect })).entries[0]!.tier).toBe('CHOOSE'); // the score is below the threshold
+        expect(proposalOf(await run(table({ tables: 0.5 }))).entries[0]!.tier).toBe('CHOOSE');
+        expect(proposalOf(await run(table({ seating: 0.5 }, ['99999999-9999-4999-8999-999999999999']))).entries[0]!.tier).toBe('CHOOSE');
+        const sizeOnly = await runMatch({ ...inputOf(roomOf([chairs[0]!])), auto: table({ seating: 0.1 }) }, { crops: undefined, catalogue: catalogue([prod('p', 'sandalye', 0.5, 0.9, 0.5)]), yieldFn: noYield });
+        expect(proposalOf(sizeOnly).entries[0]).toMatchObject({ basis: 'size', tier: 'CHOOSE' });
+      });
+
+      it('never AUTO for an approximate product, a product that does not fit, a product without a vector, or a match-only key', async () => {
+        const approx = await run(table({ seating: 0.01 }), { cat: catalogue([prod('big', 'sandalye', 0.6, 0.9, 0.6)], { gallery: gallery() }) });
+        expect(proposalOf(approx).entries[0]).toMatchObject({ tier: 'CHOOSE', approximate: true });
+        // a vendor product has no vector: scored without appearance, held to the size-only bar, never AUTO
+        const noVec = await run(table({ seating: 0.01 }), { cat: catalogue([prod('vendor-only', 'sandalye', 0.5, 0.9, 0.5)], { gallery: Gallery.fromRows([]) }) });
+        expect(proposalOf(noVec).entries[0]!.tier).toBe('CHOOSE');
+        const decor = await runMatch({ ...inputOf(roomOf([obj('c1', 'decor.sculpture', 0.3, 0.3, 0.3)]), 'PHOTO', [crop('c1', 0)]), auto: table({ decor: 0.01 }) }, ctxOf(catalogue([prod('look-alike', 'vazo-obje', 0.3, 0.3, 0.3)], { gallery: gallery() }), embedder(pad(1, 0))));
+        expect(proposalOf(decor).entries.every((e) => e.tier !== 'AUTO')).toBe(true);
+      });
+    });
+
     it('R1 photo evidence: a crop that looks like catalogue air conditioners decides the hood box as an AC; one that looks like a hood keeps the question', async () => {
       const hoodBox = obj('hood', 'appliances.range_hood', 0.98, 0.52, 0.2, { source: 'DETECTOR', position: { x: 5.5, y: 2.1, z: 4 } });
       const galleryRows = [
@@ -242,5 +301,192 @@ describe('matcher engine (P1b)', () => {
       await runMatch(inputOf(roomOf([chairs[0]!]), 'PHOTO', crops), { ...ctxOf(cat, embedder(pad(1, 0))), crops: counting });
       expect(reads).toBe(8);
     });
+  });
+});
+
+describe('matcher engine: openings (P2)', () => {
+  const withOpenings = (capturedObjects: unknown[], openings: unknown[]) =>
+    RoomDocumentSchema.parse({ schemaVersion: 1, source: 'CAPTURE', originClass: 'A', floorPolygon: [[0, 0], [6, 0], [6, 5], [0, 5]], ceilingHeight: 2.6, capturedObjects, openings });
+  const door = { id: 'd1', wallIndex: 0, type: 'DOOR', width: 0.9, height: 2.1, sillHeight: 0, offset: 1, swing: 'INWARD_LEFT' };
+  const window = { id: 'w1', wallIndex: 1, type: 'WINDOW', width: 1.0, height: 1.2, sillHeight: 0.9, offset: 1 };
+  const openingProducts = async () => [{ productId: 'door-90', width: 0.9, height: 2.1, spec: { openingType: 'DOOR' as const, operation: 'SINGLE_LEAF' as const } }];
+
+  it('adds an additive openings[] to the proposal (finish, fitting product, glass question) and counts; the entries are unchanged', async () => {
+    const base = catalogue([prod('p-chair', 'sandalye', 0.5, 0.9, 0.5)]);
+    const cat = Object.assign(base, { openingProducts });
+    const res = await runMatch(inputOf(withOpenings([obj('c1', 'seating.chair', 0.5, 0.9, 0.5)], [door, window])), { crops: undefined, catalogue: cat, yieldFn: noYield });
+    const p = proposalOf(res);
+    expect(p.entries).toHaveLength(1);
+    expect(p.openings?.map((o) => o.key)).toEqual(['o-d1', 'o-w1']);
+    expect(p.openings![0]!.candidates[0]).toMatchObject({ productId: 'door-90', fit: 'EXACT', edits: [] });
+    expect(p.openings![1]).toMatchObject({ candidates: [], finish: { style: 'SINGLE' } });
+    expect(res.kind === 'proposal' && res.counts).toMatchObject({ openings: 2, openingsWithCandidates: 1, openingsFinish: 1, openingsSkipped: 0 });
+    expect(Buffer.byteLength(JSON.stringify(res))).toBeLessThan(262_144);
+  });
+
+  it('a failed opening-products read (no grant) keeps the objects, drops the openings and ends PARTIAL with the reason', async () => {
+    const cat = Object.assign(catalogue([prod('p-chair', 'sandalye', 0.5, 0.9, 0.5)]), { openingProducts: async () => { throw Object.assign(new Error('permission denied for table product_opening_specs'), { code: '42501' }); } });
+    const res = await runMatch(inputOf(withOpenings([obj('c1', 'seating.chair', 0.5, 0.9, 0.5)], [door])), { crops: undefined, catalogue: cat, yieldFn: noYield });
+    expect(res).toMatchObject({ kind: 'proposal', partial: true, params: { partialReasons: ['door and window products could not be read (42501)'] }, counts: { openings: 0 } });
+    const p = proposalOf(res);
+    expect(p.entries).toHaveLength(1);
+    expect('openings' in p).toBe(false);
+  });
+
+  it('a read that fails for another reason (a dropped connection, a timeout) is infrastructure: the run throws and the job retries', async () => {
+    const cat = Object.assign(catalogue([]), { openingProducts: async () => { throw Object.assign(new Error('canceling statement due to statement timeout'), { code: '57014' }); } });
+    await expect(runMatch(inputOf(withOpenings([], [door])), { crops: undefined, catalogue: cat, yieldFn: noYield })).rejects.toThrow('statement timeout');
+  });
+
+  it('the worst case (64 scanned objects and 64 openings with 3 products each) stays under the run limit; if it ever would not, the openings give way, not the objects', async () => {
+    const doors = Array.from({ length: 64 }, (_, i) => ({ ...door, id: `0198a000-0000-7000-8000-${String(i).padStart(12, '0')}`, offset: 0.1 + (i % 2) * 2 }));
+    const objects = Array.from({ length: 64 }, (_, i) => obj(`0198a000-0000-7000-9000-${String(i).padStart(12, '0')}`, 'seating.chair', 0.5, 0.9, 0.5));
+    const products = Array.from({ length: 3 }, (_, i) => ({ productId: `0198a000-0000-7000-a000-00000000000${i}`, width: 0.9 + i * 0.01, height: 2.1, spec: { openingType: 'DOOR' as const, operation: 'SINGLE_LEAF' as const } }));
+    const cat = Object.assign(catalogue([prod('p-chair', 'sandalye', 0.5, 0.9, 0.5)]), { openingProducts: async () => products });
+    const res = await runMatch(inputOf(withOpenings(objects, doors)), { crops: undefined, catalogue: cat, yieldFn: noYield });
+    const p = proposalOf(res);
+    expect(p.entries).toHaveLength(64);
+    expect(Buffer.byteLength(JSON.stringify(p))).toBeLessThan(235_000);
+    expect(p.openings?.length ?? 0).toBeGreaterThan(0);
+  });
+
+  it('a room with only windows and no scanned objects still gets its openings', async () => {
+    const res = await runMatch(inputOf(withOpenings([], [window])), { crops: undefined, catalogue: Object.assign(catalogue([]), { openingProducts }), yieldFn: noYield });
+    const p = proposalOf(res);
+    expect(p.entries).toEqual([]);
+    expect(p.openings?.map((o) => o.key)).toEqual(['o-w1']);
+  });
+
+  it('a room without doors or windows has no openings key and never asks the catalogue for opening products; a reader without the method has none', async () => {
+    let asked = 0;
+    const cat = Object.assign(catalogue([]), { openingProducts: async () => { asked++; return []; } });
+    const plain = proposalOf(await runMatch(inputOf(withOpenings([], [])), { crops: undefined, catalogue: cat, yieldFn: noYield }));
+    expect('openings' in plain).toBe(false);
+    expect(asked).toBe(0);
+    const noMethod = proposalOf(await runMatch(inputOf(withOpenings([], [door])), { crops: undefined, catalogue: catalogue([]), yieldFn: noYield }));
+    expect(noMethod.openings?.[0]).toMatchObject({ candidates: [], reasonCode: 'NO_PRODUCT' });
+  });
+});
+
+describe('surface items from the detection summary (M9-4 P3)', () => {
+  const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+  const sofa = obj('sofa-id', 'seating.sofa', 2, 0.9, 0.9, { rawCategory: 'sofa' });
+  const chairs = [obj('c1', 'seating.chair', 0.5, 0.9, 0.5), obj('c2', 'seating.chair', 0.5, 0.9, 0.5, { position: { x: 3, y: 0.45, z: 3 } })];
+  const cushion = (n: number, extra: Record<string, unknown> = {}) => ({ id: uuid(n), size: [0.4, 0.4], ...extra });
+  const lane = (...rows: Array<{ cls: string; key: string; items: unknown[] }>) => ({
+    kind: 'ok' as const,
+    summary: DetectionSummarySchema.parse({ version: 1, lane: rows.map((r) => ({ ...r, count: r.items.length, approx: false })) }),
+  });
+  const cushions = lane({ cls: 'cushion', key: 'textiles.cushion', items: [cushion(1, { carrierId: 'sofa-id', local: [0.4, 0.1] }), cushion(2)] });
+  const surfaceProducts = [prod('k-fit', 'kirlent', 0.4, 0.1, 0.4), prod('k-big', 'kirlent', 0.5, 0.1, 0.45), prod('chair-p', 'sandalye', 0.5, 0.9, 0.5)];
+  const run = (room: ReturnType<typeof roomOf>, detection?: MatchInput['detection'], cat = catalogue(surfaceProducts), pass: 'SIZE' | 'PHOTO' = 'SIZE') =>
+    runMatch({ ...inputOf(room, pass), ...(detection ? { detection } : {}) }, { crops: undefined, catalogue: cat, yieldFn: noYield });
+
+  it('with a summary: one surface entry per item, size-only approximate candidates from the lane slug, a live carrier link; MATCHER_VERSION is untouched', async () => {
+    const cat = catalogue(surfaceProducts);
+    const res = await run(roomOf([sofa]), cushions, cat);
+    const p = proposalOf(res);
+    expect(p.surface).toHaveLength(2);
+    expect(p.surface![0]).toMatchObject({
+      key: `s-${uuid(1)}`, cls: 'cushion', slug: 'kirlent', carrierId: 'sofa-id', carrierCategory: 'sofa', local: [0.4, 0.1], sizeCm: [40, 40], reasonCode: 'SIZE_ONLY', approximate: true,
+    });
+    expect(p.surface![0]!.candidates.map((c) => c.productId)).toEqual(['k-fit', 'k-big']);
+    expect(p.surface![1]).not.toHaveProperty('carrierId');
+    expect(cat.slugs.has('kirlent')).toBe(true);
+    expect(res.kind === 'proposal' && res.counts).toMatchObject({ surface: 2, surfaceWithCandidates: 2, surfaceSkipped: 0 });
+    expect(res.kind === 'proposal' && res.partial).toBeUndefined();
+    expect(p.version).toBe(1);
+  });
+
+  it('without a summary the proposal is byte-identical to one made with a summary that proposes nothing, and no lane slug is loaded', async () => {
+    const room = roomOf([sofa, ...chairs]);
+    const bare = await run(room, undefined, catalogue(surfaceProducts));
+    const catNone = catalogue(surfaceProducts);
+    const placeholders = await run(room, lane({ cls: 'box', key: 'decor', items: [cushion(1)] }, { cls: 'cushion', key: 'textiles.cushion', items: [] }), catNone);
+    expect(JSON.stringify(proposalOf(placeholders))).toBe(JSON.stringify(proposalOf(bare)));
+    expect('surface' in proposalOf(bare)).toBe(false);
+    expect('surface' in proposalOf(placeholders)).toBe(false);
+    const catBare = catalogue(surfaceProducts);
+    await run(room, undefined, catBare);
+    expect(catBare.slugs.has('kirlent')).toBe(false);
+    expect(catNone.slugs.has('kirlent')).toBe(false); // count-only and placeholder rows need no products either
+    expect(proposalOf(bare).entries.length).toBe(3);
+  });
+
+  it('the object entries are the same with and without the summary (the lane never touches them)', async () => {
+    const room = roomOf([sofa, ...chairs]);
+    const a = proposalOf(await run(room));
+    const b = proposalOf(await run(room, cushions));
+    expect(JSON.stringify(b.entries)).toBe(JSON.stringify(a.entries));
+  });
+
+  it('a room with a summary and no scanned objects still gets its surface rows (a table-top scene with only lane items)', async () => {
+    const p = proposalOf(await run(roomOf([]), cushions));
+    expect(p.entries).toEqual([]);
+    expect(p.surface).toHaveLength(2);
+  });
+
+  it('a class with no product is NO_PRODUCT; a placeholder class and count-only rows are counted, not proposed', async () => {
+    const res = await run(roomOf([]), lane(
+      { cls: 'decoration', key: 'decor', items: [cushion(3)] }, { cls: 'box', key: 'decor', items: [cushion(4)] }, { cls: 'table_lamp', key: 'lighting.table_lamp', items: [] },
+    ));
+    const p = proposalOf(res);
+    expect(p.surface).toEqual([expect.objectContaining({ cls: 'decoration', candidates: [], reasonCode: 'NO_PRODUCT' })]);
+    expect(res.kind === 'proposal' && res.counts).toMatchObject({ surface: 1, surfaceWithCandidates: 0, surfaceSkipped: 1 });
+  });
+
+  it('a summary that failed validation is ignored and counted, the run is not PARTIAL', async () => {
+    const res = await run(roomOf([sofa]), { kind: 'invalid' });
+    expect('surface' in proposalOf(res)).toBe(false);
+    expect(res.kind === 'proposal' && res.counts).toMatchObject({ detectionSummaryInvalid: 1 });
+    expect(res.kind === 'proposal' && res.partial).toBeUndefined();
+  });
+
+  it('a summary that could not be read (grant missing) ends PARTIAL with a reason, no surface key, the rest of the proposal unchanged', async () => {
+    const room = roomOf([sofa, ...chairs]);
+    const bare = await run(room);
+    const res = await run(room, { kind: 'unreadable', code: '42501' });
+    expect(res.kind === 'proposal' && res.partial).toBe(true);
+    expect(res.kind === 'proposal' && (res.params.partialReasons as string[])).toEqual(['detection summary could not be read (42501)']);
+    expect(JSON.stringify(proposalOf(res))).toBe(JSON.stringify(proposalOf(bare)));
+    expect(res.kind === 'proposal' && res.counts).not.toHaveProperty('surface');
+  });
+
+  it('doors and windows and surface rows live side by side; a failed opening-products read does not touch the surface rows', async () => {
+    const room = RoomDocumentSchema.parse({
+      schemaVersion: 1, source: 'CAPTURE', originClass: 'A', floorPolygon: [[0, 0], [6, 0], [6, 5], [0, 5]], ceilingHeight: 2.6, capturedObjects: [sofa],
+      openings: [{ id: 'd1', wallIndex: 0, type: 'DOOR', width: 0.9, height: 2.1, sillHeight: 0, offset: 1, swing: 'NONE' }],
+    });
+    const cat = Object.assign(catalogue(surfaceProducts), { openingProducts: async () => { throw Object.assign(new Error('denied'), { code: '42501' }); } });
+    const res = await run(room, cushions, cat);
+    expect(proposalOf(res).surface).toHaveLength(2);
+    expect('openings' in proposalOf(res)).toBe(false);
+    expect(res.kind === 'proposal' && res.partial).toBe(true);
+  });
+
+  it('size guard: the lane proposals are dropped first (PARTIAL), the objects and the openings stay', async () => {
+    // Long product ids make each candidate heavy: 64 objects fill most of the 225 000 bytes, 30 surface entries would not fit beside them.
+    const long = (s: string) => `${s}-${'x'.repeat(860)}`;
+    const heavy = [prod(long('a'), 'sandalye', 0.5, 0.9, 0.5), prod(long('b'), 'sandalye', 0.52, 0.9, 0.5), prod(long('c'), 'sandalye', 0.54, 0.9, 0.5),
+      ...['a', 'b', 'c'].map((n, i) => prod(long(`k${n}`), 'kirlent', 0.4 + i * 0.01, 0.1, 0.4))];
+    const many = Array.from({ length: 64 }, (_, i) => obj(`c${String(i).padStart(2, '0')}`, 'seating.chair', 0.5, 0.9, 0.5, { position: { x: 0.5 + (i % 8) * 0.7, y: 0.45, z: 0.5 + Math.floor(i / 8) * 0.6 } }));
+    const bareRes = await run(roomOf(many), undefined, catalogue(heavy));
+    const bareSize = Buffer.byteLength(JSON.stringify(proposalOf(bareRes)));
+    expect(bareSize).toBeLessThan(225_000);
+    expect(bareSize).toBeGreaterThan(200_000); // the objects alone nearly fill the limit
+    const items = Array.from({ length: 6 }, (_, i) => cushion(i + 1));
+    const big = lane(
+      { cls: 'cushion', key: 'textiles.cushion', items }, { cls: 'decoration', key: 'decor', items: items.map((c, i) => ({ ...c, id: uuid(i + 10) })) },
+      { cls: 'table_lamp', key: 'lighting.table_lamp', items: items.slice(0, 4).map((c, i) => ({ ...c, id: uuid(i + 20) })) },
+    );
+    const res = await run(roomOf(many), big, catalogue(heavy));
+    const p = proposalOf(res);
+    expect(p.entries).toHaveLength(64); // the objects stay whole
+    expect('surface' in p).toBe(false); // the lane proposals gave way
+    expect(res.kind === 'proposal' && res.partial).toBe(true);
+    expect(res.kind === 'proposal' && (res.params.partialReasons as string[])).toContain('table and shelf item proposals dropped: proposal too large');
+    expect(JSON.stringify(p)).toBe(JSON.stringify(proposalOf(bareRes))); // exactly the proposal without the summary
+    expect(res.kind === 'proposal' && res.counts).toMatchObject({ surface: 0, surfaceDropped: 16 });
+    expect(Buffer.byteLength(JSON.stringify(p))).toBeLessThanOrEqual(225_000);
   });
 });

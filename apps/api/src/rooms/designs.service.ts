@@ -47,6 +47,8 @@ import {
   templateRevisionPairs,
   type TemplateCatalog,
   countedPlacements,
+  MATCH_PLACEMENT_CAP,
+  MATCH_GUESTS_PER_HOST,
   type CostSummary,
   type FixtureDims,
   productPlacement,
@@ -82,7 +84,7 @@ import {
 import { PLATFORM_BINDING_SELECT, placeable, TEMPLATE_REF_SELECT, toTemplateRef } from '../config-lines/template-visibility';
 import { EntitlementsService } from '../entitlements/entitlements.service';
 import { HomesService } from '../homes/homes.service';
-import { type Design, InteractionType, type Prisma } from '../generated/prisma/client';
+import { type Design, InteractionType, Prisma, UserFeature } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { ModularCatalogProvider } from './modular-catalog.provider';
 import { PUBLIC_MAPPING_SELECT, publicMappingOf } from '../modular-systems/modular-systems.service';
@@ -151,6 +153,8 @@ export const SCENE_FEATURE_CHECKS = {
   'curtain-layers-v1': 'assertCurtainLayers',
   // CV2-25a1: skirting presets (new or changed skirting-v1 baseboard content needs the flag; removal-only edits never do).
   'skirting-v1': 'assertSkirting',
+  // M9-4 P1c: items the scan-to-editor matcher placed (origin MATCH): new or changed ones need ROOM_MATCH_ENABLED; removal-only edits never do.
+  'match-origin-v1': 'assertMatchOrigin',
   // LV-8 ADR-1: free colour (a new or changed `colorHex` needs the flag; removal-only edits never do).
   'material-color-v1': 'assertMaterialColor',
   // LV-8 ADR-1 stage 1b: the design layer, one check per family (new or changed zones need the flag; removal-only edits never do).
@@ -406,6 +410,8 @@ export class DesignsService {
     const roomDoc = effectiveRoom(RoomDocumentSchema.parse(room.document), submitted);
     const openingEnv = hasSkylight(submitted) ? await this.ceilingOpeningEnv(design.roomId, true) : undefined;
     this.assertDesignLayer(storedScene, submitted, roomDoc, openingEnv);
+    // M9-4 P1c: matcher-origin items are earned (its scanned objects are needed; the room is already loaded).
+    await this.assertMatchBacking(userId, design.roomId, storedScene, submitted, roomDoc);
     // CV3-03 §7: the server stores derived run poses (and the guests carried with them), never the client's cache.
     const scene = this.normalise(roomDoc, submitted, catalogue, storedScene);
     await this.assertProductRules(roomDoc, scene, storedScene);
@@ -607,6 +613,7 @@ export class DesignsService {
     // list every issue. Save refuses them (`assertCompositions`).
     const room = roomRow;
     const roomDoc = effectiveRoom(RoomDocumentSchema.parse(room.document), parsed);
+    await this.assertMatchBacking(userId, design.roomId, stored, parsed, roomDoc);
     // CV3-03 §7: the same normalisation (and its re-parse) as a save, so check answers what a save would store.
     const normalised = this.normalise(roomDoc, parsed, catalogue, stored);
     const openingEnv = hasSkylight(parsed) ? await this.ceilingOpeningEnv(design.roomId) : undefined;
@@ -906,6 +913,141 @@ export class DesignsService {
         message: 'Skirting presets are not available yet.',
         details: { feature: 'skirting-v1', flag: 'SKIRTING_ENABLED' },
       });
+    }
+  }
+
+  /**
+   * M9-4 P1c: an item whose origin BECOMES `MATCH` (a new id, or the origin changed) needs `ROOM_MATCH_ENABLED`. Stored matcher items
+   * stay saveable (moved, rotated, swapped, removed) with the flag off.
+   */
+  private assertMatchOrigin(stored: SceneDocument, scene: SceneDocument): void {
+    if (this.config.get('ROOM_MATCH_ENABLED')) return;
+    const before = new Map(stored.items.map((item) => [item.id, item]));
+    const added = scene.items.some((item) => {
+      if (item.origin !== 'MATCH') return false;
+      const was = before.get(item.id);
+      return !was || was.origin !== 'MATCH';
+    });
+    if (added) {
+      throw new UnprocessableEntityException({
+        code: 'FEATURE_DISABLED',
+        message: 'Placing scanned objects from the catalogue is not available yet.',
+        details: { feature: 'match-origin-v1', flag: 'ROOM_MATCH_ENABLED' },
+      });
+    }
+  }
+
+  /**
+   * M9-4 P1c (owner decision 2026-11-14: matcher placements do not use the plan quota, so the origin must be earned and stays earned). Every item
+   * with origin `MATCH` in the submitted scene must be either KEPT or EARNED, and the design holds at most `MATCH_PLACEMENT_CAP` of them:
+   * - kept: the stored item is the same id, `MATCH`, same product and anchor, and it still replaces the SAME scanned object
+   *   (`capturedEdits[].replacedByItemId`, compared with the stored edit); moving, rotating or deleting it is free and it survives a missing or
+   *   superseded run;
+   * - a surface guest (owner decision 2026-11-15: `MATCH`, anchor SURFACE, with a `parentItemId`, and not itself the replacement of a scanned
+   *   object) has no replacement of its own and is judged through its parent, which must replace a scanned object (the carrier) of this room.
+   *   Kept: same id, `MATCH`, product, anchor and `parentItemId` as stored, and the parent still replaces the same carrier (stored and submitted
+   *   links compared). Earned: ROOM_DETECTOR, and a `surface[]` entry of this room's READY, PARTIAL or SUPERSEDED runs has that carrier and names
+   *   the product among its candidates (`product` otherwise), and its parent is itself a `MATCH` item of the submitted scene (a counted parent buys no
+   *   free guests); an earning guest whose parent fails here fails with it, so one demote-and-retry converges. A kept guest stays lenient about the
+   *   parent's origin. Guests count toward the cap, and one host holds at most `MATCH_GUESTS_PER_HOST` of them (`cap`, the ones past the bound listed);
+   * - earned: an account with ROOM_DETECTOR, the item replaces a scanned object of THIS room that a READY, PARTIAL or SUPERSEDED matcher run of
+   *   this room names in its proposal, and its product is one of that entry's candidates (an entry without candidates, such as a question or a
+   *   box that stays, earns nothing: those picks are the user's own placements). Superseded runs count so undo/redo after a room edit works.
+   * A detached item, a re-pointed one, a swapped product, a manual placement relabelled `MATCH` all fall to "earned". All failing items are
+   * listed at once; the client turns them into MANUAL placements and saves again once, where the normal quota applies.
+   * 422 `MATCH_ORIGIN_INVALID {reason: cap | account | not-a-scan-replacement | product, itemIds}`.
+   */
+  private async assertMatchBacking(userId: string, roomId: string, stored: SceneDocument, scene: SceneDocument, roomDoc: RoomDocument): Promise<void> {
+    const refuse = (reason: 'cap' | 'account' | 'not-a-scan-replacement' | 'product', itemIds: readonly string[]) =>
+      new UnprocessableEntityException({
+        code: 'MATCH_ORIGIN_INVALID',
+        message: 'Items placed from a scan match must replace a scanned object of this room.',
+        details: { reason, itemIds: itemIds.slice(0, 64) },
+      });
+    const matched = scene.items.filter((item) => item.origin === 'MATCH');
+    if (matched.length > MATCH_PLACEMENT_CAP) throw refuse('cap', matched.map((item) => item.id));
+    if (matched.length === 0) return;
+    const linkOf = (s: SceneDocument) => new Map((s.capturedEdits ?? []).flatMap((edit) => (edit.replacedByItemId ? [[edit.replacedByItemId, edit.capturedId] as const] : [])));
+    const replaces = linkOf(scene);
+    const storedLinks = linkOf(stored);
+    const before = new Map(stored.items.map((item) => [item.id, item]));
+    // A surface guest placed on a carrier's replacement (owner decision 2026-11-15); an item that itself replaces a scanned object is a replacement.
+    const isGuest = (item: SceneDocument['items'][number]) => item.anchor === 'SURFACE' && item.parentItemId !== undefined && !replaces.has(item.id);
+    // The id whose replacement link backs an item: its own, or its parent's (the carrier's replacement) for a guest.
+    const linkIdOf = (item: SceneDocument['items'][number]) => (isGuest(item) ? item.parentItemId! : item.id);
+    // Bound per host (P3 review S2): a flat cap of MATCH guests per parent item. The guests past the bound (scene order) are listed, so the editor's
+    // demote-and-retry leaves exactly the bound and converges.
+    const perHost = new Map<string, string[]>();
+    for (const item of matched) if (isGuest(item)) perHost.set(item.parentItemId!, [...(perHost.get(item.parentItemId!) ?? []), item.id]);
+    const overBound = [...perHost.values()].flatMap((ids) => ids.slice(MATCH_GUESTS_PER_HOST));
+    if (overBound.length > 0) throw refuse('cap', overBound);
+    const wasKept = (item: SceneDocument['items'][number]) => {
+      const was = before.get(item.id);
+      if (was?.origin !== 'MATCH' || was.productId !== item.productId || was.anchor !== item.anchor) return false;
+      if (isGuest(item) && was.parentItemId !== item.parentItemId) return false;
+      const through = linkIdOf(item);
+      return replaces.has(through) && storedLinks.get(through) === replaces.get(through);
+    };
+    const inRoom = new Set(roomDoc.capturedObjects.map((o) => o.id));
+    // Every failing item is collected first, so one refusal lists them all (the editor demotes them in one go and saves again once).
+    const failing = new Map<string, 'not-a-scan-replacement' | 'account' | 'product'>();
+    const fail = (item: SceneDocument['items'][number], reason: 'not-a-scan-replacement' | 'account' | 'product') => { if (!failing.has(item.id)) failing.set(item.id, reason); };
+    for (const item of matched) {
+      const captured = replaces.get(linkIdOf(item));
+      if (captured === undefined || !inRoom.has(captured)) fail(item, 'not-a-scan-replacement');
+    }
+    // An EARNING guest also needs a parent that is itself a MATCH item of the submitted scene (P3 review S1: the free guests belong to the matcher's
+    // replacement, never to a counted one). A kept guest stays lenient: the editor demotes a swapped host while its guests stay.
+    const byId = new Map(scene.items.map((item) => [item.id, item]));
+    for (const item of matched) {
+      if (!failing.has(item.id) && isGuest(item) && !wasKept(item) && byId.get(item.parentItemId!)?.origin !== 'MATCH') fail(item, 'not-a-scan-replacement');
+    }
+    const earning = matched.filter((item) => !failing.has(item.id) && !wasKept(item));
+    if (earning.length > 0) {
+      const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { features: true } });
+      if (!user?.features.includes(UserFeature.ROOM_DETECTOR)) {
+        for (const item of earning) fail(item, 'account');
+      } else {
+        // The proposals of this room's runs (the API prunes them to a few rows per room); only an entry's own candidates back a product.
+        const runs = await this.prisma.roomMatchRun.findMany({
+          where: { roomId, userId, status: { in: ['READY', 'PARTIAL', 'SUPERSEDED'] }, proposal: { not: Prisma.DbNull } },
+          select: { proposal: true },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          take: 10,
+        });
+        const candidates = new Map<string, Set<string>>();
+        // Surface guests: the candidates of every `surface[]` entry that rested on a carrier, keyed by the carrier's captured id.
+        const guestCandidates = new Map<string, Set<string>>();
+        const collect = (into: Map<string, Set<string>>, id: unknown, list: unknown) => {
+          if (typeof id !== 'string') return;
+          const set = into.get(id) ?? new Set<string>();
+          for (const c of Array.isArray(list) ? (list as { productId?: unknown }[]) : []) if (typeof c?.productId === 'string') set.add(c.productId);
+          into.set(id, set);
+        };
+        for (const run of runs) {
+          const proposal = run.proposal as { entries?: unknown; surface?: unknown } | null;
+          if (Array.isArray(proposal?.entries)) for (const e of proposal.entries as { capturedId?: unknown; candidates?: unknown }[]) collect(candidates, e?.capturedId, e?.candidates);
+          if (Array.isArray(proposal?.surface)) for (const e of proposal.surface as { carrierId?: unknown; candidates?: unknown }[]) collect(guestCandidates, e?.carrierId, e?.candidates);
+        }
+        // A merged curtain run is placed through its leader only (its other boxes are hidden), so a member scan earns nothing by itself. An entry
+        // without candidates (KEEP, a question) earns nothing either: those picks are the user's own placements.
+        for (const item of earning) {
+          const named = (isGuest(item) ? guestCandidates : candidates).get(replaces.get(linkIdOf(item))!);
+          // A carrier (or entry) no run names is not a scan replacement the matcher proposed, for a guest as for a replacement.
+          if (!named) fail(item, 'not-a-scan-replacement');
+          else if (!named.has(item.productId)) fail(item, 'product');
+        }
+      }
+    }
+    // An earning guest whose parent fails (the editor demotes the parent to MANUAL) fails in the same pass: one demote-and-retry then converges.
+    for (const item of earning) {
+      const parentReason = isGuest(item) ? failing.get(item.parentItemId!) : undefined;
+      if (parentReason) fail(item, parentReason);
+    }
+    if (failing.size > 0) {
+      const reasons = [...failing.values()];
+      const reason = reasons.includes('not-a-scan-replacement') ? 'not-a-scan-replacement' : reasons.includes('account') ? 'account' : 'product';
+      throw refuse(reason, [...failing.keys()]);
     }
   }
 

@@ -40,6 +40,10 @@ interface CaptureState {
   surfacePicks: Record<string, SurfacePick>;
   /** M9-1f: classes the user removed from the card. */
   surfaceDismissed: string[];
+  /** M9-1f B1: the classes the card showed (slug and catalogue checks passed); only these rows may go into the `detectionSummary`. Recorded by the card, memory only. */
+  surfaceShown: string[];
+  /** M9-1f B1: the room was saved with a `detectionSummary` (an older API refuses it and the save retries without): only then are hand-off chips keyed. */
+  detectionSent: boolean;
   /** M9-1f rev 3: the class whose items the review plan shows as numbered dots (one at a time). Memory only. */
   surfaceFocus: string | null;
 }
@@ -64,6 +68,8 @@ const empty: CaptureState = {
   saving: false,
   surfacePicks: {},
   surfaceDismissed: [],
+  surfaceShown: [],
+  detectionSent: false,
   surfaceFocus: null,
 };
 /** Every meta rebuild below keeps the memory-only surface-lane rows (M9-1f): they are not part of an object or opening edit. */
@@ -370,6 +376,14 @@ export function dismissSurfaceRow(cls: string): boolean {
   const { [cls]: _removed, ...rest } = state.surfacePicks;
   useCaptureStore.setState({ surfaceDismissed: [...state.surfaceDismissed, cls], surfacePicks: rest, ...(state.surfaceFocus === cls ? { surfaceFocus: null } : {}) });
   return true;
+}
+
+/** M9-1f B1: the card reports the classes it shows (after its slug and catalogue checks); an unchanged list is not written. */
+export function setSurfaceShown(classes: readonly string[]): void {
+  const state = useCaptureStore.getState();
+  if (state.roomId || state.saving) return;
+  if (classes.length === state.surfaceShown.length && classes.every((cls, i) => cls === state.surfaceShown[i])) return;
+  useCaptureStore.setState({ surfaceShown: [...classes] });
 }
 
 /** M9-1f rev 3: show (or, with the same class again, hide) a row's items on the review plan. */
