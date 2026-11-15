@@ -63,7 +63,8 @@ function setup(over: {
   const evidence = {
     enabled: over.storage ?? true,
     assertObjectCaptureConsent: vi.fn(async (_userId: string, _purpose?: string) => 2),
-    forAsset: vi.fn(async () => over.sets ?? [set()]),
+    // Review M1: the leave check reads the scan's sets through `forScan` (its newest version after a size re-check).
+    forScan: vi.fn(async (_assetId: string) => over.sets ?? [set()]),
     readFrames: vi.fn(async (id: string, only?: readonly number[]) => {
       order.push('read');
       return over.readFrames ? over.readFrames(id, only) : (only ?? [0, 1, 2]).map((index) => frames[index]!);
@@ -113,6 +114,8 @@ describe('a leave check that answers', () => {
     expect(t.prechecks.callsSince).toHaveBeenCalledWith(VENDOR, new Date('2026-11-15T00:00:00.000Z'));
     // The per-asset count is bounded to the evidence window (review m9).
     expect(t.store.assetCalls).toHaveBeenCalledWith(VENDOR, ASSET, new Date('2026-10-16T10:00:00.000Z'));
+    // Review M1: the sets of the scan the phone names (its newest version after a size re-check); the cap on the id it sends.
+    expect(t.evidence.forScan).toHaveBeenCalledExactlyOnceWith(ASSET);
   });
 
   it('lease first, then both counts, then the read, then the call, then the release (review M1, m3)', async () => {
@@ -180,7 +183,7 @@ describe('refusals cost nothing: no frame read, no call', () => {
       status: 400, response: { code: 'OBJECT_CAPTURE_CONSENT_OUTDATED', details: { requiredVersion: 2, latestVersion } },
     });
     expect(t.store.objectCaptureConsents).toHaveBeenCalledWith('user-1');
-    expect(t.evidence.forAsset).not.toHaveBeenCalled();
+    expect(t.evidence.forScan).not.toHaveBeenCalled();
     expect(t.leases.acquire).not.toHaveBeenCalled();
     expect(t.evidence.readFrames).not.toHaveBeenCalled();
     expect(t.generate).not.toHaveBeenCalled();
@@ -255,7 +258,7 @@ describe('refusals cost nothing: no frame read, no call', () => {
     const t = setup();
     t.evidence.assertObjectCaptureConsent.mockRejectedValueOnce(new BadRequestException({ code: 'OBJECT_CAPTURE_CONSENT_REQUIRED' }));
     await refuses(t, BadRequestException);
-    expect(t.evidence.forAsset).not.toHaveBeenCalled();
+    expect(t.evidence.forScan).not.toHaveBeenCalled();
   });
 
   it('409 LEAVE_CHECK_NO_FRAMES without a live set, below the required consent version, half recorded, not a scan-frame set, or no frame to send', async () => {

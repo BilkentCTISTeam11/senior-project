@@ -640,7 +640,11 @@ describe('review of the committed page: the four majors and the page-level minor
     await flush();
     expect(posts.at(-1)!.path).toBe('/vendor/consents/object-capture/grant');
     expect(consent().getAttribute('data-consent-state')).toBe(after);
-    if (after === 'ask') expect(consent().textContent).toContain(EN.consent.notRenewed);
+    // OC-00 rule 29: `consent.notRenewed` waits for the owner's reading; the neutral sentence stands in for it.
+    if (after === 'ask') {
+      expect(consent().textContent).toContain(en.common.error);
+      expect(consent().textContent).not.toContain(EN.consent.notRenewed);
+    }
     else expect(consent().textContent).toContain(EN.consent.granted);
   });
 

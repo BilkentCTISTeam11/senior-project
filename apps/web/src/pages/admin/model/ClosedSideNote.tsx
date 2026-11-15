@@ -6,7 +6,8 @@ import { captureFactsOf, closedSideOf } from '../../../components/capture/closed
  * OC-07 07e, admin: above the review renders, one line when the worker suspects a side the reconstruction closed
  * (`repairReview.closedSide.suspected`): the flag's code, why (the phone reported no completed pass; the file shows a
  * closed, coarse, plain side), and the side as the renders name it. Then the phone's capture facts of a root scan:
- * pass completed yes / no / unknown, the shots and the passes begun. The flag repairs nothing; it only informs.
+ * pass completed yes / no / unknown, the shots and the passes begun; when the phone's fact is unknown and nothing is flagged, a
+ * line that no flag does not mean every side was shot. The flag repairs nothing; it only informs.
  */
 export function ClosedSideNote({ repairReview, captureFacts, rootScan }: {
   repairReview: unknown;
@@ -32,6 +33,8 @@ export function ClosedSideNote({ repairReview, captureFacts, rootScan }: {
         passes: facts.scanPasses.toLocaleString(i18n.language),
       })
       : t('admin.models.captureFacts.unknown'));
+    // Review m5: without the phone's fact only the file can flag, and it flags under, never over: no flag is no all-clear.
+    if (!facts && !flag?.suspected) lines.push(t('admin.models.captureFacts.noFlagNote'));
   }
   if (lines.length === 0) return null;
   return (

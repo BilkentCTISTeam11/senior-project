@@ -1080,7 +1080,8 @@
         "asset_approve": "3D model approved",
         "asset_reject": "3D model rejected",
         "asset_recess_update": "Recess depth updated",
-        "asset_size_recheck": "3D model sent to be checked again against the new size",
+        "asset_size_recheck": "Vendor asked for a 3D model to be checked again against the new size; a new version was made",
+        "asset_size_recheck_failed": "Check against the new size could not start: the 3D queue was unavailable",
         "model_request_in_progress": "Model request started",
         "model_request_rejected": "Model request rejected",
         "model_request_deliver": "Model uploaded",
@@ -1137,8 +1138,8 @@
         "evidence_view": "Shoot photos viewed",
         "asset_retry_failed": "3D job could not be queued",
         "asset_judge_request": "AI note requested",
-        "asset_reject_auto": "Rejected by the system: photos or consent withdrawn",
-        "capture_evidence_expire": "Shoot photos' keeping time ended",
+        "asset_reject_auto": "Photo model rejected by the system: its photos are no longer kept, or the uploader's or accepter's consent no longer covers them",
+        "capture_evidence_expire": "An admin ended the keeping of shoot photos at a deletion request",
         "photo_model_caps_reset": "Photo-model limits reset",
         "review_remove": "Review removed",
         "vendor_bind_owner": "Vendor owner bound to an e-mail",
@@ -1688,13 +1689,14 @@
       "closedSide": {
         "basis": {
           "PHONE_NO_SCAN_PASS": "The phone reported no completed scan pass.",
-          "FILE_SIGNALS": "The file shows a closed, coarse, plain side."
+          "FILE_SIGNALS": "The file is closed; one side is much coarser and plainer than its opposite and has a corner off the floor, while the opposite side stands on it."
         },
         "side": "In the renders it is called {{side}}."
       },
       "captureFacts": {
         "known": "Capture facts · pass completed: {{completed}} · shots: {{shots}} · passes begun: {{passes}}",
         "unknown": "Capture facts · pass completed: unknown",
+        "noFlagNote": "No flag here does not mean that every side was shot.",
         "yes": "yes",
         "no": "no"
       },
@@ -6483,7 +6485,9 @@
       "button": "Check against the new size",
       "errors": {
         "ASSET_RECHECK_BUSY": "A newer version of this product is being processed or is in review. Try again once that version is done.",
-        "ASSET_RECHECK_FILE_GONE": "The file of this version is gone. Upload the model again."
+        "ASSET_RECHECK_FILE_GONE": "The file of this version is gone. Upload the model again.",
+        "ASSET_RECHECK_NOT_ALLOWED": "This version cannot be checked again against the listed size.",
+        "QUEUE_UNAVAILABLE": "The check could not be started right now. Try again in a little while."
       }
     },
     "scanWithPhone": "Scan in 3D with this phone",

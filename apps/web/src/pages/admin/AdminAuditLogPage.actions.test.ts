@@ -70,9 +70,9 @@ function templateValues(prefix: string): string[] | null {
   }
 }
 
-function writtenActions() {
+function writtenActions(sources: Record<string, string> = apiSources) {
   const constants = new Map<string, string>();
-  for (const source of Object.values(apiSources)) {
+  for (const source of Object.values(sources)) {
     for (const match of source.matchAll(/\bconst ([A-Z][A-Z0-9_]*_ACTION) = '([^']+)'/g)) constants.set(match[1]!, match[2]!);
   }
   const actions = new Set<string>();
@@ -94,16 +94,28 @@ function writtenActions() {
     if (constant) actions.add(constant);
     else if (!NOT_WRITTEN.has(bare)) unread.push(`${where}: action: ${bare}`);
   };
-  for (const [path, source] of Object.entries(apiSources)) {
+  for (const [path, source] of Object.entries(sources)) {
     if (!WRITES.test(source)) continue;
+    const declared = /\bconst action =([^;]+);/.test(source);
     // `action: <value>` (a template is read whole; anything else up to the next comma, brace or line end).
     for (const match of source.matchAll(/(?<![\w.])action:\s*/g)) {
       const from = match.index! + match[0].length;
       const end = source[from] === '`' ? source.indexOf('`', from + 1) + 1 : source.slice(from).search(/[,}\n]/) + from;
       const segment = source.slice(from, end);
-      // `action,` / `action }` shorthand is read from its `const action = …;` below.
-      if (segment.trim() === '') continue;
+      // An empty value is read from the file's `const action = …;` below; without one it is unread.
+      if (segment.trim() === '') {
+        if (!declared) unread.push(`${path}: action: (empty, no const action)`);
+        continue;
+      }
       take(segment, path);
+    }
+    // Review m10: the `action,` / `action }` shorthand is read from its `const action = …;` below. A file that writes the log
+    // with the shorthand and has no such declaration is unread: its action could not be checked, so the test fails.
+    if (!declared) {
+      for (const match of source.matchAll(/(?<![\w.$'"`])(?<!\$\{)\baction\s*(?=[,}]|\r?\n)/g)) {
+        const line = source.slice(0, match.index).split('\n').length;
+        unread.push(`${path}:${line}: shorthand action without const action`);
+      }
     }
     for (const match of source.matchAll(/\bconst action =([^;]+);/g)) take(match[1]!, path);
   }
@@ -127,6 +139,17 @@ describe('admin audit log labels', () => {
     }
     // Not audit actions: the entitlement checks' names live in files that also write the log.
     expect(actions).not.toContain('room.create');
+  });
+
+  it('review m10: a writer that passes `action` as a bare shorthand without a `const action` is unread (fails), not skipped', () => {
+    const write = (body: string) => writtenActions({ 'x.service.ts': `async run() { ${body} }` });
+    expect(write('await this.audit.record({ actorId: id, action, targetType: \'asset\' });').unread).toEqual(['x.service.ts:1: shorthand action without const action']);
+    expect(write('await this.audit.record({\n  actorId: id,\n  action\n});').unread).toHaveLength(1);
+    expect(write('await this.audit.record({action, actorId: id});').unread).toHaveLength(1);
+    // Read from its declaration when there is one; a template's `${action}` is not a shorthand.
+    expect(write('const action = \'asset.size_recheck\'; await this.audit.record({ actorId: id, action, targetType: \'asset\' });'))
+      .toMatchObject({ unread: [], actions: ['asset.size_recheck'] });
+    expect(write('await this.audit.record({ actorId: id, action: `vendor.${action}` });').unread).toEqual([]);
   });
 
   it('names the actor of the API\'s own rows as the API does', () => {

@@ -17,6 +17,7 @@
  */
 import { Primitive, type Document, type Texture } from '@gltf-transform/core';
 import sharp from 'sharp';
+import { VIEW_DIRECTIONS } from './contracts.js';
 
 /** Welding distance for the closedness test, as analyse.py's EPS. */
 export const CLOSED_SIDE_WELD_M = 1e-5;
@@ -46,6 +47,21 @@ export const CLOSED_SIDE_CODE = 'CLOSED_SIDE_SUSPECTED';
 export type Side = 'front' | 'back' | 'left' | 'right';
 export type Corner = 'front-left' | 'front-right' | 'back-left' | 'back-right';
 const SIDES: readonly Side[] = ['front', 'back', 'left', 'right'];
+/**
+ * A side is named after the review render whose camera looks at it (`VIEW_DIRECTIONS`, the one table `render.py`'s cameras
+ * follow): the face whose outward normal is glTF -Z is the one the render called "front" shows, so it is "front" here too,
+ * whatever the product's own front is. The admin's line and the judge's "the side that faces the render called X" then point
+ * at the render that shows it. (Before 2026-11-16 this module called +Z "front", the inverse of the renders; the eval's own
+ * probe renders of OC-07-eval.md "Case 2026-11-15" use +Z = front and are not the review renders.)
+ */
+function sideFacing(axis: 0 | 2, sign: 1 | -1): Side {
+  const side = SIDES.find((view) => VIEW_DIRECTIONS[view][axis] === sign && VIEW_DIRECTIONS[view].every((value, i) => i === axis || value === 0));
+  if (!side) throw new Error(`closed-side: no review render looks along axis ${axis} sign ${sign}`);
+  return side;
+}
+/** The sides facing +Z, -Z, +X and -X of the footprint frame. Front and back lie on Z and left and right on X (pinned in the tests). */
+export const SIDE_OF = { posZ: sideFacing(2, 1), negZ: sideFacing(2, -1), posX: sideFacing(0, 1), negX: sideFacing(0, -1) } as const;
+const cornerOf = (u: number, w: number, uc: number, wc: number) => `${w > wc ? SIDE_OF.posZ : SIDE_OF.negZ}-${u > uc ? SIDE_OF.posX : SIDE_OF.negX}` as Corner;
 const OPPOSITE: Readonly<Record<Side, Side>> = { front: 'back', back: 'front', left: 'right', right: 'left' };
 const CORNERS_OF: Readonly<Record<Side, readonly [Corner, Corner]>> = {
   front: ['front-left', 'front-right'], back: ['back-left', 'back-right'], left: ['front-left', 'back-left'], right: ['front-right', 'back-right'],
@@ -187,7 +203,12 @@ async function decode(texture: Texture): Promise<Pixels | null> {
   const image = texture.getImage();
   const mime = texture.getMimeType();
   if (!image || !['image/png', 'image/jpeg', 'image/webp'].includes(mime)) return null;
-  const { data, info } = await sharp(Buffer.from(image)).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const input = Buffer.from(image);
+  // The size limit is read from the header before anything is decoded: a too-large texture has no contrast (null), and the
+  // other signals are still measured. `limitInputPixels` is the guard should the header understate the image.
+  const meta = await sharp(input).metadata();
+  if (!meta.width || !meta.height || meta.width * meta.height > CLOSED_SIDE_MAX_TEXTURE_PX) return null;
+  const { data, info } = await sharp(input, { limitInputPixels: CLOSED_SIDE_MAX_TEXTURE_PX }).removeAlpha().raw().toBuffer({ resolveWithObject: true });
   if (info.width * info.height > CLOSED_SIDE_MAX_TEXTURE_PX) return null;
   return { data, width: info.width, height: info.height, channels: info.channels };
 }
@@ -216,7 +237,7 @@ export async function measureClosedSide(doc: Document): Promise<FileSignals | nu
   const all: Vec3[] = list.flatMap((t) => [t.a, t.b, t.c]);
   const yaw = footprintYaw(all.map((p) => [p[0], p[2]]));
   const cy = Math.cos(yaw), sy = Math.sin(yaw);
-  // The footprint frame: u along the rotated X (right), w along the rotated Z (front).
+  // The footprint frame: u along the rotated X, w along the rotated Z (sides named by `SIDE_OF`).
   const frame = (p: Vec3): [number, number] => [p[0] * cy + p[2] * sy, -p[0] * sy + p[2] * cy];
   let u0 = Infinity, u1 = -Infinity, w0 = Infinity, w1 = -Infinity, y0 = Infinity, y1 = -Infinity;
   for (const p of all) {
@@ -229,7 +250,7 @@ export async function measureClosedSide(doc: Document): Promise<FileSignals | nu
   const corners: Record<Corner, number> = { 'front-left': height, 'front-right': height, 'back-left': height, 'back-right': height };
   for (const p of all) {
     const [u, w] = frame(p);
-    const corner = `${w > wc ? 'front' : 'back'}-${u > uc ? 'right' : 'left'}` as Corner;
+    const corner = cornerOf(u, w, uc, wc);
     corners[corner] = Math.min(corners[corner], p[1] - y0);
   }
   const textures = new Map<Texture, Pixels | null>();
@@ -244,7 +265,7 @@ export async function measureClosedSide(doc: Document): Promise<FileSignals | nu
     const [nu, nw] = frame(n);
     const ny = n[1];
     if (Math.abs(ny) >= Math.abs(nu) && Math.abs(ny) >= Math.abs(nw)) continue; // top and bottom are not compared
-    const side: Side = Math.abs(nw) >= Math.abs(nu) ? (nw > 0 ? 'front' : 'back') : (nu > 0 ? 'right' : 'left');
+    const side: Side = Math.abs(nw) >= Math.abs(nu) ? (nw > 0 ? SIDE_OF.posZ : SIDE_OF.negZ) : (nu > 0 ? SIDE_OF.posX : SIDE_OF.negX);
     const sum = sums[side];
     sum.area += area; sum.triangles += 1;
     if (t.texture && t.uv) {

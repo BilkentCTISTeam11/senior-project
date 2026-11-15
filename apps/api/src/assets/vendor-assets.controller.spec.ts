@@ -111,9 +111,21 @@ describe('OC-06 06d-4: whether a repair child follows a root (`repair`)', () => 
   const sizeOnly = JSON.stringify({ issues: [{ code: 'SCALE_MISMATCH' }] });
   const root = (over: Record<string, unknown> = {}) => ({ id: 'root', status: 'REJECTED', rejectionReason: sizeOnly, repairSourceAssetId: null,
     repairMetadata: null as unknown, reviewedAt: null as Date | null, ...over });
+  /** The worker's mark (review M3): set now, ended at the latest in 20 minutes. */
+  const running = (until = new Date(Date.now() + 20 * 60_000)) => ({ sizeCheck: 'RUNNING', sizeCheckAt: new Date().toISOString(), sizeCheckUntil: until.toISOString() });
   it('CHECKING only while the worker\'s size check is marked running and no child exists', () => {
-    expect(repairFollowState(root({ repairMetadata: { sizeCheck: 'RUNNING' } }), false)).toBe('CHECKING');
-    expect(repairFollowState(root({ repairMetadata: { sizeCheck: 'RUNNING' } }), true)).toBe('CHILD');
+    expect(repairFollowState(root({ repairMetadata: running() }), false)).toBe('CHECKING');
+    expect(repairFollowState(root({ repairMetadata: running() }), true)).toBe('CHILD');
+  });
+  it('review M3: a mark past its own time is ended (a crash, a failed end write): NONE, not CHECKING for good', () => {
+    const now = new Date('2026-11-16T12:00:00Z');
+    expect(repairFollowState(root({ repairMetadata: running(new Date('2026-11-16T12:00:01Z')) }), false, now)).toBe('CHECKING');
+    expect(repairFollowState(root({ repairMetadata: running(new Date('2026-11-16T12:00:00Z')) }), false, now)).toBe('NONE');
+    // A mark without its time (a worker before M3): from the row's last update, with the worker's default longest check.
+    expect(repairFollowState(root({ repairMetadata: { sizeCheck: 'RUNNING' }, updatedAt: new Date(now.getTime() - 23 * 60_000) }), false, now)).toBe('CHECKING');
+    expect(repairFollowState(root({ repairMetadata: { sizeCheck: 'RUNNING' }, updatedAt: new Date(now.getTime() - 25 * 60_000) }), false, now)).toBe('NONE');
+    expect(repairFollowState(root({ repairMetadata: { sizeCheck: 'RUNNING' } }), false, now)).toBe('NONE');
+    expect(repairFollowState(root({ repairMetadata: { sizeCheck: 'RUNNING', sizeCheckUntil: 'soon' } }), false, now)).toBe('NONE');
   });
   it('NONE for a rejection whose check ended, never ran (old rows), or that an admin made', () => {
     expect(repairFollowState(root({ repairMetadata: { sizeCheck: 'NO_REPAIR' } }), false)).toBe('NONE');
@@ -128,7 +140,8 @@ describe('OC-06 06d-4: whether a repair child follows a root (`repair`)', () => 
     expect(repairFollowState(root({ status: 'ADMIN_REVIEW' }), true)).toBe('CHILD');
   });
   it.each([
-    [{ sizeCheck: 'RUNNING' }, 'CHECKING'],
+    [running(), 'CHECKING'],
+    [running(new Date(Date.now() - 1000)), 'NONE'],
     [{ sizeCheck: 'NO_REPAIR' }, 'NONE'],
   ])('GET one answers %j as %s, without the metadata itself', async (repairMetadata, repair) => {
     const product = { id: 'p', kind: 'OBJECT', vendorId: 'v' };

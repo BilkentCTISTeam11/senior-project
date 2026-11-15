@@ -41,7 +41,14 @@ function fixture(target: Row, photoModels?: PhotoModelAdminReview, withdrawn: Re
       order.push('evidence:expire');
       statements.push(strings.join('?').replace(/\s+/g, ' ').trim());
       expect(strings.join('?')).toMatch(/UPDATE capture_evidence SET expires_at = LEAST\(expires_at, date_trunc\('milliseconds', now\(\)\)\)/);
-      expired.push(values); return 1;
+      // Review M1: the scan rule takes every version of the scan (`scanRootsOf`, its text pinned here); recorded by its root id.
+      expired.push(values.map((value) => {
+        const nested = value as { strings?: readonly string[]; values?: unknown[] } | null;
+        if (!nested || typeof nested !== 'object' || !Array.isArray(nested.strings)) return value;
+        expect(nested.strings.join('?').replace(/\s+/g, ' ').trim()).toBe(
+          'SELECT s.id FROM assets_3d h JOIN assets_3d s ON s.product_id = h.product_id AND s.repair_source_asset_id IS NULL AND (s.id = h.id OR s.raw_object_key = h.raw_object_key) WHERE h.id = ?');
+        return nested.values![0];
+      })); return 1;
     }),
     asset3D: {
       findUnique: vi.fn(async () => ({ productId: target.productId })),
@@ -196,7 +203,7 @@ describe('OC-05 approve and reject hooks', () => {
       const f = fixture({ id: 'root', productId: 'p', status: 'ADMIN_REVIEW', repairSourceAssetId: null, version: 1, isCurrent: false, tier });
       await f.controller.approve('root', admin);
       expect(f.expired).toEqual([['root']]);
-      expect(f.statements[0]).toContain('WHERE asset_id = ?');
+      expect(f.statements[0]).toContain('WHERE asset_id IN (?) AND purged_at IS NULL AND expires_at > now()');
     }
   });
 

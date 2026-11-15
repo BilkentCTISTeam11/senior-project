@@ -40,9 +40,12 @@ describe('ClosedSideNote (OC-07 07e, admin model detail)', () => {
   it('the file\'s basis names the side as the renders do; both bases are given when both hold', async () => {
     await show({ repairReview: flag({ basis: ['PHONE_NO_SCAN_PASS', 'FILE_SIGNALS'], side: 'back' }), captureFacts: null, rootScan: true });
     expect(lines()).toEqual([
-      `CLOSED_SIDE_SUSPECTED · The phone reported no completed scan pass. The file shows a closed, coarse, plain side. In the renders it is called ${i18n.t('captureReview.view.back')}.`,
+      `CLOSED_SIDE_SUSPECTED · The phone reported no completed scan pass. ${i18n.t('admin.models.closedSide.basis.FILE_SIGNALS')} In the renders it is called ${i18n.t('captureReview.view.back')}.`,
       'Capture facts · pass completed: unknown',
     ]);
+  });
+  it('review: the file basis names all four signals the rule requires, the off-floor corner among them', () => {
+    expect(i18n.t('admin.models.closedSide.basis.FILE_SIGNALS')).toBe('The file is closed; one side is much coarser and plainer than its opposite and has a corner off the floor, while the opposite side stands on it.');
   });
   it('no flag line when not suspected, or for a record of another shape; no facts line for a repaired version', async () => {
     await show({ repairReview: flag({ suspected: false, code: null, basis: [] }), captureFacts: { ...facts, userCompletedScanPass: true, completedScanPasses: 1 }, rootScan: true });
@@ -52,8 +55,11 @@ describe('ClosedSideNote (OC-07 07e, admin model detail)', () => {
     await show({ repairReview: flag(), captureFacts: facts, rootScan: false });
     expect(lines()).toEqual(['CLOSED_SIDE_SUSPECTED · The phone reported no completed scan pass.']);
   });
-  it('facts of a shape this build does not know read as unknown', async () => {
+  it('facts of a shape this build does not know read as unknown; with nothing flagged, the admin is told that no flag is no all-clear (review m5)', async () => {
     await show({ repairReview: undefined, captureFacts: { ...facts, schemaVersion: 2 }, rootScan: true });
-    expect(lines()).toEqual(['Capture facts · pass completed: unknown']);
+    expect(lines()).toEqual(['Capture facts · pass completed: unknown', 'No flag here does not mean that every side was shot.']);
+    // Not while the phone's fact is known, and not beside a flag.
+    await show({ repairReview: undefined, captureFacts: { ...facts, userCompletedScanPass: true, completedScanPasses: 1 }, rootScan: true });
+    expect(lines()).toEqual(['Capture facts · pass completed: yes · shots: 84 · passes begun: 1']);
   });
 });

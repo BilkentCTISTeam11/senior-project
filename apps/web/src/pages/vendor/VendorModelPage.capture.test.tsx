@@ -7,6 +7,9 @@ import { I18nextProvider } from 'react-i18next';
 import type * as ReactRouter from 'react-router';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import en from '../../i18n/locales/en.json';
+import tr from '../../i18n/locales/tr.json';
+import { UNREAD_VENDOR_SENTENCES_RELEASED } from '../../lib/unreadSentences';
 import { testI18n } from '../../test-i18n';
 import { VendorModelPage } from './VendorModelPage';
 
@@ -237,11 +240,15 @@ describe('OC-00 rule 28 (b): checking a size rejection again against the correct
     expect(host.querySelector('[data-testid^="size-recheck-"]')).toBeNull();
     expect(host.textContent).not.toContain('Check against the new size');
   });
-  it('a refusal reads as its own sentence under that version', async () => {
-    mocks.recheck = { mutate: vi.fn(), isPending: false, isError: true, error: { code: 'ASSET_RECHECK_BUSY', statusCode: 409 }, variables: { assetId: 'a1' } };
-    await render([rejected({ sizeRecheck: true })]);
-    expect(host.querySelector('[data-testid="size-recheck-a1"] [role="alert"]')!.textContent).toBe('A newer version of this product is being processed or is in review. Try again once that version is done.');
-  });
+  it.each(['ASSET_RECHECK_BUSY', 'ASSET_RECHECK_FILE_GONE', 'ASSET_RECHECK_NOT_ALLOWED', 'QUEUE_UNAVAILABLE'])(
+    'OC-00 rule 29: a refusal (%s) reads as the neutral sentence under that version until the owner has read its own', async (code) => {
+      expect(UNREAD_VENDOR_SENTENCES_RELEASED).toBe(false);
+      mocks.recheck = { mutate: vi.fn(), isPending: false, isError: true, error: { code, statusCode: code === 'QUEUE_UNAVAILABLE' ? 503 : 409 }, variables: { assetId: 'a1' } };
+      await render([rejected({ sizeRecheck: true })]);
+      expect(host.querySelector('[data-testid="size-recheck-a1"] [role="alert"]')!.textContent).toBe(en.common.error);
+      // The held sentences are written and kept, in both languages.
+      for (const locale of [en, tr]) expect((locale.vendorModel.recheck.errors as Record<string, string>)[code]).toBeTruthy();
+    });
 });
 
 it('OC-07 07e: SIDE_NOT_SHOT, released (owner-approved 2026-11-15), shows its sentence; no other field of the flag shows', async () => {

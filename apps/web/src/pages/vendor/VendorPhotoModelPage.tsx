@@ -5,6 +5,7 @@ import { Link, useParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { isApiError } from '../../api/client';
 import { useMe } from '../../auth/auth.api';
+import { UNREAD_VENDOR_SENTENCES_RELEASED } from '../../lib/unreadSentences';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { consentTextUnreleased, PHOTO_CONSENT_MIN_VERSION, photoConsentAgain, photoConsentState, photoConsentText, useGrantPhotoConsent } from '../../vendor/photoConsent';
@@ -231,7 +232,8 @@ export function VendorPhotoModelPage() {
           busy={grant.isPending}
           error={
             notRenewed
-              ? text('consent.notRenewed')
+              // OC-00 rule 29: `consent.notRenewed` waits for the owner's reading (`unreadSentences.ts`).
+              ? UNREAD_VENDOR_SENTENCES_RELEASED ? text('consent.notRenewed') : t('common.error')
               : grant.isError && !consentTextUnreleased(grant.error)
                 ? photoModelErrorText(text, i18n.language, grant.error)
                 : null

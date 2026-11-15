@@ -123,7 +123,8 @@ it('no manifest, or no repairReview at all: "No renders for this version", never
   for (const asset of [response(1, null), response(1, []), response(1, null, { repairReview: null })]) {
     await render(asset);
     // OC-07 07e: a root vendor scan also states what the phone said it shot (here nothing: unknown).
-    expect(section().textContent).toBe('Capture facts · pass completed: unknownNo renders for this version.');
+    // Review m5: with the phone's fact unknown and nothing flagged, the admin is told that no flag is no all-clear.
+    expect(section().textContent).toBe('Capture facts · pass completed: unknownNo flag here does not mean that every side was shot.No renders for this version.');
     expect(images()).toHaveLength(0);
   }
 });

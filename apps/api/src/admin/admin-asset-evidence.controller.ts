@@ -70,7 +70,9 @@ export class AdminEvidenceViewResponse {
  *    method, so `RolesGuard` refuses a read-only role; the frame GET applies the same rule itself (`adminMayWrite`), and so does
  *    the POST, so neither depends on the other check alone.
  *  - Owner decision: each admin's first look at a set is written to the audit log. `POST …/view` writes it (once per admin and
- *    set); the frame GET answers 403 EVIDENCE_VIEW_REQUIRED without that admin's own record, so the audit cannot be skipped.
+ *    set on the root scan it is kept beside: after a size re-check moves the set to a new version, the next look writes a new
+ *    record naming that version, review m2); the frame GET answers 403 EVIDENCE_VIEW_REQUIRED without that admin's own record
+ *    for the set's current root, so the audit cannot be skipped.
  *  - The set must be live at read time and belong to the asset in the path (a repaired version resolves to its root scan):
  *    expired, withdrawn, approved, product deleted, or another asset's set → 404 for the POST and every frame.
  */
@@ -94,7 +96,7 @@ export class AdminAssetEvidenceController {
   async sets(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() admin: AuthUser): Promise<AdminAssetEvidenceResponse> {
     await this.asset(id);
     const sets = await this.evidence.forAsset(id);
-    const views = await this.views(admin.id, sets.map((set) => set.id));
+    const views = await this.views(admin.id, sets);
     const required = this.judgements.requiredConsentVersion;
     return {
       storage: this.evidence.enabled ? 'ON' : 'OFF',
@@ -137,8 +139,10 @@ export class AdminAssetEvidenceController {
       // Read again under the lock: a set that died since the check above (approved, withdrawn, expired) is 404 and no look
       // at it is recorded. The frames returned below are the ones of this read.
       const current = await this.liveSet(id, evidenceId);
-      const earlier = await tx.adminAuditLog.findFirst({ where: viewWhere(admin.id, [set.id]), orderBy: { createdAt: 'asc' }, select: { createdAt: true } });
-      if (earlier) return { set: current, firstView: false, viewedAt: earlier.createdAt };
+      // Review m2: a look is the admin's at this set ON the root scan it is kept beside now. After a size re-check moved the
+      // set to a new version, the record of the old version does not count: a new record names the version looked at.
+      const earlier = (await this.views(admin.id, [current], tx)).get(current.id);
+      if (earlier) return { set: current, firstView: false, viewedAt: earlier };
       // The record names the set, the version looked at, its root scan and the product; never a key, a link or a frame.
       const row = await this.audit.record({
         actorId: admin.id, action: EVIDENCE_VIEW_ACTION, targetType: EVIDENCE_VIEW_TARGET, targetId: current.id, targetLabel: `${asset.product.name} · v${asset.version}`,
@@ -178,7 +182,7 @@ export class AdminAssetEvidenceController {
     this.assertMayView(admin);
     await this.asset(id);
     const set = await this.liveSet(id, evidenceId);
-    if (!(await this.views(admin.id, [set.id])).has(set.id)) {
+    if (!(await this.views(admin.id, [set])).has(set.id)) {
       throw new ForbiddenException({ code: 'EVIDENCE_VIEW_REQUIRED', message: 'Open the photo set first; the first look is recorded.' });
     }
     // One object, checked against its hash, with the set looked at before and after the read (`readFrame`).
@@ -209,12 +213,20 @@ export class AdminAssetEvidenceController {
     return set;
   }
 
-  /** The calling admin's first look at each of `evidenceIds` (the audit log is the record; index `(targetType, targetId, createdAt)`). */
-  private async views(actorId: string, evidenceIds: readonly string[]): Promise<Map<string, Date>> {
+  /**
+   * The calling admin's first look at each set on the root scan it is kept beside now (the audit log is the record; index
+   * `(targetType, targetId, createdAt)`; the record's `metadata.rootAssetId` names that root, review m2).
+   */
+  private async views(actorId: string, sets: readonly Pick<EvidenceSet, 'id' | 'assetId'>[], db: Pick<PrismaService, 'adminAuditLog'> = this.prisma): Promise<Map<string, Date>> {
     const views = new Map<string, Date>();
-    if (evidenceIds.length === 0) return views;
-    const rows = await this.prisma.adminAuditLog.findMany({ where: viewWhere(actorId, evidenceIds), orderBy: { createdAt: 'asc' }, select: { targetId: true, createdAt: true } });
-    for (const row of rows) if (!views.has(row.targetId)) views.set(row.targetId, row.createdAt);
+    if (sets.length === 0) return views;
+    const rootOf = new Map(sets.map((set) => [set.id, set.assetId]));
+    const rows = await db.adminAuditLog.findMany({ where: viewWhere(actorId, [...rootOf.keys()]), orderBy: { createdAt: 'asc' }, select: { targetId: true, createdAt: true, metadata: true } });
+    for (const row of rows) {
+      const metadata = row.metadata !== null && typeof row.metadata === 'object' && !Array.isArray(row.metadata) ? row.metadata as { rootAssetId?: unknown } : {};
+      if (metadata.rootAssetId !== rootOf.get(row.targetId)) continue;
+      if (!views.has(row.targetId)) views.set(row.targetId, row.createdAt);
+    }
     return views;
   }
 }

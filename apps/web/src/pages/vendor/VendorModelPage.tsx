@@ -9,6 +9,7 @@ import { cn } from '../../lib/cn';
 import { isEmbedded, postToHost } from '../../embed/host';
 import { useVendorAccess } from '../../vendor/access';
 import { toErrorText } from '../../lib/errorText';
+import { heldBackRecheckError } from '../../lib/unreadSentences';
 import { assetReasonText } from '../../lib/assetReason';
 import { AssetRecessControls } from '../../components/catalog/AssetRecessControls';
 import { useSetAssetRecess } from '../../vendor/model.api';
@@ -395,7 +396,10 @@ export function VendorModelPage() {
                         {t('vendorModel.recheck.button')}
                       </Button>
                       {recheck.isError && recheck.variables?.assetId === asset.id && (
-                        <p role="alert" className="text-xs text-danger-600">{toErrorText(t, recheck.error, 'vendorModel.recheck')}</p>
+                        <p role="alert" className="text-xs text-danger-600">
+                          {/* OC-00 rule 29: the re-check's own refusal sentences wait for the owner's reading (`unreadSentences.ts`). */}
+                          {heldBackRecheckError(recheck.error) ? t('common.error') : toErrorText(t, recheck.error, 'vendorModel.recheck')}
+                        </p>
                       )}
                     </div>
                   )}

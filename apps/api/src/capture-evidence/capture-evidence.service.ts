@@ -11,7 +11,7 @@ import {
 import { createHash, randomUUID } from 'node:crypto';
 import { lockObjectProduct } from '../assets/object-promotion';
 import { AuditService } from '../audit/audit.service';
-import { ConsentType, type Prisma } from '../generated/prisma/client';
+import { ConsentType, Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { EVIDENCE_MAX_FRAMES, EvidenceStorage } from '../storage/evidence-storage.service';
 import { AppConfigService } from '../config/app-config.service';
@@ -26,8 +26,24 @@ import { frameHttpError } from './frame-errors';
 
 /** Unexpired scan-frame sets one product may hold at once. OC-10a: the product's photo set (PRODUCT_PHOTOS) is not one of them. */
 export const EVIDENCE_PRODUCT_LIMIT = 20;
-/** Statuses of a root scan that may still receive evidence (not VALIDATED: an approved model needs none). */
+/**
+ * Statuses of a root scan that may still receive evidence (not VALIDATED: an approved model needs none). REJECTED and FAILED
+ * stay: a scan turned down for its size can be re-checked (OC-00 rule 28 b), and its photos go with it. An upload addressed to
+ * a root that has a newer root of the same scan is stored on that newer root instead (`newestScanRoot`, review M1), so these
+ * statuses are those of the version the photos land on, never of a version a re-check has left behind.
+ */
 export const EVIDENCE_ASSET_STATUSES = ['PENDING', 'CONVERTING', 'VALIDATING', 'ADMIN_REVIEW', 'REJECTED', 'FAILED'] as const;
+
+/**
+ * Every root of the product made from the same stored raw file as root `id`, `id` itself included: the versions of one scan
+ * (an upload and its size re-checks, OC-00 rule 28 b, which share the raw key; repair children are not roots). A root without a
+ * raw key is its own only version. Shared by the upload's "earlier set goes" and the approval, so neither can leave a set of
+ * the same scan alive on another version (review M1).
+ */
+export const scanRootsOf = (id: string) => Prisma.sql`
+  SELECT s.id FROM assets_3d h JOIN assets_3d s ON s.product_id = h.product_id AND s.repair_source_asset_id IS NULL
+    AND (s.id = h.id OR s.raw_object_key = h.raw_object_key)
+  WHERE h.id = ${id}`;
 /**
  * While an upload writes its objects the row carries this lease, so the sweep cannot purge it half-written (an object written
  * after the purge would have no row). The upload clears it when it ends; after a crash it lapses and the sweep takes the row.
@@ -144,7 +160,7 @@ export class CaptureEvidenceService {
    *  2. the objects;
    *  3. `frames` filled and the lease released. A failure in 2 or 3 expires the row: the sweep removes what was written.
    */
-  async upload(input: EvidenceUpload): Promise<{ id: string; frames: number; expiresAt: string }> {
+  async upload(input: EvidenceUpload): Promise<{ id: string; assetId: string; frames: number; expiresAt: string }> {
     if (input.frames.length < 1 || input.frames.length > EVIDENCE_MAX_FRAMES) {
       throw new BadRequestException({ code: 'FRAMES_COUNT', message: `Attach 1–${EVIDENCE_MAX_FRAMES} photos in the "frames" field.` });
     }
@@ -183,12 +199,12 @@ export class CaptureEvidenceService {
     }
     // Expired while the objects were written (an approval, a withdrawal): the sweep removes them; nothing is kept.
     if (!stored.live) throw new ConflictException({ code: 'EVIDENCE_EXPIRED', message: 'The scan was approved or the photos withdrawn while they were uploaded; they are not kept.' });
-    return { id: row.id, frames: processed.length, expiresAt: stored.expires_at.toISOString() };
+    return { id: row.id, assetId: row.assetId, frames: processed.length, expiresAt: stored.expires_at.toISOString() };
   }
 
   /**
-   * Unlocked: the product is the vendor's and live, the asset an eligible root scan, the uploader's consent current. Refuses before
-   * any frame is decoded.
+   * Unlocked: the product is the vendor's and live, the asset a root scan, the version the photos would land on (the scan's
+   * newest root, `newestScanRoot`) eligible, the uploader's consent current. Refuses before any frame is decoded.
    */
   private async preCheck(input: EvidenceUpload): Promise<void> {
     const [product] = await this.prisma.$queryRaw<{ vendor_id: string; deleted_at: Date | null; kind: string }[]>`
@@ -196,7 +212,8 @@ export class CaptureEvidenceService {
     if (!product || product.kind !== 'OBJECT' || product.vendor_id !== input.vendorId || product.deleted_at !== null) throw notFound();
     const [asset] = await this.prisma.$queryRaw<AssetRow[]>`
       SELECT id, status, tier, repair_source_asset_id FROM assets_3d WHERE id = ${input.assetId} AND product_id = ${input.productId}`;
-    await assertEligibleAsset(this.prisma, asset);
+    const root = assertScanRoot(asset);
+    await assertEligibleAsset(this.prisma, (await newestScanRoot(this.prisma, root.id)) ?? root);
     await this.objectCaptureConsentVersion(this.prisma, input.userId);
   }
 
@@ -216,16 +233,26 @@ export class CaptureEvidenceService {
     const [asset] = await tx.$queryRaw<AssetRow[]>`
       SELECT id, status, tier, repair_source_asset_id FROM assets_3d
       WHERE id = ${input.assetId} AND product_id = ${input.productId} FOR UPDATE`;
-    const eligible = await assertEligibleAsset(tx, asset);
+    const root = assertScanRoot(asset);
+    // Review M1: the phone posts a scan's photos to the asset its receipt names, also after a size re-check made a newer
+    // version of that scan (a late outbox, the close-ups). They belong to the version in review: the scan's newest root. Read
+    // under the product lock, which the re-check holds while it makes a version and moves the photos, so the two are
+    // serialised; that root is locked as well before it is checked.
+    const newer = await newestScanRoot(tx, root.id);
+    const [holder] = newer ? await tx.$queryRaw<AssetRow[]>`
+      SELECT id, status, tier, repair_source_asset_id FROM assets_3d
+      WHERE id = ${newer.id} AND product_id = ${input.productId} FOR UPDATE` : [root];
+    const eligible = await assertEligibleAsset(tx, holder);
     // The consent lock that grant and withdrawal take: a withdrawal either commits before this read (the upload is refused) or
     // waits for this transaction and then expires the new set. Taken before the first capture_evidence statement, so this
     // transaction never holds an evidence row while it waits (no deadlock with the withdrawal, which locks those rows).
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${consentLockKey(input.userId)}, 0))`;
     const consentVersion = await this.objectCaptureConsentVersion(tx, input.userId);
-    // One live set per asset: the earlier one goes.
+    // One live set per scan: the earlier one goes, on whichever version of the scan it is (a FAILED re-check keeps the set it
+    // was given while this upload lands on an older version, review M1).
     await tx.$executeRaw`
       UPDATE capture_evidence SET expires_at = LEAST(expires_at, date_trunc('milliseconds', now()))
-      WHERE asset_id = ${eligible.id} AND purged_at IS NULL AND expires_at > now()`;
+      WHERE asset_id IN (${scanRootsOf(eligible.id)}) AND purged_at IS NULL AND expires_at > now()`;
     const [counted] = await tx.$queryRaw<{ live: number }[]>`
       SELECT count(*)::int AS live FROM capture_evidence
       WHERE product_id = ${input.productId} AND purpose = 'SCAN_FRAMES' AND purged_at IS NULL AND expires_at > now()`;
@@ -238,7 +265,7 @@ export class CaptureEvidenceService {
       INSERT INTO capture_evidence (id, vendor_id, product_id, asset_id, uploaded_by_id, frame_count, frames, consent_version, created_at, expires_at, purge_lease_until)
       VALUES (${id}, ${input.vendorId}, ${input.productId}, ${eligible.id}, ${input.userId}, ${frameCount}, '[]'::jsonb, ${consentVersion}, now(), now() + interval '30 days', now() + interval '600 seconds')
       RETURNING id, expires_at`;
-    return { id: row!.id, expiresAt: row!.expires_at };
+    return { id: row!.id, assetId: eligible.id, expiresAt: row!.expires_at };
   }
 
   /** Best effort: if even this fails the row keeps its 30 days and its lease lapses, so the sweep still takes it in time. */
@@ -270,9 +297,10 @@ export class CaptureEvidenceService {
     photoSetId: string | null = null,
   ): Promise<number> {
     const root = asset.repairSourceAssetId ?? asset.id;
+    // Review M1: every version of the scan (its size re-checks share the raw file), so no set of it outlives the approval.
     const scans = await tx.$executeRaw`
       UPDATE capture_evidence SET expires_at = LEAST(expires_at, date_trunc('milliseconds', now()))
-      WHERE asset_id = ${root} AND purged_at IS NULL AND expires_at > now()`;
+      WHERE asset_id IN (${scanRootsOf(root)}) AND purged_at IS NULL AND expires_at > now()`;
     if (!isPhotoModelAssetTier(asset.tier) || !asset.productId) return scans;
     if (photoSetId === null) {
       // Review of part 10 (M1 b): without the set it was built from, nothing of the product's photo sets is expired. The
@@ -333,6 +361,16 @@ export class CaptureEvidenceService {
         AND ${LIVE_EVIDENCE}
       ORDER BY e.created_at DESC, e.id`;
     return rows.map(toSet);
+  }
+
+  /**
+   * The live sets of the scan a client addresses by the asset it uploaded (the phone's receipt): those of the scan's newest
+   * root (`newestScanRoot`), where the upload stores them and a size re-check moves them (review M1). For the leave check,
+   * which the phone sends with that same asset id. A repair child or another tier is read as `forAsset` reads it.
+   */
+  async forScan(assetId: string): Promise<EvidenceSet[]> {
+    const newer = await newestScanRoot(this.prisma, assetId);
+    return this.forAsset(newer?.id ?? assetId);
   }
 
   /**
@@ -434,12 +472,34 @@ interface AssetRow {
   repair_source_asset_id: string | null;
 }
 
-/** The asset rules of §4, shared by the unlocked pre-check and the locked re-check. */
-async function assertEligibleAsset(db: Pick<Prisma.TransactionClient, '$queryRaw'>, asset: AssetRow | undefined): Promise<AssetRow> {
+/** The addressed asset must be a root vendor scan (§4): checked before its newest root is looked up (a repair child shares the raw key). */
+function assertScanRoot(asset: AssetRow | undefined): AssetRow {
   if (!asset) throw notFound();
   if (asset.repair_source_asset_id !== null || asset.tier !== 'TIER3_VENDOR_SCAN') {
     throw new BadRequestException({ code: 'EVIDENCE_ASSET_INVALID', field: 'assetId', message: 'Photos belong to an uploaded scan, not to a repaired or generated version.' });
   }
+  return asset;
+}
+
+/**
+ * Review M1: the newest root of the same scan as root `assetId` (same product, same stored raw file, a later version), when
+ * there is one: the version a size re-check made, which holds the scan's photos. A FAILED one (its job was refused by the
+ * queue) is passed over, as the re-check's own SUPERSEDED rule passes it over (`assets/size-recheck.ts`), so the photos stay
+ * on the version that can still be checked again. Null when `assetId` is the newest, has no raw key, or is not a root.
+ */
+async function newestScanRoot(db: Pick<Prisma.TransactionClient, '$queryRaw'>, assetId: string): Promise<AssetRow | null> {
+  const [newer] = await db.$queryRaw<AssetRow[]>`
+    SELECT n.id, n.status, n.tier, n.repair_source_asset_id FROM assets_3d o
+    JOIN assets_3d n ON n.product_id = o.product_id AND n.raw_object_key = o.raw_object_key
+    WHERE o.id = ${assetId} AND o.repair_source_asset_id IS NULL AND n.repair_source_asset_id IS NULL
+      AND n.status <> 'FAILED' AND n.version > o.version
+    ORDER BY n.version DESC LIMIT 1`;
+  return newer ?? null;
+}
+
+/** The asset rules of §4 for the version the photos land on, shared by the unlocked pre-check and the locked re-check. */
+async function assertEligibleAsset(db: Pick<Prisma.TransactionClient, '$queryRaw'>, holder: AssetRow | undefined): Promise<AssetRow> {
+  const asset = assertScanRoot(holder);
   const [approvedChild] = await db.$queryRaw<{ id: string }[]>`
     SELECT id FROM assets_3d WHERE repair_source_asset_id = ${asset.id} AND status = 'VALIDATED' LIMIT 1`;
   if (!(EVIDENCE_ASSET_STATUSES as readonly string[]).includes(asset.status) || approvedChild) {

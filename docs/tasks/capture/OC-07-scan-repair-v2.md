@@ -609,7 +609,7 @@ New admin sentences for the owner:
 | Key | tr | en |
 | --- | --- | --- |
 | `admin.models.closedSide.basis.PHONE_NO_SCAN_PASS` | Telefon tamamlanmış bir tarama turu bildirmedi. | The phone reported no completed scan pass. |
-| `admin.models.closedSide.basis.FILE_SIGNALS` | Dosya kapalı, kaba ve düz bir taraf gösteriyor. | The file shows a closed, coarse, plain side. |
+| `admin.models.closedSide.basis.FILE_SIGNALS` *(superseded 2026-11-16: it left out the corner; see the fixes below)* | Dosya kapalı, kaba ve düz bir taraf gösteriyor. | The file shows a closed, coarse, plain side. |
 | `admin.models.closedSide.side` | Görüntülerdeki adı: {{side}}. | In the renders it is called {{side}}. |
 | `admin.models.captureFacts.known` | Çekim bilgisi · tur tamamlandı: {{completed}} · çekim: {{shots}} · başlanan tur: {{passes}} | Capture facts · pass completed: {{completed}} · shots: {{shots}} · passes begun: {{passes}} |
 | `admin.models.captureFacts.unknown` | Çekim bilgisi · tur tamamlandı: bilinmiyor | Capture facts · pass completed: unknown |
@@ -679,11 +679,77 @@ New web sentences (vendor, "siz") and the audit label:
 | `vendorModel.recheck.button` | Yeni ölçüyle kontrol et | Check against the new size |
 | `vendorModel.recheck.errors.ASSET_RECHECK_BUSY` | Bu ürünün daha yeni bir sürümü işleniyor veya incelemede. O sürüm bittikten sonra yeniden deneyin. | A newer version of this product is being processed or is in review. Try again once that version is done. |
 | `vendorModel.recheck.errors.ASSET_RECHECK_FILE_GONE` | Bu sürümün dosyası artık yok. Modeli yeniden yükleyin. | The file of this version is gone. Upload the model again. |
-| `admin.audit.actions.asset_size_recheck` | 3D model yeni ölçüyle yeniden kontrole gönderildi | 3D model sent to be checked again against the new size |
-| API `RECHECK_ENQUEUE_REFUSAL.reason` (stored as the new version's reason) | Kuyruğa eklenemedi; yeniden kontrolü biraz sonra tekrar başlatın. | (message) The 3D queue is unavailable; start the re-check again later. |
+| `admin.audit.actions.asset_size_recheck` *(superseded 2026-11-16: written before the check is queued; see below)* | 3D model yeni ölçüyle yeniden kontrole gönderildi | 3D model sent to be checked again against the new size |
+| API `RECHECK_ENQUEUE_REFUSAL.reason` (stored as the new version's reason) *(held back 2026-11-16 until read; see below)* | Kuyruğa eklenemedi; yeniden kontrolü biraz sonra tekrar başlatın. | (message) The 3D queue is unavailable; start the re-check again later. |
 
 **Not handled.** If the phone's outbox sends frames for the old root after a re-check, they form a new set on the old
-root (a rejected root still takes evidence).
+root (a rejected root still takes evidence). *Superseded by the fixes below (2026-11-16).*
+
+### As built: fixes after the independent review of 2026-11-16 (not committed)
+
+**M1, the scan's photos follow the version in review.** "The versions of a scan" are the roots of the product that share
+its raw key (`capture-evidence.service.ts` `scanRootsOf`; a repair child is not a root).
+- **Upload.** An upload addressed to a root that has a newer root of the same scan (not `FAILED`) is stored beside the
+  newest one (`newestScanRoot`), in the unlocked pre-check and under the product lock alike; that root is locked and its
+  status decides (an approved one is 409 `EVIDENCE_ASSET_APPROVED`). The phone cannot know the new id, so the server
+  redirects; the 201 answer gains `assetId`, the version that holds the set (additive; the phone reads only status and
+  code). "The earlier set goes" now expires the live sets on every version of the scan, so a set left on a `FAILED`
+  re-check cannot live beside a later one.
+- **Move.** The re-check's move also requires `product_id`; of the sets it brought, only the newest stays live
+  (`evidenceSetsExpired` in the audit row).
+- **Approval.** `expireForApprovedAsset` expires the live sets of every version of the approved root's scan.
+- **Rejection.** No rejection hook touches scan photos (an admin's or the worker's rejection writes none; a rejected
+  scan keeps its set for a re-check). Unchanged.
+- **Readers.** The judge, the admin evidence routes and `forAsset` read the set on the version they are given; since
+  the set is always on the newest version, they find it on the version in review. The leave check, which the phone sends
+  with the first asset id, reads through `forScan` (the newest version); its cap of 3 stays on the id the phone sends.
+
+**M2, side names.** `closed-side.ts` names a side after the review render whose camera looks at it (`VIEW_DIRECTIONS`,
+moved to `repair/contracts.ts`, the one table `render.py` follows): the face whose outward normal is glTF -Z is
+`front`. Before, +Z was `front`, the inverse of the renders; left and right agreed. The eval's own probe renders
+(OC-07-eval.md "Case 2026-11-15", "glTF +Z = front") are not the review renders: by the stored names the chair's
+unseen back (at -Z) is now `front`, the side the "front" render shows. Records written before carry the old names; none
+are deployed; the local test database (`oc_test_1115`) may hold some and was not read or changed.
+
+**M3, a RUNNING mark that is never ended.** The worker writes `sizeCheckAt` and `sizeCheckUntil` with the mark:
+`sizeCheckUntil` = mark + the Blender line's wait (660 s) + `SCAN_CHECKPOINT_TIMEOUT_MS` + 300 s. One API rule,
+`size-recheck.ts` `sizeCheckRunning`, read by `sizeRecheckBlock` and `repairFollowState`: RUNNING counts only until
+`sizeCheckUntil`; a mark without it (a worker before this fix) counts from the row's `updated_at` with today's defaults.
+
+**M4, a repair child's decision.** `sizeRecheckBlock` refuses `CHILD_DECIDED` (409 `ASSET_RECHECK_NOT_ALLOWED`) when a
+child of the root is `VALIDATED` or has `reviewedAt`, and `BUSY` while a child is on its way or in review, whatever its
+version number.
+
+**Minor.** The re-check reads the caller's team standing again under the product lock (403 `VENDOR_MEMBERSHIP_ENDED`,
+`VENDOR_NOT_APPROVED`). A refused enqueue writes `asset.size_recheck_failed` after `asset.size_recheck`. The admin's
+audited first look is per set and the root it is kept beside (`metadata.rootAssetId`): after a move the next look writes
+a new record naming the new version. The closed-side texture limit is read from the image header before decoding.
+
+**Sentences held back (OC-00 rule 29).** Until the owner has read them, the vendor sees `common.error` for the re-check's
+refusals and for `vendorPhotoModel.consent.notRenewed` (web `lib/unreadSentences.ts`, one constant), and a version
+failed by a refused re-check enqueue carries the upload's refusal sentence (`RECHECK_REFUSAL_SENTENCE_READ` in
+`vendor-assets.controller.ts`).
+
+No migration: the new fields live in `repair_metadata` (jsonb) and existing columns.
+
+New or changed sentences of these fixes (none read by the owner yet; vendor ones are held back as said above):
+
+| Key | Who sees it | tr | en |
+| --- | --- | --- | --- |
+| `admin.audit.actions.asset_size_recheck` (changed) | admin | Satıcı 3D modelin yeni ölçüyle yeniden kontrolünü istedi; yeni bir sürüm oluşturuldu | Vendor asked for a 3D model to be checked again against the new size; a new version was made |
+| `admin.audit.actions.asset_size_recheck_failed` (new) | admin | Yeni ölçüyle kontrol başlatılamadı: 3D kuyruğu kullanılamıyordu | Check against the new size could not start: the 3D queue was unavailable |
+| `admin.audit.actions.asset_reject_auto` (changed) | admin | Fotoğraf modeli sistem tarafından reddedildi: fotoğrafları artık saklanmıyor ya da yükleyenin veya kabul edenin izni onları artık kapsamıyor | Photo model rejected by the system: its photos are no longer kept, or the uploader's or accepter's consent no longer covers them |
+| `admin.audit.actions.capture_evidence_expire` (changed) | admin | Bir yönetici, silme talebi üzerine çekim fotoğraflarının saklanmasını sonlandırdı | An admin ended the keeping of shoot photos at a deletion request |
+| `admin.models.closedSide.basis.FILE_SIGNALS` (changed) | admin | Dosya kapalı; bir taraf karşısındakinden çok daha kaba ve düz, bir köşesi yerden kalkık, karşı taraf ise yere basıyor. | The file is closed; one side is much coarser and plainer than its opposite and has a corner off the floor, while the opposite side stands on it. |
+| `admin.models.captureFacts.noFlagNote` (new) | admin | Burada bayrak olmaması her tarafın çekildiği anlamına gelmez. | No flag here does not mean that every side was shot. |
+| `vendorModel.recheck.errors.ASSET_RECHECK_NOT_ALLOWED` (new, held back) | vendor | Bu sürüm listelenen ölçüye göre yeniden kontrol edilemez. | This version cannot be checked again against the listed size. |
+| `vendorModel.recheck.errors.QUEUE_UNAVAILABLE` (new, held back) | vendor | Kontrol şu anda başlatılamadı. Biraz sonra yeniden deneyin. | The check could not be started right now. Try again in a little while. |
+
+Held back as well (written before, not read): `vendorModel.recheck.errors.ASSET_RECHECK_BUSY`, `.ASSET_RECHECK_FILE_GONE`,
+`vendorPhotoModel.consent.notRenewed` and the API's `RECHECK_ENQUEUE_REFUSAL_OWN.reason`. In their place a vendor sees
+`common.error` (Bir şeyler ters gitti. / Something went wrong.) on the page, and the products page's tooltip of a
+version failed by a refused re-check shows the upload's stored refusal, `Kuyruğa eklenemedi; dosyayı yeniden yükleyin.`
+(an older sentence; no reading of it by the owner is recorded).
 
 ## Out of scope
 

@@ -290,6 +290,25 @@ describe('OC-09 A2 admin evidence routes', () => {
       expect(audits).toHaveLength(1);
     });
 
+    it('review m2: after a size re-check moved the set to a new version, the old record does not count; the next look writes one naming that version', async () => {
+      const RECHECKED = '0192f3a4-5b6c-7d8e-9f01-0000000000a5';
+      assets[RECHECKED] = { id: RECHECKED, version: 5, productId: 'product-1', root: RECHECKED, product: { kind: 'OBJECT', name: 'Gardırop' } };
+      try {
+        await view('moderator').expect(200);
+        live = [set(SET, RECHECKED), set(FOREIGN_SET, OTHER)];
+        expect((await frame('moderator', 0, RECHECKED).expect(403)).body).toMatchObject({ code: 'EVIDENCE_VIEW_REQUIRED' });
+        expect((await meta('moderator', RECHECKED).expect(200)).body).toMatchObject({ sets: [{ id: SET, viewedByMe: false, viewedAt: null }] });
+        expect((await view('moderator', RECHECKED).expect(200)).body).toMatchObject({ firstView: true });
+        expect(audits.map((row) => [row.targetId, row.targetLabel, (row.metadata as { rootAssetId: string }).rootAssetId]))
+          .toEqual([[SET, 'Gardırop · v3', ROOT], [SET, 'Gardırop · v5', RECHECKED]]);
+        await frame('moderator', 0, RECHECKED).expect(200);
+        expect((await view('moderator', RECHECKED).expect(200)).body).toMatchObject({ firstView: false });
+        expect(audits).toHaveLength(2);
+      } finally {
+        delete assets[RECHECKED];
+      }
+    });
+
     it('a set that dies between the first check and the lock (approved, withdrawn) is 404 and is not recorded: it is read again under the lock', async () => {
       forAsset.mockImplementationOnce(async () => [set(SET, ROOT)]);
       live = [];

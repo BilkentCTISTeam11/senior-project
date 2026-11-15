@@ -8,7 +8,7 @@
 import { type AssetJob, type AssetJobResult, type GenerateParametricJob, type ProcessAssetJob, type RepairAlgorithmVersion, type RepairAssetJob } from '@keyif/jobs';
 import type pino from 'pino';
 import { config } from './config.js';
-import { blenderLineIdle, ConversionError, fbxToGlb, fullGlbObjectKey, glbToUsdz, gltfJsonToGlb, objToGlb, mobileGlbObjectKey, usdzObjectKey, usdzToGlb } from './convert.js';
+import { BLENDER_LINE_WAIT_MS, blenderLineIdle, ConversionError, fbxToGlb, fullGlbObjectKey, glbToUsdz, gltfJsonToGlb, objToGlb, mobileGlbObjectKey, usdzObjectKey, usdzToGlb } from './convert.js';
 import { assertObjectAssetTarget, pool, promoteAsset, updateAsset, getScanTarget, saveRepairMetadata, createRepairChild, createPartialScanChild, getRepairTarget, claimRepair, heartbeatRepair, finishRepair, markRepairEnqueued, markRepairUnavailable } from './db.js';
 import { buildMobileDerivative, buildParametricBox, computeHeightMap, inspectGlb, normalizeGlb, readGlb, validateGlb, writeGlb, type ValidationIssue } from './glb.js';
 import { getObject, putObject, putReviewObject } from './storage.js';
@@ -141,8 +141,10 @@ async function processAsset(job: ProcessAssetJob, log: pino.Logger): Promise<Ass
       const reason = issueReason(issues);
       const sizeCheck = sizeCheckPlan(sourceTarget, issues, report.size);
       // The size check's mark is stored before the rejection, so that no reader sees this rejection without knowing that
-      // a check whose answer may be a repair child still follows (the phone waits only while it says RUNNING).
-      if (sizeCheck === 'analyse') await saveRepairMetadata(job.assetId, { sizeCheck: 'RUNNING' });
+      // a check whose answer may be a repair child still follows (the phone waits only while it says RUNNING). The mark
+      // carries the time by which the check has ended in any case (review M3): a mark left behind by a crash or by a failed
+      // end write counts as ended after it, in the API's one rule (`apps/api/src/assets/size-recheck.ts` sizeCheckRunning).
+      if (sizeCheck === 'analyse') await saveRepairMetadata(job.assetId, sizeCheckMark(Date.now()));
       await updateAsset(job.assetId, {
         status: 'REJECTED',
         rejectionReason: reason,
@@ -371,13 +373,21 @@ function sizeCheckPlan(target: Awaited<ReturnType<typeof getScanTarget>>, issues
   return 'analyse';
 }
 
+/** What the size check may still take after its mark: the wait in the Blender line, its analysis, then the put and the child's transaction. */
+export const SIZE_CHECK_MARGIN_MS = 300_000;
+export const sizeCheckLongestMs = () => BLENDER_LINE_WAIT_MS + config.SCAN_CHECKPOINT_TIMEOUT_MS + SIZE_CHECK_MARGIN_MS;
+/** The RUNNING mark: when it was set, and the time after which the check has ended whatever happened to this process. */
+function sizeCheckMark(now: number): { sizeCheck: 'RUNNING'; sizeCheckAt: string; sizeCheckUntil: string } {
+  return { sizeCheck: 'RUNNING', sizeCheckAt: new Date(now).toISOString(), sizeCheckUntil: new Date(now + sizeCheckLongestMs()).toISOString() };
+}
+
 /**
  * The size check ended without a child: the root's mark says so, and the phone shows the rejection. Never throws; if
- * this write fails the mark stays RUNNING and the phone stops at its own poll limit.
+ * this write fails the mark stays RUNNING until its `sizeCheckUntil`, after which every reader counts the check as ended.
  */
 async function endSizeCheck(assetId: string, log: pino.Logger): Promise<void> {
   try { await saveRepairMetadata(assetId, { sizeCheck: 'NO_REPAIR' }); }
-  catch (err) { log.warn({ assetId, err }, 'size check end not stored; the phone waits until its poll limit'); }
+  catch (err) { log.warn({ assetId, err }, 'size check end not stored; the mark counts as ended at its sizeCheckUntil'); }
 }
 
 /**

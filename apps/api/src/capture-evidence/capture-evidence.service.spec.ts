@@ -24,7 +24,12 @@ type Ev = {
   purge_lease_until: number | null; purged_at: number | null; purpose?: string;
 };
 type Product = { id: string; kind: string; vendor_id: string; deleted_at: Date | null; name: string };
-type Asset = { id: string; product_id: string; status: string; tier: string; repair_source_asset_id: string | null };
+/** `raw_object_key` and `version`: the scan's versions (review M1); a fixture without them is its scan's only version. */
+type Asset = { id: string; product_id: string; status: string; tier: string; repair_source_asset_id: string | null; raw_object_key?: string | null; version?: number };
+/** `scanRootsOf`'s text, as the service must state it (review M1: the SQL's own conditions are pinned, not re-implemented). */
+const SCAN_ROOTS_SQL = 'SELECT s.id FROM assets_3d h JOIN assets_3d s ON s.product_id = h.product_id AND s.repair_source_asset_id IS NULL AND (s.id = h.id OR s.raw_object_key = h.raw_object_key) WHERE h.id = ?';
+const NEWEST_ROOT_SQL = 'SELECT n.id, n.status, n.tier, n.repair_source_asset_id FROM assets_3d o JOIN assets_3d n ON n.product_id = o.product_id AND n.raw_object_key = o.raw_object_key '
+  + "WHERE o.id = ? AND o.repair_source_asset_id IS NULL AND n.repair_source_asset_id IS NULL AND n.status <> 'FAILED' AND n.version > o.version ORDER BY n.version DESC LIMIT 1";
 const DAY = 86_400_000;
 /** The version the shipped policy lets a vendor grant (OC-08 part 4); the fixtures' users hold an active row of it. */
 const OC_VERSION = DEFAULT_CONSENT_POLICY.latest.OBJECT_CAPTURE;
@@ -65,7 +70,20 @@ function fakeDb() {
   };
   const out = (e: Ev) => ({ ...e, created_at: new Date(e.created_at), expires_at: new Date(e.expires_at) });
   const expire = (e: Ev) => { e.expires_at = Math.min(e.expires_at, clock); };
-  const sqlOf = (strings: TemplateStringsArray) => strings.join('?').replace(/\s+/g, ' ').trim();
+  const sqlOf = (strings: TemplateStringsArray | readonly string[]) => strings.join('?').replace(/\s+/g, ' ').trim();
+  /** The versions of the scan of root `id` (the fixtures' reading of SCAN_ROOTS_SQL). */
+  const scanRoots = (id: string) => {
+    const h = assets.find(a => a.id === id);
+    if (!h) return [];
+    return assets.filter(s => s.product_id === h.product_id && s.repair_source_asset_id === null
+      && (s.id === h.id || (h.raw_object_key != null && s.raw_object_key === h.raw_object_key))).map(s => s.id);
+  };
+  /** A nested `scanRootsOf(id)`: its text is pinned, its id read. */
+  const rootsArg = (value: unknown) => {
+    const nested = value as { strings: readonly string[]; values: unknown[] };
+    expect(sqlOf(nested.strings)).toBe(SCAN_ROOTS_SQL);
+    return scanRoots(nested.values[0] as string);
+  };
 
   async function queryRaw(strings: TemplateStringsArray, ...v: unknown[]): Promise<unknown[]> {
     const sql = sqlOf(strings); sqlLog.push(sql);
@@ -84,6 +102,14 @@ function fakeDb() {
       return [{ expires_at: new Date(row.expires_at), live: row.expires_at > clock }];
     }
     if (sql.startsWith('SELECT id FROM assets_3d WHERE repair_source_asset_id')) return assets.filter(a => a.repair_source_asset_id === v[0] && a.status === 'VALIDATED');
+    if (sql.startsWith('SELECT n.id')) {
+      expect(sql).toBe(NEWEST_ROOT_SQL);
+      events.push('newest-root');
+      const o = assets.find(a => a.id === v[0]);
+      if (!o || o.repair_source_asset_id !== null || o.raw_object_key == null) return [];
+      return assets.filter(n => n.product_id === o.product_id && n.raw_object_key === o.raw_object_key && n.repair_source_asset_id === null
+        && n.status !== 'FAILED' && (n.version ?? 1) > (o.version ?? 1)).sort((a, b) => (b.version ?? 1) - (a.version ?? 1)).slice(0, 1);
+    }
     if (sql.includes('AS live')) {
       // OC-10a: the 20-set limit is the scan sets' own.
       expect(sql).toContain("AND purpose = 'SCAN_FRAMES'");
@@ -115,9 +141,12 @@ function fakeDb() {
   async function executeRaw(strings: TemplateStringsArray, ...v: unknown[]): Promise<number> {
     const sql = sqlOf(strings); sqlLog.push(sql);
     if (sql.startsWith('SELECT pg_advisory_xact_lock(hashtextextended(?, 0))')) { events.push('lock:consent'); consentLocks.push(v[0]); return 1; }
-    if (sql.includes('WHERE asset_id = ?')) {
+    if (sql.includes('WHERE asset_id IN (?)')) {
+      // Review M1: every version of the scan; the statement's own filters are pinned.
+      expect(sql).toBe("UPDATE capture_evidence SET expires_at = LEAST(expires_at, date_trunc('milliseconds', now())) WHERE asset_id IN (?) AND purged_at IS NULL AND expires_at > now()");
       events.push('db:expire-asset');
-      const rows = evidence.filter(e => e.asset_id === v[0] && e.purged_at === null && e.expires_at > clock); rows.forEach(expire); return rows.length;
+      const roots = rootsArg(v[0]);
+      const rows = evidence.filter(e => e.asset_id !== null && roots.includes(e.asset_id) && e.purged_at === null && e.expires_at > clock); rows.forEach(expire); return rows.length;
     }
     if (sql.includes('WHERE uploaded_by_id = ?')) {
       const rows = evidence.filter(e => e.uploaded_by_id === v[0] && e.purged_at === null && e.expires_at > clock); rows.forEach(expire); return rows.length;
@@ -227,7 +256,9 @@ describe('OC-05 upload: order of writes', () => {
     const result = await f.upload();
     // The consent is read (never written) unlocked before any decode, then again under the consent lock, after the asset lock
     // and before the first capture_evidence statement.
-    expect(f.db.events).toEqual(['precheck:product', 'precheck:asset', 'consent:read', 'lock:product', 'lock:asset', 'lock:consent', 'consent:read', 'db:expire-asset', 'db:insert', 'db:fill']);
+    // Review M1: the scan's newest version is looked up after the asset is read (unlocked) and after its lock.
+    expect(f.db.events).toEqual(['precheck:product', 'precheck:asset', 'newest-root', 'consent:read', 'lock:product', 'lock:asset', 'newest-root', 'lock:consent', 'consent:read', 'db:expire-asset', 'db:insert', 'db:fill']);
+    expect(result.assetId).toBe(f.asset.id);
     expect(f.db.consentLocks).toEqual(['consent:user-a']);
     expect(f.storage.putEvidence.mock.invocationCallOrder[0]).toBeGreaterThan(f.db.prisma.$transaction.mock.invocationCallOrder[0]!);
     expect(f.writes.map(w => [w.evidenceId, w.frame])).toEqual([[result.id, 0], [result.id, 1]]);
@@ -237,8 +268,8 @@ describe('OC-05 upload: order of writes', () => {
       { width: 320, height: 240, bytes: f.writes[0]!.bytes, sha256: expect.stringMatching(/^[a-f0-9]{64}$/) },
       { width: 200, height: 100, bytes: f.writes[1]!.bytes, sha256: expect.stringMatching(/^[a-f0-9]{64}$/) },
     ]);
-    expect(result).toEqual({ id: row.id, frames: 2, expiresAt: new Date(row.expires_at).toISOString() });
-    expect(Object.keys(result).sort()).toEqual(['expiresAt', 'frames', 'id']);
+    expect(result).toEqual({ id: row.id, assetId: f.asset.id, frames: 2, expiresAt: new Date(row.expires_at).toISOString() });
+    expect(Object.keys(result).sort()).toEqual(['assetId', 'expiresAt', 'frames', 'id']);
     // The insert takes both timestamps from the database clock in one statement.
     expect(f.db.sqlLog.find(sql => sql.startsWith('INSERT'))).toMatch(/now\(\), now\(\) \+ interval '30 days'/);
   });
@@ -502,6 +533,66 @@ describe('OC-05 upload: the asset re-check under the locks', () => {
     await expect(f.service.readFrames(first.id)).rejects.toMatchObject({ status: 404 });
   });
 
+  describe('review M1: photos of a scan a size re-check made a newer version of', () => {
+    /** v1 rejected for its size, v2 its re-check from the same raw file (status `v2`), optionally v3 (status `v3`). */
+    function rechecked(v2: string, v3?: string) {
+      const f = setup();
+      Object.assign(f.asset, { status: 'REJECTED', raw_object_key: 'raw/scan-1', version: 1 });
+      const second = f.db.asset(f.product.id, { status: v2, raw_object_key: 'raw/scan-1', version: 2 });
+      const third = v3 ? f.db.asset(f.product.id, { status: v3, raw_object_key: 'raw/scan-1', version: 3 }) : null;
+      // Another upload of the product (another raw file) and a repair child sharing the key are not versions of the scan.
+      f.db.asset(f.product.id, { status: 'ADMIN_REVIEW', raw_object_key: 'raw/other', version: 4 });
+      f.db.asset(f.product.id, { status: 'ADMIN_REVIEW', raw_object_key: 'raw/scan-1', version: 5, repair_source_asset_id: f.asset.id });
+      return { ...f, second, third };
+    }
+
+    it('an upload addressed to v1 is stored beside v2, which the response names; v1 holds nothing', async () => {
+      const f = rechecked('ADMIN_REVIEW');
+      const result = await f.upload();
+      expect(result.assetId).toBe(f.second.id);
+      expect(f.db.evidence.map(e => e.asset_id)).toEqual([f.second.id]);
+      expect(await f.service.forAsset(f.asset.id)).toEqual([]);
+      expect((await f.service.forAsset(f.second.id)).map(s => s.id)).toEqual([result.id]);
+      expect((await f.service.forScan(f.asset.id)).map(s => s.id)).toEqual([result.id]);
+    });
+
+    it('an approved v2 refuses it (409 EVIDENCE_ASSET_APPROVED) before any frame is decoded, though v1 is REJECTED', async () => {
+      const f = rechecked('VALIDATED');
+      expect(await rejection(f.upload({ frames: [Buffer.from('not a jpeg')] }))).toMatchObject({ status: 409, response: { code: 'EVIDENCE_ASSET_APPROVED' } });
+      expect(f.db.evidence).toEqual([]);
+    });
+
+    it('a FAILED v3 (refused enqueue) is passed over: the photos go to v2', async () => {
+      const f = rechecked('REJECTED', 'FAILED');
+      expect((await f.upload()).assetId).toBe(f.second.id);
+    });
+
+    it('one live set per scan: an upload that lands on v1 expires the set a refused re-check left on a FAILED v2', async () => {
+      const f = rechecked('FAILED');
+      const onFailed = await f.service.upload({ vendorId: 'vendor-a', productId: f.product.id, assetId: f.second.id, userId: 'user-a', frames: [jpeg] });
+      expect(onFailed.assetId).toBe(f.second.id);
+      const later = await f.upload();
+      expect(later.assetId).toBe(f.asset.id);
+      const live = f.db.evidence.filter(e => e.expires_at > Date.parse('2026-11-13T10:00:00Z'));
+      expect(live.map(e => e.id)).toEqual([later.id]);
+    });
+
+    it('approving v2 expires every set of the scan, on any of its versions, and none of another scan', async () => {
+      const f = rechecked('ADMIN_REVIEW', 'FAILED');
+      const onV3 = await f.service.upload({ vendorId: 'vendor-a', productId: f.product.id, assetId: f.third!.id, userId: 'user-a', frames: [jpeg] });
+      const other = f.db.assets.find(a => a.raw_object_key === 'raw/other')!;
+      const otherSet = await f.service.upload({ vendorId: 'vendor-a', productId: f.product.id, assetId: other.id, userId: 'user-a', frames: [jpeg] });
+      const onV2 = await f.upload();
+      // The FAILED v3 kept its own; the later one went to v2 (one live set per scan expired v3's).
+      expect([onV3.assetId, onV2.assetId]).toEqual([f.third!.id, f.second.id]);
+      // Put v3's set back to live to show that the approval reaches it as well.
+      f.db.evidence.find(e => e.id === onV3.id)!.expires_at = Date.parse('2026-12-13T10:00:00Z');
+      const expired = await f.service.expireForApprovedAsset(f.db.prisma as never, { id: f.second.id, repairSourceAssetId: null });
+      expect(expired).toBe(2);
+      expect((await f.service.forAsset(other.id)).map(s => s.id)).toEqual([otherSet.id]);
+    });
+  });
+
   it(`refuses the ${EVIDENCE_PRODUCT_LIMIT + 1}st unexpired set of a product (409 EVIDENCE_LIMIT)`, async () => {
     const f = setup();
     for (let i = 0; i < EVIDENCE_PRODUCT_LIMIT; i++) await f.upload({ assetId: f.db.asset(f.product.id).id, frames: [jpeg] });
@@ -529,7 +620,7 @@ describe('OC-05 review fixes: cheap checks first, locked re-checks, honest answe
     f.asset.status = 'VALIDATED';
     const error = await rejection(f.upload({ frames: [Buffer.from('not a jpeg')] }));
     expect(error).toMatchObject({ status: 409, response: { code: 'EVIDENCE_ASSET_APPROVED' } });
-    expect(f.db.events).toEqual(['precheck:product', 'precheck:asset']);
+    expect(f.db.events).toEqual(['precheck:product', 'precheck:asset', 'newest-root']);
   });
 
   it('the locked re-check still refuses an asset approved between the pre-check and the lock', async () => {
@@ -744,6 +835,7 @@ describe('OC-05 no key or link leaves the service, and image bytes only through 
     const results: Record<string, unknown> = {
       upload: set,
       forAsset: await f.service.forAsset(f.asset.id),
+      forScan: await f.service.forScan(f.asset.id),
       assertObjectCaptureConsent: await f.service.assertObjectCaptureConsent(f.user.id),
       readFrames: await f.service.readFrames(set.id),
       readFrame: await f.service.readFrame(set.id, 0),

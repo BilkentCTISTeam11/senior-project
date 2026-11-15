@@ -33,7 +33,7 @@ vi.mock('./convert.js', () => ({
   ConversionError: class extends Error { code: string; constructor(message: string, code = 'CONVERSION_FAILED') { super(message); this.code = code; } }, glbToUsdz: mocks.glbToUsdz,
   fullGlbObjectKey: (id: string) => `full/${id}`, mobileGlbObjectKey: (id: string) => `mobile/${id}`, usdzObjectKey: (id: string) => `usdz/${id}`,
   fbxToGlb: vi.fn(), gltfJsonToGlb: vi.fn(), objToGlb: vi.fn(), usdzToGlb: vi.fn(),
-  blenderLineIdle: () => mocks.blenderLineIdle(),
+  blenderLineIdle: () => mocks.blenderLineIdle(), BLENDER_LINE_WAIT_MS: 660_000,
 }));
 import { handleJob, setRepairEnqueuer } from './pipeline.js';
 
@@ -184,7 +184,7 @@ describe('size check for partial scans (D1)', () => {
     mocks.validateGlb.mockReturnValue([scaleIssue]);
   });
   /** The size check's marks on the root: before the rejection, and its end without a child. */
-  const running = ['source', { sizeCheck: 'RUNNING' }];
+  const running = ['source', { sizeCheck: 'RUNNING', sizeCheckAt: expect.any(String), sizeCheckUntil: expect.any(String) }];
   const noRepair = ['source', { sizeCheck: 'NO_REPAIR' }];
   /** The row ends as today's rejection and nothing of D1 is written; `marks`: the size check's marks, none if not analysed. */
   function expectTodaysRejectionOnly(result: Awaited<ReturnType<typeof handleJob>>, marks: unknown[][] = []) {
@@ -245,6 +245,16 @@ describe('size check for partial scans (D1)', () => {
     const result = await handleJob(sourceJob, log as never);
     expect(mocks.analyseScanV2).toHaveBeenCalledWith(input, tall, expect.any(AbortSignal));
     expect(result).toMatchObject({ status: 'REJECTED', repairedAssetId: 'child' });
+  });
+
+  it('the RUNNING mark says when the check has ended at the latest: the Blender line wait, the analysis timeout and a margin (review M3)', async () => {
+    const before = Date.now();
+    await handleJob(sourceJob, log as never);
+    const [, mark] = mocks.saveRepairMetadata.mock.calls[0] as [string, { sizeCheck: string; sizeCheckAt: string; sizeCheckUntil: string }];
+    const at = Date.parse(mark.sizeCheckAt), until = Date.parse(mark.sizeCheckUntil);
+    expect(at).toBeGreaterThanOrEqual(before);
+    expect(at).toBeLessThanOrEqual(Date.now());
+    expect(until - at).toBe(660_000 + mocks.config.SCAN_CHECKPOINT_TIMEOUT_MS + 300_000);
   });
 
   it('a failed enqueue keeps the committed child for the sweeper', async () => {

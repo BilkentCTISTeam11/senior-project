@@ -38,6 +38,11 @@ class UploadEvidenceDto {
 
 export class EvidenceUploadResponse {
   @ApiProperty({ format: 'uuid' }) id!: string;
+  @ApiProperty({
+    format: 'uuid',
+    description: 'The version the photos are kept beside: the `assetId` sent, or the newest version of that same scan when a size re-check has made one since (its photos go there)',
+  })
+  assetId!: string;
   @ApiProperty({ type: 'integer', description: 'Number of photos kept' }) frames!: number;
   @ApiProperty({ format: 'date-time', description: 'When the photos are deleted at the latest' }) expiresAt!: string;
 }
@@ -74,7 +79,9 @@ export class VendorCaptureEvidenceController {
   })
   @ApiOperation({
     summary:
-      'Keep 1–12 photos (baseline JPEG, each ≤ 2 MB and ≤ 25 megapixels) beside a scan. Needs the caller\'s current OBJECT_CAPTURE consent ' +
+      'Keep 1–12 photos (baseline JPEG, each ≤ 2 MB and ≤ 25 megapixels) beside a scan. Sent to a scan that a size re-check has made a newer ' +
+      'version of, they are kept beside that newest version (the response\'s `assetId`), and its rules apply (an approved one is 409 EVIDENCE_ASSET_APPROVED). ' +
+      'Needs the caller\'s current OBJECT_CAPTURE consent ' +
       '(POST vendor/consents/object-capture/grant); the set records its version. 400 FRAMES_COUNT, IMAGE_FORMAT, IMAGE_INVALID, ' +
       'EVIDENCE_ASSET_INVALID, OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED, MULTIPART_LIMIT; 413 PAYLOAD_TOO_LARGE; 409 EVIDENCE_ASSET_APPROVED, ' +
       'EVIDENCE_LIMIT (20 sets per product); 503 EVIDENCE_STORAGE_UNAVAILABLE',

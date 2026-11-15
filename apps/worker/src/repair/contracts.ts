@@ -8,6 +8,12 @@ const score = finite.min(0).max(1);
 const point = z.tuple([finite, finite, finite]);
 export const VIEWS = ['front', 'back', 'left', 'right', 'top', 'bottom'] as const;
 export type View = typeof VIEWS[number];
+/**
+ * Where each review render's camera sits, as a glTF direction from the model's centre (`render.py` places them in Blender
+ * axes, `gltfToBlender` of these). The render called "front" looks at the face whose outward normal is glTF -Z. Here and not
+ * in `render.ts`, so that `repair/closed-side.ts` names its sides from the same table without importing the Blender module.
+ */
+export const VIEW_DIRECTIONS: Record<View,readonly number[]> = {front:[0,0,-1],back:[0,0,1],left:[-1,0,0],right:[1,0,0],top:[0,1,0],bottom:[0,-1,0]};
 export const operationSchema = z.enum(['cap_base', 'fill_holes', 'mirror_x', 'mirror_z']);
 export type Operation = z.infer<typeof operationSchema>;
 export const repairStrategySchema = z.object({ strategy: z.enum(['cap_base', 'fill_holes', 'mirror_x', 'mirror_z', 'combo', 'none']) }).strict();

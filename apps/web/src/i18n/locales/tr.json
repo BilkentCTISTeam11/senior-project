@@ -1079,7 +1079,8 @@
         "asset_approve": "3D model onaylandı",
         "asset_reject": "3D model reddedildi",
         "asset_recess_update": "Gömme derinliği güncellendi",
-        "asset_size_recheck": "3D model yeni ölçüyle yeniden kontrole gönderildi",
+        "asset_size_recheck": "Satıcı 3D modelin yeni ölçüyle yeniden kontrolünü istedi; yeni bir sürüm oluşturuldu",
+        "asset_size_recheck_failed": "Yeni ölçüyle kontrol başlatılamadı: 3D kuyruğu kullanılamıyordu",
         "model_request_in_progress": "Model talebi başladı",
         "model_request_rejected": "Model talebi reddedildi",
         "model_request_deliver": "Model yüklendi",
@@ -1136,8 +1137,8 @@
         "evidence_view": "Çekim fotoğrafları görüntülendi",
         "asset_retry_failed": "3D işi kuyruğa eklenemedi",
         "asset_judge_request": "Yapay zekâ notu istendi",
-        "asset_reject_auto": "Sistem reddetti: fotoğraflar ya da izin geri çekildi",
-        "capture_evidence_expire": "Çekim fotoğraflarının saklama süresi bitirildi",
+        "asset_reject_auto": "Fotoğraf modeli sistem tarafından reddedildi: fotoğrafları artık saklanmıyor ya da yükleyenin veya kabul edenin izni onları artık kapsamıyor",
+        "capture_evidence_expire": "Bir yönetici, silme talebi üzerine çekim fotoğraflarının saklanmasını sonlandırdı",
         "photo_model_caps_reset": "Fotoğraf modeli sınırları sıfırlandı",
         "review_remove": "Yorum kaldırıldı",
         "vendor_bind_owner": "Vendor sahibi e-postaya bağlandı",
@@ -1687,13 +1688,14 @@
       "closedSide": {
         "basis": {
           "PHONE_NO_SCAN_PASS": "Telefon tamamlanmış bir tarama turu bildirmedi.",
-          "FILE_SIGNALS": "Dosya kapalı, kaba ve düz bir taraf gösteriyor."
+          "FILE_SIGNALS": "Dosya kapalı; bir taraf karşısındakinden çok daha kaba ve düz, bir köşesi yerden kalkık, karşı taraf ise yere basıyor."
         },
         "side": "Görüntülerdeki adı: {{side}}."
       },
       "captureFacts": {
         "known": "Çekim bilgisi · tur tamamlandı: {{completed}} · çekim: {{shots}} · başlanan tur: {{passes}}",
         "unknown": "Çekim bilgisi · tur tamamlandı: bilinmiyor",
+        "noFlagNote": "Burada bayrak olmaması her tarafın çekildiği anlamına gelmez.",
         "yes": "evet",
         "no": "hayır"
       },
@@ -6476,7 +6478,9 @@
       "button": "Yeni ölçüyle kontrol et",
       "errors": {
         "ASSET_RECHECK_BUSY": "Bu ürünün daha yeni bir sürümü işleniyor veya incelemede. O sürüm bittikten sonra yeniden deneyin.",
-        "ASSET_RECHECK_FILE_GONE": "Bu sürümün dosyası artık yok. Modeli yeniden yükleyin."
+        "ASSET_RECHECK_FILE_GONE": "Bu sürümün dosyası artık yok. Modeli yeniden yükleyin.",
+        "ASSET_RECHECK_NOT_ALLOWED": "Bu sürüm listelenen ölçüye göre yeniden kontrol edilemez.",
+        "QUEUE_UNAVAILABLE": "Kontrol şu anda başlatılamadı. Biraz sonra yeniden deneyin."
       }
     },
     "scanWithPhone": "Telefonla 3B tara",

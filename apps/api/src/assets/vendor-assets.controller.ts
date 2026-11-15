@@ -4,6 +4,7 @@ import {
   Body,
   ConflictException,
   Controller,
+  ForbiddenException,
   Get,
   HttpCode,
   NotFoundException,
@@ -39,14 +40,17 @@ import { TenantService } from '../tenancy/tenant.service';
 
 import { CAPTURE_FACTS_MAX_CHARS, parseCaptureFacts } from './capture-facts';
 import { closedSideReview } from './closed-side-review';
-import { createAssetVersion, enqueueAssetJob, type EnqueueRefusalText, MAX_RAW_UPLOAD, processAssetJob, putRawModel, rawModelFormat } from './asset-intake';
-import { IN_PROGRESS_STATUSES, listingOf, sizeOnlyRejection, sizeRecheckBlock, type SizeRecheckBlock } from './size-recheck';
+import { createAssetVersion, enqueueAssetJob, type EnqueueRefusalText, MAX_RAW_UPLOAD, processAssetJob, putRawModel, rawModelFormat, UPLOAD_ENQUEUE_REFUSAL } from './asset-intake';
+import { IN_PROGRESS_STATUSES, listingOf, sameScanRoot, sizeCheckRunning, sizeOnlyRejection, sizeRecheckBlock, type SizeRecheckBlock } from './size-recheck';
 import { detectFormat } from './detect-format';
 import { assertDrapePreserved, assertNotDrapeProduct, assertRecessPromotable, editAssetRecess, lockObjectProduct, PromotionTargetError, RecessMetadataError, setCurrent } from './object-promotion';
 import { AssetRecessDto, AssetRecessResponse } from './recess-metadata.dto';
 
 const jsonObject = (value: unknown): Record<string, unknown> | undefined =>
   value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
+
+/** What `sizeRecheckBlock` reads of the product's other versions (review M4: `reviewedAt` of a repair child). */
+const RECHECK_VERSION_FIELDS = { id: true, version: true, status: true, rawObjectKey: true, repairSourceAssetId: true, reviewedAt: true } as const;
 
 /** Only authenticated owner/admin handlers call this; internal keys and lease tokens never leave it. */
 export async function repairReviewMetadata(
@@ -92,26 +96,37 @@ export async function assetReviewResponse<T extends { id: string; repairMetadata
  */
 export type RepairFollowState = 'CHILD' | 'CHECKING' | 'NONE';
 export function repairFollowState(
-  asset: { status: string; repairSourceAssetId?: string | null; repairMetadata?: unknown; reviewedAt?: Date | null },
+  asset: { status: string; repairSourceAssetId?: string | null; repairMetadata?: unknown; reviewedAt?: Date | null; updatedAt?: Date | null },
   hasChild: boolean,
+  now: Date = new Date(),
 ): RepairFollowState | null {
   if (asset.repairSourceAssetId) return null;
   if (hasChild) return 'CHILD';
   if (asset.status !== AssetStatus.REJECTED) return null;
-  // An admin's rejection is final, whatever a check was doing.
-  return !asset.reviewedAt && jsonObject(asset.repairMetadata)?.sizeCheck === 'RUNNING' ? 'CHECKING' : 'NONE';
+  // An admin's rejection is final, whatever a check was doing. A mark past its own time is ended (review M3, `sizeCheckRunning`).
+  return !asset.reviewedAt && sizeCheckRunning(asset, now) ? 'CHECKING' : 'NONE';
 }
 
-/** The new version's own failure text and the route's answer when the queue refuses a re-check (the old version can start it again). */
-export const RECHECK_ENQUEUE_REFUSAL: EnqueueRefusalText = {
+/**
+ * OC-00 rule 29: the owner has not read the re-check's own refusal sentence yet (the `reason` below). Until he has, the version
+ * a refused enqueue fails carries the upload's refusal sentence (`UPLOAD_ENQUEUE_REFUSAL`, which vendors already see for a
+ * refused upload, and which is true here: uploading the file again starts it too). Set to true once he has read it.
+ */
+export const RECHECK_REFUSAL_SENTENCE_READ = false;
+export const RECHECK_ENQUEUE_REFUSAL_OWN: EnqueueRefusalText = {
   reason: 'Kuyruğa eklenemedi; yeniden kontrolü biraz sonra tekrar başlatın.',
   message: 'The 3D queue is unavailable; start the re-check again later.',
 };
+/** The new version's own failure text and the route's answer when the queue refuses a re-check (the old version can start it again). */
+export const RECHECK_ENQUEUE_REFUSAL: EnqueueRefusalText = RECHECK_REFUSAL_SENTENCE_READ
+  ? RECHECK_ENQUEUE_REFUSAL_OWN
+  : { reason: UPLOAD_ENQUEUE_REFUSAL.reason, message: RECHECK_ENQUEUE_REFUSAL_OWN.message };
 
 /** The route's 409 for each reason `sizeRecheckBlock` gives. */
 function recheckRefusal(block: SizeRecheckBlock): ConflictException {
   if (block === 'BUSY') return new ConflictException({ code: 'ASSET_RECHECK_BUSY', message: 'A newer version of this product is being processed or waits for review.' });
   if (block === 'FILE_GONE') return new ConflictException({ code: 'ASSET_RECHECK_FILE_GONE', message: 'The stored file of this version is gone; upload the model again.' });
+  // NOT_A_SIZE_REJECTION, CHECK_RUNNING, SIZE_UNCHANGED, SUPERSEDED, CHILD_DECIDED (review M4).
   return new ConflictException({ code: 'ASSET_RECHECK_NOT_ALLOWED', message: 'This version cannot be checked again against the listed size.', details: { reason: block } });
 }
 
@@ -267,7 +282,7 @@ export class VendorAssetsController {
     const reviews = await this.judgements?.vendorReviews([asset]);
     // The product's other versions are read only when this one could be re-checked at all.
     const sizeRecheck = sizeRecheckBlock(asset, product, []) === null
-      && sizeRecheckBlock(asset, product, await this.prisma.asset3D.findMany({ where: { productId: product.id }, select: { id: true, version: true, status: true, rawObjectKey: true, repairSourceAssetId: true } })) === null;
+      && sizeRecheckBlock(asset, product, await this.prisma.asset3D.findMany({ where: { productId: product.id }, select: RECHECK_VERSION_FIELDS })) === null;
     return {
       ...await assetReviewResponse(asset, this.storage), repairedAssetId: child?.id ?? null, repairedAssetStatus: child?.status ?? null,
       repair: repairFollowState(asset, !!child),
@@ -311,18 +326,22 @@ export class VendorAssetsController {
    * check for partial scans, the checkpoint and review. Allowed only while `sizeRecheckBlock` says so, under the product lock.
    *
    * - The phone's capture facts are carried over: the scan is the same.
-   * - The live scan-frame set of the scan (OC-05) moves to the new version, in the same transaction, from every root of the
-   *   product that holds this raw file. A set belongs to the root it is kept beside, and its photos are those of this very scan:
-   *   the judge finds them on the new version, approving the new version expires them (`expireForApprovedAsset` keys on the
-   *   root), and every use still checks the uploader's own consent (`objectCaptureConsentVersion`). Nothing about the consent
-   *   is read or written here; a withdrawal expires the set by its uploader, wherever it is attached.
+   * - The live scan-frame sets of the scan (OC-05) move to the new version, in the same transaction, from every root of the
+   *   product that holds this raw file; of those, only the newest stays live (one live set per scan, as the upload keeps it;
+   *   two can exist when a refused enqueue left one on a FAILED version). A set belongs to the root it is kept beside, and its
+   *   photos are those of this very scan: the judge finds them on the new version, a later upload to an older version of the
+   *   scan is stored beside the new one (`CaptureEvidenceService` newestScanRoot), approving the new version expires every set
+   *   of the scan (`expireForApprovedAsset`), and every use still checks the uploader's own consent (`objectCaptureConsentVersion`).
+   *   Nothing about the consent is read or written here; a withdrawal expires the set by its uploader, wherever it is attached.
+   * - The caller's team standing is read again under the product lock (review m1), as the evidence upload does.
    * - A repeat while the version it made is still on its way or in review answers that version (`created: false`; 202 as well, since
    *   Nest's reply applies the route's own code).
+   * - A refused enqueue fails the new version and writes `asset.size_recheck_failed` after `asset.size_recheck` (review m3).
    */
   @Post(':assetId/size-recheck')
   @Throttle({ default: { limit: 20, ttl: 60_000 } })
   @HttpCode(202)
-  @ApiOperation({ summary: 'Re-check a scan turned down for its size alone against the current listed size, from the stored file (OC-00 rule 28 b). 202 with the new version (created: true) or with the version a repeat finds still on its way (created: false). 409 ASSET_RECHECK_NOT_ALLOWED (details.reason NOT_A_SIZE_REJECTION, CHECK_RUNNING, SIZE_UNCHANGED, SUPERSEDED), ASSET_RECHECK_BUSY, ASSET_RECHECK_FILE_GONE; 503 QUEUE_UNAVAILABLE' })
+  @ApiOperation({ summary: 'Re-check a scan turned down for its size alone against the current listed size, from the stored file (OC-00 rule 28 b). 202 with the new version (created: true) or with the version a repeat finds still on its way (created: false). 409 ASSET_RECHECK_NOT_ALLOWED (details.reason NOT_A_SIZE_REJECTION, CHECK_RUNNING, SIZE_UNCHANGED, SUPERSEDED, CHILD_DECIDED), ASSET_RECHECK_BUSY, ASSET_RECHECK_FILE_GONE; 403 VENDOR_MEMBERSHIP_ENDED, VENDOR_NOT_APPROVED; 503 QUEUE_UNAVAILABLE' })
   async sizeRecheck(
     @VendorId() vendorId: string,
     @Param('productId', ParseUUIDPipe) productId: string,
@@ -338,13 +357,21 @@ export class VendorAssetsController {
     if (source.rawObjectKey && !(await this.storage.exists(source.rawObjectKey))) throw recheckRefusal('FILE_GONE');
     const outcome = await this.prisma.$transaction(async (tx) => {
       if (!await lockObjectProduct(tx, product.id)) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Not found.' });
+      // Review m1: the guard read the caller's team before the transaction; a removal or a suspension since then is honoured
+      // here, under the product lock, as the evidence upload honours it.
+      const [standing] = await tx.$queryRaw<{ status: string; member: boolean }[]>`
+        SELECT v.status::text AS status,
+               EXISTS (SELECT 1 FROM vendor_members m WHERE m.vendor_id = v.id AND m.user_id = ${user.id}) AS member
+        FROM vendor_profiles v WHERE v.id = ${vendorId}`;
+      if (!standing?.member) throw new ForbiddenException({ code: 'VENDOR_MEMBERSHIP_ENDED', message: 'You are no longer a member of this vendor team.' });
+      if (standing.status !== 'APPROVED') throw new ForbiddenException({ code: 'VENDOR_NOT_APPROVED', status: standing.status, message: 'Your vendor application has not been approved yet.' });
       const [locked] = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM assets_3d WHERE id = ${assetId} AND product_id = ${product.id} FOR UPDATE`;
       if (!locked) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Not found.' });
       const asset = await tx.asset3D.findUniqueOrThrow({ where: { id: locked.id } });
       // The size as it is now, read under the product's lock (a size edit waits for it, or has committed).
       const size = await tx.product.findUniqueOrThrow({ where: { id: product.id }, select: { width: true, depth: true, height: true } });
-      const versions = await tx.asset3D.findMany({ where: { productId: product.id }, select: { id: true, version: true, status: true, rawObjectKey: true, repairSourceAssetId: true } });
-      const sameScan = (other: (typeof versions)[number]) => other.id !== asset.id && other.repairSourceAssetId === null && asset.rawObjectKey !== null && other.rawObjectKey === asset.rawObjectKey;
+      const versions = await tx.asset3D.findMany({ where: { productId: product.id }, select: RECHECK_VERSION_FIELDS });
+      const sameScan = (other: (typeof versions)[number]) => sameScanRoot(asset, other);
       // A double click, or a second member: the version the first request made is still on its way or in review.
       const repeat = versions.filter((other) => sameScan(other) && other.version > asset.version && IN_PROGRESS_STATUSES.includes(other.status))
         .sort((a, b) => b.version - a.version)[0];
@@ -363,22 +390,44 @@ export class VendorAssetsController {
       const roots = [asset.id, ...versions.filter(sameScan).map((other) => other.id)];
       const moved = await tx.$executeRaw`
         UPDATE capture_evidence SET asset_id = ${created.id}
-        WHERE asset_id IN (${Prisma.join(roots)}) AND purpose = 'SCAN_FRAMES' AND purged_at IS NULL AND expires_at > now()`;
+        WHERE asset_id IN (${Prisma.join(roots)}) AND product_id = ${product.id} AND purpose = 'SCAN_FRAMES' AND purged_at IS NULL AND expires_at > now()`;
+      // Review M1: one live set per scan. When the move brought more than one (a set left on a FAILED version beside the one
+      // uploaded later to the older version), only the newest stays live; the others expire (the sweep deletes them).
+      const expired = await tx.$executeRaw`
+        UPDATE capture_evidence SET expires_at = LEAST(expires_at, date_trunc('milliseconds', now()))
+        WHERE asset_id = ${created.id} AND purpose = 'SCAN_FRAMES' AND purged_at IS NULL AND expires_at > now()
+          AND id <> (SELECT n.id FROM capture_evidence n
+                     WHERE n.asset_id = ${created.id} AND n.purpose = 'SCAN_FRAMES' AND n.purged_at IS NULL AND n.expires_at > now()
+                     ORDER BY n.created_at DESC, n.id DESC LIMIT 1)`;
       await this.audit.record({
         actorId: user.id,
         action: 'asset.size_recheck',
         targetType: 'asset',
         targetId: created.id,
         targetLabel: `${product.name} · v${created.version}`,
-        metadata: { productId: product.id, fromAssetId: asset.id, fromVersion: asset.version, version: created.version, listing: sizeOnlyRejection(asset.rejectionReason)?.listing ?? null, size: listingOf(size), evidenceSetsMoved: moved, by: 'vendor' },
+        metadata: { productId: product.id, fromAssetId: asset.id, fromVersion: asset.version, version: created.version, listing: sizeOnlyRejection(asset.rejectionReason)?.listing ?? null, size: listingOf(size), evidenceSetsMoved: moved, evidenceSetsExpired: expired, by: 'vendor' },
       }, tx);
-      return { asset: created, created: true, size, moved };
+      return { asset: created, created: true, size, moved, from: { id: asset.id, version: asset.version } };
     });
     if (outcome.created) {
-      await this.enqueue(outcome.asset.id, processAssetJob(
-        { id: outcome.asset.id, productId: product.id, rawObjectKey: outcome.asset.rawObjectKey!, sourceFormat: outcome.asset.sourceFormat as Exclude<AssetSourceFormat, 'GENERATED'> },
-        outcome.size,
-      ), RECHECK_ENQUEUE_REFUSAL);
+      try {
+        await this.enqueue(outcome.asset.id, processAssetJob(
+          { id: outcome.asset.id, productId: product.id, rawObjectKey: outcome.asset.rawObjectKey!, sourceFormat: outcome.asset.sourceFormat as Exclude<AssetSourceFormat, 'GENERATED'> },
+          outcome.size,
+        ), RECHECK_ENQUEUE_REFUSAL);
+      } catch (error) {
+        // Review m3: the audit log said "sent to be checked"; it also says that the check never started. Best effort: the
+        // version's own FAILED status and reason are already written, and the caller gets the queue's 503 either way.
+        await this.audit.record({
+          actorId: user.id,
+          action: 'asset.size_recheck_failed',
+          targetType: 'asset',
+          targetId: outcome.asset.id,
+          targetLabel: `${product.name} · v${outcome.asset.version}`,
+          metadata: { productId: product.id, fromAssetId: outcome.from?.id ?? null, version: outcome.asset.version, reason: 'QUEUE_UNAVAILABLE', by: 'vendor' },
+        }).catch(() => undefined);
+        throw error;
+      }
     }
     return { ...await assetReviewResponse(outcome.asset, this.storage), created: outcome.created };
   }

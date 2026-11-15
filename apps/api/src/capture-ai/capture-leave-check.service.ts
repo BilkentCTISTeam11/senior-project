@@ -128,7 +128,9 @@ export class CaptureLeaveCheckService {
       });
     }
 
-    const set = judgeEvidence(await this.evidence.forAsset(asset.id), this.policy.required.OBJECT_CAPTURE);
+    // Review M1: the phone sends the scan's first asset id; after a size re-check the photos are on the scan's newest version
+    // (`forScan`). The per-asset cap below stays on the id the phone sends, so a re-check does not give the scan new checks.
+    const set = judgeEvidence(await this.evidence.forScan(asset.id), this.policy.required.OBJECT_CAPTURE);
     const owner = set ? await this.store.scanSetUploader(set.id) : null;
     if (!set || !owner) throw new ConflictException(NO_FRAMES);
     if (owner.uploadedById !== request.userId) {

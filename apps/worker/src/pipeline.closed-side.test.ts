@@ -46,18 +46,21 @@ const closedAnalysis = (): AnalysisReportV2 => ({
   declared, alignment: { yaw: -0.017, fit: 0.988, runnerUpGap: 0.1, width: 0.47, depth: 0.54, uncertain: false, opening: false, rivalOpening: false },
   openBack: null, unsupported: [],
 });
-/** Measurements of a closed scan whose back is coarse, plain and off the floor at one corner (the chair's numbers). */
+/**
+ * Measurements of a closed scan whose unseen side is coarse, plain and off the floor at one corner (the chair's numbers). Side
+ * names are the review renders' (review M2): the chair's own back is at -Z, which the render called "front" shows.
+ */
 const chairSignals: ClosedSide.FileSignals = {
   closed: true, boundaryEdgeCount: 0, yaw: -0.018, height: 0.987,
-  corners: { 'front-left': 0, 'front-right': 0.0008, 'back-left': 0.0146, 'back-right': 0.1805 },
+  corners: { 'back-left': 0, 'back-right': 0.0008, 'front-left': 0.0146, 'front-right': 0.1805 },
   sides: {
-    front: { area: 0.2555, triangles: 10345, trianglesPerM2: 40486, contrast: 0.01022 },
-    back: { area: 0.2455, triangles: 1957, trianglesPerM2: 7971, contrast: 0.00606 },
+    back: { area: 0.2555, triangles: 10345, trianglesPerM2: 40486, contrast: 0.01022 },
+    front: { area: 0.2455, triangles: 1957, trianglesPerM2: 7971, contrast: 0.00606 },
     left: { area: 0.0617, triangles: 1123, trianglesPerM2: 18195, contrast: 0.01011 },
     right: { area: 0.0854, triangles: 5444, trianglesPerM2: 63734, contrast: 0.01730 },
   },
 };
-const seenSignals: ClosedSide.FileSignals = { ...chairSignals, sides: { ...chairSignals.sides, back: { ...chairSignals.sides.front } } };
+const seenSignals: ClosedSide.FileSignals = { ...chairSignals, sides: { ...chairSignals.sides, front: { ...chairSignals.sides.back } } };
 const noPass = { schemaVersion: 1, userCompletedScanPass: false, shotsTaken: 23, scanPasses: 1, completedScanPasses: 0 };
 const job: ProcessAssetJob = { type: 'process-asset', assetId: 'source', productId: 'product', rawObjectKey: 'raw', sourceFormat: 'GLB', declared: { width: 99, depth: 99, height: 99 } };
 const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
@@ -89,12 +92,12 @@ describe('the closed-side record of a root vendor scan', () => {
     expect(result).toMatchObject({ status: 'ADMIN_REVIEW' });
     expect(result).not.toHaveProperty('repairedAssetId', expect.any(String));
     const [[, { closedSide }]] = closedSideSaves() as [[string, { closedSide: ClosedSide.ClosedSideRecord }]];
-    expect(closedSide).toMatchObject({ schemaVersion: 1, code: 'CLOSED_SIDE_SUSPECTED', basis: ['FILE_SIGNALS'], side: 'back', phone: 'UNKNOWN' });
-    expect(closedSide.file).toMatchObject({ closed: true, corners: { 'back-right': 0.1805 } });
+    expect(closedSide).toMatchObject({ schemaVersion: 1, code: 'CLOSED_SIDE_SUSPECTED', basis: ['FILE_SIGNALS'], side: 'front', phone: 'UNKNOWN' });
+    expect(closedSide.file).toMatchObject({ closed: true, corners: { 'front-right': 0.1805 } });
     expect(mocks.saveRepairMetadata.mock.invocationCallOrder[mocks.saveRepairMetadata.mock.calls.findIndex(([, m]) => 'closedSide' in m)]!).toBeLessThan(reviewUpdate());
     // Never a repair: the strategy stays none and no child is made.
     expect(mocks.createRepairChild).not.toHaveBeenCalled();
-    expect(log.info).toHaveBeenCalledWith(expect.objectContaining({ basis: ['FILE_SIGNALS'], side: 'back' }), expect.stringContaining('not repaired'));
+    expect(log.info).toHaveBeenCalledWith(expect.objectContaining({ basis: ['FILE_SIGNALS'], side: 'front' }), expect.stringContaining('not repaired'));
   });
 
   it('the phone\'s "no completed pass" flags a scan the file does not', async () => {
