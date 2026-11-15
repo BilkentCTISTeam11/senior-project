@@ -73,7 +73,6 @@ function DoorPicker({ model, busy }: { model: BlockDoorModel; busy: boolean }) {
         {result.candidates.map((candidate, index) => <Button key={candidate.key} testID={`block-door-candidate-${index}`} size="sm" variant="secondary" disabled={busy} onPress={() => result.onCandidate(index)}>{candidate.text}</Button>)}
       </View>}
     </View>}
-    {model.linkNote && <Note testID="block-door-link-note">{model.linkNote}</Note>}
     {(result || model.oldRoomId || model.newRoomId) && <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing[2] }}>
       <Button testID="block-door-clear" size="sm" variant="secondary" disabled={busy} onPress={model.onClear}>{label('clear')}</Button>
       <Button testID="block-door-manual" size="sm" variant="secondary" disabled={busy} onPress={model.onToggle}>{label('manual')}</Button>
@@ -129,6 +128,8 @@ export function HomeBlockPanel({ model }: { model: BlockPanelModel }) {
         {t(model.door.open ? 'homes.block.door.close' : 'homes.block.door.open')}
       </Button>
       {model.door.open && <DoorPicker model={model.door} busy={busy} />}
+      {/* Visible with the picker closed too: the pair a snap made stays until "Kapıyı değiştir" drops it (review 2 minor 6). */}
+      {model.door.linkNote && <Note testID="block-door-link-note">{model.door.linkNote}</Note>}
     </View>
 
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing[2] }}>

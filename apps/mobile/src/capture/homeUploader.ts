@@ -35,7 +35,7 @@ import {
 } from './homeCapture.api';
 import { captureConnections, type DoorOpening, type DoorSpace } from './homeDoors';
 import { forgetResumeIntent, pruneResumeIntents, clearResumeIntents, readResumeIntent, type ResumeIntent } from './resumeIntents';
-import { finalLayoutAcknowledged, useHomeCaptureStore } from './homeCaptureStore';
+import { finalLayoutDelivered, useHomeCaptureStore } from './homeCaptureStore';
 import { chipSpace, defaultLevelName, distinctElevations, applyResumeGroup, layoutPlacement, roomName, type CaptureFrame, type HomeRoomPlacement, type ResumeGroup } from './homePlacement';
 import { normalizeCapture } from './normalizeCapture';
 import { CaptureNormalizationError, DROP_REASONS, DROPPED_OPENING_TYPES, HOST_ISSUES, MAX_DROPPED_ITEMS, type DroppedOpening } from './types';
@@ -116,6 +116,12 @@ export interface HomeCaptureLedger {
     /** A PUT failed for good at this revision (not retried until the revision or the rooms change). */
     errorRevision?: number | null;
     error?: string;
+    /**
+     * Review 2 minor 4: the last PUT of a resumed session without a group went out WITHOUT block fields (the API did not list `capture-blocks@1`).
+     * It counts as sent for the queue but not as delivered (`finalLayoutDelivered`); a later pass re-reads the capabilities and sends the poses once
+     * the API lists them. Cleared by a PUT that carried them.
+     */
+    degraded?: boolean;
   };
   /** The user closed the review ("Bitti"): the folder may go once every room is terminal. */
   reviewed?: boolean;
@@ -141,7 +147,7 @@ export interface HomeSessionView {
 }
 // P3-5b: the store and the two pure session predicates live in `homeCaptureStore.ts` (no network, no session module), so a screen can read them without
 // loading the whole upload queue; they are re-exported here, where every other module imports them from.
-export { finalLayoutAcknowledged, sessionEnded, useHomeCaptureStore } from './homeCaptureStore';
+export { finalLayoutAcknowledged, finalLayoutDelivered, sessionEnded, useHomeCaptureStore } from './homeCaptureStore';
 
 class Stopped extends Error {}
 const running = new Map<string, Promise<void>>();
@@ -161,6 +167,9 @@ const fileCache = new Map<string, Map<number, HomeCaptureRoomFile>>();
 const RETRY_BASE_MS = 2_000;
 const RETRY_MAX_MS = 60_000;
 const jobKey = (ownerKey: string, sessionId: string) => `${ownerKey}:${sessionId}`;
+/** The session left this phone (its folder is gone): it no longer holds a pending block back. */
+const forgetLocalSession = (state: { localSessions: string[] | null }, sessionId: string): { localSessions: string[] | null } =>
+  ({ localSessions: state.localSessions?.filter((id) => id !== sessionId.toLowerCase()) ?? null });
 
 export { purgeHomeCaptures, stopHomeUploads } from './homeCaptureControl';
 onHomeUploadsStopped(() => {
@@ -171,6 +180,8 @@ onHomeUploadsStopped(() => {
   localErrors.clear();
   forced.clear();
   fileCache.clear();
+  // Whose folders are on the phone is unknown again until the next (account's) listing.
+  useHomeCaptureStore.setState({ localSessions: null });
   // Queued review edits survive a stop (sign-out); a purge drops only the purged owner's (below).
 });
 onHomeCapturesPurged((ownerKey) => {
@@ -539,6 +550,12 @@ export function doorOpenings(
   return [...outer, ...inner];
 }
 
+/**
+ * Review 2 P3: the layout cannot be built without deleting links: a CAPTURE link of the server that touches a room whose connections the ledger cannot
+ * compute cannot be named by capture keys (its other end is not a saved room of this session). Nothing is sent and nothing is marked as sent.
+ */
+export class LayoutUnprovable extends Error {}
+
 /** Options of `buildLayoutBody`: what the server accepts. */
 export interface LayoutBodyOptions {
   /** `capture-blocks@1`: a resumed room without a group sends its session pose, level and floor offset, and the connections among the session's rooms. */
@@ -597,7 +614,28 @@ export function buildLayoutBody(ledger: HomeCaptureLedger, layout: HomeCaptureLa
       openings: doorOpenings(server.room.openings, server.room.structureOpenings ?? [], server.room.structures ?? []),
     }];
   });
-  return { levels, spaces, connections: captureConnections(doorSpaces, held) };
+  const connections = captureConnections(doorSpaces, held);
+  // Review 2 P3: the server diffs the CAPTURE links of every space the body NAMES against `connections`. A saved room without its frame (the ledger was
+  // rebuilt from the tombstones, `reconcileLedger`) or a lost layout.json cannot be matched, so naming it with an empty list would delete its door and
+  // stair links, also after the block was placed. What the ledger cannot prove it repeats from the server's own rows instead (those links are kept).
+  const unprovable = new Set(saved.flatMap(({ room }) => (room.spaceId && (!room.frame || !layout) ? [room.spaceId] : [])));
+  if (unprovable.size > 0) {
+    const live = new Set(home.spaces.map((space) => space.id));
+    const named = (spaceId: string, openingId: string | null | undefined) => {
+      const captureKey = keyBySpace.get(spaceId);
+      if (!captureKey) throw new LayoutUnprovable(`connection endpoint ${spaceId} is not a saved room of this session`);
+      return { captureKey, ...(openingId ? { openingId } : {}) };
+    };
+    for (const link of home.connections) {
+      if (link.source !== 'CAPTURE' || !link.spaceBId) continue;
+      if (!unprovable.has(link.spaceAId) && !unprovable.has(link.spaceBId)) continue;
+      // A link whose room is gone is not repeated: the server drops it with the room.
+      if (!live.has(link.spaceAId) || !live.has(link.spaceBId)) continue;
+      if (link.kind !== 'DOOR' && link.kind !== 'OPENING' && link.kind !== 'STAIR') throw new LayoutUnprovable(`connection kind ${String(link.kind)}`);
+      connections.push({ kind: link.kind, a: named(link.spaceAId, link.openingAId), b: named(link.spaceBId, link.openingBId) });
+    }
+  }
+  return { levels, spaces, connections };
 }
 
 /** One pass over a session: rooms in order, then the layout. Every await is followed by a principal re-check. */
@@ -619,7 +657,7 @@ async function runOnce(ownerKey: string, sessionId: string): Promise<void> {
       useHomeCaptureStore.setState((state) => {
         const { [sessionId]: _gone, ...sessions } = state.sessions;
         const { [sessionId]: _resume, ...resume } = state.resume;
-        return { sessions, resume };
+        return { sessions, resume, ...forgetLocalSession(state, sessionId) };
       });
       return;
     }
@@ -709,6 +747,19 @@ async function runOnce(ownerKey: string, sessionId: string): Promise<void> {
         if (!ledger.homeId || paused === 'consent' || ledger.resume?.homeGone) return;
         if (!Object.values(ledger.rooms).some((room) => room.state === 'saved')) return;
         const revision = layout?.revision ?? 0;
+        const blockSession = !!ledger.resume && !ledger.resume.group;
+        // Review 2 minor 4: the last body went out without block fields (an API without `capture-blocks@1`). The capability list is cached for the app
+        // run, so ask once more (at most every 30 s, `fetchServerCapabilities`): when the server has been upgraded the poses are sent now.
+        if (blockSession && ledger.layout.degraded && ledger.layout.sentRevision === revision && !ledger.layout.dirty) {
+          try {
+            const keys = await fetchServerCapabilities({ refresh: true });
+            check();
+            if (keys.includes(CAPTURE_BLOCKS_CAPABILITY)) ledger.layout.dirty = true;
+          } catch (refreshError) {
+            if (refreshError instanceof Stopped) throw refreshError;
+            // A failed read changes nothing: the session stays "sent, not delivered" and the next pass asks again.
+          }
+        }
         if (ledger.layout.sentRevision === revision && !ledger.layout.dirty) return;
         if (ledger.layout.errorRevision === revision && !ledger.layout.dirty) return;
         try {
@@ -720,9 +771,9 @@ async function runOnce(ownerKey: string, sessionId: string): Promise<void> {
           // capability read is NOT "an old API": the degraded body would be marked as sent, the final acknowledgement would pass and the
           // scan files would go, so the pose would be lost for good. The pass retries instead.
           let captureBlocks = false;
-          if (ledger.resume && !ledger.resume.group) {
+          if (blockSession) {
             try {
-              captureBlocks = (await fetchServerCapabilities()).includes(CAPTURE_BLOCKS_CAPABILITY);
+              captureBlocks = (await (ledger.layout.degraded ? fetchServerCapabilities({ refresh: true }) : fetchServerCapabilities())).includes(CAPTURE_BLOCKS_CAPABILITY);
             } catch (capabilityError) {
               check();
               console.warn('home capture upload: server capabilities unavailable, layout held', capabilityError);
@@ -737,6 +788,8 @@ async function runOnce(ownerKey: string, sessionId: string): Promise<void> {
           cache.home = result;
           ledger.layout.sentRevision = revision;
           ledger.layout.dirty = false;
+          if (blockSession && !captureBlocks) ledger.layout.degraded = true;
+          else delete ledger.layout.degraded;
           ledger.layout.errorRevision = null;
           delete ledger.layout.error;
           attempts.delete(key);
@@ -748,6 +801,11 @@ async function runOnce(ownerKey: string, sessionId: string): Promise<void> {
           return;
         } catch (error) {
           if (error instanceof Stopped) throw error;
+          if (error instanceof LayoutUnprovable) {
+            // Review 2 P3: the server's links of the rooms this ledger cannot match cannot be repeated by name: send nothing, mark nothing, keep the folder.
+            console.warn('home capture upload: layout held, its connections cannot be proven', error.message);
+            return;
+          }
           const giveUp = (code: string) => {
             ledger.layout.errorRevision = revision;
             ledger.layout.error = code;
@@ -1003,9 +1061,10 @@ async function runOnce(ownerKey: string, sessionId: string): Promise<void> {
     const view = { session, entry, layout, ledger };
     publish(ownerKey, sessionId, { ...view, paused, pausedLimit, retrying: retry, running: false, localError: null });
     if (!retry && ended && ledger.reviewed && Object.values(ledger.rooms).every(roomTerminal)
-      && (finalLayoutAcknowledged(view) || !Object.values(ledger.rooms).some((room) => room.state === 'saved'))) {
+      && (finalLayoutDelivered(view) || !Object.values(ledger.rooms).some((room) => room.state === 'saved'))) {
       await deleteHomeCapture(ownerKey, sessionId).catch(() => {});
       fileCache.delete(key);
+      useHomeCaptureStore.setState((state) => forgetLocalSession(state, sessionId));
     }
   } catch (error) {
     if (error instanceof Stopped) return;
@@ -1045,6 +1104,9 @@ export async function resumeHomeUploads(ownerKey: string, notify?: (message: str
   let listed = true;
   const entries = await listHomeCaptures(ownerKey).catch(() => { listed = false; return [] as HomeCaptureSessionEntry[]; });
   if (useSession.getState().principal?.id !== ownerKey) return;
+  // Review 2 minor 5: the folders on this phone are known from here on (the home screen's "scan still running" gate waits for this). A failed listing
+  // leaves the answer as it was: unknown stays unknown, so the gate stays closed until a later foreground lists successfully.
+  if (listed) useHomeCaptureStore.setState({ localSessions: entries.map((entry) => entry.sessionId.toLowerCase()) });
   // Stored resume intents of sessions that no longer exist (only after a successful listing).
   if (listed) await pruneResumeIntents(ownerKey, entries.map((entry) => entry.sessionId)).catch(() => {});
   for (const entry of entries) {
@@ -1088,5 +1150,5 @@ export function resetHomeUploaderForTests() {
   resumed.clear();
   localErrors.clear();
   pendingMutations.clear();
-  useHomeCaptureStore.setState({ sessions: {}, consent: {}, resume: {} });
+  useHomeCaptureStore.setState({ sessions: {}, consent: {}, resume: {}, localSessions: null });
 }

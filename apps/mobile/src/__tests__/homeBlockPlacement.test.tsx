@@ -15,7 +15,9 @@ import { client, useMe } from '../api/client';
 import { queryClient } from '../api/queryClient';
 import { useSession } from '../auth/session';
 import { homeKey, type HomeDetail } from '../capture/homeCapture.api';
+import { hasHomeCaptureStore } from '../capture/homeCapture';
 import { useHomeCaptureStore, type HomeSessionView } from '../capture/homeUploader';
+import { useBlockLinkStore } from '../rooms/blockLinkStore';
 import { fakeStateManager, lastGestureWith, resetAnimatedProps, resetGestures, resetSharedValues } from '../test-utils/gestureMocks';
 import { BLOCK_KEY, blockHome, TRUE_HOME } from '../test-utils/blockHome';
 import { planInputOf } from '../test-utils/placementHome';
@@ -38,7 +40,7 @@ jest.mock('expo-router', () => ({
   router: { push: jest.fn(), back: jest.fn() }, Redirect: () => null, useLocalSearchParams: jest.fn(), useNavigation: () => mockNavigation,
   useFocusEffect: jest.fn((callback: () => void) => jest.requireActual('react').useEffect(callback, [callback])),
 }));
-jest.mock('../capture/homeCapture', () => ({ ...jest.requireActual('../capture/homeCapture'), isHomeCaptureAvailable: jest.fn(() => true) }));
+jest.mock('../capture/homeCapture', () => ({ ...jest.requireActual('../capture/homeCapture'), isHomeCaptureAvailable: jest.fn(() => true), hasHomeCaptureStore: jest.fn(() => false) }));
 jest.mock('../capture/HomeRoomOpenings', () => ({ HomeRoomOpenings: jest.fn(() => null) }));
 jest.mock('../rooms/openRoom', () => ({ openRoom: jest.fn().mockResolvedValue(undefined) }));
 jest.mock('../ui/Toast', () => ({ ...jest.requireActual('../ui/Toast'), toast: { show: jest.fn() } }));
@@ -102,7 +104,8 @@ const bodyOfPut = () => (jest.mocked(client.PUT).mock.calls[0] as unknown as [st
 
 beforeEach(async () => {
   await AsyncStorage.clear(); queryClient.clear(); jest.clearAllMocks(); resetGestures(); resetSharedValues(); resetAnimatedProps();
-  useHomeCaptureStore.setState({ sessions: {}, consent: {}, resume: {} });
+  useHomeCaptureStore.setState({ sessions: {}, consent: {}, resume: {}, localSessions: null });
+  useBlockLinkStore.setState({ links: {} });
   queryClient.setDefaultOptions({ queries: { retry: false } });
   await i18n.changeLanguage('en');
   useSession.setState({ status: 'authenticated', principal: { id: 'customer', role: 'END_USER', email: 't@example.com' } });
@@ -148,6 +151,57 @@ describe('S4: the pending block on the home screen', () => {
     // A session of another home, or no session at all (another device, files gone after "Bitti"), never holds the block back.
     await act(() => { useHomeCaptureStore.setState({ sessions: { [BLOCK_KEY]: { ...view(true), ledger: { ...view(true).ledger, homeId: 'other' } } } }); });
     expect(screen.getByTestId(`home-block-place-${BLOCK_KEY}`).props.accessibilityState.disabled).toBe(false);
+  });
+
+  // Review 2 minor 5: the gate was open at a cold start (the uploader had not published the session yet) and while rooms of the session were held.
+  describe('the "scan still running" gate (review 2, minor 5)', () => {
+    const ended = (extra: { rooms?: Record<number, unknown>; layout?: Record<string, unknown> } = {}): HomeSessionView => ({
+      ownerKey: 'customer', sessionId: BLOCK_KEY.toUpperCase(), entry: { sessionId: BLOCK_KEY, active: false } as never, session: null, layout: null, paused: null, retrying: false, running: false, skipped: 0,
+      ledger: { version: 1, sessionId: BLOCK_KEY.toUpperCase(), homeId: 'h1', homeName: 'Evim', rooms: (extra.rooms ?? {}) as never, layout: { sentRevision: 0, ...extra.layout }, resume: { homeId: 'h1', baseElevation: 0 } },
+    });
+    const placeDisabled = (screen: Awaited<ReturnType<typeof open>>) => screen.getByTestId(`home-block-place-${BLOCK_KEY}`).props.accessibilityState.disabled;
+    beforeEach(() => { jest.mocked(hasHomeCaptureStore).mockReturnValue(true); });
+
+    it('is closed at a cold start until the uploader has listed the session folders, then open for a block no folder on this phone belongs to', async () => {
+      const screen = await open();
+      expect(placeDisabled(screen)).toBe(true);
+      expect(screen.getByTestId(`home-block-waiting-${BLOCK_KEY}`)).toBeTruthy();
+      await act(() => { useHomeCaptureStore.setState({ localSessions: [] }); });
+      expect(placeDisabled(screen)).toBe(false);
+    });
+    it('stays closed while a session folder of the block exists on this phone but its state is not published yet', async () => {
+      useHomeCaptureStore.setState({ localSessions: [BLOCK_KEY] });
+      const screen = await open();
+      expect(placeDisabled(screen)).toBe(true);
+      await act(() => { useHomeCaptureStore.setState({ sessions: { [BLOCK_KEY]: ended() } }); });
+      expect(placeDisabled(screen)).toBe(false);
+    });
+    it.each([
+      ['a room waiting to be saved (quota, consent or backoff)', { 0: { state: 'pending', captureKey: 'a' } }],
+      ['a room held back for an opening conflict (failed, not dismissed)', { 0: { state: 'failed', error: 'OPENING_CONFLICT', captureKey: 'a' } }],
+      ['a failed room that can still be retried', { 0: { state: 'failed', error: 'LOCAL_ERROR', captureKey: 'a' } }],
+    ])('is closed while the session still holds %s', async (_name, rooms) => {
+      useHomeCaptureStore.setState({ localSessions: [BLOCK_KEY], sessions: { [BLOCK_KEY]: ended({ rooms }) } });
+      const screen = await open();
+      expect(placeDisabled(screen)).toBe(true);
+    });
+    it('opens when every room of the session is saved or dismissed', async () => {
+      useHomeCaptureStore.setState({ localSessions: [BLOCK_KEY], sessions: { [BLOCK_KEY]: ended({ rooms: { 0: { state: 'saved', captureKey: 'a' }, 1: { state: 'failed', error: 'NO_SCAN', dismissed: true, captureKey: 'b' } } }) } });
+      const screen = await open();
+      expect(placeDisabled(screen)).toBe(false);
+    });
+    it('does not open on a layout that failed for good (the pose never reached the server), but opens once it was sent', async () => {
+      useHomeCaptureStore.setState({ localSessions: [BLOCK_KEY], sessions: { [BLOCK_KEY]: ended({ layout: { sentRevision: null, errorRevision: 0, error: 'HOME_LIMIT' } }) } });
+      const screen = await open();
+      expect(placeDisabled(screen)).toBe(true);
+      await act(() => { useHomeCaptureStore.setState({ sessions: { [BLOCK_KEY]: ended() } }); });
+      expect(placeDisabled(screen)).toBe(false);
+    });
+    it('without the native store (another platform) nothing waits for a listing that will never come', async () => {
+      jest.mocked(hasHomeCaptureStore).mockReturnValue(false);
+      const screen = await open();
+      expect(placeDisabled(screen)).toBe(false);
+    });
   });
 
   it('opens the block mode: the card gives way to the panel, the single-room entry and "add rooms" are hidden, nothing is written', async () => {
@@ -501,5 +555,97 @@ describe('S5: the door snap in block mode', () => {
     await fireEvent.press(screen.getByTestId('block-save'));
     await waitFor(() => expect(client.PUT).toHaveBeenCalledTimes(1));
     expect(client.POST).not.toHaveBeenCalled();
+  });
+});
+
+describe('review 2, minors 6 to 8: the door pair and its link', () => {
+  const pick = async (screen: Awaited<ReturnType<typeof enter>>, oldRoom: string, oldDoor: string, newRoom: string, newDoor: string) => {
+    await fireEvent.press(screen.getByTestId('block-door-open'));
+    await fireEvent.press(screen.getByTestId(`block-door-old-room-${oldRoom}`));
+    await fireEvent.press(screen.getByTestId(`block-door-old-door-${oldDoor}`));
+    await fireEvent.press(screen.getByTestId(`block-door-new-room-${newRoom}`));
+    await fireEvent.press(screen.getByTestId(`block-door-new-door-${newDoor}`));
+  };
+  const linkBody = (updatedAt: string) => ({ kind: 'DOOR', spaceAId: 'o1', openingAId: 'od', spaceBId: 'n1', openingBId: 'nd', baseUpdatedAt: updatedAt });
+
+  it('6: closing the door picker after a successful snap keeps the pair; the note stays visible and Kaydet still links it and says so', async () => {
+    const home = blockHome();
+    (client.PUT as jest.Mock).mockResolvedValue(ok(placedHome(home)));
+    const screen = await enter(home);
+    await pick(screen, 'o1', 'od', 'n1', 'nd');
+    expect(screen.getByTestId('block-door-link-note')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('block-door-open')); // "Close"
+    expect(screen.queryByTestId('block-door-picker')).toBeNull();
+    expect(screen.getByTestId('block-door-link-note')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('block-save'));
+    await waitFor(() => expect(client.POST).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(toast.show).toHaveBeenCalledWith('New rooms placed, door linked'));
+  });
+
+  it('7: a new pick that does not snap drops the stale pair: no note, no link on Kaydet', async () => {
+    const home = blockHome();
+    (client.PUT as jest.Mock).mockResolvedValue(ok(placedHome(home)));
+    const screen = await enter(home);
+    await pick(screen, 'o1', 'od', 'n1', 'nd');
+    expect(screen.getByTestId('block-door-link-note')).toBeTruthy();
+    // The old door is changed to a 150 cm opening: WIDTH, nothing moves, and the first pair is no longer what the user picked.
+    await fireEvent.press(screen.getByTestId('block-door-old-room-o2'));
+    expect(screen.queryByTestId('block-door-link-note')).toBeNull();
+    await fireEvent.press(screen.getByTestId('block-door-old-door-ow'));
+    expect(screen.getByTestId('block-door-result').props.children).toMatch(/differ by 60 cm/);
+    expect(screen.queryByTestId('block-door-link-note')).toBeNull();
+    await fireEvent.press(screen.getByTestId('block-save'));
+    await waitFor(() => expect(client.PUT).toHaveBeenCalledTimes(1));
+    expect(client.POST).not.toHaveBeenCalled();
+  });
+
+  it('8: a 409 where the earlier write already went through still creates the door link, with the fresh version', async () => {
+    const home = blockHome();
+    const screen = await enter(home);
+    await pick(screen, 'o1', 'od', 'n1', 'nd');
+    const placed = placedHome(home, '2026-11-13T00:00:00Z');
+    current = { ...placed, spaces: placed.spaces.map((s) => (s.id.startsWith('n') ? { ...s, ...TRUE_POSE(s.id as 'n1' | 'n2' | 'n3') } : s)) } as unknown as HomeDetail;
+    (client.PUT as jest.Mock).mockResolvedValue(fail(409, 'BLOCK_CHANGED'));
+    await fireEvent.press(screen.getByTestId('block-save'));
+    await waitFor(() => expect(client.POST).toHaveBeenCalledTimes(1));
+    expect(client.POST).toHaveBeenCalledWith(POST_LINK, { params: { path: { id: 'h1' } }, body: linkBody('2026-11-13T00:00:00Z') });
+    await waitFor(() => expect(toast.show).toHaveBeenCalledWith('New rooms placed, door linked'));
+  });
+
+  it('8: ... and does not link a pair the fresh home already holds as a connection', async () => {
+    const home = blockHome();
+    const screen = await enter(home);
+    await pick(screen, 'o1', 'od', 'n1', 'nd');
+    const placed = placedHome(home, '2026-11-13T00:00:00Z');
+    const connection = { id: 'c9', kind: 'DOOR', source: 'USER', params: null, stale: false, spaceAId: 'o1', openingAId: 'od', spaceBId: 'n1', openingBId: 'nd' };
+    current = { ...placed, connections: [connection], spaces: placed.spaces.map((s) => (s.id.startsWith('n') ? { ...s, ...TRUE_POSE(s.id as 'n1' | 'n2' | 'n3') } : s)) } as unknown as HomeDetail;
+    (client.PUT as jest.Mock).mockResolvedValue(fail(409, 'BLOCK_CHANGED'));
+    await fireEvent.press(screen.getByTestId('block-save'));
+    await waitFor(() => expect(toast.show).toHaveBeenCalledWith('New rooms placed'));
+    expect(client.POST).not.toHaveBeenCalled();
+  });
+
+  it('8: a link that fails after the user left the screen is still there when the home screen opens again', async () => {
+    const home = blockHome();
+    (client.PUT as jest.Mock).mockResolvedValue(ok(placedHome(home)));
+    let rejectLink!: (value: unknown) => void;
+    (client.POST as jest.Mock).mockReturnValue(new Promise((resolve) => { rejectLink = resolve; }));
+    const screen = await enter(home);
+    await pick(screen, 'o1', 'od', 'n1', 'nd');
+    await fireEvent.press(screen.getByTestId('block-save'));
+    await waitFor(() => expect(client.POST).toHaveBeenCalledTimes(1));
+    await cleanup(); // the user left the screen while the link call was in flight
+    await act(async () => { rejectLink(fail(409, 'OPENING_IN_USE')); });
+    expect(useBlockLinkStore.getState().links.h1).toMatchObject({ homeId: 'h1', reason: 'inUse', body: { kind: 'DOOR', spaceAId: 'o1', openingBId: 'nd' } });
+    expect(useBlockLinkStore.getState().links.h1!.body).not.toHaveProperty('baseUpdatedAt');
+    const again = await open(placedHome(home));
+    expect(again.getByTestId('home-block-link-card')).toBeTruthy();
+    expect(again.getByTestId('home-block-link-text').props.children).toBe('One of these doors already belongs to another connection.');
+    // Another home never shows it.
+    expect(useBlockLinkStore.getState().links.other).toBeUndefined();
+    (client.POST as jest.Mock).mockResolvedValue(ok(placedHome(home)));
+    await fireEvent.press(again.getByTestId('block-link-retry'));
+    await waitFor(() => expect(again.queryByTestId('home-block-link-card')).toBeNull());
+    expect(useBlockLinkStore.getState().links.h1).toBeUndefined();
   });
 });

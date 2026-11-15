@@ -8,8 +8,10 @@ import { Button } from '../ui';
  * P3-4d S3: the "Tek oda yap" dialog, in the style of `ConfirmDialog` (a centred card over a dim backdrop). `lines` is the confirmation
  * (the confirm button is shown); `refusal` is a refused merge (a sentence and a close button, no confirm). While `busy` both buttons are disabled.
  */
-export function HomeMergeDialog({ lines, refusal, busy, onConfirm, onClose }: {
+export function HomeMergeDialog({ lines, refusal, notice, busy, onConfirm, onClose }: {
   lines?: string[];
+  /** A line above the list: the dry run was repeated because the home changed (the list is the new one). */
+  notice?: string;
   refusal?: string;
   busy: boolean;
   onConfirm: () => void;
@@ -21,6 +23,7 @@ export function HomeMergeDialog({ lines, refusal, busy, onConfirm, onClose }: {
       <View style={{ backgroundColor: colors.white, borderRadius: radii.card, padding: spacing[5], gap: spacing[4], maxHeight: '90%' }}>
         <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ fontSize: typography.sizes[18], fontWeight: typography.weights.semibold }}>{t('homes.merge.title')}</Text>
         <ScrollView style={{ flexGrow: 0 }} contentContainerStyle={{ gap: spacing[2] }}>
+          {notice !== undefined && refusal === undefined && <Text testID="merge-refreshed" accessibilityRole="alert" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[950], fontWeight: typography.weights.semibold }}>{notice}</Text>}
           {refusal !== undefined
             ? <Text testID="merge-refusal" accessibilityRole="alert" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{refusal}</Text>
             : (lines ?? []).map((line, i) => <Text key={i} maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{line}</Text>)}

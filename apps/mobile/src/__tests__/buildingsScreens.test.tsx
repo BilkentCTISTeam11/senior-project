@@ -21,6 +21,9 @@ jest.mock('react-native-gesture-handler', () => jest.requireActual('../test-util
 jest.mock('react-native-reanimated', () => jest.requireActual('../test-utils/gestureMocks').reanimatedMock());
 jest.mock('react-native-worklets', () => jest.requireActual('../test-utils/gestureMocks').workletsMock());
 jest.mock('../capabilities', () => ({ capabilityClass: 'A' }));
+// Review 2: the list screen reads `GET /buildings` only on an API that lists `building-massing@1` (a deep link reaches it without the Rooms tab's gate).
+let mockCapability: 'loading' | 'present' | 'absent' = 'present';
+jest.mock('../api/serverCapabilities', () => ({ ...jest.requireActual('../api/serverCapabilities'), useServerCapabilityStatus: jest.fn(() => mockCapability) }));
 jest.mock('../api/client', () => ({ client: { GET: jest.fn() }, useMe: jest.fn() }));
 jest.mock('expo-router', () => ({
   router: { push: jest.fn(), back: jest.fn(), replace: jest.fn(), canGoBack: jest.fn(() => true) }, useLocalSearchParams: jest.fn(),
@@ -72,6 +75,7 @@ beforeEach(async () => {
   queryClient.setDefaultOptions({ queries: { retry: false } });
   await i18n.changeLanguage('en');
   mockProps = undefined as unknown as WebViewProps;
+  mockCapability = 'present';
   responses = { list: [], detail: detail(units()) };
   (useLocalSearchParams as jest.Mock).mockReturnValue({ id: 'b1' });
   (useMe as jest.Mock).mockReturnValue({ data: { role: 'END_USER', entitlements: { buildingQuota: 0 } } });
@@ -122,6 +126,32 @@ describe('buildings list screen', () => {
     await fireEvent.press(screen.getByText('Retry'));
     await waitFor(() => expect(screen.getByText('Güneş Apt')).toBeTruthy());
     expect(calls('/api/v1/buildings')).toHaveLength(2);
+  });
+  it('an API without building-massing@1 is never asked for buildings (deep link): the screen says they are not available yet', async () => {
+    mockCapability = 'absent';
+    responses.list = [summary('b1', 'Güneş Apt', 3, 7)];
+    const screen = await render(<BuildingsScreen />, { wrapper });
+    await waitFor(() => expect(screen.getByText('Buildings are not available on this server yet.')).toBeTruthy());
+    expect(calls('/api/v1/buildings')).toHaveLength(0);
+    expect(screen.queryByText('Güneş Apt')).toBeNull();
+    expect(screen.queryByText('Retry')).toBeNull();
+  });
+  it('while the capability list is still being read nothing is requested and a spinner shows; once it lists the key the buildings load', async () => {
+    mockCapability = 'loading';
+    responses.list = [summary('b1', 'Güneş Apt', 3, 7)];
+    const screen = await render(<BuildingsScreen />, { wrapper });
+    expect(calls('/api/v1/buildings')).toHaveLength(0);
+    expect(screen.queryByText('Buildings are not available on this server yet.')).toBeNull();
+    mockCapability = 'present';
+    await screen.rerender(<BuildingsScreen />);
+    await waitFor(() => expect(screen.getByText('Güneş Apt')).toBeTruthy());
+    expect(calls('/api/v1/buildings')).toHaveLength(1);
+  });
+  it('says it in Turkish', async () => {
+    mockCapability = 'absent';
+    await i18n.changeLanguage('tr');
+    const screen = await render(<BuildingsScreen />, { wrapper });
+    await waitFor(() => expect(screen.getByText('Binalar bu sunucuda henüz kullanılamıyor.')).toBeTruthy());
   });
   it('Back goes back, or to the Rooms tab when there is no history', async () => {
     const screen = await render(<BuildingsScreen />, { wrapper });

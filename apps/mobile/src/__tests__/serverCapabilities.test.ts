@@ -1,4 +1,4 @@
-import { CAPABILITIES_TIMEOUT_MS, fetchServerCapabilities, resetServerCapabilities } from '../api/serverCapabilities';
+import { CAPABILITIES_REFRESH_MIN_MS, CAPABILITIES_TIMEOUT_MS, fetchServerCapabilities, resetServerCapabilities } from '../api/serverCapabilities';
 
 const mockFetch = jest.fn();
 jest.mock('../api/nativeFetch', () => ({ fetchWithoutNativeCacheBuster: (...args: unknown[]) => mockFetch(...args) }));
@@ -37,5 +37,43 @@ describe('serverCapabilities', () => {
       reply(async () => ({ capabilities: ['x@1'] }));
       expect(await fetchServerCapabilities()).toEqual(['x@1']);
     } finally { jest.useRealTimers(); }
+  });
+  // Review 2 minor 4: the list is cached for the whole app run, so a server upgraded meanwhile stays "old" until a restart; one opt-in re-read per minute.
+  describe('refresh', () => {
+    it('without the option the first answer stays cached (unchanged)', async () => {
+      reply(async () => ({ capabilities: [] }));
+      await fetchServerCapabilities();
+      reply(async () => ({ capabilities: ['capture-blocks@1'] }));
+      expect(await fetchServerCapabilities()).toEqual([]);
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+    });
+    it('{ refresh: true } reads again after the minimum age and replaces the cache', async () => {
+      jest.useFakeTimers();
+      try {
+        reply(async () => ({ capabilities: [] }));
+        await fetchServerCapabilities();
+        reply(async () => ({ capabilities: ['capture-blocks@1'] }));
+        // Too soon: the shared answer is returned, no request.
+        expect(await fetchServerCapabilities({ refresh: true })).toEqual([]);
+        expect(mockFetch).toHaveBeenCalledTimes(1);
+        await jest.advanceTimersByTimeAsync(CAPABILITIES_REFRESH_MIN_MS);
+        expect(await fetchServerCapabilities({ refresh: true })).toEqual(['capture-blocks@1']);
+        expect(mockFetch).toHaveBeenCalledTimes(2);
+        // The new answer is the shared one.
+        expect(await fetchServerCapabilities()).toEqual(['capture-blocks@1']);
+        expect(mockFetch).toHaveBeenCalledTimes(2);
+      } finally { jest.useRealTimers(); }
+    });
+    it('a failed refresh rejects but keeps the previous answer for everyone else', async () => {
+      jest.useFakeTimers();
+      try {
+        reply(async () => ({ capabilities: ['home-merge@1'] }));
+        await fetchServerCapabilities();
+        await jest.advanceTimersByTimeAsync(CAPABILITIES_REFRESH_MIN_MS);
+        reply(async () => ({}), false, 503);
+        await expect(fetchServerCapabilities({ refresh: true })).rejects.toThrow();
+        expect(await fetchServerCapabilities()).toEqual(['home-merge@1']);
+      } finally { jest.useRealTimers(); }
+    });
   });
 });

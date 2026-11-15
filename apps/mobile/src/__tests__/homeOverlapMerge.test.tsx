@@ -234,6 +234,65 @@ describe('confirm', () => {
     expect(screen.queryByTestId('merge-dialog')).toBeNull();
     expect(screen.getByTestId(`home-overlap-${KEY}`)).toBeTruthy();
   });
+  // P1 (review 2): the irreversible merge is guarded by the version the DRY RUN described, not by whatever the live prop says at the tap.
+  it('P1: sends the version the dry run was made against when the home refetches before the tap', async () => {
+    post.mockResolvedValueOnce(ok({ merge: summary })).mockResolvedValueOnce(ok({ home: {}, merge: summary }));
+    const screen = await render(<HomeOverlapCard home={nested()} />, { wrapper });
+    await press(await screen.findByTestId(`home-overlap-merge-${KEY}`));
+    await screen.findByTestId('merge-confirm');
+    // An uploader PUT, a web edit or a foreground refetch lands while the dialog is open: the prop moves on.
+    await screen.rerender(<HomeOverlapCard home={{ ...nested(), updatedAt: '2026-11-15T10:05:00.000Z' }} />);
+    await press(screen.getByTestId('merge-confirm'));
+    await waitFor(() => expect(mergeCalls()).toHaveLength(2));
+    expect(mergeCalls()[1]![1].body).toEqual({ intoSpaceId: 's-a', baseUpdatedAt: UPDATED });
+  });
+  it('P1: the version is the one of the render that asked for the dry run, even when the prop changes while the dry run is in flight', async () => {
+    let resolve!: (v: unknown) => void;
+    post.mockReturnValueOnce(new Promise((r) => { resolve = r; })).mockResolvedValueOnce(ok({ home: {}, merge: summary }));
+    const screen = await render(<HomeOverlapCard home={nested()} />, { wrapper });
+    await press(await screen.findByTestId(`home-overlap-merge-${KEY}`));
+    await screen.rerender(<HomeOverlapCard home={{ ...nested(), updatedAt: '2026-11-15T10:07:00.000Z' }} />);
+    await act(async () => { resolve(ok({ merge: summary })); });
+    await press(await screen.findByTestId('merge-confirm'));
+    await waitFor(() => expect(mergeCalls()).toHaveLength(2));
+    expect(mergeCalls()[1]![1].body).toEqual({ intoSpaceId: 's-a', baseUpdatedAt: UPDATED });
+  });
+  it('P1: HOME_CHANGED at the tap re-runs the dry run against the fresh home, shows the new summary and the next confirm sends the fresh version', async () => {
+    const FRESH = '2026-11-15T10:09:00.000Z';
+    const fresh = { ...nested([stair('s-b', 'up')]), updatedAt: FRESH };
+    const newer = { ...summary, moved: { ...summary.moved, objects: 7 } };
+    post.mockResolvedValueOnce(ok({ merge: summary })).mockResolvedValueOnce(fail(409, 'HOME_CHANGED')).mockResolvedValueOnce(ok({ merge: newer })).mockResolvedValueOnce(ok({ home: {}, merge: newer }));
+    (client.GET as unknown as jest.Mock).mockResolvedValue(ok(fresh));
+    const screen = await render(<HomeOverlapCard home={nested()} />, { wrapper });
+    await press(await screen.findByTestId(`home-overlap-merge-${KEY}`));
+    await press(await screen.findByTestId('merge-confirm'));
+    expect(await screen.findByText('7 nesne Koridor odasına taşınır.')).toBeTruthy();
+    expect(screen.getByText('Ev bu arada değişti; özet yenilendi. Yeniden kontrol edip onayla.')).toBeTruthy();
+    expect(screen.getByTestId('merge-confirm')).toBeTruthy();
+    expect(mergeCalls()).toHaveLength(3);
+    expect(mergeCalls()[2]![1].body).toEqual({ intoSpaceId: 's-a', dryRun: true });
+    expect(screen.queryByText('Ev değişti, yeniden deneyin')).toBeNull();
+    await press(screen.getByTestId('merge-confirm'));
+    await waitFor(() => expect(mergeCalls()).toHaveLength(4));
+    expect(mergeCalls()[3]![1].body).toEqual({ intoSpaceId: 's-a', baseUpdatedAt: FRESH });
+    expect(await screen.findByTestId('home-merge-notice')).toBeTruthy();
+  });
+  it('P1: HOME_CHANGED whose fresh home no longer has the pair closes the dialog with the old "home changed" text', async () => {
+    post.mockResolvedValueOnce(ok({ merge: summary })).mockResolvedValueOnce(fail(409, 'HOME_CHANGED'));
+    (client.GET as unknown as jest.Mock).mockResolvedValue(ok({ ...partial(), updatedAt: '2026-11-15T10:09:00.000Z' }));
+    const screen = await open(nested());
+    expect(await screen.findByText('Ev değişti, yeniden deneyin')).toBeTruthy();
+    expect(mergeCalls()).toHaveLength(2);
+    expect(screen.queryByTestId('merge-dialog')).toBeNull();
+  });
+  it('P1: HOME_CHANGED whose refetch fails keeps the old behaviour (reload, say so)', async () => {
+    post.mockResolvedValueOnce(ok({ merge: summary })).mockResolvedValueOnce(fail(409, 'HOME_CHANGED'));
+    (client.GET as unknown as jest.Mock).mockRejectedValue(new Error('offline'));
+    const screen = await open(nested());
+    expect(await screen.findByText('Ev değişti, yeniden deneyin')).toBeTruthy();
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['homes', 'h1'] });
+    expect(screen.queryByTestId('merge-dialog')).toBeNull();
+  });
   it('a refusal at confirm time replaces the dialog body, without a confirm button', async () => {
     post.mockResolvedValueOnce(ok({ merge: summary })).mockResolvedValueOnce(fail(409, 'ROOM_HAS_DESIGN', { name: 'Merdiven', count: 1 }));
     const screen = await open(nested());
