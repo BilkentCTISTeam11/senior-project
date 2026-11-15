@@ -139,3 +139,6 @@ export * from './designObstacles';
 export * from './designZoneEdit';
 export * from './effectiveRoom';
 export * from './paintMatch';
+
+export * from './capturedBoxWall';
+export * from './detectedPlacement';

@@ -1220,3 +1220,4 @@ export * from './designZones';
 export * from './paramSpec';
 export * from './configTemplates';
 export * from './detectionSummary';
+export * from './detectedSizes';

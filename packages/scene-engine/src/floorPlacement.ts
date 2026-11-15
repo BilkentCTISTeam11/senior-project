@@ -410,6 +410,25 @@ export function levelOfFootprint(
 }
 
 /**
+ * M9-7b: like `levelOfFootprint`, but says HOW the footprint relates to the levels, so a caller can tell a straddler from an item that
+ * fits one level. `flat`: the room has no raised level; `one`: the footprint fits one level (the room floor is `levelId: null, y: 0`);
+ * `straddle`: it touches several (`levelId`/`y` are the lowest touched level, the one `levelOfFootprint` returns). Pure; shares `fitOf`.
+ */
+export function levelFitOfFootprint(
+  room: Pick<RoomDocument, 'raisedAreas'>,
+  footprint: Footprint,
+  index?: LevelIndex,
+): { fit: 'one' | 'straddle' | 'flat'; levelId: string | null; y: number } {
+  const idx = index ?? createLevelIndex(room);
+  if (idx.levels.length === 0) return { fit: 'flat', levelId: null, y: 0 };
+  const corners = [footprintCorners(footprint)];
+  const box = boxOfCorners(corners);
+  const fit = fitOf(idx, corners, box, undefined);
+  const level = fit === 'straddle' ? straddleLevel(idx, corners, box) : fit;
+  return { fit: fit === 'straddle' ? 'straddle' : 'one', levelId: levelId(level), y: levelY(level) };
+}
+
+/**
  * Resolves where and at which height a FLOOR footprint stands (spec §3.3). Pure; returns the input numbers verbatim whenever it
  * does not move the item; a changed position is rounded to 1e-6 and never lies outside the room or inside a column or interior wall.
  */
