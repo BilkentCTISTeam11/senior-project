@@ -1,7 +1,7 @@
 import pc from 'polygon-clipping';
 import { spaceToHome, type Vec2 } from '@keyif/scene-schema';
 import { ceilingElevationAt } from './ceilingAreas';
-import { homePlan, type HomePlanInput, type HomePlanSpace } from './homePlan';
+import { homePlan, type HomePlanInput, type HomePlanSpace, type PlanRoom } from './homePlan';
 import { homeStairs } from './homeStairs';
 import { homeViewAngle } from './homeView';
 import { minAreaRect, pointInPolygon, polygonArea } from './polygon';
@@ -64,6 +64,18 @@ export function areaGroupOf(kind: string, roomType: string | null): AreaGroupKey
   return 'INDOOR';
 }
 
+/**
+ * P3-4: an informational sub-row of a room with zones. Not a counted row: it never reaches a subtotal, the total, the counts
+ * or a note.
+ */
+export interface AreaZoneRow {
+  /** The zone's id; the last sub-row, the remainder named by the room itself, carries the room's space id. */
+  id: string;
+  name: string;
+  typeLabel: string;
+  /** Net m², rounded to 0.01. The sub-rows partition `netAreaScan` (before the stair void and overlap deductions). */
+  area: number;
+}
 export interface AreaTableRow {
   spaceId: string;
   /** `Z-01`; null for a room that is not placed (never numbered, never counted). */
@@ -99,6 +111,11 @@ export interface AreaTableRow {
   overlapArea: number;
   /** What the row adds to its subtotal, m²: `netArea` minus `overlapArea` for a counted row, 0 for any other (rounded to 0.01). */
   countedArea: number;
+  /**
+   * P3-4: the room's valid zones in array order plus, last, the remainder named by the room (when it is at least 0.005 m²).
+   * Each m² is counted once, in this row; the sub-rows add up to `netAreaScan`. Absent for a room without valid zones.
+   */
+  zoneRows?: AreaZoneRow[];
 }
 export interface AreaTableGroup {
   key: AreaGroupKey;
@@ -156,6 +173,23 @@ export function areaBelowHeadroom(room: HomePlanSpace['room'], limit = LOW_HEADR
 }
 
 const inTotals = (g: AreaGroupKey) => g !== 'OUTDOOR';
+
+/** Smallest remainder that gets a sub-row of its own (m²); anything less is rounding noise and stays on the last zone. */
+const ZONE_REMAINDER_MIN = 0.005;
+
+/**
+ * The sub-rows of a room with zones: one per zone (area rounded to 0.01) and the remainder named by the room. The rounding
+ * rest goes on the last sub-row, so they add up exactly to `scan`.
+ */
+function zoneSubRows(spaceId: string, name: string, typeLabel: string, pr: PlanRoom, scan: number): AreaZoneRow[] | undefined {
+  if (pr.zones.length === 0) return undefined;
+  const rows: AreaZoneRow[] = pr.zones.map((z) => ({ id: z.id, name: z.name, typeLabel: z.roomType ? roomKindLabel('ROOM', z.roomType) : typeLabel, area: cm2(z.area) }));
+  const raw = pr.netArea - pr.zones.reduce((sum, z) => sum + z.area, 0);
+  const rest = cm2(scan - rows.reduce((sum, z) => sum + z.area, 0));
+  if (raw >= ZONE_REMAINDER_MIN && rest > 0) rows.push({ id: spaceId, name, typeLabel, area: rest });
+  else rows[rows.length - 1]!.area = cm2(rows[rows.length - 1]!.area + rest);
+  return rows;
+}
 
 /** A row says its overlap from this size on (m²); a thinner sliver along a shared wall is still counted once, without a row note. */
 const OVERLAP_NOTE_MIN = 0.05;
@@ -266,11 +300,13 @@ export function homeAreaTable(input: HomePlanInput, options: AreaTableOptions = 
       if (min.short !== undefined && shortSide !== null && shortSide < min.short - 0.005) notes.push(`PAİY 29 ${min.label} kısa kenar asgarisi ${commaNumber(min.short)} m altında`);
     }
     const below = placed ? areaBelowHeadroom(s.room) : null;
+    const typeLabel = roomKindLabel(s.kind, s.roomType);
+    const zoneRows = zoneSubRows(s.id, s.room.name, typeLabel, pr, scan);
     rows.push({
       spaceId: s.id,
       number: placed ? numbers.get(s.id) ?? null : null,
       name: s.room.name,
-      typeLabel: roomKindLabel(s.kind, s.roomType),
+      typeLabel,
       levelId: s.levelId,
       levelName: lvl?.name ?? '',
       group: areaGroupOf(s.kind, s.roomType),
@@ -287,6 +323,7 @@ export function homeAreaTable(input: HomePlanInput, options: AreaTableOptions = 
       nested: isNested,
       overlapArea: lap,
       countedArea: placed && !isNested ? cm2(net - lap) : 0,
+      ...(zoneRows ? { zoneRows } : {}),
     });
   }
   rows.sort((a, b) => (levelOrder.get(a.levelId) ?? 0) - (levelOrder.get(b.levelId) ?? 0)
@@ -349,6 +386,11 @@ export function areaTableToCsv(table: AreaTable): string {
         num(r.netArea), num(r.netHeight), num(r.shortSide), r.below180 === null ? BELOW_UNKNOWN : num(r.below180),
         cell(r.notes.join('; '), true),
       ].join(';'));
+      // P3-4: zone sub-rows, informational. The zone name is user text: guarded like a room name, then indented.
+      for (const z of r.zoneRows ?? []) {
+        const name = /^[=+\-@\t]/.test(z.name) ? `'${z.name}` : z.name;
+        lines.push(['', `  – ${name}`, z.typeLabel, '', num(z.area), '', '', '', ''].map((c) => cell(c, true)).join(';'));
+      }
     }
     line(pad([`${g.title} ara toplam`, '', '', '', num(g.subtotal)]));
   }

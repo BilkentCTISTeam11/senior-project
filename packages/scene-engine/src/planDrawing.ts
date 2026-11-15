@@ -51,6 +51,8 @@ export const PLAN_LAYER = {
   column: 'A-COLS--E-',
   columnHatch: 'A-COLS--H-',
   raisedFloor: 'A-FLOR--E-',
+  /** P3-4: zones of an open-plan room, dashed outline and name. */
+  zone: 'A-ZONE--E-',
 } as const;
 
 export interface PlanLayer {
@@ -77,6 +79,7 @@ export const PLAN_LAYERS: readonly PlanLayer[] = [
   { name: PLAN_LAYER.column, color: 7, lineweight: 35 },
   { name: PLAN_LAYER.columnHatch, color: 8, lineweight: 13 },
   { name: PLAN_LAYER.raisedFloor, color: 30, lineweight: 18 },
+  { name: PLAN_LAYER.zone, color: 94, lineweight: 18 },
 ];
 
 /** Text heights in model millimetres at 1/50: 2.5 mm plotted and 3.5 mm plotted (room names). */
@@ -321,6 +324,11 @@ export function homePlanDrawing(input: DollhouseInput, levelId: string | null, o
         entities.push({ kind: 'polyline', layer: PLAN_LAYER.raisedFloor, points: ring, closed: true, dashed: true });
         const cx = ring.reduce((sum, p) => sum + p[0], 0) / ring.length, cy = ring.reduce((sum, p) => sum + p[1], 0) / ring.length;
         entities.push({ kind: 'text', layer: PLAN_LAYER.levelMark, at: [cx, cy], height: PLAN_TEXT_HEIGHT, text: formatKot(spaceKot + ra.elevation), align: 'center' });
+      }
+      // Zones (P3-4): dashed outline and name on their own layer; the rest of the room is the room itself.
+      for (const z of pr.zones) {
+        entities.push({ kind: 'polyline', layer: PLAN_LAYER.zone, points: z.polygon.map(P), closed: true, dashed: true });
+        entities.push({ kind: 'text', layer: PLAN_LAYER.zone, at: P(z.labelPoint), height: PLAN_TEXT_HEIGHT, text: clipName(z.name), align: 'center' });
       }
     }
 

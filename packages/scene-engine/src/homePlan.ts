@@ -7,6 +7,7 @@ import {
   type CeilingArea,
   type CeilingFrame,
   type RoomStructure,
+  type RoomZone,
   type StairEvidence,
   type StructureOpening,
   type SwingDirection,
@@ -19,6 +20,7 @@ import { structureCorners } from './structures';
 import { roomNetArea } from './roomNetArea';
 import { homeStairs, planStairsFor, type PlanStair } from './homeStairs';
 import type { StairScanObject } from './stairFromScan';
+import { validateZones, zoneAreas } from './zones';
 
 /**
  * P3-3a home plan geometry (pure). Everything is in the home frame, metres; x maps straight to SVG x and z to SVG y.
@@ -52,6 +54,8 @@ export interface HomePlanRoom {
   ceilingFrame?: CeilingFrame;
   /** LV-6: the scan evidence of the room's stairs (at most two, `StairEvidence`); absent = none. */
   stairEvidence?: readonly StairEvidence[];
+  /** P3-4: the zones of an open-plan room (room frame, metres); absent = none. Invalid sets are ignored, never thrown on. */
+  zones?: readonly RoomZone[];
   invalid: boolean;
 }
 export interface HomePlanSpace {
@@ -90,6 +94,18 @@ export interface PlanBounds {
   maxX: number;
   maxZ: number;
 }
+/** P3-4: a zone of an open-plan room in the home frame, drawn inside its room; zones need not tile the room. */
+export interface PlanZone {
+  id: string;
+  name: string;
+  roomType: string | null;
+  /** Home-frame corners: the room-frame polygon through the same transform as the room's own polygon. */
+  polygon: Vec2[];
+  /** m², the zone's net area (`zoneAreas`): the polygon minus the structure footprints standing in it. */
+  area: number;
+  /** A point inside the zone's polygon for its label. */
+  labelPoint: Vec2;
+}
 export interface PlanRoom {
   spaceId: string;
   roomId: string;
@@ -111,6 +127,8 @@ export interface PlanRoom {
   placed: boolean;
   /** Placed rooms only: overlaps another placed room by more than 30 % of the smaller one's area. */
   overlaps: boolean;
+  /** P3-4: the room's valid zones in array order (the rest of the room is its own remainder); empty when none or invalid. */
+  zones: PlanZone[];
 }
 export interface PlanWall {
   spaceId: string;
@@ -232,6 +250,22 @@ function labelPointOf(polygon: readonly Vec2[]): Vec2 {
   return best ?? polygon[0]!;
 }
 
+/** The valid zones of a room in the home frame (`move` maps a room-frame point); none for an invalid stored set. */
+function planZonesOf(room: HomePlanRoom, move: (p: Vec2) => Vec2): PlanZone[] {
+  if (!room.zones || room.zones.length === 0) return [];
+  try {
+    const checked = validateZones(room.floorPolygon, room.zones);
+    if (!checked.ok) return [];
+    const { zones: areas } = zoneAreas({ floorPolygon: room.floorPolygon as Vec2[], structures: room.structures as RoomStructure[], zones: checked.zones });
+    return checked.zones.map((z, i) => {
+      const polygon = z.polygon.map(move);
+      return { id: z.id, name: z.name, roomType: z.roomType, polygon, area: areas[i]!.area, labelPoint: labelPointOf(polygon) };
+    });
+  } catch {
+    return [];
+  }
+}
+
 /** A room is drawable when valid, with >= 3 finite vertices and, if placed, a finite position and rotation. */
 const hasPolygon = (s: HomePlanSpace) =>
   !s.room.invalid &&
@@ -278,19 +312,22 @@ export function homePlan(input: HomePlanInput, levelId: string): HomePlan {
   const stripPoints: Vec2[] = [];
   const rooms: PlanRoom[] = spaces.map((s) => {
     const base = { spaceId: s.id, roomId: s.room.id, name: s.room.name, kind: s.kind, roomType: s.roomType, invalid: s.room.invalid };
-    if (!hasPolygon(s)) return { ...base, polygon: [], labelPoint: null, area: 0, netArea: 0, placed: s.placed, overlaps: false };
+    if (!hasPolygon(s)) return { ...base, polygon: [], labelPoint: null, area: 0, netArea: 0, placed: s.placed, overlaps: false, zones: [] };
     let polygon: Vec2[];
+    let move: (p: Vec2) => Vec2;
     if (s.placed) {
       polygon = placedPolys.get(s.id)!;
+      move = (p) => toHome(s, p);
     } else {
       const b = boundsOf(s.room.floorPolygon)!;
       const dx = stripX - b.minX, dz = stripZ - b.minZ;
-      polygon = s.room.floorPolygon.map(([x, z]) => [x + dx, z + dz] as Vec2);
+      move = ([x, z]) => [x + dx, z + dz];
+      polygon = s.room.floorPolygon.map(move);
       stripZ += b.maxZ - b.minZ + STRIP_GAP;
       stripPoints.push(...polygon);
     }
     const area = polygonArea(polygon);
-    return { ...base, polygon, labelPoint: labelPointOf(polygon), area, netArea: roomNetArea(s.room.floorPolygon, s.room.structures, area), placed: s.placed, overlaps: overlaps.has(s.id) };
+    return { ...base, polygon, labelPoint: labelPointOf(polygon), area, netArea: roomNetArea(s.room.floorPolygon, s.room.structures, area), placed: s.placed, overlaps: overlaps.has(s.id), zones: planZonesOf(s.room, move) };
   });
   const stripBounds = boundsOf(stripPoints);
 
