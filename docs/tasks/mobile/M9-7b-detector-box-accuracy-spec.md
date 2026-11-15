@@ -1666,3 +1666,11 @@ ground truth shows p90 within 3 cm on the measured axes, and never on a default 
   - R5 computes the R2 pairing first.
   - The §6 PATCH and move tests are withdrawn.
   - `facing` is defined for rugs and ceiling items.
+
+## Owner answers, second round (2026-11-15, question dialog)
+
+- **PQ2 when a class's 3D proxy box is switched on:** (a) after the scan-day tape comparison in his home, re-checked at the next home scan and switched off again if it fails. P1 stays log-only for the first test round.
+- **PQ1 an axis that was not measured:** (a) the same white box with the default value; the editor detail says "derinlik tahmini"; matching ignores that axis.
+- **Q6 unedited detector boxes in the editor:** (a) drawn at the corrected pose, display only (S1b).
+- Orchestrator defaults (recommended options, the owner was not asked): PQ3 (a) no "yandan da göster" hint in v1; PQ4 (a) no second box drawn on scan day, compare from the logs; Q1d no window is added to the room by a "yes" answer; Q8 hide the twin box when the kept one is replaced; Q9 `DETECTOR_MASKED_FITS_AUTO = true` (follows Q7 (a)); Q10 the bump to p1b.4 is accepted (no approved photo-AUTO table exists anywhere yet).
+- Lawyer list: L14 (should the DETECTOR text mention the depth sensor) is added to the pending lawyer items.
