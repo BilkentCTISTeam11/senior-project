@@ -540,3 +540,22 @@ describe('purity', () => {
     expect(new Set(DETECTED_REASON_ORDER).size).toBe(DETECTED_REASON_ORDER.length);
   });
 });
+
+describe('rejectOpening (the worker passes R3)', () => {
+  const narrowDoor = (opening: RoomOpening) => opening.type === 'DOOR' && opening.width < 1.2;
+  it('binds to the next-best opening when the best is rejected, and to nothing when none is left', () => {
+    const r = room({ openings: [opening('door', 'DOOR', 2, 0.9), opening('win', 'WINDOW', 3, 1.2)], capturedObjects: [curtain('c', 1.4, 2.7)] });
+    expect(detectedPlacementHints(r).get('c')!.opening?.openingId).toBe('door');
+    expect(detectedPlacementHints(r, { rejectOpening: narrowDoor }).get('c')!.opening?.openingId).toBe('win');
+    const only = room({ openings: [opening('door', 'DOOR', 2, 0.9)], capturedObjects: [curtain('c', 1.4, 2.5)] });
+    const hint = detectedPlacementHints(only, { rejectOpening: narrowDoor }).get('c')!;
+    expect(hint.opening).toBeUndefined();
+    expect(hint.reasons).toEqual(['NO_OPENING']);
+  });
+  it('passes the curtain span to the predicate', () => {
+    const seen: number[][] = [];
+    const r = room({ openings: [opening('win', 'WINDOW', 2, 1)], capturedObjects: [curtain('c', 1, 2.5)] });
+    detectedPlacementHints(r, { rejectOpening: (_o, span) => { seen.push([span.start, span.end]); return false; } });
+    expect(seen).toEqual([[2, 3]]);
+  });
+});

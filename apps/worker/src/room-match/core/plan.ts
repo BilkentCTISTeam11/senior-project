@@ -1,5 +1,6 @@
 import type { Lab } from './colour.js';
 import { safeHexToLab } from './colour.js';
+import type { DetectedReason } from '@keyif/scene-engine';
 import { curtainRuns, runPlace, type RunBox } from './curtains.js';
 import { groupItems, TAU, type Dims, type GItem, type Group, type Similarity } from './group.js';
 import type { MatchObject } from './objects.js';
@@ -37,6 +38,8 @@ export interface PlanGroup {
   merged: Map<string, string>;
   /** The dims the group was scored with (curtain runs replace their members' dims). */
   scoredDims: Dims[];
+  /** M9-7b: the group is one LOW-quality detector box; these are its hint reasons (first = the one shown). */
+  low?: DetectedReason[];
 }
 
 export interface PlanDeps {
@@ -60,6 +63,11 @@ export interface PlanDeps {
   top?: number;
   /** See `RankOptions.missingVector`. */
   missingVector?: 'zero' | 'size-only';
+  /**
+   * M9-7b: curtain runs built before grouping, by leader id (an opening's bound curtains, `detectedOpeningRuns`). The leader's own dims are already the
+   * run's; it is grouped alone and gets this `place` (a single bound curtain too). Its members are not in the plan.
+   */
+  fixedRuns?: ReadonlyMap<string, { x: number; z: number; width: number; members: string[] }>;
   /** Replaces the curtain runs' dims (a golden replay has no wall geometry). */
   runDims?: (memberIds: readonly string[]) => readonly Dims[] | undefined;
   /** Yield to the event loop between groups (a CPU-bound pass must not hold the 120 s queue lock). */
@@ -69,6 +77,9 @@ export interface PlanDeps {
   /** Products of one catalogue family, for the curtain inheritance. */
   familyProducts?: (familyId: string | null, productId: string) => readonly Product[];
 }
+
+/** A curtain group that stays a box because nothing was photographed (the SIZE pass): LOW does not turn it into a suggestion. */
+const flexNoPhoto = (flex: ReadonlySet<string>, cat: string, hasPhoto: boolean, inheritedFrom: string | null) => flex.has(cat) && !hasPhoto && !inheritedFrom;
 
 const meanLab = (labs: readonly Lab[]): Lab | null =>
   labs.length ? [0, 1, 2].map((i) => labs.reduce((s, l) => s + l[i]!, 0) / labs.length) as unknown as Lab : null;
@@ -86,7 +97,7 @@ export async function buildPlan(objs: readonly MatchObject[], deps: PlanDeps): P
   const byId = new Map(objs.map((o) => [o.id, o]));
   const replaceable = objs.filter((o) => o.replaceable);
   const hasPhotoOf = (id: string) => deps.hasPhoto?.(id) ?? deps.objVecs?.has(id) ?? false;
-  const gitems: GItem[] = replaceable.map((o) => ({ id: o.id, category: o.category, dims: dimsOf(o), colorHex: o.colorHex, vec: deps.objVecs?.get(o.id), hasVec: hasPhotoOf(o.id) }));
+  const gitems: GItem[] = replaceable.map((o) => ({ id: o.id, category: o.category, dims: dimsOf(o), colorHex: o.colorHex, vec: deps.objVecs?.get(o.id), hasVec: hasPhotoOf(o.id), ...(o.hint?.hintQuality === 'LOW' || deps.fixedRuns?.has(o.id) ? { solo: true } : {}) }));
   const groups = groupItems(gitems, { tau: deps.tau ?? TAU, similarity: deps.similarity });
 
   // Curtains in one room are usually one kind: photographed curtain groups go first, and a curtain group without a photo takes the family of
@@ -124,8 +135,10 @@ export async function buildPlan(objs: readonly MatchObject[], deps: PlanDeps): P
         }
       }
     }
+    const fixed = members.length === 1 ? deps.fixedRuns?.get(members[0]!.id) : undefined;
+    if (fixed) places.set(members[0]!.id, { ...fixed, members: [...fixed.members] });
     const ctx = {
-      category: cat, memberDims: dims, compat, wallType: members[0]!.wallType, hasMemberPhoto: members.some((m) => hasPhotoOf(m.id)),
+      category: cat, memberDims: dims, ...(flex.has(cat) ? {} : { memberMasks: members.map((m) => m.axisMask) }), compat, wallType: members[0]!.wallType, hasMemberPhoto: members.some((m) => hasPhotoOf(m.id)),
       colourLab: meanLab(labs),
     };
     const rankOpts = { rankBy, top: deps.top, missingVector: deps.missingVector, tieColour: deps.tieColour, productColours: deps.productColours, material: deps.materialFor ? (pid: string) => deps.materialFor!(g.members, pid) : undefined };
@@ -155,7 +168,14 @@ export async function buildPlan(objs: readonly MatchObject[], deps: PlanDeps): P
     else if (best.score < thr) { decision = 'keep-box'; reason = `best score ${best.score.toFixed(2)} < threshold ${thr.toFixed(2)}` + (hasPhoto ? '' : ' (size-only: no photo)'); approximate = true; }
     else if (!fitsOk(best)) { decision = 'keep-box'; reason = rankBy === 'raw' ? 'size does not fit at the scanned size' : 'size does not fit even with a +-15 % scale'; approximate = true; }
     else decision = 'benzer';
-    if (approximate && rankBy === 'raw') {
+    // M9-7b: a LOW-quality detector box (a fragment, a clamped size, a level edge, no window, ...) is never a confident match: its group's own best candidates
+    // are offered as "yaklasik" with NO re-rank by size (a clamped AC's nearest size is the smallest AC), or the box stays when there is none. A box that stays
+    // for another reason (a curtain without a photographed curtain, no product) is left as it is.
+    const low = members.length === 1 && members[0]!.hint?.hintQuality === 'LOW' ? members[0]!.hint.reasons : undefined;
+    if (low && !flexNoPhoto(flex, cat, hasPhoto, inheritedFrom) && top.length) {
+      decision = 'keep-box'; approximate = true; reason = `low quality: ${low.join(', ')}`;
+    }
+    if (approximate && rankBy === 'raw' && !low) {
       // Q2a: below the bar the product offered is the nearest in size (not the best look), and only when its size is close enough to show.
       const near = rankGroup(ctx, deps.products, { ...rankOpts, appSims, sortBy: 'size' }).top.filter((c) => c.components.sizeRaw >= APPROX_MIN_SIZE);
       if (near.length) top = near;
@@ -167,7 +187,7 @@ export async function buildPlan(objs: readonly MatchObject[], deps: PlanDeps): P
     }
     out.push({
       id: g.id, category: cat, memberIds: g.members, basis: g.basis, inherited: g.inherited, minSim: g.minSim, hasPhoto: ctx.hasMemberPhoto, scoredWithPhoto: hasPhoto,
-      colourSource, decision, approximate, reason, thresholdUsed: Math.round(thr * 1000) / 1000, compat, stats, candidates: top, places, merged, scoredDims: dims,
+      colourSource, decision, approximate, reason, thresholdUsed: Math.round(thr * 1000) / 1000, compat, stats, candidates: top, places, merged, scoredDims: dims, ...(low ? { low: [...low] } : {}),
     });
   }
   return out.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));

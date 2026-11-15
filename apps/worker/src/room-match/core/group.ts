@@ -23,6 +23,8 @@ export interface GItem {
   vec?: Float32Array;
   /** True when the object has a photo vector even if `vec` itself is not held here (a golden replay injects the cosines). */
   hasVec?: boolean;
+  /** M9-7b: never linked to another item: a LOW-quality box must not shape a group, and a curtain run is one item. */
+  solo?: boolean;
 }
 
 export type Similarity = (a: GItem, b: GItem) => number | null;
@@ -60,6 +62,7 @@ export interface Link { ok: boolean; why: 'category' | 'size' | 'colour' | 'size
 export function link(a: GItem, b: GItem, opts: { tau?: number; tol?: number; similarity?: Similarity } = {}): Link {
   const tau = opts.tau ?? TAU;
   if (a.category !== b.category) return { ok: false, why: 'category', sim: null };
+  if (a.solo || b.solo) return { ok: false, why: 'size', sim: null };
   if (!sizeSimilar(a.dims, b.dims, opts.tol ?? SIZE_TOL)) return { ok: false, why: 'size', sim: null };
   const la = safeHexToLab(a.colorHex);
   const lb = safeHexToLab(b.colorHex);

@@ -33,9 +33,22 @@ const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 export const axisErr = (o: number, p: number) => Math.abs(o - p) / Math.max(o, p, DIM_FLOOR);
 const AXIS_W_SUM = AXIS_W[0] + AXIS_W[1] + AXIS_W[2];
-const weightedErr = (o: Dims, p: Dims) => (AXIS_W[0] * axisErr(o[0], p[0]) + AXIS_W[1] * axisErr(o[1], p[1]) + AXIS_W[2] * axisErr(o[2], p[2])) / AXIS_W_SUM;
+/**
+ * M9-7b: which axes of a scanned box were measured, `[w, h, d]`. A DETECTOR box has a default depth (a flat key a default height) and an axis the
+ * normaliser clamped is a bound, not a measurement; such an axis is masked out of the size error, of `fits` and of the w/d orientation choice
+ * (weight 0, the other weights renormalised). Absent: every axis counts (RoomPlan and manual boxes).
+ */
+export type AxisMask = readonly [boolean, boolean, boolean];
+/** All axes masked out: the box says nothing about its size, so the size error is 0 (it cannot rank candidates by size). */
+const weightedErr = (o: Dims, p: Dims, mask?: AxisMask) => {
+  if (!mask) return (AXIS_W[0] * axisErr(o[0], p[0]) + AXIS_W[1] * axisErr(o[1], p[1]) + AXIS_W[2] * axisErr(o[2], p[2])) / AXIS_W_SUM;
+  let sum = 0;
+  let weight = 0;
+  for (let i = 0; i < 3; i++) if (mask[i]) { sum += AXIS_W[i]! * axisErr(o[i]!, p[i]!); weight += AXIS_W[i]!; }
+  return weight > 0 ? sum / weight : 0;
+};
 export const sizeScoreFromErr = (err: number) => clip01(1 - err / ERR_AT_ZERO);
-export const fits = (o: Dims, p: Dims) => [0, 1, 2].every((i) => Math.abs(o[i]! - p[i]!) <= Math.max(FIT_TOL[i]! * p[i]!, FIT_ABS) + 1e-12);
+export const fits = (o: Dims, p: Dims, mask?: AxisMask) => [0, 1, 2].every((i) => (mask && !mask[i]) || Math.abs(o[i]! - p[i]!) <= Math.max(FIT_TOL[i]! * p[i]!, FIT_ABS) + 1e-12);
 
 export interface SizeEval {
   rawScore: number; scaledScore: number; rawErr: number; scaledErr: number; scale: number;
@@ -44,12 +57,12 @@ export interface SizeEval {
 }
 
 /** members: [w, h, d] of the group; prod: [w, h, d]. w/d may swap (not for wall things). One uniform scale for the whole group. */
-export function sizeEval(members: readonly Dims[], prod: Dims, allowSwap = true, scaleRange = SCALE_RANGE): SizeEval {
+export function sizeEval(members: readonly Dims[], prod: Dims, allowSwap = true, scaleRange = SCALE_RANGE, masks?: ReadonlyArray<AxisMask | undefined>): SizeEval {
   const orients: Array<[Dims, boolean]> = [[prod, false]];
   if (allowSwap && Math.abs(prod[0] - prod[2]) > 1e-6) orients.push([[prod[2], prod[1], prod[0]], true]);
   const step = (2 * scaleRange) / (SCALE_STEPS - 1);
   const scales = Array.from({ length: SCALE_STEPS }, (_, i) => (i === SCALE_STEPS - 1 ? 1 + scaleRange : 1 - scaleRange + i * step));
-  const meanErr = (p: Dims, s: number) => members.reduce((a, m) => a + weightedErr(m, [p[0] * s, p[1] * s, p[2] * s]), 0) / members.length;
+  const meanErr = (p: Dims, s: number) => members.reduce((a, m, i) => a + weightedErr(m, [p[0] * s, p[1] * s, p[2] * s], masks?.[i]), 0) / members.length;
 
   let raw: { err: number; sw: boolean; p: Dims } | undefined;
   for (const [p, sw] of orients) { const err = meanErr(p, 1); if (!raw || err < raw.err) raw = { err, sw, p }; }
@@ -65,7 +78,7 @@ export function sizeEval(members: readonly Dims[], prod: Dims, allowSwap = true,
   const scP: Dims = [c.p[0] * c.s, c.p[1] * c.s, c.p[2] * c.s];
   return {
     rawScore: sizeScoreFromErr(r.err), scaledScore: sizeScoreFromErr(c.err), rawErr: r.err, scaledErr: c.err, scale: c.s,
-    swappedRaw: r.sw, swappedScaled: c.sw, fitsRaw: members.every((m) => fits(m, r.p)), fitsScaled: members.every((m) => fits(m, scP)),
+    swappedRaw: r.sw, swappedScaled: c.sw, fitsRaw: members.every((m, i) => fits(m, r.p, masks?.[i])), fitsScaled: members.every((m, i) => fits(m, scP, masks?.[i])),
     rawP: r.p, scP,
   };
 }
@@ -78,11 +91,11 @@ export function widthEval(members: readonly Dims[], prod: Dims): SizeEval {
 }
 
 /** Per-member numbers using the orientation and scale the group chose. */
-export function memberSize(dims: Dims, ev: SizeEval): { rawScore: number; scaledScore: number; deltaCm: { w: number; d: number; h: number } } {
+export function memberSize(dims: Dims, ev: SizeEval, mask?: AxisMask): { rawScore: number; scaledScore: number; deltaCm: { w: number; d: number; h: number } } {
   const p = ev.rawP;
   const delta = { w: round((p[0] - dims[0]) * 100, 1), d: round((p[2] - dims[2]) * 100, 1), h: round((p[1] - dims[1]) * 100, 1) };
   if (ev.flexWidth) { const s = sizeScoreFromErr(axisErr(dims[0], ev.scP[0])); return { rawScore: s, scaledScore: s, deltaCm: delta }; }
-  return { rawScore: sizeScoreFromErr(weightedErr(dims, ev.rawP)), scaledScore: sizeScoreFromErr(weightedErr(dims, ev.scP)), deltaCm: delta };
+  return { rawScore: sizeScoreFromErr(weightedErr(dims, ev.rawP, mask)), scaledScore: sizeScoreFromErr(weightedErr(dims, ev.scP, mask)), deltaCm: delta };
 }
 
 export function colourScore(objLab: Lab, prodLab: Lab): { score: number; de: number } {
@@ -170,6 +183,8 @@ export interface Product {
 export interface GroupCtx {
   category: string;
   memberDims: readonly Dims[];
+  /** M9-7b: the measured axes of each member (parallel to `memberDims`); ignored for the width-only (FLEX) categories. */
+  memberMasks?: ReadonlyArray<AxisMask | undefined>;
   compat: Readonly<Record<string, number>>;
   wallType: boolean;
   /** At least one member has a photo vector. */
@@ -234,7 +249,7 @@ export function rankGroup(ctx: GroupCtx, products: readonly Product[], opts: Ran
     if (c <= 0) { excluded.noCompat++; continue; }
     if (!p.boundsOk) { excluded.bounds++; continue; }
     if (Math.min(...p.dims) <= 0) { excluded.badDims++; continue; }
-    const ev = FLEX_WIDTH_CATEGORIES.has(ctx.category) ? widthEval(ctx.memberDims, p.dims) : sizeEval(ctx.memberDims, p.dims, !ctx.wallType);
+    const ev = FLEX_WIDTH_CATEGORIES.has(ctx.category) ? widthEval(ctx.memberDims, p.dims) : sizeEval(ctx.memberDims, p.dims, !ctx.wallType, undefined, ctx.memberMasks);
     const noVector = hasPhoto && opts.missingVector === 'size-only' && !Object.values(appSims).some((m) => m.has(p.productId));
     const withPhoto = hasPhoto && !noVector;
     const pw: Weights = withPhoto ? WEIGHTS_PHOTO : WEIGHTS_NO_PHOTO;
@@ -271,7 +286,7 @@ export function rankGroup(ctx: GroupCtx, products: readonly Product[], opts: Ran
     const scoreScaled = round(total(ev.scaledScore), 4);
     const scoreRaw = round(total(ev.rawScore), 4);
     const hp = rankBy === 'raw' ? ev.rawP : ev.scP; // the product as it would be placed in this mode
-    const heightOff = ev.flexWidth ? false : ctx.memberDims.some((m) => Math.abs(m[1] - hp[1]) > Math.max(HEIGHT_STRICT * hp[1], FIT_ABS));
+    const heightOff = ev.flexWidth ? false : ctx.memberDims.some((m, i) => ctx.memberMasks?.[i]?.[1] !== false && Math.abs(m[1] - hp[1]) > Math.max(HEIGHT_STRICT * hp[1], FIT_ABS));
     rows.push({
       productId: p.productId, familyId: p.familyId, slug: p.slug, sizeM: [round(p.dims[0], 3), round(p.dims[1], 3), round(p.dims[2], 3)], anchor: p.anchor, imageId: thumb,
       components: {

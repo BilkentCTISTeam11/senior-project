@@ -137,7 +137,18 @@ const corners = (b: Box, grow = 0): Vec2[] => footprintCorners({ cx: b.x, cz: b.
 const near = (a: number, b: number, eps: number) => Math.abs(a - b) <= eps;
 
 /** The hints of a room, by captured-object id. Only visible, uncorrected DETECTOR objects of anchor WALL, FLOOR or CEILING have an entry. */
-export function detectedPlacementHints(room: DetectedHintRoom, opts?: { index?: LevelIndex }): Map<string, DetectedHint> {
+export interface DetectedHintOptions {
+  /** A prebuilt `createLevelIndex(room)`; must come from the same `raisedAreas`. */
+  index?: LevelIndex;
+  /**
+   * Openings a curtain must not bind to, decided by the caller for the curtain's span `[start, end]` along its wall. The worker passes R3 here (an
+   * interior door narrower than 1.2 m under at least half of the curtain), so a curtain that also reaches a window binds to the window instead of
+   * being given up. The next-best opening that is not rejected wins; none left means `NO_OPENING`.
+   */
+  rejectOpening?: (opening: RoomOpening, span: { start: number; end: number }) => boolean;
+}
+
+export function detectedPlacementHints(room: DetectedHintRoom, opts?: DetectedHintOptions): Map<string, DetectedHint> {
   const objects = room.capturedObjects;
   const eligible = objects
     .filter((o) => o.source === 'DETECTOR' && o.visible && !o.userCorrected)
@@ -189,7 +200,7 @@ export function detectedPlacementHints(room: DetectedHintRoom, opts?: { index?: 
   for (const b of eligible) {
     if (b.key !== 'textiles.curtain') continue;
     const spot = placed.get(b.id);
-    const bound = spot ? bindOpening(openings, spot.wallIndex, spot.start, spot.end) : undefined;
+    const bound = spot ? bindOpening(openings, spot.wallIndex, spot.start, spot.end, opts?.rejectOpening) : undefined;
     const found = clamps.get(b.id)!;
     if (bound) {
       hints.get(b.id)!.opening = { wallIndex: bound.wallIndex, openingId: bound.id, from: bound.offset, to: bound.offset + bound.width };
@@ -276,12 +287,13 @@ export function levelFromShares(input: {
 const round6 = (value: number) => Math.round(value * 1e6) / 1e6;
 
 /** The opening a curtain span `[start, end]` (metres along the wall) binds to: the larger overlap wins, then window before door before opening, then id. */
-function bindOpening(openings: readonly RoomOpening[], wallIndex: number, start: number, end: number): RoomOpening | undefined {
+function bindOpening(openings: readonly RoomOpening[], wallIndex: number, start: number, end: number, reject?: DetectedHintOptions['rejectOpening']): RoomOpening | undefined {
   let best: { opening: RoomOpening; overlap: number } | undefined;
   for (const opening of openings) {
     if (opening.wallIndex !== wallIndex) continue;
     const overlap = Math.min(end, opening.offset + opening.width) - Math.max(start, opening.offset);
     if (overlap < -DETECTED_CURTAIN_OPENING_REACH - 1e-9) continue;
+    if (reject?.(opening, { start, end })) continue;
     if (
       !best || overlap > best.overlap + 1e-9
       || (Math.abs(overlap - best.overlap) <= 1e-9 && (TYPE_RANK[opening.type] < TYPE_RANK[best.opening.type]

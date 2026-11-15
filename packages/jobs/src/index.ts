@@ -125,12 +125,14 @@ export interface RoomMatchJob {
  * Bump on every change of the algorithm, its weights or thresholds: it is part of the run identity, so all rooms re-run. A value with
  * characters outside `[A-Za-z0-9._-]` would break the BullMQ job id (custom ids must not contain `:`).
  */
-export const MATCHER_VERSION = 'p1b.3';
+export const MATCHER_VERSION = 'p1b.4';
 // p1b.1 (audit 2026-11-15): a product whose declared size disagrees with its validated GLB's measured bounds by more than 5 % is no longer dropped, it is scored with
 // the GLB bounds (S6); the family used for AUTO is read from the normalised capture key. Entries gain the optional `autoBasis` (ROOM_MATCH_SIZE_AUTO, off by default).
 // p1b.2 (2026-11-15): ROOM_MATCH_SIZE_AUTO_AMBIGUOUS: with it on, size-based AUTO no longer needs the rank-2 margin and candidates of equal score are ordered by colour distance first;
 // entries gain the optional `autoAmbiguous`. Bumped so existing rooms re-run (the flag is env-only, the run identity does not carry it).
 // p1b.3 (2026-11-15): ROOM_MATCH_SIZE_AUTO_MODE=fits: every non-approximate suggestion that fits is AUTO (no axis tolerance, no margin); entries gain the optional `autoLoose`.
+// p1b.4 (2026-11-15, M9-7b S1a-2): detector hints (levels, opening-bound curtain runs, LOW quality, R5 twins), a per-axis size mask for detector boxes (an unmeasured axis takes no part in
+// `fits`, the size error or the orientation choice; mode `fits` places such an entry as `autoLoose`); entries gain the optional `level` and `absorbs`. An approved p1b.3 PHOTO table stops applying.
 
 /**
  * The embedding space the matcher of this version reads and writes: SigLIP 2 base (Apache-2.0), 768-d, at this exact revision of the weights

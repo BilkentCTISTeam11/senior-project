@@ -1675,3 +1675,15 @@ ground truth shows p90 within 3 cm on the measured axes, and never on a default 
 - **Q6 unedited detector boxes in the editor:** (a) drawn at the corrected pose, display only (S1b).
 - Orchestrator defaults (recommended options, the owner was not asked): PQ3 (a) no "yandan da göster" hint in v1; PQ4 (a) no second box drawn on scan day, compare from the logs; Q1d no window is added to the room by a "yes" answer; Q8 hide the twin box when the kept one is replaced; Q9 `DETECTOR_MASKED_FITS_AUTO = true` (follows Q7 (a)); Q10 the bump to p1b.4 is accepted (no approved photo-AUTO table exists anywhere yet).
 - Lawyer list: L14 (should the DETECTOR text mention the depth sensor) is added to the pending lawyer items.
+
+## 14. S1a-1 review fixes and S1a-2 implementation notes (2026-11-15)
+
+- **Rule 1 is an area-share fit for detector floor boxes** (`levelSharesOfFootprint`, `levelFromShares`): at least 0.8 of the footprint on one level, or the level under the centre with at least 0.6, is that level (`LIFTED_TO_LEVEL` when raised); no raised level at 0.2 or more is the room floor; anything else is `STRADDLES_LEVEL`. The strict `levelFitOfFootprint` stays for other callers.
+- **Rule 5** skips flat floor keys (rugs), CEILING anchors, and range hoods against `kitchen.wall_cabinet` hosts.
+- **S1a-2 (worker, `MATCHER_VERSION` p1b.4):**
+  - Hints are computed once in the engine and carried in the proposal: `entry.level`, `entry.place` (every opening-bound curtain, a single one included), `entry.absorbs` (R5 twins, owner default Q8 (a)).
+  - R3 is the hints' `rejectOpening`: a curtain over a narrow interior door that also reaches a window binds to the window and is not demoted; over the door alone it is still R3.
+  - A bound curtain whose reasons binding clears is OK and joins its opening's run; one that is LOW for another reason (`INSIDE_ROOMPLAN`, `PAST_WALL_END`) joins no run and is a LOW singleton. Run members leave the plan and get an entry `mergedInto` the leader.
+  - LOW: singleton group, `approximate` with the group's own candidates (no size re-rank), `LOW_QUALITY`; a curtain that stays a box for lack of a photographed curtain is left as it was. Never AUTO in any mode.
+  - Axis mask for DETECTOR boxes (depth out for upright keys, height out for flat keys, `CLAMPED_*` out) in `fits`, the size error, the w/d orientation choice and `passesSizeAuto`; `DETECTOR_MASKED_FITS_AUTO = true`: in mode `fits` a masked entry is AUTO as `autoLoose`, in the exact modes never.
+  - Counts: `lowQuality`, `lowQualityShare`, `hinted`, `r5`, `openingRuns`, `boundCurtains`, `levelEntries`. Params: `detectedHintsVersion`, `detectorMaskedFitsAuto`.
