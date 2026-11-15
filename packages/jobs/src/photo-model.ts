@@ -51,13 +51,16 @@ export function photoModelJobId(job: PhotoModelJob): string {
 }
 
 /**
- * What the runner passes as a waiting row's deadline, in seconds from the enqueue (the wait in the queue counts).
- *  - scan: D1's five minutes. A USDZ or FBX scan is converted by Blender within 180 s, and the runner link waits 120 s
- *    more before it gives up on a runner that does not answer.
- *  - render: "2 x measured, not below the Blender limit plus the link's margin". Six views of the chair took 141 s on
- *    the live server (`OC-10a-server-measurements.md`), so 282 s; the floor is 480 s + 120 s.
+ * What the runner passes as a waiting row's deadline, in seconds from the enqueue. The wait in the queue counts, and the
+ * two jobs share the asset queue's one slot (orchestrator's choices of part 3c, 2026-11-15):
+ *  - render: 1500 s. One try needs Blender's limit (480 s) and the runner link's margin (120 s); "2 x measured" is
+ *    282 s (six views of the chair took 141 s on the live server, `OC-10a-server-measurements.md`). On top of those
+ *    600 s the deadline covers one repair job in front in the queue (`REPAIR_TASK_TIMEOUT_MS`, 900 s). This is for the
+ *    first opening: before the route opens beyond the owner's vendor the two jobs get a queue of their own.
+ *  - scan: 600 s. A USDZ or FBX scan is converted by Blender within 180 s plus the link's 120 s; the rest is queue wait.
+ * The API's purge grace (`PHOTO_MODEL_PURGE_GRACE_SECONDS`, 1800 s) must stay above the render deadline.
  */
-export const PHOTO_MODEL_WORKER_DEADLINE_SECONDS = { scan: 300, render: 600 } as const;
+export const PHOTO_MODEL_WORKER_DEADLINE_SECONDS = { scan: 600, render: 1500 } as const;
 
 /**
  * Options for both jobs. Two attempts: a database or storage fault is tried once more at once; everything slower is

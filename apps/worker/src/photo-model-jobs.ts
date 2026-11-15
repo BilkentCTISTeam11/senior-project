@@ -19,7 +19,9 @@
  *    nobody points at goes with the run's prefix at the purge.
  *  - What is not the model's or the scan's fault is never written as a verdict: the job's own stop, the row's
  *    deadline, Blender's time limit, a storage or database fault. The try stays open and the runner's deadline and
- *    its one re-enqueue decide (`WORKER_TIMEOUT` after the second).
+ *    its one re-enqueue decide (`WORKER_TIMEOUT` after the second for a render; a scan then goes on unmeasured).
+ *  - Blender's plumbing during a render (no runner, a lost connection) uses a try up the same way; only on the last
+ *    try is it written as `BLENDER_UNAVAILABLE`. Blender switched off is written at once.
  *
  * Nothing here opens a connection: the database client, storage, the scan measurement and Blender are handed in
  * (`photo-model-wiring.ts` binds the worker's own; tests bind fakes).
@@ -176,6 +178,9 @@ const waitsFor = (row: Record<string, unknown>, step: 'SCAN_MEASURE' | 'RENDER',
 /** A Blender run that was ended at its time limit (in any mode, wrapped by a converter or not). */
 const isBlenderTimeLimit = (error: unknown): boolean =>
   (error instanceof ConversionError && error.plumbing ? error.plumbing : plumbingFailure(error)) === 'TIMEOUT';
+
+/** Blender is switched off here (`BLENDER_MODE=off`): `blenderWorkspace` says so before it does anything. */
+const isBlenderOff = (error: unknown): boolean => error instanceof ConversionError && error.code === 'BLENDER_UNAVAILABLE';
 
 /** Blender could not do the work for a reason that is neither the file's nor the job's own stop. */
 const isBlenderPlumbing = (error: unknown): boolean =>
@@ -365,8 +370,15 @@ async function renderJob(job: PhotoModelRenderJob, log: PhotoModelLog, deps: Pho
         return noResult('BLENDER_TIME_LIMIT');
       }
       const failureCode = photoModelRenderFailure(error, signal); // throws the job's own stop on
-      log.warn({ versionId: job.versionId, failureCode, err: (error as Error).message.split('\n')[0] }, 'photo-model render failed');
-      return await write({ failureCode, reason: failureCode === 'RENDER_FAILED' ? 'BLENDER_VERDICT' : 'BLENDER_PLUMBING', validation });
+      log.warn({ versionId: job.versionId, failureCode, tries: job.tries, err: (error as Error).message.split('\n')[0] }, 'photo-model render failed');
+      if (failureCode === 'RENDER_FAILED') return await write({ failureCode, reason: 'BLENDER_VERDICT', validation });
+      // Blender switched off is a setting no later try changes: written at once.
+      if (isBlenderOff(error)) return await write({ failureCode, reason: 'BLENDER_OFF', validation });
+      // A runner that is gone, a lost connection, a binary that cannot start (a deploy restarts the runner): the try is
+      // used and nothing is written, so the runner sends the job once more. Only on the last try is it written; the
+      // round then fails with BLENDER_UNAVAILABLE and enrolment pauses (orchestrator's choice, 2026-11-15).
+      if (job.tries < PHOTO_MODEL_WORKER_MAX_TRIES) return noResult('BLENDER_PLUMBING');
+      return await write({ failureCode, reason: 'BLENDER_PLUMBING_LAST_TRY', validation });
     }
 
     // Every view, within the cap, before anything is stored.

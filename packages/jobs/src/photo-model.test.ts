@@ -48,10 +48,11 @@ describe('photo-model job payloads (OC-10a part 3c)', () => {
     expect(isPhotoModelJobType(undefined)).toBe(false);
   });
 
-  it('keeps the render deadline at or above Blender\'s limit plus the runner link\'s margin, and twice the measured time', () => {
-    expect(PHOTO_MODEL_WORKER_DEADLINE_SECONDS.render).toBeGreaterThanOrEqual(480 + 120);
+  it('the render deadline covers one try (Blender\'s limit, the link\'s margin) and one repair job in front; the scan has 600 s', () => {
+    expect(PHOTO_MODEL_WORKER_DEADLINE_SECONDS.render).toBe(1500);
+    expect(PHOTO_MODEL_WORKER_DEADLINE_SECONDS.render).toBeGreaterThanOrEqual(480 + 120 + 900);
     expect(PHOTO_MODEL_WORKER_DEADLINE_SECONDS.render).toBeGreaterThanOrEqual(2 * 141);
-    expect(PHOTO_MODEL_WORKER_DEADLINE_SECONDS.scan).toBe(300);
+    expect(PHOTO_MODEL_WORKER_DEADLINE_SECONDS.scan).toBe(600);
     expect(PHOTO_MODEL_JOB_OPTIONS.attempts).toBe(2);
   });
 });

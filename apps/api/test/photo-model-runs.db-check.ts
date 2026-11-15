@@ -954,7 +954,7 @@ describe('OC-10a part 2b: the purge in two phases and the delete rules (spec D8,
     expect(await runs.cancelForVendor(f.vendorId, id)).toBe(false);
     expect(await run(id)).toMatchObject({ status: 'CANCELLED', failure_code: 'CANCELLED_BY_VENDOR', purge_due: true, purged_at: null });
     expect((await run(id)).finished_at).not.toBeNull();
-    // Not yet: the grace of 20 minutes has not passed.
+    // Not yet: the grace of 30 minutes has not passed.
     expect(await runs.claimPurge(50)).toEqual([]);
     const claims = await Promise.all(stores.map((store) => store.runs.claimPurge(50, 0)));
     expect(claims.flat()).toEqual([{ id }]);
@@ -1001,11 +1001,11 @@ describe('OC-10a part 2b: the purge in two phases and the delete rules (spec D8,
     // Whatever it uploaded before it asked is still under the prefix: nothing is deleted until the grace is over.
     expect(await runs.claimPurge(50)).toEqual([]);
     expect(await runs.claimPurge(50, 600)).toEqual([]);
-    await endedAgo(id, 19);
+    await endedAgo(id, 29);
     expect(await runs.claimPurge(50)).toEqual([]);
     expect(await runs.claimPurge(50, 600)).toEqual([{ id }]);
     await setRun(id, { purge_lease_until: null });
-    await endedAgo(id, 21);
+    await endedAgo(id, 31);
     expect(await runs.claimPurge(50)).toEqual([{ id }]);
     expect(await runs.markPurged(id)).toBe('KEPT');
   });
@@ -1027,7 +1027,7 @@ describe('OC-10a part 2b: the purge in two phases and the delete rules (spec D8,
     expect(await count('photo_model_versions', 'run_id = $1', [id])).toBe(0);
     expect(await run(id)).toMatchObject({ status: 'CANCELLED', failure_code: 'ADMIN', lease_token: null, work: null });
     expect(await runs.claimPurge(50)).toEqual([]);
-    await endedAgo(id, 21);
+    await endedAgo(id, 31);
     expect(await runs.claimPurge(50)).toEqual([{ id }]);
     expect(await runs.markPurged(id)).toBe('KEPT');
   });

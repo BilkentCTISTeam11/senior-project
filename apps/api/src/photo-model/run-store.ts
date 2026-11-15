@@ -21,11 +21,13 @@ export const PHOTO_MODEL_ROW_LEASE_SECONDS = 480;
 export const PHOTO_MODEL_PURGE_LEASE_SECONDS = 300;
 /**
  * Review B1: how long an ended run's files are left alone before the purge deletes them. A worker job or a runner may still
- * be writing when a run is cancelled, fails or expires; this is longer than the longest of them: Blender's limit for a
- * render (480 s) plus the runner link's margin (120 s), the runner's row lease (480 s), and an upload. Part 3c and part 7
- * pass their own number to `claimPurge` once the server is measured; it must stay above those.
+ * be writing when a run is cancelled, fails or expires; this is longer than the longest of them: a render job's whole
+ * deadline (1500 s since part 3c, `PHOTO_MODEL_WORKER_DEADLINE_SECONDS.render` of `@keyif/jobs/photo-model`: one repair job
+ * in front in the queue, then Blender's limit of 480 s and the runner link's margin of 120 s; the job stops itself at its
+ * deadline), the runner's row lease (480 s), and an upload. A caller that passes its own number to `claimPurge` must keep
+ * it above the render deadline.
  */
-export const PHOTO_MODEL_PURGE_GRACE_SECONDS = 20 * 60;
+export const PHOTO_MODEL_PURGE_GRACE_SECONDS = 30 * 60;
 
 /** A programming error of a caller (a step the state machine does not allow, JSON with a score key): thrown, never stored. */
 export class PhotoModelStoreError extends Error {

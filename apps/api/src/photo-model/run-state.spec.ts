@@ -202,10 +202,16 @@ describe('what a failure does', () => {
     expect(PHOTO_MODEL_WORKER_FAILURE_CODES.filter(workerFailureEndsVersion)).toEqual(['RENDER_FAILED', 'VALIDATION']);
   });
 
-  it('review B4: a passed deadline sends the job once more, then the round fails with WORKER_TIMEOUT', () => {
-    expect(workerDeadlineEffect(1)).toEqual({ kind: 'REENQUEUE' });
-    expect(workerDeadlineEffect(2)).toEqual({ kind: 'FAIL_ROUND', code: 'WORKER_TIMEOUT' });
-    expect(workerDeadlineEffect(3)).toEqual({ kind: 'FAIL_ROUND', code: 'WORKER_TIMEOUT' });
+  it('review B4: a passed deadline sends the job once more; then a render fails the round with WORKER_TIMEOUT', () => {
+    expect(workerDeadlineEffect('RENDER', 1)).toEqual({ kind: 'REENQUEUE' });
+    expect(workerDeadlineEffect('RENDER', 2)).toEqual({ kind: 'FAIL_ROUND', code: 'WORKER_TIMEOUT' });
+    expect(workerDeadlineEffect('RENDER', 3)).toEqual({ kind: 'FAIL_ROUND', code: 'WORKER_TIMEOUT' });
+  });
+
+  it('part 3c: a scan whose second deadline passes lets the run go on unmeasured instead of failing it', () => {
+    expect(workerDeadlineEffect('SCAN_MEASURE', 1)).toEqual({ kind: 'REENQUEUE' });
+    expect(workerDeadlineEffect('SCAN_MEASURE', 2)).toEqual({ kind: 'CONTINUE_UNMEASURED' });
+    expect(workerDeadlineEffect('SCAN_MEASURE', 3)).toEqual({ kind: 'CONTINUE_UNMEASURED' });
   });
 
   it('every AiErrorCode for every task: budget waits, busy is released uncounted, a transient fault is retried once, an unusable draft is repaired once', () => {

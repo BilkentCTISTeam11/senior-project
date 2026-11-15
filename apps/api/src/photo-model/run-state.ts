@@ -286,11 +286,15 @@ export function workerFailureEffect(step: PhotoModelWorkerStep, code: string): P
 
 /**
  * B4: a waiting run whose deadline passed without a result. `tries` is the row's `worker_tries` (1 after the first
- * enqueue; a refused enqueue counted). The job is sent once more, then the round fails with WORKER_TIMEOUT, for a scan
- * as for a render (D1).
+ * enqueue; a refused enqueue counted). The job is sent once more. After the second deadline:
+ *  - a render fails the round with WORKER_TIMEOUT (D1);
+ *  - a scan lets the run go on unmeasured (orchestrator's choice of part 3c, 2026-11-15, in place of D1's "for a scan as
+ *    for a render"): the measure is optional, as after any failure code of a scan job (`workerFailureEffect`). Downstream
+ *    the frame is FRAME_UNMEASURED and the size SIZE_UNCHECKED.
  */
-export function workerDeadlineEffect(tries: number): PhotoModelFailureEffect {
-  return tries < PHOTO_MODEL_WORKER_MAX_TRIES ? { kind: 'REENQUEUE' } : { kind: 'FAIL_ROUND', code: 'WORKER_TIMEOUT' };
+export function workerDeadlineEffect(step: PhotoModelWorkerStep, tries: number): PhotoModelFailureEffect {
+  if (tries < PHOTO_MODEL_WORKER_MAX_TRIES) return { kind: 'REENQUEUE' };
+  return step === 'SCAN_MEASURE' ? { kind: 'CONTINUE_UNMEASURED' } : { kind: 'FAIL_ROUND', code: 'WORKER_TIMEOUT' };
 }
 
 type AiRow = 'BUDGET' | 'BUSY' | 'TRANSIENT' | 'UNUSABLE' | 'FAIL' | 'CONFIGURATION';

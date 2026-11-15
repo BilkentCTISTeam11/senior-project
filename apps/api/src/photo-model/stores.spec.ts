@@ -497,7 +497,7 @@ describe('PhotoModelRunStore: ends and the purge', () => {
     expect(text).not.toContain('purge_lease_until');
   });
 
-  it('review B1, phase two: only ended runs whose end is older than the grace are claimed for deletion (20 minutes unless told otherwise)', async () => {
+  it('review B1, phase two: only ended runs whose end is older than the grace are claimed for deletion (30 minutes unless told otherwise)', async () => {
     const { runs, calls } = fake(() => [{ id: RUN }]);
     expect(await runs.claimPurge(50)).toEqual([{ id: RUN }]);
     await runs.claimPurge(10, 0);
@@ -508,7 +508,8 @@ describe('PhotoModelRunStore: ends and the purge', () => {
     expect(text).toContain("purge_lease_until = now() + interval '300 seconds', purge_attempt_at = clock_timestamp()");
     expect(text).not.toMatch(/'PENDING'|'RUNNING'|'READY'/);
     expect(calls[0]!.values).toEqual([PHOTO_MODEL_PURGE_GRACE_SECONDS, 50]);
-    expect(PHOTO_MODEL_PURGE_GRACE_SECONDS).toBe(1200);
+    // Part 3c: above a render job's whole deadline (1500 s), with room for an upload.
+    expect(PHOTO_MODEL_PURGE_GRACE_SECONDS).toBe(1800);
     expect(calls[1]!.values).toEqual([0, 10]);
     await expect(runs.claimPurge(10, -1)).rejects.toMatchObject({ code: 'INPUT_INVALID' });
   });

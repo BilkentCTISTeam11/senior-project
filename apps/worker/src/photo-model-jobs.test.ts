@@ -326,14 +326,28 @@ describe('photo-model-render', () => {
     expect(w.puts).toEqual([]);
   });
 
+  it('Blender switched off is written at once: BLENDER_UNAVAILABLE on the run, the version stays RENDERING for the runner', async () => {
+    const w = world();
+    vi.mocked(w.deps.render).mockRejectedValue(new ConversionError('Blender is unavailable', 'BLENDER_UNAVAILABLE', false));
+    expect(await w.render(1)).toMatchObject({ status: 'WRITTEN', failureCode: 'BLENDER_UNAVAILABLE', reason: 'BLENDER_OFF' });
+    expect(w.state.run.worker_failure_code).toBe('BLENDER_UNAVAILABLE');
+    expect(w.state.version).toMatchObject({ status: 'RENDERING', failure_code: null });
+    expect(w.puts).toEqual([]);
+  });
+
   it.each([
-    ['Blender is switched off', () => new ConversionError('Blender is unavailable', 'BLENDER_UNAVAILABLE', false)],
     ['the runner is gone', () => new BlenderInfrastructureError('runner socket closed')],
     ['the binary cannot be started', () => Object.assign(new Error('spawn blender ENOENT'), { code: 'ENOENT' })],
-  ])('%s: BLENDER_UNAVAILABLE on the run, the version stays RENDERING for the runner', async (_name, error) => {
+    ['the disk is full', () => Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' })],
+  ])('%s: the first try is used without a word; the last try writes BLENDER_UNAVAILABLE', async (_name, error) => {
     const w = world();
     vi.mocked(w.deps.render).mockRejectedValue(error());
-    expect(await w.render()).toMatchObject({ status: 'WRITTEN', failureCode: 'BLENDER_UNAVAILABLE' });
+    expect(await w.render(1)).toMatchObject({ status: 'NO_RESULT', reason: 'BLENDER_PLUMBING' });
+    expect(w.rowWrites()).toBe(0);
+    expect(w.state.run).toMatchObject({ worker_failure_code: null, worker_result_at: null });
+    // The runner's deadline passes and it sends the job again.
+    w.enqueueAgain();
+    expect(await w.render(2)).toMatchObject({ status: 'WRITTEN', failureCode: 'BLENDER_UNAVAILABLE', reason: 'BLENDER_PLUMBING_LAST_TRY' });
     expect(w.state.run.worker_failure_code).toBe('BLENDER_UNAVAILABLE');
     expect(w.state.version).toMatchObject({ status: 'RENDERING', failure_code: null });
     expect(w.puts).toEqual([]);
@@ -350,6 +364,9 @@ describe('photo-model-render', () => {
     const w = world();
     vi.mocked(w.deps.render).mockRejectedValue(Object.assign(new Error('Command failed: blender timed out after 480 s'), { killed: true }));
     expect(await w.render()).toMatchObject({ status: 'NO_RESULT', reason: 'BLENDER_TIME_LIMIT' });
+    // On the last try too: the runner's second deadline ends the round as WORKER_TIMEOUT, and enrolment is not paused.
+    w.enqueueAgain();
+    expect(await w.render(2)).toMatchObject({ status: 'NO_RESULT', reason: 'BLENDER_TIME_LIMIT' });
     expect(w.rowWrites()).toBe(0);
     expect(w.state.run).toMatchObject({ worker_failure_code: null, worker_result_at: null });
     expect(w.state.version.status).toBe('RENDERING');

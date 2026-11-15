@@ -449,17 +449,38 @@ Code: `packages/jobs/src/photo-model.ts` and `photo-model-keys.ts` (entry `@keyi
 - **Writes.** The worker runs the API's own statements (`recordScanResult`, `recordRenderResult`, `workerMayWrite`);
   `photo-model-contract.test.ts` reads `run-store.ts` and fails when they differ. The worker asks `workerMayWrite`
   before each of its seven uploads. It has no delete.
-- **Deadlines** (`PHOTO_MODEL_WORKER_DEADLINE_SECONDS`): scan 300 s, render 600 s (2 × 141 s measured is 282 s; the
-  floor is 480 s + 120 s). They run from the enqueue, so the wait in the queue counts. The job reads the time left
-  from the row and stops itself at the deadline without writing. The purge grace of 20 minutes stays above 600 s plus
-  an upload.
+- **Deadlines** (`PHOTO_MODEL_WORKER_DEADLINE_SECONDS`): scan 600 s, render 1500 s (orchestrator's choices 2 and 4
+  below). They run from the enqueue, so the wait in the queue counts. The job reads the time left from the row and
+  stops itself at the deadline without writing. The purge grace is 30 minutes, above the render deadline plus an
+  upload.
 - **What is written as a failure, and what is not.** Written: `VALIDATION` (the build is missing, over 32 MiB, not a
   GLB, or fails `validateGlb` at the product's size and the asset budget), `RENDER_FAILED` (Blender's verdict, a view
-  missing or over 1.5 MiB), `BLENDER_UNAVAILABLE` (Blender off, no runner, a lost connection, a binary that cannot
-  start), `SCAN_UNREADABLE` (also: no usable scan asset, no raw file, no declared size). **Not written:** Blender's
-  time limit on a render, the row's deadline, the job's own stop, a storage or database fault. Those leave the try
-  open; the runner's deadline sends the job once more and then ends the round as `WORKER_TIMEOUT`. So the open point
-  above is decided: **a time limit counts as a try and does not pause enrolment.**
+  missing or over 1.5 MiB), `BLENDER_UNAVAILABLE` (Blender switched off, at once; no runner, a lost connection or a
+  binary that cannot start, only on the last try: choice 1 below), `SCAN_UNREADABLE` (also: no usable scan asset, no
+  raw file, no declared size). **Not written:** Blender's time limit on a render, Blender's plumbing before the last
+  try, the row's deadline, the job's own stop, a storage or database fault. Those leave the try open; the runner's
+  deadline sends the job once more and then ends the round as `WORKER_TIMEOUT`. So the open point above is decided:
+  **a time limit counts as a try and does not pause enrolment.**
+- **Orchestrator's choices (2026-11-15)**, not owner answers; each is one constant or one function.
+  1. **A runner that is gone or a lost connection during a render** uses the try up and writes nothing; on the last
+     try the job writes `BLENDER_UNAVAILABLE`, so the round fails and enrolment pauses for 30 minutes as D1 says. Only
+     "Blender is switched off" is written at once. A deploy that restarts the runner no longer fails the renders in
+     flight.
+  2. **The render deadline is 1500 s** for the first opening: one try (480 s + 120 s) plus one repair job in front in
+     the queue (900 s). The purge grace rose from 20 to 30 minutes to stay above it
+     (`PHOTO_MODEL_PURGE_GRACE_SECONDS`). **Before the route opens beyond the owner's vendor, the two jobs get a queue
+     and a worker slot of their own** (Blender's line still serialises); the deadline then goes back to one try.
+  3. **A scan job whose second deadline passes lets the run go on unmeasured** instead of failing it with
+     `WORKER_TIMEOUT` (`workerDeadlineEffect(step, tries)`); the frame is then `FRAME_UNMEASURED` and the size
+     `SIZE_UNCHECKED`. This replaces D1's "after the second deadline the run is `FAILED/WORKER_TIMEOUT`" for scans;
+     for renders it stands.
+  4. **The scan deadline is 600 s** (D1 said five minutes): Blender's 180 s and the link's 120 s for a USDZ or FBX,
+     the rest for the queue.
+  5. **A rendered version's size ceiling is the asset budget, 5 MiB** (`ASSET_MAX_FILE_BYTES`, what `process-asset`
+     applies at accept), not D8's 6 MiB: nothing is rendered that accept would reject. D8's 6 MiB stays as the storage
+     cap of the key.
+- **A database check of the worker's statements** runs on a disposable database:
+  `apps/worker/test/photo-model-jobs.db-check.ts` (`pnpm --filter @keyif/worker test:photo-model-jobs-db:reviewed`).
 - **Scan.** On its last try a scan job whose conversion fails for Blender's plumbing writes `BLENDER_UNAVAILABLE`, so
   the run goes on unmeasured instead of failing. Slice heights are read from `work.scanSliceHeights` on the run's row
   when the runner puts a list there; otherwise every 40 mm up to 0.44 m (no draft exists at `SCAN_MEASURE`).

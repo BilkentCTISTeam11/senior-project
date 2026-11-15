@@ -16,6 +16,7 @@
     "height-map:backfill": "tsx src/height-map-backfill.ts",
     "wall-ids:backfill": "tsx src/wall-ids-backfill.ts",
     "test:wall-ids-backfill:reviewed": "vitest run --config vitest.wall-ids-backfill.config.ts",
+    "test:photo-model-jobs-db:reviewed": "vitest run --config vitest.photo-model-jobs-db.config.ts",
     "build": "tsc -p tsconfig.json && node scripts/copy-repair-scripts.mjs",
     "start": "node dist/main.js",
     "typecheck": "tsc --noEmit -p tsconfig.json",
