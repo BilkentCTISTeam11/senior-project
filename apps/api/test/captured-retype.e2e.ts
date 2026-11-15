@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { CAPTURE_REGISTRY, type RoomDocument } from '@keyif/scene-schema';
+import type { Prisma } from '../src/generated/prisma/client';
 import { bearer, createTestApp, registerUser, type TestApp } from './helpers/app';
 
 // Validation is asynchronous; these retype assertions protect all room truth, including updatedAt.
@@ -183,7 +184,7 @@ it('canonicalizes a stored legacy label and bypasses current geometry business c
       o.id === objectId ? { ...o, category: 'sofa', userCorrected: false } : o,
     ),
   };
-  await t.prisma.room.update({ where: { id: roomId }, data: { document: legacy } });
+  await t.prisma.room.update({ where: { id: roomId }, data: { document: legacy as unknown as Prisma.InputJsonValue } });
   const result = await patch('seating.sofa').expect(200);
   expect(result.body.document.capturedObjects[0].category).toBe('seating.sofa');
   expect(result.body.document.capturedObjects[0].userCorrected).toBe(true);

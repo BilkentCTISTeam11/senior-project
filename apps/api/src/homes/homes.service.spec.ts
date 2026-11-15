@@ -97,6 +97,22 @@ describe('roomGeometries (P3-2g §5.1)', () => {
     expect((await read({ stair_objects: null })).geometry?.stairObjects).toEqual([]);
   });
 
+  it('LV-8a: one unknown preset kind or extra preset parameter does not drop the whole raised list (the schema is permissive)', async () => {
+    const plain = { id: 'a', x: 0, z: 0, width: 1, depth: 1, elevation: 0.1 };
+    const grouped = { ...plain, id: 'b', x: 2, groupId: 'g', preset: { kind: 'lower-case-or-newer-kind', params: { n: 3, shape: 'ring', origin: [1, 2], extra: { nested: true } } } };
+    const ring = { id: 'r', x: 1, z: 1, width: 2, depth: 2, elevation: 0.2, polygon: [[1, 1], [3, 1], [3, 3], [1, 3]], holes: [[[1.5, 1.5], [1.5, 2.5], [2.5, 2.5]]] };
+    const { geometry } = await read({ raised_areas: [plain, grouped, ring] });
+    expect(geometry?.raisedAreas.map((a) => a.id)).toEqual(['a', 'b', 'r']);
+    expect(geometry?.raisedAreas[1]?.preset?.kind).toBe('lower-case-or-newer-kind');
+  });
+
+  it('LV-8a: one malformed raised area drops only itself, the good ones are kept', async () => {
+    const good = { id: 'a', x: 0, z: 0, width: 1, depth: 1, elevation: 0.1 };
+    const { geometry } = await read({ raised_areas: [good, { id: 'bad', x: 'x' }, { ...good, id: 'c', x: 2 }] });
+    expect(geometry?.raisedAreas.map((a) => a.id)).toEqual(['a', 'c']);
+    expect((await read({ raised_areas: 'oops' })).geometry?.raisedAreas).toEqual([]);
+  });
+
   it('reads raisedAreas leniently (P3-3c C0)', async () => {
     const area = { id: 'ra', x: 0.5, z: 0.5, width: 1, depth: 1, elevation: 0.15 };
     const ok = await read({ raised_areas: [area] });

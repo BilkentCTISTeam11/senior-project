@@ -29,6 +29,8 @@ import {
   openGlazedShare,
   curtainLayerRole,
   type CurtainLayerRole,
+  designOf,
+  effectiveRoom,
 } from '@keyif/scene-engine';
 import { type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { deviceTier } from '../../lib/device';
@@ -45,6 +47,8 @@ import { glassShare, useOpeningGlass } from './glazedOpenings';
 import { doorIsOpen, slideSpecOf } from './slidingProduct';
 import { onLampShadowRefresh } from './lampShadows';
 import { SHADOW_ONLY_LAYER } from './shadowLayers';
+import { mergeFillLights, skylightFillLights } from './skylight/skylightFill';
+import { useSkylightStatus } from './skylight/skylightStatus';
 
 // Task 57-A: the window fills are RectAreaLights, whose shaders need the LTC lookup tables. Once, before
 // any of them renders.
@@ -207,6 +211,8 @@ function WindowFills({
 }) {
   const openDoors = useEditorStore((s) => s.openDoors);
   const draftOpeningId = useEditorStore((s) => s.draftOpeningId);
+  const ceilingExposure = useEditorStore((s) => s.ceilingExposure);
+  const skylightCutFailed = useSkylightStatus((s) => s.cutFailed);
   const glass = useOpeningGlass();
   const fills = useMemo(() => {
     const loaded = new Set(
@@ -236,7 +242,7 @@ function WindowFills({
         curtainRoles.set(item.id, curtainLayerRole(product));
       }
     }
-    return windowFillLights(room, scene, exterior, {
+    const windows = windowFillLights(room, scene, exterior, {
       max,
       fittedOpeningIds: loaded,
       glazedOpenings,
@@ -245,7 +251,12 @@ function WindowFills({
       curtains,
       curtainRoles,
     });
-  }, [room, scene, products, exterior, max, openDoors, draftOpeningId, glass]);
+    // LV-8g-2: a skylight's sky fill shares the window slots (a room without one gets its window fills back untouched).
+    // A covered ceiling (a room above) sees no sky, and a skylight whose slab cut failed lets nothing in.
+    if (ceilingExposure === 'COVERED' || skylightCutFailed || !scene.designZones?.some((z) => z.kind === 'CEILING_OPENING')) return windows;
+    const design = designOf(effectiveRoom(room, { designZones: scene.designZones }));
+    return mergeFillLights(windows, skylightFillLights(room, design, exterior, { max }), max);
+  }, [room, scene, products, exterior, max, openDoors, draftOpeningId, glass, ceilingExposure, skylightCutFailed]);
   const slots = windowFillSlots(fills.length, max);
   const park = useParkPosition(room);
   return (
@@ -276,7 +287,8 @@ function WindowFillSlot({
     <rectAreaLight
       name="window-fill"
       position={fill?.position ?? park}
-      rotation={[0, fill?.rotationY ?? 0, 0]}
+      // A skylight's fill faces down (-z turned to -y), a window's fill is upright; the yaw is applied last as for the fixture area lights.
+      rotation={fill && fill.direction[1] < -0.5 ? [-Math.PI / 2, fill.rotationY, 0, 'YXZ'] : [0, fill?.rotationY ?? 0, 0]}
       width={fill?.width ?? 1}
       height={fill?.height ?? 1}
       intensity={fill?.intensity ?? 0}

@@ -1,4 +1,4 @@
-import { pointInPolygon, polygonArea } from '@keyif/scene-engine';
+import { pointInPolygon, pointInRegion, polygonArea, regionTriangles, type AreaRegion } from '@keyif/scene-engine';
 import type { Vec2 } from '@keyif/scene-schema';
 
 /**
@@ -39,4 +39,23 @@ export function labelPoint(polygon: readonly Vec2[]): Vec2 {
     }
   }
   return best ?? (pointInPolygon(mean, polygon) ? mean : polygon[0]!);
+}
+
+/**
+ * LV-8b: a plan label point for a ring (outline minus holes): the outline's label point when it belongs to the region, else the
+ * centre of the region's largest triangle (always inside the area, never in a hole). Without holes it is `labelPoint(outline)`.
+ */
+export function regionLabelPoint(region: AreaRegion): Vec2 {
+  const point = labelPoint(region.outline);
+  if (region.holes.length === 0 || pointInRegion(point, region)) return point;
+  let best: Vec2[] | null = null;
+  let bestArea = -1;
+  for (const t of regionTriangles(region)) {
+    const a = polygonArea(t);
+    if (a > bestArea) {
+      bestArea = a;
+      best = t;
+    }
+  }
+  return best ? [(best[0]![0] + best[1]![0] + best[2]![0]) / 3, (best[0]![1] + best[1]![1] + best[2]![1]) / 3] : point;
 }

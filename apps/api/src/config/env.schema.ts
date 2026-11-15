@@ -66,6 +66,23 @@ export const envSchema = z.object({
    * SCENE_CAPABILITY_REQUIRED on a design that holds such content, whatever the flag.
    */
   SKIRTING_ENABLED: bool.default(false),
+  /**
+   * LV-8 ADR-1 free colour (`material-color-v1`): while false, a new or changed `colorHex` on a floor, wall, ceiling,
+   * structure finish or baseboard is refused (422 FEATURE_DISABLED); unchanged stored colours stay saveable and removal-only
+   * edits are always allowed. A client that did not declare `material-color-v1` is refused 409 SCENE_CAPABILITY_REQUIRED on a
+   * design that holds a colour, whatever the flag.
+   */
+  MATERIAL_COLOR_ENABLED: bool.default(false),
+  /**
+   * LV-8 ADR-1 design layer (`design-zones-v1`, `design-walls-v1`, `design-openings-v1`): one flag per content family of
+   * `SceneDocument.designZones` (floor zones, ceiling zones and ceiling presets; wall zones, new walls and joinery; ceiling openings and designed
+   * openings). While false, a new or changed zone of the family is refused (422 FEATURE_DISABLED); unchanged stored zones stay saveable
+   * and removal-only edits are always allowed. A client that did not declare the key is refused 409 SCENE_CAPABILITY_REQUIRED on a
+   * design that holds such a zone, whatever the flag. ROLLBACK means flag off, never reverting the API (an older zod strips the layer).
+   */
+  DESIGN_ZONES_ENABLED: bool.default(false),
+  DESIGN_WALLS_ENABLED: bool.default(false),
+  DESIGN_OPENINGS_ENABLED: bool.default(false),
 
   /**
    * M9-4 scan-to-editor matcher (docs/tasks/mobile/M9-4-scan-to-editor-matcher-worker.md §6). While false (the default) nothing is

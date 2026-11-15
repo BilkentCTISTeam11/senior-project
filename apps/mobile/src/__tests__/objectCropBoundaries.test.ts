@@ -54,8 +54,8 @@ it('builds the raw-scan upload payload without any crop key, path or byte', () =
 it('keeps crop access in one module that the share and upload paths never import', () => {
   const users = files(src).filter((path) => /objectCropStats|deleteObjectCrops|object-crops/.test(readFileSync(path, 'utf8')));
   // M9-1b3: the flagged upload is its own module (objectCropUpload.ts). M9-3D: account deletion wipes the owner's sidecars on this
-  // phone (account/pendingWipe.ts); neither is part of a share or a raw-scan upload.
-  expect(users.map((path) => path.slice(src.length + 1)).sort()).toEqual(['account/pendingWipe.ts', 'capture/objectCropUpload.ts', 'capture/objectCrops.ts']);
+  // phone (account/pendingWipe.ts); neither is part of a share or a raw-scan upload. M9-3c: the consent purge removes the sidecars when a consent is withdrawn.
+  expect(users.map((path) => path.slice(src.length + 1)).sort()).toEqual(['account/pendingWipe.ts', 'capture/detectorConsentPurge.ts', 'capture/objectCropUpload.ts', 'capture/objectCrops.ts']);
   for (const path of ['capture/capture.api.ts', 'app/settings/raw-scans.tsx']) {
     expect(readFileSync(join(src, path), 'utf8')).not.toMatch(/objectCrops|crop/i);
   }

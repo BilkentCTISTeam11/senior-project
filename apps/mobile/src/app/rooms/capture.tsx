@@ -9,6 +9,11 @@ import { useSession } from '../../auth/session';
 import { CaptureNormalizationError, type CaptureProbeSetup } from '../../capture/types';
 import { captureNativeErrorCode, startCapture } from '../../capture/capture';
 import { syncDetectorModel } from '../../capture/detectorModel';
+import { consentCurrent, declineKey, consentText, nextConsentCard } from '../../capture/detectorConsent';
+import { useConsentDeclines } from '../../capture/consentDeclines';
+import { DetectorConsentCard } from '../../capture/DetectorConsentCard';
+import { ScanNotice } from '../../capture/ScanNotice';
+import { detectorDeviceSupported, detectorReadiness } from '../../capture/detectorState';
 import { captureConsentRequiredVersion, hasActiveCaptureConsent, hasCurrentCaptureConsent } from '../../capture/flow';
 import { CAPTURE_CONSENT_TEXT_VERSION } from '../../i18n';
 import { sampleScan } from '../../capture/sample';
@@ -47,6 +52,35 @@ export default function Capture() {
   const [message, setMessage] = useState<string | null>(null);
   const [homeIntro, setHomeIntro] = useState(false);
   const [homeName, setHomeName] = useState('');
+  // M9-3c: the optional detector consent cards (T2, T3, T3b) and the scan notice (T4).
+  const declined = useConsentDeclines((state) => state.declined);
+  const owner = useSession((state) => state.principal?.id);
+  const [consentGranted, setConsentGranted] = useState(false);
+  const [notice, setNotice] = useState(false);
+  // Cards only where the detector can run (iOS, capability class A): nothing to grant elsewhere.
+  const consentCard = detectorDeviceSupported() ? nextConsentCard(me.data, declined, owner) : null;
+  const startButton = useRef<View>(null);
+  // The 400 ms wait between the notice sheet closing and the native scan starting: cleared when the screen goes (no scan may start
+  // from a screen that is no longer there).
+  const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (noticeTimer.current) clearTimeout(noticeTimer.current); noticeTimer.current = null; }, []);
+  const hadConsentCard = useRef(false);
+  /** VoiceOver focus back to "Taramayı başlat" when a consent card or the scan notice closes (its focused control is gone). */
+  const focusStart = () => {
+    if (Platform.OS !== 'ios' && Platform.OS !== 'android') return;
+    const task = InteractionManager.runAfterInteractions(() => {
+      const handle = findNodeHandle(startButton.current);
+      if (handle != null) AccessibilityInfo.setAccessibilityFocus(handle);
+    });
+    return task;
+  };
+  useEffect(() => {
+    if (consentCard) { hadConsentCard.current = true; return; }
+    if (!hadConsentCard.current) return;
+    hadConsentCard.current = false;
+    setConsentGranted(false);
+    return focusStart()?.cancel;
+  }, [consentCard]);
   const homeAvailable = isHomeCaptureAvailable();
   // P3-5a: `resumeHome` (from the home screen's "Odaya devam / oda ekle") makes this session add rooms to that home.
   const resumeId = typeof resumeHome === 'string' && resumeHome ? resumeHome : null;
@@ -113,6 +147,16 @@ export default function Capture() {
         }}
       />
     );
+  /** T4: before every scan the detector will assist, the short notice first; "Anladım" starts the scan. */
+  function requestStart() {
+    if (captureRunning.current || updateRequired || (!current && !accepted)) return;
+    const resuming = !!useCaptureStore.getState().input;
+    if (!resuming && me.data?.entitlements.captureEnabled && detectorReadiness().state !== 'off' && consentCurrent(me.data, 'OBJECT_PHOTOS')) {
+      setNotice(true);
+      return;
+    }
+    void capture(false);
+  }
   async function capture(sample: boolean) {
     if (captureRunning.current || updateRequired || (!current && !accepted)) return;
     if (!me.data?.entitlements.captureEnabled) {
@@ -298,15 +342,25 @@ export default function Capture() {
                 />
               </View>
             )}
+            {consentCard && (
+              <DetectorConsentCard
+                key={consentCard}
+                testID={`capture-consent-card-${consentCard}`}
+                type={consentCard}
+                me={me.data}
+                focusOnMount={consentGranted}
+                onGranted={() => setConsentGranted(true)}
+                onDismiss={() => useConsentDeclines.getState().decline(declineKey(owner, consentCard, consentText(consentCard)?.version ?? 0))}
+              />
+            )}
             <Button
+              ref={startButton}
               testID="capture-start"
               variant={homePrimary ? 'secondary' : 'primary'}
               loading={busy}
               disabled={updateRequired || (!current && !accepted)}
               accessibilityHint={!current && !accepted ? t('capture.consentHint') : undefined}
-              onPress={() => {
-                void capture(false);
-              }}
+              onPress={requestStart}
             >
               {t(useCaptureStore.getState().input ? 'capture.continueReview' : 'capture.start')}
             </Button>
@@ -422,6 +476,18 @@ export default function Capture() {
           </>
         )}
       </View>
+      <ScanNotice
+        visible={notice}
+        photos={consentCurrent(me.data, 'OBJECT_PHOTOS')}
+        onCancel={() => { setNotice(false); focusStart(); }}
+        onContinue={() => {
+          setNotice(false);
+          // The native scan is presented only after the sheet's fade-out: a native view controller cannot be presented while an
+          // RN Modal is still dismissing on iOS.
+          if (noticeTimer.current) clearTimeout(noticeTimer.current);
+          noticeTimer.current = setTimeout(() => { noticeTimer.current = null; void capture(false); }, 400);
+        }}
+      />
     </Screen>
   );
 }

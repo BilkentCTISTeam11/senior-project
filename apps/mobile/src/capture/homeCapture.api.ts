@@ -1,5 +1,6 @@
 import { ApiError, unwrap, type ApiPaths } from '@keyif/api-client';
 import { useQuery } from '@tanstack/react-query';
+import type { RoomDocument } from '@keyif/scene-schema';
 import { client } from '../api/client';
 import { queryClient } from '../api/queryClient';
 import { refreshRooms } from '../rooms/rooms.api';
@@ -78,7 +79,15 @@ export function fetchReviewRoom(roomId: string): Promise<RoomDetail> {
  * `capturedObjectVisibility` (objects turned into walls, or shown again), only when a visibility changed. P3-2g-h A4:
  * `ceilingAreas: []` when "Bu bir dolap" removed the dropped ceiling.
  */
-export type RoomInteriorBody = Pick<JsonBody<ApiPaths['/api/v1/rooms/{id}']['patch']>, 'structures' | 'structureOpenings' | 'capturedObjectVisibility' | 'ceilingAreas'>;
+type RoomPatchBody = JsonBody<ApiPaths['/api/v1/rooms/{id}']['patch']>;
+/**
+ * LV-8a: the phone's own typing of the area lists (the generated client predates `holes`, `bandSplit`, `groupId`, `preset`
+ * and `shapes`). `ceilingAreas` is the room's FULL list, every area exactly as loaded (never `[]` while others stay);
+ * `shapes: 2` marks "this client sends full lists" and is sent only when the stored list holds more than one area, so a room
+ * with 0 or 1 areas sends exactly what it did before. The call always adds `baseUpdatedAt` (the marked path requires it).
+ */
+export type RoomInteriorBody = Pick<RoomPatchBody, 'structures' | 'structureOpenings' | 'capturedObjectVisibility'>
+  & { ceilingAreas?: readonly RoomDocument['ceilingAreas'][number][]; shapes?: number };
 /**
  * Full-replace openings PATCH (ids kept), guarded by `baseUpdatedAt` (409 ROOM_CHANGED); the home is refetched after.
  * `interior` (P3-2g-f) replaces the structures and their openings, and sets object visibility; omitted, the server keeps them.
@@ -86,7 +95,7 @@ export type RoomInteriorBody = Pick<JsonBody<ApiPaths['/api/v1/rooms/{id}']['pat
 export async function saveRoomOpenings(
   homeId: string, roomId: string, openings: RoomOpeningsBody, baseUpdatedAt: string, interior?: RoomInteriorBody,
 ): Promise<RoomDetail> {
-  const room = await unwrap<RoomDetail>(client.PATCH('/api/v1/rooms/{id}', { params: { path: { id: roomId } }, body: { openings, ...interior, baseUpdatedAt } }));
+  const room = await unwrap<RoomDetail>(client.PATCH('/api/v1/rooms/{id}', { params: { path: { id: roomId } }, body: { openings, ...interior, baseUpdatedAt } as RoomPatchBody }));
   await afterHomeEdit(homeId);
   return room;
 }

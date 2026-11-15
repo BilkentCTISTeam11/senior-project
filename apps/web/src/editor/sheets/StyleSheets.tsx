@@ -201,7 +201,7 @@ function FloorTab() {
   if (!current) return null;
   return <SurfacePicker target="FLOOR" current={current} onPick={setFloor} hideLibrary>
     <LibraryScrollMemory memoryKey="FLOOR" />
-    <Swatches items={FLOOR_MATERIALS} current={current.productId ? '' : current.key} onPick={setFloor} />
+    <Swatches items={FLOOR_MATERIALS} current={current.productId || current.colorHex ? '' : current.key} onPick={setFloor} />
   </SurfacePicker>;
 }
 
@@ -440,7 +440,7 @@ function BaseboardSection() {
 function WallSurfacePicker({ current, onPick }: { current: MaterialRef; onPick: (material: string | MaterialRef) => void }) {
   return (
     <SurfacePicker target="WALL" current={current} onPick={onPick} hideLibrary>
-      <WallMaterialPicker memoryKey="WALL" current={current.productId ? '' : current.key} onPick={onPick} />
+      <WallMaterialPicker memoryKey="WALL" current={current.productId || current.colorHex ? '' : current.key} onPick={onPick} />
     </SurfacePicker>
   );
 }
@@ -459,10 +459,10 @@ function CeilingPicker() {
     <SurfacePicker target="CEILING" current={current} onPick={setCeiling}>
       {legacy && (
         <div className="mb-4">
-          <Swatches items={[legacy]} current={current.productId ? '' : key} onPick={setCeiling} />
+          <Swatches items={[legacy]} current={current.productId || current.colorHex ? '' : key} onPick={setCeiling} />
         </div>
       )}
-      <WallMaterialPicker memoryKey="CEILING" current={current.productId ? '' : key} onPick={setCeiling} />
+      <WallMaterialPicker memoryKey="CEILING" current={current.productId || current.colorHex ? '' : key} onPick={setCeiling} />
     </SurfacePicker>
   );
 }
@@ -1762,7 +1762,7 @@ export function RoomSheet({ tab, onClose }: { tab: RoomTab; onClose: () => void 
                   <WallMaterialPicker
                     memoryKey="STRUCTURE"
                     scrollMemory={false}
-                    current={current.productId ? '' : current.key}
+                    current={current.productId || current.colorHex ? '' : current.key}
                     onPick={onPick}
                   />
                 </SurfacePicker>

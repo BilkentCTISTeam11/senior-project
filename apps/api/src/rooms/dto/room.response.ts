@@ -116,10 +116,24 @@ export class DesignFeaturesResponse {
   curtainLayers!: boolean;
   @ApiProperty({ description: 'CV2-25 skirting presets are enabled in this environment (SKIRTING_ENABLED).' })
   skirting!: boolean;
+  @ApiProperty({ description: 'LV-8 free colours (material-color-v1) are enabled in this environment (MATERIAL_COLOR_ENABLED).' })
+  materialColor!: boolean;
+  @ApiProperty({ description: 'LV-8 design layer: floor zones and ceiling presets (design-zones-v1) are enabled in this environment (DESIGN_ZONES_ENABLED).' })
+  designZones!: boolean;
+  @ApiProperty({ description: 'LV-8 design layer: wall zones, new walls and joinery (design-walls-v1) are enabled in this environment (DESIGN_WALLS_ENABLED).' })
+  designWalls!: boolean;
+  @ApiProperty({ description: 'LV-8 design layer: ceiling openings and designed openings (design-openings-v1) are enabled in this environment (DESIGN_OPENINGS_ENABLED).' })
+  designOpenings!: boolean;
 }
 
 export class DesignDetailResponse extends DesignSaveResponse implements DesignDetail {
   @ApiProperty({ type: DesignFeaturesResponse }) features!: DesignFeaturesResponse;
+  @ApiPropertyOptional({
+    enum: ['TOP', 'COVERED', 'UNKNOWN'],
+    description:
+      'LV-8g: whether the room ceiling is open to the sky (top storey of its home, nothing on a higher level above its footprint). A hint only; the server is the authority. Recomputed on every read; present only while DESIGN_OPENINGS_ENABLED is on or the design holds a ceiling opening.',
+  })
+  ceilingExposure?: 'TOP' | 'COVERED' | 'UNKNOWN';
 }
 
 export class DesignCheckResponse {

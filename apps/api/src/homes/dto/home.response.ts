@@ -46,7 +46,7 @@ export class HomeSpaceRoomResponse implements HomeSpaceRoomView {
   @ApiProperty({
     type: 'array',
     items: { type: 'object', additionalProperties: true },
-    description: 'Raised floor areas (rectangles); empty when none or unreadable',
+    description: 'Raised floor areas (rectangles, split or band pieces, free polygons with optional `holes`; LV-8a); empty when none or unreadable',
   })
   raisedAreas!: RaisedArea[];
   @ApiPropertyOptional({

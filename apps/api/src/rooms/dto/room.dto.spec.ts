@@ -85,6 +85,21 @@ describe('UpdateRoomDto.capturedObjectVisibility (P3-2g-f §12 A2)', () => {
   });
 });
 
+describe('UpdateRoomDto.shapes (LV-8a stale-client marker)', () => {
+  const update = (value: unknown) => pipe.transform(value, { type: 'body', metatype: UpdateRoomDto });
+
+  it('accepts an integer from 2 to 9 next to a full list, and is optional', async () => {
+    expect((await update({ name: 'x' })).shapes).toBeUndefined();
+    for (const shapes of [2, 3, 9]) expect((await update({ shapes, raisedAreas: [], baseUpdatedAt: '2026-01-01T00:00:00.000Z' })).shapes).toBe(shapes);
+  });
+
+  it('refuses 0, 1, 10, a fraction and text; the create routes do not take it (forbidNonWhitelisted)', async () => {
+    for (const shapes of [0, 1, 10, 2.5, 'two']) expect((await messages(() => update({ shapes }))).length).toBeGreaterThan(0);
+    const capture = await messages(() => pipe.transform(body({ shapes: 2 }), { type: 'body', metatype: CaptureRoomDto }));
+    expect(capture.join(' ')).toContain('shapes');
+  });
+});
+
 describe('zones on the update, create and capture bodies (P3-4 S2)', () => {
   const zone = { id: 'kitchen', name: 'Mutfak', roomType: 'KITCHEN', polygon: [[2, 0], [4, 0], [4, 4], [2, 4]], source: 'USER' };
   const update = (value: unknown) => pipe.transform(value, { type: 'body', metatype: UpdateRoomDto });
