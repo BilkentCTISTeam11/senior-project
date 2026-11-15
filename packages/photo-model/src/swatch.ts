@@ -7,7 +7,9 @@
 import sharp from 'sharp';
 import { decodePhoto, type DecodedPhoto } from './photos.js';
 
-const TILE = 256;
+/** The side of a tile's square in pixels: a wrapped tile is one square, a tile of mirror images two by two. */
+export const SWATCH_TILE_PX = 256;
+const TILE = SWATCH_TILE_PX;
 /** A patch smaller than this in the photo has no pattern worth repeating. */
 const MIN_PATCH_PX = 64;
 /** The share of a tile's pixels that must stay below white after the colour is set. */
@@ -48,6 +50,21 @@ export async function swatchTile(
   return swatchTileDecoded(await decodePhoto(photo), rect, width, quarterTurn, colour, tiling);
 }
 
+/**
+ * The square a tile is cut from: the largest square in the middle of the patch `rect` (left, top, right, bottom,
+ * normalised) of a photo `w` by `h` pixels, since a tile has one scale in both directions. Null when the patch is too
+ * small to hold a pattern worth repeating.
+ */
+export function swatchSquare(w: number, h: number, rect: readonly [number, number, number, number]): { left: number; top: number; side: number; patchWidth: number } | null {
+  const left = Math.round(rect[0] * w);
+  const top = Math.round(rect[1] * h);
+  const patchW = Math.round(rect[2] * w) - left;
+  const patchH = Math.round(rect[3] * h) - top;
+  const side = Math.min(patchW, patchH);
+  if (side < MIN_PATCH_PX) return null;
+  return { left: left + Math.floor((patchW - side) / 2), top: top + Math.floor((patchH - side) / 2), side, patchWidth: patchW };
+}
+
 /** `swatchTile` on a photo that is already decoded (`decodePhoto`). */
 export async function swatchTileDecoded(
   upright: DecodedPhoto,
@@ -60,14 +77,10 @@ export async function swatchTileDecoded(
   // Raw pixels, three channels whatever the file had: a second JPEG generation here would blur a fine grain.
   const { width: w, height: h, channels } = upright;
   if (channels !== 3) return null;
-  const left = Math.round(rect[0] * w);
-  const top = Math.round(rect[1] * h);
-  const patchW = Math.round(rect[2] * w) - left;
-  const patchH = Math.round(rect[3] * h) - top;
-  // The largest square in the middle of the patch: a tile has one scale in both directions.
-  const side = Math.min(patchW, patchH);
-  if (side < MIN_PATCH_PX) return null;
-  const square = sharp(upright.data, { raw: { width: w, height: h, channels: 3 } }).extract({ left: left + Math.floor((patchW - side) / 2), top: top + Math.floor((patchH - side) / 2), width: side, height: side }).resize(TILE, TILE);
+  const cut = swatchSquare(w, h, rect);
+  if (!cut) return null;
+  const { side, patchWidth: patchW } = cut;
+  const square = sharp(upright.data, { raw: { width: w, height: h, channels: 3 } }).extract({ left: cut.left, top: cut.top, width: side, height: side }).resize(TILE, TILE);
   const sharpPixels = await square.clone().raw().toBuffer();
   // Light that changes slowly across the patch (a gradient, a soft shadow) is not pattern: divide it out.
   const light = await square.clone().blur(TILE / 5).raw().toBuffer();

@@ -4,6 +4,7 @@
  * state. `runPhotoModelBuild` runs one build in a `worker_threads` thread (`./thread` is that thread's entry file).
  */
 export * from './build.js';
+export * from './checks/index.js';
 export * from './closeups.js';
 export * from './glb.js';
 export * from './looks.js';

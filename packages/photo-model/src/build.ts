@@ -21,7 +21,8 @@ import { rectifyDecoded, sampleDecoded, type Quad } from './rectify.js';
 import { swatchTileDecoded } from './swatch.js';
 
 /** A sampled patch with more spread than this (0-255) is an edge, a highlight or a pattern, not a flat colour. */
-const FLAT_PATCH = 14;
+export const COLOUR_FLAT_PATCH = 14;
+const FLAT_PATCH = COLOUR_FLAT_PATCH;
 const FRONT_TEXTURE_PX = 1024;
 
 export interface ColourChoice {

@@ -36,6 +36,11 @@ export interface BlueprintBuild {
   triangles: number;
   bounds: { min: [number, number, number]; max: [number, number, number] };
   issues: BlueprintIssue[];
+  /**
+   * The primitives the meshes were made from, as built: clamped into the declared box, duplicates and anything over a
+   * limit left out. For checks that measure the built geometry (OC-10a D5); the meshes do not depend on this field.
+   */
+  instances: Instance[];
 }
 
 /** Below this share of a declared dimension the model does not fill its box. */
@@ -353,7 +358,7 @@ export function buildBlueprint(blueprint: Blueprint, size: BlueprintSize): Bluep
   }
   if (groups.length === 0) {
     issues.push({ code: 'EMPTY', detail: 'the blueprint builds no geometry' });
-    return { groups, triangles: 0, bounds: { min: [0, 0, 0], max: [0, 0, 0] }, issues };
+    return { groups, triangles: 0, bounds: { min: [0, 0, 0], max: [0, 0, 0] }, issues, instances: budgeted };
   }
   const declared = [size.width, size.height, size.depth];
   const built = [max[0] - min[0], max[1] - min[1], max[2] - min[2]];
@@ -372,5 +377,5 @@ export function buildBlueprint(blueprint: Blueprint, size: BlueprintSize): Bluep
       issues.push({ code: 'OFF_CENTRE', detail: `the model's centre is ${text} of the box's centre` });
     }
   }
-  return { groups, triangles, bounds: { min, max }, issues };
+  return { groups, triangles, bounds: { min, max }, issues, instances: budgeted };
 }
