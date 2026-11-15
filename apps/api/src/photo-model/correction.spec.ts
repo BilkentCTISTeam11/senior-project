@@ -88,16 +88,26 @@ describe('a correction round (D6)', () => {
     expect(round('FRAME', 6)).toEqual({ ok: false, code: 'POINTS_COUNT' });
     for (const layer of ['DETAIL', 'frame', undefined]) expect(round(layer, 1)).toEqual({ ok: false, code: 'LAYER_INVALID' });
     expect(parseCorrectionRound(null, context)).toEqual({ ok: false, code: 'ROUND_INVALID' });
-    expect(parseCorrectionRound({ layer: 'PARTS', points: [{ text: 'iyi' }, { text: '' }] }, context)).toEqual({ ok: false, code: 'TEXT_INVALID' });
+    // After part 10: a refusal of one point names it, 1-based.
+    expect(parseCorrectionRound({ layer: 'PARTS', points: [{ text: 'iyi' }, { text: '' }] }, context)).toEqual({ ok: false, code: 'TEXT_INVALID', point: 2 });
+  });
+
+  it('after part 10: every point-level refusal carries the point\'s position (1-based); a refusal of the round carries none', () => {
+    const at3 = (bad: Record<string, unknown>) => parseCorrectionRound({ layer: 'PARTS', points: [{ text: 'a' }, { text: 'b' }, { text: 'c', ...bad }] }, context);
+    expect(at3({ text: '' })).toEqual({ ok: false, code: 'TEXT_INVALID', point: 3 });
+    expect(at3({ photo: { index: 99, rect } })).toEqual({ ok: false, code: 'PHOTO_MARK_INVALID', point: 3 });
+    expect(at3({ render: { versionId: 'nope', view: 'front', rect } })).toEqual({ ok: false, code: 'RENDER_MARK_INVALID', point: 3 });
+    expect(at3({ counts: { LEGS: -1 } })).toEqual({ ok: false, code: 'COUNTS_INVALID', point: 3 });
+    expect(parseCorrectionRound({ layer: 'PARTS', points: [] }, context)).toEqual({ ok: false, code: 'POINTS_COUNT' });
   });
 
   it('part 9: two layers in one round are refused; a point may repeat the round\'s own layer; unknown keys are refused', () => {
-    expect(parseCorrectionRound({ layer: 'PARTS', points: [{ text: 'a', layer: 'PARTS' }, { text: 'b', layer: 'SURFACE' }] }, context)).toEqual({ ok: false, code: 'LAYERS_MIXED' });
+    expect(parseCorrectionRound({ layer: 'PARTS', points: [{ text: 'a', layer: 'PARTS' }, { text: 'b', layer: 'SURFACE' }] }, context)).toEqual({ ok: false, code: 'LAYERS_MIXED', point: 2 });
     expect(parseCorrectionRound({ layer: 'PARTS', points: [{ text: 'a', layer: 'PARTS' }] }, context)).toMatchObject({ ok: true, layer: 'PARTS' });
     expect(parseCorrectionRound({ layer: 'PARTS', points: [{ text: 'a' }], extra: 1 }, context)).toEqual({ ok: false, code: 'ROUND_INVALID' });
-    expect(parseCorrectionRound({ layer: 'PARTS', points: [{ text: 'a', score: 9 }] }, context)).toEqual({ ok: false, code: 'ROUND_INVALID' });
-    expect(parseCorrectionRound({ layer: 'PARTS', points: [{ text: 'a', photo: { index: 0, rect, mm: 3 } }] }, context)).toEqual({ ok: false, code: 'PHOTO_MARK_INVALID' });
-    expect(parseCorrectionRound({ layer: 'PARTS', points: [{ text: 'a', render: { versionId: VERSION, view: 'front', rect, region: {} } }] }, context)).toEqual({ ok: false, code: 'RENDER_MARK_INVALID' });
+    expect(parseCorrectionRound({ layer: 'PARTS', points: [{ text: 'a', score: 9 }] }, context)).toEqual({ ok: false, code: 'ROUND_INVALID', point: 1 });
+    expect(parseCorrectionRound({ layer: 'PARTS', points: [{ text: 'a', photo: { index: 0, rect, mm: 3 } }] }, context)).toEqual({ ok: false, code: 'PHOTO_MARK_INVALID', point: 1 });
+    expect(parseCorrectionRound({ layer: 'PARTS', points: [{ text: 'a', render: { versionId: VERSION, view: 'front', rect, region: {} } }] }, context)).toEqual({ ok: false, code: 'RENDER_MARK_INVALID', point: 1 });
     expect(parseCorrectionRound({ layer: 'PARTS', baseVersionId: VERSION, points: [{ text: 'a' }] }, context)).toMatchObject({ ok: true });
   });
 

@@ -209,3 +209,31 @@ describe('part 9: the rounds and the caps in the vendor projection', () => {
     expect(vendorLimitsOf({ roundsLeft: 3, start: { ok: true }, spendUsedUp: false, run: null, versions: [] }).canCorrect).toBe(false);
   });
 });
+
+describe('after part 10: each failed round\'s reason, and whether the run is in review', () => {
+  const correction = (roundId: string, minute: number): CorrectionRow => ({
+    id: `c-${roundId}`, runId: RUN, roundId, baseVersionId: version(1).id, position: 0, layer: 'PARTS', text: 'x', photo: null, render: null, counts: null,
+    createdById: 'u', createdAt: new Date(at.getTime() + minute * 60_000),
+  });
+
+  it('a round that failed at its render says the version\'s code; the newest failed round says the run\'s; an older one without a version says nothing', () => {
+    const versions = [version(1), version(2, { roundId: 'r-render', origin: 'CORRECTION', layer: 'PARTS', status: 'FAILED', failureCode: 'RENDER_FAILED', glbKey: null, renders: null, createdAt: new Date(at.getTime() + 2 * 60_000) })];
+    const view = vendorRunOf(PRODUCT, run({ failureCode: 'DRAFT_UNUSABLE' }), versions, [], {
+      corrections: [correction('r-old', 1), correction('r-render', 2), correction('r-new', 3)], answered: [],
+    });
+    expect(view.rounds.map((round) => [round.id, round.state, round.reason])).toEqual([
+      ['r-old', 'FAILED', null], ['r-render', 'FAILED', 'COULD_NOT_RENDER'], ['r-new', 'FAILED', 'COULD_NOT_BUILD'],
+    ]);
+    // A working run's code is its last wait, not a failure: no round reads it.
+    const working = vendorRunOf(PRODUCT, run({ status: 'PENDING', step: 'PREPARE', failureCode: 'AI_BUSY', roundId: 'r-now', roundOrigin: 'CORRECTION', roundLayer: 'PARTS' }), [version(1)], [], {
+      corrections: [correction('r-old', 1)], answered: [],
+    });
+    expect(working.rounds.find((round) => round.id === 'r-old')!.reason).toBeNull();
+  });
+
+  it('inReview is the store\'s answer for a live run, and false for a run that ended', () => {
+    expect(vendorRunOf(PRODUCT, run({ status: 'ACCEPTED' }), [version(1)], [], { corrections: [], answered: [], inReview: true }).inReview).toBe(true);
+    expect(vendorRunOf(PRODUCT, run(), [version(1)], []).inReview).toBe(false);
+    expect(vendorRunOf(PRODUCT, run({ status: 'EXPIRED', failureCode: 'EVIDENCE_GONE', finishedAt: at }), [version(1)], [], { corrections: [], answered: [], inReview: true }).inReview).toBe(false);
+  });
+});

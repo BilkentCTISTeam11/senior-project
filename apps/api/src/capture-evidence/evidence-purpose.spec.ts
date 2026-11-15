@@ -25,10 +25,11 @@ describe('OC-10a evidence purpose', () => {
     expect(LIVE_EVIDENCE.values).toEqual([]);
   });
 
-  it('SEAM (part 10): the photo-model tier is not an AssetTier yet; when it becomes one this constant is replaced by the enum value', () => {
-    expect(Object.values(AssetTier) as string[]).not.toContain(PHOTO_MODEL_ASSET_TIER);
+  it('part 10: the photo-model tier is the AssetTier value, and the only tier the photo-model rules key on', () => {
+    expect(PHOTO_MODEL_ASSET_TIER).toBe(AssetTier.TIER3_PHOTO_MODEL);
+    expect(Object.values(AssetTier)).toEqual(['TIER1_TEAM', 'TIER2_PARAMETRIC', 'TIER3_VENDOR_SCAN', 'TIER3_PHOTO_MODEL']);
     expect(isPhotoModelAssetTier(PHOTO_MODEL_ASSET_TIER)).toBe(true);
-    for (const tier of [...Object.values(AssetTier), null, undefined, '']) expect(isPhotoModelAssetTier(tier)).toBe(false);
+    for (const tier of [...Object.values(AssetTier).filter((value) => value !== PHOTO_MODEL_ASSET_TIER), null, undefined, '']) expect(isPhotoModelAssetTier(tier)).toBe(false);
   });
 
   it('the slots field names one slot of the shared list per photo, in order', () => {

@@ -13,6 +13,8 @@ import { ConsentPolicyModule } from '../users/consent-policy.module';
 import { CaptureEvidenceModule } from './capture-evidence.module';
 import { PhotoModelModule } from '../photo-model/photo-model.module';
 import { PhotoSetRunGuard } from '../photo-model/photo-set-run.guard';
+import { PhotoModelAdminReview } from '../photo-model/photo-model-admin-review';
+import { AdminModule } from '../admin/admin.module';
 import { PHOTO_SET_RUN_SEAM } from './photo-set-run.seam';
 import { CaptureEvidenceService } from './capture-evidence.service';
 import { PHOTO_MODEL_ASSET_TIER } from './evidence-purpose';
@@ -21,7 +23,7 @@ import { ProductPhotoSetService } from './product-photo-set.service';
 type Row = { id: string; productId: string; status: string; repairSourceAssetId: string | null; version: number; isCurrent: boolean; tier?: string };
 
 /** The approve/reject transaction as the admin controller drives it, with the evidence expiry statements recorded. */
-function fixture(target: Row) {
+function fixture(target: Row, photoModels?: PhotoModelAdminReview) {
   const assets: Row[] = [target];
   const expired: unknown[][] = [];
   const statements: string[] = [];
@@ -49,8 +51,8 @@ function fixture(target: Row) {
   const prisma = { $transaction: async <T>(fn: (t: typeof tx) => Promise<T>) => fn(tx) } as unknown as PrismaService;
   const audit = { record: vi.fn(async () => undefined) } as unknown as AuditService;
   const service = new CaptureEvidenceService(prisma, {} as EvidenceStorage, audit, DEFAULT_CONSENT_POLICY);
-  const controller = new AdminAssetsController(prisma, audit, { presignReviewGet: vi.fn() } as unknown as StorageService, service);
-  return { controller, expired, order, statements };
+  const controller = new AdminAssetsController(prisma, audit, { presignReviewGet: vi.fn() } as unknown as StorageService, service, undefined, photoModels);
+  return { controller, expired, order, statements, tx };
 }
 const admin = { id: 'admin-1' } as AuthUser;
 
@@ -69,8 +71,26 @@ describe('OC-05 approve and reject hooks', () => {
     expect(f.expired).toEqual([['root']]);
   });
 
-  it('OC-10a (review B1): approving a photo-model asset also expires the product\'s PRODUCT_PHOTOS set, in the approve transaction', async () => {
-    // SEAM (part 10): the tier value arrives with part 10's enum migration; the rule is keyed on the asset's tier.
+  it('OC-10a part 10: approving a photo-model asset expires exactly the set its accepted version was built from (found through the run), in the approve transaction', async () => {
+    const hooks = { photoSetForApproval: vi.fn(async () => 'set-built-from'), afterRejection: vi.fn(async () => null) };
+    const f = fixture({ id: 'model', productId: 'p', status: 'ADMIN_REVIEW', repairSourceAssetId: null, version: 3, isCurrent: false, tier: PHOTO_MODEL_ASSET_TIER }, hooks as unknown as PhotoModelAdminReview);
+    await f.controller.approve('model', admin);
+    expect(hooks.photoSetForApproval).toHaveBeenCalledWith(f.tx, expect.objectContaining({ id: 'model', tier: 'TIER3_PHOTO_MODEL' }));
+    expect(f.expired).toEqual([['model'], ['set-built-from', 'p']]);
+    expect(f.statements[1]).toBe("UPDATE capture_evidence SET expires_at = LEAST(expires_at, now()) WHERE id = ? AND product_id = ? AND purpose = 'PRODUCT_PHOTOS' AND purged_at IS NULL AND expires_at > now()");
+    expect(f.order.indexOf('evidence:expire')).toBeGreaterThan(f.order.indexOf('asset:write'));
+    expect(hooks.afterRejection).not.toHaveBeenCalled();
+  });
+
+  it('OC-10a part 10: rejecting a photo model puts its run back to READY in the reject transaction, and expires nothing', async () => {
+    const hooks = { photoSetForApproval: vi.fn(async () => null), afterRejection: vi.fn(async () => 'run-1') };
+    const f = fixture({ id: 'model', productId: 'p', status: 'ADMIN_REVIEW', repairSourceAssetId: null, version: 3, isCurrent: false, tier: PHOTO_MODEL_ASSET_TIER }, hooks as unknown as PhotoModelAdminReview);
+    await f.controller.reject('model', { reason: 'Ölçek yanlış' }, admin);
+    expect(hooks.afterRejection).toHaveBeenCalledWith(f.tx, expect.objectContaining({ id: 'model', tier: 'TIER3_PHOTO_MODEL' }));
+    expect(f.expired).toEqual([]);
+  });
+
+  it('OC-10a (review B1): without its version row, approving a photo-model asset still expires the product\'s PRODUCT_PHOTOS set (fails towards deleting)', async () => {
     expect(PHOTO_MODEL_ASSET_TIER).toBe('TIER3_PHOTO_MODEL');
     const f = fixture({ id: 'model', productId: 'p', status: 'ADMIN_REVIEW', repairSourceAssetId: null, version: 3, isCurrent: false, tier: PHOTO_MODEL_ASSET_TIER });
     await f.controller.approve('model', admin);
@@ -104,6 +124,11 @@ describe('OC-05 wiring: the approve hook cannot be silently absent in the app', 
     expect(types[3]).toBe(CaptureEvidenceService);
     const optional = (Reflect.getMetadata(OPTIONAL_DEPS_METADATA, AdminAssetsController) as number[] | undefined) ?? [];
     expect(optional).not.toContain(3);
+    // OC-10a part 10: and the photo-model hooks, required too; the admin module imports the stores module that provides them.
+    expect(types[5]).toBe(PhotoModelAdminReview);
+    expect(optional).not.toContain(5);
+    expect(Reflect.getMetadata(MODULE_METADATA.IMPORTS, AdminModule)).toContain(PhotoModelModule);
+    expect(Reflect.getMetadata(MODULE_METADATA.EXPORTS, PhotoModelModule)).toContain(PhotoModelAdminReview);
   });
 
   it('the evidence module is global, exports the service, keeps EvidenceStorage private, and is part of AppModule', () => {

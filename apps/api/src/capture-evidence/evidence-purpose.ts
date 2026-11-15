@@ -1,4 +1,5 @@
 import { CAPTURE_PHOTO_SLOTS, type CapturePhotoSlot } from '@keyif/scene-schema';
+import { AssetTier } from '../generated/prisma/client';
 
 /**
  * OC-10a (spec D2): what a set of capture evidence is for. The values of the `CaptureEvidencePurpose` enum.
@@ -9,15 +10,15 @@ export const CAPTURE_EVIDENCE_PURPOSES = ['SCAN_FRAMES', 'PRODUCT_PHOTOS'] as co
 export type CaptureEvidencePurposeName = (typeof CAPTURE_EVIDENCE_PURPOSES)[number];
 
 /**
- * SEAM (part 10): the tier of an asset made by accepting a photo-model version. `AssetTier` gains this value with part 10's
- * migration; until then no row can carry it, and the approve rule keyed on it (`expireForApprovedAsset`) is exercised by
- * tests only. Part 10 replaces this text constant by `AssetTier.TIER3_PHOTO_MODEL`, and has two more things to do there
- * (review of part 2a):
- *  - approval should expire the set the model was BUILT FROM (the version's `evidenceId`), not "the product's live set":
- *    pass it to `expireForApprovedAsset`. By product is right only while replacing a set cancels its run before any accept.
- *  - a repair child of a photo model must carry the photo-model tier too, or approving the child skips this rule.
+ * OC-10a part 10: the tier of an asset made by accepting a photo-model version (migration
+ * `20261116120000_asset_tier_photo_model`). What the review of part 2a left to part 10:
+ *  - approval expires the set the model was BUILT FROM: `expireForApprovedAsset` takes the version's `evidenceId` (the
+ *    admin approve finds it through `runOfAcceptedAsset`).
+ *  - a repair child of a photo model would have to carry this tier too, or its approval would skip that rule. No such child
+ *    can exist: the worker creates repair children only for a root `TIER3_VENDOR_SCAN` (`pipeline.ts` `scanCheckpoint` and
+ *    `partialScanChild`, `db.ts` `createRepairChild`), and a worker test pins it for this tier.
  */
-export const PHOTO_MODEL_ASSET_TIER = 'TIER3_PHOTO_MODEL';
+export const PHOTO_MODEL_ASSET_TIER = AssetTier.TIER3_PHOTO_MODEL;
 
 export function isPhotoModelAssetTier(tier: string | null | undefined): boolean {
   return tier === PHOTO_MODEL_ASSET_TIER;

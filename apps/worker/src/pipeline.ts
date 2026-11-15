@@ -152,6 +152,10 @@ async function processAsset(job: ProcessAssetJob, log: pino.Logger): Promise<Ass
     }
 
     // Only a source that passed validation spends Blender time on analysis and previews.
+    // OC-10a part 10: a TIER3_PHOTO_MODEL asset (a vendor accepted a photo-model version) gets none of the scan's extras: the
+    // checkpoint (analysis, before-previews, repair child) and the partial-scan child are for a root TIER3_VENDOR_SCAN only, so
+    // it is validated at the product's declared size above (the model was built to that size), stored and sent to review.
+    // Its review renders are the version's own six, which the API shows the admin from the run.
     const checkpoint = await scanCheckpoint(job, out, log, sourceTarget);
     const key = fullGlbObjectKey(job.assetId, job.productId, out);
     const url = await putObject(key, out, 'model/gltf-binary');

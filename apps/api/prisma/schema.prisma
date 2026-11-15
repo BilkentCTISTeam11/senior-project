@@ -1181,6 +1181,9 @@ enum AssetTier {
   TIER1_TEAM
   TIER2_PARAMETRIC
   TIER3_VENDOR_SCAN
+  /// OC-10a part 10: made by the vendor accepting a version of a photo model (never repaired, never judged; its
+  /// approval expires the photo set the model was built from).
+  TIER3_PHOTO_MODEL
 }
 
 enum AssetSourceFormat {

@@ -1027,3 +1027,66 @@ Differences from the spec, each one function or constant:
 4. `PHOTO_MODEL_PROMPT_VERSION` is `pm-3`.
 
 Database checks: `apps/api/test/photo-model-runner.db-check.ts`, part 9 block, same command as part 7.
+
+## As built in part 10: accept, the tier, the admin's view (2026-11-15)
+
+Code: migration `20261116120000_asset_tier_photo_model` (one enum value; rollback in `prisma/rollbacks/`, refused while an
+asset of the tier exists), `assets/asset-intake.ts` (the upload's key scheme, caps, sniffing, version under the product
+lock and "failed enqueue fails the asset", now shared by the upload and the accept), `photo-model/accept-rules.ts`,
+`photo-model-accept.service.ts`, `photo-model-admin-review.ts`, `admin-projection.ts`, `admin-asset-photo-model.controller.ts`,
+the run store's `lockForAccept`, `recordAccept`, `readyAfterRejection`, `photoSetOfAcceptedAsset`, `filesDueAt`.
+
+- **Accept** (`POST vendor/products/:id/photo-model/versions/:versionId/accept`, body `{ confirmations?: { <FAIL code>:
+  "PRODUCT_IS_LIKE_THIS" }, comparedLayers?: { <layer>: true } }`): every FAIL code of the version (as the vendor sees the
+  rows) answered or confirmed, every unchecked layer ticked, else 409 `PHOTO_MODEL_ACCEPT_INCOMPLETE` with
+  `details.unconfirmed` and `details.unticked`. The GLB is read through `getPhotoModelObject`, copied to
+  `products/<id>/raw/…`, and in ONE transaction under the product lock the run is re-read `FOR UPDATE`, the asset is
+  created (PENDING, `TIER3_PHOTO_MODEL`, GLB), the version's four accept fields are written and the run is ACCEPTED;
+  `process-asset` is enqueued after the commit. The `acceptance` JSON: `{ schemaVersion, acceptedById, at, fails: [{ code,
+  by: ANSWERED | CONFIRMED, statement?, questionId? }], comparedLayers }`.
+- **"In review" includes the asset's way there.** `hasAssetInReview` (and the ACCEPTED rule of `failRounds`) count an
+  accepted asset in PENDING, CONVERTING or VALIDATING as well as ADMIN_REVIEW: otherwise a second accept, a cancel or a
+  round could slip into the seconds before `process-asset` finishes.
+- **Reject** → the run READY (only when no other accepted asset of it is on its way or approved); the version keeps its
+  accept fields until it is accepted again (then cleared and rewritten in the accept's transaction). **Approve** → the run
+  stays ACCEPTED, the set it was built from (by the run's `evidenceId`) expires in the approve transaction, the next sweep
+  ends the run (`EXPIRED`, `EVIDENCE_GONE`) and purges its files after the grace. Rounds and accepts answer
+  `PHOTO_MODEL_RUN_ENDING` from the approval on.
+- **process-asset**: unchanged code, now commented and tested for the tier: validated at the declared size, no scan
+  analysis, no before-previews, no repair child, no partial-scan child; never judged (the judge enrols
+  `TIER3_VENDOR_SCAN` only). No repair child of a photo model can exist, so "a repair child carries the tier" holds
+  vacuously.
+- **Admin**: the asset detail has `photoModel` (null for other assets): the run, the accepted version with its whole
+  check table (machine detail included), its flags, the acceptance, every version with its parent, every round and
+  question with the vendor's words, the date the run's files go (`filesDeleteAt`, plus the 30-minute grace), and
+  `aiNote: { state: NONE, reason: NOT_IN_THIS_SLICE }`. The six renders and the GLB of the accepted version are proxied
+  at `admin/assets/:id/photo-model/renders/:view` and `…/glb` for the roles that may decide on models; no audited first
+  look (renders hold product pixels, the same content approval publishes). After the purge both answer 404 and the
+  detail says the files are gone; the asset's own processed copy stays.
+
+Differences from the spec, each one function or constant:
+
+1. **No AI note for the admin** (open question 3, orchestrator's choice for this slice, option a). Owner decision 5
+   promised a note on every model; the admin sees renders, the check table, flags and the vendor's corrections instead,
+   and the response says so in `aiNote`.
+2. **A yes/no check question answered "no"** ("the product is not like this") does not clear its FAIL for accept: the
+   vendor must confirm explicitly, or accept the newer version the answer led to.
+3. **TEAM-action FAILs** (a tile seam, a mirrored tile, builder codes) need the same confirmation as any FAIL.
+4. **The accept route opens with the read gate** (switch and vendor list), not the start gate: it sends nothing to a
+   model and spends nothing. The caller's own consent, the set's uploader's consent and the set being the run's are asked.
+5. **An asset the pipeline rejects or fails** leaves the run ACCEPTED (the API is not told); accept is allowed from
+   ACCEPTED as from READY whenever nothing of the run is on its way or in review.
+
+Asked for by the correction UI and added after part 10 (same rules):
+
+- `GET vendor/products/:id/photo-set/photos/:index`: one stored photo of the product's LIVE set, private JPEG bytes, to the
+  vendor's own users (D3, D8), behind the photo-set read's locks; like that read it asks no consent of the reader.
+  `readFrame` now has two callers (the admin's scan-photo proxy and this one).
+- Correction refusals of one point carry `details.point` (1-based); every 400 of the photo-model service carries
+  `details.field` (the exception filter turns extra keys into `details`, and an explicit `details` used to drop `field`).
+- `run.rounds[].answers[].text` (a MODEL question as shown), `run.rounds[].reason` (a FAILED round: its version's code
+  when it reached the render, else the run's last failure for the newest round only, else null), `run.inReview`.
+- An accept no longer clears the run's last failure code (the newest failed round keeps its reason).
+
+Database checks: `apps/api/test/photo-model-runner.db-check.ts`, part 10 block, same command as part 7 (needs the new
+migration).

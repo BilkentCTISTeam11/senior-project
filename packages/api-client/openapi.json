@@ -902,7 +902,8 @@
             "enum": [
               "TIER1_TEAM",
               "TIER2_PARAMETRIC",
-              "TIER3_VENDOR_SCAN"
+              "TIER3_VENDOR_SCAN",
+              "TIER3_PHOTO_MODEL"
             ],
             "type": "string"
           },
@@ -9831,6 +9832,31 @@
         ],
         "type": "object"
       },
+      "PhotoModelAcceptBody": {
+        "properties": {
+          "comparedLayers": {
+            "additionalProperties": {
+              "enum": [
+                true
+              ],
+              "type": "boolean"
+            },
+            "description": "Part 10: for each unchecked layer (version.uncheckedLayers): layer -> true (compared with the photos). Only this version's unchecked layers.",
+            "type": "object"
+          },
+          "confirmations": {
+            "additionalProperties": {
+              "enum": [
+                "PRODUCT_IS_LIKE_THIS"
+              ],
+              "type": "string"
+            },
+            "description": "Part 10: for each failed check (level FAIL) whose question was not answered: its code -> \"PRODUCT_IS_LIKE_THIS\" (the vendor confirms the product is like this). Only codes of this version's FAIL rows.",
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
       "PhotoModelAnswerBody": {
         "properties": {
           "answer": {
@@ -10344,13 +10370,21 @@
           "questionId": {
             "format": "uuid",
             "type": "string"
+          },
+          "text": {
+            "description": "The question as it was shown, for a MODEL question (untrusted text: show it as plain text); null for a CHECK question (its text is the client's, by code)",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
           "questionId",
           "code",
           "kind",
-          "answer"
+          "answer",
+          "text"
         ],
         "type": "object"
       },
@@ -10457,6 +10491,30 @@
             },
             "type": "array"
           },
+          "reason": {
+            "description": "Why a FAILED round failed (the words of run.reason); null for other states, and null when nothing stored says it (an earlier round that failed before its render)",
+            "enum": [
+              "CANCELLED_BY_VENDOR",
+              "PHOTOS_REPLACED",
+              "PHOTOS_GONE",
+              "CONSENT_WITHDRAWN",
+              "PRODUCT_GONE",
+              "ENDED_BY_TEAM",
+              "NOT_READY",
+              "PHOTOS_UNREADABLE",
+              "PHOTOS_CHANGED",
+              "COULD_NOT_BUILD",
+              "COULD_NOT_RENDER",
+              "PRODUCT_LIMIT",
+              "SERVICE_UNAVAILABLE",
+              "INTERNAL",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "state": {
             "description": "WORKING: under way; DONE: it made versionId; FAILED: it made no version (the run is READY again with run.reason; the round is counted)",
             "enum": [
@@ -10488,6 +10546,7 @@
           "baseVersionId",
           "createdAt",
           "state",
+          "reason",
           "versionId",
           "versionN",
           "points",
@@ -10522,6 +10581,10 @@
           "id": {
             "format": "uuid",
             "type": "string"
+          },
+          "inReview": {
+            "description": "An accepted model of this run is on its way to or in the team's review: corrections, answers, added photos, cancel and accept answer 409 PHOTO_MODEL_IN_REVIEW meanwhile",
+            "type": "boolean"
           },
           "questions": {
             "description": "Open questions of the newest version, and the size question while the run waits for it",
@@ -10616,6 +10679,7 @@
           "expiresAt",
           "filesPurged",
           "canCancel",
+          "inReview",
           "versions",
           "questions",
           "rounds"
@@ -11798,7 +11862,8 @@
             "enum": [
               "TIER1_TEAM",
               "TIER2_PARAMETRIC",
-              "TIER3_VENDOR_SCAN"
+              "TIER3_VENDOR_SCAN",
+              "TIER3_PHOTO_MODEL"
             ],
             "type": "string"
           },
@@ -16980,6 +17045,88 @@
           }
         ],
         "summary": "OC-08: ask the AI judge for a new judgement of a version under review (at most 3 a day per version; audited)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/assets/{id}/photo-model/glb": {
+      "get": {
+        "operationId": "AdminAssetPhotoModelController_glb_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "model/gltf-binary": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Binary glTF (at most 6 MiB)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "OC-10a: the normalised GLB of the accepted photo-model version behind this asset (the run's own file; the asset's processed copy is the detail's previewUrl). Private, no-store, no ETag. 403 PHOTO_MODEL_ROLE_FORBIDDEN for a read-only role; 404 as the renders; 503 PHOTO_MODEL_FILE_UNAVAILABLE.",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/assets/{id}/photo-model/renders/{view}": {
+      "get": {
+        "operationId": "AdminAssetPhotoModelController_render_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "view",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/png": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The render (PNG, 768 px)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "OC-10a: one of the six renders of the accepted photo-model version behind this asset, as PNG bytes through the API. `Cache-Control: private, no-store`, no ETag, on errors too. 403 PHOTO_MODEL_ROLE_FORBIDDEN for a read-only role (although this is a GET); 404 when the asset was not made by an accept, the view is unknown or the run's files are deleted; 503 PHOTO_MODEL_FILE_UNAVAILABLE.",
         "tags": [
           "admin"
         ]
@@ -30398,6 +30545,60 @@
         ]
       }
     },
+    "/api/v1/vendor/products/{productId}/photo-model/versions/{versionId}/accept": {
+      "post": {
+        "operationId": "VendorPhotoModelController_accept_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "productId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "versionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhotoModelAcceptBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoModelResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Part 10: accepts a rendered version of the product's live run. It becomes the product's newest 3D model (tier TIER3_PHOTO_MODEL), is checked as an upload is and waits for the team's review; the team sees the model only from now on. Every failed check of the version must be answered or confirmed (\"the product is like this\"), and every unchecked layer ticked as compared with the photos. Answers the projection. 503 PHOTO_MODEL_UNAVAILABLE (switched off); 403 PHOTO_MODEL_NOT_OPEN (the vendor is not on the list yet); 400 OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED, ACCEPT_BODY_INVALID, ACCEPT_CONFIRMATION_UNKNOWN, ACCEPT_LAYER_UNKNOWN (details.key); 404 when the version is not a version of the live run; 409 PHOTO_MODEL_NO_RUN, PHOTO_MODEL_WORKING, PHOTO_MODEL_RUN_ENDING, PHOTO_MODEL_IN_REVIEW, PHOTO_MODEL_VERSION_UNAVAILABLE, PHOTO_SET_CONSENT_OUTDATED, PHOTO_MODEL_ACCEPT_INCOMPLETE (details.unconfirmed: check codes; details.unticked: layers); 503 PHOTO_MODEL_FILE_UNAVAILABLE, QUEUE_UNAVAILABLE (the model is kept as failed; accept again)",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
     "/api/v1/vendor/products/{productId}/photo-model/versions/{versionId}/glb": {
       "get": {
         "operationId": "VendorPhotoModelController_glb_v1",
@@ -30663,6 +30864,51 @@
           }
         ],
         "summary": "Add photos behind the last one of the product's photo set, up to 12 in the set; the photos already there keep their numbers. Only the person who created the set may add to it. When a model run uses the set and is idle, the photos are a round of that run (PHOTOS_ADDED: one new version, counted against the product's rounds). 400 FRAMES_COUNT, PHOTO_SLOTS_INVALID, IMAGE_FORMAT, IMAGE_INVALID, OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED (the consent must be of text version 2 or later), MULTIPART_LIMIT; 403 PHOTO_MODEL_NOT_OPEN (the vendor is not on the list yet); 413 PAYLOAD_TOO_LARGE; 409 PHOTO_DUPLICATE, EVIDENCE_EXPIRED; 503 PHOTO_MODEL_UNAVAILABLE, PHOTO_MODEL_CONSENT_TEXT_UNRELEASED, EVIDENCE_STORAGE_UNAVAILABLE, EVIDENCE_BUSY; 503 PHOTO_MODEL_PAUSED (a run would take the photos and new rounds are paused); 403 PHOTO_SET_NOT_UPLOADER; 404 PHOTO_SET_NOT_FOUND; 409 PHOTO_SET_FULL, PHOTO_SET_BUSY, PHOTO_MODEL_WORKING (a model is being built from the set, or a round is queued), PHOTO_MODEL_CAP_REACHED (details.reason ROUNDS | SPEND, details.options ACCEPT_EXISTING, ASK_TEAM), PHOTO_MODEL_RUN_ENDING (the run's files are about to be deleted), PHOTO_MODEL_IN_REVIEW (a model of the run waits for an admin)",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/products/{productId}/photo-set/photos/{index}": {
+      "get": {
+        "operationId": "VendorProductPhotoSetController_photo_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "productId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "index",
+            "required": true,
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The stored photo (JPEG, at most 2048 px on the long side)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "One stored photo of the product's LIVE photo set, as JPEG bytes through the API (never a storage link), to the users of the vendor that owns the product (the readers the consent text names). `Cache-Control: private, no-store`, no ETag, on errors too. Same locks as reading the set: 503 PHOTO_MODEL_UNAVAILABLE; 403 PHOTO_MODEL_NOT_OPEN (the vendor is not on the list yet); 404 when the product has no live set, the index is outside it, or the set ended while it was read; 400 when the index is not a number; 503 EVIDENCE_STORAGE_UNAVAILABLE; 429 above 60 a minute per account.",
         "tags": [
           "vendor"
         ]

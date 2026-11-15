@@ -18,7 +18,10 @@ import { ADMIN_AREA_KEY, adminMay } from '../admin/admin-access';
 import { AuditService } from '../audit/audit.service';
 import { AdminRole } from '../generated/prisma/client';
 import { AdminPhotoModelController } from './admin-photo-model.controller';
-import { GLBS_PER_MINUTE, RENDERS_PER_MINUTE, ROUNDS_PER_MINUTE, STARTS_PER_MINUTE, VendorPhotoModelController } from './photo-model.controller';
+import { getQueueToken } from '@nestjs/bullmq';
+import { ASSET_QUEUE } from '@keyif/jobs';
+import { ACCEPTS_PER_MINUTE, GLBS_PER_MINUTE, RENDERS_PER_MINUTE, ROUNDS_PER_MINUTE, STARTS_PER_MINUTE, VendorPhotoModelController } from './photo-model.controller';
+import { PhotoModelAcceptService } from './photo-model-accept.service';
 import { PhotoModelPause, PhotoModelService } from './photo-model.service';
 import { PhotoModelRoundStore, type CorrectionRow, type QuestionRow, type QueueRoundOutcome } from './round-store';
 import { PhotoModelRunStore, type PhotoModelRunRow, type PhotoModelVersionRow } from './run-store';
@@ -56,6 +59,8 @@ describe('OC-10a photo-model routes', () => {
     // Part 9.
     questions: [] as QuestionRow[], corrections: [] as CorrectionRow[], queued: { kind: 'QUEUED', roundId: 'round-2' } as QueueRoundOutcome, sizeAnswered: true,
     frameCount: 4,
+    // Part 10.
+    lock: null as Record<string, unknown> | null, queueFails: false,
   });
   /** The per-account counter's clock: moved an hour on before every test, so each starts with empty windows. */
   let clock = 0;
@@ -84,6 +89,14 @@ describe('OC-10a photo-model routes', () => {
     cancelForVendor: vi.fn(async () => state.cancelled),
     answerSizeQuestion: vi.fn(async (_input: unknown, _tx: unknown) => { order.push('answerSizeQuestion'); return state.sizeAnswered; }),
     resetProductCaps: vi.fn(async () => 2),
+    // Part 10: the accept's locked re-read and its writes.
+    lockForAccept: vi.fn(async (input: { vendorId: string; productId: string; versionId: string }, _tx: unknown) => {
+      order.push('lockForAccept');
+      if (state.lock) return state.lock;
+      const version = state.versions.find((candidate) => candidate.id === input.versionId);
+      return state.run && version ? { kind: 'OK', run: state.run, version } : { kind: 'NO_RUN' };
+    }),
+    recordAccept: vi.fn(async (_input: Record<string, unknown>, _tx: unknown) => { order.push('recordAccept'); }),
   };
   const rounds = {
     questionsForVendor: vi.fn(async (_vendorId: string, _runId: string, status: string | null) => state.questions.filter((question) => status === null || question.status === status)),
@@ -93,6 +106,13 @@ describe('OC-10a photo-model routes', () => {
   const productUpdate = vi.fn(async (_query: unknown) => { order.push('product.update'); return {}; });
   const auditRecord = vi.fn(async (_entry: unknown, _tx: unknown) => ({ createdAt: at }));
   const getObject = vi.fn(async (key: string, _owner: { runId: string; n: number }) => (key.endsWith('.glb') ? { data: glb, contentType: 'model/gltf-binary' } : { data: png, contentType: 'image/png' }));
+  // Part 10: the copy of an accepted version, its asset row and its process-asset job.
+  const newKey = vi.fn((prefix: string, ext: string) => `${prefix}/stamp-0123456789ab.${ext}`);
+  const put = vi.fn(async (key: string, _body: Buffer, _type: string, _cache: string) => { order.push(`put:${key}`); return 'url'; });
+  const deleteObject = vi.fn(async (key: string) => { order.push(`delete:${key}`); });
+  const assetCreate = vi.fn(async (query: { data: Record<string, unknown> }) => { order.push('asset.create'); return { id: 'asset-new', ...query.data }; });
+  const assetFail = vi.fn(async (_query: unknown) => ({ count: 1 }));
+  const queueAdd = vi.fn(async (_name: string, _job: unknown, _options: unknown) => { order.push('queue.add'); if (state.queueFails) throw new Error('redis down'); });
   const assertOwned = vi.fn(async (row: { vendorId: string } | null, vendorId: string) => { if (!row || row.vendorId !== vendorId) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Not found.' }); return row; });
   const consent = vi.fn(async (userId: string) => {
     if (!(userId === 'caller' ? state.callerConsent : state.uploaderConsent)) throw new BadRequestException({ code: 'OBJECT_CAPTURE_CONSENT_OUTDATED', message: 'x' });
@@ -118,13 +138,21 @@ describe('OC-10a photo-model routes', () => {
               update: productUpdate,
             },
             $queryRaw: async () => state.scan,
-            $transaction: async (work: (tx: unknown) => unknown) => work({ product: { update: productUpdate } }),
+            $transaction: async (work: (tx: unknown) => unknown) => work({
+              product: { update: productUpdate },
+              // Part 10: the product lock of `lockObjectProduct`, and the asset row of `createAssetVersion`.
+              $queryRaw: async (strings: TemplateStringsArray) => { order.push('lock:product'); expect(strings.join('?')).toMatch(/FROM products WHERE id = \? FOR UPDATE/); return [{ kind: 'OBJECT' }]; },
+              asset3D: { aggregate: async () => ({ _max: { version: 2 } }), create: assetCreate },
+            }),
+            asset3D: { updateMany: assetFail },
           },
         },
+        { provide: getQueueToken(ASSET_QUEUE), useValue: { add: queueAdd } },
+        PhotoModelAcceptService,
         { provide: TenantService, useValue: { assertOwned } },
         { provide: ProductPhotoSetService, useValue: { liveSetOfProduct: async () => state.set } },
         { provide: CaptureEvidenceService, useValue: { get enabled() { return state.evidence; }, assertObjectCaptureConsent: consent } },
-        { provide: StorageService, useValue: { get reviewStorageConfigured() { return state.review; }, getPhotoModelObject: getObject } },
+        { provide: StorageService, useValue: { get reviewStorageConfigured() { return state.review; }, getPhotoModelObject: getObject, newKey, put, delete: deleteObject } },
         {
           provide: AppConfigService,
           useValue: {
@@ -159,7 +187,7 @@ describe('OC-10a photo-model routes', () => {
     // Review of part 9 (flaky under load): `mockReset` (not `mockClear`) also drops a `mockImplementationOnce` a test left
     // unconsumed (a test that failed or stopped early), which would otherwise answer a call of the NEXT test. Each mock goes
     // back to the implementation it was made with.
-    for (const mock of [...Object.values(runs), ...Object.values(rounds), getObject, assertOwned, consent, productUpdate, auditRecord]) mock.mockReset();
+    for (const mock of [...Object.values(runs), ...Object.values(rounds), getObject, assertOwned, consent, productUpdate, auditRecord, newKey, put, deleteObject, assetCreate, assetFail, queueAdd]) mock.mockReset();
     (pause as unknown as { starts: number; claims: number }).starts = 0;
   });
 
@@ -172,6 +200,8 @@ describe('OC-10a photo-model routes', () => {
     ['POST corrections', () => http().post(`${base}/corrections`).send({ layer: 'PARTS', points: [{ text: 'Ayaklar daha ince' }] })],
     ['POST answers', () => http().post(`${base}/answers`).send({ answers: [{ questionId: QUESTION, answer: { yes: true } }] })],
     ['POST size-answer', () => http().post(`${base}/size-answer`).send({ choice: 'KEEP_ENTERED' })],
+    // Part 10.
+    ['POST accept', () => http().post(`${base}/versions/${VERSION}/accept`).send({})],
   ];
   const ready = () => { state.run = runRow(); state.versions = [versionRow()]; };
 
@@ -211,7 +241,7 @@ describe('OC-10a photo-model routes', () => {
     state.owner = OTHER_VENDOR;
     ready();
     for (const [name, call] of routes()) expect((await call()).status, name).toBe(404);
-    expect(assertOwned).toHaveBeenCalledTimes(8);
+    expect(assertOwned).toHaveBeenCalledTimes(9);
     expect(assertOwned.mock.calls.every((call) => call[1] === VENDOR)).toBe(true);
     state.owner = VENDOR;
     state.deleted = true;
@@ -517,8 +547,16 @@ describe('OC-10a photo-model routes', () => {
         clock += 61_000;
         const res = await correct(body);
         expect([res.status, res.body.code], code).toEqual([400, code]);
+        // After part 10: every refusal names its field, and a refusal of one point names the point (1-based).
+        expect(res.body.details?.field, code).toBe(code === 'BASE_INVALID' ? 'baseVersionId' : 'points');
       }
       expect(rounds.queueRound).not.toHaveBeenCalled();
+      clock += 61_000;
+      const second = await correct({ layer: 'PARTS', points: [{ text: 'a' }, { text: 'b', counts: { WHEELS: 4 } }] });
+      expect(second.body).toMatchObject({ code: 'COUNTS_INVALID', details: { field: 'points', point: 2 } });
+      clock += 61_000;
+      const offBase = await correct({ layer: 'PARTS', points: [{ text: 'a' }, { text: 'b' }, { text: 'c', render: { versionId: VERSION, view: 'front', rect } }] });
+      expect(offBase.body).toMatchObject({ code: 'RENDER_MARK_INVALID', details: { field: 'points', point: 3 } });
     });
 
     it('review of part 9, decision 1: a sentence with an amount that reads like a rating is queued as written', async () => {
@@ -629,6 +667,9 @@ describe('OC-10a photo-model routes', () => {
       for (const [body, code] of cases) {
         const res = await answer(body);
         expect([res.status, res.body.code], code).toEqual([400, code]);
+        // After part 10: the field survives beside the question's id (an explicit `details` used to drop it).
+        expect(res.body.details?.field, code).toBe(code === 'BASE_INVALID' ? 'versionId' : 'answers');
+        if (code === 'QUESTION_UNKNOWN' || code === 'ANSWER_INVALID') expect(res.body.details.questionId, code).toEqual(expect.any(String));
       }
       expect(rounds.queueRound).not.toHaveBeenCalled();
     });
@@ -704,8 +745,11 @@ describe('OC-10a photo-model routes', () => {
       expect(res.body.run.versions.map((version: { n: number; parentVersionId: string | null }) => [version.n, version.parentVersionId])).toEqual([[2, VERSION], [1, null]]);
       expect(res.body.run.rounds).toEqual([
         expect.objectContaining({ id: 'r2', origin: 'CORRECTION', layer: 'PARTS', state: 'DONE', versionId: VERSION_2, versionN: 2, points: [{ text: 'Minder havada duruyor', photo: { index: 1, rect }, render: null, counts: { CUSHIONS: 1 } }] }),
-        expect.objectContaining({ id: 'r-answer', origin: 'ANSWER', state: 'FAILED', answers: [{ questionId: QUESTION, code: 'MODEL_LEG_COUNT', kind: 'COUNT', answer: { count: 3 } }] }),
+        // After part 10: a MODEL question's text comes with its answer; a failed round says why when something stored says it.
+        expect.objectContaining({ id: 'r-answer', origin: 'ANSWER', state: 'FAILED', reason: null, answers: [{ questionId: QUESTION, code: 'MODEL_LEG_COUNT', kind: 'COUNT', answer: { count: 3 }, text: 'Kaç ayak var?' }] }),
       ]);
+      expect(res.body.run.rounds[0].reason).toBeNull();
+      expect(res.body.run.inReview).toBe(false);
       expect(res.body.limits).toEqual({ roundsLeft: 4, allowance: 'AVAILABLE', reached: null, whenReached: [], canCorrect: true, layers: ['PARTS', 'SURFACE'] });
       const keys: string[] = [];
       const walk = (value: unknown): void => {
@@ -729,6 +773,193 @@ describe('OC-10a photo-model routes', () => {
       expect((await http().get(base)).body.limits).toEqual({ roundsLeft: 0, allowance: 'AVAILABLE', reached: 'ROUNDS', whenReached: ['ACCEPT_EXISTING', 'ASK_TEAM'], canCorrect: false, layers: ['PARTS', 'SURFACE'] });
       runs.productUsage.mockImplementationOnce(async () => ({ roundsUsed: 1, spentMicroUsd: 5_400_000n }));
       expect((await http().get(base)).body.limits).toMatchObject({ roundsLeft: 0, allowance: 'USED_UP', reached: 'SPEND', canCorrect: false });
+    });
+  });
+
+  describe('part 10: POST accept', () => {
+    const accept = (body: unknown = full, versionId = VERSION) => http().post(`${base}/versions/${versionId}/accept`).send(body as object);
+    /** A FAIL that asks, a FLAG, an unchecked layer and the build's "not validated yet" row (OK for a rendered version). */
+    const checks = [
+      { code: 'PARTS_INTERSECT', layer: 'structure', level: 'FAIL', question: true, reshoot: false, detail: { pairs: [['seat', 'leg_1']] } },
+      { code: 'PART_FLOATS', layer: 'structure', level: 'FAIL', question: true, reshoot: false },
+      { code: 'COLOUR_DIFFERS', layer: 'materials', level: 'FLAG', question: false, reshoot: false },
+      { code: 'DETAIL_UNCHECKED', layer: 'detail', level: 'NOT_CHECKED', question: false, reshoot: false },
+      { code: 'GLB_VALIDATION', layer: 'file', level: 'NOT_CHECKED', question: false, reshoot: false },
+    ];
+    const full = { confirmations: { PARTS_INTERSECT: 'PRODUCT_IS_LIKE_THIS', PART_FLOATS: 'PRODUCT_IS_LIKE_THIS' }, comparedLayers: { detail: true } };
+    const question = (over: Partial<QuestionRow>): QuestionRow => ({
+      id: QUESTION, runId: RUN, versionId: VERSION, position: 0, source: 'CHECK', code: 'PART_FLOATS', params: {}, kind: 'YES_NO', options: [], photoIndex: null,
+      text: null, status: 'ANSWERED', answer: { yes: true }, answeredAt: at, answeredById: 'caller', answerRoundId: 'r-a', createdAt: at, ...over,
+    });
+    const acceptable = () => { state.run = runRow(); state.versions = [versionRow({ checks })]; };
+    const nothingWritten = () => {
+      expect(put).not.toHaveBeenCalled();
+      expect(assetCreate).not.toHaveBeenCalled();
+      expect(runs.recordAccept).not.toHaveBeenCalled();
+      expect(queueAdd).not.toHaveBeenCalled();
+    };
+
+    it('the version becomes a PENDING asset of tier TIER3_PHOTO_MODEL from a copy of its GLB, accepted and ACCEPTED in one transaction under the product lock; process-asset after the commit', async () => {
+      acceptable();
+      const res = await accept();
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      expect(res.body.run.id).toBe(RUN);
+      // The copy: the version's own key, bound to its run and number; stored where every raw upload of the product lives.
+      expect(getObject).toHaveBeenCalledWith(photoModelGlbKey(RUN, 1, sha(glb)), { runId: RUN, n: 1 });
+      expect(newKey).toHaveBeenCalledWith(`products/${productId}/raw`, 'glb');
+      const rawKey = `products/${productId}/raw/stamp-0123456789ab.glb`;
+      expect(put).toHaveBeenCalledWith(rawKey, glb, 'model/gltf-binary', 'private, max-age=0');
+      expect(order).toEqual([`put:${rawKey}`, 'lock:product', 'lockForAccept', 'asset.create', 'recordAccept', 'queue.add']);
+      expect(runs.lockForAccept).toHaveBeenCalledWith({ vendorId: VENDOR, productId, versionId: VERSION }, expect.anything());
+      expect(assetCreate).toHaveBeenCalledWith({ data: { productId, tier: 'TIER3_PHOTO_MODEL', sourceFormat: 'GLB', rawObjectKey: rawKey, status: 'PENDING', fileSize: glb.length, version: 3 } });
+      const recorded = runs.recordAccept.mock.calls[0]![0] as { acceptance: Record<string, unknown> };
+      expect(recorded).toMatchObject({ runId: RUN, versionId: VERSION, assetId: 'asset-new', acceptedById: 'caller' });
+      expect(recorded.acceptance).toMatchObject({
+        schemaVersion: 1, acceptedById: 'caller',
+        fails: [{ code: 'PARTS_INTERSECT', by: 'CONFIRMED', statement: 'PRODUCT_IS_LIKE_THIS' }, { code: 'PART_FLOATS', by: 'CONFIRMED', statement: 'PRODUCT_IS_LIKE_THIS' }],
+        comparedLayers: ['detail'],
+      });
+      expect(queueAdd).toHaveBeenCalledWith('process-asset', {
+        type: 'process-asset', assetId: 'asset-new', productId, rawObjectKey: rawKey, sourceFormat: 'GLB', declared: { width: 1.5, depth: 0.6, height: 2.1 },
+      }, expect.objectContaining({ jobId: 'asset-asset-new' }));
+      // The caller's own consent and the set's uploader's, both asked.
+      expect(consent).toHaveBeenCalledWith('caller', 'PRODUCT_PHOTOS');
+      expect(consent).toHaveBeenCalledWith('u', 'PRODUCT_PHOTOS');
+    });
+
+    it('D5: a FAIL that is neither answered nor confirmed, and an unchecked layer that is not ticked, are a 409 that lists exactly what is missing; nothing is written', async () => {
+      acceptable();
+      let res = await accept({});
+      expect(res.status).toBe(409);
+      expect(res.body).toMatchObject({ code: 'PHOTO_MODEL_ACCEPT_INCOMPLETE', details: { unconfirmed: ['PARTS_INTERSECT', 'PART_FLOATS'], unticked: ['detail'] } });
+      res = await accept({ confirmations: { PARTS_INTERSECT: 'PRODUCT_IS_LIKE_THIS' }, comparedLayers: { detail: true } });
+      expect(res.body).toMatchObject({ code: 'PHOTO_MODEL_ACCEPT_INCOMPLETE', details: { unconfirmed: ['PART_FLOATS'], unticked: [] } });
+      res = await accept({ confirmations: full.confirmations });
+      expect(res.body).toMatchObject({ code: 'PHOTO_MODEL_ACCEPT_INCOMPLETE', details: { unconfirmed: [], unticked: ['detail'] } });
+      // The file row the build wrote as "not validated yet" reads OK for a rendered version: no tick is asked for it.
+      expect(res.body.details.unticked).not.toContain('file');
+      nothingWritten();
+    });
+
+    it('an answered question clears its FAIL; a yes/no answered "no" (the product is NOT like this) does not; an answer of another version does not', async () => {
+      acceptable();
+      state.questions = [question({})];
+      let res = await accept({ confirmations: { PARTS_INTERSECT: 'PRODUCT_IS_LIKE_THIS' }, comparedLayers: { detail: true } });
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      const recorded = runs.recordAccept.mock.calls[0]![0] as { acceptance: { fails: unknown[] } };
+      expect(recorded.acceptance.fails).toEqual([{ code: 'PARTS_INTERSECT', by: 'CONFIRMED', statement: 'PRODUCT_IS_LIKE_THIS' }, { code: 'PART_FLOATS', by: 'ANSWERED', questionId: QUESTION }]);
+      for (const other of [question({ answer: { yes: false } }), question({ versionId: VERSION_2 }), question({ status: 'OPEN', answer: null })]) {
+        state.questions = [other];
+        res = await accept({ confirmations: { PARTS_INTERSECT: 'PRODUCT_IS_LIKE_THIS' }, comparedLayers: { detail: true } });
+        expect(res.body).toMatchObject({ code: 'PHOTO_MODEL_ACCEPT_INCOMPLETE', details: { unconfirmed: ['PART_FLOATS'] } });
+      }
+    });
+
+    it('the body is strict: other keys, other values, a code that is not a FAIL of this version, a layer that is not unchecked: 400 and nothing written', async () => {
+      acceptable();
+      for (const [body, code] of [
+        [{ confirmations: full.confirmations, comparedLayers: { detail: true }, extra: 1 }, 'ACCEPT_BODY_INVALID'],
+        [{ confirmations: { PARTS_INTERSECT: true }, comparedLayers: { detail: true } }, 'ACCEPT_BODY_INVALID'],
+        [{ confirmations: ['PARTS_INTERSECT'], comparedLayers: { detail: true } }, 'ACCEPT_BODY_INVALID'],
+        [{ confirmations: full.confirmations, comparedLayers: { detail: 'yes' } }, 'ACCEPT_BODY_INVALID'],
+        [{ confirmations: { ...full.confirmations, COLOUR_DIFFERS: 'PRODUCT_IS_LIKE_THIS' }, comparedLayers: { detail: true } }, 'ACCEPT_CONFIRMATION_UNKNOWN'],
+        [{ confirmations: full.confirmations, comparedLayers: { detail: true, structure: true } }, 'ACCEPT_LAYER_UNKNOWN'],
+        [{ confirmations: full.confirmations, comparedLayers: { detail: true }, score: 1 }, 'ACCEPT_BODY_INVALID'],
+      ] as const) {
+        const res = await accept(body);
+        expect(res.status, JSON.stringify(body)).toBe(400);
+        expect(res.body.code).toBe(code);
+      }
+      nothingWritten();
+    });
+
+    it('refused by the run and the version: no run, a run that works, an asset in review, a version of another run, one not READY, purged files; nothing written', async () => {
+      const cases: [string, () => void, number, string][] = [
+        ['no live run', () => { state.run = null; }, 409, 'PHOTO_MODEL_NO_RUN'],
+        ['working', () => { acceptable(); state.run = runRow({ status: 'PENDING', step: 'PREPARE' }); }, 409, 'PHOTO_MODEL_WORKING'],
+        ['in review', () => { acceptable(); state.inReview = true; }, 409, 'PHOTO_MODEL_IN_REVIEW'],
+        ['another run', () => { acceptable(); state.versions = [versionRow({ id: VERSION_2, checks })]; }, 404, 'NOT_FOUND'],
+        ['not READY', () => { acceptable(); state.versions = [versionRow({ checks, status: 'RENDERING' })]; }, 409, 'PHOTO_MODEL_VERSION_UNAVAILABLE'],
+        ['files purged', () => { acceptable(); state.versions = [versionRow({ checks, filesPurged: true })]; }, 409, 'PHOTO_MODEL_VERSION_UNAVAILABLE'],
+      ];
+      for (const [name, arrange, status, code] of cases) {
+        Object.assign(state, initial());
+        arrange();
+        const res = await accept();
+        expect(res.status, name).toBe(status);
+        expect(res.body.code, name).toBe(code);
+      }
+      nothingWritten();
+      expect(getObject).not.toHaveBeenCalled();
+    });
+
+    it('refused by consent and the set: the caller\'s own grant (400), a set that is no longer the run\'s, an uploader without the grant; nothing written', async () => {
+      acceptable();
+      state.callerConsent = false;
+      expect((await accept()).body.code).toBe('OBJECT_CAPTURE_CONSENT_OUTDATED');
+      state.callerConsent = true;
+      state.set = { ...state.set!, id: 'set-2' };
+      expect((await accept()).body.code).toBe('PHOTO_MODEL_RUN_ENDING');
+      state.set = null;
+      expect((await accept()).body.code).toBe('PHOTO_MODEL_RUN_ENDING');
+      state.set = initial().set;
+      state.uploaderConsent = false;
+      expect((await accept()).body.code).toBe('PHOTO_SET_CONSENT_OUTDATED');
+      nothingWritten();
+    });
+
+    it('the version\'s file: missing in storage 409, storage down 503; a file that is not a GLB is refused like an upload would be', async () => {
+      acceptable();
+      getObject.mockImplementationOnce(async () => { throw new ReviewObjectError('REVIEW_OBJECT_MISSING'); });
+      expect((await accept()).body.code).toBe('PHOTO_MODEL_VERSION_UNAVAILABLE');
+      getObject.mockImplementationOnce(async () => { throw new ReviewObjectError('REVIEW_STORAGE_UNAVAILABLE'); });
+      const down = await accept();
+      expect([down.status, down.body.code]).toEqual([503, 'PHOTO_MODEL_FILE_UNAVAILABLE']);
+      getObject.mockImplementationOnce(async () => ({ data: png, contentType: 'image/png' }));
+      expect((await accept()).body.code).toBe('PHOTO_MODEL_VERSION_UNAVAILABLE');
+      nothingWritten();
+    });
+
+    it('asked again under the locks: a refusal there rolls back, deletes the copy and enqueues nothing', async () => {
+      acceptable();
+      for (const [kind, code] of [['IN_REVIEW', 'PHOTO_MODEL_IN_REVIEW'], ['WORKING', 'PHOTO_MODEL_WORKING'], ['RUN_ENDING', 'PHOTO_MODEL_RUN_ENDING'], ['VERSION_UNAVAILABLE', 'PHOTO_MODEL_VERSION_UNAVAILABLE']] as const) {
+        order.length = 0;
+        state.lock = { kind };
+        const res = await accept();
+        expect([res.status, res.body.code], kind).toEqual([409, code]);
+        const rawKey = `products/${productId}/raw/stamp-0123456789ab.glb`;
+        expect(order, kind).toEqual([`put:${rawKey}`, 'lock:product', 'lockForAccept', `delete:${rawKey}`]);
+      }
+      expect(assetCreate).not.toHaveBeenCalled();
+      expect(queueAdd).not.toHaveBeenCalled();
+    });
+
+    it('a refused enqueue fails the asset as an upload does (503 QUEUE_UNAVAILABLE): the run stays idle and the vendor may accept again', async () => {
+      acceptable();
+      state.queueFails = true;
+      const res = await accept();
+      expect([res.status, res.body.code]).toEqual([503, 'QUEUE_UNAVAILABLE']);
+      expect(assetFail).toHaveBeenCalledWith({ where: { id: 'asset-new', status: 'PENDING' }, data: { status: 'FAILED', rejectionReason: expect.any(String) } });
+      expect(runs.recordAccept).toHaveBeenCalledTimes(1);
+    });
+
+    it('per account: the eleventh accept of one account in a minute is 429; refused before anything is read', async () => {
+      acceptable();
+      state.inReview = true;
+      for (let i = 0; i < ACCEPTS_PER_MINUTE; i++) expect((await accept()).status).toBe(409);
+      const refused = await accept();
+      expect(refused.status).toBe(429);
+      expect(runs.liveRunForVendor).toHaveBeenCalledTimes(ACCEPTS_PER_MINUTE);
+    });
+
+    it('rule 12: after an accept the vendor\'s projection carries no acceptance record, no asset id, no check detail, no score', async () => {
+      acceptable();
+      state.run = runRow({ status: 'ACCEPTED' });
+      state.versions = [versionRow({ checks, acceptedAt: at, acceptedById: 'caller', assetId: 'asset-new', acceptance: { schemaVersion: 1, fails: [] } })];
+      const res = await http().get(base);
+      expect(res.body.run.versions[0].accepted).toBe(true);
+      const text = JSON.stringify(res.body);
+      expect(text).not.toMatch(/asset-new|acceptance|acceptedById|schemaVersion|seat|leg_1|pairs|score/);
     });
   });
 

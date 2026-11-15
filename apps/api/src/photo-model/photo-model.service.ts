@@ -41,7 +41,12 @@ export interface PhotoModelProduct {
 
 const notFound = () => new NotFoundException({ code: 'NOT_FOUND', message: 'Not found.' });
 const conflict = (code: string, message: string, details?: Record<string, unknown>) => new ConflictException({ code, message, ...(details ? { details } : {}) });
-const bad = (code: string, field: string, message: string, details?: Record<string, unknown>) => new BadRequestException({ code, field, message, ...(details ? { details } : {}) });
+/**
+ * A 400 with its field. The exception filter makes `details` of an explicit `details` and otherwise of the extra keys, so
+ * `field` alone reaches the client as `details.field`; with details of its own it would be lost (coordinator's request
+ * after part 10): `field` is put into `details` too, so every refusal of this service answers `details.field`.
+ */
+const bad = (code: string, field: string, message: string, details?: Record<string, unknown>) => new BadRequestException({ code, field, message, ...(details ? { details: { field, ...details } } : {}) });
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const ANSWER_ENTRY_KEYS = new Set(['questionId', 'answer']);
 
@@ -295,11 +300,12 @@ export class PhotoModelService {
     const spendUsedUp = usage.spentMicroUsd > this.caps.productBudgetMicroUsd - PHOTO_MODEL_ROUND_RESERVE_MICRO_USD;
     const start = mayStartRound('CORRECTION', usage, this.caps);
     if (!run) return { run: null, roundsLeft: left, canStart: true, limits: vendorLimitsOf({ roundsLeft: left, start, spendUsedUp, run: null, versions: [] }) };
-    const [versions, questions, corrections, answered] = await Promise.all([
+    const [versions, questions, corrections, answered, inReview] = await Promise.all([
       this.runs.versionsForVendor(vendorId, run.id), this.rounds.questionsForVendor(vendorId, run.id, 'OPEN'),
       this.rounds.correctionsForVendor(vendorId, run.id), this.rounds.questionsForVendor(vendorId, run.id, 'ANSWERED'),
+      this.runs.hasAssetInReview(run.id),
     ]);
-    const view = vendorRunOf(productId, run, versions, questions, { corrections, answered });
+    const view = vendorRunOf(productId, run, versions, questions, { corrections, answered, inReview });
     return { run: view, roundsLeft: left, canStart: !view.canCancel, limits: vendorLimitsOf({ roundsLeft: left, start, spendUsedUp, run, versions }) };
   }
 
@@ -368,13 +374,14 @@ export class PhotoModelService {
     const set = await this.sets.liveSetOfProduct(input.productId);
     if (!set || set.id !== run.evidenceId) throw conflict('PHOTO_MODEL_RUN_ENDING', 'The photos of this run have ended; its model files are about to be deleted.');
     const parsed = parseCorrectionRound(input.body, { frameCount: set.frameCount });
-    if (!parsed.ok) throw bad(parsed.code, 'points', CORRECTION_REFUSAL_TEXT[parsed.code]);
+    if (!parsed.ok) throw bad(parsed.code, 'points', CORRECTION_REFUSAL_TEXT[parsed.code], parsed.point === undefined ? undefined : { point: parsed.point });
     if (parsed.layer === 'FRAME') {
       throw conflict('PHOTO_MODEL_FRAME_LAYER_UNAVAILABLE', 'Corrections of the frame layer (legs, bars) are not available yet; describe the change as a PARTS correction or ask the team.');
     }
     const base = await this.baseVersion(input.vendorId, run.id, (input.body as { baseVersionId?: unknown }).baseVersionId);
-    if (parsed.points.some((point) => point.render !== null && point.render.versionId !== base.id)) {
-      throw bad('RENDER_MARK_INVALID', 'points', 'A render mark must be on one of the six views of the version being corrected.');
+    const offBase = parsed.points.findIndex((point) => point.render !== null && point.render.versionId !== base.id);
+    if (offBase >= 0) {
+      throw bad('RENDER_MARK_INVALID', 'points', 'A render mark must be on one of the six views of the version being corrected.', { point: offBase + 1 });
     }
     const outcome = await retryOnDeadlock(() => this.rounds.queueRound({
       vendorId: input.vendorId, runId: run.id, createdById: input.userId, caps: this.caps,

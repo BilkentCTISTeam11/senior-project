@@ -67,8 +67,9 @@ const notFound = () => new NotFoundException({ code: 'NOT_FOUND', message: 'Not 
  * the sweep (`CaptureEvidenceSweep`) is the one place that deletes objects. Nothing here returns, logs or audits an object key,
  * a link or image bytes, with two exceptions that return bytes and nothing else: `readFrames`, the in-process reader for the
  * API's own model calls, and `readFrame` (OC-09 A2), one frame of a live set for the admin evidence proxy
- * (`admin/admin-asset-evidence.controller.ts`), which is the only route that sends a frame to a client: to an admin whose role
- * may decide on models, after that admin's audited first look at the set. No link is ever handed out.
+ * (`admin/admin-asset-evidence.controller.ts`: to an admin whose role may decide on models, after that admin's audited first
+ * look at the set) and for the vendor's product-photo proxy (`product-photo-set.controller.ts`: one photo of the product's
+ * live PRODUCT_PHOTOS set, to the users of the vendor that owns it, OC-10a D3/D8). No link is ever handed out.
  */
 @Injectable()
 export class CaptureEvidenceService {
@@ -237,22 +238,28 @@ export class CaptureEvidenceService {
    * outlive the approval. Approving an asset of the photo-model tier therefore also expires the product's live PRODUCT_PHOTOS
    * set, in the same transaction. Approving a scan leaves the product set alone.
    *
-   * SEAM (part 10): the tier value does not exist yet (`isPhotoModelAssetTier`), so no asset can take this branch today. With
-   * the tier, accept may also pass the version's own `evidenceId` to expire exactly the set the model was built from; until
-   * then the product's one live set is the one (replacing a set cancels its run, so a model under review was built from it).
+   * Part 10: `photoSetId` is the set the model was BUILT FROM (the accepted version's run's `evidence_id`, which the admin
+   * approve reads through `PhotoModelAdminReview.photoSetForApproval`): exactly that set expires, and only when it is this
+   * product's PRODUCT_PHOTOS set. Without it (the asset's version row is gone) the product's live PRODUCT_PHOTOS set expires,
+   * as before part 10: failing towards deleting photos, never towards keeping them.
    */
   async expireForApprovedAsset(
     tx: Pick<Prisma.TransactionClient, '$executeRaw'>,
     asset: { id: string; repairSourceAssetId: string | null; productId?: string | null; tier?: string | null },
+    photoSetId: string | null = null,
   ): Promise<number> {
     const root = asset.repairSourceAssetId ?? asset.id;
     const scans = await tx.$executeRaw`
       UPDATE capture_evidence SET expires_at = LEAST(expires_at, now())
       WHERE asset_id = ${root} AND purged_at IS NULL AND expires_at > now()`;
     if (!isPhotoModelAssetTier(asset.tier) || !asset.productId) return scans;
-    const photos = await tx.$executeRaw`
-      UPDATE capture_evidence SET expires_at = LEAST(expires_at, now())
-      WHERE product_id = ${asset.productId} AND purpose = 'PRODUCT_PHOTOS' AND purged_at IS NULL AND expires_at > now()`;
+    const photos = photoSetId !== null
+      ? await tx.$executeRaw`
+        UPDATE capture_evidence SET expires_at = LEAST(expires_at, now())
+        WHERE id = ${photoSetId} AND product_id = ${asset.productId} AND purpose = 'PRODUCT_PHOTOS' AND purged_at IS NULL AND expires_at > now()`
+      : await tx.$executeRaw`
+        UPDATE capture_evidence SET expires_at = LEAST(expires_at, now())
+        WHERE product_id = ${asset.productId} AND purpose = 'PRODUCT_PHOTOS' AND purged_at IS NULL AND expires_at > now()`;
     return scans + photos;
   }
 
@@ -321,8 +328,9 @@ export class CaptureEvidenceService {
   }
 
   /**
-   * OC-09 A2: one frame of one live set, for the admin evidence proxy; the only reader besides `readFrames`, and the caller is
-   * the only route that sends a frame to a client. It reads a single object (never the whole set), checks it against its
+   * OC-09 A2: one frame of one live set, for the admin evidence proxy; the only reader besides `readFrames`. Its callers are
+   * the only routes that send a frame to a client: that proxy, and (OC-10a D3/D8) the vendor's own product-photo proxy
+   * (`product-photo-set.controller.ts`, the product's live PRODUCT_PHOTOS set, to the users of the vendor that owns it). It reads a single object (never the whole set), checks it against its
    * recorded hash, and looks at the set before and after the read: a set that is not live at either moment (expired, withdrawn,
    * approved, its product deleted, its owner gone) answers 404 and no byte is returned. A frame number outside the set is 404
    * too. A storage failure is 503, or 404 when the set died meanwhile (the sweep may have taken the object).

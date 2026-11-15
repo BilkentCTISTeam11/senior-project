@@ -113,7 +113,10 @@ describe('OC-09 A2 admin evidence routes', () => {
       req.user = { id: req.headers['x-test-user'] ?? 'moderator', role: req.headers['x-test-token-role'] ?? 'ADMIN' };
       next();
     });
-    await app.init();
+    // Bound to 127.0.0.1 once (the fix of the part 9 review for the same flake): left to supertest, every request listens on
+    // port 0 of `::` and then connects to 127.0.0.1:<port>; under a full parallel run another test process can hold
+    // 127.0.0.1 on that port number, and the request reaches ITS app (a 404, or a timeout).
+    await app.listen(0, '127.0.0.1');
     controller = moduleRef.get(AdminAssetEvidenceController);
   });
   afterAll(async () => { await app.close(); });
@@ -404,21 +407,33 @@ describe('OC-09 A2: frame bytes reach a client from one file only', () => {
   });
   const users = (pattern: RegExp) => files(src).filter((path) => pattern.test(readFileSync(path, 'utf8'))).map((path) => path.slice(src.length + 1)).sort();
 
-  it('`readFrame` is called by the admin evidence controller alone; the vendor evidence routes send no image', () => {
-    expect(users(/\.readFrame\(/)).toEqual(['admin/admin-asset-evidence.controller.ts']);
+  it('`readFrame` is called by the admin evidence controller and the vendor\'s product-photo proxy alone; the scan-frame vendor routes send no image', () => {
+    // OC-10a D3/D8 (asked for after part 10): the vendor's own users read one photo of their product's LIVE photo set
+    // (`GET vendor/products/:id/photo-set/photos/:index`); the set is found by the product, never by an id from the client.
+    expect(users(/\.readFrame\(/)).toEqual(['admin/admin-asset-evidence.controller.ts', 'capture-evidence/product-photo-set.controller.ts']);
+    const proxy = readFileSync(join(src, 'capture-evidence/product-photo-set.controller.ts'), 'utf8');
+    expect(proxy.match(/\.readFrame\(/g)).toHaveLength(1);
+    expect(proxy).toMatch(/const set = await this\.sets\.liveSetOfProduct\(product\.id\);[\s\S]{0,200}this\.evidence\.readFrame\(set\.id, index\)/);
     // OC-10a part 7: the photo-model controller sends a version's RENDERS (review bucket) to the product's vendor with the same
     // helper. It reads no evidence: the lines below still hold for it.
-    expect(users(/sendPrivateImage\(/)).toEqual(['admin/admin-asset-evidence.controller.ts', 'common/private-image.response.ts', 'photo-model/photo-model.controller.ts']);
+    // OC-10a part 10: the admin's photo-model controller sends the accepted version's renders and GLB (review bucket) with the
+    // same helpers, to the roles that may decide on models. It reads no evidence either.
+    expect(users(/sendPrivateImage\(/)).toEqual([
+      'admin/admin-asset-evidence.controller.ts', 'capture-evidence/product-photo-set.controller.ts', 'common/private-image.response.ts',
+      'photo-model/admin-asset-photo-model.controller.ts', 'photo-model/photo-model.controller.ts',
+    ]);
     // Review of part 7, minor 15: the model-file helper has one caller too, the photo-model controller (a version's GLB from
     // the review bucket). A new caller of either helper must be looked at before it ships.
-    expect(users(/sendPrivateModel\(/)).toEqual(['common/private-image.response.ts', 'photo-model/photo-model.controller.ts']);
-    expect(readFileSync(join(src, 'photo-model/photo-model.controller.ts'), 'utf8')).not.toMatch(/readFrame|getEvidence|EvidenceStorage/);
+    expect(users(/sendPrivateModel\(/)).toEqual(['common/private-image.response.ts', 'photo-model/admin-asset-photo-model.controller.ts', 'photo-model/photo-model.controller.ts']);
+    for (const path of ['photo-model/photo-model.controller.ts', 'photo-model/admin-asset-photo-model.controller.ts', 'photo-model/photo-model-admin-review.ts']) {
+      expect(readFileSync(join(src, path), 'utf8'), path).not.toMatch(/readFrame|getEvidence|EvidenceStorage/);
+    }
     // The storage read itself has one caller: the evidence service (`readFrames` and `readFrame`). Nothing else can fetch a frame.
     expect(users(/\bgetEvidence\(/)).toEqual(['capture-evidence/capture-evidence.service.ts', 'storage/evidence-storage.service.ts']);
     expect(users(/\.getEvidence\(/)).toEqual(['capture-evidence/capture-evidence.service.ts']);
     // `readFrames` (the whole set) stays in process: the judge's runner, never a controller.
     expect(users(/\.readFrames\(/).filter((path) => /controller/.test(path))).toEqual([]);
-    for (const path of files(join(src, 'capture-evidence')).filter((file) => /controller\.ts$/.test(file))) {
+    for (const path of files(join(src, 'capture-evidence')).filter((file) => /controller\.ts$/.test(file) && !file.endsWith('product-photo-set.controller.ts'))) {
       expect(readFileSync(path, 'utf8'), path).not.toMatch(/@Res\(|StreamableFile|image\/jpeg'\)|readFrame/);
     }
   });

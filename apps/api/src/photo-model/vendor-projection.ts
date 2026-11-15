@@ -152,6 +152,11 @@ export interface VendorRunView {
   expiresAt: string;
   filesPurged: boolean;
   canCancel: boolean;
+  /**
+   * An accepted model of this run is on its way to or in the team's review (`hasAssetInReview`): corrections, answers, added
+   * photos, cancel and another accept are refused meanwhile (409 PHOTO_MODEL_IN_REVIEW). False for a run that is not live.
+   */
+  inReview: boolean;
   versions: VendorVersionView[];
   questions: VendorQuestionView[];
   /** Part 9: the run's rounds after the first, oldest first: what the vendor wrote or answered and what each made. */
@@ -172,6 +177,8 @@ export interface VendorRoundAnswerView {
   code: string;
   kind: 'COUNT' | 'CHOICE' | 'YES_NO' | 'TEXT';
   answer: QuestionAnswer;
+  /** A model's question as it was shown (cleaned, capped; untrusted text); null for a check's question, whose text is the client's by code. */
+  text: string | null;
 }
 
 /**
@@ -189,6 +196,12 @@ export interface VendorRoundView {
   /** When it was sent; null when nothing of it is stored yet (a working PHOTOS_ADDED round). */
   createdAt: string | null;
   state: 'WORKING' | 'DONE' | 'FAILED';
+  /**
+   * Why a FAILED round failed, in the words of `run.reason`; null for any other state, and null when nothing stored says it:
+   * the code is kept on the round's version when it reached the render (FAILED), else only the run's last failure is
+   * known (the newest round's), so an earlier round that failed before rendering reads null.
+   */
+  reason: VendorRunReason | null;
   versionId: string | null;
   versionN: number | null;
   points: VendorRoundPointView[];
@@ -328,7 +341,7 @@ export function vendorRoundsOf(
   const round = (id: string, origin: VendorRoundView['origin'], layer: VendorRoundView['layer'], baseVersionId: string | null, createdAt: Date | null): VendorRoundView => {
     let entry = rounds.get(id);
     if (!entry) {
-      entry = { id, origin, layer, baseVersionId, createdAt: createdAt?.toISOString() ?? null, state: 'FAILED', versionId: null, versionN: null, points: [], answers: [] };
+      entry = { id, origin, layer, baseVersionId, createdAt: createdAt?.toISOString() ?? null, state: 'FAILED', reason: null, versionId: null, versionN: null, points: [], answers: [] };
       rounds.set(id, entry);
     }
     if (createdAt && (entry.createdAt === null || createdAt.toISOString() < entry.createdAt)) entry.createdAt = createdAt.toISOString();
@@ -338,15 +351,28 @@ export function vendorRoundsOf(
   for (const question of answered) {
     const answer = answerOf(question.answer);
     if (!question.answerRoundId || !answer || !KINDS.includes(question.kind)) continue;
-    round(question.answerRoundId, 'ANSWER', null, question.versionId, question.answeredAt).answers.push({ questionId: question.id, code: question.code, kind: question.kind, answer });
+    round(question.answerRoundId, 'ANSWER', null, question.versionId, question.answeredAt).answers.push({
+      questionId: question.id, code: question.code, kind: question.kind, answer, text: question.source === 'MODEL' ? question.text : null,
+    });
   }
+  const failedCodes = new Map<string, string | null>();
   for (const version of versions) {
     if (version.origin === 'FIRST') continue;
     const entry = round(version.roundId, version.origin, version.layer, version.parentVersionId, version.createdAt);
     if (version.status === 'READY') Object.assign(entry, { state: 'DONE', versionId: version.id, versionN: version.n });
+    else if (version.status === 'FAILED') failedCodes.set(version.roundId, version.failureCode);
   }
   if (working && run.roundId && run.roundOrigin && run.roundOrigin !== 'FIRST') round(run.roundId, run.roundOrigin, run.roundLayer, null, null).state = 'WORKING';
-  return [...rounds.values()].sort((a, b) => (a.createdAt === null ? 1 : b.createdAt === null ? -1 : a.createdAt.localeCompare(b.createdAt)));
+  const sorted = [...rounds.values()].sort((a, b) => (a.createdAt === null ? 1 : b.createdAt === null ? -1 : a.createdAt.localeCompare(b.createdAt)));
+  // Coordinator's request (after part 10): each FAILED round its own reason. The run's code is its LAST round's failure
+  // (a round that ends READY clears it), so it belongs to the newest round only.
+  const newest = sorted.at(-1);
+  for (const entry of sorted) {
+    if (entry.state !== 'FAILED') continue;
+    const code = failedCodes.get(entry.id) ?? (!working && entry === newest ? run.failureCode : null);
+    entry.reason = vendorReasonOf(code ?? null);
+  }
+  return sorted;
 }
 
 /** Part 9: the caps as the vendor sees them (see `VendorLimitsView`). `start` is `mayStartRound` for a correction round. */
@@ -370,7 +396,7 @@ export function vendorLimitsOf(input: {
 
 export function vendorRunOf(
   productId: string, run: PhotoModelRunRow, versions: readonly PhotoModelVersionRow[], openQuestions: readonly QuestionRow[],
-  history: { corrections: readonly CorrectionRow[]; answered: readonly QuestionRow[] } = { corrections: [], answered: [] },
+  history: { corrections: readonly CorrectionRow[]; answered: readonly QuestionRow[]; inReview?: boolean } = { corrections: [], answered: [] },
 ): VendorRunView {
   const live = LIVE.includes(run.status);
   const status = STATUS[run.status];
@@ -389,6 +415,7 @@ export function vendorRunOf(
     expiresAt: run.purgeDueAt.toISOString(),
     filesPurged: run.purgedAt !== null,
     canCancel: live,
+    inReview: live && history.inReview === true,
     versions: ready.map((version) => vendorVersionOf(productId, version, live, shown.filter((question) => question.versionId === version.id).length)),
     questions: shown.map(vendorQuestionOf),
     rounds: vendorRoundsOf(run, versions, history.corrections, history.answered),

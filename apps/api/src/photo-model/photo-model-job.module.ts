@@ -3,9 +3,11 @@ import { Module } from '@nestjs/common';
 import { ASSET_QUEUE } from '@keyif/jobs';
 import { AiModule } from '../ai/ai.module';
 import { ConsentPolicyModule } from '../users/consent-policy.module';
+import { AdminAssetPhotoModelController } from './admin-asset-photo-model.controller';
 import { AdminPhotoModelController } from './admin-photo-model.controller';
 import { PHOTO_MODEL_BUILDER, ThreadedPhotoModelBuilder } from './photo-model-builder';
 import { VendorPhotoModelController } from './photo-model.controller';
+import { PhotoModelAcceptService } from './photo-model-accept.service';
 import { PhotoModelModule } from './photo-model.module';
 import { PHOTO_MODEL_JOBS, PhotoModelJobQueue, PhotoModelRunner } from './photo-model.runner';
 import { PhotoModelService } from './photo-model.service';
@@ -20,10 +22,12 @@ import { PhotoModelPurgeSweep } from './photo-model.sweep';
  */
 @Module({
   imports: [AiModule, ConsentPolicyModule, PhotoModelModule, BullModule.registerQueue({ name: ASSET_QUEUE })],
-  controllers: [VendorPhotoModelController, AdminPhotoModelController],
+  controllers: [VendorPhotoModelController, AdminPhotoModelController, AdminAssetPhotoModelController],
   providers: [
     // PhotoModelPause comes from PhotoModelModule (one instance for the runner, the routes and the photo-set seam).
     PhotoModelService,
+    // Part 10: the vendor's accept (the asset queue registered above carries its process-asset job).
+    PhotoModelAcceptService,
     PhotoModelRunner,
     PhotoModelPurgeSweep,
     PhotoModelJobQueue,

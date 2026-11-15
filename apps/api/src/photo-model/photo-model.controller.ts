@@ -15,7 +15,9 @@ import { PrismaService } from '../prisma/prisma.service';
 import { ThrottlePerUser } from '../rate-limit/per-user-throttle';
 import { VendorScoped } from '../tenancy/tenant.guard';
 import { TenantService } from '../tenancy/tenant.service';
+import { ACCEPT_CONFIRMATION } from './accept-rules';
 import { CORRECTION_COUNT_KEYS, SIZE_MISMATCH_OPTIONS, type MarkRect } from './correction';
+import { PhotoModelAcceptService } from './photo-model-accept.service';
 import { PhotoModelService } from './photo-model.service';
 import { PHOTO_MODEL_VIEWS, type PhotoModelView } from './storage-keys';
 import {
@@ -95,6 +97,8 @@ class PhotoModelRunResponse implements VendorRunView {
   expiresAt!: string;
   @ApiProperty() filesPurged!: boolean;
   @ApiProperty() canCancel!: boolean;
+  @ApiProperty({ description: 'An accepted model of this run is on its way to or in the team\'s review: corrections, answers, added photos, cancel and accept answer 409 PHOTO_MODEL_IN_REVIEW meanwhile' })
+  inReview!: boolean;
   @ApiProperty({ type: [PhotoModelVersionResponse], description: 'Rendered versions, newest first' }) versions!: VendorVersionView[];
   @ApiProperty({ type: [PhotoModelQuestionResponse], description: 'Open questions of the newest version, and the size question while the run waits for it' })
   questions!: VendorQuestionView[];
@@ -134,6 +138,8 @@ class PhotoModelRoundAnswerResponse implements VendorRoundAnswerView {
   @ApiProperty() code!: string;
   @ApiProperty({ enum: ['COUNT', 'CHOICE', 'YES_NO', 'TEXT'] }) kind!: VendorRoundAnswerView['kind'];
   @ApiProperty({ ...ANSWER_SCHEMA, description: 'The answer as given: { count } | { choice } | { yes } | { text }' }) answer!: VendorRoundAnswerView['answer'];
+  @ApiProperty({ type: 'string', nullable: true, description: 'The question as it was shown, for a MODEL question (untrusted text: show it as plain text); null for a CHECK question (its text is the client\'s, by code)' })
+  text!: string | null;
 }
 class PhotoModelRoundResponse implements VendorRoundView {
   @ApiProperty({ format: 'uuid' }) id!: string;
@@ -143,6 +149,11 @@ class PhotoModelRoundResponse implements VendorRoundView {
   @ApiProperty({ type: 'string', format: 'date-time', nullable: true, description: 'When it was sent; null for a working round with nothing stored yet' }) createdAt!: string | null;
   @ApiProperty({ enum: [...VENDOR_ROUND_STATES], description: 'WORKING: under way; DONE: it made versionId; FAILED: it made no version (the run is READY again with run.reason; the round is counted)' })
   state!: VendorRoundView['state'];
+  @ApiProperty({
+    type: 'string', enum: [...VENDOR_RUN_REASONS], nullable: true,
+    description: 'Why a FAILED round failed (the words of run.reason); null for other states, and null when nothing stored says it (an earlier round that failed before its render)',
+  })
+  reason!: VendorRoundView['reason'];
   @ApiProperty({ type: 'string', format: 'uuid', nullable: true, description: 'The version the round made' }) versionId!: string | null;
   @ApiProperty({ type: 'integer', nullable: true }) versionN!: number | null;
   @ApiProperty({ type: [PhotoModelRoundPointResponse], description: 'A CORRECTION\'s points, in the vendor\'s order' }) points!: VendorRoundPointView[];
@@ -200,6 +211,19 @@ export class PhotoModelSizeAnswerBody {
   @ApiPropertyOptional({ type: PhotoModelSizeBody, description: 'Required for NEW_SIZE' }) size?: PhotoModelSizeBody;
 }
 
+const CONFIRMATION_SCHEMA = { type: 'object' as const, additionalProperties: { type: 'string', enum: [ACCEPT_CONFIRMATION] } };
+const TICK_SCHEMA = { type: 'object' as const, additionalProperties: { type: 'boolean', enum: [true] } };
+export class PhotoModelAcceptBody {
+  @ApiPropertyOptional({
+    ...CONFIRMATION_SCHEMA,
+    description: 'Part 10: for each failed check (level FAIL) whose question was not answered: its code -> "PRODUCT_IS_LIKE_THIS" (the vendor confirms the product is like ' +
+      'this). Only codes of this version\'s FAIL rows.',
+  })
+  confirmations?: Record<string, typeof ACCEPT_CONFIRMATION>;
+  @ApiPropertyOptional({ ...TICK_SCHEMA, description: 'Part 10: for each unchecked layer (version.uncheckedLayers): layer -> true (compared with the photos). Only this version\'s unchecked layers.' })
+  comparedLayers?: Record<string, true>;
+}
+
 const GATES = '503 PHOTO_MODEL_UNAVAILABLE (switched off); 403 PHOTO_MODEL_NOT_OPEN (the vendor is not on the list yet)';
 /**
  * Budgets per signed-in account and minute, beside the per-address ones of `@Throttle`: starts and cancels; renders (six per
@@ -210,6 +234,8 @@ export const RENDERS_PER_MINUTE = 120;
 export const GLBS_PER_MINUTE = 30;
 /** Part 9: corrections, answers and the size answer, per account and minute (each can start paid calls). */
 export const ROUNDS_PER_MINUTE = 10;
+/** Part 10: accepts per account and minute (each copies a model file of several MiB). */
+export const ACCEPTS_PER_MINUTE = 10;
 
 /**
  * OC-10a part 7: the vendor's routes of the photo model job. Authorised as the photo-set routes (an approved vendor's
@@ -227,7 +253,39 @@ export class VendorPhotoModelController {
     private readonly prisma: PrismaService,
     private readonly tenant: TenantService,
     private readonly photoModel: PhotoModelService,
+    // Part 10. Required by Nest DI; optional only for TypeScript, so the hand-built controllers of the earlier specs keep three arguments.
+    private readonly accepts?: PhotoModelAcceptService,
   ) {}
+
+  @Post('versions/:versionId/accept')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @ThrottlePerUser(ACCEPTS_PER_MINUTE, 60_000)
+  @ApiBody({ type: PhotoModelAcceptBody })
+  @ApiOperation({
+    summary:
+      'Part 10: accepts a rendered version of the product\'s live run. It becomes the product\'s newest 3D model (tier TIER3_PHOTO_MODEL), is checked as an upload is and ' +
+      'waits for the team\'s review; the team sees the model only from now on. Every failed check of the version must be answered or confirmed ("the product is like ' +
+      'this"), and every unchecked layer ticked as compared with the photos. Answers the projection. ' +
+      `${GATES}; 400 OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED, ACCEPT_BODY_INVALID, ACCEPT_CONFIRMATION_UNKNOWN, ACCEPT_LAYER_UNKNOWN (details.key); 404 when the version is not ` +
+      'a version of the live run; 409 PHOTO_MODEL_NO_RUN, PHOTO_MODEL_WORKING, PHOTO_MODEL_RUN_ENDING, PHOTO_MODEL_IN_REVIEW, PHOTO_MODEL_VERSION_UNAVAILABLE, ' +
+      'PHOTO_SET_CONSENT_OUTDATED, PHOTO_MODEL_ACCEPT_INCOMPLETE (details.unconfirmed: check codes; details.unticked: layers); 503 PHOTO_MODEL_FILE_UNAVAILABLE, QUEUE_UNAVAILABLE ' +
+      '(the model is kept as failed; accept again)',
+  })
+  @ApiOkResponse({ type: PhotoModelResponse })
+  async accept(
+    @VendorId() vendorId: string,
+    @Param('productId', ParseUUIDPipe) productId: string,
+    @Param('versionId', ParseUUIDPipe) versionId: string,
+    @Body() body: Record<string, unknown>,
+    @CurrentUser() user: AuthUser,
+    @Req() req: Request,
+  ): Promise<PhotoModelResponse> {
+    this.photoModel.assertOpen(vendorId, 'read');
+    const product = await this.ownedObjectProduct(vendorId, productId, user, req);
+    if (!this.accepts) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Not found.' });
+    return this.accepts.accept({ vendorId, productId: product.id, versionId, userId: user.id, body });
+  }
 
   @Get()
   @ApiOperation({

@@ -20,6 +20,12 @@
  * transaction (and rolled back with it when refused); the size answer changing the product's own size; the admin reset,
  * audited. The audit row it writes stays (the audit log is append-only); the database is disposable.
  *
+ * Part 10 (accept and the admin's decisions, with the real admin approve and reject handlers): an accept making one
+ * TIER3_PHOTO_MODEL asset, the version's accept fields and the run ACCEPTED, and a second accept refused while the asset is
+ * on its way or in review; a rejection taking the run back to READY, a new round, and a version accepted again; an approval
+ * expiring the set the model was built from, refusing rounds and accepts, and the sweep ending and purging the run; the
+ * write-once accept trigger. Needs migration 20261116120000_asset_tier_photo_model.
+ *
  * Runs only against a disposable local database named in PHOTO_MODEL_DB_CHECK_DATABASE (and equal to DATABASE_URL's),
  * migrated to head, never one of the shared development databases:
  *   PHOTO_MODEL_DB_CHECK_DATABASE=oc10a_tmp_xxxx DATABASE_URL=postgresql://…@localhost:5432/oc10a_tmp_xxxx \
@@ -43,6 +49,11 @@ import {
   during, EXAMPLE_DRAFT, EXAMPLE_SIZE, fakeAi, fakeBuilder, fakeJobs, fakeStorage, HANG, runnerWith, testPhoto, testRender, testTable, type AiStep, type FakeStorage,
 } from '../src/photo-model/__fixtures__/runner-fakes';
 import { ThreadedPhotoModelBuilder, type PhotoModelBuilder } from '../src/photo-model/photo-model-builder';
+import { AdminAssetsController } from '../src/admin/admin-assets.controller';
+import type { AuthUser } from '../src/auth/auth.types';
+import { acceptRequirements } from '../src/photo-model/accept-rules';
+import { PhotoModelAcceptService } from '../src/photo-model/photo-model-accept.service';
+import { PhotoModelAdminReview } from '../src/photo-model/photo-model-admin-review';
 import { PhotoModelPause, PhotoModelService } from '../src/photo-model/photo-model.service';
 import { PhotoModelPurgeSweep } from '../src/photo-model/photo-model.sweep';
 import { PhotoSetRunGuard } from '../src/photo-model/photo-set-run.guard';
@@ -940,5 +951,195 @@ describe('OC-10a part 9: rounds after the first on real rows', () => {
     expect(await one('SELECT width, depth, height FROM products WHERE id = $1', [f.productId])).toEqual({ width: 1.8, depth: 0.7, height: 2.05 });
     expect(await run(runId)).toMatchObject({ status: 'PENDING', step: 'DRAFT' });
     expect(await refusal(t.service.answerSize({ vendorId: f.vendorId, productId: f.productId, userId: f.userId, body: { choice: 'KEEP_ENTERED' } }))).toMatchObject({ status: 409, code: 'PHOTO_MODEL_NOT_WAITING' });
+  });
+});
+
+// ------------------------------------------------------------------------------------------------- part 10: accept
+
+/** A binary glTF header and some bytes: what the accept copies (sniffed as GLB like an upload). */
+const ACCEPTED_GLB = Buffer.concat([Buffer.from('glTF', 'latin1'), Buffer.alloc(60, 3)]);
+const ADMIN_ID = randomUUID();
+const asAdmin = { id: ADMIN_ID, role: 'ADMIN', adminRole: 'VENDOR_OPS' } as unknown as AuthUser;
+
+/** The accept service and the admin's real approve and reject handlers, around this check's stores; the copy goes to memory. */
+function acceptSetup(t: ReturnType<typeof setup>) {
+  const raw = new Map<string, Buffer>();
+  const deleted: string[] = [];
+  Object.assign(t.storage.service, {
+    getPhotoModelObject: async (key: string) => (key.endsWith('.glb') ? { data: ACCEPTED_GLB, contentType: 'model/gltf-binary' } : { data: renderPng, contentType: 'image/png' }),
+    newKey: (prefix: string, ext: string) => `${prefix}/${Date.now().toString(36)}-${randomUUID().replace(/-/g, '').slice(0, 12)}.${ext}`,
+    put: async (key: string, body: Buffer) => { raw.set(key, body); return 'url'; },
+    delete: async (key: string) => { deleted.push(key); raw.delete(key); },
+    presignReviewGet: async () => 'signed', presignGet: async () => 'signed',
+  });
+  const queued: Row[] = [];
+  const queue = { add: async (_name: string, job: Row) => { queued.push(job); } };
+  const accepts = new PhotoModelAcceptService(prisma, t.service, runs, rounds, sets, evidence, t.storage.service, queue as never);
+  const review = new PhotoModelAdminReview(runs, rounds, t.storage.service);
+  const admin = new AdminAssetsController(prisma, audit, t.storage.service, evidence, undefined, review);
+  return { accepts, review, admin, raw, deleted, queued };
+}
+/** What process-asset does for an accepted model that passes: the file is the product's size, it waits for review. */
+const processed = (assetId: string) => q(`UPDATE assets_3d SET status = 'ADMIN_REVIEW', bounds_width = $2, bounds_depth = $3, bounds_height = $4, glb_object_key = 'full/x', updated_at = now() WHERE id = $1`,
+  [assetId, EXAMPLE_SIZE.width, EXAMPLE_SIZE.depth, EXAMPLE_SIZE.height]);
+/**
+ * The confirmations and ticks the version's STORED check table asks for (read with the route's own rule, not assumed):
+ * "the product is like this" for every FAIL code, a tick for every unchecked layer.
+ */
+const ticks = (version: Row) => {
+  const need = acceptRequirements(version.checks, version.id, []);
+  return {
+    confirmations: Object.fromEntries(need.fails.map((code) => [code, 'PRODUCT_IS_LIKE_THIS'])),
+    comparedLayers: Object.fromEntries(need.uncheckedLayers.map((layer) => [layer, true])),
+  };
+};
+
+describe('OC-10a part 10: accept, and the admin\'s decisions, on real rows', () => {
+  it('accept: one PENDING asset of tier TIER3_PHOTO_MODEL from a copy, the version\'s four accept fields, the run ACCEPTED, process-asset queued; a second accept is refused while the asset is on its way and in review', async () => {
+    const f = await fixture();
+    const t = setup();
+    const a = acceptSetup(t);
+    const runId = await t.start(f);
+    const version = await toReady(t, runId);
+
+    // What the stored table asks for: at least the detail layer, which nothing checks in this slice (D5).
+    const need = acceptRequirements(version.checks, version.id, []);
+    expect(need.uncheckedLayers).toContain('detail');
+    expect(await refusal(a.accepts.accept({ vendorId: f.vendorId, productId: f.productId, versionId: version.id, userId: f.userId, body: {} })))
+      .toMatchObject({ status: 409, code: 'PHOTO_MODEL_ACCEPT_INCOMPLETE', details: { unconfirmed: need.fails, unticked: need.uncheckedLayers } });
+    expect(a.raw.size).toBe(0);
+
+    const view = await a.accepts.accept({ vendorId: f.vendorId, productId: f.productId, versionId: version.id, userId: f.userId, body: ticks(version) });
+    expect(view.run).toMatchObject({ status: 'ACCEPTED' });
+    const [asset] = await q('SELECT * FROM assets_3d WHERE product_id = $1', [f.productId]);
+    expect(asset).toMatchObject({ tier: 'TIER3_PHOTO_MODEL', source_format: 'GLB', status: 'PENDING', file_size: ACCEPTED_GLB.length, version: 1, is_current: false, repair_source_asset_id: null });
+    expect(asset!.raw_object_key).toMatch(new RegExp(`^products/${f.productId}/raw/[0-9a-z]+-[0-9a-f]{12}\\.glb$`));
+    expect(a.raw.get(asset!.raw_object_key)).toEqual(ACCEPTED_GLB);
+    const accepted = (await versionsOf(runId))[0]!;
+    expect(accepted).toMatchObject({ asset_id: asset!.id, accepted_by_id: f.userId, status: 'READY' });
+    expect(accepted.accepted_at).not.toBeNull();
+    expect(accepted.acceptance).toMatchObject({ schemaVersion: 1, acceptedById: f.userId, comparedLayers: need.uncheckedLayers });
+    expect((accepted.acceptance.fails as Row[]).map((entry) => [entry.code, entry.by])).toEqual(need.fails.map((code) => [code, 'CONFIRMED']));
+    expect(hasScoreKey(accepted.acceptance)).toBe(false);
+    expect(await run(runId)).toMatchObject({ status: 'ACCEPTED', step: 'READY' });
+    expect(a.queued).toEqual([{ type: 'process-asset', assetId: asset!.id, productId: f.productId, rawObjectKey: asset!.raw_object_key, sourceFormat: 'GLB', declared: EXAMPLE_SIZE }]);
+    expect(await runs.runOfAcceptedAsset(asset!.id)).toMatchObject({ run: { id: runId }, versionId: version.id });
+
+    // While process-asset works (PENDING) and while the asset waits for an admin: no second accept, no cancel, no round.
+    for (const status of ['PENDING', 'VALIDATING', 'ADMIN_REVIEW']) {
+      await q('UPDATE assets_3d SET status = $2 WHERE id = $1', [asset!.id, status]);
+      expect(await refusal(a.accepts.accept({ vendorId: f.vendorId, productId: f.productId, versionId: version.id, userId: f.userId, body: ticks(version) })), status)
+        .toMatchObject({ status: 409, code: 'PHOTO_MODEL_IN_REVIEW' });
+      expect(await refusal(t.service.cancel({ vendorId: f.vendorId, productId: f.productId })), status).toMatchObject({ status: 409, code: 'PHOTO_MODEL_IN_REVIEW' });
+    }
+    expect((await q('SELECT id FROM assets_3d WHERE product_id = $1', [f.productId]))).toHaveLength(1);
+    // The vendor's projection says so before any form is sent (`run.inReview`, asked for after part 10).
+    expect((await t.service.view(f.vendorId, f.productId)).run).toMatchObject({ status: 'ACCEPTED', inReview: true });
+    // Under the locks too: the store's own gate says IN_REVIEW.
+    const locked = await prisma.$transaction((tx: Prisma.TransactionClient) => runs.lockForAccept({ vendorId: f.vendorId, productId: f.productId, versionId: version.id }, tx));
+    expect(locked.kind).toBe('IN_REVIEW');
+    // Another vendor reaches nothing.
+    const other = await vendor();
+    expect(await refusal(a.accepts.accept({ vendorId: other.vendorId, productId: f.productId, versionId: version.id, userId: other.userId, body: ticks(version) }))).toMatchObject({ status: 409, code: 'PHOTO_MODEL_NO_RUN' });
+  });
+
+  it('the admin rejects: the run is READY again, a new round is taken, and a version is accepted again (its accept fields cleared and written anew)', async () => {
+    const f = await fixture();
+    const t = setup({ script: [EXAMPLE_DRAFT, revise()] });
+    const a = acceptSetup(t);
+    const runId = await t.start(f);
+    const first = await toReady(t, runId);
+    await a.accepts.accept({ vendorId: f.vendorId, productId: f.productId, versionId: first.id, userId: f.userId, body: ticks(first) });
+    const [asset] = await q('SELECT id FROM assets_3d WHERE product_id = $1', [f.productId]);
+    await processed(asset!.id);
+
+    // The detail of the asset under review: where it came from, with the date its renders go.
+    const detail = await a.admin.detail(asset!.id, asAdmin);
+    expect(detail.photoModel).toMatchObject({ run: { id: runId, status: 'ACCEPTED', filesPurged: false }, acceptedVersion: { id: first.id, acceptedById: f.userId }, canViewFiles: true, aiNote: { state: 'NONE' } });
+    expect(Date.parse(detail.photoModel!.run.filesDeleteAt!)).toBeGreaterThan(Date.now() + 25 * 86_400_000);
+    expect(detail.photoModel!.acceptedVersion.checks.length).toBeGreaterThan(0);
+    expect((await a.review.readFile(asset!.id, { render: 'front' })).contentType).toBe('image/png');
+
+    await a.admin.reject(asset!.id, { reason: 'Ayaklar yanlış' }, asAdmin);
+    expect(await one('SELECT status FROM assets_3d WHERE id = $1', [asset!.id])).toEqual({ status: 'REJECTED' });
+    expect(await run(runId)).toMatchObject({ status: 'READY', step: 'READY' });
+    // The rejected asset still shows where it came from (its version keeps the accept fields until accepted again).
+    expect(await runs.runOfAcceptedAsset(asset!.id)).toMatchObject({ versionId: first.id });
+
+    // A correction round is taken and runs to a version 2.
+    await t.service.queueCorrection({ vendorId: f.vendorId, productId: f.productId, userId: f.userId, body: { layer: 'PARTS', points: [{ text: 'Ayaklar daha ince' }] } });
+    expect(await run(runId)).toMatchObject({ status: 'PENDING', round_origin: 'CORRECTION' });
+    expect(await t.tick()).toEqual(['waiting-worker']);
+    expect(await rendered((await versionsOf(runId))[1]!)).toBe(true);
+    expect(await t.tick()).toEqual(['ready']);
+
+    // The vendor goes back to version 1 and accepts it again: the fields are cleared and written in one transaction.
+    const before = (await versionsOf(runId))[0]!;
+    await a.accepts.accept({ vendorId: f.vendorId, productId: f.productId, versionId: first.id, userId: f.userId, body: ticks(first) });
+    const assets = await q('SELECT id, status, version FROM assets_3d WHERE product_id = $1 ORDER BY version', [f.productId]);
+    expect(assets.map((row) => [row.version, row.status])).toEqual([[1, 'REJECTED'], [2, 'PENDING']]);
+    const after = (await versionsOf(runId))[0]!;
+    expect(after.asset_id).toBe(assets[1]!.id);
+    expect(after.accepted_at.getTime()).toBeGreaterThanOrEqual(before.accepted_at.getTime());
+    expect(await runs.runOfAcceptedAsset(assets[0]!.id)).toBeNull();
+    expect(await run(runId)).toMatchObject({ status: 'ACCEPTED' });
+  });
+
+  it('the admin approves: the asset is current, exactly the set the model was built from expires in that transaction, rounds and accepts are refused, the sweep ends the run', async () => {
+    const f = await fixture();
+    const t = setup();
+    const a = acceptSetup(t);
+    const runId = await t.start(f);
+    const version = await toReady(t, runId);
+    await a.accepts.accept({ vendorId: f.vendorId, productId: f.productId, versionId: version.id, userId: f.userId, body: ticks(version) });
+    const [asset] = await q('SELECT id FROM assets_3d WHERE product_id = $1', [f.productId]);
+    await processed(asset!.id);
+    expect(await prisma.$transaction((tx: Prisma.TransactionClient) => runs.photoSetOfAcceptedAsset(asset!.id, tx))).toBe(f.evidenceId);
+
+    await a.admin.approve(asset!.id, asAdmin);
+    expect(await one('SELECT status, is_current FROM assets_3d WHERE id = $1', [asset!.id])).toEqual({ status: 'VALIDATED', is_current: true });
+    expect((await one('SELECT expires_at <= now() AS expired FROM capture_evidence WHERE id = $1', [f.evidenceId])).expired).toBe(true);
+    // The run stays ACCEPTED in the approve transaction; with its set ended it is due.
+    expect(await run(runId)).toMatchObject({ status: 'ACCEPTED' });
+    expect(await refusal(t.service.queueCorrection({ vendorId: f.vendorId, productId: f.productId, userId: f.userId, body: { layer: 'PARTS', points: [{ text: 'x' }] } })))
+      .toMatchObject({ status: 409, code: 'PHOTO_MODEL_RUN_ENDING' });
+    expect(await refusal(a.accepts.accept({ vendorId: f.vendorId, productId: f.productId, versionId: version.id, userId: f.userId, body: ticks(version) })))
+      .toMatchObject({ status: 409, code: 'PHOTO_MODEL_RUN_ENDING' });
+
+    // The sweep ends the run (EVIDENCE_GONE) and, after the grace, purges its files; the admin detail says they are going and then gone.
+    await t.sweep.runOnce();
+    expect(await run(runId)).toMatchObject({ status: 'EXPIRED', failure_code: 'EVIDENCE_GONE' });
+    expect(Date.parse((await a.admin.detail(asset!.id, asAdmin)).photoModel!.run.filesDeleteAt!)).toBeLessThanOrEqual(Date.now());
+    await q(`UPDATE photo_model_runs SET finished_at = now() - interval '2 hours' WHERE id = $1`, [runId]);
+    await t.sweep.runOnce();
+    expect((await run(runId)).purged_at).not.toBeNull();
+    const gone = (await a.admin.detail(asset!.id, asAdmin)).photoModel!;
+    expect(gone).toMatchObject({ run: { filesPurged: true }, acceptedVersion: { renders: [], glbPath: null } });
+    await expect(a.review.readFile(asset!.id, 'glb')).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('after part 10, the vendor\'s photo proxy reads one photo of the product\'s live set through the real readers; nothing once the set ends', async () => {
+    const f = await fixture();
+    const set = await sets.liveSetOfProduct(f.productId);
+    expect(set?.id).toBe(f.evidenceId);
+    expect((await evidence.readFrame(set!.id, 1)).data).toEqual(photos[1]);
+    await expect(evidence.readFrame(set!.id, 3)).rejects.toMatchObject({ status: 404 });
+    await q('UPDATE capture_evidence SET expires_at = LEAST(expires_at, now()) WHERE id = $1', [f.evidenceId]);
+    expect(await sets.liveSetOfProduct(f.productId)).toBeNull();
+    await expect(evidence.readFrame(f.evidenceId, 1)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('the write-once accept trigger: an accepted version\'s fields change only by being cleared all together', async () => {
+    const f = await fixture();
+    const t = setup();
+    const a = acceptSetup(t);
+    const runId = await t.start(f);
+    const version = await toReady(t, runId);
+    await a.accepts.accept({ vendorId: f.vendorId, productId: f.productId, versionId: version.id, userId: f.userId, body: ticks(version) });
+    await expect(q(`UPDATE photo_model_versions SET acceptance = '{"schemaVersion":1,"fails":[]}'::jsonb WHERE id = $1`, [version.id])).rejects.toMatchObject({ constraint: 'photo_model_versions_accept_once' });
+    await expect(q('UPDATE photo_model_versions SET accepted_at = now() WHERE id = $1', [version.id])).rejects.toMatchObject({ constraint: 'photo_model_versions_accept_once' });
+    await expect(q('UPDATE photo_model_versions SET accepted_at = NULL, acceptance = NULL WHERE id = $1', [version.id])).rejects.toMatchObject({ constraint: 'photo_model_versions_accept_once' });
+    await q('UPDATE photo_model_versions SET asset_id = NULL, accepted_at = NULL, accepted_by_id = NULL, acceptance = NULL WHERE id = $1', [version.id]);
+    expect((await versionsOf(runId))[0]).toMatchObject({ asset_id: null, accepted_at: null, acceptance: null });
   });
 });

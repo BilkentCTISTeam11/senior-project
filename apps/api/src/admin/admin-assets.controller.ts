@@ -18,6 +18,8 @@ import { StorageService } from '../storage/storage.service';
 import { assetReviewResponse } from '../assets/vendor-assets.controller';
 import { CaptureEvidenceService } from '../capture-evidence/capture-evidence.service';
 import { CaptureJudgeService } from '../capture-ai/capture-judge.service';
+import { PhotoModelAdminReview } from '../photo-model/photo-model-admin-review';
+import { adminMayWrite } from './admin-access';
 
 class RejectAssetDto {
   @ApiProperty({ minLength: 3, maxLength: 500, description: 'Shown to the vendor.' })
@@ -88,6 +90,8 @@ export class AdminAssetsController {
     private readonly evidence?: CaptureEvidenceService,
     // OC-08 08b-1: the judge's admin projection and re-judge. Required by Nest DI like `evidence`; optional only for TypeScript.
     private readonly judgements?: CaptureJudgeService,
+    // OC-10a part 10: approve, reject and detail of an accepted photo model. Required by Nest DI like `evidence`.
+    private readonly photoModels?: PhotoModelAdminReview,
   ) {}
 
   @Get()
@@ -154,8 +158,10 @@ export class AdminAssetsController {
       try { await setCurrent(tx, identity.productId, id); }
       catch (error) { if (error instanceof PromotionTargetError) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Asset not found.' }); throw error; }
       // OC-05 §5: the approved model needs no photos; its root scan's evidence expires in this transaction (the sweep deletes it).
-      // OC-10a: for a photo model (its tier, part 10) the product's photo set expires here as well.
-      await this.evidence?.expireForApprovedAsset(tx, { id: asset.id, repairSourceAssetId: asset.repairSourceAssetId, productId: asset.productId, tier: asset.tier });
+      // OC-10a part 10: for a photo model the photo set it was built from expires here as well (found through its version's
+      // run). The run stays ACCEPTED; with its set ended the purge sweep ends it and deletes its renders after the grace.
+      const photoSetId = (await this.photoModels?.photoSetForApproval(tx, asset)) ?? null;
+      await this.evidence?.expireForApprovedAsset(tx, { id: asset.id, repairSourceAssetId: asset.repairSourceAssetId, productId: asset.productId, tier: asset.tier }, photoSetId);
       const linked = await tx.modelRequest.findUnique({ where: { deliveredAssetId: id } });
       if (linked && linked.productId !== asset.productId) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Asset not found.' });
       // A team-made model for a Tier 1 request delivers the request with the approval (V31).
@@ -205,7 +211,7 @@ export class AdminAssetsController {
 
   @Get(':id')
   @ApiOperation({ summary: 'A20: one version with its validation figures, the listing size and the version history. `aiReview` is the AI judge\'s note (it decides nothing); `aiReviewInfo` says why there is none: state EXPECTED (reason ENROLMENT, DAILY_CAP, VENDOR_BUDGET, REPAIR_CHILD, QUEUED, RETRY, HELD, BUDGET, OFF) or NONE (OFF, BUDGET, NOT_A_SCAN, PROCESSING, DECIDED, NO_RENDERS, NO_EVIDENCE, SUPERSEDED, NOT_REVIEWABLE, FAILED, SKIPPED); null when the newest judgement is done. REPAIR_CHILD means: this version, or its repaired child, will be judged. A waiting row that the judge would skip (approved meanwhile, its photos gone, superseded) reads NONE' })
-  async detail(@Param('id', ParseUUIDPipe) id: string) {
+  async detail(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() admin?: AuthUser) {
     const asset = await this.prisma.asset3D.findUnique({
       where: { id },
       include: {
@@ -242,8 +248,11 @@ export class AdminAssetsController {
     const previewUrl = glbObjectKey ? await this.storage.presignGet(glbObjectKey) : null;
     const reviews = await this.judgements?.adminReviews([asset.id]);
     const aiReview = reviews?.get(asset.id) ?? null;
+    // OC-10a part 10: an asset made by accepting a photo-model version carries where it came from (`photoModel`); null for
+    // every other asset. The renders and the GLB behind its paths open only for the roles that may decide on models.
+    const photoModel = this.photoModels ? await this.photoModels.detail(asset, adminMayWrite(admin?.adminRole, ['catalog'])) : null;
     return {
-      ...await assetReviewResponse(rest, this.storage), product, previewUrl, versions, modelRequest, comparison: compareSize(asset, asset.product),
+      ...await assetReviewResponse(rest, this.storage), product, previewUrl, versions, modelRequest, comparison: compareSize(asset, asset.product), photoModel,
       // OC-09 A1: `aiReviewInfo` says why there is no judgement to show (one is expected, or the reason there will be none).
       // Admin detail only; the vendor asset routes never carry it.
       ...(reviews && this.judgements ? { aiReview, aiReviewInfo: await this.judgements.adminReviewInfo(asset.id, aiReview) } : {}),
@@ -257,6 +266,8 @@ export class AdminAssetsController {
     return this.prisma.$transaction(async (tx) => {
       await this.claim(tx, id, { status: AssetStatus.REJECTED, isCurrent: false, rejectionReason: reason, reviewedAt: new Date(), reviewedById: admin.id });
       const asset = await tx.asset3D.findUniqueOrThrow({ where: { id }, include: { product: { select: { name: true } } } });
+      // OC-10a part 10: a rejected photo model's run is READY again (the vendor may correct it or accept another version).
+      await this.photoModels?.afterRejection(tx, asset);
       await this.audit.record(
         { actorId: admin.id, action: 'asset.reject', targetType: 'asset', targetId: id, targetLabel: `${asset.product.name} · v${asset.version}`, reasonCode: dto.reasonCode, note: reason, metadata: { productId: asset.productId } },
         tx,

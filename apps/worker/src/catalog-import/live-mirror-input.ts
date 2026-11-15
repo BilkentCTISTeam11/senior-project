@@ -26,7 +26,8 @@ const ImageDto = z.object({
 const AssetDto = z.object({
   id,
   version: z.number().int().positive(),
-  tier: z.enum(['TIER1_TEAM', 'TIER2_PARAMETRIC', 'TIER3_VENDOR_SCAN']),
+  // OC-10a part 10: TIER3_PHOTO_MODEL, an asset made by a vendor accepting a version of a photo model.
+  tier: z.enum(['TIER1_TEAM', 'TIER2_PARAMETRIC', 'TIER3_VENDOR_SCAN', 'TIER3_PHOTO_MODEL']),
   glbUrl: z.string().min(1),
   mobileGlbUrl: nullableString,
   usdzUrl: nullableString,

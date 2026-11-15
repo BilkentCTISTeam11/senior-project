@@ -106,6 +106,8 @@ export interface PhotoModelVersionRow {
   renders: unknown;
   assetId: string | null;
   acceptedAt: Date | null;
+  /** Part 10: who accepted (null once the account is deleted); for the admin only, never in a vendor projection. */
+  acceptedById?: string | null;
   acceptance: unknown;
   createdAt: Date;
   renderedAt: Date | null;
@@ -160,7 +162,7 @@ interface RunDbRow {
 interface VersionDbRow {
   id: string; run_id: string; n: number; round_id: string; parent_version_id: string | null; origin: PhotoModelRoundOrigin; layer: PhotoModelLayer | null;
   status: PhotoModelVersionStatus; failure_code: string | null; checks: unknown; frame_count: number; glb_key: string | null; renders: unknown;
-  asset_id: string | null; accepted_at: Date | null; acceptance: unknown; created_at: Date; rendered_at: Date | null; files_purged: boolean;
+  asset_id: string | null; accepted_at: Date | null; accepted_by_id: string | null; acceptance: unknown; created_at: Date; rendered_at: Date | null; files_purged: boolean;
 }
 interface VersionFullDbRow extends VersionDbRow { draft: unknown; frame: unknown; build_report: unknown; frame_shas: unknown; validation: unknown }
 
@@ -168,7 +170,7 @@ const RUN_COLUMNS = Prisma.sql`r.id, r.product_id, r.vendor_id, r.evidence_id, r
   r.round_id, r.rounds_used, r.resume_at, r.purge_due_at, r.purged_at, r.created_at, r.finished_at`;
 /** No draft, frame or build report: they never leave the runner (D10). Expects `photo_model_versions v JOIN photo_model_runs r ON r.id = v.run_id`. */
 const VERSION_COLUMNS = Prisma.sql`v.id, v.run_id, v.n, v.round_id, v.parent_version_id, v.origin, v.layer, v.status, v.failure_code, v.checks,
-  jsonb_array_length(v.frame_shas) AS frame_count, v.glb_key, v.renders, v.asset_id, v.accepted_at, v.acceptance, v.created_at, v.rendered_at,
+  jsonb_array_length(v.frame_shas) AS frame_count, v.glb_key, v.renders, v.asset_id, v.accepted_at, v.accepted_by_id, v.acceptance, v.created_at, v.rendered_at,
   (r.purged_at IS NOT NULL) AS files_purged`;
 
 const runOf = (row: RunDbRow): PhotoModelRunRow => ({
@@ -179,7 +181,7 @@ const runOf = (row: RunDbRow): PhotoModelRunRow => ({
 const versionOf = (row: VersionDbRow): PhotoModelVersionRow => ({
   id: row.id, runId: row.run_id, n: row.n, roundId: row.round_id, parentVersionId: row.parent_version_id, origin: row.origin, layer: row.layer,
   status: row.status, failureCode: row.failure_code, checks: row.checks, frameCount: row.frame_count, glbKey: row.glb_key, renders: row.renders,
-  assetId: row.asset_id, acceptedAt: row.accepted_at, acceptance: row.acceptance, createdAt: row.created_at, renderedAt: row.rendered_at,
+  assetId: row.asset_id, acceptedAt: row.accepted_at, acceptedById: row.accepted_by_id ?? null, acceptance: row.acceptance, createdAt: row.created_at, renderedAt: row.rendered_at,
   filesPurged: row.files_purged === true,
 });
 
@@ -202,6 +204,11 @@ const ENROL_LOCK = Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended('pho
 /** The live statuses (run-state.ts `PHOTO_MODEL_LIVE_STATUSES`), as the partial unique index spells them. */
 export const LIVE_RUN = Prisma.sql`('PENDING', 'RUNNING', 'WAITING_WORKER', 'WAITING_VENDOR', 'WAITING_BUDGET', 'READY', 'ACCEPTED')`;
 const ENDED_RUN = Prisma.sql`('FAILED', 'CANCELLED', 'EXPIRED')`;
+/**
+ * Part 10: an accepted asset still on its way to an admin's decision: `process-asset` works on it, or it waits in review.
+ * What `hasAssetInReview` and the ACCEPTED rule of `failRounds` read.
+ */
+export const ASSET_ON_ITS_WAY = Prisma.sql`('PENDING', 'CONVERTING', 'VALIDATING', 'ADMIN_REVIEW')`;
 
 /** Column lists that leave a row consistent with its CHECKs when it stops being RUNNING, working or waiting. */
 const CLEAR_LEASE = Prisma.sql`lease_until = NULL, lease_token = NULL`;
@@ -786,7 +793,7 @@ export class PhotoModelRunStore {
           (SELECT v.id FROM photo_model_versions v WHERE v.run_id = r.id AND v.round_id = r.round_id AND v.status = 'READY') AS done_version,
           CASE
             WHEN EXISTS (SELECT 1 FROM photo_model_versions v JOIN assets_3d a ON a.id = v.asset_id
-              WHERE v.run_id = r.id AND v.accepted_at IS NOT NULL AND a.status IN ('ADMIN_REVIEW', 'VALIDATED')) THEN 'ACCEPTED'
+              WHERE v.run_id = r.id AND v.accepted_at IS NOT NULL AND (a.status IN ${ASSET_ON_ITS_WAY} OR a.status = 'VALIDATED')) THEN 'ACCEPTED'
             WHEN EXISTS (SELECT 1 FROM photo_model_versions v WHERE v.run_id = r.id AND v.status = 'READY') THEN 'READY'
             ELSE 'FAILED' END AS status
         FROM photo_model_runs r WHERE ${guard} FOR UPDATE OF r),
@@ -1010,14 +1017,114 @@ export class PhotoModelRunStore {
   }
 
   /**
-   * Review M8: whether an asset made from a version of this run waits for an admin (a second accept and a replaced set are
-   * refused meanwhile). Part 10 gates on THIS, never on the run's status ACCEPTED: a correction queued after an accept
-   * takes the run back to PENDING and READY while the asset is still in review.
+   * Review M8: whether an asset made from a version of this run waits for an admin (a second accept, a cancel, a round and a
+   * replaced set are refused meanwhile). Part 10 gates on THIS, never on the run's status ACCEPTED: a correction queued
+   * after an accept takes the run back to PENDING and READY while the asset is still in review.
+   *
+   * Part 10: "waits for an admin" includes the moments before ADMIN_REVIEW, while `process-asset` still works on the copy
+   * (PENDING, CONVERTING, VALIDATING; `ASSET_ON_ITS_WAY`): otherwise a second accept made in those seconds would put two
+   * assets of one run in review.
    */
   async hasAssetInReview(runId: string, db: PhotoModelDb = this.prisma): Promise<boolean> {
     const rows = await db.$queryRaw<{ id: string }[]>`
-      SELECT v.id FROM photo_model_versions v JOIN assets_3d a ON a.id = v.asset_id WHERE v.run_id = ${runId} AND a.status = 'ADMIN_REVIEW' LIMIT 1`;
+      SELECT v.id FROM photo_model_versions v JOIN assets_3d a ON a.id = v.asset_id WHERE v.run_id = ${runId} AND a.status IN ${ASSET_ON_ITS_WAY} LIMIT 1`;
     return rows.length > 0;
+  }
+
+  // ------------------------------------------------------------------------------------------------- part 10: accept
+
+  /**
+   * Part 10, inside the accept's transaction, which already holds THE PRODUCT LOCK (`lockObjectProduct`): the product's live
+   * run of this vendor, locked FOR UPDATE, and the version to accept. Refusals, in this order: NO_RUN (no live run of this
+   * vendor's product), WORKING (anything but READY or ACCEPTED: a round is under way or waits), RUN_ENDING (`DUE_RUN`: its
+   * set ended, e.g. by an approval, or the product is deleted: the purge is about to end it), IN_REVIEW (`hasAssetInReview`),
+   * VERSION_UNKNOWN (not a version of this run), VERSION_UNAVAILABLE (not READY, its files purged, or no model file).
+   */
+  async lockForAccept(
+    input: { vendorId: string; productId: string; versionId: string }, db: PhotoModelDb,
+  ): Promise<{ kind: 'OK'; run: PhotoModelRunRow; version: PhotoModelVersionRow } | { kind: 'NO_RUN' | 'WORKING' | 'RUN_ENDING' | 'IN_REVIEW' | 'VERSION_UNKNOWN' | 'VERSION_UNAVAILABLE' }> {
+    const [row] = await db.$queryRaw<(RunDbRow & { due: boolean })[]>`
+      SELECT ${RUN_COLUMNS}, ${DUE_RUN} AS due
+      FROM photo_model_runs r LEFT JOIN products p ON p.id = r.product_id LEFT JOIN capture_evidence e ON e.id = r.evidence_id
+      WHERE r.product_id = ${input.productId} AND r.vendor_id = ${input.vendorId} AND r.status IN ${LIVE_RUN}
+      FOR UPDATE OF r`;
+    if (!row) return { kind: 'NO_RUN' };
+    if (row.status !== 'READY' && row.status !== 'ACCEPTED') return { kind: 'WORKING' };
+    if (row.due) return { kind: 'RUN_ENDING' };
+    if (await this.hasAssetInReview(row.id, db)) return { kind: 'IN_REVIEW' };
+    const [version] = await db.$queryRaw<VersionDbRow[]>`
+      SELECT ${VERSION_COLUMNS} FROM photo_model_versions v JOIN photo_model_runs r ON r.id = v.run_id WHERE v.id = ${input.versionId} AND v.run_id = ${row.id}`;
+    if (!version) return { kind: 'VERSION_UNKNOWN' };
+    const parsed = versionOf(version);
+    if (parsed.status !== 'READY' || parsed.filesPurged || !isGlbKeyOf(parsed.glbKey, parsed)) return { kind: 'VERSION_UNAVAILABLE' };
+    return { kind: 'OK', run: runOf(row), version: parsed };
+  }
+
+  /**
+   * Part 10, the accept's writes, in the transaction of `lockForAccept` after the asset row was created: the version gets
+   * `asset_id`, `accepted_at`, `accepted_by_id` and `acceptance` (the vendor's confirmations and ticks), and the run becomes
+   * ACCEPTED (READY -> ACCEPTED, or stays ACCEPTED when an earlier accept's asset was rejected or failed in the pipeline).
+   *
+   * The accept fields are written once per accept (the database trigger `photo_model_versions_accept_once`): a version that
+   * was accepted before, whose asset was then rejected, failed or deleted, has its four fields cleared together first, in
+   * a statement of its own; a version whose asset is still on its way, in review or approved is never cleared (the caller
+   * has refused that case already; the statement says so again). Throws when a write does not change exactly one row: the
+   * caller's transaction is then rolled back, asset included.
+   */
+  async recordAccept(input: { runId: string; versionId: string; assetId: string; acceptedById: string; acceptance: Record<string, unknown> }, db: PhotoModelDb): Promise<void> {
+    const acceptance = json(input.acceptance, 'acceptance');
+    await db.$executeRaw`
+      UPDATE photo_model_versions v SET asset_id = NULL, accepted_at = NULL, accepted_by_id = NULL, acceptance = NULL
+      WHERE v.id = ${input.versionId} AND v.run_id = ${input.runId} AND v.accepted_at IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM assets_3d a WHERE a.id = v.asset_id AND a.status NOT IN ('REJECTED', 'FAILED'))`;
+    const accepted = await db.$executeRaw`
+      UPDATE photo_model_versions SET asset_id = ${input.assetId}, accepted_at = now(), accepted_by_id = ${input.acceptedById}, acceptance = ${acceptance}::jsonb
+      WHERE id = ${input.versionId} AND run_id = ${input.runId} AND status = 'READY' AND accepted_at IS NULL`;
+    if (accepted !== 1) throw new PhotoModelStoreError('INPUT_INVALID', 'the version could not be accepted (not READY, or accepted with an asset that still stands)');
+    const moved = await db.$executeRaw`
+      UPDATE photo_model_runs SET status = 'ACCEPTED' WHERE id = ${input.runId} AND status IN ('READY', 'ACCEPTED')`;
+    if (moved !== 1) throw new PhotoModelStoreError('INPUT_INVALID', 'the run is not idle; the accept is rolled back');
+  }
+
+  /**
+   * Part 10, in the admin's reject transaction: an asset made by accepting a version was rejected, so its run is READY
+   * again (ACCEPTED -> READY) and the vendor may correct it or accept another version. Only while no OTHER accepted version
+   * of the run has an asset on its way, in review or approved (then the run stays ACCEPTED). A run that is working (a round
+   * queued after the accept) is left alone: its round ends READY by itself (`finishRound`, `failRounds`). Returns the run's
+   * id when it moved, else null. The asset's version keeps its accept fields (the admin detail of the rejected asset still
+   * shows where it came from); a later accept of that version clears them first (`recordAccept`).
+   */
+  async readyAfterRejection(assetId: string, db: PhotoModelDb): Promise<string | null> {
+    const [row] = await db.$queryRaw<{ id: string }[]>`
+      UPDATE photo_model_runs r SET status = 'READY'
+      FROM photo_model_versions v
+      WHERE v.asset_id = ${assetId} AND r.id = v.run_id AND r.status = 'ACCEPTED'
+        AND NOT EXISTS (SELECT 1 FROM photo_model_versions o JOIN assets_3d a ON a.id = o.asset_id
+          WHERE o.run_id = r.id AND o.id <> v.id AND (a.status IN ${ASSET_ON_ITS_WAY} OR a.status = 'VALIDATED'))
+      RETURNING r.id`;
+    return row?.id ?? null;
+  }
+
+  /**
+   * Part 10, for the admin's approve: the photo set the accepted model was BUILT FROM (the run's `evidence_id`), so the
+   * approval expires exactly that set (`CaptureEvidenceService.expireForApprovedAsset`). Null when the asset was not made by
+   * an accept (or its run lost its set already).
+   */
+  async photoSetOfAcceptedAsset(assetId: string, db: PhotoModelDb): Promise<string | null> {
+    const [row] = await db.$queryRaw<{ evidence_id: string | null }[]>`
+      SELECT r.evidence_id FROM photo_model_versions v JOIN photo_model_runs r ON r.id = v.run_id WHERE v.asset_id = ${assetId}`;
+    return row?.evidence_id ?? null;
+  }
+
+  /**
+   * Part 10, for the admin detail: when the run's files (renders, model file) are due for deletion at the latest: the run's
+   * own date or its set's expiry, whichever is first (an approval or a withdrawal moves the set's). The purge deletes them
+   * after the run has ended and its grace passed (`PHOTO_MODEL_PURGE_GRACE_SECONDS`).
+   */
+  async filesDueAt(runId: string, db: PhotoModelDb = this.prisma): Promise<Date | null> {
+    const [row] = await db.$queryRaw<{ due: Date | null }[]>`
+      SELECT LEAST(r.purge_due_at, e.expires_at) AS due FROM photo_model_runs r LEFT JOIN capture_evidence e ON e.id = r.evidence_id WHERE r.id = ${runId}`;
+    return row?.due ?? null;
   }
 
   /** NOT SCOPED TO A VENDOR: for the admin (after `runOfAcceptedAsset`) and the runner. The versions of a run, newest first by `n`. */

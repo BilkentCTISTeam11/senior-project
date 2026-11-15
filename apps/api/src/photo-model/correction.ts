@@ -162,15 +162,16 @@ export function parseCorrectionPoint(
 export function parseCorrectionRound(
   value: unknown,
   context: { frameCount: number },
-): { ok: true; layer: PhotoModelLayer; points: CorrectionPoint[] } | { ok: false; code: CorrectionRefusal } {
+): { ok: true; layer: PhotoModelLayer; points: CorrectionPoint[] } | { ok: false; code: CorrectionRefusal; point?: number } {
   if (!isObject(value) || !onlyKeys(value, ROUND_KEYS)) return { ok: false, code: 'ROUND_INVALID' };
   const layer = PHOTO_MODEL_LAYERS.find((name) => name === value.layer);
   if (!layer) return { ok: false, code: 'LAYER_INVALID' };
   if (!Array.isArray(value.points) || value.points.length < 1 || value.points.length > CORRECTION_POINTS_MAX) return { ok: false, code: 'POINTS_COUNT' };
   const points: CorrectionPoint[] = [];
-  for (const entry of value.points) {
+  for (const [index, entry] of value.points.entries()) {
     const parsed = parseCorrectionPoint(entry, { ...context, layer });
-    if (!parsed.ok) return parsed;
+    // Coordinator's request (after part 10): a refusal of one point names it, 1-based, so the page can point at it.
+    if (!parsed.ok) return { ...parsed, point: index + 1 };
     points.push(parsed.point);
   }
   return { ok: true, layer, points };

@@ -16,7 +16,8 @@ import { CONSENT_POLICY, CONSENT_TEXTS, DEFAULT_CONSENT_POLICY, legalConsentText
 import { VendorCaptureEvidenceController } from './capture-evidence.controller';
 import { CaptureEvidenceService } from './capture-evidence.service';
 import { NO_PHOTO_SET_RUNS, PHOTO_SET_RUN_SEAM } from './photo-set-run.seam';
-import { PhotoSetWriteGateInterceptor, VendorProductPhotoSetController } from './product-photo-set.controller';
+import { PHOTO_SET_PHOTOS_PER_MINUTE, PhotoSetWriteGateInterceptor, VendorProductPhotoSetController } from './product-photo-set.controller';
+import { PerUserRateCounter } from '../rate-limit/per-user-throttle';
 import { ProductPhotoSetService } from './product-photo-set.service';
 
 /**
@@ -32,6 +33,13 @@ describe('OC-10a photo-set routes', () => {
   const findConsents = vi.fn(async () => { throw new Error('consents were read'); });
   const assertOwned = vi.fn(async (row: { vendorId: string } | null, vendorId: string) => { if (!row || row.vendorId !== vendorId) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Not found.' }); return row; });
   let sets: ProductPhotoSetService;
+  // The photo proxy (asked for after part 10): the one evidence reader it calls, and the per-account counter's clock.
+  const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
+  const readFrame = vi.fn(async (_id: string, index: number) => {
+    if (index > 2) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Not found.' });
+    return { data: jpeg, contentType: 'image/jpeg' as const, width: 2048, height: 1536 };
+  });
+  let clock = 0;
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
@@ -41,8 +49,12 @@ describe('OC-10a photo-set routes', () => {
         { provide: PrismaService, useValue: { $queryRaw: queryRaw, userConsent: { findMany: findConsents }, product: { findFirst: async (q: { where: { deletedAt: null } }) => { expect(q.where.deletedAt).toBeNull(); return state.deleted ? null : { id: productId, vendorId: state.owner, kind: state.kind, deletedAt: null }; } } } },
         { provide: TenantService, useValue: { assertOwned } },
         { provide: EvidenceStorage, useValue: { get enabled() { return state.storage; } } },
-        { provide: CaptureEvidenceService, useValue: { get enabled() { return state.storage; }, assertObjectCaptureConsent: vi.fn() } },
-        { provide: AppConfigService, useValue: { get photoModel() { return { enabled: state.enabled, allowedVendorIds: state.allowed }; }, get isProduction() { return state.production; } } },
+        { provide: CaptureEvidenceService, useValue: { get enabled() { return state.storage; }, assertObjectCaptureConsent: vi.fn(), readFrame } },
+        {
+          provide: AppConfigService,
+          useValue: { get photoModel() { return { enabled: state.enabled, allowedVendorIds: state.allowed }; }, get isProduction() { return state.production; }, get: () => false },
+        },
+        { provide: PerUserRateCounter, useValue: new PerUserRateCounter(() => clock) },
         // `none`: the shipped policy. Otherwise as after part 2c: the latest OBJECT_CAPTURE text is version 2.
         { provide: CONSENT_POLICY, useValue: { required: DEFAULT_CONSENT_POLICY.required, get latest() { return state.v2 === 'none' ? DEFAULT_CONSENT_POLICY.latest : { ...DEFAULT_CONSENT_POLICY.latest, OBJECT_CAPTURE: 2 }; } } },
         {
@@ -227,5 +239,61 @@ describe('OC-10a photo-set routes', () => {
   it('GET returns { photoSet } (null when the product has none)', async () => {
     vi.spyOn(sets, 'view').mockResolvedValueOnce(null);
     expect((await request(app.getHttpServer()).get(base).expect(200)).body).toEqual({ photoSet: null });
+  });
+
+  describe('GET photos/:index (the vendor\'s photo proxy)', () => {
+    const live = { id: 'set-1', productId, frameCount: 3 };
+    const photoOf = (index: string | number = 1) => request(app.getHttpServer()).get(`${base}/photos/${index}`);
+    beforeEach(() => { readFrame.mockClear(); clock += 3_600_000; });
+
+    it('answers one photo of the product\'s LIVE set as private JPEG bytes, through the one evidence reader; no consent of the reader is asked (as reading the set)', async () => {
+      const liveSet = vi.spyOn(sets, 'liveSetOfProduct').mockResolvedValue(live as never);
+      const res = await photoOf(1).expect(200);
+      expect(res.headers['content-type']).toBe('image/jpeg');
+      expect(res.headers['cache-control']).toBe('private, no-store');
+      expect(res.headers['cross-origin-resource-policy']).toBe('same-origin');
+      expect(res.headers.etag).toBeUndefined();
+      expect(Buffer.from(res.body as Buffer)).toEqual(jpeg);
+      expect(liveSet).toHaveBeenCalledWith(productId);
+      expect(readFrame).toHaveBeenCalledWith('set-1', 1);
+      expect(findConsents).not.toHaveBeenCalled();
+    });
+
+    it('404 without a live set or outside it (private no-store); 400 for an index that is not a number', async () => {
+      vi.spyOn(sets, 'liveSetOfProduct').mockResolvedValueOnce(null);
+      const none = await photoOf(0).expect(404);
+      expect(none.headers['cache-control']).toBe('private, no-store');
+      expect(readFrame).not.toHaveBeenCalled();
+      vi.spyOn(sets, 'liveSetOfProduct').mockResolvedValue(live as never);
+      expect((await photoOf(7).expect(404)).headers['cache-control']).toBe('private, no-store');
+      expect((await photoOf('x').expect(400)).headers['cache-control']).toBe('private, no-store');
+    });
+
+    it('the locks of reading the set: switch off 503, not on the list 403, another vendor\'s or a deleted product 404, a SURFACE product 400; nothing is read', async () => {
+      const liveSet = vi.spyOn(sets, 'liveSetOfProduct').mockResolvedValue(live as never);
+      state.enabled = false;
+      expect((await photoOf().expect(503)).body.code).toBe('PHOTO_MODEL_UNAVAILABLE');
+      state.enabled = true;
+      state.allowed = [];
+      expect((await photoOf().expect(403)).body.code).toBe('PHOTO_MODEL_NOT_OPEN');
+      state.allowed = ['v'];
+      state.owner = 'someone-else';
+      await photoOf().expect(404);
+      Object.assign(state, { owner: 'v', deleted: true });
+      await photoOf().expect(404);
+      Object.assign(state, { deleted: false, kind: 'SURFACE' });
+      await photoOf().expect(400);
+      expect(liveSet).not.toHaveBeenCalled();
+      expect(readFrame).not.toHaveBeenCalled();
+    });
+
+    it('per account: the 61st photo of one account in a minute is 429 and reads nothing', async () => {
+      state.production = true;
+      vi.spyOn(sets, 'liveSetOfProduct').mockResolvedValue(live as never);
+      for (let i = 0; i < PHOTO_SET_PHOTOS_PER_MINUTE; i++) await photoOf(i % 3).expect(200);
+      const refused = await photoOf(0).expect(429);
+      expect(refused.headers['cache-control']).toMatch(/no-store/);
+      expect(readFrame).toHaveBeenCalledTimes(PHOTO_SET_PHOTOS_PER_MINUTE);
+    });
   });
 });

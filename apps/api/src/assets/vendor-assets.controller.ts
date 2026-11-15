@@ -10,18 +10,16 @@ import {
   Patch,
   Post,
   Req,
-  ServiceUnavailableException,
   UploadedFile,
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOkResponse, ApiOperation, ApiProperty, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
-import { ASSET_JOB_OPTIONS, ASSET_QUEUE, type AssetJob } from '@keyif/jobs';
+import { ASSET_QUEUE, type AssetJob } from '@keyif/jobs';
 import { type Queue } from 'bullmq';
 import { IsBoolean, IsOptional } from 'class-validator';
 import { type Request } from 'express';
-import { extname } from 'node:path';
 import { type AuthUser } from '../auth/auth.types';
 import { isObjectProduct } from '../catalog/object-product';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
@@ -37,10 +35,10 @@ import { StorageService } from '../storage/storage.service';
 import { VendorScoped } from '../tenancy/tenant.guard';
 import { TenantService } from '../tenancy/tenant.service';
 
+import { createAssetVersion, enqueueAssetJob, MAX_RAW_UPLOAD, processAssetJob, putRawModel, rawModelFormat } from './asset-intake';
+import { detectFormat } from './detect-format';
 import { assertRecessPromotable, editAssetRecess, lockObjectProduct, PromotionTargetError, RecessMetadataError, setCurrent } from './object-promotion';
 import { AssetRecessDto, AssetRecessResponse } from './recess-metadata.dto';
-
-const MAX_RAW_UPLOAD = 60 * 1024 * 1024; // raw scans can be large before conversion; CON-06 applies to the output
 
 const jsonObject = (value: unknown): Record<string, unknown> | undefined =>
   value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
@@ -85,27 +83,8 @@ class ParametricDto {
   usePhoto?: boolean;
 }
 
-/** Content sniffing (NFR-SEC-04): the declared extension is only a hint. */
-export function detectFormat(buffer: Buffer, filename: string): AssetSourceFormat | null {
-  const head = buffer.subarray(0, 32);
-  if (head.length >= 4 && head.toString('ascii', 0, 4) === 'glTF') return AssetSourceFormat.GLB;
-  if (head.toString('ascii', 0, 18) === 'Kaydara FBX Binary') return AssetSourceFormat.FBX;
-  // Check binary ZIP before text: an OBJ-looking line can occur inside an arbitrary ZIP.
-  if (head[0] === 0x50 && head[1] === 0x4b) {
-    if (buffer.length < 30 || !head.subarray(0, 4).equals(Buffer.from([0x50, 0x4b, 0x03, 0x04])) || buffer.readUInt16LE(8) !== 0) return null;
-    const nameLength = buffer.readUInt16LE(26);
-    if (!nameLength || buffer.length < 30 + nameLength) return null;
-    const firstName = buffer.toString('utf8', 30, 30 + nameLength);
-    return /\.(usdc|usda|usd)$/i.test(firstName) ? AssetSourceFormat.USDZ : null;
-  }
-  if (extname(filename).toLowerCase() === '.usdz') return null;
-  const text = buffer.subarray(0, 4096).toString('utf8');
-  if (/^\s*\{/.test(text) && /"asset"\s*:/.test(text)) return AssetSourceFormat.GLTF;
-  if (/^(#|v\s|vn\s|vt\s|f\s|o\s|g\s|mtllib\s|usemtl\s)/m.test(text)) return AssetSourceFormat.OBJ;
-  if (/; FBX \d/.test(text)) return AssetSourceFormat.FBX;
-  const ext = extname(filename).toLowerCase();
-  return ({ '.glb': AssetSourceFormat.GLB, '.gltf': AssetSourceFormat.GLTF, '.obj': AssetSourceFormat.OBJ, '.fbx': AssetSourceFormat.FBX } as Record<string, AssetSourceFormat>)[ext] ?? null;
-}
+/** Content sniffing (NFR-SEC-04); moved to `detect-format.ts` (OC-10a part 10: the photo model's accept uses it too). */
+export { detectFormat };
 
 /**
  * FR-AST-01/02/03: 3D asset upload (Tier 3), parametric placeholder (Tier 2),
@@ -158,7 +137,9 @@ export class VendorAssetsController {
   ) {
     const product = await this.owned(productId, vendorId, user, req);
     if (!file) throw new BadRequestException({ code: 'FILE_REQUIRED', message: 'Attach the model in the "file" field.' });
-    const format = detectFormat(file.buffer, file.originalname);
+    // OC-10a part 10: the sniffing, the key scheme, the version under the product lock and the enqueue are `asset-intake.ts`,
+    // shared with the photo model's accept.
+    const format = rawModelFormat(file.buffer, file.originalname);
     if (!format) {
       throw new BadRequestException({
         code: 'ASSET_FORMAT',
@@ -166,8 +147,7 @@ export class VendorAssetsController {
       });
     }
 
-    const rawKey = this.storage.newKey(`products/${product.id}/raw`, format.toLowerCase());
-    await this.storage.put(rawKey, file.buffer, file.mimetype || 'application/octet-stream', 'private, max-age=0');
+    const rawKey = await putRawModel(this.storage, product.id, format, file.buffer, file.mimetype);
 
     const asset = await this.allocateVersion(product.id, {
       data: {
@@ -180,14 +160,10 @@ export class VendorAssetsController {
       },
     });
 
-    await this.enqueue(asset.id, {
-      type: 'process-asset',
-      assetId: asset.id,
-      productId: product.id,
-      rawObjectKey: rawKey,
-      sourceFormat: format as Exclude<AssetSourceFormat, 'GENERATED'>,
-      declared: { width: product.width, depth: product.depth, height: product.height },
-    });
+    await this.enqueue(asset.id, processAssetJob(
+      { id: asset.id, productId: product.id, rawObjectKey: rawKey, sourceFormat: format as Exclude<AssetSourceFormat, 'GENERATED'> },
+      product,
+    ));
 
     req.res?.status(202);
     return asset;
@@ -302,24 +278,15 @@ export class VendorAssetsController {
    * Queues the processing job. The asset row is already committed, so if the queue refuses the job the asset is failed
    * with a readable reason (the vendor sees it and uploads again) instead of waiting forever in PENDING.
    */
-  private async enqueue(assetId: string, job: AssetJob) {
-    try {
-      await this.queue.add(job.type, job, { ...ASSET_JOB_OPTIONS, jobId: `asset-${assetId}` });
-    } catch {
-      await this.prisma.asset3D.updateMany({
-        where: { id: assetId, status: AssetStatus.PENDING },
-        data: { status: AssetStatus.FAILED, rejectionReason: 'Kuyruğa eklenemedi; dosyayı yeniden yükleyin.' },
-      });
-      throw new ServiceUnavailableException({ code: 'QUEUE_UNAVAILABLE', message: 'The 3D queue is unavailable; upload the file again later.' });
-    }
+  private enqueue(assetId: string, job: AssetJob) {
+    return enqueueAssetJob(this.queue, this.prisma, assetId, job);
   }
 
   /** Same product-row lock as the repair allocator; count+1 is unsafe after deletions/concurrent work. */
   private allocateVersion(productId: string, args: { data: Omit<Prisma.Asset3DUncheckedCreateInput, 'version'> }) {
     return this.prisma.$transaction(async tx => {
       if (!await lockObjectProduct(tx, productId)) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Not found.' });
-      const maximum = await tx.asset3D.aggregate({ where: { productId }, _max: { version: true } });
-      return tx.asset3D.create({ data: { ...args.data, version: (maximum._max.version ?? 0) + 1 } });
+      return createAssetVersion(tx, { ...args.data, productId });
     });
   }
 

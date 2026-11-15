@@ -191,6 +191,24 @@ two jobs on the asset queue (`photo-model-scan`, `photo-model-render`). Nothing 
 9. **Switching off**: `PHOTO_MODEL_ENABLED=false` and a deploy. Runs in flight stop where they are and wait; their
    files are still purged with their sets. Rollback of this release alone needs nothing else: no migration, no bucket
    change.
+10. **Accept (OC-10a part 10): the enum migration `20261116120000_asset_tier_photo_model`.** `AssetTier` gains
+    `TIER3_PHOTO_MODEL` (one `ALTER TYPE … ADD VALUE`, nothing else; it takes a brief lock on the type only).
+    - **Order.** `infra/deploy.sh` runs `prisma migrate deploy` before the new API takes traffic, which is the order
+      needed: the API that writes the value must never run against a database without it (an accept would answer 500).
+      The worker must know the value too (`live-mirror-input.ts`): it ships in the same deploy; a worker rolled back
+      alone to before part 10 refuses a live-mirror snapshot that holds such an asset. `process-asset` itself needs no new
+      worker: it already treats every tier other than `TIER3_VENDOR_SCAN` as "no scan analysis, no repair".
+    - **What it does.** A vendor on the list accepts a version (`POST vendor/products/:id/photo-model/versions/:versionId/accept`);
+      the version's GLB is copied to the product's raw prefix and becomes an asset of the new tier, checked by
+      `process-asset` against the declared size and sent to the admin review queue. Approving it expires the photo set
+      it was built from (the run's files go 30 minutes after the next purge pass); rejecting it makes the run READY
+      again. The admin detail shows the run, the checks, the vendor's confirmations and rounds, and proxies the six
+      renders and the GLB (catalog roles that may decide on models).
+    - **Rollback.** Code first, then (only if the value must go) `apps/api/prisma/rollbacks/20261116120000_asset_tier_photo_model.sql`.
+      It **refuses while any asset of the tier exists** (they are accepted, maybe published, models with no older tier
+      to fall back to) and otherwise rebuilds the enum, rewriting `assets_3d` under an exclusive lock (off-peak); restart
+      the API and the worker afterwards. Leaving the value in place after a code rollback is harmless: no older code
+      writes it (an older admin page has no text for the tier until the web adds one).
 
 **Blender on the server (OC-02, from this release on)**:
 

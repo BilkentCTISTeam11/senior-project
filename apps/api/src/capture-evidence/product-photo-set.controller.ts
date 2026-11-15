@@ -9,17 +9,23 @@ import {
   type NestInterceptor,
   NotFoundException,
   Param,
+  ParseIntPipe,
   ParseUUIDPipe,
   Post,
   Req,
+  Res,
   UploadedFiles,
+  UseFilters,
   UseInterceptors,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiBody, ApiConsumes, ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiProperty, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiBody, ApiConsumes, ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiProduces, ApiProperty, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { CAPTURE_PHOTO_SLOTS } from '@keyif/scene-schema';
 import { IsIn, IsOptional, IsString } from 'class-validator';
-import { type Request } from 'express';
+import { type Request, type Response } from 'express';
+import { PrivateImageErrorFilter, sendPrivateImage } from '../common/private-image.response';
+import { ThrottlePerUser } from '../rate-limit/per-user-throttle';
+import { CaptureEvidenceService } from './capture-evidence.service';
 import { type Observable } from 'rxjs';
 import { type AuthUser } from '../auth/auth.types';
 import { isObjectProduct } from '../catalog/object-product';
@@ -97,6 +103,9 @@ export class PhotoSetWriteGateInterceptor implements NestInterceptor {
 /** Up to 12 photos in `photos`; refused with 503 while evidence storage is off. The fields are `slots` and `replace`. */
 export const PhotoSetPhotosInterceptor = framesInterceptor({ field: 'photos', maxFiles: PHOTO_SET_MAX_PHOTOS, requireEvidenceStorage: true });
 
+/** Stored photos a minute per account (a set has at most 12; the compare view and a page reloaded a few times). */
+export const PHOTO_SET_PHOTOS_PER_MINUTE = 60;
+
 const ERRORS =
   '400 FRAMES_COUNT, PHOTO_SLOTS_INVALID, IMAGE_FORMAT, IMAGE_INVALID, OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED (the consent must be of text version 2 or later), ' +
   'MULTIPART_LIMIT; 403 PHOTO_MODEL_NOT_OPEN (the vendor is not on the list yet); 413 PAYLOAD_TOO_LARGE; 409 PHOTO_DUPLICATE, EVIDENCE_EXPIRED; ' +
@@ -105,8 +114,11 @@ const ERRORS =
 /**
  * OC-10a part 2a (spec D2): the photos a model is built from, for a product without a scan. Authorised as the evidence upload
  * (an approved vendor's member, the product the vendor's own OBJECT product). Every member of the vendor may read the set and
- * may create or replace it under their own consent; only the person who created a set may add photos to it. The responses hold
- * no key, no link and no photo; this controller serves none.
+ * may create or replace it under their own consent; only the person who created a set may add photos to it. The JSON responses
+ * hold no key, no link and no photo. One route answers a stored photo of the live set as private bytes (`GET photos/:index`,
+ * D3/D8: the vendor's own users see their product photos; asked for after part 10); like reading the set, it needs no consent
+ * of the reader (the consent covers the uploader's photos; the text v2 names "you and the other users of your store" as their
+ * readers).
  */
 @ApiTags('vendor')
 @ApiBearerAuth()
@@ -118,7 +130,40 @@ export class VendorProductPhotoSetController {
     private readonly prisma: PrismaService,
     private readonly tenant: TenantService,
     private readonly sets: ProductPhotoSetService,
+    // OC-10a D3/D8 (asked for after part 10): the one reader of a stored product photo. Required by Nest DI.
+    private readonly evidence: CaptureEvidenceService,
   ) {}
+
+  @Get('photos/:index')
+  // Errors of this route (thrown here, by a pipe, a guard or the throttle) are private no-store and carry no ETag either.
+  @UseFilters(PrivateImageErrorFilter)
+  @Throttle({ default: { limit: 2 * PHOTO_SET_PHOTOS_PER_MINUTE, ttl: 60_000 } })
+  @ThrottlePerUser(PHOTO_SET_PHOTOS_PER_MINUTE, 60_000)
+  @ApiProduces('image/jpeg')
+  @ApiOperation({
+    summary:
+      'One stored photo of the product\'s LIVE photo set, as JPEG bytes through the API (never a storage link), to the users of the vendor that owns the product ' +
+      '(the readers the consent text names). `Cache-Control: private, no-store`, no ETag, on errors too. Same locks as reading the set: 503 PHOTO_MODEL_UNAVAILABLE; ' +
+      '403 PHOTO_MODEL_NOT_OPEN (the vendor is not on the list yet); 404 when the product has no live set, the index is outside it, or the set ended while it was read; ' +
+      '400 when the index is not a number; 503 EVIDENCE_STORAGE_UNAVAILABLE; 429 above 60 a minute per account.',
+  })
+  @ApiOkResponse({ description: 'The stored photo (JPEG, at most 2048 px on the long side)', content: { 'image/jpeg': { schema: { type: 'string', format: 'binary' } } } })
+  async photo(
+    @VendorId() vendorId: string,
+    @Param('productId', ParseUUIDPipe) productId: string,
+    @Param('index', ParseIntPipe) index: number,
+    @CurrentUser() user: AuthUser,
+    @Req() req: Request,
+    @Res() res: Response,
+  ): Promise<void> {
+    this.sets.assertAvailable('read', vendorId);
+    const product = await this.ownedObjectProduct(vendorId, productId, user, req);
+    // The product's own live PRODUCT_PHOTOS set (never a scan's frames, never another product's); `readFrame` checks the
+    // frame against its record and the set's liveness before and after the read.
+    const set = await this.sets.liveSetOfProduct(product.id);
+    if (!set) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Not found.' });
+    sendPrivateImage(res, await this.evidence.readFrame(set.id, index));
+  }
 
   @Get()
   @ApiOperation({ summary: 'The product\'s photo set: each photo\'s number, view and size, and the required views still missing. `photoSet` is null when there is none. 503 PHOTO_MODEL_UNAVAILABLE; 403 PHOTO_MODEL_NOT_OPEN (the vendor is not on the list yet)' })

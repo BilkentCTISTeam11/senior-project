@@ -474,7 +474,8 @@ describe('PhotoModelRunStore: ends and the purge', () => {
     const text = calls[0]!.text;
     expect(text).toContain("WHEN EXISTS (SELECT 1 FROM photo_model_versions v WHERE v.run_id = r.id AND v.status = 'READY') THEN 'READY' ELSE 'FAILED' END AS status");
     // Review of part 9: an accepted run in review goes back to ACCEPTED; a round that started no paid call is given back.
-    expect(text).toContain("WHERE v.run_id = r.id AND v.accepted_at IS NOT NULL AND a.status IN ('ADMIN_REVIEW', 'VALIDATED')) THEN 'ACCEPTED'");
+    // Part 10: an accepted asset still in process-asset counts as on its way to review, like one in review or approved.
+    expect(text).toContain("WHERE v.run_id = r.id AND v.accepted_at IS NOT NULL AND (a.status IN ('PENDING', 'CONVERTING', 'VALIDATING', 'ADMIN_REVIEW') OR a.status = 'VALIDATED')) THEN 'ACCEPTED'");
     expect(text).toContain("rounds_used = CASE WHEN target.done_version IS NULL AND r.round_origin IN ('CORRECTION', 'ANSWER', 'PHOTOS_ADDED') AND jsonb_array_length(r.round_tasks) = 0 THEN GREATEST(r.rounds_used - 1, r.rounds_forgiven) ELSE r.rounds_used END");
     expect(text).toContain("SET status = 'FAILED', failure_code = $3, rendered_at = now() FROM target WHERE v.run_id = target.id AND v.status = 'RENDERING'");
     expect(text).toContain("finished_at = CASE WHEN target.status = 'FAILED' THEN now() END");
@@ -606,7 +607,8 @@ describe('PhotoModelRunStore: ends and the purge', () => {
     expect(await runs.purgeOverdueCount()).toBe(0);
     expect(await runs.liveRunForVendor('v1', 'p1')).toBeNull();
     expect(calls[1]!.text).toMatch(/FOR UPDATE$/);
-    expect(calls[3]!.text).toContain("a.status = 'ADMIN_REVIEW'");
+    // Part 10: in review includes an accepted asset that process-asset still works on.
+    expect(calls[3]!.text).toContain("a.status IN ('PENDING', 'CONVERTING', 'VALIDATING', 'ADMIN_REVIEW')");
     expect(calls[4]!.text).toContain('WHERE r.vendor_id = $1 AND r.product_id = $2');
     expect(calls[5]!.text).toContain('WHERE v.asset_id = $1');
     expect(calls[7]!.text).toContain('WHERE r.vendor_id = $1 AND r.product_id = $2 AND r.status IN');
@@ -666,7 +668,7 @@ describe('PhotoModelRoundStore.queueRound', () => {
     for (const status of ['READY', 'ACCEPTED']) {
       const { rounds, calls } = fake(answers({ status, inReview: true }));
       expect(await rounds.queueRound(input)).toEqual({ kind: 'IN_REVIEW' });
-      expect(calls[1]!.text).toContain("a.status = 'ADMIN_REVIEW'");
+      expect(calls[1]!.text).toContain("a.status IN ('PENDING', 'CONVERTING', 'VALIDATING', 'ADMIN_REVIEW')");
       expect(wrote(calls)).toBe(false);
     }
   });
@@ -751,4 +753,83 @@ describe('PhotoModelRoundStore.queueRound', () => {
     expect(calls[5]!.text).toContain('WHERE q.run_id = $1 AND q.answer_round_id = $2 AND q.status = $3');
   });
 
+});
+
+describe('PhotoModelRunStore: part 10, accept and the admin\'s decisions', () => {
+  const runDb = (over: Record<string, unknown> = {}) => ({
+    id: RUN, product_id: 'p1', vendor_id: 'v1', evidence_id: 'e1', scan_asset_id: null, status: 'READY', step: 'READY', failure_code: null, round_origin: null,
+    round_layer: null, round_id: null, rounds_used: 0, resume_at: null, purge_due_at: new Date(), purged_at: null, created_at: new Date(), finished_at: null, due: false, ...over,
+  });
+  const versionDb = (over: Record<string, unknown> = {}) => ({
+    id: VERSION, run_id: RUN, n: 1, round_id: 'round-1', parent_version_id: null, origin: 'FIRST', layer: null, status: 'READY', failure_code: null, checks: [],
+    frame_count: 3, glb_key: photoModelGlbKey(RUN, 1, SHA), renders: null, asset_id: null, accepted_at: null, accepted_by_id: null, acceptance: null,
+    created_at: new Date(), rendered_at: new Date(), files_purged: false, ...over,
+  });
+  const lockAnswers = (over: { run?: Record<string, unknown> | null; inReview?: boolean; version?: Record<string, unknown> | null } = {}): Respond => (call) => {
+    if (call.text.includes('FROM photo_model_runs r LEFT JOIN products p')) return over.run === null ? [] : [runDb(over.run)];
+    if (call.text.startsWith('SELECT v.id FROM photo_model_versions v JOIN assets_3d a')) return over.inReview ? [{ id: VERSION }] : [];
+    if (call.text.includes('WHERE v.id = $1 AND v.run_id = $2')) return over.version === null ? [] : [versionDb(over.version)];
+    return undefined;
+  };
+  const input = { vendorId: 'v1', productId: 'p1', versionId: VERSION };
+
+  it('lockForAccept: the vendor\'s live run FOR UPDATE with its due flag, then the review gate, then the version; each refusal by name', async () => {
+    const ok = fake(lockAnswers());
+    const outcome = await ok.runs.lockForAccept(input, ok.tx);
+    expect(outcome.kind).toBe('OK');
+    expect(ok.calls[0]!.text).toContain('WHERE r.product_id = $1 AND r.vendor_id = $2 AND r.status IN');
+    expect(ok.calls[0]!.text).toMatch(/FOR UPDATE OF r$/);
+    expect(ok.calls[0]!.text).toContain('r.purge_due_at <= now()');
+    for (const [over, kind] of [
+      [{ run: null }, 'NO_RUN'], [{ run: { status: 'PENDING', step: 'PREPARE' } }, 'WORKING'], [{ run: { status: 'WAITING_WORKER', step: 'RENDER' } }, 'WORKING'],
+      [{ run: { due: true } }, 'RUN_ENDING'], [{ inReview: true }, 'IN_REVIEW'], [{ version: null }, 'VERSION_UNKNOWN'],
+      [{ version: { status: 'RENDERING', rendered_at: null } }, 'VERSION_UNAVAILABLE'], [{ version: { files_purged: true } }, 'VERSION_UNAVAILABLE'],
+      [{ version: { glb_key: null } }, 'VERSION_UNAVAILABLE'], [{ version: { glb_key: photoModelGlbKey(VERSION, 1, SHA) } }, 'VERSION_UNAVAILABLE'],
+    ] as const) {
+      const f = fake(lockAnswers(over as never));
+      expect((await f.runs.lockForAccept(input, f.tx)).kind, JSON.stringify(over)).toBe(kind);
+    }
+    // ACCEPTED (an earlier asset rejected or failed in the pipeline) is idle too.
+    const again = fake(lockAnswers({ run: { status: 'ACCEPTED' } }));
+    expect((await again.runs.lockForAccept(input, again.tx)).kind).toBe('OK');
+  });
+
+  it('recordAccept: clears an earlier accept only when its asset is rejected, failed or gone; writes the four fields once; READY or ACCEPTED -> ACCEPTED', async () => {
+    const { runs, calls, tx } = fake();
+    await runs.recordAccept({ runId: RUN, versionId: VERSION, assetId: 'a1', acceptedById: 'u1', acceptance: { schemaVersion: 1, fails: [] } }, tx);
+    expect(calls.map((call) => call.kind)).toEqual(['execute', 'execute', 'execute']);
+    expect(calls[0]!.text).toContain('SET asset_id = NULL, accepted_at = NULL, accepted_by_id = NULL, acceptance = NULL');
+    expect(calls[0]!.text).toContain("AND NOT EXISTS (SELECT 1 FROM assets_3d a WHERE a.id = v.asset_id AND a.status NOT IN ('REJECTED', 'FAILED'))");
+    expect(calls[1]!.text).toMatch(/WHERE id = \$\d AND run_id = \$\d AND status = 'READY' AND accepted_at IS NULL$/);
+    expect(calls[1]!.values.slice(0, 3)).toEqual(['a1', 'u1', JSON.stringify({ schemaVersion: 1, fails: [] })]);
+    // The last failed round's code stays on the row: the round history says why it failed (`rounds[].reason`).
+    expect(calls[2]!.text).toContain("SET status = 'ACCEPTED' WHERE id = $1 AND status IN ('READY', 'ACCEPTED')");
+  });
+
+  it('recordAccept throws (the caller rolls back, asset included) when the version or the run was not written; a score key is refused before any statement', async () => {
+    const version = fake((call) => (call.text.startsWith('UPDATE photo_model_versions SET asset_id = $1') ? 0 : undefined));
+    await expect(version.runs.recordAccept({ runId: RUN, versionId: VERSION, assetId: 'a1', acceptedById: 'u1', acceptance: {} }, version.tx)).rejects.toThrow(PhotoModelStoreError);
+    const run = fake((call) => (call.text.startsWith("UPDATE photo_model_runs SET status = 'ACCEPTED'") ? 0 : undefined));
+    await expect(run.runs.recordAccept({ runId: RUN, versionId: VERSION, assetId: 'a1', acceptedById: 'u1', acceptance: {} }, run.tx)).rejects.toThrow(PhotoModelStoreError);
+    const scored = fake();
+    await expect(scored.runs.recordAccept({ runId: RUN, versionId: VERSION, assetId: 'a1', acceptedById: 'u1', acceptance: { nested: { score: 1 } } }, scored.tx)).rejects.toThrow(/SCORE_KEY/);
+    expect(scored.calls).toEqual([]);
+  });
+
+  it('readyAfterRejection: ACCEPTED -> READY only for the run of that asset and only while no other accepted asset of it is on its way or approved', async () => {
+    const { runs, calls, tx } = fake((call) => (call.text.startsWith("UPDATE photo_model_runs r SET status = 'READY'") ? [{ id: RUN }] : undefined));
+    expect(await runs.readyAfterRejection('a1', tx)).toBe(RUN);
+    expect(calls[0]!.text).toContain("WHERE v.asset_id = $1 AND r.id = v.run_id AND r.status = 'ACCEPTED'");
+    expect(calls[0]!.text).toContain("(a.status IN ('PENDING', 'CONVERTING', 'VALIDATING', 'ADMIN_REVIEW') OR a.status = 'VALIDATED')");
+    expect(await fake().runs.readyAfterRejection('a1', fake().tx)).toBeNull();
+  });
+
+  it('photoSetOfAcceptedAsset and filesDueAt read through the version that names the asset, and the run\'s set', async () => {
+    const { runs, calls, tx } = fake((call) => (call.text.includes('evidence_id FROM') ? [{ evidence_id: 'e1' }] : call.text.includes('LEAST(') ? [{ due: new Date(5) }] : undefined));
+    expect(await runs.photoSetOfAcceptedAsset('a1', tx)).toBe('e1');
+    expect(calls[0]!.text).toContain('WHERE v.asset_id = $1');
+    expect(await runs.filesDueAt(RUN)).toEqual(new Date(5));
+    expect(calls[1]!.text).toContain('LEAST(r.purge_due_at, e.expires_at)');
+    expect(await fake().runs.photoSetOfAcceptedAsset('a1', fake().tx)).toBeNull();
+  });
 });
