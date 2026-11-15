@@ -8059,6 +8059,7 @@
       "label": "Ev genel bakışı",
       "approx": "Yaklaşık, taramadan üretilmiştir",
       "stairHallNoOpenings": "Merdiven holünde kapı/açıklık yok: oda düzenleyicide ekleyin",
+      "floorCutFailed": "{{names}}: alt kata açılan boşluk çizilemedi, zemin kapalı gösteriliyor",
       "roofSchematic": "Çatı şematiktir",
       "unplaced_one": "{{count}} oda henüz yerleştirilmedi",
       "unplaced_other": "{{count}} oda henüz yerleştirilmedi",

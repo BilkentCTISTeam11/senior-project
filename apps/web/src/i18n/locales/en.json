@@ -8066,6 +8066,7 @@
       "label": "Home overview",
       "approx": "Approximate, produced from the scan",
       "stairHallNoOpenings": "The stair hall has no door or opening: add one in the room editor",
+      "floorCutFailed": "{{names}}: the floor opening to the level below could not be drawn, so the floor is shown closed",
       "roofSchematic": "The roof is schematic",
       "unplaced_one": "{{count}} room is not placed yet",
       "unplaced_other": "{{count}} rooms are not placed yet",
