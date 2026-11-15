@@ -1,7 +1,9 @@
-import { Inject, Injectable, Logger, NotFoundException, ServiceUnavailableException, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
+import {
+  HttpException, Inject, Injectable, Logger, NotFoundException, ServiceUnavailableException, type OnApplicationBootstrap, type OnModuleDestroy,
+} from '@nestjs/common';
 import { AiClient, type CaptureCeilingsCrossed } from '../ai/ai.client';
 import { AI_TOKEN_CAPS, modelForFeature } from '../ai/ai.types';
-import { CaptureEvidenceService } from '../capture-evidence/capture-evidence.service';
+import { CaptureEvidenceService, type EvidenceSet } from '../capture-evidence/capture-evidence.service';
 import { AppConfigService } from '../config/app-config.service';
 import { CaptureJudgeService, JUDGE_REVIEW_READER, type JudgeReviewReader } from './capture-judge.service';
 import { judgeAnswerOf, type StoredJudgement } from './judge-answer';
@@ -138,6 +140,11 @@ export class CaptureJudgeRunner implements OnApplicationBootstrap, OnModuleDestr
     if (target.kind === 'hold') {
       return (await this.store.release(row, { countAttempt: false, afterMs: JUDGE_HOLD_RETRY_MS, code: target.reason })) ? 'delayed' : 'lost';
     }
+    // OC-08d consent review: the set's recorded version alone is not enough. Its uploader must hold, now, a grant of a text
+    // that can be granted here (version, locale and sha256 matching: `objectCaptureConsentVersion`), as the photo-model runner
+    // asks of its authors. A set taken in under a grant that no longer counts (a draft whose wording changed at release) is
+    // never sent: EVIDENCE_GONE, before any budget read, render read or frame read.
+    if (!(await this.uploaderConsentHolds(set))) return (await this.store.skip(row, 'EVIDENCE_GONE')) ? 'skipped' : 'lost';
     const facts = lineage.asset;
 
     // M1: the ceilings, before anything is read or uploaded (the client's count would upload the photos). One vendor at its own
@@ -248,6 +255,18 @@ export class CaptureJudgeRunner implements OnApplicationBootstrap, OnModuleDestr
    * and app months, with the reserves in flight). Null when none: go on. A lookup that fails is handled like a call that
    * failed with that error, except that nothing was sent, so a transient one gives the attempt back.
    */
+  private async uploaderConsentHolds(set: EvidenceSet): Promise<boolean> {
+    if (!set.uploadedById) return false;
+    try {
+      await this.evidence.assertObjectCaptureConsent(set.uploadedById, 'SCAN_FRAMES');
+      return true;
+    } catch (error) {
+      // 400 OBJECT_CAPTURE_CONSENT_REQUIRED / OUTDATED: no grant that counts. Anything else (the database) is passed on.
+      if (error instanceof HttpException && error.getStatus() === 400) return false;
+      throw error;
+    }
+  }
+
   private async budgetGate(row: ClaimedJudgement, vendorId: string): Promise<JudgeRowOutcome | null> {
     let crossed: CaptureCeilingsCrossed;
     try {

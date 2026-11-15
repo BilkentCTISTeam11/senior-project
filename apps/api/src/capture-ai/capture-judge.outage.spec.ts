@@ -32,7 +32,7 @@ async function build(rows: number) {
     await store.enrol({ assetId: id, rootAssetId: id, evidenceId: set.id, trigger: 'ADMIN', promptVersion: 'judge-v1', vendorId: V, productId: `p${i}` });
     vi.setSystemTime(Date.now() + 1);
   }
-  const evidence = { enabled: true, forAsset: vi.fn(async () => [set]), readFrames: vi.fn(async () => set.data) };
+  const evidence = { enabled: true, forAsset: vi.fn(async () => [set]), readFrames: vi.fn(async () => set.data), assertObjectCaptureConsent: vi.fn(async () => 1) };
   const reader = {
     reviewStorageConfigured: true,
     getReviewObject: vi.fn(async (key: string) => {

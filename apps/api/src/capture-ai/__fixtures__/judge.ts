@@ -67,6 +67,6 @@ export function evidenceSet(over: Partial<EvidenceSet> = {}, count = 12, bytes =
   return {
     id: '0192f3a4-5b6c-7d8e-9f01-0000000000e1', productId: PRODUCT, assetId: ROOT, frameCount: count,
     frames: data.map((buffer) => ({ width: 1280, height: 960, bytes: buffer.length, sha256: sha256(buffer) })),
-    consentVersion: 1, createdAt: new Date('2026-11-14T08:00:00Z'), expiresAt: new Date('2026-12-14T08:00:00Z'), data, ...over,
+    consentVersion: 1, uploadedById: 'user-uploader', createdAt: new Date('2026-11-14T08:00:00Z'), expiresAt: new Date('2026-12-14T08:00:00Z'), data, ...over,
   };
 }

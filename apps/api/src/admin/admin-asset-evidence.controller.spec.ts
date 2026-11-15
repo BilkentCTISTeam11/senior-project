@@ -56,7 +56,7 @@ describe('OC-09 A2 admin evidence routes', () => {
     [SURFACE]: { id: SURFACE, version: 1, productId: 'product-3', root: SURFACE, product: { kind: 'SURFACE', name: 'Parke' } },
   };
   const set = (id: string, assetId: string): EvidenceSet => ({
-    id, productId: assets[assetId]!.productId, assetId, frameCount: 2, consentVersion: 1,
+    id, productId: assets[assetId]!.productId, assetId, frameCount: 2, consentVersion: 1, uploadedById: 'user-uploader',
     frames: [{ width: 1280, height: 960, bytes: JPEG.length, sha256: 'a'.repeat(64) }, { width: 960, height: 1280, bytes: JPEG.length, sha256: 'b'.repeat(64) }],
     createdAt: new Date('2026-11-14T08:00:00.000Z'), expiresAt: new Date('2026-12-14T08:00:00.000Z'),
   });

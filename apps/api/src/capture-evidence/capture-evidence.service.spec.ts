@@ -10,7 +10,9 @@ import type { PrismaService } from '../prisma/prisma.service';
 import type { EvidenceStorage } from '../storage/evidence-storage.service';
 import { TenantGuard } from '../tenancy/tenant.guard';
 import { TenantService } from '../tenancy/tenant.service';
-import { type ConsentPolicy, DEFAULT_CONSENT_POLICY } from '../users/consent';
+import type { AppConfigService } from '../config/app-config.service';
+import { type ConsentPolicy, type ConsentTexts, DEFAULT_CONSENT_POLICY, legalConsentTexts } from '../users/consent';
+import { DRAFT_ERA_SHA, objectCaptureTextSha } from '../../test/helpers/object-capture-texts';
 import { VendorCaptureEvidenceController, VendorCaptureEvidenceWithdrawController } from './capture-evidence.controller';
 import { CaptureEvidenceService, EVIDENCE_PRODUCT_LIMIT } from './capture-evidence.service';
 import { LIVE_EVIDENCE } from './evidence-sql';
@@ -26,9 +28,18 @@ type Asset = { id: string; product_id: string; status: string; tier: string; rep
 const DAY = 86_400_000;
 /** The version the shipped policy lets a vendor grant (OC-08 part 4); the fixtures' users hold an active row of it. */
 const OC_VERSION = DEFAULT_CONSENT_POLICY.latest.OBJECT_CAPTURE;
-/** A granted row carries the hash of the text that was shown; one without it predates 08a and is not a grant. */
+/**
+ * A granted row carries the hash of the text that was shown; one without it predates 08a and is not a grant. A fixture row that
+ * names no hash gets the shipped text's of its version and locale (as a grant through the route would), since the OC-08d consent
+ * review only rows matching a grantable text count; a version with no text gets a hash no text has.
+ */
 const GRANTED_SHA = 'a'.repeat(64);
-type ConsentRow = { userId: string; type: string; textVersion: number | null; withdrawnAt: Date | null; textSha256?: string | null };
+type ConsentRow = { userId: string; type: string; textVersion: number | null; withdrawnAt: Date | null; textSha256?: string | null; locale?: string };
+const shaOf = (row: ConsentRow): string | null => {
+  if (row.textSha256 !== undefined) return row.textSha256;
+  if (row.textVersion === null || row.type !== 'OBJECT_CAPTURE') return GRANTED_SHA;
+  try { return objectCaptureTextSha(row.textVersion, (row.locale ?? 'tr') as 'tr' | 'en'); } catch { return GRANTED_SHA; }
+};
 
 function fakeDb() {
   let clock = Date.parse('2026-11-13T10:00:00Z');
@@ -123,7 +134,8 @@ function fakeDb() {
       expect(q.where.withdrawnAt).toBeNull();
       // The service must ask only for rows written by a grant.
       expect(q.where.textSha256).toEqual({ not: null });
-      return structuredClone(consents.filter(c => c.userId === q.where.userId && c.type === q.where.type && c.withdrawnAt === null && (c.textSha256 === undefined ? GRANTED_SHA : c.textSha256) !== null));
+      return structuredClone(consents.filter(c => c.userId === q.where.userId && c.type === q.where.type && c.withdrawnAt === null && shaOf(c) !== null))
+        .map(c => ({ ...c, locale: c.locale ?? 'tr', textSha256: shaOf(c) }));
     }),
     // The upload must never write a consent row (OC-08 part 4): any write fails the test.
     create: vi.fn(async () => { throw new Error('the evidence upload wrote a consent row'); }),
@@ -174,11 +186,14 @@ beforeAll(async () => {
 });
 afterEach(() => { vi.restoreAllMocks(); });
 
-function setup(options: { enabled?: boolean; policy?: ConsentPolicy } = {}) {
+function setup(options: { enabled?: boolean; policy?: ConsentPolicy; texts?: ConsentTexts; production?: boolean } = {}) {
   const db = fakeDb();
   const s = fakeStorage(options.enabled ?? true);
   const audit = { record: vi.fn((entry: { actorId: string; action: string; targetType: string; targetId: string; metadata?: unknown }, tx: { adminAuditLog: { create: (q: { data: unknown }) => Promise<unknown> } }) => tx.adminAuditLog.create({ data: entry })) };
-  const service = new CaptureEvidenceService(db.prisma as unknown as PrismaService, s.storage as unknown as EvidenceStorage, audit as unknown as AuditService, options.policy ?? DEFAULT_CONSENT_POLICY);
+  const service = new CaptureEvidenceService(
+    db.prisma as unknown as PrismaService, s.storage as unknown as EvidenceStorage, audit as unknown as AuditService, options.policy ?? DEFAULT_CONSENT_POLICY,
+    options.texts ?? legalConsentTexts, { isProduction: options.production ?? false } as AppConfigService,
+  );
   const product = db.product();
   const asset = db.asset(product.id);
   const user = { id: 'user-a', role: 'VENDOR_USER' } as AuthUser;
@@ -349,6 +364,50 @@ describe('OC-08 part 4 upload: the consent is required, read and never written',
     expect(f.db.evidence.map(e => e.consent_version)).toEqual([2, 2]);
     expect(f.db.consents).toEqual(rows);
     noConsentWritten(f);
+  });
+
+  describe('OC-08d consent review: only a grant of a text that can be granted now counts (version, locale and sha256)', () => {
+    const outdated = { status: 400, response: { code: 'OBJECT_CAPTURE_CONSENT_OUTDATED' } };
+
+    it('a row with a draft-era sha (same version, the wording changed at release) is OUTDATED for both purposes, and nothing is taken in', async () => {
+      const f = setup();
+      f.db.setConsents([{ userId: 'user-a', type: 'OBJECT_CAPTURE', textVersion: 2, withdrawnAt: null, textSha256: DRAFT_ERA_SHA }]);
+      expect(await rejection(f.upload({ frames: [Buffer.from('not a jpeg')] }))).toMatchObject(outdated);
+      expect(f.db.prisma.$transaction).not.toHaveBeenCalled();
+      expect(await rejection(f.service.assertObjectCaptureConsent('user-a', 'SCAN_FRAMES'))).toMatchObject(outdated);
+      expect(await rejection(f.service.assertObjectCaptureConsent('user-a', 'PRODUCT_PHOTOS'))).toMatchObject(outdated);
+      expect(f.db.evidence).toEqual([]);
+      expect(f.storage.putEvidence).not.toHaveBeenCalled();
+      // The shipped text's sha of the same version goes on.
+      f.db.setConsents([{ userId: 'user-a', type: 'OBJECT_CAPTURE', textVersion: 2, withdrawnAt: null, textSha256: objectCaptureTextSha(2, 'tr') }]);
+      await expect(f.upload()).resolves.toMatchObject({ frames: 2 });
+    });
+
+    it('a sha of the other locale, or a locale whose text is not grantable, is OUTDATED', async () => {
+      const f = setup();
+      f.db.setConsents([{ userId: 'user-a', type: 'OBJECT_CAPTURE', textVersion: 2, withdrawnAt: null, locale: 'en', textSha256: objectCaptureTextSha(2, 'tr') }]);
+      expect(await rejection(f.service.assertObjectCaptureConsent('user-a'))).toMatchObject(outdated);
+      // Only tr released, in production: an en grant does not count, a tr grant does.
+      const texts: ConsentTexts = { sha256: legalConsentTexts.sha256, approved: (_type, _version, locale) => locale === 'tr' };
+      const p = setup({ texts, production: true });
+      p.db.setConsents([{ userId: 'user-a', type: 'OBJECT_CAPTURE', textVersion: 2, withdrawnAt: null, locale: 'en' }]);
+      expect(await rejection(p.service.assertObjectCaptureConsent('user-a', 'PRODUCT_PHOTOS'))).toMatchObject(outdated);
+      p.db.setConsents([{ userId: 'user-a', type: 'OBJECT_CAPTURE', textVersion: 2, withdrawnAt: null, locale: 'tr' }]);
+      await expect(p.service.assertObjectCaptureConsent('user-a', 'PRODUCT_PHOTOS')).resolves.toBe(2);
+    });
+
+    it('as shipped in production (every text a draft): even the shipped sha is OUTDATED, since no text can be granted there', async () => {
+      const f = setup({ production: true });
+      expect(await rejection(f.service.assertObjectCaptureConsent('user-a'))).toMatchObject(outdated);
+    });
+
+    it('the locked re-check applies the same match (a row whose sha changes between the cheap check and the lock is refused)', async () => {
+      const f = setup();
+      f.db.hooks.onProductLock = () => { f.db.consents[0]!.textSha256 = DRAFT_ERA_SHA; };
+      expect(await rejection(f.upload())).toMatchObject(outdated);
+      expect(f.db.evidence).toEqual([]);
+      expect(f.storage.putEvidence).not.toHaveBeenCalled();
+    });
   });
 
   it('the locked re-check refuses a consent withdrawn between the cheap check and the lock (no set, no object)', async () => {

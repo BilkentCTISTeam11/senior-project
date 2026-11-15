@@ -9,7 +9,9 @@ import type { AuthUser } from '../auth/auth.types';
 import type { PrismaService } from '../prisma/prisma.service';
 import { EvidenceStorage } from '../storage/evidence-storage.service';
 import type { StorageService } from '../storage/storage.service';
-import { DEFAULT_CONSENT_POLICY } from '../users/consent';
+import type { AppConfigService } from '../config/app-config.service';
+import { DEFAULT_CONSENT_POLICY, legalConsentTexts } from '../users/consent';
+import { DRAFT_ERA_SHA, objectCaptureTextSha } from '../../test/helpers/object-capture-texts';
 import { ConsentPolicyModule } from '../users/consent-policy.module';
 import { CaptureEvidenceModule } from './capture-evidence.module';
 import { PhotoModelModule } from '../photo-model/photo-model.module';
@@ -24,7 +26,7 @@ import { ProductPhotoSetService } from './product-photo-set.service';
 type Row = { id: string; productId: string; status: string; repairSourceAssetId: string | null; version: number; isCurrent: boolean; tier?: string };
 
 /** The approve/reject transaction as the admin controller drives it, with the evidence expiry statements recorded. */
-function fixture(target: Row, photoModels?: PhotoModelAdminReview, withdrawn: ReadonlySet<string> = new Set()) {
+function fixture(target: Row, photoModels?: PhotoModelAdminReview, withdrawn: ReadonlySet<string> = new Set(), draftEra: ReadonlySet<string> = new Set()) {
   const assets: Row[] = [target];
   const expired: unknown[][] = [];
   const statements: string[] = [];
@@ -52,13 +54,17 @@ function fixture(target: Row, photoModels?: PhotoModelAdminReview, withdrawn: Re
       count: vi.fn(async () => 1),
     },
     modelRequest: { findUnique: vi.fn(async () => null), updateMany: vi.fn(async () => ({ count: 0 })) },
-    // The grants read under those locks (`objectCaptureConsentVersion`): by default every person holds version 2.
-    userConsent: { findMany: vi.fn(async (q: { where: { userId: string } }) => (withdrawn.has(q.where.userId) ? [] : [{ textVersion: 2, withdrawnAt: null }])) },
+    // The grants read under those locks (`objectCaptureConsentVersion`): by default every person holds the shipped version-2 tr
+    // text (its real sha256); a person in `draftEra` holds version 2 under a wording that is no shipped text's (OC-08d review).
+    userConsent: {
+      findMany: vi.fn(async (q: { where: { userId: string } }) => (withdrawn.has(q.where.userId) ? []
+        : [{ textVersion: 2, withdrawnAt: null, locale: 'tr', textSha256: draftEra.has(q.where.userId) ? DRAFT_ERA_SHA : objectCaptureTextSha(2, 'tr') }])),
+    },
   };
   const prisma = { $transaction: async <T>(fn: (t: typeof tx) => Promise<T>) => fn(tx) } as unknown as PrismaService;
   const audits: unknown[] = [];
   const audit = { record: vi.fn(async (entry: unknown) => { order.push('audit'); audits.push(entry); }) } as unknown as AuditService;
-  const service = new CaptureEvidenceService(prisma, {} as EvidenceStorage, audit, DEFAULT_CONSENT_POLICY);
+  const service = new CaptureEvidenceService(prisma, {} as EvidenceStorage, audit, DEFAULT_CONSENT_POLICY, legalConsentTexts, { isProduction: false } as AppConfigService);
   const controller = new AdminAssetsController(prisma, audit, { presignReviewGet: vi.fn() } as unknown as StorageService, service, undefined, photoModels);
   return { controller, expired, order, statements, tx, audits, service, prisma, audit };
 }
@@ -143,6 +149,15 @@ describe('OC-05 approve and reject hooks', () => {
       const f = fixture(model(), hooks as unknown as PhotoModelAdminReview, new Set(withdrawn));
       await expect(f.controller.approve('model', admin), name).rejects.toMatchObject({ response: { code: 'PHOTO_MODEL_CONSENT_GONE' } });
       expect(f.order, name).not.toContain('evidence:expire');
+    }
+  });
+
+  it('OC-08d consent review: an uploader or accepter whose version-2 grant is of another wording (a draft-era sha): 409 PHOTO_MODEL_CONSENT_GONE; nothing expires', async () => {
+    for (const person of ['u-uploader', 'u-accepter']) {
+      const hooks = { approvalFacts: vi.fn(async () => facts({})) };
+      const f = fixture(model(), hooks as unknown as PhotoModelAdminReview, new Set(), new Set([person]));
+      await expect(f.controller.approve('model', admin), person).rejects.toMatchObject({ response: { code: 'PHOTO_MODEL_CONSENT_GONE' } });
+      expect(f.order, person).not.toContain('evidence:expire');
     }
   });
 

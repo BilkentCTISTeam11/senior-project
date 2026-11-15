@@ -4,6 +4,8 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AiHttpException } from '../ai/ai-http';
 import { AiError, AiInvalidOutputError } from '../ai/ai.errors';
 import type { AiRequest } from '../ai/ai.types';
+import { realConsentCheck } from '../capture-evidence/__fixtures__/consent-check';
+import { DRAFT_ERA_SHA, objectCaptureTextSha } from '../../test/helpers/object-capture-texts';
 import { CapturePrecheckService, type PrecheckRequest } from './capture-precheck.service';
 import type { StoredPrecheck } from './precheck-answer';
 import { PRECHECK_SYSTEM } from './precheck-prompt';
@@ -41,7 +43,7 @@ function setup(over: { enabled?: boolean; captureBudget?: bigint; calls?: number
     }),
     latest: vi.fn(async (): Promise<PrecheckRow | null> => null),
   };
-  const evidence = { assertObjectCaptureConsent: vi.fn(async () => 1) };
+  const evidence = { assertObjectCaptureConsent: vi.fn(async (_userId: string, _purpose?: 'SCAN_FRAMES' | 'PRODUCT_PHOTOS'): Promise<number> => 1) };
   const config = {
     capturePrecheckEnabled: over.enabled ?? true, ai: { leaseTtlSeconds: over.ttl ?? 120 },
     aiCapture: { monthlyBudgetMicroUsd: over.captureBudget ?? 5_000_000n, vendorMonthlyBudgetMicroUsd: 5_000_000n },
@@ -154,6 +156,20 @@ describe('what is refused before anything is spent', () => {
     expect(t.evidence.assertObjectCaptureConsent).toHaveBeenCalledWith('user-1');
     expect(t.store.callsSince).not.toHaveBeenCalled();
     expect(t.generate).not.toHaveBeenCalled();
+  });
+
+  it('OC-08d consent review (the real check): a grant of another wording (a draft-era sha) or of the other locale\'s sha is OUTDATED; nothing is decoded or sent', async () => {
+    for (const rows of [[{ textVersion: 2, textSha256: DRAFT_ERA_SHA }], [{ textVersion: 2, locale: 'en' as const, textSha256: objectCaptureTextSha(2, 'tr') }]]) {
+      const t = setup();
+      t.evidence.assertObjectCaptureConsent.mockImplementation(realConsentCheck({ 'user-1': rows }).assertObjectCaptureConsent);
+      await expect(t.service.run(request(), NOW)).rejects.toMatchObject({ status: 400, response: { code: 'OBJECT_CAPTURE_CONSENT_OUTDATED' } });
+      expect(t.store.callsSince).not.toHaveBeenCalled();
+      expect(t.generate).not.toHaveBeenCalled();
+    }
+    const ok = setup();
+    ok.evidence.assertObjectCaptureConsent.mockImplementation(realConsentCheck({ 'user-1': [{ textVersion: 2 }] }).assertObjectCaptureConsent);
+    await ok.service.run(request(), NOW);
+    expect(ok.generate).toHaveBeenCalledOnce();
   });
 
   it('429 CAPTURE_PRECHECK_DAILY_LIMIT at 30 ledger rows of the vendor since UTC midnight, with Retry-After to the next day', async () => {

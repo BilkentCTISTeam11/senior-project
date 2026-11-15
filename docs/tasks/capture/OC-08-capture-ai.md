@@ -611,6 +611,29 @@ bullet is amended in the draft, and the leave check stays off (gate `CONSENT_TEX
 released, then runs only for consent at version 2 or later. A test refuses any released text that still contains a
 TODO. Item 6 (how a client gets the text) is decided in OC-06b: the client reads `@keyif/legal`.
 
+**Which grant counts, at every use (OC-08d consent review, 2026-11-15).** Every OBJECT_CAPTURE use goes through one check,
+`CaptureEvidenceService.objectCaptureConsentVersion`:
+
+- **Callers:** the scan upload (unlocked and locked), the pre-check, the leave check, photo sets (create, append, locked),
+  photo-model starts and rounds, the uploader re-check of photo-model runs, accepts (unlocked and locked) and admin
+  approval.
+- **The rule:** a row counts only when its version, locale and sha256 all equal a text that can be granted here now.
+  That is a version from the purpose's own (scan frames 1, product photos 2) up to `latest`, existing in
+  `packages/legal`, and in production released. The shared functions are `grantableConsentTexts` and
+  `consentRowsMatching` in `users/consent.ts`; the leave check uses the same ones from version 2.
+- **The answer:** a row of another wording, or of a locale whose text is not grantable, is 400
+  `OBJECT_CAPTURE_CONSENT_OUTDATED`.
+- **The judge** no longer relies on the version recorded on the set alone. Before anything is spent it re-reads the
+  uploader's matching grant, as the photo-model runner does for its authors; without one the row is
+  `SKIPPED/EVIDENCE_GONE` and never judged.
+- **One released locale opens a purpose's route** (`isObjectCapturePurposeReleased`). Only grants in a released locale
+  count.
+
+In operation: after the lawyer releases a text whose wording differs from the draft, grants made to the draft on any
+non-production database stop counting, and the person is asked to grant again. Sets kept under them are no longer
+judged or built from. On production there are none, because production never grants a draft (`docs/ops/deploy-ai-server.md`,
+photo-model step 3).
+
 Known limit: account-level suspension refuses every route, withdrawal included; today it applies to end users only
 (admin users controller), so vendor users are not affected. If vendor users can ever be suspended, withdrawal must
 stay reachable.

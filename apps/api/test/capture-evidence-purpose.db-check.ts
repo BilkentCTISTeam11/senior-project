@@ -25,7 +25,8 @@ import type { AppConfigService } from '../src/config/app-config.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import type { EvidenceStorage } from '../src/storage/evidence-storage.service';
 import type { StorageService } from '../src/storage/storage.service';
-import { type ConsentPolicy, type ConsentTexts, DEFAULT_CONSENT_POLICY } from '../src/users/consent';
+import { type ConsentPolicy, type ConsentTexts, DEFAULT_CONSENT_POLICY, legalConsentTexts } from '../src/users/consent';
+import { objectCaptureTextSha } from './helpers/object-capture-texts';
 
 const SHARED = ['keyif', 'keyif_mobile', 'keyif_mobile_e2e', 'keyif_editor', 'keyif_catalog', 'keyif_catalog_e2e', 'postgres'];
 const run = randomUUID().slice(0, 8);
@@ -54,7 +55,8 @@ const storage = {
 } as unknown as EvidenceStorage;
 /** As it will be once part 2c has written version 2, the policy's latest version is 2 and the text is released. */
 const policy: ConsentPolicy = { ...DEFAULT_CONSENT_POLICY, latest: { ...DEFAULT_CONSENT_POLICY.latest, OBJECT_CAPTURE: 2 } };
-const texts: ConsentTexts = { sha256: (_type, version) => (version <= 2 ? 'a'.repeat(64) : undefined), approved: () => true };
+// OC-08d consent review: the shipped texts' own sha256 (a consent row counts only when it matches one), treated as released.
+const texts: ConsentTexts = { sha256: (type, version, locale) => (version <= 2 ? legalConsentTexts.sha256(type, version, locale) : undefined), approved: () => true };
 
 async function product(): Promise<string> {
   const id = randomUUID();
@@ -102,19 +104,19 @@ beforeAll(async () => {
   await observer.query(`INSERT INTO vendor_profiles(id, user_id, company_name, slug, tax_id, plan_id, status, updated_at) VALUES ($1, $2, 'OC-10a', $3, '1', $4, 'APPROVED', now())`,
     [ids.vendor, ids.user, `oc10a-${run}`, ids.plan]);
   await observer.query(`INSERT INTO vendor_members(id, vendor_id, user_id, role) VALUES ($1, $2, $3, 'OWNER'), ($4, $2, $5, 'MEMBER')`, [randomUUID(), ids.vendor, ids.user, randomUUID(), ids.scanner]);
-  await observer.query(`INSERT INTO user_consents(id, user_id, type, text_version, text_sha256, locale) VALUES ($1, $2, 'OBJECT_CAPTURE', 2, $5, 'tr'), ($3, $4, 'OBJECT_CAPTURE', 1, $5, 'tr')`,
-    [randomUUID(), ids.user, randomUUID(), ids.scanner, 'a'.repeat(64)]);
+  await observer.query(`INSERT INTO user_consents(id, user_id, type, text_version, text_sha256, locale) VALUES ($1, $2, 'OBJECT_CAPTURE', 2, $5, 'tr'), ($3, $4, 'OBJECT_CAPTURE', 1, $6, 'tr')`,
+    [randomUUID(), ids.user, randomUUID(), ids.scanner, objectCaptureTextSha(2, 'tr'), objectCaptureTextSha(1, 'tr')]);
 
   // The check's vendor is on the list (`PHOTO_MODEL_VENDOR_IDS`): the photo-set routes refuse every other vendor (part 7 review, M1).
   const config = { get: () => url.href, isProduction: true, isTest: true, photoModel: { enabled: true, allowedVendorIds: [ids.vendor] } } as unknown as AppConfigService;
   for (let i = 0; i < 3; i++) { const p = new PrismaService(config); await p.$connect(); pools.push(p); }
-  evidence = new CaptureEvidenceService(pools[0]!, storage, new AuditService(pools[0]!), DEFAULT_CONSENT_POLICY);
+  evidence = new CaptureEvidenceService(pools[0]!, storage, new AuditService(pools[0]!), DEFAULT_CONSENT_POLICY, texts, config);
   sets = new ProductPhotoSetService(pools[0]!, storage, evidence, config, policy, texts, NO_PHOTO_SET_RUNS);
-  const otherEvidence = new CaptureEvidenceService(pools[1]!, storage, new AuditService(pools[1]!), DEFAULT_CONSENT_POLICY);
+  const otherEvidence = new CaptureEvidenceService(pools[1]!, storage, new AuditService(pools[1]!), DEFAULT_CONSENT_POLICY, texts, config);
   otherSets = new ProductPhotoSetService(pools[1]!, storage, otherEvidence, config, policy, texts, NO_PHOTO_SET_RUNS);
   sweep = new CaptureEvidenceSweep(pools[0]!, storage, config);
   approvals = new AdminAssetsController(pools[2]!, new AuditService(pools[2]!), { presignReviewGet: async () => 'unused' } as unknown as StorageService,
-    new CaptureEvidenceService(pools[2]!, storage, new AuditService(pools[2]!), DEFAULT_CONSENT_POLICY));
+    new CaptureEvidenceService(pools[2]!, storage, new AuditService(pools[2]!), DEFAULT_CONSENT_POLICY, texts, config));
   photos = await Promise.all([0, 1, 2, 3, 4, 5, 6, 7].map(index =>
     sharp({ create: { width: 2400 + 16 * index, height: 1600, channels: 3, background: { r: 30 * index, g: 120, b: 220 - 25 * index } } }).jpeg().toBuffer()));
 });
@@ -348,7 +350,7 @@ describe('OC-10a evidence purpose against PostgreSQL', () => {
     await expect(sets.append({ vendorId: ids.vendor, productId: p, userId: ids.scanner, photos: [photos[5]!], slots: 'CLOSEUP' }))
       .rejects.toMatchObject({ status: 400, response: { code: 'OBJECT_CAPTURE_CONSENT_OUTDATED' } });
     // With version 2 of their own they are still not the set's uploader.
-    await observer.query(`INSERT INTO user_consents(id, user_id, type, text_version, text_sha256, locale) VALUES ($1, $2, 'OBJECT_CAPTURE', 2, $3, 'tr')`, [randomUUID(), ids.scanner, 'a'.repeat(64)]);
+    await observer.query(`INSERT INTO user_consents(id, user_id, type, text_version, text_sha256, locale) VALUES ($1, $2, 'OBJECT_CAPTURE', 2, $3, 'tr')`, [randomUUID(), ids.scanner, objectCaptureTextSha(2, 'tr')]);
     await expect(sets.append({ vendorId: ids.vendor, productId: p, userId: ids.scanner, photos: [photos[5]!], slots: 'CLOSEUP' }))
       .rejects.toMatchObject({ status: 403, response: { code: 'PHOTO_SET_NOT_UPLOADER' } });
     expect((await row(set.id)).frame_count).toBe(3);

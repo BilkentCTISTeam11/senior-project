@@ -27,6 +27,8 @@ import { PhotoModelPause, PhotoModelService } from './photo-model.service';
 import { PhotoModelRoundStore, type CorrectionRow, type QuestionRow, type QueueRoundOutcome } from './round-store';
 import { PhotoModelRunStore, type PhotoModelRunRow, type PhotoModelVersionRow } from './run-store';
 import { photoModelBuildKey, photoModelGlbKey, photoModelRenderKey, PHOTO_MODEL_VIEWS } from './storage-keys';
+import { realConsentCheck, type FixtureConsentRow } from '../capture-evidence/__fixtures__/consent-check';
+import { DRAFT_ERA_SHA, objectCaptureTextSha } from '../../test/helpers/object-capture-texts';
 
 /**
  * OC-10a part 7: the vendor's photo-model routes through real HTTP requests, with the real service behind them and fakes
@@ -54,7 +56,7 @@ describe('OC-10a photo-model routes', () => {
     enabled: true, allowed: [VENDOR] as string[], caller: VENDOR, owner: VENDOR, kind: 'OBJECT', deleted: false, size: { width: 1.5, depth: 0.6, height: 2.1 },
     review: true, evidence: true, capture: 200_000_000n, vendorBudget: 20_000_000n, build: 160_000_000n, v2: true,
     set: { id: 'set-1', uploadedById: 'u', consentVersion: 2, slots: ['FRONT', 'DIAGONAL_LEFT', 'SIDE'], leased: false, frameCount: 4 } as Record<string, unknown> | null,
-    callerConsent: true, uploaderConsent: true, enrol: { kind: 'INSERTED', id: RUN } as Record<string, unknown>, inFlightUntil: null as Date | null,
+    callerConsent: true, uploaderConsent: true, realRows: null as Record<string, FixtureConsentRow[]> | null, enrol: { kind: 'INSERTED', id: RUN } as Record<string, unknown>, inFlightUntil: null as Date | null,
     run: null as PhotoModelRunRow | null, versions: [] as PhotoModelVersionRow[], inReview: false, cancelled: true, scan: [] as { id: string }[],
     aiKey: 'a-key', user: 'caller',
     // Part 9.
@@ -128,7 +130,9 @@ describe('OC-10a photo-model routes', () => {
     newestOfRun: vi.fn(async (_runId: string) => state.newestAccept),
   };
   const assertOwned = vi.fn(async (row: { vendorId: string } | null, vendorId: string) => { if (!row || row.vendorId !== vendorId) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Not found.' }); return row; });
-  const consent = vi.fn(async (userId: string) => {
+  const consent = vi.fn(async (userId: string, purpose: 'SCAN_FRAMES' | 'PRODUCT_PHOTOS' = 'PRODUCT_PHOTOS') => {
+    // OC-08d consent review: with `realRows` the REAL central check decides, over these rows (version, locale and sha256 matched).
+    if (state.realRows) return realConsentCheck(state.realRows).assertObjectCaptureConsent(userId, purpose);
     if (!(userId === 'caller' ? state.callerConsent : state.uploaderConsent)) throw new BadRequestException({ code: 'OBJECT_CAPTURE_CONSENT_OUTDATED', message: 'x' });
     return 2;
   });
@@ -173,7 +177,7 @@ describe('OC-10a photo-model routes', () => {
           useValue: {
             get enabled() { return state.evidence; }, assertObjectCaptureConsent: consent,
             // The same grants, read on the accept's transaction (minor 9); `state.consentInTx` withdraws one there only.
-            objectCaptureConsentVersion: async (_tx: unknown, userId: string) => { order.push(`consent:${userId}`); if (state.consentInTx === userId) throw new BadRequestException({ code: 'OBJECT_CAPTURE_CONSENT_REQUIRED', message: 'x' }); return consent(userId); },
+            objectCaptureConsentVersion: async (_tx: unknown, userId: string) => { order.push(`consent:${userId}`); if (state.consentInTx === userId) throw new BadRequestException({ code: 'OBJECT_CAPTURE_CONSENT_REQUIRED', message: 'x' }); return consent(userId, 'PRODUCT_PHOTOS'); },
           },
         },
         { provide: StorageService, useValue: { get reviewStorageConfigured() { return state.review; }, getPhotoModelObject: getObject, newKey, put, deleteStrict: deleteObject } },
@@ -329,6 +333,14 @@ describe('OC-10a photo-model routes', () => {
       expect(consent).toHaveBeenCalledWith('caller', 'PRODUCT_PHOTOS');
       Object.assign(state, initial(), { set: { ...initial().set, slots: ['FRONT', 'SIDE'] } });
       expect((await http().post(base)).body.details).toEqual({ missing: [['DIAGONAL_LEFT', 'DIAGONAL_RIGHT']] });
+    });
+
+    it('OC-08d consent review (the real check): a caller or an uploader whose version-2 grant is of another wording is refused; nothing is enrolled', async () => {
+      Object.assign(state, initial(), { realRows: { caller: [{ textVersion: 2, textSha256: DRAFT_ERA_SHA }], u: [{ textVersion: 2 }] } });
+      expect(await http().post(base).then((res) => [res.status, res.body.code])).toEqual([400, 'OBJECT_CAPTURE_CONSENT_OUTDATED']);
+      Object.assign(state, initial(), { realRows: { caller: [{ textVersion: 2 }], u: [{ textVersion: 2, locale: 'en', textSha256: objectCaptureTextSha(2, 'tr') }] } });
+      expect(await http().post(base).then((res) => [res.status, res.body.code])).toEqual([409, 'PHOTO_SET_CONSENT_OUTDATED']);
+      expect(runs.enrol).not.toHaveBeenCalled();
     });
 
     it('the caps refuse a start: the day\'s runs, the product\'s cap, a live run; and no start while a call of the previous run may be in flight', async () => {
@@ -654,6 +666,13 @@ describe('OC-10a photo-model routes', () => {
       expect(rounds.queueRound).not.toHaveBeenCalled();
     });
 
+    it('OC-08d consent review (the real check): a caller whose version-2 grant is of another wording queues nothing', async () => {
+      two();
+      state.realRows = { caller: [{ textVersion: 2, textSha256: DRAFT_ERA_SHA }], u: [{ textVersion: 2 }] };
+      expect((await correct({ layer: 'PARTS', points: [{ text: 'x' }] })).body.code).toBe('OBJECT_CAPTURE_CONSENT_OUTDATED');
+      expect(rounds.queueRound).not.toHaveBeenCalled();
+    });
+
     it('a set that is no longer the run\'s: 409 PHOTO_MODEL_RUN_ENDING', async () => {
       two();
       state.set = { ...initial().set, id: 'set-2' };
@@ -947,6 +966,15 @@ describe('OC-10a photo-model routes', () => {
       expect((await accept()).body.code).toBe('PHOTO_MODEL_RUN_ENDING');
       state.set = initial().set;
       state.uploaderConsent = false;
+      expect((await accept()).body.code).toBe('PHOTO_SET_CONSENT_OUTDATED');
+      nothingWritten();
+    });
+
+    it('OC-08d consent review (the real check): a caller or an uploader whose version-2 grant is of another wording; nothing written', async () => {
+      acceptable();
+      state.realRows = { caller: [{ textVersion: 2, textSha256: DRAFT_ERA_SHA }], u: [{ textVersion: 2 }] };
+      expect((await accept()).body.code).toBe('OBJECT_CAPTURE_CONSENT_OUTDATED');
+      state.realRows = { caller: [{ textVersion: 2 }], u: [{ textVersion: 2, textSha256: DRAFT_ERA_SHA }] };
       expect((await accept()).body.code).toBe('PHOTO_SET_CONSENT_OUTDATED');
       nothingWritten();
     });

@@ -1,6 +1,8 @@
 import type { CaptureAdviceCode, CaptureAdvicePart } from '@keyif/scene-schema';
 import type { AiImageBlock, AiInputMessage } from '../ai/ai.types';
-import { CONSENT_LOCALES, OBJECT_CAPTURE_CONSENT, isTextGrantable, type ConsentTexts } from '../users/consent';
+import {
+  OBJECT_CAPTURE_CONSENT, consentRowsMatching, grantableConsentTexts, type ConsentRowText, type ConsentTexts, type GrantableConsentText,
+} from '../users/consent';
 import { pickJudgeImages } from './judge-images';
 import { leaveCheckFrameLabel } from './leave-check-prompt';
 import {
@@ -41,37 +43,28 @@ export function leaveCheckCallTimeoutMs(leaseTtlSeconds: number): number {
  */
 export const LEAVE_CHECK_CONSENT_VERSION = 2;
 
-/** One OBJECT_CAPTURE text that can be granted here now: its version, its locale and the sha256 of its exact wording. */
-export interface LeaveCheckConsentText { version: number; locale: string; sha256: string }
+/** One OBJECT_CAPTURE text that can be granted here now (the shared `GrantableConsentText`). */
+export type LeaveCheckConsentText = GrantableConsentText;
 
 /**
  * The OBJECT_CAPTURE texts that cover the leave check and can be granted here now: every version from
  * `LEAVE_CHECK_CONSENT_VERSION` up to the policy's `latest`, in every locale whose text `isTextGrantable` (in production:
  * released). A text superseded before release does not keep the route dark: a later released version is enough (second
- * review). Empty: the gate is `CONSENT_TEXT_UNRELEASED`.
+ * review). Empty: the gate is `CONSENT_TEXT_UNRELEASED`. The shared `grantableConsentTexts`, from version 2.
  */
 export function leaveCheckGrantableTexts(texts: ConsentTexts, latest: number, production: boolean): LeaveCheckConsentText[] {
-  const found: LeaveCheckConsentText[] = [];
-  for (let version = LEAVE_CHECK_CONSENT_VERSION; version <= latest; version++) {
-    for (const locale of CONSENT_LOCALES) {
-      const sha256 = texts.sha256(OBJECT_CAPTURE_CONSENT, version, locale);
-      if (sha256 !== undefined && isTextGrantable(texts, OBJECT_CAPTURE_CONSENT, version, locale, production)) found.push({ version, locale, sha256 });
-    }
-  }
-  return found;
+  return grantableConsentTexts(texts, OBJECT_CAPTURE_CONSENT, LEAVE_CHECK_CONSENT_VERSION, latest, production);
 }
 
-/** An active OBJECT_CAPTURE consent row as the leave check reads it. */
-export interface LeaveCheckConsentRow { textVersion: number | null; locale: string | null; textSha256: string | null }
+/** An active OBJECT_CAPTURE consent row as the leave check reads it (the shared `ConsentRowText`). */
+export type LeaveCheckConsentRow = ConsentRowText;
 
 /**
- * Whether one of the caller's active rows is a grant of a text that can be granted now: its version, locale AND sha256 match one
- * of `grantable` exactly (second review). A row of the same version whose sha differs is a grant of another wording of it, such
- * as the draft that a non-production server let people grant before the lawyer's release changed the text; a row in a locale
- * whose text is not grantable here does not count either. Neither covers sending the frames.
+ * Whether one of the caller's active rows is a grant of a text that can be granted now: version, locale AND sha256 match one of
+ * `grantable` (the shared `consentRowsMatching`, the same rule every OBJECT_CAPTURE use applies).
  */
 export function leaveCheckConsentCovers(rows: readonly LeaveCheckConsentRow[], grantable: readonly LeaveCheckConsentText[]): boolean {
-  return rows.some((row) => grantable.some((text) => row.textVersion === text.version && row.locale === text.locale && row.textSha256 === text.sha256));
+  return consentRowsMatching(rows, grantable).length > 0;
 }
 
 export type LeaveCheckGate = 'ON' | 'DISABLED' | 'BUDGET_ZERO' | 'NO_EVIDENCE_STORAGE' | 'TIMEOUT_TOO_SHORT' | 'CONSENT_TEXT_UNRELEASED';

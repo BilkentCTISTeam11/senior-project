@@ -48,6 +48,11 @@ export function objectCaptureRequiredVersion(policy: ConsentPolicy, purpose: Obj
  * lawyer's written approval). While this is false no photos may be taken in for the purpose, whatever consent rows the
  * database holds: the route is dark.
  *
+ * One released locale is enough to open the route (decided with the OC-08d consent review): only a grant whose version,
+ * locale and sha256 match a grantable text counts at use (`consentRowsMatching`, in `objectCaptureConsentVersion`), so a
+ * user whose grant is of an unreleased locale, or of a draft wording, is refused there with OBJECT_CAPTURE_CONSENT_OUTDATED
+ * and asked to grant again; the grant route itself takes only a grantable text.
+ *
  * Ordering trap for whoever raises `latest.OBJECT_CAPTURE` (part 2c): `grant` accepts only the latest text and, in
  * production, only a released one. Raising `latest` to a version that is still a draft therefore stops EVERY new
  * OBJECT_CAPTURE grant in production, scan frames included, until that version is released.
@@ -125,6 +130,38 @@ export const legalConsentTexts: ConsentTexts = {
 export function isTextGrantable(texts: ConsentTexts, type: GrantableConsentType, version: number, locale: string, production: boolean): boolean {
   if (texts.sha256(type, version, locale) === undefined) return false;
   return !(production && texts.approved?.(type, version, locale) === false);
+}
+
+/** One consent text that can be granted here now: its version, its locale and the sha256 of its exact wording. */
+export interface GrantableConsentText { version: number; locale: string; sha256: string }
+
+/**
+ * The texts of `type` from `fromVersion` to `toVersion` (inclusive) that can be granted here now, in every locale
+ * (`isTextGrantable`: the text exists in `packages/legal` and, in production, is released). One implementation for every use
+ * of an OBJECT_CAPTURE grant (scan frames, product photos, the leave check): a row counts only when it matches one of these.
+ */
+export function grantableConsentTexts(texts: ConsentTexts, type: GrantableConsentType, fromVersion: number, toVersion: number, production: boolean): GrantableConsentText[] {
+  const found: GrantableConsentText[] = [];
+  for (let version = Math.max(1, fromVersion); version <= toVersion; version++) {
+    for (const locale of CONSENT_LOCALES) {
+      const sha256 = texts.sha256(type, version, locale);
+      if (sha256 !== undefined && isTextGrantable(texts, type, version, locale, production)) found.push({ version, locale, sha256 });
+    }
+  }
+  return found;
+}
+
+/** A consent row as far as the text it names: version, locale, sha256. */
+export interface ConsentRowText { textVersion: number | null; locale: string | null; textSha256: string | null }
+
+/**
+ * The rows that are grants of a text that can be granted now: version, locale AND sha256 all equal to one of `grantable`
+ * (OC-08d second review). A row of the same version with another sha is a grant of another wording of it, such as a draft
+ * granted on a non-production server before the lawyer's release changed the text; a row in a locale whose text is not
+ * grantable here does not count either.
+ */
+export function consentRowsMatching<T extends ConsentRowText>(rows: readonly T[], grantable: readonly GrantableConsentText[]): T[] {
+  return rows.filter((row) => grantable.some((text) => row.textVersion === text.version && row.locale === text.locale && row.textSha256 === text.sha256));
 }
 
 /** The types a consent depends on, root first, then the type itself (DETECTOR -> OBJECT_PHOTOS -> OBJECT_PHOTOS_GEN). */

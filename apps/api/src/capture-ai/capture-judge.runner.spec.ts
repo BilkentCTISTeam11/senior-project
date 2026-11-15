@@ -2,7 +2,9 @@ import { NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AiError } from '../ai/ai.errors';
 import type { AiRequest } from '../ai/ai.types';
+import { realConsentCheck } from '../capture-evidence/__fixtures__/consent-check';
 import { ReviewObjectError } from '../storage/storage.service';
+import { DRAFT_ERA_SHA, objectCaptureTextSha } from '../../test/helpers/object-capture-texts';
 import { FakeJudgeStore } from './__fixtures__/fake-store';
 import { childFacts, childOf, CHILD, evidenceSet, manifest, renderPng, rootLineage, ROOT, sha256, VENDOR } from './__fixtures__/judge';
 import { CaptureJudgeRunner } from './capture-judge.runner';
@@ -38,6 +40,8 @@ function harness(over: { required?: number; ttl?: number; enabled?: boolean; cap
     enabled: true,
     forAsset: vi.fn(async (_id: string) => [set] as unknown[]),
     readFrames: vi.fn(async (_id: string) => set.data),
+    // OC-08d consent review: the runner re-reads the uploader's consent before anything is spent (the real check is tested below).
+    assertObjectCaptureConsent: vi.fn(async (_userId: string, _purpose?: 'SCAN_FRAMES' | 'PRODUCT_PHOTOS'): Promise<number> => 1),
   };
   const reader = {
     reviewStorageConfigured: true,
@@ -207,6 +211,25 @@ describe('CaptureJudgeRunner: enrol, claim and run', () => {
       const result = await h.runner.runOnce();
       return { h, result, row: h.store.rows[0]! };
     }
+    it('OC-08d consent review: an uploader whose grant no longer counts (a draft-era sha, or none) is SKIPPED/EVIDENCE_GONE; nothing read or sent', async () => {
+      for (const rows of [[{ textVersion: 1, textSha256: DRAFT_ERA_SHA }], [{ textVersion: 2, locale: 'en' as const, textSha256: objectCaptureTextSha(2, 'tr') }], []]) {
+        const { h, row } = await claimedAfter((x) => { x.evidence.assertObjectCaptureConsent.mockImplementation(realConsentCheck({ 'user-uploader': rows }).assertObjectCaptureConsent); });
+        expect(row).toMatchObject({ status: 'SKIPPED', skipReason: 'EVIDENCE_GONE' });
+        expect(h.evidence.assertObjectCaptureConsent).toHaveBeenCalledWith('user-uploader', 'SCAN_FRAMES');
+        expect(h.captureCeilings).not.toHaveBeenCalled();
+        expect(h.reader.getReviewObject).not.toHaveBeenCalled();
+        expect(h.evidence.readFrames).not.toHaveBeenCalled();
+        expect(h.generate).not.toHaveBeenCalled();
+      }
+      // The shipped text's grant is judged.
+      const { h, row } = await claimedAfter((x) => { x.evidence.assertObjectCaptureConsent.mockImplementation(realConsentCheck({ 'user-uploader': [{ textVersion: 1 }] }).assertObjectCaptureConsent); });
+      expect(row).toMatchObject({ status: 'DONE' });
+      expect(h.generate).toHaveBeenCalledOnce();
+      // A set whose uploader is gone is never judged either.
+      const gone = await claimedAfter((x) => { x.evidence.forAsset.mockResolvedValue([{ ...x.set, uploadedById: null }]); });
+      expect(gone.row).toMatchObject({ status: 'SKIPPED', skipReason: 'EVIDENCE_GONE' });
+      expect(gone.h.generate).not.toHaveBeenCalled();
+    });
     it.each([
       ['approved', { status: 'VALIDATED' }, 'ASSET_DECIDED'],
       ['rejected by an admin', { status: 'REJECTED', reviewedById: 'admin-1' }, 'ASSET_DECIDED'],

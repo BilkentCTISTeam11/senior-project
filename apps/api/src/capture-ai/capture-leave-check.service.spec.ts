@@ -21,7 +21,7 @@ const ANSWER = { productSeen: true, sidesMissing: ['BACK'], blur: 'NONE', closeu
 const set = (over: Partial<EvidenceSet> = {}): EvidenceSet => ({
   id: SET, productId: 'product-1', assetId: ASSET, frameCount: 3,
   frames: Array.from({ length: 3 }, (_, i) => ({ width: 1280, height: 960, bytes: 1000 + i, sha256: `s${i}` })),
-  consentVersion: 1, createdAt: NOW, expiresAt: NOW, ...over,
+  consentVersion: 1, uploadedById: 'user-1', createdAt: NOW, expiresAt: NOW, ...over,
 });
 
 function setup(over: {

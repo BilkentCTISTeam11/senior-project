@@ -75,6 +75,9 @@ describe('OC-09 A3 admin pre-check history', () => {
       next();
     });
     await app.init();
+    // Its own port: supertest otherwise listens on an ephemeral one per request, which under load can share its
+    // number with another test process on 127.0.0.1.
+    await app.listen(0, '127.0.0.1');
   });
   afterAll(async () => { await app.close(); });
   beforeEach(() => { rows = []; findMany.mockClear(); });

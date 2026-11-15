@@ -75,7 +75,8 @@ import { PHOTO_MODEL_VIEWS, photoModelGlbKey, photoModelRenderKey } from '../src
 import { PrismaService } from '../src/prisma/prisma.service';
 import type { EvidenceStorage } from '../src/storage/evidence-storage.service';
 import type { StorageService } from '../src/storage/storage.service';
-import { DEFAULT_CONSENT_POLICY, type ConsentTexts } from '../src/users/consent';
+import { DEFAULT_CONSENT_POLICY, type ConsentTexts, legalConsentTexts } from '../src/users/consent';
+import { objectCaptureTextSha } from './helpers/object-capture-texts';
 
 const SHARED = ['keyif', 'keyif_mobile', 'keyif_mobile_e2e', 'keyif_editor', 'keyif_catalog', 'keyif_catalog_e2e', 'postgres'];
 const tag = randomUUID().slice(0, 8);
@@ -106,7 +107,10 @@ const config = {
   // The gate asks for the provider's key (part 7 review, minor 6); the client here is a script and never uses it.
   ai: { key: 'db-check-unused' },
 } as unknown as AppConfigService;
-const texts: ConsentTexts = { sha256: () => 'a'.repeat(64), approved: () => true } as unknown as ConsentTexts;
+// OC-08d consent review: the shipped texts' own sha256, treated as released; a consent row counts only when it matches one, so
+// the rows inserted below carry `objectCaptureTextSha(2, 'tr')`.
+const texts: ConsentTexts = { sha256: legalConsentTexts.sha256, approved: () => true };
+const GRANT_SHA = objectCaptureTextSha(2, 'tr');
 
 type Row = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 const q = async (text: string, values: unknown[] = []): Promise<Row[]> => (await observer.query(text, values)).rows;
@@ -123,7 +127,7 @@ async function vendor(): Promise<{ vendorId: string; userId: string }> {
   ids.vendors.push(vendorId);
   allowed.push(vendorId);
   await q(`INSERT INTO users(id, email, password_hash, role, name, updated_at) VALUES ($1, $2, 'x', 'VENDOR_USER', 'OC-10a 7', now())`, [userId, `oc10a7-${userId}@test.local`]);
-  await q(`INSERT INTO user_consents(id, user_id, type, text_version, text_sha256, locale, client) VALUES ($1, $2, 'OBJECT_CAPTURE', 2, $3, 'tr', 'check')`, [randomUUID(), userId, 'a'.repeat(64)]);
+  await q(`INSERT INTO user_consents(id, user_id, type, text_version, text_sha256, locale, client) VALUES ($1, $2, 'OBJECT_CAPTURE', 2, $3, 'tr', 'check')`, [randomUUID(), userId, GRANT_SHA]);
   await q(`INSERT INTO vendor_profiles(id, user_id, company_name, slug, tax_id, plan_id, status, updated_at) VALUES ($1, $2, 'OC-10a 7', $3, '1', $4, 'APPROVED', now())`,
     [vendorId, userId, `oc10a7-${vendorId}`, ids.plan]);
   return { vendorId, userId };
@@ -243,7 +247,7 @@ beforeAll(async () => {
   audit = new AuditService(prisma);
   // The evidence bucket in memory: frame n of every set of this check is photo n (frame 3 the extra photo). The readers around it are the real ones.
   const bucket = { enabled: true, configured: true, getEvidence: async (_id: string, frame: number) => [...photos, extra][frame]! } as unknown as EvidenceStorage;
-  evidence = new CaptureEvidenceService(prisma, bucket, null as unknown as AuditService, DEFAULT_CONSENT_POLICY);
+  evidence = new CaptureEvidenceService(prisma, bucket, null as unknown as AuditService, DEFAULT_CONSENT_POLICY, texts, config);
   sets = new ProductPhotoSetService(prisma, bucket, evidence, config, DEFAULT_CONSENT_POLICY, texts, NO_PHOTO_SET_RUNS);
 });
 
@@ -914,7 +918,7 @@ describe('OC-10a part 9: rounds after the first on real rows', () => {
     const designer = randomUUID();
     ids.users.push(designer);
     await q(`INSERT INTO users(id, email, password_hash, role, name, updated_at) VALUES ($1, $2, 'x', 'VENDOR_USER', 'OC-10a 9', now())`, [designer, `oc10a9-${designer}@test.local`]);
-    await q(`INSERT INTO user_consents(id, user_id, type, text_version, text_sha256, locale, client) VALUES ($1, $2, 'OBJECT_CAPTURE', 2, $3, 'tr', 'check')`, [randomUUID(), designer, 'a'.repeat(64)]);
+    await q(`INSERT INTO user_consents(id, user_id, type, text_version, text_sha256, locale, client) VALUES ($1, $2, 'OBJECT_CAPTURE', 2, $3, 'tr', 'check')`, [randomUUID(), designer, GRANT_SHA]);
     const t = setup({ script: [EXAMPLE_DRAFT, revise(), revise()] });
     const runId = await t.start(f);
     await toReady(t, runId);
@@ -939,7 +943,7 @@ describe('OC-10a part 9: rounds after the first on real rows', () => {
     // Round 3 by the designer, who withdraws after queueing it: the round ends as CONSENT_WITHDRAWN, nothing is sent,
     // and (no paid call was started: minor 5) it is given back.
     // The designer grants the consent again (a new row, as a grant writes one), queues a round, and withdraws once more.
-    await q(`INSERT INTO user_consents(id, user_id, type, text_version, text_sha256, locale, client) VALUES ($1, $2, 'OBJECT_CAPTURE', 2, $3, 'tr', 'check')`, [randomUUID(), designer, 'a'.repeat(64)]);
+    await q(`INSERT INTO user_consents(id, user_id, type, text_version, text_sha256, locale, client) VALUES ($1, $2, 'OBJECT_CAPTURE', 2, $3, 'tr', 'check')`, [randomUUID(), designer, GRANT_SHA]);
     await correct(designer, 'Kapaklar yine kırmızı');
     const queued = await run(runId);
     await q(`UPDATE user_consents SET withdrawn_at = now() WHERE user_id = $1 AND type = 'OBJECT_CAPTURE'`, [designer]);
@@ -1412,7 +1416,7 @@ async function person(): Promise<string> {
   const userId = randomUUID();
   ids.users.push(userId);
   await q(`INSERT INTO users(id, email, password_hash, role, name, updated_at) VALUES ($1, $2, 'x', 'VENDOR_USER', 'OC-10a review', now())`, [userId, `oc10a-review-${userId}@test.local`]);
-  await q(`INSERT INTO user_consents(id, user_id, type, text_version, text_sha256, locale, client) VALUES ($1, $2, 'OBJECT_CAPTURE', 2, $3, 'tr', 'check')`, [randomUUID(), userId, 'a'.repeat(64)]);
+  await q(`INSERT INTO user_consents(id, user_id, type, text_version, text_sha256, locale, client) VALUES ($1, $2, 'OBJECT_CAPTURE', 2, $3, 'tr', 'check')`, [randomUUID(), userId, GRANT_SHA]);
   return userId;
 }
 /** A raw key of the product in the upload's scheme (the table's CHECK). */

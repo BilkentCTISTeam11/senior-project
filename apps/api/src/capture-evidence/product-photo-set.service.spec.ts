@@ -19,7 +19,13 @@ type Ev = {
   frame_count: number; frames: { sha256: string; width: number; height: number; bytes: number }[]; slots: string[]; consent_version: number;
   created_at: number; expires_at: number; purge_lease_until: number | null; purged_at: number | null;
 };
-type ConsentRow = { userId: string; textVersion: number; withdrawnAt: Date | null };
+/**
+ * A fixture row names its text as a grant would: by default locale `tr` and the sha256 `textsWithV2` gives every text (the
+ * evidence service here reads the same texts as the photo-set service, as in the app). OC-08d consent review: only a row whose
+ * version, locale and sha match a grantable text counts.
+ */
+type ConsentRow = { userId: string; textVersion: number; withdrawnAt: Date | null; locale?: string; textSha256?: string };
+const FIXTURE_SHA = 'a'.repeat(64);
 const DAY = 86_400_000;
 
 function fakeDb() {
@@ -128,7 +134,8 @@ function fakeDb() {
   const userConsent = {
     findMany: vi.fn(async (q: { where: { userId: string; textSha256?: { not: null } } }) => {
       expect(q.where.textSha256).toEqual({ not: null });
-      return structuredClone(consents.filter(c => c.userId === q.where.userId && c.withdrawnAt === null));
+      return structuredClone(consents.filter(c => c.userId === q.where.userId && c.withdrawnAt === null))
+        .map(c => ({ ...c, locale: c.locale ?? 'tr', textSha256: c.textSha256 ?? FIXTURE_SHA }));
     }),
     create: vi.fn(async () => { throw new Error('the photo set wrote a consent row'); }),
   };
@@ -152,7 +159,7 @@ function fakeDb() {
 /** Texts as they will be once part 2c has written version 2: it exists; `released` says whether the lawyer has released it. */
 /** The policy once part 2c has raised `latest` to 2 (a grant is only ever made at `latest`). */
 const POLICY_V2: ConsentPolicy = { ...DEFAULT_CONSENT_POLICY, latest: { ...DEFAULT_CONSENT_POLICY.latest, OBJECT_CAPTURE: 2 } };
-const textsWithV2 = (released: boolean): ConsentTexts => ({ sha256: (_type, version) => (version <= 2 ? 'a'.repeat(64) : undefined), approved: (_type, version) => version < 2 || released });
+const textsWithV2 = (released: boolean): ConsentTexts => ({ sha256: (_type, version) => (version <= 2 ? FIXTURE_SHA : undefined), approved: (_type, version) => version < 2 || released });
 
 let photos: Buffer[];
 beforeAll(async () => {
@@ -170,9 +177,10 @@ function setup(options: { enabled?: boolean; production?: boolean; texts?: Conse
     enabled: options.storage ?? true,
     putEvidence: vi.fn(async (id: string, frame: number, body: Buffer) => { if (frame === failPut.at) throw new Error('put refused'); objects.set(`${id}/${frame}`, body); }),
   };
-  const evidence = new CaptureEvidenceService(db.prisma as unknown as PrismaService, storage as unknown as EvidenceStorage, {} as AuditService, DEFAULT_CONSENT_POLICY);
   // Both vendors of this spec are on the list (`PHOTO_MODEL_VENDOR_IDS`): what is tested here lies behind that lock.
   const config = { photoModel: { enabled: options.enabled ?? true, allowedVendorIds: ['vendor-a', 'vendor-b'] }, isProduction: options.production ?? false } as unknown as AppConfigService;
+  const evidence = new CaptureEvidenceService(db.prisma as unknown as PrismaService, storage as unknown as EvidenceStorage, {} as AuditService, DEFAULT_CONSENT_POLICY,
+    options.texts ?? textsWithV2(true), config);
   const service = new ProductPhotoSetService(db.prisma as unknown as PrismaService, storage as unknown as EvidenceStorage, evidence, config, options.policy ?? POLICY_V2,
     options.texts ?? textsWithV2(true), { ...NO_PHOTO_SET_RUNS, ...options.runs });
   const base = { vendorId: 'vendor-a', productId: db.products[0]!.id, userId: 'user-a' };
@@ -233,9 +241,34 @@ describe('OC-10a product photo set: create', () => {
     expect(f.storage.putEvidence).not.toHaveBeenCalled();
     // The same person may still upload scan frames with version 1 (the scan route's requirement is unchanged).
     f.db.setConsents([{ userId: 'user-a', textVersion: 1, withdrawnAt: null }]);
-    const evidence = new CaptureEvidenceService(f.db.prisma as unknown as PrismaService, f.storage as unknown as EvidenceStorage, {} as AuditService, DEFAULT_CONSENT_POLICY);
+    const evidence = new CaptureEvidenceService(f.db.prisma as unknown as PrismaService, f.storage as unknown as EvidenceStorage, {} as AuditService, DEFAULT_CONSENT_POLICY,
+      textsWithV2(true), { isProduction: false } as AppConfigService);
     await expect(evidence.assertObjectCaptureConsent('user-a')).resolves.toBe(1);
     await expect(evidence.assertObjectCaptureConsent('user-a', 'SCAN_FRAMES')).resolves.toBe(1);
+  });
+
+  it('OC-08d consent review: a version-2 grant of another wording (a draft-era sha) or of a locale not released is OUTDATED; nothing is stored', async () => {
+    const f = setup();
+    f.db.setConsents([{ userId: 'user-a', textVersion: 2, withdrawnAt: null, textSha256: 'd'.repeat(64) }]);
+    expect(await rejection(f.create())).toMatchObject({ status: 400, response: { code: 'OBJECT_CAPTURE_CONSENT_OUTDATED', details: { requiredVersion: 2 } } });
+    // Only the tr text released, in production: an en grant does not count.
+    const onlyTr: ConsentTexts = { sha256: () => FIXTURE_SHA, approved: (_type, _version, locale) => locale === 'tr' };
+    const p = setup({ texts: onlyTr, production: true });
+    p.db.setConsents([{ userId: 'user-a', textVersion: 2, withdrawnAt: null, locale: 'en' }]);
+    expect((await rejection(p.create())).response.code).toBe('OBJECT_CAPTURE_CONSENT_OUTDATED');
+    expect([...f.db.evidence, ...p.db.evidence]).toEqual([]);
+    expect(f.storage.putEvidence).not.toHaveBeenCalled();
+    // The released tr grant goes on.
+    p.db.setConsents([{ userId: 'user-a', textVersion: 2, withdrawnAt: null, locale: 'tr' }]);
+    await expect(p.create()).resolves.toMatchObject({ photos: expect.any(Array) });
+  });
+
+  it('OC-08d consent review: the locked re-check inside the transaction applies the same match', async () => {
+    const f = setup();
+    const original = f.db.prisma.$transaction.getMockImplementation()!;
+    f.db.prisma.$transaction.mockImplementationOnce(async (fn) => { f.db.setConsents([{ userId: 'user-a', textVersion: 2, withdrawnAt: null, textSha256: 'd'.repeat(64) }]); return original(fn); });
+    expect((await rejection(f.create())).response.code).toBe('OBJECT_CAPTURE_CONSENT_OUTDATED');
+    expect(f.db.evidence).toEqual([]);
   });
 
   it('a consent withdrawn between the unlocked check and the lock refuses the create inside the transaction', async () => {

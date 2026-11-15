@@ -21,7 +21,8 @@ import type { AppConfigService } from '../src/config/app-config.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import type { EvidenceStorage } from '../src/storage/evidence-storage.service';
 import type { StorageService } from '../src/storage/storage.service';
-import { DEFAULT_CONSENT_POLICY } from '../src/users/consent';
+import { DEFAULT_CONSENT_POLICY, legalConsentTexts } from '../src/users/consent';
+import { objectCaptureTextSha } from './helpers/object-capture-texts';
 
 const SHARED = ['keyif', 'keyif_mobile', 'keyif_mobile_e2e', 'keyif_editor', 'keyif_catalog', 'keyif_catalog_e2e', 'postgres'];
 const run = randomUUID().slice(0, 8);
@@ -102,16 +103,18 @@ beforeAll(async () => {
     [ids.vendor, ids.user, `oc05-${run}`, ids.plan]);
   await observer.query(`INSERT INTO vendor_members(id, vendor_id, user_id, role) VALUES ($1, $2, $3, 'OWNER')`, [randomUUID(), ids.vendor, ids.user]);
   // OC-08 part 4: the upload needs the uploader's current OBJECT_CAPTURE grant (written by the consent route, not by the upload).
-  // With the text's hash, as the grant writes it: a row without one predates 08a and does not count.
-  await observer.query(`INSERT INTO user_consents(id, user_id, type, text_version, text_sha256, locale) VALUES ($1, $2, 'OBJECT_CAPTURE', 1, $3, 'tr')`, [randomUUID(), ids.user, 'a'.repeat(64)]);
+  // With the text's hash, as the grant writes it: a row without one predates 08a and does not count. OC-08d consent review: the
+  // hash of the shipped text of that version and locale, since only a row matching a grantable text counts.
+  await observer.query(`INSERT INTO user_consents(id, user_id, type, text_version, text_sha256, locale) VALUES ($1, $2, 'OBJECT_CAPTURE', 1, $3, 'tr')`, [randomUUID(), ids.user, objectCaptureTextSha(1, 'tr')]);
 
   const config = { get: () => url.href, isProduction: false, isTest: true } as unknown as AppConfigService;
   for (let i = 0; i < 3; i++) { const p = new PrismaService(config); await p.$connect(); pools.push(p); }
-  service = new CaptureEvidenceService(pools[0]!, fakeStorage('a'), new AuditService(pools[0]!), DEFAULT_CONSENT_POLICY);
-  otherService = new CaptureEvidenceService(pools[1]!, fakeStorage('b'), new AuditService(pools[1]!), DEFAULT_CONSENT_POLICY);
+  service = new CaptureEvidenceService(pools[0]!, fakeStorage('a'), new AuditService(pools[0]!), DEFAULT_CONSENT_POLICY, legalConsentTexts, config);
+  otherService = new CaptureEvidenceService(pools[1]!, fakeStorage('b'), new AuditService(pools[1]!), DEFAULT_CONSENT_POLICY, legalConsentTexts, config);
   sweep = new CaptureEvidenceSweep(pools[0]!, fakeStorage('sweep-a'), config);
   otherSweep = new CaptureEvidenceSweep(pools[1]!, fakeStorage('sweep-b'), config);
-  approvals = new AdminAssetsController(pools[2]!, new AuditService(pools[2]!), { presignReviewGet: async () => 'unused' } as unknown as StorageService, new CaptureEvidenceService(pools[2]!, fakeStorage('c'), new AuditService(pools[2]!), DEFAULT_CONSENT_POLICY));
+  approvals = new AdminAssetsController(pools[2]!, new AuditService(pools[2]!), { presignReviewGet: async () => 'unused' } as unknown as StorageService,
+    new CaptureEvidenceService(pools[2]!, fakeStorage('c'), new AuditService(pools[2]!), DEFAULT_CONSENT_POLICY, legalConsentTexts, config));
   jpeg = await sharp({ create: { width: 640, height: 480, channels: 3, background: '#998877' } }).jpeg().toBuffer();
 });
 

@@ -29,7 +29,7 @@ afterEach(() => { vi.useRealTimers(); });
 function build(over: { ceilings?: (vendorId: string) => { app: boolean; capture: boolean; vendor: boolean } } = {}) {
   const store = new FakeJudgeStore();
   const set = evidenceSet();
-  const evidence = { enabled: true, forAsset: vi.fn(async () => [set]), readFrames: vi.fn(async () => set.data) };
+  const evidence = { enabled: true, forAsset: vi.fn(async () => [set]), readFrames: vi.fn(async () => set.data), assertObjectCaptureConsent: vi.fn(async () => 1) };
   const reader = {
     reviewStorageConfigured: true,
     getReviewObject: vi.fn(async (key: string, sha: string) => {

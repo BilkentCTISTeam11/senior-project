@@ -73,7 +73,7 @@ describe('m6: the frames are sized to what the renders leave of 12 MiB', () => {
       store.candidateIds = [ROOT];
       const data = Array.from({ length: 12 }, (_, index) => frame(index, 666_000));
       const set = evidenceSet({ frames: data.map((buffer) => ({ width: 1280, height: 960, bytes: buffer.length, sha256: sha256(buffer) })) });
-      const evidence = { enabled: true, forAsset: vi.fn(async () => [set]), readFrames: vi.fn(async () => data) };
+      const evidence = { enabled: true, forAsset: vi.fn(async () => [set]), readFrames: vi.fn(async () => data), assertObjectCaptureConsent: vi.fn(async () => 1) };
       // Renders of 260 kB (legal: under 512 kB), whose sha the manifest does not need to match here: only sizes matter.
       const reader = { reviewStorageConfigured: true, getReviewObject: vi.fn(async () => ({ data: png(260_000), width: 256, height: 256 })) };
       const config = {

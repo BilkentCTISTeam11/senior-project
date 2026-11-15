@@ -204,6 +204,18 @@ the asset queue `asset-pipeline` and its one slot with scan conversions). Nothin
    the lawyer (`packages/legal`): the start answers 503 `PHOTO_MODEL_CONSENT_TEXT_UNRELEASED` and the runner claims
    nothing (`c logs api`: `Photo model enabled but idle: CONSENT_TEXT_UNRELEASED`). The switch is a second lock, not a
    substitute.
+
+   **Which grants count after a release (OC-08d consent review).** Every capture use counts an `OBJECT_CAPTURE` grant
+   only when its version, locale and text sha256 all equal a text that can be granted on this server now. That covers
+   scan photos, the pre-check, the leave check, the judge, photo sets, photo-model runs, accepts and admin approval. When
+   the lawyer releases a text, its TODO lines are filled, so its wording and sha256 differ from the draft. From that
+   deploy on, grants made to the draft on any non-production database (development, a test server, the owner's local
+   data) stop counting:
+   - the person gets 400 `OBJECT_CAPTURE_CONSENT_OUTDATED` and is asked to grant again;
+   - sets kept under such a grant are no longer judged (`SKIPPED/EVIDENCE_GONE`) and can no longer be built from.
+
+   On production there are no such rows: production never grants a draft. A grant in a locale whose text is not
+   released here does not count either.
 4. **After switching on**: `c logs api` shows no `Photo model enabled but idle: …` line (the reasons are `OFF`,
    `AI_NOT_CONFIGURED`, `CAPTURE_BUDGET_ZERO`, `BUILD_BUDGET_ZERO`, `NO_REVIEW_STORAGE`, `NO_EVIDENCE_STORAGE`, `CONSENT_TEXT_UNRELEASED`)
    and none of the three warnings above. Start one run from the owner's vendor: `c logs worker` shows the

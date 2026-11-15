@@ -14,7 +14,11 @@ import { AuditService } from '../audit/audit.service';
 import { ConsentType, type Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { EVIDENCE_MAX_FRAMES, EvidenceStorage } from '../storage/evidence-storage.service';
-import { CONSENT_POLICY, consentLockKey, type ConsentPolicy, isConsentRowCurrent, type ObjectCapturePurpose, objectCaptureRequiredVersion } from '../users/consent';
+import { AppConfigService } from '../config/app-config.service';
+import {
+  CONSENT_POLICY, CONSENT_TEXTS, OBJECT_CAPTURE_CONSENT, consentLockKey, consentRowsMatching, grantableConsentTexts, type ConsentPolicy, type ConsentTexts,
+  isConsentRowCurrent, type ObjectCapturePurpose, objectCaptureRequiredVersion,
+} from '../users/consent';
 import { isPhotoModelAssetTier } from './evidence-purpose';
 import { LIVE_EVIDENCE } from './evidence-sql';
 import { type ProcessedFrame, processFrame } from './evidence-frames';
@@ -46,6 +50,8 @@ export interface EvidenceSet {
   frameCount: number;
   frames: FrameRecord[];
   consentVersion: number;
+  /** OC-08d consent review: who uploaded the set (whose consent covers it); null once that account is gone. */
+  uploadedById: string | null;
   createdAt: Date;
   expiresAt: Date;
 }
@@ -80,6 +86,9 @@ export class CaptureEvidenceService {
     private readonly storage: EvidenceStorage,
     private readonly audit: AuditService,
     @Inject(CONSENT_POLICY) private readonly policy: ConsentPolicy,
+    // OC-08d consent review: which texts can be granted here now (in production only released ones).
+    @Inject(CONSENT_TEXTS) private readonly texts: ConsentTexts,
+    private readonly config: AppConfigService,
   ) {}
 
   get enabled(): boolean {
@@ -98,17 +107,29 @@ export class CaptureEvidenceService {
     return this.objectCaptureConsentVersion(this.prisma, userId, purpose);
   }
 
-  /** The same check on the caller's client (a transaction that holds the person's consent lock). Returns the version a set records: the newest active row's. */
+  /**
+   * The same check on the caller's client (a transaction that holds the person's consent lock). Returns the version a set
+   * records: the newest matching row's.
+   *
+   * OC-08d consent review: a row counts only when it is a grant of a text that can be granted here now, with version, locale
+   * AND sha256 all equal to that text's (`grantableConsentTexts` from the purpose's version to `latest`, `consentRowsMatching`).
+   * A row of a draft whose wording changed at its release (same version, another sha), or of a locale whose text is not
+   * grantable here, is OUTDATED: the person is asked to grant again. Every OBJECT_CAPTURE use goes through here.
+   */
   async objectCaptureConsentVersion(db: Pick<Prisma.TransactionClient, 'userConsent'>, userId: string, purpose: ObjectCapturePurpose = 'SCAN_FRAMES'): Promise<number> {
     const required = objectCaptureRequiredVersion(this.policy, purpose);
     const details = { requiredVersion: required, latestVersion: this.policy.latest.OBJECT_CAPTURE };
     // A row without the text's hash was written by the upload itself before 08a, from a bare number the client sent: it
     // never went through a grant, so it does not count.
-    const rows = await db.userConsent.findMany({ where: { userId, type: ConsentType.OBJECT_CAPTURE, withdrawnAt: null, textSha256: { not: null } }, select: { textVersion: true, withdrawnAt: true } });
+    const rows = await db.userConsent.findMany({
+      where: { userId, type: ConsentType.OBJECT_CAPTURE, withdrawnAt: null, textSha256: { not: null } },
+      select: { textVersion: true, withdrawnAt: true, locale: true, textSha256: true },
+    });
     if (rows.length === 0) {
       throw new BadRequestException({ code: 'OBJECT_CAPTURE_CONSENT_REQUIRED', message: purpose === 'SCAN_FRAMES' ? 'Consent to keep the scan photos is required.' : 'Consent to keep the product photos is required.', details });
     }
-    const current = rows.filter((row) => isConsentRowCurrent('OBJECT_CAPTURE', row, required));
+    const grantable = grantableConsentTexts(this.texts, OBJECT_CAPTURE_CONSENT, required, this.policy.latest.OBJECT_CAPTURE, this.config.isProduction);
+    const current = consentRowsMatching(rows.filter((row) => isConsentRowCurrent('OBJECT_CAPTURE', row, required)), grantable);
     if (current.length === 0) {
       throw new BadRequestException({ code: 'OBJECT_CAPTURE_CONSENT_OUTDATED', message: 'The consent given is for an older text; it has to be given again.', details });
     }
@@ -306,7 +327,7 @@ export class CaptureEvidenceService {
    */
   async forAsset(assetId: string): Promise<EvidenceSet[]> {
     const rows = await this.prisma.$queryRaw<LiveRow[]>`
-      SELECT e.id, e.product_id, e.asset_id, e.frame_count, e.frames, e.consent_version, e.created_at, e.expires_at
+      SELECT e.id, e.product_id, e.asset_id, e.frame_count, e.frames, e.consent_version, e.created_at, e.expires_at, e.uploaded_by_id
       FROM capture_evidence e LEFT JOIN products p ON p.id = e.product_id
       WHERE e.asset_id = COALESCE((SELECT repair_source_asset_id FROM assets_3d WHERE id = ${assetId}), ${assetId})
         AND ${LIVE_EVIDENCE}
@@ -372,7 +393,7 @@ export class CaptureEvidenceService {
 
   private async liveSet(id: string): Promise<EvidenceSet | null> {
     const [row] = await this.prisma.$queryRaw<LiveRow[]>`
-      SELECT e.id, e.product_id, e.asset_id, e.frame_count, e.frames, e.consent_version, e.created_at, e.expires_at
+      SELECT e.id, e.product_id, e.asset_id, e.frame_count, e.frames, e.consent_version, e.created_at, e.expires_at, e.uploaded_by_id
       FROM capture_evidence e LEFT JOIN products p ON p.id = e.product_id
       WHERE e.id = ${id} AND ${LIVE_EVIDENCE}`;
     return row ? toSet(row) : null;
@@ -388,6 +409,7 @@ interface LiveRow {
   consent_version: number;
   created_at: Date;
   expires_at: Date;
+  uploaded_by_id?: string | null;
 }
 
 function toSet(row: LiveRow): EvidenceSet {
@@ -399,6 +421,7 @@ function toSet(row: LiveRow): EvidenceSet {
     frameCount: row.frame_count,
     frames: frames.map(({ width, height, bytes, sha256 }) => ({ width, height, bytes, sha256 })),
     consentVersion: row.consent_version,
+    uploadedById: row.uploaded_by_id ?? null,
     createdAt: row.created_at,
     expiresAt: row.expires_at,
   };
