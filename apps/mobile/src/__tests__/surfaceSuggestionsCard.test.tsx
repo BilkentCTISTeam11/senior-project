@@ -44,6 +44,7 @@ const PRODUCTS: Record<string, ReturnType<typeof product>[]> = {
   ocak: [product('p-hob-1', 'hob-one', 'Hob One')],
   mikrodalga: [product('p-mw-1', 'mw-one', 'Microwave One')],
   dekorasyon: [],
+  kirlent: [],
 };
 const queryString = (opts: unknown) => (opts as { params: { query: { category: string; has3d?: boolean; pageSize: number } } }).params.query;
 function wrapper() {
@@ -74,6 +75,7 @@ afterEach(async () => {
   jest.restoreAllMocks();
   Object.defineProperty(Platform, 'OS', { configurable: true, value: originalOS });
   delete mockParams.cls;
+  PRODUCTS.kirlent = [];
 });
 
 describe('SurfaceSuggestions card', () => {
@@ -342,6 +344,23 @@ describe('where the items stood (rev 3)', () => {
     expect(screen.getByTestId('capture-surface-where-cushion-3').props.children).toBe('3. odada, eşyalardan uzakta'); // a table is not a cushion carrier
     await fireEvent.press(screen.getByTestId('capture-surface-find-cushion'));
     expect(router.push).toHaveBeenCalledWith({ pathname: '/rooms/capture-similar', params: { cls: 'cushion' } });
+  });
+  it('M9-1f B1: a cushion row is shown by its match slug (kirlent) with "Benzerini bul", and the card records the classes it shows', async () => {
+    PRODUCTS.kirlent = [product('p-k-1', 'kirlent-one', 'Kirlent One')];
+    const screen = await render(<SurfaceSuggestions ownerKey="owner" rawScanId="scan-1" disabled={false} />, { wrapper: wrapper() });
+    await waitFor(() => expect(screen.getByTestId('capture-surface-row-cushion')).toBeTruthy());
+    expect(screen.getByTestId('capture-surface-find-cushion')).toBeTruthy();
+    // decoration has no product and stays hidden; the shown list is what the detection summary may describe.
+    await waitFor(() => expect(useCaptureStore.getState().surfaceShown).toEqual(['table_lamp', 'cushion', 'hob', 'microwave']));
+    // Dismissing a shown row leaves the shown list as the card renders it (the summary also drops dismissed rows).
+    await act(async () => { dismissSurfaceRow('hob'); });
+    await waitFor(() => expect(useCaptureStore.getState().surfaceShown).toEqual(['table_lamp', 'cushion', 'microwave']));
+  });
+  it('M9-1f B1: a row hidden for a missing catalogue (0 products) is not in the shown list', async () => {
+    const screen = await render(<SurfaceSuggestions ownerKey="owner" rawScanId="scan-1" disabled={false} />, { wrapper: wrapper() });
+    await waitFor(() => expect(screen.getByTestId('capture-surface-row-hob')).toBeTruthy());
+    expect(useCaptureStore.getState().surfaceShown).not.toContain('cushion');
+    expect(useCaptureStore.getState().surfaceShown).not.toContain('decoration');
   });
   it('the similar list asks for kirlent for any cushion carrier (bed only, sofa only, mixed), never yastik, and kutu-sepet for a box', async () => {
     PRODUCTS.kirlent = [product('p-k-1', 'kirlent-one', 'Kirlent One')];

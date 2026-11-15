@@ -1,7 +1,7 @@
 import { MATCHER_VERSION, roomMatchJobId } from '@keyif/jobs';
 import { describe, expect, it, vi } from 'vitest';
 import type { StuckRun } from './db.js';
-import { RERUN_MAX_WAITING, RERUN_PER_TICK, RERUN_PRIORITY, rerunAfterVersionBump, SWEEP_MAX_REOPENS, sweepStuckRuns } from './sweep.js';
+import { backfillRoomsWithoutRun, RERUN_MAX_WAITING, RERUN_PER_TICK, RERUN_PRIORITY, rerunAfterVersionBump, SWEEP_MAX_REOPENS, sweepStuckRuns } from './sweep.js';
 
 const run = (over: Partial<StuckRun> = {}): StuckRun => ({
   id: 'run-1', room_id: 'room-1', user_id: 'u', pass: 'SIZE', status: 'RUNNING', doc_hash: 'd'.repeat(32), crop_hash: 'none', matcher_version: MATCHER_VERSION, attempts: 0, created_at: new Date(0), updated_at: new Date(0), ...over,
@@ -102,6 +102,7 @@ describe('rerunAfterVersionBump (M9-4 P1b)', () => {
     let inserted = 0;
     const db = {
       query: vi.fn(async (sql: string, values: unknown[] = []) => {
+        if (sql.includes('matcher_room_allowed($1)')) return { rows: [{ ok: true }], rowCount: 1 };
         if (sql.includes('FROM room_match_runs r')) return { rows: [{ room_id: 'room-1', pass: 'SIZE' }, { room_id: 'room-2', pass: 'SIZE' }], rowCount: 2 };
         if (sql.includes('FROM rooms WHERE')) return { rows: [room(String(values[0]))], rowCount: 1 };
         if (sql.includes('INSERT INTO room_match_runs')) { inserted++; return { rows: [], rowCount: 1 }; }
@@ -114,5 +115,44 @@ describe('rerunAfterVersionBump (M9-4 P1b)', () => {
     expect(await rerunAfterVersionBump(db as never, q as never)).toBe(1); // the first add fails, the second pair still goes
     expect(q.add).toHaveBeenCalledTimes(2);
     expect(q.add).toHaveBeenLastCalledWith('match-room', expect.objectContaining({ pass: 'SIZE' }), expect.objectContaining({ priority: RERUN_PRIORITY }));
+  });
+});
+
+describe('backfillRoomsWithoutRun (audit 2026-11-15 S5)', () => {
+  const room = (id: string) => ({ user_id: 'u', source: 'CAPTURE', deleted_at: null, doc_hash: 'd'.repeat(32), document: {}, id });
+  function backfillDb(ids: string[]) {
+    let inserted = 0;
+    return {
+      query: vi.fn(async (sql: string, values: unknown[] = []) => {
+        if (sql.includes('matcher_room_allowed($1)')) return { rows: [{ ok: true }], rowCount: 1 }; // the gate of openRunForCurrentRoom
+        if (sql.includes('FROM rooms rm')) return { rows: ids.map((room_id) => ({ room_id })), rowCount: ids.length };
+        if (sql.includes('FROM rooms WHERE')) return { rows: [room(String(values[0]))], rowCount: 1 };
+        if (sql.includes('INSERT INTO room_match_runs')) { inserted++; return { rows: [], rowCount: 1 }; }
+        if (sql.includes('FROM room_match_runs') && sql.includes('WHERE room_id')) return { rows: [run({ id: `run-${inserted}`, room_id: String(values[0]), status: 'QUEUED' as never, doc_hash: 'd'.repeat(32) })], rowCount: 1 };
+        return { rows: [], rowCount: 0 };
+      }),
+    };
+  }
+  it('asks for live CAPTURE rooms of allowed accounts with no SIZE run of this version for their current document, bounded, and queues each at the re-run priority', async () => {
+    const db = backfillDb(['room-1', 'room-2']);
+    const q = queue().q;
+    expect(await backfillRoomsWithoutRun(db as never, q as never)).toBe(2);
+    const [sql, values] = db.query.mock.calls.find(([s]) => String(s).includes('FROM rooms rm'))! as [string, unknown[]];
+    expect(sql).toContain("rm.deleted_at IS NULL AND rm.source = 'CAPTURE'");
+    expect(sql).toContain('md5(rm.document::text)');
+    expect(sql).toContain('matcher_room_allowed(rm.user_id)');
+    expect(values).toEqual([MATCHER_VERSION, RERUN_PER_TICK]);
+    expect(q.add).toHaveBeenCalledTimes(2);
+    expect(q.add).toHaveBeenLastCalledWith('match-room', expect.objectContaining({ pass: 'SIZE' }), expect.objectContaining({ priority: RERUN_PRIORITY }));
+  });
+  it('queues nothing under a backlog and does not even query; one failing room does not stop the rest', async () => {
+    const full = queue().q;
+    full.getJobCounts.mockResolvedValue({ wait: RERUN_MAX_WAITING + 1, prioritized: 0 });
+    const idle = backfillDb(['room-1']);
+    expect(await backfillRoomsWithoutRun(idle as never, full as never)).toBe(0);
+    expect(idle.query).not.toHaveBeenCalled();
+    const q = queue().q;
+    q.add.mockRejectedValueOnce(new Error('redis blip'));
+    expect(await backfillRoomsWithoutRun(backfillDb(['room-1', 'room-2']) as never, q as never, { limit: 5 })).toBe(1);
   });
 });

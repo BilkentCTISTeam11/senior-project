@@ -29,6 +29,8 @@ interface Props {
   id?: string;
   /** Task 59: focus moves to the title heading instead of the dialog box when the panel opens. */
   focusTitle?: boolean;
+  /** Share of the editor the phone's half stop covers (default one half; the scan review sheet leaves more of the room visible). */
+  halfRatio?: number;
 }
 
 /** A move shorter than this on the handle is a tap, not a drag. */
@@ -57,7 +59,7 @@ const layoutHeightOf = (root: HTMLElement | null) =>
  * non-modal bottom sheet with three heights (small / half / full, `sheetSnap` in the store): the handle
  * and title row drag it, the handle is also a keyboard slider, and the canvas around it stays live.
  */
-export function Sheet({ title, onClose, children, tabs, scrollRef, id, focusTitle = false }: Props) {
+export function Sheet({ title, onClose, children, tabs, scrollRef, id, focusTitle = false, halfRatio }: Props) {
   const { t } = useTranslation();
   const phone = !useMediaQuery('(min-width: 768px)');
   const snap = useEditorStore((s) => s.sheetSnap);
@@ -154,7 +156,7 @@ export function Sheet({ title, onClose, children, tabs, scrollRef, id, focusTitl
   }, [phone, measureNatural]);
 
   // Heights in px. A panel shorter than half has one open stop at its natural height (S5).
-  const nominal = snapHeights(vh);
+  const nominal = snapHeights(vh, halfRatio);
   const cap = natural > 0 ? natural : Infinity;
   const single = cap <= nominal.half;
   const fullPx = Math.max(smallPx, Math.min(nominal.full, cap));

@@ -643,6 +643,17 @@ export class CaptureRoomDto {
   @Allow()
   structures?: unknown;
   @ApiPropertyOptional({
+    type: 'object',
+    additionalProperties: true,
+    description:
+      'M9-4 P3: capture-time lane summary `{version: 1, lane: [{cls, key, count, approx, items: [{id, size: [w, d], carrierIndex?, local?: [x, z]}]}]}` ' +
+      '(`carrierIndex` indexes `capturedObjects`; `local` is the offset in the carrier\'s frame). Optional and best effort: it is stored only for a ' +
+      'ROOM_DETECTOR account with an active DETECTOR consent while the matcher is on, and a malformed, oversized or ungated summary is dropped ' +
+      'without failing the scan (never a 400). It is never returned by any room response.',
+  })
+  @Allow()
+  detectionSummary?: unknown;
+  @ApiPropertyOptional({
     type: [StructureOpeningInputDto],
     description:
       'P3-2g: doors/windows/passages in the interior walls of `structures`. `structureId` names a capture-local ' +

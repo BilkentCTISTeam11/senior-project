@@ -9,7 +9,8 @@ describe('LV-8f-3: design-walls-v1 declaration (spec section 6)', () => {
   it('is declared by default now: the build renders every kind of the family, so a wall zone design opens editable', () => {
     expect(declaredSceneCapabilities(true)).toEqual([...BASE, 'design-walls-v1']);
     // vitest runs without VITE_DECLARE_DESIGN_WALLS: unset = declared (the ship default).
-    expect(SUPPORTED_SCENE_CAPABILITIES).toEqual(declaredSceneCapabilities(true));
+    // M9-4 P1c: the matcher's origin key follows the LV list.
+    expect(SUPPORTED_SCENE_CAPABILITIES).toEqual([...declaredSceneCapabilities(true), 'match-origin-v1']);
     expect(missingSceneCapabilities(withWall())).toEqual([]);
   });
 

@@ -36,6 +36,27 @@ export async function getRoom(db: MatchDb, roomId: string): Promise<RoomRow | un
   )).rows[0];
 }
 
+/**
+ * M9-4 P3: the capture's detection summary (`rooms.detection_summary`), the raw jsonb or null. A separate query on purpose, not a column of `getRoom`:
+ * `getRoom` serves every run, and a missing column grant (infra/matcher-db-role.sql not re-applied yet) must cost the lane proposals only. The caller
+ * degrades on SQLSTATE 42501/42703/42P01 and lets any other error retry the job.
+ */
+export async function getDetectionSummary(db: MatchDb, roomId: string): Promise<unknown> {
+  const row = (await db.query<{ detection_summary: unknown }>(`SELECT detection_summary FROM rooms WHERE id = $1`, [roomId])).rows[0];
+  return row?.detection_summary ?? null;
+}
+
+/**
+ * M9-4 P1d-2: the owner's APPROVED threshold tables (`room_match_threshold_configs`), newest decision first, by column (the role's grant names exactly these).
+ * A separate query on purpose: a missing grant or table (the deploy-order slip) must cost the AUTO tier only, never a run (the caller degrades on 42501/42P01).
+ */
+export interface ApprovedConfigRow { id: string; matcher_version: string; params: unknown }
+export async function listApprovedConfigs(db: MatchDb): Promise<ApprovedConfigRow[]> {
+  return (await db.query<ApprovedConfigRow>(
+    `SELECT id, matcher_version, params FROM room_match_threshold_configs WHERE status = 'APPROVED' ORDER BY decided_at DESC NULLS LAST, id DESC LIMIT 20`,
+  )).rows;
+}
+
 export interface CropRow {
   object_ref: string;
   kind: string;
@@ -128,13 +149,34 @@ export async function failRun(db: MatchDb, runId: string, code: RoomMatchErrorCo
   return (r.rowCount ?? 0) > 0;
 }
 
-/** The input moved on (another document or crop set): this run is final and a newer run owns the room. */
+/**
+ * The input moved on (another document or crop set): this run is final and a newer run owns the room. Audit 2026-11-15 S1: the matcher role cannot SELECT
+ * `finished_at` (infra/matcher-db-role.sql grants UPDATE only), so the statement must never READ it (`coalesce(finished_at, ...)` was a 42501 under the real
+ * role). A QUEUED or RUNNING run has no finish time worth keeping.
+ */
 export async function supersedeRun(db: MatchDb, runId: string): Promise<void> {
   await db.query(
-    `UPDATE room_match_runs SET status = 'SUPERSEDED', finished_at = coalesce(finished_at, now()), updated_at = now()
+    `UPDATE room_match_runs SET status = 'SUPERSEDED', finished_at = now(), updated_at = now()
      WHERE id = $1 AND status IN ('QUEUED', 'RUNNING')`, [runId],
   );
 }
+
+/**
+ * A gate function that is missing or not granted (the deploy-order slip, SQLSTATE 42883 / 42501) THROWS like any database error: the job is retried and ends
+ * RETRIES_EXHAUSTED (a code a later enqueue opens again), the sweeps log a failed tick, and the start-up probe (`gateFunctionsMissing`) says why. Answering "no"
+ * instead would supersede runs for good because of a configuration slip. Either way nothing is computed without the gate (fail closed).
+ */
+async function gate(db: MatchDb, fn: 'matcher_room_allowed' | 'matcher_photo_allowed', userId: string): Promise<boolean> {
+  const r = await db.query<{ ok: boolean | null }>(`SELECT ${fn}($1) AS ok`, [userId]);
+  return r.rows[0]?.ok === true;
+}
+/**
+ * S4: may the matcher work on this account's rooms? The account is an active customer with ROOM_DETECTOR (`matcher_room_allowed`, a SECURITY DEFINER function of the API
+ * migration 20261114170000: the matcher role reads no `users` row, so the one yes/no is all it can ask). Re-asked before every run is opened or worked on.
+ */
+export const roomAllowed = (db: MatchDb, userId: string): Promise<boolean> => gate(db, 'matcher_room_allowed', userId);
+/** S4: the same plus a live DETECTOR and OBJECT_PHOTOS consent (`matcher_photo_allowed`): the account's photos may be looked at. A withdrawal whose crop purge is still pending is a NO. */
+export const photoAllowed = (db: MatchDb, userId: string): Promise<boolean> => gate(db, 'matcher_photo_allowed', userId);
 
 /** A newer READY or PARTIAL run replaces the older ones of the room (§3.2); a run never supersedes one created after it. */
 export async function supersedeOlder(db: MatchDb, roomId: string, runId: string): Promise<number> {
@@ -179,7 +221,25 @@ export async function roomsNeedingRerun(db: MatchDb, version: string, limit: num
      WHERE r.matcher_version <> $1 -- also a NEWER version's runs count as 'other': harmless (created_at order keeps the newer proposal), only wasted work during a rollback
        AND NOT EXISTS (SELECT 1 FROM room_match_runs n WHERE n.room_id = r.room_id AND n.pass = r.pass AND n.matcher_version = $1)
        AND (r.pass = 'SIZE' OR EXISTS (SELECT 1 FROM room_object_crops c WHERE c.room_id = r.room_id AND c.kind = 'MATCH'))
+       -- S4: only accounts the matcher may work on now (a flag removed or a consent withdrawn since the old run) - in SQL, so such a pair can never starve the LIMIT
+       AND CASE WHEN r.pass = 'PHOTO' THEN matcher_photo_allowed(rm.user_id) ELSE matcher_room_allowed(rm.user_id) END
      ORDER BY r.room_id, r.pass LIMIT $2`,
+    [version, limit],
+  )).rows;
+}
+
+/**
+ * S5: live CAPTURE rooms of flagged accounts that have no SIZE run of this version for their current document (a room saved before the flag or the matcher was on,
+ * or a document the API never enqueued). Oldest-room-first and bounded by `limit`; the caller opens the run and queues it. The cheap predicates come first, then the
+ * gate function, so the md5 of a document and the function call are paid only by rooms that still qualify.
+ */
+export async function roomsWithoutRun(db: MatchDb, version: string, limit: number): Promise<Array<{ room_id: string }>> {
+  return (await db.query<{ room_id: string }>(
+    `SELECT rm.id AS room_id FROM rooms rm
+     WHERE rm.deleted_at IS NULL AND rm.source = 'CAPTURE' AND rm.user_id IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM room_match_runs n WHERE n.room_id = rm.id AND n.pass = 'SIZE' AND n.matcher_version = $1 AND n.doc_hash = md5(rm.document::text))
+       AND matcher_room_allowed(rm.user_id)
+     ORDER BY rm.id LIMIT $2`,
     [version, limit],
   )).rows;
 }
