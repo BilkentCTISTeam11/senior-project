@@ -2,6 +2,7 @@ import { requireOptionalNativeModule } from 'expo';
 import { Platform } from 'react-native';
 import { startCapture } from '../capture/capture';
 import { sampleScan, sampleScanV2 } from '../capture/sample';
+import { levelCaptureProbe } from '../test-utils/captureProbe';
 import i18n from '../i18n';
 import { useSession } from '../auth/session';
 
@@ -62,6 +63,15 @@ it('returns the unmodified v2 native contract', async () => {
     startCapture: jest.fn().mockResolvedValue(raw),
   });
   await expect(startCapture()).resolves.toEqual({ scan: raw, rawScan: null });
+});
+it('passes the LV-1c level counts through unchanged (numbers only, no sections)', async () => {
+  const raw = { ...sampleScanV2(), probe: levelCaptureProbe() };
+  (requireOptionalNativeModule as jest.Mock).mockReturnValue({ startCapture: jest.fn().mockResolvedValue(raw) });
+  const { scan } = await startCapture({ probe: 'level2' });
+  expect(scan).toBe(raw);
+  const { level } = (scan as typeof raw).probe;
+  expect(level).toMatchObject({ mixedCells: 12, slopeCells: 340, gridSectionsDropped: false });
+  expect(JSON.stringify(level)).not.toMatch(/mixedUp|mixedDown|"slope"|"grid"/);
 });
 it('requires an authenticated owner before calling native capture', async () => {
   useSession.setState({ principal: null });
