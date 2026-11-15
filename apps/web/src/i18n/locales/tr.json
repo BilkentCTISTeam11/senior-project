@@ -6306,6 +6306,7 @@
       "labelStairs_other": ", {{count}} merdiven",
       "stairUp": "Yukarı",
       "stairDown": "Aşağı",
+      "void": "BOŞLUK",
       "hint": "Aşağıdaki oda listesini kullan veya bir odaya Tab ile gelip Enter'a bas. Artı, eksi ve 0 planı yakınlaştırır.",
       "levels": "Katlar",
       "notPlaced": "Yerleşmedi",

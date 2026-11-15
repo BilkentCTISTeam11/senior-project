@@ -6313,6 +6313,7 @@
       "labelStairs_other": ", {{count}} staircases",
       "stairUp": "Up",
       "stairDown": "Down",
+      "void": "VOID",
       "hint": "Use the room list below, or Tab to a room and press Enter. Plus, minus and 0 zoom the plan.",
       "levels": "Levels",
       "notPlaced": "Not placed",

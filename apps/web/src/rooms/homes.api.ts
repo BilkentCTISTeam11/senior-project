@@ -1,6 +1,6 @@
 import { useQuery, type QueryClient } from '@tanstack/react-query';
 import type { DollhouseInput, HomePlanInput } from '@keyif/scene-engine';
-import type { RaisedArea, RoomOpening, RoomStructure, StructureOpening } from '@keyif/scene-schema';
+import type { RaisedArea, RoomOpening, RoomStructure, RoomZone, StructureOpening } from '@keyif/scene-schema';
 import { api, isApiError } from '../api/client';
 
 /**
@@ -32,6 +32,8 @@ export interface HomeSpaceRoomView {
   structures: RoomStructure[];
   /** P3-3c: raised floor areas for the dollhouse. */
   raisedAreas?: RaisedArea[];
+  /** P3-4: the named sub-areas of an open-plan room (room frame, metres); absent = none. The plan and the area table read them. */
+  zones?: RoomZone[];
   /** P3-6k: RoomPlan saw a stair in this room (derived by the server); with kind STAIR_HALL it makes the room a stair room. */
   hasCapturedStairs?: boolean;
   /** P3-6l: the room's scanned stairs boxes (room frame, geometry and category only); the editor suggests a stair from them. */

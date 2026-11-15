@@ -654,6 +654,7 @@
       "labelStairs_other": ", {{count}} staircases",
       "stairUp": "Up",
       "stairDown": "Down",
+      "void": "VOID",
       "hint": "Use the list of rooms below to open a room.",
       "levels": "Floors",
       "notPlaced": "Not placed",
