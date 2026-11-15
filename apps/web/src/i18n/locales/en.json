@@ -7579,7 +7579,7 @@
         "FAIL": {
           "PARTS_INTERSECT": "Some parts of the model pass through each other.",
           "PART_FLOATS": "A part of the model rests on nothing.",
-          "FRAME_END_LOOSE": "One bar of the thin metal frame ends in the air.",
+          "FRAME_END_LOOSE": "A bar of the thin metal frame is not joined properly, or is missing.",
           "PATTERN_DIRECTION": "The pattern on one surface came out mirrored.",
           "PATTERN_SEAM": "The pattern on one surface shows a seam.",
           "COLOUR_DIFFERS": "One colour came out different from the photo.",
@@ -7588,7 +7588,8 @@
           "DIMENSION_MISMATCH": "The model's size does not match the size you entered.",
           "PART_CLAMPED": "One part reached outside the product's size and was shortened.",
           "PARTS_REMOVED": "A part of the previous model is missing in this one.",
-          "CHANGED_OUTSIDE_LAYER": "Something changed that the correction did not ask for."
+          "CHANGED_OUTSIDE_LAYER": "Something changed that the correction did not ask for.",
+          "COUNT_DIFFERS": "The number of legs you stated is not the number of legs in the model. Compare the model's legs with your photos."
         },
         "FLAG": {
           "SIZE_MISMATCH": "The size you entered may differ from the scan. Check the product's size.",
@@ -7601,7 +7602,7 @@
         },
         "NOT_CHECKED": {
           "SIZE_UNCHECKED": "The size could not be checked because the product has no scan. Check the size you entered.",
-          "FRAME_UNMEASURED": "The place of the thin metal frame was not measured. Compare the frame in the model with your photos.",
+          "FRAME_UNMEASURED": "The place of the thin metal frame was not measured. Compare the frame in the model with your photos. For a model started after the product is scanned, the frame can sometimes be measured.",
           "DETAIL_UNCHECKED": "Details such as handles and frames are not checked automatically. Compare them with your photos.",
           "COUNTS_UNCHECKED": "The numbers you stated were not checked automatically. Compare the model with your photos."
         }
@@ -7724,7 +7725,7 @@
         },
         "FRAME": {
           "title": "Thin metal frame",
-          "hint": "Legs and thin bars."
+          "hint": "Legs and thin metal bars. If the frame cannot be measured from the product's scan, this is made as a parts correction."
         }
       },
       "pointsTitle": "Points ({{count}} / {{max}})",
@@ -7744,6 +7745,7 @@
         "BARS_AT_MARK": "Bars meeting in the marked region"
       },
       "countNotChecked": "Not checked automatically.",
+      "countCheckedIfMeasured": "Checked automatically when the frame is measured.",
       "countNeedsMark": "Mark a region first.",
       "countInvalid": "Enter a whole number from 0 to 99.",
       "addPoint": "Add the point",
@@ -7943,7 +7945,6 @@
         "COUNTS_INVALID": "Numbers must be whole numbers from 0 to 99. For the bars meeting in the marked region, mark a region.",
         "BASE_INVALID": "The version you want to correct can no longer be used. Choose the newest version and send again.",
         "PHOTO_MODEL_WORKING": "No new correction can be sent while the model is being built. Try again when it has finished.",
-        "PHOTO_MODEL_FRAME_LAYER_UNAVAILABLE": "Corrections of the thin metal frame are not available yet. Describe the change under parts and structure.",
         "PHOTO_MODEL_IN_REVIEW": "The model is in our team's review; corrections can be sent after the review.",
         "PHOTO_MODEL_NO_RUN": "This product has no model run under way."
       },

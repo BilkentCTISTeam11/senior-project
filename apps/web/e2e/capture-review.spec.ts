@@ -582,7 +582,7 @@ test.describe('OC-10a part 11: model from photos at 360 × 640', () => {
 
 // ── OC-10a parts 12 and 13: compare, mark, correct, answer, history ─────────────────────────────────────────────────
 
-const limitsOf = (extra: Record<string, unknown> = {}) => ({ roundsLeft: 5, allowance: 'AVAILABLE', reached: null, whenReached: [], canCorrect: true, layers: ['PARTS', 'SURFACE'], ...planted, ...extra });
+const limitsOf = (extra: Record<string, unknown> = {}) => ({ roundsLeft: 5, allowance: 'AVAILABLE', reached: null, whenReached: [], canCorrect: true, layers: ['PARTS', 'SURFACE', 'FRAME'], ...planted, ...extra });
 const secondVersion = {
   ...readyVersion, id: VERSION_2, n: 2, parentVersionId: VERSION, origin: 'CORRECTION', layer: 'PARTS', createdAt: '2026-11-15T10:20:00.000Z',
   checks: [
@@ -637,7 +637,10 @@ test.describe('OC-10a parts 12 and 13: corrections at 360 × 640', () => {
     // The CORRECT row of the checks leads into the form; here the form is opened from its own button.
     const round = page.getByTestId('photo-model-round');
     await round.getByRole('button', { name: 'Düzeltme iste' }).click();
-    await expect(round.getByRole('radio')).toHaveCount(2);
+    // Part 8: the API offers FRAME as well; its help says when it runs as a parts correction.
+    await expect(round.getByRole('radio')).toHaveCount(3);
+    await expect(round.getByRole('radio', { name: /İnce metal iskelet/ })).toBeVisible();
+    await expect(round).toContainText('İskelet ürünün taramasından ölçülemiyorsa bu düzeltme parça düzeltmesi olarak yapılır.');
     await round.getByRole('radio', { name: /Parçalar ve yapı/ }).check();
 
     // Point 1: a sentence and a rectangle drawn on the render with the pointer.

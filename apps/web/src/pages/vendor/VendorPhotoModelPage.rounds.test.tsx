@@ -33,7 +33,8 @@ type Answer = unknown | ApiError | (() => unknown);
 let answers: Record<string, Answer>;
 let posts: { path: string; body: unknown }[];
 
-const limits = (extra: Record<string, unknown> = {}) => ({ roundsLeft: 4, allowance: 'AVAILABLE', reached: null, whenReached: [], canCorrect: true, layers: ['PARTS', 'SURFACE'], ...extra });
+// The API's layers since part 8 (`VENDOR_CORRECTION_LAYERS`).
+const limits = (extra: Record<string, unknown> = {}) => ({ roundsLeft: 4, allowance: 'AVAILABLE', reached: null, whenReached: [], canCorrect: true, layers: ['PARTS', 'SURFACE', 'FRAME'], ...extra });
 const version = (id: string, n: number, extra: Record<string, unknown> = {}) => ({
   id, n, parentVersionId: null, origin: 'FIRST', layer: null, createdAt: `2026-11-15T09:0${n}:00.000Z`, band: 'NEEDS_WORK',
   checks: [
@@ -174,9 +175,9 @@ describe('part 12: writing and sending a round', () => {
     };
     await mount();
     await openForm();
-    // FRAME is not offered: `limits.layers` does not list it.
+    // Every layer `limits.layers` lists, FRAME among them (part 8).
     const layers = [...round()!.querySelectorAll<HTMLInputElement>('input[type="radio"]')];
-    expect(layers.map((input) => input.value)).toEqual(['PARTS', 'SURFACE']);
+    expect(layers.map((input) => input.value)).toEqual(['PARTS', 'SURFACE', 'FRAME']);
     expect(round()!.textContent).toContain(EN.round.layer.PARTS.hint);
     expect(buttonIn(round(), EN.round.send)!.disabled).toBe(true);
     await click(layers[0]);
@@ -253,11 +254,64 @@ describe('part 12: writing and sending a round', () => {
     expect(round()!.textContent).toContain(EN.round.needPoint);
   });
 
-  it('FRAME is offered when the API lists it', async () => {
-    answers[`/vendor/products/${P}/photo-model`] = state({}, { layers: ['PARTS', 'SURFACE', 'FRAME'] });
+  it('a layer the API does not list is not offered', async () => {
+    answers[`/vendor/products/${P}/photo-model`] = state({}, { layers: ['PARTS', 'SURFACE'] });
     await mount();
     await openForm();
-    expect([...round()!.querySelectorAll<HTMLInputElement>('input[type="radio"]')].map((input) => input.value)).toEqual(['PARTS', 'SURFACE', 'FRAME']);
+    expect([...round()!.querySelectorAll<HTMLInputElement>('input[type="radio"]')].map((input) => input.value)).toEqual(['PARTS', 'SURFACE']);
+  });
+
+  it('a FRAME round is sent like the others; LEGS says it is counted when the frame is measured', async () => {
+    answers[`POST /vendor/products/${P}/photo-model/corrections`] = state({ status: 'WORKING', step: 'DRAFTING' }, { canCorrect: false });
+    await mount();
+    await openForm();
+    const frame = round()!.querySelector<HTMLInputElement>('input[value="FRAME"]')!;
+    // Its label and help say what the layer is and what happens when the frame cannot be measured.
+    expect(frame.closest('label')!.textContent).toBe(`${EN.round.layer.FRAME.title}${EN.round.layer.FRAME.hint}`);
+    await click(frame);
+    await click(buttonIn(round(), EN.round.newPoint));
+    await type(round()!.querySelector('textarea'), 'The chair has four legs.');
+    const notes = [...round()!.querySelectorAll('[data-testid="round-draft"] details p')].map((p) => p.textContent);
+    // LEGS: counted when the frame is measured; the others never (BARS_AT_MARK first asks for a mark).
+    expect(notes).toEqual([EN.round.countCheckedIfMeasured, EN.round.countNotChecked, EN.round.countNotChecked, EN.round.countNotChecked, EN.round.countNotChecked, EN.round.countNeedsMark]);
+    await type(round()!.querySelectorAll<HTMLInputElement>('input[type="number"]')[0]!, '4');
+    await click(buttonIn(round(), EN.round.addPoint));
+    await click(buttonIn(round(), EN.round.send));
+    await flush();
+    expect(posts.filter((post) => post.path.endsWith('/corrections')).map((post) => post.body)).toEqual([
+      { layer: 'FRAME', baseVersionId: V1, points: [{ text: 'The chair has four legs.', counts: { LEGS: 4 } }] },
+    ]);
+  });
+
+  it('COUNT_DIFFERS (counts) and FRAME_END_LOOSE (frame) lead into the form with FRAME chosen; no question box for the loose end', async () => {
+    answers[`/vendor/products/${P}/photo-model`] = state({
+      versions: [version(V1, 1, { layer: null, checks: [
+        { code: 'FRAME_END_LOOSE', layer: 'frame', level: 'FAIL', question: true, reshoot: false, action: 'CORRECT' },
+        { code: 'COUNT_DIFFERS', layer: 'counts', level: 'FAIL', question: false, reshoot: false, action: 'CORRECT' },
+      ], uncheckedLayers: [] })],
+    });
+    await mount();
+    const checks = q('[data-testid="photo-model-checks"]')!;
+    expect([...checks.querySelectorAll('li')].map((li) => li.firstChild!.textContent)).toEqual([EN.version.checks.FAIL.FRAME_END_LOOSE, EN.version.checks.FAIL.COUNT_DIFFERS]);
+    expect(q('[data-testid="photo-model-questions"]')).toBeNull();
+    expect(checks.querySelector('[data-check-note]')).toBeNull();
+    for (const code of ['COUNT_DIFFERS', 'FRAME_END_LOOSE']) {
+      vi.useFakeTimers({ toFake: ['setTimeout'] });
+      try {
+        await click(buttonIn(checks.querySelector(`[data-check-code="${code}"]`), EN.version.checks.correct));
+        await act(async () => { vi.runAllTimers(); });
+      } finally {
+        vi.useRealTimers();
+      }
+      expect(round()!.querySelector<HTMLInputElement>('input[value="FRAME"]')!.checked, code).toBe(true);
+      await click(round()!.querySelector('input[value="PARTS"]'));
+    }
+    // Both FAILs are lines to confirm in the accept step, each with its own sentence.
+    await click(buttonIn(q('[data-testid="accept-actions"]'), 'Accept version 1'));
+    const step = q('[data-testid="accept-actions"]')!;
+    expect(step.querySelector('[data-accept-key="COUNT_DIFFERS"]')!.textContent).toContain(EN.version.checks.FAIL.COUNT_DIFFERS);
+    expect(step.querySelector('[data-accept-key="FRAME_END_LOOSE"]')!.textContent).toContain(EN.version.checks.FAIL.FRAME_END_LOOSE);
+    expect(step.textContent).not.toContain('one more point to look at');
   });
 
   const withPoint = async (mark: boolean) => {
@@ -272,7 +326,7 @@ describe('part 12: writing and sending a round', () => {
     await flush();
   };
   it.each([
-    [400, 'LAYER_INVALID', 'layer'], [400, 'LAYERS_MIXED', 'layer'], [409, 'PHOTO_MODEL_FRAME_LAYER_UNAVAILABLE', 'layer'], [400, 'BASE_INVALID', 'base'],
+    [400, 'LAYER_INVALID', 'layer'], [400, 'LAYERS_MIXED', 'layer'], [400, 'BASE_INVALID', 'base'],
     [400, 'RENDER_MARK_INVALID', 'point'], [400, 'TEXT_INVALID', 'point'], [400, 'POINTS_COUNT', 'points'], [400, 'ROUND_INVALID', 'form'], [400, 'COUNTS_INVALID', 'form'],
     [409, 'PHOTO_MODEL_WORKING', 'form'], [409, 'PHOTO_MODEL_RUN_ENDING', 'form'], [409, 'PHOTO_MODEL_NO_RUN', 'form'], [409, 'PHOTO_MODEL_IN_REVIEW', 'form'], [400, 'PHOTO_MARK_INVALID', 'form'],
   ])('%i %s: its own sentence, tied to the %s it names, and the form kept', async (status, code, target) => {
@@ -520,6 +574,38 @@ describe('part 13: the history', () => {
     expect(pair.textContent).not.toContain(en.captureReview.axesNote);
   });
 
+  it('part 8: a FRAME round and its version: the layer\'s label in the history, the version card, and old beside new with its rows', async () => {
+    const framed = version(V2, 2, {
+      parentVersionId: V1, origin: 'CORRECTION', layer: 'FRAME',
+      checks: [
+        { code: 'COUNT_DIFFERS', layer: 'counts', level: 'FAIL', question: false, reshoot: false, action: 'CORRECT' },
+        { code: 'PARTS_REMOVED', layer: 'structure', level: 'FAIL', question: false, reshoot: false, action: 'CORRECT' },
+        { code: 'FRAME_UNMEASURED', layer: 'frame', level: 'OK', question: false, reshoot: false, action: 'NONE' },
+      ],
+      uncheckedLayers: [],
+    });
+    const frameRound = { id: 'rf', origin: 'CORRECTION', layer: 'FRAME', baseVersionId: V1, createdAt: '2026-11-15T10:00:00.000Z', state: 'DONE', versionId: V2, versionN: 2,
+      points: [{ text: 'Four legs, not three.', photo: null, render: null, counts: { LEGS: 4 } }], answers: [] };
+    answers[`/vendor/products/${P}/photo-model`] = state({ versions: [framed, version(V1, 1)], rounds: [frameRound] });
+    await mount();
+    const entry = q('[data-history-entry="CORRECTION"]')!;
+    expect(entry.textContent).toContain(`${EN.history.origin.CORRECTION} · ${EN.round.layer.FRAME.title}`);
+    expect(entry.textContent).toContain('Legs: 4');
+    // The version card shows the FRAME version's rows like any other.
+    const card = q('[data-testid="photo-model-version"]')!;
+    expect(card.getAttribute('data-version')).toBe('2');
+    expect(card.querySelector('[data-check-code="COUNT_DIFFERS"]')!.firstChild!.textContent).toBe(EN.version.checks.FAIL.COUNT_DIFFERS);
+    expect(card.querySelector('[data-check-code="PARTS_REMOVED"]')!.firstChild!.textContent).toBe(EN.version.checks.FAIL.PARTS_REMOVED);
+    expect(q('[data-testid="photo-model-compare"]')).not.toBeNull();
+    await click(buttonIn(entry, 'Compare version 2 with the previous one'));
+    const pair = entry.querySelector('[data-testid="old-beside-new"]')!;
+    expect([...pair.querySelectorAll('[data-change="added"]')].map((li) => li.textContent)).toEqual([
+      `New: ${EN.version.checks.FAIL.COUNT_DIFFERS}`, `New: ${EN.version.checks.FAIL.PARTS_REMOVED}`,
+    ]);
+    expect(pair.querySelector('[data-change="other"]')).toBeNull();
+    expect(host.innerHTML).not.toMatch(/COUNT_DIFFERS<|>FRAME<|vendorPhotoModel\./);
+  });
+
   it('send again puts the failed round\'s points back; a render mark of another version is dropped and the form says so', async () => {
     answers[`/vendor/products/${P}/photo-model`] = state({ versions: [v2(), version(V1, 1)], rounds });
     await mount();
@@ -620,6 +706,6 @@ describe('OC-00 rules 12 and 19 for the new fields', () => {
     await click(buttonIn(q('[data-history-entry="CORRECTION"]'), 'Compare version 2 with the previous one'));
     expect(host.innerHTML).not.toMatch(/vendorPhotoModel\.|captureAdvice\.|captureReview\./);
     // A layer without its sentence is not offered; a grid cell without its name cannot be pressed.
-    expect([...round()!.querySelectorAll<HTMLInputElement>('input[type="radio"]')].map((input) => input.value)).toEqual(['PARTS']);
+    expect([...round()!.querySelectorAll<HTMLInputElement>('input[type="radio"]')].map((input) => input.value)).toEqual(['PARTS', 'FRAME']);
   });
 });

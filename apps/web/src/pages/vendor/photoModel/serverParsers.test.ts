@@ -4,6 +4,10 @@ import tr from '../../../i18n/locales/tr.json';
 import { acceptBodyOf, acceptRequirementsOf, checkIsTeam, photoModelOf } from '../../../vendor/photoModel.api';
 import { MODEL_OUTCOME_REASONS } from './PhotoModelRunCard';
 import { cleanSentence, roundInput, type RoundDraft } from './roundDraft';
+// The sources that write check rows, as text (read, never run): the package's table and every photo-model module of the API.
+import checksTableSource from '../../../../../../packages/photo-model/src/checks/table.ts?raw';
+
+const photoModelSources = import.meta.glob<string>('../../../../../api/src/photo-model/*.ts', { query: '?raw', import: 'default', eager: true });
 
 /**
  * The server's own pure modules (`apps/api/src/photo-model/correction.ts`, `accept-rules.ts`, `vendor-projection.ts`: no
@@ -26,13 +30,15 @@ type ServerModules = {
   turnedDownReasonOf: (cause: 'TEAM' | 'CHECKS' | 'CONSENT_GONE' | null) => string;
   /** `@keyif/photo-model`'s builder issue codes (`checks/table.ts`), which the API's TEAM rule reads. */
   BUILDER_ISSUE_LEVEL: Readonly<Record<string, unknown>>;
+  /** The same module's calibration switches: a check held back gives a FLAG where it would FAIL. */
+  CHECK_CALIBRATED: Readonly<Record<string, unknown>>;
 };
 let server: ServerModules;
 const apiModule = (name: string) => new URL(`../../../../../api/src/photo-model/${name}.ts`, import.meta.url).href;
 const checksTable = new URL('../../../../../../packages/photo-model/src/checks/table.ts', import.meta.url).href;
 beforeAll(async () => {
   const [correction, accept, projection, table] = await Promise.all([...['correction', 'accept-rules', 'vendor-projection'].map(apiModule), checksTable].map((path) => import(/* @vite-ignore */ path)));
-  server = { ...correction, ...accept, ...projection, BUILDER_ISSUE_LEVEL: table.BUILDER_ISSUE_LEVEL } as ServerModules;
+  server = { ...correction, ...accept, ...projection, BUILDER_ISSUE_LEVEL: table.BUILDER_ISSUE_LEVEL, CHECK_CALIBRATED: table.CHECK_CALIBRATED } as ServerModules;
 });
 
 const V1 = '55555555-5555-4555-8555-555555555555';
@@ -154,6 +160,37 @@ describe('the accept step against the server\'s own accept rules (review of f25b
     if (Array.isArray(requirements.team)) expect(page.confirm.filter((entry) => entry.team).map((entry) => entry.code)).toEqual(requirements.team.filter((code) => page.confirm.some((entry) => entry.code === code)));
   });
 
+  it('part 8: COUNT_DIFFERS and FRAME_END_LOOSE (question: true, no question opened) are lines the page asks to confirm, as the server requires', () => {
+    const rows = [
+      { code: 'COUNT_DIFFERS', layer: 'counts', level: 'FAIL', question: false, reshoot: false },
+      { code: 'FRAME_END_LOOSE', layer: 'frame', level: 'FAIL', question: true, reshoot: false },
+      { code: 'PARTS_REMOVED', layer: 'structure', level: 'FAIL', question: false, reshoot: false },
+      { code: 'FRAME_UNMEASURED', layer: 'frame', level: 'NOT_CHECKED', question: false, reshoot: false },
+    ];
+    const views = server.vendorChecksOf(rows);
+    expect(views.map((row) => row.action)).toEqual(['CORRECT', 'CORRECT', 'CORRECT', 'NONE']);
+    const framed = photoModelOf({
+      run: {
+        id: 'run-1', status: 'READY', canCancel: true, inReview: false, questions: [], rounds: [],
+        versions: [{ id: V1, n: 2, origin: 'CORRECTION', layer: 'FRAME', checks: views, uncheckedLayers: [...new Set(views.filter((row) => row.level === 'NOT_CHECKED').map((row) => row.layer))], renders: [], glbPath: null }],
+      },
+    }).run!;
+    const page = acceptRequirementsOf(framed, framed.versions[0]!);
+    const requirements = server.acceptRequirements(rows, V1, []);
+    expect(page.confirm.map((entry) => entry.code)).toEqual(requirements.fails);
+    expect(page.confirm).toEqual([{ code: 'COUNT_DIFFERS', team: false }, { code: 'FRAME_END_LOOSE', team: false }, { code: 'PARTS_REMOVED', team: false }]);
+    expect(page.layers).toEqual(requirements.uncheckedLayers);
+    // Everything ticked: nothing missing, so no 409 PHOTO_MODEL_ACCEPT_INCOMPLETE.
+    const parsed = server.parseAcceptBody(acceptBodyOf({ confirmed: page.confirm.map((entry) => entry.code), compared: page.layers }), requirements);
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) expect(server.missingForAccept(requirements, parsed.body)).toMatchObject({ unconfirmed: [], unticked: [] });
+    // And each line has its own sentence, not the numbered neutral one.
+    for (const { code } of page.confirm) {
+      expect((en.vendorPhotoModel.version.checks.FAIL as Record<string, string>)[code], `en ${code}`).toBeTruthy();
+      expect((tr.vendorPhotoModel.version.checks.FAIL as Record<string, string>)[code], `tr ${code}`).toBeTruthy();
+    }
+  });
+
   it('the body has exactly the two documented maps with explicit values', () => {
     expect(acceptBodyOf({ confirmed: ['PARTS_INTERSECT'], compared: ['detail'] })).toEqual({ confirmations: { PARTS_INTERSECT: 'PRODUCT_IS_LIKE_THIS' }, comparedLayers: { detail: true } });
   });
@@ -162,9 +199,13 @@ describe('the accept step against the server\'s own accept rules (review of f25b
     // Every builder issue code the package has (a code added there later fails here instead of reading as the vendor's).
     const builder = Object.keys(server.BUILDER_ISSUE_LEVEL);
     expect(builder.length).toBeGreaterThan(10);
-    const codes = [...builder, 'PATTERN_SEAM', 'PATTERN_DIRECTION', 'PARTS_INTERSECT', 'PART_FLOATS', 'SIZE_MISMATCH', 'COLOUR_DIFFERS', 'GLB_VALIDATION', 'CHANGED_OUTSIDE_LAYER'];
+    const codes = [
+      ...builder, 'PATTERN_SEAM', 'PATTERN_DIRECTION', 'PARTS_INTERSECT', 'PART_FLOATS', 'SIZE_MISMATCH', 'COLOUR_DIFFERS', 'GLB_VALIDATION', 'CHANGED_OUTSIDE_LAYER',
+      // Part 8's rows.
+      'COUNT_DIFFERS', 'FRAME_END_LOOSE', 'FRAME_UNMEASURED', 'COUNTS_UNCHECKED', 'PARTS_REMOVED',
+    ];
     for (const code of codes) {
-      for (const layer of ['structure', 'materials', 'file', 'size']) {
+      for (const layer of ['structure', 'materials', 'file', 'size', 'frame', 'counts']) {
         for (const level of ['FAIL', 'FLAG', 'OK', 'NOT_CHECKED']) {
           for (const reshoot of [false, true]) {
             const row = { code, layer, level, question: code !== 'PATTERN_SEAM', reshoot };
@@ -183,6 +224,84 @@ describe('the accept step against the server\'s own accept rules (review of f25b
     expect(server.VENDOR_RUN_REASONS).toEqual(expect.arrayContaining([
       'MODEL_APPROVED', 'MODEL_TURNED_DOWN', 'MODEL_NOT_PROCESSED', 'MODEL_TURNED_DOWN_BY_TEAM', 'MODEL_TURNED_DOWN_BY_CHECKS', 'MODEL_TURNED_DOWN_CONSENT_GONE',
     ]));
+  });
+
+  it('every check code the API can emit has a vendor sentence in tr and en for each level it can take (OC-00 rule 19)', () => {
+    // The codes, read from the sources that write check rows (the API has no runtime list; `CheckCode` is a type): the
+    // package's table (`row('CODE'`, and the builder's codes from `BUILDER_ISSUE_LEVEL`), and the API's own rows
+    // (`code: 'CODE', layer:` in any photo-model module, `ROUND_CHANGE_CODES`). A code added there and not below fails here.
+    const scraped = new Set<string>();
+    for (const match of checksTableSource.matchAll(/\brow\('([A-Z][A-Z0-9_]+)'/g)) scraped.add(match[1]!);
+    const apiFiles = Object.entries(photoModelSources).filter(([path]) => !path.endsWith('.spec.ts'));
+    expect(apiFiles.length).toBeGreaterThan(20);
+    for (const [, source] of apiFiles) {
+      for (const match of source.matchAll(/\bcode: '([A-Z][A-Z0-9_]+)', layer:/g)) scraped.add(match[1]!);
+      const list = /ROUND_CHANGE_CODES = \[([^\]]*)\]/.exec(source)?.[1];
+      for (const match of list?.matchAll(/'([A-Z][A-Z0-9_]+)'/g) ?? []) scraped.add(match[1]!);
+    }
+    expect([...scraped]).toEqual(expect.arrayContaining(['COUNT_DIFFERS', 'COUNTS_UNCHECKED', 'PARTS_REMOVED', 'CHANGED_OUTSIDE_LAYER', 'FRAME_END_LOOSE', 'FRAME_UNMEASURED']));
+
+    // What each code can be, as the table and the API write it (OK says nothing on the page and is left out).
+    type Level = 'FAIL' | 'FLAG' | 'NOT_CHECKED';
+    // A finding of a check that `CHECK_CALIBRATED` still holds back is a FLAG; once calibrated, a FAIL (`table.ts` `finding`).
+    const finding = (code: string): Level[] => (server.CHECK_CALIBRATED[code] === true ? ['FAIL'] : ['FAIL', 'FLAG']);
+    const EMITTED: Record<string, { layer: string; levels: Level[]; question?: boolean; reshoot?: boolean }> = {
+      SIZE_UNCHECKED: { layer: 'size', levels: ['NOT_CHECKED'] },
+      SIZE_MISMATCH: { layer: 'size', levels: finding('SIZE_MISMATCH'), question: true },
+      BUILDER: { layer: 'structure', levels: [] },
+      PARTS_INTERSECT: { layer: 'structure', levels: [...finding('PARTS_INTERSECT'), 'NOT_CHECKED'], question: true },
+      PART_FLOATS: { layer: 'structure', levels: [...finding('PART_FLOATS'), 'NOT_CHECKED'], question: true },
+      FRAME_END_LOOSE: { layer: 'frame', levels: ['FAIL', 'NOT_CHECKED'], question: true },
+      FRAME_UNMEASURED: { layer: 'frame', levels: ['NOT_CHECKED'] },
+      DETAIL_UNCHECKED: { layer: 'detail', levels: ['NOT_CHECKED'] },
+      COLOUR_DIFFERS: { layer: 'materials', levels: ['FAIL', 'FLAG', 'NOT_CHECKED'] },
+      SWATCH_USED: { layer: 'materials', levels: [] },
+      SWATCH_OFF: { layer: 'materials', levels: ['NOT_CHECKED'] },
+      SWATCH_TOO_SMALL: { layer: 'materials', levels: ['FLAG'], reshoot: true },
+      SWATCH_NO_PHOTO: { layer: 'materials', levels: ['FLAG'] },
+      SWATCH_ON_REFLECTIVE: { layer: 'materials', levels: ['FLAG'] },
+      PATTERN_DIRECTION: { layer: 'materials', levels: ['FAIL', 'FLAG', 'NOT_CHECKED'], question: true },
+      PATTERN_SCALE: { layer: 'materials', levels: ['FLAG', 'NOT_CHECKED'], question: true },
+      PATTERN_SEAM: { layer: 'materials', levels: ['FAIL', 'NOT_CHECKED'] },
+      // A validator's code is written as its own FAIL row of the file layer (always TEAM, below).
+      GLB_VALIDATION: { layer: 'file', levels: ['NOT_CHECKED'] },
+      SLOT_MISSING: { layer: 'photos', levels: ['FLAG'], reshoot: true },
+      PARTS_REMOVED: { layer: 'structure', levels: ['FAIL'] },
+      CHANGED_OUTSIDE_LAYER: { layer: 'structure', levels: ['FAIL'] },
+      COUNTS_UNCHECKED: { layer: 'counts', levels: ['NOT_CHECKED'] },
+      COUNT_DIFFERS: { layer: 'counts', levels: ['FAIL'] },
+    };
+    for (const [code, level] of Object.entries(server.BUILDER_ISSUE_LEVEL)) {
+      if (level === 'FAIL' || level === 'FLAG') EMITTED[code] ??= { layer: 'structure', levels: [level] };
+    }
+    expect([...scraped].filter((code) => !EMITTED[code]), 'a code the API writes that this test (and the page) does not know').toEqual([]);
+
+    // FLAGs that need nothing of the vendor and say nothing on the page by design: the builder repaired the model itself
+    // (a part written twice is built once; a photo on a reflective material, a swatch on one, is left off).
+    const SILENT_FLAGS = ['DUPLICATE_PART', 'PHOTO_ON_REFLECTIVE', 'SWATCH_ON_REFLECTIVE'];
+    type Locale = { vendorPhotoModel: { version: { checks: object; layer: object } } };
+    const sentence = (locale: Locale, level: string, code: string) => (locale.vendorPhotoModel.version.checks as Record<string, Record<string, string> | undefined>)[level]?.[code];
+    const layerName = (locale: Locale, layer: string) => (locale.vendorPhotoModel.version.layer as Record<string, string>)[layer];
+    const missing: string[] = [];
+    for (const [code, { layer, levels, question = false, reshoot = false }] of Object.entries(EMITTED)) {
+      for (const [name, locale] of [['en', en], ['tr', tr]] as const) {
+        if (!layerName(locale, layer)) missing.push(`${name} version.layer.${layer}`);
+        for (const level of levels) {
+          const own = sentence(locale, level, code);
+          // A FAIL that is our own code's fault (TEAM) reads "our team looks at it"; every other FAIL is the vendor's and has its sentence.
+          if (level === 'FAIL' && !own && server.vendorCheckAction({ code, layer, level, question, reshoot }) !== 'TEAM') missing.push(`${name} FAIL.${code}`);
+          if (level === 'FLAG' && !own && !SILENT_FLAGS.includes(code)) missing.push(`${name} FLAG.${code}`);
+          // A NOT_CHECKED row is named at least by its layer among what nothing checked.
+          if (level === 'NOT_CHECKED' && !own && !layerName(locale, layer)) missing.push(`${name} NOT_CHECKED.${code}`);
+        }
+      }
+    }
+    expect(missing).toEqual([]);
+    // Part 8's own rows each have their own sentence (not only the layer's name).
+    for (const [level, code] of [['FAIL', 'COUNT_DIFFERS'], ['FAIL', 'FRAME_END_LOOSE'], ['FAIL', 'PARTS_REMOVED'], ['NOT_CHECKED', 'FRAME_UNMEASURED'], ['NOT_CHECKED', 'COUNTS_UNCHECKED']] as const) {
+      expect(sentence(en, level, code), `en ${level}.${code}`).toBeTruthy();
+      expect(sentence(tr, level, code), `tr ${level}.${code}`).toBeTruthy();
+    }
   });
 
   it('OC-00 rule 23 (a): every reason the server derives for a turned-down model is a reason of the list, with its own sentence, and the page reads it as a model outcome', () => {

@@ -484,6 +484,36 @@ describe('PhotoModelVersionCard: the first model as its vendor sees it', () => {
     ]);
   });
 
+  describe('part 8: the frame layer\'s rows', () => {
+    const acted = (code: string, level: string, action: string, layer: string, flags: { question?: boolean } = {}) => ({ ...check(code, level, layer, flags), action });
+
+    it('COUNT_DIFFERS FAIL is its own sentence with the correction way out; its OK says nothing', async () => {
+      await show(wireRun({ versions: [wireVersion({ layer: 'FRAME', checks: [acted('COUNT_DIFFERS', 'FAIL', 'CORRECT', 'counts')], uncheckedLayers: [] })], questions: [] }));
+      expect([...host.querySelectorAll('[data-testid="photo-model-checks"] li')].map((li) => li.textContent)).toEqual([EN.version.checks.FAIL.COUNT_DIFFERS]);
+      expect(host.querySelector('[data-testid="photo-model-checks"]')!.textContent).not.toContain(EN.version.checks.other);
+      expect(body()).not.toMatch(/COUNT_DIFFERS|counts|FRAME/);
+      expect(TR.version.checks.FAIL.COUNT_DIFFERS).toBeTruthy();
+      await show(wireRun({ versions: [wireVersion({ layer: 'FRAME', checks: [acted('COUNT_DIFFERS', 'OK', 'NONE', 'counts')], uncheckedLayers: [] })], questions: [] }));
+      expect(host.querySelector('[data-testid="photo-model-checks"]')!.textContent).toBe(`${EN.version.checks.title}${EN.version.checks.none}`);
+    });
+
+    it('FRAME_END_LOOSE FAIL with question: true and no question opened: its sentence, no question pointer, no empty question box', async () => {
+      await show(wireRun({ versions: [wireVersion({ layer: 'FRAME', checks: [acted('FRAME_END_LOOSE', 'FAIL', 'CORRECT', 'frame', { question: true })], uncheckedLayers: [] })], questions: [] }));
+      const items = [...host.querySelectorAll('[data-testid="photo-model-checks"] li')];
+      expect(items.map((li) => li.textContent)).toEqual([EN.version.checks.FAIL.FRAME_END_LOOSE]);
+      expect(host.querySelector('[data-check-note]')).toBeNull();
+      expect(host.querySelector('[data-testid="photo-model-questions"]')).toBeNull();
+      expect(host.querySelector('[data-testid="photo-model-checks"]')!.textContent).not.toContain(EN.version.checks.other);
+    });
+
+    it('FRAME_UNMEASURED NOT_CHECKED on a FRAME version: the one sentence, and the frame named among what was not checked', async () => {
+      await show(wireRun({ versions: [wireVersion({ layer: 'FRAME', band: 'GOOD', checks: [acted('FRAME_UNMEASURED', 'NOT_CHECKED', 'NONE', 'frame')], uncheckedLayers: ['frame'] })], questions: [] }));
+      const unchecked = host.querySelector('[data-testid="photo-model-unchecked"]')!;
+      expect(unchecked.textContent).toContain(EN.version.layer.frame);
+      expect([...unchecked.querySelectorAll('li')].map((li) => li.textContent)).toEqual([EN.version.checks.NOT_CHECKED.FRAME_UNMEASURED]);
+    });
+  });
+
   it('a render storage no longer has (404) says so, without a retry; a 429 waits for its Retry-After before the retry', async () => {
     vi.useFakeTimers();
     try {
@@ -660,6 +690,13 @@ describe('photoModelErrorText: every code has its own sentence (OC-00 rule 19)',
     expect(trErrors[code]).toBeTruthy();
   });
 
+  it('PHOTO_MODEL_FRAME_LAYER_UNAVAILABLE is gone: the API takes every FRAME correction (part 8)', () => {
+    expect(enErrors.PHOTO_MODEL_FRAME_LAYER_UNAVAILABLE).toBeUndefined();
+    expect(trErrors.PHOTO_MODEL_FRAME_LAYER_UNAVAILABLE).toBeUndefined();
+    expect(enErrors.round!.PHOTO_MODEL_FRAME_LAYER_UNAVAILABLE).toBeUndefined();
+    expect(trErrors.round!.PHOTO_MODEL_FRAME_LAYER_UNAVAILABLE).toBeUndefined();
+  });
+
   it('PHOTO_SET_IN_USE is gone: an idle run takes added photos as a round (part 9)', () => {
     expect(enErrors.PHOTO_SET_IN_USE).toBeUndefined();
     expect(trErrors.PHOTO_SET_IN_USE).toBeUndefined();
@@ -670,7 +707,7 @@ describe('photoModelErrorText: every code has its own sentence (OC-00 rule 19)',
   const ROUND_CODES: ['round' | 'answers' | 'size' | 'append', number, string][] = [
     ['round', 400, 'ROUND_INVALID'], ['round', 400, 'LAYER_INVALID'], ['round', 400, 'LAYERS_MIXED'], ['round', 400, 'POINTS_COUNT'], ['round', 400, 'TEXT_INVALID'],
     ['round', 400, 'PHOTO_MARK_INVALID'], ['round', 400, 'RENDER_MARK_INVALID'], ['round', 400, 'COUNTS_INVALID'], ['round', 400, 'BASE_INVALID'],
-    ['round', 409, 'PHOTO_MODEL_WORKING'], ['round', 409, 'PHOTO_MODEL_FRAME_LAYER_UNAVAILABLE'], ['round', 409, 'PHOTO_MODEL_NO_RUN'], ['round', 409, 'PHOTO_MODEL_IN_REVIEW'],
+    ['round', 409, 'PHOTO_MODEL_WORKING'], ['round', 409, 'PHOTO_MODEL_NO_RUN'], ['round', 409, 'PHOTO_MODEL_IN_REVIEW'],
     ['answers', 400, 'ANSWERS_INVALID'], ['answers', 400, 'BASE_INVALID'], ['answers', 400, 'QUESTION_UNKNOWN'], ['answers', 400, 'ANSWER_INVALID'],
     ['answers', 409, 'PHOTO_MODEL_WORKING'], ['answers', 409, 'PHOTO_MODEL_NO_RUN'], ['answers', 409, 'PHOTO_MODEL_IN_REVIEW'],
     ['size', 400, 'SIZE_ANSWER_INVALID'], ['size', 400, 'SIZE_INVALID'], ['size', 400, 'SIZE_SCAN_UNKNOWN'], ['size', 400, 'OPENING_SPEC_INVALID'], ['size', 409, 'PHOTO_MODEL_NOT_WAITING'], ['size', 409, 'PHOTO_MODEL_NO_RUN'],

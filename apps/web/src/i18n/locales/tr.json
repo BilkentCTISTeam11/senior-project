@@ -7572,7 +7572,7 @@
         "FAIL": {
           "PARTS_INTERSECT": "Modelde bazı parçalar birbirinin içinden geçiyor.",
           "PART_FLOATS": "Modelde bir parça hiçbir yere dayanmadan duruyor.",
-          "FRAME_END_LOOSE": "İnce metal iskelette bir çubuğun ucu boşta kalıyor.",
+          "FRAME_END_LOOSE": "İnce metal iskelette bir çubuk doğru bağlanmamış ya da eksik.",
           "PATTERN_DIRECTION": "Bir yüzeydeki desen ters yönde çıkmış.",
           "PATTERN_SEAM": "Bir yüzeyde desenin ek yeri belli oluyor.",
           "COLOUR_DIFFERS": "Bir renk fotoğraftakinden farklı çıkmış.",
@@ -7581,7 +7581,8 @@
           "DIMENSION_MISMATCH": "Modelin ölçüleri girdiğiniz ölçülere uymuyor.",
           "PART_CLAMPED": "Bir parça ürünün ölçülerinin dışına taştığı için kısaltıldı.",
           "PARTS_REMOVED": "Önceki modeldeki bir parça bu modelde yok.",
-          "CHANGED_OUTSIDE_LAYER": "Düzeltmede istenmeyen bir şey de değişti."
+          "CHANGED_OUTSIDE_LAYER": "Düzeltmede istenmeyen bir şey de değişti.",
+          "COUNT_DIFFERS": "Belirttiğiniz ayak sayısı modeldeki ayak sayısıyla aynı değil. Modelin ayaklarını fotoğraflarınızla karşılaştırın."
         },
         "FLAG": {
           "SIZE_MISMATCH": "Girdiğiniz ölçüler taramadaki ölçülerden farklı olabilir. Ürünün ölçülerini kontrol edin.",
@@ -7594,7 +7595,7 @@
         },
         "NOT_CHECKED": {
           "SIZE_UNCHECKED": "Ölçüler kontrol edilemedi, çünkü ürünün taraması yok. Girdiğiniz ölçüleri kontrol edin.",
-          "FRAME_UNMEASURED": "İnce metal iskeletin yeri ölçülmedi. Modeldeki iskeleti fotoğraflarınızla karşılaştırın.",
+          "FRAME_UNMEASURED": "İnce metal iskeletin yeri ölçülmedi. Modeldeki iskeleti fotoğraflarınızla karşılaştırın. Ürün tarandıktan sonra başlatılan bir modelde iskelet bazen ölçülebilir.",
           "DETAIL_UNCHECKED": "Kulp ve çerçeve gibi ayrıntılar kendiliğinden kontrol edilmez. Bunları fotoğraflarınızla karşılaştırın.",
           "COUNTS_UNCHECKED": "Belirttiğiniz sayılar kendiliğinden kontrol edilmedi. Modeli fotoğraflarınızla karşılaştırın."
         }
@@ -7717,7 +7718,7 @@
         },
         "FRAME": {
           "title": "İnce metal iskelet",
-          "hint": "Ayaklar ve ince çubuklar."
+          "hint": "Ayaklar ve ince metal çubuklar. İskelet ürünün taramasından ölçülemiyorsa bu düzeltme parça düzeltmesi olarak yapılır."
         }
       },
       "pointsTitle": "Noktalar ({{count}} / {{max}})",
@@ -7737,6 +7738,7 @@
         "BARS_AT_MARK": "İşaretli bölgede birleşen çubuk"
       },
       "countNotChecked": "Kendiliğinden kontrol edilmez.",
+      "countCheckedIfMeasured": "İskelet ölçülürse kendiliğinden kontrol edilir.",
       "countNeedsMark": "Önce bir bölge işaretleyin.",
       "countInvalid": "0 ile 99 arasında bir tam sayı girin.",
       "addPoint": "Noktayı ekle",
@@ -7936,7 +7938,6 @@
         "COUNTS_INVALID": "Sayılar 0 ile 99 arasında tam sayı olmalı. İşaretli bölgedeki çubuk sayısı için bir bölge işaretleyin.",
         "BASE_INVALID": "Düzeltmek istediğiniz sürüm artık kullanılamıyor. En yeni sürümü seçip yeniden gönderin.",
         "PHOTO_MODEL_WORKING": "Model hazırlanırken yeni düzeltme gönderilemez. Hazırlık bitince yeniden deneyin.",
-        "PHOTO_MODEL_FRAME_LAYER_UNAVAILABLE": "İnce metal iskelet için düzeltme henüz kullanılamıyor. Değişikliği parçalar ve yapı bölümünde anlatın.",
         "PHOTO_MODEL_IN_REVIEW": "Model ekibimizin incelemesinde; düzeltmeler inceleme bittikten sonra gönderilebilir.",
         "PHOTO_MODEL_NO_RUN": "Bu ürün için süren bir model çalışması yok."
       },

@@ -42,10 +42,13 @@ export const draftInProgress = (draft: RoundDraft): boolean =>
   draft.points.length > 0 || (draft.editing !== null && (draft.draft.text.trim() !== '' || draft.draft.photo !== null || draft.draft.render !== null));
 
 /**
- * Which counts code checks in a round of each layer. None in this slice: the API counts nothing in a PARTS or SURFACE
- * round (part 9) and FRAME rounds are not offered yet, so every key is labelled "not checked automatically".
+ * Which counts code checks in a round, whatever its layer. Part 8: the stated LEGS are counted against the frame's bars
+ * (COUNT_DIFFERS) exactly when the version's frame was measured: built from the scan in a FRAME round, or kept unchanged
+ * from a measured base by any later round. The page cannot know before the round runs whether it will be (a FRAME
+ * correction without a usable scan, or without a thin metal frame, runs as PARTS), so LEGS says "when the frame is
+ * measured"; every other key is never counted and says "not checked automatically" (the API's COUNTS_UNCHECKED row).
  */
-export const COUNTED_BY_CODE: Readonly<Record<string, readonly CorrectionCountKey[]>> = {};
+export const COUNTED_IF_FRAME_MEASURED: readonly CorrectionCountKey[] = ['LEGS'];
 
 /**
  * A sentence as the API stores it (`apps/api/src/photo-model/correction.ts` `cleanSentence`, mirrored): control
@@ -172,8 +175,13 @@ export function dropPhotoMarks(draft: RoundDraft, setId: string | null): RoundDr
   return { ...draft, points: draft.points.map(strip), draft: strip(draft.draft), notes: [...new Set([...draft.notes, 'photoMarksDropped' as const])] };
 }
 
-/** Correction layers of the check rows' layers: a row of the structure leads to PARTS, of the materials to SURFACE. */
+/**
+ * Correction layers of the check rows' layers: a row of the structure leads to PARTS, of the materials to SURFACE, of the
+ * frame to FRAME (PARTS where FRAME is not offered). A row of the counts leads to FRAME too: the one count a code checks is
+ * the legs against the frame's bars (COUNT_DIFFERS, part 8).
+ */
 export function layerOfCheck(checkLayer: string, offered: readonly string[]): string | null {
-  const layer = checkLayer === 'structure' ? 'PARTS' : checkLayer === 'materials' ? 'SURFACE' : checkLayer === 'frame' ? (offered.includes('FRAME') ? 'FRAME' : 'PARTS') : null;
+  const frame = offered.includes('FRAME') ? 'FRAME' : 'PARTS';
+  const layer = checkLayer === 'structure' ? 'PARTS' : checkLayer === 'materials' ? 'SURFACE' : checkLayer === 'frame' || checkLayer === 'counts' ? frame : null;
   return layer && offered.includes(layer) ? layer : null;
 }
