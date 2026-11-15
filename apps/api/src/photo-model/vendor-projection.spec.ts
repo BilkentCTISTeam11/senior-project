@@ -197,10 +197,10 @@ describe('part 9: the rounds and the caps in the vendor projection', () => {
   it('the caps in words: the reason and the options only when reached; a correction only on an idle run whose files are not due', () => {
     const versions = [version(1)];
     expect(vendorLimitsOf({ roundsLeft: 3, start: { ok: true }, spendUsedUp: false, run: run(), versions })).toEqual({
-      roundsLeft: 3, allowance: 'AVAILABLE', reached: null, whenReached: [], canCorrect: true, layers: ['PARTS', 'SURFACE'],
+      roundsLeft: 3, allowance: 'AVAILABLE', reached: null, whenReached: [], canCorrect: true, layers: ['PARTS', 'SURFACE', 'FRAME'],
     });
     expect(vendorLimitsOf({ roundsLeft: 0, start: { ok: false, reason: 'SPEND' }, spendUsedUp: true, run: run(), versions })).toEqual({
-      roundsLeft: 0, allowance: 'USED_UP', reached: 'SPEND', whenReached: ['ACCEPT_EXISTING', 'ASK_TEAM'], canCorrect: false, layers: ['PARTS', 'SURFACE'],
+      roundsLeft: 0, allowance: 'USED_UP', reached: 'SPEND', whenReached: ['ACCEPT_EXISTING', 'ASK_TEAM'], canCorrect: false, layers: ['PARTS', 'SURFACE', 'FRAME'],
     });
     for (const over of [{ status: 'PENDING' as const }, { purgedAt: at }, { purgeDueAt: new Date('2020-01-01T00:00:00Z') }]) {
       expect(vendorLimitsOf({ roundsLeft: 3, start: { ok: true }, spendUsedUp: false, run: run(over), versions }).canCorrect).toBe(false);

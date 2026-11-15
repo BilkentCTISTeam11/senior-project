@@ -285,11 +285,11 @@ describe('OC-10a photo-model routes', () => {
       expect(res.status).toBe(201);
       expect(runs.enrol).toHaveBeenCalledTimes(1);
       expect((runs.enrol.mock.calls[0] as unknown[])[0]).toEqual({
-        productId, vendorId: VENDOR, evidenceId: 'set-1', startedById: 'caller', scanAssetId: 'scan-9', promptVersion: 'pm-3', caps: { maxRounds: 6, productBudgetMicroUsd: 6_000_000n },
+        productId, vendorId: VENDOR, evidenceId: 'set-1', startedById: 'caller', scanAssetId: 'scan-9', promptVersion: 'pm-4', caps: { maxRounds: 6, productBudgetMicroUsd: 6_000_000n },
       });
       expect(res.body).toEqual({
         run: expect.objectContaining({ id: RUN, status: 'WORKING', step: 'PREPARING', versions: [], questions: [], canCancel: true, rounds: [] }), roundsLeft: 4, canStart: false,
-        limits: { roundsLeft: 4, allowance: 'AVAILABLE', reached: null, whenReached: [], canCorrect: false, layers: ['PARTS', 'SURFACE'] },
+        limits: { roundsLeft: 4, allowance: 'AVAILABLE', reached: null, whenReached: [], canCorrect: false, layers: ['PARTS', 'SURFACE', 'FRAME'] },
       });
     });
 
@@ -439,7 +439,7 @@ describe('OC-10a photo-model routes', () => {
   describe('GET', () => {
     it('`run: null` for a product without a run; the stores are asked with the session\'s vendor', async () => {
       const res = await http().get(base);
-      expect(res.body).toEqual({ run: null, roundsLeft: 4, canStart: true, limits: { roundsLeft: 4, allowance: 'AVAILABLE', reached: null, whenReached: [], canCorrect: false, layers: ['PARTS', 'SURFACE'] } });
+      expect(res.body).toEqual({ run: null, roundsLeft: 4, canStart: true, limits: { roundsLeft: 4, allowance: 'AVAILABLE', reached: null, whenReached: [], canCorrect: false, layers: ['PARTS', 'SURFACE', 'FRAME'] } });
       expect(runs.liveRunForVendor).toHaveBeenCalledWith(VENDOR, productId);
       expect(runs.latestRunForVendor).toHaveBeenCalledWith(VENDOR, productId);
     });
@@ -548,7 +548,7 @@ describe('OC-10a photo-model routes', () => {
         },
       });
       expect(consent).toHaveBeenCalledWith('caller', 'PRODUCT_PHOTOS');
-      expect(res.body).toMatchObject({ run: { id: RUN }, limits: { layers: ['PARTS', 'SURFACE'] } });
+      expect(res.body).toMatchObject({ run: { id: RUN }, limits: { layers: ['PARTS', 'SURFACE', 'FRAME'] } });
       // Going back: any rendered version may be the base.
       await correct({ layer: 'SURFACE', baseVersionId: VERSION, points: [{ text: 'Renk daha koyu' }] });
       expect((rounds.queueRound.mock.calls[1]![0] as { round: { baseVersionId: string } }).round.baseVersionId).toBe(VERSION);
@@ -610,11 +610,14 @@ describe('OC-10a photo-model routes', () => {
       expect([res.status, res.body.code]).toEqual([409, 'PHOTO_MODEL_IN_REVIEW']);
     });
 
-    it('FRAME is part 8\'s: 409 PHOTO_MODEL_FRAME_LAYER_UNAVAILABLE, nothing stored', async () => {
+    it('part 8: a FRAME correction is taken and queued like any other (the runner decides whether it runs as the frame layer or as PARTS)', async () => {
       two();
-      const res = await correct({ layer: 'FRAME', points: [{ text: 'Üç çubuk küçük halkaya birleşir' }] });
-      expect([res.status, res.body.code]).toEqual([409, 'PHOTO_MODEL_FRAME_LAYER_UNAVAILABLE']);
-      expect(rounds.queueRound).not.toHaveBeenCalled();
+      const res = await correct({ layer: 'FRAME', points: [{ text: 'Üç çubuk küçük halkaya birleşir', counts: { LEGS: 3 } }] });
+      expect(res.status).toBe(201);
+      expect(rounds.queueRound).toHaveBeenCalledTimes(1);
+      expect(rounds.queueRound.mock.calls[0]![0]).toMatchObject({
+        round: { origin: 'CORRECTION', layer: 'FRAME', baseVersionId: VERSION_2, points: [{ text: 'Üç çubuk küçük halkaya birleşir', photo: null, render: null, counts: { LEGS: 3 } }] },
+      });
     });
 
     it('the store\'s refusals: a round while one works 409, at the cap 409 with the reason and the options, a run ending 409; no run 409', async () => {
@@ -783,7 +786,7 @@ describe('OC-10a photo-model routes', () => {
       ]);
       expect(res.body.run.rounds[0].reason).toBeNull();
       expect(res.body.run.inReview).toBe(false);
-      expect(res.body.limits).toEqual({ roundsLeft: 4, allowance: 'AVAILABLE', reached: null, whenReached: [], canCorrect: true, layers: ['PARTS', 'SURFACE'] });
+      expect(res.body.limits).toEqual({ roundsLeft: 4, allowance: 'AVAILABLE', reached: null, whenReached: [], canCorrect: true, layers: ['PARTS', 'SURFACE', 'FRAME'] });
       const keys: string[] = [];
       const walk = (value: unknown): void => {
         if (Array.isArray(value)) value.forEach(walk);
@@ -803,7 +806,7 @@ describe('OC-10a photo-model routes', () => {
     it('at the cap: the reason and what the vendor can do; no correction offered', async () => {
       two();
       runs.productUsage.mockImplementationOnce(async () => ({ roundsUsed: 6, spentMicroUsd: 1_000_000n }));
-      expect((await http().get(base)).body.limits).toEqual({ roundsLeft: 0, allowance: 'AVAILABLE', reached: 'ROUNDS', whenReached: ['ACCEPT_EXISTING', 'ASK_TEAM'], canCorrect: false, layers: ['PARTS', 'SURFACE'] });
+      expect((await http().get(base)).body.limits).toEqual({ roundsLeft: 0, allowance: 'AVAILABLE', reached: 'ROUNDS', whenReached: ['ACCEPT_EXISTING', 'ASK_TEAM'], canCorrect: false, layers: ['PARTS', 'SURFACE', 'FRAME'] });
       runs.productUsage.mockImplementationOnce(async () => ({ roundsUsed: 1, spentMicroUsd: 5_400_000n }));
       expect((await http().get(base)).body.limits).toMatchObject({ roundsLeft: 0, allowance: 'USED_UP', reached: 'SPEND', canCorrect: false });
     });

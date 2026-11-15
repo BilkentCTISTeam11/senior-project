@@ -29,6 +29,8 @@ export interface OtherImage {
   image: Buffer;
   label: string;
   sheet: boolean;
+  /** Absent: a JPEG. Part 8's landmark map is a PNG (line drawing and text). */
+  mediaType?: 'image/png';
 }
 
 const NEUTRAL = '#8a8a8a';

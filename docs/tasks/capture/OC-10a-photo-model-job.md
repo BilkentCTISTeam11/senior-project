@@ -405,7 +405,7 @@ cache, so part 4's cost is the cost to quote, not the spike's.
 | 5 | `AiClient`: lease TTL per scope and scope `build`, `capture-build` cap 32 000, build ceiling, one `operationId` per run | **can start now** |
 | 6 | Checks: size, `PARTS_INTERSECT`, `PART_FLOATS`, `COLOUR_DIFFERS`, bar against landmark, pattern; fixtures; thresholds calibrated | **can start now** for the pure ones; calibration needs 3a |
 | 7 | Runner without the frame layer, image picker, storage methods and purge, `GET photo-model`, build button | needs 1b, 2a, 2b, 3c, 5, 6 |
-| 8 | Frame layer step | needs 4, 7 |
+| 8 | Frame layer step | **built** (2026-11-15, not committed; see "Part 8 as specified") |
 | 9 | Corrections, answers, added photos, caps | needs 7 |
 | 10 | Accept, tier value and every place it reaches, admin detail | needs 7 |
 | 11 | Web: photo slots (browser re-encode), build button, progress, waiting states | needs 2a, 7 |
@@ -1182,3 +1182,153 @@ CHECK `photo_model_accepts_outbox_check` (an ENQUEUE_PENDING row has both), the 
 - **`canStart`** is "no live run of the product": false while the accepted model is on its way, in review or approved and
   the run is ending (it was `!canCancel`, true in those states). The start itself refuses a second live run under the
   product lock (`enrol`, partial unique index: 409 `PHOTO_MODEL_RUN_EXISTS`).
+
+## Part 8 as specified: the frame layer step (2026-11-15)
+
+Written before the code, from rev 2 (D1, D4–D6, D9, D11), the as-built notes of parts 4, 7 and 9, OC-01's chair (v9) and plan
+rules 7–24. Where rev 2 and the code disagree this follows the code; the differences are listed at the end. Code:
+`apps/api/src/photo-model/` (`frame-layer.ts` new and pure, `photo-model.runner.ts`, `prompts.ts`, `round-checks.ts`,
+`photo-model.service.ts`, `vendor-projection.ts`). No migration, no new setting, no change in `packages/*`.
+
+### Where the step sits
+
+- **First round:** `PREPARE → [SCAN_MEASURE] → DRAFT (→ its repair) → BUILD (→ FIX → BUILD) → FRAME → RENDER → READY`. At BUILD,
+  once the draft has built, the runner asks D4's condition (`frameLayerCondition`): the draft has frame cylinders of a metal no
+  thicker than 15 mm, and the run's scan measure is usable (`landmarksUsable`) with at least 3 feet. When it holds, BUILD writes
+  no file and stores no check: the run goes to FRAME with the draft. FRAME makes the calls, puts the bars in place of the
+  drafted frame (`replaceFrame`), builds, checks, writes `build.glb` and the version, and enqueues the render (the state machine's
+  `FRAME → RENDER`; it is unchanged). When the condition does not hold, BUILD finishes the version as in part 7.
+- **A FRAME correction:** PREPARE decides once, from the base version's draft and the run's scan measure (`scan_measure` stays on
+  the row for the run's life): the condition holds → `PREPARE → FRAME → RENDER` (round kind `FRAME`, tasks `frame`, `frameFix`);
+  it does not → `PREPARE → REVISE → BUILD → RENDER`, run as a PARTS round (kind `REVISE`), the version's layer still FRAME. After
+  PREPARE the kind is read from the step, never decided again.
+
+### Inputs
+
+- **The scan measure:** `scan_measure.measure` as the worker writes it (`ScanMeasure`), read by `scanLandmarks` (feet paired and
+  centred, legs traced up the slices). A measure that is not that shape counts as no scan.
+- **The draft being framed:** the round's draft (first round) or the base version's draft (FRAME round), as the engine builds it
+  (`draftGeometry`: its rings and solid parts become landmarks).
+- **Photos:** the round's photo plan (D9). In a first round the plan was chosen for the draft (no other image); at FRAME it is
+  asked again with the map's bytes (`pickCallImages`, task `frame`).
+- **Other images:** the landmark map (`landmarkMapSvg`, rasterised to PNG in memory, never stored), and in a FRAME round the images
+  of the first two marked points (photo crop beside the base's render crop, as part 9 makes them). At most 3 (D9's `frame` row).
+- **Text:** a first round's frame task is part 4's `frameTask` byte for byte (what part 4 measured). A FRAME round's
+  (`productFrameTask`) carries the person's words fenced and escaped as part 9's round task does: this round's points with their
+  marks, the lineage's earlier sentences and answers. The stated LEGS count goes under "counted by the program"; every other key
+  (BARS_AT_MARK, DOORS …) on a line that says the program does not count it.
+- **Consent:** as part 9 (review B1): every author whose words would be sent, right before the call and again before its start is
+  noted; the set's uploader as at every call.
+
+### The paid calls
+
+- `frame` and at most one `frameFix`, through the runner's one `call()`: `capture-build`, lease scope `build`, operation
+  `pm-<runId>`, effort `high`, **`FRAME_SCHEMA` as structured output** (as the spike's and part 4's calls), 365 s and 32 000 output
+  tokens each (`call-limits.ts`). The fix gets the same evidence, the frame task, the first answer and what the program found:
+  ends in the air, counts that differ, bars it could not build, no bar at all.
+- Each start is noted on the row before the send; a task starts at most twice (one retry after a transient fault).
+- **Money.** First round: frame and frameFix are the round's later tasks, so each first start is sent only while the product's
+  booked spend is under its cap (as the repair); a retry likewise. FRAME round: the round starts only under the cap less 0.66 USD
+  (`mayStartRound`), `frame` is its first task, `frameFix` and every retry need the spend under the cap. A FRAME correction is one
+  of the product's six rounds. Worst case of a FRAME round: 4 starts × 1.04 = 4.16 USD (measured: 0.53 to 0.59 per frame call).
+  Part 7's "true worst case of a first round as built, four starts, 2.72 USD" no longer holds: a first round with a frame can
+  start eight calls (draft and repair at the draft's limits, frame and frameFix at the frame's, each twice), 4 × 0.68 + 4 × 1.04 =
+  6.88 USD; every start after the first is still sent only under the product's cap, so a product still ends at most one call over
+  it.
+
+### Checks the version gets (rule 19)
+
+| Code | When | Level |
+| --- | --- | --- |
+| `FRAME_END_LOOSE` | the bars were built: every end of `checkConnections`; a bar the model wrote that could not be built is listed as an end with a problem (never dropped silently) | FAIL with the ends, else OK |
+| `COUNT_DIFFERS` (new row) | a FRAME round with a stated LEGS count: the bars that reach the floor, mirror counted | FAIL when they differ, else OK |
+| `COUNTS_UNCHECKED` | every stated count no code counted (all of them when the round ran as PARTS) | NOT_CHECKED |
+| `PARTS_REMOVED`, `CHANGED_OUTSIDE_LAYER` | every round after the first. FRAME: only the frame's own parts (what `replaceFrame` removed and what the bars became) may go or change. FRAME run as PARTS: only frame parts (`framePartIds` of either draft) may change. PARTS_REMOVED also fails when the new frame has fewer bar pieces than the base version's frame record (OC-01: medium effort dropped three rails and every check passed) | FAIL when found |
+| `FRAME_UNMEASURED` | the draft has a frame: OK only when the bars were built from the scan's landmarks; NOT_CHECKED otherwise, with the reason (`NO_SCAN`, `LANDMARKS_BLOCKED`, `FEW_FEET`, or the frame layer's own: `CALL_FAILED`, `ANSWER_UNUSABLE`, `NO_BARS`, `DID_NOT_BUILD`, `INPUT_TOO_LARGE`, `PRODUCT_CAPPED`) and `ranAs: PARTS` for a FRAME correction run as PARTS | as said |
+
+A later round (PARTS, SURFACE, answers, added photos) that leaves a measured frame exactly as it was (its frame parts equal, value
+for value, to the base's) keeps the base's frame record, its ends checked again against the new draft's parts (a PARTS round may
+have moved what the bars end on), so FRAME_UNMEASURED stays OK and LEGS is counted; a round that changes the frame does not keep
+it. The record (`photo_model_versions.frame`, never sent to a vendor) holds the bars and joints, what they replaced and became,
+the ends, the legs, the bars per ring, the pieces, the polylines as built, and `fixed`; or `{ applied: false, why, ranAs? }`.
+
+Part 7 passed `framePresent` and the scan to the table, which said `MEASURED` (OK) whenever the scan was usable, although no frame
+layer ran. That row is now made true by the runner (owner answer 5: a thin frame without a usable scan is built, flagged, and a
+quick scan is suggested; the vendor's page reads FRAME_UNMEASURED NOT_CHECKED for that). A frame answer's questions are the
+version's model questions (a FRAME round drops the base's own, which were asked already).
+
+### When a FRAME correction runs, and when it runs as PARTS
+
+The route takes every FRAME correction (the 409 `PHOTO_MODEL_FRAME_LAYER_UNAVAILABLE` is gone). PREPARE runs it as FRAME when D4's
+condition holds on the base draft and the run's scan; otherwise as PARTS (no frame of thin metal bars, bars over 15 mm, no scan,
+landmarks blocked, fewer than 3 feet). Owner, part 4: thick or tapered legs keep the gate, so they always run as PARTS.
+
+### Failure and retry
+
+- **First round: the frame layer never fails a buildable first model.** An unusable answer, a refusal, a truncation, an input too
+  large, a second transient fault, the product's cap reached before the frame call, or an answer without one buildable bar: the
+  drafted frame stays and FRAME_UNMEASURED says why. A frame fix that fails keeps the first frame answer, its loose ends a FAIL. A
+  framed draft that does not build: the drafted one is built instead (`DID_NOT_BUILD`). Configuration faults fail and pause as
+  everywhere.
+- **FRAME round:** a frame call that fails fails the round (the run READY again, the round counted; given back when no start was
+  noted, part 9's rule). A frame fix that fails keeps the first answer. A framed draft that does not build fails the round as
+  `DRAFT_UNUSABLE`.
+- **Paid answers are kept on the row** (`work.frame`: the first answer awaiting its fix, the final answer, or why none applies)
+  before anything else can fail; a later claim builds from it without paying again.
+- Busy, rate limits, budgets, a stop: as every call (the start given back where nothing was billed; WAITING_BUDGET with a date).
+
+### What the vendor sees
+
+The step FRAME reads as `DRAFTING`. `limits.layers` is `['PARTS', 'SURFACE', 'FRAME']`. A FRAME version has `layer: 'FRAME'`; its
+check rows are the codes above (code, layer, level, the two flags, `action`); COUNT_DIFFERS FAIL is `CORRECT`; a
+FRAME_END_LOOSE FAIL is `CORRECT` (no BAR_END question in this part). A FRAME version whose FRAME_UNMEASURED row is NOT_CHECKED
+ran as PARTS or could not measure: the frame guarantee did not apply. No score, no amount, no bar name.
+
+### Differences from rev 2 (each one function or constant)
+
+1. D1 puts the checks before FRAME; they run once, on the framed build. BUILD before FRAME only proves the drafted frame builds
+   (the fallback).
+2. D4's slices "to the underside of the lowest part that is not frame": the scan is measured before any draft exists, so its
+   slices are the worker's default (every 40 mm up to 0.44 m); `work.scanSliceHeights` is not set.
+3. `FRAME_BAR_FROM_PHOTOS` (bar against landmark chain) is still not built.
+4. FRAME_END_LOOSE opens no BAR_END question (`CHECK_ROW_QUESTIONS` stays null): its action is CORRECT, a FRAME correction.
+5. `COUNT_DIFFERS` is a FAIL, not D5's "flag": a count the vendor stated and the model does not have needs their word.
+6. D9's frame images "side and back crops beside the same views' renders" are the marked points' own images (at most two).
+7. D6's "the version says the guarantee did not apply" is the FRAME_UNMEASURED row (NOT_CHECKED, `ranAs: PARTS`), no new field.
+8. BARS_AT_MARK is not counted by code: a mark is a rectangle on an image and is never mapped to millimetres.
+9. D1's "a FRAME round 2 calls" counts tasks; with one retry each a FRAME round can start 4.
+10. A first round's frame layer failing keeps the drafted frame (rev 2: the round would fail).
+11. `PHOTO_MODEL_PROMPT_VERSION` is `pm-4` (the product frame task).
+
+### Owner questions (the first option is what is built)
+
+1. **A loose bar end:** (a) no question; the row asks for a FRAME correction; (b) a BAR_END choice per end (floor, another bar,
+   a part, no such bar), answered as an ANSWER round, which runs the revise task (no landmarks).
+2. **A stated leg count that the frame does not have:** (a) FAIL, the vendor confirms or corrects; (b) a FLAG, accept without it.
+3. **A FRAME correction on a product whose model has no frame of thin bars:** (a) taken and run as PARTS, the version says so;
+   (b) refused with a 409 that says "use PARTS".
+4. **The first model's frame layer failing:** (a) the drafted frame stays, flagged; (b) the first round fails.
+5. **Scan slices from the draft (D4):** (a) the default slices until part 14 shows whether legs are missed; (b) a second scan job
+   after DRAFT with the draft's heights (one more worker wait, about a minute).
+6. **Why the frame is unmeasured, on the vendor's page.** FRAME_UNMEASURED NOT_CHECKED now also means: the frame call failed or
+   its answer was unusable, the framed model did not build, the cap was reached, or a FRAME correction ran as PARTS (the legs too
+   thick, for instance, with a good scan). The vendor's row carries no detail, so "a quick scan lets the system measure the legs"
+   (owner answer 5) would be wrong advice in those cases. (a) A closed reason on that one vendor row (`NO_SCAN`, `SCAN_UNUSABLE`,
+   `FRAME_LAYER_FAILED`, `RAN_AS_PARTS`), a shape change the web follows (recommended; not built); (b) one sentence for every
+   case that does not suggest a scan.
+
+### Tests, and what only part 14 can show
+
+Unit specs with the stand-in client (no call leaves the process): `frame-layer.spec.ts` (the pure functions on part 4's table
+and its scan, `__fixtures__/frame-fixtures.ts`) and `photo-model.runner.frame.spec.ts` (both round kinds through the runner: the
+call's limits, schema and images, the fix, every fallback, the kept answer, the rows). Database checks (run by the owner on a
+disposable database): the part 8 blocks of `test/photo-model-runner.db-check.ts` (the real check thread on a framed build, a
+FRAME round end to end, a FRAME round run as PARTS, a refused frame call) and `test/photo-model-runs.db-check.ts` (BUILD → FRAME,
+PREPARE → FRAME only for FRAME, the frame record and its score-key refusal).
+
+Not verified until a paid run (part 14): whether `FRAME_SCHEMA` as a structured output goes through the product client as it did
+through the spike's SDK call (a refused schema is AI_REQUEST_INVALID, a configuration fault that pauses claims for 30 minutes);
+the frame call's time and tokens with the product's photo plan and map (part 4 measured 185 to 226 s, 17 000 to 20 000 tokens on
+the chair; the limits are 365 s and 32 000); the map's text rendered by the server's librsvg (fonts); a vendor's FRAME correction
+written in Turkish through `productFrameTask` (part 4 measured the owner's eight sentences through `frameTask`); and whether the
+default slices find the legs of a product other than the chair and the table.

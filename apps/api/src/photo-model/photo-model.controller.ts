@@ -168,7 +168,7 @@ class PhotoModelLimitsResponse implements VendorLimitsView {
   @ApiProperty({ enum: [...VENDOR_CAP_OPTIONS], isArray: true, description: 'What the vendor can do once a cap is reached: accept a version that exists, or ask the team; empty otherwise' })
   whenReached!: VendorLimitsView['whenReached'];
   @ApiProperty({ description: 'A correction, answers or added photos would be taken as a round now' }) canCorrect!: boolean;
-  @ApiProperty({ enum: [...VENDOR_CORRECTION_LAYERS], isArray: true, description: 'The layers a correction may name today (FRAME comes with the frame layer)' })
+  @ApiProperty({ enum: [...VENDOR_CORRECTION_LAYERS], isArray: true, description: 'The layers a correction may name' })
   layers!: VendorLimitsView['layers'];
 }
 
@@ -188,7 +188,7 @@ class PhotoModelCorrectionPointBody {
   @ApiPropertyOptional({ ...COUNT_SCHEMA, nullable: true, description: `Stated counts (${COUNT_KEYS_TEXT}); BARS_AT_MARK needs a mark` }) counts?: VendorRoundPointView['counts'];
 }
 export class PhotoModelCorrectionBody {
-  @ApiProperty({ enum: ['PARTS', 'SURFACE', 'FRAME'], description: 'One layer per round. FRAME answers 409 PHOTO_MODEL_FRAME_LAYER_UNAVAILABLE until the frame layer ships' }) layer!: string;
+  @ApiProperty({ enum: ['PARTS', 'SURFACE', 'FRAME'], description: 'One layer per round. FRAME runs as the frame layer when the run\'s scan can measure the frame, else as PARTS' }) layer!: string;
   @ApiProperty({ type: [PhotoModelCorrectionPointBody], minItems: 1, maxItems: 5 }) points!: PhotoModelCorrectionPointBody[];
   @ApiPropertyOptional({ format: 'uuid', description: 'The version to correct (any rendered version of the run: that is how a vendor goes back); default the newest' }) baseVersionId?: string;
 }
@@ -341,13 +341,13 @@ export class VendorPhotoModelController {
   @ApiBody({ type: PhotoModelCorrectionBody })
   @ApiOperation({
     summary:
-      'Part 9: a correction round: 1 to 5 points of ONE layer (PARTS or SURFACE), each one sentence (≤ 300 characters) with an optional photo rectangle, ' +
+      'Part 9: a correction round: 1 to 5 points of ONE layer (PARTS, SURFACE or FRAME), each one sentence (≤ 300 characters) with an optional photo rectangle, ' +
       'an optional rectangle on one of the six views of the base version and optional closed counts. Makes ONE new version from the base (default: the newest). ' +
+      'Part 8: a FRAME round runs as the frame layer when the run\'s scan can measure the frame, else as a PARTS round (its version\'s FRAME_UNMEASURED row is then NOT_CHECKED). ' +
       'Rectangles are shares (0 to 1) of the photo or the render. Answers the projection. ' +
       `${GATES}; 503 PHOTO_MODEL_CONSENT_TEXT_UNRELEASED, PHOTO_MODEL_PAUSED; 400 OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED, ROUND_INVALID, LAYER_INVALID, LAYERS_MIXED, POINTS_COUNT, ` +
       'TEXT_INVALID, PHOTO_MARK_INVALID, RENDER_MARK_INVALID, COUNTS_INVALID, BASE_INVALID (each with `field`); 409 PHOTO_MODEL_NO_RUN, PHOTO_MODEL_IN_REVIEW, PHOTO_MODEL_WORKING (a round ' +
-      'is under way), PHOTO_MODEL_RUN_ENDING, PHOTO_MODEL_CAP_REACHED (details.reason ROUNDS | SPEND, details.options ACCEPT_EXISTING, ASK_TEAM), ' +
-      'PHOTO_MODEL_FRAME_LAYER_UNAVAILABLE (nothing is stored)',
+      'is under way), PHOTO_MODEL_RUN_ENDING, PHOTO_MODEL_CAP_REACHED (details.reason ROUNDS | SPEND, details.options ACCEPT_EXISTING, ASK_TEAM)',
   })
   @ApiCreatedResponse({ type: PhotoModelResponse })
   async correct(

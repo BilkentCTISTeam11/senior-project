@@ -113,8 +113,12 @@ export function roundChangeRows(input: RoundChangeInput): CheckRow[] {
  */
 export function withCheckRows(table: CheckTable, rows: readonly CheckRow[]): CheckTable {
   if (rows.length === 0) return table;
-  const all = [...table.rows, ...rows];
+  return tableOfRows([...table.rows, ...rows]);
+}
+
+/** A check table made from its rows, by the table's own rule: the band, the counts and the unchecked layers. */
+export function tableOfRows(all: readonly CheckRow[]): CheckTable {
   const counts: Record<CheckLevel, number> = { FAIL: 0, FLAG: 0, OK: 0, NOT_CHECKED: 0 };
   for (const each of all) counts[each.level] += 1;
-  return { rows: all, band: vendorBand(all), uncheckedLayers: [...new Set(all.filter((each) => each.level === 'NOT_CHECKED').map((each) => each.layer))], counts };
+  return { rows: [...all], band: vendorBand(all), uncheckedLayers: [...new Set(all.filter((each) => each.level === 'NOT_CHECKED').map((each) => each.layer))], counts };
 }

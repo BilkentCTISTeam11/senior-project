@@ -174,12 +174,13 @@ describe('a correction round (PARTS, SURFACE) to READY', () => {
     expect((t.store.versions.at(-1)!.input.draft as { boxes: { id: string }[] }).boxes.map((box) => box.id)).toEqual(['body']);
   });
 
-  it('a FRAME correction is part 8\'s: it fails as ROUND_NOT_SUPPORTED before any call, and the run is READY again', async () => {
-    const t = setup();
+  it('part 8: a FRAME correction on a model without a frame of thin bars (and no scan) runs as a PARTS round; the version says so', async () => {
+    const t = setup({ script: [answer()] });
     t.store.queue({ origin: 'CORRECTION', layer: 'FRAME', baseVersionId: t.baseVersionId, points: [{ text: 'x', photo: null, render: null, counts: null }] });
-    expect(await t.tick()).toEqual(['failed']);
-    expect(t.store).toMatchObject({ status: 'READY', failureCode: 'ROUND_NOT_SUPPORTED' });
-    expect(t.ai.calls).toHaveLength(0);
+    expect(await t.tick()).toEqual(['waiting-worker']);
+    expect(t.store.notes).toEqual(['+revise']);
+    expect(textOf(t.ai.calls[0]!)).toContain('These corrections are about the parts');
+    expect(t.store.versions.at(-1)!.input.frame).toEqual({ schemaVersion: 1, applied: false, why: 'NO_FRAME', ranAs: 'PARTS' });
   });
 });
 

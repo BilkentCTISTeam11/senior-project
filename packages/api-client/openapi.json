@@ -1810,6 +1810,106 @@
         ],
         "type": "object"
       },
+      "CaptureLeaveCheckAdvice": {
+        "properties": {
+          "code": {
+            "description": "SHOOT_BLURRED and TAKE_CLOSEUP have no approved sentence yet: a client leaves out any code it has no sentence for.",
+            "enum": [
+              "RESHOOT_MORE_LIGHT",
+              "RESHOOT_SOFTER_LIGHT",
+              "RESHOOT_SIDE_PASS",
+              "RESHOOT_SLOWER",
+              "RESHOOT_CLEAR_SURROUNDINGS",
+              "REMOVE_ITEMS_ON_PRODUCT",
+              "ADD_CLOSEUP",
+              "USE_PHOTO_ROUTE",
+              "MORE_LIGHT",
+              "LEFT_SIDE_DARK",
+              "RIGHT_SIDE_DARK",
+              "AGAINST_WALL_USE_FIXED_MODE",
+              "CLEAR_SURROUNDINGS",
+              "CHECK_SIZE",
+              "PHOTO_NOT_FRONTAL",
+              "SHOOT_BLURRED",
+              "TAKE_CLOSEUP"
+            ],
+            "type": "string"
+          },
+          "params": {
+            "$ref": "#/components/schemas/CaptureLeaveCheckAdviceParams"
+          }
+        },
+        "required": [
+          "code",
+          "params"
+        ],
+        "type": "object"
+      },
+      "CaptureLeaveCheckAdviceParams": {
+        "properties": {
+          "part": {
+            "enum": [
+              "HANDLE",
+              "LEG",
+              "EDGE",
+              "SURFACE",
+              "BACK",
+              "TOP",
+              "FRONT"
+            ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "CaptureLeaveCheckDto": {
+        "properties": {
+          "assetId": {
+            "description": "The root scan whose stored reference photos (the evidence upload's) are checked",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "assetId"
+        ],
+        "type": "object"
+      },
+      "CaptureLeaveCheckResponse": {
+        "properties": {
+          "advice": {
+            "items": {
+              "$ref": "#/components/schemas/CaptureLeaveCheckAdvice"
+            },
+            "type": "array"
+          },
+          "checkedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "evidenceId": {
+            "description": "The photo set that was checked",
+            "format": "uuid",
+            "type": "string"
+          },
+          "frames": {
+            "description": "How many photos were checked",
+            "type": "number"
+          },
+          "readable": {
+            "description": "False when the photos could not be read: there is no advice; show \"the check is not available now\"",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "evidenceId",
+          "checkedAt",
+          "frames",
+          "readable",
+          "advice"
+        ],
+        "type": "object"
+      },
       "CapturePositionDto": {
         "properties": {
           "x": {
@@ -9989,7 +10089,7 @@
             "type": "string"
           },
           "layer": {
-            "description": "One layer per round. FRAME answers 409 PHOTO_MODEL_FRAME_LAYER_UNAVAILABLE until the frame layer ships",
+            "description": "One layer per round. FRAME runs as the frame layer when the run's scan can measure the frame, else as PARTS",
             "enum": [
               "PARTS",
               "SURFACE",
@@ -10074,11 +10174,12 @@
             "type": "boolean"
           },
           "layers": {
-            "description": "The layers a correction may name today (FRAME comes with the frame layer)",
+            "description": "The layers a correction may name",
             "items": {
               "enum": [
                 "PARTS",
-                "SURFACE"
+                "SURFACE",
+                "FRAME"
               ],
               "type": "string"
             },
@@ -30212,6 +30313,52 @@
         ]
       }
     },
+    "/api/v1/vendor/products/{productId}/capture-leave-check": {
+      "post": {
+        "operationId": "VendorCaptureLeaveCheckController_check_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "productId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CaptureLeaveCheckDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaptureLeaveCheckResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Check the reference photos already uploaded for a scan (the evidence upload) for missing sides, blur and parts that need a close-up, before the vendor leaves the product. Nothing is uploaded again and nothing is kept. Only the person who uploaded the photos, with a current OBJECT_CAPTURE consent. It never blocks or changes a scan: on any error show \"the check is not available now\". 400 OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED, SURFACE_SPEC_INVALID; 403 LEAVE_CHECK_NOT_UPLOADER; 404 NOT_FOUND; 409 LEAVE_CHECK_NO_FRAMES; 429 CAPTURE_LEAVE_CHECK_ASSET_LIMIT (3 a scan), CAPTURE_LEAVE_CHECK_DAILY_LIMIT (30 a day per store with the pre-check; Retry-After says when it ends), AI_BUSY, AI_RATE_LIMITED, or 5 a minute per user; 502 AI_OUTPUT_FAILED; 503 CAPTURE_LEAVE_CHECK_UNAVAILABLE, AI_BUDGET_EXCEEDED, AI_UNAVAILABLE, EVIDENCE_STORAGE_UNAVAILABLE; 504 AI_TIMEOUT",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
     "/api/v1/vendor/products/{productId}/capture-precheck": {
       "get": {
         "operationId": "VendorCapturePrecheckController_latest_v1",
@@ -30506,7 +30653,7 @@
             "bearer": []
           }
         ],
-        "summary": "Part 9: a correction round: 1 to 5 points of ONE layer (PARTS or SURFACE), each one sentence (≤ 300 characters) with an optional photo rectangle, an optional rectangle on one of the six views of the base version and optional closed counts. Makes ONE new version from the base (default: the newest). Rectangles are shares (0 to 1) of the photo or the render. Answers the projection. 503 PHOTO_MODEL_UNAVAILABLE (switched off); 403 PHOTO_MODEL_NOT_OPEN (the vendor is not on the list yet); 503 PHOTO_MODEL_CONSENT_TEXT_UNRELEASED, PHOTO_MODEL_PAUSED; 400 OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED, ROUND_INVALID, LAYER_INVALID, LAYERS_MIXED, POINTS_COUNT, TEXT_INVALID, PHOTO_MARK_INVALID, RENDER_MARK_INVALID, COUNTS_INVALID, BASE_INVALID (each with `field`); 409 PHOTO_MODEL_NO_RUN, PHOTO_MODEL_IN_REVIEW, PHOTO_MODEL_WORKING (a round is under way), PHOTO_MODEL_RUN_ENDING, PHOTO_MODEL_CAP_REACHED (details.reason ROUNDS | SPEND, details.options ACCEPT_EXISTING, ASK_TEAM), PHOTO_MODEL_FRAME_LAYER_UNAVAILABLE (nothing is stored)",
+        "summary": "Part 9: a correction round: 1 to 5 points of ONE layer (PARTS, SURFACE or FRAME), each one sentence (≤ 300 characters) with an optional photo rectangle, an optional rectangle on one of the six views of the base version and optional closed counts. Makes ONE new version from the base (default: the newest). Part 8: a FRAME round runs as the frame layer when the run's scan can measure the frame, else as a PARTS round (its version's FRAME_UNMEASURED row is then NOT_CHECKED). Rectangles are shares (0 to 1) of the photo or the render. Answers the projection. 503 PHOTO_MODEL_UNAVAILABLE (switched off); 403 PHOTO_MODEL_NOT_OPEN (the vendor is not on the list yet); 503 PHOTO_MODEL_CONSENT_TEXT_UNRELEASED, PHOTO_MODEL_PAUSED; 400 OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED, ROUND_INVALID, LAYER_INVALID, LAYERS_MIXED, POINTS_COUNT, TEXT_INVALID, PHOTO_MARK_INVALID, RENDER_MARK_INVALID, COUNTS_INVALID, BASE_INVALID (each with `field`); 409 PHOTO_MODEL_NO_RUN, PHOTO_MODEL_IN_REVIEW, PHOTO_MODEL_WORKING (a round is under way), PHOTO_MODEL_RUN_ENDING, PHOTO_MODEL_CAP_REACHED (details.reason ROUNDS | SPEND, details.options ACCEPT_EXISTING, ASK_TEAM)",
         "tags": [
           "vendor"
         ]

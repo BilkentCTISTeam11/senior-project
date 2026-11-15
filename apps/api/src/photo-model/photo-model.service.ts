@@ -383,8 +383,8 @@ export class PhotoModelService {
 
   /**
    * POST a correction round (spec D6): 1 to 5 points of ONE layer, made into ONE new version. Validated by
-   * `parseCorrectionRound` against the live set's size; the layer FRAME is part 8's (409
-   * PHOTO_MODEL_FRAME_LAYER_UNAVAILABLE, nothing stored); the base is the given version or the newest rendered one, and must
+   * `parseCorrectionRound` against the live set's size; a FRAME round runs as the frame layer or, where D4's condition does not
+   * hold, as PARTS (part 8, the runner decides); the base is the given version or the newest rendered one, and must
    * be a rendered version of the run whose files exist; a render mark must be on one of the base's six views. Rectangles
    * are shares of the photo or the render and are only ever used to cut them. Then `queueRound` (the run's lock, the caps,
    * the base, the marks), once more on a deadlock.
@@ -395,9 +395,8 @@ export class PhotoModelService {
     if (!set || set.id !== run.evidenceId) throw conflict('PHOTO_MODEL_RUN_ENDING', 'The photos of this run have ended; its model files are about to be deleted.');
     const parsed = parseCorrectionRound(input.body, { frameCount: set.frameCount });
     if (!parsed.ok) throw bad(parsed.code, 'points', CORRECTION_REFUSAL_TEXT[parsed.code], parsed.point === undefined ? undefined : { point: parsed.point });
-    if (parsed.layer === 'FRAME') {
-      throw conflict('PHOTO_MODEL_FRAME_LAYER_UNAVAILABLE', 'Corrections of the frame layer (legs, bars) are not available yet; describe the change as a PARTS correction or ask the team.');
-    }
+    // Part 8 (D6): a FRAME correction is taken like any other. The runner decides at PREPARE whether it runs as the frame layer
+    // (D4's condition on the base draft and the run's scan) or as a PARTS round, and the version says which.
     const base = await this.baseVersion(input.vendorId, run.id, (input.body as { baseVersionId?: unknown }).baseVersionId);
     const offBase = parsed.points.findIndex((point) => point.render !== null && point.render.versionId !== base.id);
     if (offBase >= 0) {

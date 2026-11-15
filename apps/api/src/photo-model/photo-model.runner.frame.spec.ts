@@ -1,0 +1,372 @@
+import { randomUUID } from 'node:crypto';
+import { PhotoModelBuildError, type CheckRow, type CheckTable } from '@keyif/photo-model';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { AiError } from '../ai/ai.errors';
+import type { AiRequest } from '../ai/ai.types';
+import { TABLE_DRAFT, TABLE_FRAME_ANSWER, TABLE_FRAME_LOOSE, TABLE_FRAME_TWO_LEGS, TABLE_SCAN_ROW, TABLE_SIZE } from './__fixtures__/frame-fixtures';
+import { MemoryRunStore } from './__fixtures__/memory-run-store';
+import { ThreadedPhotoModelBuilder } from './photo-model-builder';
+import { builtOutput, fakeAi, fakeBuilder, fakeJobs, fakeStorage, runnerWith, testPhoto, testRender, testTable, unbuiltOutput, type AiStep, type FakeWorld } from './__fixtures__/runner-fakes';
+import { FRAME_SCHEMA } from './prompts';
+import { tableOfRows } from './round-checks';
+import { hasScoreKey } from './run-state';
+import { PHOTO_MODEL_VIEWS } from './storage-keys';
+
+/**
+ * OC-10a part 8: the frame layer step on a run held in memory, with a scripted client (no call leaves the process). The table
+ * of part 4's measurement: a top on four thin steel legs, its scan's four feet. The same rounds run against the real stores in
+ * `test/photo-model-runner.db-check.ts` (part 8 block).
+ */
+let photos: Buffer[];
+let render: Buffer;
+beforeAll(async () => {
+  photos = await Promise.all(['#e9e4da', '#b0a090', '#404040', '#806040'].map((colour) => testPhoto(colour, 96)));
+  render = await testRender('#777777', 96);
+});
+
+const VENDOR = randomUUID();
+const sha = (index: number) => index.toString(16).padStart(2, '0').repeat(32);
+const rect = { x: 0.1, y: 0.2, w: 0.5, h: 0.4 };
+
+/** The fake builder's table, as the real one has it for a framed draft: FRAME_UNMEASURED says MEASURED for a usable scan. */
+const frameTable = (): CheckTable => {
+  const rows: CheckRow[] = [
+    ...testTable().rows,
+    { code: 'FRAME_UNMEASURED', layer: 'frame', level: 'OK', independent: 'yes', calibrated: true, question: false, reshoot: false, detail: { outcome: 'MEASURED', reason: null } },
+  ];
+  return tableOfRows(rows);
+};
+
+interface CheckInput { framePresent: boolean; connections: { ends: { bar: string; touches: string | null; problem: string | null }[] } | null; scan: unknown }
+
+function setup(options: { script?: AiStep[]; scan?: Record<string, unknown> | null; base?: Record<string, unknown>; baseFrame?: Record<string, unknown> | null } = {}) {
+  const store = new MemoryRunStore({ productId: randomUUID(), vendorId: VENDOR, evidenceId: randomUUID(), scanAssetId: null });
+  store.scanMeasure = options.scan === undefined ? TABLE_SCAN_ROW : options.scan;
+  const world: FakeWorld = {
+    product: { id: store.ids.productId, vendorId: VENDOR, name: 'Masa', category: 'Masa', ...TABLE_SIZE, object: true, vendorApproved: true },
+    allowed: true, consent: true, setId: store.ids.evidenceId, slots: ['FRONT', 'DIAGONAL_LEFT', 'SIDE', 'CLOSEUP'], frames: photos, framesGone: false,
+  };
+  const ai = fakeAi(options.script ?? []);
+  const jobs = fakeJobs();
+  const storage = fakeStorage();
+  const builder = fakeBuilder();
+  builder.table = frameTable();
+  const checks: CheckInput[] = [];
+  const built: Record<string, unknown>[] = [];
+  const build = builder.build;
+  builder.build = async (input, signal) => { built.push(input.draft as Record<string, unknown>); return build(input, signal); };
+  builder.check = async (input) => { checks.push(input as unknown as CheckInput); builder.checks++; return builder.table; };
+  const { runner } = runnerWith({ store: store.asStore, ai, jobs, storage, builder, world });
+  const tick = async () => (await runner.runOnce()).outcomes;
+  return { store, world, ai, jobs, storage, builder, runner, tick, checks, built };
+}
+
+/**
+ * A first round at its start: PENDING at PREPARE. The run's row already holds the scan's measure and names no scan asset, so it
+ * goes on to DRAFT at once (the scan job's own wait is part 7's spec); what FRAME reads is the measure on the row.
+ */
+const firstRound = (t: ReturnType<typeof setup>) => expect(t.store.ids.scanAssetId).toBeNull();
+
+/** A run with one rendered version of the table (the base), its renders stored, READY. */
+function withBase(t: ReturnType<typeof setup>, draft: Record<string, unknown> = TABLE_DRAFT, frame: Record<string, unknown> | null = null): string {
+  const id = t.store.addReadyVersion(structuredClone(draft), [0, 1, 2, 3].map(sha), { renders: true, checks: [] });
+  if (frame) t.store.versions.at(-1)!.input.frame = frame;
+  for (const view of PHOTO_MODEL_VIEWS) t.storage.objects.set(t.store.versions.at(-1)!.renders!.find((entry) => entry.view === view)!.key, render);
+  t.store.status = 'READY';
+  t.store.step = 'READY';
+  t.store.roundId = null;
+  return id;
+}
+
+const textOf = (call: AiRequest<unknown>): string => (call.messages[0]!.content.at(-1) as { text: string }).text;
+const labelsOf = (call: AiRequest<unknown>): string[] => call.messages[0]!.content.filter((block) => block.type === 'text').map((block) => (block as { text: string }).text.slice(0, 24)).slice(0, -1);
+const imagesOf = (call: AiRequest<unknown>) => call.messages[0]!.content.filter((block) => block.type === 'image') as { mediaType: string; cache?: true }[];
+const rowsOf = (t: ReturnType<typeof setup>) => t.store.versions.at(-1)!.input.checks as CheckRow[];
+const rowOf = (t: ReturnType<typeof setup>, code: string) => rowsOf(t).find((row) => row.code === code);
+const frameOf = (t: ReturnType<typeof setup>) => t.store.versions.at(-1)!.input.frame as Record<string, unknown> | null;
+const draftOf = (t: ReturnType<typeof setup>) => t.store.versions.at(-1)!.input.draft as { cylinders: { id: string }[]; boxes: unknown[]; questions?: unknown[] };
+
+describe('part 8: a first round with a frame the scan can measure', () => {
+  it('DRAFT, BUILD, FRAME in one claim: the frame call (structured output, the frame\'s limits, the map after the photos), the bars in place of the drafted legs, the version with its ends', async () => {
+    const t = setup({ script: [TABLE_DRAFT, TABLE_FRAME_ANSWER] });
+    firstRound(t);
+    expect(await t.tick()).toEqual(['waiting-worker']);
+    expect(t.store.notes).toEqual(['+draft', '+frame']);
+    const [draftCall, frameCall] = t.ai.calls;
+    expect(draftCall).not.toHaveProperty('schema');
+    expect(frameCall).toMatchObject({ feature: 'capture-build', leaseScope: 'build', operationId: `pm-${t.store.id}`, effort: 'high', maxTokens: 32_000, timeoutMs: 365_000, schema: FRAME_SCHEMA });
+    // The photos (same plan as the draft), then the map as a PNG; the cache flags on the last photo and the map.
+    expect(labelsOf(frameCall!)).toEqual(['Photo 0', 'Photo 1', 'Photo 2', 'Photo 3', 'The map of the landmarks']);
+    expect(imagesOf(frameCall!).map((image) => [image.mediaType, image.cache === true])).toEqual([
+      ['image/jpeg', false], ['image/jpeg', false], ['image/jpeg', false], ['image/jpeg', true], ['image/png', true],
+    ]);
+    // The map really is a PNG (the request names its type; a JPEG label on PNG bytes is refused by the provider).
+    const map = Buffer.from((imagesOf(frameCall!).at(-1) as unknown as { data: string }).data, 'base64');
+    expect(map.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
+    const text = textOf(frameCall!);
+    expect(text).toContain('Task: write the frame of this product, and only the frame');
+    expect(text).toContain('- F4: (1740, 0, 930)');
+    expect(text).toContain('top.under.front-right');
+    expect(text).not.toContain('<corrections>');
+
+    // BUILD built the drafted table (and wrote nothing); FRAME built the framed one, checked it and wrote the version.
+    expect(t.built.map((draft) => (draft.cylinders as { id: string }[]).map((c) => c.id))).toEqual([['leg'], ['front_leg', 'back_leg']]);
+    expect(t.checks).toHaveLength(1);
+    expect(t.checks[0]).toMatchObject({ framePresent: true, scan: { landmarksUsable: true, feet: 4 } });
+    expect(t.checks[0]!.connections!.ends).toHaveLength(4);
+    expect(t.checks[0]!.connections!.ends.every((end) => end.touches !== null && end.problem === null)).toBe(true);
+    expect(t.store.versions).toHaveLength(1);
+    expect(draftOf(t).cylinders.map((c) => c.id)).toEqual(['front_leg', 'back_leg']);
+    expect(draftOf(t).boxes).toEqual(TABLE_DRAFT.boxes);
+    expect(frameOf(t)).toMatchObject({ applied: true, fixed: false, removed: ['leg'], parts: ['front_leg', 'back_leg'], pieces: 4, feet: 4 });
+    expect(rowOf(t, 'FRAME_UNMEASURED')).toMatchObject({ level: 'OK' });
+    // The frame answer's question comes first; the draft's own uncertain sentence after it.
+    expect(t.store.versions[0]!.questions.map((question) => [question.code, question.text])).toEqual([
+      ['MODEL_BAR_PRESENT', 'Bacakların arasında bir alt çıta var mı?'], ['UNCERTAIN', 'Are the legs welded to a frame under the top?'],
+    ]);
+    expect(hasScoreKey(t.store.versions[0]!.input)).toBe(false);
+    expect(t.jobs.jobs).toEqual([{ type: 'photo-model-render', versionId: t.store.versions[0]!.id, tries: 1 }]);
+    expect(t.store).toMatchObject({ status: 'WAITING_WORKER', step: 'RENDER', work: null });
+  });
+
+  it('an end in the air: the one frame fix gets the loose end and the first answer; its answer is built (fixed: true)', async () => {
+    const t = setup({ script: [TABLE_DRAFT, TABLE_FRAME_LOOSE, TABLE_FRAME_ANSWER] });
+    firstRound(t);
+    expect(await t.tick()).toEqual(['waiting-worker']);
+    expect(t.store.notes).toEqual(['+draft', '+frame', '+frameFix']);
+    const fix = t.ai.calls[2]!;
+    expect(fix).toMatchObject({ maxTokens: 32_000, schema: FRAME_SCHEMA });
+    expect(textOf(fix)).toContain('These ends of bars are not joined as they must be');
+    expect(textOf(fix)).toContain('front_leg.to');
+    expect(textOf(fix)).toContain('"top.under.front-right + (-197, -60, -131)"');
+    expect(frameOf(t)).toMatchObject({ applied: true, fixed: true });
+    expect(t.checks[0]!.connections!.ends.every((end) => end.touches !== null)).toBe(true);
+  });
+
+  it('a fix that fails keeps the first answer: its loose end is a FRAME_END_LOOSE input, never dropped; a second fix is never sent', async () => {
+    const t = setup({ script: [TABLE_DRAFT, TABLE_FRAME_LOOSE, new AiError('AI_REFUSAL')] });
+    firstRound(t);
+    expect(await t.tick()).toEqual(['waiting-worker']);
+    expect(t.store.notes).toEqual(['+draft', '+frame', '+frameFix']);
+    expect(frameOf(t)).toMatchObject({ applied: true, fixed: false });
+    expect(t.checks[0]!.connections!.ends.filter((end) => end.touches === null)).toMatchObject([{ bar: 'front_leg' }]);
+  });
+
+  it('a frame call that fails, an answer that cannot be read, or the product\'s cap: the drafted frame stays and the version says why (never a failed first model)', async () => {
+    for (const [script, why, notes] of [
+      [[TABLE_DRAFT, new AiError('AI_REFUSAL')], 'CALL_FAILED', ['+draft', '+frame']],
+      [[TABLE_DRAFT, 'not an object'], 'ANSWER_UNUSABLE', ['+draft', '+frame']],
+      [[TABLE_DRAFT, { topology: 'no bars here' }, { bars: 'none' }], 'NO_BARS', ['+draft', '+frame', '+frameFix']],
+    ] as [AiStep[], string, string[]][]) {
+      const t = setup({ script });
+      firstRound(t);
+      expect(await t.tick()).toEqual(['waiting-worker']);
+      expect(t.store.notes).toEqual(notes);
+      expect(t.store.versions).toHaveLength(1);
+      expect(draftOf(t).cylinders.map((c) => c.id)).toEqual(['leg']);
+      expect(frameOf(t)).toEqual({ schemaVersion: 1, applied: false, why });
+      expect(rowOf(t, 'FRAME_UNMEASURED')).toMatchObject({ level: 'NOT_CHECKED', independent: 'no', detail: { frameLayer: why } });
+      expect(t.checks[0]!.connections).toBeNull();
+    }
+
+    const capped = setup({ script: [TABLE_DRAFT] });
+    firstRound(capped);
+    capped.store.spentMicroUsd = 6_000_000n;
+    expect(await capped.tick()).toEqual(['waiting-worker']);
+    expect(capped.store.notes).toEqual(['+draft']);
+    expect(frameOf(capped)).toEqual({ schemaVersion: 1, applied: false, why: 'PRODUCT_CAPPED' });
+  });
+
+  it('a framed draft that does not build: the drafted one is built instead (DID_NOT_BUILD)', async () => {
+    const t = setup({ script: [TABLE_DRAFT, TABLE_FRAME_ANSWER] });
+    firstRound(t);
+    // BUILD's build of the drafted table, then FRAME's of the framed one (fails), then the drafted one again.
+    t.builder.outputs.push(builtOutput(), unbuiltOutput());
+    expect(await t.tick()).toEqual(['waiting-worker']);
+    expect(t.built).toHaveLength(3);
+    expect(draftOf(t).cylinders.map((c) => c.id)).toEqual(['leg']);
+    expect(frameOf(t)).toEqual({ schemaVersion: 1, applied: false, why: 'DID_NOT_BUILD' });
+  });
+
+  it('a paid frame answer is kept on the row before the build: a build thread fault is tried again a minute later without a second call', async () => {
+    const t = setup({ script: [TABLE_DRAFT, TABLE_FRAME_ANSWER] });
+    firstRound(t);
+    t.builder.outputs.push(builtOutput(), new PhotoModelBuildError('FAILED', 'the thread died'));
+    expect(await t.tick()).toEqual(['delayed']);
+    expect(t.store).toMatchObject({ status: 'PENDING', step: 'FRAME', work: { frame: { stage: 'FINAL', fixed: false } } });
+    t.store.comeDue();
+    expect(await t.tick()).toEqual(['waiting-worker']);
+    expect(t.ai.calls).toHaveLength(2);
+    expect(frameOf(t)).toMatchObject({ applied: true });
+  });
+
+  it('no scan, or a scan whose landmarks are blocked: no frame call; the frame is FRAME_UNMEASURED (part 7 would have said OK for a usable scan without a frame layer)', async () => {
+    const none = setup({ script: [TABLE_DRAFT], scan: null });
+    expect(await none.tick()).toEqual(['waiting-worker']);
+    expect(none.store.notes).toEqual(['+draft']);
+    expect(frameOf(none)).toBeNull();
+    expect(rowOf(none, 'FRAME_UNMEASURED')).toMatchObject({ level: 'NOT_CHECKED', detail: { frameLayer: 'NOT_RUN' } });
+  });
+
+  it('a draft without a frame never reaches FRAME and its rows are as before', async () => {
+    const plain = structuredClone(TABLE_DRAFT) as { cylinders: unknown[] };
+    plain.cylinders = [];
+    const t = setup({ script: [plain] });
+    t.builder.table = tableOfRows(testTable().rows);
+    expect(await t.tick()).toEqual(['waiting-worker']);
+    expect(t.store.notes).toEqual(['+draft']);
+    expect(frameOf(t)).toBeNull();
+    expect(t.checks[0]).toMatchObject({ framePresent: false, connections: null });
+  });
+});
+
+describe('part 8: the real build and check threads on the framed table', () => {
+  it('the drafted table builds, the framed one builds, and its check table has the ends of the bars (FRAME_END_LOOSE OK) and a measured frame', async () => {
+    const store = new MemoryRunStore({ productId: randomUUID(), vendorId: VENDOR, evidenceId: randomUUID(), scanAssetId: null });
+    store.scanMeasure = TABLE_SCAN_ROW;
+    const world: FakeWorld = {
+      product: { id: store.ids.productId, vendorId: VENDOR, name: 'Masa', category: 'Masa', ...TABLE_SIZE, object: true, vendorApproved: true },
+      allowed: true, consent: true, setId: store.ids.evidenceId, slots: ['FRONT', 'DIAGONAL_LEFT', 'SIDE'], frames: photos.slice(0, 3), framesGone: false,
+    };
+    const ai = fakeAi([TABLE_DRAFT, TABLE_FRAME_ANSWER]);
+    const { runner } = runnerWith({ store: store.asStore, ai, jobs: fakeJobs(), storage: fakeStorage(), builder: new ThreadedPhotoModelBuilder(), world });
+    expect((await runner.runOnce()).outcomes).toEqual(['waiting-worker']);
+    expect(store.notes).toEqual(['+draft', '+frame']);
+    const version = store.versions.at(-1)!;
+    expect(version.input.frame).toMatchObject({ applied: true, pieces: 4 });
+    const rows = version.input.checks as CheckRow[];
+    expect(rows.find((row) => row.code === 'FRAME_END_LOOSE')).toMatchObject({ level: 'OK', detail: { ends: 4, count: 0 } });
+    expect(rows.find((row) => row.code === 'FRAME_UNMEASURED')).toMatchObject({ level: 'OK' });
+    expect(rows.find((row) => row.code === 'SIZE_MISMATCH')).toMatchObject({ level: 'OK' });
+    // What the structure checks say of legs that end under the top, as built (recorded here for the database check's expectations).
+    expect(rows.filter((row) => row.level === 'FAIL').map((row) => row.code)).toEqual([]);
+  }, 60_000);
+});
+
+describe('part 8: a FRAME correction', () => {
+  it('runs as the frame layer: PREPARE -> FRAME, the call with the fenced points, the map and the point\'s image; LEGS counted (sent back once, then a FAIL), the rest unchecked; nothing outside the frame changed', async () => {
+    const t = setup({ script: [TABLE_FRAME_ANSWER, TABLE_FRAME_ANSWER] });
+    const base = withBase(t);
+    t.store.queue({
+      origin: 'CORRECTION', layer: 'FRAME', baseVersionId: base,
+      points: [
+        { text: 'Üç ayak var', photo: { index: 1, rect }, render: { versionId: base, view: 'front_left', rect }, counts: { LEGS: 3 } },
+        { text: 'Alt çıta yok', photo: null, render: null, counts: { BARS_AT_MARK: 2 } },
+      ],
+    });
+    const outcome = await t.tick();
+    expect([outcome, t.store.failureCode]).toEqual([['waiting-worker'], null]);
+    // Four legs built, three stated: the frame is sent back once with the count, then the count is a FAIL row.
+    expect(t.store.notes).toEqual(['+frame', '+frameFix']);
+    expect(textOf(t.ai.calls[1]!)).toContain('the stated count of legs is exactly 3');
+    const [call] = t.ai.calls;
+    expect(call).toMatchObject({ maxTokens: 32_000, schema: FRAME_SCHEMA });
+    expect(labelsOf(call!)).toEqual(['Photo 0', 'Photo 1', 'Photo 2', 'Photo 3', 'The map of the landmarks', 'Correction 1']);
+    const text = textOf(call!);
+    expect(text).toContain('<corrections>\n1. Üç ayak var [marked: photo 1; model view front left; image "Correction 1"]\n2. Alt çıta yok\n</corrections>');
+    expect(text).toContain('- exactly 3 pieces of the frame reach the floor');
+    expect(text).toContain('that the program does not count');
+
+    const version = t.store.versions.at(-1)!;
+    expect(version).toMatchObject({ parentVersionId: base, origin: 'CORRECTION', status: 'RENDERING' });
+    expect(frameOf(t)).toMatchObject({ applied: true, pieces: 4 });
+    // The frame's own parts may go and come; nothing else changed.
+    expect(rowOf(t, 'PARTS_REMOVED')).toMatchObject({ level: 'OK' });
+    expect(rowOf(t, 'CHANGED_OUTSIDE_LAYER')).toMatchObject({ level: 'OK', detail: { roundLayer: 'FRAME' } });
+    expect(rowOf(t, 'COUNT_DIFFERS')).toMatchObject({ level: 'FAIL', detail: { counted: [{ key: 'LEGS', stated: 3, built: 4 }] } });
+    expect(rowOf(t, 'COUNTS_UNCHECKED')).toMatchObject({ level: 'NOT_CHECKED', detail: { keys: ['BARS_AT_MARK'] } });
+    expect(rowOf(t, 'FRAME_UNMEASURED')).toMatchObject({ level: 'OK' });
+    // The base's uncertain sentence was asked already; the version asks the frame's question.
+    expect(version.questions.map((question) => question.code)).toEqual(['MODEL_BAR_PRESENT']);
+    expect(t.store.renderResult('READY')).toBe(true);
+    expect(await t.tick()).toEqual(['ready']);
+  });
+
+  it('a frame with fewer bar pieces than the base\'s measured frame is a PARTS_REMOVED FAIL (OC-01: three rails dropped silently)', async () => {
+    const t = setup({ script: [TABLE_FRAME_ANSWER, TABLE_FRAME_TWO_LEGS] });
+    const base = withBase(t);
+    t.store.queue({ origin: 'CORRECTION', layer: 'FRAME', baseVersionId: base, points: [{ text: 'Ayaklar düz', photo: null, render: null, counts: null }] });
+    await t.tick();
+    t.store.renderResult('READY');
+    expect(await t.tick()).toEqual(['ready']);
+    const second = t.store.versions.at(-1)!.id;
+    t.store.queue({ origin: 'CORRECTION', layer: 'FRAME', baseVersionId: second, points: [{ text: 'Arka ayaklar eğik', photo: null, render: null, counts: null }] });
+    expect(await t.tick()).toEqual(['waiting-worker']);
+    expect(rowOf(t, 'PARTS_REMOVED')).toMatchObject({ level: 'FAIL', detail: { frameBars: { before: 4, after: 2 } } });
+    // The second call carried the first round's sentence.
+    expect(textOf(t.ai.calls[1]!)).toContain('<earlier>\n1. Ayaklar düz\n</earlier>');
+  });
+
+  it('a frame call that fails fails the round: READY again, the round counted, the base stands', async () => {
+    const t = setup({ script: [new AiError('AI_REFUSAL')] });
+    const base = withBase(t);
+    t.store.queue({ origin: 'CORRECTION', layer: 'FRAME', baseVersionId: base, points: [{ text: 'x', photo: null, render: null, counts: null }] });
+    expect(await t.tick()).toEqual(['failed']);
+    expect(t.store).toMatchObject({ status: 'READY', failureCode: 'AI_REFUSAL', roundsUsed: 1 });
+    expect(t.store.versions).toHaveLength(1);
+  });
+
+  it('a framed draft that does not build fails the round as DRAFT_UNUSABLE (there is no drafted frame to fall back to)', async () => {
+    const t = setup({ script: [TABLE_FRAME_ANSWER] });
+    const base = withBase(t);
+    t.builder.outputs.push(unbuiltOutput());
+    t.store.queue({ origin: 'CORRECTION', layer: 'FRAME', baseVersionId: base, points: [{ text: 'x', photo: null, render: null, counts: null }] });
+    expect(await t.tick()).toEqual(['failed']);
+    expect(t.store).toMatchObject({ status: 'READY', failureCode: 'DRAFT_UNUSABLE' });
+  });
+
+  it('without a scan it runs as PARTS (D6): the revise task, and the version says the frame guarantee did not apply; only frame parts may change', async () => {
+    const moved = structuredClone(TABLE_DRAFT) as { cylinders: Record<string, unknown>[]; boxes: Record<string, unknown>[] };
+    moved.cylinders[0]!.to = { x: 220, y: 720, z: 180 };
+    const t = setup({ script: [{ plan: [], revised: moved, questions: [] }], scan: null });
+    const base = withBase(t);
+    t.store.queue({ origin: 'CORRECTION', layer: 'FRAME', baseVersionId: base, points: [{ text: 'Ayaklar daha içeride', photo: null, render: null, counts: { LEGS: 4 } }] });
+    expect(await t.tick()).toEqual(['waiting-worker']);
+    expect(t.store.notes).toEqual(['+revise']);
+    expect(t.ai.calls[0]).not.toHaveProperty('schema');
+    expect(textOf(t.ai.calls[0]!)).toContain('These corrections are about the parts');
+    expect(frameOf(t)).toEqual({ schemaVersion: 1, applied: false, why: 'NO_SCAN', ranAs: 'PARTS' });
+    expect(rowOf(t, 'FRAME_UNMEASURED')).toMatchObject({ level: 'NOT_CHECKED', detail: { frameLayer: 'NO_SCAN', ranAs: 'PARTS' } });
+    expect(rowOf(t, 'CHANGED_OUTSIDE_LAYER')).toMatchObject({ level: 'OK' });
+    expect(rowOf(t, 'COUNTS_UNCHECKED')).toMatchObject({ detail: { keys: ['LEGS'] } });
+    expect(rowsOf(t).some((row) => row.code === 'COUNT_DIFFERS')).toBe(false);
+
+    // The same round moving the top too: outside the frame, a FAIL.
+    const both = structuredClone(moved);
+    both.boxes[0]!.min = { x: 0, y: 700, z: 0 };
+    const t2 = setup({ script: [{ plan: [], revised: both, questions: [] }], scan: null });
+    const base2 = withBase(t2);
+    t2.store.queue({ origin: 'CORRECTION', layer: 'FRAME', baseVersionId: base2, points: [{ text: 'x', photo: null, render: null, counts: null }] });
+    await t2.tick();
+    expect(rowOf(t2, 'CHANGED_OUTSIDE_LAYER')).toMatchObject({ level: 'FAIL', detail: { parts: ['top'] } });
+  });
+
+  it('a later PARTS round that leaves a measured frame as it was keeps it measured, its ends checked again; one that changes it does not', async () => {
+    const t = setup({ script: [TABLE_FRAME_ANSWER] });
+    const base = withBase(t);
+    t.store.queue({ origin: 'CORRECTION', layer: 'FRAME', baseVersionId: base, points: [{ text: 'x', photo: null, render: null, counts: null }] });
+    await t.tick();
+    t.store.renderResult('READY');
+    await t.tick();
+    const framed = t.store.versions.at(-1)!;
+    const same = structuredClone(framed.input.draft) as Record<string, unknown>;
+    t.ai.script.push({ plan: [], revised: same, questions: [] });
+    t.store.queue({ origin: 'CORRECTION', layer: 'SURFACE', baseVersionId: framed.id, points: [{ text: 'Tabla daha koyu', photo: null, render: null, counts: { LEGS: 4 } }] });
+    expect(await t.tick()).toEqual(['waiting-worker']);
+    expect(frameOf(t)).toMatchObject({ applied: true, inherited: true });
+    expect(t.checks.at(-1)!.connections!.ends).toHaveLength(4);
+    expect(rowOf(t, 'FRAME_UNMEASURED')).toMatchObject({ level: 'OK' });
+    expect(rowOf(t, 'COUNT_DIFFERS')).toMatchObject({ level: 'OK' });
+  });
+
+  it('review of part 9, B1 for the frame call: an own author who withdrew ends the round unsent, and it is given back', async () => {
+    const t = setup({ script: [] });
+    const base = withBase(t);
+    t.world.withdrawn = ['author-1'];
+    t.store.queue({ origin: 'CORRECTION', layer: 'FRAME', baseVersionId: base, points: [{ text: 'x', photo: null, render: null, counts: null }] });
+    expect(await t.tick()).toEqual(['failed']);
+    expect(t.store).toMatchObject({ status: 'READY', failureCode: 'CONSENT_WITHDRAWN', roundsUsed: 0 });
+    expect(t.ai.calls).toHaveLength(0);
+  });
+});
+

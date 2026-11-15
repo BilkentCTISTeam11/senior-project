@@ -18,17 +18,21 @@ import { ProductPhotoSetService, type ProductPhotoSet } from '../capture-evidenc
 import { AppConfigService } from '../config/app-config.service';
 import { StorageService } from '../storage/storage.service';
 import { photoModelCallLimits, PHOTO_MODEL_FEATURE, PHOTO_MODEL_LEASE_SCOPE, type PhotoModelTask } from './call-limits';
-import { frameLayerCondition } from './frame';
+import { frameAnswerOf, frameLayerCondition, framePartIds, type FrameAnswer, type StatedCounts } from './frame';
+import {
+  assembleFrame, boxMmOf, connectionsInputOf, FRAME_MAP_LABEL, frameConditionOf, framedDraftOf, frameEvidenceOf, frameFixInput, frameMapSvg, frameNotApplied,
+  framePiecesOf, frameRecordOf, inheritedFrameRecord, isFrameNotApplied, withFrameRows, type FrameEvidence, type FrameNotApplied, type FrameRecord,
+} from './frame-layer';
 import { CALL_PHOTO_EDGES, pickCallImages, type CallPhotoEdge } from './image-budget';
 import { PHOTO_MODEL_BUILDER, type PhotoModelBuilder } from './photo-model-builder';
 import { PhotoModelPause, PhotoModelService, type PhotoModelProduct } from './photo-model.service';
-import { blueprintTask, repairTask, revisedOf, roundTask, SYSTEM, type ProductFacts } from './prompts';
+import { blueprintTask, FRAME_SCHEMA, frameFixTask, productFrameTask, repairTask, revisedOf, roundTask, SYSTEM, type ProductFacts } from './prompts';
 import { otherImagesOf, roundImages, type OtherImage, type RoundImages } from './round-images';
 import { countsUncheckedRow, roundInputParts, type RoundInputParts } from './round-input';
 import { PhotoModelRoundStore, type CorrectionRow, type QuestionRow } from './round-store';
 import {
-  aiFailureEffect, callStartCounts, mayCall, mayRetryUnderCap, PHOTO_MODEL_MAX_ATTEMPTS, PHOTO_MODEL_ROUND_TASKS, PHOTO_MODEL_TASK_MAX_STARTS, PHOTO_MODEL_VENDOR_BUDGET_CODE,
-  roundKindOf, workerDeadlineEffect, workerFailureEffect, type PhotoModelFailureEffect, type PhotoModelRoundKind, type PhotoModelStep,
+  aiFailureEffect, callStartCounts, hasScoreKey, mayCall, mayRetryUnderCap, PHOTO_MODEL_MAX_ATTEMPTS, PHOTO_MODEL_ROUND_TASKS, PHOTO_MODEL_TASK_MAX_STARTS, PHOTO_MODEL_VENDOR_BUDGET_CODE,
+  workerDeadlineEffect, workerFailureEffect, type PhotoModelFailureEffect, type PhotoModelRoundKind, type PhotoModelStep,
 } from './run-state';
 import { PhotoModelRunStore, type ClaimedRun, type PhotoModelVersionFull, type PhotoModelVersionRow } from './run-store';
 import {
@@ -68,18 +72,24 @@ export class PhotoModelJobQueue implements PhotoModelJobs {
  * flat patch measured in a photo when the draft points at one, the front photo and swatch tiles are used.
  */
 export const PHOTO_MODEL_BUILD_OPTIONS: PhotoModelBuildOptions = { colour: 'sampled', frontPhoto: true, swatch: true };
-/** A claim goes on through the steps that need no worker: PREPARE, DRAFT or REVISE, its repair, BUILD, FIX, BUILD. Never more. */
-const MAX_HOPS = 8;
+/**
+ * A claim goes on through the steps that need no worker: PREPARE, DRAFT, its repair, BUILD, FIX, BUILD, FRAME and its fix (part
+ * 8): eight steps at the most; two more for headroom. Never more.
+ */
+const MAX_HOPS = 10;
 const NO_WORKER = { tries: 0, done: false, failureCode: null, deadlinePassed: false } as const;
-/** The tasks whose answer is the round's draft, by the round's kind; the first is the round's first call. */
-type DraftTask = 'draft' | 'repair' | 'revise' | 'fix';
+/** The paid tasks the runner sends; the first of a kind's list is the round's first call. */
+type CallTask = 'draft' | 'repair' | 'revise' | 'fix' | 'frame' | 'frameFix';
 const firstTaskOf = (kind: PhotoModelRoundKind): PhotoModelTask => PHOTO_MODEL_ROUND_TASKS[kind][0];
 /**
- * How a round runs (`roundKindOf`). Part 9 runs FIRST and REVISE rounds (PARTS, SURFACE, answers, added photos). A FRAME
- * correction is part 8's: the routes do not queue one, and one that reaches the runner fails as ROUND_NOT_SUPPORTED. It is
- * never run as a PARTS round here, because whether D4's condition holds is the frame layer's to decide.
+ * How a round runs, read from the round and its step, never decided twice. A first round is FIRST at every step (FRAME
+ * included: its frame tasks are the first round's own). A FRAME correction is decided once, at PREPARE (part 8, spec D6): when
+ * D4's condition holds on the base draft and the run's scan it goes to FRAME and is a FRAME round there; otherwise it goes to
+ * REVISE and runs as a PARTS round. Every other round after the first is REVISE.
  */
-const kindOf = (run: Pick<ClaimedRun, 'round'>): PhotoModelRoundKind => roundKindOf(run.round, false);
+const kindOf = (run: Pick<ClaimedRun, 'round' | 'step'>): PhotoModelRoundKind => (run.round.origin === 'FIRST' ? 'FIRST' : run.step === 'FRAME' ? 'FRAME' : 'REVISE');
+/** An answer that carries no frame: what is read from an object without a list of bars (it is then sent back once as having none). */
+const NO_BARS: FrameAnswer = { topology: '', joints: [], bars: [], uncertain: [], questions: [] };
 
 /** Which photos of the set every call of the round carries, and at which edge: chosen once at PREPARE, the same in every step. */
 interface PhotoPlan {
@@ -96,6 +106,14 @@ interface RoundWork {
   repair?: { draft: Record<string, unknown> | null; report: Record<string, unknown> };
   /** A revise round: which task answers `repair` (`repair`, or `fix` once the repair is spent: review of part 9, minor 4). */
   repairTask?: 'repair' | 'fix';
+  /**
+   * Part 8, the FRAME step's paid answers, kept before anything else can fail: the first frame answer that goes to its fix
+   * (`ATTEMPT`), the answer the version is built from (`FINAL`, `fixed` when it is the fix's), or why the drafted frame stays
+   * (`NONE`, a first round only).
+   */
+  frame?: { stage: 'ATTEMPT'; json: Record<string, unknown> } | { stage: 'FINAL'; json: Record<string, unknown>; fixed: boolean } | { stage: 'NONE'; why: FrameNotApplied };
+  /** Part 8: a FRAME correction run as PARTS, and why D4's condition did not hold (decided at PREPARE). */
+  frameSkip?: FrameNotApplied;
 }
 
 /** A revise round's rows, read once per claim. */
@@ -122,13 +140,28 @@ interface Claim {
   roundRows?: RoundRows;
   /** The authors whose consent did not hold at the last call of this claim (their words were left out). */
   withheld?: Set<string>;
+  /** Part 8: the landmark map of the FRAME step, rasterised once per claim in memory and dropped with it. */
+  frameMap?: Buffer;
 }
 
 type Next = { next: ClaimedRun };
 type StepResult = PhotoModelRowOutcome | Next;
-type CallResult = { json: unknown; run: ClaimedRun } | { unusable: true; run: ClaimedRun } | { outcome: PhotoModelRowOutcome };
+/**
+ * A call's result: the answer; `unusable` (the round still has its repair); `failed` (only when the caller asked to `keep`:
+ * the call failed for a reason that would end the round, and the caller goes on with what it has: part 8's frame calls); or
+ * the run's outcome.
+ */
+type CallResult = { json: unknown; run: ClaimedRun } | { unusable: true; run: ClaimedRun } | { failed: string; run: ClaimedRun } | { outcome: PhotoModelRowOutcome };
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+function frameWorkOf(value: unknown): RoundWork['frame'] | undefined {
+  if (!isObject(value)) return undefined;
+  if (value.stage === 'ATTEMPT' && isObject(value.json)) return { stage: 'ATTEMPT', json: value.json };
+  if (value.stage === 'FINAL' && isObject(value.json)) return { stage: 'FINAL', json: value.json, fixed: value.fixed === true };
+  if (value.stage === 'NONE' && isFrameNotApplied(value.why)) return { stage: 'NONE', why: value.why };
+  return undefined;
+}
 
 function workOf(value: unknown): RoundWork | null {
   if (!isObject(value) || !isObject(value.photoPlan)) return null;
@@ -140,6 +173,9 @@ function workOf(value: unknown): RoundWork | null {
   if (value.repairTask === 'repair' || value.repairTask === 'fix') work.repairTask = value.repairTask;
   if (isObject(value.draft)) work.draft = value.draft;
   if (isObject(value.repair) && isObject(value.repair.report)) work.repair = { draft: isObject(value.repair.draft) ? value.repair.draft : null, report: value.repair.report };
+  const frame = frameWorkOf(value.frame);
+  if (frame) work.frame = frame;
+  if (isFrameNotApplied(value.frameSkip)) work.frameSkip = value.frameSkip;
   return work;
 }
 
@@ -162,6 +198,9 @@ async function sentPhoto(stored: Buffer, size: { width: number; height: number }
  *   BUILD         `runPhotoModelBuild` and the code checks, each in a thread; `build.glb` to the review bucket; the version
  *                 row with its check table and questions; the worker job `photo-model-render`
  *   FIX           the one repair call for a draft that reads but does not build, then BUILD once more
+ *   FRAME         part 8: when D4's condition holds (a frame of thin metal bars, a usable scan with three feet), after BUILD
+ *                 in a first round and straight from PREPARE in a FRAME correction: `frame` and at most one `frameFix`, the
+ *                 bars in place of the drafted frame, then the build, the checks and the version as at BUILD
  *   RENDER        back from the worker: the round is finished (READY), sent once more, or failed
  *
  * At EVERY claim, before anything is read or spent: the product, its vendor (approved, on the list), the run's photo set
@@ -175,9 +214,8 @@ async function sentPhoto(stored: Buffer, size: { width: number; height: number }
  * it stops claiming and aborts a call or a build in flight through its signal: the client then books the call at its worst
  * case, so the product's spend shows it (spec D11).
  *
- * SEAMS, marked where they connect: part 8 (the frame layer: BUILD -> FRAME, `FRAME_END_LOOSE`), part 9 (rounds after the
- * first: PREPARE -> REVISE, the size question's answer, PHOTOS_ADDED), parts 4 and 8 (the combined fix call for failing
- * checks). Part 10 (accept) needs nothing here.
+ * SEAM left open: the combined fix call for failing checks (D1's `fix` of a first round): no prompt exists; failing checks
+ * are flags and questions on the version. Part 10 (accept) needs nothing here.
  */
 @Injectable()
 export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy {
@@ -349,7 +387,8 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
       case 'REVISE': return this.revise(run, claim);
       case 'BUILD': return this.build(run, claim);
       case 'RENDER': return this.afterRender(run, claim);
-      // SEAM (part 8): FRAME. SIZE_QUESTION and READY are never claimed (they wait for a person).
+      case 'FRAME': return this.frame(run, claim);
+      // SIZE_QUESTION and READY are never claimed (they wait for a person).
       default: return this.fail(run, 'ROUND_NOT_SUPPORTED');
     }
   }
@@ -357,9 +396,17 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
   // ------------------------------------------------------------------------------------------------------------- steps
 
   private async prepare(run: ClaimedRun, claim: Claim): Promise<StepResult> {
-    // Part 9: a CORRECTION (PARTS, SURFACE), ANSWER or PHOTOS_ADDED round goes PREPARE -> REVISE. SEAM (part 8): a FRAME
-    // correction goes PREPARE -> FRAME; no route queues one yet.
-    if (run.round.origin !== 'FIRST') return this.prepareRevise(run, claim);
+    // Part 9: a CORRECTION (PARTS, SURFACE), ANSWER or PHOTOS_ADDED round goes PREPARE -> REVISE. Part 8: a FRAME correction
+    // goes PREPARE -> FRAME when D4's condition holds on the base draft and the run's scan, else PREPARE -> REVISE as PARTS.
+    if (run.round.origin !== 'FIRST') {
+      const size = sizeOf(claim.product);
+      if (run.round.layer === 'FRAME' && size && claim.base && isObject(claim.base.draft)) {
+        const condition = frameConditionOf(claim.base.draft, run.scanMeasure, boxMmOf(size));
+        if (condition.run) return this.prepareFrame(run, claim);
+        return this.prepareRevise(run, claim, condition.skip ?? 'NOT_RUN');
+      }
+      return this.prepareRevise(run, claim, run.round.layer === 'FRAME' ? 'NOT_RUN' : undefined);
+    }
     if (missingPhotoSlots(claim.set.slots).length > 0 || !sizeOf(claim.product)) return this.fail(run, 'NOT_READY_TO_BUILD');
     const frames = await this.frames(run, claim);
     if (!Array.isArray(frames)) return frames;
@@ -397,8 +444,8 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
    * goes to 1024 px). Photos keep set order, so the photo prefix of the round's calls is the same bytes every time (the
    * cache); "the referred ones first" is read as "the referred ones are kept first", not as a new order.
    */
-  private async prepareRevise(run: ClaimedRun, claim: Claim): Promise<StepResult> {
-    if (kindOf(run) !== 'REVISE' || run.round.layer === 'FRAME') return this.fail(run, 'ROUND_NOT_SUPPORTED');
+  private async prepareRevise(run: ClaimedRun, claim: Claim, frameSkip?: FrameNotApplied): Promise<StepResult> {
+    if (kindOf(run) !== 'REVISE') return this.fail(run, 'ROUND_NOT_SUPPORTED');
     if (!claim.base || !isObject(claim.base.draft)) return this.fail(run, 'INTERNAL');
     if (missingPhotoSlots(claim.set.slots).length > 0 || !sizeOf(claim.product)) return this.fail(run, 'NOT_READY_TO_BUILD');
     const frames = await this.frames(run, claim);
@@ -418,7 +465,21 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
       }
     }
     if (!plan) return this.fail(run, 'INPUTS_UNREADABLE');
-    return this.advance(run, 'REVISE', { photoPlan: { photos: plan.photos, edge: plan.edge }, others: plan.others });
+    return this.advance(run, 'REVISE', { photoPlan: { photos: plan.photos, edge: plan.edge }, others: plan.others, ...(frameSkip ? { frameSkip } : {}) });
+  }
+
+  /**
+   * Part 8: PREPARE of a FRAME correction that runs as one (D4's condition holds). As `prepareRevise`, the base, the slots, the
+   * size, the photos and the round's images are read and checked here; which photos and images the frame call carries is the
+   * FRAME step's choice (`framePlan`), once the map is drawn. The plan here is every photo at the larger edge.
+   */
+  private async prepareFrame(run: ClaimedRun, claim: Claim): Promise<StepResult> {
+    if (missingPhotoSlots(claim.set.slots).length > 0 || !sizeOf(claim.product)) return this.fail(run, 'NOT_READY_TO_BUILD');
+    const frames = await this.frames(run, claim);
+    if (!Array.isArray(frames)) return frames;
+    const prepared = await this.roundInputOf(run, claim);
+    if ('outcome' in prepared) return prepared.outcome;
+    return this.advance(run, 'FRAME', { photoPlan: { photos: range(0, Math.min(frames.length, 12)), edge: CALL_PHOTO_EDGES[0] } });
   }
 
   /**
@@ -492,6 +553,22 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
     return { withheld };
   }
 
+  /**
+   * Review of part 9 (B1): the authors' consent asked once more immediately before a call's start is noted (as the set and the
+   * uploader's consent are, `call`). A withdrawn own author ends the round; an earlier author who withdrew in this instant
+   * makes the claim end unsent, and the next claim builds the task without their words.
+   */
+  private authorsRecheck(input: RoundInputParts): (current: ClaimedRun) => Promise<PhotoModelRowOutcome | null> {
+    return async (current) => {
+      for (const author of [...new Set([...input.authors, ...input.ownAuthors])]) {
+        if (author !== '' && (await this.service.authorConsentHolds(author))) continue;
+        if (input.ownAuthors.includes(author)) return this.fail(current, 'CONSENT_WITHDRAWN');
+        return (await this.store.release(current, { afterMs: 1000, countAttempt: false, code: 'CONSENT_CHANGED' })) ? 'delayed' : 'lost';
+      }
+      return null;
+    };
+  }
+
   /** Part 9: the round's stated counts without its images (for the check row at BUILD, which may be a later claim). */
   private async roundCounts(run: ClaimedRun, claim: Claim): Promise<RoundInputParts> {
     return this.partsOf(run, claim.roundRows ?? (await this.roundRowsOf(run)), null, claim.withheld ?? new Set());
@@ -518,14 +595,15 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
     if ('outcome' in prepared) return prepared.outcome;
     const { rows, images } = prepared;
     const origin = run.round.origin === 'FIRST' ? 'CORRECTION' : run.round.origin;
-    const layer = run.round.layer === 'PARTS' || run.round.layer === 'SURFACE' ? run.round.layer : null;
+    // Part 8 (D6): a FRAME correction that D4's condition does not let the frame layer take runs as a PARTS round.
+    const layer = run.round.layer === 'FRAME' ? 'PARTS' : run.round.layer === 'PARTS' || run.round.layer === 'SURFACE' ? run.round.layer : null;
     const others = otherImagesOf(images).slice(0, work.others ?? 0);
     // B1: the authors' consent right before this call; a withdrawn author's earlier words, answers and counts are left out.
     const check = await this.withheldAuthors(run, this.partsOf(run, rows, images, new Set(), others));
     if ('outcome' in check) return check.outcome;
     claim.withheld = check.withheld;
     const input = this.partsOf(run, rows, images, check.withheld, others);
-    const task: DraftTask = work.repair ? work.repairTask ?? 'repair' : 'revise';
+    const task: CallTask = work.repair ? work.repairTask ?? 'repair' : 'revise';
     const text = roundTask({
       product: { name: claim.product.name, category: claim.product.category, ...size },
       origin, layer, draft: base.draft, build: baseReportOf(base),
@@ -534,18 +612,9 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
       sheet: others.some((other) => other.sheet),
       ...(work.repair ? { previous: { blueprint: work.repair.draft, notes: notesOf(work.repair.report) } } : {}),
     });
-    // Asked once more immediately before the start is noted (as the set and the uploader's consent are, `call`).
-    const recheck = async (current: ClaimedRun): Promise<PhotoModelRowOutcome | null> => {
-      for (const author of [...new Set([...input.authors, ...input.ownAuthors])]) {
-        if (author !== '' && (await this.service.authorConsentHolds(author))) continue;
-        if (input.ownAuthors.includes(author)) return this.fail(current, 'CONSENT_WITHDRAWN');
-        // An earlier author withdrew in this instant: nothing is sent; the next claim builds the task without their words.
-        return (await this.store.release(current, { afterMs: 1000, countAttempt: false, code: 'CONSENT_CHANGED' })) ? 'delayed' : 'lost';
-      }
-      return null;
-    };
-    const answer = await this.call(run, claim, work, task, text, kind, others, recheck);
+    const answer = await this.call(run, claim, work, task, text, kind, others, this.authorsRecheck(input));
     if ('outcome' in answer) return answer.outcome;
+    if ('failed' in answer) return this.fail(answer.run, answer.failed);
 
     const revised = 'unusable' in answer ? null : storableDraft(revisedOf(answer.json));
     const read = revised ? blueprintFromDraft(revised, size) : { blueprint: null, notes: ['the answer has no "revised" blueprint object'] };
@@ -555,7 +624,11 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
       const baseUncertain = new Set(Array.isArray(base.draft.uncertain) ? base.draft.uncertain : []);
       const draft = { ...revised, questions, uncertain: (Array.isArray(revised.uncertain) ? revised.uncertain : []).filter((entry) => !baseUncertain.has(entry)) };
       const kept = storableDraft(draft);
-      if (kept) return this.twice(() => this.advance(answer.run, 'BUILD', { photoPlan: work.photoPlan, ...(work.others === undefined ? {} : { others: work.others }), draft: kept }));
+      if (kept) {
+        return this.twice(() => this.advance(answer.run, 'BUILD', {
+          photoPlan: work.photoPlan, ...(work.others === undefined ? {} : { others: work.others }), ...(work.frameSkip ? { frameSkip: work.frameSkip } : {}), draft: kept,
+        }));
+      }
     }
     if (task === 'revise' && mayCall(kind, answer.run.roundTasks, 'repair')) {
       const next: RoundWork = { ...work, repairTask: 'repair', repair: { draft: revised, report: { ok: false, notes: read.notes } } };
@@ -610,6 +683,7 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
     const answer = await this.call(run, claim, work, task, text, 'FIRST', []);
     if ('outcome' in answer) return answer.outcome;
 
+    if ('failed' in answer) return this.fail(answer.run, answer.failed);
     const candidate = 'unusable' in answer ? null : task === 'repair' ? draftOfRepairAnswer(answer.json) : answer.json;
     const draft = storableDraft(candidate);
     // Reading a draft is cheap (no geometry is built): whether it BUILDS is the build thread's to find out.
@@ -624,59 +698,109 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
     return this.fail(answer.run, 'DRAFT_UNUSABLE');
   }
 
-  /** BUILD: the build and the code checks, each in its thread; then the version, its file and its render job. */
+  /**
+   * BUILD: the build in its thread. A draft that does not build goes to its repair (FIX). Part 8: a first round whose draft
+   * has a frame of thin metal bars that the run's scan can measure (D4) goes on to FRAME, which writes the version; otherwise
+   * the checks, the version, its file and its render job (`recordBuilt`).
+   */
   private async build(run: ClaimedRun, claim: Claim): Promise<StepResult> {
     const work = workOf(run.work);
     const size = sizeOf(claim.product);
     const draft = storableDraft(work?.draft);
     if (!work || !size || !draft) return this.fail(run, 'INTERNAL');
-    const frames = await this.frames(run, claim);
-    if (!Array.isArray(frames)) return frames;
-
-    let output: PhotoModelDraftOutput;
-    let table: CheckTable | null = null;
-    try {
-      // The build reads the stored photos (2048 px), all of them, by the set's own numbers: a draft's photo numbers are the set's.
-      output = await this.builder.build({ draft, size, photos: frames, options: PHOTO_MODEL_BUILD_OPTIONS }, this.abort.signal);
-      if (output.report.ok && output.glb && output.blueprint) {
-        table = await this.builder.check({
-          output, size, photos: frames, scan: scanCheckInput(run.scanMeasure),
-          // D4, by part 4's one rule (`frameLayerCondition`): asked without a scan it says "unmeasured" exactly when the draft
-          // has frame cylinders of a metal no thicker than a bar. Whether the scan measured them is the check's own to say
-          // (`checkFrameMeasured`). SEAM (part 8): the frame layer runs here when the condition holds WITH the scan's
-          // landmarks (BUILD -> FRAME), and gives `connections` (`checkConnections`) for FRAME_END_LOOSE.
-          framePresent: frameLayerCondition(draft, null).unmeasured, connections: null,
-          // The file is validated by the render job; a version that fails it never becomes READY.
-          validation: null,
-        }, this.abort.signal);
-      }
-    } catch (error) {
-      if (!(error instanceof PhotoModelBuildError)) throw error;
-      if (error.code === 'ABORTED') return this.shutdown(run);
-      if (error.code === 'QUEUE_FULL') return (await this.store.release(run, { afterMs: PHOTO_MODEL_INPUT_RETRY_MS, countAttempt: false, code: 'BUILD_BUSY' })) ? 'delayed' : 'lost';
-      return this.retryOrFail(run, 'INPUTS_UNREADABLE');
-    }
-    if (!table || !output.glb) {
+    const built = await this.buildDraft(run, claim, draft, size);
+    if ('outcome' in built) return built.outcome;
+    const { output } = built;
+    const kind = kindOf(run);
+    if (!builtWell(output)) {
       // The draft reads but does not build: the round's one repair call, when it is still unused (BUILD -> FIX -> BUILD).
       // Review of part 9 (minor 4, D1): in a revise round whose repair is spent (an unreadable answer took it), the one
       // `fix` call of the round takes the build's error instead. A first round keeps its one repair.
-      const kind = kindOf(run);
       const repairTask = mayCall(kind, run.roundTasks, 'repair') ? 'repair' : kind === 'REVISE' && mayCall(kind, run.roundTasks, 'fix') ? 'fix' : null;
       if (!repairTask) return this.fail(run, 'DRAFT_UNUSABLE');
       const report = { ok: false, notes: output.report.notes, issues: output.report.issues };
-      return this.advance(run, 'FIX', { photoPlan: work.photoPlan, ...(work.others === undefined ? {} : { others: work.others }), repairTask, repair: { draft, report } });
+      return this.advance(run, 'FIX', {
+        photoPlan: work.photoPlan, ...(work.others === undefined ? {} : { others: work.others }), ...(work.frameSkip ? { frameSkip: work.frameSkip } : {}), repairTask, repair: { draft, report },
+      });
+    }
+    // Part 8 (D1, D4): the drafted frame built; when the scan can measure it, the frame layer replaces it. Nothing is checked or
+    // written here: FRAME builds, checks and writes the version, and falls back to this draft when the frame layer cannot apply.
+    if (kind === 'FIRST' && frameConditionOf(draft, run.scanMeasure, boxMmOf(size)).run) {
+      return this.advance(run, 'FRAME', { photoPlan: work.photoPlan, draft });
+    }
+    // A FRAME correction run as PARTS (D6): the version says the frame layer did not apply, and why.
+    const record = run.round.layer === 'FRAME' ? frameNotApplied(work.frameSkip ?? 'NOT_RUN', 'PARTS') : null;
+    return this.recordBuilt(run, claim, work, draft, size, output, record);
+  }
+
+  /** One build in the build thread. The build reads the stored photos (2048 px), all of them, by the set's own numbers. */
+  private async buildDraft(run: ClaimedRun, claim: Claim, draft: Record<string, unknown>, size: BuildSize): Promise<{ output: PhotoModelDraftOutput } | { outcome: PhotoModelRowOutcome }> {
+    const frames = await this.frames(run, claim);
+    if (!Array.isArray(frames)) return { outcome: frames };
+    try {
+      return { output: await this.builder.build({ draft, size, photos: frames, options: PHOTO_MODEL_BUILD_OPTIONS }, this.abort.signal) };
+    } catch (error) {
+      return { outcome: await this.threadFault(run, error) };
+    }
+  }
+
+  /** A fault of the build or the check thread: a stop, a full queue (not counted), or a fault that may pass (counted). */
+  private async threadFault(run: ClaimedRun, error: unknown): Promise<PhotoModelRowOutcome> {
+    if (!(error instanceof PhotoModelBuildError)) throw error;
+    if (error.code === 'ABORTED') return this.shutdown(run);
+    if (error.code === 'QUEUE_FULL') return (await this.store.release(run, { afterMs: PHOTO_MODEL_INPUT_RETRY_MS, countAttempt: false, code: 'BUILD_BUSY' })) ? 'delayed' : 'lost';
+    return this.retryOrFail(run, 'INPUTS_UNREADABLE');
+  }
+
+  /**
+   * A draft that built: the code checks in their thread, the rows of rule 19 and of the frame layer, then the version, its file
+   * and its render job. `record` is what the frame layer did in this round (part 8), null when it had nothing to do.
+   */
+  private async recordBuilt(
+    run: ClaimedRun, claim: Claim, work: RoundWork, draft: Record<string, unknown>, size: BuildSize, output: PhotoModelDraftOutput, given: FrameRecord | null,
+  ): Promise<StepResult> {
+    const frames = await this.frames(run, claim);
+    if (!Array.isArray(frames)) return frames;
+    if (!output.glb) return this.fail(run, 'INTERNAL');
+    // A round after the first that left a measured frame exactly as it was keeps its measurement; its ends are checked again
+    // against this draft's parts (part 8).
+    const record = given ?? (claim.base ? inheritedFrameRecord(claim.base.frame, claim.base.draft, draft, boxMmOf(size)) : null);
+    // D4, by part 4's one rule (`frameLayerCondition`): asked without a scan it says "unmeasured" exactly when the draft has
+    // frame cylinders of a metal no thicker than a bar.
+    const framePresent = frameLayerCondition(draft, null).unmeasured;
+    let table: CheckTable;
+    try {
+      table = await this.builder.check({
+        output, size, photos: frames, scan: scanCheckInput(run.scanMeasure),
+        // Part 8: the ends of the bars the frame layer built (`checkConnections`), for FRAME_END_LOOSE; null when it built none.
+        framePresent, connections: connectionsInputOf(record),
+        // The file is validated by the render job; a version that fails it never becomes READY.
+        validation: null,
+      }, this.abort.signal);
+    } catch (error) {
+      return this.threadFault(run, error);
     }
     if (output.glb.byteLength > PHOTO_MODEL_BUILD_MAX_BYTES) return this.fail(run, 'BUILD_TOO_LARGE');
     // Rule 19, for every round after the first (parts 8 and 9): what the round changed against the version it started from.
     // A part that disappeared, or a change outside the round's layer, is a FAIL row of the version (`round-checks.ts`); no
-    // other check looks at what was there before. SEAM (part 8): a FRAME round passes the frame's own part ids as
-    // `replacedParts`. A FIRST round has no base and gets no such row.
-    if (claim.baseDraft !== undefined) table = withCheckRows(table, roundChangeRows({ previous: claim.baseDraft, next: draft, layer: run.round.layer }));
-    // Part 9: stated counts that no code counted in this round are said to be unchecked, never passed silently.
+    // other check looks at what was there before. Part 8: a FRAME round may replace exactly the frame's own parts (what the bars
+    // replaced and became); a FRAME correction run as PARTS may change exactly the frame's parts of either draft. A FIRST round
+    // has no base and gets no such row.
+    if (claim.baseDraft !== undefined) {
+      const replacedParts = run.round.layer !== 'FRAME' ? undefined
+        : given?.applied ? [...given.removed, ...given.parts] : [...new Set([...framePartIds(claim.baseDraft), ...framePartIds(draft)])];
+      table = withCheckRows(table, roundChangeRows({ previous: claim.baseDraft, next: draft, layer: run.round.layer, ...(replacedParts ? { replacedParts } : {}) }));
+    }
+    // Part 9: stated counts that no code counted in this round are said to be unchecked, never passed silently. Part 8: when
+    // the frame's bars were built (or kept, and checked again), the program counts the legs (COUNT_DIFFERS); the rest stay unchecked.
+    let statedLegs: number | undefined;
     if (run.round.origin !== 'FIRST') {
-      const unchecked = countsUncheckedRow((await this.roundCounts(run, claim)).counts);
+      const counts = (await this.roundCounts(run, claim)).counts;
+      if (record?.applied) statedLegs = counts.filter((count) => count.key === 'LEGS').at(-1)?.count;
+      const unchecked = countsUncheckedRow(record?.applied ? counts.filter((count) => count.key !== 'LEGS') : counts);
       if (unchecked) table = withCheckRows(table, [unchecked]);
     }
+    table = withFrameRows(table, { record, framePresent, statedLegs, basePieces: given?.applied && run.round.layer === 'FRAME' ? framePiecesOf(claim.base?.frame) : null });
 
     const n = 1 + Math.max(0, ...(await this.store.versionsOfRunUnscoped(run.id)).map((version) => version.n));
     // The set and the consent once more, and the lease, immediately before the one file the API writes (review B1): a run
@@ -690,7 +814,8 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
       return this.retryOrFail(run, 'STORAGE_UNAVAILABLE');
     }
     const version = await this.store.recordVersion(run, {
-      draft, frame: null,
+      // Part 8: what the frame layer did (its bars, ends, legs and pieces, or why it did not apply); never sent to a vendor.
+      draft, frame: record ? (record as unknown as Record<string, unknown>) : null,
       buildReport: { ...output.report, photoPlan: work.photoPlan },
       // D5: the check table is stored with the version (rule 19: nothing ships silently); FAIL rows open questions (D7).
       checks: table.rows,
@@ -702,6 +827,185 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
     if (version.n !== n) this.log.error(`Photo model: version ${version.id} got number ${version.n}, its build was written for ${n}; the render job will find no file.`);
     await this.enqueue({ type: PHOTO_MODEL_RENDER_JOB, versionId: version.id, tries: 1 });
     return 'waiting-worker';
+  }
+
+  // ------------------------------------------------------------------------------------------------- part 8: the frame layer
+
+  /**
+   * FRAME (spec D4, D6; part 8): the frame as bars between named points, from the photos, the landmark map and, in a FRAME
+   * correction, the vendor's points. One `frame` call; when the program finds an end in the air, a stated leg count the frame
+   * does not have, a bar it cannot build or no bar at all, one `frameFix` call with what it found. The bars replace the draft's
+   * frame (`replaceFrame`: nothing else changes), and the version is built, checked and written here (FRAME -> RENDER).
+   *  - First round: the draft is the round's (BUILD proved it builds). Nothing the frame layer does fails the round: a failed or
+   *    unusable call, the product's cap, an answer without one buildable bar, a framed draft that does not build: the drafted
+   *    frame stays and the version says why (FRAME_UNMEASURED NOT_CHECKED).
+   *  - FRAME round: the draft is the base version's. A frame call that fails fails the round (part 9's rule gives it back when
+   *    nothing was started); a framed draft that does not build fails it as DRAFT_UNUSABLE.
+   *  - Either: a fix that fails keeps the first answer, its faults FAIL rows. Every paid answer is kept on the row (`work.frame`)
+   *    before anything else can fail; a later claim builds from it without paying again.
+   */
+  private async frame(run: ClaimedRun, claim: Claim): Promise<StepResult> {
+    const kind = kindOf(run);
+    const work = workOf(run.work);
+    const size = sizeOf(claim.product);
+    const source = kind === 'FIRST' ? storableDraft(work?.draft) : storableDraft(claim.base?.draft);
+    if (!work || !size || !source || kind === 'REVISE') return this.fail(run, 'INTERNAL');
+    const box = boxMmOf(size);
+    const condition = frameConditionOf(source, run.scanMeasure, box);
+    const evidence = condition.run && condition.scan ? frameEvidenceOf(source, condition.scan, box) : null;
+    // PREPARE and BUILD send a run here only under D4's condition; should it not hold now, a first round keeps its draft.
+    if (!evidence) return kind === 'FIRST' ? this.buildFramed(run, claim, work, source, size, frameNotApplied('NOT_RUN'), null) : this.fail(run, 'INTERNAL');
+
+    // A FRAME round's rows and the images of its marked points (made once per claim, in memory).
+    let rows: RoundRows | null = null;
+    let images: RoundImages | null = null;
+    if (kind === 'FRAME') {
+      const prepared = await this.roundInputOf(run, claim);
+      if ('outcome' in prepared) return prepared.outcome;
+      ({ rows, images } = prepared);
+    }
+    const statedOf = (input: RoundInputParts | null): StatedCounts => {
+      const legs = input?.counts.filter((count) => count.key === 'LEGS').at(-1)?.count;
+      return legs === undefined ? {} : { legs };
+    };
+
+    const frameWork = work.frame;
+    if (frameWork?.stage === 'NONE') return kind === 'FIRST' ? this.buildFramed(run, claim, work, source, size, frameNotApplied(frameWork.why), null) : this.fail(run, 'DRAFT_UNUSABLE');
+    if (frameWork?.stage === 'FINAL') {
+      const counted = rows ? this.partsOf(run, rows, null, claim.withheld ?? new Set()) : null;
+      return this.finishFrame(run, claim, work, source, size, evidence, frameWork.json, frameWork.fixed, statedOf(counted), kind);
+    }
+
+    // The images: the map, then (a FRAME round) the first two marked points' images; the photos the request can carry with them.
+    const map = await this.frameMapOf(run, claim, evidence);
+    if ('outcome' in map) return map.outcome;
+    const looks = images ? otherImagesOf(images).filter((other) => !other.sheet).slice(0, 2) : [];
+    const plan = await this.framePlan(run, claim, work, [map.image, ...looks]);
+    if ('outcome' in plan) return plan.outcome;
+    if (!plan.fits) return kind === 'FIRST' ? this.frameNone(run, claim, work, source, size, 'INPUT_TOO_LARGE') : this.fail(run, 'INPUTS_UNREADABLE');
+
+    // A FRAME round: the authors' consent right before the call (review of part 9, B1); a withdrawn earlier author's words are left out.
+    let input: RoundInputParts | null = null;
+    if (rows) {
+      const check = await this.withheldAuthors(run, this.partsOf(run, rows, images, new Set(), plan.others));
+      if ('outcome' in check) return check.outcome;
+      claim.withheld = check.withheld;
+      input = this.partsOf(run, rows, images, check.withheld, plan.others);
+    }
+    const stated = statedOf(input);
+    const text = productFrameTask({
+      product: { name: claim.product.name, category: claim.product.category, ...size }, photoCount: plan.photoPlan.photos.length,
+      landmarks: evidence.landmarks, scan: evidence.scanFacts, currentFrame: evidence.currentFrame,
+      points: input?.points ?? [], earlier: input?.earlier ?? [], answers: input?.answers ?? [], counts: input?.counts ?? [],
+    });
+    const attempt = frameWork?.stage === 'ATTEMPT' ? frameWork.json : null;
+    const task: CallTask = attempt ? 'frameFix' : 'frame';
+    let callText = text;
+    if (attempt) {
+      const found = frameFixInput(assembleFrame(frameAnswerOf(attempt) ?? NO_BARS, evidence, source, stated));
+      callText = frameFixTask(text, attempt, found.dangling, found.lines);
+    }
+    // A first round's frame calls, and every frame fix, keep what the round has when they fail (see above).
+    const keep = kind === 'FIRST' || task === 'frameFix';
+    const answer = await this.call(run, claim, { ...work, photoPlan: plan.photoPlan }, task, callText, kind, plan.others, input ? this.authorsRecheck(input) : undefined, { schema: FRAME_SCHEMA, keep });
+    if ('outcome' in answer) return answer.outcome;
+    const json = 'json' in answer && isObject(answer.json) && !hasScoreKey(answer.json) ? answer.json : null;
+
+    if (task === 'frame') {
+      if (!json) {
+        const why: FrameNotApplied = !('failed' in answer) || answer.failed === 'AI_INVALID_OUTPUT' ? 'ANSWER_UNUSABLE' : answer.failed === 'PRODUCT_CAPPED' ? 'PRODUCT_CAPPED' : 'CALL_FAILED';
+        return kind === 'FIRST' ? this.frameNone(answer.run, claim, work, source, size, why) : this.fail(answer.run, 'failed' in answer ? answer.failed : 'DRAFT_UNUSABLE');
+      }
+      const assembly = assembleFrame(frameAnswerOf(json) ?? NO_BARS, evidence, source, stated);
+      if (!assembly.ok && mayCall(kind, answer.run.roundTasks, 'frameFix')) {
+        const next: RoundWork = { ...work, frame: { stage: 'ATTEMPT', json } };
+        if (!(await this.twice(() => this.store.saveWork(answer.run, { ...next })))) return 'lost';
+        return { next: { ...answer.run, work: { ...next } } };
+      }
+      return this.keepFrame(answer.run, claim, work, source, size, evidence, json, false, stated, kind);
+    }
+    // The fix: its answer when it has a bar to build, else the first answer, whose faults the checks then show.
+    const fixed = json !== null && assembleFrame(frameAnswerOf(json) ?? NO_BARS, evidence, source, stated).buildable;
+    return this.keepFrame(answer.run, claim, work, source, size, evidence, fixed ? json : attempt!, fixed, stated, kind);
+  }
+
+  /** The answer the version is built from, kept on the row first (a paid answer is never paid for twice), then built. */
+  private async keepFrame(
+    run: ClaimedRun, claim: Claim, work: RoundWork, source: Record<string, unknown>, size: BuildSize, evidence: FrameEvidence,
+    json: Record<string, unknown>, fixed: boolean, stated: StatedCounts, kind: PhotoModelRoundKind,
+  ): Promise<StepResult> {
+    const next: RoundWork = { ...work, frame: { stage: 'FINAL', json, fixed } };
+    if (!(await this.twice(() => this.store.saveWork(run, { ...next })))) return 'lost';
+    return this.finishFrame({ ...run, work: { ...next } }, claim, next, source, size, evidence, json, fixed, stated, kind);
+  }
+
+  /** A first round whose frame layer gives nothing: why is kept on the row, and the drafted frame is built. */
+  private async frameNone(run: ClaimedRun, claim: Claim, work: RoundWork, source: Record<string, unknown>, size: BuildSize, why: FrameNotApplied): Promise<StepResult> {
+    const next: RoundWork = { ...work, frame: { stage: 'NONE', why } };
+    if (!(await this.twice(() => this.store.saveWork(run, { ...next })))) return 'lost';
+    return this.buildFramed({ ...run, work: { ...next } }, claim, next, source, size, frameNotApplied(why), null);
+  }
+
+  /** The answer's bars in place of the draft's frame, then the build. A first round falls back to its drafted frame. */
+  private async finishFrame(
+    run: ClaimedRun, claim: Claim, work: RoundWork, source: Record<string, unknown>, size: BuildSize, evidence: FrameEvidence,
+    json: Record<string, unknown>, fixed: boolean, stated: StatedCounts, kind: PhotoModelRoundKind,
+  ): Promise<StepResult> {
+    const assembly = assembleFrame(frameAnswerOf(json) ?? NO_BARS, evidence, source, stated);
+    const draft = assembly.buildable ? storableDraft(framedDraftOf(assembly, source, kind === 'FIRST')) : null;
+    if (!draft) return kind === 'FIRST' ? this.buildFramed(run, claim, work, source, size, frameNotApplied('NO_BARS'), null) : this.fail(run, 'DRAFT_UNUSABLE');
+    return this.buildFramed(run, claim, work, draft, size, frameRecordOf(assembly, evidence, fixed), kind === 'FIRST' ? source : null);
+  }
+
+  /** The build of a FRAME step; a framed draft that does not build gives way to `fallback` (the drafted frame) when there is one. */
+  private async buildFramed(
+    run: ClaimedRun, claim: Claim, work: RoundWork, draft: Record<string, unknown>, size: BuildSize, record: FrameRecord, fallback: Record<string, unknown> | null,
+  ): Promise<StepResult> {
+    let built = await this.buildDraft(run, claim, draft, size);
+    if ('outcome' in built) return built.outcome;
+    if (builtWell(built.output)) return this.recordBuilt(run, claim, work, draft, size, built.output, record);
+    if (!fallback) return this.fail(run, 'DRAFT_UNUSABLE');
+    built = await this.buildDraft(run, claim, fallback, size);
+    if ('outcome' in built) return built.outcome;
+    if (!builtWell(built.output)) return this.fail(run, 'DRAFT_UNUSABLE');
+    return this.recordBuilt(run, claim, work, fallback, size, built.output, frameNotApplied('DID_NOT_BUILD'));
+  }
+
+  /** The landmark map as a PNG, drawn once per claim in memory (never stored), with its label. */
+  private async frameMapOf(run: ClaimedRun, claim: Claim, evidence: FrameEvidence): Promise<{ image: OtherImage } | { outcome: PhotoModelRowOutcome }> {
+    if (!claim.frameMap) {
+      try {
+        claim.frameMap = await sharp(Buffer.from(frameMapSvg(evidence))).png().toBuffer();
+      } catch {
+        return { outcome: await this.retryOrFail(run, 'INPUTS_UNREADABLE') };
+      }
+    }
+    return { image: { image: claim.frameMap, label: FRAME_MAP_LABEL, sheet: false, mediaType: 'image/png' } };
+  }
+
+  /**
+   * D9 for a frame call: the round's photos at their edge with the map and the marked points' images (at most three other
+   * images). A first round's plan was chosen for the draft, with no other image, so it is asked again here. Over 12 MiB the
+   * unmarked close-ups go first, then the points' images, then every photo at 1024 px; the map always goes. `fits: false`:
+   * the request cannot carry the map at all.
+   */
+  private async framePlan(run: ClaimedRun, claim: Claim, work: RoundWork, others: readonly OtherImage[]): Promise<{ fits: true; photoPlan: PhotoPlan; others: OtherImage[] } | { fits: false } | { outcome: PhotoModelRowOutcome }> {
+    const frames = await this.frames(run, claim);
+    if (!Array.isArray(frames)) return { outcome: frames };
+    const referredPhotos = (claim.roundRows?.corrections ?? []).filter((row) => row.roundId === run.round.id).flatMap((row) => (row.photo ? [row.photo.index] : []));
+    for (const edge of CALL_PHOTO_EDGES.filter((candidate) => candidate <= work.photoPlan.edge)) {
+      const photos = [];
+      for (const index of work.photoPlan.photos) {
+        const frame = frames[index];
+        if (!frame) continue;
+        photos.push({ index, slot: claim.set.slots[index] ?? null, bytes: (await sentPhoto(frame, claim.set.frames[index], edge)).length });
+      }
+      for (const kept of [others, others.slice(0, 1)]) {
+        const pick = pickCallImages({ task: 'frame', photos, otherBytes: kept.map((other) => other.image.length), referredPhotos });
+        if (pick.fits && pick.others >= 1) return { fits: true, photoPlan: { photos: pick.photos, edge }, others: kept.slice(0, pick.others) };
+      }
+    }
+    return { fits: false };
   }
 
   /** Back from `photo-model-render`: the version is READY (the round is done), failed, or its deadline passed. */
@@ -728,13 +1032,17 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
    * be read and the round still has its repair, or the run's outcome.
    */
   private async call(
-    run: ClaimedRun, claim: Claim, work: RoundWork, task: DraftTask, text: string, kind: PhotoModelRoundKind, otherImages: readonly OtherImage[],
+    run: ClaimedRun, claim: Claim, work: RoundWork, task: CallTask, text: string, kind: PhotoModelRoundKind, otherImages: readonly OtherImage[],
     recheck?: (run: ClaimedRun) => Promise<PhotoModelRowOutcome | null>,
+    options: { schema?: Record<string, unknown>; keep?: boolean } = {},
   ): Promise<CallResult> {
+    const keep = options.keep === true;
     const starts = run.roundTasks.filter((started) => started === task).length;
     const retry = starts === 1;
     // Two starts of a task at most. A third can only be asked for after the process died inside the second.
-    if (starts >= PHOTO_MODEL_TASK_MAX_STARTS || !mayCall(kind, run.roundTasks, task, { retry })) return { outcome: await this.fail(run, 'INTERRUPTED') };
+    if (starts >= PHOTO_MODEL_TASK_MAX_STARTS || !mayCall(kind, run.roundTasks, task, { retry })) {
+      return keep ? { failed: 'INTERRUPTED', run } : { outcome: await this.fail(run, 'INTERRUPTED') };
+    }
     const limits = photoModelCallLimits(kind, task);
 
     // The look-ahead, before anything is read: a run at a ceiling waits, and the vendor sees a date (D11, B5.6).
@@ -764,7 +1072,7 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
     for (const [position, other] of otherImages.entries()) {
       content.push(
         { type: 'text', text: other.label },
-        { type: 'image', mediaType: 'image/jpeg', data: other.image.toString('base64'), ...(position === otherImages.length - 1 ? { cache: true as const } : {}) },
+        { type: 'image', mediaType: other.mediaType ?? 'image/jpeg', data: other.image.toString('base64'), ...(position === otherImages.length - 1 ? { cache: true as const } : {}) },
       );
     }
     content.push({ type: 'text', text });
@@ -780,11 +1088,11 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
     // product's booked spend is under its cap. The store checks that for a task's second start; a task's FIRST start after
     // the round's first call (the repair) is checked here, so a product can end at most one call over its cap.
     if (task !== firstTaskOf(kind) && !retry && !mayRetryUnderCap(await this.store.productUsage(claim.product.id), this.service.caps)) {
-      return { outcome: await this.fail(run, 'PRODUCT_CAPPED') };
+      return keep ? { failed: 'PRODUCT_CAPPED', run } : { outcome: await this.fail(run, 'PRODUCT_CAPPED') };
     }
 
     const noted = await this.store.noteCall(run, kind, task, { retry, caps: this.service.caps });
-    if (noted.kind === 'PRODUCT_CAPPED') return { outcome: await this.fail(run, 'PRODUCT_CAPPED') };
+    if (noted.kind === 'PRODUCT_CAPPED') return keep ? { failed: 'PRODUCT_CAPPED', run } : { outcome: await this.fail(run, 'PRODUCT_CAPPED') };
     if (noted.kind === 'REFUSED') return { outcome: 'lost' };
     const current: ClaimedRun = { ...run, roundTasks: noted.started };
     // Review of part 7 (minor 4): the process began to stop between the note and the send. Nothing was sent, so nothing is
@@ -805,18 +1113,25 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
         effort: 'high',
         maxTokens: limits.maxTokens,
         timeoutMs: limits.timeoutMs,
+        // Part 8: a frame call's answer is a structured output of `FRAME_SCHEMA`, as the spike's and part 4's frame calls were.
+        // Every other task answers plain JSON (a blueprint cannot be a structured output: OC-01 finding 1).
+        ...(options.schema ? { schema: options.schema } : {}),
         // Plain JSON: anything that is not an object is an invalid answer (the client books it and throws AI_INVALID_OUTPUT).
         parse: (json) => (isObject(json) ? json : (undefined as unknown as Record<string, unknown>)),
         signal: this.abort.signal,
       });
       return { json: result.data, run: current };
     } catch (error) {
-      return this.afterFailedCall(current, task, error, kind, limits.maxTokens);
+      return this.afterFailedCall(current, task, error, kind, limits.maxTokens, keep);
     }
   }
 
-  /** D11's failure table (`aiFailureEffect`) for a call that threw. */
-  private async afterFailedCall(run: ClaimedRun, task: DraftTask, error: unknown, kind: PhotoModelRoundKind, maxTokens: number): Promise<CallResult> {
+  /**
+   * D11's failure table (`aiFailureEffect`) for a call that threw. `keep` (part 8's frame calls): an effect that would end the
+   * round without pausing anything (an unusable answer, a refusal, a truncation, an input too large, a second transient fault)
+   * comes back as `failed`, and the caller goes on with what the round has.
+   */
+  private async afterFailedCall(run: ClaimedRun, task: CallTask, error: unknown, kind: PhotoModelRoundKind, maxTokens: number, keep = false): Promise<CallResult> {
     if (!(error instanceof AiError)) {
       this.log.error(`Photo model: a call of run ${run.id} failed outside the client: ${(error as Error)?.name ?? 'error'}`);
       return { outcome: await this.retryOrFail(run, 'INTERNAL') };
@@ -853,11 +1168,13 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
       case 'REPAIR':
         return { unusable: true, run: current };
       case 'FAIL_ROUND':
+        if (keep && !effect.pauseEnrolmentMs) return { failed: effect.code, run: current };
         return { outcome: await this.fail(current, effect.code, effect.pauseEnrolmentMs) };
       case 'KEEP_PREVIOUS':
-        // A revise round's `fix` answers with the whole draft: an unusable one leaves nothing to keep (minor 4 of the part 9
-        // review). The frame calls' KEEP_PREVIOUS is part 8's.
-        return { outcome: await this.fail(current, kind === 'REVISE' ? 'DRAFT_UNUSABLE' : error.code) };
+        // Part 8: a frame call that keeps what the round has. Otherwise: a revise round's `fix` answers with the whole draft
+        // (minor 4 of the part 9 review), and a FRAME round's `frame` call is its first: an unusable answer leaves nothing to keep.
+        if (keep) return { failed: error.code, run: current };
+        return { outcome: await this.fail(current, 'DRAFT_UNUSABLE') };
       default:
         // The worker effects never come from a call.
         return { outcome: await this.fail(current, error.code) };
@@ -947,6 +1264,11 @@ function notesOf(report: Record<string, unknown>): string[] {
 }
 
 const range = (from: number, to: number): number[] => Array.from({ length: Math.max(0, to - from) }, (_unused, index) => from + index);
+
+type BuildSize = { width: number; depth: number; height: number };
+
+/** A build that made a model the checks can read: its report says ok, and it has its GLB and its blueprint. */
+const builtWell = (output: PhotoModelDraftOutput): boolean => output.report.ok && output.glb !== null && output.blueprint !== null;
 
 /** The declared size in metres, or null when a side is missing. */
 function sizeOf(product: PhotoModelProduct): { width: number; depth: number; height: number } | null {

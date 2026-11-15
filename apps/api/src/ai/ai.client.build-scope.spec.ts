@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import type { AppConfigService } from '../config/app-config.service';
 import { PHOTO_MODEL_CALL_LIMITS, photoModelOperationId } from '../photo-model/call-limits';
+import { FRAME_SCHEMA } from '../photo-model/prompts';
 import { AiClient } from './ai.client';
 import { aiCostMicroUsd } from './ai-pricing';
 import type { AiLease, AiLeaseService } from './ai-lease.service';
@@ -319,6 +320,25 @@ describe('AiClient OC-10a part 5: the build scope, its cap and its ceiling', () 
         ['pm-run1', V1, 'capture-build', 'success'], ['pm-run1', V1, 'capture-build', 'provider_error'],
       ]);
       expect(rows[1]!.estimatedCostMicroUsd).toBe(BUILD_WORST);
+    });
+  });
+
+  describe('OC-10a part 8: the frame call as the runner sends it', () => {
+    it('FRAME_SCHEMA as structured output, twelve JPEG photos, the PNG map and a correction image, effort high, the frame\'s limits: accepted and sent as such', async () => {
+      const png: AiImageBlock = { type: 'image', mediaType: 'image/png', data: Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(40, 1)]).toString('base64') };
+      const content: Call['messages'][number]['content'][number][] = [];
+      for (let index = 0; index < 12; index++) content.push({ type: 'text', text: `Photo ${index}` }, { ...jpeg, ...(index === 11 ? { cache: true as const } : {}) });
+      content.push({ type: 'text', text: 'The map of the landmarks' }, png, { type: 'text', text: 'Correction 1' }, { ...jpeg, cache: true }, { type: 'text', text: 'Task: write the frame' });
+      mock.final.mockResolvedValueOnce({ ...answer, content: [{ type: 'text', text: JSON.stringify({ topology: 't', joints: [], bars: [], questions: [], uncertain: [] }) }] });
+      const frame = {
+        ...build(V1), schema: FRAME_SCHEMA as Record<string, unknown>, messages: [{ role: 'user' as const, content }],
+        parse: (json: unknown) => json as { value: number },
+      };
+      await expect(client.generate(frame)).resolves.toMatchObject({ data: { topology: 't', bars: [] } });
+      const [body] = mock.stream.mock.calls[0]! as [{ max_tokens: number; output_config: { effort: string; format?: { type: string; schema: unknown } }; messages: { content: { type: string; source?: { media_type: string } }[] }[] }];
+      expect(body.max_tokens).toBe(32_000);
+      expect(body.output_config).toEqual({ format: { type: 'json_schema', schema: FRAME_SCHEMA }, effort: 'high' });
+      expect(body.messages[0]!.content.filter((block) => block.type === 'image').map((block) => block.source!.media_type)).toEqual([...Array(12).fill('image/jpeg'), 'image/png', 'image/jpeg']);
     });
   });
 });

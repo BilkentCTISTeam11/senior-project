@@ -24,9 +24,10 @@ export const PHOTO_MODEL_INPUT_RETRY_MS = 60_000;
  * The prompt texts a run was started with (`prompts.ts`: `SYSTEM`, `blueprintTask` with its questions, `repairTask`). Raise
  * it with every change of a text a run's calls are made from. `pm-2` (part 9): the round task of later rounds (`roundTask`);
  * `SYSTEM`, `blueprintTask` and `repairTask` are unchanged. `pm-3` (review of part 9): the round task's escaped fences,
- * numbered counts, "Correction <n>" image labels and lineage wording.
+ * numbered counts, "Correction <n>" image labels and lineage wording. `pm-4` (part 8): the frame calls (`frameTask` in a first
+ * round, unchanged; `productFrameTask` for a FRAME correction; `frameFixTask`) with `FRAME_SCHEMA` as structured output.
  */
-export const PHOTO_MODEL_PROMPT_VERSION = 'pm-3';
+export const PHOTO_MODEL_PROMPT_VERSION = 'pm-4';
 /** The lease margin the client demands between a call's deadline and its lease's end (`ai.client.ts`). */
 const LEASE_MARGIN_MS = 5_000;
 
@@ -113,8 +114,9 @@ export function storableDraft(value: unknown): Record<string, unknown> | null {
  *  - `PARTS_INTERSECT`, `PART_FLOATS`, `PATTERN_DIRECTION`: a yes/no question of the same code.
  *  - `SIZE_MISMATCH`: null. It is asked once, by the run, before DRAFT (D4: the one waiting rule, `waitForVendor`), never
  *    per version; the store drops it from a version's questions too.
- *  - `FRAME_END_LOOSE`: null until part 8. Its question (`BAR_END`) is one per loose end, with the bar and the choices the
- *    frame layer knows; no frame layer runs yet, so the row cannot occur.
+ *  - `FRAME_END_LOOSE`: null (part 8, owner question 1). The frame layer's one fix call has already been given every loose
+ *    end; what is still loose is a FAIL whose action is CORRECT (a FRAME correction, or "the product is like this"). D7's
+ *    `BAR_END` choice question would be answered as an ANSWER round, which runs the revise task without the landmarks.
  *  - `PATTERN_SCALE`: null. D7 has no question for it; it asks only once calibrated, and until part 9 gives it a code and a
  *    control the vendor's row says "correct" (`vendorCheckAction`).
  */

@@ -15,8 +15,9 @@
  *    withdrawn the OBJECT_CAPTURE consent, or whose account is gone, is left out (`withheld`); `authors` lists every author
  *    whose words are sent, and `ownAuthors` the authors of this round's own rows, for the runner's check right before the
  *    call (a withdrawn own author ends the round as CONSENT_WITHDRAWN).
- * No count of this slice is checked by code in a PARTS or SURFACE round (the frame's counting check is part 8's):
- * `COUNTS_UNCHECKED` says so on the version (`countsUncheckedRow`).
+ * No count of this slice is checked by code in a PARTS or SURFACE round: `COUNTS_UNCHECKED` says so on the version
+ * (`countsUncheckedRow`). Part 8: where the frame's bars were built from the scan (or kept and checked again), LEGS is counted
+ * against the bars that reach the floor (`COUNT_DIFFERS`, `frame-layer.ts`); every other key stays unchecked.
  */
 import type { CheckLayer, CheckRow } from '@keyif/photo-model';
 import { CORRECTION_COUNT_KEYS, type CorrectionCountKey } from './correction';

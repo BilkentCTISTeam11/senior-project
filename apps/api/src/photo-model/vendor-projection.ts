@@ -228,8 +228,11 @@ export interface VendorRoundView {
 export const VENDOR_ROUND_STATES = ['WORKING', 'DONE', 'FAILED'] as const;
 /** What the vendor can do once the product's cap is reached (owner answer 2). */
 export const VENDOR_CAP_OPTIONS = ['ACCEPT_EXISTING', 'ASK_TEAM'] as const;
-/** The layers a correction may name today. FRAME is part 8's: a FRAME correction answers 409 PHOTO_MODEL_FRAME_LAYER_UNAVAILABLE. */
-export const VENDOR_CORRECTION_LAYERS = ['PARTS', 'SURFACE'] as const;
+/**
+ * The layers a correction may name. Part 8: FRAME runs as the frame layer when the run's scan can measure the frame (D4), else
+ * as a PARTS round; a FRAME version whose FRAME_UNMEASURED row is NOT_CHECKED is one where the frame guarantee did not apply.
+ */
+export const VENDOR_CORRECTION_LAYERS = ['PARTS', 'SURFACE', 'FRAME'] as const;
 
 /**
  * Part 9 (D11, rule 12): the product's caps in words, never an amount. `allowance` is AVAILABLE or USED_UP (the booked spend is

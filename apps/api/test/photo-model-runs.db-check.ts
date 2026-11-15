@@ -1612,3 +1612,74 @@ describe('OC-10a part 2b: the database review (M2 to M6 and the minors)', () => 
     expect(await versionRow(versionId)).toMatchObject({ asset_id: second, acceptance: { confirmedFails: [] } });
   });
 });
+
+describe('OC-10a part 8: the frame layer\'s steps and rows on the real store', () => {
+  /** What the runner keeps of a frame on a version (`FrameRecord`), small. */
+  const record = { schemaVersion: 1, applied: true, fixed: false, removed: ['leg'], parts: ['front_leg'], pieces: 2, legs: ['front_leg', 'front_leg (mirror)'], polylines: [] };
+
+  it('a first round: BUILD -> FRAME, the frame answer kept on the row, frame and frameFix noted, the version written from FRAME with its frame record; a score key is refused', async () => {
+    const id = await enrolled(await fixture());
+    const claimed = await claimOf(id);
+    expect(await runs.advance(claimed, 'DRAFT')).toBe(true);
+    expect(await runs.advance({ ...claimed, step: 'DRAFT' }, 'BUILD', { draft: { boxes: [] } })).toBe(true);
+    const atBuild = { ...claimed, step: 'BUILD' as const };
+    expect(await runs.advance(atBuild, 'FRAME', { photoPlan: { photos: [0, 1, 2], edge: 1280 }, draft: { boxes: [] } })).toBe(true);
+    const atFrame = { ...claimed, step: 'FRAME' as const };
+    expect(await runs.saveWork(atFrame, { photoPlan: { photos: [0, 1, 2], edge: 1280 }, draft: { boxes: [] }, frame: { stage: 'ATTEMPT', json: { bars: [] } } })).toBe(true);
+    expect((await run(id)).work).toMatchObject({ frame: { stage: 'ATTEMPT', json: { bars: [] } } });
+    expect(await runs.noteCall(atFrame, 'FIRST', 'frame')).toEqual({ kind: 'NOTED', started: ['frame'] });
+    expect(await runs.noteCall(atFrame, 'FIRST', 'frameFix')).toEqual({ kind: 'NOTED', started: ['frame', 'frameFix'] });
+    // A frame answer is a model's: a score key in it is refused like one in a draft (plan rule 21).
+    await expect(runs.saveWork(atFrame, { frame: { stage: 'FINAL', json: { bars: [], score: 80 }, fixed: true } })).rejects.toMatchObject({ code: 'SCORE_KEY' });
+    await expect(runs.recordVersion(atFrame, newVersion({ frame: { ...record, score: 1 } }))).rejects.toMatchObject({ code: 'SCORE_KEY' });
+    const made = await runs.recordVersion(atFrame, newVersion({ frame: record }));
+    expect(made).toMatchObject({ n: 1 });
+    expect(await versionRow(made!.id)).toMatchObject({ frame: record, origin: 'FIRST', layer: null });
+    expect(await run(id)).toMatchObject({ status: 'WAITING_WORKER', step: 'RENDER', work: null, round_tasks: ['frame', 'frameFix'] });
+  });
+
+  it('a FRAME correction: queued with its stated count, PREPARE -> FRAME (only for FRAME), its tasks frame and frameFix only, version 2 of layer FRAME from FRAME', async () => {
+    const f = await fixture();
+    const id = await enrolled(f);
+    const v1 = await firstVersion(id, { frame: record });
+    const parsed = parseCorrectionRound({ layer: 'FRAME', points: [{ text: 'Üç ayak var', counts: { LEGS: 3 } }] }, { frameCount: 3 });
+    if (!parsed.ok) throw new Error(parsed.code);
+    expect(await rounds.queueRound({ vendorId: f.vendorId, runId: id, createdById: f.userId, caps, round: { origin: 'CORRECTION', layer: 'FRAME', baseVersionId: v1, points: parsed.points } })).toMatchObject({ kind: 'QUEUED' });
+    expect(await run(id)).toMatchObject({ status: 'PENDING', step: 'PREPARE', round_layer: 'FRAME', rounds_used: 1 });
+    const claimed = await claimOf(id);
+    expect(claimed.round).toMatchObject({ origin: 'CORRECTION', layer: 'FRAME', baseVersionId: v1 });
+    expect((await runs.versionForRunner(id, v1))!.frame).toEqual(record);
+    expect(await runs.advance(claimed, 'FRAME', { photoPlan: { photos: [0, 1, 2], edge: 1280 } })).toBe(true);
+    const atFrame = { ...claimed, step: 'FRAME' as const };
+    expect(await runs.noteCall(atFrame, 'FRAME', 'frame')).toEqual({ kind: 'NOTED', started: ['frame'] });
+    expect(await runs.noteCall(atFrame, 'FRAME', 'revise')).toEqual({ kind: 'REFUSED' });
+    const made = await runs.recordVersion(atFrame, newVersion({ frame: { ...record, pieces: 4 } }));
+    expect(await versionRow(made!.id)).toMatchObject({ n: 2, origin: 'CORRECTION', layer: 'FRAME', parent_version_id: v1, frame: { pieces: 4 } });
+    expect(await renderAndFinish(id, made!.id, 2)).toBe(made!.id);
+    expect(await run(id)).toMatchObject({ status: 'READY', round_id: null, round_layer: null, rounds_used: 1 });
+  });
+
+  it('PREPARE -> FRAME is refused for a PARTS round; a FRAME correction run as PARTS goes PREPARE -> REVISE -> BUILD with the revise tasks', async () => {
+    const f = await fixture();
+    const id = await enrolled(f);
+    const v1 = await firstVersion(id);
+    expect(await rounds.queueRound({ vendorId: f.vendorId, runId: id, createdById: f.userId, caps, round: correction(v1, 1) })).toMatchObject({ kind: 'QUEUED' });
+    const parts = await claimOf(id);
+    await expect(runs.advance(parts, 'FRAME')).rejects.toMatchObject({ code: 'STEP_NOT_ALLOWED' });
+    expect(await runs.failRound(parts, 'INTERNAL')).toBe(true);
+
+    // Another product's run: its FRAME correction runs as PARTS.
+    const g = await fixture();
+    const other = await enrolled(g);
+    const w1 = await firstVersion(other);
+    const parsed = parseCorrectionRound({ layer: 'FRAME', points: [{ text: 'Ayaklar daha içeride' }] }, { frameCount: 3 });
+    if (!parsed.ok) throw new Error(parsed.code);
+    expect(await rounds.queueRound({ vendorId: g.vendorId, runId: other, createdById: g.userId, caps, round: { origin: 'CORRECTION', layer: 'FRAME', baseVersionId: w1, points: parsed.points } })).toMatchObject({ kind: 'QUEUED' });
+    const claimed = await claimOf(other);
+    expect(await runs.advance(claimed, 'REVISE', { photoPlan: { photos: [0, 1, 2], edge: 1280 }, frameSkip: 'NO_SCAN' })).toBe(true);
+    expect(await runs.noteCall({ ...claimed, step: 'REVISE' }, 'REVISE', 'revise')).toEqual({ kind: 'NOTED', started: ['revise'] });
+    expect(await runs.advance({ ...claimed, step: 'REVISE' }, 'BUILD', { draft: { boxes: [] }, frameSkip: 'NO_SCAN' })).toBe(true);
+    const made = await runs.recordVersion({ ...claimed, step: 'BUILD' }, newVersion({ frame: { schemaVersion: 1, applied: false, why: 'NO_SCAN', ranAs: 'PARTS' } }));
+    expect(await versionRow(made!.id)).toMatchObject({ layer: 'FRAME', frame: { applied: false, why: 'NO_SCAN', ranAs: 'PARTS' } });
+  });
+});
