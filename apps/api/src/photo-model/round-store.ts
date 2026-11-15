@@ -9,7 +9,7 @@ import {
   hasScoreKey, mayStartRound, PHOTO_MODEL_FIRST_STEP, PHOTO_MODEL_LAYERS,
   type PhotoModelCaps, type PhotoModelLayer, type PhotoModelRunStatus,
 } from './run-state';
-import { PhotoModelRunStore, PhotoModelStoreError, type PhotoModelDb } from './run-store';
+import { DUE_RUN, PhotoModelRunStore, PhotoModelStoreError, type PhotoModelDb } from './run-store';
 
 /** What a queued round is made of. A CORRECTION carries its points, an ANSWER the answers of one sitting, PHOTOS_ADDED nothing. */
 export type RoundRequest =
@@ -21,6 +21,8 @@ export type QueueRoundOutcome =
   | { kind: 'QUEUED'; roundId: string }
   /** Review M8: the run is working, waits, or has ended; a round is queued only from READY or ACCEPTED (the route answers 409). */
   | { kind: 'NOT_IDLE'; status: PhotoModelRunStatus | null }
+  /** The run's files are already due (its set ended, its product is deleted): the purge is about to end it; no round starts. */
+  | { kind: 'RUN_ENDING' }
   /** D11: the product is at its round or spend cap, over all of its runs. */
   | { kind: 'CAPPED'; reason: 'ROUNDS' | 'SPEND' }
   /** The base is not a rendered version of this run. */
@@ -78,8 +80,10 @@ export class PhotoModelRoundStore {
   /**
    * Queues a round on an idle run (review M8, D6, D7, D11), in the caller's transaction when given one (the seam's
    * `onAppended` queues PHOTOS_ADDED beside the statement that adds the frames), else in its own:
-   *  1. the run's row is locked; anything but READY or ACCEPTED is NOT_IDLE (two requests at once: the second waits for
-   *     the lock and then finds the run PENDING);
+   *  1. the run's row is locked, and it must be this vendor's (another vendor's run reads as not there); anything but
+   *     READY or ACCEPTED is NOT_IDLE (two requests at once: the second waits for the lock and then finds the run
+   *     PENDING); a run whose files are already due (`DUE_RUN`) is RUN_ENDING: no round is paid for on a run the purge
+   *     is about to end;
    *  2. the product's caps over all of its runs (`mayStartRound`): every such round counts as one;
    *  3. the base must be a rendered version of this run (any of them: that is how a vendor goes back);
    *  4. a CORRECTION's render marks must name rendered versions of this run; an ANSWER's answers must name open questions
@@ -88,7 +92,9 @@ export class PhotoModelRoundStore {
    *     the questions are marked ANSWERED with this round's id.
    * Nothing is written unless every check passed. The points must come from `parseCorrectionRound`.
    */
-  async queueRound(input: { runId: string; createdById: string; caps: PhotoModelCaps; round: RoundRequest }, db?: PhotoModelDb): Promise<QueueRoundOutcome> {
+  async queueRound(
+    input: { vendorId: string; runId: string; createdById: string; caps: PhotoModelCaps; round: RoundRequest }, db?: PhotoModelDb,
+  ): Promise<QueueRoundOutcome> {
 
     const { round } = input;
     if (round.origin === 'CORRECTION') {
@@ -98,9 +104,15 @@ export class PhotoModelRoundStore {
       if (round.points.some((point) => hasScoreKey(point))) throw new PhotoModelStoreError('SCORE_KEY', 'a correction point holds a "score" key (plan rule 21)');
     }
     const work = async (tx: PhotoModelDb): Promise<QueueRoundOutcome> => {
-      const [run] = await tx.$queryRaw<{ product_id: string | null; status: PhotoModelRunStatus }[]>`
-        SELECT product_id, status FROM photo_model_runs WHERE id = ${input.runId} FOR UPDATE`;
+      const [run] = await tx.$queryRaw<{ product_id: string | null; status: PhotoModelRunStatus; due: boolean }[]>`
+        SELECT r.product_id, r.status, ${DUE_RUN} AS due
+        FROM photo_model_runs r
+        LEFT JOIN products p ON p.id = r.product_id
+        LEFT JOIN capture_evidence e ON e.id = r.evidence_id
+        WHERE r.id = ${input.runId} AND r.vendor_id = ${input.vendorId}
+        FOR UPDATE OF r`;
       if (!run || run.product_id === null || (run.status !== 'READY' && run.status !== 'ACCEPTED')) return { kind: 'NOT_IDLE', status: run?.status ?? null };
+      if (run.due) return { kind: 'RUN_ENDING' };
       const start = mayStartRound(round.origin, await this.runs.productUsage(run.product_id, tx), input.caps);
       if (!start.ok) return { kind: 'CAPPED', reason: start.reason };
 
@@ -161,50 +173,70 @@ export class PhotoModelRoundStore {
     return db ? work(db) : this.prisma.$transaction((tx) => work(tx));
   }
 
-  /** The corrections of a run, oldest round first and in each round's own order (the vendor's and the admin's history). */
-  async correctionsOfRun(runId: string, db: PhotoModelDb = this.prisma): Promise<CorrectionRow[]> {
+  /** For the vendor: the corrections of one of the vendor's runs, oldest round first and in each round's own order. */
+  correctionsForVendor(vendorId: string, runId: string): Promise<CorrectionRow[]> {
+    return this.corrections(Prisma.sql`c.run_id = ${runId} AND r.vendor_id = ${vendorId}`, this.prisma);
+  }
+
+  /** NOT SCOPED TO A VENDOR: for the admin (after `runOfAcceptedAsset`). The corrections of a run, oldest round first. */
+  correctionsOfRunUnscoped(runId: string, db: PhotoModelDb = this.prisma): Promise<CorrectionRow[]> {
+    return this.corrections(Prisma.sql`c.run_id = ${runId}`, db);
+  }
+
+  /** For the runner, which holds the run: the points of the run's round, in order (what it sends as the round's ground truth). */
+  correctionsOfRound(runId: string, roundId: string): Promise<CorrectionRow[]> {
+    return this.corrections(Prisma.sql`c.run_id = ${runId} AND c.round_id = ${roundId}`, this.prisma);
+  }
+
+  private async corrections(where: Prisma.Sql, db: PhotoModelDb): Promise<CorrectionRow[]> {
     const rows = await db.$queryRaw<{
       id: string; run_id: string; round_id: string; base_version_id: string; position: number; layer: PhotoModelLayer; text: string;
       photo: CorrectionPoint['photo']; render: CorrectionPoint['render']; counts: CorrectionPoint['counts']; created_at: Date;
     }[]>`
-      SELECT id, run_id, round_id, base_version_id, position, layer, text, photo, render, counts, created_at
-      FROM photo_model_corrections WHERE run_id = ${runId}
-      ORDER BY created_at, round_id, position`;
+      SELECT c.id, c.run_id, c.round_id, c.base_version_id, c.position, c.layer, c.text, c.photo, c.render, c.counts, c.created_at
+      FROM photo_model_corrections c JOIN photo_model_runs r ON r.id = c.run_id
+      WHERE ${where}
+      ORDER BY c.created_at, c.round_id, c.position`;
     return rows.map((row) => ({
       id: row.id, runId: row.run_id, roundId: row.round_id, baseVersionId: row.base_version_id, position: row.position, layer: row.layer, text: row.text,
       photo: row.photo, render: row.render, counts: row.counts, createdAt: row.created_at,
     }));
   }
 
-  /** The points of one round, in order: what the runner sends as the round's ground truth. */
-  async correctionsOfRound(roundId: string): Promise<CorrectionRow[]> {
-    const rows = await this.prisma.$queryRaw<{ run_id: string }[]>`SELECT run_id FROM photo_model_corrections WHERE round_id = ${roundId} LIMIT 1`;
-    return rows[0] ? (await this.correctionsOfRun(rows[0].run_id)).filter((row) => row.roundId === roundId) : [];
+  /**
+   * For the vendor: the questions of one of the vendor's runs, by version and position. `status` narrows (OPEN for what
+   * the vendor is asked now). The projection decides which a vendor sees: those of the newest rendered version, and the
+   * size question while the run waits.
+   */
+  questionsForVendor(vendorId: string, runId: string, status: QuestionStatus | null = null): Promise<QuestionRow[]> {
+    return this.questions(Prisma.sql`q.run_id = ${runId} AND r.vendor_id = ${vendorId}`, status, this.prisma);
   }
 
-  /**
-   * The questions of a run, by version and position. `status` narrows (OPEN for what the vendor is asked now). The
-   * projection decides which a vendor sees: those of the newest rendered version, and the size question while the run waits.
-   */
-  async questionsOfRun(runId: string, status: QuestionStatus | null = null, db: PhotoModelDb = this.prisma): Promise<QuestionRow[]> {
+  /** NOT SCOPED TO A VENDOR: for the admin (after `runOfAcceptedAsset`) and the runner. The questions of a run. */
+  questionsOfRunUnscoped(runId: string, status: QuestionStatus | null = null, db: PhotoModelDb = this.prisma): Promise<QuestionRow[]> {
+    return this.questions(Prisma.sql`q.run_id = ${runId}`, status, db);
+  }
+
+  /** For the runner: the answers its round carries into its task as stated facts (D7). */
+  answersOfRound(runId: string, roundId: string): Promise<QuestionRow[]> {
+    return this.questions(Prisma.sql`q.run_id = ${runId} AND q.answer_round_id = ${roundId}`, 'ANSWERED', this.prisma);
+  }
+
+  private async questions(where: Prisma.Sql, status: QuestionStatus | null, db: PhotoModelDb): Promise<QuestionRow[]> {
     const rows = await db.$queryRaw<{
       id: string; run_id: string; version_id: string | null; position: number; source: QuestionSource; code: string; params: unknown; kind: QuestionKind;
       options: unknown; photo_index: number | null; text: string | null; status: QuestionStatus; answer: unknown; answered_at: Date | null;
       answer_round_id: string | null; created_at: Date;
     }[]>`
-      SELECT id, run_id, version_id, position, source, code, params, kind, options, photo_index, text, status, answer, answered_at, answer_round_id, created_at
-      FROM photo_model_questions
-      WHERE run_id = ${runId} ${status === null ? Prisma.empty : Prisma.sql`AND status = ${status}`}
-      ORDER BY created_at, version_id NULLS FIRST, position`;
+      SELECT q.id, q.run_id, q.version_id, q.position, q.source, q.code, q.params, q.kind, q.options, q.photo_index, q.text, q.status, q.answer, q.answered_at,
+        q.answer_round_id, q.created_at
+      FROM photo_model_questions q JOIN photo_model_runs r ON r.id = q.run_id
+      WHERE ${where} ${status === null ? Prisma.empty : Prisma.sql`AND q.status = ${status}`}
+      ORDER BY q.created_at, q.version_id NULLS FIRST, q.position`;
     return rows.map((row) => ({
       id: row.id, runId: row.run_id, versionId: row.version_id, position: row.position, source: row.source, code: row.code, params: row.params,
       kind: row.kind, options: strings(row.options), photoIndex: row.photo_index, text: row.text, status: row.status, answer: row.answer,
       answeredAt: row.answered_at, answerRoundId: row.answer_round_id, createdAt: row.created_at,
     }));
-  }
-
-  /** The answers a round carries into its task as stated facts (D7): the questions answered for this round, with their answers. */
-  async answersOfRound(runId: string, roundId: string): Promise<QuestionRow[]> {
-    return (await this.questionsOfRun(runId, 'ANSWERED')).filter((row) => row.answerRoundId === roundId);
   }
 }

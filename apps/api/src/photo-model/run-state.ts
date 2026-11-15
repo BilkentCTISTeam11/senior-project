@@ -34,6 +34,8 @@ export const isEndedStatus = (status: PhotoModelRunStatus): boolean => among(PHO
 /**
  * Every change of status a run may make. A change of step inside RUNNING is not a change of status (`mayStep`).
  *  - PENDING -> RUNNING: the claim. RUNNING -> PENDING: released for a later attempt (busy, a transient fault).
+ *  - PENDING -> FAILED or READY: only `failInterrupted`, for a run released after its third counted claim of one step (the
+ *    claim never takes it again); it fails its round exactly as a RUNNING run under a lapsed lease does.
  *  - RUNNING -> WAITING_*: a worker job, the size question, a budget. WAITING_WORKER and WAITING_BUDGET come back through
  *    the claim (RUNNING); WAITING_VENDOR comes back through the vendor's answer (PENDING).
  *  - RUNNING -> READY: the round's version is rendered, or the round failed and an earlier version stands (`roundFailureTarget`).
@@ -42,7 +44,7 @@ export const isEndedStatus = (status: PhotoModelRunStatus): boolean => among(PHO
  *  - an ended run never changes status again; a FAILED or CANCELLED run that is purged keeps its status and gets `purgedAt`.
  */
 export const PHOTO_MODEL_TRANSITIONS = {
-  PENDING: ['RUNNING', 'CANCELLED', 'EXPIRED'],
+  PENDING: ['RUNNING', 'READY', 'FAILED', 'CANCELLED', 'EXPIRED'],
   RUNNING: ['PENDING', 'WAITING_WORKER', 'WAITING_VENDOR', 'WAITING_BUDGET', 'READY', 'FAILED', 'CANCELLED', 'EXPIRED'],
   WAITING_WORKER: ['RUNNING', 'CANCELLED', 'EXPIRED'],
   WAITING_VENDOR: ['PENDING', 'CANCELLED', 'EXPIRED'],
@@ -188,7 +190,11 @@ export function mayCall(kind: PhotoModelRoundKind, started: readonly string[], t
 export const PHOTO_MODEL_WORKER_FAILURE_CODES = ['BLENDER_UNAVAILABLE', 'RENDER_FAILED', 'VALIDATION', 'SCAN_UNREADABLE'] as const;
 export type PhotoModelWorkerFailureCode = (typeof PHOTO_MODEL_WORKER_FAILURE_CODES)[number];
 
-/** Worker failures that are the model's fault: they end the version (FAILED) in the worker's own write. The others leave it RENDERING. */
+/**
+ * Worker failures that are the model's fault: they end the version (FAILED) in the worker's own write. After any other code
+ * (BLENDER_UNAVAILABLE) the version stays RENDERING until the runner has read the code and decided: today `workerFailureEffect`
+ * fails the round, and `failRound` then ends the version.
+ */
 export const PHOTO_MODEL_VERSION_FAILURE_CODES = ['RENDER_FAILED', 'VALIDATION'] as const;
 export const workerFailureEndsVersion = (code: string): boolean => among(PHOTO_MODEL_VERSION_FAILURE_CODES, code);
 
@@ -315,12 +321,23 @@ export const PHOTO_MODEL_AI_FAILURES = {
   AI_SLOT_INVALID: 'CONFIGURATION',
 } as const satisfies Record<AiErrorCode, AiRow>;
 
+/**
+ * Whether a failed call keeps its entry in `round_tasks`. A call that was never billed (the client refused it before it
+ * was sent: a budget, a busy lease, configuration; or the provider refused it with a rate limit) gives its start back
+ * (`PhotoModelRunStore.unnoteCall`), so that waiting for a budget or a busy lease can never use up a task's two starts.
+ * A transient fault, an unusable answer, a refusal or a truncation was paid for (or booked at its worst case) and counts.
+ */
+export function callStartCounts(code: AiErrorCode): boolean {
+  const row: AiRow = PHOTO_MODEL_AI_FAILURES[code];
+  return row !== 'BUDGET' && row !== 'BUSY' && row !== 'CONFIGURATION';
+}
+
 /** The tasks whose answer is the draft itself: only these can be repaired. */
 const DRAFT_TASKS: readonly PhotoModelTask[] = ['draft', 'revise'];
 
 /**
- * What a failed call does. `started` is the row's `round_tasks` (the failed call included), `retryAfterSeconds` the
- * provider's own wait for AI_RATE_LIMITED.
+ * What a failed call does. `started` is the row's `round_tasks` with the failed call still in it (the caller un-notes it
+ * afterwards when `callStartCounts` says so), `retryAfterSeconds` the provider's own wait for AI_RATE_LIMITED.
  *  - budget (a capture, build or app ceiling; the vendor's own is found by the runner's look-ahead): wait, and look again in six hours;
  *  - busy, rate limited: release for at least a minute, the attempt not counted;
  *  - transient (timeout, 5xx, abort; booked at its worst case): the task once more after 15 minutes when `mayCall` allows a
@@ -366,6 +383,16 @@ export function roundFailureTarget(hasReadyVersion: boolean): 'READY' | 'FAILED'
 
 /** One measured revise call (part 0: 0.66 USD): what must still fit under the product cap when a round starts (D11). */
 export const PHOTO_MODEL_ROUND_RESERVE_MICRO_USD = 660_000n;
+/** One call at its worst case (spec part 0: 80 000 prompt tokens written to cache and 32 000 output tokens on Opus). */
+export const PHOTO_MODEL_CALL_WORST_MICRO_USD = 1_040_000n;
+/**
+ * What a ledger row of a run WITHOUT a cost adds to the product's spend: nothing (orchestrator's decision, 2026-11-15).
+ * `AiClient` writes a row without a cost only for an answer that is not billed (a rate limit, an auth failure, a 400);
+ * every call that may have been billed is booked at its worst case and so has a cost. Counting such rows at the worst
+ * case would cap a product on spend that never happened. A call still in flight has no row at all, so no value here
+ * could cover it: part 7 must not start a product's next run while a call of its previous run may still be in flight.
+ */
+export const PHOTO_MODEL_UNBILLED_ROW_MICRO_USD = 0n;
 /** D11: new runs per UTC day (the judge's numbers). */
 export const PHOTO_MODEL_PRODUCT_DAILY_RUNS = 3;
 export const PHOTO_MODEL_VENDOR_DAILY_RUNS = 10;
@@ -395,6 +422,17 @@ export function mayStartRound(origin: PhotoModelRoundOrigin, usage: PhotoModelPr
   return { ok: true };
 }
 
+/**
+ * Whether a task may be started a second time after a transient fault: only while the product's booked spend (the failed
+ * call's worst case included) is still under its cap. With `mayStartRound` this bounds what a product can book: a round
+ * starts at no more than the cap less 0.66 USD, its different tasks are at most five, and no retry starts at or over the
+ * cap. The theoretical worst case is therefore the cap plus one round with every call at its worst case (5 x 1.04 USD for
+ * a first round, 3.12 for a revise round, 2.08 for a frame round), not ten calls.
+ */
+export function mayRetryUnderCap(usage: PhotoModelProductUsage, caps: PhotoModelCaps): boolean {
+  return usage.spentMicroUsd < caps.productBudgetMicroUsd;
+}
+
 /** Rounds the vendor may still start, never below zero (shown by `GET photo-model`; an amount is never shown). */
 export function roundsLeft(usage: PhotoModelProductUsage, caps: PhotoModelCaps): number {
   if (usage.spentMicroUsd > caps.productBudgetMicroUsd - PHOTO_MODEL_ROUND_RESERVE_MICRO_USD) return 0;
@@ -411,13 +449,17 @@ export function underDailyRunCaps(today: { vendor: number; product: number }): b
 export const PHOTO_MODEL_VERSION_STATUSES = ['RENDERING', 'READY', 'FAILED'] as const;
 export type PhotoModelVersionStatus = (typeof PHOTO_MODEL_VERSION_STATUSES)[number];
 
-/** Review M8: the fields of a version by who writes them. The database trigger enforces exactly this split. */
+/**
+ * Review M8: the fields of a version by who writes them. The database trigger enforces exactly this split. The accept
+ * fields are written once per accept: after `acceptedAt` is set they change only by being cleared all together (the
+ * asset and the accepting user may also go to NULL on their own, when the asset or the user is deleted).
+ */
 export const PHOTO_MODEL_VERSION_FIELDS = {
   /** Written by the API when the version is created; never again. */
   atCreation: ['id', 'runId', 'n', 'roundId', 'parentVersionId', 'origin', 'layer', 'draft', 'frame', 'buildReport', 'checks', 'frameShas', 'createdAt'],
   /** Written once, while the version is RENDERING (the worker's result, or the runner ending it). */
   byWorkerOnce: ['status', 'failureCode', 'glbKey', 'renders', 'validation', 'renderedAt'],
-  /** Written by accept (part 10); the asset reference may be replaced after a failed or rejected asset. */
+  /** Written by accept (part 10), once; cleared together before a version can be accepted again (a failed or rejected asset). */
   byAccept: ['assetId', 'acceptedAt', 'acceptedById', 'acceptance'],
 } as const;
 

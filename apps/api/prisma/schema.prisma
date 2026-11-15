@@ -2812,6 +2812,8 @@ model PhotoModelRun {
   evidence  CaptureEvidence? @relation(fields: [evidenceId], references: [id], onDelete: SetNull)
   startedBy User?            @relation("PhotoModelRunStartedBy", fields: [startedById], references: [id], onDelete: SetNull)
   scanAsset Asset3D?         @relation("PhotoModelRunScan", fields: [scanAssetId], references: [id], onDelete: SetNull)
+  /// NO ACTION: a version is deleted only with its run, and a run's round always names a version that exists.
+  roundBaseVersion PhotoModelVersion? @relation("PhotoModelRunRoundBase", fields: [roundBaseVersionId], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
   versions    PhotoModelVersion[]
   corrections PhotoModelCorrection[]
@@ -2822,6 +2824,7 @@ model PhotoModelRun {
   @@index([evidenceId])
   @@index([scanAssetId])
   @@index([startedById])
+  @@index([roundBaseVersionId])
   @@map("photo_model_runs")
 }
 
@@ -2872,6 +2875,8 @@ model PhotoModelVersion {
 
   corrections PhotoModelCorrection[]
   questions   PhotoModelQuestion[]
+  /// Runs whose round under way starts from this version.
+  roundBaseOf PhotoModelRun[]        @relation("PhotoModelRunRoundBase")
 
   @@unique([runId, n])
   @@index([parentVersionId])

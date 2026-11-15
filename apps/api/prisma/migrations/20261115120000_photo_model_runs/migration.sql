@@ -1,5 +1,7 @@
 -- OC-10a part 2b: the photo model job's tables (docs/tasks/capture/OC-10a-photo-model-job.md D6, D7, D8, D10, D11; review
--- findings B3, B4, B5, M7, M8). Additive: four tables, one trigger function, no enum, no change to an existing table.
+-- findings B3, B4, B5, M7, M8). Additive: four tables, two trigger functions, no enum, no change to an existing table.
+-- Locks: adding the foreign keys takes a brief SHARE ROW EXCLUSIVE lock on products, vendor_profiles, capture_evidence,
+-- users and assets_3d (writes to them wait for that moment; lock_timeout below bounds it). Deploy off-peak.
 --   photo_model_runs         one run per product at a time: the first model and every round after it; the runner's claim
 --                            columns, the worker deadline, the round under way, the caps' counters, the purge columns.
 --   photo_model_versions     the models of a run, ordered by n. Written once (trigger below). Nothing ranks them.
@@ -226,6 +228,12 @@ CREATE TABLE "photo_model_questions" (
     -- A sentence exactly on a model's question, at most 160 characters; a check's text comes from its code.
     CONSTRAINT "photo_model_questions_text_check" CHECK (
         ("source" = 'MODEL') = ("text" IS NOT NULL) AND ("text" IS NULL OR char_length("text") BETWEEN 1 AND 160)),
+    -- No control character (C0, DEL, C1) in what a vendor is shown: the sentence, and the options. jsonb prints a C0 character
+    -- as a backslash escape, so after the escaped backslashes and quotes are taken out no backslash may be left.
+    CONSTRAINT "photo_model_questions_control_check" CHECK (
+        ("text" IS NULL OR "text" !~ ('[' || chr(1) || '-' || chr(31) || chr(127) || '-' || chr(159) || ']'))
+        AND "options"::text !~ ('[' || chr(127) || '-' || chr(159) || ']')
+        AND strpos(replace(replace("options"::text, chr(92) || chr(92), ''), chr(92) || '"', ''), chr(92)) = 0),
     CONSTRAINT "photo_model_questions_answer_check" CHECK (
         ("status" = 'ANSWERED') = ("answer" IS NOT NULL) AND ("answer" IS NULL) = ("answered_at" IS NULL)
         AND ("answer_round_id" IS NULL OR "answer" IS NOT NULL))
@@ -245,6 +253,9 @@ CREATE INDEX "photo_model_runs_scan_asset_id_idx" ON "photo_model_runs"("scan_as
 
 -- CreateIndex
 CREATE INDEX "photo_model_runs_started_by_id_idx" ON "photo_model_runs"("started_by_id");
+
+-- CreateIndex
+CREATE INDEX "photo_model_runs_round_base_version_id_idx" ON "photo_model_runs"("round_base_version_id");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "photo_model_versions_round_id_key" ON "photo_model_versions"("round_id");
@@ -297,7 +308,9 @@ CREATE UNIQUE INDEX "photo_model_versions_first_key" ON "photo_model_versions"("
 CREATE UNIQUE INDEX "photo_model_questions_size_key" ON "photo_model_questions"("run_id") WHERE "code" = 'SIZE_MISMATCH' AND "status" = 'OPEN';
 
 -- Review M8: a version is immutable. What the API wrote at creation never changes; the worker's result is written once,
--- while the version is RENDERING; only the accept fields (asset_id, accepted_at, accepted_by_id, acceptance) stay writable.
+-- while the version is RENDERING. The accept fields (asset_id, accepted_at, accepted_by_id, acceptance) are written once per
+-- accept: after accepted_at is set they change only by being cleared all together; the asset and the user may also go to
+-- NULL alone (their ON DELETE SET NULL).
 CREATE FUNCTION "photo_model_versions_write_once"() RETURNS trigger AS $$
 BEGIN
   IF NEW.id IS DISTINCT FROM OLD.id OR NEW.run_id IS DISTINCT FROM OLD.run_id OR NEW.n IS DISTINCT FROM OLD.n
@@ -316,6 +329,14 @@ BEGIN
     RAISE EXCEPTION 'The result of a photo model version is written once, while it is RENDERING'
       USING ERRCODE = '23514', CONSTRAINT = 'photo_model_versions_result_once', TABLE = 'photo_model_versions';
   END IF;
+  IF OLD.accepted_at IS NOT NULL
+     AND NOT (NEW.accepted_at IS NULL AND NEW.accepted_by_id IS NULL AND NEW.acceptance IS NULL AND NEW.asset_id IS NULL)
+     AND (NEW.accepted_at IS DISTINCT FROM OLD.accepted_at OR NEW.acceptance IS DISTINCT FROM OLD.acceptance
+          OR (NEW.accepted_by_id IS NOT NULL AND NEW.accepted_by_id IS DISTINCT FROM OLD.accepted_by_id)
+          OR (NEW.asset_id IS NOT NULL AND NEW.asset_id IS DISTINCT FROM OLD.asset_id)) THEN
+    RAISE EXCEPTION 'An accepted photo model version is accepted again only after its accept fields were cleared together'
+      USING ERRCODE = '23514', CONSTRAINT = 'photo_model_versions_accept_once', TABLE = 'photo_model_versions';
+  END IF;
   RETURN NEW;
 END;
 $$ LANGUAGE plpgsql;
@@ -323,6 +344,22 @@ $$ LANGUAGE plpgsql;
 CREATE TRIGGER "photo_model_versions_write_once_trg"
   BEFORE UPDATE ON "photo_model_versions"
   FOR EACH ROW EXECUTE FUNCTION "photo_model_versions_write_once"();
+
+-- A version's parent is a version of the same run (the parent never changes afterwards: the trigger above).
+CREATE FUNCTION "photo_model_versions_parent_same_run"() RETURNS trigger AS $$
+BEGIN
+  IF NEW.parent_version_id IS NOT NULL AND NOT EXISTS (
+       SELECT 1 FROM photo_model_versions p WHERE p.id = NEW.parent_version_id AND p.run_id = NEW.run_id) THEN
+    RAISE EXCEPTION 'The parent of a photo model version must be a version of the same run'
+      USING ERRCODE = '23514', CONSTRAINT = 'photo_model_versions_parent_same_run', TABLE = 'photo_model_versions';
+  END IF;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER "photo_model_versions_parent_same_run_trg"
+  BEFORE INSERT ON "photo_model_versions"
+  FOR EACH ROW EXECUTE FUNCTION "photo_model_versions_parent_same_run"();
 
 -- AddForeignKey
 ALTER TABLE "photo_model_runs" ADD CONSTRAINT "photo_model_runs_product_id_fkey" FOREIGN KEY ("product_id") REFERENCES "products"("id") ON DELETE SET NULL ON UPDATE CASCADE;
@@ -338,6 +375,9 @@ ALTER TABLE "photo_model_runs" ADD CONSTRAINT "photo_model_runs_started_by_id_fk
 
 -- AddForeignKey
 ALTER TABLE "photo_model_runs" ADD CONSTRAINT "photo_model_runs_scan_asset_id_fkey" FOREIGN KEY ("scan_asset_id") REFERENCES "assets_3d"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "photo_model_runs" ADD CONSTRAINT "photo_model_runs_round_base_version_id_fkey" FOREIGN KEY ("round_base_version_id") REFERENCES "photo_model_versions"("id") ON DELETE NO ACTION ON UPDATE NO ACTION;
 
 -- AddForeignKey
 ALTER TABLE "photo_model_versions" ADD CONSTRAINT "photo_model_versions_run_id_fkey" FOREIGN KEY ("run_id") REFERENCES "photo_model_runs"("id") ON DELETE CASCADE ON UPDATE CASCADE;

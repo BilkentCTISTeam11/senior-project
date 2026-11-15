@@ -32,12 +32,13 @@ BEGIN
   END IF;
 END $$;
 
--- Step 2: the tables, children first (their indexes, CHECKs, foreign keys and the trigger go with them), then the function.
+-- Step 2: the tables, children first (their indexes, CHECKs, foreign keys and the triggers go with them), then the functions.
 DROP TABLE photo_model_questions;
 DROP TABLE photo_model_corrections;
 DROP TABLE photo_model_versions;
 DROP TABLE photo_model_runs;
 DROP FUNCTION "photo_model_versions_write_once"();
+DROP FUNCTION "photo_model_versions_parent_same_run"();
 
 -- Step 3: forget the migration, otherwise `prisma migrate deploy` skips a corrected migration of the same name.
 DELETE FROM _prisma_migrations WHERE migration_name = '20261115120000_photo_model_runs';
@@ -46,4 +47,4 @@ COMMIT;
 -- Verify: SELECT count(*) FROM _prisma_migrations WHERE migration_name = '20261115120000_photo_model_runs' -> 0;
 --         SELECT to_regclass('public.photo_model_runs'), to_regclass('public.photo_model_versions'),
 --                to_regclass('public.photo_model_corrections'), to_regclass('public.photo_model_questions') -> all NULL;
---         SELECT count(*) FROM pg_proc WHERE proname = 'photo_model_versions_write_once' -> 0.
+--         SELECT count(*) FROM pg_proc WHERE proname LIKE 'photo_model_versions_%' -> 0.

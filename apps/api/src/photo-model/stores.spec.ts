@@ -3,7 +3,7 @@ import { Prisma } from '../generated/prisma/client';
 import type { PrismaService } from '../prisma/prisma.service';
 import { PhotoModelRoundStore } from './round-store';
 import { PHOTO_MODEL_LIVE_STATUSES } from './run-state';
-import { PhotoModelRunStore, PhotoModelStoreError, type ClaimedRun, type NewVersion, type PhotoModelDb } from './run-store';
+import { PHOTO_MODEL_PURGE_GRACE_SECONDS, PhotoModelRunStore, PhotoModelStoreError, type ClaimedRun, type NewVersion, type PhotoModelDb } from './run-store';
 import { PHOTO_MODEL_VIEWS, photoModelGlbKey, photoModelRenderKey } from './storage-keys';
 
 /**
@@ -49,7 +49,9 @@ const guardOf = (text: string) => text.replace(/\$\d+/g, '$');
 const enrolInput = { productId: 'p1', vendorId: 'v1', evidenceId: 'e1', startedById: 'u1', scanAssetId: null, promptVersion: 'pm-v1', caps };
 
 describe('PhotoModelRunStore.enrol', () => {
-  const answers = (over: { vendor?: number; product?: number; spent?: string; inserted?: boolean; live?: boolean }): Respond => (call) => {
+  const answers = (over: { vendor?: number; product?: number; spent?: string; inserted?: boolean; live?: boolean; product404?: boolean; scanOk?: boolean }): Respond => (call) => {
+    if (call.text.startsWith('SELECT id FROM products')) return over.product404 ? [] : [{ id: 'p1' }];
+    if (call.text.startsWith('SELECT id FROM assets_3d')) return over.scanOk === false ? [] : [{ id: 'a1' }];
     if (call.text.includes('AS vendor')) return [{ vendor: over.vendor ?? 0, product: over.product ?? 0 }];
     if (call.text.includes('AS spent')) return [{ rounds: 0, spent: over.spent ?? '0' }];
     if (call.text.startsWith('INSERT INTO photo_model_runs')) return over.inserted === false ? [] : [{ id: call.values[0] }];
@@ -60,7 +62,12 @@ describe('PhotoModelRunStore.enrol', () => {
   it.each([[{ vendor: 10, product: 0 }], [{ vendor: 4, product: 3 }]])('a day cap %j inserts nothing', async (counts) => {
     const { runs, calls } = fake(answers(counts));
     expect(await runs.enrol(enrolInput)).toEqual({ kind: 'DAY_CAPPED' });
-    expect(calls[0]!.text).toContain("pg_advisory_xact_lock(hashtextextended('photo-model:enrol', 0))");
+    // Minor 8: the product lock first, then the enrolment lock; then a due live run of the product is ended (minor 2).
+    expect(calls[0]!.text).toBe('SELECT id FROM products WHERE id = $1 AND vendor_id = $2 AND deleted_at IS NULL FOR UPDATE');
+    expect(calls[1]!.text).toContain("pg_advisory_xact_lock(hashtextextended('photo-model:enrol', 0))");
+    expect(calls[2]!.text).toContain("SET status = 'EXPIRED', failure_code = due.reason");
+    expect(calls[2]!.text).toContain('AND r.product_id = $1 AND');
+    expect(calls[2]!.text).not.toContain('SKIP LOCKED');
     expect(calls.some((call) => call.text.startsWith('INSERT'))).toBe(false);
   });
 
@@ -69,7 +76,7 @@ describe('PhotoModelRunStore.enrol', () => {
     expect(await runs.enrol(enrolInput)).toEqual({ kind: 'PRODUCT_CAPPED' });
     const usage = calls.find((call) => call.text.includes('AS spent'))!;
     expect(usage.text).toContain('FROM ai_calls a WHERE a.operation_id = r.operation_id');
-    expect(usage.text).toContain('WHERE r.product_id = $1');
+    expect(usage.text).toContain('WHERE r.product_id = $2');
     expect(usage.text).not.toMatch(/r\.status|photo_model_versions/);
     expect(calls.some((call) => call.text.startsWith('INSERT'))).toBe(false);
   });
@@ -90,6 +97,17 @@ describe('PhotoModelRunStore.enrol', () => {
   it('nothing inserted: a live run of the product is a conflict, otherwise the set is not the product\'s live set', async () => {
     expect(await fake(answers({ inserted: false, live: true })).runs.enrol(enrolInput)).toEqual({ kind: 'CONFLICT' });
     expect(await fake(answers({ inserted: false, live: false })).runs.enrol(enrolInput)).toEqual({ kind: 'NO_SET' });
+  });
+
+  it('a product that is not this vendor\'s or is deleted, and a scan that is not the product\'s, start nothing', async () => {
+    const gone = fake(answers({ product404: true }));
+    expect(await gone.runs.enrol(enrolInput)).toEqual({ kind: 'NO_PRODUCT' });
+    expect(gone.calls).toHaveLength(1);
+    const scan = fake(answers({ scanOk: false }));
+    expect(await scan.runs.enrol({ ...enrolInput, scanAssetId: 'a9' })).toEqual({ kind: 'SCAN_INVALID' });
+    expect(scan.calls.at(-1)!.text).toBe('SELECT id FROM assets_3d WHERE id = $1 AND product_id = $2');
+    expect(scan.calls.some((call) => call.text.startsWith('INSERT'))).toBe(false);
+    expect((await fake(answers({})).runs.enrol({ ...enrolInput, scanAssetId: 'a1' })).kind).toBe('INSERTED');
   });
 
   it('runs in the caller\'s transaction when given one', async () => {
@@ -135,7 +153,8 @@ describe('PhotoModelRunStore: the claim and the writes after it', () => {
     expect(await lost.runs.renew(run)).toBe(false);
     expect(await lost.runs.advance(run, 'FIX', { draft: {} })).toBe(false);
     expect(await lost.runs.saveWork(run, { draft: {} })).toBe(false);
-    expect(await lost.runs.noteCall(run, 'fix')).toBeNull();
+    expect(await lost.runs.noteCall(run, 'FIRST', 'fix')).toEqual({ kind: 'REFUSED' });
+    expect(await lost.runs.unnoteCall(run, 'draft')).toBeNull();
     expect(await lost.runs.waitForWorker(scanRun, 'SCAN_MEASURE', 300)).toBe(false);
     expect(await lost.runs.enqueueAgain(waiting, 300)).toBeNull();
     expect(await lost.runs.release(run, { afterMs: 60_000, countAttempt: false, code: 'AI_BUSY' })).toBe(false);
@@ -144,7 +163,7 @@ describe('PhotoModelRunStore: the claim and the writes after it', () => {
     expect(await lost.runs.failRound(run, 'DRAFT_UNUSABLE')).toBe(false);
     expect(await lost.runs.recordVersion(run, version())).toBeNull();
     expect(await lost.runs.finishRound(claimed({ step: 'RENDER' }))).toBeNull();
-    expect(lost.calls).toHaveLength(12);
+    expect(lost.calls).toHaveLength(13);
     for (const call of lost.calls) {
       const text = guardOf(call.text).replace(/\br\./g, '');
       expect(text).toContain(HELD);
@@ -157,6 +176,7 @@ describe('PhotoModelRunStore: the claim and the writes after it', () => {
   it('a step the state machine does not allow is refused before any statement', async () => {
     const { runs, calls } = fake();
     await expect(runs.advance(claimed({ step: 'DRAFT' }), 'RENDER')).rejects.toBeInstanceOf(PhotoModelStoreError);
+    await expect(runs.advance(claimed({ step: 'PREPARE', roundTasks: [] }), 'SCAN_MEASURE')).rejects.toMatchObject({ code: 'STEP_NOT_ALLOWED' });
     await expect(runs.advance(claimed({ step: 'RENDER' }), 'READY')).rejects.toMatchObject({ code: 'STEP_NOT_ALLOWED' });
     await expect(runs.advance(claimed({ step: 'DRAFT' }), 'FIX')).rejects.toMatchObject({ code: 'STEP_NOT_ALLOWED' });
     await expect(runs.advance(claimed({ step: 'PREPARE', round: { id: 'r', origin: 'ANSWER', layer: null, baseVersionId: VERSION } }), 'DRAFT')).rejects.toMatchObject({ code: 'STEP_NOT_ALLOWED' });
@@ -174,17 +194,60 @@ describe('PhotoModelRunStore: the claim and the writes after it', () => {
     expect(await runs.advance(claimed(), 'FIX', { draft: { boxes: [] } })).toBe(true);
     expect(await runs.advance(claimed(), 'FIX', null)).toBe(true);
     expect(calls[0]!.text).toContain('SET step = $1, attempts = 0');
+    // Minor 1: only from the step it was claimed at, and what a worker job left on the row is cleared.
+    expect(calls[0]!.text).toMatch(/lease_until > now\(\) AND step = \$4$/);
+    expect(calls[0]!.values).toEqual(['FIX', RUN, 'token-1', 'BUILD']);
+    expect(calls[0]!.text).toContain('worker_deadline_at = NULL, worker_tries = 0, worker_result_at = NULL, worker_failure_code = NULL');
     expect(calls[0]!.text).not.toContain('work =');
     expect(calls[1]!.values).toContain('{"draft":{"boxes":[]}}');
     expect(calls[2]!.text).toContain('work = $2::jsonb');
     expect(calls[2]!.values[1]).toBeNull();
   });
 
-  it('a call is noted before it is sent; the list never passes ten entries', async () => {
+  it('review M4: a call is noted before it is sent; the bound is the row\'s, and what comes back is the row\'s list, not the caller\'s memory', async () => {
+    const { runs, calls } = fake((call) => (call.text.includes('RETURNING round_tasks') ? [{ round_tasks: ['draft', 'draft', 'repair'] }] : undefined));
+    // The claim object still says ['draft']; the row has moved on.
+    expect(await runs.noteCall(claimed(), 'FIRST', 'repair')).toEqual({ kind: 'NOTED', started: ['draft', 'draft', 'repair'] });
+    const text = calls[0]!.text;
+    expect(text).toContain('round_tasks = round_tasks || to_jsonb($1::text)');
+    expect(text).toContain('jsonb_array_length(round_tasks) < $4::int');
+    expect(text).toContain('(SELECT count(*) FROM jsonb_array_elements_text(round_tasks) AS started(task) WHERE started.task = $5) = $6::int');
+    expect(text).toContain('RETURNING round_tasks');
+    // A first round holds at most 2 x 5 starts, and a first start needs zero earlier starts of the task.
+    expect(calls[0]!.values.slice(3)).toEqual([10, 'repair', 0]);
+    await runs.noteCall(claimed(), 'FRAME', 'frameFix');
+    expect(calls[1]!.values.slice(3)).toEqual([4, 'frameFix', 0]);
+    await runs.noteCall(claimed(), 'REVISE', 'revise');
+    expect(calls[2]!.values.slice(3)).toEqual([6, 'revise', 0]);
+  });
+
+  it('a task outside the round kind\'s list is refused before any statement; a refused row write is REFUSED', async () => {
     const { runs, calls } = fake();
-    expect(await runs.noteCall(claimed(), 'repair')).toEqual(['draft', 'repair']);
-    expect(calls[0]!.text).toContain('round_tasks = round_tasks || to_jsonb($1::text)');
-    expect(calls[0]!.text).toContain('jsonb_array_length(round_tasks) < 10');
+    expect(await runs.noteCall(claimed(), 'FRAME', 'draft')).toEqual({ kind: 'REFUSED' });
+    expect(await runs.noteCall(claimed(), 'REVISE', 'frame')).toEqual({ kind: 'REFUSED' });
+    expect(await runs.noteCall(claimed(), 'FIRST', 'revise')).toEqual({ kind: 'REFUSED' });
+    expect(calls).toHaveLength(0);
+    expect(await runs.noteCall(claimed(), 'FIRST', 'draft')).toEqual({ kind: 'REFUSED' });
+    expect(calls).toHaveLength(1);
+  });
+
+  it('a retry needs exactly one earlier start, and starts only while the product\'s booked spend is under its cap', async () => {
+    const under = fake((call) => (call.text.includes('AS spent') ? [{ rounds: 0, spent: '5999999' }] : call.text.includes('RETURNING round_tasks') ? [{ round_tasks: ['draft', 'draft'] }] : undefined));
+    expect(await under.runs.noteCall(claimed(), 'FIRST', 'draft', { retry: true, caps })).toEqual({ kind: 'NOTED', started: ['draft', 'draft'] });
+    expect(under.calls[1]!.values.slice(3)).toEqual([10, 'draft', 1]);
+    const at = fake((call) => (call.text.includes('AS spent') ? [{ rounds: 0, spent: '6000000' }] : undefined));
+    expect(await at.runs.noteCall(claimed(), 'FIRST', 'draft', { retry: true, caps })).toEqual({ kind: 'PRODUCT_CAPPED' });
+    expect(at.calls.some((call) => call.text.startsWith('UPDATE'))).toBe(false);
+    await expect(at.runs.noteCall(claimed(), 'FIRST', 'draft', { retry: true })).rejects.toMatchObject({ code: 'INPUT_INVALID' });
+  });
+
+  it('review M3: a start that was never billed is given back: only the last entry, and only when it is that task', async () => {
+    const { runs, calls } = fake((call) => (call.text.includes('RETURNING round_tasks') ? [{ round_tasks: [] }] : undefined));
+    expect(await runs.unnoteCall(claimed(), 'draft')).toEqual([]);
+    expect(calls[0]!.text).toContain('SET round_tasks = round_tasks - (jsonb_array_length(round_tasks) - 1)');
+    expect(calls[0]!.text).toContain('jsonb_array_length(round_tasks) > 0 AND round_tasks ->> (jsonb_array_length(round_tasks) - 1) = $3');
+    expect(guardOf(calls[0]!.text)).toContain(HELD);
+    expect(await fake().runs.unnoteCall(claimed(), 'draft')).toBeNull();
   });
 
   it('the vendor\'s own ceiling waits for the next UTC month, any other ceiling is looked at again in six hours', async () => {
@@ -222,11 +285,12 @@ describe('PhotoModelRunStore: the claim and the writes after it', () => {
 
   it('the size answer puts the run back in the queue at DRAFT, only while it waits', async () => {
     const waiting = fake((call) => (call.text.includes('FOR UPDATE') ? [{ id: RUN }] : undefined));
-    expect(await waiting.runs.answerSizeQuestion({ runId: RUN, answer: { choice: 'USE_SCAN' }, answeredById: 'u1' })).toBe(true);
+    expect(await waiting.runs.answerSizeQuestion({ vendorId: 'v1', runId: RUN, answer: { choice: 'USE_SCAN' }, answeredById: 'u1' })).toBe(true);
+    expect(waiting.calls[0]!.text).toContain("WHERE id = $1 AND vendor_id = $2 AND status = 'WAITING_VENDOR' FOR UPDATE");
     expect(waiting.calls[1]!.text).toContain("WHERE run_id = $3 AND code = 'SIZE_MISMATCH' AND status = 'OPEN'");
     expect(waiting.calls[2]!.text).toContain("SET status = 'PENDING', step = 'DRAFT'");
     const notWaiting = fake();
-    expect(await notWaiting.runs.answerSizeQuestion({ runId: RUN, answer: { choice: 'USE_SCAN' }, answeredById: 'u1' })).toBe(false);
+    expect(await notWaiting.runs.answerSizeQuestion({ vendorId: 'v1', runId: RUN, answer: { choice: 'USE_SCAN' }, answeredById: 'u1' })).toBe(false);
     expect(notWaiting.calls).toHaveLength(1);
   });
 });
@@ -239,8 +303,9 @@ describe('PhotoModelRunStore: the worker', () => {
     expect(calls[0]!.text).toContain('lease_until = NULL, lease_token = NULL');
     expect(await runs.enqueueAgain(claimed({ step: 'RENDER' }), 360)).toBe(2);
     expect(calls[1]!.text).toContain('worker_tries = worker_tries + 1');
-    expect(calls[1]!.text).toContain('worker_tries BETWEEN 1 AND $4::int');
-    expect(calls[1]!.values[3]).toBe(1);
+    expect(calls[1]!.text).toContain('AND step = $4 AND step IN');
+    expect(calls[1]!.text).toContain('worker_tries BETWEEN 1 AND $5::int');
+    expect(calls[1]!.values[4]).toBe(1);
     await expect(runs.enqueueAgain(claimed(), 0)).rejects.toMatchObject({ code: 'INPUT_INVALID' });
   });
 
@@ -292,7 +357,10 @@ describe('PhotoModelRunStore: the worker', () => {
 
 describe('PhotoModelRunStore: versions', () => {
   it('a version takes the next n and its round from the run\'s own row, is stored with at most five questions, and the run waits for its render', async () => {
-    const { runs, calls } = fake((call) => (call.text.startsWith('INSERT INTO photo_model_versions') ? [{ id: call.values[0], n: 3 }] : undefined));
+    const fakes = fake((call) => (call.text.includes('FOR UPDATE') ? [{ id: RUN }] : call.text.startsWith('INSERT INTO photo_model_versions') ? [{ id: call.values[0], n: 3 }] : undefined));
+    const runs = fakes.runs;
+    const calls = fakes.calls.slice(0, 0);
+    Object.defineProperty(fakes.calls, 'push', { value: (call: Call) => { if (!call.text.includes('FOR UPDATE')) calls.push(call); return Array.prototype.push.call(fakes.calls, call); } });
     const questions = [
       { source: 'CHECK', code: 'LEG_COUNT', kind: 'COUNT', params: { scanFeet: 3 } },
       { source: 'CHECK', code: 'SIZE_MISMATCH', kind: 'CHOICE', options: ['KEEP_ENTERED', 'USE_SCAN'] },
@@ -304,7 +372,7 @@ describe('PhotoModelRunStore: versions', () => {
     const insert = calls[0]!.text;
     expect(insert).toContain('COALESCE((SELECT max(v.n) FROM photo_model_versions v WHERE v.run_id = r.id), 0) + 1, r.round_id, r.round_base_version_id, r.round_origin, r.round_layer');
     expect(insert).toContain("'RENDERING', now()");
-    expect(insert).toContain("r.lease_token = $8 AND r.status = 'RUNNING' AND r.lease_until > now()");
+    expect(insert).toContain("r.lease_token = $8 AND r.status = 'RUNNING'");
     // The size question never belongs to a version, and what does not parse is dropped.
     const stored = calls.filter((call) => call.text.startsWith('INSERT INTO photo_model_questions'));
     expect(stored.map((call) => [call.values[3], call.values[5]])).toEqual([[0, 'LEG_COUNT'], [1, 'UNCERTAIN']]);
@@ -334,18 +402,38 @@ describe('PhotoModelRunStore: versions', () => {
     expect(text).toContain("q.status = 'OPEN' AND q.version_id IS DISTINCT FROM done.version_id");
   });
 
-  it('versions are read newest first by n, and never with their draft, frame or build report', async () => {
+  it('versions are read newest first by n, never with their draft, frame or build report, and say when their files are purged', async () => {
     const { runs, calls } = fake();
-    await runs.versionsOfRun(RUN);
-    await runs.versionsOfProduct('p1', 20);
+    await runs.versionsOfRunUnscoped(RUN);
+    await runs.versionsForVendor('v1', RUN);
+    await runs.versionsOfProductForVendor('v1', 'p1', 20);
     await runs.acceptedVersions(20, new Date(5));
     await runs.acceptedVersions(20);
     expect(calls[0]!.text).toMatch(/ORDER BY v\.n DESC$/);
-    expect(calls[1]!.text).toContain('ORDER BY r.created_at DESC, r.id DESC, v.n DESC');
-    for (const call of calls) expect(call.text).not.toMatch(/v\.draft|v\.frame\b|v\.build_report/);
+    expect(calls[1]!.text).toContain('WHERE v.run_id = $1 AND r.vendor_id = $2 ORDER BY v.n DESC');
+    expect(calls[2]!.text).toContain('WHERE r.product_id = $1 AND r.vendor_id = $2 ORDER BY r.created_at DESC, r.id DESC, v.n DESC');
+    for (const call of calls) {
+      expect(call.text).not.toMatch(/v\.draft|v\.frame\b|v\.build_report/);
+      expect(call.text).toContain('(r.purged_at IS NOT NULL) AS files_purged');
+    }
     // Only the runner reads a whole version, and only of its own run.
     await runs.versionForRunner(RUN, VERSION);
-    expect(calls.at(-1)!.text).toContain('v.draft, v.frame, v.build_report, v.frame_shas, v.validation FROM photo_model_versions v WHERE v.id = $1 AND v.run_id = $2');
+    expect(calls.at(-1)!.text).toContain('v.draft, v.frame, v.build_report, v.frame_shas, v.validation FROM photo_model_versions v JOIN photo_model_runs r ON r.id = v.run_id WHERE v.id = $1 AND v.run_id = $2');
+  });
+
+  it('review M2: the version is made under a lock on the held run at its step, and a run that cannot be moved rolls the version back', async () => {
+    const lost = fake();
+    expect(await lost.runs.recordVersion(claimed(), version())).toBeNull();
+    expect(lost.calls).toHaveLength(1);
+    expect(guardOf(lost.calls[0]!.text)).toBe(`SELECT id FROM photo_model_runs WHERE ${HELD} AND step = $ FOR UPDATE`);
+    expect(lost.calls[0]!.values).toEqual([RUN, 'token-1', 'BUILD']);
+    const stuck = fake((call) => {
+      if (call.text.includes('FOR UPDATE')) return [{ id: RUN }];
+      if (call.text.startsWith('INSERT INTO photo_model_versions')) return [{ id: call.values[0], n: 1 }];
+      return call.text.startsWith('UPDATE photo_model_runs') ? 0 : undefined;
+    });
+    await expect(stuck.runs.recordVersion(claimed(), version())).rejects.toMatchObject({ code: 'INPUT_INVALID' });
+    expect(stuck.calls.at(-1)!.text).toMatch(/WHERE id = \$2 AND lease_token = \$3 AND status = 'RUNNING' AND step = \$4$/);
   });
 });
 
@@ -361,6 +449,20 @@ describe('PhotoModelRunStore: ends and the purge', () => {
     expect(calls[0]!.values).toEqual([RUN, 'token-1', 'WORKER_TIMEOUT', 'WORKER_TIMEOUT']);
   });
 
+  it('review M5: a failed round closes its own version\'s questions, gives the vendor\'s answers back, and finishes instead when its version is READY', async () => {
+    const { runs, calls } = fake();
+    await runs.failRound(claimed(), 'RENDER_FAILED');
+    const text = calls[0]!.text;
+    expect(text).toContain("(SELECT v.id FROM photo_model_versions v WHERE v.run_id = r.id AND v.round_id = r.round_id AND v.status = 'READY') AS done_version");
+    // The failed version's open questions are closed ...
+    expect(text).toContain('(target.done_version IS NULL AND q.version_id IN (SELECT v.id FROM photo_model_versions v WHERE v.run_id = target.id AND v.round_id = target.round_id))');
+    // ... the answers the round was queued with are open again ...
+    expect(text).toContain("SET status = 'OPEN', answer = NULL, answered_at = NULL, answered_by_id = NULL, answer_round_id = NULL FROM target WHERE target.done_version IS NULL AND q.run_id = target.id AND q.status = 'ANSWERED' AND q.answer_round_id = target.round_id");
+    // ... and a round whose version was rendered is finished as finishRound finishes it: earlier versions' questions closed, no code kept.
+    expect(text).toContain('(target.done_version IS NOT NULL AND q.version_id IS DISTINCT FROM target.done_version)');
+    expect(text).toContain('failure_code = CASE WHEN target.done_version IS NOT NULL THEN NULL ELSE $4 END');
+  });
+
   it('a run that used its three claims of a step and is not held is INTERRUPTED', async () => {
     const { runs, calls } = fake(() => 2);
     expect(await runs.failInterrupted()).toBe(2);
@@ -368,28 +470,61 @@ describe('PhotoModelRunStore: ends and the purge', () => {
     expect(calls[0]!.values).toEqual(['INTERRUPTED', 'INTERRUPTED']);
   });
 
-  it('cancel ends live runs by id or by photo set, makes their files due now and closes what was open', async () => {
+  it('cancel ends live runs by id or by photo set and closes what was open; the vendor\'s cancel is scoped to the vendor', async () => {
     const { runs, calls, tx } = fake((call) => (call.kind === 'query' ? [{ id: RUN }] : undefined));
-    expect(await runs.cancel({ runId: RUN }, 'CANCELLED_BY_VENDOR')).toEqual([RUN]);
-    expect(await runs.cancel({ evidenceId: 'e1' }, 'SET_REPLACED', tx)).toEqual([RUN]);
+    expect(await runs.cancelUnscoped({ runId: RUN }, 'ADMIN')).toEqual([RUN]);
+    expect(await runs.cancelUnscoped({ evidenceId: 'e1' }, 'SET_REPLACED', tx)).toEqual([RUN]);
+    expect(await runs.cancelForVendor('v1', RUN)).toBe(true);
     expect(calls[0]!.text).toContain("SET status = 'CANCELLED', failure_code = $1, finished_at = now(), purge_due_at = LEAST(r.purge_due_at, date_trunc('milliseconds', now()))");
     expect(calls[0]!.text).toContain(`WHERE r.id = $2 AND r.status IN (${PHOTO_MODEL_LIVE_STATUSES.map((status) => `'${status}'`).join(', ')})`);
     expect(calls[1]!.text).toContain('WHERE r.evidence_id = $2 AND r.status IN');
+    expect(calls[2]!.text).toContain('WHERE r.id = $2 AND r.vendor_id = $3 AND r.status IN');
+    expect(calls[2]!.values).toEqual(['CANCELLED_BY_VENDOR', RUN, 'v1']);
     expect(calls[0]!.text).toContain("UPDATE photo_model_questions q SET status = 'CLOSED'");
     expect(calls[0]!.text).toContain("SET status = 'FAILED', failure_code = 'RUN_ENDED'");
+    expect(await fake().runs.cancelForVendor('other', RUN)).toBe(false);
   });
 
-  it('the purge claims due runs with SKIP LOCKED, ends live ones as EXPIRED with the reason, and leaves a run under a live runner lease', async () => {
+  it('review B1, phase one: live runs whose files are due are ended as EXPIRED with the reason; no file is claimed', async () => {
     const { runs, calls } = fake(() => [{ id: RUN }]);
-    expect(await runs.claimPurge(50)).toEqual([{ id: RUN }]);
+    expect(await runs.endDueRuns(50)).toEqual([{ id: RUN }]);
     const text = calls[0]!.text;
-    expect(text).toContain('FOR UPDATE OF r SKIP LOCKED');
-    expect(text).toContain('r.purged_at IS NULL AND (r.purge_lease_until IS NULL OR r.purge_lease_until < now()) AND (r.lease_until IS NULL OR r.lease_until < now())');
+    expect(text).toContain('LIMIT $1 FOR UPDATE OF r SKIP LOCKED');
     expect(text).toContain('r.purge_due_at <= now() OR r.product_id IS NULL OR r.vendor_id IS NULL OR r.evidence_id IS NULL OR p.deleted_at IS NOT NULL OR e.purged_at IS NOT NULL OR e.expires_at <= now()');
-    expect(text).toContain("THEN 'EXPIRED' ELSE r.status END");
+    expect(text).toContain("SET status = 'EXPIRED', failure_code = due.reason, finished_at = now()");
     expect(text).toContain("'PRODUCT_GONE'");
     expect(text).toContain("'EVIDENCE_GONE'");
+    expect(text).not.toContain('purge_lease_until');
+  });
+
+  it('review B1, phase two: only ended runs whose end is older than the grace are claimed for deletion (20 minutes unless told otherwise)', async () => {
+    const { runs, calls } = fake(() => [{ id: RUN }]);
+    expect(await runs.claimPurge(50)).toEqual([{ id: RUN }]);
+    await runs.claimPurge(10, 0);
+    const text = calls[0]!.text;
+    expect(text).toContain("r.status IN ('FAILED', 'CANCELLED', 'EXPIRED') AND r.purged_at IS NULL AND (r.purge_lease_until IS NULL OR r.purge_lease_until < now())");
+    expect(text).toContain("r.finished_at <= now() - ($1::int * interval '1 second')");
+    expect(text).toContain('FOR UPDATE OF r SKIP LOCKED');
     expect(text).toContain("purge_lease_until = now() + interval '300 seconds', purge_attempt_at = clock_timestamp()");
+    expect(text).not.toMatch(/'PENDING'|'RUNNING'|'READY'/);
+    expect(calls[0]!.values).toEqual([PHOTO_MODEL_PURGE_GRACE_SECONDS, 50]);
+    expect(PHOTO_MODEL_PURGE_GRACE_SECONDS).toBe(1200);
+    expect(calls[1]!.values).toEqual([0, 10]);
+    await expect(runs.claimPurge(10, -1)).rejects.toMatchObject({ code: 'INPUT_INVALID' });
+  });
+
+  it('part 3c: the worker asks whether the run still waits for its job before it uploads', async () => {
+    const { runs, calls } = fake((call) => (call.kind === 'query' ? [{ id: RUN }] : undefined));
+    expect(await runs.workerMayWrite({ runId: RUN, step: 'RENDER', tries: 2 })).toBe(true);
+    expect(calls[0]!.text).toContain("WHERE id = $1 AND status = 'WAITING_WORKER' AND step = $2 AND worker_tries = $3::int AND worker_result_at IS NULL");
+    expect(await fake().runs.workerMayWrite({ runId: RUN, step: 'RENDER', tries: 2 })).toBe(false);
+  });
+
+  it('the texts of a run go once its product has been deleted for 30 days', async () => {
+    const { runs, calls } = fake(() => 3);
+    expect(await runs.deleteRunsOfDeletedProducts()).toBe(3);
+    expect(calls[0]!.text).toContain("WHERE p.id = r.product_id AND r.purged_at IS NOT NULL AND p.deleted_at < now() - ($1::int * interval '1 day')");
+    expect(calls[0]!.values).toEqual([30]);
   });
 
   it('a purged run keeps its row while it has a product, and is deleted when it has none', async () => {
@@ -407,6 +542,9 @@ describe('PhotoModelRunStore: ends and the purge', () => {
     expect(await runs.productUsage('p1')).toEqual({ roundsUsed: 4, spentMicroUsd: 9007199254740993n });
     expect(calls[0]!.text).toContain('sum(r.rounds_used - r.rounds_forgiven)');
     expect(calls[0]!.text).toContain('GREATEST(COALESCE(c.cost, 0) - r.spend_forgiven_micro_usd, 0)');
+    // A ledger row without a cost is an answer that was not billed: it adds nothing.
+    expect(calls[0]!.text).toContain('sum(COALESCE(a.cost_micro_usd, $1::bigint))');
+    expect(calls[0]!.values).toEqual(['0', 'p1']);
     await runs.runSpend(RUN);
     expect(calls[1]!.values).toEqual([`pm-${RUN}`]);
     await runs.resetProductCaps('p1');
@@ -416,17 +554,19 @@ describe('PhotoModelRunStore: ends and the purge', () => {
 
   it('the remaining reads', async () => {
     const { runs, calls } = fake();
-    expect(await runs.liveRunOfProduct('p1')).toBeNull();
-    await runs.liveRunOfProduct('p1', undefined, true);
-    await runs.liveRunOfEvidence('e1', undefined, true);
+    expect(await runs.liveRunOfProductUnscoped('p1')).toBeNull();
+    await runs.liveRunOfProductUnscoped('p1', undefined, true);
+    await runs.liveRunOfEvidenceUnscoped('e1', undefined, true);
     expect(await runs.hasAssetInReview(RUN)).toBe(false);
     expect(await runs.latestRunForVendor('v1', 'p1')).toBeNull();
     expect(await runs.runOfAcceptedAsset('a1')).toBeNull();
     expect(await runs.purgeOverdueCount()).toBe(0);
+    expect(await runs.liveRunForVendor('v1', 'p1')).toBeNull();
     expect(calls[1]!.text).toMatch(/FOR UPDATE$/);
     expect(calls[3]!.text).toContain("a.status = 'ADMIN_REVIEW'");
     expect(calls[4]!.text).toContain('WHERE r.vendor_id = $1 AND r.product_id = $2');
     expect(calls[5]!.text).toContain('WHERE v.asset_id = $1');
+    expect(calls[7]!.text).toContain('WHERE r.vendor_id = $1 AND r.product_id = $2 AND r.status IN');
     for (const call of calls) expect(call.text).not.toMatch(/\bwork\b|draft|build_report/);
   });
 });
@@ -434,22 +574,30 @@ describe('PhotoModelRunStore: ends and the purge', () => {
 describe('PhotoModelRoundStore.queueRound', () => {
   const point = { text: 'Ayaklar daha ince', photo: null, render: { versionId: VERSION, view: 'front' as const, rect: { x: 0, y: 0, w: 0.5, h: 0.5 } }, counts: { LEGS: 3 } };
   const correction = { origin: 'CORRECTION' as const, layer: 'PARTS' as const, baseVersionId: VERSION, points: [point, { ...point, render: null, counts: null }] };
-  const answers = (over: { status?: string | null; rounds?: number; spent?: string; ready?: number; open?: unknown[]; queued?: number } = {}): Respond => (call) => {
-    if (call.text.startsWith('SELECT product_id, status')) return over.status === null ? [] : [{ product_id: 'p1', status: over.status ?? 'READY' }];
+  const answers = (over: { status?: string | null; rounds?: number; spent?: string; ready?: number; open?: unknown[]; queued?: number; due?: boolean } = {}): Respond => (call) => {
+    if (call.text.startsWith('SELECT r.product_id, r.status')) return over.status === null ? [] : [{ product_id: 'p1', status: over.status ?? 'READY', due: over.due ?? false }];
     if (call.text.includes('AS spent')) return [{ rounds: over.rounds ?? 0, spent: over.spent ?? '0' }];
     if (call.text.startsWith('SELECT id FROM photo_model_versions')) return Array.from({ length: over.ready ?? 1 }, () => ({ id: VERSION }));
     if (call.text.startsWith('SELECT id, kind, options')) return over.open ?? [];
     if (call.text.startsWith('UPDATE photo_model_runs')) return over.queued ?? 1;
     return undefined;
   };
-  const input = { runId: RUN, createdById: 'u1', caps, round: correction };
+  const input = { vendorId: 'v1', runId: RUN, createdById: 'u1', caps, round: correction };
   const wrote = (calls: Call[]) => calls.some((call) => call.kind === 'execute');
 
   it.each(['PENDING', 'RUNNING', 'WAITING_WORKER', 'WAITING_VENDOR', 'WAITING_BUDGET', 'FAILED', 'CANCELLED', 'EXPIRED', null])('a run that is %s is not idle: nothing is written', async (status) => {
     const { rounds, calls } = fake(answers({ status }));
     expect(await rounds.queueRound(input)).toEqual({ kind: 'NOT_IDLE', status });
-    expect(calls[0]!.text).toMatch(/FOR UPDATE$/);
+    expect(calls[0]!.text).toMatch(/WHERE r\.id = \$1 AND r\.vendor_id = \$2 FOR UPDATE OF r$/);
+    expect(calls[0]!.values).toEqual([RUN, 'v1']);
     expect(wrote(calls)).toBe(false);
+  });
+
+  it('minor 2: a run whose files are already due takes no round', async () => {
+    const { rounds, calls } = fake(answers({ due: true }));
+    expect(await rounds.queueRound(input)).toEqual({ kind: 'RUN_ENDING' });
+    expect(calls[0]!.text).toContain('e.expires_at <= now()) AS due');
+    expect(calls).toHaveLength(1);
   });
 
   it('the product\'s caps over all runs stop a round before anything is written', async () => {
@@ -534,15 +682,20 @@ describe('PhotoModelRoundStore.queueRound', () => {
     expect(inner.calls.some((call) => call.text.startsWith('INSERT'))).toBe(false);
   });
 
-  it('the reads: corrections by round and position, questions by version and position', async () => {
-    const { rounds, calls } = fake((call) => (call.text.startsWith('SELECT run_id FROM photo_model_corrections') ? [{ run_id: RUN }] : undefined));
-    expect(await rounds.correctionsOfRun(RUN)).toEqual([]);
-    expect(await rounds.correctionsOfRound('round-1')).toEqual([]);
-    expect(await rounds.questionsOfRun(RUN)).toEqual([]);
-    expect(await rounds.questionsOfRun(RUN, 'OPEN')).toEqual([]);
+  it('the reads: the vendor\'s are scoped to the vendor; the unscoped ones say so in their names', async () => {
+    const { rounds, calls } = fake();
+    expect(await rounds.correctionsForVendor('v1', RUN)).toEqual([]);
+    expect(await rounds.correctionsOfRunUnscoped(RUN)).toEqual([]);
+    expect(await rounds.correctionsOfRound(RUN, 'round-1')).toEqual([]);
+    expect(await rounds.questionsForVendor('v1', RUN, 'OPEN')).toEqual([]);
+    expect(await rounds.questionsOfRunUnscoped(RUN)).toEqual([]);
     expect(await rounds.answersOfRound(RUN, 'round-1')).toEqual([]);
-    expect(calls[0]!.text).toContain('ORDER BY created_at, round_id, position');
-    expect(calls[3]!.text).toContain('ORDER BY created_at, version_id NULLS FIRST, position');
-    expect(calls[4]!.text).toContain('AND status = $2');
+    expect(calls[0]!.text).toContain('WHERE c.run_id = $1 AND r.vendor_id = $2 ORDER BY c.created_at, c.round_id, c.position');
+    expect(calls[1]!.text).toContain('WHERE c.run_id = $1 ORDER BY');
+    expect(calls[2]!.text).toContain('WHERE c.run_id = $1 AND c.round_id = $2 ORDER BY');
+    expect(calls[3]!.text).toContain('WHERE q.run_id = $1 AND r.vendor_id = $2 AND q.status = $3 ORDER BY q.created_at, q.version_id NULLS FIRST, q.position');
+    expect(calls[4]!.text).toContain('WHERE q.run_id = $1 ORDER BY');
+    expect(calls[5]!.text).toContain('WHERE q.run_id = $1 AND q.answer_round_id = $2 AND q.status = $3');
   });
+
 });

@@ -371,8 +371,11 @@ cache, so part 4's cost is the cost to quote, not the spike's.
   the product's spend is the sum of `operationUsage` over its runs. Failed, timed-out and aborted calls (booked at
   their worst case, 1.04 USD) are therefore counted. A deploy aborts a call in flight and books it so.
 - **How the product cap is applied:** a round starts only while the product's booked spend is at most 5.34 USD (the
-  cap minus one measured revise call, 0.66). Inside a round the call count is bounded (D1). So a product can end up
-  to one round over 6 USD; the alternative, reserving a worst case per call, would make the last 1.04 USD of 6
+  cap minus one measured revise call, 0.66). Inside a round the call count is bounded (D1), and a call that ended in a
+  transient fault is sent again only while the booked spend is still under the cap. So a product can end up to one
+  round over 6 USD. The true worst case, every call of that round at its token cap: 5.34 + 5 × 1.04 = 10.54 USD for a
+  first round (6.00 + 5 × 1.04 = 11.20 when a retry starts just under the cap), 3.12 over for a revise round, 2.08 for a
+  frame round; measured rounds cost 0.3 to 1.0. A ledger row of a run without a cost (an answer that was not billed: a rate limit, an auth failure) counts as nothing; the alternative, reserving a worst case per call, would make the last 1.04 USD of 6
   unusable and stop most products one round early. The vendor, capture and app ceilings stay worst-case guarded by
   `AiClient` as today; their last 1.04 USD is unusable by design.
 - **Vendor month:** `AI_CAPTURE_VENDOR_MONTHLY_BUDGET_USD` proposed 20 (three products at their cap, or about ten
@@ -571,3 +574,55 @@ function or one statement in `apps/api/src/photo-model/` and can be changed with
    its files. A run that still has its product keeps its row and texts after the purge.
 6. **A call that ends in a transient fault** (timeout, 5xx, abort) is sent once more, once per task, as the judge does.
    "5, 3, 2 calls per round" therefore counts different tasks; a round can start up to twice that many calls.
+
+## Notes from the database review of part 2b (2026-11-15), for parts 3c, 7, 10 and the deploy
+
+What the review changed is in the code and the migration (edited in place: it was not deployed anywhere). What the later
+parts must know:
+
+**Part 3c (worker jobs).**
+- The purge is two-phase (review B1). Ending a run (cancel, a failed first round, expiry) sets `finished_at` and stops
+  every row write, but deletes nothing. `claimPurge` takes an ended run only once its end is older than the grace
+  (`PHOTO_MODEL_PURGE_GRACE_SECONDS`, 20 minutes: Blender's 480 s, the runner link's 120 s, the row lease of 480 s, an
+  upload). When part 3c sets the render deadline from the server's measurement, the grace must stay above the Blender
+  limit plus the link margin plus an upload; pass the number to `claimPurge`.
+- The worker re-reads the row immediately before it uploads (`workerMayWrite`: still WAITING_WORKER, its step, its try,
+  no result) and uploads nothing when the answer is no. The grace covers what slips through.
+- When the worker's row write returns false (a late or doubled delivery, a run that ended), **the worker deletes
+  nothing**. Keys are named by their content, so a redelivery has stored the very objects the first delivery's row
+  points at; deleting them would delete the winner's files. Stray objects go with the run's prefix at the purge.
+
+**Part 7 (runner, purge sweep, routes).**
+- The sweep is: `endDueRuns`, `claimPurge` (with the grace), delete the prefix, `markPurged`, then
+  `deleteRunsOfDeletedProducts` (the texts of a purged run go once its product has been deleted for 30 days).
+- The runner calls `renew` immediately before it writes `build.glb` and writes nothing on false.
+- Calls: `noteCall(run, kind, task, { retry, caps })` before every call (the bound is the row's); after a failed call,
+  `unnoteCall` when `callStartCounts(code)` is false (busy, rate limit, budget, configuration: never billed).
+- Vendor routes use the `…ForVendor` methods and pass `vendorId` to `queueRound`, `answerSizeQuestion` and
+  `cancelForVendor`. The `…Unscoped` methods are for the seam, the runner and the admin only.
+- `enrol` takes the product lock itself, then the enrolment lock. A caller that passes its own transaction may already
+  hold the product lock, and must not hold the enrolment lock or a run's row.
+- A projection must not offer `glbKey` or render keys of a version whose `filesPurged` is true.
+- The runner must not enrol a product's next run while a call of its previous run may still be in flight (wait for
+  the call's deadline or its ledger row): a call in flight has no ledger row yet, so the product's spend does not show it.
+- **Lock cycle (rare).** Deleting a user updates the runs, versions, corrections and questions that name the user
+  (`ON DELETE SET NULL`), and a transaction that holds a run's row and then writes a row naming that user takes a
+  key-share lock on the user. The two can deadlock; PostgreSQL ends one of them. Account deletion and the vendor's
+  write routes should retry once on a deadlock (SQLSTATE 40P01) rather than answer 500.
+
+**Part 10 (accept, admin).**
+- Gate a second accept and a replaced set on `hasAssetInReview`, **never on the run's status `ACCEPTED`**: a correction
+  queued after an accept takes the run through PENDING back to READY while the asset is still in review.
+- The accept fields of a version are written once per accept (database trigger): to accept a version again after a
+  failed or rejected asset, clear `asset_id`, `accepted_at`, `accepted_by_id` and `acceptance` together first.
+- **A run whose accepted asset is still in `ADMIN_REVIEW` when the set's 30 days pass loses its renders** (the files
+  follow the set; the asset's own copy stays). The admin detail must show that date, and say after it that the renders
+  are gone.
+
+**Deploy.**
+- Migration `20261115120000_photo_model_runs` adds foreign keys to five existing tables (`products`,
+  `vendor_profiles`, `capture_evidence`, `users`, `assets_3d`) and takes a brief SHARE ROW EXCLUSIVE lock on each; writes
+  to them wait for that moment (`lock_timeout` 10 s bounds it). Deploy off-peak.
+- A ledger row of a `pm-` operation without a cost counts as 0 against the product's cap (orchestrator's decision,
+  2026-11-15). The client writes such rows only for answers that are not billed (a rate limit, an auth failure, a 400);
+  every call that may have been billed is booked at its worst case and has a cost.

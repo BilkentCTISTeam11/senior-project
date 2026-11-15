@@ -5,8 +5,8 @@ import type { AiErrorCode } from '../ai/ai.errors';
 import { PHOTO_MODEL_CALL_LIMITS, type PhotoModelTask } from './call-limits';
 import { CHECK_QUESTION_CODES, QUESTION_KINDS, QUESTION_SOURCES, QUESTION_STATUSES } from './correction';
 import {
-  aiFailureEffect, budgetWaitOf, canTransition, hasScoreKey, isEndedStatus, isIdleStatus, isLiveStatus, isWorkingStatus, mayCall, mayChangeVersionStatus, mayStartRound,
-  mayStep, mayWaitForVendor, PHOTO_MODEL_AI_FAILURES, PHOTO_MODEL_BLENDER_PAUSE_MS, PHOTO_MODEL_BUDGET_CODES, PHOTO_MODEL_BUDGET_RECHECK_MS, PHOTO_MODEL_CLAIMABLE_STATUSES, PHOTO_MODEL_CONFIG_PAUSE_MS,
+  aiFailureEffect, budgetWaitOf, callStartCounts, canTransition, hasScoreKey, isEndedStatus, isIdleStatus, isLiveStatus, isWorkingStatus, mayCall, mayChangeVersionStatus, mayRetryUnderCap, mayStartRound,
+  mayStep, mayWaitForVendor, PHOTO_MODEL_AI_FAILURES, PHOTO_MODEL_BLENDER_PAUSE_MS, PHOTO_MODEL_BUDGET_CODES, PHOTO_MODEL_BUDGET_RECHECK_MS, PHOTO_MODEL_CALL_WORST_MICRO_USD, PHOTO_MODEL_CLAIMABLE_STATUSES, PHOTO_MODEL_CONFIG_PAUSE_MS,
   PHOTO_MODEL_LAYERS, PHOTO_MODEL_LIVE_STATUSES, PHOTO_MODEL_ROUND_MAX_STARTS, PHOTO_MODEL_ROUND_ORIGINS, PHOTO_MODEL_ROUND_RESERVE_MICRO_USD,
   PHOTO_MODEL_ROUND_TASKS, PHOTO_MODEL_RUN_STATUSES, PHOTO_MODEL_STEP_NEXT, PHOTO_MODEL_STEPS, PHOTO_MODEL_TRANSITIONS, PHOTO_MODEL_VERSION_FIELDS,
   PHOTO_MODEL_VERSION_STATUSES, PHOTO_MODEL_WORKER_FAILURE_CODES, PHOTO_MODEL_WORKER_STEPS, PHOTO_MODEL_WORKING_STATUSES, questionHoldsRun, roundFailureTarget,
@@ -40,7 +40,7 @@ describe('photo model run statuses', () => {
 
   it('the whole transition matrix, cell by cell', () => {
     const allowed: Record<PhotoModelRunStatus, PhotoModelRunStatus[]> = {
-      PENDING: ['RUNNING', 'CANCELLED', 'EXPIRED'],
+      PENDING: ['RUNNING', 'READY', 'FAILED', 'CANCELLED', 'EXPIRED'],
       RUNNING: ['PENDING', 'WAITING_WORKER', 'WAITING_VENDOR', 'WAITING_BUDGET', 'READY', 'FAILED', 'CANCELLED', 'EXPIRED'],
       WAITING_WORKER: ['RUNNING', 'CANCELLED', 'EXPIRED'],
       WAITING_VENDOR: ['PENDING', 'CANCELLED', 'EXPIRED'],
@@ -64,9 +64,11 @@ describe('photo model run statuses', () => {
     }
   });
 
-  it('only RUNNING reaches FAILED, a wait or READY-after-a-round: nothing moves a run forward without a claim', () => {
+  it('a round fails from RUNNING, or from PENDING once its claims are used up (failInterrupted); only RUNNING starts a wait', () => {
     for (const status of PHOTO_MODEL_RUN_STATUSES) {
-      expect(canTransition(status, 'FAILED')).toBe(status === 'RUNNING');
+      // Review minor 4: the table and `failInterrupted` agree: it fails a RUNNING run under a lapsed lease and a PENDING run alike.
+      expect(canTransition(status, 'FAILED')).toBe(status === 'RUNNING' || status === 'PENDING');
+      expect(canTransition(status, roundFailureTarget(true))).toBe(status === 'RUNNING' || status === 'PENDING' || status === 'ACCEPTED');
       for (const wait of ['WAITING_WORKER', 'WAITING_VENDOR', 'WAITING_BUDGET'] as const) expect(canTransition(status, wait)).toBe(status === 'RUNNING');
     }
     // The claim takes exactly the statuses that can become RUNNING, plus a RUNNING row under a lapsed lease.
@@ -261,6 +263,28 @@ describe('what a failure does', () => {
     });
   });
 
+  it('review M3: a call that was never billed gives its start back, so waiting never uses up a task', () => {
+    const codes = Object.keys(PHOTO_MODEL_AI_FAILURES) as AiErrorCode[];
+    for (const code of codes) expect([code, callStartCounts(code)]).toEqual([code, !['BUDGET', 'BUSY', 'CONFIGURATION'].includes(PHOTO_MODEL_AI_FAILURES[code])]);
+    expect(codes.filter((code) => !callStartCounts(code)).sort()).toEqual([
+      'AI_BUDGET_EXCEEDED', 'AI_BUSY', 'AI_MODEL_UNPRICED', 'AI_NOT_CONFIGURED', 'AI_PROVIDER_AUTH', 'AI_PROVIDER_REQUEST', 'AI_RATE_LIMITED', 'AI_REQUEST_INVALID', 'AI_SLOT_INVALID',
+    ]);
+    // Two BUSY answers, then a draft that works: each BUSY start is noted, refused by the client, and un-noted.
+    let started: string[] = [];
+    for (const code of ['AI_BUSY', 'AI_BUSY'] as const) {
+      expect(mayCall('FIRST', started, 'draft')).toBe(true);
+      started = [...started, 'draft'];
+      expect(aiFailureEffect(code, { kind: 'FIRST', task: 'draft', started })).toEqual({ kind: 'RELEASE', afterMs: 60_000, countAttempt: false });
+      if (!callStartCounts(code)) started = started.slice(0, -1);
+    }
+    expect(started).toEqual([]);
+    expect(mayCall('FIRST', started, 'draft')).toBe(true);
+    // Without the un-note the third start would have been refused, and the run could never draft.
+    expect(mayCall('FIRST', ['draft', 'draft'], 'draft') || mayCall('FIRST', ['draft', 'draft'], 'draft', { retry: true })).toBe(false);
+    // A timeout was booked: its start stays.
+    expect(callStartCounts('AI_TIMEOUT') && callStartCounts('AI_INVALID_OUTPUT') && callStartCounts('AI_REFUSAL')).toBe(true);
+  });
+
   it('a budget wait: the vendor\'s own ceiling until the next UTC month, every other ceiling for six hours at a time', () => {
     expect(budgetWaitOf('VENDOR_BUDGET')).toEqual({ until: 'NEXT_UTC_MONTH' });
     for (const code of PHOTO_MODEL_BUDGET_CODES.filter((name) => name !== 'VENDOR_BUDGET')) expect(budgetWaitOf(code)).toEqual({ until: 'RECHECK', afterMs: 6 * 60 * 60_000 });
@@ -301,6 +325,26 @@ describe('money (D11, review B5)', () => {
     expect(mayStartRound('CORRECTION', { roundsUsed: 0, spentMicroUsd: 0n }, { maxRounds: 0, productBudgetMicroUsd: 6_000_000n })).toEqual({ ok: false, reason: 'ROUNDS' });
   });
 
+  it('review M4: a retry starts only while the booked spend is under the cap, so a round books at most its own tasks over it', () => {
+    expect(mayRetryUnderCap({ roundsUsed: 0, spentMicroUsd: 5_999_999n }, caps)).toBe(true);
+    expect(mayRetryUnderCap({ roundsUsed: 0, spentMicroUsd: 6_000_000n }, caps)).toBe(false);
+    expect(mayRetryUnderCap({ roundsUsed: 9, spentMicroUsd: 0n }, caps)).toBe(true);
+    // The worst a first round can book when it starts at the threshold and every call hits its worst case: the first
+    // timeout already puts the product over its cap, so no retry starts; five different tasks remain the bound.
+    const worst = PHOTO_MODEL_CALL_WORST_MICRO_USD;
+    expect(worst).toBe(1_040_000n);
+    let spent = caps.productBudgetMicroUsd - PHOTO_MODEL_ROUND_RESERVE_MICRO_USD;
+    let calls = 0;
+    for (const task of PHOTO_MODEL_ROUND_TASKS.FIRST) {
+      expect(task).toBeTruthy();
+      spent += worst;
+      calls++;
+      if (mayRetryUnderCap({ roundsUsed: 0, spentMicroUsd: spent }, caps)) { spent += worst; calls++; }
+    }
+    expect(calls).toBe(5);
+    expect(spent).toBe(5_340_000n + 5n * worst);
+  });
+
   it('rounds left: what remains of the count, nothing once the spend cap stops a round, never negative', () => {
     expect(roundsLeft({ roundsUsed: 0, spentMicroUsd: 0n }, caps)).toBe(6);
     expect(roundsLeft({ roundsUsed: 4, spentMicroUsd: 3_000_000n }, caps)).toBe(2);
@@ -331,7 +375,14 @@ describe('versions (review M8, plan rule 21)', () => {
     const [atCreation, byWorker] = trigger.split("IF OLD.status <> 'RENDERING'");
     for (const field of PHOTO_MODEL_VERSION_FIELDS.atCreation) expect(atCreation).toContain(`NEW.${snake(field)} IS DISTINCT FROM OLD.${snake(field)}`);
     for (const field of PHOTO_MODEL_VERSION_FIELDS.byWorkerOnce) expect(byWorker).toContain(`NEW.${snake(field)} IS DISTINCT FROM OLD.${snake(field)}`);
-    for (const field of PHOTO_MODEL_VERSION_FIELDS.byAccept) expect(trigger).not.toContain(`NEW.${snake(field)} `);
+    // The accept fields are not in either write-once block; their own rule (once per accept) follows.
+    const [resultOnce, acceptOnce] = byWorker!.split('IF OLD.accepted_at IS NOT NULL');
+    for (const field of PHOTO_MODEL_VERSION_FIELDS.byAccept) {
+      expect(atCreation).not.toContain(`NEW.${snake(field)} `);
+      expect(resultOnce).not.toContain(`NEW.${snake(field)} `);
+      expect(acceptOnce).toContain(`NEW.${snake(field)} IS NULL`);
+    }
+    expect(acceptOnce).toContain("CONSTRAINT = 'photo_model_versions_accept_once'");
   });
 
   it('hasScoreKey finds a score key at any depth and in any case, and nothing else', () => {
