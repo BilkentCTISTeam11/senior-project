@@ -88,6 +88,20 @@ it.each(['tr', 'en'])('passes %s labels with the native {placeholders} and every
   await i18n.changeLanguage('en');
 });
 
+it('M9-2: sends the detector and mark keys as native options, merges the mark labels into the labels and never sends them as an option', async () => {
+  const mod = fullModule();
+  (requireOptionalNativeModule as jest.Mock).mockReturnValue(mod);
+  await startHomeCapture({
+    ownerKey: 'owner', sessionId: 'abc', homeName: 'Evim', detector: 'ane', detectorClasses: '[]', detectorKeyLimits: '{}', detectorVersion: 'm42', markKeys: '[]',
+    markLabels: { addItem: 'Eşya ekle', cancel: 'MARK CANCEL' },
+  });
+  const [labels, options] = mod.startHomeCapture.mock.calls[0]!;
+  expect(options).toEqual({ ownerKey: 'owner', sessionId: 'abc', homeName: 'Evim', detector: 'ane', detectorClasses: '[]', detectorKeyLimits: '{}', detectorVersion: 'm42', markKeys: '[]' });
+  expect(labels.addItem).toBe('Eşya ekle');
+  expect(labels.cancel).toBe(homeCaptureLabels().cancel);
+  expect(labels.finishRoom).toBeTruthy();
+});
+
 it.each([
   ['tr', 'Devam', '3 oda, 2 kat birleştirildi', 'Bu önizleme kaydedilmez', 'Bazı odalar yerleştirilemedi', 'Kat 2'],
   ['en', 'Continue', 'Merged · rooms: 3 · floors: 2', 'This preview is not saved', 'Some rooms could not be placed', 'Floor 2'],

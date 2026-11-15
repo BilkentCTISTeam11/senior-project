@@ -2462,6 +2462,11 @@
         "STRUCTURE_OPENING": "An opening in an interior wall could not be saved. Check the interior walls."
       }
     },
+    "homeDetector": {
+      "title": "Detector in the home scan (development)",
+      "on": "On",
+      "off": "Off"
+    },
     "detector": {
       "title": "Object detection (experimental)",
       "off": "Off",
@@ -2967,6 +2972,7 @@
     "deleteAll": "Delete all",
     "deleteConfirm": "Delete this raw scan from this phone?",
     "deleteAllConfirm": "Delete all your raw scans from this phone?",
+    "homeRoom": "Home scan · room {{n}}",
     "retention": "Your newest 10 raw scans stay on this phone for up to 14 days. This phone keeps at most 30 scans across all accounts. Raw scan files are never sent to Renoda."
   },
   "scanSummary": {

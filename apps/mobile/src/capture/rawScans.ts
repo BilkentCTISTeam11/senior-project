@@ -19,6 +19,8 @@ export interface RawScanEntry extends RawScanRecord {
   /** Unavailable if the protected JSON cannot be read or has no recognized version. */
   version: 1 | 2 | null;
   summary?: { walls: number; openings: number; objects: number; marks?: number };
+  /** M9-2: set on the raw scan of one room of a home scan (`index` is 0-based); absent for a single-room scan. */
+  homeCapture?: { index: number };
 }
 interface RawScansModule {
   stripRoomScanColors?: (ownerKey: string, id: string) => Promise<void>;
