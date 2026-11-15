@@ -1,6 +1,6 @@
 import { requireOptionalNativeModule } from 'expo';
 import { Platform } from 'react-native';
-import { cropFiles, cropsFlagged, genFiles, pairSavedObjects, uploadObjectCrops, type CropUploadDeps } from '../capture/objectCropUpload';
+import { cropFiles, genFiles, pairSavedObjects, uploadObjectCrops, type CropUploadDeps } from '../capture/objectCropUpload';
 import { normalizeCapture } from '../capture/normalizeCapture';
 import { sampleScanV2 } from '../capture/sample';
 import { objectCropStats } from '../capture/objectCrops';
@@ -80,10 +80,6 @@ describe('uploadObjectCrops', () => {
     expect(await uploadObjectCrops(job, d)).toEqual({ skipped: 'off', uploaded: 0, failed: 0 });
     expect(objectCropStats).not.toHaveBeenCalled();
     expect(d.put).not.toHaveBeenCalled();
-    expect(cropsFlagged({ entitlements: { captureEnabled: true } as never, features: [] })).toBe(false);
-    expect(cropsFlagged({ entitlements: { captureEnabled: false } as never, features: ['ROOM_DETECTOR'] })).toBe(false);
-    expect(cropsFlagged({ entitlements: { captureEnabled: true } as never, features: ['ROOM_DETECTOR'] })).toBe(true);
-    expect(cropsFlagged(undefined)).toBe(false);
   });
   it('no raw scan or no native module: skipped', async () => {
     expect((await uploadObjectCrops({ ...job, rawScanId: null }, deps())).skipped).toBe('none');
@@ -252,5 +248,82 @@ describe('uploadObjectCrops GEN pass', () => {
     const [first] = genFiles({ objects: [{ objectId: A, gen: [{ ...genView(0, 1), matrixOrder: 'column-major', intrinsics: { fx: 1, fy: 1, cx: 1, cy: 1, width: 2, height: 2 }, objectRectInCrop: [0.1, 0.2, 0.5, 0.6] }] }] }, keptA, FRAME);
     expect(first!.meta).toMatchObject({ kind: 'GEN', quadrant: 1, matrixOrder: 'column-major', objectRectInCrop: [0.1, 0.2, 0.5, 0.6], frame: { rotation: 0.4, minX: -1.2, minZ: 0.7, floorY: 0.02 } });
     expect((first!.meta.cameraToWorld as number[]).length).toBe(16);
+  });
+});
+
+describe('M9-3c consent gates on the upload', () => {
+  const genStats = { objects: 3, crops: 6, bytes: 1, manifest: genManifest };
+  const genJob = { ...job, keptObjects: keptAC, frame: FRAME };
+  const bothManifest = { version: 2, scanId: 'scan', objects: [{ objectId: A, crops: [{ file: `${A}/0.jpg`, azimuthBin: 1, score: 0.9 }, { file: `${A}/1.jpg`, azimuthBin: 2, score: 0.8 }], gen: [genView(0, 0), genView(1, 1)] }] };
+  const bothStats = { objects: 1, crops: 2, bytes: 1, manifest: bothManifest };
+  beforeEach(() => { jest.mocked(objectCropStats).mockResolvedValue(genStats); });
+
+  it('sends nothing without OBJECT_PHOTOS (flagged() is false), whatever the manifest holds', async () => {
+    const d = deps({ flagged: () => false, wifi: async () => true });
+    expect(await uploadObjectCrops(genJob, d)).toMatchObject({ skipped: 'off', uploaded: 0 });
+    expect(d.read).not.toHaveBeenCalled();
+    expect(d.put).not.toHaveBeenCalled();
+  });
+  it('uploads the MATCH photos but not the GEN views without OBJECT_PHOTOS_GEN', async () => {
+    jest.mocked(objectCropStats).mockResolvedValue(bothStats);
+    const d = deps({ genAllowed: () => false, wifi: async () => true });
+    const result = await uploadObjectCrops(job, d);
+    expect(result.uploaded).toBeGreaterThan(0);
+    expect(result.gen).toEqual({ skipped: 'consent', uploaded: 0, unchanged: 0, failed: 0 });
+    expect(jest.mocked(d.put).mock.calls.every(([, crop]) => crop.kind === 'MATCH')).toBe(true);
+  });
+  it('a withdrawal in the middle of the pass stops it at once (MATCH and GEN)', async () => {
+    let allowed = true;
+    const put = jest.fn(async (..._args: Parameters<CropUploadDeps['put']>) => { allowed = false; return { status: 200 }; });
+    const d = deps({ put, flagged: () => allowed, genAllowed: () => allowed, wifi: async () => true });
+    jest.mocked(objectCropStats).mockResolvedValue(bothStats);
+    const result = await uploadObjectCrops(job, d);
+    expect(put).toHaveBeenCalledTimes(1);
+    expect(result.skipped).toBe('off');
+    const gen = deps({ genAllowed: (() => { let n = 0; return () => n++ < 1; })(), wifi: async () => true });
+    expect((await uploadObjectCrops(genJob, gen)).gen!.skipped).toBe('consent');
+  });
+  describe('re-checks after a backoff and before the manifest PUTs (audit LOW)', () => {
+    beforeEach(() => { jest.mocked(objectCropStats).mockResolvedValue(stats); });
+    it('MATCH: a withdrawal or an account switch during the backoff sends no retry and no manifest', async () => {
+      let consented = true;
+      const d = deps({ put: jest.fn(async () => ({ status: 503 })), flagged: () => consented, sleep: jest.fn(async () => { consented = false; }) });
+      expect(await uploadObjectCrops(job, d)).toMatchObject({ skipped: 'off', uploaded: 0 });
+      expect(d.put).toHaveBeenCalledTimes(1);
+      expect(d.manifest).not.toHaveBeenCalled();
+      let owner = 'owner';
+      const switched = deps({ put: jest.fn(async () => ({ status: 503 })), owner: () => owner, sleep: jest.fn(async () => { owner = 'someone-else'; }) });
+      expect(await uploadObjectCrops(job, switched)).toMatchObject({ skipped: 'owner' });
+      expect(switched.put).toHaveBeenCalledTimes(1);
+      expect(switched.manifest).not.toHaveBeenCalled();
+    });
+    it('MATCH: a withdrawal while the crop is being read stops the send (first attempt included)', async () => {
+      let consented = true;
+      const d = deps({ read: jest.fn(async (_o: string, _s: string, file: string) => { consented = false; return { base64: btoa(file), sha256: 'a'.repeat(64), bytes: 1 }; }), flagged: () => consented });
+      expect(await uploadObjectCrops(job, d)).toMatchObject({ skipped: 'off', uploaded: 0 });
+      expect(d.put).not.toHaveBeenCalled();
+    });
+    it('MATCH: the manifest of photos already stored is not sent once the consent is gone or the account changed', async () => {
+      let puts = 0;
+      const d = deps({ put: jest.fn(async () => { puts++; return { status: 200 }; }), flagged: () => puts < 2 });
+      // The consent is gone after the second photo: the check before the manifest sees it.
+      const result = await uploadObjectCrops(job, d);
+      expect(result.uploaded).toBe(2);
+      expect(d.manifest).not.toHaveBeenCalled();
+    });
+    it('GEN: a withdrawal during the backoff stops the retries, and the GEN manifest is not sent after it', async () => {
+      jest.mocked(objectCropStats).mockResolvedValue(bothStats);
+      let allowed = true;
+      const retrying = deps({ put: jest.fn(async (..._a: Parameters<CropUploadDeps['put']>) => ({ status: 503 })), genAllowed: () => allowed, sleep: jest.fn(async () => { allowed = false; }), wifi: async () => true });
+      const result = await uploadObjectCrops({ ...job, keptObjects: keptA }, { ...retrying, put: jest.fn(async (_r: string, crop: Parameters<CropUploadDeps['put']>[1]) => (crop.kind === 'GEN' ? { status: 503 } : { status: 200 })) });
+      expect(result.gen!.skipped).toBe('consent');
+      expect(jest.mocked(retrying.manifest).mock.calls.every(([, body]) => body.objects.every((o) => o.crops.every((c) => c.kind !== 'GEN')))).toBe(true);
+      let withdrawn = false;
+      const last = deps({ put: jest.fn(async () => { withdrawn = true; return { status: 200 }; }), genAllowed: () => !withdrawn, wifi: async () => true });
+      jest.mocked(objectCropStats).mockResolvedValue({ objects: 1, crops: 1, bytes: 1, manifest: { version: 2, scanId: 'scan', objects: [{ objectId: A, gen: [genView(0, 0)] }] } });
+      const done = await uploadObjectCrops({ ...job, keptObjects: keptA }, last);
+      expect(done.gen).toMatchObject({ uploaded: 1 });
+      expect(last.manifest).not.toHaveBeenCalled();
+    });
   });
 });

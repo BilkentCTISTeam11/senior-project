@@ -25,7 +25,7 @@ import { toast } from '../ui';
 
 jest.mock('expo', () => ({ requireOptionalNativeModule: jest.fn() }));
 // The sign-out crop cleanup has its own suite (objectCropBoundaries.test.ts); keep these native-lookup counts raw-scan only.
-jest.mock('../capture/objectCrops', () => ({}));
+jest.mock('../capture/objectCrops', () => ({ deleteObjectCrops: jest.fn().mockResolvedValue(undefined) }));
 jest.mock('expo-router', () => ({
   router: { push: jest.fn(), back: jest.fn() },
   useFocusEffect: jest.fn((callback: () => void) =>
@@ -435,6 +435,35 @@ it('waits for consent loading and the required purge on direct library entry', a
     done();
   });
   await waitFor(() => expect(native.listRoomScans).toHaveBeenCalledTimes(1));
+});
+
+describe('M9-3c: the library waits for the detector sweep', () => {
+  const flagged = (consents: unknown[]) => ({
+    data: { id: 'customer', role: 'END_USER', features: ['ROOM_DETECTOR'], entitlements: { captureEnabled: true }, consents,
+      consentRequirements: { CAPTURE: 4, DETECTOR: 1, OBJECT_PHOTOS: 1, OBJECT_PHOTOS_GEN: 1, TRAINING: 1 } },
+    isPending: false, isError: false,
+  });
+  it('lists nothing until the detector data of a withdrawn consent is stripped, and strips instead of deleting', async () => {
+    let done!: () => void;
+    const gate = new Promise<void>((resolve) => { done = resolve; });
+    const strip = jest.fn(() => gate);
+    (requireOptionalNativeModule as jest.Mock).mockReturnValue({ ...native, stripRoomScanDetector: strip });
+    (useMe as jest.Mock).mockReturnValue(flagged([{ type: 'DETECTOR', grantedAt: '2026-10-01T00:00:00Z', withdrawnAt: '2026-10-20T00:00:00Z', textVersion: 1 }]));
+    await render(<RawScans />, { wrapper });
+    await waitFor(() => expect(strip).toHaveBeenCalled());
+    expect(native.listRoomScans).toHaveBeenCalledTimes(1); // the strip's own listing; the screen's query has not run
+    const listedByScreen = native.listRoomScans.mock.calls.length;
+    await act(async () => { done(); await new Promise((r) => setTimeout(r, 0)); });
+    await waitFor(() => expect(native.listRoomScans.mock.calls.length).toBeGreaterThan(listedByScreen));
+    expect(native.deleteRoomScan).not.toHaveBeenCalled();
+    expect(native.deleteRoomScans).not.toHaveBeenCalled();
+  });
+  it('an unreachable /me does not lock the person out of their scans', async () => {
+    (useMe as jest.Mock).mockReturnValue({ data: undefined, isPending: false, isError: true });
+    const screen = await render(<RawScans />, { wrapper });
+    await waitFor(() => expect(native.listRoomScans).toHaveBeenCalled());
+    expect(screen.queryByTestId('raw-scans-spinner')).toBeNull();
+  });
 });
 
 describe('P3-2c: pending home scans follow the capture consent', () => {

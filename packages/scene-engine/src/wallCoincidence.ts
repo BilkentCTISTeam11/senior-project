@@ -43,6 +43,30 @@ export function wallCoveredIntervals(
     .sort((a, b) => a.from - b.from);
 }
 
+/** Sorted, overlap-merged copy of `intervals` (the covered list clamps but does not merge overlaps). */
+export function mergeIntervals(intervals: readonly { from: number; to: number }[]): { from: number; to: number }[] {
+  const merged: { from: number; to: number }[] = [];
+  for (const i of [...intervals].sort((a, b) => a.from - b.from)) {
+    const last = merged[merged.length - 1];
+    if (last && i.from <= last.to + 1e-9) last.to = Math.max(last.to, i.to);
+    else merged.push({ from: i.from, to: i.to });
+  }
+  return merged;
+}
+
+/** [x, y, z] in metres. */
+export type WallCapPoint = [number, number, number];
+
+/**
+ * LV-8c: a vertical face lying on a room wall's inner face (a "wall cap"), four corners in 3D metres in a
+ * consistent loop, with the normal pointing into the room as [x, z]. The one shape every wall-cap array carries.
+ */
+export interface WallCapQuad {
+  points: [WallCapPoint, WallCapPoint, WallCapPoint, WallCapPoint];
+  /** Horizontal unit normal, into the room. */
+  normal: Vec2;
+}
+
 /**
  * `outline` lies inside `room`, allowing vertices up to ON_LINE_TOLERANCE outside it (a region derived
  * from the room and snapped to 1e-6). Tested against the room grown by the tolerance.

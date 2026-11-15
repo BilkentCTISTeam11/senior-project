@@ -54,6 +54,7 @@ export async function seedRoomTemplates(
 
   for (const entry of index) {
     // Wall ids are minted per room (CV3-01a); a template never carries them, so a copy mints its own.
+    // raw-room: seeds the facts of a room template, no design involved
     const { walls: _walls, ...document } = RoomDocumentSchema.parse(
       JSON.parse(readFileSync(path.join(dir, entry.file), 'utf8')),
     );

@@ -99,7 +99,8 @@ Applied to flat patches below `mainHeight` that are not part of a confirmed fram
   Two representations of one beam must not exist. Rule: scanned BEAM and DUCT candidates are written as
   **`ceilingMembers`** once C6a is on main; LV-5b-d's beam rule is not built before that. Bulkheads, soffits,
   panels and perde kutusu stay `ceilingAreas`. The owner's decision on limits (§3) is passed to Katalog v2 for the
-  members' cap as well.
+  members' cap as well (CV2-23 plans 40 members against 64 areas here: agree one number). Slope overlap rule: see
+  `LV-8-surface-design-plan.md` §3 (a slope may overlap another area only where lowest-wins is defined).
 - `validateCeilingAreas`: up to 64 areas, the vertex cap, the existing per-area checks; overlap per §3.
 - **Headroom** (1.8 m) is an app rule, not a building rule: for a scanned candidate that fails it the card says
   "1,80 m'den alçak, çizime eklenemiyor" and the measurement stays in the raw scan. `ceilingFaces` already

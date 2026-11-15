@@ -72,6 +72,20 @@ describe('applyNewRoomDefaults', () => {
   });
 });
 
+describe('applyNewRoomDefaults keeps a free colour (LV-8 ADR-1)', () => {
+  it('a coloured floor or default wall on the built-in key is not replaced by the default product', () => {
+    loadScene({ ...sceneOf([]), floor: { key: 'floor/oak-light', colorHex: '#aa0000' }, defaultWall: { key: 'wall/paint-white', colorHex: '#00aa00' } } as never, []);
+    expect(state().applyNewRoomDefaults({ wall, floor })).toEqual({ wall: false, floor: false, spots: 0 });
+    expect(state().scene!.floor).toEqual({ key: 'floor/oak-light', colorHex: '#aa0000' });
+    expect(state().scene!.defaultWall).toEqual({ key: 'wall/paint-white', colorHex: '#00aa00' });
+  });
+
+  it('scenes without a colour are replaced exactly as before', () => {
+    loadScene(sceneOf([]), []);
+    expect(state().applyNewRoomDefaults({ wall, floor })).toMatchObject({ wall: true, floor: true });
+  });
+});
+
 describe('restoreBuiltinSurfaces (the autosave fallback)', () => {
   it('puts the built-in keys back for default products only, outside history, and keeps the scene dirty', () => {
     const other = { key: 'wall/brick', productId: '00000000-0000-4000-8000-0000000000bb' };

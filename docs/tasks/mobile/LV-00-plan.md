@@ -140,6 +140,10 @@ plan below:
    to the middle when a frame is confirmed, so the drop is not counted twice.
 6. **`origin`** (LV-3s) is server-owned, compared at centimetre precision, and uses a string `analysis` instead of
    a numeric `analysisVersion`.
+7a. **LV-8 (2026-11-14).** The owner's first manual test asked for many zones, visual editing, closed faces, ceiling
+   kinds, floor zones with finishes, wall zones, a real skylight and an edge-as-wall: `LV-8-surface-design-plan.md`
+   (rev 2). LV-8c is coded; LV-8a (many zones, multi-step) comes before LV-2/LV-3's captures proposing more than one
+   area, and LV-8h defines one placement function for all writers.
 7. **Order of work** (LV-1c approved for coding by the owner on 2026-11-13; the rest are specs until he says):
    LV-1c (native additions, then the owner's scans) → LV-2a (offline, on those scans) and LV-3s (independent) →
    LV-2b–d → LV-3 → LV-6p results to the RoomPlan window → LV-4 and LV-5b-s (list editors: they must ship before

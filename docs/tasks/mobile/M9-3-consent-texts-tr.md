@@ -155,7 +155,7 @@ Eşyalarına benzeyen ürünleri bulmak için tarama sırasında eşyaların kü
 - **Fotoğrafa başka şeyler girebilir:** eşyanın arkasında insanlar, yüzler, ekranlar, belgeler, fotoğraflar veya kişisel
   eşyalar görünebilir. Taramadan önce odada kimse olmamasına dikkat et; ekranları ve belgeleri kapat.
 - **Silme:** odayı sildiğinde o odanın fotoğrafları da silinir.
-- **İzin vermezsen:** tarama ve nesne tanıma yine çalışır.
+- **İzin vermezsen:** tarama yine çalışır; nesne tanıma çalışmaz.
 - **Geri çekme:** izni Ayarlar'dan istediğin zaman geri çekebilirsin.
 
 Düğmeler: **İzin ver** · **Şimdi değil**
@@ -243,6 +243,7 @@ Düğmeler: **Geri çek** · **Vazgeç**
 
 **Nesne fotoğrafı iznini geri çek?**
 - Bundan sonra fotoğraf çekilmez ve 3B model üretilmez.
+- Nesne tanıma da çalışmaz: nesne fotoğrafı izni olmadan eşyalar otomatik tanınmaz.
 - Renoda'daki nesne fotoğrafların, ekip kopyaları ve 3B modellerin silinir.
 - fal.ai'ye gönderilmiş fotoğraflar orada en fazla 7 gün içinde silinir.
 - Telefonundaki fotoğraflar, uygulamayı bu telefonda bir dahaki açışında silinir.

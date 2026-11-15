@@ -44,7 +44,7 @@ describe('dropped ceiling areas (§15)', () => {
       validateCeilingAreas({
         ...room,
         ceilingAreas: [room.ceilingAreas[0]!, { ...room.ceilingAreas[0]!, id: 'second' }],
-      }),
+      }, { ceilingMax: 1 }),
     ).toContainEqual(expect.objectContaining({ code: 'TOO_MANY_CEILING_AREAS' }));
     expect(
       validateCeilingAreas({

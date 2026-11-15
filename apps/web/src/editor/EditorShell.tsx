@@ -32,6 +32,14 @@ import { CostSheet, useCostSummary } from './sheets/CostSheet';
 import { ModularSheet } from './sheets/ModularSheet';
 import { RoomSheet, VariantSheet } from './sheets/StyleSheets';
 import { Viewport } from './three/Viewport';
+import { designZonesEditEnabled } from './designZones/designZonesGate';
+import { DesignZonesPanel } from './designZones/DesignZonesPanel';
+import { designWallsEditEnabled } from './designWalls/designWallsGate';
+import { DesignWallsPanel } from './designWalls/DesignWallsPanel';
+import { JoineryHintText } from './designWalls/JoineryHintText';
+import { PlacementHintText } from './PlacementHintText';
+import { designOpeningsEditEnabled } from './designOpenings/designOpeningsGate';
+import { DesignOpeningsPanel } from './designOpenings/DesignOpeningsPanel';
 
 /** Bottom offset of the phone bottom row while it rides on a small sheet (the sheet's height already holds the safe area). */
 export const LIFTED_BOTTOM =
@@ -350,6 +358,16 @@ export function EditorShell({
       {store.sheet === 'cost' && <CostSheet onClose={closeSheet} />}
       {!readOnly && !walking && store.sheet === 'issues' && <IssuesSheet onClose={closeSheet} />}
       {!readOnly && !walking && store.sheet === 'guests' && <GuestListSheet onClose={closeSheet} />}
+      {/* LV-8e-3: the zone panel (flag default off: nothing is mounted). */}
+      {!walking && designZonesEditEnabled() && <DesignZonesPanel />}
+      {/* LV-8f-2/3: the wall panel (its own flag, default off: nothing is mounted). */}
+      {!walking && designWallsEditEnabled() && <DesignWallsPanel />}
+      {/* LV-8g-2: the skylight panel (its own flag, default off: nothing is mounted). */}
+      {!walking && designOpeningsEditEnabled() && <DesignOpeningsPanel />}
+      {/* LV-8f: the held-by-joinery hint (nothing unless a move was held). */}
+      <JoineryHintText />
+      {/* LV-8h §10: stepped / blocked at a raised edge (nothing unless a floor drag hit one). */}
+      <PlacementHintText />
       {modularOpen && store.modularSheet && <ModularSheet key={modularSheetKey(store.modularSheet)} request={store.modularSheet} />}
 
       {/* Bottom row: view toggles · customize room · undo/redo — or just "exit tour" while walking. */}
