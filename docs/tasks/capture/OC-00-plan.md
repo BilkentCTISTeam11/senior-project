@@ -105,6 +105,14 @@ product's door frames, routed band, grips and real handles "much better". From t
     phone's scan-warning and advice-card sentences (OC-09 M1b, M1c), and the two leave-check advice sentences
     (`SHOOT_BLURRED`, `TAKE_CLOSEUP`), which join the shared list. (c) On the phone the advice card's own sentences
     use the polite plural like the advice; "Vazgeç" on the scan warning returns to the product list.
+26. **Owner decisions of 2026-11-15, night:** (a) "Cümleler okey": the part 8 check sentences of `b6b3aaa5` (by cause,
+    COUNT_DIFFERS, PARTS_REMOVED, FRAME_UNMEASURED, the FRAME hint, the size row) and the phone's two pre-check
+    sentences (`objectCapture.precheck.check`, `.unavailable`) are approved as written; the two open wording questions
+    ("ayak" for a runner; "bulundu" on an unknown-cause flag) stay as built. (b) The owner tests by hand to find faults
+    rather than reading the test plan first: a local test stack was set up for him (worktree `../wt-oc-test`, database
+    `oc_test_1115`, Redis db 9, buckets `oc-test-assets`, `oc-test-review`, `oc-test-evidence` with a key of its own,
+    API 3300, web 5473), with every capture feature on, the capture ceiling at 5 USD (his choice) and the phone built
+    against it. The live databases and the other local databases are not used.
 16. **The flow:** add the product, take or upload its photos, the system sorts them and names what is missing, enter
     the measured size, then the model: scan with the phone (matte, organic products) or build from the photos (boxy,
     glossy, mirrored products), with the pre-check proposing which; the model goes to review.
