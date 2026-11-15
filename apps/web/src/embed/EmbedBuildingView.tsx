@@ -105,7 +105,7 @@ function BuildingBody({ id, onUnauthorized }: { id: string | undefined; onUnauth
     <main className="h-dvh overflow-y-auto bg-ink-50 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-[max(0.75rem,env(safe-area-inset-top))]" data-testid="embed-building">
       <DollhouseBoundary>
         <Suspense fallback={<p role="status" className="p-6 text-ink-500">{t('common.loading')}</p>}>
-          <BuildingView3D buildingId={detail.building.id} levels={detail.levels} northAngle={detail.building.northAngle} />
+          <BuildingView3D buildingId={detail.building.id} levels={detail.levels} northAngle={detail.building.northAngle} onUnauthorized={onUnauthorized} />
         </Suspense>
       </DollhouseBoundary>
     </main>

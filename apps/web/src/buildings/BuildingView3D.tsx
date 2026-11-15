@@ -7,6 +7,7 @@ import { useNavigate, useSearchParams } from 'react-router';
 import { BufferAttribute, BufferGeometry, DoubleSide, LineBasicMaterial, MeshBasicMaterial, MeshStandardMaterial, TOUCH, Vector3 } from 'three';
 import { buildingMassing, buildingMeshes, unitAtFace, type BuildingMassing } from '@keyif/scene-engine';
 import type { TFunction } from 'i18next';
+import { isApiError } from '../api/client';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 import { Chip } from '../components/ui/Chip';
@@ -20,6 +21,7 @@ import {
   type Bounds3, type LabelAnchor, type LevelFilter,
 } from './buildingScene';
 import { useBuildingMassing, type BuildingLevel, type MassingBody, type MassingUnitRow, type UnitWarning } from './buildings.api';
+import { warningNumbers } from './UnitWarnings';
 
 /**
  * P3-8a Rev 3 R3-6: the 3D building view. Lazy-loaded by `BuildingBody`, so three.js stays out of the buildings chunk.
@@ -65,8 +67,6 @@ function RendererProbe() {
   return null;
 }
 const probeEnabled = (perf: boolean) => perf && import.meta.env.DEV && import.meta.env.MODE === 'development';
-
-const fmt = (n: number | undefined): string => String(Math.round((n ?? 0) * 100) / 100);
 
 interface SceneApi { reset: () => void }
 
@@ -249,20 +249,23 @@ function Scene({ geos, massing, shown, selectedId, onPick, anchors, layer, initi
   );
 }
 
-function warningText(t: TFunction, w: UnitWarning, levelName: (id: string | undefined) => string, unitName: (id: string | undefined) => string): string {
+/** The card's short warning texts; the numbers come from `warningNumbers` (the units table's own rounding and decimal mark). */
+function warningText(t: TFunction, lng: string, w: UnitWarning, levelName: (id: string | undefined) => string, unitName: (id: string | undefined) => string): string {
   const level = levelName(w.levelId);
+  const n = warningNumbers(lng, w);
   switch (w.code) {
-    case 'ELEVATION_MISMATCH': return t('buildings.view3d.warning.ELEVATION_MISMATCH', { level, cm: Math.round(Math.abs(w.value ?? 0) * 100) });
-    case 'CLEAR_HEIGHT': return t('buildings.view3d.warning.CLEAR_HEIGHT', { level, value: fmt(w.value), limit: fmt(w.limit) });
+    case 'ELEVATION_MISMATCH': return t('buildings.view3d.warning.ELEVATION_MISMATCH', { level, cm: n.cm });
+    case 'CLEAR_HEIGHT': return t('buildings.view3d.warning.CLEAR_HEIGHT', { level, value: n.value, limit: n.limit });
     case 'UNMAPPED_LEVEL': return t('buildings.view3d.warning.UNMAPPED_LEVEL');
-    case 'OVERLAP': return t('buildings.view3d.warning.OVERLAP', { level, other: unitName(w.otherHomeId), area: fmt(w.value) });
+    case 'OVERLAP': return t('buildings.view3d.warning.OVERLAP', { level, other: unitName(w.otherHomeId), area: n.area });
     default: return String((w as { code: string }).code);
   }
 }
 
 function UnitCard({ unit, levelName, unitName, onClose }: { unit: MassingUnitRow; levelName: (id: string | undefined) => string; unitName: (id: string | undefined) => string; onClose: () => void }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const navigate = useNavigate();
+  const lng = i18n.resolvedLanguage ?? 'tr';
   const name = unit.name || t('buildings.view3d.card.unnamed');
   return (
     <section data-testid="unit-card" aria-label={name} className="space-y-2 rounded-xl border border-ink-200 bg-white p-3 text-sm shadow-sm">
@@ -281,7 +284,7 @@ function UnitCard({ unit, levelName, unitName, onClose }: { unit: MassingUnitRow
         <div>
           <p className="font-medium text-warning-600">{t('buildings.view3d.card.warnings')}</p>
           <ul className="list-disc pl-5 text-ink-700">
-            {unit.warnings.map((w, i) => <li key={`${w.code}-${i}`}>{warningText(t, w, levelName, unitName)}</li>)}
+            {unit.warnings.map((w, i) => <li key={`${w.code}-${i}`}>{warningText(t, lng, w, levelName, unitName)}</li>)}
           </ul>
         </div>
       )}
@@ -438,13 +441,21 @@ export interface BuildingView3DProps {
   /** The building's levels with their names (the massing body carries ids only). */
   levels: readonly BuildingLevel[];
   northAngle: number | null;
+  /** The massing request answered 401: the embed forwards it to the host (nav /login), as it does for the building read. Called while the answer stands. */
+  onUnauthorized?: () => void;
 }
 
-export function BuildingView3D({ buildingId, levels, northAngle }: BuildingView3DProps) {
+export function BuildingView3D({ buildingId, levels, northAngle, onUnauthorized }: BuildingView3DProps) {
   const { t } = useTranslation();
   const massing = useBuildingMassing(buildingId);
-  if (massing.isPending) return <p className="text-ink-500">{t('common.loading')}</p>;
+  const status = isApiError(massing.error) ? massing.error.statusCode : undefined;
+  const unauthorized = status === 401;
+  useEffect(() => {
+    if (unauthorized) onUnauthorized?.();
+  }, [unauthorized, onUnauthorized]);
+  if (massing.isPending || (unauthorized && onUnauthorized)) return <p className="text-ink-500" role={unauthorized ? 'status' : undefined}>{t('common.loading')}</p>;
   if (!massing.data) {
+    if (status === 403 && onUnauthorized) return <Alert tone="danger">{t('buildings.errors.NOT_FOUND')}</Alert>; // like the embed's building read: not yours / gone, nothing to retry
     return (
       <Alert tone="danger">
         {t('buildings.view3d.loadFailed')}

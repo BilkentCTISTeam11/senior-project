@@ -11,23 +11,34 @@ type T = (key: string, options?: Record<string, unknown>) => string;
 
 const nf = (lng: string, digits: number) => new Intl.NumberFormat(lng, { maximumFractionDigits: digits });
 
+/** The numbers of a warning as text, rounded in ONE place (the units table and the 3D card both read it): cm / limit to 0.1 cm, metres and m² to 0.01. */
+export function warningNumbers(lng: string, w: Pick<UnitWarning, 'value' | 'limit'>): { cm: string; limitCm: string; value: string; limit: string; area: string } {
+  return {
+    cm: nf(lng, 1).format(Math.abs((w.value ?? 0) * 100)),
+    limitCm: nf(lng, 1).format((w.limit ?? 0.1) * 100),
+    value: nf(lng, 2).format(w.value ?? 0),
+    limit: nf(lng, 2).format(w.limit ?? 0),
+    area: nf(lng, 2).format(w.value ?? 0),
+  };
+}
+
 /** The text of one warning; an unknown level or unit reads as "a level" / "another unit" instead of an id. */
 export function warningText(t: T, lng: string, w: UnitWarning, levels: readonly BuildingLevel[], units: readonly Pick<BuildingUnit, 'homeId' | 'unitNo' | 'name'>[]): string {
   const level = levels.find((l) => l.id === w.levelId)?.name ?? t('buildings.warnings.unknownLevel');
   switch (w.code) {
     case 'ELEVATION_MISMATCH': {
-      const cm = (w.value ?? 0) * 100;
-      return t(cm >= 0 ? 'buildings.warnings.elevationHigh' : 'buildings.warnings.elevationLow', {
-        level, cm: nf(lng, 1).format(Math.abs(cm)), limit: nf(lng, 1).format((w.limit ?? 0.1) * 100),
-      });
+      const n = warningNumbers(lng, w);
+      return t((w.value ?? 0) >= 0 ? 'buildings.warnings.elevationHigh' : 'buildings.warnings.elevationLow', { level, cm: n.cm, limit: n.limitCm });
     }
-    case 'CLEAR_HEIGHT':
-      return t('buildings.warnings.clearHeight', { level, value: nf(lng, 2).format(w.value ?? 0), limit: nf(lng, 2).format(w.limit ?? 0) });
+    case 'CLEAR_HEIGHT': {
+      const n = warningNumbers(lng, w);
+      return t('buildings.warnings.clearHeight', { level, value: n.value, limit: n.limit });
+    }
     case 'UNMAPPED_LEVEL':
       return t(w.homeLevelId ? 'buildings.warnings.unmappedHomeLevel' : 'buildings.warnings.unmappedLevel');
     case 'OVERLAP': {
       const other = units.find((u) => u.homeId === w.otherHomeId);
-      return t('buildings.warnings.overlap', { level, other: other ? other.unitNo || other.name : t('buildings.warnings.otherUnit'), area: nf(lng, 2).format(w.value ?? 0) });
+      return t('buildings.warnings.overlap', { level, other: other ? other.unitNo || other.name : t('buildings.warnings.otherUnit'), area: warningNumbers(lng, w).area });
     }
   }
 }

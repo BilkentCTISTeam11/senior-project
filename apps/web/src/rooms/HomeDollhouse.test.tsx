@@ -34,7 +34,7 @@ vi.mock('@react-three/fiber', () => ({
 }));
 vi.mock('@keyif/scene-engine', async (importOriginal) => {
   const actual = await importOriginal<typeof engine>();
-  return { ...actual, homeDollhouseRooms: vi.fn(actual.homeDollhouseRooms), homeDollhouseStairs: vi.fn(actual.homeDollhouseStairs), wallOccluders: vi.fn(actual.wallOccluders), wallsFacingOut: vi.fn(actual.wallsFacingOut) };
+  return { ...actual, homeDollhouseRooms: vi.fn(actual.homeDollhouseRooms), homeDollhouseStairs: vi.fn(actual.homeDollhouseStairs), spaceVoids: vi.fn(actual.spaceVoids), wallOccluders: vi.fn(actual.wallOccluders), wallsFacingOut: vi.fn(actual.wallsFacingOut) };
 });
 // P3-3e-3 S3: the furniture boxes are real three objects mounted with `<primitive>` (a DOM element here); the harness keeps every set built.
 const boxSets = vi.hoisted(() => ({ built: [] as unknown[] }));
@@ -196,6 +196,20 @@ it('renders the floor hole sides of a cut floor and disposes them on unmount', a
   act(() => root!.unmount());
   expect(dispose.mock.calls.length).toBeGreaterThanOrEqual(before + sides.length);
   element.remove();
+});
+
+it('an engine throw in the gallery voids draws the floors and warns, instead of blanking the 3D tab', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const spy = vi.mocked(engine.spaceVoids);
+  const real = spy.getMockImplementation()!; // vi.fn keeps an overridden implementation across tests: put it back
+  spy.mockImplementation(() => { throw new Error('void engine failed'); });
+  try {
+    await render(withStair(), 'l2');
+    expect(roomFloors().length).toBeGreaterThan(0);
+    expect(warn).toHaveBeenCalled();
+  } finally {
+    spy.mockImplementation(real);
+  }
 });
 
 it('leaves the stair out when its lower level is above the shown one', async () => {

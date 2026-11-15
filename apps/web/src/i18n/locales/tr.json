@@ -7212,6 +7212,11 @@
     "accepted": "Tasarım hesabınıza kopyalandı"
   },
   "homes": {
+    "leave": {
+      "bothTitle": "Kaydedilmemiş değişiklikler",
+      "bothBody": "Bu sayfadan çıkarsan yerleşimde ve dış görünümde yaptığın değişiklikler kaybolur.",
+      "bothConfirm": "Çık, değişiklikleri at"
+    },
     "exterior": {
       "title": "Dış görünüm",
       "intro": "Evin dışarıdan nasıl göründüğünü ayarla. Bu yaklaşık bir gösterimdir; ölçü, rölöve veya ruhsat çizimi değildir.",
@@ -7284,6 +7289,7 @@
       "nested": "{{b}} odası {{a}} odasının içinde taranmış. Tek oda yapıp “{{b}}” bölgesini tutalım mı?",
       "title": "Tek oda yapılsın mı?",
       "confirm": "Tek oda yap",
+      "rechecked": "Ev bu arada değişti; özet yeniden hazırlandı. Lütfen yeniden kontrol et.",
       "changed": "Ev değişti, yeniden deneyin",
       "done": "Tek oda yapıldı: {{a}} (“{{b}}” bölge).",
       "doneNoZone": "Tek oda yapıldı: {{a}}.",

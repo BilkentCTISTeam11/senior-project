@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { HomeExteriorSchema, type HomeExterior } from '@keyif/scene-schema';
-import { parseDecimal, pruneDoors, sameExterior, setDoorAnswer, setFloorAboveGround, setRoofNumber, setRoofType } from './exteriorDraft';
+import { layerOwnEdits, parseDecimal, pruneDoors, rebaseExterior, sameExterior, setDoorAnswer, setFloorAboveGround, setRoofNumber, setRoofType } from './exteriorDraft';
 
 /** Every object the editing helpers produce is a valid `HomeExterior` (what the API accepts). */
 const valid = (ex: HomeExterior): HomeExterior => {
@@ -91,5 +91,66 @@ describe('parseDecimal', () => {
     expect(parseDecimal('1,2,3')).toBe('invalid');
     expect(parseDecimal('-4')).toBe('invalid');
     expect(parseDecimal('1e3')).toBe('invalid');
+  });
+});
+
+describe('rebaseExterior (a draft over a saved value that moved)', () => {
+  const A = 'a-door', B = 'b-door';
+  const roof = (type: 'GABLE' | 'HIP' | 'SHED' | 'FLAT', extra: Record<string, unknown> = {}) => ({ type, scope: 'TOP' as const, ...extra });
+
+  it('is the draft itself while the saved value is what it was started on', () => {
+    const base: HomeExterior = { v: 1, roof: roof('GABLE') };
+    const draft = setRoofNumber(base, 'pitchDeg', 35);
+    expect(rebaseExterior(base, draft, { v: 1, roof: roof('GABLE') })).toEqual({ kind: 'same', value: draft });
+  });
+
+  it('lays own edits over other fields that changed: pitch (roof) + a door answer saved elsewhere', () => {
+    const base: HomeExterior | null = null;
+    const draft = setRoofNumber(null, 'pitchDeg', 35);
+    const current: HomeExterior = { v: 1, doors: { [A]: 'BALCONY' } };
+    const r = rebaseExterior(base, draft, current);
+    expect(r.kind).toBe('rebased');
+    expect(r.value).toEqual({ v: 1, roof: roof('GABLE', { pitchDeg: 35 }), doors: { [A]: 'BALCONY' } });
+    expect(HomeExteriorSchema.safeParse(r.value).success).toBe(true);
+  });
+
+  it('door answers merge one by one: my answer for one door and theirs for another both stay', () => {
+    const base: HomeExterior = { v: 1, doors: { [A]: 'BALCONY' } };
+    const r = rebaseExterior(base, setDoorAnswer(base, B, 'EXTERIOR_DOOR'), { v: 1, doors: { [A]: 'UNSCANNED_ROOM' } });
+    expect(r).toEqual({ kind: 'rebased', value: { v: 1, doors: { [A]: 'UNSCANNED_ROOM', [B]: 'EXTERIOR_DOOR' } } });
+  });
+
+  it('is a conflict when both changed the same field to different values (the whole roof is one field), and not when to the same value', () => {
+    const base: HomeExterior = { v: 1, roof: roof('GABLE') };
+    const mine = setRoofType(base, 'HIP');
+    expect(rebaseExterior(base, mine, { v: 1, roof: roof('SHED') })).toEqual({ kind: 'conflict', value: mine });
+    expect(rebaseExterior(base, mine, { v: 1, roof: roof('GABLE', { pitchDeg: 20 }) }).kind).toBe('conflict');
+    expect(rebaseExterior(base, mine, { v: 1, roof: roof('HIP') })).toEqual({ kind: 'rebased', value: { v: 1, roof: roof('HIP') } }); // already there
+  });
+
+  it('a removal of mine against a change of theirs is a conflict; a removal of mine against an unrelated change goes through', () => {
+    const base: HomeExterior = { v: 1, roof: roof('GABLE'), ground: { floorAboveGround: 2 } };
+    const mine = setFloorAboveGround(base, undefined);
+    expect(rebaseExterior(base, mine, { v: 1, roof: roof('GABLE'), ground: { floorAboveGround: 3 } }).kind).toBe('conflict');
+    expect(rebaseExterior(base, mine, { v: 1, roof: roof('HIP'), ground: { floorAboveGround: 2 } })).toEqual({ kind: 'rebased', value: { v: 1, roof: roof('HIP') } });
+  });
+
+  it('keeps fields the card does not edit (plot, finishes) of the new saved value', () => {
+    const base: HomeExterior = { v: 1, plot: { style: 'SUBURB', seed: 5 } };
+    const r = rebaseExterior(base, setRoofType(base, 'FLAT'), { v: 1, plot: { style: 'SUBURB', seed: 9 } });
+    expect(r.value).toEqual({ v: 1, plot: { style: 'SUBURB', seed: 9 }, roof: roof('FLAT') });
+  });
+});
+
+describe('layerOwnEdits (the draft after the user was told about a clash)', () => {
+  it('the user wins the field both changed and keeps the other device\'s other fields', () => {
+    const base: HomeExterior = { v: 1, roof: { type: 'GABLE', scope: 'TOP' } };
+    const draft = setRoofType(base, 'HIP');
+    const current: HomeExterior = { v: 1, roof: { type: 'SHED', scope: 'TOP' }, doors: { a: 'BALCONY' } };
+    expect(layerOwnEdits(base, draft, current)).toEqual({ v: 1, roof: { type: 'HIP', scope: 'TOP' }, doors: { a: 'BALCONY' } });
+  });
+  it('without a clash it is the rebase', () => {
+    const base: HomeExterior | null = null;
+    expect(layerOwnEdits(base, setRoofNumber(null, 'pitchDeg', 35), { v: 1, doors: { a: 'BALCONY' } })).toEqual(rebaseExterior(base, setRoofNumber(null, 'pitchDeg', 35), { v: 1, doors: { a: 'BALCONY' } }).value);
   });
 });

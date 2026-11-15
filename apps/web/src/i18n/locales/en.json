@@ -7219,6 +7219,11 @@
     "accepted": "Design copied to your account"
   },
   "homes": {
+    "leave": {
+      "bothTitle": "Unsaved changes",
+      "bothBody": "If you leave this page, your placement and exterior changes are lost.",
+      "bothConfirm": "Leave and discard"
+    },
     "exterior": {
       "title": "Exterior",
       "intro": "Set how the home looks from the outside. This is an approximate view, not a measurement, survey or permit drawing.",
@@ -7291,6 +7296,7 @@
       "nested": "{{b}} was scanned inside {{a}}. Make one room and keep “{{b}}” as a zone?",
       "title": "Make one room?",
       "confirm": "Make one room",
+      "rechecked": "The home changed meanwhile; the summary was prepared again. Please check it again.",
       "changed": "The home changed, try again",
       "done": "Made one room: {{a}} (“{{b}}” zone).",
       "doneNoZone": "Made one room: {{a}}.",

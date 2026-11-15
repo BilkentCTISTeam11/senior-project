@@ -334,6 +334,14 @@ export function mapStairError(queryClient: QueryClient, homeId: string, error: u
 export const previewMerge = (homeId: string, spaceId: string, intoSpaceId: string) =>
   api<MergeResponse>(`/homes/${homeId}/spaces/${spaceId}/merge`, { method: 'POST', body: { intoSpaceId, dryRun: true } });
 
+/**
+ * True for the 404 of a server that has no merge route at all (Nest's own "Cannot POST /..."; the error filter gives it the same code as a real
+ * not-found and no details). The merge service's own 404s ("Home not found.", "Space not found." with `details.spaceId`) are real: the home
+ * changed, reload it; they never mean "old API".
+ */
+export const isMergeRouteMissing = (error: unknown): boolean =>
+  isApiError(error) && error.statusCode === 404 && error.details === undefined && /^Cannot (GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS) \//i.test(error.message);
+
 /** The real merge (not undoable), guarded by the home's `updatedAt`; `replay: true` is the retry of a merge that already happened. */
 export async function mergeSpace(queryClient: QueryClient, homeId: string, spaceId: string, intoSpaceId: string, baseUpdatedAt: string): Promise<MergeResponse> {
   const result = await api<MergeResponse>(`/homes/${homeId}/spaces/${spaceId}/merge`, { method: 'POST', body: { intoSpaceId, baseUpdatedAt } });

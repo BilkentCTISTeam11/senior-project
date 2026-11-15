@@ -21,15 +21,8 @@ import type { HomeDetail } from './homes.api';
 /** A home with more facade openings than this is drawn at LOW detail whatever the device (spec section 5). */
 export const SKIN_OPENINGS_LOW = 150;
 
-/**
- * The skin is behind the `?exterior=1` flag (spec section 8, S6): off, the overview's output is exactly what it was. `EXTERIOR_SKIN_DEFAULT`
- * is what an address without the flag means: flip it to roll the skin out (`?exterior=0` then still turns it off).
- */
-export const EXTERIOR_SKIN_DEFAULT = false;
-export const exteriorSkinWanted = (search: string): boolean => {
-  const flag = new URLSearchParams(search).get('exterior');
-  return flag === '1' ? true : flag === '0' ? false : EXTERIOR_SKIN_DEFAULT;
-};
+/** The `?exterior=1` flag lives in `exteriorFlag.ts` (the home page's card reads the same one); re-exported for the overview and its tests. */
+export { EXTERIOR_SKIN_DEFAULT, exteriorSkinWanted } from './exteriorFlag';
 
 /** LOW on touch devices, in the phone embed (`lowDetail`) and for a home with very many openings; HIGH on the desktop. */
 export const pickDetail = (o: { touch: boolean; lowDetail: boolean; openings: number }): EnvelopeDetail => (o.touch || o.lowDetail || o.openings > SKIN_OPENINGS_LOW ? 'LOW' : 'HIGH');

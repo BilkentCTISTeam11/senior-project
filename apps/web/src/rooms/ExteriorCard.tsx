@@ -1,7 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useBlocker } from 'react-router';
 import { HomeExteriorSchema, type ExteriorDoorAnswer, type ExteriorRoofType, type HomeExterior } from '@keyif/scene-schema';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
@@ -9,11 +8,12 @@ import { Field } from '../components/ui/Field';
 import { cn } from '../lib/cn';
 import { toErrorText } from '../lib/errorText';
 import {
-  FLOOR_RANGE, OVERHANG_RANGE, parseDecimal, PITCH_RANGE, pruneDoors, ROOF_TYPES, sameExterior, setDoorAnswer, setFloorAboveGround, setRoofNumber, setRoofType,
+  FLOOR_RANGE, layerOwnEdits, OVERHANG_RANGE, parseDecimal, PITCH_RANGE, pruneDoors, rebaseExterior, ROOF_TYPES, sameExterior, setDoorAnswer, setFloorAboveGround, setRoofNumber, setRoofType,
+  type ExteriorRebase,
 } from './exteriorDraft';
 import { analyseExterior } from './exteriorFacts';
 import { PlacementConfirm } from './HomePlacementPanel';
-import { exteriorErrorKind, exteriorSupported, handleHomeChanged, homeKey, updateHomeExterior, type ExteriorErrorKind, type HomeDetail } from './homes.api';
+import { exteriorErrorKind, exteriorSupported, handleHomeChanged, homeKey, refetchHome, updateHomeExterior, type ExteriorErrorKind, type HomeDetail } from './homes.api';
 
 /**
  * P3-9 web slice: the "Dış görünüm" card of the home page (docs/tasks/mobile/P3-9-exterior-envelope.md, owner answers 2026-11-15): the roof (type,
@@ -28,58 +28,65 @@ export interface ExteriorDraft {
   supported: boolean;
   /** The saved settings (`null` = nothing chosen). */
   saved: HomeExterior | null;
-  /** The unsaved edit; `undefined` = no edit in progress. */
+  /** The unsaved edit as it stands over the saved settings (laid over a newer saved value when other fields moved); `undefined` = no edit in progress. */
   draft: HomeExterior | null | undefined;
   /** What the overview shows: the draft, else the saved settings; `undefined` when unsupported (the overview then reads the home itself). */
   value: HomeExterior | null | undefined;
   dirty: boolean;
+  /**
+   * What a Save sends: the draft and the `baseUpdatedAt` that goes with it. The draft keeps the version it was started on: when the saved
+   * settings moved underneath it in a field it also changed, the ORIGINAL version is sent so the API answers 409 HOME_CHANGED (never an
+   * overwrite of the other device's change); when they moved in other fields the draft is already laid over them and the current version is sent.
+   */
+  base: () => string;
+  /** The draft clashes with settings saved elsewhere (a Save will answer 409). */
+  conflicting: boolean;
+  /**
+   * After a 409 HOME_CHANGED, with the home as reloaded: the draft becomes the user's own edits laid over that home (the user wins a field both
+   * changed, the other device's other fields are kept) and stands on its version, so the next Save goes through.
+   */
+  acknowledgeChange: (fresh: Pick<HomeDetail, 'exterior' | 'updatedAt'>) => void;
   edit: (next: HomeExterior | null) => void;
   discard: () => void;
   /** The API refused the field as unknown: hide the card and forget the draft. */
   markUnsupported: () => void;
 }
 
-/** The draft of one home, kept by the page so it survives a change of view (the card is shown under the overview only). */
-export function useExteriorDraft(home: HomeDetail | undefined): ExteriorDraft {
-  const [draft, setDraft] = useState<HomeExterior | null | undefined>(undefined);
+/**
+ * The draft of one home, kept by the page so it survives a change of view (the card is shown under the overview only). `wanted` is the page's
+ * reading of the `?exterior=1` flag (`exteriorSkinWanted`, the skin's own): off, the card is hidden like on an old API, nothing saved is touched.
+ */
+export function useExteriorDraft(home: HomeDetail | undefined, wanted = true): ExteriorDraft {
+  // The draft and what it was started on (W3): the saved settings and the home's `updatedAt` at that time.
+  const [started, setStarted] = useState<{ draft: HomeExterior | null; base: HomeExterior | null; updatedAt: string } | undefined>(undefined);
   const [legacy, setLegacy] = useState(false);
   const [seenId, setSeenId] = useState(home?.id);
   if (seenId !== home?.id) {
     setSeenId(home?.id);
-    setDraft(undefined);
+    setStarted(undefined);
     setLegacy(false);
   }
-  const supported = !!home && exteriorSupported(home) && !legacy;
+  const supported = wanted && !!home && exteriorSupported(home) && !legacy;
   const saved = home?.exterior ?? null;
-  const dirty = supported && draft !== undefined && !sameExterior(draft, saved);
+  const updatedAt = home?.updatedAt ?? '';
+  const rebase: ExteriorRebase | undefined = started ? rebaseExterior(started.base, started.draft, saved) : undefined;
+  const draft = rebase?.value;
+  const dirty = supported && rebase !== undefined && !sameExterior(rebase.value, saved);
   return {
     supported,
     saved,
-    draft,
-    value: !supported ? undefined : draft !== undefined ? draft : saved,
+    draft: supported ? draft : undefined,
+    value: !supported ? undefined : rebase ? rebase.value : saved,
     dirty,
-    edit: setDraft,
-    discard: () => setDraft(undefined),
-    markUnsupported: () => { setLegacy(true); setDraft(undefined); },
+    base: () => (started && rebase?.kind === 'conflict' ? started.updatedAt : updatedAt),
+    conflicting: supported && rebase?.kind === 'conflict',
+    acknowledgeChange: (fresh) => setStarted((cur) => (cur ? { draft: layerOwnEdits(cur.base, cur.draft, fresh.exterior ?? null), base: fresh.exterior ?? null, updatedAt: fresh.updatedAt } : cur)),
+    // An edit stands on what is on screen: while the draft is laid over a newer saved value (or nothing moved) it now starts from that value;
+    // in a conflict the draft keeps its first base, so the clash is not forgotten.
+    edit: (next) => setStarted((cur) => (cur && rebaseExterior(cur.base, cur.draft, saved).kind === 'conflict' ? { ...cur, draft: next } : { draft: next, base: saved, updatedAt })),
+    discard: () => setStarted(undefined),
+    markUnsupported: () => { setLegacy(true); setStarted(undefined); },
   };
-}
-
-/** Leaving the page (a path change; a stage change is only a search-param change) with an unsaved draft asks in the page; a reload asks the browser. */
-export function ExteriorLeaveGuard({ dirty }: { dirty: boolean }) {
-  const { t } = useTranslation();
-  const blocker = useBlocker(({ currentLocation, nextLocation }) => dirty && currentLocation.pathname !== nextLocation.pathname);
-  useEffect(() => {
-    if (!dirty) return;
-    const guard = (event: BeforeUnloadEvent) => { event.preventDefault(); };
-    window.addEventListener('beforeunload', guard);
-    return () => window.removeEventListener('beforeunload', guard);
-  }, [dirty]);
-  if (blocker.state !== 'blocked') return null;
-  return (
-    <PlacementConfirm title={t('homes.exterior.discardTitle')} confirm={t('homes.exterior.discardConfirm')} cancel={t('homes.exterior.keepEditing')} tone="danger" onCancel={() => blocker.reset()} onConfirm={() => blocker.proceed()}>
-      <p>{t('homes.exterior.discardBody')}</p>
-    </PlacementConfirm>
-  );
 }
 
 type NumberKey = 'pitch' | 'overhang' | 'floor';
@@ -146,11 +153,11 @@ export function ExteriorCard({ home, ext }: { home: HomeDetail; ext: ExteriorDra
   };
 
   /** One PATCH; a success puts the answered home in the cache, forgets the draft and says so; a failure keeps the draft. */
-  const send = async (body: HomeExterior | null, done: string) => {
+  const send = async (body: HomeExterior | null, done: string, baseUpdatedAt: string) => {
     setBusy(true);
     setMessage(null);
     try {
-      const detail = await updateHomeExterior(home.id, body, home.updatedAt);
+      const detail = await updateHomeExterior(home.id, body, baseUpdatedAt);
       queryClient.setQueryData(homeKey(home.id), detail);
       setTyped({});
       ext.discard();
@@ -160,6 +167,9 @@ export function ExteriorCard({ home, ext }: { home: HomeDetail; ext: ExteriorDra
       if (kind.kind === 'oldApi') ext.markUnsupported();
       else if (kind.kind === 'changed') {
         handleHomeChanged(queryClient, home.id, error);
+        // The reload is awaited: this 409 may be how the tab first learns of the change, so the draft must stand on what the server now holds
+        // (a failed reload keeps the draft as it is; the next Save then answers 409 again, never an overwrite).
+        try { ext.acknowledgeChange(await refetchHome(queryClient, home.id)); } catch { /* the draft stays on its old base */ }
         setMessage({ tone: 'danger', text: t('homes.exterior.changed') });
       } else if (kind.kind === 'invalid') setMessage({ tone: 'danger', text: invalidText(kind.path, kind.reason) });
       else setMessage({ tone: 'danger', text: toErrorText(t, error) });
@@ -184,7 +194,7 @@ export function ExteriorCard({ home, ext }: { home: HomeDetail; ext: ExteriorDra
       setMessage({ tone: 'danger', text: invalidText(issue.path.map(String).join('.'), issue.message) });
       return;
     }
-    void send(parsed ? parsed.data : null, 'homes.exterior.saved');
+    void send(parsed ? parsed.data : null, 'homes.exterior.saved', ext.base());
   };
 
   const pitchDefault = roofType === 'SHED' ? 12 : 30;
@@ -271,7 +281,7 @@ export function ExteriorCard({ home, ext }: { home: HomeDetail; ext: ExteriorDra
       </div>
 
       {confirmReset && (
-        <PlacementConfirm title={t('homes.exterior.resetTitle')} confirm={t('homes.exterior.resetConfirm')} cancel={t('common.cancel')} tone="danger" onCancel={() => setConfirmReset(false)} onConfirm={() => void send(null, 'homes.exterior.resetDone')}>
+        <PlacementConfirm title={t('homes.exterior.resetTitle')} confirm={t('homes.exterior.resetConfirm')} cancel={t('common.cancel')} tone="danger" onCancel={() => setConfirmReset(false)} onConfirm={() => void send(null, 'homes.exterior.resetDone', home.updatedAt)}>
           <p>{t('homes.exterior.resetBody')}</p>
         </PlacementConfirm>
       )}

@@ -48,7 +48,15 @@ const summary = {
   dropped: { openings: 1, structures: 2, structureOpenings: 0 }, matchedOpenings: 0, duplicates: 1, bZones: { kept: 0, dropped: 0 }, mergedHasCapturedStair: true,
   connections: { removed: 1, repointed: 2, stale: 0 },
 };
-const refusal = (statusCode: number, code: string, details?: unknown) => new ApiError({ statusCode, code, message: code, details });
+const refusal = (statusCode: number, code: string, details?: unknown, message = code) => new ApiError({ statusCode, code, message, details });
+/** What an API without the merge route answers: Nest's own 404 for an unknown route (the filter gives it code NOT_FOUND and no details). */
+const noRoute = () => refusal(404, 'NOT_FOUND', undefined, 'Cannot POST /homes/h1/spaces/s-b/merge');
+/** What the merge service answers for a home that is gone (the same code and no details, another message). */
+const homeGone = () => refusal(404, 'NOT_FOUND', undefined, 'Home not found.');
+const T2 = '2026-11-15T11:00:00.000Z';
+const T3 = '2026-11-15T12:00:00.000Z';
+const at = (h: HomeDetail, updatedAt: string) => ({ ...h, updatedAt }) as HomeDetail;
+const summary2 = { ...summary, zone: { id: 'zm_s-b', name: 'Merdiven', area: 5.5 }, moved: { objects: 7, structures: 0, structureOpenings: 0, openings: 0 } };
 
 let qc: QueryClient;
 let invalidate: ReturnType<typeof vi.spyOn>;
@@ -260,7 +268,7 @@ describe('confirm', () => {
     await act(async () => { resolve({ home: {}, merge: summary }); });
     done();
   });
-  it.each([['HOME_CHANGED', 409], ['ROOM_CHANGED', 409]])('%s reloads the home and says to try again', async (code, status) => {
+  it.each([['ROOM_CHANGED', 409]])('%s reloads the home and says to try again', async (code, status) => {
     apiMock.fn = vi.fn().mockResolvedValueOnce({ merge: summary }).mockRejectedValueOnce(refusal(status, code));
     const { el, done } = mount(nested());
     await confirm(el);
@@ -268,6 +276,55 @@ describe('confirm', () => {
     expect(dialog()).toBeNull();
     expect(el.textContent).toContain('homes.merge.changed');
     expect(el.querySelector('[data-testid="home-overlap-row"]')).not.toBeNull();
+    done();
+  });
+  it('P1: the confirm sends the version the dry run was made against, not the live updatedAt of a home that changed since', async () => {
+    apiMock.fn = vi.fn().mockResolvedValueOnce({ merge: summary }).mockResolvedValueOnce({ home: {}, merge: summary });
+    const { el, render, done } = mount(nested());
+    await click(btn(el, 'homes.merge.action')); // the dry run: the home was at UPDATED
+    render(at(nested(), T2)); // the page refetched: the home moved on while the dialog was open
+    await click(btn(dialog()!, 'homes.merge.confirm'));
+    expect(calls()[1]![1]).toEqual({ method: 'POST', body: { intoSpaceId: 's-a', baseUpdatedAt: UPDATED } });
+    done();
+  });
+  it('P1: a 409 HOME_CHANGED at confirm re-runs the dry run on the reloaded home and shows the NEW summary before the user can confirm again', async () => {
+    const seen: string[] = [];
+    let realTries = 0;
+    apiMock.fn = vi.fn(async (path: string, init?: { method?: string; body?: { dryRun?: boolean; baseUpdatedAt?: string } }) => {
+      seen.push(`${init?.method ?? 'GET'} ${path}${init?.body?.dryRun ? ' dry' : ''}${init?.body?.baseUpdatedAt ? ` @${init.body.baseUpdatedAt}` : ''}`);
+      if (path === '/homes/h1') return at(nested(), T3); // the reload
+      if (init?.body?.dryRun) return { merge: seen.filter((x) => x.endsWith('dry')).length === 1 ? summary : summary2 };
+      realTries += 1;
+      if (realTries === 1) throw refusal(409, 'HOME_CHANGED');
+      return { home: {}, merge: summary2 };
+    });
+    const { el, done } = mount(nested());
+    await click(btn(el, 'homes.merge.action'));
+    expect(dialog()!.textContent).toContain('"area":"4,25"');
+    await click(btn(dialog()!, 'homes.merge.confirm')); // 409
+    expect(seen).toEqual([`POST /homes/h1/spaces/s-b/merge dry`, `POST /homes/h1/spaces/s-b/merge @${UPDATED}`, 'GET /homes/h1', 'POST /homes/h1/spaces/s-b/merge dry']);
+    expect(dialog()).not.toBeNull(); // still the dialog: nothing was merged
+    expect(dialog()!.textContent).toContain('"area":"5,50"'); // the new summary
+    expect(dialog()!.textContent).not.toContain('"area":"4,25"');
+    expect(dialog()!.querySelector('[data-testid="merge-rechecked"]')!.textContent).toContain('homes.merge.rechecked');
+    expect(el.textContent).not.toContain('homes.merge.changed');
+    await click(btn(dialog()!, 'homes.merge.confirm')); // the user has seen it and confirms: against the version of the NEW dry run
+    expect(seen.at(-1)).toBe(`POST /homes/h1/spaces/s-b/merge @${T3}`);
+    expect(dialog()).toBeNull();
+    expect(el.querySelector('[data-testid="home-merge-notice"]')).not.toBeNull();
+    done();
+  });
+  it('P1: when the reloaded home no longer has the pair the dialog closes with "the home changed"', async () => {
+    apiMock.fn = vi.fn(async (path: string, init?: { body?: { dryRun?: boolean } }) => {
+      if (path === '/homes/h1') return at(make([space('s-a', 'Koridor', rect(6, 4)), space('s-b', 'Merdiven', rect(3, 4), 5)]), T3);
+      if (init?.body?.dryRun) return { merge: summary };
+      throw refusal(409, 'HOME_CHANGED');
+    });
+    const { el, done } = mount(nested());
+    await click(btn(el, 'homes.merge.action'));
+    await click(btn(dialog()!, 'homes.merge.confirm'));
+    expect(dialog()).toBeNull();
+    expect(el.textContent).toContain('homes.merge.changed');
     done();
   });
   it('a refusal at confirm time (a design appeared meanwhile) replaces the dialog body, without a confirm button', async () => {
@@ -282,13 +339,33 @@ describe('confirm', () => {
 
 describe('a server without the route', () => {
   it('hides the action after a 404 without details (no capability reader on the web)', async () => {
-    apiMock.fn = vi.fn().mockRejectedValue(refusal(404, 'NOT_FOUND'));
+    apiMock.fn = vi.fn().mockRejectedValue(noRoute());
     const { el, done } = mount(nested());
     await click(btn(el, 'homes.merge.action'));
     expect(dialog()).toBeNull();
     expect(btn(el, 'homes.merge.action')).toBeUndefined();
     expect(el.textContent).not.toContain('homes.merge.nested');
     expect(btn(el, 'homes.overlap.deleteOne')).toBeDefined();
+    done();
+  });
+  it('a bare 404 that is a real "not found" of the service (home gone) reloads and says so; the action stays for the rest of the page\'s life', async () => {
+    apiMock.fn = vi.fn().mockRejectedValueOnce(homeGone()).mockResolvedValue({ merge: summary });
+    const { el, done } = mount(nested());
+    await click(btn(el, 'homes.merge.action'));
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['homes', 'h1'] });
+    expect(el.textContent).toContain('homes.merge.changed');
+    expect(btn(el, 'homes.merge.action')).toBeDefined(); // not taken for an old API
+    await click(btn(el, 'homes.merge.action'));
+    expect(dialog()).not.toBeNull(); // and it works again
+    done();
+  });
+  it('a bare 404 at confirm time is not "no route" either', async () => {
+    apiMock.fn = vi.fn().mockResolvedValueOnce({ merge: summary }).mockRejectedValueOnce(homeGone());
+    const { el, done } = mount(nested());
+    await click(btn(el, 'homes.merge.action'));
+    await click(btn(dialog()!, 'homes.merge.confirm'));
+    expect(btn(el, 'homes.merge.action')).toBeDefined();
+    expect(el.textContent).toContain('homes.merge.changed');
     done();
   });
   it('a 404 that names a space is "the home changed": reload and try again', async () => {

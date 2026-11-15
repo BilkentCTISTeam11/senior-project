@@ -355,3 +355,101 @@ describe('the draft follows the saved home only while there is no edit', () => {
     expect(element.querySelector('[data-testid="dirty"]')!.textContent).toBe('true');
   });
 });
+
+describe('W3: a dirty draft never overwrites what was saved elsewhere meanwhile', () => {
+  const T0 = '2026-11-15T00:00:00Z';
+  const T1 = '2026-11-16T00:00:00Z';
+  const startPitch = async () => {
+    await render(evim());
+    await type(input('Çatı eğimi')!, '35'); // a draft built on the saved nothing
+    expect(element.querySelector('[data-testid="dirty"]')!.textContent).toBe('true');
+  };
+
+  it('a refetch that brings a door answer (another field) is merged: Save stores the pitch AND the door, with the new version', async () => {
+    await startPitch();
+    await rerender(evim({ updatedAt: T1, exterior: { v: 1, doors: { [DOORS[0]!]: 'BALCONY' } } }));
+    expect(radio('Çatı tipi', 'Beşik')!.getAttribute('aria-checked')).toBe('true');
+    expect(element.querySelector('[data-testid="dirty"]')!.textContent).toBe('true');
+    expect(validPreview().doors).toEqual({ [DOORS[0]!]: 'BALCONY' }); // the other device's answer shows up in the preview
+    apiMock.mockResolvedValue(evim({ updatedAt: '2026-11-17T00:00:00Z' }));
+    await click(button('Kaydet')!);
+    const [path, init] = apiMock.mock.calls[0]! as [string, { body: { exterior: HomeExterior; baseUpdatedAt: string } }];
+    expect(path).toBe('/homes/h-evim');
+    expect(init.body.exterior.roof?.pitchDeg).toBe(35);
+    expect(init.body.exterior.doors).toEqual({ [DOORS[0]!]: 'BALCONY' });
+    expect(init.body.baseUpdatedAt).toBe(T1);
+    expect(HomeExteriorSchema.safeParse(init.body.exterior).success).toBe(true);
+  });
+
+  it('a refetch that changes the SAME field is not merged: Save sends the ORIGINAL base, the API answers 409, the home reloads and the message is shown; the next Save is against the new version', async () => {
+    await render(evim());
+    await click(radio('Çatı tipi', 'Kırma'));
+    await rerender(evim({ updatedAt: T1, exterior: { v: 1, roof: { type: 'SHED', scope: 'TOP' } } })); // somebody else chose another roof
+    expect(radio('Çatı tipi', 'Kırma')!.getAttribute('aria-checked')).toBe('true'); // the user's own edit stays on screen
+    const invalidate = vi.spyOn(client, 'invalidateQueries');
+    const reloaded = evim({ updatedAt: T1, exterior: { v: 1, roof: { type: 'SHED', scope: 'TOP' } } });
+    apiMock.mockImplementation(async (path: string, init?: { method?: string }) => {
+      if (init?.method === 'PATCH') {
+        if (apiMock.mock.calls.filter((c) => c[1]?.method === 'PATCH').length === 1) throw new ApiError({ statusCode: 409, code: 'HOME_CHANGED', message: 'changed' });
+        return evim({ updatedAt: '2026-11-17T00:00:00Z' });
+      }
+      return reloaded; // GET /homes/:id
+    });
+    await click(button('Kaydet')!);
+    const patches = () => apiMock.mock.calls.filter((c) => c[1]?.method === 'PATCH');
+    expect(patches()[0]![1].body.baseUpdatedAt).toBe(T0); // not the fresh T1: the API can refuse it
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: homeKey('h-evim') });
+    expect(element.querySelector('[role="alert"]')!.textContent).toContain('Ev başka bir yerde değişti');
+    await rerender(reloaded);
+    await click(button('Kaydet')!); // the user was told and saves again: now against the reloaded version
+    expect(patches()).toHaveLength(2);
+    expect(patches()[1]![1].body.baseUpdatedAt).toBe(T1);
+    expect(patches()[1]![1].body.exterior.roof.type).toBe('HIP');
+  });
+
+  it('the 409 is how this tab FIRST learns of the change (no refetch before Save): the reload is awaited, the user\'s clashing edit wins and the other device\'s non-clashing door answer is kept; one more Save is enough', async () => {
+    await render(evim());
+    await click(radio('Çatı tipi', 'Kırma')); // the draft is built on T0, nothing saved
+    const reloaded = evim({ updatedAt: T1, exterior: { v: 1, roof: { type: 'SHED', scope: 'TOP' }, doors: { [DOORS[0]!]: 'BALCONY' } } });
+    let patches = 0;
+    apiMock.mockImplementation(async (_path: string, init?: { method?: string }) => {
+      if (init?.method === 'PATCH') {
+        patches += 1;
+        if (patches === 1) throw new ApiError({ statusCode: 409, code: 'HOME_CHANGED', message: 'changed' });
+        return evim({ updatedAt: '2026-11-17T00:00:00Z' });
+      }
+      return reloaded;
+    });
+    await click(button('Kaydet')!); // 409; NO rerender happened before it
+    expect(element.querySelector('[role="alert"]')!.textContent).toContain('Ev başka bir yerde değişti');
+    await rerender(reloaded); // the page's query now holds the reloaded home
+    await click(button('Kaydet')!);
+    expect(patches).toBe(2); // one more request: not a second 409
+    const last = apiMock.mock.calls.filter((c) => c[1]?.method === 'PATCH')[1]![1].body as { exterior: HomeExterior; baseUpdatedAt: string };
+    expect(last.baseUpdatedAt).toBe(T1);
+    expect(last.exterior.roof?.type).toBe('HIP'); // the user's own edit
+    expect(last.exterior.doors).toEqual({ [DOORS[0]!]: 'BALCONY' }); // the other device's answer survived
+  });
+
+  it('a refetch that only moves updatedAt (a rename elsewhere) sends the draft with the new version: no needless conflict', async () => {
+    await startPitch();
+    await rerender(evim({ updatedAt: T1, exterior: null }));
+    apiMock.mockResolvedValue(evim({ updatedAt: '2026-11-17T00:00:00Z' }));
+    await click(button('Kaydet')!);
+    expect(apiMock.mock.calls[0]![1].body.baseUpdatedAt).toBe(T1);
+    expect(apiMock.mock.calls[0]![1].body.exterior.roof.pitchDeg).toBe(35);
+  });
+
+  it('the other device clearing the settings while an edit of another field is open: the edit lands on the cleared home', async () => {
+    const saved: HomeExterior = { v: 1, roof: { type: 'GABLE', scope: 'TOP' }, doors: { [DOORS[0]!]: 'BALCONY' } };
+    await render(evim({ exterior: saved }));
+    await type(input('Zeminden yükseklik (m)')!, '2');
+    await rerender(evim({ updatedAt: T1, exterior: { v: 1, roof: { type: 'GABLE', scope: 'TOP' }, doors: { [DOORS[0]!]: 'BALCONY', [DOORS[1]!]: 'EXTERIOR_DOOR' } } }));
+    apiMock.mockResolvedValue(evim({ updatedAt: '2026-11-17T00:00:00Z' }));
+    await click(button('Kaydet')!);
+    const body = apiMock.mock.calls[0]![1].body as { exterior: HomeExterior; baseUpdatedAt: string };
+    expect(body.exterior.ground).toEqual({ floorAboveGround: 2 });
+    expect(body.exterior.doors).toEqual({ [DOORS[0]!]: 'BALCONY', [DOORS[1]!]: 'EXTERIOR_DOOR' });
+    expect(body.baseUpdatedAt).toBe(T1);
+  });
+});

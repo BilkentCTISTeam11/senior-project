@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // P3-8a Rev 3 R3-7: the building layout mode (drag with snap, turn, place, unplace, overlap marks, undo / redo, one batch save).
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type * as Engine from '@keyif/scene-engine';
 import { closeFootprint, placementSnapRadius, placementToHome, rotatePlanPoint, snapUnit, unitPivot, unitTurn, type MultiPoly2 } from '@keyif/scene-engine';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -20,6 +21,11 @@ const state = vi.hoisted(() => ({
   calls: [] as { path: string; method: string; body?: unknown }[],
   handler: (_path: string, _method: string, _body: unknown): unknown => undefined,
 }));
+const engine = vi.hoisted(() => ({ overlapCalls: 0 }));
+vi.mock('@keyif/scene-engine', async (importOriginal) => {
+  const actual = await importOriginal<typeof Engine>();
+  return { ...actual, unitOverlapMarks: (...args: Parameters<typeof actual.unitOverlapMarks>) => { engine.overlapCalls += 1; return actual.unitOverlapMarks(...args); } };
+});
 vi.mock('../api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof Client>();
   return {
@@ -166,8 +172,8 @@ async function select(id: string, at: P) {
   await act(async () => { unitEl(id).dispatchEvent(ptr('pointerdown', a)); });
   await act(async () => { svg().dispatchEvent(ptr('pointerup', a, 0)); });
 }
-const press = async (key: string, o: { shift?: boolean; ctrl?: boolean; meta?: boolean } = {}, target?: Element) => {
-  await act(async () => { (target ?? unitEl('hB')).dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, shiftKey: o.shift, ctrlKey: o.ctrl, metaKey: o.meta })); });
+const press = async (key: string, o: { shift?: boolean; ctrl?: boolean; meta?: boolean; alt?: boolean } = {}, target?: Element) => {
+  await act(async () => { (target ?? unitEl('hB')).dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, shiftKey: o.shift, ctrlKey: o.ctrl, metaKey: o.meta, altKey: o.alt })); });
 };
 const pose = () => { const p = q('layout-pose')!; return { x: Number(p.dataset.x), z: Number(p.dataset.z), rot: Number(p.dataset.rot) }; };
 const saveBody = () => patches().at(-1)?.body as { units: { homeId: string; baseUpdatedAt: string; placement: { bx: number; bz: number; bRotationY: number } | null }[] };
@@ -310,6 +316,39 @@ it('keyboard: arrows nudge 1 cm (10 cm with Shift), [ and ] turn 1 degree, { and
   const e = new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true, cancelable: true });
   await act(async () => { unitEl('hB').dispatchEvent(e); });
   expect(e.defaultPrevented).toBe(true); // the page does not scroll
+});
+
+it('W1: [ and ] turn the unit when typed with AltGr (Ctrl+Alt) or Option (Alt), as on a Turkish keyboard; Cmd+[ stays the browser\'s', async () => {
+  await select('hB', [19, 4]);
+  await press(']', { alt: true });
+  expect(pose().rot).toBeCloseTo(1, 4); // Option on a Mac
+  nowMs += 5000;
+  await press(']', { ctrl: true, alt: true });
+  expect(pose().rot).toBeCloseTo(2, 4); // AltGr on Windows
+  nowMs += 5000;
+  await press('[', { ctrl: true, alt: true });
+  await press('[', { alt: true });
+  expect(pose().rot).toBeCloseTo(0, 4);
+  await press('}', { ctrl: true, alt: true });
+  expect(pose().rot).toBeCloseTo(90, 4); // { and } are AltGr keys on the same layout
+  await press('{', { alt: true });
+  expect(pose().rot).toBeCloseTo(0, 4);
+  const cmd = new KeyboardEvent('keydown', { key: '[', bubbles: true, cancelable: true, metaKey: true });
+  await act(async () => { unitEl('hB').dispatchEvent(cmd); });
+  expect(pose().rot).toBeCloseTo(0, 4);
+  expect(cmd.defaultPrevented).toBe(false); // Cmd+[ is "back" and is left alone
+  await press('ArrowRight', { alt: true }); // other keys with Alt stay unhandled
+  expect(pose().x).toBeCloseTo(14, 6);
+});
+
+it('W1: Ctrl/Cmd+Z and Ctrl+Y still undo and redo next to the bracket keys', async () => {
+  await select('hB', [19, 4]);
+  await press(']', { ctrl: true, alt: true });
+  expect(pose().rot).toBeCloseTo(1, 4);
+  await press('z', { ctrl: true });
+  expect(pose().rot).toBeCloseTo(0, 4);
+  await press('y', { ctrl: true });
+  expect(pose().rot).toBeCloseTo(1, 4);
 });
 
 it('nudges within half a second are one undo step; a later one is another', async () => {
@@ -495,6 +534,80 @@ it('the layout is inert while a save is in flight: an edit made meanwhile is ref
 it('a pointer press focuses the unit, so the keys reach it right after a click', async () => {
   await select('hB', [19, 4]);
   expect(document.activeElement).toBe(unitEl('hB'));
+});
+
+it('W2: selecting a unit does not move or re-insert any focusable unit node, and the selected one is still painted last', async () => {
+  const order0 = qa('[data-testid^="layout-unit-"]').map((e) => e.dataset.testid);
+  expect(order0).toEqual(['layout-unit-hA', 'layout-unit-hB']);
+  expect(q('layout-selected-overlay')).toBeNull();
+  const removed: Node[] = [];
+  const observer = new MutationObserver((records) => { for (const r of records) r.removedNodes.forEach((n) => removed.push(n)); });
+  observer.observe(svg(), { childList: true, subtree: true });
+  await select('hA', [5, 4]); // the first drawn unit: the old sort moved it to the end
+  await select('hB', [19, 4]);
+  await select('hA', [5, 4]);
+  observer.disconnect();
+  expect(qa('[data-testid^="layout-unit-"]').map((e) => e.dataset.testid)).toEqual(order0);
+  expect(removed).not.toContain(unitEl('hA')); // a re-inserted node is blurred by a real browser
+  expect(removed).not.toContain(unitEl('hB'));
+  expect(document.activeElement).toBe(unitEl('hA'));
+  // painted last: a non-focusable copy of the selected outline after every focusable unit, inert for the pointer and the reader
+  const overlay = q('layout-selected-overlay')!;
+  expect(overlay).not.toBeNull();
+  expect(overlay.getAttribute('aria-hidden')).toBe('true');
+  expect(overlay.getAttribute('tabindex')).toBeNull();
+  expect(overlay.querySelector('[tabindex]')).toBeNull();
+  expect(overlay.getAttribute('class')).toMatch(/pointer-events-none/);
+  for (const id of ['hA', 'hB']) expect(unitEl(id).compareDocumentPosition(overlay) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(overlay.querySelector('path')!.getAttribute('d')).toBe(unitEl('hA').querySelector('path')!.getAttribute('d'));
+  await click(q('layout-unplace'));
+  expect(q('layout-selected-overlay')).toBeNull(); // nothing selected: no overlay
+});
+
+it('W2: a Tab-style focus selects the unit without re-ordering it either', async () => {
+  const el = unitEl('hA');
+  const order0 = qa('[data-testid^="layout-unit-"]').map((e) => e.dataset.testid);
+  await act(async () => { el.focus(); });
+  expect(q('layout-selected-overlay')).not.toBeNull();
+  expect(qa('[data-testid^="layout-unit-"]').map((e) => e.dataset.testid)).toEqual(order0);
+  expect(document.activeElement).toBe(el);
+  await press('ArrowRight', {}, el);
+  expect(pose().x).toBeCloseTo(0.01, 6);
+  expect(document.activeElement).toBe(el); // the arrows keep reaching the same node
+});
+
+it('maps the pointer with getScreenCTM().inverse() when the SVG has one, else with the box maths', async () => {
+  // a mapping that differs from the fallback one: 20 px per metre, origin at (100, 50)
+  const inv = { a: 1 / 20, b: 0, c: 0, d: 1 / 20, e: -100 / 20, f: -50 / 20 };
+  Object.defineProperty(svg(), 'getScreenCTM', { configurable: true, value: () => ({ inverse: () => inv }) });
+  await click(q('layout-snap')); // off: the unit goes where the pointer is
+  await act(async () => { unitEl('hB').dispatchEvent(ptr('pointerdown', [500, 150])); });
+  await act(async () => { svg().dispatchEvent(ptr('pointermove', [700, 150])); });
+  await act(async () => { svg().dispatchEvent(ptr('pointermove', [700, 250])); });
+  await act(async () => { svg().dispatchEvent(ptr('pointerup', [700, 250], 0)); });
+  await flush();
+  expect(pose().x).toBeCloseTo(14 + 10, 4); // 200 px / 20 px per metre
+  expect(pose().z).toBeCloseTo(5, 4); // 100 px / 20
+});
+
+it('overlap marks are computed at most once per animation frame during a drag and once more when the gesture ends', async () => {
+  const frames: (() => void)[] = [];
+  const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => { frames.push(() => cb(0)); return frames.length; });
+  vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => undefined);
+  await click(q('layout-snap'));
+  const a = px([19, 4]);
+  const before = engine.overlapCalls;
+  await act(async () => { unitEl('hB').dispatchEvent(ptr('pointerdown', a)); });
+  for (let i = 1; i <= 6; i++) await act(async () => { svg().dispatchEvent(ptr('pointermove', [a[0] - 10 * i * 3, a[1]])); });
+  expect(engine.overlapCalls - before).toBeLessThanOrEqual(0); // six moves, no frame yet: nothing recomputed
+  expect(raf.mock.calls.length).toBeGreaterThan(0);
+  expect(raf.mock.calls.length).toBeLessThanOrEqual(1); // one pending frame serves all six moves
+  await act(async () => { frames.splice(0).forEach((f) => f()); });
+  expect(engine.overlapCalls - before).toBe(1); // the frame reads the latest pose once
+  await act(async () => { svg().dispatchEvent(ptr('pointerup', [a[0] - 180, a[1]], 0)); });
+  await flush();
+  expect(engine.overlapCalls - before).toBe(2); // gesture end: the final pose
+  expect(qa('[data-testid^="layout-overlap-hA-hB"]').length).toBeGreaterThan(0);
 });
 
 it('a 409 UNIT_CHANGED reloads, names the changed unit, drops its draft and keeps the drafts of the others', async () => {

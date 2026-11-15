@@ -317,6 +317,22 @@ describe('picking and the card', () => {
     expect([...c.querySelectorAll('button')].map((b) => b.textContent)).toContain('Evi aç');
   });
 
+  it('the card writes its warning numbers like the units table does: one rounding, the locale\'s decimal comma', async () => {
+    const body = smallBody();
+    body.units.find((u) => u.homeId === 'H2')!.warnings = [
+      { code: 'ELEVATION_MISMATCH', levelId: 'L0', value: 0.125, limit: 0.1 },
+      { code: 'CLEAR_HEIGHT', levelId: 'L0', value: 2.855, limit: 2.8 },
+      { code: 'OVERLAP', levelId: 'L0', value: 12.345, otherHomeId: 'H1' },
+    ];
+    await render(body);
+    await fire(q('mesh[name="level-units-L0"]')!, 'onClick', { faceIndex: faceOf(0, 'H2') });
+    const text = card()!.textContent!;
+    expect(text).toContain('12,5 cm'); // 12.5 cm, not rounded to 13
+    expect(text).toContain('12,35 m²');
+    expect(text).toContain('2,86 m');
+    expect(text).not.toMatch(/\d\.\d/); // no English decimal point
+  });
+
   it('a unit without warnings shows none, and the other unit on the same level maps to its own card', async () => {
     await render(smallBody());
     await fire(q('mesh[name="level-units-L0"]')!, 'onClick', { faceIndex: faceOf(0, 'H1') });

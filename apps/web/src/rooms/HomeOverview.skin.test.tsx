@@ -305,6 +305,22 @@ describe('never a blank house: the old shell is shown when the skin cannot be tr
     expectShell();
   });
 
+  it('the surroundings are not drawn around the old shell: they belong to the skin (a throw, an approximate level, empty meshes)', async () => {
+    const group = () => element.querySelector('group[name="surroundings"]');
+    await render(OUT, home(), { skin: true });
+    expect(group()).not.toBeNull(); // the control: with a skin they are there
+    act(() => root!.unmount());
+    element.remove();
+    for (const mode of ['throw', 'approximate', 'empty'] as const) {
+      eng.mode = mode;
+      await render(OUT, home(), { skin: true });
+      expect(skinMeshes(), mode).toHaveLength(0);
+      expect(group(), mode).toBeNull();
+      act(() => root!.unmount());
+      element.remove();
+    }
+  });
+
   it('a throw in the middle of the way (a new exterior) falls back and recovers', async () => {
     await render(OUT, home(), { skin: true });
     expect(skinMeshes().length).toBeGreaterThan(0);

@@ -94,6 +94,8 @@ type Notice = { kind: 'UNIT_CHANGED' | 'NOT_FOUND'; names: string };
 const clock = (): number => Date.now();
 const num = (v: number) => Number(v.toFixed(6));
 const asMulti = (outline: unknown): MultiPoly2 => outline as MultiPoly2;
+/** The units with one of them (the dragged one) at another pose. */
+const withPose = (list: LevelUnit[], at: { id: string; pose: PlacementPose } | null): LevelUnit[] => (at ? list.map((l) => (l.unit.homeId === at.id ? { ...l, pose: at.pose } : l)) : list);
 
 export function BuildingLayout({ buildingId, levels, units, northAngle, active = true }: {
   buildingId: string;
@@ -149,21 +151,40 @@ export function BuildingLayout({ buildingId, levels, units, northAngle, active =
   const mappedHere = (u: BuildingDetailUnit) => levelId !== undefined && u.mappings.some((m) => m.buildingLevelId === levelId);
 
   /** The units drawn on this level, with the pose they have now (the draft over the stored placement, the dragged one at its live pose). */
-  const levelUnits = useMemo<LevelUnit[]>(() => {
+  const resting = useMemo<LevelUnit[]>(() => {
     const out: LevelUnit[] = [];
     for (const unit of units) {
       if (unit.removed || levelId === undefined || !unit.mappings.some((m) => m.buildingLevelId === levelId)) continue;
-      const pose = live?.id === unit.homeId ? live.pose : effectivePose(unit, draft);
+      const pose = effectivePose(unit, draft);
       const outline = serverOutlines.get(unit.homeId) ?? local.get(`${unit.homeId}|${levelId}`);
       if (pose && outline && outline.length > 0) out.push({ unit, outline, pose });
     }
     return out;
-  }, [units, draft, live, serverOutlines, local, levelId]);
+  }, [units, draft, serverOutlines, local, levelId]);
+  const levelUnits = useMemo(() => withPose(resting, live), [resting, live]);
   const tray = units.filter((u) => !u.removed && mappedHere(u) && effectivePose(u, draft) === null);
   const selected = levelUnits.find((l) => l.unit.homeId === selectedId) ?? null;
 
   const view = frozen ?? layoutView(levelUnits);
-  const marks = useMemo(() => unitOverlapMarks(levelUnits.map((l) => ({ id: l.unit.homeId, outline: l.outline, pose: l.pose }))), [levelUnits]);
+  // The overlap marks are the costly part of a drag: during a gesture they follow the pose of the last animation frame (see `scheduleMarks`),
+  // not every pointer move; when the gesture ends they are computed once from the final state.
+  const [frameLive, setFrameLive] = useState<{ id: string; pose: PlacementPose } | null>(null);
+  const markUnits = useMemo(() => withPose(resting, frameLive), [resting, frameLive]);
+  const marks = useMemo(() => unitOverlapMarks(markUnits.map((l) => ({ id: l.unit.homeId, outline: l.outline, pose: l.pose }))), [markUnits]);
+  const frameRef = useRef<number | undefined>(undefined);
+  const scheduleMarks = () => {
+    if (frameRef.current !== undefined) return; // a frame is pending already: it reads the newest pose when it runs
+    frameRef.current = window.requestAnimationFrame(() => {
+      frameRef.current = undefined;
+      const d = dragRef.current;
+      if (d) setFrameLive({ id: d.id, pose: d.last });
+    });
+  };
+  const cancelMarks = () => {
+    if (frameRef.current !== undefined) window.cancelAnimationFrame(frameRef.current);
+    frameRef.current = undefined;
+  };
+  useEffect(() => cancelMarks, []); // a frame still pending at unmount is cancelled (cancelMarks only touches a ref)
 
   // ───────── history ─────────
   // While a save is in flight the layout is inert: its answer replaces the draft, so an edit made meanwhile would vanish unnoticed.
@@ -195,10 +216,19 @@ export function BuildingLayout({ buildingId, levels, units, northAngle, active =
 
   // ───────── pointer ─────────
   const rectOf = () => svgRef.current?.getBoundingClientRect();
-  const toPlan = (e: { clientX: number; clientY: number }, v: View) => {
+  /** Client pixels -> building frame: the SVG's own `getScreenCTM().inverse()` when it has one (exact whatever the CSS does to the box), else the box maths of `clientToPlan`. */
+  const pointerToPlan = (clientX: number, clientY: number, v: View): [number, number] | null => {
+    const ctm = svgRef.current?.getScreenCTM?.();
+    if (ctm) {
+      const m = ctm.inverse();
+      const x = m.a * clientX + m.c * clientY + m.e;
+      const y = m.b * clientX + m.d * clientY + m.f;
+      if (Number.isFinite(x) && Number.isFinite(y)) return [x, y];
+    }
     const rect = rectOf();
-    return rect ? clientToPlan(rect, v, e.clientX, e.clientY) : null;
+    return rect ? clientToPlan(rect, v, clientX, clientY) : null;
   };
+  const toPlan = (e: { clientX: number; clientY: number }, v: View) => pointerToPlan(e.clientX, e.clientY, v);
   const onUnitDown = (e: PointerEvent<SVGGElement>, item: LevelUnit) => {
     if (e.button !== 0) return; // the primary button only
     if (dragRef.current && e.isPrimary === false) return; // a second finger does not take the gesture over
@@ -231,7 +261,7 @@ export function BuildingLayout({ buildingId, levels, units, northAngle, active =
     if (!d || !ownsPointer(d, e)) return;
     if (!d.moved && Math.hypot(e.clientX - d.startClient[0], e.clientY - d.startClient[1]) < TAP_PX) return;
     const rect = rectOf();
-    const p = rect ? clientToPlan(rect, d.view, e.clientX, e.clientY) : null;
+    const p = pointerToPlan(e.clientX, e.clientY, d.view);
     if (!rect || !p) return;
     d.moved = true;
     const raw = translatePose(d.startPose, p[0] - d.start[0], p[1] - d.start[1]);
@@ -242,11 +272,14 @@ export function BuildingLayout({ buildingId, levels, units, northAngle, active =
     d.state = result.state;
     d.last = result.pose;
     setLive({ id: d.id, pose: result.pose, snaps: result.snaps });
+    scheduleMarks();
   };
   const endDrag = (e: PointerEvent<SVGSVGElement>, apply: boolean) => {
     const d = dragRef.current;
     if (!d || !ownsPointer(d, e)) return;
     dragRef.current = null;
+    cancelMarks();
+    setFrameLive(null);
     setFrozen(null);
     setLive(null);
     if (apply && d.moved) commit((cur) => draftPose(cur, d.id, d.last));
@@ -271,15 +304,21 @@ export function BuildingLayout({ buildingId, levels, units, northAngle, active =
     const key = e.key;
     if (mod && (key === 'z' || key === 'Z')) { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }
     if (mod && (key === 'y' || key === 'Y')) { e.preventDefault(); redo(); return; }
-    if (mod || e.altKey || !selected || !svgRef.current?.contains(e.target as Node)) return;
+    if (!selected || !svgRef.current?.contains(e.target as Node)) return;
     const step = e.shiftKey ? NUDGE_BIG : NUDGE;
     const big = e.shiftKey || key === '{' || key === '}';
+    // The brackets are checked by `e.key` before the modifier guard: on a Turkish keyboard [ ] { } are typed with AltGr (Ctrl+Alt on Windows,
+    // Option on a Mac), so any layout works. Cmd+[ is the browser's "back" and stays out.
+    if (!e.metaKey && (key === '[' || key === '{' || key === ']' || key === '}')) {
+      turn((key === '[' || key === '{' ? -1 : 1) * (big ? 90 : 1) * DEG);
+      e.preventDefault();
+      return;
+    }
+    if (mod || e.altKey) return;
     if (key === 'ArrowLeft') nudge(-step, 0);
     else if (key === 'ArrowRight') nudge(step, 0);
     else if (key === 'ArrowUp') nudge(0, -step);
     else if (key === 'ArrowDown') nudge(0, step);
-    else if (key === '[' || key === '{') turn(-(big ? 90 : 1) * DEG);
-    else if (key === ']' || key === '}') turn((big ? 90 : 1) * DEG);
     else return;
     e.preventDefault(); // arrows must not scroll the page
   };
@@ -342,8 +381,9 @@ export function BuildingLayout({ buildingId, levels, units, northAngle, active =
   const arrowRadius = view.width / 22;
   const poseText = (p: PlacementPose) => ({ x: num(p.x), z: num(p.z), rot: num(radToDeg(placementNormaliseAngle(p.rotationY))) });
   const level = sorted.find((l) => l.id === levelId);
+  const selectedRings = selected ? placedRings(selected.outline, selected.pose) : [];
+  const selectedAt = selected ? outlineCentroid(selectedRings) : null;
   const tone = 'rounded-lg border border-ink-200 bg-white';
-  const sortedLast = [...levelUnits].sort((a, b) => Number(a.unit.homeId === selectedId) - Number(b.unit.homeId === selectedId)); // the selected one is drawn on top
 
   return (
     <>
@@ -386,7 +426,7 @@ export function BuildingLayout({ buildingId, levels, units, northAngle, active =
               role="group"
               aria-labelledby="layout-svg-title layout-svg-desc"
               viewBox={`${view.minX} ${view.minZ} ${view.width} ${view.height}`}
-              className="max-h-[36rem] w-full touch-none select-none rounded-xl border border-ink-200 bg-white"
+              className="max-h-[36rem] w-full touch-none select-none rounded-xl border border-ink-200 bg-white [&>g:focus-visible~g.layout-selected>path]:stroke-emerald-900"
               data-testid="layout-plan"
               onPointerMove={onMove}
               onPointerUp={(e) => endDrag(e, true)}
@@ -395,7 +435,7 @@ export function BuildingLayout({ buildingId, levels, units, northAngle, active =
             >
               <title id="layout-svg-title">{t('buildings.layout.svgTitle', { level: level?.name ?? '' })}</title>
               <desc id="layout-svg-desc">{t('buildings.layout.svgDesc', { count: levelUnits.length })}</desc>
-              {sortedLast.map((item) => {
+              {levelUnits.map((item) => { // a STABLE DOM order: re-inserting the focused node would make a real browser blur it (the selected one is painted on top by the overlay below)
                 const id = item.unit.homeId;
                 const isSelected = id === selectedId;
                 const rings = placedRings(item.outline, item.pose);
@@ -414,13 +454,20 @@ export function BuildingLayout({ buildingId, levels, units, northAngle, active =
                     onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSelectedId(id); } }}
                   >
                     {rings.map((poly, i) => (
-                      <path key={i} d={poly.map(ringPath).join('')} fillRule="evenodd" strokeWidth={fontSize / (isSelected ? 6 : 12)}
-                        className={isSelected ? 'fill-emerald-500/40 stroke-emerald-700' : 'fill-emerald-500/20 stroke-emerald-600'} />
+                      <path key={i} d={poly.map(ringPath).join('')} fillRule="evenodd" strokeWidth={fontSize / 12} className="fill-emerald-500/20 stroke-emerald-600" />
                     ))}
                     {at && <text x={at[0]} y={at[1]} fontSize={fontSize} textAnchor="middle" dominantBaseline="central" className="pointer-events-none fill-ink-950">{labelOf(id)}</text>}
                   </g>
                 );
               })}
+              {selected && (
+                <g data-testid="layout-selected-overlay" aria-hidden="true" className="layout-selected pointer-events-none">
+                  {selectedRings.map((poly, i) => (
+                    <path key={i} d={poly.map(ringPath).join('')} fillRule="evenodd" strokeWidth={fontSize / 6} className="fill-emerald-500/20 stroke-emerald-700" />
+                  ))}
+                  {selectedAt && <text x={selectedAt[0]} y={selectedAt[1]} fontSize={fontSize} textAnchor="middle" dominantBaseline="central" className="fill-ink-950">{labelOf(selected.unit.homeId)}</text>}
+                </g>
+              )}
               {marks.map((m) => m.polygons.map((poly, i) => (
                 <path key={`${m.a}-${m.b}-${i}`} d={poly.map(ringPath).join('')} fillRule="evenodd" data-testid={`layout-overlap-${m.a}-${m.b}-${i}`} className="pointer-events-none fill-danger-600/40 stroke-danger-600" strokeWidth={fontSize / 14} />
               )))}

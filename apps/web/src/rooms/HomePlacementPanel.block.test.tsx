@@ -509,6 +509,32 @@ it('a reload that took a member out of the block keeps the block pose for the me
   expect(block.yaw).toBeCloseTo(startBlock(h).yaw, 9);
 });
 
+it('a block the user moved stays unsaved after a reload that recreated the history (a member left): the guard still asks', async () => {
+  const h = makeHome();
+  await mount(h);
+  await press('ArrowRight');
+  expect(onDirty).toHaveBeenLastCalledWith(true);
+  const fresh = makeHome({ updatedAt: 'u2' });
+  fresh.spaces = fresh.spaces.map((sp) => (sp.id === 'n2' ? { ...sp, placed: true, sessionPose: null } : sp)) as HomeDetail['spaces'];
+  await rerender(fresh); // the members changed: the history is created again at the block's pose, undo cannot reach the start any more
+  expect(undoButton().disabled).toBe(true);
+  expect(onDirty).toHaveBeenLastCalledWith(true); // but the block is still where the user put it
+  await act(async () => { void router.navigate('/away'); });
+  expect(router.state.location.pathname).toBe('/');
+  expect(document.querySelector('[data-testid="placement-dialog"]')).not.toBeNull();
+});
+
+it('a block the user never moved stays clean across the same reload', async () => {
+  const h = makeHome();
+  await mount(h);
+  const fresh = makeHome({ updatedAt: 'u2' });
+  fresh.spaces = fresh.spaces.map((sp) => (sp.id === 'n2' ? { ...sp, placed: true, sessionPose: null } : sp)) as HomeDetail['spaces'];
+  await rerender(fresh);
+  expect(onDirty).not.toHaveBeenCalledWith(true);
+  await act(async () => { void router.navigate('/away'); });
+  expect(router.state.location.pathname).toBe('/away');
+});
+
 it('after a reload in which the block is gone Kaydet is off and the user can only close', async () => {
   const h = makeHome();
   await mount(h);

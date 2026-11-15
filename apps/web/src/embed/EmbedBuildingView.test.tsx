@@ -190,6 +190,26 @@ it('a 401 posts nav /login once and keeps the loading state', async () => {
   done();
 });
 
+it('a 401 of the massing request (the building read was fine) posts nav /login once and keeps the loading state, not the retry alert', async () => {
+  api.fail['/buildings/b1/massing'] = new ApiError({ statusCode: 401, code: 'UNAUTHORIZED', message: 'no' });
+  const { element, done } = await mount(routes, '/embed/building/b1', 'tr');
+  await until(() => messages(postMessage).some((m) => m.type === 'nav'));
+  await flush();
+  expect(messages(postMessage).filter((m) => m.type === 'nav' && m.path === '/login')).toHaveLength(1);
+  expect(element.textContent).toContain('Yükleniyor');
+  expect(element.querySelector('[role="alert"]')).toBeNull();
+  done();
+});
+
+it('a 403 of the massing request says the building is not available (like the building read), without a retry', async () => {
+  api.fail['/buildings/b1/massing'] = new ApiError({ statusCode: 403, code: 'FORBIDDEN', message: 'no' });
+  const { element, done } = await mount(routes, '/embed/building/b1', 'tr');
+  await until(() => element.querySelector('[role="alert"]') !== null);
+  expect(element.querySelector('[role="alert"]')!.textContent).toContain('Bina bulunamadı');
+  expect(element.querySelector('button')).toBeNull();
+  done();
+});
+
 it('losing the principal after a good load asks the host to sign in again', async () => {
   const { element, done } = await mount(routes, '/embed/building/b1', 'tr');
   await until(() => view3d(element) !== null);

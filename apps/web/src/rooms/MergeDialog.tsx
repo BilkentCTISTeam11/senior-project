@@ -10,8 +10,10 @@ const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select
  * is shown); `refusal` is a refused merge (a sentence and a close button, no confirm). While `busy` both buttons are disabled.
  * Focus starts on the safe button, Tab stays inside, Escape cancels (not while busy), and focus returns to where it was.
  */
-export function MergeDialog({ lines, refusal, busy, onConfirm, onClose }: {
+export function MergeDialog({ lines, refusal, notice, busy, onConfirm, onClose }: {
   lines?: string[];
+  /** A sentence above the lines (the dry run was repeated because the home changed meanwhile). */
+  notice?: string;
   refusal?: string;
   busy: boolean;
   onConfirm: () => void;
@@ -63,7 +65,12 @@ export function MergeDialog({ lines, refusal, busy, onConfirm, onClose }: {
         <div className="mt-2 space-y-1 text-sm text-ink-700">
           {refusal !== undefined
             ? <p role="alert" data-testid="merge-refusal">{refusal}</p>
-            : (lines ?? []).map((line, i) => <p key={i} data-testid="merge-line">{line}</p>)}
+            : (
+              <>
+                {notice && <p role="status" data-testid="merge-rechecked" className="font-medium text-ink-950">{notice}</p>}
+                {(lines ?? []).map((line, i) => <p key={i} data-testid="merge-line">{line}</p>)}
+              </>
+            )}
         </div>
         <div className="mt-5 flex justify-end gap-2">
           {refusal !== undefined

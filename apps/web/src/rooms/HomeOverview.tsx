@@ -1373,7 +1373,7 @@ export default function HomeOverview({ home, state, onStateChange, onDesign, onM
               mats={mats}
               skin={skin}
               skinMats={skinMats}
-              surroundings={surroundings}
+              surroundings={skin ? surroundings : null} // around the old shell (the skin fell back) a plot and trees would look wrong: they belong to the skin
               groundMat={fixed.ground}
               levelGround={levelGround}
               occluderMat={fixed.occluder}
