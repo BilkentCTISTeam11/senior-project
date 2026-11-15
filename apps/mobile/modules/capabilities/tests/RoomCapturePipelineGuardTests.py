@@ -123,7 +123,9 @@ class RoomCapturePipelineGuardTests(unittest.TestCase):
         # Sampling stops, then the overlay's numbers are read before it stops.
         self.assertLess(body.index('tap.stop()'), body.index('overlay?.statsJSON'))
         self.assertLess(body.index('overlay?.statsJSON'), body.index('overlay?.stop()'))
-        # The router slot closes first, the deadline is armed from the pure state's constant.
+        # The mark flow ends (mark mode closes, the marks freeze) first, then the router slot closes, the deadline is armed from the pure state's constant.
+        self.assertLess(body.index('flow?.end()'), body.index('liveRouter.closeSlot()'))
+        self.assertLess(body.index('manualPoints(of: current.manualMarks)'), body.index('mailbox.close()'))
         self.assertLess(body.index('liveRouter.closeSlot()'), body.index('tap.stop()'))
         self.assertIn('HomeRoomRunState.joinDeadlineSeconds', body)
 
@@ -151,6 +153,31 @@ class RoomCapturePipelineGuardTests(unittest.TestCase):
         # The session id and its start come from the host, verbatim (hard rule H1): the pipeline never creates or re-cases one.
         for banned in ['UUID()', 'newSessionId', '.lowercased()', '.uppercased()']:
             self.assertNotIn(banned, body, banned)
+
+    def test_mark_flow_uses_the_shared_placement_and_changes_marks_in_two_places(self):
+        flow = PIPELINE.parent / 'RoomMarkFlow.swift'
+        text = code(flow.read_text(encoding='utf-8'))
+        # The same shared placement functions as the single-room host; the reviewed single-room code is not touched.
+        for shared in ['placementRay(screenPoint:', 'CapturedRoomSurfacePlacer().place(', 'placementAllows(anchors:', 'RoomFrameTap.metadata(session:']:
+            self.assertIn(shared, text, shared)
+        self.assertNotIn('RoomCaptureHost', text)
+        # The limit is the pipeline's constant (40), not a second literal; the undo window is 5 s.
+        self.assertEqual(text.count('homeRoomManualMarkLimit'), 2)
+        self.assertNotRegex(text, r'marks\.count\s*<\s*\d')
+        self.assertIn('Timer(timeInterval: 5, repeats: false)', text)
+        # `marks` changes only in mark and undo, and each reports the whole list; the flow never touches the detector or the overlay itself.
+        self.assertEqual(len(re.findall(r'marks\.append\(', text)), 1)
+        self.assertEqual(len(re.findall(r'marks\.popLast\(', text)), 1)
+        self.assertEqual(len(re.findall(r'onChange\(marks\)', text)), 2)
+        for banned in ['RoomDetector', 'manualMailbox', 'RoomLiveBoxOverlay', 'RoomScanStore', 'DetectorManualPoint']:
+            self.assertNotIn(banned, text, banned)
+        # The coordinator feeds the detector and the overlay through one list, and the flow is built only there.
+        pipeline = code(PIPELINE.read_text(encoding='utf-8'))
+        self.assertEqual(pipeline.count('RoomMarkFlow('), 1)
+        changed = method(pipeline, 'marksChanged')
+        self.assertIn('detector.manualMailbox.offer(manualPoints(of: marks))', changed)
+        self.assertIn('setManual(marks.map', changed)
+        self.assertIn('flow?.begin(', method(pipeline, 'roomStarted'))
 
     def test_guard_detects_violations(self):
         self.assertEqual(len(home.forbidden_lines('let image = frame.capturedImage')), 1)

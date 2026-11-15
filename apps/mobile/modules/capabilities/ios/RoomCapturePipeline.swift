@@ -118,7 +118,9 @@ private final class HomeRoomRun {
 @MainActor
 private final class HomeRoomCoordinator: HomeRoomPipeline {
   let liveRouter = HomeRoomLiveRouter()
-  var markControls: [UIView] { [] }
+  /// The mark flow (N5): only with mark keys; its three buttons are the host's fourth row.
+  private var flow: RoomMarkFlow?
+  var markControls: [UIView] { flow?.controls ?? [] }
   var announce: ((String?) -> Void)?
   private let options: HomeRoomPipelineOptions
   private let labels: [String: String]
@@ -133,6 +135,10 @@ private final class HomeRoomCoordinator: HomeRoomPipeline {
 
   init(options: HomeRoomPipelineOptions, labels: [String: String], ownerKey: String, sessionId: String) {
     self.options = options; self.labels = labels; self.ownerKey = ownerKey; self.sessionId = sessionId
+    if !options.markKeys.isEmpty {
+      flow = RoomMarkFlow(keys: options.markKeys, labels: labels, message: { [weak self] text in self?.announce?(text) },
+        onChange: { [weak self] marks in self?.marksChanged(marks) })
+    }
   }
 
   // MARK: Start
@@ -177,12 +183,25 @@ private final class HomeRoomCoordinator: HomeRoomPipeline {
     detector.start()
     current.tap.start(session: session) { [weak current] in current?.open == true }
     current.overlay?.start()
+    flow?.begin(session: session, captureView: captureView, in: view, mailbox: mailbox, orientation: orientation)
+  }
+
+  /// Every mark and every undo: the live plan's manual mailbox (the detector drops a cluster at a hand-marked item as `manualProximity`, exactly as the
+  /// Done snapshot does) and the live overlay's markers get the same list through the one mapping, so a removed mark leaves at once.
+  private func marksChanged(_ marks: [RoomMark]) {
+    guard let current = run, current.open, !current.closed else { return }
+    current.detector.manualMailbox.offer(manualPoints(of: marks))
+    if RoomLiveBoxes.manualEnabled {
+      current.overlay?.setManual(marks.map { mark in roomLiveManualBox(mark, label: options.markKeys.first { $0.key == mark.key }?.name ?? mark.key) })
+    }
   }
 
   // MARK: End, join
 
   func endRoom(generation: Int) {
     guard state.endRoom(generation: generation), let current = run, current.generation == generation else { return }
+    // Mark mode closes and the room's manual marks freeze (they keep the first slots of the room's marks).
+    current.manualMarks = flow?.end() ?? []
     liveRouter.closeSlot()
     current.open = false
     current.tap.stop()
@@ -311,6 +330,7 @@ private final class HomeRoomCoordinator: HomeRoomPipeline {
   /// Closes the open run, if any (idempotent): the router slot, the tap, the overlay, the detector and the mailbox.
   private func closeRun() {
     liveRouter.closeSlot()
+    flow?.discard()
     run?.release()
     run = nil
   }
@@ -321,6 +341,7 @@ private final class HomeRoomCoordinator: HomeRoomPipeline {
   func tearDown() {
     state.tearDown()
     closeRun()
+    flow = nil
     if let sha = leasedModel { DetectorModelLease.release(sha); leasedModel = nil }
     // The raw scans stay under their own retention; only the ids are forgotten.
     rawScanIds.removeAll()
