@@ -1087,3 +1087,55 @@ it('share copy and template creation drop captured objects, so generatedModel ne
   expect(persisted).toHaveLength(2);
   for (const doc of persisted) expect(doc.capturedObjects).toEqual([]);
 });
+
+describe('M9-4 matcher enqueue points (§3.2)', () => {
+  const matcher = { onRoomSaved: vi.fn(async () => undefined) };
+  const sofa = { id: '00000000-0000-4000-8000-000000000001', category: 'seating.sofa', width: 1, depth: 1, height: 1, position: { x: 1, y: 0, z: 1 }, rotationY: 0, visible: true, userCorrected: false };
+  beforeEach(() => {
+    matcher.onRoomSaved.mockClear();
+    (service as unknown as { matcher: unknown }).matcher = matcher;
+  });
+  it('Save queues SIZE with the PHOTO fallback, after the capture check and after the transaction', async () => {
+    let committed = false;
+    tx.userConsent.findMany.mockResolvedValue([]);
+    tx.room.create.mockImplementation(async ({ data }) => ({ ...record, ...data }));
+    prisma.$transaction.mockImplementation(async (fn) => { const value = await fn(tx); committed = true; return value; });
+    matcher.onRoomSaved.mockImplementation(async () => { expect(committed).toBe(true); });
+    await service.createCapture('owner', { name: 'capture', consent: true, consentVersion: 3, floorPolygon: document.floorPolygon, ceilingHeight: 3, openings: [], capturedObjects: [] });
+    expect(matcher.onRoomSaved).toHaveBeenCalledTimes(1);
+    expect(matcher.onRoomSaved).toHaveBeenCalledWith(expect.any(String), { photoFallback: true });
+  });
+  it('a geometry edit and a retype of a capture room queue the matcher again (no fallback)', async () => {
+    await service.update('owner', 'room', { ceilingHeight: 2.9 });
+    expect(matcher.onRoomSaved).toHaveBeenCalledWith('room', {});
+    matcher.onRoomSaved.mockClear();
+    tx.room.findFirst.mockResolvedValue({ ...record, document: { ...document, capturedObjects: [sofa] } });
+    await service.retypeCapturedObject('owner', 'room', sofa.id, 'seating.armchair');
+    expect(matcher.onRoomSaved).toHaveBeenCalledWith('room', {});
+  });
+  it('a rename, an unchanged retype and a configurator room queue nothing', async () => {
+    await service.update('owner', 'room', { name: 'renamed' });
+    tx.room.findFirst.mockResolvedValue({ ...record, document: { ...document, capturedObjects: [sofa] } });
+    await service.retypeCapturedObject('owner', 'room', sofa.id, 'seating.sofa');
+    tx.room.findFirst.mockResolvedValue({ ...record, source: RoomSource.CONFIGURATOR_RECT, document: { ...document, source: 'CONFIGURATOR_RECT' } });
+    await service.update('owner', 'room', { ceilingHeight: 2.8 });
+    expect(matcher.onRoomSaved).not.toHaveBeenCalled();
+  });
+  it('deleting a room drops its match runs after the crop purge', async () => {
+    const dropRoomRuns = vi.fn(async () => undefined);
+    (service as unknown as { matcher: unknown }).matcher = { ...matcher, dropRoomRuns };
+    tx.room.findFirst.mockResolvedValue(record);
+    const original = prisma.room;
+    prisma.room = { findFirst: vi.fn(async () => record) } as never;
+    try {
+      await service.remove('owner', 'room');
+    } finally {
+      prisma.room = original;
+    }
+    expect(dropRoomRuns).toHaveBeenCalledWith('room');
+  });
+  it('without a matcher (older constructions) saving still works', async () => {
+    (service as unknown as { matcher: unknown }).matcher = undefined;
+    await expect(service.update('owner', 'room', { ceilingHeight: 2.9 })).resolves.toBeTruthy();
+  });
+});

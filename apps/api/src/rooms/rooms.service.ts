@@ -56,6 +56,7 @@ import { HomesService } from '../homes/homes.service';
 import { ConsentType, CapabilityClass, type Prisma, type Room, RoomSource } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { ObjectCropsService } from '../capture/object-crops.service';
+import { RoomMatchEnqueuer } from '../capture/room-match/room-match-enqueuer';
 import { StorageService } from '../storage/storage.service';
 import { DesignsService } from './designs.service';
 import { ConsentStateService } from '../users/consent-state.service';
@@ -145,6 +146,8 @@ export class RoomsService {
     private readonly consentState: ConsentStateService,
     // M9-1c: builds generatedModel.url on the way out. Optional so positional test/dev constructions keep working.
     @Optional() private readonly storage?: StorageService,
+    /** M9-4: queues the scan-to-editor matcher after a capture room was written. Absent in older positional test constructions. */
+    @Optional() private readonly matcher?: RoomMatchEnqueuer,
   ) {}
 
   async listMine(userId: string): Promise<RoomView[]> {
@@ -246,6 +249,7 @@ export class RoomsService {
     await this.entitlements.assertUser(userId, 'capture');
     const result = await this.prisma.$transaction(async (tx) => (await this.createCaptureInTx(tx, userId, dto)).room);
     await this.enqueueCapture(result.id);
+    await this.enqueueMatch(result.id, { photoFallback: true });
     return result;
   }
 
@@ -503,7 +507,10 @@ export class RoomsService {
         rewritten: reconciled.length,
         durationMs: Date.now() - startedAt,
       });
-    if (changed) await this.enqueueCapture(room.id);
+    if (changed) {
+      await this.enqueueCapture(room.id);
+      await this.enqueueMatch(room.id);
+    }
     return {
       ...this.view(room, room._count.designs),
       designVersions: reconciled.map((d) => ({ id: d.id, version: d.version + 1 })),
@@ -775,7 +782,10 @@ export class RoomsService {
         });
       return tx.room.findUniqueOrThrow({ where: { id }, include: ROOM_INCLUDE });
     });
-    if (existing.source === RoomSource.CAPTURE) await this.enqueueCapture(id);
+    if (existing.source === RoomSource.CAPTURE) {
+      await this.enqueueCapture(id);
+      await this.enqueueMatch(id);
+    }
     this.log.log({
       event: 'captured_object.retyped',
       roomId: id,
@@ -863,6 +873,14 @@ export class RoomsService {
     }
   }
 
+  /**
+   * M9-4 §3.2: queues the matcher for a committed capture room (SIZE, and PHOTO when crops exist). A no-op unless ROOM_MATCH_ENABLED and
+   * the owner has ROOM_DETECTOR; never fails the request. `photoFallback` is for a first Save (the delayed PHOTO job).
+   */
+  async enqueueMatch(roomId: string, opts: { photoFallback?: boolean } = {}): Promise<void> {
+    await this.matcher?.onRoomSaved(roomId, opts);
+  }
+
   async remove(userId: string, id: string): Promise<void> {
     const existing = await this.prisma.room.findFirst({ where: { id, userId, deletedAt: null } });
     if (!existing) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Room not found.' });
@@ -877,6 +895,8 @@ export class RoomsService {
     });
     // M9-1b3: test-account object crops have no undo window; a failure here never undoes the delete (the sweep retries).
     await this.objectCrops.purgeRoomBestEffort(userId, id);
+    // M9-4: a deleted room keeps no match proposals (soft delete: the foreign-key cascade does not fire).
+    await this.matcher?.dropRoomRuns(id);
   }
 
   // ───────────────────────── internals ─────────────────────────

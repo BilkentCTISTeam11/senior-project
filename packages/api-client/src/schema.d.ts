@@ -3697,6 +3697,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/rooms/{roomId}/match": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The latest scan-to-editor match run of one room (M9-4; owner only) */
+        get: operations["RoomMatchController_latest_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/shares/{id}": {
         parameters: {
             query?: never;
@@ -8384,6 +8401,39 @@ export interface components {
              * @enum {string}
              */
             units?: "m" | "cm";
+        };
+        RoomMatchResponse: {
+            /** @description The newest run with a proposal for the current document, else the newest run that is not SUPERSEDED, or null when the room has none yet. */
+            run: components["schemas"]["RoomMatchRunResponse"] | null;
+            /** @description True when the run was made for an older document than the room has now: do not apply its proposal. */
+            stale: boolean;
+        };
+        RoomMatchRunResponse: {
+            catalogueVersion: string | null;
+            counts: {
+                [key: string]: unknown;
+            } | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** @description Per-design editor decisions (written by the editor, P1c). */
+            decisions: {
+                [key: string]: unknown;
+            };
+            /** @description A code (NOT_IMPLEMENTED, ROOM_GONE, RETRIES_EXHAUSTED ...), never free text. */
+            errorCode: string | null;
+            /** Format: date-time */
+            finishedAt: string | null;
+            /** Format: uuid */
+            id: string;
+            matcherVersion: string;
+            /** @enum {string} */
+            pass: "SIZE" | "PHOTO";
+            /** @description Only READY and PARTIAL runs carry a proposal (ids, scores and room-local numbers; no photos). */
+            proposal: {
+                [key: string]: unknown;
+            } | null;
+            /** @enum {string} */
+            status: "QUEUED" | "RUNNING" | "READY" | "PARTIAL" | "FAILED" | "SUPERSEDED";
         };
         RoomResponse: {
             area: number;
@@ -15715,6 +15765,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RoomResponse"];
+                };
+            };
+        };
+    };
+    RoomMatchController_latest_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                roomId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoomMatchResponse"];
+                };
+            };
+            /** @description MATCH_DISABLED: the matcher is off or the account has no ROOM_DETECTOR feature. NOT_FOUND: not the caller's room, or it was deleted. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
         };

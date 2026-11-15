@@ -11879,6 +11879,117 @@
         ],
         "type": "object"
       },
+      "RoomMatchResponse": {
+        "properties": {
+          "run": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RoomMatchRunResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The newest run with a proposal for the current document, else the newest run that is not SUPERSEDED, or null when the room has none yet."
+          },
+          "stale": {
+            "description": "True when the run was made for an older document than the room has now: do not apply its proposal.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "stale",
+          "run"
+        ],
+        "type": "object"
+      },
+      "RoomMatchRunResponse": {
+        "properties": {
+          "catalogueVersion": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "counts": {
+            "additionalProperties": true,
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "decisions": {
+            "additionalProperties": true,
+            "description": "Per-design editor decisions (written by the editor, P1c).",
+            "type": "object"
+          },
+          "errorCode": {
+            "description": "A code (NOT_IMPLEMENTED, ROOM_GONE, RETRIES_EXHAUSTED ...), never free text.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "finishedAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "matcherVersion": {
+            "type": "string"
+          },
+          "pass": {
+            "enum": [
+              "SIZE",
+              "PHOTO"
+            ],
+            "type": "string"
+          },
+          "proposal": {
+            "additionalProperties": true,
+            "description": "Only READY and PARTIAL runs carry a proposal (ids, scores and room-local numbers; no photos).",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "status": {
+            "enum": [
+              "QUEUED",
+              "RUNNING",
+              "READY",
+              "PARTIAL",
+              "FAILED",
+              "SUPERSEDED"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "pass",
+          "status",
+          "matcherVersion",
+          "catalogueVersion",
+          "counts",
+          "proposal",
+          "decisions",
+          "errorCode",
+          "createdAt",
+          "finishedAt"
+        ],
+        "type": "object"
+      },
       "RoomResponse": {
         "properties": {
           "area": {
@@ -25519,6 +25630,62 @@
           }
         ],
         "summary": "Give a room saved before wall ids its ids (idempotent; geometry unchanged); a lost race returns ROOM_CHANGED (409)",
+        "tags": [
+          "rooms"
+        ]
+      }
+    },
+    "/api/v1/rooms/{roomId}/match": {
+      "get": {
+        "operationId": "RoomMatchController_latest_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "roomId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomMatchResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "MATCH_DISABLED: the matcher is off or the account has no ROOM_DETECTOR feature. NOT_FOUND: not the caller's room, or it was deleted."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The latest scan-to-editor match run of one room (M9-4; owner only)",
         "tags": [
           "rooms"
         ]

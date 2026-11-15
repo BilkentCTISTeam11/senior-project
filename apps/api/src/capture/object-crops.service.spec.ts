@@ -194,6 +194,36 @@ describe('ObjectCropsService', () => {
     expect(h.rows.size).toBe(0);
   });
 
+  describe('M9-4 PHOTO trigger', () => {
+    const dto = { objects: [{ objectRef: REF, crops: [{ index: 0, meta: { score: 1 } }] }] } as never;
+    it('the manifest PUT queues the PHOTO pass after its writes; a refused manifest queues nothing', async () => {
+      const matcher = { onCropManifest: vi.fn(async () => undefined) };
+      const service = new ObjectCropsService(h.prisma as never, h.gate as never, h.storage as never, undefined, matcher as never);
+      await put(h);
+      await service.setManifest(USER, ROOM, dto);
+      expect(matcher.onCropManifest).toHaveBeenCalledWith(ROOM);
+      matcher.onCropManifest.mockClear();
+      h.state.consent.OBJECT_PHOTOS = false;
+      await expect(service.setManifest(USER, ROOM, dto)).rejects.toMatchObject({ status: 403 });
+      await expect(service.setManifest(USER, ROOM, { objects: [{ objectRef: REF, crops: [{ index: 9, meta: {} }] }] } as never)).rejects.toBeDefined();
+      expect(matcher.onCropManifest).not.toHaveBeenCalled();
+    });
+    it('deleting crops, purging a room or an account and the retention sweep drop the PHOTO runs whose crops are gone', async () => {
+      const matcher = { onCropManifest: vi.fn(), dropPhotoRunsWithoutCrops: vi.fn(async () => 0) };
+      const service = new ObjectCropsService(h.prisma as never, h.gate as never, h.storage as never, undefined, matcher as never);
+      await service.deleteAll(USER, ROOM);
+      expect(matcher.dropPhotoRunsWithoutCrops).toHaveBeenLastCalledWith({ roomId: ROOM, userId: USER });
+      await service.purgeObjectData(USER, ROOM);
+      expect(matcher.dropPhotoRunsWithoutCrops).toHaveBeenLastCalledWith({ roomId: ROOM, userId: USER });
+      await service.purgeObjectData(USER);
+      expect(matcher.dropPhotoRunsWithoutCrops).toHaveBeenLastCalledWith({ userId: USER });
+    });
+    it('without an enqueuer (scripts, older tests) the manifest works as before', async () => {
+      await put(h);
+      expect(await h.service.setManifest(USER, ROOM, dto)).toEqual({ updated: 1 });
+    });
+  });
+
   it('setManifest sets metadata on stored rows only and bounds its size', async () => {
     await put(h);
     const dto = { objects: [{ objectRef: REF.toUpperCase(), crops: [{ index: 0, meta: { score: 0.9 } }, { index: 1, meta: { score: 0.1 } }] }] };

@@ -66,6 +66,7 @@ function setup() {
       return { room: { id: 'room-new', homeId: null, spaceId: null }, originShift: [0.5, 0.25] };
     }),
     enqueueCapture: vi.fn(async () => { order.push('enqueue'); }),
+    enqueueMatch: vi.fn(async () => { order.push('match'); }),
     getOwned: vi.fn(async () => ({ id: 'room-old', captureReport: null })),
   };
   const entitlements = { assertUser: vi.fn(async () => { order.push('entitlement'); }) };
@@ -114,7 +115,7 @@ describe('HomeCaptureService.captureRoom (§5.2)', () => {
     const { service, order, tx } = setup();
     tx.homeLevel.findMany.mockResolvedValue([{ id: 'ground', elevation: 0, sortOrder: 0, captureManaged: false }]);
     const result = await service.captureRoom('user', roomDto({ homeId: 'home' }));
-    expect(order).toEqual(['entitlement', 'lock', 'room', 'space', 'enqueue']);
+    expect(order).toEqual(['entitlement', 'lock', 'room', 'space', 'enqueue', 'match']);
     expect(result.created).toBe(true);
     // Level reused (±0.5 m), placement compensated by the origin shift (rotation 0: plain translation).
     expect(tx.homeLevel.create).not.toHaveBeenCalled();
