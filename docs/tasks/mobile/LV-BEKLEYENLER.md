@@ -1,0 +1,54 @@
+# LV — bekleyen işler (başlanamayanlar ve neyi bekledikleri)
+
+Durum tarihi: 2026-11-15. Sahibi: kot-plan penceresi. Bu dosya, başlanamayan işlerin bağlamdan kaybolmaması için
+tutulur; bir iş başladığında ya da engeli kalktığında satırı güncellenir. Spec dosyaları `docs/tasks/mobile/` altında.
+
+## A. Ulaş'ın taramalarını ve ölçülerini bekleyenler (asıl hedef: taramadan tanıma)
+
+| İş | Spec | Bekleneni | Not |
+|---|---|---|---|
+| LV-0a / LV-0b telefon ölçüm koşusu | LV-00-plan, LV-1c | Telefonda DEBUG tarama (hiç koşmadı) | Hangi kanalın (mesh / derinlik / ek geçiş) kullanılacağını bu belirler (Gate F) |
+| LV-1 kalibrasyon taramaları (L1–L7, S1–S7) | LV-1-calibration-capture | Ulaş'ın L/S taramaları | Ham tarama dosyaları `~/Downloads`'ta kalır, repoya girmez (CON-12) |
+| LV-2 eşiklerin ayarı ve telefonda doğrulama | LV-2-floor-extractor | LV-1 taramaları | Hesap çekirdeği sentetik veriyle yazılıyor (bkz. C) |
+| LV-3 ilk teslim: bul + onayla (zemin) | LV-3 | LV-2 + taramalar | İnceleme ekranı, tek duvara bitişik yükseltilmiş alan |
+| LV-5a tepsi tavan taramadan | LV-5a-tray-ceiling | Taramalar + mezura: eğim genişliği, düz kenar genişliği, düşüş | Tavan kesiti (8d) hazır; LV-5a `profile` gönderecek |
+| LV-5d | LV-5d | Taramalar | |
+| LV-6b / LV-6c merdiven kanıtı | LV-6-stair-evidence | Merdiven taramaları + basamak ölçüleri | `stairFromScanObjects` (P3-6l) `evidence` girdisini bekliyor |
+| LV-7 çok odalı kotlar | LV-7 | Taramalar + RoomPlan ev modeli (P3-2) | |
+| Salon tavanı varsayılanları | LV-8d-frame-profile §4 | Mezura ölçüleri | Şimdiki 40 / 30 / 20 cm tahmin |
+
+## B. Başka pencereyi ya da kararı bekleyenler
+
+| İş | Spec | Bekleneni | Not |
+|---|---|---|---|
+| LV-8j eğimli çatı | LV-8ijk plan | RoomPlan'ın bina kabuğu (P3) | Karar: önce elle, sonra türetilmiş; beşik ve kırma çatı önce |
+| LV-8g-3 çatıya oturan açıklık ürünü | LV-8efg | Katalog: çatı montajlı açıklık tipi + manifest doğrulayıcı | Geçici gökyüzü kartı o zaman silinir |
+| Işık yarığı (C9) | LV-8d-3 §7 (çıkarıldı) | Katalog: lineer ışık ürünü; tasarım katmanı öğesi olarak | Oda alanı olarak yapılmayacak (ADR-1) |
+| Gerçek lamba verisi | LV-8i §9 | Katalog: `luminousFluxLm`, `cctK`, `beamAngleDeg`, yayıcı konumu/şekli, difüzör ağı adı | O zamana kadar render "tahmini" notu gösterir |
+| Kalın duvarda cep kapı / derin pencere | LV-8k §9 | Katalog kararı | `openingHostOf` 0.10'da kalıyor |
+| LV-8i-2 sunucu render'ı | LV-8i §2 | Ulaş: "sonra" (tarayıcı render'ını gördükten sonra); hukuki bakış (Blender GPL, kullanıcıya dönük kullanım); ai-server kapasitesi | Ücretli bulut yalnızca Ulaş'ın açık onayıyla |
+| Telefonda render | LV-8i §6 | Ulaş'ın telefonunda ölçüm | v1 yalnızca masaüstü WebGPU |
+| Dışarıdan bakışla render (duvarları keserek) | LV-8i | Ulaş isterse | Şimdi düz bir ret metni |
+| İç kapılardan gün ışığı politikası | LV-8i (rapor notu) | Ulaş'ın kararı; oda verisinde açıklığın dışa mı içe mi baktığı alanı yok | Canlı görünüm de bugün böyle |
+| Doğrama engelleri AI yerleşiminde / M9 otomatik uygulamada | LV-8f | M9 ile anlaşma | `DESIGN_WALLS_ENABLED` açılmadan önce şart |
+| Draco çözücü adresi (gstatic) | LV-8i §9 | Katalog: kayıtlı modellerde Draco var mı | "Hiçbir şey cihazdan çıkmıyor" demeden önce |
+| Tarayıcı / telefon elle testleri, e2e | LV-8-retest-list | Ulaş'ın testi (ortak demo) | Hiçbiri koşmadı |
+| LV-3s: M8-11 adaylarının SCAN etiketi (mobil) | LV-3s | LV-3 ile birlikte | |
+| RoomPlan ev görünümünde alan kapakları (dollhouse dizileri) | LV-8c | RoomPlan | |
+| ADR-1 Q4 (tavan sistemi + hazır tavan), Q5/Q6 varsayılanları | LV-8-ADR-1 | Katalog (CV2-23) / Ulaş | `CEILING_PRESET` bölgesi o zamana kadar reddediliyor |
+
+## C. Şimdi yürüyenler (engel yok)
+
+| İş | Durum |
+|---|---|
+| PR #160 (8d-3, 8k-1, 8i) | Açık; ayna CI'ı koşuyor; birleştirme Ulaş'ın kararı |
+| LV-8k-2 ortak duvar kalınlığı | Spec yazılıyor (RoomPlan kurala onay verdi; kod onlarla birlikte) |
+| LV-2 hesap çekirdeği | Sentetik veriyle yazılıyor (Ulaş 2026-11-15: "başlayabileceklerine başla"); eşikler taramalardan sonra |
+
+## Kurallar (unutulmasın)
+
+- Push / PR / birleştirme / deploy: Ulaş'ın bu penceredeki açık onayı; bu pencerenin push ve PR komutları izin
+  sınıflandırıcısına takılıyor, komutu Ulaş'a `!` ile vermek gerekiyor. CI: `~/projects/ci-mirror-run.sh <dal>`
+  (Ulaş başlatır).
+- Ham tarama verisi ve hücre başına veri repoya girmez. Eğitim karelerine, ai-server'a, kimlik bilgilerine dokunulmaz.
+- Ücretli model / servis yalnızca Ulaş'ın açık onayıyla.
