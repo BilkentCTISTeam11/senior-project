@@ -20,6 +20,31 @@ export async function setCurrent(tx: Prisma.TransactionClient, productId: string
   if (target.count !== 1) throw new PromotionTargetError();
 }
 
+const DRAPE_REFUSAL = 'This product carries drape metadata (a duvet or bedspread model written by the catalogue importer); a model without it would silently turn it flat. Ask the catalogue team to re-import the product instead.';
+
+/**
+ * CV2-24 4c: the drape columns and the folded model describe one specific mesh, so they are never carried to another asset version
+ * (a copy would describe the wrong geometry). A promotion that would replace a current drape asset with one that has no drape metadata
+ * is refused with 409 ASSET_DRAPE_METADATA; the product never turns flat silently. Called in the caller's transaction, after the
+ * product lock and before `setCurrent`. A promotion between two drape assets (a catalogue re-import) is allowed.
+ */
+export async function assertDrapePreserved(tx: Prisma.TransactionClient, productId: string, assetId: string): Promise<void> {
+  const [row] = await tx.$queryRaw<{ current_has_drape: boolean; target_has_drape: boolean }[]>`
+    SELECT
+      EXISTS (SELECT 1 FROM assets_3d WHERE product_id = ${productId} AND is_current AND id <> ${assetId} AND drape_version IS NOT NULL) AS current_has_drape,
+      EXISTS (SELECT 1 FROM assets_3d WHERE product_id = ${productId} AND id = ${assetId} AND drape_version IS NOT NULL) AS target_has_drape`;
+  if (row?.current_has_drape && !row.target_has_drape) {
+    throw new ConflictException({ code: 'ASSET_DRAPE_METADATA', message: DRAPE_REFUSAL });
+  }
+}
+
+/** CV2-24 4c: early 409 before a vendor upload, a parametric placeholder or a team delivery creates a version that could never be promoted. */
+export async function assertNotDrapeProduct(client: { asset3D: { count(args: { where: { productId: string; isCurrent: boolean; drapeVersion: { not: null } } }): Promise<number> } }, productId: string): Promise<void> {
+  if (await client.asset3D.count({ where: { productId, isCurrent: true, drapeVersion: { not: null } } }) > 0) {
+    throw new ConflictException({ code: 'ASSET_DRAPE_METADATA', message: DRAPE_REFUSAL });
+  }
+}
+
 /** CV2-09a1 raw recess fields of a locked asset row, read under the product + asset locks. */
 export interface LockedAsset {
   id: string;

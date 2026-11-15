@@ -1,0 +1,186 @@
+# LV-5a — Ceiling surface extraction and the tray ceiling (spec)
+
+Status: rev 2, 2026-11-13 (building-architect review applied, §11). Holds the **ceiling core** that LV-5b and LV-5d reuse, and the first ceiling delivery:
+a whole-room border (`ceilingFrame`) proposed from the scan. Thresholds marked † come from the LV-1 device run and an
+offline step on its scans. Specs only until the owner says otherwise. Depends on LV-2 (block, production sampler),
+LV-3s (capture accepts `ceilingFrame`, origin on the frame). Floors ship first (cross-plan order, 2026-11-10).
+
+## 1. Goal
+
+A room whose ceiling drops in a band along the walls (asma tavan çerçevesi) gets, after the scan, one card: the drop
+in cm and the band's width, and one tap adds it. The owner's salon is the golden case: border drop 11 cm by tape
+(LV-0b read 10–14 cm), with a sloped inner edge.
+
+## 2. Current state (verified on main 59a93340)
+
+- RoomPlan gives no ceiling surface. Field test 1 missed a 10–15 cm tray ceiling; LV-0b's depth histogram saw the
+  owner's 11 cm step as 10–14 cm in all 8 scans, without knowing where it is.
+- `LevelGrid` down side: per cell `downCount`, a 24-height reservoir (median, MAD), mean tilt. **Down class = normal
+  within 15° of straight down.** A face tilted more than 15° is in no class and is not stored (15°–75°), or is a
+  wall point (over 75°). So a sloped ceiling face steeper than 15° is invisible to the grid today (§3).
+- Room schema: `ceilingHeight` (one number, the median wall height in a capture), `ceilingFrame {width, elevation,
+  transition?}` (a band of `width` along every wall, dropped by `elevation`), `ceilingAreas` (at most one;
+  rectangle, polygon or split; `transition` CHAMFER or FULL, LV-5e). Engine: `ceilingSurface.ts` (`ceilingFaces`),
+  `ceilingAreas.ts` (`validateCeilingAreas`, frame rules `CEILING_FRAME_*`).
+- Capture: `structures.ts` (`deriveRoomStructure`) turns a RoomPlan box that reaches the ceiling into one bulkhead
+  area; hint `POSSIBLE_BULKHEAD`. The capture DTO has no `ceilingFrame` (LV-3s adds it).
+- **Ceiling height trap.** In a room with a border, the walls end at the **lower** band, so the median wall height
+  is the low ceiling. Adding a frame that drops further would count the drop twice.
+
+## 3. Sampler addition (DEBUG first, then production with LV-2c)
+
+- A third class, **slope**: normals facing down, tilted 15°–75° from straight down (the extractor reads only those
+  at least 1.6 m† above the floor). Per cell: `slopeCount`, a height reservoir (median, MAD), mean tilt, and the mean azimuth of the
+  horizontal part of the normal (sums of sin and cos, so the plane's fall direction is known).
+- Serialized in DEBUG as the sparse section `grid.slope {row, count, medianMm, madMm, tiltDeciDeg, azimuthDeg}`
+  for cells with ≥ 5 slope samples (`LV-1c-grid-additions-stair-probe.md` §2.2 is the definition); replay reads it.
+  Same retention rule as the rest of the grid.
+- Goes into the one native build that LV-1, LV-2 §7 and LV-6p share. Until then LV-1's `downTilt` histogram covers
+  0–15° only, which cannot answer correction 3 of LV-00 for the owner's slope.
+
+## 4. Ceiling core (`LevelExtractor`, shared by LV-5a, LV-5b, LV-5d)
+
+Input: down and slope cells, the placement, the floor polygon, walls and openings, RoomPlan objects, the depth floor.
+Heights are **above the depth floor** (the base of LV-2 §5.5).
+
+1. **Cells.** Down or slope cells with count ≥ 3† and MAD ≤ 20 mm† (ceilings are farther than floors; the LV-1 run
+   gives the real noise by range), height from 1.8 m to 6 m above the floor. Cells within 12 cm† of a wall line are
+   kept but marked `edge` (door heads and kartonpiyer live there; a perde kutusu is deeper and is LV-5b's).
+2. **Patches.** Region growing over neighbouring cells whose heights fit **one plane** within 1.5 cm† (the plane is
+   refitted by least squares on the cell medians as the patch grows, so a gentle slope is one patch, not a
+   staircase of flat ones). Slopes of 3°–15° arrive as ordinary down cells (their `downTilt` says so); steeper ones
+   as slope-class cells; both feed the same fit. An 11 cm drop over a 45 cm run is 13.7° and never reaches the
+   slope class. A patch has: plane (height at its centroid, tilt, fall direction), outline, area,
+   coverage, MAD about the plane.
+3. **Kinds.** `flat` (tilt under 3°†), `slope` (3°–75°). Patches under 0.25 m²† are dropped unless they are a slope
+   band joining two flat patches.
+4. **Main ceiling.** The **highest** flat plateau (flat patches at one height within 2 cm†) holding at least
+   0.5 m²† or 20 %† of the observed ceiling. Not the largest: a wide suspended panel under a narrow strip of slab
+   must read as a drop, never as a negative one. `mainHeight` is its height above the depth floor. LV-5b and LV-5d
+   use the same definition.
+5. **Lower surfaces.** Every other patch, with its drop below `mainHeight` (for a slope: the drop at its low edge
+   and at its high edge).
+6. **Rejections, as evidence**: a patch whose footprint lies under 0.25 m² (lamps, the underside of a wall-mounted
+   air conditioner, curtain boxes); a patch under 1.8 m (wall cabinets); a patch wholly inside 12 cm† of the walls
+   (door and window heads, kartonpiyer); a patch over a RoomPlan object that reaches the ceiling is kept
+   and flagged `objectAbove` (field test 1: a real bulkhead was labelled `storage`).
+7. **Unknown.** Ceiling not observed: the share of the floor polygon with no usable down or slope cell, and up to 8
+   polygons of it. Users rarely point the phone up; this is expected to be large.
+
+Block section:
+
+```ts
+CaptureCeiling {
+  mainHeight: number;               // above the depth floor, m
+  noiseMad: number; coverage: number; unplaced: boolean;
+  patches: { kind: 'flat' | 'slope'; polygon: Vec2[]; area: number; coverage: number; mad: number;
+             height: number;        // at the centroid, above the depth floor
+             drop: number;          // below mainHeight at the lowest point, m
+             tilt: number; fall: number | null;   // degrees; fall = direction of descent in the processed frame
+             wallContact: number; objectAbove: boolean }[];   // at most 12, largest first, the main ceiling excluded
+  frame?: CaptureCeilingFrame;      // §5
+  unknown: Vec2[][];
+}
+```
+
+## 5. Frame detection
+
+A frame is a lower band that follows the walls.
+
+1. For each wall, the **profile** of ceiling height against distance from the wall, over the wall's length in 5 cm
+   steps of distance, from the cells in front of it (openings do not interrupt it; the band runs over doors).
+2. A wall **has a band** when the profile is lower than `mainHeight` by ≥ 5 cm† from the wall outward and then
+   rises to `mainHeight`. `drop` is the band's median drop. Three distances are read on the profile: `d10`, `d50`,
+   `d90`, where the height has recovered 10 %, 50 % and 90 % of the drop.
+3. **Engine convention** (`ceilingFrameTransitionGeometry`: `width` runs from the wall to where the ceiling is back
+   at full height, the slope lies inside it, and `run < width`):
+   - `run` = (`d90` − `d10`) / 0.8, the horizontal extent of the fitted slope; under 5 cm† it is a vertical step
+     and `run` is null;
+   - `width` = `d50` + `run` / 2 (the high edge of the slope); for a vertical step `width` = `d50`;
+   - a band counts when `width` ≥ 20 cm†.
+4. A **frame** exists when walls holding ≥ 75 %† of the observed perimeter have a band, their drops agree within
+   3 cm†, and the middle of the room holds a flat patch at `mainHeight`. The frame's `width` is the **median** of
+   the walls' widths. A wall whose band is wider than the median by more than 10 cm† (typically the curtain wall:
+   border plus perde kutusu) does not veto the frame; its extra strip is handed to LV-5b as a soffit of the same
+   drop.
+5. **Inner edge.** `run` of the frame is the median of the walls' runs; CHAMFER is offered only when `run` is not
+   null on walls holding at least half of the band length and `run < width`.
+6. Observed walls only: a wall whose ceiling was not seen neither supports nor vetoes. Under 50 %† of the perimeter
+   observed → no frame is offered; the card of §7 asks for a rescan instead.
+
+```ts
+CaptureCeilingFrame { width: number; drop: number; run: number | null; walls: number;   // share of perimeter with a band
+                      perimeterObserved: number; widthSpread: number; dropSpread: number;
+                      confidence: 'HIGH' | 'MEDIUM' | 'LOW' }
+```
+
+Bands on some walls only (a bulkhead on one side, an L) are **not** a frame: they stay patches for LV-5b.
+
+## 6. Normalizer and the room
+
+- `ceilingHeight`: **any confirmed ceiling candidate** (this frame, LV-5b's areas, LV-5d's steps) sets the room's
+  ceiling height to `mainHeight`, measured from the room's floor after any re-basing (LV-3 §4), in the same tap and
+  the same undo step. Drops are always measured from `mainHeight`, so nothing is counted twice whichever side of a
+  step is larger. Without a confirmed candidate today's median wall height stays; when `mainHeight` and the wall
+  height differ by more than 5 cm† with nothing offered, one information line says so and nothing changes.
+- **Frame or area, not both, until the list editor exists.** The web editor holds either a frame or one ceiling
+  area (`DimensionsTab.tsx`: "never both at once"; a save writes one of them) and the phone's room review reads
+  `ceilingAreas[0]`. Until LV-5b's editor part ships, a capture that confirms a frame sends no ceiling area: a
+  bulkhead proposal from `deriveRoomStructure` is then shown as "ölçüldü, henüz eklenemiyor".
+- Frame → `ceilingFrame {width, elevation: drop, transition?}`: `width` and `drop` rounded to the centimetre;
+  `transition: {kind: 'CHAMFER', run}` when `run` is known and passes the engine's chamfer limits
+  (`ceilingFrameTransitionGeometry`), else vertical with the line "Kenar eğimli görünüyor, dik olarak eklendi".
+- The candidate must pass `validateCeilingAreas` (frame range, headroom, `CEILING_FRAME_TOO_WIDE`).
+- `origin {source: 'SCAN', confidence, scanElevation: drop, analysis: 'lv5-1'}` on the frame (LV-3s).
+
+## 7. What the person sees
+
+- Card: "Tavanda kenar boyunca 11 cm aşağı inen bir asma tavan çerçevesi bulduk (genişlik ≈ 45 cm)". A small plan
+  with the band filled. **Doğru / Düzelt / Kaldır**, as for floors; nothing is added without a tap.
+- Düzelt: drop (1 cm), width (5 cm), inner edge Dik / Eğimli with the run (5 cm).
+- When the ceiling was mostly not observed: no card; one line "Tavan az tarandı. Tavandaki kot farkları için
+  telefonu yukarı doğru tutarak yeniden tarayın." with **Yeniden tara**. Shown only when a lower patch was seen
+  somewhere (otherwise flat ceilings would nag everyone).
+- No technical words.
+- Room labels and plan exports of a room with a border show both heights (middle and under the band). A band
+  height under the 2.60 m of PAİY 28 is a note for the architect view, never an error.
+
+## 8. Gates
+
+| Gate | Threshold | Decides |
+|---|---|---|
+| G5a-drop | salon: frame offered, drop within 3 cm of the tape, in at least 2 of 3 scans | shipping to the owner |
+| G5a-width | border width within 10 cm of the tape; run within 10 cm when offered | the same |
+| G5a-false | false-step room and one other flat-ceiling room: no frame, no ceiling card | the same |
+| G5a-height | `mainHeight` within 3 cm of the tape (2.75 m in the salon) | the ceiling-height rule of §6 |
+| G5a-breadth | before anyone but the owner: 3 homes, among them a second tray ceiling, a cornice-only room and a room with curtain boxes; zero false frames | Release for everyone |
+
+Tape needed from the owner (still open since LV-5e): the frame's border width and the slope's horizontal run.
+
+## 9. Tests
+
+- **Swift host tests, synthetic cells**: flat ceiling; frame with a vertical edge; frame with a 30° and a 60° edge
+  (needs the slope class); band on two walls only (no frame); cornice of 8 cm (rejected); curtain box on one wall;
+  ceiling seen only in the middle (no frame, coverage line); a lamp; wall cabinets at 1.45 m; a bulkhead under a
+  `storage` box (`objectAbove`).
+- **Python**: the same on replay (`--ceiling`).
+- **Normalizer (Jest)**: frame candidate, ceiling-height rule, chamfer limits, payload key lists, origin.
+- **API**: capture with a frame (LV-3s).
+- **Device (owner)**: salon and false-step room, with the tape values.
+
+## 10. Out of scope
+
+Bulkheads, beams and partial bands (LV-5b); straight steps and whole sloped ceilings (LV-5d); pitched roofs with a
+ridge; live coaching to look up; ceiling materials.
+
+## 11. Review record (rev 1 → rev 2, building architect)
+
+1. Frame `width` and `run` used conventions the engine does not (width at half the drop, run as 10–90 %) → the
+   engine's: width to the high edge, run = d10–90 / 0.8, CHAMFER only with `run < width` (§5).
+2. Main ceiling defined three ways across LV-5a and LV-5d → the highest plateau; every confirmed ceiling candidate
+   sets `ceilingHeight` in the same undo step (§4.4, §6).
+3. The editors hold a frame or one area → frame or area, not both, until LV-5b's list editor (§6).
+4. Width spread of 10 cm would refuse real borders that are wider on the curtain wall → median width, extra strip
+   to LV-5b (§5.4).
+5. Slopes of 3°–15° are down-class cells → one plane fit over both classes (§4.2).
+6. Wall exclusion unified at 12 cm; wording of the card; both heights on labels (§4, §7).

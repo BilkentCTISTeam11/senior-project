@@ -7,7 +7,7 @@ import {
   type SceneDocument,
   type Vec2,
 } from '@keyif/scene-schema';
-import { ceilingElevationAt, ceilingFrameOpenPolygon } from './ceilingAreas';
+import { ceilingAreaOutline, ceilingElevationAt, ceilingFrameOpenPolygon } from './ceilingAreas';
 import type { CeilingMembersField } from './ceilingSurface';
 import { WINDOW_SILL_INWARD_REACH } from './geometry';
 import { type WallSegment, wallsOf } from './polygon';
@@ -96,13 +96,9 @@ export function railLocalCeiling(
   if (!wall) return room.ceilingHeight;
   const edges: [Vec2, Vec2][] = [];
   for (const area of room.ceilingAreas ?? []) {
-    const c: Vec2[] = [
-      [area.x, area.z],
-      [area.x + area.width, area.z],
-      [area.x + area.width, area.z + area.depth],
-      [area.x, area.z + area.depth],
-    ];
-    for (let i = 0; i < 4; i++) edges.push([c[i]!, c[(i + 1) % 4]!]);
+    // The area's real outline (LV-5c polygon, split side or the rectangle), not its bounding box.
+    const c = ceilingAreaOutline(area);
+    for (let i = 0; i < c.length; i++) edges.push([c[i]!, c[(i + 1) % c.length]!]);
   }
   const open = room.ceilingFrame ? ceilingFrameOpenPolygon(room.floorPolygon, room.ceilingFrame) : null;
   if (open) for (let i = 0; i < open.length; i++) edges.push([open[i]!, open[(i + 1) % open.length]!]);
