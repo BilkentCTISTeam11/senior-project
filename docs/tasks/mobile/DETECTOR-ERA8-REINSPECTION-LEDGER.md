@@ -54,5 +54,7 @@ Notes
 - M55 second-side re-pass of f42, f43, f63, f65, f74, f76, f80: guard posts added in f65 and f74 (balustrade_1); f42, f43, f63
   show only the stair underside, f76 and f80 show one guard side only. Re-certified (rev 158).
 - On disk: 62 homes; 60 stores finished with pending 0 (53 at era7, 7 certified at era8: M41, M47, M51, M52, M54, M55, M60);
-  E01 unchanged (byte-equal to the pre-era8 backup), E02 has no labels (test home). The `snapshot_owner` era check with the
-  final config is still to run as the first export step.
+  E01 unchanged (byte-equal to the pre-era8 backup), E02 has no labels (test home). Read-only `snapshot_owner` with
+  `final-2026-11-era7-all60.yaml` (deployed 59225b4f): 60 homes, 4090 records, all rule `frozen_era7_sizes_plus_era8`, stale 0,
+  rescoped 4090. That config is the 85-class era7 template, so the stairs group is not in it; an era8 88-class export config is
+  the next spec (DETECTOR-ERA8-EXPORT-SPEC.md).
