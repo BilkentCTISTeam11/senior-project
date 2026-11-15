@@ -4,8 +4,10 @@ import {
   DETECTED_CURTAIN_OVERHANG,
   DETECTED_HINTS_VERSION,
   DETECTED_REASON_ORDER,
+  capturedAxisMask,
   detectedOpeningRuns,
   detectedPlacementHints,
+  detectorAxisMask,
   levelFromShares,
 } from './detectedPlacement';
 
@@ -536,7 +538,7 @@ describe('purity', () => {
   });
 
   it('exports its version and a reason order that lists every reason once', () => {
-    expect(DETECTED_HINTS_VERSION).toBe(1);
+    expect(DETECTED_HINTS_VERSION).toBe(2);
     expect(new Set(DETECTED_REASON_ORDER).size).toBe(DETECTED_REASON_ORDER.length);
   });
 });
@@ -557,5 +559,36 @@ describe('rejectOpening (the worker passes R3)', () => {
     const r = room({ openings: [opening('win', 'WINDOW', 2, 1)], capturedObjects: [curtain('c', 1, 2.5)] });
     detectedPlacementHints(r, { rejectOpening: (_o, span) => { seen.push([span.start, span.end]); return false; } });
     expect(seen).toEqual([[2, 3]]);
+  });
+});
+
+
+describe('captureQuality (M9-7b S2)', () => {
+  const q = (over: Record<string, unknown> = {}) => ({ v: 1 as const, score: 0.9, n: 12, size: { w: 'MEASURED', h: 'MEASURED', d: 'DEFAULT' } as const, facing: 'NONE' as const, ...over });
+  const withQ = (id: string, quality: unknown, extra: Partial<CapturedObject> = {}) => plantAt(id, 3, 2.5, { captureQuality: quality as never, ...extra });
+  it('a healthy quality adds no reason', () => {
+    expect(detectedPlacementHints(room({ capturedObjects: [withQ('p', q())] })).get('p')).toEqual({ hintQuality: 'OK', reasons: [] });
+  });
+  it('a best score under 0.6 is LOW_SCORE, fewer than 5 observations FEW_OBS, and both are LOW', () => {
+    expect(reasonsOf(room({ capturedObjects: [withQ('p', q({ score: 0.59 }))] }), 'p')).toEqual(['LOW_SCORE']);
+    expect(reasonsOf(room({ capturedObjects: [withQ('p', q({ n: 4 }))] }), 'p')).toEqual(['FEW_OBS']);
+    expect(reasonsOf(room({ capturedObjects: [withQ('p', q({ score: 0.3, n: 2 }))] }), 'p')).toEqual(['LOW_SCORE', 'FEW_OBS']);
+    expect(reasonsOf(room({ capturedObjects: [withQ('p', q({ score: 0.6, n: 5 }))] }), 'p')).toEqual([]); // the bars are inclusive
+  });
+  it('the stored size status beats the inference from the saved size: CLAMPED says so even for a size on no bound, and MEASURED overrides a size that sits on one', () => {
+    expect(reasonsOf(room({ capturedObjects: [withQ('p', q({ size: { w: 'CLAMPED', h: 'MEASURED', d: 'DEFAULT' } }))] }), 'p')).toEqual(['CLAMPED_W']);
+    // A plant 0.15 m wide is on the lower bound of its width range: inferred CLAMPED_W without a quality, not with a MEASURED one.
+    const narrow = plantAt('n', 3, 2.5, { width: 0.15 });
+    expect(reasonsOf(room({ capturedObjects: [narrow] }), 'n')).toContain('CLAMPED_W');
+    expect(reasonsOf(room({ capturedObjects: [{ ...narrow, captureQuality: q() as never }] }), 'n')).toEqual([]);
+  });
+  it('the axis mask follows the stored statuses: only MEASURED axes count', () => {
+    expect(detectorAxisMask('DETECTOR', 'decor.plant', [], q() as never)).toEqual([true, true, false]);
+    expect(detectorAxisMask('DETECTOR', 'decor.plant', [], q({ size: { w: 'CLAMPED', h: 'MEASURED', d: 'MEASURED' } }) as never)).toEqual([false, true, true]); // a P2 measured depth
+    expect(detectorAxisMask('ROOMPLAN', 'decor.plant', [], q() as never)).toBeUndefined();
+    expect(capturedAxisMask(withQ('p', q({ size: { w: 'MEASURED', h: 'DEFAULT', d: 'MEASURED' } })), CEILING)).toEqual([true, false, true]);
+  });
+  it('a corrected box is not hinted at all, whatever its quality says', () => {
+    expect(detectedPlacementHints(room({ capturedObjects: [withQ('p', q({ score: 0.1 }), { userCorrected: true })] })).size).toBe(0);
   });
 });

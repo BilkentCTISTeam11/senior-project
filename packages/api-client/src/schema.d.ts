@@ -6119,6 +6119,10 @@ export interface components {
         CapturedObjectInputDto: {
             /** @enum {string} */
             anchor?: "FLOOR" | "WALL" | "CEILING" | "SURFACE";
+            /** @description M9-7b S2: what the capture knew about a DETECTOR box `{v: 1, score, n, size: {w, h, d: MEASURED | CLAMPED | DEFAULT}, facing?, ...}`. Optional and best effort: it is kept only for a DETECTOR object and a malformed, unknown-version or misplaced value is dropped silently, never a 400. Server-owned after capture: no update path takes it, and a retype deletes it. The server lists `capture-quality@1` in `GET /health` `capabilities` once it accepts the field. */
+            captureQuality?: {
+                [key: string]: unknown;
+            };
             category: string;
             colorHex?: string;
             depth: number;

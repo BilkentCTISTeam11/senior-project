@@ -4,6 +4,7 @@ import type { RoomDocument } from '@keyif/scene-schema';
 import { client } from '../api/client';
 import { queryClient } from '../api/queryClient';
 import { refreshRooms } from '../rooms/rooms.api';
+import { forServerCaptureQuality } from './captureQuality';
 
 /** P3-2 §5.2 / §5.3 endpoints through the regenerated api-client, plus the review's home edits (§2.4). */
 
@@ -32,8 +33,9 @@ export const useHomes = (enabled = true) =>
   useQuery({ queryKey: homesKey, queryFn: () => unwrap<HomeSummary[]>(client.GET('/api/v1/homes')), enabled, staleTime: 60_000 });
 
 /** 201 created or 200 replay: both resolve with the original ids. */
-export function postCaptureHomeRoom(body: CaptureHomeRoomBody): Promise<CaptureHomeRoomResult> {
-  return unwrap<CaptureHomeRoomResult>(client.POST('/api/v1/homes/capture/rooms', { body }));
+export async function postCaptureHomeRoom(body: CaptureHomeRoomBody): Promise<CaptureHomeRoomResult> {
+  // M9-7b S2: `captureQuality` only goes to an API that lists `capture-quality@1` (a home capture room is the same DTO).
+  return unwrap<CaptureHomeRoomResult>(client.POST('/api/v1/homes/capture/rooms', { body: await forServerCaptureQuality(body) }));
 }
 export function putCaptureLayout(homeId: string, body: CaptureLayoutBody): Promise<CaptureLayoutResult> {
   return unwrap<CaptureLayoutResult>(client.PUT('/api/v1/homes/{id}/capture-layout', { params: { path: { id: homeId } }, body }));

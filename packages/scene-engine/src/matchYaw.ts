@@ -66,6 +66,8 @@ export interface MatchYawBox {
   rotationY: number;
   /** `effectiveAnchor` of the raw box. */
   anchor: AnchorType;
+  /** M9-7b S2 `captureQuality.facing` of a DETECTOR box (where its yaw came from); absent for an older room and for other sources. */
+  facing?: 'WALL' | 'VIEW' | 'NONE';
 }
 
 export interface MatchYawContext {
@@ -179,6 +181,7 @@ function poseOf(raw: CapturedObject, scene: Pick<SceneDocument, 'capturedEdits'>
       position: { x: raw.position.x + (moves ? move.dx : 0), z: raw.position.z + (moves ? move.dz : 0) },
       rotationY: raw.rotationY + userTurn,
       anchor: effectiveAnchor(raw),
+      ...(raw.source === 'DETECTOR' && raw.captureQuality?.facing ? { facing: raw.captureQuality.facing } : {}),
     },
   };
 }
@@ -313,10 +316,11 @@ const result = (box: MatchYawBox, turn: MatchTurn, confidence: MatchYaw['confide
 /**
  * SEAM (M9-7a R5, review A4). "This box has no facing": a detector or manual box that stands away from every wall has yaw 0 only because nothing set
  * it (a detector box near a wall takes the wall's yaw). Today this is INFERRED from `rotationY == 0`, which cannot tell "no facing" from a real yaw of 0.
- * TODO(M9-7b S2): once `captureQuality.facing` is stored on the captured object, read it here instead and keep the inference only for rooms scanned
- * before it existed. Do not build the field in this function.
+ * M9-7b S2: `captureQuality.facing` is read first (`MatchYawBox.facing`); the inference above stays for rooms scanned before the field existed and for MANUAL boxes.
  */
 export function boxCarriesNoFacing(box: MatchYawBox, walls: readonly WallSegment[]): boolean {
+  // S2: the capture's own record of where the yaw came from wins: NONE is no facing (whatever the yaw number is), WALL and VIEW are one.
+  if (box.facing !== undefined) return box.facing === 'NONE';
   return (
     (box.source === 'DETECTOR' || box.source === 'MANUAL') &&
     Math.abs(box.rotationY) <= 1e-9 &&

@@ -12,8 +12,10 @@ import { DETECTED_HINTS_VERSION, detectedOpeningRuns, detectedPlacementHints } f
  *  - a bump needs a new entry here (keep the old ones) and the worker's `matcher version` pin (apps/worker detected-hints.test.ts) must name the matcher
  *    version that ships with it.
  */
+/** Version 1 is the hint set of p1b.4 (its fixture is gone: S2 added objects, so only the CURRENT version is verified); keep the old entries as the record. */
 const FINGERPRINTS: Readonly<Record<number, string>> = {
   1: '368cb32da0c79b52',
+  2: 'a51223c38fb6745c',
 };
 
 const CEILING = 2.6;
@@ -35,6 +37,10 @@ const room = {
     obj('plant-floor', 'decor.plant', [0.5, 1, 0.5], [1, 0, 4], { anchor: 'FLOOR' }), obj('plant-in', 'decor.plant', [0.5, 1, 0.5], [1.6, 0.4, 1.2], { anchor: 'FLOOR' }),
     obj('twin-a', 'decor.plant', [0.8, 1.2, 0.8], [1.5, 0, 3.5], { anchor: 'FLOOR' }), obj('twin-b', 'decor.plant', [0.5, 1, 0.5], [1.6, 0, 3.4], { anchor: 'FLOOR' }),
     obj('chand', 'lighting.chandelier', [0.8, 0.7, 0.8], [3, CEILING - 0.7, 2.5], { anchor: 'CEILING' }),
+    // S2: stored capture quality: a low best score, few observations, a CLAMPED width on a size on no bound, a healthy one
+    obj('q-score', 'decor.plant', [0.5, 1, 0.5], [5.4, 0, 4.4], { anchor: 'FLOOR', captureQuality: { v: 1, score: 0.4, n: 20, size: { w: 'MEASURED', h: 'MEASURED', d: 'DEFAULT' }, facing: 'NONE' } }),
+    obj('q-obs', 'decor.plant', [0.5, 1, 0.5], [0.4, 0, 4.6], { anchor: 'FLOOR', captureQuality: { v: 1, score: 0.9, n: 2, size: { w: 'MEASURED', h: 'MEASURED', d: 'DEFAULT' }, facing: 'WALL' } }),
+    obj('q-clamp', 'decor.plant', [0.6, 1, 0.5], [5.2, 0, 0.6], { anchor: 'FLOOR', captureQuality: { v: 1, score: 0.9, n: 20, size: { w: 'CLAMPED', h: 'MEASURED', d: 'DEFAULT' } } }),
     { ...obj('cab', 'storage.cabinet', [0.9, 1.6, 0.6], [1.2, 0, 1.2], { anchor: 'FLOOR' }), source: 'ROOMPLAN' },
   ],
 } as unknown as RoomDocument;
@@ -50,7 +56,7 @@ describe('DETECTED_HINTS_VERSION is tied to the rules (review B7)', () => {
   it('the fixture exercises every kind of hint', () => {
     const hints = detectedPlacementHints(room, { rejectOpening: (op) => op.type === 'DOOR' && op.width < 1.2 });
     const reasons = new Set([...hints.values()].flatMap((h) => h.reasons));
-    for (const r of ['CLAMPED_W', 'CLAMPED_H', 'PAST_WALL_END', 'NO_OPENING', 'FRAGMENT', 'LIFTED_TO_LEVEL', 'STRADDLES_LEVEL', 'INSIDE_ROOMPLAN', 'DUPLICATE'] as const) expect(reasons.has(r), r).toBe(true);
+    for (const r of ['CLAMPED_W', 'CLAMPED_H', 'PAST_WALL_END', 'NO_OPENING', 'FRAGMENT', 'LIFTED_TO_LEVEL', 'STRADDLES_LEVEL', 'INSIDE_ROOMPLAN', 'DUPLICATE', 'LOW_SCORE', 'FEW_OBS'] as const) expect(reasons.has(r), r).toBe(true);
     expect([...hints.values()].some((h) => h.opening)).toBe(true);
     expect(detectedOpeningRuns(room, hints).length).toBeGreaterThan(0);
   });

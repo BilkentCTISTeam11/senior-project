@@ -9,6 +9,7 @@ import {
   toCaptureKey,
   type AnchorType,
   type CapturedObject,
+  type CaptureQuality,
   type RoomDocument,
   type RoomOpening,
   type Vec2,
@@ -31,7 +32,7 @@ import type { MatchAxisMask } from './matchYaw';
  */
 
 /** Bumped when the rules change; the worker records it in its run params. */
-export const DETECTED_HINTS_VERSION = 1;
+export const DETECTED_HINTS_VERSION = 2;
 /** A curtain binds to an opening whose span lies within this gap of the curtain's span: rod overhang (10 to 20 cm a side) plus fragment offsets. */
 export const DETECTED_CURTAIN_OPENING_REACH = 0.4;
 /** Owner Q2 (a): a curtain bound to an opening is as wide as the opening plus this much on each side. */
@@ -48,6 +49,12 @@ export const DETECTED_CEILING_EPS = 1e-3;
 export const DETECTED_NESTED_GROW_M = 0.05;
 /** R5: two ground clusters of one key further apart than this in height are two levels, never one object (native `detectorGroundRelated`). */
 export const DETECTED_DUPLICATE_DY_M = 0.5;
+/**
+ * S2: a stored `captureQuality` below these bars makes the box LOW (`LOW_SCORE`, `FEW_OBS`). They are the native mark bars (`n >= 3`, class threshold 0.5 to 1) plus a margin; to be
+ * re-tuned after scan day (the LOW share of a room's detector boxes is in the run counts: above 40 % the bars are revisited before anything relies on them).
+ */
+export const DETECTED_LOW_SCORE = 0.6;
+export const DETECTED_FEW_OBSERVATIONS = 5;
 /** R5 (b): the overlap of the two boxes, as a share of the smaller volume. */
 export const DETECTED_DUPLICATE_OVERLAP = 0.5;
 
@@ -72,8 +79,9 @@ export type DetectedReason =
   | 'CLAMPED_W'
   | 'CLAMPED_H'
   | 'CLAMPED_D'
-  /** Reserved for S2 (`captureQuality`); never produced by S1a-1. */
+  /** S2 (`captureQuality`): the stored best score is under `DETECTED_LOW_SCORE`. */
   | 'LOW_SCORE'
+  /** S2: fewer than `DETECTED_FEW_OBSERVATIONS` observations. */
   | 'FEW_OBS';
 
 /**
@@ -120,6 +128,7 @@ interface Box {
   h: number;
   r: number;
   volume: number;
+  quality?: CaptureQuality;
 }
 
 const EMPTY_AREAS: RoomDocument['raisedAreas'] = [];
@@ -132,14 +141,22 @@ function boxOf(object: CapturedObject): Box {
     object, id: object.id, key: toCaptureKey(object.category, undefined, object.rawCategory), anchor: effectiveAnchor(object),
     x: object.position.x, y: object.position.y, z: object.position.z, w: object.width, d: object.depth, h: object.height,
     r: object.rotationY, volume: object.width * object.depth * object.height,
+    ...(object.captureQuality ? { quality: object.captureQuality } : {}),
   };
 }
 const corners = (b: Box, grow = 0): Vec2[] => footprintCorners({ cx: b.x, cz: b.z, width: b.w + 2 * grow, depth: b.d + 2 * grow, rotationY: b.r });
 const near = (a: number, b: number, eps: number) => Math.abs(a - b) <= eps;
 
 /** Rule 6 for one box: the sides that sit on a `detectedMarkSize` bound (or a full-height upright box) were clamped by the normaliser. */
-function clampReasonsOf(b: Pick<Box, 'key' | 'anchor' | 'w' | 'h' | 'd'>, ceiling: number): Set<DetectedReason> {
+function clampReasonsOf(b: Pick<Box, 'key' | 'anchor' | 'w' | 'h' | 'd'> & { quality?: CaptureQuality }, ceiling: number): Set<DetectedReason> {
   const found = new Set<DetectedReason>();
+  // S2: the normaliser's own record of what it clamped beats the inference from the saved size.
+  if (b.quality) {
+    if (b.quality.size.w === 'CLAMPED') found.add('CLAMPED_W');
+    if (b.quality.size.h === 'CLAMPED') found.add('CLAMPED_H');
+    if (b.quality.size.d === 'CLAMPED') found.add('CLAMPED_D');
+    return found;
+  }
   const bounds = detectedSizeBounds(b.key, b.anchor, ceiling);
   const onBound = (value: number, range: readonly number[]) => range.some((bound) => near(value, bound, DETECTED_CLAMP_EPS));
   if (onBound(b.w, bounds.width)) found.add('CLAMPED_W');
@@ -157,8 +174,10 @@ function clampReasonsOf(b: Pick<Box, 'key' | 'anchor' | 'w' | 'h' | 'd'>, ceilin
  * height) and an axis the normaliser clamped is a bound, not a measurement. Other sources have every axis (undefined). The worker's `axisMaskFor`
  * calls this with the reasons of `detectedPlacementHints`; the editor's manual replace uses `capturedAxisMask`.
  */
-export function detectorAxisMask(source: string | undefined, key: string, reasons: readonly DetectedReason[]): MatchAxisMask | undefined {
+export function detectorAxisMask(source: string | undefined, key: string, reasons: readonly DetectedReason[], quality?: CaptureQuality): MatchAxisMask | undefined {
   if (source !== 'DETECTOR') return undefined;
+  // S2: a stored per-axis status says exactly which axes the detector measured (DEFAULT and CLAMPED are not).
+  if (quality) return [quality.size.w === 'MEASURED', quality.size.h === 'MEASURED', quality.size.d === 'MEASURED'];
   const flat = FLAT_DETECTED_KEYS.includes(key);
   return [!reasons.includes('CLAMPED_W'), !flat && !reasons.includes('CLAMPED_H'), flat && !reasons.includes('CLAMPED_D')];
 }
@@ -170,7 +189,7 @@ export function detectorAxisMask(source: string | undefined, key: string, reason
 export function capturedAxisMask(object: CapturedObject, ceilingHeight: number): MatchAxisMask | undefined {
   if (object.source !== 'DETECTOR' || object.userCorrected) return undefined;
   const b = boxOf(object);
-  return detectorAxisMask(object.source, b.key, [...clampReasonsOf(b, ceilingHeight)]);
+  return detectorAxisMask(object.source, b.key, [...clampReasonsOf(b, ceilingHeight)], object.captureQuality);
 }
 
 /** The hints of a room, by captured-object id. Only visible, uncorrected DETECTOR objects of anchor WALL, FLOOR or CEILING have an entry. */
@@ -236,6 +255,12 @@ export function detectedPlacementHints(room: DetectedHintRoom, opts?: DetectedHi
     add(b.id, 'NO_OPENING');
   }
   for (const b of eligible) for (const reason of clamps.get(b.id)!) add(b.id, reason);
+  // S2: a box the detector saw rarely or with a low best score is LOW whatever its size.
+  for (const b of eligible) {
+    if (!b.quality) continue;
+    if (b.quality.score < DETECTED_LOW_SCORE - 1e-9) add(b.id, 'LOW_SCORE');
+    if (b.quality.n < DETECTED_FEW_OBSERVATIONS) add(b.id, 'FEW_OBS');
+  }
 
   // Rule 1: the level a FLOOR item stands on (the normaliser saves y = 0 for every floor item).
   const index = opts?.index;

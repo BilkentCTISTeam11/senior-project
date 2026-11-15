@@ -444,3 +444,25 @@ describe('matchYawContexts (review C5)', () => {
     expect(batch('c')!.neighbours.map((n) => n.id)).toEqual(['s', 'f']);
   });
 });
+
+// M9-7b S2: `captureQuality.facing` replaces the yaw-0 heuristic at the `boxCarriesNoFacing` seam.
+describe('captureQuality.facing at the NO_FACING seam (M9-7b S2)', () => {
+  const quality = (facing: 'WALL' | 'VIEW' | 'NONE') => ({ v: 1, score: 0.9, n: 9, size: { w: 'MEASURED', h: 'MEASURED', d: 'DEFAULT' }, facing });
+  const detChair = (facing?: 'WALL' | 'VIEW' | 'NONE', yaw = 0, x = 2.5, z = 2.0) => {
+    const room = RoomDocumentSchema.parse({
+      schemaVersion: 1, source: 'CAPTURE', originClass: 'A', floorPolygon: POLY, ceilingHeight: 2.7,
+      capturedObjects: [{ id: 'c', category: 'seating.chair', source: 'DETECTOR', anchor: 'FLOOR', width: 0.45, depth: 0.5, height: 0.9, position: { x, y: 0, z }, rotationY: yaw, ...(facing ? { captureQuality: quality(facing) } : {}) }],
+    });
+    return matchYawContext(room, sceneOf(), 'c')!;
+  };
+  it('NONE is no facing even at a non-zero yaw; WALL and VIEW are a facing even at yaw 0 far from every wall; absent keeps the old inference', () => {
+    expect(resolveMatchYaw(detChair('NONE', 1.2), product('sandalye', 0.45, 0.5), 'direct')).toMatchObject({ reason: 'NO_FACING', confidence: 'low' });
+    for (const facing of ['WALL', 'VIEW'] as const) expect(resolveMatchYaw(detChair(facing), product('sandalye', 0.45, 0.5), 'direct').reason, facing).not.toBe('NO_FACING');
+    expect(resolveMatchYaw(detChair(), product('sandalye', 0.45, 0.5), 'direct')).toMatchObject({ reason: 'NO_FACING' }); // yaw 0, away from walls: the inference
+    expect(resolveMatchYaw(detChair(undefined, 1.2), product('sandalye', 0.45, 0.5), 'direct').reason).not.toBe('NO_FACING'); // a real yaw
+  });
+  it('a RoomPlan box never reads the field (the yaw is the scan\'s)', () => {
+    const room = RoomDocumentSchema.parse({ schemaVersion: 1, source: 'CAPTURE', originClass: 'A', floorPolygon: POLY, ceilingHeight: 2.7, capturedObjects: [{ id: 'c', category: 'seating.chair', source: 'ROOMPLAN', width: 0.45, depth: 0.5, height: 0.9, position: { x: 2.5, y: 0, z: 2 }, rotationY: 1.2, captureQuality: quality('NONE') }] });
+    expect(matchYawContext(room, sceneOf(), 'c')!.box).not.toHaveProperty('facing');
+  });
+});

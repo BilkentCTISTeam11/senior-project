@@ -190,6 +190,36 @@ export const GeneratedModelSchema = z.object({
 });
 export type GeneratedModel = z.infer<typeof GeneratedModelSchema>;
 
+/**
+ * M9-7b S2: what the capture knew about one DETECTOR box (numbers only: no image, no pose, no session coordinate). Server-owned after capture
+ * (set by the phone's normaliser, parsed silently by the API, deleted by a retype). A future `v` or any malformed value parses to `undefined` on
+ * the object (`.catch`), so an older reader never loses the object list. Not strict: a v1 reader ignores new optional members.
+ */
+export const CaptureSizeStatusSchema = z.enum(['MEASURED', 'CLAMPED', 'DEFAULT']);
+export type CaptureSizeStatus = z.infer<typeof CaptureSizeStatusSchema>;
+export const CaptureQualitySchema = z.object({
+  v: z.literal(1),
+  /** The cluster's best score, 0..1. */
+  score: z.number().min(0).max(1),
+  /** Observations the box rests on. */
+  n: z.number().int().min(1).max(10000),
+  /** Per axis: measured by the detector, a bound the normaliser clamped to, or a per-class default (upright keys: d; flat keys: h). */
+  size: z.object({ w: CaptureSizeStatusSchema, h: CaptureSizeStatusSchema, d: CaptureSizeStatusSchema }),
+  /** Where `rotationY` came from: the wall normal, the camera-facing side, or nowhere (no front known). */
+  facing: z.enum(['WALL', 'VIEW', 'NONE']).optional(),
+  /** Raw box bottom above the floor before the normaliser's clamp (WALL items). */
+  preSnap: z.object({ baseYM: z.number().finite().min(-5).max(10).optional() }).optional(),
+  /** Native S3 only: the size median rests on truncated boxes. */
+  fragment: z.literal(true).optional(),
+  /** The native A1c tier. */
+  tier: z.literal('LOW').optional(),
+  /** P2: the depth-measured proxy box was used. */
+  box: z.enum(['DEPTH', 'RAY']).optional(),
+  /** P2: measured bottom above the processed floor (FLOOR, `box3d` only). */
+  baseYM: z.number().finite().min(-5).max(10).optional(),
+});
+export type CaptureQuality = z.infer<typeof CaptureQualitySchema>;
+
 export const CapturedObjectSchema = z.object({
   id: z.string().min(1),
   category: z.string().min(1),
@@ -206,6 +236,8 @@ export const CapturedObjectSchema = z.object({
   colorHex: ColorHexSchema.optional(),
   textureUrl: z.string().url().optional(),
   generatedModel: GeneratedModelSchema.optional(),
+  /** M9-7b S2: DETECTOR objects only; a malformed or future value parses to undefined and never fails the room. */
+  captureQuality: CaptureQualitySchema.optional().catch(undefined),
 });
 export type CapturedObject = z.infer<typeof CapturedObjectSchema>;
 

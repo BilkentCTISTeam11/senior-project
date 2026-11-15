@@ -42,7 +42,7 @@ const MODES = [{}, { sizeAuto: true }, { sizeAuto: true, sizeAutoAmbiguous: true
 
 // Review B7: the hint version is part of a run's identity. The rules are pinned per version in scene-engine (detectedHintsFingerprint.test.ts); this table says which
 // matcher version shipped which hint version. Change one without the other and this fails: bump both, and add the pair.
-const SHIPPED_PAIRS: Readonly<Record<string, number>> = { 'p1b.4': 1 };
+const SHIPPED_PAIRS: Readonly<Record<string, number>> = { 'p1b.4': 1, 'p1b.5': 2 };
 
 describe('matcher version', () => {
   it('B7: the matcher version and the hint version are a shipped pair (a new hint version needs a new matcher version)', () => {
@@ -50,11 +50,11 @@ describe('matcher version', () => {
     expect(DETECTED_HINTS_VERSION, `MATCHER_VERSION ${MATCHER_VERSION} shipped hint version ${SHIPPED_PAIRS[MATCHER_VERSION]}`).toBe(SHIPPED_PAIRS[MATCHER_VERSION]);
   });
 
-  it('is p1b.4 and records the hint version and the mask switch in the run params', async () => {
-    expect(MATCHER_VERSION).toBe('p1b.4');
+  it('is p1b.5 and records the hint version and the mask switch in the run params', async () => {
+    expect(MATCHER_VERSION).toBe('p1b.5');
     expect(DETECTOR_MASKED_FITS_AUTO).toBe(true);
     const { res } = await run(roomOf([plant('p', 3, 2.5)]), [prod('v', 'bitki', 0.5, 1, 0.5)]);
-    expect(res.params).toMatchObject({ detectedHintsVersion: 1, detectorMaskedFitsAuto: true });
+    expect(res.params).toMatchObject({ detectedHintsVersion: 2, detectorMaskedFitsAuto: true });
   });
 });
 
@@ -205,6 +205,32 @@ describe('the axis mask travels in the proposal (review A1)', () => {
     const rug = det('r', 'textiles.rug', 1.6, 0.02, 2.2, [3, 0, 2.5], { anchor: 'FLOOR' });
     const { p } = await run(roomOf([rug]), [prod('h', 'hali', 1.6, 0.02, 2.2)]);
     expect(entry(p, 'r').axisMask).toEqual([true, false, true]);
+  });
+});
+
+describe('captureQuality in the matcher (M9-7b S2)', () => {
+  const bitki = [prod('v', 'bitki', 0.5, 1, 0.5)];
+  const q = (over: Record<string, unknown> = {}) => ({ v: 1, score: 0.9, n: 12, size: { w: 'MEASURED', h: 'MEASURED', d: 'DEFAULT' }, facing: 'NONE', ...over });
+  it('a low best score or few observations make the box LOW (approximate, LOW_QUALITY, never AUTO) and name the reason; a healthy one is untouched', async () => {
+    for (const [over, reason] of [[{ score: 0.4 }, 'LOW_SCORE'], [{ n: 3 }, 'FEW_OBS']] as const) {
+      for (const mode of MODES) {
+        const { p } = await run(roomOf([plant('lowq', 3, 2.5, { captureQuality: q(over) })]), bitki, mode);
+        expect(entry(p, 'lowq'), reason).toMatchObject({ tier: 'CHOOSE', approximate: true, reasonCode: 'LOW_QUALITY', lowReason: reason });
+        expect(entry(p, 'lowq').reasonTr).toBe('Yaklaşık: kutu eksik görüldü · az görüldü');
+      }
+    }
+    const { p } = await run(roomOf([ac('ok', 0.9, 0.3, 3, { captureQuality: q({ facing: 'WALL' }) })]), [prod('klima', 'klima', 0.9, 0.3, 0.2)], { sizeAuto: true, sizeAutoAmbiguous: true, sizeAutoFits: true });
+    expect(entry(p, 'ok')).toMatchObject({ tier: 'AUTO', autoLoose: true });
+    expect(entry(p, 'ok')).not.toHaveProperty('lowReason');
+  });
+  it('the stored per-axis status is the mask: a depth the proxy measured (P2) takes part, a clamped width does not', async () => {
+    expect(entry((await run(roomOf([plant('a', 3, 2.5, { captureQuality: q({ size: { w: 'MEASURED', h: 'MEASURED', d: 'MEASURED' } }) })]), bitki)).p, 'a')).not.toHaveProperty('axisMask');
+    expect(entry((await run(roomOf([plant('b', 3, 2.5, { captureQuality: q({ size: { w: 'CLAMPED', h: 'MEASURED', d: 'DEFAULT' } }) })]), bitki)).p, 'b').axisMask).toEqual([false, true, false]);
+  });
+  it('a corrected box ignores its quality (no hint, no mask)', async () => {
+    const { p } = await run(roomOf([plant('c', 3, 2.5, { userCorrected: true, captureQuality: q({ score: 0.1 }) })]), bitki);
+    expect(entry(p, 'c')).not.toHaveProperty('axisMask');
+    expect(entry(p, 'c').reasonCode).not.toBe('LOW_QUALITY');
   });
 });
 

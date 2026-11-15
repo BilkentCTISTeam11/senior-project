@@ -65,6 +65,7 @@ import { StorageService } from '../storage/storage.service';
 import { DesignsService } from './designs.service';
 import { resolveDetectionSummary } from './detection-summary';
 import { ConsentStateService } from '../users/consent-state.service';
+import { sanitiseCaptureQuality } from './capture-quality';
 import { type ApplyOpeningProductDto } from './dto/opening-product.dto';
 import { CAPTURE_COLOR_CONSENT_VERSION, CAPTURE_CONSENT_LATEST_VERSION, CAPTURE_CONSENT_REQUIRED_VERSION, isCurrentConsent, LEGACY_CAPTURE_CONSENT_VERSION } from '../users/consent';
 import {
@@ -1118,7 +1119,7 @@ export class RoomsService {
         polygon,
         ceilingHeight,
         openings,
-        capturedObjectsInput.map((o) => ({ ...o, id: randomUUID(), userCorrected: o.userCorrected ?? false })),
+        capturedObjectsInput.map((o) => sanitiseCaptureQuality({ ...o, id: randomUUID(), userCorrected: o.userCorrected ?? false })),
         raisedAreasInput,
         ceilingAreasInput,
         ceilingFrameInput,

@@ -15,4 +15,8 @@ describe('CATALOG_CAPABILITIES', () => {
   it('reports the hanging-wall schema of P3-2g-i', () => {
     expect(CATALOG_CAPABILITIES).toContain('structure-drop@1');
   });
+
+  it('reports the capture quality field of M9-7b S2', () => {
+    expect(CATALOG_CAPABILITIES).toContain('capture-quality@1');
+  });
 });
