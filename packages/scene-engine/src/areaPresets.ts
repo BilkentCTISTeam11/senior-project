@@ -28,8 +28,8 @@ import { signedArea } from './polygon';
  * distances along the wall and never shift.
  */
 export type PresetKind = 'PELMET' | 'ISLAND' | 'CLOUD';
-/** The kinds the list editor offers (CLOUD joins with the web part, 8d-3b); `generatePreset` accepts `CLOUD` already. */
-export const PRESET_KINDS: readonly PresetKind[] = ['PELMET', 'ISLAND'];
+/** The kinds the list editor offers (LV-8d-3b: CLOUD, "Asılı panel", joins). */
+export const PRESET_KINDS: readonly PresetKind[] = ['PELMET', 'ISLAND', 'CLOUD'];
 export const PELMET_DEFAULTS = Object.freeze({ depth: 0.18, drop: 0.2 });
 export const ISLAND_DEFAULTS = Object.freeze({ drop: 0.15 });
 export const CLOUD_DEFAULTS = Object.freeze({ drop: 0.3, thickness: 0.05, shape: 'RECT' as 'RECT' | 'ROUND' });

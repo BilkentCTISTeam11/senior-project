@@ -2004,6 +2004,9 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
         {ceilingFrameRiserGeos.map((geo, i) => (
           <ShadowCaster key={`shadow-frame-riser-${i}`} geometry={geo} />
         ))}
+        {slabTopGeos.map((geo, i) => (
+          <ShadowCaster key={`shadow-slab-top-${i}`} geometry={geo} />
+        ))}
         {structureGeos.map(({ id, sides }) => (
           <ShadowCaster key={`shadow-structure-${id}`} geometry={sides} />
         ))}

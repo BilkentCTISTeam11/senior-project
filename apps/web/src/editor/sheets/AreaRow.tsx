@@ -14,7 +14,7 @@ import {
   TRANSITION_CODE,
 } from './ceilingTransitionDraft';
 import { convertOps, type ConvertOp } from '../areaEdit/areaEditDraft';
-import { scanNote, uid, type AreaKind, type AreaRow as Row, type GroupItem, type RowError } from './areaListDraft';
+import { areaIssueKey, scanNote, uid, type AreaKind, type AreaRow as Row, type GroupItem, type RowError } from './areaListDraft';
 
 const P = 'editor.areaList';
 const RECT_KEYS = ['x', 'z', 'width', 'depth'] as const;
@@ -118,7 +118,7 @@ function RowShell({
       {children}
       {issues.map((issue, i) => (
         <p key={`${issue.code}-${i}`} role="alert" className="text-xs text-danger-600" data-testid="area-row-issue" data-code={issue.code}>
-          {t(`${prefix}.errors.${issue.code}`, { defaultValue: issue.message ?? t('common.error') })}
+          {t(areaIssueKey(prefix, issue), { defaultValue: issue.message ?? t('common.error') })}
         </p>
       ))}
       <div className="flex flex-wrap gap-2">
@@ -142,6 +142,7 @@ export const AreaRowView = memo(function AreaRowView({
   issues,
   rise,
   hiddenUnder,
+  slabs = false,
   doorsBelow,
   liftDoors,
   onLiftDoors,
@@ -162,6 +163,8 @@ export const AreaRowView = memo(function AreaRowView({
   /** A step's rise relative to the level it starts from (cm), when it has one. */
   rise: number | null;
   hiddenUnder: boolean;
+  /** LV-8d-3 (flag `VITE_AREA_SLABS`): the "Kalınlık" field of a ceiling area (a thin slab instead of a solid drop). */
+  slabs?: boolean;
   doorsBelow: number;
   liftDoors: boolean;
   onLiftDoors: (lift: boolean) => void;
@@ -200,6 +203,9 @@ export const AreaRowView = memo(function AreaRowView({
   const transitionIssue = issues.some((i) => i.code === TRANSITION_CODE);
   const plainIssues = issues.filter((i) => i.code !== TRANSITION_CODE && !(gone && (i.code === 'RAISED_SPLIT_INVALID' || i.code === 'CEILING_SPLIT_INVALID')));
   const showTransition = !raised && row.transition !== undefined && !gone;
+  // A slab cannot have a slope, holes or a step line (the engine refuses them); free polygons and rectangles may.
+  const slabHeld = slabs && !raised && (row.thickness ?? '').trim() !== ''; // a thickness that cannot stay can always be emptied
+  const slabAllowed = slabHeld || slabs && !raised && (row.shape === 'rect' || (row.shape === 'stored' && (row.base.holes?.length ?? 0) === 0)) && (row.transition === undefined || row.transition.kind === 'NONE');
 
   return (
     <RowShell
@@ -283,6 +289,24 @@ export const AreaRowView = memo(function AreaRowView({
             onChange(row.key, { step: { ...row.step!, id: uid(), a: null, b: null } }, `${row.key}:move`);
           }}
           onRemove={common.onDelete}
+        />
+      )}
+      {!raised && row.slabCleared && (
+        <p className="text-xs text-ink-500" data-testid="area-row-slab-cleared">{t(`${P}.slabCleared`)}</p>
+      )}
+      {slabAllowed && (
+        <Field
+          className="w-40 min-w-0"
+          label={t('editor.ceilingArea.thickness')}
+          type="number"
+          inputMode="decimal"
+          step="1"
+          min="1"
+          max="30"
+          placeholder={t('editor.ceilingArea.thicknessNone')}
+          value={row.thickness ?? ''}
+          onChange={(e) => onChange(row.key, { thickness: e.target.value }, `${row.key}:thickness`)}
+          data-testid="area-row-thickness"
         />
       )}
       {showTransition && (

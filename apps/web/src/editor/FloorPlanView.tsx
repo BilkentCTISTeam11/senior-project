@@ -3,6 +3,7 @@ import { useId, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   areaOutline,
+  areaSlabThickness,
   ceilingAreaOutline,
   ceilingAreaRegion,
   hasCeilingHoles,
@@ -13,6 +14,8 @@ import {
   frameProfileGeometry,
   hasFrameProfile,
   legacyFrameOf,
+  offsetPolygon,
+  ensureCounterClockwise,
   doorSwingPolygon,
   footprintCorners,
   geometricSize,
@@ -49,6 +52,8 @@ import { isSlidingDoor, resolveOpeningProduct } from './openings';
 import { slideStackArrow } from './slidingDoorUi';
 import { formatCm, formatDims } from './measure';
 
+/** LV-8d-3: how far inside its edge a slab's thin plan outline sits, metres. */
+const PLAN_SLAB_INSET = 0.03;
 const ON_WALL_EPS = 1e-4;
 const onSegment = (p: readonly number[], a: readonly number[], b: readonly number[]) => {
   const dx = b[0]! - a[0]!;
@@ -259,6 +264,16 @@ export function FloorPlanView() {
               strokeDasharray="0.15 0.1"
             />
             )}
+            {/* LV-8d-3: a thin slab (cloud panel) is its solid twin plus a thin solid inner outline, so it reads as a panel, not a solid drop. */}
+            {!region && areaSlabThickness(dropped) !== undefined && Math.min(dropped.width, dropped.depth) >= 2 * PLAN_SLAB_INSET && (
+              <polygon
+                data-testid="ceiling-slab-plan"
+                points={offsetPolygon(ensureCounterClockwise(outline), -PLAN_SLAB_INSET).map((p) => p.join(',')).join(' ')}
+                fill="none"
+                stroke="#3a5f86"
+                strokeWidth={0.02}
+              />
+            )}
             <text
               x={labelX}
               y={labelZ}
@@ -293,6 +308,21 @@ export function FloorPlanView() {
                       strokeDasharray="0.15 0.1"
                     />
                   ))}
+                  {/* LV-8d-3: the cove lip (the slab band) gets a thin solid line just inside its open edge, next to the dashed ring. */}
+                  {frameBands(profile)
+                    // The lip lies OUTSIDE its open ring (toward the wall): the line sits 3 cm onto the slab, so the ring is offset outward; a lip
+                    // narrower than 6 cm draws none.
+                    .filter((band) => band.thickness !== undefined && profile.steps[band.k]!.run >= 2 * PLAN_SLAB_INSET)
+                    .map((band) => (
+                      <polygon
+                        key={`lip-${band.k}`}
+                        data-testid="ceiling-frame-lip"
+                        points={offsetPolygon(band.inner, PLAN_SLAB_INSET).map((p) => p.join(',')).join(' ')}
+                        fill="none"
+                        stroke="#3a5f86"
+                        strokeWidth={0.02}
+                      />
+                    ))}
                   {frameBands(profile)
                     .filter((band) => band.flat)
                     .map((band) => {

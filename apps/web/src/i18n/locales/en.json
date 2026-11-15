@@ -3740,6 +3740,8 @@
       "depth": "Depth (cm)",
       "elevation": "Drop (cm)",
       "planLabel": "-{{height}} cm",
+      "thickness": "Thickness (cm)",
+      "thicknessNone": "Solid",
       "invalidNumbers": "Position and dimensions must be valid numbers; width, depth and drop must be positive.",
       "mode": "Ceiling style",
       "modeArea": "Custom area",
@@ -3764,7 +3766,18 @@
         "CEILING_TRANSITION_INVALID": "The slope does not fit this area.",
         "AREA_GROUP_INVALID": "The group information is invalid.",
         "AREA_ID_DUPLICATE": "Two areas share an id.",
-        "AREA_STEP_SHAPE": "This area cannot be split by a line."
+        "AREA_STEP_SHAPE": "This area cannot be split by a line.",
+        "CEILING_SLAB_INVALID": {
+          "THICKNESS_RANGE": "The thickness must be 1 to 30 cm and leave at least 2 cm of air above the panel.",
+          "SLAB_ON_SLOPE": "An area with a sloped edge cannot be a thin panel; remove the slope or leave the thickness empty.",
+          "SLAB_ON_RISER": "A vertical step cannot be a thin panel.",
+          "SLAB_ON_RING": "An area with a centre opening (a ring) cannot be a thin panel.",
+          "SLAB_ON_SPLIT": "An area defined by a step line cannot be a thin panel.",
+          "SLAB_AT_WALL": "A thin panel must keep at least 10 cm from every wall; move it into the room.",
+          "SLAB_OVERLAP": "A thin panel cannot overlap another dropped area or the ceiling frame.",
+          "SLAB_NOT_LAST": "The light lip must be the last step of the section, and there can be only one.",
+          "SLAB_NEEDS_LEDGE": "The light lip needs a flat solid edge of the same drop before it."
+        }
       }
     },
     "ceilingStep": {
@@ -3833,6 +3846,17 @@
           "TRAILING_RISER": "The last step cannot be vertical; the section returns to the main ceiling by itself.",
           "FLAT_AT_CEILING": "A step cannot lie flat at the main ceiling height; lower the ceiling first."
         },
+        "CEILING_SLAB_INVALID": {
+          "THICKNESS_RANGE": "The lip must be 1 to 30 cm thick and leave at least 2 cm of air above it.",
+          "SLAB_ON_SLOPE": "The light lip cannot slope; its drop must equal the flat edge before it.",
+          "SLAB_ON_RISER": "A vertical step cannot be the light lip; it needs a width.",
+          "SLAB_ON_RING": "This rule does not apply to the frame.",
+          "SLAB_ON_SPLIT": "This rule does not apply to the frame.",
+          "SLAB_AT_WALL": "This rule does not apply to the frame.",
+          "SLAB_OVERLAP": "This rule does not apply to the frame.",
+          "SLAB_NOT_LAST": "The light lip must be the last step of the section, and there can be only one.",
+          "SLAB_NEEDS_LEDGE": "The light lip needs a flat solid edge of the same drop before it."
+        },
         "CEILING_FRAME_TOO_WIDE_RING": {
           "MITRE_TOO_LONG": "This section does not fit a narrow corner of the room; reduce the width.",
           "DEGENERATE": "This section does not fit the shape of the room.",
@@ -3863,6 +3887,22 @@
         "addStep": "Add step",
         "removeStep": "Remove step",
         "maxSteps": "At most {{count}} steps can be added.",
+        "stepThickness": "Thickness (cm)",
+        "stepThicknessNone": "Solid",
+        "lip": {
+          "label": "Hidden light lip",
+          "run": "Lip width (cm)",
+          "thickness": "Lip thickness (cm)",
+          "needsDrop": "The light lip needs a drop of at least {{min}} cm.",
+          "block": {
+            "slope": "Cannot be used with a sloped edge; remove the slope first.",
+            "noLedge": "The lip needs a flat edge with some width before it."
+          },
+          "errors": {
+            "lipSlope": "The light lip cannot be combined with a sloped edge; remove the slope or switch the lip off.",
+            "lipDrop": "The light lip needs a drop of at least 15 cm (15 to 25 cm of gap for the light strip)."
+          }
+        },
         "invalidNumbers": "All measurements must be valid numbers of 0 or more."
       }
     },
@@ -4124,6 +4164,7 @@
         "clearance": "This spot needs {{need}} cm of space above the ceiling; there is {{have}} cm here. Place it under a dropped ceiling or pick a smaller size.",
         "dropOnly": "This spot can only be placed under a dropped ceiling.",
         "overlap": "Another ceiling item is in the way. Move the spot so the rings don't touch it.",
+        "slab": "This panel is too thin for a recessed spot. Place the spot on the flat ceiling or on the solid part of the dropped ceiling.",
         "limit": "A ceiling level can take at most 64 built-in spots. Remove one first.",
         "size": "The hole for this spot would be too small, so it can't be placed. Choose another product."
       },
@@ -4136,6 +4177,7 @@
         "hostDisabled": "This surface can't hold built-in items. Choose a worktop or a kitchen/vanity unit.",
         "wallHost": "Built-in items can't go into a wall-mounted unit. Choose a worktop that stands on the floor.",
         "overlap": "Built-in items overlap. Move one of them so they don't touch.",
+        "slab": "This panel is thin; place the spot on the flat edge or on the ceiling.",
         "size": "The opening for this product would be too small, so it can't be built in. Choose another product.",
         "limit": "A worktop can show at most 4 openings. Remove one or choose another surface.",
         "height": "The height of this item no longer matches its worktop. Move it, or reload the design to re-level it.",
@@ -4792,6 +4834,7 @@
       "errorItem": "{{name}}: {{reason}}",
       "reasonAboveCeiling": "sticks out above the ceiling",
       "reasonRecessDrop": "the built-in spot under the dropped ceiling no longer fits; move, shrink or remove the spot first",
+      "reasonRecessSlab": "the panel above it is now thin, so a recessed spot cannot stay there; move the spot to the flat ceiling or the solid part, or remove it",
       "reasonOutside": "ends up outside the room",
       "reasonDoorFrame": "runs into a door/window frame",
       "reasonFloor": "ends up below the floor",
@@ -4887,6 +4930,7 @@
       "ringHint": "Ring-shaped ceiling area: {{count}} centre opening(s). Edit the openings on the plan; the ceiling in the middle stays at the main height.",
       "originScanned": "Measured from the scan (≈ {{cm}} cm)",
       "originEdited": "From the scan, corrected by hand (scan: ≈ {{cm}} cm)",
+      "slabCleared": "Panel thickness removed: this shape cannot be a thin panel.",
       "groupDetach": "Detach",
       "groupDetachConfirm": "{{count}} areas will become separate rows; the group information is removed.",
       "limit": "The maximum number of areas is reached ({{count}}).",
@@ -4926,6 +4970,13 @@
     "areaPreset": {
       "PELMET": "Curtain pelmet",
       "ISLAND": "Island",
+      "CLOUD": "Hanging panel",
+      "thickness": "Thickness (cm)",
+      "shape": "Panel shape",
+      "shapes": {
+        "RECT": "Rectangle",
+        "ROUND": "Round"
+      },
       "add": "Add a ready shape",
       "kind": "Shape",
       "wall": "Wall",
@@ -4946,6 +4997,7 @@
         "PELMET_NO_WALL_IDS": "The walls of this room are not numbered yet; reload the page and try again.",
         "PELMET_WALL_UNKNOWN": "The chosen wall is not part of this room.",
         "PELMET_RANGE": "The pelmet must lie on the wall.",
+        "CLOUD_AT_WALL": "A hanging panel must keep at least 10 cm from every wall; move it into the room.",
         "PRESET_AREA_INVALID": "A ready shape of this size does not fit the room."
       }
     },

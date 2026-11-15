@@ -535,17 +535,20 @@ export function keepStoredCeilingThickness(incoming: unknown, stored: readonly {
 
 /**
  * The same guard for the frame profile's entries: below `shapes: 5`, an entry WITHOUT `thickness` keeps the stored entry's thickness
- * when the stored entry at the same index has the same `run` and `drop` (centimetre precision; the web draft rounds). Runs after
+ * when the stored entry at the same index has the same `run` and `drop` (centimetre precision; the web draft rounds). Only while that entry is still the LAST of the sent profile (a step appended after the cove drops it: the lip would be a SLAB_NOT_LAST). Runs after
  * `guardFrameProfile` (which has put the stored profile back when the client omitted it) and before `deriveFrameFromProfile`.
  * An edited entry (different run or drop) keeps nothing: the lip was changed by a client that does not know it.
  */
 export function keepStoredFrameThickness(incoming: unknown, stored: { profile?: unknown[] } | undefined, shapes: number | undefined): unknown {
   if (!isObject(incoming) || knowsThickness(shapes) || !Array.isArray(incoming.profile) || !Array.isArray(stored?.profile)) return incoming;
   const storedProfile = stored.profile;
+  const sentProfile = incoming.profile;
   return {
     ...incoming,
     profile: incoming.profile.map((entry: unknown, index: number) => {
       if (!isObject(entry) || 'thickness' in entry) return entry;
+      // Only while the entry is still the LAST of the sent profile: a step appended after a cove would make the kept lip a SLAB_NOT_LAST.
+      if (index !== sentProfile.length - 1) return entry;
       const was = storedProfile[index];
       if (!isObject(was) || was.thickness === undefined || was.thickness === null) return entry;
       return nearStored(entry.run, was.run as number) && nearStored(entry.drop, was.drop as number) ? { ...entry, thickness: was.thickness } : entry;

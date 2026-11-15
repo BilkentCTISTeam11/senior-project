@@ -15,6 +15,7 @@ import {
   openingsAboveCeiling,
   effectiveCeilingRecess,
   newRecessDropOffenders,
+  recessDropFailures,
   verticalFit,
   type PlacementIssue,
   type PreviousAnchors,
@@ -42,6 +43,8 @@ export interface RoomChangeImpact {
    * removed), by the shared `newRecessDropOffenders` predicate the server's room-save gate uses. Blocks the save; nothing is clamped.
    */
   recessSpots: string[];
+  /** LV-8d-3: the part of `recessSpots` whose plane became a thin slab (a cloud or a cove lip takes no recessed spot): its own copy. */
+  recessSlabSpots?: string[];
   /** Room-wall doors/windows newly (or further) above the new ceiling height (`openingsAboveCeiling`). */
   openings: string[];
   /** Chandeliers/pendants whose drop gets shorter (D4) or that go flush. */
@@ -141,6 +144,8 @@ export function roomChangeImpact(
     .filter(([id, overflow]) => overflow > Math.max(0, capturedBefore.get(id) ?? 0) + 1e-6)
     .map(([id]) => id);
   const recessSpots = newRecessDropOffenders(oldRoom, newRoom, next, dims);
+  const slabFailures = recessSpots.length > 0 ? recessDropFailures(newRoom, next, dims) : null;
+  const recessSlabSpots = recessSpots.filter((id) => slabFailures?.get(id)?.reason === 'recess-slab');
   const above = new Set([...aboveCeiling, ...recessSpots]);
   const blocked = new Map<string, PlacementIssue['code']>();
   for (const issue of newIssues) {
@@ -153,6 +158,7 @@ export function roomChangeImpact(
     aboveCeiling,
     capturedAbove,
     recessSpots,
+    ...(recessSlabSpots.length > 0 ? { recessSlabSpots } : {}),
     openings: openingsAboveCeiling(oldRoom, newRoom).map((o) => o.id),
     shortened,
     loweredWallItems,

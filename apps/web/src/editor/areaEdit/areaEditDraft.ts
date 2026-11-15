@@ -14,7 +14,7 @@ import {
   type EditRoom,
 } from '@keyif/scene-engine';
 import type { RaisedArea, RoomDocument, RoomOpening } from '@keyif/scene-schema';
-import { rowFromArea, type AreaKind, type ListDraft, type ParsedLists } from '../sheets/areaListDraft';
+import { rowFromArea, type AreaKind, type AreaRow, type ListDraft, type ParsedLists } from '../sheets/areaListDraft';
 
 /**
  * LV-8b step 3: pure helpers between the engine's edit model and the 8a list draft. The room the plan edits is the room the
@@ -42,7 +42,16 @@ export function planRoomFrom(
 /** The row of `key` takes `area` as its new base (texts re-derived); every other row keeps its object. */
 export function replaceAreaRow(draft: ListDraft, kind: AreaKind, key: string, area: EditableArea): ListDraft {
   const rows = kind === 'raised' ? draft.raised : draft.ceiling;
-  const next = rows.map((r) => (r.key === key ? { ...rowFromArea(kind, area), key } : r));
+  // LV-8d-3: a hole, a step line or a slope cannot be a thin slab; the thickness goes in the same step (the engine already drops it for a
+  // hole and a rectangle -> line conversion) and the row says so once.
+  const cleaned = { ...area } as EditableArea & { thickness?: number; transition?: unknown };
+  if (cleaned.thickness !== undefined && (cleaned.transition || (cleaned.holes?.length ?? 0) > 0 || cleaned.split || cleaned.bandSplit)) delete cleaned.thickness;
+  const next = rows.map((r) => {
+    if (r.key !== key) return r;
+    const row: AreaRow = { ...rowFromArea(kind, cleaned), key };
+    if (typeof (r.base as { thickness?: number }).thickness === 'number' && cleaned.thickness === undefined) row.slabCleared = true;
+    return row;
+  });
   return kind === 'raised' ? { ...draft, raised: next } : { ...draft, ceiling: next };
 }
 

@@ -3739,6 +3739,8 @@
       "depth": "Derinlik (cm)",
       "elevation": "İniş miktarı (cm)",
       "planLabel": "-{{height}} cm",
+      "thickness": "Kalınlık (cm)",
+      "thicknessNone": "Dolu",
       "invalidNumbers": "Konum ve ölçüler geçerli sayılar olmalı; genişlik, derinlik ve iniş miktarı sıfırdan büyük olmalı.",
       "mode": "Tavan biçimi",
       "modeArea": "Özel alan",
@@ -3763,7 +3765,18 @@
         "CEILING_TRANSITION_INVALID": "Eğimli geçiş bu alana uymuyor.",
         "AREA_GROUP_INVALID": "Grup bilgisi geçersiz.",
         "AREA_ID_DUPLICATE": "İki alan aynı kimliği taşıyor.",
-        "AREA_STEP_SHAPE": "Bu alan çizgiyle bölünemez."
+        "AREA_STEP_SHAPE": "Bu alan çizgiyle bölünemez.",
+        "CEILING_SLAB_INVALID": {
+          "THICKNESS_RANGE": "Kalınlık 1 ile 30 cm arasında olmalı ve panelin üstünde en az 2 cm boşluk kalmalı.",
+          "SLAB_ON_SLOPE": "Eğimli kenarlı bir alan ince panel olamaz; eğimi kaldırın ya da kalınlığı boş bırakın.",
+          "SLAB_ON_RISER": "Dikey basamak ince panel olamaz.",
+          "SLAB_ON_RING": "Orta açıklıklı (halkalı) bir alan ince panel olamaz.",
+          "SLAB_ON_SPLIT": "Basamak çizgisiyle belirlenen bir alan ince panel olamaz.",
+          "SLAB_AT_WALL": "İnce panel her duvardan en az 10 cm uzakta olmalı; paneli odanın içine alın.",
+          "SLAB_OVERLAP": "İnce panel başka bir alçak alanla ya da tavan çerçevesiyle üst üste binemez.",
+          "SLAB_NOT_LAST": "Işık dudağı kesitin son adımı olmalı ve yalnızca bir tane olabilir.",
+          "SLAB_NEEDS_LEDGE": "Işık dudağından önce, aynı inişte düz ve dolu bir kenar olmalı."
+        }
       }
     },
     "ceilingStep": {
@@ -3832,6 +3845,17 @@
           "TRAILING_RISER": "Son adım dikey olamaz; kesit kendiliğinden ana tavana döner.",
           "FLAT_AT_CEILING": "Ana tavan yüksekliğinde düz bir adım olamaz; önce tavanı indirin."
         },
+        "CEILING_SLAB_INVALID": {
+          "THICKNESS_RANGE": "Dudağın kalınlığı 1 ile 30 cm arasında olmalı ve üstünde en az 2 cm boşluk kalmalı.",
+          "SLAB_ON_SLOPE": "Işık dudağı eğimli olamaz; dudağın inişi, öncesindeki düz kenarla aynı olmalı.",
+          "SLAB_ON_RISER": "Dikey bir basamak ışık dudağı olamaz; dudağın genişliği olmalı.",
+          "SLAB_ON_RING": "Bu kural çerçeve için geçerli değil.",
+          "SLAB_ON_SPLIT": "Bu kural çerçeve için geçerli değil.",
+          "SLAB_AT_WALL": "Bu kural çerçeve için geçerli değil.",
+          "SLAB_OVERLAP": "Bu kural çerçeve için geçerli değil.",
+          "SLAB_NOT_LAST": "Işık dudağı kesitin son adımı olmalı ve yalnızca bir tane olabilir.",
+          "SLAB_NEEDS_LEDGE": "Işık dudağından önce, aynı inişte düz ve dolu bir kenar olmalı."
+        },
         "CEILING_FRAME_TOO_WIDE_RING": {
           "MITRE_TOO_LONG": "Bu kesit odanın dar bir köşesine sığmıyor; genişliği azaltın.",
           "DEGENERATE": "Bu kesit oda şekline sığmıyor.",
@@ -3862,6 +3886,22 @@
         "addStep": "Adım ekle",
         "removeStep": "Adımı kaldır",
         "maxSteps": "En fazla {{count}} adım eklenebilir.",
+        "stepThickness": "Kalınlık (cm)",
+        "stepThicknessNone": "Dolu",
+        "lip": {
+          "label": "Gizli ışık dudağı",
+          "run": "Dudak genişliği (cm)",
+          "thickness": "Dudak kalınlığı (cm)",
+          "needsDrop": "Işık dudağı için iniş en az {{min}} cm olmalı.",
+          "block": {
+            "slope": "Eğimli kenarla birlikte kullanılamaz; önce eğimi kaldırın.",
+            "noLedge": "Dudaktan önce genişliği olan düz bir kenar gerekir."
+          },
+          "errors": {
+            "lipSlope": "Işık dudağı eğimli kenarla birlikte olmaz; eğimi kaldırın ya da dudağı kapatın.",
+            "lipDrop": "Işık dudağı için iniş en az 15 cm olmalı (ışık şeridi için 15-25 cm boşluk)."
+          }
+        },
         "invalidNumbers": "Tüm ölçüler 0 ya da daha büyük geçerli sayılar olmalı."
       }
     },
@@ -4121,6 +4161,7 @@
         "clearance": "{{need}} cm gerekiyor, burada {{have}} cm; asma tavan altına koy ya da daha küçük boy seç.",
         "dropOnly": "Bu spot yalnızca asma tavan altına yerleştirilebilir.",
         "overlap": "Başka bir tavan ürünü yolda. Spotu halkaları ona değmeyecek şekilde taşıyın.",
+        "slab": "Bu panel ince olduğu için spot gömülemez. Spotu düz tavana ya da asma tavanın kalın kısmına koyun.",
         "limit": "Bir tavan seviyesine en fazla 64 gömme spot yerleştirilebilir. Önce birini kaldırın.",
         "size": "Bu spot için açılacak delik çok küçük olurdu, yerleştirilemez. Başka bir ürün seçin."
       },
@@ -4133,6 +4174,7 @@
         "hostDisabled": "Bu yüzey gömme ürün kabul etmiyor. Bir tezgâh veya mutfak/lavabo dolabı seçin.",
         "wallHost": "Duvara monte dolaba gömme ürün konamaz. Zeminde duran bir tezgâh seçin.",
         "overlap": "Gömme ürünler üst üste biniyor. Birini, birbirine değmeyecek şekilde taşıyın.",
+        "slab": "Bu panel ince; spotu düz kenara ya da tavana koyun.",
         "size": "Bu ürünün açıklığı çok küçük kalacağı için gömülemiyor. Başka bir ürün seçin.",
         "limit": "Bir tezgâhta en fazla 4 açıklık gösterilebilir. Birini kaldırın veya başka bir yüzey seçin.",
         "height": "Ürünün yüksekliği artık tezgâhına uymuyor. Taşıyın veya tasarımı yeniden yükleyerek hizalayın.",
@@ -4786,6 +4828,7 @@
       "errorItem": "{{name}}: {{reason}}",
       "reasonAboveCeiling": "tavanın üstüne çıkıyor",
       "reasonRecessDrop": "asma tavan altındaki gömme spot artık sığmıyor; önce spotu taşıyın, küçültün ya da kaldırın",
+      "reasonRecessSlab": "altındaki panel ince olduğu için gömme spot orada duramaz; spotu düz tavana ya da kalın kısma taşıyın ya da kaldırın",
       "reasonOutside": "odanın dışında kalıyor",
       "reasonDoorFrame": "kapı/pencere çerçevesine giriyor",
       "reasonFloor": "zeminin altında kalıyor",
@@ -4880,6 +4923,7 @@
       "ringHint": "Halkalı tavan alanı: {{count}} orta açıklık. Açıklıkları plandan düzenleyin; ortadaki tavan açıklıkta ana yükseklikte kalır.",
       "originScanned": "Taramadan ölçüldü (≈ {{cm}} cm)",
       "originEdited": "Taramadan, elle düzeltildi (tarama: ≈ {{cm}} cm)",
+      "slabCleared": "Panel kalınlığı kaldırıldı: bu şekil ince panel olamaz.",
       "groupDetach": "Ayır",
       "groupDetachConfirm": "{{count}} alan ayrı satırlara ayrılacak; grup bilgisi silinir.",
       "limit": "En fazla alan sayısına ulaşıldı ({{count}}).",
@@ -4919,6 +4963,13 @@
     "areaPreset": {
       "PELMET": "Perde kovanı",
       "ISLAND": "Ada",
+      "CLOUD": "Asılı panel",
+      "thickness": "Kalınlık (cm)",
+      "shape": "Panel şekli",
+      "shapes": {
+        "RECT": "Dikdörtgen",
+        "ROUND": "Yuvarlak"
+      },
       "add": "Hazır şekil ekle",
       "kind": "Şekil",
       "wall": "Duvar",
@@ -4939,6 +4990,7 @@
         "PELMET_NO_WALL_IDS": "Bu odanın duvarları henüz numaralanmadı; perde kovanı için sayfayı yenileyip tekrar deneyin.",
         "PELMET_WALL_UNKNOWN": "Seçilen duvar bu odada yok.",
         "PELMET_RANGE": "Perde kovanı duvarın üzerinde kalmalı.",
+        "CLOUD_AT_WALL": "Asılı panel duvardan en az 10 cm uzakta olmalı; paneli odanın içine alın.",
         "PRESET_AREA_INVALID": "Bu ölçüde hazır şekil odaya sığmıyor."
       }
     },

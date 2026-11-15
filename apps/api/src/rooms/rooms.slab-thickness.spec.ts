@@ -67,6 +67,9 @@ describe('the pure guards', () => {
       // null and a sent value are the client's own
       expect(keepStoredFrameThickness(sent([{ run: 0.5, drop: 0.2, thickness: null }]), COVE_FRAME, shapes)).toEqual(sent([{ run: 0.5, drop: 0.2, thickness: null }]));
     }
+    // a step appended after the lip: the stored lip is no longer the last entry, nothing is restored
+    const appended = sent([{ run: 0, drop: 0.2 }, { run: 0.5, drop: 0.2 }, { run: 0.07, drop: 0.2 }, { run: 0.1, drop: 0.2 }]);
+    for (const shapes of [undefined, 4]) expect(keepStoredFrameThickness(appended, COVE_FRAME, shapes)).toEqual(appended);
     expect(keepStoredFrameThickness(resent, COVE_FRAME, 5)).toEqual(resent);
     expect(keepStoredFrameThickness(resent, undefined, undefined)).toEqual(resent);
     expect(keepStoredFrameThickness({ width: 1, elevation: 1 }, COVE_FRAME, undefined)).toEqual({ width: 1, elevation: 1 });
@@ -246,6 +249,12 @@ describe('PATCH ceilingFrame with a cove lip: stale clients and the origin', () 
     await patch({ ceilingFrame: { width: 0, elevation: 0, profile: SOLID_COVE }, shapes: 4 });
     expect(written().ceilingFrame.profile).toEqual(COVE);
     expect(written().ceilingFrame.origin).toEqual(ORIGIN);
+  });
+
+  it('marker 4 that appends a step after the cove: no SLAB_NOT_LAST 400, the profile is saved as sent and the thickness is gone', async () => {
+    await patch({ ceilingFrame: { width: 0, elevation: 0, profile: [...SOLID_COVE, { run: 0.1, drop: 0.2 }] }, shapes: 4 });
+    expect(written().ceilingFrame.profile).toEqual([...SOLID_COVE, { run: 0.1, drop: 0.2 }]);
+    expect(written().ceilingFrame.origin.source).toBe('USER');
   });
 
   it('marker 4 that edited the lip width loses the thickness (the client did not know it)', async () => {
