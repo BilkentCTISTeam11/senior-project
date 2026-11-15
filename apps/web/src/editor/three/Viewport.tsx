@@ -162,7 +162,7 @@ function SceneContents({ stairView }: { stairView: RoomStairView }) {
   const displayHints = useMemo(() => (matchWebEnabled() && room ? detectedHintsForDisplay(room) : undefined), [room]);
   const display = useMemo(
     () => (displayHints && room ? detectedDisplayObjects(room, scene, captured, displayHints) : undefined),
-    [displayHints, room, scene?.capturedEdits, captured],
+    [displayHints, room, scene, captured],
   );
   // Task 59: a marker shows while its issue is fresh, the issues panel is open, or the item is hovered or selected.
   const { blocked, warned } = useVisibleIssueIds();
