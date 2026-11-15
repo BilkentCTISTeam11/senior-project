@@ -182,6 +182,52 @@ describe('OC-10a part 10: PhotoModelAdminReview', () => {
   });
 });
 
+describe('OC-10a review: the admin\'s gates on a photo model (M1, M3) and its own record (minor 1)', () => {
+  const facts = (over: Record<string, unknown> = {}) => ({
+    acceptId: 'a', runId: RUN, evidenceId: 'e1', linked: true, runLive: true, setLive: true, uploaderId: 'u-up', acceptedById: 'u-acc', otherOnItsWay: false, ...over,
+  });
+  const review = (decision: unknown) => new PhotoModelAdminReview({} as PhotoModelRunStore, {} as PhotoModelRoundStore, {} as StorageService,
+    { decisionFacts: vi.fn(async () => decision) } as never);
+  const tx = {} as never;
+
+  it('approval: refused with PHOTO_MODEL_NOT_LINKED when no accept made it or its version names another asset; else the set and who must hold a consent', async () => {
+    for (const decision of [null, facts({ linked: false })]) {
+      await expect(review(decision).approvalFacts(tx, ASSET)).rejects.toMatchObject({ response: { code: 'PHOTO_MODEL_NOT_LINKED' } });
+    }
+    expect(await review(facts()).approvalFacts(tx, ASSET)).toEqual({ evidenceId: 'e1', consentHolders: ['u-up', 'u-acc'], setLive: true });
+    expect((await review(facts({ uploaderId: null })).approvalFacts(tx, ASSET)).setLive).toBe(false);
+  });
+
+  it('retry: only linked, with a live run and set, and nothing else of the run on its way; other tiers are not asked', async () => {
+    await expect(review(facts()).assertRetryable(tx, { id: ASSET, tier: 'TIER3_PHOTO_MODEL' })).resolves.toBeUndefined();
+    for (const over of [{ linked: false }, { runLive: false }, { setLive: false }, { otherOnItsWay: true }]) {
+      await expect(review(facts(over)).assertRetryable(tx, { id: ASSET, tier: 'TIER3_PHOTO_MODEL' }), JSON.stringify(over)).rejects.toMatchObject({ response: { code: 'ASSET_NOT_RETRYABLE' } });
+      expect(await review(facts(over)).retryable(ASSET)).toBe(false);
+    }
+    await expect(review(null).assertRetryable(tx, { id: ASSET, tier: 'TIER3_VENDOR_SCAN' })).resolves.toBeUndefined();
+    expect(await review(facts()).retryable(ASSET)).toBe(true);
+  });
+
+  it('minor 1: an asset the version no longer names keeps ITS acceptance in the block, and says it is not linked', () => {
+    const own = { schemaVersion: 1, acceptedById: 'u0', fails: [{ code: 'PARTS_INTERSECT', by: 'CONFIRMED' }], comparedLayers: [] };
+    const view = adminPhotoModelOf({
+      assetId: 'old-asset', run: runRow(), acceptedVersionId: V2, versions: [versionRow(1), accepted()], corrections: [], questions: [], filesDueAt: null, canViewFiles: true,
+      accept: { linked: false, acceptance: own, acceptedById: 'u0' },
+    })!;
+    expect(view.acceptedVersion).toMatchObject({ linked: false, acceptance: own, acceptedById: 'u0' });
+  });
+
+  it('a failed round never reads the run\'s END code as its reason (an approval, the photos\' end)', () => {
+    const failedRound: CorrectionRow = { ...correction, roundId: 'round-x', createdAt: new Date(at.getTime() + 60_000) };
+    for (const code of ['MODEL_APPROVED', 'EVIDENCE_GONE']) {
+      const view = vendorRunOf('p1', runRow({ status: 'EXPIRED', failureCode: code, finishedAt: at }), [versionRow(1)], [], { corrections: [failedRound], answered: [] });
+      expect(view.rounds.find((round) => round.id === 'round-x')).toMatchObject({ state: 'FAILED', reason: null });
+    }
+    // The run's own reason after an approval is the closed word MODEL_APPROVED (minor 3).
+    expect(vendorRunOf('p1', runRow({ status: 'EXPIRED', failureCode: 'MODEL_APPROVED', finishedAt: at }), [versionRow(1)], []).reason).toBe('MODEL_APPROVED');
+  });
+});
+
 describe('OC-10a part 10: the admin\'s file routes and the detail', () => {
   const admin = (adminRole: AdminRole) => ({ id: 'a1', role: 'ADMIN', adminRole }) as unknown as AuthUser;
   const res = () => {

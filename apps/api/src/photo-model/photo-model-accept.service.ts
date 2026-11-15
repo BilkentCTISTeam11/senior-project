@@ -2,15 +2,17 @@ import { InjectQueue } from '@nestjs/bullmq';
 import { BadRequestException, ConflictException, HttpException, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { ASSET_QUEUE, type AssetJob } from '@keyif/jobs';
 import { type Queue } from 'bullmq';
-import { createAssetVersion, enqueueAssetJob, processAssetJob, putRawModel, rawModelFormat } from '../assets/asset-intake';
+import { createAssetVersion, enqueueAssetJob, type EnqueueRefusalText, processAssetJob, putRawModelAt, rawModelFormat, rawModelKey } from '../assets/asset-intake';
 import { lockObjectProduct } from '../assets/object-promotion';
 import { CaptureEvidenceService } from '../capture-evidence/capture-evidence.service';
 import { ProductPhotoSetService } from '../capture-evidence/product-photo-set.service';
-import { AssetSourceFormat, AssetStatus, AssetTier } from '../generated/prisma/client';
+import { AssetSourceFormat, AssetStatus, AssetTier, type Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { type PhotoModelObject, ReviewObjectError, StorageService } from '../storage/storage.service';
+import { consentLockKey } from '../users/consent';
 import { acceptanceRecord, acceptRequirements, missingForAccept, parseAcceptBody } from './accept-rules';
-import { PhotoModelService } from './photo-model.service';
+import { PhotoModelAcceptStore } from './accept-store';
+import { PhotoModelService, retryOnDeadlock } from './photo-model.service';
 import { PhotoModelRoundStore } from './round-store';
 import { PhotoModelRunStore, type PhotoModelVersionRow } from './run-store';
 import { type VendorPhotoModelView } from './vendor-projection';
@@ -27,6 +29,12 @@ const REFUSAL = {
   VERSION_UNKNOWN: notFound,
   VERSION_UNAVAILABLE: () => conflict('PHOTO_MODEL_VERSION_UNAVAILABLE', 'This version cannot be accepted: it is not a finished model, or its files are gone.'),
 } as const;
+
+/** Review minor 7: an accept whose job the queue refused says "accept again", not "upload again". */
+export const ACCEPT_ENQUEUE_REFUSAL: EnqueueRefusalText = {
+  reason: 'Kuyruğa eklenemedi; modeli yeniden onaylayın.',
+  message: 'The 3D queue is unavailable; accept the version again later.',
+};
 
 /** Thrown inside the accept's transaction to roll it back with the route's answer. */
 class AcceptRefused extends Error {
@@ -56,6 +64,7 @@ export class PhotoModelAcceptService {
     private readonly evidence: CaptureEvidenceService,
     private readonly storage: StorageService,
     @InjectQueue(ASSET_QUEUE) private readonly queue: Queue<AssetJob>,
+    private readonly accepts: PhotoModelAcceptStore,
   ) {}
 
   /**
@@ -119,33 +128,77 @@ export class PhotoModelAcceptService {
     if (format !== AssetSourceFormat.GLB) throw REFUSAL.VERSION_UNAVAILABLE();
     const product = await this.prisma.product.findFirst({ where: { id: input.productId, vendorId: input.vendorId, deletedAt: null }, select: { id: true, width: true, depth: true, height: true } });
     if (!product) throw notFound();
-    const rawKey = await putRawModel(this.storage, product.id, format, file.data, file.contentType);
+    const uploaderId = set.uploadedById;
+    if (uploaderId === null) throw conflict('PHOTO_SET_CONSENT_OUTDATED', 'The consent these photos were uploaded under no longer covers building a model; upload them again.');
 
+    // Review M4: the intended key is recorded BEFORE the copy is written, so a crash between the put and the commit leaves a
+    // row the accept sweep finds (COPYING) and deletes the orphan copy by.
+    const rawKey = rawModelKey(this.storage, product.id, format);
+    const acceptId = await this.accepts.beginCopy({ productId: product.id, runId: run.id, versionId: version.id, rawKey, acceptedById: input.userId });
     let asset: { id: string };
     try {
-      asset = await this.prisma.$transaction(async (tx) => {
+      await putRawModelAt(this.storage, rawKey, file.data, file.contentType);
+      // Minor 6: once more on a deadlock (account deletion can cross the run's row and a user's).
+      asset = await retryOnDeadlock(() => this.prisma.$transaction(async (tx) => {
         if (!(await lockObjectProduct(tx, product.id))) throw new AcceptRefused(notFound());
+        // Review minor 9 (and M3's order): the consent locks of the caller and the set's uploader, in id order, then their
+        // grants read again. A withdrawal takes the same lock before it expires the person's sets, so it cannot slip between
+        // this read and the commit; it never takes the product lock, so the order cannot deadlock with it.
+        for (const userId of [...new Set([input.userId, uploaderId])].sort()) {
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${consentLockKey(userId)}, 0))`;
+        }
+        await this.consentInTransaction(tx, input.userId, 'caller');
+        await this.consentInTransaction(tx, uploaderId, 'uploader');
         const locked = await this.runs.lockForAccept({ vendorId: input.vendorId, productId: product.id, versionId: version.id }, tx);
         if (locked.kind !== 'OK') throw new AcceptRefused(REFUSAL[locked.kind]());
-        if (locked.run.id !== run.id) throw new AcceptRefused(REFUSAL.RUN_ENDING());
+        if (locked.run.id !== run.id || locked.run.evidenceId !== set.id) throw new AcceptRefused(REFUSAL.RUN_ENDING());
         const created = await createAssetVersion(tx, {
           productId: product.id, tier: AssetTier.TIER3_PHOTO_MODEL, sourceFormat: AssetSourceFormat.GLB, rawObjectKey: rawKey, status: AssetStatus.PENDING,
           fileSize: file.data.length,
         });
-        await this.runs.recordAccept({
-          runId: run.id, versionId: version.id, assetId: created.id, acceptedById: input.userId,
-          acceptance: acceptanceRecord({ userId: input.userId, at: new Date(), requirements, body: parsed.body }),
-        }, tx);
+        const acceptance = acceptanceRecord({ userId: input.userId, at: new Date(), requirements, body: parsed.body });
+        // The version keeps its newest accept; minor 1: every asset keeps its own record (its accept row) as well, which also
+        // names the earlier asset of the version this accept replaces.
+        await this.runs.recordAccept({ runId: run.id, versionId: version.id, assetId: created.id, acceptedById: input.userId, acceptance }, tx);
+        await this.accepts.complete({ id: acceptId, assetId: created.id, acceptance: { ...acceptance, assetId: created.id, replacesAssetId: version.assetId } }, tx);
         return created;
-      });
+      }));
     } catch (error) {
-      await this.storage.delete(rawKey);
+      // Minor 5: a failed best-effort delete never masks the answer; the row then stays ABANDONED with its files, and the
+      // accept sweep deletes the copy later.
+      let deleted = false;
+      try {
+        await this.storage.deleteStrict(rawKey);
+        deleted = true;
+      } catch {
+        this.log.warn('Photo model accept: the copy of a refused accept could not be deleted now; the accept sweep deletes it.');
+      }
+      await this.accepts.abandon(acceptId, deleted).catch(() => undefined);
       if (error instanceof AcceptRefused) throw error.answer;
       throw error;
     }
     this.log.log({ productId: product.id, runId: run.id, versionId: version.id, assetId: asset.id }, 'photo model version accepted');
-    await enqueueAssetJob(this.queue, this.prisma, asset.id, processAssetJob({ id: asset.id, productId: product.id, rawObjectKey: rawKey, sourceFormat: AssetSourceFormat.GLB }, product));
+    try {
+      await enqueueAssetJob(this.queue, this.prisma, asset.id, processAssetJob({ id: asset.id, productId: product.id, rawObjectKey: rawKey, sourceFormat: AssetSourceFormat.GLB }, product), ACCEPT_ENQUEUE_REFUSAL);
+    } catch (error) {
+      // The asset is FAILED now (the upload's rule): nothing of the run is on its way, the vendor accepts again.
+      await this.accepts.abandon(acceptId, false).catch(() => undefined);
+      throw error;
+    }
+    await this.accepts.markEnqueued(asset.id).catch(() => undefined);
     return this.photoModel.view(input.vendorId, input.productId);
+  }
+
+  /** A grant read in the accept's transaction (minor 9): the caller's refusal is the 400 of the route; the uploader's the 409. */
+  private async consentInTransaction(tx: Prisma.TransactionClient, userId: string, who: 'caller' | 'uploader'): Promise<void> {
+    try {
+      await this.evidence.objectCaptureConsentVersion(tx, userId, 'PRODUCT_PHOTOS');
+    } catch (error) {
+      if (!(error instanceof HttpException) || error.getStatus() !== 400) throw error;
+      throw new AcceptRefused(who === 'caller'
+        ? error
+        : conflict('PHOTO_SET_CONSENT_OUTDATED', 'The consent these photos were uploaded under no longer covers building a model; upload them again.'));
+    }
   }
 
   /** The version's normalised GLB, through the shared reader (its key belongs to this run and version; size and sha checked). */

@@ -14,6 +14,7 @@ import { type PhotoModelObject, ReviewObjectError, StorageService } from '../sto
 import { CONSENT_POLICY, CONSENT_TEXTS, type ConsentPolicy, type ConsentTexts, isObjectCapturePurposeReleased, objectCaptureRequiredVersion } from '../users/consent';
 import { PHOTO_MODEL_LEASE_TTL_MS } from './call-limits';
 import { onlyKeys, parseAnswer, parseCorrectionRound, QUESTIONS_PER_VERSION_MAX, SIZE_MISMATCH_OPTIONS, type CorrectionRefusal } from './correction';
+import { PhotoModelAcceptStore } from './accept-store';
 import { PhotoModelPause } from './photo-model.pause';
 import { PhotoModelRoundStore, type QueueRoundOutcome } from './round-store';
 import { isWorkingStatus, mayStartRound, PHOTO_MODEL_ROUND_RESERVE_MICRO_USD, roundsLeft, type PhotoModelCaps } from './run-state';
@@ -88,7 +89,7 @@ function isDeadlock(error: unknown): boolean {
   return e?.code === '40P01' || e?.meta?.code === '40P01' || (typeof e?.message === 'string' && /40P01|deadlock detected/.test(e.message));
 }
 /** A vendor's write route tries once more on a deadlock rather than answer 500 (account deletion can cross it). */
-async function retryOnDeadlock<T>(work: () => Promise<T>): Promise<T> {
+export async function retryOnDeadlock<T>(work: () => Promise<T>): Promise<T> {
   try {
     return await work();
   } catch (error) {
@@ -124,6 +125,9 @@ export class PhotoModelService {
     @Inject(CONSENT_POLICY) private readonly policy: ConsentPolicy,
     @Inject(CONSENT_TEXTS) private readonly texts: ConsentTexts,
     private readonly audit: AuditService,
+    // Review of part 10 (minor 2): the newest accept's asset, for the vendor's view. Required by Nest DI; optional only for
+    // TypeScript, so the hand-built services of the earlier checks keep their arguments.
+    private readonly accepts?: PhotoModelAcceptStore,
   ) {}
 
   /** ON only when switched on, every ceiling above 0, both private buckets set and the consent text for product photos grantable here. */
@@ -300,12 +304,12 @@ export class PhotoModelService {
     const spendUsedUp = usage.spentMicroUsd > this.caps.productBudgetMicroUsd - PHOTO_MODEL_ROUND_RESERVE_MICRO_USD;
     const start = mayStartRound('CORRECTION', usage, this.caps);
     if (!run) return { run: null, roundsLeft: left, canStart: true, limits: vendorLimitsOf({ roundsLeft: left, start, spendUsedUp, run: null, versions: [] }) };
-    const [versions, questions, corrections, answered, inReview] = await Promise.all([
+    const [versions, questions, corrections, answered, inReview, accepted] = await Promise.all([
       this.runs.versionsForVendor(vendorId, run.id), this.rounds.questionsForVendor(vendorId, run.id, 'OPEN'),
       this.rounds.correctionsForVendor(vendorId, run.id), this.rounds.questionsForVendor(vendorId, run.id, 'ANSWERED'),
-      this.runs.hasAssetInReview(run.id),
+      this.runs.hasAssetInReview(run.id), this.accepts?.newestOfRun(run.id) ?? Promise.resolve(null),
     ]);
-    const view = vendorRunOf(productId, run, versions, questions, { corrections, answered, inReview });
+    const view = vendorRunOf(productId, run, versions, questions, { corrections, answered, inReview, acceptedModelStatus: accepted?.status ?? null });
     return { run: view, roundsLeft: left, canStart: !view.canCancel, limits: vendorLimitsOf({ roundsLeft: left, start, spendUsedUp, run, versions }) };
   }
 

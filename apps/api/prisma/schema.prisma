@@ -82,6 +82,7 @@ model User {
   /// OC-10a: photo model runs this user started, versions accepted, corrections written and questions answered.
   photoModelRunsStarted      PhotoModelRun[]        @relation("PhotoModelRunStartedBy")
   photoModelVersionsAccepted PhotoModelVersion[]    @relation("PhotoModelVersionAcceptedBy")
+  photoModelAccepts          PhotoModelAccept[]     @relation("PhotoModelAcceptAcceptedBy")
   photoModelCorrections      PhotoModelCorrection[] @relation("PhotoModelCorrectionCreatedBy")
   photoModelAnswers          PhotoModelQuestion[]   @relation("PhotoModelQuestionAnsweredBy")
 
@@ -914,6 +915,8 @@ model Product {
   capturePrechecks     CapturePrecheck[]
   /// OC-10a: the photo model runs of this product.
   photoModelRuns       PhotoModelRun[]
+  /// OC-10a part 10 review: every accept of a photo-model version of this product.
+  photoModelAccepts    PhotoModelAccept[]
 
   @@index([vendorId, status])
   @@index([vendorId, sku])
@@ -1258,6 +1261,7 @@ model Asset3D {
   /// OC-10a: runs that measured this scan, and the version this asset was made from by accept.
   photoModelScanRuns PhotoModelRun[]    @relation("PhotoModelRunScan")
   photoModelVersion  PhotoModelVersion? @relation("PhotoModelVersionAsset")
+  photoModelAccept   PhotoModelAccept?  @relation("PhotoModelAcceptAsset")
 
   @@unique([repairSourceAssetId, repairInputHash, repairAlgorithmVersion], map: "assets_3d_repair_attempt_key")
   @@index([productId, isCurrent])
@@ -2821,6 +2825,7 @@ model PhotoModelRun {
   versions    PhotoModelVersion[]
   corrections PhotoModelCorrection[]
   questions   PhotoModelQuestion[]
+  accepts     PhotoModelAccept[]
 
   @@index([productId, createdAt(sort: Desc)])
   @@index([vendorId, createdAt])
@@ -2880,6 +2885,8 @@ model PhotoModelVersion {
   questions   PhotoModelQuestion[]
   /// Runs whose round under way starts from this version.
   roundBaseOf PhotoModelRun[]        @relation("PhotoModelRunRoundBase")
+  /// Part 10 review: every accept of this version (one per asset it made).
+  accepts     PhotoModelAccept[]
 
   @@unique([runId, n])
   @@index([parentVersionId])
@@ -2955,4 +2962,43 @@ model PhotoModelQuestion {
   @@index([runId, status])
   @@index([answeredById])
   @@map("photo_model_questions")
+}
+
+/// OC-10a part 10 review (M2, M4, minor 1): one accept of a photo-model version, i.e. one asset it made. Written before the
+/// copy (COPYING, the intended raw key), completed in the accept's transaction (the asset, the acceptance record), its
+/// process-asset job confirmed afterwards (the outbox); the accept sweep re-sends, abandons, and deletes the files of an
+/// asset that does not stand. Statuses and CHECKs in migration `20261116130000_photo_model_accepts`.
+model PhotoModelAccept {
+  id             String    @id @default(uuid(7))
+  /// SET NULL with a hard product delete: the row still names the files to delete (the product's id is in `rawKey`).
+  productId      String?   @map("product_id")
+  runId          String?   @map("run_id")
+  versionId      String?   @map("version_id")
+  assetId        String?   @unique @map("asset_id")
+  /// The asset's id as plain text, kept when the asset row goes: its processed files are `products/<id>/assets/<assetRef>.*`.
+  assetRef       String?   @map("asset_ref")
+  /// `products/<productId>/raw/<stamp>-<12 hex>.glb`, recorded before the copy is written.
+  rawKey         String    @unique @map("raw_key")
+  acceptedById   String?   @map("accepted_by_id")
+  /// This asset's own acceptance record (the version holds only its newest accept's).
+  acceptance     Json?
+  /// COPYING, ENQUEUE_PENDING, ENQUEUED, ABANDONED.
+  state          String    @default("COPYING")
+  enqueueTries   Int       @default(0) @map("enqueue_tries")
+  enqueueAfter   DateTime? @map("enqueue_after")
+  filesDeletedAt DateTime? @map("files_deleted_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @default(now()) @map("updated_at")
+
+  product    Product?           @relation(fields: [productId], references: [id], onDelete: SetNull)
+  run        PhotoModelRun?     @relation(fields: [runId], references: [id], onDelete: SetNull)
+  version    PhotoModelVersion? @relation(fields: [versionId], references: [id], onDelete: SetNull)
+  asset      Asset3D?           @relation("PhotoModelAcceptAsset", fields: [assetId], references: [id], onDelete: SetNull)
+  acceptedBy User?              @relation("PhotoModelAcceptAcceptedBy", fields: [acceptedById], references: [id], onDelete: SetNull)
+
+  @@index([runId])
+  @@index([productId])
+  @@index([versionId])
+  @@index([acceptedById])
+  @@map("photo_model_accepts")
 }

@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { PHOTO_SET_RUN_SEAM } from '../capture-evidence/photo-set-run.seam';
+import { PhotoModelAcceptStore } from './accept-store';
 import { PhotoModelAdminReview } from './photo-model-admin-review';
 import { PhotoModelPause } from './photo-model.pause';
 import { PhotoSetRunGuard } from './photo-set-run.guard';
@@ -20,9 +21,10 @@ import { PhotoModelRunStore } from './run-store';
 @Module({
   providers: [
     PhotoModelRunStore, PhotoModelRoundStore, PhotoModelPause, PhotoSetRunGuard, { provide: PHOTO_SET_RUN_SEAM, useExisting: PhotoSetRunGuard },
-    // Part 10: the admin's approve, reject and detail of an accepted photo model (`AdminModule` imports this module for it).
-    PhotoModelAdminReview,
+    // Part 10: the admin's approve, reject and detail of an accepted photo model (`AdminModule` imports this module for it),
+    // and (review) the accepts' statements.
+    PhotoModelAdminReview, PhotoModelAcceptStore,
   ],
-  exports: [PhotoModelRunStore, PhotoModelRoundStore, PhotoModelPause, PHOTO_SET_RUN_SEAM, PhotoModelAdminReview],
+  exports: [PhotoModelRunStore, PhotoModelRoundStore, PhotoModelPause, PHOTO_SET_RUN_SEAM, PhotoModelAdminReview, PhotoModelAcceptStore],
 })
 export class PhotoModelModule {}

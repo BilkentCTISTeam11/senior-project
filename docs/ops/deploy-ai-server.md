@@ -204,11 +204,28 @@ two jobs on the asset queue (`photo-model-scan`, `photo-model-render`). Nothing 
       it was built from (the run's files go 30 minutes after the next purge pass); rejecting it makes the run READY
       again. The admin detail shows the run, the checks, the vendor's confirmations and rounds, and proxies the six
       renders and the GLB (catalog roles that may decide on models).
-    - **Rollback.** Code first, then (only if the value must go) `apps/api/prisma/rollbacks/20261116120000_asset_tier_photo_model.sql`.
-      It **refuses while any asset of the tier exists** (they are accepted, maybe published, models with no older tier
-      to fall back to) and otherwise rebuilds the enum, rewriting `assets_3d` under an exclusive lock (off-peak); restart
-      the API and the worker afterwards. Leaving the value in place after a code rollback is harmless: no older code
-      writes it (an older admin page has no text for the tier until the web adds one).
+    - **Second migration `20261116130000_photo_model_accepts`** (one table, backfilled; foreign keys take a brief lock on
+      products, runs, versions, assets and users; off-peak) ships in the same deploy. Its sweep (`PhotoModelAcceptSweep`,
+      60 s) re-sends an accepted model's job left unconfirmed, fails it after 3 re-sends or 30 minutes, turns down a model
+      in review whose photos or consents were withdrawn, and deletes the raw copy and the processed files of models that do
+      not stand. The log says `Photo model … was turned down automatically …` and `… its files could not be deleted now …`.
+      What waits: `SELECT state, count(*) FROM photo_model_accepts WHERE files_deleted_at IS NULL GROUP BY state;`.
+    - **Rollback: an older API cannot read such an asset.** The Prisma 7 client maps every enum column it reads through
+      the enum table its own build was generated with (`@prisma/client/runtime/client.js`, the query plan's `dataMap`
+      step): an unknown value throws `Value 'TIER3_PHOTO_MODEL' not found in enum 'AssetTier'` and the whole query fails.
+      So with the previous build, every typed query that loads such an asset (a product's assets, the admin queue, the
+      listing's current model) answers 500, not just the photo-model routes. Raw SQL and the worker (plain `pg`) are not
+      affected; the worker's live-mirror input would refuse the row. Read from the code, not run against a database:
+      high confidence. The order:
+      1. **No asset of the tier yet** (`SELECT count(*) FROM assets_3d WHERE tier::text = 'TIER3_PHOTO_MODEL'` is 0, and
+         `PHOTO_MODEL_ENABLED=false` keeps it so): a code rollback to before part 10 is safe; the enum value may stay.
+      2. **Once one exists:** roll the code back only to a build whose generated client knows `TIER3_PHOTO_MODEL` (part 10
+         or later).
+      3. **To go back further:** switch the job off (`PHOTO_MODEL_ENABLED=false`, deploy), decide on every asset of the
+         tier (each is an owner decision: VALIDATED ones are published models; deleting them deletes the product's
+         model), remove them, run `apps/api/prisma/rollbacks/20261116130000_photo_model_accepts.sql` and then
+         `…/20261116120000_asset_tier_photo_model.sql` (it refuses while any asset of the tier exists and rebuilds the
+         enum, rewriting `assets_3d` under an exclusive lock: off-peak), deploy the old build, restart API and worker.
 
 **Blender on the server (OC-02, from this release on)**:
 

@@ -4,6 +4,7 @@ import { Test, type TestingModule } from '@nestjs/testing';
 import { ASSET_QUEUE } from '@keyif/jobs';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AdminCostsController } from '../admin/admin-costs.controller';
+import { PhotoModelAdminReview } from '../photo-model/photo-model-admin-review';
 import { AuditService } from '../audit/audit.service';
 import { CatalogModule } from '../catalog/catalog.module';
 import { HomeService } from '../catalog/home.service';
@@ -81,6 +82,8 @@ describe('AiModule dependency graph (S6)', () => {
         { provide: SettingsService, useValue: {} },
         { provide: AuditService, useValue: {} },
         { provide: getQueueToken(ASSET_QUEUE), useValue: {} },
+        // OC-10a review M1: the costs page's retry asks the photo-model hooks (AdminModule imports PhotoModelModule for them).
+        { provide: PhotoModelAdminReview, useValue: {} },
       ],
     })
       .overrideModule(RoomsModule).useModule(RoomsStub)

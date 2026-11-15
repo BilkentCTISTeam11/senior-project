@@ -1,8 +1,15 @@
 -- Reviewed manual rollback of 20261116120000_asset_tier_photo_model (OC-10a part 10). NOT a Prisma migration: it lives
 -- outside prisma/migrations and is never applied automatically. Run it in ONE psql session (the file holds its own
--- transaction), after a manual backup, on the target the owner named, and only AFTER the API and the worker code that
--- write or read TIER3_PHOTO_MODEL have been rolled back (deploy first, then this SQL). Restart the API and the worker after
--- it: a process that has cached the old type's OID fails its first query on assets_3d until it reconnects.
+-- transaction), after a manual backup, on the target the owner named. Restart the API and the worker after it: a process
+-- that has cached the old type's OID fails its first query on assets_3d until it reconnects.
+--
+-- ORDER (review of part 10, M5). An API built before part 10 cannot READ an asset of this tier: its Prisma client maps enum
+-- columns through its own generated enum table and throws "Value 'TIER3_PHOTO_MODEL' not found in enum 'AssetTier'", so
+-- every typed query that loads such an asset fails. Therefore:
+--   1. while no asset of the tier exists, the old build may be deployed first and this file run after (or never);
+--   2. once one exists, stay on a build that knows the value, or: switch PHOTO_MODEL_ENABLED off, decide on and remove every
+--      asset of the tier (an owner decision per asset), run rollbacks/20261116130000_photo_model_accepts.sql, then THIS
+--      file, then deploy the old build.
 --
 -- WHAT IT CAN UNDO. PostgreSQL cannot drop a value from an enum. Step 2 rebuilds "AssetTier" without the value (rename,
 -- create, convert the one column that uses it, drop the old type). `assets_3d.tier` is the only column of that type (the

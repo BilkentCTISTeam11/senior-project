@@ -239,9 +239,9 @@ export class CaptureEvidenceService {
    * set, in the same transaction. Approving a scan leaves the product set alone.
    *
    * Part 10: `photoSetId` is the set the model was BUILT FROM (the accepted version's run's `evidence_id`, which the admin
-   * approve reads through `PhotoModelAdminReview.photoSetForApproval`): exactly that set expires, and only when it is this
-   * product's PRODUCT_PHOTOS set. Without it (the asset's version row is gone) the product's live PRODUCT_PHOTOS set expires,
-   * as before part 10: failing towards deleting photos, never towards keeping them.
+   * approve reads through `PhotoModelAdminReview.approvalFacts`): exactly that set expires, and only when it is this
+   * product's PRODUCT_PHOTOS set. Without it NOTHING of the product's sets expires (review M1 b; logged): the product's live
+   * set may be a newer run's, and the approve refuses a photo model no version names before it gets here.
    */
   async expireForApprovedAsset(
     tx: Pick<Prisma.TransactionClient, '$executeRaw'>,
@@ -253,13 +253,16 @@ export class CaptureEvidenceService {
       UPDATE capture_evidence SET expires_at = LEAST(expires_at, now())
       WHERE asset_id = ${root} AND purged_at IS NULL AND expires_at > now()`;
     if (!isPhotoModelAssetTier(asset.tier) || !asset.productId) return scans;
-    const photos = photoSetId !== null
-      ? await tx.$executeRaw`
-        UPDATE capture_evidence SET expires_at = LEAST(expires_at, now())
-        WHERE id = ${photoSetId} AND product_id = ${asset.productId} AND purpose = 'PRODUCT_PHOTOS' AND purged_at IS NULL AND expires_at > now()`
-      : await tx.$executeRaw`
-        UPDATE capture_evidence SET expires_at = LEAST(expires_at, now())
-        WHERE product_id = ${asset.productId} AND purpose = 'PRODUCT_PHOTOS' AND purged_at IS NULL AND expires_at > now()`;
+    if (photoSetId === null) {
+      // Review of part 10 (M1 b): without the set it was built from, nothing of the product's photo sets is expired. The
+      // product's live set may belong to an unrelated, newer run; guessing it would end that run. The approve refuses such
+      // an asset anyway (PHOTO_MODEL_NOT_LINKED), so this is reached only by a caller that skipped that check.
+      this.log.warn(`Capture evidence: a photo model (${asset.id}) was approved without the set it was built from; no photo set was expired.`);
+      return scans;
+    }
+    const photos = await tx.$executeRaw`
+      UPDATE capture_evidence SET expires_at = LEAST(expires_at, now())
+      WHERE id = ${photoSetId} AND product_id = ${asset.productId} AND purpose = 'PRODUCT_PHOTOS' AND purged_at IS NULL AND expires_at > now()`;
     return scans + photos;
   }
 

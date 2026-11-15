@@ -610,8 +610,13 @@ describe('PhotoModelRunStore: ends and the purge', () => {
     // Part 10: in review includes an accepted asset that process-asset still works on.
     expect(calls[3]!.text).toContain("a.status IN ('PENDING', 'CONVERTING', 'VALIDATING', 'ADMIN_REVIEW')");
     expect(calls[4]!.text).toContain('WHERE r.vendor_id = $1 AND r.product_id = $2');
-    expect(calls[5]!.text).toContain('WHERE v.asset_id = $1');
-    expect(calls[7]!.text).toContain('WHERE r.vendor_id = $1 AND r.product_id = $2 AND r.status IN');
+    // Review of part 10 (minor 1): through the asset's own accept row, with whether the version still names it.
+    expect(calls[5]!.text).toContain('FROM photo_model_accepts p JOIN photo_model_runs r ON r.id = p.run_id');
+    expect(calls[5]!.text).toContain('(v.asset_id IS NOT DISTINCT FROM p.asset_id) AS linked');
+    expect(calls[5]!.text).toContain('WHERE p.asset_id = $1');
+    // Without an accept row (none here), the version that names the asset (db-check of the review).
+    expect(calls[6]!.text).toContain('FROM photo_model_versions v JOIN photo_model_runs r ON r.id = v.run_id WHERE v.asset_id = $1');
+    expect(calls[8]!.text).toContain('WHERE r.vendor_id = $1 AND r.product_id = $2 AND r.status IN');
     for (const call of calls) expect(call.text).not.toMatch(/\bwork\b|draft|build_report/);
   });
 });

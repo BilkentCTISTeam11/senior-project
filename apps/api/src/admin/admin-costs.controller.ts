@@ -17,6 +17,8 @@ import { AssetSourceFormat as SourceFormat, AssetStatus, InteractionType, Role }
 import { PrismaService } from '../prisma/prisma.service';
 import { SettingsService } from '../settings/settings.service';
 import { AdminAreas } from './admin-access';
+import { isPhotoModelAssetTier } from '../capture-evidence/evidence-purpose';
+import { PhotoModelAdminReview } from '../photo-model/photo-model-admin-review';
 
 class CostsQuery {
   @ApiPropertyOptional({ example: '2026-10', description: 'Month (UTC); default the current one' })
@@ -60,6 +62,8 @@ export class AdminCostsController {
     @InjectQueue(ASSET_QUEUE) private readonly queue: Queue<AssetJob>,
     private readonly aiUsage: AiUsageService,
     private readonly config: AppConfigService,
+    // OC-10a review M1: a photo-model asset is retried only under its run's rules. Required by Nest DI; optional only for TypeScript.
+    private readonly photoModels?: PhotoModelAdminReview,
   ) {}
 
   private async usage(month: string): Promise<MonthUsage> {
@@ -149,7 +153,12 @@ export class AdminCostsController {
         avgProcessingMs: avgProcessing._avg.processingMs === null ? null : Math.round(avgProcessing._avg.processingMs),
       },
       // A repair child copies its source's raw key but is never a process-asset job: only the root scan upload is retryable here.
-      failed: failed.map(({ rawObjectKey, ...a }) => ({ ...a, retryable: a.repairSourceAssetId === null && (a.sourceFormat === SourceFormat.GENERATED || rawObjectKey !== null) })),
+      // OC-10a review M1: a photo model only while a version still names it and its run may take it (`assertRetryable`).
+      failed: await Promise.all(failed.map(async ({ rawObjectKey, ...a }) => ({
+        ...a,
+        retryable: a.repairSourceAssetId === null && (a.sourceFormat === SourceFormat.GENERATED || rawObjectKey !== null)
+          && (!isPhotoModelAssetTier(a.tier) || (await this.photoModels?.retryable(a.id)) === true),
+      }))),
     };
   }
 
@@ -172,6 +181,13 @@ export class AdminCostsController {
     if (asset.repairSourceAssetId) throw claimLost(true, { code: 'ASSET_NOT_RETRYABLE', message: 'A repaired version cannot be retried here; the uploaded scan stays reviewable on its own.' });
     if (!generated && !asset.rawObjectKey) throw claimLost(true, { code: 'ASSET_NOT_RETRYABLE', message: 'The source file of this job is gone; ask for a new upload.' });
     await this.prisma.$transaction(async (tx) => {
+      // OC-10a review M1 (a): a photo model goes back to the queue only while a version names it, its run and set are live and
+      // nothing else of the run is on its way or in review, asked under the run's lock (409 ASSET_NOT_RETRYABLE otherwise).
+      // A photo model without the hooks is never retried.
+      if (isPhotoModelAssetTier(asset.tier)) {
+        if (!this.photoModels) throw claimLost(true, { code: 'ASSET_NOT_RETRYABLE', message: 'This photo model can no longer be retried here; the vendor must accept the version again.' });
+        await this.photoModels.assertRetryable(tx, asset);
+      }
       const claimed = await tx.asset3D.updateMany({ where: { id, productId: asset.productId, repairSourceAssetId: null, product: { kind: 'OBJECT' }, status: AssetStatus.FAILED }, data: { status: AssetStatus.PENDING, rejectionReason: null } });
       if (claimed.count === 0) {
         const exists = await tx.asset3D.count({ where: { id, productId: asset.productId, product: { kind: 'OBJECT' } } });

@@ -1,4 +1,5 @@
-import { Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { PhotoModelAcceptStore } from './accept-store';
 import { type Prisma } from '../generated/prisma/client';
 import { isPhotoModelAssetTier } from '../capture-evidence/evidence-purpose';
 import { type PhotoModelObject, ReviewObjectError, StorageService } from '../storage/storage.service';
@@ -25,12 +26,47 @@ export class PhotoModelAdminReview {
     private readonly runs: PhotoModelRunStore,
     private readonly rounds: PhotoModelRoundStore,
     private readonly storage: StorageService,
+    // Review of part 10: the accept rows (M1, M3, minor 1). Required by Nest DI; optional only for TypeScript.
+    private readonly accepts?: PhotoModelAcceptStore,
   ) {}
 
   /** In the approve transaction (product lock held): the evidence id of the set the accepted model was built from, or null for any other asset. */
   async photoSetForApproval(tx: Prisma.TransactionClient, asset: { id: string; tier: string; repairSourceAssetId: string | null }): Promise<string | null> {
     if (!isPhotoModelAssetTier(asset.tier)) return null;
     return this.runs.photoSetOfAcceptedAsset(asset.repairSourceAssetId ?? asset.id, tx);
+  }
+
+  /**
+   * Review M1 (c) and M3, in the approve transaction (product lock held, run row locked here): a photo-model asset may be
+   * approved only while a version still names it (else the admin would approve without its flags and its acceptance record:
+   * 409 PHOTO_MODEL_NOT_LINKED). Returns who must still hold a consent (the set's uploader, the accepting user) and the set;
+   * the caller takes their consent locks and reads the grants and the set again under them (`setStillLive`).
+   */
+  async approvalFacts(tx: Prisma.TransactionClient, assetId: string): Promise<{ evidenceId: string | null; consentHolders: string[]; setLive: boolean }> {
+    const facts = await this.accepts?.decisionFacts(assetId, tx, true);
+    if (!facts || !facts.linked) {
+      throw new ConflictException({ code: 'PHOTO_MODEL_NOT_LINKED', message: 'No version of a model run names this model any more (it was accepted again, or its run is gone); it cannot be approved. Review the newer one.' });
+    }
+    return { evidenceId: facts.evidenceId, consentHolders: [facts.uploaderId, facts.acceptedById].filter((id): id is string => id !== null), setLive: facts.setLive && facts.uploaderId !== null && facts.acceptedById !== null };
+  }
+
+  /**
+   * Review M1 (a), in the retry's transaction: a FAILED photo-model asset goes back to process-asset only while a version
+   * still names it, its run is live with its set, and nothing else of the run is on its way to or in review (the run's row
+   * locked). Otherwise 409 ASSET_NOT_RETRYABLE: the vendor accepts the version again.
+   */
+  async assertRetryable(tx: Prisma.TransactionClient, asset: { id: string; tier: string }): Promise<void> {
+    if (!isPhotoModelAssetTier(asset.tier)) return;
+    const facts = await this.accepts?.decisionFacts(asset.id, tx, true);
+    if (!facts || !facts.linked || !facts.runLive || !facts.setLive || facts.otherOnItsWay) {
+      throw new ConflictException({ code: 'ASSET_NOT_RETRYABLE', message: 'This photo model can no longer be retried here; the vendor must accept the version again.' });
+    }
+  }
+
+  /** The costs page's `retryable` for a photo-model asset: the same rule as `assertRetryable`, read without locks. */
+  async retryable(assetId: string): Promise<boolean> {
+    const facts = await this.accepts?.decisionFacts(assetId);
+    return !!facts && facts.linked && facts.runLive && facts.setLive && !facts.otherOnItsWay;
   }
 
   /** In the reject transaction: the run of a rejected photo model is READY again (the vendor may correct or accept another version). */
@@ -48,7 +84,10 @@ export class PhotoModelAdminReview {
       this.runs.versionsOfRunUnscoped(found.run.id), this.rounds.correctionsOfRunUnscoped(found.run.id), this.rounds.questionsOfRunUnscoped(found.run.id),
       this.runs.filesDueAt(found.run.id),
     ]);
-    return adminPhotoModelOf({ assetId: asset.id, run: found.run, acceptedVersionId: found.versionId, versions, corrections, questions, filesDueAt, canViewFiles });
+    return adminPhotoModelOf({
+      assetId: asset.id, run: found.run, acceptedVersionId: found.versionId, versions, corrections, questions, filesDueAt, canViewFiles,
+      accept: { linked: found.linked, acceptance: found.acceptance, acceptedById: found.acceptedById },
+    });
   }
 
   /**

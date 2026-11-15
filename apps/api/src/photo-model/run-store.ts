@@ -1150,10 +1150,20 @@ export class PhotoModelRunStore {
    * For the admin (owner answer 3): the run behind an asset, only when that asset was made by accepting one of its
    * versions. An admin never reaches a run nobody accepted. Returns the run and the accepted version's id, or null.
    */
-  async runOfAcceptedAsset(assetId: string): Promise<{ run: PhotoModelRunRow; versionId: string } | null> {
-    const [row] = await this.prisma.$queryRaw<(RunDbRow & { version_id: string })[]>`
-      SELECT ${RUN_COLUMNS}, v.id AS version_id FROM photo_model_versions v JOIN photo_model_runs r ON r.id = v.run_id WHERE v.asset_id = ${assetId}`;
-    return row ? { run: runOf(row), versionId: row.version_id } : null;
+  async runOfAcceptedAsset(assetId: string): Promise<{ run: PhotoModelRunRow; versionId: string; linked: boolean; acceptance: unknown; acceptedById: string | null } | null> {
+    // Review minor 1: through the asset's own accept row, so an asset whose version was accepted again since (the version
+    // then names the newer asset) still reaches its run, its version and ITS acceptance record. `linked` says whether the
+    // version still names this asset.
+    const [row] = await this.prisma.$queryRaw<(RunDbRow & { version_id: string; linked: boolean; acceptance: unknown; accepted_by_id: string | null })[]>`
+      SELECT ${RUN_COLUMNS}, p.version_id, (v.asset_id IS NOT DISTINCT FROM p.asset_id) AS linked, p.acceptance, p.accepted_by_id
+      FROM photo_model_accepts p JOIN photo_model_runs r ON r.id = p.run_id JOIN photo_model_versions v ON v.id = p.version_id
+      WHERE p.asset_id = ${assetId}`;
+    if (row) return { run: runOf(row), versionId: row.version_id, linked: row.linked === true, acceptance: row.acceptance, acceptedById: row.accepted_by_id };
+    // An asset with no accept row (written outside the accept: none should exist after the migration's backfill, but a row of
+    // the version is still the truth): the version that names it, linked by definition, with the version's record.
+    const [linkedRow] = await this.prisma.$queryRaw<(RunDbRow & { version_id: string; acceptance: unknown; accepted_by_id: string | null })[]>`
+      SELECT ${RUN_COLUMNS}, v.id AS version_id, v.acceptance, v.accepted_by_id FROM photo_model_versions v JOIN photo_model_runs r ON r.id = v.run_id WHERE v.asset_id = ${assetId}`;
+    return linkedRow ? { run: runOf(linkedRow), versionId: linkedRow.version_id, linked: true, acceptance: linkedRow.acceptance, acceptedById: linkedRow.accepted_by_id } : null;
   }
 
   /** For the admin: accepted versions, newest accept first, as a keyset page (`before` is the last row's `acceptedAt`). */
@@ -1175,6 +1185,8 @@ async function endDueRuns(db: PhotoModelDb, filter: Prisma.Sql, limit: number | 
   return db.$queryRaw<{ id: string }[]>`
     WITH due AS (
       SELECT r.id, CASE WHEN r.product_id IS NULL OR p.deleted_at IS NOT NULL THEN 'PRODUCT_GONE' WHEN r.vendor_id IS NULL THEN 'VENDOR_GONE'
+                        -- Review minor 3: a run whose accepted model was approved ends because of that approval.
+                        WHEN EXISTS (SELECT 1 FROM photo_model_versions av JOIN assets_3d aa ON aa.id = av.asset_id WHERE av.run_id = r.id AND aa.status = 'VALIDATED') THEN 'MODEL_APPROVED'
                         WHEN r.evidence_id IS NULL OR e.purged_at IS NOT NULL OR e.expires_at <= now() THEN 'EVIDENCE_GONE' ELSE 'PURGE_DUE' END AS reason
       FROM photo_model_runs r
       LEFT JOIN products p ON p.id = r.product_id

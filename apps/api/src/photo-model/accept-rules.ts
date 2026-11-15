@@ -30,7 +30,7 @@ export interface AcceptRequirements {
   uncheckedLayers: string[];
 }
 
-export function acceptRequirements(checks: unknown, versionId: string, questions: readonly Pick<QuestionRow, 'id' | 'versionId' | 'code' | 'kind' | 'status' | 'answer'>[]): AcceptRequirements {
+export function acceptRequirements(checks: unknown, versionId: string, questions: readonly Pick<QuestionRow, 'id' | 'versionId' | 'source' | 'code' | 'kind' | 'status' | 'answer'>[]): AcceptRequirements {
   const rows = vendorChecksOf(checks);
   const fails = [...new Set(rows.filter((row) => row.level === 'FAIL').map((row) => row.code))];
   const uncheckedLayers = [...new Set(rows.filter((row) => row.level === 'NOT_CHECKED').map((row) => row.layer))];
@@ -38,16 +38,28 @@ export function acceptRequirements(checks: unknown, versionId: string, questions
   for (const code of fails) {
     const questionCode = CHECK_ROW_QUESTIONS[code] ?? null;
     if (questionCode === null) continue;
-    const question = questions.find((candidate) => candidate.versionId === versionId && candidate.code === questionCode && candidate.status === 'ANSWERED' && answerCounts(candidate));
+    // Review minor 10: only the check's own question (source CHECK); a model's question that happens to share a code is not it.
+    const question = questions.find((candidate) => candidate.source === 'CHECK' && candidate.versionId === versionId && candidate.code === questionCode
+      && candidate.status === 'ANSWERED' && answerCounts(candidate));
     if (question) answered.push({ code, questionId: question.id });
   }
   return { fails, answered, uncheckedLayers };
 }
 
-/** A yes/no answered "no" says the product is not like this: it is no confirmation. Any other stored answer counts. */
+/**
+ * Which answers clear a FAIL: a yes/no answered "yes" (the product is like this), a count, a choice. A "no" says the product
+ * is not like this, and a free sentence (TEXT, review minor 10) states nothing a code can hold against the row: neither is
+ * a confirmation.
+ */
 function answerCounts(question: Pick<QuestionRow, 'kind' | 'answer'>): boolean {
-  if (question.kind !== 'YES_NO') return question.answer !== null && question.answer !== undefined;
-  return typeof question.answer === 'object' && question.answer !== null && (question.answer as { yes?: unknown }).yes === true;
+  const answer = typeof question.answer === 'object' && question.answer !== null ? (question.answer as Record<string, unknown>) : null;
+  if (!answer) return false;
+  switch (question.kind) {
+    case 'YES_NO': return answer.yes === true;
+    case 'COUNT': return typeof answer.count === 'number';
+    case 'CHOICE': return typeof answer.choice === 'string';
+    case 'TEXT': return false;
+  }
 }
 
 export type AcceptBody = { confirmations: string[]; comparedLayers: string[] };

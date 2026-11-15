@@ -69,3 +69,33 @@ describe('AI-08: admin retry of repair children', () => {
     expect(overview).toHaveProperty('aiBudgetUsedPercent');
   });
 });
+
+describe('OC-10a review M1 (a): admin retry of a failed photo model', () => {
+  const model = { ...root, id: 'model', tier: 'TIER3_PHOTO_MODEL', sourceFormat: 'GLB', rawObjectKey: 'products/p/raw/x-0123456789ab.glb' };
+  const withHooks = (hooks: Record<string, unknown> | undefined) => {
+    const f = fixture(model as typeof root);
+    const controller = new AdminCostsController(
+      (f.controller as unknown as { prisma: PrismaService }).prisma, {} as SettingsService, { record: f.record } as unknown as AuditService, f.queue as unknown as Queue<AssetJob>,
+      {} as AiUsageService, {} as AppConfigService, hooks as never,
+    );
+    return { ...f, controller };
+  };
+
+  it('goes back to the queue only when the run\'s rules allow it, asked in the retry\'s transaction before the claim', async () => {
+    const assertRetryable = vi.fn(async () => undefined);
+    const f = withHooks({ assertRetryable });
+    expect(await f.controller.retry('model', admin)).toEqual({ id: 'model', status: 'PENDING' });
+    expect(assertRetryable).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ id: 'model', tier: 'TIER3_PHOTO_MODEL' }));
+    expect(f.queue.add).toHaveBeenCalledWith('process-asset', expect.objectContaining({ assetId: 'model', sourceFormat: 'GLB' }), expect.anything());
+  });
+
+  it('refused (409 ASSET_NOT_RETRYABLE, "accept the version again") when no version names it, its run or set ended, or another model of the run is on its way; and without the hooks', async () => {
+    const refusing = withHooks({ assertRetryable: vi.fn(async () => { throw new ConflictException({ code: 'ASSET_NOT_RETRYABLE', message: 'the vendor must accept the version again' }); }) });
+    await expect(refusing.controller.retry('model', admin)).rejects.toMatchObject({ response: { code: 'ASSET_NOT_RETRYABLE' } });
+    expect(refusing.updateMany).not.toHaveBeenCalled();
+    expect(refusing.queue.add).not.toHaveBeenCalled();
+    const bare = withHooks(undefined);
+    await expect(bare.controller.retry('model', admin)).rejects.toMatchObject({ response: { code: 'ASSET_NOT_RETRYABLE' } });
+    expect(bare.updateMany).not.toHaveBeenCalled();
+  });
+});

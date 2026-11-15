@@ -110,6 +110,11 @@ export interface AdminPhotoModelView {
     /** The vendor's acceptance as stored: who, when, each FAIL code with ANSWERED / CONFIRMED, and the layers ticked. */
     acceptance: unknown;
     acceptedById: string | null;
+    /**
+     * Review of part 10: false when the version was accepted again since (it names a newer asset now). The block still shows
+     * THIS asset's acceptance; such an asset can be neither approved (409 PHOTO_MODEL_NOT_LINKED) nor retried.
+     */
+    linked: boolean;
     renders: AdminPhotoModelFileView[];
     /** The admin route that answers the version's normalised GLB (the run's own file, not the asset's copy); null once purged. */
     glbPath: string | null;
@@ -147,6 +152,8 @@ function questionView(question: QuestionRow): AdminQuestionView {
 export function adminPhotoModelOf(input: {
   assetId: string; run: PhotoModelRunRow; acceptedVersionId: string; versions: readonly PhotoModelVersionRow[]; corrections: readonly CorrectionRow[];
   questions: readonly QuestionRow[]; filesDueAt: Date | null; canViewFiles: boolean;
+  /** Review minor 1: THIS asset's accept (its own record), and whether the version still names this asset. */
+  accept?: { linked: boolean; acceptance: unknown; acceptedById: string | null };
 }): AdminPhotoModelView | null {
   const accepted = input.versions.find((version) => version.id === input.acceptedVersionId);
   if (!accepted) return null;
@@ -165,8 +172,9 @@ export function adminPhotoModelOf(input: {
       checks,
       uncheckedLayers: [...new Set(checks.filter((row) => row.level === 'NOT_CHECKED').map((row) => row.layer))],
       flags: checks.filter((row) => row.level === 'FAIL' || row.level === 'FLAG'),
-      acceptance: accepted.acceptance ?? null,
-      acceptedById: accepted.acceptedById ?? null,
+      acceptance: (input.accept ? input.accept.acceptance : accepted.acceptance) ?? null,
+      acceptedById: (input.accept ? input.accept.acceptedById : accepted.acceptedById) ?? null,
+      linked: input.accept?.linked ?? true,
       renders: PHOTO_MODEL_VIEWS.filter((view) => renders.some((render) => render.view === view)).map((view) => ({ view, path: `${adminBase(input.assetId)}/renders/${view}` })),
       glbPath: filesThere && accepted.glbKey ? `${adminBase(input.assetId)}/glb` : null,
     },

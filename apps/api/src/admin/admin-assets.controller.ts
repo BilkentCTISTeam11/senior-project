@@ -19,6 +19,8 @@ import { assetReviewResponse } from '../assets/vendor-assets.controller';
 import { CaptureEvidenceService } from '../capture-evidence/capture-evidence.service';
 import { CaptureJudgeService } from '../capture-ai/capture-judge.service';
 import { PhotoModelAdminReview } from '../photo-model/photo-model-admin-review';
+import { isPhotoModelAssetTier } from '../capture-evidence/evidence-purpose';
+import { consentLockKey } from '../users/consent';
 import { adminMayWrite } from './admin-access';
 
 class RejectAssetDto {
@@ -159,8 +161,9 @@ export class AdminAssetsController {
       catch (error) { if (error instanceof PromotionTargetError) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Asset not found.' }); throw error; }
       // OC-05 §5: the approved model needs no photos; its root scan's evidence expires in this transaction (the sweep deletes it).
       // OC-10a part 10: for a photo model the photo set it was built from expires here as well (found through its version's
-      // run). The run stays ACCEPTED; with its set ended the purge sweep ends it and deletes its renders after the grace.
-      const photoSetId = (await this.photoModels?.photoSetForApproval(tx, asset)) ?? null;
+      // run). The run stays ACCEPTED; with its set ended the purge sweep ends it (MODEL_APPROVED) and deletes its renders.
+      let photoSetId: string | null = null;
+      if (this.photoModels && isPhotoModelAssetTier(asset.tier)) photoSetId = await this.approvablePhotoModel(tx, asset.id);
       await this.evidence?.expireForApprovedAsset(tx, { id: asset.id, repairSourceAssetId: asset.repairSourceAssetId, productId: asset.productId, tier: asset.tier }, photoSetId);
       const linked = await tx.modelRequest.findUnique({ where: { deliveredAssetId: id } });
       if (linked && linked.productId !== asset.productId) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Asset not found.' });
@@ -275,6 +278,36 @@ export class AdminAssetsController {
       const { product: _product, ...row } = asset;
       return assetReviewResponse(row, this.storage);
     });
+  }
+
+  /**
+   * Review of part 10 (M1 c, M3): a photo model is approved only while a version still names it (409 PHOTO_MODEL_NOT_LINKED),
+   * its photo set is still live and both the set's uploader and the accepting user still hold an OBJECT_CAPTURE grant that
+   * covers product photos (409 PHOTO_MODEL_CONSENT_GONE: the consent text promises that after a withdrawal nothing is
+   * published that was not already). The consent locks of both are taken (in id order) before the set and the grants are
+   * read, the lock a withdrawal takes before it expires the person's sets, so a withdrawal cannot commit between this read and
+   * the approval. Returns the set to expire.
+   */
+  private async approvablePhotoModel(tx: Prisma.TransactionClient, assetId: string): Promise<string | null> {
+    const first = await this.photoModels!.approvalFacts(tx, assetId);
+    for (const userId of [...new Set(first.consentHolders)].sort()) {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${consentLockKey(userId)}, 0))`;
+    }
+    const facts = await this.photoModels!.approvalFacts(tx, assetId);
+    const gone = () => new ConflictException({
+      code: 'PHOTO_MODEL_CONSENT_GONE',
+      message: 'The photos this model was built from, or the consent to use them, were withdrawn; the model cannot be published. It is turned down automatically.',
+    });
+    if (!facts.setLive || facts.consentHolders.length < 2) throw gone();
+    for (const userId of facts.consentHolders) {
+      try {
+        await this.evidence?.objectCaptureConsentVersion(tx, userId, 'PRODUCT_PHOTOS');
+      } catch (error) {
+        if (error instanceof BadRequestException) throw gone();
+        throw error;
+      }
+    }
+    return facts.evidenceId;
   }
 
   private async claim(tx: Prisma.TransactionClient, id: string, data: Prisma.Asset3DUpdateManyMutationInput, productId?: string) {

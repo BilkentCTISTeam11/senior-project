@@ -239,7 +239,8 @@ describe('OC-05 against PostgreSQL', () => {
     const set = await upload(service, p, a);
     expect(await service.readFrames(set.id)).toHaveLength(2);
     expect((await service.forAsset(a)).map(s => s.id)).toEqual([set.id]);
-    await observer.query(`UPDATE capture_evidence SET expires_at = now() WHERE id = $1`, [set.id]);
+    // One millisecond back: expires_at is TIMESTAMP(3), so a stored now() can round up past the reader's clock.
+    await observer.query(`UPDATE capture_evidence SET expires_at = now() - interval '1 millisecond' WHERE id = $1`, [set.id]);
     expect((await row(set.id)).purged_at).toBeNull();
     expect(await service.forAsset(a)).toEqual([]);
     await expect(service.readFrames(set.id)).rejects.toMatchObject({ status: 404 });

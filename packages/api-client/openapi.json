@@ -10508,6 +10508,9 @@
               "PRODUCT_LIMIT",
               "SERVICE_UNAVAILABLE",
               "INTERNAL",
+              "MODEL_APPROVED",
+              "MODEL_TURNED_DOWN",
+              "MODEL_NOT_PROCESSED",
               null
             ],
             "type": [
@@ -10610,6 +10613,9 @@
               "PRODUCT_LIMIT",
               "SERVICE_UNAVAILABLE",
               "INTERNAL",
+              "MODEL_APPROVED",
+              "MODEL_TURNED_DOWN",
+              "MODEL_NOT_PROCESSED",
               null
             ],
             "type": [

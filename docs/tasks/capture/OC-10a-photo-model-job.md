@@ -1090,3 +1090,41 @@ Asked for by the correction UI and added after part 10 (same rules):
 
 Database checks: `apps/api/test/photo-model-runner.db-check.ts`, part 10 block, same command as part 7 (needs the new
 migration).
+
+### Review of part 10: what changed (2026-11-15)
+
+New migration `20261116130000_photo_model_accepts` (one table, backfilled from accepted versions; rollback refuses while a
+row still names files to delete). One row per accept = per asset: the intended raw key (written before the copy), this
+asset's own acceptance record, the outbox state, `files_deleted_at`. `assets_3d.repair_metadata` was not reused: it cannot
+hold a key before the asset exists or one record per asset, and a non-null value shows a `repairReview` block and is read
+by the judge. New `PhotoModelAcceptSweep` (60 s, whatever the switch says).
+
+- **M1.** An admin retry of a photo model needs a version that still names it, a live run and set, and nothing else of
+  the run on its way or in review, asked under the run's lock (409 `ASSET_NOT_RETRYABLE`); the costs page's `retryable`
+  follows the same rule. Approval of a photo model no version names is 409 `PHOTO_MODEL_NOT_LINKED`. Without the set it
+  was built from, an approval expires NO product photo set (logged): the old "the product's live set" fallback is gone.
+- **M2.** The accept's job has an outbox: ENQUEUE_PENDING in the accept's transaction, ENQUEUED after the enqueue. The
+  sweep re-sends a job unconfirmed after 2 minutes (same job id), at most 3 times; after that or after 30 minutes the
+  asset is FAILED ("accept the version again") and the vendor may accept again. A refused enqueue at the route still fails
+  the asset at once.
+- **M3.** Approval needs the built-from set live and both the uploader's and the accepting user's OBJECT_CAPTURE v2 grant,
+  read under their consent locks (the lock a withdrawal takes), else 409 `PHOTO_MODEL_CONSENT_GONE`. The sweep REJECTS a
+  model in ADMIN_REVIEW whose set ended or whose uploader's or accepter's grant is gone, with the reason
+  `… (PHOTO_MODEL_CONSENT_GONE)`, and makes the run READY. This includes the set's 30 days passing while the model waits:
+  `filesDeleteAt` is now also the date the model is turned down unless approved. Only ADMIN_REVIEW rows are rejected
+  (the worker's write has no status guard); a model still in process-asset is taken at a later pass.
+- **M4.** The sweep deletes the raw copy and the processed files (`products/<id>/assets/<asset id>.*`) of a REJECTED asset,
+  and of a FAILED one once no version names it or its run is no longer live, 30 minutes after its last change, and the
+  asset then names no key or URL. A COPYING row older than 15 minutes is an orphan: its copy is deleted. A VALIDATED model
+  and one on its way or in review are never touched. No worker change.
+- **M5.** An API built before part 10 cannot read an asset of the new tier (Prisma's enum mapping throws); the deploy doc
+  and the rollback give the order.
+- **Minors.** (1) every asset keeps its own acceptance (`photo_model_accepts.acceptance`, with `assetId` and
+  `replacesAssetId`); the admin block reads it and says `linked`. (2) Derived in the vendor's projection, not stored: an
+  idle run whose newest accepted model is REJECTED or FAILED, with nothing in review, reads `READY` with reason
+  `MODEL_TURNED_DOWN` or `MODEL_NOT_PROCESSED`. (3) A run ended after its model's approval has the end code
+  `MODEL_APPROVED` (vendor reason `MODEL_APPROVED`); a failed round never takes an end code as its reason. (4) `canCancel`
+  is false while in review. (5) A failed delete of a refused accept's copy does not change the answer. (6) The accept's
+  transaction is retried once on a deadlock. (7) An accept's queue refusal says "accept again". (8) The shared intake's
+  refusal of an empty file is pinned. (9) The caller's and the uploader's grants are read again in the accept's
+  transaction under their consent locks. (10) Only a CHECK question clears its FAIL, and a TEXT answer never does.

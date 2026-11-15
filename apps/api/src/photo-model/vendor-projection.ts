@@ -12,7 +12,7 @@ import { BUILDER_ISSUE_LEVEL, vendorBand, type VendorBand } from '@keyif/photo-m
 import { CORRECTION_COUNT_KEYS, parseRect, type CorrectionCountKey, type MarkRect, type QuestionAnswer } from './correction';
 import type { CorrectionRow, QuestionRow } from './round-store';
 import { CHECK_ROW_QUESTIONS } from './runner-rules';
-import type { PhotoModelRunStatus, PhotoModelStep, RoundStart } from './run-state';
+import { PHOTO_MODEL_END_CODES, type PhotoModelRunStatus, type PhotoModelStep, type RoundStart } from './run-state';
 import type { PhotoModelRunRow, PhotoModelVersionRow } from './run-store';
 import { parsePhotoModelKey, parseRenders, type PhotoModelView } from './storage-keys';
 
@@ -40,6 +40,9 @@ const STEP: Readonly<Record<PhotoModelStep, VendorRunStep | null>> = {
 export const VENDOR_RUN_REASONS = [
   'CANCELLED_BY_VENDOR', 'PHOTOS_REPLACED', 'PHOTOS_GONE', 'CONSENT_WITHDRAWN', 'PRODUCT_GONE', 'ENDED_BY_TEAM',
   'NOT_READY', 'PHOTOS_UNREADABLE', 'PHOTOS_CHANGED', 'COULD_NOT_BUILD', 'COULD_NOT_RENDER', 'PRODUCT_LIMIT', 'SERVICE_UNAVAILABLE', 'INTERNAL',
+  // Review of part 10: the accepted model was approved (minor 3: the run then ends with it); the accepted model was turned
+  // down by the team or by the automatic file checks, or could not be processed (minor 2: the run is READY again).
+  'MODEL_APPROVED', 'MODEL_TURNED_DOWN', 'MODEL_NOT_PROCESSED',
 ] as const;
 export type VendorRunReason = (typeof VENDOR_RUN_REASONS)[number];
 
@@ -50,6 +53,7 @@ const REASON: Readonly<Record<string, VendorRunReason>> = {
   DRAFT_UNUSABLE: 'COULD_NOT_BUILD', BUILD_TOO_LARGE: 'COULD_NOT_BUILD', AI_REFUSAL: 'COULD_NOT_BUILD', AI_MAX_TOKENS: 'COULD_NOT_BUILD', AI_INPUT_TOO_LARGE: 'COULD_NOT_BUILD',
   RENDER_FAILED: 'COULD_NOT_RENDER', VALIDATION: 'COULD_NOT_RENDER', BLENDER_UNAVAILABLE: 'COULD_NOT_RENDER', WORKER_TIMEOUT: 'COULD_NOT_RENDER',
   PRODUCT_CAPPED: 'PRODUCT_LIMIT',
+  MODEL_APPROVED: 'MODEL_APPROVED',
 };
 
 /** The vendor's word for a stored code: its own row above, `SERVICE_UNAVAILABLE` for every fault of the provider, else `INTERNAL`. */
@@ -369,7 +373,10 @@ export function vendorRoundsOf(
   const newest = sorted.at(-1);
   for (const entry of sorted) {
     if (entry.state !== 'FAILED') continue;
-    const code = failedCodes.get(entry.id) ?? (!working && entry === newest ? run.failureCode : null);
+    // Review of part 10: only a code a round can fail with; the run's end codes (an approval, the photos' end) are not a
+    // round's reason.
+    const runCode = run.failureCode !== null && !(PHOTO_MODEL_END_CODES as readonly string[]).includes(run.failureCode) ? run.failureCode : null;
+    const code = failedCodes.get(entry.id) ?? (!working && entry === newest ? runCode : null);
     entry.reason = vendorReasonOf(code ?? null);
   }
   return sorted;
@@ -396,10 +403,22 @@ export function vendorLimitsOf(input: {
 
 export function vendorRunOf(
   productId: string, run: PhotoModelRunRow, versions: readonly PhotoModelVersionRow[], openQuestions: readonly QuestionRow[],
-  history: { corrections: readonly CorrectionRow[]; answered: readonly QuestionRow[]; inReview?: boolean } = { corrections: [], answered: [] },
+  history: {
+    corrections: readonly CorrectionRow[]; answered: readonly QuestionRow[]; inReview?: boolean;
+    /** Review minor 2: the status of the asset the run's newest accept made (null: none was accepted). */
+    acceptedModelStatus?: string | null;
+  } = { corrections: [], answered: [] },
 ): VendorRunView {
   const live = LIVE.includes(run.status);
-  const status = STATUS[run.status];
+  const inReview = live && history.inReview === true;
+  // Review minor 2, derived here (the API is not told when process-asset rejects or fails the copy): an idle run whose
+  // newest accepted model was turned down (the team, the automatic file checks) or could not be processed, with nothing on
+  // its way or in review, is READY to the vendor, with the reason. The row may still say ACCEPTED; every gate reads
+  // `hasAssetInReview`, never that status.
+  const modelDown = live && !inReview && (run.status === 'READY' || run.status === 'ACCEPTED')
+    ? (history.acceptedModelStatus === 'REJECTED' ? 'MODEL_TURNED_DOWN' : history.acceptedModelStatus === 'FAILED' ? 'MODEL_NOT_PROCESSED' : null)
+    : null;
+  const status = modelDown ? 'READY' : STATUS[run.status];
   const ready = versions.filter((version) => version.status === 'READY').sort((a, b) => b.n - a.n);
   const newest = ready[0]?.id ?? null;
   const shown = openQuestions.filter((question) => (question.versionId === null ? run.status === 'WAITING_VENDOR' : question.versionId === newest));
@@ -407,15 +426,17 @@ export function vendorRunOf(
   return {
     id: run.id, status,
     step: working ? STEP[run.step] : null,
-    // A working run's code is the reason of its last wait (a busy lease, a transient fault): not the vendor's concern.
-    reason: working ? null : vendorReasonOf(run.failureCode),
+    // A working run's code is the reason of its last wait (a busy lease, a transient fault): not the vendor's concern. A
+    // stored code (a later round's failure, the run's end) comes before the turned-down model's.
+    reason: working ? null : vendorReasonOf(run.failureCode) ?? modelDown,
     resumeAt: run.status === 'WAITING_BUDGET' && run.resumeAt ? run.resumeAt.toISOString() : null,
     createdAt: run.createdAt.toISOString(),
     finishedAt: run.finishedAt?.toISOString() ?? null,
     expiresAt: run.purgeDueAt.toISOString(),
     filesPurged: run.purgedAt !== null,
-    canCancel: live,
-    inReview: live && history.inReview === true,
+    // Review minor 4: a run whose accepted model waits for the team cannot be cancelled (the route answers 409).
+    canCancel: live && !inReview,
+    inReview,
     versions: ready.map((version) => vendorVersionOf(productId, version, live, shown.filter((question) => question.versionId === version.id).length)),
     questions: shown.map(vendorQuestionOf),
     rounds: vendorRoundsOf(run, versions, history.corrections, history.answered),

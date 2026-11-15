@@ -341,6 +341,8 @@ describe('OC-10a part 2b: constraints of photo_model_runs', () => {
 
   it('the delete rules are the ones the purge relies on', async () => {
     const rules = await q(`SELECT conname, confdeltype FROM pg_constraint WHERE contype = 'f' AND conrelid::regclass::text LIKE 'photo_model_%' ORDER BY conname`);
+    // Review of part 10: no delete rule of the accept rows is CASCADE (see below).
+    expect(rules.filter((rule) => String(rule.conname).startsWith('photo_model_accepts_') && rule.confdeltype !== 'n')).toEqual([]);
     const NULLED = 'n', CASCADE = 'c', NO_ACTION = 'a';
     expect(Object.fromEntries(rules.map((rule) => [rule.conname, rule.confdeltype]))).toEqual({
       photo_model_runs_product_id_fkey: NULLED, photo_model_runs_vendor_id_fkey: NULLED, photo_model_runs_evidence_id_fkey: NULLED,
@@ -351,6 +353,18 @@ describe('OC-10a part 2b: constraints of photo_model_runs', () => {
       photo_model_versions_accepted_by_id_fkey: NULLED,
       photo_model_corrections_run_id_fkey: CASCADE, photo_model_corrections_base_version_id_fkey: CASCADE, photo_model_corrections_created_by_id_fkey: NULLED,
       photo_model_questions_run_id_fkey: CASCADE, photo_model_questions_version_id_fkey: CASCADE, photo_model_questions_answered_by_id_fkey: NULLED,
+      // Review of part 10: an accept row names photo-derived files (its raw copy, the asset's processed files) until the
+      // accept sweep has deleted them, so nothing that is deleted may take the row with it:
+      // the product (a hard delete): the raw key still holds the product's id, and the sweep deletes the files of such a row;
+      photo_model_accepts_product_id_fkey: NULLED,
+      // the run (deleted after its purge with its product gone): the row keeps the asset's record and its files' keys;
+      photo_model_accepts_run_id_fkey: NULLED,
+      // the version (goes with its run): as the run;
+      photo_model_accepts_version_id_fkey: NULLED,
+      // the asset: `asset_ref` keeps its id for `products/<id>/assets/<asset_ref>.*`, and the sweep deletes them;
+      photo_model_accepts_asset_id_fkey: NULLED,
+      // the accepting user (account deletion): the record keeps `acceptance`, which names the user's id only as text.
+      photo_model_accepts_accepted_by_id_fkey: NULLED,
     });
   });
 
@@ -420,6 +434,12 @@ describe('OC-10a part 2b: the claim', () => {
       const productId = await product(f.vendorId);
       enrolledIds.push(await enrolled({ ...f, productId, evidenceId: await photoSet(f.vendorId, productId, f.userId) }));
     }
+    // The claim takes the oldest due run of the WHOLE table: a claimable run another case or another check left behind would
+    // be taken instead of these. Named here, so such a leftover reads as what it is and not as a wrong count.
+    const foreign = await q(`SELECT id, status, product_id FROM photo_model_runs WHERE id <> ALL($1::text[]) AND attempts < 3 AND (
+      (status = 'PENDING' AND (next_attempt_at IS NULL OR next_attempt_at <= now())) OR (status = 'RUNNING' AND lease_until < now())
+      OR (status = 'WAITING_WORKER' AND (worker_result_at IS NOT NULL OR worker_deadline_at <= now())) OR (status = 'WAITING_BUDGET' AND resume_at <= now()))`, [enrolledIds]);
+    expect(foreign, 'claimable runs this case did not make').toEqual([]);
     const claims = await Promise.all(Array.from({ length: 12 }, (_unused, index) => stores[index % 3]!.runs.claim()));
     const taken = claims.filter((claim): claim is ClaimedRun => claim !== null);
     expect(taken.map((claim) => claim.id).sort()).toEqual([...enrolledIds].sort());

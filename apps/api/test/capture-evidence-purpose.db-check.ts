@@ -363,10 +363,22 @@ describe('OC-10a evidence purpose against PostgreSQL', () => {
     await approvals.approve(a, { id: ids.admin } as AuthUser);
     expect((await row(set.id)).expired).toBe(false);
     expect((await sets.view(p))!.id).toBe(set.id);
-    // SEAM (part 10): no asset can carry the photo-model tier before its enum migration, so the rule is called as the approve
-    // handler calls it, with the tier it will read from the asset.
+    // Review of part 10 (M1 b): a photo model's approval without the set it was built from expires NO product set (the live one
+    // may be a newer run's); the approve handler refuses such an asset before it gets here.
     await pools[2]!.$transaction(async (tx) => {
-      expect(await evidence.expireForApprovedAsset(tx, { id: randomUUID(), repairSourceAssetId: null, productId: p, tier: PHOTO_MODEL_ASSET_TIER })).toBe(1);
+      expect(await evidence.expireForApprovedAsset(tx, { id: randomUUID(), repairSourceAssetId: null, productId: p, tier: PHOTO_MODEL_ASSET_TIER })).toBe(0);
+    });
+    expect((await row(set.id)).expired).toBe(false);
+    // A set id that is not this product's expires nothing either.
+    const elsewhere = await product();
+    const foreign = await create(sets, elsewhere);
+    await pools[2]!.$transaction(async (tx) => {
+      expect(await evidence.expireForApprovedAsset(tx, { id: randomUUID(), repairSourceAssetId: null, productId: p, tier: PHOTO_MODEL_ASSET_TIER }, foreign.id)).toBe(0);
+    });
+    expect((await row(foreign.id)).expired).toBe(false);
+    // As the approve handler calls it (part 10): with the set the model was built from (the run's evidence id), that set expires.
+    await pools[2]!.$transaction(async (tx) => {
+      expect(await evidence.expireForApprovedAsset(tx, { id: randomUUID(), repairSourceAssetId: null, productId: p, tier: PHOTO_MODEL_ASSET_TIER }, set.id)).toBe(1);
     });
     expect((await row(set.id)).expired).toBe(true);
     expect(await sets.view(p)).toBeNull();
@@ -375,7 +387,7 @@ describe('OC-10a evidence purpose against PostgreSQL', () => {
     const p2 = await product();
     const kept = await create(sets, p2);
     await pools[2]!.$transaction(async (tx) => {
-      await evidence.expireForApprovedAsset(tx, { id: randomUUID(), repairSourceAssetId: null, productId: p2, tier: PHOTO_MODEL_ASSET_TIER });
+      await evidence.expireForApprovedAsset(tx, { id: randomUUID(), repairSourceAssetId: null, productId: p2, tier: PHOTO_MODEL_ASSET_TIER }, kept.id);
       throw new Error('rollback');
     }).catch(() => undefined);
     expect((await row(kept.id)).expired).toBe(false);

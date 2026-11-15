@@ -8498,7 +8498,7 @@ export interface components {
              * @description Why a FAILED round failed (the words of run.reason); null for other states, and null when nothing stored says it (an earlier round that failed before its render)
              * @enum {string|null}
              */
-            reason: "CANCELLED_BY_VENDOR" | "PHOTOS_REPLACED" | "PHOTOS_GONE" | "CONSENT_WITHDRAWN" | "PRODUCT_GONE" | "ENDED_BY_TEAM" | "NOT_READY" | "PHOTOS_UNREADABLE" | "PHOTOS_CHANGED" | "COULD_NOT_BUILD" | "COULD_NOT_RENDER" | "PRODUCT_LIMIT" | "SERVICE_UNAVAILABLE" | "INTERNAL" | null;
+            reason: "CANCELLED_BY_VENDOR" | "PHOTOS_REPLACED" | "PHOTOS_GONE" | "CONSENT_WITHDRAWN" | "PRODUCT_GONE" | "ENDED_BY_TEAM" | "NOT_READY" | "PHOTOS_UNREADABLE" | "PHOTOS_CHANGED" | "COULD_NOT_BUILD" | "COULD_NOT_RENDER" | "PRODUCT_LIMIT" | "SERVICE_UNAVAILABLE" | "INTERNAL" | "MODEL_APPROVED" | "MODEL_TURNED_DOWN" | "MODEL_NOT_PROCESSED" | null;
             /**
              * @description WORKING: under way; DONE: it made versionId; FAILED: it made no version (the run is READY again with run.reason; the round is counted)
              * @enum {string}
@@ -8533,7 +8533,7 @@ export interface components {
              * @description Why the run ended, or why its last round failed while earlier versions stand
              * @enum {string|null}
              */
-            reason: "CANCELLED_BY_VENDOR" | "PHOTOS_REPLACED" | "PHOTOS_GONE" | "CONSENT_WITHDRAWN" | "PRODUCT_GONE" | "ENDED_BY_TEAM" | "NOT_READY" | "PHOTOS_UNREADABLE" | "PHOTOS_CHANGED" | "COULD_NOT_BUILD" | "COULD_NOT_RENDER" | "PRODUCT_LIMIT" | "SERVICE_UNAVAILABLE" | "INTERNAL" | null;
+            reason: "CANCELLED_BY_VENDOR" | "PHOTOS_REPLACED" | "PHOTOS_GONE" | "CONSENT_WITHDRAWN" | "PRODUCT_GONE" | "ENDED_BY_TEAM" | "NOT_READY" | "PHOTOS_UNREADABLE" | "PHOTOS_CHANGED" | "COULD_NOT_BUILD" | "COULD_NOT_RENDER" | "PRODUCT_LIMIT" | "SERVICE_UNAVAILABLE" | "INTERNAL" | "MODEL_APPROVED" | "MODEL_TURNED_DOWN" | "MODEL_NOT_PROCESSED" | null;
             /**
              * Format: date-time
              * @description WAITING_BUDGET: when the run goes on by itself

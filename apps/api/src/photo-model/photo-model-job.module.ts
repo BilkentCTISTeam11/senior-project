@@ -7,6 +7,7 @@ import { AdminAssetPhotoModelController } from './admin-asset-photo-model.contro
 import { AdminPhotoModelController } from './admin-photo-model.controller';
 import { PHOTO_MODEL_BUILDER, ThreadedPhotoModelBuilder } from './photo-model-builder';
 import { VendorPhotoModelController } from './photo-model.controller';
+import { PhotoModelAcceptSweep } from './accept.sweep';
 import { PhotoModelAcceptService } from './photo-model-accept.service';
 import { PhotoModelModule } from './photo-model.module';
 import { PHOTO_MODEL_JOBS, PhotoModelJobQueue, PhotoModelRunner } from './photo-model.runner';
@@ -30,6 +31,8 @@ import { PhotoModelPurgeSweep } from './photo-model.sweep';
     PhotoModelAcceptService,
     PhotoModelRunner,
     PhotoModelPurgeSweep,
+    // Review of part 10: the accepted models' outbox, automatic turn-downs and file deletes.
+    PhotoModelAcceptSweep,
     PhotoModelJobQueue,
     { provide: PHOTO_MODEL_JOBS, useExisting: PhotoModelJobQueue },
     ThreadedPhotoModelBuilder,

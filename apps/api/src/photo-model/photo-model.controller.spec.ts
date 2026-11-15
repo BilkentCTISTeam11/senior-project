@@ -22,6 +22,7 @@ import { getQueueToken } from '@nestjs/bullmq';
 import { ASSET_QUEUE } from '@keyif/jobs';
 import { ACCEPTS_PER_MINUTE, GLBS_PER_MINUTE, RENDERS_PER_MINUTE, ROUNDS_PER_MINUTE, STARTS_PER_MINUTE, VendorPhotoModelController } from './photo-model.controller';
 import { PhotoModelAcceptService } from './photo-model-accept.service';
+import { PhotoModelAcceptStore } from './accept-store';
 import { PhotoModelPause, PhotoModelService } from './photo-model.service';
 import { PhotoModelRoundStore, type CorrectionRow, type QuestionRow, type QueueRoundOutcome } from './round-store';
 import { PhotoModelRunStore, type PhotoModelRunRow, type PhotoModelVersionRow } from './run-store';
@@ -61,6 +62,8 @@ describe('OC-10a photo-model routes', () => {
     frameCount: 4,
     // Part 10.
     lock: null as Record<string, unknown> | null, queueFails: false,
+    // Review of part 10.
+    consentInTx: null as string | null, newestAccept: null as { assetId: string; status: string } | null, deleteFails: false,
   });
   /** The per-account counter's clock: moved an hour on before every test, so each starts with empty windows. */
   let clock = 0;
@@ -109,10 +112,18 @@ describe('OC-10a photo-model routes', () => {
   // Part 10: the copy of an accepted version, its asset row and its process-asset job.
   const newKey = vi.fn((prefix: string, ext: string) => `${prefix}/stamp-0123456789ab.${ext}`);
   const put = vi.fn(async (key: string, _body: Buffer, _type: string, _cache: string) => { order.push(`put:${key}`); return 'url'; });
-  const deleteObject = vi.fn(async (key: string) => { order.push(`delete:${key}`); });
+  const deleteObject = vi.fn(async (key: string) => { order.push(`delete:${key}`); if (state.deleteFails) throw new Error('storage down'); });
   const assetCreate = vi.fn(async (query: { data: Record<string, unknown> }) => { order.push('asset.create'); return { id: 'asset-new', ...query.data }; });
   const assetFail = vi.fn(async (_query: unknown) => ({ count: 1 }));
   const queueAdd = vi.fn(async (_name: string, _job: unknown, _options: unknown) => { order.push('queue.add'); if (state.queueFails) throw new Error('redis down'); });
+  // Review of part 10 (M2, M4): the accept rows: the intended key before the copy, the asset and record in the transaction.
+  const acceptStore = {
+    beginCopy: vi.fn(async (_input: Record<string, unknown>) => { order.push('accept.begin'); return 'accept-1'; }),
+    complete: vi.fn(async (_input: Record<string, unknown>, _tx: unknown) => { order.push('accept.complete'); }),
+    markEnqueued: vi.fn(async (_assetId: string) => { order.push('accept.enqueued'); }),
+    abandon: vi.fn(async (_id: string, deleted: boolean) => { order.push(`accept.abandon:${deleted}`); }),
+    newestOfRun: vi.fn(async (_runId: string) => state.newestAccept),
+  };
   const assertOwned = vi.fn(async (row: { vendorId: string } | null, vendorId: string) => { if (!row || row.vendorId !== vendorId) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Not found.' }); return row; });
   const consent = vi.fn(async (userId: string) => {
     if (!(userId === 'caller' ? state.callerConsent : state.uploaderConsent)) throw new BadRequestException({ code: 'OBJECT_CAPTURE_CONSENT_OUTDATED', message: 'x' });
@@ -143,16 +154,26 @@ describe('OC-10a photo-model routes', () => {
               // Part 10: the product lock of `lockObjectProduct`, and the asset row of `createAssetVersion`.
               $queryRaw: async (strings: TemplateStringsArray) => { order.push('lock:product'); expect(strings.join('?')).toMatch(/FROM products WHERE id = \? FOR UPDATE/); return [{ kind: 'OBJECT' }]; },
               asset3D: { aggregate: async () => ({ _max: { version: 2 } }), create: assetCreate },
+              // Review of part 10 (minor 9): the consent locks taken in the accept's transaction.
+              $executeRaw: async (strings: TemplateStringsArray, ...values: unknown[]) => { expect(strings.join('?')).toContain('pg_advisory_xact_lock'); order.push(`lock:${String(values[0])}`); return 1; },
             }),
             asset3D: { updateMany: assetFail },
           },
         },
         { provide: getQueueToken(ASSET_QUEUE), useValue: { add: queueAdd } },
         PhotoModelAcceptService,
+        { provide: PhotoModelAcceptStore, useValue: acceptStore },
         { provide: TenantService, useValue: { assertOwned } },
         { provide: ProductPhotoSetService, useValue: { liveSetOfProduct: async () => state.set } },
-        { provide: CaptureEvidenceService, useValue: { get enabled() { return state.evidence; }, assertObjectCaptureConsent: consent } },
-        { provide: StorageService, useValue: { get reviewStorageConfigured() { return state.review; }, getPhotoModelObject: getObject, newKey, put, delete: deleteObject } },
+        {
+          provide: CaptureEvidenceService,
+          useValue: {
+            get enabled() { return state.evidence; }, assertObjectCaptureConsent: consent,
+            // The same grants, read on the accept's transaction (minor 9); `state.consentInTx` withdraws one there only.
+            objectCaptureConsentVersion: async (_tx: unknown, userId: string) => { order.push(`consent:${userId}`); if (state.consentInTx === userId) throw new BadRequestException({ code: 'OBJECT_CAPTURE_CONSENT_REQUIRED', message: 'x' }); return consent(userId); },
+          },
+        },
+        { provide: StorageService, useValue: { get reviewStorageConfigured() { return state.review; }, getPhotoModelObject: getObject, newKey, put, deleteStrict: deleteObject } },
         {
           provide: AppConfigService,
           useValue: {
@@ -187,7 +208,7 @@ describe('OC-10a photo-model routes', () => {
     // Review of part 9 (flaky under load): `mockReset` (not `mockClear`) also drops a `mockImplementationOnce` a test left
     // unconsumed (a test that failed or stopped early), which would otherwise answer a call of the NEXT test. Each mock goes
     // back to the implementation it was made with.
-    for (const mock of [...Object.values(runs), ...Object.values(rounds), getObject, assertOwned, consent, productUpdate, auditRecord, newKey, put, deleteObject, assetCreate, assetFail, queueAdd]) mock.mockReset();
+    for (const mock of [...Object.values(runs), ...Object.values(rounds), getObject, assertOwned, consent, productUpdate, auditRecord, newKey, put, deleteObject, assetCreate, assetFail, queueAdd, ...Object.values(acceptStore)]) mock.mockReset();
     (pause as unknown as { starts: number; claims: number }).starts = 0;
   });
 
@@ -809,7 +830,14 @@ describe('OC-10a photo-model routes', () => {
       expect(newKey).toHaveBeenCalledWith(`products/${productId}/raw`, 'glb');
       const rawKey = `products/${productId}/raw/stamp-0123456789ab.glb`;
       expect(put).toHaveBeenCalledWith(rawKey, glb, 'model/gltf-binary', 'private, max-age=0');
-      expect(order).toEqual([`put:${rawKey}`, 'lock:product', 'lockForAccept', 'asset.create', 'recordAccept', 'queue.add']);
+      // Review of part 10: the intended key is recorded before the copy (M4); the consent locks and grants are taken and read
+      // in the transaction (minor 9); the accept row is completed with the asset (M2) and confirmed after the enqueue.
+      expect(order).toEqual([
+        'accept.begin', `put:${rawKey}`, 'lock:product', 'lock:consent:caller', 'lock:consent:u', 'consent:caller', 'consent:u', 'lockForAccept',
+        'asset.create', 'recordAccept', 'accept.complete', 'queue.add', 'accept.enqueued',
+      ]);
+      expect(acceptStore.beginCopy).toHaveBeenCalledWith({ productId, runId: RUN, versionId: VERSION, rawKey, acceptedById: 'caller' });
+      expect(acceptStore.complete).toHaveBeenCalledWith({ id: 'accept-1', assetId: 'asset-new', acceptance: expect.objectContaining({ assetId: 'asset-new', replacesAssetId: null, schemaVersion: 1 }) }, expect.anything());
       expect(runs.lockForAccept).toHaveBeenCalledWith({ vendorId: VENDOR, productId, versionId: VERSION }, expect.anything());
       expect(assetCreate).toHaveBeenCalledWith({ data: { productId, tier: 'TIER3_PHOTO_MODEL', sourceFormat: 'GLB', rawObjectKey: rawKey, status: 'PENDING', fileSize: glb.length, version: 3 } });
       const recorded = runs.recordAccept.mock.calls[0]![0] as { acceptance: Record<string, unknown> };
@@ -928,19 +956,61 @@ describe('OC-10a photo-model routes', () => {
         const res = await accept();
         expect([res.status, res.body.code], kind).toEqual([409, code]);
         const rawKey = `products/${productId}/raw/stamp-0123456789ab.glb`;
-        expect(order, kind).toEqual([`put:${rawKey}`, 'lock:product', 'lockForAccept', `delete:${rawKey}`]);
+        expect(order, kind).toEqual([
+          'accept.begin', `put:${rawKey}`, 'lock:product', 'lock:consent:caller', 'lock:consent:u', 'consent:caller', 'consent:u', 'lockForAccept', `delete:${rawKey}`, 'accept.abandon:true',
+        ]);
       }
       expect(assetCreate).not.toHaveBeenCalled();
       expect(queueAdd).not.toHaveBeenCalled();
     });
 
-    it('a refused enqueue fails the asset as an upload does (503 QUEUE_UNAVAILABLE): the run stays idle and the vendor may accept again', async () => {
+    it('review minor 5: a failed delete of the copy does not mask the refusal; the row stays with its copy for the sweep', async () => {
+      acceptable();
+      state.lock = { kind: 'IN_REVIEW' };
+      state.deleteFails = true;
+      const res = await accept();
+      expect([res.status, res.body.code]).toEqual([409, 'PHOTO_MODEL_IN_REVIEW']);
+      expect(acceptStore.abandon).toHaveBeenCalledWith('accept-1', false);
+    });
+
+    it('review minor 9: the caller\'s and the uploader\'s grants are read again in the transaction, under their consent locks; a withdrawal there refuses and writes nothing', async () => {
+      acceptable();
+      state.consentInTx = 'u';
+      expect((await accept()).body).toMatchObject({ statusCode: 409, code: 'PHOTO_SET_CONSENT_OUTDATED' });
+      state.consentInTx = 'caller';
+      expect((await accept()).body).toMatchObject({ statusCode: 400, code: 'OBJECT_CAPTURE_CONSENT_REQUIRED' });
+      expect(assetCreate).not.toHaveBeenCalled();
+      expect(acceptStore.complete).not.toHaveBeenCalled();
+    });
+
+    it('a refused enqueue fails the asset as an upload does (503 QUEUE_UNAVAILABLE, "accept again"); the vendor then accepts again and it goes through', async () => {
       acceptable();
       state.queueFails = true;
       const res = await accept();
       expect([res.status, res.body.code]).toEqual([503, 'QUEUE_UNAVAILABLE']);
-      expect(assetFail).toHaveBeenCalledWith({ where: { id: 'asset-new', status: 'PENDING' }, data: { status: 'FAILED', rejectionReason: expect.any(String) } });
-      expect(runs.recordAccept).toHaveBeenCalledTimes(1);
+      // Review minor 7: an accept says "accept again", not "upload the file again".
+      expect(res.body.message).toMatch(/accept the version again/);
+      expect(res.body.message).not.toMatch(/upload/);
+      expect(assetFail).toHaveBeenCalledWith({ where: { id: 'asset-new', status: 'PENDING' }, data: { status: 'FAILED', rejectionReason: expect.stringMatching(/yeniden onaylayın/) } });
+      expect(acceptStore.abandon).toHaveBeenCalledWith('accept-1', false);
+      // The asset is FAILED: nothing of the run is on its way or in review (`hasAssetInReview` is false), so a second accept is taken.
+      state.queueFails = false;
+      const again = await accept();
+      expect(again.status, JSON.stringify(again.body)).toBe(200);
+      expect(runs.recordAccept).toHaveBeenCalledTimes(2);
+      expect(acceptStore.markEnqueued).toHaveBeenCalledWith('asset-new');
+    });
+
+    it('review minors 2 and 4: an accepted model turned down or not processed reads READY with its reason; a model in review cannot be cancelled', async () => {
+      acceptable();
+      state.run = runRow({ status: 'ACCEPTED' });
+      state.newestAccept = { assetId: 'asset-new', status: 'REJECTED' };
+      expect((await http().get(base)).body.run).toMatchObject({ status: 'READY', reason: 'MODEL_TURNED_DOWN', inReview: false, canCancel: true });
+      state.newestAccept = { assetId: 'asset-new', status: 'FAILED' };
+      expect((await http().get(base)).body.run).toMatchObject({ status: 'READY', reason: 'MODEL_NOT_PROCESSED' });
+      state.newestAccept = { assetId: 'asset-new', status: 'ADMIN_REVIEW' };
+      state.inReview = true;
+      expect((await http().get(base)).body.run).toMatchObject({ status: 'ACCEPTED', reason: null, inReview: true, canCancel: false });
     });
 
     it('per account: the eleventh accept of one account in a minute is 429; refused before anything is read', async () => {

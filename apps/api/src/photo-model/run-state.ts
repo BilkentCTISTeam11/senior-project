@@ -222,6 +222,8 @@ export const PHOTO_MODEL_END_CODES = [
   'CANCELLED_BY_VENDOR', 'SET_REPLACED', 'CONSENT_WITHDRAWN', 'ADMIN',
   /** Set by the purge's claim, from what made the run due: */
   'EVIDENCE_GONE', 'PRODUCT_GONE', 'VENDOR_GONE', 'PURGE_DUE',
+  /** Review of part 10 (minor 3): its accepted model was approved, which ended its photo set. */
+  'MODEL_APPROVED',
 ] as const;
 export type PhotoModelEndCode = (typeof PHOTO_MODEL_END_CODES)[number];
 

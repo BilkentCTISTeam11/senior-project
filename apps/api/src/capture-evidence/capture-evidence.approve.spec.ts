@@ -1,3 +1,4 @@
+import { ConflictException } from '@nestjs/common';
 import { GLOBAL_MODULE_METADATA, MODULE_METADATA, OPTIONAL_DEPS_METADATA, PARAMTYPES_METADATA } from '@nestjs/common/constants';
 import { describe, expect, it, vi } from 'vitest';
 import { AdminAssetsController } from '../admin/admin-assets.controller';
@@ -23,7 +24,7 @@ import { ProductPhotoSetService } from './product-photo-set.service';
 type Row = { id: string; productId: string; status: string; repairSourceAssetId: string | null; version: number; isCurrent: boolean; tier?: string };
 
 /** The approve/reject transaction as the admin controller drives it, with the evidence expiry statements recorded. */
-function fixture(target: Row, photoModels?: PhotoModelAdminReview) {
+function fixture(target: Row, photoModels?: PhotoModelAdminReview, withdrawn: ReadonlySet<string> = new Set()) {
   const assets: Row[] = [target];
   const expired: unknown[][] = [];
   const statements: string[] = [];
@@ -31,6 +32,8 @@ function fixture(target: Row, photoModels?: PhotoModelAdminReview) {
   const tx = {
     $queryRaw: vi.fn(async (strings: TemplateStringsArray) => { order.push('lock:product'); expect(strings.join('?')).toMatch(/FROM products/); return [{ kind: 'OBJECT' }]; }),
     $executeRaw: vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      // Review of part 10 (M3): the consent locks of a photo model's approval.
+      if (strings.join('?').includes('pg_advisory_xact_lock')) { order.push(`lock:${String(values[0])}`); return 1; }
       order.push('evidence:expire');
       statements.push(strings.join('?').replace(/\s+/g, ' ').trim());
       expect(strings.join('?')).toMatch(/UPDATE capture_evidence SET expires_at = LEAST\(expires_at, now\(\)\)/);
@@ -47,6 +50,8 @@ function fixture(target: Row, photoModels?: PhotoModelAdminReview) {
       count: vi.fn(async () => 1),
     },
     modelRequest: { findUnique: vi.fn(async () => null), updateMany: vi.fn(async () => ({ count: 0 })) },
+    // The grants read under those locks (`objectCaptureConsentVersion`): by default every person holds version 2.
+    userConsent: { findMany: vi.fn(async (q: { where: { userId: string } }) => (withdrawn.has(q.where.userId) ? [] : [{ textVersion: 2, withdrawnAt: null }])) },
   };
   const prisma = { $transaction: async <T>(fn: (t: typeof tx) => Promise<T>) => fn(tx) } as unknown as PrismaService;
   const audit = { record: vi.fn(async () => undefined) } as unknown as AuditService;
@@ -71,15 +76,40 @@ describe('OC-05 approve and reject hooks', () => {
     expect(f.expired).toEqual([['root']]);
   });
 
-  it('OC-10a part 10: approving a photo-model asset expires exactly the set its accepted version was built from (found through the run), in the approve transaction', async () => {
-    const hooks = { photoSetForApproval: vi.fn(async () => 'set-built-from'), afterRejection: vi.fn(async () => null) };
-    const f = fixture({ id: 'model', productId: 'p', status: 'ADMIN_REVIEW', repairSourceAssetId: null, version: 3, isCurrent: false, tier: PHOTO_MODEL_ASSET_TIER }, hooks as unknown as PhotoModelAdminReview);
+  // A fresh row each time: the fixture's claim writes into the row it is given.
+  const model = (): Row => ({ id: 'model', productId: 'p', status: 'ADMIN_REVIEW', repairSourceAssetId: null, version: 3, isCurrent: false, tier: PHOTO_MODEL_ASSET_TIER });
+  const facts = (over: Record<string, unknown> = {}) => ({ evidenceId: 'set-built-from', consentHolders: ['u-uploader', 'u-accepter'], setLive: true, ...over });
+
+  it('OC-10a part 10: approving a photo-model asset expires exactly the set its accepted version was built from, after the consent locks of uploader and accepter (id order)', async () => {
+    const hooks = { approvalFacts: vi.fn(async () => facts()), afterRejection: vi.fn(async () => null) };
+    const f = fixture(model(), hooks as unknown as PhotoModelAdminReview);
     await f.controller.approve('model', admin);
-    expect(hooks.photoSetForApproval).toHaveBeenCalledWith(f.tx, expect.objectContaining({ id: 'model', tier: 'TIER3_PHOTO_MODEL' }));
+    expect(hooks.approvalFacts).toHaveBeenCalledWith(f.tx, 'model');
     expect(f.expired).toEqual([['model'], ['set-built-from', 'p']]);
     expect(f.statements[1]).toBe("UPDATE capture_evidence SET expires_at = LEAST(expires_at, now()) WHERE id = ? AND product_id = ? AND purpose = 'PRODUCT_PHOTOS' AND purged_at IS NULL AND expires_at > now()");
-    expect(f.order.indexOf('evidence:expire')).toBeGreaterThan(f.order.indexOf('asset:write'));
+    // The locks a withdrawal takes, sorted, before any evidence is touched; the facts read again under them.
+    expect(f.order.filter((step) => step.startsWith('lock:consent'))).toEqual(['lock:consent:u-accepter', 'lock:consent:u-uploader']);
+    expect(f.order.indexOf('lock:consent:u-uploader')).toBeLessThan(f.order.indexOf('evidence:expire'));
+    expect(hooks.approvalFacts).toHaveBeenCalledTimes(2);
     expect(hooks.afterRejection).not.toHaveBeenCalled();
+  });
+
+  it('OC-10a review M1 (c): a photo model no version names any more is not approved (409 PHOTO_MODEL_NOT_LINKED); nothing expires', async () => {
+    const hooks = { approvalFacts: vi.fn(async () => { throw new ConflictException({ code: 'PHOTO_MODEL_NOT_LINKED', message: 'x' }); }) };
+    const f = fixture(model(), hooks as unknown as PhotoModelAdminReview);
+    await expect(f.controller.approve('model', admin)).rejects.toMatchObject({ response: { code: 'PHOTO_MODEL_NOT_LINKED' } });
+    expect(f.order).not.toContain('evidence:expire');
+  });
+
+  it('OC-10a review M3: photos withdrawn, or the uploader\'s or the accepter\'s consent withdrawn: 409 PHOTO_MODEL_CONSENT_GONE; nothing expires', async () => {
+    for (const [name, over, withdrawn] of [
+      ['set ended', { setLive: false }, []], ['uploader withdrew', {}, ['u-uploader']], ['accepter withdrew', {}, ['u-accepter']], ['accepter gone', { consentHolders: ['u-uploader'] }, []],
+    ] as const) {
+      const hooks = { approvalFacts: vi.fn(async () => facts(over)) };
+      const f = fixture(model(), hooks as unknown as PhotoModelAdminReview, new Set(withdrawn));
+      await expect(f.controller.approve('model', admin), name).rejects.toMatchObject({ response: { code: 'PHOTO_MODEL_CONSENT_GONE' } });
+      expect(f.order, name).not.toContain('evidence:expire');
+    }
   });
 
   it('OC-10a part 10: rejecting a photo model puts its run back to READY in the reject transaction, and expires nothing', async () => {
@@ -90,15 +120,13 @@ describe('OC-05 approve and reject hooks', () => {
     expect(f.expired).toEqual([]);
   });
 
-  it('OC-10a (review B1): without its version row, approving a photo-model asset still expires the product\'s PRODUCT_PHOTOS set (fails towards deleting)', async () => {
+  it('OC-10a review M1 (b): without the set it was built from, approving a photo-model asset expires NO product photo set (the live one may be a newer run\'s)', async () => {
     expect(PHOTO_MODEL_ASSET_TIER).toBe('TIER3_PHOTO_MODEL');
-    const f = fixture({ id: 'model', productId: 'p', status: 'ADMIN_REVIEW', repairSourceAssetId: null, version: 3, isCurrent: false, tier: PHOTO_MODEL_ASSET_TIER });
+    const f = fixture(model());
     await f.controller.approve('model', admin);
-    // Its own (empty) scan rule first, then the product's photo set, by product and purpose.
-    expect(f.expired).toEqual([['model'], ['p']]);
-    expect(f.statements[1]).toBe("UPDATE capture_evidence SET expires_at = LEAST(expires_at, now()) WHERE product_id = ? AND purpose = 'PRODUCT_PHOTOS' AND purged_at IS NULL AND expires_at > now()");
-    expect(f.order.filter(step => step === 'evidence:expire')).toHaveLength(2);
-    expect(f.order.indexOf('evidence:expire')).toBeGreaterThan(f.order.indexOf('asset:write'));
+    // Its own (empty) scan rule only; the product's live set is left alone.
+    expect(f.expired).toEqual([['model']]);
+    expect(f.statements.some((statement) => statement.includes("purpose = 'PRODUCT_PHOTOS'"))).toBe(false);
     expect(f.order[0]).toBe('lock:product');
   });
 
