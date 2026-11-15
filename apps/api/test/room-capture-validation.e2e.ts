@@ -10,6 +10,7 @@ import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { bearer, createTestApp, registerUser, type TestApp } from './helpers/app';
+import { perfBudget } from '../src/testing/perfBudget';
 let t: TestApp;
 let token: string;
 let other: string;
@@ -154,7 +155,7 @@ it('rename never enqueues; confirmation survives re-run; changed target drops co
       async () => {
         expect(await rerun.getState()).toBe('completed');
       },
-      { timeout: 15000, interval: 100 },
+      { timeout: perfBudget(15000), interval: 100 },
     );
     expect((await ready()).captureStatus).toBe('VALIDATED');
     expect((await read()).body.captureReport.checkedAt).toBe(checked.captureReport.checkedAt);
@@ -197,7 +198,7 @@ it('re-enqueue while a worker is active retains both unique jobs', async () => {
       async () => {
         expect(await first.getState()).toBe('active');
       },
-      { timeout: 10000, interval: 50 },
+      { timeout: perfBudget(10000), interval: 50 },
     );
     const second = await queue.add(
       'validate-room-capture',
@@ -212,7 +213,7 @@ it('re-enqueue while a worker is active retains both unique jobs', async () => {
         expect(await first.getState()).toBe('completed');
         expect(await second.getState()).toBe('completed');
       },
-      { timeout: 15000, interval: 100 },
+      { timeout: perfBudget(15000), interval: 100 },
     );
   } finally {
     await client.query('ROLLBACK');
