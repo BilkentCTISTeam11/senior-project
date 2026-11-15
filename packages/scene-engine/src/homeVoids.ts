@@ -1,9 +1,11 @@
-import { spaceToHome, type Vec2 } from '@keyif/scene-schema';
+import { homeToSpace, spaceToHome, type Vec2 } from '@keyif/scene-schema';
 import { ceilingAreaOutline, ceilingFrameOpenPolygon } from './ceilingAreas';
 import { isDollhouseDrawable, type DollhouseInput } from './homeDollhouse';
+import type { HomeStair } from './homeStairs';
 import { hasFootprint, levelOutline, lowerMedian, roomInfo, TALL_MARGIN, type RoomInfo } from './homeShell';
 import { differenceMulti, normalisePoly, offsetMulti, polyArea, unionMulti, type MultiPoly2, type Poly2 } from './offsetRing';
 import { ensureCounterClockwise, minAreaRect } from './polygon';
+import { stairwellRingsFor, type StairwellSpace } from './roomStairwell';
 import { stairwellWarn } from './stairwell';
 
 /**
@@ -63,8 +65,14 @@ export interface VoidInfo {
 
 /** The bands of the derivation, metres, m2 or share; one comment per band. */
 export const VOID_THRESHOLDS = {
-  /** The shell's `TALL_MARGIN`: a ceiling this far over the floor above is "barely tall" (info only); under it the room is not tall. */
-  shellTallMargin: TALL_MARGIN,
+  /**
+   * The shell's `TALL_MARGIN`: a ceiling this far over the floor above is "barely tall" (info only); under it the room is not tall.
+   * A getter: `homeDollhouse` imports this module (S2) and `homeShell` imports `homeDollhouse`, so, depending on which module loads
+   * first, the constant may not be initialised yet when this table is built.
+   */
+  get shellTallMargin(): number {
+    return TALL_MARGIN;
+  },
   /** A ceiling at least this far over the floor above (per upper room, or at the level's floor for the free part) opens the floor. */
   void: 0.3,
   /** A cut (or a free part) smaller than this (m2) is scan misalignment, not a gallery. */
@@ -225,6 +233,10 @@ function loweredAt(drops: readonly Drop[], floorY: number): MultiPoly2 {
   }
 }
 
+/** The levels with a finite elevation in floor order (the order `spaceVoids` and `homeVoids` rank by). */
+const sortedLevels = (input: DollhouseInput) =>
+  input.levels.filter((l) => Number.isFinite(l.elevation)).sort((a, b) => a.elevation - b.elevation || a.sortOrder - b.sortOrder);
+
 /**
  * The derived gallery voids of the home and the infos that explain a missing one. Independent of the stairs (it never calls
  * `homeStairs`). Ordered by upper level (floor order), then tall space id. Pure and deterministic: the result does not depend on
@@ -232,7 +244,7 @@ function loweredAt(drops: readonly Drop[], floorY: number): MultiPoly2 {
  */
 export function spaceVoids(input: DollhouseInput): { voids: SpaceVoid[]; infos: VoidInfo[] } {
   const spaces = [...input.spaces].sort((a, b) => cmp(a.id, b.id));
-  const levelsSorted = input.levels.filter((l) => Number.isFinite(l.elevation)).sort((a, b) => a.elevation - b.elevation || a.sortOrder - b.sortOrder);
+  const levelsSorted = sortedLevels(input);
 
   const data: LevelData[] = [];
   levelsSorted.forEach((level, rank) => {
@@ -350,4 +362,81 @@ function voidOn(r: RoomInfo, up: LevelData, rBox: Box, drops: readonly Drop[]): 
     },
     infos,
   };
+}
+
+/** What opens a floor: a tall room (`spaceVoids`) or a stair's stairwell (`HomeStair.stairwell`). */
+export type HomeVoidCause = { kind: 'SPACE'; spaceId: string } | { kind: 'STAIR'; connectionId: string };
+
+/** P3-6q S2: one opening in the floor of `levelId`, whatever causes it. The list every consumer reads is `homeVoids`. */
+export interface HomeVoid {
+  /** `SPACE:${spaceId}:${levelId}` (as `SpaceVoid.id`) or `STAIR:${connectionId}:${levelId}`. */
+  id: string;
+  /** The UPPER level whose floor has the hole. */
+  levelId: string;
+  lowerLevelId: string;
+  cause: HomeVoidCause;
+  /** Home frame, [x, z] metres, CCW. A STAIR void holds `HomeStair.stairwell` as it is (not recomputed); a SPACE void the `SpaceVoid.rings`. */
+  rings: Vec2[][];
+}
+
+/**
+ * The merged void list of a home: the space voids of `spaceVoids(input)` (pass a memoised result as `space` to skip the derivation)
+ * plus one STAIR void per stair with a layout, params and a stairwell on its upper level. A stair void and a space void that overlap
+ * stay two entries; the floor is cut once because `voidRingsFor` hands both to `cutRoomFloor`, which unions its rings.
+ * Ordered by upper level (floor order), then SPACE before STAIR, then id.
+ */
+export function homeVoids(
+  input: DollhouseInput,
+  stairs: readonly HomeStair[],
+  space: { voids: readonly SpaceVoid[]; infos: VoidInfo[] } = spaceVoids(input),
+): { voids: HomeVoid[]; infos: VoidInfo[] } {
+  const rank = new Map(sortedLevels(input).map((l, i) => [l.id, i]));
+  const all: HomeVoid[] = space.voids.map((v) => ({
+    id: v.id,
+    levelId: v.levelId,
+    lowerLevelId: v.lowerLevelId,
+    cause: { kind: 'SPACE', spaceId: v.spaceId },
+    rings: v.rings,
+  }));
+  for (const s of stairs) {
+    if (!s.layout || !s.params || s.upperLevelId === null || s.lowerLevelId === null || s.stairwell.length === 0) continue;
+    all.push({
+      id: `STAIR:${s.connectionId}:${s.upperLevelId}`,
+      levelId: s.upperLevelId,
+      lowerLevelId: s.lowerLevelId,
+      cause: { kind: 'STAIR', connectionId: s.connectionId },
+      rings: s.stairwell,
+    });
+  }
+  const order = (v: HomeVoid): number => (v.cause.kind === 'SPACE' ? 0 : 1);
+  const at = (v: HomeVoid): number => rank.get(v.levelId) ?? Infinity;
+  all.sort((a, b) => (at(a) === at(b) ? 0 : at(a) < at(b) ? -1 : 1) || order(a) - order(b) || cmp(a.id, b.id));
+  return { voids: all, infos: [...space.infos] };
+}
+
+/** A room as the cuts see it: its frame (`StairwellSpace`) and its id. */
+export type VoidRoom = StairwellSpace & { id: string };
+
+/** The space-void cuts of one upper room, in its own frame (`rings` are not clipped to the room: `cutRoomFloor` does that). */
+export function spaceCutRingsFor(space: VoidRoom, voids: readonly SpaceVoid[]): Vec2[][] {
+  const rings: Vec2[][] = [];
+  for (const v of voids) {
+    if (v.levelId !== space.levelId) continue;
+    for (const c of v.cuts) {
+      if (c.spaceId !== space.id) continue;
+      for (const ring of c.rings) rings.push(ring.map((p) => homeToSpace(space, p) as Vec2));
+    }
+  }
+  return rings;
+}
+
+/**
+ * The rings to cut out of one upper room's floor, in the room frame: the stair part is `stairwellRingsFor` itself (measured at the
+ * room's own `floorY`, so every stair cut stays byte-identical) followed by this room's space-void cuts. The two may overlap; hand
+ * them to `cutRoomFloor` in one call, which unions its rings (one hole, nothing removed twice). With no `voids` the result is exactly
+ * `stairwellRingsFor(space, floorY, stairs)`.
+ */
+export function voidRingsFor(space: VoidRoom, floorY: number, stairs: readonly HomeStair[], voids: readonly SpaceVoid[]): Vec2[][] {
+  const stairRings = stairwellRingsFor(space, floorY, stairs);
+  return voids.length === 0 ? stairRings : [...stairRings, ...spaceCutRingsFor(space, voids)];
 }
