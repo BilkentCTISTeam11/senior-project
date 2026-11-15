@@ -1101,6 +1101,7 @@ export class RoomsService {
    * the capture check has to run again (the fingerprint ignores zones, not moved objects or openings; the caller enqueues it after commit).
    */
   prepareMergeDocument(existing: Room, merged: RoomDocument): { document: RoomDocument; originShift: Vec2; changed: boolean } {
+    // raw-room: the merge edits the stored facts of room A (the document is written back); a design layer never changes them
     const current = RoomDocumentSchema.parse(existing.document);
     let built: { document: RoomDocument; originShift: Vec2 };
     try {
@@ -1156,6 +1157,7 @@ export class RoomsService {
       },
     });
     if (result.count === 0) throw new ConflictException({ code: 'ROOM_CHANGED', message: 'The room changed. Reload and try again.' });
+    // raw-room: the stored opening ids are compared with the merged document (facts), no design layer involved
     const before = new Set(RoomDocumentSchema.parse(existing.document).openings.map((o) => o.id));
     if (document.openings.some((o) => !before.has(o.id))) {
       await tx.roomOpening.deleteMany({ where: { roomId: existing.id } });

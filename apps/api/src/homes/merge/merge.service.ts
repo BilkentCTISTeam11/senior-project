@@ -121,7 +121,9 @@ export class HomeMergeService {
     const notNested = (reason: string) => mergeRefusalException('MERGE_NOT_NESTED', { reason });
     if (!a.placed || !b.placed) throw notNested('NOT_PLACED');
     if (a.levelId !== b.levelId) throw notNested('DIFFERENT_LEVEL');
+    // raw-room: the merge reads stored facts (polygons, openings) to decide nesting; no design layer is involved
     const aDoc = RoomDocumentSchema.safeParse(a.room.document);
+    // raw-room: the merge reads stored facts (polygons, openings) to decide nesting; no design layer is involved
     const bDoc = RoomDocumentSchema.safeParse(b.room.document);
     if (!aDoc.success || !bDoc.success) throw notNested('INVALID_DOCUMENT');
 
