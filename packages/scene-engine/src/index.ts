@@ -85,6 +85,7 @@ export * from './nestedPairs';
 export * from './roomMerge';
 export * from './homeDollhouse';
 export * from './homeShell';
+export * from './homeBoxes';
 export * from './homeStairs';
 export * from './stairs';
 export * from './stairwell';
