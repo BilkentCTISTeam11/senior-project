@@ -9,6 +9,8 @@ import { fetchWithoutNativeCacheBuster } from './nativeFetch';
  * feature that needs the server (the "hangs from the ceiling" switch) only when its key is listed.
  */
 export const STRUCTURE_DROP_CAPABILITY = 'structure-drop@1';
+/** P3-4d: `POST /homes/:id/spaces/:spaceId/merge` ("Tek oda yap") exists. */
+export const HOME_MERGE_CAPABILITY = 'home-merge@1';
 
 /** A hung request rejects after this long, which also clears the cache so the next sheet asks again. */
 export const CAPABILITIES_TIMEOUT_MS = 8000;
