@@ -617,3 +617,7 @@ facade exists. Alternative: open the home immediately on tap (simpler, no card).
 - The exact snap thresholds of the party band (0.15-0.40 m, default 0.20 m) are fixed by the R3-2 test table, not argued again here.
 - An Android WebView measurement needs a device; the owner's iPhone is the gate, Android is recorded when one is at hand.
 - P3-8c-2 (the sheet) is the consumer of `effectiveNorthAngle`; this plan only provides the helper and the arrow in the building views.
+
+### Rev 3 questions: decisions taken by the RoomPlan window (2026-11-15; the owner can overrule at the test)
+Q1 "3+1" is counted from BEDROOM + KIDS and LIVING and shown as an estimate; Q2 the phone's building list appears only for a
+user who has a building; Q3 a tap selects the unit, the camera flies to it and a card offers "Evi aç".

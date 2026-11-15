@@ -201,3 +201,7 @@ read-only layer next to `HomeStairsLayer` (S9)? E4 Any plan to let `load()` hold
 - Door connections are partial (P3-2g-d unbuilt); R2's `sharedWalls()` fallback was read, not exercised on the Evim fixture.
 - The `COUNT(DISTINCT COALESCE(...))` rule will interact with soft-deleted members and with sets that hold zero live designs (a set with no members should count zero); not specified further.
 - Riskiest assumptions: (1) a set owning designs exclusively (no sharing of one design by two sets) is acceptable to users who want "same living room in both"; (2) all-or-nothing `apply` will not annoy users when one room has a BLOCK; (3) per-room navigation, not an in-store room switch, is fast enough to feel like one editor.
+
+### Owner answers (2026-11-15, asked in the RoomPlan window)
+1. A home design set uses ONE design right; a copy uses one more; at most 5 sets per home; the item cap stays per room.
+Questions 2 to 4 (public link, item cap scope, bulk finish) are not answered yet; the build waits for them and for the editor team's E1-E4.

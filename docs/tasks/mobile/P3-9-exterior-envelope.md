@@ -295,3 +295,10 @@ olup balkonu taranmamış bir odada "Balkonu tara" uyarısı çıkmalı, balkon 
   50 units per building.
 - **Rejected.** Raising `WALL_THICKNESS` globally (changes every snapshot, hollow bands); a stored derived outline (stale on rescan); map tiles or street
   imagery (KVKK, licences); billboards for the window view (wrong when the camera orbits).
+
+### Owner answers (2026-11-15, asked in the RoomPlan window)
+1. First roof: gable (30 degrees, eave 0.5 m); a footprint it cannot close falls back to flat with a note.
+2. A door to an unscanned balcony: a guard only, with the hint "Balkonu tara"; no slab is invented.
+3. Height above ground: typed by the user, default 0 (recommendation, not asked separately).
+4. Settings live in a "Dış görünüm" card on the home page (recommendation, not asked separately).
+The nullable `homes.exterior` column and its additive migration are approved.
