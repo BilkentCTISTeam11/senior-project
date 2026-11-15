@@ -1,0 +1,633 @@
+import { describe, expect, it } from 'vitest';
+import {
+  homeToSpace,
+  spaceToHome,
+  type CapturedObject,
+  type RoomDocument,
+  type RoomOpening,
+  type RoomStructure,
+  type RoomZone,
+  type SpaceKind,
+  type Vec2,
+} from '@keyif/scene-schema';
+import { footprintCorners } from './geometry';
+import { homeAreaTable } from './homeAreaTable';
+import type { HomePlanInput, HomePlanSpace } from './homePlan';
+import { nestedPairs } from './nestedPairs';
+import { polygonArea } from './polygon';
+import { classifyNesting, MERGE_MAX_OBJECTS, MERGE_THRESHOLDS, mergeRoomIntoZone, type MergeResult, type MergeSide } from './roomMerge';
+import { validateZones, zoneAreas } from './zones';
+import evim from './__fixtures__/evimStairHome.json';
+
+// ───────────────────────────── kit ─────────────────────────────
+const rect = (x0: number, z0: number, w: number, d: number): Vec2[] => [[x0, z0], [x0 + w, z0], [x0 + w, z0 + d], [x0, z0 + d]];
+const POSE0 = { x: 0, z: 0, rotationY: 0, elevation: 0 };
+
+function doc(floorPolygon: Vec2[], over: Partial<RoomDocument> = {}): RoomDocument {
+  return {
+    schemaVersion: 1, source: 'CAPTURE', originClass: 'A', floorPolygon, ceilingHeight: 2.6,
+    openings: [], capturedObjects: [], raisedAreas: [], ceilingAreas: [], ...over,
+  };
+}
+function side(id: string, document: RoomDocument, over: Partial<MergeSide> = {}): MergeSide {
+  return { spaceId: id, roomId: `room-${id}`, name: `Room ${id}`, kind: 'ROOM', roomType: null, pose: { ...POSE0 }, levelElevation: 0, document, hasLiveItemsDesign: false, ...over };
+}
+const obj = (id: string, x: number, z: number, over: Partial<CapturedObject> = {}): CapturedObject => ({
+  id, category: 'sofa', width: 1, depth: 0.6, height: 0.8, position: { x, y: 0.4, z }, rotationY: 0, visible: true, userCorrected: false, ...over,
+});
+const column = (id: string, x: number, z: number, over: Partial<RoomStructure> = {}): RoomStructure => ({ id, kind: 'COLUMN', shape: 'RECT', x, z, width: 0.4, depth: 0.4, rotationY: 0, ...over });
+const door = (id: string, wallIndex: number, offset: number, width = 0.9, over: Partial<RoomOpening> = {}): RoomOpening => ({
+  id, wallIndex, type: 'DOOR', width, height: 2.1, sillHeight: 0, offset, swing: 'NONE', ...over,
+});
+const many = <T,>(n: number, make: (i: number) => T): T[] => Array.from({ length: n }, (_, i) => make(i));
+
+function deepFreeze<T>(value: T): T {
+  if (value && typeof value === 'object' && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const v of Object.values(value as object)) deepFreeze(v);
+  }
+  return value;
+}
+function counter(prefix = 'm') {
+  let n = 0;
+  return () => `${prefix}${++n}`;
+}
+function ok(r: MergeResult) {
+  if (!r.ok) throw new Error(`refused ${r.code} ${JSON.stringify(r.details)}`);
+  return r;
+}
+function refused(r: MergeResult) {
+  if (r.ok) throw new Error('expected a refusal');
+  return r;
+}
+
+const A_FLOOR = rect(0, 0, 6, 5);
+const aDoc = (over: Partial<RoomDocument> = {}) => doc(A_FLOOR, {
+  walls: [{ id: 'w0' }, { id: 'w1' }, { id: 'w2' }, { id: 'w3' }],
+  surfaceColors: { floor: '#aabbcc', walls: [{ wallIndex: 1, colorHex: '#112233' }] },
+  openings: [door('a-door', 2, 1.5)],
+  ...over,
+});
+/** B is 3 x 2.5 (7.5 m²) inside A (30 m²); pose puts its origin at (x, z) in A's frame. */
+const bSide = (x = 1, z = 1, over: Partial<RoomDocument> = {}, sideOver: Partial<MergeSide> = {}) =>
+  side('b', doc(rect(0, 0, 3, 2.5), over), { pose: { ...POSE0, x, z }, name: 'Kitchen', roomType: 'KITCHEN', ...sideOver });
+const aSide = (over: Partial<RoomDocument> = {}, sideOver: Partial<MergeSide> = {}) => side('a', aDoc(over), { name: 'Living', roomType: 'LIVING', ...sideOver });
+
+// ───────────────────────────── classification ─────────────────────────────
+describe('classifyNesting', () => {
+  const sq = (x: number, z: number, w: number, d: number) => rect(x, z, w, d);
+
+  it('exposes the provisional thresholds', () => {
+    expect(MERGE_THRESHOLDS).toEqual({ nestedShare: 0.85, duplicateRatio: 0.8, maxOutside: 0.5, maxFloorDelta: 0.3, heightWarn: 0.3 });
+    expect(MERGE_MAX_OBJECTS).toBe(150);
+  });
+
+  it('NESTED: a small room well inside a big one', () => {
+    const r = classifyNesting(sq(0, 0, 6, 5), sq(1, 1, 3, 2.5));
+    expect(r.kind).toBe('NESTED');
+    expect(r.share).toBeCloseTo(1, 9);
+    expect(r.ratio).toBeCloseTo(0.25, 9);
+    expect(r.outside).toBeCloseTo(0, 9);
+  });
+
+  it('is order independent: the smaller polygon is B whichever way round', () => {
+    const big = sq(0, 0, 6, 5), small = sq(1, 1, 3, 2.5);
+    expect(classifyNesting(small, big)).toEqual({ ...classifyNesting(big, small), smaller: 'a' });
+    expect(classifyNesting(big, small).smaller).toBe('b');
+  });
+
+  it('NESTED allows a sliver outside (up to 0.5 m2); more than that is PARTIAL even at share >= 0.85', () => {
+    const slight = classifyNesting(sq(0, 0, 6, 5), sq(3.15, 1, 3, 2.5)); // 0.15 x 2.5 = 0.375 m2 outside
+    expect(slight.kind).toBe('NESTED');
+    expect(slight.outside).toBeCloseTo(0.375, 6);
+    expect(slight.share).toBeCloseTo(0.95, 6);
+    const sticks = classifyNesting(sq(0, 0, 30, 30), sq(25.5, 1, 5, 5)); // 4.5 x 5 of 25 inside: share 0.9, 2.5 m2 out
+    expect(sticks.share).toBeCloseTo(0.9, 9);
+    expect(sticks.outside).toBeCloseTo(2.5, 9);
+    expect(sticks.ratio).toBeLessThan(0.8);
+    expect(sticks.kind).toBe('PARTIAL');
+    const below = classifyNesting(sq(0, 0, 30, 30), sq(26, 1, 5, 5)); // share 0.8 < 0.85
+    expect(below.kind).toBe('PARTIAL');
+  });
+
+  it('DUPLICATE: the same room scanned twice (share >= 0.85 and ratio above 0.8)', () => {
+    const r = classifyNesting(sq(0, 0, 4, 3), sq(0.1, 0.05, 4, 3));
+    expect(r.kind).toBe('DUPLICATE');
+    expect(r.ratio).toBeCloseTo(1, 9);
+    expect(classifyNesting(sq(0, 0, 4, 3), sq(0.1, 0.1, 3.7, 2.8)).kind).toBe('DUPLICATE'); // ratio 0.86, fully inside
+    expect(classifyNesting(sq(0, 0, 4, 3), sq(0.1, 0.1, 3.4, 2.6)).kind).toBe('NESTED'); // ratio 0.74
+  });
+
+  it('PARTIAL: a real overlap that is not nested', () => {
+    const r = classifyNesting(sq(0, 0, 4, 4), sq(2, 0, 4, 4));
+    expect(r.kind).toBe('PARTIAL');
+    expect(r.share).toBeCloseTo(0.5, 9);
+  });
+
+  it('APART: share at or below 0.30, rooms that only touch, and rooms far away', () => {
+    expect(classifyNesting(sq(0, 0, 4, 4), sq(4, 0, 4, 4)).kind).toBe('APART'); // touching along an edge
+    expect(classifyNesting(sq(0, 0, 4, 4), sq(4.2, 0, 4, 4)).kind).toBe('APART'); // wall thickness apart
+    expect(classifyNesting(sq(0, 0, 4, 4), sq(20, 20, 2, 2))).toMatchObject({ kind: 'APART', share: 0, outside: 4 });
+    const r = classifyNesting(sq(0, 0, 4, 4), sq(3.5, 0, 4, 4)); // 0.5 x 4 = 2 of 16 = 0.125
+    expect(r.kind).toBe('APART');
+    expect(classifyNesting(sq(0, 0, 4, 4), sq(2.8, 0, 4, 4)).share).toBeCloseTo(0.3, 9);
+    expect(classifyNesting(sq(0, 0, 4, 4), sq(2.8, 0, 4, 4)).kind).toBe('APART'); // exactly 0.30 is not nested (`isNested` is strict)
+    expect(classifyNesting(sq(0, 0, 4, 4), sq(2.7, 0, 4, 4)).kind).toBe('PARTIAL');
+  });
+
+  it('degenerate input is APART and never throws', () => {
+    expect(classifyNesting([], sq(0, 0, 1, 1)).kind).toBe('APART');
+    expect(classifyNesting([[0, 0], [1, 1]], sq(0, 0, 1, 1)).kind).toBe('APART');
+  });
+
+  it('the real Evim pair (Corridor / Hall, Stairs) is NESTED: share 0.96, outside 0.177, ratio 0.68', () => {
+    const { a, b } = evimSides();
+    const home = (s: MergeSide, p: Vec2) => { const h = spaceToHome(s.pose, s.levelElevation, p); return [h.x, h.z] as Vec2; };
+    const pa = a.document.floorPolygon.map((p) => home(a, p));
+    const pb = b.document.floorPolygon.map((p) => home(b, p));
+    const r = classifyNesting(pa, pb);
+    expect(r.kind).toBe('NESTED');
+    expect(r.share).toBeGreaterThan(0.95);
+    expect(r.share).toBeLessThan(0.97);
+    expect(r.outside).toBeCloseTo(0.177, 2);
+    expect(r.ratio).toBeCloseTo(0.68, 2);
+    expect(classifyNesting(pb, pa).kind).toBe('NESTED');
+  });
+});
+
+// ───────────────────────────── merge: axis aligned ─────────────────────────────
+describe('mergeRoomIntoZone, axis-aligned CLIP', () => {
+  it('keeps A as it is and makes B one zone', () => {
+    const a = aSide();
+    const b = bSide(1, 1);
+    const r = ok(mergeRoomIntoZone(a, b));
+    const d = r.document;
+    expect(d.floorPolygon).toEqual(a.document.floorPolygon);
+    expect(d.walls).toEqual(a.document.walls);
+    expect(d.surfaceColors).toEqual(a.document.surfaceColors);
+    expect(d.openings).toEqual(a.document.openings);
+    expect(d.ceilingHeight).toBe(2.6);
+    expect(d.zones).toHaveLength(1);
+    const z = d.zones![0]!;
+    expect(z).toMatchObject({ id: 'zm_b', name: 'Kitchen', roomType: 'KITCHEN', source: 'USER' });
+    expect(z.split).toBeUndefined();
+    expect(polygonArea(z.polygon)).toBeCloseTo(7.5, 6);
+    expect(validateZones(d.floorPolygon, d.zones!).ok).toBe(true);
+    const areas = zoneAreas(d);
+    expect(areas.zones[0]!.area).toBeCloseTo(7.5, 6);
+    expect(areas.remainder).toBeCloseTo(22.5, 6);
+    expect(r.summary).toMatchObject({
+      intoSpaceId: 'a', removedSpaceId: 'b', clippedArea: 0, floorDelta: 0, ceilingWarning: false,
+      zone: { id: 'zm_b', name: 'Kitchen' }, moved: { objects: 0, structures: 0, structureOpenings: 0, openings: 0 },
+      dropped: { openings: 0, structures: 0, structureOpenings: 0 }, duplicates: 0,
+    });
+    expect(r.summary.zone!.area).toBeCloseTo(7.5, 6);
+    expect(r.summary.zoneSkipped).toBeUndefined();
+    expect(r.summary.ceilingChange).toBeUndefined();
+  });
+
+  it('zoneName overrides the name (trimmed to 40); an empty override falls back to B', () => {
+    expect(ok(mergeRoomIntoZone(aSide(), bSide(), { zoneName: `  ${'x'.repeat(50)}  ` })).document.zones![0]!.name).toBe('x'.repeat(40));
+    expect(ok(mergeRoomIntoZone(aSide(), bSide(), { zoneName: '   ' })).document.zones![0]!.name).toBe('Kitchen');
+  });
+
+  it('the part of B that sticks out of A is cut (CLIP) and counted', () => {
+    const r = ok(mergeRoomIntoZone(aSide(), bSide(3.15, 1)));
+    const z = r.document.zones![0]!;
+    expect(polygonArea(z.polygon)).toBeCloseTo(2.85 * 2.5, 3);
+    expect(r.summary.clippedArea).toBeCloseTo(0.375, 3);
+    expect(Math.max(...z.polygon.map((p) => p[0]))).toBeCloseTo(6, 3);
+    expect(r.document.floorPolygon).toEqual(A_FLOOR);
+  });
+
+  it('keeps A\'s existing zones and removes them from the new zone', () => {
+    const own: RoomZone = { id: 'z-own', name: 'Dining', roomType: 'DINING', polygon: rect(0, 0, 2, 2.5), source: 'USER' };
+    const r = ok(mergeRoomIntoZone(aSide({ zones: [own] }), bSide(1, 1)));
+    expect(r.document.zones!.map((z) => z.id)).toEqual(['z-own', 'zm_b']);
+    expect(r.document.zones![0]).toEqual(own);
+    expect(polygonArea(r.document.zones![1]!.polygon)).toBeCloseTo(7.5 - 1 * 1.5, 3); // A's zone (x 0..2, z 0..2.5) overlaps B (x 1..4, z 1..3.5) by 1 x 1.5
+    expect(validateZones(A_FLOOR, r.document.zones!).ok).toBe(true);
+  });
+
+  it('a skipped zone leaves A without a zones key when it had none', () => {
+    const tiny = ok(mergeRoomIntoZone(aSide(), side('t', doc(rect(0, 0, 1.2, 1.2)), { pose: { ...POSE0, x: 1, z: 1 } })));
+    expect('zones' in tiny.document).toBe(false);
+  });
+
+  it('floor delta moves B objects in height; the ceiling is A\'s and warns beyond 0.30 m', () => {
+    const b = bSide(1, 1, { ceilingHeight: 4.9, capturedObjects: [obj('o1', 1, 1)] }, { pose: { ...POSE0, x: 1, z: 1, elevation: 0.074 }, levelElevation: 0 });
+    const a = aSide({ ceilingHeight: 2.98 }, { pose: { ...POSE0, elevation: -0.074 } });
+    const r = ok(mergeRoomIntoZone(a, b));
+    expect(r.document.ceilingHeight).toBe(2.98);
+    expect(r.summary.ceilingWarning).toBe(true);
+    expect(r.summary.ceilingChange).toEqual({ from: 4.9, to: 2.98 });
+    expect(r.summary.floorDelta).toBeCloseTo(0.148, 9);
+    expect(r.document.capturedObjects[0]!.position.y).toBeCloseTo(0.4 + 0.148, 9);
+    const near = ok(mergeRoomIntoZone(aSide({ ceilingHeight: 2.6 }), bSide(1, 1, { ceilingHeight: 2.89 })));
+    expect(near.summary.ceilingWarning).toBe(false);
+    expect(near.summary.ceilingChange).toBeUndefined();
+    expect(ok(mergeRoomIntoZone(aSide({ ceilingHeight: 2.6 }), bSide(1, 1, { ceilingHeight: 2.91 }))).summary.ceilingWarning).toBe(true);
+    // a taller A than B warns too, and the merged room keeps A's
+    const lower = ok(mergeRoomIntoZone(aSide({ ceilingHeight: 3.4 }), bSide(1, 1, { ceilingHeight: 2.6 })));
+    expect(lower.summary.ceilingChange).toEqual({ from: 2.6, to: 3.4 });
+  });
+
+  it('does not touch the input documents (deep-frozen) and does not alias their arrays', () => {
+    const a = deepFreeze(aSide({ capturedObjects: [obj('a1', 5, 4)], structures: [column('ca', 5.5, 4.5)] }));
+    const b = deepFreeze(bSide(1, 1, { capturedObjects: [obj('b1', 1, 1)], structures: [column('cb', 1, 1)], openings: [door('b-d', 0, 0.5)] }));
+    const before = JSON.stringify([a, b]);
+    const r = ok(mergeRoomIntoZone(a, b, { mint: counter() }));
+    expect(JSON.stringify([a, b])).toBe(before);
+    expect(r.document.openings).not.toBe(a.document.openings);
+    expect(r.document.capturedObjects).not.toBe(a.document.capturedObjects);
+    expect(r.document.capturedObjects).toHaveLength(2);
+  });
+
+  it('is deterministic (same input, same output; default mint included) and independent of object identity', () => {
+    const make = () => [
+      aSide({ capturedObjects: [obj('same', 5, 4)], structures: [column('c', 5.5, 4.5)] }),
+      bSide(1, 1, { capturedObjects: [obj('same', 1, 1)], structures: [column('c', 1, 1)], openings: [door('b-d', 0, 0.5)] }),
+    ] as const;
+    const [a1, b1] = make();
+    const [a2, b2] = make();
+    const r1 = ok(mergeRoomIntoZone(a1, b1));
+    const r2 = ok(mergeRoomIntoZone(a2, b2));
+    expect(r2.document).toEqual(r1.document);
+    expect(r2.summary).toEqual(r1.summary);
+    expect([...r2.openingIdMap]).toEqual([...r1.openingIdMap]);
+    expect(r1.document.capturedObjects.map((o) => o.id)).toHaveLength(2);
+    expect(new Set(r1.document.capturedObjects.map((o) => o.id)).size).toBe(2); // the clash was re-minted
+    expect(new Set((r1.document.structures ?? []).map((s) => s.id)).size).toBe(2);
+  });
+});
+
+// ───────────────────────────── frame transform ─────────────────────────────
+describe('mergeRoomIntoZone, rotated pair (the frame transform)', () => {
+  const A_POSE = { x: 10, z: -3, rotationY: 0.3, elevation: 0 };
+  const delta = 0.4;
+  const origin = spaceToHome(A_POSE, 0, [1.5, 1.2]);
+  const B_POSE = { x: origin.x, z: origin.z, rotationY: 0.3 + delta, elevation: 0.05 };
+  const toA = (b: MergeSide, a: MergeSide, p: Vec2): Vec2 => {
+    const h = spaceToHome(b.pose, b.levelElevation, p);
+    return homeToSpace(a.pose, [h.x, h.z]);
+  };
+  const objB = obj('ob', 1.0, 0.8, { rotationY: 0.2, width: 1.2, depth: 0.5, position: { x: 1.0, y: 0.4, z: 0.8 }, colorHex: '#abcdef', visible: false, userCorrected: true });
+  const wall: RoomStructure = { id: 'wb', kind: 'WALL', shape: 'RECT', x: 1.5, z: 1.2, width: 2, depth: 0.1, rotationY: 0.25, drop: 0.3 };
+  const mk = () => {
+    const a = side('a', aDoc({ capturedObjects: [obj('oa', 5.5, 4.5)] }), { pose: A_POSE, name: 'Living' });
+    const b = side('b', doc(rect(0, 0, 3, 2.5), {
+      capturedObjects: [objB],
+      structures: [column('cb', 2.9, 2.4, { rotationY: 0.1 }), wall],
+      structureOpenings: [{ id: 'so1', structureId: 'wb', type: 'DOOR', width: 0.8, height: 2, sillHeight: 0, offset: 0.4, swing: 'NONE' }],
+    }), { pose: B_POSE, name: 'Hall' });
+    return { a, b };
+  };
+
+  it('the zone outline is B\'s outline expressed through spaceToHome / homeToSpace', () => {
+    const { a, b } = mk();
+    const r = ok(mergeRoomIntoZone(a, b));
+    const expected = b.document.floorPolygon.map((p) => toA(b, a, p));
+    const zone = r.document.zones![0]!;
+    expect(zone.polygon).toHaveLength(4);
+    for (const e of expected) expect(Math.min(...zone.polygon.map((p) => Math.hypot(p[0] - e[0], p[1] - e[1])))).toBeLessThan(0.002);
+    expect(polygonArea(zone.polygon)).toBeCloseTo(7.5, 2);
+    // independent closed form: origin (1.5, 1.2) plus the local point turned by delta
+    const c = Math.cos(delta), s = Math.sin(delta);
+    expect(expected[2]![0]).toBeCloseTo(1.5 + 3 * c + 2.5 * s, 9);
+    expect(expected[2]![1]).toBeCloseTo(1.2 - 3 * s + 2.5 * c, 9);
+    expect(r.summary.floorDelta).toBeCloseTo(0.05, 12);
+    expect(r.document.floorPolygon).toEqual(a.document.floorPolygon);
+  });
+
+  it('a captured object keeps its place in the home: position, height and rotationY', () => {
+    const { a, b } = mk();
+    const r = ok(mergeRoomIntoZone(a, b));
+    const moved = r.document.capturedObjects.find((o) => o.id === 'ob')!;
+    const want = toA(b, a, [1.0, 0.8]);
+    expect(moved.position.x).toBeCloseTo(want[0], 9);
+    expect(moved.position.z).toBeCloseTo(want[1], 9);
+    expect(moved.position.y).toBeCloseTo(0.45, 12);
+    expect(moved.rotationY).toBeCloseTo(0.2 + delta, 12);
+    expect(moved).toMatchObject({ width: 1.2, depth: 0.5, height: 0.8, colorHex: '#abcdef', visible: false, userCorrected: true, category: 'sofa' });
+    // the corners of the box in the home frame are the same through B's pose and through A's
+    const cornersHome = (pose: typeof A_POSE, o: CapturedObject) =>
+      footprintCorners({ cx: o.position.x, cz: o.position.z, width: o.width, depth: o.depth, rotationY: o.rotationY }).map((p) => {
+        const h = spaceToHome(pose, 0, p);
+        return [h.x, h.z] as Vec2;
+      });
+    const viaB = cornersHome(B_POSE, objB);
+    const viaA = cornersHome(A_POSE, moved);
+    viaB.forEach((p, i) => { expect(p[0]).toBeCloseTo(viaA[i]![0], 9); expect(p[1]).toBeCloseTo(viaA[i]![1], 9); });
+    expect(r.document.capturedObjects.find((o) => o.id === 'oa')).toEqual(a.document.capturedObjects[0]);
+    expect(r.summary.moved.objects).toBe(1);
+  });
+
+  it('structures and structure openings move with the frame (position and rotationY), ids kept', () => {
+    const { a, b } = mk();
+    const r = ok(mergeRoomIntoZone(a, b));
+    const col = r.document.structures!.find((s) => s.id === 'cb')!;
+    const w = r.document.structures!.find((s) => s.id === 'wb')!;
+    const wantCol = toA(b, a, [2.9, 2.4]);
+    expect(col.x).toBeCloseTo(wantCol[0], 9);
+    expect(col.z).toBeCloseTo(wantCol[1], 9);
+    expect(col.rotationY).toBeCloseTo(0.1 + delta, 12);
+    const wantWall = toA(b, a, [1.5, 1.2]);
+    expect([w.x, w.z]).toEqual([expect.closeTo(wantWall[0], 9), expect.closeTo(wantWall[1], 9)]);
+    expect(w.rotationY).toBeCloseTo(0.25 + delta, 12);
+    expect(w.drop).toBe(0.3);
+    expect(r.document.structureOpenings).toEqual([{ id: 'so1', structureId: 'wb', type: 'DOOR', width: 0.8, height: 2, sillHeight: 0, offset: 0.4, swing: 'NONE' }]);
+    expect(r.summary.moved).toMatchObject({ structures: 2, structureOpenings: 1 });
+    expect(r.summary.dropped).toMatchObject({ structures: 0, structureOpenings: 0 });
+  });
+
+  it('a structure whose centre is outside A\'s floor is dropped with its openings; a clashing id is re-minted and its openings follow', () => {
+    const a = aSide({ structures: [column('cb', 5.5, 4.5), column('far', 5.8, 4.8)] });
+    const b = bSide(3.15, 1, {
+      structures: [column('cb', 0.5, 1), column('out', 2.95, 1, { id: 'out' })],
+      structureOpenings: [
+        { id: 'so-keep', structureId: 'cb', type: 'DOOR', width: 0.5, height: 2, sillHeight: 0, offset: 0, swing: 'NONE' },
+        { id: 'so-out', structureId: 'out', type: 'DOOR', width: 0.5, height: 2, sillHeight: 0, offset: 0, swing: 'NONE' },
+      ],
+    });
+    const r = ok(mergeRoomIntoZone(a, b, { mint: counter('n') }));
+    expect(r.summary.dropped).toMatchObject({ structures: 1, structureOpenings: 1 });
+    expect(r.summary.moved).toMatchObject({ structures: 1, structureOpenings: 1 });
+    const ids = r.document.structures!.map((s) => s.id);
+    expect(ids).toEqual(['cb', 'far', 'n1']);
+    expect(r.document.structureOpenings).toEqual([expect.objectContaining({ id: 'so-keep', structureId: 'n1' })]);
+  });
+});
+
+// ───────────────────────────── openings ─────────────────────────────
+describe('mergeRoomIntoZone, B\'s wall openings', () => {
+  const aOpen = () => aSide({ openings: [door('a1', 0, 1.1)] });
+
+  it('same opening on a shared wall is not moved (mapped to A\'s), others move with new ids, interior and non-fitting ones are dropped', () => {
+    const b = bSide(0, 0.1, {
+      openings: [
+        door('b-same', 0, 1.0), // x 1.0..1.9 against A's 1.1..2.0: overlap 0.8 >= half of 0.9
+        door('b-move', 0, 2.2, 0.7, { type: 'WINDOW', sillHeight: 0.9, height: 1.2, swing: 'INWARD_LEFT', captureConfidence: 'high' }),
+        door('b-inner', 1, 0.5), // wall 1 is at x = 3, A's wall 1 at x = 6
+        door('b-left', 3, 0.5, 0.8), // B wall 3 runs (0,2.6) to (0,0.1) on A's wall 3 ((0,5) to (0,0))
+      ],
+    });
+    const r = ok(mergeRoomIntoZone(aOpen(), b, { mint: counter() }));
+    expect([...r.openingIdMap]).toEqual([['b-same', 'a1'], ['b-move', 'm1'], ['b-left', 'm2']]);
+    const ids = r.document.openings.map((o) => o.id);
+    expect(ids).toEqual(['a1', 'm1', 'm2']);
+    const moved = r.document.openings[1]!;
+    expect(moved).toMatchObject({ wallIndex: 0, type: 'WINDOW', width: 0.7, height: 1.2, sillHeight: 0.9, swing: 'INWARD_LEFT', captureConfidence: 'high' });
+    expect(moved.offset).toBeCloseTo(2.2, 9);
+    const left = r.document.openings[2]!;
+    expect(left.wallIndex).toBe(3);
+    expect(left.offset).toBeCloseTo(2.9, 9); // z 2.1 down to 1.3 is u 2.9 to 3.7 along A's wall 3
+    expect(r.summary.moved.openings).toBe(2);
+    expect(r.summary.matchedOpenings).toBe(1);
+    expect(r.summary.dropped.openings).toBe(1);
+  });
+
+  it('an opening that starts before A\'s wall, or collides with an A opening without being the same one, is dropped', () => {
+    const b = bSide(-0.15, 0.1, { openings: [door('b-out', 0, 0.0, 0.9), door('b-hit', 0, 0.5, 0.9)] });
+    const r = ok(mergeRoomIntoZone(aOpen(), b, { mint: counter() }));
+    expect(r.summary.dropped.openings).toBe(2);
+    expect(r.summary.moved.openings).toBe(0);
+    expect(r.document.openings).toEqual(aOpen().document.openings);
+    expect(r.openingIdMap.size).toBe(0);
+  });
+
+  it('an A design with items blocks only when an opening has to be moved onto A', () => {
+    const withMove = bSide(0, 0.1, { openings: [door('b-move', 0, 2.2, 0.7)] });
+    const refusal = refused(mergeRoomIntoZone(aSide({ openings: [] }, { hasLiveItemsDesign: true }), withMove));
+    expect(refusal.code).toBe('ROOM_HAS_DESIGN');
+    expect(refusal.details).toMatchObject({ roomId: 'room-a', name: 'Living' });
+    ok(mergeRoomIntoZone(aSide({ openings: [] }, { hasLiveItemsDesign: true }), bSide(0, 0.1)));
+    ok(mergeRoomIntoZone(aSide({ openings: [door('a1', 0, 2.2, 0.7)] }, { hasLiveItemsDesign: true }), withMove)); // matched, nothing moved
+  });
+});
+
+// ───────────────────────────── objects: caps, duplicates ─────────────────────────────
+describe('mergeRoomIntoZone, caps and duplicates', () => {
+  it('150 captured objects are fine, 151 are refused MERGE_TOO_LARGE with the counts', () => {
+    const objs = (n: number, p: string) => many(n, (i) => obj(`${p}${i}`, 1 + (i % 10) * 0.2, 1 + Math.floor(i / 10) * 0.1));
+    ok(mergeRoomIntoZone(aSide({ capturedObjects: objs(100, 'a') }), bSide(1, 1, { capturedObjects: objs(50, 'b') })));
+    const r = refused(mergeRoomIntoZone(aSide({ capturedObjects: objs(100, 'a') }), bSide(1, 1, { capturedObjects: objs(51, 'b') })));
+    expect(r.code).toBe('MERGE_TOO_LARGE');
+    expect(r.details).toMatchObject({ objects: 151, maxObjects: 150 });
+  });
+
+  it('20 structures are fine, 21 are refused; structures that are dropped do not count', () => {
+    const cols = (n: number, p: string, x = 0.5) => many(n, (i) => column(`${p}${i}`, x, 0.3 + i * 0.1));
+    ok(mergeRoomIntoZone(aSide({ structures: cols(10, 'a', 5.5) }), bSide(1, 1, { structures: cols(10, 'b') })));
+    const r = refused(mergeRoomIntoZone(aSide({ structures: cols(10, 'a', 5.5) }), bSide(1, 1, { structures: cols(11, 'b') })));
+    expect(r.code).toBe('MERGE_TOO_LARGE');
+    expect(r.details).toMatchObject({ structures: 21, maxStructures: 20 });
+    // 11 B structures but 2 of them centred outside A (B sticks out): 10 + 9 = 19
+    const sticking = bSide(3.15, 1, { structures: [...cols(9, 'b'), column('o1', 2.95, 1), column('o2', 2.95, 1.5)] });
+    const fine = ok(mergeRoomIntoZone(aSide({ structures: cols(10, 'a', 5.5) }), sticking));
+    expect(fine.summary.dropped.structures).toBe(2);
+    expect(fine.document.structures).toHaveLength(19);
+  });
+
+  it('counts duplicates (a box in both rooms) but not overlaps inside one room, and keeps them all', () => {
+    const a = aSide({ capturedObjects: [obj('a-sofa', 2, 2)] });
+    const b = bSide(1, 1, { capturedObjects: [obj('b-sofa', 1, 1), obj('b-sofa2', 1, 1.3)] });
+    const r = ok(mergeRoomIntoZone(a, b));
+    expect(r.document.capturedObjects).toHaveLength(3);
+    expect(r.summary.duplicates).toBe(1);
+  });
+
+  it('flags a visible captured stair in the merged objects, for the stair-room rule of the service', () => {
+    const r = ok(mergeRoomIntoZone(aSide(), bSide(1, 1, { capturedObjects: [obj('st', 1, 1, { category: 'stairs' })] })));
+    expect(r.summary.mergedHasCapturedStair).toBe(true);
+    expect(ok(mergeRoomIntoZone(aSide(), bSide())).summary.mergedHasCapturedStair).toBe(false);
+  });
+});
+
+// ───────────────────────────── zone outcomes ─────────────────────────────
+describe('mergeRoomIntoZone, zone that does not validate still merges', () => {
+  const tinyB = (w: number, d: number, x = 1, z = 1) => side('t', doc(rect(0, 0, w, d), { capturedObjects: [obj('o', 0.5, 0.5)] }), { pose: { ...POSE0, x, z } });
+
+  it('TOO_SMALL (under 2 m²): no zone, objects still move', () => {
+    const r = ok(mergeRoomIntoZone(aSide(), tinyB(1.3, 1.3)));
+    expect(r.summary.zone).toBeNull();
+    expect(r.summary.zoneSkipped).toBe('TOO_SMALL');
+    expect(r.document.zones).toBeUndefined();
+    expect(r.document.capturedObjects).toHaveLength(1);
+  });
+
+  it('TOO_NARROW (under 1.2 m wide)', () => {
+    const r = ok(mergeRoomIntoZone(aSide(), tinyB(1.1, 3)));
+    expect(r.summary.zone).toBeNull();
+    expect(r.summary.zoneSkipped).toBe('TOO_NARROW');
+  });
+
+  it('ZONE_LIMIT (A already has 8 zones): the zones stay as they were', () => {
+    const eight: RoomZone[] = many(8, (i) => ({ id: `z${i}`, name: `Z${i}`, roomType: null, polygon: rect((i % 4) * 1.5, Math.floor(i / 4) * 2.5, 1.5, 2.5), source: 'USER' }));
+    expect(validateZones(A_FLOOR, eight).ok).toBe(true);
+    const r = ok(mergeRoomIntoZone(aSide({ zones: eight }), bSide()));
+    expect(r.summary.zone).toBeNull();
+    expect(r.summary.zoneSkipped).toBe('ZONE_LIMIT');
+    expect(r.document.zones).toEqual(eight);
+  });
+
+  it('NOT_ONE_PIECE (A\'s zone splits B in two)', () => {
+    const own: RoomZone = { id: 'strip', name: 'Strip', roomType: null, polygon: rect(2.2, 0, 1.2, 5), source: 'USER' };
+    const r = ok(mergeRoomIntoZone(aSide({ zones: [own] }), bSide(1, 1)));
+    expect(r.summary.zone).toBeNull();
+    expect(r.summary.zoneSkipped).toBe('NOT_ONE_PIECE');
+    expect(r.document.zones).toEqual([own]);
+  });
+
+  it('B\'s own zones are appended only when they still validate: they overlap the new zone, so they survive only when it is skipped', () => {
+    const bz: RoomZone = { id: 'bz', name: 'Sub', roomType: 'DINING', polygon: rect(0, 0, 1.4, 2.5), split: { a: [0, 0], b: [1, 0], side: 1 }, source: 'SECTION' };
+    const withZone = ok(mergeRoomIntoZone(aSide(), bSide(1, 1, { zones: [bz] })));
+    expect(withZone.document.zones!.map((z) => z.id)).toEqual(['zm_b']);
+    expect(withZone.summary.bZones).toEqual({ kept: 0, dropped: 1 });
+    // A's strip cuts B (x 1..4, z 1..3.5) so that zm_ is two pieces; B's zone (x 1..2.4) lies left of it
+    const own: RoomZone = { id: 'strip', name: 'Strip', roomType: null, polygon: rect(2.6, 0, 1.2, 5), source: 'USER' };
+    const skipped = ok(mergeRoomIntoZone(aSide({ zones: [own] }), bSide(1, 1, { zones: [bz] })));
+    expect(skipped.summary.zoneSkipped).toBe('NOT_ONE_PIECE');
+    expect(skipped.document.zones!.map((z) => z.id)).toEqual(['strip', 'bz']);
+    expect(skipped.document.zones![1]!.split).toBeUndefined();
+    expect(polygonArea(skipped.document.zones![1]!.polygon)).toBeCloseTo(1.4 * 2.5, 3);
+    expect(skipped.summary.bZones).toEqual({ kept: 1, dropped: 0 });
+  });
+});
+
+// ───────────────────────────── refusals ─────────────────────────────
+describe('mergeRoomIntoZone, refusals are values', () => {
+  it('MERGE_KIND_MISMATCH: OUTDOOR against anything else, but two outdoor rooms merge', () => {
+    const outdoor = (s: MergeSide): MergeSide => ({ ...s, kind: 'OUTDOOR' as SpaceKind });
+    expect(refused(mergeRoomIntoZone(aSide(), outdoor(bSide()))).code).toBe('MERGE_KIND_MISMATCH');
+    expect(refused(mergeRoomIntoZone(outdoor(aSide()), bSide())).code).toBe('MERGE_KIND_MISMATCH');
+    ok(mergeRoomIntoZone(outdoor(aSide()), outdoor(bSide())));
+  });
+
+  it('MERGE_FLOOR_MISMATCH above 0.30 m (levels and elevations counted), with the delta in details', () => {
+    const lift = (e: number) => bSide(1, 1, {}, { pose: { ...POSE0, x: 1, z: 1, elevation: e } });
+    expect(ok(mergeRoomIntoZone(aSide(), lift(0.29))).summary.floorDelta).toBeCloseTo(0.29, 12);
+    const r = refused(mergeRoomIntoZone(aSide(), lift(0.31)));
+    expect(r.code).toBe('MERGE_FLOOR_MISMATCH');
+    expect(r.details).toMatchObject({ max: 0.3 });
+    expect(r.details.floorDelta).toBeCloseTo(0.31, 12);
+    expect(refused(mergeRoomIntoZone(aSide(), lift(-0.31))).code).toBe('MERGE_FLOOR_MISMATCH');
+    expect(refused(mergeRoomIntoZone(aSide(), bSide(1, 1, {}, { levelElevation: 3 }))).code).toBe('MERGE_FLOOR_MISMATCH');
+  });
+
+  it('MERGE_HAS_AREAS: raised floor areas, ceiling areas or a ceiling frame in B', () => {
+    const area = { id: 'r1', x: 0, z: 0, width: 1, depth: 1, elevation: 0.2 };
+    expect(refused(mergeRoomIntoZone(aSide(), bSide(1, 1, { raisedAreas: [area] }))).code).toBe('MERGE_HAS_AREAS');
+    expect(refused(mergeRoomIntoZone(aSide(), bSide(1, 1, { ceilingAreas: [area] }))).code).toBe('MERGE_HAS_AREAS');
+    const r = refused(mergeRoomIntoZone(aSide(), bSide(1, 1, { ceilingFrame: { width: 0.3, elevation: 0.2 } })));
+    expect(r.code).toBe('MERGE_HAS_AREAS');
+    // A's own areas are not a reason: A is unchanged
+    ok(mergeRoomIntoZone(aSide({ raisedAreas: [area], ceilingAreas: [area] }), bSide()));
+  });
+
+  it('MERGE_NOT_NESTED: apart, partial, duplicate, and B larger than A, each with share / ratio / outside', () => {
+    const apart = refused(mergeRoomIntoZone(aSide(), bSide(10, 10)));
+    expect(apart.code).toBe('MERGE_NOT_NESTED');
+    expect(apart.details).toMatchObject({ kind: 'APART', share: 0 });
+    const partial = refused(mergeRoomIntoZone(aSide(), bSide(4.5, 1)));
+    expect(partial.details).toMatchObject({ kind: 'PARTIAL' });
+    expect(partial.details.share).toBeCloseTo(0.5, 6);
+    const dup = refused(mergeRoomIntoZone(aSide(), side('d', doc(rect(0, 0, 6, 5)), { pose: { ...POSE0, x: 0.1 } })));
+    expect(dup.details).toMatchObject({ kind: 'DUPLICATE' });
+    const swapped = refused(mergeRoomIntoZone(bSide(1, 1), aSide()));
+    expect(swapped.code).toBe('MERGE_NOT_NESTED');
+    expect(swapped.details).toMatchObject({ reason: 'B_LARGER' });
+  });
+
+  it('ROOM_HAS_DESIGN: B with items blocks (details name the room), without items does not', () => {
+    const r = refused(mergeRoomIntoZone(aSide(), bSide(1, 1, {}, { hasLiveItemsDesign: true })));
+    expect(r.code).toBe('ROOM_HAS_DESIGN');
+    expect(r.details).toMatchObject({ roomId: 'room-b', name: 'Kitchen' });
+    ok(mergeRoomIntoZone(aSide(), bSide(1, 1, {}, { hasLiveItemsDesign: false })));
+  });
+
+  it('checks structural reasons before the design, so a pair that can never merge is not asked to clear its design', () => {
+    expect(refused(mergeRoomIntoZone(aSide(), bSide(10, 10, {}, { hasLiveItemsDesign: true }))).code).toBe('MERGE_NOT_NESTED');
+  });
+
+  it('never throws on odd input (non-finite pose, empty floor)', () => {
+    const bad = bSide(1, 1, {}, { pose: { x: Number.NaN, z: 0, rotationY: 0, elevation: 0 } });
+    expect(() => mergeRoomIntoZone(aSide(), bad)).not.toThrow();
+    expect(mergeRoomIntoZone(aSide(), bad).ok).toBe(false);
+    expect(mergeRoomIntoZone(aSide(), side('e', doc([]))).ok).toBe(false);
+  });
+});
+
+// ───────────────────────────── the real Evim pair ─────────────────────────────
+const homeFx = evim as unknown as HomePlanInput;
+const CORRIDOR = '01a1920d-d4da-7049-985c-eb1502e2907f';
+const STAIRS = '01a1920f-01f1-720c-b3bb-57c5ca524e8a';
+
+function sideOfSpace(s: HomePlanSpace): MergeSide {
+  const lvl = homeFx.levels.find((l) => l.id === s.levelId)!;
+  const r = s.room;
+  return {
+    spaceId: s.id, roomId: r.id, name: r.name, kind: s.kind as SpaceKind, roomType: s.roomType as MergeSide['roomType'],
+    pose: { x: s.x, z: s.z, rotationY: s.rotationY, elevation: s.elevation }, levelElevation: lvl.elevation, hasLiveItemsDesign: false,
+    document: structuredClone(doc(r.floorPolygon.map((p) => [p[0], p[1]] as Vec2), {
+      ceilingHeight: r.ceilingHeight!, openings: [...r.openings], structures: [...r.structures], structureOpenings: [...r.structureOpenings],
+    })),
+  };
+}
+function evimSides() {
+  return {
+    a: sideOfSpace(homeFx.spaces.find((s) => s.id === CORRIDOR)!),
+    b: sideOfSpace(homeFx.spaces.find((s) => s.id === STAIRS)!),
+  };
+}
+
+describe('mergeRoomIntoZone, the Evim home (fixtures/evimStairHome.json)', () => {
+  it('Stairs becomes one zone of Corridor / Hall: floor and doors untouched, 4.246 m² zone, 2.257 m² remainder, ceiling warning', () => {
+    const { a, b } = evimSides();
+    deepFreeze(a);
+    deepFreeze(b);
+    const r = ok(mergeRoomIntoZone(a, b));
+    const d = r.document;
+    expect(d.floorPolygon).toEqual(a.document.floorPolygon);
+    expect(d.openings).toEqual(a.document.openings);
+    expect(d.openings).toHaveLength(3);
+    expect(d.ceilingHeight).toBeCloseTo(2.983426, 5);
+    expect(d.zones).toHaveLength(1);
+    expect(validateZones(d.floorPolygon, d.zones!).ok).toBe(true);
+    const areas = zoneAreas(d);
+    expect(areas.zones[0]!.area).toBeGreaterThan(4.236);
+    expect(areas.zones[0]!.area).toBeLessThan(4.256);
+    expect(areas.remainder).toBeGreaterThan(2.247);
+    expect(areas.remainder).toBeLessThan(2.267);
+    expect(r.summary.zone).toMatchObject({ id: `zm_${STAIRS}`, name: 'Stairs' });
+    expect(r.summary.zone!.area).toBeCloseTo(4.246, 2);
+    expect(r.summary.clippedArea).toBeCloseTo(0.177, 2);
+    expect(r.summary.ceilingWarning).toBe(true);
+    expect(r.summary.ceilingChange!.from).toBeCloseTo(4.972, 3);
+    expect(r.summary.ceilingChange!.to).toBeCloseTo(2.983, 3);
+    expect(r.summary.floorDelta).toBeCloseTo(0.074, 3);
+    expect(r.summary.moved).toEqual({ objects: 0, structures: 0, structureOpenings: 0, openings: 0 });
+  });
+
+  it('the merged home: area table total about 101.89, zone sub-rows 4.25 + 2.25 = 6.50, no overlap note, no nested pair', () => {
+    const { a, b } = evimSides();
+    const r = ok(mergeRoomIntoZone(a, b));
+    const merged: HomePlanInput = {
+      levels: homeFx.levels,
+      connections: homeFx.connections.map((c) => ({ ...c, spaceAId: c.spaceAId === STAIRS ? CORRIDOR : c.spaceAId, spaceBId: c.spaceBId === STAIRS ? CORRIDOR : c.spaceBId })),
+      spaces: homeFx.spaces.filter((s) => s.id !== STAIRS).map((s) => (s.id === CORRIDOR ? { ...s, room: { ...s.room, zones: r.document.zones } } : s)),
+    };
+    expect(nestedPairs(merged)).toEqual([]);
+    const before = homeAreaTable(homeFx);
+    const after = homeAreaTable(merged);
+    expect(after.total).toBeGreaterThan(101.87);
+    expect(after.total).toBeLessThan(101.91);
+    const row = after.rows.find((x) => x.spaceId === CORRIDOR)!;
+    expect(row.zoneRows!.map((z) => z.area)).toEqual([4.25, 2.25]);
+    expect(row.zoneRows!.reduce((s, z) => s + z.area, 0)).toBeCloseTo(6.5, 6);
+    expect(row.notes.join(' ')).not.toContain('üst üste');
+    // the only overlap left in the home is the unrelated 'Other' room on level 1 (0.24 m²); the 4.52 m² before included Stairs
+    expect(before.notes.join(' ')).toContain('(4,52 m² düşüldü)');
+    expect(after.notes.join(' ')).toContain('(0,24 m² düşüldü)');
+    expect(before.total).toBeGreaterThan(after.total); // the small outside part no longer counts
+  });
+});

@@ -61,7 +61,7 @@ const SIZE_EPS = 1e-6;
 const roundMm = (v: number) => Math.round(v * 1000) / 1000;
 const roundRing = (ring: readonly Vec2[]): Vec2[] => ring.map(([x, z]) => [roundMm(x), roundMm(z)] as Vec2);
 /** Rounds to mm, merges corners closer than a sliver band and drops spikes. Null when the result is not one simple piece. */
-function cleanRing(ring: readonly Vec2[]): Vec2[] | null {
+export function cleanRing(ring: readonly Vec2[]): Vec2[] | null {
   const pts: Vec2[] = [];
   for (const p of roundRing(ring)) {
     const last = pts[pts.length - 1];
@@ -76,7 +76,7 @@ function cleanRing(ring: readonly Vec2[]): Vec2[] | null {
   }
 }
 /** `mp` without the parts thinner than a sliver (a morphological opening): pieces and spikes made by the rounding vanish. */
-const opened = (mp: MultiPoly2): MultiPoly2 => offsetMulti(offsetMulti(mp, -SLIVER_BAND / 2), SLIVER_BAND / 2);
+export const opened = (mp: MultiPoly2): MultiPoly2 => offsetMulti(offsetMulti(mp, -SLIVER_BAND / 2), SLIVER_BAND / 2);
 /** Area shared by two polygons beyond rounding slivers: the overlap of the two polygons shrunk by half the band each. */
 export function zoneOverlapArea(a: readonly Vec2[], b: readonly Vec2[]): number {
   const raw = polygonIntersectionArea(a, b);
