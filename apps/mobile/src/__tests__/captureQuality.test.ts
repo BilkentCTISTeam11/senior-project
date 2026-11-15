@@ -1,5 +1,6 @@
 import { normalizeCapture } from '../capture/normalizeCapture';
-import { CAPTURE_QUALITY_CAPABILITY, SEND_CAPTURE_QUALITY, forServerCaptureQuality, withoutCaptureQuality } from '../capture/captureQuality';
+import { ApiError } from '@keyif/api-client';
+import { CAPTURE_QUALITY_CAPABILITY, SEND_CAPTURE_QUALITY, forServerCaptureQuality, isCaptureQualityRejection, postWithCaptureQuality, withoutCaptureQuality } from '../capture/captureQuality';
 import { sampleScanV2 } from '../capture/sample';
 import { resetServerCapabilities } from '../api/serverCapabilities';
 import type { CaptureMark, CaptureResultV2 } from '../capture/types';
@@ -77,5 +78,50 @@ describe('the wire: captureQuality only goes to an API that lists capture-qualit
     const original = body();
     withoutCaptureQuality(original);
     expect(original.capturedObjects[0]).toHaveProperty('captureQuality');
+  });
+});
+
+describe('a 400 about captureQuality after the capability was remembered (review M1)', () => {
+  const quality = { v: 1, score: 0.9, n: 7, size: { w: 'MEASURED', h: 'MEASURED', d: 'DEFAULT' } };
+  const body = () => ({ name: 'x', capturedObjects: [{ source: 'DETECTOR', userCorrected: false, captureQuality: quality }] });
+  const refusal = new ApiError(400, 'VALIDATION_FAILED', 'Bad Request', ['capturedObjects.0.property captureQuality should not exist']);
+  const health = (list: string[]) => mockFetch.mockResolvedValue({ ok: true, status: 200, json: async () => ({ capabilities: list }) });
+  beforeEach(() => { jest.clearAllMocks(); resetServerCapabilities(); });
+
+  it('recognises the pipe\'s 400 that names the field, and nothing else', () => {
+    expect(isCaptureQualityRejection(refusal)).toBe(true);
+    expect(isCaptureQualityRejection(new ApiError(400, 'X', 'captureQuality is not allowed'))).toBe(true);
+    expect(isCaptureQualityRejection(new ApiError(400, 'X', 'Bad', [{ path: ['capturedObjects', 0, 'captureQuality'] }]))).toBe(true);
+    expect(isCaptureQualityRejection(new ApiError(400, 'X', 'Bad', ['name must be a string']))).toBe(false);
+    expect(isCaptureQualityRejection(new ApiError(500, 'X', 'captureQuality'))).toBe(false);
+    expect(isCaptureQualityRejection(new Error('captureQuality'))).toBe(false);
+  });
+  it('forgets the capability and repeats the post ONCE without the field; the second answer is returned', async () => {
+    health([CAPTURE_QUALITY_CAPABILITY]);
+    const bodies: unknown[] = [];
+    const post = jest.fn(async (b: ReturnType<typeof body>) => { bodies.push(b); if (bodies.length === 1) throw refusal; return 'saved'; });
+    expect(await postWithCaptureQuality(body(), post)).toBe('saved');
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(bodies[0])).toContain('captureQuality');
+    expect(JSON.stringify(bodies[1])).not.toContain('captureQuality');
+    // The capability list is asked again by the next save (the cache was reset).
+    health([]);
+    await postWithCaptureQuality(body(), async () => 'ok');
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+  });
+  it('does not retry for another error, for a body that sent no field, or twice', async () => {
+    health([CAPTURE_QUALITY_CAPABILITY]);
+    const other = new ApiError(400, 'X', 'name must be a string');
+    await expect(postWithCaptureQuality(body(), async () => { throw other; })).rejects.toBe(other);
+    health([]);
+    resetServerCapabilities();
+    const post = jest.fn(async () => { throw refusal; });
+    await expect(postWithCaptureQuality(body(), post)).rejects.toBe(refusal);
+    expect(post).toHaveBeenCalledTimes(1); // nothing was sent with the field, so there is nothing to take out
+    health([CAPTURE_QUALITY_CAPABILITY]);
+    resetServerCapabilities();
+    const again = jest.fn(async () => { throw refusal; });
+    await expect(postWithCaptureQuality(body(), again)).rejects.toBe(refusal);
+    expect(again).toHaveBeenCalledTimes(2);
   });
 });

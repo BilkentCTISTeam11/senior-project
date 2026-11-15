@@ -1,4 +1,5 @@
-import { fetchServerCapabilities } from '../api/serverCapabilities';
+import { ApiError } from '@keyif/api-client';
+import { fetchServerCapabilities, resetServerCapabilities } from '../api/serverCapabilities';
 
 /**
  * M9-7b S2: `captureQuality` on a captured DETECTOR object is sent only to an API that accepts it. The API lists `capture-quality@1` in `GET /health`
@@ -25,4 +26,28 @@ export async function forServerCaptureQuality<T extends WithObjects>(body: T): P
   if (!capabilities.includes(CAPTURE_QUALITY_CAPABILITY)) return withoutCaptureQuality(body);
   // A box the user corrected is described by the user now, not by the detector.
   return { ...body, capturedObjects: body.capturedObjects.map((o) => ((o as { userCorrected?: boolean }).userCorrected === true && 'captureQuality' in o ? (({ captureQuality: _d, ...rest }) => rest)(o as Record<string, unknown>) : o)) } as T;
+}
+
+/** A 400 of the global ValidationPipe that names `captureQuality` (an API that does not know the field: an older build, or one rolled back after the capability was read). */
+export function isCaptureQualityRejection(error: unknown): boolean {
+  if (!(error instanceof ApiError) || error.statusCode !== 400) return false;
+  const details: unknown[] = Array.isArray(error.details) ? error.details : [];
+  return [error.message, ...details].some((text) => typeof text === 'string' ? /captureQuality/.test(text)
+    : !!text && typeof text === 'object' && JSON.stringify(text).includes('captureQuality'));
+}
+
+/**
+ * `post(body)` with `captureQuality` as the connected API can take it. If the API answers 400 about `captureQuality` anyway (the capability list was cached and the API is
+ * older now), the remembered capabilities are forgotten and the post is repeated ONCE without the field, so an upload never fails because of it. Used by the single and the
+ * home capture post, so neither flow needs a retry of its own.
+ */
+export async function postWithCaptureQuality<T extends WithObjects, R>(body: T, post: (body: T) => Promise<R>): Promise<R> {
+  const shaped = await forServerCaptureQuality(body);
+  try {
+    return await post(shaped);
+  } catch (error) {
+    if (shaped === withoutCaptureQuality(shaped) || !isCaptureQualityRejection(error)) throw error;
+    resetServerCapabilities();
+    return post(withoutCaptureQuality(body));
+  }
 }

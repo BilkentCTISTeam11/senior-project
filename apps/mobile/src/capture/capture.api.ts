@@ -3,7 +3,7 @@ import { client } from '../api/client';
 import { queryClient } from '../api/queryClient';
 import { refreshRooms } from '../rooms/rooms.api';
 import type { DetectionSummaryInput } from '@keyif/scene-schema';
-import { forServerCaptureQuality } from './captureQuality';
+import { postWithCaptureQuality } from './captureQuality';
 import type { CaptureRoomInput } from './types';
 
 export async function createCaptureRoom(
@@ -11,7 +11,7 @@ export async function createCaptureRoom(
 ) {
   // M9-1f B1: `detectionSummary` is added by the API's DTO; until the generated client type has it, the body variable is passed as is.
   // M9-7b S2: `captureQuality` only goes to an API that lists `capture-quality@1`.
-  const room = await unwrap<Room>(client.POST('/api/v1/rooms/capture', { body: await forServerCaptureQuality(body) }));
+  const room = await postWithCaptureQuality(body, (shaped) => unwrap<Room>(client.POST('/api/v1/rooms/capture', { body: shaped })));
   // Cache failures must never conceal a successful POST and cause a duplicate save.
   void refreshRooms().catch(() => {});
   return room;
