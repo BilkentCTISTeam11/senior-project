@@ -132,6 +132,11 @@ struct CaptureUtilitiesTests {
     assert(shouldDiscardObjectCapture(outcome: "INTERRUPTED", imageCount: 0))
     assert(!shouldDiscardObjectCapture(outcome: "INTERRUPTED", imageCount: 1))
     assert(shouldDiscardObjectCapture(outcome: "CANCELLED", imageCount: 20))
+    // Cancelling deletes, so it asks from the first image on, below the Finish threshold too.
+    assert(!objectCaptureCancelAsks(shots: 0))
+    assert(objectCaptureCancelAsks(shots: 1))
+    assert(objectCaptureCancelAsks(shots: 19))
+    assert(objectCaptureCancelAsks(shots: 20))
     assert(shouldDiscardObjectCapture(outcome: "CAPTURE_FAILED", imageCount: 20))
     assert(!shouldDiscardObjectCapture(outcome: nil, imageCount: 20))
     // A requested finish that fails keeps the images, even with zero counted files.

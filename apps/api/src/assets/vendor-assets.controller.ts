@@ -76,6 +76,24 @@ export async function assetReviewResponse<T extends { id: string; repairMetadata
   return { ...row, ...(review ? { repairReview: review } : {}) };
 }
 
+/**
+ * Whether a repair child follows a root, from what the worker stored (OC-06 06d-4, fixed after the owner's test of
+ * 2026-11-15): `CHILD` once a repair child exists (`repairedAssetId`); for a root the worker rejected without one,
+ * `CHECKING` while its size check for partial scans runs (the check's own mark, stored before the rejection) and `NONE`
+ * otherwise; null for anything else (a repair child, or a root in another state, which the phone does not wait on).
+ */
+export type RepairFollowState = 'CHILD' | 'CHECKING' | 'NONE';
+export function repairFollowState(
+  asset: { status: string; repairSourceAssetId?: string | null; repairMetadata?: unknown; reviewedAt?: Date | null },
+  hasChild: boolean,
+): RepairFollowState | null {
+  if (asset.repairSourceAssetId) return null;
+  if (hasChild) return 'CHILD';
+  if (asset.status !== AssetStatus.REJECTED) return null;
+  // An admin's rejection is final, whatever a check was doing.
+  return !asset.reviewedAt && jsonObject(asset.repairMetadata)?.sizeCheck === 'RUNNING' ? 'CHECKING' : 'NONE';
+}
+
 class ParametricDto {
   @ApiProperty({ required: false, default: true, description: 'Texture the front face with the first product photo' })
   @IsOptional()
@@ -114,12 +132,16 @@ export class VendorAssetsController {
     const assets = await this.prisma.asset3D.findMany({ where: { productId: product.id }, orderBy: { createdAt: 'desc' } });
     // OC-08: one query for every version's judgement.
     const reviews = await this.judgements?.vendorReviews(assets);
-    return { budget: this.config.assetBudget, assets: await Promise.all(assets.map(async asset => ({
-      ...await assetReviewResponse(asset, this.storage),
-      repairedAssetId: assets.find(child => child.repairSourceAssetId === asset.id)?.id ?? null,
-      repairedAssetStatus: assets.find(child => child.repairSourceAssetId === asset.id)?.status ?? null,
-      ...(reviews ? { aiReview: reviews.get(asset.id) ?? null } : {}),
-    }))) };
+    return { budget: this.config.assetBudget, assets: await Promise.all(assets.map(async asset => {
+      const child = assets.find(candidate => candidate.repairSourceAssetId === asset.id);
+      return {
+        ...await assetReviewResponse(asset, this.storage),
+        repairedAssetId: child?.id ?? null,
+        repairedAssetStatus: child?.status ?? null,
+        repair: repairFollowState(asset, !!child),
+        ...(reviews ? { aiReview: reviews.get(asset.id) ?? null } : {}),
+      };
+    })) };
   }
 
   @Post('upload')
@@ -214,6 +236,7 @@ export class VendorAssetsController {
     const reviews = await this.judgements?.vendorReviews([asset]);
     return {
       ...await assetReviewResponse(asset, this.storage), repairedAssetId: child?.id ?? null, repairedAssetStatus: child?.status ?? null,
+      repair: repairFollowState(asset, !!child),
       ...(reviews ? { aiReview: reviews.get(asset.id) ?? null } : {}),
     };
   }

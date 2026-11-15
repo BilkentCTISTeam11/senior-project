@@ -2766,6 +2766,7 @@
       "cleanupFailed": "Uploaded successfully. The saved scan could not be removed; discard it later from Saved scans.",
       "evidenceNotSent": "The reference photos could not be sent. Your model is not affected.",
       "pollTimeout": "We stopped checking after 10 minutes. Follow the model in the web panel.",
+      "noNeedToWait": "You don't have to wait; you can see the result later in the web panel.",
       "statusError": "The model status could not be loaded. Try again or open the web panel.",
       "openPanel": "Open in web panel",
       "done": "Done",

@@ -136,6 +136,10 @@ async function processAsset(job: ProcessAssetJob, log: pino.Logger): Promise<Ass
 
     if (issues.length > 0) {
       const reason = issueReason(issues);
+      const sizeCheck = sizeCheckPlan(sourceTarget, issues, report.size);
+      // The size check's mark is stored before the rejection, so that no reader sees this rejection without knowing that
+      // a check whose answer may be a repair child still follows (the phone waits only while it says RUNNING).
+      if (sizeCheck === 'analyse') await saveRepairMetadata(job.assetId, { sizeCheck: 'RUNNING' });
       await updateAsset(job.assetId, {
         status: 'REJECTED',
         rejectionReason: reason,
@@ -146,7 +150,10 @@ async function processAsset(job: ProcessAssetJob, log: pino.Logger): Promise<Ass
       });
       log.info({ assetId: job.assetId, issues: issues.map((i) => i.code) }, 'asset rejected');
       // OC-07 D1: after today's rejection is stored, a too-shallow partial scan may still get a v2 child.
-      const repairedAssetId = await partialScanChild(job, sourceTarget, issues, report.size, out, log);
+      if (sizeCheck === 'unitError') log.info({ assetId: job.assetId }, 'size check: unit error, not analysed as a partial scan');
+      const repairedAssetId = sizeCheck === 'analyse' ? await partialScanChild(job, sourceTarget, out, log) : undefined;
+      // Every way out of the check without a child: the rejection stands and no child will come.
+      if (sizeCheck === 'analyse' && !repairedAssetId) await endSizeCheck(job.assetId, log);
       return done({ status: 'REJECTED', reason, triangleCount: report.triangleCount, fileSize: out.length, bounds: report.size,
         ...(repairedAssetId ? { repairedAssetId } : {}) });
     }
@@ -327,26 +334,41 @@ const SIZE_TOLERANCE = 1.35;
 const sizeRatio = (a: number, b: number) => Math.max(a, b) / Math.max(1e-6, Math.min(a, b));
 
 /**
- * OC-07 "The size check for partial scans, and D1". Runs after today's SCALE_MISMATCH rejection is stored and never
- * throws: every outcome other than a partial scan with a committed child leaves exactly that rejection. A partial scan
- * keeps its normalised model (key only, no public URL) and partial-scan metadata, and gets a v2 child, all in one
- * transaction; the enqueue that follows is reconciled by the sweeper if it fails.
+ * What the size check for partial scans does with a rejection, decided before the rejection is stored and without
+ * Blender: `skip` (not a v2 single-SCALE_MISMATCH root vendor scan with Blender on), `unitError` (centimetres,
+ * millimetres: refused without spending Blender time) or `analyse`.
  */
-async function partialScanChild(job: ProcessAssetJob, target: Awaited<ReturnType<typeof getScanTarget>>,
-  issues: ValidationIssue[], size: { width: number; depth: number; height: number }, bytes: Buffer,
-  log: pino.Logger): Promise<string | undefined> {
+function sizeCheckPlan(target: Awaited<ReturnType<typeof getScanTarget>>, issues: ValidationIssue[],
+  size: { width: number; depth: number; height: number }): 'skip' | 'unitError' | 'analyse' {
   if (configuredVersion() !== 'heuristic-v2' || config.BLENDER_MODE === 'off' || target.tier !== 'TIER3_VENDOR_SCAN' ||
-      target.repairSourceAssetId || issues.length !== 1 || issues[0]!.code !== 'SCALE_MISMATCH') return undefined;
+      target.repairSourceAssetId || issues.length !== 1 || issues[0]!.code !== 'SCALE_MISMATCH') return 'skip';
+  const declared = target.declared;
+  // The declared diagonal bounds the footprint of a scan that arrived turned; the height has its own bound (a wardrobe
+  // is taller than its footprint's diagonal).
+  const reach = SIZE_TOLERANCE * Math.hypot(declared.width, declared.depth);
+  if (Math.max(size.width, size.depth) > reach || size.height > SIZE_TOLERANCE * declared.height) return 'unitError';
+  return 'analyse';
+}
+
+/**
+ * The size check ended without a child: the root's mark says so, and the phone shows the rejection. Never throws; if
+ * this write fails the mark stays RUNNING and the phone stops at its own poll limit.
+ */
+async function endSizeCheck(assetId: string, log: pino.Logger): Promise<void> {
+  try { await saveRepairMetadata(assetId, { sizeCheck: 'NO_REPAIR' }); }
+  catch (err) { log.warn({ assetId, err }, 'size check end not stored; the phone waits until its poll limit'); }
+}
+
+/**
+ * OC-07 "The size check for partial scans, and D1". Runs after today's SCALE_MISMATCH rejection is stored, only for a
+ * `sizeCheckPlan` of `analyse`, and never throws: every outcome other than a partial scan with a committed child leaves
+ * exactly that rejection. A partial scan keeps its normalised model (key only, no public URL) and partial-scan metadata,
+ * and gets a v2 child, all in one transaction; the enqueue that follows is reconciled by the sweeper if it fails.
+ */
+async function partialScanChild(job: ProcessAssetJob, target: Awaited<ReturnType<typeof getScanTarget>>, bytes: Buffer,
+  log: pino.Logger): Promise<string | undefined> {
   const declared = target.declared;
   try {
-    // A unit error (centimetres, millimetres) is refused without spending Blender time. The declared diagonal bounds
-    // the footprint of a scan that arrived turned; the height has its own bound (a wardrobe is taller than its
-    // footprint's diagonal).
-    const reach = SIZE_TOLERANCE * Math.hypot(declared.width, declared.depth);
-    if (Math.max(size.width, size.depth) > reach || size.height > SIZE_TOLERANCE * declared.height) {
-      log.info({ assetId: job.assetId }, 'size check: unit error, not analysed as a partial scan');
-      return undefined;
-    }
     await blenderLineIdle(); // as in scanCheckpoint: the clock starts after the wait in the Blender line
     const analysis = await analyseScanV2(bytes, declared, AbortSignal.timeout(config.SCAN_CHECKPOINT_TIMEOUT_MS));
     if (analysis.inputHash !== sha256(bytes)) return undefined;
@@ -367,7 +389,8 @@ async function partialScanChild(job: ProcessAssetJob, target: Awaited<ReturnType
     const child = await createPartialScanChild(
       { sourceAssetId: job.assetId, productId: job.productId, inputHash, normalizedInputKey: key, analysis,
         declared, algorithmVersion: 'heuristic-v2' },
-      { normalizedInputKey: key, metadata: { schemaVersion: 1, state: 'ANALYSED', analysis, before: null, partialScan: { faces: ['back'] } } },
+      { normalizedInputKey: key, metadata: { schemaVersion: 1, state: 'ANALYSED', analysis, before: null, partialScan: { faces: ['back'] },
+        sizeCheck: 'REPAIR_CHILD' } },
     );
     log.info({ assetId: job.assetId, repairedAssetId: child.id }, 'partial scan: source stays rejected, v2 repair child created');
     if (['ADMIN_REVIEW', 'VALIDATED', 'REJECTED'].includes(child.status)) return child.id;

@@ -667,7 +667,8 @@ describe('OC-06 06d-4: the status screen follows a rejected root to its repair c
   const rootId = mockParams.assetId;
   const childId = '00000000-0000-4000-8000-000000000009';
   const sizeOnly = JSON.stringify({ issues: [{ code: 'SCALE_MISMATCH', params: { ratio: 1.6 } }], text: 'size' });
-  const root = (overrides: Partial<ScanAsset> = {}): ScanAsset => ({ id: rootId, status: 'REJECTED', rejectionReason: sizeOnly, repairedAssetId: null, aiReview: null, ...overrides });
+  // The worker's size check still runs (`repair: 'CHECKING'`) unless a case says otherwise.
+  const root = (overrides: Partial<ScanAsset> = {}): ScanAsset => ({ id: rootId, status: 'REJECTED', rejectionReason: sizeOnly, repairedAssetId: null, repair: 'CHECKING', aiReview: null, ...overrides });
   beforeEach(() => { mockRoute.params = mockParams; jest.useFakeTimers(); });
   afterEach(() => jest.useRealTimers());
   const tick = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
@@ -675,7 +676,7 @@ describe('OC-06 06d-4: the status screen follows a rejected root to its repair c
   it('reads "checking your model" while the child is made, then polls and shows the child and its tips', async () => {
     jest.mocked(loadScanAsset).mockImplementation(async (_product, id) => id === childId
       ? { id: childId, status: 'ADMIN_REVIEW', rejectionReason: null, aiReview: { status: 'DONE', advice: [{ code: 'RESHOOT_SIDE_PASS', params: {} }] } }
-      : jest.mocked(loadScanAsset).mock.calls.length < 3 ? root() : root({ repairedAssetId: childId }));
+      : jest.mocked(loadScanAsset).mock.calls.length < 3 ? root() : root({ repairedAssetId: childId, repair: 'CHILD' }));
     const screen = await render(wrap(<ObjectCaptureStatusScreen />));
     await tick(0);
     expect(screen.getByText(i18n.t('objectCapture.flow.status.VALIDATING'))).toBeTruthy();
@@ -702,6 +703,38 @@ describe('OC-06 06d-4: the status screen follows a rejected root to its repair c
     expect(screen.getByText(i18n.t('objectCapture.flow.status.REJECTED'))).toBeTruthy();
     expect(screen.getByTestId('object-capture-reason').props.children).not.toBe('');
     expect(screen.getByTestId('object-capture-timeout').props.children).toBe('');
+  });
+
+  it.each([
+    ['says no child follows', { repair: 'NONE' }],
+    ['says nothing about a child (an older server)', { repair: undefined }],
+  ] as [string, Partial<ScanAsset>][])('a size-only rejection whose server %s shows the rejection and its reason at once', async (_case, overrides) => {
+    jest.mocked(loadScanAsset).mockResolvedValue(root(overrides));
+    const screen = await render(wrap(<ObjectCaptureStatusScreen />));
+    await tick(0);
+    expect(screen.getByText(i18n.t('objectCapture.flow.status.REJECTED'))).toBeTruthy();
+    expect(screen.queryByText(i18n.t('objectCapture.flow.status.VALIDATING'))).toBeNull();
+    expect(screen.getByTestId('object-capture-reason').props.children).not.toBe('');
+    await tick(30_000);
+    expect(loadScanAsset).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops waiting as soon as the worker\'s check ends without a child', async () => {
+    jest.mocked(loadScanAsset).mockImplementation(async () => (jest.mocked(loadScanAsset).mock.calls.length < 3 ? root() : root({ repair: 'NONE' })));
+    const screen = await render(wrap(<ObjectCaptureStatusScreen />));
+    await tick(0);
+    expect(screen.getByText(i18n.t('objectCapture.flow.status.VALIDATING'))).toBeTruthy();
+    // While it waits, the vendor is told they need not.
+    expect(screen.getByTestId('object-capture-no-need-to-wait')).toBeTruthy();
+    expect(screen.getByText(i18n.t('objectCapture.flow.noNeedToWait'))).toBeTruthy();
+    await tick(3000);
+    await tick(3000);
+    expect(screen.queryByTestId('object-capture-no-need-to-wait')).toBeNull();
+    expect(screen.getByText(i18n.t('objectCapture.flow.status.REJECTED'))).toBeTruthy();
+    expect(screen.getByTestId('object-capture-reason').props.children).not.toBe('');
+    expect(screen.getByTestId('object-capture-timeout').props.children).toBe('');
+    await tick(30_000);
+    expect(loadScanAsset).toHaveBeenCalledTimes(3);
   });
 
   it.each([

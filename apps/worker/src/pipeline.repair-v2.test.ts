@@ -183,8 +183,11 @@ describe('size check for partial scans (D1)', () => {
     mocks.inspectGlb.mockResolvedValue({ size: shallow, triangleCount: 10, hasDefaultScene: true, primitivesWithoutNormals: 0 });
     mocks.validateGlb.mockReturnValue([scaleIssue]);
   });
-  /** The row ends as today's rejection and nothing of D1 is written. */
-  function expectTodaysRejectionOnly(result: Awaited<ReturnType<typeof handleJob>>) {
+  /** The size check's marks on the root: before the rejection, and its end without a child. */
+  const running = ['source', { sizeCheck: 'RUNNING' }];
+  const noRepair = ['source', { sizeCheck: 'NO_REPAIR' }];
+  /** The row ends as today's rejection and nothing of D1 is written; `marks`: the size check's marks, none if not analysed. */
+  function expectTodaysRejectionOnly(result: Awaited<ReturnType<typeof handleJob>>, marks: unknown[][] = []) {
     // Today's reason is whatever validateGlb reported, encoded as today.
     const reason = issueReason(mocks.validateGlb.mock.results[0]!.value);
     expect(result).toEqual({ assetId: 'source', status: 'REJECTED', reason,
@@ -192,7 +195,7 @@ describe('size check for partial scans (D1)', () => {
     expect(mocks.updateAsset.mock.calls.filter(([, u]) => !['CONVERTING', 'VALIDATING'].includes(u.status)))
       .toEqual([['source', { ...todaysRejection, rejectionReason: reason }]]);
     expect(mocks.putObject).not.toHaveBeenCalled();
-    expect(mocks.saveRepairMetadata).not.toHaveBeenCalled();
+    expect(mocks.saveRepairMetadata.mock.calls).toEqual(marks);
     expect(mocks.createRepairChild).not.toHaveBeenCalled();
     expect(enqueue).not.toHaveBeenCalled();
     expect(mocks.query).not.toHaveBeenCalled();
@@ -205,20 +208,24 @@ describe('size check for partial scans (D1)', () => {
     // 1. Today's rejection, exactly, before any Blender time is spent.
     expect(mocks.updateAsset.mock.calls.slice(2)).toEqual([['source', todaysRejection]]);
     expect(mocks.updateAsset.mock.invocationCallOrder[2]).toBeLessThan(mocks.analyseScanV2.mock.invocationCallOrder[0]!);
+    // 0. The size check's mark, before the rejection: no reader sees the rejection without it.
+    expect(mocks.saveRepairMetadata.mock.calls).toEqual([running]);
+    expect(mocks.saveRepairMetadata.mock.invocationCallOrder[0]).toBeLessThan(mocks.updateAsset.mock.invocationCallOrder[2]!);
     expect(mocks.analyseScanV2).toHaveBeenCalledWith(input, declared, expect.any(AbortSignal));
     // 2. The normalised model in storage, then 3. the key, metadata and child in one transaction, then 4. the job.
     expect(mocks.putObject).toHaveBeenCalledExactlyOnceWith('full/source', input, 'model/gltf-binary');
     expect(mocks.createPartialScanChild).toHaveBeenCalledExactlyOnceWith(
       { sourceAssetId: 'source', productId: 'product', inputHash: sha256(input), normalizedInputKey: 'full/source',
         analysis: v2Analysis(), declared, algorithmVersion: 'heuristic-v2' },
-      { normalizedInputKey: 'full/source', metadata: { schemaVersion: 1, state: 'ANALYSED', analysis: v2Analysis(), before: null, partialScan: { faces: ['back'] } } },
+      { normalizedInputKey: 'full/source', metadata: { schemaVersion: 1, state: 'ANALYSED', analysis: v2Analysis(), before: null, partialScan: { faces: ['back'] },
+        sizeCheck: 'REPAIR_CHILD' } },
     );
     expect(mocks.putObject.mock.invocationCallOrder[0]).toBeLessThan(mocks.createPartialScanChild.mock.invocationCallOrder[0]!);
     expect(enqueue).toHaveBeenCalledExactlyOnceWith(v2Job);
     expect(mocks.markRepairEnqueued).toHaveBeenCalledWith('child');
-    // No public URL, no derivatives, no other root metadata, no ordinary child.
+    // No public URL, no derivatives, no other root metadata (the child's mark is in the transaction), no ordinary child.
     expect(mocks.query).not.toHaveBeenCalled();
-    expect(mocks.saveRepairMetadata).not.toHaveBeenCalled();
+    expect(mocks.saveRepairMetadata.mock.calls).toEqual([running]);
     expect(mocks.createRepairChild).not.toHaveBeenCalled();
     expect(mocks.updateAsset.mock.calls.some(([, u]) => u.status === 'FAILED' || 'glbUrl' in u || 'glbObjectKey' in u)).toBe(false);
   });
@@ -275,6 +282,8 @@ describe('size check for partial scans (D1)', () => {
     expect(result).not.toHaveProperty('repairedAssetId');
     expect(mocks.analyseScanV2).not.toHaveBeenCalled();
     expect(mocks.putObject).not.toHaveBeenCalled(); expect(mocks.createPartialScanChild).not.toHaveBeenCalled();
+    // Nothing is checked, so nothing is marked: the phone shows the rejection at once.
+    expect(mocks.saveRepairMetadata).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -291,11 +300,23 @@ describe('size check for partial scans (D1)', () => {
     ['aligned depth above 1.35×', () => { mocks.analyseScanV2.mockResolvedValue(v2Analysis(input, {}, { depth: 1.4 })); }],
     ['aligned depth unknown', () => { mocks.analyseScanV2.mockResolvedValue(v2Analysis(input, {}, { depth: null })); }],
     ['an analysis of other bytes', () => { mocks.analyseScanV2.mockResolvedValue(v2Analysis(Buffer.from('other'))); }],
-  ])('%s: today\'s rejection, no D1 write', async (_name, arrange) => {
+  ])('%s: today\'s rejection, no D1 write, the check marked ended', async (_name, arrange) => {
     arrange();
-    expectTodaysRejectionOnly(await handleJob(sourceJob, log as never));
+    expectTodaysRejectionOnly(await handleJob(sourceJob, log as never), [running, noRepair]);
     expect(mocks.analyseScanV2).toHaveBeenCalledOnce();
     expect(mocks.createPartialScanChild).not.toHaveBeenCalled();
+    // RUNNING before the rejection; NO_REPAIR after the analysis.
+    expect(mocks.saveRepairMetadata.mock.invocationCallOrder[0]).toBeLessThan(mocks.updateAsset.mock.invocationCallOrder[2]!);
+    expect(mocks.saveRepairMetadata.mock.invocationCallOrder[1]).toBeGreaterThan(mocks.analyseScanV2.mock.invocationCallOrder[0]!);
+  });
+
+  it('the end mark failing to store never fails the job: the rejection stands', async () => {
+    mocks.analyseScanV2.mockResolvedValue(v2Analysis(input, { operations: [], strategy: { strategy: 'none' } }, { uncertain: true }));
+    mocks.saveRepairMetadata.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('connection reset'));
+    const result = await handleJob(sourceJob, log as never);
+    expect(result).toMatchObject({ status: 'REJECTED' });
+    expect(result).not.toHaveProperty('repairedAssetId');
+    expect(mocks.updateAsset.mock.calls.some(([, u]) => u.status === 'FAILED')).toBe(false);
   });
 
   it.each([
@@ -314,7 +335,7 @@ describe('size check for partial scans (D1)', () => {
       triangleCount: 10, fileSize: input.length, bounds: shallow, processingMs: expect.any(Number) });
     expect(mocks.updateAsset.mock.calls.filter(([, u]) => !['CONVERTING', 'VALIDATING'].includes(u.status))).toEqual([['source', todaysRejection]]);
     expect(enqueue).not.toHaveBeenCalled();
-    expect(mocks.saveRepairMetadata).not.toHaveBeenCalled();
+    expect(mocks.saveRepairMetadata.mock.calls).toEqual([running, noRepair]);
   });
 
   it('storage failing before the transaction: today\'s rejection stands', async () => {
@@ -324,5 +345,6 @@ describe('size check for partial scans (D1)', () => {
     expect(result.status).toBe('REJECTED');
     expect(mocks.createPartialScanChild).not.toHaveBeenCalled();
     expect(mocks.updateAsset.mock.calls.some(([, u]) => u.status === 'FAILED')).toBe(false);
+    expect(mocks.saveRepairMetadata.mock.calls).toEqual([running, noRepair]);
   });
 });

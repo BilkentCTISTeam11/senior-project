@@ -117,6 +117,9 @@ func objectCaptureMinShots(_ value: String?) -> Int {
   guard let value, let parsed = Int(value), parsed >= 1, parsed <= 1000 else { return objectCaptureDefaultMinShots }
   return parsed
 }
+// "Vazgeç" deletes the capture (CANCELLED is always discarded above), so it asks first as soon as one image exists,
+// not only once Finish is unlocked (owner's test, 2026-11-15). With no image there is nothing to lose: it leaves at once.
+func objectCaptureCancelAsks(shots: Int) -> Bool { shots > 0 }
 func canFinishObjectCapture(capturing: Bool, paused: Bool, passComplete: Bool, shots: Int, minShots: Int) -> Bool {
   capturing && !paused && (passComplete || shots >= max(1, minShots))
 }

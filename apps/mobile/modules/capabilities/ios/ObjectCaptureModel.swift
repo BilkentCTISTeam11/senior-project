@@ -252,7 +252,7 @@ struct ObjectCaptureScreen: View {
             Spacer()
             if model.phase != "finishing" {
               control("cancel", action: {
-                if model.shots >= model.minShots { confirmingCancel = true } else { model.cancel() }
+                if objectCaptureCancelAsks(shots: model.shots) { confirmingCancel = true } else { model.cancel() }
               })
             }
           }

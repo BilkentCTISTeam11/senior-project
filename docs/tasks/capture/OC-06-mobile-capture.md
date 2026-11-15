@@ -716,6 +716,37 @@ Only `apps/mobile` changed. No API, worker or package change was needed or made.
   would be new wording. It is proposed to the owner and not built.
 - Polling already dropped an answer with a wrong id without counting a failure (the failure count is reset before
   `onAsset`). That is unchanged: such an answer is never shown and the screen keeps asking.
+- **Fixed after the owner's test (2026-11-15).** A real size mismatch (a chair whose listing was not its size) read
+  "Modelin kontrol ediliyor" for 6 to 7 minutes, because `completing` held for every size-only rejection without a
+  child, although the worker had decided in 7 seconds that none would come. Now:
+  - the worker marks its size check on the root (`sizeCheck`, OC-07 "the check's mark");
+  - both vendor asset routes (`one()` and the list) answer `repair`: `CHILD` once a repair child exists, and for a
+    root the worker rejected without one, `CHECKING` while the check runs, `NONE` otherwise (also for rows from
+    before the mark and for an admin's rejection); null for a repair child and for a root in any other state. No
+    internals leave the API; the routes declare no response schema in `openapi.json`, so the client is unchanged;
+  - `repairFollowOf` gives `completing` only for `repair: 'CHECKING'`; with `NONE`, or no `repair` at all (an older
+    server), the rejection and its reason show at once. The 10-minute limit stays as the bound of a mark left
+    `RUNNING`.
+- **While the screen waits** (the model processing, a repair check running, or tips still pending), one line under
+  the status says that the vendor need not wait (`objectCapture.flow.noNeedToWait`, below). The result reaches the
+  web panel's model page whether or not the screen stays open (status, reason, every version including a repair
+  child, tips); "Web panelinde aç" on this screen opens that page. The leave check is asked only while this screen
+  is open, as before.
+
+**New sentence for the owner** (phone copy, "sen"):
+
+| Key | tr | en | Where |
+| --- | --- | --- | --- |
+| `objectCapture.flow.noNeedToWait` | Beklemen gerekmiyor; sonucu daha sonra web panelinde görebilirsin. | You don't have to wait; you can see the result later in the web panel. | Status screen, while it waits |
+
+**Cancel during the scan, fixed after the owner's test (2026-11-15).** The native "Vazgeç" asked "Taramayı silmek
+istediğine emin misin?" only from 20 images on (the Finish threshold, `minShots`); below that it cancelled at once,
+and a cancelled capture is always deleted (`shouldDiscardObjectCapture`). It now asks as soon as one image exists
+(`objectCaptureCancelAsks`, `CaptureUtilities.swift`); with no image it leaves at once. Debug and Release behave the
+same (no `#if DEBUG` on this path). Needs a new native build. The other cancel paths are unchanged: the app bar is
+hidden while the native screen is up; "Vazgeç" while the model is built on the phone stops the build without asking
+and keeps the photos (the scan is offered again under "Taramaya devam et"); "Vazgeç" during the upload stops the
+upload and keeps the model; "Sil" on the review and resume steps deletes at once, as a deliberate delete.
 
 **C. 06f, the pre-check screen, and the close-up re-send of 06c-3.**
 

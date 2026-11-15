@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { assetReviewResponse, detectFormat, repairReviewMetadata, VendorAssetsController } from './vendor-assets.controller';
+import { assetReviewResponse, detectFormat, repairFollowState, repairReviewMetadata, VendorAssetsController } from './vendor-assets.controller';
 
 const firstEntry = (name: string, content = 'USD', compression = 0): Buffer => {
   const filename = Buffer.from(name);
@@ -104,6 +104,43 @@ describe('OC-07 v2 repair metadata', () => {
       afterAnalysis: v2Analysis, metrics: { schemaVersion: 2, operations: ['cap_back'], newFaceCount: 4, yaw: 0.3, warnings: [] }, before: null } }, storage);
     expect(child).toMatchObject({ sourceAssetId: 'source', state: 'COMPLETED', analysis: { strategy: { strategy: 'cap_back' } }, previews: {} });
     expect(JSON.stringify(child)).not.toContain('yaw');
+  });
+});
+
+describe('OC-06 06d-4: whether a repair child follows a root (`repair`)', () => {
+  const sizeOnly = JSON.stringify({ issues: [{ code: 'SCALE_MISMATCH' }] });
+  const root = (over: Record<string, unknown> = {}) => ({ id: 'root', status: 'REJECTED', rejectionReason: sizeOnly, repairSourceAssetId: null,
+    repairMetadata: null as unknown, reviewedAt: null as Date | null, ...over });
+  it('CHECKING only while the worker\'s size check is marked running and no child exists', () => {
+    expect(repairFollowState(root({ repairMetadata: { sizeCheck: 'RUNNING' } }), false)).toBe('CHECKING');
+    expect(repairFollowState(root({ repairMetadata: { sizeCheck: 'RUNNING' } }), true)).toBe('CHILD');
+  });
+  it('NONE for a rejection whose check ended, never ran (old rows), or that an admin made', () => {
+    expect(repairFollowState(root({ repairMetadata: { sizeCheck: 'NO_REPAIR' } }), false)).toBe('NONE');
+    expect(repairFollowState(root(), false)).toBe('NONE');
+    expect(repairFollowState(root({ repairMetadata: { schemaVersion: 1, state: 'ANALYSED' } }), false)).toBe('NONE');
+    expect(repairFollowState(root({ repairMetadata: { sizeCheck: 'RUNNING' }, reviewedAt: new Date() }), false)).toBe('NONE');
+  });
+  it('null for a repair child and for a root in another state; CHILD for any root with a child', () => {
+    expect(repairFollowState(root({ repairSourceAssetId: 'parent', repairMetadata: { sizeCheck: 'RUNNING' } }), false)).toBeNull();
+    expect(repairFollowState(root({ status: 'VALIDATING', repairMetadata: { sizeCheck: 'RUNNING' } }), false)).toBeNull();
+    expect(repairFollowState(root({ status: 'ADMIN_REVIEW' }), false)).toBeNull();
+    expect(repairFollowState(root({ status: 'ADMIN_REVIEW' }), true)).toBe('CHILD');
+  });
+  it.each([
+    [{ sizeCheck: 'RUNNING' }, 'CHECKING'],
+    [{ sizeCheck: 'NO_REPAIR' }, 'NONE'],
+  ])('GET one answers %j as %s, without the metadata itself', async (repairMetadata, repair) => {
+    const product = { id: 'p', kind: 'OBJECT', vendorId: 'v' };
+    const prisma = {
+      product: { findFirst: vi.fn(async () => product) },
+      asset3D: { findFirst: vi.fn(async ({ where }: { where: { id?: string } }) => (where.id ? root({ repairMetadata }) : null)) },
+    };
+    const controller = new VendorAssetsController(prisma as unknown as PrismaService, { assertOwned: vi.fn(async () => product) } as unknown as TenantService,
+      { presignReviewGet: vi.fn() } as unknown as StorageService, {} as AppConfigService, { add: vi.fn() } as unknown as Queue<AssetJob>, {} as AuditService);
+    const result = await controller.one('v', 'p', 'root', { id: 'u' } as AuthUser, { method: 'GET', originalUrl: '/' } as Request);
+    expect(result).toMatchObject({ id: 'root', status: 'REJECTED', repairedAssetId: null, repair });
+    expect(result).not.toHaveProperty('repairMetadata');
   });
 });
 

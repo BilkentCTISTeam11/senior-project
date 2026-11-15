@@ -20,16 +20,19 @@ export function onlyScaleMismatch(reason: string | null | undefined): boolean {
  * OC-06 06d-4: what the status screen does with the root it polls.
  * - `follow`: the root was rejected for a partial scan's size alone and the worker made its repair child; the screen polls
  *   and shows the child from now on.
- * - `completing`: the same rejection without a child yet; shown as still being worked on, and the root is polled further
- *   within the screen's poll limit. When the limit passes first, the root's rejection is shown as today.
- * - `show`: any other state, an admin's free-text rejection, or a rejection with another or a further issue: as today.
+ * - `completing`: the same rejection without a child yet, while the server says the worker is still checking whether one
+ *   follows (`repair: 'CHECKING'`); shown as still being worked on, and the root is polled further within the screen's
+ *   poll limit. When the limit passes first, the root's rejection is shown as today.
+ * - `show`: any other state, an admin's free-text rejection, a rejection with another or a further issue, or the same
+ *   rejection once the server says no child follows (`repair: 'NONE'`, or no `repair` at all from an older server):
+ *   the rejection and its reason at once, as today.
  */
 export type RepairFollow = { kind: 'show' } | { kind: 'completing' } | { kind: 'follow'; childId: string };
 export function repairFollowOf(root: ScanAsset): RepairFollow {
   if (root.status !== 'REJECTED' || !onlyScaleMismatch(root.rejectionReason)) return { kind: 'show' };
   const child = root.repairedAssetId;
-  return typeof child === 'string' && isScanId(child) && child.toLowerCase() !== root.id.toLowerCase()
-    ? { kind: 'follow', childId: child } : { kind: 'completing' };
+  if (typeof child === 'string' && isScanId(child) && child.toLowerCase() !== root.id.toLowerCase()) return { kind: 'follow', childId: child };
+  return root.repair === 'CHECKING' ? { kind: 'completing' } : { kind: 'show' };
 }
 
 /** One request at a time. Blur/unmount cancels requests/timers; deadline survives refocus in the screen. */

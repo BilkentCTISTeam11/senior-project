@@ -283,6 +283,25 @@ issue of `validateGlb`:
 A scan that passes the size check as it is (its sides were seen to the wall) goes to `ADMIN_REVIEW` as today and
 gets its v2 child through the ordinary checkpoint.
 
+**As built, the check's mark (2026-11-15, after the owner's test).** The phone could not tell "the check is still
+running" from "the check ended without a child", so a real size mismatch (a chair at 0.47 × 0.54 × 0.99 m listed as
+0.70 × 0.80 × 0.85 m, alignment uncertain) read "checking your model" for the phone's whole 10-minute limit although
+the worker had decided within 7 seconds. The worker now marks the root's repair metadata with `sizeCheck` (a new key;
+nothing parses root metadata strictly, checked):
+
+- the gates of rule 1 and its unit-error bounds are decided before the rejection is stored (`sizeCheckPlan`:
+  `skip`, `unitError` or `analyse`); only `analyse` writes anything;
+- `analyse`: `sizeCheck: 'RUNNING'` is stored *before* the `REJECTED` row, so that no reader sees the rejection
+  without knowing that a check follows;
+- a partial scan: `sizeCheck: 'REPAIR_CHILD'` in D1's metadata, inside the same transaction as the child;
+- every other way out of the analysis (not partial, other bytes, analysis failure or timeout, storage or child
+  creation failing): `sizeCheck: 'NO_REPAIR'`, best effort. If that write fails, the mark stays `RUNNING` and the
+  phone stops at its own 10-minute limit (known gap, no staleness rule).
+
+This is the one change to rule 4's "exactly as today": an analysed rejection now also carries the two marks. Skipped
+and unit-error rejections are unchanged. No migration (`repair_metadata` is JSON). The API reads the mark into the
+vendor routes' `repair` field (OC-06 06d-4).
+
 ### Gate v2 (built)
 
 Measured by the analyses of the scan before and of the model after; nothing the repair reports about itself is used.

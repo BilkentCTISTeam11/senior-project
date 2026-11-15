@@ -171,6 +171,9 @@ function ScanStatus({ productId, assetId, productName, cleanupFailed }: {
   const modelTimedOut = timedOut && processing;
   const advice = useScanAdvice(asset?.aiReview);
   const adviceReady = advice !== null && advice !== 'PENDING';
+  // While this screen still waits for the model, its repair or its tips: the result reaches the web panel's model page
+  // (status, reason, versions with the repair child, tips) whether or not the screen stays open.
+  const waiting = !error && !timedOut && (processing || advice === 'PENDING');
   useAnnouncement([!processing ? statusText : '', reason, cleanupFailed ? t('objectCapture.flow.cleanupFailed') : '', modelTimedOut ? t('objectCapture.flow.pollTimeout') : '', error ? t('objectCapture.flow.statusError') : '', adviceReady || leaveEntries.length > 0 ? t('objectCapture.advice.title') : ''].filter(Boolean).join('. ') || null);
   return <Screen scroll padded={false}>
     <AppBar title={t('objectCapture.flow.statusTitle')} back safeArea={false} />
@@ -180,6 +183,7 @@ function ScanStatus({ productId, assetId, productName, cleanupFailed }: {
       <Text accessibilityRole={processing ? 'text' : 'alert'} accessibilityLiveRegion="polite" maxFontSizeMultiplier={MAX_FONT_SCALE}>
         {statusText}
       </Text>
+      {waiting && <Text testID="object-capture-no-need-to-wait" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t('objectCapture.flow.noNeedToWait')}</Text>}
       <Text testID="object-capture-reason" accessibilityRole={reason ? 'alert' : 'text'} accessibilityLiveRegion="assertive" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.danger }}>{reason}</Text>
       <Text accessibilityLiveRegion="assertive" maxFontSizeMultiplier={MAX_FONT_SCALE}>{cleanupFailed ? t('objectCapture.flow.cleanupFailed') : ''}</Text>
       <Text testID="object-capture-evidence" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{evidenceFailed ? t('objectCapture.flow.evidenceNotSent') : ''}</Text>

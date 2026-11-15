@@ -2758,6 +2758,7 @@
       "cleanupFailed": "Başarıyla yüklendi. Kayıtlı tarama silinemedi; Kayıtlı taramalar’dan daha sonra sil.",
       "evidenceNotSent": "Referans fotoğrafları gönderilemedi. Modelin bundan etkilenmez.",
       "pollTimeout": "10 dakika sonra kontrolü durdurduk. Modeli web panelinden takip et.",
+      "noNeedToWait": "Beklemen gerekmiyor; sonucu daha sonra web panelinde görebilirsin.",
       "statusError": "Model durumu yüklenemedi. Tekrar dene veya web panelini aç.",
       "openPanel": "Web panelinde aç",
       "done": "Tamam",
