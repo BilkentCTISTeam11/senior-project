@@ -1277,7 +1277,7 @@ def run(args):
         runs.append({"run": r, "simVertsSha256": sim_hash, "postVertsSha256": vert_hash(vn), "glbSha256": C.sha256_bytes(glb),
                      "glbJsonSha256": C.sha256_bytes(json.dumps(gdoc, sort_keys=True).encode()), "glbBinSha256": C.sha256_bytes(gbin), "seconds": round(time.time() - t0, 1), **stats})
         result = {"verts": vn, "info": info, "facts": facts, "tris": tris, "glbBytes": len(glb), "gstats": gstats, "mesh": mesh_n, "tex_dir": tex_dir, "look": look,
-                  "sheen": sheen, "mat": mat}
+                  "sheen": sheen, "mat": mat, "parts_sim": parts_sim}
     info, facts = result["info"], result["facts"]
     sheets = {}
     if tune["fittedSheet"]:
@@ -1304,6 +1304,8 @@ def run(args):
     with open(os.path.join(args.out, "report.json"), "w") as fh:
         json.dump(report, fh, indent=1, sort_keys=True)
     print("CLOTH_REPORT " + json.dumps({k: report[k] for k in ("runs", "identicalInProcess", "triangles", "glbBytes", "normalised", "facts", "seatMinusDown", "gates", "gatesOk")}, sort_keys=True))
+    if args.freeze_out:
+        freeze_out(args, tune, env, seed, version, report, result)
     if args.renders and args.renders != "none":
         samples = args.samples
         for spec in args.renders.split(","):
@@ -1326,6 +1328,42 @@ def run(args):
     return 0
 
 
+def freeze_out(args, tune, env, seed, version, report, result):
+    """Step 4g (spec CV2-24 rev 15 §4.2b.2): write the settled, post-processed mesh of the LAST run (SIM space, metric UVs) as a byte-canonical
+    `<leaf>-<member>.bin` plus `<leaf>-<member>.meta.json` (mesh sha256, collider-envelope / params / sim-source hashes, tune, seed, Blender version, the
+    run hashes). Refuses unless every gate passed and the in-process runs were identical. The default outputs (GLB, report) are not affected."""
+    import importlib.util  # noqa: PLC0415
+
+    if not (report["gatesOk"] and report["identicalInProcess"]):
+        raise SystemExit("cloth_drape: --freeze-out refused: gates failed or the in-process runs differ")
+    fz_spec = importlib.util.spec_from_file_location("cloth_freeze", os.path.join(HERE, "freeze.py"))
+    FZ = importlib.util.module_from_spec(fz_spec)
+    fz_spec.loader.exec_module(FZ)
+    src_spec = importlib.util.spec_from_file_location("gen_cloth_drape_src", os.path.abspath(__file__))
+    SRC = importlib.util.module_from_spec(src_spec)
+    src_spec.loader.exec_module(SRC)  # a plain import of this file, for inspect.getsource (the -P script runs as __main__)
+    tile = tune["tileM"]
+    verts, faces, uvs = [], [], []
+    for part in result["parts_sim"]:
+        base = len(verts)
+        verts += [tuple(v) for v in part["verts"]]
+        uvs += [(u[0] * tile, u[1] * tile) for u in part["uvs"]]
+        faces += [tuple(base + i for i in fc) for fc in part["faces"]]
+    data = FZ.encode_mesh(verts, faces, uvs)
+    os.makedirs(args.freeze_out, exist_ok=True)
+    stem = f"{args.leaf}-{args.member}"
+    with open(os.path.join(args.freeze_out, stem + ".bin"), "wb") as fh:
+        fh.write(data)
+    meta = {"leaf": args.leaf, "member": args.member, "colourwayForUv": args.colourway, "tileM": tile, "meshSha256": FZ.sha256(data),
+            "counts": FZ.decode_mesh(data)["counts"], "envelopeSha256": FZ.envelope_sha(SRC, env, tune), "paramsSha256": FZ.params_sha(PARENT),
+            "simSourceSha256": FZ.sim_source_hashes(SRC), "scriptSha256": FZ.file_sha(os.path.abspath(__file__)), "tune": tune, "seed": seed,
+            "blender": version, "threads": os.environ.get("CLOTH_THREADS", "?"),
+            "runs": [{k: r[k] for k in ("simVertsSha256", "postVertsSha256", "glbSha256")} for r in report["runs"]]}
+    with open(os.path.join(args.freeze_out, stem + ".meta.json"), "wb") as fh:
+        fh.write((json.dumps(meta, sort_keys=True, indent=1) + "\n").encode("utf-8"))
+    print("CLOTH_FREEZE " + json.dumps({"file": stem + ".bin", "sha256": meta["meshSha256"], "counts": meta["counts"], "envelopeSha256": meta["envelopeSha256"]}))
+
+
 def parse_args(argv):
     ap = argparse.ArgumentParser(prog="gen_cloth_drape.py")
     ap.add_argument("--leaf", required=True, choices=list(DEFAULTS))
@@ -1340,6 +1378,7 @@ def parse_args(argv):
     ap.add_argument("--render-tag", default="")
     ap.add_argument("--samples", type=int, default=32)
     ap.add_argument("--allow-other-blender", action="store_true")
+    ap.add_argument("--freeze-out", help="step 4g: also write the byte-canonical frozen mesh + meta of this (leaf, width) into this directory")
     a = ap.parse_args(argv)
     if a.colourway is None:
         a.colourway = "ranforce-beyaz" if a.leaf == "yorgan-nevresim" else "pike-beyaz"
