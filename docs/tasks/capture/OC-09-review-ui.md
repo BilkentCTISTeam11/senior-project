@@ -544,3 +544,31 @@ Every finding was checked against the cited code at `bc84cea6` before it was tak
    until the photo route opens beyond the owner's store.
 2. No automated accessibility dependency; keyboard tests, the 360 px Playwright spec and the manual pass (option a).
 3. A scan that needed no repair: the vendor sees no extra pane (option a).
+
+## As built (M1a-c, phone, 2026-11-15; not committed)
+
+- **M1a.** `apps/mobile/src/i18n/index.ts` merges `CAPTURE_ADVICE_TEXTS.tr` / `.en` under `captureAdvice` at init;
+  the locale files hold no `captureAdvice` key. `__tests__/captureAdviceTexts.test.ts`: `missingCaptureAdviceKeys` is
+  `[]` for `tr` and for `en`, read per language with `getResource` (a plain `i18n.exists` would pass a missing `en`
+  key through the `tr` fallback) and with `exists(key, { lng })`; the shared sentences come out unchanged; the locale
+  files have no `captureAdvice` entry.
+- **M1b.** `objectCapture/precheck.api.ts` `loadScanWarning(productId)`: `GET …/capture-precheck`, 2 s timeout with
+  abort, never throws. The route answers `{ precheck: … | null }`; a warning only for `precheck.scanWarning === true`,
+  blockers through `captureScanBlockersOf`. In `ScanFlow` both entries (the `productId` parameter and a pick from the
+  list) go through one `enterProduct`; while the read runs the step stays the picker and the pressed Select shows
+  busy (no extra step, so focus moves once). A new step `scanWarning` (AppBar title
+  `objectCapture.scanWarning.title`, the shared blocker sentences, "Yine de tara" and `common.cancel` "Vazgeç") comes
+  before the consent step and the tips. "Yine de tara" goes to the tips; "Vazgeç" and Back go to the picker, as Back
+  from the tips does. Back during the read leaves the screen and drops the late answer; a blur drops it too. The
+  warning stands with its title and buttons when no blocker is known to this build.
+- **M1c.** `ScanAsset.aiReview` is read only through `objectCapture/aiReview.ts` (`status`, known advice, known band).
+  `pollScanAsset` gained `keepPolling`; the status screen keeps polling past `ADMIN_REVIEW` while `aiReview` is
+  `PENDING`, within the existing 10-minute limit. A card "Tips for this scan": pending line, then "not ready yet" once
+  polling has stopped (the model's own timeout line is shown only while the model itself is still processing); the
+  band's shared label; each sentence via `captureAdviceParts` with the part as a separate label ("Bölüm: …"); "No
+  tips" only when the server sent an empty list; the "our team decides" line beside any tip or band. Nothing for
+  null, absent or unknown shapes.
+- **Differences from the spec text:** the vendor overview's entry pushes `/vendor-scan` without a product and so
+  reaches the warning through the picker; `panel/VendorPanelRoute.tsx` needed no change. The repair child is not
+  followed (06d-4 is not built), so the screen reads the root's `aiReview` only. The phone's existing copy uses "sen";
+  the new status-card lines follow it (`Modelini`), while the shared advice sentences are polite plural.

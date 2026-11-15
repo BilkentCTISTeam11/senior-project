@@ -2,6 +2,7 @@ import '@formatjs/intl-pluralrules/polyfill.js';
 import '@formatjs/intl-pluralrules/locale-data/tr.js';
 import '@formatjs/intl-pluralrules/locale-data/en.js';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { CAPTURE_ADVICE_NAMESPACE, CAPTURE_ADVICE_TEXTS } from '@keyif/scene-schema';
 import { getLocales } from 'expo-localization';
 import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
@@ -21,8 +22,13 @@ const supported = (value: string | undefined): Language | undefined => {
 
 const deviceLanguage = supported(getLocales()[0]?.languageCode ?? undefined) ?? 'tr';
 
+// OC-09 D8: the capture advice texts (advice sentences, part, band, route, blocker and slot labels) live once in
+// `@keyif/scene-schema`, owner-approved and shared with the web; the local locale files hold no `captureAdvice` key.
 void i18n.use(initReactI18next).init({
-  resources: { tr: { translation: tr }, en: { translation: en } },
+  resources: {
+    tr: { translation: { ...tr, [CAPTURE_ADVICE_NAMESPACE]: CAPTURE_ADVICE_TEXTS.tr } },
+    en: { translation: { ...en, [CAPTURE_ADVICE_NAMESPACE]: CAPTURE_ADVICE_TEXTS.en } },
+  },
   lng: deviceLanguage,
   fallbackLng: 'tr',
   supportedLngs: ['tr', 'en'],

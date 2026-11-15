@@ -2666,6 +2666,18 @@
       "rowOff": "Not given. Your scan photos do not leave your phone.",
       "withdrawConfirm": "Withdraw the scan photos consent? Your stored scan photos become unusable and are deleted, and so are the ones waiting on this phone. Your scans and models stay."
     },
+    "scanWarning": {
+      "title": "A scan will most likely not work for this product",
+      "scanAnyway": "Scan anyway"
+    },
+    "advice": {
+      "title": "Tips for this scan",
+      "preparing": "Tips for this scan are being prepared.",
+      "notReady": "Tips are not ready yet.",
+      "decides": "These are tips. Our team reviews your model and decides.",
+      "none": "No tips for this scan.",
+      "part": "Part: {{part}}"
+    },
     "flow": {
       "title": "Scan a product in 3D",
       "entryHint": "Create a 3D model on this iPhone and send it for review.",

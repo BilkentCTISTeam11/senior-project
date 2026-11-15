@@ -11,6 +11,7 @@ import { ObjectCaptureScanScreen } from '../objectCapture/ScanScreen';
 import { ObjectCaptureStatusScreen } from '../objectCapture/StatusScreen';
 import * as capture from '../objectCapture/objectCapture';
 import { loadScanAsset } from '../objectCapture/products.api';
+import { loadScanWarning } from '../objectCapture/precheck.api';
 import { recoverSentUpload, ScanUploadError, UploadUncertainError, uploadObjectCapture } from '../objectCapture/upload';
 import { viewInAR } from '../product/ar';
 import i18n from '../i18n';
@@ -34,6 +35,8 @@ jest.mock('expo-router', () => ({
 jest.mock('../auth/session', () => ({ useSession: (selector: (state: { principal: typeof mockPrincipal }) => unknown) => selector({ principal: mockPrincipal }) }));
 jest.mock('../vendor/vendor.api', () => ({ useVendorMe: () => ({ data: mockVendor }) }));
 jest.mock('../objectCapture/products.api', () => ({ useScanProducts: () => mockProducts, loadScanAsset: jest.fn() }));
+// OC-09 M1b: no stored pre-check unless a test says otherwise (the reader itself is covered in objectCapturePrecheck).
+jest.mock('../objectCapture/precheck.api', () => ({ loadScanWarning: jest.fn() }));
 jest.mock('expo-router/react-navigation', () => ({ usePreventRemove: jest.fn() }));
 jest.mock('../objectCapture/upload', () => ({ ...jest.requireActual('../objectCapture/upload'), uploadObjectCapture: jest.fn(), recoverSentUpload: jest.fn() }));
 jest.mock('../objectCapture/objectCapture', () => ({
@@ -60,6 +63,7 @@ beforeEach(async () => {
   AppState.currentState = 'active';
   await i18n.changeLanguage('en');
   jest.mocked(recoverSentUpload).mockResolvedValue(null);
+  jest.mocked(loadScanWarning).mockResolvedValue(null);
   jest.mocked(capture.getObjectCaptureSupport).mockReturnValue('supported');
   jest.mocked(capture.listObjectCaptures).mockResolvedValue([]);
   jest.mocked(capture.reconstructObject).mockResolvedValue(model);
@@ -412,6 +416,147 @@ it('returns an uncertain model to normal Review only after a successful no-match
   await waitFor(() => expect(screen.getByRole('button', { name: 'Upload for review' })).toBeTruthy());
   expect(screen.getByText(i18n.t('objectCapture.flow.notFoundUpload'))).toBeTruthy();
   expect(recoverSentUpload).toHaveBeenCalledTimes(1); expect(uploadObjectCapture).not.toHaveBeenCalled();
+});
+
+describe('OC-09 M1b: one "scan anyway" confirm from the stored pre-check', () => {
+  const tipsTitle = () => i18n.t('objectCapture.flow.tips.title');
+  it('warns with the shared blocker sentences, and "Scan anyway" reaches the tips', async () => {
+    jest.mocked(loadScanWarning).mockResolvedValue({ blockers: ['MIRROR', 'CHROME'] });
+    const screen = await render(wrap(<ObjectCaptureScanScreen />));
+    await fireEvent.press(screen.getByRole('button', { name: 'Select product: Chair' }));
+    await waitFor(() => expect(screen.getByRole('header', { name: 'A scan will most likely not work for this product' })).toBeTruthy());
+    expect(loadScanWarning).toHaveBeenCalledWith(mockProduct.id);
+    expect(screen.getByText(i18n.t('captureAdvice.blocker.MIRROR'))).toBeTruthy();
+    expect(screen.getByText(i18n.t('captureAdvice.blocker.CHROME'))).toBeTruthy();
+    expect(screen.queryByText(tipsTitle())).toBeNull();
+    // Exactly two choices.
+    expect(screen.getAllByRole('button').map((button) => button.props.accessibilityLabel)).toEqual(['Back', 'Scan anyway', 'Cancel']);
+    await fireEvent.press(screen.getByRole('button', { name: 'Scan anyway' }));
+    expect(screen.getByText(tipsTitle())).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: 'Start product scan' }));
+    await waitFor(() => expect(capture.startObjectCapture).toHaveBeenCalledWith({ productId: mockProduct.id, productName: 'Chair', vendorId: 'vendor' }));
+    expect(loadScanWarning).toHaveBeenCalledTimes(1);
+  });
+  it('"Cancel" leaves the warning for the picker without scanning; Back does the same', async () => {
+    jest.mocked(loadScanWarning).mockResolvedValue({ blockers: [] });
+    const screen = await render(wrap(<ObjectCaptureScanScreen />));
+    for (const leave of ['Cancel', 'Back']) {
+      await fireEvent.press(screen.getByRole('button', { name: 'Select product: Chair' }));
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Scan anyway' })).toBeTruthy());
+      // No known blocker: the warning still stands, with its title and both buttons.
+      expect(screen.queryByTestId('object-capture-scan-warning')).toBeNull();
+      await fireEvent.press(screen.getByRole('button', { name: leave }));
+      expect(screen.getByLabelText('Search your products')).toBeTruthy();
+    }
+    expect(router.back).not.toHaveBeenCalled();
+    expect(capture.startObjectCapture).not.toHaveBeenCalled();
+  });
+  it('asks at the panel entry (productId parameter) too, in Turkish', async () => {
+    await i18n.changeLanguage('tr');
+    mockRoute.params = { productId: mockProduct.id };
+    jest.mocked(loadScanWarning).mockResolvedValue({ blockers: ['HIGH_GLOSS'] });
+    const screen = await render(wrap(<ObjectCaptureScanScreen />));
+    await waitFor(() => expect(screen.getByRole('header', { name: 'Bu ürün için tarama büyük olasılıkla işe yaramaz' })).toBeTruthy());
+    expect(screen.getByText(i18n.t('captureAdvice.blocker.HIGH_GLOSS'))).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Vazgeç' })).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: 'Yine de tara' }));
+    expect(screen.getByText(i18n.t('objectCapture.flow.tips.title'))).toBeTruthy();
+  });
+  it('a failed, empty or late pre-check does not block: straight to the tips', async () => {
+    mockRoute.params = { productId: mockProduct.id };
+    let finish!: (value: null) => void;
+    jest.mocked(loadScanWarning).mockReturnValue(new Promise((done) => { finish = done; }));
+    const screen = await render(wrap(<ObjectCaptureScanScreen />));
+    await waitFor(() => expect(loadScanWarning).toHaveBeenCalledWith(mockProduct.id));
+    expect(screen.getByRole('button', { name: 'Select product: Chair' }).props.accessibilityState).toMatchObject({ busy: true });
+    await act(async () => finish(null));
+    await waitFor(() => expect(screen.getByText(tipsTitle())).toBeTruthy());
+    expect(screen.queryByRole('button', { name: 'Scan anyway' })).toBeNull();
+  });
+  it('Back while the pre-check is read leaves, and a late warning is dropped', async () => {
+    let finish!: (value: { blockers: [] }) => void;
+    jest.mocked(loadScanWarning).mockReturnValue(new Promise((done) => { finish = done; }));
+    const screen = await render(wrap(<ObjectCaptureScanScreen />));
+    await fireEvent.press(screen.getByRole('button', { name: 'Select product: Chair' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Back' }));
+    expect(router.back).toHaveBeenCalledTimes(1);
+    await act(async () => finish({ blockers: [] }));
+    expect(screen.queryByRole('button', { name: 'Scan anyway' })).toBeNull();
+    expect(screen.queryByText(tipsTitle())).toBeNull();
+  });
+});
+
+describe('OC-09 M1c: advice on the status screen', () => {
+  const asset = (aiReview: unknown, status: ScanAsset['status'] = 'ADMIN_REVIEW') =>
+    ({ id: mockParams.assetId, status, rejectionReason: null, aiReview });
+  const show = async (aiReview: unknown) => {
+    mockRoute.params = mockParams;
+    jest.mocked(loadScanAsset).mockResolvedValue(asset(aiReview));
+    const screen = await render(wrap(<ObjectCaptureStatusScreen />));
+    await waitFor(() => expect(screen.getByText(i18n.t('objectCapture.flow.status.ADMIN_REVIEW'))).toBeTruthy());
+    return screen;
+  };
+  it('shows the shared sentences, the part as a label and the band, never a score, flaw, note or model', async () => {
+    const screen = await show({ status: 'DONE', band: 'NEEDS_WORK', score: 37, flaws: [{ code: 'HOLES', view: 'front', severity: 'major' }],
+      noteTr: 'Arka yüz delik', model: 'claude-x', promptVersion: 'judge-v3',
+      advice: [{ code: 'RESHOOT_SLOWER', params: { part: 'HANDLE' } }, { code: 'NOT_A_CODE' }, { code: 'MORE_LIGHT', params: {} }] });
+    expect(screen.getByTestId('object-capture-advice')).toBeTruthy();
+    expect(screen.getByRole('header', { name: 'Tips for this scan' })).toBeTruthy();
+    expect(screen.getByText(i18n.t('captureAdvice.RESHOOT_SLOWER'))).toBeTruthy();
+    expect(screen.getByText('Part: handle')).toBeTruthy();
+    expect(screen.getByText(i18n.t('captureAdvice.MORE_LIGHT'))).toBeTruthy();
+    expect(screen.getByTestId('object-capture-band').props.children).toBe(i18n.t('captureAdvice.band.NEEDS_WORK'));
+    expect(screen.getByText('These are tips. Our team reviews your model and decides.')).toBeTruthy();
+    const text = JSON.stringify(screen.toJSON());
+    for (const leak of ['37', 'HOLES', 'Arka yüz delik', 'claude-x', 'judge-v3', 'NOT_A_CODE', 'captureAdvice.']) expect(text).not.toContain(leak);
+  });
+  it('says the tips are being prepared while pending, and "no tips" when none were sent', async () => {
+    let screen = await show({ status: 'PENDING' });
+    expect(screen.getByText('Tips for this scan are being prepared.')).toBeTruthy();
+    expect(screen.getByTestId('object-capture-timeout').props.children).toBe('');
+    await screen.unmount();
+    screen = await show({ status: 'DONE', advice: [] });
+    expect(screen.getByText('No tips for this scan.')).toBeTruthy();
+    expect(screen.queryByText('These are tips. Our team reviews your model and decides.')).toBeNull();
+  });
+  it.each([null, undefined, { status: 'DONE', advice: [{ code: 'NOT_A_CODE' }] }, { status: 'FAILED' }])('shows no card for %p', async (aiReview) => {
+    const screen = await show(aiReview);
+    expect(screen.queryByTestId('object-capture-advice')).toBeNull();
+  });
+  it('shows the Turkish sentence and label from the shared texts', async () => {
+    await i18n.changeLanguage('tr');
+    const screen = await show({ status: 'DONE', advice: [{ code: 'RESHOOT_MORE_LIGHT', params: { part: 'LEG' } }] });
+    expect(screen.getByText('Ürünü daha aydınlık bir ortamda yeniden çekin.')).toBeTruthy();
+    expect(screen.getByText('Bölüm: ayak')).toBeTruthy();
+    expect(screen.getByRole('header', { name: 'Çekim önerileri' })).toBeTruthy();
+  });
+  it('keeps polling past ADMIN_REVIEW for pending tips, shows them when they come, and stops', async () => {
+    jest.useFakeTimers();
+    try {
+      mockRoute.params = mockParams;
+      jest.mocked(loadScanAsset).mockResolvedValueOnce(asset({ status: 'PENDING' }))
+        .mockResolvedValue(asset({ status: 'DONE', advice: [{ code: 'CLEAR_SURROUNDINGS', params: {} }] }));
+      const screen = await render(wrap(<ObjectCaptureStatusScreen />));
+      await act(async () => { await jest.advanceTimersByTimeAsync(0); });
+      expect(screen.getByText('Tips for this scan are being prepared.')).toBeTruthy();
+      await act(async () => { await jest.advanceTimersByTimeAsync(3000); });
+      expect(screen.getByText(i18n.t('captureAdvice.CLEAR_SURROUNDINGS'))).toBeTruthy();
+      await act(async () => { await jest.advanceTimersByTimeAsync(30_000); });
+      expect(loadScanAsset).toHaveBeenCalledTimes(2);
+    } finally { jest.useRealTimers(); }
+  });
+  it('tips still pending at the ten-minute limit read "not ready yet", without the model timeout', async () => {
+    jest.useFakeTimers();
+    try {
+      mockRoute.params = mockParams;
+      jest.mocked(loadScanAsset).mockResolvedValue(asset({ status: 'PENDING' }));
+      const screen = await render(wrap(<ObjectCaptureStatusScreen />));
+      await act(async () => { await jest.advanceTimersByTimeAsync(10 * 60_000 + 1); });
+      expect(screen.getByText('Tips are not ready yet.')).toBeTruthy();
+      expect(screen.getByTestId('object-capture-timeout').props.children).toBe('');
+      expect(screen.getByText(i18n.t('objectCapture.flow.status.ADMIN_REVIEW'))).toBeTruthy();
+    } finally { jest.useRealTimers(); }
+  });
 });
 
 describe('opened for one product (vendor panel "3D tara")', () => {

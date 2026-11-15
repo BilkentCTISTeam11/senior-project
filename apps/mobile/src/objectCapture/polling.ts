@@ -10,6 +10,8 @@ export function pollScanAsset(options: {
   onError(error: unknown): void;
   onTimeout(): void;
   remainingMs?: number;
+  /** Keep polling an asset that is no longer processing (06c-4: its tips are still pending), within the same deadline. */
+  keepPolling?(asset: ScanAsset): boolean;
 }): () => void {
   let stopped = false;
   let failures = 0;
@@ -31,7 +33,7 @@ export function pollScanAsset(options: {
       if (stopped) return;
       failures = 0;
       options.onAsset(asset);
-      if (!stopped && isProcessingAsset(asset.status)) next = setTimeout(() => { void tick(); }, assetPollInterval);
+      if (!stopped && (isProcessingAsset(asset.status) || options.keepPolling?.(asset))) next = setTimeout(() => { void tick(); }, assetPollInterval);
       else stop();
     } catch (error) {
       if (!stopped) {

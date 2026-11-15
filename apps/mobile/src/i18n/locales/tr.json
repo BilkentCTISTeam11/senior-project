@@ -2658,6 +2658,18 @@
       "rowOff": "İzin verilmedi. Tarama fotoğrafların telefonundan çıkmaz.",
       "withdrawConfirm": "Tarama fotoğrafları iznini geri çekmek istiyor musun? Saklanan tarama fotoğrafların kullanılmaz olur ve silinir; bu telefonda bekleyenler de silinir. Taramaların ve modellerin kalır."
     },
+    "scanWarning": {
+      "title": "Bu ürün için tarama büyük olasılıkla işe yaramaz",
+      "scanAnyway": "Yine de tara"
+    },
+    "advice": {
+      "title": "Çekim önerileri",
+      "preparing": "Bu tarama için öneriler hazırlanıyor.",
+      "notReady": "Öneriler henüz hazır değil.",
+      "decides": "Bunlar öneridir. Modelini ekibimiz inceler ve kararı ekibimiz verir.",
+      "none": "Bu tarama için öneri yok.",
+      "part": "Bölüm: {{part}}"
+    },
     "flow": {
       "title": "Ürününü 3D tara",
       "entryHint": "Bu iPhone’da 3D model oluştur ve incelemeye gönder.",

@@ -1,14 +1,16 @@
+import { captureAdviceParts, captureReviewBandKey } from '@keyif/scene-schema';
 import { Redirect, router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Platform, Text, View } from 'react-native';
 import { useSession } from '../auth/session';
 import { MAX_FONT_SCALE } from '../ui/fontScale';
-import { colors, spacing } from '../theme';
+import { colors, spacing, typography } from '../theme';
 import { useAnnouncement } from '../ui/announce';
 import { ErrorText } from '../ui/ErrorText';
-import { AppBar, Button, Screen, Spinner } from '../ui';
+import { AppBar, Button, Card, Screen, Spinner } from '../ui';
 import { useVendorMe } from '../vendor/vendor.api';
+import { aiReviewPending, vendorAiReviewOf } from './aiReview';
 import { assetReasonText } from './assetReason';
 import { canScanVendorProduct, isScanId, isProcessingAsset, type ScanAsset } from './model';
 import { getObjectCaptureSupport } from './objectCapture';
@@ -33,6 +35,50 @@ export function ObjectCaptureStatusScreen() {
     <Button accessibilityLabel={t('objectCapture.flow.done')} onPress={() => router.replace('/(vendor)/vendor')}>{t('objectCapture.flow.done')}</Button></Screen>;
   return <ScanStatus key={`${principal.id}:${productId}:${assetId}`} productId={productId} assetId={assetId}
     productName={typeof params.productName === 'string' ? params.productName : ''} cleanupFailed={params.cleanupFailed === '1'} />;
+}
+
+type AdviceView = 'PENDING' | { entries: { sentence: string; part: string | null }[]; band: string | null; none: boolean };
+
+/**
+ * OC-06 06c-4 / OC-09 M1c: what the status screen shows of the asset's `aiReview`, through the shared parsers and the
+ * shared, owner-approved texts (`captureAdviceParts`): an entry with an unknown code or without a sentence is left out,
+ * never replaced by another text and never printed as a key. Null when there is nothing to show.
+ */
+function useScanAdvice(value: unknown): AdviceView | null {
+  const { t, i18n } = useTranslation();
+  const review = vendorAiReviewOf(value);
+  if (!review) return null;
+  if (review.status === 'PENDING') return 'PENDING';
+  const exists = (key: string) => i18n.exists(key);
+  const entries = review.advice.flatMap((entry) => {
+    const texts = captureAdviceParts(entry, (key) => t(key), exists);
+    return texts ? [texts] : [];
+  });
+  const bandKey = review.band ? captureReviewBandKey(review.band) : null;
+  const band = bandKey && exists(bandKey) ? t(bandKey) : null;
+  const none = review.adviceSent === 0;
+  return entries.length || band || none ? { entries, band, none } : null;
+}
+
+function ScanAdviceCard({ advice, stopped }: { advice: AdviceView; stopped: boolean }) {
+  const { t } = useTranslation();
+  const muted = { color: colors.ink[700], fontSize: typography.sizes[14] };
+  return <Card testID="object-capture-advice" style={{ gap: spacing[3] }}>
+    <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ fontWeight: typography.weights.semibold }}>{t('objectCapture.advice.title')}</Text>
+    {advice === 'PENDING'
+      // No reason and no promise once polling has stopped (OC-09 D6): only that the tips are not ready.
+      ? <Text accessibilityLiveRegion="polite" maxFontSizeMultiplier={MAX_FONT_SCALE}>{t(stopped ? 'objectCapture.advice.notReady' : 'objectCapture.advice.preparing')}</Text>
+      : <>
+        {/* The band is told by its words alone; every band looks the same. */}
+        {advice.band && <Text testID="object-capture-band" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ alignSelf: 'flex-start', fontWeight: typography.weights.semibold, borderWidth: 1, borderColor: colors.ink[200], borderRadius: 999, paddingHorizontal: spacing[3], paddingVertical: spacing[1] }}>{advice.band}</Text>}
+        {advice.entries.map((entry, index) => <View key={`${index}:${entry.sentence}`} accessible style={{ gap: spacing[1] }}>
+          <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{entry.sentence}</Text>
+          {entry.part && <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={muted}>{t('objectCapture.advice.part', { part: entry.part })}</Text>}
+        </View>)}
+        {advice.none && !advice.entries.length && <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('objectCapture.advice.none')}</Text>}
+        {(advice.entries.length > 0 || !!advice.band) && <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={muted}>{t('objectCapture.advice.decides')}</Text>}
+      </>}
+  </Card>;
 }
 
 function ScanStatus({ productId, assetId, productName, cleanupFailed }: {
@@ -61,6 +107,7 @@ function ScanStatus({ productId, assetId, productName, cleanupFailed }: {
       },
       onError: () => setError(true),
       onTimeout: () => setTimedOut(true),
+      keepPolling: (result) => aiReviewPending(result.aiReview),
     });
   }, [assetId, productId]);
   useFocusEffect(useCallback(() => {
@@ -71,7 +118,11 @@ function ScanStatus({ productId, assetId, productName, cleanupFailed }: {
   const processing = !asset || isProcessingAsset(asset.status);
   const reason = asset && (asset.status === 'REJECTED' || asset.status === 'FAILED') ? assetReasonText(asset.rejectionReason) : '';
   const statusText = t(`objectCapture.flow.status.${asset?.status ?? 'PENDING'}`);
-  useAnnouncement([!processing ? statusText : '', reason, cleanupFailed ? t('objectCapture.flow.cleanupFailed') : '', timedOut ? t('objectCapture.flow.pollTimeout') : '', error ? t('objectCapture.flow.statusError') : ''].filter(Boolean).join('. ') || null);
+  // Only the model's own processing can time out visibly; tips still pending at the deadline say "not ready yet" instead.
+  const modelTimedOut = timedOut && processing;
+  const advice = useScanAdvice(asset?.aiReview);
+  const adviceReady = advice !== null && advice !== 'PENDING';
+  useAnnouncement([!processing ? statusText : '', reason, cleanupFailed ? t('objectCapture.flow.cleanupFailed') : '', modelTimedOut ? t('objectCapture.flow.pollTimeout') : '', error ? t('objectCapture.flow.statusError') : '', adviceReady ? t('objectCapture.advice.title') : ''].filter(Boolean).join('. ') || null);
   return <Screen scroll padded={false}>
     <AppBar title={t('objectCapture.flow.statusTitle')} back safeArea={false} />
     <View style={{ padding: spacing.gutter, gap: spacing[4] }} testID="object-capture-status">
@@ -83,9 +134,10 @@ function ScanStatus({ productId, assetId, productName, cleanupFailed }: {
       <Text testID="object-capture-reason" accessibilityRole={reason ? 'alert' : 'text'} accessibilityLiveRegion="assertive" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.danger }}>{reason}</Text>
       <Text accessibilityLiveRegion="assertive" maxFontSizeMultiplier={MAX_FONT_SCALE}>{cleanupFailed ? t('objectCapture.flow.cleanupFailed') : ''}</Text>
       <Text testID="object-capture-evidence" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{evidenceFailed ? t('objectCapture.flow.evidenceNotSent') : ''}</Text>
-      <Text testID="object-capture-timeout" accessibilityRole={timedOut ? 'alert' : 'text'} accessibilityLiveRegion="assertive" maxFontSizeMultiplier={MAX_FONT_SCALE}>{timedOut ? t('objectCapture.flow.pollTimeout') : ''}</Text>
+      <Text testID="object-capture-timeout" accessibilityRole={modelTimedOut ? 'alert' : 'text'} accessibilityLiveRegion="assertive" maxFontSizeMultiplier={MAX_FONT_SCALE}>{modelTimedOut ? t('objectCapture.flow.pollTimeout') : ''}</Text>
       <Text testID="object-capture-status-error" accessibilityRole={error ? 'alert' : 'text'} accessibilityLiveRegion="assertive" maxFontSizeMultiplier={MAX_FONT_SCALE}>{error ? t('objectCapture.flow.statusError') : ''}</Text>
       {error && !timedOut && <Button accessibilityLabel={t('common.retry')} variant="secondary" onPress={startPolling}>{t('common.retry')}</Button>}
+      {advice && <ScanAdviceCard advice={advice} stopped={timedOut || error} />}
       <Button accessibilityLabel={t('objectCapture.flow.openPanel')} variant="secondary" onPress={() => router.push({ pathname: '/vendor-panel', params: { path: `/vendor/products/${productId}/model` } })}>{t('objectCapture.flow.openPanel')}</Button>
       <Button accessibilityLabel={t('objectCapture.flow.done')} onPress={() => router.replace('/(vendor)/vendor')}>{t('objectCapture.flow.done')}</Button>
     </View>

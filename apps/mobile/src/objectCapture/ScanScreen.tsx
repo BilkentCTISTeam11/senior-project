@@ -1,3 +1,4 @@
+import { captureScanBlockerKey, type CaptureScanBlocker } from '@keyif/scene-schema';
 import { Redirect, router, useFocusEffect, useLocalSearchParams, useNavigation } from 'expo-router';
 import { usePreventRemove } from 'expo-router/react-navigation';
 import { Image } from 'expo-image';
@@ -22,6 +23,7 @@ import {
   type ObjectCaptureMeta, type ObjectReconstructionResult, type StoredObjectCapture,
 } from './objectCapture';
 import { canResumeCapture, canScanVendorProduct, currentModelState, isScanId, isScannableProduct, type ScanProduct } from './model';
+import { loadScanWarning } from './precheck.api';
 import { useScanProducts } from './products.api';
 import { ScanProgress } from './Progress';
 import { recoverSentUpload, UploadUncertainError, uploadErrorMessage, uploadObjectCapture, type UploadInput } from './upload';
@@ -34,8 +36,10 @@ export function daysLeft(createdAt: string, now = Date.now()): number {
   return Math.min(OBJECT_CAPTURE_MAX_AGE_DAYS, Math.max(1, Math.ceil((made + OBJECT_CAPTURE_MAX_AGE_DAYS * 86_400_000 - now) / 86_400_000)));
 }
 
-type Step = 'loading' | 'loadError' | 'resume' | 'picker' | 'tips' | 'capturing' | 'reconstructing' | 'reviewLoading' | 'review' | 'uploading' | 'accepted' | 'uncertain';
-type Flow = { step: Step; startedAt?: number; assetId?: string; meta?: ObjectCaptureMeta; captureId?: string; model?: ObjectReconstructionResult };
+type Step = 'loading' | 'loadError' | 'resume' | 'picker' | 'scanWarning' | 'tips' | 'capturing' | 'reconstructing' | 'reviewLoading' | 'review' | 'uploading' | 'accepted' | 'uncertain';
+type Flow = { step: Step; startedAt?: number; assetId?: string; meta?: ObjectCaptureMeta; captureId?: string; model?: ObjectReconstructionResult;
+  /** `scanWarning` only: the stored pre-check's scan blockers this build knows. */
+  blockers?: CaptureScanBlocker[] };
 
 export function ObjectCaptureScanScreen() {
   const { t } = useTranslation();
@@ -69,6 +73,9 @@ function ScanFlow({ vendorId, productId }: { vendorId: string; productId?: strin
   const [leaving, setLeaving] = useState<{ action: () => void } | null>(null);
   const [search, setSearch] = useState('');
   const [error, setError] = useState<string | null>(null);
+  // OC-09 M1b: the stored pre-check is being read for this product (at most two seconds); its Select shows the wait.
+  const [prechecking, setPrechecking] = useState<string | null>(null);
+  const entry = useRef(0);
   const titleRef = useRef<Text>(null);
   useEffect(() => {
     if (Platform.OS !== 'ios' && Platform.OS !== 'android') return;
@@ -142,6 +149,7 @@ function ScanFlow({ vendorId, productId }: { vendorId: string; productId?: strin
     loadSaved();
     return () => {
       scope.current.active = false; scope.current.generation += 1;
+      entry.current += 1; setPrechecking(null);
       upload.current?.cancel();
       if (reconstructing.current) void cancelReconstruction(reconstructing.current).catch(() => {});
       if (preview.current) void cancelARQuickLook().catch(() => {});
@@ -153,9 +161,11 @@ function ScanFlow({ vendorId, productId }: { vendorId: string; productId?: strin
     setConfirm({ action: () => navigation.dispatch(data.action) });
   });
   useEffect(() => { leaving?.action(); }, [leaving]);
+  const dropPrecheck = () => { entry.current += 1; setPrechecking(null); scope.current.busy = false; };
   const back = () => {
+    if (prechecking) { dropPrecheck(); router.back(); return; }
     if (scope.current.busy && !working) return;
-    if (flow.step === 'tips') { setError(null); setFlow({ step: 'picker' }); }
+    if (flow.step === 'tips' || flow.step === 'scanWarning') { setError(null); setFlow({ step: 'picker' }); }
     else if (flow.step === 'review' || flow.step === 'uncertain') loadSaved();
     else if (working) setConfirm({ action: () => router.back() });
     else router.back();
@@ -317,6 +327,21 @@ function ScanFlow({ vendorId, productId }: { vendorId: string; productId?: strin
       if (alive(generation)) { cancelPending.current = false; setCancelling(false); setError(objectCaptureErrorMessage(failure)); }
     }
   };
+  // OC-09 M1b: both ways a product becomes the scan's product (the `productId` parameter of the panel's "3D tara" and
+  // `scan` message, and a pick from the list) pass here, before the consent step and the tips. When the stored pre-check
+  // says a scan will most likely not work, one warning step asks "Scan anyway" or "Cancel"; scanning is never blocked.
+  // No pre-check, an error, a timeout or an unknown shape: on to the tips without asking.
+  const enterProduct = useCallback((meta: ObjectCaptureMeta) => {
+    scope.current.busy = true;
+    const generation = scope.current.generation;
+    const token = ++entry.current;
+    setError(null); setPrechecking(meta.productId);
+    void loadScanWarning(meta.productId).then((warning) => {
+      if (!scope.current.active || scope.current.generation !== generation || entry.current !== token) return;
+      scope.current.busy = false; setPrechecking(null);
+      setFlow(warning ? { step: 'scanWarning', meta, blockers: warning.blockers } : { step: 'tips', meta });
+    });
+  }, []);
   // The requested product is picked once, the first time the picker is reached (after any resume step), as if tapped.
   // Not found among the vendor's scannable products (all pages) = stay in the picker. Back from tips then shows the picker.
   const requested = useRef(productId ?? null);
@@ -327,13 +352,13 @@ function ScanFlow({ vendorId, productId }: { vendorId: string; productId?: strin
       .find((product) => product.id.toLowerCase() === requested.current && isScannableProduct(product));
     if (match) {
       requested.current = null;
-      setError(null); setFlow({ step: 'tips', meta: { productId: match.id, productName: match.name, vendorId } });
+      enterProduct({ productId: match.id, productName: match.name, vendorId });
     } else if (products.hasNextPage) { if (!products.isFetchingNextPage) void products.fetchNextPage(); }
     else requested.current = null;
-  }, [flow.step, products, vendorId]);
+  }, [flow.step, products, vendorId, enterProduct]);
   const choose = (product: ScanProduct) => {
     if (scope.current.busy) return;
-    setError(null); setFlow({ step: 'tips', meta: { productId: product.id, productName: product.name, vendorId } });
+    enterProduct({ productId: product.id, productName: product.name, vendorId });
   };
   const shown = [...new Map(products.data?.pages.flatMap((page) => page.items).map((product) => [product.id, product])).values()]
     .filter(isScannableProduct)
@@ -347,7 +372,11 @@ function ScanFlow({ vendorId, productId }: { vendorId: string; productId?: strin
     catch { setError(t('objectCapture.consent.grantFailed')); }
     finally { setConsentBusy(false); }
   };
-  const title = consentStep ? t('objectCapture.consent.title') : t(`objectCapture.flow.titles.${flow.step}`);
+  const title = consentStep ? t('objectCapture.consent.title')
+    : flow.step === 'scanWarning' ? t('objectCapture.scanWarning.title') : t(`objectCapture.flow.titles.${flow.step}`);
+  // The shared, owner-approved blocker sentences; one without a text in this build is left out, never shown as its key.
+  const blockerTexts = (flow.step === 'scanWarning' ? flow.blockers ?? [] : [])
+    .map(captureScanBlockerKey).filter((key) => i18n.exists(key)).map((key) => t(key)).filter((text) => text.trim() !== '');
   const copy = (value: string) => <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{value}</Text>;
   return <Screen scroll padded={false}>
     <AppBar title={title} titleRef={titleRef} back={flow.step !== 'capturing' && flow.step !== 'accepted'} onBack={back} safeArea={false} />
@@ -383,9 +412,16 @@ function ScanFlow({ vendorId, productId }: { vendorId: string; productId?: strin
               {copy(t('objectCapture.flow.currentModel', { state: t(`objectCapture.flow.modelStates.${currentModelState(product.asset)}`) }))}
             </View>
           </View>
-          <Button accessibilityLabel={t('objectCapture.flow.selectProduct', { name: product.name })} onPress={() => choose(product)}>{t('objectCapture.flow.select')}</Button>
+          <Button accessibilityLabel={t('objectCapture.flow.selectProduct', { name: product.name })} loading={prechecking === product.id} onPress={() => choose(product)}>{t('objectCapture.flow.select')}</Button>
         </Card>)}
         {products.hasNextPage && <Button accessibilityLabel={t('objectCapture.flow.loadMore')} variant="secondary" loading={products.isFetchingNextPage} onPress={() => { void products.fetchNextPage(); }}>{t('objectCapture.flow.loadMore')}</Button>}
+      </>}
+      {flow.step === 'scanWarning' && !!flow.meta && <>
+        {blockerTexts.length > 0 && <Card testID="object-capture-scan-warning" style={{ gap: spacing[3] }}>
+          {blockerTexts.map((text) => <Text key={text} maxFontSizeMultiplier={MAX_FONT_SCALE}>{text}</Text>)}
+        </Card>}
+        <Button accessibilityLabel={t('objectCapture.scanWarning.scanAnyway')} onPress={() => { const meta = flow.meta; setError(null); setFlow({ step: 'tips', meta }); }}>{t('objectCapture.scanWarning.scanAnyway')}</Button>
+        <Button accessibilityLabel={t('common.cancel')} variant="secondary" onPress={() => { setError(null); setFlow({ step: 'picker' }); }}>{t('common.cancel')}</Button>
       </>}
       {consentStep && (consent.state === 'ask' && consent.text
         ? <ConsentCard testID="object-capture-consent" text={consent.text} busy={consentBusy} error={null}
