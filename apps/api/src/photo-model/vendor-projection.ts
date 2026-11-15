@@ -9,9 +9,10 @@
  * treat as untrusted. `vendor-projection.spec.ts` walks the result for forbidden keys.
  */
 import { BUILDER_ISSUE_LEVEL, vendorBand, type VendorBand } from '@keyif/photo-model';
-import type { QuestionRow } from './round-store';
+import { CORRECTION_COUNT_KEYS, parseRect, type CorrectionCountKey, type MarkRect, type QuestionAnswer } from './correction';
+import type { CorrectionRow, QuestionRow } from './round-store';
 import { CHECK_ROW_QUESTIONS } from './runner-rules';
-import type { PhotoModelRunStatus, PhotoModelStep } from './run-state';
+import type { PhotoModelRunStatus, PhotoModelStep, RoundStart } from './run-state';
 import type { PhotoModelRunRow, PhotoModelVersionRow } from './run-store';
 import { parsePhotoModelKey, parseRenders, type PhotoModelView } from './storage-keys';
 
@@ -105,6 +106,8 @@ export function vendorCheckAction(row: Pick<VendorCheckView, 'code' | 'layer' | 
 export interface VendorVersionView {
   id: string;
   n: number;
+  /** The version this one was made from (the round's base); null for the first model. For "old beside new". */
+  parentVersionId: string | null;
   origin: string;
   layer: string | null;
   createdAt: string;
@@ -151,6 +154,66 @@ export interface VendorRunView {
   canCancel: boolean;
   versions: VendorVersionView[];
   questions: VendorQuestionView[];
+  /** Part 9: the run's rounds after the first, oldest first: what the vendor wrote or answered and what each made. */
+  rounds: VendorRoundView[];
+}
+
+/** Part 9: one point of a correction round, as its vendor wrote it (their own text back to them). */
+export interface VendorRoundPointView {
+  text: string;
+  photo: { index: number; rect: MarkRect } | null;
+  render: { versionId: string; view: PhotoModelView; rect: MarkRect } | null;
+  counts: Partial<Record<CorrectionCountKey, number>> | null;
+}
+
+/** Part 9: one answer of an ANSWER round, as its vendor gave it. */
+export interface VendorRoundAnswerView {
+  questionId: string;
+  code: string;
+  kind: 'COUNT' | 'CHOICE' | 'YES_NO' | 'TEXT';
+  answer: QuestionAnswer;
+}
+
+/**
+ * Part 9: a round after the first. `state`: WORKING (the run works on it now), DONE (it made `versionId`), FAILED (it made
+ * no version: the run went back to READY with `run.reason`, the round counted). A failed ANSWER round leaves no row (its
+ * answers are open again) and a failed PHOTOS_ADDED round none either (its photos stay in the set), so only a failed
+ * CORRECTION round is listed as FAILED.
+ */
+export interface VendorRoundView {
+  id: string;
+  origin: 'CORRECTION' | 'ANSWER' | 'PHOTOS_ADDED';
+  layer: 'FRAME' | 'PARTS' | 'SURFACE' | null;
+  /** The version the round started from; null for a working round that has no row yet. */
+  baseVersionId: string | null;
+  /** When it was sent; null when nothing of it is stored yet (a working PHOTOS_ADDED round). */
+  createdAt: string | null;
+  state: 'WORKING' | 'DONE' | 'FAILED';
+  versionId: string | null;
+  versionN: number | null;
+  points: VendorRoundPointView[];
+  answers: VendorRoundAnswerView[];
+}
+
+export const VENDOR_ROUND_STATES = ['WORKING', 'DONE', 'FAILED'] as const;
+/** What the vendor can do once the product's cap is reached (owner answer 2). */
+export const VENDOR_CAP_OPTIONS = ['ACCEPT_EXISTING', 'ASK_TEAM'] as const;
+/** The layers a correction may name today. FRAME is part 8's: a FRAME correction answers 409 PHOTO_MODEL_FRAME_LAYER_UNAVAILABLE. */
+export const VENDOR_CORRECTION_LAYERS = ['PARTS', 'SURFACE'] as const;
+
+/**
+ * Part 9 (D11, rule 12): the product's caps in words, never an amount. `allowance` is AVAILABLE or USED_UP (the booked spend is
+ * past the point where a round may start); `reached` says which cap stops a new round, and `whenReached` what the vendor
+ * can do then. `canCorrect`: a correction, answers or photos would be taken as a round now (the run is idle, its files are
+ * not due, a rendered version exists, no cap is reached).
+ */
+export interface VendorLimitsView {
+  roundsLeft: number;
+  allowance: 'AVAILABLE' | 'USED_UP';
+  reached: 'ROUNDS' | 'SPEND' | null;
+  whenReached: (typeof VENDOR_CAP_OPTIONS)[number][];
+  canCorrect: boolean;
+  layers: (typeof VENDOR_CORRECTION_LAYERS)[number][];
 }
 
 export interface VendorPhotoModelView {
@@ -159,6 +222,8 @@ export interface VendorPhotoModelView {
   roundsLeft: number;
   /** No run of the product is live: "build my model" would not be refused for that reason. */
   canStart: boolean;
+  /** Part 9: the caps and what the vendor can do. */
+  limits: VendorLimitsView;
 }
 
 const LEVELS = ['FAIL', 'FLAG', 'OK', 'NOT_CHECKED'] as const;
@@ -202,7 +267,7 @@ export function vendorVersionOf(productId: string, version: PhotoModelVersionRow
   const renders = linkable && !version.filesPurged ? parseRenders(version.renders, version) ?? [] : [];
   const glb = linkable && !version.filesPurged ? parsePhotoModelKey(version.glbKey) : null;
   return {
-    id: version.id, n: version.n, origin: version.origin, layer: version.layer, createdAt: version.createdAt.toISOString(),
+    id: version.id, n: version.n, parentVersionId: version.parentVersionId, origin: version.origin, layer: version.layer, createdAt: version.createdAt.toISOString(),
     band: vendorBandOf(checks, openQuestions), checks,
     uncheckedLayers: [...new Set(checks.filter((row) => row.level === 'NOT_CHECKED').map((row) => row.layer))],
     renders: renders.map((render) => ({ view: render.view, path: `${versionBase(productId, version.id)}/renders/${render.view}` })),
@@ -226,7 +291,86 @@ const LIVE: readonly PhotoModelRunStatus[] = ['PENDING', 'RUNNING', 'WAITING_WOR
  * The run as its vendor sees it. `versions` are the run's versions (any status; only rendered ones are shown, newest
  * first), `openQuestions` its OPEN questions (those of the newest rendered version and the size question are shown).
  */
-export function vendorRunOf(productId: string, run: PhotoModelRunRow, versions: readonly PhotoModelVersionRow[], openQuestions: readonly QuestionRow[]): VendorRunView {
+const KINDS = ['COUNT', 'CHOICE', 'YES_NO', 'TEXT'] as const;
+
+/** A stored answer reduced to its one field (what `parseAnswer` wrote); null for anything else. */
+function answerOf(value: unknown): QuestionAnswer | null {
+  if (!isObject(value)) return null;
+  if (typeof value.count === 'number') return { count: value.count };
+  if (typeof value.choice === 'string') return { choice: value.choice };
+  if (typeof value.yes === 'boolean') return { yes: value.yes };
+  if (typeof value.text === 'string') return { text: value.text };
+  return null;
+}
+
+function pointOf(row: CorrectionRow): VendorRoundPointView {
+  const photoRect = row.photo ? parseRect(row.photo.rect) : null;
+  const renderRect = row.render ? parseRect(row.render.rect) : null;
+  const counts: Partial<Record<CorrectionCountKey, number>> = {};
+  for (const key of CORRECTION_COUNT_KEYS) if (typeof row.counts?.[key] === 'number') counts[key] = row.counts[key];
+  return {
+    text: row.text,
+    photo: row.photo && photoRect ? { index: row.photo.index, rect: photoRect } : null,
+    render: row.render && renderRect ? { versionId: row.render.versionId, view: row.render.view, rect: renderRect } : null,
+    counts: Object.keys(counts).length ? counts : null,
+  };
+}
+
+/**
+ * Part 9: the run's rounds after the first, from its rows: correction points (by round), answered questions (by the round
+ * that carried them), the versions (by round) and the round under way. Oldest first; a round not yet stored comes last.
+ */
+export function vendorRoundsOf(
+  run: PhotoModelRunRow, versions: readonly PhotoModelVersionRow[], corrections: readonly CorrectionRow[], answered: readonly QuestionRow[],
+): VendorRoundView[] {
+  const working = STATUS[run.status] === 'WORKING' || STATUS[run.status] === 'WAITING_BUDGET' || STATUS[run.status] === 'WAITING_ANSWER';
+  const rounds = new Map<string, VendorRoundView>();
+  const round = (id: string, origin: VendorRoundView['origin'], layer: VendorRoundView['layer'], baseVersionId: string | null, createdAt: Date | null): VendorRoundView => {
+    let entry = rounds.get(id);
+    if (!entry) {
+      entry = { id, origin, layer, baseVersionId, createdAt: createdAt?.toISOString() ?? null, state: 'FAILED', versionId: null, versionN: null, points: [], answers: [] };
+      rounds.set(id, entry);
+    }
+    if (createdAt && (entry.createdAt === null || createdAt.toISOString() < entry.createdAt)) entry.createdAt = createdAt.toISOString();
+    return entry;
+  };
+  for (const row of [...corrections].sort((a, b) => a.position - b.position)) round(row.roundId, 'CORRECTION', row.layer, row.baseVersionId, row.createdAt).points.push(pointOf(row));
+  for (const question of answered) {
+    const answer = answerOf(question.answer);
+    if (!question.answerRoundId || !answer || !KINDS.includes(question.kind)) continue;
+    round(question.answerRoundId, 'ANSWER', null, question.versionId, question.answeredAt).answers.push({ questionId: question.id, code: question.code, kind: question.kind, answer });
+  }
+  for (const version of versions) {
+    if (version.origin === 'FIRST') continue;
+    const entry = round(version.roundId, version.origin, version.layer, version.parentVersionId, version.createdAt);
+    if (version.status === 'READY') Object.assign(entry, { state: 'DONE', versionId: version.id, versionN: version.n });
+  }
+  if (working && run.roundId && run.roundOrigin && run.roundOrigin !== 'FIRST') round(run.roundId, run.roundOrigin, run.roundLayer, null, null).state = 'WORKING';
+  return [...rounds.values()].sort((a, b) => (a.createdAt === null ? 1 : b.createdAt === null ? -1 : a.createdAt.localeCompare(b.createdAt)));
+}
+
+/** Part 9: the caps as the vendor sees them (see `VendorLimitsView`). `start` is `mayStartRound` for a correction round. */
+export function vendorLimitsOf(input: {
+  roundsLeft: number; start: RoundStart; spendUsedUp: boolean; run: PhotoModelRunRow | null; versions: readonly PhotoModelVersionRow[]; now?: Date;
+}): VendorLimitsView {
+  const reached = input.start.ok ? null : input.start.reason;
+  const now = input.now ?? new Date();
+  const { run } = input;
+  const idle = run !== null && (run.status === 'READY' || run.status === 'ACCEPTED') && run.purgedAt === null && run.purgeDueAt > now;
+  return {
+    roundsLeft: input.roundsLeft,
+    allowance: input.spendUsedUp ? 'USED_UP' : 'AVAILABLE',
+    reached,
+    whenReached: reached ? [...VENDOR_CAP_OPTIONS] : [],
+    canCorrect: idle && reached === null && input.versions.some((version) => version.status === 'READY'),
+    layers: [...VENDOR_CORRECTION_LAYERS],
+  };
+}
+
+export function vendorRunOf(
+  productId: string, run: PhotoModelRunRow, versions: readonly PhotoModelVersionRow[], openQuestions: readonly QuestionRow[],
+  history: { corrections: readonly CorrectionRow[]; answered: readonly QuestionRow[] } = { corrections: [], answered: [] },
+): VendorRunView {
   const live = LIVE.includes(run.status);
   const status = STATUS[run.status];
   const ready = versions.filter((version) => version.status === 'READY').sort((a, b) => b.n - a.n);
@@ -246,5 +390,6 @@ export function vendorRunOf(productId: string, run: PhotoModelRunRow, versions: 
     canCancel: live,
     versions: ready.map((version) => vendorVersionOf(productId, version, live, shown.filter((question) => question.versionId === version.id).length)),
     questions: shown.map(vendorQuestionOf),
+    rounds: vendorRoundsOf(run, versions, history.corrections, history.answered),
   };
 }

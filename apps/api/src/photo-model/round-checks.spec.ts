@@ -63,15 +63,32 @@ describe('roundChangeRows', () => {
 
   it('a PARTS round: moving and adding parts is its layer; a removed part still fails (a removal is never silent); a changed colour is outside', () => {
     const next = before();
-    next.cylinders = next.cylinders.filter((part) => part.id !== 'rail-left');
-    next.cylinders.push(bar('rail-right', [1460, 40, 40], [1460, 40, 520]));
+    const shelf = next.boxes.find((part) => part.role !== 'leg' && part.role !== 'frame')!;
+    next.boxes = next.boxes.filter((part) => part !== shelf);
+    next.boxes.push({ ...shelf, id: 'shelf-extra' });
     next.boxes[0] = { ...next.boxes[0]!, max: { x: 1500, y: 100, z: 560 } };
     const moved = rowsOf(roundChangeRows({ previous: before(), next, layer: 'PARTS' }));
-    expect(moved.PARTS_REMOVED).toMatchObject({ level: 'FAIL', detail: { count: 1, parts: ['rail-left'] } });
+    expect(moved.PARTS_REMOVED).toMatchObject({ level: 'FAIL', detail: { count: 1, parts: [shelf.id] } });
     expect(moved.CHANGED_OUTSIDE_LAYER!.level).toBe('OK');
     next.materials[1] = { ...next.materials[1]!, color: '#000000' };
     const recoloured = rowsOf(roundChangeRows({ previous: before(), next, layer: 'PARTS' }));
     expect(recoloured.CHANGED_OUTSIDE_LAYER).toMatchObject({ level: 'FAIL', detail: { count: 1, layers: ['materials'], parts: [] } });
+  });
+
+  it('part 9: a PARTS round that changes the frame (metal legs and bars) changed outside its layer: a FAIL to confirm, nothing reverted', () => {
+    const next = before();
+    next.cylinders = next.cylinders.filter((part) => part.id !== 'rail-left');
+    next.cylinders.push(bar('rail-right', [1460, 40, 40], [1460, 40, 520]));
+    next.cylinders = next.cylinders.map((part) => (part.id === 'leg-fl' ? { ...part, to: { x: 40, y: 120, z: 520 } } : part));
+    const rows = rowsOf(roundChangeRows({ previous: before(), next, layer: 'PARTS' }));
+    expect(rows.PARTS_REMOVED).toMatchObject({ level: 'FAIL', detail: { parts: ['rail-left'] } });
+    expect(rows.CHANGED_OUTSIDE_LAYER).toMatchObject({ level: 'FAIL', detail: { roundLayer: 'PARTS', layers: ['frame'], added: ['rail-right'] } });
+    expect(rows.CHANGED_OUTSIDE_LAYER!.detail.parts).toEqual(expect.arrayContaining(['rail-left', 'rail-right', 'leg-fl']));
+    // The rows say what changed; the draft they were made from is the one the version keeps.
+    expect(next.cylinders.some((part) => part.id === 'rail-right')).toBe(true);
+    // A SURFACE round that moves a leg changed geometry outside its layer as well.
+    const surface = rowsOf(roundChangeRows({ previous: before(), next, layer: 'SURFACE' }));
+    expect(surface.CHANGED_OUTSIDE_LAYER).toMatchObject({ level: 'FAIL', detail: { roundLayer: 'SURFACE', layers: ['structure'] } });
   });
 
   it('a part that appeared outside the round\'s layer is listed as added', () => {

@@ -18,6 +18,7 @@ import type { StorageService } from '../../storage/storage.service';
 import type { PhotoModelBuilder } from '../photo-model-builder';
 import { PhotoModelRunner, type PhotoModelJobs } from '../photo-model.runner';
 import { PhotoModelPause, type PhotoModelProduct, type PhotoModelService } from '../photo-model.service';
+import type { PhotoModelRoundStore } from '../round-store';
 import type { PhotoModelRunStore } from '../run-store';
 
 export const EXAMPLE_DRAFT: Record<string, unknown> = structuredClone(BLUEPRINT_EXAMPLE_DRAFT) as unknown as Record<string, unknown>;
@@ -26,6 +27,10 @@ export const EXAMPLE_SIZE = BLUEPRINT_EXAMPLE_SIZE;
 /** A small baseline JPEG of one colour (a stored product photo, for the build and the calls). */
 export const testPhoto = (colour: string, size = 64): Promise<Buffer> =>
   sharp({ create: { width: size, height: size, channels: 3, background: colour } }).jpeg().toBuffer();
+
+/** A small PNG of one colour (a stored render of a version). */
+export const testRender = (colour: string, size = 64): Promise<Buffer> =>
+  sharp({ create: { width: size, height: size, channels: 3, background: colour } }).png().toBuffer();
 
 /**
  * One step of a scripted client: an answer (any JSON), an error, `HANG` (a call that ends only when its signal aborts), or
@@ -103,6 +108,11 @@ export interface FakeStorage {
   service: StorageService;
   /** `build.glb` objects written, by `<runId>/<n>`. */
   builds: Map<string, Uint8Array>;
+  /** Objects `getPhotoModelObject` answers (a version's renders), by key; a key not here is REVIEW_OBJECT_MISSING. */
+  objects: Map<string, Buffer>;
+  /** Every key read. */
+  reads: string[];
+  failGet: boolean;
   /** Run ids whose prefix was deleted. */
   deleted: string[];
   failPut: boolean;
@@ -110,9 +120,16 @@ export interface FakeStorage {
 }
 export function fakeStorage(): FakeStorage {
   const fake: FakeStorage = {
-    builds: new Map(), deleted: [], failPut: false, failDelete: false,
+    builds: new Map(), objects: new Map(), reads: [], failGet: false, deleted: [], failPut: false, failDelete: false,
     service: {
       reviewStorageConfigured: true,
+      getPhotoModelObject: async (key: string) => {
+        fake.reads.push(key);
+        if (fake.failGet) throw new Error('storage down');
+        const data = fake.objects.get(key);
+        if (!data) throw new Error('REVIEW_OBJECT_MISSING');
+        return { data, contentType: 'image/png' };
+      },
       putPhotoModelBuild: async (runId: string, n: number, glb: Uint8Array) => {
         if (fake.failPut) throw new Error('storage down');
         fake.builds.set(`${runId}/${n}`, glb);
@@ -196,6 +213,8 @@ export interface FakeWorld {
 export function runnerWith(parts: {
   store: PhotoModelRunStore; ai: FakeAi; jobs: PhotoModelJobs; storage: FakeStorage; builder: PhotoModelBuilder; world?: FakeWorld;
   service?: PhotoModelService; sets?: ProductPhotoSetService; evidence?: CaptureEvidenceService; pause?: PhotoModelPause;
+  /** The round store (part 9): a real one in the database check; the memory store answers for it in the unit spec. */
+  rounds?: PhotoModelRoundStore;
 }): { runner: PhotoModelRunner; pause: PhotoModelPause } {
   const world = parts.world;
   const pause = parts.pause ?? new PhotoModelPause();
@@ -221,5 +240,6 @@ export function runnerWith(parts: {
     },
   } as unknown as CaptureEvidenceService);
   const config = { isTest: true, photoModel: { enabled: true } } as unknown as AppConfigService;
-  return { runner: new PhotoModelRunner(parts.store, service, pause, parts.ai.client, sets, evidence, parts.storage.service, parts.builder, parts.jobs, config), pause };
+  const rounds = parts.rounds ?? (parts.store as unknown as PhotoModelRoundStore);
+  return { runner: new PhotoModelRunner(parts.store, service, pause, parts.ai.client, sets, evidence, parts.storage.service, parts.builder, parts.jobs, config, rounds), pause };
 }

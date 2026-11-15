@@ -40,8 +40,8 @@ export interface PhotoSetRunSeam {
   beforeReplace(tx: Prisma.TransactionClient, set: { productId: string; evidenceId: string; replacedById: string }): Promise<void>;
   /** `frameCount` is the set's size before the append. */
   mayAppend(tx: Prisma.TransactionClient, set: { productId: string; evidenceId: string; frameCount: number; added: number }): Promise<void>;
-  /** `frameCount` is the set's size after the append. */
-  onAppended(tx: Prisma.TransactionClient, set: { productId: string; evidenceId: string; frameCount: number; added: number }): Promise<void>;
+  /** `frameCount` is the set's size after the append; `addedById` the user who added the photos (part 9: the round's author). */
+  onAppended(tx: Prisma.TransactionClient, set: { productId: string; evidenceId: string; frameCount: number; added: number; addedById?: string }): Promise<void>;
 }
 
 export const PHOTO_SET_RUN_SEAM = Symbol('PHOTO_SET_RUN_SEAM');

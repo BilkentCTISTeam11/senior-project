@@ -12,12 +12,15 @@
  *    frame from the bars, so its old parts go by design (`replacedParts`).
  *  - `CHANGED_OUTSIDE_LAYER` (spec D5, D6): every difference outside the layer the round was for, parts that appeared
  *    included. FAIL when there is one. A round without a layer (answers, added photos) may change anything; it gets the
- *    row at OK with the count of what changed.
+ *    row at OK with the count of what changed. Part 9: a PARTS round that changes the frame (its metal legs and bars,
+ *    `framePartIds`) changed outside its layer too: the frame is the FRAME layer's. Neither row reverts or keeps anything
+ *    by itself: the vendor confirms the change ("the product is like this") or corrects it in the next round.
  *
  * A row lists part ids and field paths (never a sentence); the vendor's projection keeps code, layer, level and flags only.
  */
 import { vendorBand, type CheckDetail, type CheckLevel, type CheckRow, type CheckTable } from '@keyif/photo-model';
 import { draftDiff, type DraftDifference, type DraftLayer } from './draft-diff';
+import { framePartIds } from './frame';
 import type { PhotoModelLayer } from './run-state';
 
 export const ROUND_CHANGE_CODES = ['PARTS_REMOVED', 'CHANGED_OUTSIDE_LAYER'] as const;
@@ -75,11 +78,18 @@ export function roundChangeRows(input: RoundChangeInput): CheckRow[] {
     count: removed.length, parts: removed.slice(0, LISTED).map((part) => part.id), lists: [...new Set(removed.map((part) => part.list))],
   });
 
-  // Everything that changed outside the round's layer.
+  // Everything that changed outside the round's layer. Part 9: the frame (metal legs and bars, `framePartIds` of either
+  // draft) is the FRAME layer's, so a PARTS round that touches it, adds to it or takes from it changed outside its layer.
   const allowed = input.layer === null ? null : ROUND_DRAFT_LAYERS[input.layer];
+  const frame = new Set(input.layer === 'PARTS' ? [...framePartIds(input.previous), ...framePartIds(input.next)] : []);
+  const onFrame = (difference: DraftDifference): boolean => {
+    const part = partOf(difference.path);
+    return part !== null && frame.has(part.id);
+  };
   const inLayer = (difference: DraftDifference): boolean => {
     if (allowed === null) return true;
     if (!allowed.includes(difference.layer)) return false;
+    if (input.layer === 'PARTS') return !onFrame(difference);
     if (input.layer !== 'FRAME') return true;
     const part = partOf(difference.path);
     return part !== null && replaced.has(part.id);
@@ -91,7 +101,7 @@ export function roundChangeRows(input: RoundChangeInput): CheckRow[] {
     roundLayer: input.layer, count: outside.length, changed: differences.length,
     fields: outside.slice(0, LISTED).map((difference) => difference.path),
     parts: parts.slice(0, LISTED), added: added.slice(0, LISTED),
-    layers: [...new Set(outside.map((difference) => difference.layer))],
+    layers: [...new Set(outside.map((difference) => (onFrame(difference) ? 'frame' : difference.layer)))],
   });
   return [removedRow, outsideRow];
 }

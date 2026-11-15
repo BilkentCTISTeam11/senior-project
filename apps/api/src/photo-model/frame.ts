@@ -1039,6 +1039,20 @@ export function metalMaterials(draft: unknown): Set<string> {
 const isFramePart = (part: unknown, metals: ReadonlySet<string>): boolean =>
   isObject(part) && FRAME_ROLES.has(String(part.role)) && metals.has(String(part.material));
 
+/**
+ * OC-10a part 9: the ids of the draft's frame parts (`isFramePart`: boxes, cylinders and rings of role leg or frame in a
+ * metal), the parts a FRAME round is for and a PARTS round must leave alone (`round-checks.ts`).
+ */
+export function framePartIds(draft: unknown): string[] {
+  const metals = metalMaterials(draft);
+  const ids: string[] = [];
+  for (const list of ['boxes', 'cylinders', 'rings'] as const) {
+    const parts = isObject(draft) && Array.isArray(draft[list]) ? (draft[list] as unknown[]) : [];
+    for (const part of parts) if (isFramePart(part, metals) && typeof (part as Json).id === 'string') ids.push(String((part as Json).id));
+  }
+  return ids;
+}
+
 /** The frame's material id and its usual bar radius in the draft (the median of its cylinders), with fallbacks. */
 export function frameStyle(draft: unknown): { material: string | null; radius: number } {
   const metals = metalMaterials(draft);

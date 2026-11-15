@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { barsToCylinders, checkConnections, countProblems, DEFAULT_BEND, deviationFromLine, fitArmToLine, lineToSegment, draftGeometry, fillet, frameAnswerOf, frameLandmarks, frameLayerCondition, frameStyle, ringLandmarks, hoopLandmarks, hoopOf, hubLandmarks, landmarkMapSvg, rectangleCorners, replaceFrame, resolvePoint, ringGeomOf, ringPoint, scanLandmarks, statedCountsOf, type FrameBar, type Landmark, type RingGeom, type ScanMeasureJson } from './frame';
 // The frame check is a spike-only task (OC-10a spec, "Stays spike-only"); its schema and text are still tested here beside the frame's.
 import { FRAME_CHECK_SCHEMA, frameCheckTask } from '../../test/live/capture/spike-prompts';
-import { blueprintTask, FRAME_SCHEMA, frameFixTask, frameTask, MODEL_QUESTION_SCHEMA, MODEL_QUESTION_SUBJECTS, modelQuestionsOf, ownerReviseTask, statedLines, type ProductFacts } from './prompts';
+import { blueprintTask, FRAME_SCHEMA, frameFixTask, frameTask, MODEL_QUESTION_SCHEMA, MODEL_QUESTION_SUBJECTS, modelQuestionsOf, ownerReviseTask, roundTask, statedLines, type ProductFacts } from './prompts';
 
 /**
  * OC-11: the frame layer of the capture spike's frame mode: landmarks, points written as a landmark plus an offset,
@@ -528,6 +528,13 @@ describe('OC-11 frame prompts', () => {
       frameFixTask: frameFixTask('', {}, [{ bar: 'b', end: 'to', point: { x: 0, y: 0, z: 0 }, nearest: 'floor', gap: 20 }], ['c']),
       ownerReviseTask: ownerReviseTask(neutral, 3, {}, {}, point, { layer: 'PARTS', stated: { legs: 3 }, photosCountedFromOne: true }),
       ownerReviseSurface: ownerReviseTask(neutral, 3, {}, {}, point, { layer: 'SURFACE' }),
+      // Part 9: the round task of the product's own job, in each of its forms, with every count key.
+      ...Object.fromEntries((['CORRECTION', 'ANSWER', 'PHOTOS_ADDED'] as const).map((origin) => [`roundTask${origin}`, roundTask({
+        product: neutral, origin, layer: origin === 'CORRECTION' ? 'PARTS' : null, draft: {}, build: {},
+        points: origin === 'CORRECTION' ? [{ text: 'x', photo: 0, view: 'front_left', image: 1 }] : [], earlier: ['y'], answers: ['asked "q"; answered 2'],
+        counts: (['LEGS', 'DOORS', 'DRAWERS', 'SHELVES', 'CUSHIONS', 'BARS_AT_MARK'] as const).map((key) => ({ key, count: 2, sentence: 'x' })),
+        addedPhotos: [3], sheet: true, previous: { blueprint: {}, notes: ['n'] },
+      })])),
       blueprintQuestions: blueprintTask(neutral, { questions: true }),
       frameSchema: JSON.stringify(FRAME_SCHEMA),
       questionSchema: JSON.stringify(MODEL_QUESTION_SCHEMA),

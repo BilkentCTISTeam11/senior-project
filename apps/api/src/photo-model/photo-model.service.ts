@@ -1,7 +1,10 @@
 import {
-  ConflictException, ForbiddenException, HttpException, Inject, Injectable, NotFoundException, ServiceUnavailableException,
+  BadRequestException, ConflictException, ForbiddenException, HttpException, Inject, Injectable, NotFoundException, ServiceUnavailableException,
 } from '@nestjs/common';
 import { missingPhotoSlots } from '@keyif/scene-schema';
+import { AuditService } from '../audit/audit.service';
+import type { UpdateProductDto } from '../catalog/dto/vendor-product.dto';
+import { surfaceUpdateData } from '../catalog/surface-spec';
 import { CaptureEvidenceService } from '../capture-evidence/capture-evidence.service';
 import { PHOTO_MODEL_CONSENT_TEXT_UNRELEASED, PHOTO_MODEL_NOT_OPEN, PHOTO_MODEL_UNAVAILABLE, ProductPhotoSetService } from '../capture-evidence/product-photo-set.service';
 import { AppConfigService } from '../config/app-config.service';
@@ -9,12 +12,15 @@ import { PrismaService } from '../prisma/prisma.service';
 import { type PhotoModelObject, ReviewObjectError, StorageService } from '../storage/storage.service';
 import { CONSENT_POLICY, CONSENT_TEXTS, type ConsentPolicy, type ConsentTexts, isObjectCapturePurposeReleased, objectCaptureRequiredVersion } from '../users/consent';
 import { PHOTO_MODEL_LEASE_TTL_MS } from './call-limits';
-import { PhotoModelRoundStore } from './round-store';
-import { roundsLeft, type PhotoModelCaps } from './run-state';
-import { PhotoModelRunStore, type EnrolRunOutcome } from './run-store';
+import {
+  cleanSentence, parseAnswer, parseCorrectionRound, QUESTIONS_PER_VERSION_MAX, readsAsRating, SIZE_MISMATCH_OPTIONS, type CorrectionRefusal,
+} from './correction';
+import { PhotoModelRoundStore, type QueueRoundOutcome } from './round-store';
+import { isWorkingStatus, mayStartRound, PHOTO_MODEL_ROUND_RESERVE_MICRO_USD, roundsLeft, type PhotoModelCaps } from './run-state';
+import { PhotoModelRunStore, type EnrolRunOutcome, type PhotoModelVersionRow } from './run-store';
 import { photoModelGate, PHOTO_MODEL_PROMPT_VERSION, type PhotoModelGate } from './runner-rules';
 import { isGlbKeyOf, parseRenders, type PhotoModelView } from './storage-keys';
-import { vendorRunOf, type VendorPhotoModelView } from './vendor-projection';
+import { VENDOR_CAP_OPTIONS, vendorLimitsOf, vendorRunOf, type VendorPhotoModelView } from './vendor-projection';
 
 /** In-memory pauses of this process, as the judge keeps its own (spec D1): set by the runner, read by the runner and the start route. */
 @Injectable()
@@ -48,6 +54,41 @@ export interface PhotoModelProduct {
 
 const notFound = () => new NotFoundException({ code: 'NOT_FOUND', message: 'Not found.' });
 const conflict = (code: string, message: string, details?: Record<string, unknown>) => new ConflictException({ code, message, ...(details ? { details } : {}) });
+const bad = (code: string, field: string, message: string, details?: Record<string, unknown>) => new BadRequestException({ code, field, message, ...(details ? { details } : {}) });
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** Part 9: what each refusal of a correction round says (the code is the client's to show). */
+export const CORRECTION_REFUSAL_TEXT: Readonly<Record<CorrectionRefusal, string>> = {
+  ROUND_INVALID: 'Send { layer, points, baseVersionId? }; each point { text, photo?, render?, counts? } and nothing else.',
+  LAYER_INVALID: 'Choose the layer: PARTS or SURFACE.',
+  LAYERS_MIXED: 'One round corrects one layer; send the points of another layer as their own round.',
+  POINTS_COUNT: 'A round has 1 to 5 points.',
+  TEXT_INVALID: 'Each point is one sentence of at most 300 characters.',
+  TEXT_RATING: 'Write the sentence without a rating or a score; give amounts in words or in millimetres.',
+  PHOTO_MARK_INVALID: 'A photo mark names a photo of the set and a rectangle inside it (shares 0 to 1).',
+  RENDER_MARK_INVALID: 'A render mark names one of the six views of the version being corrected and a rectangle inside it (shares 0 to 1).',
+  COUNTS_INVALID: 'Counts are whole numbers from 0 to 99 for LEGS, DOORS, DRAWERS, SHELVES, CUSHIONS, or BARS_AT_MARK with a mark.',
+};
+
+/** A size in metres within the product form's bounds (`CreateProductDto`: 0.01 to 20), or null. */
+function sizeWithin(width: unknown, depth: unknown, height: unknown): { width: number; depth: number; height: number } | null {
+  const sides = [width, depth, height];
+  if (!sides.every((side) => typeof side === 'number' && Number.isFinite(side) && side >= 0.01 && side <= 20)) return null;
+  return { width: width as number, depth: depth as number, height: height as number };
+}
+const newSizeOf = (value: unknown) => (isRecord(value) && Object.keys(value).every((key) => ['width', 'depth', 'height'].includes(key)) ? sizeWithin(value.width, value.depth, value.height) : null);
+/**
+ * The scan's size as the product's (D4 "use the scan's size"): the question's flat params hold the footprint's long and short
+ * side and the height in millimetres, yaw-free. The long side goes to the larger of the declared width and depth.
+ */
+function scanSizeOf(params: unknown, declared: { width: number; depth: number }): { width: number; depth: number; height: number } | null {
+  if (!isRecord(params)) return null;
+  const { scanLongMm, scanShortMm, scanHeightMm } = params;
+  if (typeof scanLongMm !== 'number' || typeof scanShortMm !== 'number' || typeof scanHeightMm !== 'number') return null;
+  const long = scanLongMm / 1000;
+  const short = scanShortMm / 1000;
+  return declared.width >= declared.depth ? sizeWithin(long, short, scanHeightMm / 1000) : sizeWithin(short, long, scanHeightMm / 1000);
+}
 
 /** PostgreSQL ended this transaction to break a lock cycle (SQLSTATE 40P01); see the database review of part 2b. */
 function isDeadlock(error: unknown): boolean {
@@ -90,6 +131,7 @@ export class PhotoModelService {
     private readonly pause: PhotoModelPause,
     @Inject(CONSENT_POLICY) private readonly policy: ConsentPolicy,
     @Inject(CONSENT_TEXTS) private readonly texts: ConsentTexts,
+    private readonly audit: AuditService,
   ) {}
 
   /** ON only when switched on, every ceiling above 0, both private buckets set and the consent text for product photos grantable here. */
@@ -250,15 +292,185 @@ export class PhotoModelService {
     return this.view(input.vendorId, input.productId);
   }
 
-  /** `GET photo-model`: the product's newest run as its vendor sees it (`vendor-projection.ts`), or `run: null`. */
+  /**
+   * `GET photo-model`: the product's newest run as its vendor sees it (`vendor-projection.ts`), or `run: null`. Part 9: the
+   * run's rounds (the vendor's own sentences and answers back to them, and the version each round made) and the caps in
+   * words (`limits`).
+   */
   async view(vendorId: string, productId: string): Promise<VendorPhotoModelView> {
     this.assertOpen(vendorId, 'read');
     const run = (await this.runs.liveRunForVendor(vendorId, productId)) ?? (await this.runs.latestRunForVendor(vendorId, productId));
-    const left = roundsLeft(await this.runs.productUsage(productId), this.caps);
-    if (!run) return { run: null, roundsLeft: left, canStart: true };
-    const [versions, questions] = await Promise.all([this.runs.versionsForVendor(vendorId, run.id), this.rounds.questionsForVendor(vendorId, run.id, 'OPEN')]);
-    const view = vendorRunOf(productId, run, versions, questions);
-    return { run: view, roundsLeft: left, canStart: !view.canCancel };
+    const usage = await this.runs.productUsage(productId);
+    const left = roundsLeft(usage, this.caps);
+    const spendUsedUp = usage.spentMicroUsd > this.caps.productBudgetMicroUsd - PHOTO_MODEL_ROUND_RESERVE_MICRO_USD;
+    const start = mayStartRound('CORRECTION', usage, this.caps);
+    if (!run) return { run: null, roundsLeft: left, canStart: true, limits: vendorLimitsOf({ roundsLeft: left, start, spendUsedUp, run: null, versions: [] }) };
+    const [versions, questions, corrections, answered] = await Promise.all([
+      this.runs.versionsForVendor(vendorId, run.id), this.rounds.questionsForVendor(vendorId, run.id, 'OPEN'),
+      this.rounds.correctionsForVendor(vendorId, run.id), this.rounds.questionsForVendor(vendorId, run.id, 'ANSWERED'),
+    ]);
+    const view = vendorRunOf(productId, run, versions, questions, { corrections, answered });
+    return { run: view, roundsLeft: left, canStart: !view.canCancel, limits: vendorLimitsOf({ roundsLeft: left, start, spendUsedUp, run, versions }) };
+  }
+
+  // ------------------------------------------------------------------------------------------- part 9: later rounds
+
+  /**
+   * What every route that queues a round asks first, in this order: the whole gate (`assertOpen('start')`: these routes
+   * lead to paid calls), no pause (503 PHOTO_MODEL_PAUSED: a known-down Blender would eat a capped round), the product's
+   * live run (409 PHOTO_MODEL_NO_RUN), and the caller's own consent (D3: the vendor's sentences and answers are sent to the
+   * model under OBJECT_CAPTURE version 2; 400 OBJECT_CAPTURE_CONSENT_REQUIRED / OUTDATED).
+   */
+  private async roundPreconditions(input: { vendorId: string; productId: string; userId: string }) {
+    this.assertOpen(input.vendorId, 'start');
+    if (Date.now() < this.pause.startsPausedUntil) {
+      throw new ServiceUnavailableException({ code: 'PHOTO_MODEL_PAUSED', message: 'Building a model from photos is paused for a while; try again later.' });
+    }
+    const run = await this.runs.liveRunForVendor(input.vendorId, input.productId);
+    if (!run) throw conflict('PHOTO_MODEL_NO_RUN', 'This product has no model run.');
+    await this.evidence.assertObjectCaptureConsent(input.userId, 'PRODUCT_PHOTOS');
+    return run;
+  }
+
+  /** The store's refusal of a round, as the route answers it. */
+  private roundRefused(outcome: Exclude<QueueRoundOutcome, { kind: 'QUEUED' }>): never {
+    switch (outcome.kind) {
+      case 'NOT_IDLE':
+        if (outcome.status !== null && isWorkingStatus(outcome.status)) throw conflict('PHOTO_MODEL_WORKING', 'A round is being worked on; wait until its model is shown.');
+        throw conflict('PHOTO_MODEL_NO_RUN', 'This product has no model run that takes a round.');
+      case 'RUN_ENDING': throw conflict('PHOTO_MODEL_RUN_ENDING', 'The photos of this run have ended; its model files are about to be deleted.');
+      case 'CAPPED':
+        throw conflict('PHOTO_MODEL_CAP_REACHED', 'This product has used its rounds. Accept a version that exists, or ask the team.', { reason: outcome.reason, options: [...VENDOR_CAP_OPTIONS] });
+      case 'BASE_INVALID': throw bad('BASE_INVALID', 'baseVersionId', 'The version to correct is not a model of this run that can be looked at.');
+      case 'MARK_INVALID': throw bad('RENDER_MARK_INVALID', 'points', 'A mark is on a view of a version that is not this round\'s.');
+      case 'ANSWERS_INVALID': throw bad('ANSWERS_INVALID', 'answers', 'An answer is not one of the open questions, or does not fit it.');
+    }
+  }
+
+  /**
+   * POST a correction round (spec D6): 1 to 5 points of ONE layer, made into ONE new version. Validated by
+   * `parseCorrectionRound` against the live set's size; the layer FRAME is part 8's (409
+   * PHOTO_MODEL_FRAME_LAYER_UNAVAILABLE, nothing stored); the base is the given version or the newest rendered one, and must
+   * be a rendered version of the run whose files exist; a render mark must be on one of the base's six views. Rectangles
+   * are shares of the photo or the render and are only ever used to cut them. Then `queueRound` (the run's lock, the caps,
+   * the base, the marks), once more on a deadlock.
+   */
+  async queueCorrection(input: { vendorId: string; productId: string; userId: string; body: unknown }): Promise<VendorPhotoModelView> {
+    const run = await this.roundPreconditions(input);
+    const set = await this.sets.liveSetOfProduct(input.productId);
+    if (!set || set.id !== run.evidenceId) throw conflict('PHOTO_MODEL_RUN_ENDING', 'The photos of this run have ended; its model files are about to be deleted.');
+    const parsed = parseCorrectionRound(input.body, { frameCount: set.frameCount });
+    if (!parsed.ok) throw bad(parsed.code, 'points', CORRECTION_REFUSAL_TEXT[parsed.code]);
+    if (parsed.layer === 'FRAME') {
+      throw conflict('PHOTO_MODEL_FRAME_LAYER_UNAVAILABLE', 'Corrections of the frame layer (legs, bars) are not available yet; describe the change as a PARTS correction or ask the team.');
+    }
+    const base = await this.baseVersion(input.vendorId, run.id, (input.body as { baseVersionId?: unknown }).baseVersionId);
+    if (parsed.points.some((point) => point.render !== null && point.render.versionId !== base.id)) {
+      throw bad('RENDER_MARK_INVALID', 'points', 'A render mark must be on one of the six views of the version being corrected.');
+    }
+    const outcome = await retryOnDeadlock(() => this.rounds.queueRound({
+      vendorId: input.vendorId, runId: run.id, createdById: input.userId, caps: this.caps,
+      round: { origin: 'CORRECTION', layer: parsed.layer, baseVersionId: base.id, points: parsed.points },
+    }));
+    if (outcome.kind !== 'QUEUED') this.roundRefused(outcome);
+    return this.view(input.vendorId, input.productId);
+  }
+
+  /**
+   * POST answers (spec D7): the answers of one sitting to open questions of the run's NEWEST rendered version are one round
+   * (origin ANSWER). Each must name an open question of that version once, and fit its kind and options (`parseAnswer`: a
+   * count 0 to 99, one of the options, yes or no, a sentence cleaned and capped like a correction's and never a rating). A
+   * check's question and a model's are answered the same way. The size question is answered by its own route.
+   */
+  async answerQuestions(input: { vendorId: string; productId: string; userId: string; body: unknown }): Promise<VendorPhotoModelView> {
+    const run = await this.roundPreconditions(input);
+    const body = isRecord(input.body) ? input.body : null;
+    const entries = body && Array.isArray(body.answers) ? body.answers : null;
+    if (!body || !entries || entries.length < 1 || entries.length > QUESTIONS_PER_VERSION_MAX || Object.keys(body).some((key) => key !== 'answers' && key !== 'versionId')) {
+      throw bad('ANSWERS_INVALID', 'answers', `Send 1 to ${QUESTIONS_PER_VERSION_MAX} answers.`);
+    }
+    const versions = (await this.runs.versionsForVendor(input.vendorId, run.id)).filter((version) => version.status === 'READY').sort((a, b) => b.n - a.n);
+    const newest = versions[0];
+    if (!newest || (body.versionId !== undefined && body.versionId !== newest.id)) throw bad('BASE_INVALID', 'versionId', 'Only the questions of the newest model are answered.');
+    const open = (await this.rounds.questionsForVendor(input.vendorId, run.id, 'OPEN')).filter((question) => question.versionId === newest.id);
+    const answers: { questionId: string; answer: unknown }[] = [];
+    for (const entry of entries) {
+      if (!isRecord(entry) || typeof entry.questionId !== 'string') throw bad('ANSWERS_INVALID', 'answers', 'Each answer names its question.');
+      const question = open.find((candidate) => candidate.id === entry.questionId);
+      if (!question || answers.some((done) => done.questionId === question.id)) throw bad('QUESTION_UNKNOWN', 'answers', 'An answer names a question that is not open on the newest model.', { questionId: entry.questionId });
+      if (!parseAnswer(question, entry.answer)) {
+        const text = isRecord(entry.answer) ? cleanSentence(entry.answer.text) : null;
+        const code = question.kind === 'TEXT' && text !== null && readsAsRating(text) ? 'ANSWER_RATING' : 'ANSWER_INVALID';
+        throw bad(code, 'answers', code === 'ANSWER_RATING' ? 'Write the answer without a rating; give amounts in words or millimetres.' : 'An answer does not fit its question.', { questionId: question.id });
+      }
+      answers.push({ questionId: question.id, answer: entry.answer });
+    }
+    const outcome = await retryOnDeadlock(() => this.rounds.queueRound({
+      vendorId: input.vendorId, runId: run.id, createdById: input.userId, caps: this.caps, round: { origin: 'ANSWER', baseVersionId: newest.id, answers },
+    }));
+    if (outcome.kind !== 'QUEUED') this.roundRefused(outcome);
+    return this.view(input.vendorId, input.productId);
+  }
+
+  /**
+   * POST the size answer (D4, the one waiting rule): the run waits at SIZE_QUESTION. KEEP_ENTERED leaves the size;
+   * USE_SCAN takes the scan's (its long and short footprint sides go to the larger and the smaller of the declared width and
+   * depth, as declared: the scan does not know which side is the width); NEW_SIZE takes `size` (metres, 0.01 to 20, the
+   * product form's bounds). A changed size goes through the product's own update rules (`surfaceUpdateData`: an opening's
+   * spec is checked against it) in the transaction that answers the question, so `process-asset` and the listing read the
+   * same size the run continues with. Not a round: nothing is counted.
+   */
+  async answerSize(input: { vendorId: string; productId: string; userId: string; body: unknown }): Promise<VendorPhotoModelView> {
+    const run = await this.roundPreconditions(input);
+    if (run.status !== 'WAITING_VENDOR') throw conflict('PHOTO_MODEL_NOT_WAITING', 'This run is not waiting for the size.');
+    const body = isRecord(input.body) ? input.body : {};
+    const choice = SIZE_MISMATCH_OPTIONS.find((option) => option === body.choice);
+    if (!choice || Object.keys(body).some((key) => key !== 'choice' && key !== 'size')) throw bad('SIZE_ANSWER_INVALID', 'choice', 'Choose KEEP_ENTERED, USE_SCAN or NEW_SIZE.');
+    const question = (await this.rounds.questionsForVendor(input.vendorId, run.id, 'OPEN')).find((candidate) => candidate.code === 'SIZE_MISMATCH');
+    if (!question) throw conflict('PHOTO_MODEL_NOT_WAITING', 'This run is not waiting for the size.');
+    const current = await this.prisma.product.findFirst({ where: { id: input.productId, vendorId: input.vendorId, deletedAt: null }, include: { surface: true, opening: true, paramSpec: true } });
+    if (!current) throw notFound();
+    const size = choice === 'KEEP_ENTERED' ? null : choice === 'USE_SCAN' ? scanSizeOf(question.params, current) : newSizeOf(body.size);
+    if (choice !== 'KEEP_ENTERED' && !size) {
+      throw bad(choice === 'USE_SCAN' ? 'SIZE_SCAN_UNKNOWN' : 'SIZE_INVALID', 'size', 'Width, depth and height in metres, each from 0.01 to 20.');
+    }
+    await retryOnDeadlock(() => this.prisma.$transaction(async (tx) => {
+      if (size) {
+        const { fields } = surfaceUpdateData(current, size as UpdateProductDto);
+        await tx.product.update({ where: { id: current.id }, data: { width: fields.width, depth: fields.depth, height: fields.height } });
+      }
+      const answered = await this.runs.answerSizeQuestion({ vendorId: input.vendorId, runId: run.id, answer: { choice }, answeredById: input.userId }, tx);
+      if (!answered) throw conflict('PHOTO_MODEL_NOT_WAITING', 'This run is not waiting for the size.');
+    }));
+    return this.view(input.vendorId, input.productId);
+  }
+
+  /** The base of a correction: the given version or the newest rendered one; a rendered version of the run whose files exist. */
+  private async baseVersion(vendorId: string, runId: string, given: unknown): Promise<PhotoModelVersionRow> {
+    const ready = (await this.runs.versionsForVendor(vendorId, runId)).filter((version) => version.status === 'READY' && !version.filesPurged).sort((a, b) => b.n - a.n);
+    const base = given === undefined || given === null ? ready[0] : ready.find((version) => version.id === given);
+    if (!base) throw bad('BASE_INVALID', 'baseVersionId', 'The version to correct is not a model of this run that can be looked at.');
+    return base;
+  }
+
+  /**
+   * Part 9: the admin resets the product's caps (D11, orchestrator's choice 4 of part 2b): every run records what it had
+   * used as forgiven; the ledger is not touched. Audited in the same transaction (`photo_model.caps_reset`). Not gated by
+   * the switch: a reset changes no run's state and sends nothing.
+   */
+  async resetCaps(input: { productId: string; adminId: string }): Promise<{ productId: string; runs: number; roundsLeft: number }> {
+    const product = await this.prisma.product.findUnique({ where: { id: input.productId }, select: { id: true, name: true } });
+    if (!product) throw notFound();
+    const runs = await retryOnDeadlock(() => this.prisma.$transaction(async (tx) => {
+      const before = await this.runs.productUsage(product.id, tx);
+      const changed = await this.runs.resetProductCaps(product.id, tx);
+      await this.audit.record({
+        actorId: input.adminId, action: 'photo_model.caps_reset', targetType: 'Product', targetId: product.id, targetLabel: product.name,
+        metadata: { runs: changed, roundsUsedBefore: before.roundsUsed, spentMicroUsdBefore: before.spentMicroUsd.toString() },
+      }, tx);
+      return changed;
+    }));
+    return { productId: product.id, runs, roundsLeft: roundsLeft(await this.runs.productUsage(product.id), this.caps) };
   }
 
   /**

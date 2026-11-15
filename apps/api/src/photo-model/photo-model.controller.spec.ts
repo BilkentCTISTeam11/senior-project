@@ -14,9 +14,13 @@ import { ReviewObjectError, StorageService } from '../storage/storage.service';
 import { VENDOR_SCOPED_KEY } from '../tenancy/tenant.guard';
 import { TenantService } from '../tenancy/tenant.service';
 import { CONSENT_POLICY, CONSENT_TEXTS, DEFAULT_CONSENT_POLICY } from '../users/consent';
-import { GLBS_PER_MINUTE, RENDERS_PER_MINUTE, STARTS_PER_MINUTE, VendorPhotoModelController } from './photo-model.controller';
+import { ADMIN_AREA_KEY, adminMay } from '../admin/admin-access';
+import { AuditService } from '../audit/audit.service';
+import { AdminRole } from '../generated/prisma/client';
+import { AdminPhotoModelController } from './admin-photo-model.controller';
+import { GLBS_PER_MINUTE, RENDERS_PER_MINUTE, ROUNDS_PER_MINUTE, STARTS_PER_MINUTE, VendorPhotoModelController } from './photo-model.controller';
 import { PhotoModelPause, PhotoModelService } from './photo-model.service';
-import { PhotoModelRoundStore } from './round-store';
+import { PhotoModelRoundStore, type CorrectionRow, type QuestionRow, type QueueRoundOutcome } from './round-store';
 import { PhotoModelRunStore, type PhotoModelRunRow, type PhotoModelVersionRow } from './run-store';
 import { photoModelBuildKey, photoModelGlbKey, photoModelRenderKey, PHOTO_MODEL_VIEWS } from './storage-keys';
 
@@ -33,6 +37,8 @@ describe('OC-10a photo-model routes', () => {
   const productId = randomUUID();
   const RUN = '11111111-2222-4333-8444-555555555555';
   const VERSION = '22222222-2222-4333-8444-555555555555';
+  const VERSION_2 = '33333333-2222-4333-8444-555555555555';
+  const QUESTION = '44444444-2222-4333-8444-555555555555';
   const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(40, 7)]);
   const glb = Buffer.concat([Buffer.from('glTF', 'latin1'), Buffer.alloc(40, 1)]);
   const sha = (data: Buffer) => createHash('sha256').update(data).digest('hex');
@@ -41,17 +47,20 @@ describe('OC-10a photo-model routes', () => {
   const initial = () => ({
     enabled: true, allowed: [VENDOR] as string[], caller: VENDOR, owner: VENDOR, kind: 'OBJECT', deleted: false, size: { width: 1.5, depth: 0.6, height: 2.1 },
     review: true, evidence: true, capture: 200_000_000n, vendorBudget: 20_000_000n, build: 160_000_000n, v2: true,
-    set: { id: 'set-1', uploadedById: 'u', consentVersion: 2, slots: ['FRONT', 'DIAGONAL_LEFT', 'SIDE'], leased: false } as Record<string, unknown> | null,
+    set: { id: 'set-1', uploadedById: 'u', consentVersion: 2, slots: ['FRONT', 'DIAGONAL_LEFT', 'SIDE'], leased: false, frameCount: 4 } as Record<string, unknown> | null,
     callerConsent: true, uploaderConsent: true, enrol: { kind: 'INSERTED', id: RUN } as Record<string, unknown>, inFlightUntil: null as Date | null,
     run: null as PhotoModelRunRow | null, versions: [] as PhotoModelVersionRow[], inReview: false, cancelled: true, scan: [] as { id: string }[],
     aiKey: 'a-key', user: 'caller',
+    // Part 9.
+    questions: [] as QuestionRow[], corrections: [] as CorrectionRow[], queued: { kind: 'QUEUED', roundId: 'round-2' } as QueueRoundOutcome, sizeAnswered: true,
+    frameCount: 4,
   });
   /** The per-account counter's clock: moved an hour on before every test, so each starts with empty windows. */
   let clock = 0;
   const order: string[] = [];
   const state = initial();
   const runRow = (over: Partial<PhotoModelRunRow> = {}): PhotoModelRunRow => ({
-    id: RUN, productId, vendorId: VENDOR, evidenceId: 'set-1', scanAssetId: null, status: 'READY', step: 'READY', failureCode: null, roundOrigin: null, roundLayer: null,
+    id: RUN, productId, vendorId: VENDOR, evidenceId: 'set-1', scanAssetId: null, status: 'READY', step: 'READY', failureCode: null, roundOrigin: null, roundLayer: null, roundId: null,
     roundsUsed: 0, resumeAt: null, purgeDueAt: new Date('2026-12-10T00:00:00Z'), purgedAt: null, createdAt: at, finishedAt: null, ...over,
   });
   const versionRow = (over: Partial<PhotoModelVersionRow> = {}): PhotoModelVersionRow => ({
@@ -70,8 +79,16 @@ describe('OC-10a photo-model routes', () => {
     productUsage: vi.fn(async () => ({ roundsUsed: 2, spentMicroUsd: 1_000_000n })),
     hasAssetInReview: vi.fn(async () => state.inReview),
     cancelForVendor: vi.fn(async () => state.cancelled),
+    answerSizeQuestion: vi.fn(async (_input: unknown, _tx: unknown) => { order.push('answerSizeQuestion'); return state.sizeAnswered; }),
+    resetProductCaps: vi.fn(async () => 2),
   };
-  const rounds = { questionsForVendor: vi.fn(async () => []) };
+  const rounds = {
+    questionsForVendor: vi.fn(async (_vendorId: string, _runId: string, status: string | null) => state.questions.filter((question) => status === null || question.status === status)),
+    correctionsForVendor: vi.fn(async () => state.corrections),
+    queueRound: vi.fn(async (_input: Record<string, unknown>) => state.queued),
+  };
+  const productUpdate = vi.fn(async (_query: unknown) => { order.push('product.update'); return {}; });
+  const auditRecord = vi.fn(async (_entry: unknown, _tx: unknown) => ({ createdAt: at }));
   const getObject = vi.fn(async (key: string, _owner: { runId: string; n: number }) => (key.endsWith('.glb') ? { data: glb, contentType: 'model/gltf-binary' } : { data: png, contentType: 'image/png' }));
   const assertOwned = vi.fn(async (row: { vendorId: string } | null, vendorId: string) => { if (!row || row.vendorId !== vendorId) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Not found.' }); return row; });
   const consent = vi.fn(async (userId: string) => {
@@ -82,13 +99,25 @@ describe('OC-10a photo-model routes', () => {
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
-      controllers: [VendorPhotoModelController],
+      controllers: [VendorPhotoModelController, AdminPhotoModelController],
       providers: [
         PhotoModelService,
         PhotoModelPause,
         { provide: PhotoModelRunStore, useValue: runs },
         { provide: PhotoModelRoundStore, useValue: rounds },
-        { provide: PrismaService, useValue: { product: { findFirst: async (q: { where: { deletedAt: null } }) => { expect(q.where.deletedAt).toBeNull(); return productRow(); } }, $queryRaw: async () => state.scan, $transaction: async (work: (tx: unknown) => unknown) => work({}) } },
+        { provide: AuditService, useValue: { record: auditRecord } },
+        {
+          provide: PrismaService,
+          useValue: {
+            product: {
+              findFirst: async (q: { where: { deletedAt: null } }) => { expect(q.where.deletedAt).toBeNull(); return productRow(); },
+              findUnique: async () => (state.deleted ? null : { id: productId, name: 'Koltuk' }),
+              update: productUpdate,
+            },
+            $queryRaw: async () => state.scan,
+            $transaction: async (work: (tx: unknown) => unknown) => work({ product: { update: productUpdate } }),
+          },
+        },
         { provide: TenantService, useValue: { assertOwned } },
         { provide: ProductPhotoSetService, useValue: { liveSetOfProduct: async () => state.set } },
         { provide: CaptureEvidenceService, useValue: { get enabled() { return state.evidence; }, assertObjectCaptureConsent: consent } },
@@ -119,7 +148,7 @@ describe('OC-10a photo-model routes', () => {
     clock += 3_600_000;
     order.length = 0;
     Object.assign(state, initial());
-    for (const mock of [...Object.values(runs), rounds.questionsForVendor, getObject, assertOwned, consent]) mock.mockClear();
+    for (const mock of [...Object.values(runs), ...Object.values(rounds), getObject, assertOwned, consent, productUpdate, auditRecord]) mock.mockClear();
     (pause as unknown as { starts: number; claims: number }).starts = 0;
   });
 
@@ -128,6 +157,10 @@ describe('OC-10a photo-model routes', () => {
   const routes = (): [string, () => request.Test][] => [
     ['GET', () => http().get(base)], ['POST', () => http().post(base)], ['POST cancel', () => http().post(`${base}/cancel`)],
     ['GET render', () => http().get(`${base}/versions/${VERSION}/renders/front`)], ['GET glb', () => http().get(`${base}/versions/${VERSION}/glb`)],
+    // Part 9: every route that queues a round, with a body that would otherwise be taken.
+    ['POST corrections', () => http().post(`${base}/corrections`).send({ layer: 'PARTS', points: [{ text: 'Ayaklar daha ince' }] })],
+    ['POST answers', () => http().post(`${base}/answers`).send({ answers: [{ questionId: QUESTION, answer: { yes: true } }] })],
+    ['POST size-answer', () => http().post(`${base}/size-answer`).send({ choice: 'KEEP_ENTERED' })],
   ];
   const ready = () => { state.run = runRow(); state.versions = [versionRow()]; };
 
@@ -167,7 +200,7 @@ describe('OC-10a photo-model routes', () => {
     state.owner = OTHER_VENDOR;
     ready();
     for (const [name, call] of routes()) expect((await call()).status, name).toBe(404);
-    expect(assertOwned).toHaveBeenCalledTimes(5);
+    expect(assertOwned).toHaveBeenCalledTimes(8);
     expect(assertOwned.mock.calls.every((call) => call[1] === VENDOR)).toBe(true);
     state.owner = VENDOR;
     state.deleted = true;
@@ -187,9 +220,12 @@ describe('OC-10a photo-model routes', () => {
       expect(res.status).toBe(201);
       expect(runs.enrol).toHaveBeenCalledTimes(1);
       expect((runs.enrol.mock.calls[0] as unknown[])[0]).toEqual({
-        productId, vendorId: VENDOR, evidenceId: 'set-1', startedById: 'caller', scanAssetId: 'scan-9', promptVersion: 'pm-1', caps: { maxRounds: 6, productBudgetMicroUsd: 6_000_000n },
+        productId, vendorId: VENDOR, evidenceId: 'set-1', startedById: 'caller', scanAssetId: 'scan-9', promptVersion: 'pm-2', caps: { maxRounds: 6, productBudgetMicroUsd: 6_000_000n },
       });
-      expect(res.body).toEqual({ run: expect.objectContaining({ id: RUN, status: 'WORKING', step: 'PREPARING', versions: [], questions: [], canCancel: true }), roundsLeft: 4, canStart: false });
+      expect(res.body).toEqual({
+        run: expect.objectContaining({ id: RUN, status: 'WORKING', step: 'PREPARING', versions: [], questions: [], canCancel: true, rounds: [] }), roundsLeft: 4, canStart: false,
+        limits: { roundsLeft: 4, allowance: 'AVAILABLE', reached: null, whenReached: [], canCorrect: false, layers: ['PARTS', 'SURFACE'] },
+      });
     });
 
     it('the whole gate: a ceiling at 0 or a missing bucket answers 503 without a reason; the unreleased consent text has its own code', async () => {
@@ -329,7 +365,7 @@ describe('OC-10a photo-model routes', () => {
   describe('GET', () => {
     it('`run: null` for a product without a run; the stores are asked with the session\'s vendor', async () => {
       const res = await http().get(base);
-      expect(res.body).toEqual({ run: null, roundsLeft: 4, canStart: true });
+      expect(res.body).toEqual({ run: null, roundsLeft: 4, canStart: true, limits: { roundsLeft: 4, allowance: 'AVAILABLE', reached: null, whenReached: [], canCorrect: false, layers: ['PARTS', 'SURFACE'] } });
       expect(runs.liveRunForVendor).toHaveBeenCalledWith(VENDOR, productId);
       expect(runs.latestRunForVendor).toHaveBeenCalledWith(VENDOR, productId);
     });
@@ -408,6 +444,258 @@ describe('OC-10a photo-model routes', () => {
         expect([res.status, res.body.code]).toEqual([404, 'NOT_FOUND']);
         expect(res.headers['cache-control']).toBe('private, no-store');
       }
+    });
+  });
+
+  // ------------------------------------------------------------------------------------------------------------ part 9
+
+  const rect = { x: 0.1, y: 0.2, w: 0.3, h: 0.4 };
+  const correct = (body: unknown) => http().post(`${base}/corrections`).send(body as object);
+  const two = () => { state.run = runRow(); state.versions = [versionRow(), versionRow({ id: VERSION_2, n: 2, roundId: 'r2', parentVersionId: VERSION, origin: 'CORRECTION', layer: 'PARTS' })]; };
+
+  describe('part 9: POST corrections', () => {
+    it('queues ONE round of the parsed points on the newest version, by the caller, with the caps; the store\'s own checks follow; answers the projection', async () => {
+      two();
+      const res = await correct({
+        layer: 'PARTS', points: [
+          { text: '  Üç çubuk\u0000 küçük halkaya birleşir ', photo: { index: 3, rect }, render: { versionId: VERSION_2, view: 'front_left', rect }, counts: { BARS_AT_MARK: 3 } },
+          { text: 'Bu bir L olmalı, üçgen değil' },
+        ],
+      });
+      expect(res.status).toBe(201);
+      expect(rounds.queueRound).toHaveBeenCalledTimes(1);
+      expect(rounds.queueRound.mock.calls[0]![0]).toEqual({
+        vendorId: VENDOR, runId: RUN, createdById: 'caller', caps: { maxRounds: 6, productBudgetMicroUsd: 6_000_000n },
+        round: {
+          origin: 'CORRECTION', layer: 'PARTS', baseVersionId: VERSION_2, points: [
+            { text: 'Üç çubuk küçük halkaya birleşir', photo: { index: 3, rect }, render: { versionId: VERSION_2, view: 'front_left', rect }, counts: { BARS_AT_MARK: 3 } },
+            { text: 'Bu bir L olmalı, üçgen değil', photo: null, render: null, counts: null },
+          ],
+        },
+      });
+      expect(consent).toHaveBeenCalledWith('caller', 'PRODUCT_PHOTOS');
+      expect(res.body).toMatchObject({ run: { id: RUN }, limits: { layers: ['PARTS', 'SURFACE'] } });
+      // Going back: any rendered version may be the base.
+      await correct({ layer: 'SURFACE', baseVersionId: VERSION, points: [{ text: 'Renk daha koyu' }] });
+      expect((rounds.queueRound.mock.calls[1]![0] as { round: { baseVersionId: string } }).round.baseVersionId).toBe(VERSION);
+    });
+
+    it('refuses what does not parse, with the code and nothing queued: six points, two layers, an unknown photo, a rectangle outside 0..1, a long, empty or rating sentence', async () => {
+      two();
+      const cases: [unknown, string][] = [
+        [{ layer: 'PARTS', points: Array.from({ length: 6 }, () => ({ text: 'x' })) }, 'POINTS_COUNT'],
+        [{ layer: 'PARTS', points: [] }, 'POINTS_COUNT'],
+        [{ layer: 'PARTS', points: [{ text: 'a', layer: 'PARTS' }, { text: 'b', layer: 'SURFACE' }] }, 'LAYERS_MIXED'],
+        [{ layer: 'DETAIL', points: [{ text: 'a' }] }, 'LAYER_INVALID'],
+        [{ layer: 'PARTS', points: [{ text: 'a', photo: { index: 4, rect } }] }, 'PHOTO_MARK_INVALID'],
+        [{ layer: 'PARTS', points: [{ text: 'a', photo: { index: 1, rect: { ...rect, x: -0.1 } } }] }, 'PHOTO_MARK_INVALID'],
+        [{ layer: 'PARTS', points: [{ text: 'a', photo: { index: 1, rect: { x: 0.8, y: 0, w: 0.5, h: 0.5 } } }] }, 'PHOTO_MARK_INVALID'],
+        [{ layer: 'PARTS', points: [{ text: 'a', render: { versionId: VERSION_2, view: 'front', rect: { ...rect, h: 1.2 } } }] }, 'RENDER_MARK_INVALID'],
+        [{ layer: 'PARTS', points: [{ text: 'a', render: { versionId: VERSION_2, view: 'back', rect } }] }, 'RENDER_MARK_INVALID'],
+        // A render mark must be on the base version's own views.
+        [{ layer: 'PARTS', points: [{ text: 'a', render: { versionId: VERSION, view: 'front', rect } }] }, 'RENDER_MARK_INVALID'],
+        [{ layer: 'PARTS', points: [{ text: 'ş'.repeat(301) }] }, 'TEXT_INVALID'],
+        [{ layer: 'PARTS', points: [{ text: '\u0000\u0007' }] }, 'TEXT_INVALID'],
+        [{ layer: 'PARTS', points: [{ text: 'Bu model 8/10' }] }, 'TEXT_RATING'],
+        [{ layer: 'PARTS', points: [{ text: 'a', counts: { WHEELS: 4 } }] }, 'COUNTS_INVALID'],
+        [{ layer: 'PARTS', points: [{ text: 'a' }], score: 9 }, 'ROUND_INVALID'],
+        [{ layer: 'PARTS', baseVersionId: '55555555-2222-4333-8444-555555555555', points: [{ text: 'a' }] }, 'BASE_INVALID'],
+      ];
+      for (const [body, code] of cases) {
+        clock += 61_000;
+        const res = await correct(body);
+        expect([res.status, res.body.code], code).toEqual([400, code]);
+      }
+      expect(rounds.queueRound).not.toHaveBeenCalled();
+    });
+
+    it('FRAME is part 8\'s: 409 PHOTO_MODEL_FRAME_LAYER_UNAVAILABLE, nothing stored', async () => {
+      two();
+      const res = await correct({ layer: 'FRAME', points: [{ text: 'Üç çubuk küçük halkaya birleşir' }] });
+      expect([res.status, res.body.code]).toEqual([409, 'PHOTO_MODEL_FRAME_LAYER_UNAVAILABLE']);
+      expect(rounds.queueRound).not.toHaveBeenCalled();
+    });
+
+    it('the store\'s refusals: a round while one works 409, at the cap 409 with the reason and the options, a run ending 409; no run 409', async () => {
+      two();
+      const cases: [QueueRoundOutcome, string, Record<string, unknown>?][] = [
+        [{ kind: 'NOT_IDLE', status: 'RUNNING' }, 'PHOTO_MODEL_WORKING'],
+        [{ kind: 'NOT_IDLE', status: 'PENDING' }, 'PHOTO_MODEL_WORKING'],
+        [{ kind: 'CAPPED', reason: 'ROUNDS' }, 'PHOTO_MODEL_CAP_REACHED', { reason: 'ROUNDS', options: ['ACCEPT_EXISTING', 'ASK_TEAM'] }],
+        [{ kind: 'CAPPED', reason: 'SPEND' }, 'PHOTO_MODEL_CAP_REACHED', { reason: 'SPEND', options: ['ACCEPT_EXISTING', 'ASK_TEAM'] }],
+        [{ kind: 'RUN_ENDING' }, 'PHOTO_MODEL_RUN_ENDING'],
+        [{ kind: 'NOT_IDLE', status: 'CANCELLED' }, 'PHOTO_MODEL_NO_RUN'],
+      ];
+      for (const [queued, code, details] of cases) {
+        state.queued = queued;
+        const res = await correct({ layer: 'PARTS', points: [{ text: 'x' }] });
+        expect([res.status, res.body.code], code).toEqual([409, code]);
+        if (details) expect(res.body.details).toEqual(details);
+      }
+      state.run = null;
+      expect((await correct({ layer: 'PARTS', points: [{ text: 'x' }] })).body.code).toBe('PHOTO_MODEL_NO_RUN');
+    });
+
+    it('the gate of a start, the pause and the caller\'s consent: nothing is queued', async () => {
+      two();
+      Object.assign(state, { build: 0n });
+      expect((await correct({ layer: 'PARTS', points: [{ text: 'x' }] })).body.code).toBe('PHOTO_MODEL_UNAVAILABLE');
+      Object.assign(state, { build: 160_000_000n, v2: false });
+      expect((await correct({ layer: 'PARTS', points: [{ text: 'x' }] })).body.code).toBe('PHOTO_MODEL_CONSENT_TEXT_UNRELEASED');
+      Object.assign(state, { v2: true, callerConsent: false });
+      expect((await correct({ layer: 'PARTS', points: [{ text: 'x' }] })).body.code).toBe('OBJECT_CAPTURE_CONSENT_OUTDATED');
+      state.callerConsent = true;
+      pause.pauseStarts(60_000);
+      expect((await correct({ layer: 'PARTS', points: [{ text: 'x' }] })).body.code).toBe('PHOTO_MODEL_PAUSED');
+      expect(rounds.queueRound).not.toHaveBeenCalled();
+    });
+
+    it('a set that is no longer the run\'s: 409 PHOTO_MODEL_RUN_ENDING', async () => {
+      two();
+      state.set = { ...initial().set, id: 'set-2' };
+      expect((await correct({ layer: 'PARTS', points: [{ text: 'x' }] })).body.code).toBe('PHOTO_MODEL_RUN_ENDING');
+    });
+
+    it('the eleventh round route call of one account in a minute is 429', async () => {
+      two();
+      for (let i = 0; i < ROUNDS_PER_MINUTE; i++) expect((await correct({ layer: 'PARTS', points: [{ text: 'x' }] })).status).toBe(201);
+      expect((await correct({ layer: 'PARTS', points: [{ text: 'x' }] })).status).toBe(429);
+    });
+  });
+
+  describe('part 9: POST answers', () => {
+    const question = (over: Partial<QuestionRow> = {}): QuestionRow => ({
+      id: QUESTION, runId: RUN, versionId: VERSION_2, position: 0, source: 'MODEL', code: 'MODEL_LEG_COUNT', params: {}, kind: 'COUNT', options: [], photoIndex: null,
+      text: 'Kaç ayak var?', status: 'OPEN', answer: null, answeredAt: null, answerRoundId: null, createdAt: at, ...over,
+    });
+    const answer = (body: unknown) => http().post(`${base}/answers`).send(body as object);
+
+    it('the answers of one sitting to open questions of the newest version are one round', async () => {
+      two();
+      const choice = '55555555-1111-4333-8444-555555555555';
+      state.questions = [question(), question({ id: choice, kind: 'CHOICE', code: 'MODEL_MATERIAL', options: ['Ahşap', 'Metal'] })];
+      const res = await answer({ answers: [{ questionId: QUESTION, answer: { count: 3 } }, { questionId: choice, answer: { choice: 'Metal' } }] });
+      expect(res.status).toBe(201);
+      expect(rounds.queueRound.mock.calls[0]![0]).toMatchObject({
+        createdById: 'caller', round: { origin: 'ANSWER', baseVersionId: VERSION_2, answers: [{ questionId: QUESTION, answer: { count: 3 } }, { questionId: choice, answer: { choice: 'Metal' } }] },
+      });
+    });
+
+    it('validates each answer against its question; a question of an older version, an unknown one, a wrong kind, a rating text are refused', async () => {
+      two();
+      state.questions = [question(), question({ id: VERSION, versionId: VERSION, code: 'MODEL_OTHER' }), question({ id: '66666666-1111-4333-8444-555555555555', kind: 'TEXT', code: 'UNCERTAIN' })];
+      const cases: [unknown, string][] = [
+        [{ answers: [] }, 'ANSWERS_INVALID'],
+        [{ answers: [{ questionId: VERSION, answer: { count: 1 } }] }, 'QUESTION_UNKNOWN'],
+        [{ answers: [{ questionId: '77777777-1111-4333-8444-555555555555', answer: { count: 1 } }] }, 'QUESTION_UNKNOWN'],
+        [{ answers: [{ questionId: QUESTION, answer: { count: 1 } }, { questionId: QUESTION, answer: { count: 2 } }] }, 'QUESTION_UNKNOWN'],
+        [{ answers: [{ questionId: QUESTION, answer: { yes: true } }] }, 'ANSWER_INVALID'],
+        [{ answers: [{ questionId: QUESTION, answer: { count: 100 } }] }, 'ANSWER_INVALID'],
+        [{ answers: [{ questionId: '66666666-1111-4333-8444-555555555555', answer: { text: 'x'.repeat(301) } }] }, 'ANSWER_INVALID'],
+        [{ answers: [{ questionId: '66666666-1111-4333-8444-555555555555', answer: { text: 'Bence 7/10' } }] }, 'ANSWER_RATING'],
+        [{ versionId: VERSION, answers: [{ questionId: QUESTION, answer: { count: 1 } }] }, 'BASE_INVALID'],
+      ];
+      for (const [body, code] of cases) {
+        const res = await answer(body);
+        expect([res.status, res.body.code], code).toEqual([400, code]);
+      }
+      expect(rounds.queueRound).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('part 9: POST size-answer', () => {
+    const sizeQuestion = (): QuestionRow => ({
+      id: QUESTION, runId: RUN, versionId: null, position: 0, source: 'CHECK', code: 'SIZE_MISMATCH', kind: 'CHOICE', options: ['KEEP_ENTERED', 'USE_SCAN', 'NEW_SIZE'],
+      params: { scanLongMm: 1800, scanShortMm: 700, scanHeightMm: 2050, declaredLongMm: 1500, declaredShortMm: 600, declaredHeightMm: 2100 },
+      photoIndex: null, text: null, status: 'OPEN', answer: null, answeredAt: null, answerRoundId: null, createdAt: at,
+    });
+    const answerSize = (body: unknown) => http().post(`${base}/size-answer`).send(body as object);
+
+    it('USE_SCAN updates the product\'s own size (long side to the larger declared side) before the question is answered, in one transaction', async () => {
+      state.run = runRow({ status: 'WAITING_VENDOR', step: 'SIZE_QUESTION' });
+      state.questions = [sizeQuestion()];
+      const res = await answerSize({ choice: 'USE_SCAN' });
+      expect(res.status).toBe(200);
+      expect(productUpdate).toHaveBeenCalledWith({ where: { id: productId }, data: { width: 1.8, depth: 0.7, height: 2.05 } });
+      expect(order.slice(-2)).toEqual(['product.update', 'answerSizeQuestion']);
+      expect(runs.answerSizeQuestion.mock.calls[0]![0]).toEqual({ vendorId: VENDOR, runId: RUN, answer: { choice: 'USE_SCAN' }, answeredById: 'caller' });
+    });
+
+    it('NEW_SIZE takes the given size within 0.01..20 m; KEEP_ENTERED changes nothing; a run that is not waiting is 409', async () => {
+      state.run = runRow({ status: 'WAITING_VENDOR', step: 'SIZE_QUESTION' });
+      state.questions = [sizeQuestion()];
+      expect((await answerSize({ choice: 'NEW_SIZE', size: { width: 1.6, depth: 0.62, height: 2.1 } })).status).toBe(200);
+      expect(productUpdate).toHaveBeenLastCalledWith({ where: { id: productId }, data: { width: 1.6, depth: 0.62, height: 2.1 } });
+      for (const size of [undefined, { width: 0, depth: 1, height: 1 }, { width: 21, depth: 1, height: 1 }, { width: 1, depth: 1 }]) {
+        expect((await answerSize({ choice: 'NEW_SIZE', size })).body.code).toBe('SIZE_INVALID');
+      }
+      expect((await answerSize({ choice: 'MAYBE' })).body.code).toBe('SIZE_ANSWER_INVALID');
+      productUpdate.mockClear();
+      expect((await answerSize({ choice: 'KEEP_ENTERED' })).status).toBe(200);
+      expect(productUpdate).not.toHaveBeenCalled();
+      // The store found the run no longer waiting: the size change is rolled back with the transaction.
+      state.sizeAnswered = false;
+      expect((await answerSize({ choice: 'KEEP_ENTERED' })).body.code).toBe('PHOTO_MODEL_NOT_WAITING');
+      state.run = runRow();
+      expect((await answerSize({ choice: 'KEEP_ENTERED' })).body.code).toBe('PHOTO_MODEL_NOT_WAITING');
+    });
+  });
+
+  describe('part 9: GET, the rounds and the caps (rule 12)', () => {
+    it('lists the rounds as the vendor wrote them and which version each made; the caps in words; no cost, model, draft, prompt or score anywhere', async () => {
+      two();
+      state.corrections = [{
+        id: 'c1', runId: RUN, roundId: 'r2', baseVersionId: VERSION, position: 0, layer: 'PARTS', text: 'Minder havada duruyor',
+        photo: { index: 1, rect }, render: null, counts: { CUSHIONS: 1 }, createdAt: at,
+      }];
+      state.questions = [{
+        id: QUESTION, runId: RUN, versionId: VERSION, position: 0, source: 'MODEL', code: 'MODEL_LEG_COUNT', params: { part: 'leg_1' }, kind: 'COUNT', options: [], photoIndex: null,
+        text: 'Kaç ayak var?', status: 'ANSWERED', answer: { count: 3 }, answeredAt: at, answerRoundId: 'r-answer', createdAt: at,
+      }];
+      const res = await http().get(base);
+      expect(res.status).toBe(200);
+      expect(res.body.run.versions.map((version: { n: number; parentVersionId: string | null }) => [version.n, version.parentVersionId])).toEqual([[2, VERSION], [1, null]]);
+      expect(res.body.run.rounds).toEqual([
+        expect.objectContaining({ id: 'r2', origin: 'CORRECTION', layer: 'PARTS', state: 'DONE', versionId: VERSION_2, versionN: 2, points: [{ text: 'Minder havada duruyor', photo: { index: 1, rect }, render: null, counts: { CUSHIONS: 1 } }] }),
+        expect.objectContaining({ id: 'r-answer', origin: 'ANSWER', state: 'FAILED', answers: [{ questionId: QUESTION, code: 'MODEL_LEG_COUNT', kind: 'COUNT', answer: { count: 3 } }] }),
+      ]);
+      expect(res.body.limits).toEqual({ roundsLeft: 4, allowance: 'AVAILABLE', reached: null, whenReached: [], canCorrect: true, layers: ['PARTS', 'SURFACE'] });
+      const keys: string[] = [];
+      const walk = (value: unknown): void => {
+        if (Array.isArray(value)) value.forEach(walk);
+        else if (value && typeof value === 'object') for (const [key, inner] of Object.entries(value)) { keys.push(key); walk(inner); }
+      };
+      walk(res.body);
+      for (const key of keys) for (const word of ['score', 'cost', 'usd', 'model', 'draft', 'prompt', 'report', 'key', 'detail', 'amount', 'price']) expect(key.toLowerCase(), key).not.toContain(word);
+      expect(JSON.stringify(res.body)).not.toMatch(/leg_1|review\/photo-model|[0-9a-f]{64}|claude|opus/i);
+    });
+
+    it('at the cap: the reason and what the vendor can do; no correction offered', async () => {
+      two();
+      runs.productUsage.mockImplementationOnce(async () => ({ roundsUsed: 6, spentMicroUsd: 1_000_000n }));
+      expect((await http().get(base)).body.limits).toEqual({ roundsLeft: 0, allowance: 'AVAILABLE', reached: 'ROUNDS', whenReached: ['ACCEPT_EXISTING', 'ASK_TEAM'], canCorrect: false, layers: ['PARTS', 'SURFACE'] });
+      runs.productUsage.mockImplementationOnce(async () => ({ roundsUsed: 1, spentMicroUsd: 5_400_000n }));
+      expect((await http().get(base)).body.limits).toMatchObject({ roundsLeft: 0, allowance: 'USED_UP', reached: 'SPEND', canCorrect: false });
+    });
+  });
+
+  describe('part 9: the admin\'s cap reset', () => {
+    it('admins of the catalog area, a POST (a read-only role is refused by the roles guard); reset and audit in one transaction', async () => {
+      expect(Reflect.getMetadata(ROLES_KEY, AdminPhotoModelController)).toEqual(['ADMIN']);
+      expect(Reflect.getMetadata(ADMIN_AREA_KEY, AdminPhotoModelController)).toEqual(['catalog']);
+      expect(adminMay(AdminRole.ANALYST, ['catalog'], 'POST')).toBe(false);
+      expect(adminMay(AdminRole.CONTENT_EDITOR, ['catalog'], 'POST')).toBe(false);
+      for (const role of [AdminRole.MODERATOR, AdminRole.VENDOR_OPS, AdminRole.SUPER_ADMIN]) expect(adminMay(role, ['catalog'], 'POST')).toBe(true);
+      const res = await http().post(`/admin/products/${productId}/photo-model/reset-caps`);
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ productId, runs: 2, roundsLeft: 4 });
+      expect(runs.resetProductCaps).toHaveBeenCalledWith(productId, expect.anything());
+      expect(auditRecord).toHaveBeenCalledWith(
+        { actorId: 'caller', action: 'photo_model.caps_reset', targetType: 'Product', targetId: productId, targetLabel: 'Koltuk', metadata: { runs: 2, roundsUsedBefore: 2, spentMicroUsdBefore: '1000000' } },
+        expect.anything(),
+      );
+      state.deleted = true;
+      expect((await http().post(`/admin/products/${productId}/photo-model/reset-caps`)).status).toBe(404);
     });
   });
 });

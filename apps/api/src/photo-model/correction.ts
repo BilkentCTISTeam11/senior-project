@@ -58,8 +58,22 @@ export interface CorrectionPoint {
   counts: Partial<Record<CorrectionCountKey, number>> | null;
 }
 
+/**
+ * Why a round or a point is refused. Part 9 added:
+ *  - `TEXT_RATING`: the sentence holds a number that reads as a rating (`readsAsRating`: "8/10", "%70", "7 puan", stars).
+ *    Plan rules 12 and 21: nothing a vendor writes for the model reads as a score. The patterns also catch "1/2" and
+ *    "%20"; the vendor writes such amounts in words or in millimetres.
+ *  - `LAYERS_MIXED`: a point names a layer of its own that is not the round's (one round is one layer, D6).
+ *  - `ROUND_INVALID` also for a key the round or a point does not have.
+ */
 export type CorrectionRefusal =
-  | 'ROUND_INVALID' | 'LAYER_INVALID' | 'POINTS_COUNT' | 'TEXT_INVALID' | 'PHOTO_MARK_INVALID' | 'RENDER_MARK_INVALID' | 'COUNTS_INVALID';
+  | 'ROUND_INVALID' | 'LAYER_INVALID' | 'LAYERS_MIXED' | 'POINTS_COUNT' | 'TEXT_INVALID' | 'TEXT_RATING' | 'PHOTO_MARK_INVALID' | 'RENDER_MARK_INVALID'
+  | 'COUNTS_INVALID';
+
+const POINT_KEYS = new Set(['text', 'photo', 'render', 'counts', 'layer']);
+const ROUND_KEYS = new Set(['layer', 'points', 'baseVersionId']);
+const MARK_KEYS = { photo: new Set(['index', 'rect']), render: new Set(['versionId', 'view', 'rect']) } as const;
+const onlyKeys = (value: Record<string, unknown>, keys: ReadonlySet<string>): boolean => Object.keys(value).every((key) => keys.has(key));
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const share = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1;
@@ -93,13 +107,18 @@ function parseCounts(value: unknown, marked: boolean): CorrectionPoint['counts']
  * One point. `frameCount` is the live set's size (a photo mark must name one of its photos). Whether the render mark's
  * version belongs to the run is the store's to check (it knows the rows); here it must be an id and one of the six views.
  */
-export function parseCorrectionPoint(value: unknown, context: { frameCount: number }): { ok: true; point: CorrectionPoint } | { ok: false; code: CorrectionRefusal } {
-  if (!isObject(value)) return { ok: false, code: 'ROUND_INVALID' };
+export function parseCorrectionPoint(
+  value: unknown, context: { frameCount: number; layer?: PhotoModelLayer },
+): { ok: true; point: CorrectionPoint } | { ok: false; code: CorrectionRefusal } {
+  if (!isObject(value) || !onlyKeys(value, POINT_KEYS)) return { ok: false, code: 'ROUND_INVALID' };
+  if (value.layer !== undefined && value.layer !== null && value.layer !== context.layer) return { ok: false, code: 'LAYERS_MIXED' };
   const text = cleanSentence(value.text);
   if (text === null) return { ok: false, code: 'TEXT_INVALID' };
+  if (readsAsRating(text)) return { ok: false, code: 'TEXT_RATING' };
 
   let photo: CorrectionPoint['photo'] = null;
   if (value.photo !== undefined && value.photo !== null) {
+    if (isObject(value.photo) && !onlyKeys(value.photo, MARK_KEYS.photo)) return { ok: false, code: 'PHOTO_MARK_INVALID' };
     const rect = isObject(value.photo) ? parseRect(value.photo.rect) : null;
     const index = isObject(value.photo) ? value.photo.index : undefined;
     if (!rect || typeof index !== 'number' || !Number.isInteger(index) || index < 0 || index > PHOTO_INDEX_MAX || index >= context.frameCount) {
@@ -110,6 +129,7 @@ export function parseCorrectionPoint(value: unknown, context: { frameCount: numb
 
   let render: CorrectionPoint['render'] = null;
   if (value.render !== undefined && value.render !== null) {
+    if (isObject(value.render) && !onlyKeys(value.render, MARK_KEYS.render)) return { ok: false, code: 'RENDER_MARK_INVALID' };
     const rect = isObject(value.render) ? parseRect(value.render.rect) : null;
     const versionId = isObject(value.render) ? value.render.versionId : undefined;
     const view = isObject(value.render) ? PHOTO_MODEL_VIEWS.find((name) => name === (value.render as Record<string, unknown>).view) : undefined;
@@ -129,13 +149,13 @@ export function parseCorrectionRound(
   value: unknown,
   context: { frameCount: number },
 ): { ok: true; layer: PhotoModelLayer; points: CorrectionPoint[] } | { ok: false; code: CorrectionRefusal } {
-  if (!isObject(value)) return { ok: false, code: 'ROUND_INVALID' };
+  if (!isObject(value) || !onlyKeys(value, ROUND_KEYS)) return { ok: false, code: 'ROUND_INVALID' };
   const layer = PHOTO_MODEL_LAYERS.find((name) => name === value.layer);
   if (!layer) return { ok: false, code: 'LAYER_INVALID' };
   if (!Array.isArray(value.points) || value.points.length < 1 || value.points.length > CORRECTION_POINTS_MAX) return { ok: false, code: 'POINTS_COUNT' };
   const points: CorrectionPoint[] = [];
   for (const entry of value.points) {
-    const parsed = parseCorrectionPoint(entry, context);
+    const parsed = parseCorrectionPoint(entry, { ...context, layer });
     if (!parsed.ok) return parsed;
     points.push(parsed.point);
   }
@@ -280,8 +300,9 @@ export function parseAnswer(question: { kind: QuestionKind; options: readonly st
     case 'YES_NO':
       return typeof value.yes === 'boolean' ? { yes: value.yes } : null;
     case 'TEXT': {
+      // Part 9: capped and cleaned like a correction's sentence, and like it never a rating.
       const text = cleanSentence(value.text);
-      return text === null ? null : { text };
+      return text === null || readsAsRating(text) ? null : { text };
     }
   }
 }

@@ -964,3 +964,43 @@ correction round carries every earlier sentence and stated count of the run; mod
 
 **Not built:** D4's `FRAME_BAR_FROM_PHOTOS` flag. **Spike only:** `CAPTURE_SPIKE_REVIEW`, `CAPTURE_SPIKE_QUESTIONS`,
 `CAPTURE_SPIKE_FRAME_EVIDENCE`, `CAPTURE_SPIKE_SCAN`; the frame check is off unless asked for.
+
+## As built in part 9: corrections, answers, added photos, caps (2026-11-15)
+
+Code: `apps/api/src/photo-model/` (`photo-model.service.ts`, `photo-model.controller.ts`, `admin-photo-model.controller.ts`,
+`photo-model.runner.ts`, `round-input.ts`, `round-images.ts`, `prompts.ts` `roundTask`, `round-checks.ts`,
+`vendor-projection.ts`, `photo-set-run.guard.ts`), the seam's `addedById` (`capture-evidence/`). No migration, no new setting.
+
+- **Routes** (vendor, as the part 7 routes, plus the whole start gate, the start pause and the caller's own consent v2):
+  `POST …/photo-model/corrections`, `POST …/answers`, `POST …/size-answer`; `POST admin/products/:id/photo-model/reset-caps`
+  (catalog admins that may decide on models, audited `photo_model.caps_reset`). `GET` adds `run.rounds`, `limits` and
+  `parentVersionId` on versions; the caps are words (`allowance`, `reached`, `whenReached`), never an amount.
+- **A round after the first** is `PREPARE → REVISE → BUILD → RENDER`, one paid call (`roundTask`, the revise limits, effort
+  high) with the photos (`pickCallImages` with the marked photos kept), the base version's six views on one sheet and one image
+  per marked point (photo crop beside render crop, `sharp`, memory only), this round's points, **every earlier sentence of
+  the run's rounds that made a version**, every stated count (newest per key) and every answer of the run. The repair
+  re-sends the same task with what was wrong (an unreadable answer, or a blueprint that did not build); it has the revise
+  task's limits. 3 tasks per round, each with one retry, as D1/D11.
+- **Out of layer**: a PARTS round that touches the frame (metal legs and bars, `framePartIds`) is now
+  `CHANGED_OUTSIDE_LAYER` too; with `PARTS_REMOVED` these are FAIL rows the vendor confirms or corrects. Nothing is reverted.
+- **Stated counts** have no counting check in a PARTS or SURFACE round (the frame's is part 8's). They are carried as stated
+  facts into every later round and the version gets a `COUNTS_UNCHECKED` NOT_CHECKED row.
+- **Added photos**: an idle run (READY, ACCEPTED) within the caps takes them; the `PHOTOS_ADDED` round is queued in the
+  append's last transaction and a refusal rolls the photos back. The append's 409 codes are now `PHOTO_MODEL_WORKING`,
+  `PHOTO_MODEL_CAP_REACHED`, `PHOTO_MODEL_RUN_ENDING` (`PHOTO_SET_IN_USE` is gone).
+- **Size answer**: the product's size changes through `surfaceUpdateData` in the transaction that answers the question.
+  `USE_SCAN` puts the scan's long side on the larger declared side of width and depth. Still unreachable while
+  `CHECK_CALIBRATED.SIZE_MISMATCH` is false.
+
+Differences from the spec, each one function or constant:
+
+1. **FRAME corrections answer 409 `PHOTO_MODEL_FRAME_LAYER_UNAVAILABLE`** and store nothing (a queued round makes the run
+   PENDING at once; there is no "stored, not run" state). D6's "runs as PARTS when D4's condition does not hold" is part 8's.
+2. **A sentence or a text answer that reads as a rating is refused** (`TEXT_RATING`, `ANSWER_RATING`, `readsAsRating`); the
+   patterns also refuse "1/2" and "%20".
+3. **No count check** for LEGS, DOORS, DRAWERS, SHELVES, CUSHIONS in PARTS/SURFACE rounds (above); D6 offers a key "only
+   where code can count it", and the routes accept every key.
+4. **A failed round's sentences are not carried** into later rounds (nothing followed them).
+5. `PHOTO_MODEL_PROMPT_VERSION` is `pm-2`.
+
+Database checks: `apps/api/test/photo-model-runner.db-check.ts`, part 9 block, same command as part 7.

@@ -235,7 +235,7 @@ export class ProductPhotoSetService {
         if (Date.now() - started > WRITE_BUDGET_MS) throw new Error('photo set write budget exceeded');
         await this.storage.putEvidence(set.id, set.frameCount + offset, data.data);
       }
-      live = await this.prisma.$transaction((tx) => this.appendUnderLock(tx, input.productId, set, processed, slots));
+      live = await this.prisma.$transaction((tx) => this.appendUnderLock(tx, input.productId, set, processed, slots, input.userId));
     } catch (error) {
       await this.releaseAfterFailedAppend(set.id, set.frameCount);
       throw error instanceof HttpException ? error : unavailable();
@@ -394,7 +394,9 @@ export class ProductPhotoSetService {
    * that made them part of a live set — the seam's enrolment of the round, together or not at all. False: the set ended while
    * the photos were written (they were added to a set the sweep takes; no round).
    */
-  private async appendUnderLock(tx: Prisma.TransactionClient, productId: string, set: ProductPhotoSet, processed: ProcessedFrame[], slots: CapturePhotoSlot[]): Promise<boolean> {
+  private async appendUnderLock(
+    tx: Prisma.TransactionClient, productId: string, set: ProductPhotoSet, processed: ProcessedFrame[], slots: CapturePhotoSlot[], addedById: string,
+  ): Promise<boolean> {
     if (!(await lockObjectProduct(tx, productId))) throw expired();
     const [stored] = await tx.$queryRaw<{ live: boolean }[]>`
       UPDATE capture_evidence
@@ -403,8 +405,8 @@ export class ProductPhotoSetService {
       WHERE id = ${set.id} AND purged_at IS NULL AND frame_count = ${set.frameCount} AND jsonb_array_length(frames) = ${set.frameCount}
       RETURNING expires_at > clock_timestamp() AS live`;
     if (!stored) throw new Error('photo set row changed');
-    // SEAM (part 9): the PHOTOS_ADDED round, in the transaction that added the photos.
-    if (stored.live) await this.runs.onAppended(tx, { productId, evidenceId: set.id, frameCount: set.frameCount + processed.length, added: processed.length });
+    // Part 9: the PHOTOS_ADDED round, in the transaction that added the photos; a refusal rolls the photos back with it.
+    if (stored.live) await this.runs.onAppended(tx, { productId, evidenceId: set.id, frameCount: set.frameCount + processed.length, added: processed.length, addedById });
     return stored.live;
   }
 

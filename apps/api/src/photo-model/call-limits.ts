@@ -38,6 +38,16 @@ export const PHOTO_MODEL_CALL_LIMITS = {
 } as const satisfies Record<string, { maxTokens: number; timeoutMs: number }>;
 export type PhotoModelTask = keyof typeof PHOTO_MODEL_CALL_LIMITS;
 
+/**
+ * OC-10a part 9: the limits of a task in a round of a given kind. A revise round's repair re-sends the revise task with
+ * what was wrong (it answers with the whole revise object again), so it gets the revise task's limits, not the draft's:
+ * at the draft's 14 000 tokens it would be cut off (the measured revise answer reached 23 249). Every other task keeps
+ * its own. The same `maxTokens` goes to the budget look-ahead.
+ */
+export function photoModelCallLimits(kind: 'FIRST' | 'FRAME' | 'REVISE', task: PhotoModelTask): { maxTokens: number; timeoutMs: number } {
+  return kind === 'REVISE' && task === 'repair' ? PHOTO_MODEL_CALL_LIMITS.revise : PHOTO_MODEL_CALL_LIMITS[task];
+}
+
 /** The `build` scope's lease TTL in ms: 400 s, the longest deadline plus 35 s. */
 export const PHOTO_MODEL_LEASE_TTL_MS = AI_LEASE_SCOPES[PHOTO_MODEL_LEASE_SCOPE].ttlSeconds * 1000;
 

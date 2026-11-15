@@ -5,15 +5,20 @@
  * (`test/photo-model-runs.db-check.ts`), and the runner on the real store in `test/photo-model-runner.db-check.ts`.
  */
 import { randomUUID } from 'node:crypto';
-import { parseQuestions, type QuestionInput } from '../correction';
+import { parseQuestions, type CorrectionPoint, type QuestionInput } from '../correction';
 import {
   mayRetryUnderCap, mayStep, PHOTO_MODEL_ROUND_TASKS, PHOTO_MODEL_TASK_MAX_STARTS, PHOTO_MODEL_WORKER_MAX_TRIES, workerFailureEndsVersion,
-  type PhotoModelCaps, type PhotoModelRoundKind, type PhotoModelRunStatus, type PhotoModelStep,
+  type PhotoModelCaps, type PhotoModelLayer, type PhotoModelRoundKind, type PhotoModelRoundOrigin, type PhotoModelRunStatus, type PhotoModelStep,
 } from '../run-state';
+import type { CorrectionRow, QuestionRow } from '../round-store';
 import type { ClaimedRun, NewVersion, PhotoModelRunStore, PhotoModelVersionFull, PhotoModelVersionRow } from '../run-store';
+import { PHOTO_MODEL_VIEWS, photoModelRenderKey, type PhotoModelRender } from '../storage-keys';
 
 interface MemoryVersion {
   id: string; n: number; roundId: string; status: 'RENDERING' | 'READY' | 'FAILED'; failureCode: string | null; input: NewVersion; questions: QuestionInput[];
+  renders?: PhotoModelRender[] | null;
+  parentVersionId?: string | null;
+  origin?: PhotoModelRoundOrigin;
 }
 
 export class MemoryRunStore {
@@ -41,13 +46,67 @@ export class MemoryRunStore {
   /** What the run's round is: the first model unless a test says otherwise (a later round has a base version and may have a layer). */
   roundOf: Pick<ClaimedRun['round'], 'origin' | 'layer' | 'baseVersionId'> = { origin: 'FIRST', layer: null, baseVersionId: null };
   /** A rendered version of an earlier round, with this draft and the set's first three frames: the base of a later round. Returns its id. */
-  addReadyVersion(draft: Record<string, unknown>, frameShas: string[]): string {
+  addReadyVersion(draft: Record<string, unknown>, frameShas: string[], options: { renders?: boolean; checks?: unknown[] } = {}): string {
     const id = randomUUID();
+    const n = this.versions.length + 1;
+    const renders = options.renders ? PHOTO_MODEL_VIEWS.map((view) => ({ view, key: photoModelRenderKey(this.id, n, 'ab'.repeat(32), view), bytes: 100 })) : null;
     this.versions.push({
-      id, n: this.versions.length + 1, roundId: randomUUID(), status: 'READY', failureCode: null, questions: [],
-      input: { draft, frame: null, buildReport: {}, checks: [], frameShas, renderDeadlineSeconds: 1 },
+      id, n, roundId: randomUUID(), status: 'READY', failureCode: null, questions: [], renders,
+      input: { draft, frame: null, buildReport: { ok: true, notes: ['base note'], issues: [] }, checks: options.checks ?? [], frameShas, renderDeadlineSeconds: 1 },
     });
     return id;
+  }
+
+  // -------------------------------------------------------------------------------------------- part 9: later rounds
+
+  /** Corrections of the run, as `photo_model_corrections` holds them. */
+  corrections: CorrectionRow[] = [];
+  /** Questions of the run with their answers (the answered ones are what a round carries). */
+  questionRows: QuestionRow[] = [];
+
+  /**
+   * A round queued on the idle run, as `queueRound` leaves it: PENDING at PREPARE with a new round id; a CORRECTION's points
+   * are stored, the answers of an ANSWER round mark their questions ANSWERED with the round's id. Returns the round id.
+   */
+  queue(round: { origin: Exclude<PhotoModelRoundOrigin, 'FIRST'>; baseVersionId: string; layer?: PhotoModelLayer; points?: CorrectionPoint[]; answers?: { questionId: string; answer: unknown }[] }): string {
+    const roundId = randomUUID();
+    this.status = 'PENDING';
+    this.step = 'PREPARE';
+    this.roundId = roundId;
+    this.roundTasks = [];
+    this.work = null;
+    this.attempts = 0;
+    this.failureCode = null;
+    this.due = true;
+    this.roundOf = { origin: round.origin, layer: round.layer ?? null, baseVersionId: round.baseVersionId };
+    for (const [position, point] of (round.points ?? []).entries()) {
+      this.corrections.push({ ...point, id: randomUUID(), runId: this.id, roundId, baseVersionId: round.baseVersionId, position, layer: round.layer ?? 'PARTS', createdAt: new Date(Date.now() + this.corrections.length) });
+    }
+    for (const entry of round.answers ?? []) {
+      const question = this.questionRows.find((row) => row.id === entry.questionId)!;
+      Object.assign(question, { status: 'ANSWERED', answer: entry.answer, answeredAt: new Date(), answerRoundId: roundId });
+    }
+    return roundId;
+  }
+
+  /** A question of a version, open (for an ANSWER round). Returns its id. */
+  addQuestion(versionId: string, question: Partial<QuestionRow> & Pick<QuestionRow, 'source' | 'code' | 'kind'>): string {
+    const id = randomUUID();
+    this.questionRows.push({
+      id, runId: this.id, versionId, position: this.questionRows.length, params: {}, options: [], photoIndex: null, text: null, status: 'OPEN', answer: null,
+      answeredAt: null, answerRoundId: null, createdAt: new Date(), ...question,
+    });
+    return id;
+  }
+
+  async correctionsOfRunUnscoped(): Promise<CorrectionRow[]> {
+    return structuredClone(this.corrections);
+  }
+  async correctionsOfRound(_runId: string, roundId: string): Promise<CorrectionRow[]> {
+    return structuredClone(this.corrections.filter((row) => row.roundId === roundId));
+  }
+  async questionsOfRunUnscoped(_runId: string, status: QuestionRow['status'] | null = null): Promise<QuestionRow[]> {
+    return structuredClone(this.questionRows.filter((row) => status === null || row.status === status));
   }
   /** Something that happens while a call's start is being noted (the process begins to stop, say). */
   beforeNote: (() => void | Promise<void>) | undefined;
@@ -202,6 +261,7 @@ export class MemoryRunStore {
     const version: MemoryVersion = {
       id: randomUUID(), n: this.versions.length + 1, roundId: this.roundId!, status: 'RENDERING', failureCode: null, input: structuredClone(input),
       questions: parseQuestions(input.questions ?? []).filter((question) => question.code !== 'SIZE_MISMATCH'),
+      parentVersionId: this.roundOf.baseVersionId, origin: this.roundOf.origin,
     };
     this.versions.push(version);
     this.status = 'WAITING_WORKER';
@@ -266,6 +326,10 @@ export class MemoryRunStore {
   async failRound(run: ClaimedRun, failureCode: string): Promise<boolean> {
     if (!this.held(run)) return false;
     for (const version of this.versions) if (version.status === 'RENDERING') { version.status = 'FAILED'; version.failureCode = failureCode; }
+    // As the store: the answers the failed round was queued with are open again.
+    for (const question of this.questionRows) {
+      if (question.status === 'ANSWERED' && question.answerRoundId === this.roundId) Object.assign(question, { status: 'OPEN', answer: null, answeredAt: null, answerRoundId: null });
+    }
     this.endRound(this.versions.some((version) => version.status === 'READY') ? 'READY' : 'FAILED', failureCode);
     return true;
   }
@@ -286,8 +350,8 @@ export class MemoryRunStore {
 
   private rowOf(version: MemoryVersion): PhotoModelVersionFull {
     return {
-      id: version.id, runId: this.id, n: version.n, roundId: version.roundId, parentVersionId: null, origin: 'FIRST', layer: null, status: version.status,
-      failureCode: version.failureCode, checks: version.input.checks, frameCount: version.input.frameShas.length, glbKey: null, renders: null, assetId: null,
+      id: version.id, runId: this.id, n: version.n, roundId: version.roundId, parentVersionId: version.parentVersionId ?? null, origin: version.origin ?? 'FIRST', layer: null,
+      status: version.status, failureCode: version.failureCode, checks: version.input.checks, frameCount: version.input.frameShas.length, glbKey: null, renders: version.renders ?? null, assetId: null,
       acceptedAt: null, acceptance: null, createdAt: new Date(), renderedAt: null, filesPurged: false,
       draft: version.input.draft, frame: version.input.frame, buildReport: version.input.buildReport, frameShas: version.input.frameShas, validation: null,
     };

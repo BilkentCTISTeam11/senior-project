@@ -453,7 +453,7 @@ describe('OC-10a product photo set: append (review M7)', () => {
     // Asked with 3 objects written (the set's own); enrolled with all 5 written and the frames already in the row.
     expect(seen).toEqual(['may:3', 'enrol:5:5']);
     expect(runs.mayAppend).toHaveBeenCalledWith(expect.anything(), { productId: f.base.productId, evidenceId: set.id, frameCount: 3, added: 2 });
-    expect(runs.onAppended).toHaveBeenCalledWith(expect.anything(), { productId: f.base.productId, evidenceId: set.id, frameCount: 5, added: 2 });
+    expect(runs.onAppended).toHaveBeenCalledWith(expect.anything(), { productId: f.base.productId, evidenceId: set.id, frameCount: 5, added: 2, addedById: 'user-a' });
   });
 
   it('a storage failure never costs a round: nothing is enrolled; an enrolment that fails takes the frames back with it', async () => {

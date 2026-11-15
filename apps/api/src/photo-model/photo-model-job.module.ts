@@ -3,6 +3,7 @@ import { Module } from '@nestjs/common';
 import { ASSET_QUEUE } from '@keyif/jobs';
 import { AiModule } from '../ai/ai.module';
 import { ConsentPolicyModule } from '../users/consent-policy.module';
+import { AdminPhotoModelController } from './admin-photo-model.controller';
 import { PHOTO_MODEL_BUILDER, ThreadedPhotoModelBuilder } from './photo-model-builder';
 import { VendorPhotoModelController } from './photo-model.controller';
 import { PhotoModelModule } from './photo-model.module';
@@ -19,7 +20,7 @@ import { PhotoModelPurgeSweep } from './photo-model.sweep';
  */
 @Module({
   imports: [AiModule, ConsentPolicyModule, PhotoModelModule, BullModule.registerQueue({ name: ASSET_QUEUE })],
-  controllers: [VendorPhotoModelController],
+  controllers: [VendorPhotoModelController, AdminPhotoModelController],
   providers: [
     PhotoModelPause,
     PhotoModelService,

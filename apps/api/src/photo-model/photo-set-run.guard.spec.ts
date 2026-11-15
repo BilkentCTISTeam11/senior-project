@@ -1,29 +1,37 @@
 import { describe, expect, it, vi } from 'vitest';
+import type { AppConfigService } from '../config/app-config.service';
 import type { Prisma } from '../generated/prisma/client';
 import { PhotoSetRunGuard } from './photo-set-run.guard';
+import type { PhotoModelRoundStore, QueueRoundOutcome } from './round-store';
 import type { PhotoModelRunStatus } from './run-state';
 import type { PhotoModelRunStore } from './run-store';
 
-/** OC-10a part 7: what a run says when its photo set is replaced or grows (the seam of `ProductPhotoSetService`). */
+/** OC-10a parts 7 and 9: what a run says when its photo set is replaced or grows (the seam of `ProductPhotoSetService`). */
 const tx = { marker: 'tx' } as unknown as Prisma.TransactionClient;
 const set = { productId: 'p', evidenceId: 'e' };
-function setup(run: { id: string; status: PhotoModelRunStatus } | null, inReview = false) {
+const config = { photoModel: { maxRounds: 6, productBudgetMicroUsd: 6_000_000n } } as unknown as AppConfigService;
+function setup(run: { id: string; status: PhotoModelRunStatus } | null, options: { inReview?: boolean; usage?: { roundsUsed: number; spentMicroUsd: bigint }; queued?: QueueRoundOutcome } = {}) {
   const runs = {
-    liveRunOfEvidenceUnscoped: vi.fn(async () => run),
-    hasAssetInReview: vi.fn(async () => inReview),
+    liveRunOfEvidenceUnscoped: vi.fn(async () => (run ? { ...run, vendorId: 'vendor-1' } : null)),
+    hasAssetInReview: vi.fn(async () => options.inReview ?? false),
     cancelUnscoped: vi.fn(async () => (run ? [run.id] : [])),
+    productUsage: vi.fn(async () => options.usage ?? { roundsUsed: 0, spentMicroUsd: 0n }),
+    versionsOfRunUnscoped: vi.fn(async () => [{ id: 'v1', n: 1, status: 'READY' }, { id: 'v2', n: 2, status: 'READY' }, { id: 'v3', n: 3, status: 'FAILED' }]),
   };
-  return { guard: new PhotoSetRunGuard(runs as unknown as PhotoModelRunStore), runs };
+  const rounds = { queueRound: vi.fn(async (): Promise<QueueRoundOutcome> => options.queued ?? { kind: 'QUEUED', roundId: 'round-1' }) };
+  return { guard: new PhotoSetRunGuard(runs as unknown as PhotoModelRunStore, rounds as unknown as PhotoModelRoundStore, config), runs, rounds };
 }
+const append = { ...set, frameCount: 3, added: 1 };
 
 describe('PhotoSetRunGuard', () => {
-  it('a set no run uses may be replaced and may grow; nothing is cancelled', async () => {
+  it('a set no run uses may be replaced and may grow; nothing is cancelled or queued', async () => {
     const t = setup(null);
     await t.guard.mayReplace(tx, set);
     await t.guard.beforeReplace(tx, { ...set, replacedById: 'n' });
-    await t.guard.mayAppend(tx, { ...set, frameCount: 3, added: 1 });
-    await t.guard.onAppended();
+    await t.guard.mayAppend(tx, append);
+    await t.guard.onAppended(tx, { ...append, frameCount: 4, addedById: 'u' });
     expect(t.runs.cancelUnscoped).not.toHaveBeenCalled();
+    expect(t.rounds.queueRound).not.toHaveBeenCalled();
   });
 
   it('replacing cancels the run that uses the set, in the caller\'s transaction, as SET_REPLACED; asking first changes nothing', async () => {
@@ -37,7 +45,7 @@ describe('PhotoSetRunGuard', () => {
 
   it('while an asset of the run waits for an admin the set is not replaced: 409 at the question and again at the replace, whatever the run\'s status', async () => {
     for (const status of ['ACCEPTED', 'READY', 'PENDING'] as const) {
-      const t = setup({ id: 'run-1', status }, true);
+      const t = setup({ id: 'run-1', status }, { inReview: true });
       await expect(t.guard.mayReplace(tx, set)).rejects.toMatchObject({ status: 409, response: { code: 'PHOTO_MODEL_IN_REVIEW' } });
       await expect(t.guard.beforeReplace(tx, { ...set, replacedById: 'n' })).rejects.toMatchObject({ status: 409 });
       expect(t.runs.hasAssetInReview).toHaveBeenCalledWith('run-1', tx);
@@ -45,12 +53,36 @@ describe('PhotoSetRunGuard', () => {
     }
   });
 
-  it('photos are not added to a set a live run uses: while it works on a round, and while it is idle (until part 9 queues the round)', async () => {
+  it('part 9: no photo is added while the run works on a round', async () => {
     for (const status of ['PENDING', 'RUNNING', 'WAITING_WORKER', 'WAITING_VENDOR', 'WAITING_BUDGET'] as const) {
-      await expect(setup({ id: 'r', status }).guard.mayAppend(tx, { ...set, frameCount: 3, added: 1 })).rejects.toMatchObject({ status: 409, response: { code: 'PHOTO_MODEL_WORKING' } });
+      await expect(setup({ id: 'r', status }).guard.mayAppend(tx, append)).rejects.toMatchObject({ status: 409, response: { code: 'PHOTO_MODEL_WORKING' } });
     }
-    for (const status of ['READY', 'ACCEPTED'] as const) {
-      await expect(setup({ id: 'r', status }).guard.mayAppend(tx, { ...set, frameCount: 3, added: 1 })).rejects.toMatchObject({ status: 409, response: { code: 'PHOTO_SET_IN_USE' } });
+  });
+
+  it('part 9: an idle run takes added photos within the caps; at a cap the append is refused with the reason and what the vendor can do', async () => {
+    for (const status of ['READY', 'ACCEPTED'] as const) await expect(setup({ id: 'r', status }).guard.mayAppend(tx, append)).resolves.toBeUndefined();
+    await expect(setup({ id: 'r', status: 'READY' }, { usage: { roundsUsed: 6, spentMicroUsd: 0n } }).guard.mayAppend(tx, append))
+      .rejects.toMatchObject({ status: 409, response: { code: 'PHOTO_MODEL_CAP_REACHED', details: { reason: 'ROUNDS', options: ['ACCEPT_EXISTING', 'ASK_TEAM'] } } });
+    await expect(setup({ id: 'r', status: 'READY' }, { usage: { roundsUsed: 0, spentMicroUsd: 5_340_001n } }).guard.mayAppend(tx, append))
+      .rejects.toMatchObject({ status: 409, response: { code: 'PHOTO_MODEL_CAP_REACHED', details: { reason: 'SPEND' } } });
+  });
+
+  it('part 9: the PHOTOS_ADDED round is queued in the transaction that added the photos, on the newest rendered version, by the uploader', async () => {
+    const t = setup({ id: 'run-1', status: 'READY' });
+    await t.guard.onAppended(tx, { ...append, frameCount: 4, addedById: 'uploader' });
+    expect(t.runs.liveRunOfEvidenceUnscoped).toHaveBeenLastCalledWith('e', tx, true);
+    expect(t.rounds.queueRound).toHaveBeenCalledWith({
+      vendorId: 'vendor-1', runId: 'run-1', createdById: 'uploader', caps: { maxRounds: 6, productBudgetMicroUsd: 6_000_000n }, round: { origin: 'PHOTOS_ADDED', baseVersionId: 'v2' },
+    }, tx);
+  });
+
+  it('part 9: a refusal at the last moment throws, so the photos are rolled back with it (a round queued meanwhile, a cap, an ending run)', async () => {
+    const cases: [QueueRoundOutcome, string][] = [
+      [{ kind: 'NOT_IDLE', status: 'PENDING' }, 'PHOTO_MODEL_WORKING'], [{ kind: 'CAPPED', reason: 'SPEND' }, 'PHOTO_MODEL_CAP_REACHED'], [{ kind: 'RUN_ENDING' }, 'PHOTO_MODEL_RUN_ENDING'],
+    ];
+    for (const [queued, code] of cases) {
+      await expect(setup({ id: 'run-1', status: 'READY' }, { queued }).guard.onAppended(tx, { ...append, frameCount: 4, addedById: 'u' })).rejects.toMatchObject({ status: 409, response: { code } });
     }
+    await expect(setup({ id: 'run-1', status: 'RUNNING' }).guard.onAppended(tx, { ...append, frameCount: 4, addedById: 'u' })).rejects.toMatchObject({ response: { code: 'PHOTO_MODEL_WORKING' } });
   });
 });

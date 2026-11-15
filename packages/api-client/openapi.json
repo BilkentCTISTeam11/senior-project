@@ -9831,6 +9831,79 @@
         ],
         "type": "object"
       },
+      "PhotoModelAnswerBody": {
+        "properties": {
+          "answer": {
+            "additionalProperties": {
+              "oneOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            },
+            "description": "By the question's kind: { count } | { choice } (one of its options) | { yes } | { text } (a sentence of at most 300 characters, no rating)",
+            "type": "object"
+          },
+          "questionId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "questionId",
+          "answer"
+        ],
+        "type": "object"
+      },
+      "PhotoModelAnswersBody": {
+        "properties": {
+          "answers": {
+            "items": {
+              "$ref": "#/components/schemas/PhotoModelAnswerBody"
+            },
+            "maxItems": 5,
+            "minItems": 1,
+            "type": "array"
+          },
+          "versionId": {
+            "description": "The newest rendered version, whose questions are answered; refused when it is not the newest",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "answers"
+        ],
+        "type": "object"
+      },
+      "PhotoModelCapsResetResponse": {
+        "properties": {
+          "productId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "roundsLeft": {
+            "description": "Correction rounds the product may start after the reset",
+            "type": "integer"
+          },
+          "runs": {
+            "description": "Runs of the product whose use was forgiven",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "productId",
+          "runs",
+          "roundsLeft"
+        ],
+        "type": "object"
+      },
       "PhotoModelCheckResponse": {
         "properties": {
           "action": {
@@ -9878,6 +9951,162 @@
           "question",
           "reshoot",
           "action"
+        ],
+        "type": "object"
+      },
+      "PhotoModelCorrectionBody": {
+        "properties": {
+          "baseVersionId": {
+            "description": "The version to correct (any rendered version of the run: that is how a vendor goes back); default the newest",
+            "format": "uuid",
+            "type": "string"
+          },
+          "layer": {
+            "description": "One layer per round. FRAME answers 409 PHOTO_MODEL_FRAME_LAYER_UNAVAILABLE until the frame layer ships",
+            "enum": [
+              "PARTS",
+              "SURFACE",
+              "FRAME"
+            ],
+            "type": "string"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/PhotoModelCorrectionPointBody"
+            },
+            "maxItems": 5,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "layer",
+          "points"
+        ],
+        "type": "object"
+      },
+      "PhotoModelCorrectionPointBody": {
+        "properties": {
+          "counts": {
+            "additionalProperties": {
+              "maximum": 99,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "description": "Stated counts (keys LEGS, DOORS, DRAWERS, SHELVES, CUSHIONS, BARS_AT_MARK; whole numbers 0 to 99); BARS_AT_MARK needs a mark",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "photo": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PhotoModelPhotoMarkResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A rectangle on a photo of the live set"
+          },
+          "render": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PhotoModelRenderMarkResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A rectangle on one of the six views of the base version"
+          },
+          "text": {
+            "description": "One sentence in the vendor's language, at most 300 characters after control characters are taken out; no rating or score",
+            "maxLength": 300,
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "type": "object"
+      },
+      "PhotoModelLimitsResponse": {
+        "properties": {
+          "allowance": {
+            "description": "What the product may still use, in words: USED_UP once no round may start for it. Never an amount",
+            "enum": [
+              "AVAILABLE",
+              "USED_UP"
+            ],
+            "type": "string"
+          },
+          "canCorrect": {
+            "description": "A correction, answers or added photos would be taken as a round now",
+            "type": "boolean"
+          },
+          "layers": {
+            "description": "The layers a correction may name today (FRAME comes with the frame layer)",
+            "items": {
+              "enum": [
+                "PARTS",
+                "SURFACE"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "reached": {
+            "description": "Which cap stops a new round, or null",
+            "enum": [
+              "ROUNDS",
+              "SPEND",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "roundsLeft": {
+            "type": "integer"
+          },
+          "whenReached": {
+            "description": "What the vendor can do once a cap is reached: accept a version that exists, or ask the team; empty otherwise",
+            "items": {
+              "enum": [
+                "ACCEPT_EXISTING",
+                "ASK_TEAM"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "roundsLeft",
+          "allowance",
+          "reached",
+          "whenReached",
+          "canCorrect",
+          "layers"
+        ],
+        "type": "object"
+      },
+      "PhotoModelPhotoMarkResponse": {
+        "properties": {
+          "index": {
+            "description": "The photo's number in the set, from 0",
+            "type": "integer"
+          },
+          "rect": {
+            "$ref": "#/components/schemas/PhotoModelRectResponse"
+          }
+        },
+        "required": [
+          "index",
+          "rect"
         ],
         "type": "object"
       },
@@ -9963,6 +10192,62 @@
         ],
         "type": "object"
       },
+      "PhotoModelRectResponse": {
+        "properties": {
+          "h": {
+            "description": "Height, a share of the image height; y + h ≤ 1",
+            "type": "number"
+          },
+          "w": {
+            "description": "Width, a share of the image width; x + w ≤ 1",
+            "type": "number"
+          },
+          "x": {
+            "description": "Left edge, a share of the image width (0 to 1)",
+            "type": "number"
+          },
+          "y": {
+            "description": "Top edge, a share of the image height (0 to 1)",
+            "type": "number"
+          }
+        },
+        "required": [
+          "x",
+          "y",
+          "w",
+          "h"
+        ],
+        "type": "object"
+      },
+      "PhotoModelRenderMarkResponse": {
+        "properties": {
+          "rect": {
+            "$ref": "#/components/schemas/PhotoModelRectResponse"
+          },
+          "versionId": {
+            "description": "The version whose view was marked (the round's base)",
+            "format": "uuid",
+            "type": "string"
+          },
+          "view": {
+            "enum": [
+              "front",
+              "front_left",
+              "front_right",
+              "left",
+              "top_front",
+              "back_left"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "versionId",
+          "view",
+          "rect"
+        ],
+        "type": "object"
+      },
       "PhotoModelRenderResponse": {
         "properties": {
           "path": {
@@ -9993,6 +10278,14 @@
             "description": "The product has no live run",
             "type": "boolean"
           },
+          "limits": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PhotoModelLimitsResponse"
+              }
+            ],
+            "description": "Part 9: the product's caps in words, and what the vendor can do"
+          },
           "roundsLeft": {
             "description": "Correction rounds the product may still start, over all of its runs",
             "type": "integer"
@@ -10012,7 +10305,193 @@
         "required": [
           "run",
           "roundsLeft",
-          "canStart"
+          "canStart",
+          "limits"
+        ],
+        "type": "object"
+      },
+      "PhotoModelRoundAnswerResponse": {
+        "properties": {
+          "answer": {
+            "additionalProperties": {
+              "oneOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            },
+            "description": "The answer as given: { count } | { choice } | { yes } | { text }",
+            "type": "object"
+          },
+          "code": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "COUNT",
+              "CHOICE",
+              "YES_NO",
+              "TEXT"
+            ],
+            "type": "string"
+          },
+          "questionId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "questionId",
+          "code",
+          "kind",
+          "answer"
+        ],
+        "type": "object"
+      },
+      "PhotoModelRoundPointResponse": {
+        "properties": {
+          "counts": {
+            "additionalProperties": {
+              "maximum": 99,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "description": "Stated counts by closed key (keys LEGS, DOORS, DRAWERS, SHELVES, CUSHIONS, BARS_AT_MARK; whole numbers 0 to 99)",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "photo": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PhotoModelPhotoMarkResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "render": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PhotoModelRenderMarkResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "text": {
+            "description": "The vendor's own sentence, as stored (control characters taken out)",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "photo",
+          "render",
+          "counts"
+        ],
+        "type": "object"
+      },
+      "PhotoModelRoundResponse": {
+        "properties": {
+          "answers": {
+            "description": "An ANSWER round's answers",
+            "items": {
+              "$ref": "#/components/schemas/PhotoModelRoundAnswerResponse"
+            },
+            "type": "array"
+          },
+          "baseVersionId": {
+            "description": "The version the round started from",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "description": "When it was sent; null for a working round with nothing stored yet",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "layer": {
+            "enum": [
+              "FRAME",
+              "PARTS",
+              "SURFACE",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "origin": {
+            "enum": [
+              "CORRECTION",
+              "ANSWER",
+              "PHOTOS_ADDED"
+            ],
+            "type": "string"
+          },
+          "points": {
+            "description": "A CORRECTION's points, in the vendor's order",
+            "items": {
+              "$ref": "#/components/schemas/PhotoModelRoundPointResponse"
+            },
+            "type": "array"
+          },
+          "state": {
+            "description": "WORKING: under way; DONE: it made versionId; FAILED: it made no version (the run is READY again with run.reason; the round is counted)",
+            "enum": [
+              "WORKING",
+              "DONE",
+              "FAILED"
+            ],
+            "type": "string"
+          },
+          "versionId": {
+            "description": "The version the round made",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "versionN": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "origin",
+          "layer",
+          "baseVersionId",
+          "createdAt",
+          "state",
+          "versionId",
+          "versionN",
+          "points",
+          "answers"
         ],
         "type": "object"
       },
@@ -10083,6 +10562,13 @@
               "null"
             ]
           },
+          "rounds": {
+            "description": "Part 9: the run's rounds after the first, oldest first (a round not stored yet last)",
+            "items": {
+              "$ref": "#/components/schemas/PhotoModelRoundResponse"
+            },
+            "type": "array"
+          },
           "status": {
             "enum": [
               "WORKING",
@@ -10131,7 +10617,54 @@
           "filesPurged",
           "canCancel",
           "versions",
-          "questions"
+          "questions",
+          "rounds"
+        ],
+        "type": "object"
+      },
+      "PhotoModelSizeAnswerBody": {
+        "properties": {
+          "choice": {
+            "enum": [
+              "KEEP_ENTERED",
+              "USE_SCAN",
+              "NEW_SIZE"
+            ],
+            "type": "string"
+          },
+          "size": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PhotoModelSizeBody"
+              }
+            ],
+            "description": "Required for NEW_SIZE"
+          }
+        },
+        "required": [
+          "choice"
+        ],
+        "type": "object"
+      },
+      "PhotoModelSizeBody": {
+        "properties": {
+          "depth": {
+            "description": "metres, 0.01 to 20",
+            "type": "number"
+          },
+          "height": {
+            "description": "metres, 0.01 to 20",
+            "type": "number"
+          },
+          "width": {
+            "description": "metres, 0.01 to 20",
+            "type": "number"
+          }
+        },
+        "required": [
+          "width",
+          "depth",
+          "height"
         ],
         "type": "object"
       },
@@ -10195,6 +10728,14 @@
             ],
             "type": "string"
           },
+          "parentVersionId": {
+            "description": "The version this one was made from (the round's base); null for the first model",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "renders": {
             "description": "The six views; empty once the files are deleted",
             "items": {
@@ -10213,6 +10754,7 @@
         "required": [
           "id",
           "n",
+          "parentVersionId",
           "origin",
           "layer",
           "createdAt",
@@ -19502,6 +20044,42 @@
           }
         ],
         "summary": "OC-09: the newest pre-checks of a product (newest first; `limit` 1–50, default 20): what the model read and what the vendor was told. Calls no model. 404 for an unknown or non-object product.",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/products/{productId}/photo-model/reset-caps": {
+      "post": {
+        "operationId": "AdminPhotoModelController_reset_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "productId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoModelCapsResetResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "OC-10a: resets the product's photo-model caps (rounds and spend over all of its runs) to zero. Catalog admins that may decide on models; audited (`photo_model.caps_reset`). 403 ADMIN_AREA_FORBIDDEN for a read-only role; 404 for an unknown product.",
         "tags": [
           "admin"
         ]
@@ -29646,6 +30224,52 @@
         ]
       }
     },
+    "/api/v1/vendor/products/{productId}/photo-model/answers": {
+      "post": {
+        "operationId": "VendorPhotoModelController_answer_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "productId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhotoModelAnswersBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoModelResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Part 9: answers to open questions of the newest rendered version, as one round (one new version). Closed answers by kind: { count } 0 to 99, { choice } one of the question's options, { yes }; { text } is one sentence of at most 300 characters, no rating. Answers the projection. 503 PHOTO_MODEL_UNAVAILABLE (switched off); 403 PHOTO_MODEL_NOT_OPEN (the vendor is not on the list yet); 503 PHOTO_MODEL_CONSENT_TEXT_UNRELEASED, PHOTO_MODEL_PAUSED; 400 OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED, ANSWERS_INVALID, BASE_INVALID, QUESTION_UNKNOWN, ANSWER_INVALID, ANSWER_RATING (the last three with details.questionId); 409 PHOTO_MODEL_NO_RUN, PHOTO_MODEL_WORKING, PHOTO_MODEL_RUN_ENDING, PHOTO_MODEL_CAP_REACHED",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
     "/api/v1/vendor/products/{productId}/photo-model/cancel": {
       "post": {
         "operationId": "VendorPhotoModelController_cancel_v1",
@@ -29677,6 +30301,98 @@
           }
         ],
         "summary": "Cancels the product's live run; its renders and file are deleted soon after. 503 PHOTO_MODEL_UNAVAILABLE (switched off); 403 PHOTO_MODEL_NOT_OPEN (the vendor is not on the list yet); 409 PHOTO_MODEL_NO_RUN, PHOTO_MODEL_IN_REVIEW",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/products/{productId}/photo-model/corrections": {
+      "post": {
+        "operationId": "VendorPhotoModelController_correct_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "productId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhotoModelCorrectionBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoModelResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Part 9: a correction round: 1 to 5 points of ONE layer (PARTS or SURFACE), each one sentence (≤ 300 characters, no rating) with an optional photo rectangle, an optional rectangle on one of the six views of the base version and optional closed counts. Makes ONE new version from the base (default: the newest). Rectangles are shares (0 to 1) of the photo or the render. Answers the projection. 503 PHOTO_MODEL_UNAVAILABLE (switched off); 403 PHOTO_MODEL_NOT_OPEN (the vendor is not on the list yet); 503 PHOTO_MODEL_CONSENT_TEXT_UNRELEASED, PHOTO_MODEL_PAUSED; 400 OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED, ROUND_INVALID, LAYER_INVALID, LAYERS_MIXED, POINTS_COUNT, TEXT_INVALID, TEXT_RATING, PHOTO_MARK_INVALID, RENDER_MARK_INVALID, COUNTS_INVALID, BASE_INVALID (each with `field`); 409 PHOTO_MODEL_NO_RUN, PHOTO_MODEL_WORKING (a round is under way), PHOTO_MODEL_RUN_ENDING, PHOTO_MODEL_CAP_REACHED (details.reason ROUNDS | SPEND, details.options ACCEPT_EXISTING, ASK_TEAM), PHOTO_MODEL_FRAME_LAYER_UNAVAILABLE (nothing is stored)",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/products/{productId}/photo-model/size-answer": {
+      "post": {
+        "operationId": "VendorPhotoModelController_answerSize_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "productId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhotoModelSizeAnswerBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoModelResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Part 9: the answer to the size question while the run waits for it (WAITING_ANSWER): KEEP_ENTERED, USE_SCAN (the scan's long and short side go to the larger and the smaller of the declared width and depth) or NEW_SIZE with `size` in metres. A changed size is the product's own (the listing and the model check read it). Not a round. 503 PHOTO_MODEL_UNAVAILABLE (switched off); 403 PHOTO_MODEL_NOT_OPEN (the vendor is not on the list yet); 503 PHOTO_MODEL_CONSENT_TEXT_UNRELEASED, PHOTO_MODEL_PAUSED; 400 OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED, SIZE_ANSWER_INVALID, SIZE_INVALID, SIZE_SCAN_UNKNOWN, OPENING_SPEC_INVALID; 409 PHOTO_MODEL_NO_RUN, PHOTO_MODEL_NOT_WAITING",
         "tags": [
           "vendor"
         ]

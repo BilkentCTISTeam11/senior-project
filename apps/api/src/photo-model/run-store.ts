@@ -79,6 +79,8 @@ export interface PhotoModelRunRow {
   failureCode: string | null;
   roundOrigin: PhotoModelRoundOrigin | null;
   roundLayer: PhotoModelLayer | null;
+  /** The round under way (part 9: the vendor's history shows it as working); null when none is. */
+  roundId: string | null;
   roundsUsed: number;
   resumeAt: Date | null;
   purgeDueAt: Date;
@@ -152,7 +154,7 @@ export type EnrolRunOutcome =
 interface RunDbRow {
   id: string; product_id: string | null; vendor_id: string | null; evidence_id: string | null; scan_asset_id: string | null;
   status: PhotoModelRunStatus; step: PhotoModelStep; failure_code: string | null; round_origin: PhotoModelRoundOrigin | null;
-  round_layer: PhotoModelLayer | null; rounds_used: number; resume_at: Date | null; purge_due_at: Date; purged_at: Date | null;
+  round_layer: PhotoModelLayer | null; round_id: string | null; rounds_used: number; resume_at: Date | null; purge_due_at: Date; purged_at: Date | null;
   created_at: Date; finished_at: Date | null;
 }
 interface VersionDbRow {
@@ -163,7 +165,7 @@ interface VersionDbRow {
 interface VersionFullDbRow extends VersionDbRow { draft: unknown; frame: unknown; build_report: unknown; frame_shas: unknown; validation: unknown }
 
 const RUN_COLUMNS = Prisma.sql`r.id, r.product_id, r.vendor_id, r.evidence_id, r.scan_asset_id, r.status, r.step, r.failure_code, r.round_origin, r.round_layer,
-  r.rounds_used, r.resume_at, r.purge_due_at, r.purged_at, r.created_at, r.finished_at`;
+  r.round_id, r.rounds_used, r.resume_at, r.purge_due_at, r.purged_at, r.created_at, r.finished_at`;
 /** No draft, frame or build report: they never leave the runner (D10). Expects `photo_model_versions v JOIN photo_model_runs r ON r.id = v.run_id`. */
 const VERSION_COLUMNS = Prisma.sql`v.id, v.run_id, v.n, v.round_id, v.parent_version_id, v.origin, v.layer, v.status, v.failure_code, v.checks,
   jsonb_array_length(v.frame_shas) AS frame_count, v.glb_key, v.renders, v.asset_id, v.accepted_at, v.acceptance, v.created_at, v.rendered_at,
@@ -171,7 +173,7 @@ const VERSION_COLUMNS = Prisma.sql`v.id, v.run_id, v.n, v.round_id, v.parent_ver
 
 const runOf = (row: RunDbRow): PhotoModelRunRow => ({
   id: row.id, productId: row.product_id, vendorId: row.vendor_id, evidenceId: row.evidence_id, scanAssetId: row.scan_asset_id, status: row.status,
-  step: row.step, failureCode: row.failure_code, roundOrigin: row.round_origin, roundLayer: row.round_layer, roundsUsed: row.rounds_used,
+  step: row.step, failureCode: row.failure_code, roundOrigin: row.round_origin, roundLayer: row.round_layer, roundId: row.round_id ?? null, roundsUsed: row.rounds_used,
   resumeAt: row.resume_at, purgeDueAt: row.purge_due_at, purgedAt: row.purged_at, createdAt: row.created_at, finishedAt: row.finished_at,
 });
 const versionOf = (row: VersionDbRow): PhotoModelVersionRow => ({

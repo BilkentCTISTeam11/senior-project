@@ -13,6 +13,13 @@
  * cancelling its run; shutdown aborting a call. Part 7 review: the consent withdrawn, or the set ending, during the first
  * call (no repair is sent: M2); a due run ended in a committed step before a start that is then refused (minor 1).
  *
+ * Part 9 (rounds after the first, on the real round store): a correction round end to end (the route's parse, the stored
+ * points, REVISE with the base's renders, version 2 with its parent and its round rows, READY, the vendor's history) and a
+ * second round that carries the first one's sentence; the cap refusing the seventh round; a round while one runs; a failed
+ * ANSWER round returning to READY with its answers open again; added photos queued as a round in the append's
+ * transaction (and rolled back with it when refused); the size answer changing the product's own size; the admin reset,
+ * audited. The audit row it writes stays (the audit log is append-only); the database is disposable.
+ *
  * Runs only against a disposable local database named in PHOTO_MODEL_DB_CHECK_DATABASE (and equal to DATABASE_URL's),
  * migrated to head, never one of the shared development databases:
  *   PHOTO_MODEL_DB_CHECK_DATABASE=oc10a_tmp_xxxx DATABASE_URL=postgresql://…@localhost:5432/oc10a_tmp_xxxx \
@@ -26,14 +33,14 @@ import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { photoModelJobSchema } from '@keyif/jobs/photo-model';
 import { AiError } from '../src/ai/ai.errors';
-import type { AuditService } from '../src/audit/audit.service';
+import { AuditService } from '../src/audit/audit.service';
 import { CaptureEvidenceService } from '../src/capture-evidence/capture-evidence.service';
 import { NO_PHOTO_SET_RUNS } from '../src/capture-evidence/photo-set-run.seam';
 import { ProductPhotoSetService } from '../src/capture-evidence/product-photo-set.service';
 import type { AppConfigService } from '../src/config/app-config.service';
 import type { Prisma } from '../src/generated/prisma/client';
 import {
-  during, EXAMPLE_DRAFT, EXAMPLE_SIZE, fakeAi, fakeBuilder, fakeJobs, fakeStorage, HANG, runnerWith, testPhoto, testTable, type AiStep, type FakeStorage,
+  during, EXAMPLE_DRAFT, EXAMPLE_SIZE, fakeAi, fakeBuilder, fakeJobs, fakeStorage, HANG, runnerWith, testPhoto, testRender, testTable, type AiStep, type FakeStorage,
 } from '../src/photo-model/__fixtures__/runner-fakes';
 import { ThreadedPhotoModelBuilder, type PhotoModelBuilder } from '../src/photo-model/photo-model-builder';
 import { PhotoModelPause, PhotoModelService } from '../src/photo-model/photo-model.service';
@@ -62,6 +69,10 @@ let sets: ProductPhotoSetService;
 let evidence: CaptureEvidenceService;
 let categoryId: string;
 let photos: Buffer[];
+/** Part 9: a photo the sets do not hold until a test adds it (frame 3), and a real PNG for a version's renders. */
+let extra: Buffer;
+let renderPng: Buffer;
+let audit: AuditService;
 /** The vendors the route is open for (`PHOTO_MODEL_VENDOR_IDS`): every vendor of this check unless a test takes one out. */
 const allowed: string[] = [];
 const ids = { plan: randomUUID(), users: [] as string[], vendors: [] as string[], products: [] as string[], sets: [] as string[], runs: [] as string[] };
@@ -139,13 +150,14 @@ function setup(options: { script?: AiStep[]; builder?: PhotoModelBuilder } = {})
   const ai = fakeAi(options.script ?? [EXAMPLE_DRAFT]);
   const jobs = fakeJobs();
   const storage: FakeStorage = fakeStorage();
-  const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(40, 7)]);
+  // A real PNG: a revise round (part 9) cuts and composes the base version's renders.
+  const png = renderPng;
   const reads: string[] = [];
   Object.assign(storage.service, { getPhotoModelObject: async (key: string) => { reads.push(key); return { data: png, contentType: 'image/png' }; } });
   const builder = options.builder ?? fakeBuilder();
   const pause = new PhotoModelPause();
-  const service = new PhotoModelService(config, prisma, runs, rounds, sets, evidence, storage.service, pause, DEFAULT_CONSENT_POLICY, texts);
-  const { runner } = runnerWith({ store: runs, ai, jobs, storage, builder, service, sets, evidence, pause });
+  const service = new PhotoModelService(config, prisma, runs, rounds, sets, evidence, storage.service, pause, DEFAULT_CONSENT_POLICY, texts, audit);
+  const { runner } = runnerWith({ store: runs, ai, jobs, storage, builder, service, sets, evidence, pause, rounds });
   const sweep = new PhotoModelPurgeSweep(runs, storage.service, config);
   const tick = async () => (await runner.runOnce()).outcomes;
   /** "Build my model", and the run's id. */
@@ -193,13 +205,16 @@ beforeAll(async () => {
     AND EXISTS (SELECT 1 FROM category_placement_rules r WHERE r.category_id = c.id) ORDER BY c.slug LIMIT 1`)).id;
   await q(`INSERT INTO plan_definitions(id, audience, code, name) VALUES ($1, 'VENDOR', $2, 'OC-10a 7')`, [ids.plan, `oc10a7_${tag}`]);
   photos = [await testPhoto('#e9e4da'), await testPhoto('#b0a090'), await testPhoto('#404040')];
+  extra = await testPhoto('#806040');
+  renderPng = await testRender('#777777');
 
   prisma = new PrismaService({ get: () => url.href, isProduction: true, isTest: true } as unknown as AppConfigService);
   await prisma.$connect();
   runs = new PhotoModelRunStore(prisma);
   rounds = new PhotoModelRoundStore(prisma, runs);
-  // The evidence bucket in memory: frame n of every set of this check is photo n. The readers around it are the real ones.
-  const bucket = { enabled: true, configured: true, getEvidence: async (_id: string, frame: number) => photos[frame]! } as unknown as EvidenceStorage;
+  audit = new AuditService(prisma);
+  // The evidence bucket in memory: frame n of every set of this check is photo n (frame 3 the extra photo). The readers around it are the real ones.
+  const bucket = { enabled: true, configured: true, getEvidence: async (_id: string, frame: number) => [...photos, extra][frame]! } as unknown as EvidenceStorage;
   evidence = new CaptureEvidenceService(prisma, bucket, null as unknown as AuditService, DEFAULT_CONSENT_POLICY);
   sets = new ProductPhotoSetService(prisma, bucket, evidence, config, DEFAULT_CONSENT_POLICY, texts, NO_PHOTO_SET_RUNS);
 });
@@ -231,7 +246,7 @@ describe('OC-10a part 7: a whole first round on real rows', () => {
     const f = await fixture();
     const t = setup({ builder: new ThreadedPhotoModelBuilder() });
     const runId = await t.start(f);
-    expect(await run(runId)).toMatchObject({ status: 'PENDING', step: 'PREPARE', round_origin: 'FIRST', evidence_id: f.evidenceId, started_by_id: f.userId, scan_asset_id: null, operation_id: `pm-${runId}`, prompt_version: 'pm-1' });
+    expect(await run(runId)).toMatchObject({ status: 'PENDING', step: 'PREPARE', round_origin: 'FIRST', evidence_id: f.evidenceId, started_by_id: f.userId, scan_asset_id: null, operation_id: `pm-${runId}`, prompt_version: 'pm-2' });
 
     expect(await t.tick()).toEqual(['waiting-worker']);
     expect(await run(runId)).toMatchObject({ status: 'WAITING_WORKER', step: 'RENDER', worker_tries: 1, work: null, round_tasks: ['draft'], lease_token: null });
@@ -539,7 +554,7 @@ describe('OC-10a part 7: the set, the consent and a cancel', () => {
     const t = setup();
     const runId = await t.start(f);
     await toReady(t, runId);
-    const guard = new PhotoSetRunGuard(runs);
+    const guard = new PhotoSetRunGuard(runs, rounds, config);
     await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       await guard.mayReplace(tx, { productId: f.productId, evidenceId: f.evidenceId });
       await guard.beforeReplace(tx, { productId: f.productId, evidenceId: f.evidenceId, replacedById: randomUUID() });
@@ -594,16 +609,16 @@ describe('OC-10a part 7: the set, the consent and a cancel', () => {
     expect((await one('SELECT count(*)::int AS n FROM photo_model_runs WHERE product_id = $1', [f.productId])).n).toBe(1);
   });
 
-  it('photos are not added to a set a live run uses, working or idle (until part 9); after the run ends they are', async () => {
+  it('part 9: photos are not added while the run works; an idle run takes them (the PHOTOS_ADDED round is queued later, with them); after the run ends they are added freely', async () => {
     const f = await fixture();
     const t = setup();
     const runId = await t.start(f);
-    const guard = new PhotoSetRunGuard(runs);
+    const guard = new PhotoSetRunGuard(runs, rounds, config);
     const append = () => prisma.$transaction((tx: Prisma.TransactionClient) => guard.mayAppend(tx, { productId: f.productId, evidenceId: f.evidenceId, frameCount: 3, added: 1 }))
       .then(() => null, (thrown: { getStatus: () => number; getResponse: () => Row }) => ({ status: thrown.getStatus(), code: thrown.getResponse().code as string }));
     expect(await append()).toEqual({ status: 409, code: 'PHOTO_MODEL_WORKING' });
     await toReady(t, runId);
-    expect(await append()).toEqual({ status: 409, code: 'PHOTO_SET_IN_USE' });
+    expect(await append()).toBeNull();
     await t.service.cancel({ vendorId: f.vendorId, productId: f.productId });
     expect(await append()).toBeNull();
   });
@@ -716,5 +731,167 @@ describe('OC-10a part 7: shutdown', () => {
     await comeDue(runId);
     expect(await next.tick()).toEqual(['waiting-worker']);
     expect((await run(runId)).round_tasks).toEqual(['draft', 'draft']);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------- part 9
+
+/** A revise answer: plan, the corrected blueprint, the model's questions. */
+const revise = (revised: unknown = EXAMPLE_DRAFT) => ({ plan: [], revised, questions: [] });
+const correctionsOf = (runId: string) => q('SELECT round_id, position, layer, text, photo, render, counts, created_by_id FROM photo_model_corrections WHERE run_id = $1 ORDER BY created_at, position', [runId]);
+const callText = (t: ReturnType<typeof setup>, index: number): string => (t.ai.calls[index]!.messages[0]!.content.at(-1) as { text: string }).text;
+const rect = { x: 0.1, y: 0.2, w: 0.5, h: 0.4 };
+
+describe('OC-10a part 9: rounds after the first on real rows', () => {
+  it('a correction round end to end: parsed and stored, REVISE with the base\'s renders, version 2 from version 1 with its round rows, READY; the second round carries the first one\'s sentence', async () => {
+    const f = await fixture();
+    const without = structuredClone(EXAMPLE_DRAFT) as { boxes: { id: string }[] };
+    without.boxes = without.boxes.filter((box) => box.id !== 'plinth');
+    const t = setup({ script: [EXAMPLE_DRAFT, revise(without), revise()] });
+    const runId = await t.start(f);
+    const first = await toReady(t, runId);
+
+    const view = await t.service.queueCorrection({
+      vendorId: f.vendorId, productId: f.productId, userId: f.userId,
+      body: { layer: 'SURFACE', points: [{ text: ' Minder\u0000 havada duruyor ', photo: { index: 1, rect }, render: { versionId: first.id, view: 'front_left', rect }, counts: { CUSHIONS: 1 } }] },
+    });
+    expect(view.run).toMatchObject({ status: 'WORKING', step: 'PREPARING' });
+    expect(view.limits).toMatchObject({ roundsLeft: 5, canCorrect: false });
+    expect(await run(runId)).toMatchObject({ status: 'PENDING', step: 'PREPARE', round_origin: 'CORRECTION', round_layer: 'SURFACE', round_base_version_id: first.id, rounds_used: 1 });
+    expect(await correctionsOf(runId)).toEqual([expect.objectContaining({ position: 0, layer: 'SURFACE', text: 'Minder havada duruyor', photo: { index: 1, rect }, counts: { CUSHIONS: 1 }, created_by_id: f.userId })]);
+
+    expect(await t.tick()).toEqual(['waiting-worker']);
+    expect((await run(runId)).round_tasks).toEqual(['revise']);
+    // The base's six renders were read by the keys of its own row.
+    expect(t.reads).toHaveLength(6);
+    expect(t.ai.calls[1]).toMatchObject({ maxTokens: 32_000, operationId: `pm-${runId}` });
+    expect(callText(t, 1)).toContain('1. Minder havada duruyor [marked: photo 1; model view front left; image 1 after the sheet]');
+    const [, second] = await versionsOf(runId);
+    expect(second).toMatchObject({ n: 2, origin: 'CORRECTION', layer: 'SURFACE', parent_version_id: first.id, status: 'RENDERING' });
+    const rows = second!.checks as Row[];
+    // The SURFACE round dropped a part: a FAIL to confirm or correct, never put back.
+    expect(rows.find((row) => row.code === 'PARTS_REMOVED')).toMatchObject({ level: 'FAIL', detail: { parts: ['plinth'] } });
+    expect(rows.find((row) => row.code === 'CHANGED_OUTSIDE_LAYER')).toMatchObject({ level: 'FAIL' });
+    expect(rows.find((row) => row.code === 'COUNTS_UNCHECKED')).toMatchObject({ level: 'NOT_CHECKED' });
+    expect(hasScoreKey(second)).toBe(false);
+    expect(await rendered(second!)).toBe(true);
+    expect(await t.tick()).toEqual(['ready']);
+    const after = await t.service.view(f.vendorId, f.productId);
+    expect(after.run!.versions.map((version) => [version.n, version.parentVersionId])).toEqual([[2, first.id], [1, null]]);
+    expect(after.run!.rounds).toEqual([expect.objectContaining({ origin: 'CORRECTION', layer: 'SURFACE', state: 'DONE', versionId: second!.id, versionN: 2, points: [expect.objectContaining({ text: 'Minder havada duruyor' })] })]);
+    expect(after.run!.versions[0]!.checks.find((row) => row.code === 'PARTS_REMOVED')).toMatchObject({ level: 'FAIL', action: 'CORRECT' });
+    for (const key of keysOf(JSON.parse(JSON.stringify(after)))) for (const word of ['score', 'cost', 'model', 'draft', 'prompt', 'usd', 'report', 'key', 'detail']) expect(key.toLowerCase(), key).not.toContain(word);
+
+    // The second round, from version 2: the first round's sentence and count travel with it.
+    await t.service.queueCorrection({ vendorId: f.vendorId, productId: f.productId, userId: f.userId, body: { layer: 'PARTS', points: [{ text: 'Bu bir L olmalı, üçgen değil' }] } });
+    expect(await t.tick()).toEqual(['waiting-worker']);
+    const text = callText(t, 2);
+    expect(text).toContain('<earlier>\n1. Minder havada duruyor\n</earlier>');
+    expect(text).toContain('<corrections>\n1. Bu bir L olmalı, üçgen değil\n</corrections>');
+    expect(text).toContain('- exactly 1 cushions');
+    expect((await versionsOf(runId))[2]).toMatchObject({ n: 3, parent_version_id: second!.id, layer: 'PARTS' });
+    expect((await run(runId)).rounds_used).toBe(2);
+  }, 120_000);
+
+  it('a round while one runs is 409 PHOTO_MODEL_WORKING; the cap refuses the seventh round; the admin reset opens it again, audited', async () => {
+    const f = await fixture();
+    const t = setup({ script: [EXAMPLE_DRAFT] });
+    const runId = await t.start(f);
+    await toReady(t, runId);
+    const correct = () => t.service.queueCorrection({ vendorId: f.vendorId, productId: f.productId, userId: f.userId, body: { layer: 'PARTS', points: [{ text: 'Raf daha alçak' }] } });
+    await correct();
+    expect(await refusal(correct())).toMatchObject({ status: 409, code: 'PHOTO_MODEL_WORKING' });
+    expect((await run(runId)).rounds_used).toBe(1);
+
+    // Six rounds used (set directly: five more paid rounds would only repeat the first): the seventh is refused, nothing queued.
+    await q(`UPDATE photo_model_runs SET status = 'READY', step = 'READY', round_id = NULL, round_origin = NULL, round_layer = NULL, round_base_version_id = NULL, rounds_used = 6 WHERE id = $1`, [runId]);
+    expect(await refusal(correct())).toMatchObject({ status: 409, code: 'PHOTO_MODEL_CAP_REACHED', details: { reason: 'ROUNDS', options: ['ACCEPT_EXISTING', 'ASK_TEAM'] } });
+    expect(await run(runId)).toMatchObject({ status: 'READY', rounds_used: 6 });
+    const capped = await t.service.view(f.vendorId, f.productId);
+    expect(capped.limits).toEqual({ roundsLeft: 0, allowance: 'AVAILABLE', reached: 'ROUNDS', whenReached: ['ACCEPT_EXISTING', 'ASK_TEAM'], canCorrect: false, layers: ['PARTS', 'SURFACE'] });
+
+    // The spend cap, from the ledger: 5.35 USD booked is past the 5.34 a round may start at.
+    await ledger(runId, 5_350_000);
+    expect((await t.service.view(f.vendorId, f.productId)).limits).toMatchObject({ allowance: 'USED_UP', reached: 'SPEND' });
+
+    const reset = await t.service.resetCaps({ productId: f.productId, adminId: f.userId });
+    expect(reset).toEqual({ productId: f.productId, runs: 1, roundsLeft: 6 });
+    expect(await run(runId)).toMatchObject({ rounds_used: 6, rounds_forgiven: 6 });
+    expect((await one('SELECT action, target_type, target_id, metadata FROM admin_audit_logs WHERE target_id = $1 AND action = $2', [f.productId, 'photo_model.caps_reset'])))
+      .toMatchObject({ target_type: 'Product', metadata: { runs: 1, roundsUsedBefore: 6, spentMicroUsdBefore: '5350000' } });
+    expect((await t.service.view(f.vendorId, f.productId)).limits).toMatchObject({ roundsLeft: 6, reached: null, allowance: 'AVAILABLE', canCorrect: true });
+    await correct();
+    expect((await run(runId)).rounds_used).toBe(7);
+  });
+
+  it('a failed ANSWER round returns the run to READY with the round counted and the answers open again; the vendor is told why', async () => {
+    const f = await fixture();
+    const t = setup({ script: [EXAMPLE_DRAFT, new AiError('AI_REFUSAL')] });
+    const runId = await t.start(f);
+    await toReady(t, runId);
+    const [question] = (await t.service.view(f.vendorId, f.productId)).run!.questions;
+    expect(question).toMatchObject({ source: 'MODEL', kind: 'TEXT' });
+    expect(await refusal(t.service.answerQuestions({ vendorId: f.vendorId, productId: f.productId, userId: f.userId, body: { answers: [{ questionId: question!.id, answer: { text: '9/10' } }] } })))
+      .toMatchObject({ status: 400, code: 'ANSWER_RATING' });
+    await t.service.answerQuestions({ vendorId: f.vendorId, productId: f.productId, userId: f.userId, body: { answers: [{ questionId: question!.id, answer: { text: ' Evet,\tsağda ' } }] } });
+    expect(await questionsOf(runId)).toEqual([expect.objectContaining({ status: 'ANSWERED' })]);
+    expect(await run(runId)).toMatchObject({ status: 'PENDING', round_origin: 'ANSWER', rounds_used: 1 });
+
+    expect(await t.tick()).toEqual(['failed']);
+    expect(await run(runId)).toMatchObject({ status: 'READY', step: 'READY', failure_code: 'AI_REFUSAL', round_id: null, rounds_used: 1 });
+    expect(await one('SELECT status, answer, answer_round_id FROM photo_model_questions WHERE id = $1', [question!.id])).toEqual({ status: 'OPEN', answer: null, answer_round_id: null });
+    const view = await t.service.view(f.vendorId, f.productId);
+    expect(view.run).toMatchObject({ status: 'READY', reason: 'COULD_NOT_BUILD', questions: [expect.objectContaining({ id: question!.id })] });
+    expect(view.roundsLeft).toBe(5);
+    expect((await versionsOf(runId))).toHaveLength(1);
+  });
+
+  it('added photos: the PHOTOS_ADDED round is queued in the append\'s transaction on the newest version; refused while a round is queued, and the photos go back with it', async () => {
+    const f = await fixture();
+    const t = setup({ script: [EXAMPLE_DRAFT, revise()] });
+    const runId = await t.start(f);
+    const first = await toReady(t, runId);
+    const guard = new PhotoSetRunGuard(runs, rounds, config);
+    const frame = JSON.stringify([{ width: 64, height: 64, bytes: extra.length, sha256: sha(extra) }]);
+    // As the photo-set service does it: the question, then (in the last transaction) the frames and the round together.
+    const appendFrame = async (between?: () => Promise<unknown>) => {
+      await prisma.$transaction((tx: Prisma.TransactionClient) => guard.mayAppend(tx, { productId: f.productId, evidenceId: f.evidenceId, frameCount: 3, added: 1 }));
+      await between?.();
+      await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+        await tx.$executeRawUnsafe(`UPDATE capture_evidence SET frames = frames || $1::jsonb, slots = slots || '["CLOSEUP"]'::jsonb, frame_count = frame_count + 1 WHERE id = $2`, frame, f.evidenceId);
+        await guard.onAppended(tx, { productId: f.productId, evidenceId: f.evidenceId, frameCount: 4, added: 1, addedById: f.userId });
+      });
+    };
+
+    // A correction queued between the question and the append: the round is refused and the frame is rolled back with it.
+    const correction = () => t.service.queueCorrection({ vendorId: f.vendorId, productId: f.productId, userId: f.userId, body: { layer: 'PARTS', points: [{ text: 'x' }] } });
+    expect(await refusal(appendFrame(correction))).toMatchObject({ status: 409, code: 'PHOTO_MODEL_WORKING' });
+    expect((await one('SELECT frame_count, jsonb_array_length(frames) AS frames FROM capture_evidence WHERE id = $1', [f.evidenceId]))).toEqual({ frame_count: 3, frames: 3 });
+    // And asked while that round is queued, the question itself says no.
+    expect(await refusal(appendFrame())).toMatchObject({ status: 409, code: 'PHOTO_MODEL_WORKING' });
+    await q(`UPDATE photo_model_runs SET status = 'READY', step = 'READY', round_id = NULL, round_origin = NULL, round_layer = NULL, round_base_version_id = NULL WHERE id = $1`, [runId]);
+
+    await appendFrame();
+    expect((await one('SELECT frame_count FROM capture_evidence WHERE id = $1', [f.evidenceId])).frame_count).toBe(4);
+    expect(await run(runId)).toMatchObject({ status: 'PENDING', step: 'PREPARE', round_origin: 'PHOTOS_ADDED', round_base_version_id: first.id });
+    expect(await t.tick()).toEqual(['waiting-worker']);
+    expect(callText(t, 1)).toContain('Photos added since the current model was made: Photo 3.');
+    expect((await versionsOf(runId))[1]).toMatchObject({ origin: 'PHOTOS_ADDED', parent_version_id: first.id, frame_shas: [...photos, extra].map(sha) });
+  });
+
+  it('the size answer changes the product\'s own size in the transaction that answers the question; the run goes on at DRAFT', async () => {
+    const f = await fixture();
+    const t = setup();
+    const runId = await t.start(f);
+    // The run is made to wait as the runner makes it when the size thresholds are calibrated (`waitForVendor`, part 7).
+    const claimed = await runs.claim();
+    expect(claimed?.id).toBe(runId);
+    await q(`UPDATE photo_model_runs SET step = 'SCAN_MEASURE' WHERE id = $1`, [runId]);
+    expect(await runs.waitForVendor({ ...claimed!, step: 'SCAN_MEASURE' }, { scanLongMm: 1800, scanShortMm: 700, scanHeightMm: 2050, declaredLongMm: 1500, declaredShortMm: 600, declaredHeightMm: 2100 })).toBe(true);
+    expect((await t.service.view(f.vendorId, f.productId)).run).toMatchObject({ status: 'WAITING_ANSWER', questions: [expect.objectContaining({ code: 'SIZE_MISMATCH', params: expect.objectContaining({ scanLongMm: 1800 }) })] });
+    await t.service.answerSize({ vendorId: f.vendorId, productId: f.productId, userId: f.userId, body: { choice: 'USE_SCAN' } });
+    expect(await one('SELECT width, depth, height FROM products WHERE id = $1', [f.productId])).toEqual({ width: 1.8, depth: 0.7, height: 2.05 });
+    expect(await run(runId)).toMatchObject({ status: 'PENDING', step: 'DRAFT' });
+    expect(await refusal(t.service.answerSize({ vendorId: f.vendorId, productId: f.productId, userId: f.userId, body: { choice: 'KEEP_ENTERED' } }))).toMatchObject({ status: 409, code: 'PHOTO_MODEL_NOT_WAITING' });
   });
 });

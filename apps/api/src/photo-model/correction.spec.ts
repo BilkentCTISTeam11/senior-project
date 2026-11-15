@@ -90,6 +90,36 @@ describe('a correction round (D6)', () => {
     expect(parseCorrectionRound(null, context)).toEqual({ ok: false, code: 'ROUND_INVALID' });
     expect(parseCorrectionRound({ layer: 'PARTS', points: [{ text: 'iyi' }, { text: '' }] }, context)).toEqual({ ok: false, code: 'TEXT_INVALID' });
   });
+
+  it('part 9: two layers in one round are refused; a point may repeat the round\'s own layer; unknown keys are refused', () => {
+    expect(parseCorrectionRound({ layer: 'PARTS', points: [{ text: 'a', layer: 'PARTS' }, { text: 'b', layer: 'SURFACE' }] }, context)).toEqual({ ok: false, code: 'LAYERS_MIXED' });
+    expect(parseCorrectionRound({ layer: 'PARTS', points: [{ text: 'a', layer: 'PARTS' }] }, context)).toMatchObject({ ok: true, layer: 'PARTS' });
+    expect(parseCorrectionRound({ layer: 'PARTS', points: [{ text: 'a' }], extra: 1 }, context)).toEqual({ ok: false, code: 'ROUND_INVALID' });
+    expect(parseCorrectionRound({ layer: 'PARTS', points: [{ text: 'a', score: 9 }] }, context)).toEqual({ ok: false, code: 'ROUND_INVALID' });
+    expect(parseCorrectionRound({ layer: 'PARTS', points: [{ text: 'a', photo: { index: 0, rect, mm: 3 } }] }, context)).toEqual({ ok: false, code: 'PHOTO_MARK_INVALID' });
+    expect(parseCorrectionRound({ layer: 'PARTS', points: [{ text: 'a', render: { versionId: VERSION, view: 'front', rect, region: {} } }] }, context)).toEqual({ ok: false, code: 'RENDER_MARK_INVALID' });
+    expect(parseCorrectionRound({ layer: 'PARTS', baseVersionId: VERSION, points: [{ text: 'a' }] }, context)).toMatchObject({ ok: true });
+  });
+
+  it('part 9: a sentence is stripped of control characters and counted after; 301 characters, a rating or only control characters are refused', () => {
+    expect(point('Üç çubuk\u0000 küçük‮halkaya\n birleşir')).toMatchObject({ ok: true, point: { text: 'Üç çubuk küçük halkaya birleşir' } });
+    expect(point(`${'ş'.repeat(299)}\u0007`)).toMatchObject({ ok: true });
+    expect(point('ş'.repeat(301))).toEqual({ ok: false, code: 'TEXT_INVALID' });
+    expect(point('\u0000\u0001 ')).toEqual({ ok: false, code: 'TEXT_INVALID' });
+    for (const text of ['Bu model 8/10', 'yüzde 70 benziyor', '5 yıldız', 'kalite puanı: 7']) expect(point(text)).toEqual({ ok: false, code: 'TEXT_RATING' });
+    expect(point('Bu bir L olmalı, üçgen değil')).toMatchObject({ ok: true });
+    expect(point('Minder havada duruyor; 3 çubuk küçük halkaya birleşir')).toMatchObject({ ok: true });
+  });
+});
+
+const point = (text: string) => parseCorrectionPoint({ text }, context);
+
+describe('part 9: a free-text answer', () => {
+  it('is cleaned and capped like a correction sentence, and never a rating', () => {
+    expect(parseAnswer({ kind: 'TEXT', options: [] }, { text: ' Arka\tayak\u0000 yok ' })).toEqual({ text: 'Arka ayak yok' });
+    expect(parseAnswer({ kind: 'TEXT', options: [] }, { text: 'x'.repeat(301) })).toBeNull();
+    expect(parseAnswer({ kind: 'TEXT', options: [] }, { text: '9/10 iyi' })).toBeNull();
+  });
 });
 
 describe('a question (D7)', () => {

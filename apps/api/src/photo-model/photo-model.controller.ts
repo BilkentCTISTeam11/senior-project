@@ -1,7 +1,7 @@
 import {
-  BadRequestException, Controller, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Post, Req, Res, UseFilters,
+  BadRequestException, Body, Controller, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Post, Req, Res, UseFilters,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiProduces, ApiProperty, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiBody, ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiProduces, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { type Request, type Response } from 'express';
 import { type AuthUser } from '../auth/auth.types';
@@ -15,10 +15,12 @@ import { PrismaService } from '../prisma/prisma.service';
 import { ThrottlePerUser } from '../rate-limit/per-user-throttle';
 import { VendorScoped } from '../tenancy/tenant.guard';
 import { TenantService } from '../tenancy/tenant.service';
+import { CORRECTION_COUNT_KEYS, SIZE_MISMATCH_OPTIONS, type MarkRect } from './correction';
 import { PhotoModelService } from './photo-model.service';
 import { PHOTO_MODEL_VIEWS, type PhotoModelView } from './storage-keys';
 import {
-  VENDOR_CHECK_ACTIONS, VENDOR_RUN_REASONS, VENDOR_RUN_STATUSES, VENDOR_RUN_STEPS, type VendorCheckView, type VendorPhotoModelView, type VendorQuestionView, type VendorRunView,
+  VENDOR_CAP_OPTIONS, VENDOR_CHECK_ACTIONS, VENDOR_CORRECTION_LAYERS, VENDOR_ROUND_STATES, VENDOR_RUN_REASONS, VENDOR_RUN_STATUSES, VENDOR_RUN_STEPS, type VendorCheckView,
+  type VendorLimitsView, type VendorPhotoModelView, type VendorQuestionView, type VendorRoundAnswerView, type VendorRoundPointView, type VendorRoundView, type VendorRunView,
   type VendorVersionView,
 } from './vendor-projection';
 
@@ -51,6 +53,8 @@ class PhotoModelRenderResponse {
 class PhotoModelVersionResponse implements VendorVersionView {
   @ApiProperty({ format: 'uuid' }) id!: string;
   @ApiProperty({ type: 'integer', description: 'The version\'s number in its run, from 1: its order in time, nothing else' }) n!: number;
+  @ApiProperty({ type: 'string', format: 'uuid', nullable: true, description: 'The version this one was made from (the round\'s base); null for the first model' })
+  parentVersionId!: string | null;
   @ApiProperty({ enum: ['FIRST', 'CORRECTION', 'ANSWER', 'PHOTOS_ADDED'] }) origin!: string;
   @ApiProperty({ type: 'string', enum: ['FRAME', 'PARTS', 'SURFACE'], nullable: true }) layer!: string | null;
   @ApiProperty({ format: 'date-time' }) createdAt!: string;
@@ -94,12 +98,106 @@ class PhotoModelRunResponse implements VendorRunView {
   @ApiProperty({ type: [PhotoModelVersionResponse], description: 'Rendered versions, newest first' }) versions!: VendorVersionView[];
   @ApiProperty({ type: [PhotoModelQuestionResponse], description: 'Open questions of the newest version, and the size question while the run waits for it' })
   questions!: VendorQuestionView[];
+  @ApiProperty({ type: () => [PhotoModelRoundResponse], description: 'Part 9: the run\'s rounds after the first, oldest first (a round not stored yet last)' })
+  rounds!: VendorRoundView[];
+}
+
+class PhotoModelRectResponse implements MarkRect {
+  @ApiProperty({ description: 'Left edge, a share of the image width (0 to 1)' }) x!: number;
+  @ApiProperty({ description: 'Top edge, a share of the image height (0 to 1)' }) y!: number;
+  @ApiProperty({ description: 'Width, a share of the image width; x + w ≤ 1' }) w!: number;
+  @ApiProperty({ description: 'Height, a share of the image height; y + h ≤ 1' }) h!: number;
+}
+class PhotoModelPhotoMarkResponse {
+  @ApiProperty({ type: 'integer', description: 'The photo\'s number in the set, from 0' }) index!: number;
+  @ApiProperty({ type: PhotoModelRectResponse }) rect!: MarkRect;
+}
+class PhotoModelRenderMarkResponse {
+  @ApiProperty({ format: 'uuid', description: 'The version whose view was marked (the round\'s base)' }) versionId!: string;
+  @ApiProperty({ enum: [...PHOTO_MODEL_VIEWS] }) view!: PhotoModelView;
+  @ApiProperty({ type: PhotoModelRectResponse }) rect!: MarkRect;
+}
+const COUNT_SCHEMA = { type: 'object', additionalProperties: { type: 'integer', minimum: 0, maximum: 99 } } as const;
+const COUNT_KEYS_TEXT = `keys ${CORRECTION_COUNT_KEYS.join(', ')}; whole numbers 0 to 99`;
+/** One field by the question's kind: `{ count }` | `{ choice }` | `{ yes }` | `{ text }`. */
+const ANSWER_SCHEMA = { type: 'object', additionalProperties: { oneOf: [{ type: 'integer' }, { type: 'string' }, { type: 'boolean' }] } } as {
+  type: 'object'; additionalProperties: { oneOf: { type: string }[] };
+};
+class PhotoModelRoundPointResponse implements VendorRoundPointView {
+  @ApiProperty({ description: 'The vendor\'s own sentence, as stored (control characters taken out)' }) text!: string;
+  @ApiProperty({ type: PhotoModelPhotoMarkResponse, nullable: true }) photo!: VendorRoundPointView['photo'];
+  @ApiProperty({ type: PhotoModelRenderMarkResponse, nullable: true }) render!: VendorRoundPointView['render'];
+  @ApiProperty({ ...COUNT_SCHEMA, nullable: true, description: `Stated counts by closed key (${COUNT_KEYS_TEXT})` }) counts!: VendorRoundPointView['counts'];
+}
+class PhotoModelRoundAnswerResponse implements VendorRoundAnswerView {
+  @ApiProperty({ format: 'uuid' }) questionId!: string;
+  @ApiProperty() code!: string;
+  @ApiProperty({ enum: ['COUNT', 'CHOICE', 'YES_NO', 'TEXT'] }) kind!: VendorRoundAnswerView['kind'];
+  @ApiProperty({ ...ANSWER_SCHEMA, description: 'The answer as given: { count } | { choice } | { yes } | { text }' }) answer!: VendorRoundAnswerView['answer'];
+}
+class PhotoModelRoundResponse implements VendorRoundView {
+  @ApiProperty({ format: 'uuid' }) id!: string;
+  @ApiProperty({ enum: ['CORRECTION', 'ANSWER', 'PHOTOS_ADDED'] }) origin!: VendorRoundView['origin'];
+  @ApiProperty({ type: 'string', enum: ['FRAME', 'PARTS', 'SURFACE'], nullable: true }) layer!: VendorRoundView['layer'];
+  @ApiProperty({ type: 'string', format: 'uuid', nullable: true, description: 'The version the round started from' }) baseVersionId!: string | null;
+  @ApiProperty({ type: 'string', format: 'date-time', nullable: true, description: 'When it was sent; null for a working round with nothing stored yet' }) createdAt!: string | null;
+  @ApiProperty({ enum: [...VENDOR_ROUND_STATES], description: 'WORKING: under way; DONE: it made versionId; FAILED: it made no version (the run is READY again with run.reason; the round is counted)' })
+  state!: VendorRoundView['state'];
+  @ApiProperty({ type: 'string', format: 'uuid', nullable: true, description: 'The version the round made' }) versionId!: string | null;
+  @ApiProperty({ type: 'integer', nullable: true }) versionN!: number | null;
+  @ApiProperty({ type: [PhotoModelRoundPointResponse], description: 'A CORRECTION\'s points, in the vendor\'s order' }) points!: VendorRoundPointView[];
+  @ApiProperty({ type: [PhotoModelRoundAnswerResponse], description: 'An ANSWER round\'s answers' }) answers!: VendorRoundAnswerView[];
+}
+
+class PhotoModelLimitsResponse implements VendorLimitsView {
+  @ApiProperty({ type: 'integer' }) roundsLeft!: number;
+  @ApiProperty({ enum: ['AVAILABLE', 'USED_UP'], description: 'What the product may still use, in words: USED_UP once no round may start for it. Never an amount' })
+  allowance!: VendorLimitsView['allowance'];
+  @ApiProperty({ type: 'string', enum: ['ROUNDS', 'SPEND'], nullable: true, description: 'Which cap stops a new round, or null' }) reached!: VendorLimitsView['reached'];
+  @ApiProperty({ enum: [...VENDOR_CAP_OPTIONS], isArray: true, description: 'What the vendor can do once a cap is reached: accept a version that exists, or ask the team; empty otherwise' })
+  whenReached!: VendorLimitsView['whenReached'];
+  @ApiProperty({ description: 'A correction, answers or added photos would be taken as a round now' }) canCorrect!: boolean;
+  @ApiProperty({ enum: [...VENDOR_CORRECTION_LAYERS], isArray: true, description: 'The layers a correction may name today (FRAME comes with the frame layer)' })
+  layers!: VendorLimitsView['layers'];
 }
 
 export class PhotoModelResponse implements VendorPhotoModelView {
   @ApiProperty({ type: PhotoModelRunResponse, nullable: true, description: 'The product\'s live run, else its latest ended one, else null' }) run!: VendorRunView | null;
   @ApiProperty({ type: 'integer', description: 'Correction rounds the product may still start, over all of its runs' }) roundsLeft!: number;
   @ApiProperty({ description: 'The product has no live run' }) canStart!: boolean;
+  @ApiProperty({ type: PhotoModelLimitsResponse, description: 'Part 9: the product\'s caps in words, and what the vendor can do' }) limits!: VendorLimitsView;
+}
+
+// ------------------------------------------------------------------------------------------------- part 9: request bodies
+
+class PhotoModelCorrectionPointBody {
+  @ApiProperty({ maxLength: 300, description: 'One sentence in the vendor\'s language, at most 300 characters after control characters are taken out; no rating or score' }) text!: string;
+  @ApiPropertyOptional({ type: PhotoModelPhotoMarkResponse, nullable: true, description: 'A rectangle on a photo of the live set' }) photo?: VendorRoundPointView['photo'];
+  @ApiPropertyOptional({ type: PhotoModelRenderMarkResponse, nullable: true, description: 'A rectangle on one of the six views of the base version' }) render?: VendorRoundPointView['render'];
+  @ApiPropertyOptional({ ...COUNT_SCHEMA, nullable: true, description: `Stated counts (${COUNT_KEYS_TEXT}); BARS_AT_MARK needs a mark` }) counts?: VendorRoundPointView['counts'];
+}
+export class PhotoModelCorrectionBody {
+  @ApiProperty({ enum: ['PARTS', 'SURFACE', 'FRAME'], description: 'One layer per round. FRAME answers 409 PHOTO_MODEL_FRAME_LAYER_UNAVAILABLE until the frame layer ships' }) layer!: string;
+  @ApiProperty({ type: [PhotoModelCorrectionPointBody], minItems: 1, maxItems: 5 }) points!: PhotoModelCorrectionPointBody[];
+  @ApiPropertyOptional({ format: 'uuid', description: 'The version to correct (any rendered version of the run: that is how a vendor goes back); default the newest' }) baseVersionId?: string;
+}
+class PhotoModelAnswerBody {
+  @ApiProperty({ format: 'uuid' }) questionId!: string;
+  @ApiProperty({ ...ANSWER_SCHEMA, description: 'By the question\'s kind: { count } | { choice } (one of its options) | { yes } | { text } (a sentence of at most 300 characters, no rating)' })
+  answer!: unknown;
+}
+export class PhotoModelAnswersBody {
+  @ApiProperty({ type: [PhotoModelAnswerBody], minItems: 1, maxItems: 5 }) answers!: PhotoModelAnswerBody[];
+  @ApiPropertyOptional({ format: 'uuid', description: 'The newest rendered version, whose questions are answered; refused when it is not the newest' }) versionId?: string;
+}
+class PhotoModelSizeBody {
+  @ApiProperty({ description: 'metres, 0.01 to 20' }) width!: number;
+  @ApiProperty({ description: 'metres, 0.01 to 20' }) depth!: number;
+  @ApiProperty({ description: 'metres, 0.01 to 20' }) height!: number;
+}
+export class PhotoModelSizeAnswerBody {
+  @ApiProperty({ enum: [...SIZE_MISMATCH_OPTIONS] }) choice!: string;
+  @ApiPropertyOptional({ type: PhotoModelSizeBody, description: 'Required for NEW_SIZE' }) size?: PhotoModelSizeBody;
 }
 
 const GATES = '503 PHOTO_MODEL_UNAVAILABLE (switched off); 403 PHOTO_MODEL_NOT_OPEN (the vendor is not on the list yet)';
@@ -110,6 +208,8 @@ const GATES = '503 PHOTO_MODEL_UNAVAILABLE (switched off); 403 PHOTO_MODEL_NOT_O
 export const STARTS_PER_MINUTE = 10;
 export const RENDERS_PER_MINUTE = 120;
 export const GLBS_PER_MINUTE = 30;
+/** Part 9: corrections, answers and the size answer, per account and minute (each can start paid calls). */
+export const ROUNDS_PER_MINUTE = 10;
 
 /**
  * OC-10a part 7: the vendor's routes of the photo model job. Authorised as the photo-set routes (an approved vendor's
@@ -173,6 +273,70 @@ export class VendorPhotoModelController {
     this.photoModel.assertOpen(vendorId, 'read');
     const product = await this.ownedObjectProduct(vendorId, productId, user, req);
     return this.photoModel.cancel({ vendorId, productId: product.id });
+  }
+
+  @Post('corrections')
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @ThrottlePerUser(ROUNDS_PER_MINUTE, 60_000)
+  @ApiBody({ type: PhotoModelCorrectionBody })
+  @ApiOperation({
+    summary:
+      'Part 9: a correction round: 1 to 5 points of ONE layer (PARTS or SURFACE), each one sentence (≤ 300 characters, no rating) with an optional photo rectangle, ' +
+      'an optional rectangle on one of the six views of the base version and optional closed counts. Makes ONE new version from the base (default: the newest). ' +
+      'Rectangles are shares (0 to 1) of the photo or the render. Answers the projection. ' +
+      `${GATES}; 503 PHOTO_MODEL_CONSENT_TEXT_UNRELEASED, PHOTO_MODEL_PAUSED; 400 OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED, ROUND_INVALID, LAYER_INVALID, LAYERS_MIXED, POINTS_COUNT, ` +
+      'TEXT_INVALID, TEXT_RATING, PHOTO_MARK_INVALID, RENDER_MARK_INVALID, COUNTS_INVALID, BASE_INVALID (each with `field`); 409 PHOTO_MODEL_NO_RUN, PHOTO_MODEL_WORKING (a round ' +
+      'is under way), PHOTO_MODEL_RUN_ENDING, PHOTO_MODEL_CAP_REACHED (details.reason ROUNDS | SPEND, details.options ACCEPT_EXISTING, ASK_TEAM), ' +
+      'PHOTO_MODEL_FRAME_LAYER_UNAVAILABLE (nothing is stored)',
+  })
+  @ApiCreatedResponse({ type: PhotoModelResponse })
+  async correct(
+    @VendorId() vendorId: string, @Param('productId', ParseUUIDPipe) productId: string, @Body() body: Record<string, unknown>, @CurrentUser() user: AuthUser, @Req() req: Request,
+  ): Promise<PhotoModelResponse> {
+    this.photoModel.assertOpen(vendorId, 'start');
+    const product = await this.ownedObjectProduct(vendorId, productId, user, req);
+    return this.photoModel.queueCorrection({ vendorId, productId: product.id, userId: user.id, body });
+  }
+
+  @Post('answers')
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @ThrottlePerUser(ROUNDS_PER_MINUTE, 60_000)
+  @ApiBody({ type: PhotoModelAnswersBody })
+  @ApiOperation({
+    summary:
+      'Part 9: answers to open questions of the newest rendered version, as one round (one new version). Closed answers by kind: { count } 0 to 99, { choice } one of the ' +
+      'question\'s options, { yes }; { text } is one sentence of at most 300 characters, no rating. Answers the projection. ' +
+      `${GATES}; 503 PHOTO_MODEL_CONSENT_TEXT_UNRELEASED, PHOTO_MODEL_PAUSED; 400 OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED, ANSWERS_INVALID, BASE_INVALID, ` +
+      'QUESTION_UNKNOWN, ANSWER_INVALID, ANSWER_RATING (the last three with details.questionId); 409 PHOTO_MODEL_NO_RUN, PHOTO_MODEL_WORKING, PHOTO_MODEL_RUN_ENDING, PHOTO_MODEL_CAP_REACHED',
+  })
+  @ApiCreatedResponse({ type: PhotoModelResponse })
+  async answer(
+    @VendorId() vendorId: string, @Param('productId', ParseUUIDPipe) productId: string, @Body() body: Record<string, unknown>, @CurrentUser() user: AuthUser, @Req() req: Request,
+  ): Promise<PhotoModelResponse> {
+    this.photoModel.assertOpen(vendorId, 'start');
+    const product = await this.ownedObjectProduct(vendorId, productId, user, req);
+    return this.photoModel.answerQuestions({ vendorId, productId: product.id, userId: user.id, body });
+  }
+
+  @Post('size-answer')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @ThrottlePerUser(ROUNDS_PER_MINUTE, 60_000)
+  @ApiBody({ type: PhotoModelSizeAnswerBody })
+  @ApiOperation({
+    summary:
+      'Part 9: the answer to the size question while the run waits for it (WAITING_ANSWER): KEEP_ENTERED, USE_SCAN (the scan\'s long and short side go to the larger and the ' +
+      'smaller of the declared width and depth) or NEW_SIZE with `size` in metres. A changed size is the product\'s own (the listing and the model check read it). Not a round. ' +
+      `${GATES}; 503 PHOTO_MODEL_CONSENT_TEXT_UNRELEASED, PHOTO_MODEL_PAUSED; 400 OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED, SIZE_ANSWER_INVALID, SIZE_INVALID, SIZE_SCAN_UNKNOWN, ` +
+      'OPENING_SPEC_INVALID; 409 PHOTO_MODEL_NO_RUN, PHOTO_MODEL_NOT_WAITING',
+  })
+  @ApiOkResponse({ type: PhotoModelResponse })
+  async answerSize(
+    @VendorId() vendorId: string, @Param('productId', ParseUUIDPipe) productId: string, @Body() body: Record<string, unknown>, @CurrentUser() user: AuthUser, @Req() req: Request,
+  ): Promise<PhotoModelResponse> {
+    this.photoModel.assertOpen(vendorId, 'start');
+    const product = await this.ownedObjectProduct(vendorId, productId, user, req);
+    return this.photoModel.answerSize({ vendorId, productId: product.id, userId: user.id, body });
   }
 
   @Get('versions/:versionId/renders/:view')

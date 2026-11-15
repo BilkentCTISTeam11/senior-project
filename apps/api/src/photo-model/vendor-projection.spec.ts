@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type { QuestionRow } from './round-store';
+import type { CorrectionRow, QuestionRow } from './round-store';
 import type { PhotoModelRunRow, PhotoModelVersionRow } from './run-store';
 import { photoModelGlbKey, photoModelRenderKey, PHOTO_MODEL_VIEWS } from './storage-keys';
 import { sizeMismatchQuestion } from './correction';
 import { sizeQuestionParams } from './runner-rules';
-import { VENDOR_CHECK_ACTIONS, vendorBandOf, vendorCheckAction, vendorChecksOf, vendorReasonOf, vendorRunOf, VENDOR_RUN_REASONS } from './vendor-projection';
+import { VENDOR_CHECK_ACTIONS, vendorBandOf, vendorCheckAction, vendorChecksOf, vendorLimitsOf, vendorReasonOf, vendorRunOf, VENDOR_RUN_REASONS } from './vendor-projection';
 import { PHOTO_MODEL_END_CODES, PHOTO_MODEL_ROUND_FAILURE_CODES, PHOTO_MODEL_RUN_STATUSES, PHOTO_MODEL_STEPS, PHOTO_MODEL_WORKER_FAILURE_CODES, PHOTO_MODEL_AI_FAILURES } from './run-state';
 
 const RUN = '11111111-2222-4333-8444-555555555555';
@@ -13,7 +13,7 @@ const SHA = 'ab'.repeat(32);
 const at = new Date('2026-11-15T10:00:00Z');
 
 const run = (over: Partial<PhotoModelRunRow> = {}): PhotoModelRunRow => ({
-  id: RUN, productId: PRODUCT, vendorId: 'v', evidenceId: 'e', scanAssetId: null, status: 'READY', step: 'READY', failureCode: null, roundOrigin: null, roundLayer: null,
+  id: RUN, productId: PRODUCT, vendorId: 'v', evidenceId: 'e', scanAssetId: null, status: 'READY', step: 'READY', failureCode: null, roundOrigin: null, roundLayer: null, roundId: null,
   roundsUsed: 0, resumeAt: null, purgeDueAt: new Date('2026-12-10T00:00:00Z'), purgedAt: null, createdAt: at, finishedAt: null, ...over,
 });
 /** A stored check table as part 6 writes it: with the numbers, colours and part names a vendor must not get. */
@@ -168,5 +168,44 @@ describe('the band comes from the checks alone (rule 12, D5)', () => {
     expect(vendorBandOf([...ok, { code: 'F', layer: 'x', level: 'FAIL', question: false, reshoot: false }], 0)).toBe('NEEDS_WORK');
     expect(vendorBandOf([...ok, { code: 'S', layer: 'm', level: 'FLAG', question: false, reshoot: true }], 3)).toBe('RESHOOT');
     expect(vendorChecksOf(null)).toEqual([]);
+  });
+});
+
+describe('part 9: the rounds and the caps in the vendor projection', () => {
+  const at2 = new Date('2026-11-15T11:00:00Z');
+  const correction = (over: Partial<CorrectionRow> = {}): CorrectionRow => ({
+    id: 'c', runId: RUN, roundId: 'r2', baseVersionId: version(1).id, position: 0, layer: 'PARTS', text: 'Üç çubuk küçük halkaya birleşir',
+    photo: { index: 2, rect: { x: 0.1, y: 0.1, w: 0.2, h: 0.2 } }, render: null, counts: { BARS_AT_MARK: 3 }, createdAt: at2, ...over,
+  });
+
+  it('a done round, a failed one and the one under way; the vendor\'s own text back; the walk finds no forbidden key', () => {
+    const versions = [version(1), version(2, { roundId: 'r2', origin: 'CORRECTION', layer: 'PARTS', parentVersionId: version(1).id })];
+    const failed = correction({ id: 'c3', roundId: 'r3', text: 'Bu yapılmadı', counts: null, photo: null, createdAt: new Date('2026-11-15T12:00:00Z') });
+    const working = vendorRunOf(PRODUCT, run({ status: 'RUNNING', step: 'REVISE', roundId: 'r4', roundOrigin: 'PHOTOS_ADDED' }), versions, [], { corrections: [correction(), failed], answered: [] });
+    expect(working.rounds).toEqual([
+      expect.objectContaining({ id: 'r2', origin: 'CORRECTION', state: 'DONE', versionId: version(2).id, versionN: 2, points: [{ text: 'Üç çubuk küçük halkaya birleşir', photo: { index: 2, rect: { x: 0.1, y: 0.1, w: 0.2, h: 0.2 } }, render: null, counts: { BARS_AT_MARK: 3 } }] }),
+      expect.objectContaining({ id: 'r3', state: 'FAILED', versionId: null }),
+      expect.objectContaining({ id: 'r4', origin: 'PHOTOS_ADDED', state: 'WORKING', createdAt: null }),
+    ]);
+    expect(working.step).toBe('DRAFTING');
+    expect(working.versions[0]!.parentVersionId).toBe(version(1).id);
+    const limits = vendorLimitsOf({ roundsLeft: 4, start: { ok: true }, spendUsedUp: false, run: run(), versions });
+    const json = JSON.parse(JSON.stringify({ run: working, limits }));
+    for (const key of keysOf(json)) for (const word of FORBIDDEN) expect(key.toLowerCase(), `key ${key}`).not.toContain(word);
+  });
+
+  it('the caps in words: the reason and the options only when reached; a correction only on an idle run whose files are not due', () => {
+    const versions = [version(1)];
+    expect(vendorLimitsOf({ roundsLeft: 3, start: { ok: true }, spendUsedUp: false, run: run(), versions })).toEqual({
+      roundsLeft: 3, allowance: 'AVAILABLE', reached: null, whenReached: [], canCorrect: true, layers: ['PARTS', 'SURFACE'],
+    });
+    expect(vendorLimitsOf({ roundsLeft: 0, start: { ok: false, reason: 'SPEND' }, spendUsedUp: true, run: run(), versions })).toEqual({
+      roundsLeft: 0, allowance: 'USED_UP', reached: 'SPEND', whenReached: ['ACCEPT_EXISTING', 'ASK_TEAM'], canCorrect: false, layers: ['PARTS', 'SURFACE'],
+    });
+    for (const over of [{ status: 'PENDING' as const }, { purgedAt: at }, { purgeDueAt: new Date('2020-01-01T00:00:00Z') }]) {
+      expect(vendorLimitsOf({ roundsLeft: 3, start: { ok: true }, spendUsedUp: false, run: run(over), versions }).canCorrect).toBe(false);
+    }
+    expect(vendorLimitsOf({ roundsLeft: 3, start: { ok: true }, spendUsedUp: false, run: run({ status: 'ACCEPTED' }), versions }).canCorrect).toBe(true);
+    expect(vendorLimitsOf({ roundsLeft: 3, start: { ok: true }, spendUsedUp: false, run: null, versions: [] }).canCorrect).toBe(false);
   });
 });
