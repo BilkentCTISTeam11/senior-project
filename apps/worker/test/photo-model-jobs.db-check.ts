@@ -11,6 +11,8 @@
  *  3. A scan asset of another product is not the run's scan (`asset_id` null).
  *  4. RECORD_SCAN_RESULT_SQL and WORKER_MAY_WRITE_SQL for the right try, the wrong try and a cancelled run.
  *  5. Both handlers once, end to end on real rows (storage and Blender are fakes).
+ *  6. EXPIRE_WORKER_DEADLINE_SQL (a job gives its try back): its own run, step and try only, only ever earlier; and the
+ *     handlers that use it (a build or a raw file that is not there, Blender's plumbing on try 1).
  *
  * Runs only against a disposable local database named in PHOTO_MODEL_WORKER_DB_CHECK_DATABASE (and equal to
  * DATABASE_URL's), migrated to head, never one of the shared development databases. Without the variable it stops
@@ -29,9 +31,10 @@ vi.mock('../src/config.js', () => ({ config: { BLENDER_MODE: 'off', WORKER_TMP_D
 import { PHOTO_MODEL_VIEWS, photoModelBuildKey, photoModelGlbKey, photoModelRenderKey, type PhotoModelView } from '@keyif/jobs/photo-model';
 import { buildParametricBox } from '../src/glb.js';
 import {
-  handlePhotoModelJob, RECORD_RENDER_RESULT_SQL, RECORD_SCAN_RESULT_SQL, RENDER_TARGET_SQL, SCAN_TARGET_SQL, WORKER_MAY_WRITE_SQL,
+  EXPIRE_WORKER_DEADLINE_SQL, handlePhotoModelJob, RECORD_RENDER_RESULT_SQL, RECORD_SCAN_RESULT_SQL, RENDER_TARGET_SQL, SCAN_TARGET_SQL, WORKER_MAY_WRITE_SQL,
   type PhotoModelJobDeps,
 } from '../src/photo-model-jobs.js';
+import { BlenderInfrastructureError } from '../src/convert.js';
 import { measureRawScan } from '../src/photo-model-scan.js';
 
 const SHARED = ['keyif', 'keyif_mobile', 'keyif_mobile_e2e', 'keyif_editor', 'keyif_catalog', 'keyif_catalog_e2e', 'postgres'];
@@ -62,9 +65,12 @@ async function scan(productId: string): Promise<string> {
   ids.assets.push(id);
   await q(`INSERT INTO assets_3d(id, product_id, tier, source_format, raw_object_key, status, version, updated_at)
     VALUES ($1, $2, 'TIER3_VENDOR_SCAN', 'GLB', $3, 'REJECTED', (SELECT coalesce(max(version), 0) + 1 FROM assets_3d WHERE product_id = $2), now())`,
-  [id, productId, `products/${productId}/raw/${id}.glb`]);
+  [id, productId, rawKeyOf(productId, id)]);
   return id;
 }
+/** A raw upload's key in the shape the API's upload routes make (`storage.newKey`): the only shape a scan job reads. */
+const rawKeyOf = (productId: string, assetId: string): string => `products/${productId}/raw/mh2k7x1a-${assetId.replaceAll('-', '').slice(0, 12)}.glb`;
+const WAIT = (1_794_000_000_000n).toString(36);
 /** A run of a fresh product that waits for the worker at `step`, as `waitForWorker` / `recordVersion` leave it. */
 async function waitingRun(step: 'SCAN_MEASURE' | 'RENDER', over: { tries?: number; deadlineSeconds?: number; scanAssetId?: string | null; productId?: string } = {}): Promise<{ id: string; productId: string; roundId: string }> {
   const id = randomUUID();
@@ -254,10 +260,11 @@ describe('2. the two reads against the real columns', () => {
     const rows = await q(SCAN_TARGET_SQL, [run.id]);
     expect(rows).toHaveLength(1);
     const row = rows[0]!;
-    expect(Object.keys(row).sort()).toEqual(['asset_id', 'deadline_ms', 'depth', 'done', 'height', 'kind', 'raw_object_key', 'repair_source_asset_id', 'run_id', 'slice_heights',
+    expect(row).toMatchObject({ product_id: productId, product_deleted: false });
+    expect(Object.keys(row).sort()).toEqual(['asset_id', 'deadline_ms', 'depth', 'done', 'height', 'kind', 'product_deleted', 'product_id', 'raw_object_key', 'repair_source_asset_id', 'run_id', 'slice_heights',
       'source_format', 'status', 'step', 'tier', 'width', 'worker_tries'].sort());
     expect(row).toMatchObject({ run_id: run.id, status: 'WAITING_WORKER', step: 'SCAN_MEASURE', worker_tries: 1, done: false, slice_heights: null, kind: 'OBJECT',
-      asset_id: assetId, tier: 'TIER3_VENDOR_SCAN', source_format: 'GLB', raw_object_key: `products/${productId}/raw/${assetId}.glb`, repair_source_asset_id: null });
+      asset_id: assetId, tier: 'TIER3_VENDOR_SCAN', source_format: 'GLB', raw_object_key: rawKeyOf(productId, assetId), repair_source_asset_id: null });
     expect([Number(row.width), Number(row.depth), Number(row.height)]).toEqual([size.width, size.depth, size.height]);
     // A number of milliseconds by the database's clock: just under ten minutes.
     expect(typeof row.deadline_ms).toBe('number');
@@ -317,7 +324,7 @@ describe('3. the scan must be the run\'s own product\'s', () => {
     expect((await q(SCAN_TARGET_SQL, [run.id]))[0]).toMatchObject({ run_id: run.id, kind: 'OBJECT', asset_id: null, tier: null, source_format: null, raw_object_key: null });
 
     const { deps, reads } = fakes();
-    expect(await handlePhotoModelJob({ type: 'photo-model-scan', runId: run.id, tries: 1 }, log, deps)).toMatchObject({ status: 'WRITTEN', failureCode: 'SCAN_UNREADABLE', reason: 'SCAN_ASSET_UNUSABLE' });
+    expect(await handlePhotoModelJob({ type: 'photo-model-scan', runId: run.id, wait: WAIT, tries: 1 }, log, deps)).toMatchObject({ status: 'WRITTEN', failureCode: 'SCAN_UNREADABLE', reason: 'SCAN_ASSET_UNUSABLE' });
     expect(reads).toEqual([]);
     expect(await runRow(run.id)).toMatchObject({ scan_measure: null, worker_failure_code: 'SCAN_UNREADABLE' });
   });
@@ -446,10 +453,10 @@ describe('5. the two jobs on real rows', () => {
   it('photo-model-scan: measures the run\'s scan and writes the measure; a job past its deadline does nothing', async () => {
     const productId = await product();
     const assetId = await scan(productId);
-    const rawKey = `products/${productId}/raw/${assetId}.glb`;
+    const rawKey = rawKeyOf(productId, assetId);
     const run = await waitingRun('SCAN_MEASURE', { productId, scanAssetId: assetId });
     const { deps, reads, puts } = fakes({ raw: { [rawKey]: await buildParametricBox(size) } });
-    expect(await handlePhotoModelJob({ type: 'photo-model-scan', runId: run.id, tries: 1 }, log, deps)).toMatchObject({ status: 'WRITTEN' });
+    expect(await handlePhotoModelJob({ type: 'photo-model-scan', runId: run.id, wait: WAIT, tries: 1 }, log, deps)).toMatchObject({ status: 'WRITTEN' });
     expect(reads).toEqual([`asset:${rawKey}`]);
     expect(puts).toEqual([]);
     const row = await runRow(run.id);
@@ -458,7 +465,115 @@ describe('5. the two jobs on real rows', () => {
 
     const late = await waitingRun('SCAN_MEASURE', { productId: await product(), deadlineSeconds: 600 });
     await q(`UPDATE photo_model_runs SET worker_deadline_at = now() - interval '1 second' WHERE id = $1`, [late.id]);
-    expect(await handlePhotoModelJob({ type: 'photo-model-scan', runId: late.id, tries: 1 }, log, deps)).toMatchObject({ status: 'NO_RESULT', reason: 'DEADLINE_PASSED' });
+    expect(await handlePhotoModelJob({ type: 'photo-model-scan', runId: late.id, wait: WAIT, tries: 1 }, log, deps)).toMatchObject({ status: 'NO_RESULT', reason: 'DEADLINE_PASSED' });
     expect(await runRow(late.id)).toMatchObject({ scan_measure: null, worker_result_at: null });
+  });
+
+  it('photo-model-scan: a deleted product\'s run is not measured and nothing of it is read', async () => {
+    const productId = await product();
+    const assetId = await scan(productId);
+    const run = await waitingRun('SCAN_MEASURE', { productId, scanAssetId: assetId });
+    await q('UPDATE products SET deleted_at = now() WHERE id = $1', [productId]);
+    expect((await q(SCAN_TARGET_SQL, [run.id]))[0]).toMatchObject({ product_id: productId, product_deleted: true });
+    const { deps, reads } = fakes({ raw: { [rawKeyOf(productId, assetId)]: await buildParametricBox(size) } });
+    expect(await handlePhotoModelJob({ type: 'photo-model-scan', runId: run.id, wait: WAIT, tries: 1 }, log, deps)).toMatchObject({ status: 'WRITTEN', failureCode: 'SCAN_UNREADABLE', reason: 'PRODUCT_DELETED' });
+    expect(reads).toEqual([]);
+  });
+});
+
+describe('6. EXPIRE_WORKER_DEADLINE_SQL: a job gives its try back (review M3)', () => {
+  const expire = async (runId: string, step: string, tries: number) => (await db.query(EXPIRE_WORKER_DEADLINE_SQL, [runId, step, tries])).rowCount;
+  const deadline = (runId: string) => one(`SELECT worker_deadline_at, worker_deadline_at <= now() AS passed,
+    (EXTRACT(EPOCH FROM (worker_deadline_at - now())) * 1000)::float8 AS left_ms FROM photo_model_runs WHERE id = $1`, [runId]);
+
+  it('the right run, step and try: the deadline is now, so the runner\'s claim finds it passed; nothing else on the row changes', async () => {
+    const run = await waitingRun('RENDER', { deadlineSeconds: 1500 });
+    const before = await runRow(run.id);
+    expect((await deadline(run.id)).passed).toBe(false);
+    expect(await expire(run.id, 'RENDER', 1)).toBe(1);
+    const moved = await deadline(run.id);
+    // Truncated to the millisecond: never ahead of the clock, so the very next statement sees it as passed.
+    expect(moved.passed).toBe(true);
+    expect(moved.left_ms).toBeLessThanOrEqual(0);
+    expect(moved.left_ms).toBeGreaterThan(-5_000);
+    const after = await runRow(run.id);
+    expect({ ...after, worker_deadline_at: null }).toEqual({ ...before, worker_deadline_at: null });
+    expect(after).toMatchObject({ status: 'WAITING_WORKER', step: 'RENDER', worker_tries: 1, worker_result_at: null, worker_failure_code: null });
+    // Given back once: a second call finds a deadline that is not in the future and moves nothing.
+    expect(await expire(run.id, 'RENDER', 1)).toBe(0);
+    expect((await deadline(run.id)).worker_deadline_at).toEqual(moved.worker_deadline_at);
+  });
+
+  it.each([
+    ['another try', async (run: { id: string }) => [run.id, 'RENDER', 2] as const],
+    ['another step', async (run: { id: string }) => [run.id, 'SCAN_MEASURE', 1] as const],
+    ['another run', async () => [randomUUID(), 'RENDER', 1] as const],
+    ['a run that was sent again (the row is at try 2, the job is try 1)', async (run: { id: string }) => {
+      await q('UPDATE photo_model_runs SET worker_tries = 2 WHERE id = $1', [run.id]);
+      return [run.id, 'RENDER', 1] as const;
+    }],
+    ['a run that has its result', async (run: { id: string }) => {
+      await q('UPDATE photo_model_runs SET worker_result_at = now() WHERE id = $1', [run.id]);
+      return [run.id, 'RENDER', 1] as const;
+    }],
+    ['a cancelled run', async (run: { id: string }) => { await cancel(run.id); return [run.id, 'RENDER', 1] as const; }],
+    ['a run that is being worked on again (RUNNING)', async (run: { id: string }) => {
+      await q(`UPDATE photo_model_runs SET status = 'RUNNING', lease_token = 'token', lease_until = now() + interval '5 minutes' WHERE id = $1`, [run.id]);
+      return [run.id, 'RENDER', 1] as const;
+    }],
+  ])('refused for %s: the deadline does not move', async (_name, arrange) => {
+    const run = await waitingRun('RENDER', { deadlineSeconds: 1500 });
+    const [runId, step, tries] = await arrange(run);
+    const before = await runRow(run.id);
+    expect(await expire(runId, step, tries)).toBe(0);
+    expect(await runRow(run.id)).toEqual(before);
+    expect((await deadline(run.id)).left_ms).toBeGreaterThan(1_400_000);
+  });
+
+  it('a deadline that has passed already is never moved later', async () => {
+    const run = await waitingRun('SCAN_MEASURE');
+    await q(`UPDATE photo_model_runs SET worker_deadline_at = now() - interval '10 minutes' WHERE id = $1`, [run.id]);
+    expect(await expire(run.id, 'SCAN_MEASURE', 1)).toBe(0);
+    expect((await deadline(run.id)).left_ms).toBeLessThan(-590_000);
+  });
+
+  it('photo-model-render: a build that is not there is not the model\'s fault; the try is given back and the version stays RENDERING', async () => {
+    const run = await waitingRun('RENDER', { deadlineSeconds: 1500 });
+    const versionId = await version(run);
+    const { deps, reads, puts } = fakes();
+    expect(await handlePhotoModelJob({ type: 'photo-model-render', versionId, tries: 1 }, log, deps)).toMatchObject({ status: 'NO_RESULT', reason: 'BUILD_MISSING' });
+    expect(reads).toEqual([`review:${photoModelBuildKey(run.id, 1)}`]);
+    expect(puts).toEqual([]);
+    expect(await versionRow(versionId)).toMatchObject({ status: 'RENDERING', failure_code: null, validation: null });
+    expect(await runRow(run.id)).toMatchObject({ status: 'WAITING_WORKER', worker_tries: 1, worker_result_at: null, worker_failure_code: null });
+    expect((await deadline(run.id)).passed).toBe(true);
+  });
+
+  it('photo-model-render: Blender\'s plumbing gives try 1 back and is written as BLENDER_UNAVAILABLE on try 2', async () => {
+    const run = await waitingRun('RENDER', { deadlineSeconds: 1500 });
+    const versionId = await version(run);
+    const { deps } = fakes({ review: { [photoModelBuildKey(run.id, 1)]: await buildParametricBox(size) } });
+    deps.render = async () => { throw new BlenderInfrastructureError('runner socket closed'); };
+    expect(await handlePhotoModelJob({ type: 'photo-model-render', versionId, tries: 1 }, log, deps)).toMatchObject({ status: 'NO_RESULT', reason: 'BLENDER_PLUMBING' });
+    expect((await deadline(run.id)).passed).toBe(true);
+    expect((await runRow(run.id)).worker_failure_code).toBeNull();
+    // What `enqueueAgain` does: the next try, with a new deadline.
+    await q(`UPDATE photo_model_runs SET worker_tries = 2, worker_deadline_at = now() + interval '1500 seconds' WHERE id = $1`, [run.id]);
+    expect(await handlePhotoModelJob({ type: 'photo-model-render', versionId, tries: 2 }, log, deps)).toMatchObject({ status: 'WRITTEN', failureCode: 'BLENDER_UNAVAILABLE' });
+    expect(await runRow(run.id)).toMatchObject({ worker_failure_code: 'BLENDER_UNAVAILABLE', worker_tries: 2 });
+    expect((await versionRow(versionId)).status).toBe('RENDERING');
+    // The run has its answer: its deadline is its own again and is not moved.
+    expect((await deadline(run.id)).passed).toBe(false);
+  });
+
+  it('photo-model-scan: a raw file that is not there gives the try back and writes no verdict on the scan', async () => {
+    const productId = await product();
+    const assetId = await scan(productId);
+    const run = await waitingRun('SCAN_MEASURE', { productId, scanAssetId: assetId });
+    const { deps, reads } = fakes();
+    expect(await handlePhotoModelJob({ type: 'photo-model-scan', runId: run.id, wait: WAIT, tries: 1 }, log, deps)).toMatchObject({ status: 'NO_RESULT', reason: 'SCAN_FILE_MISSING' });
+    expect(reads).toEqual([`asset:${rawKeyOf(productId, assetId)}`]);
+    expect(await runRow(run.id)).toMatchObject({ scan_measure: null, worker_failure_code: null, worker_result_at: null });
+    expect((await deadline(run.id)).passed).toBe(true);
   });
 });

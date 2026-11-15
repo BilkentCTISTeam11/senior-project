@@ -43,7 +43,10 @@ export function plumbingFailure(err: unknown): ConversionError['plumbing'] {
   const e = err as { name?: unknown; code?: unknown; killed?: unknown; signal?: unknown } | null;
   if (!e || typeof e !== 'object') return undefined;
   if (e.name === 'AbortError' || e.code === 'ABORT_ERR') return 'ABORTED';
-  if (e.name === 'TimeoutError' || e.killed === true || (typeof e.signal === 'string' && e.signal !== '')) return 'TIMEOUT';
+  // Only a run WE ended at its time limit: `execFile` sets `killed` on the child it killed itself (the runner link sets
+  // the same on a run that timed out). A Blender that died by a signal of its own (a crash, SIGSEGV; `killed` false) is
+  // Blender's verdict on the file, and a child killed for flooding its output buffer is not a time limit either.
+  if (e.name === 'TimeoutError' || (e.killed === true && e.code !== 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER')) return 'TIMEOUT';
   if (typeof e.code !== 'string') return undefined;
   if (['ENOENT', 'EACCES', 'EPERM', 'EAGAIN', 'E2BIG', 'ENOEXEC'].includes(e.code)) return 'SPAWN';
   if (['ENOSPC', 'EDQUOT', 'EIO', 'EMFILE', 'ENFILE', 'ENOMEM', 'EROFS', 'ETIMEDOUT'].includes(e.code)) return 'IO';
@@ -77,14 +80,14 @@ bpy.ops.import_scene.fbx(filepath=src)
 bpy.ops.export_scene.gltf(filepath=dst, export_format='GLB', export_apply=True, export_yup=True)
 `;
 
-export async function fbxToGlb(fbx: Buffer): Promise<Buffer> {
+export async function fbxToGlb(fbx: Buffer, signal?: AbortSignal): Promise<Buffer> {
   if (config.BLENDER_MODE === 'off') {
     throw new ConversionError(
       'FBX conversion is not available in this environment. Export your scan as GLB or OBJ, or contact support.',
       'FBX_UNAVAILABLE',
     );
   }
-  return blenderConvert(fbx, 'fbx', 'glb', BLENDER_SCRIPT, 'FBX_CONVERSION');
+  return blenderConvert(fbx, 'fbx', 'glb', BLENDER_SCRIPT, 'FBX_CONVERSION', [], signal);
 }
 
 const USDZ_IMPORT_SCRIPT = `
@@ -126,12 +129,12 @@ for img in bpy.data.images:
 bpy.ops.export_scene.gltf(filepath=dst, export_format='GLB', export_apply=True, export_yup=True, export_image_format='JPEG')
 `;
 
-export async function usdzToGlb(usdz: Buffer): Promise<Buffer> {
+export async function usdzToGlb(usdz: Buffer, signal?: AbortSignal): Promise<Buffer> {
   if (config.BLENDER_MODE === 'off') {
     throw new ConversionError('USDZ uploads need the 3D converter, which is not available here. Upload a GLB instead.', 'USDZ_SOURCE_UNAVAILABLE');
   }
   return blenderConvert(usdz, 'usdz', 'glb', USDZ_IMPORT_SCRIPT, 'USDZ_SOURCE_CONVERSION',
-    [String(config.ASSET_MAX_TRIANGLES), String(config.ASSET_MAX_TEXTURE_PX)]);
+    [String(config.ASSET_MAX_TRIANGLES), String(config.ASSET_MAX_TEXTURE_PX)], signal);
 }
 
 const USDZ_SCRIPT = `
@@ -208,20 +211,25 @@ export const BLENDER_LINE_WAIT_MS = 660_000;
 
 /**
  * OC-10a part 3c ("one Blender at a time"): resolves when every Blender job that is in the line NOW has ended, or after
- * `maxMs`, whichever is first; never rejects. A caller with a wall-clock budget over several Blender runs (the scan
- * checkpoint) waits here first and starts its clock afterwards, so the wait behind a slow render no longer counts
- * against it. It reserves nothing: a job that joins the line meanwhile is waited for under the caller's own budget, as
- * before.
+ * `maxMs`, or when `signal` aborts, whichever is first; never rejects (a caller that was stopped looks at its own
+ * signal afterwards). A caller with a wall-clock budget over several Blender runs (the scan checkpoint) waits here
+ * first and starts its clock afterwards, so the wait behind a slow render no longer counts against it. It reserves
+ * nothing: a job that joins the line meanwhile is waited for under the caller's own budget, as before. So above
+ * `WORKER_CONCURRENCY` 1 a checkpoint can take up to this wait plus its own timeout.
  */
-export async function blenderLineIdle(maxMs: number = BLENDER_LINE_WAIT_MS): Promise<void> {
+export async function blenderLineIdle(maxMs: number = BLENDER_LINE_WAIT_MS, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) return;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let onAbort: (() => void) | undefined;
   try {
     await Promise.race([
       blenderTail.then(() => {}, () => {}),
       new Promise<void>((done) => { timer = setTimeout(done, maxMs); timer.unref(); }),
+      new Promise<void>((done) => { onAbort = () => done(); signal?.addEventListener('abort', onAbort, { once: true }); }),
     ]);
   } finally {
     clearTimeout(timer);
+    if (onAbort) signal?.removeEventListener('abort', onAbort);
   }
 }
 

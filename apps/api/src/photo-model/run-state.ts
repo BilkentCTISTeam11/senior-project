@@ -275,9 +275,10 @@ export type PhotoModelFailureEffect =
  * A worker job's failure code, read by the runner when it claims the waiting run (D1).
  *  - Scan: the measure is optional. `BLENDER_UNAVAILABLE` (D1) and every other code a scan job writes (`SCAN_UNREADABLE`:
  *    the file's fault) let the run go on unmeasured.
- *  - Render: every code ends the round; `BLENDER_UNAVAILABLE` also pauses enrolment for 30 minutes. (Part 3c's open point:
- *    whether Blender's time limit, which the worker reports as BLENDER_UNAVAILABLE, should instead count as a try. Change
- *    it here.)
+ *  - Render: every code ends the round; `BLENDER_UNAVAILABLE` also pauses enrolment for 30 minutes. As built in part 3c the
+ *    worker writes that code at once only when Blender is switched off, and for a runner that is gone or a lost connection
+ *    only on the last try. Blender's time limit is never written: the job gives its try back (`expireWorkerDeadline`) and
+ *    the deadline's effect below decides, so a time limit counts as a try and does not pause enrolment.
  */
 export function workerFailureEffect(step: PhotoModelWorkerStep, code: string): PhotoModelFailureEffect {
   if (step === 'SCAN_MEASURE') return { kind: 'CONTINUE_UNMEASURED' };

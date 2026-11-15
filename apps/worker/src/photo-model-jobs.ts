@@ -20,8 +20,14 @@
  *  - What is not the model's or the scan's fault is never written as a verdict: the job's own stop, the row's
  *    deadline, Blender's time limit, a storage or database fault. The try stays open and the runner's deadline and
  *    its one re-enqueue decide (`WORKER_TIMEOUT` after the second for a render; a scan then goes on unmeasured).
- *  - Blender's plumbing during a render (no runner, a lost connection) uses a try up the same way; only on the last
- *    try is it written as `BLENDER_UNAVAILABLE`. Blender switched off is written at once.
+ *  - Blender's plumbing (no runner, a lost connection) uses a try up the same way; only on the last try is it written
+ *    as `BLENDER_UNAVAILABLE`. Blender switched off is written at once.
+ *  - Where the job knows at once that its try is spent without a result (Blender's time limit or plumbing, a build or
+ *    a scan file that is not there) it gives the try back: the wait's deadline is moved to now under the same guard
+ *    (`expireWorkerDeadline`), so the runner acts at its next tick instead of after the rest of the deadline. A thrown
+ *    fault (storage, the database) is not given back: the queue tries the job again first.
+ *  - A build that parses but cannot be normalised, written, inspected or validated is the file's fault and ends the
+ *    version as `VALIDATION` at once.
  *
  * Nothing here opens a connection: the database client, storage, the scan measurement and Blender are handed in
  * (`photo-model-wiring.ts` binds the worker's own; tests bind fakes).
@@ -74,6 +80,17 @@ export const RECORD_RENDER_RESULT_SQL = `
     RETURNING v.id)
   SELECT (SELECT count(*) FROM run)::int AS written, (SELECT count(*) FROM version)::int AS ended`;
 
+/**
+ * `expireWorkerDeadline`: the job gives its try back. Under the result writes' guard (this run, this step, this try, no
+ * result) the wait's deadline becomes now, so the runner's next tick sends the job again (or ends the round when no
+ * try is left) instead of the run idling until the deadline. It only ever moves a deadline EARLIER
+ * (`worker_deadline_at > now()`), and never one of another try or step. Truncated to the millisecond, so the stored
+ * moment is never ahead of the clock. ($1 run id, $2 step, $3 try.)
+ */
+export const EXPIRE_WORKER_DEADLINE_SQL = `
+  UPDATE photo_model_runs SET worker_deadline_at = date_trunc('milliseconds', now())
+  WHERE id = $1 AND status = 'WAITING_WORKER' AND step = $2 AND worker_tries = $3::int AND worker_result_at IS NULL AND worker_deadline_at > now()`;
+
 /** How long the run still waits, in milliseconds, by the database's clock (the worker's own clock is never compared). */
 const DEADLINE_MS = `(EXTRACT(EPOCH FROM (r.worker_deadline_at - now())) * 1000)::float8 AS deadline_ms`;
 
@@ -83,8 +100,8 @@ const DEADLINE_MS = `(EXTRACT(EPOCH FROM (r.worker_deadline_at - now())) * 1000)
  * runner's optional list of slice heights in metres (D4); without it the measure slices every 40 mm up to 0.44 m.
  */
 export const SCAN_TARGET_SQL = `
-  SELECT r.id AS run_id, r.status, r.step, r.worker_tries, (r.worker_result_at IS NOT NULL) AS done, ${DEADLINE_MS},
-    r.work -> 'scanSliceHeights' AS slice_heights, p.kind, p.width, p.depth, p.height,
+  SELECT r.id AS run_id, r.product_id, r.status, r.step, r.worker_tries, (r.worker_result_at IS NOT NULL) AS done, ${DEADLINE_MS},
+    r.work -> 'scanSliceHeights' AS slice_heights, p.kind, p.width, p.depth, p.height, (p.deleted_at IS NOT NULL) AS product_deleted,
     a.id AS asset_id, a.tier, a.source_format, a.raw_object_key, a.repair_source_asset_id
   FROM photo_model_runs r
   LEFT JOIN products p ON p.id = r.product_id
@@ -123,8 +140,8 @@ export interface PhotoModelJobDeps {
   getBuild(key: string, signal: AbortSignal): Promise<PhotoModelObject>;
   /** A normalised GLB or a render into the review bucket, under a key that names its bytes. */
   putObject(key: string, body: Buffer, signal: AbortSignal): Promise<void>;
-  /** `measureRawScan` (part 3a). */
-  measure(raw: Buffer, format: ScanFormat, declared: Declared, options: { sliceHeights?: readonly number[] }): Promise<RawScanMeasure>;
+  /** `measureRawScan` (part 3a). `signal` reaches the converter, so a conversion leaves Blender's line when the job stops. */
+  measure(raw: Buffer, format: ScanFormat, declared: Declared, options: { sliceHeights?: readonly number[]; signal?: AbortSignal }): Promise<RawScanMeasure>;
   /** `renderPhotoModelViews` (part 3b). */
   render(glb: Buffer, size: Declared, signal: AbortSignal): Promise<Record<PhotoModelView, Buffer>>;
   /** The asset budget `process-asset` applies when the version is accepted. */
@@ -137,6 +154,30 @@ interface Declared { width: number; depth: number; height: number }
 
 const sha256 = (bytes: Buffer): string => createHash('sha256').update(bytes).digest('hex');
 const SCAN_FORMATS: readonly ScanFormat[] = ['GLB', 'GLTF', 'OBJ', 'FBX', 'USDZ'];
+
+/**
+ * The only shape of key a scan's raw upload has: what the API's upload routes make (`storage.newKey` under
+ * `products/<productId>/raw`), for the run's own product. An allow-list, so no evidence key, review key or any other
+ * object can be read through a row, whatever it says (OC-05).
+ */
+const RAW_UPLOAD_NAME = /^[0-9a-z]{1,16}-[0-9a-f]{12}\.(glb|gltf|obj|fbx|usdz)$/;
+export function isScanRawKey(key: unknown, productId: unknown): key is string {
+  if (typeof key !== 'string' || typeof productId !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(productId)) return false;
+  const prefix = `products/${productId}/raw/`;
+  return key.startsWith(prefix) && RAW_UPLOAD_NAME.test(key.slice(prefix.length));
+}
+
+/** Plan rule 21, as the API's stores check it (`hasScoreKey`): nothing the worker stores holds a "score" key, at any depth. */
+export function hasScoreKey(value: unknown): boolean {
+  if (Array.isArray(value)) return value.some(hasScoreKey);
+  if (value === null || typeof value !== 'object') return false;
+  return Object.entries(value).some(([key, inner]) => key.toLowerCase() === 'score' || hasScoreKey(inner));
+}
+/** The JSON text of what a job stores, refused when it holds a score key (a programming error: thrown, never stored). */
+function storedJson(value: Record<string, unknown>, name: string): string {
+  if (hasScoreKey(value)) throw new Error(`photo-model job: ${name} holds a "score" key (plan rule 21)`);
+  return JSON.stringify(value);
+}
 
 /** The reason the job's own clock aborts with: the row's deadline has come. */
 class WorkerDeadline extends Error {
@@ -221,6 +262,18 @@ type Outcome = Omit<PhotoModelJobResult, 'processingMs'>;
 const stale = (reason: string): Outcome => ({ status: 'STALE', reason });
 const noResult = (reason: string): Outcome => ({ status: 'NO_RESULT', reason });
 
+/**
+ * Nothing is written and the try is used up NOW: the wait's deadline is moved to this moment under the result writes'
+ * guard, so the runner's next tick sends the job again or, with no try left, ends the round (`WORKER_TIMEOUT` for a
+ * render; a scan goes on unmeasured). Without this a failure of seconds would leave the run idle for the rest of its
+ * deadline. A refused write (the run no longer waits for this try) changes nothing, as with a result.
+ */
+async function giveTryBack(deps: PhotoModelJobDeps, log: PhotoModelLog, job: { runId: string; step: 'SCAN_MEASURE' | 'RENDER'; tries: number }, reason: string): Promise<Outcome> {
+  const given = await deps.db.query(EXPIRE_WORKER_DEADLINE_SQL, [job.runId, job.step, job.tries]);
+  log.warn({ runId: job.runId, step: job.step, tries: job.tries, reason, deadlineMoved: given.rowCount === 1 }, 'photo-model job gives its try back');
+  return noResult(reason);
+}
+
 // ----------------------------------------------------------------------------------------------------------------- scan
 
 async function scanJob(job: PhotoModelScanJob, log: PhotoModelLog, deps: PhotoModelJobDeps, outer?: AbortSignal): Promise<Outcome> {
@@ -231,7 +284,7 @@ async function scanJob(job: PhotoModelScanJob, log: PhotoModelLog, deps: PhotoMo
   if (!Number.isFinite(deadlineMs) || deadlineMs <= 0) return noResult('DEADLINE_PASSED');
 
   const write = async (result: { measure: Record<string, unknown> } | { failureCode: PhotoModelWorkerFailureCode; reason: string }): Promise<Outcome> => {
-    const measure = 'measure' in result ? JSON.stringify(result.measure) : null;
+    const measure = 'measure' in result ? storedJson(result.measure, 'scan_measure') : null;
     const failure = 'failureCode' in result ? result.failureCode : null;
     const written = await deps.db.query(RECORD_SCAN_RESULT_SQL, [measure, failure, job.runId, job.tries]);
     // Refused: the run ended, was re-enqueued or already has its answer. Nothing to undo: a scan job stores no object.
@@ -239,33 +292,39 @@ async function scanJob(job: PhotoModelScanJob, log: PhotoModelLog, deps: PhotoMo
     return 'failureCode' in result ? { status: 'WRITTEN', failureCode: result.failureCode, reason: result.reason } : { status: 'WRITTEN' };
   };
   const unreadable = (reason: string): Promise<Outcome> => write({ failureCode: 'SCAN_UNREADABLE', reason });
+  const giveBack = (reason: string): Promise<Outcome> => giveTryBack(deps, log, { runId: job.runId, step: 'SCAN_MEASURE', tries: job.tries }, reason);
 
   const declared = declaredOf(row);
   if (!declared) return unreadable('DECLARED_SIZE_MISSING');
+  // A deleted product's run is on its way to the purge: nothing of it is read.
+  if (row.product_deleted === true) return unreadable('PRODUCT_DELETED');
   const format = SCAN_FORMATS.find((name) => name === row.source_format);
   const key = row.raw_object_key;
   // The run's scan must be a root vendor scan of the run's own product (D4); anything else is not measured.
   if (!row.asset_id || row.tier !== 'TIER3_VENDOR_SCAN' || row.repair_source_asset_id || !format || typeof key !== 'string' || key === '') return unreadable('SCAN_ASSET_UNUSABLE');
-  // OC-05: no evidence object is ever read here, whatever a row says.
-  if (key.startsWith('evidence/') || key.startsWith('review/')) return unreadable('SCAN_KEY_REFUSED');
+  // OC-05: only a raw upload of this product is ever read here, whatever a row says.
+  if (!isScanRawKey(key, row.product_id)) return unreadable('SCAN_KEY_REFUSED');
 
   const clock = jobClock(deadlineMs, outer);
   try {
     const raw = await deps.getScanRaw(key, clock.signal);
-    if (raw === 'MISSING') return await unreadable('SCAN_FILE_MISSING');
+    // The row names a file that is not there: not a verdict on the scan. The try is given back; after the last one
+    // the run goes on unmeasured (`workerDeadlineEffect`).
+    if (raw === 'MISSING') return await giveBack('SCAN_FILE_MISSING');
     if (raw === 'TOO_LARGE') return await unreadable('SCAN_FILE_TOO_LARGE');
     clock.signal.throwIfAborted();
     const sliceHeights = sliceHeightsOf(row.slice_heights);
     let measured: RawScanMeasure;
     try {
-      measured = await abortable(deps.measure(raw, format, declared, sliceHeights ? { sliceHeights } : {}), clock.signal);
+      measured = await abortable(deps.measure(raw, format, declared, { ...(sliceHeights ? { sliceHeights } : {}), signal: clock.signal }), clock.signal);
     } catch (error) {
       if (clock.signal.aborted) throw error;
-      // The measure is optional (D1: an unavailable Blender lets the run go on unmeasured). On the last try a Blender
-      // that cannot do the conversion is therefore written as that, instead of leaving the run to end as WORKER_TIMEOUT.
-      if (isBlenderPlumbing(error) && job.tries >= PHOTO_MODEL_WORKER_MAX_TRIES) {
-        log.warn({ runId: job.runId, err: (error as Error).message }, 'scan conversion failed on the last try; the run goes on unmeasured');
-        return await write({ failureCode: 'BLENDER_UNAVAILABLE', reason: 'BLENDER_PLUMBING_LAST_TRY' });
+      if (isBlenderPlumbing(error)) {
+        log.warn({ runId: job.runId, tries: job.tries, err: (error as Error).message.split('\n')[0] }, 'scan conversion failed for a reason that is not the scan\'s');
+        // The measure is optional (D1: an unavailable Blender lets the run go on unmeasured). On the last try a
+        // Blender that cannot do the conversion is written as that; before it the try is given back at once.
+        if (job.tries >= PHOTO_MODEL_WORKER_MAX_TRIES) return await write({ failureCode: 'BLENDER_UNAVAILABLE', reason: 'BLENDER_PLUMBING_LAST_TRY' });
+        return await giveBack(isBlenderTimeLimit(error) ? 'BLENDER_TIME_LIMIT' : 'BLENDER_PLUMBING');
       }
       throw error;
     }
@@ -313,7 +372,7 @@ async function renderJob(job: PhotoModelRenderJob, log: PhotoModelLog, deps: Pho
       glbKey = result.glbKey;
       renders = JSON.stringify(checked);
     }
-    const validation = result.validation === undefined ? null : JSON.stringify(result.validation);
+    const validation = result.validation === undefined ? null : storedJson(result.validation, 'validation');
     const written = await deps.db.query(RECORD_RENDER_RESULT_SQL,
       [failure, job.versionId, runId, n, job.tries, status, status === 'FAILED' ? failure : null, glbKey, renders, validation]);
     const failed = 'failureCode' in result ? { failureCode: result.failureCode, reason: result.reason } : {};
@@ -322,33 +381,43 @@ async function renderJob(job: PhotoModelRenderJob, log: PhotoModelLog, deps: Pho
     return { status: 'WRITTEN', ...failed };
   };
   const mayWrite = async (): Promise<boolean> => (await deps.db.query(WORKER_MAY_WRITE_SQL, [runId, 'RENDER', job.tries])).rows.length === 1;
+  const giveBack = (reason: string): Promise<Outcome> => giveTryBack(deps, log, { runId, step: 'RENDER', tries: job.tries }, reason);
+  /** The file itself cannot be used: the version ends as VALIDATION, with the step that refused it as the issue. */
+  const invalid = (code: string, error?: unknown): Promise<Outcome> => {
+    if (error !== undefined) log.warn({ versionId: job.versionId, code, err: (error as Error).message?.split('\n')[0] }, 'photo-model build refused');
+    return write({ failureCode: 'VALIDATION', reason: code, validation: { schemaVersion: 1, issues: [issue(code)] } });
+  };
 
+  // A product without a size cannot be validated or framed. Not the model's doing, but no later try changes it.
   const declared = declaredOf(row);
-  if (!declared) return write({ failureCode: 'VALIDATION', reason: 'DECLARED_SIZE_MISSING', validation: { schemaVersion: 1, issues: [issue('DECLARED_SIZE_MISSING')] } });
+  if (!declared) return invalid('DECLARED_SIZE_MISSING');
 
   const clock = jobClock(deadlineMs, outer);
   const { signal } = clock;
   try {
     // The input: the version's own build, by the key its run id and number give. No key comes from the queue.
     const build = await deps.getBuild(photoModelBuildKey(runId, n), signal);
-    if (build === 'MISSING' || build === 'TOO_LARGE') {
-      const code = build === 'MISSING' ? 'BUILD_MISSING' : 'BUILD_TOO_LARGE';
-      return await write({ failureCode: 'VALIDATION', reason: code, validation: { schemaVersion: 1, issues: [issue(code)] } });
-    }
+    // The API wrote no build, or it is gone: not the model's fault, so no verdict on the version. The try is given
+    // back; after the last one the round ends as WORKER_TIMEOUT.
+    if (build === 'MISSING') return await giveBack('BUILD_MISSING');
+    // The build's own size: over what the worker reads at all.
+    if (build === 'TOO_LARGE') return await invalid('BUILD_TOO_LARGE');
     signal.throwIfAborted();
 
-    // The package's GLB writer is unchecked: the worker's own reader, normaliser and validator decide.
+    // The package's GLB writer is unchecked: the worker's own reader, normaliser and validator decide. Each of them is
+    // deterministic on the same bytes, so a throw from any is a verdict on the file, written at once; left thrown it
+    // would cost every try and its deadline and end as a timeout that says nothing.
     let doc;
+    try { doc = await readGlb(build); } catch (error) { return await invalid('GLB_INVALID', error); }
+    try { doc = await normalizeGlb(doc); } catch (error) { return await invalid('GLB_NORMALISE_FAILED', error); }
+    let glb: Buffer;
+    try { glb = await writeGlb(doc); } catch (error) { return await invalid('GLB_WRITE_FAILED', error); }
+    let report;
+    try { report = await inspectGlb(doc); } catch (error) { return await invalid('GLB_INSPECT_FAILED', error); }
+    let issues;
     try {
-      doc = await readGlb(build);
-    } catch (error) {
-      log.warn({ versionId: job.versionId, err: (error as Error).message.split('\n')[0] }, 'photo-model build is not a valid glTF binary');
-      return await write({ failureCode: 'VALIDATION', reason: 'GLB_INVALID', validation: { schemaVersion: 1, issues: [issue('GLB_INVALID')] } });
-    }
-    doc = await normalizeGlb(doc);
-    const glb = await writeGlb(doc);
-    const report = await inspectGlb(doc);
-    const issues = validateGlb(report, glb.length, deps.budget, declared).map((found) => issue(found.code, found.params ?? {}));
+      issues = validateGlb(report, glb.length, deps.budget, declared).map((found) => issue(found.code, found.params ?? {}));
+    } catch (error) { return await invalid('GLB_VALIDATE_FAILED', error); }
     if (glb.length > PHOTO_MODEL_GLB_MAX_BYTES && !issues.some((found) => found.code === 'FILE_OVER_BUDGET')) {
       issues.push(issue('FILE_OVER_BUDGET', { bytes: glb.length, limit: PHOTO_MODEL_GLB_MAX_BYTES }));
     }
@@ -363,21 +432,19 @@ async function renderJob(job: PhotoModelRenderJob, log: PhotoModelLog, deps: Pho
       views = await abortable(deps.render(glb, declared, signal), signal);
     } catch (error) {
       if (signal.aborted) throw error;
-      // Part 3c's decision: Blender's time limit is not a verdict and does not pause enrolment. It uses this try up
-      // (nothing is written; the row's deadline passes) and the runner sends the job once more, then WORKER_TIMEOUT.
-      if (isBlenderTimeLimit(error)) {
-        log.warn({ versionId: job.versionId, tries: job.tries }, 'photo-model render hit Blender\'s time limit; the try stays open');
-        return noResult('BLENDER_TIME_LIMIT');
-      }
+      // Part 3c's decision: Blender's time limit is not a verdict and does not pause enrolment. It uses this try up:
+      // nothing is written, the try is given back, and the runner sends the job once more, then WORKER_TIMEOUT.
+      if (isBlenderTimeLimit(error)) return await giveBack('BLENDER_TIME_LIMIT');
       const failureCode = photoModelRenderFailure(error, signal); // throws the job's own stop on
       log.warn({ versionId: job.versionId, failureCode, tries: job.tries, err: (error as Error).message.split('\n')[0] }, 'photo-model render failed');
       if (failureCode === 'RENDER_FAILED') return await write({ failureCode, reason: 'BLENDER_VERDICT', validation });
       // Blender switched off is a setting no later try changes: written at once.
       if (isBlenderOff(error)) return await write({ failureCode, reason: 'BLENDER_OFF', validation });
       // A runner that is gone, a lost connection, a binary that cannot start (a deploy restarts the runner): the try is
-      // used and nothing is written, so the runner sends the job once more. Only on the last try is it written; the
-      // round then fails with BLENDER_UNAVAILABLE and enrolment pauses (orchestrator's choice, 2026-11-15).
-      if (job.tries < PHOTO_MODEL_WORKER_MAX_TRIES) return noResult('BLENDER_PLUMBING');
+      // given back and nothing is written, so the runner sends the job once more at its next tick. Only on the last
+      // try is it written; the round then fails with BLENDER_UNAVAILABLE and enrolment pauses (orchestrator's choice,
+      // 2026-11-15).
+      if (job.tries < PHOTO_MODEL_WORKER_MAX_TRIES) return await giveBack('BLENDER_PLUMBING');
       return await write({ failureCode, reason: 'BLENDER_PLUMBING_LAST_TRY', validation });
     }
 

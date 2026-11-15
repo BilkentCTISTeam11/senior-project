@@ -93,4 +93,51 @@ describe('photo-model objects (OC-10a part 3c, D8)', () => {
     expect(await getObjectCapped('products/p/raw/scan.glb', 100)).toEqual(body);
     expect(send.mock.calls.at(-1)?.[0].input).toEqual({ Bucket: 'public', Key: 'products/p/raw/scan.glb' });
   });
+  it('review M2: a 404 that is not "no such key" (a wrong bucket) is thrown, never read as a missing file', async () => {
+    vi.stubEnv('S3_REVIEW_BUCKET', 'private-review');
+    const noBucket = () => Object.assign(new Error('The specified bucket does not exist'), { name: 'NoSuchBucket', Code: 'NoSuchBucket', $metadata: { httpStatusCode: 404 } });
+    send.mockRejectedValueOnce(noBucket());
+    await expect(getPhotoModelBuild(buildKey, 100)).rejects.toMatchObject({ name: 'NoSuchBucket' });
+    send.mockRejectedValueOnce(noBucket());
+    await expect(getObjectCapped('products/p/raw/scan.glb', 100)).rejects.toMatchObject({ name: 'NoSuchBucket' });
+    // A bare 404 without a code says nothing about the key either.
+    send.mockRejectedValueOnce(Object.assign(new Error('Not Found'), { name: 'NotFound', $metadata: { httpStatusCode: 404 } }));
+    await expect(getPhotoModelBuild(buildKey, 100)).rejects.toThrow('Not Found');
+    // The key's own answer, by name or by code.
+    send.mockRejectedValueOnce(Object.assign(new Error('gone'), { name: 'S3ServiceException', Code: 'NoSuchKey', $metadata: { httpStatusCode: 404 } }));
+    expect(await getPhotoModelBuild(buildKey, 100)).toBe('MISSING');
+  });
+  it('review minor 6: the body is counted while it streams; over the cap the stream is closed and the rest is not downloaded', async () => {
+    const chunk = Buffer.alloc(40, 7);
+    let produced = 0;
+    const destroy = vi.fn();
+    const stream = { destroy, async *[Symbol.asyncIterator]() { for (let i = 0; i < 1000; i++) { produced += 1; yield chunk; } } };
+    // The header states no length (or lies): only the count stops it.
+    send.mockResolvedValueOnce({ Body: stream });
+    expect(await getObjectCapped('products/p/raw/scan.glb', 100)).toBe('TOO_LARGE');
+    expect(produced).toBe(3);
+    expect(destroy).toHaveBeenCalledOnce();
+    // Within the cap the chunks come back as one buffer.
+    send.mockResolvedValueOnce({ Body: { async *[Symbol.asyncIterator]() { yield Buffer.from('ab'); yield Buffer.from('cd'); } } });
+    expect(await getObjectCapped('products/p/raw/scan.glb', 100)).toEqual(Buffer.from('abcd'));
+    // Exactly at the cap is taken.
+    send.mockResolvedValueOnce({ Body: { async *[Symbol.asyncIterator]() { yield Buffer.alloc(100, 1); } } });
+    expect(await getObjectCapped('products/p/raw/scan.glb', 100)).toHaveLength(100);
+  });
+  it('review minor 6: an abort during the body read closes the stream and is thrown as the caller\'s stop', async () => {
+    const stop = new AbortController();
+    const reason = new Error('row deadline');
+    const destroy = vi.fn();
+    let produced = 0;
+    const stream = { destroy, async *[Symbol.asyncIterator]() {
+      for (;;) { produced += 1; if (produced === 2) stop.abort(reason); yield Buffer.alloc(10, 1); await new Promise((resolve) => setTimeout(resolve, 1)); }
+    } };
+    send.mockResolvedValueOnce({ Body: stream });
+    await expect(getObjectCapped('products/p/raw/scan.glb', 1_000_000, stop.signal)).rejects.toBe(reason);
+    expect(destroy).toHaveBeenCalled();
+    expect(produced).toBeLessThanOrEqual(3);
+    // A stream that fails for its own reason is thrown as that.
+    send.mockResolvedValueOnce({ Body: { async *[Symbol.asyncIterator]() { yield Buffer.from('a'); throw new Error('socket hang up'); } } });
+    await expect(getObjectCapped('products/p/raw/scan.glb', 100)).rejects.toThrow('socket hang up');
+  });
 });

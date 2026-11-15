@@ -20,15 +20,17 @@ export type RawScanMeasure =
 /**
  * A scan's raw upload as a measurement. `declared` is the product's size in metres; `sliceHeights` (metres) come from
  * the draft and default to every 40 mm up to 0.44 m. `BLENDER_UNAVAILABLE` lets the run go on unmeasured,
- * `SCAN_UNREADABLE` is the file's fault; any other error is thrown.
+ * `SCAN_UNREADABLE` is the file's fault; any other error is thrown. `signal` reaches the converter, so a Blender
+ * conversion does not stay in the line (or keep running) after the job that asked for it has stopped.
  */
 export async function measureRawScan(
   raw: Buffer,
   format: ScanSourceFormat,
   declared: { width: number; depth: number; height: number },
-  options: { sliceHeights?: readonly number[] } = {},
+  options: { sliceHeights?: readonly number[]; signal?: AbortSignal } = {},
 ): Promise<RawScanMeasure> {
-  const scan = await readScanSource(raw, format, PIPELINE_SCAN_CONVERTERS);
+  const scan = await readScanSource(raw, format, PIPELINE_SCAN_CONVERTERS, options.signal);
   if (!scan.ok) return scan;
+  options.signal?.throwIfAborted();
   return { ok: true, measure: measureScan(scan.triangles, declared, options.sliceHeights ? { sliceHeights: options.sliceHeights } : {}).measure };
 }

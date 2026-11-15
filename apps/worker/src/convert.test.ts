@@ -96,6 +96,23 @@ describe('OC-10a part 3a: a Blender run that failed for no fault of the file', (
     expect(plumbingFailure(null)).toBeUndefined();
     expect(plumbingFailure('text')).toBeUndefined();
   });
+
+  it('review minor 8: a Blender that died by a signal of its own is not a time limit; only a run we ended is', async () => {
+    // A crash: the child was not killed by us (`killed` false) and ended by SIGSEGV. Blender's verdict on the file.
+    failWith({ killed: false, signal: 'SIGSEGV', code: null });
+    const crashed = await failure();
+    expect(crashed).toMatchObject({ code: 'USDZ_CONVERSION' });
+    expect(crashed.plumbing).toBeUndefined();
+    expect(plumbingFailure({ killed: false, signal: 'SIGSEGV', code: null })).toBeUndefined();
+    expect(plumbingFailure({ killed: false, signal: 'SIGABRT', code: null })).toBeUndefined();
+    expect(plumbingFailure({ killed: false, signal: 'SIGKILL', code: null })).toBeUndefined();
+    // A child killed for flooding its output buffer was killed by us, but not for its time.
+    expect(plumbingFailure({ killed: true, signal: 'SIGTERM', code: 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' })).toBeUndefined();
+    // Our own time limit, in every mode: execFile's kill, the runner link's `killed`, an AbortSignal.timeout.
+    expect(plumbingFailure({ killed: true, signal: 'SIGTERM', code: null })).toBe('TIMEOUT');
+    expect(plumbingFailure({ killed: true })).toBe('TIMEOUT');
+    expect(plumbingFailure({ name: 'TimeoutError' })).toBe('TIMEOUT');
+  });
 });
 
 it('versions USDZ keys with the first twelve SHA256 hex characters', () => {

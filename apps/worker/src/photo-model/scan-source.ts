@@ -29,7 +29,7 @@ export type ScanSource =
   | { ok: false; code: ScanSourceFailure; message: string };
 
 /** The pipeline's converters to GLB, one per format that needs one. */
-export type ScanConverters = Record<Exclude<ScanSourceFormat, 'GLB'>, (raw: Buffer) => Promise<Buffer>>;
+export type ScanConverters = Record<Exclude<ScanSourceFormat, 'GLB'>, (raw: Buffer, signal?: AbortSignal) => Promise<Buffer>>;
 
 /** The source format a file name's extension states, or null. */
 export function formatOfFileName(name: string): ScanSourceFormat | null {
@@ -61,12 +61,18 @@ export const NO_CONVERTERS: ScanConverters = (() => {
   return { GLTF: none, OBJ: none, FBX: none, USDZ: none };
 })();
 
-/** The raw file of a scan as a normalised document and its triangles. `converters` are the pipeline's, or a test's. */
-export async function readScanSource(raw: Buffer, format: ScanSourceFormat, converters: ScanConverters): Promise<ScanSource> {
+/**
+ * The raw file of a scan as a normalised document and its triangles. `converters` are the pipeline's, or a test's.
+ * `signal` is handed to the converter (a Blender conversion that waits in the line or runs is stopped with it); a stop
+ * is thrown on, never read as a verdict on the file.
+ */
+export async function readScanSource(raw: Buffer, format: ScanSourceFormat, converters: ScanConverters, signal?: AbortSignal): Promise<ScanSource> {
   let glb: Buffer;
   try {
-    glb = format === 'GLB' ? raw : await converters[format](raw);
+    signal?.throwIfAborted();
+    glb = format === 'GLB' ? raw : await converters[format](raw, signal);
   } catch (error) {
+    if (signal?.aborted) throw error;
     const code = scanFailureOf(error);
     if (!code) throw error;
     return { ok: false, code, message: (error as Error).message };

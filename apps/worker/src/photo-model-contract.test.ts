@@ -10,7 +10,7 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('./config.js', () => ({ config: { BLENDER_MODE: 'off' } }));
 import * as jobs from '@keyif/jobs/photo-model';
 import { VIEW_NAMES } from '@keyif/photo-model';
-import { RECORD_RENDER_RESULT_SQL, RECORD_SCAN_RESULT_SQL, RENDER_TARGET_SQL, SCAN_TARGET_SQL, WORKER_MAY_WRITE_SQL } from './photo-model-jobs.js';
+import { EXPIRE_WORKER_DEADLINE_SQL, RECORD_RENDER_RESULT_SQL, RECORD_SCAN_RESULT_SQL, RENDER_TARGET_SQL, SCAN_TARGET_SQL, WORKER_MAY_WRITE_SQL } from './photo-model-jobs.js';
 import { PHOTO_MODEL_RENDER } from './photo-model-render.js';
 
 const api = (file: string) => new URL(`../../api/src/photo-model/${file}`, import.meta.url);
@@ -49,6 +49,17 @@ describe('the worker\'s row writes are the API\'s statements', () => {
 
   it('the check before an upload: workerMayWrite', () => {
     expect(shape(WORKER_MAY_WRITE_SQL)).toBe(apiStatement('workerMayWrite'));
+  });
+
+  it('giving a try back: expireWorkerDeadline, under the guard of the check before an upload, and only ever earlier', () => {
+    expect(shape(EXPIRE_WORKER_DEADLINE_SQL)).toBe(apiStatement('expireWorkerDeadline'));
+    const sql = shape(EXPIRE_WORKER_DEADLINE_SQL);
+    expect(sql.startsWith("UPDATE photo_model_runs SET worker_deadline_at = date_trunc('milliseconds', now()) WHERE")).toBe(true);
+    // The same run, step, try and "no result" as every other write of a job, so it cannot reach another try or step.
+    expect(where(sql)).toBe(`${where(shape(WORKER_MAY_WRITE_SQL))} AND worker_deadline_at > now()`);
+    expect(EXPIRE_WORKER_DEADLINE_SQL.match(/\$\d+/g)).toEqual(['$1', '$2', '$3']);
+    // It sets one column: no result, no code, no status.
+    expect(sql.slice(0, sql.indexOf('WHERE'))).not.toMatch(/worker_result_at|worker_failure_code|status|worker_tries/);
   });
 
   it('binds each value where the API binds it', () => {
@@ -90,6 +101,46 @@ describe('the shared lists', () => {
 
   it('the render deadline covers one try: Blender\'s limit and the runner link\'s margin', () => {
     expect(jobs.PHOTO_MODEL_WORKER_DEADLINE_SECONDS.render).toBeGreaterThanOrEqual(PHOTO_MODEL_RENDER.timeoutSeconds + 120);
+  });
+
+  /** A whole-number constant of the API's run store, as its source states it (`30 * 60`, `1500`). */
+  const seconds = (name: string): number => {
+    const match = new RegExp(`export const ${name} = ([0-9* ]+);`).exec(runStore);
+    expect(match, `${name} not found in run-store.ts`).not.toBeNull();
+    return match![1]!.split('*').reduce((product, factor) => product * Number(factor.trim()), 1);
+  };
+
+  it('the purge waits longer than a render job may still upload: grace > render deadline, and no smaller grace is taken', () => {
+    const deadline = jobs.PHOTO_MODEL_WORKER_DEADLINE_SECONDS.render;
+    // The API's own copy of the deadline is the worker's number.
+    expect(seconds('PHOTO_MODEL_RENDER_DEADLINE_SECONDS')).toBe(deadline);
+    // The default grace: the deadline (at which the job stops itself), the seven uploads that may be under way, and room.
+    expect(seconds('PHOTO_MODEL_PURGE_GRACE_SECONDS')).toBeGreaterThanOrEqual(deadline + 120);
+    // And `claimPurge` refuses a caller's grace below the deadline.
+    const start = runStore.indexOf('  async claimPurge(');
+    const body = runStore.slice(start, runStore.indexOf('\n  }\n', start));
+    expect(body).toContain('graceSeconds < PHOTO_MODEL_RENDER_DEADLINE_SECONDS');
+    expect(body.indexOf('graceSeconds < PHOTO_MODEL_RENDER_DEADLINE_SECONDS')).toBeLessThan(body.indexOf('$queryRaw'));
+  });
+
+  it('a wait\'s nonce: what the API returns from waitForWorker and enqueueAgain is what the scan job\'s payload and id take', () => {
+    // Made of the wait's own deadline, in the statement that starts the wait.
+    expect(runStore).toContain('const WAIT_MS = Prisma.sql`(EXTRACT(EPOCH FROM worker_deadline_at) * 1000)::bigint AS wait_ms`;');
+    expect(runStore).toContain('export const waitNonce = (waitMs: bigint | number | string): string => BigInt(waitMs).toString(36);');
+    expect(apiStatement('waitForWorker').endsWith('RETURNING ?')).toBe(true);
+    expect(apiStatement('enqueueAgain').endsWith('RETURNING worker_tries, ?')).toBe(true);
+    // The same expression, here: a deadline of today and one far in the future both fit the payload's pattern.
+    for (const ms of [1_794_000_000_000n, 9_999_999_999_999n, 1n]) {
+      const wait = ms.toString(36);
+      expect(jobs.PHOTO_MODEL_WAIT_NONCE.test(wait), wait).toBe(true);
+      const job = { type: 'photo-model-scan' as const, runId: '0b8f6d0e-6c1e-4d0a-9d55-0c5a3f1f2a01', wait, tries: 1 };
+      expect(jobs.photoModelJobSchema.safeParse(job).success).toBe(true);
+      expect(jobs.photoModelJobId(job)).toBe(`pm-scan-${job.runId}-${wait}-1`);
+      expect(jobs.photoModelJobId(job)).not.toContain(':');
+    }
+    // Two waits of one run, a second apart, are two job ids at the same try.
+    const id = (ms: bigint) => jobs.photoModelJobId({ type: 'photo-model-scan', runId: '0b8f6d0e-6c1e-4d0a-9d55-0c5a3f1f2a01', wait: ms.toString(36), tries: 1 });
+    expect(id(1_794_000_000_000n)).not.toBe(id(1_794_000_001_000n));
   });
 });
 

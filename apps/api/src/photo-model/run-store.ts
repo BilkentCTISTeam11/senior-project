@@ -25,9 +25,15 @@ export const PHOTO_MODEL_PURGE_LEASE_SECONDS = 300;
  * deadline (1500 s since part 3c, `PHOTO_MODEL_WORKER_DEADLINE_SECONDS.render` of `@keyif/jobs/photo-model`: one repair job
  * in front in the queue, then Blender's limit of 480 s and the runner link's margin of 120 s; the job stops itself at its
  * deadline), the runner's row lease (480 s), and an upload. A caller that passes its own number to `claimPurge` must keep
- * it above the render deadline.
+ * it above the render deadline: `claimPurge` refuses a smaller one.
  */
 export const PHOTO_MODEL_PURGE_GRACE_SECONDS = 30 * 60;
+/**
+ * A render job's deadline in seconds, the same number as `PHOTO_MODEL_WORKER_DEADLINE_SECONDS.render` of
+ * `@keyif/jobs/photo-model` (a worker test compares the two, and that the default grace is above it with a margin). Until
+ * the deadline a job may still upload, so no purge may run with a grace below it.
+ */
+export const PHOTO_MODEL_RENDER_DEADLINE_SECONDS = 1500;
 
 /** A programming error of a caller (a step the state machine does not allow, JSON with a score key): thrown, never stored. */
 export class PhotoModelStoreError extends Error {
@@ -200,6 +206,13 @@ const CLEAR_LEASE = Prisma.sql`lease_until = NULL, lease_token = NULL`;
 const CLEAR_WORKER = Prisma.sql`worker_deadline_at = NULL, worker_tries = 0, worker_result_at = NULL, worker_failure_code = NULL`;
 const CLEAR_ROUND = Prisma.sql`round_id = NULL, round_origin = NULL, round_layer = NULL, round_base_version_id = NULL, round_tasks = '[]'::jsonb, work = NULL`;
 const CLEAR_WAITS = Prisma.sql`attempts = 0, next_attempt_at = NULL, resume_at = NULL`;
+/** A wait's deadline in whole milliseconds, as the row holds it: what the wait's nonce is made of (`waitNonce`). */
+const WAIT_MS = Prisma.sql`(EXTRACT(EPOCH FROM worker_deadline_at) * 1000)::bigint AS wait_ms`;
+/**
+ * The nonce of one wait for a worker job: the wait's deadline in milliseconds, in base 36 (lower-case letters and digits,
+ * `PHOTO_MODEL_WAIT_NONCE` of `@keyif/jobs/photo-model`). It goes into the scan job's payload and id.
+ */
+export const waitNonce = (waitMs: bigint | number | string): string => BigInt(waitMs).toString(36);
 
 /**
  * Spec D8: a live run's files are due for deletion, so the run is to be ended (`endDueRuns`). Expects `photo_model_runs r LEFT JOIN products p ON p.id = r.product_id LEFT
@@ -468,31 +481,56 @@ export class PhotoModelRunStore {
   /**
    * Review B4: the held run starts to wait for a worker job of `step` (`photo-model-scan` at SCAN_MEASURE; the render waits
    * through `recordVersion`). It gets try 1 and a deadline, loses its lease, and is claimed again when the worker has
-   * written or the deadline has passed. The caller enqueues `pm-scan-<runId>-1` after this returns true; a refused enqueue
-   * needs nothing more (the deadline passes and `enqueueAgain` counts it as a try).
+   * written or the deadline has passed. Returns the wait's nonce, or null when the lease was lost. The caller then enqueues
+   * `pm-scan-<runId>-<wait>-1` (`photoModelJobId` of `@keyif/jobs/photo-model`, with `wait` in the payload); a refused
+   * enqueue needs nothing more (the deadline passes and `enqueueAgain` counts it as a try).
+   *
+   * The nonce (review of part 3c, minor 3): a run can wait at SCAN_MEASURE more than once, each time from try 1, and the
+   * queue remembers a finished job's id for a while, so `pm-scan-<runId>-1` alone would be dropped silently the second
+   * time. The nonce is the wait's own deadline as the row holds it, in milliseconds, in base 36 (`waitNonce`): no column is
+   * needed, two waits of one run never share a deadline, and the worker's guard does not read it.
    */
-  async waitForWorker(run: ClaimedRun, step: 'SCAN_MEASURE', deadlineSeconds: number): Promise<boolean> {
+  async waitForWorker(run: ClaimedRun, step: 'SCAN_MEASURE', deadlineSeconds: number): Promise<string | null> {
     if (run.step !== step && !mayStep(run.round, run.step, step)) throw new PhotoModelStoreError('STEP_NOT_ALLOWED', `${run.step} -> ${step}`);
-    const count = await this.prisma.$executeRaw`
+    const rows = await this.prisma.$queryRaw<{ wait_ms: bigint | number | string }[]>`
       UPDATE photo_model_runs SET status = 'WAITING_WORKER', step = ${step}, worker_tries = 1, worker_result_at = NULL, worker_failure_code = NULL,
         worker_deadline_at = now() + (${seconds(deadlineSeconds)}::int * interval '1 second'), ${CLEAR_LEASE}, ${CLEAR_WAITS}
-      WHERE ${held(run)} AND step = ${run.step}`;
-    return count === 1;
+      WHERE ${held(run)} AND step = ${run.step}
+      RETURNING ${WAIT_MS}`;
+    return rows[0] ? waitNonce(rows[0].wait_ms) : null;
   }
 
   /**
-   * D1: the deadline passed without a result (or the job reported a failure that may be tried again), and a try is left: the
-   * held run waits again with `worker_tries + 1` and a new deadline. Returns the new try number for the job id
-   * (`pm-scan-<runId>-<try>`, `pm-render-<versionId>-<try>`), or null when no try is left or the lease was lost. A result
-   * of the earlier try that arrives late no longer matches the try number and writes nothing.
+   * D1: the deadline passed without a result (or the job gave its try back, `expireWorkerDeadline`), and a try is left: the
+   * held run waits again with `worker_tries + 1` and a new deadline. Returns the new try number and the new wait's nonce for
+   * the job id (`pm-scan-<runId>-<wait>-<try>`, `pm-render-<versionId>-<try>`; a render job carries no nonce, its version
+   * is its wait), or null when no try is left or the lease was lost. A result of the earlier try that arrives late no
+   * longer matches the try number and writes nothing.
    */
-  async enqueueAgain(run: ClaimedRun, deadlineSeconds: number): Promise<number | null> {
-    const rows = await this.prisma.$queryRaw<{ worker_tries: number }[]>`
+  async enqueueAgain(run: ClaimedRun, deadlineSeconds: number): Promise<{ tries: number; wait: string } | null> {
+    const rows = await this.prisma.$queryRaw<{ worker_tries: number; wait_ms: bigint | number | string }[]>`
       UPDATE photo_model_runs SET status = 'WAITING_WORKER', worker_tries = worker_tries + 1, worker_result_at = NULL, worker_failure_code = NULL,
         worker_deadline_at = now() + (${seconds(deadlineSeconds)}::int * interval '1 second'), ${CLEAR_LEASE}, ${CLEAR_WAITS}
       WHERE ${held(run)} AND step = ${run.step} AND step IN ('SCAN_MEASURE', 'RENDER') AND worker_tries BETWEEN 1 AND ${PHOTO_MODEL_WORKER_MAX_TRIES - 1}::int
-      RETURNING worker_tries`;
-    return rows[0]?.worker_tries ?? null;
+      RETURNING worker_tries, ${WAIT_MS}`;
+    return rows[0] ? { tries: rows[0].worker_tries, wait: waitNonce(rows[0].wait_ms) } : null;
+  }
+
+  /**
+   * Review of part 3c (M3): a worker job gives its try back. It knows that this try will bring no result (Blender's time
+   * limit or plumbing, a build that is not there) and, instead of leaving the run idle until its deadline, moves the wait's
+   * deadline to now, so the next claim finds it passed and `workerDeadlineEffect` sends the job again or ends the round.
+   * Under the result writes' guard: only the run that still waits for THIS step and THIS try, without a result; and only
+   * ever earlier (`worker_deadline_at > now()`), so it cannot touch the deadline of another try, another step or a run
+   * that has moved on. Truncated to the millisecond: the column is TIMESTAMP(3), and a plain now() could round UP to a
+   * moment the next claim's now() has not reached. The worker runs this statement itself (`EXPIRE_WORKER_DEADLINE_SQL`; a
+   * test compares the two).
+   */
+  async expireWorkerDeadline(job: { runId: string; step: PhotoModelWorkerStep; tries: number }): Promise<boolean> {
+    const count = await this.prisma.$executeRaw`
+      UPDATE photo_model_runs SET worker_deadline_at = date_trunc('milliseconds', now())
+      WHERE id = ${job.runId} AND status = 'WAITING_WORKER' AND step = ${job.step} AND worker_tries = ${job.tries}::int AND worker_result_at IS NULL AND worker_deadline_at > now()`;
+    return count === 1;
   }
 
   /**
@@ -816,12 +854,15 @@ export class PhotoModelRunStore {
    * still exist and whose end is at least `graceSeconds` old, oldest attempt first, FOR UPDATE SKIP LOCKED, under a purge
    * lease of 300 s. The grace is what makes the deletion final: when a run is cancelled, fails or expires, a render job
    * may be inside Blender and a runner inside a build, and either may still upload a file afterwards. Nothing is deleted
-   * until the longest of them must be over (default 20 minutes: Blender's limit of 480 s, the runner link's 120 s, the
-   * row lease of 480 s and an upload, with room). The caller deletes everything under `photoModelRunPrefix(id)` outside
-   * any transaction, then calls `markPurged`.
+   * until the longest of them must be over (default 30 minutes: a render job's whole deadline of 1500 s, at which the job
+   * stops itself, the row lease of 480 s and an upload, with room). A grace below the render deadline is refused: a job
+   * could then still be uploading under a prefix that has just been deleted. The caller deletes everything under
+   * `photoModelRunPrefix(id)` outside any transaction, then calls `markPurged`.
    */
   async claimPurge(limit: number, graceSeconds: number = PHOTO_MODEL_PURGE_GRACE_SECONDS): Promise<{ id: string }[]> {
-    if (!Number.isInteger(graceSeconds) || graceSeconds < 0) throw new PhotoModelStoreError('INPUT_INVALID', 'the grace is a whole number of seconds');
+    if (!Number.isInteger(graceSeconds) || graceSeconds < PHOTO_MODEL_RENDER_DEADLINE_SECONDS) {
+      throw new PhotoModelStoreError('INPUT_INVALID', `the grace is a whole number of seconds, not below a render job's deadline (${PHOTO_MODEL_RENDER_DEADLINE_SECONDS})`);
+    }
     return this.prisma.$queryRaw<{ id: string }[]>`
       UPDATE photo_model_runs SET purge_lease_until = now() + interval '300 seconds', purge_attempt_at = clock_timestamp()
       WHERE id IN (

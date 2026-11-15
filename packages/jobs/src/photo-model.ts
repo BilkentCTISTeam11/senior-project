@@ -2,12 +2,18 @@
  * OC-10a part 3c (spec D1, review B4): the two worker jobs of a photo-model run, on the asset queue. Imported as
  * `@keyif/jobs/photo-model`, with the key scheme of a run's files (`photo-model-keys.ts`).
  *
- *   photo-model-scan   { runId, tries }      measures the run's scan; writes `scan_measure` or a failure code on the run
- *   photo-model-render { versionId, tries }  validates and renders a version; writes the version's result and the run
+ *   photo-model-scan   { runId, wait, tries }  measures the run's scan; writes `scan_measure` or a failure code on the run
+ *   photo-model-render { versionId, tries }    validates and renders a version; writes the version's result and the run
  *
- * A payload carries ids and the try number only: no storage key, no size, no text. The worker reads everything else
- * from the rows, and writes only while the run still waits for exactly this try (`worker_tries`), so a late or doubled
- * delivery changes nothing.
+ * A payload carries ids, the try number and (scan) the wait's nonce only: no storage key, no size, no text. The worker
+ * reads everything else from the rows, and writes only while the run still waits for exactly this try
+ * (`worker_tries`), so a late or doubled delivery changes nothing.
+ *
+ * `wait` names one wait of a run at SCAN_MEASURE: a run can wait there more than once (`waitForWorker` starts again at
+ * try 1), and without it the second wait's job would carry the id of the first, which the queue still remembers and
+ * would silently drop. It is what `waitForWorker` and `enqueueAgain` of the API's run store return: the wait's deadline
+ * in milliseconds, in base 36. It is used for the job id only; the worker's guard does not read it. A render job needs
+ * none: every wait at RENDER has a version of its own, and its id is in the job id.
  */
 import { z } from 'zod';
 import type { AssetBudget } from './index.js';
@@ -28,8 +34,11 @@ export const PHOTO_MODEL_WORKER_MAX_TRIES = 2;
 /** Run and version ids are UUIDs (`randomUUID`; the database checks the run's). */
 const id = z.string().regex(PHOTO_MODEL_RUN_ID);
 const tries = z.number().int().min(1).max(PHOTO_MODEL_WORKER_MAX_TRIES);
+/** A wait's nonce: lower-case base 36, so it is safe in a job id (no colon). */
+export const PHOTO_MODEL_WAIT_NONCE = /^[0-9a-z]{1,16}$/;
+const wait = z.string().regex(PHOTO_MODEL_WAIT_NONCE);
 
-export const photoModelScanJobSchema = z.strictObject({ type: z.literal(PHOTO_MODEL_SCAN_JOB), runId: id, tries });
+export const photoModelScanJobSchema = z.strictObject({ type: z.literal(PHOTO_MODEL_SCAN_JOB), runId: id, wait, tries });
 export const photoModelRenderJobSchema = z.strictObject({ type: z.literal(PHOTO_MODEL_RENDER_JOB), versionId: id, tries });
 export const photoModelJobSchema = z.discriminatedUnion('type', [photoModelScanJobSchema, photoModelRenderJobSchema]);
 
@@ -42,12 +51,13 @@ export const isPhotoModelJobType = (type: unknown): type is PhotoModelJobType =>
   typeof type === 'string' && (PHOTO_MODEL_JOB_TYPES as readonly string[]).includes(type);
 
 /**
- * The BullMQ job id (BullMQ refuses a colon): `pm-scan-<runId>-<try>`, `pm-render-<versionId>-<try>`. One id per try,
- * so the re-enqueue after a deadline is a new job and a doubled enqueue of the same try is not.
+ * The BullMQ job id (BullMQ refuses a colon): `pm-scan-<runId>-<wait>-<try>`, `pm-render-<versionId>-<try>`. One id
+ * per wait and try, so the re-enqueue after a deadline and a later wait of the same run are new jobs, and a doubled
+ * enqueue of the same try is not.
  */
 export function photoModelJobId(job: PhotoModelJob): string {
   const parsed = photoModelJobSchema.parse(job);
-  return parsed.type === PHOTO_MODEL_SCAN_JOB ? `pm-scan-${parsed.runId}-${parsed.tries}` : `pm-render-${parsed.versionId}-${parsed.tries}`;
+  return parsed.type === PHOTO_MODEL_SCAN_JOB ? `pm-scan-${parsed.runId}-${parsed.wait}-${parsed.tries}` : `pm-render-${parsed.versionId}-${parsed.tries}`;
 }
 
 /**

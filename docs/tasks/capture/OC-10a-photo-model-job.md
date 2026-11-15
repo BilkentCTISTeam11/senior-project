@@ -443,9 +443,15 @@ Stays spike-only: `spike.live.ts`, `rescore.ts`, the rest of `experiment.ts`, th
 Code: `packages/jobs/src/photo-model.ts` and `photo-model-keys.ts` (entry `@keyif/jobs/photo-model`),
 `apps/worker/src/photo-model-jobs.ts`, `photo-model-wiring.ts`, `storage.ts`, and the queue's dispatch in `main.ts`.
 
-- **Payloads** carry the id and the try: `{ type: 'photo-model-scan', runId, tries }`, `{ type: 'photo-model-render',
-  versionId, tries }` (strict: any other field is refused). The try is in the payload because the write's guard is
-  "this try"; a job that read the try from the row would adopt a later try's number. Job ids as D1.
+- **Payloads** carry the id and the try: `{ type: 'photo-model-scan', runId, wait, tries }`, `{ type:
+  'photo-model-render', versionId, tries }` (strict: any other field is refused). The try is in the payload because the
+  write's guard is "this try"; a job that read the try from the row would adopt a later try's number.
+- **Job ids and the wait's nonce (review of 3c).** `pm-scan-<runId>-<wait>-<try>`, `pm-render-<versionId>-<try>`. A run
+  can wait at `SCAN_MEASURE` more than once, each time from try 1, and the queue keeps a finished job's id (an hour
+  completed, a day failed), so `pm-scan-<runId>-1` alone would be dropped silently the second time. `wait` is the
+  wait's own deadline in milliseconds, in base 36: `waitForWorker` returns it and `enqueueAgain` returns `{ tries, wait
+  }`. No column was added and the worker's guard does not read it. A render job needs none: every wait at `RENDER` has
+  a version of its own.
 - **Writes.** The worker runs the API's own statements (`recordScanResult`, `recordRenderResult`, `workerMayWrite`);
   `photo-model-contract.test.ts` reads `run-store.ts` and fails when they differ. The worker asks `workerMayWrite`
   before each of its seven uploads. It has no delete.
@@ -453,14 +459,22 @@ Code: `packages/jobs/src/photo-model.ts` and `photo-model-keys.ts` (entry `@keyi
   below). They run from the enqueue, so the wait in the queue counts. The job reads the time left from the row and
   stops itself at the deadline without writing. The purge grace is 30 minutes, above the render deadline plus an
   upload.
-- **What is written as a failure, and what is not.** Written: `VALIDATION` (the build is missing, over 32 MiB, not a
-  GLB, or fails `validateGlb` at the product's size and the asset budget), `RENDER_FAILED` (Blender's verdict, a view
-  missing or over 1.5 MiB), `BLENDER_UNAVAILABLE` (Blender switched off, at once; no runner, a lost connection or a
-  binary that cannot start, only on the last try: choice 1 below), `SCAN_UNREADABLE` (also: no usable scan asset, no
-  raw file, no declared size). **Not written:** Blender's time limit on a render, Blender's plumbing before the last
-  try, the row's deadline, the job's own stop, a storage or database fault. Those leave the try open; the runner's
-  deadline sends the job once more and then ends the round as `WORKER_TIMEOUT`. So the open point above is decided:
-  **a time limit counts as a try and does not pause enrolment.**
+- **What is written as a failure, and what is not.** Written: `VALIDATION` (the build is over 32 MiB or not a GLB;
+  it parses but cannot be normalised, written, inspected or validated; it fails `validateGlb` at the product's size
+  and the asset budget; the product has no size: each with its own issue code in the validation report),
+  `RENDER_FAILED` (Blender's verdict, a crash included; a view missing or over 1.5 MiB), `BLENDER_UNAVAILABLE`
+  (Blender switched off, at once; no runner, a lost connection or a binary that cannot start, only on the last try:
+  choice 1 below), `SCAN_UNREADABLE` (also: no usable scan asset, a raw key that is not a raw upload of the run's
+  product, a deleted product, no declared size). **Not written:** Blender's time limit, Blender's plumbing before the
+  last try, a build or a scan file that is not there (`NoSuchKey`; the API's or storage's doing, not the model's), the
+  row's deadline, the job's own stop, a storage or database fault (a wrong bucket included). So the open point above
+  is decided: **a time limit counts as a try and does not pause enrolment.**
+- **Giving a try back (review of 3c).** Where the job knows at once that its try brings no result (the time limit,
+  plumbing before the last try, a file that is not there), it moves the wait's deadline to now, under the guard of the
+  result writes plus "only ever earlier" (`expireWorkerDeadline` in the run store; the worker runs the same statement).
+  The runner's next tick then sends the job again, or ends the round as `WORKER_TIMEOUT` (a scan goes on unmeasured),
+  instead of the run idling for the rest of its deadline. A thrown fault is not given back: the queue tries the job
+  again first, and after that the deadline runs out.
 - **Orchestrator's choices (2026-11-15)**, not owner answers; each is one constant or one function.
   1. **A runner that is gone or a lost connection during a render** uses the try up and writes nothing; on the last
      try the job writes `BLENDER_UNAVAILABLE`, so the round fails and enrolment pauses for 30 minutes as D1 says. Only
@@ -489,9 +503,20 @@ Code: `packages/jobs/src/photo-model.ts` and `photo-model-keys.ts` (entry `@keyi
   are in the line now have ended (at most 660 s); the scan checkpoint and the partial-scan check wait for it and start
   their `SCAN_CHECKPOINT_TIMEOUT_MS` afterwards. No priority was added (option b). With `WORKER_CONCURRENCY=1`, as
   deployed, asset jobs and photo-model jobs never overlap, so the line is always free and nothing changes; the wait a
-  scan upload has behind a render is then the queue's, which no timeout covers.
+  scan upload has behind a render is then the queue's, which no timeout covers. **Above `WORKER_CONCURRENCY` 1** the
+  wait reserves nothing, so a checkpoint can take up to the line wait (660 s) plus its own timeout (480 s), and a job
+  that joins the line meanwhile still counts against the checkpoint's clock.
 - The worker reads two objects only: the run's scan asset's raw upload (asset bucket) and the version's `build.glb`
-  (review bucket). Keys that start with `evidence/` or `review/` are refused as a scan's raw key.
+  (review bucket). A scan's raw key is read only when it has the shape the upload routes make,
+  `products/<the run's product>/raw/<stamp>-<12 hex>.<glb|gltf|obj|fbx|usdz>`; a guarded read is capped while it
+  streams and stops with the job.
+- The purge's grace cannot be set below a render job's deadline: `claimPurge` refuses it, and a worker test compares
+  the two numbers.
+- **Deploy order (for part 7).** The worker with these jobs is deployed, together with the Blender runner image,
+  **before** the API enqueues the first one. A worker from before part 3c takes a photo-model job for an asset job and
+  fails it at once (`AssetTargetError`, in the log as `job failed`, twice, no row written); the run then waits out its
+  deadline and ends as `WORKER_TIMEOUT` (a scan goes on unmeasured). That is fast and visible in the worker's log,
+  but it spends the vendor's round, so part 7's switch stays off until the worker is out.
 
 ### Migrations (listed, not written)
 
@@ -681,3 +706,71 @@ parts must know:
 - A ledger row of a `pm-` operation without a cost counts as 0 against the product's cap (orchestrator's decision,
   2026-11-15). The client writes such rows only for answers that are not billed (a rate limit, an auth failure, a 400);
   every call that may have been billed is booked at its worst case and has a cost.
+
+## As built in part 6: the checks in code (2026-11-15)
+
+Code: `packages/photo-model/src/checks/` (exported from `@keyif/photo-model`; no dependency on `apps/*`).
+`checkPhotoModelVersion` runs every check on one build output and `assembleCheckTable` makes the table and the band.
+Neither is called by a job yet. The geometry checks read `BlueprintBuild.instances` (the primitives as built; the only
+change in `scene-engine`). Tiles are read out of the GLB itself.
+
+Levels are `FAIL`, `FLAG`, `OK`, `NOT_CHECKED` (this section's `UNCHECKED`). Band: `RESHOOT` when a row asks for a
+photo, else `NEEDS_WORK` when a row is a `FAIL` or opens a question, else `GOOD`. No score enters.
+
+### Checks, rules and numbers
+
+| Code | Rule | Numbers, and where each comes from | Now |
+| --- | --- | --- | --- |
+| `PARTS_INTERSECT` | Solid against solid: how thick the shared volume is at its thickest. Bar against solid: how deep the bar's surface lies in it. Not a fault: one body (pieces of one part; a panel with the ring it fills), a weld (two bars), a handle and its own front, one end let in with its whole cross-section, a solid wholly inside another that reaches its surface. Kinds: `CROSSES`, `CUTS`, `PIERCES`, `SUNK`, `SWALLOWED` | touching up to 3 mm (the draft reader's `SNAP_MM`); a joint at most 60 mm deep (no measurement: board is 16 to 40 mm, a seat or top up to about 60); a bar is at most 15 mm in radius (D4's frame condition) | `FAIL`, question |
+| `PART_FLOATS` | A body is held when touching bodies lead to the floor, else `NO_SUPPORT`. A body with no fixing contact (weld, flat face on flat face, let in) only lies there: it must be balanced (its centre inside the outline of its touching points) or cradled (something near in each of 8 sectors round its centre), else `ONE_SIDED` | touching 5 mm (the builder's `FLOOR_GAP`); cradled within 30 mm (the builder's own test of a cushion on a bowl of cords); balance slack 30 mm (one step of the surface sampling); 8 sectors (the builder's test has 4 quarters) | `FAIL`, question |
+| `PATTERN_DIRECTION` | Structure tensor of the tile's four quarters against the patch after slow light is taken out, and the tile's match with its own mirror image. Outcomes `KEPT`, `MIRRORED`, `TURNED`, `INVENTED`, `NO_DIRECTION`, `MIXED`, `FAINT` | 15 degrees; coherence 0.2 (0.4 for `INVENTED`); mirror match 0.9 for the tile with 0.6 at most for the patch. None measured on products: fixtures read 0.02 for noise and above 0.9 for stripes; a mirrored tile reads 1.00 against 0.01 on the owner's linen | `MIRRORED` is `FAIL`; `TURNED` and `INVENTED` are `FLAG`, no question, until calibrated; `MIXED` and `FAINT` are `NOT_CHECKED` |
+| `PATTERN_SCALE` | The tile's repeat against the stated width; the pattern's period in metres in the tile against the patch | repeat within 1 % plus 0.6 mm (the report rounds to a millimetre); period within 15 % (no measurement), read only at an autocorrelation of 0.3 and with 6 repeats across the image | `FLAG`, no question, until calibrated |
+| `PATTERN_SEAM` (new code) | The hardest step across the tile's two middle lines and its two edges as they meet when it repeats, as a ratio to the steps of the 8 neighbours on each side, in stretches of 16 px; against the hardest such ratio anywhere in the patch | a seam at more than 2 times the patch and at least 3 grey levels. Fixtures and the owner's chair: 0.4 to 1.35 times without a seam, 2.8 to 32 times with one. Not measured on other products | `FAIL`, no question (our own code's fault) |
+| `COLOUR_DIFFERS` | CIEDE2000 between the stated colour and the colour sampled at the draft's point (or the mean of the swatch patch when there is no sample: always "unsure") | differs above 10 (rule of thumb, no measurement); a sample with spread above 14 is unsure (the build's `COLOUR_FLAT_PATCH`); glass and reflective presets are not checked | `FLAG`; `FAIL` without a question once calibrated, never for an unsure sample |
+| `SIZE_MISMATCH`, `SIZE_UNCHECKED` | The worker's `compareSize` verdict: `MATCH` and `RECORDED` are `OK`, `MISMATCH` is the finding; no scan is `SIZE_UNCHECKED` | 1.15 and 1.35 (D4's starting values) | `FLAG`, no question, until calibrated; `SIZE_UNCHECKED` is `NOT_CHECKED` |
+| `FRAME_UNMEASURED` | The draft has a frame and there is no scan, its landmarks may not be used, or it shows fewer than 3 feet (D4) | 3 feet | `NOT_CHECKED` |
+| `DETAIL_UNCHECKED` | Always; the row counts handles, framed fronts and recesses | none | `NOT_CHECKED` |
+| builder codes | One row per code with its parts | `FAIL`, except `DUPLICATE_PART` and `PHOTO_ON_REFLECTIVE` (`FLAG`: repaired, nothing lost); `SWATCH_ON_REFLECTIVE` is a swatch row only | as stated |
+| `FRAME_END_LOOSE` | The API's `checkConnections` ends, given as input | its own 10 mm | `FAIL`, question |
+| `SWATCH_*`, file validation, `SLOT_MISSING` | Passed through: `SWATCH_TOO_SMALL` and `SLOT_MISSING` ask for a photo; every validation code is a `FAIL` | none | as stated |
+
+`CHECK_CALIBRATED` in `table.ts` holds which of `SIZE_MISMATCH`, `PARTS_INTERSECT`, `PART_FLOATS`, `COLOUR_DIFFERS`,
+`PATTERN_DIRECTION`, `PATTERN_SCALE` may fail a version; a check held back flags what it finds and asks nothing.
+`PARTS_INTERSECT` and `PART_FLOATS` are on (owner's decision: their five findings on the 36 stored spike drafts were
+all true; a vendor may still accept after confirming "the product is like this"). A hidden solid (`SWALLOWED`) is a
+finding.
+
+### For the calibration on real products
+
+- Every number above marked "no measurement" or taken from the builder rather than from products.
+- The cushion of the owner's chair touches the cords at its low front edge (1 mm) and stands 8.6 to 18.6 mm off them
+  elsewhere (`hoverMm` 14.9 in the `PART_FLOATS` row): the builder lowers it to its first touch and stops. Accepted as
+  it is; whether a gap of this size shows on other products decides whether `LYING_REACH` (30 mm) stays.
+- The owner's linen has no single direction (coherence 0.15), so only the mirror test holds its tile.
+- On the stored drafts: two ladder-shelf drafts (not the owner's) have shelves hung on leaning rails by their front
+  corners: `ONE_SIDED`, a true statement of what was drawn.
+
+### The wrapped tile (changed with this part)
+
+`wrapTile` in `swatch.ts` fades one direction after the other. Until 2026-11-15 both fades were one, weighted by the
+product of the two: near the tile's edges the half-shifted copy showed whole, with its own seam on the tile's middle
+lines. On the rope of the owner's chair that was a step of 61 grey levels where neighbours differ by 3 (6.8 times
+the hardest step in the patch); now 5 against 2 (0.75 times). Texture bytes changed, so a model with a wrapped tile is
+no longer byte-identical to one built before: the owner's chair v9 was sha256 `ac655805…aeb22f` (289 964 bytes) and
+builds as `a27c9e4f…f67d17` (287 364 bytes) now. Geometry, colours and repeats are the same.
+
+### Not built
+
+- `FRAME_BAR_FROM_PHOTOS` (bars against the scan's landmark chains), `COUNT_DIFFERS`, `CHANGED_OUTSIDE_LAYER`: no
+  rows; the table has no input for them yet.
+- The applied repeat is the build report's, not measured from the GLB's texture coordinates.
+- `PARTS_INTERSECT` lives in `photo-model`, not in `scene-engine` as D5's table says.
+
+### Known limits
+
+- A square bar that leans or tapers is measured as the round bar inside it (its corners are not seen).
+- The distance to a cone and to an oval slab is a close estimate, exact for a straight bar, a box and a round slab.
+- A flat pad on a flat seat counts as fixed (face on face), so it is never weighed.
+- A cushion that sinks through cords is reported by `PARTS_INTERSECT`, not by `PART_FLOATS`.
+- The mirror test reports a mirrored tile of plain noise too; a patch that is itself symmetric hides one.
+- Speed: 127 ms for the largest stored draft (86 primitives); not measured at the 1 200 primitive limit.

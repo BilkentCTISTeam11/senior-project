@@ -8,18 +8,28 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 
 vi.mock('./config.js', () => ({ config: { BLENDER_MODE: 'off', WORKER_TMP_DIR: '/nonexistent-never-used', ASSET_MAX_TRIANGLES: 50_000, ASSET_MAX_TEXTURE_PX: 2048 } }));
 import { PHOTO_MODEL_VIEWS, photoModelBuildKey, type PhotoModelView } from '@keyif/jobs/photo-model';
+// The four steps between reading a build and rendering it, wrapped so that a test can make one of them throw.
+vi.mock('./glb.js', async (original) => {
+  const real = await original<typeof GlbModule>();
+  return { ...real, normalizeGlb: vi.fn(real.normalizeGlb), writeGlb: vi.fn(real.writeGlb), inspectGlb: vi.fn(real.inspectGlb), validateGlb: vi.fn(real.validateGlb) };
+});
 import { BlenderInfrastructureError, ConversionError } from './convert.js';
+import * as glb from './glb.js';
+import type * as GlbModule from './glb.js';
 import { buildParametricBox } from './glb.js';
 import {
-  handlePhotoModelJob, RECORD_RENDER_RESULT_SQL, RECORD_SCAN_RESULT_SQL, RENDER_TARGET_SQL, SCAN_TARGET_SQL, WORKER_MAY_WRITE_SQL,
-  type PhotoModelJobDeps,
+  EXPIRE_WORKER_DEADLINE_SQL, handlePhotoModelJob, hasScoreKey, isScanRawKey, RECORD_RENDER_RESULT_SQL, RECORD_SCAN_RESULT_SQL, RENDER_TARGET_SQL, SCAN_TARGET_SQL,
+  WORKER_MAY_WRITE_SQL, type PhotoModelJobDeps,
 } from './photo-model-jobs.js';
 import { measureRawScan } from './photo-model-scan.js';
 
 const RUN = '0b8f6d0e-6c1e-4d0a-9d55-0c5a3f1f2a01';
 const VERSION = '7a4d1c22-93b5-4a59-8f0e-5b1d6e7c8f02';
 const ASSET = 'asset-scan';
-const RAW_KEY = 'products/p1/raw/scan.glb';
+const PRODUCT = 'product-1';
+const WAIT = 'mh2k7x1a';
+/** A raw upload's key as the API's upload route makes it (`storage.newKey`). */
+const RAW_KEY = `products/${PRODUCT}/raw/mh2k7x1a-0123456789ab.glb`;
 const BUILD_KEY = photoModelBuildKey(RUN, 1);
 const declared = { width: 0.5, depth: 0.6, height: 0.9 };
 const sha = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
@@ -38,11 +48,14 @@ beforeAll(async () => {
 /** One run with one version, a product and a scan asset; the fakes around them; and what was done to them. */
 function world(step: 'SCAN_MEASURE' | 'RENDER' = 'RENDER') {
   const run = { id: RUN, status: 'WAITING_WORKER', step: step as string, worker_tries: 1, worker_result_at: null as string | null, worker_failure_code: null as string | null,
-    scan_measure: null as unknown, deadline_ms: 600_000, round_id: 'round-1' as string | null, work: null as Record<string, unknown> | null,
-    failure_code: null as string | null };
+    scan_measure: null as unknown, deadline_at: Date.now() + 600_000, round_id: 'round-1' as string | null, work: null as Record<string, unknown> | null,
+    failure_code: null as string | null,
+    /** As the database gives it: the time left NOW, so it shrinks while a job works and is negative after the deadline. */
+    get deadline_ms(): number { return this.deadline_at - Date.now(); },
+    set deadline_ms(left: number) { this.deadline_at = Date.now() + left; } };
   const version = { id: VERSION, run_id: RUN, n: 1, status: 'RENDERING', round_id: 'round-1', failure_code: null as string | null, glb_key: null as string | null,
     renders: null as unknown, validation: null as unknown };
-  const product: { kind: string; width: number | null; depth: number | null; height: number | null } | null = { kind: 'OBJECT', ...declared };
+  const product: { kind: string; width: number | null; depth: number | null; height: number | null; deleted?: boolean } | null = { kind: 'OBJECT', ...declared };
   const asset: Record<string, unknown> | null = { asset_id: ASSET, tier: 'TIER3_VENDOR_SCAN', source_format: 'GLB', raw_object_key: RAW_KEY, repair_source_asset_id: null };
   const state = { run, version, product: product as typeof product | null, asset: asset as typeof asset | null };
   const statements: string[] = [];
@@ -58,11 +71,19 @@ function world(step: 'SCAN_MEASURE' | 'RENDER' = 'RENDER') {
       statements.push(text);
       const fault = hooks.dbFault?.(text);
       if (fault) throw fault;
+      const { deleted, ...size } = state.product ?? { kind: null, width: null, depth: null, height: null, deleted: undefined };
       const target = { status: state.run.status, step: state.run.step, worker_tries: state.run.worker_tries, done: state.run.worker_result_at !== null,
-        deadline_ms: state.run.deadline_ms, ...(state.product ?? { kind: null, width: null, depth: null, height: null }) };
+        deadline_ms: state.run.deadline_ms, ...size };
+      if (text === EXPIRE_WORKER_DEADLINE_SQL) {
+        const [runId, wanted, tries] = values;
+        if (runId !== state.run.id || !waiting(String(wanted), tries) || state.run.deadline_at <= Date.now()) return { rows: [], rowCount: 0 };
+        state.run.deadline_at = Date.now();
+        return { rows: [], rowCount: 1 };
+      }
       if (text === SCAN_TARGET_SQL) {
         if (values[0] !== state.run.id) return { rows: [] };
-        return { rows: [{ run_id: state.run.id, ...target, slice_heights: state.run.work?.scanSliceHeights ?? null,
+        return { rows: [{ run_id: state.run.id, product_id: state.product ? PRODUCT : null, product_deleted: state.product ? deleted === true : null, ...target,
+          slice_heights: state.run.work?.scanSliceHeights ?? null,
           ...(state.asset ?? { asset_id: null, tier: null, source_format: null, raw_object_key: null, repair_source_asset_id: null }) }] };
       }
       if (text === RENDER_TARGET_SQL) {
@@ -110,13 +131,17 @@ function world(step: 'SCAN_MEASURE' | 'RENDER' = 'RENDER') {
     render: vi.fn(async () => sixViews()),
     budget,
   };
-  const scan = (tries = 1, signal?: AbortSignal) => handlePhotoModelJob({ type: 'photo-model-scan', runId: RUN, tries }, log, deps, signal);
+  const scan = (tries = 1, signal?: AbortSignal) => handlePhotoModelJob({ type: 'photo-model-scan', runId: RUN, wait: WAIT, tries }, log, deps, signal);
   const render = (tries = 1, signal?: AbortSignal) => handlePhotoModelJob({ type: 'photo-model-render', versionId: VERSION, tries }, log, deps, signal);
-  /** What the runner does when a deadline passes with a try left (`enqueueAgain`). */
-  const enqueueAgain = () => { state.run.worker_tries += 1; state.run.worker_result_at = null; state.run.worker_failure_code = null; };
+  /** What the runner does when a deadline passes with a try left (`enqueueAgain`): the next try, with a new deadline. */
+  const enqueueAgain = () => { state.run.worker_tries += 1; state.run.worker_result_at = null; state.run.worker_failure_code = null; state.run.deadline_at = Date.now() + 600_000; };
   const cancel = () => { state.run.status = 'CANCELLED'; state.run.failure_code = 'CANCELLED_BY_VENDOR'; };
+  /** Result writes only: giving a try back is counted on its own. */
   const rowWrites = () => statements.filter((text) => text === RECORD_SCAN_RESULT_SQL || text === RECORD_RENDER_RESULT_SQL).length;
-  return { state, deps, statements, reads, puts, reviewObjects, assetObjects, hooks, scan, render, enqueueAgain, cancel, rowWrites };
+  const givenBack = () => statements.filter((text) => text === EXPIRE_WORKER_DEADLINE_SQL).length;
+  /** What the runner's claim asks: has the wait's deadline passed? */
+  const deadlinePassed = () => state.run.deadline_at <= Date.now();
+  return { state, deps, statements, reads, puts, reviewObjects, assetObjects, hooks, scan, render, enqueueAgain, cancel, rowWrites, givenBack, deadlinePassed };
 }
 const gate = () => { let open!: () => void; const wait = new Promise<void>((resolve) => { open = resolve; }); return { wait, open }; };
 
@@ -215,6 +240,38 @@ describe('photo-model-render', () => {
     expect(w.deps.render).not.toHaveBeenCalled();
   });
 
+  it('the time left is the row\'s, read when the job starts: a job that starts late has only what is left', async () => {
+    const w = world();
+    w.state.run.deadline_ms = 120;
+    const first = w.state.run.deadline_ms;
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    // The fake's clock runs, as the database's does.
+    expect(w.state.run.deadline_ms).toBeLessThan(first - 40);
+    let seen: AbortSignal | undefined;
+    const started = Date.now();
+    vi.mocked(w.deps.render).mockImplementation((_glb, _size, signal) => { seen = signal; return new Promise(() => {}); });
+    expect(await w.render()).toMatchObject({ status: 'NO_RESULT', reason: 'DEADLINE' });
+    // Stopped by what was left (about 60 ms), not by the 120 ms the wait began with.
+    expect(Date.now() - started).toBeLessThan(110);
+    expect(seen?.aborted).toBe(true);
+    expect(w.deadlinePassed()).toBe(true);
+  });
+
+  it('a try that is given back late moves nothing: the runner has sent the job again and the new try keeps its deadline', async () => {
+    const w = world();
+    vi.mocked(w.deps.render).mockImplementation(async () => { w.enqueueAgain(); throw new BlenderInfrastructureError('runner socket closed'); });
+    expect(await w.render(1)).toMatchObject({ status: 'NO_RESULT', reason: 'BLENDER_PLUMBING' });
+    expect(w.givenBack()).toBe(1);
+    expect(w.state.run.worker_tries).toBe(2);
+    expect(w.deadlinePassed()).toBe(false);
+    // Nor does it touch a cancelled run.
+    const cancelled = world();
+    vi.mocked(cancelled.deps.render).mockImplementation(async () => { cancelled.cancel(); throw Object.assign(new Error('timed out'), { killed: true }); });
+    const before = cancelled.state.run.deadline_at;
+    expect(await cancelled.render(1)).toMatchObject({ status: 'NO_RESULT', reason: 'BLENDER_TIME_LIMIT' });
+    expect(cancelled.state.run.deadline_at).toBe(before);
+  });
+
   it('cancelled before the upload: nothing is stored, nothing is written', async () => {
     const w = world();
     vi.mocked(w.deps.render).mockImplementation(async () => { w.cancel(); return sixViews(); });
@@ -283,24 +340,77 @@ describe('photo-model-render', () => {
     expect(w.state.run.worker_failure_code).toBe('VALIDATION');
   });
 
-  it.each([
-    ['bytes that are not a GLB', Buffer.from('this is not glTF'), 'GLB_INVALID'],
-    ['no build at all', undefined, 'BUILD_MISSING'],
-  ])('%s: VALIDATION', async (_name, bytes, code) => {
+  it('bytes that are not a GLB: VALIDATION', async () => {
     const w = world();
-    if (bytes) w.reviewObjects.set(BUILD_KEY, bytes); else w.reviewObjects.delete(BUILD_KEY);
-    expect(await w.render()).toMatchObject({ status: 'WRITTEN', failureCode: 'VALIDATION', reason: code });
+    w.reviewObjects.set(BUILD_KEY, Buffer.from('this is not glTF'));
+    expect(await w.render()).toMatchObject({ status: 'WRITTEN', failureCode: 'VALIDATION', reason: 'GLB_INVALID' });
     expect(w.state.version).toMatchObject({ status: 'FAILED', failure_code: 'VALIDATION' });
     expect(w.deps.render).not.toHaveBeenCalled();
   });
 
-  it('a build over the read cap, and a product without a size: VALIDATION', async () => {
+  // Review M1: each of these is deterministic on the same bytes. Thrown on, it would cost both tries and their deadlines.
+  it.each([
+    ['normalizeGlb', 'GLB_NORMALISE_FAILED', () => vi.mocked(glb.normalizeGlb).mockRejectedValueOnce(new Error('accessor out of range'))],
+    ['writeGlb', 'GLB_WRITE_FAILED', () => vi.mocked(glb.writeGlb).mockRejectedValueOnce(new Error('buffer view overlaps'))],
+    ['inspectGlb', 'GLB_INSPECT_FAILED', () => vi.mocked(glb.inspectGlb).mockRejectedValueOnce(new Error('texture cannot be decoded'))],
+    ['validateGlb', 'GLB_VALIDATE_FAILED', () => vi.mocked(glb.validateGlb).mockImplementationOnce(() => { throw new Error('report without bounds'); })],
+  ])('a build that parses but makes %s throw ends the version as VALIDATION (%s), at once and without Blender', async (_name, code, arrange) => {
+    const w = world();
+    arrange();
+    expect(await w.render()).toMatchObject({ status: 'WRITTEN', failureCode: 'VALIDATION', reason: code });
+    expect(w.state.version).toMatchObject({ status: 'FAILED', failure_code: 'VALIDATION', glb_key: null });
+    expect((w.state.version.validation as { issues: { code: string }[] }).issues).toEqual([{ code, params: {} }]);
+    expect(w.state.run).toMatchObject({ worker_failure_code: 'VALIDATION', worker_result_at: 'now' });
+    expect(w.deps.render).not.toHaveBeenCalled();
+    expect(w.puts).toEqual([]);
+    // The same build is fine once the step no longer throws: the verdict was the throw's, not a leftover of the test.
+    const again = world();
+    expect(await again.render()).toMatchObject({ status: 'WRITTEN' });
+    expect(again.state.version.status).toBe('READY');
+  });
+
+  // Review M2: a build that is not there is the API's or storage's doing, never the model's.
+  it('no build at all is not written as the model\'s fault: the try is given back, and the version stays RENDERING', async () => {
+    const w = world();
+    w.reviewObjects.delete(BUILD_KEY);
+    expect(await w.render(1)).toMatchObject({ status: 'NO_RESULT', reason: 'BUILD_MISSING' });
+    expect(w.rowWrites()).toBe(0);
+    expect(w.state.version).toMatchObject({ status: 'RENDERING', failure_code: null });
+    expect(w.state.run).toMatchObject({ worker_failure_code: null, worker_result_at: null });
+    // The runner does not wait out the deadline: it is now.
+    expect(w.givenBack()).toBe(1);
+    expect(w.deadlinePassed()).toBe(true);
+    // The second try finds the build (it was only late) and renders; had it still been missing, the round would end as WORKER_TIMEOUT.
+    w.enqueueAgain();
+    w.reviewObjects.set(BUILD_KEY, goodBuild);
+    expect(await w.render(2)).toMatchObject({ status: 'WRITTEN' });
+    const missing = world();
+    missing.reviewObjects.delete(BUILD_KEY);
+    missing.state.run.worker_tries = 2;
+    expect(await missing.render(2)).toMatchObject({ status: 'NO_RESULT', reason: 'BUILD_MISSING' });
+    expect(missing.deadlinePassed()).toBe(true);
+    expect(missing.state.version.status).toBe('RENDERING');
+  });
+
+  it('a wrong bucket (any storage fault that is not "no such key") is thrown, never read as a missing build', async () => {
+    const w = world();
+    const noBucket = Object.assign(new Error('The specified bucket does not exist'), { name: 'NoSuchBucket', $metadata: { httpStatusCode: 404 } });
+    vi.mocked(w.deps.getBuild).mockRejectedValue(noBucket);
+    await expect(w.render()).rejects.toBe(noBucket);
+    expect(w.rowWrites()).toBe(0);
+    expect(w.givenBack()).toBe(0);
+    expect(w.state.version.status).toBe('RENDERING');
+  });
+
+  it('a build over the read cap and a product without a size are VALIDATION, each under its own reason', async () => {
     const big = world();
     vi.mocked(big.deps.getBuild).mockResolvedValue('TOO_LARGE');
     expect(await big.render()).toMatchObject({ status: 'WRITTEN', failureCode: 'VALIDATION', reason: 'BUILD_TOO_LARGE' });
+    expect((big.state.version.validation as { issues: unknown[] }).issues).toEqual([{ code: 'BUILD_TOO_LARGE', params: {} }]);
     const sizeless = world();
     sizeless.state.product = { kind: 'OBJECT', width: 0.5, depth: null, height: 0.9 };
     expect(await sizeless.render()).toMatchObject({ status: 'WRITTEN', failureCode: 'VALIDATION', reason: 'DECLARED_SIZE_MISSING' });
+    expect((sizeless.state.version.validation as { issues: unknown[] }).issues).toEqual([{ code: 'DECLARED_SIZE_MISSING', params: {} }]);
     expect(sizeless.reads).toEqual([]);
   });
 
@@ -339,14 +449,19 @@ describe('photo-model-render', () => {
     ['the runner is gone', () => new BlenderInfrastructureError('runner socket closed')],
     ['the binary cannot be started', () => Object.assign(new Error('spawn blender ENOENT'), { code: 'ENOENT' })],
     ['the disk is full', () => Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' })],
-  ])('%s: the first try is used without a word; the last try writes BLENDER_UNAVAILABLE', async (_name, error) => {
+  ])('%s: the first try is given back without a verdict; the last try writes BLENDER_UNAVAILABLE', async (_name, error) => {
     const w = world();
     vi.mocked(w.deps.render).mockRejectedValue(error());
+    expect(w.deadlinePassed()).toBe(false);
     expect(await w.render(1)).toMatchObject({ status: 'NO_RESULT', reason: 'BLENDER_PLUMBING' });
     expect(w.rowWrites()).toBe(0);
-    expect(w.state.run).toMatchObject({ worker_failure_code: null, worker_result_at: null });
-    // The runner's deadline passes and it sends the job again.
+    expect(w.state.run).toMatchObject({ worker_failure_code: null, worker_result_at: null, worker_tries: 1 });
+    // Review M3: the run does not idle for the rest of its 1500 s. The wait's deadline is now, so the runner's next
+    // tick sends the job again.
+    expect(w.givenBack()).toBe(1);
+    expect(w.deadlinePassed()).toBe(true);
     w.enqueueAgain();
+    expect(w.deadlinePassed()).toBe(false);
     expect(await w.render(2)).toMatchObject({ status: 'WRITTEN', failureCode: 'BLENDER_UNAVAILABLE', reason: 'BLENDER_PLUMBING_LAST_TRY' });
     expect(w.state.run.worker_failure_code).toBe('BLENDER_UNAVAILABLE');
     expect(w.state.version).toMatchObject({ status: 'RENDERING', failure_code: null });
@@ -364,9 +479,13 @@ describe('photo-model-render', () => {
     const w = world();
     vi.mocked(w.deps.render).mockRejectedValue(Object.assign(new Error('Command failed: blender timed out after 480 s'), { killed: true }));
     expect(await w.render()).toMatchObject({ status: 'NO_RESULT', reason: 'BLENDER_TIME_LIMIT' });
-    // On the last try too: the runner's second deadline ends the round as WORKER_TIMEOUT, and enrolment is not paused.
+    expect(w.deadlinePassed()).toBe(true);
+    // On the last try too: the try is given back, so the runner ends the round as WORKER_TIMEOUT at its next tick, and
+    // enrolment is not paused.
     w.enqueueAgain();
     expect(await w.render(2)).toMatchObject({ status: 'NO_RESULT', reason: 'BLENDER_TIME_LIMIT' });
+    expect(w.deadlinePassed()).toBe(true);
+    expect(w.givenBack()).toBe(2);
     expect(w.rowWrites()).toBe(0);
     expect(w.state.run).toMatchObject({ worker_failure_code: null, worker_result_at: null });
     expect(w.state.version.status).toBe('RENDERING');
@@ -438,7 +557,10 @@ describe('photo-model-render', () => {
       { type: 'photo-model-render', versionId: VERSION, tries: 1, glbKey: BUILD_KEY },
       { type: 'photo-model-render', versionId: 'x', tries: 1 },
       { type: 'photo-model-render', versionId: VERSION },
-      { type: 'photo-model-scan', runId: RUN, tries: 1, rawObjectKey: 'evidence/a/00.jpg' },
+      { type: 'photo-model-scan', runId: RUN, wait: WAIT, tries: 1, rawObjectKey: 'evidence/a/00.jpg' },
+      // The scan job names its wait (review minor 3); without it, or with one that is not base 36, it is not a job.
+      { type: 'photo-model-scan', runId: RUN, tries: 1 },
+      { type: 'photo-model-scan', runId: RUN, wait: 'A:1', tries: 1 },
       null,
     ]) {
       expect(await handlePhotoModelJob(payload, log, w.deps)).toMatchObject({ status: 'STALE', reason: 'PAYLOAD_INVALID' });
@@ -466,20 +588,55 @@ describe('photo-model-scan', () => {
     expect(stored.measure.size.verdict).toBe('MATCH');
     expect(stored.measure.slices).toHaveLength(11);
     expect(w.state.run).toMatchObject({ worker_failure_code: null, worker_result_at: 'now' });
-    expect(w.deps.measure).toHaveBeenCalledWith(goodBuild, 'GLB', declared, {});
+    // The job's signal goes with it, down to the converter (review minor 1).
+    expect(w.deps.measure).toHaveBeenCalledWith(goodBuild, 'GLB', declared, { signal: expect.any(AbortSignal) });
+  });
+
+  it('plan rule 21: neither the measure nor the validation report the worker stores holds a "score" key, and one would be refused', async () => {
+    const scanned = world('SCAN_MEASURE');
+    await scanned.scan();
+    expect(scanned.state.run.scan_measure).not.toBeNull();
+    expect(hasScoreKey(scanned.state.run.scan_measure)).toBe(false);
+    const rendered = world();
+    await rendered.render();
+    expect(hasScoreKey(rendered.state.version.validation)).toBe(false);
+    expect(hasScoreKey(rendered.state.version.renders)).toBe(false);
+    const failed = world();
+    failed.reviewObjects.set(BUILD_KEY, wrongSizeBuild);
+    await failed.render();
+    expect(hasScoreKey(failed.state.version.validation)).toBe(false);
+    // The walk itself, as the API's stores do it: any depth, any case.
+    expect(hasScoreKey({ a: [{ b: { Score: 1 } }] })).toBe(true);
+    expect(hasScoreKey({ symmetry: 0.9, scores: 1, underscore: 2 })).toBe(false);
+    // A measure with one never reaches the row.
+    const bad = world('SCAN_MEASURE');
+    vi.mocked(bad.deps.measure).mockResolvedValue({ ok: true, measure: { alignment: { score: 0.9 } } as never });
+    await expect(bad.scan()).rejects.toThrow('score');
+    expect(bad.rowWrites()).toBe(0);
+    expect(bad.state.run.scan_measure).toBeNull();
+  });
+
+  it('the converter is given the job\'s signal, so a conversion leaves Blender\'s line when the row deadline comes', async () => {
+    const w = world('SCAN_MEASURE');
+    w.state.run.deadline_ms = 40;
+    let seen: AbortSignal | undefined;
+    vi.mocked(w.deps.measure).mockImplementation((_raw, _format, _declared, options) => { seen = options.signal; return new Promise(() => {}); });
+    expect(await w.scan()).toMatchObject({ status: 'NO_RESULT', reason: 'DEADLINE' });
+    expect(seen).toBeInstanceOf(AbortSignal);
+    expect(seen!.aborted).toBe(true);
   });
 
   it('uses the slice heights the runner left on the row, and ignores a list that is not one', async () => {
     const w = world('SCAN_MEASURE');
     w.state.run.work = { scanSliceHeights: [0.1, 0.2, 0.3] };
     await w.scan();
-    expect(w.deps.measure).toHaveBeenCalledWith(goodBuild, 'GLB', declared, { sliceHeights: [0.1, 0.2, 0.3] });
+    expect(w.deps.measure).toHaveBeenCalledWith(goodBuild, 'GLB', declared, { sliceHeights: [0.1, 0.2, 0.3], signal: expect.any(AbortSignal) });
     expect((w.state.run.scan_measure as { measure: { slices: { y: number }[] } }).measure.slices.map((slice) => slice.y)).toEqual([100, 200, 300]);
     for (const bad of [[0.1, 'x'], [], [0.1, -1], [9], 'all', { a: 1 }]) {
       const other = world('SCAN_MEASURE');
       other.state.run.work = { scanSliceHeights: bad };
       await other.scan();
-      expect(other.deps.measure).toHaveBeenCalledWith(goodBuild, 'GLB', declared, {});
+      expect(other.deps.measure).toHaveBeenCalledWith(goodBuild, 'GLB', declared, { signal: expect.any(AbortSignal) });
     }
   });
 
@@ -530,12 +687,14 @@ describe('photo-model-scan', () => {
     expect(await w.scan()).toMatchObject({ status: 'WRITTEN', failureCode: 'SCAN_UNREADABLE' });
   });
 
-  it('Blender plumbing is thrown on the first try and lets the run go on unmeasured on the last', async () => {
-    const down = new BlenderInfrastructureError('runner socket closed');
+  it('Blender plumbing gives the first try back at once and lets the run go on unmeasured on the last', async () => {
     const first = world('SCAN_MEASURE');
-    vi.mocked(first.deps.measure).mockRejectedValue(down);
-    await expect(first.scan(1)).rejects.toBe(down);
+    vi.mocked(first.deps.measure).mockRejectedValue(new BlenderInfrastructureError('runner socket closed'));
+    expect(await first.scan(1)).toMatchObject({ status: 'NO_RESULT', reason: 'BLENDER_PLUMBING' });
     expect(first.rowWrites()).toBe(0);
+    expect(first.givenBack()).toBe(1);
+    expect(first.deadlinePassed()).toBe(true);
+    expect(first.state.run).toMatchObject({ worker_failure_code: null, worker_result_at: null });
 
     const last = world('SCAN_MEASURE');
     last.state.run.worker_tries = 2;
@@ -549,6 +708,26 @@ describe('photo-model-scan', () => {
     vi.mocked(bug.deps.measure).mockRejectedValue(new Error('disk full'));
     await expect(bug.scan(2)).rejects.toThrow('disk full');
     expect(bug.rowWrites()).toBe(0);
+    expect(bug.givenBack()).toBe(0);
+  });
+
+  // Review M2, the scan side: a raw file that is not there is not the scan's fault.
+  it('a raw file that is gone is not written as unreadable: the try is given back; a wrong bucket is thrown', async () => {
+    const w = world('SCAN_MEASURE');
+    w.assetObjects.delete(RAW_KEY);
+    expect(await w.scan(1)).toMatchObject({ status: 'NO_RESULT', reason: 'SCAN_FILE_MISSING' });
+    expect(w.reads).toEqual([`asset:${RAW_KEY}`]);
+    expect(w.rowWrites()).toBe(0);
+    expect(w.state.run).toMatchObject({ scan_measure: null, worker_failure_code: null, worker_result_at: null });
+    expect(w.deadlinePassed()).toBe(true);
+    expect(w.deps.measure).not.toHaveBeenCalled();
+
+    const wrong = world('SCAN_MEASURE');
+    const noBucket = Object.assign(new Error('The specified bucket does not exist'), { name: 'NoSuchBucket', $metadata: { httpStatusCode: 404 } });
+    vi.mocked(wrong.deps.getScanRaw).mockRejectedValue(noBucket);
+    await expect(wrong.scan()).rejects.toBe(noBucket);
+    expect(wrong.rowWrites()).toBe(0);
+    expect(wrong.givenBack()).toBe(0);
   });
 
   it('the row deadline during the measurement leaves the try open; the caller\'s stop is thrown on', async () => {
@@ -567,8 +746,13 @@ describe('photo-model-scan', () => {
   });
 
   it.each([
-    ['the raw file is gone', (w: ReturnType<typeof world>) => { w.assetObjects.delete(RAW_KEY); }, 'SCAN_FILE_MISSING', 1],
     ['the run names no scan of its own product', (w: ReturnType<typeof world>) => { w.state.asset = null; }, 'SCAN_ASSET_UNUSABLE', 0],
+    ['the product was deleted', (w: ReturnType<typeof world>) => { w.state.product!.deleted = true; }, 'PRODUCT_DELETED', 0],
+    // Review minor 7: only the shape of a raw upload of THIS product is read.
+    ['the row points at another product\'s raw upload', (w: ReturnType<typeof world>) => { w.state.asset!.raw_object_key = 'products/other/raw/mh2k7x1a-0123456789ab.glb'; }, 'SCAN_KEY_REFUSED', 0],
+    ['the row points at the product\'s published model', (w: ReturnType<typeof world>) => { w.state.asset!.raw_object_key = `products/${PRODUCT}/assets/a.0123456789ab.glb`; }, 'SCAN_KEY_REFUSED', 0],
+    ['the row points outside the raw folder by a path', (w: ReturnType<typeof world>) => { w.state.asset!.raw_object_key = `products/${PRODUCT}/raw/../../../evidence/set/00.jpg`; }, 'SCAN_KEY_REFUSED', 0],
+    ['the row points at a file that is not a model', (w: ReturnType<typeof world>) => { w.state.asset!.raw_object_key = `products/${PRODUCT}/raw/mh2k7x1a-0123456789ab.jpg`; }, 'SCAN_KEY_REFUSED', 0],
     ['the asset is not a vendor scan', (w: ReturnType<typeof world>) => { w.state.asset!.tier = 'TIER1_TEAM'; }, 'SCAN_ASSET_UNUSABLE', 0],
     ['the asset is a repair child', (w: ReturnType<typeof world>) => { w.state.asset!.repair_source_asset_id = 'root'; }, 'SCAN_ASSET_UNUSABLE', 0],
     ['the asset was generated', (w: ReturnType<typeof world>) => { w.state.asset!.source_format = 'GENERATED'; }, 'SCAN_ASSET_UNUSABLE', 0],
@@ -609,5 +793,16 @@ describe('photo-model-scan', () => {
     vi.mocked(w.deps.getScanRaw).mockRejectedValue(new Error('S3 503'));
     await expect(w.scan()).rejects.toThrow('S3 503');
     expect(w.rowWrites()).toBe(0);
+  });
+
+  it('the allow-list of a raw upload\'s key: what the upload routes make, for this product, and nothing else', () => {
+    for (const extension of ['glb', 'gltf', 'obj', 'fbx', 'usdz']) expect(isScanRawKey(`products/p-1/raw/mh2k7x1a-0123456789ab.${extension}`, 'p-1')).toBe(true);
+    for (const key of ['products/p-1/raw/scan.glb', 'products/p-1/raw/mh2k7x1a-0123456789ab.GLB', 'products/p-1/raw/a/mh2k7x1a-0123456789ab.glb',
+      'products/p-2/raw/mh2k7x1a-0123456789ab.glb', '/products/p-1/raw/mh2k7x1a-0123456789ab.glb', 'evidence/p-1/00.jpg', BUILD_KEY, '', null, 7]) {
+      expect(isScanRawKey(key, 'p-1'), String(key)).toBe(false);
+    }
+    // A product id that could carry a path is no product id.
+    expect(isScanRawKey('products/../raw/mh2k7x1a-0123456789ab.glb', '..')).toBe(false);
+    expect(isScanRawKey('products/p-1/raw/mh2k7x1a-0123456789ab.glb', null)).toBe(false);
   });
 });

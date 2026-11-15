@@ -65,11 +65,13 @@ export async function renderPhotoModelViews(glb: Buffer, size: BlueprintSize, si
  *  - The job's own stop is not a failure of anything: when `signal` is aborted the error is thrown on, whatever it
  *    is (an aborted signal throws its reason, which may be a `TimeoutError` or any error), and so is an `AbortError`.
  *  - `BLENDER_UNAVAILABLE`: there was no Blender to ask, or it could not do the work for a reason that is not the
- *    model's: off, no runner, a lost connection, a binary that cannot be started, the time limit, a full disk. The
- *    job may be tried again. (A model so heavy that it always runs out of time ends as the run's `WORKER_TIMEOUT`
- *    after its tries, not as a verdict on its first.)
- *  - `RENDER_FAILED`: what Blender itself said of the model: a failed script, an output that is missing, too large,
- *    not a PNG or not 768 x 768.
+ *    model's: off, no runner, a lost connection, a binary that cannot be started, the time limit, a full disk.
+ *  - `RENDER_FAILED`: what Blender itself said of the model: a failed script, a crash, an output that is missing, too
+ *    large, not a PNG or not 768 x 768.
+ * This is the classification only. What the render job (`photo-model-jobs.ts`, part 3c) does with
+ * `BLENDER_UNAVAILABLE`: Blender's time limit is never written (the job gives its try back, and a model that always
+ * runs out of time ends as the run's `WORKER_TIMEOUT`); "switched off" is written at once; every other cause is
+ * written only on the last try and gives the try back before it.
  */
 export function photoModelRenderFailure(error: unknown, signal?: AbortSignal): 'BLENDER_UNAVAILABLE' | 'RENDER_FAILED' {
   if (signal?.aborted) throw error;

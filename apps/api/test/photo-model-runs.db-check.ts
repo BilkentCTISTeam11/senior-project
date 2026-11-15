@@ -657,7 +657,7 @@ describe('OC-10a part 2b: a round, the worker and write-once versions', () => {
     await setRun(id, { worker_deadline_at: PAST });
     const late = await claimOf(id);
     expect(late.worker).toEqual({ tries: 1, done: false, failureCode: null, deadlinePassed: true });
-    expect(await runs.enqueueAgain(late, 360)).toBe(2);
+    expect(await runs.enqueueAgain(late, 360)).toMatchObject({ tries: 2, wait: expect.stringMatching(/^[0-9a-z]{1,16}$/) });
     expect(await run(id)).toMatchObject({ status: 'WAITING_WORKER', step: 'RENDER', worker_tries: 2, worker_result_at: null, lease_token: null, attempts: 0 });
     expect(await runs.claim()).toBeNull();
     const result = { versionId: made.id, runId: id, n: made.n, glbKey: photoModelGlbKey(id, made.n, SHA), renders: rendersOf(id, made.n), validation: {} };
@@ -696,7 +696,7 @@ describe('OC-10a part 2b: a round, the worker and write-once versions', () => {
     const id = await enrolled(f, scanAsset);
     const claimed = await claimOf(id);
     expect(claimed.scanAssetId).toBe(scanAsset);
-    expect(await runs.waitForWorker(claimed, 'SCAN_MEASURE', 300)).toBe(true);
+    expect(await runs.waitForWorker(claimed, 'SCAN_MEASURE', 300)).toMatch(/^[0-9a-z]{1,16}$/);
     expect(await run(id)).toMatchObject({ status: 'WAITING_WORKER', step: 'SCAN_MEASURE', worker_tries: 1, lease_token: null });
     expect(await runs.recordScanResult({ runId: id, tries: 2, measure: { height: 1.2 } })).toBe(false);
     expect(await runs.recordScanResult({ runId: id, tries: 1, measure: { height: 1.2, feet: 3 } })).toBe(true);
@@ -732,6 +732,72 @@ describe('OC-10a part 2b: a round, the worker and write-once versions', () => {
     const back = await claimOf(id);
     expect(back).toMatchObject({ step: 'SCAN_MEASURE', scanMeasure: null, worker: { done: true, failureCode: 'BLENDER_UNAVAILABLE' } });
     expect(await runs.advance(back, 'DRAFT')).toBe(true);
+  });
+
+  it('review of part 3c, M3: a job gives its try back; only its own step and try, only earlier, never a run that has an answer or has ended', async () => {
+    const id = await enrolled(await fixture());
+    const claimed = await claimOf(id);
+    await runs.advance(claimed, 'DRAFT');
+    await runs.advance({ ...claimed, step: 'DRAFT' }, 'BUILD');
+    const made = (await runs.recordVersion({ ...claimed, step: 'BUILD' }, newVersion({ renderDeadlineSeconds: 1500 })))!;
+    const job = { runId: id, step: 'RENDER' as const, tries: 1 };
+    const deadline = async () => (await one('SELECT worker_deadline_at, worker_deadline_at <= now() AS passed FROM photo_model_runs WHERE id = $1', [id]));
+    const before = await deadline();
+    expect(before.passed).toBe(false);
+    // Not this job's wait: another try, another step, another run. The deadline does not move and the run is not claimable.
+    expect(await runs.expireWorkerDeadline({ ...job, tries: 2 })).toBe(false);
+    expect(await runs.expireWorkerDeadline({ ...job, step: 'SCAN_MEASURE' })).toBe(false);
+    expect(await runs.expireWorkerDeadline({ ...job, runId: randomUUID() })).toBe(false);
+    expect((await deadline()).worker_deadline_at).toEqual(before.worker_deadline_at);
+    expect(await runs.claim()).toBeNull();
+    // Its own: the deadline is now, the runner's next claim finds it passed, and the one more try is sent at once.
+    expect(await runs.expireWorkerDeadline(job)).toBe(true);
+    expect(await run(id)).toMatchObject({ status: 'WAITING_WORKER', step: 'RENDER', worker_tries: 1, worker_result_at: null, worker_failure_code: null });
+    const back = await claimOf(id);
+    expect(back.worker).toEqual({ tries: 1, done: false, failureCode: null, deadlinePassed: true });
+    expect(await runs.enqueueAgain(back, 1500)).toMatchObject({ tries: 2 });
+    const second = await deadline();
+    expect(second.passed).toBe(false);
+    // The first job, still alive, cannot shorten the second try's deadline.
+    expect(await runs.expireWorkerDeadline(job)).toBe(false);
+    expect((await deadline()).worker_deadline_at).toEqual(second.worker_deadline_at);
+    // A wait whose deadline has passed already is not moved LATER (to now) by a job that comes late.
+    await setRun(id, { worker_deadline_at: PAST });
+    expect(await runs.expireWorkerDeadline({ ...job, tries: 2 })).toBe(false);
+    expect((await one(`SELECT worker_deadline_at < now() - interval '1 year' AS still_past FROM photo_model_runs WHERE id = $1`, [id])).still_past).toBe(true);
+    await setRun(id, { worker_deadline_at: FAR });
+    // A run with its answer keeps its deadline; so does a cancelled one.
+    expect(await runs.recordRenderResult({ versionId: made.id, runId: id, n: made.n, tries: 2, failureCode: 'BLENDER_UNAVAILABLE' })).toBe(true);
+    expect(await runs.expireWorkerDeadline({ ...job, tries: 2 })).toBe(false);
+    // The run has its answer now, so the runner may claim it: it is claimed (and so leased) here, or the next claim would return it.
+    await claimOf(id);
+
+    const f = await fixture();
+    const other = await enrolled(f);
+    const waiting = await claimOf(other);
+    const nonce = await runs.waitForWorker(waiting, 'SCAN_MEASURE', 600);
+    expect(nonce).toMatch(/^[0-9a-z]{1,16}$/);
+    expect(await runs.cancelForVendor(f.vendorId, other)).toBe(true);
+    expect(await runs.expireWorkerDeadline({ runId: other, step: 'SCAN_MEASURE', tries: 1 })).toBe(false);
+  });
+
+  it('review of part 3c, minor 3: each wait at the scan step has its own nonce, made of its deadline, and so its own job id', async () => {
+    const id = await enrolled(await fixture());
+    const claimed = await claimOf(id);
+    const first = await runs.waitForWorker(claimed, 'SCAN_MEASURE', 600);
+    const stored = await one('SELECT (EXTRACT(EPOCH FROM worker_deadline_at) * 1000)::bigint AS ms FROM photo_model_runs WHERE id = $1', [id]);
+    expect(first).toBe(BigInt(stored.ms).toString(36));
+    // The job gives its try back; the second try has a later deadline, so another nonce.
+    expect(await runs.expireWorkerDeadline({ runId: id, step: 'SCAN_MEASURE', tries: 1 })).toBe(true);
+    const again = await runs.enqueueAgain(await claimOf(id), 600);
+    expect(again).toMatchObject({ tries: 2 });
+    expect(again!.wait).not.toBe(first);
+    // The run comes back and waits at the same step once more, from try 1: a third nonce, where the try number repeats.
+    expect(await runs.recordScanResult({ runId: id, tries: 2, failureCode: 'BLENDER_UNAVAILABLE' })).toBe(true);
+    const back = await claimOf(id);
+    const third = await runs.waitForWorker(back, 'SCAN_MEASURE', 601);
+    expect(await run(id)).toMatchObject({ status: 'WAITING_WORKER', step: 'SCAN_MEASURE', worker_tries: 1 });
+    expect(new Set([first, again!.wait, third]).size).toBe(3);
   });
 });
 
@@ -926,7 +992,7 @@ describe('OC-10a part 2b: corrections, answers and the caps', () => {
     await runs.advance({ ...claimed, step: 'REVISE' }, 'BUILD');
     const made = (await runs.recordVersion({ ...claimed, step: 'BUILD' }, newVersion()))!;
     await setRun(id, { worker_deadline_at: PAST });
-    expect(await runs.enqueueAgain(await claimOf(id), 360)).toBe(2);
+    expect(await runs.enqueueAgain(await claimOf(id), 360)).toMatchObject({ tries: 2 });
     await setRun(id, { worker_deadline_at: PAST });
     expect(await runs.failRound(await claimOf(id), 'WORKER_TIMEOUT')).toBe(true);
     expect(await run(id)).toMatchObject({ status: 'READY', step: 'READY', failure_code: 'WORKER_TIMEOUT', round_id: null, rounds_used: 1, finished_at: null, purge_due: false });
@@ -939,8 +1005,13 @@ describe('OC-10a part 2b: corrections, answers and the caps', () => {
 });
 
 describe('OC-10a part 2b: the purge in two phases and the delete rules (spec D8, review B1)', () => {
-  /** The second phase without its grace, for the cases that are not about the grace. */
-  const purgeNow = () => runs.claimPurge(50, 0);
+  /**
+   * The second phase for the cases that are not about the grace. `claimPurge` takes no grace below a render job's deadline
+   * (review of part 3c, minor 4), so the ended runs of this check are aged past the default grace first.
+   */
+  const aged = () => q(`UPDATE photo_model_runs SET finished_at = finished_at - interval '31 minutes'
+    WHERE id = ANY($1::text[]) AND finished_at IS NOT NULL AND finished_at > now() - interval '31 minutes'`, [ids.runs]);
+  const purgeNow = async () => { await aged(); return runs.claimPurge(50); };
   const endedAgo = (id: string, minutes: number) => q(`UPDATE photo_model_runs SET finished_at = now() - ($2::int * interval '1 minute') WHERE id = $1`, [id, minutes]);
 
   it('a live run with a live set is neither ended nor claimed; a cancelled run is claimed once after its grace and keeps its row and texts', async () => {
@@ -956,7 +1027,8 @@ describe('OC-10a part 2b: the purge in two phases and the delete rules (spec D8,
     expect((await run(id)).finished_at).not.toBeNull();
     // Not yet: the grace of 30 minutes has not passed.
     expect(await runs.claimPurge(50)).toEqual([]);
-    const claims = await Promise.all(stores.map((store) => store.runs.claimPurge(50, 0)));
+    await aged();
+    const claims = await Promise.all(stores.map((store) => store.runs.claimPurge(50)));
     expect(claims.flat()).toEqual([{ id }]);
     expect(await purgeNow()).toEqual([]);
     expect((await runs.versionsForVendor(f.vendorId, id))[0]).toMatchObject({ id: v1, filesPurged: false });
@@ -1000,11 +1072,17 @@ describe('OC-10a part 2b: the purge in two phases and the delete rules (spec D8,
     expect(await versionRow(made.id)).toMatchObject({ status: 'FAILED', failure_code: 'RUN_ENDED' });
     // Whatever it uploaded before it asked is still under the prefix: nothing is deleted until the grace is over.
     expect(await runs.claimPurge(50)).toEqual([]);
-    expect(await runs.claimPurge(50, 600)).toEqual([]);
+    expect(await runs.claimPurge(50, 1500)).toEqual([]);
+    // Review of part 3c, minor 4: a grace below a render job's deadline (1500 s) is refused, since the job may upload until then.
+    await expect(runs.claimPurge(50, 600)).rejects.toMatchObject({ code: 'INPUT_INVALID' });
+    await expect(runs.claimPurge(50, 0)).rejects.toMatchObject({ code: 'INPUT_INVALID' });
+    await endedAgo(id, 26);
+    expect(await runs.claimPurge(50)).toEqual([]);
+    // A caller's own grace, at the smallest value taken (25 minutes).
+    expect(await runs.claimPurge(50, 1500)).toEqual([{ id }]);
+    await setRun(id, { purge_lease_until: null });
     await endedAgo(id, 29);
     expect(await runs.claimPurge(50)).toEqual([]);
-    expect(await runs.claimPurge(50, 600)).toEqual([{ id }]);
-    await setRun(id, { purge_lease_until: null });
     await endedAgo(id, 31);
     expect(await runs.claimPurge(50)).toEqual([{ id }]);
     expect(await runs.markPurged(id)).toBe('KEPT');
@@ -1387,12 +1465,12 @@ describe('OC-10a part 2b: the database review (M2 to M6 and the minors)', () => 
     const f = await fixture();
     const id = await enrolled(f);
     const claimed = await claimOf(id);
-    expect(await runs.waitForWorker(claimed, 'SCAN_MEASURE', 300)).toBe(true);
+    expect(await runs.waitForWorker(claimed, 'SCAN_MEASURE', 300)).not.toBeNull();
     expect(await runs.recordScanResult({ runId: id, tries: 1, failureCode: 'SCAN_UNREADABLE' })).toBe(true);
     const back = await claimOf(id);
     // A claim object that still says PREPARE is the same lease but not the row's step: nothing moves.
     expect(await runs.advance({ ...back, step: 'PREPARE' }, 'DRAFT')).toBe(false);
-    expect(await runs.waitForWorker({ ...back, step: 'PREPARE' }, 'SCAN_MEASURE', 300)).toBe(false);
+    expect(await runs.waitForWorker({ ...back, step: 'PREPARE' }, 'SCAN_MEASURE', 300)).toBeNull();
     expect(await runs.advance(back, 'DRAFT')).toBe(true);
     expect(await run(id)).toMatchObject({ step: 'DRAFT', worker_tries: 0, worker_deadline_at: null, worker_result_at: null, worker_failure_code: null });
     const atSize = await enrolled(await fixture());

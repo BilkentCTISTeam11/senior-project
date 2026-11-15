@@ -3,7 +3,10 @@ import { Prisma } from '../generated/prisma/client';
 import type { PrismaService } from '../prisma/prisma.service';
 import { PhotoModelRoundStore } from './round-store';
 import { PHOTO_MODEL_LIVE_STATUSES } from './run-state';
-import { PHOTO_MODEL_PURGE_GRACE_SECONDS, PhotoModelRunStore, PhotoModelStoreError, type ClaimedRun, type NewVersion, type PhotoModelDb } from './run-store';
+import {
+  PHOTO_MODEL_PURGE_GRACE_SECONDS, PHOTO_MODEL_RENDER_DEADLINE_SECONDS, PhotoModelRunStore, PhotoModelStoreError, waitNonce,
+  type ClaimedRun, type NewVersion, type PhotoModelDb,
+} from './run-store';
 import { PHOTO_MODEL_VIEWS, photoModelGlbKey, photoModelRenderKey } from './storage-keys';
 
 /**
@@ -46,6 +49,8 @@ const version = (over: Partial<NewVersion> = {}): NewVersion => ({
 });
 const HELD = "id = $ AND lease_token = $ AND status = 'RUNNING' AND lease_until > now()";
 const guardOf = (text: string) => text.replace(/\$\d+/g, '$');
+/** The guard of every write a worker job makes on a run: this run, at this step, at this try, without a result. */
+const WAITING_FOR = "WHERE id = $1 AND status = 'WAITING_WORKER' AND step = $2 AND worker_tries = $3::int AND worker_result_at IS NULL";
 const enrolInput = { productId: 'p1', vendorId: 'v1', evidenceId: 'e1', startedById: 'u1', scanAssetId: null, promptVersion: 'pm-v1', caps };
 
 describe('PhotoModelRunStore.enrol', () => {
@@ -155,7 +160,7 @@ describe('PhotoModelRunStore: the claim and the writes after it', () => {
     expect(await lost.runs.saveWork(run, { draft: {} })).toBe(false);
     expect(await lost.runs.noteCall(run, 'FIRST', 'fix')).toEqual({ kind: 'REFUSED' });
     expect(await lost.runs.unnoteCall(run, 'draft')).toBeNull();
-    expect(await lost.runs.waitForWorker(scanRun, 'SCAN_MEASURE', 300)).toBe(false);
+    expect(await lost.runs.waitForWorker(scanRun, 'SCAN_MEASURE', 300)).toBeNull();
     expect(await lost.runs.enqueueAgain(waiting, 300)).toBeNull();
     expect(await lost.runs.release(run, { afterMs: 60_000, countAttempt: false, code: 'AI_BUSY' })).toBe(false);
     expect(await lost.runs.waitForBudget(run, 'VENDOR_BUDGET')).toBe(false);
@@ -297,16 +302,41 @@ describe('PhotoModelRunStore: the claim and the writes after it', () => {
 
 describe('PhotoModelRunStore: the worker', () => {
   it('waiting starts at try 1 with a deadline and no lease; a second enqueue needs a try left', async () => {
-    const { runs, calls } = fake((call) => (call.text.includes('RETURNING worker_tries') ? [{ worker_tries: 2 }] : undefined));
-    expect(await runs.waitForWorker(claimed({ step: 'PREPARE', roundTasks: [] }), 'SCAN_MEASURE', 300)).toBe(true);
+    // What PostgreSQL returns for the two waits: their deadlines in milliseconds (a bigint), one second apart.
+    const { runs, calls } = fake((call) => (call.text.includes('RETURNING worker_tries') ? [{ worker_tries: 2, wait_ms: 1_794_000_001_000n }]
+      : call.text.includes('AS wait_ms') ? [{ wait_ms: 1_794_000_000_000n }] : undefined));
+    const first = await runs.waitForWorker(claimed({ step: 'PREPARE', roundTasks: [] }), 'SCAN_MEASURE', 300);
     expect(calls[0]!.text).toContain("SET status = 'WAITING_WORKER', step = $1, worker_tries = 1, worker_result_at = NULL, worker_failure_code = NULL");
     expect(calls[0]!.text).toContain('lease_until = NULL, lease_token = NULL');
-    expect(await runs.enqueueAgain(claimed({ step: 'RENDER' }), 360)).toBe(2);
+    // Review of part 3c, minor 3: each wait has a nonce for its job id, made of its own deadline; no colon, no upper case.
+    expect(calls[0]!.text).toContain('RETURNING (EXTRACT(EPOCH FROM worker_deadline_at) * 1000)::bigint AS wait_ms');
+    expect(first).toBe((1_794_000_000_000n).toString(36));
+    expect(first).toMatch(/^[0-9a-z]{1,16}$/);
+    const again = await runs.enqueueAgain(claimed({ step: 'RENDER' }), 360);
+    expect(again).toEqual({ tries: 2, wait: (1_794_000_001_000n).toString(36) });
+    expect(again!.wait).not.toBe(first);
+    expect(waitNonce('1794000000000')).toBe(first);
+    expect(waitNonce(1_794_000_000_000)).toBe(first);
     expect(calls[1]!.text).toContain('worker_tries = worker_tries + 1');
     expect(calls[1]!.text).toContain('AND step = $4 AND step IN');
     expect(calls[1]!.text).toContain('worker_tries BETWEEN 1 AND $5::int');
+    expect(calls[1]!.text).toContain('RETURNING worker_tries, (EXTRACT(EPOCH FROM worker_deadline_at) * 1000)::bigint AS wait_ms');
     expect(calls[1]!.values[4]).toBe(1);
     await expect(runs.enqueueAgain(claimed(), 0)).rejects.toMatchObject({ code: 'INPUT_INVALID' });
+  });
+
+  it('review of part 3c, M3: a job gives its try back by moving its own wait\'s deadline to now, and nothing else', async () => {
+    const { runs, calls } = fake();
+    expect(await runs.expireWorkerDeadline({ runId: RUN, step: 'RENDER', tries: 1 })).toBe(true);
+    expect(calls[0]!.kind).toBe('execute');
+    expect(calls[0]!.text).toBe(
+      "UPDATE photo_model_runs SET worker_deadline_at = date_trunc('milliseconds', now()) WHERE id = $1 AND status = 'WAITING_WORKER' AND step = $2 AND worker_tries = $3::int AND worker_result_at IS NULL AND worker_deadline_at > now()");
+    expect(calls[0]!.values).toEqual([RUN, 'RENDER', 1]);
+    // The guard is the result writes' own (this run, this step, this try, no result), plus "only ever earlier".
+    expect(guardOf(calls[0]!.text)).toContain(`${guardOf(WAITING_FOR)} AND worker_deadline_at > now()`);
+    const refused = fake(() => 0);
+    expect(await refused.runs.expireWorkerDeadline({ runId: RUN, step: 'SCAN_MEASURE', tries: 2 })).toBe(false);
+    expect(refused.calls[0]!.values).toEqual([RUN, 'SCAN_MEASURE', 2]);
   });
 
   it('the scan job writes once, onto the waiting run of its own try', async () => {
@@ -500,7 +530,7 @@ describe('PhotoModelRunStore: ends and the purge', () => {
   it('review B1, phase two: only ended runs whose end is older than the grace are claimed for deletion (30 minutes unless told otherwise)', async () => {
     const { runs, calls } = fake(() => [{ id: RUN }]);
     expect(await runs.claimPurge(50)).toEqual([{ id: RUN }]);
-    await runs.claimPurge(10, 0);
+    await runs.claimPurge(10, 3600);
     const text = calls[0]!.text;
     expect(text).toContain("r.status IN ('FAILED', 'CANCELLED', 'EXPIRED') AND r.purged_at IS NULL AND (r.purge_lease_until IS NULL OR r.purge_lease_until < now())");
     expect(text).toContain("r.finished_at <= now() - ($1::int * interval '1 second')");
@@ -510,8 +540,17 @@ describe('PhotoModelRunStore: ends and the purge', () => {
     expect(calls[0]!.values).toEqual([PHOTO_MODEL_PURGE_GRACE_SECONDS, 50]);
     // Part 3c: above a render job's whole deadline (1500 s), with room for an upload.
     expect(PHOTO_MODEL_PURGE_GRACE_SECONDS).toBe(1800);
-    expect(calls[1]!.values).toEqual([0, 10]);
-    await expect(runs.claimPurge(10, -1)).rejects.toMatchObject({ code: 'INPUT_INVALID' });
+    expect(calls[1]!.values).toEqual([3600, 10]);
+    // Review of part 3c, minor 4: a grace below a render job's deadline is refused before any statement, since a job may
+    // upload until then; the deadline itself is the smallest grace taken, and the default has a margin over it.
+    expect(PHOTO_MODEL_RENDER_DEADLINE_SECONDS).toBe(1500);
+    expect(PHOTO_MODEL_PURGE_GRACE_SECONDS).toBeGreaterThanOrEqual(PHOTO_MODEL_RENDER_DEADLINE_SECONDS + 120);
+    for (const grace of [-1, 0, 600, 1200, PHOTO_MODEL_RENDER_DEADLINE_SECONDS - 1, 1500.5, Number.NaN]) {
+      await expect(runs.claimPurge(10, grace)).rejects.toMatchObject({ code: 'INPUT_INVALID' });
+    }
+    expect(calls).toHaveLength(2);
+    await runs.claimPurge(10, PHOTO_MODEL_RENDER_DEADLINE_SECONDS);
+    expect(calls[2]!.values).toEqual([1500, 10]);
   });
 
   it('part 3c: the worker asks whether the run still waits for its job before it uploads', async () => {

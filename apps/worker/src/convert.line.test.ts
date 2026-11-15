@@ -62,6 +62,20 @@ describe('blenderLineIdle', () => {
     await job;
   });
 
+  it('review minor 2: a caller that is stopped does not go on waiting for the line', async () => {
+    const job = blenderWorkspace(Buffer.from('glb'), 'glb', 'x', ['analysis.json']);
+    await vi.waitFor(() => expect(finish).toBeDefined());
+    const stop = new AbortController();
+    const idle = blenderLineIdle(60_000, stop.signal);
+    expect(await settled(idle)).toBe(false);
+    stop.abort(new Error('stopped'));
+    // It resolves (the caller looks at its own signal next); it never rejects.
+    await expect(idle).resolves.toBeUndefined();
+    await expect(blenderLineIdle(60_000, stop.signal)).resolves.toBeUndefined();
+    finish!(null);
+    await job;
+  });
+
   it('is bounded by one render at its limit plus the runner link\'s margin', () => {
     expect(BLENDER_LINE_WAIT_MS).toBeGreaterThanOrEqual((480 + 120) * 1000);
   });

@@ -51,6 +51,27 @@ describe('OC-10a part 3a: a raw scan measured with the pipeline\'s converters', 
     await expect(measureRawScan(Buffer.from('x'), 'USDZ', declared)).rejects.toThrow('disk full');
   });
 
+  it('part 3c, review minor 1: the job\'s signal reaches the converter, and a stop is thrown on, never read as an unreadable scan', async () => {
+    const stop = new AbortController();
+    usdz.mockResolvedValueOnce(await buildParametricBox({ width: 0.9, depth: 0.4, height: 1.1 }));
+    expect((await measureRawScan(Buffer.from('usdz'), 'USDZ', declared, { signal: stop.signal })).ok).toBe(true);
+    expect(usdz.mock.calls[0]).toEqual([Buffer.from('usdz'), stop.signal]);
+    // Stopped while the conversion waits in Blender's line: the converter rejects with a conversion error marked as stopped.
+    const reason = new Error('row deadline');
+    usdz.mockImplementationOnce(async () => {
+      stop.abort(reason);
+      throw Object.assign(new ConversionError('USDZ could not be converted to GLB: aborted', 'USDZ_SOURCE_CONVERSION'), { plumbing: 'ABORTED' as const });
+    });
+    await expect(measureRawScan(Buffer.from('usdz'), 'USDZ', declared, { signal: stop.signal })).rejects.toMatchObject({ plumbing: 'ABORTED' });
+    // Already stopped: the converter is not asked at all, and even a refusal that looks like the file's is thrown on.
+    usdz.mockClear();
+    await expect(measureRawScan(Buffer.from('usdz'), 'USDZ', declared, { signal: stop.signal })).rejects.toBe(reason);
+    expect(usdz).not.toHaveBeenCalled();
+    const late = new AbortController();
+    usdz.mockImplementationOnce(async () => { late.abort(reason); throw new ConversionError('USDZ could not be converted to GLB: no stage', 'USDZ_SOURCE_CONVERSION'); });
+    await expect(measureRawScan(Buffer.from('usdz'), 'USDZ', declared, { signal: late.signal })).rejects.toBeInstanceOf(ConversionError);
+  });
+
   it('refuses a declared size that is not a size instead of measuring against it', async () => {
     const glb = await buildParametricBox({ width: 0.9, depth: 0.4, height: 1.1 });
     await expect(measureRawScan(glb, 'GLB', { width: 0.4, depth: Number.NaN, height: 1.1 })).rejects.toThrow('declared');

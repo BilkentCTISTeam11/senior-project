@@ -47,11 +47,52 @@ export async function putReviewObject(key: string, body: Buffer, contentType: st
     ContentType: contentType, CacheControl: 'private, max-age=31536000, immutable' }), signal ? { abortSignal: signal } : undefined);
 }
 
-/** S3's answer for a key that holds nothing (R2 and MinIO say the same). */
+/**
+ * S3's answer for a key that holds nothing (R2 and MinIO say the same). By its code only: a 404 can also be
+ * `NoSuchBucket` (a wrong bucket setting), which is a fault of ours and must be thrown, never read as "no such file".
+ */
 const isMissingObject = (error: unknown): boolean => {
-  const e = error as { name?: unknown; Code?: unknown; $metadata?: { httpStatusCode?: unknown } } | null;
-  return !!e && typeof e === 'object' && (e.name === 'NoSuchKey' || e.Code === 'NoSuchKey' || e.$metadata?.httpStatusCode === 404);
+  const e = error as { name?: unknown; Code?: unknown } | null;
+  return !!e && typeof e === 'object' && (e.name === 'NoSuchKey' || e.Code === 'NoSuchKey');
 };
+
+/**
+ * The body of an answer, read chunk by chunk: over `maxBytes` the stream is closed and nothing more is downloaded
+ * (the header's length is not trusted alone), and an abort during the read closes it too and throws the signal's reason.
+ */
+async function readBodyCapped(body: unknown, maxBytes: number, signal?: AbortSignal): Promise<Buffer | 'TOO_LARGE'> {
+  const stream = body as (AsyncIterable<Uint8Array> & { destroy?: (error?: Error) => void }) | { transformToByteArray(): Promise<Uint8Array> };
+  if (!(Symbol.asyncIterator in (stream as object))) {
+    // Not a Node stream (another runtime's body, a test's): the SDK's own reader, then the same cap.
+    const bytes = Buffer.from(await (stream as { transformToByteArray(): Promise<Uint8Array> }).transformToByteArray());
+    signal?.throwIfAborted();
+    return bytes.length > maxBytes ? 'TOO_LARGE' : bytes;
+  }
+  const readable = stream as AsyncIterable<Uint8Array> & { destroy?: (error?: Error) => void };
+  const onAbort = (): void => { readable.destroy?.(); };
+  signal?.addEventListener('abort', onAbort, { once: true });
+  try {
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    for await (const chunk of readable) {
+      signal?.throwIfAborted();
+      total += chunk.length;
+      if (total > maxBytes) {
+        readable.destroy?.();
+        return 'TOO_LARGE';
+      }
+      chunks.push(chunk);
+    }
+    signal?.throwIfAborted();
+    return Buffer.concat(chunks, total);
+  } catch (error) {
+    // A stream we closed on abort ends with its own error: the caller is told its stop, not that.
+    signal?.throwIfAborted();
+    throw error;
+  } finally {
+    signal?.removeEventListener('abort', onAbort);
+  }
+}
 
 /** What a guarded read gives: the bytes, or why there are none. Any other fault is thrown (the job is tried again). */
 export type GuardedObject = Buffer | 'MISSING' | 'TOO_LARGE';
@@ -69,8 +110,7 @@ async function readCapped(bucket: string, key: string, maxBytes: number, signal?
     (res.Body as { destroy?: () => void } | undefined)?.destroy?.();
     return 'TOO_LARGE';
   }
-  const bytes = Buffer.from(await res.Body!.transformToByteArray());
-  return bytes.length > maxBytes ? 'TOO_LARGE' : bytes;
+  return readBodyCapped(res.Body, maxBytes, signal);
 }
 
 /** A raw upload from the asset bucket, capped (OC-10a part 3c: the scan a photo-model run measures). */

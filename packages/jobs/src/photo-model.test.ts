@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  PHOTO_MODEL_JOB_OPTIONS, PHOTO_MODEL_VIEWS, PHOTO_MODEL_WORKER_DEADLINE_SECONDS, isGlbKeyOf, isPhotoModelJobType, parsePhotoModelKey, parseRenders,
+  PHOTO_MODEL_JOB_OPTIONS, PHOTO_MODEL_VIEWS, PHOTO_MODEL_WAIT_NONCE, PHOTO_MODEL_WORKER_DEADLINE_SECONDS, isGlbKeyOf, isPhotoModelJobType, parsePhotoModelKey, parseRenders,
   photoModelBuildKey, photoModelGlbKey, photoModelJobId, photoModelJobSchema, photoModelRenderKey, photoModelRunPrefix,
 } from './photo-model.js';
 import * as root from './index.js';
@@ -8,37 +8,50 @@ import * as root from './index.js';
 const RUN = '0b8f6d0e-6c1e-4d0a-9d55-0c5a3f1f2a01';
 const VERSION = '7a4d1c22-93b5-4a59-8f0e-5b1d6e7c8f02';
 const SHA = 'a'.repeat(64);
+/** A wait's nonce as the API makes it: the wait's deadline in milliseconds, in base 36. */
+const WAIT = (1_794_000_000_000n).toString(36);
 
 describe('photo-model job payloads (OC-10a part 3c)', () => {
   it('accepts ids and the try number only', () => {
-    expect(photoModelJobSchema.parse({ type: 'photo-model-scan', runId: RUN, tries: 1 })).toEqual({ type: 'photo-model-scan', runId: RUN, tries: 1 });
+    expect(photoModelJobSchema.parse({ type: 'photo-model-scan', runId: RUN, wait: WAIT, tries: 1 })).toEqual({ type: 'photo-model-scan', runId: RUN, wait: WAIT, tries: 1 });
     expect(photoModelJobSchema.parse({ type: 'photo-model-render', versionId: VERSION, tries: 2 })).toEqual({ type: 'photo-model-render', versionId: VERSION, tries: 2 });
   });
 
   it.each([
     ['a storage key beside the id', { type: 'photo-model-render', versionId: VERSION, tries: 1, glbKey: `review/photo-model/${RUN}/1/build.glb` }],
-    ['an evidence key', { type: 'photo-model-scan', runId: RUN, tries: 1, evidenceKey: 'evidence/x/00.jpg' }],
-    ['a declared size', { type: 'photo-model-scan', runId: RUN, tries: 1, declared: { width: 1, depth: 1, height: 1 } }],
-    ['an id that is not a UUID', { type: 'photo-model-scan', runId: '../../etc', tries: 1 }],
+    ['an evidence key', { type: 'photo-model-scan', runId: RUN, wait: WAIT, tries: 1, evidenceKey: 'evidence/x/00.jpg' }],
+    ['a declared size', { type: 'photo-model-scan', runId: RUN, wait: WAIT, tries: 1, declared: { width: 1, depth: 1, height: 1 } }],
+    ['an id that is not a UUID', { type: 'photo-model-scan', runId: '../../etc', wait: WAIT, tries: 1 }],
     ['an id with a colon', { type: 'photo-model-render', versionId: `${VERSION.slice(0, 35)}:`, tries: 1 }],
-    ['try 0', { type: 'photo-model-scan', runId: RUN, tries: 0 }],
-    ['a third try', { type: 'photo-model-scan', runId: RUN, tries: 3 }],
-    ['a try that is not a whole number', { type: 'photo-model-scan', runId: RUN, tries: 1.5 }],
-    ['no try', { type: 'photo-model-scan', runId: RUN }],
-    ['the other job\'s id field', { type: 'photo-model-scan', versionId: VERSION, tries: 1 }],
+    ['try 0', { type: 'photo-model-scan', runId: RUN, wait: WAIT, tries: 0 }],
+    ['a third try', { type: 'photo-model-scan', runId: RUN, wait: WAIT, tries: 3 }],
+    ['a try that is not a whole number', { type: 'photo-model-scan', runId: RUN, wait: WAIT, tries: 1.5 }],
+    ['no try', { type: 'photo-model-scan', runId: RUN, wait: WAIT }],
+    ['the other job\'s id field', { type: 'photo-model-scan', versionId: VERSION, wait: WAIT, tries: 1 }],
+    ['a scan job without its wait', { type: 'photo-model-scan', runId: RUN, tries: 1 }],
+    ['a wait with a colon', { type: 'photo-model-scan', runId: RUN, wait: 'a:b', tries: 1 }],
+    ['a wait in upper case', { type: 'photo-model-scan', runId: RUN, wait: 'MH2K7X1A', tries: 1 }],
+    ['a wait that is a number', { type: 'photo-model-scan', runId: RUN, wait: 1794000000000, tries: 1 }],
+    ['an empty wait', { type: 'photo-model-scan', runId: RUN, wait: '', tries: 1 }],
+    ['a wait on a render job (its version is its wait)', { type: 'photo-model-render', versionId: VERSION, wait: WAIT, tries: 1 }],
     ['an asset job', { type: 'process-asset', assetId: 'a', productId: 'p' }],
   ])('refuses %s', (_name, payload) => {
     expect(photoModelJobSchema.safeParse(payload).success).toBe(false);
   });
 
-  it('gives each try its own colon-free job id', () => {
-    const scan = photoModelJobId({ type: 'photo-model-scan', runId: RUN, tries: 1 });
+  it('gives each wait and try its own colon-free job id', () => {
+    const scan = photoModelJobId({ type: 'photo-model-scan', runId: RUN, wait: WAIT, tries: 1 });
     const render = photoModelJobId({ type: 'photo-model-render', versionId: VERSION, tries: 2 });
-    expect(scan).toBe(`pm-scan-${RUN}-1`);
+    expect(scan).toBe(`pm-scan-${RUN}-${WAIT}-1`);
     expect(render).toBe(`pm-render-${VERSION}-2`);
     expect(`${scan}${render}`).not.toContain(':');
-    expect(photoModelJobId({ type: 'photo-model-scan', runId: RUN, tries: 2 })).not.toBe(scan);
-    expect(() => photoModelJobId({ type: 'photo-model-scan', runId: 'a:b', tries: 1 })).toThrow();
+    expect(photoModelJobId({ type: 'photo-model-scan', runId: RUN, wait: WAIT, tries: 2 })).not.toBe(scan);
+    // Review minor 3: a run that waits at the scan step a second time starts again at try 1. Without the wait in the id
+    // the queue, which still remembers the first job, would drop the second silently.
+    const later = (1_794_000_000_000n + 601_000n).toString(36);
+    expect(PHOTO_MODEL_WAIT_NONCE.test(later)).toBe(true);
+    expect(photoModelJobId({ type: 'photo-model-scan', runId: RUN, wait: later, tries: 1 })).not.toBe(scan);
+    expect(() => photoModelJobId({ type: 'photo-model-scan', runId: 'a:b', wait: WAIT, tries: 1 })).toThrow();
   });
 
   it('tells its two job types from the asset jobs', () => {
