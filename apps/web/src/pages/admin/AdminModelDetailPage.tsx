@@ -1,3 +1,4 @@
+import type { CaptureReviewView } from '@keyif/scene-schema';
 import { useMutation } from '@tanstack/react-query';
 import { lazy, Suspense, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -16,12 +17,18 @@ import { type AssetDetail, type AssetRow, formatMb, formatSize, useAssetDecision
 import { adminButton } from '../../admin/styles';
 import { Button } from '../../components/ui/Button';
 import { cn } from '../../lib/cn';
+import { useHeldLink } from '../../lib/heldLink';
 import { AdminWrite } from '../../admin/components/AdminWrite';
 import { assetReasonText } from '../../lib/assetReason';
 import { toErrorText } from '../../lib/errorText';
 import { AssetRecessControls } from '../../components/catalog/AssetRecessControls';
+import { AI_NOTE_DISCLAIMER_ID, AiNoteCard } from './model/AiNoteCard';
+import { REVIEW_RENDERS_ID, ReviewRendersCard } from './model/ReviewRendersCard';
 
 const ModelCanvas = lazy(() => import('../../components/catalog/ModelCanvas'));
+
+/** What a signed link of this version is held by: a new `updatedAt` is a new file or new renders. */
+const assetIdentity = (a: Pick<AssetDetail, 'id' | 'updatedAt'>) => `${a.id}:${a.updatedAt}`;
 
 const STATUS_TONE: Record<string, ChipTone> = { ADMIN_REVIEW: 'warning', VALIDATED: 'success', REJECTED: 'danger', FAILED: 'danger' };
 
@@ -40,6 +47,12 @@ export function AdminModelDetailPage() {
       if (target) navigate(`/admin/products/models/${target.id}`);
     },
   });
+  // The render both panes of the before/after viewer show; a flaw of the AI note selects it and brings the viewer into sight.
+  const [view, setView] = useState<CaptureReviewView>('front');
+  const showView = (next: CaptureReviewView) => {
+    setView(next);
+    document.getElementById(REVIEW_RENDERS_ID)?.scrollIntoView?.({ block: 'nearest' });
+  };
   const nav = <SubNav items={productsNav} label={t('admin.nav.products')} />;
   const actions = (
     <Button variant="primary" className={adminButton.primary} loading={next.isPending} onClick={() => next.mutate()}>
@@ -67,58 +80,30 @@ export function AdminModelDetailPage() {
         <Viewer asset={a} refetch={() => detail.refetch()} />
         <div className="space-y-6">
           <Report asset={a} />
+          <AiNoteCard review={a.aiReview} onRefresh={() => void detail.refetch()} refreshing={detail.isRefetching} onSelectView={showView} />
           <RecessCard key={a.id} asset={a} />
         </div>
       </div>
+      <ReviewRendersCard identity={assetIdentity(a)} repairReview={a.repairReview} selectedView={view} onSelectView={setView} onRetry={() => void detail.refetch()} />
       <DecisionBar asset={a} />
     </AdminPage>
   );
 }
 
-interface HeldLink {
-  identity: string;
-  url: string | null;
-  /** 0 for the link of the first response, 1 after the single refetch that follows a load error. */
-  attempt: number;
-  state: 'ready' | 'refreshing' | 'failed';
-}
-
 type Refetch = () => Promise<{ data?: AssetDetail; isError?: boolean }>;
 
 /**
- * The signed preview link, held per version. Every response of the detail route carries a different `previewUrl`
- * (valid for 300 s), so reading it from the latest response would reload the model on every refetch. The first link of
- * an `id + updatedAt` is kept; a new one is taken only when the version changed or after a load error, which refetches
- * the detail once (the link had expired) and retries with the fresh link.
+ * The signed preview link, held per version (`lib/heldLink.ts`): the first link of an `id + updatedAt` is kept, so a
+ * refetch never reloads the model; after a load error the detail is refetched once (the link had expired) and the
+ * model retried with the fresh link.
  */
 function usePreviewLink(a: AssetDetail, refetch: Refetch) {
-  const identity = `${a.id}:${a.updatedAt}`;
-  const offered = a.previewUrl ?? null;
-  const [held, setHeld] = useState<HeldLink>({ identity, url: offered, attempt: 0, state: 'ready' });
-  let link = held;
-  if (held.identity !== identity || (held.state === 'ready' && held.url === null && offered !== null)) {
-    link = { identity, url: offered, attempt: 0, state: 'ready' };
-    setHeld(link);
-  }
-  const onLoadError = () => {
-    if (link.state !== 'ready') return;
-    if (link.attempt > 0) {
-      setHeld({ ...link, state: 'failed' });
-      return;
-    }
-    setHeld({ ...link, state: 'refreshing' });
-    const settle = (next: (h: HeldLink) => HeldLink) => setHeld((h) => (h.identity === identity && h.state === 'refreshing' ? next(h) : h));
-    refetch().then(
-      (r) => {
-        const fresh = r.data;
-        if (r.isError || !fresh) settle((h) => ({ ...h, state: 'failed' }));
-        // A changed version is picked up by the render above; only the same version takes the fresh link here.
-        else if (`${fresh.id}:${fresh.updatedAt}` === identity) settle(() => ({ identity, url: fresh.previewUrl ?? null, attempt: 1, state: 'ready' }));
-      },
-      () => settle((h) => ({ ...h, state: 'failed' })),
-    );
-  };
-  return { link, onLoadError };
+  return useHeldLink(assetIdentity(a), a.previewUrl ?? null, {
+    refresh: async () => {
+      const r = await refetch();
+      return r.isError || !r.data ? null : { identity: assetIdentity(r.data), url: r.data.previewUrl ?? null };
+    },
+  });
 }
 
 function Viewer({ asset: a, refetch }: { asset: AssetDetail; refetch: Refetch }) {
@@ -137,7 +122,7 @@ function Viewer({ asset: a, refetch }: { asset: AssetDetail; refetch: Refetch })
       actions={<StatusChip tone={STATUS_TONE[a.status] ?? 'neutral'}>{t(`admin.models.assetStatus.${a.status}`, { defaultValue: a.status })}</StatusChip>}
     >
       <div className="h-[420px] overflow-hidden rounded-[10px] bg-ink-100">
-        {link.state === 'refreshing' ? (
+        {link.state === 'waiting' ? (
           message('common.loading')
         ) : link.state === 'failed' ? (
           message('admin.models.loadFailed', true)
@@ -259,12 +244,12 @@ function DecisionBar({ asset: a }: { asset: AssetDetail }) {
         </div>
         <div className="flex flex-wrap gap-2.5">
           <AdminWrite>
-            <Button variant="primary" className={adminButton.primary} loading={decide.isPending && decide.variables?.action === 'approve'} onClick={() => decide.mutate({ id: a.id, action: 'approve', expectedUpdatedAt: a.updatedAt })}>
+            <Button variant="primary" className={adminButton.primary} aria-describedby={AI_NOTE_DISCLAIMER_ID} loading={decide.isPending && decide.variables?.action === 'approve'} onClick={() => decide.mutate({ id: a.id, action: 'approve', expectedUpdatedAt: a.updatedAt })}>
               {t('admin.models.approve')}
             </Button>
           </AdminWrite>
           <AdminWrite>
-            <Button variant="secondary" className={adminButton.secondary} onClick={() => setRejecting(true)}>
+            <Button variant="secondary" className={adminButton.secondary} aria-describedby={AI_NOTE_DISCLAIMER_ID} onClick={() => setRejecting(true)}>
               {t('admin.models.rejectVersion')}
             </Button>
           </AdminWrite>

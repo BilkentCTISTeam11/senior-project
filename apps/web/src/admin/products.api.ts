@@ -85,8 +85,53 @@ export interface AssetRow {
   product: { id: string; name: string; slug: string; width: number; depth: number; height: number; vendor: { id: string; companyName: string } };
 }
 
+/**
+ * OC-09: the newest DONE judgement of a scan as `GET admin/assets/:id` sends it (`judge-projection.ts`
+ * `AdminJudgementResult`). Admins only. It is a note: nothing in the web reads it to decide, sort, filter or colour
+ * anything (OC-00 rules 11 and 21).
+ */
+export interface AdminJudgementResult {
+  judgementId: string;
+  trigger: 'AUTO' | 'ADMIN';
+  score: number | null;
+  layout: number | null;
+  detail: number | null;
+  materials: number | null;
+  /** The band the vendor is shown now; null whenever the vendor's own review carries none. */
+  band: string | null;
+  flaws: { code: string; view: string; severity: string }[];
+  advice: { code: string; params: { part?: string } }[];
+  noteTr: string;
+  model: string | null;
+  promptVersion: string;
+  finishedAt: string | null;
+}
+
+/** OC-09: the admin's `aiReview` (`judge-projection.ts` `AdminAiReview`): the newest row's state plus the newest DONE result. */
+export interface AdminAiReview {
+  judgementId: string;
+  status: 'PENDING' | 'DONE' | 'SKIPPED' | 'FAILED';
+  trigger: 'AUTO' | 'ADMIN';
+  skipReason: string | null;
+  failureCode: string | null;
+  attempts: number;
+  waiting: 'BUDGET' | 'OFF' | null;
+  nextAttemptAt: string | null;
+  requestedAt: string;
+  finishedAt: string | null;
+  /** May be older than the row above (a re-judge that waits, failed or was skipped). */
+  result: AdminJudgementResult | null;
+}
+
 export interface AssetDetail extends Omit<AssetRow, 'product'> {
   updatedAt: string;
+  /** Absent when the API runs without the judge module; null when the version has no judgement row. */
+  aiReview?: AdminAiReview | null;
+  /**
+   * OC-07: the repair's review renders (`repairReviewMetadata`), present only for a version with repair metadata. Each
+   * link in `previews` is signed anew on every response; it is parsed where it is shown (`components/capture/repairPanes`).
+   */
+  repairReview?: unknown;
   recessDepth: number | null;
   recessShape: string | null;
   /**

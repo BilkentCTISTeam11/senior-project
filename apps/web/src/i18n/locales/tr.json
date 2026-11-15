@@ -1418,7 +1418,81 @@
       "rejectVersion": "Reddet",
       "approveDelivers": "Onay, bu modeli bekleyen Tier 1 talebini de teslim eder.",
       "rejectHint": "Reddedilen sürüm için vendor gerekçeyi görür ve yeni sürüm yükleyebilir.",
-      "rejectVersionTitle": "{{name}} · v{{version}} reddet"
+      "rejectVersionTitle": "{{name}} · v{{version}} reddet",
+      "renders": {
+        "title": "Görüntüler",
+        "none": "Bu sürüm için görüntü yok."
+      },
+      "ai": {
+        "title": "Yapay zekâ notu",
+        "refresh": "Yenile",
+        "disclaimer": "Bu not yapay zekânın görüşüdür; hiçbir şeye karar vermez. Onay ve ret sizin kararınızdır.",
+        "none": "Henüz yapay zekâ notu yok.",
+        "pending": "Değerlendiriliyor. İstek: {{date}}",
+        "waitingBudget": "Bekliyor: bütçe.",
+        "waitingBudgetNext": "Bekliyor: bütçe. Sonraki deneme: {{date}}",
+        "waitingOff": "Bekliyor: yapay zekâ değerlendirmesi kapalı veya kurulmamış.",
+        "skipped": "Değerlendirilmedi: {{reason}}",
+        "skip": {
+          "ASSET_DECIDED": "sürüm karara bağlanmış",
+          "NOT_REVIEWABLE": "sürüm incelenebilir durumda değil",
+          "EVIDENCE_GONE": "çekim fotoğrafları artık saklanmıyor",
+          "SUPERSEDED": "yerini daha yeni bir değerlendirme aldı"
+        },
+        "failed": "Değerlendirme başarısız oldu.",
+        "failureCode": "Hata kodu:",
+        "attempts_one": "{{count}} deneme",
+        "attempts_other": "{{count}} deneme",
+        "unknownStatus": "Bilinmeyen değerlendirme durumu:",
+        "unreadable": "Değerlendirme tamamlanmış görünüyor ama sonucu okunamadı.",
+        "older": {
+          "PENDING": "{{date}} tarihli sonuç; daha yeni bir değerlendirme bekliyor.",
+          "FAILED": "{{date}} tarihli sonuç; daha yeni bir değerlendirme başarısız oldu.",
+          "SKIPPED": "{{date}} tarihli sonuç; daha yeni bir değerlendirme atlandı.",
+          "OTHER": "{{date}} tarihli sonuç; en yeni değerlendirmenin durumu bilinmiyor."
+        },
+        "score": "Puan",
+        "outOf": "{{value}} / 100",
+        "noScore": "Puan yok",
+        "part": {
+          "layout": "Biçim",
+          "detail": "Detay",
+          "materials": "Malzeme"
+        },
+        "scoreHint": "Tek bir değerlendirme birkaç puan sapabilir.",
+        "vendorSees": "Vendor'ın gördüğü (bu puandan): {{band}}",
+        "vendorSeesAdviceOnly": "Vendor'ın gördüğü: yalnızca öneriler",
+        "flaws": "Kusurlar",
+        "noFlaws": "Kusur bildirilmedi.",
+        "flawView": "görünüm: {{view}}",
+        "flaw": {
+          "HOLE": "Delik",
+          "MELTED_SURFACE": "Erimiş yüzey",
+          "LEFTOVER_PIECE": "Artık parça",
+          "SURROUNDINGS_FUSED": "Çevre modele karışmış",
+          "BLURRY_TEXTURE": "Bulanık doku",
+          "BAKED_HIGHLIGHT": "Dokuya işlenmiş parlama",
+          "BAKED_SHADOW": "Dokuya işlenmiş gölge",
+          "COLOUR_CAST": "Renk sapması",
+          "DARK_SIDE": "Karanlık taraf",
+          "MISSING_PART": "Eksik parça",
+          "WRONG_PROPORTION": "Yanlış oran",
+          "OPEN_BACK_VISIBLE": "Açık arka görünüyor"
+        },
+        "severity": {
+          "minor": "küçük",
+          "major": "büyük"
+        },
+        "advice": "Vendor'ın okuduğu öneriler",
+        "noAdvice": "Öneri yok.",
+        "note": "Not",
+        "noNote": "Not yok.",
+        "footer": "Model: {{model}} · İstem sürümü: {{promptVersion}} · Başlatan: {{trigger}} · Değerlendirme: {{date}}",
+        "trigger": {
+          "AUTO": "otomatik",
+          "ADMIN": "admin"
+        }
+      }
     },
     "proxy": {
       "captureKeys": "Tarama türleri",
@@ -7001,5 +7075,27 @@
       "notFoundBody": "İstediğin aydınlatma metni sürümü yok.",
       "currentLink": "Güncel aydınlatma metnini aç"
     }
+  },
+  "captureReview": {
+    "view": {
+      "front": "Ön",
+      "back": "Arka",
+      "left": "Sol",
+      "right": "Sağ",
+      "top": "Üst",
+      "bottom": "Alt"
+    },
+    "part": "Bölüm: {{part}}",
+    "viewsLabel": "Görünüm",
+    "pane": {
+      "before": "Onarımdan önce",
+      "after": "Onarımdan sonra",
+      "renders": "Taramanın görüntüleri"
+    },
+    "alt": "{{pane}}, {{view}} görünümü",
+    "axesNote": "Görünümler dosyanın eksenlerine göredir. Onarılmış bir modelde \"ön\" görünüm arkayı gösterebilir; önce ve sonra görüntüleri birbirine göre dönük olabilir.",
+    "noView": "Bu görünüm için görüntü yok.",
+    "loadFailed": "Görüntü yüklenemedi.",
+    "retry": "Yeniden dene"
   }
 }

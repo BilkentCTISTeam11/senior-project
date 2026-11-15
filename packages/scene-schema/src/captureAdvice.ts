@@ -226,7 +226,7 @@ export function captureReviewBandOf(value: unknown): CaptureReviewBand | null {
 }
 
 /**
- * The sentence a client shows for one advice entry, or null when the entry is left out.
+ * The sentence and the part label a client shows for one advice entry, or null when the entry is left out.
  *
  * `translate` is the client's own lookup (i18next, i18n-js, ...): it gets a key of `captureAdviceKeys` and returns the text.
  * `exists` is the client's own "does this locale hold the key" (i18next's `i18n.exists`); pass it whenever the library has
@@ -236,14 +236,15 @@ export function captureReviewBandOf(value: unknown): CaptureReviewBand | null {
  * marker built around the key).
  *
  * The entry is left out when its code is unknown or its sentence is missing; it never falls back to another text (the
- * rejection reason's fallback would print "failed validation", which is the wrong sentence for advice). A part is added in
- * brackets after the sentence when its label exists, and silently dropped when it does not.
+ * rejection reason's fallback would print "failed validation", which is the wrong sentence for advice). `part` is the
+ * part's label when the entry names one and the label exists, else null; a client shows it as a label beside the sentence
+ * (OC-09 D8), not inside it.
  */
-export function captureAdviceText(
+export function captureAdviceParts(
   value: unknown,
   translate: (key: string) => string | null | undefined,
   exists?: (key: string) => boolean,
-): string | null {
+): { sentence: string; part: string | null } | null {
   const advice = captureAdviceOf(value);
   if (!advice) return null;
   const text = (key: string): string | null => {
@@ -253,6 +254,19 @@ export function captureAdviceText(
   };
   const sentence = text(captureAdviceKey(advice.code));
   if (!sentence) return null;
-  const part = advice.params.part ? text(captureAdvicePartKey(advice.params.part)) : null;
-  return part ? `${sentence} (${part})` : sentence;
+  return { sentence, part: advice.params.part ? text(captureAdvicePartKey(advice.params.part)) : null };
+}
+
+/**
+ * The same as one string, for a client that cannot show a label: the part is added in brackets after the sentence when its
+ * label exists, and silently dropped when it does not. Null under the rules of `captureAdviceParts`.
+ */
+export function captureAdviceText(
+  value: unknown,
+  translate: (key: string) => string | null | undefined,
+  exists?: (key: string) => boolean,
+): string | null {
+  const parts = captureAdviceParts(value, translate, exists);
+  if (!parts) return null;
+  return parts.part ? `${parts.sentence} (${parts.part})` : parts.sentence;
 }

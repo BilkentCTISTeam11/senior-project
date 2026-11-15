@@ -2,9 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   CAPTURE_ADVICE_CODES, CAPTURE_ADVICE_PARTS, CAPTURE_COMPUTED_ADVICE_CODES, CAPTURE_FLAW_CODES, CAPTURE_FLAW_SEVERITIES, CAPTURE_JUDGE_ADVICE_CODES,
   CAPTURE_COMPLEXITIES, CAPTURE_PHOTO_REQUIRED, CAPTURE_PHOTO_SLOTS, CAPTURE_PRECHECK_CONDITION_CODES, CAPTURE_REFLECTIVE, CAPTURE_REVIEW_BANDS, CAPTURE_REVIEW_VIEWS,
-  CAPTURE_ROUTES, CAPTURE_SCAN_BLOCKERS, CAPTURE_SIZE_VERDICTS, captureAdviceKeys, capturePhotoSlotsOf, captureRouteOf, captureScanBlockersOf, missingPhotoSlots, captureAdviceListOf, captureAdviceOf, captureAdviceText, captureReviewBandOf,
+  CAPTURE_ROUTES, CAPTURE_SCAN_BLOCKERS, CAPTURE_SIZE_VERDICTS, captureAdviceKeys, capturePhotoSlotsOf, captureRouteOf, captureScanBlockersOf, missingPhotoSlots, captureAdviceListOf, captureAdviceOf, captureAdviceParts, captureAdviceText, captureReviewBandOf,
   missingCaptureAdviceKeys,
 } from './captureAdvice';
+import { CAPTURE_ADVICE_TEXTS, type CaptureAdviceTextTree } from './captureAdviceTexts';
 import * as index from './index';
 
 /** OC-08 08b-2: the shared code list and the helpers both clients show advice with. */
@@ -164,5 +165,94 @@ describe('OC-08c pre-check lists', () => {
     expect(captureScanBlockersOf(['CHROME', 'NEW_BLOCKER', 'CHROME', 'THIN_PARTS', null])).toEqual(['CHROME', 'THIN_PARTS']);
     expect(capturePhotoSlotsOf(['SIDE', 'OTHER', 'FRONT'])).toEqual(['SIDE', 'FRONT']);
     for (const junk of [null, undefined, 'CHROME', {}]) expect(captureScanBlockersOf(junk)).toEqual([]);
+  });
+});
+
+describe('captureAdviceParts (OC-09 D8)', () => {
+  const tr: Record<string, string> = { 'captureAdvice.ADD_CLOSEUP': 'Yakın çekim fotoğraf ekleyin.', 'captureAdvice.part.HANDLE': 'kulp' };
+  const translate = (key: string) => tr[key];
+
+  it('gives the sentence and the part label apart, so the label is not printed after the full stop', () => {
+    expect(captureAdviceParts({ code: 'ADD_CLOSEUP', params: { part: 'HANDLE' } }, translate)).toEqual({ sentence: 'Yakın çekim fotoğraf ekleyin.', part: 'kulp' });
+    expect(captureAdviceParts({ code: 'ADD_CLOSEUP', params: {} }, translate)).toEqual({ sentence: 'Yakın çekim fotoğraf ekleyin.', part: null });
+  });
+
+  it('a part without a label is null; an unknown code or a missing sentence leaves the entry out', () => {
+    expect(captureAdviceParts({ code: 'ADD_CLOSEUP', params: { part: 'LEG' } }, translate)).toEqual({ sentence: 'Yakın çekim fotoğraf ekleyin.', part: null });
+    expect(captureAdviceParts({ code: 'NEW_ON_SERVER', params: {} }, () => 'x')).toBeNull();
+    expect(captureAdviceParts({ code: 'USE_PHOTO_ROUTE', params: {} }, (key) => key)).toBeNull();
+    expect(captureAdviceParts({ code: 'ADD_CLOSEUP', params: { part: 'HANDLE' } }, () => 'x', (key) => key !== 'captureAdvice.part.HANDLE')).toEqual({ sentence: 'x', part: null });
+    expect(captureAdviceParts({ code: 'ADD_CLOSEUP', params: {} }, () => 'x', () => false)).toBeNull();
+  });
+
+  it('is exported from the package root', () => {
+    expect(index.captureAdviceParts).toBe(captureAdviceParts);
+    expect(index.CAPTURE_ADVICE_TEXTS).toBe(CAPTURE_ADVICE_TEXTS);
+  });
+});
+
+/** OC-09 S1: the texts both clients show, kept once. */
+describe('CAPTURE_ADVICE_TEXTS', () => {
+  function leaves(tree: CaptureAdviceTextTree, prefix = 'captureAdvice'): Record<string, string> {
+    const out: Record<string, string> = {};
+    for (const [key, value] of Object.entries(tree)) {
+      if (typeof value === 'string') out[`${prefix}.${key}`] = value;
+      else Object.assign(out, leaves(value, `${prefix}.${key}`));
+    }
+    return out;
+  }
+  const texts = { tr: leaves(CAPTURE_ADVICE_TEXTS.tr), en: leaves(CAPTURE_ADVICE_TEXTS.en) };
+  const sentenceKeys = [
+    ...CAPTURE_ADVICE_CODES.map((code) => `captureAdvice.${code}`),
+    ...CAPTURE_ROUTES.map((route) => `captureAdvice.route.${route}`),
+    ...CAPTURE_SCAN_BLOCKERS.map((blocker) => `captureAdvice.blocker.${blocker}`),
+  ];
+
+  it.each(['tr', 'en'] as const)('%s holds every key of the list and no other', (lang) => {
+    expect(missingCaptureAdviceKeys((key) => key in texts[lang])).toEqual([]);
+    expect(Object.keys(texts[lang]).sort()).toEqual(captureAdviceKeys().sort());
+  });
+
+  it('both languages have the same keys', () => {
+    expect(Object.keys(texts.tr).sort()).toEqual(Object.keys(texts.en).sort());
+  });
+
+  it.each(['tr', 'en'] as const)('%s: no blank text, placeholder, number, score word or model name', (lang) => {
+    for (const [key, text] of Object.entries(texts[lang])) {
+      expect(text.trim(), key).not.toBe('');
+      expect(text, key).toBe(text.trim());
+      expect(text, key).not.toMatch(/\{\{|\d/);
+      expect(text, key).not.toMatch(/puan|skor|score|claude|anthropic|sonnet|opus|haiku|gpt|gemini|yapay zek|\bAI\b/i);
+      expect(text, key).not.toContain('captureAdvice');
+    }
+  });
+
+  it.each(['tr', 'en'] as const)('%s: owner answer 4, no exclamation mark and no dash used as punctuation; a sentence ends with a full stop', (lang) => {
+    for (const [key, text] of Object.entries(texts[lang])) expect(text, key).not.toMatch(/[!\u2013\u2014]/);
+    for (const key of sentenceKeys) expect(texts[lang][key], key).toMatch(/\.$/);
+  });
+
+  it('the Turkish sentences that ask for something use the polite plural', () => {
+    for (const code of CAPTURE_ADVICE_CODES) expect(texts.tr[`captureAdvice.${code}`], code).toMatch(/(ın|in|un|ün)\.$/);
+  });
+
+  it('the photo-route sentences name no route of the app and point to the team', () => {
+    for (const key of ['captureAdvice.USE_PHOTO_ROUTE', 'captureAdvice.route.PHOTO']) {
+      expect(texts.tr[key], key).toMatch(/ekibimize başvurun\.$/);
+      expect(texts.en[key], key).toMatch(/ask our team/);
+      expect(texts.tr[key], key).not.toMatch(/fotoğraf rotas|fotoğraftan model(le| öner)|sekme|düğme|menü/i);
+    }
+    // The two can stand in one card (a route sentence above the advice): they are not the same sentence.
+    expect(texts.tr['captureAdvice.USE_PHOTO_ROUTE']).not.toBe(texts.tr['captureAdvice.route.PHOTO']);
+    expect(texts.en['captureAdvice.USE_PHOTO_ROUTE']).not.toBe(texts.en['captureAdvice.route.PHOTO']);
+  });
+
+  it('captureAdviceParts reads them: every code gives a sentence in both languages', () => {
+    for (const lang of ['tr', 'en'] as const) {
+      for (const code of CAPTURE_ADVICE_CODES) {
+        const parts = captureAdviceParts({ code, params: { part: 'HANDLE' } }, (key) => texts[lang][key], (key) => key in texts[lang]);
+        expect(parts, code).toEqual({ sentence: texts[lang][`captureAdvice.${code}`], part: texts[lang]['captureAdvice.part.HANDLE'] });
+      }
+    }
   });
 });

@@ -1,0 +1,51 @@
+{
+  "RESHOOT_MORE_LIGHT": "Ürünü daha aydınlık bir ortamda yeniden çekin.",
+  "RESHOOT_SOFTER_LIGHT": "Sert ışık parlama ve gölge bırakmış; daha yumuşak ışıkta yeniden çekin.",
+  "RESHOOT_SIDE_PASS": "Eksik kalan yüz de görünecek şekilde yeniden çekin.",
+  "RESHOOT_SLOWER": "Görüntü bulanık; telefonu daha yavaş hareket ettirerek yeniden çekin.",
+  "RESHOOT_CLEAR_SURROUNDINGS": "Zemin, duvar veya yandaki eşyalar modele karışmış; ürünün çevresini boşaltıp yeniden çekin.",
+  "REMOVE_ITEMS_ON_PRODUCT": "Ürünün üstündeki eşyaları kaldırın.",
+  "ADD_CLOSEUP": "Yakın çekim fotoğraf ekleyin.",
+  "USE_PHOTO_ROUTE": "Bu ürün telefonla taramaya uygun değil; fotoğraflarından model hazırlanması için ekibimize başvurun.",
+  "MORE_LIGHT": "Ortam karanlık; ışığı artırın.",
+  "LEFT_SIDE_DARK": "Ürünün sol tarafı karanlık; o tarafı aydınlatın.",
+  "RIGHT_SIDE_DARK": "Ürünün sağ tarafı karanlık; o tarafı aydınlatın.",
+  "AGAINST_WALL_USE_FIXED_MODE": "Ürün duvara dayalı; taramaya başlarken bunu belirtin.",
+  "CLEAR_SURROUNDINGS": "Ürünün çevresini boşaltın.",
+  "CHECK_SIZE": "Girdiğiniz ölçüler fotoğraftaki oranlara uymuyor; genişlik, derinlik ve yüksekliği kontrol edin.",
+  "PHOTO_NOT_FRONTAL": "İlk fotoğraf ön yüzü tam karşıdan göstermiyor; ölçü karşılaştırılamadı. Ön yüzü tam karşıdan çekin.",
+  "part": {
+    "HANDLE": "kulp",
+    "LEG": "ayak",
+    "EDGE": "kenar",
+    "SURFACE": "yüzey",
+    "BACK": "arka",
+    "TOP": "üst",
+    "FRONT": "ön"
+  },
+  "band": {
+    "RESHOOT": "Yeniden çekim önerilir",
+    "NEEDS_WORK": "Geliştirilebilir",
+    "GOOD": "İyi"
+  },
+  "route": {
+    "SCAN": "Bu ürün telefonla taranabilir.",
+    "PHOTO": "Bu ürün telefonla taramaya uygun görünmüyor; model için ekibimize başvurun.",
+    "EITHER": "Bu ürün telefonla taranabilir veya fotoğraftan modellenebilir."
+  },
+  "blocker": {
+    "THIN_PARTS": "İnce parçalar (çubuk, tel, ince ayak) taramada kaybolur.",
+    "SEE_THROUGH": "Arkası görünen örgü veya delikli yüzeyler taranamaz.",
+    "MIRROR": "Ayna yüzeyler taramayı bozar.",
+    "CHROME": "Krom ve parlak metal yüzeyler taramayı bozar.",
+    "HIGH_GLOSS": "Çok parlak (lake) yüzeyler taramayı bozar."
+  },
+  "slot": {
+    "FRONT": "Ön",
+    "DIAGONAL_LEFT": "Sol çapraz",
+    "DIAGONAL_RIGHT": "Sağ çapraz",
+    "SIDE": "Yan",
+    "BACK": "Arka",
+    "CLOSEUP": "Yakın çekim"
+  }
+}

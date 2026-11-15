@@ -29,7 +29,11 @@ vi.mock('../../admin/products.api', async (original) => ({
 vi.mock('../../admin/access.api', () => ({ useAdminMe: () => ({ data: { readOnly: false } }) }));
 vi.mock('react-router', async (original) => ({ ...(await original<typeof ReactRouter>()), useParams: () => ({ id: 'a1' }) }));
 vi.mock('../../admin/components/AdminPage', () => ({ AdminPage: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }));
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+// `i18n` is what the capture components read (OC-09 D7); with a `t` that echoes keys they find no text and render no label.
+vi.mock('react-i18next', () => {
+  const t = (key: string) => key;
+  return { useTranslation: () => ({ t, i18n: { language: 'tr', exists: () => true, t } }) };
+});
 // The real canvas loads the GLB by `url` once per mount and again whenever `url` changes; the stand-in records both.
 vi.mock('../../components/catalog/ModelCanvas', () => ({
   default: function CanvasStandIn({ url, onError }: { url: string; onError?: (error: unknown) => void }) {

@@ -36,7 +36,11 @@ vi.mock('react-router', async (original) => ({ ...(await original<typeof ReactRo
 vi.mock('../../admin/components/AdminPage', () => ({
   AdminPage: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string, o?: Record<string, unknown>) => (o?.value ? `${key}:${o.value}` : key) }) }));
+// `i18n` is what the capture components read (OC-09 D7); with a `t` that echoes keys they find no text and render no label.
+vi.mock('react-i18next', () => {
+  const t = (key: string, o?: Record<string, unknown>) => (o?.value ? `${key}:${o.value}` : key);
+  return { useTranslation: () => ({ t, i18n: { language: 'tr', exists: () => true, t } }) };
+});
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const asset = (extra: Record<string, unknown> = {}) => ({

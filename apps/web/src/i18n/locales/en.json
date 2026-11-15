@@ -1419,7 +1419,81 @@
       "rejectVersion": "Reject",
       "approveDelivers": "Approval also delivers the Tier 1 request waiting for this model.",
       "rejectHint": "The vendor sees the reason for a rejected version and can upload a new one.",
-      "rejectVersionTitle": "Reject {{name}} · v{{version}}"
+      "rejectVersionTitle": "Reject {{name}} · v{{version}}",
+      "renders": {
+        "title": "Renders",
+        "none": "No renders for this version."
+      },
+      "ai": {
+        "title": "AI note",
+        "refresh": "Refresh",
+        "disclaimer": "This note is the AI's opinion and decides nothing. Approving or rejecting is your decision.",
+        "none": "No AI note yet.",
+        "pending": "Being judged. Requested: {{date}}",
+        "waitingBudget": "Waiting: budget.",
+        "waitingBudgetNext": "Waiting: budget. Next attempt: {{date}}",
+        "waitingOff": "Waiting: the AI judge is switched off or not set up.",
+        "skipped": "Not judged: {{reason}}",
+        "skip": {
+          "ASSET_DECIDED": "the version is already decided",
+          "NOT_REVIEWABLE": "the version is not in a reviewable state",
+          "EVIDENCE_GONE": "the shoot photos are no longer kept",
+          "SUPERSEDED": "a newer judgement took its place"
+        },
+        "failed": "The judgement failed.",
+        "failureCode": "Error code:",
+        "attempts_one": "{{count}} attempt",
+        "attempts_other": "{{count}} attempts",
+        "unknownStatus": "Unknown judgement state:",
+        "unreadable": "The judgement is marked finished but its result could not be read.",
+        "older": {
+          "PENDING": "Result from {{date}}; a newer judgement is waiting.",
+          "FAILED": "Result from {{date}}; a newer judgement failed.",
+          "SKIPPED": "Result from {{date}}; a newer judgement was skipped.",
+          "OTHER": "Result from {{date}}; the state of the newest judgement is unknown."
+        },
+        "score": "Score",
+        "outOf": "{{value}} / 100",
+        "noScore": "No score",
+        "part": {
+          "layout": "Layout",
+          "detail": "Detail",
+          "materials": "Materials"
+        },
+        "scoreHint": "One judgement can be several points off.",
+        "vendorSees": "Vendor sees (from this score): {{band}}",
+        "vendorSeesAdviceOnly": "Vendor sees: advice only",
+        "flaws": "Flaws",
+        "noFlaws": "No flaw was reported.",
+        "flawView": "view: {{view}}",
+        "flaw": {
+          "HOLE": "Hole",
+          "MELTED_SURFACE": "Melted surface",
+          "LEFTOVER_PIECE": "Leftover piece",
+          "SURROUNDINGS_FUSED": "Surroundings fused into the model",
+          "BLURRY_TEXTURE": "Blurry texture",
+          "BAKED_HIGHLIGHT": "Highlight baked into the texture",
+          "BAKED_SHADOW": "Shadow baked into the texture",
+          "COLOUR_CAST": "Colour cast",
+          "DARK_SIDE": "Dark side",
+          "MISSING_PART": "Missing part",
+          "WRONG_PROPORTION": "Wrong proportion",
+          "OPEN_BACK_VISIBLE": "Open back visible"
+        },
+        "severity": {
+          "minor": "minor",
+          "major": "major"
+        },
+        "advice": "Advice as the vendor reads it",
+        "noAdvice": "No advice.",
+        "note": "Note",
+        "noNote": "No note.",
+        "footer": "Model: {{model}} · Prompt version: {{promptVersion}} · Started by: {{trigger}} · Judged: {{date}}",
+        "trigger": {
+          "AUTO": "automatic",
+          "ADMIN": "admin"
+        }
+      }
     },
     "proxy": {
       "captureKeys": "Capture types",
@@ -7008,5 +7082,27 @@
       "notFoundBody": "The privacy notice version you asked for does not exist.",
       "currentLink": "Open the current privacy notice"
     }
+  },
+  "captureReview": {
+    "view": {
+      "front": "Front",
+      "back": "Back",
+      "left": "Left",
+      "right": "Right",
+      "top": "Top",
+      "bottom": "Bottom"
+    },
+    "part": "Part: {{part}}",
+    "viewsLabel": "View",
+    "pane": {
+      "before": "Before repair",
+      "after": "After repair",
+      "renders": "Renders of the scan"
+    },
+    "alt": "{{pane}}, {{view}} view",
+    "axesNote": "Views follow the file's axes. On a repaired model \"front\" can show the back, and before and after can be turned against each other.",
+    "noView": "No render for this view.",
+    "loadFailed": "The image could not be loaded.",
+    "retry": "Try again"
   }
 }

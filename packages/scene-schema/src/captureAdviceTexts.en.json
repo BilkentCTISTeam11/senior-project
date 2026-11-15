@@ -1,0 +1,51 @@
+{
+  "RESHOOT_MORE_LIGHT": "Shoot the product again with more light.",
+  "RESHOOT_SOFTER_LIGHT": "Hard light left glare and shadows; shoot again in softer light.",
+  "RESHOOT_SIDE_PASS": "Shoot again so that the missing side is seen too.",
+  "RESHOOT_SLOWER": "The images are blurred; shoot again moving the phone more slowly.",
+  "RESHOOT_CLEAR_SURROUNDINGS": "The floor, the wall or nearby items got into the model; clear the space around the product and shoot again.",
+  "REMOVE_ITEMS_ON_PRODUCT": "Remove the items on the product.",
+  "ADD_CLOSEUP": "Add a close-up photo.",
+  "USE_PHOTO_ROUTE": "This product does not suit a phone scan; ask our team for a model made from its photos.",
+  "MORE_LIGHT": "The room is dark; add light.",
+  "LEFT_SIDE_DARK": "The left side of the product is dark; light that side.",
+  "RIGHT_SIDE_DARK": "The right side of the product is dark; light that side.",
+  "AGAINST_WALL_USE_FIXED_MODE": "The product stands against a wall; say so when you start the scan.",
+  "CLEAR_SURROUNDINGS": "Clear the space around the product.",
+  "CHECK_SIZE": "The size you entered does not match the proportions in the photo; check the width, depth and height.",
+  "PHOTO_NOT_FRONTAL": "The first photo is not a straight view of the front, so the size could not be compared. Shoot the front straight on.",
+  "part": {
+    "HANDLE": "handle",
+    "LEG": "leg",
+    "EDGE": "edge",
+    "SURFACE": "surface",
+    "BACK": "back",
+    "TOP": "top",
+    "FRONT": "front"
+  },
+  "band": {
+    "RESHOOT": "Re-shoot recommended",
+    "NEEDS_WORK": "Needs work",
+    "GOOD": "Good"
+  },
+  "route": {
+    "SCAN": "This product can be scanned with the phone.",
+    "PHOTO": "This product does not look suited to a phone scan; ask our team for a model.",
+    "EITHER": "This product can be scanned with the phone or modelled from photos."
+  },
+  "blocker": {
+    "THIN_PARTS": "Thin parts (rods, wire, slim legs) are lost in a scan.",
+    "SEE_THROUGH": "See-through weave or perforated surfaces cannot be scanned.",
+    "MIRROR": "Mirror surfaces break a scan.",
+    "CHROME": "Chrome and polished metal break a scan.",
+    "HIGH_GLOSS": "High-gloss (lacquer) surfaces break a scan."
+  },
+  "slot": {
+    "FRONT": "Front",
+    "DIAGONAL_LEFT": "Left diagonal",
+    "DIAGONAL_RIGHT": "Right diagonal",
+    "SIDE": "Side",
+    "BACK": "Back",
+    "CLOSEUP": "Close-up"
+  }
+}
