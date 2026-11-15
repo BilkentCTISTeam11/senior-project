@@ -454,7 +454,8 @@ export function detectedPlacementHints(room: RoomDocument, opts?: { index?: Leve
      - **Components** are built by union-find over the pairs. The largest volume is kept, ties broken by captured id.
        Neither object of a pair may be `userCorrected`.
      - **Order (worker):** R3 → R4 → R5 → kitchen → R1/R2 [M4]. A twin that is a member of an R2 pair is not demoted: the
-       question wins.
+       question wins. For that, R5 first computes the R2 pairing (fan and chandelier within 0.4 m or IoU ≥ 0.5,
+       `objects.ts:282-289`); it is pure geometry. The R2 conflict itself is still built in its usual place.
      - **The twin's box.** `planMatchApply` hides only `entry.place.members` (`matchPlan.ts:166-172`), so a demoted twin
        would stay a visible box next to the placed product. Recommended: when the kept object is replaced, the twin is
        hidden the same way, via `entry.absorbs: string[]` on the kept entry. That is owner question **Q8**. Until it is
@@ -519,10 +520,12 @@ export function detectedPlacementHints(room: RoomDocument, opts?: { index?: Leve
      - **What this does in mode `fits`, said plainly.** Today a detector object whose *default* depth disagrees with a
        product by more than max(15 %, 4 cm) does not fit, so it is `approximate` and not AUTO. With the mask it can fit and
        becomes AUTO `autoLoose`. Example: a wall AC with default d 0.25 against a 0.20 m product. In mode `fits` this
-       **widens** AUTO for OK-quality detector objects. LOW objects stay excluded. This follows the owner's Q7 reading
-       ("the default depth is left out of size checks"), but it is asked explicitly as **Q9**. Until Q9 is answered, S1a
-       ships the mask with this widening switched off: in mode `fits`, a DETECTOR entry with a masked axis is not AUTO.
-       The flag is a named constant, `DETECTOR_MASKED_FITS_AUTO = false`.
+       **widens** AUTO for OK-quality detector objects. LOW objects stay excluded.
+     - This is the decided Q7 reading, rule 7 (a) ("the default depth is left out of size checks; in `fits` mode it may be
+       placed as en yakın ölçü"). S1a therefore ships it **on**: `DETECTOR_MASKED_FITS_AUTO = true`, a named constant.
+     - Before P2 every detector object has a masked axis (d for upright keys, h for flat keys). Switching the constant off
+       would remove size-AUTO from **every** detector object in every mode, including the ones placed automatically today.
+     - Both directions are put to the owner as a confirmation, **Q9**. The constant is the one-line switch if he answers (b).
      - The photo-AUTO predicate gets the masked `fits` as well. The `MATCHER_VERSION` bump voids the p1b.3 tables anyway
        (§3.1).
 
@@ -668,8 +671,11 @@ captureQuality?: {
     - `VIEW`: the camera-facing side;
     - `NONE`: no facing information (today's free-standing floor box with yaw 0, or a P2 hull axis with no known front).
     
-    S2 sets `WALL` for wall-attached items, `NONE` for upright FLOOR items not snapped to a wall, and `WALL` for those
-    snapped. **M9-7a's NO_FACING rule must read this field** when present, instead of `|rotationY| ≤ 1e-9`. That is a
+    S2 sets `facing` as follows:
+    - `WALL` for wall-attached items, and for upright FLOOR items the normaliser snapped to a wall;
+    - `NONE` for upright FLOOR items not snapped to a wall;
+    - `WALL` for a rug that took a near wall's yaw, and `NONE` for other rugs;
+    - `NONE` for ceiling items, unless they are wall-attached (`WALL`). **M9-7a's NO_FACING rule must read this field** when present, instead of `|rotationY| ≤ 1e-9`. That is a
     coordination item for M9-7a; this spec does not edit it.
   - **Readers.**
     - Zod strips unknown keys, so an older worker, web or API parse simply loses the field and never fails.
@@ -1076,6 +1082,16 @@ The fit runs at most **once per second per dirty store**, on the detector queue:
      plane), which rev 2 already does.
    - The test "plant on a 0.35 m podium box → `baseAboveFloor` = 0.35 ± 0.02" now passes through `snap: 'box'`.
      A new case: a plant on the floor at 3.5 m range → `baseAboveFloor` = 0, `snap: 'floor'`, no podium.
+   - **LV raised levels (the 9-plant case).** The plants in §2 stand on LV raised areas, not on RoomPlan boxes. The live
+     session has no raised-level plane natively, so their measured base reads ε + up to one voxel high: 0.35 m reads as
+     about 0.41 m at 2 m range, or about 0.46 m at 4 m. That is over `HINT_BAND` (0.05) and over `MATCH_LEVEL_TOLERANCE`
+     (0.10), so the item would again be refused as `LEVEL_MISMATCH`.
+     - The level snap therefore happens in JS, in S1 rule 1, where `room.raisedAreas` is known.
+     - With `captureQuality.baseYM`, a raised level under the footprint whose elevation e satisfies
+       `−0.03 ≤ baseYM − e ≤ 0.11` (the largest ε at 4 m plus one voxel) **is** the object's level: `entry.level.y = e`.
+     - Without such a level, a `baseYM` more than 0.10 m from every level under the footprint is `LOW`
+       (`STRADDLES_LEVEL`, or a new `BASE_UNEXPLAINED`) and is never AUTO.
+     - Test: a synthetic proxy base of 0.41 m over a 0.35 m raised area → level = that area, no `LEVEL_MISMATCH`.
 5. **Axes, yaw and facing [H10]** (replaces §3.6.3 step 2 for FLOOR/CEILING).
    - **u (w) and n (d).** The minimum-area rectangle gives two axes. u, the width, is the axis most perpendicular to the
      store's mean admitted view direction projected on xz, so w is the face the camera saw, as in the ray box. n, the
@@ -1290,7 +1306,9 @@ ground truth shows p90 within 3 cm on the measured axes, and never on a default 
 - **Mobile (S2):**
   - `normalizeCapture` fills `captureQuality` from a v2 payload with score, n, surfaceId and a size that hits a bound;
   - old payloads → no field.
-- **API (S2):** create keeps it, PATCH strips it, retype or move removes it, an unknown `v` parses.
+- **API (S2):** create keeps it, PATCH strips it, retype or move removes it, an unknown `v` parses. **(rev 3: "PATCH strips
+  it" and "move removes it" are withdrawn.** No PATCH path carries captured objects, and a move is a per-design edit. Do
+  not write tests for them.)
   - **(rev 3)** It is accepted on `/rooms/capture` **and** on the home-capture route (no 400 under
     `forbidNonWhitelisted`).
   - A malformed or `v: 2` value is dropped silently, and the room is still created.
@@ -1306,7 +1324,7 @@ ground truth shows p90 within 3 cm on the measured axes, and never on a default 
   - R5: a pendant pair 0.3 m apart whose boxes do not overlap ≥ 50 % → **not** duplicates; a gallery wall → never R5;
   - LOW objects are singleton groups without the size re-rank; a clamped AC's candidates are not the smallest AC;
   - the axis mask: a masked d does not decide the orientation, `sizeDeltaCm` is unchanged, and in mode `fits` with
-    `DETECTOR_MASKED_FITS_AUTO = false` a masked entry is not AUTO;
+    `DETECTOR_MASKED_FITS_AUTO = true` a masked entry is AUTO only as `autoLoose` (with `false` it is not AUTO);
   - `MATCHER_VERSION` is `p1b.4`.
 - **(rev 3) web, S1a-3:**
   - `parseEntry` with a malformed `level` keeps the entry;
@@ -1370,7 +1388,7 @@ ground truth shows p90 within 3 cm on the measured axes, and never on a default 
 | Slice | Scope | Ready |
 |---|---|---|
 | S1a-1 | `packages/scene-engine/src/detectedPlacement.ts` with rules 1–6 (rev 3) and `levelFitOfFootprint`; the `detectedSizes` move with `markSize`/`sizes`/`generic` and the ground-merge constants; the parity tests; `wallForCapturedBox`; the read-only re-count of the R5 and 3D INSIDE evidence. Pure, no consumer. | **yes** |
-| S1a-2 | Worker: hints in `objectsFromRoom`; opening runs before grouping (`runDims`) and `place` for single curtains; R5 in the demotion loop; LOW singleton groups without the size re-rank; the axis mask in `fits`/`weightedErr`/`sizeEval`/`passesSizeAuto` with `DETECTOR_MASKED_FITS_AUTO = false`; `entry.level`; counts; `MATCHER_VERSION` `p1b.4`; the golden diff reviewed. | yes, after S1a-1 |
+| S1a-2 | Worker: hints in `objectsFromRoom`; opening runs before grouping (`runDims`) and `place` for single curtains; R5 in the demotion loop; LOW singleton groups without the size re-rank; the axis mask in `fits`/`weightedErr`/`sizeEval`/`passesSizeAuto` with `DETECTOR_MASKED_FITS_AUTO = true`; `entry.level`; counts; `MATCHER_VERSION` `p1b.4`; the golden diff reviewed. | yes, after S1a-1 |
 | S1a-3 | Web: lenient `entry.level` parsing; `buildMatchedItem` `options.level` at both comparison sites. | yes, after S1a-2 |
 | S1c | The curtain question (§3.2b), worker + web, with R3 turned into the question. | after S1a-3; Q1d can stay open |
 | S2 | As above, plus [B1]: the API DTO `@Allow`, the silent parse, `.catch`, the retype delete, `facing`, no `wallIndex`; **API deployed before** the mobile build that sends the field (`SEND_CAPTURE_QUALITY`). | **yes** (API part first) |
@@ -1483,12 +1501,15 @@ ground truth shows p90 within 3 cm on the measured axes, and never on a default 
   second box?**
   - (a) It is hidden too, as the extra boxes of a curtain run are today. **(recommended)**
   - (b) It stays visible as a box ("Aynı eşyanın ikinci kutusu: kutu kalsın").
-- **(rev 3) Q9. Size mode "fits": a detector box whose depth was not measured.**
-  - Today a box whose *guessed* depth disagrees with a product is not placed automatically. If the guessed depth is left
-    out (rule 7), such boxes would be placed automatically as "en yakın ölçü".
-  - (a) Never automatic until the depth is measured (P2). The row stays a suggestion. **(recommended, "uncertain means a
-    box"; S1a ships this)**
-  - (b) Automatic as "en yakın ölçü" (`autoLoose`), as the rev 2 text read your Q7 answer.
+- **(rev 3) Q9 (confirmation of your Q7 answer). Size mode "fits": detector boxes whose depth was not measured.**
+  - Following your Q7 answer, the guessed depth is left out of the size check. Two effects, both in mode "fits":
+    - a box whose *guessed* depth disagreed with a product, so it is not placed automatically today, will be placed
+      automatically as "en yakın ölçü";
+    - a box whose guessed depth happened to agree stays automatic, now also marked "en yakın ölçü".
+  - LOW-quality boxes (fragments, sizes at a limit, no window, and so on) are never automatic either way.
+  - (a) Keep this: automatic as "en yakın ölçü" (`autoLoose`). **(S1a ships this; it is your Q7 answer)**
+  - (b) No detector box is ever placed automatically until its depth is measured (P2). This also removes the automatic
+    placements detector boxes get today.
 - **(rev 3) Q10. The rule change bumps the matcher version (p1b.3 → p1b.4).**
   - An approved photo-automatic table applies only to its own version. Any table approved for p1b.3 stops applying until
     you approve it again on the calibration page.
@@ -1590,8 +1611,8 @@ ground truth shows p90 within 3 cm on the measured axes, and never on a default 
 - **[H3] Rule 7.**
   - An axis mask in `fits`, the size error, the orientation choice and `passesSizeAuto`; `CLAMPED` axes are masked too;
     `sizeDeltaCm` is unchanged.
-  - The "narrows" claim is corrected: in mode `fits` the mask widens AUTO. That widening ships off
-    (`DETECTOR_MASKED_FITS_AUTO = false`) pending Q9.
+  - The "narrows" claim is corrected: in mode `fits` the mask widens AUTO. That widening ships on,
+    as decided by Q7 (a) (`DETECTOR_MASKED_FITS_AUTO = true`); Q9 confirms it with both directions stated.
 - **[H4] Curtain runs.**
   - Built before grouping through `runDims`.
   - `place` for single bound curtains.
@@ -1638,3 +1659,10 @@ ground truth shows p90 within 3 cm on the measured axes, and never on a default 
 - **Slices:**
   - S1a is split into S1a-1/2/3 and S1c is added.
   - Ready now: S1a-1 and S2 (API first). P1 is ready after M9-6 S0.
+- **Rev 3 follow-up (self-check):**
+  - Q7 (a) is decided, so the `fits` widening ships **on** (`DETECTOR_MASKED_FITS_AUTO = true`). Q9 is now a
+    confirmation that states both directions; switching it off would also remove today's detector AUTO.
+  - LV raised-level snap for a measured base, in S1 rule 1 (the proxy base reads ε + 1 voxel high on LV areas).
+  - R5 computes the R2 pairing first.
+  - The §6 PATCH and move tests are withdrawn.
+  - `facing` is defined for rugs and ceiling items.
