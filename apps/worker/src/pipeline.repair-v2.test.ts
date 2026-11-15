@@ -15,7 +15,7 @@ const mocks = vi.hoisted(() => ({
   getObject: vi.fn(), putObject: vi.fn(), putReviewObject: vi.fn(), analyseScan: vi.fn(), analyseScanV2: vi.fn(),
   repairScan: vi.fn(), repairScanV2: vi.fn(), renderScan: vi.fn(),
   readGlb: vi.fn(), normalizeGlb: vi.fn(), writeGlb: vi.fn(), inspectGlb: vi.fn(), validateGlb: vi.fn(),
-  computeHeightMap: vi.fn(), buildMobileDerivative: vi.fn(), glbToUsdz: vi.fn(), gateV1: vi.fn(), gateV2: vi.fn(),
+  computeHeightMap: vi.fn(), buildMobileDerivative: vi.fn(), glbToUsdz: vi.fn(), blenderLineIdle: vi.fn(), gateV1: vi.fn(), gateV2: vi.fn(),
   config: { BLENDER_MODE: 'local', SCAN_REPAIR_VERSION: 'v2', ASSET_MAX_TRIANGLES: 50000, ASSET_MAX_FILE_BYTES: 5242880, ASSET_MAX_TEXTURE_PX: 2048, REPAIR_TASK_TIMEOUT_MS: 900_000, SCAN_CHECKPOINT_TIMEOUT_MS: 480_000 },
 }));
 vi.mock('./config.js', () => ({ config: mocks.config }));
@@ -33,6 +33,7 @@ vi.mock('./convert.js', () => ({
   ConversionError: class extends Error { code: string; constructor(message: string, code = 'CONVERSION_FAILED') { super(message); this.code = code; } }, glbToUsdz: mocks.glbToUsdz,
   fullGlbObjectKey: (id: string) => `full/${id}`, mobileGlbObjectKey: (id: string) => `mobile/${id}`, usdzObjectKey: (id: string) => `usdz/${id}`,
   fbxToGlb: vi.fn(), gltfJsonToGlb: vi.fn(), objToGlb: vi.fn(), usdzToGlb: vi.fn(),
+  blenderLineIdle: () => mocks.blenderLineIdle(),
 }));
 import { handleJob, setRepairEnqueuer } from './pipeline.js';
 

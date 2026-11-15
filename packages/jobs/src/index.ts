@@ -95,3 +95,7 @@ export const ROOM_CAPTURE_JOB_OPTIONS = {
   removeOnComplete: { age: 24 * 3600, count: 500 },
   removeOnFail: { age: 7 * 24 * 3600 },
 };
+
+// OC-10a part 3c: the photo-model run's two worker jobs and the key scheme of its files are the entry
+// `@keyif/jobs/photo-model` (src/photo-model.ts). They are not re-exported here: this file is bundled alone into the
+// offline catalogue inspector (apps/worker/scripts/build-catalog-inspector.mjs), which admits no other file and no zod.

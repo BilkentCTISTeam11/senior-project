@@ -438,6 +438,40 @@ Stays spike-only: `spike.live.ts`, `rescore.ts`, the rest of `experiment.ts`, th
   verdict. D1 pauses enrolment for 30 minutes on `BLENDER_UNAVAILABLE` of a render: 3c decides whether a time limit
   should pause enrolment or only count as a try towards `WORKER_TIMEOUT`.
 
+### As built in part 3c (2026-11-15)
+
+Code: `packages/jobs/src/photo-model.ts` and `photo-model-keys.ts` (entry `@keyif/jobs/photo-model`),
+`apps/worker/src/photo-model-jobs.ts`, `photo-model-wiring.ts`, `storage.ts`, and the queue's dispatch in `main.ts`.
+
+- **Payloads** carry the id and the try: `{ type: 'photo-model-scan', runId, tries }`, `{ type: 'photo-model-render',
+  versionId, tries }` (strict: any other field is refused). The try is in the payload because the write's guard is
+  "this try"; a job that read the try from the row would adopt a later try's number. Job ids as D1.
+- **Writes.** The worker runs the API's own statements (`recordScanResult`, `recordRenderResult`, `workerMayWrite`);
+  `photo-model-contract.test.ts` reads `run-store.ts` and fails when they differ. The worker asks `workerMayWrite`
+  before each of its seven uploads. It has no delete.
+- **Deadlines** (`PHOTO_MODEL_WORKER_DEADLINE_SECONDS`): scan 300 s, render 600 s (2 × 141 s measured is 282 s; the
+  floor is 480 s + 120 s). They run from the enqueue, so the wait in the queue counts. The job reads the time left
+  from the row and stops itself at the deadline without writing. The purge grace of 20 minutes stays above 600 s plus
+  an upload.
+- **What is written as a failure, and what is not.** Written: `VALIDATION` (the build is missing, over 32 MiB, not a
+  GLB, or fails `validateGlb` at the product's size and the asset budget), `RENDER_FAILED` (Blender's verdict, a view
+  missing or over 1.5 MiB), `BLENDER_UNAVAILABLE` (Blender off, no runner, a lost connection, a binary that cannot
+  start), `SCAN_UNREADABLE` (also: no usable scan asset, no raw file, no declared size). **Not written:** Blender's
+  time limit on a render, the row's deadline, the job's own stop, a storage or database fault. Those leave the try
+  open; the runner's deadline sends the job once more and then ends the round as `WORKER_TIMEOUT`. So the open point
+  above is decided: **a time limit counts as a try and does not pause enrolment.**
+- **Scan.** On its last try a scan job whose conversion fails for Blender's plumbing writes `BLENDER_UNAVAILABLE`, so
+  the run goes on unmeasured instead of failing. Slice heights are read from `work.scanSliceHeights` on the run's row
+  when the runner puts a list there; otherwise every 40 mm up to 0.44 m (no draft exists at `SCAN_MEASURE`).
+  `scan_measure` is `{ schemaVersion: 1, scanAssetId, sourceFormat, inputSha256, measure }`.
+- **One Blender line: option (a), in its small form.** `blenderLineIdle()` (`convert.ts`) resolves when the jobs that
+  are in the line now have ended (at most 660 s); the scan checkpoint and the partial-scan check wait for it and start
+  their `SCAN_CHECKPOINT_TIMEOUT_MS` afterwards. No priority was added (option b). With `WORKER_CONCURRENCY=1`, as
+  deployed, asset jobs and photo-model jobs never overlap, so the line is always free and nothing changes; the wait a
+  scan upload has behind a render is then the queue's, which no timeout covers.
+- The worker reads two objects only: the run's scan asset's raw upload (asset bucket) and the version's `build.glb`
+  (review bucket). Keys that start with `evidence/` or `review/` are refused as a scan's raw key.
+
 ### Migrations (listed, not written)
 
 1. (2a) `capture_evidence`: `purpose` (default `SCAN_FRAMES`), `slots`; CHECK that `asset_id` is null only for

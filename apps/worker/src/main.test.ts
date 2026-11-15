@@ -40,6 +40,8 @@ vi.mock('./pipeline.js', () => ({
   setRepairEnqueuer: (producer: (job: RepairAssetJob) => Promise<void>) => { state.producer = producer; },
   enqueueRepairJob: state.enqueueRepairJob,
 }));
+vi.mock('./photo-model-jobs.js', () => ({ handlePhotoModelJob: vi.fn() }));
+vi.mock('./photo-model-wiring.js', () => ({ photoModelJobDeps: {} }));
 vi.mock('node:fs/promises', () => ({ mkdir: vi.fn().mockResolvedValue(undefined) }));
 vi.mock('pino', () => ({ default: () => ({ info: vi.fn(), error: state.error, warn: state.warn }) }));
 vi.mock('ioredis', () => ({

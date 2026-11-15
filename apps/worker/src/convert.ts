@@ -200,6 +200,31 @@ export interface BlenderJobLimits {
 }
 let blenderTail: Promise<unknown> = Promise.resolve();
 
+/**
+ * The longest a caller waits for the line before it goes on regardless: one photo-model render at its time limit
+ * (480 s), the runner link's margin (120 s) and a minute.
+ */
+export const BLENDER_LINE_WAIT_MS = 660_000;
+
+/**
+ * OC-10a part 3c ("one Blender at a time"): resolves when every Blender job that is in the line NOW has ended, or after
+ * `maxMs`, whichever is first; never rejects. A caller with a wall-clock budget over several Blender runs (the scan
+ * checkpoint) waits here first and starts its clock afterwards, so the wait behind a slow render no longer counts
+ * against it. It reserves nothing: a job that joins the line meanwhile is waited for under the caller's own budget, as
+ * before.
+ */
+export async function blenderLineIdle(maxMs: number = BLENDER_LINE_WAIT_MS): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      blenderTail.then(() => {}, () => {}),
+      new Promise<void>((done) => { timer = setTimeout(done, maxMs); timer.unref(); }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 let runnerHost: Promise<BlenderRunnerHost> | undefined;
 /**
  * BLENDER_MODE=runner (OC-02): bind the Blender socket once per process. The worker calls this at start so the runner

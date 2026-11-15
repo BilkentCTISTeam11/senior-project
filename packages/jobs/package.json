@@ -12,6 +12,19 @@
       "import": "./dist/index.js",
       "require": "./dist/index.cjs",
       "default": "./dist/index.js"
+    },
+    "./photo-model": {
+      "types": "./dist/photo-model.d.ts",
+      "import": "./dist/photo-model.js",
+      "require": "./dist/photo-model.cjs",
+      "default": "./dist/photo-model.js"
+    }
+  },
+  "typesVersions": {
+    "*": {
+      "photo-model": [
+        "./dist/photo-model.d.ts"
+      ]
     }
   },
   "files": ["dist"],
@@ -20,6 +33,9 @@
     "dev": "tsup --watch",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "zod": "4.6.1"
   },
   "devDependencies": {
     "tsup": "8.5.1",

@@ -8,7 +8,7 @@ const mocks = vi.hoisted(() => ({
   finishRepair: vi.fn(), markRepairEnqueued: vi.fn(), markRepairUnavailable: vi.fn(), promoteAsset: vi.fn(), query: vi.fn(),
   getObject: vi.fn(), putObject: vi.fn(), putReviewObject: vi.fn(), analyseScan: vi.fn(), repairScan: vi.fn(), renderScan: vi.fn(),
   readGlb: vi.fn(), normalizeGlb: vi.fn(), writeGlb: vi.fn(), inspectGlb: vi.fn(), validateGlb: vi.fn(),
-  computeHeightMap: vi.fn(), buildMobileDerivative: vi.fn(), glbToUsdz: vi.fn(),
+  computeHeightMap: vi.fn(), buildMobileDerivative: vi.fn(), glbToUsdz: vi.fn(), blenderLineIdle: vi.fn(),
   config: { BLENDER_MODE: 'local', ASSET_MAX_TRIANGLES: 50000, ASSET_MAX_FILE_BYTES: 5242880, ASSET_MAX_TEXTURE_PX: 2048, REPAIR_TASK_TIMEOUT_MS: 900_000, SCAN_CHECKPOINT_TIMEOUT_MS: 480_000 },
 }));
 vi.mock('./config.js', () => ({ config: mocks.config }));
@@ -22,6 +22,7 @@ vi.mock('./convert.js', () => ({
   ConversionError: class extends Error { code: string; constructor(message: string, code = 'CONVERSION_FAILED') { super(message); this.code = code; } }, glbToUsdz: mocks.glbToUsdz,
   fullGlbObjectKey: (id: string) => `full/${id}`, mobileGlbObjectKey: (id: string) => `mobile/${id}`, usdzObjectKey: (id: string) => `usdz/${id}`,
   fbxToGlb: vi.fn(), gltfJsonToGlb: vi.fn(), objToGlb: vi.fn(), usdzToGlb: vi.fn(),
+  blenderLineIdle: () => mocks.blenderLineIdle(),
 }));
 import { handleJob, setRepairEnqueuer } from './pipeline.js';
 const declared = { width: 1, depth: 1, height: 1 };
@@ -58,10 +59,27 @@ beforeEach(() => {
   mocks.repairScan.mockResolvedValue({ glb: output, metrics: { newFaceCount: 2 } });
   mocks.buildMobileDerivative.mockRejectedValue(new Error('optional mobile unavailable'));
   mocks.glbToUsdz.mockRejectedValue(new Error('optional USDZ unavailable'));
+  mocks.blenderLineIdle.mockResolvedValue(undefined);
   enqueue.mockResolvedValue(undefined); setRepairEnqueuer(enqueue);
 });
 afterEach(() => { vi.useRealTimers(); });
 describe('root vendor source checkpoint', () => {
+  it('starts the checkpoint clock only when the Blender line is free (OC-10a part 3c)', async () => {
+    let release!: () => void;
+    mocks.blenderLineIdle.mockReturnValue(new Promise<void>(resolve => { release = resolve; }));
+    const timeout = vi.spyOn(AbortSignal, 'timeout');
+    try {
+      const job = handleJob(sourceJob, log as never);
+      await vi.waitFor(() => expect(mocks.blenderLineIdle).toHaveBeenCalledOnce());
+      await new Promise(resolve => setTimeout(resolve, 20));
+      // Behind a render: no clock is running and Blender has not been asked.
+      expect(timeout).not.toHaveBeenCalled(); expect(mocks.analyseScan).not.toHaveBeenCalled();
+      release();
+      expect((await job).status).toBe('ADMIN_REVIEW');
+      expect(timeout).toHaveBeenCalledWith(480_000);
+      expect(timeout.mock.invocationCallOrder[0]).toBeLessThan(mocks.analyseScan.mock.invocationCallOrder[0]!);
+    } finally { timeout.mockRestore(); }
+  });
   it.each([
     ['TIER1_TEAM', null], ['TIER2_PARAMETRIC', null], ['TIER3_VENDOR_SCAN', 'parent'],
   ])('skips ineligible %s / parent %s', async (tier, repairSourceAssetId) => {

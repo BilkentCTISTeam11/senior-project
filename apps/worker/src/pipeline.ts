@@ -8,7 +8,7 @@
 import { type AssetJob, type AssetJobResult, type GenerateParametricJob, type ProcessAssetJob, type RepairAlgorithmVersion, type RepairAssetJob } from '@keyif/jobs';
 import type pino from 'pino';
 import { config } from './config.js';
-import { ConversionError, fbxToGlb, fullGlbObjectKey, glbToUsdz, gltfJsonToGlb, objToGlb, mobileGlbObjectKey, usdzObjectKey, usdzToGlb } from './convert.js';
+import { blenderLineIdle, ConversionError, fbxToGlb, fullGlbObjectKey, glbToUsdz, gltfJsonToGlb, objToGlb, mobileGlbObjectKey, usdzObjectKey, usdzToGlb } from './convert.js';
 import { assertObjectAssetTarget, pool, promoteAsset, updateAsset, getScanTarget, saveRepairMetadata, createRepairChild, createPartialScanChild, getRepairTarget, claimRepair, heartbeatRepair, finishRepair, markRepairEnqueued, markRepairUnavailable } from './db.js';
 import { buildMobileDerivative, buildParametricBox, computeHeightMap, inspectGlb, normalizeGlb, readGlb, validateGlb, writeGlb, type ValidationIssue } from './glb.js';
 import { getObject, putObject, putReviewObject } from './storage.js';
@@ -273,6 +273,9 @@ async function scanCheckpoint(job: ProcessAssetJob, bytes: Buffer, log: pino.Log
       await saveRepairMetadata(job.assetId, { schemaVersion: 1, state: 'SKIPPED_BLENDER_UNAVAILABLE', analysis: null, before: null });
       return null;
     }
+    // OC-10a part 3c: the checkpoint's clock starts when the Blender line is free, not when the job joins it, so a
+    // photo-model render in front (up to 480 s) cannot use the checkpoint's time up before Blender has started on it.
+    await blenderLineIdle();
     const signal = AbortSignal.timeout(config.SCAN_CHECKPOINT_TIMEOUT_MS);
     const analysis = configuredVersion() === 'heuristic-v2'
       ? await analyseScanV2(bytes, target.declared, signal)
@@ -340,6 +343,7 @@ async function partialScanChild(job: ProcessAssetJob, target: Awaited<ReturnType
       log.info({ assetId: job.assetId }, 'size check: unit error, not analysed as a partial scan');
       return undefined;
     }
+    await blenderLineIdle(); // as in scanCheckpoint: the clock starts after the wait in the Blender line
     const analysis = await analyseScanV2(bytes, declared, AbortSignal.timeout(config.SCAN_CHECKPOINT_TIMEOUT_MS));
     if (analysis.inputHash !== sha256(bytes)) return undefined;
     const alignment = analysis.alignment;

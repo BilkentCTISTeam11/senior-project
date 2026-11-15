@@ -1,4 +1,5 @@
 import { ASSET_QUEUE, ASSET_JOB_OPTIONS, repairJobId, ROOM_CAPTURE_QUEUE, type ValidateRoomCaptureJob, type AssetJob } from '@keyif/jobs';
+import { isPhotoModelJobType, type PhotoModelJob } from '@keyif/jobs/photo-model';
 import { Queue, Worker } from 'bullmq';
 import { Redis } from 'ioredis';
 import { mkdir } from 'node:fs/promises';
@@ -9,6 +10,8 @@ import { config } from './config.js';
 import { pool, pendingRepairJobs } from './db.js';
 import { ROOM_CAPTURE_SWEEP_MS, sweepPendingCaptures, validateRoomCapture } from './room-capture.js';
 import { handleJob, enqueueRepairJob, setRepairEnqueuer } from './pipeline.js';
+import { handlePhotoModelJob } from './photo-model-jobs.js';
+import { photoModelJobDeps } from './photo-model-wiring.js';
 import { reviewBucket } from './storage.js';
 
 const log = pino({
@@ -58,11 +61,17 @@ const sweepRepairs = () => {
     .finally(() => { if (repairSweeping === pending) repairSweeping = undefined; });
 };
 
-const worker = new Worker<AssetJob>(
+const worker = new Worker<AssetJob | PhotoModelJob>(
   ASSET_QUEUE,
   async (job) => {
-    log.info({ jobId: job.id, type: job.data.type, assetId: job.data.assetId }, 'job started');
-    return handleJob(job.data, log.child({ jobId: job.id }));
+    // OC-10a part 3c: the photo-model run's two jobs share this queue (and so the one Blender); they name no asset.
+    if (isPhotoModelJobType(job.data.type)) {
+      log.info({ jobId: job.id, type: job.data.type }, 'job started');
+      return handlePhotoModelJob(job.data, log.child({ jobId: job.id }), photoModelJobDeps);
+    }
+    const data = job.data as AssetJob;
+    log.info({ jobId: job.id, type: data.type, assetId: data.assetId }, 'job started');
+    return handleJob(data, log.child({ jobId: job.id }));
   },
   { connection, concurrency: config.WORKER_CONCURRENCY },
 );
