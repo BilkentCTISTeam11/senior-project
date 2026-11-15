@@ -13,3 +13,24 @@ class-specific doubt regions before export, same as era7 pass-2 doubts. Frame-le
 Notes
 - M55 has a spiral stair (furniture store, one physical stair `stairs_1`, guard `balustrade_1`, top rail `handrail_1`). The teachers found it in
   9 frames; it is visible in about 30. Many frames show it only from below or partly; balusters seen alone were flagged, not boxed.
+
+## Scope change (2026-11-15, owner: "store videos suit furniture, stairs may be absent")
+- Full era8 certification only in stores with a real stair. Every other store returns to its era7 state (stairs group not looked for =
+  federated, never a negative). Reason: add-pending made all 60 stores `finished=false`, and export (`all-finished`) silently skips
+  unfinished homes.
+- Return path: `era8_revert.py` (in the backup dir; checks that only add-pending fields differ, byte-compares the in-store add-pending
+  backup, writes pre-add-pending content with revision+1 under the pipeline lock, backup `pre-era8-revert-*`). Independent review: one
+  blocking finding (taxonomy_version) fixed. Pilot M02 verified on disk (content equal to pre, finished, applied [era7], 85-class scope).
+  Preserve-kind services re-save on start, so the revision check allows cur >= pre+1 (content checks unchanged).
+- Triage of the 21 stores with suggestions (suggestion frames only, no certification): real stair in M51, M52, M54, M60 (the same spiral
+  stair as M55), M41 (stair rail in the background), M47 (curved guard around a stair opening, to confirm in full review).
+  Not real (shelf tubes, handles, curtain rod, mesh divider, ceiling slats, vacuum, mirror reflection): M03, M05, M09, M10, M12, M13, M21,
+  M24, M34, M35, M36, M38, M49, M56 (stair only as a mirror reflection) -> returned to era7.
+- Full certification queue: M51, M52, M54, M60, M41, M47.
+- Cost recorded: stores give no in-store negatives for these classes, so false positives on mesh dividers, shelves and rails are not
+  penalised by store data. Measure on E02 before release.
+
+## Gate before export (open)
+- M55 flags (12 open) must become era8 doubt regions: export reads one `pass2_doubts` sidecar ({code: [{frame_id, bbox, classes}]},
+  `export.py:617`), so the era8 config must merge the era7 doubts with the era8 flags (frame index -> frame id via `manifest.keyframes`).
+- The questionnaire gateway (8902) now reads the era8 dir; era7 questions were all answered before the switch.
