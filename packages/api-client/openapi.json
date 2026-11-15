@@ -2270,6 +2270,257 @@
               "null"
             ]
           },
+          "exterior": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "facade": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "byLevel": {
+                        "additionalProperties": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "colorHex": {
+                              "maxLength": 7,
+                              "minLength": 7,
+                              "pattern": "^#[0-9a-f]{6}$",
+                              "type": "string"
+                            },
+                            "key": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "productId": {
+                              "format": "uuid",
+                              "type": "string"
+                            },
+                            "variantId": {
+                              "format": "uuid",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "key"
+                          ],
+                          "type": "object"
+                        },
+                        "propertyNames": {
+                          "maxLength": 64,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "type": "object"
+                      },
+                      "frames": {
+                        "maxLength": 7,
+                        "minLength": 7,
+                        "pattern": "^#[0-9a-f]{6}$",
+                        "type": "string"
+                      },
+                      "plinth": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "colorHex": {
+                            "maxLength": 7,
+                            "minLength": 7,
+                            "pattern": "^#[0-9a-f]{6}$",
+                            "type": "string"
+                          },
+                          "key": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "productId": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "variantId": {
+                            "format": "uuid",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "key"
+                        ],
+                        "type": "object"
+                      },
+                      "roofing": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "colorHex": {
+                            "maxLength": 7,
+                            "minLength": 7,
+                            "pattern": "^#[0-9a-f]{6}$",
+                            "type": "string"
+                          },
+                          "key": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "productId": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "variantId": {
+                            "format": "uuid",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "key"
+                        ],
+                        "type": "object"
+                      },
+                      "wall": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "colorHex": {
+                            "maxLength": 7,
+                            "minLength": 7,
+                            "pattern": "^#[0-9a-f]{6}$",
+                            "type": "string"
+                          },
+                          "key": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "productId": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "variantId": {
+                            "format": "uuid",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "key"
+                        ],
+                        "type": "object"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "ground": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "floorAboveGround": {
+                        "maximum": 60,
+                        "minimum": 0,
+                        "type": "number"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "plot": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "depth": {
+                        "maximum": 120,
+                        "minimum": 12,
+                        "type": "number"
+                      },
+                      "seed": {
+                        "maximum": 2147483647,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "style": {
+                        "enum": [
+                          "SUBURB",
+                          "VILLAGE",
+                          "CITY",
+                          "NONE"
+                        ],
+                        "type": "string"
+                      },
+                      "width": {
+                        "maximum": 120,
+                        "minimum": 12,
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "style",
+                      "seed"
+                    ],
+                    "type": "object"
+                  },
+                  "roof": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "accessible": {
+                        "type": "boolean"
+                      },
+                      "fall": {
+                        "maximum": 360,
+                        "minimum": 0,
+                        "type": "number"
+                      },
+                      "overhang": {
+                        "maximum": 1,
+                        "minimum": 0,
+                        "type": "number"
+                      },
+                      "parapet": {
+                        "maximum": 1.4,
+                        "minimum": 0.15,
+                        "type": "number"
+                      },
+                      "pitchDeg": {
+                        "maximum": 50,
+                        "minimum": 5,
+                        "type": "number"
+                      },
+                      "ridge": {
+                        "enum": [
+                          "LONG",
+                          "SHORT"
+                        ],
+                        "type": "string"
+                      },
+                      "scope": {
+                        "default": "TOP",
+                        "enum": [
+                          "TOP",
+                          "ALL"
+                        ],
+                        "type": "string"
+                      },
+                      "type": {
+                        "enum": [
+                          "FLAT",
+                          "GABLE",
+                          "HIP",
+                          "SHED"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "scope"
+                    ],
+                    "type": "object"
+                  },
+                  "v": {
+                    "const": 1,
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "v"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "P3-9: the exterior settings of the outside view (roof, facade, ground, plot), as stored after `HomeExteriorSchema` of @keyif/scene-schema (defaults filled in, e.g. `roof.scope`); null = not set, show the derived defaults (also when the stored value is not readable by this API version). Detail only: the homes list and every public share view omit it. Opening ids inside it are not validated against the rooms; the engine reports a stale one."
+          },
           "id": {
             "type": "string"
           },
@@ -2323,6 +2574,7 @@
           "customName",
           "outerWallThickness",
           "northAngle",
+          "exterior",
           "levels",
           "spaces",
           "connections",
@@ -8024,6 +8276,257 @@
               "null"
             ]
           },
+          "exterior": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "facade": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "byLevel": {
+                        "additionalProperties": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "colorHex": {
+                              "maxLength": 7,
+                              "minLength": 7,
+                              "pattern": "^#[0-9a-f]{6}$",
+                              "type": "string"
+                            },
+                            "key": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "productId": {
+                              "format": "uuid",
+                              "type": "string"
+                            },
+                            "variantId": {
+                              "format": "uuid",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "key"
+                          ],
+                          "type": "object"
+                        },
+                        "propertyNames": {
+                          "maxLength": 64,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "type": "object"
+                      },
+                      "frames": {
+                        "maxLength": 7,
+                        "minLength": 7,
+                        "pattern": "^#[0-9a-f]{6}$",
+                        "type": "string"
+                      },
+                      "plinth": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "colorHex": {
+                            "maxLength": 7,
+                            "minLength": 7,
+                            "pattern": "^#[0-9a-f]{6}$",
+                            "type": "string"
+                          },
+                          "key": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "productId": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "variantId": {
+                            "format": "uuid",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "key"
+                        ],
+                        "type": "object"
+                      },
+                      "roofing": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "colorHex": {
+                            "maxLength": 7,
+                            "minLength": 7,
+                            "pattern": "^#[0-9a-f]{6}$",
+                            "type": "string"
+                          },
+                          "key": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "productId": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "variantId": {
+                            "format": "uuid",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "key"
+                        ],
+                        "type": "object"
+                      },
+                      "wall": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "colorHex": {
+                            "maxLength": 7,
+                            "minLength": 7,
+                            "pattern": "^#[0-9a-f]{6}$",
+                            "type": "string"
+                          },
+                          "key": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "productId": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "variantId": {
+                            "format": "uuid",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "key"
+                        ],
+                        "type": "object"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "ground": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "floorAboveGround": {
+                        "maximum": 60,
+                        "minimum": 0,
+                        "type": "number"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "plot": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "depth": {
+                        "maximum": 120,
+                        "minimum": 12,
+                        "type": "number"
+                      },
+                      "seed": {
+                        "maximum": 2147483647,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "style": {
+                        "enum": [
+                          "SUBURB",
+                          "VILLAGE",
+                          "CITY",
+                          "NONE"
+                        ],
+                        "type": "string"
+                      },
+                      "width": {
+                        "maximum": 120,
+                        "minimum": 12,
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "style",
+                      "seed"
+                    ],
+                    "type": "object"
+                  },
+                  "roof": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "accessible": {
+                        "type": "boolean"
+                      },
+                      "fall": {
+                        "maximum": 360,
+                        "minimum": 0,
+                        "type": "number"
+                      },
+                      "overhang": {
+                        "maximum": 1,
+                        "minimum": 0,
+                        "type": "number"
+                      },
+                      "parapet": {
+                        "maximum": 1.4,
+                        "minimum": 0.15,
+                        "type": "number"
+                      },
+                      "pitchDeg": {
+                        "maximum": 50,
+                        "minimum": 5,
+                        "type": "number"
+                      },
+                      "ridge": {
+                        "enum": [
+                          "LONG",
+                          "SHORT"
+                        ],
+                        "type": "string"
+                      },
+                      "scope": {
+                        "default": "TOP",
+                        "enum": [
+                          "TOP",
+                          "ALL"
+                        ],
+                        "type": "string"
+                      },
+                      "type": {
+                        "enum": [
+                          "FLAT",
+                          "GABLE",
+                          "HIP",
+                          "SHED"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "scope"
+                    ],
+                    "type": "object"
+                  },
+                  "v": {
+                    "const": 1,
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "v"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "P3-9: the exterior settings of the outside view (roof, facade, ground, plot), as stored after `HomeExteriorSchema` of @keyif/scene-schema (defaults filled in, e.g. `roof.scope`); null = not set, show the derived defaults (also when the stored value is not readable by this API version). Detail only: the homes list and every public share view omit it. Opening ids inside it are not validated against the rooms; the engine reports a stale one."
+          },
           "id": {
             "type": "string"
           },
@@ -8070,6 +8573,7 @@
           "customName",
           "outerWallThickness",
           "northAngle",
+          "exterior",
           "levels",
           "spaces",
           "connections",
@@ -16985,6 +17489,252 @@
             "description": "Home updatedAt the client loaded; mismatch → 409 HOME_CHANGED",
             "format": "date-time",
             "type": "string"
+          },
+          "exterior": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "facade": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "byLevel": {
+                        "additionalProperties": {
+                          "properties": {
+                            "colorHex": {
+                              "maxLength": 7,
+                              "minLength": 7,
+                              "pattern": "^#[0-9a-f]{6}$",
+                              "type": "string"
+                            },
+                            "key": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "productId": {
+                              "format": "uuid",
+                              "type": "string"
+                            },
+                            "variantId": {
+                              "format": "uuid",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "key"
+                          ],
+                          "type": "object"
+                        },
+                        "propertyNames": {
+                          "maxLength": 64,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "type": "object"
+                      },
+                      "frames": {
+                        "maxLength": 7,
+                        "minLength": 7,
+                        "pattern": "^#[0-9a-f]{6}$",
+                        "type": "string"
+                      },
+                      "plinth": {
+                        "properties": {
+                          "colorHex": {
+                            "maxLength": 7,
+                            "minLength": 7,
+                            "pattern": "^#[0-9a-f]{6}$",
+                            "type": "string"
+                          },
+                          "key": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "productId": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "variantId": {
+                            "format": "uuid",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "key"
+                        ],
+                        "type": "object"
+                      },
+                      "roofing": {
+                        "properties": {
+                          "colorHex": {
+                            "maxLength": 7,
+                            "minLength": 7,
+                            "pattern": "^#[0-9a-f]{6}$",
+                            "type": "string"
+                          },
+                          "key": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "productId": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "variantId": {
+                            "format": "uuid",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "key"
+                        ],
+                        "type": "object"
+                      },
+                      "wall": {
+                        "properties": {
+                          "colorHex": {
+                            "maxLength": 7,
+                            "minLength": 7,
+                            "pattern": "^#[0-9a-f]{6}$",
+                            "type": "string"
+                          },
+                          "key": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "productId": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "variantId": {
+                            "format": "uuid",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "key"
+                        ],
+                        "type": "object"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "ground": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "floorAboveGround": {
+                        "maximum": 60,
+                        "minimum": 0,
+                        "type": "number"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "plot": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "depth": {
+                        "maximum": 120,
+                        "minimum": 12,
+                        "type": "number"
+                      },
+                      "seed": {
+                        "maximum": 2147483647,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "style": {
+                        "enum": [
+                          "SUBURB",
+                          "VILLAGE",
+                          "CITY",
+                          "NONE"
+                        ],
+                        "type": "string"
+                      },
+                      "width": {
+                        "maximum": 120,
+                        "minimum": 12,
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "style",
+                      "seed"
+                    ],
+                    "type": "object"
+                  },
+                  "roof": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "accessible": {
+                        "type": "boolean"
+                      },
+                      "fall": {
+                        "maximum": 360,
+                        "minimum": 0,
+                        "type": "number"
+                      },
+                      "overhang": {
+                        "maximum": 1,
+                        "minimum": 0,
+                        "type": "number"
+                      },
+                      "parapet": {
+                        "maximum": 1.4,
+                        "minimum": 0.15,
+                        "type": "number"
+                      },
+                      "pitchDeg": {
+                        "maximum": 50,
+                        "minimum": 5,
+                        "type": "number"
+                      },
+                      "ridge": {
+                        "enum": [
+                          "LONG",
+                          "SHORT"
+                        ],
+                        "type": "string"
+                      },
+                      "scope": {
+                        "default": "TOP",
+                        "enum": [
+                          "TOP",
+                          "ALL"
+                        ],
+                        "type": "string"
+                      },
+                      "type": {
+                        "enum": [
+                          "FLAT",
+                          "GABLE",
+                          "HIP",
+                          "SHED"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type"
+                    ],
+                    "type": "object"
+                  },
+                  "v": {
+                    "const": 1,
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "v"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "P3-9: the exterior settings of the outside view (roof, facade, ground, plot; later per-door answers by opening id). An object REPLACES the stored one (never merged) and must be valid for `HomeExteriorSchema` of @keyif/scene-schema, strict (an unknown key such as an address is refused) and at most 2048 bytes serialised, else 400 EXTERIOR_INVALID with `details: { path, reason }` of the first issue; `null` clears it (derived defaults); absent leaves it unchanged. Opening ids named inside it are not checked against the home’s rooms here (a stale one is reported by the engine). A write bumps `updatedAt` like any other field."
           },
           "name": {
             "description": "null shows the primary room’s name; absent leaves the name unchanged",
@@ -28158,7 +28908,7 @@
             "bearer": []
           }
         ],
-        "summary": "Rename (null follows the primary room) and/or set the plan-export fields outerWallThickness (0.05..1.0 m) and northAngle (radians); an empty body is 400; stale baseUpdatedAt → 409 HOME_CHANGED",
+        "summary": "Rename (null follows the primary room) and/or set the plan-export fields outerWallThickness (0.05..1.0 m) and northAngle (radians) and the P3-9 exterior settings (an object replaces, null clears, 400 EXTERIOR_INVALID); an empty body is 400; stale baseUpdatedAt → 409 HOME_CHANGED",
         "tags": [
           "homes"
         ]

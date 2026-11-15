@@ -13,6 +13,7 @@
  *   and `PUT /homes/:id/capture-blocks/:sessionKey/placement` places a pending scan as one block.
  * - `building-massing@1` (P3-8a Rev 3 R3-3/R3-4): `GET /buildings/:id/massing` (all levels, heights, warnings, ETag), `PATCH /buildings/:id/placements` (atomic batch), the building detail's
  *   `units[].warnings` and `units[].roomSummary`, and the schedule on the home area table (`areaBasis` HOME_AREA_TABLE).
+ * - `home-exterior@1` (P3-9 S5): `exterior` (the HomeExterior settings, validated by HomeExteriorSchema; null clears) on `PATCH /homes/:id` and on `GET /homes/:id`.
  * - `home-contents@1` (P3-3e-3 S2): `GET /homes/:id/contents?levelId=` answers the furniture boxes of one level (ETag, 304, cap 400).
  */
-export const CATALOG_CAPABILITIES: readonly string[] = ['family-read@1', 'family-collapse@1', 'structure-drop@1', 'room-zones@1', 'home-merge@1', 'capture-blocks@1', 'home-contents@1', 'building-massing@1'];
+export const CATALOG_CAPABILITIES: readonly string[] = ['family-read@1', 'family-collapse@1', 'structure-drop@1', 'room-zones@1', 'home-merge@1', 'capture-blocks@1', 'home-contents@1', 'building-massing@1', 'home-exterior@1'];

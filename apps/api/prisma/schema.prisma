@@ -1788,6 +1788,9 @@ model Home {
   outerWallThickness Float? @map("outer_wall_thickness")
   /// P3-8a/8c: the plan's north direction, radians; null = not set.
   northAngle         Float? @map("north_angle")
+  /// P3-9 S5: the exterior settings (`HomeExterior` of @keyif/scene-schema: roof, facade, ground, plot; at most 2 kB); null = derived defaults.
+  /// Validated by `HomeExteriorSchema` in the API (strict, versioned) and never shared, listed or copied with a design.
+  exterior           Json?
   createdAt DateTime  @default(now()) @map("created_at")
   updatedAt DateTime  @updatedAt @map("updated_at")
   deletedAt DateTime? @map("deleted_at")

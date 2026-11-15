@@ -195,4 +195,13 @@ describe('sharing view allowlists', () => {
     } as unknown as Room;
     expect(toPublicRoom(room).document.ceilingFrame).toEqual({ width: 0.7, elevation: 0.2, profile });
   });
+  it('P3-9 S5 guard: the home exterior settings (roof, facade, plot, seed) never reach a public view — the views are built from the room and the design only', () => {
+    const exterior = { v: 1, roof: { type: 'GABLE', scope: 'TOP' }, plot: { style: 'CITY', seed: 424242 } };
+    const doc = RoomDocumentSchema.parse({ schemaVersion: 1, source: 'CAPTURE', originClass: 'A', floorPolygon: [[0, 0], [4, 0], [4, 3], [0, 3]], ceilingHeight: 3 });
+    // A caller that mistakenly hands over a home-shaped row (or a document with a stray key) still leaks nothing.
+    const room = { id: 'room', name: 'Room', ceilingHeight: 3, exterior, home: { exterior }, document: { ...doc, exterior } } as unknown as Room;
+    const design = { id: 'design', name: 'Design', scene: emptyScene('room'), updatedAt: new Date('2026-11-15T10:00:00Z'), exterior } as unknown as Design;
+    const text = JSON.stringify({ room: toPublicRoom(room), design: toPublicDesign(design, summarizeCost(emptyScene('room'), new Map())) });
+    for (const forbidden of ['exterior', '424242', 'GABLE', 'SUBURB', 'CITY']) expect(text).not.toContain(forbidden);
+  });
 });

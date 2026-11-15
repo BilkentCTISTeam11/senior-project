@@ -3172,7 +3172,7 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Rename (null follows the primary room) and/or set the plan-export fields outerWallThickness (0.05..1.0 m) and northAngle (radians); an empty body is 400; stale baseUpdatedAt → 409 HOME_CHANGED */
+        /** Rename (null follows the primary room) and/or set the plan-export fields outerWallThickness (0.05..1.0 m) and northAngle (radians) and the P3-9 exterior settings (an object replaces, null clears, 400 EXTERIOR_INVALID); an empty body is 400; stale baseUpdatedAt → 409 HOME_CHANGED */
         patch: operations["HomesController_update_v1"];
         trace?: never;
     };
@@ -6013,6 +6013,74 @@ export interface components {
             createdAt: string;
             /** @description The stored name; null = follows the primary room */
             customName: string | null;
+            /** @description P3-9: the exterior settings of the outside view (roof, facade, ground, plot), as stored after `HomeExteriorSchema` of @keyif/scene-schema (defaults filled in, e.g. `roof.scope`); null = not set, show the derived defaults (also when the stored value is not readable by this API version). Detail only: the homes list and every public share view omit it. Opening ids inside it are not validated against the rooms; the engine reports a stale one. */
+            exterior: {
+                facade?: {
+                    byLevel?: {
+                        [key: string]: {
+                            colorHex?: string;
+                            key: string;
+                            /** Format: uuid */
+                            productId?: string;
+                            /** Format: uuid */
+                            variantId?: string;
+                        };
+                    };
+                    frames?: string;
+                    plinth?: {
+                        colorHex?: string;
+                        key: string;
+                        /** Format: uuid */
+                        productId?: string;
+                        /** Format: uuid */
+                        variantId?: string;
+                    };
+                    roofing?: {
+                        colorHex?: string;
+                        key: string;
+                        /** Format: uuid */
+                        productId?: string;
+                        /** Format: uuid */
+                        variantId?: string;
+                    };
+                    wall?: {
+                        colorHex?: string;
+                        key: string;
+                        /** Format: uuid */
+                        productId?: string;
+                        /** Format: uuid */
+                        variantId?: string;
+                    };
+                };
+                ground?: {
+                    floorAboveGround?: number;
+                };
+                plot?: {
+                    depth?: number;
+                    seed: number;
+                    /** @enum {string} */
+                    style: "SUBURB" | "VILLAGE" | "CITY" | "NONE";
+                    width?: number;
+                };
+                roof?: {
+                    accessible?: boolean;
+                    fall?: number;
+                    overhang?: number;
+                    parapet?: number;
+                    pitchDeg?: number;
+                    /** @enum {string} */
+                    ridge?: "LONG" | "SHORT";
+                    /**
+                     * @default TOP
+                     * @enum {string}
+                     */
+                    scope: "TOP" | "ALL";
+                    /** @enum {string} */
+                    type: "FLAT" | "GABLE" | "HIP" | "SHED";
+                };
+                /** @constant */
+                v: 1;
+            } | null;
             id: string;
             levels: components["schemas"]["HomeLevelResponse"][];
             /** @description Home name, or the primary room’s name when none was set */
@@ -7649,6 +7717,74 @@ export interface components {
             createdAt: string;
             /** @description The stored name; null = follows the primary room */
             customName: string | null;
+            /** @description P3-9: the exterior settings of the outside view (roof, facade, ground, plot), as stored after `HomeExteriorSchema` of @keyif/scene-schema (defaults filled in, e.g. `roof.scope`); null = not set, show the derived defaults (also when the stored value is not readable by this API version). Detail only: the homes list and every public share view omit it. Opening ids inside it are not validated against the rooms; the engine reports a stale one. */
+            exterior: {
+                facade?: {
+                    byLevel?: {
+                        [key: string]: {
+                            colorHex?: string;
+                            key: string;
+                            /** Format: uuid */
+                            productId?: string;
+                            /** Format: uuid */
+                            variantId?: string;
+                        };
+                    };
+                    frames?: string;
+                    plinth?: {
+                        colorHex?: string;
+                        key: string;
+                        /** Format: uuid */
+                        productId?: string;
+                        /** Format: uuid */
+                        variantId?: string;
+                    };
+                    roofing?: {
+                        colorHex?: string;
+                        key: string;
+                        /** Format: uuid */
+                        productId?: string;
+                        /** Format: uuid */
+                        variantId?: string;
+                    };
+                    wall?: {
+                        colorHex?: string;
+                        key: string;
+                        /** Format: uuid */
+                        productId?: string;
+                        /** Format: uuid */
+                        variantId?: string;
+                    };
+                };
+                ground?: {
+                    floorAboveGround?: number;
+                };
+                plot?: {
+                    depth?: number;
+                    seed: number;
+                    /** @enum {string} */
+                    style: "SUBURB" | "VILLAGE" | "CITY" | "NONE";
+                    width?: number;
+                };
+                roof?: {
+                    accessible?: boolean;
+                    fall?: number;
+                    overhang?: number;
+                    parapet?: number;
+                    pitchDeg?: number;
+                    /** @enum {string} */
+                    ridge?: "LONG" | "SHORT";
+                    /**
+                     * @default TOP
+                     * @enum {string}
+                     */
+                    scope: "TOP" | "ALL";
+                    /** @enum {string} */
+                    type: "FLAT" | "GABLE" | "HIP" | "SHED";
+                };
+                /** @constant */
+                v: 1;
+            } | null;
             id: string;
             levels: components["schemas"]["HomeLevelResponse"][];
             /** @description Home name, or the primary room’s name when none was set */
@@ -10043,6 +10179,74 @@ export interface components {
              * @description Home updatedAt the client loaded; mismatch → 409 HOME_CHANGED
              */
             baseUpdatedAt?: string;
+            /** @description P3-9: the exterior settings of the outside view (roof, facade, ground, plot; later per-door answers by opening id). An object REPLACES the stored one (never merged) and must be valid for `HomeExteriorSchema` of @keyif/scene-schema, strict (an unknown key such as an address is refused) and at most 2048 bytes serialised, else 400 EXTERIOR_INVALID with `details: { path, reason }` of the first issue; `null` clears it (derived defaults); absent leaves it unchanged. Opening ids named inside it are not checked against the home’s rooms here (a stale one is reported by the engine). A write bumps `updatedAt` like any other field. */
+            exterior?: {
+                facade?: {
+                    byLevel?: {
+                        [key: string]: {
+                            colorHex?: string;
+                            key: string;
+                            /** Format: uuid */
+                            productId?: string;
+                            /** Format: uuid */
+                            variantId?: string;
+                        };
+                    };
+                    frames?: string;
+                    plinth?: {
+                        colorHex?: string;
+                        key: string;
+                        /** Format: uuid */
+                        productId?: string;
+                        /** Format: uuid */
+                        variantId?: string;
+                    };
+                    roofing?: {
+                        colorHex?: string;
+                        key: string;
+                        /** Format: uuid */
+                        productId?: string;
+                        /** Format: uuid */
+                        variantId?: string;
+                    };
+                    wall?: {
+                        colorHex?: string;
+                        key: string;
+                        /** Format: uuid */
+                        productId?: string;
+                        /** Format: uuid */
+                        variantId?: string;
+                    };
+                };
+                ground?: {
+                    floorAboveGround?: number;
+                };
+                plot?: {
+                    depth?: number;
+                    seed: number;
+                    /** @enum {string} */
+                    style: "SUBURB" | "VILLAGE" | "CITY" | "NONE";
+                    width?: number;
+                };
+                roof?: {
+                    accessible?: boolean;
+                    fall?: number;
+                    overhang?: number;
+                    parapet?: number;
+                    pitchDeg?: number;
+                    /** @enum {string} */
+                    ridge?: "LONG" | "SHORT";
+                    /**
+                     * @default TOP
+                     * @enum {string}
+                     */
+                    scope: "TOP" | "ALL";
+                    /** @enum {string} */
+                    type: "FLAT" | "GABLE" | "HIP" | "SHED";
+                };
+                /** @constant */
+                v: 1;
+            } | null;
             /** @description null shows the primary room’s name; absent leaves the name unchanged */
             name?: string | null;
             /** @description P3-8a/8c: the plan’s north direction, radians; null clears it; absent leaves it unchanged */

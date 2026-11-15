@@ -32,4 +32,8 @@ describe('CATALOG_CAPABILITIES', () => {
   it('reports the building massing of P3-8a Rev 3 (GET /buildings/:id/massing, PATCH /buildings/:id/placements, warnings on the detail)', () => {
     expect(CATALOG_CAPABILITIES).toContain('building-massing@1');
   });
+
+  it('reports the home exterior of P3-9 S5 (`exterior` on PATCH and GET /homes/:id)', () => {
+    expect(CATALOG_CAPABILITIES).toContain('home-exterior@1');
+  });
 });

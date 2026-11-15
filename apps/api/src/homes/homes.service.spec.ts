@@ -349,6 +349,139 @@ describe('HomesService.updateHome (P3-8c)', () => {
 });
 
 
+describe('HomesService.updateHome exterior (P3-9 S5)', () => {
+  const EXTERIOR = { v: 1, roof: { type: 'GABLE', pitchDeg: 30 }, plot: { style: 'SUBURB', seed: 9 } };
+  const BASE = '2026-11-15T10:00:00.000Z';
+
+  /** `updateHome` with the lock stubbed and `tx.home.update` recorded. */
+  function writer() {
+    const { service } = setup();
+    const update = vi.fn(async () => ({}));
+    const lock = vi.spyOn(service, 'lock').mockResolvedValue(undefined);
+    vi.spyOn(service, 'get').mockResolvedValue({} as never);
+    const transaction = vi.fn(async (fn: (t: unknown) => unknown) => fn({ home: { update } }));
+    (service as unknown as { prisma: { $transaction: unknown } }).prisma.$transaction = transaction;
+    return { service, update, lock, transaction };
+  }
+  const refusal = async (promise: Promise<unknown>) => {
+    const error = (await promise.then(
+      () => null,
+      (e: unknown) => e,
+    )) as BadRequestException | null;
+    expect(error).toBeInstanceOf(BadRequestException);
+    return error!.getResponse() as { code: string; details: { path: string; reason: string } };
+  };
+
+  it('absent leaves the column alone (a name-only write has no exterior key)', async () => {
+    const { service, update } = writer();
+    await service.updateHome('user', 'home', { name: 'Ev' });
+    expect(update).toHaveBeenLastCalledWith({ where: { id: 'home' }, data: { name: 'Ev' } });
+    expect(Object.keys((update.mock.calls[0] as unknown as [{ data: object }])[0].data)).not.toContain('exterior');
+  });
+
+  it('an object replaces the whole column with the schema’s parse (defaults filled in), under the lock with baseUpdatedAt', async () => {
+    const { service, update, lock } = writer();
+    await service.updateHome('user', 'home', { exterior: EXTERIOR, baseUpdatedAt: BASE });
+    expect(lock).toHaveBeenCalledWith(expect.anything(), 'user', 'home', BASE);
+    expect(update).toHaveBeenLastCalledWith({ where: { id: 'home' }, data: { exterior: { ...EXTERIOR, roof: { ...EXTERIOR.roof, scope: 'TOP' } } } });
+  });
+
+  it('null clears the column (SQL NULL, not the JSON null)', async () => {
+    const { service, update } = writer();
+    await service.updateHome('user', 'home', { exterior: null });
+    expect(update).toHaveBeenLastCalledWith({ where: { id: 'home' }, data: { exterior: Prisma.DbNull } });
+  });
+
+  it('is enough on its own (the "nothing to update" rule counts it) and mixes with the other fields in one write', async () => {
+    const { service, update } = writer();
+    await service.updateHome('user', 'home', { exterior: null });
+    await service.updateHome('user', 'home', { northAngle: 0.5, exterior: EXTERIOR });
+    expect(update).toHaveBeenLastCalledWith({ where: { id: 'home' }, data: expect.objectContaining({ northAngle: 0.5, exterior: expect.objectContaining({ v: 1 }) }) });
+    await expect(service.updateHome('user', 'home', {})).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('an invalid object is a 400 EXTERIOR_INVALID before any lock or write', async () => {
+    const { service, transaction, update } = writer();
+    const r = await refusal(service.updateHome('user', 'home', { exterior: { v: 1, roof: { type: 'GABLE', pitchDeg: 99 } } }));
+    expect(r.code).toBe('EXTERIOR_INVALID');
+    expect(r.details.path).toBe('roof.pitchDeg');
+    expect((await refusal(service.updateHome('user', 'home', { exterior: { v: 1, extra: true } }))).details.path).toBe('extra');
+    expect((await refusal(service.updateHome('user', 'home', { exterior: 'x' }))).code).toBe('EXTERIOR_INVALID');
+    expect(transaction).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('refuses an object over the byte cap with EXTERIOR_INVALID / EXTERIOR_TOO_LARGE', async () => {
+    const { service, transaction } = writer();
+    const r = await refusal(service.updateHome('user', 'home', { exterior: { v: 1, facade: { wall: { key: 'ş'.repeat(1100) } } } }));
+    expect(r.details.reason).toBe('EXTERIOR_TOO_LARGE');
+    expect(transaction).not.toHaveBeenCalled();
+  });
+
+  it('a stale baseUpdatedAt is 409 HOME_CHANGED and nothing is written (the real lock)', async () => {
+    const { service } = setup();
+    const update = vi.fn(async () => ({}));
+    const tx = { home: { updateMany: vi.fn(async () => ({ count: 0 })), count: vi.fn(async () => 1), update } };
+    (service as unknown as { prisma: { $transaction: unknown } }).prisma.$transaction = async (fn: (t: unknown) => unknown) => fn(tx);
+    const error = await service.updateHome('user', 'home', { exterior: EXTERIOR, baseUpdatedAt: BASE }).then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect(error).toBeInstanceOf(ConflictException);
+    expect((error as ConflictException).getResponse()).toMatchObject({ code: 'HOME_CHANGED' });
+    expect(tx.home.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ id: 'home', userId: 'user', updatedAt: new Date(BASE) }) }));
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('the lock bumps updatedAt on every exterior write (the footprint cache and the 409 rule key on it)', async () => {
+    const { service } = setup();
+    const update = vi.fn(async () => ({}));
+    const tx = { home: { updateMany: vi.fn(async () => ({ count: 1 })), count: vi.fn(), update } };
+    (service as unknown as { prisma: { $transaction: unknown } }).prisma.$transaction = async (fn: (t: unknown) => unknown) => fn(tx);
+    vi.spyOn(service, 'get').mockResolvedValue({} as never);
+    await service.updateHome('user', 'home', { exterior: null, baseUpdatedAt: BASE });
+    const lockCall = tx.home.updateMany.mock.calls[0] as unknown as [{ data: { updatedAt: Date } }];
+    expect(lockCall[0].data.updatedAt).toBeInstanceOf(Date);
+    expect(update).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('HomesService home view and list carry the exterior only on the detail (P3-9 S5)', () => {
+  const EXTERIOR = { v: 1, roof: { type: 'FLAT', scope: 'TOP' }, plot: { style: 'CITY', seed: 3 } };
+  const at = new Date('2026-11-15T10:00:00.000Z');
+  const row = (exterior: unknown) => ({
+    id: 'home', userId: 'user', name: 'Ev', outerWallThickness: null, northAngle: null, exterior, createdAt: at, updatedAt: at,
+    levels: [], spaces: [], connections: [],
+  });
+  const detail = async (exterior: unknown) => {
+    const { service } = setup();
+    const db = { home: { findFirst: vi.fn(async () => row(exterior)) }, $queryRaw: vi.fn(async () => []) };
+    return service.get('user', 'home', db as never);
+  };
+
+  it('GET returns the stored object, null when unset, null when unreadable', async () => {
+    expect((await detail(EXTERIOR)).exterior).toEqual(EXTERIOR);
+    expect((await detail(null)).exterior).toBeNull();
+    expect((await detail({ v: 9 })).exterior).toBeNull();
+  });
+
+  it('the homes list does not read or return it', async () => {
+    const { service, prisma } = setup();
+    vi.spyOn(service as unknown as { sweepUser: () => Promise<void> }, 'sweepUser').mockResolvedValue(undefined);
+    const findMany = vi.fn(async () => [{
+      ...row(EXTERIOR),
+      _count: { levels: 1, spaces: 1 },
+      spaces: [{ createdAt: at, level: { sortOrder: 0 }, room: { id: 'room', name: 'Salon' } }],
+    }]);
+    (prisma as unknown as { home: { findMany: unknown } }).home.findMany = findMany;
+    const list = await service.list('user');
+    expect(list).toHaveLength(1);
+    expect(list[0]).not.toHaveProperty('exterior');
+    expect(JSON.stringify(list)).not.toContain('CITY');
+  });
+});
+
+
 /** P3-5 5b S2 (docs/tasks/mobile/P3-5-resume-later.md Rev 2 D1-D6): the session pose of an unplaced capture room. */
 describe('session pose (P3-5 5b S2)', () => {
   const KEY = '00000000-0000-4000-8000-0000000000aa';

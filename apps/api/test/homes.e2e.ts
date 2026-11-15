@@ -1413,4 +1413,103 @@ describe('homes', () => {
       expect(spaceOf(await home(u, saved.homeId), saved.spaceId).room.zones).toEqual([right]);
     });
   });
+
+  describe('home exterior (P3-9 S5)', () => {
+    const exterior = { v: 1, roof: { type: 'GABLE', pitchDeg: 32, overhang: 0.6 }, facade: { wall: { key: 'wall/render' }, frames: '#223344' }, ground: { floorAboveGround: 1.2 }, plot: { style: 'SUBURB', seed: 4242 } };
+    const stored = { ...exterior, roof: { ...exterior.roof, scope: 'TOP' } };
+    const patchHome = (u: User, homeId: string, body: Record<string, unknown>) => t.http().patch(`${api}/homes/${homeId}`).set(bearer(u.accessToken)).send(body);
+    const column = async (homeId: string) =>
+      (await t.prisma.$queryRaw<{ present: boolean; type: string | null }[]>`SELECT exterior IS NOT NULL AS present, jsonb_typeof(exterior) AS type FROM homes WHERE id = ${homeId}`)[0]!;
+
+    it('is null on a fresh home, replaced by an object (schema-normalised), kept when absent, cleared by null; the list never carries it', async () => {
+      const u = await premium();
+      const a = await rect(u, 'A');
+      expect((await home(u, a.homeId)).exterior).toBeNull();
+      expect(await column(a.homeId)).toEqual({ present: false, type: null });
+      const before = (await home(u, a.homeId)).updatedAt;
+
+      const set = await patchHome(u, a.homeId, { exterior, baseUpdatedAt: before }).expect(200);
+      expect(set.body.exterior).toEqual(stored); // `roof.scope` default filled in by the schema
+      expect(new Date(set.body.updatedAt).getTime()).toBeGreaterThan(new Date(before).getTime());
+      expect(await column(a.homeId)).toEqual({ present: true, type: 'object' });
+      expect((await home(u, a.homeId)).exterior).toEqual(stored);
+
+      const list = (await t.http().get(`${api}/homes`).set(bearer(u.accessToken)).expect(200)).body as Record<string, unknown>[];
+      expect(list.find((h) => h.id === a.homeId)).toBeDefined();
+      for (const h of list) expect(h).not.toHaveProperty('exterior');
+      expect(JSON.stringify(list)).not.toContain('4242');
+
+      // Absent leaves it; another field is written alongside.
+      const renamed = await patchHome(u, a.homeId, { name: 'Ev' }).expect(200);
+      expect(renamed.body.exterior).toEqual(stored);
+      const replaced = await patchHome(u, a.homeId, { exterior: { v: 1 }, northAngle: 0.5 }).expect(200);
+      expect(replaced.body.exterior).toEqual({ v: 1 }); // replaces, never merges
+      expect(replaced.body.northAngle).toBe(0.5);
+
+      const cleared = await patchHome(u, a.homeId, { exterior: null }).expect(200);
+      expect(cleared.body.exterior).toBeNull();
+      expect(await column(a.homeId)).toEqual({ present: false, type: null }); // SQL NULL, not JSON null
+      expect((await home(u, a.homeId)).exterior).toBeNull();
+      await patchHome(u, a.homeId, { exterior: null }).expect(200); // idempotent
+    });
+
+    it('a stale baseUpdatedAt is 409 HOME_CHANGED and writes nothing; the current one passes', async () => {
+      const u = await premium();
+      const a = await rect(u, 'A');
+      const stale = (await home(u, a.homeId)).updatedAt;
+      await patchHome(u, a.homeId, { name: 'Ev' }).expect(200); // moves updatedAt on
+      const refused = await patchHome(u, a.homeId, { exterior, baseUpdatedAt: stale }).expect(409);
+      expect(refused.body.code).toBe('HOME_CHANGED');
+      expect((await home(u, a.homeId)).exterior).toBeNull();
+      const current = (await home(u, a.homeId)).updatedAt;
+      await patchHome(u, a.homeId, { exterior, baseUpdatedAt: current }).expect(200);
+      expect((await patchHome(u, a.homeId, { exterior: null, baseUpdatedAt: current }).expect(409)).body.code).toBe('HOME_CHANGED');
+      expect((await home(u, a.homeId)).exterior).toEqual(stored);
+    });
+
+    it('400 EXTERIOR_INVALID with the first issue’s path for a bad value, an unknown key, a non-object and an over-cap body; nothing is written', async () => {
+      const u = await premium();
+      const a = await rect(u, 'A');
+      const before = await home(u, a.homeId);
+      const bad = async (value: unknown, path: string, reason?: string) => {
+        const res = await patchHome(u, a.homeId, { exterior: value }).expect(400);
+        expect(res.body.code).toBe('EXTERIOR_INVALID');
+        expect(res.body.details.path).toBe(path);
+        if (reason) expect(res.body.details.reason).toBe(reason);
+      };
+      await bad({ ...exterior, roof: { type: 'GABLE', pitchDeg: 80 } }, 'roof.pitchDeg');
+      await bad({ ...exterior, roof: { type: 'DOME' } }, 'roof.type');
+      await bad({ ...exterior, v: 2 }, 'v');
+      await bad({ roof: { type: 'FLAT' } }, 'v');
+      await bad({ ...exterior, plot: { style: 'CITY', seed: '7' } }, 'plot.seed'); // no coercion of a numeric string
+      await bad({ ...exterior, address: 'Somewhere 1' }, 'address'); // no location can be stored
+      await bad({ ...exterior, plot: { style: 'CITY', seed: 1, lat: 41 } }, 'plot.lat');
+      await bad('x', '');
+      await bad([], '');
+      await bad(5, '');
+      await bad({ v: 1, facade: { wall: { key: 'a'.repeat(2100) } } }, '', 'EXTERIOR_TOO_LARGE');
+      await bad({ v: 1, facade: { wall: { key: 'ş'.repeat(1100) } } }, '', 'EXTERIOR_TOO_LARGE'); // bytes, not characters
+      const after = await home(u, a.homeId);
+      expect(after.exterior).toBeNull();
+      expect(after.updatedAt).toBe(before.updatedAt); // refused before the lock: not even a version bump
+    });
+
+    it('belongs to the caller’s home (404 for another user, and for an unauthenticated call) and goes away with the home', async () => {
+      const u = await premium();
+      const other = await premium();
+      const a = await rect(u, 'A');
+      await patchHome(u, a.homeId, { exterior }).expect(200);
+      await patchHome(other, a.homeId, { exterior: null }).expect(404);
+      await t.http().get(`${api}/homes/${a.homeId}`).set(bearer(other.accessToken)).expect(404);
+      await t.http().patch(`${api}/homes/${a.homeId}`).send({ exterior }).expect(401);
+      expect((await home(u, a.homeId)).exterior).toEqual(stored);
+      // The last room's removal soft-deletes the home: the exterior is no longer served.
+      await t.http().delete(`${api}/rooms/${a.id}`).set(bearer(u.accessToken)).expect(204);
+      await t.http().get(`${api}/homes/${a.homeId}`).set(bearer(u.accessToken)).expect(404);
+      await patchHome(u, a.homeId, { exterior: null }).expect(404);
+      // A hard delete of the user removes the row (and with it the column).
+      await t.prisma.user.delete({ where: { id: u.id } });
+      expect(await t.prisma.home.count({ where: { id: a.homeId } })).toBe(0);
+    });
+  });
 });

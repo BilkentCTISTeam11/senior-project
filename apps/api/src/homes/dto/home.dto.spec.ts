@@ -190,3 +190,31 @@ describe('UpdateHomeDto plan-export fields (P3-8c)', () => {
   });
 });
 
+
+/** P3-9 S5: `exterior` is carried as the client sent it; the service validates it with HomeExteriorSchema as a whole. */
+describe('UpdateHomeDto.exterior (P3-9 S5)', () => {
+  const exterior = { v: 1, roof: { type: 'GABLE', pitchDeg: 30, scope: 'TOP' }, plot: { style: 'CITY', seed: 7 } };
+
+  it('passes an object, null and absent through the global pipe untouched', async () => {
+    const withObject = (await run(UpdateHomeDto, { exterior })) as { exterior: unknown };
+    expect(withObject.exterior).toEqual(exterior);
+    expect((await run(UpdateHomeDto, { exterior: null })) as { exterior: unknown }).toMatchObject({ exterior: null });
+    const absent = (await run(UpdateHomeDto, { name: 'Ev' })) as { exterior?: unknown };
+    expect(absent.exterior).toBeUndefined();
+  });
+
+  it('does not coerce inside the object (a numeric string stays a string for the schema to refuse)', async () => {
+    const odd = { v: 1, plot: { style: 'CITY', seed: '7' }, ground: { floorAboveGround: '' } };
+    expect(((await run(UpdateHomeDto, { exterior: odd })) as { exterior: unknown }).exterior).toEqual(odd);
+  });
+
+  it('does not enumerate the schema’s fields: a key the schema may add later passes the DTO (the service refuses or accepts it)', async () => {
+    const future = { v: 1, doors: { 'opening-1': 'BALCONY' }, somethingElse: [1, 2] };
+    expect(await rejected(UpdateHomeDto, { exterior: future })).toBeNull();
+    expect(((await run(UpdateHomeDto, { exterior: future })) as { exterior: unknown }).exterior).toEqual(future);
+  });
+
+  it('still refuses an unknown top-level body key', async () => {
+    expect(await rejected(UpdateHomeDto, { exterior, address: 'x' })).not.toBeNull();
+  });
+});
