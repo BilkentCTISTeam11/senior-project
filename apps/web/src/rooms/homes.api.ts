@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery, type QueryClient } from '@tanstack/react-query';
 import type { DollhouseInput, HomeContents, HomePlanInput } from '@keyif/scene-engine';
-import type { RaisedArea, RoomOpening, RoomStructure, RoomZone, StructureOpening } from '@keyif/scene-schema';
+import type { HomeExterior, RaisedArea, RoomOpening, RoomStructure, RoomZone, StructureOpening } from '@keyif/scene-schema';
 import { api, isApiError } from '../api/client';
 import type { MergeResponse } from './mergeNesting';
 
@@ -80,6 +80,11 @@ export interface HomeDetail {
   outerWallThickness?: number | null;
   /** P3-8a/8c: the plan's north direction, radians; null = not set. */
   northAngle?: number | null;
+  /**
+   * P3-9 S5 (capability `home-exterior@1`): the exterior settings (roof, height above the ground, per-door answers ...). `null` = nothing
+   * chosen (derived defaults). ABSENT = an API that does not know the field: the "Dış görünüm" card is hidden (`exteriorSupported`).
+   */
+  exterior?: HomeExterior | null;
   levels: HomeLevelView[];
   spaces: HomeSpaceView[];
   connections: HomeConnectionView[];
@@ -158,6 +163,35 @@ export const renameHome = (id: string, name: string, baseUpdatedAt: string) =>
 /** P3-8c: sets the plan-export fields of the home (`null` clears one); a stale `baseUpdatedAt` answers 409 HOME_CHANGED. */
 export const updateHomePlanSettings = (id: string, fields: { outerWallThickness?: number | null; northAngle?: number | null }, baseUpdatedAt: string) =>
   api<unknown>(`/homes/${id}`, { method: 'PATCH', body: { ...fields, baseUpdatedAt } });
+
+/** P3-9: whether the API sent the `exterior` key (`null` counts): an API without `home-exterior@1` leaves it out. */
+export const exteriorSupported = (home: Pick<HomeDetail, 'exterior'>): boolean => home.exterior !== undefined;
+
+/**
+ * P3-9: replaces (an object) or clears (`null`) the exterior settings in ONE PATCH, guarded by `baseUpdatedAt` (409 HOME_CHANGED when stale).
+ * The object is the whole `HomeExterior`: the API replaces, it never merges. Answers the home detail (the caller puts it in the cache).
+ */
+export const updateHomeExterior = (id: string, exterior: HomeExterior | null, baseUpdatedAt: string) =>
+  api<HomeDetail>(`/homes/${id}`, { method: 'PATCH', body: { exterior, baseUpdatedAt } });
+
+export type ExteriorErrorKind =
+  | { kind: 'invalid'; path: string; reason: string } // 400 EXTERIOR_INVALID: `details.path` names the first bad field ('' = the whole object)
+  | { kind: 'changed' } // 409 HOME_CHANGED: reload, keep the draft
+  | { kind: 'oldApi' } // 400 VALIDATION_FAILED naming `exterior`: an API that does not know the field
+  | { kind: 'other' };
+
+/** What a failed exterior save means for the card. */
+export function exteriorErrorKind(error: unknown): ExteriorErrorKind {
+  if (!isApiError(error)) return { kind: 'other' };
+  if (error.code === 'HOME_CHANGED') return { kind: 'changed' };
+  if (error.code === 'EXTERIOR_INVALID') {
+    const d = (error.details ?? {}) as { path?: unknown; reason?: unknown };
+    return { kind: 'invalid', path: typeof d.path === 'string' ? d.path : '', reason: typeof d.reason === 'string' ? d.reason : '' };
+  }
+  // An API without the field rejects the unknown property with class-validator's list ("property exterior should not exist").
+  if (error.code === 'VALIDATION_FAILED' && Array.isArray(error.details) && error.details.some((x) => typeof x === 'string' && /\bexterior\b/.test(x))) return { kind: 'oldApi' };
+  return { kind: 'other' };
+}
 
 /** `baseUpdatedAt` (the home's `updatedAt`) is optional; when sent, stale answers 409 HOME_CHANGED. */
 export const renameHomeLevel = (homeId: string, levelId: string, name: string, baseUpdatedAt?: string) =>

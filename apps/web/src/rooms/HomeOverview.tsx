@@ -8,12 +8,14 @@ import {
   bakeHomeLevels, homeDollhouseStairs, homeLevelGrounds, homePlan, homeShellMeshes, homeStairs, isDollhouseDrawable, nestedPairs,
   type ColoredMeshData, type DollhouseRoomGeometry, type DollhouseRooms, type HomeContents, type MeshData, type SharedWallBody,
 } from '@keyif/scene-engine';
+import type { HomeExterior } from '@keyif/scene-schema';
 import { Button } from '../components/ui/Button';
 import { resolveNestedPick } from './nestedPick';
 import { useMediaQuery } from '../lib/useMediaQuery';
 import { clampTarget, easeInOut, FOV, roomWallVisibility, type CameraFrame } from './dollhouseView';
 import { RendererInfoProbe, rendererOverlayEnabled } from '../editor/three/RendererInfoProbe';
 import { buildGeos, RoomMesh, WebglBoundary, type Registry, type RoomGeos } from './HomeDollhouse';
+import { exteriorSkinWanted, skinCovers, skinMaterials, useHomeSkin, type Skin } from './homeEnvelopeMeshes';
 import type { BoxSet } from './homeBoxMeshes';
 import { useBoxSet } from './useBoxSet';
 import type { HomeDetail } from './homes.api';
@@ -67,6 +69,15 @@ export interface HomeOverviewProps {
    * for a level this view draws room by room; `undefined` / `null` (not asked, loading, a 404): no boxes, nothing else changes.
    */
   contents?: HomeContents | null;
+  /**
+   * P3-9: the exterior settings the skin is drawn from. `undefined` (the default): the home's own saved `exterior`; `null`: none (the derived
+   * defaults), even if the home has some; an object: that one (the home page passes its unsaved draft, so a change shows live).
+   */
+  exterior?: HomeExterior | null;
+  /** P3-9: ask the engine for the LOW exterior detail (the phone embed does); touch devices get it anyway. */
+  lowDetail?: boolean;
+  /** P3-9: draw the exterior skin at the outside stage. Default: the `?exterior=1` flag of the page address (spec S6); off = the closing shell exactly as before. */
+  skin?: boolean;
 }
 
 // -- Geometry and materials -------------------------------------------------------------------------------------------------
@@ -308,8 +319,12 @@ export interface ShellLook {
   rails: number;
 }
 
-export function shellLookOf(tg: StageTarget): ShellLook {
-  return { closing: shellShown(tg), outdoor: Object.fromEntries(tg.levelOrder.map((id) => [id, outdoorShown(tg, id)])), rails: tg.capsOn ? 1 : 0 };
+/**
+ * `skin` (P3-9): the exterior skin draws the balconies at the outside stage itself, so the old outdoor slabs then show only for the chosen
+ * level (the level and room stages, where the skin is hidden); without a skin nothing changed.
+ */
+export function shellLookOf(tg: StageTarget, skin = false): ShellLook {
+  return { closing: shellShown(tg), outdoor: Object.fromEntries(tg.levelOrder.map((id) => [id, skin ? (tg.state.levelId === id ? 1 : 0) : outdoorShown(tg, id)])), rails: tg.capsOn ? 1 : 0 };
 }
 
 export const mixShell = (a: ShellLook, b: ShellLook, e: number): ShellLook => ({
@@ -358,6 +373,9 @@ interface SceneProps {
   levelIds: string[];
   visuals: Visuals;
   mats: Map<string, LevelMaterials>;
+  /** P3-9: the exterior skin (null: the closing shell is drawn) and its materials, one set per level. */
+  skin: Skin | null;
+  skinMats: Map<string, ReturnType<typeof skinMaterials>> | null;
   groundMat: MeshStandardMaterial;
   /**
    * E31: the ground of the chosen level (null on the lowest level and outside) and its depth-only material. The base ground plate
@@ -415,9 +433,9 @@ function Scene(props: SceneProps) {
   const registry = useRef<Registry>(new Map());
   const previousWalls = useRef(new Map<string, boolean[]>());
   const current = useRef<StageTarget>(props.target);
-  const shellFrom = useRef<{ from: ShellLook; to: ShellLook; e: number }>({ from: shellLookOf(props.target), to: shellLookOf(props.target), e: 1 });
+  const shellFrom = useRef<{ from: ShellLook; to: ShellLook; e: number }>({ from: shellLookOf(props.target, !!props.skin), to: shellLookOf(props.target, !!props.skin), e: 1 });
   // What the shell fractions actually are now (an interrupted move starts its next fade from here, not from a target's end value).
-  const shellNow = useRef<ShellLook>(shellLookOf(props.target));
+  const shellNow = useRef<ShellLook>(shellLookOf(props.target, !!props.skin));
   const anim = useRef<Anim | null>(null);
   // One pair of clip planes per level, mutated every frame (a slide shifts the band with the level's group).
   const clipPlanes = useRef(new Map<string, [Plane, Plane]>());
@@ -431,6 +449,9 @@ function Scene(props: SceneProps) {
     live.current = props;
     sizeRef.current = size;
   });
+
+  /** The shell fractions a stage ends on, for the skin the view has now. */
+  const shellOf = useCallback((tg: StageTarget) => shellLookOf(tg, !!live.current.skin), []);
 
   const reg = useCallback((key: string) => (node: Object3D | null) => {
     if (node) objects.current.set(key, node);
@@ -566,7 +587,7 @@ function Scene(props: SceneProps) {
       // Clip planes are world-space and the band is in the level's own frame: it moves with the group's offset.
       const planes = s.clipBand && !s.bandFull ? levelClipPlanes(clipPlanes.current, id, s.clipBand, s.offsetY) : null;
       const base: Look = { dim: s.dim, alpha: s.alpha, planes, order: index + 1, closing: shell.closing, outdoor: shell.outdoor[id] ?? 0, preview: l.preview === id && tg.state.stage === 'out' };
-      for (const part of ['baked', 'shell']) {
+      for (const part of ['baked', 'shell', 'skin']) {
         const o = objects.current.get(`${part}:${id}`);
         if (o) look(o, base);
       }
@@ -686,7 +707,7 @@ function Scene(props: SceneProps) {
   /** The end of a stage change (or an instant one): exact values, the stage's orbit limits, labels back. */
   const settle = useCallback((to: StageTarget, camera_?: CameraFrame) => {
     stopMove();
-    shellFrom.current = { from: shellLookOf(to), to: shellLookOf(to), e: 1 };
+    shellFrom.current = { from: shellOf(to), to: shellOf(to), e: 1 };
     // The stage's limits first, then the exact camera write (its update clamps into them), so nothing moves the camera afterwards.
     applyOrbit(to.orbit);
     flushDamping();
@@ -697,7 +718,7 @@ function Scene(props: SceneProps) {
     syncOverlay();
     invalidate();
     live.current.onRelease();
-  }, [stopMove, applyCamera, applyLook, applyOrbit, flushDamping, applyVisibility, setOverlayOpacity, syncOverlay, invalidate]);
+  }, [stopMove, shellOf, applyCamera, applyLook, applyOrbit, flushDamping, applyVisibility, setOverlayOpacity, syncOverlay, invalidate]);
 
   const startMove = useCallback((to: StageTarget, dur: number) => {
     live.current.setPreview(null);
@@ -708,7 +729,7 @@ function Scene(props: SceneProps) {
     applyOrbit(OPEN_ORBIT);
     setOverlayOpacity('0');
     const shellStart = shellNow.current;
-    const shellEnd = shellLookOf(to);
+    const shellEnd = shellOf(to);
     shellFrom.current = { from: shellStart, to: shellEnd, e: 0 };
     applyLook(from);
     const step = (now: number) => {
@@ -722,7 +743,7 @@ function Scene(props: SceneProps) {
         return;
       }
       const tg = lerpStageTarget(from, dest, e);
-      shellFrom.current = { from: shellStart, to: shellLookOf(dest), e };
+      shellFrom.current = { from: shellStart, to: shellOf(dest), e };
       applyCamera(tg.frame);
       applyLook(tg);
       applyVisibility();
@@ -730,14 +751,16 @@ function Scene(props: SceneProps) {
       raf.current = requestAnimationFrame(step);
     };
     raf.current = requestAnimationFrame(step);
-  }, [stopMove, actualFrame, applyOrbit, setOverlayOpacity, applyLook, applyCamera, applyVisibility, syncOverlay, settle]);
+  }, [stopMove, shellOf, actualFrame, applyOrbit, setOverlayOpacity, applyLook, applyCamera, applyVisibility, syncOverlay, settle]);
 
   // Rooms, labels or stairs re-rendered (a level became the drawn one): their materials get the current look at once.
   useLayoutEffect(() => {
+    // A skin that appeared or went (a changed exterior, a fallback) changes which balcony slabs the shell shows: at rest, that settles at once.
+    if (!anim.current) shellFrom.current = { from: shellOf(current.current), to: shellOf(current.current), e: 1 };
     applyLook(current.current);
     applyVisibility();
     syncOverlay();
-  }, [props.renderLevels, props.renderRooms, props.caps, props.bodies, props.contextCaps, props.visuals, props.levelGround, props.stairs, props.labels, props.boxes, props.preview, applyLook, applyVisibility, syncOverlay]);
+  }, [props.renderLevels, props.renderRooms, props.caps, props.bodies, props.contextCaps, props.visuals, props.skin, props.skinMats, props.levelGround, props.stairs, props.labels, props.boxes, props.preview, shellOf, applyLook, applyVisibility, syncOverlay]);
 
   useEffect(() => { syncOverlay(); }, [props.target.state.stage, syncOverlay]);
 
@@ -913,8 +936,16 @@ function Scene(props: SceneProps) {
             )}
             {v && (
               <group ref={reg(`shell:${id}`)}>
-                {v.closing.map((c, i) => <mesh key={i} name={`level-${c.kind}-${id}`} geometry={c.geo} material={mats[c.kind]} userData={{ closing: true }} onClick={levelClick(id)} onPointerMove={levelHover(id)} onPointerOut={levelLeave} />)}
+                {/* P3-9: with the exterior skin the closing parts (caps, gap faces, windows, doors) are not mounted: the skin draws the roofs, facade and apertures. */}
+                {!p.skin && v.closing.map((c, i) => <mesh key={i} name={`level-${c.kind}-${id}`} geometry={c.geo} material={mats[c.kind]} userData={{ closing: true }} onClick={levelClick(id)} onPointerMove={levelHover(id)} onPointerOut={levelLeave} />)}
                 {v.outdoor && <mesh name={`level-outdoor-${id}`} geometry={v.outdoor} material={mats.cap} userData={{ outdoor: true }} onClick={levelClick(id)} onPointerMove={levelHover(id)} onPointerOut={levelLeave} />}
+              </group>
+            )}
+            {p.skin && p.skinMats?.get(id) && (p.skin.levels.get(id)?.length ?? 0) > 0 && (
+              <group name={`skin-layer-${id}`} ref={reg(`skin:${id}`)}>
+                {p.skin.levels.get(id)!.map((part) => (
+                  <mesh key={part.group} name={`level-skin-${part.group}-${id}`} geometry={part.geo} material={p.skinMats!.get(id)![part.group]} userData={{ closing: true }} onClick={levelClick(id)} onPointerMove={levelHover(id)} onPointerOut={levelLeave} />
+                ))}
               </group>
             )}
             {drawn && p.renderRooms.filter((room) => room.levelId === id).map((room) => {
@@ -1095,7 +1126,7 @@ function OverviewNav({ state, levels, roomName, up, homeReachable, levelReachabl
 
 // -- Component --------------------------------------------------------------------------------------------------------------
 
-export default function HomeOverview({ home, state, onStateChange, onDesign, onMenu, focusNav = false, fill = false, viewAngle = 0, contents }: HomeOverviewProps) {
+export default function HomeOverview({ home, state, onStateChange, onDesign, onMenu, focusNav = false, fill = false, viewAngle = 0, contents, exterior, lowDetail = false, skin: skinProp }: HomeOverviewProps) {
   const { t, i18n } = useTranslation();
   const reduced = useMediaQuery('(prefers-reduced-motion: reduce)');
   const [failed, setFailed] = useState(false);
@@ -1140,6 +1171,20 @@ export default function HomeOverview({ home, state, onStateChange, onDesign, onM
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const visuals = useMemo(() => buildVisuals(home, dollhouse.rooms, dollhouse.sharedWalls?.bodies ?? []), [roomsCtx, dollhouse]);
   useEffect(() => () => { for (const g of visuals.all) g.dispose(); }, [visuals]);
+  // P3-9: the exterior skin (behind `?exterior=1`): the envelope of the home as one layer per level at the outside stage, built once per saved
+  // version of the home and its exterior settings (`useHomeSkin`: layered memos, disposed with the skin). The page passes its unsaved draft as
+  // `exterior`; without one the home's own saved settings are used. Anything that goes wrong leaves no skin and the closing shell above is shown.
+  const exteriorNow = exterior !== undefined ? exterior : home.exterior ?? null;
+  const skinWanted = skinProp ?? exteriorSkinWanted(typeof window === 'undefined' ? '' : window.location.search);
+  const skinState = useHomeSkin(home, exteriorNow, { enabled: skinWanted, lowDetail });
+  // A level with a closing shell (an indoor outline) must have skin too, or the skin would leave a hole in the house.
+  const skinCovered = useMemo(() => {
+    if (!skinState.skin) return false;
+    const covered = skinCovers(skinState.skin, [...visuals.levels.values()].filter((v) => v.closing.some((c) => c.kind === 'cap')).map((v) => v.id));
+    if (!covered && typeof console !== 'undefined') console.warn('[envelope] a level has no skin: the closing shell is drawn');
+    return covered;
+  }, [skinState.skin, visuals]);
+  const skin = skinCovered ? skinState.skin : null;
   // A stable id list: every stage target has a fresh `levelOrder` array, but the materials of a level live as long as the level does.
   const levelKey = target.levelOrder.join('\u0000');
   const levelIds = useMemo(() => (levelKey ? levelKey.split('\u0000') : []), [levelKey]);
@@ -1149,6 +1194,10 @@ export default function HomeOverview({ home, state, onStateChange, onDesign, onM
     return map;
   }, [levelIds]);
   useEffect(() => () => { for (const set of mats.values()) for (const m of Object.values(set)) m.dispose(); }, [mats]);
+  // One material set per level (the hover preview and the fade are per level), kept while the skin is on, whatever the settings.
+  const skinOn = skin !== null;
+  const skinMats = useMemo(() => (skinOn ? new Map(levelIds.map((id) => [id, skinMaterials()])) : null), [skinOn, levelIds]);
+  useEffect(() => () => { for (const set of skinMats?.values() ?? []) for (const m of Object.values(set)) m.dispose(); }, [skinMats]);
   const fixed = useMemo(() => ({
     ground: new MeshStandardMaterial({ color: GROUND, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }),
     // Writes depth only: it hides what lies under the raised ground beside the plate and draws nothing itself (the page shows through).
@@ -1212,6 +1261,8 @@ export default function HomeOverview({ home, state, onStateChange, onDesign, onM
   const levelGround = (capLevel ? visuals.levelGrounds.get(capLevel) : undefined) ?? null;
   const bodies = useMemo(() => buildBodies(renderBodies), [renderBodies]);
   useEffect(() => () => { for (const v of bodies.values()) { v.geo?.dispose(); v.mat.dispose(); v.cap?.geo.dispose(); v.cap?.mat.dispose(); } }, [bodies]);
+
+  const fmtMetres = useCallback((n: number) => new Intl.NumberFormat(i18n?.resolvedLanguage ?? 'tr', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n), [i18n?.resolvedLanguage]);
 
   // Labels (level and room stages): the room's name (else its type) and net floor area at the room's label point.
   const fmtArea = useCallback((n: number) => new Intl.NumberFormat(i18n?.resolvedLanguage ?? 'tr', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(n), [i18n?.resolvedLanguage]);
@@ -1293,6 +1344,8 @@ export default function HomeOverview({ home, state, onStateChange, onDesign, onM
               levelIds={levelIds}
               visuals={visuals}
               mats={mats}
+              skin={skin}
+              skinMats={skinMats}
               groundMat={fixed.ground}
               levelGround={levelGround}
               occluderMat={fixed.occluder}
@@ -1340,7 +1393,8 @@ export default function HomeOverview({ home, state, onStateChange, onDesign, onM
           <div className="flex items-start justify-between gap-2 px-1 text-[11px] leading-snug text-ink-700">
             <div className="max-w-[60%] space-y-1">
               {stage === 'out' && visuals.unplaced > 0 && <p data-testid="overview-unplaced" className="w-fit rounded bg-white/75 px-1.5 py-0.5">{t('homes.overview.unplaced', { count: visuals.unplaced })}</p>}
-              {stage === 'out' && <p data-testid="overview-roof" className="w-fit rounded bg-white/75 px-1.5 py-0.5">{t('homes.overview.roofSchematic')}</p>}
+              {stage === 'out' && <p data-testid="overview-roof" className="w-fit rounded bg-white/75 px-1.5 py-0.5">{t(skin ? 'homes.exterior.approx' : 'homes.overview.roofSchematic')}</p>}
+              {stage === 'out' && skin && skinState.thickness?.source === 'DEFAULT' && <p data-testid="overview-wall-estimate" className="w-fit rounded bg-white/75 px-1.5 py-0.5">{t('homes.exterior.wallEstimate', { thickness: fmtMetres(skinState.thickness.value) })}</p>}
               <p data-testid="overview-approx" className="w-fit rounded bg-white/75 px-1.5 py-0.5">{t('homes.overview.approx')}</p>
               {hallNote && <p data-testid="overview-hall-note" className="w-fit rounded bg-white/75 px-1.5 py-0.5">{t('homes.overview.stairHallNoOpenings')}</p>}
             </div>
