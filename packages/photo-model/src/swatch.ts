@@ -18,8 +18,8 @@ const HEADROOM_QUANTILE = 0.995;
 /**
  * How the patch is made to repeat. `mirror`: the patch and its three mirror images, a `2·TILE` square, which repeats
  * without a seam whatever the patch shows, but turns a slanted or V-shaped pattern (a braid, a knit) into large
- * diamonds. `wrap`: the patch itself, `TILE` square, cross-faded towards its edges into a copy of itself shifted by half
- * a tile, so that its edges meet; the pattern keeps its own direction, at the cost of a little blur near the edges.
+ * diamonds. `wrap`: the patch itself, `TILE` square, cross-faded towards its edges into itself shifted by half a tile
+ * (across, then down: `wrapTile`), so that its edges meet; the pattern keeps its own direction, at the cost of a little blur near the edges.
  */
 export type SwatchTiling = 'mirror' | 'wrap';
 
@@ -63,6 +63,36 @@ export function swatchSquare(w: number, h: number, rect: readonly [number, numbe
   const side = Math.min(patchW, patchH);
   if (side < MIN_PATCH_PX) return null;
   return { left: left + Math.floor((patchW - side) / 2), top: top + Math.floor((patchH - side) / 2), side, patchWidth: patchW };
+}
+
+/**
+ * Makes a square raster (three channels, `side` pixels a side) repeat without a seam, one direction after the other:
+ * across, each pixel is faded towards the raster shifted by half its width (whose own seam lies in the middle, where
+ * the fade shows none of it), then the result is faded the same way down. Until 2026-11-15 both fades were one, with
+ * a weight that was the product of the two: near the top and bottom edges that showed the shifted copy in full,
+ * its seam included, as a hard line down the middle of the tile (and likewise across it near the sides). A line the
+ * product does not have (plan rule 19).
+ */
+export function wrapTile(pixels: Uint8Array, side: number): Buffer {
+  const half = side / 2;
+  const weight = Float64Array.from({ length: side }, (_, i) => Math.sin((Math.PI * (i + 0.5)) / side));
+  const across = new Float64Array(pixels.length);
+  for (let y = 0; y < side; y++) {
+    for (let x = 0; x < side; x++) {
+      const at = (y * side + x) * 3;
+      const shifted = (y * side + ((x + half) % side)) * 3;
+      for (let c = 0; c < 3; c++) across[at + c] = weight[x]! * pixels[at + c]! + (1 - weight[x]!) * pixels[shifted + c]!;
+    }
+  }
+  const out = Buffer.alloc(pixels.length);
+  for (let y = 0; y < side; y++) {
+    for (let x = 0; x < side; x++) {
+      const at = (y * side + x) * 3;
+      const shifted = (((y + half) % side) * side + x) * 3;
+      for (let c = 0; c < 3; c++) out[at + c] = Math.round(weight[y]! * across[at + c]! + (1 - weight[y]!) * across[shifted + c]!);
+    }
+  }
+  return out;
 }
 
 /** `swatchTile` on a photo that is already decoded (`decodePhoto`). */
@@ -113,17 +143,7 @@ export async function swatchTileDecoded(
   if (quarterTurn) tile = sharp(await tile.rotate(90).raw().toBuffer(), { raw: { width: TILE, height: TILE, channels: 3 } });
   if (tiling === 'wrap') {
     const own = await tile.raw().toBuffer();
-    const out = Buffer.alloc(own.length);
-    const half = TILE / 2;
-    for (let y = 0; y < TILE; y++) {
-      for (let x = 0; x < TILE; x++) {
-        // 1 in the middle of the tile, 0 on its edges, where the shifted copy (whose edges are the patch's middle) shows.
-        const weight = Math.sin((Math.PI * (x + 0.5)) / TILE) * Math.sin((Math.PI * (y + 0.5)) / TILE);
-        const shifted = (((y + half) % TILE) * TILE + ((x + half) % TILE)) * 3;
-        const at = (y * TILE + x) * 3;
-        for (let c = 0; c < 3; c++) out[at + c] = Math.round(weight * own[at + c]! + (1 - weight) * own[shifted + c]!);
-      }
-    }
+    const out = wrapTile(own, TILE);
     const jpeg = await sharp(out, { raw: { width: TILE, height: TILE, channels: 3 } }).jpeg({ quality: 86 }).toBuffer();
     // The tile holds the square once across.
     return { jpeg, repeat: width * (side / patchW), photoColour: hex(photoMean) };

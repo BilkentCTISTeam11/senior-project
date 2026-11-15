@@ -9,8 +9,8 @@
  * vendor answers. `FLAG`: it found something that is shown and does not block. `NOT_CHECKED`: nothing checked this
  * (the spec's `UNCHECKED`); the vendor's own comparison is the check, and the table lists the layers concerned.
  *
- * Calibration. A check whose thresholds were not measured on real products (`CHECK_CALIBRATED`) never gives a
- * `FAIL` and never opens a question: what it finds is a `FLAG` until part 6's calibration says the numbers hold.
+ * Calibration. A check that `CHECK_CALIBRATED` holds back never gives a `FAIL` and never opens a question: what it
+ * finds is a `FLAG` until part 6's calibration says its numbers hold.
  *
  * The band has three steps and comes from the rows alone (plan rules 12 and 21: never from a score): `RESHOOT` when a
  * row asks for a photo, else `NEEDS_WORK` when a row is a `FAIL` or opens a question, else `GOOD`. `NOT_CHECKED` and
@@ -21,7 +21,7 @@ import type { PhotoModelDraftBuild } from '../build.js';
 import type { ColourResult } from './colour.js';
 import type { DetailResult, FrameMeasuredResult, SizeResult } from './flags.js';
 import type { IntersectResult } from './intersect.js';
-import type { PatternDirectionResult, PatternScaleResult } from './pattern.js';
+import type { PatternDirectionResult, PatternScaleResult, PatternSeamResult } from './pattern.js';
 import type { FloatsResult } from './support.js';
 
 export type CheckLevel = 'FAIL' | 'FLAG' | 'OK' | 'NOT_CHECKED';
@@ -34,14 +34,20 @@ export const CALIBRATED_CODES = ['SIZE_MISMATCH', 'PARTS_INTERSECT', 'PART_FLOAT
 export type CalibratedCode = (typeof CALIBRATED_CODES)[number];
 
 /**
- * Whether each of those has been calibrated. None has (2026-11-15): the size thresholds are the spec's starting
- * values (D4: "nothing is asked until it is calibrated"), and the tolerances of the others are named, with where each
- * comes from, beside the checks. Part 6's calibration turns these on one by one.
+ * Whether each of those may fail a version. `PARTS_INTERSECT` and `PART_FLOATS` do (owner's decision, 2026-11-15:
+ * their findings on the 36 stored drafts were all true, and a failed check never ships silently; the vendor may
+ * still accept after confirming "the product is like this"). The others flag what they find, without a question,
+ * until part 6's calibration: the size thresholds are the spec's starting values (D4: "nothing is asked until it is
+ * calibrated"), and the tolerances of the rest are named, with where each comes from, beside the checks.
+ *
+ * Two findings fail whatever this says, because they are our own code adding what the product does not have and
+ * need no calibration: a tile made of mirror images (`PATTERN_DIRECTION`, outcome `MIRRORED`) and a tile with a seam
+ * (`PATTERN_SEAM`).
  */
 export const CHECK_CALIBRATED: Readonly<Record<CalibratedCode, boolean>> = {
   SIZE_MISMATCH: false,
-  PARTS_INTERSECT: false,
-  PART_FLOATS: false,
+  PARTS_INTERSECT: true,
+  PART_FLOATS: true,
   COLOUR_DIFFERS: false,
   PATTERN_DIRECTION: false,
   PATTERN_SCALE: false,
@@ -87,6 +93,7 @@ export type CheckCode =
   | 'SWATCH_ON_REFLECTIVE'
   | 'PATTERN_DIRECTION'
   | 'PATTERN_SCALE'
+  | 'PATTERN_SEAM'
   | 'GLB_VALIDATION'
   | 'SLOT_MISSING';
 
@@ -134,6 +141,7 @@ export interface PatternCheckInput {
   /** Null when the tile could not be read against its patch (`reason`). */
   direction: PatternDirectionResult | null;
   scale: PatternScaleResult | null;
+  seam: PatternSeamResult | null;
   /** `NOT_APPLIED`: no part of the built model carries the tile. `NO_PATCH`: the photo or the patch could not be read again. */
   reason: 'NOT_APPLIED' | 'NO_PATCH' | null;
 }
@@ -257,19 +265,24 @@ export function assembleCheckTable(input: CheckTableInput): CheckTable {
   }
   for (const pattern of input.patterns) {
     const [directionOn, scaleOn] = [calibrated('PATTERN_DIRECTION'), calibrated('PATTERN_SCALE')];
-    if (!pattern.direction || !pattern.scale) {
+    if (!pattern.direction || !pattern.scale || !pattern.seam) {
       row('PATTERN_DIRECTION', 'materials', 'NOT_CHECKED', 'partly', { material: pattern.material, reason: pattern.reason ?? 'NO_PATCH' }, { calibrated: directionOn });
       row('PATTERN_SCALE', 'materials', 'NOT_CHECKED', 'partly', { material: pattern.material, reason: pattern.reason ?? 'NO_PATCH' }, { calibrated: scaleOn });
+      row('PATTERN_SEAM', 'materials', 'NOT_CHECKED', 'partly', { material: pattern.material, reason: pattern.reason ?? 'NO_PATCH' });
       continue;
     }
     const { outcome } = pattern.direction;
     const wrong = outcome === 'MIRRORED' || outcome === 'TURNED' || outcome === 'INVENTED';
     // A patch with no direction has nothing to check: that is a pass. A patch that runs several ways, or a tile too
     // faint to read, could not be checked.
-    const directionLevel: CheckLevel = wrong ? 'FLAG' : outcome === 'MIXED' || outcome === 'FAINT' ? 'NOT_CHECKED' : 'OK';
-    row('PATTERN_DIRECTION', 'materials', directionLevel, 'partly', { material: pattern.material, ...pattern.direction }, { calibrated: directionOn, question: wrong && directionOn });
+    // A tile of mirror images is a symmetry our own code invented: a fail now, whatever is calibrated.
+    const mirrored = outcome === 'MIRRORED';
+    const directionLevel: CheckLevel = mirrored ? 'FAIL' : wrong ? 'FLAG' : outcome === 'MIXED' || outcome === 'FAINT' ? 'NOT_CHECKED' : 'OK';
+    row('PATTERN_DIRECTION', 'materials', directionLevel, 'partly', { material: pattern.material, ...pattern.direction }, { calibrated: directionOn || mirrored, question: wrong && directionOn });
     const off = pattern.scale.outcome !== 'KEPT';
     row('PATTERN_SCALE', 'materials', off ? 'FLAG' : 'OK', 'partly', { material: pattern.material, ...pattern.scale }, { calibrated: scaleOn, question: off && scaleOn });
+    // A seam is a line our own code drew: a fail, with nothing for the vendor to answer.
+    row('PATTERN_SEAM', 'materials', pattern.seam.outcome === 'SEAM' ? 'FAIL' : 'OK', 'partly', { material: pattern.material, ...pattern.seam });
   }
 
   // File.

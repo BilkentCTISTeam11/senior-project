@@ -211,12 +211,15 @@ describe('OC-01 swatch', () => {
     for (let i = 0; i < data.length; i += 3) sum += data[i]!;
     expect(Math.abs(sum / (256 * 256) - 0x8a)).toBeLessThan(5);
     // Its left edge continues its right edge and its top its bottom, as when it repeats.
-    let seam = 0, across = 0;
+    // The step across the wrap edge is measured against the step between ordinary neighbours inside the tile: a seam is a
+    // step harder than the pattern's own. (An earlier baseline compared column 0 with column 128; since the fade runs
+    // across and then down, both show the same part of the patch, so that baseline says nothing.)
+    let seam = 0, inside = 0;
     for (let k = 0; k < 256; k++) {
       seam += Math.abs(at(0, k) - at(255, k)) + Math.abs(at(k, 0) - at(k, 255));
-      across += Math.abs(at(0, k) - at(128, k)) + Math.abs(at(k, 0) - at(k, 128));
+      inside += Math.abs(at(64, k) - at(63, k)) + Math.abs(at(k, 64) - at(k, 63));
     }
-    expect(seam / 512).toBeLessThan(across / 512 / 2);
+    expect(seam / 512).toBeLessThan(2 * (inside / 512));
     // In its middle the stripes still slant one way: along the slant the colour holds, across it it changes.
     let along = 0, against = 0;
     for (let k = -20; k <= 20; k++) {

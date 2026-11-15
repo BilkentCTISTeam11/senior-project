@@ -4,19 +4,23 @@ import { ALL_ON, RICH_DRAFT, fronted, striped } from '../fixtures.testutil.js';
 import { decodePhoto } from '../photos.js';
 import { SWATCH_TILE_PX, swatchTileDecoded, type SwatchTiling } from '../swatch.js';
 import { BLUEPRINT_EXAMPLE_SIZE } from '@keyif/scene-engine/blueprint';
-import { picture, stripes } from './checks.testutil.js';
+import { picture, productWrap, stripes } from './checks.testutil.js';
 import {
   DIRECTION_MIN_COHERENCE,
   DIRECTION_TOLERANCE_DEG,
+  PERIOD_REPEATS_LEAST,
   PERIOD_TOLERANCE,
   REPEAT_ROUNDING,
   REPEAT_TOLERANCE,
+  SEAM_STEP_LEAST,
+  SEAM_TIMES_PATCH_MOST,
   checkPattern,
   directionApart,
   directionOf,
   glbSwatchTiles,
   mirrorMatch,
   periodOf,
+  seamOf,
   swatchPatchGrey,
   tileGrey,
   withoutSlowLight,
@@ -77,6 +81,11 @@ describe('pattern: reading a direction and a period from pixels', () => {
     const any = noise();
     expect(periodOf(raster(() => any()), 90)).toBeNull();
     expect(periodOf(raster(() => 150), 0)).toBeNull();
+    // Fewer than six repeats across the image: too few to read a period from (42 px is the longest in 256).
+    expect(PERIOD_REPEATS_LEAST).toBe(6);
+    expect(periodOf(raster(stripes(90, 40)), 90)).toBeCloseTo(40, 0);
+    expect(periodOf(raster(stripes(90, 48)), 90)).toBeNull();
+    expect(periodOf(raster(stripes(90, 80)), 90)).toBeNull();
   });
 
   it('knows a tile made of mirror images from its own symmetry', () => {
@@ -190,6 +199,68 @@ describe('PATTERN_SCALE', () => {
     const speckle = raster(() => any());
     expect(checkPattern({ patch: speckle, tile: speckle, quarterTurn: false, squareWidth: 0.2, repeat: 0.2 }).scale).toEqual({ outcome: 'KEPT', repeatMm: 200, expectedRepeatMm: 200, patchPeriodMm: null, tilePeriodMm: null });
     expect(checkPattern({ patch: speckle, tile: speckle, quarterTurn: false, squareWidth: 0.2, repeat: 0.3 }).scale.outcome).toBe('REPEAT_DIFFERS');
+  });
+});
+
+describe('PATTERN_SEAM', () => {
+  /** Soft blobs of many sizes: a pattern with no line in it anywhere, like a mottled cloth. */
+  const mottled = () => {
+    const any = noise(5);
+    const blobs = Array.from({ length: 60 }, () => [((any() - 100) / 60) * 400, ((any() - 100) / 60) * 400, 12 + ((any() - 100) / 60) * 25, ((any() - 100) / 60) * 80 - 40]);
+    return (x: number, y: number) => 128 + blobs.reduce((sum, b) => sum + b[3]! * Math.exp(-((x - b[0]!) ** 2 + (y - b[1]!) ** 2) / (2 * b[2]! ** 2)), 0);
+  };
+
+  it('the tile the build makes now has no seam; made as it was until 2026-11-15, it has one', async () => {
+    expect([SEAM_TIMES_PATCH_MOST, SEAM_STEP_LEAST]).toEqual([2, 3]);
+    for (const [f, least] of [[stripes(90, 33), 5], [stripes(30, 20), 2.5], [mottled(), 10]] as const) {
+      const photo = await decodePhoto(await picture(f));
+      const patch = (await swatchPatchGrey(photo, RECT, 0.4))!;
+      for (const quarterTurn of [false, true]) {
+        const tile = (await swatchTileDecoded(photo, RECT, 0.4, quarterTurn, '#998877', 'wrap'))!;
+        const now = checkPattern({ patch: patch.patch, tile: await tileGrey(tile.jpeg), quarterTurn, squareWidth: patch.squareWidth, repeat: tile.repeat }).seam;
+        expect(now.outcome).toBe('NONE');
+        expect(now.timesPatch).toBeLessThan(1.5);
+      }
+      // The old way: one fade both ways at once. Near the tile's edges the shifted copy shows whole, seam and all.
+      const before = checkPattern({ patch: patch.patch, tile: productWrap(patch.patch), quarterTurn: false, squareWidth: patch.squareWidth, repeat: patch.squareWidth }).seam;
+      expect(before.outcome).toBe('SEAM');
+      expect(before.timesPatch).toBeGreaterThan(least);
+      expect(['MID_UPRIGHT', 'MID_LEVEL']).toContain(before.line);
+    }
+  });
+
+  it('a tile of mirror images has no seam (its fault is another), and a pattern\'s own hard edges are not one', async () => {
+    const mirrored = await cut(stripes(30, 20), 'mirror');
+    expect(mirrored.seam).toMatchObject({ outcome: 'NONE' });
+    expect(mirrored.seam.ratio).toBeLessThan(0.5);
+    // Hard-edged stripes: the step across a stripe's edge is many times its neighbours', in the patch as in the tile.
+    const hard = (x: number) => (Math.floor(x / 10) % 2 ? 170 : 90);
+    const read = await cut(hard, 'wrap');
+    expect(read.seam.outcome).toBe('NONE');
+    expect(read.seam.patchRatio).toBeGreaterThan(3);
+  });
+
+  it('holds its two limits at the boundary: twice the patch, and three grey levels', () => {
+    // A flat grey with fine noise, and a step of `by` grey levels down the middle of the tile.
+    const any = noise(9);
+    const base = raster(() => 128 + (any() - 130) / 60);
+    const stepped = (by: number) => raster((x, y) => base.data[y * SWATCH_TILE_PX + x]! + (x < 128 ? 0 : by));
+    const natural = seamOf(base, 'ALL').ratio;
+    expect(natural).toBeLessThan(2);
+    const at = (by: number) => checkPattern({ patch: base, tile: stepped(by), quarterTurn: false, squareWidth: 0.4, repeat: 0.4 }).seam;
+    // The noise's own steps are a third of a grey level: a step of 2.5 is many times them, but under three levels.
+    expect(at(2.5)).toMatchObject({ outcome: 'NONE', line: 'MID_UPRIGHT' });
+    expect(at(2.5).timesPatch).toBeGreaterThan(SEAM_TIMES_PATCH_MOST);
+    expect(at(3.6)).toMatchObject({ outcome: 'SEAM', line: 'MID_UPRIGHT' });
+    // A step no harder than twice what the pattern does anywhere is the pattern's.
+    const loud = raster(() => 100 + (any() - 100));
+    const within = checkPattern({ patch: loud, tile: raster((x, y) => loud.data[y * SWATCH_TILE_PX + x]! + (x < 128 ? 0 : 12)), quarterTurn: false, squareWidth: 0.4, repeat: 0.4 }).seam;
+    expect(within.outcome).toBe('NONE');
+    expect(within.timesPatch).toBeLessThan(SEAM_TIMES_PATCH_MOST);
+  });
+
+  it('has nothing to find in a plain tile', async () => {
+    expect((await cut(() => 150, 'wrap')).seam).toMatchObject({ outcome: 'NONE', ratio: 0, patchRatio: 0 });
   });
 });
 

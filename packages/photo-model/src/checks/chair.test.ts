@@ -14,6 +14,7 @@ import { buildPhotoModelGlb } from '../build.js';
 import { decodePhoto } from '../photos.js';
 import { swatchTileDecoded } from '../swatch.js';
 import type { SizeComparisonInput } from './flags.js';
+import { productWrap } from './checks.testutil.js';
 import { checkPattern, swatchPatchGrey, tileGrey } from './pattern.js';
 import type { ConnectionEndInput } from './table.js';
 import { checkPhotoModelVersion } from './version.js';
@@ -74,6 +75,8 @@ describe.skipIf(!present)('the owner\'s accepted chair (v9), end to end', () => 
     // Materials. The rope's tile keeps the slant of the braid; the linen has no one direction to hold a tile to.
     expect(results.patterns.map((pattern) => [pattern.material, pattern.direction?.outcome, pattern.scale?.outcome])).toEqual([['rope', 'KEPT', 'KEPT'], ['cushion', expect.stringMatching(/^(NO_DIRECTION|MIXED)$/), 'KEPT']]);
     expect(results.patterns.every((pattern) => Math.max(...pattern.direction!.tileMirror.map(Math.abs)) < 0.5)).toBe(true);
+    // No tile has a seam (the rope's had one until `wrapTile` was made to fade one direction after the other).
+    expect(results.patterns.map((pattern) => [pattern.seam!.outcome, pattern.seam!.timesPatch < 1])).toEqual([['NONE', true], ['NONE', true]]);
     // Colours: both sampled patches are busy and within the threshold of what was stated; the frame names no sample.
     expect(results.colours.map((colour) => [colour.material, colour.outcome])).toEqual([['rope', 'SAME'], ['cushion', 'SAME'], ['frame', 'NO_SAMPLE']]);
 
@@ -81,6 +84,7 @@ describe.skipIf(!present)('the owner\'s accepted chair (v9), end to end', () => 
     expect(table.rows.filter((row) => row.level === 'FLAG')).toEqual([]);
     expect(table.band).toBe('GOOD');
     expect(table.uncheckedLayers).toEqual(['detail', 'materials']);
+    expect(table.rows.filter((row) => row.code === 'PARTS_INTERSECT' || row.code === 'PART_FLOATS').map((row) => [row.level, row.calibrated])).toEqual([['OK', true], ['OK', true]]);
   });
 
   it('the fault of plan rule 19 on the real photos: a mirrored tile of the linen and of the rope fails, the wrapped one does not', async () => {
@@ -106,5 +110,27 @@ describe.skipIf(!present)('the owner\'s accepted chair (v9), end to end', () => 
     expect(seen.cushion![0]).toMatch(/^(NO_DIRECTION|MIXED)$/);
     expect(seen.cushion![1]).toBe('MIRRORED');
     expect(seen.rope).toEqual(['KEPT', 'MIRRORED']);
+  });
+
+  it('the seam on the real photos: the tile of the rope as it was made until 2026-11-15 fails, as it is made now it passes', async () => {
+    const draft = json<{ materials: { id: string; color: string; swatch: { photo: number; left: number; top: number; right: number; bottom: number; widthMm: number; quarterTurn: boolean } }[] }>(`${RUN}/round-0/draft.json`);
+    const files = json<{ file: string }[]>(`${PRODUCT}/prepared/index.json`);
+    const material = draft.materials.find((m) => m.id === 'rope')!;
+    const { photo: index, left, top, right, bottom, widthMm, quarterTurn } = material.swatch;
+    const photo = await decodePhoto(readFileSync(`${PRODUCT}/prepared/${files[index]!.file}`), { maxPixels: PREPARED_PHOTO_PIXELS });
+    const rect = [left, top, right, bottom] as const;
+    const patch = (await swatchPatchGrey(photo, rect, widthMm / 1000))!;
+    // Before: the patch faded both ways at once. A step of 61 grey levels across the tile's level middle line where
+    // its neighbours differ by 3: 6.8 times the hardest step the rope itself has.
+    const before = checkPattern({ patch: patch.patch, tile: productWrap(patch.patch), quarterTurn, squareWidth: patch.squareWidth, repeat: patch.squareWidth }).seam;
+    expect(before).toMatchObject({ outcome: 'SEAM' });
+    expect(before.timesPatch).toBeGreaterThan(5);
+    expect(before.stepGrey).toBeGreaterThan(40);
+    const tile = (await swatchTileDecoded(photo, rect, widthMm / 1000, quarterTurn, material.color, 'wrap'))!;
+    const now = checkPattern({ patch: patch.patch, tile: await tileGrey(tile.jpeg), quarterTurn, squareWidth: patch.squareWidth, repeat: tile.repeat }).seam;
+    console.info(`\nSEAM of the rope's tile: before ${JSON.stringify(before)}\n                        now    ${JSON.stringify(now)}\n`);
+    expect(now).toMatchObject({ outcome: 'NONE' });
+    expect(now.timesPatch).toBeLessThan(1);
+    expect(now.stepGrey).toBeLessThan(before.stepGrey / 5);
   });
 });

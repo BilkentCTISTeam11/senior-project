@@ -89,13 +89,13 @@ export async function checkPhotoModelVersion(input: VersionCheckInput): Promise<
       const stated = blueprint.materials[index]?.swatch;
       const tile = tiles.get(index);
       if (!stated || !tile) {
-        patterns.push({ material: swatch.material, direction: null, scale: null, reason: 'NOT_APPLIED' });
+        patterns.push({ material: swatch.material, direction: null, scale: null, seam: null, reason: 'NOT_APPLIED' });
         continue;
       }
       const photo = await photoAt(stated.photo);
       const cut = photo ? await swatchPatchGrey(photo, stated.rect, stated.width) : null;
       if (!cut) {
-        patterns.push({ material: swatch.material, direction: null, scale: null, reason: 'NO_PATCH' });
+        patterns.push({ material: swatch.material, direction: null, scale: null, seam: null, reason: 'NO_PATCH' });
         continue;
       }
       const made = checkPattern({ patch: cut.patch, tile: await tileGrey(tile), quarterTurn: stated.quarterTurn, squareWidth: cut.squareWidth, repeat: swatch.repeat });

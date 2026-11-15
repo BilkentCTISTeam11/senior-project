@@ -114,3 +114,21 @@ export const stripes = (deg: number, period: number) => (x: number, y: number) =
   const across = ((deg - 90) * Math.PI) / 180;
   return 128 + 40 * Math.sin((2 * Math.PI * (x * Math.cos(across) + y * Math.sin(across))) / period);
 };
+
+/**
+ * A raster made to repeat as the build made tiles until 2026-11-15: faded towards itself shifted by half a tile both
+ * ways at once, with one weight (the product of the two directions). Near an edge that shows the shifted copy in
+ * full, with its own seam down the tile's middle. Kept here as the fault `PATTERN_SEAM` exists for.
+ */
+export function productWrap(image: { data: Float32Array; width: number; height: number }): { data: Float32Array; width: number; height: number } {
+  const side = image.width;
+  const half = side / 2;
+  const data = new Float32Array(side * side);
+  for (let y = 0; y < side; y++) {
+    for (let x = 0; x < side; x++) {
+      const weight = Math.sin((Math.PI * (x + 0.5)) / side) * Math.sin((Math.PI * (y + 0.5)) / side);
+      data[y * side + x] = weight * image.data[y * side + x]! + (1 - weight) * image.data[((y + half) % side) * side + ((x + half) % side)]!;
+    }
+  }
+  return { data, width: side, height: side };
+}

@@ -111,24 +111,32 @@ describe('the check table of a version', () => {
   });
 
   it('a check that is not calibrated flags what it finds; calibrated, it fails and asks', () => {
-    expect(Object.values(CHECK_CALIBRATED)).toEqual([false, false, false, false, false, false]);
+    expect(CHECK_CALIBRATED).toEqual({ SIZE_MISMATCH: false, PARTS_INTERSECT: true, PART_FLOATS: true, COLOUR_DIFFERS: false, PATTERN_DIRECTION: false, PATTERN_SCALE: false });
     const found = clean({
       size: checkSize(comparison('MISMATCH', 1.4)),
       intersect: checkPartsIntersect(sunk.instances, sunk.blueprint),
       floats: checkPartFloats(lifted.instances, lifted.blueprint),
       colours: [checkColour({ material: 'cloth', stated: '#b8a68a', sampled: '#5b4a36', spread: 6, used: 'stated' }, 'fabric')],
     });
+    // As decided on 2026-11-15: parts through each other and parts that float fail and ask now; the size and the
+    // colour flag what they find, without a question, until they are calibrated.
     const before = assembleCheckTable(found);
-    for (const code of ['SIZE_MISMATCH', 'PARTS_INTERSECT', 'PART_FLOATS', 'COLOUR_DIFFERS']) expect(rowOf(before.rows, code)).toMatchObject({ level: 'FLAG', calibrated: false, question: false });
-    expect(before.band).toBe('GOOD');
-    expect(before.counts.FLAG).toBe(4);
+    for (const code of ['PARTS_INTERSECT', 'PART_FLOATS']) expect(rowOf(before.rows, code)).toMatchObject({ level: 'FAIL', calibrated: true, question: true });
+    for (const code of ['SIZE_MISMATCH', 'COLOUR_DIFFERS']) expect(rowOf(before.rows, code)).toMatchObject({ level: 'FLAG', calibrated: false, question: false });
+    expect(before.band).toBe('NEEDS_WORK');
+    expect([before.counts.FAIL, before.counts.FLAG]).toEqual([2, 2]);
+    // Held back, every one of them only flags: the band is not lowered.
+    const none = Object.fromEntries(CALIBRATED_CODES.map((code) => [code, false]));
+    const held = assembleCheckTable({ ...found, calibrated: none });
+    for (const code of ['SIZE_MISMATCH', 'PARTS_INTERSECT', 'PART_FLOATS', 'COLOUR_DIFFERS']) expect(rowOf(held.rows, code)).toMatchObject({ level: 'FLAG', calibrated: false, question: false });
+    expect(held.band).toBe('GOOD');
     const all = Object.fromEntries(CALIBRATED_CODES.map((code) => [code, true]));
     const after = assembleCheckTable({ ...found, calibrated: all });
     for (const code of ['SIZE_MISMATCH', 'PARTS_INTERSECT', 'PART_FLOATS']) expect(rowOf(after.rows, code)).toMatchObject({ level: 'FAIL', calibrated: true, question: true });
     expect(rowOf(after.rows, 'COLOUR_DIFFERS')).toMatchObject({ level: 'FAIL', question: false });
     expect(after.band).toBe('NEEDS_WORK');
     // One at a time: only the calibrated one fails.
-    const one = assembleCheckTable({ ...found, calibrated: { PART_FLOATS: true } });
+    const one = assembleCheckTable({ ...found, calibrated: { ...none, PART_FLOATS: true } });
     expect(one.rows.filter((row) => row.level === 'FAIL').map((row) => row.code)).toEqual(['PART_FLOATS']);
     expect(rowOf(one.rows, 'PART_FLOATS').detail).toMatchObject({ count: 1, toleranceMm: 5, lyingReachMm: 30, floating: [{ parts: ['rim', 'cushion'], kind: 'NO_SUPPORT' }] });
     expect(rowOf(one.rows, 'PARTS_INTERSECT').detail).toMatchObject({ toleranceMm: 3, pairs: expect.arrayContaining([expect.objectContaining({ kind: expect.stringMatching(/PIERCES|CUTS|SUNK/) })]) });
@@ -235,7 +243,29 @@ describe('every check of a built version', () => {
     expect(rowOf(table.rows, 'FRAME_UNMEASURED')).toMatchObject({ level: 'OK', detail: { outcome: 'NO_FRAME' } });
     expect(table.rows.some((row) => row.code === 'FRAME_END_LOOSE')).toBe(false);
     expect(rowOf(table.rows, 'GLB_VALIDATION').level).toBe('OK');
-    expect(table.rows.filter((row) => row.level === 'FAIL')).toEqual([]);
+    // What fails is what is wrong with the sample: the three parts sunk in its body.
+    expect(table.rows.filter((row) => row.level === 'FAIL').map((row) => row.code)).toEqual(['PARTS_INTERSECT']);
+    expect(table.rows.filter((row) => row.code === 'PATTERN_SEAM').map((row) => row.level)).toEqual(['OK', 'OK', 'OK']);
+    expect(table.band).toBe('NEEDS_WORK');
+  });
+
+  it('a tile of mirror images and a tile with a seam fail now, calibrated or not: they are our own code\'s', () => {
+    const direction = { outcome: 'MIRRORED', patchDeg: 60.1, patchCoherence: 0.5, expectedDeg: 60.1, tileDeg: [58.5, 121.6, 121.5, 58.4], tileCoherence: [0.48, 0.48, 0.48, 0.48], worstDeg: 61.5, toleranceDeg: 15, tileMirror: [1, 1], patchMirror: [0.05, 0.02] } as const;
+    const scale = { outcome: 'KEPT', repeatMm: 16, expectedRepeatMm: 15.8, patchPeriodMm: null, tilePeriodMm: null } as const;
+    const seam = { outcome: 'NONE', ratio: 2.4, line: 'EDGE_UPRIGHT', stepGrey: 5.1, usualGrey: 2.1, patchRatio: 3.21, timesPatch: 0.75, timesMost: 2, stepLeast: 3 } as const;
+    const pattern = (over: object) => ({ material: 'rope', direction: { ...direction, outcome: 'KEPT' }, scale, seam, reason: null, ...over }) as CheckTableInput['patterns'][number];
+    const mirrored = assembleCheckTable(clean({ patterns: [pattern({ direction: { ...direction, tileDeg: [...direction.tileDeg], tileCoherence: [...direction.tileCoherence], tileMirror: [1, 1], patchMirror: [0.05, 0.02] } })] }));
+    expect(rowOf(mirrored.rows, 'PATTERN_DIRECTION')).toMatchObject({ level: 'FAIL', question: false, detail: { material: 'rope', outcome: 'MIRRORED', tileMirror: [1, 1] } });
+    expect(mirrored.band).toBe('NEEDS_WORK');
+    // A direction that only turned is still a flag until the tolerance is calibrated.
+    const turned = assembleCheckTable(clean({ patterns: [pattern({ direction: { ...direction, outcome: 'TURNED' } })] }));
+    expect(rowOf(turned.rows, 'PATTERN_DIRECTION')).toMatchObject({ level: 'FLAG', calibrated: false, question: false });
+    expect(turned.band).toBe('GOOD');
+    const seamed = assembleCheckTable(clean({ patterns: [pattern({ seam: { ...seam, outcome: 'SEAM', ratio: 21.86, line: 'MID_LEVEL', stepGrey: 61.2, usualGrey: 2.8, timesPatch: 6.81 } })] }));
+    expect(rowOf(seamed.rows, 'PATTERN_SEAM')).toMatchObject({ level: 'FAIL', independent: 'partly', detail: { outcome: 'SEAM', timesPatch: 6.81, line: 'MID_LEVEL' } });
+    expect(seamed.band).toBe('NEEDS_WORK');
+    const unread = assembleCheckTable(clean({ patterns: [{ material: 'rope', direction: null, scale: null, seam: null, reason: 'NOT_APPLIED' }] }));
+    expect(unread.rows.filter((row) => row.code.startsWith('PATTERN_')).map((row) => [row.code, row.level, row.detail.reason])).toEqual([['PATTERN_DIRECTION', 'NOT_CHECKED', 'NOT_APPLIED'], ['PATTERN_SCALE', 'NOT_CHECKED', 'NOT_APPLIED'], ['PATTERN_SEAM', 'NOT_CHECKED', 'NOT_APPLIED']]);
   });
 
   it('checks nothing it was not given: a draft that cannot be read gives a table of what was not checked', async () => {
@@ -255,7 +285,7 @@ describe('every check of a built version', () => {
 
   it('a floating part in a built version reaches the table with its numbers', () => {
     const hovering = built({ boxes: [box('base', p(0, 0, 0), p(1000, 300, 600)), box('shelf', p(200, 340, 100), p(800, 360, 500), { role: 'shelf' })] }, { width: 1, depth: 0.6, height: 1 });
-    const table = assembleCheckTable(clean({ intersect: checkPartsIntersect(hovering.instances, hovering.blueprint), floats: checkPartFloats(hovering.instances, hovering.blueprint), calibrated: { PART_FLOATS: true } }));
+    const table = assembleCheckTable(clean({ intersect: checkPartsIntersect(hovering.instances, hovering.blueprint), floats: checkPartFloats(hovering.instances, hovering.blueprint) }));
     expect(rowOf(table.rows, 'PART_FLOATS')).toMatchObject({ level: 'FAIL', question: true, detail: { count: 1, floating: [{ parts: ['shelf'], kind: 'NO_SUPPORT', gapMm: 40, nearest: 'base', contacts: 0 }] } });
   });
 });
