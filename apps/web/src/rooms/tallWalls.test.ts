@@ -1,7 +1,7 @@
 import { Group, Mesh, MeshStandardMaterial, BufferGeometry, type Plane } from 'three';
 import { describe, expect, it } from 'vitest';
 import { wallsOf, type DollhouseRoomGeometry } from '@keyif/scene-engine';
-import { exteriorLifts, liftedWallRects, liftRangePlanes, mergeWallLifts, nestedLowWalls, setGroupAlpha, wallsCoplanar, wholeWallLifts } from './tallWalls';
+import { exteriorLifts, liftedWallRects, liftRangePlanes, mergeWallLifts, nestedLowWalls, nestedTwinWalls, setGroupAlpha, wallsCoplanar, wholeWallLifts } from './tallWalls';
 
 const rect = (w: number, d: number, x = 0, z = 0): DollhouseRoomGeometry => {
   const pts: [number, number][] = [[0, 0], [w, 0], [w, d], [0, d]];
@@ -42,6 +42,16 @@ describe('nestedLowWalls', () => {
     const big = { ...rect(6, 4), spaceId: 'big' } as DollhouseRoomGeometry;
     const small = { ...rect(2, 2), spaceId: 'small' } as DollhouseRoomGeometry;
     expect(nestedLowWalls([big, small], [{ aId: 'big', bId: 'small', share: 1 }], new Set(['small'])).size).toBe(0);
+  });
+  it('nestedTwinWalls: each low wall maps to the smaller room\'s wall standing in its plane; none when either room is not tall', () => {
+    const big = { ...rect(6, 4), spaceId: 'big' } as DollhouseRoomGeometry;
+    const small = { ...rect(2, 2, 0.07, 0), spaceId: 'small' } as DollhouseRoomGeometry;
+    const pairs = [{ aId: 'big', bId: 'small', share: 1 }];
+    const twins = nestedTwinWalls([big, small], pairs, new Set(['big', 'small']));
+    expect([...twins].sort()).toEqual([['big:0', 'small:0'], ['big:3', 'small:3']]);
+    // The twins and the low walls are the same walls.
+    expect([...twins.keys()].sort()).toEqual([...nestedLowWalls([big, small], pairs, new Set(['big', 'small']))].sort());
+    expect(nestedTwinWalls([big, small], pairs, new Set(['small'])).size).toBe(0);
   });
   it('wallsCoplanar needs parallel walls within the distance that overlap', () => {
     const a = { id: 'a', ax: 0, az: 0, bx: 4, bz: 0, y0: 0, y1: 2 };
