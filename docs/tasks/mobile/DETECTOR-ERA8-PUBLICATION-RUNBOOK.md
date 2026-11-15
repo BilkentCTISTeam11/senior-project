@@ -40,3 +40,16 @@ Never delete published era files or locks by hand; write a recovery plan first.
 - **Commons review path does not exist yet.** The review server and CLI only handle homes/stores (`init` needs kind, consent, E/M code, heldout_check).
   Searched 2026-11-14: `review_server.py` has no public-image support. Needs its own spec and architect review; do not fit Commons into a fake home.
 - Release stays gated by the lawyer pack (CC BY-SA training images).
+
+## Run log (2026-11-15)
+- Server had rebooted; owner unlocked the container (`sudo renoda-veri-ac`). M9 acked the block; owner: other server users will not act.
+- Pre-checks: 62 homes, no `.review.lock`, E02 created 2026-11-13 (after era7). M13 is an ordinary store video (no separate "M13 TV" window).
+- Backup `~/renoda-veri/.tmp/era8-20261115T135802Z` (SHA256SUMS, H0 de4ac02f...). Staged package = git archive of 42ac13c4 (classes sha e8e3932c...).
+- Snapshot: 62 homes, 4090 reviewed frames, registry sha256 e33a3832..., snapshot_at 2026-11-15T13:58:57.858704Z, T8 = 2026-11-15T13:58:57Z.
+- Final commit 59225b4f (served_from=T8; no test needed adapting), independent review: no blocking findings. Suites 497/10 skipped and 310/3 skipped.
+- Deploy 59225b4f at 14:03:11Z: tree sha verified, classes digest e8e3932c, server pytest 507 passed / 302 passed 11 skipped.
+- class-map.json: `stairs` <- OI `Stairs` appended (backup `class-map.json.pre-era8`, new sha c8203c1c...). Public cache NOT rebuilt yet (separate stop point before export).
+- Services: listening=61/61, every `/api/state` 88 classes. Six preserve services bumped `revision`/`saved_at` at start; content compare without
+  those two keys: 0 files changed.
+- Read-only verification (config final-2026-11-era7-all60): 60 homes rule `frozen_era7_sizes_plus_era8`, stale 0, rescoped 4090.
+- Step 7 started: `era8_pending_loop.sh` (M01..M60, E01/E02 skipped), tmux `era8-pending`, log `pending-loop.log`. M01 and M02: 0 boxes.
