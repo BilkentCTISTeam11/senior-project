@@ -117,7 +117,7 @@ describe('matchYaw behaviour against the worker predicates, WITH axis masks', ()
 describe('S5: the worker swaps exactly the products the editor calls front-less', () => {
   it('every COMPAT pair, both anchors, three heights', () => {
     let pairs = 0;
-    for (const [rawKey, slugs] of [...Object.entries(COMPAT), ['appliances.refrigerator', [['buzdolabi', 1]]], ['lighting.spotlight', [['spot', 1]]]] as Array<[string, ReadonlyArray<readonly [string, number]>]>) {
+    for (const [rawKey, slugs] of [...Object.entries(COMPAT), ['appliances.refrigerator', [['buzdolabi', 1]]], ['lighting.spotlight', [['spot', 1]]], ['decor.vase', [['vazo-obje', 1]]], ['decor.basket', [['kutu-sepet', 1]]], ['lighting.floor_lamp', [['lambader', 1]]], ['seating.stool', [['tabure', 1]]]] as Array<[string, ReadonlyArray<readonly [string, number]>]>) {
       const key = toCaptureKey(rawKey);
       for (const [slug] of slugs) for (const boxAnchor of ['FLOOR', 'CEILING'] as AnchorType[]) for (const height of [0.02, 0.45, 2]) {
         const wallType = WALL_PREFIXES.some((p) => key.startsWith(p));
@@ -132,6 +132,8 @@ describe('S5: the worker swaps exactly the products the editor calls front-less'
       }
     }
     expect(pairs).toBeGreaterThan(150);
+    // The owner's front-less slugs (review L1) are swappable on the worker side.
+    for (const slug of ['tabure', 'lambader', 'vazo-obje', 'kutu-sepet']) expect(swapAllowed({ category: 'decor.vase', wallType: false }, { slug, dims: [0.4, 0.5, 0.4] }), slug).toBe(true);
   });
   it('the offline reference policy swaps every non-wall product (the golden replay)', () => {
     expect(swapAllowed({ category: 'seating.chair', wallType: false }, { slug: 'sandalye', dims: [0.5, 0.9, 0.5] }, 'all')).toBe(true);

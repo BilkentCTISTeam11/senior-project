@@ -62,6 +62,8 @@ const mount = (patch: Partial<MatchUiState> = {}) => {
   act(() => root.render(<QueryClientProvider client={new QueryClient()}><I18nextProvider i18n={i18n}><Harness /></I18nextProvider></QueryClientProvider>));
 };
 
+/** The stored claim of an automatic apply (`design.applied`): what tells a later session that an AUTO row was placed by itself. */
+const CLAIMED = { applied: { runId: 'r1', applyId: 'a1', at: '2026-11-15T10:00:00.000Z', designVersion: 1 }, entries: {} };
 const open = () => act(() => { useEditorStore.setState({ sheet: 'match' }); });
 
 beforeEach(async () => {
@@ -182,7 +184,7 @@ describe('M9-5 sheet copy', () => {
       entry('sofa', { tier: 'AUTO', reasonCode: 'AUTO_SIZE', reasonTr: 'Ölçüye göre yerleştirildi · aynı ölçüde başka ürünler de var', autoBasis: 'size', autoAmbiguous: true }),
       entry('c1'), proposal.entries[2]!, proposal.entries[3]!, proposal.entries[4]!,
     ]);
-    mount({ proposal: ambiguous });
+    mount({ proposal: ambiguous, design: CLAIMED });
     open();
     click(qa('button').find((b) => b.textContent === 'Tümünü yerleştir')!);
     const sofa = rowOf('sofa')!;
@@ -194,8 +196,8 @@ describe('M9-5 sheet copy', () => {
 
   it('a loose size AUTO row says the product is close in size with the difference, and keeps Kutuya dön', () => {
     const base = entry('sofa', { tier: 'AUTO', reasonCode: 'AUTO_SIZE', reasonTr: 'x', autoBasis: 'size', autoLoose: true });
-    const loose = proposalOf([{ ...base, candidates: base.candidates.map((c, i) => (i === 0 ? { ...c, sizeDeltaCm: { w: 0, d: 7.6, h: -2 } } : c)) }, entry('c1'), proposal.entries[2]!, proposal.entries[3]!, proposal.entries[4]!]);
-    mount({ proposal: loose });
+    const loose = proposalOf([{ ...base, candidates: base.candidates.map((c, i) => (i === 0 ? { ...c, sizeDeltaCm: { w: 7.6, d: 0, h: -2 } } : c)) }, entry('c1'), proposal.entries[2]!, proposal.entries[3]!, proposal.entries[4]!]);
+    mount({ proposal: loose, design: CLAIMED });
     open();
     click(qa('button').find((b) => b.textContent === 'Tümünü yerleştir')!);
     const sofa = rowOf('sofa')!;
@@ -205,7 +207,7 @@ describe('M9-5 sheet copy', () => {
   });
 
   it('an AUTO row says how it was placed and can be swapped or returned to its box like any other', () => {
-    mount();
+    mount({ design: CLAIMED });
     open();
     click(qa('button').find((b) => b.textContent === 'Tümünü yerleştir')!);
     const sofa = rowOf('sofa')!;

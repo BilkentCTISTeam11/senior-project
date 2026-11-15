@@ -3,7 +3,7 @@ import { SceneDocumentSchema } from '@keyif/scene-schema';
 import { testI18n } from '../../test-i18n';
 import { reasonText } from './matchCopy';
 import { buildMatchedItem } from './matchPlacement';
-import { buildRows, planMatchApply, planMatchRevert, rowPicks, type MatchApplyContext } from './matchPlan';
+import { buildRows, entryAxisMask, planMatchApply, planMatchRevert, rowPicks, type MatchApplyContext } from './matchPlan';
 import { entry, obj, product, productMap, proposalOf, scanRoom, scene } from './matchTestKit';
 import { parseProposal } from './matchTypes';
 
@@ -76,11 +76,26 @@ describe('planMatchApply with entry.level', () => {
     expect(plan.scene.items[0]!.position.y).toBe(0.15);
     expect(planMatchApply(ctx(room), pick({ level: undefined })).skipped).toEqual([{ capturedId: 'pl', reason: 'LEVEL_MISMATCH' }]);
   });
-  it('never corrects a box the user moved (a row tap may place over it): the level is ignored for it', () => {
-    const moved = scene({ capturedEdits: [{ capturedId: 'pl', move: { dx: 0.1, dz: 0, dRotationY: 0 } }] });
-    const plan = planMatchApply(ctx(room, { scene: moved, allowEdited: true }), pick());
-    expect(plan.placed).toHaveLength(0);
-    expect(plan.skipped).toEqual([{ capturedId: 'pl', reason: 'LEVEL_MISMATCH' }]);
+  // Orchestrator decision M1 (owner Q3 (a): a floor item on a raised area stands on it): a detector box the user MOVED is placeable on the level under its moved
+  // footprint (the hints' share rule); the matcher's `entry.level` was for where the scan saw it.
+  const movedBy = (dx: number) => scene({ capturedEdits: [{ capturedId: 'pl', move: { dx, dz: 0, dRotationY: 0 } }] });
+  it('M1: a moved detector floor box takes the level under its MOVED footprint: onto the podium it stands on it, off it it stands on the floor, with or without entry.level', () => {
+    for (const patch of [{}, { level: undefined }]) {
+      const onto = planMatchApply(ctx(room, { scene: movedBy(0.1), allowEdited: true }), pick(patch)); // still on the podium (x 4.6)
+      expect(onto.placed, 'on the podium').toHaveLength(1);
+      expect(onto.scene.items[0]!.position.y).toBe(0.15);
+      const off = planMatchApply(ctx(room, { scene: movedBy(-2.6), allowEdited: true }), pick(patch)); // x 1.9: on the floor, away from the stale entry.level
+      expect(off.placed, 'off the podium').toHaveLength(1);
+      expect(off.scene.items[0]!.position.y).toBe(0);
+    }
+  });
+  it('M1: a moved box that is not a detector floor box (RoomPlan, corrected) keeps the stale-y test', () => {
+    for (const patch of [{ source: 'ROOMPLAN' as const }, { userCorrected: true }]) {
+      const r = scanRoom([obj('pl', 'decor.plant', 4.5, 2, patch)], { raisedAreas: [podium] });
+      const plan = planMatchApply(ctx(r, { scene: movedBy(0.1), allowEdited: true }), pick());
+      expect(plan.placed).toHaveLength(0);
+      expect(plan.skipped).toEqual([{ capturedId: 'pl', reason: 'LEVEL_MISMATCH' }]);
+    }
   });
 });
 
@@ -103,7 +118,7 @@ describe('entry.place for a single bound curtain', () => {
     const follower = entry('f', { groupId: 'g', mergedInto: 'k' });
     const rows = buildRows(proposalOf([leader, follower]), room, scene());
     const plan = planMatchApply(ctx(room, { products: productMap(wall) }), rowPicks(rows[0]!, 'p1'));
-    expect(plan.scene.capturedEdits!.find((x) => x.capturedId === 'f')).toEqual({ capturedId: 'f', hidden: true });
+    expect(plan.scene.capturedEdits!.find((x) => x.capturedId === 'f')).toEqual({ capturedId: 'f', hidden: true, hiddenByItemId: plan.placed[0]!.itemId });
     const back = planMatchRevert({ scene: plan.scene, proposal: proposalOf([leader, follower]), decisions: undefined, remove: withoutItems }, undefined);
     expect(back.scene.capturedEdits ?? []).toEqual([]);
   });
@@ -121,7 +136,7 @@ describe('entry.absorbs (R5, owner Q8 (a))', () => {
   it('hides the twin box with the placed product, in the same scene (one commit, so one undo step); the scene validates', () => {
     const plan = apply();
     expect(plan.placed).toHaveLength(1);
-    expect(plan.scene.capturedEdits!.find((e) => e.capturedId === 'b')).toEqual({ capturedId: 'b', hidden: true });
+    expect(plan.scene.capturedEdits!.find((e) => e.capturedId === 'b')).toEqual({ capturedId: 'b', hidden: true, hiddenByItemId: plan.placed[0]!.itemId });
     expect(SceneDocumentSchema.safeParse(plan.scene).success).toBe(true);
     // The twin's row (a KEEP row) turns hidden with it.
     expect(buildRows(proposal, room, plan.scene).find((r) => r.entry.capturedId === 'b')!.state).toBe('hidden');
@@ -175,5 +190,68 @@ describe('LOW-quality rows speak the user\'s language', () => {
     expect(reasonText(en, low('FRAGMENT'))).toBe('Approximate: the box was seen incompletely · a fragment');
     expect(reasonText(en, low('SOMETHING_NEW'))).toBe('Yaklaşık: kutu eksik görüldü · parça');
     expect(reasonText(en, low())).toBe('Yaklaşık: kutu eksik görüldü · parça');
+  });
+});
+
+// Review H1: a revert brings back exactly the boxes THIS apply hid.
+describe('revert un-hides only what the apply hid (review H1)', () => {
+  const kept = obj('a', 'decor.plant', 2, 2, { width: 0.8, depth: 0.8 });
+  const twin = obj('b', 'decor.plant', 2.1, 2.1, { width: 0.5, depth: 0.5 });
+  const keptEntry = entry('a', { absorbs: ['b'] });
+  const revert = (scn: ReturnType<typeof scene>, proposal: ReturnType<typeof proposalOf> | null, only?: string[]) => planMatchRevert({ scene: scn, proposal, decisions: undefined, remove: withoutItems }, only);
+
+  it('a twin the user hid before the apply stays hidden through "Tümünü geri al" and "Kutuya dön"; the apply left it unmarked', () => {
+    const userHid = scene({ capturedEdits: [{ capturedId: 'b', hidden: true }] });
+    const plan = planMatchApply(ctx(scanRoom([kept, twin]), { scene: userHid }), [{ entry: keptEntry, productId: 'p1' }]);
+    expect(plan.scene.capturedEdits!.find((e) => e.capturedId === 'b')).toEqual({ capturedId: 'b', hidden: true });
+    for (const only of [undefined, plan.placed.map((p) => p.itemId)]) {
+      const back = revert(plan.scene, proposalOf([keptEntry]), only);
+      expect(back.scene.capturedEdits ?? []).toEqual([{ capturedId: 'b', hidden: true }]);
+    }
+  });
+  it('a run member the user hid before the apply stays hidden; the one the apply hid comes back', () => {
+    const k = obj('k', 'textiles.curtain', 2.8, 0.075, { anchor: 'WALL', width: 0.9, depth: 0.15, height: 2.4 });
+    const m1 = obj('m1', 'textiles.curtain', 2.3, 0.075, { anchor: 'WALL', width: 0.4, depth: 0.15, height: 0.8 });
+    const m2 = obj('m2', 'textiles.curtain', 3.5, 0.075, { anchor: 'WALL', width: 0.4, depth: 0.15, height: 0.8 });
+    const wall = product('p1', { anchorType: 'WALL', allowedAnchors: ['WALL'], depth: 0.1, height: 2.4, width: 1.9 });
+    const leader = entry('k', { place: { x: 3, z: 0.075, width: 1.9, members: ['k', 'm1', 'm2'] } });
+    const plan = planMatchApply(ctx(scanRoom([k, m1, m2]), { scene: scene({ capturedEdits: [{ capturedId: 'm1', hidden: true }] }), products: productMap(wall) }), [{ entry: leader, productId: 'p1' }]);
+    const back = revert(plan.scene, proposalOf([leader]));
+    expect(back.scene.capturedEdits ?? []).toEqual([{ capturedId: 'm1', hidden: true }]);
+  });
+  it('a twin hidden by an earlier apply comes back although the current proposal (a rerun) no longer lists absorbs, and survives a save and reload of the scene', () => {
+    const plan = planMatchApply(ctx(scanRoom([kept, twin])), [{ entry: keptEntry, productId: 'p1' }]);
+    const reloaded = SceneDocumentSchema.parse(JSON.parse(JSON.stringify(plan.scene)));
+    expect(reloaded.capturedEdits!.find((e) => e.capturedId === 'b')).toMatchObject({ hidden: true, hiddenByItemId: plan.placed[0]!.itemId });
+    for (const proposal of [proposalOf([entry('a')]), null, proposalOf([])]) {
+      expect(revert(reloaded, proposal).scene.capturedEdits ?? []).toEqual([]);
+    }
+  });
+  it('reverting a different item leaves the twin hidden; the marker never outlives the hiding', () => {
+    const plan = planMatchApply(ctx(scanRoom([kept, twin])), [{ entry: keptEntry, productId: 'p1' }]);
+    expect(revert(plan.scene, null, ['unrelated']).scene.capturedEdits!.find((e) => e.capturedId === 'b')!.hidden).toBe(true);
+  });
+});
+
+describe('entryAxisMask (review L4): a stale p1b.3 detector entry has no mask on the proposal', () => {
+  const room = scanRoom([obj('d', 'decor.plant', 1, 1), obj('r', 'decor.plant', 2, 2, { source: 'ROOMPLAN' }), obj('c', 'decor.plant', 3, 3, { userCorrected: true })]);
+  it('is inferred from a detector box, absent for RoomPlan and corrected boxes, and the entry\'s own mask wins', () => {
+    expect(entryAxisMask(entry('d'), room)).toEqual([true, true, false]);
+    expect(entryAxisMask(entry('r'), room)).toBeUndefined();
+    expect(entryAxisMask(entry('c'), room)).toBeUndefined();
+    expect(entryAxisMask({ ...entry('d'), axisMask: [false, true, true] }, room)).toEqual([false, true, true]);
+    expect(entryAxisMask(entry('nope'), room)).toBeUndefined();
+  });
+});
+
+describe('a bound run places at the opening centre whatever the leader\'s raw yaw (review L2)', () => {
+  it('a leader whose detector yaw is a quarter turn off does not shift the wall point', () => {
+    const wall = product('p1', { anchorType: 'WALL', allowedAnchors: ['WALL'], depth: 0.1, height: 2.4, width: 1.9, categorySlug: 'perde' });
+    const run = (rotationY: number) => planMatchApply(ctx(scanRoom([obj('k', 'textiles.curtain', 3.4, 0.075, { anchor: 'WALL', width: 0.9, depth: 0.15, height: 2.4, rotationY })]), { products: productMap(wall) }), [{ entry: entry('k', { place: { x: 3.4, z: 0.075, width: 1.9, members: ['k'] } }), productId: 'p1' }]).scene.items[0]!;
+    const straight = run(0);
+    const crooked = run(Math.PI / 2); // 90 degrees wrong: the back point used to land 7.5 cm sideways
+    expect(crooked.position.x).toBeCloseTo(straight.position.x, 9);
+    expect(straight.position.x).toBeCloseTo(3.4, 9);
+    expect(crooked.wallIndex).toBe(0);
   });
 });

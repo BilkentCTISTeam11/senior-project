@@ -11,7 +11,7 @@ import { useEditorStore } from '../editor.store';
 import { acceptRows, answerQuestion, boxBack, ensureCandidateProducts, keepBox, placeAll, placeRow, previewRevertAll, reopenCatalogue, reopenKept, reopenQuestion, revertAll, showRow, undoRevertAll, type RowNotes } from '../match/matchActions';
 import { reasonText } from '../match/matchCopy';
 import { useMatchStore } from '../match/match.store';
-import { applyFrontVeto, facingQuestionItemIds, type MatchRow } from '../match/matchPlan';
+import { applyFrontVeto, entryAxisMask, facingQuestionItemIds, type MatchRow } from '../match/matchPlan';
 import { applyOpeningStyles, ensureOpeningProducts } from '../match/openingActions';
 import { bulkStyleRows, openOpeningRows } from '../match/openingRows';
 import { ensureSurfaceProducts } from '../match/surfaceActions';
@@ -289,6 +289,8 @@ function MatchRowView({ row, label, note, readOnly, yawContexts, onNotes }: { ro
   const answer = useMatchStore((s) => s.design?.entries[row.entry.capturedId]?.answer);
   const object = room?.capturedObjects.find((o) => o.id === row.entry.capturedId);
   const entry = row.entry;
+  // The measured axes: the entry's own mask, or (a stale run without one) the one inferred from a detector box.
+  const axisMask = room ? entryAxisMask(entry, room) : entry.axisMask;
   const titleId = `match-row-${row.key}`;
   const reasonId = `${titleId}-why`;
   const choosing = row.state === 'open' || row.state === 'answered' || row.state === 'placed' || row.state === 'reviewed';
@@ -298,24 +300,26 @@ function MatchRowView({ row, label, note, readOnly, yawContexts, onNotes }: { ro
   const yawCtx = yawContexts?.(entry.capturedId);
   const placedOf = (c: (typeof entry.candidates)[number]) => {
     const p = products[c.productId];
-    return yawCtx && p ? placedSize(matchYawClass(yawCtx.box, p), candidateOrientation(yawCtx.box, c.sizeDeltaCm, p, entry.axisMask), yawCtx.box, c, p, entry.axisMask) : { sizeDeltaCm: c.sizeDeltaCm, fits: c.fits };
+    return yawCtx && p ? placedSize(matchYawClass(yawCtx.box, p), candidateOrientation(yawCtx.box, c.sizeDeltaCm, p, axisMask), yawCtx.box, c, p, axisMask) : { sizeDeltaCm: c.sizeDeltaCm, fits: c.fits };
   };
   // M9-7a: a placed fronted item the scan could not vouch for gets "Yönü doğru mu?" with a one-tap turn (only the items that qualify, one undo step).
   const facing = useMemo(() => (room && scene ? facingQuestionItemIds(row, { room, scene, products, ...(yawContexts ? { yawContexts } : {}) }) : []), [row, room, scene, products, yawContexts]);
   // An AUTO row says it was placed by itself only when the automatic apply really placed it: a row the front veto (R7) kept open, and a placed row that came from
-  // a tap or "Tümünü yerleştir", is a proposal like any other. The automatic apply's items are remembered for the session (`auto`); without them (a reload) the
-  // veto still tells which AUTO rows could not have been auto-placed.
+  // a tap or "Tümünü yerleştir", is a proposal like any other. The automatic apply's items are remembered for the session (`auto`); in another session the stored claim
+  // (`design.applied`, written when the automatic apply was claimed) says an automatic apply happened for this design, and the veto still tells which AUTO rows it
+  // could not have placed. No claim: nothing was placed by itself.
   const auto = useMatchStore((s) => s.auto);
   const frontVetoed = useMemo(() => {
     if (entry.tier !== 'AUTO' || !room || !scene) return false;
     const picks = row.entries.flatMap((e) => (!e.mergedInto && e.candidates[0] ? [{ entry: e, productId: e.candidates[0].productId }] : []));
     return applyFrontVeto(picks, { room, scene, products, ...(yawContexts ? { yawContexts } : {}) }).length < picks.length;
   }, [entry.tier, row.entries, room, scene, products, yawContexts]);
-  const autoPlaced = entry.tier === 'AUTO' && (auto ? row.itemIds.some((id) => auto.itemIds.includes(id)) : !frontVetoed);
+  const applied = useMatchStore((s) => s.design?.applied);
+  const autoPlaced = entry.tier === 'AUTO' && (auto ? row.itemIds.some((id) => auto.itemIds.includes(id)) : applied !== undefined && !frontVetoed);
   // A box with no measured axis says nothing about its size: "Sığmayabilir" would be a claim (the LOW row shows the "Yaklaşık" card instead).
-  const allMasked = entry.axisMask?.every((measured) => !measured) === true;
+  const allMasked = axisMask?.every((measured) => !measured) === true;
   const top = entry.candidates[0];
-  const reason = reasonText(t, top ? { ...entry, candidates: [{ sizeDeltaCm: placedOf(top).sizeDeltaCm }] } : entry);
+  const reason = reasonText(t, top ? { ...entry, ...(axisMask ? { axisMask } : {}), candidates: [{ sizeDeltaCm: placedOf(top).sizeDeltaCm }] } : entry);
   // An AUTO entry that was not placed (the design was not fresh, or it is approximate) must not say it was placed by itself.
   const showReason = !!reason && !(entry.tier === 'AUTO' && (row.state === 'open' || !autoPlaced)) && (row.state === 'open' || row.state === 'placed' || row.state === 'reviewed');
   const highlight = (on: boolean) => {
@@ -406,7 +410,7 @@ function MatchRowView({ row, label, note, readOnly, yawContexts, onNotes }: { ro
             const placed = placedOf(c);
             const d = placed.sizeDeltaCm;
             // The biggest difference over the axes the scan measured (an unmeasured default depth says nothing).
-            const mask = entry.axisMask;
+            const mask = axisMask;
             const big = [mask?.[0] === false ? 0 : d.w, mask?.[2] === false ? 0 : d.d, mask?.[1] === false ? 0 : d.h].reduce((a, b) => (Math.abs(b) > Math.abs(a) ? b : a), 0);
             const placedNow = row.itemIds.some((id) => scene?.items.find((i) => i.id === id)?.productId === p.id);
             return (

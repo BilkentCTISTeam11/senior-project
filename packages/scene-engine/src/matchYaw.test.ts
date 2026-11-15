@@ -231,6 +231,14 @@ describe('resolveMatchYaw (spec 7.1)', () => {
 
 const normalised = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
+describe('front-less slugs (review L1, owner decision)', () => {
+  it('stools, floor lamps, vases / objects and baskets have no front; a chair still has one', () => {
+    const c = ctxOf([box('x', 'seating.chair', 0.4, 0.4, 2.5, 2.0)], 'x');
+    for (const slug of ['tabure', 'lambader', 'vazo-obje', 'kutu-sepet', 'puf', 'bitki', 'sehpa']) expect(matchYawClass(c.box, product(slug, 0.4, 0.4, 0.5)), slug).toBe('FRONTLESS');
+    expect(matchYawClass(c.box, product('sandalye', 0.4, 0.4, 0.9))).toBe('SEAT');
+  });
+});
+
 describe('matcherDims, candidateOrientation, placedSize, frontVeto (spec 4.1, 4.4)', () => {
   const withBounds = (bw: number | null, bh: number | null, bd: number | null) => ({
     width: 0.6, height: 0.7, depth: 0.7, asset: { glbUrl: 'x.glb', boundsWidth: bw, boundsHeight: bh, boundsDepth: bd },

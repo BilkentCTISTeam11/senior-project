@@ -878,6 +878,11 @@ export const CapturedEditSchema = z.object({
     })
     .optional(),
   replacedByItemId: z.string().min(1).optional(),
+  /**
+   * M9-7 review H1: the item whose placement hid this scanned box (a matched curtain run's other boxes, a twin box of the same item). Only a hiding the MATCH apply
+   * did carries it, so reverting that item brings back exactly those boxes and never one the user hid. Absent: hidden by the user (or by an older apply).
+   */
+  hiddenByItemId: z.string().min(1).optional(),
 });
 export type CapturedEdit = z.infer<typeof CapturedEditSchema>;
 const CapturedEditsSchema = z

@@ -271,3 +271,47 @@ for (const kind of ['plain', 'widest'] as const) {
     console.log(lines.join('\n'));
   });
 }
+
+/** Review M2: the angle badge is a 44 px target (a label around the field), and both badges stay on screen when the toolbar is dragged to the top edge (they flip below it). */
+test('toolbar badges: a 44 px angle target, and both badges flip below the toolbar at the top edge', async ({ page, baseURL }, testInfo) => {
+  test.skip(testInfo.project.name !== 'mobile', 'phone widths');
+  const port = new URL(baseURL!).port;
+  await mockApi(page, port);
+  await page.setViewportSize({ width: 393, height: 800 });
+  await page.goto(`/editor/${DESIGN_ID}`);
+  await expect(page.getByTestId('editor')).toBeVisible();
+  await page.getByTestId('match-review').click();
+  await page.getByTestId('match-place-all').click();
+  const chairs = page.locator('[data-testid="match-row"][data-captured-id="c1"]');
+  await expect(chairs).toHaveAttribute('data-row-state', 'placed');
+  await chairs.getByRole('button', { name: /Göster/ }).click();
+  await page.getByRole('button', { name: 'Kapat' }).first().click();
+  const toolbar = page.getByRole('toolbar').first();
+  const angleBadge = page.getByTestId('rotation-angle');
+  const deselect = toolbar.getByRole('button', { name: 'Seçimi bırak' });
+  await expect(toolbar).toBeVisible();
+  // A tap on the pill (not on the field's text) focuses the field: the pill is the target.
+  const pill = (await angleBadge.boundingBox())!;
+  expect(pill.height).toBeGreaterThanOrEqual(44);
+  await page.touchscreen.tap(pill.x + 4, pill.y + pill.height / 2);
+  await expect(angleBadge.locator('input')).toBeFocused();
+  await page.keyboard.press('Escape');
+  const above = (await toolbar.boundingBox())!;
+  expect((await angleBadge.boundingBox())!.y + pill.height).toBeLessThanOrEqual(above.y + 0.5);
+  // Drag the toolbar to the top edge: no room above, so the badges sit below it, on screen.
+  const grip = (await toolbar.getByRole('button', { name: /sürükle/i }).boundingBox())!;
+  await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(grip.x + grip.width / 2, 2, { steps: 8 });
+  await page.mouse.up();
+  const top = (await toolbar.boundingBox())!;
+  expect(top.y).toBeLessThan(20);
+  const a = (await angleBadge.boundingBox())!;
+  const x = (await deselect.boundingBox())!;
+  for (const [name, box] of [['angle', a], ['deselect', x]] as const) {
+    expect(box.y, `${name} below the toolbar`).toBeGreaterThanOrEqual(top.y + top.height - 0.5);
+    expect(box.y + box.height, `${name} on screen`).toBeLessThanOrEqual(800);
+    expect(box.x, `${name} on screen`).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width, `${name} on screen`).toBeLessThanOrEqual(393);
+  }
+});

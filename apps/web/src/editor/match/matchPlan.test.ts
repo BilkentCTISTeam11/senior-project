@@ -131,7 +131,7 @@ describe('M9-4 P1c planMatchApply', () => {
     expect(plan.scene.items).toHaveLength(1);
     const edits = plan.scene.capturedEdits!;
     expect(edits.find((e) => e.capturedId === 'k1')).toMatchObject({ replacedByItemId: plan.placed[0]!.itemId });
-    expect(edits.find((e) => e.capturedId === 'k2')).toEqual({ capturedId: 'k2', hidden: true });
+    expect(edits.find((e) => e.capturedId === 'k2')).toEqual({ capturedId: 'k2', hidden: true, hiddenByItemId: plan.placed[0]!.itemId }); // marked with the item that hid it (review H1)
     // The server parses exactly this scene on save: one replacing item per scan, a hidden member (the old shape, a shared replacedByItemId, is refused).
     expect(SceneDocumentSchema.safeParse(plan.scene).success).toBe(true);
     const duplicate = { ...plan.scene, capturedEdits: plan.scene.capturedEdits!.map((e) => (e.capturedId === 'k2' ? { capturedId: 'k2', replacedByItemId: plan.placed[0]!.itemId } : e)) };
@@ -384,6 +384,21 @@ describe('M9-7a front direction in the apply', () => {
       const again = planMatchApply(ctx(room, { scene: { ...sceneOf2(Math.PI), items: [], capturedEdits: [] }, products, allowEdited: true }), sofaPicks);
       expect(Math.abs(again.scene.items[0]!.rotationY)).toBeLessThan(1e-9);
     });
+    // Review L3: the user's intent is their absolute facing, so it survives a swap to a product for which R3 does not fire (a chair has no "seating" kind).
+    it('L3: a sofa the user turned back to the wall keeps facing the wall when swapped to a chair (R3 does not fire for it), and is not flipped by a second R3', () => {
+      const sofa = obj('s', 'seating.sofa', 3, 0.45, { source: 'ROOMPLAN', width: 2, depth: 0.9, height: 0.85, rotationY: Math.PI });
+      const sofaA = product('sofaA', { categorySlug: 'kanepe', width: 2, depth: 0.9, height: 0.85 });
+      const chairB = product('chairB', { categorySlug: 'sandalye', width: 0.5, depth: 0.5, height: 0.9 });
+      const room = scanRoom([sofa]);
+      const picks2 = [pick(sofa, 'chairB', { candidates: [cand('sofaA'), cand('chairB')] })];
+      const sceneAt = (rotationY: number) => scene({ items: [{ ...old(rotationY), productId: 'sofaA', position: { x: 3, y: 0, z: 0.45 } }], capturedEdits: [{ capturedId: 's', replacedByItemId: 'i1' }] });
+      const products = productMap(sofaA, chairB);
+      const turns = keepTurns({ room, scene: sceneAt(Math.PI), products }, picks2, ['i1']);
+      const next = planMatchApply(ctx(room, { scene: { ...sceneAt(Math.PI), items: [], capturedEdits: [] }, products, allowEdited: true, keepTurn: turns }), picks2);
+      expect(Math.abs(Math.abs(next.scene.items[0]!.rotationY) - Math.PI)).toBeLessThan(1e-9); // still facing the wall, as on screen
+      // An untouched R3-flipped item (at the resolver's yaw 0) is not frozen: the chair is resolved on its own.
+      expect(keepTurns({ room, scene: sceneAt(0), products }, picks2, ['i1']).size).toBe(0);
+    });
     it('C1: a legacy item at the box yaw that the resolver would NOT have flipped, and a front-less one the resolver turned 90, stay legacy', () => {
       const fridgeOld = obj('f', 'appliances.refrigerator', 3, 0.35, { source: 'ROOMPLAN', width: 0.6, depth: 0.7, height: 1.8 }); // back on the wall: R2, turn 0
       const fA = product('fA', { categorySlug: 'buzdolabi', width: 0.6, depth: 0.7, height: 1.8 });
@@ -424,14 +439,19 @@ describe('M9-7a front direction in the apply', () => {
     it('M9-7b: a fronted detector box with an unmeasured depth is not vetoed (no swap evidence), and its yaw is not R3-flipped on a guessed depth', () => {
       const box = obj('f', 'appliances.refrigerator', 3, 0.35, { width: 0.6, depth: 0.7, height: 1.8 }); // DETECTOR
       const mask = [true, true, false] as const;
-      expect(applyFrontVeto([pick(box, 'fridge', auto({ autoLoose: true }))], { room: room([box]), scene: scene(), products })).toHaveLength(0);
+      const roomPlanBox = { ...box, source: 'ROOMPLAN' as const };
+      expect(applyFrontVeto([pick(roomPlanBox, 'fridge', auto({ autoLoose: true }))], { room: room([roomPlanBox]), scene: scene(), products })).toHaveLength(0); // measured: vetoed
       expect(applyFrontVeto([pick(box, 'fridge', auto({ autoLoose: true, axisMask: mask }))], { room: room([box]), scene: scene(), products })).toHaveLength(1);
+      // A stale p1b.3 run has no axisMask on a detector entry: the mask is inferred from the box (review L4), so it is not vetoed either.
+      expect(applyFrontVeto([pick(box, 'fridge', auto({ autoLoose: true }))], { room: room([box]), scene: scene(), products })).toHaveLength(1);
       // The front face of a sofa-sized detector box on the wall z = 0 (yaw pi): the depth is a default, so the apply keeps the scan yaw instead of turning it 180.
       const sofaBox = obj('s', 'seating.sofa', 3, 0.45, { width: 2, depth: 0.9, rotationY: Math.PI });
+      const sofaRP = { ...sofaBox, source: 'ROOMPLAN' as const };
       const sofaP = product('sofa', { categorySlug: 'kanepe', width: 2, depth: 0.9 });
-      const place = (axisMask?: readonly [boolean, boolean, boolean]) => planMatchApply(ctx(scanRoom([sofaBox]), { products: productMap(sofaP) }), [pick(sofaBox, 'sofa', { candidates: [cand('sofa', { w: 0, d: 0, h: 0 })], ...(axisMask ? { axisMask } : {}) })]).scene.items[0]!.rotationY;
-      expect(Math.abs(place())).toBeLessThan(1e-9); // depth measured: R3 turned it 180 to face the room
-      expect(Math.abs(Math.abs(place(mask)) - Math.PI)).toBeLessThan(1e-9); // depth not measured: the scan yaw stays
+      const place = (b: typeof sofaBox, axisMask?: readonly [boolean, boolean, boolean]) => planMatchApply(ctx(scanRoom([b]), { products: productMap(sofaP) }), [pick(b, 'sofa', { candidates: [cand('sofa', { w: 0, d: 0, h: 0 })], ...(axisMask ? { axisMask } : {}) })]).scene.items[0]!.rotationY;
+      expect(Math.abs(place(sofaRP))).toBeLessThan(1e-9); // depth measured (RoomPlan): R3 turned it 180 to face the room
+      expect(Math.abs(Math.abs(place(sofaBox, mask)) - Math.PI)).toBeLessThan(1e-9); // depth not measured: the scan yaw stays
+      expect(Math.abs(Math.abs(place(sofaBox)) - Math.PI)).toBeLessThan(1e-9); // a stale run without a mask: inferred from the detector box, same result
     });
     it('a pick whose product or box is missing is kept (the apply skips it as before)', () => {
       const picks = [pick(fridgeBox, 'missing', auto()), pick(obj('nobox', 'seating.chair', 1, 1), 'fridge', auto())];

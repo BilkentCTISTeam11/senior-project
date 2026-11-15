@@ -70,8 +70,10 @@ export function buildMatchedItem(
   const x = options.at?.x ?? object.position.x;
   const z = options.at?.z ?? object.position.z;
   if (anchor !== 'FLOOR') {
-    // `depth`: the scanned box's own depth (a wall box touches its wall with its back face, so the wall is chosen from there).
-    const built = buildPlacedItem(room, scene, { ...product, anchorType: anchor }, { position: { x, y: object.position.y, z }, rotationY, depth: object.depth });
+    // `depth`: the scanned box's own depth (a wall box touches its wall with its back face, so the wall is chosen from there). Not for an `at` point (a bound curtain
+    // run's centre): it is already the box centre the worker computed from the opening and the leader's depth, and the leader's raw yaw (a detector's may be a
+    // quarter turn off) would move the back point sideways.
+    const built = buildPlacedItem(room, scene, { ...product, anchorType: anchor }, { position: { x, y: object.position.y, z }, rotationY, ...(options.at ? {} : { depth: object.depth }) });
     return { ok: true, item: { ...built, origin: 'MATCH' } };
   }
   const size = geometricSize(product);

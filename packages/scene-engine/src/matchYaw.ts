@@ -140,6 +140,11 @@ const FRONTLESS_SLUGS: ReadonlySet<string> = new Set([
   'puf',
   'armut-koltuk',
   'bar-arabasi',
+  // Owner decision (review L1): stools, floor lamps, vases / objects and baskets have no front.
+  'tabure',
+  'lambader',
+  'vazo-obje',
+  'kutu-sepet',
 ]);
 
 const DINING_PARTNERS: ReadonlySet<string> = new Set(['tables.dining', 'tables', 'office.desk']);

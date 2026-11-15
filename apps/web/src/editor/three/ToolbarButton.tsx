@@ -1,4 +1,5 @@
 import { useId } from 'react';
+import { useBadgeSide } from '../FloatingSelectionToolbar';
 
 /** Selection toolbar button: 32 px with a mouse, 44 px (WCAG 2.5.5) on touch-first or narrow screens, or when `large`. */
 export function ToolbarButton({
@@ -31,8 +32,9 @@ export function ToolbarButton({
   testId?: string;
 }) {
   const reasonId = useId();
+  const side = useBadgeSide();
   const size = cornerOnPhone
-    ? 'md:size-8 md:pointer-coarse:size-11 max-md:absolute max-md:-top-12 max-md:right-1 max-md:size-9 max-md:rounded-full max-md:border max-md:border-ink-200 max-md:bg-white max-md:shadow-md max-md:after:absolute max-md:after:-inset-1 max-md:after:content-[""]'
+    ? `md:size-8 md:pointer-coarse:size-11 max-md:absolute ${side === 'above' ? 'max-md:-top-12' : 'max-md:top-[calc(100%+0.75rem)]'} max-md:right-1 max-md:size-9 max-md:rounded-full max-md:border max-md:border-ink-200 max-md:bg-white max-md:shadow-md max-md:after:absolute max-md:after:-inset-1 max-md:after:content-[""]`
     : large
       ? 'size-11'
       : 'size-8 max-md:size-11 pointer-coarse:size-11';

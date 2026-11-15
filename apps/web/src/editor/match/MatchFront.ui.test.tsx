@@ -23,6 +23,8 @@ let host: HTMLDivElement;
 let i18n: I18n;
 const qa = (sel: string) => [...host.querySelectorAll<HTMLElement>(sel)];
 const state = () => useEditorStore.getState();
+/** The stored claim of an automatic apply: tells a later session that an AUTO row was placed by itself (review L6). */
+const CLAIMED = { applied: { runId: 'r1', applyId: 'a1', at: '2026-11-15T10:00:00.000Z', designVersion: 1 }, entries: {} };
 const rowOf = (id: string) => qa('[data-testid="match-row"]').find((r) => r.getAttribute('data-captured-id') === id) ?? null;
 
 function boot(boxes: ReturnType<typeof obj>[], entries: ReturnType<typeof entry>[], products: ReturnType<typeof product>[]) {
@@ -70,6 +72,7 @@ describe('M9-7a: the size a row shows is the product as it will be placed', () =
     const box = obj('f', 'appliances.refrigerator', 3, 0.35, { width: 0.6, depth: 0.66, height: 1.8, source: 'ROOMPLAN' });
     const p = product('fr3', { name: 'Buzdolabı 3', categorySlug: 'buzdolabi', width: 0.66, depth: 0.6, height: 1.8 });
     boot([box], [entry('f', { tier: 'AUTO', autoBasis: 'size', autoLoose: true, reasonCode: 'AUTO_SIZE', candidates: [cand('fr3', 0)] })], [p]);
+    act(() => useMatchStore.setState({ design: CLAIMED }));
     act(() => host.querySelector<HTMLElement>('[data-testid="match-place-all"]')!.click());
     expect(rowOf('f')!.getAttribute('data-row-state')).toBe('placed');
     expect(rowOf('f')!.textContent).toContain('Ölçüsü yakın bir ürün yerleştirildi (fark: 6 cm)');
@@ -81,6 +84,7 @@ describe('M9-7a: the size a row shows is the product as it will be placed', () =
     const p = product('fr4', { name: 'Buzdolabı 4', categorySlug: 'buzdolabi', width: 0.61, depth: 0.92, height: 1.8 });
     const delta = { productId: 'fr4', score: 0.7, sizeDeltaCm: { w: 1, d: 42, h: 0 }, fits: true };
     boot([box], [entry('f', { tier: 'AUTO', autoBasis: 'size', autoLoose: true, reasonCode: 'AUTO_SIZE', axisMask: [true, true, false], candidates: [delta] })], [p]);
+    act(() => useMatchStore.setState({ design: CLAIMED }));
     expect(rowOf('f')!.textContent).not.toContain('42 cm büyük');
     act(() => host.querySelector<HTMLElement>('[data-testid="match-place-all"]')!.click());
     expect(rowOf('f')!.getAttribute('data-row-state')).toBe('placed');
@@ -121,19 +125,28 @@ describe('C3: an AUTO row that was placed by a tap is not described as placed by
   const placeAll = () => act(() => host.querySelector<HTMLElement>('[data-testid="match-place-all"]')!.click());
   const chips = () => rowOf('f')!.querySelector('[data-testid="match-chips"]')!.textContent!;
 
-  it('a row the front veto kept open, placed later by "Tümünü yerleştir", is "Onay bekliyor" with no "Ölçüye göre yerleştirildi"', () => {
-    boot([fridgeBox], [autoEntry('fridge')], [fridge]); // scored sideways: the direct fit fails, so R7 vetoed it
-    placeAll();
-    expect(rowOf('f')!.getAttribute('data-row-state')).toBe('placed');
-    expect(chips()).toContain('Onay bekliyor');
-    expect(rowOf('f')!.textContent).not.toContain('Ölçüye göre yerleştirildi');
+  it('a row the front veto kept open, placed later by "Tümünü yerleştir", is "Onay bekliyor" with no "Ölçüye göre yerleştirildi", claim or no claim', () => {
+    for (const claimed of [false, true]) {
+      boot([fridgeBox], [autoEntry('fridge')], [fridge]); // scored sideways: the direct fit fails, so R7 vetoed it
+      if (claimed) act(() => useMatchStore.setState({ design: CLAIMED }));
+      placeAll();
+      expect(rowOf('f')!.getAttribute('data-row-state')).toBe('placed');
+      expect(chips()).toContain('Onay bekliyor');
+      expect(rowOf('f')!.textContent).not.toContain('Ölçüye göre yerleştirildi');
+    }
   });
-  it('a row the automatic apply placed keeps the "Ölçüye göre yerleştirildi" chip and sentence; in the same session, a row it did not place does not', () => {
+  it('L6: a stored claim (design.applied) tells a later session that the automatic apply placed an unvetoed AUTO row; with no claim nothing was placed by itself', () => {
     boot([fridgeBox], [autoEntry('near')], [near]); // direct: not vetoed
     placeAll();
+    expect(chips()).toContain('Onay bekliyor'); // no claim: a tap or "Tümünü yerleştir" placed it
+    act(() => useMatchStore.setState({ design: CLAIMED }));
     expect(chips()).toContain('Ölçüye göre');
     expect(rowOf('f')!.textContent).toContain('Ölçüye göre yerleştirildi');
-    // The session remembers what the automatic apply placed: this item is not one of them.
+  });
+  it('in the session of the automatic apply its own item list decides: an item it did not place is not described as placed by itself', () => {
+    boot([fridgeBox], [autoEntry('near')], [near]);
+    act(() => useMatchStore.setState({ design: CLAIMED }));
+    placeAll();
     act(() => useMatchStore.getState().setAuto({ itemIds: ['some-other-item'], appliedScene: null }));
     expect(chips()).toContain('Onay bekliyor');
     expect(rowOf('f')!.textContent).not.toContain('Ölçüye göre yerleştirildi');
