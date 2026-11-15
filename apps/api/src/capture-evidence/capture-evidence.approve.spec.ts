@@ -11,6 +11,9 @@ import type { StorageService } from '../storage/storage.service';
 import { DEFAULT_CONSENT_POLICY } from '../users/consent';
 import { ConsentPolicyModule } from '../users/consent-policy.module';
 import { CaptureEvidenceModule } from './capture-evidence.module';
+import { PhotoModelModule } from '../photo-model/photo-model.module';
+import { PhotoSetRunGuard } from '../photo-model/photo-set-run.guard';
+import { PHOTO_SET_RUN_SEAM } from './photo-set-run.seam';
 import { CaptureEvidenceService } from './capture-evidence.service';
 import { PHOTO_MODEL_ASSET_TIER } from './evidence-purpose';
 import { ProductPhotoSetService } from './product-photo-set.service';
@@ -108,10 +111,18 @@ describe('OC-05 wiring: the approve hook cannot be silently absent in the app', 
     expect(Reflect.getMetadata(MODULE_METADATA.EXPORTS, CaptureEvidenceModule)).toEqual([CaptureEvidenceService, ProductPhotoSetService]);
     expect(Reflect.getMetadata(MODULE_METADATA.PROVIDERS, CaptureEvidenceModule)).toContain(EvidenceStorage);
     // OC-08 part 4: the upload reads the OBJECT_CAPTURE versions from the consent policy, which is not global.
-    expect(Reflect.getMetadata(MODULE_METADATA.IMPORTS, CaptureEvidenceModule)).toEqual([ConsentPolicyModule]);
+    // OC-10a part 7: and the photo-model stores module, which provides the photo-set seam (`PhotoSetRunGuard`) the set service asks.
+    expect(Reflect.getMetadata(MODULE_METADATA.IMPORTS, CaptureEvidenceModule)).toEqual([ConsentPolicyModule, PhotoModelModule]);
+    expect(Reflect.getMetadata(MODULE_METADATA.EXPORTS, PhotoModelModule)).toContain(PHOTO_SET_RUN_SEAM);
+    expect(Reflect.getMetadata(MODULE_METADATA.PROVIDERS, PhotoModelModule)).toContainEqual({ provide: PHOTO_SET_RUN_SEAM, useExisting: PhotoSetRunGuard });
+    // The stores module imports nothing of the evidence side: no cycle.
+    expect(Reflect.getMetadata(MODULE_METADATA.IMPORTS, PhotoModelModule) ?? []).toEqual([]);
     // AppModule is read as text: importing it would load and validate the environment (ConfigModule.forRoot).
     const app = readFileSync(resolve(__dirname, '../app.module.ts'), 'utf8');
     expect(app).toMatch(/import \{ CaptureEvidenceModule \} from '\.\/capture-evidence\/capture-evidence\.module';/);
     expect(app).toMatch(/imports: \[[\s\S]*\n {4}CaptureEvidenceModule,\n[\s\S]*\]/);
+    // OC-10a part 7: the photo model job (runner, purge sweep, vendor routes) is part of the application.
+    expect(app).toMatch(/import \{ PhotoModelJobModule \} from '\.\/photo-model\/photo-model-job\.module';/);
+    expect(app).toMatch(/imports: \[[\s\S]*\n {4}PhotoModelJobModule,\n[\s\S]*\]/);
   });
 });

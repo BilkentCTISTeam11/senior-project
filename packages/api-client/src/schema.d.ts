@@ -4867,6 +4867,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/vendor/products/{productId}/photo-model": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The product's model run as its vendor sees it (poll every 2.5 s while it works): status, progress step, rendered versions with their checks, band and links, open questions, rounds left, and the date a waiting run goes on. Never a score or an amount. 503 PHOTO_MODEL_UNAVAILABLE (switched off); 403 PHOTO_MODEL_NOT_OPEN (the vendor is not on the list yet) */
+        get: operations["VendorPhotoModelController_read_v1"];
+        put?: never;
+        /** "Build my model": starts a run from the product's photo set, its declared size and, when it has one, its newest scan. Nothing starts without this call. 503 PHOTO_MODEL_UNAVAILABLE (switched off); 403 PHOTO_MODEL_NOT_OPEN (the vendor is not on the list yet); 503 PHOTO_MODEL_CONSENT_TEXT_UNRELEASED, PHOTO_MODEL_PAUSED; 400 OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED (the caller's consent, text version 2 or later); 409 PRODUCT_SIZE_REQUIRED, PHOTO_SET_REQUIRED, PHOTO_SET_BUSY, PHOTO_SLOTS_MISSING (details.missing), PHOTO_SET_CONSENT_OUTDATED, PHOTO_MODEL_RUN_EXISTS, PHOTO_MODEL_DAY_LIMIT (3 runs per product and 10 per vendor a day), PHOTO_MODEL_PRODUCT_LIMIT (the product's cap over all of its runs), PHOTO_MODEL_PREVIOUS_RUN_ENDING (details.retryAt) */
+        post: operations["VendorPhotoModelController_start_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vendor/products/{productId}/photo-model/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancels the product's live run; its renders and file are deleted soon after. 503 PHOTO_MODEL_UNAVAILABLE (switched off); 403 PHOTO_MODEL_NOT_OPEN (the vendor is not on the list yet); 409 PHOTO_MODEL_NO_RUN, PHOTO_MODEL_IN_REVIEW */
+        post: operations["VendorPhotoModelController_cancel_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vendor/products/{productId}/photo-model/versions/{versionId}/glb": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The GLB of a rendered version, through the API, to the product's vendor only (for the compare view). Private, no-store, no ETag. 503 PHOTO_MODEL_UNAVAILABLE (switched off); 403 PHOTO_MODEL_NOT_OPEN (the vendor is not on the list yet); 404 when the version is not a rendered version of the product's live run or the files are gone; 503 PHOTO_MODEL_FILE_UNAVAILABLE */
+        get: operations["VendorPhotoModelController_glb_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vendor/products/{productId}/photo-model/versions/{versionId}/renders/{view}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One of the six renders of a rendered version, as PNG bytes through the API (never a storage link), to the product's vendor only. `Cache-Control: private, no-store`, no ETag, on errors too. 503 PHOTO_MODEL_UNAVAILABLE (switched off); 403 PHOTO_MODEL_NOT_OPEN (the vendor is not on the list yet); 404 when the version is not a rendered version of the product's live run, the view is unknown or the files are gone; 503 PHOTO_MODEL_FILE_UNAVAILABLE */
+        get: operations["VendorPhotoModelController_render_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/vendor/products/{productId}/photo-set": {
         parameters: {
             query?: never;
@@ -4877,7 +4946,7 @@ export interface paths {
         /** The product's photo set: each photo's number, view and size, and the required views still missing. `photoSet` is null when there is none. 503 PHOTO_MODEL_UNAVAILABLE */
         get: operations["VendorProductPhotoSetController_read_v1"];
         put?: never;
-        /** Create the product's photo set from 3–12 photos (baseline JPEG, each ≤ 2 MB and ≤ 25 megapixels; kept at 2048 px on the long side and at most 2 MB), each with its view; a front, a diagonal and a side view are required. Needs the caller's OBJECT_CAPTURE consent of text version 2 or later. 400 FRAMES_COUNT, PHOTO_SLOTS_INVALID, IMAGE_FORMAT, IMAGE_INVALID, OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED (the consent must be of text version 2 or later), MULTIPART_LIMIT; 413 PAYLOAD_TOO_LARGE; 409 PHOTO_DUPLICATE, EVIDENCE_EXPIRED; 503 PHOTO_MODEL_UNAVAILABLE, PHOTO_MODEL_CONSENT_TEXT_UNRELEASED, EVIDENCE_STORAGE_UNAVAILABLE, EVIDENCE_BUSY; 400 PHOTO_SLOTS_MISSING; 409 PHOTO_SET_EXISTS (send replace=true to replace it; the present set stays until the new one is stored) */
+        /** Create the product's photo set from 3–12 photos (baseline JPEG, each ≤ 2 MB and ≤ 25 megapixels; kept at 2048 px on the long side and at most 2 MB), each with its view; a front, a diagonal and a side view are required. Needs the caller's OBJECT_CAPTURE consent of text version 2 or later. 400 FRAMES_COUNT, PHOTO_SLOTS_INVALID, IMAGE_FORMAT, IMAGE_INVALID, OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED (the consent must be of text version 2 or later), MULTIPART_LIMIT; 413 PAYLOAD_TOO_LARGE; 409 PHOTO_DUPLICATE, EVIDENCE_EXPIRED; 503 PHOTO_MODEL_UNAVAILABLE, PHOTO_MODEL_CONSENT_TEXT_UNRELEASED, EVIDENCE_STORAGE_UNAVAILABLE, EVIDENCE_BUSY; 400 PHOTO_SLOTS_MISSING; 409 PHOTO_SET_EXISTS (send replace=true to replace it; the present set stays until the new one is stored), PHOTO_MODEL_IN_REVIEW (a model built from the present set is being reviewed) */
         post: operations["VendorProductPhotoSetController_create_v1"];
         delete?: never;
         options?: never;
@@ -4894,7 +4963,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Add photos behind the last one of the product's photo set, up to 12 in the set; the photos already there keep their numbers. Only the person who created the set may add to it. 400 FRAMES_COUNT, PHOTO_SLOTS_INVALID, IMAGE_FORMAT, IMAGE_INVALID, OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED (the consent must be of text version 2 or later), MULTIPART_LIMIT; 413 PAYLOAD_TOO_LARGE; 409 PHOTO_DUPLICATE, EVIDENCE_EXPIRED; 503 PHOTO_MODEL_UNAVAILABLE, PHOTO_MODEL_CONSENT_TEXT_UNRELEASED, EVIDENCE_STORAGE_UNAVAILABLE, EVIDENCE_BUSY; 403 PHOTO_SET_NOT_UPLOADER; 404 PHOTO_SET_NOT_FOUND; 409 PHOTO_SET_FULL, PHOTO_SET_BUSY */
+        /** Add photos behind the last one of the product's photo set, up to 12 in the set; the photos already there keep their numbers. Only the person who created the set may add to it. 400 FRAMES_COUNT, PHOTO_SLOTS_INVALID, IMAGE_FORMAT, IMAGE_INVALID, OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED (the consent must be of text version 2 or later), MULTIPART_LIMIT; 413 PAYLOAD_TOO_LARGE; 409 PHOTO_DUPLICATE, EVIDENCE_EXPIRED; 503 PHOTO_MODEL_UNAVAILABLE, PHOTO_MODEL_CONSENT_TEXT_UNRELEASED, EVIDENCE_STORAGE_UNAVAILABLE, EVIDENCE_BUSY; 403 PHOTO_SET_NOT_UPLOADER; 404 PHOTO_SET_NOT_FOUND; 409 PHOTO_SET_FULL, PHOTO_SET_BUSY, PHOTO_MODEL_WORKING (a model is being built from the set), PHOTO_SET_IN_USE (a model was built from the set: cancel it or replace the photos) */
         post: operations["VendorProductPhotoSetController_append_v1"];
         delete?: never;
         options?: never;
@@ -8081,6 +8150,120 @@ export interface components {
             licenceName: string;
             licenceUrl: string | null;
             sourceUrl: string | null;
+        };
+        PhotoModelCheckResponse: {
+            /** @description The check's code; a client leaves out a code it has no text for */
+            code: string;
+            /** @description size, structure, frame, detail, materials, file or photos */
+            layer: string;
+            /**
+             * @description FAIL blocks acceptance until the vendor answers or confirms; FLAG is shown; NOT_CHECKED: nothing checked this layer
+             * @enum {string}
+             */
+            level: "FAIL" | "FLAG" | "OK" | "NOT_CHECKED";
+            /** @description The row opens a question to the vendor */
+            question: boolean;
+            /** @description The row asks for a photo (a close-up, or a missing view) */
+            reshoot: boolean;
+        };
+        PhotoModelQuestionResponse: {
+            /** @description A check's question has its text in the client, by this code */
+            code: string;
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "COUNT" | "CHOICE" | "YES_NO" | "TEXT";
+            options: string[];
+            /** @description Numbers and flags for the question's text */
+            params: {
+                [key: string]: number | boolean;
+            };
+            /** @description The photo of the set the question is about */
+            photoIndex: number | null;
+            /** @enum {string} */
+            source: "CHECK" | "MODEL";
+            /** @description Only for source MODEL: the sentence as it was written for this product. Untrusted text: show it as plain text */
+            text: string | null;
+            /**
+             * Format: uuid
+             * @description Null for the size question, which belongs to the run
+             */
+            versionId: string | null;
+        };
+        PhotoModelRenderResponse: {
+            /** @description The route of this API (from /api/v1) that answers the image (PNG) to the product's vendor; fetch it with the session, it is never a storage link */
+            path: string;
+            /** @enum {string} */
+            view: "front" | "front_left" | "front_right" | "left" | "top_front" | "back_left";
+        };
+        PhotoModelResponse: {
+            /** @description The product has no live run */
+            canStart: boolean;
+            /** @description Correction rounds the product may still start, over all of its runs */
+            roundsLeft: number;
+            /** @description The product's live run, else its latest ended one, else null */
+            run: components["schemas"]["PhotoModelRunResponse"] | null;
+        };
+        PhotoModelRunResponse: {
+            canCancel: boolean;
+            /** Format: date-time */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description When the run's renders and file are deleted at the latest (with the photo set); a version must be accepted before
+             */
+            expiresAt: string;
+            filesPurged: boolean;
+            /** Format: date-time */
+            finishedAt: string | null;
+            /** Format: uuid */
+            id: string;
+            /** @description Open questions of the newest version, and the size question while the run waits for it */
+            questions: components["schemas"]["PhotoModelQuestionResponse"][];
+            /**
+             * @description Why the run ended, or why its last round failed while earlier versions stand
+             * @enum {string|null}
+             */
+            reason: "CANCELLED_BY_VENDOR" | "PHOTOS_REPLACED" | "PHOTOS_GONE" | "CONSENT_WITHDRAWN" | "PRODUCT_GONE" | "ENDED_BY_TEAM" | "NOT_READY" | "PHOTOS_UNREADABLE" | "PHOTOS_CHANGED" | "COULD_NOT_BUILD" | "COULD_NOT_RENDER" | "PRODUCT_LIMIT" | "SERVICE_UNAVAILABLE" | "INTERNAL" | null;
+            /**
+             * Format: date-time
+             * @description WAITING_BUDGET: when the run goes on by itself
+             */
+            resumeAt: string | null;
+            /** @enum {string} */
+            status: "WORKING" | "WAITING_BUDGET" | "WAITING_ANSWER" | "READY" | "ACCEPTED" | "FAILED" | "CANCELLED" | "EXPIRED";
+            /**
+             * @description Where a working or waiting run is
+             * @enum {string|null}
+             */
+            step: "PREPARING" | "MEASURING" | "DRAFTING" | "BUILDING" | "RENDERING" | null;
+            /** @description Rendered versions, newest first */
+            versions: components["schemas"]["PhotoModelVersionResponse"][];
+        };
+        PhotoModelVersionResponse: {
+            accepted: boolean;
+            /**
+             * @description From the checks alone: RESHOOT when a check asks for a photo, NEEDS_WORK when a check failed or a question is open, else GOOD
+             * @enum {string}
+             */
+            band: "GOOD" | "NEEDS_WORK" | "RESHOOT";
+            checks: components["schemas"]["PhotoModelCheckResponse"][];
+            /** Format: date-time */
+            createdAt: string;
+            /** @description The route of this API that answers the GLB to the product's vendor; null once the files are deleted */
+            glbPath: string | null;
+            /** Format: uuid */
+            id: string;
+            /** @enum {string|null} */
+            layer: "FRAME" | "PARTS" | "SURFACE" | null;
+            /** @description The version's number in its run, from 1: its order in time, nothing else */
+            n: number;
+            /** @enum {string} */
+            origin: "FIRST" | "CORRECTION" | "ANSWER" | "PHOTOS_ADDED";
+            /** @description The six views; empty once the files are deleted */
+            renders: components["schemas"]["PhotoModelRenderResponse"][];
+            /** @description Layers nothing checked: the vendor compares these with the photos */
+            uncheckedLayers: string[];
         };
         PhotoSetPhotoResponse: {
             height: number;
@@ -17948,6 +18131,116 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CapturePrecheckResponse"];
+                };
+            };
+        };
+    };
+    VendorPhotoModelController_read_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhotoModelResponse"];
+                };
+            };
+        };
+    };
+    VendorPhotoModelController_start_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhotoModelResponse"];
+                };
+            };
+        };
+    };
+    VendorPhotoModelController_cancel_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhotoModelResponse"];
+                };
+            };
+        };
+    };
+    VendorPhotoModelController_glb_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+                versionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The version as binary glTF (at most 6 MiB) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "model/gltf-binary": string;
+                };
+            };
+        };
+    };
+    VendorPhotoModelController_render_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+                versionId: string;
+                view: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The render (PNG, 768 px) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": string;
                 };
             };
         };

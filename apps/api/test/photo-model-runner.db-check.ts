@@ -1,0 +1,670 @@
+/**
+ * OC-10a part 7 against a real PostgreSQL: the runner (`PhotoModelRunner`), the start and the vendor's reads
+ * (`PhotoModelService`), the photo-set seam (`PhotoSetRunGuard`) and the purge sweep (`PhotoModelPurgeSweep`) on the REAL
+ * stores, the real photo-set reader, the real evidence reader (its liveness and consent checks) and real rows. Faked: the
+ * model client (a script; no call leaves the process), the evidence and review buckets (memory), the queue (a list). The
+ * build and the checks run in their real threads in the first case, and in a stand-in elsewhere.
+ *
+ * Covered: a whole first round to READY and what its vendor then sees; an unparseable draft repaired; a draft that fails
+ * twice; AI_BUSY twice then an answer; a budget wait and its resume; the set expiring mid-run and the purge that follows;
+ * a withdrawn consent; cancel mid-step; a render deadline passing once and twice; a scan continuing unmeasured; a FAIL
+ * check opening a question; the caps refusing a start (the product's spend from the ledger, the day's runs, a live run, a
+ * previous run that may still be in a call); a retry refused at the cap; another vendor refused everywhere; a replaced set
+ * cancelling its run; shutdown aborting a call.
+ *
+ * Runs only against a disposable local database named in PHOTO_MODEL_DB_CHECK_DATABASE (and equal to DATABASE_URL's),
+ * migrated to head, never one of the shared development databases:
+ *   PHOTO_MODEL_DB_CHECK_DATABASE=oc10a_tmp_xxxx DATABASE_URL=postgresql://…@localhost:5432/oc10a_tmp_xxxx \
+ *     pnpm --filter @keyif/api test:photo-model-runner-db:reviewed
+ * It needs `photo_model_runs` to hold no run the runner could claim (a fresh disposable database has none) and the
+ * packages built (`pnpm --filter './packages/*' build`: the build thread is started from `@keyif/photo-model`'s dist). It
+ * creates its own users, consents, plan, vendors, products, sets and ledger rows and deletes them afterwards.
+ */
+import { createHash, randomUUID } from 'node:crypto';
+import pg from 'pg';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { photoModelJobSchema } from '@keyif/jobs/photo-model';
+import { AiError } from '../src/ai/ai.errors';
+import type { AuditService } from '../src/audit/audit.service';
+import { CaptureEvidenceService } from '../src/capture-evidence/capture-evidence.service';
+import { NO_PHOTO_SET_RUNS } from '../src/capture-evidence/photo-set-run.seam';
+import { ProductPhotoSetService } from '../src/capture-evidence/product-photo-set.service';
+import type { AppConfigService } from '../src/config/app-config.service';
+import type { Prisma } from '../src/generated/prisma/client';
+import {
+  during, EXAMPLE_DRAFT, EXAMPLE_SIZE, fakeAi, fakeBuilder, fakeJobs, fakeStorage, HANG, runnerWith, testPhoto, testTable, type AiStep, type FakeStorage,
+} from '../src/photo-model/__fixtures__/runner-fakes';
+import { ThreadedPhotoModelBuilder, type PhotoModelBuilder } from '../src/photo-model/photo-model-builder';
+import { PhotoModelPause, PhotoModelService } from '../src/photo-model/photo-model.service';
+import { PhotoModelPurgeSweep } from '../src/photo-model/photo-model.sweep';
+import { PhotoSetRunGuard } from '../src/photo-model/photo-set-run.guard';
+import { PhotoModelRoundStore } from '../src/photo-model/round-store';
+import { hasScoreKey } from '../src/photo-model/run-state';
+import { PhotoModelRunStore } from '../src/photo-model/run-store';
+import { PHOTO_MODEL_VIEWS, photoModelGlbKey, photoModelRenderKey } from '../src/photo-model/storage-keys';
+import { PrismaService } from '../src/prisma/prisma.service';
+import type { EvidenceStorage } from '../src/storage/evidence-storage.service';
+import { DEFAULT_CONSENT_POLICY, type ConsentTexts } from '../src/users/consent';
+
+const SHARED = ['keyif', 'keyif_mobile', 'keyif_mobile_e2e', 'keyif_editor', 'keyif_catalog', 'keyif_catalog_e2e', 'postgres'];
+const tag = randomUUID().slice(0, 8);
+const application = `oc10a-7-db-check-${tag}`;
+/** Marks this check's ledger rows (ai_calls.model), so they can be removed afterwards. */
+const LEDGER_MODEL = `oc10a-7-check-${tag}`;
+const SHA = 'cd'.repeat(32);
+
+let observer: pg.Client;
+let prisma: PrismaService;
+let runs: PhotoModelRunStore;
+let rounds: PhotoModelRoundStore;
+let sets: ProductPhotoSetService;
+let evidence: CaptureEvidenceService;
+let categoryId: string;
+let photos: Buffer[];
+/** The vendors the route is open for (`PHOTO_MODEL_VENDOR_IDS`): every vendor of this check unless a test takes one out. */
+const allowed: string[] = [];
+const ids = { plan: randomUUID(), users: [] as string[], vendors: [] as string[], products: [] as string[], sets: [] as string[], runs: [] as string[] };
+const config = {
+  isProduction: true, isTest: true,
+  photoModel: { enabled: true, maxRounds: 6, productBudgetMicroUsd: 6_000_000n, allowedVendorIds: allowed },
+  aiCapture: { monthlyBudgetMicroUsd: 200_000_000n, vendorMonthlyBudgetMicroUsd: 20_000_000n, buildMonthlyBudgetMicroUsd: 160_000_000n },
+} as unknown as AppConfigService;
+const texts: ConsentTexts = { sha256: () => 'a'.repeat(64), approved: () => true } as unknown as ConsentTexts;
+
+type Row = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+const q = async (text: string, values: unknown[] = []): Promise<Row[]> => (await observer.query(text, values)).rows;
+const one = async (text: string, values: unknown[] = []): Promise<Row> => (await q(text, values))[0]!;
+const sha = (data: Buffer) => createHash('sha256').update(data).digest('hex');
+
+interface Fixture { vendorId: string; userId: string; productId: string; evidenceId: string }
+
+/** A vendor of its own (the day caps count per vendor), its owner with an OBJECT_CAPTURE grant of text version 2, on the list. */
+async function vendor(): Promise<{ vendorId: string; userId: string }> {
+  const userId = randomUUID();
+  const vendorId = randomUUID();
+  ids.users.push(userId);
+  ids.vendors.push(vendorId);
+  allowed.push(vendorId);
+  await q(`INSERT INTO users(id, email, password_hash, role, name, updated_at) VALUES ($1, $2, 'x', 'VENDOR_USER', 'OC-10a 7', now())`, [userId, `oc10a7-${userId}@test.local`]);
+  await q(`INSERT INTO user_consents(id, user_id, type, text_version, text_sha256, locale, client) VALUES ($1, $2, 'OBJECT_CAPTURE', 2, $3, 'tr', 'check')`, [randomUUID(), userId, 'a'.repeat(64)]);
+  await q(`INSERT INTO vendor_profiles(id, user_id, company_name, slug, tax_id, plan_id, status, updated_at) VALUES ($1, $2, 'OC-10a 7', $3, '1', $4, 'APPROVED', now())`,
+    [vendorId, userId, `oc10a7-${vendorId}`, ids.plan]);
+  return { vendorId, userId };
+}
+/** An OBJECT product of the example draft's size, and its live, complete photo set of three stored photos. */
+async function fixture(owner?: { vendorId: string; userId: string }): Promise<Fixture> {
+  const { vendorId, userId } = owner ?? await vendor();
+  const productId = randomUUID();
+  ids.products.push(productId);
+  await q(`INSERT INTO products(id, vendor_id, category_id, name, slug, price, width, depth, height, kind, status, updated_at)
+    VALUES ($1, $2, $3, 'OC-10a 7 gardırop', $4, 1, $5, $6, $7, 'OBJECT', 'DRAFT', now())`, [productId, vendorId, categoryId, `oc10a7-${productId}`, EXAMPLE_SIZE.width, EXAMPLE_SIZE.depth, EXAMPLE_SIZE.height]);
+  return { vendorId, userId, productId, evidenceId: await photoSet(vendorId, productId, userId) };
+}
+async function photoSet(vendorId: string, productId: string, userId: string): Promise<string> {
+  const id = randomUUID();
+  ids.sets.push(id);
+  const frames = photos.map((photo) => ({ width: 64, height: 64, bytes: photo.length, sha256: sha(photo) }));
+  await q(`INSERT INTO capture_evidence(id, vendor_id, product_id, asset_id, uploaded_by_id, purpose, frame_count, frames, slots, consent_version, created_at, expires_at)
+    VALUES ($1, $2, $3, NULL, $4, 'PRODUCT_PHOTOS', 3, $5::jsonb, '["FRONT","DIAGONAL_LEFT","SIDE"]'::jsonb, 2, date_trunc('milliseconds', LOCALTIMESTAMP), date_trunc('milliseconds', LOCALTIMESTAMP) + interval '30 days')`,
+  [id, vendorId, productId, userId, JSON.stringify(frames)]);
+  return id;
+}
+async function scan(productId: string): Promise<string> {
+  const id = randomUUID();
+  await q(`INSERT INTO assets_3d(id, product_id, tier, source_format, status, version, updated_at)
+    VALUES ($1, $2, 'TIER3_VENDOR_SCAN', 'GLB', 'ADMIN_REVIEW', (SELECT coalesce(max(version), 0) + 1 FROM assets_3d WHERE product_id = $2), now())`, [id, productId]);
+  return id;
+}
+const run = (id: string) => one(`SELECT *, resume_at > now() AS resumes_later, purge_due_at <= now() AS purge_due FROM photo_model_runs WHERE id = $1`, [id]);
+const versionsOf = (runId: string) => q('SELECT * FROM photo_model_versions WHERE run_id = $1 ORDER BY n', [runId]);
+const questionsOf = (runId: string) => q('SELECT source, code, kind, params, text, status FROM photo_model_questions WHERE run_id = $1 ORDER BY position', [runId]);
+/** The time of a release or of a budget wait has come. */
+const comeDue = (runId: string) => q(`UPDATE photo_model_runs SET next_attempt_at = CASE WHEN next_attempt_at IS NULL THEN NULL ELSE now() - interval '1 second' END,
+  resume_at = CASE WHEN resume_at IS NULL THEN NULL ELSE now() - interval '1 second' END WHERE id = $1`, [runId]);
+const passDeadline = (runId: string) => q(`UPDATE photo_model_runs SET worker_deadline_at = now() - interval '1 second' WHERE id = $1 AND status = 'WAITING_WORKER'`, [runId]);
+const ledger = (runId: string, costMicroUsd: number) => q(
+  `INSERT INTO ai_calls(id, operation_id, feature, model, outcome, duration_ms, pricing_version, cost_micro_usd) VALUES ($1, $2, 'capture-build', $3, 'ok', 1000, 'test', $4)`,
+  [randomUUID(), `pm-${runId}`, LEDGER_MODEL, costMicroUsd]);
+const rendersOf = (runId: string, n: number) => PHOTO_MODEL_VIEWS.map((view) => ({ view, key: photoModelRenderKey(runId, n, SHA, view), bytes: 400_000 }));
+/** The render job's one write, as the worker makes it. */
+const rendered = (version: Row, tries = 1) => runs.recordRenderResult({
+  versionId: version.id, runId: version.run_id, n: version.n, tries, glbKey: photoModelGlbKey(version.run_id, version.n, SHA), renders: rendersOf(version.run_id, version.n), validation: { ok: true },
+});
+
+/** The real service, runner and sweep around this check's stores, with a scripted client and memory storage. */
+function setup(options: { script?: AiStep[]; builder?: PhotoModelBuilder } = {}) {
+  const ai = fakeAi(options.script ?? [EXAMPLE_DRAFT]);
+  const jobs = fakeJobs();
+  const storage: FakeStorage = fakeStorage();
+  const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(40, 7)]);
+  const reads: string[] = [];
+  Object.assign(storage.service, { getPhotoModelObject: async (key: string) => { reads.push(key); return { data: png, contentType: 'image/png' }; } });
+  const builder = options.builder ?? fakeBuilder();
+  const pause = new PhotoModelPause();
+  const service = new PhotoModelService(config, prisma, runs, rounds, sets, evidence, storage.service, pause, DEFAULT_CONSENT_POLICY, texts);
+  const { runner } = runnerWith({ store: runs, ai, jobs, storage, builder, service, sets, evidence, pause });
+  const sweep = new PhotoModelPurgeSweep(runs, storage.service, config);
+  const tick = async () => (await runner.runOnce()).outcomes;
+  /** "Build my model", and the run's id. */
+  const start = async (f: Fixture): Promise<string> => {
+    const view = await service.start({ vendorId: f.vendorId, productId: f.productId, userId: f.userId });
+    ids.runs.push(view.run!.id);
+    return view.run!.id;
+  };
+  return { ai, jobs, storage, builder: builder as ReturnType<typeof fakeBuilder>, pause, service, runner, sweep, tick, start, reads };
+}
+/** Takes a started run through its first round to READY; returns the version's row. */
+async function toReady(t: ReturnType<typeof setup>, runId: string): Promise<Row> {
+  expect(await t.tick()).toEqual(['waiting-worker']);
+  const [version] = await versionsOf(runId);
+  expect(await rendered(version!)).toBe(true);
+  expect(await t.tick()).toEqual(['ready']);
+  return (await versionsOf(runId))[0]!;
+}
+const refusal = async (work: Promise<unknown>): Promise<{ status: number; code: string; details?: Row }> => {
+  const error = await work.then(() => null, (thrown: { getStatus?: () => number; getResponse?: () => Row }) => thrown);
+  if (!error || !error.getStatus || !error.getResponse) throw new Error('expected an HTTP exception');
+  return { status: error.getStatus(), code: error.getResponse().code as string, details: error.getResponse().details as Row | undefined };
+};
+/** Every key of a JSON value, at any depth. */
+function keysOf(value: unknown, into: string[] = []): string[] {
+  if (Array.isArray(value)) for (const entry of value) keysOf(entry, into);
+  else if (value !== null && typeof value === 'object') for (const [key, inner] of Object.entries(value)) { into.push(key); keysOf(inner, into); }
+  return into;
+}
+
+beforeAll(async () => {
+  const name = process.env.PHOTO_MODEL_DB_CHECK_DATABASE ?? '';
+  const url = new URL(process.env.DATABASE_URL ?? 'invalid:');
+  if (!['postgres:', 'postgresql:'].includes(url.protocol) || !['localhost', '127.0.0.1'].includes(url.hostname)) throw new Error('STOP: a local PostgreSQL is required');
+  if (!name || url.pathname !== `/${name}` || SHARED.includes(name) || !/^[a-z0-9_]+$/.test(name)) throw new Error('STOP: DATABASE_URL must name the disposable database given in PHOTO_MODEL_DB_CHECK_DATABASE');
+  Object.assign(process.env, { PGAPPNAME: application, PGOPTIONS: '-c lock_timeout=5000' });
+  observer = new pg.Client({ connectionString: url.href, application_name: `${application}-observer` });
+  await observer.connect();
+  expect((await one('SELECT current_database() AS db')).db).toBe(name);
+  expect((await one(`SELECT count(*)::int AS n FROM information_schema.tables WHERE table_name IN ('photo_model_runs', 'photo_model_versions', 'photo_model_corrections', 'photo_model_questions')`)).n).toBe(4);
+  // The claim takes the oldest due run of the whole table: a foreign one would make every case meaningless.
+  expect((await one(`SELECT count(*)::int AS n FROM photo_model_runs WHERE status IN ('PENDING', 'RUNNING', 'WAITING_WORKER', 'WAITING_BUDGET')`)).n).toBe(0);
+
+  categoryId = (await one(`SELECT c.id FROM categories c WHERE NOT EXISTS (SELECT 1 FROM categories ch WHERE ch.parent_id = c.id)
+    AND EXISTS (SELECT 1 FROM category_placement_rules r WHERE r.category_id = c.id) ORDER BY c.slug LIMIT 1`)).id;
+  await q(`INSERT INTO plan_definitions(id, audience, code, name) VALUES ($1, 'VENDOR', $2, 'OC-10a 7')`, [ids.plan, `oc10a7_${tag}`]);
+  photos = [await testPhoto('#e9e4da'), await testPhoto('#b0a090'), await testPhoto('#404040')];
+
+  prisma = new PrismaService({ get: () => url.href, isProduction: true, isTest: true } as unknown as AppConfigService);
+  await prisma.$connect();
+  runs = new PhotoModelRunStore(prisma);
+  rounds = new PhotoModelRoundStore(prisma, runs);
+  // The evidence bucket in memory: frame n of every set of this check is photo n. The readers around it are the real ones.
+  const bucket = { enabled: true, configured: true, getEvidence: async (_id: string, frame: number) => photos[frame]! } as unknown as EvidenceStorage;
+  evidence = new CaptureEvidenceService(prisma, bucket, null as unknown as AuditService, DEFAULT_CONSENT_POLICY);
+  sets = new ProductPhotoSetService(prisma, bucket, evidence, config, DEFAULT_CONSENT_POLICY, texts, NO_PHOTO_SET_RUNS);
+});
+
+/** Every test starts without a run of this check: the claim takes the oldest due run of the whole table. */
+beforeEach(async () => {
+  await q('DELETE FROM photo_model_runs WHERE id = ANY($1::text[]) OR product_id = ANY($2::text[])', [ids.runs, ids.products]);
+});
+
+afterAll(async () => {
+  await prisma?.$disconnect().catch(() => undefined);
+  if (!observer) return;
+  await q('DELETE FROM ai_calls WHERE model = $1', [LEDGER_MODEL]);
+  await q('DELETE FROM photo_model_runs WHERE id = ANY($1::text[]) OR vendor_id = ANY($2::text[]) OR product_id = ANY($3::text[])', [ids.runs, ids.vendors, ids.products]);
+  await q('DELETE FROM capture_evidence WHERE id = ANY($1::text[]) OR product_id = ANY($2::text[])', [ids.sets, ids.products]);
+  await q('DELETE FROM assets_3d WHERE product_id = ANY($1::text[])', [ids.products]);
+  await q('DELETE FROM products WHERE id = ANY($1::text[])', [ids.products]);
+  await q('DELETE FROM vendor_profiles WHERE id = ANY($1::text[])', [ids.vendors]);
+  await q('DELETE FROM plan_definitions WHERE id = $1', [ids.plan]);
+  await q('DELETE FROM users WHERE id = ANY($1::text[])', [ids.users]);
+  const left = (await one(`SELECT (SELECT count(*)::int FROM photo_model_runs WHERE product_id = ANY($1::text[])) + (SELECT count(*)::int FROM products WHERE id = ANY($1::text[]))
+    + (SELECT count(*)::int FROM ai_calls WHERE model = $2) AS n`, [ids.products, LEDGER_MODEL])).n;
+  await observer.end();
+  expect(left).toBe(0);
+});
+
+describe('OC-10a part 7: a whole first round on real rows', () => {
+  it('start, PREPARE, DRAFT, BUILD (real threads), RENDER, READY; then what the vendor sees and may read', async () => {
+    const f = await fixture();
+    const t = setup({ builder: new ThreadedPhotoModelBuilder() });
+    const runId = await t.start(f);
+    expect(await run(runId)).toMatchObject({ status: 'PENDING', step: 'PREPARE', round_origin: 'FIRST', evidence_id: f.evidenceId, started_by_id: f.userId, scan_asset_id: null, operation_id: `pm-${runId}`, prompt_version: 'pm-1' });
+
+    expect(await t.tick()).toEqual(['waiting-worker']);
+    expect(await run(runId)).toMatchObject({ status: 'WAITING_WORKER', step: 'RENDER', worker_tries: 1, work: null, round_tasks: ['draft'], lease_token: null });
+    const [version] = await versionsOf(runId);
+    expect(version).toMatchObject({ n: 1, origin: 'FIRST', status: 'RENDERING', frame_shas: photos.map(sha) });
+    expect(version!.draft).toEqual(EXAMPLE_DRAFT);
+    expect(version!.build_report).toMatchObject({ ok: true, photoPlan: { photos: [0, 1, 2], edge: 1280 } });
+    expect((version!.checks as Row[]).map((row) => row.code)).toEqual(expect.arrayContaining(['SIZE_UNCHECKED', 'PARTS_INTERSECT', 'PART_FLOATS', 'DETAIL_UNCHECKED', 'GLB_VALIDATION']));
+    expect(hasScoreKey(version)).toBe(false);
+    // The API's one file and the one job: build.glb of version 1, a real GLB; a render job the worker's schema accepts.
+    const glb = t.storage.builds.get(`${runId}/1`)!;
+    expect(Buffer.from(glb.buffer, glb.byteOffset, 4).toString('latin1')).toBe('glTF');
+    expect(t.jobs.jobs).toEqual([{ type: 'photo-model-render', versionId: version!.id, tries: 1 }]);
+    expect(() => photoModelJobSchema.parse(t.jobs.jobs[0])).not.toThrow();
+    expect(await questionsOf(runId)).toEqual([expect.objectContaining({ source: 'MODEL', code: 'UNCERTAIN', kind: 'TEXT', status: 'OPEN' })]);
+    // The one call carried the run's operation id and the vendor.
+    expect(t.ai.calls).toHaveLength(1);
+    expect(t.ai.calls[0]).toMatchObject({ feature: 'capture-build', leaseScope: 'build', operationId: `pm-${runId}`, vendorId: f.vendorId });
+
+    // While it renders the vendor sees a working run and no version.
+    expect(await t.service.view(f.vendorId, f.productId)).toMatchObject({ run: { id: runId, status: 'WORKING', step: 'RENDERING', versions: [] }, canStart: false });
+    expect(await t.tick()).toEqual([]);
+    expect(await rendered(version!)).toBe(true);
+    expect(await t.tick()).toEqual(['ready']);
+    expect(await run(runId)).toMatchObject({ status: 'READY', step: 'READY', round_id: null, failure_code: null, rounds_used: 0 });
+
+    const view = await t.service.view(f.vendorId, f.productId);
+    expect(view).toMatchObject({ roundsLeft: 6, canStart: false, run: { status: 'READY', step: null, canCancel: true, filesPurged: false } });
+    expect(view.run!.versions).toHaveLength(1);
+    expect(view.run!.versions[0]!.renders.map((render) => render.view)).toEqual([...PHOTO_MODEL_VIEWS]);
+    expect(view.run!.versions[0]!.checks.find((row) => row.code === 'GLB_VALIDATION')).toMatchObject({ level: 'OK' });
+    expect(view.run!.questions).toEqual([expect.objectContaining({ source: 'MODEL', text: 'Is the right door hinged on the right side?' })]);
+    // Rules 12, 19, 21: no forbidden key anywhere in what the vendor gets, no storage key, no hash.
+    const json = JSON.parse(JSON.stringify(view));
+    for (const key of keysOf(json)) for (const word of ['score', 'cost', 'model', 'draft', 'prompt', 'usd', 'report', 'key', 'detail']) expect(key.toLowerCase(), key).not.toContain(word);
+    expect(JSON.stringify(json)).not.toMatch(/review\/photo-model|[0-9a-f]{64}/);
+
+    // The files of the version: to its vendor through the key of its own row.
+    await t.service.readFile({ vendorId: f.vendorId, productId: f.productId, versionId: version!.id, file: { render: 'front' } });
+    await t.service.readFile({ vendorId: f.vendorId, productId: f.productId, versionId: version!.id, file: 'glb' });
+    expect(t.reads).toEqual([photoModelRenderKey(runId, 1, SHA, 'front'), photoModelGlbKey(runId, 1, SHA)]);
+  }, 120_000);
+
+  it('with a scan: the newest root scan is the run\'s; the scan job carries the wait\'s nonce; a failed scan lets the run go on unmeasured', async () => {
+    const f = await fixture();
+    await scan(f.productId);
+    const newest = await scan(f.productId);
+    const t = setup();
+    const runId = await t.start(f);
+    expect((await run(runId)).scan_asset_id).toBe(newest);
+    expect(await t.tick()).toEqual(['waiting-worker']);
+    expect(await run(runId)).toMatchObject({ status: 'WAITING_WORKER', step: 'SCAN_MEASURE', worker_tries: 1, work: { photoPlan: { photos: [0, 1, 2], edge: 1280 } } });
+    const [job] = t.jobs.jobs;
+    expect(job).toMatchObject({ type: 'photo-model-scan', runId, tries: 1 });
+    expect(() => photoModelJobSchema.parse(job)).not.toThrow();
+    expect(t.ai.calls).toHaveLength(0);
+
+    // The worker could not read the scan (its own write, under its guard).
+    expect(await runs.recordScanResult({ runId, tries: 1, failureCode: 'SCAN_UNREADABLE' })).toBe(true);
+    let scanSeen: unknown = 'unset';
+    t.builder.check = async (input) => { scanSeen = input.scan; return testTable(); };
+    expect(await t.tick()).toEqual(['waiting-worker']);
+    expect(await run(runId)).toMatchObject({ step: 'RENDER', scan_measure: null });
+    expect(scanSeen).toBeNull();
+  });
+
+  it('a scan deadline passing once sends the job again under a new nonce; passing twice continues unmeasured', async () => {
+    const f = await fixture();
+    await scan(f.productId);
+    const t = setup();
+    const runId = await t.start(f);
+    await t.tick();
+    await passDeadline(runId);
+    expect(await t.tick()).toEqual(['waiting-worker']);
+    expect(await run(runId)).toMatchObject({ status: 'WAITING_WORKER', step: 'SCAN_MEASURE', worker_tries: 2 });
+    expect(t.jobs.jobs).toHaveLength(2);
+    expect(t.jobs.jobs[1]).toMatchObject({ type: 'photo-model-scan', runId, tries: 2 });
+    expect((t.jobs.jobs[1] as { wait: string }).wait).not.toBe((t.jobs.jobs[0] as { wait: string }).wait);
+    // A late result of the first try writes nothing.
+    expect(await runs.recordScanResult({ runId, tries: 1, measure: { schemaVersion: 1 } })).toBe(false);
+    await passDeadline(runId);
+    expect(await t.tick()).toEqual(['waiting-worker']);
+    expect((await run(runId)).step).toBe('RENDER');
+  });
+});
+
+describe('OC-10a part 7: drafts and faults', () => {
+  it('an unparseable draft is repaired once; the review\'s score is not stored', async () => {
+    const f = await fixture();
+    const t = setup({ script: ['no JSON at all', { score: 0, verdict: 'revise', issues: [], revised: EXAMPLE_DRAFT }] });
+    const runId = await t.start(f);
+    expect(await t.tick()).toEqual(['waiting-worker']);
+    expect((await run(runId)).round_tasks).toEqual(['draft', 'repair']);
+    const [version] = await versionsOf(runId);
+    expect(version!.draft).toEqual(EXAMPLE_DRAFT);
+    expect(hasScoreKey(version)).toBe(false);
+  });
+
+  it('a draft that fails twice fails the first round: FAILED, no version, its files due at once', async () => {
+    const f = await fixture();
+    const t = setup({ script: [{ boxes: 'none' }, { revised: { still: 'wrong' } }] });
+    const runId = await t.start(f);
+    expect(await t.tick()).toEqual(['failed']);
+    expect(await run(runId)).toMatchObject({ status: 'FAILED', failure_code: 'DRAFT_UNUSABLE', round_id: null, purge_due: true });
+    expect(await versionsOf(runId)).toEqual([]);
+    expect(t.ai.calls).toHaveLength(2);
+    expect(await t.service.view(f.vendorId, f.productId)).toMatchObject({ run: { status: 'FAILED', reason: 'COULD_NOT_BUILD', canCancel: false }, canStart: true });
+  });
+
+  it('AI_BUSY twice, then an answer: the start is given back each time, no attempt is counted', async () => {
+    const f = await fixture();
+    const t = setup({ script: [new AiError('AI_BUSY'), new AiError('AI_BUSY'), EXAMPLE_DRAFT] });
+    const runId = await t.start(f);
+    for (let i = 0; i < 2; i++) {
+      expect(await t.tick()).toEqual(['delayed']);
+      expect(await run(runId)).toMatchObject({ status: 'PENDING', step: 'DRAFT', failure_code: 'AI_BUSY', attempts: 0, round_tasks: [] });
+      // Not due yet: nothing is claimed.
+      expect(await t.tick()).toEqual([]);
+      await comeDue(runId);
+    }
+    expect(await t.tick()).toEqual(['waiting-worker']);
+    expect((await run(runId)).round_tasks).toEqual(['draft']);
+    expect(t.ai.calls).toHaveLength(3);
+  });
+
+  it('a timeout is sent once more; with the product\'s ledger at its cap the retry is refused and the round fails', async () => {
+    const f = await fixture();
+    const t = setup({ script: [new AiError('AI_TIMEOUT'), EXAMPLE_DRAFT] });
+    const runId = await t.start(f);
+    expect(await t.tick()).toEqual(['delayed']);
+    // `attempts` counts the claims of ONE step: this claim began at PREPARE and the advance to DRAFT set the count to 0, so
+    // the counted release leaves 0. What bounds a task that keeps timing out is the row's `round_tasks`: two starts, no third.
+    expect(await run(runId)).toMatchObject({ status: 'PENDING', failure_code: 'AI_TIMEOUT', round_tasks: ['draft'], attempts: 0 });
+    await comeDue(runId);
+    expect(await t.tick()).toEqual(['waiting-worker']);
+    expect((await run(runId)).round_tasks).toEqual(['draft', 'draft']);
+
+    // A task that times out a second time ends the round: the row holds both starts, and a third is never sent.
+    const twice = await fixture();
+    const w = setup({ script: [new AiError('AI_TIMEOUT'), new AiError('AI_TIMEOUT')] });
+    const twiceId = await w.start(twice);
+    expect(await w.tick()).toEqual(['delayed']);
+    await comeDue(twiceId);
+    // The second claim is the first that begins at DRAFT.
+    expect(await w.tick()).toEqual(['failed']);
+    expect(await run(twiceId)).toMatchObject({ status: 'FAILED', failure_code: 'AI_TIMEOUT', round_id: null });
+    expect(w.ai.calls).toHaveLength(2);
+
+    const capped = await fixture();
+    const c = setup({ script: [new AiError('AI_TIMEOUT')] });
+    const cappedId = await c.start(capped);
+    await c.tick();
+    // The timed-out call was booked at its worst case, and more: the product is at 6 USD.
+    await ledger(cappedId, 6_000_000);
+    await comeDue(cappedId);
+    expect(await c.tick()).toEqual(['failed']);
+    expect(await run(cappedId)).toMatchObject({ status: 'FAILED', failure_code: 'PRODUCT_CAPPED' });
+    expect(c.ai.calls).toHaveLength(1);
+  });
+
+  it('a budget wait and its resume: the vendor\'s own ceiling until the next UTC month, shown as a date and nothing else', async () => {
+    const f = await fixture();
+    const t = setup();
+    const runId = await t.start(f);
+    t.ai.ceilings.vendor = true;
+    expect(await t.tick()).toEqual(['waiting-budget']);
+    const waiting = await run(runId);
+    expect(waiting).toMatchObject({ status: 'WAITING_BUDGET', step: 'DRAFT', failure_code: 'VENDOR_BUDGET', attempts: 0, round_tasks: [], resumes_later: true });
+    expect((await one(`SELECT (resume_at = ((date_trunc('month', now() AT TIME ZONE 'UTC') + interval '1 month') AT TIME ZONE 'UTC')) AS next_month FROM photo_model_runs WHERE id = $1`, [runId])).next_month).toBe(true);
+    expect(t.ai.calls).toHaveLength(0);
+    const view = await t.service.view(f.vendorId, f.productId);
+    expect(view.run).toMatchObject({ status: 'WAITING_BUDGET', step: 'DRAFTING', reason: null });
+    expect(new Date(view.run!.resumeAt!).getTime()).toBeGreaterThan(Date.now());
+    expect(await t.tick()).toEqual([]);
+
+    // The month has turned and the budget is there: the run goes on from DRAFT.
+    t.ai.ceilings.vendor = false;
+    await comeDue(runId);
+    expect(await t.tick()).toEqual(['waiting-worker']);
+    expect(await run(runId)).toMatchObject({ step: 'RENDER', resume_at: null });
+  });
+
+  it('a FAIL check opens a closed question on the version; the vendor sees NEEDS_WORK, the row and the question, never a part name', async () => {
+    const f = await fixture();
+    const t = setup();
+    t.builder.table = testTable('PARTS_INTERSECT');
+    const runId = await t.start(f);
+    await toReady(t, runId);
+    expect(await questionsOf(runId)).toEqual([
+      { source: 'CHECK', code: 'PARTS_INTERSECT', kind: 'YES_NO', params: { count: 2 }, text: null, status: 'OPEN' },
+      expect.objectContaining({ source: 'MODEL', code: 'UNCERTAIN', status: 'OPEN' }),
+    ]);
+    const view = await t.service.view(f.vendorId, f.productId);
+    expect(view.run!.versions[0]).toMatchObject({ band: 'NEEDS_WORK' });
+    expect(view.run!.versions[0]!.checks).toContainEqual({ code: 'PARTS_INTERSECT', layer: 'structure', level: 'FAIL', question: true, reshoot: false });
+    expect(view.run!.questions[0]).toMatchObject({ source: 'CHECK', code: 'PARTS_INTERSECT', kind: 'YES_NO', text: null, params: { count: 2 } });
+    expect(JSON.stringify(view)).not.toMatch(/seat|leg"/);
+  });
+});
+
+describe('OC-10a part 7: worker deadlines at RENDER', () => {
+  it('passing once sends the render again with try 2; a late result of try 1 writes nothing; the result of try 2 finishes the round', async () => {
+    const f = await fixture();
+    const t = setup();
+    const runId = await t.start(f);
+    expect(await t.tick()).toEqual(['waiting-worker']);
+    const [version] = await versionsOf(runId);
+    await passDeadline(runId);
+    expect(await t.tick()).toEqual(['waiting-worker']);
+    expect(await run(runId)).toMatchObject({ status: 'WAITING_WORKER', step: 'RENDER', worker_tries: 2 });
+    expect(t.jobs.jobs.at(-1)).toEqual({ type: 'photo-model-render', versionId: version!.id, tries: 2 });
+    expect(await rendered(version!, 1)).toBe(false);
+    expect(await rendered(version!, 2)).toBe(true);
+    expect(await t.tick()).toEqual(['ready']);
+  });
+
+  it('passing twice fails the first round as WORKER_TIMEOUT: run FAILED, version FAILED, two jobs in all', async () => {
+    const f = await fixture();
+    const t = setup();
+    const runId = await t.start(f);
+    await t.tick();
+    await passDeadline(runId);
+    await t.tick();
+    await passDeadline(runId);
+    expect(await t.tick()).toEqual(['failed']);
+    expect(await run(runId)).toMatchObject({ status: 'FAILED', failure_code: 'WORKER_TIMEOUT' });
+    expect((await versionsOf(runId))[0]).toMatchObject({ status: 'FAILED', failure_code: 'WORKER_TIMEOUT' });
+    expect(t.jobs.jobs).toHaveLength(2);
+    expect(await t.service.view(f.vendorId, f.productId)).toMatchObject({ run: { status: 'FAILED', reason: 'COULD_NOT_RENDER', versions: [] } });
+  });
+});
+
+describe('OC-10a part 7: the set, the consent and a cancel', () => {
+  it('the set expiring mid-run: the next claim cancels the run; after the grace the purge deletes its prefix and marks it purged', async () => {
+    const f = await fixture();
+    const t = setup();
+    const runId = await t.start(f);
+    expect(await t.tick()).toEqual(['waiting-worker']);
+    const [version] = await versionsOf(runId);
+    // The vendor withdraws the photos while the model renders (every way a set ends only moves expires_at).
+    await q(`UPDATE capture_evidence SET expires_at = LEAST(expires_at, date_trunc('milliseconds', LOCALTIMESTAMP)) WHERE id = $1`, [f.evidenceId]);
+    await rendered(version!);
+    expect(await t.tick()).toEqual(['cancelled']);
+    expect(await run(runId)).toMatchObject({ status: 'CANCELLED', failure_code: 'EVIDENCE_GONE', purge_due: true, purged_at: null });
+    // Nothing of an ended run is offered or read.
+    const ended = await t.service.view(f.vendorId, f.productId);
+    expect(ended.run).toMatchObject({ status: 'CANCELLED', reason: 'PHOTOS_GONE' });
+    expect(ended.run!.versions.every((shown) => shown.renders.length === 0 && shown.glbPath === null)).toBe(true);
+    expect((await refusal(t.service.readFile({ vendorId: f.vendorId, productId: f.productId, versionId: version!.id, file: 'glb' }))).status).toBe(404);
+
+    // Inside the grace nothing is deleted (a render job may still be writing).
+    expect(await t.sweep.runOnce()).toMatchObject({ claimed: 0, purged: 0 });
+    expect(t.storage.deleted).toEqual([]);
+    await q(`UPDATE photo_model_runs SET finished_at = now() - interval '31 minutes' WHERE id = $1`, [runId]);
+    expect(await t.sweep.runOnce()).toMatchObject({ claimed: 1, purged: 1, failed: 0 });
+    expect(t.storage.deleted).toEqual([runId]);
+    expect((await run(runId)).purged_at).not.toBeNull();
+    expect((await t.service.view(f.vendorId, f.productId)).run).toMatchObject({ filesPurged: true });
+    // A second pass finds nothing.
+    expect(await t.sweep.runOnce()).toMatchObject({ claimed: 0, purged: 0 });
+  });
+
+  it('the purge sweep ends a live run whose set expired without any claim; a failed deletion leaves the run unpurged', async () => {
+    const f = await fixture();
+    const t = setup();
+    const runId = await t.start(f);
+    await toReady(t, runId);
+    await q(`UPDATE capture_evidence SET expires_at = LEAST(expires_at, date_trunc('milliseconds', LOCALTIMESTAMP)) WHERE id = $1`, [f.evidenceId]);
+    expect(await t.sweep.runOnce()).toMatchObject({ ended: 1, claimed: 0 });
+    expect(await run(runId)).toMatchObject({ status: 'EXPIRED', failure_code: 'EVIDENCE_GONE' });
+    await q(`UPDATE photo_model_runs SET finished_at = now() - interval '31 minutes' WHERE id = $1`, [runId]);
+    t.storage.failDelete = true;
+    expect(await t.sweep.runOnce()).toMatchObject({ claimed: 1, purged: 0, failed: 1 });
+    expect((await run(runId)).purged_at).toBeNull();
+  });
+
+  it('the uploader withdrawing the consent: the next claim cancels the run before anything is read or spent', async () => {
+    const f = await fixture();
+    const t = setup();
+    const runId = await t.start(f);
+    await q(`UPDATE user_consents SET withdrawn_at = now() WHERE user_id = $1 AND type = 'OBJECT_CAPTURE'`, [f.userId]);
+    expect(await t.tick()).toEqual(['cancelled']);
+    expect(await run(runId)).toMatchObject({ status: 'CANCELLED', failure_code: 'CONSENT_WITHDRAWN' });
+    expect(t.ai.calls).toHaveLength(0);
+    // And no new run without it.
+    await q('DELETE FROM photo_model_runs WHERE id = $1', [runId]);
+    expect(await refusal(t.service.start({ vendorId: f.vendorId, productId: f.productId, userId: f.userId }))).toMatchObject({ status: 400 });
+  });
+
+  it('cancel mid-step: the vendor cancels during the draft call; the answer is discarded, nothing is built, stored or enqueued', async () => {
+    const f = await fixture();
+    const t = setup();
+    const runId = await t.start(f);
+    t.ai.script = [during(async () => { await t.service.cancel({ vendorId: f.vendorId, productId: f.productId }); }, EXAMPLE_DRAFT)];
+    expect(await t.tick()).toEqual(['lost']);
+    expect(await run(runId)).toMatchObject({ status: 'CANCELLED', failure_code: 'CANCELLED_BY_VENDOR', round_id: null, lease_token: null });
+    expect(await versionsOf(runId)).toEqual([]);
+    expect(t.builder.builds).toBe(0);
+    expect(t.storage.builds.size).toBe(0);
+    expect(t.jobs.jobs).toEqual([]);
+  });
+
+  it('replacing the photo set cancels the run that uses it, in the replacing transaction (the seam on real rows)', async () => {
+    const f = await fixture();
+    const t = setup();
+    const runId = await t.start(f);
+    await toReady(t, runId);
+    const guard = new PhotoSetRunGuard(runs);
+    await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      await guard.mayReplace(tx, { productId: f.productId, evidenceId: f.evidenceId });
+      await guard.beforeReplace(tx, { productId: f.productId, evidenceId: f.evidenceId, replacedById: randomUUID() });
+    });
+    expect(await run(runId)).toMatchObject({ status: 'CANCELLED', failure_code: 'SET_REPLACED', purge_due: true });
+  });
+
+  it('photos are not added to a set a live run uses, working or idle (until part 9); after the run ends they are', async () => {
+    const f = await fixture();
+    const t = setup();
+    const runId = await t.start(f);
+    const guard = new PhotoSetRunGuard(runs);
+    const append = () => prisma.$transaction((tx: Prisma.TransactionClient) => guard.mayAppend(tx, { productId: f.productId, evidenceId: f.evidenceId, frameCount: 3, added: 1 }))
+      .then(() => null, (thrown: { getStatus: () => number; getResponse: () => Row }) => ({ status: thrown.getStatus(), code: thrown.getResponse().code as string }));
+    expect(await append()).toEqual({ status: 409, code: 'PHOTO_MODEL_WORKING' });
+    await toReady(t, runId);
+    expect(await append()).toEqual({ status: 409, code: 'PHOTO_SET_IN_USE' });
+    await t.service.cancel({ vendorId: f.vendorId, productId: f.productId });
+    expect(await append()).toBeNull();
+  });
+});
+
+describe('OC-10a part 7: who may start, and how often', () => {
+  it('the caps refuse a start: the product\'s spend over all of its runs (read from the ledger), and a live run', async () => {
+    const f = await fixture();
+    const t = setup();
+    const first = await t.start(f);
+    expect(await refusal(t.service.start({ vendorId: f.vendorId, productId: f.productId, userId: f.userId }))).toMatchObject({ status: 409, code: 'PHOTO_MODEL_RUN_EXISTS' });
+    // The first run fails (its runner ends it: no call can be in flight), having booked 5.35 USD: one cent over the threshold of 5.34.
+    t.ai.script = [new AiError('AI_REFUSAL')];
+    expect(await t.tick()).toEqual(['failed']);
+    await ledger(first, 5_350_000);
+    expect(await refusal(t.service.start({ vendorId: f.vendorId, productId: f.productId, userId: f.userId }))).toMatchObject({ status: 409, code: 'PHOTO_MODEL_PRODUCT_LIMIT' });
+    expect((await t.service.view(f.vendorId, f.productId)).roundsLeft).toBe(0);
+    // At exactly 5.34 a run may start.
+    await q('DELETE FROM ai_calls WHERE operation_id = $1', [`pm-${first}`]);
+    await ledger(first, 5_340_000);
+    await t.start(f);
+  });
+
+  it('the day\'s caps: the fourth run of a product on one UTC day is refused', async () => {
+    const f = await fixture();
+    const t = setup();
+    for (let i = 0; i < 3; i++) {
+      await t.start(f);
+      t.ai.script = [new AiError('AI_REFUSAL')];
+      expect(await t.tick()).toEqual(['failed']);
+    }
+    expect(await refusal(t.service.start({ vendorId: f.vendorId, productId: f.productId, userId: f.userId }))).toMatchObject({ status: 409, code: 'PHOTO_MODEL_DAY_LIMIT' });
+  });
+
+  it('no next run while a call of the previous run may still be in flight: after a cancel the start waits for the build lease\'s lifetime', async () => {
+    const f = await fixture();
+    const t = setup();
+    const first = await t.start(f);
+    await t.service.cancel({ vendorId: f.vendorId, productId: f.productId });
+    const refused = await refusal(t.service.start({ vendorId: f.vendorId, productId: f.productId, userId: f.userId }));
+    expect(refused).toMatchObject({ status: 409, code: 'PHOTO_MODEL_PREVIOUS_RUN_ENDING' });
+    expect(new Date(refused.details!.retryAt as string).getTime()).toBeGreaterThan(Date.now());
+    // The refused start left no run behind.
+    expect((await one('SELECT count(*)::int AS n FROM photo_model_runs WHERE product_id = $1', [f.productId])).n).toBe(1);
+    await q(`UPDATE photo_model_runs SET finished_at = now() - interval '401 seconds' WHERE id = $1`, [first]);
+    await t.start(f);
+  });
+
+  it('refuses without a complete live set, and for a vendor that is not on the list', async () => {
+    const f = await fixture();
+    const t = setup();
+    await q(`UPDATE capture_evidence SET slots = '["FRONT","BACK","CLOSEUP"]'::jsonb WHERE id = $1`, [f.evidenceId]);
+    expect(await refusal(t.service.start({ vendorId: f.vendorId, productId: f.productId, userId: f.userId }))).toMatchObject({ status: 409, code: 'PHOTO_SLOTS_MISSING' });
+    await q(`UPDATE capture_evidence SET expires_at = LEAST(expires_at, date_trunc('milliseconds', LOCALTIMESTAMP)) WHERE id = $1`, [f.evidenceId]);
+    expect(await refusal(t.service.start({ vendorId: f.vendorId, productId: f.productId, userId: f.userId }))).toMatchObject({ status: 409, code: 'PHOTO_SET_REQUIRED' });
+    allowed.splice(allowed.indexOf(f.vendorId), 1);
+    for (const work of [t.service.start({ vendorId: f.vendorId, productId: f.productId, userId: f.userId }), t.service.view(f.vendorId, f.productId), t.service.cancel({ vendorId: f.vendorId, productId: f.productId })]) {
+      expect(await refusal(work)).toMatchObject({ status: 403, code: 'PHOTO_MODEL_NOT_OPEN' });
+    }
+    expect((await one('SELECT count(*)::int AS n FROM photo_model_runs WHERE product_id = $1', [f.productId])).n).toBe(0);
+  });
+
+  it('another vendor is refused everywhere: it sees no run, reads no file, cancels nothing and cannot start on the product', async () => {
+    const f = await fixture();
+    const other = await vendor();
+    const t = setup();
+    const runId = await t.start(f);
+    const version = await toReady(t, runId);
+    // The other vendor is approved and on the list; the product is not theirs.
+    expect(await t.service.view(other.vendorId, f.productId)).toMatchObject({ run: null });
+    for (const file of [{ render: 'front' as const }, 'glb' as const]) {
+      expect((await refusal(t.service.readFile({ vendorId: other.vendorId, productId: f.productId, versionId: version.id, file }))).status).toBe(404);
+    }
+    expect(await refusal(t.service.cancel({ vendorId: other.vendorId, productId: f.productId }))).toMatchObject({ status: 409, code: 'PHOTO_MODEL_NO_RUN' });
+    expect((await refusal(t.service.start({ vendorId: other.vendorId, productId: f.productId, userId: other.userId }))).status).toBe(404);
+    expect(t.reads).toEqual([]);
+    expect(await run(runId)).toMatchObject({ status: 'READY', vendor_id: f.vendorId });
+    // A vendor taken off the list keeps its run, held: the runner does not go on with it.
+    expect((await one('SELECT count(*)::int AS n FROM photo_model_runs WHERE vendor_id = $1', [other.vendorId])).n).toBe(0);
+  });
+
+  it('a vendor taken off the list mid-run: the run is held, the attempt not counted, nothing is sent', async () => {
+    const f = await fixture();
+    const t = setup();
+    const runId = await t.start(f);
+    allowed.splice(allowed.indexOf(f.vendorId), 1);
+    expect(await t.tick()).toEqual(['delayed']);
+    expect(await run(runId)).toMatchObject({ status: 'PENDING', step: 'PREPARE', failure_code: 'VENDOR_NOT_ALLOWED', attempts: 0 });
+    expect(t.ai.calls).toHaveLength(0);
+    allowed.push(f.vendorId);
+    await comeDue(runId);
+    expect(await t.tick()).toEqual(['waiting-worker']);
+  });
+});
+
+describe('OC-10a part 7: shutdown', () => {
+  it('aborts the call in flight: the client books it, the start stays on the row, the run is back in the queue', async () => {
+    const f = await fixture();
+    const t = setup({ script: [HANG] });
+    const runId = await t.start(f);
+    const running = t.runner.runOnce();
+    await t.ai.hanging;
+    expect(await run(runId)).toMatchObject({ status: 'RUNNING', step: 'DRAFT', round_tasks: ['draft'] });
+    await t.runner.onModuleDestroy();
+    expect((await running).outcomes).toEqual(['delayed']);
+    expect(t.ai.calls[0]!.signal!.aborted).toBe(true);
+    expect(await run(runId)).toMatchObject({ status: 'PENDING', step: 'DRAFT', failure_code: 'AI_ABORTED', round_tasks: ['draft'], lease_token: null, attempts: 0 });
+    // The next process sends the draft once more (its second and last start).
+    const next = setup();
+    await comeDue(runId);
+    expect(await next.tick()).toEqual(['waiting-worker']);
+    expect((await run(runId)).round_tasks).toEqual(['draft', 'draft']);
+  });
+});

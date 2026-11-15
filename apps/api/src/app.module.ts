@@ -8,6 +8,7 @@ import { AdminModule } from './admin/admin.module';
 import { AssetsModule } from './assets/assets.module';
 import { CaptureEvidenceModule } from './capture-evidence/capture-evidence.module';
 import { CaptureAiModule } from './capture-ai/capture-ai.module';
+import { PhotoModelJobModule } from './photo-model/photo-model-job.module';
 import { AuditModule } from './audit/audit.module';
 import { SettingsModule } from './settings/settings.module';
 import { AuthModule } from './auth/auth.module';
@@ -79,6 +80,7 @@ import { VendorModule } from './vendor/vendor.module';
     AssetsModule,
     CaptureEvidenceModule,
     CaptureAiModule,
+    PhotoModelJobModule,
     RoomsModule,
     HomeCaptureModule,
     CaptureModule,

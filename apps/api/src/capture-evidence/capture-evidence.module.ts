@@ -4,7 +4,7 @@ import { ConsentPolicyModule } from '../users/consent-policy.module';
 import { VendorCaptureEvidenceController, VendorCaptureEvidenceWithdrawController } from './capture-evidence.controller';
 import { CaptureEvidenceService } from './capture-evidence.service';
 import { CaptureEvidenceSweep } from './capture-evidence.sweep';
-import { NO_PHOTO_SET_RUNS, PHOTO_SET_RUN_SEAM } from './photo-set-run.seam';
+import { PhotoModelModule } from '../photo-model/photo-model.module';
 import { VendorProductPhotoSetController } from './product-photo-set.controller';
 import { ProductPhotoSetService } from './product-photo-set.service';
 
@@ -14,14 +14,14 @@ import { ProductPhotoSetService } from './product-photo-set.service';
  * module can address the evidence bucket. The consent policy (a leaf module) gives the upload the OBJECT_CAPTURE versions.
  *
  * OC-10a part 2a: the product photo set (`ProductPhotoSetService`, exported for the photo-model runner of part 7) lives here
- * because it writes the same table and bucket. `PHOTO_SET_RUN_SEAM` is the marked seam towards runs: no run exists yet, so
- * it is provided as `NO_PHOTO_SET_RUNS`; parts 7 and 9 replace that provider (see photo-set-run.seam.ts).
+ * because it writes the same table and bucket. `PHOTO_SET_RUN_SEAM` is the marked seam towards runs: since part 7 it is
+ * provided by `PhotoModelModule` (the stores and `PhotoSetRunGuard`), imported here; `NO_PHOTO_SET_RUNS` stays for tests.
  */
 @Global()
 @Module({
-  imports: [ConsentPolicyModule],
+  imports: [ConsentPolicyModule, PhotoModelModule],
   controllers: [VendorCaptureEvidenceController, VendorCaptureEvidenceWithdrawController, VendorProductPhotoSetController],
-  providers: [EvidenceStorage, CaptureEvidenceService, CaptureEvidenceSweep, ProductPhotoSetService, { provide: PHOTO_SET_RUN_SEAM, useValue: NO_PHOTO_SET_RUNS }],
+  providers: [EvidenceStorage, CaptureEvidenceService, CaptureEvidenceSweep, ProductPhotoSetService],
   exports: [CaptureEvidenceService, ProductPhotoSetService],
 })
 export class CaptureEvidenceModule {}

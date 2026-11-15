@@ -149,14 +149,15 @@ describe('AiClient OC-10a part 5: the build scope, its cap and its ceiling', () 
   });
 
   describe('output caps', () => {
-    it('capture-build admits 32 000 and refuses 32 001; capture-review stays at 24 000; the tasks ask for 12 000 or 32 000', async () => {
+    it('capture-build admits 32 000 and refuses 32 001; capture-review stays at 24 000; the tasks ask for 14 000 or 32 000', async () => {
       expect(AI_TOKEN_CAPS['capture-build']).toBe(32_000);
       await client.generate(build(V1, { maxTokens: 32_000 }));
       expect(mock.stream.mock.calls[0]![0]).toMatchObject({ model: 'claude-opus-5-5', max_tokens: 32_000 });
       await expect(client.generate(build(V1, { maxTokens: 32_001 }))).rejects.toMatchObject({ code: 'AI_REQUEST_INVALID' });
       await expect(client.generate(build(V1, { feature: 'capture-review', maxTokens: 24_001 }))).rejects.toMatchObject({ code: 'AI_REQUEST_INVALID' });
       await client.generate(build(V1, PHOTO_MODEL_CALL_LIMITS.draft));
-      expect(mock.stream.mock.calls[1]![0]).toMatchObject({ max_tokens: 12_000 });
+      // The draft's limits since part 7 (part 4's measurement): 14 000 tokens within 173 s, under the build lease.
+      expect(mock.stream.mock.calls[1]![0]).toMatchObject({ max_tokens: 14_000 });
     });
     it('one worst case of a build on Opus is 1.04 USD (80 000 tokens written to the cache 0.40 + 32 000 of output 0.64)', () => {
       expect(opus(0, 80_000)).toBe(400_000n);

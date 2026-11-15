@@ -1,16 +1,19 @@
 import { Module } from '@nestjs/common';
+import { PHOTO_SET_RUN_SEAM } from '../capture-evidence/photo-set-run.seam';
+import { PhotoSetRunGuard } from './photo-set-run.guard';
 import { PhotoModelRoundStore } from './round-store';
 import { PhotoModelRunStore } from './run-store';
 
 /**
- * OC-10a part 2b: the photo model job's stores. Nothing here runs by itself and nothing is routed: no runner, no timer, no
- * controller, no call. `PrismaService` comes from its global module.
+ * OC-10a parts 2b and 7: the photo model job's stores, and what a run has to say about its photo set. Nothing here runs by
+ * itself and nothing is routed. `PrismaService` comes from its global module.
  *
- * NOT imported by `AppModule` yet. Part 7 registers this module there when it adds the runner, and provides
- * `PHOTO_SET_RUN_SEAM` from here in place of `NO_PHOTO_SET_RUNS` (see `capture-evidence/photo-set-run.seam.ts`).
+ * `PHOTO_SET_RUN_SEAM` is provided HERE, once (`PhotoSetRunGuard`), and `CaptureEvidenceModule` imports this module for
+ * it: the photo-set service asks the seam before a set is replaced or grows. This module imports nothing of the evidence
+ * side, so the two do not form a cycle. The runner, the routes and the purge live in `PhotoModelJobModule`.
  */
 @Module({
-  providers: [PhotoModelRunStore, PhotoModelRoundStore],
-  exports: [PhotoModelRunStore, PhotoModelRoundStore],
+  providers: [PhotoModelRunStore, PhotoModelRoundStore, PhotoSetRunGuard, { provide: PHOTO_SET_RUN_SEAM, useExisting: PhotoSetRunGuard }],
+  exports: [PhotoModelRunStore, PhotoModelRoundStore, PHOTO_SET_RUN_SEAM],
 })
 export class PhotoModelModule {}

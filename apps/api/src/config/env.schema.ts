@@ -23,6 +23,14 @@ const budgetUsd = (fallback: number) => z.coerce.number().finite().nonnegative()
 const captureModel = (fallback: string) => z.string().trim().optional().transform((v) => v || fallback);
 const CAPTURE_MODEL_SETTINGS = ['AI_CAPTURE_PRECHECK_MODEL', 'AI_CAPTURE_BUILD_MODEL', 'AI_CAPTURE_JUDGE_MODEL'] as const;
 
+
+const VENDOR_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+/** OC-10a part 7: `PHOTO_MODEL_VENDOR_IDS` as a list (lower case, no repeats); null when an entry is not a UUID. Empty = nobody. */
+export function photoModelVendorIdsOf(value: string | undefined): string[] | null {
+  const ids = (value ?? '').split(',').map((id) => id.trim().toLowerCase()).filter((id) => id.length > 0);
+  return ids.every((id) => VENDOR_ID.test(id)) ? [...new Set(ids)] : null;
+}
+
 export const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
@@ -163,10 +171,17 @@ export const envSchema = z.object({
    */
   CAPTURE_PRECHECK_ENABLED: bool.default(false),
   /**
-   * OC-10a (spec D11): the photo model job. While false (the default) nothing is enrolled or claimed and rows wait. Nothing reads
-   * it yet (the runner is part 7); it also needs AI_CAPTURE_BUILD_MONTHLY_BUDGET_USD and both capture ceilings above 0.
+   * OC-10a (spec D11): the photo model job (`PhotoModelRunner`, the photo-set routes and the "build my model" routes). While
+   * false (the default) nothing is enrolled or claimed and rows wait. It also needs AI_CAPTURE_BUILD_MONTHLY_BUDGET_USD and both
+   * capture ceilings above 0, S3_REVIEW_BUCKET, the evidence storage, and the OBJECT_CAPTURE text version 2 grantable here.
    */
   PHOTO_MODEL_ENABLED: bool.default(false),
+  /**
+   * OC-10a part 7 (owner, 2026-11-14: the first opening is the owner's own vendor only): the VendorProfile ids that may start
+   * and read a photo-model run, comma-separated. Empty (the default) = nobody, whatever PHOTO_MODEL_ENABLED says. A value that
+   * is not a list of UUIDs refuses the start.
+   */
+  PHOTO_MODEL_VENDOR_IDS: z.string().optional().default('').refine((value) => photoModelVendorIdsOf(value) !== null, { message: 'a comma-separated list of vendor profile ids (UUIDs)' }),
   /** OC-10a (owner answer 2): correction rounds per product over all of its runs (corrections, answers, added photos). */
   PHOTO_MODEL_MAX_ROUNDS: z.coerce.number().int().min(0).max(100).default(6),
   /** OC-10a (owner answer 2): USD per product over all of its runs, read from the ledger (`operationId = pm-<runId>`). */

@@ -970,6 +970,22 @@ export class PhotoModelRunStore {
   }
 
   /**
+   * Part 7 (database review of part 2b): a product's next run must not start while a call of its previous run may still be
+   * in flight, because such a call has no ledger row yet and the product's spend would not show it. A run that was ended
+   * from outside its runner (CANCELLED or EXPIRED: by the vendor, a replaced set, the purge's first phase) may have been
+   * inside a call at that moment; the call ends, and is booked, at the latest `seconds` after the run's end (the `build`
+   * lease's lifetime, above every call deadline). Returns that moment for the product's latest such run when it is still
+   * ahead, else null. A FAILED run was ended by its own runner, after its last call.
+   */
+  async callMayBeInFlightUntil(productId: string, seconds: number, db: PhotoModelDb = this.prisma): Promise<Date | null> {
+    const [row] = await db.$queryRaw<{ free_at: Date }[]>`
+      SELECT max(r.finished_at) + (${seconds}::int * interval '1 second') AS free_at FROM photo_model_runs r
+      WHERE r.product_id = ${productId} AND r.status IN ('CANCELLED', 'EXPIRED')
+        AND r.finished_at > now() - (${seconds}::int * interval '1 second')`;
+    return row?.free_at ?? null;
+  }
+
+  /**
    * Review M8: whether an asset made from a version of this run waits for an admin (a second accept and a replaced set are
    * refused meanwhile). Part 10 gates on THIS, never on the run's status ACCEPTED: a correction queued after an accept
    * takes the run back to PENDING and READY while the asset is still in review.

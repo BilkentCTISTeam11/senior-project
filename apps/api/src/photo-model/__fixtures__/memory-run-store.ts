@@ -1,0 +1,274 @@
+/**
+ * OC-10a part 7: one run in memory, with the methods of `PhotoModelRunStore` the runner calls, for the runner's unit spec.
+ * It follows the store's rules (the lease guard, `mayStep`, the bound on a round's calls, what a wait and an end clear)
+ * closely enough to drive the runner; the statements themselves are proven on a database
+ * (`test/photo-model-runs.db-check.ts`), and the runner on the real store in `test/photo-model-runner.db-check.ts`.
+ */
+import { randomUUID } from 'node:crypto';
+import { parseQuestions, type QuestionInput } from '../correction';
+import {
+  mayRetryUnderCap, mayStep, PHOTO_MODEL_ROUND_TASKS, PHOTO_MODEL_TASK_MAX_STARTS, PHOTO_MODEL_WORKER_MAX_TRIES, workerFailureEndsVersion,
+  type PhotoModelCaps, type PhotoModelRoundKind, type PhotoModelRunStatus, type PhotoModelStep,
+} from '../run-state';
+import type { ClaimedRun, NewVersion, PhotoModelRunStore, PhotoModelVersionFull, PhotoModelVersionRow } from '../run-store';
+
+interface MemoryVersion {
+  id: string; n: number; roundId: string; status: 'RENDERING' | 'READY' | 'FAILED'; failureCode: string | null; input: NewVersion; questions: QuestionInput[];
+}
+
+export class MemoryRunStore {
+  readonly id = randomUUID();
+  status: PhotoModelRunStatus = 'PENDING';
+  step: PhotoModelStep = 'PREPARE';
+  attempts = 0;
+  token: string | null = null;
+  roundId: string | null = randomUUID();
+  roundTasks: string[] = [];
+  work: Record<string, unknown> | null = null;
+  scanMeasure: Record<string, unknown> | null = null;
+  worker = { tries: 0, done: false, failureCode: null as string | null, deadlinePassed: false };
+  failureCode: string | null = null;
+  /** What the last release, budget wait or end said. */
+  waitUntil: 'NEXT_ATTEMPT' | 'BUDGET' | null = null;
+  /** A released or budget-waiting run is claimable only after the test says its time has come. */
+  due = true;
+  /** The product's booked spend, for the retry-under-cap rule. */
+  spentMicroUsd = 0n;
+  versions: MemoryVersion[] = [];
+  sizeQuestion: Record<string, unknown> | null = null;
+  /** Every `noteCall` and `unnoteCall`, in order: `+draft`, `-draft`. */
+  notes: string[] = [];
+
+  constructor(readonly ids: { productId: string; vendorId: string; evidenceId: string; scanAssetId: string | null }) {}
+
+  /** The store as the runner's constructor takes it. */
+  get asStore(): PhotoModelRunStore {
+    return this as unknown as PhotoModelRunStore;
+  }
+
+  private held(run: ClaimedRun): boolean {
+    return run.id === this.id && run.leaseToken === this.token && this.status === 'RUNNING';
+  }
+  private unlease(): void {
+    this.token = null;
+  }
+  private clearWorker(): void {
+    this.worker = { tries: 0, done: false, failureCode: null, deadlinePassed: false };
+  }
+
+  // ---------------------------------------------------------------------------------------------------- the test's levers
+
+  /** The lease lapsed (the process died): the run is claimable again at its step. */
+  lapse(): void { this.token = 'lapsed'; this.due = true; }
+  /** The time of a release or of a budget wait has come. */
+  comeDue(): void { this.due = true; }
+  passDeadline(): void { this.worker.deadlinePassed = true; }
+  /** The scan job's one write. */
+  scanResult(result: { measure: Record<string, unknown> } | { failureCode: string }, tries = this.worker.tries): boolean {
+    if (this.status !== 'WAITING_WORKER' || this.step !== 'SCAN_MEASURE' || this.worker.tries !== tries || this.worker.done) return false;
+    this.worker.done = true;
+    if ('measure' in result) this.scanMeasure = result.measure;
+    else this.worker.failureCode = result.failureCode;
+    return true;
+  }
+  /** The render job's one write: READY, or a failure code. */
+  renderResult(result: 'READY' | { failureCode: string }, tries = this.worker.tries): boolean {
+    const version = this.versions.find((candidate) => candidate.roundId === this.roundId && candidate.status === 'RENDERING');
+    if (this.status !== 'WAITING_WORKER' || this.step !== 'RENDER' || this.worker.tries !== tries || this.worker.done || !version) return false;
+    this.worker.done = true;
+    if (result === 'READY') version.status = 'READY';
+    else {
+      this.worker.failureCode = result.failureCode;
+      if (workerFailureEndsVersion(result.failureCode)) { version.status = 'FAILED'; version.failureCode = result.failureCode; }
+    }
+    return true;
+  }
+  /** The vendor cancels (or the set is replaced): the run ends from outside the runner. */
+  cancelFromOutside(code = 'CANCELLED_BY_VENDOR'): void {
+    void this.cancelUnscoped({ runId: this.id }, code);
+  }
+
+  // ------------------------------------------------------------------------------------------- the store's own methods
+
+  async claim(): Promise<ClaimedRun | null> {
+    const lapsed = this.status === 'RUNNING' && this.token === 'lapsed';
+    const claimable = this.attempts < 3 && (
+      (this.status === 'PENDING' && this.due) || lapsed
+      || (this.status === 'WAITING_WORKER' && (this.worker.done || this.worker.deadlinePassed))
+      || (this.status === 'WAITING_BUDGET' && this.due));
+    if (!claimable) return null;
+    this.status = 'RUNNING';
+    this.token = randomUUID();
+    this.attempts += 1;
+    this.waitUntil = null;
+    return {
+      id: this.id, ...this.ids, step: this.step, attempts: this.attempts, leaseToken: this.token,
+      round: { id: this.roundId!, origin: 'FIRST', layer: null, baseVersionId: null },
+      roundTasks: [...this.roundTasks], work: this.work ? structuredClone(this.work) : null, scanMeasure: this.scanMeasure, worker: { ...this.worker },
+      promptVersion: 'pm-test', operationId: `pm-${this.id}`, purgeDueAt: new Date(Date.now() + 86_400_000), createdAt: new Date(),
+    };
+  }
+
+  async renew(run: ClaimedRun): Promise<boolean> {
+    return this.held(run);
+  }
+
+  async advance(run: ClaimedRun, to: PhotoModelStep, work?: Record<string, unknown> | null): Promise<boolean> {
+    if (to === 'READY' || to === 'RENDER' || to === 'SIZE_QUESTION' || to === 'SCAN_MEASURE' || !mayStep(run.round, run.step, to)) throw new Error(`STEP_NOT_ALLOWED: ${run.step} -> ${to}`);
+    if (!this.held(run) || this.step !== run.step) return false;
+    this.step = to;
+    this.attempts = 0;
+    this.clearWorker();
+    if (work !== undefined) this.work = work === null ? null : structuredClone(work);
+    return true;
+  }
+
+  async saveWork(run: ClaimedRun, work: Record<string, unknown>): Promise<boolean> {
+    if (!this.held(run)) return false;
+    this.work = structuredClone(work);
+    return true;
+  }
+
+  async noteCall(run: ClaimedRun, kind: PhotoModelRoundKind, task: string, options: { retry?: boolean; caps?: PhotoModelCaps } = {}) {
+    const tasks: readonly string[] = PHOTO_MODEL_ROUND_TASKS[kind];
+    if (!tasks.includes(task)) return { kind: 'REFUSED' as const };
+    if (options.retry && !mayRetryUnderCap({ roundsUsed: 0, spentMicroUsd: this.spentMicroUsd }, options.caps!)) return { kind: 'PRODUCT_CAPPED' as const };
+    const starts = this.roundTasks.filter((started) => started === task).length;
+    if (!this.held(run) || this.roundTasks.length >= tasks.length * PHOTO_MODEL_TASK_MAX_STARTS || starts !== (options.retry ? 1 : 0)) return { kind: 'REFUSED' as const };
+    this.roundTasks.push(task);
+    this.notes.push(`+${task}`);
+    return { kind: 'NOTED' as const, started: [...this.roundTasks] };
+  }
+
+  async unnoteCall(run: ClaimedRun, task: string): Promise<string[] | null> {
+    if (!this.held(run) || this.roundTasks.at(-1) !== task) return null;
+    this.roundTasks.pop();
+    this.notes.push(`-${task}`);
+    return [...this.roundTasks];
+  }
+
+  async waitForWorker(run: ClaimedRun, step: 'SCAN_MEASURE'): Promise<string | null> {
+    if (!this.held(run) || this.step !== run.step) return null;
+    this.status = 'WAITING_WORKER';
+    this.step = step;
+    this.worker = { tries: 1, done: false, failureCode: null, deadlinePassed: false };
+    this.attempts = 0;
+    this.unlease();
+    return 'wait1';
+  }
+
+  async enqueueAgain(run: ClaimedRun): Promise<{ tries: number; wait: string } | null> {
+    if (!this.held(run) || this.step !== run.step || this.worker.tries < 1 || this.worker.tries > PHOTO_MODEL_WORKER_MAX_TRIES - 1) return null;
+    this.status = 'WAITING_WORKER';
+    this.worker = { tries: this.worker.tries + 1, done: false, failureCode: null, deadlinePassed: false };
+    this.attempts = 0;
+    this.unlease();
+    return { tries: this.worker.tries, wait: `wait${this.worker.tries}` };
+  }
+
+  async recordVersion(run: ClaimedRun, input: NewVersion): Promise<{ id: string; n: number } | null> {
+    if (!mayStep(run.round, run.step, 'RENDER')) throw new Error('STEP_NOT_ALLOWED');
+    if (!this.held(run) || this.step !== run.step) return null;
+    const version: MemoryVersion = {
+      id: randomUUID(), n: this.versions.length + 1, roundId: this.roundId!, status: 'RENDERING', failureCode: null, input: structuredClone(input),
+      questions: parseQuestions(input.questions ?? []).filter((question) => question.code !== 'SIZE_MISMATCH'),
+    };
+    this.versions.push(version);
+    this.status = 'WAITING_WORKER';
+    this.step = 'RENDER';
+    this.worker = { tries: 1, done: false, failureCode: null, deadlinePassed: false };
+    this.work = null;
+    this.attempts = 0;
+    this.unlease();
+    return { id: version.id, n: version.n };
+  }
+
+  async finishRound(run: ClaimedRun): Promise<string | null> {
+    const version = this.versions.find((candidate) => candidate.roundId === this.roundId && candidate.status === 'READY');
+    if (!this.held(run) || this.step !== 'RENDER' || !version) return null;
+    this.endRound('READY', null);
+    this.step = 'READY';
+    return version.id;
+  }
+
+  async release(run: ClaimedRun, change: { afterMs: number; countAttempt: boolean; code: string }): Promise<boolean> {
+    if (!this.held(run)) return false;
+    this.status = 'PENDING';
+    this.attempts = Math.max(this.attempts - (change.countAttempt ? 0 : 1), 0);
+    this.failureCode = change.code;
+    this.waitUntil = 'NEXT_ATTEMPT';
+    this.due = false;
+    this.unlease();
+    return true;
+  }
+
+  async waitForBudget(run: ClaimedRun, budgetCode: string): Promise<boolean> {
+    if (!this.held(run)) return false;
+    this.status = 'WAITING_BUDGET';
+    this.attempts = Math.max(this.attempts - 1, 0);
+    this.failureCode = budgetCode;
+    this.waitUntil = 'BUDGET';
+    this.due = false;
+    this.unlease();
+    return true;
+  }
+
+  async waitForVendor(run: ClaimedRun, params: Record<string, unknown>): Promise<boolean> {
+    if (!this.held(run) || this.step !== run.step) return false;
+    this.status = 'WAITING_VENDOR';
+    this.step = 'SIZE_QUESTION';
+    this.sizeQuestion = params;
+    this.unlease();
+    return true;
+  }
+
+  private endRound(status: PhotoModelRunStatus, code: string | null): void {
+    this.status = status;
+    this.failureCode = code;
+    this.roundId = null;
+    this.roundTasks = [];
+    this.work = null;
+    this.attempts = 0;
+    this.clearWorker();
+    this.unlease();
+  }
+
+  async failRound(run: ClaimedRun, failureCode: string): Promise<boolean> {
+    if (!this.held(run)) return false;
+    for (const version of this.versions) if (version.status === 'RENDERING') { version.status = 'FAILED'; version.failureCode = failureCode; }
+    this.endRound(this.versions.some((version) => version.status === 'READY') ? 'READY' : 'FAILED', failureCode);
+    return true;
+  }
+
+  async failInterrupted(): Promise<number> {
+    if (this.attempts < 3 || !(this.status === 'PENDING' || (this.status === 'RUNNING' && this.token === 'lapsed'))) return 0;
+    this.endRound(this.versions.some((version) => version.status === 'READY') ? 'READY' : 'FAILED', 'INTERRUPTED');
+    return 1;
+  }
+
+  async cancelUnscoped(target: { runId: string } | { evidenceId: string }, endCode: string): Promise<string[]> {
+    const live: PhotoModelRunStatus[] = ['PENDING', 'RUNNING', 'WAITING_WORKER', 'WAITING_VENDOR', 'WAITING_BUDGET', 'READY', 'ACCEPTED'];
+    if (('runId' in target && target.runId !== this.id) || !live.includes(this.status)) return [];
+    for (const version of this.versions) if (version.status === 'RENDERING') { version.status = 'FAILED'; version.failureCode = 'RUN_ENDED'; }
+    this.endRound('CANCELLED', endCode);
+    return [this.id];
+  }
+
+  private rowOf(version: MemoryVersion): PhotoModelVersionFull {
+    return {
+      id: version.id, runId: this.id, n: version.n, roundId: version.roundId, parentVersionId: null, origin: 'FIRST', layer: null, status: version.status,
+      failureCode: version.failureCode, checks: version.input.checks, frameCount: version.input.frameShas.length, glbKey: null, renders: null, assetId: null,
+      acceptedAt: null, acceptance: null, createdAt: new Date(), renderedAt: null, filesPurged: false,
+      draft: version.input.draft, frame: version.input.frame, buildReport: version.input.buildReport, frameShas: version.input.frameShas, validation: null,
+    };
+  }
+
+  async versionsOfRunUnscoped(): Promise<PhotoModelVersionRow[]> {
+    return this.versions.map((version) => this.rowOf(version)).reverse();
+  }
+
+  async versionForRunner(_runId: string, versionId: string): Promise<PhotoModelVersionFull | null> {
+    const version = this.versions.find((candidate) => candidate.id === versionId);
+    return version ? this.rowOf(version) : null;
+  }
+}

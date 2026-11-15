@@ -150,7 +150,8 @@ export class VendorProductPhotoSetController {
     summary:
       `Create the product's photo set from ${PHOTO_SET_MIN_PHOTOS}–${PHOTO_SET_MAX_PHOTOS} photos (baseline JPEG, each ≤ 2 MB and ≤ 25 megapixels; kept at 2048 px on the long side and at most 2 MB), ` +
       'each with its view; a front, a diagonal and a side view are required. Needs the caller\'s OBJECT_CAPTURE consent of text version 2 or later. ' +
-      `${ERRORS}; 400 PHOTO_SLOTS_MISSING; 409 PHOTO_SET_EXISTS (send replace=true to replace it; the present set stays until the new one is stored)`,
+      `${ERRORS}; 400 PHOTO_SLOTS_MISSING; 409 PHOTO_SET_EXISTS (send replace=true to replace it; the present set stays until the new one is stored), ` +
+      'PHOTO_MODEL_IN_REVIEW (a model built from the present set is being reviewed)',
   })
   @ApiCreatedResponse({ type: PhotoSetResponse })
   async create(
@@ -185,7 +186,8 @@ export class VendorProductPhotoSetController {
   @ApiOperation({
     summary:
       `Add photos behind the last one of the product's photo set, up to ${PHOTO_SET_MAX_PHOTOS} in the set; the photos already there keep their numbers. ` +
-      `Only the person who created the set may add to it. ${ERRORS}; 403 PHOTO_SET_NOT_UPLOADER; 404 PHOTO_SET_NOT_FOUND; 409 PHOTO_SET_FULL, PHOTO_SET_BUSY`,
+      `Only the person who created the set may add to it. ${ERRORS}; 403 PHOTO_SET_NOT_UPLOADER; 404 PHOTO_SET_NOT_FOUND; 409 PHOTO_SET_FULL, PHOTO_SET_BUSY, PHOTO_MODEL_WORKING (a model is being built from the set), ` +
+      'PHOTO_SET_IN_USE (a model was built from the set: cancel it or replace the photos)',
   })
   @ApiCreatedResponse({ type: PhotoSetResponse })
   async append(

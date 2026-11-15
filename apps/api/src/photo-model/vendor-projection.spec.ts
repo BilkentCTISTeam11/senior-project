@@ -1,0 +1,128 @@
+import { describe, expect, it } from 'vitest';
+import type { QuestionRow } from './round-store';
+import type { PhotoModelRunRow, PhotoModelVersionRow } from './run-store';
+import { photoModelGlbKey, photoModelRenderKey, PHOTO_MODEL_VIEWS } from './storage-keys';
+import { vendorBandOf, vendorChecksOf, vendorReasonOf, vendorRunOf, VENDOR_RUN_REASONS } from './vendor-projection';
+import { PHOTO_MODEL_END_CODES, PHOTO_MODEL_ROUND_FAILURE_CODES, PHOTO_MODEL_RUN_STATUSES, PHOTO_MODEL_STEPS, PHOTO_MODEL_WORKER_FAILURE_CODES, PHOTO_MODEL_AI_FAILURES } from './run-state';
+
+const RUN = '11111111-2222-4333-8444-555555555555';
+const PRODUCT = '0192f3a4-5b6c-7d8e-9f01-23456789abcd';
+const SHA = 'ab'.repeat(32);
+const at = new Date('2026-11-15T10:00:00Z');
+
+const run = (over: Partial<PhotoModelRunRow> = {}): PhotoModelRunRow => ({
+  id: RUN, productId: PRODUCT, vendorId: 'v', evidenceId: 'e', scanAssetId: null, status: 'READY', step: 'READY', failureCode: null, roundOrigin: null, roundLayer: null,
+  roundsUsed: 0, resumeAt: null, purgeDueAt: new Date('2026-12-10T00:00:00Z'), purgedAt: null, createdAt: at, finishedAt: null, ...over,
+});
+/** A stored check table as part 6 writes it: with the numbers, colours and part names a vendor must not get. */
+const CHECKS = [
+  { code: 'SIZE_UNCHECKED', layer: 'size', level: 'NOT_CHECKED', independent: 'no', calibrated: true, question: false, reshoot: false, detail: { reason: 'NO_SCAN' } },
+  { code: 'PARTS_INTERSECT', layer: 'structure', level: 'FAIL', independent: 'partly', calibrated: true, question: true, reshoot: false, detail: { count: 1, pairs: [{ a: 'seat-cushion', b: 'left-arm', depthMm: 41 }], score: 3 } },
+  { code: 'COLOUR_DIFFERS', layer: 'materials', level: 'FLAG', independent: 'yes', calibrated: false, question: false, reshoot: false, detail: { material: 'fabric', stated: '#aabbcc', seen: '#112233', deltaE: 31 } },
+  { code: 'GLB_VALIDATION', layer: 'file', level: 'NOT_CHECKED', independent: 'yes', calibrated: true, question: false, reshoot: false, detail: { reason: 'NOT_RUN' } },
+  { code: 'drop me', layer: 'x', level: 'OK' }, { code: 'ODD_LEVEL', layer: 'x', level: 'GREAT' }, 'not a row',
+];
+const version = (n: number, over: Partial<PhotoModelVersionRow> = {}): PhotoModelVersionRow => ({
+  id: `0000000${n}-2222-4333-8444-555555555555`, runId: RUN, n, roundId: 'r', parentVersionId: null, origin: 'FIRST', layer: null, status: 'READY', failureCode: null, checks: CHECKS,
+  frameCount: 3, glbKey: photoModelGlbKey(RUN, n, SHA), renders: PHOTO_MODEL_VIEWS.map((view) => ({ view, key: photoModelRenderKey(RUN, n, SHA, view), bytes: 400_000 })),
+  assetId: null, acceptedAt: null, acceptance: null, createdAt: at, renderedAt: at, filesPurged: false, ...over,
+});
+const question = (over: Partial<QuestionRow>): QuestionRow => ({
+  id: 'q1', runId: RUN, versionId: version(1).id, position: 0, source: 'CHECK', code: 'PARTS_INTERSECT', params: { count: 1, part: 'seat-cushion', cost: 'x' }, kind: 'YES_NO', options: [],
+  photoIndex: null, text: null, status: 'OPEN', answer: null, answeredAt: null, answerRoundId: null, createdAt: at, ...over,
+});
+
+/** Every key of a JSON value, at any depth. */
+function keysOf(value: unknown, into: string[] = []): string[] {
+  if (Array.isArray(value)) for (const entry of value) keysOf(entry, into);
+  else if (value !== null && typeof value === 'object') for (const [key, inner] of Object.entries(value)) { into.push(key); keysOf(inner, into); }
+  return into;
+}
+const FORBIDDEN = ['score', 'cost', 'model', 'draft', 'prompt', 'usd', 'token', 'report', 'key', 'bucket', 'detail', 'work', 'operation', 'lease', 'spend', 'spent', 'frame'];
+
+describe('the vendor projection of a run (D10, plan rules 12, 19, 21)', () => {
+  const full = vendorRunOf(PRODUCT, run(), [version(2), version(1), version(3, { status: 'RENDERING', glbKey: null, renders: null }), version(4, { status: 'FAILED', glbKey: null, renders: null })], [
+    question({ id: 'q-old', versionId: version(1).id }), question({ id: 'q-new', versionId: version(2).id }),
+    question({ id: 'q-model', versionId: version(2).id, source: 'MODEL', code: 'UNCERTAIN', kind: 'TEXT', text: 'Arka ayaklar düz mü?', params: {} }),
+    question({ id: 'q-size', versionId: null, code: 'SIZE_MISMATCH', kind: 'CHOICE', options: ['KEEP_ENTERED', 'USE_SCAN', 'NEW_SIZE'] }),
+  ]);
+
+  it('walking the JSON finds no forbidden key and no value that names a model, a storage key or an amount', () => {
+    const json = JSON.parse(JSON.stringify({ run: full, roundsLeft: 6, canStart: false }));
+    const keys = keysOf(json);
+    expect(keys.length).toBeGreaterThan(30);
+    for (const key of keys) for (const word of FORBIDDEN) expect(key.toLowerCase(), `key ${key}`).not.toContain(word);
+    const text = JSON.stringify(json);
+    expect(text).not.toMatch(/claude|opus|sonnet|haiku|anthropic/i);
+    expect(text).not.toMatch(/review\/photo-model|\.glb"|\.png"|seat-cushion|left-arm|#aabbcc|deltaE|pm-1/);
+    expect(text).not.toContain(SHA);
+  });
+
+  it('shows rendered versions only, newest first, each with its checks as code, layer, level and two flags', () => {
+    expect(full.versions.map((shown) => shown.n)).toEqual([2, 1]);
+    expect(full.versions[0]!.checks).toEqual([
+      { code: 'SIZE_UNCHECKED', layer: 'size', level: 'NOT_CHECKED', question: false, reshoot: false },
+      { code: 'PARTS_INTERSECT', layer: 'structure', level: 'FAIL', question: true, reshoot: false },
+      { code: 'COLOUR_DIFFERS', layer: 'materials', level: 'FLAG', question: false, reshoot: false },
+      // A rendered version passed the file validation.
+      { code: 'GLB_VALIDATION', layer: 'file', level: 'OK', question: false, reshoot: false },
+    ]);
+    expect(full.versions[0]!.uncheckedLayers).toEqual(['size']);
+    expect(full.versions[0]!.band).toBe('NEEDS_WORK');
+  });
+
+  it('links are routes of the API for this product and version, six views and the GLB', () => {
+    const [newest] = full.versions;
+    const base = `/api/v1/vendor/products/${PRODUCT}/photo-model/versions/${newest!.id}`;
+    expect(newest!.renders).toEqual(PHOTO_MODEL_VIEWS.map((view) => ({ view, path: `${base}/renders/${view}` })));
+    expect(newest!.glbPath).toBe(`${base}/glb`);
+  });
+
+  it('questions: the open ones of the newest version, a check\'s without text and with numbers only, the model\'s with its sentence; the size question only while the run waits for it', () => {
+    expect(full.questions.map((shown) => shown.id)).toEqual(['q-new', 'q-model']);
+    expect(full.questions[0]).toEqual({ id: 'q-new', versionId: version(2).id, source: 'CHECK', code: 'PARTS_INTERSECT', kind: 'YES_NO', options: [], photoIndex: null, text: null, params: { count: 1 } });
+    expect(full.questions[1]).toMatchObject({ source: 'MODEL', text: 'Arka ayaklar düz mü?' });
+    const waiting = vendorRunOf(PRODUCT, run({ status: 'WAITING_VENDOR', step: 'SIZE_QUESTION' }), [], [question({ id: 'q-size', versionId: null, code: 'SIZE_MISMATCH', kind: 'CHOICE', options: ['KEEP_ENTERED', 'USE_SCAN', 'NEW_SIZE'], params: {} })]);
+    expect(waiting).toMatchObject({ status: 'WAITING_ANSWER', step: 'MEASURING', questions: [{ id: 'q-size', versionId: null, options: ['KEEP_ENTERED', 'USE_SCAN', 'NEW_SIZE'] }] });
+  });
+
+  it('no link once the files are purged, for a run that has ended, or for a key that is not this run\'s and version\'s', () => {
+    const purged = vendorRunOf(PRODUCT, run({ status: 'EXPIRED', failureCode: 'EVIDENCE_GONE', purgedAt: at, finishedAt: at }), [version(1, { filesPurged: true })], []);
+    expect(purged).toMatchObject({ status: 'EXPIRED', reason: 'PHOTOS_GONE', filesPurged: true, canCancel: false, versions: [{ renders: [], glbPath: null }] });
+    const ended = vendorRunOf(PRODUCT, run({ status: 'CANCELLED', failureCode: 'CANCELLED_BY_VENDOR', finishedAt: at }), [version(1)], []);
+    expect(ended.versions[0]).toMatchObject({ renders: [], glbPath: null });
+    const other = '99999999-2222-4333-8444-555555555555';
+    const foreign = vendorRunOf(PRODUCT, run(), [version(1, { glbKey: photoModelGlbKey(other, 1, SHA), renders: PHOTO_MODEL_VIEWS.map((view) => ({ view, key: photoModelRenderKey(other, 1, SHA, view), bytes: 1 })) })], []);
+    expect(foreign.versions[0]).toMatchObject({ renders: [], glbPath: null });
+  });
+
+  it('a run that waits for budget shows the date it goes on, and a working run its step, never the code of its last wait', () => {
+    const waiting = vendorRunOf(PRODUCT, run({ status: 'WAITING_BUDGET', step: 'DRAFT', failureCode: 'VENDOR_BUDGET', resumeAt: new Date('2026-12-01T00:00:00Z') }), [], []);
+    expect(waiting).toMatchObject({ status: 'WAITING_BUDGET', step: 'DRAFTING', resumeAt: '2026-12-01T00:00:00.000Z', reason: null, canCancel: true });
+    expect(vendorRunOf(PRODUCT, run({ status: 'PENDING', step: 'DRAFT', failureCode: 'AI_BUSY' }), [], [])).toMatchObject({ status: 'WORKING', step: 'DRAFTING', reason: null });
+    expect(vendorRunOf(PRODUCT, run({ status: 'WAITING_WORKER', step: 'RENDER' }), [], [])).toMatchObject({ status: 'WORKING', step: 'RENDERING' });
+    // A later round that failed while earlier versions stand: READY with the reason.
+    expect(vendorRunOf(PRODUCT, run({ failureCode: 'WORKER_TIMEOUT' }), [version(1)], [])).toMatchObject({ status: 'READY', step: null, reason: 'COULD_NOT_RENDER' });
+  });
+
+  it('every status and step of the state machine has a vendor word, and every stored code maps into the closed list of reasons', () => {
+    for (const status of PHOTO_MODEL_RUN_STATUSES) for (const step of PHOTO_MODEL_STEPS) expect(vendorRunOf(PRODUCT, run({ status, step }), [], []).status).toMatch(/^[A-Z_]+$/);
+    const codes = [...PHOTO_MODEL_END_CODES, ...PHOTO_MODEL_ROUND_FAILURE_CODES, ...PHOTO_MODEL_WORKER_FAILURE_CODES, ...Object.keys(PHOTO_MODEL_AI_FAILURES), 'ROUND_NOT_SUPPORTED', 'STORAGE_UNAVAILABLE', 'SOMETHING_NEW'];
+    for (const code of codes) expect(VENDOR_RUN_REASONS).toContain(vendorReasonOf(code));
+    expect(vendorReasonOf('AI_PROVIDER_AUTH')).toBe('SERVICE_UNAVAILABLE');
+    expect(vendorReasonOf('AI_REFUSAL')).toBe('COULD_NOT_BUILD');
+    expect(vendorReasonOf(null)).toBeNull();
+  });
+});
+
+describe('the band comes from the checks alone (rule 12, D5)', () => {
+  const ok = [{ code: 'A', layer: 'x', level: 'OK' as const, question: false, reshoot: false }];
+  it('GOOD, NEEDS_WORK for a FAIL or an open question, RESHOOT when a photo is asked for; unchecked and flags do not lower it', () => {
+    expect(vendorBandOf(ok, 0)).toBe('GOOD');
+    expect(vendorBandOf([...ok, { code: 'B', layer: 'detail', level: 'NOT_CHECKED', question: false, reshoot: false }, { code: 'C', layer: 'm', level: 'FLAG', question: false, reshoot: false }], 0)).toBe('GOOD');
+    expect(vendorBandOf(ok, 1)).toBe('NEEDS_WORK');
+    expect(vendorBandOf([...ok, { code: 'F', layer: 'x', level: 'FAIL', question: false, reshoot: false }], 0)).toBe('NEEDS_WORK');
+    expect(vendorBandOf([...ok, { code: 'S', layer: 'm', level: 'FLAG', question: false, reshoot: true }], 3)).toBe('RESHOOT');
+    expect(vendorChecksOf(null)).toEqual([]);
+  });
+});

@@ -1,0 +1,167 @@
+/**
+ * OC-10a part 7: the runner's decisions that need no database, no storage and no model: its gate, its start warnings, what a
+ * repair answer carries, the questions a version opens, and what a stored scan measure says. `run-state.ts` holds the state
+ * machine; this file holds what the runner adds around it.
+ */
+import type { CheckRow } from '@keyif/photo-model';
+import { PHOTO_MODEL_CALL_LIMITS, PHOTO_MODEL_LEASE_TTL_MS } from './call-limits';
+import { CHECK_QUESTION_CODES, QUESTIONS_PER_VERSION_MAX } from './correction';
+import { modelQuestionsOf } from './prompts';
+import { hasScoreKey, PHOTO_MODEL_CALL_WORST_MICRO_USD } from './run-state';
+import { PHOTO_MODEL_ROW_LEASE_SECONDS } from './run-store';
+
+/** The runner's timer, as the judge's; and how many runs one tick claims (a claim can hold a call of several minutes). */
+export const PHOTO_MODEL_TICK_MS = 15_000;
+export const PHOTO_MODEL_ROWS_PER_RUN = 3;
+/** The purge sweep's own timer and batch. */
+export const PHOTO_MODEL_PURGE_TICK_MS = 60_000;
+export const PHOTO_MODEL_PURGE_BATCH = 20;
+/** A run whose vendor is not approved or not on the list right now is looked at again after this long; the attempt is not counted. */
+export const PHOTO_MODEL_HOLD_RETRY_MS = 15 * 60_000;
+/** A build or a storage write that failed for a reason that may pass is tried again after this long, counted. */
+export const PHOTO_MODEL_INPUT_RETRY_MS = 60_000;
+/**
+ * The prompt texts a run was started with (`prompts.ts`: `SYSTEM`, `blueprintTask` with its questions, `repairTask`). Raise
+ * it with every change of a text a run's calls are made from.
+ */
+export const PHOTO_MODEL_PROMPT_VERSION = 'pm-1';
+/** The lease margin the client demands between a call's deadline and its lease's end (`ai.client.ts`). */
+const LEASE_MARGIN_MS = 5_000;
+
+export type PhotoModelGate =
+  | 'ON' | 'OFF' | 'CAPTURE_BUDGET_ZERO' | 'BUILD_BUDGET_ZERO' | 'NO_REVIEW_STORAGE' | 'NO_EVIDENCE_STORAGE' | 'CONSENT_TEXT_UNRELEASED' | 'LEASE_TOO_SHORT';
+
+export interface PhotoModelGateInput {
+  enabled: boolean;
+  captureBudgetMicroUsd: bigint;
+  vendorBudgetMicroUsd: bigint;
+  buildBudgetMicroUsd: bigint;
+  reviewStorage: boolean;
+  evidenceStorage: boolean;
+  /** The OBJECT_CAPTURE text product photos need (version 2) can be granted here (`isObjectCapturePurposeReleased`). */
+  consentTextReleased: boolean;
+}
+
+/** The longest deadline of a paid call of the job, in ms. */
+export const PHOTO_MODEL_LONGEST_CALL_MS = Math.max(...Object.values(PHOTO_MODEL_CALL_LIMITS).map((limit) => limit.timeoutMs));
+
+/**
+ * Spec D8, D11, D3: nothing is enrolled, claimed or started unless the switch is on, every ceiling a build call must fit is
+ * above zero, both private buckets are set, the consent text for product photos is grantable here, and the `build` lease
+ * and the row lease outlive the longest call (as the judge refuses to start on too short a lease). Rows wait meanwhile.
+ */
+export function photoModelGate(input: PhotoModelGateInput): PhotoModelGate {
+  if (!input.enabled) return 'OFF';
+  if (PHOTO_MODEL_LEASE_TTL_MS < PHOTO_MODEL_LONGEST_CALL_MS + LEASE_MARGIN_MS || PHOTO_MODEL_ROW_LEASE_SECONDS * 1000 < PHOTO_MODEL_LEASE_TTL_MS) return 'LEASE_TOO_SHORT';
+  if (input.captureBudgetMicroUsd <= 0n || input.vendorBudgetMicroUsd <= 0n) return 'CAPTURE_BUDGET_ZERO';
+  if (input.buildBudgetMicroUsd <= 0n) return 'BUILD_BUDGET_ZERO';
+  if (!input.reviewStorage) return 'NO_REVIEW_STORAGE';
+  if (!input.evidenceStorage) return 'NO_EVIDENCE_STORAGE';
+  if (!input.consentTextReleased) return 'CONSENT_TEXT_UNRELEASED';
+  return 'ON';
+}
+
+/**
+ * What the log says once at start while the switch is on (settings by name, never a value that is a secret):
+ *  - the build ceiling is 0: every build call is refused;
+ *  - the vendor's monthly ceiling is below the product budget plus one worst-case call (1.04 USD): one product at its cap
+ *    cannot finish inside a month, because the client refuses a call whose worst case would cross the vendor's ceiling;
+ *  - nobody is on the list: the routes answer 403 for every vendor.
+ */
+export function photoModelStartWarnings(input: {
+  enabled: boolean; gate: PhotoModelGate; buildBudgetMicroUsd: bigint; vendorBudgetMicroUsd: bigint; productBudgetMicroUsd: bigint; allowedVendors: number;
+}): string[] {
+  if (!input.enabled) return [];
+  const warnings: string[] = [];
+  if (input.gate !== 'ON') warnings.push(`Photo model enabled but idle: ${input.gate}.`);
+  if (input.buildBudgetMicroUsd <= 0n) warnings.push('AI_CAPTURE_BUILD_MONTHLY_BUDGET_USD is 0: every build call is refused and runs wait for budget.');
+  if (input.vendorBudgetMicroUsd < input.productBudgetMicroUsd + PHOTO_MODEL_CALL_WORST_MICRO_USD) {
+    warnings.push('AI_CAPTURE_VENDOR_MONTHLY_BUDGET_USD is below PHOTO_MODEL_PRODUCT_BUDGET_USD + 1.04: one product at its cap does not fit in a vendor\'s month, its run will wait for the next month.');
+  }
+  if (input.allowedVendors === 0) warnings.push('PHOTO_MODEL_VENDOR_IDS is empty: the photo-model routes are open for nobody.');
+  return warnings;
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/**
+ * The draft a repair answer carries. `repairTask` asks for a review object with the corrected blueprint in `revised`; a
+ * model that answers with the blueprint itself is taken at its word. Only the draft is kept: the review's other fields
+ * (its score among them, plan rule 21) are dropped here and never stored.
+ */
+export function draftOfRepairAnswer(json: unknown): Record<string, unknown> | null {
+  if (!isObject(json)) return null;
+  if ('revised' in json) return isObject(json.revised) ? json.revised : null;
+  return json;
+}
+
+/** A draft the stores can take: a JSON object without a `score` key at any depth (the stores refuse one, plan rule 21). */
+export function storableDraft(value: unknown): Record<string, unknown> | null {
+  return isObject(value) && !hasScoreKey(value) ? value : null;
+}
+
+/** The check rows that open a question in this part, and the question's code. `FRAME_END_LOOSE` (`BAR_END`) comes with the frame layer (part 8). */
+const QUESTION_OF_ROW: Readonly<Record<string, (typeof CHECK_QUESTION_CODES)[number]>> = {
+  PARTS_INTERSECT: 'PARTS_INTERSECT',
+  PART_FLOATS: 'PART_FLOATS',
+  PATTERN_DIRECTION: 'PATTERN_DIRECTION',
+};
+
+/**
+ * D5, D7: the closed questions a version's check table opens: one per row that asks (`question: true`; in this slice
+ * exactly the FAIL rows of calibrated checks). Each is a yes/no ("is the product really like this?"); its text is the
+ * client's, from the code. `params` carries numbers only: a part's id is a word of the model's and is not shown.
+ */
+export function checkQuestions(rows: readonly Pick<CheckRow, 'code' | 'question' | 'detail'>[]): Record<string, unknown>[] {
+  const questions: Record<string, unknown>[] = [];
+  for (const row of rows) {
+    const code = QUESTION_OF_ROW[row.code];
+    if (!row.question || !code) continue;
+    const count = typeof row.detail.count === 'number' ? row.detail.count : 1;
+    questions.push({ source: 'CHECK', code, kind: 'YES_NO', params: { count }, options: [] });
+  }
+  return questions;
+}
+
+/**
+ * The questions of a new version: the checks' first (they block acceptance), then the model's own, read from the draft it
+ * wrote (no extra call; `modelQuestionsOf` of `prompts.ts`: its `questions` list, then its `uncertain` sentences as
+ * free-text questions, each dropped when it does not fit). The store keeps the first five that parse.
+ */
+export function versionQuestions(rows: readonly Pick<CheckRow, 'code' | 'question' | 'detail'>[], draft: unknown): unknown[] {
+  return [...checkQuestions(rows).slice(0, QUESTIONS_PER_VERSION_MAX), ...modelQuestionsOf(draft)];
+}
+
+/** What the checks read of a stored scan measure. */
+export interface ScanCheckInput {
+  size: { verdict: 'MATCH' | 'RECORDED' | 'MISMATCH'; scan: { long: number; short: number; height: number }; declared: { long: number; short: number; height: number }; worst: number; worstDimension: 'long' | 'short' | 'height'; thresholds: { record: number; ask: number } };
+  landmarksUsable: boolean;
+  landmarksBlockedBy: ('YAW_UNTRUSTED' | 'FACING_UNDECIDED' | 'SIZE_MISMATCH')[];
+  feet: number;
+}
+
+const BLOCKS = ['YAW_UNTRUSTED', 'FACING_UNDECIDED', 'SIZE_MISMATCH'] as const;
+const triple = (value: unknown): value is { long: number; short: number; height: number } =>
+  isObject(value) && [value.long, value.short, value.height].every((side) => typeof side === 'number' && Number.isFinite(side));
+
+/**
+ * The run's `scan_measure` as the worker wrote it (`{ schemaVersion: 1, …, measure }`), reduced to what the checks need:
+ * the yaw-free size comparison, whether the landmarks may be used, and how many feet the scan shows. Null for no scan, a
+ * scan that could not be measured, or a row that is not what the worker writes: the size is then SIZE_UNCHECKED and a
+ * frame FRAME_UNMEASURED.
+ */
+export function scanCheckInput(scanMeasure: unknown): ScanCheckInput | null {
+  if (!isObject(scanMeasure) || scanMeasure.schemaVersion !== 1 || !isObject(scanMeasure.measure)) return null;
+  const { size, landmarksUsable, landmarksBlockedBy, feet } = scanMeasure.measure;
+  if (!isObject(size) || !triple(size.scan) || !triple(size.declared) || !isObject(size.thresholds)) return null;
+  const verdict = (['MATCH', 'RECORDED', 'MISMATCH'] as const).find((name) => name === size.verdict);
+  const worstDimension = (['long', 'short', 'height'] as const).find((name) => name === size.worstDimension);
+  const { record, ask } = size.thresholds;
+  if (!verdict || !worstDimension || typeof size.worst !== 'number' || typeof record !== 'number' || typeof ask !== 'number') return null;
+  return {
+    size: { verdict, scan: size.scan, declared: size.declared, worst: size.worst, worstDimension, thresholds: { record, ask } },
+    landmarksUsable: landmarksUsable === true,
+    landmarksBlockedBy: (Array.isArray(landmarksBlockedBy) ? landmarksBlockedBy : []).filter((block): block is (typeof BLOCKS)[number] => BLOCKS.includes(block as never)),
+    feet: Array.isArray(feet) ? feet.length : 0,
+  };
+}

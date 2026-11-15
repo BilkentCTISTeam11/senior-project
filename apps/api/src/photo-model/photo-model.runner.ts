@@ -1,0 +1,644 @@
+import { InjectQueue } from '@nestjs/bullmq';
+import { Inject, Injectable, Logger, NotFoundException, ServiceUnavailableException, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
+import { ASSET_QUEUE } from '@keyif/jobs';
+import {
+  PHOTO_MODEL_JOB_OPTIONS, PHOTO_MODEL_RENDER_JOB, PHOTO_MODEL_SCAN_JOB, PHOTO_MODEL_WORKER_DEADLINE_SECONDS, photoModelJobId, type PhotoModelJob,
+} from '@keyif/jobs/photo-model';
+import { CHECK_CALIBRATED, PhotoModelBuildError, type CheckTable, type PhotoModelBuildOptions, type PhotoModelDraftOutput } from '@keyif/photo-model';
+import { blueprintFromDraft } from '@keyif/scene-engine/blueprint';
+import { missingPhotoSlots } from '@keyif/scene-schema';
+import type { Queue } from 'bullmq';
+import sharp from 'sharp';
+import { AiClient, type CaptureCeilingsCrossed } from '../ai/ai.client';
+import { AiError } from '../ai/ai.errors';
+import type { AiInputMessage } from '../ai/ai.types';
+import { CaptureEvidenceService } from '../capture-evidence/capture-evidence.service';
+import { startsWithFrames } from '../capture-evidence/evidence-purpose';
+import { ProductPhotoSetService, type ProductPhotoSet } from '../capture-evidence/product-photo-set.service';
+import { AppConfigService } from '../config/app-config.service';
+import { StorageService } from '../storage/storage.service';
+import { PHOTO_MODEL_CALL_LIMITS, PHOTO_MODEL_FEATURE, PHOTO_MODEL_LEASE_SCOPE } from './call-limits';
+import { frameLayerCondition } from './frame';
+import { CALL_PHOTO_EDGES, pickCallImages, type CallPhotoEdge } from './image-budget';
+import { PHOTO_MODEL_BUILDER, type PhotoModelBuilder } from './photo-model-builder';
+import { PhotoModelPause, PhotoModelService, type PhotoModelProduct } from './photo-model.service';
+import { blueprintTask, repairTask, SYSTEM, type ProductFacts } from './prompts';
+import {
+  aiFailureEffect, callStartCounts, mayCall, PHOTO_MODEL_MAX_ATTEMPTS, PHOTO_MODEL_TASK_MAX_STARTS, PHOTO_MODEL_VENDOR_BUDGET_CODE, workerDeadlineEffect,
+  workerFailureEffect, type PhotoModelFailureEffect, type PhotoModelRoundKind, type PhotoModelStep,
+} from './run-state';
+import { PhotoModelRunStore, type ClaimedRun } from './run-store';
+import {
+  draftOfRepairAnswer, PHOTO_MODEL_HOLD_RETRY_MS, PHOTO_MODEL_INPUT_RETRY_MS, PHOTO_MODEL_ROWS_PER_RUN, PHOTO_MODEL_TICK_MS, photoModelStartWarnings,
+  scanCheckInput, storableDraft, versionQuestions, type PhotoModelGate,
+} from './runner-rules';
+import { PHOTO_MODEL_BUILD_MAX_BYTES } from './storage-keys';
+
+export type PhotoModelRowOutcome = 'ready' | 'waiting-worker' | 'waiting-vendor' | 'waiting-budget' | 'delayed' | 'failed' | 'cancelled' | 'lost';
+
+export interface PhotoModelRunResult {
+  gate: PhotoModelGate;
+  interrupted: number;
+  claimed: number;
+  outcomes: PhotoModelRowOutcome[];
+}
+
+/** The two worker jobs go onto the asset queue; the runner needs nothing else of it. A refused enqueue throws. */
+export interface PhotoModelJobs {
+  enqueue(job: PhotoModelJob): Promise<void>;
+}
+export const PHOTO_MODEL_JOBS = Symbol('PHOTO_MODEL_JOBS');
+
+/** `ASSET_QUEUE` with the photo-model job's own options and id (`pm-scan-<runId>-<wait>-<try>`, `pm-render-<versionId>-<try>`). */
+@Injectable()
+export class PhotoModelJobQueue implements PhotoModelJobs {
+  constructor(@InjectQueue(ASSET_QUEUE) private readonly queue: Queue) {}
+
+  async enqueue(job: PhotoModelJob): Promise<void> {
+    await this.queue.add(job.type, job, { ...PHOTO_MODEL_JOB_OPTIONS, jobId: photoModelJobId(job) });
+  }
+}
+
+/**
+ * How a build reads the photos (spec D1; the settings the spike's kept models were built with): a material's colour is the
+ * flat patch measured in a photo when the draft points at one, the front photo and swatch tiles are used.
+ */
+export const PHOTO_MODEL_BUILD_OPTIONS: PhotoModelBuildOptions = { colour: 'sampled', frontPhoto: true, swatch: true };
+/** A claim goes on through the steps that need no worker: PREPARE, DRAFT, its repair, BUILD, FIX, BUILD. Never more. */
+const MAX_HOPS = 8;
+/** The first model's round kind: the only one this part runs (corrections and the frame layer are parts 8 and 9). */
+const KIND: PhotoModelRoundKind = 'FIRST';
+const NO_WORKER = { tries: 0, done: false, failureCode: null, deadlinePassed: false } as const;
+
+/** Which photos of the set every call of the round carries, and at which edge: chosen once at PREPARE, the same in every step. */
+interface PhotoPlan {
+  photos: number[];
+  edge: CallPhotoEdge;
+}
+/** The round's working state on the row (`work`): never leaves the runner. */
+interface RoundWork {
+  photoPlan: PhotoPlan;
+  draft?: Record<string, unknown>;
+  /** A draft that could not be read or built, and what the program said: the one repair call's input. */
+  repair?: { draft: Record<string, unknown> | null; report: Record<string, unknown> };
+}
+
+interface Claim {
+  set: ProductPhotoSet;
+  product: PhotoModelProduct;
+  /** The version the round made, when the run is back from its render. */
+  roundVersionId: string | null;
+  /** The set's stored photos, read once per claim. */
+  frames?: Buffer[];
+}
+
+type Next = { next: ClaimedRun };
+type StepResult = PhotoModelRowOutcome | Next;
+type CallResult = { json: unknown; run: ClaimedRun } | { unusable: true; run: ClaimedRun } | { outcome: PhotoModelRowOutcome };
+
+const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+function workOf(value: unknown): RoundWork | null {
+  if (!isObject(value) || !isObject(value.photoPlan)) return null;
+  const { photos, edge } = value.photoPlan;
+  const known = CALL_PHOTO_EDGES.find((candidate) => candidate === edge);
+  if (!known || !Array.isArray(photos) || photos.length === 0 || !photos.every((index) => Number.isInteger(index) && index >= 0)) return null;
+  const work: RoundWork = { photoPlan: { photos: photos as number[], edge: known } };
+  if (isObject(value.draft)) work.draft = value.draft;
+  if (isObject(value.repair) && isObject(value.repair.report)) work.repair = { draft: isObject(value.repair.draft) ? value.repair.draft : null, report: value.repair.report };
+  return work;
+}
+
+/** One stored photo at the edge it is sent at: as stored when it is already that small, else scaled down (the same bytes for the same input). */
+async function sentPhoto(stored: Buffer, size: { width: number; height: number } | undefined, edge: number): Promise<Buffer> {
+  if (size && Math.max(size.width, size.height) <= edge) return stored;
+  return sharp(stored).resize({ width: edge, height: edge, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 85 }).toBuffer();
+}
+
+/**
+ * OC-10a part 7 (spec D1): the photo model job's runner, built like `CaptureJudgeRunner`: a 15 s timer in the API (off
+ * under NODE_ENV=test, where tests call `runOnce`), no queue of its own. Each tick fails the runs that used their three
+ * claims of a step, then claims due runs one at a time (`PhotoModelRunStore.claim`: SKIP LOCKED, a row lease of 480 s and
+ * a lease token every later write carries) and takes each as far as it goes without a worker:
+ *
+ *   PREPARE       the live set, the slots, the size, the photos of every call (`pickCallImages`, review M9)
+ *   SCAN_MEASURE  when the product has a scan: the worker job `photo-model-scan`; one re-enqueue; then on, measured or not
+ *   DRAFT         `blueprintTask` through `AiClient` (`capture-build`, lease scope `build`, the run's one operation id);
+ *                 an answer that cannot be read as a blueprint gets the one repair call
+ *   BUILD         `runPhotoModelBuild` and the code checks, each in a thread; `build.glb` to the review bucket; the version
+ *                 row with its check table and questions; the worker job `photo-model-render`
+ *   FIX           the one repair call for a draft that reads but does not build, then BUILD once more
+ *   RENDER        back from the worker: the round is finished (READY), sent once more, or failed
+ *
+ * At EVERY claim, before anything is read or spent: the product, its vendor (approved, on the list), the run's photo set
+ * (still the product's live set: else the run is cancelled and the purge takes its files), the uploader's consent (still
+ * of the version product photos need), and that the set still starts with the frames each version of the round was built
+ * from. Before every paid call: the bound on the round's calls (`mayCall`, then `noteCall` on the row), the budget
+ * look-ahead (`AiClient.captureCeilings`; a run at a ceiling waits with a date), and the call's start is given back when
+ * the fault means it was never billed. Failures follow `run-state.ts`.
+ *
+ * Runs never overlap in this process; across processes the row lease and SKIP LOCKED keep two runners apart. On shutdown
+ * it stops claiming and aborts a call or a build in flight through its signal: the client then books the call at its worst
+ * case, so the product's spend shows it (spec D11).
+ *
+ * SEAMS, marked where they connect: part 8 (the frame layer: BUILD -> FRAME, `FRAME_END_LOOSE`), part 9 (rounds after the
+ * first: PREPARE -> REVISE, the size question's answer, PHOTOS_ADDED), parts 4 and 8 (the combined fix call for failing
+ * checks). Part 10 (accept) needs nothing here.
+ */
+@Injectable()
+export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy {
+  private readonly log = new Logger(PhotoModelRunner.name);
+  private timer: NodeJS.Timeout | null = null;
+  private running: Promise<PhotoModelRunResult> | null = null;
+  private stopped = false;
+  private readonly abort = new AbortController();
+
+  constructor(
+    private readonly store: PhotoModelRunStore,
+    private readonly service: PhotoModelService,
+    private readonly pause: PhotoModelPause,
+    private readonly ai: AiClient,
+    private readonly sets: ProductPhotoSetService,
+    private readonly evidence: CaptureEvidenceService,
+    private readonly storage: StorageService,
+    @Inject(PHOTO_MODEL_BUILDER) private readonly builder: PhotoModelBuilder,
+    @Inject(PHOTO_MODEL_JOBS) private readonly jobs: PhotoModelJobs,
+    private readonly config: AppConfigService,
+  ) {}
+
+  onApplicationBootstrap(): void {
+    if (this.config.isTest || !this.config.photoModel.enabled) return;
+    const gate = this.service.gate();
+    const warnings = photoModelStartWarnings({
+      enabled: true, gate, buildBudgetMicroUsd: this.config.aiCapture.buildMonthlyBudgetMicroUsd, vendorBudgetMicroUsd: this.config.aiCapture.vendorMonthlyBudgetMicroUsd,
+      productBudgetMicroUsd: this.config.photoModel.productBudgetMicroUsd, allowedVendors: this.config.photoModel.allowedVendorIds.length,
+    });
+    for (const warning of warnings) this.log.warn(warning);
+    if (gate === 'LEASE_TOO_SHORT') {
+      this.log.error('Photo model runner not started: the build lease or the row lease would end before the longest call deadline.');
+      return;
+    }
+    this.timer = setInterval(() => void this.tick(), PHOTO_MODEL_TICK_MS);
+    this.timer.unref();
+  }
+
+  async onModuleDestroy(): Promise<void> {
+    this.stopped = true;
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+    // A call in flight ends as AI_ABORTED and is booked at its worst case by the client; a build in flight ends its thread.
+    this.abort.abort();
+    await this.running?.catch(() => undefined);
+  }
+
+  /** One run; a call while one runs joins it instead of starting a second. */
+  runOnce(): Promise<PhotoModelRunResult> {
+    this.running ??= this.run().finally(() => {
+      this.running = null;
+    });
+    return this.running;
+  }
+
+  private async tick(): Promise<void> {
+    try {
+      await this.runOnce();
+    } catch (error) {
+      // Database errors only; the message names no key, prompt or answer.
+      this.log.error(`Photo model run failed: ${(error as Error)?.name ?? 'error'}`);
+    }
+  }
+
+  private async run(): Promise<PhotoModelRunResult> {
+    const gate = this.service.gate();
+    const result: PhotoModelRunResult = { gate, interrupted: 0, claimed: 0, outcomes: [] };
+    if (gate !== 'ON' || this.stopped) return result;
+    result.interrupted = await this.store.failInterrupted();
+    for (let i = 0; i < PHOTO_MODEL_ROWS_PER_RUN && !this.stopped && Date.now() >= this.pause.claimsPausedUntil; i++) {
+      const row = await this.store.claim();
+      if (!row) break;
+      result.claimed++;
+      result.outcomes.push(await this.process(row));
+    }
+    return result;
+  }
+
+  /** One claimed run: the checks of every claim, then its steps until it waits, ends or is released. */
+  async process(claimed: ClaimedRun): Promise<PhotoModelRowOutcome> {
+    try {
+      const claim = await this.guard(claimed);
+      if (typeof claim === 'string') return claim;
+      let run = claimed;
+      for (let hop = 0; hop < MAX_HOPS; hop++) {
+        if (this.stopped) return this.shutdown(run);
+        const result = await this.step(run, claim);
+        if (typeof result === 'string') return result;
+        run = result.next;
+      }
+      return this.retryOrFail(run, 'INTERNAL');
+    } catch (error) {
+      // A fault of this code or of the database, not of the run's inputs. Nothing of the run is in the message.
+      this.log.error(`Photo model: run ${claimed.id} stopped at ${claimed.step}: ${(error as Error)?.name ?? 'error'}`);
+      try {
+        return await this.retryOrFail(claimed, 'INTERNAL');
+      } catch {
+        return 'lost';
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------------------------------------- every claim's checks
+
+  private async guard(run: ClaimedRun): Promise<Claim | PhotoModelRowOutcome> {
+    if (!run.productId || !run.vendorId || !run.evidenceId) return this.cancel(run, run.evidenceId ? 'PRODUCT_GONE' : 'EVIDENCE_GONE');
+    const product = await this.service.product(run.productId);
+    if (!product || !product.object || product.vendorId !== run.vendorId) return this.cancel(run, 'PRODUCT_GONE');
+    // A condition that may pass: the run is held without counting the attempt, and ends at the latest with its photo set.
+    if (!product.vendorApproved) return this.hold(run, 'VENDOR_NOT_APPROVED');
+    if (!this.service.isVendorAllowed(run.vendorId)) return this.hold(run, 'VENDOR_NOT_ALLOWED');
+
+    // The set ends without telling the run (withdrawal, a withdrawn consent, an admin, approval, 30 days): asked here, every
+    // time. "No longer live" is cancel plus purge (the cancel makes the files due; the sweep deletes them after its grace).
+    const set = await this.sets.liveSetOfProduct(run.productId);
+    if (!set || set.id !== run.evidenceId) return this.cancel(run, set ? 'SET_REPLACED' : 'EVIDENCE_GONE');
+    if (!(await this.service.setConsentHolds(set))) return this.cancel(run, 'CONSENT_WITHDRAWN');
+
+    // Review M7: a version records the frames it was built from; the set may only have grown behind them.
+    const versions = run.step === 'RENDER' ? await this.store.versionsOfRunUnscoped(run.id) : [];
+    const roundVersionId = versions.find((version) => version.roundId === run.round.id)?.id ?? null;
+    for (const versionId of [run.round.baseVersionId, roundVersionId]) {
+      if (!versionId) continue;
+      const version = await this.store.versionForRunner(run.id, versionId);
+      if (!version || !startsWithFrames(set.frameShas, version.frameShas)) return this.fail(run, 'SET_CHANGED');
+    }
+    return { set, product, roundVersionId };
+  }
+
+  private step(run: ClaimedRun, claim: Claim): Promise<StepResult> {
+    switch (run.step) {
+      case 'PREPARE': return this.prepare(run, claim);
+      case 'SCAN_MEASURE': return this.afterScan(run);
+      case 'DRAFT': return this.draft(run, claim);
+      case 'FIX': return this.draft(run, claim);
+      case 'BUILD': return this.build(run, claim);
+      case 'RENDER': return this.afterRender(run, claim);
+      // SEAM (part 9): REVISE, the step of every round after the first. SEAM (part 8): FRAME. SIZE_QUESTION and READY are
+      // never claimed (they wait for a person).
+      default: return this.fail(run, 'ROUND_NOT_SUPPORTED');
+    }
+  }
+
+  // ------------------------------------------------------------------------------------------------------------- steps
+
+  private async prepare(run: ClaimedRun, claim: Claim): Promise<StepResult> {
+    // SEAM (part 9): a CORRECTION, ANSWER or PHOTOS_ADDED round goes PREPARE -> REVISE (or -> FRAME, part 8) from here. No
+    // route queues one yet.
+    if (run.round.origin !== 'FIRST') return this.fail(run, 'ROUND_NOT_SUPPORTED');
+    if (missingPhotoSlots(claim.set.slots).length > 0 || !sizeOf(claim.product)) return this.fail(run, 'NOT_READY_TO_BUILD');
+    const frames = await this.frames(run, claim);
+    if (!Array.isArray(frames)) return frames;
+    // D9: the photos of every call of this round, chosen once from their sizes; over 12 MiB every photo goes to 1024 px.
+    let plan: PhotoPlan | null = null;
+    for (const edge of CALL_PHOTO_EDGES) {
+      const photos = [];
+      for (const [index, frame] of frames.entries()) photos.push({ index, slot: claim.set.slots[index] ?? null, bytes: (await sentPhoto(frame, claim.set.frames[index], edge)).length });
+      const pick = pickCallImages({ task: 'draft', photos });
+      if (pick.fits) {
+        plan = { photos: pick.photos, edge };
+        break;
+      }
+    }
+    if (!plan) return this.fail(run, 'INPUTS_UNREADABLE');
+    const work: RoundWork = { photoPlan: plan };
+
+    if (run.scanAssetId) {
+      // D4: the scan is a measurement. The worker reads the scan's key from the row; the payload carries ids, the try and
+      // the wait's nonce. A refused enqueue needs nothing more: the deadline passes and counts as the try.
+      if (!(await this.store.saveWork(run, { ...work }))) return 'lost';
+      const wait = await this.store.waitForWorker(run, 'SCAN_MEASURE', PHOTO_MODEL_WORKER_DEADLINE_SECONDS.scan);
+      if (wait === null) return 'lost';
+      await this.enqueue({ type: PHOTO_MODEL_SCAN_JOB, runId: run.id, wait, tries: 1 });
+      return 'waiting-worker';
+    }
+    return this.advance(run, 'DRAFT', work);
+  }
+
+  /** Back from `photo-model-scan`: a measure, a failure code, or a passed deadline. The measure is optional (D1, part 3c). */
+  private async afterScan(run: ClaimedRun): Promise<StepResult> {
+    const { worker } = run;
+    if (worker.done && worker.failureCode === null) {
+      const scan = scanCheckInput(run.scanMeasure);
+      // D4, the one waiting rule: a size mismatch holds the run before anything is spent. Asked only once the thresholds
+      // are calibrated (part 6: `CHECK_CALIBRATED.SIZE_MISMATCH`, false today); until then the mismatch is a flag on the
+      // version. SEAM (part 9): the vendor's answer (`answerSizeQuestion`) and the product's size update.
+      if (scan?.size.verdict === 'MISMATCH' && CHECK_CALIBRATED.SIZE_MISMATCH) {
+        return (await this.store.waitForVendor(run, { scanMm: scan.size.scan, declaredMm: scan.size.declared })) ? 'waiting-vendor' : 'lost';
+      }
+      return this.advance(run, 'DRAFT');
+    }
+    const effect: PhotoModelFailureEffect = worker.done
+      ? workerFailureEffect('SCAN_MEASURE', worker.failureCode!)
+      : worker.tries === 0 ? { kind: 'CONTINUE_UNMEASURED' } : workerDeadlineEffect('SCAN_MEASURE', worker.tries);
+    if (effect.kind === 'REENQUEUE') {
+      const again = await this.store.enqueueAgain(run, PHOTO_MODEL_WORKER_DEADLINE_SECONDS.scan);
+      if (!again) return 'lost';
+      await this.enqueue({ type: PHOTO_MODEL_SCAN_JOB, runId: run.id, wait: again.wait, tries: again.tries });
+      return 'waiting-worker';
+    }
+    if (effect.kind === 'FAIL_ROUND') return this.fail(run, effect.code, effect.pauseEnrolmentMs);
+    // CONTINUE_UNMEASURED: the size is SIZE_UNCHECKED and a frame FRAME_UNMEASURED on the version.
+    return this.advance(run, 'DRAFT');
+  }
+
+  /**
+   * DRAFT, and FIX for a draft that did not build: one paid call whose answer is the draft. At DRAFT the task is `draft`,
+   * or `repair` when the first answer could not be read; at FIX it is `repair` with what the build reported. A round has
+   * ONE repair: an answer that is still unusable after it fails the round (DRAFT_UNUSABLE).
+   * SEAM (parts 4 and 8): the combined fix call for failing checks (task `fix`) has no prompt yet; a version's failing
+   * checks are flags and questions.
+   */
+  private async draft(run: ClaimedRun, claim: Claim): Promise<StepResult> {
+    const work = workOf(run.work);
+    const size = sizeOf(claim.product);
+    if (!work || !size || (run.step === 'FIX' && !work.repair)) return this.fail(run, 'INTERNAL');
+    const facts: ProductFacts = { name: claim.product.name, category: claim.product.category, ...size };
+    const task = work.repair ? 'repair' : 'draft';
+    const text = work.repair ? repairTask(facts, work.repair.draft, work.repair.report) : blueprintTask(facts, { questions: true });
+    const answer = await this.call(run, claim, work, task, text);
+    if ('outcome' in answer) return answer.outcome;
+
+    const candidate = 'unusable' in answer ? null : task === 'repair' ? draftOfRepairAnswer(answer.json) : answer.json;
+    const draft = storableDraft(candidate);
+    // Reading a draft is cheap (no geometry is built): whether it BUILDS is the build thread's to find out.
+    const read = draft ? blueprintFromDraft(draft, size) : { blueprint: null, notes: ['the answer is not a blueprint object'] };
+    if (draft && read.blueprint) return this.advance(answer.run, 'BUILD', { photoPlan: work.photoPlan, draft });
+    if (task === 'draft' && mayCall(KIND, answer.run.roundTasks, 'repair')) {
+      const next: RoundWork = { photoPlan: work.photoPlan, repair: { draft, report: { ok: false, notes: read.notes } } };
+      if (!(await this.store.saveWork(answer.run, { ...next }))) return 'lost';
+      return { next: { ...answer.run, work: { ...next } } };
+    }
+    return this.fail(answer.run, 'DRAFT_UNUSABLE');
+  }
+
+  /** BUILD: the build and the code checks, each in its thread; then the version, its file and its render job. */
+  private async build(run: ClaimedRun, claim: Claim): Promise<StepResult> {
+    const work = workOf(run.work);
+    const size = sizeOf(claim.product);
+    const draft = storableDraft(work?.draft);
+    if (!work || !size || !draft) return this.fail(run, 'INTERNAL');
+    const frames = await this.frames(run, claim);
+    if (!Array.isArray(frames)) return frames;
+
+    let output: PhotoModelDraftOutput;
+    let table: CheckTable | null = null;
+    try {
+      // The build reads the stored photos (2048 px), all of them, by the set's own numbers: a draft's photo numbers are the set's.
+      output = await this.builder.build({ draft, size, photos: frames, options: PHOTO_MODEL_BUILD_OPTIONS }, this.abort.signal);
+      if (output.report.ok && output.glb && output.blueprint) {
+        table = await this.builder.check({
+          output, size, photos: frames, scan: scanCheckInput(run.scanMeasure),
+          // D4, by part 4's one rule (`frameLayerCondition`): asked without a scan it says "unmeasured" exactly when the draft
+          // has frame cylinders of a metal no thicker than a bar. Whether the scan measured them is the check's own to say
+          // (`checkFrameMeasured`). SEAM (part 8): the frame layer runs here when the condition holds WITH the scan's
+          // landmarks (BUILD -> FRAME), and gives `connections` (`checkConnections`) for FRAME_END_LOOSE.
+          framePresent: frameLayerCondition(draft, null).unmeasured, connections: null,
+          // The file is validated by the render job; a version that fails it never becomes READY.
+          validation: null,
+        }, this.abort.signal);
+      }
+    } catch (error) {
+      if (!(error instanceof PhotoModelBuildError)) throw error;
+      if (error.code === 'ABORTED') return this.shutdown(run);
+      if (error.code === 'QUEUE_FULL') return (await this.store.release(run, { afterMs: PHOTO_MODEL_INPUT_RETRY_MS, countAttempt: false, code: 'BUILD_BUSY' })) ? 'delayed' : 'lost';
+      return this.retryOrFail(run, 'INPUTS_UNREADABLE');
+    }
+    if (!table || !output.glb) {
+      // The draft reads but does not build: the round's one repair call, when it is still unused (BUILD -> FIX -> BUILD).
+      if (!mayCall(KIND, run.roundTasks, 'repair')) return this.fail(run, 'DRAFT_UNUSABLE');
+      const report = { ok: false, notes: output.report.notes, issues: output.report.issues };
+      return this.advance(run, 'FIX', { photoPlan: work.photoPlan, repair: { draft, report } });
+    }
+    if (output.glb.byteLength > PHOTO_MODEL_BUILD_MAX_BYTES) return this.fail(run, 'BUILD_TOO_LARGE');
+
+    const n = 1 + Math.max(0, ...(await this.store.versionsOfRunUnscoped(run.id)).map((version) => version.n));
+    // The set once more, and the lease, immediately before the one file the API writes (review B1): a run that was cancelled
+    // or whose set ended meanwhile writes nothing.
+    const live = await this.sets.liveSetOfProduct(claim.product.id);
+    if (!live || live.id !== claim.set.id) return this.cancel(run, 'EVIDENCE_GONE');
+    if (!(await this.store.renew(run))) return 'lost';
+    try {
+      await this.storage.putPhotoModelBuild(run.id, n, output.glb);
+    } catch {
+      return this.retryOrFail(run, 'STORAGE_UNAVAILABLE');
+    }
+    const version = await this.store.recordVersion(run, {
+      draft, frame: null,
+      buildReport: { ...output.report, photoPlan: work.photoPlan },
+      // D5: the check table is stored with the version (rule 19: nothing ships silently); FAIL rows open questions (D7).
+      checks: table.rows,
+      frameShas: claim.set.frameShas,
+      questions: versionQuestions(table.rows, draft),
+      renderDeadlineSeconds: PHOTO_MODEL_WORKER_DEADLINE_SECONDS.render,
+    });
+    if (!version) return 'lost';
+    if (version.n !== n) this.log.error(`Photo model: version ${version.id} got number ${version.n}, its build was written for ${n}; the render job will find no file.`);
+    await this.enqueue({ type: PHOTO_MODEL_RENDER_JOB, versionId: version.id, tries: 1 });
+    return 'waiting-worker';
+  }
+
+  /** Back from `photo-model-render`: the version is READY (the round is done), failed, or its deadline passed. */
+  private async afterRender(run: ClaimedRun, claim: Claim): Promise<StepResult> {
+    const { worker } = run;
+    if (!claim.roundVersionId) return this.fail(run, 'INTERNAL');
+    if (worker.done && worker.failureCode === null) return (await this.store.finishRound(run)) ? 'ready' : 'lost';
+    const effect = worker.done ? workerFailureEffect('RENDER', worker.failureCode!) : workerDeadlineEffect('RENDER', Math.max(1, worker.tries));
+    if (effect.kind === 'REENQUEUE') {
+      const again = await this.store.enqueueAgain(run, PHOTO_MODEL_WORKER_DEADLINE_SECONDS.render);
+      if (!again) return 'lost';
+      await this.enqueue({ type: PHOTO_MODEL_RENDER_JOB, versionId: claim.roundVersionId, tries: again.tries });
+      return 'waiting-worker';
+    }
+    return effect.kind === 'FAIL_ROUND' ? this.fail(run, effect.code, effect.pauseEnrolmentMs) : this.fail(run, 'INTERNAL');
+  }
+
+  // --------------------------------------------------------------------------------------------------------- paid calls
+
+  /**
+   * One paid call, in D11's order: the bound (`mayCall`), the budget look-ahead, the photos, the start noted on the row
+   * (`noteCall`: a call that dies with its process is still counted), the call, and the start given back when the fault
+   * means nothing was billed. Returns the answer with the run as the row now holds it, `unusable` when the answer could not
+   * be read and the round still has its repair, or the run's outcome.
+   */
+  private async call(run: ClaimedRun, claim: Claim, work: RoundWork, task: 'draft' | 'repair', text: string): Promise<CallResult> {
+    const starts = run.roundTasks.filter((started) => started === task).length;
+    const retry = starts === 1;
+    // Two starts of a task at most. A third can only be asked for after the process died inside the second.
+    if (starts >= PHOTO_MODEL_TASK_MAX_STARTS || !mayCall(KIND, run.roundTasks, task, { retry })) return { outcome: await this.fail(run, 'INTERRUPTED') };
+    const limits = PHOTO_MODEL_CALL_LIMITS[task];
+
+    // The look-ahead, before anything is read: a run at a ceiling waits, and the vendor sees a date (D11, B5.6).
+    let crossed: CaptureCeilingsCrossed;
+    try {
+      crossed = await this.ai.captureCeilings(PHOTO_MODEL_FEATURE, run.vendorId!, limits.maxTokens);
+    } catch (error) {
+      const code = error instanceof AiError ? error.code : 'INTERNAL';
+      return { outcome: (await this.store.release(run, { afterMs: PHOTO_MODEL_HOLD_RETRY_MS, countAttempt: false, code })) ? 'delayed' : 'lost' };
+    }
+    const waiting = budgetCodeOf(crossed);
+    if (waiting) return { outcome: (await this.store.waitForBudget(run, waiting)) ? 'waiting-budget' : 'lost' };
+
+    const frames = await this.frames(run, claim);
+    if (!Array.isArray(frames)) return { outcome: frames };
+    const content: AiInputMessage['content'][number][] = [];
+    for (const [position, index] of work.photoPlan.photos.entries()) {
+      const stored = frames[index];
+      if (!stored) return { outcome: await this.fail(run, 'SET_CHANGED') };
+      const data = (await sentPhoto(stored, claim.set.frames[index], work.photoPlan.edge)).toString('base64');
+      // A photo is named by its number in the set, so the draft's photo numbers are the set's. One cache flag, on the last
+      // photo (D9: with no other image in a draft call it is also the last image).
+      content.push({ type: 'text', text: `Photo ${index}` }, { type: 'image', mediaType: 'image/jpeg', data, ...(position === work.photoPlan.photos.length - 1 ? { cache: true as const } : {}) });
+    }
+    content.push({ type: 'text', text });
+    if (this.stopped) return { outcome: await this.shutdown(run) };
+
+    const noted = await this.store.noteCall(run, KIND, task, { retry, caps: this.service.caps });
+    if (noted.kind === 'PRODUCT_CAPPED') return { outcome: await this.fail(run, 'PRODUCT_CAPPED') };
+    if (noted.kind === 'REFUSED') return { outcome: 'lost' };
+    const current: ClaimedRun = { ...run, roundTasks: noted.started };
+    try {
+      const result = await this.ai.generate<Record<string, unknown>>({
+        feature: PHOTO_MODEL_FEATURE,
+        vendorId: run.vendorId!,
+        leaseScope: PHOTO_MODEL_LEASE_SCOPE,
+        // D11: one ledger operation per run; the product's spend is the sum over its runs.
+        operationId: run.operationId,
+        systemPrefix: SYSTEM,
+        messages: [{ role: 'user', content }],
+        effort: 'high',
+        maxTokens: limits.maxTokens,
+        timeoutMs: limits.timeoutMs,
+        // Plain JSON: anything that is not an object is an invalid answer (the client books it and throws AI_INVALID_OUTPUT).
+        parse: (json) => (isObject(json) ? json : (undefined as unknown as Record<string, unknown>)),
+        signal: this.abort.signal,
+      });
+      return { json: result.data, run: current };
+    } catch (error) {
+      return this.afterFailedCall(current, task, error);
+    }
+  }
+
+  /** D11's failure table (`aiFailureEffect`) for a call that threw. */
+  private async afterFailedCall(run: ClaimedRun, task: 'draft' | 'repair', error: unknown): Promise<CallResult> {
+    if (!(error instanceof AiError)) {
+      this.log.error(`Photo model: a call of run ${run.id} failed outside the client: ${(error as Error)?.name ?? 'error'}`);
+      return { outcome: await this.retryOrFail(run, 'INTERNAL') };
+    }
+    const effect = aiFailureEffect(error.code, { kind: KIND, task, started: run.roundTasks, ...(error.retryAfterSeconds === undefined ? {} : { retryAfterSeconds: error.retryAfterSeconds }) });
+    // Never billed (a budget, a busy lease, a rate limit, configuration): the start is given back, so waiting never uses up a task.
+    let current = run;
+    if (!callStartCounts(error.code)) {
+      const started = await this.store.unnoteCall(run, task);
+      if (started) current = { ...run, roundTasks: started };
+    }
+    switch (effect.kind) {
+      case 'WAIT_BUDGET': {
+        // The look-ahead passed, but a ceiling refused the call (spend of other processes or features since): which one?
+        const crossed = await this.ai.captureCeilings(PHOTO_MODEL_FEATURE, run.vendorId!, PHOTO_MODEL_CALL_LIMITS[task].maxTokens).catch(() => null);
+        const code = (crossed && budgetCodeOf(crossed)) ?? 'AI_BUDGET_EXCEEDED';
+        return { outcome: (await this.store.waitForBudget(current, code)) ? 'waiting-budget' : 'lost' };
+      }
+      case 'RELEASE': {
+        // A call this process aborted because it is stopping (a deploy) is booked and counted like any abort, but the run does
+        // not wait out the transient pause for it: the next process may send the task's second start at once.
+        const afterMs = this.stopped && error.code === 'AI_ABORTED' ? 1000 : effect.afterMs;
+        return { outcome: (await this.store.release(current, { afterMs, countAttempt: effect.countAttempt, code: error.code })) ? 'delayed' : 'lost' };
+      }
+      case 'REPAIR':
+        return { unusable: true, run: current };
+      case 'FAIL_ROUND':
+        return { outcome: await this.fail(current, effect.code, effect.pauseEnrolmentMs) };
+      default:
+        // KEEP_PREVIOUS belongs to the fix and frame calls (parts 4 and 8); the worker effects never come from a call.
+        return { outcome: await this.fail(current, error.code) };
+    }
+  }
+
+  // ------------------------------------------------------------------------------------------------------------ helpers
+
+  /** The set's stored photos, read once per claim. The read is the set's own live check (`readFrames` looks before and after). */
+  private async frames(run: ClaimedRun, claim: Claim): Promise<Buffer[] | PhotoModelRowOutcome> {
+    if (claim.frames) return claim.frames;
+    try {
+      const frames = await this.evidence.readFrames(claim.set.id);
+      // Photos appended since the claim lie behind the ones the round uses.
+      if (frames.length < claim.set.frameCount) return await this.retryOrFail(run, 'INPUTS_UNREADABLE');
+      claim.frames = frames.slice(0, claim.set.frameCount);
+      return claim.frames;
+    } catch (error) {
+      // Expired or withdrawn while it was read: the set is gone, and the run with it.
+      if (error instanceof NotFoundException) return this.cancel(run, 'EVIDENCE_GONE');
+      // Evidence storage off for now: wait, nothing was spent.
+      if (error instanceof ServiceUnavailableException) return this.hold(run, 'EVIDENCE_UNAVAILABLE');
+      return this.retryOrFail(run, 'INPUTS_UNREADABLE');
+    }
+  }
+
+  private async advance(run: ClaimedRun, to: PhotoModelStep, work?: RoundWork): Promise<StepResult> {
+    if (!(await this.store.advance(run, to, work === undefined ? undefined : { ...work }))) return 'lost';
+    return { next: { ...run, step: to, attempts: 0, worker: { ...NO_WORKER }, ...(work === undefined ? {} : { work: { ...work } }) } };
+  }
+
+  private async enqueue(job: PhotoModelJob): Promise<void> {
+    try {
+      await this.jobs.enqueue(job);
+    } catch (error) {
+      // D1: a refused enqueue counts as the try; the row's deadline passes and the job is sent once more, or the round ends.
+      this.log.warn(`Photo model: a ${job.type} job could not be enqueued (${(error as Error)?.name ?? 'error'}); its deadline will count the try.`);
+    }
+  }
+
+  /** The round is over without a version (`roundFailureTarget` says where the run goes). */
+  private async fail(run: ClaimedRun, code: string, pauseMs?: number): Promise<PhotoModelRowOutcome> {
+    if (pauseMs) {
+      // D1: an unavailable Blender pauses new runs; a configuration fault of the provider pauses claims too (as the judge).
+      if (code === 'BLENDER_UNAVAILABLE') this.pause.pauseStarts(pauseMs);
+      else this.pause.pauseClaims(pauseMs);
+      this.log.warn(`Photo model paused for ${Math.round(pauseMs / 60_000)} min after ${code}.`);
+    }
+    return (await this.store.failRound(run, code)) ? 'failed' : 'lost';
+  }
+
+  /** Cancel plus purge: the run is CANCELLED with the reason, its files become due and the sweep deletes them after its grace. */
+  private async cancel(run: ClaimedRun, code: string): Promise<PhotoModelRowOutcome> {
+    return (await this.store.cancelUnscoped({ runId: run.id }, code)).length === 1 ? 'cancelled' : 'lost';
+  }
+
+  private async hold(run: ClaimedRun, code: string): Promise<PhotoModelRowOutcome> {
+    return (await this.store.release(run, { afterMs: PHOTO_MODEL_HOLD_RETRY_MS, countAttempt: false, code })) ? 'delayed' : 'lost';
+  }
+
+  /** The process is stopping: the run goes back to the queue at once, the attempt not counted. */
+  private async shutdown(run: ClaimedRun): Promise<PhotoModelRowOutcome> {
+    return (await this.store.release(run, { afterMs: 1000, countAttempt: false, code: 'SHUTDOWN' })) ? 'delayed' : 'lost';
+  }
+
+  /** A fault that may pass (storage, a build thread): once more after a minute, counted; the third claim of the step fails the round. */
+  private async retryOrFail(run: ClaimedRun, code: string): Promise<PhotoModelRowOutcome> {
+    if (run.attempts >= PHOTO_MODEL_MAX_ATTEMPTS) return this.fail(run, code);
+    return (await this.store.release(run, { afterMs: PHOTO_MODEL_INPUT_RETRY_MS, countAttempt: true, code })) ? 'delayed' : 'lost';
+  }
+}
+
+/** The declared size in metres, or null when a side is missing. */
+function sizeOf(product: PhotoModelProduct): { width: number; depth: number; height: number } | null {
+  const { width, depth, height } = product;
+  return [width, depth, height].every((side) => Number.isFinite(side) && side > 0) ? { width, depth, height } : null;
+}
+
+/**
+ * D11, orchestrator's choice 3 of part 2b: a capture, build or app ceiling is looked at again in six hours
+ * (`AI_BUDGET_EXCEEDED`); the vendor's own month alone waits for the next UTC month (`VENDOR_BUDGET`). Null: no ceiling is crossed.
+ */
+function budgetCodeOf(crossed: CaptureCeilingsCrossed): string | null {
+  if (crossed.app || crossed.capture || crossed.build) return 'AI_BUDGET_EXCEEDED';
+  return crossed.vendor ? PHOTO_MODEL_VENDOR_BUDGET_CODE : null;
+}

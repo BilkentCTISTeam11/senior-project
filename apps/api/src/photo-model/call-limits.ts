@@ -10,6 +10,10 @@
  *   and revise 23 249 -> 32 000, which is `AI_TOKEN_CAPS['capture-build']`.
  * The frame fix has one sample (21 s, 2 169 tokens) but answers with the whole frame again, and a frame answer reached 19 455
  * tokens, so it gets the frame's limits (owner decision, 2026-11-14).
+ *
+ * Part 4 re-measured the draft through the real client with the generalised prompt (the draft now also carries its
+ * questions): draft, repair and fix are 173 s and 14 000 tokens since part 7, by the same rule on part 4's maxima. Frame,
+ * frame fix and revise stay at 365 s and 32 000. The `build` lease (400 s) still ends 35 s after the longest deadline.
  */
 import { AI_LEASE_SCOPES, type AiCaptureFeature, type AiLeaseScope } from '../ai/ai.types';
 
@@ -17,7 +21,7 @@ import { AI_LEASE_SCOPES, type AiCaptureFeature, type AiLeaseScope } from '../ai
 export const PHOTO_MODEL_FEATURE = 'capture-build' satisfies AiCaptureFeature;
 export const PHOTO_MODEL_LEASE_SCOPE = 'build' satisfies AiLeaseScope;
 
-const SHORT = { maxTokens: 12_000, timeoutMs: 135_000 } as const;
+const SHORT = { maxTokens: 14_000, timeoutMs: 173_000 } as const;
 const LONG = { maxTokens: 32_000, timeoutMs: 365_000 } as const;
 
 /**

@@ -4,19 +4,22 @@ import { PHOTO_MODEL_CALL_LIMITS, PHOTO_MODEL_FEATURE, PHOTO_MODEL_LEASE_SCOPE, 
 
 /** OC-10a part 5: the job's call limits are the spec's part 0 numbers and fit what the client admits. */
 describe('photo model call limits', () => {
-  it('draft, repair and fix: 12 000 tokens and 135 s; frame, frame fix (the whole frame again) and revise: 32 000 tokens and 365 s', () => {
+  it('draft, repair and fix: 14 000 tokens and 173 s (part 4\'s measurement); frame, frame fix (the whole frame again) and revise: 32 000 tokens and 365 s', () => {
     expect(PHOTO_MODEL_CALL_LIMITS).toEqual({
-      draft: { maxTokens: 12_000, timeoutMs: 135_000 }, repair: { maxTokens: 12_000, timeoutMs: 135_000 },
-      fix: { maxTokens: 12_000, timeoutMs: 135_000 }, frameFix: { maxTokens: 32_000, timeoutMs: 365_000 },
+      draft: { maxTokens: 14_000, timeoutMs: 173_000 }, repair: { maxTokens: 14_000, timeoutMs: 173_000 },
+      fix: { maxTokens: 14_000, timeoutMs: 173_000 }, frameFix: { maxTokens: 32_000, timeoutMs: 365_000 },
       frame: { maxTokens: 32_000, timeoutMs: 365_000 }, revise: { maxTokens: 32_000, timeoutMs: 365_000 },
     });
   });
-  it('the rule behind them, on the spike\'s maxima: 1.5 x the longest call, 1.25 x the most output tokens, rounded up', () => {
-    // Part 0: first draft 88 s and 8 385 tokens at most; owner's revision 242 s and 23 249 tokens.
-    expect(Math.ceil((88 * 1.5) / 5) * 5).toBe(135);
+  it('the rule behind the long tasks, on the spike\'s maxima: 1.5 x the longest call, 1.25 x the most output tokens, rounded up; the draft\'s limits never fall below part 0\'s', () => {
+    // Part 0: owner's revision 242 s and 23 249 tokens; first draft 88 s and 8 385 tokens (re-measured higher in part 4).
     expect(Math.ceil((242 * 1.5) / 5) * 5).toBe(365);
-    expect(8_385 * 1.25).toBeLessThanOrEqual(12_000);
     expect(23_249 * 1.25).toBeLessThanOrEqual(32_000);
+    expect(PHOTO_MODEL_CALL_LIMITS.draft.timeoutMs).toBeGreaterThanOrEqual(88 * 1.5 * 1000);
+    expect(PHOTO_MODEL_CALL_LIMITS.draft.maxTokens).toBeGreaterThanOrEqual(8_385 * 1.25);
+    // The short tasks stay short: under the long ones on both numbers.
+    expect(PHOTO_MODEL_CALL_LIMITS.draft.timeoutMs).toBeLessThan(PHOTO_MODEL_CALL_LIMITS.revise.timeoutMs);
+    expect(PHOTO_MODEL_CALL_LIMITS.draft.maxTokens).toBeLessThan(PHOTO_MODEL_CALL_LIMITS.revise.maxTokens);
   });
   it('every task fits the client: its cap is at most the feature\'s, and its deadline ends 5 s or more before the build lease', () => {
     expect([PHOTO_MODEL_FEATURE, PHOTO_MODEL_LEASE_SCOPE]).toEqual(['capture-build', 'build']);

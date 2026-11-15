@@ -1,0 +1,35 @@
+import { BullModule } from '@nestjs/bullmq';
+import { Module } from '@nestjs/common';
+import { ASSET_QUEUE } from '@keyif/jobs';
+import { AiModule } from '../ai/ai.module';
+import { ConsentPolicyModule } from '../users/consent-policy.module';
+import { PHOTO_MODEL_BUILDER, ThreadedPhotoModelBuilder } from './photo-model-builder';
+import { VendorPhotoModelController } from './photo-model.controller';
+import { PhotoModelModule } from './photo-model.module';
+import { PHOTO_MODEL_JOBS, PhotoModelJobQueue, PhotoModelRunner } from './photo-model.runner';
+import { PhotoModelPause, PhotoModelService } from './photo-model.service';
+import { PhotoModelPurgeSweep } from './photo-model.sweep';
+
+/**
+ * OC-10a part 7: the photo model job in the API: the runner (a timer, off under NODE_ENV=test and while
+ * `PHOTO_MODEL_ENABLED` is false), the purge sweep (a timer of its own, whatever the switch says), the service and the
+ * vendor's routes. The stores and the photo-set seam come from `PhotoModelModule`; `CaptureEvidenceService`,
+ * `ProductPhotoSetService`, `StorageService`, `PrismaService` and the tenancy services from their global modules; the
+ * asset queue's connection from `AssetsModule`'s `BullModule.forRootAsync`.
+ */
+@Module({
+  imports: [AiModule, ConsentPolicyModule, PhotoModelModule, BullModule.registerQueue({ name: ASSET_QUEUE })],
+  controllers: [VendorPhotoModelController],
+  providers: [
+    PhotoModelPause,
+    PhotoModelService,
+    PhotoModelRunner,
+    PhotoModelPurgeSweep,
+    PhotoModelJobQueue,
+    { provide: PHOTO_MODEL_JOBS, useExisting: PhotoModelJobQueue },
+    ThreadedPhotoModelBuilder,
+    { provide: PHOTO_MODEL_BUILDER, useExisting: ThreadedPhotoModelBuilder },
+  ],
+  exports: [PhotoModelService, PhotoModelRunner, PhotoModelPurgeSweep],
+})
+export class PhotoModelJobModule {}

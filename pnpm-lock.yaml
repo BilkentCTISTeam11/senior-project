@@ -157,6 +157,9 @@ importers:
       '@keyif/legal':
         specifier: workspace:*
         version: link:../../packages/legal
+      '@keyif/photo-model':
+        specifier: workspace:*
+        version: link:../../packages/photo-model
       '@keyif/scene-engine':
         specifier: workspace:*
         version: link:../../packages/scene-engine

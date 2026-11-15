@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { judgeBandLimitsOf, type JudgeBandLimits } from '../capture-ai/judge-band';
-import { type Env } from './env.schema';
+import { type Env, photoModelVendorIdsOf } from './env.schema';
 import { evidenceProbeUrlBases } from './evidence-storage';
 import { privateBucketCredentials, type PrivateS3Options } from './private-storage.config';
 
@@ -62,12 +62,14 @@ export class AppConfigService {
   }
 
   /**
-   * OC-10a part 5 (spec D11): the photo model job's switch and its caps per product. Nothing reads them yet: the runner (part 7)
-   * enrols and claims only while `enabled`, and the caps bind a product over all of its runs (parts 7 and 9).
+   * OC-10a part 5 (spec D11): the photo model job's switch and its caps per product. The runner (part 7) enrols and claims only
+   * while `enabled`, and the caps bind a product over all of its runs (parts 7 and 9).
    */
-  get photoModel(): { enabled: boolean; maxRounds: number; productBudgetMicroUsd: bigint } {
+  get photoModel(): { enabled: boolean; maxRounds: number; productBudgetMicroUsd: bigint; allowedVendorIds: readonly string[] } {
     return {
       enabled: this.get('PHOTO_MODEL_ENABLED'),
+      // OC-10a part 7: the vendors the route is open for; empty = nobody (the first opening is the owner's own vendor).
+      allowedVendorIds: photoModelVendorIdsOf(this.get('PHOTO_MODEL_VENDOR_IDS')) ?? [],
       maxRounds: this.get('PHOTO_MODEL_MAX_ROUNDS'),
       productBudgetMicroUsd: BigInt(Math.round(this.get('PHOTO_MODEL_PRODUCT_BUDGET_USD') * 1_000_000)),
     };

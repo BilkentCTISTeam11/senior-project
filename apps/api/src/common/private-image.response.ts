@@ -39,6 +39,21 @@ export function sendPrivateImage(res: ServerResponse, image: { data: Buffer; con
 }
 
 /**
+ * OC-10a D8: a private model file (binary glTF) through the API, with the headers of a private image and as a download-safe
+ * inline body. Same rules: the caller has authorised the request and read the bytes; no key, bucket or link is taken.
+ */
+export function sendPrivateModel(res: ServerResponse, file: { data: Buffer; contentType: 'model/gltf-binary' }): void {
+  if (file.contentType !== 'model/gltf-binary') throw new Error('private model: unsupported content type');
+  res.removeHeader('ETag');
+  res.removeHeader('Last-Modified');
+  for (const [name, value] of Object.entries(PRIVATE_IMAGE_HEADERS)) res.setHeader(name, value);
+  res.setHeader('Content-Type', file.contentType);
+  res.setHeader('Content-Length', file.data.length);
+  res.statusCode = 200;
+  res.end(file.data);
+}
+
+/**
  * The errors of a private image route, for `@UseFilters` on that route (it then also catches what the global guards throw for
  * it: role, throttle). Same body as everywhere (`HttpExceptionFilter`), but `Cache-Control: private, no-store` and no
  * validator: `res.json` would add a weak ETag, and a cached or revalidated 403 or 404 would outlive the state it described

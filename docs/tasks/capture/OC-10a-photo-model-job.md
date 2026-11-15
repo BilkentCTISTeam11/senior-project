@@ -774,3 +774,88 @@ builds as `a27c9e4f…f67d17` (287 364 bytes) now. Geometry, colours and repeats
 - A cushion that sinks through cords is reported by `PARTS_INTERSECT`, not by `PART_FLOATS`.
 - The mirror test reports a mirrored tile of plain noise too; a patch that is itself symmetric hides one.
 - Speed: 127 ms for the largest stored draft (86 primitives); not measured at the 1 200 primitive limit.
+
+## As built in part 7: the runner, the purge, the start and the vendor's read (2026-11-15)
+
+Code: `apps/api/src/photo-model/` (`photo-model.runner.ts`, `photo-model.service.ts`, `photo-model.sweep.ts`,
+`photo-model.controller.ts`, `vendor-projection.ts`, `runner-rules.ts`, `photo-model-builder.ts` with `check-thread.ts`,
+`photo-set-run.guard.ts`, `photo-model-job.module.ts`), the picker in `image-budget.ts`, three methods in
+`storage/storage.service.ts`. `storage-keys.ts` now only hands on `@keyif/jobs/photo-model`. No migration.
+
+- **Steps of the first round**: `PREPARE` → `SCAN_MEASURE` (only with a scan) → `DRAFT` → `BUILD` → `RENDER` → `READY`.
+  A claim goes on through the steps that need no worker. The checks run with the build (D1's `BUILD` + `CHECK`), before
+  any render; the table is stored with the version. The file validation is the render job's: a version that fails it
+  never becomes `READY`, so the vendor's projection shows that row as passed for a rendered version.
+- **Every claim** re-reads the product, its vendor (approved, on the list: else the run is held), the live set (not live
+  or another set: the run is cancelled and the purge takes its files), the uploader's consent (version 2, not
+  withdrawn: else cancelled) and `startsWithFrames` for the round's base and its own version.
+- **Calls**: `capture-build`, lease scope `build`, operation `pm-<runId>`, effort `high`, no schema, the limits of
+  `call-limits.ts`. `blueprintTask(…, { questions: true })` and `modelQuestionsOf` are part 4's. One repair per round: at
+  `DRAFT` when the answer cannot be read as a blueprint, or at `FIX` when it reads but does not build. A repair answer's
+  `revised` is kept and nothing else of it.
+- **Photos of a call** (D9): chosen once at `PREPARE` (`pickCallImages`), kept on the row, the same in every step:
+  1280 px, or 1024 px for all when 12 MiB would be crossed after unreferred close-ups are dropped. A photo is labelled
+  with its number in the set, so a draft's photo numbers are the set's; the build reads the stored photos (2048 px).
+- **Threads**: the build in `runPhotoModelBuild` (a queue of one), and the checks in a thread of the API's own
+  (`check-thread.ts`), 30 s and 256 MB of heap each.
+- **Purge sweep**, every 60 s, whatever the switch says: `endDueRuns` → `claimPurge` (default grace, 30 min) → delete the
+  prefix → `markPurged` → `deleteRunsOfDeletedProducts`.
+- **Routes** (vendor, approved, own OBJECT product, and on `PHOTO_MODEL_VENDOR_IDS`): `GET`, `POST` (start), `POST cancel`
+  on `vendor/products/:productId/photo-model`; `GET …/versions/:versionId/renders/:view` and `…/glb` answer the files
+  through the API, private and uncached. The projection holds statuses and reasons in the vendor's terms, check rows as
+  code, layer, level and two flags, the band, questions, rounds left and dates.
+- **Settings**: `PHOTO_MODEL_VENDOR_IDS` (new; empty = nobody). `PHOTO_MODEL_CATEGORIES` of D11 is not built: the first
+  opening is one vendor, every category (owner, second round).
+
+Differences from this spec, each one function or constant:
+
+1. **No `FIX` call for failing checks.** No prompt exists for it; failing checks are flags and questions on the
+   version. `FIX` is used only for a draft that does not build.
+2. **A size mismatch does not hold a run yet**: `CHECK_CALIBRATED.SIZE_MISMATCH` is false (part 6), so it is a flag.
+   The waiting branch is in the runner and takes effect with the calibration; the answer route is part 9's.
+3. **A start is refused for 400 s after the product's previous run was cancelled or expired** (409
+   `PHOTO_MODEL_PREVIOUS_RUN_ENDING` with `retryAt`): a call in flight has no ledger row yet. The rule cannot tell
+   whether a call was in flight, so it also delays a start after a cancel of an idle run.
+4. **Check questions are yes/no** ("is the product like this?") for `PARTS_INTERSECT`, `PART_FLOATS` and
+   `PATTERN_DIRECTION`, with a count as their only parameter: a part's name is the model's word and is not shown.
+5. **A fault of the build thread or of storage** is tried again after a minute, counted; the third claim of the step
+   fails the round (`INPUTS_UNREADABLE`, `STORAGE_UNAVAILABLE`).
+6. **No photo is added to a set a live run uses**, until part 9 queues the `PHOTOS_ADDED` round (orchestrator's decision,
+   2026-11-15): 409 `PHOTO_MODEL_WORKING` while the run works, 409 `PHOTO_SET_IN_USE` while it is idle. To add photos
+   the vendor cancels the run or replaces the set.
+7. **The pauses** (Blender unavailable: no new runs; provider configuration: no claims either) are per API process.
+8. **Build options**: `colour: 'sampled'`, front photo and swatches on (orchestrator's decision, 2026-11-15). What
+   `sampled` does, exactly (`buildPhotoModelGlb`): a material whose draft points at a photo gets the colour of that
+   patch **only when the patch is flat** (spread at most 14 of 255, `COLOUR_FLAT_PATCH`) and the material is not glass
+   or mirror; then the report says `used: 'sampled'`. A patch with more spread (an edge, a highlight, a pattern), a
+   glass or mirror material, and a material without a sample point keep the draft's stated colour (`used: 'stated'`).
+   The owner's accepted chair was built this way: its report shows `used: 'stated'` where the sample's spread was high.
+9. **A vendor that is not approved, or is taken off the list, mid-run** holds its run (looked at again every 15
+   minutes, the attempt not counted) until its photo set ends (orchestrator's decision).
+
+What stops a run that keeps failing, exactly (the database check of this part found the first reading wrong):
+
+- `attempts` on the row counts the **claims of one step**; every advance sets it to 0. A claim that begins at `PREPARE`,
+  advances to `DRAFT` and is released there after a timeout therefore leaves `attempts` at 0, although the release is
+  a counted one (the store's `release` gives nothing back for `countAttempt: true`; it has nothing to add either).
+- **A call that keeps timing out (or ends 5xx, or is aborted) is bounded by `round_tasks`, not by `attempts`.** The start
+  is written on the row before the call is sent (`noteCall`), a task has two starts at most, and the store refuses a
+  third. After the second transient fault of a task `aiFailureEffect` fails the round with the fault's code. The second
+  start is also refused when the product's booked spend has reached its cap (`PRODUCT_CAPPED`). So a first round sends
+  at most ten calls (D1's five tasks twice), and this part's first round at most four (draft and repair, twice each).
+- **A fault without a call** (the build thread, the write of `build.glb`, an unreadable photo) is a counted release: the
+  third claim that begins at that step fails the round, and a run released there three times is failed as
+  `INTERRUPTED` by the runner's next tick.
+- **Waits that are not counted** (a busy lease, a rate limit, a budget, a held vendor, evidence storage switched off)
+  can repeat without a bound of their own: nothing is billed, and they end at the latest when the run's photo set
+  expires (30 days from its upload), which ends the run.
+
+Call limits since this part (part 4's measurement through the real client, the draft now carrying its questions):
+draft, repair and fix 173 s and 14 000 tokens; frame, frame fix and revise 365 s and 32 000 as in part 0. The `build`
+lease of 400 s still ends 35 s after the longest deadline, and the row lease of 480 s after that.
+
+`framePresent` of the check table comes from part 4's `frameLayerCondition(draft, null).unmeasured`: the draft has frame
+cylinders of a metal, no thicker than 15 mm.
+
+Database checks: `apps/api/test/photo-model-runner.db-check.ts`
+(`pnpm --filter @keyif/api test:photo-model-runner-db:reviewed`), on a disposable database as the part 2b check.

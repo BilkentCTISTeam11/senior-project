@@ -9831,6 +9831,388 @@
         ],
         "type": "object"
       },
+      "PhotoModelCheckResponse": {
+        "properties": {
+          "code": {
+            "description": "The check's code; a client leaves out a code it has no text for",
+            "type": "string"
+          },
+          "layer": {
+            "description": "size, structure, frame, detail, materials, file or photos",
+            "type": "string"
+          },
+          "level": {
+            "description": "FAIL blocks acceptance until the vendor answers or confirms; FLAG is shown; NOT_CHECKED: nothing checked this layer",
+            "enum": [
+              "FAIL",
+              "FLAG",
+              "OK",
+              "NOT_CHECKED"
+            ],
+            "type": "string"
+          },
+          "question": {
+            "description": "The row opens a question to the vendor",
+            "type": "boolean"
+          },
+          "reshoot": {
+            "description": "The row asks for a photo (a close-up, or a missing view)",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "layer",
+          "level",
+          "question",
+          "reshoot"
+        ],
+        "type": "object"
+      },
+      "PhotoModelQuestionResponse": {
+        "properties": {
+          "code": {
+            "description": "A check's question has its text in the client, by this code",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "COUNT",
+              "CHOICE",
+              "YES_NO",
+              "TEXT"
+            ],
+            "type": "string"
+          },
+          "options": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "params": {
+            "additionalProperties": {
+              "oneOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            },
+            "description": "Numbers and flags for the question's text",
+            "type": "object"
+          },
+          "photoIndex": {
+            "description": "The photo of the set the question is about",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "source": {
+            "enum": [
+              "CHECK",
+              "MODEL"
+            ],
+            "type": "string"
+          },
+          "text": {
+            "description": "Only for source MODEL: the sentence as it was written for this product. Untrusted text: show it as plain text",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "versionId": {
+            "description": "Null for the size question, which belongs to the run",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "versionId",
+          "source",
+          "code",
+          "kind",
+          "options",
+          "photoIndex",
+          "text",
+          "params"
+        ],
+        "type": "object"
+      },
+      "PhotoModelRenderResponse": {
+        "properties": {
+          "path": {
+            "description": "The route of this API (from /api/v1) that answers the image (PNG) to the product's vendor; fetch it with the session, it is never a storage link",
+            "type": "string"
+          },
+          "view": {
+            "enum": [
+              "front",
+              "front_left",
+              "front_right",
+              "left",
+              "top_front",
+              "back_left"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "view",
+          "path"
+        ],
+        "type": "object"
+      },
+      "PhotoModelResponse": {
+        "properties": {
+          "canStart": {
+            "description": "The product has no live run",
+            "type": "boolean"
+          },
+          "roundsLeft": {
+            "description": "Correction rounds the product may still start, over all of its runs",
+            "type": "integer"
+          },
+          "run": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PhotoModelRunResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The product's live run, else its latest ended one, else null"
+          }
+        },
+        "required": [
+          "run",
+          "roundsLeft",
+          "canStart"
+        ],
+        "type": "object"
+      },
+      "PhotoModelRunResponse": {
+        "properties": {
+          "canCancel": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "expiresAt": {
+            "description": "When the run's renders and file are deleted at the latest (with the photo set); a version must be accepted before",
+            "format": "date-time",
+            "type": "string"
+          },
+          "filesPurged": {
+            "type": "boolean"
+          },
+          "finishedAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "questions": {
+            "description": "Open questions of the newest version, and the size question while the run waits for it",
+            "items": {
+              "$ref": "#/components/schemas/PhotoModelQuestionResponse"
+            },
+            "type": "array"
+          },
+          "reason": {
+            "description": "Why the run ended, or why its last round failed while earlier versions stand",
+            "enum": [
+              "CANCELLED_BY_VENDOR",
+              "PHOTOS_REPLACED",
+              "PHOTOS_GONE",
+              "CONSENT_WITHDRAWN",
+              "PRODUCT_GONE",
+              "ENDED_BY_TEAM",
+              "NOT_READY",
+              "PHOTOS_UNREADABLE",
+              "PHOTOS_CHANGED",
+              "COULD_NOT_BUILD",
+              "COULD_NOT_RENDER",
+              "PRODUCT_LIMIT",
+              "SERVICE_UNAVAILABLE",
+              "INTERNAL",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "resumeAt": {
+            "description": "WAITING_BUDGET: when the run goes on by itself",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "enum": [
+              "WORKING",
+              "WAITING_BUDGET",
+              "WAITING_ANSWER",
+              "READY",
+              "ACCEPTED",
+              "FAILED",
+              "CANCELLED",
+              "EXPIRED"
+            ],
+            "type": "string"
+          },
+          "step": {
+            "description": "Where a working or waiting run is",
+            "enum": [
+              "PREPARING",
+              "MEASURING",
+              "DRAFTING",
+              "BUILDING",
+              "RENDERING",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "versions": {
+            "description": "Rendered versions, newest first",
+            "items": {
+              "$ref": "#/components/schemas/PhotoModelVersionResponse"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "step",
+          "reason",
+          "resumeAt",
+          "createdAt",
+          "finishedAt",
+          "expiresAt",
+          "filesPurged",
+          "canCancel",
+          "versions",
+          "questions"
+        ],
+        "type": "object"
+      },
+      "PhotoModelVersionResponse": {
+        "properties": {
+          "accepted": {
+            "type": "boolean"
+          },
+          "band": {
+            "description": "From the checks alone: RESHOOT when a check asks for a photo, NEEDS_WORK when a check failed or a question is open, else GOOD",
+            "enum": [
+              "GOOD",
+              "NEEDS_WORK",
+              "RESHOOT"
+            ],
+            "type": "string"
+          },
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/PhotoModelCheckResponse"
+            },
+            "type": "array"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "glbPath": {
+            "description": "The route of this API that answers the GLB to the product's vendor; null once the files are deleted",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "layer": {
+            "enum": [
+              "FRAME",
+              "PARTS",
+              "SURFACE",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "n": {
+            "description": "The version's number in its run, from 1: its order in time, nothing else",
+            "type": "integer"
+          },
+          "origin": {
+            "enum": [
+              "FIRST",
+              "CORRECTION",
+              "ANSWER",
+              "PHOTOS_ADDED"
+            ],
+            "type": "string"
+          },
+          "renders": {
+            "description": "The six views; empty once the files are deleted",
+            "items": {
+              "$ref": "#/components/schemas/PhotoModelRenderResponse"
+            },
+            "type": "array"
+          },
+          "uncheckedLayers": {
+            "description": "Layers nothing checked: the vendor compares these with the photos",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "n",
+          "origin",
+          "layer",
+          "createdAt",
+          "band",
+          "checks",
+          "uncheckedLayers",
+          "renders",
+          "glbPath",
+          "accepted"
+        ],
+        "type": "object"
+      },
       "PhotoSetPhotoResponse": {
         "properties": {
           "height": {
@@ -29182,6 +29564,210 @@
         ]
       }
     },
+    "/api/v1/vendor/products/{productId}/photo-model": {
+      "get": {
+        "operationId": "VendorPhotoModelController_read_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "productId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoModelResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The product's model run as its vendor sees it (poll every 2.5 s while it works): status, progress step, rendered versions with their checks, band and links, open questions, rounds left, and the date a waiting run goes on. Never a score or an amount. 503 PHOTO_MODEL_UNAVAILABLE (switched off); 403 PHOTO_MODEL_NOT_OPEN (the vendor is not on the list yet)",
+        "tags": [
+          "vendor"
+        ]
+      },
+      "post": {
+        "operationId": "VendorPhotoModelController_start_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "productId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoModelResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "\"Build my model\": starts a run from the product's photo set, its declared size and, when it has one, its newest scan. Nothing starts without this call. 503 PHOTO_MODEL_UNAVAILABLE (switched off); 403 PHOTO_MODEL_NOT_OPEN (the vendor is not on the list yet); 503 PHOTO_MODEL_CONSENT_TEXT_UNRELEASED, PHOTO_MODEL_PAUSED; 400 OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED (the caller's consent, text version 2 or later); 409 PRODUCT_SIZE_REQUIRED, PHOTO_SET_REQUIRED, PHOTO_SET_BUSY, PHOTO_SLOTS_MISSING (details.missing), PHOTO_SET_CONSENT_OUTDATED, PHOTO_MODEL_RUN_EXISTS, PHOTO_MODEL_DAY_LIMIT (3 runs per product and 10 per vendor a day), PHOTO_MODEL_PRODUCT_LIMIT (the product's cap over all of its runs), PHOTO_MODEL_PREVIOUS_RUN_ENDING (details.retryAt)",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/products/{productId}/photo-model/cancel": {
+      "post": {
+        "operationId": "VendorPhotoModelController_cancel_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "productId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoModelResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Cancels the product's live run; its renders and file are deleted soon after. 503 PHOTO_MODEL_UNAVAILABLE (switched off); 403 PHOTO_MODEL_NOT_OPEN (the vendor is not on the list yet); 409 PHOTO_MODEL_NO_RUN, PHOTO_MODEL_IN_REVIEW",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/products/{productId}/photo-model/versions/{versionId}/glb": {
+      "get": {
+        "operationId": "VendorPhotoModelController_glb_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "productId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "versionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "model/gltf-binary": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The version as binary glTF (at most 6 MiB)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The GLB of a rendered version, through the API, to the product's vendor only (for the compare view). Private, no-store, no ETag. 503 PHOTO_MODEL_UNAVAILABLE (switched off); 403 PHOTO_MODEL_NOT_OPEN (the vendor is not on the list yet); 404 when the version is not a rendered version of the product's live run or the files are gone; 503 PHOTO_MODEL_FILE_UNAVAILABLE",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/products/{productId}/photo-model/versions/{versionId}/renders/{view}": {
+      "get": {
+        "operationId": "VendorPhotoModelController_render_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "productId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "versionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "view",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/png": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The render (PNG, 768 px)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "One of the six renders of a rendered version, as PNG bytes through the API (never a storage link), to the product's vendor only. `Cache-Control: private, no-store`, no ETag, on errors too. 503 PHOTO_MODEL_UNAVAILABLE (switched off); 403 PHOTO_MODEL_NOT_OPEN (the vendor is not on the list yet); 404 when the version is not a rendered version of the product's live run, the view is unknown or the files are gone; 503 PHOTO_MODEL_FILE_UNAVAILABLE",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
     "/api/v1/vendor/products/{productId}/photo-set": {
       "get": {
         "operationId": "VendorProductPhotoSetController_read_v1",
@@ -29283,7 +29869,7 @@
             "bearer": []
           }
         ],
-        "summary": "Create the product's photo set from 3–12 photos (baseline JPEG, each ≤ 2 MB and ≤ 25 megapixels; kept at 2048 px on the long side and at most 2 MB), each with its view; a front, a diagonal and a side view are required. Needs the caller's OBJECT_CAPTURE consent of text version 2 or later. 400 FRAMES_COUNT, PHOTO_SLOTS_INVALID, IMAGE_FORMAT, IMAGE_INVALID, OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED (the consent must be of text version 2 or later), MULTIPART_LIMIT; 413 PAYLOAD_TOO_LARGE; 409 PHOTO_DUPLICATE, EVIDENCE_EXPIRED; 503 PHOTO_MODEL_UNAVAILABLE, PHOTO_MODEL_CONSENT_TEXT_UNRELEASED, EVIDENCE_STORAGE_UNAVAILABLE, EVIDENCE_BUSY; 400 PHOTO_SLOTS_MISSING; 409 PHOTO_SET_EXISTS (send replace=true to replace it; the present set stays until the new one is stored)",
+        "summary": "Create the product's photo set from 3–12 photos (baseline JPEG, each ≤ 2 MB and ≤ 25 megapixels; kept at 2048 px on the long side and at most 2 MB), each with its view; a front, a diagonal and a side view are required. Needs the caller's OBJECT_CAPTURE consent of text version 2 or later. 400 FRAMES_COUNT, PHOTO_SLOTS_INVALID, IMAGE_FORMAT, IMAGE_INVALID, OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED (the consent must be of text version 2 or later), MULTIPART_LIMIT; 413 PAYLOAD_TOO_LARGE; 409 PHOTO_DUPLICATE, EVIDENCE_EXPIRED; 503 PHOTO_MODEL_UNAVAILABLE, PHOTO_MODEL_CONSENT_TEXT_UNRELEASED, EVIDENCE_STORAGE_UNAVAILABLE, EVIDENCE_BUSY; 400 PHOTO_SLOTS_MISSING; 409 PHOTO_SET_EXISTS (send replace=true to replace it; the present set stays until the new one is stored), PHOTO_MODEL_IN_REVIEW (a model built from the present set is being reviewed)",
         "tags": [
           "vendor"
         ]
@@ -29348,7 +29934,7 @@
             "bearer": []
           }
         ],
-        "summary": "Add photos behind the last one of the product's photo set, up to 12 in the set; the photos already there keep their numbers. Only the person who created the set may add to it. 400 FRAMES_COUNT, PHOTO_SLOTS_INVALID, IMAGE_FORMAT, IMAGE_INVALID, OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED (the consent must be of text version 2 or later), MULTIPART_LIMIT; 413 PAYLOAD_TOO_LARGE; 409 PHOTO_DUPLICATE, EVIDENCE_EXPIRED; 503 PHOTO_MODEL_UNAVAILABLE, PHOTO_MODEL_CONSENT_TEXT_UNRELEASED, EVIDENCE_STORAGE_UNAVAILABLE, EVIDENCE_BUSY; 403 PHOTO_SET_NOT_UPLOADER; 404 PHOTO_SET_NOT_FOUND; 409 PHOTO_SET_FULL, PHOTO_SET_BUSY",
+        "summary": "Add photos behind the last one of the product's photo set, up to 12 in the set; the photos already there keep their numbers. Only the person who created the set may add to it. 400 FRAMES_COUNT, PHOTO_SLOTS_INVALID, IMAGE_FORMAT, IMAGE_INVALID, OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED (the consent must be of text version 2 or later), MULTIPART_LIMIT; 413 PAYLOAD_TOO_LARGE; 409 PHOTO_DUPLICATE, EVIDENCE_EXPIRED; 503 PHOTO_MODEL_UNAVAILABLE, PHOTO_MODEL_CONSENT_TEXT_UNRELEASED, EVIDENCE_STORAGE_UNAVAILABLE, EVIDENCE_BUSY; 403 PHOTO_SET_NOT_UPLOADER; 404 PHOTO_SET_NOT_FOUND; 409 PHOTO_SET_FULL, PHOTO_SET_BUSY, PHOTO_MODEL_WORKING (a model is being built from the set), PHOTO_SET_IN_USE (a model was built from the set: cancel it or replace the photos)",
         "tags": [
           "vendor"
         ]

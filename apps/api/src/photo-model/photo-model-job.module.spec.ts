@@ -1,0 +1,78 @@
+import { getQueueToken } from '@nestjs/bullmq';
+import { Global, Module } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { ASSET_QUEUE } from '@keyif/jobs';
+import { describe, expect, it, vi } from 'vitest';
+import { AiClient } from '../ai/ai.client';
+import { AiModule } from '../ai/ai.module';
+import { AuditService } from '../audit/audit.service';
+import { CaptureEvidenceModule } from '../capture-evidence/capture-evidence.module';
+import { PHOTO_SET_RUN_SEAM } from '../capture-evidence/photo-set-run.seam';
+import { ProductPhotoSetService } from '../capture-evidence/product-photo-set.service';
+import { AppConfigService } from '../config/app-config.service';
+import { PrismaService } from '../prisma/prisma.service';
+import { StorageService } from '../storage/storage.service';
+import { TenantService } from '../tenancy/tenant.service';
+import { PhotoModelJobModule } from './photo-model-job.module';
+import { VendorPhotoModelController } from './photo-model.controller';
+import { PHOTO_MODEL_BUILDER, ThreadedPhotoModelBuilder } from './photo-model-builder';
+import { PHOTO_MODEL_JOBS, PhotoModelJobQueue, PhotoModelRunner } from './photo-model.runner';
+import { PhotoModelPause, PhotoModelService } from './photo-model.service';
+import { PhotoModelPurgeSweep } from './photo-model.sweep';
+import { PhotoSetRunGuard } from './photo-set-run.guard';
+import { PhotoModelRunStore } from './run-store';
+
+/**
+ * OC-10a part 7: the module's wiring, resolved by Nest itself. A provider that cannot be resolved would stop the API at
+ * boot in every environment, switch on or off, so this is checked without a database: the application's global modules are
+ * stood in for by values, the heavy AI module by one that exports a client, the queue by an object.
+ */
+const config = {
+  isTest: true, isProduction: false, evidenceStorage: null,
+  photoModel: { enabled: false, maxRounds: 6, productBudgetMicroUsd: 6_000_000n, allowedVendorIds: [] },
+  aiCapture: { monthlyBudgetMicroUsd: 0n, vendorMonthlyBudgetMicroUsd: 0n, buildMonthlyBudgetMicroUsd: 0n },
+};
+@Global()
+@Module({
+  providers: [
+    { provide: PrismaService, useValue: {} }, { provide: AppConfigService, useValue: config }, { provide: StorageService, useValue: { reviewStorageConfigured: false } },
+    { provide: TenantService, useValue: {} }, { provide: AuditService, useValue: {} },
+  ],
+  exports: [PrismaService, AppConfigService, StorageService, TenantService, AuditService],
+})
+class AppGlobals {}
+@Module({ providers: [{ provide: AiClient, useValue: {} }], exports: [AiClient] })
+class AiStandIn {}
+
+describe('PhotoModelJobModule', () => {
+  it('resolves with the evidence module: runner, sweep, service, routes; the photo-set service asks the real seam; nothing starts under test', async () => {
+    const add = vi.fn();
+    const moduleRef = await Test.createTestingModule({ imports: [AppGlobals, PhotoModelJobModule, CaptureEvidenceModule] })
+      .overrideModule(AiModule).useModule(AiStandIn)
+      .overrideProvider(getQueueToken(ASSET_QUEUE)).useValue({ add })
+      .compile();
+    await moduleRef.init();
+    try {
+      for (const provider of [PhotoModelRunner, PhotoModelPurgeSweep, PhotoModelService, PhotoModelPause, VendorPhotoModelController]) {
+        expect(moduleRef.get(provider, { strict: false })).toBeInstanceOf(provider);
+      }
+      expect(moduleRef.get(PHOTO_MODEL_BUILDER, { strict: false })).toBeInstanceOf(ThreadedPhotoModelBuilder);
+      expect(moduleRef.get(PHOTO_MODEL_JOBS, { strict: false })).toBeInstanceOf(PhotoModelJobQueue);
+      // One seam for the application: the guard of the photo-model module, with the one run store.
+      const seam = moduleRef.get(PHOTO_SET_RUN_SEAM, { strict: false });
+      expect(seam).toBeInstanceOf(PhotoSetRunGuard);
+      expect((moduleRef.get(ProductPhotoSetService, { strict: false }) as unknown as { runs: unknown }).runs).toBe(seam);
+      expect((seam as unknown as { runs: unknown }).runs).toBe(moduleRef.get(PhotoModelRunStore, { strict: false }));
+      // The service the runner and the routes share is one instance, and so is the pause.
+      expect((moduleRef.get(PhotoModelRunner, { strict: false }) as unknown as { pause: unknown }).pause).toBe(moduleRef.get(PhotoModelPause, { strict: false }));
+      // The jobs go to the asset queue with the photo-model job's own id.
+      await moduleRef.get<PhotoModelJobQueue>(PHOTO_MODEL_JOBS, { strict: false }).enqueue({ type: 'photo-model-render', versionId: '11111111-2222-4333-8444-555555555555', tries: 1 });
+      expect(add).toHaveBeenCalledWith('photo-model-render', { type: 'photo-model-render', versionId: '11111111-2222-4333-8444-555555555555', tries: 1 },
+        expect.objectContaining({ jobId: 'pm-render-11111111-2222-4333-8444-555555555555-1', attempts: 2 }));
+      // Switched off and under test: the gate is OFF and a run claims nothing.
+      expect(await moduleRef.get(PhotoModelRunner, { strict: false }).runOnce()).toEqual({ gate: 'OFF', interrupted: 0, claimed: 0, outcomes: [] });
+    } finally {
+      await moduleRef.close();
+    }
+  });
+});

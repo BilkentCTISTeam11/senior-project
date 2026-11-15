@@ -21,8 +21,8 @@ import { type Prisma } from '../generated/prisma/client';
  *    or a round is queued, or at the product's round or spend cap. Changes nothing.
  *  - `onAppended` (part 9): in the same transaction as the statement that adds the frames to the set, after it. Enrol the
  *    `PHOTOS_ADDED` round here; throwing rolls the frames back.
- * All four run under the product lock. Provide `PHOTO_SET_RUN_SEAM` once, in the photo-model module, in place of the default
- * of `CaptureEvidenceModule`.
+ * All four run under the product lock. `PHOTO_SET_RUN_SEAM` is provided once, by the photo-model module
+ * (`photo-model/photo-set-run.guard.ts`, part 7), which `CaptureEvidenceModule` imports.
  *
  * WHAT DOES NOT REACH THIS SEAM. A set also ends without any call here: the vendor's withdrawal (`DELETE
  * vendor/capture-evidence/:id`), the uploader's withdrawn consent, an admin's expiry, the approval of a model, the product's
@@ -46,7 +46,7 @@ export interface PhotoSetRunSeam {
 
 export const PHOTO_SET_RUN_SEAM = Symbol('PHOTO_SET_RUN_SEAM');
 
-/** No run exists yet: nothing to refuse, cancel or enrol. */
+/** A seam with no say: for tests of the photo-set service alone. The application provides `PhotoSetRunGuard` (photo-model module). */
 export const NO_PHOTO_SET_RUNS: PhotoSetRunSeam = {
   mayReplace: async () => undefined,
   beforeReplace: async () => undefined,
