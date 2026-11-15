@@ -147,10 +147,41 @@ func perfPlanOf(_ clusters: [DetectorCluster]) -> DetectorMarkPlan {
   detectorMarkPlan(clusters, manual: perfManual, liveWalls: perfWalls, liveOpenings: perfOpenings, keyLimits: [:], c4: nil)
 }
 
+/// The Done-snapshot sequence of `RoomDetector.snapshot` on a fixture: the plan with a DISABLED C4 context (the verdicts are computed and logged), the RoomPlan
+/// overlap flags on live RoomPlan boxes, and the raw-scan cluster rows. Hashed as sorted JSON without the random `clusterId`s.
+func perfSnapshotFingerprint(_ clusters: [DetectorCluster]) -> UInt64 {
+  let room = PlacementRoom(walls: perfWalls)
+  let objects = [RoomColorObject(id: "o1", category: "sofa", transform: simd_float4x4(translation: SIMD3(-1, 0.5, 1)), size: SIMD3(2, 1, 1)),
+    RoomColorObject(id: "o2", category: "storage", transform: simd_float4x4(translation: SIMD3(2, 1, -1)), size: SIMD3(1.5, 2, 1)),
+    RoomColorObject(id: "o3", category: "table", transform: simd_float4x4(translation: SIMD3(0.5, 0.4, -2)), size: SIMD3(1.2, 0.8, 1.2))]
+  let ctx = DetectorC4Context(enabled: false, floor: room.floor, ceiling: room.ceiling, walls: perfWalls, openings: perfOpenings, objects: objects, footprint: room.edges)
+  let plan = detectorMarkPlan(clusters, manual: perfManual, liveWalls: perfWalls, liveOpenings: perfOpenings, keyLimits: [:], c4: ctx)
+  var marked = plan.clusters
+  let flagged = detectorFlagRoomPlanOverlaps(&marked, reasons: plan.reasons, objects: objects)
+  let ranked = detectorRankOrder(marked)
+  var rows = detectorClusterRows(clusters, marked: marked, reasons: plan.reasons, ranked: ranked, c4: plan.c4)
+  func strip(_ value: Any) -> Any {
+    if var dict = value as? [String: Any] { dict.removeValue(forKey: "clusterId"); return dict.mapValues(strip) }
+    if let array = value as? [Any] { return array.map(strip) }
+    return value
+  }
+  rows = rows.map { strip($0) as! [String: Any] }
+  let data = try! JSONSerialization.data(withJSONObject: ["rows": rows, "flagged": flagged, "tiers": marked.map { $0.tier ?? "-" }, "overlaps": marked.map { $0.overlap ?? "-" }] as [String: Any], options: [.sortedKeys])
+  var h: UInt64 = 0xcbf2_9ce4_8422_2325
+  for b in data { h = (h ^ UInt64(b)) &* 0x100_0000_01b3 }
+  check(!plan.c4.isEmpty && flagged > 0, "the snapshot fixture exercises the C4 verdicts and the RoomPlan overlap flags: \(flagged) flagged")
+  return h
+}
+extension simd_float4x4 {
+  init(translation t: SIMD3<Float>) { self = matrix_identity_float4x4; columns.3 = SIMD4(t.x, t.y, t.z, 1) }
+}
+
 /// Fingerprints taken with the uncached medians (main 320969b5): the fixture clusters alone, then the plan output.
 /// Keys: fixture size. Replaced only if the fixture generator above changes.
 let perfGoldens: [Int: (fixture: UInt64, plan: UInt64)] = [
   300: (0x97409e591061e518, 0x02b34525a1cd8f65), 600: (0x885b90688c02e4e7, 0xaf74b3876c177ecb), 1200: (0x6d3e15c2d50e1e61, 0x115b37741b87494a)]
+/// The Done-snapshot path (disabled C4 context, overlap flags, cluster rows) on the 1200 fixture, taken from the uncached build.
+let perfSnapshotGolden: UInt64 = 0x0aed94745dd90831
 let perfDenseGolden: (fixture: UInt64, plan: UInt64) = (0x3caa057e99c875d5, 0x724a662c635e55b3)
 
 @main
@@ -232,6 +263,9 @@ struct RoomPlanPerfTests {
         check(planHash == golden.plan, "plan \(target) equals the uncached build: 0x\(String(planHash, radix: 16))")
       }
     }
+    let snapshotHash = perfSnapshotFingerprint(fixtures[1200]!)
+    if printGoldens { print("GOLDEN snapshot1200: 0x\(String(snapshotHash, radix: 16))") }
+    else { check(snapshotHash == perfSnapshotGolden, "the Done-snapshot path on 1200 clusters equals the uncached build: 0x\(String(snapshotHash, radix: 16))") }
     let dense1000 = perfDense(count: 1000, seed: 0xDE45_0001)
     do {
       let plan = perfPlanOf(dense1000)
