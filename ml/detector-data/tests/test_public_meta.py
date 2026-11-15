@@ -384,14 +384,47 @@ def test_invalid_config_fails_closed(pool, change):
         pm.load_export_config(pool.path)
 
 
+def test_holdout_key_is_a_known_private_relative_string_and_public_typos_fail(pool):
+    pool.config['public'] = dict(pool.config.get('public', {}), holdout_dhashes='holdout.json')
+    pool.write()
+    assert pm.load_export_config(pool.path)['public']['holdout_dhashes'] == 'holdout.json'
+    for bad in ({'holdout_dhashes': ''}, {'holdout_dhashes': 3}, {'holdout_dhash': 'x.json'}):
+        pool.config['public'] = dict(pool.config['public'], **bad)
+        pool.write()
+        with pytest.raises(pm.PublicMetadataError, match='InvalidExportConfig'):
+            pm.load_export_config(pool.path)
+
+
 def test_committed_configs_class_counts_and_caps():
     directory = Path(__file__).parents[1] / 'configs'
-    for name, count, cap in [('pilot-2026-10', 48, 10000), ('full', 85, 40000), ('final-2026-11-era7-all60', 85, 10000)]:
+    # The era8 cap is a placeholder (10000 + about 3000 stairs images, owner decision O4) until measured.
+    for name, count, cap in [('pilot-2026-10', 48, 10000), ('full', 85, 40000), ('final-2026-11-era7-all60', 85, 10000),
+                             ('final-2026-11-era8-all60', 88, 13000)]:
         config = pm.load_export_config(directory / f'{name}.yaml')
         assert len(config['classes']) == count
         assert config['public']['train_total_cap'] == cap
         assert config['owner']['val_codes'] == []
-        assert config['strict_scope'] is name.startswith('final-2026-11-era7')
+        assert config['strict_scope'] is name.startswith(('final-2026-11-era7', 'final-2026-11-era8'))
+
+
+def test_era8_config_matches_the_export_spec():
+    directory = Path(__file__).parents[1] / 'configs'
+    era7 = pm.load_export_config(directory / 'final-2026-11-era7-all60.yaml')
+    era8 = pm.load_export_config(directory / 'final-2026-11-era8-all60.yaml')
+    known = json.loads((Path(pm.__file__).with_name('classes.json')).read_text())['classes']
+    assert era8['classes'] == known and len(known) == 88
+    assert era8['classes'][:85] == era7['classes']
+    assert era8['classes'][85:] == ['stairs', 'balustrade', 'handrail']
+    assert era8['exclude_classes_by_home'] == {'E01': ['stairs', 'balustrade', 'handrail']}
+    assert era8['owner']['codes'] == [f'M{i:02d}' for i in range(1, 61)] == era7['owner']['codes']
+    assert 'E01' not in era8['owner']['codes'] and 'E02' not in era8['owner']['codes']
+    assert not era8['pass2_doubts'].startswith(('/', '~')) and '~' not in era8['pass2_doubts']
+    assert era8['pass2_doubts'] == 'doubts/era7-pass2-doubts.json'
+    assert era8['public']['manifest'].endswith('/manifest-era8.jsonl')
+    assert era7['public']['manifest'].endswith('/manifest.jsonl')
+    assert era8['public']['train_total_cap'] >= era7['public']['train_total_cap']
+    assert (era8['public']['train_per_class_cap'], era8['public']['seed']) == (6000, 20261017)
+    assert era8['exclude_origins'] == era7['exclude_origins'] == []
 
 
 def test_unknown_class_map_schema_refused(pool):

@@ -1,0 +1,182 @@
+# Era8 export (DETECTOR-ERA8-EXPORT-SPEC): all 60 store videos M01-M60 in train, 88 classes (era7's 85 plus the
+# stairs group), no store val/test. Same owner set, caps and seed as final-2026-11-era7-all60 so the run stays
+# like-for-like with the era7 model; evaluate with --classes-subset 85 against it.
+# strict_scope: StaleScopeFrames if a reviewed frame lacks the 85-name explicit scope, ScopeWidensExplicit if a
+# frame's era scope is wider than its explicit scope (a frame missing from the era8 snapshot would otherwise get
+# the 3 new classes as negatives that nobody looked for).
+# exclude_classes_by_home is a guard only: E01 is not in owner.codes. Never list E02 (test home) there.
+# pass2_doubts is a path relative to the private root (copy of the era7 sidecar, same sha256).
+# TODO before the real export (not yet decided / needs server data):
+#   - public.train_total_cap is a PLACEHOLDER (10000 + ~3000 stairs images, owner decision O4). Set it to
+#     10000 + the stairs images that `public prepare` selects, before building the cache: the cache is keyed
+#     by this file's sha256, so any later edit of this file rebuilds it.
+#   - public.holdout_dhashes (commented out below) needs the Commons holdout list under the private root.
+classes:
+  - refrigerator
+  - oven
+  - hob
+  - range_hood
+  - dishwasher
+  - microwave
+  - washing_machine
+  - dryer
+  - air_conditioner
+  - chandelier
+  - pendant_light
+  - spotlight
+  - floor_lamp
+  - table_lamp
+  - painting_frame
+  - mirror
+  - curtain
+  - rug
+  - potted_plant
+  - tv_unit
+  - television
+  - glass_door
+  - radiator
+  - water_dispenser
+  - sofa
+  - armchair
+  - chair
+  - table
+  - bed
+  - wardrobe
+  - shelf
+  - cabinet
+  - kitchen_units
+  - toilet
+  - sink
+  - bathtub
+  - shower
+  - combi_boiler
+  - water_heater
+  - ceiling_fan
+  - decoration
+  - tv_upper_module
+  - skirting_board
+  - surface_spotlight
+  - track_light
+  - security_camera
+  - cushion
+  - room_divider
+  - trash_can
+  - box
+  - vacuum_cleaner
+  - fan
+  - air_cooler
+  - stool
+  - led_panel
+  - robot_vacuum
+  - small_appliance
+  - smoke_detector
+  - freezer
+  - heater
+  - coat_rack
+  - wall_sconce
+  - linear_light
+  - troffer_light
+  - ceiling_light
+  - window
+  - roller_blind
+  - desk
+  - office_chair
+  - monitor
+  - computer_case
+  - printer
+  - whiteboard
+  - filing_cabinet
+  - nightstand
+  - side_table
+  - sideboard
+  - worktop
+  - faucet
+  - towel_radiator
+  - socket_switch
+  - vase
+  - piano
+  - musical_instrument
+  - speaker
+  - stairs
+  - balustrade
+  - handrail
+owner:
+  codes:
+    - M01
+    - M02
+    - M03
+    - M04
+    - M05
+    - M06
+    - M07
+    - M08
+    - M09
+    - M10
+    - M11
+    - M12
+    - M13
+    - M14
+    - M15
+    - M16
+    - M17
+    - M18
+    - M19
+    - M20
+    - M21
+    - M22
+    - M23
+    - M24
+    - M25
+    - M26
+    - M27
+    - M28
+    - M29
+    - M30
+    - M31
+    - M32
+    - M33
+    - M34
+    - M35
+    - M36
+    - M37
+    - M38
+    - M39
+    - M40
+    - M41
+    - M42
+    - M43
+    - M44
+    - M45
+    - M46
+    - M47
+    - M48
+    - M49
+    - M50
+    - M51
+    - M52
+    - M53
+    - M54
+    - M55
+    - M56
+    - M57
+    - M58
+    - M59
+    - M60
+  val_codes: []
+  m01_all_frames_rechecked: false
+public:
+  manifest: ~/renoda/data/public/manifest-era8.jsonl
+  # PLACEHOLDER: era7 value 10000 raised by the ~3000 stairs images (O4); replace with the measured count.
+  train_total_cap: 13000
+  train_per_class_cap: 6000
+  seed: 20261017
+  # holdout_dhashes: doubts/commons-holdout.json  # PLACEHOLDER name; enable once the Commons holdout list exists.
+exclude_origins: []
+strict_scope: true
+exclude_classes_by_home:
+  E01:
+    - stairs
+    - balustrade
+    - handrail
+pass2_doubts: doubts/era7-pass2-doubts.json
+min_box_px: 4

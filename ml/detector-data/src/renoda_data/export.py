@@ -58,6 +58,10 @@ class StaleScopeFrames(ValueError):
     """strict_scope: a reviewed frame was not re-reviewed under all era7 classes."""
 
 
+class ScopeWidensExplicit(ValueError):
+    """strict_scope: the era's exhaustive scope for a frame is wider than the frame's explicit scope."""
+
+
 class DisallowedLicence(ValueError):
     """A public row's licence is not CC0, public domain or CC BY / CC BY-SA (any version)."""
 
@@ -818,6 +822,10 @@ def snapshot_owner(private, config, test=False, fold=None):
                     raise StaleScopeFrames('StaleScopeFrames')
                 stale_frames += stale
                 rescoped_frames += not stale
+            if strict and explicit is not None and (exhaustive(frame_id) - explicit) & classes.keys():
+                # A frame missing from the era snapshot defaults to the full latest class list; under strict
+                # scope that must not silently add negatives for trained classes nobody looked for on this frame.
+                raise ScopeWidensExplicit('ScopeWidensExplicit')
             if explicit is not None:
                 scope_stats['frames'] += 1
                 scope_frames[hashlib.sha256(json.dumps(sorted(explicit)).encode()).hexdigest()] += 1
@@ -972,6 +980,82 @@ def drop_near_duplicates(records, counters=None):
     return kept, sum(dropped.values())
 
 
+HOLDOUT_KEYS = {'file', 'original_url', 'flickr_id', 'oi_id'}
+
+
+def load_holdout(private, config):
+    """Strictly parse the public.holdout_dhashes sidecar (a private-relative JSON list); None when unset.
+
+    Each entry is {file?, original_url?, flickr_id?, oi_id?} with at least one key; `file` is a path
+    relative to the public root. Every file is hashed as stored and after EXIF transpose.
+    """
+    name = config['public'].get('holdout_dhashes')
+    if not name:
+        return None
+    root = public_meta.public_root(config)
+    try:
+        raw = private.path(name).read_bytes()
+        value = json.loads(raw)
+        if not isinstance(value, list) or not value:
+            raise ValueError
+        hashes, flickr, oi_ids = set(), set(), set()
+        unmatched = 0
+        for entry in value:
+            if not isinstance(entry, dict) or not entry or set(entry) - HOLDOUT_KEYS:
+                raise ValueError
+            if any(not isinstance(v, (str, int)) or isinstance(v, bool) or v == '' for v in entry.values()):
+                raise ValueError
+            matchable = False
+            if 'file' in entry:
+                if not isinstance(entry['file'], str):
+                    raise ValueError
+                path = public_meta._safe(root / entry['file'], root, exists=True)
+                matchable = True
+                hashes.add(public_meta.dhash(path))
+                hashes.add(public_meta.dhash(path, transpose=True))
+            if 'flickr_id' in entry:
+                matchable = True
+                flickr.add('flickr:' + str(entry['flickr_id']))
+            if 'original_url' in entry:
+                found = public_meta._flickr(entry['original_url'])
+                if found:
+                    matchable = True
+                    flickr.add(found)
+            if 'oi_id' in entry:
+                matchable = True
+                oi_ids.add(str(entry['oi_id']))
+            # An entry that adds no hash or id (for example a non-Flickr original_url alone) can never match.
+            unmatched += not matchable
+    except (OSError, ValueError, TypeError, public_meta.PublicMetadataError):
+        raise public_meta.PublicMetadataError('InvalidExportConfig') from None
+    return dict(hashes=hashes, flickr=flickr, oi_ids=oi_ids, entries=len(value), unmatched=unmatched,
+                sha256=hashlib.sha256(raw).hexdigest())
+
+
+def drop_holdout(records, holdout):
+    """Drop public rows within dHash distance 6 of a holdout image, or sharing its Flickr / Open Images id."""
+    index = {}
+    for value in holdout['hashes']:
+        for band in dhash_bands(value):
+            index.setdefault(band, set()).add(value)
+    dropped = dict(holdout_dhash=0, holdout_flickr=0, holdout_oi_id=0)
+    kept = []
+    for record in records:
+        near = set().union(*(index.get(b, set()) for b in dhash_bands(record['dhash'])))
+        source, key = record['image']['source'], str(record['key'])
+        flickr_keys = {k for k in record.get('group_keys', []) if k.startswith('flickr:')}
+        flickr_keys.add(public_meta._flickr(record.get('attribution', {}).get('original_url')))
+        if any((record['dhash'] ^ other).bit_count() <= 6 for other in near):
+            dropped['holdout_dhash'] += 1
+        elif flickr_keys & holdout['flickr']:
+            dropped['holdout_flickr'] += 1
+        elif source == 'openimages' and key.count(':') >= 2 and key.split(':', 2)[2] in holdout['oi_ids']:
+            dropped['holdout_oi_id'] += 1
+        else:
+            kept.append(record)
+    return kept, dropped
+
+
 def git_commit():
     value = os.environ.get('RENODA_DATA_GIT_COMMIT')
     if value is None:
@@ -1062,6 +1146,10 @@ def export_dataset(private, name, config_path, test=False):
             raise folds.FoldConfigNotAllowedForTest
         all_names, class_hash = latest_classes()
         cache = dict(records=[], dropped={}, related={}) if test else public_meta.cached_public(config_path)
+        holdout = None if test else load_holdout(private, config)
+        holdout_dropped = {}
+        if holdout:
+            cache['records'], holdout_dropped = drop_holdout(cache['records'], holdout)
         destination = private.path('eval' if test else 'exports', name)
         if destination.exists():
             raise ValueError('ExportExists')
@@ -1086,6 +1174,7 @@ def export_dataset(private, name, config_path, test=False):
             counts = write_outputs(private, stage, records, config['classes'],
                                    ('train', 'val', 'test') if fold else ('train', 'val'))
             dropped = dict(cache.get('dropped', {}))
+            dropped.update(holdout_dropped)
             dropped['near_duplicates'] = dropped.get('near_duplicates', 0) + near
             if fold:
                 dropped.update({'near_duplicates_' + key: near_counts[key]
@@ -1108,6 +1197,9 @@ def export_dataset(private, name, config_path, test=False):
                             seed=config['public']['seed'], owner_snapshots=snapshots,
                             counts=counts, dropped=dropped, related=cache.get('related', {}),
                             public_provenance=cache.get('provenance', {}), tainted=tainted)
+            if holdout:
+                manifest['public_holdout'] = dict(sha256=holdout['sha256'], entries=holdout['entries'],
+                                                  unmatched_entries=holdout['unmatched'])
             if fold:
                 manifest['source_sha256']['folds.py'] = data.sha256(Path(folds.__file__))
                 manifest['fold'] = dict(

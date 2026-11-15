@@ -491,6 +491,88 @@ class ExportTests(unittest.TestCase):
         self.assertEqual(by_source['lvis']['licence'], 'CC BY-SA 2.0')
         self.assertEqual(by_source['lvis']['author'], '')
 
+    def holdout(self, entries, name='holdout.json'):
+        self.private.write_json(self.private.path(name), entries)
+        self.config['public']['holdout_dhashes'] = name
+
+    def holdout_image(self, record, *, rotated=False):
+        """A holdout copy of a public record's pixels; `rotated` stores them turned 90 degrees with EXIF 6."""
+        directory = self.private.mkdir('public', 'holdout')
+        with Image.open(record['image']['file_name']) as source:
+            pixels = source.convert('RGB')
+        if rotated:
+            exif = Image.Exif()
+            exif[274] = 6  # stored sideways; viewers rotate it back
+            pixels.transpose(Image.Transpose.ROTATE_90).save(directory / 'rotated.png', exif=exif)
+            return 'holdout/rotated.png'
+        pixels.save(directory / 'exact.png')
+        return 'holdout/exact.png'
+
+    def test_holdout_drops_exact_and_exif_rotated_duplicates_and_counts_them(self):
+        from renoda_data import public_meta
+
+        exact, rotated = self.public_record(key='dup-exact'), self.public_record(split='val', key='dup-rotated')
+        keep = self.public_record('lvis', key='keep')
+        self.cache['records'] = [exact, rotated, keep]
+        self.holdout([dict(file=self.holdout_image(exact)), dict(file=self.holdout_image(rotated, rotated=True))])
+        # The sideways file alone would not match as stored; only the EXIF-transposed hash does.
+        sideways = self.private.path('public', 'holdout', 'rotated.png')
+        self.assertGreater((public_meta.dhash(sideways) ^ rotated['dhash']).bit_count(), 6)
+        self.assertEqual(public_meta.dhash(sideways, transpose=True), rotated['dhash'])
+        self.run_export()
+        self.assertEqual([i['file_name'] for i in self.read()['images']], [keep['image']['file_name']])
+        self.assertEqual(self.read('val.json')['images'], [])
+        dropped = self.read('stats.json')['dropped']
+        self.assertEqual((dropped['holdout_dhash'], dropped['holdout_flickr'], dropped['holdout_oi_id']), (2, 0, 0))
+        self.assertEqual(self.read('export.json')['public_holdout']['entries'], 2)
+        self.assertEqual(self.read('export.json')['public_holdout']['unmatched_entries'], 0)
+
+    def test_holdout_drops_flickr_and_open_images_id_matches(self):
+        by_group = self.public_record(key='by-group')
+        by_group['group_keys'] = ['flickr:555', 'md5:abc']
+        by_url = self.public_record('lvis', key='by-url')
+        by_url['attribution']['original_url'] = 'https://farm1.staticflickr.com/7/777_abcdef.jpg'
+        by_oi = self.public_record(key='openimages:train:oiabc')
+        keep = self.public_record(key='keep')
+        keep['group_keys'] = ['flickr:999']
+        self.cache['records'] = [by_group, by_url, by_oi, keep]
+        self.holdout([dict(flickr_id=555), dict(original_url='https://www.flickr.com/photos/x/777/'),
+                      dict(oi_id='oiabc'), dict(original_url='https://commons.example.invalid/File:x.jpg')])
+        self.run_export()
+        # The Commons-style URL cannot match anything (no file, no Flickr id): reported, not silent.
+        self.assertEqual(self.read('export.json')['public_holdout']['unmatched_entries'], 1)
+        self.assertEqual(len(self.read()['images']) + len(self.read('val.json')['images']), 1)
+        dropped = self.read('stats.json')['dropped']
+        self.assertEqual((dropped['holdout_dhash'], dropped['holdout_flickr'], dropped['holdout_oi_id']), (0, 2, 1))
+
+    def test_holdout_key_absent_changes_nothing(self):
+        exact = self.public_record(key='dup-exact')
+        self.cache['records'] = [exact]
+        self.run_export('plain')
+        self.assertEqual(len(self.read(name='plain')['images']), 1)
+        self.assertFalse([k for k in self.read('stats.json', name='plain')['dropped'] if k.startswith('holdout')])
+        self.assertNotIn('public_holdout', self.read('export.json', name='plain'))
+
+    def test_malformed_holdout_list_is_invalid_export_config(self):
+        from renoda_data import public_meta
+
+        record = self.public_record()
+        self.cache['records'] = [record]
+        self.private.path('public', 'holdout').mkdir(exist_ok=True)
+        self.private.path('public', 'holdout', 'text.png').write_bytes(b'not an image')
+        for bad in ({}, [], ['x'], [{}], [{'unknown': 1}], [{'file': 'holdout/missing.png'}],
+                    [{'file': 'holdout/text.png'}], [{'file': '../escape.png'}], [{'flickr_id': ''}],
+                    [{'oi_id': True}], [{'file': ['a']}]):
+            with self.subTest(bad=bad):
+                self.holdout(bad)
+                self.write_config()
+                with self.assertRaisesRegex(public_meta.PublicMetadataError, '^InvalidExportConfig$'):
+                    exporter.export_dataset(self.private, 'bad', self.config_path)
+                self.assertFalse(self.private.path('exports', 'bad').exists())
+        self.private.path('holdout.json').write_text('{not json')
+        with self.assertRaisesRegex(public_meta.PublicMetadataError, '^InvalidExportConfig$'):
+            exporter.export_dataset(self.private, 'bad', self.config_path)
+
     def test_zero_oi_boxes_sanity_refuses_before_publication_or_ledger(self):
         oi = self.public_record(split='val')
         oi['annotations'] = []

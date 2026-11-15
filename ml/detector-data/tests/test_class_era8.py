@@ -240,6 +240,44 @@ def test_85_scope_frames_keep_85_and_are_not_stale_under_strict_scope(state8):
         '40': 1, '48': 1, '58': 1, '61': 1, '62': 1, '65': 0, '85': 1, '88': 1}
 
 
+def test_strict_scope_refuses_a_frame_missing_from_the_snapshot_with_a_narrower_explicit_scope(state8):
+    private, config = state8
+    root, record, classes = build8(private, config, strict=True)
+    # f6 is not frozen (default scope 88) but its explicit scope names only the 85 era7 classes.
+    record['labels']['frames']['f6'].update(exhaustive_classes=list(classes[:85]))
+    with pytest.raises(export.ScopeWidensExplicit):
+        export_rows(private, config, root, record)
+    # Without strict_scope the pre-existing union is unchanged: the stairs group still counts as negatives.
+    config['strict_scope'] = False
+    records, _, _ = export_rows(private, config, root, record)
+    f6 = next(r for r in records if r['image']['frame_id'] == 'f6')['image']
+    assert set(f6['exhaustive_category_ids']) == set(range(1, 89))
+    # An 88-name explicit scope on the same frame passes under strict scope, as do the 85-frozen frames.
+    record['labels']['frames']['f6'].update(exhaustive_classes=list(classes))
+    config['strict_scope'] = True
+    records, _, _ = export_rows(private, config, root, record)
+    by = {r['image']['frame_id']: r['image']['exhaustive_category_ids'] for r in records}
+    assert set(by['f5']) == set(range(1, 86)) and set(by['f6']) == set(range(1, 89))
+
+
+def test_strict_scope_guard_ignores_widening_by_classes_the_config_does_not_train(state8):
+    private, config = state8
+    root, record, classes = build8(private, config, strict=True)
+    # An era7 (85-class) config: f6's default 88-class scope differs from its 85-name explicit scope only
+    # by the stairs group, which this export never trains, so no exported negative changes.
+    config['classes'] = list(classes[:85])
+    record['labels']['frames']['f6'].update(exhaustive_classes=list(classes[:85]))
+    record['labels']['frames']['f6']['boxes'] = [b for b in record['labels']['frames']['f6']['boxes']
+                                                 if b['class'] != 'stairs']
+    records, _, _ = export_rows(private, config, root, record)
+    f6 = next(r for r in records if r['image']['frame_id'] == 'f6')['image']
+    assert set(f6['exhaustive_category_ids']) == set(range(1, 86))
+    # A widening by a trained class still raises: here the config trains the stairs group too.
+    config['classes'] = list(classes)
+    with pytest.raises(export.ScopeWidensExplicit):
+        export_rows(private, config, root, record)
+
+
 def test_frame_without_85_name_scope_is_still_era7_stale(state8):
     private, config = state8
     root, record, classes = build8(private, config, strict=True)
@@ -271,6 +309,18 @@ def test_excluded_stairs_group_in_one_home_is_neither_negative_nor_positive(stat
     config['exclude_classes_by_home'] = {'E01': ['not_a_class']}
     with pytest.raises(ValueError, match='UnknownExclusionClass'):
         export_rows(private, config, root, record)
+
+
+def test_stairs_group_exclusion_refuses_a_test_home_and_targets_a_train_home(state8):
+    private, config = state8
+    root, record, classes = build8(private, config, strict=True)
+    assert data.meta(private, 'E01')['role'] != 'test'
+    init(private, 'E02', role='test')
+    config['exclude_classes_by_home'] = {'E02': list(NEW)}
+    with pytest.raises(ValueError, match='ExclusionNamesTestHome'):
+        export_rows(private, config, root, record)
+    config['exclude_classes_by_home'] = {'E01': list(NEW)}
+    export_rows(private, dict(config, owner=dict(config['owner'], codes=['E01'])), root, record)
 
 
 def test_stale_frames_never_keep_era8_classes_as_negatives(state8):

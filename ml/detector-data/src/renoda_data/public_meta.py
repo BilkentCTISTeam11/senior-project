@@ -18,7 +18,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 import yaml
-from PIL import Image
+from PIL import Image, ImageOps
 
 from .folds import FoldError, FoldWithValCodes, valid_spec
 
@@ -129,6 +129,11 @@ def load_export_config(path):
                 raise ValueError
         if not isinstance(public['manifest'], str) or not public['manifest']:
             raise ValueError
+        if set(public) - {'manifest', 'train_total_cap', 'train_per_class_cap', 'seed', 'holdout_dhashes'}:
+            raise ValueError
+        if 'holdout_dhashes' in public and (not isinstance(public['holdout_dhashes'], str)
+                                            or not public['holdout_dhashes']):
+            raise ValueError
         config.setdefault('exclude_origins', [])
         if (not isinstance(config['exclude_origins'], list) or
                 any(v not in ('owner', 'teacher', 'teacher-corrected')
@@ -177,9 +182,11 @@ def header_info(path):
         return image.width, image.height, image.getexif().get(274, 1)
 
 
-def dhash(path):
-    """64-bit dHash of stored pixels, deliberately without EXIF transpose."""
+def dhash(path, transpose=False):
+    """64-bit dHash of stored pixels, deliberately without EXIF transpose (only holdout checks opt in)."""
     with Image.open(path) as image:
+        if transpose:
+            image = ImageOps.exif_transpose(image)
         pixels = image.convert('L').resize((9, 8), Image.Resampling.LANCZOS).tobytes()
     result = 0
     for y in range(8):
@@ -249,6 +256,111 @@ def fetch_meta(root=None):
         _atomic_json(journal, rows)
         added += 1
     return {'downloaded': added, 'cached': skipped}
+
+
+STAIRS_MID = '/m/01lynh'
+OI_SPLITS = ('train', 'validation', 'test')
+
+
+def build_stairs_manifest(root=None, source=None, out=None, *, rows_out=None, dry_run=False,
+                          skip_missing=False, label=STAIRS_MID):
+    """Write a NEW manifest = every row of `source` plus Open Images rows for images with `label` boxes.
+
+    Reads only local metadata (oi-<split>-boxes.csv and oi-<split>-images.csv under meta/downloads); it never
+    downloads, never touches the source manifest and refuses to overwrite its output. New rows use the pool's
+    Open Images schema (url, licence, author, author_url, original_url from OriginalLandingURL, title, rotation,
+    display-name classes). Only CC BY 2.0 images with zero rotation are kept; the rest are dropped and counted,
+    as are images already in `source` (by normalized key).
+
+    `rows_out` writes ONLY the new rows, without checking images on disk: a fetch manifest for the existing
+    downloader. The full build (`out`) requires every new row's image to be on disk
+    (images/<source>/<split>/<id>.jpg, <source> as in the existing Open Images rows) unless `skip_missing`
+    drops those rows. A dry run writes nothing and only reports counts.
+    """
+    root = Path(root or '~/renoda/data/public').expanduser().absolute()
+    source = _safe(Path(source) if source else root / 'manifest.jsonl', root, exists=True)
+    if rows_out and out:
+        raise PublicMetadataError('ConflictingOutputs')
+    if rows_out:
+        out = _safe(Path(rows_out), root)
+    else:
+        out = _safe(Path(out) if out else root / 'manifest-era8.jsonl', root)
+    if out == source or out.exists():
+        raise PublicMetadataError('ManifestExists')
+    existing, keys, spellings, fields = [], set(), Counter(), set()
+    with source.open() as stream:
+        for line in stream:
+            if not line.strip():
+                raise PublicMetadataError('BlankManifestLine')
+            row = json.loads(line)
+            key = f'{_source(row["source"])}:{row["split"]}:{row["id"]}'
+            if key in keys:
+                raise PublicMetadataError('DuplicatePublicImage')
+            keys.add(key)
+            existing.append(line.rstrip('\n'))
+            if _source(row['source']) == 'openimages':
+                spellings[row['source']] += 1
+                fields.update(row)
+    if len(spellings) > 1:
+        raise PublicMetadataError('MixedOISourceSpelling')
+    # New rows reuse the existing Open Images spelling: it names the images/<source>/ directory.
+    spelling = next(iter(spellings), 'openimages')
+    counts = Counter()
+    rows = []
+    for split in OI_SPLITS:
+        ids = {row['ImageID'] for row in _csv(_metadata_path(root, f'oi-{split}-boxes.csv'),
+                                              ['ImageID', 'LabelName']) if row['LabelName'] == label}
+        found = set()
+        for row in _csv(_metadata_path(root, f'oi-{split}-images.csv'),
+                        ['ImageID', 'OriginalLandingURL', 'License', 'Author', 'AuthorProfileURL', 'Title',
+                         'Rotation']):
+            image_id = row['ImageID']
+            if image_id not in ids:
+                continue
+            found.add(image_id)
+            counts[f'stairs_images_{split}'] += 1
+            if f'openimages:{split}:{image_id}' in keys:
+                counts['already_in_manifest'] += 1
+                continue
+            # Same rule as the existing pool: CC BY 2.0 only (no BY-SA, NC or ND).
+            if row['License'].rstrip('/') != 'https://creativecommons.org/licenses/by/2.0':
+                counts['dropped_licence'] += 1
+                continue
+            if row['Rotation'].strip() not in ('', '0', '0.0'):
+                counts['dropped_rotation'] += 1
+                continue
+            if not rows_out and not (root / 'images' / spelling / split / f'{image_id}.jpg').is_file():
+                counts['missing_images'] += 1
+                if skip_missing:
+                    continue
+            rows.append({'source': spelling, 'split': split, 'id': image_id,
+                         'url': f'https://open-images-dataset.s3.amazonaws.com/{split}/{image_id}.jpg',
+                         'classes': ['Stairs'], 'licence': row['License'], 'author': row['Author'],
+                         'author_url': row['AuthorProfileURL'], 'original_url': row['OriginalLandingURL'],
+                         'title': row['Title'], 'rotation': row['Rotation']})
+        if found != ids:
+            raise PublicMetadataError('MissingOIImageMetadata')
+    result = dict(counts, existing_rows=len(existing), added_rows=len(rows), written=False,
+                  source_sha256=_sha(source), oi_source=spelling, existing_oi_fields=sorted(fields))
+    if counts['missing_images'] and not skip_missing and not dry_run:
+        raise PublicMetadataError('MissingPublicImage')
+    if dry_run:
+        return result
+    lines = [json.dumps(row, separators=(',', ':'), sort_keys=True) for row in sorted(
+        rows, key=lambda r: (r['split'], r['id']))]
+    text = ''.join(line + '\n' for line in ([] if rows_out else existing) + lines)
+    temp = out.with_name(f'.{out.name}-{secrets.token_hex(8)}.tmp')
+    try:
+        with temp.open('x') as stream:
+            stream.write(text)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.link(temp, out)  # Atomic and exclusive: a concurrent or earlier output is never replaced.
+    except FileExistsError:
+        raise PublicMetadataError('ManifestExists') from None
+    finally:
+        temp.unlink(missing_ok=True)
+    return dict(result, written=True, **{'rows_sha256' if rows_out else 'manifest_sha256': _sha(out)})
 
 
 def _source(value):

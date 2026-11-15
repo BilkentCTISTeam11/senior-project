@@ -47,6 +47,14 @@ def parser():
     public = commands.add_parser('public').add_subparsers(dest='public_command', required=True)
     public.add_parser('fetch-meta')
     public.add_parser('prepare').add_argument('config')
+    manifest = public.add_parser('build-stairs-manifest')
+    manifest.add_argument('--root', help='public pool root (default: ~/renoda/data/public)')
+    manifest.add_argument('--source', help='existing manifest (default: <public root>/manifest.jsonl)')
+    manifest.add_argument('--out', help='NEW manifest to write (default: <public root>/manifest-era8.jsonl)')
+    manifest.add_argument('--rows-out', help='write ONLY the new rows (fetch manifest), no on-disk image check')
+    manifest.add_argument('--dry-run', action='store_true')
+    manifest.add_argument('--skip-missing', action='store_true',
+                          help='drop stairs rows whose image is not on disk yet instead of refusing')
     for command in ('export', 'export-test'):
         export = commands.add_parser(command)
         export.add_argument('name')
@@ -78,6 +86,12 @@ def execute(args):
     if args.command == 'public' and args.public_command == 'fetch-meta':
         from .public_meta import fetch_meta
         return fetch_meta()
+    if args.command == 'public' and args.public_command == 'build-stairs-manifest':
+        from .public_meta import build_stairs_manifest
+        with offline():  # Local CSV metadata only; no private root, no network.
+            return build_stairs_manifest(root=args.root, source=args.source, out=args.out,
+                                         rows_out=args.rows_out, dry_run=args.dry_run,
+                                         skip_missing=args.skip_missing)
     if args.command == 'models':
         from .models import fetch
         return fetch()
