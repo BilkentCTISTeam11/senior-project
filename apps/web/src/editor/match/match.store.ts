@@ -87,6 +87,14 @@ const save = () => persist(useMatchStore.getState().designId, [...inflight, ...q
 const statusOf = (error: unknown): number | null =>
   typeof error === 'object' && error !== null && 'statusCode' in error && typeof (error as { statusCode: unknown }).statusCode === 'number' ? (error as { statusCode: number }).statusCode : null;
 
+/** A request that never answers must not block every later send: it counts as a failed send (the merge on the server is idempotent). */
+function withTimeout<T>(p: Promise<T>, ms = 20_000): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('timeout')), ms);
+    p.then((v) => { clearTimeout(timer); resolve(v); }, (e) => { clearTimeout(timer); reject(e); });
+  });
+}
+
 function scheduleRetry(): void {
   if (retryTimer) return;
   retryTimer = setTimeout(() => {
@@ -136,7 +144,7 @@ async function flush(): Promise<void> {
       const batch = list.slice(i, i + 64);
       if (failedHard) { undelivered.push(...batch); continue; }
       try {
-        await patchMatchDecisions(roomId, { designId, runId, entries: batch.map(({ runId: _r, tries: _t, ...patch }) => patch) });
+        await withTimeout(patchMatchDecisions(roomId, { designId, runId, entries: batch.map(({ runId: _r, tries: _t, ...patch }) => patch) }));
       } catch (error) {
         const status = statusOf(error);
         if (status === 400 || status === 413) {
@@ -159,7 +167,9 @@ async function flush(): Promise<void> {
     requeue(designId, undelivered.filter((e) => !newer.has(e.capturedId)));
   } else {
     retryDelay = RETRY_FIRST_MS;
-    save();
+    // The design may have been left while this was sent: its stored copy must not replay what was delivered.
+    if (useMatchStore.getState().designId !== designId) persist(designId, load(designId).filter((e) => !all.some((a) => a.capturedId === e.capturedId && a.state === e.state)));
+    else save();
     if (queue.length === 0) useMatchStore.setState({ decisionsUnsaved: false });
   }
   if (queue.length > 0 && !retryTimer && !timer && undelivered.length === 0) timer = setTimeout(() => void flush(), 400);

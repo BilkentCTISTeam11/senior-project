@@ -90,11 +90,11 @@ test('review sheet: banner, place a group, Hangisi? hide, bulk revert (one undo 
   await sofa.getByRole('button', { name: 'Yerleştir: Koltuk Beta' }).click();
   await expect(sofa).toHaveAttribute('data-row-state', 'reviewed');
 
-  // "Tümünü yerleştir" places the chair group (two boxes, one product) as "Önerildi".
+  // "Tümünü yerleştir" places the chair group (two boxes, one product) as "Onay bekliyor".
   await page.getByTestId('match-place-all').click();
   const chairs = page.locator('[data-testid="match-row"][data-captured-id="c1"]');
   await expect(chairs).toHaveAttribute('data-row-state', 'placed');
-  await expect(chairs).toContainText('Önerildi');
+  await expect(chairs).toContainText('Onay bekliyor');
 
   // R1 has no preselected answer; Hiçbiri hides the box.
   const hood = page.locator('[data-testid="match-row"][data-captured-id="hood"]');
@@ -105,8 +105,8 @@ test('review sheet: banner, place a group, Hangisi? hide, bulk revert (one undo 
 
   // Tümünü geri al: ONE action returns every matcher item, the sofa the user tapped included; the dialog counts them, the result line can undo it.
   await page.getByTestId('match-revert-all').click();
-  await expect(page.getByTestId('match-revert-confirm')).toContainText('Yerleştirilen 3 eşya kaldırılsın');
-  await expect(page.getByTestId('match-revert-confirm')).toContainText('Bunların 1 tanesini siz seçmiştiniz');
+  await expect(page.getByTestId('match-revert-confirm')).toContainText('Yerleştirilen 3 eşya kaldırılıp taramadaki kutuları geri konsun mu');
+  await expect(page.getByTestId('match-revert-confirm')).toContainText('Bunlardan 1 tanesini siz seçmiştiniz');
   await page.getByTestId('match-revert-yes').click();
   await expect(chairs).toHaveAttribute('data-row-state', 'open');
   await expect(sofa).toHaveAttribute('data-row-state', 'open');

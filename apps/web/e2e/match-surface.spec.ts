@@ -136,9 +136,9 @@ test('surface items: the rows show; with the sofa already a product ONE tap puts
   await expectNoHorizontalOverflow(page); // the sheet is open with its rows and candidates
 
   // The lights: two scanned spots, one replaced by a matcher item, the other without a catalogue product: it says why. No default spot, no removal button.
-  await expect(page.getByTestId('match-light-line')).toHaveText(['Spot: taramada 2 · tavana yerleştirilen 1']);
+  await expect(page.getByTestId('match-light-line')).toHaveText(['Spot: 2 görüldü, 1 yerleştirildi']);
   await expect(page.getByTestId('match-light-why')).toHaveText('Katalogda bu ışık için uygun ürün yok');
-  await expect(page.getByTestId('match-lights-note')).toHaveText('Algılama gerçek sayıdan az bulabilir; eksik ışıkları Işık aracından siz ekleyebilirsiniz');
+  await expect(page.getByTestId('match-lights-note')).toHaveText('Tarama bazı ışıkları görmemiş olabilir; eksik olanları Işık aracından ekleyebilirsiniz.');
   await expect(page.getByTestId('match-lights-remove-defaults')).toHaveCount(0);
 
   // The carrier is a product already: no tray step, no waiting line. The second candidate is chosen, one tap places both cushions on the sofa.
@@ -146,7 +146,7 @@ test('surface items: the rows show; with the sofa already a product ONE tap puts
   await expect(row.getByTestId('match-surface-add')).toHaveCount(0);
   await row.getByRole('button', { name: 'Bunu seç: Kırlent Beta (Kırlent × 2)' }).click();
   await row.getByRole('button', { name: 'Yerleştir: Kırlent × 2' }).click();
-  await expect(page.getByTestId('match-result')).toContainText('Kırlent × 2: 2 eşya taşıyıcılarının üstüne yerleştirildi');
+  await expect(page.getByTestId('match-result')).toContainText('Kırlent × 2: 2 eşya, üstünde durduğu eşyanın üzerine yerleştirildi');
   await expect(row).toHaveAttribute('data-row-state', 'added');
   expect(await inPage<number>(page, 'return store.getState().scene.items.length')).toBe(4);
   expect(await inPage<string[]>(page, 'return store.getState().pendingPlacements.map((e) => e.id)')).toEqual([]);

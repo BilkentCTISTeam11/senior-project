@@ -179,8 +179,8 @@ test.describe('phone 390 x 844, touch', () => {
     // The one "Tümünü geri al": it names the counts, takes the user's own pick back too, and offers "Geri al".
     await page.getByTestId('match-revert-all').tap();
     const confirm = page.getByTestId('match-revert-confirm');
-    await expect(confirm).toContainText('Yerleştirilen 3 eşya kaldırılsın');
-    await expect(confirm).toContainText('Bunların 1 tanesini siz seçmiştiniz');
+    await expect(confirm).toContainText('Yerleştirilen 3 eşya kaldırılıp taramadaki kutuları geri konsun mu');
+    await expect(confirm).toContainText('Bunlardan 1 tanesini siz seçmiştiniz');
     await expect(confirm).not.toContainText('Ctrl');
     await shot(page, '07-revert-confirm');
     await page.getByTestId('match-revert-yes').tap();

@@ -46,7 +46,7 @@ export function MatchLightsSection({ rows, readOnly, onSummary }: { rows: readon
             <span data-testid="match-light-line">{t(`editor.match.lights.line.${r.cls}`, { n: r.scanned, m: r.placed })}</span>
             {r.choosable.length > 0 ? (
               <button type="button" data-testid="match-light-place" disabled={readOnly} aria-disabled={busy !== null || undefined} className={PRIMARY} onClick={() => void place(r)}>{t('editor.match.lights.place', { count: r.choosable.reduce((n, row) => n + row.entries.filter((e) => !e.mergedInto).length, 0) })}</button>
-            ) : r.placed < r.scanned ? (
+            ) : r.placed < r.scanned && r.offered === 0 ? (
               <span data-testid="match-light-why" className="text-xs text-ink-700">{t('editor.match.lights.noProduct')}</span>
             ) : null}
           </li>

@@ -196,13 +196,13 @@ export function MatchSheet({ onClose }: { onClose: () => void }) {
           <>
             <div role="status" data-testid="match-live" tabIndex={-1} className="outline-none">
               <p data-testid="match-summary" className="text-sm text-ink-700">
-                {counts.open > 0 ? t('editor.match.summary', { count: counts.open }) : t('editor.match.summaryNone')}
+                {counts.open > 0 ? t('editor.match.summary', { count: counts.open }) : counts.unreviewed > 0 ? t('editor.match.summaryReview', { count: counts.unreviewed }) : t('editor.match.summaryNone')}
                 {counts.placed > 0 && ` · ${t('editor.match.summaryPlaced', { count: counts.placed })}`}
               </p>
               {result.text && (
                 <p data-testid="match-result" className="flex flex-wrap items-center gap-x-1 text-sm font-semibold text-ink-950">
                   <span>{result.text}</span>
-                  {canUndo && <button type="button" data-testid="match-result-undo" className="inline-flex min-h-11 items-center px-2 text-sm font-semibold underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500" onClick={undoResult}>{t('editor.match.undo')}</button>}
+                  {canUndo && <button type="button" data-testid="match-result-undo" className="inline-flex min-h-11 items-center px-2 text-sm font-semibold underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500" onClick={undoResult}>{t('editor.match.undoLast')}</button>}
                 </p>
               )}
             </div>

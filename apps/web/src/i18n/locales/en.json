@@ -5094,7 +5094,7 @@
       "pendingLive": "Some objects await your OK",
       "dismiss": "Dismiss",
       "stale": "The scan changed, suggestions are refreshing",
-      "saveFailed": "Could not save, suggestions were left for review",
+      "saveFailed": "The automatic placement could not be saved; suggestions were left for your review",
       "partial": "Photos could not be compared for some objects",
       "empty": "No suggestions to review right now.",
       "placeAll": "Place all",
@@ -5133,7 +5133,7 @@
       "pickProduct": "Pick a product",
       "chip": {
         "approximate": "Approximate",
-        "proposed": "Suggested",
+        "proposed": "Awaiting your OK",
         "reviewed": "Placed",
         "generic": "Generic model",
         "keep": "Box stays",
@@ -5167,8 +5167,8 @@
       "summary_one": "{{count}} suggestion waiting for you",
       "summary_other": "{{count}} suggestions waiting for you",
       "summaryNone": "No suggestions waiting",
-      "summaryPlaced_one": "{{count}} object placed",
-      "summaryPlaced_other": "{{count}} objects placed",
+      "summaryPlaced_one": "{{count}} object placed in total",
+      "summaryPlaced_other": "{{count}} objects placed in total",
       "questionTitle": "Which one is this: {{options}}?",
       "or": " or ",
       "why": {
@@ -5185,7 +5185,7 @@
       "refresh": "Refresh",
       "staleGaveUp": "Suggestions could not be refreshed",
       "notStarted": "Matching has not started yet. Try again shortly.",
-      "unsaved": "Your choices could not be saved ·",
+      "unsaved": "Your choices could not be saved",
       "entry": "Scanned objects",
       "entryAria_one": "Scanned objects, {{count}} suggestion waiting",
       "entryAria_other": "Scanned objects, {{count}} suggestions waiting",
@@ -5205,7 +5205,10 @@
       "reopenKept": "Suggest again",
       "kitchen_one": "Kitchen ({{count}} box): kitchen modules cannot be placed from this list; the box stays as it is.",
       "kitchen_other": "Kitchen ({{count}} boxes): kitchen modules cannot be placed from this list; the boxes stay as they are.",
-      "failedDeadline": "Suggestions could not be prepared ·"
+      "failedDeadline": "Suggestions could not be prepared",
+      "summaryReview_one": "{{count}} object awaits your OK",
+      "summaryReview_other": "{{count}} objects await your OK",
+      "undoLast": "Undo this action"
     },
     "guests": {
       "title": "On top",

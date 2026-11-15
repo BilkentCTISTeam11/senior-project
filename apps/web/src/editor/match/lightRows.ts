@@ -27,6 +27,8 @@ export interface LightRow {
   placed: number;
   /** Rows of this class the matcher offers a catalogue product for and nobody decided yet: one tap places their top product ("Önerileri yerleştir"). */
   choosable: MatchRow[];
+  /** Rows of this class the matcher has any product for (whatever their state): none = the catalogue has nothing for this light. */
+  offered: number;
 }
 
 /** One row per class that has at least one mark. A member counts as placed only when it has a proposal entry and its replacement is a MATCH item. */
@@ -48,7 +50,8 @@ export function buildLightRows(
     }).length;
     const ids = new Set(members.map((o) => o.id));
     const choosable = rows.filter((r) => r.kind === 'choose' && r.state === 'open' && r.entry.candidates.length > 0 && r.entries.some((e) => ids.has(e.capturedId)));
-    out.push({ cls, scanned: members.length, placed, choosable });
+    const offered = rows.filter((r) => r.entry.candidates.length > 0 && r.entries.some((e) => ids.has(e.capturedId))).length;
+    out.push({ cls, scanned: members.length, placed, choosable, offered });
   }
   return out;
 }

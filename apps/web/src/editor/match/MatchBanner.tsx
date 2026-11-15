@@ -54,7 +54,7 @@ export function MatchBanner() {
   let text: string | null = null;
   let live: string | null = null;
   let actions = null;
-  const review = <button type="button" className={LINK} data-testid="match-review" data-match-opener onClick={openSheet}>{t('editor.match.review')}</button>;
+  const review = <button type="button" className={LINK} data-testid="match-review" data-match-opener onClick={() => { openSheet(); useMatchStore.getState().setAuto(null); }}>{t('editor.match.review')}</button>;
   const retry = <button type="button" className={LINK} data-testid="match-refresh" onClick={again}>{t('editor.match.retry')}</button>;
   switch (kind) {
     case 'failed': text = live = t(errorCode === 'DEADLINE' ? 'editor.match.failedDeadline' : 'editor.match.failed'); actions = <button type="button" className={LINK} data-testid="match-refresh" onClick={again}>{t(errorCode === 'DEADLINE' ? 'editor.match.retry' : 'editor.match.refresh')}</button>; break;
@@ -91,7 +91,7 @@ export function MatchBanner() {
     <>
       <div className="sr-only" role="status" data-testid="match-banner-live">{visible ? live : ''}</div>
       {visible && text && (
-        <div className="pointer-events-auto flex w-full flex-wrap items-center gap-x-2 rounded-xl border border-ink-200 bg-ink-100 py-1 pl-4 pr-1 text-sm text-ink-900" data-testid="match-banner-box">
+        <div className="pointer-events-auto flex w-full flex-wrap items-center gap-x-2 max-md:w-[calc(100%-3.75rem)] max-md:self-start rounded-xl border border-ink-200 bg-ink-100 py-1 pl-4 pr-1 text-sm text-ink-900" data-testid="match-banner-box">
           <span data-testid="match-banner" className="py-2">{text}</span>
           {actions}
           {!sticky && (
@@ -108,8 +108,8 @@ export function MatchBanner() {
 export function UnsavedLine({ className = '' }: { className?: string }) {
   const { t } = useTranslation();
   return (
-    <p className={`pointer-events-auto flex flex-wrap items-center gap-x-1 rounded-xl bg-ink-100 py-0.5 pl-3 pr-1 text-xs text-ink-700 ${className}`} data-testid="match-unsaved">
-      <span>{t('editor.match.unsaved')}</span>
+    <p role="status" className={`pointer-events-auto flex flex-wrap items-center gap-x-1 rounded-xl bg-ink-100 py-0.5 pl-3 pr-1 text-sm text-ink-700 max-md:w-[calc(100%-3.75rem)] max-md:self-start ${className}`} data-testid="match-unsaved">
+      <span>{t('editor.match.unsaved')}<span aria-hidden> ·</span></span>
       <button type="button" className={`${LINK} text-xs`} data-testid="match-unsaved-retry" onClick={retryDecisions}>{t('editor.match.retry')}</button>
     </p>
   );

@@ -117,7 +117,7 @@ describe('M9-4 P1c review sheet', () => {
     expect(state().scene!.items.every((i) => i.origin === 'MATCH')).toBe(true);
     expect(useMatchStore.getState().design).toBeUndefined();
     expect(rowOf('sofa')!.getAttribute('data-row-state')).toBe('placed');
-    expect(rowOf('sofa')!.textContent).toContain('Önerildi');
+    expect(rowOf('sofa')!.textContent).toContain('Onay bekliyor');
     click(q('[data-testid="match-accept-all"]'));
     expect(rowOf('sofa')!.getAttribute('data-row-state')).toBe('reviewed');
   });
@@ -129,8 +129,8 @@ describe('M9-4 P1c review sheet', () => {
     click(q('[data-testid="match-revert-all"]'));
     const confirm = q('[data-testid="match-revert-confirm"]')!;
     expect(confirm.getAttribute('role')).toBe('alertdialog');
-    expect(confirm.textContent).toContain('Yerleştirilen 4 eşya kaldırılsın');
-    expect(confirm.textContent).toContain('Bunların 2 tanesini siz seçmiştiniz');
+    expect(confirm.textContent).toContain('Yerleştirilen 4 eşya kaldırılıp taramadaki kutuları geri konsun mu');
+    expect(confirm.textContent).toContain('Bunlardan 2 tanesini siz seçmiştiniz');
     expect(confirm.textContent).not.toMatch(/Ctrl/);
     click(q('[data-testid="match-revert-yes"]'));
     expect(state().scene!.items).toEqual([]); // the accepted chairs went too

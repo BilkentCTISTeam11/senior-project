@@ -266,7 +266,7 @@ describe('M9-5 surface items in one tap', () => {
     expect(state().pendingPlacements).toEqual([]);
     expect(useMatchStore.getState().design?.entries[surfaceId(1)]?.state).toBe('accepted');
     expect(row('cushion')!.getAttribute('data-row-state')).toBe('added');
-    expect(q('[data-testid="match-result"]')!.textContent).toContain('2 eşya taşıyıcılarının üstüne yerleştirildi');
+    expect(q('[data-testid="match-result"]')!.textContent).toContain('2 eşya, üstünde durduğu eşyanın üzerine yerleştirildi');
     // One "Geri al" takes both guests back (two commits).
     click(q('[data-testid="match-result-undo"]'));
     expect(state().scene!.items.filter((i) => i.parentItemId === 'host')).toHaveLength(0);
@@ -290,14 +290,14 @@ describe('M9-4 P3 lights section', () => {
 
   it('counts scanned lights per class with the fixed note, and offers no default-spot removal while nothing is placed', async () => {
     await mount({ surfaceItems: [], entries, scene: withSpots(false) });
-    expect(qa('[data-testid="match-light-line"]').map((r) => r.textContent)).toEqual(['Spot: taramada 2 · tavana yerleştirilen 0', 'Aplik: taramada 1 · duvara yerleştirilen 0']);
-    expect(q('[data-testid="match-lights-note"]')!.textContent).toBe('Algılama gerçek sayıdan az bulabilir; eksik ışıkları Işık aracından siz ekleyebilirsiniz');
+    expect(qa('[data-testid="match-light-line"]').map((r) => r.textContent)).toEqual(['Spot: 2 görüldü, 0 yerleştirildi', 'Aplik: 1 görüldü, 0 yerleştirildi']);
+    expect(q('[data-testid="match-lights-note"]')!.textContent).toBe('Tarama bazı ışıkları görmemiş olabilir; eksik olanları Işık aracından ekleyebilirsiniz.');
     expect(q('[data-testid="match-lights-remove-defaults"]')).toBeNull();
   });
 
   it('the removal is offered only with a placed scanned light and default spots; rendering never calls it, a tap removes them in one undo step', async () => {
     await mount({ surfaceItems: [], entries, scene: withSpots(true, 2) });
-    expect(q('[data-testid="match-light-line"]')!.textContent).toBe('Spot: taramada 2 · tavana yerleştirilen 1');
+    expect(q('[data-testid="match-light-line"]')!.textContent).toBe('Spot: 2 görüldü, 1 yerleştirildi');
     expect(state().scene!.items.filter((i) => i.productId === DEFAULT_SPOT_PRODUCT_ID)).toHaveLength(2);
     expect(state().past.length).toBe(0);
     const button = q('[data-testid="match-lights-remove-defaults"]')!;
@@ -316,7 +316,7 @@ describe('M9-4 P3 lights section', () => {
     const base = withSpots(false, 2);
     const sconce = { ...base, items: [...base.items, matchSpot('m2')], capturedEdits: [{ capturedId: 'sc1', replacedByItemId: 'm2' }] };
     await mount({ surfaceItems: [], entries, scene: sconce });
-    expect(qa('[data-testid="match-light-line"]').map((r) => r.textContent)).toEqual(['Spot: taramada 2 · tavana yerleştirilen 0', 'Aplik: taramada 1 · duvara yerleştirilen 1']);
+    expect(qa('[data-testid="match-light-line"]').map((r) => r.textContent)).toEqual(['Spot: 2 görüldü, 0 yerleştirildi', 'Aplik: 1 görüldü, 1 yerleştirildi']);
     expect(q('[data-testid="match-lights-remove-defaults"]')).toBeNull();
     await mount({ surfaceItems: [], entries, scene: withSpots(true, 1) });
     expect(q('[data-testid="match-lights-remove-defaults"]')!.parentElement!.textContent).toContain('Taramadaki 2 tavan ışığından 1 tanesi yerleştirildi');

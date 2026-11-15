@@ -119,7 +119,7 @@ describe('M9-5 banner states', () => {
     mount({ status: 'FAILED', proposal: null });
     expect(q('[data-testid="match-banner"]')!.textContent).toBe('Taranan eşyalar eşleştirilemedi. Kutular olduğu gibi duruyor.');
     act(() => useMatchStore.setState({ errorCode: 'DEADLINE' }));
-    expect(q('[data-testid="match-banner"]')!.textContent).toBe('Öneriler hazırlanamadı ·');
+    expect(q('[data-testid="match-banner"]')!.textContent).toBe('Öneriler hazırlanamadı');
     expect(q('[data-testid="match-refresh"]')!.textContent).toBe('Tekrar dene');
     act(() => useMatchStore.setState({ errorCode: null, status: 'READY', proposal, stale: true, gaveUp: true }));
     expect(q('[data-testid="match-banner"]')!.textContent).toBe('Öneriler güncellenemedi');
@@ -198,7 +198,7 @@ describe('M9-5 sheet copy', () => {
     state().addProducts([spotProduct]);
     open();
     const button = q('[data-testid="match-light-place"]')!;
-    expect(button.textContent).toBe('Önerileni yerleştir (1)');
+    expect(button.textContent).toBe('Öneriyi yerleştir (1)');
     const past = state().past.length;
     click(button);
     await act(async () => { await Promise.resolve(); await Promise.resolve(); });

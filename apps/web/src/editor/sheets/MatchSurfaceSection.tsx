@@ -177,7 +177,7 @@ function SurfaceRowView({ row, readOnly, chosen, onChoose, onSummary }: { row: S
           </button>
         )}
         {isOpen && row.addable && waiting.length > 0 && (
-          <button type="button" data-testid="match-surface-add" disabled={readOnly} aria-disabled={busy || undefined} aria-describedby={whyId} className={cn(ready.length > 0 ? SECONDARY : PRIMARY, 'aria-disabled:cursor-wait aria-disabled:opacity-50')} aria-label={named('editor.match.surface.add')} onClick={() => void add()}>
+          <button type="button" data-testid="match-surface-add" disabled={readOnly} aria-disabled={busy || undefined} aria-describedby={whyId} className={cn(SECONDARY, 'aria-disabled:cursor-wait aria-disabled:opacity-50')} aria-label={named('editor.match.surface.add')} onClick={() => void add()}>
             {t('editor.match.surface.add')}
           </button>
         )}
