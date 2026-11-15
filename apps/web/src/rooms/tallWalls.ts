@@ -19,20 +19,25 @@ function areaOf(room: DollhouseRoomGeometry): number {
   return Math.abs(a) / 2;
 }
 
-/** Do two wall rectangles lie in (nearly) one plane and overlap along it? */
-export function wallsCoplanar(a: WallRect, b: WallRect, distance = NESTED_WALL_DISTANCE): boolean {
+/** How far (m) two wall rectangles overlap along one plane: 0 unless they are parallel and within `distance` of each other in plan. */
+function coplanarOverlap(a: WallRect, b: WallRect, distance: number): number {
   const ax = a.bx - a.ax, az = a.bz - a.az;
   const la = Math.hypot(ax, az);
   const bx = b.bx - b.ax, bz = b.bz - b.az;
   const lb = Math.hypot(bx, bz);
-  if (la < 1e-6 || lb < 1e-6) return false;
+  if (la < 1e-6 || lb < 1e-6) return 0;
   const dx = ax / la, dz = az / la;
-  if (Math.abs(dx * (bz / lb) - dz * (bx / lb)) > PARALLEL_SIN) return false;
+  if (Math.abs(dx * (bz / lb) - dz * (bx / lb)) > PARALLEL_SIN) return 0;
   const perp = (px: number, pz: number) => Math.abs(-dz * (px - a.ax) + dx * (pz - a.az));
-  if (perp((b.ax + b.bx) / 2, (b.az + b.bz) / 2) > distance) return false;
+  if (perp((b.ax + b.bx) / 2, (b.az + b.bz) / 2) > distance) return 0;
   const u0 = dx * (b.ax - a.ax) + dz * (b.az - a.az);
   const u1 = dx * (b.bx - a.ax) + dz * (b.bz - a.az);
-  return Math.min(la, Math.max(u0, u1)) - Math.max(0, Math.min(u0, u1)) > MIN_OVERLAP;
+  return Math.min(la, Math.max(u0, u1)) - Math.max(0, Math.min(u0, u1));
+}
+
+/** Do two wall rectangles lie in (nearly) one plane and overlap along it? */
+export function wallsCoplanar(a: WallRect, b: WallRect, distance = NESTED_WALL_DISTANCE): boolean {
+  return coplanarOverlap(a, b, distance) > MIN_OVERLAP;
 }
 
 /** Rooms scanned inside each other: the walls of the LARGER room of each pair that lie in the plane of a wall of the smaller one (the same physical wall, scanned twice). */
@@ -56,6 +61,32 @@ function nestedDuplicateWalls(rooms: readonly DollhouseRoomGeometry[], pairs: re
  */
 export function nestedLowWalls(rooms: readonly DollhouseRoomGeometry[], pairs: readonly NestedPair[], tall: ReadonlySet<string>): Set<string> {
   return nestedDuplicateWalls(rooms, pairs, tall);
+}
+
+/**
+ * E31 retest: for each wall `nestedLowWalls` keeps low, the wall of the SMALLER room that stands in its place (the one it duplicates;
+ * with several in its plane, the one overlapping it most): `${spaceId}:${wallIndex}` of the low wall -> that of the standing wall.
+ * A wall handrail mounted on the low wall fades with the standing one.
+ */
+export function nestedTwinWalls(rooms: readonly DollhouseRoomGeometry[], pairs: readonly NestedPair[], tall: ReadonlySet<string>): Map<string, string> {
+  const out = new Map<string, string>();
+  const byId = new Map(rooms.map((r) => [r.spaceId, r]));
+  for (const p of pairs) {
+    if (!tall.has(p.aId) || !tall.has(p.bId)) continue;
+    const ra = byId.get(p.aId), rb = byId.get(p.bId);
+    if (!ra || !rb) continue;
+    const [large, small] = areaOf(ra) >= areaOf(rb) ? [ra, rb] : [rb, ra];
+    const smallRects = roomWallRects([small]);
+    for (const l of roomWallRects([large])) {
+      let best: WallRect | undefined, bestOverlap = MIN_OVERLAP;
+      for (const s of smallRects) {
+        const overlap = coplanarOverlap(l, s, NESTED_WALL_DISTANCE);
+        if (overlap > bestOverlap) { best = s; bestOverlap = overlap; }
+      }
+      if (best) out.set(l.id, best.id);
+    }
+  }
+  return out;
 }
 
 /**

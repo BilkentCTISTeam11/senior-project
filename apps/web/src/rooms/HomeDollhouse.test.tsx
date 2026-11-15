@@ -7,7 +7,7 @@ import * as engine from '@keyif/scene-engine';
 import * as cutWalls from './cutWalls';
 import HomeDollhouse, { railFadeId, type HomeDollhouseProps } from './HomeDollhouse';
 import { HIGHLIGHT_HEX, isometricPosition } from './dollhouseView';
-import { mergeWallLifts } from './tallWalls';
+import { mergeWallLifts, wallsCoplanar } from './tallWalls';
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 import type { HomeDetail } from './homes.api';
@@ -1084,6 +1084,13 @@ describe('P3-6p: the selected room opens (classic 3B)', () => {
     // The rail host id: the body itself, or the upper part for a split body.
     expect(railFadeId({ bodyId: 'B1' }, new Set(), new Map())).toBe('body:B1');
     expect(railFadeId({ bodyId: 'B1' }, new Set(), new Map(), new Set(['B1']))).toBe('body:B1:lift');
+    // E31 retest: a rail on a wall kept low as the duplicate of another room's wall joins the wall that stands there (a body is not a room wall).
+    const twins = new Map([['A:2', 'B:4']]);
+    expect(railFadeId({ spaceId: 'A', wallIndex: 2 }, new Set(['A', 'B']), new Map(), new Set(), twins)).toBe('B:4');
+    expect(railFadeId({ spaceId: 'A', wallIndex: 2 }, new Set(['A']), new Map(), new Set(), twins)).toBe('B:4:lift'); // the twin's room is cut: its lifted stretch
+    expect(railFadeId({ spaceId: 'A', wallIndex: 2 }, new Set(['A']), new Map([['B', new Set([4])]]), new Set(), twins)).toBe('B:4'); // lifted over its whole length
+    expect(railFadeId({ spaceId: 'A', wallIndex: 1 }, new Set(['A', 'B']), new Map(), new Set(), twins)).toBe('A:1');
+    expect(railFadeId({ spaceId: 'A', wallIndex: 2 }, new Set(['A', 'B']), new Map())).toBe('A:2');
   });
 });
 
@@ -1307,6 +1314,133 @@ describe('P3-6o: walls between the camera and the focus fade (classic 3B)', () =
       for (const r of rects) expect(fakes.get(r.id)!.opacity, `${k}:${r.id}`).toBeCloseTo(expected.has(r.id) ? engine.WALL_GHOST_ALPHA : 1, 9);
       expect(open.length).toBeLessThan(rects.length);
     }
+  });
+
+  describe('E31 retest: a wall handrail follows the wall that is actually drawn at its place', () => {
+    // Evim: a rail is mounted on wall 2 of "Corridor / Hall" (not a stair room). The Corridor and the Stairs room were scanned overlapping by
+    // 96 %, so once the Corridor opens (a tall room) its wall 2 keeps the LOW cut (the nested duplicate) and the Stairs room's wall 4 stands
+    // there instead; without a selection the Corridor is a cut room and the lifted stretch of its wall 2 stands behind the rail.
+    const railings = {
+      inner: { kind: 'NONE', height: 1.1, spacing: 0.15, style: 'SQUARE' }, outer: { kind: 'BALUSTER', height: 1.1, spacing: 0.15, style: 'SQUARE' },
+      edgeHeight: 1.1, newel: { at: 'START', finial: 'BALL' }, stairwellGuard: true, guard: { style: 'SQUARE' }, wallHandrail: 'RIGHT',
+    };
+    const hr = { ...evimFixture, connections: [{ ...conn, params: { ...conn.params, railings } }] } as unknown as HomeDetail;
+    const corridor = hr.spaces.find((s) => s.room.name === 'Corridor / Hall')!;
+    const stairsRoom = hr.spaces.find((s) => s.id === conn.spaceAId)!;
+    const other = hr.spaces.find((s) => s.levelId === stairsRoom.levelId && s.id !== corridor.id && s.id !== stairsRoom.id)!;
+    const otherLevel = hr.levels.find((l) => l.id !== stairsRoom.levelId)!.id;
+    const mount = async () => {
+      element = document.createElement('div');
+      document.body.appendChild(element);
+      root = createRoot(element);
+      await show(null);
+      const ctx = engine.homeDollhouseRooms(hr, {});
+      const d = engine.homeDollhouseStairs(hr, ctx, { separateWallHandrails: true, supportedWallHandrailsOnly: true });
+      const i = d.stairs[0]!.wallHandrailParts!.findIndex((p) => p.spaceId === corridor.id && p.wallIndex === 2 && p.bodyId === undefined);
+      expect(i).toBeGreaterThanOrEqual(0);
+      const room = d.rooms.find((r) => r.spaceId === corridor.id)!;
+      const rects = engine.roomWallRects([room]);
+      const w = rects.find((r) => r.id === `${corridor.id}:2`)!;
+      const cx = rects.reduce((s, r) => s + r.ax, 0) / rects.length, cz = rects.reduce((s, r) => s + r.az, 0) / rects.length;
+      const mx = (w.ax + w.bx) / 2, mz = (w.az + w.bz) / 2, y = room.transform.y + 1.4;
+      // The twin: the Stairs room's wall in the plane of the Corridor's wall 2.
+      const twin = engine.roomWallRects([d.rooms.find((r) => r.spaceId === stairsRoom.id)!]).filter((r) => wallsCoplanar(w, r));
+      expect(twin).toHaveLength(1);
+      return {
+        rail: `group[name="rail-host-${conn.id}-${i}"]`, lift: `group[name="lift-${corridor.id}-2"]`, twin: `group[name="wall-${twin[0]!.id.replace(/:(\d+)$/, '-$1')}"]`,
+        outside: [mx + w.nx! * 6, y, mz + w.nz! * 6] as [number, number, number], inside: [mx - w.nx! * 0.6, y, mz - w.nz! * 0.6] as [number, number, number],
+        target: [cx, y, cz] as [number, number, number], above: [cx, 60, cz] as [number, number, number],
+      };
+    };
+    // Another level re-frames the camera by a fly-to tween: it runs out before the test moves the camera itself.
+    const show = async (selected: string | null, level = stairsRoom.levelId) => { await act(async () => { root!.render(<HomeDollhouse home={hr} levelId={level} levelMode="only" outerWalls="tall" openSelected selectedSpaceId={selected} onSelect={vi.fn()} />); }); flush(); };
+    const op = (sel: string) => matOf(element.querySelector(sel)!).opacity;
+    const groups = () => [...element.querySelectorAll('group[name^="wall-"], group[name^="lift-"], group[name^="shared-"], group[name^="rail-host-"]')];
+
+    it('A: the rail was hidden from outside, its room opens, the camera goes inside: the rail is visible, and stays so after deselecting', async () => {
+      const s = await mount();
+      await move(s.outside, s.target);
+      expect(op(s.rail)).toBe(0);
+      await show(corridor.id);
+      await move(s.inside, s.target);
+      expect(op(s.twin)).toBe(1);
+      expect(op(s.rail)).toBe(1);
+      expect(matOf(element.querySelector(s.rail)!).transparent).toBe(false);
+      await show(null);
+      expect(op(s.lift)).toBe(1);
+      expect(op(s.rail)).toBe(1);
+    });
+
+    it('B: the room opens with the camera inside, the camera goes outside its wall 2: the rail fades with the wall that stands there (the Stairs room\'s)', async () => {
+      const s = await mount();
+      await move(s.inside, s.target);
+      await show(corridor.id);
+      expect(op(s.rail)).toBe(1);
+      await move(s.outside, s.target);
+      expect(op(s.twin)).toBe(0);
+      expect(op(s.rail)).toBe(0);
+      await move(s.inside, s.target);
+      expect(op(s.twin)).toBe(1);
+      expect(op(s.rail)).toBe(1);
+    });
+
+    it('the rail has the opacity of the wall group it follows through select, orbit, deselect, another selection and a level change; nothing is left faded in the end', async () => {
+      const s = await mount();
+      const follows = (open: boolean) => (open ? s.twin : s.lift);
+      const same = (open: boolean, at: string) => {
+        const wall = matOf(element.querySelector(follows(open))!), rail = matOf(element.querySelector(s.rail)!);
+        expect(rail.opacity, `${at}: opacity`).toBeCloseTo(wall.opacity, 9);
+        expect(rail.transparent, `${at}: transparent`).toBe(wall.transparent);
+        expect(rail.depthWrite, `${at}: depthWrite`).toBe(wall.depthWrite);
+      };
+      await move(s.outside, s.target); same(false, 'hidden from outside');
+      expect(op(s.rail)).toBe(0);
+      await show(corridor.id); same(true, 'Corridor selected, camera outside');
+      expect(op(s.rail)).toBe(0);
+      await move(s.inside, s.target); same(true, 'Corridor selected, camera inside');
+      expect(op(s.rail)).toBe(1);
+      await show(null); same(false, 'deselected, camera inside');
+      expect(op(s.rail)).toBe(1);
+      await move(s.outside, s.target); same(false, 'deselected, camera outside');
+      expect(op(s.rail)).toBe(0);
+      await show(other.id); same(false, 'another room selected, camera outside');
+      expect(op(s.rail)).toBe(0);
+      await show(corridor.id); same(true, 'Corridor selected again, camera outside');
+      await move(s.inside, s.target); same(true, 'Corridor selected again, camera inside');
+      await show(corridor.id, otherLevel); // the Stairs level is not shown: no rail there
+      expect(element.querySelector(s.rail)).toBeNull();
+      await show(corridor.id); same(true, 'back on the level, camera inside');
+      expect(op(s.rail)).toBe(1);
+      await move(s.outside, s.target); same(true, 'back on the level, camera outside');
+      expect(op(s.rail)).toBe(0);
+      await show(null, otherLevel);
+      await show(null); same(false, 'back on the level, deselected (the camera was re-framed)');
+      await move(s.outside, s.target); same(false, 'back on the level, deselected, camera outside');
+      expect(op(s.rail)).toBe(0);
+      // No group of the scene (wall, lifted stretch, body, rail) is left with a stale state: a scene mounted afresh in the same state and
+      // at the same camera shows every group exactly as the one that went through the whole sequence.
+      for (const sel of [null, corridor.id, other.id]) {
+        await show(sel);
+        await move(s.outside, s.target);
+        const fresh = document.createElement('div');
+        document.body.appendChild(fresh);
+        const freshRoot = createRoot(fresh);
+        const before = ctl.props;
+        await act(async () => { freshRoot.render(<HomeDollhouse home={hr} levelId={stairsRoom.levelId} levelMode="only" outerWalls="tall" openSelected selectedSpaceId={sel} onSelect={vi.fn()} />); });
+        flush();
+        await move(s.outside, s.target); // the new scene framed the shared camera on mount: back to the pose (its own onChange)
+        ctl.props = before;
+        for (const g of groups()) {
+          const name = g.getAttribute('name')!;
+          const twin = fresh.querySelector(`group[name="${name}"]`)!;
+          expect(matOf(g).opacity, `${sel}: ${name}`).toBeCloseTo(matOf(twin).opacity, 9);
+          expect(matOf(g).transparent, `${sel}: ${name} transparent`).toBe(matOf(twin).transparent);
+        }
+        expect(fresh.querySelectorAll('group[name^="rail-host-"]').length).toBeGreaterThan(0);
+        act(() => freshRoot.unmount());
+        fresh.remove();
+      }
+    });
   });
 
   describe('P3-6p: the open room fades with the camera on the neighbour\'s side', () => {
