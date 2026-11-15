@@ -90,6 +90,21 @@ export const OBJECT_RECESS_RULES = Object.freeze({
   canMarginM: 0.004,
   depthToleranceM: 0.001,
 });
+/**
+ * CV2-24 4c §5a.1: the ranges of the drape metadata and the folded model, identical to the CHECKs of migration
+ * `20261114120000_catalog_asset_drape`. Part of the verify report only when a record carries `drape` (the c1 and rec reports stay as they are).
+ */
+export const OBJECT_DRAPE_RULES = Object.freeze({
+  /** The metadata version written to `assets_3d.drape_version` (smallint, >= 1). */
+  versionMax: 32767,
+  sideFootMaxM: 0.35,
+  downMaxM: 0.6,
+  refMinM: 0.5,
+  refMaxM: 2.5,
+  foldBoundsMaxM: 2.5,
+  /** Spec §4.2a.8: the folded model has at most this many triangles. */
+  foldTrianglesMax: 6000,
+});
 export const OBJECT_VENDOR_SLUG = 'renoda-studyo';
 /** The object sources of 16c: exactly the source list of migration M5 beyond the legacy and surface sources. */
 export const OBJECT_SOURCES = Object.freeze(['renoda-blender'] as const);
@@ -419,6 +434,22 @@ export const ObjectImageSchema = z.strictObject({
   height: z.literal(OBJECT_IMAGE_PX),
   format: z.literal('webp'),
 });
+/** CV2-24 4c: the per-asset drape written to `assets_3d.drape_*` (metres; `down` = how far the longest hem hangs below the rest plane). */
+export const ObjectDrapeSchema = z.strictObject({
+  version: z.number().int().min(1).max(OBJECT_DRAPE_RULES.versionMax),
+  side: z.number().min(0).max(OBJECT_DRAPE_RULES.sideFootMaxM),
+  foot: z.number().min(0).max(OBJECT_DRAPE_RULES.sideFootMaxM),
+  down: z.number().positive().max(OBJECT_DRAPE_RULES.downMaxM),
+  refW: z.number().min(OBJECT_DRAPE_RULES.refMinM).max(OBJECT_DRAPE_RULES.refMaxM),
+  refL: z.number().min(OBJECT_DRAPE_RULES.refMinM).max(OBJECT_DRAPE_RULES.refMaxM),
+});
+export type ObjectDrape = z.infer<typeof ObjectDrapeSchema>;
+/** CV2-24 4c: the folded model: its own primary (with measured bounds) and the mobile GLB derived from it, uploaded and written to `assets_3d.fold_*`. */
+export const ObjectFoldSchema = z.strictObject({
+  primary: PrimaryFactsSchema,
+  mobile: ModelFactsSchema,
+});
+export type ObjectFold = z.infer<typeof ObjectFoldSchema>;
 export const ObjectRecordSchema = z.strictObject({
   /** A `generated` row of `sources-cv216.json` that is also in `OBJECT_SOURCES`. */
   source: z.enum(OBJECT_SOURCES),
@@ -444,6 +475,12 @@ export const ObjectRecordSchema = z.strictObject({
       shape: z.literal(OBJECT_RECESS_RULES.shape),
     })
     .optional(),
+  /**
+   * CV2-24 4c: the drape metadata of a duvet or bedspread and its folded model. Both are optional and omitted when absent, so every c1
+   * and rec record (and its `record_sha256`) is unchanged. A fold needs a drape, and a record is never both recessed and draped.
+   */
+  drape: ObjectDrapeSchema.optional(),
+  fold: ObjectFoldSchema.optional(),
   dims: z.strictObject({ width: Metres, depth: Metres, height: Metres }),
   price: z.number().int().positive(),
   primary: PrimaryFactsSchema,
@@ -471,7 +508,8 @@ export const ObjectRecordSchema = z.strictObject({
     url: z.url({ protocol: /^https$/ }),
     attribution: z.string().min(1),
   }),
-});
+}).refine((r) => !r.fold || !!r.drape, { message: 'fold_needs_drape', path: ['fold'] })
+  .refine((r) => !r.recess || !r.drape, { message: 'recess_and_drape', path: ['drape'] });
 export type ObjectRecord = z.infer<typeof ObjectRecordSchema>;
 /** Rev 4 §11.4: one SIZE family per card; `product_key` of its provenance row is the anchor's. */
 export const ObjectFamilySchema = z.strictObject({
@@ -517,6 +555,9 @@ export interface ObjectIds {
   slug: string;
   primaryKey: string;
   mobileKey: string;
+  /** CV2-24 4c: the keys of the folded model (primary, mobile); only for a record with `fold`. */
+  foldPrimaryKey?: string;
+  foldMobileKey?: string;
   /** In record image order. */
   imageIds: string[];
   sourceImageIds: string[];
@@ -533,7 +574,7 @@ export const objectSlug = (name: string, productKey: string) => seedSlug(name, p
 export function objectIds(
   record: Pick<
     ObjectRecord,
-    'productKey' | 'source' | 'assetId' | 'nameTr' | 'primary' | 'mobile' | 'images'
+    'productKey' | 'source' | 'assetId' | 'nameTr' | 'primary' | 'mobile' | 'images' | 'fold'
   >,
 ): ObjectIds {
   const base = `object:${record.productKey}`;
@@ -545,6 +586,12 @@ export function objectIds(
     slug: objectSlug(record.nameTr, record.productKey),
     primaryKey: objectObjectKey(record.source, record.assetId, record.primary.sha256, 'glb'),
     mobileKey: objectObjectKey(record.source, record.assetId, record.mobile.sha256, 'glb'),
+    ...(record.fold
+      ? {
+          foldPrimaryKey: objectObjectKey(record.source, record.assetId, record.fold.primary.sha256, 'glb'),
+          foldMobileKey: objectObjectKey(record.source, record.assetId, record.fold.mobile.sha256, 'glb'),
+        }
+      : {}),
     imageIds: record.images.map((i) => uuid5(`${base}:image:${i.sha256}`)),
     sourceImageIds: record.images.map((i) => uuid5(`${base}:source-image:${i.sha256}`)),
     imageKeys: record.images.map((i) =>
@@ -552,7 +599,7 @@ export function objectIds(
     ),
   };
 }
-/** Every object the set uploads (primary, mobile, two renders per record), sorted by key, de-duplicated. */
+/** Every object the set uploads (primary, mobile, the folded pair of a drape record, two renders per record), sorted by key, de-duplicated. */
 export function objectUploadPlan(set: Pick<ObjectSet, 'records'>): ObjectUpload[] {
   const byKey = new Map<string, ObjectUpload>();
   const add = (object: ObjectUpload) => {
@@ -565,6 +612,10 @@ export function objectUploadPlan(set: Pick<ObjectSet, 'records'>): ObjectUpload[
     const ids = objectIds(record);
     add({ key: ids.primaryKey, ...pickFacts(record.primary), contentType: 'model/gltf-binary' });
     add({ key: ids.mobileKey, ...pickFacts(record.mobile), contentType: 'model/gltf-binary' });
+    if (record.fold) {
+      add({ key: ids.foldPrimaryKey!, ...pickFacts(record.fold.primary), contentType: 'model/gltf-binary' });
+      add({ key: ids.foldMobileKey!, ...pickFacts(record.fold.mobile), contentType: 'model/gltf-binary' });
+    }
     record.images.forEach((image, i) =>
       add({
         key: ids.imageKeys[i]!,
@@ -695,6 +746,12 @@ export interface FrozenAssetFacts {
   generator: { receipt: ObjectReceipt };
   /** CV2-04g: the recess metadata of a `spot_recessed` asset (from the generator params). */
   recess?: { depth: number; shape: 'CIRCLE' };
+  /** CV2-24 4c: the drape metadata and the measured folded model of a duvet or bedspread (worker-measured; never in a c1 or rec asset). */
+  drape?: ObjectDrape;
+  fold?: {
+    primary: FrozenAssetFacts['primary'];
+    mobile: FrozenAssetFacts['mobile'];
+  };
 }
 const sizePrice = (assetId: string) => {
   const row = objectSizeRow(assetId);
@@ -719,6 +776,18 @@ export function buildObjectRecord(facts: FrozenAssetFacts, source: Cv216Source):
     anchorType: facts.listing.mount.toUpperCase(),
     fixtureType: defaults.fixtureType,
     ...(facts.recess ? { recess: { ...facts.recess } } : {}),
+    ...(facts.drape ? { drape: { ...facts.drape } } : {}),
+    ...(facts.fold
+      ? {
+          fold: {
+            primary: {
+              ...facts.fold.primary,
+              bounds: { min: [...facts.fold.primary.bounds.min], max: [...facts.fold.primary.bounds.max] },
+            },
+            mobile: { ...facts.fold.mobile },
+          },
+        }
+      : {}),
     dims: { ...facts.dims },
     price: sizePrice(facts.assetId),
     primary: {
@@ -778,6 +847,8 @@ export function objectVerifyReport(
     glowRule: { fixtureTypes: GLOW_FIXTURE_TYPES, minEmissive: GLOW_MIN_EMISSIVE },
     // CV2-04g: only a set with recess records embeds the rules, so the c1 report (and its pinned sha) is unchanged.
     ...(set.records.some((r) => r.recess) ? { recessRules: OBJECT_RECESS_RULES } : {}),
+    // CV2-24 4c: likewise only a set with drape records embeds the drape rules.
+    ...(set.records.some((r) => r.drape) ? { drapeRules: OBJECT_DRAPE_RULES } : {}),
     priceRule: OBJECT_PRICE_RULE,
     families: set.families.map((f) => ({
       familyKey: f.familyKey,
@@ -931,6 +1002,8 @@ export interface ObjectMeasured {
   rederivedMobileSha256: string;
   primaryGlow: ObjectGlowFacts;
   mobileGlow: ObjectGlowFacts;
+  /** CV2-24 4c: only measured for a record with `fold`: the folded GLB, its mobile derivative and the mobile re-derived from the folded primary now. */
+  fold?: { primary: AssetFacts; mobile: AssetFacts; rederivedMobileSha256: string };
   images: { sha256: string; bytes: number; width: number; height: number; format: string }[];
 }
 /**
@@ -998,7 +1071,54 @@ export function objectRecordViolations(
     if (!ok(measured.primaryGlow) || !ok(measured.mobileGlow)) fail('glow_missing');
   }
   for (const code of objectRecessViolations(record, measured)) fail(code);
+  for (const code of objectDrapeViolations(record, measured, rule ?? null, limits)) fail(code);
   for (const code of objectNameViolations(record)) fail(code);
+  return codes;
+}
+/**
+ * CV2-24 4c §5a.1: the verify rules of a draped record (none for a record without `drape` or `fold`, so the c1 and rec reports are unchanged):
+ *  - `drape_invalid`: against the MEASURED primary bounds the model is consistent (`2 * side < width`, `foot < depth`, `down < height`);
+ *  - `fold_missing`: the fold was not measured; `fold_primary_mismatch` / `fold_mobile_mismatch`: bytes, sha, triangles or bounds differ from the record;
+ *    `fold_mobile_derivation_mismatch`: the folded mobile is not the one derived from the folded primary now;
+ *  - `fold_bounds`: each folded side is in (0, 2.5] m; `fold_triangles`: more than 6 000 triangles;
+ *  - the gate's asset facts of the folded pair, each code prefixed `fold_` (origin, PBR, bytes, ...; the same origin rule as the primary).
+ */
+export function objectDrapeViolations(
+  record: Pick<ObjectRecord, 'drape' | 'fold'>,
+  measured: Pick<ObjectMeasured, 'primary' | 'fold'>,
+  originRule: OriginRule | null,
+  limits: Limits = DEFAULT_LIMITS,
+): string[] {
+  const codes: string[] = [];
+  const fail = (code: string) => {
+    if (!codes.includes(code)) codes.push(code);
+  };
+  const { drape, fold } = record;
+  if (drape) {
+    const [w, h, d] = [0, 1, 2].map((i) => measured.primary.bounds.max[i]! - measured.primary.bounds.min[i]!) as [number, number, number];
+    if (!(2 * drape.side < w) || !(drape.foot < d) || !(drape.down < h)) fail('drape_invalid');
+  }
+  if (!fold) return codes;
+  const m = measured.fold;
+  if (!m) {
+    fail('fold_missing');
+    return codes;
+  }
+  const sameFacts = (a: { sha256: string; bytes: number; triangles: number }, b: { sha256: string; bytes: number; triangles: number }) =>
+    a.sha256 === b.sha256 && a.bytes === b.bytes && a.triangles === b.triangles;
+  const sameBounds = (['min', 'max'] as const).every((k) =>
+    m.primary.bounds[k].every((n, i) => Math.abs(n - fold.primary.bounds[k][i]!) <= 1e-9),
+  );
+  if (!sameFacts(m.primary, fold.primary) || !sameBounds) fail('fold_primary_mismatch');
+  if (!sameFacts(m.mobile, fold.mobile)) fail('fold_mobile_mismatch');
+  if (m.rederivedMobileSha256 !== fold.mobile.sha256) fail('fold_mobile_derivation_mismatch');
+  for (let i = 0; i < 3; i++) {
+    const side = m.primary.bounds.max[i]! - m.primary.bounds.min[i]!;
+    if (!(side > 0 && side <= OBJECT_DRAPE_RULES.foldBoundsMaxM)) fail('fold_bounds');
+  }
+  if (m.primary.triangles > OBJECT_DRAPE_RULES.foldTrianglesMax) fail('fold_triangles');
+  for (const code of assetFactsViolations(m.primary, 'primary', originRule, limits)) fail(`fold_${code}`);
+  for (const code of assetFactsViolations(m.mobile, 'mobile', originRule, limits, m.primary)) fail(`fold_${code}`);
   return codes;
 }
 /** Rev 6 §2: a recessed product whose ceiling cut-out (ring − 2 × lip) is under the 50 mm floor. `ringWidthM` = the model's ring Ø in metres. */

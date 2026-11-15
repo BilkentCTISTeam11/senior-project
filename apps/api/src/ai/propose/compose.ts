@@ -30,7 +30,9 @@ export function composeFinishes(input: ComposeInput): SceneDocument {
   if (!input.brief) return input.scene;
   const scene: SceneDocument = structuredClone(input.scene);
   const wallPicks = input.picks.filter((p) => p.slot.surfaceTarget === 'WALL');
-  if (wallPicks.some((p) => p.slot.accentWallIndex === undefined)) scene.walls = [];
+  // LV-8 ADR-1: a free colour (`colorHex`) is the user's own choice (as the CV2-25 baseboard guard): never overwritten, and a
+  // default-wall repaint keeps the per-wall colours.
+  if (wallPicks.some((p) => p.slot.accentWallIndex === undefined)) scene.walls = scene.walls.filter((w) => w.material.colorHex !== undefined);
 
   for (const pick of input.picks) {
     const c = candidateOf(pick);
@@ -42,11 +44,14 @@ export function composeFinishes(input: ComposeInput): SceneDocument {
       const { variantId: _drop, ...keep } = old ?? { openingId: slot.openingId };
       scene.openings = [...rest, { ...keep, openingId: slot.openingId, productId: c.id, ...(variantId ? { variantId } : {}) }];
     } else if (slot.kind === 'SURFACE') {
-      if (slot.surfaceTarget === 'FLOOR') scene.floor = withVariant(c.id, variantId, scene.floor.key);
-      else if (slot.surfaceTarget === 'CEILING') scene.ceiling = withVariant(c.id, variantId, scene.ceiling?.key ?? DEFAULT_CEILING_KEY);
-      else if (slot.accentWallIndex !== undefined) {
+      if (slot.surfaceTarget === 'FLOOR') {
+        if (scene.floor.colorHex === undefined) scene.floor = withVariant(c.id, variantId, scene.floor.key);
+      } else if (slot.surfaceTarget === 'CEILING') {
+        if (scene.ceiling?.colorHex === undefined) scene.ceiling = withVariant(c.id, variantId, scene.ceiling?.key ?? DEFAULT_CEILING_KEY);
+      } else if (slot.accentWallIndex !== undefined) {
+        if (scene.walls.some((w) => w.wallIndex === slot.accentWallIndex && w.material.colorHex !== undefined)) continue;
         scene.walls = [...scene.walls.filter((w) => w.wallIndex !== slot.accentWallIndex), { wallIndex: slot.accentWallIndex, material: withVariant(c.id, variantId, scene.defaultWall.key) }];
-      } else scene.defaultWall = withVariant(c.id, variantId, scene.defaultWall.key);
+      } else if (scene.defaultWall.colorHex === undefined) scene.defaultWall = withVariant(c.id, variantId, scene.defaultWall.key);
     }
   }
 

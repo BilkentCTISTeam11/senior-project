@@ -37,7 +37,7 @@ import { TenantService } from '../tenancy/tenant.service';
 
 import { createAssetVersion, enqueueAssetJob, MAX_RAW_UPLOAD, processAssetJob, putRawModel, rawModelFormat } from './asset-intake';
 import { detectFormat } from './detect-format';
-import { assertRecessPromotable, editAssetRecess, lockObjectProduct, PromotionTargetError, RecessMetadataError, setCurrent } from './object-promotion';
+import { assertDrapePreserved, assertNotDrapeProduct, assertRecessPromotable, editAssetRecess, lockObjectProduct, PromotionTargetError, RecessMetadataError, setCurrent } from './object-promotion';
 import { AssetRecessDto, AssetRecessResponse } from './recess-metadata.dto';
 
 const jsonObject = (value: unknown): Record<string, unknown> | undefined =>
@@ -136,6 +136,7 @@ export class VendorAssetsController {
     @Req() req: Request,
   ) {
     const product = await this.owned(productId, vendorId, user, req);
+    await assertNotDrapeProduct(this.prisma, product.id);
     if (!file) throw new BadRequestException({ code: 'FILE_REQUIRED', message: 'Attach the model in the "file" field.' });
     // OC-10a part 10: the sniffing, the key scheme, the version under the product lock and the enqueue are `asset-intake.ts`,
     // shared with the photo model's accept.
@@ -180,6 +181,7 @@ export class VendorAssetsController {
     @Req() req: Request,
   ) {
     const product = await this.owned(productId, vendorId, user, req);
+    await assertNotDrapeProduct(this.prisma, product.id);
     const photo = dto.usePhoto === false ? null : await this.prisma.productImage.findFirst({ where: { productId: product.id }, orderBy: { sortOrder: 'asc' } });
     const asset = await this.allocateVersion(product.id, {
       data: { productId: product.id, tier: AssetTier.TIER2_PARAMETRIC, sourceFormat: AssetSourceFormat.GENERATED, status: AssetStatus.PENDING },
@@ -237,6 +239,7 @@ export class VendorAssetsController {
       // CV2-09a1: switching version never bypasses the recess shape/range/bounds checks.
       try { assertRecessPromotable(asset); }
       catch (error) { if (error instanceof RecessMetadataError) throw new BadRequestException({ code: 'RECESS_INVALID', message: 'This version has recess metadata that does not fit its model.', details: { reason: error.reason } }); throw error; }
+      await assertDrapePreserved(tx, product.id, asset.id);
       try { await setCurrent(tx, product.id, asset.id); }
       catch (error) { if (error instanceof PromotionTargetError) throw invalid(); throw error; }
       return { ...await assetReviewResponse(asset, this.storage), isCurrent: true };

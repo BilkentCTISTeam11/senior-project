@@ -155,3 +155,12 @@ describe('OC-10a part 5: the photo model settings', () => {
     for (const bad of ['*', 'all', `${a};${b}`, 'my-vendor']) expect(() => validateEnv({ ...base, PHOTO_MODEL_VENDOR_IDS: bad })).toThrow('PHOTO_MODEL_VENDOR_IDS');
   });
 });
+
+describe('M9-4 ROOM_MATCH_ENABLED', () => {
+  it('is off by default and for the string false, on for true or 1', () => {
+    expect(validateEnv(base).ROOM_MATCH_ENABLED).toBe(false);
+    expect(validateEnv({ ...base, ROOM_MATCH_ENABLED: 'false' }).ROOM_MATCH_ENABLED).toBe(false);
+    expect(validateEnv({ ...base, ROOM_MATCH_ENABLED: 'true' }).ROOM_MATCH_ENABLED).toBe(true);
+    expect(validateEnv({ ...base, ROOM_MATCH_ENABLED: '1' }).ROOM_MATCH_ENABLED).toBe(true);
+  });
+});

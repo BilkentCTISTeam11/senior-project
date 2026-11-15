@@ -6,6 +6,7 @@ import { useSession } from '../auth/session';
 // OC-06: the root's scan-photo housekeeping has its own suite (objectCaptureOutbox).
 jest.mock('../objectCapture/useEvidenceHousekeeping', () => ({ useEvidenceHousekeeping: jest.fn() }));
 jest.mock('../capabilities', () => ({}));
+jest.mock('../capture/DetectorConsentSweep', () => ({ DetectorConsentSweep: () => null }));
 jest.mock('../capture/detectorState', () => ({ installDetectorModelSessionClear: jest.fn() }));
 jest.mock('expo-splash-screen', () => ({ preventAutoHideAsync: jest.fn(), hideAsync: jest.fn() }));
 jest.mock('expo-status-bar', () => ({ StatusBar: () => null }));

@@ -72,7 +72,8 @@ describe('photo-model job payloads (OC-10a part 3c)', () => {
 
 describe('the root entry', () => {
   it('stays free of the photo-model entry (the offline catalogue inspector bundles index.ts alone)', () => {
-    expect(Object.keys(root).filter((name) => /photo/i.test(name))).toEqual([]);
+    // "photo model" in any spelling; main's matcher has ROOM_MATCH_PHOTO_FALLBACK_DELAY_MS, which is not this entry.
+    expect(Object.keys(root).filter((name) => /photo[-_]?model/i.test(name))).toEqual([]);
   });
 });
 

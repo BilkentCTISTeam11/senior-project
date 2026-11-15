@@ -84,6 +84,12 @@ export type StairScanReasonCode =
   | 'WIDTH_REDUCED'
   /** ... the tread depth was cut (value = the new tread depth, m). */
   | 'TREAD_REDUCED'
+  /**
+   * The tread depth is a guess, not a measurement (value = the guessed tread depth, m): a winder U-turn's boxes do not measure the
+   * tread, and the hall was too short for a tread of `STAIR_SCAN_MIN_TREAD`, so a steeper one was taken. Shown at any confidence.
+   * LV-6 (measured treads) replaces this guess.
+   */
+  | 'TREAD_ESTIMATED'
   /** ... only the winder count / flight split was moved to make it fit. */
   | 'LAYOUT_ADJUSTED'
   | 'RISERS_ESTIMATED'
@@ -766,7 +772,7 @@ export function stairFromScanObjects(input: StairScanInput): StairScanResult {
         if (params.treadDepth < STAIR_SCAN_MIN_TREAD - 1e-9) {
           // The boxes do not measure the tread (the turn is most of the rise); the hall asked for a steeper one: allowed down to the editor's limit, never high.
           treadFloor = STAIR_TREAD_EDITOR_MIN;
-          reasons.push({ code: 'TREAD_REDUCED', value: params.treadDepth });
+          reasons.push({ code: 'TREAD_ESTIMATED', value: params.treadDepth });
           lower('medium');
         } else if (fit.layoutAdjusted) reasons.push({ code: 'LAYOUT_ADJUSTED' });
       }
@@ -849,15 +855,23 @@ export function stairScanObjectsOf(objects: readonly unknown[]): StairScanObject
 const INFO_REASONS: ReadonlySet<StairScanReasonCode> = new Set<StairScanReasonCode>([
   'LOW_BOX_IGNORED', 'RAISED_AREA_BOX_IGNORED', 'BOXES_MERGED', 'RISERS_ESTIMATED', 'EVIDENCE_NOT_OBSERVED', 'EVIDENCE_RISERS_USED',
 ]);
-const ALWAYS_NOTED: ReadonlySet<StairScanReasonCode> = new Set<StairScanReasonCode>(['STEPS_DROPPED', 'EVIDENCE_RISERS_REJECTED']);
+const ALWAYS_NOTED: ReadonlySet<StairScanReasonCode> = new Set<StairScanReasonCode>(['STEPS_DROPPED', 'EVIDENCE_RISERS_REJECTED', 'TREAD_ESTIMATED']);
 /**
- * The reasons a person should read: for a high-confidence suggestion only `STEPS_DROPPED` and `EVIDENCE_RISERS_REJECTED` (what it
- * did to the draft or the measurements; the housekeeping reasons never count), else every reason that is not housekeeping. A suggestion without params always lists its reasons.
+ * The reasons a person should read: for a high-confidence suggestion only `STEPS_DROPPED`, `EVIDENCE_RISERS_REJECTED` and
+ * `TREAD_ESTIMATED` (what it did to the draft or the measurements, or a size it guessed; the housekeeping reasons never count),
+ * else every reason that is not housekeeping. A suggestion without params always lists its reasons.
  */
 export function stairScanNotes(result: Pick<StairScanResult, 'params' | 'confidence' | 'reasons'>): StairScanReason[] {
   // Two reasons say what the suggestion did to the person's own draft or measurements: they are shown at any confidence.
   if (result.params && result.confidence === 'high') return result.reasons.filter((r) => ALWAYS_NOTED.has(r.code));
   return result.reasons.filter((r) => !INFO_REASONS.has(r.code));
+}
+
+/** The guessed tread depth (m) of a suggestion whose tread was not measured (`TREAD_ESTIMATED`), else null: the editors show it as its own warning. */
+export function stairScanEstimatedTread(result: Pick<StairScanResult, 'params' | 'reasons'>): number | null {
+  if (!result.params) return null;
+  const r = result.reasons.find((x) => x.code === 'TREAD_ESTIMATED');
+  return r ? (r.value ?? result.params.treadDepth) : null;
 }
 
 // ---- the suggestion for a space (home frame) -------------------------------------------------------------------------

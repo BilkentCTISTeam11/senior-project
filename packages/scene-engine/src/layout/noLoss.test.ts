@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { perfBudget } from '../testing/perfBudget';
 import { emptyScene, RoomDocumentSchema, type PlacedItem } from '@keyif/scene-schema';
 import { footprintCorners } from '../geometry';
 import { footprintOf } from '../validation';
@@ -500,7 +501,7 @@ describe('AI-07 E10b essential-aware retries (spec 4.4)', () => {
     });
   });
 
-  it('E10b2 c31|1 (e9c0, emulated importance): the desk, bookcase and lamp are placed again for the named curtain', { timeout: 30_000 }, () => {
+  it('E10b2 c31|1 (e9c0, emulated importance): the desk, bookcase and lamp are placed again for the named curtain', { timeout: perfBudget(30_000) }, () => {
     // The c31|1 judge case under named -> essential (every requested category essential): the relaxed retry places desk,
     // bookcase and lamp without the curtain (three essentials for one non-root essential), as E8 and E9 do; E10b rejected it.
     const input = load('e10b2-c31');
@@ -651,7 +652,7 @@ describe('AI-07 E10b essential-aware retries (spec 4.4)', () => {
     });
   });
 
-  it('c34|3 style: the reseat fallback is kept and the displacement retry then runs on its variant (finding 3)', { timeout: 30_000 }, () => {
+  it('c34|3 style: the reseat fallback is kept and the displacement retry then runs on its variant (finding 3)', { timeout: perfBudget(30_000) }, () => {
     // The dining group, bed and wardrobe essential; the sofa too, which no layout of this narrow studio fits besides them. The
     // fallback (re-seating off) is kept for the sofa trigger, and the displacement retry runs with re-seating still off: the
     // chairs keep the fallback's row and no essential the fallback places is lost.

@@ -26,6 +26,18 @@ spec = importlib.util.spec_from_file_location('blender_runner', RUNNER_PATH)
 runner = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(runner)
 
+# The CI runner is shared and slow: PERF_BUDGET_SCALE (set by CI, e.g. 5; unset or below 1 means 1) multiplies the waits and
+# timeouts that a loaded machine can overrun. It never shortens a wait, and the checks that expect a timeout are not scaled.
+try:
+    SCALE = max(1.0, float(os.environ.get('PERF_BUDGET_SCALE', '1')))
+except ValueError:
+    SCALE = 1.0
+
+
+def scaled(seconds):
+    return seconds * SCALE
+
+
 HEAD = struct.Struct('>cI')
 FAKE_BLENDER = '''#!%s
 import os, sys, traceback
@@ -103,7 +115,7 @@ class KillGuardTest(unittest.TestCase):
         grandchild = int(child.stdout.readline())
         try:
             self.assertEqual(runner.kill_leftovers(child.pid), 'group')
-            child.wait(timeout=5)
+            child.wait(timeout=scaled(5))
             self.assertTrue(wait_gone(grandchild))
         finally:
             child.stdout.close()
@@ -112,7 +124,7 @@ class KillGuardTest(unittest.TestCase):
                 child.wait()
 
 
-def wait_gone(pid, seconds=5.0):
+def wait_gone(pid, seconds=scaled(5.0)):
     end = time.monotonic() + seconds
     while time.monotonic() < end:
         try:
@@ -363,8 +375,15 @@ class ReclaimTest(unittest.TestCase):
         os.mkdir(outside)
         with open(os.path.join(outside, 'kept'), 'w') as f:
             f.write('must survive')
+        # 3000 levels is deeper than the Linux limits this guards (PATH_MAX 4096 is 2048 levels of "d/"), but building that
+        # tree is quadratic on macOS (about 70 s on an idle machine, minutes on a loaded CI runner). With PERF_BUDGET_SCALE set
+        # (CI) a non-Linux host uses the smallest depth that still exceeds this host's own limits; the assertions are the same.
         depth = 3000
+        if SCALE > 1 and sys.platform != 'linux':
+            path_max = os.pathconf('/', 'PC_PATH_MAX')
+            depth = max(sys.getrecursionlimit(), path_max // 2) + 200
         self.assertGreater(depth, sys.getrecursionlimit())
+        self.assertGreater(depth * 2, os.pathconf('/', 'PC_PATH_MAX'), 'the full path must be longer than the kernel takes')
         fd = os.open(root, os.O_RDONLY)
         try:
             for level in range(depth):
@@ -444,7 +463,7 @@ class StateFileTest(unittest.TestCase):
 
     def health(self):
         return subprocess.run([sys.executable, '-I', RUNNER_PATH, '--health', '--work-root', self.work],
-                              capture_output=True, timeout=10)
+                              capture_output=True, timeout=scaled(10))
 
     def test_a_state_path_replaced_by_a_directory_is_removed_and_rewritten(self):
         self.runner.set_state('connected')
@@ -570,7 +589,7 @@ class RunnerProcessTest(unittest.TestCase):
             c.close()
         self.proc.send_signal(signal.SIGTERM)
         try:
-            self.proc.wait(timeout=10)
+            self.proc.wait(timeout=scaled(10))
         except subprocess.TimeoutExpired:
             self.proc.kill()
             self.proc.wait()
@@ -588,7 +607,7 @@ class RunnerProcessTest(unittest.TestCase):
                         pass
         shutil.rmtree(self.dir, ignore_errors=True)
 
-    def accept(self, timeout=10.0):
+    def accept(self, timeout=scaled(10.0)):
         """The runner's next connection; its first frame must be the hello with the token."""
         self.listener.settimeout(timeout)
         conn, _ = self.listener.accept()
@@ -620,7 +639,7 @@ class RunnerProcessTest(unittest.TestCase):
                 self.assertEqual(len(payloads[o['name']]), o['size'])
         return header, payloads
 
-    def assert_closed(self, conn, timeout=5.0):
+    def assert_closed(self, conn, timeout=scaled(5.0)):
         conn.settimeout(timeout)
         try:
             while conn.recv(65536):
@@ -628,7 +647,7 @@ class RunnerProcessTest(unittest.TestCase):
         except ConnectionResetError:
             pass
 
-    def side_pid(self, name, timeout=10.0):
+    def side_pid(self, name, timeout=scaled(10.0)):
         p = os.path.join(self.side, name + '.pid')
         end = time.monotonic() + timeout
         while time.monotonic() < end:
@@ -640,7 +659,7 @@ class RunnerProcessTest(unittest.TestCase):
             time.sleep(0.02)
         self.fail('no pid file ' + name)
 
-    def work_entries(self, timeout=5.0):
+    def work_entries(self, timeout=scaled(5.0)):
         """What is left in the work root once the runner has cleaned up after the last job (it does after replying)."""
         end = time.monotonic() + timeout
         while True:
@@ -722,7 +741,7 @@ open(os.path.join(d, 'metrics.json'), 'w').write('{"m": 1}')
         pid = self.side_pid('job')
         conn.close()
         self.assertTrue(wait_gone(pid), 'the cancelled Blender still runs')
-        self.accept(timeout=5)
+        self.accept(timeout=scaled(5))
         self.assertEqual(self.work_entries(), [])
         os.unlink(os.path.join(self.side, 'job.pid'))
 
@@ -734,7 +753,7 @@ open(os.path.join(d, 'metrics.json'), 'w').write('{"m": 1}')
         conn.sendall(b'J')
         self.assert_closed(conn)
         self.assertTrue(wait_gone(pid))
-        self.accept(timeout=5)
+        self.accept(timeout=scaled(5))
         os.unlink(os.path.join(self.side, 'job.pid'))
 
     def test_each_rule_closes_the_connection(self):
@@ -745,7 +764,7 @@ open(os.path.join(d, 'metrics.json'), 'w').write('{"m": 1}')
         for body in cases:
             conn.sendall(HEAD.pack(b'J', len(body)) + body)
             self.assert_closed(conn)
-            conn = self.accept(timeout=5)
+            conn = self.accept(timeout=scaled(5))
         ok = json.dumps(good).encode()
         frames = [
             HEAD.pack(b'J', runner.JOB_HEADER_CAP + 1),                       # header over the cap, never read
@@ -757,7 +776,7 @@ open(os.path.join(d, 'metrics.json'), 'w').write('{"m": 1}')
         for data in frames:
             conn.sendall(data)
             self.assert_closed(conn)
-            conn = self.accept(timeout=5)
+            conn = self.accept(timeout=scaled(5))
         self.assertEqual(self.work_entries(), [])
 
     def test_hostile_outputs(self):
@@ -929,7 +948,7 @@ open(A[1], 'w').write(json.dumps(seen))
         self.assertEqual(seen['root'], sorted([runner.STATE_FILE, seen['me']]))
         self.assertEqual((seen['regular'], seen['content']), (True, 'busy'))
         health = [sys.executable, '-I', RUNNER_PATH, '--health', '--work-root', self.work]
-        end = time.monotonic() + 5
+        end = time.monotonic() + scaled(5)
         while subprocess.run(health, capture_output=True).returncode != 0 and time.monotonic() < end:
             time.sleep(0.05)
         self.assertEqual(subprocess.run(health, capture_output=True).stdout, b'connected\n')
@@ -938,7 +957,7 @@ open(A[1], 'w').write(json.dumps(seen))
     def test_every_connection_starts_with_the_hello(self):
         first = self.accept()
         first.close()
-        second = self.accept(timeout=5)
+        second = self.accept(timeout=scaled(5))
         # Nothing follows the hello until a job arrives.
         second.settimeout(0.3)
         with self.assertRaises(socket.timeout):
@@ -952,10 +971,10 @@ open(A[1], 'w').write(json.dumps(seen))
         health = [sys.executable, '-I', RUNNER_PATH, '--health', '--work-root', self.work]
         self.assertEqual(subprocess.run(health, capture_output=True).returncode, 0)
         conn.close()
-        self.accept(timeout=5)
+        self.accept(timeout=scaled(5))
         self.listener.close()
         self.conns[-1].close()
-        end = time.monotonic() + 5
+        end = time.monotonic() + scaled(5)
         while subprocess.run(health, capture_output=True).returncode == 0 and time.monotonic() < end:
             time.sleep(0.05)
         self.assertEqual(subprocess.run(health, capture_output=True).returncode, 1)
@@ -966,7 +985,7 @@ class StartupTest(unittest.TestCase):
         d = tempfile.mkdtemp(prefix='oc02-st-')
         try:
             r = subprocess.run([sys.executable, '-I', RUNNER_PATH, '--socket', os.path.join(d, 's'), '--work-root', d],
-                               capture_output=True, timeout=10, env=dict(os.environ, **{runner.TOKEN_ENV: TOKEN}))
+                               capture_output=True, timeout=scaled(10), env=dict(os.environ, **{runner.TOKEN_ENV: TOKEN}))
             self.assertEqual(r.returncode, 2)
             self.assertIn(b'must not exist', r.stderr)
         finally:
@@ -986,7 +1005,7 @@ class StartupTest(unittest.TestCase):
                     env[runner.TOKEN_ENV] = value
                 work = os.path.join(d, 'work')
                 r = subprocess.run([sys.executable, '-I', RUNNER_PATH, '--socket', os.path.join(d, 's'), '--work-root',
-                                    work], capture_output=True, timeout=10, env=env)
+                                    work], capture_output=True, timeout=scaled(10), env=env)
                 self.assertEqual(r.returncode, 2, repr(value)[:20])
                 self.assertIn(b'BLENDER_RUNNER_TOKEN must be set to 32 to 256 bytes; refusing to start', r.stderr)
                 self.assertNotIn(short.encode(), r.stderr)

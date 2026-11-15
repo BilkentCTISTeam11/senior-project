@@ -139,6 +139,11 @@ public class CapabilitiesModule: Module {
       do { try RoomScanStore.stripRoomScanColors(ownerKey, id: id); promise.resolve() }
       catch { promise.reject((error as? RoomScanStoreError)?.code ?? "NOT_FOUND", "Room scan colours unavailable") }
     }
+    // M9-3c: removes only the detector block and lane rows of one raw scan (the scan itself stays).
+    AsyncFunction("stripRoomScanDetector") { (ownerKey: String, id: String, promise: Promise) in
+      do { try RoomScanStore.stripRoomScanDetector(ownerKey, id: id); promise.resolve() }
+      catch { promise.reject((error as? RoomScanStoreError)?.code ?? "NOT_FOUND", "Room scan detector data unavailable") }
+    }
     AsyncFunction("deleteRoomScan") { (ownerKey: String, id: String, promise: Promise) in
       do { try RoomScanStore.delete(ownerKey, id: id); promise.resolve() }
       catch { promise.reject((error as? RoomScanStoreError)?.code ?? "NOT_FOUND", "Room scan unavailable") }

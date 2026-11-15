@@ -1,7 +1,7 @@
 import { BadRequestException, Body, ConflictException, Controller, Get, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Query, ServiceUnavailableException } from '@nestjs/common';
 import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { IsEnum, IsIn, IsOptional, IsString, IsUUID, Length } from 'class-validator';
-import { assertRecessPromotable, editAssetRecess, lockAsset, lockObjectProduct, PromotionTargetError, RecessMetadataError, setCurrent } from '../assets/object-promotion';
+import { assertDrapePreserved, assertRecessPromotable, editAssetRecess, lockAsset, lockObjectProduct, PromotionTargetError, RecessMetadataError, setCurrent } from '../assets/object-promotion';
 import { ApproveAssetDto, AssetRecessDto, AssetRecessResponse } from '../assets/recess-metadata.dto';
 import { AdminAreas } from './admin-access';
 import { AuditService } from '../audit/audit.service';
@@ -157,6 +157,7 @@ export class AdminAssetsController {
       // CV2-09a1: re-read the claimed (locked) metadata and revalidate it against the measured bounds before promotion.
       try { assertRecessPromotable(asset); }
       catch (error) { if (error instanceof RecessMetadataError) throw new BadRequestException({ code: 'RECESS_INVALID', message: 'The recess depth does not fit this model; fix or clear it before approving.', details: { reason: error.reason } }); throw error; }
+      await assertDrapePreserved(tx, identity.productId, id);
       try { await setCurrent(tx, identity.productId, id); }
       catch (error) { if (error instanceof PromotionTargetError) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Asset not found.' }); throw error; }
       // OC-05 §5: the approved model needs no photos; its root scan's evidence expires in this transaction (the sweep deletes it).

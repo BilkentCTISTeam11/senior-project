@@ -695,6 +695,19 @@ export function stairScanFor(ctx: StairEditorContext, lowerSpaceId: string | nul
   return stairSuggestionForSpace(space, level.elevation, rise, base);
 }
 
+/**
+ * The suggestion as the editor's panel shows it before the press (button on or off, notes, the guessed-tread warning): read with
+ * the draft's riser count, because the reading keeps the person's count and the same boxes read differently at another count (a
+ * winder turn that is a U at 15 risers is refused at the 19 a 3.26 m rise would default to). The draft's style is left out, so
+ * the UI memoises on the context, the two ids and the count; the press itself (`applyScan`) reads with the whole draft.
+ */
+export function stairScanPreview(ctx: StairEditorContext, lowerSpaceId: string | null, upperSpaceId: string | null, riserCount: number): StairScanSuggestion | null {
+  const lowerY = stairSpaceFloorY(ctx, lowerSpaceId);
+  const upperY = stairSpaceFloorY(ctx, upperSpaceId);
+  const rise = lowerY !== null && upperY !== null && upperY - lowerY >= 0.1 ? upperY - lowerY : NaN;
+  return stairScanFor(ctx, lowerSpaceId, upperSpaceId, { ...defaultStairParams('STRAIGHT', rise), riserCount });
+}
+
 /** `stairScanFor` for the editor's spaces and draft; null when the editor is read-only. */
 export function stairEditorScan(state: StairEditorState, ctx: StairEditorContext): StairScanSuggestion | null {
   return state.readOnly ? null : stairScanFor(ctx, state.lowerSpaceId, state.upperSpaceId, state.draft);

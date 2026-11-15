@@ -109,4 +109,54 @@ describe('sharing view allowlists', () => {
     expect(newToken()).not.toBe(token);
     expect(hashToken(token)).toHaveLength(64);
   });
+  it('LV-8a: shares area geometry (holes, bands, polygons) but omits the display-only groupId and preset', () => {
+    const ring = {
+      id: 'ring', x: 1, z: 1, width: 2, depth: 2, elevation: 0.2,
+      polygon: [[1, 1], [3, 1], [3, 3], [1, 3]], holes: [[[1.5, 1.5], [1.5, 2.5], [2.5, 2.5], [2.5, 1.5]]],
+      groupId: 'g1', preset: { kind: 'SOME_FUTURE_KIND', params: { n: 2 } },
+    };
+    const coffer = { id: 'c', x: 0.5, z: 0.5, width: 1, depth: 1, elevation: 0.1, groupId: 'g2' };
+    const room = {
+      id: 'room', name: 'Room', ceilingHeight: 3,
+      document: RoomDocumentSchema.parse({
+        schemaVersion: 1, source: 'CAPTURE', originClass: 'A', floorPolygon: [[0, 0], [4, 0], [4, 4], [0, 4]], ceilingHeight: 3,
+        raisedAreas: [ring], ceilingAreas: [coffer],
+      }),
+    } as unknown as Room;
+    const shared = toPublicRoom(room).document;
+    expect(shared.raisedAreas[0]).toMatchObject({ id: 'ring', holes: ring.holes, polygon: ring.polygon });
+    expect(shared.raisedAreas[0]).not.toHaveProperty('groupId');
+    expect(shared.raisedAreas[0]).not.toHaveProperty('preset');
+    expect(shared.ceilingAreas[0]).not.toHaveProperty('groupId');
+    // The stored document is not mutated.
+    expect((room.document as { raisedAreas: { groupId?: string }[] }).raisedAreas[0]!.groupId).toBe('g1');
+  });
+  it('LV-3s: a share view omits `origin` from areas and the ceiling frame', () => {
+    const origin = { source: 'SCAN', scanElevation: 0.3, analysis: 'lv2-1' };
+    const room = {
+      id: 'room', name: 'Room', ceilingHeight: 3,
+      document: RoomDocumentSchema.parse({
+        schemaVersion: 1, source: 'CAPTURE', originClass: 'A', floorPolygon: [[0, 0], [4, 0], [4, 4], [0, 4]], ceilingHeight: 3,
+        raisedAreas: [{ id: 'r', x: 1, z: 1, width: 1, depth: 1, elevation: 0.3, origin }],
+        ceilingAreas: [{ id: 'c', x: 2, z: 2, width: 1, depth: 1, elevation: 0.1, origin }],
+        ceilingFrame: { width: 0.3, elevation: 0.1, origin },
+      }),
+    } as unknown as Room;
+    const shared = toPublicRoom(room).document;
+    expect(shared.raisedAreas[0]).not.toHaveProperty('origin');
+    expect(shared.ceilingAreas[0]).not.toHaveProperty('origin');
+    expect(shared.ceilingFrame).toEqual({ width: 0.3, elevation: 0.1 });
+    expect((room.document as { ceilingFrame: { origin?: unknown } }).ceilingFrame.origin).toEqual(origin);
+  });
+  it('LV-8d: a frame profile is shared as stored (geometry), without the origin', () => {
+    const profile = [{ run: 0.4, drop: 0.2 }, { run: 0.3, drop: 0.2 }];
+    const room = {
+      id: 'room', userId: 'u', name: 'n', isTemplate: false,
+      document: RoomDocumentSchema.parse({
+        schemaVersion: 1, source: 'CAPTURE', originClass: 'A', floorPolygon: [[0, 0], [4, 0], [4, 4], [0, 4]], ceilingHeight: 3,
+        ceilingFrame: { width: 0.7, elevation: 0.2, profile, origin: { source: 'SCAN' } },
+      }),
+    } as unknown as Room;
+    expect(toPublicRoom(room).document.ceilingFrame).toEqual({ width: 0.7, elevation: 0.2, profile });
+  });
 });

@@ -235,10 +235,70 @@ describe('CV2-19 C: a refused default surface product never leaves the design un
 describe('design writes declare the scene capabilities', () => {
   it('sends X-Scene-Capabilities: custom-furniture-v1 since 03c, and v2 (run worktops) since 04c', async () => {
     const { SUPPORTED_SCENE_CAPABILITIES, sceneCapabilityHeaders, missingSceneCapabilities } = await vi.importActual<typeof EditorApi>('./editor.api');
-    expect(SUPPORTED_SCENE_CAPABILITIES).toEqual(['custom-furniture-v1', 'custom-furniture-v2', 'modular-v1', 'recess-ceiling-v1', 'curtain-layers-v1', 'skirting-v1']);
-    expect(sceneCapabilityHeaders()).toEqual({ 'X-Scene-Capabilities': 'custom-furniture-v1,custom-furniture-v2,modular-v1,recess-ceiling-v1,curtain-layers-v1,skirting-v1' });
+    // LV-8f-3: design-walls-v1 is declared (the build renders every kind of the family); the server flag stays off.
+    expect(SUPPORTED_SCENE_CAPABILITIES).toEqual(['custom-furniture-v1', 'custom-furniture-v2', 'modular-v1', 'recess-ceiling-v1', 'curtain-layers-v1', 'skirting-v1', 'material-color-v1', 'design-zones-v1', 'design-walls-v1']);
+    expect(sceneCapabilityHeaders()).toEqual({ 'X-Scene-Capabilities': 'custom-furniture-v1,custom-furniture-v2,modular-v1,recess-ceiling-v1,curtain-layers-v1,skirting-v1,material-color-v1,design-zones-v1,design-walls-v1' });
     // A scene with a run worktop opens editable now (nothing missing).
     expect(missingSceneCapabilities({ items: [], kitchenRuns: [{ id: 'r', kind: 'BASE', wall: { wallId: 'w' }, fixedEnd: 'START', inset: 0, worktop: { finish: 'oak' } }] })).toEqual([]);
+  });
+
+  it('LV-8 ADR-1: a scene with a free colour opens editable (material-color-v1 is declared)', async () => {
+    const { missingSceneCapabilities } = await vi.importActual<typeof EditorApi>('./editor.api');
+    expect(missingSceneCapabilities({ ...emptyScene('r'), floor: { key: 'floor/oak-light', colorHex: '#aabbcc' } })).toEqual([]);
+  });
+});
+
+describe('LV-8 ADR-1 stage 1b: a design carrying a layer', () => {
+  const zone = { id: 'tile', kind: 'FLOOR_ZONE' as const, polygon: [[1, 1], [2, 1], [2, 2], [1, 2]] as [number, number][], finish: { key: 'floor/tile-grey' } };
+  const wall = { id: 'wz', kind: 'WALL_ZONE' as const, wallId: 'w0', from: 0, to: 1 };
+  const future = { id: 'x', kind: 'SPA_POOL', depth: 2 };
+  const openWith = async (designZones: unknown[]) => {
+    mocks.mutateAsync.mockReset();
+    useEditorStore.setState({ designId: null });
+    mocks.design = { data: { id: 'd', roomId: 'r', name: 'Katman', version: 3, scene: { ...emptyScene('r'), designZones } } };
+    mocks.room = { data: { id: 'r', document: roomDoc } };
+    vi.mocked((await import('./editor.api')).fetchProductsBatch).mockResolvedValue([]);
+    const root = createRoot(document.createElement('div'));
+    await act(async () => root.render(<EditorPage />));
+    await act(async () => undefined);
+    return root;
+  };
+
+  it('missingSceneCapabilities: floor zones, presets and (LV-8f-3) wall-family kinds are supported; openings and unknown kinds are not', async () => {
+    const { missingSceneCapabilities } = await vi.importActual<typeof EditorApi>('./editor.api');
+    const of = (designZones: unknown[]) => missingSceneCapabilities({ ...emptyScene('r'), designZones } as never);
+    expect(of([zone])).toEqual([]);
+    expect(of([wall])).toEqual([]);
+    expect(of([{ id: 'sky', kind: 'CEILING_OPENING', x: 1, z: 1, width: 1, depth: 1, rotationY: 0, wellDepth: 0.1, host: 'ROOF' }])).toEqual(['design-openings-v1']);
+    expect(of([zone, future])).toEqual(['design-zones-future']);
+  });
+
+  it('a floor-zone design opens editable and a save sends the layer back whole (round trip through the real payload)', async () => {
+    const root = await openWith([zone]);
+    expect(useEditorStore.getState().readOnly).toBe(false);
+    expect(useEditorStore.getState().scene!.designZones).toEqual([zone]);
+    mocks.mutateAsync.mockResolvedValue({ version: 4, scene: useEditorStore.getState().scene });
+    act(() => useEditorStore.getState().setName('Yeni ad'));
+    await act(async () => (mocks.shell.props!.onSave as () => Promise<void>)());
+    expect(mocks.mutateAsync).toHaveBeenCalledTimes(1);
+    const sent = mocks.mutateAsync.mock.calls[0]![0].scene;
+    expect(sent.designZones).toEqual([zone]);
+    expect(JSON.parse(JSON.stringify(sent)).designZones).toEqual([zone]);
+    act(() => root.unmount());
+  });
+
+  it('LV-8f-3: a wall zone design opens editable (design-walls-v1 is declared; this build renders every kind of the family)', async () => {
+    const root = await openWith([wall]);
+    expect(useEditorStore.getState().designId).toBe('d');
+    expect(useEditorStore.getState().readOnly).toBe(false);
+    act(() => root.unmount());
+  });
+
+  it.each([['an unknown future kind', [zone, future]]])('%s opens read-only (the build cannot render or edit it)', async (_name, zones) => {
+    const root = await openWith(zones);
+    expect(useEditorStore.getState().designId).toBe('d');
+    expect(useEditorStore.getState().readOnly).toBe(true);
+    act(() => root.unmount());
   });
 });
 

@@ -2,6 +2,8 @@ import { useTranslation } from 'react-i18next';
 import { type SurfaceCostLine } from '@keyif/scene-engine';
 import { formatPrice } from '../../catalog/catalog.api';
 import { IndicativeBadge } from '../../components/catalog/IndicativeBadge';
+import { designZonesEditEnabled } from '../designZones/designZonesGate';
+import { ZoneCostLabel } from '../designZones/ZoneCostLabel';
 
 /** Unit suffix of a surface price ("m²" or "L"). */
 export const surfaceUnitLabel = (unit: SurfaceCostLine['unit']): string => (unit === 'M2' ? 'm²' : 'L');
@@ -89,6 +91,7 @@ export function SurfaceCostLines({
               data-testid="surface-cost-line"
             >
               <p className="font-medium">{target}</p>
+              {line.zoneIds?.length && designZonesEditEnabled() ? <ZoneCostLabel zoneIds={line.zoneIds} /> : null}
               <p>
                 {line.name}
                 {line.variantName && <span className="text-ink-500"> · {line.variantName}</span>}

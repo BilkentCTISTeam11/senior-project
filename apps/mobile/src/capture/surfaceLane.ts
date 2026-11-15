@@ -1,13 +1,15 @@
 import type { Me } from '@keyif/api-client';
-import { catalogCategoryForCaptureKey, getCaptureKeyDef } from '@keyif/scene-schema';
+import { getCaptureKeyDef, matchCategoryForCaptureKey } from '@keyif/scene-schema';
 import type { RoomDocument } from '@keyif/scene-schema';
 import {
   DETECTOR_CLASSES,
+  DETECTOR_CLASS_CATEGORY_OVERRIDE,
   DETECTOR_LABEL_ONLY_KEYS,
   DETECTOR_SURFACE_LANE_CLASSES,
   DETECTOR_SURFACE_NO_COUNT_CLASSES,
   DETECTOR_SURFACE_ROW_LIMIT,
 } from './detectorClasses';
+import { consentCurrent } from './detectorConsent';
 import type { CaptureMeta, SurfaceSuggestion, SurfaceSuggestionItem } from './types';
 
 /**
@@ -60,13 +62,13 @@ export function normalizeSurfaceSuggestions(raw: unknown): SurfaceSuggestion[] {
   return rows;
 }
 
-/** The catalogue category of a row, or undefined when its key has none (cushion, small appliance): such a row is not shown. */
-export function surfaceRowSlug(row: Pick<SurfaceSuggestion, 'key'>): string | undefined {
-  return catalogCategoryForCaptureKey(row.key);
+/**
+ * The catalogue category of a row: the class-level slug where the class has none of its own key yet (box, trash can, security), else the M9 match
+ * slug of its key. A cushion is `kirlent` whatever it stands on (bed or sofa), never `yastik`. Undefined when nothing maps: the row is not shown.
+ */
+export function surfaceRowSlug(row: Pick<SurfaceSuggestion, 'key' | 'cls'>): string | undefined {
+  return own(DETECTOR_CLASS_CATEGORY_OVERRIDE, row.cls) ? DETECTOR_CLASS_CATEGORY_OVERRIDE[row.cls] : matchCategoryForCaptureKey(row.key);
 }
-
-/** The catalogue slug for cushions that stand on a bed (pillows). TODO(CV2-22 W0b): `yastik` (under dekorasyon) does not exist in this branch's catalogue data, so cushions keep `kirlent`; set it when the slug ships. */
-export const CUSHION_BED_SLUG: string | null = null;
 
 /** The RoomPlan objects a lane item can be placed against (the review plan's `capturedObjects`, room-local metres). */
 export type SurfaceObject = Pick<RoomDocument['capturedObjects'][number], 'position' | 'width' | 'depth' | 'rotationY' | 'visible'> & { rawCategory?: string | undefined };
@@ -116,13 +118,6 @@ export function surfaceItemPlaces(row: Pick<SurfaceSuggestion, 'cls' | 'items'>,
     return { ...base, at: item.at, relation: best.distance <= ON_TOLERANCE ? 'on' : 'beside', ...(category ? { object: category } : {}), ...(cushion && family ? { carrier: family } : {}) };
   });
 }
-/** The catalogue slug of a row given where its items stood: cushions that all stand on a bed use the pillow slug when it exists, else the row's own slug. */
-export function surfaceRowSlugFor(row: SurfaceSuggestion, objects: readonly SurfaceObject[], bedSlug: string | null = CUSHION_BED_SLUG): string | undefined {
-  const base = surfaceRowSlug(row);
-  if (row.cls !== 'cushion' || !bedSlug || !row.items.length) return base;
-  const places = surfaceItemPlaces(row, objects);
-  return places.every((p) => p.carrier === 'bed') ? bedSlug : base;
-}
 /** The dots the plan draws for a row: only items with a position, numbered like their lines. */
 export function surfaceMarkers(row: Pick<SurfaceSuggestion, 'items'> | undefined): { n: number; x: number; z: number }[] {
   return (row?.items ?? []).flatMap((item, i) => item.at ? [{ n: i + 1, x: item.at[0], z: item.at[1] }] : []);
@@ -150,15 +145,10 @@ export function surfacePickList(state: SurfaceState): { cls: string; productId: 
 }
 
 /**
- * OBJECT_PHOTOS is current for the account: the ROOM_DETECTOR flag and capture entitlement (the crop gate of `cropsFlagged`) and an active
+ * OBJECT_PHOTOS is current for the account: the ROOM_DETECTOR flag and capture entitlement and an active
  * DETECTOR then OBJECT_PHOTOS consent at the server's required text version (the chain of the server gate). Lane thumbnails are recorded
  * only then; native gets no `surfaceCrops` otherwise.
  */
 export function objectPhotosGranted(me: Pick<Me, 'entitlements' | 'consents' | 'consentRequirements'> & { features?: readonly string[] } | undefined): boolean {
-  if (!me?.features?.includes('ROOM_DETECTOR') || !me.entitlements?.captureEnabled) return false;
-  const current = (type: 'DETECTOR' | 'OBJECT_PHOTOS') => {
-    const required = me.consentRequirements?.[type];
-    return typeof required === 'number' && (me.consents ?? []).some((c) => c.type === type && !c.withdrawnAt && c.textVersion === required);
-  };
-  return current('DETECTOR') && current('OBJECT_PHOTOS');
+  return consentCurrent(me, 'OBJECT_PHOTOS');
 }

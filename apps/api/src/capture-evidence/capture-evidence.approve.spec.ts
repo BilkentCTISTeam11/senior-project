@@ -30,7 +30,9 @@ function fixture(target: Row, photoModels?: PhotoModelAdminReview, withdrawn: Re
   const statements: string[] = [];
   const order: string[] = [];
   const tx = {
-    $queryRaw: vi.fn(async (strings: TemplateStringsArray) => { order.push('lock:product'); expect(strings.join('?')).toMatch(/FROM products/); return [{ kind: 'OBJECT' }]; }),
+    $queryRaw: vi.fn(async (strings: TemplateStringsArray) => {
+      if (strings.join('?').includes('current_has_drape')) return [{ current_has_drape: false, target_has_drape: false }]; // CV2-24 4c drape guard
+      order.push('lock:product'); expect(strings.join('?')).toMatch(/FROM products/); return [{ kind: 'OBJECT' }]; }),
     $executeRaw: vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
       // Review of part 10 (M3): the consent locks of a photo model's approval.
       if (strings.join('?').includes('pg_advisory_xact_lock')) { order.push(`lock:${String(values[0])}`); return 1; }

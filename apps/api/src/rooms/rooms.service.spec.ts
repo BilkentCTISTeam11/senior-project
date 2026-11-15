@@ -750,10 +750,9 @@ describe('LV-5c: ceiling step in the room document', () => {
     });
   });
 
-  it('rejects a second ceiling area before deriving anything', async () => {
-    await expect(
-      service.update('owner', 'room', { ceilingAreas: [{ ...step, id: 'a' }, { ...step, id: 'b' }] }),
-    ).rejects.toMatchObject({ response: { code: 'CEILING_AREA_INVALID', message: 'Only one dropped ceiling area is supported.' } });
+  it('LV-8a: a second ceiling area is accepted now that the cap is 64 (it was refused at 1 before the API step)', async () => {
+    await service.update('owner', 'room', { ceilingAreas: [{ ...step, id: 'a' }, { ...step, id: 'b' }] });
+    expect(writtenDocument().ceilingAreas.map((a: { id: string }) => a.id)).toEqual(['a', 'b']);
   });
 
   it('rejects a free polygon whose rectangle is not its bounding box', async () => {
@@ -953,12 +952,14 @@ describe('LV-4m-2: raised side in the room document', () => {
     });
   });
 
-  it('still rejects a free raised polygon without a split', async () => {
-    await expect(
-      service.update('owner', 'room', {
-        raisedAreas: [{ id: 'p', x: 0, z: 0, width: 4, depth: 4, elevation: 0.3, polygon: [[0, 0], [4, 0], [4, 4], [0, 4]] }],
-      }),
-    ).rejects.toMatchObject({ response: { details: expect.arrayContaining([expect.objectContaining({ code: 'RAISED_POLYGON_UNSUPPORTED' })]) } });
+  it('LV-8a: a free raised polygon (no split) is stored as sent; a rectangle that is not its bounding box is RAISED_POLYGON_INVALID', async () => {
+    const triangle = { id: 'p', x: 0, z: 0, width: 4, depth: 4, elevation: 0.3, polygon: [[0, 0], [4, 0], [0, 4]] };
+    await service.update('owner', 'room', { raisedAreas: [triangle] });
+    expect(written().raisedAreas[0]).toMatchObject({ polygon: triangle.polygon, x: 0, z: 0, width: 4, depth: 4 });
+    expect(written().raisedAreas[0]).not.toHaveProperty('split');
+    await expect(service.update('owner', 'room', { raisedAreas: [{ ...triangle, width: 2 }] })).rejects.toMatchObject({
+      response: { details: expect.arrayContaining([expect.objectContaining({ code: 'RAISED_POLYGON_INVALID' })]) },
+    });
   });
 
   it('re-derives when only a wall changes, and shifts the line with a new polygon origin', async () => {
@@ -1086,4 +1087,56 @@ it('share copy and template creation drop captured objects, so generatedModel ne
   await service.createFromTemplate('owner', { templateKey: 'k' } as never);
   expect(persisted).toHaveLength(2);
   for (const doc of persisted) expect(doc.capturedObjects).toEqual([]);
+});
+
+describe('M9-4 matcher enqueue points (§3.2)', () => {
+  const matcher = { onRoomSaved: vi.fn(async () => undefined) };
+  const sofa = { id: '00000000-0000-4000-8000-000000000001', category: 'seating.sofa', width: 1, depth: 1, height: 1, position: { x: 1, y: 0, z: 1 }, rotationY: 0, visible: true, userCorrected: false };
+  beforeEach(() => {
+    matcher.onRoomSaved.mockClear();
+    (service as unknown as { matcher: unknown }).matcher = matcher;
+  });
+  it('Save queues SIZE with the PHOTO fallback, after the capture check and after the transaction', async () => {
+    let committed = false;
+    tx.userConsent.findMany.mockResolvedValue([]);
+    tx.room.create.mockImplementation(async ({ data }) => ({ ...record, ...data }));
+    prisma.$transaction.mockImplementation(async (fn) => { const value = await fn(tx); committed = true; return value; });
+    matcher.onRoomSaved.mockImplementation(async () => { expect(committed).toBe(true); });
+    await service.createCapture('owner', { name: 'capture', consent: true, consentVersion: 3, floorPolygon: document.floorPolygon, ceilingHeight: 3, openings: [], capturedObjects: [] });
+    expect(matcher.onRoomSaved).toHaveBeenCalledTimes(1);
+    expect(matcher.onRoomSaved).toHaveBeenCalledWith(expect.any(String), { photoFallback: true });
+  });
+  it('a geometry edit and a retype of a capture room queue the matcher again (no fallback)', async () => {
+    await service.update('owner', 'room', { ceilingHeight: 2.9 });
+    expect(matcher.onRoomSaved).toHaveBeenCalledWith('room', {});
+    matcher.onRoomSaved.mockClear();
+    tx.room.findFirst.mockResolvedValue({ ...record, document: { ...document, capturedObjects: [sofa] } });
+    await service.retypeCapturedObject('owner', 'room', sofa.id, 'seating.armchair');
+    expect(matcher.onRoomSaved).toHaveBeenCalledWith('room', {});
+  });
+  it('a rename, an unchanged retype and a configurator room queue nothing', async () => {
+    await service.update('owner', 'room', { name: 'renamed' });
+    tx.room.findFirst.mockResolvedValue({ ...record, document: { ...document, capturedObjects: [sofa] } });
+    await service.retypeCapturedObject('owner', 'room', sofa.id, 'seating.sofa');
+    tx.room.findFirst.mockResolvedValue({ ...record, source: RoomSource.CONFIGURATOR_RECT, document: { ...document, source: 'CONFIGURATOR_RECT' } });
+    await service.update('owner', 'room', { ceilingHeight: 2.8 });
+    expect(matcher.onRoomSaved).not.toHaveBeenCalled();
+  });
+  it('deleting a room drops its match runs after the crop purge', async () => {
+    const dropRoomRuns = vi.fn(async () => undefined);
+    (service as unknown as { matcher: unknown }).matcher = { ...matcher, dropRoomRuns };
+    tx.room.findFirst.mockResolvedValue(record);
+    const original = prisma.room;
+    prisma.room = { findFirst: vi.fn(async () => record) } as never;
+    try {
+      await service.remove('owner', 'room');
+    } finally {
+      prisma.room = original;
+    }
+    expect(dropRoomRuns).toHaveBeenCalledWith('room');
+  });
+  it('without a matcher (older constructions) saving still works', async () => {
+    (service as unknown as { matcher: unknown }).matcher = undefined;
+    await expect(service.update('owner', 'room', { ceilingHeight: 2.9 })).resolves.toBeTruthy();
+  });
 });

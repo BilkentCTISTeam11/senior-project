@@ -6,6 +6,8 @@ import {
   chamferGeometry,
   fullSplitGeometry,
 } from './ceilingAreas';
+import { ceilingRingFaces, hasCeilingHoles } from './ceilingRings';
+import { frameBands, frameProfileGeometry, hasFrameProfile, legacyFrameOf } from './frameProfile';
 import { triangulate } from './extrude';
 import { ensureCounterClockwise, pointInPolygon, polygonArea } from './polygon';
 import { clipConvex } from './structureOpenings';
@@ -47,6 +49,11 @@ export interface CeilingFace {
   memberId?: string;
   kind: 'FLAT' | 'SLOPE';
   /**
+   * LV-8d: on a face of a frame with a profile, the band's entry index `k` (the key `frame:k`, ring `k - 1` to ring `k`). Absent on
+   * every other face, legacy frames included.
+   */
+  ring?: number;
+  /**
    * Set on the single face that stands for a frame with no open centre (the legacy rule lowers the
    * whole room). It is a height-field fact only: `extrudeRoom` draws no ring there and skips it.
    */
@@ -63,6 +70,8 @@ export interface CeilingFace {
  * - Frame: the ring as one quad per wall between the room polygon and its open centre (the legacy
  *   per-wall quads, flat; FULL and CHAMFER inclined). An invalid transition falls back to the legacy
  *   flat ring; a frame with no open centre gives one `wholeRoom` face over the floor polygon.
+ *   LV-8d: a frame with a profile gives one quad per wall per band (entry with `run > 0`), `ring` set, flat or inclined; a profile
+ *   that is invalid or no longer fits falls back to the flat band of the total run at the max drop (no band when that has no effect).
  *
  * Memoised per room object (see `faceCache`).
  */
@@ -171,6 +180,11 @@ function buildCeilingFaces(room: CeilingRoomLike): CeilingFace[] {
   for (const area of room.ceilingAreas ?? []) {
     const areaId = area.id;
     const droppedY = h - area.elevation;
+    // LV-8b step 2: a ring (holes) is flat; its faces are the region triangles (see `ceilingRings.ts`).
+    if (hasCeilingHoles(area)) {
+      faces.push(...ceilingRingFaces(area, droppedY));
+      continue;
+    }
     const chamfer =
       area.transition?.kind === 'CHAMFER' ? chamferGeometry(poly, area, area.transition.run) : null;
     if (chamfer?.ok) {
@@ -209,7 +223,30 @@ function buildCeilingFaces(room: CeilingRoomLike): CeilingFace[] {
       kind: 'FLAT',
     });
   }
-  const frame = room.ceilingFrame;
+  let frame = room.ceilingFrame;
+  if (frame && hasFrameProfile(frame)) {
+    const geo = frameProfileGeometry(poly, frame);
+    if (geo.ok) {
+      // LV-8d: one quad per wall per band, between ring k - 1 and ring k, at the heights of the two drops.
+      const n = poly.length;
+      for (const band of frameBands(geo)) {
+        const yo = h - band.dropOuter;
+        const yi = h - band.dropInner;
+        for (let i = 0; i < n; i++) {
+          faces.push({
+            outline: [band.outer[i]!, band.outer[(i + 1) % n]!, band.inner[(i + 1) % n]!, band.inner[i]!],
+            y: band.flat ? [yi, yi, yi, yi] : [yo, yo, yi, yi],
+            source: 'FRAME',
+            kind: band.flat ? 'FLAT' : 'SLOPE',
+            ring: band.k,
+          });
+        }
+      }
+      return faces;
+    }
+    // LV-8d §10.9: no usable profile (a stored one that no longer fits): the legacy flat band, never a throw or an empty ceiling.
+    frame = legacyFrameOf(frame) ?? undefined;
+  }
   if (frame) {
     const exact = frame.transition ? ceilingFrameTransitionGeometry(poly, frame) : null;
     const open = exact?.ok ? exact.open : ceilingFrameOpenPolygon(poly, frame);

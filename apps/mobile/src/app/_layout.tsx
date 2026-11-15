@@ -17,6 +17,7 @@ import { onSessionExpired, useSession } from '../auth/session';
 import { isCustomer } from '../auth/roles';
 import { useHomeCaptureUploads } from '../capture/useHomeCaptureUploads';
 import { installDetectorModelSessionClear } from '../capture/detectorState';
+import { DetectorConsentSweep } from '../capture/DetectorConsentSweep';
 import { useEvidenceHousekeeping } from '../objectCapture/useEvidenceHousekeeping';
 
 void SplashScreen.preventAutoHideAsync();
@@ -102,6 +103,7 @@ export default function RootLayout() {
             <Stack.Screen name="dev/multiroom" options={{ presentation: 'card' }} />
           </Stack.Protected>
         </Stack>}
+        {customer && status === 'authenticated' && <DetectorConsentSweep />}
         <ToastViewport />
         <StatusBar style="dark" />
       </SafeAreaProvider>
