@@ -36,9 +36,9 @@ final class RoomMarkFlow {
 
   init(keys: [RoomMarkKey], labels: [String: String], message: @escaping (String?) -> Void, onChange: @escaping ([RoomMark]) -> Void) {
     self.keys = keys; self.labels = labels; self.message = message; self.onChange = onChange
-    configure(addButton, title: labels["addItem"])
-    configure(centreButton, title: labels["markCentre"])
-    configure(undoButton, title: labels["undo"])
+    configure(addButton, title: labels["addItem"] ?? "addItem")
+    configure(centreButton, title: labels["markCentre"] ?? "markCentre")
+    configure(undoButton, title: labels["undo"] ?? "undo")
     addButton.isEnabled = false
     addButton.addTarget(self, action: #selector(showPicker), for: .touchUpInside)
     centreButton.addTarget(self, action: #selector(markCentre), for: .touchUpInside)
@@ -79,8 +79,9 @@ final class RoomMarkFlow {
 
   // MARK: Messages
 
+  /// A missing label falls back to its key (like the host's `text()`), so a title or an announcement is never empty.
   private func text(_ key: String, name: String = "", surface: String = "") -> String {
-    (labels[key] ?? "").replacingOccurrences(of: "{name}", with: name).replacingOccurrences(of: "{surface}", with: surface)
+    (labels[key] ?? key).replacingOccurrences(of: "{name}", with: name).replacingOccurrences(of: "{surface}", with: surface)
   }
 
   private func say(_ key: String, name: String = "", surface: String = "") {
@@ -88,7 +89,7 @@ final class RoomMarkFlow {
   }
 
   private func refreshTitle() {
-    configure(addButton, title: (labels["addItem"] ?? "") + (marks.isEmpty ? "" : " (\(marks.count))"))
+    configure(addButton, title: (labels["addItem"] ?? "addItem") + (marks.isEmpty ? "" : " (\(marks.count))"))
   }
 
   private func configure(_ button: UIButton, title: String?) {
@@ -176,7 +177,7 @@ final class RoomMarkFlow {
     let fallback = arPoint.flatMap { snapshot?.snap($0, origin: ray.origin) }
     guard let hit = captured ?? fallback else { say("markMiss"); return }
     guard placementAllows(anchors: key.anchors, surface: hit.kind) else {
-      let surfaces = key.anchors.compactMap { labels["surface" + $0.lowercased().capitalized] }.joined(separator: ", ")
+      let surfaces = key.anchors.map { labels["surface" + $0.lowercased().capitalized] ?? $0.lowercased() }.joined(separator: ", ")
       say("markAnchor", name: key.name, surface: surfaces); return
     }
     let delta = captured.flatMap { captured in arPoint.map { simd_distance(captured.worldPoint, $0) * 100 } }
@@ -184,7 +185,7 @@ final class RoomMarkFlow {
     clearMarkMode()
     refreshTitle()
     onChange(marks)
-    say("markAdded", name: key.name, surface: labels["surface" + hit.kind.rawValue.capitalized] ?? "")
+    say("markAdded", name: key.name, surface: labels["surface" + hit.kind.rawValue.capitalized] ?? hit.kind.rawValue)
     UIImpactFeedbackGenerator(style: .light).impactOccurred()
     undoTimer?.invalidate(); undoButton.isHidden = false
     let timer = Timer(timeInterval: 5, repeats: false) { [weak self] _ in

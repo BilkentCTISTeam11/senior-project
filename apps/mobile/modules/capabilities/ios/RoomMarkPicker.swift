@@ -12,18 +12,19 @@ final class RoomMarkPicker: UIView, UITableViewDataSource, UITableViewDelegate, 
     self.keys = keys; results = Array(keys.prefix(8)); self.pick = pick
     super.init(frame: .zero)
     backgroundColor = .systemBackground
-    accessibilityLabel = labels["addItem"]
+    // A missing label falls back to its key, so a placeholder, a title or a VoiceOver label is never empty (home labels are shipped by JS).
+    accessibilityLabel = labels["addItem"] ?? "addItem"
     accessibilityViewIsModal = true
-    search.placeholder = labels["searchItems"]
-    search.accessibilityLabel = labels["searchItems"]
+    search.placeholder = labels["searchItems"] ?? "searchItems"
+    search.accessibilityLabel = labels["searchItems"] ?? "searchItems"
     search.searchTextField.font = UIFontMetrics(forTextStyle: .body).scaledFont(for: .systemFont(ofSize: 17), maximumPointSize: 27.2)
     search.delegate = self
     search.autocapitalizationType = .none
     table.dataSource = self; table.delegate = self
     table.rowHeight = UITableView.automaticDimension; table.estimatedRowHeight = 52
     let cancel = UIButton(type: .system)
-    cancel.setTitle(labels["cancel"], for: .normal)
-    cancel.accessibilityLabel = labels["cancel"]
+    cancel.setTitle(labels["cancel"] ?? "cancel", for: .normal)
+    cancel.accessibilityLabel = labels["cancel"] ?? "cancel"
     cancel.titleLabel?.font = UIFontMetrics(forTextStyle: .body).scaledFont(for: .systemFont(ofSize: 17), maximumPointSize: 27.2)
     cancel.addAction(UIAction { _ in close() }, for: .touchUpInside)
     let stack = UIStackView(arrangedSubviews: [search, table, cancel])

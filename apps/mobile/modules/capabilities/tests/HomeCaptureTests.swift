@@ -3,8 +3,8 @@ import simd
 
 // Standalone host-side checks for P3-2b home capture (docs/tasks/mobile/P3-2-multi-room-capture.md §8.1); outside
 // the pod's ios source glob (no XCTest target). Synthetic data only; temporary files go to a task-specific /tmp
-// folder, never Application Support. Build without -D DEBUG (production sources) together with
-// CaptureUtilities.swift, RoomScanStore.swift, HomeCaptureMath.swift and HomeCaptureStore.swift.
+// folder, never Application Support. Run it with `tests/run-host-tests.sh home` (built like every runner target, with -D DEBUG, from
+// CaptureUtilities.swift, RoomScanStore.swift, the crop-store stub, HomeCaptureMath.swift and HomeCaptureStore.swift). M9-2 adds the room file's `marks` cases.
 
 func check(_ condition: Bool, _ message: String, line: Int = #line) {
   if !condition { fatalError("FAIL line \(line): \(message)") }
