@@ -176,3 +176,9 @@ bölünmeli, geçiş çizilmeli; tasarımı olan odada uyarı vermeli.
 - **Half-height partitions stay invisible**: layout 4 gets a zone but not the wall; the owner may see it as missing.
 - **Not verified here:** the exact `deriveSplitRegion` signature, how the catalogue filters by room type in the editor,
   and whether `homeCaptureChip` handles multiple labels beyond "first wins".
+
+### Owner answers (2026-11-15, relayed by M9, all recommendations)
+1. Zones are pre-checked; one tap undoes.
+2. Splitting a room that has a design is blocked in v1 (`ROOM_HAS_DESIGN`); offer "bölge olarak tut" instead.
+3. Area table: one room with sub-rows.
+4. No half-height wall model now; a zone divider only.

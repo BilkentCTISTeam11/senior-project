@@ -242,3 +242,9 @@ Each is independent and reversible until 6q-4. Order matters: 6q-3 area rows wai
   does not add a general cross-level overlap check.
 - File references are to the working tree of 2026-11-14 on `feature/p3-0-home-model`; the docs repo copy of P3-8c is ahead
   of that branch, so P3-8c line numbers are not quoted.
+
+### Owner answers (2026-11-15, relayed by M9, all recommendations)
+1. Derive voids now; the table comes at 6q-4 (revises P3-0 §3).
+2. Gallery guard default 1.00 m BAR, editable.
+3. Barely tall (< 0.3 m) is INFO only, no void.
+4. Upper room over a tall room: cut, no warning.
