@@ -11,7 +11,7 @@ import { useEditorStore } from '../editor.store';
 import { acceptRows, answerQuestion, boxBack, ensureCandidateProducts, keepBox, placeAll, placeRow, previewRevertAll, reopenCatalogue, reopenKept, reopenQuestion, revertAll, showRow, undoRevertAll, type RowNotes } from '../match/matchActions';
 import { reasonText } from '../match/matchCopy';
 import { useMatchStore } from '../match/match.store';
-import { applyFrontVeto, entryAxisMask, facingQuestionItemIds, type MatchRow } from '../match/matchPlan';
+import { applyFrontVeto, CURTAIN_YES, entryAxisMask, facingQuestionItemIds, isCurtainQuestion, type MatchRow } from '../match/matchPlan';
 import { applyOpeningStyles, ensureOpeningProducts } from '../match/openingActions';
 import { bulkStyleRows, openOpeningRows } from '../match/openingRows';
 import { ensureSurfaceProducts } from '../match/surfaceActions';
@@ -138,6 +138,7 @@ export function MatchSheet({ onClose }: { onClose: () => void }) {
     requestAnimationFrame(() => revertButton.current?.focus());
   };
   const label = (row: MatchRow) => {
+    if (isCurtainQuestion(row.entry)) return t('editor.match.curtainBehind');
     if (row.kind === 'question') {
       const names = (row.entry.conflict?.alternatives ?? row.entry.question?.options ?? []).filter((o) => o !== 'none').map((o) => t(`editor.match.options.${o}`, { defaultValue: o }).toLocaleLowerCase(i18n.language));
       return t('editor.match.questionTitle', { options: names.join(t('editor.match.or')) });
@@ -294,7 +295,10 @@ function MatchRowView({ row, label, note, readOnly, yawContexts, onNotes }: { ro
   const titleId = `match-row-${row.key}`;
   const reasonId = `${titleId}-why`;
   const choosing = row.state === 'open' || row.state === 'answered' || row.state === 'placed' || row.state === 'reviewed';
-  const candidates = choosing ? entry.candidates.filter((c) => products[c.productId]) : [];
+  // S1c: a curtain question offers its candidates only after a "yes" (window or balcony door) or once an item stands for it; open or answered "none" they stay hidden.
+  const curtainAsk = isCurtainQuestion(entry);
+  const curtainOpen = curtainAsk && row.state !== 'placed' && row.state !== 'reviewed' && !(answer !== undefined && CURTAIN_YES.includes(answer));
+  const candidates = choosing && !curtainOpen ? entry.candidates.filter((c) => products[c.productId]) : [];
   // M9-7a: the size a row shows is the product as it will be PLACED (a fronted product the matcher scored sideways is placed direct), so the delta and
   // "Sığmayabilir" are recomputed for that orientation. A front-less or direct candidate keeps the matcher's numbers.
   const yawCtx = yawContexts?.(entry.capturedId);
@@ -334,7 +338,8 @@ function MatchRowView({ row, label, note, readOnly, yawContexts, onNotes }: { ro
   if (row.state === 'reviewed') chips.push(t('editor.match.chip.reviewed'));
   if (row.state === 'userPlaced') chips.push(t('editor.match.chip.userPlaced'));
   if (row.state === 'hidden') chips.push(t('editor.match.chip.hidden'));
-  if (row.state === 'answered' && answer) chips.push(t('editor.match.answered', { answer: t(`editor.match.options.${answer}`, { defaultValue: answer }) }));
+  const optionText = (o: string) => (curtainAsk && o === 'none' ? t('editor.match.curtainNo') : t(`editor.match.options.${o}`, { defaultValue: o }));
+  if (row.state === 'answered' && answer) chips.push(t('editor.match.answered', { answer: optionText(answer) }));
   if (row.kind === 'generic' && row.state === 'open') chips.push(t('editor.match.chip.generic'));
   if ((row.kind === 'keep' && row.state === 'open') || row.state === 'kept') chips.push(t('editor.match.chip.keep'));
   if (note) chips.push(t('editor.match.chip.failed', { reason: t(`editor.match.reason.${note}`) }));
@@ -378,7 +383,7 @@ function MatchRowView({ row, label, note, readOnly, yawContexts, onNotes }: { ro
         <div role="group" aria-labelledby={titleId} className="mt-2 flex flex-wrap gap-2" data-testid="match-question">
           {options.map((o) => (
             <button key={o} type="button" disabled={readOnly} aria-describedby={reason ? reasonId : undefined} data-answer={o} className={SECONDARY} onClick={() => act(() => answerQuestion(row, o))}>
-              {t(`editor.match.options.${o}`, { defaultValue: o })}
+              {optionText(o)}
             </button>
           ))}
         </div>

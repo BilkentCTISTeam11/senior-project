@@ -88,6 +88,10 @@ export interface MatchProposal {
   surface?: SurfaceProposal[];
 }
 
+/** M9-7b S1c: the curtain question of the review sheet (`question.key`) and its answers; the API validates an answer against the entry's options. */
+export const CURTAIN_QUESTION_KEY = 'curtain-behind';
+export const CURTAIN_QUESTION_OPTIONS = ['window', 'balcony-door', 'none'] as const;
+
 export interface DemotedObject { id: string; reasonCode: 'R3' | 'R4' | 'R5' | 'R1_AC_DUPLICATE'; reasonTr: string }
 
 /** The Turkish word for the first hint reason of a LOW entry (shown after "Yaklaşık: kutu eksik görüldü"). */
@@ -154,6 +158,8 @@ export interface ProposalInput {
   runMembers?: ReadonlyMap<string, readonly string[]>;
   /** M9-7b (R5): kept id -> the twin boxes that were demoted because of it. */
   absorbs?: ReadonlyMap<string, readonly string[]>;
+  /** M9-7b S1c: leader ids of the curtain questions ("is there a window or a balcony door behind it?"); a leader with no candidate is no question (the entry stays a box). */
+  curtainQuestions?: ReadonlySet<string>;
   /** M9-7b: `DETECTOR_MASKED_FITS_AUTO` unless a test says otherwise. */
   maskedFitsAuto?: boolean;
 }
@@ -200,6 +206,14 @@ export function buildProposal(input: ProposalInput): MatchProposal {
       const twins = input.absorbs?.get(id);
       if (twins?.length) entry.absorbs = [...twins];
 
+      // S1c (owner Q1 (c)): the unbound curtains of a wall are one question. Unlike R1 the entry KEEPS its candidates: after a "yes" the editor offers them (approximate: the
+      // width is the boxes' own), and they back the placed item server-side. Never AUTO (it is no `replace` entry). Without a candidate there is nothing to ask for.
+      if (input.curtainQuestions?.has(id) && cands.length > 0) {
+        entry.kind = 'question'; entry.tier = 'KEEP'; entry.approximate = true; entry.candidates = cands;
+        entry.question = { key: CURTAIN_QUESTION_KEY, options: [...CURTAIN_QUESTION_OPTIONS] };
+        entry.reasonCode = 'CURTAIN_BEHIND'; entry.reasonTr = 'Bu perdenin arkasında pencere ya da balkon kapısı var mı?';
+        delete entry.generic; delete entry.lowReason;
+      }
       const kit = input.kitchen.get(id);
       if (kit) {
         entry.kind = 'kitchen-config'; entry.tier = 'KEEP'; entry.candidates = [];

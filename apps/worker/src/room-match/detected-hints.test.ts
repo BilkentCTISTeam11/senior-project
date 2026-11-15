@@ -42,7 +42,7 @@ const MODES = [{}, { sizeAuto: true }, { sizeAuto: true, sizeAutoAmbiguous: true
 
 // Review B7: the hint version is part of a run's identity. The rules are pinned per version in scene-engine (detectedHintsFingerprint.test.ts); this table says which
 // matcher version shipped which hint version. Change one without the other and this fails: bump both, and add the pair.
-const SHIPPED_PAIRS: Readonly<Record<string, number>> = { 'p1b.4': 1, 'p1b.5': 2 };
+const SHIPPED_PAIRS: Readonly<Record<string, number>> = { 'p1b.4': 1, 'p1b.5': 2, 'p1b.6': 2 };
 
 describe('matcher version', () => {
   it('B7: the matcher version and the hint version are a shipped pair (a new hint version needs a new matcher version)', () => {
@@ -50,8 +50,8 @@ describe('matcher version', () => {
     expect(DETECTED_HINTS_VERSION, `MATCHER_VERSION ${MATCHER_VERSION} shipped hint version ${SHIPPED_PAIRS[MATCHER_VERSION]}`).toBe(SHIPPED_PAIRS[MATCHER_VERSION]);
   });
 
-  it('is p1b.5 and records the hint version and the mask switch in the run params', async () => {
-    expect(MATCHER_VERSION).toBe('p1b.5');
+  it('is p1b.6 and records the hint version and the mask switch in the run params', async () => {
+    expect(MATCHER_VERSION).toBe('p1b.6');
     expect(DETECTOR_MASKED_FITS_AUTO).toBe(true);
     const { res } = await run(roomOf([plant('p', 3, 2.5)]), [prod('v', 'bitki', 0.5, 1, 0.5)]);
     expect(res.params).toMatchObject({ detectedHintsVersion: 2, detectorMaskedFitsAuto: true });
@@ -263,12 +263,33 @@ describe('curtains bound to an opening: runs before grouping', () => {
     expect(entry(p, 'c').tier).not.toBe('AUTO');
   });
 
-  it('unbound curtains keep the old run rules and are LOW (NO_OPENING): singletons, a box in the SIZE pass', async () => {
+  it('S1c: the unbound curtains of one wall are ONE question (the widest leads, the others follow), no opening is bound and nothing is a run of the opening kind', async () => {
     const r = room([curtain('a', 1, 1), curtain('b', 1, 2.2)], []);
     const { res, p } = await run(r, perde);
-    expect(entry(p, 'a').place).toBeUndefined();
-    expect(entry(p, 'a').groupId).not.toBe(entry(p, 'b').groupId);
-    expect(res.counts).toMatchObject({ openingRuns: 0, lowQuality: 2 });
+    expect(entry(p, 'a')).toMatchObject({ kind: 'question', tier: 'KEEP', reasonCode: 'CURTAIN_BEHIND', question: { key: 'curtain-behind', options: ['window', 'balcony-door', 'none'] }, approximate: true });
+    expect(entry(p, 'a').place).toEqual({ x: 1.6, z: 0.075, width: 2.2, members: ['a', 'b'] });
+    expect(entry(p, 'a').candidates.length).toBeGreaterThan(0);
+    expect(entry(p, 'b')).toMatchObject({ mergedInto: 'a', kind: 'question', groupId: entry(p, 'a').groupId });
+    expect(entry(p, 'b').place).toBeUndefined();
+    expect(res.counts).toMatchObject({ openingRuns: 0, boundCurtains: 0, lowQuality: 2, curtainQuestions: 1, questions: 2 });
+  });
+
+  it('S1c: curtains on different walls are different questions; one with no curtain product to offer is not a question', async () => {
+    const east = det('e', 'textiles.curtain', 1, 2.4, 0.15, [5.925, 0, 2], { anchor: 'WALL', rotationY: -Math.PI / 2 });
+    const { p } = await run(room([curtain('a', 1, 1), east], []), perde);
+    expect(entry(p, 'a').kind).toBe('question');
+    expect(entry(p, 'e').kind).toBe('question');
+    expect(entry(p, 'a').groupId).not.toBe(entry(p, 'e').groupId);
+    const none = await run(room([curtain('a', 1, 1)], []), []);
+    expect(entry(none.p, 'a')).toMatchObject({ kind: 'replace', tier: 'KEEP', candidates: [] });
+  });
+
+  it('S1c: a question is never AUTO, in any mode', async () => {
+    for (const mode of MODES) {
+      const { p } = await run(room([curtain('a', 1.6, 2.8)], []), perde, mode);
+      expect(entry(p, 'a').tier).toBe('KEEP');
+      expect(entry(p, 'a').autoBasis).toBeUndefined();
+    }
   });
 
   it('a bound curtain that is LOW for another reason (inside a RoomPlan box) joins no run and stays a LOW singleton', async () => {
@@ -282,13 +303,14 @@ describe('curtains bound to an opening: runs before grouping', () => {
     expect(entry(p, 'in').mergedInto).toBeUndefined();
   });
 
-  it('R3 gives way to a window: a curtain over a narrow door that also reaches a window binds to the window; over the door alone it is still demoted', async () => {
+  it('a curtain that also reaches a window binds to the window; over a narrow door alone it is the S1c question (R3 turned into the question, owner Q1 (c))', async () => {
     const both = room([curtain('c', 1.6, 1.7)], [opening('door', 'DOOR', 1, 0.9), opening('win', 'WINDOW', 2, 1.2)]);
     const { p } = await run(both, perde);
     expect(entry(p, 'c').reasonCode).not.toBe('R3');
+    expect(entry(p, 'c').kind).toBe('replace');
     expect(entry(p, 'c').place).toMatchObject({ members: ['c'] });
     const doorOnly = room([curtain('c', 1.6, 1.7)], [opening('door', 'DOOR', 1, 0.9)]);
-    expect(entry((await run(doorOnly, perde)).p, 'c')).toMatchObject({ tier: 'KEEP', reasonCode: 'R3', groupId: null });
+    expect(entry((await run(doorOnly, perde)).p, 'c')).toMatchObject({ kind: 'question', tier: 'KEEP', reasonCode: 'CURTAIN_BEHIND' });
   });
 
   // Review B1 (MEDIUM): the 0.4 m reach used to bind a curtain to a narrow interior door it barely covers or does not touch (3 real cases).
@@ -296,10 +318,10 @@ describe('curtains bound to an opening: runs before grouping', () => {
     const door = [opening('door', 'DOOR', 1, 0.9)]; // spans 1.0 .. 1.9 m along wall 0
     for (const [label, width, along] of [['barely covers (25 %)', 0.8, 0.95], ['stands beside it (gap 0.2 m)', 0.6, 0.5]] as const) {
       const { p, res } = await run(room([curtain('c', width, along)], door), perde);
-      expect(entry(p, 'c').place, label).toBeUndefined();
-      expect(entry(p, 'c'), label).toMatchObject({ tier: 'KEEP' });
-      expect(entry(p, 'c').reasonCode, label).not.toBe('R3');
-      expect(res.counts, label).toMatchObject({ boundCurtains: 0, openingRuns: 0, lowQuality: 1 });
+      // Bound to no opening: it is asked about (S1c), at its own box (a place of its own members only), not placed on the door.
+      expect(entry(p, 'c'), label).toMatchObject({ tier: 'KEEP', kind: 'question', reasonCode: 'CURTAIN_BEHIND' });
+      expect(entry(p, 'c').place, label).toMatchObject({ members: ['c'], width: width });
+      expect(res.counts, label).toMatchObject({ boundCurtains: 0, openingRuns: 0, lowQuality: 1, curtainQuestions: 1 });
       expect(detectedPlacementHints(room([curtain('c', width, along)], door), { rejectOpening: (op) => op.type === 'DOOR' && op.width < 1.2 }).get('c')).toMatchObject({ hintQuality: 'LOW', reasons: expect.arrayContaining(['NO_OPENING']) });
     }
   });
@@ -312,12 +334,13 @@ describe('curtains bound to an opening: runs before grouping', () => {
     expect(entry(both.p, 'c').reasonCode).not.toBe('R3');
   });
 
-  it('R3-demoted and not replaceable curtains are not run members', async () => {
-    // 'a' is over the door alone (R3); 'b' is on the window.
+  it('curtains over a narrow door and on a window: the window one is a run of its own, the door one is a question of its own', async () => {
+    // 'a' is over the door alone (asked about); 'b' is on the window.
     const r = room([curtain('a', 0.8, 1.4), curtain('b', 0.9, 3.0)], [opening('door', 'DOOR', 1, 0.9), opening('win', 'WINDOW', 2.5, 1.2)]);
     const { p } = await run(r, perde);
-    expect(entry(p, 'a').reasonCode).toBe('R3');
+    expect(entry(p, 'a').kind).toBe('question');
     expect(entry(p, 'b').place!.members).toEqual(['b']);
+    expect(entry(p, 'b').kind).toBe('replace');
   });
 });
 

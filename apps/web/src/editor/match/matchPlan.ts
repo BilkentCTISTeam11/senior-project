@@ -47,6 +47,10 @@ export const matchedItemIds = (scene: Pick<SceneDocument, 'items'>): string[] =>
 
 // ───────────────────────────── rows (the sheet's model) ─────────────────────────────
 
+/** S1c: the curtain question ("is there a window or a balcony door behind it?"); its answers are `CURTAIN_YES` or `none`. */
+export const isCurtainQuestion = (e: Pick<MatchEntry, 'kind' | 'question'>): boolean => e.kind === 'question' && e.question?.key === 'curtain-behind';
+export const CURTAIN_YES: readonly string[] = ['window', 'balcony-door'];
+
 export type RowKind = 'question' | 'choose' | 'generic' | 'keep';
 /**
  * `open` needs a decision; `placed` is a MATCH item the user has not reviewed ("Önerildi"); `reviewed` a placed one that was accepted

@@ -5243,6 +5243,8 @@
         "climate.air_conditioner": "Air conditioner",
         "lighting.chandelier": "Chandelier",
         "climate.ceiling_fan": "Ceiling fan",
+        "window": "Yes, a window",
+        "balcony-door": "Yes, a balcony door",
         "none": "Neither"
       },
       "reason": {
@@ -5264,6 +5266,8 @@
       "summaryNone": "No suggestions waiting",
       "summaryPlaced_one": "{{count}} object placed in total",
       "summaryPlaced_other": "{{count}} objects placed in total",
+      "curtainNo": "No, keep the box",
+      "curtainBehind": "Is there a window or a balcony door behind it?",
       "questionTitle": "Which one is this: {{options}}?",
       "or": " or ",
       "why": {
@@ -5276,6 +5280,7 @@
         "KITCHEN_RUN": "Kitchen cabinet: the scanned box stays as it is",
         "AUTO_SIZE": "Placed to match the size",
         "AUTO_SIZE_ambiguous": "Placed to match the size · other products of the same size exist",
+        "CURTAIN_BEHIND": "If you say yes, a curtain can be placed where the scanned box is. If you say no, the box stays as it is.",
         "AUTO_SIZE_loose": "A product of nearly the same size was placed (difference: {{n}} cm)",
         "LOW_QUALITY": "Approximate: the box was seen incompletely · {{reason}}"
       },

@@ -514,3 +514,57 @@ export function detectedOpeningRuns(room: DetectedHintRoom, hints: ReadonlyMap<s
   return runs;
 }
 const round4 = (value: number) => Math.round(value * 1e4) / 1e4;
+
+
+// -------------------------------------------------------------------------------------------------------- curtain question runs
+
+/**
+ * M9-7b S1c (owner Q1 (c), spec 3.2b): the curtain boxes that bind to no room opening are ASKED about, one question per wall: "is there a window or a balcony door behind it?".
+ * `ids` are the curtains to ask about (the worker picks them: unbound, still in the plan, not demoted for another reason). The leader is the widest box of the wall (ties: lower
+ * id), `memberIds` are all of them from the wall start, `width` is the span from the first box's start to the last box's end (never more than the wall), centred between them;
+ * `x`/`z` follow the run convention (a box centre: the point on the wall at the span centre moved half the leader's depth into the room). No opening is created or implied.
+ * Curtains with no `along` (no wall within reach) are never asked about. Sorted by wall index.
+ */
+export interface DetectedCurtainQuestion {
+  wallIndex: number;
+  leaderId: string;
+  memberIds: string[];
+  width: number;
+  centreAlong: number;
+  x: number;
+  z: number;
+  rotationY: number;
+  h: number;
+  d: number;
+}
+
+export function detectedCurtainQuestions(room: DetectedHintRoom, hints: ReadonlyMap<string, DetectedHint>, ids: ReadonlySet<string>): DetectedCurtainQuestion[] {
+  const walls = wallsOf(room.floorPolygon);
+  const byObject = new Map(room.capturedObjects.map((o) => [o.id, o]));
+  const byWall = new Map<number, { object: CapturedObject; centre: number }[]>();
+  for (const id of ids) {
+    const object = byObject.get(id);
+    const along = hints.get(id)?.along;
+    if (!object || !along) continue;
+    byWall.set(along.wallIndex, [...(byWall.get(along.wallIndex) ?? []), { object, centre: along.clamped }]);
+  }
+  const out: DetectedCurtainQuestion[] = [];
+  for (const [wallIndex, members] of [...byWall].sort(([a], [b]) => a - b)) {
+    const wall = walls.find((w) => w.index === wallIndex);
+    if (!wall) continue;
+    members.sort((a, b) => a.centre - b.centre || byId(a.object, b.object));
+    const leader = members.reduce((best, m) => (m.object.width > best.object.width + 1e-12 || (Math.abs(m.object.width - best.object.width) <= 1e-12 && m.object.id < best.object.id) ? m : best));
+    const lo = Math.min(...members.map((m) => m.centre - m.object.width / 2));
+    const hi = Math.max(...members.map((m) => m.centre + m.object.width / 2));
+    const width = Math.min(hi - lo, wall.length);
+    const centreAlong = Math.max(width / 2, Math.min(wall.length - width / 2, (lo + hi) / 2));
+    const d = leader.object.depth;
+    out.push({
+      wallIndex, leaderId: leader.object.id, memberIds: members.map((m) => m.object.id), width: round4(width), centreAlong: round4(centreAlong),
+      x: round4(wall.start[0] + wall.dir[0] * centreAlong + (wall.inwardNormal[0] * d) / 2),
+      z: round4(wall.start[1] + wall.dir[1] * centreAlong + (wall.inwardNormal[1] * d) / 2),
+      rotationY: Math.atan2(wall.inwardNormal[0], wall.inwardNormal[1]) + 0, h: Math.max(...members.map((m) => m.object.height)), d,
+    });
+  }
+  return out;
+}

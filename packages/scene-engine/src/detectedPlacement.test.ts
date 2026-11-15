@@ -5,6 +5,7 @@ import {
   DETECTED_HINTS_VERSION,
   DETECTED_REASON_ORDER,
   capturedAxisMask,
+  detectedCurtainQuestions,
   detectedOpeningRuns,
   detectedPlacementHints,
   detectorAxisMask,
@@ -590,5 +591,33 @@ describe('captureQuality (M9-7b S2)', () => {
   });
   it('a corrected box is not hinted at all, whatever its quality says', () => {
     expect(detectedPlacementHints(room({ capturedObjects: [withQ('p', q({ score: 0.1 }), { userCorrected: true })] })).size).toBe(0);
+  });
+});
+
+describe('detectedCurtainQuestions (S1c)', () => {
+  const asked = (r: RoomDocument, ids: string[]) => detectedCurtainQuestions(r, detectedPlacementHints(r), new Set(ids));
+  it('one question per wall: the widest leads, all are members from the wall start, the span is first start to last end, centred between them', () => {
+    const r = room({ capturedObjects: [curtain('a', 0.6, 1), curtain('b', 1.2, 2.4), curtain('c', 0.4, 3)] });
+    const [q] = asked(r, ['a', 'b', 'c']);
+    expect(q).toMatchObject({ wallIndex: 0, leaderId: 'b', memberIds: ['a', 'b', 'c'], width: 2.5, centreAlong: 1.95, x: 1.95, z: 0.075, rotationY: 0, h: 2.4, d: 0.15 });
+  });
+  it('curtains of different walls are different questions, sorted by wall; a curtain with no wall in reach is not asked', () => {
+    const east = obj('e', 'textiles.curtain', [1, 2.4, 0.15], [5.925, 0, 2], { anchor: 'WALL', rotationY: -Math.PI / 2 });
+    const stray = obj('s', 'textiles.curtain', [1, 2.4, 0.15], [3, 0, 2.5], { anchor: 'WALL' }); // 2.5 m from every wall
+    const r = room({ capturedObjects: [curtain('a', 1, 2), east, stray] });
+    const qs = asked(r, ['a', 'e', 's']);
+    expect(qs.map((q) => [q.wallIndex, q.leaderId])).toEqual([[0, 'a'], [1, 'e']]);
+  });
+  it('only the ids asked are in a question, and the span never exceeds the wall', () => {
+    const r = room({ capturedObjects: [curtain('a', 0.5, 0.5), curtain('far', 0.5, 5.5), curtain('other', 1, 3)] });
+    const [q] = asked(r, ['a', 'far']);
+    expect(q!.memberIds).toEqual(['a', 'far']);
+    expect(q!.width).toBeLessThanOrEqual(6);
+    expect(q!.centreAlong).toBeCloseTo(3, 6);
+  });
+  it('is deterministic and asks nothing for an empty set', () => {
+    const r = room({ capturedObjects: [curtain('a', 1, 2)] });
+    expect(asked(r, [])).toEqual([]);
+    expect(asked(r, ['a'])).toEqual(asked(r, ['a']));
   });
 });

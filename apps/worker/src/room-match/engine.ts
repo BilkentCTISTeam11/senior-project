@@ -1,11 +1,11 @@
 import { type ApprovedThresholds, MATCHER_EMBEDDING, type RoomMatchErrorCode, type RoomMatchPass } from '@keyif/jobs';
-import { DETECTED_HINTS_VERSION, detectedOpeningRuns, detectedPlacementHints } from '@keyif/scene-engine';
+import { DETECTED_HINTS_VERSION, detectedCurtainQuestions, detectedOpeningRuns, detectedPlacementHints } from '@keyif/scene-engine';
 import type { DetectionSummary, RoomDocument, RoomOpening } from '@keyif/scene-schema';
 import type { CropReader } from './crop-reader.js';
 import type { CatalogueReader } from './catalogue.js';
 import { openingProposals, OPENINGS_PROPOSAL_MAX_BYTES, type OpeningProduct } from './core/openings.js';
 import { candidateRows, laneSlugs, surfaceProposals } from './core/surface.js';
-import { compatFor, CURTAIN_DOOR_MAX_WIDTH, curtainOverDoor, kitchenCandidates, nestedInRoomPlanBox, objectsFromRoom, plausibilityRules, R1_DECIDE_MARGIN, R1_WEIGHTS, type MatchObject } from './core/objects.js';
+import { compatFor, CURTAIN_DOOR_MAX_WIDTH, kitchenCandidates, nestedInRoomPlanBox, objectsFromRoom, plausibilityRules, R1_DECIDE_MARGIN, R1_WEIGHTS, type MatchObject } from './core/objects.js';
 import { APPROX_MIN_SIZE, buildPlan, DEFAULT_THRESHOLD, SIZE_ONLY_EXTRA } from './core/plan.js';
 import { TAU } from './core/group.js';
 import { DETECTOR_MASKED_FITS_AUTO, SIZE_AUTO_PARAMS } from './core/size-auto.js';
@@ -143,17 +143,15 @@ export const runMatch: RunMatch = async (input, ctx) => {
   const { objects: all, capped } = objectsFromRoom(room, limits.maxObjects, hints);
   if (capped > 0) partialReasons.push('objects over the per-room cap were not matched');
 
-  // R3, R4 and R5 demote an object to KEEP before anything is grouped (a detector false positive must not shape a group).
+  // R4 and R5 (and, before S1c, R3) demote an object to KEEP before anything is grouped (a detector false positive must not shape a group).
   const demoted: DemotedObject[] = [];
   const demotedIds = new Set<string>();
   for (const o of all) {
     if (!o.replaceable) continue;
-    // A curtain bound to an opening (a window, a wide door or a passage; never a narrow interior door) is not over an interior door: R3 gives way to the binding.
-    if (o.category.startsWith('textiles.curtain') && o.source === 'DETECTOR' && !o.hint?.opening && curtainOverDoor(room, o)) {
-      demoted.push({ id: o.id, reasonCode: 'R3', reasonTr: 'Kapının üstünde perde kutusu: algılama hatası, kutu kalsın' });
-    } else if (nestedInRoomPlanBox(o, all)) {
-      demoted.push({ id: o.id, reasonCode: 'R4', reasonTr: 'Başka bir eşyanın kutusunun içinde: kutu kalsın' });
-    } else continue;
+    // S1c (owner Q1 (c), spec 3.2b): R3 (a curtain box over a narrow interior door is a detector false positive) is no longer a silent KEEP. Such a curtain binds to no
+    // opening, so it is ASKED about with the other unbound curtains of its wall ("is there a window or a balcony door behind it?"), see `askedCurtains` below.
+    if (!nestedInRoomPlanBox(o, all)) continue;
+    demoted.push({ id: o.id, reasonCode: 'R4', reasonTr: 'Başka bir eşyanın kutusunun içinde: kutu kalsın' });
     demotedIds.add(o.id);
   }
   // R5: the second box of one floor or ceiling item (the hint names the kept twin). Never when the kept one is itself a box that stays (R3/R4) or not replaceable.
@@ -249,6 +247,19 @@ export const runMatch: RunMatch = async (input, ctx) => {
     runMembers.set(run.leaderId, run.memberIds.filter((id) => id !== run.leaderId));
     for (const id of run.memberIds) if (id !== run.leaderId) followers.add(id);
   }
+  // S1c: the unbound curtains of one wall (no opening to bind to, and not a box that stays for another reason) are ONE question: leader the widest, the others follow it.
+  // They are planned like an opening run (the leader alone, with the span's dims and place), and the proposal turns the leader's entry into the question.
+  const askable = new Set(reclassified.filter((o) => o.replaceable && o.category.startsWith('textiles.curtain') && o.source === 'DETECTOR' && !followers.has(o.id) && !runLeader.has(o.id)
+    && o.hint !== undefined && !o.hint.opening && o.hint.reasons.includes('NO_OPENING') && !o.hint.reasons.includes('INSIDE_ROOMPLAN')).map((o) => o.id));
+  const questions = detectedCurtainQuestions(room, hints, askable);
+  const curtainQuestions = new Set<string>();
+  for (const q of questions) {
+    curtainQuestions.add(q.leaderId);
+    runLeader.set(q.leaderId, { rotationY: q.rotationY, x: q.x, z: q.z, width: q.width, h: q.h, d: q.d } as (typeof runs)[number]);
+    fixedRuns.set(q.leaderId, { x: q.x, z: q.z, width: q.width, members: [...q.memberIds] });
+    runMembers.set(q.leaderId, q.memberIds.filter((id) => id !== q.leaderId));
+    for (const id of q.memberIds) if (id !== q.leaderId) followers.add(id);
+  }
   const matchObjects = reclassified.filter((o) => !followers.has(o.id)).map((o) => {
     const run = runLeader.get(o.id);
     return run ? { ...o, w: run.width, h: run.h, d: run.d, x: run.x, z: run.z, rotationY: run.rotationY } : o;
@@ -270,7 +281,7 @@ export const runMatch: RunMatch = async (input, ctx) => {
   const captured = new Map(room.capturedObjects.map((c) => [c.id, c]));
   const proposal = buildProposal({
     roomId: input.run.roomId, docHash: input.run.docHash, pass: input.run.pass, objects: matchObjects, captured, plan, conflicts, kitchen, demoted, templates: catalogue.proxyTemplates,
-    hints, runMembers, absorbs,
+    hints, runMembers, absorbs, curtainQuestions,
     ...(input.auto ? { auto: { thresholds: input.auto.thresholds, userId: input.run.userId, matcherVersion: input.run.matcherVersion } } : {}),
     ...(input.sizeAuto ? { sizeAuto: true } : {}),
     ...(sizeAutoAmbiguous ? { sizeAutoAmbiguous: true } : {}),
@@ -313,7 +324,7 @@ export const runMatch: RunMatch = async (input, ctx) => {
   const counts = proposalCounts(proposal, {
     ...openingStats, ...surfaceStats,
     objects: all.length, objectsCapped: capped, groups: plan.length, products: catalogue.products.length,
-    productsBoundsMismatch: catalogue.boundsMismatch, photoObjects: photo?.objectsWithVectors ?? 0, photoCrops: photo?.cropsEmbedded ?? 0, photoCropsFailed: photo?.cropsFailed ?? 0, conflicts: conflicts.length, lowQuality: [...hints.values()].filter((h) => h.hintQuality === 'LOW').length, lowQualityShare: hints.size ? Math.round(([...hints.values()].filter((h) => h.hintQuality === 'LOW').length / hints.size) * 1000) / 1000 : 0, hinted: hints.size, r5: demoted.filter((d) => d.reasonCode === 'R5').length, openingRuns: runs.length, boundCurtains: [...hints.values()].filter((h) => h.opening).length, levelEntries: [...hints.values()].filter((h) => h.level).length, r1Decided: conflicts.filter((c) => c.rule === 'R1' && c.decision === 'decided').length, demoted: demoted.length, productsWithColour: catalogue.colours.size,
+    productsBoundsMismatch: catalogue.boundsMismatch, photoObjects: photo?.objectsWithVectors ?? 0, photoCrops: photo?.cropsEmbedded ?? 0, photoCropsFailed: photo?.cropsFailed ?? 0, conflicts: conflicts.length, lowQuality: [...hints.values()].filter((h) => h.hintQuality === 'LOW').length, lowQualityShare: hints.size ? Math.round(([...hints.values()].filter((h) => h.hintQuality === 'LOW').length / hints.size) * 1000) / 1000 : 0, hinted: hints.size, r5: demoted.filter((d) => d.reasonCode === 'R5').length, openingRuns: runs.length, curtainQuestions: curtainQuestions.size, boundCurtains: [...hints.values()].filter((h) => h.opening).length, levelEntries: [...hints.values()].filter((h) => h.level).length, r1Decided: conflicts.filter((c) => c.rule === 'R1' && c.decision === 'decided').length, demoted: demoted.length, productsWithColour: catalogue.colours.size,
   });
   const result: MatchResult = {
     kind: 'proposal', proposal, counts, params: { ...MATCH_PARAMS, ...(input.auto ? { tAuto: input.auto.thresholds.tAuto, autoConfigId: input.auto.configId } : {}), ...(input.sizeAuto ? { sizeAuto: { ...SIZE_AUTO_PARAMS, ...(sizeAutoAmbiguous ? { ambiguous: true } : {}), ...(sizeAutoFits ? { fits: true } : {}) } } : {}), partialReasons }, catalogueVersion: catalogue.version, ...(partialReasons.length ? { partial: true } : {}),

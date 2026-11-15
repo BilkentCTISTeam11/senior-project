@@ -36,7 +36,7 @@ const productJson = (id: string, name: string, port: string, extra: Record<strin
 });
 const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url');
 
-async function mockApi(page: Page, port: string, productExtra: Record<string, unknown> = {}) {
+async function mockApi(page: Page, port: string, productExtra: Record<string, unknown> = {}, override: { room?: unknown; proposal?: unknown } = {}) {
   const calls = { patch: [] as unknown[], put: 0 };
   const scene = JSON.parse(JSON.stringify(emptyScene(ROOM_ID)));
   const design = { id: DESIGN_ID, roomId: ROOM_ID, name: 'Tasarım', version: 1, itemCount: 0, thumbnailUrl: null, scene };
@@ -58,8 +58,8 @@ async function mockApi(page: Page, port: string, productExtra: Record<string, un
     if (path === '/auth/refresh') return json({ statusCode: 401, code: 'UNAUTHORIZED' }, 401);
     if (path === `/designs/${DESIGN_ID}` && method === 'GET') return json({ ...design, ...evaluation });
     if (path === `/designs/${DESIGN_ID}` && method === 'PUT') { calls.put += 1; return json({ ...design, version: 2, scene: route.request().postDataJSON().scene, ...evaluation }); }
-    if (path === `/rooms/${ROOM_ID}`) return json({ id: ROOM_ID, name: 'Salon', source: 'ROOMPLAN', area: 24, ceilingHeight: 2.7, designCount: 1, document: room, updatedAt: '2026-01-01T00:00:00.000Z' });
-    if (path === `/rooms/${ROOM_ID}/match`) return json({ stale: false, designs: {}, run: { id: '0198a000-0000-7000-8000-0000000000c1', pass: 'SIZE', status: 'READY', matcherVersion: 'p1b.0', catalogueVersion: null, counts: null, proposal, decisions: {}, errorCode: null, createdAt: '2026-01-01T00:00:00.000Z', finishedAt: '2026-01-01T00:00:00.000Z' } });
+    if (path === `/rooms/${ROOM_ID}`) return json({ id: ROOM_ID, name: 'Salon', source: 'ROOMPLAN', area: 24, ceilingHeight: 2.7, designCount: 1, document: override.room ?? room, updatedAt: '2026-01-01T00:00:00.000Z' });
+    if (path === `/rooms/${ROOM_ID}/match`) return json({ stale: false, designs: {}, run: { id: '0198a000-0000-7000-8000-0000000000c1', pass: 'SIZE', status: 'READY', matcherVersion: 'p1b.0', catalogueVersion: null, counts: null, proposal: override.proposal ?? proposal, decisions: {}, errorCode: null, createdAt: '2026-01-01T00:00:00.000Z', finishedAt: '2026-01-01T00:00:00.000Z' } });
     if (path === `/rooms/${ROOM_ID}/match/decisions`) { calls.patch.push(route.request().postDataJSON()); return json({ entries: {} }); }
     if (path === '/proxy-meshes' || path === '/categories') return json([]);
     if (path === '/products/batch') return json([productJson('p1', 'Sandalye Alfa', port, productExtra), productJson('p2', 'Koltuk Beta', port, productExtra)]);
@@ -314,4 +314,48 @@ test('toolbar badges: a 44 px angle target, and both badges flip below the toolb
     expect(box.x, `${name} on screen`).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width, `${name} on screen`).toBeLessThanOrEqual(393);
   }
+});
+
+
+/** S1c (owner Q1 (c)): the curtain question in the sheet, phone and desktop: three answers that fit the screen, "yes" offers the (approximate) curtain, "no" closes the row. */
+const curtainBox = (id: string, x: number, w: number) => ({ id, category: 'textiles.curtain', source: 'DETECTOR', anchor: 'WALL', width: w, depth: 0.15, height: 2.4, position: { x, y: 0, z: 0.075 }, rotationY: 0, visible: true, userCorrected: false });
+const curtainRoom = { ...room, capturedObjects: [curtainBox('k1', 1, 1), curtainBox('k2', 2.4, 0.5)] };
+const curtainQuestion = {
+  ...proposal,
+  entries: [
+    entry('k1', { groupId: 'g', kind: 'question', tier: 'KEEP', approximate: true, reasonCode: 'CURTAIN_BEHIND', reasonTr: 'Bu perdenin arkasında pencere ya da balkon kapısı var mı?', question: { key: 'curtain-behind', options: ['window', 'balcony-door', 'none'] }, place: { x: 1.9, z: 0.075, width: 1.9, members: ['k1', 'k2'] } }),
+    entry('k2', { groupId: 'g', mergedInto: 'k1', kind: 'question', tier: 'KEEP', approximate: true, reasonCode: 'CURTAIN_BEHIND', reasonTr: 'x', question: { key: 'curtain-behind', options: ['window', 'balcony-door', 'none'] } }),
+  ],
+};
+test('curtain question: the answers fit the screen; yes offers the curtain and places it, no closes the row', async ({ page, baseURL }) => {
+  const port = new URL(baseURL!).port;
+  await mockApi(page, port, { allowedAnchors: ['WALL'], anchorType: 'WALL', depth: 0.1, height: 2.4, width: 1.6 }, { room: curtainRoom, proposal: curtainQuestion });
+  await page.goto(`/editor/${DESIGN_ID}`);
+  await expect(page.getByTestId('editor')).toBeVisible();
+  await page.getByTestId('match-review').click();
+  const row = page.locator('[data-testid="match-row"][data-captured-id="k1"]');
+  await expect(row).toHaveAttribute('data-row-kind', 'question');
+  await expect(row.getByRole('heading')).toHaveText('Arkasında pencere ya da balkon kapısı var mı?');
+  const viewport = page.viewportSize()!;
+  for (const answer of ['window', 'balcony-door', 'none']) {
+    const box = (await row.locator(`[data-answer="${answer}"]`).boundingBox())!;
+    expect(box.x, answer).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width, answer).toBeLessThanOrEqual(viewport.width + 0.5);
+    expect(box.height, `${answer} touch target`).toBeGreaterThanOrEqual(40);
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  await expect(row.getByTestId('match-candidate')).toHaveCount(0);
+  await row.locator('[data-answer="window"]').click();
+  await expect(row).toHaveAttribute('data-row-state', 'answered');
+  await expect(row.getByTestId('match-candidate')).toHaveCount(1);
+  await expect(row.getByTestId('match-candidate')).toContainText('Yaklaşık');
+  await row.getByTestId('match-candidate').getByRole('button', { name: /Yerleştir/ }).click();
+  await expect(row).toHaveAttribute('data-row-state', 'reviewed');
+  // Back to the boxes, then "no" closes it.
+  await row.getByRole('button', { name: /Kutuya dön/ }).click();
+  await expect(row).toHaveAttribute('data-row-state', 'open');
+  await row.locator('[data-answer="none"]').click();
+  await expect(row).toHaveAttribute('data-row-state', 'answered');
+  await expect(row).toContainText('Yanıtınız: Hayır, kutu kalsın');
+  await expect(row.getByTestId('match-candidate')).toHaveCount(0);
 });

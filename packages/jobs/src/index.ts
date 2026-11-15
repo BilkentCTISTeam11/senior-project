@@ -125,7 +125,7 @@ export interface RoomMatchJob {
  * Bump on every change of the algorithm, its weights or thresholds: it is part of the run identity, so all rooms re-run. A value with
  * characters outside `[A-Za-z0-9._-]` would break the BullMQ job id (custom ids must not contain `:`).
  */
-export const MATCHER_VERSION = 'p1b.5';
+export const MATCHER_VERSION = 'p1b.6';
 // p1b.1 (audit 2026-11-15): a product whose declared size disagrees with its validated GLB's measured bounds by more than 5 % is no longer dropped, it is scored with
 // the GLB bounds (S6); the family used for AUTO is read from the normalised capture key. Entries gain the optional `autoBasis` (ROOM_MATCH_SIZE_AUTO, off by default).
 // p1b.2 (2026-11-15): ROOM_MATCH_SIZE_AUTO_AMBIGUOUS: with it on, size-based AUTO no longer needs the rank-2 margin and candidates of equal score are ordered by colour distance first;
@@ -135,7 +135,9 @@ export const MATCHER_VERSION = 'p1b.5';
 // `fits`, the size error or the orientation choice; mode `fits` places such an entry as `autoLoose`); entries gain the optional `level`, `absorbs` and `axisMask`. An approved p1b.3 PHOTO table stops applying.
 // Also in p1b.4 (M9-7a S5): a w/d swap is scored only for a front-less product (a fronted product is scored the way the editor places it).
 // p1b.5 (2026-11-16, M9-7b S2): the hints read the stored `captureQuality` of a DETECTOR box (per-axis size status instead of the clamp inference, LOW_SCORE / FEW_OBS reasons; `facing` for M9-7a); entries gain nothing new.
-// DETECTED_HINTS_VERSION (scene-engine) 1 shipped with p1b.4, 2 with p1b.5: the pair is pinned in apps/worker detected-hints.test.ts and the hint rules in scene-engine detectedHintsFingerprint.test.ts;
+// p1b.6 (2026-11-16, M9-7b S1c): the unbound curtains of one wall are one question (`kind: 'question'`, `question.key` curtain-behind, candidates kept, `place` = the boxes' span); R3 (a curtain over a
+// narrow interior door) is part of that question instead of a silent KEEP.
+// DETECTED_HINTS_VERSION (scene-engine) 1 shipped with p1b.4, 2 with p1b.5 and p1b.6: the pair is pinned in apps/worker detected-hints.test.ts and the hint rules in scene-engine detectedHintsFingerprint.test.ts;
 // a change of the hint rules is a new DETECTED_HINTS_VERSION and a new MATCHER_VERSION.
 
 /**
