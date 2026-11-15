@@ -255,3 +255,10 @@ residential AP is poor. This changes `DETECTOR-STAIRS-PLAN.md:24`, so it is the 
 - 2026-11-16 read-only check, candidate era8 YAML from server tmp with deployed 59225b4f: 60 homes, 4090 records, stale 0,
   rule frozen_era7_sizes_plus_era8 x60; 88-id scope exactly 540 frames (M41 90, M47 120, M51 60, M52 60, M54 60, M55 90, M60 60),
   85 on 3550; new-class positives only in those 7 stores: stairs 60, balustrade 75, handrail 34.
+- 2026-11-16 deploy f3011141 (owner go): 61 services stopped, deploy_detector.sh tree sha verified, server pytest 531 / 302+11s,
+  restart listening=61/61; label content hash (without revision/saved_at/timing) unchanged on 61 homes (set 0b77e5b77c3f5bd7).
+- 2026-11-16 stairs rows: train 4533 / validation 36 / test 131 Stairs images; 496 already in manifest (other classes), 44 rotated
+  dropped, 4160 new rows -> `public/stairs-rows-era8.jsonl`; `manifest.jsonl` sha 772b6573... saved as `.sha256.pre-era8`.
+  Fetch started with the server `tools/public_download.py fetch` (tmux era8-oi-fetch, log `fetch-era8.log`).
+- Follow-up check at cache time: the 496 existing rows do not list `Stairs` in `classes`; confirm `_build` still emits their stairs
+  boxes (or add Stairs to their row classes in manifest-era8), else ~10% of stairs images lose positives.
