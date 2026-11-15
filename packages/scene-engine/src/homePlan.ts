@@ -19,6 +19,8 @@ import { interiorWallAxis } from './structureOpenings';
 import { structureCorners } from './structures';
 import { roomNetArea } from './roomNetArea';
 import { homeStairs, planStairsFor, type PlanStair } from './homeStairs';
+import type { DollhouseInput, DollhouseSpace } from './homeDollhouse';
+import { spaceVoids, type SpaceVoid } from './homeVoids';
 import type { StairScanObject } from './stairFromScan';
 import { validateZones, zoneAreas } from './zones';
 
@@ -130,6 +132,21 @@ export interface PlanRoom {
   /** P3-4: the room's valid zones in array order (the rest of the room is its own remainder); empty when none or invalid. */
   zones: PlanZone[];
 }
+/**
+ * P3-6q S4: one ring of a gallery void (a tall room's ceiling reaches over this level's floor) on the UPPER level, home frame. A stair
+ * opening is not a `PlanVoid`: it stays `PlanStair.stairwell`. Nothing is drawn on the lower level.
+ */
+export interface PlanVoid {
+  /** `${SpaceVoid.id}:${ring index}`: unique per ring. */
+  id: string;
+  cause: 'SPACE';
+  /** The tall room (its space id). */
+  spaceId: string;
+  /** Home-frame corners, counter-clockwise, no holes (a void with holes comes as several entries). */
+  polygon: Vec2[];
+  /** A point inside the polygon for its label. */
+  labelPoint: Vec2;
+}
 export interface PlanWall {
   spaceId: string;
   structureId: string;
@@ -182,6 +199,8 @@ export interface HomePlan {
   links: PlanLink[];
   /** P3-6b: stairs of this level (up on the lower level, down on the upper one; none in between). */
   stairs: PlanStair[];
+  /** P3-6q S4: the gallery voids whose floor opening is on this level, one entry per ring (additive; stair openings are in `stairs`). */
+  voids: PlanVoid[];
   /** Placed, valid rooms and this level's stair footprints; null when there are none. */
   bounds: PlanBounds | null;
   /** Bounds of the unplaced strip; null when no unplaced room is drawn. */
@@ -273,6 +292,38 @@ const hasPolygon = (s: HomePlanSpace) =>
   s.room.floorPolygon.every((p) => Number.isFinite(p[0]) && Number.isFinite(p[1])) &&
   (!s.placed || (Number.isFinite(s.x) && Number.isFinite(s.z) && Number.isFinite(s.rotationY)));
 
+export interface HomePlanOptions {
+  /** `spaceVoids(...).voids` of the home, to skip the derivation (memoised by the caller); `[]` switches the voids off. */
+  voids?: readonly SpaceVoid[];
+}
+
+/** Ceiling height given to a space that has none (or a non-positive one): it still counts as a floor, but its ceiling can never open a void. */
+const NO_CEILING_HEIGHT = 0.01;
+
+/**
+ * The input of the void derivation (`spaceVoids` needs a `DollhouseInput`: every space with a ceiling height). A space without a usable
+ * ceiling height keeps a placeholder instead of being dropped: as a tall room it makes no void (its ceiling is under every floor), as an
+ * upper room it is still a floor that a tall room below can be cut out of, and is not mistaken for a gap.
+ */
+export function homeVoidInput(input: HomePlanInput): DollhouseInput {
+  return {
+    ...input,
+    spaces: input.spaces.map((s): DollhouseSpace => {
+      const h = s.room.ceilingHeight;
+      return typeof h === 'number' && Number.isFinite(h) && h > 0 ? (s as DollhouseSpace) : { ...s, room: { ...s.room, ceilingHeight: NO_CEILING_HEIGHT } };
+    }),
+  };
+}
+
+/** The gallery voids of the home (`[]` when the derivation throws); one call per home, not per level. */
+export function homeSpaceVoids(input: HomePlanInput): SpaceVoid[] {
+  try {
+    return spaceVoids(homeVoidInput(input)).voids;
+  } catch {
+    return [];
+  }
+}
+
 /**
  * The plan of one level. Rooms of other levels, and links not wholly on this level, are left out.
  *
@@ -281,7 +332,7 @@ const hasPolygon = (s: HomePlanSpace) =>
  * top to bottom in input order with STRIP_GAP between them, each moved so its bounding box starts at the strip x and
  * the running z. They are not part of `bounds` (see `stripBounds` / `extent`) and carry no walls, doors or links.
  */
-export function homePlan(input: HomePlanInput, levelId: string): HomePlan {
+export function homePlan(input: HomePlanInput, levelId: string, options: HomePlanOptions = {}): HomePlan {
   const level = input.levels.find((l) => l.id === levelId);
   const levelElevation = level?.elevation ?? 0;
   const spaces = input.spaces.filter((s) => s.levelId === levelId);
@@ -409,7 +460,15 @@ export function homePlan(input: HomePlanInput, levelId: string): HomePlan {
     if (b) links.push({ id: c.id, kind: 'link', a, b });
   }
 
-  return { rooms, walls, columns, doors, links, stairs, bounds, stripBounds, extent: mergeBounds(bounds, stripBounds) };
+  // Gallery voids of this (upper) level: the rings are already in the home frame, as the placed rooms' polygons are.
+  const voids: PlanVoid[] = (options.voids ?? homeSpaceVoids(input))
+    .filter((v) => v.levelId === levelId)
+    .flatMap((v) => v.rings.map((r, i): PlanVoid => {
+      const polygon = r.map((p): Vec2 => [p[0], p[1]]);
+      return { id: `${v.id}:${i}`, cause: 'SPACE', spaceId: v.spaceId, polygon, labelPoint: labelPointOf(polygon) };
+    }));
+
+  return { rooms, walls, columns, doors, links, stairs, voids, bounds, stripBounds, extent: mergeBounds(bounds, stripBounds) };
 }
 
 /**

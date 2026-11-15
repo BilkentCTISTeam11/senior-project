@@ -1,6 +1,7 @@
 import { effectiveOpeningKind, type OpeningKind, spaceToHome, type Vec2 } from '@keyif/scene-schema';
 import type { DollhouseInput } from './homeDollhouse';
-import { homePlan, type HomePlan, type PlanDoor, type PlanRoom, type PlanWall } from './homePlan';
+import { homePlan, type HomePlan, type PlanDoor, type PlanRoom, type PlanVoid, type PlanWall } from './homePlan';
+import { spaceVoids, type SpaceVoid } from './homeVoids';
 import { signedArea } from './polygon';
 import { homeViewAngle, rotatePlanPoint } from './homeView';
 import { levelFloorReference } from './levelFloor';
@@ -156,6 +157,8 @@ export interface PlanDrawingOptions {
   zeroLevelId?: string | null;
   /** "dış duvar kalınlığı" in metres, when the user entered one: a dashed outer face on A-WALLNME-, never an area. */
   outerWallThickness?: number | null;
+  /** P3-6q: `spaceVoids(input).voids`, when the caller has them memoised; absent = derived here, `[]` draws none. */
+  voids?: readonly SpaceVoid[];
 }
 
 // ----- blocks -----------------------------------------------------------------------------------------------------------
@@ -281,9 +284,12 @@ export function homePlanDrawing(input: DollhouseInput, levelId: string | null, o
   const report: PlanDrawingReport = { unplaced: [], overlapping: [], unknownSwings: [], unmatchedDoors: [] };
   const spaceById = new Map(input.spaces.map((s) => [s.id, s]));
   const drawnWallBodies = new Set<string>();
+  // P3-6q: the gallery voids are derived once for every level's plan.
+  let voids: readonly SpaceVoid[] = options.voids ?? [];
+  if (!options.voids) { try { voids = spaceVoids(input).voids; } catch { voids = []; } }
 
   for (const lvl of shown) {
-    const plan: HomePlan = homePlan(input, lvl.id);
+    const plan: HomePlan = homePlan(input, lvl.id, { voids });
     const levelSpaces = input.spaces.filter((s) => s.levelId === lvl.id);
     const planRoomById = new Map<string, PlanRoom>(plan.rooms.map((r) => [r.spaceId, r]));
     const placedIds = new Set(levelSpaces.filter((s) => s.placed && hasPlanPolygon(s)).map((s) => s.id));
@@ -430,6 +436,9 @@ export function homePlanDrawing(input: DollhouseInput, levelId: string | null, o
 
     // Stairs.
     for (const st of plan.stairs) drawStair(st, P, entities);
+
+    // Gallery voids: the outline the stair opening has, on its layer, and the word "BOŞLUK" at the ring's label point.
+    for (const v of plan.voids) drawVoid(v, P, entities);
   }
 
   report.unplaced.sort((a, b) => a.name.localeCompare(b.name, 'tr') || byId(a.spaceId, b.spaceId));
@@ -562,6 +571,12 @@ function drawOpening(d: PlanDoor, thickness: number, P: (v: Vec2) => PlanPoint, 
   const toward: Vec2 = d.swing.startsWith('INWARD') ? n : [-n[0], -n[1]];
   const theta = Math.atan2(closed[1], closed[0]);
   out.push({ kind: 'insert', layer: PLAN_LAYER.door, block: 'ROLOVE_DOOR', at: hinge, scale: [w, (dot(toward, [-Math.sin(theta), Math.cos(theta)]) >= 0 ? 1 : -1) * w], rotation: theta });
+}
+
+/** A void of a tall room under this level: a closed solid outline (as a stair opening's) and its label, on the stair layer. */
+function drawVoid(v: PlanVoid, P: (v: Vec2) => PlanPoint, out: PlanEntity[]): void {
+  out.push({ kind: 'polyline', layer: PLAN_LAYER.stair, points: v.polygon.map(P), closed: true, dashed: false });
+  out.push({ kind: 'text', layer: PLAN_LAYER.stair, at: P(v.labelPoint), height: PLAN_TEXT_HEIGHT, text: 'BOŞLUK', align: 'center' });
 }
 
 function drawStair(st: PlanStair, P: (v: Vec2) => PlanPoint, out: PlanEntity[]): void {
