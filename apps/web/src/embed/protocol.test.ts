@@ -74,6 +74,23 @@ describe('embed protocol', () => {
   });
 });
 
+describe('homeRoom/deselect and homeRoom/cleared (P3-6q: the host closes the open room)', () => {
+  it('host -> web homeRoom/deselect takes no fields, as object or JSON string; web -> host homeRoom/cleared likewise', () => {
+    expect(parseHostToWeb({ type: 'homeRoom/deselect' })).toEqual({ type: 'homeRoom/deselect' });
+    expect(parseHostToWeb('{"type":"homeRoom/deselect"}')).toEqual({ type: 'homeRoom/deselect' });
+    expect(parseWebToHost({ type: 'homeRoom/cleared' })).toEqual({ type: 'homeRoom/cleared' });
+    expect(parseWebToHost('{"type":"homeRoom/cleared"}')).toEqual({ type: 'homeRoom/cleared' });
+  });
+  it('each direction rejects the other and near misses', () => {
+    expect(parseWebToHost({ type: 'homeRoom/deselect' })).toBeNull(); // host -> web only
+    expect(parseHostToWeb({ type: 'homeRoom/cleared' })).toBeNull(); // web -> host only
+    for (const type of ['homeRoom/deselected', 'HomeRoom/deselect', 'home/deselect', 'homeRoom/deselect ', 'homeRoom/']) expect(parseHostToWeb({ type })).toBeNull();
+    for (const type of ['homeRoom/clear', 'homeRoom/cleared ', 'HomeRoom/cleared']) expect(parseWebToHost({ type })).toBeNull();
+    expect(parseHostToWeb({ type: 'homeRoom/deselect', pad: 'x'.repeat(33 * 1024) })).toBeNull(); // 32 KB limit
+    expect(parseHostToWeb('{"type":"homeRoom/deselect"')).toBeNull();
+  });
+});
+
 describe('summarizeFps', () => {
   it('computes p50 / p10 / avg with nearest rank', () => {
     const buckets = [60, 60, 60, 60, 60, 60, 60, 60, 30, 20];

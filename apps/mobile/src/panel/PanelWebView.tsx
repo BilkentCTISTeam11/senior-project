@@ -21,6 +21,8 @@ const origin = originOf(WEB_URL) ?? WEB_URL;
 
 export interface PanelWebViewProps {
   prefix: PanelScope; path: string; title: string; close: () => void; onHomeRoomSelected?: (spaceId: string, action: 'design' | 'menu') => void;
+  /** P3-6q: the page's open room was cleared there (second tap, level change); the host may close what it showed for that room. */
+  onHomeRoomCleared?: () => void;
   /** P3-6g: the page confirmed it shows a draft revision. */
   onDraftApplied?: (rev: number) => void;
   /** P3-6h: the 3B camera azimuth (radians) the page reports while the user orbits. */
@@ -39,7 +41,7 @@ export interface PanelWebViewProps {
   onLoadFailed?: (reason?: string) => void;
 }
 
-export function PanelWebView({ prefix, path, title, close, onHomeRoomSelected, onDraftApplied, onCameraAzimuth, onStairDrag, onReady, onNotReady, handleRef, bare, onLoadFailed }: PanelWebViewProps) {
+export function PanelWebView({ prefix, path, title, close, onHomeRoomSelected, onHomeRoomCleared, onDraftApplied, onCameraAzimuth, onStairDrag, onReady, onNotReady, handleRef, bare, onLoadFailed }: PanelWebViewProps) {
   const { t, i18n } = useTranslation();
   const insets = useSafeAreaInsets();
   const webRef = useRef<WebView | null>(null);
@@ -79,7 +81,7 @@ export function PanelWebView({ prefix, path, title, close, onHomeRoomSelected, o
     if (!readyRef.current) loadFailed.current?.(detail);
   }, []);
   const reload = useCallback(() => webRef.current?.reload(), []);
-  const bridge = usePanelBridge(prefix, send, { reload, close: leave, fail, homeRoomSelected: onHomeRoomSelected, onDraftApplied, onCameraAzimuth, onStairDrag });
+  const bridge = usePanelBridge(prefix, send, { reload, close: leave, fail, homeRoomSelected: onHomeRoomSelected, homeRoomCleared: onHomeRoomCleared, onDraftApplied, onCameraAzimuth, onStairDrag });
   const { ready, resetReady, onMessage, back } = bridge;
   const readyCallback = useRef(onReady);
   useEffect(() => { readyCallback.current = onReady; }, [onReady]);

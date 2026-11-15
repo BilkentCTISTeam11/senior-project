@@ -32,6 +32,8 @@ export const HostToWebSchema = z.discriminatedUnion('type', [
     mode: z.enum(['upTo', 'only']),
     focus: z.enum(['pair', 'lower', 'upper']),
   }),
+  // P3-6q: the host closed its room sheet/panel for the open room: the page clears its room selection (the walls close again). Nothing selected: no-op.
+  z.object({ type: z.literal('homeRoom/deselect') }),
   // M9-1f part 2: the one-shot hand-off of products the user picked in the capture review. At most 8 ids and short ids: far under the raw
   // message cap (MAX_HOST_MESSAGE_CHARS, checked in parseHostToWeb). The page handles it only for its own `designId` and once per handoffId.
   z.object({
@@ -81,6 +83,8 @@ export const WebToHostSchema = z.discriminatedUnion('type', [
   }),
   /** P3-3e: `design` = the Tasarla button (open the room in the editor), `menu` = the room's other actions; missing = `menu` (older pages). */
   z.object({ type: z.literal('homeRoom/selected'), spaceId: z.string().min(1).max(64), action: z.enum(['design', 'menu']).optional() }),
+  /** P3-6q: the page's open room was cleared (second tap, level change or the host's `homeRoom/deselect`); sent once per clearing, never when nothing was open. */
+  z.object({ type: z.literal('homeRoom/cleared') }),
   z.object({ type: z.literal('homeStair/draftApplied'), rev: z.number().int().nonnegative() }),
   /** The 3B camera's azimuth (radians, camera-to-target direction on the XZ plane, `atan2(dx, dz)`); the arrows follow the screen. */
   z.object({ type: z.literal('homeStair/camera'), azimuth: z.number().finite() }),

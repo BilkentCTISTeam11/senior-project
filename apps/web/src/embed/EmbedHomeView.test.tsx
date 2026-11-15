@@ -77,7 +77,7 @@ it('renders the dollhouse, posts ready once and homeRoom/selected on a room tap,
   // P3-6p: the phone's room view opens the selected room (opt-in prop of the shared web component).
   expect(state.props.at(-1)!.openSelected).toBe(true);
   expect(state.props.at(-1)!.outerWalls).toBe('tall'); // like the web home page
-  // A second tap on the open room closes it (no new host message).
+  // A second tap on the open room closes it (and tells the host: homeRoom/cleared, see the tests below).
   await act(async () => house().click());
   expect(house().dataset.selected).toBe('');
 });
@@ -89,6 +89,81 @@ it('a level change clears the room selection', async () => {
   expect(house().dataset.selected).toBe('s1');
   await act(async () => { [...container.querySelectorAll<HTMLElement>('[role="tab"]')][1]!.click(); });
   expect(house().dataset.selected).toBe('');
+});
+
+const cleared = { type: 'homeRoom/cleared' };
+const deselect = { type: 'homeRoom/deselect' };
+const receive = (raw: unknown) => act(async () => { window.__keyifHostReceive?.(raw); });
+
+it('homeRoom/deselect from the host clears the room selection (walls close) and reports homeRoom/cleared exactly once', async () => {
+  const postMessage = vi.fn(); window.ReactNativeWebView = { postMessage };
+  const { container } = await render();
+  const house = () => container.querySelector<HTMLElement>('[data-testid="dollhouse"]')!;
+  await act(async () => house().click());
+  expect(house().dataset.selected).toBe('s1');
+  expect(messages(postMessage).filter((m) => m.type === 'homeRoom/cleared')).toEqual([]);
+  await receive(deselect);
+  expect(house().dataset.selected).toBe('');
+  expect(state.props.at(-1)!.selectedSpaceId).toBeNull();
+  expect(messages(postMessage).filter((m) => m.type === 'homeRoom/cleared')).toEqual([cleared]);
+  // A second deselect (the selection is already gone) answers nothing: no echo loop with a host that reacts to the report.
+  await receive(deselect);
+  expect(messages(postMessage).filter((m) => m.type === 'homeRoom/cleared')).toEqual([cleared]);
+  expect(messages(postMessage).filter((m) => m.type === 'homeRoom/selected')).toEqual([{ type: 'homeRoom/selected', spaceId: 's1' }]);
+});
+
+it('homeRoom/deselect with nothing selected does nothing', async () => {
+  const postMessage = vi.fn(); window.ReactNativeWebView = { postMessage };
+  const { container } = await render();
+  await receive(deselect);
+  await receive(JSON.stringify(deselect));
+  expect(container.querySelector<HTMLElement>('[data-testid="dollhouse"]')!.dataset.selected).toBe('');
+  expect(messages(postMessage)).toEqual([{ type: 'ready' }]);
+});
+
+it('a malformed homeRoom/deselect, and one that does not come through the host bridge, leaves the selection alone', async () => {
+  const postMessage = vi.fn(); window.ReactNativeWebView = { postMessage };
+  const { container } = await render();
+  const house = () => container.querySelector<HTMLElement>('[data-testid="dollhouse"]')!;
+  await act(async () => house().click());
+  for (const bad of ['homeRoom/deselect', '{"type":"homeRoom/deselect"', { type: 'homeRoom/deselected' }, { type: 'HomeRoom/deselect' }, { type: 'homeRoom/deselect', pad: 'x'.repeat(33 * 1024) }, { type: 'homeRoom/cleared' }, null, 7]) await receive(bad);
+  // In the native WebView the page never listens to window messages: a post from any origin (even a parent frame) is ignored.
+  await act(async () => { window.dispatchEvent(new MessageEvent('message', { data: deselect, origin: 'https://evil.example', source: window.parent })); });
+  expect(house().dataset.selected).toBe('s1');
+  expect(messages(postMessage).filter((m) => m.type === 'homeRoom/cleared')).toEqual([]);
+});
+
+it('every clearing of the open room reports homeRoom/cleared once: a second tap and a level change, and the host reacts to none of them with a deselect', async () => {
+  const postMessage = vi.fn(); window.ReactNativeWebView = { postMessage };
+  const { container } = await render();
+  const house = () => container.querySelector<HTMLElement>('[data-testid="dollhouse"]')!;
+  const clearedCount = () => messages(postMessage).filter((m) => m.type === 'homeRoom/cleared').length;
+  await act(async () => house().click());
+  await act(async () => house().click());
+  expect(house().dataset.selected).toBe('');
+  expect(clearedCount()).toBe(1);
+  await act(async () => house().click());
+  await act(async () => { [...container.querySelectorAll<HTMLElement>('[role="tab"]')][1]!.click(); });
+  expect(house().dataset.selected).toBe('');
+  expect(clearedCount()).toBe(2);
+  // Changing the level with nothing open reports nothing.
+  await act(async () => { [...container.querySelectorAll<HTMLElement>('[role="tab"]')][0]!.click(); });
+  expect(clearedCount()).toBe(2);
+});
+
+it('homeRoom/deselect does nothing in the editor, and leaves the overview stage alone', async () => {
+  const postMessage = vi.fn(); window.ReactNativeWebView = { postMessage };
+  const editorView = await render('/embed/home/h1?editor=1');
+  await receive(deselect);
+  expect(messages(postMessage).some((m) => m.type === 'homeRoom/cleared')).toBe(false);
+  await act(async () => { root.unmount(); });
+  editorView.container.remove();
+  state.home = stairHome;
+  const { container } = await render();
+  await click(container, 'tap-room-sa');
+  await receive(deselect);
+  expect(stageOf(container)).toBe('room:l1:sa');
+  expect(messages(postMessage).some((m) => m.type === 'homeRoom/cleared')).toBe(false);
 });
 
 it('shows level tabs sorted by sortOrder and switches the level passed to the dollhouse', async () => {

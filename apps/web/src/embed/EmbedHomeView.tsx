@@ -107,6 +107,16 @@ function EmbeddedHome({ id }: { id: string | undefined }) {
   const levelIdsRef = useRef<ReadonlySet<string> | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
+  // The open room, readable from the host-message subscription (subscribed once) and from event handlers without a stale closure.
+  const selectedRef = useRef<string | null>(null);
+  const select = useCallback((spaceId: string | null) => { selectedRef.current = spaceId; setSelected(spaceId); }, []);
+  // The one way the open room closes (second tap, level change, host `homeRoom/deselect`): the walls close and the host hears it once.
+  // With nothing open it does nothing and says nothing, so a host that answers the report can never start a loop.
+  const clearSelection = useCallback(() => {
+    if (selectedRef.current === null) return;
+    select(null);
+    postToHost({ type: 'homeRoom/cleared' });
+  }, [select]);
   const sentReady = useRef(false);
   const authenticated = useRef(false);
   const sentLogin = useRef(false);
@@ -158,13 +168,14 @@ function EmbeddedHome({ id }: { id: string | undefined }) {
       setDraft(null);
       postToHost({ type: 'nav', path: '/' });
     }
+    else if (message.type === 'homeRoom/deselect') clearSelection();
     else if (message.type === 'homeStair/draft' && editor) setDraft((current) => (current && message.rev < current.rev ? current : message));
     else if (message.type === 'homeStair/view' && editor) {
       // An unknown level is ignored. While the home is still loading the check waits until the level is used (see `levelId`).
       if (message.levelId !== null && levelIdsRef.current && !levelIdsRef.current.has(message.levelId)) return;
       setView({ levelId: message.levelId, mode: message.mode, focus: message.focus });
     }
-  }), [editor]);
+  }), [editor, clearSelection]);
   // The host's home version (`homeUpdatedAt` on a draft) is newer than the cached home (the host saved a change, e.g. "Align to floor"):
   // refetch the home, once per value, so the preview never keeps an old floor height.
   const wantedAt = editor ? draft?.homeUpdatedAt : undefined;
@@ -249,7 +260,7 @@ function EmbeddedHome({ id }: { id: string | undefined }) {
           <Tabs
             tabs={levels.map((l) => ({ id: l.id, label: l.name }))}
             value={levelId}
-            onChange={(level) => { setPicked(level); setSelected(null); }}
+            onChange={(level) => { setPicked(level); clearSelection(); }}
             label={t('homes.plan.levels')}
             idPrefix={TABS}
           />
@@ -266,8 +277,8 @@ function EmbeddedHome({ id }: { id: string | undefined }) {
               selectedSpaceId={editor ? null : selected}
               openSelected={!editor}
               outerWalls={editor ? undefined : 'tall'}
-              // A tap on the already open room closes it again (back to every wall low); the host has no panel-close message.
-              onSelect={(spaceId) => { if (editor) return; if (spaceId === selected) { setSelected(null); return; } setSelected(spaceId); postToHost({ type: 'homeRoom/selected', spaceId }); }}
+              // A tap on the already open room closes it again (back to every wall low) and tells the host (`homeRoom/cleared`).
+              onSelect={(spaceId) => { if (editor) return; if (spaceId === selected) { clearSelection(); return; } select(spaceId); postToHost({ type: 'homeRoom/selected', spaceId }); }}
               draft={editor ? { rev: appliedRev ?? 0 } : undefined}
               focus={editor ? focus ?? undefined : undefined}
               levelMode={levelMode}

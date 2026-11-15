@@ -129,6 +129,17 @@ it('passes the homeRoom/selected action to homeRoomSelected; a message without a
   expect(homeRoomSelected).toHaveBeenLastCalledWith('s3', 'menu');
   await hook.unmount();
 });
+it('passes homeRoom/cleared to homeRoomCleared and ignores it when unset', async () => {
+  const send = jest.fn();
+  const homeRoomCleared = jest.fn();
+  const hook = await renderHook(() => usePanelBridge('/embed/home/h1', send, { reload: jest.fn(), close: jest.fn(), fail: jest.fn(), homeRoomCleared }));
+  await act(async () => { hook.result.current.onMessage({ type: 'homeRoom/cleared' }); });
+  expect(homeRoomCleared).toHaveBeenCalledTimes(1);
+  await hook.unmount();
+  const bare = await renderHook(() => usePanelBridge('/embed/home/h1', send, { reload: jest.fn(), close: jest.fn(), fail: jest.fn() }));
+  await act(async () => { bare.result.current.onMessage({ type: 'homeRoom/cleared' }); });
+  await bare.unmount();
+});
 it('reports homeStair/draftApplied to onDraftApplied and ignores it when unset', async () => {
   const send = jest.fn();
   const onDraftApplied = jest.fn();
