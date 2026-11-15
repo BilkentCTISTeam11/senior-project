@@ -5259,6 +5259,8 @@
       "summaryNone": "Bekleyen öneri yok",
       "summaryPlaced_one": "toplam {{count}} eşya yerleştirildi",
       "summaryPlaced_other": "toplam {{count}} eşya yerleştirildi",
+      "curtainNeedsWindow": "Perdeyi yerleştirmek için bu duvara pencere eklemen gerekiyor.",
+      "curtainNeedsDoor": "Perdeyi yerleştirmek için bu duvara balkon kapısı eklemen gerekiyor.",
       "curtainNo": "Hayır, kutu kalsın",
       "curtainBehind": "Arkasında pencere ya da balkon kapısı var mı?",
       "questionTitle": "Bu hangisi: {{options}}?",
@@ -5273,7 +5275,7 @@
         "KITCHEN_RUN": "Mutfak dolabı: taranan kutu olduğu gibi duruyor",
         "AUTO_SIZE": "Ölçüye göre yerleştirildi",
         "AUTO_SIZE_ambiguous": "Ölçüye göre yerleştirildi · aynı ölçüde başka ürünler de var",
-        "CURTAIN_BEHIND": "Evet derseniz perde, taradığınız kutunun yerine yerleştirilebilir. Hayır derseniz kutu olduğu gibi kalır.",
+        "CURTAIN_BEHIND": "Evet derseniz cevabınız kaydedilir; perde yerleşebilmesi için bu duvarda pencere ya da balkon kapısı olması gerekir. Hayır derseniz kutu olduğu gibi kalır.",
         "AUTO_SIZE_loose": "Ölçüsü yakın bir ürün yerleştirildi (fark: {{n}} cm)",
         "LOW_QUALITY": "Yaklaşık: kutu eksik görüldü · {{reason}}"
       },

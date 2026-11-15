@@ -23,6 +23,7 @@ import {
 import { withCapturedEdit } from '../capturedEdits';
 import type { EditorProduct } from '../editor.api';
 import { guestsOf } from '../guests';
+import { hangMatchedCurtain } from './matchCurtain';
 import { buildMatchedItem, type MatchBlockReason } from './matchPlacement';
 import type { MatchDesignDecisions, MatchEntry, MatchProposal, MatchTier } from './matchTypes';
 
@@ -91,7 +92,8 @@ function stateOf(row: Pick<MatchRow, 'entries' | 'entry'>, scene: SceneDocument,
   if (user > 0) return { state: 'userPlaced', itemIds };
   if (hidden === row.entries.length) return { state: 'hidden', itemIds };
   if (d === 'kept') return { state: 'kept', itemIds };
-  if (d === 'answered') return { state: 'answered', itemIds };
+  // LOW: an answer stored for an entry that is no question any more (a later run bound the curtain to an opening) is ignored.
+  if (d === 'answered' && row.entry.kind === 'question') return { state: 'answered', itemIds };
   return { state: 'open', itemIds };
 }
 
@@ -253,7 +255,10 @@ export function planMatchApply(ctx: MatchApplyContext, picks: readonly MatchPick
     });
     if (!built.ok) { skip(object.id, built.reason); continue; }
     const item = { id: ctx.newId(), ...built.item };
-    const next = withCapturedEdit({ ...scene, items: [...scene.items, item] }, object.id, { replacedByItemId: item.id });
+    // H2: a curtain the matcher bound to a window or door hangs on that opening's rail, made in this same commit when it has none (the validator's rail rule is unchanged).
+    const added = { ...scene, items: [...scene.items, item] };
+    const hung = hangMatchedCurtain(room, added, item, product, ctx.newId) ?? added;
+    const next = withCapturedEdit(hung, object.id, { replacedByItemId: item.id });
     if (ctx.blocksNew(scene, next)) { skip(object.id, 'blocked'); continue; }
     scene = next;
     placed.push({ capturedId: object.id, itemId: item.id });

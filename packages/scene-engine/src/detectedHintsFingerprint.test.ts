@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import type { CapturedObject, RoomDocument, RoomOpening } from '@keyif/scene-schema';
-import { DETECTED_HINTS_VERSION, detectedOpeningRuns, detectedPlacementHints } from './detectedPlacement';
+import { DETECTED_HINTS_VERSION, detectedCurtainQuestions, detectedOpeningRuns, detectedPlacementHints } from './detectedPlacement';
 
 /**
  * M9-7b review B7. `DETECTED_HINTS_VERSION` is written into every run's params and says which hint rules produced a proposal. The rules live in
@@ -15,7 +15,7 @@ import { DETECTED_HINTS_VERSION, detectedOpeningRuns, detectedPlacementHints } f
 /** Version 1 is the hint set of p1b.4 (its fixture is gone: S2 added objects, so only the CURRENT version is verified); keep the old entries as the record. */
 const FINGERPRINTS: Readonly<Record<number, string>> = {
   1: '368cb32da0c79b52',
-  2: 'a51223c38fb6745c',
+  2: '64ed8f17bd443801',
 };
 
 const CEILING = 2.6;
@@ -48,7 +48,10 @@ const room = {
 const fingerprint = (): string => {
   const hints = detectedPlacementHints(room, { rejectOpening: (op) => op.type === 'DOOR' && op.width < 1.2 });
   const runs = detectedOpeningRuns(room, hints);
-  const body = JSON.stringify({ hints: [...hints.entries()].sort(([a], [b]) => (a < b ? -1 : 1)), runs });
+  // S1c: the unbound curtains the worker asks about (unbound, NO_OPENING, not inside a RoomPlan box), one question per wall.
+  const asked = new Set([...hints].filter(([id, h]) => id.startsWith('c-') && !h.opening && h.reasons.includes('NO_OPENING') && !h.reasons.includes('INSIDE_ROOMPLAN')).map(([id]) => id));
+  const questions = detectedCurtainQuestions(room, hints, asked);
+  const body = JSON.stringify({ hints: [...hints.entries()].sort(([a], [b]) => (a < b ? -1 : 1)), runs, questions });
   return createHash('sha256').update(body).digest('hex').slice(0, 16);
 };
 
@@ -59,6 +62,7 @@ describe('DETECTED_HINTS_VERSION is tied to the rules (review B7)', () => {
     for (const r of ['CLAMPED_W', 'CLAMPED_H', 'PAST_WALL_END', 'NO_OPENING', 'FRAGMENT', 'LIFTED_TO_LEVEL', 'STRADDLES_LEVEL', 'INSIDE_ROOMPLAN', 'DUPLICATE', 'LOW_SCORE', 'FEW_OBS'] as const) expect(reasons.has(r), r).toBe(true);
     expect([...hints.values()].some((h) => h.opening)).toBe(true);
     expect(detectedOpeningRuns(room, hints).length).toBeGreaterThan(0);
+    expect(detectedCurtainQuestions(room, hints, new Set(['c-far', 'c-float'])).length).toBeGreaterThan(0);
   });
 
   it('the current version has a fingerprint and the rules still produce it: a rule change needs a version bump (and a new entry)', () => {

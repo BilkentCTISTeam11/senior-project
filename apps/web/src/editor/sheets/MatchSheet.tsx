@@ -295,9 +295,11 @@ function MatchRowView({ row, label, note, readOnly, yawContexts, onNotes }: { ro
   const titleId = `match-row-${row.key}`;
   const reasonId = `${titleId}-why`;
   const choosing = row.state === 'open' || row.state === 'answered' || row.state === 'placed' || row.state === 'reviewed';
-  // S1c: a curtain question offers its candidates only after a "yes" (window or balcony door) or once an item stands for it; open or answered "none" they stay hidden.
+  // S1c: a curtain question never offers a curtain while it is open or answered. After a "yes" the editor still cannot hang a curtain here: a rail belongs to a window or a
+  // door and the room has none on this wall (adding one to the design is not supported yet, see the spec), so the row says what is needed instead of a dead-end placement.
   const curtainAsk = isCurtainQuestion(entry);
-  const curtainOpen = curtainAsk && row.state !== 'placed' && row.state !== 'reviewed' && !(answer !== undefined && CURTAIN_YES.includes(answer));
+  const curtainOpen = curtainAsk && row.state !== 'placed' && row.state !== 'reviewed';
+  const curtainYes = curtainAsk && row.state === 'answered' && answer !== undefined && CURTAIN_YES.includes(answer);
   const candidates = choosing && !curtainOpen ? entry.candidates.filter((c) => products[c.productId]) : [];
   // M9-7a: the size a row shows is the product as it will be PLACED (a fronted product the matcher scored sideways is placed direct), so the delta and
   // "Sığmayabilir" are recomputed for that orientation. A front-less or direct candidate keeps the matcher's numbers.
@@ -398,6 +400,8 @@ function MatchRowView({ row, label, note, readOnly, yawContexts, onNotes }: { ro
           </button>
         </div>
       )}
+
+      {curtainYes && <p data-testid="match-curtain-needs" className="mt-2 text-sm text-ink-700">{t(answer === 'balcony-door' ? 'editor.match.curtainNeedsDoor' : 'editor.match.curtainNeedsWindow')}</p>}
 
       {facing.length > 0 && (
         <div className="mt-2 flex flex-wrap items-center gap-2" data-testid="match-facing">

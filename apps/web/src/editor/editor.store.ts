@@ -2364,15 +2364,35 @@ function turnLooseItem(
 }
 
 /** `scene` without the items in `removed` (and their lighting entries, fixture link and captured replacements). */
-export function withoutItems(scene: SceneDocument, removed: ReadonlySet<string>): SceneDocument {
+export function withoutItems(scene: SceneDocument, removed: ReadonlySet<string>, room?: RoomDocument | null): SceneDocument {
   let next = scene;
   for (const edit of scene.capturedEdits ?? []) {
     if (edit.replacedByItemId && removed.has(edit.replacedByItemId))
       next = withCapturedEdit(next, edit.capturedId, { replacedByItemId: undefined });
+    // M9-7 review H1: the boxes this item's apply hid (a curtain run's other boxes, R5 twins) come back with it, whichever way it goes: a swap (whose apply hides them again
+    // with the new item's id), the delete key, a removal by the AI, a revert. A box the user hid carries no marker and stays hidden.
+    if (edit.hidden && edit.hiddenByItemId && removed.has(edit.hiddenByItemId))
+      next = withCapturedEdit(next, edit.capturedId, { hidden: undefined });
+  }
+  // M9-7 review H2: a rail the removed item's MATCH placement created goes with it, unless another item still hangs on it (a rail the user added carries no marker). With the room the
+  // test is geometric (a wall item whose centre lies on the rail's span); without it any other wall item on that wall keeps the rail (never remove one that carries something).
+  const items = scene.items.filter((i) => !removed.has(i.id));
+  const walls = room ? wallsOf(room.floorPolygon) : undefined;
+  const carries = (rail: CurtainRail, i: PlacedItem): boolean => {
+    if (i.anchor !== 'WALL' || i.wallIndex !== rail.wallIndex) return false;
+    const wall = walls?.[rail.wallIndex];
+    if (!wall) return true;
+    const along = (i.position.x - wall.start[0]) * wall.dir[0] + (i.position.z - wall.start[1]) * wall.dir[1];
+    return along >= rail.offset - 1e-6 && along <= rail.offset + rail.length + 1e-6;
+  };
+  const rails = (scene.curtainRails ?? []).filter((rail) => !rail.createdByItemId || !removed.has(rail.createdByItemId) || items.some((i) => carries(rail, i)));
+  if (rails.length !== (scene.curtainRails ?? []).length) {
+    if (rails.length) next = { ...next, curtainRails: rails };
+    else { const { curtainRails: _gone, ...rest } = next; next = rest; }
   }
   return {
     ...next,
-    items: scene.items.filter((i) => !removed.has(i.id)),
+    items,
     lighting: {
       ...scene.lighting,
       ...(scene.lighting.fixtureItemId && removed.has(scene.lighting.fixtureItemId) ? { fixtureItemId: null } : {}),
@@ -4420,7 +4440,7 @@ const state: EditorState = {
     if (readOnly || !room || !scene) return null;
     let plan: MatchApplyPlan | null = null;
     get().commit((current) => {
-      const base = options.removeItemIds?.length ? withoutItems(current, new Set(options.removeItemIds)) : current;
+      const base = options.removeItemIds?.length ? withoutItems(current, new Set(options.removeItemIds), room) : current;
       // M9-7a: a flip or turn the user gave the items being swapped out survives (computed on the scene BEFORE the removal).
       const keepTurn = options.removeItemIds?.length ? keepTurns({ room, scene: current, products: get().products }, picks, options.removeItemIds) : undefined;
       plan = matchPlanFor(get(), base, picks, { ...options, ...(keepTurn ? { keepTurn } : {}) });
@@ -4438,7 +4458,7 @@ const state: EditorState = {
     if (readOnly || !room || !scene) return null;
     let plan: MatchRevertPlan | null = null;
     get().commit((current) => {
-      plan = planMatchRevert({ scene: current, proposal: context.proposal, decisions: context.decisions, remove: withoutItems }, only);
+      plan = planMatchRevert({ scene: current, proposal: context.proposal, decisions: context.decisions, remove: (s, ids) => withoutItems(s, ids, room) }, only);
       return plan.scene;
     });
     return plan;
@@ -5783,7 +5803,7 @@ const state: EditorState = {
     // CV3-03 §8.5 (m10) and review m4: guests on or in a removed item go too (transitively), and a run left empty goes
     // with the partner's corner entry.
     const { removed, scene: pruned } = removalPlan(current, id);
-    get().commit((s) => withoutItems(s.kitchenRuns ? { ...s, kitchenRuns: pruned.kitchenRuns } : s, removed));
+    get().commit((s) => withoutItems(s.kitchenRuns ? { ...s, kitchenRuns: pruned.kitchenRuns } : s, removed, get().room));
     // The root and every removed guest: neither the selection nor the hover may point at a deleted child.
     const { selectedId, hoveredItemId } = get();
     if (selectedId && removed.has(selectedId)) set(selectionPatch(null));

@@ -695,6 +695,11 @@ export const CurtainRailSchema = z
     height: z.number().positive().max(10),
     mount: CurtainRailMountSchema.optional(),
     /**
+     * M9-7 review H2: the item whose MATCH placement created this rail (a curtain matched to a window or door that had none). Removing that item takes the rail with it,
+     * unless another item now hangs on it; a rail the user added carries no marker and is never removed with a curtain.
+     */
+    createdByItemId: z.string().min(1).optional(),
+    /**
      * CV2-21: 1-3 layers, back to front (needs the `curtain-layers-v1` capability: an older client would strip this key on save).
      * Absent = the legacy single layer: every curtain on the rail hangs at layer 0, exactly as before.
      */

@@ -192,7 +192,9 @@ export function reopenQuestion(row: MatchRow): void {
   const state = editor();
   const ids = new Set(row.entries.map((e) => e.capturedId));
   for (const id of row.entry.conflict?.members ?? []) ids.add(id);
-  const hidden = [...ids].filter((id) => state.scene?.capturedEdits?.some((e) => e.capturedId === id && e.hidden));
+  // Only the boxes the ANSWER hid come back (an R1/R2 "Hiçbiri" hides through `hideCapturedMany`, unmarked). A box a placement hid carries `hiddenByItemId` and comes back
+  // with its item; a curtain question hides nothing, so a box the user hid is never shown by "Yanıtı değiştir".
+  const hidden = isCurtainQuestion(row.entry) ? [] : [...ids].filter((id) => state.scene?.capturedEdits?.some((e) => e.capturedId === id && e.hidden && !e.hiddenByItemId));
   if (hidden.length > 0) state.commit((scene) => hidden.reduce((next, id) => withCapturedEdit(next, id, { hidden: undefined }), scene));
   ui().decide([{ capturedId: row.entry.capturedId, state: 'reverted' }]);
 }

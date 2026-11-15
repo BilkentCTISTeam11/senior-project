@@ -160,9 +160,11 @@ function SceneContents({ stairView }: { stairView: RoomStairView }) {
   // M9-7b S1b (owner Q6 (a)): unedited detector boxes are DRAWN at the pose the matcher's hints give them (display only: ids, picking, hide and replace stay on the real
   // objects). Behind the match flag, like the hints themselves: without the matcher there is nothing the corrected pose agrees with.
   const displayHints = useMemo(() => (matchWebEnabled() && room ? detectedHintsForDisplay(room) : undefined), [room]);
+  // Only the design's per-box edits matter for the display (which boxes the user touched), not every other scene change.
+  const capturedEdits = scene?.capturedEdits;
   const display = useMemo(
-    () => (displayHints && room ? detectedDisplayObjects(room, scene, captured, displayHints) : undefined),
-    [displayHints, room, scene, captured],
+    () => (displayHints && room ? detectedDisplayObjects(room, { capturedEdits }, captured, displayHints) : undefined),
+    [displayHints, room, capturedEdits, captured],
   );
   // Task 59: a marker shows while its issue is fresh, the issues panel is open, or the item is hovered or selected.
   const { blocked, warned } = useVisibleIssueIds();

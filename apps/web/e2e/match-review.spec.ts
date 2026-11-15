@@ -327,9 +327,10 @@ const curtainQuestion = {
     entry('k2', { groupId: 'g', mergedInto: 'k1', kind: 'question', tier: 'KEEP', approximate: true, reasonCode: 'CURTAIN_BEHIND', reasonTr: 'x', question: { key: 'curtain-behind', options: ['window', 'balcony-door', 'none'] } }),
   ],
 };
-test('curtain question: the answers fit the screen; yes offers the curtain and places it, no closes the row', async ({ page, baseURL }) => {
+const PERDE = { categorySlug: 'perde', allowedAnchors: ['WALL'], anchorType: 'WALL', depth: 0.1, height: 2.4, width: 1.6 };
+test('curtain question: the answers fit the screen; yes stores the answer and says what is needed (no dead-end placement), no closes the row', async ({ page, baseURL }) => {
   const port = new URL(baseURL!).port;
-  await mockApi(page, port, { allowedAnchors: ['WALL'], anchorType: 'WALL', depth: 0.1, height: 2.4, width: 1.6 }, { room: curtainRoom, proposal: curtainQuestion });
+  await mockApi(page, port, PERDE, { room: curtainRoom, proposal: curtainQuestion });
   await page.goto(`/editor/${DESIGN_ID}`);
   await expect(page.getByTestId('editor')).toBeVisible();
   await page.getByTestId('match-review').click();
@@ -344,18 +345,39 @@ test('curtain question: the answers fit the screen; yes offers the curtain and p
     expect(box.height, `${answer} touch target`).toBeGreaterThanOrEqual(40);
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
-  await expect(row.getByTestId('match-candidate')).toHaveCount(0);
   await row.locator('[data-answer="window"]').click();
   await expect(row).toHaveAttribute('data-row-state', 'answered');
-  await expect(row.getByTestId('match-candidate')).toHaveCount(1);
-  await expect(row.getByTestId('match-candidate')).toContainText('Yaklaşık');
-  await row.getByTestId('match-candidate').getByRole('button', { name: /Yerleştir/ }).click();
-  await expect(row).toHaveAttribute('data-row-state', 'reviewed');
-  // Back to the boxes, then "no" closes it.
-  await row.getByRole('button', { name: /Kutuya dön/ }).click();
+  await expect(row.getByTestId('match-curtain-needs')).toHaveText('Perdeyi yerleştirmek için bu duvara pencere eklemen gerekiyor.');
+  await expect(row.getByTestId('match-candidate')).toHaveCount(0);
+  await expect(row).not.toContainText('Yerleştirilemedi');
+  await row.getByRole('button', { name: /Yanıtı değiştir/ }).click();
   await expect(row).toHaveAttribute('data-row-state', 'open');
   await row.locator('[data-answer="none"]').click();
   await expect(row).toHaveAttribute('data-row-state', 'answered');
   await expect(row).toContainText('Yanıtınız: Hayır, kutu kalsın');
-  await expect(row.getByTestId('match-candidate')).toHaveCount(0);
+});
+
+/** H2: a curtain bound to a window is placed although the design has no rail yet (the apply makes the rail), with a real `perde` product; "Kutuya dön" takes it all back. */
+const window0 = { id: 'win', wallIndex: 0, type: 'WINDOW', width: 1.6, height: 1.2, sillHeight: 0.9, offset: 2.2, swing: 'NONE' };
+const boundRoom = { ...curtainRoom, openings: [window0], capturedObjects: [curtainBox('k1', 3, 0.9), curtainBox('k2', 2.4, 0.4)] };
+const boundProposal = {
+  ...proposal,
+  entries: [
+    entry('k1', { groupId: 'g', place: { x: 3, z: 0.075, width: 1.9, members: ['k1', 'k2'] } }),
+    entry('k2', { groupId: 'g', mergedInto: 'k1' }),
+  ],
+};
+test('a curtain bound to a window is placed with its rail (a real perde, no rail in the design), and "Kutuya dön" returns the boxes', async ({ page, baseURL }) => {
+  const port = new URL(baseURL!).port;
+  await mockApi(page, port, PERDE, { room: boundRoom, proposal: boundProposal });
+  await page.goto(`/editor/${DESIGN_ID}`);
+  await expect(page.getByTestId('editor')).toBeVisible();
+  await page.getByTestId('match-review').click();
+  const row = page.locator('[data-testid="match-row"][data-captured-id="k1"]');
+  await expect(row).toHaveAttribute('data-row-state', 'open');
+  await row.getByTestId('match-candidate').getByRole('button', { name: /Yerleştir/ }).click();
+  await expect(row).not.toContainText('Yerleştirilemedi');
+  await expect(row).toHaveAttribute('data-row-state', 'reviewed');
+  await row.getByRole('button', { name: /Kutuya dön/ }).click();
+  await expect(row).toHaveAttribute('data-row-state', 'open');
 });

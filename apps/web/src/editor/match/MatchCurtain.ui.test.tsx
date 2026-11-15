@@ -29,8 +29,7 @@ const byText = (scope: ParentNode, text: string) => qa('button', scope).find((b)
 
 const k1 = obj('k1', 'textiles.curtain', 2.2, 0.075, { anchor: 'WALL', width: 1, depth: 0.15, height: 2.4, position: { x: 1, y: 0, z: 0.075 } });
 const k2 = obj('k2', 'textiles.curtain', 2.4, 0.075, { anchor: 'WALL', width: 0.5, depth: 0.15, height: 2.4, position: { x: 2.4, y: 0, z: 0.075 } });
-// The slug is deliberately NOT a curtain category: the editor's validator needs a curtain rail (and a rail needs a window or door) for a real curtain, see the last test.
-const curtain = product('perde', { name: 'Perde Alfa', categorySlug: 'dekor-perde', anchorType: 'WALL', allowedAnchors: ['WALL'], width: 1.6, depth: 0.1, height: 2.4 });
+const curtain = product('perde', { name: 'Perde Alfa', categorySlug: 'perde', anchorType: 'WALL', allowedAnchors: ['WALL'], width: 1.6, depth: 0.1, height: 2.4 });
 const question = entry('k1', {
   kind: 'question', tier: 'KEEP', approximate: true, groupId: 'g', reasonCode: 'CURTAIN_BEHIND', reasonTr: 'Bu perdenin arkasında pencere ya da balkon kapısı var mı?',
   question: { key: 'curtain-behind', options: ['window', 'balcony-door', 'none'] }, candidates: [cand('perde')], place: { x: 1.9, z: 0.075, width: 1.9, members: ['k1', 'k2'] },
@@ -75,11 +74,11 @@ describe('the curtain question row', () => {
     expect(qa('[data-answer]', row).map((b) => b.getAttribute('data-answer'))).toEqual(['window', 'balcony-door', 'none']);
     expect(qa('[data-answer]', row).map((b) => b.textContent)).toEqual(['Evet, pencere', 'Evet, balkon kapısı', 'Hayır, kutu kalsın']);
     expect(qa('[data-testid="match-candidate"]', row)).toHaveLength(0);
-    expect(row.textContent).toContain('Evet derseniz perde');
+    expect(row.textContent).toContain('Evet derseniz cevabınız kaydedilir');
     expect(host.querySelector('[data-testid="match-summary"]')!.textContent).toMatch(/^1 öneri sizi bekliyor/);
   });
 
-  it('"yes: window" stores the answer per design, changes nothing in the room or the scene, and offers the candidate (approximate); placing it hides the other box', () => {
+  it('"yes: window" stores the answer per design, changes nothing in the room or the scene, and says what is needed (no curtain is offered, no dead-end placement)', () => {
     boot();
     const room = JSON.stringify(state().room);
     const scene = JSON.stringify(state().scene);
@@ -89,27 +88,24 @@ describe('the curtain question row', () => {
     expect(JSON.stringify(state().scene)).toBe(scene);
     const row = rowOf('k1')!;
     expect(row.getAttribute('data-row-state')).toBe('answered');
-    const candidates = qa('[data-testid="match-candidate"]', row);
-    expect(candidates).toHaveLength(1);
-    expect(candidates[0]!.textContent).toContain('Perde Alfa');
-    expect(candidates[0]!.textContent).toContain('Yaklaşık');
-    // Never placed by "Tümünü yerleştir" (it is a question, not a choice).
-    expect((host.querySelector('[data-testid="match-place-all"]') as HTMLButtonElement).disabled).toBe(true);
-    click(byText(candidates[0]!, 'Yerleştir'));
-    expect(rowOf('k1')!.getAttribute('data-row-state')).toBe('reviewed');
-    expect(state().scene!.items).toHaveLength(1);
-    const item = state().scene!.items[0]!;
-    expect(item).toMatchObject({ origin: 'MATCH', anchor: 'WALL', productId: 'perde' });
-    expect(item.position.x).toBeCloseTo(1.9, 6); // the boxes' span centre, not a window that was never added
-    expect(state().scene!.capturedEdits!.find((e) => e.capturedId === 'k2')).toMatchObject({ hidden: true, hiddenByItemId: item.id });
-    expect(state().room!.openings).toEqual([]);
+    expect(qa('[data-testid="match-candidate"]', row)).toHaveLength(0);
+    expect(row.querySelector('[data-testid="match-curtain-needs"]')!.textContent).toBe('Perdeyi yerleştirmek için bu duvara pencere eklemen gerekiyor.');
+    expect(row.textContent).not.toContain('Yerleştirilemedi');
+    expect(host.querySelector('[data-testid="match-summary"]')!.textContent).toMatch(/^Bekleyen öneri yok/);
   });
 
-  it('"yes: balcony door" does the same with its own answer', () => {
+  it('"yes: balcony door" does the same with its own answer and its own sentence', () => {
     boot();
     click(rowOf('k1')!.querySelector('[data-answer="balcony-door"]'));
     expect(decisions()).toEqual([{ capturedId: 'k1', state: 'answered', answer: 'balcony-door' }]);
-    expect(qa('[data-testid="match-candidate"]', rowOf('k1')!)).toHaveLength(1);
+    expect(rowOf('k1')!.querySelector('[data-testid="match-curtain-needs"]')!.textContent).toBe('Perdeyi yerleştirmek için bu duvara balkon kapısı eklemen gerekiyor.');
+  });
+  it('an answer stored for an entry that is no question any more (a later run bound the curtain) is ignored: the row is an ordinary open choice', () => {
+    boot();
+    const bound = entry('k1', { place: { x: 1.9, z: 0.075, width: 1.9, members: ['k1', 'k2'] }, candidates: [cand('perde')] });
+    act(() => useMatchStore.setState({ proposal: proposalOf([bound, { ...bound, capturedId: 'k2', mergedInto: 'k1', place: null }]), design: { entries: { k1: { state: 'answered', answer: 'none', at: 't' } } } }));
+    expect(rowOf('k1')!.getAttribute('data-row-state')).toBe('open');
+    expect(rowOf('k1')!.getAttribute('data-row-kind')).toBe('choose');
   });
 
   it('"no" closes the row: no candidates, the boxes stay, the answer is shown and can be changed', () => {
@@ -127,6 +123,18 @@ describe('the curtain question row', () => {
     expect(rowOf('k1')!.getAttribute('data-row-state')).toBe('open');
   });
 
+  it('"Yanıtı değiştir" shows no box: a member the user hid stays hidden (review H1)', () => {
+    state().load({ designId: 'd', roomId: 'room', name: 't', version: 1, room: scanRoom([k1, k2]), scene: { ...emptyScene('room'), capturedEdits: [{ capturedId: 'k2', hidden: true }] }, products: [curtain] });
+    useEditorStore.setState({ placementLimit: null, sheet: 'match', cameraMode: 'ORBIT' });
+    useMatchStore.getState().reset('room', 'd');
+    act(() => useMatchStore.setState({ proposal: proposalOf([question, follower]), runId: 'r1', status: 'READY', stale: false, disabled: false }));
+    act(() => root.render(<QueryClientProvider client={new QueryClient()}><I18nextProvider i18n={i18n}><MatchSheet onClose={() => state().openSheet(null)} /></I18nextProvider></QueryClientProvider>));
+    click(rowOf('k1')!.querySelector('[data-answer="none"]'));
+    click(byText(rowOf('k1')!, 'Yanıtı değiştir'));
+    expect(rowOf('k1')!.getAttribute('data-row-state')).toBe('open');
+    expect(state().scene!.capturedEdits).toEqual([{ capturedId: 'k2', hidden: true }]);
+  });
+
   it('an answer that is not one of the question\'s options is not sent', () => {
     boot();
     act(() => { void import('./matchActions').then((m) => m.answerQuestion({ ...rowOfModel(), entry: question } as never, 'maybe')); });
@@ -139,24 +147,6 @@ describe('the curtain question row', () => {
     const row = rowOf('k1')!;
     expect(row.querySelector('h3')!.textContent).toBe('Is there a window or a balcony door behind it?');
     expect(qa('[data-answer]', row).map((b) => b.textContent)).toEqual(['Yes, a window', 'Yes, a balcony door', 'No, keep the box']);
-  });
-});
-
-// FINDING (reported with S1c): a catalogue curtain (slug `perde`) is a BLOCK in the editor's validator (`CURTAIN_NOT_ON_RAIL`) wherever no curtain rail hangs, and a rail
-// belongs to a window or door. "Yes" adds no opening to the room (owner decision), so the placement of a real curtain at the box is refused with the usual note until
-// the decision on adding the opening (Q1d) or on relaxing that rule is taken. The question and its stored answer work either way.
-describe('a real curtain product without a rail (documented limit)', () => {
-  it('is refused with the standard note: nothing is placed, the row keeps the answer', () => {
-    state().load({ designId: 'd', roomId: 'room', name: 't', version: 1, room: scanRoom([k1, k2]), scene: emptyScene('room'), products: [{ ...curtain, categorySlug: 'perde' }] });
-    useEditorStore.setState({ placementLimit: null, sheet: 'match', cameraMode: 'ORBIT' });
-    useMatchStore.getState().reset('room', 'd');
-    useMatchStore.setState({ proposal: proposalOf([question, follower]), runId: 'r1', status: 'READY', stale: false, disabled: false });
-    act(() => root.render(<QueryClientProvider client={new QueryClient()}><I18nextProvider i18n={i18n}><MatchSheet onClose={() => state().openSheet(null)} /></I18nextProvider></QueryClientProvider>));
-    click(rowOf('k1')!.querySelector('[data-answer="window"]'));
-    click(byText(qa('[data-testid="match-candidate"]', rowOf('k1')!)[0]!, 'Yerleştir'));
-    expect(state().scene!.items).toHaveLength(0);
-    expect(rowOf('k1')!.textContent).toContain('Yerleştirilemedi');
-    expect(rowOf('k1')!.getAttribute('data-row-state')).toBe('answered');
   });
 });
 
