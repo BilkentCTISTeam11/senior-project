@@ -582,3 +582,35 @@ struct RoomLivePlanStats {
       "laneBoxesMax": laneBoxesMax, "hiddenManualMax": hiddenManualMax, "hiddenOutsideMax": hiddenOutsideMax]
   }
 }
+
+// MARK: - Manual markers and display statistics
+
+/// A manual mark as the box the display draws (spec 4.6): a surface marker, not a sized box. `label` is the mark key's own name (`RoomMarkKey.name`).
+func roomLiveManualBox(_ mark: RoomMark, label: String) -> RoomLiveBox {
+  RoomLiveBox(id: mark.id.uuidString, kind: .manual, style: .solid, key: mark.key, label: label, center: mark.position,
+    size: SIMD3(repeating: roomLiveMarkerSide), yaw: 0, anchor: mark.hit.kind.anchor, normal: mark.hit.normal)
+}
+
+/// Bounded numeric samples for percentiles: when the buffer is full every second sample is dropped and the sampling stride doubles, so a whole scan
+/// (about 18 000 ticks in 10 min) stays within `cap` values with no randomness. `count` and `maxValue` always cover every sample.
+struct RoomLiveSampler {
+  private(set) var count = 0
+  private(set) var maxValue = 0.0
+  private var samples: [Double] = []
+  private var stride = 1
+  private let cap: Int
+  init(cap: Int = 2000) { self.cap = max(2, cap) }
+  mutating func add(_ value: Double) {
+    guard value.isFinite, value >= 0 else { return }
+    if count % stride == 0 {
+      samples.append(value)
+      if samples.count >= cap { samples = samples.enumerated().filter { $0.offset % 2 == 0 }.map(\.element); stride *= 2 }
+    }
+    count += 1; maxValue = max(maxValue, value)
+  }
+  func percentile(_ fraction: Double) -> Double? { detectorPercentile(samples, fraction) }
+  /// `{ p50, p95, max }` like the detector's latency blocks (null when empty).
+  var latencyJSON: [String: Any] {
+    ["p50": percentile(0.5) as Any? ?? NSNull(), "p95": percentile(0.95) as Any? ?? NSNull(), "max": count == 0 ? NSNull() as Any : maxValue as Any]
+  }
+}

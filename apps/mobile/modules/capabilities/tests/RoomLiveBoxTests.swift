@@ -432,6 +432,22 @@ struct RoomLiveBoxTests {
       check(RoomLiveBoxes.detectorEnabled && RoomLiveBoxes.manualEnabled, "both switches are on by default")
     }
 
+    // 11. Manual box builder and the bounded sampler.
+    do {
+      let wall = SurfaceHit(kind: .wall, surfaceId: UUID(), worldPoint: SIMD3(1, 1.5, -3), normal: SIMD3(0, 0, 1), local: SIMD2(1, 0.15), distance: 2)
+      let mark = RoomMark(key: "textiles.curtain", hit: wall, position: SIMD3(1, 1.5, -3), arDeltaCm: nil)
+      let box = roomLiveManualBox(mark, label: "Perde")
+      check(box.id == mark.id.uuidString && box.kind == .manual && box.style == .solid && box.key == "textiles.curtain" && box.label == "Perde"
+        && box.center == SIMD3(1, 1.5, -3) && box.size == SIMD3(repeating: roomLiveMarkerSide) && box.anchor == "WALL" && box.normal == SIMD3(0, 0, 1), "a manual mark becomes a solid surface-marker box with the mark's id, key, label, anchor and normal")
+      check(roomLiveMarkerEdges(position: box.center, normal: box.normal, anchor: box.anchor).count == 5, "and it has marker edges")
+      var sampler = RoomLiveSampler(cap: 100)
+      check(sampler.percentile(0.5) == nil && sampler.latencyJSON["p50"] is NSNull && sampler.latencyJSON["max"] is NSNull, "an empty sampler has null latency")
+      for i in 0..<10_000 { sampler.add(Double(i % 1000)) }
+      sampler.add(.nan); sampler.add(-1)
+      check(sampler.count == 10_000 && sampler.maxValue == 999, "count and max cover every sample, nonfinite and negative values are ignored")
+      check(abs((sampler.percentile(0.5) ?? 0) - 500) < 60 && abs((sampler.percentile(0.95) ?? 0) - 950) < 60, "the decimated percentiles stay close: \(sampler.percentile(0.5) ?? -1) \(sampler.percentile(0.95) ?? -1)")
+    }
+
     // 10. Per-tick cost: 60 detector, 20 lane and 40 manual tracks (120) through the tracker and the whole draw frame (projection, near and 2D clipping,
     //     chip anchors and selection). Budget p95 <= 0.3 ms in the -O build (`liveboxopt`); the default -Onone build only prints.
     do {
