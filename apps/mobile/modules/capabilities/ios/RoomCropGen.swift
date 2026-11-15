@@ -310,9 +310,9 @@ final class DetectorClusterMailbox: @unchecked Sendable {
   func close() { lock.lock(); closed = true; latest = []; lock.unlock() }
 }
 
-private struct DetectorBoxSpec { let width: ClosedRange<Float>; let height: ClosedRange<Float>; let depth: Float }
+struct DetectorBoxSpec { let width: ClosedRange<Float>; let height: ClosedRange<Float>; let depth: Float }
 /// Mirrors the measured ranges and depths of `markDefaults.ts` (`DETECTED_SIZES`); unlisted keys use the generic rule below.
-private let detectorBoxSpecs: [String: [String: DetectorBoxSpec]] = [
+let detectorBoxSpecs: [String: [String: DetectorBoxSpec]] = [
   "decor.plant": ["ANY": DetectorBoxSpec(width: 0.15...1.5, height: 0.2...2.8, depth: 0.5)],
   "decor.mirror": ["WALL": DetectorBoxSpec(width: 0.2...3, height: 0.2...2.5, depth: 0.05), "FLOOR": DetectorBoxSpec(width: 0.3...1, height: 0.5...2.2, depth: 0.05)],
   "decor.wall_art": ["ANY": DetectorBoxSpec(width: 0.1...3, height: 0.1...2, depth: 0.05)],
@@ -323,6 +323,21 @@ private let detectorBoxSpecs: [String: [String: DetectorBoxSpec]] = [
   "lighting.chandelier": ["ANY": DetectorBoxSpec(width: 0.25...1.5, height: 0.2...1.5, depth: 0.6)],
 ]
 // Flat keys are shared with the detector maths: `detectorFlatKeys` (RoomDetectorMath.swift).
+
+/// M9-7b P1: the class ranges and depth `detectorClusterBox` uses, for the proxy's per-axis status (`clamped` = outside the class range). It is the same table
+/// and the same unlisted-key rule as below, read, never changed.
+func detectorClassRanges(key: String, anchor: String, ceilingHeight: Float) -> (width: ClosedRange<Float>, height: ClosedRange<Float>) {
+  let ceiling = ceilingHeight.isFinite && ceilingHeight > 1.5 ? ceilingHeight : 2.6
+  if detectorFlatKeys.contains(key) { return (0.05...6, 0.05...6) }
+  if let spec = detectorBoxSpecs[key]?[anchor] ?? detectorBoxSpecs[key]?["ANY"] { return (spec.width, spec.height.lowerBound...min(spec.height.upperBound, ceiling)) }
+  return (0.1...2.5, 0.1...min(ceiling, 2.5))
+}
+/// The class constant third axis (m) for a measured `width`: the plane offset of a thin item, the default depth of a bulky one.
+func detectorClassDepth(key: String, anchor: String, width: Float) -> Float {
+  if detectorFlatKeys.contains(key) { return key == "textiles.rug" ? 0.02 : 0.05 }
+  if let spec = detectorBoxSpecs[key]?[anchor] ?? detectorBoxSpecs[key]?["ANY"] { return max(0.05, spec.depth) }
+  return anchor == "WALL" ? 0.15 : max(0.2, min(0.6, max(0.1, min(2.5, width)) * 0.8))
+}
 
 /// The provisional world box of a fused cluster. `position` is the fused surface point (a floor item's front-bottom edge,
 /// a wall item's centre on the wall, a ceiling item's anchor), `size` its measured upright (width, height) or, for flat

@@ -27,10 +27,13 @@ struct RoomDetectorClass: Decodable {
   /// RoomPlan object categories whose box this class may label (M9-1d A2 compatibility matrix), e.g. wardrobe -> `storage`.
   /// Only meaningful for `roomPlanDuplicate` classes; missing means the class casts no label vote.
   var roomPlanCategories: [String]? = nil
+  /// M9-7b P1: the per-class switch-on of the depth-measured 3D proxy box (decoded, off by default). P1 only carries and logs it (`settings.proxy.classesOn`);
+  /// the box a class gets is not changed by it until P2.
+  var proxyBox: Bool? = nil
 }
 extension RoomDetectorClass {
-  private enum CodingKeys: String, CodingKey { case cls, key, name, anchors, roomPlanDuplicate, threshold, glassProne, roomPlanCategories }
-  /// `threshold`, `glassProne` and `roomPlanCategories` decode leniently: a wrong type means absent and must never switch the detector off.
+  private enum CodingKeys: String, CodingKey { case cls, key, name, anchors, roomPlanDuplicate, threshold, glassProne, roomPlanCategories, proxyBox }
+  /// `threshold`, `glassProne`, `roomPlanCategories` and `proxyBox` decode leniently: a wrong type means absent and must never switch the detector off.
   init(from decoder: Decoder) throws {
     let c = try decoder.container(keyedBy: CodingKeys.self)
     cls = try c.decode(String.self, forKey: .cls)
@@ -41,6 +44,7 @@ extension RoomDetectorClass {
     threshold = (try? c.decodeIfPresent(Float.self, forKey: .threshold)) ?? nil
     glassProne = (try? c.decodeIfPresent(Bool.self, forKey: .glassProne)) ?? nil
     roomPlanCategories = (try? c.decodeIfPresent([String].self, forKey: .roomPlanCategories)) ?? nil
+    proxyBox = (try? c.decodeIfPresent(Bool.self, forKey: .proxyBox)) ?? nil
   }
 }
 let detectorDefaultMarkScore: Float = 0.7
@@ -1004,6 +1008,21 @@ func detectorBoundedJSONCore(_ value: [String: Any]) -> [String: Any]? {
     stats["altDropped"] = true; result["stats"] = stats
     return true
   }
+  /// M9-7b P1: the shadow proxy members go before anything else (about 400 B a cluster row, the stats and settings blocks); the rest of the budget is untouched, and
+  /// nothing happens when no proxy member is present.
+  func shedProxy() -> Bool {
+    var stats = result["stats"] as? [String: Any] ?? [:]
+    if let rows = result["clusters"] as? [[String: Any]], rows.contains(where: { $0["proxy"] != nil }) {
+      result["clusters"] = rows.map { var row = $0; row.removeValue(forKey: "proxy"); return row }
+    } else if stats["proxy"] != nil {
+      stats.removeValue(forKey: "proxy")
+    } else if var settings = result["settings"] as? [String: Any], settings["proxy"] != nil {
+      settings.removeValue(forKey: "proxy"); result["settings"] = settings
+    } else { return false }
+    stats["proxyDropped"] = true
+    result["stats"] = stats
+    return true
+  }
   func shedC4() -> Bool {
     var stats = result["stats"] as? [String: Any] ?? [:]
     if let rows = result["clusters"] as? [[String: Any]], rows.contains(where: { $0["c4"] != nil || $0["alternatives"] != nil }) {
@@ -1020,6 +1039,7 @@ func detectorBoundedJSONCore(_ value: [String: Any]) -> [String: Any]? {
   while let data = try? JSONSerialization.data(withJSONObject: result), data.count >= detectorByteCeiling {
     // M9-1d C4 members go first, before any pre-existing member or row loses data: the cluster rows (about 100-200 B per C4 cluster), then
     // `stats.c4` and `settings.c4` (about 1.3 KB together, never part of the pre-C4 block).
+    if shedProxy() { continue }
     if shedAlt() { continue }
     if shedC4() { continue }
     var candidates: [(key: String, thin: Bool, rows: Int, bytes: Int)] = []
