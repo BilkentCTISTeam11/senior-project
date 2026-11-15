@@ -63,6 +63,7 @@ const zoneTint = (room: Pick<PlanRoom, 'kind' | 'roomType'>, zone: Pick<PlanZone
   ZONE_TINT[zone.roomType ? toneOf({ kind: 'ROOM', roomType: zone.roomType }) : toneOf(room)];
 /** Shared by every `homePlan` call whose outlines are all it is used for (ghost level, frozen strip, thumbnail): no voids are derived for them. */
 const NO_VOIDS: SpaceVoid[] = [];
+const NO_IDS: ReadonlySet<string> = new Set();
 
 /**
  * P3-6q: the gallery voids of the home, derived once per saved version and given to every plan call that draws them, which would
@@ -365,17 +366,25 @@ export function HomeFloorPlan(props: HomeFloorPlanProps) {
   // P3-3d: in the layout mode the drag target is the selected room's polygon (one Pan for both: a second manual-activation pan would compete).
   const selectedId = layout?.selectedId ?? null;
   const selectedRoom = selectedId ? plan?.rooms.find((r) => r.spaceId === selectedId && !r.invalid && r.polygon.length >= 3) : undefined;
-  const dragTarget: readonly Vec2[] | undefined = layout ? selectedRoom?.polygon : dragStair?.footprint;
-  // The shorter side of the selected room on screen at zoom 1, in the view frame (the margin is worked out at touch time with the current zoom).
-  const dragSizePt = layout && selectedRoom ? roomSizePt(selectedRoom.polygon, projection) : 0;
+  // P3-5b: in block mode the rooms of `layout.groupIds` move together: any of their polygons grabs the drag (and none needs a selection).
+  const groupIds = layout?.groupIds;
+  const groupKey = groupIds ? [...groupIds].sort().join('|') : '';
+  const groupRooms = useMemo(() => (groupIds && plan ? plan.rooms.filter((r) => groupIds.has(r.spaceId) && !r.invalid && r.polygon.length >= 3) : []),
+    [plan, groupKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const dragTargets = useMemo<readonly (readonly Vec2[])[] | undefined>(() => {
+    if (layout) return groupIds ? (groupRooms.length > 0 ? groupRooms.map((r) => r.polygon) : undefined) : selectedRoom ? [selectedRoom.polygon] : undefined;
+    return dragStair ? [dragStair.footprint] : undefined;
+  }, [hasLayout, groupKey, groupRooms, selectedRoom, dragStair]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The shorter side of the dragged room on screen at zoom 1, in the view frame (the margin is worked out at touch time with the current zoom); a block uses its largest room.
+  const dragSizePt = layout ? (groupIds ? Math.max(0, ...groupRooms.map((r) => roomSizePt(r.polygon, projection))) : selectedRoom ? roomSizePt(selectedRoom.polygon, projection) : 0) : 0;
   const inLayout = !!layout;
-  const dragFootprint = useSharedValue<Vec2[] | null>(null);
+  const dragFootprint = useSharedValue<Vec2[][] | null>(null);
   const dragSize = useSharedValue(0);
   const dragState = useSharedValue(0);
   const dragDown = useSharedValue<Vec2>([0, 0]);
   const dragDownScreen = useSharedValue<Vec2>([0, 0]);
   const dragLast = useSharedValue<Vec2>([0, 0]);
-  useEffect(() => { dragFootprint.set(dragTarget ? dragTarget.map((p) => [p[0], p[1]] as Vec2) : null); }, [dragTarget, dragFootprint]);
+  useEffect(() => { dragFootprint.set(dragTargets ? dragTargets.map((ring) => ring.map((p) => [p[0], p[1]] as Vec2)) : null); }, [dragTargets, dragFootprint]);
   useEffect(() => { dragSize.set(dragSizePt); }, [dragSizePt, dragSize]);
   const finger = useSharedValue<Vec2>([0, 0]);
   const emitDrag = (point: Vec2, phase: StairDragPhase, pixelsPerMetre = 0) => {
@@ -400,7 +409,9 @@ export function HomeFloorPlan(props: HomeFloorPlanProps) {
       if (cameraChanged && touch.x >= width - RESET_CORNER && touch.y <= RESET_CORNER) { manager.fail(); return; }
       const camera = { scale: zoom.get(), offset: [tx.get(), ty.get()] as Vec2 };
       const margin = inLayout ? hitMarginPt(dragSize.get(), zoom.get()) : STAIR_HIT_MARGIN;
-      if (!hitStair([touch.x, touch.y], footprint, camera, viewport, projection, margin)) { manager.fail(); return; }
+      let hit = false;
+      for (let i = 0; i < footprint.length; i++) if (hitStair([touch.x, touch.y], footprint[i]!, camera, viewport, projection, margin)) hit = true;
+      if (!hit) { manager.fail(); return; }
       finger.set([touch.x, touch.y]);
       const point = screenToPlan([touch.x, touch.y], camera, viewport, projection);
       dragDown.set(point);
@@ -492,8 +503,11 @@ export function HomeFloorPlan(props: HomeFloorPlanProps) {
 
   // P3-3d: the selected room (its outline, walls, doors and the stair that rides on it) sits in its own group, which the layout
   // transform moves while a finger drags it; everything else is drawn as before. The dragged room's shared bodies are hidden while it moves.
-  const grouped = layout && selectedRoom ? selectedRoom.spaceId : null;
+  // P3-5b: with `layout.groupIds` (block mode) the group is every member and "dragging" is every member too.
+  const groupedIds: ReadonlySet<string> = layout ? (groupIds ?? (selectedRoom ? new Set([selectedRoom.spaceId]) : NO_IDS)) : NO_IDS;
+  const grouped = groupedIds.size > 0;
   const draggingId = layout?.draggingId ?? null;
+  const isDragging = (id: string | null | undefined) => !!id && (layout?.draggingIds ? layout.draggingIds.has(id) : id === draggingId);
   const crossing = layout?.crossingIds;
   const roomPolygon = (room: PlanRoom) => {
     const selected = layout ? room.spaceId === layout.selectedId : room.spaceId === selectedSpaceId;
@@ -525,7 +539,7 @@ export function HomeFloorPlan(props: HomeFloorPlanProps) {
     return !!connection?.spaceBId && home.spaces.find((s) => s.id === connection.spaceBId)?.levelId === levelId;
   });
   const doorMarks = (door: PlanDoor) => <DoorMarks key={`${door.spaceId}-${door.openingId}`} door={door} project={project} />;
-  const ridesOnGrouped = (stair: PlanStair) => !!grouped && stair.role === 'up' && home.connections.find((c) => c.id === stair.connectionId)?.spaceAId === grouped;
+  const ridesOnGrouped = (stair: PlanStair) => grouped && stair.role === 'up' && groupedIds.has(home.connections.find((c) => c.id === stair.connectionId)?.spaceAId ?? '');
   const handTag = (room: PlanRoom) => (!room.placed ? t('homes.plan.notPlaced') : layout?.handPlacedIds.has(room.spaceId) ? t('homes.placement.handPlaced') : null);
 
   return <View style={{ gap: spacing[3] }}>
@@ -550,21 +564,21 @@ export function HomeFloorPlan(props: HomeFloorPlanProps) {
                 <Polygon key={`ghost-${r.spaceId}`} testID={`home-plan-ghost-${r.spaceId}`} points={pointsOf(r.polygon, project)} fill="none"
                   stroke={colors.ink[300]} strokeOpacity={0.6} strokeWidth={1.5} strokeDasharray="3 3" />
               ))}
-              {(shared?.bodies ?? []).filter((b) => b.levelId === levelId && !(draggingId && (b.a.spaceId === draggingId || b.b.spaceId === draggingId))).flatMap((body) => sharedBodySpans(body).map((quad, i) => (
+              {(shared?.bodies ?? []).filter((b) => b.levelId === levelId && !(draggingId && (isDragging(b.a.spaceId) || isDragging(b.b.spaceId)))).flatMap((body) => sharedBodySpans(body).map((quad, i) => (
                 <Polygon key={`${body.id}#${i}`} testID="home-plan-shared-wall" points={pointsOf(quad, project)} fill={colors.ink[950]}
                   fillOpacity={body.confidence === 'low' ? 0.35 : 1} strokeWidth={0} />
               )))}
               {layout?.selectedBodyId && (shared?.bodies ?? []).filter((b) => b.id === layout.selectedBodyId && !draggingId).map((body) => (
                 <Polygon key={`sel-${body.id}`} testID="home-plan-shared-wall-selected" points={pointsOf(body.polygon, project)} fill="none" stroke={colors.copper[600]} strokeWidth={3} />
               ))}
-              {drawn.filter((r) => r.spaceId !== grouped).flatMap((r) => [roomPolygon(r), ...roomZones(r)])}
-              {plan.walls.filter((w) => w.spaceId !== grouped).map(wallLine)}
-              {inferredOnLevel.filter((o) => o.spaceId !== grouped).map(inferredOpening)}
-              {plan.doors.filter((d) => d.spaceId !== grouped).map(doorMarks)}
+              {drawn.filter((r) => !groupedIds.has(r.spaceId)).flatMap((r) => [roomPolygon(r), ...roomZones(r)])}
+              {plan.walls.filter((w) => !groupedIds.has(w.spaceId)).map(wallLine)}
+              {inferredOnLevel.filter((o) => !groupedIds.has(o.spaceId)).map(inferredOpening)}
+              {plan.doors.filter((d) => !groupedIds.has(d.spaceId)).map(doorMarks)}
               {plan.links.filter((link) => {
                 if (!draggingId) return true;
                 const connection = home.connections.find((c) => c.id === link.id);
-                return connection?.spaceAId !== draggingId && connection?.spaceBId !== draggingId;
+                return !isDragging(connection?.spaceAId) && !isDragging(connection?.spaceBId);
               }).map((link) => {
                 if (link.kind === 'link') {
                   const a = project(link.a), b = project(link.b);
@@ -589,16 +603,15 @@ export function HomeFloorPlan(props: HomeFloorPlanProps) {
                 </G>;
               })}
               {plan.stairs.filter((stair) => !ridesOnGrouped(stair)).map((stair) => <StairMarks key={stair.connectionId} stair={stair} project={project} t={t} />)}
-              {grouped && selectedRoom && <AnimatedGroup testID="home-plan-selected-group" animatedProps={groupTransform}>
-                {roomPolygon(selectedRoom)}
-                {roomZones(selectedRoom)}
-                {plan.walls.filter((w) => w.spaceId === grouped).map(wallLine)}
-                {inferredOnLevel.filter((o) => o.spaceId === grouped).map(inferredOpening)}
-                {plan.doors.filter((d) => d.spaceId === grouped).map(doorMarks)}
+              {grouped && (groupIds ? groupRooms.length > 0 : !!selectedRoom) && <AnimatedGroup testID="home-plan-selected-group" animatedProps={groupTransform}>
+                {(groupIds ? groupRooms : selectedRoom ? [selectedRoom] : []).flatMap((room) => [roomPolygon(room), ...roomZones(room)])}
+                {plan.walls.filter((w) => groupedIds.has(w.spaceId)).map(wallLine)}
+                {inferredOnLevel.filter((o) => groupedIds.has(o.spaceId)).map(inferredOpening)}
+                {plan.doors.filter((d) => groupedIds.has(d.spaceId)).map(doorMarks)}
                 {plan.stairs.filter(ridesOnGrouped).map((stair) => <StairMarks key={stair.connectionId} stair={stair} project={project} t={t} />)}
               </AnimatedGroup>}
-              {drawn.filter((r) => r.spaceId !== draggingId).map((room) => <RoomLabel key={room.spaceId} room={room} project={project} tag={handTag(room)} t={t} />)}
-              {drawn.filter((r) => r.spaceId !== draggingId).flatMap((room) => (room.zones ?? []).map((zone) => <ZoneLabel key={`${room.spaceId}:${zone.id}`} zone={zone} project={project} area={zoneArea(zone)} />))}
+              {drawn.filter((r) => !isDragging(r.spaceId)).map((room) => <RoomLabel key={room.spaceId} room={room} project={project} tag={handTag(room)} t={t} />)}
+              {drawn.filter((r) => !isDragging(r.spaceId)).flatMap((room) => (room.zones ?? []).map((zone) => <ZoneLabel key={`${room.spaceId}:${zone.id}`} zone={zone} project={project} area={zoneArea(zone)} />))}
               {(layout?.snapLines ?? []).map((line, i) => {
                 const a = project(line.a), b = project(line.b);
                 return line.kind === 'door'

@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, Logger, NotFoundException, Unpr
 import { describe, expect, it, vi } from 'vitest';
 import type { PrismaService } from '../prisma/prisma.service';
 import { Prisma } from '../generated/prisma/client';
-import { HomesService, homeSpaceView, roomGeometries } from './homes.service';
+import { HomesService, homeSpaceView, roomGeometries, sessionPoseOf } from './homes.service';
 
 // E22d: the solid-conflict guards read the whole home; they are covered in homes.solids.spec.ts and the e2e suite.
 vi.mock('./homes.solids', () => ({ readHomeSolidInput: vi.fn(async () => null), assertPlacementSolids: vi.fn(async () => undefined), assertStairSolids: vi.fn(async () => undefined) }));
@@ -51,7 +51,7 @@ describe('HomesService.moveSpace locking (review fix 1/2)', () => {
 
 describe('homeSpaceView captureManaged', () => {
   const space = (captureManaged: boolean) => ({
-    id: 's', levelId: 'l', kind: 'ROOM' as const, roomType: null, x: 1, z: 2, rotationY: 0, elevation: 0, placed: true, captureManaged, scanPose: null,
+    id: 's', levelId: 'l', kind: 'ROOM' as const, roomType: null, x: 1, z: 2, rotationY: 0, elevation: 0, placed: true, captureManaged, scanPose: null, sessionPose: null,
     room: { id: 'r', name: 'Salon', ceilingHeight: 2.6 },
   });
   it('exposes the stored flag: true while scans place the space, false once the user placed it by hand', () => {
@@ -134,7 +134,7 @@ describe('zones in the home read (P3-4 S2)', () => {
     return { geometry: map.get('r') ?? null, sql: sqlOf(db.$queryRaw.mock.calls[0] as unknown[]) };
   };
   const space = {
-    id: 's', levelId: 'l', kind: 'ROOM' as const, roomType: null, x: 1, z: 2, rotationY: 0, elevation: 0, placed: true, captureManaged: true, scanPose: null,
+    id: 's', levelId: 'l', kind: 'ROOM' as const, roomType: null, x: 1, z: 2, rotationY: 0, elevation: 0, placed: true, captureManaged: true, scanPose: null, sessionPose: null,
     room: { id: 'r', name: 'Salon', ceilingHeight: 2.6 },
   };
 
@@ -174,7 +174,7 @@ describe('HomesService.updatePlacements (P3-3d)', () => {
     const get = vi.spyOn(service, 'get').mockResolvedValue({ id: 'home' } as never);
     return { service, tx, get };
   }
-  const row = (id: string, extra: Record<string, unknown> = {}) => ({ id, x: 1, z: 2, rotationY: 0, placed: true, captureManaged: true, scanPose: null, ...extra });
+  const row = (id: string, extra: Record<string, unknown> = {}) => ({ id, x: 1, z: 2, rotationY: 0, placed: true, captureManaged: true, scanPose: null, sessionPose: null, ...extra });
   const BASE = '2026-11-10T10:00:00.000Z';
   const pose = (id: string, x: number, z: number, rotationY = 0) => ({ id, x, z, rotationY });
 
@@ -348,3 +348,127 @@ describe('HomesService.updateHome (P3-8c)', () => {
   });
 });
 
+
+/** P3-5 5b S2 (docs/tasks/mobile/P3-5-resume-later.md Rev 2 D1-D6): the session pose of an unplaced capture room. */
+describe('session pose (P3-5 5b S2)', () => {
+  const KEY = '00000000-0000-4000-8000-0000000000aa';
+  const SESSION = { key: KEY, x: 1.5, z: -2, rotationY: 0.25 };
+
+  it('sessionPoseOf reads a well-formed pose and treats anything else as none', () => {
+    expect(sessionPoseOf(SESSION)).toEqual(SESSION);
+    expect(sessionPoseOf({ ...SESSION, extra: 1 })).toEqual(SESSION);
+    for (const bad of [null, undefined, 'x', {}, { x: 1, z: 2, rotationY: 0 }, { ...SESSION, key: 5 }, { ...SESSION, x: 'a' }]) expect(sessionPoseOf(bad)).toBeNull();
+  });
+
+  it('homeSpaceView exposes sessionPose (null when none or malformed)', () => {
+    const base = { id: 's', levelId: 'l', kind: 'ROOM' as const, roomType: null, x: 0, z: 0, rotationY: 0, elevation: 0, placed: false, captureManaged: true, scanPose: null, sessionPose: null, room: { id: 'r', name: 'R', ceilingHeight: 2.6 } };
+    expect(homeSpaceView({ ...base, sessionPose: SESSION }, null).sessionPose).toEqual(SESSION);
+    expect(homeSpaceView({ ...base, sessionPose: null }, null).sessionPose).toBeNull();
+    expect(homeSpaceView({ ...base, sessionPose: { key: 1 } }, null).sessionPose).toBeNull();
+  });
+
+  describe('updatePlacements and updatePlacementsInTx', () => {
+    function build(rows: Record<string, unknown>[]) {
+      const tx = {
+        home: { updateMany: vi.fn(async () => ({ count: 1 })), count: vi.fn(async () => 1) },
+        homeSpace: { findMany: vi.fn(async () => rows), update: vi.fn() },
+        homeConnection: { findMany: vi.fn(async () => []), update: vi.fn() },
+        homeLevel: { findMany: vi.fn(async () => []) },
+      };
+      const prisma = { $transaction: vi.fn(async (fn: (t: unknown) => unknown) => fn(tx)) };
+      const service = new HomesService(prisma as unknown as PrismaService);
+      vi.spyOn(service, 'get').mockResolvedValue({ id: 'home' } as never);
+      return { service, tx, prisma };
+    }
+    const row = (id: string, extra: Record<string, unknown> = {}) => ({ id, x: 0, z: 0, rotationY: 0, placed: false, captureManaged: true, scanPose: null, sessionPose: SESSION, ...extra });
+    const BASE = '2026-11-10T10:00:00.000Z';
+
+    it('clears the session pose of every space it places, and leaves a space without one alone', async () => {
+      const { service, tx } = build([row('a'), row('b', { sessionPose: null, placed: true, x: 1 })]);
+      await service.updatePlacements('u', 'home', { baseUpdatedAt: BASE, spaces: [{ id: 'a', x: 3, z: 4, rotationY: 0.5 }, { id: 'b', x: 2, z: 0, rotationY: 0 }] });
+      expect(tx.homeSpace.update).toHaveBeenCalledWith({ where: { id: 'a' }, data: { x: 3, z: 4, rotationY: 0.5, placed: true, captureManaged: false, sessionPose: Prisma.DbNull } });
+      expect(tx.homeSpace.update).toHaveBeenCalledWith({ where: { id: 'b' }, data: { x: 2, z: 0, rotationY: 0, placed: true, captureManaged: false, scanPose: { x: 1, z: 0, rotationY: 0 } } });
+    });
+
+    it('a restore of a scan pose clears a stale session pose too', async () => {
+      const { service, tx } = build([row('a', { placed: true, x: 5, captureManaged: false, scanPose: { x: 1, z: 1, rotationY: 0 } })]);
+      await service.updatePlacements('u', 'home', { baseUpdatedAt: BASE, spaces: [{ id: 'a', x: 1, z: 1, rotationY: 0 }] });
+      expect(tx.homeSpace.update).toHaveBeenCalledWith({ where: { id: 'a' }, data: { x: 1, z: 1, rotationY: 0, placed: true, captureManaged: true, scanPose: Prisma.DbNull, sessionPose: Prisma.DbNull } });
+    });
+
+    it('updatePlacementsInTx writes in the caller’s transaction without taking a lock or opening another transaction', async () => {
+      const { service, tx, prisma } = build([row('a'), row('b')]);
+      const done = await service.updatePlacementsInTx(tx as never, 'home', [{ id: 'a', x: 3, z: 4, rotationY: 0 }, { id: 'b', x: 5, z: 4, rotationY: 0 }]);
+      expect(tx.home.updateMany).not.toHaveBeenCalled();
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+      expect(tx.homeSpace.update).toHaveBeenCalledTimes(2);
+      expect(done).toEqual(['a', 'b']);
+    });
+
+    it('updatePlacementsInTx answers 404 for a space that is not a live space of the home', async () => {
+      const { service, tx } = build([row('a')]);
+      await expect(service.updatePlacementsInTx(tx as never, 'home', [{ id: 'nope', x: 0, z: 0, rotationY: 0 }])).rejects.toBeInstanceOf(NotFoundException);
+    });
+  });
+
+  describe('updateSpace and moveSpace', () => {
+    it('a pose edit clears the session pose; a level edit alone keeps it', async () => {
+      const space = { id: 's', homeId: 'home', placed: false, captureManaged: true, x: 0, z: 0, rotationY: 0, scanPose: null, sessionPose: SESSION };
+      const tx = {
+        home: { updateMany: vi.fn(async () => ({ count: 1 })) },
+        homeSpace: { findFirst: vi.fn(async () => space), update: vi.fn() },
+        homeLevel: { count: vi.fn(async () => 1) },
+      };
+      const service = new HomesService({ $transaction: vi.fn(async (fn: (t: unknown) => unknown) => fn(tx)) } as unknown as PrismaService);
+      vi.spyOn(service, 'get').mockResolvedValue({ id: 'home' } as never);
+      await service.updateSpace('u', 'home', 's', { levelId: 'l2' });
+      expect((tx.homeSpace.update.mock.calls[0]![0] as { data: Record<string, unknown> }).data).not.toHaveProperty('sessionPose');
+      await service.updateSpace('u', 'home', 's', { x: 2 });
+      expect((tx.homeSpace.update.mock.calls[1]![0] as { data: Record<string, unknown> }).data).toMatchObject({ x: 2, placed: true, sessionPose: Prisma.DbNull });
+    });
+
+    it('moveSpace clears the session pose (it is in the old home’s session frame)', async () => {
+      const space = { id: 'space', homeId: 'source', placed: false, room: { deletedAt: null, userId: 'u' } };
+      const tx = {
+        $queryRaw: vi.fn(async () => []),
+        home: { updateMany: vi.fn(async () => ({ count: 1 })), findFirst: vi.fn(async () => ({ id: 'source' })), update: vi.fn() },
+        homeSpace: { findUnique: vi.fn(async () => space), count: vi.fn(async (a: { where: { homeId: string } }) => (a.where.homeId === 'source' ? 1 : 2)), update: vi.fn() },
+        homeLevel: { count: vi.fn(async () => 1), deleteMany: vi.fn() },
+        homeConnection: { deleteMany: vi.fn() },
+        design: { updateMany: vi.fn() },
+      };
+      const prisma = {
+        room: { findFirst: vi.fn(async () => ({ id: 'room' })) },
+        home: { findFirst: vi.fn(async () => ({ id: 'target' })) },
+        $transaction: vi.fn(async (fn: (t: unknown) => unknown) => fn(tx)),
+      };
+      const service = new HomesService(prisma as unknown as PrismaService);
+      vi.spyOn(service, 'ensureHomeNow').mockResolvedValue({ homeId: 'source', spaceId: 'space' });
+      vi.spyOn(service, 'get').mockResolvedValue({ id: 'target' } as never);
+      await service.moveSpace('u', 'target', { roomId: 'room', levelId: 'l', x: 1, z: 1, rotationY: 0 });
+      expect((tx.homeSpace.update.mock.calls[0]![0] as { data: Record<string, unknown> }).data).toMatchObject({ placed: true, scanPose: Prisma.DbNull, sessionPose: Prisma.DbNull });
+    });
+  });
+
+  describe('afterRoomDocument', () => {
+    it('adds R(session rotation)(shift) to the session pose, keeping its key, exactly as for the scan pose', async () => {
+      const tx = { homeSpace: { update: vi.fn() }, homeConnection: { findMany: vi.fn(async () => []), update: vi.fn() } };
+      const service = new HomesService({} as unknown as PrismaService);
+      const locked = { id: 's', homeId: 'h', x: 0, z: 0, rotationY: 0, scanPose: null, sessionPose: { key: KEY, x: 10, z: 20, rotationY: Math.PI / 2 } };
+      await service.afterRoomDocument(tx as never, locked as never, [-1, 0], { openings: [], structureOpenings: [] } as never);
+      const data = (tx.homeSpace.update.mock.calls[0]![0] as { data: { sessionPose: { key: string; x: number; z: number; rotationY: number } } }).data;
+      // rotation 90 degrees turns (-1, 0) into (0, 1)
+      expect(data.sessionPose.key).toBe(KEY);
+      expect(data.sessionPose.x).toBeCloseTo(10, 9);
+      expect(data.sessionPose.z).toBeCloseTo(21, 9);
+      expect(data.sessionPose.rotationY).toBeCloseTo(Math.PI / 2, 9);
+    });
+
+    it('leaves a space without a session pose alone', async () => {
+      const tx = { homeSpace: { update: vi.fn() }, homeConnection: { findMany: vi.fn(async () => []), update: vi.fn() } };
+      const service = new HomesService({} as unknown as PrismaService);
+      await service.afterRoomDocument(tx as never, { id: 's', homeId: 'h', x: 1, z: 2, rotationY: 0, sessionPose: null } as never, [-1, 0], { openings: [], structureOpenings: [] } as never);
+      expect(Object.keys((tx.homeSpace.update.mock.calls[0]![0] as { data: object }).data)).not.toContain('sessionPose');
+    });
+  });
+});

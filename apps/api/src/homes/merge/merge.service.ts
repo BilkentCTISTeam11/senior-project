@@ -121,9 +121,9 @@ export class HomeMergeService {
     const notNested = (reason: string) => mergeRefusalException('MERGE_NOT_NESTED', { reason });
     if (!a.placed || !b.placed) throw notNested('NOT_PLACED');
     if (a.levelId !== b.levelId) throw notNested('DIFFERENT_LEVEL');
-    // raw-room: the merge reads stored facts (polygons, openings) to decide nesting; no design layer is involved
+    // raw-room: the nesting check reads the facts of both rooms; designs are loaded separately below
     const aDoc = RoomDocumentSchema.safeParse(a.room.document);
-    // raw-room: the merge reads stored facts (polygons, openings) to decide nesting; no design layer is involved
+    // raw-room: same facts-only read for B
     const bDoc = RoomDocumentSchema.safeParse(b.room.document);
     if (!aDoc.success || !bDoc.success) throw notNested('INVALID_DOCUMENT');
 
@@ -158,7 +158,7 @@ export class HomeMergeService {
         details: { spaceId: a.id },
       });
 
-    const locked = (s: typeof a): LockedSpace => ({ id: s.id, homeId: s.homeId, x: s.x, z: s.z, rotationY: s.rotationY, scanPose: s.scanPose });
+    const locked = (s: typeof a): LockedSpace => ({ id: s.id, homeId: s.homeId, x: s.x, z: s.z, rotationY: s.rotationY, scanPose: s.scanPose, sessionPose: s.sessionPose });
     return {
       summary: { ...merged.summary, connections: { removed: connections.removed, repointed: connections.repointed, stale: connections.stale } },
       a: locked(a),

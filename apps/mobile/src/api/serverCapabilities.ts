@@ -11,6 +11,11 @@ import { fetchWithoutNativeCacheBuster } from './nativeFetch';
 export const STRUCTURE_DROP_CAPABILITY = 'structure-drop@1';
 /** P3-4d: `POST /homes/:id/spaces/:spaceId/merge` ("Tek oda yap") exists. */
 export const HOME_MERGE_CAPABILITY = 'home-merge@1';
+/**
+ * P3-5b: `home.spaces[].sessionPose`, `sessionPose`/`levelElevation`/`elevation` on a `placed: false` capture-layout item and
+ * `PUT /homes/:id/capture-blocks/:sessionKey/placement`. An older API rejects the unknown keys with 400, so the uploader sends them only when listed.
+ */
+export const CAPTURE_BLOCKS_CAPABILITY = 'capture-blocks@1';
 
 /** A hung request rejects after this long, which also clears the cache so the next sheet asks again. */
 export const CAPABILITIES_TIMEOUT_MS = 8000;

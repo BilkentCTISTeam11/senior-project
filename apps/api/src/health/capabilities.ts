@@ -9,5 +9,8 @@
  *   no longer catalogue-only; mobile reads it to show the "hangs from the ceiling" switch only when the server carries the schema.
  * - `room-zones@1` (P3-4): room documents carry `zones` (open-plan sub-areas) on create, update and read.
  * - `home-merge@1` (P3-4d): `POST /homes/:id/spaces/:spaceId/merge` turns a room scanned inside another one into a zone of it.
+ * - `capture-blocks@1` (P3-5 5b): spaces carry `sessionPose`, capture-layout takes `sessionPose`/`levelElevation`/`elevation` on `placed: false` items,
+ *   and `PUT /homes/:id/capture-blocks/:sessionKey/placement` places a pending scan as one block.
+ * - `home-contents@1` (P3-3e-3 S2): `GET /homes/:id/contents?levelId=` answers the furniture boxes of one level (ETag, 304, cap 400).
  */
-export const CATALOG_CAPABILITIES: readonly string[] = ['family-read@1', 'family-collapse@1', 'structure-drop@1', 'room-zones@1', 'home-merge@1'];
+export const CATALOG_CAPABILITIES: readonly string[] = ['family-read@1', 'family-collapse@1', 'structure-drop@1', 'room-zones@1', 'home-merge@1', 'capture-blocks@1', 'home-contents@1'];

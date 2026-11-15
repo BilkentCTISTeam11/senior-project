@@ -17,6 +17,11 @@ import i18n from '../i18n';
 jest.mock('expo-router', () => ({ router: { replace: jest.fn(), push: jest.fn(), back: jest.fn() }, Redirect: () => null, useLocalSearchParams: jest.fn(() => ({})) }));
 jest.mock('../api/client', () => ({ useMe: jest.fn(), client: { POST: jest.fn(), GET: jest.fn() } }));
 jest.mock('../capture/capture', () => ({ startCapture: jest.fn(), captureNativeErrorCode: () => undefined }));
+// P3-5a: the capture screen reads the home it resumes (`useHome`); these tests never resume one and render without a query client.
+jest.mock('../capture/homeCapture.api', () => ({
+  ...jest.requireActual('../capture/homeCapture.api'),
+  useHome: jest.fn(() => ({ data: undefined, isError: false, refetch: jest.fn() })),
+}));
 jest.mock('../capture/detectorModel', () => ({ syncDetectorModel: jest.fn().mockResolvedValue({ state: 'off' }) }));
 // The device class the capability check sees (A = iOS with the detector; B = a device without it).
 let mockClass: 'A' | 'B' = 'A';

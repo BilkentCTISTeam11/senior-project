@@ -13,7 +13,7 @@ import { PanelStatus } from './PanelStatus';
 import { usePanelBridge } from './usePanelBridge';
 
 const origin = originOf(WEB_URL) ?? WEB_URL;
-export function PanelWebView({ prefix, path, title, close, onHomeRoomSelected, onDraftApplied, onCameraAzimuth, onStairDrag, onReady, onNotReady, handleRef, bare, onLoadFailed }: PanelWebViewProps) {
+export function PanelWebView({ prefix, path, title, close, onHomeRoomSelected, onHomeRoomCleared, onDraftApplied, onCameraAzimuth, onStairDrag, onReady, onNotReady, handleRef, bare, onLoadFailed }: PanelWebViewProps) {
   const frame = useRef<HTMLIFrameElement | null>(null);
   const [mount, setMount] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -28,7 +28,7 @@ export function PanelWebView({ prefix, path, title, close, onHomeRoomSelected, o
     if (!readyRef.current) loadFailed.current?.();
   }, []);
   const reload = useCallback(() => setMount((value) => value + 1), []);
-  const bridge = usePanelBridge(prefix, send, { reload, close: leave, fail, homeRoomSelected: onHomeRoomSelected, onDraftApplied, onCameraAzimuth, onStairDrag });
+  const bridge = usePanelBridge(prefix, send, { reload, close: leave, fail, homeRoomSelected: onHomeRoomSelected, homeRoomCleared: onHomeRoomCleared, onDraftApplied, onCameraAzimuth, onStairDrag });
   const { onMessage, ready, resetReady } = bridge;
   const readyCallback = useRef(onReady);
   useEffect(() => { readyCallback.current = onReady; }, [onReady]);

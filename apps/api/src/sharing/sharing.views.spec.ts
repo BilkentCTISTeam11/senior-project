@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { emptyScene, RoomDocumentSchema } from '@keyif/scene-schema';
 import { summarizeCost } from '@keyif/scene-engine';
@@ -62,6 +64,30 @@ describe('sharing view allowlists', () => {
       '"version"',
     ])
       expect(text).not.toContain(forbidden);
+  });
+  it('P3-3e-3 S2 guard: a room\'s furniture (captured objects, their categories, colours and the design\'s edits) never reaches a public view, and sharing has no contents route', () => {
+    const doc = RoomDocumentSchema.parse({
+      schemaVersion: 1,
+      source: 'CAPTURE',
+      originClass: 'A',
+      floorPolygon: [[0, 0], [4, 0], [4, 3], [0, 3]],
+      ceilingHeight: 3,
+      capturedObjects: [
+        { id: 'obj-private-1', category: 'beds.bed', rawCategory: 'bed', anchor: 'FLOOR', width: 2, depth: 1.6, height: 0.5, position: { x: 1, y: 0, z: 1 }, rotationY: 0, colorHex: '#123abc' },
+        { id: 'obj-private-2', category: 'electronics.tv', width: 1, depth: 0.1, height: 0.6, position: { x: 3, y: 1, z: 1 }, rotationY: 0 },
+      ],
+    });
+    expect(doc.capturedObjects).toHaveLength(2);
+    const room = { id: 'room', name: 'Room', ceilingHeight: 3, document: doc } as unknown as Room;
+    const scene = { ...emptyScene('room'), capturedEdits: [{ capturedId: 'obj-private-1', hidden: true }] };
+    const design = { id: 'design', name: 'Design', scene, updatedAt: new Date(0) } as unknown as Design;
+    const publicRoom = toPublicRoom(room);
+    expect(Object.keys(publicRoom.document)).not.toContain('capturedObjects');
+    const text = JSON.stringify({ publicRoom, publicDesign: toPublicDesign(design, summarizeCost(scene, new Map())) });
+    for (const forbidden of ['beds.bed', 'electronics.tv', '#123abc', 'capturedObjects']) expect(text).not.toContain(forbidden);
+    // The shared scene keeps its `capturedEdits` (ids only, as before); the room view carries no object id at all.
+    expect(JSON.stringify(publicRoom)).not.toContain('obj-private');
+    expect(readFileSync(join(__dirname, 'sharing.controller.ts'), 'utf8')).not.toMatch(/contents/i);
   });
   it('P3-2g §5.5: keeps interior walls and their openings, and omits both when the room has none', () => {
     const base = {

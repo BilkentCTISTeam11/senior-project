@@ -19,6 +19,8 @@ const draft = { type: 'homeStair/draft', rev: 3, connectionId: null, params: { v
 const ack = { type: 'homeStair/draftApplied', rev: 2 };
 const selected = { type: 'homeRoom/selected', spaceId: 's1' };
 const selectedDesign = { ...selected, action: 'design' };
+const deselect = { type: 'homeRoom/deselect' };
+const cleared = { type: 'homeRoom/cleared' };
 const camera = { type: 'homeStair/camera', azimuth: -2.356 };
 const drag = { type: 'homeStair/drag', phase: 'move', point: [1.25, -3] };
 
@@ -28,8 +30,9 @@ const hostSamples: unknown[] = [
   { ...view, mode: undefined }, { ...view, focus: undefined }, { type: 'homeStair/view' }, { ...view, extra: 1 }, 'not json',
   draft, { ...draft, rev: -1 }, { ...draft, homeUpdatedAt: '2026-11-10T00:00:00.000Z' }, { ...draft, homeUpdatedAt: '' }, { ...draft, homeUpdatedAt: 'x'.repeat(64) }, { ...draft, homeUpdatedAt: 'x'.repeat(65) }, { ...draft, homeUpdatedAt: 5 }, { ...draft, homeUpdatedAt: null }, { ...draft, connectionId: '' }, { ...draft, spaceBId: 'x'.repeat(65) },
   { ...view, pad: 'x'.repeat(33 * 1024) }, JSON.stringify({ ...view, pad: 'x'.repeat(33 * 1024) }), ack, selected,
+  deselect, JSON.stringify(deselect), cleared, { ...deselect, extra: 1 }, { type: 'homeRoom/deselected' }, { type: 'home/deselect' }, { ...deselect, pad: 'x'.repeat(33 * 1024) },
 ];
-const webSamples: unknown[] = [ack, { ...ack, rev: -1 }, { type: 'homeStair/draftApplied' }, selected, { ...selected, spaceId: '' }, view, draft,
+const webSamples: unknown[] = [deselect, cleared, JSON.stringify(cleared), { ...cleared, extra: 1 }, { type: 'homeRoom/clear' }, { ...cleared, pad: 'x'.repeat(33 * 1024) }, ack, { ...ack, rev: -1 }, { type: 'homeStair/draftApplied' }, selected, { ...selected, spaceId: '' }, view, draft,
   // P3-3e: homeRoom/selected action (valid, missing = menu, invalid)
   selectedDesign, JSON.stringify(selectedDesign), { ...selected, action: 'menu' }, { ...selected, action: 'open' }, { ...selected, action: '' }, { ...selected, action: 3 }, { ...selected, action: null }, { ...selected, action: undefined }, { ...selectedDesign, spaceId: 'x'.repeat(65) }, { ...selectedDesign, extra: 1 },
   camera, JSON.stringify(camera), { ...camera, azimuth: 0 }, { ...camera, azimuth: -Math.PI }, { ...camera, azimuth: Number.NaN }, { ...camera, azimuth: Infinity },
@@ -66,7 +69,9 @@ describe('embed protocol: web and mobile copies', () => {
   it('declare identical homeStair/* and homeRoom/* schema blocks', () => {
     const webBlocks = stairBlocks(webSource);
     const mobileBlocks = stairBlocks(mobileSource);
-    expect(webBlocks.length).toBe(6); // stair view, draft, draftApplied, camera, drag + homeRoom/selected
+    expect(webBlocks.length).toBe(8); // stair view, draft, draftApplied, camera, drag + homeRoom/selected, deselect (host), cleared (page)
+    expect(webBlocks.some((block) => block.includes("homeRoom/deselect"))).toBe(true);
+    expect(webBlocks.some((block) => block.includes("homeRoom/cleared"))).toBe(true);
     expect(webBlocks.some((block) => block.includes("homeRoom/selected") && block.includes("action: z.enum(['design', 'menu']).optional()"))).toBe(true);
     expect(mobileBlocks).toEqual(webBlocks);
   });

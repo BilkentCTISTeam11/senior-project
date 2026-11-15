@@ -7448,7 +7448,45 @@
         "stairParams": "With this placement a stair would leave its valid range; move the room less.",
         "stairSolid": "With this placement a stair would run into a wall, column or another solid; move the room a little.",
         "stairSolidUnresolved": "The geometry around a stair could not be verified for this placement; nothing was saved."
+      },
+      "block": {
+        "label": "Scan to place",
+        "banner": "The newly scanned rooms stand beside the plan as one block. Drag and turn the block; the rooms keep their positions relative to each other. Nothing is stored until you press Save.",
+        "afterNote": "If you cancel, the scan stays pending.",
+        "hint": "Drag a room: the whole block moves together (Esc cancels the drag). Arrow keys move the block 1 cm (Shift: 5 cm); [ and ] or R and Shift+R turn it 1°; Ctrl+Z or Cmd+Z undoes.",
+        "title_one": "New scan: {{count}} room",
+        "title_other": "New scan: {{count}} rooms",
+        "marks": "Overlapping old rooms: {{overlaps}} · crossing walls: {{crossings}}",
+        "marksNone": "No overlap with the old rooms.",
+        "doorTool": "Place at a door",
+        "doorHintNew": "Click a door of one of the new rooms.",
+        "doorHintOld": "Now click a door of an old room (switch to its level if it is on another one).",
+        "doorPickLabel": "Door of {{room}}",
+        "snap": {
+          "ok": "Door {{width}} cm. Width difference {{delta}} cm, wall gap ≈ {{gap}} cm (an estimate; a door match is not a measurement).",
+          "AMBIGUOUS": "Two placements are possible; choose one.",
+          "LEVEL": "These two doors are on different levels; nothing was placed.",
+          "WIDTH": "The door widths differ by {{delta}} cm, so they cannot be the same door; nothing was placed.",
+          "NO_MATCH": "The doors did not match; nothing was placed. You can place the block by hand."
+        },
+        "candidates": "Placement options",
+        "candidate": "Option {{n}} ({{area}} m² overlap with the old rooms)",
+        "changed": "The home changed, try again",
+        "gone": "This scan is no longer waiting to be placed; it may have been placed elsewhere or deleted.",
+        "close": "Close",
+        "savedTitle": "The rooms were placed",
+        "linkFailed": "The rooms were placed but the door link could not be created.",
+        "linkRetry": "Link the door",
+        "saveOverlap_one": "The new rooms overlap the old ones ({{count}} pair of rooms).",
+        "saveOverlap_other": "The new rooms overlap the old ones ({{count}} pairs of rooms)."
       }
+    },
+    "block": {
+      "label": "Pending scans",
+      "pending_one": "{{count}} new room is waiting to be placed",
+      "pending_other": "{{count}} new rooms are waiting to be placed",
+      "place": "Place",
+      "placeNth": "Place the {{count}} rooms of scan {{n}}"
     },
     "stairs": {
       "heading": "Stairs",

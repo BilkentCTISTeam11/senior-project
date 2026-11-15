@@ -20,4 +20,12 @@ describe('CATALOG_CAPABILITIES', () => {
     expect(CATALOG_CAPABILITIES).toContain('room-zones@1');
     expect(CATALOG_CAPABILITIES).toContain('home-merge@1');
   });
+
+  it('reports the capture blocks of P3-5 5b (session pose and the block placement endpoint)', () => {
+    expect(CATALOG_CAPABILITIES).toContain('capture-blocks@1');
+  });
+
+  it('reports the home furniture boxes of P3-3e-3 S2 (GET /homes/:id/contents)', () => {
+    expect(CATALOG_CAPABILITIES).toContain('home-contents@1');
+  });
 });

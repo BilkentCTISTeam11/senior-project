@@ -4,8 +4,9 @@ import { Minus, Plus, RotateCcw } from 'lucide-react';
 import { Component, createContext, Fragment, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ElementRef, type MutableRefObject, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DoubleSide, Plane, Raycaster, TOUCH, Vector2, Vector3, type BufferGeometry, type Object3D } from 'three';
-import { bodyWallRects, cameraAzimuth, fadeStep, homeDollhouseRooms, homeDollhouseStairs, nestedPairs, roomWallRects, spaceVoids, WALL_GHOST_ALPHA, wallOccluders, wallsFacingOut, type DollhouseBounds, type DollhouseRoomGeometry, type DollhouseStair, type MeshData, type SharedWallBody, type WallRect } from '@keyif/scene-engine';
+import { bodyWallRects, cameraAzimuth, fadeStep, homeDollhouseRooms, homeDollhouseStairs, nestedPairs, roomWallRects, spaceVoids, WALL_GHOST_ALPHA, wallOccluders, wallsFacingOut, type DollhouseBounds, type DollhouseRoomGeometry, type DollhouseStair, type HomeContents, type MeshData, type SharedWallBody, type WallRect } from '@keyif/scene-engine';
 import { Button } from '../components/ui/Button';
+import { RendererInfoProbe, rendererOverlayEnabled } from '../editor/three/RendererInfoProbe';
 import { toGeometry } from '../lib/meshGeometry';
 import { throttle } from '../lib/throttle';
 import { useMediaQuery } from '../lib/useMediaQuery';
@@ -13,6 +14,8 @@ import {
   clampTarget, easeInOut, FLY_MS, FOV, frameOf, HIGHLIGHT_HEX, highlightOf, isometricPosition, lerpFrame, pointerNdc, rayPlanePoint, stairMainShown, STAIR_DRAG_THRESHOLD, upperLevelShown, visibleRooms, visibleStairs,
   type CameraFrame, type DollhouseFrame, type HighlightSpaceIds, type LevelMode,
 } from './dollhouseView';
+import type { BoxSet } from './homeBoxMeshes';
+import { useBoxSet } from './useBoxSet';
 import type { HomeDetail } from './homes.api';
 import { bodyStance, buildBodies, buildBodyBand, buildWallCaps, disposeBodyBand, indexWallLifts, NO_WALL_LIFTS, type BodyStance, type BodyBandVisual, type BodyVisual, type WallCapVisual, type WallLiftIndex } from './cutWalls';
 import { sharedWallsOf } from './overviewHome';
@@ -22,7 +25,8 @@ import { exteriorLifts, LIFT_ID, liftedWallRects, liftRangePlanes, mergeWallLift
 
 /**
  * P3-3c: the saved home as a dollhouse (no ceilings, camera cut-away per room). Lazy-loaded by `HomeDetailPage`, so
- * three.js stays out of the rooms chunk. Imports nothing from `editor/three/*`.
+ * three.js stays out of the rooms chunk. Imports nothing from `editor/three/*` except the dev-only `RendererInfoProbe` (a 20-line file that
+ * needs only R3F and `embed/rendererStats`; P3-3e-3 S3 mounts it under `?perf=1` on the dev server).
  */
 const WALL = '#dcdad5';
 const STRUCTURE = '#c9c6bf';
@@ -252,7 +256,7 @@ interface ZoomApi {
   reset: () => void;
 }
 
-function Scene({ rooms, bodies, bodyVisuals, stances, bands, lifts, cuts, caps, tall, lowWalls, railTwins, liftRanges, wholeLifts, fadeRects, fadeExempt, fadeBoxes, stairs, stairGeos, voidGuards, geos, frame, viewAngle, bounds, selectedSpaceId, highlightSpaceIds, onSelect, onAzimuth, dragStairId, onStairDrag, reduced, apiRef }: {
+function Scene({ rooms, bodies, bodyVisuals, stances, bands, lifts, cuts, caps, tall, lowWalls, railTwins, liftRanges, wholeLifts, fadeRects, fadeExempt, fadeBoxes, stairs, stairGeos, voidGuards, boxes, geos, frame, viewAngle, bounds, selectedSpaceId, highlightSpaceIds, onSelect, onAzimuth, dragStairId, onStairDrag, reduced, apiRef }: {
   rooms: DollhouseRoomGeometry[];
   /** P3-3f: the shared wall bodies to draw (one mesh each); shown while either of the two walls they replace is. */
   bodies: SharedWallBody[];
@@ -286,6 +290,8 @@ function Scene({ rooms, bodies, bodyVisuals, stances, bands, lifts, cuts, caps, 
   stairGeos: Map<string, StairGeos>;
   /** P3-6q S3: the gallery guards of the shown levels: no fade, no pointer handlers (a guard is not a pick target). */
   voidGuards: GuardGeo[];
+  /** P3-3e-3 S3: the furniture boxes of the chosen level (one instanced mesh per room): mounted beside the room mesh, never faded, clipped or picked. */
+  boxes: BoxSet | null;
   geos: Map<string, RoomGeos>;
   frame: DollhouseFrame;
   viewAngle: number;
@@ -619,6 +625,8 @@ function Scene({ rooms, bodies, bodyVisuals, stances, bands, lifts, cuts, caps, 
       <ambientLight intensity={0.9} />
       <directionalLight position={[6, 10, 4]} intensity={1.6} />
       <directionalLight position={[-5, 6, -6]} intensity={0.6} />
+      {/* Dev only (`?perf=1`): draw calls and triangles next to the PerfMeter fps (the editor's probe, CV3-02 section 10). */}
+      {rendererOverlayEnabled(window.location.search) && <RendererInfoProbe />}
       <OrbitControls
         ref={controls}
         makeDefault
@@ -641,9 +649,12 @@ function Scene({ rooms, bodies, bodyVisuals, stances, bands, lifts, cuts, caps, 
         const ranges = isTall ? undefined : liftRanges.get(room.spaceId);
         const whole = isTall ? undefined : wholeLifts.get(room.spaceId);
         const cap = caps.get(room.spaceId);
+        const boxMesh = boxes?.rooms.get(room.spaceId);
         return g ? (
           <group key={room.spaceId}>
             <RoomMesh room={room} geos={g} selected={room.spaceId === selectedSpaceId} highlight={highlightOf(room.spaceId, highlightSpaceIds)} onSelect={onSelect} registry={registry} {...(cut && !isTall ? { clip: [cut.plane] } : {})} {...(cut && isTall && low ? { wallCut: [cut.plane], lowWalls: low } : {})} {...(ranges ? { liftRanges: ranges } : {})} {...(whole ? { wholeLifts: whole } : {})} />
+            {/* P3-3e-3 S3: the furniture boxes, full height, outside every WallGroup (never faded or clipped), no pointer handler, raycast off. */}
+            {boxMesh && <primitive object={boxMesh.mesh} name={boxMesh.mesh.name} />}
             {cap && !isTall && (
               <group position={[room.transform.x, room.transform.y, room.transform.z]} rotation={[0, room.transform.rotationY, 0]}>
                 <mesh name={`wall-cap-${room.spaceId}`} geometry={cap.geo} material={cap.mat} position={[0, lowWallHeight(room.height), 0]} />
@@ -772,9 +783,15 @@ export interface HomeDollhouseProps {
    * the stair editor preview and other callers keep every non-stair room low.
    */
   openSelected?: boolean;
+  /**
+   * P3-3e-3 S3: the furniture boxes of the chosen level (`GET /homes/:id/contents`; only the web page's 3D tab and the phone's non-editor
+   * 3D pass it, the stair editor does not). Drawn only for the rooms of `levelId` itself (the lower levels of `upTo` get none) and only when
+   * `contents.levelId` is that level; `undefined` / `null` (not asked, loading, a 404): no boxes, nothing else changes.
+   */
+  contents?: HomeContents | null;
 }
 
-export default function HomeDollhouse({ home, levelId, selectedSpaceId, onSelect, fill = false, draft, focus, levelMode = 'upTo', highlightSpaceIds, onCameraAzimuth, viewAngle = 0, dragStairId, onStairDrag, fadeFocus, outerWalls = 'low', openSelected = false }: HomeDollhouseProps) {
+export default function HomeDollhouse({ home, levelId, selectedSpaceId, onSelect, fill = false, draft, focus, levelMode = 'upTo', highlightSpaceIds, onCameraAzimuth, viewAngle = 0, dragStairId, onStairDrag, fadeFocus, outerWalls = 'low', openSelected = false, contents }: HomeDollhouseProps) {
   const { t } = useTranslation();
   const reduced = useMediaQuery('(prefers-reduced-motion: reduce)');
   const [failed, setFailed] = useState(false);
@@ -836,6 +853,9 @@ export default function HomeDollhouse({ home, levelId, selectedSpaceId, onSelect
   useEffect(() => () => { for (const g of guardGeos) g.geo.dispose(); }, [guardGeos]);
   useEffect(() => () => { for (const g of stairGeos.values()) { g.main?.dispose(); g.upper?.dispose(); g.rails?.dispose(); for (const p of g.railParts) p.geo.dispose(); } }, [stairGeos]);
   const shown = useMemo(() => visibleRooms(dollhouse.rooms, home.levels, levelId, levelMode), [dollhouse, home.levels, levelId, levelMode]);
+  // P3-3e-3 S3: the furniture boxes of the chosen level only, built once per (rooms, contents): a selection, a camera move or a draft revision
+  // that leaves both alone rebuilds no instance buffer.
+  const boxSet = useBoxSet(roomsCtx, contents?.levelId === levelId ? contents : null);
   // P3-3f: a shared wall body is drawn once, while at least one of its two rooms is shown (the other room's wall skips its part).
   const shownBodies = useMemo(() => {
     const ids = new Set(shown.map((r) => r.spaceId));
@@ -1040,7 +1060,7 @@ export default function HomeDollhouse({ home, levelId, selectedSpaceId, onSelect
             camera={initialCamera}
             onCreated={({ gl }) => { gl.localClippingEnabled = true; gl.domElement.addEventListener('webglcontextlost', onError, { once: true }); }}
           >
-            <Scene rooms={shown} bodies={shownBodies} bodyVisuals={bodyVisuals} stances={stances} bands={bands} lifts={lifts} cuts={cuts} caps={caps} tall={tall} lowWalls={lowWalls} railTwins={railTwins} liftRanges={liftRanges} wholeLifts={wholeLifts} fadeRects={fadeRects} fadeExempt={fadeExempt} fadeBoxes={fadeBoxes} stairs={shownStairs} stairGeos={stairGeos} voidGuards={shownGuards} geos={geos} frame={frame} viewAngle={viewAngle} bounds={roomsCtx.bounds} selectedSpaceId={selectedSpaceId} highlightSpaceIds={highlightSpaceIds} onSelect={onSelect} onAzimuth={onCameraAzimuth} dragStairId={dragStairId} onStairDrag={onStairDrag} reduced={reduced} apiRef={api} />
+            <Scene rooms={shown} bodies={shownBodies} bodyVisuals={bodyVisuals} stances={stances} bands={bands} lifts={lifts} cuts={cuts} caps={caps} tall={tall} lowWalls={lowWalls} railTwins={railTwins} liftRanges={liftRanges} wholeLifts={wholeLifts} fadeRects={fadeRects} fadeExempt={fadeExempt} fadeBoxes={fadeBoxes} stairs={shownStairs} stairGeos={stairGeos} voidGuards={shownGuards} boxes={boxSet} geos={geos} frame={frame} viewAngle={viewAngle} bounds={roomsCtx.bounds} selectedSpaceId={selectedSpaceId} highlightSpaceIds={highlightSpaceIds} onSelect={onSelect} onAzimuth={onCameraAzimuth} dragStairId={dragStairId} onStairDrag={onStairDrag} reduced={reduced} apiRef={api} />
           </Canvas>
         </WebglBoundary>
       </div>

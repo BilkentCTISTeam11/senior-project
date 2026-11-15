@@ -1,7 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import type { RaisedArea, RoomDocument, RoomZone, Vec2 } from '@keyif/scene-schema';
 import { ZONE_READ_ITEM_SCHEMA } from '../../rooms/dto/room.dto';
-import type { StairScanObject } from '@keyif/scene-engine';
+import type { HomeBoxSkipped, HomeContentObject, HomeContents, HomeRoomContents, StairScanObject } from '@keyif/scene-engine';
 import { ConnectionKind, ConnectionSource, RoomType, SpaceKind } from '../../generated/prisma/client';
 import type {
   HomeConnectionView,
@@ -11,6 +11,7 @@ import type {
   HomeSpaceView,
   HomeSummaryView,
   ScanPose,
+  SessionPose,
 } from '../homes.service';
 
 export class HomeSummaryResponse implements HomeSummaryView {
@@ -86,6 +87,13 @@ export class ScanPoseResponse implements ScanPose {
   @ApiProperty({ description: 'Radians about +Y' }) rotationY!: number;
 }
 
+export class SessionPoseResponse implements SessionPose {
+  @ApiProperty({ description: 'The scan session that gave the pose (its UUID); the unplaced spaces of one home with the same key are one block' }) key!: string;
+  @ApiProperty({ description: 'Metres, in the session’s own frame' }) x!: number;
+  @ApiProperty() z!: number;
+  @ApiProperty({ description: 'Radians about +Y' }) rotationY!: number;
+}
+
 export class HomeSpaceResponse implements HomeSpaceView {
   @ApiProperty() id!: string;
   @ApiProperty() levelId!: string;
@@ -103,6 +111,12 @@ export class HomeSpaceResponse implements HomeSpaceView {
     description: 'P3-3d: where the capture put the space before the user placed it by hand (written the first time a placed, capture-managed space is moved manually; cleared when a capture layout places it again); null otherwise. Send it back through PUT /homes/:id/placements to restore it.',
   })
   scanPose!: ScanPoseResponse | null;
+  @ApiProperty({
+    type: SessionPoseResponse,
+    nullable: true,
+    description: 'P3-5 5b: the pose a resumed capture session gave this space in the session’s own frame; non-null only while the space is unplaced (every placement clears it). Group the unplaced spaces by key to get a block, place it with PUT /homes/:id/capture-blocks/:sessionKey/placement. x and z of an unplaced space stay the home origin.',
+  })
+  sessionPose!: SessionPoseResponse | null;
   @ApiProperty({ type: HomeSpaceRoomResponse }) room!: HomeSpaceRoomResponse;
 }
 
@@ -130,4 +144,40 @@ export class HomeDetailResponse implements HomeDetailView {
   @ApiProperty({ type: [HomeConnectionResponse] }) connections!: HomeConnectionResponse[];
   @ApiProperty({ format: 'date-time' }) createdAt!: string;
   @ApiProperty({ format: 'date-time', description: 'Send as baseUpdatedAt to guard a write' }) updatedAt!: string;
+}
+
+/** P3-3e-3 S2: one furniture box (metres, room frame, `y` is the BOTTOM; short keys keep a level under ~60 kB). Assignable to the engine's `HomeContentObject`. */
+export class HomeContentObjectResponse implements HomeContentObject {
+  @ApiProperty({ description: 'Captured object id (the id `capturedEdits` and the match proposal use)' }) i!: string;
+  @ApiProperty({ description: 'Resolved taxonomy key, e.g. seating.sofa' }) c!: string;
+  @ApiProperty({ description: 'Box centre x in the room frame, metres (1 cm)' }) x!: number;
+  @ApiProperty({ description: 'Box BOTTOM in the room frame, metres' }) y!: number;
+  @ApiProperty({ description: 'Box centre z in the room frame, metres' }) z!: number;
+  @ApiProperty({ description: 'Width (room-frame x before the yaw), metres' }) w!: number;
+  @ApiProperty({ description: 'Depth (room-frame z before the yaw), metres' }) d!: number;
+  @ApiProperty({ description: 'Height, metres; clamped to the room’s ceiling' }) h!: number;
+  @ApiProperty({ description: 'Yaw about +Y, radians (3 decimals)' }) r!: number;
+  @ApiProperty({ type: String, required: false, pattern: '^#[0-9a-f]{6}$', description: 'Colour (the scan’s or the design’s edit); absent = the client picks a tone by category' }) k?: string;
+}
+
+export class HomeRoomContentsResponse implements HomeRoomContents {
+  @ApiProperty({ description: 'The home space (placed, live) the boxes belong to' }) spaceId!: string;
+  @ApiProperty({ type: [HomeContentObjectResponse], description: 'Largest volume first, ties by id' }) objects!: HomeContentObjectResponse[];
+}
+
+export class HomeContentsSkippedResponse implements HomeBoxSkipped {
+  @ApiProperty() hidden!: number;
+  @ApiProperty({ description: 'Structure, opening and surface roles (stairs, columns, doors, windows)' }) role!: number;
+  @ApiProperty({ description: 'Ceiling-anchored objects (lights, ducts)' }) ceiling!: number;
+  @ApiProperty({ description: 'Non-finite or zero size, and objects that failed validation' }) size!: number;
+  @ApiProperty() footprint!: number;
+  @ApiProperty() outside!: number;
+  @ApiProperty() aboveCeiling!: number;
+}
+
+export class HomeContentsResponse implements HomeContents {
+  @ApiProperty({ format: 'uuid' }) levelId!: string;
+  @ApiProperty({ description: 'Boxes dropped by the per-level cap of 400 (the largest are kept)' }) truncated!: number;
+  @ApiProperty({ type: HomeContentsSkippedResponse, description: 'What the server dropped on this level, by rule' }) skipped!: HomeContentsSkippedResponse;
+  @ApiProperty({ type: [HomeRoomContentsResponse], description: 'Only rooms with at least one box' }) rooms!: HomeRoomContentsResponse[];
 }

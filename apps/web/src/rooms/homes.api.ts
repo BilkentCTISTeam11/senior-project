@@ -1,5 +1,5 @@
-import { useQuery, type QueryClient } from '@tanstack/react-query';
-import type { DollhouseInput, HomePlanInput } from '@keyif/scene-engine';
+import { keepPreviousData, useQuery, type QueryClient } from '@tanstack/react-query';
+import type { DollhouseInput, HomeContents, HomePlanInput } from '@keyif/scene-engine';
 import type { RaisedArea, RoomOpening, RoomStructure, RoomZone, StructureOpening } from '@keyif/scene-schema';
 import { api, isApiError } from '../api/client';
 import type { MergeResponse } from './mergeNesting';
@@ -54,6 +54,11 @@ export interface HomeSpaceView {
   scanPose?: { x: number; z: number; rotationY: number } | null;
   /** P3-3d: true while scans place the space; false once it was placed by hand (the alignment proposal leaves such a room alone). Absent counts as true. */
   captureManaged?: boolean;
+  /**
+   * P3-5 5b: for an UNPLACED room of a resumed scan session, where the room is in that session's own frame and the session's key; null
+   * once it is placed (or for a room that never belonged to a block). Spaces with the same `key` are one block (`sessionBlocks`).
+   */
+  sessionPose?: { key: string; x: number; z: number; rotationY: number } | null;
   room: HomeSpaceRoomView;
 }
 export interface HomeConnectionView {
@@ -114,6 +119,36 @@ export const useHome = (id: string | undefined, enabled = true, options: { retry
     enabled: Boolean(id) && enabled,
     staleTime: 60_000,
     ...options,
+  });
+
+export const homeContentsKey = (homeId: string, levelId: string) => ['homes', homeId, 'contents', levelId] as const;
+
+/**
+ * P3-3e-3 S3: the furniture boxes of ONE level of a home (`GET /homes/:id/contents?levelId=`, capability `home-contents@1`). Ask only for
+ * the level a view shows (`enabled` is the caller's stage rule: the level and room stages of the overview, the chosen level of the
+ * classic 3D, never the outside). The conditional GET is the browser's job: the API answers `ETag` with `Cache-Control: private,
+ * no-cache`, `api()` sets no `cache` option, so `fetch` revalidates with If-None-Match by itself and a 304 reaches us as the cached 200
+ * body (nothing to store here). `staleTime: 0`: a design save in the editor (where a hide is recorded) does not invalidate `['homes']`, so
+ * every entry into the stage revalidates. React Query keeps the data identity across an unchanged answer, which keeps the boxes' memo.
+ * A 404 (an API without the route, or a level that is not the caller's) is "no boxes": `null`, never an error; any other failure is an
+ * error state the views do not show. The previous level's answer stays until the next level's answer is in (so the boxes do not drop at the
+ * first frame of a level change), but never another home's; it does NOT keep the departing level's boxes for the whole slide (see S3 notes).
+ */
+export const useHomeContents = (homeId: string | undefined, levelId: string | null | undefined, enabled = true) =>
+  useQuery({
+    queryKey: homeContentsKey(homeId ?? '', levelId ?? ''),
+    queryFn: async (): Promise<HomeContents | null> => {
+      try {
+        return await api<HomeContents>(`/homes/${homeId}/contents?levelId=${encodeURIComponent(levelId ?? '')}`);
+      } catch (error) {
+        if (isApiError(error) && error.statusCode === 404) return null;
+        throw error;
+      }
+    },
+    enabled: Boolean(homeId) && Boolean(levelId) && enabled,
+    staleTime: 0,
+    retry: homeRetry,
+    placeholderData: (previous, previousQuery) => (previousQuery?.queryKey[1] === homeId ? keepPreviousData(previous) : undefined),
   });
 
 /** Renames the home; a stale `baseUpdatedAt` answers 409 HOME_CHANGED (see `handleHomeChanged`). */
@@ -293,6 +328,23 @@ export const savePlacements = (homeId: string, body: { baseUpdatedAt: string; sp
 export const refetchHome = (queryClient: QueryClient, homeId: string): Promise<HomeDetail> =>
   queryClient.fetchQuery({ queryKey: homeKey(homeId), queryFn: () => api<HomeDetail>(`/homes/${homeId}`), staleTime: 0 });
 
+// ---- P3-5 5b S6 block placement ------------------------------------------------------------------------------------------------
+
+/**
+ * `PUT /homes/:id/capture-blocks/:sessionKey/placement`: the poses of EVERY member of one pending scan (block) in the home frame, in one
+ * transaction. `baseUpdatedAt` is required (409 HOME_CHANGED when stale); a listed room that is not a member, or a member left out, is
+ * 409 BLOCK_CHANGED. Answers the home detail like `savePlacements`, which the caller puts in the cache.
+ */
+export const placeCaptureBlock = (homeId: string, sessionKey: string, body: { baseUpdatedAt: string; spaces: PlacementSpaceBody[] }) =>
+  api<HomeDetail>(`/homes/${homeId}/capture-blocks/${sessionKey}/placement`, { method: 'PUT', body });
+
+/**
+ * `POST /homes/:id/connections` for a DOOR between two rooms through their openings (the connection is USER-made, so later capture
+ * layouts never touch it). `baseUpdatedAt` is optional. Answers the home detail.
+ */
+export const addDoorConnection = (homeId: string, body: { spaceAId: string; openingAId: string; spaceBId: string; openingBId: string; baseUpdatedAt?: string }) =>
+  api<HomeDetail>(`/homes/${homeId}/connections`, { method: 'POST', body: { kind: 'DOOR', ...body } });
+
 export type PlacementErrorKind = 'changed' | 'stairOverlap' | 'stairParams' | 'stairSolid' | 'stairSolidUnresolved' | 'gone' | 'other';
 
 /** What a failed placement save means for the panel (the caller refetches on `changed`). */
@@ -306,4 +358,10 @@ export function placementErrorKind(error: unknown): PlacementErrorKind {
   if (error.code === 'STAIR_GEOMETRY_UNRESOLVED') return 'stairSolidUnresolved';
   if (error.statusCode === 404) return 'gone';
   return 'other';
+}
+
+/** What a failed BLOCK placement save means: BLOCK_CHANGED is "reload and try again" like HOME_CHANGED; the rest as `placementErrorKind`. */
+export function blockPlacementErrorKind(error: unknown): PlacementErrorKind {
+  if (isApiError(error) && error.code === 'BLOCK_CHANGED') return 'changed';
+  return placementErrorKind(error);
 }

@@ -2,7 +2,7 @@ import { ApiError, unwrap, type Me } from '@keyif/api-client';
 import { HOME_ROOMS_LIMIT } from './savedHomes';
 import { interiorWallAxis } from '@keyif/scene-engine';
 import { compensateOriginShift, RoomStructureSchema, StructureOpeningSchema, type SpaceKind, type Vec2 } from '@keyif/scene-schema';
-import { create } from 'zustand';
+import { CAPTURE_BLOCKS_CAPABILITY, fetchServerCapabilities } from '../api/serverCapabilities';
 import { client } from '../api/client';
 import { queryClient } from '../api/queryClient';
 import { useSession } from '../auth/session';
@@ -35,6 +35,7 @@ import {
 } from './homeCapture.api';
 import { captureConnections, type DoorOpening, type DoorSpace } from './homeDoors';
 import { forgetResumeIntent, pruneResumeIntents, clearResumeIntents, readResumeIntent, type ResumeIntent } from './resumeIntents';
+import { finalLayoutAcknowledged, useHomeCaptureStore } from './homeCaptureStore';
 import { chipSpace, defaultLevelName, distinctElevations, applyResumeGroup, layoutPlacement, roomName, type CaptureFrame, type HomeRoomPlacement, type ResumeGroup } from './homePlacement';
 import { normalizeCapture } from './normalizeCapture';
 import { CaptureNormalizationError, DROP_REASONS, DROPPED_OPENING_TYPES, HOST_ISSUES, MAX_DROPPED_ITEMS, type DroppedOpening } from './types';
@@ -138,14 +139,9 @@ export interface HomeSessionView {
   /** A local failure (storage, unexpected error) the queue gave up on after retries. */
   localError?: string | null;
 }
-interface HomeCaptureState {
-  sessions: Record<string, HomeSessionView>;
-  /** Consent accepted on the capture screen for a scan being started (sessionId → text version and time). */
-  consent: Record<string, { version: number; at: string }>;
-  /** P3-5a: sessions started on an existing home (sessionId → intent); moved into the ledger by the first pass, like `consent`. */
-  resume: Record<string, ResumeIntent>;
-}
-export const useHomeCaptureStore = create<HomeCaptureState>(() => ({ sessions: {}, consent: {}, resume: {} }));
+// P3-5b: the store and the two pure session predicates live in `homeCaptureStore.ts` (no network, no session module), so a screen can read them without
+// loading the whole upload queue; they are re-exported here, where every other module imports them from.
+export { finalLayoutAcknowledged, sessionEnded, useHomeCaptureStore } from './homeCaptureStore';
 
 class Stopped extends Error {}
 const running = new Map<string, Promise<void>>();
@@ -410,7 +406,8 @@ function postedSpace(result: CaptureHomeRoomResult, body: CaptureHomeRoomBody): 
   if (!document || !Array.isArray(document.floorPolygon) || !Array.isArray(document.openings)) return null;
   return {
     id: result.spaceId, kind: body.kind, roomType: body.roomType ?? null, levelId: result.levelId, x: 0, z: 0, rotationY: 0,
-    elevation: 0, placed: body.placed !== false, scanPose: null, captureManaged: true,
+    elevation: 0, placed: body.placed !== false, scanPose: null,
+    sessionPose: null, captureManaged: true,
     room: {
       id: result.room.id, name: result.room.name, ceilingHeight: result.room.ceilingHeight,
       floorPolygon: document.floorPolygon as number[][], openings: document.openings as Record<string, unknown>[],
@@ -469,7 +466,14 @@ function fallbackElevation(layout: HomeCaptureLayoutFile | null, index: number):
   return layoutPlacement(layout, before.index, { rotation: 0, minX: 0, minZ: 0, floorY: 0 }).levelElevation;
 }
 
-function placementOf(layout: HomeCaptureLayoutFile | null, index: number, room: LedgerRoom, resume?: HomeCaptureLedger['resume']): HomeRoomPlacement {
+/**
+ * P3-5b: a resumed room without a group stays `placed: false`, but when its layout fit exists it carries the pose it has in the session's own frame
+ * (`session`: the unoverridden `layoutPlacement`, in the submitted frame like a placed item) and its floor offset; the home frame is unknown until the
+ * user places the block, so the server keeps the pose (`session_pose`) for that.
+ */
+type UploadPlacement = Extract<HomeRoomPlacement, { placed: true }> | { placed: false; levelElevation: number; session?: { x: number; z: number; rotationY: number; elevation: number } };
+
+function placementOf(layout: HomeCaptureLayoutFile | null, index: number, room: LedgerRoom, resume?: HomeCaptureLedger['resume']): UploadPlacement {
   const own = layoutPlacement(layout, index, room.frame ? { ...room.frame, floorY: 0 } : null, fallbackElevation(layout, index));
   if (!resume) return own;
   // P3-5a G2: the session's own frame is not the home's; without a group its rooms stay unplaced (stored at the home origin, user places them).
@@ -477,7 +481,10 @@ function placementOf(layout: HomeCaptureLayoutFile | null, index: number, room: 
   // The session's own elevations are relative to its datum, the floor of its first room (layout.json `datumY`, the anchor), so the
   // level a room lands on is the level the scan started on plus its own storey offset: day two on the first floor stays on the first floor,
   // and a stair climbed during the scan puts the next storey one storey above it.
-  if (resume.baseElevation !== undefined) return { placed: false, levelElevation: Math.round((resume.baseElevation + own.levelElevation) * 1000) / 1000 };
+  if (resume.baseElevation !== undefined) {
+    const levelElevation = Math.round((resume.baseElevation + own.levelElevation) * 1000) / 1000;
+    return own.placed ? { placed: false, levelElevation, session: { x: own.x, z: own.z, rotationY: own.rotationY, elevation: own.elevation } } : { placed: false, levelElevation };
+  }
   // Ledgers of older builds have no base level: their rooms went to the home's lowest level (ground when the levels are not known yet).
   return { placed: false, levelElevation: resume.levels?.length ? Math.min(...resume.levels) : 0 };
 }
@@ -495,18 +502,6 @@ export function roomTerminal(room: LedgerRoom): boolean {
   if (room.state === 'saved' && room.removeFailed) return false;
   return room.state === 'saved' || room.state === 'deleted' || room.state === 'removed' || (room.state === 'failed' && !!room.dismissed);
 }
-export function sessionEnded(view: Pick<HomeSessionView, 'session' | 'entry'>): boolean {
-  return !!view.session?.end || !view.entry.active;
-}
-/** R4: the review's edit actions unlock once the session ended and its final layout is acknowledged. */
-export function finalLayoutAcknowledged(view: Pick<HomeSessionView, 'session' | 'entry' | 'layout' | 'ledger'>): boolean {
-  if (!sessionEnded(view) || !view.ledger.homeId) return false;
-  const revision = view.layout?.revision ?? 0;
-  // A PUT that failed for good at the final revision is settled too: the review shows the error and a retry.
-  return !view.ledger.layout.dirty
-    && (view.ledger.layout.sentRevision === revision || view.ledger.layout.errorRevision === revision);
-}
-
 function publish(ownerKey: string, sessionId: string, patch: Partial<HomeSessionView> & Pick<HomeSessionView, 'entry' | 'ledger'>) {
   useHomeCaptureStore.setState((state) => {
     const previous = state.sessions[sessionId];
@@ -544,16 +539,40 @@ export function doorOpenings(
   return [...outer, ...inner];
 }
 
-/** The full desired layout over the `saved` keys (§5.3). */
-export function buildLayoutBody(ledger: HomeCaptureLedger, layout: HomeCaptureLayoutFile | null, home: HomeDetail): CaptureLayoutBody {
+/** Options of `buildLayoutBody`: what the server accepts. */
+export interface LayoutBodyOptions {
+  /** `capture-blocks@1`: a resumed room without a group sends its session pose, level and floor offset, and the connections among the session's rooms. */
+  captureBlocks?: boolean;
+}
+
+/**
+ * The full desired layout over the `saved` keys (§5.3).
+ *
+ * P3-5b (Rev 2, D3, D8): with `captureBlocks` a resumed session without a group sends every room that has a layout fit as `placed: false` WITH its
+ * session pose (key = the session id, lower case: iOS writes upper-case UUIDs and the server groups blocks by the exact string), its level and floor
+ * offset, and its levels join `levels`. The doors and stairs among the session's own rooms are matched in the session frame (rigid, so the frame does
+ * not matter) and sent on EVERY PUT, so a later PUT (a review edit after the final acknowledgement) repeats them and the scoped diff of the server
+ * keeps them. Only this session's rooms are ever named, so earlier sessions' links are never offered for deletion. A room without a layout fit sends
+ * neither a pose nor connections and stays manual. Without the option the body is what it was before 5b.
+ */
+export function buildLayoutBody(ledger: HomeCaptureLedger, layout: HomeCaptureLayoutFile | null, home: HomeDetail, options: LayoutBodyOptions = {}): CaptureLayoutBody {
+  const blocks = options.captureBlocks === true && !!ledger.resume && !ledger.resume.group;
+  const sessionKey = ledger.sessionId.toLowerCase();
   const saved = Object.entries(ledger.rooms)
     .filter(([, room]) => room.state === 'saved')
     .map(([index, room]) => ({ index: Number(index), room, placement: placementOf(layout, Number(index), room, ledger.resume) }))
     .sort((a, b) => a.index - b.index);
-  const spaces: CaptureLayoutBody['spaces'] = saved.map(({ room, placement }) => placement.placed
-    ? { captureKey: room.captureKey, placed: true, levelElevation: placement.levelElevation, x: placement.x, z: placement.z, rotationY: placement.rotationY, elevation: placement.elevation }
-    : { captureKey: room.captureKey, placed: false });
-  const elevations = distinctElevations(saved.flatMap(({ placement }) => placement.placed ? [placement.levelElevation] : []));
+  const sessionOf = (placement: UploadPlacement) => (blocks && !placement.placed ? placement.session : undefined);
+  const spaces: CaptureLayoutBody['spaces'] = saved.map(({ room, placement }) => {
+    if (placement.placed) {
+      return { captureKey: room.captureKey, placed: true, levelElevation: placement.levelElevation, x: placement.x, z: placement.z, rotationY: placement.rotationY, elevation: placement.elevation };
+    }
+    const session = sessionOf(placement);
+    return session
+      ? { captureKey: room.captureKey, placed: false, levelElevation: placement.levelElevation, elevation: session.elevation, sessionPose: { key: sessionKey, x: session.x, z: session.z, rotationY: session.rotationY } }
+      : { captureKey: room.captureKey, placed: false };
+  });
+  const elevations = distinctElevations(saved.flatMap(({ placement }) => placement.placed || sessionOf(placement) ? [placement.levelElevation] : []));
   const levels = elevations.map((elevation) => ({ elevation, name: levelName(ledger, layout, elevation) }));
   const keyBySpace = new Map(saved.flatMap(({ room }) => room.spaceId ? [[room.spaceId, room.captureKey] as const] : []));
   const held = new Set(home.connections.filter((connection) => connection.source === 'USER').flatMap((connection) => [
@@ -563,13 +582,16 @@ export function buildLayoutBody(ledger: HomeCaptureLedger, layout: HomeCaptureLa
   const serverSpaces = new Map(home.spaces.map((space) => [space.id, space]));
   const doorSpaces: DoorSpace[] = saved.flatMap(({ room, placement }) => {
     const server = room.spaceId ? serverSpaces.get(room.spaceId) : undefined;
-    if (!placement.placed || !server || server.room.invalid) return [];
-    const stored = compensateOriginShift({ x: placement.x, z: placement.z, rotationY: placement.rotationY }, [0, 0], room.origin ?? [0, 0]);
+    const session = sessionOf(placement);
+    if ((!placement.placed && !session) || !server || server.room.invalid) return [];
+    const pose = placement.placed ? { x: placement.x, z: placement.z, rotationY: placement.rotationY } : { x: session!.x, z: session!.z, rotationY: session!.rotationY };
+    const elevation = placement.placed ? placement.elevation : session!.elevation;
+    const stored = compensateOriginShift(pose, [0, 0], room.origin ?? [0, 0]);
     return [{
       captureKey: room.captureKey,
       kind: server.kind as SpaceKind,
       levelElevation: placement.levelElevation,
-      floorY: placement.levelElevation + placement.elevation,
+      floorY: placement.levelElevation + elevation,
       placement: stored,
       polygon: server.room.floorPolygon.map(([x, z]) => [x!, z!] as Vec2),
       openings: doorOpenings(server.room.openings, server.room.structureOpenings ?? [], server.room.structures ?? []),
@@ -694,7 +716,22 @@ async function runOnce(ownerKey: string, sessionId: string): Promise<void> {
             cache.home = await fetchHome(ledger.homeId);
             check();
           }
-          const body = buildLayoutBody(ledger, layout, cache.home);
+          // P3-5b: a resumed session without a group sends its session poses only to an API that lists `capture-blocks@1`. A failed
+          // capability read is NOT "an old API": the degraded body would be marked as sent, the final acknowledgement would pass and the
+          // scan files would go, so the pose would be lost for good. The pass retries instead.
+          let captureBlocks = false;
+          if (ledger.resume && !ledger.resume.group) {
+            try {
+              captureBlocks = (await fetchServerCapabilities()).includes(CAPTURE_BLOCKS_CAPABILITY);
+            } catch (capabilityError) {
+              check();
+              console.warn('home capture upload: server capabilities unavailable, layout held', capabilityError);
+              retry = true;
+              return;
+            }
+            check();
+          }
+          const body = buildLayoutBody(ledger, layout, cache.home, { captureBlocks });
           const result = await putCaptureLayout(ledger.homeId, body);
           check();
           cache.home = result;

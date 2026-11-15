@@ -3,7 +3,11 @@ import {
   ALIGN_BIG_MOVE_M,
   ALIGN_BIG_TURN_DEG,
   applyPlacementDraft,
+  blockDraft,
+  blockPoseFromMember,
+  blockStartPose,
   ensureCounterClockwise,
+  homePlan,
   homeSpaceVoids,
   placementDoorSegments,
   placementPivot,
@@ -12,9 +16,12 @@ import {
   placementToHome,
   pointInPolygon,
   rotatePlanPoint,
+  sessionBlocks,
   sharedWalls,
   viewBoundsOf,
   wallsOf,
+  type BlockMember,
+  type BlockPose,
   type HomePlan,
   type PlacementAlignMove,
   type PlacementAlignResidual,
@@ -277,6 +284,63 @@ export function crossingParts(home: HomeDetail, shared: SharedWalls | undefined,
   return { fixed, moving, movingPose };
 }
 
+/** The members of block `key` in `home` (live unplaced spaces with that session key, sorted by id); empty when the block is gone. */
+export const blockMembersOf = (home: Pick<HomeDetail, 'spaces'>, key: string): BlockMember[] => sessionBlocks(home.spaces as never).find((b) => b.key === key)?.members ?? [];
+
+/**
+ * The draft that puts block `key` where a block starts: beside the placed bounds of the level(s) of its rooms with a 1 m gap, yaw 0
+ * (`blockStartPose`). One entry per member; seeded once when the block mode opens.
+ */
+export function blockStartDraft(home: HomeDetail, key: string): PlacementDraft {
+  const members = blockMembersOf(home, key);
+  const levelIds = [...new Set(members.map((m) => m.levelId))];
+  return blockDraft(members, blockStartPose(levelIds.map((id) => homePlan(home, id).bounds), members));
+}
+
+/** The block pose a draft implies (from the first member that has an entry); null when no member has one. */
+export function blockPoseOfDraft(members: readonly BlockMember[], draft: PlacementDraft): BlockPose | null {
+  const m = members.find((x) => draft[x.id]);
+  return m ? blockPoseFromMember(m.pose, draft[m.id]!) : null;
+}
+
+/** The same members (ids and session poses) in two lists: a reload that changed nothing about the block. */
+export function sameBlockMembers(a: readonly BlockMember[], b: readonly BlockMember[]): boolean {
+  return a.length === b.length && a.every((m, i) => {
+    const o = b[i]!;
+    return m.id === o.id && m.pose.x === o.pose.x && m.pose.z === o.pose.z && m.pose.rotationY === o.pose.rotationY;
+  });
+}
+
+/**
+ * P3-5 5b block mode: the red walls of the CROSSING notes with exactly ONE side in the block (the pairs `blockCrossings` counts; a scan's own
+ * member-member pairs and old-old pairs are not the block's). With `grabbedId` (a member under the pointer) the walls of the members go to
+ * `moving` and ride one rigid transform with the block; `movingPose` is then the pose of the GRABBED member in `home` (the transform is the
+ * same for every member, so one `from` pose serves all). Without it every wall is `fixed`.
+ */
+export function blockCrossingParts(
+  home: HomeDetail,
+  shared: SharedWalls | undefined,
+  levelId: string,
+  memberIds: ReadonlySet<string>,
+  grabbedId: string | null,
+): { fixed: [Vec2, Vec2][]; moving: [Vec2, Vec2][]; movingPose: PlacementPose | null } {
+  const fixed: [Vec2, Vec2][] = [];
+  const moving: [Vec2, Vec2][] = [];
+  const byId = new Map(home.spaces.map((s) => [s.id, s]));
+  const grabbed = grabbedId ? byId.get(grabbedId) : undefined;
+  for (const n of shared?.notes ?? []) {
+    if (n.kind !== 'CROSSING' || memberIds.has(n.a.spaceId) === memberIds.has(n.b.spaceId)) continue;
+    for (const side of [n.a, n.b]) {
+      const s = byId.get(side.spaceId);
+      if (!s || s.levelId !== levelId) continue;
+      const seg = wallSegmentAt(s, poseOfSpace(s), side.wallIndex);
+      if (!seg) continue;
+      if (grabbed && memberIds.has(s.id)) moving.push(seg);
+      else fixed.push(seg);
+    }
+  }
+  return { fixed, moving, movingPose: grabbed && moving.length > 0 ? poseOfSpace(grabbed) : null };
+}
 
 /** An angle in radians turned into (-pi, pi]; a saved rotation never accumulates full turns. */
 export function normaliseRotation(r: number): number {

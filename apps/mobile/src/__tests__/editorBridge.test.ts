@@ -58,6 +58,9 @@ describe('message validation', () => {
     expect(parseWebToHost({ type: 'homeRoom/selected', spaceId: '' })).toBeNull();
     expect(parseWebToHost({ type: 'homeRoom/selected', spaceId: 'x'.repeat(65) })).toBeNull();
     expect(parseWebToHost({ type: 'homeRoom/other', spaceId: 'a' })).toBeNull();
+    expect(parseWebToHost({ type: 'homeRoom/cleared' })).toEqual({ type: 'homeRoom/cleared' });
+    expect(parseWebToHost('{"type":"homeRoom/cleared"}')).toEqual({ type: 'homeRoom/cleared' });
+    expect(parseWebToHost({ type: 'homeRoom/deselect' })).toBeNull(); // host -> web only
     expect(parseWebToHost({ type: 'nav', path: '/plans', state: { reason: 'quota' } }))
       .toEqual({ type: 'nav', path: '/plans', state: { reason: 'quota' } });
     expect(parseWebToHost({ type: 'editor/state', dirty: true, saving: false, version: 2 }))
@@ -75,6 +78,10 @@ describe('message validation', () => {
     expect(parseHostToWeb({ type: 'error', message: 'auth/refresh rate limit exceeded' }))
       .toEqual({ type: 'error', message: 'auth/refresh rate limit exceeded' });
     expect(parseHostToWeb({ type: 'locale', lng: 'fr' })).toBeNull();
+    expect(parseHostToWeb({ type: 'homeRoom/deselect' })).toEqual({ type: 'homeRoom/deselect' });
+    expect(parseHostToWeb('{"type":"homeRoom/deselect"}')).toEqual({ type: 'homeRoom/deselect' });
+    expect(parseHostToWeb({ type: 'homeRoom/cleared' })).toBeNull(); // page -> host only
+    expect(parseHostToWeb({ type: 'homeRoom/deselected' })).toBeNull();
   });
 });
 

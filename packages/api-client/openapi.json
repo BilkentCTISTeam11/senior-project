@@ -2274,24 +2274,33 @@
             "type": "string"
           },
           "elevation": {
+            "description": "Floor offset relative to the level, metres. Required unless placed is false; with placed false (P3-5 5b) it is written for a still unplaced, capture-managed space",
             "maximum": 500,
             "minimum": -500,
             "type": "number"
           },
           "levelElevation": {
-            "description": "Required unless placed is false; matched to a level within ±0.5 m",
+            "description": "Required unless placed is false; matched to a level within ±0.5 m. With placed false (P3-5 5b): moves a still unplaced, capture-managed space to that level; the level must be in levels or already in the home (400 VALIDATION_FAILED otherwise)",
             "maximum": 500,
             "minimum": -500,
             "type": "number"
           },
           "placed": {
             "default": true,
-            "description": "false: keep the stored placement",
+            "description": "false: keep the stored placement (x, z, rotationY and placed are never written for such a space; see levelElevation, elevation and sessionPose)",
             "type": "boolean"
           },
           "rotationY": {
             "description": "Radians about +Y",
             "type": "number"
+          },
+          "sessionPose": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CaptureSessionPoseDto"
+              }
+            ],
+            "description": "P3-5 5b: only with placed false. The space origin’s pose in the scan session’s own frame (the frame x/z/rotationY of a placed item use); stored (re-anchored by the room’s capture anchor, key kept) for a still unplaced, capture-managed space and cleared by every placement. Ignored for a placed item."
           },
           "x": {
             "maximum": 10000,
@@ -3127,6 +3136,39 @@
           "floorPolygon",
           "openings",
           "capturedObjects"
+        ],
+        "type": "object"
+      },
+      "CaptureSessionPoseDto": {
+        "properties": {
+          "key": {
+            "description": "The scan session (a UUID made on the device); the unplaced spaces of one home with the same key are one block",
+            "format": "uuid",
+            "type": "string"
+          },
+          "rotationY": {
+            "description": "Radians about +Y",
+            "maximum": 1000,
+            "minimum": -1000,
+            "type": "number"
+          },
+          "x": {
+            "description": "Room local frame (as submitted) → the session frame, metres",
+            "maximum": 10000,
+            "minimum": -10000,
+            "type": "number"
+          },
+          "z": {
+            "maximum": 10000,
+            "minimum": -10000,
+            "type": "number"
+          }
+        },
+        "required": [
+          "key",
+          "x",
+          "z",
+          "rotationY"
         ],
         "type": "object"
       },
@@ -7805,6 +7847,135 @@
         ],
         "type": "object"
       },
+      "HomeContentObjectResponse": {
+        "properties": {
+          "c": {
+            "description": "Resolved taxonomy key, e.g. seating.sofa",
+            "type": "string"
+          },
+          "d": {
+            "description": "Depth (room-frame z before the yaw), metres",
+            "type": "number"
+          },
+          "h": {
+            "description": "Height, metres; clamped to the room’s ceiling",
+            "type": "number"
+          },
+          "i": {
+            "description": "Captured object id (the id `capturedEdits` and the match proposal use)",
+            "type": "string"
+          },
+          "k": {
+            "description": "Colour (the scan’s or the design’s edit); absent = the client picks a tone by category",
+            "pattern": "^#[0-9a-f]{6}$",
+            "type": "string"
+          },
+          "r": {
+            "description": "Yaw about +Y, radians (3 decimals)",
+            "type": "number"
+          },
+          "w": {
+            "description": "Width (room-frame x before the yaw), metres",
+            "type": "number"
+          },
+          "x": {
+            "description": "Box centre x in the room frame, metres (1 cm)",
+            "type": "number"
+          },
+          "y": {
+            "description": "Box BOTTOM in the room frame, metres",
+            "type": "number"
+          },
+          "z": {
+            "description": "Box centre z in the room frame, metres",
+            "type": "number"
+          }
+        },
+        "required": [
+          "i",
+          "c",
+          "x",
+          "y",
+          "z",
+          "w",
+          "d",
+          "h",
+          "r"
+        ],
+        "type": "object"
+      },
+      "HomeContentsResponse": {
+        "properties": {
+          "levelId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "rooms": {
+            "description": "Only rooms with at least one box",
+            "items": {
+              "$ref": "#/components/schemas/HomeRoomContentsResponse"
+            },
+            "type": "array"
+          },
+          "skipped": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/HomeContentsSkippedResponse"
+              }
+            ],
+            "description": "What the server dropped on this level, by rule"
+          },
+          "truncated": {
+            "description": "Boxes dropped by the per-level cap of 400 (the largest are kept)",
+            "type": "number"
+          }
+        },
+        "required": [
+          "levelId",
+          "truncated",
+          "skipped",
+          "rooms"
+        ],
+        "type": "object"
+      },
+      "HomeContentsSkippedResponse": {
+        "properties": {
+          "aboveCeiling": {
+            "type": "number"
+          },
+          "ceiling": {
+            "description": "Ceiling-anchored objects (lights, ducts)",
+            "type": "number"
+          },
+          "footprint": {
+            "type": "number"
+          },
+          "hidden": {
+            "type": "number"
+          },
+          "outside": {
+            "type": "number"
+          },
+          "role": {
+            "description": "Structure, opening and surface roles (stairs, columns, doors, windows)",
+            "type": "number"
+          },
+          "size": {
+            "description": "Non-finite or zero size, and objects that failed validation",
+            "type": "number"
+          }
+        },
+        "required": [
+          "hidden",
+          "role",
+          "ceiling",
+          "size",
+          "footprint",
+          "outside",
+          "aboveCeiling"
+        ],
+        "type": "object"
+      },
       "HomeDetailResponse": {
         "properties": {
           "connections": {
@@ -7903,6 +8074,26 @@
         ],
         "type": "object"
       },
+      "HomeRoomContentsResponse": {
+        "properties": {
+          "objects": {
+            "description": "Largest volume first, ties by id",
+            "items": {
+              "$ref": "#/components/schemas/HomeContentObjectResponse"
+            },
+            "type": "array"
+          },
+          "spaceId": {
+            "description": "The home space (placed, live) the boxes belong to",
+            "type": "string"
+          }
+        },
+        "required": [
+          "spaceId",
+          "objects"
+        ],
+        "type": "object"
+      },
       "HomeSpaceResponse": {
         "properties": {
           "captureManaged": {
@@ -7958,6 +8149,17 @@
             ],
             "description": "P3-3d: where the capture put the space before the user placed it by hand (written the first time a placed, capture-managed space is moved manually; cleared when a capture layout places it again); null otherwise. Send it back through PUT /homes/:id/placements to restore it."
           },
+          "sessionPose": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SessionPoseResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "P3-5 5b: the pose a resumed capture session gave this space in the session’s own frame; non-null only while the space is unplaced (every placement clears it). Group the unplaced spaces by key to get a block, place it with PUT /homes/:id/capture-blocks/:sessionKey/placement. x and z of an unplaced space stay the home origin."
+          },
           "x": {
             "description": "Room local frame → home frame, metres",
             "type": "number"
@@ -7978,6 +8180,7 @@
           "placed",
           "captureManaged",
           "scanPose",
+          "sessionPose",
           "room"
         ],
         "type": "object"
@@ -15336,6 +15539,32 @@
           "perLevel",
           "unmapped",
           "note"
+        ],
+        "type": "object"
+      },
+      "SessionPoseResponse": {
+        "properties": {
+          "key": {
+            "description": "The scan session that gave the pose (its UUID); the unplaced spaces of one home with the same key are one block",
+            "type": "string"
+          },
+          "rotationY": {
+            "description": "Radians about +Y",
+            "type": "number"
+          },
+          "x": {
+            "description": "Metres, in the session’s own frame",
+            "type": "number"
+          },
+          "z": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "key",
+          "x",
+          "z",
+          "rotationY"
         ],
         "type": "object"
       },
@@ -28166,6 +28395,121 @@
         ]
       }
     },
+    "/api/v1/homes/{id}/capture-blocks/{sessionKey}/placement": {
+      "put": {
+        "description": "P3-5 5b. A block is the set of the home’s live unplaced spaces whose sessionPose.key (GET /homes/:id) is sessionKey. The body names EVERY member of the block, each with its pose in the home frame (the client sends poses, never deltas); a listed space that is not a member (placed, another session’s, another home’s, unknown) or a member left out is 409 BLOCK_CHANGED with details { missing, unexpected } and nothing is written. Owner only, baseUpdatedAt required (409 HOME_CHANGED on a stale base; no no-op shortcut: a retry after a lost response answers HOME_CHANGED or BLOCK_CHANGED and the client reloads). Each member is written like PUT /homes/:id/placements (placed, captureManaged false, sessionPose cleared); stairs of a moved lower space are re-based and the stair overlap and solid checks run (409 STAIR_OVERLAP, 409 STAIR_GEOMETRY_CONFLICT, 422 STAIR_PARAMS as there). Then the CAPTURE stairs whose both ends are members are seeded (a stair that cannot be seeded stays unseeded). The answer is the home as GET /homes/:id.",
+        "operationId": "HomeCaptureController_placeCaptureBlock_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "sessionKey",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePlacementsDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeDetailResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "VALIDATION_FAILED (body, a space listed twice, an empty list, a pose out of range, sessionKey not a UUID)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not a customer account"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "HOME_NOT_FOUND: home unknown, another user’s or soft-deleted"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "HOME_CHANGED (stale baseUpdatedAt), BLOCK_CHANGED (details.missing / details.unexpected: space ids), STAIR_OVERLAP, STAIR_GEOMETRY_CONFLICT"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "STAIR_PARAMS: a re-based stair would leave the valid range of the home frame"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "RATE_LIMITED"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Place a pending scan (block) of a resumed capture session with explicit poses, in one transaction",
+        "tags": [
+          "homes"
+        ]
+      }
+    },
     "/api/v1/homes/{id}/capture-layout": {
       "put": {
         "description": "Spaces are named by captureKey (unknown or another home’s → 404 CAPTURE_SPACE_NOT_FOUND). Levels are reused within ±0.5 m (names kept). Spaces the user edited are skipped (USER_EDITED). CAPTURE connections are diffed (unchanged pairs keep their ids); USER connections are never touched; a link on an opening in use or unknown is skipped. Empty capture-made levels are removed. An identical retry writes nothing but updatedAt. Clients must tolerate skipped kinds and codes they do not know. Note: a deleted room’s key answers 404 here (CAPTURE_SPACE_NOT_FOUND) while POST answers 410 for it.",
@@ -28443,6 +28787,66 @@
           }
         ],
         "summary": "Edit a STAIR connection (params and/or spaces); a CAPTURE stair becomes USER; stale baseUpdatedAt → 409 HOME_CHANGED",
+        "tags": [
+          "homes"
+        ]
+      }
+    },
+    "/api/v1/homes/{id}/contents": {
+      "get": {
+        "description": "P3-3e-3: per room `{ i, c, x, y, z, w, d, h, r, k? }` in the room frame (`y` is the box bottom). Hidden and replaced objects (the room’s latest live design) are absent; ceiling, structure, opening and surface objects never leave the server. At most 400 boxes per level (largest volume first); `truncated` counts the rest and `skipped` the dropped ones by rule. The ETag covers each room’s `updated_at` and its latest design’s id, version and `updated_at` (not the home’s), is computed before any object is read, and `If-None-Match` answers 304. Owner only; a foreign home or a level of another home is 404.",
+        "operationId": "HomesController_contents_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "A level of this home",
+            "in": "query",
+            "name": "levelId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeContentsResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "304": {
+            "description": "Not modified (If-None-Match matches the ETag)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Furniture boxes of the placed rooms of one level (captured objects after the latest design’s edits), with an ETag",
         "tags": [
           "homes"
         ]

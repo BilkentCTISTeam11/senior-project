@@ -1,11 +1,19 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { LocateFixed, Pin, RotateCcw, RotateCw, Undo2, WandSparkles } from 'lucide-react';
+import { DoorOpen, LocateFixed, Pin, RotateCcw, RotateCw, Undo2, WandSparkles } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useBlocker } from 'react-router';
 import {
+  blockCentre,
+  blockCrossings,
+  blockDoorResidual,
+  blockDoorSnap,
+  blockDraft,
+  blockOverlapPairs,
   createPlacementHistory,
+  DOOR_MATCH,
   homePlan,
+  nestedPairs,
   nudgeFor,
   placementCanUndo,
   placementCommit,
@@ -15,11 +23,17 @@ import {
   placementSnap,
   placementSnapRadius,
   placementStairRewrites,
+  PLACEMENT_ALIGN_BAND_MIN,
   placementToHome,
   placementUndo,
   proposeAlignment,
   rotateAbout,
+  rotateBlockAbout,
+  translateBlock,
   translatePose,
+  type BlockDoorCandidate,
+  type BlockDoorSnapInput,
+  type BlockPose,
   type PlacementAlignResult,
   type PlacementDraft,
   type PlacementHistory,
@@ -34,12 +48,27 @@ import { Card } from '../components/ui/Card';
 import { toErrorText } from '../lib/errorText';
 import { cn } from '../lib/cn';
 import { HomePlanSvg, type PlacementDoorChip, type PlacementGesture } from './HomePlanSvg';
-import { homeKey, homesListKey, placementErrorKind, refetchHome, savePlacements, type HomeDetail, type HomeSpaceView } from './homes.api';
+import {
+  addDoorConnection,
+  blockPlacementErrorKind,
+  homeKey,
+  homesListKey,
+  placeCaptureBlock,
+  placementErrorKind,
+  refetchHome,
+  savePlacements,
+  type HomeDetail,
+  type HomeSpaceView,
+} from './homes.api';
 import {
   ALIGN_RESIDUAL_KEY,
   alignMoveView,
   alignResidualLines,
   analysePlacement,
+  blockCrossingParts,
+  blockMembersOf,
+  blockPoseOfDraft,
+  blockStartDraft,
   bodiesOf,
   chipsFromStatuses,
   crossingParts,
@@ -54,6 +83,7 @@ import {
   otherOf,
   placementFitExtent,
   poseOfSpace,
+  sameBlockMembers,
   shiftParts,
   shiftView,
   THICKNESS_CHIPS,
@@ -74,10 +104,16 @@ const NUDGE_M = 0.01;
 const NUDGE_SHIFT_M = 0.05;
 const THROTTLE_MS = 120;
 
+/**
+ * P3-5 5b S6 BLOCK MODE (`blockKey`): the unplaced rooms of one scan session (`sessionBlocks`) are shown beside the plan and placed as ONE
+ * rigid block. The history draft stays the single source of truth (one entry per member); the block pose is derived from it
+ * (`blockPoseOfDraft`), and every drag, turn, nudge or door snap commits `blockDraft` of a new pose as one step. Kaydet is one
+ * `PUT /homes/:id/capture-blocks/:key/placement`. Without `blockKey` nothing here changes: the single-room mode runs as before.
+ */
 type Dialog =
   | { kind: 'discard' }
   | { kind: 'turn'; dir: 1 | -1 }
-  | { kind: 'save'; crossings: number; far: { id: string; name: string; metres: number }[] };
+  | { kind: 'save'; crossings: number; far: { id: string; name: string; metres: number }[]; /** Block mode: old rooms the block overlaps (a skewed block has no crossing walls but still overlaps). */ overlaps?: number };
 
 /** The last "Kaymalari duzelt" answer; it is shown only while the draft is still the one it produced (`at`), any later edit or undo hides it. */
 interface AlignShown {
@@ -86,8 +122,26 @@ interface AlignShown {
   result: PlacementAlignResult;
 }
 
+/** A pair of doors the user matched with the door tool: the old room's and the block room's. */
+interface DoorLink {
+  oldSpaceId: string;
+  oldDoorId: string;
+  newSpaceId: string;
+  newDoorId: string;
+}
+/** What the door tool answered; `candidates` only for AMBIGUOUS. */
+interface SnapShown {
+  reason: 'OK' | 'AMBIGUOUS' | 'NO_MATCH' | 'LEVEL' | 'WIDTH';
+  widthCm: number;
+  deltaCm: number;
+  gapCm: number;
+  candidates: BlockDoorCandidate[];
+}
+
 interface LiveState {
   spaceId: string;
+  /** Block mode: every member moves with `spaceId` (the room under the pointer). */
+  blockIds?: ReadonlySet<string>;
   /** The pose the room is drawn with in the plan (where the gesture started) and the pose it is shown at. */
   from: PlacementPose;
   pose: PlacementPose;
@@ -179,7 +233,7 @@ export function PlacementConfirm({ title, children, confirm, cancel, onConfirm, 
   );
 }
 
-export function HomePlacementPanel({ home, levelId, viewAngle, selectedSpaceId, onSelect, onClose, onDirtyChange }: {
+export function HomePlacementPanel({ home, levelId, viewAngle, selectedSpaceId, onSelect, onClose, onDirtyChange, blockKey }: {
   home: HomeDetail;
   levelId: string;
   viewAngle: number;
@@ -189,10 +243,13 @@ export function HomePlacementPanel({ home, levelId, viewAngle, selectedSpaceId, 
   onClose: () => void;
   /** Tells the page when the draft has changes (it then guards the view tabs). */
   onDirtyChange?: (dirty: boolean) => void;
+  /** P3-5 5b: the session key of the pending block to place; absent or null = the single-room mode. */
+  blockKey?: string | null;
 }) {
   const { t, i18n } = useTranslation();
   const queryClient = useQueryClient();
-  const [history, setHistory] = useState<PlacementHistory>(() => createPlacementHistory({}, home.spaces));
+  const blockMode = typeof blockKey === 'string' && blockKey !== '';
+  const [history, setHistory] = useState<PlacementHistory>(() => createPlacementHistory(blockMode ? blockStartDraft(home, blockKey!) : {}, home.spaces));
   const draft = history.present;
   const [seen, setSeen] = useState(home);
   const [notice, setNotice] = useState<string | null>(null);
@@ -209,20 +266,48 @@ export function HomePlacementPanel({ home, levelId, viewAngle, selectedSpaceId, 
   /** "Hesaplanıyor…": the proposal runs after the press, outside the click's synchronous path; everything that edits the draft waits. */
   const [computing, setComputing] = useState(false);
   const alignTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // ---- block mode state (unused without `blockKey`) ----
+  /** The door tool: step 'new' waits for a door of a block room, step 'old' for a door of an old room. */
+  const [doorTool, setDoorTool] = useState<{ step: 'new' | 'old'; newDoor: { spaceId: string; openingId: string } | null } | null>(null);
+  const [snapShown, setSnapShown] = useState<SnapShown | null>(null);
+  /** The door pair of the last snap; it becomes a USER door connection on Kaydet while the block still sits on it. */
+  const [doorLink, setDoorLink] = useState<DoorLink | null>(null);
+  /** The block was placed; `link` is a door link that still has to be created (its first try failed). */
+  const [saved, setSaved] = useState<{ link: DoorLink | null; failed: boolean } | null>(null);
+  /** A save or link request is in flight: `busy` is stale for two clicks in one tick, this is not. */
+  const sending = useRef(false);
   /** What the pending proposal must still find unchanged when it runs. */
   const latest = useRef({ home, history, pinned, levelId });
   useEffect(() => { latest.current = { home, history, pinned, levelId }; });
   const locked = busy || computing;
   const [throttled, setThrottled] = useState<PlacementDraft | null>(null);
-  const gesture = useRef<{ spaceId: string; startPose: PlacementPose; startPoint: Vec2; state: PlacementSnapState | null; moved: boolean } | null>(null);
+  const gesture = useRef<{ spaceId: string; startPose: PlacementPose; startPoint: Vec2; state: PlacementSnapState | null; moved: boolean; startBlock?: BlockPose } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingDraft = useRef<PlacementDraft | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
 
+  const blockMembers = useMemo(() => (blockMode ? blockMembersOf(home, blockKey!) : []), [home, blockMode, blockKey]);
+  const memberIds = useMemo(() => new Set(blockMembers.map((m) => m.id)), [blockMembers]);
+  const blockGone = blockMode && blockMembers.length === 0 && saved === null;
+
   // The base changed under the draft (a 409 refetch, a rename): keep the poses whose base transform is unchanged and say so.
   if (seen !== home) {
     setSeen(home);
-    if (seen.updatedAt !== home.updatedAt) {
+    if (blockMode) {
+      // The block mode keeps the user's block pose over a reload: the same members keep the whole history; changed members are laid out
+      // again at the pose the block had (a new member gets the current block pose); a block that is gone changes nothing (see `blockGone`).
+      const before = blockMembersOf(seen, blockKey!);
+      const after = blockMembersOf(home, blockKey!);
+      if (after.length > 0) {
+        if (sameBlockMembers(before, after)) setHistory({ ...history, base: home.spaces });
+        else {
+          const current = blockPoseOfDraft(before, history.present);
+          setHistory(createPlacementHistory(current ? blockDraft(after, current) : blockStartDraft(home, blockKey!), home.spaces));
+          setDoorLink(null);
+          setSnapShown(null);
+        }
+      }
+    } else if (seen.updatedAt !== home.updatedAt) {
       const { kept, dropped } = pruneDraft(seen, home, history.present);
       // The history base is always the new home (it decides which poses count as unchanged), draft or not.
       setHistory(createPlacementHistory(kept, home.spaces));
@@ -240,7 +325,8 @@ export function HomePlacementPanel({ home, levelId, viewAngle, selectedSpaceId, 
   // The frozen base extent plus the draft poses: it only grows, so a dragged room cannot leave the view for good.
   const fitExtent = useMemo(() => placementFitExtent(basePlan, viewAngle, 0.5, drawnPlan) ?? undefined, [basePlan, drawnPlan, viewAngle]);
   const moved = useMemo(() => placementMoved(home.spaces, draft), [home.spaces, draft]);
-  const dirty = moved.length > 0;
+  // Block mode: the block starts beside the plan and can be saved as it is, so only a change by the user is "unsaved".
+  const dirty = blockMode ? saved === null && placementCanUndo(history) : moved.length > 0;
   // In-app navigation away from the page with an unsaved layout asks first (a reload or tab close is guarded below).
   const blocker = useBlocker(({ currentLocation, nextLocation }) => dirty && currentLocation.pathname !== nextLocation.pathname);
   useEffect(() => { onDirtyChange?.(dirty); }, [dirty]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -283,13 +369,25 @@ export function HomePlacementPanel({ home, levelId, viewAngle, selectedSpaceId, 
     setNotice(null);
   };
   const pivotOf = (space: HomeSpaceView, pose: PlacementPose): Vec2 => placementToHome(pose, placementPivot(space.room.floorPolygon.map((p) => [p[0], p[1]] as Vec2)));
+  /** Block mode: commits `fn(current block pose)` as the draft of the whole block, ONE history step (`nudge`: coalesced like a room's). */
+  const commitBlock = (fn: (block: BlockPose) => BlockPose, nudge: boolean) => {
+    setHistory((h) => {
+      const current = blockPoseOfDraft(blockMembers, h.present);
+      if (!current) return h;
+      return placementCommit(h, { ...h.present, ...blockDraft(blockMembers, fn(current)) }, { at: Date.now(), nudge });
+    });
+    setNotice(null);
+  };
   const rotateSelected = (delta: number, nudge: boolean) => {
-    if (selectedSpaceId) applyTo(selectedSpaceId, (pose, space) => rotateAbout(pose, pivotOf(space, pose), delta), nudge);
+    // The block turns about the centre of its bounds, the room about its own centroid.
+    if (blockMode) commitBlock((b) => rotateBlockAbout(b, blockCentre(blockMembers, b) ?? [b.dx, b.dz], delta), nudge);
+    else if (selectedSpaceId) applyTo(selectedSpaceId, (pose, space) => rotateAbout(pose, pivotOf(space, pose), delta), nudge);
   };
   const nudgeSelected = (dir: 'left' | 'right' | 'up' | 'down', step: number) => {
-    if (!selectedSpaceId) return;
+    if (!blockMode && !selectedSpaceId) return;
     const n = nudgeFor(dir, 'plan', null, step, viewAngle);
-    applyTo(selectedSpaceId, (pose) => translatePose(pose, n.dx, n.dz), true);
+    if (blockMode) commitBlock((b) => translateBlock(b, n.dx, n.dz), true);
+    else applyTo(selectedSpaceId!, (pose) => translatePose(pose, n.dx, n.dz), true);
   };
   const undo = () => { if (!locked && !gesture.current) setHistory((h) => placementUndo(h)); };
   const togglePin = (id: string) => { if (!locked) setPinned((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id])); };
@@ -376,6 +474,15 @@ export function HomePlacementPanel({ home, levelId, viewAngle, selectedSpaceId, 
       const space = home.spaces.find((s) => s.id === e.spaceId);
       const startPose = poseOf(e.spaceId, draft);
       if (!space || !startPose) return;
+      if (blockMode) {
+        // Only a member starts a block gesture (a press on an old room moves nothing); any member drags the whole block.
+        const startBlock = blockPoseOfDraft(blockMembers, draft);
+        if (!memberIds.has(e.spaceId) || !startBlock) return;
+        gesture.current = { spaceId: e.spaceId, startPose, startPoint: e.point, state: null, moved: false, startBlock };
+        onSelect(e.spaceId);
+        setNotice(null);
+        return;
+      }
       gesture.current = { spaceId: e.spaceId, startPose, startPoint: e.point, state: null, moved: false };
       onSelect(e.spaceId);
       setActiveBodyId(null);
@@ -386,6 +493,21 @@ export function HomePlacementPanel({ home, levelId, viewAngle, selectedSpaceId, 
     if (!g || g.spaceId !== e.spaceId) return;
     if (e.phase === 'end' && !e.moved) {
       gesture.current = null;
+      return;
+    }
+    if (g.startBlock) {
+      // The pointer carries the whole block by the same delta (no snapping: the door tool is the block's snap); one step per gesture.
+      const poses = blockDraft(blockMembers, translateBlock(g.startBlock, e.point[0] - g.startPoint[0], e.point[1] - g.startPoint[1]));
+      g.moved = true;
+      if (e.phase === 'move') {
+        setLive({ spaceId: g.spaceId, blockIds: memberIds, from: g.startPose, pose: poses[g.spaceId]!, moved: true, snaps: [], chips: [] });
+        scheduleAnalysis({ ...draft, ...poses });
+        return;
+      }
+      gesture.current = null;
+      stopAnalysis();
+      setLive(null);
+      setHistory((h) => placementCommit(h, { ...h.present, ...poses }, { at: Date.now() }));
       return;
     }
     const { space, result } = poseFor(g, e);
@@ -417,7 +539,8 @@ export function HomePlacementPanel({ home, levelId, viewAngle, selectedSpaceId, 
         .join(' · ') || null
     : null;
 
-  const selectedSpace = selectedSpaceId ? home.spaces.find((s) => s.id === selectedSpaceId && s.levelId === levelId) : undefined;
+  // Block mode has no single selected room: the block is the selection.
+  const selectedSpace = selectedSpaceId && !blockMode ? home.spaces.find((s) => s.id === selectedSpaceId && s.levelId === levelId) : undefined;
   const levelSpaces = (id: string) => drawn.home.spaces.filter((s) => s.levelId === levelId && s.id !== id);
   const selectedPose = selectedSpace ? (live && live.spaceId === selectedSpace.id ? live.pose : (poseOf(selectedSpace.id, draft) ?? poseOfSpace(selectedSpace))) : null;
   const selectedChips: PlacementDoorChip[] = !selectedSpace || !selectedPose
@@ -426,22 +549,34 @@ export function HomePlacementPanel({ home, levelId, viewAngle, selectedSpaceId, 
       ? live.chips
       : doorChips(drawn.home, selectedSpace.id, selectedPose, levelSpaces(selectedSpace.id)).map((c) => ({ ...c, text: doorText(c.matched, c.offsetMm) }));
 
-  const manualIds = useMemo(() => new Set([...moved.map((m) => m.spaceId), ...home.spaces.filter((s) => s.placed && s.scanPose).map((s) => s.id)]), [moved, home.spaces]);
+  const manualIds = useMemo(
+    () => (blockMode ? new Set<string>() : new Set([...moved.map((m) => m.spaceId), ...home.spaces.filter((s) => s.placed && s.scanPose).map((s) => s.id)])),
+    [moved, home.spaces, blockMode],
+  );
   const ghostId = ghostLevelId(home.levels, levelId);
   const ghost = useMemo(
     () => (ghostId ? homePlan(drawn.home, ghostId).rooms.filter((r) => r.placed && r.polygon.length >= 3).map((r) => r.polygon) : []),
     [drawn.home, ghostId],
   );
   const movingId = live ? live.spaceId : null;
-  const crossingSet = useMemo(() => crossingParts(analysis.home, analysis.shared, levelId, movingId), [analysis, levelId, movingId]);
+  const crossingSet = useMemo(
+    () => (blockMode ? blockCrossingParts(analysis.home, analysis.shared, levelId, memberIds, movingId) : crossingParts(analysis.home, analysis.shared, levelId, movingId)),
+    [analysis, levelId, movingId, blockMode, memberIds],
+  );
+  /** Block mode: the "N bindirme, M kesişme" marks, counted only for pairs with exactly one member in the block (the live, throttled analysis). */
+  const blockMarks = useMemo(
+    () => (blockMode ? { overlaps: blockOverlapPairs(nestedPairs(analysis.home), memberIds).length, crossings: blockCrossings(analysis.shared ?? null, memberIds) ?? 0 } : null),
+    [analysis, blockMode, memberIds],
+  );
   // The (throttled) analysis is a few frames behind the pointer: the walls of the dragged room ride its transform.
   const movingCrossings = crossingSet.movingPose ? { segments: crossingSet.moving, from: crossingSet.movingPose } : null;
   const movingLayer = live && live.moved
     ? {
         spaceId: live.spaceId,
+        ...(live.blockIds ? { spaceIds: live.blockIds } : {}),
         from: live.from,
         to: live.pose,
-        stairIds: home.connections.filter((c) => c.kind === 'STAIR' && c.spaceAId === live.spaceId).map((c) => c.id),
+        stairIds: home.connections.filter((c) => c.kind === 'STAIR' && (live.blockIds ? live.blockIds.has(c.spaceAId) : c.spaceAId === live.spaceId)).map((c) => c.id),
       }
     : null;
 
@@ -497,7 +632,7 @@ export function HomePlacementPanel({ home, levelId, viewAngle, selectedSpaceId, 
       .map((m) => ({ m, space: home.spaces.find((s) => s.id === m.spaceId)! }))
       .map(({ m, space }) => ({ id: m.spaceId, name: roomName(m.spaceId), metres: movedDistance(m.from, m.to, space.room.floorPolygon) }))
       .filter((f) => f.metres > FAR_MOVE_M);
-  const doSave = async () => {
+  const doSaveRooms = async () => {
     setDialog(null);
     setBusy(true);
     setError(null);
@@ -522,7 +657,145 @@ export function HomePlacementPanel({ home, levelId, viewAngle, selectedSpaceId, 
       setBusy(false);
     }
   };
+  // ---- block mode: door tool, save -------------------------------------------------------------------------------------------
+  const snapInputOf = (link: DoorLink): BlockDoorSnapInput => ({
+    levels: home.levels,
+    // The BASE placed rooms: the members (placed in the draft home) must not count as old rooms in the overlap ranking.
+    placed: home.spaces.filter((s) => s.placed && !memberIds.has(s.id)),
+    oldSpaceId: link.oldSpaceId,
+    oldDoorId: link.oldDoorId,
+    members: blockMembers,
+    newSpaceId: link.newSpaceId,
+    newDoorId: link.newDoorId,
+  });
+  const openingWidth = (spaceId: string, openingId: string) => {
+    const room = home.spaces.find((s) => s.id === spaceId)?.room;
+    return room?.openings.find((o) => o.id === openingId)?.width ?? room?.structureOpenings.find((o) => o.id === openingId)?.width ?? 0;
+  };
+  const toggleDoorTool = () => {
+    if (locked) return;
+    setSnapShown(null);
+    setDoorTool(doorTool ? null : { step: 'new', newDoor: null });
+  };
+  const pickDoor = (spaceId: string, openingId: string) => {
+    if (!doorTool || locked) return;
+    if (doorTool.step === 'new') {
+      setDoorTool({ step: 'old', newDoor: { spaceId, openingId } });
+      return;
+    }
+    const n = doorTool.newDoor!;
+    const link: DoorLink = { oldSpaceId: spaceId, oldDoorId: openingId, newSpaceId: n.spaceId, newDoorId: n.openingId };
+    const result = blockDoorSnap(snapInputOf(link));
+    const base = { widthCm: Math.round(openingWidth(spaceId, openingId) * 100), deltaCm: Math.round(Math.abs(result.widthDelta) * 100), gapCm: Math.round(result.gapAcross * 100) };
+    setDoorTool(null);
+    setNotice(null);
+    if (result.reason === 'OK' && result.block) {
+      const block = result.block;
+      commitBlock(() => block, false);
+      setDoorLink(link);
+      setSnapShown({ ...base, reason: 'OK', candidates: [] });
+    } else if (result.reason === 'AMBIGUOUS') {
+      // Nothing moves until the user chooses one of the two.
+      setDoorLink(link);
+      setSnapShown({ ...base, reason: 'AMBIGUOUS', candidates: result.candidates });
+    } else {
+      setDoorLink(null);
+      setSnapShown({ ...base, reason: result.reason, candidates: [] });
+    }
+  };
+  const chooseCandidate = (candidate: BlockDoorCandidate) => {
+    if (locked || !snapShown) return;
+    commitBlock(() => candidate.block, false);
+    setSnapShown({ ...snapShown, reason: 'OK', deltaCm: Math.round(Math.abs(candidate.widthDelta) * 100), gapCm: Math.round(candidate.gapAcross * 100), candidates: [] });
+  };
+  /** The door pair to link on save: only while the block still sits on it (the snap's residual and angle, not the history, decide). */
+  const linkForSave = (): DoorLink | null => {
+    const block = doorLink ? blockPoseOfDraft(blockMembers, draft) : null;
+    const res = doorLink && block ? blockDoorResidual(snapInputOf(doorLink), block) : null;
+    if (!doorLink || !res) return null;
+    const meets = Math.hypot(res.along, res.across - PLACEMENT_ALIGN_BAND_MIN) <= DOOR_MATCH.tangential && Math.cos((res.angleDeg * Math.PI) / 180) >= DOOR_MATCH.parallel;
+    return meets ? doorLink : null;
+  };
+  /** The USER door connection of a matched pair; false when the call failed (the panel then keeps "Kapıyı bağla"). */
+  const createDoorLink = async (link: DoorLink): Promise<boolean> => {
+    try {
+      const response = await addDoorConnection(home.id, { spaceAId: link.oldSpaceId, openingAId: link.oldDoorId, spaceBId: link.newSpaceId, openingBId: link.newDoorId });
+      queryClient.setQueryData(homeKey(home.id), response);
+      void queryClient.invalidateQueries({ queryKey: homesListKey });
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const doSaveBlock = async () => {
+    if (sending.current || blockGone || saved) return;
+    sending.current = true;
+    setDialog(null);
+    setBusy(true);
+    setError(null);
+    try {
+      const link = linkForSave();
+      let response: HomeDetail;
+      try {
+        response = await placeCaptureBlock(home.id, blockKey!, {
+          baseUpdatedAt: home.updatedAt,
+          spaces: blockMembers.map((m) => {
+            const pose = draft[m.id]!;
+            return { id: m.id, x: pose.x, z: pose.z, rotationY: normaliseRotation(pose.rotationY) };
+          }),
+        });
+      } catch (e) {
+        const kind = blockPlacementErrorKind(e);
+        if (kind === 'changed') {
+          // The home or the block changed under us: reload it and say so (the notice is set here, not by the reconcile, because
+          // BLOCK_CHANGED need not change `updatedAt`).
+          try { await refetchHome(queryClient, home.id); } catch (refetchError) { setError(refetchError); }
+          setNotice(t('homes.placement.block.changed'));
+        } else setError(kind === 'other' || kind === 'gone' ? e : kind);
+        return;
+      }
+      // The block is placed. `saved` first, so the panel never shows "block gone" for the answer it just got.
+      setSaved({ link, failed: false });
+      queryClient.setQueryData(homeKey(home.id), response);
+      void queryClient.invalidateQueries({ queryKey: homesListKey });
+      if (!link || (await createDoorLink(link))) onClose();
+      else setSaved({ link, failed: true });
+    } finally {
+      setBusy(false);
+      sending.current = false;
+    }
+  };
+  const retryLink = async () => {
+    const link = saved?.link;
+    if (sending.current || !link) return;
+    sending.current = true;
+    setBusy(true);
+    try {
+      if (await createDoorLink(link)) onClose();
+    } finally {
+      setBusy(false);
+      sending.current = false;
+    }
+  };
+  const doSave = () => (blockMode ? doSaveBlock() : doSaveRooms());
+  const saveBlock = () => {
+    if (locked || blockGone || saved) return;
+    if (placementStairRewrites(home.spaces, draft, home.connections).invalid.length > 0) {
+      setError('stairParams');
+      return;
+    }
+    const crossing = blockCrossings(drawn.shared ?? null, memberIds) ?? 0;
+    // The overlap pairs are what "no overlap with the old rooms on save" is about: walls of a skewed block are not parallel, so
+    // `sharedWalls` finds no crossing there although the rooms lie on each other.
+    const overlaps = blockOverlapPairs(nestedPairs(drawn.home), memberIds).length;
+    if (crossing > 0 || overlaps > 0) setDialog({ kind: 'save', crossings: crossing, overlaps, far: [] });
+    else void doSave();
+  };
   const save = () => {
+    if (blockMode) {
+      saveBlock();
+      return;
+    }
     if (locked || moved.length === 0) return;
     if (placementStairRewrites(home.spaces, draft, home.connections).invalid.length > 0) {
       setError('stairParams');
@@ -554,7 +827,7 @@ export function HomePlacementPanel({ home, levelId, viewAngle, selectedSpaceId, 
     return () => document.removeEventListener('keydown', onKey);
   }, [dialogOpen, locked]);
   const onKeyDown = (event: KeyboardEvent) => {
-    if (dialogOpen || locked || gesture.current || !selectedSpaceId) return;
+    if (dialogOpen || locked || gesture.current || (!selectedSpaceId && !blockMode)) return;
     const target = event.target as HTMLElement;
     const tag = target.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
@@ -581,27 +854,72 @@ export function HomePlacementPanel({ home, levelId, viewAngle, selectedSpaceId, 
   const stairErrors = ['stairOverlap', 'stairParams', 'stairSolid', 'stairSolidUnresolved'];
   const errorText = typeof error === 'string' && stairErrors.includes(error) ? t(`homes.placement.errors.${error}`) : error ? toErrorText(t, error) : null;
 
+  // Block mode: the block was placed (a door link may still be open), or it is no longer pending (placed or changed elsewhere).
+  if (saved) {
+    return (
+      <div className="space-y-3" data-testid="home-placement">
+        <section data-testid="placement-block-saved" role="status" aria-live="polite" className="space-y-2 rounded-xl border border-ink-200 bg-white p-3 text-sm">
+          <h3 className="font-semibold">{t('homes.placement.block.savedTitle')}</h3>
+          {saved.failed && <Alert tone="warning"><span data-testid="placement-block-link-failed">{t('homes.placement.block.linkFailed')}</span></Alert>}
+          {saved.failed && (
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <Button size="sm" variant="secondary" data-testid="placement-block-saved-close" disabled={busy} onClick={onClose}>{t('homes.placement.block.close')}</Button>
+              <Button size="sm" data-testid="placement-block-link-retry" loading={busy} onClick={() => void retryLink()}>{t('homes.placement.block.linkRetry')}</Button>
+            </div>
+          )}
+        </section>
+      </div>
+    );
+  }
+  if (blockGone) {
+    return (
+      <div className="space-y-3" data-testid="home-placement">
+        {notice && <Alert tone="warning"><span data-testid="placement-notice">{notice}</span></Alert>}
+        <section data-testid="placement-block-gone" className="space-y-2 rounded-xl border border-ink-200 bg-white p-3 text-sm">
+          <p>{t('homes.placement.block.gone')}</p>
+          <div className="flex justify-end">
+            <Button size="sm" variant="secondary" data-testid="placement-block-gone-close" onClick={onClose}>{t('homes.placement.block.close')}</Button>
+          </div>
+        </section>
+      </div>
+    );
+  }
+
+  const memberNames = blockMembers.map((m) => roomName(m.id)).filter(Boolean).join(', ');
+  const marks = blockMarks;
+  const marksText = marks && (marks.overlaps > 0 || marks.crossings > 0) ? t('homes.placement.block.marks', { overlaps: marks.overlaps, crossings: marks.crossings }) : t('homes.placement.block.marksNone');
+  const snapText = snapShown
+    ? snapShown.reason === 'OK'
+      ? t('homes.placement.block.snap.ok', { width: snapShown.widthCm, delta: snapShown.deltaCm, gap: snapShown.gapCm })
+      : snapShown.reason === 'WIDTH'
+        ? t('homes.placement.block.snap.WIDTH', { delta: snapShown.deltaCm })
+        : t(`homes.placement.block.snap.${snapShown.reason}`)
+    : null;
+
   return (
     <div ref={rootRef} className="space-y-3" data-testid="home-placement" onKeyDown={onKeyDown}>
       <div className="space-y-1 rounded-xl border border-ink-200 bg-ink-50 p-3 text-sm text-ink-700">
-        <p data-testid="placement-banner">{t('homes.placement.banner')}</p>
-        <p data-testid="placement-after-note" className="text-xs text-ink-500">{t('homes.placement.afterNote')}</p>
+        <p data-testid="placement-banner">{t(blockMode ? 'homes.placement.block.banner' : 'homes.placement.banner')}</p>
+        <p data-testid="placement-after-note" className="text-xs text-ink-500">{t(blockMode ? 'homes.placement.block.afterNote' : 'homes.placement.afterNote')}</p>
       </div>
 
       <div className="flex flex-wrap items-center gap-2" role="group" aria-label={t('homes.placement.toolbar')}>
-        <label className="inline-flex min-h-9 items-center gap-2 text-sm text-ink-700">
-          <input type="checkbox" role="switch" data-testid="placement-snap" checked={snapOn} className="size-4" onChange={(e) => setSnapOn(e.target.checked)} />
-          {t('homes.placement.snap')}
-        </label>
+        {!blockMode && (
+          <label className="inline-flex min-h-9 items-center gap-2 text-sm text-ink-700">
+            <input type="checkbox" role="switch" data-testid="placement-snap" checked={snapOn} className="size-4" onChange={(e) => setSnapOn(e.target.checked)} />
+            {t('homes.placement.snap')}
+          </label>
+        )}
         <button type="button" className={tool} data-testid="placement-undo" disabled={!placementCanUndo(history) || locked || live !== null} onClick={undo}><Undo2 className="size-4" aria-hidden />{t('homes.placement.undo')}</button>
-        <button type="button" className={tool} data-testid="placement-rotate-left" disabled={!selectedSpace || locked} aria-label={t('homes.placement.rotateLeft')} title="[" onClick={() => rotateSelected(ROTATE_STEP, true)}><RotateCcw className="size-4" aria-hidden />1°</button>
-        <button type="button" className={tool} data-testid="placement-rotate-right" disabled={!selectedSpace || locked} aria-label={t('homes.placement.rotateRight')} title="]" onClick={() => rotateSelected(-ROTATE_STEP, true)}><RotateCw className="size-4" aria-hidden />1°</button>
-        <button type="button" className={tool} data-testid="placement-align" disabled={locked || live !== null} title={t('homes.placement.align.buttonTitle')} onClick={() => runAlign('level')}><WandSparkles className="size-4" aria-hidden />{t('homes.placement.align.button')}</button>
-        {levelsWithRooms >= 2 && <button type="button" className={tool} data-testid="placement-align-all" disabled={locked || live !== null} aria-label={t('homes.placement.align.buttonAllLabel')} title={t('homes.placement.align.buttonAllLabel')} onClick={() => runAlign('home')}>{t('homes.placement.align.buttonAll')}</button>}
-        <button type="button" className={tool} data-testid="placement-advanced" aria-expanded={advanced} disabled={!selectedSpace} onClick={() => setAdvanced((v) => !v)}>{t('homes.placement.advanced')}</button>
+        <button type="button" className={tool} data-testid="placement-rotate-left" disabled={(!selectedSpace && !blockMode) || locked} aria-label={t('homes.placement.rotateLeft')} title="[" onClick={() => rotateSelected(ROTATE_STEP, true)}><RotateCcw className="size-4" aria-hidden />1°</button>
+        <button type="button" className={tool} data-testid="placement-rotate-right" disabled={(!selectedSpace && !blockMode) || locked} aria-label={t('homes.placement.rotateRight')} title="]" onClick={() => rotateSelected(-ROTATE_STEP, true)}><RotateCw className="size-4" aria-hidden />1°</button>
+        {!blockMode && <button type="button" className={tool} data-testid="placement-align" disabled={locked || live !== null} title={t('homes.placement.align.buttonTitle')} onClick={() => runAlign('level')}><WandSparkles className="size-4" aria-hidden />{t('homes.placement.align.button')}</button>}
+        {blockMode && <button type="button" className={cn(tool, doorTool && 'border-emerald-600 bg-emerald-50')} data-testid="placement-block-door" aria-pressed={doorTool !== null} disabled={locked || live !== null} onClick={toggleDoorTool}><DoorOpen className="size-4" aria-hidden />{t('homes.placement.block.doorTool')}</button>}
+        {!blockMode && levelsWithRooms >= 2 && <button type="button" className={tool} data-testid="placement-align-all" disabled={locked || live !== null} aria-label={t('homes.placement.align.buttonAllLabel')} title={t('homes.placement.align.buttonAllLabel')} onClick={() => runAlign('home')}>{t('homes.placement.align.buttonAll')}</button>}
+        <button type="button" className={tool} data-testid="placement-advanced" aria-expanded={advanced} disabled={!selectedSpace && !blockMode} onClick={() => setAdvanced((v) => !v)}>{t('homes.placement.advanced')}</button>
         {canRestore && <button type="button" className={tool} data-testid="placement-restore-scan" disabled={locked} onClick={() => selectedSpace?.scanPose && applyTo(selectedSpace.id, () => ({ ...selectedSpace.scanPose! }), false)}><LocateFixed className="size-4" aria-hidden />{t('homes.placement.restoreScan')}</button>}
       </div>
-      {advanced && selectedSpace && (
+      {advanced && (selectedSpace || blockMode) && (
         <div className="flex flex-wrap items-center gap-2" data-testid="placement-advanced-panel">
           <button type="button" className={tool} data-testid="placement-turn-left90" disabled={locked} onClick={() => setDialog({ kind: 'turn', dir: 1 })}><RotateCcw className="size-4" aria-hidden />{t('homes.placement.turnLeft90')}</button>
           <button type="button" className={tool} data-testid="placement-turn-right90" disabled={locked} onClick={() => setDialog({ kind: 'turn', dir: -1 })}><RotateCw className="size-4" aria-hidden />{t('homes.placement.turnRight90')}</button>
@@ -648,9 +966,14 @@ export function HomePlacementPanel({ home, levelId, viewAngle, selectedSpaceId, 
       <HomePlanSvg
         home={drawn.home}
         levelId={levelId}
-        selectedSpaceId={selectedSpaceId}
+        selectedSpaceId={blockMode ? null : selectedSpaceId}
         key={levelId}
-        onSelect={(id) => { onSelect(id); setActiveBodyId(null); }}
+        onSelect={(id) => {
+          // Block mode: only the block's own rooms can be pressed; an old room is no selection.
+          if (blockMode && !memberIds.has(id)) return;
+          onSelect(id);
+          setActiveBodyId(null);
+        }}
         viewAngle={viewAngle}
         {...(fitExtent ? { fitExtent } : {})}
         placement={{
@@ -667,9 +990,45 @@ export function HomePlacementPanel({ home, levelId, viewAngle, selectedSpaceId, 
           manualIds,
           manualText: t('homes.placement.manual'),
           readout,
+          ...(blockMode
+            ? {
+                highlightIds: memberIds,
+                ...(doorTool
+                  ? {
+                      doorPick: {
+                        picked: doorTool.newDoor,
+                        // A door of a block room first; then a door of an old room: a PLACED room that is not a member (the rooms of
+                        // another pending block are no anchors).
+                        eligible: (d: { spaceId: string; type: string }) =>
+                          d.type !== 'WINDOW' && (doorTool.step === 'new' ? memberIds.has(d.spaceId) : !memberIds.has(d.spaceId) && home.spaces.some((s) => s.id === d.spaceId && s.placed)),
+                        onPick: pickDoor,
+                      },
+                    }
+                  : {}),
+              }
+            : {}),
         }}
       />
-      <p className="text-xs text-ink-500">{t('homes.placement.hint')}</p>
+      <p className="text-xs text-ink-500">{t(blockMode ? 'homes.placement.block.hint' : 'homes.placement.hint')}</p>
+
+      {blockMode && (
+        <section data-testid="placement-block" aria-live="polite" aria-busy={live !== null} aria-label={t('homes.placement.block.label')} className="space-y-2 rounded-xl border border-ink-200 bg-white p-3 text-sm">
+          <h3 className="font-semibold">{t('homes.placement.block.title', { count: blockMembers.length })}</h3>
+          {memberNames && <p data-testid="placement-block-names" className="text-ink-700">{memberNames}</p>}
+          <p data-testid="placement-block-marks" className={cn(marks && (marks.overlaps > 0 || marks.crossings > 0) ? 'text-danger-700' : 'text-ink-700')}>{marksText}</p>
+          {doorTool && <p data-testid="placement-block-door-hint" role="status" className="text-ink-700">{t(doorTool.step === 'new' ? 'homes.placement.block.doorHintNew' : 'homes.placement.block.doorHintOld')}</p>}
+          {snapText && <p data-testid="placement-block-snap-result" role="status" className={snapShown?.reason === 'OK' ? 'text-ink-700' : 'text-warning-700'}>{snapText}</p>}
+          {snapShown && snapShown.candidates.length > 0 && (
+            <div className="flex flex-wrap gap-2" role="group" aria-label={t('homes.placement.block.candidates')}>
+              {snapShown.candidates.map((c, i) => (
+                <button key={i} type="button" className={tool} data-testid={`placement-block-candidate-${i}`} disabled={locked} onClick={() => chooseCandidate(c)}>
+                  {t('homes.placement.block.candidate', { n: i + 1, area: fmtDeg(Math.round(c.overlap * 10) / 10) })}
+                </button>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
 
       {selectedSpace && selectedPose && (
         <section data-testid="placement-selected" aria-live="polite" aria-busy={live !== null} aria-label={t('homes.placement.selectedLabel', { name: roomName(selectedSpace.id) })} className="space-y-2 rounded-xl border border-ink-200 bg-white p-3 text-sm">
@@ -726,7 +1085,7 @@ export function HomePlacementPanel({ home, levelId, viewAngle, selectedSpaceId, 
 
       <div className="flex flex-wrap items-center justify-end gap-2">
         <Button size="sm" variant="secondary" data-testid="placement-cancel" disabled={locked} onClick={cancel}>{t('homes.placement.cancel')}</Button>
-        <Button size="sm" data-testid="placement-save" loading={busy} disabled={!dirty || locked} onClick={save}>{t('homes.placement.save')}</Button>
+        <Button size="sm" data-testid="placement-save" loading={busy} disabled={blockMode ? locked : !dirty || locked} onClick={save}>{t('homes.placement.save')}</Button>
       </div>
 
       {blocker.state === 'blocked' && (
@@ -747,13 +1106,14 @@ export function HomePlacementPanel({ home, levelId, viewAngle, selectedSpaceId, 
       )}
       {dialog?.kind === 'save' && (
         <PlacementConfirm
-          title={dialog.crossings > 0 ? t('homes.placement.saveWarnTitle', { count: dialog.crossings }) : t('homes.placement.farTitle')}
+          title={dialog.crossings + (dialog.overlaps ?? 0) > 0 ? t('homes.placement.saveWarnTitle', { count: dialog.crossings + (dialog.overlaps ?? 0) }) : t('homes.placement.farTitle')}
           confirm={t('homes.placement.saveAnyway')}
           cancel={t('homes.placement.keepEditing')}
           onCancel={() => setDialog(null)}
           onConfirm={() => void doSave()}
         >
           {dialog.crossings > 0 && <p>{t('homes.placement.saveWarnBody')}</p>}
+          {(dialog.overlaps ?? 0) > 0 && <p data-testid="placement-block-save-overlap">{t('homes.placement.block.saveOverlap', { count: dialog.overlaps })}</p>}
           {dialog.far.map((f) => <p key={f.id} data-testid="placement-far">{t('homes.placement.farMove', { name: f.name, m: fmtDeg(Math.round(f.metres * 10) / 10) })}</p>)}
         </PlacementConfirm>
       )}

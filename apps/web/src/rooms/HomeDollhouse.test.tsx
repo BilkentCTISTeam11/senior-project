@@ -1,12 +1,15 @@
 // @vitest-environment jsdom
 import { act, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { PerspectiveCamera, BufferGeometry, TOUCH, Vector3 } from 'three';
+import { PerspectiveCamera, BufferGeometry, Raycaster, TOUCH, Vector3 } from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as engine from '@keyif/scene-engine';
 import * as cutWalls from './cutWalls';
 import HomeDollhouse, { railFadeId, type HomeDollhouseProps } from './HomeDollhouse';
 import { HIGHLIGHT_HEX, isometricPosition } from './dollhouseView';
+import type * as BoxMeshes from './homeBoxMeshes';
+import type { BoxSet } from './homeBoxMeshes';
+import { contentsL1, contentsL2 } from './homeBoxesTestKit';
 import { mergeWallLifts, wallsCoplanar } from './tallWalls';
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
@@ -32,6 +35,12 @@ vi.mock('@react-three/fiber', () => ({
 vi.mock('@keyif/scene-engine', async (importOriginal) => {
   const actual = await importOriginal<typeof engine>();
   return { ...actual, homeDollhouseRooms: vi.fn(actual.homeDollhouseRooms), homeDollhouseStairs: vi.fn(actual.homeDollhouseStairs), wallOccluders: vi.fn(actual.wallOccluders), wallsFacingOut: vi.fn(actual.wallsFacingOut) };
+});
+// P3-3e-3 S3: the furniture boxes are real three objects mounted with `<primitive>` (a DOM element here); the harness keeps every set built.
+const boxSets = vi.hoisted(() => ({ built: [] as unknown[] }));
+vi.mock('./homeBoxMeshes', async (importOriginal) => {
+  const actual = await importOriginal<typeof BoxMeshes>();
+  return { ...actual, buildBoxSet: (...a: Parameters<typeof actual.buildBoxSet>) => { const set = actual.buildBoxSet(...a); boxSets.built.push(set); return set; } };
 });
 vi.mock('./cutWalls', async (importOriginal) => {
   const actual = await importOriginal<typeof cutWalls>();
@@ -72,7 +81,7 @@ async function render(h: HomeDetail, levelId: string, onSelect = vi.fn(), select
   await act(async () => { root!.render(<HomeDollhouse home={h} levelId={levelId} selectedSpaceId={selected} onSelect={onSelect} />); });
   return onSelect;
 }
-beforeEach(() => { gl.renderer = undefined; gl.fail = false; ctl.api = undefined; ctl.props = {}; gl.camera = new PerspectiveCamera(); vi.spyOn(console, 'error').mockImplementation(() => {}); });
+beforeEach(() => { boxSets.built.length = 0; gl.renderer = undefined; gl.fail = false; ctl.api = undefined; ctl.props = {}; gl.camera = new PerspectiveCamera(); vi.spyOn(console, 'error').mockImplementation(() => {}); });
 afterEach(() => { act(() => root?.unmount()); root = undefined; element.remove(); vi.restoreAllMocks(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 const floors = () => [...element.querySelectorAll('mesh[name^="floor-"]')].map((m) => m.getAttribute('name'));
@@ -1593,5 +1602,94 @@ describe('gallery void guard', () => {
     await modeRender(gallery(), 'l2');
     const call = vi.mocked(engine.homeDollhouseStairs).mock.calls.at(-1)!;
     expect((call[2] as { voids?: unknown[] }).voids).toHaveLength(1);
+  });
+});
+
+// -- P3-3e-3 S3: furniture boxes ------------------------------------------------------------------------------------------------------
+
+describe('furniture boxes (contents prop)', () => {
+  const sets = () => boxSets.built as BoxSet[];
+  const boxEl = (spaceId: string) => element.querySelector(`primitive[name="home-boxes-${spaceId}"]`);
+  const reactProps = (el: Element) => (el as unknown as Record<string, Record<string, unknown>>)[Object.keys(el).find((k) => k.startsWith('__reactProps'))!]!;
+  const allBoxEls = () => [...element.querySelectorAll('primitive[name^="home-boxes-"]')].map((e) => e.getAttribute('name'));
+  async function mount(h: HomeDetail, props: Partial<HomeDollhouseProps> & { levelId: string }, onSelect = vi.fn()) {
+    element = document.createElement('div');
+    document.body.appendChild(element);
+    root = createRoot(element);
+    const ui = (p: Partial<HomeDollhouseProps>) => <HomeDollhouse home={h} selectedSpaceId={null} onSelect={onSelect} {...props} {...p} />;
+    await act(async () => { root!.render(ui({})); });
+    return { onSelect, again: (p: Partial<HomeDollhouseProps>) => act(async () => { root!.render(ui(p)); }) };
+  }
+
+  it('mounts one instanced mesh per shown room of the chosen level beside the room mesh, outside every wall group, count = the engine\'s', async () => {
+    const h = home();
+    await mount(h, { levelId: 'l1', contents: contentsL1() });
+    const expected = engine.homeBoxes(engine.homeDollhouseRooms(h), contentsL1()).rooms;
+    expect(allBoxEls()).toEqual(['home-boxes-s-a', 'home-boxes-s-b']);
+    expect(sets()).toHaveLength(1);
+    for (const r of expected) expect(sets()[0]!.rooms.get(r.spaceId)!.mesh.count).toBe(r.count);
+    expect(boxEl('s-a')!.closest('group[name^="wall-"]')).toBeNull(); // never faded, never clipped with a wall
+    expect(boxEl('s-a')!.parentElement!.querySelector('mesh[name="floor-s-a"]')).not.toBeNull(); // a sibling of the room's own group
+  });
+
+  it('only the chosen level has boxes: with the level above chosen, the lower levels drawn under it get none', async () => {
+    const h = home();
+    await mount(h, { levelId: 'l2', contents: contentsL2() });
+    expect(roomFloors()).toEqual(['floor-s-a', 'floor-s-b', 'floor-s-c']);
+    expect(allBoxEls()).toEqual(['home-boxes-s-c']);
+  });
+
+  it.each([
+    ['no contents', undefined],
+    ['a 404 (null)', null],
+    ['contents of another level than the chosen one', contentsL2()],
+  ])('draws no boxes for %s, and no alert', async (_name, contents) => {
+    await mount(home(), { levelId: 'l1', ...(contents !== undefined ? { contents } : {}) });
+    expect(allBoxEls()).toEqual([]);
+    expect(sets()).toHaveLength(0);
+    expect(element.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('a selection change, a re-render and a camera change rebuild nothing: the same set and buffers', async () => {
+    const h = home();
+    const contents = contentsL1();
+    const view = await mount(h, { levelId: 'l1', contents });
+    const set = sets()[0]!;
+    const mesh = set.rooms.get('s-a')!.mesh;
+    const [matrices, version] = [mesh.instanceMatrix.array, mesh.instanceMatrix.version];
+    await view.again({ selectedSpaceId: 's-b', openSelected: true });
+    await act(async () => { (ctl.props.onChange as () => void)(); });
+    await view.again({ selectedSpaceId: null });
+    expect(sets()).toHaveLength(1);
+    expect(sets()[0]).toBe(set);
+    expect(set.rooms.get('s-a')!.mesh).toBe(mesh);
+    expect(mesh.instanceMatrix.array).toBe(matrices);
+    expect(mesh.instanceMatrix.version).toBe(version);
+    expect(allBoxEls()).toEqual(['home-boxes-s-a', 'home-boxes-s-b']);
+  });
+
+  it('boxes take no pointer: a click on one selects nothing, a click on the floor still selects the room', async () => {
+    const view = await mount(home(), { levelId: 'l1', contents: contentsL1() });
+    expect(Object.keys(reactProps(boxEl('s-a')!)).filter((k) => /^on[A-Z]/.test(k))).toEqual([]); // no pointer handler of any kind
+    await act(async () => { boxEl('s-a')!.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    expect(view.onSelect).not.toHaveBeenCalled();
+    await act(async () => { element.querySelector('mesh[name="floor-s-a"]')!.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    expect(view.onSelect).toHaveBeenCalledExactlyOnceWith('s-a');
+    const { mesh } = sets()[0]!.rooms.get('s-a')!;
+    expect(new Raycaster(new Vector3(2, 10, 1), new Vector3(0, -1, 0)).intersectObject(mesh, true)).toEqual([]);
+  });
+
+  it('disposes meshes, materials and the shared box when the contents change and on unmount', async () => {
+    const h = home();
+    const view = await mount(h, { levelId: 'l1', contents: contentsL1() });
+    const spiesOf = (set: BoxSet) => [...[...set.rooms.values()].flatMap((r) => [vi.spyOn(r.mesh, 'dispose'), vi.spyOn(r.material, 'dispose')]), vi.spyOn(set.geometry, 'dispose')];
+    const first = spiesOf(sets()[0]!);
+    await view.again({ contents: contentsL1() });
+    expect(sets()).toHaveLength(2);
+    for (const spy of first) expect(spy).toHaveBeenCalledTimes(1);
+    const second = spiesOf(sets()[1]!);
+    act(() => root!.unmount());
+    root = undefined;
+    for (const spy of second) expect(spy).toHaveBeenCalledTimes(1);
   });
 });

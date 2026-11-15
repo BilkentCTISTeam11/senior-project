@@ -225,3 +225,8 @@ export class UpdatePlacementsDto {
   @Type(() => PlacementPoseDto)
   spaces!: PlacementPoseDto[];
 }
+
+/** `GET /homes/:id/contents`: the level whose rooms' furniture boxes are wanted (a level of this home; another or unknown one is 404). */
+export class ContentsQuery {
+  @ApiProperty({ format: 'uuid', description: 'A level of this home' }) @IsUUID() levelId!: string;
+}
