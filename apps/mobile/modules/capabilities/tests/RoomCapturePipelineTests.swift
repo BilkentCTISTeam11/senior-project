@@ -35,6 +35,7 @@ struct RoomCapturePipelineTests {
   static func main() throws {
     try startOptions()
     runState()
+    identifierLatch()
     marksField()
     rawScan()
     reseatParity()
@@ -188,6 +189,29 @@ struct RoomCapturePipelineTests {
     var late = makeState(box); box.queue.removeAll()
     _ = late.roomStarted(generation: 7); _ = late.endRoom(generation: 7); _ = late.deadlineElapsed(generation: 7)
     check(late.commitRoom(generation: 7) != nil, "a late run can still be committed")
+  }
+
+  // MARK: Identifier latch (L2) and the deadline without a coordinator run (M2)
+
+  static func identifierLatch() {
+    var latch = HomeRoomIdentifierLatch<Int>()
+    check(latch.accept(7) && latch.accept(7) && latch.latched == 7 && latch.drops == 0, "first identifier latches")
+    check(!latch.accept(3) && !latch.accept(4) && latch.drops == 2, "another room's updates are dropped and counted")
+    check(latch.accept(7) && latch.relatches == 0, "the room's own update resets the run of differences")
+    // A difference that lasts relatchAfter updates in a row is the real room: the latch moves (the identifier may not be stable inside a run).
+    for _ in 0..<(HomeRoomIdentifierLatch<Int>.relatchAfter - 1) { check(!latch.accept(9)) }
+    check(latch.accept(9) && latch.latched == 9 && latch.relatches == 1, "sustained difference relatches")
+    check(latch.accept(9) && !latch.accept(7), "the old identifier is now the stranger")
+    // M2: the state ends a room and arms nothing by itself; the coordinator arms the deadline whenever endRoom returned true, so the deadline alone must release
+    // a waiting join (also when the coordinator holds no run), and a later commit or discard of that generation is harmless.
+    let box = DispatchBox(); var s = makeState(box); let fired = Counter()
+    _ = s.roomStarted(generation: 4)
+    check(s.endRoom(generation: 4), "ended")
+    s.joinRoom(generation: 4) { fired.value += 1 }
+    check(s.deadlineElapsed(generation: 4), "the deadline releases the join with no snapshot and no coordinator run")
+    box.drain(); check(fired.value == 1, "fired once")
+    check(s.commitRoom(generation: 4)?.deadlinePassed == true && s.commitRoom(generation: 4) == nil && !s.discardRoom(generation: 4), "late commit, then nothing")
+    check(!s.deadlineElapsed(generation: 4) && s.roomStarted(generation: 5) == .create(discardingPrevious: false), "next room opens clean")
   }
 
   // MARK: Marks field

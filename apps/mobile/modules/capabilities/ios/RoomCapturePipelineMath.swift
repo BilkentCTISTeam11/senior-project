@@ -65,6 +65,8 @@ struct HomeRoomRunState {
 
   /// Seconds from `endRoom` to the deadline after which a room is saved without its snapshot.
   static let joinDeadlineSeconds = 3.0
+  /// H2: the longest a room's model load waits (off the main thread) for the previous room's detector queue to drain.
+  static let loadWaitSeconds = 2.0
 
   private(set) var run: Run?
   private var pending: (generation: Int, then: () -> Void)?
@@ -158,6 +160,27 @@ struct HomeRoomRunState {
   }
 }
 
+// MARK: - Live room identifier latch (L2)
+
+/// One `RoomCaptureSession` serves every room, so a late `didUpdate` of the previous room can reach the new run. The router latches the first
+/// `CapturedRoom.identifier` per run and drops updates of another one. Whether RoomPlan keeps the identifier stable inside one run is not verified,
+/// so a difference that lasts `relatchAfter` updates in a row is taken as the real room (a late burst is shorter): the latch moves and counts it.
+struct HomeRoomIdentifierLatch<ID: Equatable> {
+  static var relatchAfter: Int { 8 }
+  private(set) var latched: ID?
+  private(set) var drops = 0
+  private(set) var relatches = 0
+  private var consecutive = 0
+  /// True when the update belongs to the run's room.
+  mutating func accept(_ id: ID) -> Bool {
+    guard let current = latched else { latched = id; return true }
+    if id == current { consecutive = 0; return true }
+    drops += 1; consecutive += 1
+    if consecutive >= Self.relatchAfter { latched = id; consecutive = 0; relatches += 1; return true }
+    return false
+  }
+}
+
 // MARK: - Marks
 
 /// 40 manual marks at most (the single-room limit); the detected share is `detectorMarkLimit` minus the manual ones.
@@ -234,7 +257,8 @@ func roomReseatMarkPositions(_ marks: [RoomMark], liveWalls: [RoomWallSnapshot],
     let mark = marks[index]
     if mark.hit.kind == .wall {
       let selection = placementWallMatch(mark.position, surfaceId: mark.hit.surfaceId?.uuidString, live: liveWalls, matches: matches)
-      let (point, reseated) = reseatPlacementWall(mark.position, match: selection.match, fit: fit)
+      let match = selection.match
+      let (point, reseated) = reseatPlacementWall(mark.position, match: match, fit: fit)
       marks[index].position = point; marks[index].reseated = reseated
       if let view = mark.view, let fit { marks[index].view = placementFitDirection(view, fit: fit) }
     } else {

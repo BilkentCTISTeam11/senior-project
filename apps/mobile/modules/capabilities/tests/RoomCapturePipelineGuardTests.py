@@ -55,6 +55,43 @@ def method(text, name):
     return block(coordinator(text), 'func ' + name)
 
 
+def label_keys(*paths):
+    """Every label key the files read: labels["x"], text("x") / say("x") and the dynamic "surface" + <anchor or kind> keys."""
+    keys = set()
+    for path in paths:
+        text = path.read_text(encoding='utf-8')
+        keys.update(re.findall(r'labels\["(\w+)"\]', text))
+        keys.update(re.findall(r'\b(?:say|text)\("(\w+)"', text))
+        if re.search(r'labels\["surface" \+', text):
+            keys.update(['surfaceWall', 'surfaceFloor', 'surfaceCeiling'])
+    keys.discard('surface')
+    return sorted(keys)
+
+
+def label_keys_from(text):
+    return sorted(set(re.findall(r'labels\["(\w+)"\]', text)) | set(re.findall(r'\b(?:say|text)\("(\w+)"', text)))
+
+
+def reseat_core(text):
+    """The reseat statements, normalised: the wall match and fit lines and the per-mark loop, with #if DEBUG blocks, comments and whitespace removed."""
+    kept, depth = [], 0
+    for raw in text.splitlines():
+        line = raw.strip()
+        if line.startswith('#if '):
+            depth += 1
+            continue
+        if line.startswith('#endif') and depth:
+            depth -= 1
+            continue
+        if not depth:
+            kept.append(re.sub(r'//.*$', '', raw))
+    flat = '\n'.join(kept)
+    first = re.search(r'let matches = matchRoomWalls\([^\n]*\)', flat).group(0)
+    second = re.search(r'let fit = fitRoomWalls\(matches\)', flat).group(0)
+    loop = block(flat, 'for index in marks.indices {')
+    return re.sub(r'\s+', '', first + second + loop)
+
+
 def log_position_lines(text):
     """NSLog lines with a format specifier or a position word: a log line must never carry a position."""
     # The format string is a string literal, so the stripped code lines cannot be used: only a trailing comment is removed.
@@ -97,10 +134,71 @@ class RoomCapturePipelineGuardTests(unittest.TestCase):
         self.assertIn('guard let options, options.detector.mode != .off else { return nil }', text)
 
     def test_live_boxes_are_wanted_before_the_detector_starts(self):
-        body = method(code(PIPELINE.read_text(encoding='utf-8')), 'roomStarted')
-        self.assertLess(body.index('setLiveBoxesWanted(true)'), body.index('detector.start()'))
-        self.assertLess(body.index('setDetectorSource('), body.index('detector.start()'))
-        self.assertLess(body.index('detector.start()'), body.index('tap.start('))
+        text = code(PIPELINE.read_text(encoding='utf-8'))
+        body = method(text, 'roomStarted')
+        # The detector starts through startDetector (H2), after the live boxes were asked for and before the tap runs.
+        self.assertNotIn('detector.start()', body)
+        self.assertLess(body.index('setLiveBoxesWanted(true)'), body.index('startDetector('))
+        self.assertLess(body.index('setDetectorSource('), body.index('startDetector('))
+        self.assertLess(body.index('startDetector('), body.index('tap.start('))
+        self.assertEqual(text.count('detector.start()'), 2)  # both inside startDetector
+
+    def test_model_load_waits_for_the_previous_detector_off_main_and_bounded(self):
+        text = code(PIPELINE.read_text(encoding='utf-8'))
+        body = method(text, 'startDetector')
+        # On the main actor the check never blocks (a zero timeout); the real wait is on a utility queue, bounded by the pure constant.
+        self.assertIn('previous.wait(timeout: .now()) != .success', body)
+        self.assertEqual(body.count('.wait('), 2)
+        wait = body.index('DispatchQueue.global(qos: .utility).async')
+        self.assertGreater(body.index('previous.wait(timeout: .now() + HomeRoomRunState.loadWaitSeconds)'), wait)
+        # A room closed meanwhile never starts a detector.
+        self.assertLess(body.index('!current.closed'), body.index('current.detector.start()', wait))
+        # Every stop of a detector arms its drain group right after, so the next room has something to wait on.
+        self.assertEqual(len(re.findall(r'detector\.stop\(\)\s*\n\s*(current\.)?armDrain\(\)', text)), 2)
+        self.assertIn('lastDrain = current.drained', method(text, 'closeRun'))
+        math = code(MATH.read_text(encoding='utf-8'))
+        self.assertRegex(math, r'static let loadWaitSeconds = 2\.0')
+        self.assertIn('detector.whenQueueDrained', text)
+        detector = code((IOS / 'RoomDetector.swift').read_text(encoding='utf-8'))
+        self.assertIn('func whenQueueDrained(_ completion: @escaping @Sendable () -> Void) { queue.async(execute: completion) }', detector)
+
+    def test_end_room_arms_the_deadline_before_it_looks_at_the_run(self):
+        body = method(code(PIPELINE.read_text(encoding='utf-8')), 'endRoom')
+        self.assertLess(body.index('guard state.endRoom(generation: generation) else { return }'), body.index('HomeRoomRunState.joinDeadlineSeconds'))
+        self.assertLess(body.index('HomeRoomRunState.joinDeadlineSeconds'), body.index('guard let current = run, current.generation == generation'))
+        commit = method(code(PIPELINE.read_text(encoding='utf-8')), 'commitRoom')
+        self.assertLess(commit.index('state.commitRoom(generation: generation)'), commit.index('closeRun()'))
+        self.assertIn('if let current = run, current.generation <= generation { closeRun() }', method(code(PIPELINE.read_text(encoding='utf-8')), 'discardRoom'))
+
+    def test_router_latches_the_room_identifier(self):
+        text = code(PIPELINE.read_text(encoding='utf-8'))
+        offer = block(text, 'func offer(_ room: CapturedRoom)')
+        self.assertIn('latch.accept(room.identifier)', offer)
+        self.assertIn('HomeRoomIdentifierLatch<UUID>()', text)
+        self.assertIn('struct HomeRoomIdentifierLatch', code(MATH.read_text(encoding='utf-8')))
+
+    def test_refused_models_leave_no_detected_items(self):
+        body = method(code(PIPELINE.read_text(encoding='utf-8')), 'commitRoom')
+        self.assertIn('let detected = commit.snapshotArrived && !refused ? current.detected : []', body)
+        self.assertIn('let laneRows = commit.snapshotArrived && !refused', body)
+        self.assertIn('"CLASSES_INVALID"', PIPELINE.read_text(encoding='utf-8'))
+
+    def test_mark_labels_match_the_checked_in_list(self):
+        # The JS slice ships exactly these keys (it ties its own test to the same file): a label read natively but missing there fails here.
+        expected = sorted(line.strip() for line in (Path(__file__).resolve().parent / 'home-mark-labels.txt').read_text(encoding='utf-8').splitlines() if line.strip())
+        self.assertEqual(expected, label_keys(*(IOS / name for name in ['RoomMarkFlow.swift', 'RoomMarkPicker.swift'])))
+        # The fallback: a label that is missing shows its key, never an empty string.
+        for name in ['RoomMarkFlow.swift', 'RoomMarkPicker.swift']:
+            self.assertEqual(re.findall(r'labels\["\w+"\](?!\s*\?\?)', code((IOS / name).read_text(encoding='utf-8'))), [], name)
+
+    def test_reseat_copies_cannot_drift(self):
+        # RoomCaptureHost.reseatMarks (unchanged), the pure function and the test's copy must stay the same statements (DEBUG blocks, comments and spacing aside).
+        host = reseat_core((IOS / 'RoomCaptureHost.swift').read_text(encoding='utf-8'))
+        pure = reseat_core(MATH.read_text(encoding='utf-8'))
+        copy = reseat_core((Path(__file__).resolve().parent / 'RoomCapturePipelineTests.swift').read_text(encoding='utf-8'))
+        self.assertIn('placementWallMatch', host)
+        self.assertEqual(host, pure)
+        self.assertEqual(host, copy)
 
     def test_one_marks_to_manual_points_mapping(self):
         for path in pipeline_files():
@@ -190,6 +288,10 @@ class RoomCapturePipelineGuardTests(unittest.TestCase):
         sample = 'final class HomeRoomCoordinator {\n  func endRoom(generation: Int) {\n    a.whenIdle { b.mailbox.close() }\n  }\n}\n'
         self.assertIn('mailbox.close()', method(sample, 'endRoom')[method(sample, 'endRoom').index('whenIdle'):])
         self.assertEqual(code('// RoomScanStore.save(x)\nlet y = 1').count('RoomScanStore.save('), 0)
+        sample = '#if DEBUG\nlet x = 1\n#endif\nlet matches = matchRoomWalls(live: a, processed: b) // c\nlet fit = fitRoomWalls(matches)\nfor index in marks.indices {\n  #if DEBUG\n  log()\n  #endif\n  go()\n}\n'
+        self.assertEqual(reseat_core(sample), reseat_core(sample.replace('go()', 'go( )')))
+        self.assertNotEqual(reseat_core(sample), reseat_core(sample.replace('go()', 'stop()')))
+        self.assertEqual(label_keys_from('labels["a"] x say("b") text("c", name: n)'), ['a', 'b', 'c'])
 
 
 if __name__ == '__main__':

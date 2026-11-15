@@ -28,12 +28,19 @@ struct HomeRoomPipelineOptions {
 final class HomeRoomLiveRouter: @unchecked Sendable {
   private let lock = NSLock()
   private var mailbox: LiveRoomMailbox?
-  /// Forwards to the open run's mailbox; dropped when no run is open (between rooms, after `endRoom`).
+  private var latch = HomeRoomIdentifierLatch<UUID>()
+  /// Forwards to the open run's mailbox; dropped when no run is open (between rooms, after `endRoom`) or when it belongs to another room than the one
+  /// the run latched (a late update of the previous room, L2).
   func offer(_ room: CapturedRoom) {
-    lock.lock(); let target = mailbox; lock.unlock()
-    target?.offer(room)
+    lock.lock()
+    let target = mailbox
+    let accepted = target != nil && latch.accept(room.identifier)
+    lock.unlock()
+    if accepted { target?.offer(room) }
   }
-  fileprivate func open(_ target: LiveRoomMailbox) { lock.lock(); mailbox = target; lock.unlock() }
+  fileprivate func open(_ target: LiveRoomMailbox) { lock.lock(); mailbox = target; latch = HomeRoomIdentifierLatch<UUID>(); lock.unlock() }
+  /// The dropped updates and latch moves of the current (or last) run.
+  fileprivate var identifierStats: (drops: Int, relatches: Int) { lock.lock(); defer { lock.unlock() }; return (latch.drops, latch.relatches) }
   fileprivate func closeSlot() { lock.lock(); mailbox = nil; lock.unlock() }
 }
 
@@ -93,6 +100,15 @@ private final class HomeRoomRun {
   var liveOpenings: [RoomOpeningSnapshot] = []
   var liveObjects: [RoomColorObject] = []
   var liveDisplay: [String: Any]?
+  /// H2 and L2 numbers for the raw-scan block's `home` member.
+  var loadWaitedMs = 0.0
+  var loadOverlap = false
+  var loadWaitTimedOut = false
+  var routerDrops = 0
+  var routerRelatches = 0
+  /// Left when the detector's queue has drained past its final `stop()` (H2): the next room's model load waits on it.
+  let drained = DispatchGroup()
+  private var drainArmed = false
   // The kept snapshot (empty until it arrives in time).
   var snapshotJSON: [String: Any]?
   var detected: [RoomMark] = []
@@ -102,12 +118,21 @@ private final class HomeRoomRun {
     self.generation = generation; self.mailbox = mailbox; self.detector = detector
   }
 
+  /// Call right after a `detector.stop()`: the group leaves once the queue ran the stop's clearing block (so also a model load that was in flight). Once.
+  func armDrain() {
+    guard !drainArmed else { return }
+    drainArmed = true
+    drained.enter()
+    detector.whenQueueDrained { [drained] in drained.leave() }
+  }
+
   /// Idempotent. Everything this room held is released; `detector.stop()` releases its model lease and clears its state.
   func release() {
     open = false; closed = true
     tap.stop()
     overlay?.stop(); overlay = nil
     detector.stop()
+    armDrain()
     _ = mailbox.close()
     manualMarks.removeAll(); manualPoints.removeAll(); frozenLive = nil
     liveWalls.removeAll(); liveOpenings.removeAll(); liveObjects.removeAll()
@@ -128,6 +153,9 @@ private final class HomeRoomCoordinator: HomeRoomPipeline {
   private let sessionId: String
   private var state = HomeRoomRunState()
   private var run: HomeRoomRun?
+  /// The previous room's drain group (H2) and the duration of its raw-scan save, reported in the next room's block.
+  private var lastDrain: DispatchGroup?
+  private var lastSaveMs: Double?
   /// The session's model lease (sha256), held from the first room to `tearDown` so a model sync between rooms cannot remove the pinned folder (M2).
   private var leasedModel: String?
   /// Raw scan id by room index, for "Son odayı sil" and a failed room-file write.
@@ -180,10 +208,30 @@ private final class HomeRoomCoordinator: HomeRoomPipeline {
     }
     liveRouter.open(mailbox)
     detector.setOrientation(orientation())
-    detector.start()
+    startDetector(current, after: lastDrain)
     current.tap.start(session: session) { [weak current] in current?.open == true }
     current.overlay?.start()
     flow?.begin(session: session, captureView: captureView, in: view, mailbox: mailbox, orientation: orientation)
+  }
+
+  /// H2: a short room can end while its detector queue is still inside `MLModel(contentsOf:)`; this room's model must not load beside it. Normally the
+  /// previous queue drained long ago and the detector starts at once. Otherwise the start waits, off the main thread and at most `loadWaitSeconds`, so the
+  /// room's `didStart` handling and the UI are never delayed (frames are simply not admitted until the model is ready, as during any load).
+  private func startDetector(_ current: HomeRoomRun, after previous: DispatchGroup?) {
+    guard let previous, previous.wait(timeout: .now()) != .success else { current.detector.start(); return }
+    current.loadOverlap = true
+    let began = CACurrentMediaTime()
+    DispatchQueue.global(qos: .utility).async { [weak current] in
+      let result = previous.wait(timeout: .now() + HomeRoomRunState.loadWaitSeconds)
+      let waited = (CACurrentMediaTime() - began) * 1000
+      DispatchQueue.main.async {
+        MainActor.assumeIsolated {
+          guard let current, !current.closed else { return }
+          current.loadWaitedMs = waited; current.loadWaitTimedOut = result == .timedOut
+          current.detector.start()
+        }
+      }
+    }
   }
 
   /// Every mark and every undo: the live plan's manual mailbox (the detector drops a cluster at a hand-marked item as `manualProximity`, exactly as the
@@ -199,9 +247,15 @@ private final class HomeRoomCoordinator: HomeRoomPipeline {
   // MARK: End, join
 
   func endRoom(generation: Int) {
-    guard state.endRoom(generation: generation), let current = run, current.generation == generation else { return }
+    guard state.endRoom(generation: generation) else { return }
+    // The deadline arms whenever the state ended the room, also if the coordinator holds no matching run: a join that waits must always be released (M2).
+    DispatchQueue.main.asyncAfter(deadline: .now() + HomeRoomRunState.joinDeadlineSeconds) { [weak self] in
+      MainActor.assumeIsolated { _ = self?.state.deadlineElapsed(generation: generation) }
+    }
+    guard let current = run, current.generation == generation else { return }
     // Mark mode closes and the room's manual marks freeze (they keep the first slots of the room's marks).
     current.manualMarks = flow?.end() ?? []
+    (current.routerDrops, current.routerRelatches) = liveRouter.identifierStats
     liveRouter.closeSlot()
     current.open = false
     current.tap.stop()
@@ -213,9 +267,6 @@ private final class HomeRoomCoordinator: HomeRoomPipeline {
     current.frozenLive = current.mailbox.close()
     if let live = current.frozenLive {
       current.liveWalls = placementWalls(live); current.liveOpenings = placementOpenings(live); current.liveObjects = roomCropObjects(live)
-    }
-    DispatchQueue.main.asyncAfter(deadline: .now() + HomeRoomRunState.joinDeadlineSeconds) { [weak self] in
-      MainActor.assumeIsolated { _ = self?.state.deadlineElapsed(generation: generation) }
     }
     // `whenIdle` only orders the snapshot after the last sample the tap queue still holds.
     current.tap.whenIdle { [weak self, weak current] in
@@ -229,6 +280,7 @@ private final class HomeRoomCoordinator: HomeRoomPipeline {
       // The detector queue is serial: the snapshot reads the full state before `stop()`'s clearing block runs, and the model is freed during the build,
       // so two models never coexist (review M1).
       current.detector.stop()
+      current.armDrain()
     }
   }
 
@@ -262,26 +314,37 @@ private final class HomeRoomCoordinator: HomeRoomPipeline {
   /// the detected ones that fill the rest) are reseated into the built room's frame, the detector block is finished (rows get their processed position),
   /// the raw scan is saved once and the room file's `marks` field is returned. The room file itself is written by the host, once.
   func commitRoom(generation: Int, index: Int, built: CapturedRoom, scan: [String: Any], captureKey: String, sessionStartedAtMs: Double) -> [String: Any]? {
-    guard let commit = state.commitRoom(generation: generation), let current = run, current.generation == generation else { return nil }
+    guard let commit = state.commitRoom(generation: generation) else { return nil }
+    guard let current = run, current.generation == generation else {
+      // The state ended and closed the room but the coordinator's run is another one (a stale leftover): release it, write no marks (M2).
+      closeRun()
+      return nil
+    }
     defer { closeRun() }
+    let began = CACurrentMediaTime()
     let builtRoom = PlacementRoom(built)
-    let detected = commit.snapshotArrived ? current.detected : []
+    // A refused model (L6, also CLASSES_INVALID, which does not refuse frames) detected nothing: no detected items and no lane rows reach `marks`.
+    let status = commit.snapshotArrived ? current.snapshotJSON?["status"] as? String : nil
+    let refused = status.map { Self.refusedStatuses.contains($0) } ?? false
+    let detected = commit.snapshotArrived && !refused ? current.detected : []
     let merged = homeRoomMergeMarks(manual: current.manualMarks, detected: detected)
     let marks = roomReseatMarkPositions(merged, liveWalls: current.liveWalls, processed: builtRoom).filter { $0.isFinite }
     // Keys, counts, sizes and a room-local x/z per item (cm; the review plan's frame, never a session or absolute point).
-    let laneRows = commit.snapshotArrived ? detectorSurfaceRoomLocal(current.surface, floors: scan["floors"]) : []
-    let home: [String: Any] = ["index": index, "generation": generation, "didStartRepeats": commit.didStartRepeats]
+    let laneRows = commit.snapshotArrived && !refused ? detectorSurfaceRoomLocal(current.surface, floors: scan["floors"]) : []
+    var home: [String: Any] = ["index": index, "generation": generation, "didStartRepeats": commit.didStartRepeats,
+      "loadWaitedMs": current.loadWaitedMs, "loadOverlap": current.loadOverlap, "loadWaitTimedOut": current.loadWaitTimedOut,
+      "routerDrops": current.routerDrops, "routerRelatches": current.routerRelatches]
+    if let lastSaveMs { home["previousSaveMs"] = lastSaveMs }
     var display: [String: Any]?
     if let live = current.liveDisplay, let clean = detectorJSONValue(live) as? [String: Any] { display = clean }
     var detector: [String: Any]?
-    var status: String?
     if commit.snapshotArrived, var json = current.snapshotJSON {
-      status = json["status"] as? String
       let matches = matchRoomWalls(live: current.liveWalls, processed: builtRoom.walls)
       let fit = fitRoomWalls(matches)
       let mapping = current.frozenLive == nil ? [:] : roomCropProcessedIds(live: current.liveObjects, processed: roomCropObjects(built),
         liveWalls: current.liveWalls, processedWalls: builtRoom.walls)
       json = detectorFinishBlock(json, matches: matches, fit: fit, liveToProcessed: mapping)
+      home["commitMs"] = (CACurrentMediaTime() - began) * 1000  // reseat and block assembly; the save itself is `previousSaveMs` of the next room
       json["home"] = home
       detector = detectorBoundedJSON(json)
     } else if commit.snapshotArrived {
@@ -296,19 +359,22 @@ private final class HomeRoomCoordinator: HomeRoomPipeline {
     var rawScanId: String?
     if let raw = homeRoomRawScan(scan: scan, marks: marks, laneRows: laneRows, detector: detector, sessionId: sessionId,
       sessionStartedAtMs: sessionStartedAtMs, index: index, captureKey: captureKey) {
+      // The raw scan stays on the main actor, in this call: its id goes into the field the host writes right after, and the room save must not wait for or
+      // race a background write (a failed room write deletes the scan in order). `previousSaveMs` reports the hitch on the phone.
+      let saveBegan = CACurrentMediaTime()
       // A locked phone cannot write the protected file: the room keeps its `marks`, only the raw scan is lost (D9).
       do { rawScanId = try RoomScanStore.save(ownerKey, json: raw)["id"] as? String }
       catch { NSLog("Home room raw scan could not be stored") }
+      lastSaveMs = (CACurrentMediaTime() - saveBegan) * 1000
     } else {
       NSLog("Home room raw scan is not valid JSON")
     }
     if let rawScanId { rawScanIds[index] = rawScanId }
     let marksState: HomeRoomMarksState
-    var refused: String?
     if !commit.snapshotArrived { marksState = .late }
-    else if let status, Self.refusedStatuses.contains(status) { marksState = .failed; refused = status }
+    else if refused { marksState = .failed }
     else { marksState = .committed }
-    return homeRoomMarksField(marks: marks, state: marksState, detectorStatus: refused, surfaceSuggestions: laneRows, rawScanId: rawScanId)
+    return homeRoomMarksField(marks: marks, state: marksState, detectorStatus: refused ? status : nil, surfaceSuggestions: laneRows, rawScanId: rawScanId)
   }
 
   /// The room file write failed after the commit: the raw scan of that room goes too.
@@ -323,15 +389,16 @@ private final class HomeRoomCoordinator: HomeRoomPipeline {
   // MARK: Discard, teardown
 
   func discardRoom(generation: Int) {
-    guard state.discardRoom(generation: generation), let current = run, current.generation == generation else { return }
-    closeRun()
+    guard state.discardRoom(generation: generation) else { return }
+    // The state closed its run; the coordinator's matching run goes with it (a stale leftover of an older generation too, never a newer one).
+    if let current = run, current.generation <= generation { closeRun() }
   }
 
   /// Closes the open run, if any (idempotent): the router slot, the tap, the overlay, the detector and the mailbox.
   private func closeRun() {
     liveRouter.closeSlot()
     flow?.discard()
-    run?.release()
+    if let current = run { current.release(); lastDrain = current.drained }
     run = nil
   }
 

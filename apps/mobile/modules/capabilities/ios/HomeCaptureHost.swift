@@ -18,7 +18,7 @@ import UIKit
 // numbers (HomeCapturePreviewPanel); it is never saved, exported or rendered to an image.
 // M9-2 (docs/tasks/mobile/M9-2-home-capture-detector-spec.md rev 5): for accounts where the detector runs (flagged, ROOM_DETECTOR and the current
 // DETECTOR and OBJECT_PHOTOS consents, the test-account exception; JS decides and passes the detector options), each room gets a fresh detector pipeline
-// (RoomCapturePipeline.swift): per-room frame sampling, live boxes, manual "Esya ekle" marks and a snapshot joined before saveRoom (3 s cap). This file names
+// (RoomCapturePipeline.swift): per-room frame sampling, live boxes, manual "Eşya ekle" marks and a snapshot joined before saveRoom (3 s cap). This file names
 // only `HomeRoomPipeline`, `HomeRoomPipelineOptions`, `HomeRoomLiveRouter` and `homeRoomPipeline(`; without options the host behaves exactly as before. The room
 // file gains one optional top-level field `marks` (keys, room-frame positions, sizes, view directions, cluster ids; no camera poses). The full detector block
 // (with camera poses) goes to a RoomScanStore raw scan under its own retention, never into the session folder. Layout, datumY and the session id are untouched.
@@ -52,6 +52,12 @@ private final class HomeCaptureBackgroundTask {
     guard id != .invalid else { return }
     UIApplication.shared.endBackgroundTask(id)
     id = .invalid
+  }
+  /// A wrapper released without `end()` (a join closure that never ran) must not leave the system task running until it expires: end it on the main thread.
+  deinit {
+    let remaining = id
+    guard remaining != .invalid else { return }
+    DispatchQueue.main.async { MainActor.assumeIsolated { UIApplication.shared.endBackgroundTask(remaining) } }
   }
 }
 

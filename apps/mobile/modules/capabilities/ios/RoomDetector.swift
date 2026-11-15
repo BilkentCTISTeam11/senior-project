@@ -561,6 +561,9 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
       if let since = thermalSince { thermalSeconds[thermalState, default: 0] += max(0, now - since); thermalSince = nil }
     }
   }
+  /// M9-2 H2: runs `completion` on the detector's serial queue after everything queued so far: a model load in flight, a snapshot, and the clearing block of a
+  /// `stop()` called before this. The home pipeline waits on it (off main, bounded) so two rooms' models never load at once.
+  func whenQueueDrained(_ completion: @escaping @Sendable () -> Void) { queue.async(execute: completion) }
   func stop() {
     lock.lock(); stopped = true; ready = false; lock.unlock()
     clusterMailbox.close()
