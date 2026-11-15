@@ -115,6 +115,7 @@ export * from './placementSnap';
 export * from './placementAlign';
 export * from './placementBlock';
 export * from './blockDoorSnap';
+export * from './unitSnap';
 export * from './ceilingSurface';
 export * from './frameProfile';
 
@@ -153,3 +154,5 @@ export * from './designObstacles';
 export * from './designZoneEdit';
 export * from './effectiveRoom';
 export * from './paintMatch';
+export * from './homeFootprint';
+export * from './buildingMassing';
