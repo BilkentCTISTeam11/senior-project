@@ -15,7 +15,7 @@ export const AI_NOTE_DISCLAIMER_ID = 'ai-note-disclaimer';
 const STATUSES = ['PENDING', 'DONE', 'SKIPPED', 'FAILED'] as const;
 const SKIP_REASONS = ['ASSET_DECIDED', 'NOT_REVIEWABLE', 'EVIDENCE_GONE', 'SUPERSEDED'] as const;
 const PART_SCORES = ['layout', 'detail', 'materials'] as const;
-const TRIGGERS = ['AUTO', 'ADMIN'] as const;
+const TRIGGERS = ['AUTO', 'ADMIN', 'CONFIRM'] as const;
 /** The reasons of `aiReviewInfo` this build has a sentence for (`judge-review-info.ts`). Any other is printed as its code. */
 const INFO_REASONS = {
   EXPECTED: ['ENROLMENT', 'DAILY_CAP', 'VENDOR_BUDGET', 'REPAIR_CHILD', 'QUEUED', 'RETRY', 'HELD', 'BUDGET', 'OFF'],

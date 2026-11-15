@@ -163,3 +163,21 @@ describe('stored codes are rebuilt from the lists', () => {
     expect(adviceOf({ not: 'an array' })).toEqual([]);
   });
 });
+
+describe('OC-11 A: the hold in the vendor projection', () => {
+  const held = facts({ hold: { reason: 'LOW_SCORE' } });
+  it('carries the reason code beside the advice, never a score or a flaw', () => {
+    const review = vendorAiReview([row()], held);
+    expect(review).toStrictEqual({ status: 'DONE', advice: [{ code: 'RESHOOT_SIDE_PASS', params: { part: 'TOP' } }, { code: 'RESHOOT_MORE_LIGHT', params: {} }], hold: { reason: 'LOW_SCORE' } });
+    expect([...keys(review)].sort()).toEqual(['advice', 'code', 'hold', 'params', 'part', 'reason', 'status']);
+  });
+  it('a row waiting behind a held judgement does not hide the hold; a lineage decided or out of review shows none', () => {
+    expect(vendorAiReview([row({ status: 'PENDING', score: null, createdAt: at(5) }), row()], held)).toMatchObject({ status: 'DONE', hold: { reason: 'LOW_SCORE' } });
+    expect(vendorAiReview([row()], facts({ status: 'VALIDATED', hold: { reason: 'LOW_SCORE' } }))).toBeNull();
+    expect(vendorAiReview([row()], facts({ status: 'REJECTED', hold: { reason: 'LOW_SCORE' } }))).not.toHaveProperty('hold');
+    // Without a DONE row there is nothing to tell (a hold is always written from one).
+    expect(vendorAiReview([row({ status: 'PENDING', score: null })], held)).toStrictEqual({ status: 'PENDING' });
+    // An unknown reason is dropped.
+    expect(vendorAiReview([row()], facts({ hold: { reason: 'OTHER' } as never }))).not.toHaveProperty('hold');
+  });
+});

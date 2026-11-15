@@ -10,6 +10,8 @@ import { adminAiReviewInfo, type AdminAiReviewInfo } from './judge-review-info';
 import { JUDGE_PROMPT_VERSION } from './judge-prompt';
 import { judgeEvidence, judgeGate, judgeTarget, type JudgeGate } from './judge-rules';
 import { CaptureJudgeStore, type CandidateCursor } from './judge-store';
+import { vendorHoldOf } from './review-gate';
+import { ReviewGateStore } from './review-gate-store';
 
 /** The judge reads review renders through this narrow seam (provided by `StorageService`; tests and e2e put a fake in). */
 export const JUDGE_REVIEW_READER = Symbol('JUDGE_REVIEW_READER');
@@ -34,6 +36,9 @@ export class CaptureJudgeService {
     private readonly config: AppConfigService,
     @Inject(CONSENT_POLICY) private readonly policy: ConsentPolicy,
     private readonly audit: AuditService,
+    // OC-11 A: the score gate's holds, for the vendor projection. Required by Nest DI; optional only for TypeScript, so the
+    // existing hand-built services in specs keep their six arguments (they then never show a hold).
+    private readonly holds?: ReviewGateStore,
   ) {}
 
   /** ON only when switched on, both capture ceilings above 0, the call deadline long enough and both private buckets set. */
@@ -158,16 +163,20 @@ export class CaptureJudgeService {
    * judgement is expected and the vendor sees PENDING. Only such assets cost the extra reads (two lineage queries and one
    * evidence query each); a page's other assets cost nothing more.
    */
-  async vendorReviews(assets: readonly { id: string; status: string }[]): Promise<Map<string, VendorAiReview>> {
+  async vendorReviews(assets: readonly { id: string; status: string; repairSourceAssetId?: string | null }[]): Promise<Map<string, VendorAiReview>> {
     const ids = assets.map((asset) => asset.id);
     const rows = await this.store.forAssets(ids);
     const lineages = await this.store.vendorLineages(ids);
+    // OC-11 A: the holds of the page's lineages, read only while the gate is on (one query); otherwise no vendor sees a hold.
+    const mode = this.holds ? this.config.captureReviewGate.mode : 'off';
+    const rootOf = (asset: { id: string; repairSourceAssetId?: string | null }) => asset.repairSourceAssetId ?? asset.id;
+    const holds = mode === 'on' && this.holds ? await this.holds.holdsFor(assets.map(rootOf)) : null;
     const reviews = new Map<string, VendorAiReview>();
     const limits = this.bandLimits;
     for (const asset of assets) {
       const own = rows.get(asset.id) ?? [];
       const lineage = lineages.get(asset.id) ?? { status: asset.status, reviewedById: null, childStatuses: [] };
-      const facts = { ...lineage, expected: false };
+      const facts = { ...lineage, expected: false, hold: vendorHoldOf(holds?.get(rootOf(asset)), mode) };
       if (own.length === 0 && lineage.status === 'ADMIN_REVIEW' && !lineageDecided(lineage)) facts.expected = await this.expected(asset.id);
       reviews.set(asset.id, vendorAiReview(own, facts, limits));
     }

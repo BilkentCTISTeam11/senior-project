@@ -3,14 +3,25 @@
  * cards and the list's polling share one reading of it.
  */
 
-/** The vendor's `aiReview`, rebuilt from the three fields a vendor may see. Anything else is null. */
-export type VendorAiReview = { status: 'PENDING' } | { status: 'DONE'; advice: unknown; band: unknown };
+/**
+ * The vendor's `aiReview`, rebuilt from the fields a vendor may see. Anything else is null. `held` (OC-11 A): the score
+ * gate holds this scan back from the team (`hold.reason` LOW_SCORE); any other value of `hold` is not a hold.
+ */
+export type VendorAiReview = { status: 'PENDING' } | { status: 'DONE'; advice: unknown; band: unknown; held: boolean };
 export function vendorAiReviewOf(value: unknown): VendorAiReview | null {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return null;
   const review = value as Record<string, unknown>;
   if (review.status === 'PENDING') return { status: 'PENDING' };
-  return review.status === 'DONE' ? { status: 'DONE', advice: review.advice, band: review.band } : null;
+  if (review.status !== 'DONE') return null;
+  const hold = review.hold !== null && typeof review.hold === 'object' ? (review.hold as Record<string, unknown>) : null;
+  return { status: 'DONE', advice: review.advice, band: review.band, held: hold?.reason === 'LOW_SCORE' };
 }
+
+/** OC-11 A: whether a version's `aiReview` says the score gate holds it. */
+export const aiReviewHeld = (value: unknown): boolean => {
+  const review = vendorAiReviewOf(value);
+  return review?.status === 'DONE' && review.held;
+};
 
 /**
  * OC-09 D6: how long "tips are being prepared" is believed, from the version's `createdAt`: a root waits up to 20

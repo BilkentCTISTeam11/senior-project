@@ -94,7 +94,8 @@ export interface AssetRow {
  */
 export interface AdminJudgementResult {
   judgementId: string;
-  trigger: 'AUTO' | 'ADMIN';
+  /** CONFIRM (OC-11 A): the score gate's one confirming judgement near its line. */
+  trigger: 'AUTO' | 'ADMIN' | 'CONFIRM';
   score: number | null;
   layout: number | null;
   detail: number | null;
@@ -113,7 +114,7 @@ export interface AdminJudgementResult {
 export interface AdminAiReview {
   judgementId: string;
   status: 'PENDING' | 'DONE' | 'SKIPPED' | 'FAILED';
-  trigger: 'AUTO' | 'ADMIN';
+  trigger: 'AUTO' | 'ADMIN' | 'CONFIRM';
   skipReason: string | null;
   failureCode: string | null;
   attempts: number;
@@ -149,8 +150,39 @@ export interface AdminAiReviewInfo {
   nextAttemptAt: string | null;
 }
 
+/**
+ * OC-11 A: the score gate's hold of a version's lineage (`review-gate.ts` `AdminReviewHold`), on the admin detail only.
+ * HELD: left out of the default list, the vendor told to shoot again. WATCH: watch mode, it would have been held.
+ * RELEASED: ended by an admin. INACTIVE: enforced, but the gate is not on now (the scan is in the default list).
+ */
+export interface AdminReviewHold {
+  holdId: string;
+  state: 'HELD' | 'WATCH' | 'RELEASED' | 'INACTIVE' | (string & {});
+  mode: 'WATCH' | 'ENFORCED' | (string & {});
+  ruleVersion: string;
+  score: number;
+  confirmScore: number | null;
+  flaws: string[];
+  judgementId: string | null;
+  confirmJudgementId: string | null;
+  createdAt: string;
+  releasedAt: string | null;
+  releaseReason: 'ADMIN_PULLED_IN' | 'ADMIN_DECIDED' | (string & {}) | null;
+}
+
+/** OC-11 A: the admin list's queues (`GET admin/assets?queue=`) and their counts (`GET admin/assets/review-queues`). */
+export type ReviewQueue = 'open' | 'held' | 'waiting';
+export interface ReviewQueueCounts {
+  mode: 'off' | 'watch' | 'on' | (string & {});
+  open: number;
+  held: number;
+  waiting: number;
+}
+
 export interface AssetDetail extends Omit<AssetRow, 'product'> {
   updatedAt: string;
+  /** OC-11 A: null when the lineage was never held; absent from an older API. */
+  reviewHold?: AdminReviewHold | null;
   /** Null when the newest judgement is done (nothing to explain); absent from an API without A1. */
   aiReviewInfo?: AdminAiReviewInfo | null;
   /**
@@ -326,6 +358,17 @@ export const useAssetDecision = () =>
     // CV2-09a1 F-01: an approval is bound to the revision the admin reviewed, so a vendor edit in between is a 409.
     api(`/admin/assets/${id}/${action}`, { method: 'POST', body: action === 'reject' ? { reason, reasonCode } : expectedUpdatedAt ? { expectedUpdatedAt } : undefined }),
   ASSET_DECISION_KEY);
+
+/** OC-11 A: the review list's queue counts; refetched with every catalogue change (decisions, pull-ins). */
+export const useReviewQueueCounts = () =>
+  useQuery({ queryKey: [...key, 'review-queues'], queryFn: () => api<ReviewQueueCounts>('/admin/assets/review-queues') });
+
+/**
+ * OC-11 A: `POST admin/assets/:id/release-hold` pulls a held scan into review (audited). Refusals: 409
+ * REVIEW_HOLD_NOT_FOUND (not held, or already pulled in), 409 ASSET_NOT_IN_REVIEW (decided meanwhile).
+ */
+export const useReleaseHold = () =>
+  useCatalogMutation(({ id }: { id: string }) => api<{ reviewHold: AdminReviewHold }>(`/admin/assets/${id}/release-hold`, { method: 'POST', body: {} }));
 
 export const useModelRequestStatus = () =>
   useCatalogMutation(({ id, status, adminNote, reasonCode }: { id: string; status: 'IN_PROGRESS' | 'REJECTED'; adminNote?: string; reasonCode?: ReasonCode }) =>

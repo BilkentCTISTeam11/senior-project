@@ -198,8 +198,25 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Asset versions by status (default: waiting for admin review), oldest first */
+        /** Asset versions by status (default: waiting for admin review), oldest first. OC-11 A: `queue` splits the review list (open, held by the AI check, being checked) */
         get: operations["AdminAssetsController_list_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/assets/review-queues": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** OC-11 A: how many versions in review are in each queue of the score gate (open, held, waiting), and the gate's mode */
+        get: operations["AdminAssetsController_reviewQueues_v1"];
         put?: never;
         post?: never;
         delete?: never;
@@ -372,6 +389,23 @@ export interface paths {
         put?: never;
         /** Reject a version under review with a reason shown to the vendor */
         post: operations["AdminAssetsController_reject_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/assets/{id}/release-hold": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** OC-11 A: pull a scan the score gate holds into review (audited). 409 REVIEW_HOLD_NOT_FOUND when it is not held, 409 ASSET_NOT_IN_REVIEW when decided */
+        post: operations["AdminAssetsController_releaseHold_v1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -11221,7 +11255,26 @@ export interface operations {
                 status?: "PENDING" | "CONVERTING" | "VALIDATING" | "ADMIN_REVIEW" | "VALIDATED" | "REJECTED" | "FAILED";
                 /** @description Only this vendor's products */
                 vendorId?: string;
+                /** @description OC-11 A, with status ADMIN_REVIEW only: `open` (the default) leaves out the scans the score gate holds and those whose judgement is expected within minutes; `held` lists the held ones; `waiting` the ones being checked. While the gate is not `on`, `open` is everything and `waiting` is empty. */
+                queue?: "open" | "held" | "waiting";
             };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminAssetsController_reviewQueues_v1: {
+        parameters: {
+            query?: never;
             header?: never;
             path?: never;
             cookie?: never;
@@ -11448,6 +11501,25 @@ export interface operations {
                 "application/json": components["schemas"]["RejectAssetDto"];
             };
         };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminAssetsController_releaseHold_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             201: {
                 headers: {

@@ -27,6 +27,7 @@ vi.mock('../../admin/products.api', () => ({
   formatMb: () => '1 MB',
   useDeliverModel: () => ({ mutate: vi.fn(), isPending: false, error: null }),
   useModelRequestStatus: () => ({ mutate: vi.fn(), isPending: false }),
+  useReviewQueueCounts: () => ({ data: { mode: 'on', open: 2, held: 1, waiting: 0 } }),
 }));
 vi.mock('../../admin/access.api', () => ({ useAdminMe: () => ({ data: { readOnly: false } }) }));
 vi.mock('../../admin/components/AdminPage', () => ({ AdminPage: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }));
@@ -110,12 +111,22 @@ it('there is no sort control: no header is a button or a link, and none carries 
   expect(host.querySelector('[aria-sort]')).toBeNull();
 });
 
-it('there is no filter for it: the page has no select, input or range, its only chips are the two tabs, and the list request carries no score parameter', async () => {
+it('there is no filter for it: the page has no select, input or range, its only chips are the two tabs and the score gate\'s three queues, and the list request carries no score parameter', async () => {
   await render();
   expect(host.querySelectorAll('select, input, [role="slider"], [role="combobox"], [role="searchbox"]')).toHaveLength(0);
-  expect([...host.querySelectorAll('[role="group"] button')].map((b) => b.textContent)).toEqual(['Models in review', 'Model requests (Tier 1)']);
+  // OC-11 A (plan rule 30 a, which replaces rule 11's "no automatic threshold" for this one use): the queues filter by the
+  // gate's stored hold, never by a score the admin picks.
+  expect([...host.querySelectorAll('[role="group"] button')].map((b) => b.textContent))
+    .toEqual(['Models in review', 'Model requests (Tier 1)', 'In review (2)', 'Held by the AI check (1)', 'Being checked (0)']);
   const call = mocks.calls.find((c) => c.path === '/admin/assets')!;
+  expect(call.params).toEqual({ queue: 'open' });
   expect(JSON.stringify(call.params ?? {})).not.toMatch(/score|band|sort|order|ai/i);
+});
+
+it('OC-11 A: the held queue asks the API for the held scans', async () => {
+  await render();
+  await act(async () => [...host.querySelectorAll<HTMLButtonElement>('[role="group"] button')].find((b) => b.textContent?.startsWith('Held by the AI check'))!.click());
+  expect(mocks.calls.some((c) => c.path === '/admin/assets' && (c.params as { queue?: string } | undefined)?.queue === 'held')).toBe(true);
 });
 
 it('no colour: every AI cell has the same classes and no style, whatever the score or state, and holds text only', async () => {

@@ -7,13 +7,16 @@ import {
   JUDGE_PRODUCT_DAILY, JUDGE_VENDOR_BUDGET_CODE, JUDGE_VENDOR_DAILY, underAdminCap, underDailyCaps, type JudgeLineage, type JudgeSkipReason,
 } from './judge-rules';
 
+/** Who enrolled a row: the runner (AUTO), an admin (ADMIN), or the score gate's one confirming judgement (CONFIRM, OC-11 A). */
+export type JudgeTrigger = 'AUTO' | 'ADMIN' | 'CONFIRM';
+
 /** A row as the runner holds it after its claim. */
 export interface ClaimedJudgement {
   id: string;
   assetId: string;
   rootAssetId: string;
   evidenceId: string | null;
-  trigger: 'AUTO' | 'ADMIN';
+  trigger: JudgeTrigger;
   /** After the claim's increment: 1 or 2. */
   attempts: number;
   leaseToken: string;
@@ -36,7 +39,7 @@ export interface VendorLineageFacts {
 export interface JudgementRow {
   id: string;
   assetId: string;
-  trigger: 'AUTO' | 'ADMIN';
+  trigger: JudgeTrigger;
   status: 'PENDING' | 'DONE' | 'SKIPPED' | 'FAILED';
   skipReason: JudgeSkipReason | null;
   failureCode: string | null;
@@ -212,15 +215,22 @@ export class CaptureJudgeStore {
    * A conflict with either partial unique index (a PENDING row of the asset, the AUTO row of this set and prompt) inserts
    * nothing. A repair child's row supersedes its root's PENDING row unless that one is under a live lease (it then finishes).
    * `onInserted` runs in the same transaction (the admin's audit row).
+   *
+   * OC-11 A: a CONFIRM row is not under the daily caps (the AUTO row it confirms was); it is refused (CAPPED) when the lineage
+   * has a CONFIRM row already, whatever its state: one confirming judgement per lineage, ever, checked under the lock.
    */
   async enrol(input: {
-    assetId: string; rootAssetId: string; evidenceId: string; trigger: 'AUTO' | 'ADMIN'; promptVersion: string;
+    assetId: string; rootAssetId: string; evidenceId: string; trigger: JudgeTrigger; promptVersion: string;
     vendorId: string; productId: string; requestedById?: string;
     onInserted?: (tx: Prisma.TransactionClient, id: string) => Promise<void>;
   }): Promise<EnrolOutcome> {
     return this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw(ENROL_LOCK);
-      if (input.trigger === 'AUTO') {
+      if (input.trigger === 'CONFIRM') {
+        const [existing] = await tx.$queryRaw<{ n: number }[]>`
+          SELECT count(*)::int AS n FROM capture_judgements WHERE root_asset_id = ${input.rootAssetId} AND "trigger" = 'CONFIRM'::"CaptureJudgementTrigger"`;
+        if ((existing?.n ?? 0) > 0) return { kind: 'CAPPED' } as const;
+      } else if (input.trigger === 'AUTO') {
         const [today] = await tx.$queryRaw<{ vendor: number; product: number }[]>`
           SELECT count(*)::int AS vendor, count(*) FILTER (WHERE p.id = ${input.productId})::int AS product
           FROM capture_judgements j JOIN assets_3d a ON a.id = j.asset_id JOIN products p ON p.id = a.product_id
@@ -266,7 +276,7 @@ export class CaptureJudgeStore {
   async claim(): Promise<ClaimedJudgement | null> {
     const token = randomUUID();
     const [row] = await this.prisma.$queryRaw<{
-      id: string; asset_id: string; root_asset_id: string; evidence_id: string | null; trigger: 'AUTO' | 'ADMIN'; attempts: number; created_at: Date;
+      id: string; asset_id: string; root_asset_id: string; evidence_id: string | null; trigger: JudgeTrigger; attempts: number; created_at: Date;
       child_wait_over: boolean;
     }[]>`
       WITH due AS MATERIALIZED (
@@ -388,7 +398,7 @@ export class CaptureJudgeStore {
     const byAsset = new Map<string, JudgementRow[]>();
     if (assetIds.length === 0) return byAsset;
     const rows = await this.prisma.$queryRaw<{
-      id: string; asset_id: string; trigger: 'AUTO' | 'ADMIN'; status: JudgementRow['status']; skip_reason: JudgeSkipReason | null; failure_code: string | null;
+      id: string; asset_id: string; trigger: JudgeTrigger; status: JudgementRow['status']; skip_reason: JudgeSkipReason | null; failure_code: string | null;
       prompt_version: string; attempts: number; next_attempt_at: Date | null; score: number | null; layout: number | null; detail: number | null;
       materials: number | null; flaws: unknown; advice: unknown; note_tr: string | null; model: string | null; created_at: Date; finished_at: Date | null;
     }[]>`

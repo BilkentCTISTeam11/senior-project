@@ -47,8 +47,11 @@ describe('OC-09 M1c: the vendor aiReview on the phone', () => {
   it('keeps only status, known advice and a known band', () => {
     expect(vendorAiReviewOf({ status: 'DONE', score: 12, flaws: [{ code: 'HOLES' }], noteTr: 'x', model: 'm', band: 'GOOD',
       advice: [{ code: 'RESHOOT_SLOWER', params: { part: 'LEG', score: 3 } }, { code: 'NEW_CODE' }] }))
-      .toEqual({ status: 'DONE', advice: [{ code: 'RESHOOT_SLOWER', params: { part: 'LEG' } }], adviceSent: 2, band: 'GOOD' });
-    expect(vendorAiReviewOf({ status: 'DONE', advice: [], band: 'EXCELLENT' })).toEqual({ status: 'DONE', advice: [], adviceSent: 0, band: null });
+      .toEqual({ status: 'DONE', advice: [{ code: 'RESHOOT_SLOWER', params: { part: 'LEG' } }], adviceSent: 2, band: 'GOOD', held: false });
+    expect(vendorAiReviewOf({ status: 'DONE', advice: [], band: 'EXCELLENT' })).toEqual({ status: 'DONE', advice: [], adviceSent: 0, band: null, held: false });
+    // OC-11 A: only the LOW_SCORE hold counts; nothing else of a hold is kept.
+    expect(vendorAiReviewOf({ status: 'DONE', advice: [], hold: { reason: 'LOW_SCORE', score: 48 } })).toEqual({ status: 'DONE', advice: [], adviceSent: 0, band: null, held: true });
+    for (const hold of [null, 'LOW_SCORE', [], { reason: 'OTHER' }]) expect(vendorAiReviewOf({ status: 'DONE', advice: [], hold })).toMatchObject({ held: false });
     expect(vendorAiReviewOf({ status: 'PENDING', advice: [{ code: 'MORE_LIGHT' }] })).toEqual({ status: 'PENDING' });
     for (const value of [null, undefined, 'DONE', [], { status: 'FAILED' }]) expect(vendorAiReviewOf(value)).toBeNull();
     expect(aiReviewPending({ status: 'PENDING' })).toBe(true);

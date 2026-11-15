@@ -21,7 +21,7 @@ const matches = (row: Row, where: Where = {}): boolean =>
   (where.status === undefined || row.status === where.status) &&
   (where.productId === undefined || row.productId === where.productId);
 
-function fixture(rows: Row[]) {
+function fixture(rows: Row[], gateMode: 'off' | 'watch' | 'on' = 'off') {
   const product = { id: 'p', kind: 'OBJECT', slug: 'p', name: 'Sofa', status: 'DRAFT', price: 10, currency: 'TRY', surface: null, opening: null, category: null,
     images: [{ url: 'u' }], isBundle: false, sku: null, brand: null, viewCount: 0, placeCount: 0, updatedAt: new Date(0), takenDownAt: null, takedownReason: null,
     _count: { variants: 0, inquiries: 0, images: 1 }, averageScore: 0, variants: [], bundleMembers: [] };
@@ -40,7 +40,8 @@ function fixture(rows: Row[]) {
   } as unknown as PrismaService;
   const entitlements = { forVendor: vi.fn(async () => ({})), assertVendor: vi.fn(async () => undefined) } as unknown as EntitlementsService;
   const tenant = { assertOwned: vi.fn((row: unknown) => row) } as unknown as TenantService;
-  const controller = new VendorProductsController(prisma, tenant, {} as StorageService, entitlements, { get: () => false } as unknown as AppConfigService);
+  const config = { get: () => false, captureReviewGate: { mode: gateMode, scoreLine: 50, waitMinutes: 15 } } as unknown as AppConfigService;
+  const controller = new VendorProductsController(prisma, tenant, {} as StorageService, entitlements, config);
   return { controller, findMany, count, prisma, entitlements };
 }
 const user = { id: 'u' } as AuthUser;
@@ -106,5 +107,16 @@ describe('AI-08: publish lock and repair children', () => {
     const f = fixture([source({ status: 'ADMIN_REVIEW', isCurrent: false }), child()]);
     await expect(f.controller.activate('vendor', 'p', user, req)).rejects.toBeInstanceOf(ConflictException);
     expect(f.prisma.product.update).not.toHaveBeenCalled();
+  });
+
+  it('OC-11 A: with the score gate on, a scan it holds (enforced, not ended) is left out of the lock; off or watch, nothing changes', async () => {
+    const on = fixture([source()], 'on');
+    await on.controller.activate('vendor', 'p', user, req);
+    expect(on.count.mock.calls[0]![0].where).toMatchObject({ NOT: { captureReviewHold: { is: { mode: 'ENFORCED', releasedAt: null } } } });
+    for (const mode of ['off', 'watch'] as const) {
+      const f = fixture([source()], mode);
+      await f.controller.activate('vendor', 'p', user, req);
+      expect(f.count.mock.calls[0]![0].where).not.toHaveProperty('NOT');
+    }
   });
 });

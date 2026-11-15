@@ -2678,6 +2678,11 @@
       "check": "Check the photos",
       "unavailable": "The check is not available now."
     },
+    "hold": {
+      "title": "This scan was not sent to our team",
+      "body": "The model did not come out close enough to your product. If you shoot again following the advice below, you will get a better model.",
+      "reshoot": "Shoot again"
+    },
     "advice": {
       "title": "Tips for this scan",
       "preparing": "Tips for this scan are being prepared.",

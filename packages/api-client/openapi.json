@@ -19314,6 +19314,21 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "OC-11 A, with status ADMIN_REVIEW only: `open` (the default) leaves out the scans the score gate holds and those whose judgement is expected within minutes; `held` lists the held ones; `waiting` the ones being checked. While the gate is not `on`, `open` is everything and `waiting` is empty.",
+            "in": "query",
+            "name": "queue",
+            "required": false,
+            "schema": {
+              "default": "open",
+              "enum": [
+                "open",
+                "held",
+                "waiting"
+              ],
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -19326,7 +19341,27 @@
             "bearer": []
           }
         ],
-        "summary": "Asset versions by status (default: waiting for admin review), oldest first",
+        "summary": "Asset versions by status (default: waiting for admin review), oldest first. OC-11 A: `queue` splits the review list (open, held by the AI check, being checked)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/assets/review-queues": {
+      "get": {
+        "operationId": "AdminAssetsController_reviewQueues_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "OC-11 A: how many versions in review are in each queue of the score gate (open, held, waiting), and the gate's mode",
         "tags": [
           "admin"
         ]
@@ -19724,6 +19759,35 @@
           }
         ],
         "summary": "Reject a version under review with a reason shown to the vendor",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/assets/{id}/release-hold": {
+      "post": {
+        "operationId": "AdminAssetsController_releaseHold_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "OC-11 A: pull a scan the score gate holds into review (audited). 409 REVIEW_HOLD_NOT_FOUND when it is not held, 409 ASSET_NOT_IN_REVIEW when decided",
         "tags": [
           "admin"
         ]

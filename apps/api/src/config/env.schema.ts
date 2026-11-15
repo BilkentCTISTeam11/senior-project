@@ -238,6 +238,18 @@ export const envSchema = z.object({
    * from the first real scans. It never shows the score and never decides anything. A malformed value refuses the start.
    */
   CAPTURE_JUDGE_BAND_LIMITS: z.string().optional().default('').refine((value) => judgeBandLimitsOf(value) !== 'INVALID', { message: JUDGE_BAND_LIMITS_FORMAT }),
+  /**
+   * OC-11 part A (owner, 2026-11-16, plan rule 30 a): the score gate. `off` (the default): nothing happens. `watch`: a judged
+   * scan the rule would hold is recorded as held (WATCH) and still goes to the admin; the vendor sees nothing new; the
+   * confirming judgement near the line is a real model call in this mode too. `on`: such a scan leaves the admin's default
+   * list and its vendor is told to shoot again. Every failure, skip, cap or missing judgement lets the scan through.
+   * Setting it back to `off` shows every held scan to the admins again (the gate's rollback).
+   */
+  CAPTURE_REVIEW_GATE: z.enum(['off', 'watch', 'on']).default('off'),
+  /** OC-11 part A: the line; a score under it with a major fault of shape is low (owner: 50). */
+  CAPTURE_REVIEW_GATE_SCORE: z.coerce.number().int().min(1).max(100).default(50),
+  /** OC-11 part A: how long a scan in review may wait for its judgement before it is shown to the admins anyway. */
+  CAPTURE_REVIEW_GATE_WAIT_MINUTES: z.coerce.number().int().min(1).max(120).default(15),
   /** DEPRECATED (AI-12 F5): no longer read; the per-plan `aiDailyAttempts` column decides. Accepted so an old .env still boots. */
   AI_PROPOSAL_DAILY_ATTEMPTS: z.unknown().optional(),
   /** Distinct text-to-room drafts one user may start per UTC day, whether or not they produced a room (AI-05). */

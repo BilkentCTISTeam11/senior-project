@@ -83,6 +83,8 @@ model User {
   captureEvidence CaptureEvidence[]
   /// OC-08: capture judgements this admin asked for.
   captureJudgementsRequested CaptureJudgement[]
+  /// OC-11 A: score-gate holds this admin ended (pulled in, or decided from the held scan's page).
+  captureReviewHoldsReleased CaptureReviewHold[] @relation("CaptureReviewHoldReleasedBy")
   /// OC-08c: capture pre-checks this user asked for.
   capturePrechecks CapturePrecheck[]
   /// OC-10a: photo model runs this user started, versions accepted, corrections written and questions answered.
@@ -1282,6 +1284,8 @@ model Asset3D {
   /// OC-08: judgements of this asset, and the judgements of its lineage (it is their root).
   captureJudgements        CaptureJudgement[] @relation("CaptureJudgementAsset")
   captureLineageJudgements CaptureJudgement[] @relation("CaptureJudgementRoot")
+  /// OC-11 A: the score gate's hold of this lineage (it is its root scan), if the gate ever held it.
+  captureReviewHold CaptureReviewHold? @relation("CaptureReviewHoldRoot")
   /// OC-10a: runs that measured this scan, and the version this asset was made from by accept.
   photoModelScanRuns PhotoModelRun[]    @relation("PhotoModelRunScan")
   photoModelVersion  PhotoModelVersion? @relation("PhotoModelVersionAsset")
@@ -1347,6 +1351,8 @@ enum CaptureJudgementTrigger {
   AUTO
   /// Asked for by an admin (`POST admin/assets/:id/judge`).
   ADMIN
+  /// OC-11 A: the one confirming judgement of a lineage whose AUTO judgement scored near the score gate's line.
+  CONFIRM
 }
 
 enum CaptureJudgementStatus {
@@ -1413,11 +1419,49 @@ model CaptureJudgement {
   evidence    CaptureEvidence? @relation(fields: [evidenceId], references: [id], onDelete: SetNull)
   requestedBy User?            @relation(fields: [requestedById], references: [id], onDelete: SetNull)
 
+  /// OC-11 A: holds this judgement decided, as the first judgement or as the confirming one.
+  reviewHolds        CaptureReviewHold[] @relation("CaptureReviewHoldJudgement")
+  reviewHoldConfirms CaptureReviewHold[] @relation("CaptureReviewHoldConfirm")
+
   @@index([assetId, createdAt])
   @@index([rootAssetId])
   @@index([evidenceId])
   @@index([createdAt])
   @@map("capture_judgements")
+}
+
+/// OC-11 part A: the score gate's hold of one lineage (keyed by its root scan). Written by the API's judge runner when the
+/// gate answers HOLD (`capture-ai/review-gate.ts`): WATCH (recorded only) or ENFORCED (left out of the admin's default list,
+/// the vendor told to shoot again). Ended by an admin; never an approval or a rejection (the asset stays ADMIN_REVIEW).
+/// CHECKs (raw SQL, migration 20261116150000_capture_review_gate): mode, scores 0-100, flaws an array, release reason exactly
+/// with the release time.
+model CaptureReviewHold {
+  id                 String    @id @default(uuid(7))
+  rootAssetId        String    @unique @map("root_asset_id")
+  /// The AUTO judgement the rule read first, and the confirming one when the score was near the line.
+  judgementId        String?   @map("judgement_id")
+  confirmJudgementId String?   @map("confirm_judgement_id")
+  /// `gate-v1`.
+  ruleVersion        String    @map("rule_version")
+  /// `WATCH` or `ENFORCED`.
+  mode               String
+  /// Copied from the judgements, so the measurement survives them.
+  score              Int
+  confirmScore       Int?      @map("confirm_score")
+  /// The structural flaw codes that counted, `["HOLE", ...]`.
+  flaws              Json
+  createdAt          DateTime  @default(now()) @map("created_at")
+  releasedAt         DateTime? @map("released_at")
+  releasedById       String?   @map("released_by_id")
+  /// `ADMIN_PULLED_IN` or `ADMIN_DECIDED`.
+  releaseReason      String?   @map("release_reason")
+
+  rootAsset        Asset3D           @relation("CaptureReviewHoldRoot", fields: [rootAssetId], references: [id], onDelete: Cascade)
+  judgement        CaptureJudgement? @relation("CaptureReviewHoldJudgement", fields: [judgementId], references: [id], onDelete: SetNull)
+  confirmJudgement CaptureJudgement? @relation("CaptureReviewHoldConfirm", fields: [confirmJudgementId], references: [id], onDelete: SetNull)
+  releasedBy       User?             @relation("CaptureReviewHoldReleasedBy", fields: [releasedById], references: [id], onDelete: SetNull)
+
+  @@map("capture_review_holds")
 }
 
 /// OC-08c: one answered pre-check of a product (`capture-precheck`, before or at the start of a shoot): what the model read

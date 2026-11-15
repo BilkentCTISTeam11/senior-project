@@ -58,8 +58,9 @@ export function AiAdviceCard({
         <>
           <CaptureBandChip band={parsed.band} />
           {entries.length > 0 ? <CaptureAdviceList advice={parsed.advice} /> : noneSent && <p>{t('vendorModel.ai.none')}</p>}
-          {/* Whenever a tip or a band is shown: neither decides anything. */}
-          {(entries.length > 0 || band) && <p className="text-xs text-ink-500">{t('vendorModel.ai.decides')}</p>}
+          {/* Whenever a tip or a band is shown: neither decides anything. OC-11 A: not for a scan the score gate holds, which
+              our team does not review (the line would promise that it does). */}
+          {(entries.length > 0 || band) && !parsed.held && <p className="text-xs text-ink-500">{t('vendorModel.ai.decides')}</p>}
         </>
       )}
     </section>

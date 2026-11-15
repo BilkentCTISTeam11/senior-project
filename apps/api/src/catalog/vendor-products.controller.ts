@@ -322,7 +322,10 @@ export class VendorProductsController {
     }
     // V26 publish lock: a scan waiting for admin approval keeps the listing a draft until it is decided.
     // An unreviewed AI-08 repair child must not hold the vendor back once the scan they uploaded has been decided.
-    const inReview = await this.prisma.asset3D.count({ where: { productId: product.id, status: AssetStatus.ADMIN_REVIEW, repairSourceAssetId: null } });
+    // OC-11 A: a scan the score gate holds (gate on, enforced, no admin ended it) goes to no admin, so it holds nothing back:
+    // otherwise a held scan never re-shot would keep the listing a draft for ever, even after a new scan is approved.
+    const held = this.config.captureReviewGate.mode === 'on' ? { NOT: { captureReviewHold: { is: { mode: 'ENFORCED', releasedAt: null } } } } : {};
+    const inReview = await this.prisma.asset3D.count({ where: { productId: product.id, status: AssetStatus.ADMIN_REVIEW, repairSourceAssetId: null, ...held } });
     if (inReview > 0) {
       throw new ConflictException({ code: 'ASSET_IN_REVIEW', message: 'The 3D model is waiting for admin approval; the listing stays a draft until then.' });
     }

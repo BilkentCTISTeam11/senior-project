@@ -18,6 +18,8 @@ import { StorageService } from '../storage/storage.service';
 import { assetReviewResponse } from '../assets/vendor-assets.controller';
 import { CaptureEvidenceService } from '../capture-evidence/capture-evidence.service';
 import { CaptureJudgeService } from '../capture-ai/capture-judge.service';
+import { REVIEW_QUEUES, type ReviewQueue } from '../capture-ai/review-gate';
+import { CaptureReviewGate } from '../capture-ai/review-gate.service';
 import { PhotoModelAdminReview } from '../photo-model/photo-model-admin-review';
 import { isPhotoModelAssetTier } from '../capture-evidence/evidence-purpose';
 import { consentLockKey } from '../users/consent';
@@ -45,6 +47,14 @@ class ListAssetsQuery extends PageQueryDto {
   @IsOptional()
   @IsUUID()
   vendorId?: string;
+
+  @ApiPropertyOptional({
+    enum: REVIEW_QUEUES, default: 'open',
+    description: 'OC-11 A, with status ADMIN_REVIEW only: `open` (the default) leaves out the scans the score gate holds and those whose judgement is expected within minutes; `held` lists the held ones; `waiting` the ones being checked. While the gate is not `on`, `open` is everything and `waiting` is empty.',
+  })
+  @IsOptional()
+  @IsIn(REVIEW_QUEUES)
+  queue?: ReviewQueue;
 }
 
 /** A20 "Ölçü karşılaştırması": the worker's scale rule — 35 % tolerance, width and depth may be swapped. */
@@ -94,14 +104,19 @@ export class AdminAssetsController {
     private readonly judgements?: CaptureJudgeService,
     // OC-10a part 10: approve, reject and detail of an accepted photo model. Required by Nest DI like `evidence`.
     private readonly photoModels?: PhotoModelAdminReview,
+    // OC-11 A: the score gate's queues, pull-in and hold box. Required by Nest DI like `evidence`; optional only for TypeScript.
+    private readonly gate?: CaptureReviewGate,
   ) {}
 
   @Get()
-  @ApiOperation({ summary: 'Asset versions by status (default: waiting for admin review), oldest first' })
+  @ApiOperation({ summary: 'Asset versions by status (default: waiting for admin review), oldest first. OC-11 A: `queue` splits the review list (open, held by the AI check, being checked)' })
   async list(@Query() query: ListAssetsQuery) {
+    const status = query.status ?? AssetStatus.ADMIN_REVIEW;
+    const queue = status === AssetStatus.ADMIN_REVIEW && this.gate ? await this.gate.queueWhere(query.queue ?? 'open') : {};
     const where: Prisma.Asset3DWhereInput = {
-      status: query.status ?? AssetStatus.ADMIN_REVIEW,
+      status,
       product: { kind: 'OBJECT', ...(query.vendorId ? { vendorId: query.vendorId } : {}) },
+      ...(Object.keys(queue).length > 0 ? { AND: [queue] } : {}),
     };
     const [rows, total] = await Promise.all([
       this.prisma.asset3D.findMany({
@@ -130,6 +145,25 @@ export class AdminAssetsController {
       ...await assetReviewResponse(row, this.storage),
       ...(reviews ? { aiReview: reviews.get(row.id) ?? null } : {}),
     }))), total, query);
+  }
+
+  @Get('review-queues')
+  @ApiOperation({ summary: 'OC-11 A: how many versions in review are in each queue of the score gate (open, held, waiting), and the gate\'s mode' })
+  async reviewQueues() {
+    const base: Prisma.Asset3DWhereInput = { status: AssetStatus.ADMIN_REVIEW, product: { kind: 'OBJECT' } };
+    const count = async (queue: ReviewQueue) => {
+      const where = this.gate ? await this.gate.queueWhere(queue) : queue === 'open' ? {} : { id: { in: [] } };
+      return this.prisma.asset3D.count({ where: { ...base, ...(Object.keys(where).length > 0 ? { AND: [where] } : {}) } });
+    };
+    const [open, held, waiting] = await Promise.all(REVIEW_QUEUES.map(count));
+    return { mode: this.gate?.settings.mode ?? 'off', open, held, waiting };
+  }
+
+  @Post(':id/release-hold')
+  @ApiOperation({ summary: 'OC-11 A: pull a scan the score gate holds into review (audited). 409 REVIEW_HOLD_NOT_FOUND when it is not held, 409 ASSET_NOT_IN_REVIEW when decided' })
+  async releaseHold(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() admin: AuthUser) {
+    if (!this.gate) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Asset not found.' });
+    return { reviewHold: await this.gate.releaseByAdmin(id, admin.id) };
   }
 
   @Post(':id/judge')
@@ -181,6 +215,8 @@ export class AdminAssetsController {
         where: { deliveredAssetId: id, productId: asset.productId, status: ModelRequestStatus.IN_PROGRESS },
         data: { status: ModelRequestStatus.DELIVERED, resolvedAt: new Date() },
       });
+      // OC-11 A: deciding a version of a held lineage ends its hold, in this transaction.
+      const holdEnded = await this.gate?.endOnDecision(tx, asset, admin.id) ?? null;
       await this.audit.record(
         {
           actorId: admin.id,
@@ -192,6 +228,7 @@ export class AdminAssetsController {
             productId: asset.productId, deliveredRequest: delivered.count > 0, recessDepth: asset.recessDepth, recessShape: asset.recessShape,
             // Review of 82ad7418 (m1): a photo model's approval names the set it expired, the accept that made it and its run.
             ...(photoModel ? { photoSetId: photoModel.evidenceId, acceptId: photoModel.acceptId, runId: photoModel.runId, runEnded } : {}),
+            ...(holdEnded ? { reviewHoldEnded: holdEnded } : {}),
           },
         },
         tx,
@@ -267,8 +304,10 @@ export class AdminAssetsController {
     // OC-10a part 10: an asset made by accepting a photo-model version carries where it came from (`photoModel`); null for
     // every other asset. The renders and the GLB behind its paths open only for the roles that may decide on models.
     const photoModel = this.photoModels ? await this.photoModels.detail(asset, adminMayWrite(admin?.adminRole, ['catalog'])) : null;
+    // OC-11 A: the score gate's hold of this version's lineage (state, mode, the rule's inputs); null when it has none.
+    const reviewHold = this.gate ? await this.gate.adminHold(asset) : null;
     return {
-      ...await assetReviewResponse(rest, this.storage), product, previewUrl, versions, modelRequest, comparison: compareSize(asset, asset.product), photoModel,
+      ...await assetReviewResponse(rest, this.storage), product, previewUrl, versions, modelRequest, comparison: compareSize(asset, asset.product), photoModel, reviewHold,
       // OC-09 A1: `aiReviewInfo` says why there is no judgement to show (one is expected, or the reason there will be none).
       // Admin detail only; the vendor asset routes never carry it.
       ...(reviews && this.judgements ? { aiReview, aiReviewInfo: await this.judgements.adminReviewInfo(asset.id, aiReview) } : {}),
@@ -284,8 +323,10 @@ export class AdminAssetsController {
       const asset = await tx.asset3D.findUniqueOrThrow({ where: { id }, include: { product: { select: { name: true } } } });
       // OC-10a part 10: a rejected photo model's run is READY again (the vendor may correct it or accept another version).
       await this.photoModels?.afterRejection(tx, asset);
+      // OC-11 A: deciding a version of a held lineage ends its hold, in this transaction.
+      const holdEnded = await this.gate?.endOnDecision(tx, asset, admin.id) ?? null;
       await this.audit.record(
-        { actorId: admin.id, action: 'asset.reject', targetType: 'asset', targetId: id, targetLabel: `${asset.product.name} · v${asset.version}`, reasonCode: dto.reasonCode, note: reason, metadata: { productId: asset.productId } },
+        { actorId: admin.id, action: 'asset.reject', targetType: 'asset', targetId: id, targetLabel: `${asset.product.name} · v${asset.version}`, reasonCode: dto.reasonCode, note: reason, metadata: { productId: asset.productId, ...(holdEnded ? { reviewHoldEnded: holdEnded } : {}) } },
         tx,
       );
       const { product: _product, ...row } = asset;

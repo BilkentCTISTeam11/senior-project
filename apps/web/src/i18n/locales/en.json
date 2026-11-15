@@ -1138,6 +1138,7 @@
         "evidence_view": "Shoot photos viewed",
         "asset_retry_failed": "3D job could not be queued",
         "asset_judge_request": "AI note requested",
+        "asset_release_hold": "Scan held by the AI check pulled into review",
         "asset_reject_auto": "Photo model rejected by the system: its photos are no longer kept, or the uploader's or accepter's consent no longer covers them",
         "capture_evidence_expire": "An admin ended the keeping of shoot photos at a deletion request",
         "photo_model_caps_reset": "Photo-model limits reset",
@@ -1516,6 +1517,34 @@
       },
       "triangles": "triangles",
       "reviewTitle": "Models waiting for review",
+      "queues": {
+        "label": "Review list",
+        "open": "In review",
+        "held": "Held by the AI check",
+        "waiting": "Being checked"
+      },
+      "hold": {
+        "state": {
+          "HELD": "Held by the AI check",
+          "WATCH": "Would have been held (watch mode)",
+          "RELEASED": "Was held by the AI check",
+          "INACTIVE": "Held; in the list because the AI check is not on"
+        },
+        "released": {
+          "ADMIN_PULLED_IN": "An admin pulled it into review.",
+          "ADMIN_DECIDED": "An admin decided it."
+        },
+        "score": "Score: {{score}}",
+        "scores": "Scores: {{score}} and {{confirm}} (second check)",
+        "flaws": "Faults that counted: {{flaws}}",
+        "rule": "Rule: {{rule}}",
+        "pullIn": "Pull into review",
+        "pullInHint": "The vendor was advised to shoot again. Pulled into review, this scan joins the normal review list; approving or rejecting it also ends the hold.",
+        "errors": {
+          "REVIEW_HOLD_NOT_FOUND": "This scan is no longer held.",
+          "ASSET_NOT_IN_REVIEW": "This version is no longer waiting for review."
+        }
+      },
       "reviewEmpty": "No models waiting",
       "errors": {
         "ASSET_FORMAT": "Only .glb files can be uploaded.",
@@ -1826,7 +1855,8 @@
         "footer": "Model: {{model}} · Prompt version: {{promptVersion}} · Started by: {{trigger}} · Judged: {{date}}",
         "trigger": {
           "AUTO": "automatic",
-          "ADMIN": "admin"
+          "ADMIN": "admin",
+          "CONFIRM": "second check"
         }
       }
     },
@@ -6491,6 +6521,12 @@
       }
     },
     "scanWithPhone": "Scan in 3D with this phone",
+    "hold": {
+      "title": "This scan was not sent to our team",
+      "body": "The model did not come out close enough to your product. If you shoot again following the advice below, you will get a better model.",
+      "reshoot": "Shoot again",
+      "earlier": "Earlier shoot (not sent to our team)"
+    },
     "title": "3D model lifecycle",
     "subtitle": "Follow every state of the model from upload to publishing approval.",
     "upload": "Upload new version",

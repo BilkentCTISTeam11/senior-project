@@ -1137,6 +1137,7 @@
         "evidence_view": "Çekim fotoğrafları görüntülendi",
         "asset_retry_failed": "3D işi kuyruğa eklenemedi",
         "asset_judge_request": "Yapay zekâ notu istendi",
+        "asset_release_hold": "AI kontrolünde tutulan tarama incelemeye alındı",
         "asset_reject_auto": "Fotoğraf modeli sistem tarafından reddedildi: fotoğrafları artık saklanmıyor ya da yükleyenin veya kabul edenin izni onları artık kapsamıyor",
         "capture_evidence_expire": "Bir yönetici, silme talebi üzerine çekim fotoğraflarının saklanmasını sonlandırdı",
         "photo_model_caps_reset": "Fotoğraf modeli sınırları sıfırlandı",
@@ -1516,6 +1517,34 @@
       "triangles": "üçgen",
       "reviewTitle": "İnceleme bekleyen modeller",
       "reviewEmpty": "İnceleme bekleyen model yok",
+      "queues": {
+        "label": "İnceleme listesi",
+        "open": "İncelemede",
+        "held": "AI kontrolünde tutulanlar",
+        "waiting": "Kontrol ediliyor"
+      },
+      "hold": {
+        "state": {
+          "HELD": "AI kontrolünde tutuluyor",
+          "WATCH": "Tutulurdu (izleme modu)",
+          "RELEASED": "AI kontrolünde tutulmuştu",
+          "INACTIVE": "Tutuldu; AI kontrolü açık olmadığı için listede"
+        },
+        "released": {
+          "ADMIN_PULLED_IN": "Bir admin incelemeye aldı.",
+          "ADMIN_DECIDED": "Bir admin karar verdi."
+        },
+        "score": "Puan: {{score}}",
+        "scores": "Puanlar: {{score}} ve {{confirm}} (ikinci kontrol)",
+        "flaws": "Sayılan kusurlar: {{flaws}}",
+        "rule": "Kural: {{rule}}",
+        "pullIn": "İncelemeye al",
+        "pullInHint": "Satıcıya yeniden çekim önerildi. İncelemeye alırsanız bu tarama normal inceleme listesine girer; onaylamak ya da reddetmek de tutmayı bitirir.",
+        "errors": {
+          "REVIEW_HOLD_NOT_FOUND": "Bu tarama artık tutulmuyor.",
+          "ASSET_NOT_IN_REVIEW": "Bu sürüm artık inceleme beklemiyor."
+        }
+      },
       "errors": {
         "ASSET_FORMAT": "Yalnızca .glb yükleyebilirsiniz.",
         "DELIVERY_IN_PROGRESS": "Önceki model hâlâ işleniyor veya incelemede.",
@@ -1825,7 +1854,8 @@
         "footer": "Model: {{model}} · İstem sürümü: {{promptVersion}} · Başlatan: {{trigger}} · Değerlendirme: {{date}}",
         "trigger": {
           "AUTO": "otomatik",
-          "ADMIN": "admin"
+          "ADMIN": "admin",
+          "CONFIRM": "ikinci kontrol"
         }
       }
     },
@@ -6484,6 +6514,12 @@
       }
     },
     "scanWithPhone": "Telefonla 3B tara",
+    "hold": {
+      "title": "Bu tarama ekibimize gönderilmedi",
+      "body": "Model ürününüze yeterince benzemedi. Aşağıdaki önerilere göre yeniden çekerseniz daha iyi bir model çıkar.",
+      "reshoot": "Yeniden çekin",
+      "earlier": "Önceki çekim (ekibimize gönderilmedi)"
+    },
     "title": "3D Model Yaşam Döngüsü",
     "subtitle": "Yüklemeden yayın onayına kadar modelin tüm durumlarını izleyin.",
     "upload": "Yeni versiyon yükle",

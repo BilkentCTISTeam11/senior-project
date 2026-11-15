@@ -9,7 +9,7 @@ import { MemoryRouter } from 'react-router';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import en from '../../i18n/locales/en.json';
 import tr from '../../i18n/locales/tr.json';
-import { UNREAD_VENDOR_SENTENCES_RELEASED } from '../../lib/unreadSentences';
+import { CAPTURE_HOLD_SENTENCES_RELEASED, UNREAD_VENDOR_SENTENCES_RELEASED } from '../../lib/unreadSentences';
 import { testI18n } from '../../test-i18n';
 import { VendorModelPage } from './VendorModelPage';
 
@@ -257,4 +257,30 @@ it('OC-07 07e: SIDE_NOT_SHOT, released (owner-approved 2026-11-15), shows its se
   expect(page).toContain('One side of the product seems not to have been shot; the model may not be right on that side. If you can shoot that side too, shoot again.');
   expect(page).toContain(CAPTURE_ADVICE_TEXTS.en.SIDE_NOT_SHOT as string);
   expect(page).not.toMatch(/SIDE_NOT_SHOT|CLOSED_SIDE|PHONE_NO_SCAN_PASS|NO_SCAN_PASS|captureAdvice\./);
+});
+
+describe('OC-11 A: a scan the score gate holds, while its sentences wait for the owner (rule 29)', () => {
+  const held = { status: 'DONE', advice: [{ code: 'RESHOOT_SIDE_PASS', params: { part: 'BACK' } }], hold: { reason: 'LOW_SCORE' } };
+  it('shows the tips, and no sentence that is false for it or not yet read: no publish lock, no "in review", no "our team decides"', async () => {
+    expect(CAPTURE_HOLD_SENTENCES_RELEASED).toBe(false);
+    await render([asset({ aiReview: held })]);
+    const page = host.textContent ?? '';
+    expect(card()).not.toBeNull();
+    expect(page).toContain(CAPTURE_ADVICE_TEXTS.en.RESHOOT_SIDE_PASS as string);
+    expect(page).not.toContain(en.vendorModel.ai.decides);
+    expect(page).not.toContain(en.vendorModel.lock.ADMIN_REVIEW.title);
+    expect(page).not.toContain(en.vendorModel.lock.ADMIN_REVIEW.body);
+    expect(page).not.toContain(`· ${en.vendorModel.version.ADMIN_REVIEW} ·`);
+    for (const sentence of Object.values(en.vendorModel.hold)) expect(page).not.toContain(sentence);
+    expect(host.querySelector('[data-testid="capture-hold"]')).toBeNull();
+    // The held sentences are written and kept, in both languages.
+    for (const locale of [en, tr]) for (const key of ['title', 'body', 'reshoot', 'earlier'] as const) expect(locale.vendorModel.hold[key]).toBeTruthy();
+  });
+  it('an unheld scan in review is shown as before', async () => {
+    await render([asset({ aiReview: { status: 'DONE', advice: held.advice } })]);
+    const page = host.textContent ?? '';
+    expect(page).toContain(en.vendorModel.ai.decides);
+    expect(page).toContain(en.vendorModel.lock.ADMIN_REVIEW.title);
+    expect(page).toContain(`· ${en.vendorModel.version.ADMIN_REVIEW} ·`);
+  });
 });

@@ -28,6 +28,7 @@ import { EvidencePhotosCard } from './model/EvidencePhotosCard';
 import { PhotoModelCard } from './model/PhotoModelCard';
 import { PrecheckHistoryCard } from './model/PrecheckHistoryCard';
 import { RejudgeButton } from './model/RejudgeButton';
+import { ReviewHoldCard } from './model/ReviewHoldCard';
 import { REVIEW_RENDERS_ID, ReviewRendersCard } from './model/ReviewRendersCard';
 
 const ModelCanvas = lazy(() => import('../../components/catalog/ModelCanvas'));
@@ -103,6 +104,7 @@ export function AdminModelDetailPage() {
         <Viewer asset={a} refetch={() => detail.refetch()} />
         <div className="space-y-6">
           <Report asset={a} />
+          <ReviewHoldCard key={`hold:${a.id}`} assetId={a.id} status={a.status} hold={a.reviewHold} />
           <AiNoteCard
             review={a.aiReview}
             info={a.aiReviewInfo}

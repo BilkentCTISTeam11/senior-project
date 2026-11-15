@@ -12,7 +12,8 @@ import { ErrorText } from '../ui/ErrorText';
 import { AppBar, Button, Screen, Spinner } from '../ui';
 import { useVendorMe } from '../vendor/vendor.api';
 import { ScanAdviceCard, useAdviceEntries, type AdviceView } from './AdviceCard';
-import { aiReviewPending, closedSideAdviceOf, vendorAiReviewOf } from './aiReview';
+import { aiReviewHeld, aiReviewPending, closedSideAdviceOf, vendorAiReviewOf } from './aiReview';
+import { CAPTURE_HOLD_SENTENCES_RELEASED } from './unreadSentences';
 import { assetReasonText } from './assetReason';
 import { canScanVendorProduct, isScanId, isProcessingAsset, type ScanAsset } from './model';
 import { holdEvidenceForCloseUp, resendWithCloseUps } from './evidenceUpload';
@@ -190,7 +191,12 @@ function ScanStatus({ productId, assetId, productName, cleanupFailed }: {
   useEffect(() => { if (approved) void forgetAssetLeaveAdvice(assetId); }, [approved, assetId]);
   const processing = !asset || isProcessingAsset(asset.status) || completing;
   const reason = asset && !completing && (asset.status === 'REJECTED' || asset.status === 'FAILED') ? assetReasonText(asset.rejectionReason) : '';
-  const statusText = t(`objectCapture.flow.status.${completing ? 'VALIDATING' : asset?.status ?? 'PENDING'}`);
+  // OC-11 A: a scan the score gate holds goes to no one in the team, so "Sent for review" is false for it. Until the owner has
+  // read the hold's sentences (`unreadSentences.ts`) its status line says nothing; then it says that it was not sent.
+  const held = !!asset && !completing && asset.status === 'ADMIN_REVIEW' && aiReviewHeld(asset.aiReview);
+  const statusText = held
+    ? CAPTURE_HOLD_SENTENCES_RELEASED ? t('objectCapture.hold.title') : ''
+    : t(`objectCapture.flow.status.${completing ? 'VALIDATING' : asset?.status ?? 'PENDING'}`);
   // Only the model's own processing can time out visibly; tips still pending at the deadline say "not ready yet" instead.
   const modelTimedOut = timedOut && processing;
   const advice = useScanAdvice(asset?.aiReview);
@@ -235,7 +241,10 @@ function ScanStatus({ productId, assetId, productName, cleanupFailed }: {
       {error && !timedOut && <Button accessibilityLabel={t('common.retry')} variant="secondary" onPress={startPolling}>{t('common.retry')}</Button>}
       {leaveEntries.length > 0 && <ScanAdviceCard testID="object-capture-leave-check" advice={{ entries: leaveEntries, band: null, none: false }} stopped={false} footer={closeUps.footer} />}
       {closedSideEntries.length > 0 && <ScanAdviceCard testID="object-capture-closed-side" advice={{ entries: closedSideEntries, band: null, none: false }} stopped={false} />}
-      {advice && <ScanAdviceCard advice={advice} stopped={timedOut || error} />}
+      {held && CAPTURE_HOLD_SENTENCES_RELEASED && <Text testID="object-capture-hold" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t('objectCapture.hold.body')}</Text>}
+      {/* OC-11 A: the "our team decides" line is false for a held scan; the tips themselves are shown as for any judged scan. */}
+      {advice && <ScanAdviceCard advice={advice} stopped={timedOut || error} decides={!held} />}
+      {held && CAPTURE_HOLD_SENTENCES_RELEASED && <Button testID="object-capture-reshoot" accessibilityLabel={t('objectCapture.hold.reshoot')} onPress={() => router.replace({ pathname: '/vendor-scan', params: { productId } })}>{t('objectCapture.hold.reshoot')}</Button>}
       {previewUrl && <Button testID="object-capture-preview" accessibilityLabel={t('objectCapture.flow.preview')} variant="secondary" loading={arBusy} onPress={() => { void openPreview(); }}>{t('objectCapture.flow.preview')}</Button>}
       {!!arError && <ErrorText testID="object-capture-preview-error">{arError}</ErrorText>}
       <Button accessibilityLabel={t('objectCapture.flow.openPanel')} variant="secondary" onPress={() => router.push({ pathname: '/vendor-panel', params: { path: panelPath } })}>{t('objectCapture.flow.openPanel')}</Button>

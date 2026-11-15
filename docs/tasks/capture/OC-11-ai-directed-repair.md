@@ -1,6 +1,7 @@
 # OC-11 — AI-directed repair: score gate, judge-directed repair, rebuild from frames
 
-Status: draft spec, 2026-11-16. Not reviewed by an architect, not approved by the owner. Nothing here is built.
+Status: draft spec, 2026-11-16. Not reviewed by an architect, not approved by the owner. Part A is built (uncommitted,
+unreviewed; section 11); B, C and D are not.
 Branch `feature/object-capture`. Plan: [OC-00-plan.md](OC-00-plan.md) rules 5, 11, 12, 17, 18, 19, 21, 27, 28 and the
 OC-11 row. Builds on OC-05 (evidence), OC-07 (repair v2, 07e), OC-08 (judge), OC-10a (photo-model job).
 
@@ -505,14 +506,19 @@ All migrations are additive; each rollback is the listed `DROP`. No migration is
 
 Polite plural, as the advice sentences (rule 25 c).
 
-| Key (proposed) | Part | Turkish | English |
+As built (part A, 2026-11-16): web keys `vendorModel.hold.title`, `.body`, `.reshoot`, `.earlier`; phone keys
+`objectCapture.hold.title`, `.body`, `.reshoot`; texts exactly as below. All held back behind
+`CAPTURE_HOLD_SENTENCES_RELEASED = false` (web `apps/web/src/lib/unreadSentences.ts`, phone
+`apps/mobile/src/objectCapture/unreadSentences.ts`). `captureHold.released` and `captureHold.askTeam` were not built.
+
+| Key (proposed; as built) | Part | Turkish | English |
 | --- | --- | --- | --- |
-| `captureHold.title` | A | Bu tarama ekibimize gönderilmedi | This scan was not sent to our team |
-| `captureHold.body` | A | Model ürününüze yeterince benzemedi. Aşağıdaki önerilere göre yeniden çekerseniz daha iyi bir model çıkar. | The model did not come out close enough to your product. If you shoot again following the advice below, you will get a better model. |
-| `captureHold.reshoot` | A | Yeniden çekin | Shoot again |
-| `captureHold.earlier` | A | Önceki çekim (ekibimize gönderilmedi) | Earlier shoot (not sent to our team) |
-| `captureHold.released` | A | Ekibimiz bu taramayı incelemeye aldı. | Our team has taken this scan into review. |
-| `captureHold.askTeam` | A, only if Q2 says yes | Yine de ekibimize gönderin | Send it to our team anyway |
+| `captureHold.title`; web `vendorModel.hold.title`, phone `objectCapture.hold.title` (built, held back) | A | Bu tarama ekibimize gönderilmedi | This scan was not sent to our team |
+| `captureHold.body`; web `vendorModel.hold.body`, phone `objectCapture.hold.body` (built, held back) | A | Model ürününüze yeterince benzemedi. Aşağıdaki önerilere göre yeniden çekerseniz daha iyi bir model çıkar. | The model did not come out close enough to your product. If you shoot again following the advice below, you will get a better model. |
+| `captureHold.reshoot`; web `vendorModel.hold.reshoot`, phone `objectCapture.hold.reshoot` (built, held back) | A | Yeniden çekin | Shoot again |
+| `captureHold.earlier`; web `vendorModel.hold.earlier` (built, held back) | A | Önceki çekim (ekibimize gönderilmedi) | Earlier shoot (not sent to our team) |
+| `captureHold.released` (not built) | A | Ekibimiz bu taramayı incelemeye aldı. | Our team has taken this scan into review. |
+| `captureHold.askTeam` (not built; Q2 a) | A, only if Q2 says yes | Yine de ekibimize gönderin | Send it to our team anyway |
 | `captureRepair.directed` | B | Taramanızdaki bazı açıklıklar otomatik olarak kapatıldı. Kapatılan yüzeyler tahminidir. | Some openings in your scan were closed automatically. The closed surfaces are a guess. |
 | `captureHold.buildOffer` | C1 | Bu ürün taramayla iyi çıkmadı. İsterseniz modeli fotoğraflardan kuralım. | This product did not come out well as a scan. If you like, we can build the model from photos. |
 | `captureHold.buildButton` | C1 | Fotoğraflardan kurun | Build from photos |
@@ -524,6 +530,24 @@ Admin lines (also for the owner's reading, as in rule 29): "AI kontrolünde tutu
 "Kontrol ediliyor" / "Being checked"; "İncelemeye al" / "Pull into review"; "Örnek" / "Sample"; "Tutulurdu
 (izleme modu)" / "Would have been held (watch mode)"; "Tahmini yüzey" / "Guessed surface"; "Bu ürünün tutulan bir
 taraması var" / "This product has a held scan".
+
+Admin lines as built for part A (web `admin.models.*`; not read by the owner yet; admins only, so not held back):
+`queues.label` "İnceleme listesi" / "Review list"; `queues.open` "İncelemede" / "In review"; `queues.held` "AI
+kontrolünde tutulanlar" / "Held by the AI check"; `queues.waiting` "Kontrol ediliyor" / "Being checked";
+`hold.state.HELD` "AI kontrolünde tutuluyor" / "Held by the AI check"; `hold.state.WATCH` "Tutulurdu (izleme modu)" /
+"Would have been held (watch mode)"; `hold.state.RELEASED` "AI kontrolünde tutulmuştu" / "Was held by the AI check";
+`hold.state.INACTIVE` "Tutuldu; AI kontrolü açık olmadığı için listede" / "Held; in the list because the AI check is not
+on"; `hold.released.ADMIN_PULLED_IN` "Bir admin incelemeye aldı." / "An admin pulled it into review.";
+`hold.released.ADMIN_DECIDED` "Bir admin karar verdi." / "An admin decided it."; `hold.score` "Puan: {{score}}" /
+"Score: {{score}}"; `hold.scores` "Puanlar: {{score}} ve {{confirm}} (ikinci kontrol)" / "Scores: {{score}} and
+{{confirm}} (second check)"; `hold.flaws` "Sayılan kusurlar: {{flaws}}" / "Faults that counted: {{flaws}}"; `hold.rule`
+"Kural: {{rule}}" / "Rule: {{rule}}"; `hold.pullIn` "İncelemeye al" / "Pull into review"; `hold.pullInHint` "Satıcıya
+yeniden çekim önerildi. İncelemeye alırsanız bu tarama normal inceleme listesine girer; onaylamak ya da reddetmek de tutmayı
+bitirir." / "The vendor was advised to shoot again. Pulled into review, this scan joins the normal review list; approving
+or rejecting it also ends the hold."; `hold.errors.REVIEW_HOLD_NOT_FOUND` "Bu tarama artık tutulmuyor." / "This scan is no
+longer held."; `hold.errors.ASSET_NOT_IN_REVIEW` "Bu sürüm artık inceleme beklemiyor." / "This version is no longer
+waiting for review."; `ai.trigger.CONFIRM` "ikinci kontrol" / "second check"; audit `asset_release_hold` "AI kontrolünde
+tutulan tarama incelemeye alındı" / "Scan held by the AI check pulled into review".
 
 ## 8. Tests and measurement
 
@@ -643,3 +667,82 @@ Each has a recommended first option.
 - Part D beyond its assessment; the phone's frame selection beyond the device spike; rendering the judged views at
   512 px (a separate, already decided change that the code does not have yet, 2.5 item 1).
 - Mail or push to the vendor about a hold; the vendor sees it where the scan's status is shown.
+
+## 11. As built: part A (2026-11-16, not committed, not reviewed)
+
+Owner decisions applied (plan rule 30 a; Q1 a, Q2 a, Q3 a, Q9 a): a judged scan is held when the rule says so; a hold is
+neither approval nor rejection; every failure lets the scan through; only an admin pulls a held scan in; a held scan never
+re-shot stays held. No environment was switched: every default is `off`.
+
+**Rule** (`apps/api/src/capture-ai/review-gate.ts`, `gate-v1`, pure). Structural flaws as in part A. Major structural flaw
+and score `< line − 7`: HOLD. Score in `[line − 7, line + 6]` (43 to 56 at 50): CONFIRM; with the confirming answer, HOLD
+when the mean is under the line and the second names a major structural flaw, OPEN otherwise. Otherwise OPEN. A score
+outside 0 to 100 or a malformed flaw list is OPEN.
+
+**Data.** Migration `20261116150000_capture_review_gate`: `CaptureJudgementTrigger` gets `CONFIRM`; table
+`capture_review_holds` (`root_asset_id` unique, `judgement_id`, `confirm_judgement_id`, `rule_version`, `mode`
+`WATCH|ENFORCED`, `score`, `confirm_score`, `flaws` jsonb, `created_at`, `released_at`, `released_by_id`,
+`release_reason` `ADMIN_PULLED_IN|ADMIN_DECIDED`, CHECKs). Reviewed rollback `prisma/rollbacks/20261116150000_capture_review_gate.sql`
+(drops the table, deletes CONFIRM rows, rebuilds the enum and the `capture_judgements_auto_key` index). Not run anywhere.
+
+**Settings.** `CAPTURE_REVIEW_GATE=off|watch|on` (default `off`), `CAPTURE_REVIEW_GATE_SCORE` (50),
+`CAPTURE_REVIEW_GATE_WAIT_MINUTES` (15); documented in `.env.example` and `infra/.env.production.example`.
+
+**Flow.** After the judge runner stores a DONE answer (`capture-judge.runner.ts` step 7), `CaptureReviewGate.afterJudgement`
+(`review-gate.service.ts`) runs: AUTO → HOLD (writes the hold), CONFIRM (enrols one CONFIRM row: same asset, same evidence
+set, same prompt; not under the daily caps; refused when the lineage ever had one, checked under the enrolment lock) or
+nothing; CONFIRM → HOLD or nothing; ADMIN → nothing. The hold is written only while the judged version is in review and no
+admin decided the lineage, `ON CONFLICT (root_asset_id) DO NOTHING`. A lineage with a hold row (any mode, ended or not) is
+never decided again. Nothing happens with the gate `off`.
+
+**Admin.** `GET admin/assets?queue=open|held|waiting` (status ADMIN_REVIEW only; default `open`), `GET
+admin/assets/review-queues` (counts and mode), `POST admin/assets/:id/release-hold` (enforced open hold only; audit action
+`asset.release_hold`; 409 `REVIEW_HOLD_NOT_FOUND` / `ASSET_NOT_IN_REVIEW`). Approve and reject end the lineage's open hold
+in their transaction (`ADMIN_DECIDED`; `reviewHoldEnded` in their audit metadata). `GET admin/assets/:id` carries
+`reviewHold` (state `HELD|WATCH|RELEASED|INACTIVE`, both scores, the flaws that counted, rule version). Web: three queue
+chips with counts on the models list, a hold card with "Pull into review" on the review page, the `CONFIRM` trigger label,
+the audit label.
+
+**Vendor.** `aiReview` (DONE) gets `hold: { reason: 'LOW_SCORE' }` only for an enforced open hold while the gate is `on`.
+Web model page and phone status screen: until `CAPTURE_HOLD_SENTENCES_RELEASED` is set, a held scan shows its tips as today
+and nothing false or unread: no publish-lock box, no status word in the version history, no "our team decides" line, no
+phone status line, no "shoot again". After release: the hold sentence, the body, "shoot again" (phone: the scan for the
+same product; web: inside the app only), "earlier shoot" in the web history.
+
+**Deviations from this spec, and why.**
+
+1. Mode values are the owner's `off|watch|on`, stored as `WATCH|ENFORCED` (spec: `shadow`, `SHADOW`).
+2. The hold is written right after the answer is stored, not in the same transaction: a gate error must never turn a paid
+   answer into `STORE_FAILED`. A crash between the two leaves the scan open (fail-open).
+3. "One CONFIRM per lineage" is enforced in code under the enrolment lock, not by a partial unique index: PostgreSQL cannot
+   use an enum value in the migration that adds it.
+4. WAITING (spec "Never blocking") is: no hold row, and either a PENDING row of the lineage enrolled less than the wait ago
+   or under a live lease, or no row yet with the `before` renders, a live evidence set at the required consent version and
+   a version updated less than the wait ago. There is no "reached review at" column; `updated_at` stands in. The uploader's
+   consent is read as the set's recorded version (the runner re-checks the grant before any call).
+5. An admin's re-judge (ADMIN) never holds: an admin is already looking.
+6. Watch mode makes the confirming call for real (0.10 to 0.15 USD, at most one per lineage), so that what would have been
+   held is known.
+7. Not built: the `sampled` column and every-fifth-hold sample (3, step 4), the costs-page line, `captureHold.released`,
+   `captureHold.askTeam` (Q2 a). Released holds and decisions are recorded on the hold row for the measurement.
+8. The confirming call's ledger operation id is `judge-<id>` (spec 6 said `gate-<judgement id>`): it is a
+   `capture_judgements` row, and `capture_judgements_operation_id_check` fixes that form.
+9. Found in the code, not in the spec: the publish lock (`vendor-products.controller.ts` `activate`) refused activation
+   while any root is in ADMIN_REVIEW, so a held scan never re-shot would have kept its listing a draft for ever. With the
+   gate `on`, an enforced open hold is left out of that count.
+
+**Tests.** Unit: `review-gate.spec.ts` (every flaw and severity, the three ranges, both confirming outcomes, fail-open
+inputs, modes and projections), `review-gate.service.spec.ts` (the runner with a scripted fake client: hold, confirm,
+disagreement, one CONFIRM ever, decided meanwhile, ADMIN, gate error, off, watch), `judge-projection.spec.ts`,
+`vendor-products.controller.spec.ts`; web `ReviewHoldCard.test.tsx`, `AdminModelsPage.aiColumn.test.tsx`,
+`VendorModelPage.capture.test.tsx`, `aiReview.test.tsx`; phone `objectCaptureScreens.test.tsx`,
+`objectCaptureAdvice.test.ts`. Database checks written, not run: `apps/api/test/capture-review-gate.db-check.ts`
+(`pnpm --filter @keyif/api test:capture-review-gate-db:reviewed` on a disposable database).
+
+**Open for the owner.** Reading of the vendor sentences (7.1) and the admin lines; whether a held scan's history label
+and the lifecycle step "admin review" should change once released; the publish-lock change (9); whether the size re-check
+of an older rejected scan may proceed while a newer held scan exists (today it answers BUSY). Watch mode is not invisible:
+the confirming judgement becomes the newest one, so the vendor's tips and the admin's AI note show its answer, and the
+tips read "being prepared" while it runs. A lineage recorded in watch mode is not decided again when the gate is switched
+on. The queue chips show in every mode. The waiting queue's FAILED, SKIPPED, cap, no-evidence and wait-over cases are
+covered only by the (unrun) database check.

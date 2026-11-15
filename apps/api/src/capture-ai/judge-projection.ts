@@ -4,7 +4,8 @@ import {
 } from './codes';
 import type { CaptureReviewBand } from '@keyif/scene-schema';
 import { judgeBand, type JudgeBandLimits } from './judge-band';
-import type { JudgementRow } from './judge-store';
+import type { JudgeTrigger, JudgementRow } from './judge-store';
+import type { VendorHold } from './review-gate';
 import { JUDGE_VENDOR_BUDGET_CODE, type JudgeGate, type JudgeSkipReason } from './judge-rules';
 
 /**
@@ -23,8 +24,12 @@ import { JUDGE_VENDOR_BUDGET_CODE, type JudgeGate, type JudgeSkipReason } from '
 export type JudgementAdvice = { code: JudgeAdviceCode; params: { part?: JudgeAdvicePart } };
 export type JudgementFlaw = { code: JudgeFlawCode; view: JudgeView; severity: JudgeSeverity };
 
-/** `band` is present only while the band's limits are set; it is one of three steps and never the score. */
-export type VendorAiReview = null | { status: 'PENDING' } | { status: 'DONE'; advice: JudgementAdvice[]; band?: CaptureReviewBand };
+/**
+ * `band` is present only while the band's limits are set; it is one of three steps and never the score. `hold` (OC-11 A) is
+ * present only while the score gate is on and holds the lineage (an ENFORCED hold no admin ended): the scan was not sent to
+ * the team and the vendor is asked to shoot again with the advice. It carries a reason code and nothing else.
+ */
+export type VendorAiReview = null | { status: 'PENDING' } | { status: 'DONE'; advice: JudgementAdvice[]; band?: CaptureReviewBand; hold?: VendorHold };
 
 const record = (value: unknown): Record<string, unknown> | null =>
   value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
@@ -69,6 +74,8 @@ export interface VendorReviewFacts {
    * has settled, a live evidence set at the required consent version): a judgement will come, so clients keep polling.
    */
   expected: boolean;
+  /** OC-11 A: the lineage's hold as the vendor may see it (`vendorHoldOf`): null unless the gate is on and holds it. */
+  hold?: VendorHold | null;
 }
 
 /** Decided by an admin: approved, rejected by an admin, or an approved repair child (which decides its root). */
@@ -82,11 +89,13 @@ export const lineageDecided = (facts: Pick<VendorReviewFacts, 'status' | 'review
 export function vendorAiReview(rows: readonly JudgementRow[], facts: VendorReviewFacts, bandLimits: JudgeBandLimits | null = null): VendorAiReview {
   if (lineageDecided(facts)) return null;
   const sorted = newestFirst(rows);
-  if (sorted.some((row) => row.status === 'PENDING')) return { status: 'PENDING' };
   const done = sorted.find((row) => row.status === 'DONE');
+  // OC-11 A: a held lineage is decided by the gate; a row that waits behind it (a new photo set) does not hide the hold.
+  const hold: VendorHold | null = facts.status === 'ADMIN_REVIEW' && facts.hold?.reason === 'LOW_SCORE' ? { reason: 'LOW_SCORE' } : null;
+  if (sorted.some((row) => row.status === 'PENDING') && !(done && hold)) return { status: 'PENDING' };
   if (done) {
     const band = judgeBand(done.score, bandLimits);
-    return { status: 'DONE', advice: adviceOf(done.advice), ...(band ? { band } : {}) };
+    return { status: 'DONE', advice: adviceOf(done.advice), ...(band ? { band } : {}), ...(hold ? { hold } : {}) };
   }
   return sorted.length === 0 && facts.expected ? { status: 'PENDING' } : null;
 }
@@ -103,7 +112,7 @@ export function vendorBandOf(rows: readonly JudgementRow[], facts: Pick<VendorRe
 
 export interface AdminJudgementResult {
   judgementId: string;
-  trigger: 'AUTO' | 'ADMIN';
+  trigger: JudgeTrigger;
   score: number | null;
   layout: number | null;
   detail: number | null;
@@ -121,7 +130,7 @@ export interface AdminJudgementResult {
 export interface AdminAiReview {
   judgementId: string;
   status: JudgementRow['status'];
-  trigger: 'AUTO' | 'ADMIN';
+  trigger: JudgeTrigger;
   skipReason: JudgeSkipReason | null;
   failureCode: string | null;
   attempts: number;

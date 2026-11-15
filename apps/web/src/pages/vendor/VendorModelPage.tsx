@@ -9,7 +9,8 @@ import { cn } from '../../lib/cn';
 import { isEmbedded, postToHost } from '../../embed/host';
 import { useVendorAccess } from '../../vendor/access';
 import { toErrorText } from '../../lib/errorText';
-import { heldBackRecheckError } from '../../lib/unreadSentences';
+import { CAPTURE_HOLD_SENTENCES_RELEASED, heldBackRecheckError } from '../../lib/unreadSentences';
+import { aiReviewHeld } from '../../vendor/aiReview';
 import { assetReasonText } from '../../lib/assetReason';
 import { AssetRecessControls } from '../../components/catalog/AssetRecessControls';
 import { useSetAssetRecess } from '../../vendor/model.api';
@@ -340,7 +341,11 @@ export function VendorModelPage() {
                   value={t('vendorModel.validation.pivotValue')}
                 />
               </dl>
-              <Lock asset={selected} />
+              {aiReviewHeld(selected.aiReview) ? (
+                <HeldBox productId={product.data.id} scannable={(product.data.kind ?? 'OBJECT') === 'OBJECT'} />
+              ) : (
+                <Lock asset={selected} />
+              )}
               <AiAdviceCard key={`advice:${selected.id}`} review={selected.aiReview} createdAt={selected.createdAt} />
               {/* OC-07 07e: the closed-side flag's advice, through the shared texts only. Its code (SIDE_NOT_SHOT) is in the
                   shared list (sentence owner-approved 2026-11-15); nothing else of the flag is shown to the vendor. */}
@@ -373,7 +378,8 @@ export function VendorModelPage() {
                     )}
                   >
                     <span>
-                      v{asset.version} · {versionLabel(asset, t)} · {date(asset.createdAt)}
+                      {/* OC-11 A: a held scan carries no status word until the hold's sentences are released ("in review" is false for it). */}
+                      v{asset.version} · {withDot(heldLabel(asset, asset.id === newestId, t) ?? versionLabel(asset, t))}{date(asset.createdAt)}
                     </span>
                     {asset.status === 'REJECTED' && asset.rejectionReason && (
                       <span className="line-clamp-2 text-xs font-normal text-danger-600">
@@ -422,6 +428,40 @@ export function VendorModelPage() {
         </section>
       )}
     </section>
+  );
+}
+
+const withDot = (label: string) => (label ? `${label} · ` : '');
+
+/**
+ * OC-11 A: the history label of a scan the score gate holds: nothing while its sentences wait for the owner's reading
+ * (`unreadSentences.ts`), then "not sent to our team" for the newest and "earlier shoot" for the others; null for any
+ * other version (its ordinary label).
+ */
+function heldLabel(asset: VendorAsset, newest: boolean, t: TFunction): string | null {
+  if (!aiReviewHeld(asset.aiReview)) return null;
+  if (!CAPTURE_HOLD_SENTENCES_RELEASED) return '';
+  return newest ? t('vendorModel.hold.title') : t('vendorModel.hold.earlier');
+}
+
+/**
+ * OC-11 A: in place of the publish-lock box for a held scan (it holds no listing back and goes to no admin). Until the
+ * hold's sentences are released it shows nothing; then the hold sentence and, inside the app, "shoot again" for the same
+ * product. The advice below it is the judge's, as for any judged scan.
+ */
+function HeldBox({ productId, scannable }: { productId: string; scannable: boolean }) {
+  const { t } = useTranslation();
+  if (!CAPTURE_HOLD_SENTENCES_RELEASED) return null;
+  return (
+    <div data-testid="capture-hold" className="mt-4 space-y-1.5 rounded-[10px] bg-emerald-100 p-4 text-[13px] [&_p:first-child]:text-warning-600">
+      <p className="font-semibold">{t('vendorModel.hold.title')}</p>
+      <p className="text-ink-700">{t('vendorModel.hold.body')}</p>
+      {isEmbedded() && scannable && (
+        <Button size="sm" className="mt-1" onClick={() => postToHost({ type: 'scan', productId })}>
+          {t('vendorModel.hold.reshoot')}
+        </Button>
+      )}
+    </div>
   );
 }
 

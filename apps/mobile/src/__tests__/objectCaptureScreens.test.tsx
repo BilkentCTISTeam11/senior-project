@@ -9,6 +9,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Redirect, router } from 'expo-router';
 import { ObjectCaptureScanScreen } from '../objectCapture/ScanScreen';
 import { ObjectCaptureStatusScreen } from '../objectCapture/StatusScreen';
+import { CAPTURE_HOLD_SENTENCES_RELEASED } from '../objectCapture/unreadSentences';
 import * as capture from '../objectCapture/objectCapture';
 import { loadScanAsset } from '../objectCapture/products.api';
 import { loadScanWarning, runPrecheck } from '../objectCapture/precheck.api';
@@ -574,6 +575,20 @@ describe('OC-09 M1c: advice on the status screen', () => {
       expect(screen.getByTestId('object-capture-timeout').props.children).toBe('');
       expect(screen.getByText(i18n.t('objectCapture.flow.status.ADMIN_REVIEW'))).toBeTruthy();
     } finally { jest.useRealTimers(); }
+  });
+  it('OC-11 A: a scan the score gate holds shows its tips, and while the hold\'s sentences are unread nothing false or new', async () => {
+    expect(CAPTURE_HOLD_SENTENCES_RELEASED).toBe(false);
+    mockRoute.params = mockParams;
+    jest.mocked(loadScanAsset).mockResolvedValue(asset({ status: 'DONE', advice: [{ code: 'RESHOOT_SIDE_PASS', params: { part: 'BACK' } }], hold: { reason: 'LOW_SCORE' } }));
+    const screen = await render(wrap(<ObjectCaptureStatusScreen />));
+    await waitFor(() => expect(screen.getByTestId('object-capture-advice')).toBeTruthy());
+    expect(screen.getByText(i18n.t('captureAdvice.RESHOOT_SIDE_PASS'))).toBeTruthy();
+    expect(screen.queryByText(i18n.t('objectCapture.flow.status.ADMIN_REVIEW'))).toBeNull();
+    expect(screen.queryByText('These are tips. Our team reviews your model and decides.')).toBeNull();
+    for (const key of ['title', 'body', 'reshoot']) expect(screen.queryByText(i18n.t(`objectCapture.hold.${key}`))).toBeNull();
+    expect(screen.queryByTestId('object-capture-reshoot')).toBeNull();
+    // Written and kept in both languages.
+    for (const lng of ['en', 'tr']) for (const key of ['title', 'body', 'reshoot']) expect(i18n.exists(`objectCapture.hold.${key}`, { lng })).toBe(true);
   });
 });
 

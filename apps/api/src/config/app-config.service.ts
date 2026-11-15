@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { judgeBandLimitsOf, type JudgeBandLimits } from '../capture-ai/judge-band';
+import type { ReviewGateSettings } from '../capture-ai/review-gate';
 import { type Env, photoModelVendorIdsOf } from './env.schema';
 import { evidenceProbeUrlBases } from './evidence-storage';
 import { privateBucketCredentials, type PrivateS3Options } from './private-storage.config';
@@ -94,6 +95,15 @@ export class AppConfigService {
   get captureJudgeBandLimits(): JudgeBandLimits | null {
     const limits = judgeBandLimitsOf(this.get('CAPTURE_JUDGE_BAND_LIMITS'));
     return limits === 'INVALID' ? null : limits;
+  }
+
+  /** OC-11 part A: the score gate's settings (`CAPTURE_REVIEW_GATE`, default off; the line; the wait). */
+  get captureReviewGate(): ReviewGateSettings {
+    return {
+      mode: this.get('CAPTURE_REVIEW_GATE'),
+      scoreLine: this.get('CAPTURE_REVIEW_GATE_SCORE'),
+      waitMinutes: this.get('CAPTURE_REVIEW_GATE_WAIT_MINUTES'),
+    };
   }
 
   /** AI-19 F: the dev/phone layout-capture directory (validated by `validateEnv`), or null when off. */

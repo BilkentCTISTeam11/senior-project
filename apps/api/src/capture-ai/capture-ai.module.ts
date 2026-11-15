@@ -11,6 +11,8 @@ import { CapturePrecheckGateInterceptor, VendorCapturePrecheckController } from 
 import { CapturePrecheckService, PRECHECK_SLEEP } from './capture-precheck.service';
 import { LeaveCheckStore } from './leave-check-store';
 import { CapturePrecheckStore } from './precheck-store';
+import { ReviewGateStore } from './review-gate-store';
+import { CaptureReviewGate } from './review-gate.service';
 
 /**
  * OC-08 08b-1: the capture judge in the API. The runner (a timer, off under NODE_ENV=test) and the service (enrolment and the
@@ -35,8 +37,11 @@ import { CapturePrecheckStore } from './precheck-store';
     CaptureJudgeService,
     CaptureJudgeRunner,
     { provide: JUDGE_REVIEW_READER, useExisting: StorageService },
+    // OC-11 A: the score gate (its store, and the runner hook, queues, pull-in and decision end).
+    ReviewGateStore,
+    CaptureReviewGate,
   ],
   // OC-09 A3: the admin pre-check history (admin module) reads through the pre-check service.
-  exports: [CaptureJudgeService, CaptureJudgeRunner, CapturePrecheckService],
+  exports: [CaptureJudgeService, CaptureJudgeRunner, CapturePrecheckService, CaptureReviewGate],
 })
 export class CaptureAiModule {}

@@ -2670,6 +2670,11 @@
       "check": "Fotoğrafları kontrol et",
       "unavailable": "Kontrol şu anda yapılamıyor."
     },
+    "hold": {
+      "title": "Bu tarama ekibimize gönderilmedi",
+      "body": "Model ürününüze yeterince benzemedi. Aşağıdaki önerilere göre yeniden çekerseniz daha iyi bir model çıkar.",
+      "reshoot": "Yeniden çekin"
+    },
     "advice": {
       "title": "Çekim önerileri",
       "preparing": "Bu tarama için öneriler hazırlanıyor.",

@@ -16,6 +16,7 @@ import {
 } from './judge-rules';
 import { JUDGE_SCHEMA } from './judge-schema';
 import { CaptureJudgeStore, type ClaimedJudgement } from './judge-store';
+import { CaptureReviewGate } from './review-gate.service';
 
 export type JudgeRowOutcome = 'done' | 'skipped' | 'failed' | 'delayed' | 'lost';
 
@@ -63,6 +64,9 @@ export class CaptureJudgeRunner implements OnApplicationBootstrap, OnModuleDestr
     private readonly evidence: CaptureEvidenceService,
     @Inject(JUDGE_REVIEW_READER) private readonly reviews: JudgeReviewReader,
     private readonly config: AppConfigService,
+    // OC-11 A: the score gate, told of each stored judgement. Required by Nest DI; optional only for TypeScript (the existing
+    // hand-built runners in specs keep their six arguments and run without a gate).
+    private readonly gate?: CaptureReviewGate,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -247,7 +251,15 @@ export class CaptureJudgeRunner implements OnApplicationBootstrap, OnModuleDestr
         return 'lost';
       }
     }
-    if (stored) return 'done';
+    if (stored) {
+      // OC-11 A: the score gate, after the answer is stored and outside its write, so a fault of the gate never costs the paid
+      // answer (STORE_FAILED). It never throws; whatever goes wrong leaves the scan open.
+      await this.gate?.afterJudgement({
+        judgementId: row.id, trigger: row.trigger, assetId: row.assetId, rootAssetId: row.rootAssetId, evidenceId: row.evidenceId,
+        vendorId: facts.vendorId!, productId: facts.productId, answer: { score: answer.score, flaws: answer.flaws },
+      });
+      return 'done';
+    }
     this.log.warn(`Capture judge: the answer of judgement ${row.id} was discarded, its lease was lost.`);
     return 'lost';
   }

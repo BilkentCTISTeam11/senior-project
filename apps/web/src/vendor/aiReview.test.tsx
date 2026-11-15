@@ -4,7 +4,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as Client from '../api/client';
-import { AI_REVIEW_PENDING_BOUND_MS, aiReviewPendingAge, aiReviewPollInterval, vendorAiReviewOf } from './aiReview';
+import { AI_REVIEW_PENDING_BOUND_MS, aiReviewHeld, aiReviewPendingAge, aiReviewPollInterval, vendorAiReviewOf } from './aiReview';
 import { useVendorAssets, vendorAssetsPollInterval } from './products.api';
 
 const mocks = vi.hoisted(() => ({ api: vi.fn() }));
@@ -19,9 +19,16 @@ const PENDING = { status: 'PENDING' };
 describe('vendorAiReviewOf (OC-00 rule 12)', () => {
   it('keeps status, advice and band, and nothing else a response might carry', () => {
     const wire = { status: 'DONE', advice: [{ code: 'MORE_LIGHT', params: {} }], band: 'GOOD', score: 34, flaws: [{ code: 'HOLE' }], noteTr: 'gizli', model: 'm', promptVersion: 'p', limits: [50, 70] };
-    expect(vendorAiReviewOf(wire)).toEqual({ status: 'DONE', advice: wire.advice, band: 'GOOD' });
-    expect(Object.keys(vendorAiReviewOf(wire)!).sort()).toEqual(['advice', 'band', 'status']);
+    expect(vendorAiReviewOf(wire)).toEqual({ status: 'DONE', advice: wire.advice, band: 'GOOD', held: false });
+    expect(Object.keys(vendorAiReviewOf(wire)!).sort()).toEqual(['advice', 'band', 'held', 'status']);
     expect(vendorAiReviewOf({ status: 'PENDING', waiting: 'BUDGET', nextAttemptAt: 'x', failureCode: 'AI_BUDGET_EXCEEDED' })).toEqual({ status: 'PENDING' });
+  });
+
+  it('OC-11 A: `held` only for the LOW_SCORE hold; the hold\'s other fields are never kept', () => {
+    expect(vendorAiReviewOf({ status: 'DONE', advice: [], hold: { reason: 'LOW_SCORE', score: 48 } })).toEqual({ status: 'DONE', advice: [], band: undefined, held: true });
+    for (const hold of [null, 'LOW_SCORE', { reason: 'OTHER' }, [], {}]) expect(vendorAiReviewOf({ status: 'DONE', advice: [], hold })).toMatchObject({ held: false });
+    expect(aiReviewHeld({ status: 'DONE', advice: [], hold: { reason: 'LOW_SCORE' } })).toBe(true);
+    expect(aiReviewHeld({ status: 'PENDING', hold: { reason: 'LOW_SCORE' } })).toBe(false);
   });
 
   it.each([null, undefined, 'DONE', 7, [], {}, { status: 'FAILED' }, { status: 'SKIPPED' }, { status: 'done' }])('%j is no review', (value) => {

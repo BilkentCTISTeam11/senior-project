@@ -3,7 +3,7 @@ import type { StoredJudgement } from '../judge-answer';
 import {
   JUDGE_PRODUCT_DAILY, JUDGE_VENDOR_BUDGET_CODE, JUDGE_VENDOR_DAILY, underAdminCap, underDailyCaps, type JudgeLineage, type JudgeSkipReason,
 } from '../judge-rules';
-import type { CandidateCursor, ClaimedJudgement, EnrolOutcome, JudgementRow, VendorLineageFacts } from '../judge-store';
+import type { CandidateCursor, ClaimedJudgement, EnrolOutcome, JudgeTrigger, JudgementRow, VendorLineageFacts } from '../judge-store';
 
 /**
  * OC-08 08b-1: an in-memory `CaptureJudgeStore` with the semantics of its SQL (lease-guarded writes, the claim's conditions,
@@ -14,7 +14,7 @@ export interface FakeRow {
   assetId: string;
   rootAssetId: string;
   evidenceId: string | null;
-  trigger: 'AUTO' | 'ADMIN';
+  trigger: JudgeTrigger;
   status: 'PENDING' | 'DONE' | 'SKIPPED' | 'FAILED';
   skipReason: JudgeSkipReason | null;
   failureCode: string | null;
@@ -86,12 +86,15 @@ export class FakeJudgeStore {
   }
 
   async enrol(input: {
-    assetId: string; rootAssetId: string; evidenceId: string; trigger: 'AUTO' | 'ADMIN'; promptVersion: string; vendorId: string; productId: string;
+    assetId: string; rootAssetId: string; evidenceId: string; trigger: JudgeTrigger; promptVersion: string; vendorId: string; productId: string;
     requestedById?: string; onInserted?: (tx: never, id: string) => Promise<void>;
   }): Promise<EnrolOutcome> {
     const dayStart = new Date(Date.now()).setUTCHours(0, 0, 0, 0);
     const today = this.rows.filter((row) => row.createdAt >= dayStart && row.status !== 'SKIPPED' && row.trigger === input.trigger);
-    if (input.trigger === 'AUTO') {
+    if (input.trigger === 'CONFIRM') {
+      // OC-11 A: one confirming row per lineage, ever; no daily cap.
+      if (this.rows.some((row) => row.rootAssetId === input.rootAssetId && row.trigger === 'CONFIRM')) return { kind: 'CAPPED' };
+    } else if (input.trigger === 'AUTO') {
       const vendor = today.filter((row) => row.vendorId === input.vendorId).length;
       const product = today.filter((row) => row.productId === input.productId).length;
       if (!underDailyCaps({ vendor, product })) return { kind: 'CAPPED' };
