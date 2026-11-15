@@ -11,7 +11,7 @@ const done = { purge: 'done' as const, crops: 3, generated: { objects: 2, cleare
 
 function deps(database = 'keyif_m9', result: { purge: 'done' | 'pending'; crops: number; generated: typeof done.generated } = done) {
   const service = { purgeObjectData: vi.fn(async () => result) };
-  const db = { currentDatabase: vi.fn(async () => database), owns: vi.fn(async () => true), counts: vi.fn(async () => ({ cropRows: 3, roomsWithModels: 2 })), close: vi.fn(async () => undefined) };
+  const db = { currentDatabase: vi.fn(async () => database), owns: vi.fn(async () => true), counts: vi.fn(async () => ({ cropRows: 3, roomsWithModels: 2, summaries: 1, surfaceRuns: 4 })), purgeSummaries: vi.fn(async () => undefined), close: vi.fn(async () => undefined) };
   const lines: string[] = [];
   const errors: string[] = [];
   const d: Deps = { open: () => ({ db, service }), out: (l) => lines.push(l), err: (l) => errors.push(l) };
@@ -72,6 +72,17 @@ describe('purge-user', () => {
     expect(x.service.purgeObjectData).toHaveBeenLastCalledWith(USER, ROOM);
     expect(x.db.close).toHaveBeenCalledTimes(2);
     expect(x.lines.join('\n')).toContain('done: 3 crop rows removed; models: 2 objects deleted, 2 fields cleared, 1 kept, 0 failed');
+  });
+
+  it('N7: --yes also purges the detection summaries and their proposal copies (account or one room); a dry run does not', async () => {
+    const x = deps();
+    await main(args(), ENV, x.d);
+    expect(x.db.purgeSummaries).not.toHaveBeenCalled();
+    expect(x.lines.join('\n')).toContain('1 detection summaries and 4 match runs with surface rows');
+    await main(args('--yes'), ENV, x.d);
+    expect(x.db.purgeSummaries).toHaveBeenLastCalledWith(USER, undefined);
+    await main(args('--room', ROOM, '--yes'), ENV, x.d);
+    expect(x.db.purgeSummaries).toHaveBeenLastCalledWith(USER, ROOM);
   });
 
   it('exits 1 on pending so a script retries, and says so', async () => {

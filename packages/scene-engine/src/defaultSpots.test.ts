@@ -11,6 +11,8 @@ import {
 import { ceilingElevationAt } from './ceilingAreas';
 import {
   countedPlacements,
+  MATCH_PLACEMENT_CAP,
+  MATCH_GUESTS_PER_HOST,
   DEFAULT_SPOT_DIMS,
   DEFAULT_SPOT_HARD_MAX,
   DEFAULT_SPOT_PRODUCT_ID,
@@ -454,6 +456,31 @@ describe('countedPlacements / defaultSpotCap (§2.5)', () => {
       kitchenRuns: [run],
     } as SceneDocument;
     expect(countedPlacements(scene, room)).toBe(2);
+  });
+  it('M9-4 P1c: items the scan matcher placed (origin MATCH) do not use the plan quota; a manual one does', () => {
+    const scene = { ...base, items: [...base.items, { ...other('a'), origin: 'MATCH' as const }, { ...other('b'), origin: 'MATCH' as const }, other('c')] } as SceneDocument;
+    expect(countedPlacements(scene, room)).toBe(1);
+    expect(MATCH_PLACEMENT_CAP).toBe(64);
+    expect(MATCH_GUESTS_PER_HOST).toBe(8);
+    // A matcher item that hosts a slotted guest keeps the normal accounting for the guest (the count is judged on the whole scene).
+    const host = { ...other('host'), origin: 'MATCH' as const };
+    const guest = { ...other('guest'), slot: { hostItemId: 'host', key: 'oven' } };
+    expect(countedPlacements({ ...base, items: [...base.items, host, guest] } as SceneDocument, room)).toBe(1);
+  });
+  it('M9-4 surface guests (owner 2026-11-15): a MATCH guest on a matcher host is free (no slot, run, composition or config); a MANUAL guest counts', () => {
+    const host = { ...other('host'), origin: 'MATCH' as const };
+    const guest = { ...other('cup', 'cup'), anchor: 'SURFACE' as const, parentItemId: 'host', origin: 'MATCH' as const };
+    expect(countedPlacements({ ...base, items: [...base.items, host, guest] } as SceneDocument, room)).toBe(0);
+    expect(countedPlacements({ ...base, items: [...base.items, host, { ...guest, origin: 'MANUAL' as const }] } as SceneDocument, room)).toBe(1);
+  });
+  it('M9-4 P1c: a matcher ceiling item never takes a default spot\'s exemption slot', () => {
+    const spots = base.items.filter((i) => base.lighting.defaultSpotIds?.includes(i.id));
+    expect(spots.length).toBeGreaterThan(0);
+    const before = countedPlacements(base, room);
+    // A matcher chandelier of the default product listed FIRST must not push a default spot out of the exempt set.
+    const intruder = { ...spots[0]!, id: 'zz-match', origin: 'MATCH' as const };
+    const scene = { ...base, items: [intruder, ...base.items], lighting: { ...base.lighting, defaultSpotIds: [intruder.id, ...(base.lighting.defaultSpotIds ?? [])] } } as SceneDocument;
+    expect(countedPlacements(scene, room)).toBe(before);
   });
   it('the cap is a closed form of the floor area: clamp(⌈A⌉ + 4, 1, 36), 0 for a degenerate floor', () => {
     expect(defaultSpotCap(room)).toBe(24);

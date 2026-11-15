@@ -473,6 +473,11 @@ export const router = createBrowserRouter([
         path: 'modular-systems/:id',
         lazy: async () => ({ Component: (await import('./pages/admin/AdminModularSystemPage')).AdminModularSystemPage }),
       },
+      // M9-4 P1d: the owner's calibration page (flag-gated; the API answers 404 to anyone else).
+      {
+        path: 'match-calibration',
+        lazy: async () => ({ Component: (await import('./pages/admin/AdminMatchCalibrationPage')).AdminMatchCalibrationPage }),
+      },
       { path: 'categories', Component: AdminCategoriesPage },
       { path: 'showcase', Component: AdminShowcasePage },
       { path: 'settings', Component: AdminSettingsPage },

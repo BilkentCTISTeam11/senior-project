@@ -22,7 +22,7 @@ export function sceneUsesColorHex(
   );
 }
 
-export const SCENE_CAPABILITIES = ['custom-furniture-v1', 'custom-furniture-v2', 'modular-v1', 'recess-ceiling-v1', 'item-params-v1', 'item-host-v1', 'curtain-layers-v1', 'skirting-v1', 'material-color-v1', 'design-zones-v1', 'design-walls-v1', 'design-openings-v1'] as const;
+export const SCENE_CAPABILITIES = ['custom-furniture-v1', 'custom-furniture-v2', 'modular-v1', 'recess-ceiling-v1', 'item-params-v1', 'item-host-v1', 'curtain-layers-v1', 'skirting-v1', 'material-color-v1', 'design-zones-v1', 'design-walls-v1', 'design-openings-v1', 'match-origin-v1'] as const;
 export type SceneCapability = (typeof SCENE_CAPABILITIES)[number];
 
 /**
@@ -35,7 +35,7 @@ export const undeclarableSceneCapabilities = (scene: Partial<Pick<SceneDocument,
   hasUnknownDesignZone(scene) ? [DESIGN_ZONES_FUTURE] : [];
 
 /** The server and web feature flags that gate new or changed scene content, one per feature (MOD-1a §2.3). */
-export type FeatureFlagKey = 'CUSTOM_FURNITURE_ENABLED' | 'MODULAR_ENABLED' | 'RECESS_ENABLED' | 'ITEM_PARAMS_ENABLED' | 'CURTAIN_LAYERS_ENABLED' | 'SKIRTING_ENABLED' | 'MATERIAL_COLOR_ENABLED' | 'DESIGN_ZONES_ENABLED' | 'DESIGN_WALLS_ENABLED' | 'DESIGN_OPENINGS_ENABLED';
+export type FeatureFlagKey = 'CUSTOM_FURNITURE_ENABLED' | 'MODULAR_ENABLED' | 'RECESS_ENABLED' | 'ITEM_PARAMS_ENABLED' | 'CURTAIN_LAYERS_ENABLED' | 'SKIRTING_ENABLED' | 'MATERIAL_COLOR_ENABLED' | 'DESIGN_ZONES_ENABLED' | 'DESIGN_WALLS_ENABLED' | 'DESIGN_OPENINGS_ENABLED' | 'ROOM_MATCH_ENABLED';
 
 /** The flag each capability's content is gated by; every capability has one (a test asserts it). */
 export const SCENE_CAPABILITY_FLAGS: Readonly<Record<SceneCapability, FeatureFlagKey>> = {
@@ -47,6 +47,7 @@ export const SCENE_CAPABILITY_FLAGS: Readonly<Record<SceneCapability, FeatureFla
   'item-host-v1': 'ITEM_PARAMS_ENABLED',
   'curtain-layers-v1': 'CURTAIN_LAYERS_ENABLED',
   'skirting-v1': 'SKIRTING_ENABLED',
+  'match-origin-v1': 'ROOM_MATCH_ENABLED',
   'material-color-v1': 'MATERIAL_COLOR_ENABLED',
   'design-zones-v1': 'DESIGN_ZONES_ENABLED',
   'design-walls-v1': 'DESIGN_WALLS_ENABLED',
@@ -68,6 +69,7 @@ export const SCENE_CAPABILITIES_HEADER = 'X-Scene-Capabilities';
  * CV2-21: `curtain-layers-v1` when a curtain rail has `layers` (an older client would strip the key on save).
  * CV2-25a1: `skirting-v1` when the baseboard has any of `profile`, `productId`, `variantId`, `matchFloor`, `wallOverrides`
  * (an older client strips them; a plain `{key, height, thickness}` baseboard needs nothing).
+ * M9-4 P1c: `match-origin-v1` when an item has `origin: 'MATCH'` (placed by the scan-to-editor matcher; an older client's schema refuses the value).
  * LV-8 ADR-1 stage 1a: `material-color-v1` when any material-like value carries `colorHex` (`sceneUsesColorHex`): floor,
  * defaultWall, walls, ceiling, structureFinishes. The baseboard colour is stage 1a.2 (after CV2-25 sign-off).
  * LV-8 ADR-1 stage 1b: one key per content family of `designZones` (§5.1): `design-zones-v1` (FLOOR_ZONE, CEILING_PRESET),
@@ -94,6 +96,7 @@ export function requiredSceneCapabilities(
   const materialColor = sceneUsesColorHex(scene);
   const layer = designZoneFamilies(scene);
   const worktop = custom && (scene.kitchenRuns?.some((run) => run.worktop !== undefined) ?? false);
+  const matched = scene.items.some((item) => item.origin === 'MATCH');
   const needed = new Set<SceneCapability>([
     ...(custom ? (['custom-furniture-v1'] as const) : []),
     ...(worktop ? (['custom-furniture-v2'] as const) : []),
@@ -103,6 +106,7 @@ export function requiredSceneCapabilities(
     ...(host ? (['item-host-v1'] as const) : []),
     ...(curtainLayers ? (['curtain-layers-v1'] as const) : []),
     ...(skirting ? (['skirting-v1'] as const) : []),
+    ...(matched ? (['match-origin-v1'] as const) : []),
     ...(materialColor ? (['material-color-v1'] as const) : []),
     ...(layer.zones ? (['design-zones-v1'] as const) : []),
     ...(layer.walls ? (['design-walls-v1'] as const) : []),

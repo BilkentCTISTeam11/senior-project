@@ -93,3 +93,18 @@ describe('M9-4 ROOM_MATCH_ENABLED', () => {
     expect(validateEnv({ ...base, ROOM_MATCH_ENABLED: '1' }).ROOM_MATCH_ENABLED).toBe(true);
   });
 });
+
+describe('M9-4 P1d calibration flags', () => {
+  it('default off with empty lists', () => {
+    const env = validateEnv(base);
+    expect(env.ROOM_MATCH_CALIBRATION_ENABLED).toBe(false);
+    expect(env.ROOM_MATCH_CALIBRATION_ADMIN_IDS).toBeUndefined();
+    expect(env.ROOM_MATCH_CALIBRATION_USER_IDS).toBeUndefined();
+  });
+  it('reads the flag and trims the lists', () => {
+    const env = validateEnv({ ...base, ROOM_MATCH_CALIBRATION_ENABLED: '1', ROOM_MATCH_CALIBRATION_ADMIN_IDS: ' a ', ROOM_MATCH_CALIBRATION_USER_IDS: '' });
+    expect(env.ROOM_MATCH_CALIBRATION_ENABLED).toBe(true);
+    expect(env.ROOM_MATCH_CALIBRATION_ADMIN_IDS).toBe('a');
+    expect(env.ROOM_MATCH_CALIBRATION_USER_IDS).toBeUndefined();
+  });
+});

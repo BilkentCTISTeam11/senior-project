@@ -10,12 +10,14 @@ import { validateCapturedOpenings } from '../rooms/configurator';
 import { CAPTURE_CONSENT_TEXT_VERSION } from '../i18n';
 import { stripCaptureColors } from './colors';
 import { deriveLevel, type LevelState } from './levels';
-import { MAX_DROPPED_ITEMS, type CaptureMeta, type CaptureRoomInput, type CaptureWarning, type DroppedOpening } from './types';
+import { MAX_DROPPED_ITEMS, type CaptureMeta, type CaptureRoomInput, type CaptureWarning, type DroppedOpening, type SurfaceSuggestion } from './types';
 import { deriveRoomStructure } from './structures';
 import { apiDrops, recheckInteriorWalls, type StructureOpeningInput } from './interiorWalls';
 import i18n from '../i18n';
 import { toast } from '../ui/Toast';
 import { kindAllowed, OpeningCaptureConfidenceSchema, OpeningKindSchema, roomPlanBaseKey } from '@keyif/scene-schema';
+import type { DetectionSummaryInput } from '@keyif/scene-schema';
+import { buildDetectionSummary, shownSurfaceRows } from './surfaceLane';
 
 export function hasActiveCaptureConsent(consents: Me['consents'] | undefined) {
   return !!consents?.some((c) => c.type === 'CAPTURE' && c.withdrawnAt === null);
@@ -77,7 +79,14 @@ export interface CapturePayloadState {
   typeConfirmed?: readonly boolean[];
   structureOptOut?: readonly boolean[];
   saveColors: boolean;
+  /**
+   * M9-1f B1: the "Masa/raf üstü" rows to describe in the body's `detectionSummary` (the rows the card showed and the user did not dismiss).
+   * The caller decides who may send one (ROOM_DETECTOR and an active DETECTOR consent); absent or empty sends none.
+   */
+  surfaceRows?: readonly SurfaceSuggestion[];
 }
+/** The capture body: the room input plus the optional detection summary (the generated client types it as an open object, so it is omitted from the room input and typed here). */
+export type CaptureBody = CaptureRoomInput & { detectionSummary?: DetectionSummaryInput };
 /**
  * The capture body the single-room review saves (P3-2 §4.1): structures, ceiling areas and the raised area derived
  * from the review state; converted objects removed; colours only when kept. With a fresh state (no corrections, the
@@ -115,9 +124,20 @@ export function buildCapturePayload(state: CapturePayloadState, level = deriveLe
   // again); columns and walls made from objects, and the level's source, are removed.
   const remaining = payloadInput.capturedObjects.flatMap((object, index) => derived.bulkheadIds.includes(index) ? [{ ...object, visible: false }]
     : convertedIds.includes(index) ? [] : [object]);
+  // M9-1f B1: review index -> payload index of the objects that survive as visible, real RoomPlan objects (not converted, not suggested, not a
+  // bulkhead kept hidden): the only ones a lane item may rest on. The one map both the summary's `carrierIndex` and the hand-off keys use.
+  const carriers = new Map<number, number>();
+  let position = 0;
+  payloadInput.capturedObjects.forEach((object, index) => {
+    if (derived.bulkheadIds.includes(index)) { position += 1; return; }
+    if (convertedIds.includes(index)) return;
+    if (object.visible !== false) carriers.set(index, position);
+    position += 1;
+  });
+  const detectionSummary = state.surfaceRows?.length ? buildDetectionSummary(state.surfaceRows, state.input.capturedObjects, carriers) : undefined;
   const { structures: _hosts, structureOpenings: _hostOpenings, ...rest } = payloadInput;
   const structures = [...interior.structures, ...derived.structures];
-  const payload: CaptureRoomInput = {
+  const payload: CaptureBody = {
     ...rest,
     openings: payloadInput.openings.map(captureOpeningInput),
     capturedObjects: remaining,
@@ -126,10 +146,13 @@ export function buildCapturePayload(state: CapturePayloadState, level = deriveLe
     ...(interior.structureOpenings.length ? { structureOpenings: interior.structureOpenings.map(captureStructureOpeningInput) } : {}),
     ...(derived.ceilingAreas.length ? { ceilingAreas: derived.ceilingAreas } : {}),
     ...(level.savedArea ? { raisedAreas: [level.savedArea] } : {}),
+    ...(detectionSummary ? { detectionSummary } : {}),
   };
   const hostIds = interior.structures.map((host) => host.id);
   return {
     payload, convertedIds, interiorDropped: interior.dropped,
+    /** M9-1f B1: review index -> payload index of the objects a lane item may rest on (visible, kept, real objects). */
+    carriers,
     /** P3-2g-h A3: the converted bulkheads, sent as hidden objects (so the scan summary keeps them too). */
     bulkheadIds: derived.bulkheadIds,
     /** Every scanned interior wall sent (hosts and plain walls); the last fallback removes them all (§6.4). */
@@ -139,6 +162,14 @@ export function buildCapturePayload(state: CapturePayloadState, level = deriveLe
     /** P3-2g-g R7: plain walls the re-check left out (an outer door or window was moved into them). */
     wallsRemoved: interior.wallsRemoved,
   };
+}
+
+/**
+ * M9-1f B1: review index -> payload index of the objects a lane item may rest on, for the state that was (or is about to be) saved. The
+ * hand-off reads it after Save so that a keyed chip exists exactly where the summary linked a carrier; empty when the body cannot be built.
+ */
+export function captureCarriers(state: CapturePayloadState): ReadonlyMap<number, number> {
+  try { return buildCapturePayload(state).carriers; } catch { return new Map(); }
 }
 
 /** P3-2g §6.1: as `captureOpeningInput`, for an interior-wall opening (a kind that does not fit is left out). */
@@ -169,6 +200,19 @@ export function isInteriorWallRejection(error: unknown): boolean {
   // An API without P3-2g that answers in another shape: a 400 naming the non-whitelisted structure keys.
   return error.statusCode === 400 && [error.message, ...details]
     .some((text) => typeof text === 'string' && /should not exist/.test(text) && /structure/i.test(text));
+}
+
+/**
+ * M9-1f B1: whether the API refused the body because of its `detectionSummary` (an API without the field answers a 400 "property
+ * detectionSummary should not exist"), or a 413 (review N6: the summary pushed a large scan over the body limit), so the room is retried once
+ * without it. Deliberately disjoint from `isInteriorWallRejection`: a 400 whose text or issue path names the field, or any 413.
+ */
+export function isDetectionSummaryRejection(error: unknown): boolean {
+  if (error instanceof ApiError && error.statusCode === 413) return true;
+  if (!(error instanceof ApiError) || error.statusCode !== 400) return false;
+  const details: unknown[] = Array.isArray(error.details) ? error.details : [];
+  return [error.message, ...details].some((text) => typeof text === 'string' ? /detectionSummary/.test(text)
+    : !!text && typeof text === 'object' && Array.isArray((text as { path?: unknown }).path) && (text as { path: unknown[] }).path[0] === 'detectionSummary');
 }
 
 /**
@@ -257,7 +301,11 @@ function captureOpeningInput(opening: CaptureRoomInput['openings'][number]): Cap
     ...(captureConfidence && OpeningCaptureConfidenceSchema.safeParse(captureConfidence).success ? { captureConfidence } : {}),
   };
 }
-export async function saveCapture(): Promise<string | null> {
+/**
+ * `options.detection`: this account may send the surface lane's `detectionSummary` (ROOM_DETECTOR and an active DETECTOR consent, see
+ * `detectionSummaryAllowed`); the review passes it from `me`. Without it (and for the home flow) no summary is built.
+ */
+export async function saveCapture(options: { detection?: boolean } = {}): Promise<string | null> {
   const state = useCaptureStore.getState();
   if (!state.input || state.saving || state.colorStripPending) return null;
   if (!state.name.trim()) return null;
@@ -278,18 +326,31 @@ export async function saveCapture(): Promise<string | null> {
   try {
     let roomId = state.roomId;
     if (!roomId) {
-      const { payload, convertedIds, bulkheadIds, interiorDropped, hostIds, plainIds, wallsRemoved } = buildCapturePayload({ ...state, input: state.input }, level);
-      const body = {
+      const { payload, convertedIds, bulkheadIds, interiorDropped, hostIds, plainIds, wallsRemoved } = buildCapturePayload({
+        ...state, input: state.input, ...(options.detection ? { surfaceRows: shownSurfaceRows(state) } : {}),
+      }, level);
+      const initial: CaptureBody & { name: string; consent?: boolean; consentVersion?: number } = {
         ...payload,
         name: state.name.trim(),
         ...(state.consent ? { consent: true, consentVersion: CAPTURE_CONSENT_TEXT_VERSION } : {}),
       };
+      let body = initial;
       const dropped = [...interiorDropped];
       let wallsSent = hostIds.length;
       let wallsLeftOut = wallsRemoved;
       let room: Awaited<ReturnType<typeof createCaptureRoom>> | undefined;
       try {
-        room = await createCaptureRoom(body);
+        try {
+          room = await createCaptureRoom(body);
+        } catch (first) {
+          // M9-1f B1: an API without `detectionSummary` refuses the unknown property; retry once without it, then carry on with the interior
+          // wall fallbacks from that body (an API old enough to lack both refuses them in the same answer or one after the other).
+          if (!body.detectionSummary || !isDetectionSummaryRejection(first)) throw first;
+          console.warn('capture save: detectionSummary refused, retrying without it', (first as ApiError).code);
+          const { detectionSummary: _refused, ...bare } = body;
+          body = bare;
+          room = await createCaptureRoom(body);
+        }
       } catch (error) {
         // P3-2g §6.4, P3-2g-g R9: retry without the plain interior walls, then without every scanned interior wall
         // and its openings; a refusal for anything else, or of the last retry, is thrown.
@@ -311,7 +372,7 @@ export async function saveCapture(): Promise<string | null> {
       if (!room) return null;
       if (useCaptureStore.getState().input !== state.input) return null;
       roomId = room.id;
-      useCaptureStore.setState({ roomId });
+      useCaptureStore.setState({ roomId, detectionSent: !!body.detectionSummary });
       if (dropped.length) toast.show(i18n.t('capture.openings.interiorDroppedToast', { count: dropped.length }));
       if (principalId && state.rawScanId) {
         // M9-1b3: after the save only, flagged accounts only (checked inside), never awaited and never failing the save.

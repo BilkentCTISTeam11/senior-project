@@ -194,3 +194,11 @@ export function matchCategoryForCaptureKey(
   }
   return undefined;
 }
+
+/**
+ * Match-only keys (parent F16): no editor replace slug but a match slug, plus the small-decor `decor.*` keys (parent 3.5 L0: CHOOSE at most, never AUTO).
+ * The one definition the calibration page labels with and the matcher's AUTO test uses.
+ */
+export function isMatchOnlyCaptureKey(key: string): boolean {
+  return key.toLowerCase().startsWith('decor.') || (catalogCategoryForCaptureKey(key) === undefined && matchCategoryForCaptureKey(key) !== undefined);
+}

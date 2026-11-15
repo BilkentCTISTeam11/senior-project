@@ -320,6 +320,9 @@ importers:
       '@keyif/api-client':
         specifier: workspace:*
         version: link:../../packages/api-client
+      '@keyif/legal':
+        specifier: workspace:*
+        version: link:../../packages/legal
       '@keyif/scene-engine':
         specifier: workspace:*
         version: link:../../packages/scene-engine

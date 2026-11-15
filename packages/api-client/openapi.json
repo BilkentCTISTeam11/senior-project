@@ -354,6 +354,27 @@
         },
         "type": "object"
       },
+      "ApproveDto": {
+        "properties": {
+          "autoApply": {
+            "description": "true: the matcher reads this table and emits AUTO tiers for the owner's source accounts (the dialog says so). Absent or false: the approval is a record only.",
+            "type": "boolean"
+          },
+          "confirm": {
+            "description": "Must be true: the explicit click.",
+            "type": "boolean"
+          },
+          "digest": {
+            "description": "The digest of the PROPOSED row the owner saw; the server compares it with the stored one and with a fresh derivation.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "digest",
+          "confirm"
+        ],
+        "type": "object"
+      },
       "AssetDrapeResponse": {
         "properties": {
           "down": {
@@ -1330,6 +1351,11 @@
             "maximum": 1000,
             "minimum": 1,
             "type": "integer"
+          },
+          "detectionSummary": {
+            "additionalProperties": true,
+            "description": "M9-4 P3: capture-time lane summary `{version: 1, lane: [{cls, key, count, approx, items: [{id, size: [w, d], carrierIndex?, local?: [x, z]}]}]}` (`carrierIndex` indexes `capturedObjects`; `local` is the offset in the carrier's frame). Optional and best effort: it is stored only for a ROOM_DETECTOR account with an active DETECTOR consent while the matcher is on, and a malformed, oversized or ungated summary is dropped without failing the scan (never a 400). It is never returned by any room response.",
+            "type": "object"
           },
           "elevation": {
             "description": "Floor offset relative to the level, metres",
@@ -2447,6 +2473,11 @@
             "maximum": 1000,
             "minimum": 1,
             "type": "integer"
+          },
+          "detectionSummary": {
+            "additionalProperties": true,
+            "description": "M9-4 P3: capture-time lane summary `{version: 1, lane: [{cls, key, count, approx, items: [{id, size: [w, d], carrierIndex?, local?: [x, z]}]}]}` (`carrierIndex` indexes `capturedObjects`; `local` is the offset in the carrier's frame). Optional and best effort: it is stored only for a ROOM_DETECTOR account with an active DETECTOR consent while the matcher is on, and a malformed, oversized or ungated summary is dropped without failing the scan (never a 400). It is never returned by any room response.",
+            "type": "object"
           },
           "floorPolygon": {
             "items": {
@@ -6129,6 +6160,53 @@
         ],
         "type": "string"
       },
+      "CropUrlDto": {
+        "properties": {
+          "capturedId": {
+            "type": "string"
+          },
+          "index": {
+            "default": 0,
+            "maximum": 7,
+            "minimum": 0,
+            "type": "number"
+          },
+          "runId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "runId",
+          "capturedId"
+        ],
+        "type": "object"
+      },
+      "CropUrlResponse": {
+        "properties": {
+          "count": {
+            "type": "number"
+          },
+          "expiresAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "index": {
+            "type": "number"
+          },
+          "url": {
+            "description": "A presigned GET of one MATCH crop, valid 60 s. Never log or store it.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "expiresAt",
+          "index",
+          "count"
+        ],
+        "type": "object"
+      },
       "CurtainSpecDto": {
         "properties": {
           "curtainType": {
@@ -8433,6 +8511,44 @@
         ],
         "type": "object"
       },
+      "LabelEntryDto": {
+        "properties": {
+          "label": {
+            "description": "CLEAR removes the label (undo).",
+            "enum": [
+              "SAME",
+              "SIMILAR",
+              "DIFFERENT",
+              "SKIP",
+              "CLEAR"
+            ],
+            "type": "string"
+          },
+          "productId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "productId",
+          "label"
+        ],
+        "type": "object"
+      },
+      "LabelsSavedResponse": {
+        "properties": {
+          "cleared": {
+            "type": "number"
+          },
+          "saved": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "saved",
+          "cleared"
+        ],
+        "type": "object"
+      },
       "LiftDto": {
         "properties": {
           "note": {
@@ -8523,6 +8639,111 @@
           "slug",
           "companyName",
           "productCount"
+        ],
+        "type": "object"
+      },
+      "MatchApplyDto": {
+        "properties": {
+          "applyId": {
+            "description": "Client nonce: the same value on a retry makes the claim idempotent for its winner.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "designId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "designVersion": {
+            "description": "The design version the editor loaded; the claim only succeeds while it is still the stored one.",
+            "type": "number"
+          },
+          "runId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "designId",
+          "runId",
+          "designVersion",
+          "applyId"
+        ],
+        "type": "object"
+      },
+      "MatchApplyResponse": {
+        "properties": {
+          "applyId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "claimed": {
+            "type": "boolean"
+          },
+          "runId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "claimed",
+          "runId",
+          "applyId"
+        ],
+        "type": "object"
+      },
+      "MatchDecisionEntryDto": {
+        "properties": {
+          "answer": {
+            "description": "Only with `answered`: one of the proposal entry's question options.",
+            "type": "string"
+          },
+          "capturedId": {
+            "description": "A captured object of the room, a door or window by its proposal key `o-<openingId>` (P2), or a table/shelf item by its proposal key `s-<itemId>` (P3), named in the run's proposal.",
+            "type": "string"
+          },
+          "productId": {
+            "description": "Only with `swapped`.",
+            "type": "string"
+          },
+          "state": {
+            "description": "A hidden box is read from the scene, not recorded here.",
+            "enum": [
+              "accepted",
+              "swapped",
+              "kept",
+              "answered",
+              "reverted"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "capturedId",
+          "state"
+        ],
+        "type": "object"
+      },
+      "MatchDecisionsDto": {
+        "properties": {
+          "designId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/MatchDecisionEntryDto"
+            },
+            "type": "array"
+          },
+          "runId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "designId",
+          "runId",
+          "entries"
         ],
         "type": "object"
       },
@@ -12534,67 +12755,13 @@
       },
       "ProposeDto": {
         "properties": {
-          "allowMoveManual": {
-            "description": "Consent to move the design's own items; only with mode PLACE_ONLY.",
-            "type": "boolean"
-          },
-          "baseVersion": {
-            "description": "Saved-design version the editor scene is based on (as in PUT /designs/:id).",
-            "type": "number"
-          },
-          "brief": {
-            "description": "1..2000 characters after normalisation (raw input up to 8000)",
+          "matcherVersion": {
+            "description": "Must be the current MATCHER_VERSION.",
             "type": "string"
-          },
-          "existingSuggestions": {
-            "description": "AI-20a: suggest changes to existing items (default true; ignored in PLACE_ONLY).",
-            "type": "boolean"
-          },
-          "locale": {
-            "description": "AI-15: language of the designer notes (the UI language); default tr.",
-            "enum": [
-              "tr",
-              "en"
-            ],
-            "type": "string"
-          },
-          "mode": {
-            "enum": [
-              "FULL_ROOM",
-              "PLACE_ONLY",
-              "PICK_ONLY"
-            ],
-            "type": "string"
-          },
-          "pinnedProductIds": {
-            "description": "Products the user chose (OBJECT, non-opening, non-bundle).",
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "priceBand": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/PriceBandDto"
-              }
-            ],
-            "description": "AI-14 F8: absent = no budget (the AI picks what fits the design best)."
-          },
-          "requestKey": {
-            "description": "One per click; reused only for a network retry with exactly the same body.",
-            "type": "string"
-          },
-          "scene": {
-            "description": "The editor's current SceneDocument; absent means the saved scene.",
-            "type": "object"
           }
         },
         "required": [
-          "requestKey",
-          "baseVersion",
-          "brief",
-          "mode"
+          "matcherVersion"
         ],
         "type": "object"
       },
@@ -12874,6 +13041,29 @@
           "longitude",
           "createdAt",
           "updatedAt"
+        ],
+        "type": "object"
+      },
+      "PutLabelsDto": {
+        "properties": {
+          "capturedId": {
+            "type": "string"
+          },
+          "labels": {
+            "items": {
+              "$ref": "#/components/schemas/LabelEntryDto"
+            },
+            "type": "array"
+          },
+          "runId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "runId",
+          "capturedId",
+          "labels"
         ],
         "type": "object"
       },
@@ -13505,6 +13695,11 @@
       },
       "RoomMatchResponse": {
         "properties": {
+          "designs": {
+            "additionalProperties": true,
+            "description": "M9-4 P1c: the review state of each live design of the room, by design id: `{applied?, entries}` (`applied` = `{runId, applyId, at, designVersion}` once the editor claimed the automatic apply; `entries` = `{[capturedId]: {state, productId?, answer?, at}}`).",
+            "type": "object"
+          },
           "run": {
             "anyOf": [
               {
@@ -13523,6 +13718,7 @@
         },
         "required": [
           "stale",
+          "designs",
           "run"
         ],
         "type": "object"
@@ -13548,7 +13744,7 @@
           },
           "decisions": {
             "additionalProperties": true,
-            "description": "Per-design editor decisions (written by the editor, P1c).",
+            "description": "The P1a column, unused since P1c (the review state is `designs` on the response); always `{}`.",
             "type": "object"
           },
           "errorCode": {
@@ -18616,6 +18812,575 @@
           }
         ],
         "summary": "Edit, publish (ACTIVE), schedule (startsAt/endsAt), unpublish (DRAFT) or archive",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/match-calibration/crop-url": {
+      "post": {
+        "operationId": "RoomMatchCalibrationController_cropUrl_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CropUrlDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CropUrlResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "A 60 s presigned URL of one MATCH crop of the owner's own object (never GEN, never another account)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/match-calibration/export": {
+      "get": {
+        "operationId": "RoomMatchCalibrationController_export_v1",
+        "parameters": [
+          {
+            "description": "Default: the current MATCHER_VERSION.",
+            "in": "query",
+            "name": "matcherVersion",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "csv",
+              "enum": [
+                "csv",
+                "json"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Labels as CSV or JSON: derived ids, scores and enums only (no image, name or URL); audit-logged",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/match-calibration/labels": {
+      "put": {
+        "operationId": "RoomMatchCalibrationController_putLabels_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PutLabelsDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LabelsSavedResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "TASK_STALE"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Label up to three candidates of one object (idempotent; CLEAR removes a label). Snapshot columns come from the stored proposal.",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/match-calibration/status": {
+      "get": {
+        "operationId": "RoomMatchCalibrationController_status_v1",
+        "parameters": [],
+        "responses": {
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "CALIBRATION_DISABLED: flag off, allowlist empty, or not the owner's admin account."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Calibration overview: version, source accounts, the proposed and the approved table (owner only)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/match-calibration/tasks": {
+      "get": {
+        "operationId": "RoomMatchCalibrationController_tasks_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "default": "open",
+              "enum": [
+                "open",
+                "done",
+                "skipped",
+                "all"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "PHOTO-basis tasks by default; SIZE-basis tasks never count toward a threshold.",
+            "in": "query",
+            "name": "basis",
+            "required": false,
+            "schema": {
+              "default": "photo",
+              "enum": [
+                "photo",
+                "size"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "family",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The offset returned as `nextCursor`.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Labelling tasks (one per scanned group): candidates, scores and the labels already given",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/match-calibration/thresholds": {
+      "get": {
+        "operationId": "RoomMatchCalibrationController_thresholds_v1",
+        "parameters": [
+          {
+            "description": "Default: the current MATCHER_VERSION.",
+            "in": "query",
+            "name": "matcherVersion",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Per-family T_auto derivation from the labels of one matcher version (read-only report)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/match-calibration/thresholds/configs": {
+      "get": {
+        "operationId": "RoomMatchCalibrationController_configs_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The last threshold tables and their status",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/match-calibration/thresholds/configs/{id}/approve": {
+      "post": {
+        "operationId": "RoomMatchCalibrationController_approve_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApproveDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "CONFIG_NOT_PROPOSED, CONFIG_STALE, VERSION_MISMATCH, CONFIG_CONFLICT"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Owner's explicit approval of a PROPOSED table. With autoApply the matcher reads it (AUTO tiers for the owner's source accounts only); without, it is a record",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/match-calibration/thresholds/configs/{id}/reject": {
+      "post": {
+        "operationId": "RoomMatchCalibrationController_reject_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Reject a PROPOSED table",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/match-calibration/thresholds/configs/{id}/revoke": {
+      "post": {
+        "operationId": "RoomMatchCalibrationController_revoke_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "CONFIG_NOT_APPROVED"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Revoke the approved table: no later matcher run reads it (existing runs keep their AUTO entries until they are re-run)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/match-calibration/thresholds/propose": {
+      "post": {
+        "operationId": "RoomMatchCalibrationController_propose_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProposeDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "VERSION_MISMATCH, CONFIG_CONFLICT"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "NOTHING_TO_PROPOSE, MIXED_SCORING"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Derive the per-family table from the labels and store it as PROPOSED (the client sends no numbers)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/match-calibration/tuning": {
+      "get": {
+        "operationId": "RoomMatchCalibrationController_tuning_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Read-only tuning statistics: R1 margin and weights, APPROX_MIN_SIZE, ranking and score bands. Changes nothing.",
         "tags": [
           "admin"
         ]
@@ -27704,6 +28469,161 @@
           }
         ],
         "summary": "The latest scan-to-editor match run of one room (M9-4; owner only)",
+        "tags": [
+          "rooms"
+        ]
+      }
+    },
+    "/api/v1/rooms/{roomId}/match/apply": {
+      "post": {
+        "operationId": "RoomMatchController_apply_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "roomId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MatchApplyDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchApplyResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "MATCH_DISABLED, or NOT_FOUND (room, design or run is not the caller's)."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "MATCH_APPLY_CLAIMED, MATCH_RUN_STALE, VERSION_CONFLICT (details.currentVersion), DESIGN_NOT_FRESH."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Claim the automatic apply of a proposal on a fresh design (M9-4 P1c; idempotent per applyId; nothing is written to the design)",
+        "tags": [
+          "rooms"
+        ]
+      }
+    },
+    "/api/v1/rooms/{roomId}/match/decisions": {
+      "patch": {
+        "operationId": "RoomMatchController_decide_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "roomId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MatchDecisionsDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The merged review state of the design: `{applied?, entries}`."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "DECISION_INVALID: an object not in the proposal, a wrong product or answer."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "MATCH_DISABLED, or NOT_FOUND (room, design or run is not the caller's)."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "DECISIONS_TOO_LARGE"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Record the review state (accepted, swapped, kept, hidden, answered) of scanned objects for one design (M9-4 P1c; idempotent)",
         "tags": [
           "rooms"
         ]

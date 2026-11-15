@@ -7,6 +7,7 @@ import { useSession } from '../auth/session';
 import { purgeCaptureSummaries } from './summaryStorage';
 import { purgeHomeCaptures } from './homeCaptureControl';
 import './objectCrops';
+import { serialized } from './serial';
 import { useCaptureStore } from './store';
 
 export interface RawScanRecord {
@@ -25,13 +26,19 @@ interface RawScansModule {
   roomScanFileURL?: (ownerKey: string, id: string) => Promise<string>;
   deleteRoomScan?: (ownerKey: string, id: string) => Promise<void>;
   deleteRoomScans?: (ownerKey: string, beforeEpochMs: number | null) => Promise<void>;
+  /** M9-3c: removes only the detector block and surface-lane rows of one scan (needs a build that has it). */
+  stripRoomScanDetector?: (ownerKey: string, id: string) => Promise<void>;
 }
 function native() {
   return Platform.OS === 'ios'
     ? requireOptionalNativeModule<RawScansModule>('KeyifCapabilities')
     : null;
 }
-export async function stripRoomScanColors(ownerKey: string, id: string): Promise<void> {
+/** Native strips and deletes of one owner's raw scans never overlap (the consent purge, the sweep and the CAPTURE purge can coincide). */
+const scanFiles = (ownerKey: string) => `scans:${ownerKey}`;
+export const stripRoomScanColors = (ownerKey: string, id: string): Promise<void> =>
+  serialized(scanFiles(ownerKey), () => stripColors(ownerKey, id));
+async function stripColors(ownerKey: string, id: string): Promise<void> {
   const module = native();
   if (Platform.OS === 'ios' && !module?.stripRoomScanColors) throw new Error('UNSUPPORTED');
   await module?.stripRoomScanColors?.(ownerKey, id);
@@ -53,14 +60,18 @@ async function afterDelete(ownerKey: string, removed: (id: string) => boolean) {
   }
   await queryClient.invalidateQueries({ queryKey: ['rawScans', ownerKey] });
 }
-export async function deleteRoomScan(ownerKey: string, id: string): Promise<void> {
+export const deleteRoomScan = (ownerKey: string, id: string): Promise<void> =>
+  serialized(scanFiles(ownerKey), () => deleteOneScan(ownerKey, id));
+async function deleteOneScan(ownerKey: string, id: string): Promise<void> {
   try {
     await native()?.deleteRoomScan?.(ownerKey, id);
   } finally {
     await afterDelete(ownerKey, (current) => current === id);
   }
 }
-export async function deleteRoomScans(ownerKey: string, beforeEpochMs?: number): Promise<void> {
+export const deleteRoomScans = (ownerKey: string, beforeEpochMs?: number): Promise<void> =>
+  serialized(scanFiles(ownerKey), () => deleteScansBefore(ownerKey, beforeEpochMs));
+async function deleteScansBefore(ownerKey: string, beforeEpochMs?: number): Promise<void> {
   try {
     await native()?.deleteRoomScans?.(ownerKey, beforeEpochMs ?? null);
   } finally {
@@ -73,6 +84,53 @@ export async function deleteRoomScans(ownerKey: string, beforeEpochMs?: number):
       );
     }
   }
+}
+
+/**
+ * The scan carries detector data (the `detector` block with camera poses, or the surface-lane rows). A body that cannot be parsed
+ * counts as yes (unusable, and it may hold anything); a read that fails (locked device, transient error) throws, so the caller retries
+ * instead of deleting a scan that may hold no detector data.
+ */
+async function carriesDetectorData(ownerKey: string, id: string): Promise<boolean> {
+  const response = await fetch(await roomScanFileURL(ownerKey, id));
+  let json: unknown;
+  try {
+    json = await response.json();
+  } catch {
+    return true;
+  }
+  return typeof json !== 'object' || json === null || 'detector' in json || 'surfaceSuggestions' in json;
+}
+/**
+ * M9-3c: removes what the on-device detector contributed (the detector block with camera poses and the surface-lane rows) from the
+ * owner's raw scans made before `beforeEpochMs`; the room scan, its geometry, marks and boxes stay (Q4). A build with the native
+ * `stripRoomScanDetector` strips the file. A build without it (JS cannot write the protected file) deletes only the scans that carry
+ * detector data, and keeps the others. Rejects when any scan could not be handled (callers retry). Scan ids start with their epoch ms.
+ */
+export const stripRoomScansDetector = (ownerKey: string, beforeEpochMs: number): Promise<void> =>
+  serialized(scanFiles(ownerKey), () => stripScansDetector(ownerKey, beforeEpochMs));
+async function stripScansDetector(ownerKey: string, beforeEpochMs: number): Promise<void> {
+  const module = native();
+  const failures: unknown[] = [];
+  const deleted = new Set<string>();
+  try {
+    for (const entry of await listRoomScans(ownerKey)) {
+      if (!(Number(entry.id.split('-')[0]) < beforeEpochMs)) continue;
+      try {
+        if (module?.stripRoomScanDetector) await module.stripRoomScanDetector(ownerKey, entry.id);
+        else if (await carriesDetectorData(ownerKey, entry.id)) {
+          await module?.deleteRoomScan?.(ownerKey, entry.id);
+          deleted.add(entry.id);
+        }
+      } catch (error) {
+        failures.push(error);
+      }
+    }
+  } finally {
+    // Like `deleteRoomScan`: a pending review that points at a deleted scan forgets it.
+    await afterDelete(ownerKey, (id) => deleted.has(id));
+  }
+  if (failures.length) throw failures[0];
 }
 
 // A Settings remount is still the same login session. Logout/account switches reset this

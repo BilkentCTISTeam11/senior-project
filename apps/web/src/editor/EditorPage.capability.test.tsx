@@ -236,8 +236,8 @@ describe('design writes declare the scene capabilities', () => {
   it('sends X-Scene-Capabilities: custom-furniture-v1 since 03c, and v2 (run worktops) since 04c', async () => {
     const { SUPPORTED_SCENE_CAPABILITIES, sceneCapabilityHeaders, missingSceneCapabilities } = await vi.importActual<typeof EditorApi>('./editor.api');
     // LV-8f-3: design-walls-v1 is declared (the build renders every kind of the family); the server flag stays off.
-    expect(SUPPORTED_SCENE_CAPABILITIES).toEqual(['custom-furniture-v1', 'custom-furniture-v2', 'modular-v1', 'recess-ceiling-v1', 'curtain-layers-v1', 'skirting-v1', 'material-color-v1', 'design-zones-v1', 'design-walls-v1']);
-    expect(sceneCapabilityHeaders()).toEqual({ 'X-Scene-Capabilities': 'custom-furniture-v1,custom-furniture-v2,modular-v1,recess-ceiling-v1,curtain-layers-v1,skirting-v1,material-color-v1,design-zones-v1,design-walls-v1' });
+    expect(SUPPORTED_SCENE_CAPABILITIES).toEqual(['custom-furniture-v1', 'custom-furniture-v2', 'modular-v1', 'recess-ceiling-v1', 'curtain-layers-v1', 'skirting-v1', 'material-color-v1', 'design-zones-v1', 'design-walls-v1', 'match-origin-v1']);
+    expect(sceneCapabilityHeaders()).toEqual({ 'X-Scene-Capabilities': 'custom-furniture-v1,custom-furniture-v2,modular-v1,recess-ceiling-v1,curtain-layers-v1,skirting-v1,material-color-v1,design-zones-v1,design-walls-v1,match-origin-v1' });
     // A scene with a run worktop opens editable now (nothing missing).
     expect(missingSceneCapabilities({ items: [], kitchenRuns: [{ id: 'r', kind: 'BASE', wall: { wallId: 'w' }, fixedEnd: 'START', inset: 0, worktop: { finish: 'oak' } }] })).toEqual([]);
   });
@@ -390,5 +390,47 @@ describe('MOD-3b §3.1: EditorPage wires the modular catalogue', () => {
     expect(useEditorStore.getState().modularEnabled).toBe(false);
     expect(useEditorStore.getState().modularCatalog).toBeNull();
     act(() => root.unmount());
+  });
+});
+
+describe('M9-4 P1c: a refused matcher origin never bricks the save', () => {
+  let root: ReturnType<typeof createRoot>;
+  const refused = () => new ApiError({ statusCode: 422, code: 'MATCH_ORIGIN_INVALID', message: 'x', details: { reason: 'not-a-scan-replacement', itemIds: ['m1'] } });
+  const item = (id: string, origin: 'MATCH' | 'MANUAL') => ({ id, productId: 'p', variantId: null, assetVersion: 1, position: { x: 1, y: 0, z: 1 }, rotationY: 0, anchor: 'FLOOR' as const, origin });
+  beforeEach(() => {
+    mocks.mutateAsync.mockReset();
+    mocks.design = {};
+    mocks.room = {};
+    useEditorStore.getState().load({ designId: 'd', roomId: 'r', name: 'D', version: 1, products: [], room: roomDoc as never, scene: { ...emptyScene('r'), items: [item('m1', 'MATCH'), item('k', 'MATCH')] } });
+    useEditorStore.setState({ dirty: true });
+    root = createRoot(document.createElement('div'));
+    act(() => root.render(<EditorPage />));
+  });
+  afterEach(() => act(() => root.unmount()));
+
+  it('turns the listed items into the user\'s own placements and saves once more (the other matcher item keeps its origin)', async () => {
+    mocks.mutateAsync.mockRejectedValueOnce(refused());
+    mocks.mutateAsync.mockImplementationOnce(async () => ({ version: 2, scene: useEditorStore.getState().scene }));
+    await act(async () => (mocks.shell.props!.onSave as () => Promise<void>)());
+    expect(mocks.mutateAsync).toHaveBeenCalledTimes(2);
+    const retried = mocks.mutateAsync.mock.calls[1]![0].scene.items as { id: string; origin: string }[];
+    expect(retried.map((i) => [i.id, i.origin])).toEqual([['m1', 'MANUAL'], ['k', 'MATCH']]);
+    expect(useEditorStore.getState().dirty).toBe(false);
+    expect(mocks.shell.props!.saveError ?? null).toBeNull();
+  });
+
+  it('demotes once only: a second refusal is a plain save error, and a quota refusal after the demotion shows the normal quota message', async () => {
+    mocks.mutateAsync.mockRejectedValue(refused());
+    await act(async () => (mocks.shell.props!.onSave as () => Promise<void>)());
+    expect(mocks.mutateAsync).toHaveBeenCalledTimes(2);
+    expect(mocks.shell.props!.saveError).toBeTruthy();
+    mocks.mutateAsync.mockReset();
+    mocks.navigate.mockReset();
+    useEditorStore.getState().load({ designId: 'd', roomId: 'r', name: 'D', version: 1, products: [], room: roomDoc as never, scene: { ...emptyScene('r'), items: [item('m1', 'MATCH')] } });
+    useEditorStore.setState({ dirty: true });
+    mocks.mutateAsync.mockRejectedValueOnce(refused()).mockRejectedValueOnce(new ApiError({ statusCode: 403, code: 'QUOTA_EXCEEDED', message: 'x' }));
+    await act(async () => (mocks.shell.props!.onSave as () => Promise<void>)());
+    // The demoted item now uses the quota: the normal quota path follows (a manual save goes to the plans page, an autosave shows the message).
+    expect(mocks.navigate).toHaveBeenCalledWith('/plans', { state: { reason: 'quota' } });
   });
 });

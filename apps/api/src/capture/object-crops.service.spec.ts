@@ -17,6 +17,7 @@ function harness(opts: { allowed?: boolean; storageOn?: boolean; room?: boolean 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const prisma: Record<string, any> = {
     $queryRaw: vi.fn(async () => (state.room ? [{ id: ROOM }] : [])),
+    $executeRaw: vi.fn(async () => 0),
     $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
     room: { findFirst: vi.fn(async () => (state.room ? { id: ROOM } : null)) },
     roomObjectCrop: {
@@ -279,6 +280,26 @@ describe('ObjectCropsService', () => {
     h.prisma.$queryRaw.mockResolvedValueOnce([{ locked: true }]);
     h.prisma.roomObjectCrop.findMany.mockResolvedValueOnce([]);
     expect(await h.service.sweepExclusive()).toEqual({ removed: 0, failed: 0 });
+  });
+
+  it('the scheduled sweep also nulls the detection summaries and strips the surface copies of deleted rooms and accounts and of accounts without ROOM_DETECTOR (no age limit)', async () => {
+    h.prisma.$queryRaw.mockResolvedValueOnce([{ locked: true }]);
+    h.prisma.roomObjectCrop.findMany.mockResolvedValueOnce([]);
+    h.prisma.$executeRaw.mockClear();
+    await h.service.sweepExclusive();
+    const sql = h.prisma.$executeRaw.mock.calls.map((c: unknown[][]) => String(c[0]!.join('?')));
+    expect(sql).toHaveLength(5);
+    expect(sql[0]).toMatch(/UPDATE rooms r SET detection_summary = NULL/);
+    expect(sql[1]).toMatch(/UPDATE room_match_runs m SET proposal = proposal - 'surface'/);
+    expect(sql[2]).toMatch(/UPDATE room_match_design_state s/);
+    // audit 2026-11-15 (LOW): then the run and review-state rows of soft-deleted rooms go (a best-effort dropRoomRuns that failed leaves them)
+    expect(sql[3]).toMatch(/DELETE FROM room_match_design_state s .*r\.deleted_at IS NOT NULL/s);
+    expect(sql[4]).toMatch(/DELETE FROM room_match_runs m .*r\.deleted_at IS NOT NULL/s);
+    for (const q of sql.slice(0, 3)) {
+      expect(q).toMatch(/deleted_at IS NOT NULL/);
+      expect(q).toMatch(/NOT \('ROOM_DETECTOR' = ANY\(u\.features\)\)/);
+      expect(q).not.toMatch(/interval|now\(\)|created_at|updated_at/i); // owner decision: no N-day expiry
+    }
   });
 
   it('the retention sweep asks for old crops, deleted rooms or accounts and accounts without the flag, objects before rows', async () => {

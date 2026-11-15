@@ -96,6 +96,14 @@ export const envSchema = z.object({
    * The `matcher` container has its own switch of the same name in infra/.env.matcher.
    */
   ROOM_MATCH_ENABLED: bool.default(false),
+  /**
+   * M9-4 P1d calibration page (docs/tasks/mobile/M9-4-P1d-calibration-spec.md 2). All three must be set for the owner-only routes to answer; any
+   * other state (flag off, an empty or malformed list) is 404 CALIBRATION_DISABLED. ADMIN_IDS: the owner's admin account(s); USER_IDS: the owner's
+   * own test END_USER accounts whose rooms and crops may be shown. Comma-separated uuids.
+   */
+  ROOM_MATCH_CALIBRATION_ENABLED: bool.default(false),
+  ROOM_MATCH_CALIBRATION_ADMIN_IDS: optionalString,
+  ROOM_MATCH_CALIBRATION_USER_IDS: optionalString,
 
   DATABASE_URL: z.string().min(1),
   REDIS_URL: z.string().min(1).default('redis://localhost:6379'),

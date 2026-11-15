@@ -267,6 +267,7 @@ The table header is in English and is kept short. Abbreviations:
      `ROOM_MATCH_AUTO_PUBLIC` (default false). It may be turned on per family only when the one-sided Clopper-Pearson lower bound
      is ≥ 0.90. The values are stored in `params` of the matcher config (a code constant with a
      version, never a home-directory file). `MATCHER_VERSION` bumps, so all rooms re-run.
+- **Amendment (P1d, 2026-11-14):** the owner's approval of the per-family `T_auto` table is recorded as a DB row (`room_match_threshold_configs`, status APPROVED), because a code constant plus a `MATCHER_VERSION` bump would orphan every label (derivations never mix versions). The matcher does not read the row until a later phase (P1d-2) with its own approval; see `M9-4-P1d-calibration-spec.md` 8.4.
 - The GENERIC cut-off (decision 4, "belli bir eşiğe kadar") is set the same way: GENERIC is offered when the best product is below
   `T_choose`. The owner chooses per family whether GENERIC is shown by default or only on request.
 

@@ -6,6 +6,7 @@ import { fetchWithoutNativeCacheBuster } from '../api/nativeFetch';
 import { queryClient } from '../api/queryClient';
 import { useSession } from '../auth/session';
 import { API_URL } from '../config';
+import { consentCurrent } from './detectorConsent';
 import { objectCropStats } from './objectCrops';
 import type { CaptureFrame } from './types';
 
@@ -16,8 +17,8 @@ import type { CaptureFrame } from './types';
  * own retention). Retries are in process (3 attempts per request); a killed app does not resume.
  */
 export interface GenUploadResult {
-  /** `network`: not on an unmetered Wi-Fi path, the GEN pass did not start. */
-  skipped: 'network' | 'owner' | null;
+  /** `network`: not on an unmetered Wi-Fi path, the GEN pass did not start. `consent`: OBJECT_PHOTOS_GEN is not current. */
+  skipped: 'network' | 'owner' | 'consent' | null;
   uploaded: number;
   /** Views the server already held with the same sha256 (a resumed upload). */
   unchanged: number;
@@ -55,7 +56,10 @@ export interface CropUploadDeps {
   manifest: (roomId: string, body: ManifestBody) => Promise<void>;
   read: (ownerKey: string, scanId: string, file: string) => Promise<ReadCrop | null>;
   owner: () => string | undefined;
+  /** MATCH photos: the account is flagged and OBJECT_PHOTOS is current (M9-3c). */
   flagged: () => boolean;
+  /** GEN views: OBJECT_PHOTOS_GEN is current (M9-3c). Absent = allowed (the MATCH check already ran). */
+  genAllowed?: () => boolean;
   /** GEN photos go on Wi-Fi only. true / false, or null when the device cannot tell (the pass then runs). Absent = null. */
   wifi?: () => Promise<boolean | null>;
 }
@@ -69,10 +73,6 @@ const FILE = /^([0-9A-Fa-f-]{36})\/([0-7])\.jpg$/;
 const GEN_FILE = /^([0-9A-Fa-f-]{36})\/gen-([0-3])\.jpg$/;
 const GEN_PARALLEL = 3;
 const GEN_PER_OBJECT = 4;
-
-export function cropsFlagged(me: Pick<Me, 'entitlements'> & { features?: readonly string[] } | undefined): boolean {
-  return !!me?.features?.includes('ROOM_DETECTOR') && !!me.entitlements.captureEnabled;
-}
 
 /**
  * Pairs each RoomPlan object id kept in the saved room with the id the server gave that object. The server assigns new
@@ -188,7 +188,8 @@ const defaultDeps: CropUploadDeps = {
     return (await native?.readObjectCrop?.(ownerKey, scanId, file)) ?? null;
   },
   owner: () => useSession.getState().principal?.id,
-  flagged: () => cropsFlagged(queryClient.getQueryData<Me>(['me'])),
+  flagged: () => consentCurrent(queryClient.getQueryData<Me>(['me']), 'OBJECT_PHOTOS'),
+  genAllowed: () => consentCurrent(queryClient.getQueryData<Me>(['me']), 'OBJECT_PHOTOS_GEN'),
   async wifi() {
     const native = Platform.OS === 'ios' ? requireOptionalNativeModule<CropReadModule>('KeyifCapabilities') : null;
     // A probe that fails is not Wi-Fi (GEN photos are large; never fall back to cellular). No native module: nothing to upload anyway.
@@ -213,11 +214,16 @@ export async function uploadObjectCrops(
     for (const crop of files) {
       // Sign-out or an account switch stops the upload; the sidecar is removed by the session subscription.
       if (deps.owner() !== job.ownerKey) return { ...result, skipped: 'owner' };
+      // A withdrawal during the pass stops it at once (the server refuses too).
+      if (!deps.flagged()) return { ...result, skipped: 'off' };
       const read = await deps.read(job.ownerKey, job.rawScanId, crop.file).catch(() => null);
       if (!read) { result.failed++; continue; }
       let done = false;
       for (let attempt = 0; attempt < ATTEMPTS && !done; attempt++) {
         if (attempt > 0) await deps.sleep(BACKOFF_MS[attempt - 1]!);
+        // Right before every send (after the read and the backoff): the person may have signed out, switched account or withdrawn meanwhile.
+        if (deps.owner() !== job.ownerKey) return { ...result, skipped: 'owner' };
+        if (!deps.flagged()) return { ...result, skipped: 'off' };
         const answer = await deps.put(job.roomId, crop, decode(read.base64)).catch(() => ({ status: 0 }) as { status: number; code?: string });
         if (answer.status === 200) { done = true; break; }
         // The flag, the plan or the room is gone, or the session ended: nothing more to upload.
@@ -226,13 +232,14 @@ export async function uploadObjectCrops(
       }
       if (done) { result.uploaded++; stored.push(crop); } else result.failed++;
     }
-    if (stored.length) {
+    // The manifest names photos the server holds; it is not sent for another account or after a withdrawal.
+    if (stored.length && deps.owner() === job.ownerKey && deps.flagged()) {
       const byObject = new Map<string, { index: number; meta: Record<string, unknown> }[]>();
       for (const crop of stored) byObject.set(crop.objectId, [...(byObject.get(crop.objectId) ?? []), { index: crop.index, meta: crop.meta }]);
       await deps.manifest(job.roomId, { objects: [...byObject].map(([objectRef, crops]) => ({ objectRef, crops })) }).catch(() => {});
     }
     // The GEN pass is separate and comes after MATCH; whatever it does never changes the MATCH result above.
-    if (views.length) result.gen = await uploadGenViews(job, views, deps);
+    if (views.length) result.gen = deps.genAllowed?.() === false ? { skipped: 'consent', uploaded: 0, unchanged: 0, failed: 0 } : await uploadGenViews(job, views, deps);
   } catch {
     // Best effort: a failure here never reaches the save.
   }
@@ -259,6 +266,7 @@ async function uploadGenViews(
     while (!stop && next < views.length) {
       const crop = views[next++]!;
       if (deps.owner() !== job.ownerKey) { gen.skipped = 'owner'; stop = true; return; }
+      if (deps.genAllowed?.() === false) { gen.skipped = 'consent'; stop = true; return; }
       const read = await deps.read(job.ownerKey, job.rawScanId!, crop.file).catch(() => null);
       if (!read) { gen.failed++; continue; }
       let done = false;
@@ -266,6 +274,7 @@ async function uploadGenViews(
         if (attempt > 0) await deps.sleep(BACKOFF_MS[attempt - 1]!);
         // A sign-out or account switch during the backoff must not send one more photo under the new session.
         if (deps.owner() !== job.ownerKey) { gen.skipped = 'owner'; stop = true; break; }
+        if (deps.genAllowed?.() === false) { gen.skipped = 'consent'; stop = true; break; }
         const answer = await deps.put(job.roomId, crop, decode(read.base64)).catch(() => ({ status: 0 }) as { status: number; code?: string; unchanged?: boolean });
         if (answer.status === 200) { done = true; if (answer.unchanged) gen.unchanged++; else gen.uploaded++; break; }
         if (answer.status === 401 || answer.status === 404) { stop = true; break; }
@@ -275,7 +284,7 @@ async function uploadGenViews(
     }
   };
   await Promise.all(Array.from({ length: Math.min(GEN_PARALLEL, views.length) }, work));
-  if (stored.length && deps.owner() === job.ownerKey) {
+  if (stored.length && deps.owner() === job.ownerKey && deps.genAllowed?.() !== false) {
     const byObject = new Map<string, { kind: 'GEN'; index: number; meta: Record<string, unknown> }[]>();
     for (const crop of stored) byObject.set(crop.objectId, [...(byObject.get(crop.objectId) ?? []), { kind: 'GEN', index: crop.index, meta: crop.meta }]);
     await deps.manifest(job.roomId, { objects: [...byObject].map(([objectRef, crops]) => ({ objectRef, crops })) }).catch(() => {});
