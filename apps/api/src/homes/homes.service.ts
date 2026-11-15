@@ -312,12 +312,18 @@ export class HomesService {
    * `userId` has none (rooms written by the old API during a deploy, or inserted directly by fixtures). It acts only on
    * the caller's own rooms (another user's or an unknown room returns null). The space row is read FOR SHARE so a
    * concurrent move (which updates it) is waited for. Designs of the room still without a home (written by the old API
-   * during the deploy window) get its home in both branches. Returns null for templates, orphans and deleted rooms.
+   * during the deploy window) get its home in both branches. Returns null for templates, orphans and deleted rooms (in both branches: the existing branch re-reads the room under the space lock).
    */
   async ensureHome(tx: Tx, userId: string, roomId: string): Promise<{ homeId: string; spaceId: string } | null> {
     const existing = await this.spaceForShare(tx, userId, roomId);
-    // The existing branch does not check deleted_at/is_template: callers must have verified the room is live.
     if (existing) {
+      // Review 2 A3: the space lock above may have waited for a merge or a room delete that committed meanwhile (the space row stays,
+      // only the room is soft-deleted). The caller's own liveness check ran BEFORE that wait, so the room is read again here, in a new
+      // statement (READ COMMITTED: it sees the commit), while the space lock is held: a writer that soft-deletes the room holds that
+      // lock (the merge, `RoomsService.softDeleteRoomInTx`), so no delete can commit between this read and the caller's insert.
+      const live = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM rooms WHERE id = ${roomId} AND user_id = ${userId} AND deleted_at IS NULL AND is_template = false`;
+      if (live.length === 0) return null;
       await tx.design.updateMany({ where: { roomId, homeId: null }, data: { homeId: existing.homeId } });
       return existing;
     }

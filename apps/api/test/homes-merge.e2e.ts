@@ -43,13 +43,14 @@ describe('homes merge', () => {
    * B has a door on that shared wall (it moves to A), one on its interior wall to the Hall X (dropped, the connection goes stale) and
    * one to A (the connection goes). B holds a captured stair, a sofa and a column. Upstairs C is a level above, joined to B by a STAIR.
    */
-  async function nested(u: User, o: { bFloor?: Vec2[]; bCeiling?: number; bObjects?: unknown[]; bKind?: string; bDoors?: unknown[]; bX?: number; bZ?: number; stair?: boolean; bStructures?: unknown[] } = {}) {
-    const a = await save(u, body({ name: 'Corridor', kind: 'CORRIDOR', floorPolygon: rect(6, 5), openings: [door(1, 1.0)], homeName: 'Evim' }));
+  async function nested(u: User, o: { bFloor?: Vec2[]; bCeiling?: number; bObjects?: unknown[]; bKind?: string; bDoors?: unknown[]; bX?: number; bZ?: number; stair?: boolean; bStructures?: unknown[]; aOpenings?: unknown[]; aKind?: string; bStructureOpenings?: unknown[] } = {}) {
+    const a = await save(u, body({ name: 'Corridor', kind: o.aKind ?? 'CORRIDOR', floorPolygon: rect(6, 5), openings: o.aOpenings ?? [door(1, 1.0)], homeName: 'Evim' }));
     const b = await save(u, body({
       homeId: a.homeId, name: 'Stairs', kind: o.bKind ?? 'STAIR_HALL', floorPolygon: o.bFloor ?? rect(2, 2), ceilingHeight: o.bCeiling ?? 4,
       openings: o.bDoors ?? [door(3, 0.4), door(1, 0.4), door(0, 0.5)], x: o.bX ?? 0, z: o.bZ ?? 1,
       capturedObjects: o.bObjects ?? [stairBox, sofa],
       structures: o.bStructures ?? [{ id: 's-0', kind: 'COLUMN', shape: 'RECT', x: 1, z: 1, width: 0.3, depth: 0.3, rotationY: 0 }],
+      ...(o.bStructureOpenings ? { structureOpenings: o.bStructureOpenings } : {}),
     }));
     const x = await save(u, body({ homeId: a.homeId, name: 'Hall', kind: 'ROOM', floorPolygon: rect(3, 3), openings: [door(0, 0.5), door(0, 1.8)], x: 10, z: 0 }));
     const c = await save(u, body({ homeId: a.homeId, name: 'Upstairs', levelElevation: 2.8, levelName: '1. kat', x: 0, z: 0 }));
@@ -151,6 +152,35 @@ describe('homes merge', () => {
     expect(named.body.code).toBe('CAPTURE_SPACE_NOT_FOUND');
   });
 
+  it('A1: a design copy of a merged room (copy-invite accept) hands the recipient no zones and no string naming the owner’s spaces or home', async () => {
+    const owner = await user();
+    const other = await user();
+    const f = await nested(owner, { stair: false });
+    const res = await merged(owner, f, 200);
+    expect(res.merge.zone.id).toBe(`zm_${f.b.spaceId}`);
+    const mine = (await t.http().post(`${api}/designs`).set(bearer(owner.accessToken)).send({ roomId: f.a.room.id, name: 'Paylaşılan' }).expect(201)).body;
+    const invite = (await t.http().post(`${api}/designs/${mine.id}/copy-invites`).set(bearer(owner.accessToken)).expect(201)).body;
+    const accepted = (await t.http().post(`${api}/copy-invites/${invite.code}/accept`).set(bearer(other.accessToken)).expect(201)).body;
+
+    const copiedRoom = (await t.http().get(`${api}/rooms/${accepted.roomId}`).set(bearer(other.accessToken)).expect(200)).body;
+    const copiedDesign = (await t.http().get(`${api}/designs/${accepted.designId}`).set(bearer(other.accessToken)).expect(200)).body;
+    const copiedHome = await home(other, copiedRoom.homeId);
+    const stored = await roomDoc(accepted.roomId);
+    expect(copiedRoom.document.zones ?? []).toEqual([]);
+    expect(stored.zones ?? []).toEqual([]);
+    const readSpace = copiedHome.spaces.find((s: { room: { id: string } }) => s.room.id === accepted.roomId);
+    expect(readSpace.room.zones ?? []).toEqual([]);
+    // Nothing the recipient can read names a space or the home of the owner (the zone id was zm_<space id>).
+    const owned = [f.a.spaceId, f.b.spaceId, f.x.spaceId, f.c.spaceId, f.homeId, f.a.room.id, f.b.room.id];
+    for (const [label, doc] of [['room read', copiedRoom], ['home read', copiedHome], ['design read', copiedDesign], ['stored document', stored]] as const) {
+      const text = JSON.stringify(doc);
+      expect(text, label).not.toContain('zm_');
+      for (const id of owned) expect(text, `${label} holds ${id}`).not.toContain(id);
+    }
+    // The owner keeps the zone (the copy never touched the original).
+    expect((await roomDoc(f.a.room.id)).zones).toHaveLength(1);
+  });
+
   it('dryRun answers the same summary without home, and writes nothing (row counts, updatedAt and the stale base are all unchanged)', async () => {
     const u = await user();
     const f = await nested(u);
@@ -203,6 +233,56 @@ describe('homes merge', () => {
     const res = await merged(u, f, 409);
     expect(res).toMatchObject({ code: 'ROOM_HAS_DESIGN', details: { roomId: f.a.room.id, name: 'Corridor', count: 1 } });
     expect(await counts(f)).toEqual(before);
+  });
+
+  const win = (wallIndex: number, offset: number) => ({ type: 'WINDOW', wallIndex, width: 0.5, height: 1.2, sillHeight: 0.9, offset });
+  /** 20 windows on A's walls, none on the span (u 2.3 to 3.3 of the left wall) where B's shared-wall door would land. */
+  const twentyOpenings = () => [
+    ...[0.1, 1.0, 1.9, 2.8, 3.7, 4.6].map((o) => win(0, o)),
+    ...[0.1, 1.0, 1.9, 2.8, 3.7].map((o) => win(1, o)),
+    ...[0.1, 1.0, 1.9, 2.8, 3.7].map((o) => win(2, o)),
+    ...[0.2, 0.9, 1.6, 4.0].map((o) => win(3, o)),
+  ];
+
+  it('A4: a merge that would leave A with more than 20 wall openings is 422 MERGE_TOO_LARGE (dry run too), nothing is written, and A can still be edited', async () => {
+    const u = await user();
+    const f = await nested(u, { aOpenings: twentyOpenings(), bDoors: [door(3, 0.4)], stair: false });
+    expect(f.a.room.document.openings).toHaveLength(20);
+    const before = await counts(f);
+    const dry = (await merge(u, f.homeId, f.b.spaceId, { intoSpaceId: f.a.spaceId, dryRun: true }).expect(422)).body;
+    expect(dry.code).toBe('MERGE_TOO_LARGE');
+    const res = await merged(u, f, 422);
+    expect(res.code).toBe('MERGE_TOO_LARGE');
+    // The counts are in the details whichever layer (this API guard or a newer engine) refused; the exact keys are pinned in merge.rules.spec.ts.
+    expect(JSON.stringify(res.details)).toContain('21');
+    expect(await counts(f)).toEqual(before);
+    expect(await t.prisma.room.count({ where: { id: f.b.room.id, deletedAt: null } })).toBe(1);
+    // A is untouched: it can still be PATCHed with its own 20 openings.
+    const read = (await t.http().get(`${api}/rooms/${f.a.room.id}`).set(bearer(u.accessToken)).expect(200)).body;
+    const own = read.document.openings.map(({ id: _id, ...o }: Record<string, unknown>) => o);
+    await t.http().patch(`${api}/rooms/${f.a.room.id}`).set(bearer(u.accessToken)).send({ openings: own, baseUpdatedAt: read.updatedAt }).expect(200);
+    // With one window fewer on A the same merge fits (the door moves, 20 in total).
+    const g = await nested(u, { aOpenings: twentyOpenings().slice(0, 19), bDoors: [door(3, 0.4)], stair: false });
+    const ok = await merged(u, g, 200);
+    expect(ok.merge.moved.openings).toBe(1);
+    expect((await roomDoc(g.a.room.id)).openings).toHaveLength(20);
+  });
+
+  it('item 5: a connection through an interior-wall opening of B that moved with its id stays on that opening and is not stale', async () => {
+    const u = await user();
+    // B's interior wall runs from B's left wall (= A's left wall) across B at z = 1 (A frame z = 2); its door is the connection's opening.
+    const partition = { id: 'w-0', kind: 'WALL', shape: 'RECT', x: 1, z: 1, width: 2, depth: 0.1, rotationY: 0 };
+    const partitionDoor = { id: 'so-0', structureId: 'w-0', type: 'DOOR', width: 0.8, height: 2, offset: 0.5 };
+    const f = await nested(u, { bDoors: [], stair: false, bObjects: [], bStructures: [partition], bStructureOpenings: [partitionDoor] });
+    const bDoc = await roomDoc(f.b.room.id);
+    const soId = bDoc.structureOpenings![0]!.id;
+    await connect(u, f.homeId, { kind: 'DOOR', spaceAId: f.b.spaceId, spaceBId: f.x.spaceId, openingAId: soId, openingBId: f.x.room.document.openings[0]!.id });
+    const res = await merged(u, f, 200);
+    expect(res.merge.moved.structureOpenings).toBe(1);
+    expect(res.merge.connections).toMatchObject({ removed: 0, repointed: 1, stale: 0 });
+    expect((await roomDoc(f.a.room.id)).structureOpenings!.map((o) => o.id)).toEqual([soId]);
+    const conn = res.home.connections.find((c: { kind: string }) => c.kind === 'DOOR');
+    expect(conn).toMatchObject({ spaceAId: f.a.spaceId, spaceBId: f.x.spaceId, openingAId: soId, stale: false, source: 'USER' });
   });
 
   it('a pair that is not nested is 422 with the engine code and its numbers', async () => {
@@ -271,6 +351,65 @@ describe('homes merge', () => {
     await merge(other, f.homeId, f.b.spaceId, { intoSpaceId: f.a.spaceId, baseUpdatedAt: base }).expect(404);
   });
 
+  it('item 9: the replay marker cannot be hand-made: a zone id starting zm_ is refused on every write unless the stored document already holds it', async () => {
+    const u = await user();
+    const f = await nested(u, { stair: false });
+    const zone = (id: string, polygon = [[0, 0], [2, 0], [2, 2], [0, 2]]) => ({ id, name: 'Sahte', roomType: null, polygon, source: 'USER' });
+    const east = [[3, 1], [5, 1], [5, 3], [3, 3]]; // clear of the merge's zone (x 0 to 2, z 1 to 3)
+    const patchA = (body: Record<string, unknown>) => t.http().patch(`${api}/rooms/${f.a.room.id}`).set(bearer(u.accessToken)).send(body);
+    // Forging the marker of a room that was deleted by hand: refused, so the retry is a plain 404, never a "replay".
+    await t.http().delete(`${api}/rooms/${f.b.room.id}`).set(bearer(u.accessToken)).expect(204);
+    const forged = await patchA({ zones: [zone(`zm_${f.b.spaceId}`)] }).expect(400);
+    expect(forged.body).toMatchObject({ code: 'ZONES_INVALID' });
+    expect((await roomDoc(f.a.room.id)).zones ?? []).toEqual([]);
+    const retry = await merge(u, f.homeId, f.b.spaceId, { intoSpaceId: f.a.spaceId, baseUpdatedAt: (await home(u, f.homeId)).updatedAt }).expect(404);
+    expect(retry.body.code).toBe('NOT_FOUND');
+    // Every create path refuses it too.
+    const poly = [[0, 0], [4, 0], [4, 4], [0, 4]];
+    // The code is asserted, not just the status: a 400 VALIDATION_FAILED (an unknown field) would pass a bare .expect(400) without testing the guard.
+    const refusedPolygon = await t.http().post(`${api}/rooms/polygon`).set(bearer(u.accessToken)).send({ name: 'Z', ceilingHeight: 2.6, floorPolygon: poly, zones: [zone('zm_whatever')] }).expect(400);
+    expect(refusedPolygon.body.code).toBe('ZONES_INVALID');
+    const refusedCapture = await t.http().post(`${api}/homes/capture/rooms`).set(bearer(u.accessToken)).send(body({ zones: [zone('zm_whatever')] })).expect(400);
+    expect(refusedCapture.body.code).toBe('ZONES_INVALID');
+    // A merge's own zone is allowed to be re-sent unchanged (an editor sends stored ids back), and other ids stay free.
+    const g = await nested(u, { stair: false });
+    await merged(u, g, 200);
+    const stored = (await roomDoc(g.a.room.id)).zones!;
+    expect(stored.map((z) => z.id)).toEqual([`zm_${g.b.spaceId}`]);
+    await t.http().patch(`${api}/rooms/${g.a.room.id}`).set(bearer(u.accessToken)).send({ zones: [...stored, zone('mutfak', east)] }).expect(200);
+    await t.http().patch(`${api}/rooms/${g.a.room.id}`).set(bearer(u.accessToken)).send({ zones: [...stored, zone(`zm_${g.x.spaceId}`, east)] }).expect(400);
+    // The real replay still works.
+    const again = (await merge(u, g.homeId, g.b.spaceId, { intoSpaceId: g.a.spaceId, baseUpdatedAt: '2020-01-01T00:00:00.000Z' }).expect(200)).body;
+    expect(again.replay).toBe(true);
+  });
+
+  it('item 7a: objects that move into a CAPTURE room that had no scan status and no objects (a copy) queue its capture check; a zone-only merge does not', async () => {
+    const u = await user();
+    const f = await nested(u, { stair: false });
+    // The state of a design copy / a pre-M8 scan: source CAPTURE, no status, nothing scanned in it.
+    await t.prisma.$executeRaw`UPDATE rooms SET capture_status = NULL WHERE id = ${f.a.room.id}`;
+    expect((await t.prisma.room.findUniqueOrThrow({ where: { id: f.a.room.id } })).captureStatus).toBeNull();
+    await merged(u, f, 200);
+    expect((await roomDoc(f.a.room.id)).capturedObjects).toHaveLength(2);
+    expect((await t.prisma.room.findUniqueOrThrow({ where: { id: f.a.room.id } })).captureStatus).toBe('PENDING');
+    // Nothing moves (B scanned empty): the zone alone is invisible to the capture fingerprint, so the status stays as it was.
+    const g = await nested(u, { stair: false, bDoors: [], bObjects: [], bStructures: [] });
+    await t.prisma.$executeRaw`UPDATE rooms SET capture_status = NULL WHERE id = ${g.a.room.id}`;
+    await merged(u, g, 200);
+    expect((await t.prisma.room.findUniqueOrThrow({ where: { id: g.a.room.id } })).captureStatus).toBeNull();
+  });
+
+  it('item 7b (pinned, not a gap): objects that move into a hand-drawn room get no capture status: the worker only reads source CAPTURE rows', async () => {
+    const u = await user();
+    const hand = (await t.http().post(`${api}/rooms/polygon`).set(bearer(u.accessToken)).send({ name: 'El çizimi', ceilingHeight: 2.6, floorPolygon: rect(6, 5) }).expect(201)).body as { id: string; homeId: string; spaceId: string };
+    const b = await save(u, body({ homeId: hand.homeId, name: 'Stairs', kind: 'STAIR_HALL', floorPolygon: rect(2, 2), x: 0, z: 1, capturedObjects: [sofa] }));
+    const res = (await merge(u, hand.homeId, b.spaceId, { intoSpaceId: hand.spaceId, baseUpdatedAt: (await home(u, hand.homeId)).updatedAt }).expect(200)).body;
+    expect(res.merge.moved.objects).toBe(1);
+    const row = await t.prisma.room.findUniqueOrThrow({ where: { id: hand.id } });
+    expect(row.source).toBe('CONFIGURATOR_POLYGON');
+    expect(row.captureStatus).toBeNull(); // PENDING would never clear: apps/worker/src/room-capture.ts reads and writes `source = 'CAPTURE'` rows only
+  });
+
   it('a merge that made no zone has no marker: the retry is 404 and the client reloads', async () => {
     const u = await user();
     const f = await nested(u, { bFloor: rect(0.8, 0.8), bDoors: [], bStructures: [], bObjects: [], stair: false });
@@ -296,5 +435,108 @@ describe('homes merge', () => {
     expect(doc.capturedObjects).toHaveLength(2);
     expect(await t.prisma.room.count({ where: { id: f.b.room.id, deletedAt: null } })).toBe(0);
     expect(await t.prisma.homeConnection.count({ where: { homeId: f.homeId, OR: [{ spaceAId: f.b.spaceId }, { spaceBId: f.b.spaceId }] } })).toBe(0);
+  });
+  const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+  const createDesign = (u: User, roomId: string) => t.http().post(`${api}/designs`).set(bearer(u.accessToken)).send({ roomId, name: 'Yeni' });
+
+  it('A3 (ordered): a design create that waits on the merge’s lock is 404 afterwards and leaves no live design on the deleted room', async () => {
+    const u = await user();
+    const f = await nested(u, { stair: false });
+    // The test holds B's space row, then lets the merge queue first and the design create second: the same order the review's probe hit.
+    let release!: () => void;
+    let held!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const hasLock = new Promise<void>((resolve) => (held = resolve));
+    const holder = t.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM home_spaces WHERE id = ${f.b.spaceId} FOR UPDATE`;
+      held();
+      await gate;
+    }, { timeout: 30_000 });
+    await hasLock;
+    const base = (await home(u, f.homeId)).updatedAt;
+    const mergeP = merge(u, f.homeId, f.b.spaceId, { intoSpaceId: f.a.spaceId, baseUpdatedAt: base }).then((r) => r);
+    await sleep(300);
+    const createP = createDesign(u, f.b.room.id).then((r) => r);
+    await sleep(300);
+    release();
+    await holder;
+    const [m, c] = await Promise.all([mergeP, createP]);
+    expect(m.status).toBe(200);
+    expect(c.status).toBe(404);
+    expect(c.body.code).toBe('NOT_FOUND');
+    expect(await t.prisma.design.count({ where: { roomId: f.b.room.id, deletedAt: null } })).toBe(0);
+    expect(await t.prisma.design.count({ where: { roomId: f.b.room.id } })).toBe(0);
+  });
+
+  it('A3 (same root, DELETE /rooms/:id): a design create that waits behind a room delete is 404 afterwards too', async () => {
+    const u = await user();
+    const f = await nested(u, { stair: false });
+    let release!: () => void;
+    let held!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const hasLock = new Promise<void>((resolve) => (held = resolve));
+    const holder = t.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM home_spaces WHERE id = ${f.b.spaceId} FOR UPDATE`;
+      held();
+      await gate;
+    }, { timeout: 30_000 });
+    await hasLock;
+    const removeP = t.http().delete(`${api}/rooms/${f.b.room.id}`).set(bearer(u.accessToken)).then((r) => r);
+    await sleep(300);
+    const createP = createDesign(u, f.b.room.id).then((r) => r);
+    await sleep(300);
+    release();
+    await holder;
+    const [rm, c] = await Promise.all([removeP, createP]);
+    expect(rm.status).toBe(204);
+    expect(c.status).toBe(404);
+    expect(await t.prisma.design.count({ where: { roomId: f.b.room.id, deletedAt: null } })).toBe(0);
+  });
+
+  it('A3 (free-running, 12 iterations): a design created while a merge runs never ends up live on the deleted room, and nothing answers 500', async () => {
+    for (let i = 0; i < 12; i++) {
+      const u = await user(); // a fresh account per iteration: one account's room quota is smaller than 12 fixtures
+      const f = await nested(u, { stair: false });
+      const base = (await home(u, f.homeId)).updatedAt;
+      const mergeP = merge(u, f.homeId, f.b.spaceId, { intoSpaceId: f.a.spaceId, baseUpdatedAt: base }).then((r) => r);
+      await sleep((i % 4) * 5);
+      const createP = createDesign(u, f.b.room.id).then((r) => r);
+      const [m, c] = await Promise.all([mergeP, createP]);
+      expect([m.status, c.status], `iteration ${i}`).not.toContain(500);
+      expect(m.status, `iteration ${i}: merge`).toBe(200);
+      expect([201, 404], `iteration ${i}: create`).toContain(c.status);
+      expect(await t.prisma.room.count({ where: { id: f.b.room.id, deletedAt: null } }), `iteration ${i}`).toBe(0);
+      expect(await t.prisma.design.count({ where: { roomId: f.b.room.id, deletedAt: null } }), `iteration ${i}: live designs on the deleted room`).toBe(0);
+    }
+  });
+
+  it('S2 concurrency: a merge racing PATCH /rooms/:A ends consistent (one wins, the other is 409 or runs after) and never 500', async () => {
+    for (let i = 0; i < 6; i++) {
+      const u = await user();
+      const f = await nested(u, { stair: false });
+      const base = (await home(u, f.homeId)).updatedAt;
+      const mergeP = merge(u, f.homeId, f.b.spaceId, { intoSpaceId: f.a.spaceId, baseUpdatedAt: base }).then((r) => r);
+      await sleep(i * 3);
+      const patchP = t.http().patch(`${api}/rooms/${f.a.room.id}`).set(bearer(u.accessToken)).send({ ceilingHeight: 2.9 }).then((r) => r);
+      const [m, p] = await Promise.all([mergeP, patchP]);
+      const label = `iteration ${i}: merge ${m.status} ${m.body.code ?? ''}, patch ${p.status} ${p.body.code ?? ''}`;
+      expect([m.status, p.status], label).not.toContain(500);
+      expect([200, 409], label).toContain(m.status);
+      expect([200, 409], label).toContain(p.status);
+      const doc = await roomDoc(f.a.room.id);
+      const bAlive = await t.prisma.room.count({ where: { id: f.b.room.id, deletedAt: null } });
+      if (m.status === 200) {
+        expect(bAlive, label).toBe(0);
+        expect(doc.zones, label).toHaveLength(1);
+        expect(doc.capturedObjects, label).toHaveLength(2);
+      } else {
+        expect(m.body.code, label).toMatch(/^(HOME_CHANGED|ROOM_CHANGED)$/);
+        expect(bAlive, label).toBe(1);
+        expect(doc.zones ?? [], label).toHaveLength(0);
+      }
+      if (p.status === 200) expect(doc.ceilingHeight, label).toBe(2.9);
+      // The opening rows still describe the stored document exactly.
+      expect((await t.prisma.roomOpening.findMany({ where: { roomId: f.a.room.id } })).map((r) => r.id).sort(), label).toEqual(doc.openings.map((o) => o.id).sort());
+    }
   });
 });

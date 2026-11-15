@@ -332,9 +332,12 @@ describe('buildings', () => {
     expect(ua.levels[0]!.outline[0]![0]!.length).toBeGreaterThanOrEqual(4);
     // The two 4 x 3 flats overlap by 2 x 3 m2: both carry the warning, naming each other.
     expect(ua.warnings).toEqual([expect.objectContaining({ code: 'OVERLAP', otherHomeId: c.homeId })]);
-    // No document, no deed area, no bağımsız bölüm number, no room name anywhere in the body.
+    // No document, no deed area, no bağımsız bölüm number, no room list. (The unit's `name` is its display name: the home's, or the primary room's when
+    // the home has none, so here 'A' and 'C'. The earlier `"Salon"` check looked for a string no fixture room has and could never fail; the
+    // privacy rule is pinned with real, distinct room names in the next test.)
     const json = JSON.stringify(body);
-    for (const forbidden of ['"document"', 'deedGrossArea', 'bbNo', 'BB-7', '77.7', '"Salon"']) expect(json).not.toContain(forbidden);
+    for (const forbidden of ['"document"', 'deedGrossArea', 'bbNo', 'BB-7', '77.7', '"rooms"', '"spaces"']) expect(json).not.toContain(forbidden);
+    expect(body.units.map((x) => x.name).sort()).toEqual(['A', 'C']);
     // ETag and 304; the detail carries the same warnings.
     const etag = res.headers.etag as string;
     expect(etag).toMatch(/^"[0-9a-f]{32}"$/);
@@ -365,6 +368,43 @@ describe('buildings', () => {
     expect(warn(a.homeId).map((w) => w.code)).toEqual(['ELEVATION_MISMATCH']);
     expect(warn(c.homeId)).toEqual([{ code: 'UNMAPPED_LEVEL', homeLevelId: hlC }]);
     expect(((await massingOf(u, b.building.id).expect(200)).body as MassingBody).units.map((x) => x.homeId)).toEqual([a.homeId]);
+  });
+
+  it('massing (R3-3, review 2): a named home shows its own name and no room name of any of its rooms; an unnamed one shows its primary room only', async () => {
+    const u = await premium();
+    const b = await building(u);
+    const zemin = levelId(b, 'Zemin');
+    const named = (await t.http().post(`${api}/homes/capture/rooms`).set(as(u)).send(captureBody({ name: 'Birincil-Salon', homeName: 'Daire Bir' })).expect(201)).body as { homeId: string; levelId: string };
+    await t.http().post(`${api}/homes/capture/rooms`).set(as(u)).send(captureBody({ name: 'Ikincil-Yatak', homeId: named.homeId, x: 9 })).expect(201);
+    const bare = (await t.http().post(`${api}/homes/capture/rooms`).set(as(u)).send(captureBody({ name: 'Tek-Mutfak' })).expect(201)).body as { homeId: string; levelId: string };
+    await t.http().post(`${api}/homes/capture/rooms`).set(as(u)).send(captureBody({ name: 'Gizli-Banyo', homeId: bare.homeId, x: 9 })).expect(201);
+    await addUnit(u, b.building.id, { homeId: named.homeId, unitNo: '1', placement: { bx: 0, bz: 0, bRotationY: 0 }, mappings: [{ homeLevelId: named.levelId, buildingLevelId: zemin }] }).expect(201);
+    await addUnit(u, b.building.id, { homeId: bare.homeId, unitNo: '2', placement: { bx: 30, bz: 0, bRotationY: 0 }, mappings: [{ homeLevelId: bare.levelId, buildingLevelId: zemin }] }).expect(201);
+    const body = (await massingOf(u, b.building.id).expect(200)).body as MassingBody;
+    expect(body.units.find((x) => x.homeId === named.homeId)!.name).toBe('Daire Bir');
+    expect(body.units.find((x) => x.homeId === bare.homeId)!.name).toBe('Tek-Mutfak');
+    const json = JSON.stringify(body);
+    for (const forbidden of ['Birincil-Salon', 'Ikincil-Yatak', 'Gizli-Banyo']) expect(json).not.toContain(forbidden);
+  });
+
+  it('massing ETag (review 2): renaming the primary room of an unnamed home changes the displayed unit name, so the ETag changes and an old tag is no longer a 304', async () => {
+    const u = await premium();
+    const b = await building(u);
+    const zemin = levelId(b, 'Zemin');
+    const a = await rect(u, 'Eski Ad', 4, 3);
+    const hl = (await homeOf(u, a.homeId)).levels[0]!.id;
+    await addUnit(u, b.building.id, { homeId: a.homeId, unitNo: '1', placement: { bx: 0, bz: 0, bRotationY: 0 }, mappings: [{ homeLevelId: hl, buildingLevelId: zemin }] }).expect(201);
+    const first = await massingOf(u, b.building.id).expect(200);
+    expect((first.body as MassingBody).units[0]!.name).toBe('Eski Ad');
+    const etag = first.headers.etag as string;
+    const homeBefore = (await t.prisma.home.findUniqueOrThrow({ where: { id: a.homeId } })).updatedAt.getTime();
+    await t.http().patch(`${api}/rooms/${a.id}`).set(as(u)).send({ name: 'Yeni Ad' }).expect(200);
+    // The rename is a home write now (it takes the home lock): every cache keyed by home.updatedAt follows.
+    expect((await t.prisma.home.findUniqueOrThrow({ where: { id: a.homeId } })).updatedAt.getTime()).toBeGreaterThan(homeBefore);
+    const second = await massingOf(u, b.building.id).set('If-None-Match', etag).expect(200);
+    expect((second.body as MassingBody).units[0]!.name).toBe('Yeni Ad');
+    expect(second.headers.etag).not.toBe(etag);
+    await massingOf(u, b.building.id).set('If-None-Match', second.headers.etag as string).expect(304);
   });
 
   it('massing cache pin (R3-3): every writer of a height or an outline bumps home.updatedAt, so the ETag and the cached entry change with it; a unit write changes the ETag only', async () => {

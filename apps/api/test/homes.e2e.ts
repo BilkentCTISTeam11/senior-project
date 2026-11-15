@@ -1368,6 +1368,24 @@ describe('homes', () => {
       expect(moved.body.document.zones[0].polygon).toEqual([[3, 0], [5, 0], [5, 4], [3, 4]]);
     });
 
+    it('review 2 item 10: the same floor re-sent at another origin AND another start vertex (or the same shape one vertex turned) keeps its carried zones', async () => {
+      const u = await premium();
+      const room = await polygonRoom(u);
+      await patch(u, room.id, { zones: [left, right] }).expect(200);
+      // The square at (10, 20), listed from its third corner: the same ring up to translation and a rotation of the start vertex.
+      const turned = await patch(u, room.id, { floorPolygon: [[14, 24], [10, 24], [10, 20], [14, 20]] }).expect(200);
+      expect(turned.body).not.toHaveProperty('zonesDropped');
+      expect(turned.body.document.zones).toEqual([left, right]);
+      expect((await roomDoc(u, room.id)).zones).toEqual([left, right]);
+      // One vertex of start only, no translation.
+      const once = await patch(u, room.id, { floorPolygon: [[4, 0], [4, 4], [0, 4], [0, 0]] }).expect(200);
+      expect(once.body).not.toHaveProperty('zonesDropped');
+      expect(once.body.document.zones).toEqual([left, right]);
+      // A real shape change still clips and drops (the ring is not the same ring).
+      const dropped = await patch(u, room.id, { floorPolygon: [[0, 0], [2.5, 0], [2.5, 4], [0, 4]] }).expect(200);
+      expect(dropped.body.zonesDropped).toBe(1);
+    });
+
     it('a floor polygon edit clips a zone that still fits and drops one that no longer does, and says how many (zonesDropped)', async () => {
       const u = await premium();
       const room = await polygonRoom(u);

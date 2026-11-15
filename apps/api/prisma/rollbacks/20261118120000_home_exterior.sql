@@ -3,4 +3,7 @@
 BEGIN;
 SET LOCAL lock_timeout = '10s';
 ALTER TABLE "homes" DROP COLUMN IF EXISTS "exterior";
+-- Forget the migration in the SAME transaction (what `prisma migrate resolve --rolled-back` does, plus deleting the row), otherwise a later
+-- `prisma migrate deploy` thinks it is applied and never adds the column again.
+DELETE FROM _prisma_migrations WHERE migration_name = '20261118120000_home_exterior';
 COMMIT;
