@@ -5,6 +5,7 @@
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { perfBudget } from './testing/perfBudget';
 import {
   A09_BUDGET_REASONS,
   A09_BULK_FLAG_DISPOSITION,
@@ -1644,7 +1645,7 @@ describe('synthetic 7,300-record scale test (CV2-05f F7)', () => {
     expect(result.report.unrecognisedReasons).toEqual({});
     expect(result.report.bulk!.numericGateOnly.records).toBe(count);
     // Generous bounds: the point is that nothing is quadratic and nothing needs chunking at this size.
-    expect(stats.adaptMs + stats.gateMs).toBeLessThan(60_000);
+    expect(stats.adaptMs + stats.gateMs).toBeLessThan(perfBudget(60_000));
     expect(stats.rssGrowthMB).toBeLessThan(3000);
-  }, 180_000);
+  }, perfBudget(180_000));
 });
