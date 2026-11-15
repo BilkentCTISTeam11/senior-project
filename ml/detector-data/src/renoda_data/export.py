@@ -41,10 +41,10 @@ CLASS_ERAS = [
     # were not re-reviewed under all 85 classes are "stale" (see snapshot_owner).
     dict(classes_sha256='200deb9b904e38eb421ad0c0c6bdad2c3492b35e210c3df6ed24a81506217a00', served_from='2026-11-10T10:50:27Z',
          class_count=85, prior_count=65, prefix_sha256='d475c2ac14f1a4c1d6724211a148c79c98dd4741b137d5e2aeaf85846ecfe91c'),
-    # Era8 (stairs group, 85 -> 88) is a pure append, unserved until the coordinated snapshot and serving
-    # transition. SPLIT_PARENTS is unchanged: an 85-class certification stays valid (era7 staleness is
-    # bounded to the era7 class list) and the three new classes are federated on such frames.
-    dict(classes_sha256='e8e3932c219a853d579d78b3ff7e4fd4073220cff6382dae86d7ca1e8804c744', served_from=None,
+    # Era8 (stairs group, 85 -> 88) is a pure append. served_from = era8 registry snapshot_at (floored to the
+    # second) of the 2026-11-15 coordinated snapshot. SPLIT_PARENTS is unchanged: an 85-class certification stays
+    # valid (era7 staleness is bounded to the era7 class list) and the three new classes are federated on such frames.
+    dict(classes_sha256='e8e3932c219a853d579d78b3ff7e4fd4073220cff6382dae86d7ca1e8804c744', served_from='2026-11-15T13:58:57Z',
          class_count=88, prior_count=85, prefix_sha256='0e96cb62edd791e833b766adf4f1c7849017bd08cfabe5a2e1a7f8fd2c08fb01'),
 ]
 # Classes whose meaning narrows in era7: a part of each moved to a new child class.
