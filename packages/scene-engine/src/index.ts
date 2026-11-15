@@ -107,6 +107,7 @@ export * from './placementDraft';
 export * from './placementSnap';
 export * from './placementAlign';
 export * from './ceilingSurface';
+export * from './frameProfile';
 
 export * from './capturedPairs';
 export * from './layout';

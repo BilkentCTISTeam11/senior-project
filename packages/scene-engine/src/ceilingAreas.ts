@@ -6,7 +6,16 @@ import {
   type Vec2,
 } from '@keyif/scene-schema';
 import { footprintInsidePolygon } from './geometry';
-import { offsetPolygon, offsetPolygonPerEdge } from './offset';
+import {
+  ceilingFrameOpenPolygon,
+  frameMaxDrop,
+  frameProfileGeometry,
+  hasFrameProfile,
+  MIN_REGION_AREA,
+  usesCeilingFaces,
+  validInset,
+} from './frameProfile';
+import { offsetPolygonPerEdge } from './offset';
 import {
   ensureCounterClockwise,
   pointInPolygon,
@@ -37,6 +46,8 @@ export type CeilingAreaIssueCode =
   | 'CEILING_FRAME_ELEVATION_RANGE'
   | 'CEILING_FRAME_HEADROOM'
   | 'CEILING_FRAME_TOO_WIDE'
+  // LV-8d: a frame profile rule; the specific rule is the issue's `reason`
+  | 'CEILING_FRAME_PROFILE_INVALID'
   | 'CEILING_TRANSITION_INVALID'
   // LV-8a
   | 'CEILING_BAND_INVALID'
@@ -56,10 +67,14 @@ export interface CeilingAreaIssue {
   areaId?: string;
   /** LV-8a: the second area of a pair issue (crossing slopes). */
   otherAreaId?: string;
+  /**
+   * LV-8d: the rule behind a `CEILING_FRAME_PROFILE_INVALID` (`FrameProfileReason`) or a profile's `CEILING_FRAME_TOO_WIDE`
+   * (`FrameRingReason`). Absent on every other issue, including the legacy `CEILING_FRAME_TOO_WIDE`.
+   */
+  reason?: string;
 }
 
 /** Smallest area (m²) a dropped region, or the piece of the room a step leaves, may have. */
-const MIN_REGION_AREA = 0.05;
 /** Bounding box of an outline. */
 function outlineBox(outline: readonly Vec2[]): { minX: number; minZ: number; maxX: number; maxZ: number } {
   let minX = Infinity;
@@ -105,33 +120,11 @@ function outlineOverlapsRectangle(
 }
 
 /**
- * The open centre left by the room's whole-perimeter ceiling frame (task 15 follow-up, "asma
- * tavan"): `floorPolygon` inset inward by `frame.width`, following the room's actual shape —
- * including non-rectangular rooms — rather than a positioned rectangle. `null` when there is no
- * positive opening: `offsetPolygon`'s per-vertex mitre offset moves each vertex based only on its
- * own two adjacent edges, so a border wider than the room's own half-width doesn't collapse to an
- * empty shape — it overshoots past the centre and comes back out the other side as a smaller
- * polygon that still has a positive area, just wound the wrong way along the edges it overshot on.
- * A genuine inward offset keeps every edge parallel to, and pointing the same way as, its source
- * edge (just shifted inward); an edge whose direction has flipped signals an overshoot there.
+ * The open centre left by the room's whole-perimeter ceiling frame (task 15 follow-up, "asma tavan"): `floorPolygon` inset inward
+ * by `frame.width`, following the room's actual shape; `null` when there is no positive opening. LV-8d: the implementation moved to
+ * `frameProfile.ts` (a leaf module) unchanged and is re-exported here, so every import path keeps working.
  */
-export function ceilingFrameOpenPolygon(
-  floorPolygon: readonly Vec2[],
-  frame: CeilingFrame,
-): Vec2[] | null {
-  const poly = ensureCounterClockwise(floorPolygon);
-  const open = offsetPolygon(poly, -frame.width);
-  const n = poly.length;
-  for (let i = 0; i < n; i++) {
-    const [sx, sz] = poly[(i + 1) % n]!;
-    const [px, pz] = poly[i]!;
-    const [ox, oz] = open[(i + 1) % n]!;
-    const [ix, iz] = open[i]!;
-    const dot = (sx - px) * (ox - ix) + (sz - pz) * (oz - iz);
-    if (dot <= 1e-9) return null;
-  }
-  return open;
-}
+export { ceilingFrameOpenPolygon };
 
 /** One outline edge with the sub-intervals (metres along the edge) that do not lie on a room wall. */
 export interface FreeEdge {
@@ -409,23 +402,6 @@ export type FrameTransitionResult =
       mid?: Vec2[];
     }
   | { ok: false; reason: string };
-
-/** An exact inset must keep every edge's direction and be a simple polygon of real size. */
-function validInset(source: readonly Vec2[], inset: readonly Vec2[]): boolean {
-  const n = source.length;
-  for (let i = 0; i < n; i++) {
-    const [sx, sz] = source[(i + 1) % n]!;
-    const [px, pz] = source[i]!;
-    const [ox, oz] = inset[(i + 1) % n]!;
-    const [ix, iz] = inset[i]!;
-    if ((sx - px) * (ox - ix) + (sz - pz) * (oz - iz) <= 1e-9) return false;
-  }
-  return (
-    validatePolygon(inset).length === 0 &&
-    polygonArea(inset) >= MIN_REGION_AREA &&
-    footprintInsidePolygon(inset, source)
-  );
-}
 
 /**
  * LV-5e-m1c: the exact (uncapped) geometry of a ceiling frame with a transition, or why it is
@@ -753,6 +729,31 @@ function computeCeilingIssues(room: CeilingValidateRoom, max: number, allowHoles
   if (room.ceilingAreas.length > 1 && issues.length === 0 && room.ceilingAreas.some((a) => a.transition)) {
     for (const p of ceilingAreaPairIssues(room)) issues.push(p);
   }
+  if (room.ceilingFrame && hasFrameProfile(room.ceilingFrame)) {
+    // LV-8d: a profile frame. Its `width` / `elevation` are server-derived and never read here; the max drop and the total run
+    // come from the entries. A profile failure is reported once; the readers fall back to the flat band (`legacyFrameOf`).
+    const frame = room.ceilingFrame;
+    const geo = frameProfileGeometry(room.floorPolygon, frame);
+    if (!geo.ok && geo.code === 'CEILING_FRAME_PROFILE_INVALID') {
+      issues.push({ code: geo.code, message: geo.message, reason: geo.reason });
+      return issues;
+    }
+    const drop = frameMaxDrop(frame);
+    if (drop < 0.02 || drop > 1) {
+      issues.push({
+        code: 'CEILING_FRAME_ELEVATION_RANGE',
+        message: 'The ceiling frame drop must be between 0.02 m and 1.00 m.',
+      });
+    }
+    if (room.ceilingHeight - drop < MIN_HEADROOM - HEADROOM_EPSILON) {
+      issues.push({
+        code: 'CEILING_FRAME_HEADROOM',
+        message: 'At least 1.80 m of headroom is required under the ceiling frame.',
+      });
+    }
+    if (!geo.ok) issues.push({ code: geo.code, message: geo.message, reason: geo.reason });
+    return issues;
+  }
   if (room.ceilingFrame) {
     const framePrior = issues.length;
     const { width, elevation } = room.ceilingFrame;
@@ -804,7 +805,8 @@ export function ceilingElevationAt(
 ): number {
   // CV2-23 C0b: a room with a transition or with ceiling members reads the height surface; a room with neither keeps
   // the legacy loop below untouched (same results, same cost).
-  if (room.ceilingAreas.some((a) => a.transition) || room.ceilingFrame?.transition || room.ceilingMembers?.length) {
+  // LV-8d: usesCeilingFaces adds the frame profile to that gate.
+  if (usesCeilingFaces(room)) {
     return minFaceHeightAt(ceilingSurfaceFaces(room), x, z) ?? room.ceilingHeight;
   }
   let result = room.ceilingHeight;

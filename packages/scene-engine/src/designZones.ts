@@ -30,7 +30,7 @@ import {
 import { CEILING_MAX, RAISED_MAX, RAISED_MIN_AREA } from './areaLimits';
 import { boundaryDistance, ceilingOpeningCorners, openingMeetsNonFlatCeiling, type CeilingOpeningEnv, type ResolvedCeilingOpening } from './ceilingOpenings';
 import { cachedTriangles, normalizeHoleWinding, overlapPieces, regionArea, regionTriangles } from './areaRegion';
-import { ceilingFrameOpenPolygon } from './ceilingAreas';
+import { frameMaxDrop, frameOpenOf } from './frameProfile';
 import { ceilingAreaRegion } from './ceilingRings';
 import { roundPointInRoom } from './areaEdit';
 import { convexPolygonsOverlap, distanceToBoundary, polygonsOverlapArea } from './geometry';
@@ -776,9 +776,10 @@ export function resolveDesign(room: RoomDocument, zones: readonly DesignZone[]):
     ...merged.ceilingAreas.map((a, k) => ({ key: `area:${k}`, y: merged.ceilingHeight - a.elevation, sloped: a.transition !== undefined, tris: cachedTriangles(a, () => ceilingAreaRegion(a)), box: boxOf(areaOutline(a)) })),
     ...(merged.ceilingFrame
       ? (() => {
-          const open = ceilingFrameOpenPolygon(merged.floorPolygon, merged.ceilingFrame);
+          // LV-8d: the frame stays ONE refused plane (`FRAME_SLOPE`); only its open polygon comes from `frameOpenOf` (the last ring of a profile).
+          const open = frameOpenOf(merged.floorPolygon, merged.ceilingFrame);
           const band = { outline: ensureCounterClockwise(merged.floorPolygon), holes: open ? normalizeHoleWinding([open]) : [] };
-          return [{ key: 'frame', y: merged.ceilingHeight - merged.ceilingFrame.elevation, sloped: true, tris: regionTriangles(band), box: boxOf(band.outline) }];
+          return [{ key: 'frame', y: merged.ceilingHeight - frameMaxDrop(merged.ceilingFrame), sloped: true, tris: regionTriangles(band), box: boxOf(band.outline) }];
         })()
       : []),
   ];

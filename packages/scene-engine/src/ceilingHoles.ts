@@ -4,7 +4,7 @@
  * `ShapeUtils`/earcut) and no three import, so scene-engine stays renderer-free.
  */
 import type { RoomDocument, SceneDocument, Vec2 } from '@keyif/scene-schema';
-import { ceilingFrameOpenPolygon } from './ceilingAreas';
+import { frameBands, frameOpenOf, frameProfileGeometry } from './frameProfile';
 import { distancePointToSegment } from './geometry';
 import { designOf, type DesignRoom } from './effectiveRoom';
 import { itemDims } from './itemDims';
@@ -181,10 +181,14 @@ export function ceilingHolePlanes(
       let plane: CeilingHolePlane;
       if (planeKey === 'flat') plane = { outline: room.floorPolygon, ...(skylights.length ? { innerHoles: skylights.map((h) => h.polygon) } : {}) };
       else if (planeKey === 'frame') {
-        const open = room.ceilingFrame
-          ? ceilingFrameOpenPolygon(room.floorPolygon, room.ceilingFrame)
-          : null;
+        const open = room.ceilingFrame ? frameOpenOf(room.floorPolygon, room.ceilingFrame) : null;
         plane = { outline: room.floorPolygon, innerHoles: open ? [open] : [] };
+      } else if (planeKey.startsWith('frame:')) {
+        // LV-8d: band k of a frame profile: ring k - 1 outside, ring k as the fixed opening (the next band and the open centre).
+        const geo = room.ceilingFrame ? frameProfileGeometry(room.floorPolygon, room.ceilingFrame) : null;
+        const band = geo?.ok ? frameBands(geo).find((b) => b.k === Number(planeKey.slice('frame:'.length))) : undefined;
+        if (!band) continue;
+        plane = { outline: band.outer, innerHoles: [band.inner] };
       } else {
         const area = room.ceilingAreas[Number(planeKey.slice('area:'.length))];
         if (!area) continue;

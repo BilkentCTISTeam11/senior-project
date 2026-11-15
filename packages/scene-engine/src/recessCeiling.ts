@@ -10,9 +10,9 @@
  * them. No new IssueCode: the BLOCKs are `ANCHOR_SURFACE` with the 09a2 `details.reason` vocabulary.
  */
 import type { PlacedItem, RoomDocument, SceneDocument, Vec2 } from '@keyif/scene-schema';
-import { ceilingFrameOpenPolygon } from './ceilingAreas';
 import { ceilingAreaRings, pointUnderCeilingArea } from './ceilingRings';
-import { ceilingFaces } from './ceilingSurface';
+import { ceilingFaces, faceContains, faceHeightAt } from './ceilingSurface';
+import { frameBands, frameMaxDrop, frameOpenOf, frameProfileGeometry, hasFrameEffect, hasFrameProfile, type FrameBand } from './frameProfile';
 import { effectiveLayers, railLayerStandoff, railMount } from './curtainRails';
 import { CEILING_EDGE_THICKNESS } from './extrude';
 import { distancePointToSegment, footprintCorners, placedItemRotationY } from './geometry';
@@ -37,7 +37,11 @@ type CeilingRoom = Pick<
 >;
 type Segment = readonly [Vec2, Vec2];
 
-/** Plane key: `flat`, `frame`, or `area:<index in room.ceilingAreas>`. */
+/**
+ * Plane key: `flat`, `frame`, or `area:<index in room.ceilingAreas>`. LV-8d: a frame with a profile has one plane per band,
+ * `frame:<k>` (k = the band's entry index, see `frameProfile.ts`); the legacy key `frame` stays for a frame without a profile and
+ * for a profile that cannot be used (the flat fallback band).
+ */
 export type CeilingPlaneKey = string;
 
 export interface CeilingRecessHost {
@@ -56,6 +60,8 @@ export interface CeilingRecessModel {
   room: CeilingRoom;
   polygon: Vec2[];
   open: Vec2[] | null;
+  /** LV-8d: the bands of a frame with a usable profile (`frame:k` planes); `null` for every other room. */
+  bands: FrameBand[] | null;
   planeY: Map<CeilingPlaneKey, number>;
   segments: Map<CeilingPlaneKey, Segment[]>;
 }
@@ -72,7 +78,7 @@ function areaEdges(area: CeilingRoom['ceilingAreas'][number]): Segment[] {
  * decides, else the rectangle, boundaries inclusive. A sloped ceiling face (a `transition`) has no single plane and is not modelled
  * here: `ceilingRecessGeometry` refuses a spot on or beside one.
  */
-function planeKeyAt(room: CeilingRoom, open: Vec2[] | null, x: number, z: number): CeilingPlaneKey {
+function planeKeyAt(room: CeilingRoom, open: Vec2[] | null, x: number, z: number, bands: FrameBand[] | null = null): CeilingPlaneKey {
   let best: { key: CeilingPlaneKey; y: number } | null = null;
   for (let k = 0; k < room.ceilingAreas.length; k++) {
     const area = room.ceilingAreas[k]!;
@@ -80,9 +86,19 @@ function planeKeyAt(room: CeilingRoom, open: Vec2[] | null, x: number, z: number
     const y = room.ceilingHeight - area.elevation;
     if (under && (!best || y < best.y)) best = { key: `area:${k}`, y };
   }
-  if (room.ceilingFrame && (!open || !pointInPolygon([x, z], open))) {
-    const y = room.ceilingHeight - room.ceilingFrame.elevation;
-    if (!best || y < best.y) best = { key: 'frame', y };
+  // LV-8d: a degenerate stored profile (no run or no drop) is no frame at all: no `frame` plane, the main ceiling stays whole.
+  if (room.ceilingFrame && hasFrameEffect(room.ceilingFrame) && (!open || !pointInPolygon([x, z], open))) {
+    if (bands?.length) {
+      // LV-8d: the band whose ring pair holds the point (a boundary belongs to the inner band, like the open centre); a point
+      // outside every band (outside the room) takes the outermost band, as the legacy frame does outside its open centre.
+      const band = bands.find((b) => pointInPolygon([x, z], b.outer) && !pointInPolygon([x, z], b.inner)) ?? bands[0]!;
+      const face = ceilingFaces(room).find((f) => f.ring === band.k && faceContains(f, x, z));
+      const y = face ? faceHeightAt(face, x, z) : room.ceilingHeight - Math.max(band.dropOuter, band.dropInner);
+      if (!best || y < best.y) best = { key: `frame:${band.k}`, y };
+    } else {
+      const y = room.ceilingHeight - frameMaxDrop(room.ceilingFrame);
+      if (!best || y < best.y) best = { key: 'frame', y };
+    }
   }
   return best?.key ?? 'flat';
 }
@@ -117,18 +133,26 @@ function breakpoints(s: Segment, others: readonly Segment[]): number[] {
 
 function buildModel(room: CeilingRoom): CeilingRecessModel {
   const polygon = ensureCounterClockwise(room.floorPolygon);
-  const open = room.ceilingFrame
-    ? ceilingFrameOpenPolygon(room.floorPolygon, room.ceilingFrame)
-    : null;
+  const open = room.ceilingFrame && hasFrameEffect(room.ceilingFrame) ? frameOpenOf(room.floorPolygon, room.ceilingFrame) : null;
+  // LV-8d: a usable profile has one plane per band; everything else keeps the single `frame` plane.
+  const profile = room.ceilingFrame && hasFrameProfile(room.ceilingFrame) ? frameProfileGeometry(room.floorPolygon, room.ceilingFrame) : null;
+  const bands = profile?.ok ? frameBands(profile) : null;
   const planeY = new Map<CeilingPlaneKey, number>([['flat', room.ceilingHeight]]);
   room.ceilingAreas.forEach((area, k) =>
     planeY.set(`area:${k}`, room.ceilingHeight - area.elevation),
   );
-  if (room.ceilingFrame) planeY.set('frame', room.ceilingHeight - room.ceilingFrame.elevation);
+  if (bands) {
+    // A sloped band has no single plane; its entry is the lowest end (a spot on it is refused before the depth test).
+    for (const b of bands) planeY.set(`frame:${b.k}`, room.ceilingHeight - Math.max(b.dropOuter, b.dropInner));
+  } else if (room.ceilingFrame && hasFrameEffect(room.ceilingFrame)) planeY.set('frame', room.ceilingHeight - frameMaxDrop(room.ceilingFrame));
 
   const walls: Segment[] = wallsOf(polygon).map((w) => [w.start, w.end] as const);
   const candidates: Segment[] = [...room.ceilingAreas.flatMap(areaEdges)];
-  if (open)
+  if (bands) {
+    // LV-8d: every band's inner ring is a plane boundary (the first band's outer ring is the wall).
+    for (const b of bands)
+      for (let i = 0; i < b.inner.length; i++) candidates.push([b.inner[i]!, b.inner[(i + 1) % b.inner.length]!]);
+  } else if (open)
     for (let i = 0; i < open.length; i++) candidates.push([open[i]!, open[(i + 1) % open.length]!]);
 
   const segments = new Map<CeilingPlaneKey, Segment[]>(
@@ -151,14 +175,14 @@ function buildModel(room: CeilingRoom): CeilingRecessModel {
       const right: Vec2 = [mx - nx * SIDE_EPSILON, mz - nz * SIDE_EPSILON];
       // A piece outside the room (an area reaching past the polygon) is ignored: the walls stay the boundary there.
       if (!pointInPolygon(left, polygon) || !pointInPolygon(right, polygon)) continue;
-      const kl = planeKeyAt(room, open, left[0], left[1]);
-      const kr = planeKeyAt(room, open, right[0], right[1]);
+      const kl = planeKeyAt(room, open, left[0], left[1], bands);
+      const kr = planeKeyAt(room, open, right[0], right[1], bands);
       if (kl === kr) continue;
       segments.get(kl)!.push([p, q]);
       segments.get(kr)!.push([p, q]);
     }
   }
-  return { room, polygon, open, planeY, segments };
+  return { room, polygon, open, bands, planeY, segments };
 }
 
 /** The ceiling model of one room, built once per validation and passed to the queries below. */
@@ -176,7 +200,7 @@ export function ceilingRecessHostAt(
   z: number,
   model: CeilingRecessModel = buildModel(room),
 ): CeilingRecessHost {
-  const planeKey = planeKeyAt(room, model.open, x, z);
+  const planeKey = planeKeyAt(room, model.open, x, z, model.bands);
   return {
     planeKey,
     planeY: model.planeY.get(planeKey)!,
@@ -449,7 +473,7 @@ export function ceilingRecessIssues(
       details: { reason, host: 'ceiling', ...extra },
     });
 
-  const planeOf = (x: number, z: number) => planeKeyAt(model.room, model.open, x, z);
+  const planeOf = (x: number, z: number) => planeKeyAt(model.room, model.open, x, z, model.bands);
   const geometries = new Map(
     guests.map((g) => [g.item, ceilingRecessGeometry(room, g.item, g.dims, model)] as const),
   );
@@ -566,7 +590,7 @@ function ceilingRecessGuestRefusalCore(
   const radius = ceilingRingRadius(dims);
   const { x: cx, z: cz } = guest.position;
   const plane = geometry.planeKey;
-  const planeOf = (x: number, z: number) => planeKeyAt(model.room, model.open, x, z);
+  const planeOf = (x: number, z: number) => planeKeyAt(model.room, model.open, x, z, model.bands);
   let onPlane = 1;
   for (const other of scene.items) {
     if (other.id === guestId || other.anchor !== 'CEILING') continue;

@@ -5,6 +5,7 @@
  */
 import {
   DEFAULT_BASEBOARD_THICKNESS,
+  type CeilingFrame,
   type RoomDocument,
   type RoomOpening,
   type RoomStructure,
@@ -26,6 +27,7 @@ import {
   droppedCeilingWallCaps,
 } from './ceilingAreas';
 import { ceilingFaces, type CeilingFace } from './ceilingSurface';
+import { frameLipDrop, frameProfileGeometry, frameRisers, hasFrameProfile, legacyFrameOf } from './frameProfile';
 import { ceilingAreaRegion, hasCeilingHoles } from './ceilingRings';
 import { offsetPolygon } from './offset';
 import { ensureCounterClockwise, pointInPolygon, signedArea, wallsOf } from './polygon';
@@ -35,6 +37,12 @@ import { raisedRiserSegments, raisedWallCapSegments } from './floorProfile';
 import { type WallCapQuad } from './wallCoincidence';
 import { isHangingWall, structureBottom, structureCorners } from './structures';
 import { clipConvex } from './structureOpenings';
+
+/**
+ * LV-8d: a frame top mesh. With a frame profile `ring` is the band's entry index `k` (the key `frame:k`): a recess hole on
+ * `frame:k` replaces only that band's top. Legacy frames carry no `ring` key at all.
+ */
+export type FrameTopMesh = MeshData & { ring?: number };
 
 /** Fixed wall body thickness in metres. It grows outwards from the authored room polygon. */
 export const WALL_THICKNESS = 0.1;
@@ -220,7 +228,7 @@ export interface RoomGeometry {
    * as one quad per wall between the room's own `floorPolygon` and its inward-offset open centre —
    * unlike `droppedCeilingTops` this always spans every wall, so it needs no per-wall touching-omission.
    */
-  ceilingFrameTops: MeshData[];
+  ceilingFrameTops: FrameTopMesh[];
   /** The frame's open-centre edge, facing inward — its outer edge needs no riser, since it always
    * coincides with a room wall, which already provides that vertical surface up to the full height. */
   ceilingFrameRisers: MeshData[];
@@ -952,17 +960,46 @@ export function extrudeRoom(
       }
     }
   }
-  const ceilingFrameTops: MeshData[] = [];
+  const ceilingFrameTops: FrameTopMesh[] = [];
   const ceilingFrameRisers: MeshData[] = [];
-  if (room.ceilingFrame) {
+  // LV-8d: a frame with a profile is built from its exact rings; one that cannot be used (invalid, or the outline was edited
+  // afterwards) falls back to the legacy flat band, the same fallback `ceilingFaces` uses, so faces and risers stay in step.
+  let frame: CeilingFrame | undefined = room.ceilingFrame;
+  const profileGeo = frame && hasFrameProfile(frame) ? frameProfileGeometry(poly, frame) : null;
+  if (profileGeo?.ok) {
+    for (const f of lowered) {
+      if (f.source === 'FRAME' && !f.wholeRoom) {
+        const top: FrameTopMesh = faceMesh(f);
+        if (f.ring !== undefined) top.ring = f.ring;
+        ceilingFrameTops.push(top);
+      }
+    }
+    const faceRing = (ring: readonly Vec2[], facing: 'OUTWARD' | 'INWARD', top: number, bottom: number) => {
+      // riserMesh's normal is on the right of travel: outward on a counter-clockwise ring, inward on the reversed one.
+      const path = facing === 'OUTWARD' ? [...ring] : [...ring].reverse();
+      for (let i = 0; i < path.length; i++) {
+        const start = path[i]!;
+        const end = path[(i + 1) % path.length]!;
+        const length = Math.hypot(end[0] - start[0], end[1] - start[1]);
+        ceilingFrameRisers.push(riserMesh(start, [(end[0] - start[0]) / length, (end[1] - start[1]) / length], 0, length, top, bottom));
+      }
+    };
+    for (const riser of frameRisers(profileGeo)) faceRing(riser.ring, riser.facing, h - riser.topDrop, h - riser.bottomDrop);
+    // The wall-side lip only when the profile starts with a vertical entry; a sloped start meets the wall line at the full height.
+    const lipDrop = frameLipDrop(profileGeo);
+    if (lipDrop !== null) faceRing(offsetPolygon(poly, -CEILING_FRAME_LIP_INSET), 'INWARD', h, h - lipDrop);
+  } else if (frame && hasFrameProfile(frame)) {
+    frame = legacyFrameOf(frame) ?? undefined;
+  }
+  if (frame && !profileGeo?.ok) {
     // LV-5e-m1c: with a transition the open centre is the exact (uncapped) inset; if that is invalid
     // the legacy frame is built (validateCeilingAreas reports it).
-    const exact = room.ceilingFrame.transition
-      ? ceilingFrameTransitionGeometry(poly, room.ceilingFrame)
+    const exact = frame.transition
+      ? ceilingFrameTransitionGeometry(poly, frame)
       : null;
-    const open = exact?.ok ? exact.open : ceilingFrameOpenPolygon(poly, room.ceilingFrame);
+    const open = exact?.ok ? exact.open : ceilingFrameOpenPolygon(poly, frame);
     if (open) {
-      const frameY = h - room.ceilingFrame.elevation;
+      const frameY = h - frame.elevation;
       // The ring's top (one quad per wall, flat or inclined) is built from the shared faces above.
       for (const f of lowered) if (f.source === 'FRAME' && !f.wholeRoom) ceilingFrameTops.push(faceMesh(f));
       // The open centre's own edge, wound the opposite way so `riserMesh`'s "outward" normal faces

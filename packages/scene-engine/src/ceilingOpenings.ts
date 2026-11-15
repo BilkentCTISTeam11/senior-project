@@ -8,7 +8,7 @@
  * No three import; nothing here mutates.
  */
 import { CEILING_OPENING_LIMITS, type CeilingOpening, type RoomDocument, type Vec2 } from '@keyif/scene-schema';
-import { ceilingFrameOpenPolygon } from './ceilingAreas';
+import { frameOpenOf } from './frameProfile';
 import { ceilingFaces } from './ceilingSurface';
 import { convexPolygonsOverlap, distancePointToSegment, footprintCorners, polygonsOverlapArea } from './geometry';
 import { ensureCounterClockwise, polygonArea } from './polygon';
@@ -60,7 +60,7 @@ type PlaneRoom = Pick<RoomDocument, 'floorPolygon' | 'ceilingHeight' | 'ceilingA
 export function openingMeetsNonFlatCeiling(room: PlaneRoom, corners: readonly Vec2[]): boolean {
   for (const area of room.ceilingAreas) if (polygonsMeet(corners, areaOutline(area))) return true;
   if (room.ceilingFrame) {
-    const open = ceilingFrameOpenPolygon(room.floorPolygon, room.ceilingFrame);
+    const open = frameOpenOf(room.floorPolygon, room.ceilingFrame);
     if (!open) return true;
     // Wholly inside the open centre (its boundary counts as the band: touching it is not flat ceiling any more).
     const inside = polygonsOverlapArea(corners, open) >= polygonArea(corners) - OVERLAP_EPS;

@@ -312,6 +312,18 @@ export const CeilingAreaSchema = AreaBaseSchema.extend({
 export type CeilingArea = z.infer<typeof CeilingAreaSchema>;
 
 /**
+ * LV-8d: one entry of a ceiling frame's cross-section (a polyline in the wall-normal plane, from the wall line inward,
+ * starting at the wall at drop 0). The entry moves `run` metres inward (0 is a vertical face) and ends `drop` metres below the
+ * main ceiling (absolute, not a delta). After the last entry the surface returns vertically to drop 0 (the open centre).
+ * A loose object (LV-8a precedent): unknown keys are kept, so a newer client's extra field survives a round trip.
+ */
+export const FrameStepSchema = z.looseObject({
+  run: z.number().finite().nonnegative(),
+  drop: z.number().finite().nonnegative(),
+});
+export type FrameStep = z.infer<typeof FrameStepSchema>;
+
+/**
  * Whole-room "asma tavan"/tray-ceiling border (task 15 follow-up): a band of `width` metres drops
  * by `elevation` around the room's own walls, following the room's actual `floorPolygon` shape
  * (including non-rectangular rooms) rather than a positioned rectangle. The open centre — the
@@ -322,6 +334,13 @@ export const CeilingFrameSchema = z.object({
   width: z.number().finite().positive(),
   elevation: z.number().finite().positive(),
   transition: CeilingTransitionSchema.optional(),
+  /**
+   * LV-8d: the frame's cross-section from the wall inward (see `FrameStep`). With a `profile` the server derives `width`
+   * (sum of the runs) and `elevation` (largest drop) and `transition` must be absent. Absent: the plain frame, unchanged.
+   * Permissive on purpose (LV-8a precedent): no length cap here, so a stored document above the cap still parses everywhere;
+   * the entry count (1 to 8) and every shape rule are validator checks (`CEILING_FRAME_PROFILE_INVALID`).
+   */
+  profile: z.array(FrameStepSchema).optional(),
   origin: AreaOriginSchema.optional(),
 });
 export type CeilingFrame = z.infer<typeof CeilingFrameSchema>;
