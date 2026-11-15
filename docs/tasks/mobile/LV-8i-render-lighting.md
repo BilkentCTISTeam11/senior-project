@@ -95,3 +95,11 @@ the browser path or waits for 8i-2.
    libraries, one of which calls itself not yet stable.
 2. Server render (8i-2): later, never, or first. Uses the ai-server's Blender; needs a legal look and capacity.
 3. Lamp data: until Katalog adds real lumen/colour/beam fields, renders use estimates with a note — acceptable?
+
+## 8. Owner decisions (2026-11-15, kot-plan window)
+
+1. Browser render first: **yes** — 8i-0 light inventory, then 8i-1 Render button behind the flag; the three
+   MIT/Apache libraries are accepted, loaded only when Render is pressed.
+2. Server render (8i-2): **later**, after the browser render has been seen and measured. No spec or code now.
+3. Lamp data: **estimates with a "tahmini ışık" note** until Katalog adds real lumen / colour temperature / beam
+   fields; Katalog is told.
