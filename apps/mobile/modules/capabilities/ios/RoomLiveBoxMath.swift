@@ -314,6 +314,18 @@ struct RoomLiveBoxTracker {
       update(pair.track, with: rest[pair.box], now: now)
     }
     let fresh = rest.indices.filter { !handed.contains($0) }.map { rest[$0] }
+    // A box that kept its own track and also carries the id of another live track absorbed that cluster in a merge (two visible fragments, one now the lead):
+    // the absorbed track starts to fade at once instead of standing beside the merged box for three generations.
+    let absorbedIds = Set(boxes.flatMap(\.aliases))
+    if !absorbedIds.isEmpty {
+      for i in tracks.indices where !matched.contains(i) && tracks[i].target.kind == kind && absorbedIds.contains(tracks[i].target.id) {
+        switch tracks[i].state {
+        case .visible: tracks[i].state = .leaving; tracks[i].fadeOut = RoomLiveTrackerRules.detectorFadeOut; stats.leftPlan += 1
+        case .pending: tracks[i].streak = -1
+        case .leaving: break
+        }
+      }
+    }
     // Missing boxes: a pending one starts over (dropped), a visible one leaves after three missing generations.
     for i in tracks.indices where !matched.contains(i) && tracks[i].target.kind == kind {
       switch tracks[i].state {

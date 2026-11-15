@@ -232,7 +232,8 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
   override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
     super.viewWillTransition(to: size, with: coordinator)
     liveOverlay?.setTransitioning(true)
-    coordinator.animate(alongsideTransition: nil) { [weak self] _ in self?.liveOverlay?.setTransitioning(false) }
+    // `animate` returns false when the completion will not run (no animation): the overlay must not stay hidden.
+    if !coordinator.animate(alongsideTransition: nil, completion: { [weak self] _ in self?.liveOverlay?.setTransitioning(false) }) { liveOverlay?.setTransitioning(false) }
   }
 
   override func viewDidLayoutSubviews() {

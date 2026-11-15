@@ -283,6 +283,17 @@ struct RoomLiveBoxTests {
       g3 += 1; t3.apply(generation: g3, output: lbOut([near1, near2]), now: n3)
       n3 += 0.02; views = lbTick(&t3, n3)
       check(views.map(\.id) == ["N2"] && t3.stats.handovers == 1, "the nearest claimant takes the handover: \(views.map(\.id))")
+      // Two visible fragments merge: the lead B keeps its own track and carries the absorbed id A. A fades at once, not after three generations.
+      var mt = RoomLiveBoxTracker(); var mn = 0.0, mg = 0
+      var fragB = a; fragB.id = "B"; fragB.center = SIMD3(2.5, 1.2, -2)
+      lbVisible(&mt, [a, fragB], gen: &mg, now: &mn)
+      check(Set(lbTick(&mt, mn + 0.01).map(\.id)) == ["A", "B"], "two separate fragments are both drawn")
+      var lead = fragB; lead.center = SIMD3(1.7, 1.2, -2); lead.size.x = 2.5; lead.aliases = ["A"]
+      mg += 1; mt.apply(generation: mg, output: lbOut([lead]), now: mn)
+      mn += 0.15; views = lbTick(&mt, mn)
+      check(views.count == 2 && views.first { $0.id == "A" }.map { $0.opacity < 0.6 } == true, "the absorbed fragment is already fading one tick after the merge: \(views.map { ($0.id, $0.opacity) })")
+      mn += 0.4; views = lbTick(&mt, mn)
+      check(views.map(\.id) == ["B"] && mt.stats.leftPlan == 1 && mt.stats.handovers == 0, "and is gone within 0.5 s, with no handover: \(views.map(\.id))")
       // Review M1 probe, generations g1-g5. A is visible after g2. In g3 it is missing one generation while an unrelated box X of the same key stands next to it.
       // The original must not be taken (X would be drawn at once and A would go back to pending): A stays drawn, keeps its id, X appears after two generations.
       var p = RoomLiveBoxTracker(); var pn = 0.0, pg = 0

@@ -10,7 +10,11 @@ import UIKit
 /// `CADisplayLink` retains its target: this proxy holds the overlay weakly, so a forgotten `stop()` cannot leak it.
 private final class RoomLiveDisplayLinkProxy: NSObject {
   weak var target: RoomLiveBoxOverlay?
-  @objc func tick(_ link: CADisplayLink) { MainActor.assumeIsolated { target?.tick(link) } }
+  @objc func tick(_ link: CADisplayLink) {
+    // The overlay was freed without `stop()`: end the link instead of letting it fire forever.
+    guard let target else { link.invalidate(); return }
+    MainActor.assumeIsolated { target.tick(link) }
+  }
 }
 
 private let roomLiveMaxTracks = 120
@@ -40,10 +44,13 @@ final class RoomLiveBoxOverlay: UIView {
   private final class ChipView: UIView {
     let label = UILabel()
     var shownText = ""
+    /// The measured label size for `shownText` at `shownCategory` (measuring and scaling the font run only when one of them changes).
+    var shownCategory: UIContentSizeCategory?
+    var labelSize = CGSize.zero
     init() {
       super.init(frame: .zero)
       isUserInteractionEnabled = false; isHidden = true
-      layer.cornerRadius = 8; layer.masksToBounds = true
+      layer.cornerRadius = 8  // the background is the only drawing, so no masking (no offscreen pass)
       label.textColor = .white; label.numberOfLines = 1; label.lineBreakMode = .byTruncatingTail
       addSubview(label)
     }
@@ -63,6 +70,16 @@ final class RoomLiveBoxOverlay: UIView {
   private var pool: [TrackLayers] = []
   private var chipViews: [ChipView] = []
   private var chipIds: [String] = []
+  private var chipFont: UIFont?
+  private var chipFontCategory: UIContentSizeCategory?
+  /// True once the detector's first plan has arrived; until then (and with no manual marker) the link stays paused.
+  private var hasGeneration = false
+  private var waitTimer: Timer?
+  #if DEBUG
+  /// DEBUG alignment aid: a small crosshair at the first manual mark's world point projected by ARKit itself (`ARCamera.projectPoint`). Our own square
+  /// is projected by `roomLiveViewPoint`; when both sit on the real item in the camera image the overlay registers with the image (`alignPt` alone cannot show that).
+  private let debugCross = CAShapeLayer()
+  #endif
   private var lastTick: Double?
   private var lastAlignment: Double = -.infinity
   // Statistics (numbers only; read by the host into `liveDisplay` before `stop()`).
@@ -71,6 +88,7 @@ final class RoomLiveBoxOverlay: UIView {
   private var alignPt = RoomLiveSampler(cap: 2000)
   private var chipsMax = 0
   private var thermalPausedSeconds = 0.0
+  private var thermalSlowedSeconds = 0.0
   private var transitions = 0
 
   init(session: ARSession, orientation: @escaping () -> UIInterfaceOrientation) {
@@ -80,12 +98,17 @@ final class RoomLiveBoxOverlay: UIView {
     // Hidden from VoiceOver, like the DEBUG overlay: a box coming and going each second would flood it (spec 7).
     isAccessibilityElement = false; accessibilityElementsHidden = true
     clipsToBounds = true
+    #if DEBUG
+    debugCross.strokeColor = UIColor.systemYellow.cgColor; debugCross.fillColor = nil; debugCross.lineWidth = 1; debugCross.isHidden = true
+    layer.addSublayer(debugCross)
+    #endif
   }
   required init?(coder: NSCoder) { nil }
 
   /// The detector's live plan boxes; nil for an account without the detector (manual markers still draw). A new source restarts the generation count.
   func setDetectorSource(_ mailbox: DetectorLiveBoxMailbox?) {
     source = mailbox
+    hasGeneration = false
     tracker.reset()
     if !manualBoxes.isEmpty { tracker.setManual(manualBoxes, now: CACurrentMediaTime()) }
     resume()
@@ -100,7 +123,12 @@ final class RoomLiveBoxOverlay: UIView {
   func setTransitioning(_ value: Bool) {
     guard value != transitioning else { return }
     transitioning = value
-    if value { transitions += 1; render(RoomLiveFrame()); hideChips() }
+    if value {
+      transitions += 1; render(RoomLiveFrame()); hideChips()
+      #if DEBUG
+      debugCross.isHidden = true
+      #endif
+    }
     resume()
   }
 
@@ -119,6 +147,7 @@ final class RoomLiveBoxOverlay: UIView {
   func stop() {
     guard running || link != nil || superview != nil else { return }
     running = false
+    waitTimer?.invalidate(); waitTimer = nil
     link?.invalidate(); link = nil
     pool.forEach { $0.container.removeFromSuperlayer() }; pool.removeAll()
     chipViews.forEach { $0.removeFromSuperview() }; chipViews.removeAll(); chipIds.removeAll()
@@ -130,12 +159,28 @@ final class RoomLiveBoxOverlay: UIView {
     var json = tracker.stats.json
     json["ticks"] = ticks; json["tickMs"] = tickMs.latencyJSON; json["chipsMax"] = chipsMax
     json["alignPt"] = ["p95": alignPt.percentile(0.95) as Any? ?? NSNull(), "max": alignPt.count == 0 ? NSNull() as Any : alignPt.maxValue as Any, "n": alignPt.count] as [String: Any]
-    json["thermalPausedSeconds"] = (thermalPausedSeconds * 10).rounded() / 10; json["transitions"] = transitions
+    // Critical: nothing is drawn. Serious: the link runs at 15 Hz and the chips are hidden (boxes are only slowed).
+    json["thermalPausedSeconds"] = (thermalPausedSeconds * 10).rounded() / 10; json["thermalSlowedSeconds"] = (thermalSlowedSeconds * 10).rounded() / 10
+    json["transitions"] = transitions
     return json
   }
 
   /// Runs while there is something to show: a detector source, a manual marker, or a track still fading out.
-  private func resume() { link?.isPaused = !(source != nil || !manualBoxes.isEmpty || tracker.trackCount > 0) }
+  /// A detector source alone does not wake it: until its first plan arrives (about a second after the first frames) a 0.5 s timer only looks for it.
+  private func resume() {
+    link?.isPaused = !(hasGeneration || !manualBoxes.isEmpty || tracker.trackCount > 0)
+    if running, source != nil, !hasGeneration {
+      guard waitTimer == nil else { return }
+      let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
+        MainActor.assumeIsolated {
+          guard let self, self.source?.peek() != nil else { return }
+          self.hasGeneration = true; self.waitTimer?.invalidate(); self.waitTimer = nil; self.resume()
+        }
+      }
+      RunLoop.main.add(timer, forMode: .common)
+      waitTimer = timer
+    } else { waitTimer?.invalidate(); waitTimer = nil }
+  }
 
   fileprivate func tick(_ link: CADisplayLink) {
     guard running else { return }
@@ -145,7 +190,7 @@ final class RoomLiveBoxOverlay: UIView {
     let thermal = RoomFrameTap.thermal
     let dt = lastTick.map { min(1, max(0, start - $0)) } ?? 0
     lastTick = start
-    if thermal == .serious || thermal == .critical { thermalPausedSeconds += dt }
+    if thermal == .critical { thermalPausedSeconds += dt } else if thermal == .serious { thermalSlowedSeconds += dt }
     if thermal != linkThermal {
       linkThermal = thermal
       switch thermal {
@@ -156,12 +201,15 @@ final class RoomLiveBoxOverlay: UIView {
     }
     guard !transitioning, bounds.width > 0, bounds.height > 0 else { return }
     var drawn: RoomLiveFrame?
+    #if DEBUG
+    var debugCrossPoint: CGPoint?
+    #endif
     // One frame per tick, released at the end of this block: only numbers leave it.
     autoreleasepool {
       guard let arFrame = session.currentFrame else { return }
       let orientation = interfaceOrientation()
       guard let meta = RoomFrameTap.metadata(frame: arFrame, viewport: bounds.size, orientation: orientation) else { return }
-      if let latest = source?.peek() { tracker.apply(generation: latest.generation, output: latest.output, now: start) }
+      if let latest = source?.peek() { hasGeneration = true; tracker.apply(generation: latest.generation, output: latest.output, now: start) }
       var trackingNormal = false
       if case .normal = meta.trackingState { trackingNormal = true }
       let views = tracker.tick(now: start, trackingNormal: trackingNormal, reduceMotion: UIAccessibility.isReduceMotionEnabled, thermal: thermal)
@@ -169,6 +217,11 @@ final class RoomLiveBoxOverlay: UIView {
         imageResolution: SIMD2(Float(meta.imageResolution.width), Float(meta.imageResolution.height)), display: meta.displayTransform, viewport: bounds.size)
       let frame = roomLiveFrame(views, camera: camera, thermal: thermal, previousChips: chipIds, now: start)
       drawn = frame
+      #if DEBUG
+      if let first = manualBoxes.first, roomLiveViewPoint(first.center, camera: camera) != nil {
+        debugCrossPoint = arFrame.camera.projectPoint(first.center, orientation: orientation, viewportSize: bounds.size)
+      } else { debugCrossPoint = nil }
+      #endif
       // Alignment (numbers only), once a second: the nearest visible box's centre by our projection against ARKit's own `projectPoint` of the same frame.
       if start - lastAlignment >= 1, let nearest = frame.tracks.filter({ $0.view.opacity >= 0.5 && $0.view.box.kind != .manual })
         .min(by: { simd_distance(camera.position, $0.view.box.center) < simd_distance(camera.position, $1.view.box.center) }),
@@ -183,6 +236,16 @@ final class RoomLiveBoxOverlay: UIView {
       }
     }
     render(drawn ?? RoomLiveFrame())
+    #if DEBUG
+    CATransaction.begin(); CATransaction.setDisableActions(true)
+    if let point = debugCrossPoint, thermal != .critical {
+      let path = CGMutablePath()
+      path.move(to: CGPoint(x: point.x - 9, y: point.y)); path.addLine(to: CGPoint(x: point.x + 9, y: point.y))
+      path.move(to: CGPoint(x: point.x, y: point.y - 9)); path.addLine(to: CGPoint(x: point.x, y: point.y + 9))
+      debugCross.path = path; debugCross.isHidden = false
+    } else { debugCross.isHidden = true }
+    CATransaction.commit()
+    #endif
     ticks += 1
     tickMs.add((CACurrentMediaTime() - start) * 1000)
     resume()
@@ -195,7 +258,8 @@ final class RoomLiveBoxOverlay: UIView {
     defer { CATransaction.commit() }
     let darker = UIAccessibility.isDarkerSystemColorsEnabled
     let count = min(frame.tracks.count, roomLiveMaxTracks)
-    while pool.count < count { let layers = TrackLayers(); layer.addSublayer(layers.container); pool.append(layers) }
+    // Inserted at the bottom: the chips (subviews) must stay above every box line.
+    while pool.count < count { let layers = TrackLayers(); layer.insertSublayer(layers.container, at: 0); pool.append(layers) }
     for (index, layers) in pool.enumerated() {
       guard index < count else { layers.container.isHidden = true; continue }
       let track = frame.tracks[index]
@@ -224,13 +288,20 @@ final class RoomLiveBoxOverlay: UIView {
     chipsMax = max(chipsMax, frame.chips.count)
     while chipViews.count < frame.chips.count { let chip = ChipView(); addSubview(chip); chipViews.append(chip) }
     let opaque = UIAccessibility.isReduceTransparencyEnabled
-    let font = UIFontMetrics(forTextStyle: .caption1).scaledFont(for: .systemFont(ofSize: 13), maximumPointSize: 13 * 1.3)
+    let category = traitCollection.preferredContentSizeCategory
+    if chipFont == nil || chipFontCategory != category {
+      chipFont = UIFontMetrics(forTextStyle: .caption1).scaledFont(for: .systemFont(ofSize: 13), maximumPointSize: 13 * 1.3); chipFontCategory = category
+    }
     for (index, chip) in chipViews.enumerated() {
       guard index < frame.chips.count, let track = frame.tracks.first(where: { $0.view.id == frame.chips[index] }), let anchor = track.chipAnchor else { chip.isHidden = true; continue }
       let text = roomLiveChipText(track.view.box.label)
-      if chip.shownText != text || chip.label.font != font { chip.shownText = text; chip.label.text = text; chip.label.font = font }
+      if chip.shownText != text || chip.shownCategory != category {
+        chip.shownText = text; chip.shownCategory = category
+        chip.label.font = chipFont; chip.label.text = text
+        chip.labelSize = chip.label.sizeThatFits(CGSize(width: bounds.width - 16, height: 40))
+      }
       chip.backgroundColor = UIColor.black.withAlphaComponent(opaque ? 1 : 0.6)
-      let size = chip.label.sizeThatFits(CGSize(width: bounds.width - 16, height: 40))
+      let size = chip.labelSize
       let width = min(size.width + 12, bounds.width - 16), height = size.height + 6
       chip.label.frame = CGRect(x: 6, y: 3, width: width - 12, height: size.height)
       // 6 pt above the anchor, clamped into the bounds with an 8 pt margin.
