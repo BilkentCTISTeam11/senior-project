@@ -3,6 +3,25 @@ import { describe, expect, it } from 'vitest';
 import { type Vec2 } from '@keyif/scene-schema';
 import { extrudeRoom } from './extrude';
 
+// LV-8c: the wall caps are NEW top-level arrays. The main hash leaves exactly these two out, so every pre-existing part stays
+// pinned byte for byte by the old hashes; the caps are pinned separately (empty, or by their own hash).
+/** Hashes of the caps of the fixtures that have some (new in LV-8c); fixtures not listed have none. */
+const CAP_HASHES: Record<string, string> = {
+  raisedWallFlush: '8b1dbff30bfd9039e20a34f62c23e6934b92456a33390ea3c533da82c4f012ac',
+  raisedLRoom: 'e3886ab0a037642353b2b5c1b8dee0ce47948c2aa4b12be179bca6f390242f8c',
+  raisedAndCeilingArea: '444c9076eb66974274f36da9949502cf1ebc538ba7d59d868d86a7b0ca90c748',
+};
+const CAP_KEYS = ['raisedWallCaps', 'droppedCeilingWallCaps'];
+function hashCaps(geo: ReturnType<typeof extrudeRoom>): string {
+  const h = createHash('sha256');
+  for (const k of CAP_KEYS) {
+    h.update(k);
+    for (const m of geo[k as 'raisedWallCaps'])
+      for (const a of [m.positions, m.normals, m.uvs, m.indices]) h.update(Buffer.from(a.buffer, a.byteOffset, a.byteLength));
+  }
+  return h.digest('hex');
+}
+
 /** SHA-256 over every mesh in the geometry (key order fixed), so any byte change shows up. */
 function hashGeometry(geo: ReturnType<typeof extrudeRoom>): string {
   const h = createHash('sha256');
@@ -15,7 +34,7 @@ function hashGeometry(geo: ReturnType<typeof extrudeRoom>): string {
       }
     } else if (Array.isArray(v)) v.forEach((x, i) => visit(x, `${key}[${i}]`));
     else if (v && typeof v === 'object') {
-      for (const k of Object.keys(v).sort()) visit((v as Record<string, unknown>)[k], `${key}.${k}`);
+      for (const k of Object.keys(v).sort().filter((k) => key !== 'g' || !CAP_KEYS.includes(k))) visit((v as Record<string, unknown>)[k], `${key}.${k}`);
     }
   };
   visit(geo, 'g');
@@ -72,6 +91,15 @@ describe('extrudeRoom without a raised polygon (LV-4m regression)', () => {
   for (const [name, { room, hash }] of Object.entries(fixtures)) {
     it(`${name} output is unchanged`, () => {
       expect(hashGeometry(extrudeRoom(room))).toBe(hash);
+    });
+    it(`${name} wall caps are pinned`, () => {
+      const g = extrudeRoom(room);
+      const pinned = CAP_HASHES[name];
+      if (pinned) expect(hashCaps(g)).toBe(pinned);
+      else {
+        expect(g.raisedWallCaps).toHaveLength(0);
+        expect(g.droppedCeilingWallCaps).toHaveLength(0);
+      }
     });
   }
 });

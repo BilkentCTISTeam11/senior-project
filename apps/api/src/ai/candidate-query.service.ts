@@ -197,6 +197,7 @@ export class CandidateQueryService {
    * opening); everything else, and anything unavailable or without a validated asset, comes back as a reject reason.
    */
   async pinnedFor(productIds: readonly string[], roomInput: RoomDocument): Promise<PinnedResult[]> {
+    // raw-room: no scene reaches this reader; its callers (propose, alternatives) pass `effectiveRoom(room, scene)`, which is plain room data here
     const room = RoomDocumentSchema.parse(roomInput);
     const ids = [...new Set(productIds)];
     if (ids.length === 0) return [];
@@ -221,6 +222,7 @@ export class CandidateQueryService {
   private validate(slotInput: CandidateSlot, ctxInput: CandidateContext) {
     const slotParsed = slotSchema.safeParse(slotInput);
     const ctxParsed = contextSchema.safeParse(ctxInput ?? {});
+    // raw-room: same as `pinnedFor`; the context's room is already the designed room when the caller has a scene
     const roomParsed = RoomDocumentSchema.safeParse(ctxInput?.room);
     if (!slotParsed.success || !ctxParsed.success || !roomParsed.success) return invalid();
     const slot = slotParsed.data;

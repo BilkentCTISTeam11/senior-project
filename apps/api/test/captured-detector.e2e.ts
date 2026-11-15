@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { type RoomDocument } from '@keyif/scene-schema';
+import type { Prisma } from '../src/generated/prisma/client';
 import { bearer, createTestApp, registerUser, type TestApp } from './helpers/app';
 
 /**
@@ -123,7 +124,8 @@ it('keeps the scan rule for a legacy object without source: retype clears the in
           const { source: _source, ...legacy } = o;
           return legacy;
         }),
-      },
+        // LV-8a: `preset.params` is an open record in the schema type, which Prisma's JSON input type refuses.
+      } as unknown as Prisma.InputJsonValue,
     },
   });
   const res = await patch(roomId, legacyId, 'structure.bulkhead').expect(200);

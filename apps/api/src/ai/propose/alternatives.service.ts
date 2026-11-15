@@ -1,4 +1,5 @@
-import { roomOpenings } from '@keyif/scene-engine';
+import { effectiveRoom, roomOpenings } from '@keyif/scene-engine';
+import { SceneDocumentSchema } from '@keyif/scene-schema';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { ProductsService } from '../../catalog/products.service';
 import type { AnchorType } from '../../generated/prisma/client';
@@ -63,7 +64,8 @@ export class AiAlternativesService {
     const limit = dto.limit ?? ALTERNATIVES_DEFAULT_LIMIT;
     const priceMin = Math.round(0.5 * current);
     const priceMax = dto.maxUnitPrice ?? round2(1.5 * current);
-    const room = await this.designs.roomDocument(design.roomId);
+    // LV-8 ADR-1 §3.4: the fit of an alternative is judged against the room as designed (the stored scene's layer).
+    const room = effectiveRoom(await this.designs.roomDocument(design.roomId), SceneDocumentSchema.parse(design.scene));
     const query = this.querySlot(proposal, slot, priceMin, priceMax, room);
     // A cap below the lower window edge cannot match anything; answer without the catalogue queries.
     if (priceMax < priceMin) return { alternatives: [], more: false };

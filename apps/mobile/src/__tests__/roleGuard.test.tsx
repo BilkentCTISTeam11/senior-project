@@ -4,6 +4,7 @@ import RootLayout from '../app/_layout';
 import { useSession } from '../auth/session';
 
 jest.mock('../capabilities', () => ({}));
+jest.mock('../capture/DetectorConsentSweep', () => ({ DetectorConsentSweep: () => null }));
 jest.mock('../capture/detectorState', () => ({ installDetectorModelSessionClear: jest.fn() }));
 jest.mock('expo-splash-screen', () => ({ preventAutoHideAsync: jest.fn(), hideAsync: jest.fn() }));
 jest.mock('expo-status-bar', () => ({ StatusBar: () => null }));

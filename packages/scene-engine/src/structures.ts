@@ -13,13 +13,16 @@ import {
   footprintCorners,
   footprintInsidePolygon,
   openingCollisionVolumes,
+  polygonsOverlapArea,
   type Footprint,
 } from './geometry';
 import { ensureCounterClockwise, wallsOf, type WallSegment } from './polygon';
 import { HEADROOM_EPSILON, MIN_HEADROOM } from './headroom';
 import { overlapsRaisedArea } from './raisedAreas';
 import { ceilingAreaOutline, ceilingElevationAt } from './ceilingAreas';
+import { ceilingAreaRegion, hasCeilingHoles } from './ceilingRings';
 import { ceilingSurfaceFaces, clipFacesToFootprint, type CeilingMembersField } from './ceilingSurface';
+import { usesCeilingFaces } from './frameProfile';
 
 /** Facets used for a round column's outline (collision) and its drawn cylinder. */
 export const ROUND_STRUCTURE_SEGMENTS = 24;
@@ -311,7 +314,9 @@ export function structureWarnings(
         (area) =>
           !area.transition &&
           area.elevation >= s.drop! - 1e-9 &&
-          footprintInsidePolygon(corners, ceilingAreaOutline(area)),
+          footprintInsidePolygon(corners, ceilingAreaOutline(area)) &&
+          // LV-8b: a ring does not cover what lies over its holes.
+          !(hasCeilingHoles(area) && ceilingAreaRegion(area).holes.some((hole) => polygonsOverlapArea(corners, hole) > 1e-9)),
       ) || coveredBySamples(room, s, corners);
     if (covered)
       warnings.push({
@@ -355,7 +360,8 @@ function coveredBySamples(
   // misses (this is a maximum, so the footprint minimum does not apply). Add every face-footprint clip
   // vertex, pulled a hair into its piece so a boundary never picks the wrong side.
   // CV2-23 C0b: members add outline vertices the same way.
-  if (room.ceilingAreas.some((a) => a.transition) || room.ceilingFrame?.transition || room.ceilingMembers?.length) {
+  // LV-8d: usesCeilingFaces adds the frame profile.
+  if (usesCeilingFaces(room)) {
     for (const { polygon } of clipFacesToFootprint(ceilingSurfaceFaces(room), corners)) {
       const cx = polygon.reduce((s, p) => s + p[0], 0) / polygon.length;
       const cz = polygon.reduce((s, p) => s + p[1], 0) / polygon.length;

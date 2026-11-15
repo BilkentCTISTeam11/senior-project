@@ -288,8 +288,9 @@ describe('ceiling step validation and queries (LV-5c)', () => {
     );
   });
 
-  it('rejects a polygon on a raised area', () => {
-    const issues = validateRaisedAreas({
+  // LV-8a: a free polygon stays unsupported at the shipped caps; it validates only with N > 1 caps or `allowFreePolygons`.
+  it('rejects a polygon on a raised area at the shipped caps and accepts it when free polygons are allowed (LV-8a)', () => {
+    const roomWithPolygon = {
       floorPolygon: rect,
       ceilingHeight: 2.7,
       raisedAreas: [
@@ -307,8 +308,11 @@ describe('ceiling step validation and queries (LV-5c)', () => {
           ],
         },
       ],
-    });
-    expect(issues.map((i) => i.code)).toContain('RAISED_POLYGON_UNSUPPORTED');
+    };
+    expect(validateRaisedAreas(roomWithPolygon, { raisedMax: 1 }).map((i) => i.code)).toContain('RAISED_POLYGON_UNSUPPORTED');
+    expect(validateRaisedAreas(roomWithPolygon)).toEqual([]);
+    expect(validateRaisedAreas(roomWithPolygon, { allowFreePolygons: true })).toEqual([]);
+    expect(validateRaisedAreas(roomWithPolygon, { raisedMax: 32 })).toEqual([]);
   });
 
   it('gives the dropped height on the lower side of the line only', () => {

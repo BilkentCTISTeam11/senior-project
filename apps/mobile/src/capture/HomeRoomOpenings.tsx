@@ -188,8 +188,9 @@ export function HomeRoomOpenings({ homeId, roomId, roomName, home, spaceId, plac
   /** Walls made from an object in this sheet (wall id → object id): removing one before Save shows its object again. */
   const [convertedFrom, setConvertedFrom] = useState<ReadonlyMap<string, string>>(() => new Map());
   /** P3-2g-h A4: "Bu bir dolap" removed the dropped ceiling in the draft; its row is selected (outline on the plan). */
-  const [ceilingRemoved, setCeilingRemoved] = useState(false);
-  const [ceilingSelected, setCeilingSelected] = useState(false);
+  // LV-8a: per area. The set holds the ids "Bu bir dolap" removed in the draft; the selected id is the row shown on the plan.
+  const [ceilingRemoved, setCeilingRemoved] = useState<ReadonlySet<string>>(() => new Set());
+  const [ceilingSelectedId, setCeilingSelectedId] = useState<string | null>(null);
   const [ceilingStatus, setCeilingStatus] = useState('');
   const [adding, setAdding] = useState<AddState | null>(null);
   const [status, setStatus] = useState('');
@@ -221,7 +222,7 @@ export function HomeRoomOpenings({ homeId, roomId, roomName, home, spaceId, plac
     setSelectedObjectId(null);
     setObjectReasons(null);
     setConvertedFrom(new Map());
-    setCeilingRemoved(false); setCeilingSelected(false); setCeilingStatus('');
+    setCeilingRemoved(new Set()); setCeilingSelectedId(null); setCeilingStatus('');
     setAdding(null);
     setLoadFailed(false);
     return true;
@@ -262,7 +263,9 @@ export function HomeRoomOpenings({ homeId, roomId, roomName, home, spaceId, plac
   const visibilityChanges = loaded ? loaded.objects.flatMap((object) => visibility.has(object.id) && visibility.get(object.id) !== object.visible
     ? [{ id: object.id, visible: visibility.get(object.id)! }] : []) : [];
   const visibilityDirty = visibilityChanges.length > 0;
-  const ceilingDirty = !!loaded && ceilingRemoved && loaded.ceilingAreas.length > 0;
+  const ceilingDirty = !!loaded && loaded.ceilingAreas.some((area) => ceilingRemoved.has(area.id));
+  /** The areas the draft keeps (LV-8a: all of them but the removed ones, unchanged and in stored order). */
+  const keptCeilingAreas = loaded ? loaded.ceilingAreas.filter((area) => !ceilingRemoved.has(area.id)) : [];
   const dirty = !!loaded && (interiorDirty || visibilityDirty || ceilingDirty || draft.length !== loaded.openings.length || draft.some((opening, i) => !same(opening, loaded.openings[i])));
   function requestClose() {
     if (saving) return;
@@ -292,7 +295,7 @@ export function HomeRoomOpenings({ homeId, roomId, roomName, home, spaceId, plac
   // P3-2g-i: the checks run against the loaded room's raised floor and (unless the sheet removes it) its dropped ceiling.
   const checkRoom: StructureCheckRoom = {
     floorPolygon: loaded.polygon, ceilingHeight: loaded.ceilingHeight, raisedAreas: loaded.raisedAreas,
-    ceilingAreas: ceilingRemoved ? [] : loaded.ceilingAreas, ceilingFrame: loaded.ceilingFrame,
+    ceilingAreas: keptCeilingAreas, ceilingFrame: loaded.ceilingFrame,
   };
   const wallWarnings = structureWarnings({ ...checkRoom, ceilingAreas: checkRoom.ceilingAreas ?? [], structures: interior.structures });
   // P3-2g §6.3: an opening moved into a structure blocks Save (the PATCH would answer STRUCTURE_INVALID); against the
@@ -308,13 +311,13 @@ export function HomeRoomOpenings({ homeId, roomId, roomName, home, spaceId, plac
     || !same(withEffectiveKind(opening), withEffectiveKind(loaded.openings.find((stored) => stored.id === opening.id))));
   const select = (index: number | null) => {
     setStatus(''); setError(''); setAdding(null); setSelected(index);
-    setSelectedWallId(null); setSelectedInteriorId(null); setInteriorStatus(''); setSelectedObjectId(null); setObjectReasons(null); setCeilingSelected(false);
+    setSelectedWallId(null); setSelectedInteriorId(null); setInteriorStatus(''); setSelectedObjectId(null); setObjectReasons(null); setCeilingSelectedId(null);
     openedWith.current = index !== null ? draft[index] : undefined;
   };
   // P3-2g-f §3/§4: the interior rows; a selection closes the outer editor and the add flow.
   const selectInterior = (wallId: string | null, openingId: string | null) => {
     setStatus(''); setError(''); setInteriorStatus(''); setAdding(null); setSelected(null);
-    setSelectedWallId(wallId); setSelectedInteriorId(openingId); setSelectedObjectId(null); setObjectReasons(null); setCeilingSelected(false);
+    setSelectedWallId(wallId); setSelectedInteriorId(openingId); setSelectedObjectId(null); setObjectReasons(null); setCeilingSelectedId(null);
   };
   const selectObject = (id: string | null) => {
     selectInterior(null, null);
@@ -403,13 +406,20 @@ export function HomeRoomOpenings({ homeId, roomId, roomName, home, spaceId, plac
   };
   // P3-2g-h A4/R5: the dropped ceiling row. "Bu bir dolap" removes the area and shows its hidden object again (Save
   // then retypes it to a wall cabinet); "Geri al" undoes both before Save.
-  const ceilingArea = loaded.ceilingAreas[0];
-  const ceilingObject = ceilingArea ? linkedBulkheadObject(loaded.objects, ceilingArea, loaded.ceilingHeight) : undefined;
-  const setCeilingCabinet = (cabinet: boolean) => {
-    if (locked || !ceilingArea) return;
-    setCeilingRemoved(cabinet);
-    if (ceilingObject) setObjectVisible(ceilingObject.id, cabinet);
-    setCeilingStatus(cabinet ? t(ceilingObject ? 'capture.home.review.ceilingArea.removed' : 'capture.home.review.ceilingArea.removedNoObject') : '');
+  // LV-8a: one row per area; "Bu bir dolap" touches only the area it is on (by id).
+  const ceilingRows = loaded.ceilingAreas.map((area) => ({ area, object: linkedBulkheadObject(loaded.objects, area, loaded.ceilingHeight) }));
+  const setCeilingCabinet = (areaId: string, cabinet: boolean) => {
+    const row = ceilingRows.find((candidate) => candidate.area.id === areaId);
+    if (locked || !row) return;
+    const ceilingObject = row.object;
+    const nextRemoved = new Set(ceilingRemoved);
+    if (cabinet) nextRemoved.add(areaId); else nextRemoved.delete(areaId);
+    setCeilingRemoved(nextRemoved);
+    // Two areas of one footprint can link to the same object: it shows while ANY removed area links to it.
+    if (ceilingObject) setObjectVisible(ceilingObject.id, ceilingRows.some((other) => other.object?.id === ceilingObject.id && nextRemoved.has(other.area.id)));
+    // Several areas: the status names the one it speaks about.
+    const which = ceilingRows.length > 1 ? ` (${metres(row.area.width)} × ${metres(row.area.depth)} m)` : '';
+    setCeilingStatus(cabinet ? t(ceilingObject ? 'capture.home.review.ceilingArea.removed' : 'capture.home.review.ceilingArea.removedNoObject') + which : '');
   };
   const removeInteriorOpening = (id: string) => {
     if (locked) return;
@@ -550,7 +560,7 @@ export function HomeRoomOpenings({ homeId, roomId, roomName, home, spaceId, plac
     setError('');
     setStatus('');
     // P3-2g-h R5: the object "Bu bir dolap" showed again is retyped after the room PATCH (its own endpoint).
-    const retypeId = ceilingDirty && ceilingObject ? ceilingObject.id : null;
+    const retypeIds = [...new Set(ceilingRows.flatMap((row) => ceilingRemoved.has(row.area.id) && row.object ? [row.object.id] : []))];
     try {
       const body = openingsPatchBody(draft);
       const room = interiorDirty || visibilityDirty || ceilingDirty
@@ -558,25 +568,32 @@ export function HomeRoomOpenings({ homeId, roomId, roomName, home, spaceId, plac
           ...(interiorDirty
             ? { structures: structuresPatchBody(interior.structures), structureOpenings: structureOpeningsPatchBody(interior.structureOpenings) } : {}),
           ...(visibilityDirty ? { capturedObjectVisibility: visibilityChanges } : {}),
-          ...(ceilingDirty ? { ceilingAreas: [] } : {}),
+          // LV-8a: the full remaining list, never `[]` while other areas stay. A room that holds several areas marks the
+          // payload (`shapes: 2`, with the `baseUpdatedAt` saveRoomOpenings always sends); one area or none sends as before.
+          ...(ceilingDirty ? { ceilingAreas: keptCeilingAreas, ...(loaded.ceilingAreas.length > 1 ? { shapes: 2 } : {}) } : {}),
+          // Invariant: stored list > 1 means the payload is marked (an unmarked payload of <= 1 item would replace stored[0] only,
+          // and an unmarked `[]` deletes only the first area). Removing ALL areas of a multi-area room sends `[]` WITH the marker.
         })
         : await saveRoomOpenings(homeId, roomId, body, loaded.updatedAt);
       // P3-2g-h R5: the retype runs after the room PATCH. Its answer (with the new updatedAt) becomes the sheet's state,
       // so the next Save is not refused with 409. A failed retype keeps the save (no rollback) and says so.
-      let retyped: RoomDetail | false | null = null;
-      if (retypeId) {
-        try { retyped = await changeCapturedObjectType(roomId, retypeId, 'kitchen.wall_cabinet'); } catch { retyped = false; }
+      let lastOk: RoomDetail | null = null;
+      let retypeFailed = false;
+      for (const retypeId of retypeIds) {
+        try { lastOk = await changeCapturedObjectType(roomId, retypeId, 'kitchen.wall_cabinet'); } catch { retypeFailed = true; break; }
       }
-      const next = loadedOf(retyped || room);
+      // A failure after an earlier retype succeeded leaves the room's updatedAt ahead of every answer we hold: reload.
+      const stale = retypeFailed && !!lastOk;
+      const next = stale ? null : loadedOf(lastOk || room);
       if (!mounted.current) return;
       if (next) {
         setLoaded(next); setDraft(next.openings); setInterior(interiorOf(next));
         setSelectedWallId(null); setSelectedInteriorId(null); setInteriorStatus(''); setAddedNumbers(new Map()); setFixedFaces(new Map());
         setVisibility(new Map()); setSelectedObjectId(null); setObjectReasons(null); setConvertedFrom(new Map());
-        setCeilingRemoved(false); setCeilingSelected(false); setCeilingStatus('');
+        setCeilingRemoved(new Set()); setCeilingSelectedId(null); setCeilingStatus('');
       } else await load();
       if (!mounted.current) return;
-      setStatus(retyped === false
+      setStatus(retypeFailed
         ? `${t('capture.home.review.openingsSaved')}. ${t('capture.home.review.ceilingArea.retypeFailed')}`
         : t('capture.home.review.openingsSaved'));
     } catch (reason) {
@@ -596,7 +613,7 @@ export function HomeRoomOpenings({ homeId, roomId, roomName, home, spaceId, plac
   const document: RoomDocument = {
     schemaVersion: 1, source: 'CAPTURE', originClass: 'A', floorPolygon: loaded.polygon, ceilingHeight: loaded.ceilingHeight,
     openings: draft.map((opening, i) => ({ ...opening, id: opening.id ?? `draft-${i}`, sillHeight: opening.sillHeight ?? 0, swing: opening.swing ?? 'NONE' })),
-    capturedObjects: [], raisedAreas: loaded.raisedAreas, ceilingAreas: ceilingRemoved ? [] : loaded.ceilingAreas, structures: interior.structures, structureOpenings: interior.structureOpenings,
+    capturedObjects: [], raisedAreas: loaded.raisedAreas, ceilingAreas: keptCeilingAreas, structures: interior.structures, structureOpenings: interior.structureOpenings,
   } as RoomDocument;
   const highlight = selected !== null && draft[selected] ? document.openings[selected]?.id : undefined;
   const planWall = reviewSelectedWall({ selectedOpening: selected !== null ? draft[selected] : null, adding });
@@ -631,7 +648,7 @@ export function HomeRoomOpenings({ homeId, roomId, roomName, home, spaceId, plac
   const planView = <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden>
         <FloorPlanCanvas document={document} highlightOpeningId={highlight} objects={mainPlanObjects} highlightObjectId={selectedObjectId ?? undefined} wallNumbers
           zoomable onMultiTouch={pinned ? undefined : planScroll.onMultiTouch}
-          ceilingAreas={document.ceilingAreas} highlightCeilingAreaId={ceilingSelected && ceilingArea && !ceilingRemoved ? ceilingArea.id : undefined}
+          ceilingAreas={document.ceilingAreas} highlightCeilingAreaId={ceilingSelectedId && !ceilingRemoved.has(ceilingSelectedId) ? ceilingSelectedId : undefined}
           structures={interior.structures} structureOpenings={interior.structureOpenings} structureLabels={structureLabels}
           highlightStructureId={highlightWall} highlightStructureOpeningId={selectedInteriorId ?? undefined} selectedWall={planWall} wallStart={planWall}
           fixedFace={selectedWall ? { structureId: selectedWall.id, face: fixedFaceOf(selectedWall.id) } : undefined}
@@ -706,30 +723,40 @@ export function HomeRoomOpenings({ homeId, roomId, roomName, home, spaceId, plac
           onPress={() => { selectInterior(null, null); setAddingWall(true); }}>{t('capture.openings.addWall.title')}</Button>
         {interior.structures.length >= MAX_STRUCTURES && <Text testID="home-openings-add-interior-wall-full" maxFontSizeMultiplier={MAX_FONT_SCALE}
           style={{ color: colors.ink[700] }}>{t('capture.openings.addWall.reasons.COUNT')}</Text>}
-        {ceilingArea && <View testID="home-openings-ceiling-area" style={{ gap: spacing[2] }}>
-          <Pressable testID="home-openings-ceiling-area-row" accessibilityRole="button" accessibilityState={{ selected: ceilingSelected }}
-            accessibilityHint={t('capture.home.review.ceilingArea.rowHint')}
-            onPress={() => { const next = !ceilingSelected; selectInterior(null, null); setCeilingSelected(next); }}
-            style={({ pressed }) => [{ minHeight: 44, justifyContent: 'center', paddingHorizontal: spacing[3], borderRadius: radii.md, borderWidth: 1,
-              borderColor: colors.ink[200], backgroundColor: colors.white, opacity: pressed ? 0.75 : 1 },
-              ceilingSelected ? { borderColor: colors.copper[600], borderWidth: 2 } : undefined]}>
-            <Text testID="home-openings-ceiling-area-text" maxFontSizeMultiplier={MAX_FONT_SCALE}
-              style={ceilingRemoved ? { color: colors.ink[700], textDecorationLine: 'line-through' } : undefined}>
-              {t('capture.home.review.ceilingArea.row', {
-                w: metres(ceilingArea.width), d: metres(ceilingArea.depth), drop: Math.round(ceilingArea.elevation * 100),
-              })}
-            </Text>
-          </Pressable>
-          <Text testID="home-openings-ceiling-area-note" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>
-            {t(ceilingObject ? 'capture.home.review.ceilingArea.note' : 'capture.home.review.ceilingArea.noteNoObject')}
-          </Text>
-          {ceilingRemoved
-            ? <Button testID="home-openings-ceiling-area-undo" size="sm" variant="secondary" disabled={locked}
-              onPress={() => setCeilingCabinet(false)}>{t('capture.home.review.ceilingArea.undo')}</Button>
-            : <Button testID="home-openings-ceiling-area-cabinet" size="sm" variant="secondary" disabled={locked}
-              onPress={() => setCeilingCabinet(true)}>{t('capture.home.review.ceilingArea.cabinet')}</Button>}
-          {!!ceilingStatus && <Text testID="home-openings-ceiling-area-status" accessibilityLiveRegion="polite" maxFontSizeMultiplier={MAX_FONT_SCALE}>{ceilingStatus}</Text>}
-        </View>}
+        {ceilingRows.length > 1 && <Text testID="home-openings-ceiling-area-count" maxFontSizeMultiplier={MAX_FONT_SCALE}
+          style={{ color: colors.ink[700] }}>{t('capture.home.review.ceilingArea.count', { count: ceilingRows.length })}</Text>}
+        {ceilingRows.map(({ area: ceilingArea, object: ceilingObject }) => {
+          // One area keeps the single-area test ids; several get the area id as a suffix.
+          const sfx = ceilingRows.length === 1 ? '' : `-${ceilingArea.id.replace(/[^A-Za-z0-9_-]/g, '_')}`;
+          const removed = ceilingRemoved.has(ceilingArea.id);
+          const selectedRow = ceilingSelectedId === ceilingArea.id;
+          // Several areas: only one linked to a hidden bulkhead can be a cabinet (the others are read-only rows).
+          const canCabinet = ceilingRows.length === 1 || !!ceilingObject;
+          return <View key={ceilingArea.id} testID={`home-openings-ceiling-area${sfx}`} style={{ gap: spacing[2] }}>
+            <Pressable testID={`home-openings-ceiling-area-row${sfx}`} accessibilityRole="button" accessibilityState={{ selected: selectedRow }}
+              accessibilityHint={t('capture.home.review.ceilingArea.rowHint')}
+              onPress={() => { const next = selectedRow ? null : ceilingArea.id; selectInterior(null, null); setCeilingSelectedId(next); }}
+              style={({ pressed }) => [{ minHeight: 44, justifyContent: 'center', paddingHorizontal: spacing[3], borderRadius: radii.md, borderWidth: 1,
+                borderColor: colors.ink[200], backgroundColor: colors.white, opacity: pressed ? 0.75 : 1 },
+                selectedRow ? { borderColor: colors.copper[600], borderWidth: 2 } : undefined]}>
+              <Text testID={`home-openings-ceiling-area-text${sfx}`} maxFontSizeMultiplier={MAX_FONT_SCALE}
+                style={removed ? { color: colors.ink[700], textDecorationLine: 'line-through' } : undefined}>
+                {t('capture.home.review.ceilingArea.row', {
+                  w: metres(ceilingArea.width), d: metres(ceilingArea.depth), drop: Math.round(ceilingArea.elevation * 100),
+                })}
+              </Text>
+            </Pressable>
+            {canCabinet && <Text testID={`home-openings-ceiling-area-note${sfx}`} maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>
+              {t(ceilingObject ? 'capture.home.review.ceilingArea.note' : 'capture.home.review.ceilingArea.noteNoObject')}
+            </Text>}
+            {canCabinet && (removed
+              ? <Button testID={`home-openings-ceiling-area-undo${sfx}`} size="sm" variant="secondary" disabled={locked}
+                onPress={() => setCeilingCabinet(ceilingArea.id, false)}>{t('capture.home.review.ceilingArea.undo')}</Button>
+              : <Button testID={`home-openings-ceiling-area-cabinet${sfx}`} size="sm" variant="secondary" disabled={locked}
+                onPress={() => setCeilingCabinet(ceilingArea.id, true)}>{t('capture.home.review.ceilingArea.cabinet')}</Button>)}
+          </View>;
+        })}
+        {!!ceilingStatus && <Text testID="home-openings-ceiling-area-status" accessibilityLiveRegion="polite" maxFontSizeMultiplier={MAX_FONT_SCALE}>{ceilingStatus}</Text>}
         <WallCandidateList candidates={candidates} selectedId={selectedObjectId} disabled={locked} browsable={!saving} reasons={objectReasons}
           onSelect={selectObject} onConvert={convertObject} onShow={showObject} />
         {!!error && <Text testID="home-openings-error" accessibilityRole="alert" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.danger }}>{error}</Text>}
