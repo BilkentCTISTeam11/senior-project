@@ -51,8 +51,10 @@ Related: M9-1a (detector production), M9-1d (RoomPlan-first and C4 depth evidenc
     `measured | clamped | default` status.
   - The same box is what M9-6 draws live, what the mark JSON carries (`box3d` v1) and what the editor gets.
   - It ships log-only first (P1). It is switched on per class (P2) when that class meets the scan-day tape targets.
-  - Where LiDAR cannot measure an axis, the class fallback stays and is labelled `default`, for example: glass, mirror faces,
-    flush spots, and floor items seen only from the front.
+  - Where LiDAR cannot measure an axis, the class fallback stays and is labelled honestly:
+    - `default` for floor items seen only from the front, glass and dark surfaces;
+    - items flat on their own surface (wall art, mirrors, rugs, flush ceiling lights) are `ray`-only by construction. Their
+      third axis is the class constant, `clamped`.
 
 ## 1. Facts from code (branch `docs/m9-7-placement-specs` = main 320969b5)
 
@@ -430,7 +432,11 @@ captureQuality?: {
 
 - **(rev 2)** With `box3d` (§3.6.6), `size.{w,h,d}` take the proxy's per-axis status. `MEASURED` stays `MEASURED` unless the
   `detectedMarkSize` clamp changes the value; then it becomes `CLAMPED`. `clamped` maps to `CLAMPED` and `default` to
-  `DEFAULT`. Without `box3d`, S2 behaves as written: w and h are `MEASURED` or `CLAMPED`, and d is `DEFAULT`.
+  `DEFAULT`. Without `box3d`, S2 behaves as written. The statuses come **per key from `detectedMarkSize`**
+  (`markDefaults.ts:42-85`):
+  - upright keys: w and h are `MEASURED` or `CLAMPED`, d is `DEFAULT`;
+  - flat keys (rug, ceiling light, spot, track): w and d are `MEASURED` or `CLAMPED`, h is `DEFAULT`.
+  - The per-axis matcher rule (§3.2 rule 7) therefore counts a rug's depth and ignores its constant height.
 
 - **Where it is set.** Only `normalizeCapture` sets it, only for `source: 'DETECTOR'`, and from fields that are already
   present.
@@ -566,10 +572,20 @@ only while thermal is below `serious`.
    - **behind** that surface by more than ε. This removes mirror reflections and the view through glass; it uses the
      wall-plane crossing of the C4 ROI (`:276-324`);
    - within ε of **any other live wall rectangle**, or of the floor or ceiling plane inside the footprint;
-   - **inside a live RoomPlan box** grown by 0.02 m. That is the cabinet a plant stands on, or the sofa in front of a lamp.
-     Only boxes whose projected rect meets the 2D box are tested, at most 4.
+   - **within ε of a face of a live RoomPlan box**: the top of the cabinet a plant stands on, or the front of the sofa
+     before a lamp. Only boxes whose projected rect meets the 2D box are tested, at most 4.
+     - The box **volume** is not rejected. 21 of 42 plants have their centre inside a RoomPlan box (§2). Owner Q4 (a)
+       needs exactly those plants' canopy and real bottom, so their samples must survive.
    - outside the footprint by more than 0.1 m.
    - The near band already drops occluders in front of the object (a chair before a plant).
+   - **Consequence: items thinner than ε on their own surface are `ray`-only by construction.** Depth cannot separate them
+     from the surface they lie on. These are:
+     - wall art and mirrors on the wall;
+     - rugs on the floor;
+     - flush ceiling lights, spots and tracks.
+     Their stores stay under the voxel threshold. Their box is today's box: the ray w and h (w and d for flat keys), and the
+     **third axis is the class constant, reported as `clamped`**. That constant is the owner's "plane offset". This is
+     stated per class in §3.6.4–3.6.5 and is never presented as `measured`.
 5. **Accumulate** into the cluster's store:
    - **4 cm voxels**, with integer coordinates relative to the store's anchor (Int16);
    - per voxel: `hits` (UInt16), `frames` (UInt8, counted when the frame id differs from `lastFrame`) and `lastFrame`;
@@ -614,7 +630,8 @@ The fit runs at most **once per second per dirty store**, on the detector queue:
      - a value inside the class range.
    - **The horizontal depth axis of FLOOR and CEILING items** also needs one of:
      - **wall-backed:** the far face lies within 0.08 m of a live wall, so the far face is the wall;
-     - a **horizontal spread ≥ 35°** among the store's admitted views.
+     - a **horizontal spread ≥ 35°** among the store's admitted views: the largest yaw difference between their
+       centre rays projected onto xz. Not the 3D angle of `roomDepthSpreadDeg`, which looking up or down would inflate.
      - Seen only from the front, the back of a free-standing item is hidden. Then the axis is `default`.
    - **WALL items** measure n from a single view, because the back is the wall.
    - `clamped`:
@@ -634,26 +651,28 @@ The fit runs at most **once per second per dirty store**, on the detector queue:
 
 | Anchor | w, h | Third axis | Position |
 |---|---|---|---|
-| WALL (radiator, AC, hood, curtain, wall art, mirror, sconce) | measured on the wall plane | **standoff** from the wall plane, measurable from one view | along and height from voxels; flush by construction |
+| WALL, standing off the wall (radiator, AC, hood, curtain, sconce) | measured on the wall plane | **standoff** from the wall plane, measurable from one view | along and height from voxels; flush by construction |
+| WALL, flat (wall art, mirror) | **ray** (as today) | class constant, `clamped` (the plane offset); depth cannot separate it from the wall | ray hit, as today |
 | CEILING (chandelier, fan, pendant) | diameter measured | **drop** measurable from one view; the second horizontal diameter needs a side view or the `round` default | xz from voxels |
 | FLOOR (plant, heater, floor lamp, dispenser) | w and h measured | **depth needs a side view (≥ 35°) or a backing wall**; often `default` | xz from voxels; base measured (podiums) |
-| Flat FLOOR/CEILING (rug, ceiling light, spot, track) | w and d measured (rug); flush lights often < 24 voxels | height is the class constant (`clamped`) | xz from voxels |
+| Flat FLOOR/CEILING (rug, ceiling light, spot, track) | **ray** (as today: w and d) | height is the class constant (`clamped`) | ray hit, as today |
 
 #### 3.6.5 Where LiDAR fails (fallbacks kept, said honestly)
 
 - **Mirrors and glass.**
   - LiDAR returns the reflected or transmitted scene behind the wall. That is the C4 `roiBehind` signal. Those samples are
     dropped by step 4, and the mirror surface itself is often low-confidence.
-  - Third axis: the **plane offset**, the p97 standoff clamped to [0.01, 0.06] m. It is `measured` when inside that range,
-    else `clamped`.
-  - w and h: from the frame's voxels when there are enough, else from the ray (`src: 'ray'`).
-- **Wall art.** It is flat on the wall: depth = plane offset in [0.01, 0.08] m, as above. Glazed frames behave like a mirror.
+  - The mirror's own face lies within ε of the wall and is rejected too, so the store stays under threshold: **`ray`-only**.
+    The third axis is the class constant (0.05 m), `clamped`; w and h come from the ray as today.
+  - This is never switched on (§5). The C4 rules keep handling mirror false marks.
+- **Wall art.** Flat on the wall, so `ray`-only for the same reason, with the class constant as the third axis (`clamped`).
+  A deep frame or canvas thicker than ε may produce voxels, but it stays `ray` in v1.
 - **Curtains.**
   - Opaque fabric returns well, so the standoff is measurable. Sheer curtains give a low valid share and fall back to the
     ray box.
   - **Width stays governed by S1 rule 3** (opening binding). Proxy width measures only the fragment that was seen.
-- **Small or flush ceiling items** (spot, plafonyer, track): usually fewer than 24 voxels after the ceiling-plane rejection,
-  so `src: 'ray'` with the class height. *Inference, not verified:* the 256×192 map is reported to be upsampled from a much
+- **Small or flush ceiling items** (spot, plafonyer, track) and **rugs**: `ray`-only by construction (step 4), with the
+  class height. *Inference, not verified:* the 256×192 map is reported to be upsampled from a much
   coarser LiDAR dot grid, so items a few centimetres thick blur into the ceiling.
 - **Dark or glossy items** (a black AC, a steel hood): low confidence. They fall back per axis.
 - **Plants:** sparse foliage gives holes, which p3/p97 over many frames tolerates. The pot base is often hidden, so the base
@@ -721,7 +740,8 @@ The fit runs at most **once per second per dirty store**, on the detector queue:
 6. **Per-class switch.**
    - A new optional `proxyBox: true` per class in the JS class table (`apps/mobile/src/capture/detectorClasses.ts`). It is
      decoded leniently into `RoomDetectorClass`, like `glassProne` (`RoomDetectorMath.swift:26,32-42`), in P1 already.
-   - Switching a class on after scan day is a **JS change with no native rebuild**.
+   - Switching a class on after scan day is a **JS change with no native code change**. It ships with the next app build,
+     like S2.
    - The table and the native raw-scan rows record which classes were on.
 
 #### 3.6.7 Budgets
@@ -819,7 +839,8 @@ or ceiling item is located by distances from two named walls.
 11. **(rev 2) Third axis:**
     - radiator, AC and hood: depth from the wall to the front face;
     - curtain: the stack's distance from the wall at mid-height;
-    - wall art and mirror: the front face's distance from the wall;
+    - wall art and mirror: the front face's distance from the wall. This only checks the class constant: these are
+      `ray`-only;
     - plant on the floor and plant on the podium: canopy width in two directions (front-to-back and side-to-side);
     - chandelier: both horizontal diameters and the drop;
     - podium: its height (already in item 7);
@@ -859,12 +880,11 @@ or ceiling item is located by distances from two named walls.
 | Class group | Centre | Base / drop | w, h | Third axis | Yaw |
 |---|---|---|---|---|---|
 | Wall upright (radiator, AC, hood) | along ≤ 8 cm | base ≤ 5 cm | w ≤ 10 %, h ≤ 15 % | standoff ≤ 4 cm | wall (exact) |
-| Flat wall (art, mirror) | along ≤ 8 cm | base ≤ 5 cm | w, h ≤ 10 % | front face ≤ 3 cm (plane offset) | wall |
+| Flat wall (art, mirror) | **never switched on** (`ray`-only, §3.6.2 step 4); measured on scan day only for the S1/S3 ray targets | | | | |
 | Curtains | (width and centre by S1 rule 3) | top ≤ 5 cm | (S1) | standoff ≤ 5 cm | wall |
 | Floor upright (plant, heater, floor lamp) | xz ≤ 10 cm | base ≤ 4 cm, podium level correct | w ≤ 15 %, h ≤ 10 % | d ≤ 15 % when `measured` | ≤ 10° when not round |
 | Ceiling hanging (chandelier, fan, pendant) | xz ≤ 10 cm | drop ≤ 6 cm | diameter ≤ 15 % | 2nd diameter ≤ 15 % when `measured` | — |
-| Rug | centre ≤ 10 cm | — | w, d ≤ 10 % | (height: class constant) | ≤ 10° |
-| Flush ceiling (spot, ceiling light, track) | xz ≤ 10 cm | — | ≤ 20 % | (height: class constant, never measured) | — |
+| Rug, flush ceiling (spot, ceiling light, track) | **never switched on** (`ray`-only); ray targets of the table above apply | | | | |
 
 - A class that does not reach its targets stays `src: 'ray'`: today's box, with rule 7 (a).
 - *Inference:* the floor-upright third axis may stay mostly `default` unless the owner walks around items (owner PQ3).
@@ -916,10 +936,14 @@ ground truth shows p90 within 3 cm on the measured axes, and never on a default 
     - the same box with a 40° view spread → d `measured` within 3 cm, yaw within 5°;
     - the same box yawed 30° from the walls → hull yaw; at 8° → `wallSnap`;
     - a cylinder plant 0.5 m across → aspect < 1.25, wall yaw, d `default` with `defaultFrom: 'round'`;
-    - a plant on a 0.35 m RoomPlan podium box → the podium's samples are rejected and `baseAboveFloor` = 0.35 ± 0.02;
-    - a mirror with samples behind the wall → those are rejected, d = plane offset, `clamped` or `measured` per §3.6.5;
+    - a plant on a 0.35 m RoomPlan podium box → the podium's top-face samples are rejected and `baseAboveFloor` =
+      0.35 ± 0.02;
+    - a plant whose centre lies inside a loose RoomPlan box (a sideboard box larger than the furniture) → its canopy and pot
+      samples are kept (face rule, not volume rule) and its bottom is measured;
+    - a mirror and a 2 cm wall art piece, with samples behind the wall → all rejected (behind-wall and own-surface), the
+      store stays under threshold, `src: 'ray'`, third axis = class constant `clamped`;
+    - a rug and a flush spot → `ray`-only by construction;
     - a chandelier → drop within 3 cm, diameter within 5 %;
-    - a flush spot → `src: 'ray'`;
     - a chair occluding half of a plant → the near band drops it;
     - flying pixels at depth edges in a single frame → removed by the ≥ 2-frames rule;
     - store eviction at 97 clusters;
@@ -999,8 +1023,9 @@ ground truth shows p90 within 3 cm on the measured axes, and never on a default 
 - **(rev 2) Crop framing differs from the live box** for switched-on classes, because the crop recorder keeps
   `detectorClusterBox` (consent scope). This is accepted and documented.
 - **(rev 2) Mirror and glass false fits.** If behind-wall rejection fails, for example when the wall plane is off by more
-  than ε, a reflection could feed the store. The ≥ 2-frames rule and the C4 evidence limit this. Mirror and wall-art classes
-  switch on last.
+  than ε, a reflection could feed the store. Mirror and wall-art classes are `ray`-only and never switch on, so this
+  affects only the P1 log. A neighbouring class's store near a mirror is protected by the ≥ 2-frames rule and the C4
+  evidence.
 
 ## 9. Open questions for the owner
 
@@ -1070,8 +1095,9 @@ ground truth shows p90 within 3 cm on the measured axes, and never on a default 
 - The real per-frame cost and the fit cost on the phone, and their thermal effect. The Mac gate assumes a 2–3× factor.
 - How much RoomPlan re-alignment or ARKit relocalisation smears the stores during a scan.
 - Flying-pixel magnitude at depth edges, and whether the 2-frame support rule is enough.
-- Whether ε = 3 cm + 1 % of range separates a flat item from its wall: art at 1–2 cm standoff may sit inside the noise
-  and come out `clamped`.
+- Whether ε = 3 cm + 1 % of range is right: too small leaves wall or floor noise in the stores, and too large also eats
+  the back of thin wall-standing items (a 10 cm radiator).
+- Whether RoomPlan box faces are tight enough for the face rule: a loose box face could cut a plant's pot.
 - Whether mirrors produce clean behind-wall rejection on real walls.
 - The proxy accuracy itself against the tape (the §5 targets).
 
@@ -1113,3 +1139,9 @@ ground truth shows p90 within 3 cm on the measured axes, and never on a default 
 - §8: new risks.
 - §9: Q7 marked answered; PQ1–PQ4 added.
 - §10–11: new unknowns.
+- Rev 2 follow-up (self-review):
+  - items flat on their own surface are `ray`-only by construction and never switched on;
+  - RoomPlan boxes reject samples near their faces, not their volume (owner Q4);
+  - S2 statuses are per key (flat keys);
+  - the view spread is a yaw spread;
+  - a class switch ships with the next app build.
