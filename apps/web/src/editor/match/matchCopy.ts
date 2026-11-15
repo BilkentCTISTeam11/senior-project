@@ -7,8 +7,9 @@ import type { MatchEntry } from './matchTypes';
  */
 const WORDED = new Set(['R1', 'R2', 'R1_AC', 'R1_HOOD', 'AUTO', 'KITCHEN_RUN', 'AUTO_SIZE']);
 
-export function reasonText(t: (key: string, options?: Record<string, unknown>) => string, entry: Pick<MatchEntry, 'reasonCode' | 'reasonTr' | 'autoBasis'>): string {
+export function reasonText(t: (key: string, options?: Record<string, unknown>) => string, entry: Pick<MatchEntry, 'reasonCode' | 'reasonTr' | 'autoBasis' | 'autoAmbiguous'>): string {
   if (!WORDED.has(entry.reasonCode)) return entry.reasonTr;
+  if (entry.reasonCode === 'AUTO_SIZE' && entry.autoAmbiguous) return t('editor.match.why.AUTO_SIZE_ambiguous');
   const key = entry.reasonCode === 'AUTO' ? `AUTO_${entry.autoBasis ?? 'photo'}` : entry.reasonCode;
   return t(`editor.match.why.${key}`);
 }

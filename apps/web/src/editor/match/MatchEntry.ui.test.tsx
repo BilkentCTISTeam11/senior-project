@@ -157,6 +157,21 @@ describe('M9-5 sheet copy', () => {
     expect(hood.textContent).not.toMatch(/Kanıt|puan/);
   });
 
+  it('a size AUTO row placed although other products of the same size exist says so, and keeps the normal Kutuya dön action', () => {
+    const ambiguous = proposalOf([
+      entry('sofa', { tier: 'AUTO', reasonCode: 'AUTO_SIZE', reasonTr: 'Ölçüye göre yerleştirildi · aynı ölçüde başka ürünler de var', autoBasis: 'size', autoAmbiguous: true }),
+      entry('c1'), proposal.entries[2]!, proposal.entries[3]!, proposal.entries[4]!,
+    ]);
+    mount({ proposal: ambiguous });
+    open();
+    click(qa('button').find((b) => b.textContent === 'Tümünü yerleştir')!);
+    const sofa = rowOf('sofa')!;
+    expect(sofa.textContent).toContain('Ölçüye göre yerleştirildi · aynı ölçüde başka ürünler de var');
+    expect(sofa.querySelector('[data-testid="match-chips"]')!.textContent).toContain('Ölçüye göre yerleştirildi');
+    click([...sofa.querySelectorAll('button')].find((b) => b.textContent === 'Kutuya dön') as HTMLElement);
+    expect(sofa.getAttribute('data-row-state')).toBe('open');
+  });
+
   it('an AUTO row says how it was placed and can be swapped or returned to its box like any other', () => {
     mount();
     open();
@@ -216,6 +231,7 @@ describe('M9-5 copy helpers', () => {
     expect(reasonText(t, { reasonCode: 'R1', reasonTr: 'Hangisi? Kanıt yetersiz: davlumbaz mı klima mı?' })).not.toMatch(/Kanıt/);
     expect(reasonText(t, { reasonCode: 'AUTO', reasonTr: 'Otomatik: puan onayladığınız eşiğin üstünde', autoBasis: 'photo' })).toBe('Fotoğrafı ve ölçüsü uyduğu için kendiliğinden yerleştirildi');
     expect(reasonText(t, { reasonCode: 'AUTO_SIZE', reasonTr: 'x', autoBasis: 'size' })).toBe('Ölçüye göre yerleştirildi');
+    expect(reasonText(t, { reasonCode: 'AUTO_SIZE', reasonTr: 'x', autoBasis: 'size', autoAmbiguous: true })).toBe('Ölçüye göre yerleştirildi · aynı ölçüde başka ürünler de var');
     expect(reasonText(t, { reasonCode: 'MATCH', reasonTr: 'Fotoğraf yok: sadece ölçü ve renk' })).toBe('Fotoğraf yok: sadece ölçü ve renk');
   });
 
@@ -225,5 +241,14 @@ describe('M9-5 copy helpers', () => {
     expect(make('photo')!.entries[0]!.autoBasis).toBe('photo');
     expect(make('guess')!.entries[0]!.autoBasis).toBeUndefined();
     expect(make(7)).not.toBeNull();
+  });
+
+  it('autoAmbiguous is read tolerantly: only true on a size AUTO entry counts, anything else is dropped, never a failed entry', () => {
+    const make = (autoAmbiguous: unknown, autoBasis: unknown = 'size') => parseProposal({ ...proposal, entries: [{ ...proposal.entries[0], autoBasis, autoAmbiguous }] });
+    expect(make(true)!.entries[0]!.autoAmbiguous).toBe(true);
+    expect(make('true')!.entries[0]!.autoAmbiguous).toBeUndefined();
+    expect(make(1)!.entries[0]!.autoAmbiguous).toBeUndefined();
+    expect(make(true, 'photo')!.entries[0]!.autoAmbiguous).toBeUndefined();
+    expect(make(undefined)!.entries[0]!.autoAmbiguous).toBeUndefined();
   });
 });

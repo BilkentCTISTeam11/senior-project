@@ -2,7 +2,8 @@ import { MATCHER_EMBEDDING } from '@keyif/jobs';
 import { RoomDocumentSchema } from '@keyif/scene-schema';
 import { describe, expect, it } from 'vitest';
 import type { CatalogueData, CatalogueReader } from './catalogue.js';
-import { passesSizeAuto, SIZE_AUTO_MAX_DELTA_M, SIZE_AUTO_MAX_REL, SIZE_AUTO_RANK2_MARGIN, type SizeAutoCandidate } from './core/size-auto.js';
+import { passesSizeAuto, sizeAutoAmbiguous, SIZE_AUTO_MAX_DELTA_M, SIZE_AUTO_MAX_REL, SIZE_AUTO_RANK2_MARGIN, type SizeAutoCandidate } from './core/size-auto.js';
+import { safeHexToLab } from './core/colour.js';
 import { Gallery, type Product } from './core/score.js';
 import { MATCH_LIMITS, runMatch, type MatchInput } from './engine.js';
 import type { MatchProposal } from './proposal.js';
@@ -46,6 +47,16 @@ describe('passesSizeAuto (pure predicate)', () => {
     expect(passesSizeAuto(scanned, cand({ score: 0.9 }), cand({ score: 0.9 - SIZE_AUTO_RANK2_MARGIN + 0.01 }))).toBe(false);
     expect(passesSizeAuto(scanned, cand({ score: 0.9 }), cand({ score: 0.9 }))).toBe(false);
   });
+  it('ROOM_MATCH_SIZE_AUTO_AMBIGUOUS: the margin is not required, every other condition still is; sizeAutoAmbiguous says when rank 2 was within it', () => {
+    expect(passesSizeAuto(scanned, cand({ score: 0.9 }), cand({ score: 0.9 }), false, true)).toBe(true);
+    expect(passesSizeAuto(scanned, cand({ score: 0.9 }), cand({ score: 0.9 }), true, true)).toBe(false); // GLB-sized
+    expect(passesSizeAuto(scanned, cand({ score: 0.9, fits: false }), cand({ score: 0.9 }), false, true)).toBe(false);
+    expect(passesSizeAuto(scanned, cand({ score: 0.9, components: { category: 0.9 } }), cand({ score: 0.9 }), false, true)).toBe(false);
+    expect(passesSizeAuto([2, 2, 2], cand({ score: 0.9, d: [3.1, 0, 0] }), cand({ score: 0.9 }), false, true)).toBe(false);
+    expect(sizeAutoAmbiguous(cand({ score: 0.9 }), undefined)).toBe(false);
+    expect(sizeAutoAmbiguous(cand({ score: 0.9 }), cand({ score: 0.9 - SIZE_AUTO_RANK2_MARGIN }))).toBe(false);
+    expect(sizeAutoAmbiguous(cand({ score: 0.9 }), cand({ score: 0.9 - SIZE_AUTO_RANK2_MARGIN + 0.01 }))).toBe(true);
+  });
 });
 
 // ---- through the real engine -------------------------------------------------------------------------------------------------------------------------------
@@ -59,12 +70,12 @@ const inputOf = (room: ReturnType<typeof roomOf>, extra: Partial<MatchInput> = {
   run: { id: 'r', roomId: '11111111-1111-4111-8111-111111111111', userId: OWNER, pass: 'SIZE', docHash: 'dh', cropHash: 'none', matcherVersion: 'v' }, room, crops: [], limits: MATCH_LIMITS, ...extra,
 });
 const prod = (productId: string, slug: string, w: number, h: number, d: number, extra: Partial<Product> = {}): Product => ({ productId, slug, familyId: null, dims: [w, h, d], anchor: 'FLOOR', boundsOk: true, ...extra });
-const catalogue = (products: Product[]): CatalogueReader => {
-  const data: CatalogueData = { products, childrenOf: new Map(), colours: new Map(), proxyTemplates: [], boundsMismatch: 0, version: 'v1' };
+const catalogue = (products: Product[], colours: CatalogueData['colours'] = new Map()): CatalogueReader => {
+  const data: CatalogueData = { products, childrenOf: new Map(), colours, proxyTemplates: [], boundsMismatch: 0, version: 'v1' };
   return { async load() { return data; }, async gallery() { return Gallery.fromRows([]); } };
 };
-const run = async (objects: unknown[], products: Product[], extra: Partial<MatchInput> = {}) => {
-  const res = await runMatch(inputOf(roomOf(objects), extra), { crops: undefined, catalogue: catalogue(products), yieldFn: noYield });
+const run = async (objects: unknown[], products: Product[], extra: Partial<MatchInput> = {}, colours?: CatalogueData['colours']) => {
+  const res = await runMatch(inputOf(roomOf(objects), extra), { crops: undefined, catalogue: catalogue(products, colours), yieldFn: noYield });
   if (res.kind !== 'proposal') throw new Error('expected a proposal');
   return { res, p: res.proposal as MatchProposal };
 };
@@ -154,5 +165,75 @@ describe('size-based AUTO through the engine (ROOM_MATCH_SIZE_AUTO)', () => {
     const raw = obj('c1', 'chair', 0.5, 0.9, 0.5);
     const { p } = await run([raw], [prod('p', 'sandalye', 0.5, 0.9, 0.5)], { sizeAuto: true, auto: table({ seating: 0.995 }) });
     expect(p.entries[0]!.tier).toBe('CHOOSE'); // 'chair' -> seating.chair: the seating table is found and keeps the size rule off
+  });
+  describe('ROOM_MATCH_SIZE_AUTO_AMBIGUOUS (owner decision 2026-11-15)', () => {
+    const on = { sizeAuto: true, sizeAutoAmbiguous: true } as const;
+    const twins = [prod('a', 'sandalye', 0.5, 0.9, 0.5), prod('b', 'sandalye', 0.5, 0.9, 0.5), prod('c', 'sandalye', 0.5, 0.9, 0.5)];
+    it('off (default): several products of the exact size keep CHOOSE even with ROOM_MATCH_SIZE_AUTO on, and nothing about the flag is recorded', async () => {
+      const { res, p } = await run([chair], twins, { sizeAuto: true });
+      expect(p.entries[0]).toMatchObject({ tier: 'CHOOSE' });
+      expect(p.entries[0]!.autoAmbiguous).toBeUndefined();
+      expect(res.kind === 'proposal' && res.params.sizeAuto).not.toHaveProperty('ambiguous');
+      expect(res.kind === 'proposal' && res.counts).toMatchObject({ autoSizeAmbiguous: 0 });
+    });
+    it('without ROOM_MATCH_SIZE_AUTO the flag alone does nothing', async () => {
+      const { res, p } = await run([chair], twins, { sizeAutoAmbiguous: true });
+      expect(p.entries[0]).toMatchObject({ tier: 'CHOOSE' });
+      expect(res.kind === 'proposal' && res.params).not.toHaveProperty('sizeAuto');
+    });
+    it('on: the best of several same-size products is AUTO, marked autoBasis size + autoAmbiguous, in the params and the counts', async () => {
+      const { res, p } = await run([chair], twins, on);
+      expect(p.entries[0]).toMatchObject({ tier: 'AUTO', autoBasis: 'size', autoAmbiguous: true, reasonCode: 'AUTO_SIZE', reasonTr: 'Ölçüye göre yerleştirildi · aynı ölçüde başka ürünler de var' });
+      expect(p.entries[0]!.candidates.map((c) => c.productId)).toEqual(['a', 'b', 'c']); // equal score, equal size error: product id
+      expect(res.kind === 'proposal' && res.params).toMatchObject({ sizeAuto: { ambiguous: true } });
+      expect(res.kind === 'proposal' && res.counts).toMatchObject({ auto: 1, autoSize: 1, autoSizeAmbiguous: 1 });
+    });
+    it('on: an entry that would have passed the margin anyway is AUTO without autoAmbiguous', async () => {
+      const { res, p } = await run([chair], [prod('a', 'sandalye', 0.5, 0.9, 0.5), prod('far', 'sandalye', 0.65, 0.9, 0.65)], on);
+      expect(p.entries[0]).toMatchObject({ tier: 'AUTO', autoBasis: 'size', reasonTr: 'Ölçüye göre yerleştirildi' });
+      expect(p.entries[0]!.autoAmbiguous).toBeUndefined();
+      expect(res.kind === 'proposal' && res.counts).toMatchObject({ autoSize: 1, autoSizeAmbiguous: 0 });
+    });
+    it('on: every other condition stays (off by 4 cm, GLB-sized, sibling class, approximate, match-only, merged curtain run)', async () => {
+      expect((await run([chair], [prod('p', 'sandalye', 0.54, 0.9, 0.5), prod('q', 'sandalye', 0.54, 0.9, 0.5)], on)).p.entries[0]!.tier).toBe('CHOOSE');
+      expect((await run([chair], [prod('p', 'sandalye', 0.5, 0.9, 0.5, { dimsFromGlb: true }), prod('q', 'sandalye', 0.5, 0.9, 0.5)], on)).p.entries[0]!.tier).toBe('CHOOSE'); // top is GLB-sized: 'p' sorts first
+      expect((await run([obj('a1', 'seating.armchair', 0.8, 0.9, 0.8)], [prod('s', 'armut-koltuk', 0.8, 0.9, 0.8), prod('t', 'armut-koltuk', 0.8, 0.9, 0.8)], on)).p.entries[0]!.tier).not.toBe('AUTO');
+      expect((await run([chair], [prod('big', 'sandalye', 0.62, 0.9, 0.62), prod('big2', 'sandalye', 0.62, 0.9, 0.62)], on)).p.entries[0]).toMatchObject({ tier: 'CHOOSE', approximate: true });
+      expect((await run([obj('d1', 'decor.plant', 0.4, 1.0, 0.4)], [prod('v', 'bitki', 0.4, 1.0, 0.4), prod('w', 'bitki', 0.4, 1.0, 0.4)], on)).p.entries[0]!.tier).toBe('CHOOSE');
+      const curtain = (id: string, x: number) => obj(id, 'textiles.curtain', 1, 2.4, 0.1, { position: { x, y: 1.2, z: 0.1 } });
+      const merged = (await run([curtain('k1', 1), curtain('k2', 2)], [prod('cur', 'perde', 2, 2.4, 0.1, { anchor: 'WALL' }), prod('cur2', 'perde', 2, 2.4, 0.1, { anchor: 'WALL' })], on)).p.entries.filter((e) => e.mergedInto || e.place);
+      expect(merged.length).toBeGreaterThan(0);
+      expect(merged.every((e) => e.tier !== 'AUTO')).toBe(true);
+    });
+    it('on: an R1 conflict entry is still not AUTO', async () => {
+      const hood = obj('hood', 'appliances.range_hood', 0.98, 0.52, 0.2, { source: 'DETECTOR', position: { x: 5.5, y: 2.1, z: 4 } });
+      const ac = obj('ac', 'climate.air_conditioner', 0.9, 0.3, 0.2, { source: 'DETECTOR', position: { x: 5.4, y: 2.2, z: 4 } });
+      const cat = [prod('hood-p', 'davlumbaz', 0.98, 0.52, 0.2), prod('hood-q', 'davlumbaz', 0.98, 0.52, 0.2), prod('klima-p', 'klima', 0.9, 0.3, 0.2), prod('klima-q', 'klima', 0.9, 0.3, 0.2)];
+      expect((await run([hood, ac], cat, on)).p.entries.every((e) => e.tier !== 'AUTO')).toBe(true);
+    });
+    it('on: a group of identical chairs gets the same product for every member, all AUTO and ambiguous', async () => {
+      const four = [1, 2, 3, 4].map((i) => obj(`c${i}`, 'seating.chair', 0.5, 0.9, 0.5));
+      const { p, res } = await run(four, twins, on);
+      expect(p.entries.map((e) => e.tier)).toEqual(['AUTO', 'AUTO', 'AUTO', 'AUTO']);
+      expect(new Set(p.entries.map((e) => e.groupId)).size).toBe(1);
+      expect(new Set(p.entries.map((e) => e.candidates[0]!.productId))).toEqual(new Set(['a']));
+      expect(p.entries.every((e) => e.autoAmbiguous === true)).toBe(true);
+      expect(res.kind === 'proposal' && res.counts).toMatchObject({ autoSize: 4, autoSizeAmbiguous: 4 });
+    });
+    it('tie-break: equal scores are ordered by colour distance (a product with a colour matching the scanned object beats an unknown one), then size error, then product id', async () => {
+      const grey = obj('c1', 'seating.chair', 0.5, 0.9, 0.5, { colorHex: '#808080' });
+      const lab = safeHexToLab('#808080')!;
+      // 'a' has no colour (score renormalised to 1.0), 'b' matches the object exactly (also 1.0): same score, product id alone would pick 'a'
+      const products = [prod('a', 'sandalye', 0.5, 0.9, 0.5), prod('b', 'sandalye', 0.5, 0.9, 0.5)];
+      const withTie = await run([grey], products, on, new Map([['b', lab]]));
+      expect(withTie.p.entries[0]!.candidates.map((c) => [c.productId, c.score])).toEqual([['b', 1], ['a', 1]]);
+      expect(withTie.p.entries[0]).toMatchObject({ tier: 'AUTO', autoAmbiguous: true });
+      // without the flag the order of before: size error, then product id
+      const before = await run([grey], products, { sizeAuto: true }, new Map([['b', lab]]));
+      expect(before.p.entries[0]!.candidates.map((c) => c.productId)).toEqual(['a', 'b']);
+      // no colour on the scanned object: size error, then product id (deterministic, never input order)
+      const noColour = await run([chair], [prod('z', 'sandalye', 0.5, 0.9, 0.5), prod('m', 'sandalye', 0.5, 0.9, 0.5)], on, new Map([['z', lab]]));
+      expect(noColour.p.entries[0]!.candidates.map((c) => c.productId)).toEqual(['m', 'z']);
+    });
   });
 });

@@ -26,12 +26,13 @@ export interface SizeAutoCandidate {
   sizeDeltaCm: { w: number; d: number; h: number };
 }
 
+/** The params block of a run (the ambiguous flag is added by the engine when ROOM_MATCH_SIZE_AUTO_AMBIGUOUS is on). */
 export const SIZE_AUTO_PARAMS = {
   maxDeltaM: SIZE_AUTO_MAX_DELTA_M, maxRel: SIZE_AUTO_MAX_REL, rank2Margin: SIZE_AUTO_RANK2_MARGIN, minCategory: SIZE_AUTO_MIN_CATEGORY,
 } as const;
 
 /** True when `top` (rank 1) is exact in size and clearly ahead of `second` (rank 2, if any). `scanned` is [w, h, d] in metres; `topDimsFromGlb`: the product's size was taken from its GLB. */
-export function passesSizeAuto(scanned: Dims, top: SizeAutoCandidate, second: SizeAutoCandidate | undefined, topDimsFromGlb = false): boolean {
+export function passesSizeAuto(scanned: Dims, top: SizeAutoCandidate, second: SizeAutoCandidate | undefined, topDimsFromGlb = false, allowAmbiguous = false): boolean {
   if (topDimsFromGlb) return false;
   if (!top.fits || !(top.components.category >= SIZE_AUTO_MIN_CATEGORY)) return false;
   const eps = 1e-9;
@@ -41,5 +42,13 @@ export function passesSizeAuto(scanned: Dims, top: SizeAutoCandidate, second: Si
     const delta = Math.abs(deltaCm) / 100;
     if (delta > SIZE_AUTO_MAX_DELTA_M + eps || delta > SIZE_AUTO_MAX_REL * scannedM + eps) return false;
   }
-  return second === undefined || top.score - second.score >= SIZE_AUTO_RANK2_MARGIN - eps;
+  return allowAmbiguous || !sizeAutoAmbiguous(top, second);
+}
+
+/**
+ * True when a rank-2 candidate scores within the margin of rank 1: other products of the same size exist. By default such an entry is not AUTO; with
+ * ROOM_MATCH_SIZE_AUTO_AMBIGUOUS (owner decision 2026-11-15, until PHOTO similarity is available) it is placed anyway and marked `autoAmbiguous`.
+ */
+export function sizeAutoAmbiguous(top: SizeAutoCandidate, second: SizeAutoCandidate | undefined): boolean {
+  return second !== undefined && top.score - second.score < SIZE_AUTO_RANK2_MARGIN - 1e-9;
 }

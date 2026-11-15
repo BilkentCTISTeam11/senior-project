@@ -44,6 +44,8 @@ export interface MatchEntry {
   reasonTr: string;
   /** Only on an AUTO entry: what the matcher's own check stood on. Absent for any other tier and for a value this build does not know (never fails the entry). */
   autoBasis?: 'size' | 'photo';
+  /** Only on a size-basis AUTO entry: other products of the same size exist (ROOM_MATCH_SIZE_AUTO_AMBIGUOUS). Absent for anything but `true`. */
+  autoAmbiguous?: true;
 }
 
 /** M9-4 P2: the proposal for one door or window of the room (additive `openings[]` of proposal v1). */
@@ -224,6 +226,7 @@ function parseEntry(v: unknown): MatchEntry | null {
     reasonCode: typeof v.reasonCode === 'string' ? v.reasonCode : '',
     reasonTr: typeof v.reasonTr === 'string' ? v.reasonTr.slice(0, 200) : '',
     ...(v.autoBasis === 'size' || v.autoBasis === 'photo' ? { autoBasis: v.autoBasis } : {}),
+    ...(v.autoAmbiguous === true && v.autoBasis === 'size' ? { autoAmbiguous: true as const } : {}),
   };
 }
 

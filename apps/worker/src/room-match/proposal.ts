@@ -7,7 +7,7 @@ import type { SurfaceProposal } from './core/surface.js';
 import { dimsOf } from './core/objects.js';
 import type { PlanGroup } from './core/plan.js';
 import { memberSize, type Candidate } from './core/score.js';
-import { passesSizeAuto } from './core/size-auto.js';
+import { passesSizeAuto, sizeAutoAmbiguous } from './core/size-auto.js';
 
 /**
  * The proposal JSON of a run (spec 3.7), version 1. Ids, scores and room-local numbers only: no photo bytes, no world coordinates, no product
@@ -46,6 +46,8 @@ export interface ProposalEntry {
   basis: 'photo' | 'size';
   /** Only on `tier: 'AUTO'`: what earned it. 'photo': the owner's approved per-family table (P1d-2). 'size': the exact-size rule (ROOM_MATCH_SIZE_AUTO, owner decision 2026-11-15). */
   autoBasis?: 'photo' | 'size';
+  /** Only with `autoBasis: 'size'`: other products of the same size exist (rank 2 within the margin); placed anyway (ROOM_MATCH_SIZE_AUTO_AMBIGUOUS). The UI says so. */
+  autoAmbiguous?: true;
   candidates: ProposalCandidate[];
   generic?: { templateId: string };
   /** R1 (hood or air conditioner) and R2 (chandelier or fan). `decision: 'decided'` (R1): the evidence clearly favoured `chosen`, no question is asked; `question`: the user chooses (`default` is null for R1: never a silent default). */
@@ -118,6 +120,8 @@ export interface ProposalInput {
   auto?: { thresholds: ApprovedThresholds; userId: string; matcherVersion: string };
   /** ROOM_MATCH_SIZE_AUTO: an entry of the size basis that passes `passesSizeAuto` becomes AUTO with `autoBasis: 'size'` (never in a family that has an approved PHOTO table for this account). */
   sizeAuto?: boolean;
+  /** ROOM_MATCH_SIZE_AUTO_AMBIGUOUS (with `sizeAuto`): the rank-2 margin is not required; the entry is marked `autoAmbiguous` when it was within it. */
+  sizeAutoAmbiguous?: boolean;
 }
 
 export function buildProposal(input: ProposalInput): MatchProposal {
@@ -198,12 +202,16 @@ export function buildProposal(input: ProposalInput): MatchProposal {
         entry.reasonTr = 'Kendiliğinden yerleştirildi';
       } else if (input.sizeAuto && top && captureKey && entry.kind === 'replace' && entry.tier === 'CHOOSE' && entry.basis === 'size' && !entry.approximate && !entry.mergedInto && !entry.place && !entry.conflict &&
         !isMatchOnlyCaptureKey(captureKey) && !(input.auto && input.auto.thresholds.tAuto[familyOf(captureKey)] !== undefined && input.auto.thresholds.sourceUserIds.includes(input.auto.userId)) &&
-        passesSizeAuto(dimsOf(o), top, entry.candidates[1], g.candidates[0]?.dimsFromGlb === true)) {
+        passesSizeAuto(dimsOf(o), top, entry.candidates[1], g.candidates[0]?.dimsFromGlb === true, input.sizeAutoAmbiguous === true)) {
         // An approved PHOTO table for the family takes precedence (the branch above decided it); this is the rule for families nobody calibrated yet.
         entry.tier = 'AUTO';
         entry.autoBasis = 'size';
         entry.reasonCode = 'AUTO_SIZE';
         entry.reasonTr = 'Ölçüye göre yerleştirildi';
+        if (input.sizeAutoAmbiguous && sizeAutoAmbiguous(top, entry.candidates[1])) {
+          entry.autoAmbiguous = true;
+          entry.reasonTr = 'Ölçüye göre yerleştirildi · aynı ölçüde başka ürünler de var';
+        }
       }
       entries.push(entry);
     }
@@ -217,11 +225,11 @@ export function buildProposal(input: ProposalInput): MatchProposal {
 }
 
 export function proposalCounts(p: MatchProposal, extra: Record<string, number> = {}): Record<string, number> {
-  const c: Record<string, number> = { entries: p.entries.length, choose: 0, approximate: 0, generic: 0, keep: 0, auto: 0, autoSize: 0, questions: 0, kitchen: 0, withCandidates: 0 };
+  const c: Record<string, number> = { entries: p.entries.length, choose: 0, approximate: 0, generic: 0, keep: 0, auto: 0, autoSize: 0, autoSizeAmbiguous: 0, questions: 0, kitchen: 0, withCandidates: 0 };
   for (const e of p.entries) {
     if (e.tier === 'CHOOSE') c.choose!++;
     else if (e.tier === 'GENERIC') c.generic!++;
-    else if (e.tier === 'AUTO') { c.auto!++; if (e.autoBasis === 'size') c.autoSize!++; }
+    else if (e.tier === 'AUTO') { c.auto!++; if (e.autoBasis === 'size') { c.autoSize!++; if (e.autoAmbiguous) c.autoSizeAmbiguous!++; } }
     else c.keep!++;
     if (e.approximate) c.approximate!++;
     if (e.kind === 'question') c.questions!++;
