@@ -146,6 +146,46 @@ export function placementsWriteError(error: unknown): PlacementsWriteError {
   return 'other';
 }
 
+// ---- P3-5b: place a pending scan (block) of a resumed capture session ----------------------------------------------
+const BLOCK_PATH = '/api/v1/homes/{id}/capture-blocks/{sessionKey}/placement' as const;
+export type BlockPlacementBody = JsonBody<ApiPaths[typeof BLOCK_PATH]['put']>;
+
+/**
+ * `PUT /homes/:id/capture-blocks/:sessionKey/placement`: the poses (never deltas) of EVERY member of the block, in one transaction (409 BLOCK_CHANGED when the
+ * set is not exactly the block's live unplaced members, 409 HOME_CHANGED on a stale `baseUpdatedAt`; the stair errors are those of `PUT /placements`). The answer is
+ * the home, which goes straight into the query cache like `putHomePlacements` does.
+ */
+export async function placeCaptureBlock(homeId: string, sessionKey: string, body: BlockPlacementBody): Promise<HomeDetail> {
+  const home = await unwrap<HomeDetail>(client.PUT(BLOCK_PATH, { params: { path: { id: homeId, sessionKey } }, body }));
+  queryClient.setQueryData(homeKey(homeId), home);
+  void refreshRooms().catch(() => undefined);
+  return home;
+}
+
+export type BlockWriteError = PlacementsWriteError | 'blockChanged';
+/** `BLOCK_CHANGED` first (it is a 409 like HOME_CHANGED, but the block, not the home version, is what moved); everything else is the placements mapping. */
+export function blockWriteError(error: unknown): BlockWriteError {
+  if (error instanceof ApiError && error.code === 'BLOCK_CHANGED') return 'blockChanged';
+  return placementsWriteError(error);
+}
+
+// ---- P3-5c: a door link made by the user (USER DOOR / OPENING connection; capture layouts never touch it) ---------------
+export type AddDoorBody = Omit<JsonBody<ApiPaths['/api/v1/homes/{id}/connections']['post']>, 'kind' | 'params' | 'acknowledgeConflicts'> & { kind: 'DOOR' | 'OPENING' };
+/** POST: both openings are named; 409 OPENING_IN_USE when either already belongs to a connection, 422 OPENING_UNKNOWN. The home is refetched after the write. */
+export async function addDoorConnection(homeId: string, body: AddDoorBody): Promise<void> {
+  await unwrap(client.POST('/api/v1/homes/{id}/connections', { params: { path: { id: homeId } }, body }));
+  await afterHomeEdit(homeId);
+}
+export type DoorLinkError = 'inUse' | 'unknown' | 'changed' | 'gone' | 'other';
+export function doorLinkError(error: unknown): DoorLinkError {
+  if (!(error instanceof ApiError)) return 'other';
+  if (error.code === 'OPENING_IN_USE') return 'inUse';
+  if (error.code === 'OPENING_UNKNOWN') return 'unknown';
+  if (error.statusCode === 404) return 'gone';
+  if (error.statusCode === 409) return 'changed';
+  return 'other';
+}
+
 // ---- P3-6c c2a: stairs (STAIR connections) ------------------------------------------------------------------------
 export type AddStairBody = Omit<JsonBody<ApiPaths['/api/v1/homes/{id}/connections']['post']>, 'kind' | 'openingAId' | 'openingBId'>;
 export type UpdateStairBody = JsonBody<ApiPaths['/api/v1/homes/{id}/connections/{connectionId}']['patch']>;
