@@ -34,6 +34,16 @@ export interface DetectorModelModule {
 }
 
 let readiness: DetectorReadiness = { state: 'off' };
+let scansRunning = 0;
+/** A native single-room scan is running: the consent sweep must not touch the scan's sidecar folders meanwhile. */
+export const isScanRunning = () => scansRunning > 0;
+let withdrawalsInFlight = 0;
+/** A consent withdrawal is between its cache mark and its API answer: the cache holds a provisional withdrawn row, the sweep must wait. */
+export const isWithdrawalInFlight = () => withdrawalsInFlight > 0;
+export const withdrawalStarted = () => { withdrawalsInFlight += 1; };
+export const withdrawalEnded = () => { withdrawalsInFlight = Math.max(0, withdrawalsInFlight - 1); };
+export const scanStarted = () => { scansRunning += 1; };
+export const scanEnded = () => { scansRunning = Math.max(0, scansRunning - 1); };
 let generation = 0;
 
 export function detectorReadiness(): DetectorReadiness {
@@ -47,8 +57,14 @@ export function detectorGeneration(): number {
   return generation;
 }
 
+/**
+ * M9-3c: this device can run the on-device detector at all (iOS, capability class A: the one check `detectorModelNative` and the scan
+ * start already use). The consent cards and the grant actions are shown only here; withdrawing an existing grant never depends on it.
+ */
+export const detectorDeviceSupported = (): boolean => Platform.OS === 'ios' && capabilityClass === 'A';
+
 export function detectorModelNative(): DetectorModelModule | null {
-  if (Platform.OS !== 'ios' || capabilityClass !== 'A') return null;
+  if (!detectorDeviceSupported()) return null;
   const module = requireOptionalNativeModule<Partial<DetectorModelModule>>('KeyifCapabilities');
   // Older dev clients lack the store; they only run the detector through the DEBUG switch.
   return module?.ensureDetectorModel && module.detectorModelStatus && module.clearDetectorModel

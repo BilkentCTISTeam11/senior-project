@@ -86,6 +86,7 @@ import { SkylightSkyCard } from './skylight/SkylightSkyCard';
 import { ceilingCutRings, skylightMeshes, skylightRings } from './skylight/skylightGeometry';
 import { requestLampShadowRefresh } from './lampShadows';
 import { isMultiTouchGesture } from './touchGesture';
+import { PlacementHintLine } from './PlacementHintLine';
 
 const FADE_SPEED = 10; // per second
 const MATERIAL_TRANSITION_MS = 300;
@@ -1381,6 +1382,8 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
           )}
         />
       )}
+      {/* LV-8h §10: the edge a floor drag is held to (nothing without a magnet hint). */}
+      <PlacementHintLine room={shellRoom} />
       {/* LV-8c (one merged mesh for all intervals): platform faces against the walls (where the risers above omit them), seen through a faded wall. They lie on
           the wall's inner face: polygon offset keeps the wall in front, no picking (would steal wall clicks), and no shadow
           caster (the wall faces already cast). */}

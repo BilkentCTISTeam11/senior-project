@@ -4,6 +4,7 @@
  * Locally (no CI, no PERF_BUDGET_SCALE) nothing here changes: Jest keeps its 5 s per-test timeout and RNTL its 1 s `waitFor`.
  */
 import type { configure as Configure } from '@testing-library/react-native/pure';
+import { cancelTrackedTimers } from '../ui/pendingTimers';
 import { PERF_BUDGET_SCALE } from './perfBudget';
 
 const inCi = !!process.env.CI && process.env.CI !== 'false';
@@ -16,3 +17,6 @@ if (PERF_BUDGET_SCALE > 1) {
   const { configure } = require('@testing-library/react-native/pure') as { configure: typeof Configure };
   configure({ asyncUtilTimeout: 1_000 * PERF_BUDGET_SCALE });
 }
+
+// Timers that outlive a component by design (spoken confirmations) must never outlive the test that started them.
+afterEach(() => cancelTrackedTimers());

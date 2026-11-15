@@ -16,6 +16,7 @@
     "@expo/metro-runtime": "~57.0.16",
     "@formatjs/intl-pluralrules": "^6.3.15",
     "@keyif/api-client": "workspace:*",
+    "@keyif/legal": "workspace:*",
     "@keyif/scene-engine": "workspace:*",
     "@keyif/scene-schema": "workspace:*",
     "@maplibre/maplibre-react-native": "^11.4.0",
