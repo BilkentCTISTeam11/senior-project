@@ -177,11 +177,11 @@ export function dropPhotoMarks(draft: RoundDraft, setId: string | null): RoundDr
 
 /**
  * Correction layers of the check rows' layers: a row of the structure leads to PARTS, of the materials to SURFACE, of the
- * frame to FRAME (PARTS where FRAME is not offered). A row of the counts leads to FRAME too: the one count a code checks is
- * the legs against the frame's bars (COUNT_DIFFERS, part 8).
+ * frame to FRAME. A row of the counts leads to FRAME too: the one count a code checks is the legs against the frame's bars
+ * (COUNT_DIFFERS, part 8). Review of bee8df2b (m8): where FRAME is not offered, a frame or counts row chooses no layer (the
+ * vendor does): a PARTS round that changes the frame changed outside its layer (part 9, CHANGED_OUTSIDE_LAYER).
  */
 export function layerOfCheck(checkLayer: string, offered: readonly string[]): string | null {
-  const frame = offered.includes('FRAME') ? 'FRAME' : 'PARTS';
-  const layer = checkLayer === 'structure' ? 'PARTS' : checkLayer === 'materials' ? 'SURFACE' : checkLayer === 'frame' || checkLayer === 'counts' ? frame : null;
+  const layer = checkLayer === 'structure' ? 'PARTS' : checkLayer === 'materials' ? 'SURFACE' : checkLayer === 'frame' || checkLayer === 'counts' ? 'FRAME' : null;
   return layer && offered.includes(layer) ? layer : null;
 }

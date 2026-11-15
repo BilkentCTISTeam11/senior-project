@@ -256,7 +256,7 @@ describe('PhotoModelCard on the admin model detail', () => {
     expect(sentenceOf('COLOUR_DIFFERS')).toBe(VC.FLAG.COLOUR_DIFFERS);
     expect(sentenceOf('COUNT_DIFFERS')).toBe(VC.source.COUNT_DIFFERS.SCAN);
     expect(sentenceOf('FRAME_END_LOOSE')).toBe(VC.FAIL.FRAME_END_LOOSE);
-    expect(sentenceOf('FRAME_UNMEASURED')).toBe(VC.reason.FRAME_UNMEASURED.SCAN);
+    expect(sentenceOf('FRAME_UNMEASURED')).toBe(VC.reason.FRAME_UNMEASURED.SCAN_UNUSABLE);
     expect(sentenceOf('PARTS_REMOVED')).toBe(VC.FLAG.PARTS_REMOVED);
     // The code stays the row's first line.
     expect(host.querySelector('[data-check-row="PARTS_INTERSECT"] p')!.textContent).toBe('PARTS_INTERSECT');
@@ -278,7 +278,7 @@ describe('PhotoModelCard on the admin model detail', () => {
       expect(sentenceOf('DETAIL_UNCHECKED')).toBe(TC.NOT_CHECKED.DETAIL_UNCHECKED);
       expect(sentenceOf('COLOUR_DIFFERS')).toBe(TC.FLAG.COLOUR_DIFFERS);
       expect(sentenceOf('COUNT_DIFFERS')).toBe(TC.source.COUNT_DIFFERS.SCAN);
-      expect(sentenceOf('FRAME_UNMEASURED')).toBe(TC.reason.FRAME_UNMEASURED.SCAN);
+      expect(sentenceOf('FRAME_UNMEASURED')).toBe(TC.reason.FRAME_UNMEASURED.SCAN_UNUSABLE);
       expect(sentenceOf('NEW_CHECK')).toBeNull();
       expect(TC.FAIL.PARTS_INTERSECT).not.toBe(VC.FAIL.PARTS_INTERSECT);
     } finally {

@@ -7,32 +7,55 @@ import {
   type PhotoModelVersion, PHOTO_MODEL_VIEWS, type PhotoModelView,
 } from '../../../vendor/photoModel.api';
 import { runReasonText } from './PhotoModelRunCard';
-import { checkRowSentence, dateTimeText, type PhotoModelText, usePhotoModelText, versionOriginLine, versionRanAsLine } from './photoModelText';
+import { checkRowSentence, dateTimeText, type PhotoModelText, roundRanAsLine, usePhotoModelText, versionOriginLine, versionRanAsLine } from './photoModelText';
+
+/** One thing a finding found: its level, code and one of its sources (none when it names none), read with its own sentence. */
+interface FindingAtom {
+  key: string;
+  row: PhotoModelCheck;
+}
+
+/** A finding (FAIL or FLAG) as atoms: one per source it names, or one for the whole row when it names none. */
+function findingAtoms(rows: readonly PhotoModelCheck[]): FindingAtom[] {
+  return rows
+    .filter((row) => row.level === 'FAIL' || row.level === 'FLAG')
+    .flatMap((row) => {
+      const sources = row.sources ?? [];
+      // No sources sent, or sent and none known (m2): the row is one atom, read with the row's own sentence.
+      if (sources.length === 0) return [{ key: `${row.level}:${row.code}`, row }];
+      return sources.map((source) => ({ key: `${row.level}:${row.code}:${source}`, row: { ...row, sources: [source] } }));
+    });
+}
 
 /**
  * The check rows that changed from `before` to `after`, as sentences: a finding (FAIL or FLAG) that is new, and one that
- * is gone. A row is its level and code; a pass and an unchecked layer say nothing here. A change of a code this build has no sentence for is one neutral line.
+ * is gone; a pass and an unchecked layer say nothing here. A change of a code this build has no sentence for is one neutral line.
+ *
+ * Review of bee8df2b (M1): rows are compared by what they found, atom by atom (level, code, one source): COUNT_DIFFERS from the
+ * stated count, then from the stated count and the scan, ADDS the scan's sentence; the stated count's is neither new nor gone.
+ * Comparing whole rows called the old row "fixed" while its finding was still there. Two atoms can read the same sentence
+ * (the frame bars' FLAG sentence of a FAIL and of a FLAG, a row without sources beside one with them): a sentence the other
+ * version still reads is neither new nor gone, so the page never says a finding is gone while it is still shown.
  */
 export function changedChecks(text: PhotoModelText, before: readonly PhotoModelCheck[], after: readonly PhotoModelCheck[]): { added: string[]; resolved: string[]; other: boolean } {
-  // Part 8 review: what a row found is part of it (COUNT_DIFFERS from the stated count, then from the scan, is a change).
-  const key = (row: PhotoModelCheck) => `${row.level}:${row.code}:${(row.sources ?? []).join(',')}`;
   // Findings only: a layer nothing checked is not "fixed" when it is checked, nor "new" when it is not.
-  const findings = (rows: readonly PhotoModelCheck[]) => rows.filter((row) => row.level === 'FAIL' || row.level === 'FLAG');
-  const was = new Set(findings(before).map(key));
-  const is = new Set(findings(after).map(key));
-  let other = false;
-  const sentences = (rows: PhotoModelCheck[]) => [
-    ...new Set(
-      rows.flatMap((row) => {
-        const sentence = checkRowSentence(text, row);
-        if (!sentence) other = true;
-        return sentence ? [sentence] : [];
-      }),
-    ),
-  ];
-  const added = sentences(findings(after).filter((row) => !was.has(key(row))));
-  const resolved = sentences(findings(before).filter((row) => !is.has(key(row))));
-  return { added, resolved, other };
+  const was = findingAtoms(before);
+  const is = findingAtoms(after);
+  const wasKeys = new Set(was.map((atom) => atom.key));
+  const isKeys = new Set(is.map((atom) => atom.key));
+  const read = (atoms: FindingAtom[]) => atoms.map(({ row }) => checkRowSentence(text, row));
+  const sentences = (atoms: FindingAtom[]) => [...new Set(read(atoms).flatMap((sentence) => sentence ?? []))];
+  const addedAtoms = is.filter((atom) => !wasKeys.has(atom.key));
+  const resolvedAtoms = was.filter((atom) => !isKeys.has(atom.key));
+  const other = [...read(addedAtoms), ...read(resolvedAtoms)].some((sentence) => sentence === null);
+  // What either side still reads: a sentence the other side shows is not new, nor gone.
+  const readBefore = new Set(sentences(was));
+  const readAfter = new Set(sentences(is));
+  return {
+    added: sentences(addedAtoms).filter((sentence) => !readBefore.has(sentence)),
+    resolved: sentences(resolvedAtoms).filter((sentence) => !readAfter.has(sentence)),
+    other,
+  };
 }
 
 const WORD = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
@@ -90,8 +113,10 @@ function OldBesideNew({ before, after }: { before: PhotoModelVersion; after: Pho
   const panes = [pane('before', before, text('history.old', { n: before.n })), pane('after', after, text('history.new', { n: after.n }))].flatMap((entry) => entry ?? []);
   const purged = before.renders.length === 0 || after.renders.length === 0;
   const { added, resolved, other } = changedChecks(text, before.checks, after.checks);
-  // Part 8 review: which round and layer made each side (the history's own words), and a frame correction run as parts.
-  const origins = ([[before, 'history.old'], [after, 'history.new']] as const).flatMap(([version, label]) => {
+  // Part 8 review: which round and layer made the old side (the history's own words), and a frame correction run as parts.
+  // Review of bee8df2b (m9): the new side is the entry's own version, whose origin and "made as a parts correction" the entry
+  // says above; said once there, not again here.
+  const origins = ([[before, 'history.old']] as const).flatMap(([version, label]) => {
     const name = text(label, { n: version.n });
     const line = versionOriginLine(text, version);
     return name && line ? [{ id: version.id, line: `${name} · ${line}`, ranAs: versionRanAsLine(text, version) }] : [];
@@ -209,13 +234,15 @@ export function PhotoModelHistory({
           // Each failed round its own reason (part 10: the API keeps it on the round's version, or the run's for the newest
           // round). Null says nothing more than "could not be completed": the run's reason may be another round's.
           const reason = round.state === 'FAILED' ? runReasonText(text, round.reason) : null;
+          // A FRAME round run as a parts correction, once in the entry (the round's own word first, then its version's).
+          const ranAs = roundRanAsLine(text, round, version);
           return (
             <li key={round.id} data-history-entry={round.origin} data-round-state={round.state} className="space-y-2 rounded-[10px] border border-ink-200 p-3">
               <p className="text-sm font-semibold text-ink-950">
                 {[text(`history.origin.${round.origin}`), layer].filter(Boolean).join(' · ')}
               </p>
               <p className="text-xs text-ink-500">{[when, state].filter(Boolean).join(' · ')}</p>
-              {version && versionRanAsLine(text, version) && <p data-history-ran-as className="text-sm text-ink-900">{versionRanAsLine(text, version)}</p>}
+              {ranAs && <p data-history-ran-as className="text-sm text-ink-900">{ranAs}</p>}
               {round.points.length > 0 && (
                 <ol className="list-decimal space-y-1 pl-5 text-sm text-ink-900">
                   {round.points.map((point, index) => (

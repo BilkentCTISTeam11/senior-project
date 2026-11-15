@@ -61,7 +61,10 @@ export function PhotoModelWorkbench({
   const marking = correctable && round.open && round.editing !== null;
   const setDraft = (patch: Partial<RoundDraft['draft']>) => onRound({ ...round, draft: { ...round.draft, ...patch } });
   const openWith = (checkLayer: string) => {
-    onRound({ ...round, open: true, layer: layerOfCheck(checkLayer, layers) ?? round.layer });
+    // Review of bee8df2b (m8): a frame or counts row without FRAME offered chooses no layer, and does not keep one chosen before
+    // (PARTS from a structure row would lead into CHANGED_OUTSIDE_LAYER): the vendor chooses.
+    const chosen = layerOfCheck(checkLayer, layers);
+    onRound({ ...round, open: true, layer: chosen ?? (checkLayer === 'frame' || checkLayer === 'counts' ? null : round.layer) });
     // After the render that opens it: the form is where the vendor goes next.
     setTimeout(() => {
       const form = formRef.current;

@@ -640,7 +640,7 @@ test.describe('OC-10a parts 12 and 13: corrections at 360 × 640', () => {
     // Part 8: the API offers FRAME as well; its help says when it runs as a parts correction.
     await expect(round.getByRole('radio')).toHaveCount(3);
     await expect(round.getByRole('radio', { name: /İnce metal iskelet/ })).toBeVisible();
-    await expect(round).toContainText('İskelet ürünün taramasından ölçülemiyorsa bu düzeltme parça düzeltmesi olarak yapılır.');
+    await expect(round).toContainText('Modelde ince metal çubuklardan bir iskelet yoksa ya da iskelet ürünün taramasından ölçülemiyorsa bu düzeltme parça düzeltmesi olarak yapılır.');
     await round.getByRole('radio', { name: /Parçalar ve yapı/ }).check();
 
     // Point 1: a sentence and a rectangle drawn on the render with the pointer.
@@ -844,10 +844,9 @@ test.describe('OC-10a parts 12 and 13: corrections at 360 × 640', () => {
     await expect(entry.locator('[data-history-ran-as]')).toHaveText('Bu düzeltme parça düzeltmesi olarak yapıldı.');
     await entry.getByRole('button', { name: '2. sürümü öncekiyle karşılaştır' }).click();
     const pair = entry.getByTestId('old-beside-new');
-    await expect(pair.getByTestId('old-beside-new-origins').getByRole('listitem')).toHaveText([
-      '1. sürüm (önceki) · İlk model',
-      '2. sürüm · Düzeltme · İnce metal iskeletBu düzeltme parça düzeltmesi olarak yapıldı.',
-    ]);
+    // Review of bee8df2b (m9): the new side is the entry's own version: its origin and "made as parts" are read once, above.
+    await expect(pair.getByTestId('old-beside-new-origins').getByRole('listitem')).toHaveText(['1. sürüm (önceki) · İlk model']);
+    await expect(entry.getByText('Bu düzeltme parça düzeltmesi olarak yapıldı.')).toHaveCount(1);
     expect(await overflow(page), `wider than the viewport: ${JSON.stringify(await wide(page))}`).toBeLessThanOrEqual(0);
     await shotsOf(page, 'photo-model-frame-compare-360.png', pair);
 
@@ -859,7 +858,7 @@ test.describe('OC-10a parts 12 and 13: corrections at 360 × 640', () => {
     const flag = version.locator('[data-check-code="PARTS_REMOVED"]');
     await expect(flag).toContainText('fotoğraflardan çizilen iskeletten daha az çubuk parçası var');
     await expect(flag.locator('[data-check-explain], [data-check-confirm]')).toHaveCount(0);
-    await expect(version.getByTestId('photo-model-unchecked')).toContainText('modelde taramadakinden daha az ayak olduğu için ölçülmüş sayılmadı');
+    await expect(version.getByTestId('photo-model-unchecked')).toContainText('taramada ürünün yere bastığı bir yerde modelde yere değen bir şey olmadığı için ölçülmüş sayılmadı');
     expect(await overflow(page), `wider than the viewport: ${JSON.stringify(await wide(page))}`).toBeLessThanOrEqual(0);
     await shotsOf(page, 'photo-model-frame-first-360.png', version);
 

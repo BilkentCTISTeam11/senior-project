@@ -127,11 +127,13 @@ describe('roundDraft', () => {
   it('a check row\'s layer leads to the round\'s layer it can be corrected in', () => {
     expect(layerOfCheck('structure', ['PARTS', 'SURFACE'])).toBe('PARTS');
     expect(layerOfCheck('materials', ['PARTS', 'SURFACE'])).toBe('SURFACE');
-    expect(layerOfCheck('frame', ['PARTS', 'SURFACE'])).toBe('PARTS');
+    // Review of bee8df2b (m8): without FRAME offered, no layer is chosen for the vendor (a PARTS round that changes the frame
+    // fails CHANGED_OUTSIDE_LAYER).
+    expect(layerOfCheck('frame', ['PARTS', 'SURFACE'])).toBeNull();
     expect(layerOfCheck('frame', ['PARTS', 'SURFACE', 'FRAME'])).toBe('FRAME');
     // Part 8: the one counted count is the legs against the frame's bars (COUNT_DIFFERS): FRAME where it is offered.
     expect(layerOfCheck('counts', ['PARTS', 'SURFACE', 'FRAME'])).toBe('FRAME');
-    expect(layerOfCheck('counts', ['PARTS', 'SURFACE'])).toBe('PARTS');
+    expect(layerOfCheck('counts', ['PARTS', 'SURFACE'])).toBeNull();
     expect(layerOfCheck('counts', ['SURFACE'])).toBeNull();
     expect(layerOfCheck('detail', ['PARTS', 'SURFACE', 'FRAME'])).toBeNull();
     expect(layerOfCheck('materials', ['PARTS'])).toBeNull();

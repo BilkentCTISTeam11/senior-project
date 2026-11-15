@@ -314,6 +314,53 @@ describe('part 12: writing and sending a round', () => {
     expect(step.textContent).not.toContain('one more point to look at');
   });
 
+  it('second review of part 8: a COUNT_DIFFERS FLAG reads its sentence, leads into the form with FRAME, and is no line of the accept step', async () => {
+    answers[`/vendor/products/${P}/photo-model`] = state({
+      versions: [version(V1, 1, { layer: null, band: 'GOOD', checks: [
+        { code: 'COUNT_DIFFERS', layer: 'counts', level: 'FLAG', question: false, reshoot: false, action: 'CORRECT', sources: ['SCAN'] },
+      ], uncheckedLayers: [] })],
+    });
+    await mount();
+    const checks = q('[data-testid="photo-model-checks"]')!;
+    expect([...checks.querySelectorAll('li')].map((li) => li.firstChild!.textContent)).toEqual([EN.version.checks.FLAG.COUNT_DIFFERS]);
+    expect(checks.querySelector('[data-check-explain], [data-check-confirm]')).toBeNull();
+    vi.useFakeTimers({ toFake: ['setTimeout'] });
+    try {
+      await click(buttonIn(checks.querySelector('[data-check-code="COUNT_DIFFERS"]'), EN.version.checks.correct));
+      await act(async () => { vi.runAllTimers(); });
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(round()!.querySelector<HTMLInputElement>('input[value="FRAME"]')!.checked).toBe(true);
+    await click(buttonIn(q('[data-testid="accept-actions"]'), 'Accept version 1'));
+    expect(q('[data-testid="accept-actions"]')!.querySelector('[data-accept-key="COUNT_DIFFERS"]')).toBeNull();
+  });
+
+  it('review of bee8df2b (m8): without FRAME offered, a frame or counts row chooses no layer and drops PARTS chosen by a structure row', async () => {
+    answers[`/vendor/products/${P}/photo-model`] = state({
+      versions: [version(V1, 1, { layer: null, checks: [
+        { code: 'PART_FLOATS', layer: 'structure', level: 'FAIL', question: false, reshoot: false, action: 'CORRECT' },
+        { code: 'COUNT_DIFFERS', layer: 'counts', level: 'FAIL', question: false, reshoot: false, action: 'CORRECT' },
+      ], uncheckedLayers: [] })],
+    }, { layers: ['PARTS', 'SURFACE'] });
+    await mount();
+    const checks = q('[data-testid="photo-model-checks"]')!;
+    const openFrom = async (code: string) => {
+      vi.useFakeTimers({ toFake: ['setTimeout'] });
+      try {
+        await click(buttonIn(checks.querySelector(`[data-check-code="${code}"]`), EN.version.checks.correct));
+        await act(async () => { vi.runAllTimers(); });
+      } finally {
+        vi.useRealTimers();
+      }
+    };
+    const chosen = () => [...round()!.querySelectorAll<HTMLInputElement>('input[type="radio"]')].filter((input) => input.checked).map((input) => input.value);
+    await openFrom('PART_FLOATS');
+    expect(chosen()).toEqual(['PARTS']);
+    await openFrom('COUNT_DIFFERS');
+    expect(chosen()).toEqual([]);
+  });
+
   const withPoint = async (mark: boolean) => {
     await mount();
     await openForm();
@@ -626,19 +673,35 @@ describe('part 13: the history', () => {
     expect(card.querySelector('[data-testid="photo-model-version-origin"]')!.textContent).toBe(`${EN.history.origin.CORRECTION} · ${EN.round.layer.FRAME.title}`);
     expect(card.querySelector('[data-testid="photo-model-version-ran-as"]')!.textContent).toBe(EN.version.ranAsParts);
     expect(card.querySelector('[data-check-code="COUNT_DIFFERS"]')!.firstChild!.textContent).toBe(EN.version.checks.source.COUNT_DIFFERS.STATED);
-    expect([...card.querySelectorAll('[data-testid="photo-model-unchecked"] li')].map((li) => li.textContent)).toEqual([EN.version.checks.reason.FRAME_UNMEASURED.SCAN]);
+    expect([...card.querySelectorAll('[data-testid="photo-model-unchecked"] li')].map((li) => li.textContent)).toEqual([EN.version.checks.reason.FRAME_UNMEASURED.NO_SCAN]);
     await click(buttonIn(entry, 'Compare version 2 with the previous one'));
     const origins = entry.querySelector('[data-testid="old-beside-new-origins"]')!;
-    expect([...origins.querySelectorAll('li')].map((li) => li.textContent)).toEqual([
-      `Version 1 (previous) · ${EN.history.first}`,
-      `Version 2 · ${EN.history.origin.CORRECTION} · ${EN.round.layer.FRAME.title}${EN.version.ranAsParts}`,
-    ]);
+    // Review of bee8df2b (m9): the new side is the entry's own version; its origin and "made as parts" are said once, above.
+    expect([...origins.querySelectorAll('li')].map((li) => li.textContent)).toEqual([`Version 1 (previous) · ${EN.history.first}`]);
+    expect(entry.textContent!.split(EN.version.ranAsParts)).toHaveLength(2);
+    expect(entry.textContent!.split(EN.round.layer.FRAME.title)).toHaveLength(2);
     // The accept step reads the row's own sentence, as the card does.
     await click(buttonIn(card, EN.accept.open.replace('{{n}}', '2')));
     const step = q('[data-testid="photo-model-accept"]')!;
     expect(step.querySelector('[data-accept-key="COUNT_DIFFERS"] p')!.textContent).toBe(EN.version.checks.source.COUNT_DIFFERS.STATED);
     expect(step.querySelector('[data-accept-key="PARTS_REMOVED"] p')!.textContent).toBe(EN.version.checks.FAIL.PARTS_REMOVED);
     expect(host.innerHTML).not.toMatch(/NO_SCAN|STATED<|vendorPhotoModel\./);
+  });
+
+  it('review of bee8df2b: the round\'s own ranAs comes first; a failed FRAME round that ran as parts says it was tried as one', async () => {
+    // The version does not say (an older projection); the round does.
+    const framed = version(V2, 2, { parentVersionId: V1, origin: 'CORRECTION', layer: 'FRAME', checks: [], uncheckedLayers: [] });
+    const done = { id: 'rf', origin: 'CORRECTION', layer: 'FRAME', ranAs: 'PARTS', baseVersionId: V1, createdAt: '2026-11-15T10:00:00.000Z', state: 'DONE', versionId: V2, versionN: 2,
+      points: [{ text: 'Four legs, not three.', photo: null, render: null, counts: null }], answers: [] };
+    const failed = { id: 'rg', origin: 'CORRECTION', layer: 'FRAME', ranAs: 'PARTS', baseVersionId: V2, createdAt: '2026-11-15T11:00:00.000Z', state: 'FAILED', reason: 'COULD_NOT_RENDER', versionId: null, versionN: null,
+      points: [{ text: 'A crossbar.', photo: null, render: null, counts: null }], answers: [] };
+    // A round the frame layer took: nothing said, whatever the version says.
+    const asFrame = { id: 'rh', origin: 'CORRECTION', layer: 'FRAME', ranAs: 'FRAME', baseVersionId: V2, createdAt: '2026-11-15T12:00:00.000Z', state: 'FAILED', reason: null, versionId: null, versionN: null,
+      points: [{ text: 'Two rings.', photo: null, render: null, counts: null }], answers: [] };
+    answers[`/vendor/products/${P}/photo-model`] = state({ versions: [framed, version(V1, 1)], rounds: [done, failed, asFrame] });
+    await mount();
+    const entries = [...q('[data-testid="photo-model-history"]')!.querySelectorAll('[data-history-entry="CORRECTION"]')];
+    expect(entries.map((entry) => entry.querySelector('[data-history-ran-as]')?.textContent ?? null)).toEqual([EN.version.ranAsParts, EN.history.ranAsPartsFailed, null]);
   });
 
   it('send again puts the failed round\'s points back; a render mark of another version is dropped and the form says so', async () => {

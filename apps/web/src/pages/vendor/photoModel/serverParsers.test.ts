@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import en from '../../../i18n/locales/en.json';
 import tr from '../../../i18n/locales/tr.json';
-import { adminCheckSourcesOf, adminFrameReasonOf } from '../../admin/model/photoModelAdmin';
+import { adminCheckSourcesOf, adminFrameReasonOf, adminPhotoModelOf } from '../../admin/model/photoModelAdmin';
 import {
   acceptBodyOf, acceptRequirementsOf, checkIsTeam, PHOTO_MODEL_CHECK_SOURCES, PHOTO_MODEL_FRAME_REASONS, photoModelOf,
 } from '../../../vendor/photoModel.api';
@@ -11,7 +11,12 @@ import { cleanSentence, roundInput, type RoundDraft } from './roundDraft';
 // The sources that write check rows, as text (read, never run): the package's table and every photo-model module of the API.
 import checksTableSource from '../../../../../../packages/photo-model/src/checks/table.ts?raw';
 
-const photoModelSources = import.meta.glob<string>('../../../../../api/src/photo-model/*.ts', { query: '?raw', import: 'default', eager: true });
+// Review of bee8df2b (m6): every folder under photo-model, not only its top; never a spec, and never the test fixtures
+// (`__fixtures__` writes rows of its own for tests, not rows a version can carry).
+const photoModelSources = import.meta.glob<string>(
+  ['../../../../../api/src/photo-model/**/*.ts', '!../../../../../api/src/photo-model/**/*.spec.ts', '!../../../../../api/src/photo-model/**/__fixtures__/**'],
+  { query: '?raw', import: 'default', eager: true },
+);
 
 /**
  * The server's own pure modules (`apps/api/src/photo-model/correction.ts`, `accept-rules.ts`, `vendor-projection.ts`: no
@@ -259,12 +264,24 @@ describe('the accept step against the server\'s own accept rules (review of f25b
     for (const [code, level] of [['PARTS_REMOVED', 'FLAG'], ['PARTS_REMOVED', 'FAIL'], ['COUNT_DIFFERS', 'FAIL'], ['SWATCH_TOO_SMALL', 'FLAG'], ['FRAME_UNMEASURED', 'NOT_CHECKED'], ['COUNTS_UNCHECKED', 'NOT_CHECKED']] as const) {
       expect(writtenLevels.get(code), `the scraper reads ${code} ${level}`).toContain(level);
     }
+    // Review of bee8df2b (m6): the rows the reviewer found unread are read now (a level held in a variable, the frame layer's
+    // `unmeasured()`), and a pattern that stops matching in a file cannot go unseen: each file gives at least the pairs it
+    // gives today. Raise a floor when a file writes more; lower one only with the file's change in view.
+    for (const [code, level] of [['PARTS_INTERSECT', 'FAIL'], ['PART_FLOATS', 'FAIL'], ['SIZE_MISMATCH', 'FLAG'], ['COLOUR_DIFFERS', 'FAIL'], ['COLOUR_DIFFERS', 'FLAG'], ['PATTERN_DIRECTION', 'FAIL']] as const) {
+      expect(writtenLevels.get(code), `the scraper reads ${code} ${level}`).toContain(level);
+    }
+    const pairsByFile = scrapedPairsByFile();
+    expect([...(pairsByFile.get('frame-layer.ts') ?? [])], 'frame-layer.ts unmeasured()').toContain('FRAME_UNMEASURED NOT_CHECKED');
+    // Counted at 7f612a16 (COUNT_DIFFERS FLAG in frame-layer.ts and among the correctable FLAGs of vendor-projection.ts).
+    const FLOOR: Readonly<Record<string, number>> = { 'table.ts': 38, 'frame-layer.ts': 7, 'round-checks.ts': 4, 'round-input.ts': 1, 'vendor-projection.ts': 6 };
+    const counted = Object.fromEntries([...pairsByFile].map(([file, pairs]) => [file, pairs.size]));
+    for (const [file, floor] of Object.entries(FLOOR)) expect(counted[file] ?? 0, `pairs read from ${file}`).toBeGreaterThanOrEqual(floor);
     const unknownLevels = [...writtenLevels].flatMap(([code, levels]) => [...levels].filter((level) => level !== 'OK' && !EMITTED[code]?.levels.includes(level as Level)).map((level) => `${code} ${level}`));
     expect(unknownLevels, 'a level the API writes for a code that this test (and the page) does not know').toEqual([]);
 
     expect(missingSentences(EMITTED, { en, tr })).toEqual([]);
     // Part 8's own rows each have their own sentence (not only the layer's name).
-    for (const [level, code] of [['FAIL', 'COUNT_DIFFERS'], ['FAIL', 'FRAME_END_LOOSE'], ['FAIL', 'PARTS_REMOVED'], ['FLAG', 'PARTS_REMOVED'], ['NOT_CHECKED', 'FRAME_UNMEASURED'], ['NOT_CHECKED', 'COUNTS_UNCHECKED']] as const) {
+    for (const [level, code] of [['FAIL', 'COUNT_DIFFERS'], ['FLAG', 'COUNT_DIFFERS'], ['FAIL', 'FRAME_END_LOOSE'], ['FAIL', 'PARTS_REMOVED'], ['FLAG', 'PARTS_REMOVED'], ['NOT_CHECKED', 'FRAME_UNMEASURED'], ['NOT_CHECKED', 'COUNTS_UNCHECKED']] as const) {
       expect(sentence(en, level, code), `en ${level}.${code}`).toBeTruthy();
       expect(sentence(tr, level, code), `tr ${level}.${code}`).toBeTruthy();
     }
@@ -280,16 +297,28 @@ describe('the accept step against the server\'s own accept rules (review of f25b
     for (const [name, locale] of [['en', en], ['tr', tr]] as const) {
       const text = textOf(locale);
       const base = sentence(locale, 'NOT_CHECKED', 'FRAME_UNMEASURED');
+      const reasons = locale.vendorPhotoModel.version.checks.reason.FRAME_UNMEASURED;
+      // Review of bee8df2b (m1): the base (no reason, or one this build does not know) is the "not measured" sentence, without
+      // a scan hint; the reasons that know no more than that read it too.
+      expect(base).toBe(reasons.OTHER);
+      const generic: readonly string[] = ['FRAME_LAYER_FAILED', 'BUDGET', 'PRODUCT_LIMIT', 'NOT_MEASURED'];
       for (const reason of PHOTO_MODEL_FRAME_REASONS) {
         const own = checkRowSentence(text, { code: 'FRAME_UNMEASURED', level: 'NOT_CHECKED', reason });
         expect(own, `${name} ${reason}`).toBeTruthy();
-        expect(own, `${name} ${reason}: its own sentence, not the generic one`).not.toBe(base);
+        if (generic.includes(reason)) expect(own, `${name} ${reason}`).toBe(base);
+        else expect(own, `${name} ${reason}: its own sentence, not the generic one`).not.toBe(base);
       }
-      // Only NO_SCAN and SCAN_UNUSABLE speak of a scan to come; FEET_UNMATCHED had one.
-      const scanHint = sentence(locale, 'NOT_CHECKED', 'FRAME_UNMEASURED')!.split('. ').at(-1)!;
+      // Review of bee8df2b (M2): NO_SCAN and SCAN_UNUSABLE each have their own sentence, and only they speak of a scan to come
+      // (each its own last sentence); no other reason, and not the base, carries either hint.
+      expect(checkRowSentence(text, { code: 'FRAME_UNMEASURED', level: 'NOT_CHECKED', reason: 'NO_SCAN' })).toBe(reasons.NO_SCAN);
+      expect(checkRowSentence(text, { code: 'FRAME_UNMEASURED', level: 'NOT_CHECKED', reason: 'SCAN_UNUSABLE' })).toBe(reasons.SCAN_UNUSABLE);
+      expect(reasons.NO_SCAN).not.toBe(reasons.SCAN_UNUSABLE);
+      const hints = [reasons.NO_SCAN, reasons.SCAN_UNUSABLE].map((own) => own.split('. ').at(-1)!);
       for (const reason of PHOTO_MODEL_FRAME_REASONS) {
-        expect(checkRowSentence(text, { code: 'FRAME_UNMEASURED', level: 'NOT_CHECKED', reason })!.includes(scanHint), `${name} ${reason}`).toBe(reason === 'NO_SCAN' || reason === 'SCAN_UNUSABLE');
+        const own = checkRowSentence(text, { code: 'FRAME_UNMEASURED', level: 'NOT_CHECKED', reason })!;
+        expect(hints.some((hint) => own.includes(hint)), `${name} ${reason}`).toBe(reason === 'NO_SCAN' || reason === 'SCAN_UNUSABLE');
       }
+      expect(hints.some((hint) => base!.includes(hint)), `${name} base`).toBe(false);
       const counts = (sources?: string[]) => checkRowSentence(text, { code: 'COUNT_DIFFERS', level: 'FAIL', sources });
       expect(counts(['STATED'])).toBe((locale.vendorPhotoModel.version.checks.source.COUNT_DIFFERS as Record<string, string>).STATED);
       expect(counts(['SCAN'])).toBe((locale.vendorPhotoModel.version.checks.source.COUNT_DIFFERS as Record<string, string>).SCAN);
@@ -297,6 +326,14 @@ describe('the accept step against the server\'s own accept rules (review of f25b
       expect(counts(['STATED', 'SCAN'])).toBe(sentence(locale, 'FAIL', 'COUNT_DIFFERS'));
       expect(counts()).toBe(sentence(locale, 'FAIL', 'COUNT_DIFFERS'));
       expect(new Set([counts(['STATED']), counts(['SCAN']), counts()]).size).toBe(3);
+      // The FLAG (a scan foot nothing stands on): its own sentence with SCAN, none sent or none known; a STATED it never carries
+      // today still reads the stated count's sentence first, never the foot's alone.
+      const flag = (sources?: string[]) => checkRowSentence(text, { code: 'COUNT_DIFFERS', level: 'FLAG', sources });
+      const stated = (locale.vendorPhotoModel.version.checks.source.COUNT_DIFFERS as Record<string, string>).STATED!;
+      for (const sources of [['SCAN'], undefined, []]) expect(flag(sources), `${name} FLAG ${JSON.stringify(sources)}`).toBe(sentence(locale, 'FLAG', 'COUNT_DIFFERS'));
+      expect(flag(['STATED'])).toBe(stated);
+      expect(flag(['STATED', 'SCAN'])).toBe(`${stated} ${sentence(locale, 'FLAG', 'COUNT_DIFFERS')}`);
+      expect(sentence(locale, 'FLAG', 'COUNT_DIFFERS')).not.toBe(counts(['SCAN']));
       const parts = (level: string, sources?: string[]) => checkRowSentence(text, { code: 'PARTS_REMOVED', level, sources });
       expect(parts('FAIL', ['PARTS'])).toBe(sentence(locale, 'FAIL', 'PARTS_REMOVED'));
       expect(parts('FAIL', ['FRAME_BARS'])).toBe(locale.vendorPhotoModel.version.checks.source.PARTS_REMOVED.FRAME_BARS);
@@ -305,7 +342,12 @@ describe('the accept step against the server\'s own accept rules (review of f25b
       expect(parts('FLAG', ['FRAME_BARS_DRAFTED'])).toBe(sentence(locale, 'FLAG', 'PARTS_REMOVED'));
       expect(parts('FLAG')).toBe(sentence(locale, 'FLAG', 'PARTS_REMOVED'));
       expect(parts('FAIL')).toBe(sentence(locale, 'FAIL', 'PARTS_REMOVED'));
+      // Review of bee8df2b (m2): sources sent, none known: the neutral line at either level, not "a part is missing".
+      expect(parts('FAIL', [])).toBe(locale.vendorPhotoModel.version.checks.source.PARTS_REMOVED.UNKNOWN);
+      expect(parts('FLAG', [])).toBe(locale.vendorPhotoModel.version.checks.source.PARTS_REMOVED.UNKNOWN);
+      expect(parts('FAIL', [])).not.toBe(sentence(locale, 'FAIL', 'PARTS_REMOVED'));
       expect(textOf(locale)('version.ranAsParts')).toBeTruthy();
+      expect(textOf(locale)('history.ranAsPartsFailed')).toBeTruthy();
     }
   });
 
@@ -324,6 +366,24 @@ describe('the accept step against the server\'s own accept rules (review of f25b
     const text = textOf(en);
     const checks = en.vendorPhotoModel.version.checks;
     expect(version.checks.map((row) => checkRowSentence(text, row))).toEqual([checks.source.COUNT_DIFFERS.STATED, checks.FLAG.PARTS_REMOVED, checks.reason.FRAME_UNMEASURED.FEET_UNMATCHED, null]);
+  });
+
+  it('second review of part 8: a COUNT_DIFFERS FLAG (a scan foot nothing stands on) through the server: SCAN, correctable, its own sentence, not a line to confirm', () => {
+    // As `withFrameRows` writes it: the stated count holds (or none was stated), one foot is missed.
+    const rows = [
+      { code: 'COUNT_DIFFERS', layer: 'counts', level: 'FLAG', question: false, reshoot: false, detail: { count: 1, counted: [{ key: 'LEGS', source: 'SCAN', scanFeet: 4, built: 3, missed: ['F2'] }, { key: 'LEGS', source: 'VENDOR', stated: 4, built: 4 }] } },
+      { code: 'COUNT_DIFFERS', layer: 'counts', level: 'FLAG', question: false, reshoot: false, detail: { count: 1, counted: [{ key: 'LEGS', source: 'SCAN', scanFeet: 4, built: 3, missed: ['F2'] }] } },
+      // A stated mismatch is a FAIL, with the missed foot too when there is one.
+      { code: 'COUNT_DIFFERS', layer: 'counts', level: 'FAIL', question: false, reshoot: false, detail: { count: 2, counted: [{ key: 'LEGS', source: 'SCAN', scanFeet: 4, built: 3, missed: ['F2'] }, { key: 'LEGS', source: 'VENDOR', stated: 3, built: 2 }] } },
+    ];
+    const projected = server.vendorChecksOf(rows);
+    expect(projected.map((row) => [row.level, row.action, row.sources])).toEqual([['FLAG', 'CORRECT', ['SCAN']], ['FLAG', 'CORRECT', ['SCAN']], ['FAIL', 'CORRECT', ['STATED', 'SCAN']]]);
+    const run = photoModelOf({ run: { id: 'r', status: 'READY', questions: [], rounds: [], versions: [{ id: V1, n: 1, origin: 'FIRST', checks: projected, uncheckedLayers: [], renders: [], glbPath: null }] } }).run!;
+    const checks = en.vendorPhotoModel.version.checks;
+    expect(run.versions[0]!.checks.map((row) => checkRowSentence(textOf(en), row))).toEqual([checks.FLAG.COUNT_DIFFERS, checks.FLAG.COUNT_DIFFERS, checks.FAIL.COUNT_DIFFERS]);
+    // Only the FAIL is a line of the accept step, on both sides.
+    expect(acceptRequirementsOf(run, run.versions[0]!).confirm.map((entry) => entry.code)).toEqual(['COUNT_DIFFERS']);
+    expect(server.acceptRequirements(rows.slice(0, 2), V1, []).fails).toEqual([]);
   });
 
   it('part 8 review: the parser keeps reason, sources and ranAs only as closed words on the rows that carry them', () => {
@@ -347,10 +407,23 @@ describe('the accept step against the server\'s own accept rules (review of f25b
       },
     }).run!;
     expect(run.versions.map((version) => version.ranAs)).toEqual(['PARTS', undefined, undefined]);
+    // A list sent with no known word is an empty list (review of bee8df2b, m2); a value that is not a list is absent.
     expect(run.versions[0]!.checks.map((check) => [check.reason, check.sources])).toEqual([
-      [undefined, ['SCAN']], [undefined, undefined], [undefined, undefined], [undefined, undefined],
+      [undefined, ['SCAN']], [undefined, []], [undefined, undefined], [undefined, undefined],
       ['NO_SCAN', undefined], [undefined, undefined], [undefined, undefined],
     ]);
+  });
+
+  it('review of bee8df2b: a round of layer FRAME keeps its ranAs as a closed word; any other round, word or value has none', () => {
+    let next = 0;
+    const round = (extra: Record<string, unknown>) => ({ id: `round-${(next += 1)}`, origin: 'CORRECTION', layer: 'FRAME', baseVersionId: V1, createdAt: null, state: 'DONE', versionId: null, versionN: null, points: [], answers: [], ...extra });
+    const rounds = photoModelOf({
+      run: {
+        id: 'r', status: 'READY', questions: [], versions: [],
+        rounds: [round({ ranAs: 'PARTS' }), round({ ranAs: 'FRAME' }), round({ ranAs: null }), round({ ranAs: 'SURFACE' }), round({ layer: 'PARTS', ranAs: 'PARTS' }), round({})],
+      },
+    }).run!.rounds;
+    expect(rounds.map((entry) => entry.ranAs)).toEqual(['PARTS', 'FRAME', undefined, undefined, undefined, undefined]);
   });
 
   it('part 8 review: the admin card reads a row\'s reason and sources from its raw detail exactly as the vendor projection does', () => {
@@ -363,10 +436,13 @@ describe('the accept step against the server\'s own accept rules (review of f25b
       null, 'NO_SCAN', {}, { reason: 'NOT_RUN' }, { frameLayer: 42, reason: 'FEW_FEET' }, { frameLayer: 'UNKNOWN_WORD' },
       ...stored.flatMap((word) => [{ frameLayer: word }, { reason: word }]),
     ];
+    // Review of bee8df2b (m7): a name of Object.prototype is not a stored word, on either side. The API reads its table as an
+    // own property (`ownEntryOf`, since 7f612a16; against vendor-projection.ts at bee8df2b, whose
+    // `FRAME_REASON[value] || …` answers the function, this comparison FAILS until that fix lands).
+    const prototypeNames = ['toString', '__proto__', 'constructor', 'hasOwnProperty', 'valueOf'];
+    details.push(...prototypeNames.flatMap((word) => [{ frameLayer: word }, { reason: word }]));
     for (const detail of details) expect(adminFrameReasonOf(detail), JSON.stringify(detail)).toBe(server.vendorFrameReasonOf(detail));
-    // A name of Object.prototype is not a stored word (the API's plain-object lookup would return the function; the frame layer
-    // only ever stores its closed words, so it does not arise there).
-    expect(adminFrameReasonOf({ frameLayer: 'toString' })).toBe('NOT_MEASURED');
+    for (const word of prototypeNames) expect(adminFrameReasonOf({ frameLayer: word }), word).toBe('NOT_MEASURED');
     const sourceDetails: unknown[] = [
       null, {}, { count: 2 }, { count: 0, frameBars: { before: 5, after: 4 } }, { count: 1, frameBars: { drafted: true } }, { frameBars: 'x' },
       { counted: [{ source: 'VENDOR', stated: 4, built: 4 }, { source: 'SCAN', scanFeet: 4, built: 3 }] },
@@ -376,6 +452,27 @@ describe('the accept step against the server\'s own accept rules (review of f25b
     for (const code of ['COUNT_DIFFERS', 'PARTS_REMOVED', 'SIZE_MISMATCH']) {
       for (const detail of sourceDetails) expect(adminCheckSourcesOf(code, detail), `${code} ${JSON.stringify(detail)}`).toEqual(server.vendorCheckSourcesOf(code, detail));
     }
+  });
+
+  it('review of bee8df2b: the admin card reads the reason, sources and ranAs the API sends before its own reading of the detail', () => {
+    const scanDetail = { count: 1, counted: [{ key: 'LEGS', source: 'SCAN', scanFeet: 4, built: 3 }] };
+    const checks = [
+      { code: 'FRAME_UNMEASURED', layer: 'frame', level: 'NOT_CHECKED', reason: 'NO_SCAN', detail: { frameLayer: 'FEW_FEET' } },
+      { code: 'FRAME_UNMEASURED', layer: 'frame', level: 'NOT_CHECKED', detail: { frameLayer: 'FEW_FEET' } },
+      { code: 'COUNT_DIFFERS', layer: 'counts', level: 'FAIL', sources: ['STATED'], detail: scanDetail },
+      { code: 'COUNT_DIFFERS', layer: 'counts', level: 'FAIL', detail: scanDetail },
+      { code: 'PARTS_REMOVED', layer: 'structure', level: 'FAIL', sources: ['A_NEW_WORD'], detail: { count: 2 } },
+    ];
+    const block = adminPhotoModelOf({
+      run: {}, acceptedVersion: { id: V1, n: 2, layer: 'FRAME', ranAs: 'PARTS', checks },
+      versions: [{ id: V1, n: 2, layer: 'FRAME', ranAs: 'PARTS' }, { id: '66666666-6666-4666-8666-666666666666', n: 1, layer: null, ranAs: 'PARTS' }],
+      rounds: [{ id: 'r', origin: 'CORRECTION', layer: 'FRAME', ranAs: 'PARTS', state: 'DONE', points: [], answers: [] }],
+    }, V1)!;
+    expect(block.accepted.checks.map((row) => [row.reason, row.sources])).toEqual([
+      ['NO_SCAN', undefined], ['SCAN_UNUSABLE', undefined], [undefined, ['STATED']], [undefined, ['SCAN']], [undefined, []],
+    ]);
+    expect([block.accepted.ranAs, ...block.versions.map((version) => version.ranAs)]).toEqual(['PARTS', 'PARTS', undefined]);
+    expect(block.rounds.map((round) => round.ranAs)).toEqual(['PARTS']);
   });
 
   it('OC-00 rule 23 (a): every reason the server derives for a turned-down model is a reason of the list, with its own sentence, and the page reads it as a model outcome', () => {
@@ -416,26 +513,85 @@ function sentence(locale: Locale, level: string, code: string): string | undefin
  */
 function scrapedLevels(): Map<string, Set<string>> {
   const levels = new Map<string, Set<string>>();
-  const add = (code: string, expression: string) => {
-    for (const match of expression.matchAll(/'(FAIL|FLAG|OK|NOT_CHECKED)'/g)) {
+  for (const pairs of scrapedPairsByFile().values()) {
+    for (const pair of pairs) {
+      const [code, level] = pair.split(' ') as [string, string];
       if (!levels.has(code)) levels.set(code, new Set());
-      levels.get(code)!.add(match[1]!);
+      levels.get(code)!.add(level);
+    }
+  }
+  return levels;
+}
+
+/** The text of the arrow function `const <name> = (…) => { … }` in `source` (its braces matched), or '' when there is none. */
+function arrowBody(source: string, name: string): string {
+  const start = new RegExp(`\\bconst ${name} = \\([^)]*\\)[^=]*=> \\{`).exec(source);
+  if (!start) return '';
+  let depth = 0;
+  for (let index = start.index + start[0].length - 1; index < source.length; index += 1) {
+    if (source[index] === '{') depth += 1;
+    else if (source[index] === '}' && (depth -= 1) === 0) return source.slice(start.index, index + 1);
+  }
+  return '';
+}
+
+/**
+ * The (code, level) pairs each source writes, as `CODE LEVEL`, by file (the package's table under `table.ts`). Review of
+ * bee8df2b (m6), what is read beyond the literals:
+ *  - a level held in a variable (`row('CODE', 'layer', level, …`): the calibrated finding (`const { level } = finding('CODE'`,
+ *    whose helper must read `on ? 'FAIL' : 'FLAG'`) is the level `CHECK_CALIBRATED` gives that code today; any other variable,
+ *    the quoted levels of its `const <name> … = …;` before the row (COLOUR_DIFFERS, PATTERN_DIRECTION).
+ *  - a frame-layer rule that rewrites a row through a helper (`row.code === 'CODE') return helper(row)`): the levels the helper
+ *    writes (`unmeasured()`).
+ * What still rests on the hand-written map (`emittedCodes`): the builder's codes (`row(code, 'structure',
+ * BUILDER_ISSUE_LEVEL[code]`, read from that table at run time), the GLB validator's codes (`row(code, 'file', 'FAIL'`: the
+ * validator's own list, which no source here names; every one is a TEAM FAIL), the layer and the question/reshoot flags of each
+ * code, the SILENT_FLAGS, and any row a source writes in a shape none of these patterns reads (the floor of pairs per file
+ * below catches a pattern that stops matching, not a new shape).
+ */
+function scrapedPairsByFile(): Map<string, Set<string>> {
+  const byFile = new Map<string, Set<string>>();
+  const add = (file: string, code: string, expression: string) => {
+    if (!byFile.has(file)) byFile.set(file, new Set());
+    for (const match of expression.matchAll(/'(FAIL|FLAG|OK|NOT_CHECKED)'/g)) byFile.get(file)!.add(`${code} ${match[1]!}`);
+  };
+  const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
+  /** The levels a variable `name` holds at `index` of `source`, as an expression of quoted levels. */
+  const variable = (source: string, index: number, code: string, name: string): string => {
+    const before = source.slice(Math.max(0, index - 400), index);
+    if (new RegExp(`\\bconst \\{ ${name}\\b[^}]*\\} = finding\\('${code}'`).test(before)) {
+      // `finding` is `on ? 'FAIL' : 'FLAG'` with `on` the code's calibration switch (`CHECK_CALIBRATED`, no override in the API).
+      expect(arrowBody(source, 'finding'), 'table.ts finding() reads FAIL when calibrated, else FLAG').toMatch(/on \? 'FAIL' : 'FLAG'/);
+      return server.CHECK_CALIBRATED[code] === true ? "'FAIL'" : "'FLAG'";
+    }
+    const declarations = [...before.matchAll(new RegExp(`\\bconst ${name}\\b[^=]*=([^;]*);`, 'g'))];
+    return declarations.at(-1)?.[1] ?? '';
+  };
+  const literalRows = (file: string, source: string, pattern: RegExp) => {
+    for (const match of source.matchAll(pattern)) {
+      const expression = match[2]!.trim();
+      add(file, match[1]!, IDENTIFIER.test(expression) ? variable(source, match.index!, match[1]!, expression) : expression);
     }
   };
-  for (const match of checksTableSource.matchAll(/\brow\('([A-Z][A-Z0-9_]+)', '[a-z]+', ([^,]*),/g)) add(match[1]!, match[2]!);
+  literalRows('table.ts', checksTableSource, /\brow\('([A-Z][A-Z0-9_]+)', '[a-z]+', ([^,]*),/g);
   for (const [path, source] of Object.entries(photoModelSources)) {
-    if (path.endsWith('.spec.ts')) continue;
-    for (const match of source.matchAll(/\brow\('([A-Z][A-Z0-9_]+)', ([^,]*),/g)) add(match[1]!, match[2]!);
-    for (const match of source.matchAll(/\bcode: '([A-Z][A-Z0-9_]+)', layer: [^,]+, level: ([^,]*),/g)) add(match[1]!, match[2]!);
+    const file = path.slice(path.indexOf('/photo-model/') + '/photo-model/'.length);
+    if (!byFile.has(file)) byFile.set(file, new Set());
+    literalRows(file, source, /\brow\('([A-Z][A-Z0-9_]+)', ([^,]*),/g);
+    literalRows(file, source, /\bcode: '([A-Z][A-Z0-9_]+)', layer: [^,]+, level: ([^,]*),/g);
     for (const match of source.matchAll(/\brow\.code === '([A-Z][A-Z0-9_]+)'\) (?:\{|return)/g)) {
       const rest = source.slice(match.index! + match[0].length);
       const end = Math.min(...[rest.search(/\brow\.code === /), rest.indexOf('return row;')].filter((index) => index >= 0), rest.length);
-      for (const level of rest.slice(0, end).matchAll(/\blevel: ([^,}]*)/g)) add(match[1]!, level[1]!);
+      const rule = rest.slice(0, end);
+      for (const level of rule.matchAll(/\blevel: ([^,}]*)/g)) add(file, match[1]!, level[1]!);
+      // A rule that hands the row to a helper (`return unmeasured(row)`): the levels the helper writes.
+      const helper = /^\s*([a-z][A-Za-z0-9]*)\(row\)/.exec(rule)?.[1];
+      if (helper) for (const level of arrowBody(source, helper).matchAll(/\blevel: ([^,}]*)/g)) add(file, match[1]!, level[1]!);
     }
     const correctable = /const CORRECTABLE_FLAGS[^=]*= \[([^\]]*)\]/.exec(source)?.[1];
-    for (const code of correctable?.matchAll(/'([A-Z][A-Z0-9_]+)'/g) ?? []) add(code[1]!, "'FLAG'");
+    for (const code of correctable?.matchAll(/'([A-Z][A-Z0-9_]+)'/g) ?? []) add(file, code[1]!, "'FLAG'");
   }
-  return levels;
+  return byFile;
 }
 
 /** What each code can be, as the table and the API write it (OK says nothing on the page and is left out). */
@@ -467,7 +623,8 @@ function emittedCodes(): Emitted {
       PARTS_REMOVED: { layer: 'structure', levels: ['FAIL', 'FLAG'] },
       CHANGED_OUTSIDE_LAYER: { layer: 'structure', levels: ['FAIL'] },
       COUNTS_UNCHECKED: { layer: 'counts', levels: ['NOT_CHECKED'] },
-      COUNT_DIFFERS: { layer: 'counts', levels: ['FAIL'] },
+      // Second review of part 8: a FLAG when a scan foot has nothing on it and the stated count (if any) holds.
+      COUNT_DIFFERS: { layer: 'counts', levels: ['FAIL', 'FLAG'] },
   };
   for (const [code, level] of Object.entries(server.BUILDER_ISSUE_LEVEL)) {
     if (level === 'FAIL' || level === 'FLAG') EMITTED[code] ??= { layer: 'structure', levels: [level] };

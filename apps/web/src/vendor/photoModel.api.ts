@@ -121,12 +121,13 @@ export function checkReasonOf(row: { code: string; level: string }, value: unkno
 }
 /**
  * A row's `sources`, allow-listed, in the list's order; only a COUNT_DIFFERS or PARTS_REMOVED row that is FAIL or FLAG carries
- * them. A word this build does not know is left out, and a list with no known word is absent (the row's neutral sentence).
+ * them. A word this build does not know is left out. Review of bee8df2b (m2): a list that was sent but holds no known word is
+ * an empty list, not absent: "the row found something this page cannot name" (`checkRowSentence` says a neutral line) is not
+ * "the server did not say" (the level's base sentence).
  */
 export function checkSourcesOf(row: { code: string; level: string }, value: unknown): PhotoModelCheckSource[] | undefined {
   if ((row.code !== 'COUNT_DIFFERS' && row.code !== 'PARTS_REMOVED') || (row.level !== 'FAIL' && row.level !== 'FLAG') || !Array.isArray(value)) return undefined;
-  const known = PHOTO_MODEL_CHECK_SOURCES.filter((source) => value.includes(source));
-  return known.length > 0 ? known : undefined;
+  return PHOTO_MODEL_CHECK_SOURCES.filter((source) => value.includes(source));
 }
 
 export interface PhotoModelCheck {
@@ -260,6 +261,13 @@ export interface PhotoModelRound {
   state: (typeof PHOTO_MODEL_ROUND_STATES)[number];
   /** A FAILED round's own reason, a word of `run.reason`'s closed list; null when nothing stored says it, and for other states. */
   reason: string | null;
+  /**
+   * Review of bee8df2b: only on a round of layer FRAME, how it ran, as the API reads it from the version the round wrote (a
+   * DONE round's, or the FAILED version of a round that failed at the render): PARTS when it ran as a parts correction.
+   * Absent when not sent, when the API does not know (null: no version of the round is stored), or for a word this build
+   * does not know; the history then reads the round's version (`ranAs` of `PhotoModelVersion`).
+   */
+  ranAs?: PhotoModelRanAs;
   versionId: string | null;
   versionN: number | null;
   points: PhotoModelRoundPoint[];
@@ -455,9 +463,11 @@ function roundOf(value: unknown): PhotoModelRound | null {
       answers.push({ questionId, code: word(entry.code), kind: member(PHOTO_MODEL_QUESTION_KINDS, entry.kind), answer, text: plainModelText(entry.text), fromModel: typeof entry.text === 'string' });
     }
   }
+  const ranAs = round.layer === 'FRAME' ? member(PHOTO_MODEL_RAN_AS, round.ranAs) : null;
   return {
     id, origin, state, reason: state === 'FAILED' ? word(round.reason) : null,
     layer: word(round.layer), baseVersionId: text(round.baseVersionId), createdAt: date(round.createdAt),
+    ...(ranAs ? { ranAs } : {}),
     versionId: text(round.versionId), versionN: count(round.versionN),
     points: (Array.isArray(round.points) ? round.points : []).flatMap((point) => pointOf(point) ?? []).slice(0, CORRECTION_POINTS_MAX),
     answers: answers.slice(0, ANSWERS_MAX),

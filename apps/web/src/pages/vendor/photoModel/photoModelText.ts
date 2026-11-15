@@ -40,9 +40,14 @@ export interface SentenceRow {
   sources?: readonly string[] | undefined;
 }
 
-/** FRAME_UNMEASURED (NOT_CHECKED) by its reason: four sentences (`version.checks.reason.FRAME_UNMEASURED.*`). */
+/**
+ * FRAME_UNMEASURED (NOT_CHECKED) by its reason: five sentences (`version.checks.reason.FRAME_UNMEASURED.*`). Review of
+ * bee8df2b (M2): NO_SCAN and SCAN_UNUSABLE each have their own. NO_SCAN is also what a run says whose scan could not be
+ * measured (the worker failed or its time passed: `scanMeasureOf` is null either way), so its sentence never says the
+ * product was not scanned; SCAN_UNUSABLE is a scan this model was started with whose feet could not be used.
+ */
 const FRAME_REASON_SENTENCE: Readonly<Record<string, string>> = {
-  NO_SCAN: 'SCAN', SCAN_UNUSABLE: 'SCAN', NOT_THIN_FRAME: 'NOT_THIN_FRAME', FEET_UNMATCHED: 'FEET_UNMATCHED',
+  NO_SCAN: 'NO_SCAN', SCAN_UNUSABLE: 'SCAN_UNUSABLE', NOT_THIN_FRAME: 'NOT_THIN_FRAME', FEET_UNMATCHED: 'FEET_UNMATCHED',
   FRAME_LAYER_FAILED: 'OTHER', BUDGET: 'OTHER', PRODUCT_LIMIT: 'OTHER', NOT_MEASURED: 'OTHER',
 };
 /** PARTS_REMOVED: one sentence per source, in the API's order. FRAME_BARS_DRAFTED is the FLAG's own sentence. */
@@ -55,11 +60,14 @@ const PARTS_REMOVED_SENTENCE: Readonly<Record<string, string>> = {
  * no sentence for has none. The base sentence is `version.checks.<level>.<code>`, true for every cause of the row; part 8's
  * review refines three codes by what the row says (a missing refinement falls back to the base):
  *  - FRAME_UNMEASURED (NOT_CHECKED) by `reason`: a scan could help (NO_SCAN, SCAN_UNUSABLE), the legs are not a thin metal
- *    frame, fewer legs than the scan's feet, or not measured (the rest). Without a reason, the base sentence.
+ *    frame, fewer legs than the scan's feet, or not measured (the rest). Without a reason, the base sentence, which is the
+ *    "not measured" one (review of bee8df2b, m1: it suggests no scan, since it does not know the cause).
  *  - COUNT_DIFFERS (FAIL) by `sources`: the stated count alone, the scan alone; both, or none sent: the base, which says
- *    either may differ.
+ *    either may differ. COUNT_DIFFERS (FLAG): a scan foot nothing stands on (its base), or the stated count's sentence first
+ *    when the row names STATED.
  *  - PARTS_REMOVED by `sources`: one sentence per source, joined (a part gone, fewer frame bars than the corrected version's,
- *    fewer than the frame first drawn). Without sources, the base of its level.
+ *    fewer than the frame first drawn). Without sources (none sent), the base of its level. Review of bee8df2b (m2): sources
+ *    sent of which this build knows none (an empty list) read one neutral line, never "a part is missing" (the base of FAIL).
  * The vendor's version card, history and accept step use it, and the admin's photo-model card shows the same sentence beside
  * the code (OC-00 rule 23 (b)).
  */
@@ -73,9 +81,16 @@ export function checkRowSentence(text: PhotoModelText, row: SentenceRow): string
   if (row.code === 'COUNT_DIFFERS' && row.level === 'FAIL' && sources.length === 1 && (sources[0] === 'STATED' || sources[0] === 'SCAN')) {
     return text(`version.checks.source.COUNT_DIFFERS.${sources[0]}`) ?? base();
   }
-  if (row.code === 'PARTS_REMOVED' && (row.level === 'FAIL' || row.level === 'FLAG') && sources.length > 0) {
+  // Second review of part 8: a COUNT_DIFFERS FLAG is a scan foot nothing of the model stands on (`withFrameRows`: a stated
+  // mismatch makes the row a FAIL, so a FLAG carries SCAN or nothing). Its base says that. A FLAG that names STATED (never
+  // written today) says the stated count's sentence, with the foot's when SCAN is named too, so no combination is untrue.
+  if (row.code === 'COUNT_DIFFERS' && row.level === 'FLAG' && sources.includes('STATED')) {
+    const lines = [text('version.checks.source.COUNT_DIFFERS.STATED'), sources.includes('SCAN') ? base() : null].flatMap((line) => line ?? []);
+    return lines.length > 0 ? lines.join(' ') : null;
+  }
+  if (row.code === 'PARTS_REMOVED' && (row.level === 'FAIL' || row.level === 'FLAG') && row.sources !== undefined) {
     const lines = sources.flatMap((source) => (Object.hasOwn(PARTS_REMOVED_SENTENCE, source) ? text(PARTS_REMOVED_SENTENCE[source]!) ?? [] : []));
-    return lines.length > 0 ? [...new Set(lines)].join(' ') : base();
+    return lines.length > 0 ? [...new Set(lines)].join(' ') : text('version.checks.source.PARTS_REMOVED.UNKNOWN');
   }
   return base();
 }
@@ -103,6 +118,22 @@ export function versionOriginLine(text: PhotoModelText, version: { origin: strin
 /** Part 8 review: a frame correction that ran as a parts correction (`ranAs: 'PARTS'`) says so; null for any other version. */
 export function versionRanAsLine(text: PhotoModelText, version: { layer: string | null; ranAs?: string | undefined }): string | null {
   return version.layer === 'FRAME' && version.ranAs === 'PARTS' ? text('version.ranAsParts') : null;
+}
+
+/**
+ * Review of bee8df2b: a FRAME round of the history that ran as a parts correction, once per entry. The round's own `ranAs`
+ * comes first (the API reads it from the version the round wrote, a failed one included); without it, the round's version.
+ * A FAILED round says it was tried as one (it made no version), a DONE one that it was made as one.
+ */
+export function roundRanAsLine(
+  text: PhotoModelText,
+  round: { layer: string | null; state: string; ranAs?: string | undefined },
+  version: { layer: string | null; ranAs?: string | undefined } | null,
+): string | null {
+  if (round.layer !== 'FRAME') return null;
+  const ranAs = round.ranAs ?? (version?.layer === 'FRAME' ? version.ranAs : undefined);
+  if (ranAs !== 'PARTS') return null;
+  return round.state === 'FAILED' ? text('history.ranAsPartsFailed') : round.state === 'DONE' ? text('version.ranAsParts') : null;
 }
 
 /** The labels of some slots, in the list's order, joined for a sentence. Slots without a label are left out. */

@@ -14,7 +14,7 @@ import { acceptItems } from './PhotoModelAccept';
 import { changedChecks } from './PhotoModelHistory';
 import { PhotoModelRunCard } from './PhotoModelRunCard';
 import { PhotoModelVersionCard } from './PhotoModelVersionCard';
-import { photoModelErrorText, photoModelText, type PhotoModelText } from './photoModelText';
+import { checkRowSentence, photoModelErrorText, photoModelText, type PhotoModelText } from './photoModelText';
 
 const mocks = vi.hoisted(() => ({ apiBlob: vi.fn() }));
 vi.mock('../../../api/client', async (original) => ({ ...(await original<typeof Client>()), apiBlob: mocks.apiBlob }));
@@ -567,7 +567,7 @@ describe('PhotoModelVersionCard: the first model as its vendor sees it', () => {
 
     it('FRAME_UNMEASURED by its reason: a scan to come only where one would help', async () => {
       const cases: [string | undefined, string][] = [
-        ['NO_SCAN', C.reason.FRAME_UNMEASURED.SCAN], ['SCAN_UNUSABLE', C.reason.FRAME_UNMEASURED.SCAN], ['NOT_THIN_FRAME', C.reason.FRAME_UNMEASURED.NOT_THIN_FRAME],
+        ['NO_SCAN', C.reason.FRAME_UNMEASURED.NO_SCAN], ['SCAN_UNUSABLE', C.reason.FRAME_UNMEASURED.SCAN_UNUSABLE], ['NOT_THIN_FRAME', C.reason.FRAME_UNMEASURED.NOT_THIN_FRAME],
         ['FEET_UNMATCHED', C.reason.FRAME_UNMEASURED.FEET_UNMATCHED], ['BUDGET', C.reason.FRAME_UNMEASURED.OTHER], ['NOT_MEASURED', C.reason.FRAME_UNMEASURED.OTHER],
         ['SOMETHING_NEW', C.NOT_CHECKED.FRAME_UNMEASURED], [undefined, C.NOT_CHECKED.FRAME_UNMEASURED],
       ];
@@ -602,6 +602,35 @@ describe('PhotoModelVersionCard: the first model as its vendor sees it', () => {
       const before = [{ ...row('COUNT_DIFFERS', 'FAIL', 'CORRECT', 'counts'), sources: ['STATED'] }] as PhotoModelCheck[];
       const after = [{ ...row('COUNT_DIFFERS', 'FAIL', 'CORRECT', 'counts'), sources: ['SCAN'] }] as PhotoModelCheck[];
       expect(changedChecks(text, before, after)).toEqual({ added: [C.source.COUNT_DIFFERS.SCAN], resolved: [C.source.COUNT_DIFFERS.STATED], other: false });
+    });
+
+    it('review of bee8df2b (M1): the history compares what a finding found, source by source; a finding still there is never "fixed"', () => {
+      const text: PhotoModelText = (key, options) => photoModelText(i18n, key, options);
+      const counts = (...sources: string[]) => ({ ...row('COUNT_DIFFERS', 'FAIL', 'CORRECT', 'counts'), sources }) as PhotoModelCheck;
+      const parts = (level: string, ...sources: string[]) => ({ ...row('PARTS_REMOVED', level, 'CORRECT', 'structure'), sources }) as PhotoModelCheck;
+      // Version 2 found the stated count, version 3 the stated count and the scan: the scan's finding is new, nothing is fixed.
+      expect(changedChecks(text, [counts('STATED')], [counts('STATED', 'SCAN')])).toEqual({ added: [C.source.COUNT_DIFFERS.SCAN], resolved: [], other: false });
+      // The reverse: the scan's finding is gone, the stated count's stays.
+      expect(changedChecks(text, [counts('STATED', 'SCAN')], [counts('SCAN')])).toEqual({ added: [], resolved: [C.source.COUNT_DIFFERS.STATED], other: false });
+      // A part still gone, and now fewer frame bars too: only the frame bars are new.
+      expect(changedChecks(text, [parts('FAIL', 'PARTS')], [parts('FAIL', 'PARTS', 'FRAME_BARS')])).toEqual({ added: [C.source.PARTS_REMOVED.FRAME_BARS], resolved: [], other: false });
+      // Two atoms that read the same sentence (the drafted frame's, in a FAIL and then in a FLAG): neither new nor fixed; the part
+      // that came back is.
+      expect(changedChecks(text, [parts('FAIL', 'PARTS', 'FRAME_BARS_DRAFTED')], [parts('FLAG', 'FRAME_BARS_DRAFTED')])).toEqual({ added: [], resolved: [C.FAIL.PARTS_REMOVED], other: false });
+      // The same finding on both sides: no change.
+      expect(changedChecks(text, [counts('STATED', 'SCAN')], [counts('SCAN', 'STATED')])).toEqual({ added: [], resolved: [], other: false });
+    });
+
+    it('review of bee8df2b (m2): PARTS_REMOVED with sources of which none is known reads a neutral line, never "a part was taken away"', async () => {
+      const text: PhotoModelText = (key, options) => photoModelText(i18n, key, options);
+      expect(checkRowSentence(text, { code: 'PARTS_REMOVED', level: 'FAIL', sources: [] })).toBe(C.source.PARTS_REMOVED.UNKNOWN);
+      expect(checkRowSentence(text, { code: 'PARTS_REMOVED', level: 'FLAG', sources: [] })).toBe(C.source.PARTS_REMOVED.UNKNOWN);
+      // None sent: the level's own sentence, as before.
+      expect(checkRowSentence(text, { code: 'PARTS_REMOVED', level: 'FAIL' })).toBe(C.FAIL.PARTS_REMOVED);
+      // On the card: the neutral line, without the explanation.
+      await showWith({ layer: 'PARTS', origin: 'CORRECTION', parentVersionId: 'p', checks: [{ ...row('PARTS_REMOVED', 'FAIL', 'CORRECT', 'structure'), sources: [] }] }, { onConfirm: () => {} });
+      expect(findings()).toEqual([C.source.PARTS_REMOVED.UNKNOWN]);
+      expect(host.querySelector('[data-check-explain]')).toBeNull();
     });
 
     it('an unknown FLAG that asks a correction of the vendor is not dropped silently: the neutral line', async () => {

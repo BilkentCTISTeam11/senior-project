@@ -57,7 +57,10 @@ export interface AdminPhotoModelVersion {
   createdAt: string | null;
   acceptedAt: string | null;
   assetId: string | null;
-  /** Part 8 review: on a version of layer FRAME, how it ran, when the API sends it (the admin projection does not yet). */
+  /**
+   * Part 8 review: on a version of layer FRAME, how it ran, when the API sends it (the admin projection's `versionView` sends
+   * `versionRanAsOf` since 7f612a16; its rounds carry theirs through `vendorRoundsOf`).
+   */
   ranAs?: PhotoModelRanAs;
 }
 /**
@@ -188,6 +191,9 @@ function checkOf(value: unknown): AdminPhotoModelCheck | null {
   const action = PHOTO_MODEL_CHECK_ACTIONS.find((known) => known === row[PHOTO_MODEL_ACCEPT_WIRE.checkAction]) ?? null;
   // Part 8 review: the vendor's reason and sources, as sent when the API sends them, else read from the raw detail as the
   // vendor projection reads it, so the sentence beside the code is the one the vendor saw (OC-00 rule 23 (b)).
+  // Review of bee8df2b: `admin-projection.ts` (`adminChecksOf`) sends the vendor's `reason` and `sources` on its rows (since
+  // 7f612a16): the sent closed words win; the derivation is only the fallback
+  // for a server that does not send them.
   const reason = checkReasonOf({ code, level }, row.reason ?? (code === 'FRAME_UNMEASURED' && level === 'NOT_CHECKED' ? adminFrameReasonOf(row.detail) : undefined));
   const sources = checkSourcesOf({ code, level }, row.sources ?? adminCheckSourcesOf(code, row.detail));
   return {
