@@ -244,9 +244,11 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
     statusLabel.text = (labels[key] ?? "").replacingOccurrences(of: "{name}", with: name).replacingOccurrences(of: "{surface}", with: surface)
     UIAccessibility.post(notification: .announcement, argument: statusLabel.text)
   }
+  /// The one mapping from marks to the detector's manual points: the live plan's mailbox and the Done snapshot read exactly the same values (see = get).
+  private func manualPoints() -> [DetectorManualPoint] { marks.map { DetectorManualPoint(key: $0.key, position: $0.position) } }
   private func updateMarkCount() {
     // See = get: the live plan drops a detector cluster at a hand-marked item as `manualProximity`, exactly as the Done snapshot does.
-    detector?.manualMailbox.offer(marks.map { DetectorManualPoint(key: $0.key, position: $0.position) })
+    detector?.manualMailbox.offer(manualPoints())
     // M9-6 S3: every manual mark is a surface marker with its key's name from the moment it is placed; undo drops it from this list (it fades out at once).
     if RoomLiveBoxes.manualEnabled {
       liveOverlay?.setManual(marks.map { mark in roomLiveManualBox(mark, label: markKeys.first { $0.key == mark.key }?.name ?? mark.key) })
@@ -449,7 +451,7 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
       #if DEBUG
       detectorOverlay?.stop(); detectorOverlay = nil
       #endif
-      detectorManualPoints = marks.map { DetectorManualPoint(key: $0.key, position: $0.position) }
+      detectorManualPoints = manualPoints()
       detector?.finishSampling()
       clearMarkMode(); addButton.isEnabled = false
       undoTimer?.invalidate(); undoTimer = nil; undoButton.isHidden = true

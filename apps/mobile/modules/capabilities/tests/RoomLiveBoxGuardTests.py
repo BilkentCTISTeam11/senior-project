@@ -73,6 +73,20 @@ class RoomLiveBoxGuardTests(unittest.TestCase):
                 depth -= 1
         self.assertTrue(opened and depth >= 1, 'RoomDetectorOverlay must sit inside #if DEBUG')
 
+    def test_host_feeds_the_live_plan_the_snapshots_manual_points(self):
+        text = (IOS / 'RoomCaptureHost.swift').read_text(encoding='utf-8')
+        self.assertEqual(len(re.findall(r'DetectorManualPoint\(', text)), 1, 'one mapping from marks to manual points')
+        self.assertIn('detector?.manualMailbox.offer(manualPoints())', text)
+        self.assertIn('detectorManualPoints = manualPoints()', text)
+        # updateMarkCount runs after every mark and every undo, the only places `marks` changes while scanning.
+        self.assertEqual(len(re.findall(r'marks\.(append|popLast)', text.split('private func reseatMarks')[0])), 2)
+        self.assertEqual(len(re.findall(r'(?<!func )updateMarkCount\(\)', text)), 2)
+
+    def test_overlay_resets_the_tracker_for_each_detector(self):
+        text = (IOS / 'RoomLiveBoxOverlay.swift').read_text(encoding='utf-8')
+        body = text[text.index('func setDetectorSource'):text.index('/// The host')]
+        self.assertIn('tracker.reset()', body)
+
     def test_guard_detects_violations(self):
         self.assertEqual(len(forbidden_lines('let b = frame.capturedImage')), 1)
         self.assertEqual(len(forbidden_lines('layer.shadowOpacity = 1')), 1)
