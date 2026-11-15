@@ -948,7 +948,9 @@ export function addHole(room: EditRoom, kind: AreaEditKind, areaId: string, cont
     [cm(c[0] + half), cm(c[1] + half)],
     [cm(c[0] + half), cm(c[1] - half)],
   ]; // clockwise (hole winding is normalised clockwise everywhere)
-  const cand = withGeometry(area, polygonGeometry(outline.map(([x, z]) => [x, z] as Vec2), [...existing, hole]));
+  // LV-8d-3: a ring cannot be a thin slab (`SLAB_ON_RING`): the thickness goes with the same edit.
+  const { thickness: _slab, ...rest } = withGeometry(area, polygonGeometry(outline.map(([x, z]) => [x, z] as Vec2), [...existing, hole])) as EditableArea & { thickness?: number };
+  const cand = rest as EditableArea;
   return finish(ctx, cand, { point: c, kind: 'none' }, c);
 }
 
@@ -1053,7 +1055,9 @@ export function rectToSplit(room: EditRoom, area: EditableArea, edge?: number): 
     if (edge !== undefined) return failConvert('That edge cannot define the rectangle.');
     return failConvert('Several edges could define the rectangle; choose one.', 'CONVERT_AMBIGUOUS', candidates.map((c) => c.edge));
   }
-  return { ok: true, area: withGeometry(area, { ...pick.geometry, x: area.x, z: area.z, width: area.width, depth: area.depth }), detachedFromGroup: false, droppedTransition: false };
+  // LV-8d-3: a step zone cannot be a thin slab (`SLAB_ON_SPLIT`): the thickness goes with the conversion.
+  const { thickness: _slab, ...split } = withGeometry(area, { ...pick.geometry, x: area.x, z: area.z, width: area.width, depth: area.depth }) as EditableArea & { thickness?: number };
+  return { ok: true, area: split as EditableArea, detachedFromGroup: false, droppedTransition: false };
 }
 
 // ------------------------------------------------------------------------------------------------ handles of an area

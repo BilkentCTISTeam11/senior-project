@@ -16,4 +16,8 @@ describe.each(['.env.example', 'infra/.env.production.example'])('%s', (file) =>
   it('enables no DESIGN_* flag anywhere', () => {
     expect(text.split('\n').filter((l) => /^DESIGN_\w+_ENABLED\s*=\s*(true|1)\b/i.test(l))).toEqual([]);
   });
+  // LV-8k: the wall thickness flag is off in every example until the wall panel field ships.
+  it('WALL_THICKNESS_ENABLED is present and false', () => {
+    expect(text.split('\n').find((l) => l.startsWith('WALL_THICKNESS_ENABLED='))).toBe('WALL_THICKNESS_ENABLED=false');
+  });
 });

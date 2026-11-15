@@ -105,13 +105,28 @@ const AREA_ORIGIN_SCHEMA: SchemaObject = {
  * 400 CEILING_FRAME_PROFILE_INVALID with a `reason`). With a profile the server derives `width` (sum of runs) and `elevation` (largest
  * drop), ignores the client's values and the frame cannot carry a `transition`. `null` removes the profile on an update.
  */
+/**
+ * LV-8d-3: `thickness` on a ceiling area or a profile entry makes it a thin slab (metres, 0.01 to 0.30 and at least 0.02 less than the
+ * drop; 400 CEILING_SLAB_INVALID with a `reason` otherwise). On a profile only the LAST entry may carry it (a cove lip after a solid flat
+ * ledge of the same drop); on an area it excludes `transition`, `holes`, `split`, `bandSplit` and any wall closer than 10 cm. Needs
+ * `shapes` >= 5: a client below it that omits the key keeps the stored thickness (an entry by index where run and drop match at the
+ * centimetre); `null` clears it. A scan capture cannot carry it (400 CAPTURE_AREAS_UNSUPPORTED).
+ */
+const SLAB_THICKNESS_SCHEMA: SchemaObject = {
+  type: 'number',
+  nullable: true, // input only: `null` makes the area / entry solid again (like `transition: null`)
+  minimum: 0.01,
+  maximum: 0.3,
+  description: 'LV-8d-3 slab thickness in metres; absent = a solid drop. See `shapes` 5',
+};
+
 const CEILING_FRAME_PROFILE_SCHEMA: SchemaObject = {
   type: 'array',
   nullable: true,
   items: {
     type: 'object',
     required: ['run', 'drop'],
-    properties: { run: { type: 'number', minimum: 0 }, drop: { type: 'number', minimum: 0 } },
+    properties: { run: { type: 'number', minimum: 0 }, drop: { type: 'number', minimum: 0 }, thickness: SLAB_THICKNESS_SCHEMA },
   },
 };
 
@@ -132,8 +147,16 @@ const CEILING_FRAME_WITH_ORIGIN_SCHEMA: SchemaObject = {
   properties: {
     ...CEILING_FRAME_SCHEMA.properties,
     transition: { ...CEILING_TRANSITION_SCHEMA, nullable: false },
-    // Same for a profile: a capture builds a new frame, there is no stored profile to clear.
-    profile: { ...CEILING_FRAME_PROFILE_SCHEMA, nullable: false },
+    // Same for a profile: a capture builds a new frame, there is no stored profile to clear (and, LV-8d-3, no slab `thickness` to clear:
+    // the capture routes refuse one, so the entry's thickness is typed like the document's, not nullable).
+    profile: {
+      ...CEILING_FRAME_PROFILE_SCHEMA,
+      nullable: false,
+      items: {
+        ...(CEILING_FRAME_PROFILE_SCHEMA.items as SchemaObject),
+        properties: { ...(CEILING_FRAME_PROFILE_SCHEMA.items as SchemaObject).properties, thickness: { ...SLAB_THICKNESS_SCHEMA, nullable: false } },
+      },
+    },
     origin: AREA_ORIGIN_SCHEMA,
   },
 };
@@ -145,7 +168,8 @@ const CEILING_FRAME_WITH_ORIGIN_SCHEMA: SchemaObject = {
  * between two step lines); client values are not trusted. A `polygon` without `split`/`bandSplit` is a free polygon,
  * kept as sent. `groupId` / `preset` are display-only. LV-8b: a `polygon` with `holes` (at most 8, 3-32 corners each, either winding, normalised to
  * clockwise by the server) is a ring-shaped ceiling area; it needs `shapes` >= 3 (a client that does not send it cannot create or change
- * one: 400 CEILING_HOLES_UNSUPPORTED) and cannot carry `split`, `bandSplit` or `transition`.
+ * one: 400 CEILING_HOLES_UNSUPPORTED) and cannot carry `split`, `bandSplit` or `transition`. LV-8d-3: `thickness` makes it a thin slab (a cloud
+ * panel), see `SLAB_THICKNESS_SCHEMA`.
  */
 const CEILING_AREA_ITEM_SCHEMA: SchemaObject = {
   type: 'object',
@@ -174,6 +198,7 @@ const CEILING_AREA_ITEM_SCHEMA: SchemaObject = {
       items: { type: 'array', minItems: 3, maxItems: 32, items: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 } },
     },
     transition: CEILING_TRANSITION_SCHEMA,
+    thickness: SLAB_THICKNESS_SCHEMA,
     groupId: AREA_GROUP_ID_SCHEMA,
     preset: AREA_PRESET_SCHEMA,
     origin: AREA_ORIGIN_SCHEMA,
@@ -425,6 +450,25 @@ export class CapturedObjectVisibilityDto {
   @ApiProperty() @Transform(({ obj, key }: { obj: Record<string, unknown>; key: string }) => obj[key]) @IsBoolean() visible!: boolean;
 }
 
+/** LV-8k: one wall's typed thickness for `UpdateRoomDto.wallThickness`. */
+export class WallThicknessInputDto {
+  @ApiProperty({ pattern: WALL_ID_PATTERN.source, description: 'The id of a wall of the room (`document.walls[i].id`).' })
+  @IsString()
+  @Matches(WALL_ID_PATTERN)
+  wallId!: string;
+
+  @ApiProperty({
+    type: 'number',
+    nullable: true,
+    description:
+      'Metres, 0.10 to 0.60 (rounded to 1 cm; 0.10 is the default and is stored as absent). `null` clears the wall\'s value. ' +
+      'A range or shape problem answers 400 WALL_THICKNESS_INVALID with `details.reason`.',
+  })
+  @ValidateIf((_object, value: unknown) => value !== null)
+  @IsNumber()
+  thickness!: number | null;
+}
+
 export class UpdateRoomDto {
   @ApiPropertyOptional({ format: 'date-time' }) @IsOptional() @IsISO8601() baseUpdatedAt?: string;
   @ApiPropertyOptional({
@@ -435,7 +479,8 @@ export class UpdateRoomDto {
       '`groupId`, `preset` and `transition` and sends full lists; `3` additionally means it knows ceiling `holes` (a ring-shaped ceiling area): ' +
       'with `2` or no marker a ceiling ring can be neither created nor changed (400 CEILING_HOLES_UNSUPPORTED), an unchanged one is restored by id and a one whose outline changed loses its holes. A marked list replaces the stored list as sent and needs ' +
       '`baseUpdatedAt` (400 BASE_REQUIRED without it, 409 ROOM_CHANGED when the room moved on). Without the marker a room that ' +
-      'stores several areas keeps the areas the payload does not mention and restores keys an older client dropped. `4` additionally means the client knows the frame `profile`: a frame object sent without it keeps the stored profile, `profile: null` clears it. Never stored',
+      'stores several areas keeps the areas the payload does not mention and restores keys an older client dropped. `4` additionally means the client knows the frame `profile`: a frame object sent without it keeps the stored profile, `profile: null` clears it. ' +
+      '`5` additionally means it knows the slab `thickness` (a ceiling area and a profile entry): below 5 an area or entry sent without it keeps the stored thickness, `thickness: null` clears it. Never stored',
   })
   @IsOptional()
   @IsInt()
@@ -470,6 +515,23 @@ export class UpdateRoomDto {
   @ArrayMaxSize(40)
   @Matches(WALL_ID_PATTERN, { each: true })
   wallIds?: string[];
+  @ApiPropertyOptional({
+    type: [WallThicknessInputDto],
+    maxItems: 40,
+    description:
+      'LV-8k: sets (a number) or clears (`null`) the thickness of the listed walls, by wall id; walls not listed keep theirs, and every PATCH ' +
+      'keeps stored thicknesses by wall id. Never together with `floorPolygon` (400 WALL_THICKNESS_INVALID, reason WITH_POLYGON). ' +
+      '400 WALL_THICKNESS_INVALID with `details.reason` (and `details.wallId` when one wall is meant): NO_WALL_IDS, DUPLICATE_ID, UNKNOWN_WALL, RANGE (0.10 to 0.60 m) or SHAPE (the bodies do not make a simple outline). ' +
+      'A new or changed value while WALL_THICKNESS_ENABLED is off answers 422 FEATURE_DISABLED; clearing and the stored value sent again are allowed. ' +
+      'Lowering a thickness under a stored niche is never refused (the niche is drawn at the new cap and warned).',
+  })
+  // Not @IsOptional: that would let `null` through to the service.
+  @ValidateIf((_object, value: unknown) => value !== undefined)
+  @IsArray()
+  @ArrayMaxSize(40)
+  @ValidateNested({ each: true })
+  @Type(() => WallThicknessInputDto)
+  wallThickness?: WallThicknessInputDto[];
   @ApiPropertyOptional({ type: [OpeningInputDto], description: 'Replaces the opening set' })
   @IsOptional()
   @IsArray()

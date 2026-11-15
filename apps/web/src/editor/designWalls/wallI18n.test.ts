@@ -52,3 +52,30 @@ describe('LV-8f i18n (tr / en, spec section 7)', () => {
     }
   });
 });
+
+describe('LV-8k i18n (tr / en)', () => {
+  const trKeys = flatten((tr as { editor: { wallThickness: unknown } }).editor.wallThickness, 'editor.wallThickness');
+  const enKeys = flatten((en as { editor: { wallThickness: unknown } }).editor.wallThickness, 'editor.wallThickness');
+
+  it('tr and en hold exactly the same editor.wallThickness keys; the Turkish title is "Duvar kalınlığı"', () => {
+    expect([...trKeys].sort()).toEqual([...enKeys].sort());
+    expect(lookup(tr, 'editor.wallThickness.title')).toBe('Duvar kalınlığı');
+    expect(lookup(tr, 'editor.wallThickness.default')).toBe('Varsayılan ({{cm}} cm)');
+  });
+
+  it('every editor.wallThickness key the field and its hook use exists in both languages', () => {
+    const files = ['WallThicknessField.tsx', 'useWallThickness.ts'].map((f) => join(__dirname, f));
+    const used = new Set<string>();
+    for (const f of files) for (const m of readFileSync(f, 'utf8').matchAll(/['`"](editor\.wallThickness\.[A-Za-z0-9_.]+)['`"]/g)) used.add(m[1]!);
+    expect(used.size).toBeGreaterThan(8);
+    for (const key of used) for (const [name, locale] of [['tr', tr], ['en', en]] as const) expect(lookup(locale, key), `${name}: ${key}`).toBeDefined();
+  });
+
+  it('the niche limit text reads the wall\'s own number, never a constant (no hard-coded "8 cm")', () => {
+    for (const locale of [tr, en]) {
+      const text = lookup(locale, 'editor.issues.WALL_ZONE_NICHE_TOO_DEEP') as string;
+      expect(text).toContain('{{maxCm}}');
+      expect(text).not.toMatch(/\b8 cm/);
+    }
+  });
+});

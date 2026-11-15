@@ -10,12 +10,9 @@ import {
 import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLightUniformsLib.js';
 import {
   exteriorLight,
-  geometricSize,
   INTERIOR_BASE_COLOR,
   INTERIOR_SLOTS,
-  effectiveProduct,
   interiorBaseIntensity,
-  isCurtain,
   lightBudget,
   maxWindowFills,
   resolveExterior,
@@ -26,9 +23,6 @@ import {
   type DeviceTier,
   type WindowFillLight,
   windowFillLights,
-  openGlazedShare,
-  curtainLayerRole,
-  type CurtainLayerRole,
   designOf,
   effectiveRoom,
 } from '@keyif/scene-engine';
@@ -36,15 +30,14 @@ import { type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { deviceTier } from '../../lib/device';
 import { type EditorProduct } from '../editor.api';
 import { useEditorStore } from '../editor.store';
-import { fittedOpeningIds, resolveOpeningProduct } from '../openings';
 import { drawnAsArea, lightAtSlot, useResolvedLights } from './fixtureLights';
 import { sceneCanWearCookie } from '../lightOptics';
 import { flagMaterialsForUpdate } from './flagMaterials';
 import { type CookieMap, planCookieElements, planShadows } from './cookiePlan';
 import { ovalCookie, padCookie, washCookie } from './cookieTextures';
 import { useCookieSlots } from './useCookieSlots';
-import { glassShare, useOpeningGlass } from './glazedOpenings';
-import { doorIsOpen, slideSpecOf } from './slidingProduct';
+import { useOpeningGlass } from './glazedOpenings';
+import { windowFillFacts } from './windowFillFacts';
 import { onLampShadowRefresh } from './lampShadows';
 import { SHADOW_ONLY_LAYER } from './shadowLayers';
 import { mergeFillLights, skylightFillLights } from './skylight/skylightFill';
@@ -215,41 +208,15 @@ function WindowFills({
   const skylightCutFailed = useSkylightStatus((s) => s.cutFailed);
   const glass = useOpeningGlass();
   const fills = useMemo(() => {
-    const loaded = new Set(
-      [...fittedOpeningIds(room, scene, products, draftOpeningId)].filter((id) => glass.has(id)),
-    );
-    const glazedOpenings = new Map<string, number>();
-    const openGlazedOpenings = new Map<string, number>();
-    const openNow: Record<string, true> = {};
-    for (const o of room.openings) {
-      const share = loaded.has(o.id) ? glassShare(glass.get(o.id)!, o.width, o.height) : 0;
-      if (share > 0) glazedOpenings.set(o.id, share);
-      // CV2-16g1b-1b-render: a sürme keeps its fixed glazed pane when open and clears a strip as wide as the travel: opening never lowers the fill.
-      const travel = loaded.has(o.id) ? glass.get(o.id)!.slideTravel : undefined;
-      if (share > 0 && travel !== undefined)
-        openGlazedOpenings.set(o.id, openGlazedShare(share, travel, o.width));
-      // A slide door counts as open only with a side set (as its pose and caster), whatever a stale flag says.
-      if (doorIsOpen(o, slideSpecOf(resolveOpeningProduct(scene, o, products)?.product), openDoors))
-        openNow[o.id] = true;
-    }
-    const curtains = new Map<string, number>();
-    // CV2-21 R4: the role of each curtain (type first, name fallback until the catalogue type of 21a0 reaches the editor); only layered rails read it.
-    const curtainRoles = new Map<string, CurtainLayerRole>();
-    for (const item of scene.items) {
-      const product = effectiveProduct(item, products[item.productId]);
-      if (product && isCurtain({ anchor: item.anchor, categorySlug: product.categorySlug })) {
-        curtains.set(item.id, geometricSize(product).width);
-        curtainRoles.set(item.id, curtainLayerRole(product));
-      }
-    }
+    const facts = windowFillFacts(room, scene, products, { glass, openDoors, draftOpeningId });
     const windows = windowFillLights(room, scene, exterior, {
       max,
-      fittedOpeningIds: loaded,
-      glazedOpenings,
-      openGlazedOpenings,
-      openDoors: openNow,
-      curtains,
-      curtainRoles,
+      fittedOpeningIds: facts.fittedOpeningIds,
+      glazedOpenings: facts.glazedOpenings,
+      openGlazedOpenings: facts.openGlazedOpenings,
+      openDoors: facts.openDoors,
+      curtains: facts.curtains,
+      curtainRoles: facts.curtainRoles,
     });
     // LV-8g-2: a skylight's sky fill shares the window slots (a room without one gets its window fills back untouched).
     // A covered ceiling (a room above) sees no sky, and a skylight whose slab cut failed lets nothing in.

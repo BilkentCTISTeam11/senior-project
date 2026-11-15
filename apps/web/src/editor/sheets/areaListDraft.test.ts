@@ -84,7 +84,7 @@ describe('addStep through the list model: the owner\'s three cases', () => {
     const ceiling = ['CEILING_BAND_INVALID', 'CEILING_BAND_LINES_CROSS', 'CEILING_OVERLAP_CROSSING', 'CEILING_HOLES_UNSUPPORTED', 'CEILING_HOLE_INVALID', 'CEILING_SHAPE_CONFLICT', 'CEILING_TRANSITION_INVALID', 'AREA_STEP_SHAPE', 'TOO_MANY_CEILING_AREAS'];
     for (const l of [tr, en]) {
       for (const c of codes) expect((l.editor.raisedArea.errors as Record<string, string>)[c], c).toBeTruthy();
-      for (const c of ceiling) expect((l.editor.ceilingArea.errors as Record<string, string>)[c], c).toBeTruthy();
+      for (const c of ceiling) expect((l.editor.ceilingArea.errors as unknown as Record<string, unknown>)[c], c).toBeTruthy();
     }
     const keys = (o: object): string[] => Object.entries(o).flatMap(([k, v]) => (typeof v === 'object' ? keys(v).map((x) => `${k}.${x}`) : [k]));
     expect(keys(tr.editor.areaList).sort()).toEqual(keys(en.editor.areaList).sort());

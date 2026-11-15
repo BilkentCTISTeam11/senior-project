@@ -90,3 +90,13 @@ export function frameProfileLocked(room: { ceilingFrame?: { profile?: unknown } 
 export function areaPresetsEnabled(flag?: string): boolean {
   return (flag ?? (import.meta.env.VITE_AREA_PRESETS as string | undefined)) === '1';
 }
+
+/**
+ * LV-8d-3 (8d-3b): the "Kalınlık" field of a hand-drawn ceiling area row (a thin slab instead of a solid drop). Default OFF: on only in
+ * a build with `VITE_AREA_SLABS=1`, and it needs the list mode (`VITE_AREA_LISTS`), which `DimensionsTab` combines. The cove lip
+ * ("Gizli ışık dudağı") and the cloud preset have their own flags (`VITE_FRAME_PROFILE`, `VITE_AREA_PRESETS`). Flag off: no field; a stored
+ * thickness is re-sent unchanged by an untouched row (and by every edit that keeps the area), the marker is 5, so nothing is lost.
+ */
+export function areaSlabsEnabled(flag?: string): boolean {
+  return (flag ?? (import.meta.env.VITE_AREA_SLABS as string | undefined)) === '1';
+}

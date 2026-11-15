@@ -17,6 +17,7 @@ describe('recess notice mapper (09a2 §3 key table)', () => {
     'recess-host-disabled': 'editor.recess.reasons.hostDisabled',
     'recess-wall-host': 'editor.recess.reasons.wallHost',
     'recess-overlap': 'editor.recess.reasons.overlap',
+    'recess-slab': 'editor.recess.reasons.slab',
     'cutout-size': 'editor.recess.reasons.size',
     'cutout-limit': 'editor.recess.reasons.limit',
     'base-height': 'editor.recess.reasons.height',
@@ -115,6 +116,7 @@ describe('ceiling-host issues say ceiling, worktop issues are unchanged (CV2-04g
     'recess-margin': 'editor.recess.ceiling.margin',
     'recess-clearance': 'editor.recess.ceiling.clearance',
     'recess-overlap': 'editor.recess.ceiling.overlap',
+    'recess-slab': 'editor.recess.ceiling.slab',
     'cutout-limit': 'editor.recess.ceiling.limit',
     'cutout-size': 'editor.recess.ceiling.size',
   };

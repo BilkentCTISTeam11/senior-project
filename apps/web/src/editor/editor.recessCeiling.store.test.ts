@@ -154,6 +154,36 @@ describe('recessed ceiling spot in the editor store (CV2-04g S2)', () => {
     state().setDragging(false);
   });
 
+  // LV-8d-3: a thin slab (a cloud panel) takes no recessed spot; the notice says so (not the depth copy).
+  const cloudRoom = (thickness?: number) => ({
+    ...room,
+    ceilingAreas: [{ id: 'cloud', x: 2, z: 2, width: 2, depth: 2, elevation: 0.3, ...(thickness ? { thickness } : {}) }],
+  });
+
+  it('a drop onto a slab is refused with the slab notice before commit; the solid twin and the flat ceiling take the spot', () => {
+    loadScene(sceneOf([]), [spot()], cloudRoom(0.05));
+    const before = baseline();
+    expect(state().addItem(state().products.rec100!, { x: 3, z: 3 })).toEqual({ ok: false, reason: 'editor.recess.ceiling.slab' });
+    expect(state().placementNotice).toBe('editor.recess.ceiling.slab');
+    expect(baseline()).toEqual(before);
+    expect(state().addItem(state().products.rec100!, { x: 5, z: 5 }).ok).toBe(true);
+    loadScene(sceneOf([]), [spot()], cloudRoom());
+    expect(state().addItem(state().products.rec100!, { x: 3, z: 3 }).ok).toBe(true);
+  });
+
+  it('a move (and a drag) onto a slab is refused with the slab notice, not the depth notice', () => {
+    loadScene(sceneOf([placed('a', 'rec100', 5, 5)]), [spot()], cloudRoom(0.05));
+    state().moveItem('a', { x: 3, y: 0, z: 3 });
+    expect(items().find((i) => i.id === 'a')!.position).toMatchObject({ x: 5, z: 5 });
+    expect(state().placementNotice).toBe('editor.recess.ceiling.slab');
+    state().select('a');
+    state().setDragging(true);
+    state().moveItem('a', { x: 3, y: 0, z: 3 });
+    expect(items().find((i) => i.id === 'a')!.position).toMatchObject({ x: 5, z: 5 });
+    state().setDragging(false);
+    expect(state().placementNotice).toBe('editor.recess.ceiling.slab');
+  });
+
   it('a copy lands pinned at the product depth', () => {
     loadScene(sceneOf([placed('a', 'rec100', 3, 3)]), [spot()]);
     unlimited();

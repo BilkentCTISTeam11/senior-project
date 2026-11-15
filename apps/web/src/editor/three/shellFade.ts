@@ -75,6 +75,8 @@ export function applyItemFade(group: Group, alpha: number): void {
   group.traverse((o) => {
     const mesh = o as Mesh & { userData: { itemRaycast?: Mesh['raycast'] } };
     if (!mesh.isMesh) return;
+    // LV-8i: a frozen userData (a shared render tag) must never make the fade throw: give the mesh its own copy first.
+    if (Object.isFrozen(mesh.userData)) mesh.userData = { ...mesh.userData };
     if (alpha < PICKABLE_FROM) {
       if (!mesh.userData.itemRaycast) {
         mesh.userData.itemRaycast = mesh.raycast;
@@ -87,6 +89,7 @@ export function applyItemFade(group: Group, alpha: number): void {
     const materials = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]) as FadingMaterial[];
     for (const material of materials) {
       if (!material) continue;
+      if (Object.isFrozen(material.userData)) material.userData = { ...material.userData };
       if (material.userData.itemOpacity === undefined) {
         material.userData.itemOpacity = material.opacity;
         material.userData.itemTransparent = material.transparent;

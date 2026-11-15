@@ -108,7 +108,7 @@ export const faceAngleDeg = (drop: number, run: number) => Math.round(Math.atan2
 
 /** An issue without `areaId` and with a frame-ish code belongs to the frame; everything else to the area / step. */
 export const isFrameIssue = (issue: { code: string; areaId?: string }) =>
-  !issue.areaId && (issue.code === TRANSITION_CODE || issue.code.startsWith('CEILING_FRAME'));
+  !issue.areaId && (issue.code === TRANSITION_CODE || issue.code.startsWith('CEILING_FRAME') || issue.code === 'CEILING_SLAB_INVALID');
 
 type WithTransition = { transition?: TransitionDraft };
 /** The three drop drafts of DimensionsTab, as far as the transition is concerned. */
