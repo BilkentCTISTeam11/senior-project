@@ -459,3 +459,11 @@ Targets, proposed from the evidence:
 - Whether the owner's "180°" impression was a 90° footprint (D1) or a real flip (D2): see Q1.
 - The detector `yaw === 0` rows for WALL items include walls whose inward normal really is +z, so the "no facing" count for
   wall items is an upper bound. This does not matter for R5, which applies to FLOOR only.
+
+## Owner answers (2026-11-15, question dialog)
+
+- **Q2 fronted near-square item that fits better sideways:** (a) keep the front; a size-AUTO entry that needed the swap is not auto-placed (R7), it stays a one-tap CHOOSE row with the real size difference.
+- **Q3 "Çevir 180°":** (a) on every floor item.
+- **Q4 low-confidence fronted entries under auto-apply:** (a) place them and show "Yönü doğru mu?".
+- **Q6 catalogue front status:** (a) store the status plus an admin yaw offset; the catalogue window reviews matched unscreened products first (S4, handed to the catalogue window).
+- Orchestrator defaults (recommended options, not asked): Q5 (a) the matcher swap-scoring fix rides the next planned version bump; Q7 (a) salon target 95 % of placed floor products need no turn, to be confirmed by the S3 acceptance run. Q1 is answered by the owner's next test round (he has not reported specific wrong items; the 180° concern was the orchestrator's).
