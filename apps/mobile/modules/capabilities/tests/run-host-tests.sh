@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Host-compiled Swift tests for the capabilities module (no simulator, no device, no camera).
-# Usage: tests/run-host-tests.sh [name ...]   names: detector vote depth depthopt c4 lane laneopt crop surface color util scanstore planopt livebox liveboxopt liveplan proxy proxyopt  (default: all)
+# Usage: tests/run-host-tests.sh [name ...]   names: detector vote depth depthopt c4 lane laneopt crop surface color util scanstore planopt livebox liveboxopt liveplan proxy proxyopt homepipe home  (default: all)
+# `homepipe` (M9-2 N1) is the pure core of the home-capture detector pipeline (run state with the always-firing join, the room file's `marks` field, the home raw scan, the reseat, the start options); `home` is the P3-2b home capture phase machine, store and bridge validation (M9-2 N4 adds the `marks` strip cases).
 # `planopt` (M9-6 S0) is the cached-median equivalence test plus the live mark plan cost gate, built with -O (KEYIF_HOST_OPTIMISED=1); KEYIF_PRINT_GOLDENS=1 prints the fixture fingerprints instead of checking them.
 # `liveplan` (M9-6 S1-core) is the live mark plan -> boxes test on the seeded fixtures (see = get, RoomPlan overlap, manual proximity, outside room, merges, no cap).
 # `livebox` (M9-6 S1-core) is the pure live-box test (projection round trip with the marking path, clipping, edges, tracker, chips, mailboxes); `liveboxopt` is the same built with -O,
@@ -20,7 +21,7 @@ build() { # name, sources...
   xcrun swiftc ${OPT:--Onone} -D DEBUG -swift-version 5 -warnings-as-errors -module-cache-path "$cache" "$@" -o "$out/$name"
   "$out/$name"
 }
-want=("$@"); [[ ${#want[@]} -eq 0 ]] && want=(detector vote depth depthopt c4 lane laneopt crop color util scanstore planopt livebox liveboxopt liveplan proxy proxyopt)  # `surface` needs the M8-19 fold fixture in /tmp, so it is opt-in
+want=("$@"); [[ ${#want[@]} -eq 0 ]] && want=(detector vote depth depthopt c4 lane laneopt crop color util scanstore planopt livebox liveboxopt liveplan proxy proxyopt homepipe home)  # `surface` needs the M8-19 fold fixture in /tmp, so it is opt-in
 # M9-6: the pure live-box maths and its box builder need the lane, crop and scan-store sources besides the detector maths.
 livebox_sources=("$ios/CaptureUtilities.swift" "$ios/SurfacePlacement.swift" "$ios/RoomColorMath.swift" "$ios/RoomDetectorMath.swift" "$ios/RoomCropSelection.swift"
   "$ios/RoomObjectVoteMath.swift" "$ios/RoomDepthShadowMath.swift" "$ios/RoomDepthCopy.swift" "$ios/RoomSurfaceLane.swift" "$ios/RoomCropGen.swift"
@@ -76,6 +77,11 @@ for t in "${want[@]}"; do
       build CaptureUtilitiesTests "$ios/CaptureUtilities.swift" "$here/CaptureUtilitiesTests.swift" ;;
     scanstore)
       build RoomScanStoreTests "$ios/CaptureUtilities.swift" "$ios/SurfacePlacement.swift" "$ios/RoomColorMath.swift" "$ios/RoomDetectorMath.swift" "$ios/RoomCropSelection.swift" "$ios/RoomCropGen.swift" "$ios/RoomScanStore.swift" "$ios/RoomCropStore.swift" "$here/RoomScanStoreTests.swift" ;;
+    homepipe)
+      build RoomCapturePipelineTests "$ios/CaptureUtilities.swift" "$ios/SurfacePlacement.swift" "$ios/RoomColorMath.swift" "$ios/RoomDetectorMath.swift" "$ios/RoomDetectorInput.swift" "$ios/DetectorModelStore.swift" \
+        "$ios/RoomScanStore.swift" "$here/RoomCropStoreStub.swift" "$ios/RoomCapturePipelineMath.swift" "$here/RoomCapturePipelineTests.swift" ;;
+    home)
+      build HomeCaptureTests "$ios/CaptureUtilities.swift" "$ios/RoomScanStore.swift" "$here/RoomCropStoreStub.swift" "$ios/HomeCaptureMath.swift" "$ios/HomeCaptureStore.swift" "$here/HomeCaptureTests.swift" ;;
     *) echo "unknown test $t"; exit 2 ;;
   esac
 done
