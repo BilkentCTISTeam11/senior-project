@@ -289,15 +289,17 @@ export const declaredSceneCapabilities = (declareDesignWalls: boolean, declareDe
   'custom-furniture-v1', 'custom-furniture-v2', 'modular-v1', 'recess-ceiling-v1', 'curtain-layers-v1', 'skirting-v1', 'material-color-v1', 'design-zones-v1',
   ...(declareDesignWalls ? (['design-walls-v1'] as const) : []),
   ...(declareDesignOpenings ? (['design-openings-v1'] as const) : []),
+];
+export const SUPPORTED_SCENE_CAPABILITIES: readonly SceneCapability[] = [
+  ...declaredSceneCapabilities(
+    (import.meta.env.VITE_DECLARE_DESIGN_WALLS as string | undefined) !== '0',
+    // LV-8g-2: `design-openings-v1` (ceiling openings) is declared ONLY by an explicit dev/e2e build (`VITE_DECLARE_DESIGN_OPENINGS=1`); the production
+    // declaration waits for the owner's retest and 8g-3 (spec §6). Default undeclared: a design holding a skylight opens read-only here.
+    designOpeningsDeclared(),
+  ),
   // M9-4 P1c: items the scan-to-editor matcher placed (`origin: 'MATCH'`) round-trip through the schema; the matcher UI is gated by its own flag.
   'match-origin-v1',
 ];
-export const SUPPORTED_SCENE_CAPABILITIES: readonly SceneCapability[] = declaredSceneCapabilities(
-  (import.meta.env.VITE_DECLARE_DESIGN_WALLS as string | undefined) !== '0',
-  // LV-8g-2: `design-openings-v1` (ceiling openings) is declared ONLY by an explicit dev/e2e build (`VITE_DECLARE_DESIGN_OPENINGS=1`); the production
-  // declaration waits for the owner's retest and 8g-3 (spec §6). Default undeclared: a design holding a skylight opens read-only here.
-  designOpeningsDeclared(),
-);
 export const sceneCapabilityHeaders = () => ({ [SCENE_CAPABILITIES_HEADER]: SUPPORTED_SCENE_CAPABILITIES.join(',') });
 /** The capabilities `scene` needs that this build lacks: such a design opens read-only (review C-F10). */
 export const missingSceneCapabilities = (scene: Pick<SceneDocument, 'items' | 'kitchenRuns' | 'compositions' | 'curtainRails' | 'baseboard'> & Partial<Pick<SceneDocument, 'floor' | 'defaultWall' | 'walls' | 'ceiling' | 'structureFinishes' | 'designZones'>>): (SceneCapability | typeof DESIGN_ZONES_FUTURE)[] => [
