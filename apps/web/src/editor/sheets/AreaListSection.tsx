@@ -14,9 +14,13 @@ import type { ConvertOp } from '../areaEdit/areaEditDraft';
 import { CeilingStepPicker } from './CeilingStepPicker';
 import { CeilingTransitionField } from './CeilingTransitionField';
 import { defaultRunCm, isFrameIssue, TRANSITION_CODE } from './ceilingTransitionDraft';
+import { FrameProfileFields } from './FrameProfileFields';
+import { frameIssueKey, frameTitleCm, switchSection } from './frameProfileDraft';
+import { PresetAdder, PresetFields, usePresetRoom } from './AreaPresets';
 import { AreaRowView, GroupRowView, type RowIssue } from './AreaRow';
 import {
   addFrameRow,
+  addPresetRows,
   addRect,
   addSplitRow,
   applyStepResult,
@@ -27,6 +31,7 @@ import {
   removeFrameRow,
   removeGroup,
   removeRow,
+  replaceGroupRows,
   rowsByParsed,
   setGroupElevation,
   stepNote,
@@ -67,6 +72,8 @@ export function AreaListSection({
   canRedo = false,
   liftAreas,
   onToggleLift,
+  frameProfile = false,
+  presets = false,
 }: {
   kind: AreaKind;
   draft: ListDraft;
@@ -88,6 +95,10 @@ export function AreaListSection({
   canRedo?: boolean;
   liftAreas?: ReadonlySet<string>;
   onToggleLift?: (areaId: string) => void;
+  /** LV-8d (flag `VITE_FRAME_PROFILE` + list mode): the frame row has the "Kesit" select. Off = today's row; a stored profile is then read-only. */
+  frameProfile?: boolean;
+  /** LV-8d (flag `VITE_AREA_PRESETS` + list mode): "Hazır şekil ekle" and the preset fields of a group row (ceiling list only). Off = today's list. */
+  presets?: boolean;
 }) {
   const { t } = useTranslation();
   const raised = kind === 'raised';
@@ -97,6 +108,8 @@ export function AreaListSection({
   const highlight = useAreaHighlight();
   const pendingConvert = useAreaEdit((s) => (areaEdit ? s.pendingConvert : null));
   const [adding, setAdding] = useState<StepDraft | null>(null);
+  const [addingPreset, setAddingPreset] = useState(false);
+  const presetRoom = usePresetRoom(parsed, floorPolygon, ceilingHeight, room);
   useEffect(() => () => useAreaHighlight.getState().clear(), []);
 
   const stepRoom = useMemo(
@@ -185,30 +198,56 @@ export function AreaListSection({
       </div>
       {!raised && draft.frame && (
         <div className="space-y-2 rounded-xl border border-ink-200 bg-white px-3 py-2" data-testid="area-frame-row">
-          <p className="text-sm font-medium text-ink-900">{t(`${P}.rowFrame`, { cm: draft.frame.elevation })}</p>
-          <div className="grid min-w-0 grid-cols-2 gap-3">
-            <Field className="min-w-0" label={t('editor.ceilingFrame.width')} type="number" inputMode="decimal" step="1" min="1" value={draft.frame.width}
-              onChange={(e) => update((d) => ({ ...d, frame: d.frame && { ...d.frame, width: e.target.value } }), 'frame:width')} />
-            <Field className="min-w-0" label={t('editor.ceilingFrame.elevation')} type="number" inputMode="decimal" step="1" min="2" value={draft.frame.elevation}
-              onChange={(e) => update((d) => ({ ...d, frame: d.frame && { ...d.frame, elevation: e.target.value } }), 'frame:elevation')} />
-          </div>
-          <CeilingTransitionField
-            mode="frame"
-            draft={draft.frame.transition}
-            drop={Number(draft.frame.elevation) > 0 ? Number(draft.frame.elevation) / 100 : null}
-            frameWidth={Number(draft.frame.width) > 0 ? Number(draft.frame.width) / 100 : null}
-            fullDepth={null}
-            defaultRun={defaultRunCm(Number(draft.frame.elevation), Number(draft.frame.width))}
-            hasIssue={frameIssues.some((i) => i.code === TRANSITION_CODE)}
-            onChange={(transition) => update((d) => ({ ...d, frame: d.frame && { ...d.frame, transition } }), 'frame:transition')}
-          />
-          {parsed.frameError === 'numbers' && <p role="alert" className="text-xs text-danger-600">{t('editor.ceilingFrame.invalidNumbers')}</p>}
-          {frameIssues.filter((i) => i.code !== TRANSITION_CODE && isFrameIssue(i)).map((i, k) => (
-            <p key={k} role="alert" className="text-xs text-danger-600">{t(`editor.ceilingFrame.errors.${i.code}`, { defaultValue: i.message ?? '' })}</p>
-          ))}
-          <Button type="button" size="sm" variant="secondary" data-testid="area-frame-remove" onClick={() => update((d) => removeFrameRow(d))}>
-            {t(`${P}.remove`)}
-          </Button>
+          <p className="text-sm font-medium text-ink-900">{t(`${P}.rowFrame`, { cm: frameTitleCm(draft.frame) })}</p>
+          {Array.isArray(draft.frame.stored?.profile) && !frameProfile ? (
+            // LV-8d: this build cannot edit a profile; the row says so and sends nothing (the stored profile stays).
+            <>
+              <p className="text-sm text-ink-700" data-testid="frame-profile-readonly">{t('editor.ceilingFrame.readOnly')}</p>
+              {/* A room whose outline shrank so the stored ring no longer fits blocks the save: say why, even though nothing here is editable. */}
+              {frameIssues.filter((i) => i.code !== TRANSITION_CODE && isFrameIssue(i)).map((i, k) => (
+                <p key={k} role="alert" className="text-xs text-danger-600" data-code={i.code} data-reason={i.reason}>{t(frameIssueKey(i), { defaultValue: i.message ?? '' })}</p>
+              ))}
+            </>
+          ) : (
+            <>
+              {frameProfile && (
+                <FrameProfileFields
+                  row={draft.frame}
+                  onSection={(section) => update((d) => ({ ...d, frame: d.frame && { ...d.frame, ...switchSection(d.frame, section) } }))}
+                  onRow={(patch, coalesce) => update((d) => ({ ...d, frame: d.frame && { ...d.frame, ...patch } }), coalesce)}
+                />
+              )}
+              {(draft.frame.section ?? 'PLAIN') === 'PLAIN' && (
+                <>
+                  <div className="grid min-w-0 grid-cols-2 gap-3">
+                    <Field className="min-w-0" label={t('editor.ceilingFrame.width')} type="number" inputMode="decimal" step="1" min="1" value={draft.frame.width}
+                      onChange={(e) => update((d) => ({ ...d, frame: d.frame && { ...d.frame, width: e.target.value } }), 'frame:width')} />
+                    <Field className="min-w-0" label={t('editor.ceilingFrame.elevation')} type="number" inputMode="decimal" step="1" min="2" value={draft.frame.elevation}
+                      onChange={(e) => update((d) => ({ ...d, frame: d.frame && { ...d.frame, elevation: e.target.value } }), 'frame:elevation')} />
+                  </div>
+                  <CeilingTransitionField
+                    mode="frame"
+                    draft={draft.frame.transition}
+                    drop={Number(draft.frame.elevation) > 0 ? Number(draft.frame.elevation) / 100 : null}
+                    frameWidth={Number(draft.frame.width) > 0 ? Number(draft.frame.width) / 100 : null}
+                    fullDepth={null}
+                    defaultRun={defaultRunCm(Number(draft.frame.elevation), Number(draft.frame.width))}
+                    hasIssue={frameIssues.some((i) => i.code === TRANSITION_CODE)}
+                    onChange={(transition) => update((d) => ({ ...d, frame: d.frame && { ...d.frame, transition } }), 'frame:transition')}
+                  />
+                </>
+              )}
+              {parsed.frameError === 'numbers' && (
+                <p role="alert" className="text-xs text-danger-600">{t((draft.frame.section ?? 'PLAIN') === 'PLAIN' ? 'editor.ceilingFrame.invalidNumbers' : 'editor.ceilingFrame.profile.invalidNumbers')}</p>
+              )}
+              {frameIssues.filter((i) => i.code !== TRANSITION_CODE && isFrameIssue(i)).map((i, k) => (
+                <p key={k} role="alert" className="text-xs text-danger-600" data-code={i.code} data-reason={i.reason}>{t(frameIssueKey(i), { defaultValue: i.message ?? '' })}</p>
+              ))}
+              <Button type="button" size="sm" variant="secondary" data-testid="area-frame-remove" onClick={() => update((d) => removeFrameRow(d))}>
+                {t(`${P}.remove`)}
+              </Button>
+            </>
+          )}
         </div>
       )}
       {rows.length === 0 && !(draft.frame && !raised) && <p className="text-xs text-ink-500" data-testid="area-list-empty">{t(`${P}.empty`)}</p>}
@@ -239,6 +278,22 @@ export function AreaListSection({
                 mixed={mixed}
                 onElevation={(text) => update((d) => setGroupElevation(d, kind, item.groupId, text), `g:${item.groupId}`)}
                 label={label}
+                {...(presets && !raised && item.preset
+                  ? {
+                      extra: (
+                        <PresetFields
+                          key={item.groupId}
+                          groupId={item.groupId}
+                          preset={item.rows.find((r) => r.base.preset)!.base.preset!}
+                          dropMetres={Number(first.elevation) > 0 && Number.isFinite(Number(first.elevation)) ? Math.round(Number(first.elevation) * 10) / 1000 : null}
+                          presetRoom={presetRoom}
+                          room={room}
+                          rowsOk={parsed.ok}
+                          onRegenerate={(areas, coalesce) => update((d) => replaceGroupRows(d, kind, item.groupId, areas), coalesce)}
+                        />
+                      ),
+                    }
+                  : {})}
                 heightText={first.elevation}
                 issues={item.rows.flatMap((r) => forRow(r.key))}
                 onDetach={() => update((d) => detachGroup(d, kind, item.groupId))}
@@ -331,6 +386,18 @@ export function AreaListSection({
           </div>
         </div>
       )}
+      {presets && !raised && addingPreset && (
+        <PresetAdder
+          presetRoom={presetRoom}
+          room={room}
+          rowsOk={parsed.ok}
+          onAdd={(areas) => {
+            update((d) => addPresetRows(d, areas));
+            setAddingPreset(false);
+          }}
+          onClose={() => setAddingPreset(false)}
+        />
+      )}
       {cap && <p className="text-xs text-ink-500" data-testid="area-limit">{t(`${P}.limit`, { count: rows.length })}</p>}
       <div className="sticky bottom-0 flex flex-wrap gap-2 bg-white py-2" data-testid="area-add-buttons">
         <Button type="button" size="sm" className="min-h-11" disabled={cap} data-testid="area-add-rect" onClick={() => update((d) => addRect(d, kind, floorPolygon))}>
@@ -349,6 +416,11 @@ export function AreaListSection({
         >
           {t(`${P}.addStep`)}
         </Button>
+        {presets && !raised && (
+          <Button type="button" size="sm" className="min-h-11" disabled={cap} data-testid="area-add-preset-open" onClick={() => setAddingPreset(true)}>
+            {t('editor.areaPreset.add')}
+          </Button>
+        )}
         {!raised && !draft.frame && (
           <Button type="button" size="sm" className="min-h-11" data-testid="area-add-frame" onClick={() => update((d) => addFrameRow(d))}>
             {t(`${P}.addFrame`)}

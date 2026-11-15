@@ -8,6 +8,7 @@ export * from './floorPlacement';
 export * from './relevelDiffs';
 export * from './areaLimits';
 export * from './areaGroups';
+export * from './areaPresets';
 export * from './areaRegion';
 export * from './bandSplit';
 export * from './areaSteps';

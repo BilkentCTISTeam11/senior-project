@@ -79,6 +79,7 @@ import { arcVisible } from './doorArc';
 import { doorIsOpen, slidePose, slideSpecOf, type SlidePose, type SlideProductSpec } from './slidingProduct';
 import { draggedStructure } from '../structures';
 import { toGeometry } from './meshData';
+import { frameTopDraw } from './frameTopDraw';
 import { SkylightWells } from './skylight/SkylightWells';
 import { useSkylightStatus } from './skylight/skylightStatus';
 import { SkylightSkyCard } from './skylight/SkylightSkyCard';
@@ -770,7 +771,6 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
     },
     [skylightGeos],
   );
-  const frameHoleGeo = holeGeos.get('frame') ?? null;
   const ceilingFrameRiserGeos = useMemo(
     () => geometry.ceilingFrameRisers.map(toGeometry),
     [geometry],
@@ -1449,8 +1449,8 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
       ))}
       {/* Task 15 follow-up: the whole-room ceiling frame's border ring and its open-centre drop —
           same pattern as the positioned dropped-ceiling area above. */}
-      {(frameHoleGeo ? [frameHoleGeo] : ceilingFrameTopGeos).map((geo, index) => (
-        <group key={frameHoleGeo ? 'ceiling-frame-top-holes' : `ceiling-frame-top-${index}`}>
+      {frameTopDraw(geometry.ceilingFrameTops, ceilingFrameTopGeos, holeGeos).map(({ key, geo }, index) => (
+        <group key={key}>
           <mesh
             ref={(mesh) => {
               ceilingFrameTopMeshes.current[index] = mesh;

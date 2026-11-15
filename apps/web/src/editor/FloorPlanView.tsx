@@ -7,7 +7,12 @@ import {
   ceilingAreaRegion,
   hasCeilingHoles,
   ceilingFaces,
-  ceilingFrameOpenPolygon,
+  frameBands,
+  frameMaxDrop,
+  frameOpenOf,
+  frameProfileGeometry,
+  hasFrameProfile,
+  legacyFrameOf,
   doorSwingPolygon,
   footprintCorners,
   geometricSize,
@@ -266,7 +271,45 @@ export function FloorPlanView() {
         })}
         {room.ceilingFrame &&
           (() => {
-            const open = ceilingFrameOpenPolygon(room.floorPolygon, room.ceilingFrame);
+            const frame = room.ceilingFrame;
+            // LV-8d: a frame with a usable profile draws EVERY ring dashed and one label per flat band at its drop (the slope hatch below is
+            // face-driven already). One that cannot be used, or a frame without a profile, keeps the single open-centre ring.
+            const profile = hasFrameProfile(frame) ? frameProfileGeometry(room.floorPolygon, frame) : null;
+            if (profile?.ok) {
+              const faces = ceilingFaces(room);
+              return (
+                <g data-testid="ceiling-frame-plan" data-profile="true">
+                  {frameBands(profile).map((band) => (
+                    <polygon
+                      key={`ring-${band.k}`}
+                      data-testid="ceiling-frame-ring"
+                      points={band.inner.map((p) => p.join(',')).join(' ')}
+                      fill="none"
+                      stroke="#3a5f86"
+                      strokeWidth={0.045}
+                      strokeDasharray="0.15 0.1"
+                    />
+                  ))}
+                  {frameBands(profile)
+                    .filter((band) => band.flat)
+                    .map((band) => {
+                      // The label sits in the biggest quad of the band (its centre, inside a convex quad).
+                      const quads = faces.filter((f) => f.ring === band.k);
+                      if (quads.length === 0) return null; // no face carries this band's ring: no label, never a throw
+                      const best = quads.reduce((a, b) => (polygonArea(b.outline) > polygonArea(a.outline) ? b : a), quads[0]!);
+                      const lx = best.outline.reduce((sum, [x]) => sum + x, 0) / best.outline.length;
+                      const lz = best.outline.reduce((sum, [, z]) => sum + z, 0) / best.outline.length;
+                      return (
+                        <text key={`label-${band.k}`} data-testid="ceiling-frame-label" x={lx} y={lz} fontSize={0.14} textAnchor="middle" dominantBaseline="middle" fill="#1e3a56">
+                          {t('editor.ceilingFrame.planLabel', { height: Math.round(band.dropInner * 100) })}
+                        </text>
+                      );
+                    })}
+                </g>
+              );
+            }
+            if (hasFrameProfile(frame) && !legacyFrameOf(frame)) return null; // a degenerate profile draws nothing
+            const open = frameOpenOf(room.floorPolygon, frame);
             if (!open) return null;
             const cx = open.reduce((sum, [x]) => sum + x, 0) / open.length;
             const cz = open.reduce((sum, [, z]) => sum + z, 0) / open.length;
@@ -288,7 +331,7 @@ export function FloorPlanView() {
                   fill="#1e3a56"
                 >
                   {t('editor.ceilingFrame.planLabel', {
-                    height: Math.round(room.ceilingFrame.elevation * 100),
+                    height: Math.round(frameMaxDrop(frame) * 100),
                   })}
                 </text>
               </g>

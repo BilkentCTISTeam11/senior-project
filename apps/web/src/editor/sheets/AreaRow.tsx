@@ -22,6 +22,8 @@ const RECT_KEYS = ['x', 'z', 'width', 'depth'] as const;
 export interface RowIssue {
   code: string;
   message?: string;
+  /** LV-8d: the rule behind a `CEILING_FRAME_PROFILE_INVALID`, or a profile's `CEILING_FRAME_TOO_WIDE` (ring failure). */
+  reason?: string;
 }
 
 /** What a row shows (primitives only, so a memoised row re-renders only when its own data changed). */
@@ -309,6 +311,7 @@ export function GroupRowView({
   issues,
   heightText,
   mixed,
+  extra,
 }: {
   group: GroupItem;
   common: Common;
@@ -319,6 +322,8 @@ export function GroupRowView({
   heightText: string;
   /** The members stand at different heights: no stepper (it would flatten them), read-only text instead. */
   mixed: boolean;
+  /** LV-8d (8d-2): the preset's own fields, under the row's name (flag `VITE_AREA_PRESETS`). */
+  extra?: React.ReactNode;
 }) {
   const { t } = useTranslation();
   const [confirm, setConfirm] = useState(false);
@@ -344,6 +349,7 @@ export function GroupRowView({
         </Button>
       }
     >
+      {extra}
       {confirm && (
         <div className="space-y-2" data-testid="area-group-confirm">
           <Alert tone="info">{t(`${P}.groupDetachConfirm`, { count: group.rows.length })}</Alert>

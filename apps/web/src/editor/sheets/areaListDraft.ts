@@ -18,6 +18,7 @@ import {
   type TransitionDraft,
 } from './ceilingTransitionDraft';
 import { cmText, parseRaisedSide } from './raisedSideDraft';
+import { fieldsFromProfile, frameFromSection, sameProfileCm, type ProfileFields } from './frameProfileDraft';
 
 /**
  * LV-8a step 3: the draft of the raised-floor and ceiling LISTS of the Ölçüler tab, kept apart from DimensionsTab. Pure (no
@@ -47,7 +48,11 @@ export interface AreaRow {
   transition?: TransitionDraft;
 }
 
-export interface FrameRow {
+/**
+ * LV-8d: a frame row also carries the "Kesit" option and its texts (`ProfileFields`, see `frameProfileDraft.ts`). A row of a frame
+ * without a profile has none of those keys (it is a plain frame, exactly as before).
+ */
+export interface FrameRow extends ProfileFields {
   width: string;
   elevation: string;
   transition: TransitionDraft;
@@ -100,6 +105,8 @@ export const frameRowFromFrame = (frame: CeilingFrame): FrameRow => ({
   elevation: cmText(frame.elevation),
   transition: draftFromTransition(frame.transition),
   stored: frame,
+  // LV-8d: a stored profile opens as the option it matches, else as Özel.
+  ...(Array.isArray(frame.profile) ? fieldsFromProfile(frame.profile) : {}),
 });
 
 export function listDraftFromRoom(room: Pick<RoomDocument, 'raisedAreas' | 'ceilingAreas' | 'ceilingFrame'> | null | undefined): ListDraft {
@@ -160,6 +167,14 @@ export function parseRow(row: AreaRow, floorPolygon: readonly Vec2[]): AnyArea |
 }
 
 export function parseFrameRow(frame: FrameRow): CeilingFrame | RowError {
+  // LV-8d: a profile option parses from its own texts; width and elevation are derived (the server derives them again).
+  const profiled = frameFromSection(frame);
+  if (profiled === 'numbers') return 'numbers';
+  if (profiled) {
+    const { stored } = frame;
+    if (stored?.profile && sameProfileCm(profiled.profile!, stored.profile)) return stored;
+    return profiled;
+  }
   const width = Number(frame.width) / 100;
   const elevation = Number(frame.elevation) / 100;
   if (frame.width.trim() === '' || frame.elevation.trim() === '') return 'numbers';
@@ -167,7 +182,7 @@ export function parseFrameRow(frame: FrameRow): CeilingFrame | RowError {
   const transition = parseTransition(frame.transition);
   if (transition === 'invalid') return 'run';
   const { stored } = frame;
-  const same = stored && frame.width === cmText(stored.width) && frame.elevation === cmText(stored.elevation) && sameTransition(stored.transition, transition ?? undefined);
+  const same = stored && !stored.profile && frame.width === cmText(stored.width) && frame.elevation === cmText(stored.elevation) && sameTransition(stored.transition, transition ?? undefined);
   if (same) return stored;
   return { width, elevation, ...(transition ? { transition } : {}) };
 }
@@ -228,15 +243,31 @@ export function parseLists(draft: ListDraft, floorPolygon: readonly Vec2[]): Par
  * rectangle / step carries its `transition` key (the value or `null`); stored free shapes and untouched bands are never
  * normalised. `hadFrame`: the room stores a frame, so removing it sends `ceilingFrame: null`.
  */
-export function toWire(parsed: ParsedLists, hadFrame: boolean) {
+export function toWire(parsed: ParsedLists, hadFrame: boolean, hadProfile = false) {
   const raisedAreas = parsed.raised.map((r) => (!r.polygon && !r.split && !r.bandSplit && r.groupId === undefined ? { ...r, split: null } : r));
   const ceilingAreas = parsed.ceiling.map((a, i) => {
     const row = parsed.ceilingRows[i]!;
     if (row.shape === 'stored' || (row.shape === 'band' && a === row.base)) return a;
     return withTransitionKey(a);
   });
-  const ceilingFrame = parsed.frame ? withTransitionKey(parsed.frame) : hadFrame ? null : undefined;
+  // LV-8d: a plain frame over a stored profile (back to "Düz çerçeve") sends `profile: null`, else the server keeps the stored profile.
+  const ceilingFrame = parsed.frame
+    ? hadProfile && !parsed.frame.profile
+      ? { ...withTransitionKey(parsed.frame), profile: null }
+      : withTransitionKey(parsed.frame)
+    : hadFrame
+      ? null
+      : undefined;
   return { raisedAreas, ceilingAreas, ceilingFrame };
+}
+
+/**
+ * LV-8d: the `shapes` marker of a list save. `4` ("knows the frame profile") when the profile editor is on and the stored or the
+ * saved frame carries a profile (so a frame sent without the key never loses it, and `profile: null` clears it); else `base` (3 with
+ * the ring rules, else 2), exactly as before.
+ */
+export function wireShapes(base: 2 | 3, profileEditor: boolean, stored: CeilingFrame | undefined, saved: CeilingFrame | null | undefined): number {
+  return profileEditor && (Array.isArray(stored?.profile) || Array.isArray(saved?.profile)) ? 4 : base;
 }
 
 // ---------------------------------------------------------------- list operations (pure)
@@ -276,6 +307,23 @@ export function addSplitRow(draft: ListDraft, kind: AreaKind): ListDraft {
     ...(kind === 'ceiling' ? { transition: NO_TRANSITION } : {}),
   };
   return withList(draft, kind, [...listOf(draft, kind), row]);
+}
+
+/** LV-8d (8d-2): the areas a preset generated join the ceiling list as ordinary rows (they keep `groupId` and `preset`). */
+export const addPresetRows = (draft: ListDraft, areas: readonly CeilingArea[]): ListDraft =>
+  withList(draft, 'ceiling', [...draft.ceiling, ...areas.map((a) => rowFromArea('ceiling', a))]);
+
+/**
+ * LV-8d (8d-2): a regenerated preset replaces the rows of its group, at the position of the first member (new rows, so any manual
+ * edit of a member is overwritten). One call is one draft step. No member of `groupId`: the areas are appended.
+ */
+export function replaceGroupRows(draft: ListDraft, kind: AreaKind, groupId: string, areas: readonly AnyArea[]): ListDraft {
+  const rows = listOf(draft, kind);
+  const at = rows.findIndex((r) => r.base.groupId === groupId);
+  const fresh = areas.map((a) => rowFromArea(kind, a));
+  const kept = rows.filter((r) => r.base.groupId !== groupId);
+  const next = at < 0 ? [...kept, ...fresh] : [...kept.slice(0, at), ...fresh, ...kept.slice(at)];
+  return withList(draft, kind, next);
 }
 
 export const addFrameRow = (draft: ListDraft): ListDraft =>

@@ -65,3 +65,28 @@ export function areaEditEnabled(flag?: string): boolean {
 export function areaEdit3dEnabled(flag?: string, editFlag?: string): boolean {
   return areaEditEnabled(editFlag) && (flag ?? (import.meta.env.VITE_AREA_EDIT_3D as string | undefined)) === '1';
 }
+
+/**
+ * LV-8d (8d-1c): the ceiling frame "Kesit" editor (salon slope, double tray, custom steps). Default OFF: it is on only in a build with
+ * `VITE_FRAME_PROFILE=1` (same mechanism as `VITE_AREA_LISTS`, which it also needs: the row lives in the list editor, `DimensionsTab`
+ * combines the two). Flag off = today's frame row; a room that already stores a profile shows the row read-only and the save
+ * sends no `ceilingFrame` key, so the stored profile stays.
+ */
+export function frameProfileEnabled(flag?: string): boolean {
+  return (flag ?? (import.meta.env.VITE_FRAME_PROFILE as string | undefined)) === '1';
+}
+
+/** A frame with a profile is not editable by this build (no flag, or no list editor): the row is read-only and no frame is sent. */
+export function frameProfileLocked(room: { ceilingFrame?: { profile?: unknown } } | null | undefined, editable: boolean): boolean {
+  return !editable && Array.isArray(room?.ceilingFrame?.profile);
+}
+
+/**
+ * LV-8d (8d-2): "Hazır şekil ekle" (perde kovanı, ada) in the ceiling list. Default OFF: it is on only in a build with
+ * `VITE_AREA_PRESETS=1`, and it needs the list mode (`VITE_AREA_LISTS`), which `DimensionsTab` combines. The presets are generators of
+ * ordinary areas (`groupId` + `preset` are display-only), so the API needs no change; a stored preset group still lists as before
+ * with the flag off.
+ */
+export function areaPresetsEnabled(flag?: string): boolean {
+  return (flag ?? (import.meta.env.VITE_AREA_PRESETS as string | undefined)) === '1';
+}

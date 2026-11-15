@@ -3818,7 +3818,51 @@
         "CEILING_FRAME_ELEVATION_RANGE": "The drop must be between 2 and 100 cm.",
         "CEILING_FRAME_HEADROOM": "At least 180 cm of headroom is required under the frame.",
         "CEILING_FRAME_TOO_WIDE": "The border width must leave an open centre in the room.",
-        "CEILING_FRAME_SCHEMA": "The ceiling frame dimensions are invalid."
+        "CEILING_FRAME_SCHEMA": "The ceiling frame dimensions are invalid.",
+        "CEILING_FRAME_PROFILE_INVALID": {
+          "EMPTY": "The section needs at least one step.",
+          "TOO_MANY": "There can be at most 8 steps.",
+          "RUN_RANGE": "A step must be either 0 wide (a vertical riser) or at least 2 cm wide.",
+          "NO_WIDTH": "The section must run inwards from the wall; its total width cannot be zero.",
+          "DOUBLE_RISER": "Two vertical risers in a row are one riser; merge them.",
+          "NO_DROP": "The ceiling must drop by at least 2 cm.",
+          "SLOPE_ANGLE": "A sloped step is too flat or too steep; change its width or drop.",
+          "WITH_TRANSITION": "A frame with a section cannot also have a sloped edge.",
+          "ZERO_RISER": "A vertical riser must lower or raise the ceiling by at least 2 cm.",
+          "TRAILING_RISER": "The last step cannot be vertical; the section returns to the main ceiling by itself.",
+          "FLAT_AT_CEILING": "A step cannot lie flat at the main ceiling height; lower the ceiling first."
+        },
+        "CEILING_FRAME_TOO_WIDE_RING": {
+          "MITRE_TOO_LONG": "This section does not fit a narrow corner of the room; reduce the width.",
+          "DEGENERATE": "This section does not fit the shape of the room.",
+          "PARALLEL": "This section cannot be drawn at a corner of the room; change the measurements.",
+          "NESTING": "The section must leave an open centre in the room; reduce the total width."
+        }
+      },
+      "readOnly": "This ceiling section cannot be edited in this version",
+      "profile": {
+        "section": "Section",
+        "sections": {
+          "PLAIN": "Plain border",
+          "SALON": "Sloped edge + flat edge",
+          "DOUBLE": "Double step",
+          "CUSTOM": "Custom"
+        },
+        "salonRun": "Slope width (cm)",
+        "salonLedge": "Flat edge width (cm)",
+        "drop": "Drop (cm)",
+        "width1": "Step 1 width (cm)",
+        "drop1": "Step 1 drop (cm)",
+        "width2": "Step 2 width (cm)",
+        "drop2": "Step 2 drop (cm)",
+        "customHint": "Enter the steps from the wall inwards, in order. A width of 0 makes a vertical riser.",
+        "stepN": "Step {{n}}",
+        "stepRun": "Width (cm)",
+        "stepDrop": "Ceiling drop (cm)",
+        "addStep": "Add step",
+        "removeStep": "Remove step",
+        "maxSteps": "At most {{count}} steps can be added.",
+        "invalidNumbers": "All measurements must be valid numbers of 0 or more."
       }
     },
     "structures": {
@@ -4878,7 +4922,32 @@
       },
       "groupMixed": "Members have different heights"
     },
-    "areaPreset": {},
+    "areaPreset": {
+      "PELMET": "Curtain pelmet",
+      "ISLAND": "Island",
+      "add": "Add a ready shape",
+      "kind": "Shape",
+      "wall": "Wall",
+      "depth": "Depth (cm)",
+      "drop": "Drop (cm)",
+      "width": "Width (cm)",
+      "apply": "Add",
+      "regenerate": "Regenerate",
+      "saveShapeFirst": "Save the room shape first; then you can add a pelmet.",
+      "deletedWall": "Deleted wall",
+      "offsetX": "Distance from the left (cm)",
+      "offsetZ": "Distance from the top (cm)",
+      "fixRows": "Fix the invalid areas before adding a ready shape.",
+      "invalidNumbers": "The measurements must be valid numbers above zero.",
+      "errors": {
+        "PRESET_KIND_UNKNOWN": "This ready shape is not known.",
+        "PRESET_PARAMS_INVALID": "The measurements of the ready shape are invalid.",
+        "PELMET_NO_WALL_IDS": "The walls of this room are not numbered yet; reload the page and try again.",
+        "PELMET_WALL_UNKNOWN": "The chosen wall is not part of this room.",
+        "PELMET_RANGE": "The pelmet must lie on the wall.",
+        "PRESET_AREA_INVALID": "A ready shape of this size does not fit the room."
+      }
+    },
     "design": {
       "title": "Zones",
       "enter": "Zones",

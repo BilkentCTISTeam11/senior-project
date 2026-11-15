@@ -3817,7 +3817,51 @@
         "CEILING_FRAME_ELEVATION_RANGE": "İniş miktarı 2 ile 100 cm arasında olmalı.",
         "CEILING_FRAME_HEADROOM": "Çerçevenin altında en az 180 cm boşluk kalmalı.",
         "CEILING_FRAME_TOO_WIDE": "Kenar genişliği odanın ortasında açık bir alan bırakmalı.",
-        "CEILING_FRAME_SCHEMA": "Tavan çerçevesinin ölçüleri geçersiz."
+        "CEILING_FRAME_SCHEMA": "Tavan çerçevesinin ölçüleri geçersiz.",
+        "CEILING_FRAME_PROFILE_INVALID": {
+          "EMPTY": "Kesitte en az bir adım olmalı.",
+          "TOO_MANY": "En fazla 8 adım olabilir.",
+          "RUN_RANGE": "Bir adımın genişliği ya 0 (dikey basamak) ya da en az 2 cm olmalı.",
+          "NO_WIDTH": "Kesit duvardan içeri doğru ilerlemeli; toplam genişlik sıfır olamaz.",
+          "DOUBLE_RISER": "Arka arkaya iki dikey basamak olamaz; tek basamak yapın.",
+          "NO_DROP": "Tavan en az 2 cm inmeli.",
+          "SLOPE_ANGLE": "Eğimli adım çok yatık ya da çok dik; genişliği ya da inişi değiştirin.",
+          "WITH_TRANSITION": "Kesitli bir çerçeve ayrıca eğimli kenar alamaz.",
+          "ZERO_RISER": "Dikey basamak tavanı en az 2 cm indirmeli ya da yükseltmeli.",
+          "TRAILING_RISER": "Son adım dikey olamaz; kesit kendiliğinden ana tavana döner.",
+          "FLAT_AT_CEILING": "Ana tavan yüksekliğinde düz bir adım olamaz; önce tavanı indirin."
+        },
+        "CEILING_FRAME_TOO_WIDE_RING": {
+          "MITRE_TOO_LONG": "Bu kesit odanın dar bir köşesine sığmıyor; genişliği azaltın.",
+          "DEGENERATE": "Bu kesit oda şekline sığmıyor.",
+          "PARALLEL": "Bu kesit odanın bir köşesinde çizilemiyor; ölçüleri değiştirin.",
+          "NESTING": "Kesit, odanın ortasında açık bir alan bırakmalı; toplam genişliği azaltın."
+        }
+      },
+      "readOnly": "Bu tavan kesiti bu sürümde düzenlenemiyor",
+      "profile": {
+        "section": "Kesit",
+        "sections": {
+          "PLAIN": "Düz çerçeve",
+          "SALON": "Eğimli kenar + düz kenar",
+          "DOUBLE": "Çift kademe",
+          "CUSTOM": "Özel"
+        },
+        "salonRun": "Eğim genişliği (cm)",
+        "salonLedge": "Düz kenar genişliği (cm)",
+        "drop": "İniş miktarı (cm)",
+        "width1": "1. kademe genişliği (cm)",
+        "drop1": "1. kademe inişi (cm)",
+        "width2": "2. kademe genişliği (cm)",
+        "drop2": "2. kademe inişi (cm)",
+        "customHint": "Duvardan içeri doğru adımları sırayla girin. Genişlik 0 ise dikey bir basamak olur.",
+        "stepN": "Adım {{n}}",
+        "stepRun": "Genişlik (cm)",
+        "stepDrop": "Tavanın inişi (cm)",
+        "addStep": "Adım ekle",
+        "removeStep": "Adımı kaldır",
+        "maxSteps": "En fazla {{count}} adım eklenebilir.",
+        "invalidNumbers": "Tüm ölçüler 0 ya da daha büyük geçerli sayılar olmalı."
       }
     },
     "structures": {
@@ -4871,7 +4915,32 @@
       },
       "groupMixed": "Üyeler farklı yüksekliklerde"
     },
-    "areaPreset": {},
+    "areaPreset": {
+      "PELMET": "Perde kovanı",
+      "ISLAND": "Ada",
+      "add": "Hazır şekil ekle",
+      "kind": "Şekil",
+      "wall": "Duvar",
+      "depth": "Derinlik (cm)",
+      "drop": "İniş miktarı (cm)",
+      "width": "Genişlik (cm)",
+      "apply": "Ekle",
+      "regenerate": "Yeniden üret",
+      "saveShapeFirst": "Önce oda şeklini kaydedin; sonra perde kovanı ekleyebilirsiniz.",
+      "deletedWall": "Silinmiş duvar",
+      "offsetX": "Soldan uzaklık (cm)",
+      "offsetZ": "Üstten uzaklık (cm)",
+      "fixRows": "Hazır şekil eklemeden önce geçersiz alanları düzeltin.",
+      "invalidNumbers": "Ölçüler sıfırdan büyük geçerli sayılar olmalı.",
+      "errors": {
+        "PRESET_KIND_UNKNOWN": "Bu hazır şekil tanınmıyor.",
+        "PRESET_PARAMS_INVALID": "Hazır şeklin ölçüleri geçersiz.",
+        "PELMET_NO_WALL_IDS": "Bu odanın duvarları henüz numaralanmadı; perde kovanı için sayfayı yenileyip tekrar deneyin.",
+        "PELMET_WALL_UNKNOWN": "Seçilen duvar bu odada yok.",
+        "PELMET_RANGE": "Perde kovanı duvarın üzerinde kalmalı.",
+        "PRESET_AREA_INVALID": "Bu ölçüde hazır şekil odaya sığmıyor."
+      }
+    },
     "design": {
       "title": "Bölgeler",
       "enter": "Bölgele",
