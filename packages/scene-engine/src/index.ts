@@ -113,6 +113,8 @@ export * from './sharedWallsView';
 export * from './placementDraft';
 export * from './placementSnap';
 export * from './placementAlign';
+export * from './placementBlock';
+export * from './blockDoorSnap';
 export * from './ceilingSurface';
 export * from './frameProfile';
 
