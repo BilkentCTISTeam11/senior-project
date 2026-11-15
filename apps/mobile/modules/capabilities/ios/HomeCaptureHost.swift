@@ -12,9 +12,16 @@ import UIKit
 // from room 2 on, and its result is gauged into the fixed home frame (HomeCaptureMath.swift) before layout.json
 // is written. CON-12: geometry JSON only. No image, depth, ARFrame, mesh, USDZ, texture, CapturedRoomData
 // archive, CapturedRoom/CapturedStructure encoding or ARWorldMap is stored or sent. CapturedRoom values stay in
-// memory for StructureBuilder only and are released at teardown. The ARSession delegate is never set.
+// memory for StructureBuilder only and are released at teardown (and are handed to the detector pipeline below only
+// as the built room of a commit). The ARSession delegate is never set.
 // P3-2k: after the end work, an in-memory SceneKit preview draws the merged rooms as flat-coloured boxes from plain
 // numbers (HomeCapturePreviewPanel); it is never saved, exported or rendered to an image.
+// M9-2 (docs/tasks/mobile/M9-2-home-capture-detector-spec.md rev 5): for accounts where the detector runs (flagged, ROOM_DETECTOR and the current
+// DETECTOR and OBJECT_PHOTOS consents, the test-account exception; JS decides and passes the detector options), each room gets a fresh detector pipeline
+// (RoomCapturePipeline.swift): per-room frame sampling, live boxes, manual "Esya ekle" marks and a snapshot joined before saveRoom (3 s cap). This file names
+// only `HomeRoomPipeline`, `HomeRoomPipelineOptions`, `HomeRoomLiveRouter` and `homeRoomPipeline(`; without options the host behaves exactly as before. The room
+// file gains one optional top-level field `marks` (keys, room-frame positions, sizes, view directions, cluster ids; no camera poses). The full detector block
+// (with camera poses) goes to a RoomScanStore raw scan under its own retention, never into the session folder. Layout, datumY and the session id are untouched.
 
 enum HomeCaptureOutcome {
   case finished([String: Any])
@@ -109,6 +116,11 @@ final class HomeCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
   private let onEvent: (String, [String: Any]) -> Void
   private let arSession = ARSession()
   private let captureView: RoomCaptureView
+  /// M9-2: the per-room detector pipeline (nil without detector options). The `@MainActor` existential is never stored `nonisolated`; the router, which is
+  /// `Sendable`, is the only thing the nonisolated `didUpdate` touches.
+  private var pipeline: HomeRoomPipeline?
+  private let hasPipeline: Bool
+  private nonisolated let liveRouter: HomeRoomLiveRouter?
   private var captureRunning = false
   private var sessionCreated = false
 
@@ -158,8 +170,10 @@ final class HomeCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
   private let removeLastButton = UIButton(type: .system)
   private var chipButtons: [String: UIButton] = [:]
   private let chips = UIStackView()
+  private let markRow = UIStackView()
 
   init(labels: [String: String], ownerKey: String, sessionId: String, homeName: String, store: HomeCaptureStore,
+       pipelineOptions: HomeRoomPipelineOptions? = nil,
        onEvent: @escaping (String, [String: Any]) -> Void, completion: @escaping (HomeCaptureOutcome) -> Void) {
     self.labels = labels
     self.ownerKey = ownerKey
@@ -168,6 +182,10 @@ final class HomeCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
     self.store = store
     self.onEvent = onEvent
     self.completion = completion
+    let made = homeRoomPipeline(options: pipelineOptions, labels: labels, ownerKey: ownerKey, sessionId: sessionId)
+    pipeline = made
+    hasPipeline = made != nil
+    liveRouter = made?.liveRouter
     captureView = RoomCaptureView(frame: .zero, arSession: arSession)
     super.init(nibName: nil, bundle: nil)
   }
@@ -225,7 +243,13 @@ final class HomeCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
     }
     warningLabel.textColor = .systemOrange
     warningLabel.isHidden = true
-    let bottom = UIStackView(arrangedSubviews: [chipScroll, actions, warningLabel, statusLabel])
+    // M9-2: the pipeline's three mark buttons (add, centre, undo) form a fourth row; it stays hidden without a pipeline.
+    let markControls = pipeline?.markControls ?? []
+    for control in markControls { markRow.addArrangedSubview(control) }
+    markRow.axis = .horizontal; markRow.spacing = 12; markRow.distribution = .fillEqually
+    markRow.isHidden = markControls.isEmpty
+    pipeline?.announce = { [weak self] text in self?.announceMark(text) }
+    let bottom = UIStackView(arrangedSubviews: [chipScroll, actions, markRow, warningLabel, statusLabel])
     bottom.axis = .vertical; bottom.spacing = 8
     for stack in [top, bottom] {
       stack.translatesAutoresizingMaskIntoConstraints = false
@@ -254,6 +278,28 @@ final class HomeCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
       actions.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
     ])
     updateControls()
+  }
+
+  override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
+    super.viewWillTransition(to: size, with: coordinator)
+    pipeline?.transition(true)
+    // `animate` returns false when the completion will not run (no animation): the live boxes must not stay hidden.
+    if !coordinator.animate(alongsideTransition: nil, completion: { [weak self] _ in self?.pipeline?.transition(false) }) { pipeline?.transition(false) }
+  }
+
+  override func viewDidLayoutSubviews() {
+    super.viewDidLayoutSubviews()
+    pipeline?.layoutChanged(view.window?.windowScene?.interfaceOrientation ?? .portrait)
+  }
+
+  /// A mark-flow message in the status line; nil restores the scanning status of the room (set quietly, as single-room does).
+  private func announceMark(_ message: String?) {
+    if let message {
+      statusLabel.text = message
+      UIAccessibility.post(notification: .announcement, argument: message)
+    } else if machine.phase == .scanning {
+      statusLabel.text = text("scanning", ["n": String(liveRooms.count + 1)])
+    }
   }
 
   private func configure(_ button: UIButton, _ title: String?) {
@@ -430,6 +476,8 @@ final class HomeCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
       case .runSession(let gate): startRoom(gate: gate)
       case .cancelGate: gateWork?.cancel(); gateWork = nil
       case .stopSession:
+        // M9-2: the pipeline freezes first (tap, overlay, marks, live room), then the session stops.
+        pipeline?.endRoom(generation: machine.roomGeneration)
         if captureRunning { captureView.captureSession.stop(pauseARSession: false) }
       case .armStopWatchdog:
         stopWatchdog?.cancel()
@@ -452,6 +500,7 @@ final class HomeCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
         }
       case .build: break // Started by sessionEnded, which holds the CapturedRoomData.
       case .roomLost(let code):
+        pipeline?.discardRoom(generation: machine.roomGeneration)
         status("roomLost", ["reason": labels["error." + code] ?? code])
       case .roomSaved:
         if let last = rooms.last(where: { !$0.removed }) { savedStatus(last.index) }
@@ -539,6 +588,7 @@ final class HomeCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
     }
     rooms[position].removed = true
     rooms[position].room = nil
+    pipeline?.roomRemoved(index: index)
     onEvent("onHomeCaptureRoom", ["sessionId": sessionId, "index": index])
     layout.remove(index, liveFloorY: liveFloorY)
     persistLayout(touch: true)
@@ -552,8 +602,17 @@ final class HomeCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
       MainActor.assumeIsolated {
         guard let self else { return }
         self.perform(self.machine.handle(.didStart))
+        // M9-2: the room's pipeline opens at its own `didStart`, only while scanning (a start reported while stopping has no run).
+        if self.machine.phase == .scanning {
+          self.pipeline?.roomStarted(generation: self.machine.roomGeneration, session: self.arSession, captureView: self.captureView, in: self.view)
+        }
       }
     }
+  }
+
+  /// M9-2: the live RoomPlan room for the open run's detector; dropped when no run is open (and without a pipeline).
+  nonisolated func captureSession(_ session: RoomCaptureSession, didUpdate room: CapturedRoom) {
+    liveRouter?.offer(room)
   }
 
   nonisolated func captureSession(_ session: RoomCaptureSession, didEndWith data: CapturedRoomData, error: Error?) {
@@ -582,8 +641,9 @@ final class HomeCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
         result = .failure("BUILD_FAILED")
       }
       await MainActor.run { [weak self] in
-        self?.roomBuilt(result, duration: duration)
-        task.end()
+        // roomBuilt owns the task from here (M9-2: with a pipeline it ends after the join and the save, not right after this call).
+        guard let self else { task.end(); return }
+        self.roomBuilt(result, duration: duration, task: task)
       }
     }
   }
@@ -592,16 +652,35 @@ final class HomeCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
     false // Each room is built once, by RoomBuilder; RoomCaptureView's own processing never runs.
   }
 
-  private func roomBuilt(_ result: HomeCaptureBuild<CapturedRoom>, duration: Double) {
-    guard machine.phase == .building else { return }
-    buildTask = nil
+  private func roomBuilt(_ result: HomeCaptureBuild<CapturedRoom>, duration: Double, task: HomeCaptureBackgroundTask) {
+    guard machine.phase == .building else { task.end(); return }
     switch result {
     case .failure(let code):
+      buildTask = nil
+      pipeline?.discardRoom(generation: machine.roomGeneration)
       perform(machine.handle(.built(ok: false, code: code)))
+      task.end()
     case .success(let room):
-      let code = saveRoom(room, duration: duration)
-      perform(machine.handle(.built(ok: code == nil, code: code)))
+      guard hasPipeline else {
+        buildTask = nil
+        completeBuilt(room, duration: duration)
+        task.end()
+        return
+      }
+      // M9-2: the room is saved after the detector's snapshot joined (3 s cap); the build task stays alive until then, so a locked or backgrounded phone still
+      // saves the room. The join calls this closure exactly once, also without a run, after a discard and at tearDown, so it re-checks the phase: an interrupt or
+      // tearDown inside the window saves nothing.
+      pipeline?.joinRoom(generation: machine.roomGeneration) { [weak self] in
+        defer { task.end(); self?.buildTask = nil }
+        guard let self, self.machine.phase == .building else { return }
+        self.completeBuilt(room, duration: duration)
+      }
     }
+  }
+
+  private func completeBuilt(_ room: CapturedRoom, duration: Double) {
+    let code = saveRoom(room, duration: duration)
+    perform(machine.handle(.built(ok: code == nil, code: code)))
   }
 
   /// Writes room-<index>.json right after the build; nil on success, else the error code.
@@ -610,15 +689,20 @@ final class HomeCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
     guard homeCaptureRoomFileName(index) != nil else { return "TOO_MANY_ROOMS" }
     let scan = RoomCaptureSerializer.serialize(room, session: ["durationSeconds": (duration * 10).rounded() / 10])
     guard JSONSerialization.isValidJSONObject(scan) else { return "BUILD_FAILED" }
+    let captureKey = UUID().uuidString.lowercased()
+    // M9-2: after the refusals above and before the one write: reseat, the room's raw scan and its `marks` field. Nil without a run for this generation.
+    let marks = pipeline?.commitRoom(generation: machine.roomGeneration, index: index, built: room, scan: scan, captureKey: captureKey,
+                                     sessionStartedAtMs: (sessionStartedAt ?? Date()).timeIntervalSince1970 * 1000)
     if !chipTouched {
       let sections = (scan["sections"] as? [[String: Any]] ?? []).compactMap { $0["label"] as? String }
       selectedChip = homeCaptureChip(forSectionLabels: sections)
     }
-    var file: [String: Any] = ["version": 1, "index": index, "captureKey": UUID().uuidString.lowercased(),
+    var file: [String: Any] = ["version": 1, "index": index, "captureKey": captureKey,
                                "chip": selectedChip ?? NSNull(), "final": false, "scan": scan]
     if let pendingStoryHint { file["storyHint"] = pendingStoryHint }
+    if let marks { file["marks"] = marks }
     do { try store.writeRoom(ownerKey, sessionId: sessionId, index: index, json: file) }
-    catch { return "STORAGE_FAILED" }
+    catch { pipeline?.commitFailed(index: index); return "STORAGE_FAILED" }
     pendingStoryHint = nil
     let walls = placementWalls(room)
     let floors = room.floors.map { Double($0.transform.columns.3.y) }.filter(\.isFinite)
@@ -745,6 +829,7 @@ final class HomeCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
   private func performEnd(_ reason: String) {
     guard endReason == nil else { return }
     endReason = reason
+    pipeline?.discardRoom(generation: machine.roomGeneration) // a room still being scanned is abandoned; a committed one is a no-op
     gateWork?.cancel(); gateWork = nil
     stopWatchdog?.cancel(); stopWatchdog = nil
     if captureRunning { captureView.captureSession.stop(pauseARSession: true) }
@@ -886,6 +971,7 @@ final class HomeCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
   /// JS teardown or an unexpected dismissal: the rooms on disk are kept, the session ends as interrupted.
   func interrupt() {
     guard completion != nil else { return }
+    pipeline?.discardRoom(generation: machine.roomGeneration)
     if machine.phase == .preview {
       // P3-2k R5: the end work is done; no second endSession.
       completeEnded()
@@ -917,6 +1003,7 @@ final class HomeCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
     sceneObserver = nil; thermalObserver = nil
     if let previous = previousIdleTimerDisabled { UIApplication.shared.isIdleTimerDisabled = previous }
     previousIdleTimerDisabled = nil
+    pipeline?.tearDown() // the open run, a pending join and the session's model lease
     // Keep shouldPresent installed during stop so it declines built-in processing.
     captureView.captureSession.stop()
     captureView.delegate = nil
@@ -1304,6 +1391,7 @@ final class HomeCapturePresenter {
   init(presenter: @escaping () -> UIViewController?) { self.presenter = presenter }
 
   func start(labels: [String: String], ownerKey: String, sessionId: String, homeName: String, store: HomeCaptureStore,
+             pipelineOptions: HomeRoomPipelineOptions? = nil,
              onEvent: @escaping (String, [String: Any]) -> Void, completion: @escaping (HomeCaptureOutcome) -> Void) {
     self.completion = completion
     guard RoomCaptureSession.isSupported else { finish(.failure("UNSUPPORTED")); return }
@@ -1311,7 +1399,7 @@ final class HomeCapturePresenter {
     guard authorization != .denied && authorization != .restricted else { finish(.failure("CAMERA_DENIED")); return }
     let present = { [weak self] in
       self?.present(labels: labels, ownerKey: ownerKey, sessionId: sessionId, homeName: homeName, store: store,
-                    onEvent: onEvent)
+                    pipelineOptions: pipelineOptions, onEvent: onEvent)
     }
     if authorization == .notDetermined {
       AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
@@ -1328,7 +1416,8 @@ final class HomeCapturePresenter {
   }
 
   private func present(labels: [String: String], ownerKey: String, sessionId: String, homeName: String,
-                       store: HomeCaptureStore, onEvent: @escaping (String, [String: Any]) -> Void) {
+                       store: HomeCaptureStore, pipelineOptions: HomeRoomPipelineOptions?,
+                       onEvent: @escaping (String, [String: Any]) -> Void) {
     guard let presenter = presenter(), let scene = presenter.viewIfLoaded?.window?.windowScene, !finishing,
       !presenter.isBeingDismissed, !presenter.isBeingPresented else { finish(.failure("INTERRUPTED")); return }
     sceneActivation.wait(for: scene) { [weak self, weak presenter] foreground in
@@ -1336,7 +1425,7 @@ final class HomeCapturePresenter {
       guard foreground, let presenter, presenter.viewIfLoaded?.window?.windowScene === scene,
         !presenter.isBeingDismissed, !presenter.isBeingPresented else { self.finish(.failure("INTERRUPTED")); return }
       let host = HomeCaptureHost(labels: labels, ownerKey: ownerKey, sessionId: sessionId, homeName: homeName,
-                                 store: store, onEvent: onEvent) { [weak self] outcome in
+                                 store: store, pipelineOptions: pipelineOptions, onEvent: onEvent) { [weak self] outcome in
         self?.finish(outcome)
       }
       self.host = host

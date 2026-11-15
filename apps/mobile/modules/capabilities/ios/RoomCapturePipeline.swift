@@ -43,6 +43,8 @@ final class HomeRoomLiveRouter: @unchecked Sendable {
   var liveRouter: HomeRoomLiveRouter { get }
   /// The room's three mark buttons (add, centre, undo); the host places them, the flow owns their state.
   var markControls: [UIView] { get }
+  /// Shows a mark-flow message in the host's status line; nil restores the room's own status. Set by the host once its views exist.
+  var announce: ((String?) -> Void)? { get set }
   /// At `.didStart` while the machine is `.scanning`; idempotent for the same generation (a repeat is counted).
   func roomStarted(generation: Int, session: ARSession, captureView: UIView, in view: UIView)
   /// At `.stopSession`, before `stop(pauseARSession: false)`: tap and overlay stop, marks freeze, the snapshot starts.
@@ -64,13 +66,12 @@ final class HomeRoomLiveRouter: @unchecked Sendable {
   func tearDown()
 }
 
-/// Nil unless `options` is set (D8): then the host behaves exactly as without the detector. `announce` shows a mark-flow message in the host's status
-/// line; nil restores the room's own status.
+/// Nil unless `options` is set (D8): then the host behaves exactly as without the detector. `ownerKey` and `sessionId` are the host's own, used verbatim
+/// (hard rule H1): the pipeline never creates or re-cases a session id.
 @MainActor
-func homeRoomPipeline(options: HomeRoomPipelineOptions?, labels: [String: String], ownerKey: String, sessionId: String,
-                      announce: @escaping (String?) -> Void) -> HomeRoomPipeline? {
+func homeRoomPipeline(options: HomeRoomPipelineOptions?, labels: [String: String], ownerKey: String, sessionId: String) -> HomeRoomPipeline? {
   guard let options, options.detector.mode != .off else { return nil }
-  return HomeRoomCoordinator(options: options, labels: labels, ownerKey: ownerKey, sessionId: sessionId, announce: announce)
+  return HomeRoomCoordinator(options: options, labels: labels, ownerKey: ownerKey, sessionId: sessionId)
 }
 
 /// One room's objects. Created at `.didStart`, closed at the commit or discard.
@@ -118,11 +119,11 @@ private final class HomeRoomRun {
 private final class HomeRoomCoordinator: HomeRoomPipeline {
   let liveRouter = HomeRoomLiveRouter()
   var markControls: [UIView] { [] }
+  var announce: ((String?) -> Void)?
   private let options: HomeRoomPipelineOptions
   private let labels: [String: String]
   private let ownerKey: String
   private let sessionId: String
-  private let announce: (String?) -> Void
   private var state = HomeRoomRunState()
   private var run: HomeRoomRun?
   /// The session's model lease (sha256), held from the first room to `tearDown` so a model sync between rooms cannot remove the pinned folder (M2).
@@ -130,8 +131,8 @@ private final class HomeRoomCoordinator: HomeRoomPipeline {
   /// Raw scan id by room index, for "Son odayı sil" and a failed room-file write.
   private var rawScanIds: [Int: String] = [:]
 
-  init(options: HomeRoomPipelineOptions, labels: [String: String], ownerKey: String, sessionId: String, announce: @escaping (String?) -> Void) {
-    self.options = options; self.labels = labels; self.ownerKey = ownerKey; self.sessionId = sessionId; self.announce = announce
+  init(options: HomeRoomPipelineOptions, labels: [String: String], ownerKey: String, sessionId: String) {
+    self.options = options; self.labels = labels; self.ownerKey = ownerKey; self.sessionId = sessionId
   }
 
   // MARK: Start

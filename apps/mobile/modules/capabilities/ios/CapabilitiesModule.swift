@@ -310,7 +310,10 @@ public class CapabilitiesModule: Module {
     activeOperation = .homeCapture
     let operation = HomeCapturePresenter(presenter: { [weak self] in self?.appContext?.utilities?.currentViewController() })
     homeCapture = operation
+    // M9-2: `detector`, `detectorClasses`, `detectorKeyLimits`, `detectorVersion` and `markKeys` (all optional, parsed with the single-room rules in
+    // roomDetectorStartOptions); nil unless a detector mode is set, so an old JS bundle or an unflagged account gets today's home scan.
     operation.start(labels: labels, ownerKey: ownerKey, sessionId: sessionId, homeName: homeName, store: store,
+                    pipelineOptions: HomeRoomPipelineOptions(options),
                     onEvent: { [weak self] name, body in self?.sendEvent(name, body) }) { [weak self, weak operation] outcome in
       if let self, self.homeCapture === operation { self.homeCapture = nil; self.activeOperation = nil }
       switch outcome {
