@@ -45,7 +45,8 @@ export type PhotoModelTask = keyof typeof PHOTO_MODEL_CALL_LIMITS;
  * its own. The same `maxTokens` goes to the budget look-ahead.
  */
 export function photoModelCallLimits(kind: 'FIRST' | 'FRAME' | 'REVISE', task: PhotoModelTask): { maxTokens: number; timeoutMs: number } {
-  return kind === 'REVISE' && task === 'repair' ? PHOTO_MODEL_CALL_LIMITS.revise : PHOTO_MODEL_CALL_LIMITS[task];
+  // Review of part 9 (minor 4): the `fix` of a revise round re-sends the revise task too.
+  return kind === 'REVISE' && (task === 'repair' || task === 'fix') ? PHOTO_MODEL_CALL_LIMITS.revise : PHOTO_MODEL_CALL_LIMITS[task];
 }
 
 /** The `build` scope's lease TTL in ms: 400 s, the longest deadline plus 35 s. */

@@ -1,10 +1,14 @@
-import { ConflictException, Injectable } from '@nestjs/common';
+import { ConflictException, Injectable, ServiceUnavailableException } from '@nestjs/common';
 import type { Prisma } from '../generated/prisma/client';
 import type { PhotoSetRunSeam } from '../capture-evidence/photo-set-run.seam';
+import { PHOTO_MODEL_UNAVAILABLE } from '../capture-evidence/product-photo-set.service';
 import { AppConfigService } from '../config/app-config.service';
+import { StorageService } from '../storage/storage.service';
+import { PhotoModelPause } from './photo-model.pause';
 import { PhotoModelRoundStore, type QueueRoundOutcome } from './round-store';
 import { isWorkingStatus, mayStartRound, type PhotoModelCaps } from './run-state';
 import { PhotoModelRunStore } from './run-store';
+import { photoModelGate } from './runner-rules';
 
 const inReview = () => new ConflictException({ code: 'PHOTO_MODEL_IN_REVIEW', message: 'A model built from these photos is being reviewed; the photos cannot be replaced now.' });
 const working = () => new ConflictException({ code: 'PHOTO_MODEL_WORKING', message: 'A model is being built from these photos; they cannot be changed now.' });
@@ -12,6 +16,7 @@ const capped = (reason: 'ROUNDS' | 'SPEND') => new ConflictException({
   code: 'PHOTO_MODEL_CAP_REACHED', message: 'This product has used its rounds. Accept a version that exists, or ask the team.', details: { reason, options: ['ACCEPT_EXISTING', 'ASK_TEAM'] },
 });
 const ending = () => new ConflictException({ code: 'PHOTO_MODEL_RUN_ENDING', message: 'The photos of this run have ended; its model files are about to be deleted.' });
+const changing = () => new ConflictException({ code: 'PHOTO_MODEL_IN_REVIEW', message: 'A model built from these photos is being reviewed; photos cannot be added now.' });
 
 /**
  * OC-10a parts 7 and 9: what a run has to say when its photo set is replaced or grows (`PHOTO_SET_RUN_SEAM`, spec D2, review
@@ -40,6 +45,8 @@ export class PhotoSetRunGuard implements PhotoSetRunSeam {
     private readonly runs: PhotoModelRunStore,
     private readonly rounds: PhotoModelRoundStore,
     private readonly config: AppConfigService,
+    private readonly storage: StorageService,
+    private readonly pause: PhotoModelPause,
   ) {}
 
   private get caps(): PhotoModelCaps {
@@ -58,10 +65,32 @@ export class PhotoSetRunGuard implements PhotoSetRunSeam {
     await this.runs.cancelUnscoped({ evidenceId: set.evidenceId }, 'SET_REPLACED', tx);
   }
 
+  /**
+   * Review of part 9 (minor 11): a round of added photos leads to a paid call like any round, so the append that queues one
+   * asks what the round routes ask: the gate (503 PHOTO_MODEL_UNAVAILABLE; the photo-set route itself already asks for the
+   * consent text and the evidence storage) and the start pause (503 PHOTO_MODEL_PAUSED). Only when a live run would take
+   * the photos: a set no run uses grows whatever the gate says.
+   */
+  private assertRoundsOpen(): void {
+    const gate = photoModelGate({
+      enabled: this.config.photoModel.enabled, aiKey: this.config.ai.key.trim() !== '',
+      captureBudgetMicroUsd: this.config.aiCapture.monthlyBudgetMicroUsd, vendorBudgetMicroUsd: this.config.aiCapture.vendorMonthlyBudgetMicroUsd,
+      buildBudgetMicroUsd: this.config.aiCapture.buildMonthlyBudgetMicroUsd, reviewStorage: this.storage.reviewStorageConfigured,
+      evidenceStorage: true, consentTextReleased: true,
+    });
+    if (gate !== 'ON') throw new ServiceUnavailableException(PHOTO_MODEL_UNAVAILABLE);
+    if (Date.now() < this.pause.startsPausedUntil) {
+      throw new ServiceUnavailableException({ code: 'PHOTO_MODEL_PAUSED', message: 'Building a model from photos is paused for a while; try again later.' });
+    }
+  }
+
   async mayAppend(tx: Prisma.TransactionClient, set: { productId: string; evidenceId: string; frameCount: number; added: number }): Promise<void> {
     const run = await this.runs.liveRunOfEvidenceUnscoped(set.evidenceId, tx);
     if (!run) return;
     if (isWorkingStatus(run.status)) throw working();
+    // Review of part 9 (M5): as cancel and replace, nothing changes a run whose accepted model waits for an admin.
+    if (await this.runs.hasAssetInReview(run.id, tx)) throw changing();
+    this.assertRoundsOpen();
     const start = mayStartRound('PHOTOS_ADDED', await this.runs.productUsage(set.productId, tx), this.caps);
     if (!start.ok) throw capped(start.reason);
   }
@@ -70,6 +99,7 @@ export class PhotoSetRunGuard implements PhotoSetRunSeam {
     const run = await this.runs.liveRunOfEvidenceUnscoped(set.evidenceId, tx, true);
     if (!run || run.vendorId === null) return;
     if (isWorkingStatus(run.status) || !set.addedById) throw working();
+    this.assertRoundsOpen();
     const base = (await this.runs.versionsOfRunUnscoped(run.id, tx)).filter((version) => version.status === 'READY').sort((a, b) => b.n - a.n)[0];
     if (!base) throw working();
     const outcome: QueueRoundOutcome = await this.rounds.queueRound({
@@ -79,6 +109,7 @@ export class PhotoSetRunGuard implements PhotoSetRunSeam {
       case 'QUEUED': return;
       case 'CAPPED': throw capped(outcome.reason);
       case 'RUN_ENDING': throw ending();
+      case 'IN_REVIEW': throw changing();
       default: throw working();
     }
   }

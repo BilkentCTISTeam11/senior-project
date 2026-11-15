@@ -8,7 +8,7 @@ import { PHOTO_MODEL_BUILDER, ThreadedPhotoModelBuilder } from './photo-model-bu
 import { VendorPhotoModelController } from './photo-model.controller';
 import { PhotoModelModule } from './photo-model.module';
 import { PHOTO_MODEL_JOBS, PhotoModelJobQueue, PhotoModelRunner } from './photo-model.runner';
-import { PhotoModelPause, PhotoModelService } from './photo-model.service';
+import { PhotoModelService } from './photo-model.service';
 import { PhotoModelPurgeSweep } from './photo-model.sweep';
 
 /**
@@ -22,7 +22,7 @@ import { PhotoModelPurgeSweep } from './photo-model.sweep';
   imports: [AiModule, ConsentPolicyModule, PhotoModelModule, BullModule.registerQueue({ name: ASSET_QUEUE })],
   controllers: [VendorPhotoModelController, AdminPhotoModelController],
   providers: [
-    PhotoModelPause,
+    // PhotoModelPause comes from PhotoModelModule (one instance for the runner, the routes and the photo-set seam).
     PhotoModelService,
     PhotoModelRunner,
     PhotoModelPurgeSweep,

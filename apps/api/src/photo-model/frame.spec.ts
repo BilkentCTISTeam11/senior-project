@@ -531,8 +531,11 @@ describe('OC-11 frame prompts', () => {
       // Part 9: the round task of the product's own job, in each of its forms, with every count key.
       ...Object.fromEntries((['CORRECTION', 'ANSWER', 'PHOTOS_ADDED'] as const).map((origin) => [`roundTask${origin}`, roundTask({
         product: neutral, origin, layer: origin === 'CORRECTION' ? 'PARTS' : null, draft: {}, build: {},
-        points: origin === 'CORRECTION' ? [{ text: 'x', photo: 0, view: 'front_left', image: 1 }] : [], earlier: ['y'], answers: ['asked "q"; answered 2'],
-        counts: (['LEGS', 'DOORS', 'DRAWERS', 'SHELVES', 'CUSHIONS', 'BARS_AT_MARK'] as const).map((key) => ({ key, count: 2, sentence: 'x' })),
+        points: origin === 'CORRECTION' ? [{ text: 'x', photo: 0, view: 'front_left', image: true }] : [], earlier: ['y'], answers: ['asked "q"; answered 2'],
+        counts: [
+          ...(['LEGS', 'DOORS', 'DRAWERS', 'SHELVES', 'CUSHIONS'] as const).map((key) => ({ key, count: 2 })),
+          { key: 'BARS_AT_MARK' as const, count: 2, point: { round: 'this' as const, number: 1 } }, { key: 'BARS_AT_MARK' as const, count: 2, point: { round: 'earlier' as const, number: 1 } },
+        ],
         addedPhotos: [3], sheet: true, previous: { blueprint: {}, notes: ['n'] },
       })])),
       blueprintQuestions: blueprintTask(neutral, { questions: true }),

@@ -22,15 +22,24 @@ export const PHOTO_INDEX_MAX = 11;
  * part of a sentence, and each can break out of the delimited data block the text is sent in or hide what it says.
  */
 const CONTROL = /[\p{Cc}\u2028\u2029\u202A-\u202E\u2066-\u2069]/gu;
+/**
+ * Review of part 9 (M4): every other format character (`\p{Cf}`: zero-width spaces and joiners U+200B\u2013200F, the word
+ * joiner U+2060, U+FEFF, the soft hyphen, the Unicode tag characters U+E0000\u2013E007F, \u2026) is taken out without a trace: it
+ * is invisible, so it can carry words a person reading the sentence never sees. KEPT: U+200D (zero-width joiner) alone,
+ * because emoji sequences that vendors type are made with it; it carries no letter. U+200C is removed (Turkish does not
+ * use it).
+ */
+const INVISIBLE = /(?!\u200D)\p{Cf}/gu;
 
 /**
- * A vendor's sentence as it is stored and sent: control characters become spaces, runs of white space one space, the ends
- * trimmed. Null when nothing is left or when it is longer than `max` characters (code points, as the database counts
- * them). Too long is refused, never cut: half a sentence would be a different instruction.
+ * A vendor's sentence as it is stored and sent: control characters become spaces, invisible format characters are taken
+ * out, runs of white space become one space, the ends are trimmed. Null when nothing is left or when it is longer than
+ * `max` characters (code points, as the database counts them). Too long is refused, never cut: half a sentence would be a
+ * different instruction. `<` and `>` are kept as typed; the task escapes them where it quotes the sentence (`prompts.ts`).
  */
 export function cleanSentence(value: unknown, max: number = CORRECTION_TEXT_MAX): string | null {
   if (typeof value !== 'string') return null;
-  const text = value.replace(CONTROL, ' ').replace(/\s+/g, ' ').trim();
+  const text = value.replace(CONTROL, ' ').replace(INVISIBLE, '').replace(/\s+/g, ' ').trim();
   const length = [...text].length;
   return length >= 1 && length <= max ? text : null;
 }
@@ -60,32 +69,38 @@ export interface CorrectionPoint {
 
 /**
  * Why a round or a point is refused. Part 9 added:
- *  - `TEXT_RATING`: the sentence holds a number that reads as a rating (`readsAsRating`: "8/10", "%70", "7 puan", stars).
- *    Plan rules 12 and 21: nothing a vendor writes for the model reads as a score. The patterns also catch "1/2" and
- *    "%20"; the vendor writes such amounts in words or in millimetres.
  *  - `LAYERS_MIXED`: a point names a layer of its own that is not the round's (one round is one layer, D6).
  *  - `ROUND_INVALID` also for a key the round or a point does not have.
+ * A vendor's sentence is NOT refused for reading like a rating (review of part 9, owner's decision 1: "1/2" and "%20 daha
+ * geniş" are ordinary amounts); `readsAsRating` applies to model-written text only.
  */
 export type CorrectionRefusal =
-  | 'ROUND_INVALID' | 'LAYER_INVALID' | 'LAYERS_MIXED' | 'POINTS_COUNT' | 'TEXT_INVALID' | 'TEXT_RATING' | 'PHOTO_MARK_INVALID' | 'RENDER_MARK_INVALID'
+  | 'ROUND_INVALID' | 'LAYER_INVALID' | 'LAYERS_MIXED' | 'POINTS_COUNT' | 'TEXT_INVALID' | 'PHOTO_MARK_INVALID' | 'RENDER_MARK_INVALID'
   | 'COUNTS_INVALID';
 
 const POINT_KEYS = new Set(['text', 'photo', 'render', 'counts', 'layer']);
 const ROUND_KEYS = new Set(['layer', 'points', 'baseVersionId']);
 const MARK_KEYS = { photo: new Set(['index', 'rect']), render: new Set(['versionId', 'view', 'rect']) } as const;
-const onlyKeys = (value: Record<string, unknown>, keys: ReadonlySet<string>): boolean => Object.keys(value).every((key) => keys.has(key));
+const RECT_KEYS = new Set(['x', 'y', 'w', 'h']);
+export const onlyKeys = (value: Record<string, unknown>, keys: ReadonlySet<string>): boolean => Object.keys(value).every((key) => keys.has(key));
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const share = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1;
 const round4 = (value: number): number => Math.round(value * 10_000) / 10_000;
+const RECT_MIN = 0.01;
 
-/** A rectangle within the image, at least a hundredth of each side; null for anything else. */
+/**
+ * A rectangle within the image, at least a hundredth of each side; null for anything else (an unknown key included).
+ * Review of part 9 (minor 12): the side is cut back to the image's edge only within the rounding slack, and what is left
+ * is still at least the minimum.
+ */
 export function parseRect(value: unknown): MarkRect | null {
-  if (!isObject(value)) return null;
+  if (!isObject(value) || !onlyKeys(value, RECT_KEYS)) return null;
   const { x, y, w, h } = value;
   if (!share(x) || !share(y) || !share(w) || !share(h)) return null;
-  if (w < 0.01 || h < 0.01 || x + w > 1.0001 || y + h > 1.0001) return null;
-  return { x: round4(x), y: round4(y), w: round4(Math.min(w, 1 - x)), h: round4(Math.min(h, 1 - y)) };
+  if (w < RECT_MIN || h < RECT_MIN || x + w > 1.0001 || y + h > 1.0001) return null;
+  const rect = { x: round4(x), y: round4(y), w: round4(Math.min(w, 1 - x)), h: round4(Math.min(h, 1 - y)) };
+  return rect.w >= RECT_MIN && rect.h >= RECT_MIN && rect.x + rect.w <= 1 && rect.y + rect.h <= 1 ? rect : null;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -114,7 +129,6 @@ export function parseCorrectionPoint(
   if (value.layer !== undefined && value.layer !== null && value.layer !== context.layer) return { ok: false, code: 'LAYERS_MIXED' };
   const text = cleanSentence(value.text);
   if (text === null) return { ok: false, code: 'TEXT_INVALID' };
-  if (readsAsRating(text)) return { ok: false, code: 'TEXT_RATING' };
 
   let photo: CorrectionPoint['photo'] = null;
   if (value.photo !== undefined && value.photo !== null) {
@@ -291,7 +305,8 @@ export type QuestionAnswer = { count: number } | { choice: string } | { yes: boo
  * count of the next round (D7); a text answer is cleaned like a correction's sentence.
  */
 export function parseAnswer(question: { kind: QuestionKind; options: readonly string[] }, value: unknown): QuestionAnswer | null {
-  if (!isObject(value)) return null;
+  // Review of part 9 (minor 7): exactly the one field of the question's kind, nothing beside it.
+  if (!isObject(value) || Object.keys(value).length !== 1) return null;
   switch (question.kind) {
     case 'COUNT':
       return typeof value.count === 'number' && Number.isInteger(value.count) && value.count >= 0 && value.count <= CORRECTION_COUNT_MAX ? { count: value.count } : null;
@@ -300,9 +315,9 @@ export function parseAnswer(question: { kind: QuestionKind; options: readonly st
     case 'YES_NO':
       return typeof value.yes === 'boolean' ? { yes: value.yes } : null;
     case 'TEXT': {
-      // Part 9: capped and cleaned like a correction's sentence, and like it never a rating.
+      // Part 9: capped and cleaned like a correction's sentence (a vendor's words are not held to the rating filter).
       const text = cleanSentence(value.text);
-      return text === null || readsAsRating(text) ? null : { text };
+      return text === null ? null : { text };
     }
   }
 }

@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AppConfigService } from '../config/app-config.service';
 import type { Prisma } from '../generated/prisma/client';
+import type { StorageService } from '../storage/storage.service';
+import { PhotoModelPause } from './photo-model.pause';
 import { PhotoSetRunGuard } from './photo-set-run.guard';
 import type { PhotoModelRoundStore, QueueRoundOutcome } from './round-store';
 import type { PhotoModelRunStatus } from './run-state';
@@ -9,8 +11,15 @@ import type { PhotoModelRunStore } from './run-store';
 /** OC-10a parts 7 and 9: what a run says when its photo set is replaced or grows (the seam of `ProductPhotoSetService`). */
 const tx = { marker: 'tx' } as unknown as Prisma.TransactionClient;
 const set = { productId: 'p', evidenceId: 'e' };
-const config = { photoModel: { maxRounds: 6, productBudgetMicroUsd: 6_000_000n } } as unknown as AppConfigService;
-function setup(run: { id: string; status: PhotoModelRunStatus } | null, options: { inReview?: boolean; usage?: { roundsUsed: number; spentMicroUsd: bigint }; queued?: QueueRoundOutcome } = {}) {
+/** The settings the gate reads; each test gets its own copy (no state shared between tests). */
+const configOf = (over: { enabled?: boolean; build?: bigint; key?: string } = {}) => ({
+  photoModel: { enabled: over.enabled ?? true, maxRounds: 6, productBudgetMicroUsd: 6_000_000n },
+  ai: { key: over.key ?? 'a-key' },
+  aiCapture: { monthlyBudgetMicroUsd: 200_000_000n, vendorMonthlyBudgetMicroUsd: 20_000_000n, buildMonthlyBudgetMicroUsd: over.build ?? 160_000_000n },
+}) as unknown as AppConfigService;
+function setup(run: { id: string; status: PhotoModelRunStatus } | null, options: {
+  inReview?: boolean; usage?: { roundsUsed: number; spentMicroUsd: bigint }; queued?: QueueRoundOutcome; config?: AppConfigService; review?: boolean;
+} = {}) {
   const runs = {
     liveRunOfEvidenceUnscoped: vi.fn(async () => (run ? { ...run, vendorId: 'vendor-1' } : null)),
     hasAssetInReview: vi.fn(async () => options.inReview ?? false),
@@ -19,7 +28,10 @@ function setup(run: { id: string; status: PhotoModelRunStatus } | null, options:
     versionsOfRunUnscoped: vi.fn(async () => [{ id: 'v1', n: 1, status: 'READY' }, { id: 'v2', n: 2, status: 'READY' }, { id: 'v3', n: 3, status: 'FAILED' }]),
   };
   const rounds = { queueRound: vi.fn(async (): Promise<QueueRoundOutcome> => options.queued ?? { kind: 'QUEUED', roundId: 'round-1' }) };
-  return { guard: new PhotoSetRunGuard(runs as unknown as PhotoModelRunStore, rounds as unknown as PhotoModelRoundStore, config), runs, rounds };
+  const pause = new PhotoModelPause();
+  const storage = { reviewStorageConfigured: options.review ?? true } as unknown as StorageService;
+  const guard = new PhotoSetRunGuard(runs as unknown as PhotoModelRunStore, rounds as unknown as PhotoModelRoundStore, options.config ?? configOf(), storage, pause);
+  return { guard, runs, rounds, pause };
 }
 const append = { ...set, frameCount: 3, added: 1 };
 
@@ -84,5 +96,28 @@ describe('PhotoSetRunGuard', () => {
       await expect(setup({ id: 'run-1', status: 'READY' }, { queued }).guard.onAppended(tx, { ...append, frameCount: 4, addedById: 'u' })).rejects.toMatchObject({ status: 409, response: { code } });
     }
     await expect(setup({ id: 'run-1', status: 'RUNNING' }).guard.onAppended(tx, { ...append, frameCount: 4, addedById: 'u' })).rejects.toMatchObject({ response: { code: 'PHOTO_MODEL_WORKING' } });
+    await expect(setup({ id: 'run-1', status: 'READY' }, { queued: { kind: 'IN_REVIEW' } }).guard.onAppended(tx, { ...append, frameCount: 4, addedById: 'u' }))
+      .rejects.toMatchObject({ status: 409, response: { code: 'PHOTO_MODEL_IN_REVIEW' } });
+  });
+
+  it('review of part 9, M5: no photo is added to a run whose accepted model waits for an admin; nothing is queued', async () => {
+    for (const status of ['READY', 'ACCEPTED'] as const) {
+      const t = setup({ id: 'run-1', status }, { inReview: true });
+      await expect(t.guard.mayAppend(tx, append)).rejects.toMatchObject({ status: 409, response: { code: 'PHOTO_MODEL_IN_REVIEW' } });
+      expect(t.runs.hasAssetInReview).toHaveBeenCalledWith('run-1', tx);
+    }
+  });
+
+  it('review of part 9, minor 11: an append that would queue a round asks the gate and the start pause; a set no run uses does not', async () => {
+    for (const change of [{ config: configOf({ enabled: false }) }, { config: configOf({ build: 0n }) }, { config: configOf({ key: ' ' }) }, { review: false }]) {
+      const t = setup({ id: 'run-1', status: 'READY' }, change);
+      await expect(t.guard.mayAppend(tx, append)).rejects.toMatchObject({ status: 503, response: { code: 'PHOTO_MODEL_UNAVAILABLE' } });
+      await expect(t.guard.onAppended(tx, { ...append, frameCount: 4, addedById: 'u' })).rejects.toMatchObject({ status: 503 });
+      expect(t.rounds.queueRound).not.toHaveBeenCalled();
+    }
+    const paused = setup({ id: 'run-1', status: 'READY' });
+    paused.pause.pauseStarts(60_000);
+    await expect(paused.guard.mayAppend(tx, append)).rejects.toMatchObject({ status: 503, response: { code: 'PHOTO_MODEL_PAUSED' } });
+    await expect(setup(null, { config: configOf({ enabled: false }) }).guard.mayAppend(tx, append)).resolves.toBeUndefined();
   });
 });

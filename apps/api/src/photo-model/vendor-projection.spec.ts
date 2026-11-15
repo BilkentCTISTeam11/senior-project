@@ -14,7 +14,7 @@ const at = new Date('2026-11-15T10:00:00Z');
 
 const run = (over: Partial<PhotoModelRunRow> = {}): PhotoModelRunRow => ({
   id: RUN, productId: PRODUCT, vendorId: 'v', evidenceId: 'e', scanAssetId: null, status: 'READY', step: 'READY', failureCode: null, roundOrigin: null, roundLayer: null, roundId: null,
-  roundsUsed: 0, resumeAt: null, purgeDueAt: new Date('2026-12-10T00:00:00Z'), purgedAt: null, createdAt: at, finishedAt: null, ...over,
+  roundsUsed: 0, resumeAt: null, purgeDueAt: new Date(Date.now() + 25 * 86_400_000), purgedAt: null, createdAt: at, finishedAt: null, ...over,
 });
 /** A stored check table as part 6 writes it: with the numbers, colours and part names a vendor must not get. */
 const CHECKS = [
@@ -31,7 +31,7 @@ const version = (n: number, over: Partial<PhotoModelVersionRow> = {}): PhotoMode
 });
 const question = (over: Partial<QuestionRow>): QuestionRow => ({
   id: 'q1', runId: RUN, versionId: version(1).id, position: 0, source: 'CHECK', code: 'PARTS_INTERSECT', params: { count: 1, part: 'seat-cushion', cost: 'x' }, kind: 'YES_NO', options: [],
-  photoIndex: null, text: null, status: 'OPEN', answer: null, answeredAt: null, answerRoundId: null, createdAt: at, ...over,
+  photoIndex: null, text: null, status: 'OPEN', answer: null, answeredAt: null, answeredById: null, answerRoundId: null, createdAt: at, ...over,
 });
 
 /** Every key of a JSON value, at any depth. */
@@ -175,7 +175,7 @@ describe('part 9: the rounds and the caps in the vendor projection', () => {
   const at2 = new Date('2026-11-15T11:00:00Z');
   const correction = (over: Partial<CorrectionRow> = {}): CorrectionRow => ({
     id: 'c', runId: RUN, roundId: 'r2', baseVersionId: version(1).id, position: 0, layer: 'PARTS', text: 'Üç çubuk küçük halkaya birleşir',
-    photo: { index: 2, rect: { x: 0.1, y: 0.1, w: 0.2, h: 0.2 } }, render: null, counts: { BARS_AT_MARK: 3 }, createdAt: at2, ...over,
+    photo: { index: 2, rect: { x: 0.1, y: 0.1, w: 0.2, h: 0.2 } }, render: null, counts: { BARS_AT_MARK: 3 }, createdById: 'author-1', createdAt: at2, ...over,
   });
 
   it('a done round, a failed one and the one under way; the vendor\'s own text back; the walk finds no forbidden key', () => {

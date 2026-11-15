@@ -23,6 +23,8 @@ export type QueueRoundOutcome =
   | { kind: 'NOT_IDLE'; status: PhotoModelRunStatus | null }
   /** The run's files are already due (its set ended, its product is deleted): the purge is about to end it; no round starts. */
   | { kind: 'RUN_ENDING' }
+  /** An asset made from one of the run's versions waits for an admin (`hasAssetInReview`): the route answers 409 PHOTO_MODEL_IN_REVIEW. */
+  | { kind: 'IN_REVIEW' }
   /** D11: the product is at its round or spend cap, over all of its runs. */
   | { kind: 'CAPPED'; reason: 'ROUNDS' | 'SPEND' }
   /** The base is not a rendered version of this run. */
@@ -40,6 +42,8 @@ export interface CorrectionRow extends CorrectionPoint {
   baseVersionId: string;
   position: number;
   layer: PhotoModelLayer;
+  /** Who wrote it (null once the account is deleted): their consent decides whether the words are sent again (B1 of the part 9 review). */
+  createdById: string | null;
   createdAt: Date;
 }
 
@@ -59,6 +63,8 @@ export interface QuestionRow {
   status: QuestionStatus;
   answer: unknown;
   answeredAt: Date | null;
+  /** Who answered (null when unanswered or the account is deleted). */
+  answeredById: string | null;
   answerRoundId: string | null;
   createdAt: Date;
 }
@@ -113,6 +119,8 @@ export class PhotoModelRoundStore {
         FOR UPDATE OF r`;
       if (!run || run.product_id === null || (run.status !== 'READY' && run.status !== 'ACCEPTED')) return { kind: 'NOT_IDLE', status: run?.status ?? null };
       if (run.due) return { kind: 'RUN_ENDING' };
+      // Review of part 9 (M5): nothing changes a run whose accepted model waits for an admin (as cancel and replace).
+      if (await this.runs.hasAssetInReview(input.runId, tx)) return { kind: 'IN_REVIEW' };
       const start = mayStartRound(round.origin, await this.runs.productUsage(run.product_id, tx), input.caps);
       if (!start.ok) return { kind: 'CAPPED', reason: start.reason };
 
@@ -191,15 +199,15 @@ export class PhotoModelRoundStore {
   private async corrections(where: Prisma.Sql, db: PhotoModelDb): Promise<CorrectionRow[]> {
     const rows = await db.$queryRaw<{
       id: string; run_id: string; round_id: string; base_version_id: string; position: number; layer: PhotoModelLayer; text: string;
-      photo: CorrectionPoint['photo']; render: CorrectionPoint['render']; counts: CorrectionPoint['counts']; created_at: Date;
+      photo: CorrectionPoint['photo']; render: CorrectionPoint['render']; counts: CorrectionPoint['counts']; created_by_id: string | null; created_at: Date;
     }[]>`
-      SELECT c.id, c.run_id, c.round_id, c.base_version_id, c.position, c.layer, c.text, c.photo, c.render, c.counts, c.created_at
+      SELECT c.id, c.run_id, c.round_id, c.base_version_id, c.position, c.layer, c.text, c.photo, c.render, c.counts, c.created_by_id, c.created_at
       FROM photo_model_corrections c JOIN photo_model_runs r ON r.id = c.run_id
       WHERE ${where}
       ORDER BY c.created_at, c.round_id, c.position`;
     return rows.map((row) => ({
       id: row.id, runId: row.run_id, roundId: row.round_id, baseVersionId: row.base_version_id, position: row.position, layer: row.layer, text: row.text,
-      photo: row.photo, render: row.render, counts: row.counts, createdAt: row.created_at,
+      photo: row.photo, render: row.render, counts: row.counts, createdById: row.created_by_id, createdAt: row.created_at,
     }));
   }
 
@@ -226,17 +234,17 @@ export class PhotoModelRoundStore {
     const rows = await db.$queryRaw<{
       id: string; run_id: string; version_id: string | null; position: number; source: QuestionSource; code: string; params: unknown; kind: QuestionKind;
       options: unknown; photo_index: number | null; text: string | null; status: QuestionStatus; answer: unknown; answered_at: Date | null;
-      answer_round_id: string | null; created_at: Date;
+      answered_by_id: string | null; answer_round_id: string | null; created_at: Date;
     }[]>`
       SELECT q.id, q.run_id, q.version_id, q.position, q.source, q.code, q.params, q.kind, q.options, q.photo_index, q.text, q.status, q.answer, q.answered_at,
-        q.answer_round_id, q.created_at
+        q.answered_by_id, q.answer_round_id, q.created_at
       FROM photo_model_questions q JOIN photo_model_runs r ON r.id = q.run_id
       WHERE ${where} ${status === null ? Prisma.empty : Prisma.sql`AND q.status = ${status}`}
       ORDER BY q.created_at, q.version_id NULLS FIRST, q.position`;
     return rows.map((row) => ({
       id: row.id, runId: row.run_id, versionId: row.version_id, position: row.position, source: row.source, code: row.code, params: row.params,
       kind: row.kind, options: strings(row.options), photoIndex: row.photo_index, text: row.text, status: row.status, answer: row.answer,
-      answeredAt: row.answered_at, answerRoundId: row.answer_round_id, createdAt: row.created_at,
+      answeredAt: row.answered_at, answeredById: row.answered_by_id, answerRoundId: row.answer_round_id, createdAt: row.created_at,
     }));
   }
 }

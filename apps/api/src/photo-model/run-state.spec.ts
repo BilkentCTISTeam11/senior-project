@@ -40,8 +40,9 @@ describe('photo model run statuses', () => {
 
   it('the whole transition matrix, cell by cell', () => {
     const allowed: Record<PhotoModelRunStatus, PhotoModelRunStatus[]> = {
-      PENDING: ['RUNNING', 'READY', 'FAILED', 'CANCELLED', 'EXPIRED'],
-      RUNNING: ['PENDING', 'WAITING_WORKER', 'WAITING_VENDOR', 'WAITING_BUDGET', 'READY', 'FAILED', 'CANCELLED', 'EXPIRED'],
+      // Review of part 9 (M5): a failed round of an accepted run in review goes back to ACCEPTED.
+      PENDING: ['RUNNING', 'READY', 'ACCEPTED', 'FAILED', 'CANCELLED', 'EXPIRED'],
+      RUNNING: ['PENDING', 'WAITING_WORKER', 'WAITING_VENDOR', 'WAITING_BUDGET', 'READY', 'ACCEPTED', 'FAILED', 'CANCELLED', 'EXPIRED'],
       WAITING_WORKER: ['RUNNING', 'CANCELLED', 'EXPIRED'],
       WAITING_VENDOR: ['PENDING', 'CANCELLED', 'EXPIRED'],
       WAITING_BUDGET: ['RUNNING', 'CANCELLED', 'EXPIRED'],

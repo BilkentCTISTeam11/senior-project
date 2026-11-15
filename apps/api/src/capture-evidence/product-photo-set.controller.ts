@@ -189,8 +189,11 @@ export class VendorProductPhotoSetController {
   @ApiOperation({
     summary:
       `Add photos behind the last one of the product's photo set, up to ${PHOTO_SET_MAX_PHOTOS} in the set; the photos already there keep their numbers. ` +
-      `Only the person who created the set may add to it. ${ERRORS}; 403 PHOTO_SET_NOT_UPLOADER; 404 PHOTO_SET_NOT_FOUND; 409 PHOTO_SET_FULL, PHOTO_SET_BUSY, PHOTO_MODEL_WORKING (a model is being built from the set), ` +
-      'PHOTO_SET_IN_USE (a model was built from the set: cancel it or replace the photos)',
+      `Only the person who created the set may add to it. When a model run uses the set and is idle, the photos are a round of that run (PHOTOS_ADDED: ` +
+      `one new version, counted against the product's rounds). ${ERRORS}; 503 PHOTO_MODEL_PAUSED (a run would take the photos and new rounds are paused); ` +
+      '403 PHOTO_SET_NOT_UPLOADER; 404 PHOTO_SET_NOT_FOUND; 409 PHOTO_SET_FULL, PHOTO_SET_BUSY, PHOTO_MODEL_WORKING (a model is being built from the set, or a round is queued), ' +
+      'PHOTO_MODEL_CAP_REACHED (details.reason ROUNDS | SPEND, details.options ACCEPT_EXISTING, ASK_TEAM), PHOTO_MODEL_RUN_ENDING (the run\'s files are about to be deleted), ' +
+      'PHOTO_MODEL_IN_REVIEW (a model of the run waits for an admin)',
   })
   @ApiCreatedResponse({ type: PhotoSetResponse })
   async append(

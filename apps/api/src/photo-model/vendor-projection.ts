@@ -362,7 +362,8 @@ export function vendorLimitsOf(input: {
     allowance: input.spendUsedUp ? 'USED_UP' : 'AVAILABLE',
     reached,
     whenReached: reached ? [...VENDOR_CAP_OPTIONS] : [],
-    canCorrect: idle && reached === null && input.versions.some((version) => version.status === 'READY'),
+    // Review of part 9 (minor 8): a base must be a rendered version whose files still exist (`baseVersion` of the route).
+    canCorrect: idle && reached === null && input.versions.some((version) => version.status === 'READY' && !version.filesPurged),
     layers: [...VENDOR_CORRECTION_LAYERS],
   };
 }

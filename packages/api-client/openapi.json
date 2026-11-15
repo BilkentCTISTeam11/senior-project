@@ -9847,7 +9847,7 @@
                 }
               ]
             },
-            "description": "By the question's kind: { count } | { choice } (one of its options) | { yes } | { text } (a sentence of at most 300 characters, no rating)",
+            "description": "By the question's kind: { count } | { choice } (one of its options) | { yes } | { text } (a sentence of at most 300 characters); nothing beside the one field",
             "type": "object"
           },
           "questionId": {
@@ -9922,7 +9922,7 @@
             "type": "string"
           },
           "layer": {
-            "description": "size, structure, frame, detail, materials, file or photos",
+            "description": "size, structure, frame, detail, materials, file, photos or counts (counts stated by the vendor that no check counted)",
             "type": "string"
           },
           "level": {
@@ -10022,7 +10022,7 @@
             "description": "A rectangle on one of the six views of the base version"
           },
           "text": {
-            "description": "One sentence in the vendor's language, at most 300 characters after control characters are taken out; no rating or score",
+            "description": "One sentence in the vendor's language, at most 300 characters after control and invisible characters are taken out",
             "maxLength": 300,
             "type": "string"
           }
@@ -30264,7 +30264,7 @@
             "bearer": []
           }
         ],
-        "summary": "Part 9: answers to open questions of the newest rendered version, as one round (one new version). Closed answers by kind: { count } 0 to 99, { choice } one of the question's options, { yes }; { text } is one sentence of at most 300 characters, no rating. Answers the projection. 503 PHOTO_MODEL_UNAVAILABLE (switched off); 403 PHOTO_MODEL_NOT_OPEN (the vendor is not on the list yet); 503 PHOTO_MODEL_CONSENT_TEXT_UNRELEASED, PHOTO_MODEL_PAUSED; 400 OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED, ANSWERS_INVALID, BASE_INVALID, QUESTION_UNKNOWN, ANSWER_INVALID, ANSWER_RATING (the last three with details.questionId); 409 PHOTO_MODEL_NO_RUN, PHOTO_MODEL_WORKING, PHOTO_MODEL_RUN_ENDING, PHOTO_MODEL_CAP_REACHED",
+        "summary": "Part 9: answers to open questions of the newest rendered version, as one round (one new version). Closed answers by kind: { count } 0 to 99, { choice } one of the question's options, { yes }; { text } is one sentence of at most 300 characters. Each entry is exactly { questionId, answer }. Answers the projection. 503 PHOTO_MODEL_UNAVAILABLE (switched off); 403 PHOTO_MODEL_NOT_OPEN (the vendor is not on the list yet); 503 PHOTO_MODEL_CONSENT_TEXT_UNRELEASED, PHOTO_MODEL_PAUSED; 400 OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED, ANSWERS_INVALID, BASE_INVALID, QUESTION_UNKNOWN, ANSWER_INVALID (both with details.questionId); 409 PHOTO_MODEL_NO_RUN, PHOTO_MODEL_IN_REVIEW, PHOTO_MODEL_WORKING, PHOTO_MODEL_RUN_ENDING, PHOTO_MODEL_CAP_REACHED",
         "tags": [
           "vendor"
         ]
@@ -30346,7 +30346,7 @@
             "bearer": []
           }
         ],
-        "summary": "Part 9: a correction round: 1 to 5 points of ONE layer (PARTS or SURFACE), each one sentence (≤ 300 characters, no rating) with an optional photo rectangle, an optional rectangle on one of the six views of the base version and optional closed counts. Makes ONE new version from the base (default: the newest). Rectangles are shares (0 to 1) of the photo or the render. Answers the projection. 503 PHOTO_MODEL_UNAVAILABLE (switched off); 403 PHOTO_MODEL_NOT_OPEN (the vendor is not on the list yet); 503 PHOTO_MODEL_CONSENT_TEXT_UNRELEASED, PHOTO_MODEL_PAUSED; 400 OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED, ROUND_INVALID, LAYER_INVALID, LAYERS_MIXED, POINTS_COUNT, TEXT_INVALID, TEXT_RATING, PHOTO_MARK_INVALID, RENDER_MARK_INVALID, COUNTS_INVALID, BASE_INVALID (each with `field`); 409 PHOTO_MODEL_NO_RUN, PHOTO_MODEL_WORKING (a round is under way), PHOTO_MODEL_RUN_ENDING, PHOTO_MODEL_CAP_REACHED (details.reason ROUNDS | SPEND, details.options ACCEPT_EXISTING, ASK_TEAM), PHOTO_MODEL_FRAME_LAYER_UNAVAILABLE (nothing is stored)",
+        "summary": "Part 9: a correction round: 1 to 5 points of ONE layer (PARTS or SURFACE), each one sentence (≤ 300 characters) with an optional photo rectangle, an optional rectangle on one of the six views of the base version and optional closed counts. Makes ONE new version from the base (default: the newest). Rectangles are shares (0 to 1) of the photo or the render. Answers the projection. 503 PHOTO_MODEL_UNAVAILABLE (switched off); 403 PHOTO_MODEL_NOT_OPEN (the vendor is not on the list yet); 503 PHOTO_MODEL_CONSENT_TEXT_UNRELEASED, PHOTO_MODEL_PAUSED; 400 OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED, ROUND_INVALID, LAYER_INVALID, LAYERS_MIXED, POINTS_COUNT, TEXT_INVALID, PHOTO_MARK_INVALID, RENDER_MARK_INVALID, COUNTS_INVALID, BASE_INVALID (each with `field`); 409 PHOTO_MODEL_NO_RUN, PHOTO_MODEL_IN_REVIEW, PHOTO_MODEL_WORKING (a round is under way), PHOTO_MODEL_RUN_ENDING, PHOTO_MODEL_CAP_REACHED (details.reason ROUNDS | SPEND, details.options ACCEPT_EXISTING, ASK_TEAM), PHOTO_MODEL_FRAME_LAYER_UNAVAILABLE (nothing is stored)",
         "tags": [
           "vendor"
         ]
@@ -30392,7 +30392,7 @@
             "bearer": []
           }
         ],
-        "summary": "Part 9: the answer to the size question while the run waits for it (WAITING_ANSWER): KEEP_ENTERED, USE_SCAN (the scan's long and short side go to the larger and the smaller of the declared width and depth) or NEW_SIZE with `size` in metres. A changed size is the product's own (the listing and the model check read it). Not a round. 503 PHOTO_MODEL_UNAVAILABLE (switched off); 403 PHOTO_MODEL_NOT_OPEN (the vendor is not on the list yet); 503 PHOTO_MODEL_CONSENT_TEXT_UNRELEASED, PHOTO_MODEL_PAUSED; 400 OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED, SIZE_ANSWER_INVALID, SIZE_INVALID, SIZE_SCAN_UNKNOWN, OPENING_SPEC_INVALID; 409 PHOTO_MODEL_NO_RUN, PHOTO_MODEL_NOT_WAITING",
+        "summary": "Part 9: the answer to the size question while the run waits for it (WAITING_ANSWER): KEEP_ENTERED, USE_SCAN (the scan's long and short side go to the larger and the smaller of the declared width and depth) or NEW_SIZE with `size` in metres. A changed size is the product's own (the listing and the model check read it). Not a round. 503 PHOTO_MODEL_UNAVAILABLE (switched off); 403 PHOTO_MODEL_NOT_OPEN (the vendor is not on the list yet); 503 PHOTO_MODEL_CONSENT_TEXT_UNRELEASED, PHOTO_MODEL_PAUSED; 400 OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED, SIZE_ANSWER_INVALID, SIZE_INVALID, SIZE_SCAN_UNKNOWN, OPENING_SPEC_INVALID; 409 PHOTO_MODEL_NO_RUN, PHOTO_MODEL_IN_REVIEW, PHOTO_MODEL_NOT_WAITING. Until the size check is calibrated no run waits for the size, and this route answers 409 PHOTO_MODEL_NOT_WAITING for every call.",
         "tags": [
           "vendor"
         ]
@@ -30662,7 +30662,7 @@
             "bearer": []
           }
         ],
-        "summary": "Add photos behind the last one of the product's photo set, up to 12 in the set; the photos already there keep their numbers. Only the person who created the set may add to it. 400 FRAMES_COUNT, PHOTO_SLOTS_INVALID, IMAGE_FORMAT, IMAGE_INVALID, OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED (the consent must be of text version 2 or later), MULTIPART_LIMIT; 403 PHOTO_MODEL_NOT_OPEN (the vendor is not on the list yet); 413 PAYLOAD_TOO_LARGE; 409 PHOTO_DUPLICATE, EVIDENCE_EXPIRED; 503 PHOTO_MODEL_UNAVAILABLE, PHOTO_MODEL_CONSENT_TEXT_UNRELEASED, EVIDENCE_STORAGE_UNAVAILABLE, EVIDENCE_BUSY; 403 PHOTO_SET_NOT_UPLOADER; 404 PHOTO_SET_NOT_FOUND; 409 PHOTO_SET_FULL, PHOTO_SET_BUSY, PHOTO_MODEL_WORKING (a model is being built from the set), PHOTO_SET_IN_USE (a model was built from the set: cancel it or replace the photos)",
+        "summary": "Add photos behind the last one of the product's photo set, up to 12 in the set; the photos already there keep their numbers. Only the person who created the set may add to it. When a model run uses the set and is idle, the photos are a round of that run (PHOTOS_ADDED: one new version, counted against the product's rounds). 400 FRAMES_COUNT, PHOTO_SLOTS_INVALID, IMAGE_FORMAT, IMAGE_INVALID, OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED (the consent must be of text version 2 or later), MULTIPART_LIMIT; 403 PHOTO_MODEL_NOT_OPEN (the vendor is not on the list yet); 413 PAYLOAD_TOO_LARGE; 409 PHOTO_DUPLICATE, EVIDENCE_EXPIRED; 503 PHOTO_MODEL_UNAVAILABLE, PHOTO_MODEL_CONSENT_TEXT_UNRELEASED, EVIDENCE_STORAGE_UNAVAILABLE, EVIDENCE_BUSY; 503 PHOTO_MODEL_PAUSED (a run would take the photos and new rounds are paused); 403 PHOTO_SET_NOT_UPLOADER; 404 PHOTO_SET_NOT_FOUND; 409 PHOTO_SET_FULL, PHOTO_SET_BUSY, PHOTO_MODEL_WORKING (a model is being built from the set, or a round is queued), PHOTO_MODEL_CAP_REACHED (details.reason ROUNDS | SPEND, details.options ACCEPT_EXISTING, ASK_TEAM), PHOTO_MODEL_RUN_ENDING (the run's files are about to be deleted), PHOTO_MODEL_IN_REVIEW (a model of the run waits for an admin)",
         "tags": [
           "vendor"
         ]

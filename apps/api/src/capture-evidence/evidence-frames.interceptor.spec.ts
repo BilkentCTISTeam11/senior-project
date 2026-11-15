@@ -36,7 +36,9 @@ describe('OC-05 evidence multipart limits', () => {
     app.useGlobalFilters(new HttpExceptionFilter());
     app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true, transformOptions: { enableImplicitConversion: true } }));
     app.use((req: { user?: unknown; vendorId?: string }, _res: unknown, next: () => void) => { req.user = { id: 'u', role: 'VENDOR_USER' }; req.vendorId = 'v'; next(); });
-    await app.init();
+    // Bound to 127.0.0.1 once (see photo-model.controller.spec.ts): supertest's own port-0 listen on `::` can share a port
+    // number with another test process on 127.0.0.1.
+    await app.listen(0, '127.0.0.1');
   });
   afterAll(async () => { await app.close(); });
   beforeEach(() => { upload.mockClear(); service.enabled = true; });

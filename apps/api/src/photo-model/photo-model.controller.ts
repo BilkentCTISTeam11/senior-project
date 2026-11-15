@@ -29,7 +29,7 @@ const BANDS = ['GOOD', 'NEEDS_WORK', 'RESHOOT'];
 
 class PhotoModelCheckResponse implements VendorCheckView {
   @ApiProperty({ description: 'The check\'s code; a client leaves out a code it has no text for' }) code!: string;
-  @ApiProperty({ description: 'size, structure, frame, detail, materials, file or photos' }) layer!: string;
+  @ApiProperty({ description: 'size, structure, frame, detail, materials, file, photos or counts (counts stated by the vendor that no check counted)' }) layer!: string;
   @ApiProperty({ enum: LEVELS, description: 'FAIL blocks acceptance until the vendor answers or confirms; FLAG is shown; NOT_CHECKED: nothing checked this layer' })
   level!: VendorCheckView['level'];
   @ApiProperty({ description: 'The row opens a question to the vendor' }) question!: boolean;
@@ -171,7 +171,7 @@ export class PhotoModelResponse implements VendorPhotoModelView {
 // ------------------------------------------------------------------------------------------------- part 9: request bodies
 
 class PhotoModelCorrectionPointBody {
-  @ApiProperty({ maxLength: 300, description: 'One sentence in the vendor\'s language, at most 300 characters after control characters are taken out; no rating or score' }) text!: string;
+  @ApiProperty({ maxLength: 300, description: 'One sentence in the vendor\'s language, at most 300 characters after control and invisible characters are taken out' }) text!: string;
   @ApiPropertyOptional({ type: PhotoModelPhotoMarkResponse, nullable: true, description: 'A rectangle on a photo of the live set' }) photo?: VendorRoundPointView['photo'];
   @ApiPropertyOptional({ type: PhotoModelRenderMarkResponse, nullable: true, description: 'A rectangle on one of the six views of the base version' }) render?: VendorRoundPointView['render'];
   @ApiPropertyOptional({ ...COUNT_SCHEMA, nullable: true, description: `Stated counts (${COUNT_KEYS_TEXT}); BARS_AT_MARK needs a mark` }) counts?: VendorRoundPointView['counts'];
@@ -183,7 +183,7 @@ export class PhotoModelCorrectionBody {
 }
 class PhotoModelAnswerBody {
   @ApiProperty({ format: 'uuid' }) questionId!: string;
-  @ApiProperty({ ...ANSWER_SCHEMA, description: 'By the question\'s kind: { count } | { choice } (one of its options) | { yes } | { text } (a sentence of at most 300 characters, no rating)' })
+  @ApiProperty({ ...ANSWER_SCHEMA, description: 'By the question\'s kind: { count } | { choice } (one of its options) | { yes } | { text } (a sentence of at most 300 characters); nothing beside the one field' })
   answer!: unknown;
 }
 export class PhotoModelAnswersBody {
@@ -281,11 +281,11 @@ export class VendorPhotoModelController {
   @ApiBody({ type: PhotoModelCorrectionBody })
   @ApiOperation({
     summary:
-      'Part 9: a correction round: 1 to 5 points of ONE layer (PARTS or SURFACE), each one sentence (≤ 300 characters, no rating) with an optional photo rectangle, ' +
+      'Part 9: a correction round: 1 to 5 points of ONE layer (PARTS or SURFACE), each one sentence (≤ 300 characters) with an optional photo rectangle, ' +
       'an optional rectangle on one of the six views of the base version and optional closed counts. Makes ONE new version from the base (default: the newest). ' +
       'Rectangles are shares (0 to 1) of the photo or the render. Answers the projection. ' +
       `${GATES}; 503 PHOTO_MODEL_CONSENT_TEXT_UNRELEASED, PHOTO_MODEL_PAUSED; 400 OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED, ROUND_INVALID, LAYER_INVALID, LAYERS_MIXED, POINTS_COUNT, ` +
-      'TEXT_INVALID, TEXT_RATING, PHOTO_MARK_INVALID, RENDER_MARK_INVALID, COUNTS_INVALID, BASE_INVALID (each with `field`); 409 PHOTO_MODEL_NO_RUN, PHOTO_MODEL_WORKING (a round ' +
+      'TEXT_INVALID, PHOTO_MARK_INVALID, RENDER_MARK_INVALID, COUNTS_INVALID, BASE_INVALID (each with `field`); 409 PHOTO_MODEL_NO_RUN, PHOTO_MODEL_IN_REVIEW, PHOTO_MODEL_WORKING (a round ' +
       'is under way), PHOTO_MODEL_RUN_ENDING, PHOTO_MODEL_CAP_REACHED (details.reason ROUNDS | SPEND, details.options ACCEPT_EXISTING, ASK_TEAM), ' +
       'PHOTO_MODEL_FRAME_LAYER_UNAVAILABLE (nothing is stored)',
   })
@@ -305,9 +305,9 @@ export class VendorPhotoModelController {
   @ApiOperation({
     summary:
       'Part 9: answers to open questions of the newest rendered version, as one round (one new version). Closed answers by kind: { count } 0 to 99, { choice } one of the ' +
-      'question\'s options, { yes }; { text } is one sentence of at most 300 characters, no rating. Answers the projection. ' +
+      'question\'s options, { yes }; { text } is one sentence of at most 300 characters. Each entry is exactly { questionId, answer }. Answers the projection. ' +
       `${GATES}; 503 PHOTO_MODEL_CONSENT_TEXT_UNRELEASED, PHOTO_MODEL_PAUSED; 400 OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED, ANSWERS_INVALID, BASE_INVALID, ` +
-      'QUESTION_UNKNOWN, ANSWER_INVALID, ANSWER_RATING (the last three with details.questionId); 409 PHOTO_MODEL_NO_RUN, PHOTO_MODEL_WORKING, PHOTO_MODEL_RUN_ENDING, PHOTO_MODEL_CAP_REACHED',
+      'QUESTION_UNKNOWN, ANSWER_INVALID (both with details.questionId); 409 PHOTO_MODEL_NO_RUN, PHOTO_MODEL_IN_REVIEW, PHOTO_MODEL_WORKING, PHOTO_MODEL_RUN_ENDING, PHOTO_MODEL_CAP_REACHED',
   })
   @ApiCreatedResponse({ type: PhotoModelResponse })
   async answer(
@@ -328,7 +328,8 @@ export class VendorPhotoModelController {
       'Part 9: the answer to the size question while the run waits for it (WAITING_ANSWER): KEEP_ENTERED, USE_SCAN (the scan\'s long and short side go to the larger and the ' +
       'smaller of the declared width and depth) or NEW_SIZE with `size` in metres. A changed size is the product\'s own (the listing and the model check read it). Not a round. ' +
       `${GATES}; 503 PHOTO_MODEL_CONSENT_TEXT_UNRELEASED, PHOTO_MODEL_PAUSED; 400 OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED, SIZE_ANSWER_INVALID, SIZE_INVALID, SIZE_SCAN_UNKNOWN, ` +
-      'OPENING_SPEC_INVALID; 409 PHOTO_MODEL_NO_RUN, PHOTO_MODEL_NOT_WAITING',
+      'OPENING_SPEC_INVALID; 409 PHOTO_MODEL_NO_RUN, PHOTO_MODEL_IN_REVIEW, PHOTO_MODEL_NOT_WAITING. Until the size check is calibrated no run waits for the size, and ' +
+      'this route answers 409 PHOTO_MODEL_NOT_WAITING for every call.',
   })
   @ApiOkResponse({ type: PhotoModelResponse })
   async answerSize(

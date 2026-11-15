@@ -20,8 +20,15 @@ export interface ImagePoint {
 export interface RoundImages {
   /** The six views of the base version on one JPEG; null when they could not all be read. */
   sheet: Buffer | null;
-  /** One JPEG per point that marked something, with the point's position in the round. */
-  looks: { point: number; image: Buffer }[];
+  /** One JPEG per point that marked something, with the point's position in the round and whether it holds the render half. */
+  looks: { point: number; image: Buffer; render: boolean }[];
+}
+
+/** One image after the photos, with the label the request gives it. */
+export interface OtherImage {
+  image: Buffer;
+  label: string;
+  sheet: boolean;
 }
 
 const NEUTRAL = '#8a8a8a';
@@ -49,11 +56,18 @@ export async function roundImages(input: {
     const render = mark.render && mark.render.versionId === input.baseVersionId && input.renders ? input.renders[mark.render.view] : undefined;
     const photoCrop = photo && mark.photo ? (await cropPhoto(photo, edges(mark.photo.rect))).png : null;
     const renderCrop = render && mark.render ? (await cropPhoto(render, edges(mark.render.rect))).png : null;
-    if (photoCrop && renderCrop) looks.push({ point, image: await composeLook(photoCrop, renderCrop) });
-    else if (photoCrop ?? renderCrop) looks.push({ point, image: await single((photoCrop ?? renderCrop)!) });
+    if (photoCrop && renderCrop) looks.push({ point, image: await composeLook(photoCrop, renderCrop), render: true });
+    else if (photoCrop ?? renderCrop) looks.push({ point, image: await single((photoCrop ?? renderCrop)!), render: renderCrop !== null });
   }
   return { sheet, looks };
 }
 
-/** The other images of a revise call in the order they are sent: the sheet first, then the looks. */
-export const otherImagesOf = (images: RoundImages): Buffer[] => [...(images.sheet ? [images.sheet] : []), ...images.looks.map((look) => look.image)];
+/**
+ * The other images of a revise call in the order they are sent, each with its label: the sheet first ("The current model,
+ * six views"), then each point's image ("Correction <n>", n the point's number in the round). Review of part 9 (minor 6):
+ * a label names only what the request carries.
+ */
+export const otherImagesOf = (images: RoundImages): OtherImage[] => [
+  ...(images.sheet ? [{ image: images.sheet, label: 'The current model, six views', sheet: true }] : []),
+  ...images.looks.map((look) => ({ image: look.image, label: `Correction ${look.point + 1}`, sheet: false })),
+];

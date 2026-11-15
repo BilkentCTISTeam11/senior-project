@@ -774,12 +774,21 @@ export class PhotoModelRunStore {
     return this.failRounds(Prisma.sql`r.attempts >= 3 AND ((r.status = 'RUNNING' AND r.lease_until < now()) OR r.status = 'PENDING')`, 'INTERRUPTED');
   }
 
+  /**
+   * Review of part 9: (M5) a run with an accepted version whose asset is in review or approved goes back to ACCEPTED, not
+   * READY; (minor 5) a later round that fails before any paid call was started (`round_tasks` empty: a refused FRAME round,
+   * a withdrawn author, unreadable inputs) is given back (`rounds_used - 1`, never below what an admin forgave).
+   */
   private failRounds(guard: Prisma.Sql, failureCode: string): Promise<number> {
     return this.prisma.$executeRaw`
       WITH target AS (
         SELECT r.id, r.round_id,
           (SELECT v.id FROM photo_model_versions v WHERE v.run_id = r.id AND v.round_id = r.round_id AND v.status = 'READY') AS done_version,
-          CASE WHEN EXISTS (SELECT 1 FROM photo_model_versions v WHERE v.run_id = r.id AND v.status = 'READY') THEN 'READY' ELSE 'FAILED' END AS status
+          CASE
+            WHEN EXISTS (SELECT 1 FROM photo_model_versions v JOIN assets_3d a ON a.id = v.asset_id
+              WHERE v.run_id = r.id AND v.accepted_at IS NOT NULL AND a.status IN ('ADMIN_REVIEW', 'VALIDATED')) THEN 'ACCEPTED'
+            WHEN EXISTS (SELECT 1 FROM photo_model_versions v WHERE v.run_id = r.id AND v.status = 'READY') THEN 'READY'
+            ELSE 'FAILED' END AS status
         FROM photo_model_runs r WHERE ${guard} FOR UPDATE OF r),
       versions AS (
         UPDATE photo_model_versions v SET status = 'FAILED', failure_code = ${code(failureCode)}, rendered_at = now()
@@ -795,7 +804,9 @@ export class PhotoModelRunStore {
         UPDATE photo_model_questions q SET status = 'OPEN', answer = NULL, answered_at = NULL, answered_by_id = NULL, answer_round_id = NULL FROM target
         WHERE target.done_version IS NULL AND q.run_id = target.id AND q.status = 'ANSWERED' AND q.answer_round_id = target.round_id
         RETURNING q.id)
-      UPDATE photo_model_runs r SET status = target.status, step = CASE WHEN target.status = 'READY' THEN 'READY' ELSE r.step END,
+      UPDATE photo_model_runs r SET status = target.status, step = CASE WHEN target.status IN ('READY', 'ACCEPTED') THEN 'READY' ELSE r.step END,
+        rounds_used = CASE WHEN target.done_version IS NULL AND r.round_origin IN ('CORRECTION', 'ANSWER', 'PHOTOS_ADDED') AND jsonb_array_length(r.round_tasks) = 0
+          THEN GREATEST(r.rounds_used - 1, r.rounds_forgiven) ELSE r.rounds_used END,
         failure_code = CASE WHEN target.done_version IS NOT NULL THEN NULL ELSE ${failureCode} END,
         finished_at = CASE WHEN target.status = 'FAILED' THEN now() END,
         purge_due_at = CASE WHEN target.status = 'FAILED' THEN LEAST(r.purge_due_at, ${NOW_MS}) ELSE r.purge_due_at END,

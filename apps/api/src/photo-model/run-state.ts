@@ -44,8 +44,9 @@ export const isEndedStatus = (status: PhotoModelRunStatus): boolean => among(PHO
  *  - an ended run never changes status again; a FAILED or CANCELLED run that is purged keeps its status and gets `purgedAt`.
  */
 export const PHOTO_MODEL_TRANSITIONS = {
-  PENDING: ['RUNNING', 'READY', 'FAILED', 'CANCELLED', 'EXPIRED'],
-  RUNNING: ['PENDING', 'WAITING_WORKER', 'WAITING_VENDOR', 'WAITING_BUDGET', 'READY', 'FAILED', 'CANCELLED', 'EXPIRED'],
+  // Review of part 9 (M5): a failed round of a run whose accepted model is in review or approved goes back to ACCEPTED.
+  PENDING: ['RUNNING', 'READY', 'ACCEPTED', 'FAILED', 'CANCELLED', 'EXPIRED'],
+  RUNNING: ['PENDING', 'WAITING_WORKER', 'WAITING_VENDOR', 'WAITING_BUDGET', 'READY', 'ACCEPTED', 'FAILED', 'CANCELLED', 'EXPIRED'],
   WAITING_WORKER: ['RUNNING', 'CANCELLED', 'EXPIRED'],
   WAITING_VENDOR: ['PENDING', 'CANCELLED', 'EXPIRED'],
   WAITING_BUDGET: ['RUNNING', 'CANCELLED', 'EXPIRED'],

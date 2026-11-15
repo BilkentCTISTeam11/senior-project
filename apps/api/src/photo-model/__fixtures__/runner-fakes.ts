@@ -203,6 +203,8 @@ export interface FakeWorld {
   frames: Buffer[];
   /** True: reading the frames finds the set gone (expired while it was read). */
   framesGone: boolean;
+  /** Part 9 review (B1): round authors who have withdrawn their OBJECT_CAPTURE consent. */
+  withdrawn?: string[];
 }
 
 /**
@@ -224,6 +226,7 @@ export function runnerWith(parts: {
     product: async () => world!.product,
     isVendorAllowed: () => world!.allowed,
     setConsentHolds: async () => world!.consent,
+    authorConsentHolds: async (userId: string) => !(world!.withdrawn ?? []).includes(userId),
   } as unknown as PhotoModelService);
   const sha = (index: number) => index.toString(16).padStart(2, '0').repeat(32);
   const sets = parts.sets ?? ({

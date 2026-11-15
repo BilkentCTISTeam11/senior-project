@@ -23,9 +23,10 @@ export const PHOTO_MODEL_INPUT_RETRY_MS = 60_000;
 /**
  * The prompt texts a run was started with (`prompts.ts`: `SYSTEM`, `blueprintTask` with its questions, `repairTask`). Raise
  * it with every change of a text a run's calls are made from. `pm-2` (part 9): the round task of later rounds (`roundTask`);
- * `SYSTEM`, `blueprintTask` and `repairTask` are unchanged.
+ * `SYSTEM`, `blueprintTask` and `repairTask` are unchanged. `pm-3` (review of part 9): the round task's escaped fences,
+ * numbered counts, "Correction <n>" image labels and lineage wording.
  */
-export const PHOTO_MODEL_PROMPT_VERSION = 'pm-2';
+export const PHOTO_MODEL_PROMPT_VERSION = 'pm-3';
 /** The lease margin the client demands between a call's deadline and its lease's end (`ai.client.ts`). */
 const LEASE_MARGIN_MS = 5_000;
 

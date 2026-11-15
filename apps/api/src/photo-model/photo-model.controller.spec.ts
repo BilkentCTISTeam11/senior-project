@@ -2,7 +2,7 @@ import { BadRequestException, type INestApplication, NotFoundException, Validati
 import { Test } from '@nestjs/testing';
 import { createHash, randomUUID } from 'node:crypto';
 import request from 'supertest';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CaptureEvidenceService } from '../capture-evidence/capture-evidence.service';
 import { ProductPhotoSetService } from '../capture-evidence/product-photo-set.service';
 import { ROLES_KEY } from '../common/decorators/roles.decorator';
@@ -32,6 +32,8 @@ import { photoModelBuildKey, photoModelGlbKey, photoModelRenderKey, PHOTO_MODEL_
 describe('OC-10a photo-model routes', () => {
   let app: INestApplication;
   let pause: PhotoModelPause;
+  let service: PhotoModelService;
+  let uncalibrated: () => boolean;
   const VENDOR = '0192f3a4-5b6c-7d8e-9f01-23456789abcd';
   const OTHER_VENDOR = '0192f3a4-5b6c-7d8e-9f01-23456789abce';
   const productId = randomUUID();
@@ -61,7 +63,8 @@ describe('OC-10a photo-model routes', () => {
   const state = initial();
   const runRow = (over: Partial<PhotoModelRunRow> = {}): PhotoModelRunRow => ({
     id: RUN, productId, vendorId: VENDOR, evidenceId: 'set-1', scanAssetId: null, status: 'READY', step: 'READY', failureCode: null, roundOrigin: null, roundLayer: null, roundId: null,
-    roundsUsed: 0, resumeAt: null, purgeDueAt: new Date('2026-12-10T00:00:00Z'), purgedAt: null, createdAt: at, finishedAt: null, ...over,
+    // Due in 25 days from the moment of the test, not on a fixed date: a fixed date passes, and the run then reads as ended.
+    roundsUsed: 0, resumeAt: null, purgeDueAt: new Date(Date.now() + 25 * 86_400_000), purgedAt: null, createdAt: at, finishedAt: null, ...over,
   });
   const versionRow = (over: Partial<PhotoModelVersionRow> = {}): PhotoModelVersionRow => ({
     id: VERSION, runId: RUN, n: 1, roundId: 'r', parentVersionId: null, origin: 'FIRST', layer: null, status: 'READY', failureCode: null, checks: [], frameCount: 3,
@@ -137,18 +140,26 @@ describe('OC-10a photo-model routes', () => {
       ],
     }).compile();
     pause = moduleRef.get(PhotoModelPause);
+    service = moduleRef.get(PhotoModelService);
+    uncalibrated = service.sizeQuestionCalibrated;
     app = moduleRef.createNestApplication({ logger: false });
     app.useGlobalFilters(new HttpExceptionFilter());
     app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
     app.use((req: { user?: unknown; vendorId?: string }, _res: unknown, next: () => void) => { req.user = { id: state.user, role: 'VENDOR_USER' }; req.vendorId = state.caller; next(); });
-    await app.init();
+    // Review of part 9 (flaky under parallel load): bound to 127.0.0.1 once, here. Left to supertest, every request listens
+    // on port 0 of `::` and then connects to 127.0.0.1:<port>; on macOS another test process can hold 127.0.0.1 on the same
+    // port number, and the request reaches ITS app (a 404 without a code: "Cannot POST").
+    await app.listen(0, '127.0.0.1');
   });
   afterAll(async () => { await app.close(); });
   beforeEach(() => {
     clock += 3_600_000;
     order.length = 0;
     Object.assign(state, initial());
-    for (const mock of [...Object.values(runs), ...Object.values(rounds), getObject, assertOwned, consent, productUpdate, auditRecord]) mock.mockClear();
+    // Review of part 9 (flaky under load): `mockReset` (not `mockClear`) also drops a `mockImplementationOnce` a test left
+    // unconsumed (a test that failed or stopped early), which would otherwise answer a call of the NEXT test. Each mock goes
+    // back to the implementation it was made with.
+    for (const mock of [...Object.values(runs), ...Object.values(rounds), getObject, assertOwned, consent, productUpdate, auditRecord]) mock.mockReset();
     (pause as unknown as { starts: number; claims: number }).starts = 0;
   });
 
@@ -220,7 +231,7 @@ describe('OC-10a photo-model routes', () => {
       expect(res.status).toBe(201);
       expect(runs.enrol).toHaveBeenCalledTimes(1);
       expect((runs.enrol.mock.calls[0] as unknown[])[0]).toEqual({
-        productId, vendorId: VENDOR, evidenceId: 'set-1', startedById: 'caller', scanAssetId: 'scan-9', promptVersion: 'pm-2', caps: { maxRounds: 6, productBudgetMicroUsd: 6_000_000n },
+        productId, vendorId: VENDOR, evidenceId: 'set-1', startedById: 'caller', scanAssetId: 'scan-9', promptVersion: 'pm-3', caps: { maxRounds: 6, productBudgetMicroUsd: 6_000_000n },
       });
       expect(res.body).toEqual({
         run: expect.objectContaining({ id: RUN, status: 'WORKING', step: 'PREPARING', versions: [], questions: [], canCancel: true, rounds: [] }), roundsLeft: 4, canStart: false,
@@ -496,9 +507,10 @@ describe('OC-10a photo-model routes', () => {
         [{ layer: 'PARTS', points: [{ text: 'a', render: { versionId: VERSION, view: 'front', rect } }] }, 'RENDER_MARK_INVALID'],
         [{ layer: 'PARTS', points: [{ text: 'ş'.repeat(301) }] }, 'TEXT_INVALID'],
         [{ layer: 'PARTS', points: [{ text: '\u0000\u0007' }] }, 'TEXT_INVALID'],
-        [{ layer: 'PARTS', points: [{ text: 'Bu model 8/10' }] }, 'TEXT_RATING'],
         [{ layer: 'PARTS', points: [{ text: 'a', counts: { WHEELS: 4 } }] }, 'COUNTS_INVALID'],
         [{ layer: 'PARTS', points: [{ text: 'a' }], score: 9 }, 'ROUND_INVALID'],
+        // Review of part 9 (minor 7): a rectangle has exactly x, y, w, h.
+        [{ layer: 'PARTS', points: [{ text: 'a', render: { versionId: VERSION_2, view: 'front', rect: { ...rect, depthMm: 40 } } }] }, 'RENDER_MARK_INVALID'],
         [{ layer: 'PARTS', baseVersionId: '55555555-2222-4333-8444-555555555555', points: [{ text: 'a' }] }, 'BASE_INVALID'],
       ];
       for (const [body, code] of cases) {
@@ -507,6 +519,24 @@ describe('OC-10a photo-model routes', () => {
         expect([res.status, res.body.code], code).toEqual([400, code]);
       }
       expect(rounds.queueRound).not.toHaveBeenCalled();
+    });
+
+    it('review of part 9, decision 1: a sentence with an amount that reads like a rating is queued as written', async () => {
+      two();
+      expect((await correct({ layer: 'PARTS', points: [{ text: '%20 daha geniş, rafın 1/2 si' }] })).status).toBe(201);
+      expect((rounds.queueRound.mock.calls[0]![0] as { round: { points: { text: string }[] } }).round.points[0]!.text).toBe('%20 daha geniş, rafın 1/2 si');
+    });
+
+    it('review of part 9, M5: while an accepted model of the run waits for an admin, corrections and answers are 409 PHOTO_MODEL_IN_REVIEW; the store says so too', async () => {
+      two();
+      state.inReview = true;
+      expect((await correct({ layer: 'PARTS', points: [{ text: 'x' }] })).body.code).toBe('PHOTO_MODEL_IN_REVIEW');
+      expect((await http().post(`${base}/answers`).send({ answers: [{ questionId: QUESTION, answer: { yes: true } }] })).body.code).toBe('PHOTO_MODEL_IN_REVIEW');
+      expect(rounds.queueRound).not.toHaveBeenCalled();
+      state.inReview = false;
+      state.queued = { kind: 'IN_REVIEW' };
+      const res = await correct({ layer: 'PARTS', points: [{ text: 'x' }] });
+      expect([res.status, res.body.code]).toEqual([409, 'PHOTO_MODEL_IN_REVIEW']);
     });
 
     it('FRAME is part 8\'s: 409 PHOTO_MODEL_FRAME_LAYER_UNAVAILABLE, nothing stored', async () => {
@@ -566,7 +596,7 @@ describe('OC-10a photo-model routes', () => {
   describe('part 9: POST answers', () => {
     const question = (over: Partial<QuestionRow> = {}): QuestionRow => ({
       id: QUESTION, runId: RUN, versionId: VERSION_2, position: 0, source: 'MODEL', code: 'MODEL_LEG_COUNT', params: {}, kind: 'COUNT', options: [], photoIndex: null,
-      text: 'Kaç ayak var?', status: 'OPEN', answer: null, answeredAt: null, answerRoundId: null, createdAt: at, ...over,
+      text: 'Kaç ayak var?', status: 'OPEN', answer: null, answeredAt: null, answeredById: null, answerRoundId: null, createdAt: at, ...over,
     });
     const answer = (body: unknown) => http().post(`${base}/answers`).send(body as object);
 
@@ -592,7 +622,8 @@ describe('OC-10a photo-model routes', () => {
         [{ answers: [{ questionId: QUESTION, answer: { yes: true } }] }, 'ANSWER_INVALID'],
         [{ answers: [{ questionId: QUESTION, answer: { count: 100 } }] }, 'ANSWER_INVALID'],
         [{ answers: [{ questionId: '66666666-1111-4333-8444-555555555555', answer: { text: 'x'.repeat(301) } }] }, 'ANSWER_INVALID'],
-        [{ answers: [{ questionId: '66666666-1111-4333-8444-555555555555', answer: { text: 'Bence 7/10' } }] }, 'ANSWER_RATING'],
+        [{ answers: [{ questionId: QUESTION, answer: { count: 1 }, note: 'x' }] }, 'ANSWERS_INVALID'],
+        [{ answers: [{ questionId: QUESTION, answer: { count: 1, text: 'x' } }] }, 'ANSWER_INVALID'],
         [{ versionId: VERSION, answers: [{ questionId: QUESTION, answer: { count: 1 } }] }, 'BASE_INVALID'],
       ];
       for (const [body, code] of cases) {
@@ -607,11 +638,25 @@ describe('OC-10a photo-model routes', () => {
     const sizeQuestion = (): QuestionRow => ({
       id: QUESTION, runId: RUN, versionId: null, position: 0, source: 'CHECK', code: 'SIZE_MISMATCH', kind: 'CHOICE', options: ['KEEP_ENTERED', 'USE_SCAN', 'NEW_SIZE'],
       params: { scanLongMm: 1800, scanShortMm: 700, scanHeightMm: 2050, declaredLongMm: 1500, declaredShortMm: 600, declaredHeightMm: 2100 },
-      photoIndex: null, text: null, status: 'OPEN', answer: null, answeredAt: null, answerRoundId: null, createdAt: at,
+      photoIndex: null, text: null, status: 'OPEN', answer: null, answeredAt: null, answeredById: null, answerRoundId: null, createdAt: at,
     });
     const answerSize = (body: unknown) => http().post(`${base}/size-answer`).send(body as object);
+    // The size can be asked only once its check is calibrated; these cases switch that on for themselves and off again.
+    const calibrated = () => { service.sizeQuestionCalibrated = () => true; };
+    afterEach(() => { service.sizeQuestionCalibrated = uncalibrated; });
+
+    it('review of part 9, minor 1: while the size check is not calibrated the route answers 409 PHOTO_MODEL_NOT_WAITING before anything is read', async () => {
+      state.run = runRow({ status: 'WAITING_VENDOR', step: 'SIZE_QUESTION' });
+      state.questions = [sizeQuestion()];
+      const res = await answerSize({ choice: 'USE_SCAN' });
+      expect([res.status, res.body.code]).toEqual([409, 'PHOTO_MODEL_NOT_WAITING']);
+      expect(productUpdate).not.toHaveBeenCalled();
+      expect(runs.answerSizeQuestion).not.toHaveBeenCalled();
+      expect(consent).not.toHaveBeenCalled();
+    });
 
     it('USE_SCAN updates the product\'s own size (long side to the larger declared side) before the question is answered, in one transaction', async () => {
+      calibrated();
       state.run = runRow({ status: 'WAITING_VENDOR', step: 'SIZE_QUESTION' });
       state.questions = [sizeQuestion()];
       const res = await answerSize({ choice: 'USE_SCAN' });
@@ -622,12 +667,14 @@ describe('OC-10a photo-model routes', () => {
     });
 
     it('NEW_SIZE takes the given size within 0.01..20 m; KEEP_ENTERED changes nothing; a run that is not waiting is 409', async () => {
+      calibrated();
       state.run = runRow({ status: 'WAITING_VENDOR', step: 'SIZE_QUESTION' });
       state.questions = [sizeQuestion()];
       expect((await answerSize({ choice: 'NEW_SIZE', size: { width: 1.6, depth: 0.62, height: 2.1 } })).status).toBe(200);
       expect(productUpdate).toHaveBeenLastCalledWith({ where: { id: productId }, data: { width: 1.6, depth: 0.62, height: 2.1 } });
       for (const size of [undefined, { width: 0, depth: 1, height: 1 }, { width: 21, depth: 1, height: 1 }, { width: 1, depth: 1 }]) {
-        expect((await answerSize({ choice: 'NEW_SIZE', size })).body.code).toBe('SIZE_INVALID');
+        const res = await answerSize({ choice: 'NEW_SIZE', size });
+        expect([res.status, res.body.code, JSON.stringify(res.body)]).toEqual([400, 'SIZE_INVALID', expect.any(String)]);
       }
       expect((await answerSize({ choice: 'MAYBE' })).body.code).toBe('SIZE_ANSWER_INVALID');
       productUpdate.mockClear();
@@ -646,11 +693,11 @@ describe('OC-10a photo-model routes', () => {
       two();
       state.corrections = [{
         id: 'c1', runId: RUN, roundId: 'r2', baseVersionId: VERSION, position: 0, layer: 'PARTS', text: 'Minder havada duruyor',
-        photo: { index: 1, rect }, render: null, counts: { CUSHIONS: 1 }, createdAt: at,
+        photo: { index: 1, rect }, render: null, counts: { CUSHIONS: 1 }, createdById: 'caller', createdAt: at,
       }];
       state.questions = [{
         id: QUESTION, runId: RUN, versionId: VERSION, position: 0, source: 'MODEL', code: 'MODEL_LEG_COUNT', params: { part: 'leg_1' }, kind: 'COUNT', options: [], photoIndex: null,
-        text: 'Kaç ayak var?', status: 'ANSWERED', answer: { count: 3 }, answeredAt: at, answerRoundId: 'r-answer', createdAt: at,
+        text: 'Kaç ayak var?', status: 'ANSWERED', answer: { count: 3 }, answeredAt: at, answeredById: 'caller', answerRoundId: 'r-answer', createdAt: at,
       }];
       const res = await http().get(base);
       expect(res.status).toBe(200);
@@ -668,6 +715,12 @@ describe('OC-10a photo-model routes', () => {
       walk(res.body);
       for (const key of keys) for (const word of ['score', 'cost', 'usd', 'model', 'draft', 'prompt', 'report', 'key', 'detail', 'amount', 'price']) expect(key.toLowerCase(), key).not.toContain(word);
       expect(JSON.stringify(res.body)).not.toMatch(/leg_1|review\/photo-model|[0-9a-f]{64}|claude|opus/i);
+    });
+
+    it('review of part 9, minor 8: no correction is offered when no rendered version still has its files', async () => {
+      two();
+      state.versions = state.versions.map((version) => ({ ...version, filesPurged: true }));
+      expect((await http().get(base)).body.limits).toMatchObject({ canCorrect: false, reached: null });
     });
 
     it('at the cap: the reason and what the vendor can do; no correction offered', async () => {

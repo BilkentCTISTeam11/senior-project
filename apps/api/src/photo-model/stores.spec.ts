@@ -472,7 +472,10 @@ describe('PhotoModelRunStore: ends and the purge', () => {
     const { runs, calls } = fake();
     expect(await runs.failRound(claimed(), 'WORKER_TIMEOUT')).toBe(true);
     const text = calls[0]!.text;
-    expect(text).toContain("CASE WHEN EXISTS (SELECT 1 FROM photo_model_versions v WHERE v.run_id = r.id AND v.status = 'READY') THEN 'READY' ELSE 'FAILED' END AS status");
+    expect(text).toContain("WHEN EXISTS (SELECT 1 FROM photo_model_versions v WHERE v.run_id = r.id AND v.status = 'READY') THEN 'READY' ELSE 'FAILED' END AS status");
+    // Review of part 9: an accepted run in review goes back to ACCEPTED; a round that started no paid call is given back.
+    expect(text).toContain("WHERE v.run_id = r.id AND v.accepted_at IS NOT NULL AND a.status IN ('ADMIN_REVIEW', 'VALIDATED')) THEN 'ACCEPTED'");
+    expect(text).toContain("rounds_used = CASE WHEN target.done_version IS NULL AND r.round_origin IN ('CORRECTION', 'ANSWER', 'PHOTOS_ADDED') AND jsonb_array_length(r.round_tasks) = 0 THEN GREATEST(r.rounds_used - 1, r.rounds_forgiven) ELSE r.rounds_used END");
     expect(text).toContain("SET status = 'FAILED', failure_code = $3, rendered_at = now() FROM target WHERE v.run_id = target.id AND v.status = 'RENDERING'");
     expect(text).toContain("finished_at = CASE WHEN target.status = 'FAILED' THEN now() END");
     expect(text).toContain("purge_due_at = CASE WHEN target.status = 'FAILED' THEN LEAST(r.purge_due_at, date_trunc('milliseconds', now())) ELSE r.purge_due_at END");
@@ -614,8 +617,9 @@ describe('PhotoModelRunStore: ends and the purge', () => {
 describe('PhotoModelRoundStore.queueRound', () => {
   const point = { text: 'Ayaklar daha ince', photo: null, render: { versionId: VERSION, view: 'front' as const, rect: { x: 0, y: 0, w: 0.5, h: 0.5 } }, counts: { LEGS: 3 } };
   const correction = { origin: 'CORRECTION' as const, layer: 'PARTS' as const, baseVersionId: VERSION, points: [point, { ...point, render: null, counts: null }] };
-  const answers = (over: { status?: string | null; rounds?: number; spent?: string; ready?: number; open?: unknown[]; queued?: number; due?: boolean } = {}): Respond => (call) => {
+  const answers = (over: { status?: string | null; rounds?: number; spent?: string; ready?: number; open?: unknown[]; queued?: number; due?: boolean; inReview?: boolean } = {}): Respond => (call) => {
     if (call.text.startsWith('SELECT r.product_id, r.status')) return over.status === null ? [] : [{ product_id: 'p1', status: over.status ?? 'READY', due: over.due ?? false }];
+    if (call.text.includes('JOIN assets_3d a ON a.id = v.asset_id')) return over.inReview ? [{ id: VERSION }] : [];
     if (call.text.includes('AS spent')) return [{ rounds: over.rounds ?? 0, spent: over.spent ?? '0' }];
     if (call.text.startsWith('SELECT id FROM photo_model_versions')) return Array.from({ length: over.ready ?? 1 }, () => ({ id: VERSION }));
     if (call.text.startsWith('SELECT id, kind, options')) return over.open ?? [];
@@ -655,7 +659,16 @@ describe('PhotoModelRoundStore.queueRound', () => {
     const marked = { ...correction, points: [{ ...point, render: { ...point.render, versionId: otherVersion } }] };
     expect(await marks.rounds.queueRound({ ...input, round: marked })).toEqual({ kind: 'MARK_INVALID' });
     expect(wrote(marks.calls)).toBe(false);
-    expect(marks.calls[2]!.text).toContain("WHERE run_id = $1 AND status = 'READY' AND id IN ($2)");
+    expect(marks.calls[3]!.text).toContain("WHERE run_id = $1 AND status = 'READY' AND id IN ($2)");
+  });
+
+  it('review of part 9, M5: a run whose accepted model is in review takes no round, asked under the run\'s lock; nothing is written', async () => {
+    for (const status of ['READY', 'ACCEPTED']) {
+      const { rounds, calls } = fake(answers({ status, inReview: true }));
+      expect(await rounds.queueRound(input)).toEqual({ kind: 'IN_REVIEW' });
+      expect(calls[1]!.text).toContain("a.status = 'ADMIN_REVIEW'");
+      expect(wrote(calls)).toBe(false);
+    }
   });
 
   it('a correction from READY or ACCEPTED fills the run\'s one round slot, counts a round and stores its points in order', async () => {

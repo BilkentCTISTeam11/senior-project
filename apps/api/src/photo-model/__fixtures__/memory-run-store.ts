@@ -46,12 +46,12 @@ export class MemoryRunStore {
   /** What the run's round is: the first model unless a test says otherwise (a later round has a base version and may have a layer). */
   roundOf: Pick<ClaimedRun['round'], 'origin' | 'layer' | 'baseVersionId'> = { origin: 'FIRST', layer: null, baseVersionId: null };
   /** A rendered version of an earlier round, with this draft and the set's first three frames: the base of a later round. Returns its id. */
-  addReadyVersion(draft: Record<string, unknown>, frameShas: string[], options: { renders?: boolean; checks?: unknown[] } = {}): string {
+  addReadyVersion(draft: Record<string, unknown>, frameShas: string[], options: { renders?: boolean; checks?: unknown[]; parentVersionId?: string; roundId?: string } = {}): string {
     const id = randomUUID();
     const n = this.versions.length + 1;
     const renders = options.renders ? PHOTO_MODEL_VIEWS.map((view) => ({ view, key: photoModelRenderKey(this.id, n, 'ab'.repeat(32), view), bytes: 100 })) : null;
     this.versions.push({
-      id, n, roundId: randomUUID(), status: 'READY', failureCode: null, questions: [], renders,
+      id, n, roundId: options.roundId ?? randomUUID(), status: 'READY', failureCode: null, questions: [], renders, parentVersionId: options.parentVersionId ?? null,
       input: { draft, frame: null, buildReport: { ok: true, notes: ['base note'], issues: [] }, checks: options.checks ?? [], frameShas, renderDeadlineSeconds: 1 },
     });
     return id;
@@ -68,8 +68,14 @@ export class MemoryRunStore {
    * A round queued on the idle run, as `queueRound` leaves it: PENDING at PREPARE with a new round id; a CORRECTION's points
    * are stored, the answers of an ANSWER round mark their questions ANSWERED with the round's id. Returns the round id.
    */
-  queue(round: { origin: Exclude<PhotoModelRoundOrigin, 'FIRST'>; baseVersionId: string; layer?: PhotoModelLayer; points?: CorrectionPoint[]; answers?: { questionId: string; answer: unknown }[] }): string {
+  queue(round: {
+    origin: Exclude<PhotoModelRoundOrigin, 'FIRST'>; baseVersionId: string; layer?: PhotoModelLayer; points?: CorrectionPoint[]; answers?: { questionId: string; answer: unknown }[];
+    /** Who sent the round (the corrections' author, the answers' author); default `author-1`. */
+    by?: string;
+  }): string {
     const roundId = randomUUID();
+    const by = round.by ?? 'author-1';
+    this.roundsUsed += 1;
     this.status = 'PENDING';
     this.step = 'PREPARE';
     this.roundId = roundId;
@@ -80,21 +86,26 @@ export class MemoryRunStore {
     this.due = true;
     this.roundOf = { origin: round.origin, layer: round.layer ?? null, baseVersionId: round.baseVersionId };
     for (const [position, point] of (round.points ?? []).entries()) {
-      this.corrections.push({ ...point, id: randomUUID(), runId: this.id, roundId, baseVersionId: round.baseVersionId, position, layer: round.layer ?? 'PARTS', createdAt: new Date(Date.now() + this.corrections.length) });
+      this.corrections.push({
+        ...point, id: randomUUID(), runId: this.id, roundId, baseVersionId: round.baseVersionId, position, layer: round.layer ?? 'PARTS', createdById: by,
+        createdAt: new Date(Date.now() + this.corrections.length),
+      });
     }
     for (const entry of round.answers ?? []) {
       const question = this.questionRows.find((row) => row.id === entry.questionId)!;
-      Object.assign(question, { status: 'ANSWERED', answer: entry.answer, answeredAt: new Date(), answerRoundId: roundId });
+      Object.assign(question, { status: 'ANSWERED', answer: entry.answer, answeredAt: new Date(Date.now() + this.questionRows.indexOf(question)), answeredById: by, answerRoundId: roundId });
     }
     return roundId;
   }
+  /** Rounds queued (`rounds_used`), less the ones given back (a round that failed before any paid call). */
+  roundsUsed = 0;
 
   /** A question of a version, open (for an ANSWER round). Returns its id. */
   addQuestion(versionId: string, question: Partial<QuestionRow> & Pick<QuestionRow, 'source' | 'code' | 'kind'>): string {
     const id = randomUUID();
     this.questionRows.push({
       id, runId: this.id, versionId, position: this.questionRows.length, params: {}, options: [], photoIndex: null, text: null, status: 'OPEN', answer: null,
-      answeredAt: null, answerRoundId: null, createdAt: new Date(), ...question,
+      answeredAt: null, answeredById: null, answerRoundId: null, createdAt: new Date(), ...question,
     });
     return id;
   }
@@ -326,10 +337,11 @@ export class MemoryRunStore {
   async failRound(run: ClaimedRun, failureCode: string): Promise<boolean> {
     if (!this.held(run)) return false;
     for (const version of this.versions) if (version.status === 'RENDERING') { version.status = 'FAILED'; version.failureCode = failureCode; }
-    // As the store: the answers the failed round was queued with are open again.
+    // As the store: the answers the failed round was queued with are open again; a later round that started no paid call is given back.
     for (const question of this.questionRows) {
-      if (question.status === 'ANSWERED' && question.answerRoundId === this.roundId) Object.assign(question, { status: 'OPEN', answer: null, answeredAt: null, answerRoundId: null });
+      if (question.status === 'ANSWERED' && question.answerRoundId === this.roundId) Object.assign(question, { status: 'OPEN', answer: null, answeredAt: null, answeredById: null, answerRoundId: null });
     }
+    if (this.roundOf.origin !== 'FIRST' && this.roundTasks.length === 0) this.roundsUsed = Math.max(0, this.roundsUsed - 1);
     this.endRound(this.versions.some((version) => version.status === 'READY') ? 'READY' : 'FAILED', failureCode);
     return true;
   }

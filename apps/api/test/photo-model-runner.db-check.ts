@@ -52,6 +52,7 @@ import { PhotoModelRunStore } from '../src/photo-model/run-store';
 import { PHOTO_MODEL_VIEWS, photoModelGlbKey, photoModelRenderKey } from '../src/photo-model/storage-keys';
 import { PrismaService } from '../src/prisma/prisma.service';
 import type { EvidenceStorage } from '../src/storage/evidence-storage.service';
+import type { StorageService } from '../src/storage/storage.service';
 import { DEFAULT_CONSENT_POLICY, type ConsentTexts } from '../src/users/consent';
 
 const SHARED = ['keyif', 'keyif_mobile', 'keyif_mobile_e2e', 'keyif_editor', 'keyif_catalog', 'keyif_catalog_e2e', 'postgres'];
@@ -176,6 +177,8 @@ async function toReady(t: ReturnType<typeof setup>, runId: string): Promise<Row>
   expect(await t.tick()).toEqual(['ready']);
   return (await versionsOf(runId))[0]!;
 }
+/** The photo-set seam on the real stores, with the review bucket set and no pause. */
+const guardOf = () => new PhotoSetRunGuard(runs, rounds, config, { reviewStorageConfigured: true } as unknown as StorageService, new PhotoModelPause());
 const refusal = async (work: Promise<unknown>): Promise<{ status: number; code: string; details?: Row }> => {
   const error = await work.then(() => null, (thrown: { getStatus?: () => number; getResponse?: () => Row }) => thrown);
   if (!error || !error.getStatus || !error.getResponse) throw new Error('expected an HTTP exception');
@@ -246,7 +249,7 @@ describe('OC-10a part 7: a whole first round on real rows', () => {
     const f = await fixture();
     const t = setup({ builder: new ThreadedPhotoModelBuilder() });
     const runId = await t.start(f);
-    expect(await run(runId)).toMatchObject({ status: 'PENDING', step: 'PREPARE', round_origin: 'FIRST', evidence_id: f.evidenceId, started_by_id: f.userId, scan_asset_id: null, operation_id: `pm-${runId}`, prompt_version: 'pm-2' });
+    expect(await run(runId)).toMatchObject({ status: 'PENDING', step: 'PREPARE', round_origin: 'FIRST', evidence_id: f.evidenceId, started_by_id: f.userId, scan_asset_id: null, operation_id: `pm-${runId}`, prompt_version: 'pm-3' });
 
     expect(await t.tick()).toEqual(['waiting-worker']);
     expect(await run(runId)).toMatchObject({ status: 'WAITING_WORKER', step: 'RENDER', worker_tries: 1, work: null, round_tasks: ['draft'], lease_token: null });
@@ -554,7 +557,7 @@ describe('OC-10a part 7: the set, the consent and a cancel', () => {
     const t = setup();
     const runId = await t.start(f);
     await toReady(t, runId);
-    const guard = new PhotoSetRunGuard(runs, rounds, config);
+    const guard = guardOf();
     await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       await guard.mayReplace(tx, { productId: f.productId, evidenceId: f.evidenceId });
       await guard.beforeReplace(tx, { productId: f.productId, evidenceId: f.evidenceId, replacedById: randomUUID() });
@@ -613,7 +616,7 @@ describe('OC-10a part 7: the set, the consent and a cancel', () => {
     const f = await fixture();
     const t = setup();
     const runId = await t.start(f);
-    const guard = new PhotoSetRunGuard(runs, rounds, config);
+    const guard = guardOf();
     const append = () => prisma.$transaction((tx: Prisma.TransactionClient) => guard.mayAppend(tx, { productId: f.productId, evidenceId: f.evidenceId, frameCount: 3, added: 1 }))
       .then(() => null, (thrown: { getStatus: () => number; getResponse: () => Row }) => ({ status: thrown.getStatus(), code: thrown.getResponse().code as string }));
     expect(await append()).toEqual({ status: 409, code: 'PHOTO_MODEL_WORKING' });
@@ -765,7 +768,7 @@ describe('OC-10a part 9: rounds after the first on real rows', () => {
     // The base's six renders were read by the keys of its own row.
     expect(t.reads).toHaveLength(6);
     expect(t.ai.calls[1]).toMatchObject({ maxTokens: 32_000, operationId: `pm-${runId}` });
-    expect(callText(t, 1)).toContain('1. Minder havada duruyor [marked: photo 1; model view front left; image 1 after the sheet]');
+    expect(callText(t, 1)).toContain('1. Minder havada duruyor [marked: photo 1; model view front left; image "Correction 1"]');
     const [, second] = await versionsOf(runId);
     expect(second).toMatchObject({ n: 2, origin: 'CORRECTION', layer: 'SURFACE', parent_version_id: first.id, status: 'RENDERING' });
     const rows = second!.checks as Row[];
@@ -831,8 +834,7 @@ describe('OC-10a part 9: rounds after the first on real rows', () => {
     await toReady(t, runId);
     const [question] = (await t.service.view(f.vendorId, f.productId)).run!.questions;
     expect(question).toMatchObject({ source: 'MODEL', kind: 'TEXT' });
-    expect(await refusal(t.service.answerQuestions({ vendorId: f.vendorId, productId: f.productId, userId: f.userId, body: { answers: [{ questionId: question!.id, answer: { text: '9/10' } }] } })))
-      .toMatchObject({ status: 400, code: 'ANSWER_RATING' });
+    // A vendor's text answer may hold numbers such as "9/10": only model-written text is filtered for ratings (review of part 9).
     await t.service.answerQuestions({ vendorId: f.vendorId, productId: f.productId, userId: f.userId, body: { answers: [{ questionId: question!.id, answer: { text: ' Evet,\tsağda ' } }] } });
     expect(await questionsOf(runId)).toEqual([expect.objectContaining({ status: 'ANSWERED' })]);
     expect(await run(runId)).toMatchObject({ status: 'PENDING', round_origin: 'ANSWER', rounds_used: 1 });
@@ -851,7 +853,7 @@ describe('OC-10a part 9: rounds after the first on real rows', () => {
     const t = setup({ script: [EXAMPLE_DRAFT, revise()] });
     const runId = await t.start(f);
     const first = await toReady(t, runId);
-    const guard = new PhotoSetRunGuard(runs, rounds, config);
+    const guard = guardOf();
     const frame = JSON.stringify([{ width: 64, height: 64, bytes: extra.length, sha256: sha(extra) }]);
     // As the photo-set service does it: the question, then (in the last transaction) the frames and the round together.
     const appendFrame = async (between?: () => Promise<unknown>) => {
@@ -871,17 +873,62 @@ describe('OC-10a part 9: rounds after the first on real rows', () => {
     expect(await refusal(appendFrame())).toMatchObject({ status: 409, code: 'PHOTO_MODEL_WORKING' });
     await q(`UPDATE photo_model_runs SET status = 'READY', step = 'READY', round_id = NULL, round_origin = NULL, round_layer = NULL, round_base_version_id = NULL WHERE id = $1`, [runId]);
 
+    const usedBefore = (await run(runId)).rounds_used as number;
     await appendFrame();
     expect((await one('SELECT frame_count FROM capture_evidence WHERE id = $1', [f.evidenceId])).frame_count).toBe(4);
+    // Review of part 9 (minor 10): the added photos are a round, counted.
+    expect((await run(runId)).rounds_used).toBe(usedBefore + 1);
     expect(await run(runId)).toMatchObject({ status: 'PENDING', step: 'PREPARE', round_origin: 'PHOTOS_ADDED', round_base_version_id: first.id });
     expect(await t.tick()).toEqual(['waiting-worker']);
     expect(callText(t, 1)).toContain('Photos added since the current model was made: Photo 3.');
     expect((await versionsOf(runId))[1]).toMatchObject({ origin: 'PHOTOS_ADDED', parent_version_id: first.id, frame_shas: [...photos, extra].map(sha) });
   });
 
+  it('review of part 9, B1: an author who is not the uploader withdraws between queue and call: their words are not sent again; a withdrawn own author ends the round unsent and it is given back', async () => {
+    const f = await fixture();
+    const designer = randomUUID();
+    ids.users.push(designer);
+    await q(`INSERT INTO users(id, email, password_hash, role, name, updated_at) VALUES ($1, $2, 'x', 'VENDOR_USER', 'OC-10a 9', now())`, [designer, `oc10a9-${designer}@test.local`]);
+    await q(`INSERT INTO user_consents(id, user_id, type, text_version, text_sha256, locale, client) VALUES ($1, $2, 'OBJECT_CAPTURE', 2, $3, 'tr', 'check')`, [randomUUID(), designer, 'a'.repeat(64)]);
+    const t = setup({ script: [EXAMPLE_DRAFT, revise(), revise()] });
+    const runId = await t.start(f);
+    await toReady(t, runId);
+    const correct = (userId: string, text: string) => t.service.queueCorrection({ vendorId: f.vendorId, productId: f.productId, userId, body: { layer: 'SURFACE', points: [{ text, counts: { DOORS: 3 } }] } });
+
+    // Round 1 by the designer makes version 2.
+    await correct(designer, 'Kapaklar kırmızı');
+    expect(await t.tick()).toEqual(['waiting-worker']);
+    expect(await rendered((await versionsOf(runId))[1]!)).toBe(true);
+    expect(await t.tick()).toEqual(['ready']);
+
+    // Round 2 by the uploader; the designer withdraws before it runs: the designer's sentence and count stay out.
+    await correct(f.userId, 'Raf daha alçak');
+    await q(`UPDATE user_consents SET withdrawn_at = now() WHERE user_id = $1 AND type = 'OBJECT_CAPTURE'`, [designer]);
+    expect(await t.tick()).toEqual(['waiting-worker']);
+    const text = callText(t, 2);
+    expect(text).toContain('Raf daha alçak');
+    expect(text).not.toContain('Kapaklar kırmızı');
+    expect(await rendered((await versionsOf(runId))[2]!)).toBe(true);
+    expect(await t.tick()).toEqual(['ready']);
+
+    // Round 3 by the designer, who withdraws after queueing it: the round ends as CONSENT_WITHDRAWN, nothing is sent,
+    // and (no paid call was started: minor 5) it is given back.
+    // The designer grants the consent again (a new row, as a grant writes one), queues a round, and withdraws once more.
+    await q(`INSERT INTO user_consents(id, user_id, type, text_version, text_sha256, locale, client) VALUES ($1, $2, 'OBJECT_CAPTURE', 2, $3, 'tr', 'check')`, [randomUUID(), designer, 'a'.repeat(64)]);
+    await correct(designer, 'Kapaklar yine kırmızı');
+    const queued = await run(runId);
+    await q(`UPDATE user_consents SET withdrawn_at = now() WHERE user_id = $1 AND type = 'OBJECT_CAPTURE'`, [designer]);
+    expect(await t.tick()).toEqual(['failed']);
+    expect(t.ai.calls).toHaveLength(3);
+    expect(await run(runId)).toMatchObject({ status: 'READY', failure_code: 'CONSENT_WITHDRAWN', round_id: null, rounds_used: (queued.rounds_used as number) - 1 });
+    expect((await t.service.view(f.vendorId, f.productId)).run).toMatchObject({ reason: 'CONSENT_WITHDRAWN' });
+  });
+
   it('the size answer changes the product\'s own size in the transaction that answers the question; the run goes on at DRAFT', async () => {
     const f = await fixture();
     const t = setup();
+    // The route answers only once the size check is calibrated (review of part 9, minor 1); switched on for this case.
+    t.service.sizeQuestionCalibrated = () => true;
     const runId = await t.start(f);
     // The run is made to wait as the runner makes it when the size thresholds are calibrated (`waitForVendor`, part 7).
     const claimed = await runs.claim();

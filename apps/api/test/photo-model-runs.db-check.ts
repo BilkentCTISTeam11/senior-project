@@ -989,6 +989,8 @@ describe('OC-10a part 2b: corrections, answers and the caps', () => {
     await rounds.queueRound({ vendorId: f.vendorId, runId: id, createdById: f.userId, caps, round: correction(v1, 1) });
     const claimed = await claimOf(id);
     await runs.advance(claimed, 'REVISE');
+    // The round's paid call was started: a round that fails before any start is given back (review of part 9, minor 5).
+    expect(await runs.noteCall({ ...claimed, step: 'REVISE' }, 'REVISE', 'revise')).toMatchObject({ kind: 'NOTED' });
     await runs.advance({ ...claimed, step: 'REVISE' }, 'BUILD');
     const made = (await runs.recordVersion({ ...claimed, step: 'BUILD' }, newVersion()))!;
     await setRun(id, { worker_deadline_at: PAST });
@@ -1383,6 +1385,8 @@ describe('OC-10a part 2b: the database review (M2 to M6 and the minors)', () => 
     const claimed = await claimOf(id);
     expect((await rounds.answersOfRound(id, roundId)).map((row) => [row.code, row.answer])).toEqual([['LEG_COUNT', { count: 3 }]]);
     await runs.advance(claimed, 'REVISE');
+    // The round's paid call was started: a round that fails before any start is given back (review of part 9, minor 5).
+    expect(await runs.noteCall({ ...claimed, step: 'REVISE' }, 'REVISE', 'revise')).toMatchObject({ kind: 'NOTED' });
     await runs.advance({ ...claimed, step: 'REVISE' }, 'BUILD');
     const made = (await runs.recordVersion({ ...claimed, step: 'BUILD' }, newVersion({ questions: [{ source: 'CHECK', code: 'PART_FLOATS', kind: 'YES_NO' }] })))!;
     expect(await runs.recordRenderResult({ versionId: made.id, runId: id, n: 2, tries: 1, failureCode: 'RENDER_FAILED' })).toBe(true);

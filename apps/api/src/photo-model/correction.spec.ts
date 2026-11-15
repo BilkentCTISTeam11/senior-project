@@ -106,19 +106,46 @@ describe('a correction round (D6)', () => {
     expect(point(`${'ş'.repeat(299)}\u0007`)).toMatchObject({ ok: true });
     expect(point('ş'.repeat(301))).toEqual({ ok: false, code: 'TEXT_INVALID' });
     expect(point('\u0000\u0001 ')).toEqual({ ok: false, code: 'TEXT_INVALID' });
-    for (const text of ['Bu model 8/10', 'yüzde 70 benziyor', '5 yıldız', 'kalite puanı: 7']) expect(point(text)).toEqual({ ok: false, code: 'TEXT_RATING' });
     expect(point('Bu bir L olmalı, üçgen değil')).toMatchObject({ ok: true });
     expect(point('Minder havada duruyor; 3 çubuk küçük halkaya birleşir')).toMatchObject({ ok: true });
   });
+
+  it('review of part 9, decision 1: a vendor\'s amounts that read like ratings are ordinary text ("1/2", "%20 daha geniş")', () => {
+    for (const text of ['Raf yüksekliğin 1/2 si kadar', '%20 daha geniş', 'Bu model 8/10', '5 yıldız']) expect(point(text)).toMatchObject({ ok: true, point: { text } });
+    // The rating filter stays on the model's own questions.
+    expect(readsAsRating('Kalite 8/10 mu?')).toBe(true);
+  });
+
+  it('review of part 9, M4: invisible format characters are taken out (zero-width, word joiner, BOM, soft hyphen, tag characters); the emoji joiner stays', () => {
+    const tags = String.fromCodePoint(0xE0049, 0xE0067, 0xE006E, 0xE006F, 0xE0072, 0xE0065);
+    expect(point(`Ra${String.fromCharCode(0x200B)}f a${String.fromCharCode(0x2060)}lçak${String.fromCharCode(0xFEFF)}${tags} ol${String.fromCharCode(0x00AD)}sun`)).toMatchObject({ ok: true, point: { text: 'Raf alçak olsun' } });
+    for (const code of [0x200B, 0x200C, 0x200E, 0x200F, 0x2060, 0xFEFF]) expect(cleanSentence(`a${String.fromCharCode(code)}b`)).toBe('ab');
+    const family = `👨${String.fromCharCode(0x200D)}👩`;
+    expect(cleanSentence(`renk ${family}`)).toBe(`renk ${family}`);
+    // A sentence of nothing but invisible characters is empty.
+    expect(point(tags)).toEqual({ ok: false, code: 'TEXT_INVALID' });
+  });
+
+  it('review of part 9, minors 7 and 12: a rectangle has exactly x, y, w, h; cut back to the edge it stays at least a hundredth', () => {
+    expect(parseRect({ ...rect, z: 1 })).toBeNull();
+    // Inside the slack (x + w ≤ 1.0001), but cut back to the edge it would be 0.0099 wide: refused, never under the minimum.
+    expect(parseRect({ x: 0.99008, y: 0, w: 0.01, h: 0.5 })).toBeNull();
+    expect(parseRect({ x: 0.99, y: 0.5, w: 0.0100004, h: 0.5 })).toEqual({ x: 0.99, y: 0.5, w: 0.01, h: 0.5 });
+    expect(point2({ photo: { index: 1, rect: { ...rect, extra: true } } })).toEqual({ ok: false, code: 'PHOTO_MARK_INVALID' });
+  });
 });
+
+const point2 = (over: Record<string, unknown>) => parseCorrectionPoint({ text: 'x', ...over }, context);
 
 const point = (text: string) => parseCorrectionPoint({ text }, context);
 
 describe('part 9: a free-text answer', () => {
-  it('is cleaned and capped like a correction sentence, and never a rating', () => {
+  it('is cleaned and capped like a correction sentence; a rating-like amount is ordinary text; nothing beside the one field', () => {
     expect(parseAnswer({ kind: 'TEXT', options: [] }, { text: ' Arka\tayak\u0000 yok ' })).toEqual({ text: 'Arka ayak yok' });
     expect(parseAnswer({ kind: 'TEXT', options: [] }, { text: 'x'.repeat(301) })).toBeNull();
-    expect(parseAnswer({ kind: 'TEXT', options: [] }, { text: '9/10 iyi' })).toBeNull();
+    expect(parseAnswer({ kind: 'TEXT', options: [] }, { text: '%20 daha geniş' })).toEqual({ text: '%20 daha geniş' });
+    expect(parseAnswer({ kind: 'COUNT', options: [] }, { count: 3, text: 'x' })).toBeNull();
+    expect(parseAnswer({ kind: 'YES_NO', options: [] }, { yes: true, extra: 1 })).toBeNull();
   });
 });
 
