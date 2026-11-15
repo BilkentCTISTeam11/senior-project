@@ -288,7 +288,9 @@ describe('buildings', () => {
     const u = await premium();
     const b = await building(u);
     const a = await rect(u, 'A');
-    await addUnit(u, b.building.id, { homeId: a.homeId, unitNo: '3' }).expect(201);
+    // With a level mapping: the mapping's NO ACTION foreign key to the level is the case a plain cascade trips over.
+    const hl = (await homeOf(u, a.homeId)).levels[0]!.id;
+    await addUnit(u, b.building.id, { homeId: a.homeId, unitNo: '3', mappings: [{ homeLevelId: hl, buildingLevelId: levelId(b, 'Zemin') }] }).expect(201);
     await t.http().post(`${api}/users/me/delete`).set(as(u)).send({ password: u.password }).expect((res) => expect([200, 201, 202]).toContain(res.status));
     expect(await t.prisma.building.count({ where: { userId: u.id } })).toBe(0);
     expect(await t.prisma.buildingUnit.count({ where: { buildingId: b.building.id } })).toBe(0);

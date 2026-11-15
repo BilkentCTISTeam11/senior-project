@@ -168,6 +168,9 @@ export class AccountDeletionService implements OnApplicationBootstrap, OnApplica
           await tx.design.updateMany({ where: { userId, deletedAt: null }, data: { deletedAt: now } });
           await tx.room.updateMany({ where: { userId, deletedAt: null }, data: { deletedAt: now } });
           // P3-8a §4: building names, unit numbers and deed areas must not survive the anonymisation (the User cascade only fires at the hard delete).
+          // Units (with their level mappings) go first: a plain cascade deletes the levels before the mappings and the mapping's
+          // NO ACTION foreign key to the level then fails (23503), the same order as BuildingsService.remove.
+          await tx.buildingUnit.deleteMany({ where: { building: { userId } } });
           await tx.building.deleteMany({ where: { userId } });
           await tx.accountDeletion.update({ where: { userId }, data: { contentRemovedAt: now } });
         },
