@@ -86,6 +86,11 @@ final class RoomFrameTap {
 
   static func metadata(session: ARSession, viewport: CGSize, orientation: UIInterfaceOrientation) -> FrameMetadata? {
     guard viewport.width > 0, viewport.height > 0, let frame = session.currentFrame else { return nil }
+    return metadata(frame: frame, viewport: viewport, orientation: orientation)
+  }
+  /// The same numbers from a frame the caller already holds (M9-6: the live box overlay reads the camera model and `projectPoint` from one frame). Never retains it.
+  static func metadata(frame: ARFrame, viewport: CGSize, orientation: UIInterfaceOrientation) -> FrameMetadata? {
+    guard viewport.width > 0, viewport.height > 0 else { return nil }
     let camera = frame.camera
     guard camera.intrinsics.columns.0.x.isFinite, camera.intrinsics.columns.0.x > 0,
       camera.intrinsics.columns.1.y.isFinite, camera.intrinsics.columns.1.y > 0,

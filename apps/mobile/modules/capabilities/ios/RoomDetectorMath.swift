@@ -286,8 +286,13 @@ struct DetectorCluster {
   let surfaceId: String?
   var n = 0
   var maxScore: Float = 0
-  var points: [SIMD3<Float>] = []
-  var sizes: [SIMD2<Float>] = []
+  /// M9-6 S0: the medians are cached and recomputed by the `didSet` observers, so a direct assignment (a test, a merge) is seen too.
+  /// A property observer does not run inside an initialiser, so the explicit `init` below computes both caches itself.
+  var points: [SIMD3<Float>] = [] { didSet { medianPosition = Self.medianPoint(points) } }
+  var sizes: [SIMD2<Float>] = [] { didSet { medianSize = Self.medianSize(sizes) } }
+  /// The cached `position` / `size` medians; read-only outside the struct.
+  private(set) var medianPosition = SIMD3<Float>.zero
+  private(set) var medianSize = SIMD2<Float>.zero
   /// Horizontal unit directions from the camera to each hit (x, z), kept like `points`.
   var views: [SIMD2<Float>] = []
   /// Set on a wall box that absorbed its neighbours (`detectorMergeWallBoxes`): the union rectangle's centre, size and view.
@@ -309,11 +314,26 @@ struct DetectorCluster {
   var c4 = DetectorC4Evidence()
   /// Minted at the cluster's first fuse and never changed (a wall merge keeps its lead's id); `det:<clusterId>` is the saved object's sourceId.
   var clusterId = UUID().uuidString.lowercased()
-  var position: SIMD3<Float> {
-    positionOverride ?? SIMD3(median(points.map(\.x)), median(points.map(\.y)), median(points.map(\.z)))
+  /// The memberwise initialiser the struct had before the cache (same labels, order and defaults), plus the cache: `points` and `sizes` passed here are
+  /// median-ed once, which the `didSet` observers cannot do inside an initialiser.
+  init(cls: String, entry: RoomDetectorClass, surface: String, surfaceId: String?, n: Int = 0, maxScore: Float = 0, points: [SIMD3<Float>] = [], sizes: [SIMD2<Float>] = [],
+       views: [SIMD2<Float>] = [], merged: Bool = false, mergedFrom: Int = 1, positionOverride: SIMD3<Float>? = nil, sizeOverride: SIMD2<Float>? = nil,
+       viewOverride: SIMD2<Float>? = nil, overlap: String? = nil, tier: String? = nil, conflict: RoomMarkConflict? = nil, obsN: Int = 0, scoreSum: Float = 0,
+       altStats: [String: DetectorAltStat] = [:], c4: DetectorC4Evidence = DetectorC4Evidence(), clusterId: String = UUID().uuidString.lowercased()) {
+    self.cls = cls; self.entry = entry; self.surface = surface; self.surfaceId = surfaceId
+    self.n = n; self.maxScore = maxScore; self.points = points; self.sizes = sizes; self.views = views
+    self.merged = merged; self.mergedFrom = mergedFrom; self.positionOverride = positionOverride; self.sizeOverride = sizeOverride; self.viewOverride = viewOverride
+    self.overlap = overlap; self.tier = tier; self.conflict = conflict; self.obsN = obsN; self.scoreSum = scoreSum; self.altStats = altStats; self.c4 = c4; self.clusterId = clusterId
+    medianPosition = Self.medianPoint(points); medianSize = Self.medianSize(sizes)
   }
-  var size: SIMD2<Float> { sizeOverride ?? SIMD2(median(sizes.map(\.x)), median(sizes.map(\.y))) }
-  private func median(_ values: [Float]) -> Float {
+  var position: SIMD3<Float> { positionOverride ?? medianPosition }
+  var size: SIMD2<Float> { sizeOverride ?? medianSize }
+  /// The per-axis median of the observations, exactly the arithmetic the computed `position` / `size` used before the cache (empty is 0).
+  static func medianPoint(_ points: [SIMD3<Float>]) -> SIMD3<Float> {
+    SIMD3(median(points.map(\.x)), median(points.map(\.y)), median(points.map(\.z)))
+  }
+  static func medianSize(_ sizes: [SIMD2<Float>]) -> SIMD2<Float> { SIMD2(median(sizes.map(\.x)), median(sizes.map(\.y))) }
+  private static func median(_ values: [Float]) -> Float {
     let s = values.sorted(); return s.isEmpty ? 0 : (s[(s.count - 1) / 2] + s[s.count / 2]) / 2
   }
   /// The mean viewing direction on the floor plane: a floor item's fused point is its front-bottom edge, so the
@@ -415,6 +435,12 @@ let detectorReflectionKey = "decor.wall_art"
 /// the others are `absorbed`.
 func detectorMergeWallBoxes(_ clusters: inout [DetectorCluster], absorbed: inout Set<Int>, manual: [DetectorManualPoint],
                             liveWalls: [RoomWallSnapshot], liveOpenings: [RoomOpeningSnapshot]) {
+  var leadOf: [Int: Int] = [:]
+  detectorMergeWallBoxes(&clusters, absorbed: &absorbed, manual: manual, liveWalls: liveWalls, liveOpenings: liveOpenings, leadOf: &leadOf)
+}
+/// `leadOf` maps each absorbed index to its lead's (M9-6: the live display hands a box over only along a real merge).
+func detectorMergeWallBoxes(_ clusters: inout [DetectorCluster], absorbed: inout Set<Int>, manual: [DetectorManualPoint],
+                            liveWalls: [RoomWallSnapshot], liveOpenings: [RoomOpeningSnapshot], leadOf: inout [Int: Int]) {
   struct Candidate { let index: Int; let hit: SurfaceHit; let rect: CGRect; let whole: Bool }
   var groups: [String: [Candidate]] = [:], groupOrder: [String] = []
   for index in clusters.indices {
@@ -487,7 +513,7 @@ func detectorMergeWallBoxes(_ clusters: inout [DetectorCluster], absorbed: inout
       m.sizeOverride = SIMD2(Float(maxX - minX), Float(maxY - minY))
       m.viewOverride = simd_length(viewSum) > 1e-3 ? simd_normalize(viewSum) : nil
       clusters[lead.index] = m
-      for item in ordered where item.index != lead.index { absorbed.insert(item.index) }
+      for item in ordered where item.index != lead.index { absorbed.insert(item.index); leadOf[item.index] = lead.index }
     }
   }
 }
@@ -634,9 +660,17 @@ func detectorRoomPlanOverlap(_ point: SIMD3<Float>, objects: [RoomColorObject]) 
   }
   return best.map { ($0.0, $0.1) }
 }
+/// M9-6 S0: seconds between two live mark plans (spec 4.2): 25 x the last plan's wall time (0.025 s per ms), which keeps a plan within 4 % of the detector queue
+/// (the 0.9 s floor makes it smaller below 36 ms; only the 5 s cap, from plans of 200 ms or more, can exceed 4 %).
+/// 0.9 and not 1.0, so a 1 Hz tap with timer tolerance does not skip every other frame. A nonfinite time takes the cap.
+func detectorLivePlanInterval(lastPlanMs: Double) -> Double {
+  guard lastPlanMs.isFinite else { return 5 }
+  return min(5, max(0.9, 0.025 * lastPlanMs))
+}
 /// `clusters` is the input with merged wall boxes in place of their best member; absorbed members keep their own data.
 /// `c4` (M9-1d C4): the verdict of every cluster that reached the C4 rules, by index; they only act when `DetectorC4Context.enabled`.
-struct DetectorMarkPlan { let reasons: [String]; let clusters: [DetectorCluster]; var c4: [DetectorC4Verdict?] = [] }
+/// `mergedInto` (M9-6): absorbed (`merged`) index -> the index of the lead that absorbed it, wall and ground merges alike; it changes no reason or cluster.
+struct DetectorMarkPlan { let reasons: [String]; let clusters: [DetectorCluster]; var c4: [DetectorC4Verdict?] = []; var mergedInto: [Int: Int] = [:] }
 /// Reasons in input order. First the wall boxes of box-like keys merge (`merged` for the absorbed ones). Clusters are then
 /// visited by `detectorRank` (ties keep input order): the single-cluster rules; then the live surface (a wall cluster whose
 /// wall cannot be resolved is `unplaceable`); for glass-prone wall classes, a point inside a live door or window is an
@@ -657,8 +691,8 @@ func detectorMarkPlan(_ input: [DetectorCluster], manual: [DetectorManualPoint],
                       c4: DetectorC4Context? = nil) -> DetectorMarkPlan {
   var clusters = input, absorbed = Set<Int>()
   let c4On = c4?.enabled == true
-  detectorMergeWallBoxes(&clusters, absorbed: &absorbed, manual: manual, liveWalls: liveWalls, liveOpenings: liveOpenings)
   var leadOf: [Int: Int] = [:]
+  detectorMergeWallBoxes(&clusters, absorbed: &absorbed, manual: manual, liveWalls: liveWalls, liveOpenings: liveOpenings, leadOf: &leadOf)
   detectorMergeGroundClusters(&clusters, absorbed: &absorbed, manual: manual,
     gate: c4On ? { a, b in
       // L2 gates only same-key ceiling lights; any other ceiling class (an undecidable gate included) merges by the old rules.
@@ -767,7 +801,7 @@ func detectorMarkPlan(_ input: [DetectorCluster], manual: [DetectorManualPoint],
       for i in clusters.indices where reasons[i] == "eligible" && verdicts[i]?.tierLow == true { clusters[i].tier = "low" }
     }
   }
-  return DetectorMarkPlan(reasons: reasons, clusters: clusters, c4: c4 == nil ? [] : verdicts)
+  return DetectorMarkPlan(reasons: reasons, clusters: clusters, c4: c4 == nil ? [] : verdicts, mergedInto: leadOf)
 }
 /// The `clusters` rows of the raw-scan block, best rank first (`ranked`); `clusters` are the plan's input (a merged row's `lead` is its lead's own
 /// observation), `marked` its output. Pure so the host tests can compare it with and without C4 (the only C4 member is `c4`).
