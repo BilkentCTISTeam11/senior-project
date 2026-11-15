@@ -11,12 +11,14 @@ import {
   RaisedAreaSchema,
   RoomOpeningSchema,
   RoomStructureSchema,
+  RoomZoneSchema,
   spaceToHome,
   StairParamsSchema,
   StructureOpeningSchema,
   Vec2Schema,
   type RaisedArea,
   type RoomDocument,
+  type RoomZone,
   type Vec2,
 } from '@keyif/scene-schema';
 import { hasCapturedStairs, stairFootprintChanged, stairFootprintOutsideRoom, placementMoved, placementPoseChanged, placementStairRewrites, stairOverlapEntry, stairScanObjectsOf, type StairScanObject, stairPairOverlapArea, stairRoomEligible, STAIR_OVERLAP_MIN_AREA, type PlacementPose } from '@keyif/scene-engine';
@@ -77,6 +79,8 @@ export interface HomeSpaceRoomView {
   structures: NonNullable<RoomDocument['structures']>;
   /** P3-3c C0: raised floor areas (dollhouse); `[]` when none or unreadable. */
   raisedAreas: RaisedArea[];
+  /** P3-4: the room's zones (open plan), room frame; the key is absent when the room has none or they are unreadable. */
+  zones?: RoomZone[];
   /** P3-6k: RoomPlan saw a stair in this room (a visible captured `structure.stairs` object); false when none or unreadable. */
   hasCapturedStairs: boolean;
   /** P3-6l: the room's scanned stairs boxes, geometry and category only (room frame); `[]` when none or unreadable. */
@@ -176,6 +180,8 @@ const RoomGeometrySchema = z.object({
   structures: RoomStructureSchema.array().nullish().transform((v) => v ?? []).catch([]),
   // P3-3c C0: raised floor areas for the dollhouse, read leniently like `structures`.
   raisedAreas: RaisedAreaSchema.array().nullish().transform((v) => v ?? []).catch([]),
+  // P3-4: the zones of an open-plan room, read leniently like `structures`.
+  zones: RoomZoneSchema.array().nullish().transform((v) => v ?? []).catch([]),
   // P3-6k: only the captured objects whose category mentions a stair (see the query); the engine decides what counts.
   stairObjects: z.array(z.unknown()).nullish().transform((v) => v ?? []).catch([]),
 }).transform(({ stairObjects, ...geometry }) => ({ ...geometry, hasCapturedStairs: hasCapturedStairs(stairObjects), stairObjects: stairScanObjectsOf(stairObjects) }));
@@ -183,10 +189,10 @@ export type RoomGeometry = z.infer<typeof RoomGeometrySchema>;
 
 export async function roomGeometries(db: Tx, roomIds: string[]): Promise<Map<string, RoomGeometry | null>> {
   if (roomIds.length === 0) return new Map();
-  const rows = await db.$queryRaw<{ id: string; floor_polygon: unknown; openings: unknown; structure_openings: unknown; structures: unknown; raised_areas: unknown; stair_objects: unknown }[]>`
+  const rows = await db.$queryRaw<{ id: string; floor_polygon: unknown; openings: unknown; structure_openings: unknown; structures: unknown; raised_areas: unknown; zones: unknown; stair_objects: unknown }[]>`
     SELECT id, document->'floorPolygon' AS floor_polygon, document->'openings' AS openings,
            document->'structureOpenings' AS structure_openings, document->'structures' AS structures,
-           document->'raisedAreas' AS raised_areas,
+           document->'raisedAreas' AS raised_areas, document->'zones' AS zones,
            (SELECT COALESCE(jsonb_agg(jsonb_build_object('category', o->'category', 'rawCategory', o->'rawCategory', 'visible', o->'visible', 'width', o->'width', 'depth', o->'depth', 'height', o->'height', 'position', o->'position', 'rotationY', o->'rotationY')), '[]'::jsonb)
               FROM jsonb_array_elements(CASE WHEN jsonb_typeof(document->'capturedObjects') = 'array' THEN document->'capturedObjects' ELSE '[]'::jsonb END) AS o
              WHERE jsonb_typeof(o) = 'object' AND lower(COALESCE(o->>'category', '')) LIKE '%stair%') AS stair_objects
@@ -198,6 +204,7 @@ export async function roomGeometries(db: Tx, roomIds: string[]): Promise<Map<str
       structureOpenings: r.structure_openings,
       structures: r.structures,
       raisedAreas: r.raised_areas,
+      zones: r.zones,
       stairObjects: r.stair_objects,
     });
     return [r.id, parsed.success ? parsed.data : null];
@@ -232,6 +239,7 @@ export function homeSpaceView(
       structureOpenings: doc?.structureOpenings ?? [],
       structures: doc?.structures ?? [],
       raisedAreas: doc?.raisedAreas ?? [],
+      ...(doc?.zones.length ? { zones: doc.zones } : {}),
       hasCapturedStairs: doc?.hasCapturedStairs ?? false,
       stairObjects: doc?.stairObjects ?? [],
       invalid: doc === null,

@@ -17,6 +17,8 @@ import {
   CeilingFrameSchema,
   RaisedAreaSchema,
   RoomStructureSchema,
+  RoomZoneSchema,
+  type RoomZone,
   SCHEMA_VERSION,
   WALL_ID_PATTERN,
   rectangularRoomPolygon,
@@ -25,6 +27,7 @@ import {
 import {
   captureStatus,
   captureReportView,
+  clipZonesToFloor,
   deriveSplitRegion,
   footprintInsidePolygon,
   type CaptureReport,
@@ -40,7 +43,9 @@ import {
   apertureRectanglesOverlap,
   reanchorStructures,
   reconcileWallIds,
+  resolveZones,
   roomCaptureFingerprint,
+  shiftZones,
   signedArea,
   validateCeilingAreas,
   validatePolygon,
@@ -113,6 +118,8 @@ export interface RoomView {
   spaceId: string | null;
   /** CV2-16d0b: PATCH only; the designs this edit rewrote (rails and curtains followed a moved window), with their new versions. */
   designVersions?: { id: string; version: number }[];
+  /** P3-4: PATCH only, present only when above 0: how many stored zones a floor polygon edit dropped because they no longer fit. */
+  zonesDropped?: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -199,6 +206,8 @@ export class RoomsService {
       dto.ceilingAreas === undefined ? [] : dto.ceilingAreas,
       dto.ceilingFrame,
       dto.structures === undefined ? [] : dto.structures,
+      [],
+      { zonesInput: dto.zones },
     ).then((r) => r.room);
   }
 
@@ -216,6 +225,8 @@ export class RoomsService {
       dto.ceilingAreas === undefined ? [] : dto.ceilingAreas,
       dto.ceilingFrame,
       dto.structures === undefined ? [] : dto.structures,
+      [],
+      { zonesInput: dto.zones },
     ).then((r) => r.room);
   }
 
@@ -239,6 +250,8 @@ export class RoomsService {
       doc.ceilingAreas,
       doc.ceilingFrame,
       doc.structures ?? [],
+      [],
+      { zonesInput: doc.zones },
     ).then((r) => r.room);
   }
 
@@ -295,7 +308,7 @@ export class RoomsService {
     const captured = captureStructureIds(dto.structures, dto.structureOpenings ?? []);
     const created = await this.create(userId, dto.name, RoomSource.CAPTURE, CapabilityClass.A,
       dto.floorPolygon, dto.ceilingHeight, dto.openings, captureIds(dto.raisedAreas), captureIds(dto.ceilingAreas), undefined, captured.structures, capturedObjects,
-      { tx, surfaceColors: dto.surfaceColors, withHome: options.withHome, intoLiveHome: options.intoLiveHome, structureOpeningsInput: captured.structureOpenings });
+      { tx, surfaceColors: dto.surfaceColors, withHome: options.withHome, intoLiveHome: options.intoLiveHome, structureOpeningsInput: captured.structureOpenings, zonesInput: dto.zones });
     if (!current || (dto.consent === true && consentVersion > highest)) await tx.userConsent.create({ data: { userId, type: ConsentType.CAPTURE, textVersion: consentVersion } });
     return created;
   }
@@ -385,6 +398,14 @@ export class RoomsService {
         : dto.floorPolygon
           ? reanchorStructures(current.structures ?? [], current.floorPolygon, dto.floorPolygon)
           : (current.structures ?? []);
+    // P3-4: zones sent with the request are the new set (validated against the new floor, never clipped); omitted ones are carried
+    // over and follow a floor polygon edit (`buildZones`). Without zones in either place nothing is passed on.
+    const zonesInput: ZonesInput =
+      dto.zones !== undefined
+        ? { zones: dto.zones }
+        : current.zones?.length
+          ? { zones: current.zones, carriedFrom: current.floorPolygon }
+          : {};
     // Ids are unique across both opening lists: scene finishes and fitted products are keyed by them.
     const structureOpenings = dto.structureOpenings
       ? this.buildStructureOpenings(
@@ -396,7 +417,7 @@ export class RoomsService {
       : (current.structureOpenings ?? []);
     // The stored polygon is anchored at (0,0); `originShift` is where the new polygon's minimum corner sits in that
     // frame, i.e. how far the room's local origin moves (P3-0 §5.3 B4).
-    const { document, originShift } = this.buildDocument(
+    const { document, originShift, zonesDropped } = this.buildDocument(
       existing.source,
       existing.originClass,
       polygon,
@@ -417,6 +438,7 @@ export class RoomsService {
       // Carried-over openings follow their wall out; ones the client just sent must be valid.
       dto.structureOpenings === undefined,
       (input) => reconcileWallIds(current.floorPolygon, current.walls, input, dto.wallIds ?? undefined).walls,
+      zonesInput,
     );
     assertOpeningKinds(dto.openings ?? [], dto.structureOpenings ?? []);
     // A design-share copy (`copyDocument`) keeps source CAPTURE but has no scanned objects and no capture status: nothing was scanned
@@ -507,6 +529,7 @@ export class RoomsService {
     return {
       ...this.view(room, room._count.designs),
       designVersions: reconciled.map((d) => ({ id: d.id, version: d.version + 1 })),
+      ...(zonesDropped > 0 ? { zonesDropped } : {}),
     };
   }
 
@@ -902,9 +925,11 @@ export class RoomsService {
       intoLiveHome?: boolean;
       /** P3-2g §5.2: interior-wall openings of a capture; their `structureId`s already name the new structure ids. */
       structureOpeningsInput?: StructureOpeningInputDto[];
+      /** P3-4: the zones of the new room, in the frame of `polygon`; a failing set is a 400 `ZONES_INVALID`. */
+      zonesInput?: unknown;
     } = {},
   ): Promise<{ room: RoomView; originShift: Vec2 }> {
-    const { tx, surfaceColors, withHome = true, intoLiveHome = false, structureOpeningsInput = [] } = options;
+    const { tx, surfaceColors, withHome = true, intoLiveHome = false, structureOpeningsInput = [], zonesInput } = options;
     // P3-0 §5.2: the room and its one-room home are written together; a caller's transaction is reused.
     // P3-2 §5.2: `withHome: false` leaves the space to the caller (a multi-room capture places it in its home).
     // P3-quota §3: the quota check (a new home is a unit) opens the transaction and takes the user lock, so it still
@@ -934,6 +959,9 @@ export class RoomsService {
         structuresInput,
         surfaceColors,
         structureOpenings,
+        undefined,
+        undefined,
+        { zones: zonesInput },
       );
       assertOpeningKinds(openingsInput, structureOpeningsInput);
       const room = await this.persistDocument(db, userId, name, document, source === RoomSource.CAPTURE);
@@ -1003,7 +1031,8 @@ export class RoomsService {
     dropOrphanOpenings = false,
     // CV3-01a: gets the normalised polygon before re-anchoring (the stored frame); new rooms mint.
     wallIdsFor: (polygon: readonly Vec2[]) => RoomWall[] = (polygon) => mintWallIds(polygon.length),
-  ): { document: RoomDocument; originShift: Vec2 } {
+    zonesInput: ZonesInput = {},
+  ): { document: RoomDocument; originShift: Vec2; zonesDropped: number } {
     const polygon = ensureCounterClockwise(
       polygonInput.map(([x, z]) => [round(x), round(z)] as Vec2),
     );
@@ -1139,6 +1168,7 @@ export class RoomsService {
     }
     // Not rounded like the areas: a wall attached at an angle must stay exactly on its room wall.
     const structures = parsedStructures.data.map((s) => ({ ...s, x: s.x - minX, z: s.z - minZ }));
+    const { zones, dropped: zonesDropped } = buildZones(zonesInput, shifted, minX, minZ);
     // Task 50-E: the doors/windows of an interior wall that was removed go with it. Their offsets
     // are along the wall itself, so moving the room needs no shift.
     const structureIds = new Set(structures.map((s) => s.id));
@@ -1158,6 +1188,7 @@ export class RoomsService {
       ceilingFrame: parsedCeilingFrame.data,
       // Omitted when empty, so a room without any stays byte-for-byte what it was before task 40.
       ...(structures.length > 0 ? { structures } : {}),
+      ...(zones.length > 0 ? { zones } : {}),
       ...(surfaceColors === undefined ? {} : { surfaceColors }),
       ...(structureOpenings.length > 0 ? { structureOpenings } : {}),
       walls: roomWalls,
@@ -1196,7 +1227,7 @@ export class RoomsService {
         details: structureOpeningIssues,
       });
     }
-    return { document, originShift: [minX, minZ] };
+    return { document, originShift: [minX, minZ], zonesDropped };
   }
 
   private buildOpenings(
@@ -1344,6 +1375,47 @@ function openingRow(o: RoomDocument['openings'][number]) {
 }
 
 const round = (n: number): number => Math.round(n * 1000) / 1000;
+
+/** P3-4: the zones `buildDocument` is given, in the frame of the polygon sent with them (a client's own frame, like `structures`). */
+interface ZonesInput {
+  zones?: unknown;
+  /** Set when `zones` are the stored zones of an update that sent none: the stored floor they stood in. They follow the floor instead of failing it. */
+  carriedFrom?: readonly Vec2[];
+}
+
+const zonesInvalid = (index: number, reason: string) =>
+  new BadRequestException({ code: 'ZONES_INVALID', message: reason, details: { index, reason } });
+
+const sameRing = (a: readonly Vec2[], b: readonly Vec2[]) =>
+  a.length === b.length && a.every((p, i) => Math.abs(p[0] - b[i]![0]) <= 1e-9 && Math.abs(p[1] - b[i]![1]) <= 1e-9);
+
+/**
+ * P3-4: the zones of a room document, in the stored frame, and how many carried zones were dropped.
+ * - Sent zones (create, or an update with `zones`): moved by the polygon's origin shift like the other room records, then
+ *   `resolveZones` against the NEW floor (split zones get a server-derived polygon). A failure is a 400 `ZONES_INVALID`; nothing is clipped.
+ * - Carried zones (an update without `zones`): if the floor has the same shape they stay exactly as stored, also when the polygon
+ *   was re-sent at another origin (the room moved, the zones go with it). If the shape changed, the walls that did not move did
+ *   not move in the client's frame either, so the zones are shifted by the origin shift (they keep their place against those
+ *   walls, so also in the home frame, where B4 moves the space by the same amount), then `clipZonesToFloor`: split zones are
+ *   derived again, free polygons clipped, and a zone that no longer fits is dropped and counted.
+ */
+function buildZones(input: ZonesInput, floor: readonly Vec2[], minX: number, minZ: number): { zones: RoomZone[]; dropped: number } {
+  if (input.zones === undefined) return { zones: [], dropped: 0 };
+  const parsed = RoomZoneSchema.array().safeParse(input.zones);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0]!;
+    const index = typeof issue.path[0] === 'number' ? issue.path[0] : 0;
+    throw zonesInvalid(index, `${issue.path.slice(1).join('.') || 'zone'}: ${issue.message}`);
+  }
+  if (input.carriedFrom && sameRing(input.carriedFrom, floor)) return { zones: parsed.data, dropped: 0 };
+  // Moved with the polygon; the cut lines are rounded to mm like the raised-area ones.
+  const mm = ([x, z]: Vec2): Vec2 => [round(x), round(z)];
+  const shifted = shiftZones(parsed.data, -minX, -minZ).map((z) => (z.split ? { ...z, split: { ...z.split, a: mm(z.split.a), b: mm(z.split.b) } } : z));
+  if (input.carriedFrom) return clipZonesToFloor(floor, shifted);
+  const resolved = resolveZones(floor, shifted);
+  if (!resolved.ok) throw zonesInvalid(resolved.index, resolved.reason);
+  return { zones: resolved.zones, dropped: 0 };
+}
 
 interface ShiftableArea {
   x: number;

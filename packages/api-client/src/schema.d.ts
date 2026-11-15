@@ -5713,6 +5713,8 @@ export interface components {
             /** @description Room local frame (as submitted) → home frame; required unless placed is false */
             x?: number;
             z?: number;
+            /** @description P3-4: named sub-areas of this one room (at most 8); zones need not tile the floor, the rest belongs to the space itself. A zone breaking a geometry rule is a 400 `ZONES_INVALID` with `details: { index, reason }`. */
+            zones?: components["schemas"]["RoomZoneInputDto"][];
         };
         CaptureHomeRoomResponse: {
             home: components["schemas"]["CaptureHomeRefResponse"];
@@ -5868,6 +5870,8 @@ export interface components {
                 z: number;
             }[];
             surfaceColors?: components["schemas"]["SurfaceColorsInputDto"];
+            /** @description P3-4: named sub-areas of this one room (at most 8); zones need not tile the floor, the rest belongs to the space itself. A zone breaking a geometry rule is a 400 `ZONES_INVALID` with `details: { index, reason }`. */
+            zones?: components["schemas"]["RoomZoneInputDto"][];
         };
         /**
          * @description Clients must tolerate codes added later (log and ignore)
@@ -6479,6 +6483,8 @@ export interface components {
                 x: number;
                 z: number;
             }[];
+            /** @description P3-4: named sub-areas of this one room (at most 8); zones need not tile the floor, the rest belongs to the space itself. A zone breaking a geometry rule is a 400 `ZONES_INVALID` with `details: { index, reason }`. */
+            zones?: components["schemas"]["RoomZoneInputDto"][];
         };
         CreateProductDto: {
             /**
@@ -6654,6 +6660,8 @@ export interface components {
              * @example 4.2
              */
             width: number;
+            /** @description P3-4: named sub-areas of this one room (at most 8); zones need not tile the floor, the rest belongs to the space itself. A zone breaking a geometry rule is a 400 `ZONES_INVALID` with `details: { index, reason }`. */
+            zones?: components["schemas"]["RoomZoneInputDto"][];
         };
         CreateShareDto: {
             /** @description Omitted means no expiry. */
@@ -7135,6 +7143,10 @@ export interface components {
             }[];
             /** @description Columns and interior walls (all kinds); the hosts of `structureOpenings` */
             structures: {
+                [key: string]: unknown;
+            }[];
+            /** @description P3-4: named sub-areas of the room (open plan), room frame, metres: `{ id, name, roomType, polygon, split?, source }`, at most 8. The key is absent when the room has no zones (or they are unreadable); read it as `[]`. */
+            zones?: {
                 [key: string]: unknown;
             }[];
         };
@@ -8704,9 +8716,33 @@ export interface components {
             templateKey: string | null;
             /** Format: date-time */
             updatedAt: string;
+            /** @description P3-4, PATCH only: present only when above 0 - how many stored zones the floor polygon edit dropped because they no longer fit (zones that still fit were clipped to the new floor). Absent when none was dropped. */
+            zonesDropped?: number;
         };
         /** @enum {string} */
         RoomType: "LIVING" | "DINING" | "KITCHEN" | "BEDROOM" | "KIDS" | "BATHROOM" | "WC" | "HALLWAY" | "STUDY" | "LAUNDRY" | "OUTDOOR" | "OFFICE" | "RETAIL" | "HOSPITALITY" | "GYM" | "CLINIC" | "SCHOOL" | "WAREHOUSE";
+        RoomZoneInputDto: {
+            /** @description 1-64 characters of [A-Za-z0-9_-]; unique within the room. Zone ids are kept as sent. */
+            id: string;
+            name: string;
+            /** @description Room frame, metres. Ignored for a zone with `split`: the server derives it. */
+            polygon: number[][];
+            /**
+             * @description The zone's function (the `RoomType` of a space); null = none.
+             * @enum {string|null}
+             */
+            roomType: "LIVING" | "DINING" | "KITCHEN" | "BEDROOM" | "KIDS" | "BATHROOM" | "WC" | "HALLWAY" | "STUDY" | "LAUNDRY" | "OUTDOOR" | "OFFICE" | "RETAIL" | "HOSPITALITY" | "GYM" | "CLINIC" | "SCHOOL" | "WAREHOUSE" | null;
+            /** @enum {string} */
+            source: "SECTION" | "GEOMETRY" | "USER";
+            /** @description A straight cut: the zone is the piece of the floor on `side` of the line a-b, minus the zones before it. `null` is rejected. */
+            split?: components["schemas"]["RoomZoneSplitInputDto"];
+        };
+        RoomZoneSplitInputDto: {
+            a: number[];
+            b: number[];
+            /** @enum {number} */
+            side: 1 | -1;
+        };
         RouteDto: {
             routed: boolean;
         };
@@ -9420,6 +9456,8 @@ export interface components {
             }[];
             /** @description CV3-01a: one id per edge of `floorPolygon`, sent only with it (else WALL_IDS_INVALID). An id is kept when it names a wall of this room and is not repeated; any other is replaced by a new one. Send it with every edit that adds or removes a corner; without it ids carry over only when the walls clearly stay in place. */
             wallIds?: string[];
+            /** @description P3-4: named sub-areas of this one room (at most 8); zones need not tile the floor, the rest belongs to the space itself. A zone breaking a geometry rule is a 400 `ZONES_INVALID` with `details: { index, reason }`. Replaces the zones; omit to leave them unchanged (they follow a floor polygon edit and are clipped to it, see `zonesDropped`), an empty array removes them all. `null` is rejected. */
+            zones?: components["schemas"]["RoomZoneInputDto"][];
         };
         UpdateSpaceDto: {
             /**

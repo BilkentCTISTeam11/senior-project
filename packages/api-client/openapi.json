@@ -1506,6 +1506,14 @@
             "maximum": 10000,
             "minimum": -10000,
             "type": "number"
+          },
+          "zones": {
+            "description": "P3-4: named sub-areas of this one room (at most 8); zones need not tile the floor, the rest belongs to the space itself. A zone breaking a geometry rule is a 400 `ZONES_INVALID` with `details: { index, reason }`.",
+            "items": {
+              "$ref": "#/components/schemas/RoomZoneInputDto"
+            },
+            "maxItems": 8,
+            "type": "array"
           }
         },
         "required": [
@@ -2137,6 +2145,14 @@
           },
           "surfaceColors": {
             "$ref": "#/components/schemas/SurfaceColorsInputDto"
+          },
+          "zones": {
+            "description": "P3-4: named sub-areas of this one room (at most 8); zones need not tile the floor, the rest belongs to the space itself. A zone breaking a geometry rule is a 400 `ZONES_INVALID` with `details: { index, reason }`.",
+            "items": {
+              "$ref": "#/components/schemas/RoomZoneInputDto"
+            },
+            "maxItems": 8,
+            "type": "array"
           }
         },
         "required": [
@@ -4184,6 +4200,14 @@
               "type": "object"
             },
             "type": "array"
+          },
+          "zones": {
+            "description": "P3-4: named sub-areas of this one room (at most 8); zones need not tile the floor, the rest belongs to the space itself. A zone breaking a geometry rule is a 400 `ZONES_INVALID` with `details: { index, reason }`.",
+            "items": {
+              "$ref": "#/components/schemas/RoomZoneInputDto"
+            },
+            "maxItems": 8,
+            "type": "array"
           }
         },
         "required": [
@@ -4726,6 +4750,14 @@
             "description": "metres",
             "example": 4.2,
             "type": "number"
+          },
+          "zones": {
+            "description": "P3-4: named sub-areas of this one room (at most 8); zones need not tile the floor, the rest belongs to the space itself. A zone breaking a geometry rule is a 400 `ZONES_INVALID` with `details: { index, reason }`.",
+            "items": {
+              "$ref": "#/components/schemas/RoomZoneInputDto"
+            },
+            "maxItems": 8,
+            "type": "array"
           }
         },
         "required": [
@@ -6333,6 +6365,14 @@
           },
           "structures": {
             "description": "Columns and interior walls (all kinds); the hosts of `structureOpenings`",
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "zones": {
+            "description": "P3-4: named sub-areas of the room (open plan), room frame, metres: `{ id, name, roomType, polygon, split?, source }`, at most 8. The key is absent when the room has no zones (or they are unreadable); read it as `[]`.",
             "items": {
               "additionalProperties": true,
               "type": "object"
@@ -12407,6 +12447,11 @@
           "updatedAt": {
             "format": "date-time",
             "type": "string"
+          },
+          "zonesDropped": {
+            "description": "P3-4, PATCH only: present only when above 0 - how many stored zones the floor polygon edit dropped because they no longer fit (zones that still fit were clipped to the new floor). Absent when none was dropped.",
+            "minimum": 1,
+            "type": "integer"
           }
         },
         "required": [
@@ -12450,6 +12495,119 @@
           "WAREHOUSE"
         ],
         "type": "string"
+      },
+      "RoomZoneInputDto": {
+        "properties": {
+          "id": {
+            "description": "1-64 characters of [A-Za-z0-9_-]; unique within the room. Zone ids are kept as sent.",
+            "pattern": "^[A-Za-z0-9_-]{1,64}$",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 40,
+            "minLength": 1,
+            "type": "string"
+          },
+          "polygon": {
+            "description": "Room frame, metres. Ignored for a zone with `split`: the server derives it.",
+            "items": {
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            "maxItems": 32,
+            "minItems": 3,
+            "type": "array"
+          },
+          "roomType": {
+            "description": "The zone's function (the `RoomType` of a space); null = none.",
+            "enum": [
+              "LIVING",
+              "DINING",
+              "KITCHEN",
+              "BEDROOM",
+              "KIDS",
+              "BATHROOM",
+              "WC",
+              "HALLWAY",
+              "STUDY",
+              "LAUNDRY",
+              "OUTDOOR",
+              "OFFICE",
+              "RETAIL",
+              "HOSPITALITY",
+              "GYM",
+              "CLINIC",
+              "SCHOOL",
+              "WAREHOUSE",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source": {
+            "enum": [
+              "SECTION",
+              "GEOMETRY",
+              "USER"
+            ],
+            "type": "string"
+          },
+          "split": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RoomZoneSplitInputDto"
+              }
+            ],
+            "description": "A straight cut: the zone is the piece of the floor on `side` of the line a-b, minus the zones before it. `null` is rejected."
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "roomType",
+          "polygon",
+          "source"
+        ],
+        "type": "object"
+      },
+      "RoomZoneSplitInputDto": {
+        "properties": {
+          "a": {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "b": {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "side": {
+            "enum": [
+              1,
+              -1
+            ],
+            "type": "number"
+          }
+        },
+        "required": [
+          "a",
+          "b",
+          "side"
+        ],
+        "type": "object"
       },
       "RouteDto": {
         "properties": {
@@ -14939,6 +15097,14 @@
               "type": "string"
             },
             "maxItems": 40,
+            "type": "array"
+          },
+          "zones": {
+            "description": "P3-4: named sub-areas of this one room (at most 8); zones need not tile the floor, the rest belongs to the space itself. A zone breaking a geometry rule is a 400 `ZONES_INVALID` with `details: { index, reason }`. Replaces the zones; omit to leave them unchanged (they follow a floor polygon edit and are clipped to it, see `zonesDropped`), an empty array removes them all. `null` is rejected.",
+            "items": {
+              "$ref": "#/components/schemas/RoomZoneInputDto"
+            },
+            "maxItems": 8,
             "type": "array"
           }
         },
