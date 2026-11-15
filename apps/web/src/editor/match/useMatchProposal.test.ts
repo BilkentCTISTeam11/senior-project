@@ -80,6 +80,42 @@ describe('M9-4 P1c automatic apply', () => {
     expect(mocks.claim).not.toHaveBeenCalled();
   });
 
+  describe('M9-7a R7: the front veto runs after the AUTO products are fetched', () => {
+    const fridgeBox = obj('f', 'appliances.refrigerator', 3, 0.35, { width: 0.6, depth: 0.7, height: 1.8, source: 'ROOMPLAN' });
+    const coffeeBox = obj('t', 'tables.coffee', 3, 2, { width: 1.2, depth: 0.6, height: 0.45, source: 'ROOMPLAN' });
+    const fridge = product('fridge', { categorySlug: 'buzdolabi', width: 0.7, depth: 0.6, height: 1.8 });
+    const coffee = product('coffee', { categorySlug: 'sehpa', width: 0.6, depth: 1.2, height: 0.45 });
+    // Both candidates were scored sideways: box + 0 = the product's (depth, width).
+    const auto = (id: string, productId: string) => entry(id, { tier: 'AUTO', autoBasis: 'size', candidates: [cand(productId, 0)] });
+    function bootScan(boxes: ReturnType<typeof obj>[], entries: ReturnType<typeof entry>[]) {
+      const base = emptyScene('room');
+      state().load({ designId: 'd', roomId: 'room', name: 't', version: 1, room: scanRoom(boxes), scene: base, products: [] });
+      useEditorStore.setState({ placementLimit: null, sheet: null, cameraMode: 'ORBIT' });
+      useMatchStore.getState().reset('room', 'd');
+      useMatchStore.setState({ proposal: proposalOf(entries), runId: 'r1', status: 'READY', stale: false, disabled: false, design: undefined });
+    }
+
+    it('every pick vetoed: skipped, the products were fetched first, and no claim is made', async () => {
+      bootScan([fridgeBox], [auto('f', 'fridge')]);
+      mocks.fetchProducts.mockResolvedValue([fridge]);
+      expect(await runAutoApply(deps(), new Set())).toBe('skipped');
+      expect(mocks.fetchProducts).toHaveBeenCalledTimes(1); // the veto needs the product dimensions, so it can only run after the fetch
+      expect(mocks.claim).not.toHaveBeenCalled();
+      expect(state().scene!.items).toHaveLength(0);
+    });
+
+    it('a mixed list claims once and places only the kept picks', async () => {
+      bootScan([fridgeBox, coffeeBox], [auto('f', 'fridge'), auto('t', 'coffee')]);
+      mocks.fetchProducts.mockResolvedValue([fridge, coffee]);
+      expect(await runAutoApply(deps(), new Set())).toBe('applied');
+      expect(mocks.claim).toHaveBeenCalledTimes(1);
+      const items = state().scene!.items.filter((i) => i.origin === 'MATCH');
+      expect(items.map((i) => i.productId)).toEqual(['coffee']);
+      expect(items[0]!.rotationY).toBeCloseTo(Math.PI / 2, 9); // the sideways scored front-less table is turned
+      expect(useMatchStore.getState().auto?.itemIds).toEqual([items[0]!.id]);
+    });
+  });
+
   it('a default spot of a new room does not make the design non-fresh', async () => {
     boot({ items: [{ id: 'spot', productId: 'spotlight', variantId: null, assetVersion: 1, position: { x: 1, y: 2.6, z: 1 }, rotationY: 0, anchor: 'CEILING', origin: 'MANUAL' }], spots: ['spot'] });
     expect(await runAutoApply(deps(), new Set())).toBe('applied');

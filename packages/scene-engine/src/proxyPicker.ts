@@ -27,7 +27,10 @@ export interface ProxyTemplate {
   glbUrl: string;
 }
 
-/** Captured yaw and product/proxy +Z fronts use the same convention. */
+/**
+ * Captured yaw and product/proxy +Z fronts use the same convention, so this is the identity (the base of the frame mapping). Which of the four
+ * quarter-turn yaws a matched product takes, and the front-less footprint swap, are decided by `resolveMatchYaw` (matchYaw.ts).
+ */
 export function capturedYawToGlbFront(rotationY: number): number {
   return rotationY;
 }
