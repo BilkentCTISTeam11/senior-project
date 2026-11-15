@@ -11,6 +11,7 @@ class-specific doubt regions before export, same as era7 pass-2 doubts. Frame-le
 | M55 (pilot, 2026-11-15) | 90 | 3 | 24 / 13 / 2 | 10 (3 accepted as is, rest redrawn or cleared) | 14 (2 resolved) | 148 | 90/90 frames exhaustive 88, `applied_class_additions` [era7, era8], pending 0, old-class boxes identical to `labels.pre-add-pending.json` |
 | M52 (2026-11-15) | 60 | 0 | 4 / 0 / 0 | 6 (3 accepted, rest mirror/false) | 9 (mirror vs direct, partial guard) | 157 | certified 60/60 exhaustive 88, pending 0 |
 | M51 (2026-11-15) | 60 | 8 | 5 / 5 / 2 (inner and outer guard) | 5 (2 accepted, rest redrawn or false) | 0 (partial views boxed per owner rule) | 225 | certified 60/60 exhaustive 88, pending 0 |
+| M54 (2026-11-15) | 60 | 4 | 4 / 4 / 3 | 4 (3 accepted) | 0 (mirror view f56 not boxed) | 97 | certified 60/60 exhaustive 88, pending 0 |
 
 Notes
 - M55 has a spiral stair (furniture store, one physical stair `stairs_1`, guard `balustrade_1`, top rail `handrail_1`). The teachers found it in
