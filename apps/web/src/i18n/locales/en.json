@@ -7675,6 +7675,7 @@
     "invalidNumber": "Enter a valid number",
     "loadFailed": "Could not load the building. Check your connection and try again.",
     "retry": "Try again",
+    "refreshFailed": "Could not refresh the building. You are looking at the version loaded earlier.",
     "changed": "This record changed while you were looking; the latest version is loaded. Check your change and save again.",
     "delete": "Delete building",
     "deleteYes": "Yes, delete",
@@ -7684,6 +7685,21 @@
       "name": "Building name",
       "blockName": "Block",
       "kind": "Type"
+    },
+    "tabs": {
+      "label": "Building views",
+      "plan": "Plan",
+      "view3d": "3D",
+      "layout": "Arrange"
+    },
+    "north": {
+      "label": "North (°)",
+      "hint": "0° means north points to the top of the plan. The angle turns counter-clockwise: 90° points north to the left, 180° down, 270° to the right. Leave empty if you do not know it.",
+      "clear": "Clear north",
+      "invalid": "Enter 0 to 359.9",
+      "preview": "North points {{deg}}° counter-clockwise from the top of the plan",
+      "notSet": "North not set",
+      "short": "N"
     },
     "kind": {
       "RESIDENTIAL": "Residential",
@@ -7721,7 +7737,10 @@
       "add": "Add level",
       "moveUp": "Move {{name}} up",
       "moveDown": "Move {{name}} down",
-      "delete": "Delete level {{name}}"
+      "delete": "Delete level {{name}}",
+      "deleteConfirm": "Delete level {{name}}? Units mapped to it must be remapped first.",
+      "deleteYes": "Yes, delete",
+      "deleteYesNamed": "Yes, delete level {{name}}"
     },
     "units": {
       "title": "Units",
@@ -7741,6 +7760,14 @@
       "edit": "Unit: {{name}}",
       "remove": "Remove",
       "removeNamed": "Remove {{name}} from the building",
+      "removeConfirm": "Remove {{name}} from the building? The home itself is kept.",
+      "removeYes": "Yes, remove",
+      "removeYesNamed": "Yes, remove {{name}}",
+      "bbNo": "Independent section no (BB no)",
+      "deedGrossArea": "Title-deed gross area (m²)",
+      "deedHint": "Your own declaration. Shown only; it never enters the net-area totals.",
+      "invalidDeed": "Enter an area above 0 and up to 1,000,000",
+      "rotationAuto": "Set from the home's walls so they sit square to the building grid.",
       "by": "Base elevation (m)",
       "byHint": "Building elevation of the home's zero point",
       "placement": "Placement",

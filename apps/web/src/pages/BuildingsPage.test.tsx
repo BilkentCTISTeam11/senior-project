@@ -132,6 +132,7 @@ it('adds a level, reorders with the whole-order PUT and shows the LEVEL_HAS_UNIT
   state.handler = (path, method) =>
     method === 'DELETE' && path.endsWith('/levels/l0') ? apiError(409, 'LEVEL_HAS_UNITS', { units: [{ homeId: 'h1', name: 'Ev h1' }] }) : baseHandler(path, method);
   await click(panel.querySelector('button[aria-label="Delete level Zemin"]'));
+  await click(panel.querySelector('button[aria-label="Yes, delete level Zemin"]')); // R3-5a review finding: deleting a level asks first
   const blockers = element.querySelector('[data-testid="level-blockers"]')!;
   expect(blockers.textContent).toBe('Ev h1');
   expect(blockers.querySelector('a')!.getAttribute('href')).toBe('/homes/h1');

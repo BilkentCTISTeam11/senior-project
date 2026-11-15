@@ -6,12 +6,14 @@ import { Card, SectionLabel } from '../components/ui/Card';
 import { Chip } from '../components/ui/Chip';
 import { useFootprints, type BuildingLevel, type BuildingUnit } from './buildings.api';
 import { boundsOf, footprintPolygons, labelPoint, type PlanPolygon } from './footprint';
+import { NorthArrow } from './NorthArrow';
+import { northToDegrees } from './northAngle';
 
 const PAD = 1;
 const ringPath = (ring: readonly (readonly [number, number])[]) => `M${ring.map(([x, z]) => `${x.toFixed(3)} ${z.toFixed(3)}`).join('L')}Z`;
 
 /** Read-only plan of one building level: each placed unit's footprint (home frame -> building frame) fitted to the view. */
-export function BuildingPlan({ buildingId, levels, units }: { buildingId: string; levels: BuildingLevel[]; units: BuildingUnit[] }) {
+export function BuildingPlan({ buildingId, levels, units, northAngle }: { buildingId: string; levels: BuildingLevel[]; units: BuildingUnit[]; northAngle: number | null }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const sorted = useMemo(() => [...levels].sort((a, b) => a.sortOrder - b.sortOrder), [levels]);
@@ -34,9 +36,15 @@ export function BuildingPlan({ buildingId, levels, units }: { buildingId: string
   const unplaced = units.filter((u) => !u.removed && u.placement === null);
   const level = sorted.find((l) => l.id === levelId);
 
-  const width = bounds ? bounds.maxX - bounds.minX + 2 * PAD : 0;
-  const height = bounds ? bounds.maxZ - bounds.minZ + 2 * PAD : 0;
-  const fontSize = Math.max(width, height) / 30;
+  const baseWidth = bounds ? bounds.maxX - bounds.minX + 2 * PAD : 0;
+  const baseHeight = bounds ? bounds.maxZ - bounds.minZ + 2 * PAD : 0;
+  const fontSize = Math.max(baseWidth, baseHeight) / 30;
+  // The north arrow (Rev 3 R3-5a, convention in northAngle.ts) sits in a margin to the right of the plan, top-aligned, so it never covers a unit.
+  const arrowRadius = northAngle === null ? 0 : Math.max(baseWidth, baseHeight) / 14;
+  const arrowSpace = northAngle === null ? 0 : arrowRadius * 3;
+  const arrowCentreZ = (bounds?.minZ ?? 0) - PAD + arrowRadius * 1.8; // room above for the letter at the tip
+  const width = baseWidth + arrowSpace;
+  const height = Math.max(baseHeight, northAngle === null ? 0 : arrowRadius * 3.6);
 
   return (
     <Card className="space-y-3 p-4" aria-labelledby="plan-title">
@@ -87,6 +95,16 @@ export function BuildingPlan({ buildingId, levels, units }: { buildingId: string
                   </g>
                 );
               })}
+              {bounds && northAngle !== null && (
+                <g
+                  role="img"
+                  aria-label={t('buildings.north.preview', { deg: northToDegrees(northAngle) })}
+                  data-testid="plan-north"
+                  transform={`translate(${bounds.maxX + PAD + arrowRadius * 1.5} ${arrowCentreZ})`}
+                >
+                  <NorthArrow radians={northAngle} radius={arrowRadius} fontSize={fontSize * 1.2} />
+                </g>
+              )}
             </svg>
           )}
           <p className="text-xs text-ink-500">{t('buildings.plan.caption')}</p>

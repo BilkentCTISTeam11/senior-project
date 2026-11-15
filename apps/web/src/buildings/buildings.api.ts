@@ -168,6 +168,11 @@ export const invalidateBuilding = (queryClient: QueryClient, id?: string) =>
     queryClient.invalidateQueries({ queryKey: id ? ['buildings', id] : ['buildings'] }),
   ]);
 
+/** The same limits as the API's DTOs (`dto/building.dto.ts`, `buildings.rules.ts`). */
+export const BB_NO_MAX_LENGTH = 30;
+export const UNIT_NO_MAX_LENGTH = 20;
+export const MAX_DEED_AREA = 1_000_000;
+
 export const isBuildingChanged = (error: unknown): boolean => isApiError(error) && (error.code === 'BUILDING_CHANGED' || error.code === 'UNIT_CHANGED');
 
 /** The units named by a 409 LEVEL_HAS_UNITS (`details.units`); empty for any other error. */
@@ -205,14 +210,40 @@ export const useCreateBuilding = () => {
   return useMutation({ mutationFn: createBuilding, onSuccess: () => invalidateBuilding(queryClient) });
 };
 export const usePatchBuilding = (id: string) => useBuildingMutation(id, (body: UpdateBuildingBody) => updateBuilding(id, body));
+/**
+ * Deleting a building must not refetch it: the page still observes `['buildings', id]` (and its footprints) until the caller has
+ * navigated away, and a refetch of a deleted row is a 404 per query (and per retry). So only the list is invalidated (it is not
+ * mounted on this page; it refetches when the list opens) and any refetch already in flight for this building is cancelled.
+ * The caller navigates with `replace`, so the stale entry is not on the way back either.
+ */
 export const useDeleteBuilding = (id: string) => {
   const queryClient = useQueryClient();
-  return useMutation({ mutationFn: () => deleteBuilding(id), onSuccess: () => queryClient.invalidateQueries({ queryKey: ['buildings'] }) });
+  return useMutation({
+    mutationFn: () => deleteBuilding(id),
+    onSuccess: async () => {
+      await queryClient.cancelQueries({ queryKey: buildingKey(id) });
+      await queryClient.invalidateQueries({ queryKey: buildingsListKey });
+    },
+  });
 };
 export const useAddLevel = (id: string) => useBuildingMutation(id, (body: Parameters<typeof addLevel>[1]) => addLevel(id, body));
 export const usePatchLevel = (id: string) => useBuildingMutation(id, (v: { levelId: string; body: LevelBody }) => updateLevel(id, v.levelId, v.body));
 export const useDeleteLevel = (id: string) => useBuildingMutation(id, (levelId: string) => deleteLevel(id, levelId));
-export const useOrderLevels = (id: string) => useBuildingMutation(id, (levelIds: string[]) => orderLevels(id, levelIds));
+/**
+ * The PUT answers with the new level order: it goes into the cached detail at once, so "the latest server order" is in hand even before
+ * (or without) the refetch. The mutation stays pending until that refetch has finished (`onSettled` returns its promise), which is what
+ * the editor's disabled buttons wait for.
+ */
+export const useOrderLevels = (id: string) => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (levelIds: string[]) => orderLevels(id, levelIds),
+    onSuccess: (levels) => {
+      if (Array.isArray(levels)) queryClient.setQueryData<BuildingDetail>(buildingKey(id), (detail) => (detail ? { ...detail, levels } : detail));
+    },
+    onSettled: () => invalidateBuilding(queryClient, id),
+  });
+};
 export const useAddUnit = (id: string) => useBuildingMutation(id, (body: UnitBody & { homeId: string }) => addUnit(id, body));
 export const usePatchUnit = (id: string) =>
   useBuildingMutation(id, (v: { homeId: string; body: UnitBody & { baseUpdatedAt: string } }) => updateUnit(id, v.homeId, v.body));

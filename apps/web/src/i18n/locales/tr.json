@@ -7666,6 +7666,7 @@
     "unitCount_other": "{{count}} daire",
     "loadFailed": "Bina yüklenemedi. Bağlantını kontrol edip tekrar dene.",
     "retry": "Tekrar dene",
+    "refreshFailed": "Bina yenilenemedi. Daha önce yüklenen hali görüyorsun.",
     "seePlans": "Planları gör",
     "invalidNumber": "Geçerli bir sayı gir",
     "changed": "Bu kayıt sen bakarken değişti; güncel hali yüklendi. Değişikliğini kontrol edip tekrar kaydet.",
@@ -7677,6 +7678,21 @@
       "name": "Bina adı",
       "blockName": "Blok",
       "kind": "Tür"
+    },
+    "tabs": {
+      "label": "Bina görünümleri",
+      "plan": "Plan",
+      "view3d": "3B",
+      "layout": "Yerleştir"
+    },
+    "north": {
+      "label": "Kuzey (°)",
+      "hint": "0°, kuzeyin planın üstünü gösterdiği anlamına gelir. Açı saat yönünün tersine artar: 90° kuzeyi sola, 180° aşağı, 270° sağa çevirir. Bilmiyorsan boş bırak.",
+      "clear": "Kuzeyi temizle",
+      "invalid": "0 ile 359,9 arasında bir sayı gir",
+      "preview": "Kuzey, planın üstünden saat yönünün tersine {{deg}}° dönük",
+      "notSet": "Kuzey belirtilmemiş",
+      "short": "K"
     },
     "kind": {
       "RESIDENTIAL": "Konut",
@@ -7714,7 +7730,10 @@
       "add": "Kat ekle",
       "moveUp": "{{name}} katını yukarı al",
       "moveDown": "{{name}} katını aşağı al",
-      "delete": "{{name}} katını sil"
+      "delete": "{{name}} katını sil",
+      "deleteConfirm": "{{name}} katı silinsin mi? Ona eşlenmiş daireler önce başka kata eşlenmeli.",
+      "deleteYes": "Evet, sil",
+      "deleteYesNamed": "Evet, {{name}} katını sil"
     },
     "units": {
       "title": "Daireler",
@@ -7734,6 +7753,14 @@
       "edit": "Daire: {{name}}",
       "remove": "Çıkar",
       "removeNamed": "{{name}} evini binadan çıkar",
+      "removeConfirm": "{{name}} binadan çıkarılsın mı? Ev silinmez.",
+      "removeYes": "Evet, çıkar",
+      "removeYesNamed": "Evet, {{name}} evini çıkar",
+      "bbNo": "Bağımsız bölüm no (BB no)",
+      "deedGrossArea": "Tapu brüt alan (m²)",
+      "deedHint": "Kendi beyanınız. Yalnızca gösterilir; net alan toplamlarına girmez.",
+      "invalidDeed": "0'dan büyük, en çok 1.000.000 olan bir alan gir",
+      "rotationAuto": "Evin duvarlarına göre ayarlandı; duvarlar bina ızgarasına paralel gelir.",
       "by": "Taban kotu (m)",
       "byHint": "Evin 0 noktasının bina kotu",
       "placement": "Yerleşim",

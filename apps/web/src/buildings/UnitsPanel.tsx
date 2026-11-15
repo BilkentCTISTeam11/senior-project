@@ -1,5 +1,5 @@
 import { Plus } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { Alert } from '../components/ui/Alert';
@@ -8,18 +8,33 @@ import { Card, SectionLabel } from '../components/ui/Card';
 import { Field, Select } from '../components/ui/Field';
 import { toErrorText } from '../lib/errorText';
 import { useHome, useHomes } from '../rooms/homes.api';
-import { UNIT_KINDS, isBuildingChanged, useAddUnit, usePatchUnit, useRemoveUnit, type BuildingLevel, type BuildingUnit, type UnitKind } from './buildings.api';
+import {
+  BB_NO_MAX_LENGTH, MAX_DEED_AREA, UNIT_KINDS, UNIT_NO_MAX_LENGTH, isBuildingChanged, useAddUnit, usePatchUnit, useRemoveUnit,
+  type BuildingLevel, type BuildingUnit, type UnitKind,
+} from './buildings.api';
+import { splitValidation } from './fieldErrors';
 import { degToRad, radToDeg } from './footprint';
-import { parseNumber } from './LevelsEditor';
+import { parseNumber } from './parseNumber';
+import { defaultUnitRotation } from './unitPlacement';
 
 const round = (n: number, digits: number) => String(Math.round(n * 10 ** digits) / 10 ** digits);
 
-/** One unit's plain form: kind, unit no, `by`, placement (degrees in the UI, radians on the wire) and a per-home-level mapping (replace-all). */
-function UnitForm({ buildingId, unit, levels, onDone, onError }: {
+/** API property path -> form field, for the per-field message of a 400. */
+const UNIT_FIELDS = { unitNo: 'unitNo', bbNo: 'bbNo', deedGrossArea: 'deedGrossArea', by: 'by', 'placement.bx': 'bx', 'placement.bz': 'bz', 'placement.bRotationY': 'rotation' };
+
+/**
+ * One unit's plain form: kind, unit no, BB no, title-deed gross area (the user's own declaration, display only), `by`, placement
+ * (degrees in the UI, radians on the wire; a NEW placement starts at `-homeViewAngle(home)`) and a per-home-level mapping (replace-all).
+ */
+function UnitForm({ buildingId, unit, levels, onDone, onSaved, onError }: {
   buildingId: string;
   unit: BuildingUnit;
   levels: BuildingLevel[];
+  /** Cancel. */
   onDone: () => void;
+  /** The save went through. */
+  onSaved: () => void;
+  /** An error that names no field of this form. */
   onError: (error: unknown) => void;
 }) {
   const { t } = useTranslation();
@@ -27,22 +42,46 @@ function UnitForm({ buildingId, unit, levels, onDone, onError }: {
   const home = useHome(unit.homeId);
   const [kind, setKind] = useState<UnitKind>(unit.kind);
   const [unitNo, setUnitNo] = useState(unit.unitNo ?? '');
+  const [bbNo, setBbNo] = useState(unit.bbNo ?? '');
+  const initialDeed = unit.deedGrossArea === null ? '' : String(unit.deedGrossArea);
+  const [deed, setDeed] = useState(initialDeed);
+  const [serverFields, setServerFields] = useState<Record<string, string>>({}); // the API's 400 messages per field
   const [by, setBy] = useState(String(unit.by));
   const [placed, setPlaced] = useState(unit.placement !== null);
   const [bx, setBx] = useState(round(unit.placement?.bx ?? 0, 3));
   const [bz, setBz] = useState(round(unit.placement?.bz ?? 0, 3));
   const [deg, setDeg] = useState(round(radToDeg(unit.placement?.bRotationY ?? 0), 2));
+  // The exact radians behind the degrees text (a typed value is rounded to 0.01 degree; an untouched one keeps its exact angle).
+  const [exactRotation, setExactRotation] = useState({ radians: unit.placement?.bRotationY ?? 0, text: round(radToDeg(unit.placement?.bRotationY ?? 0), 2) });
+  const [autoRotation, setAutoRotation] = useState(false);
   const [mapping, setMapping] = useState<Record<string, string>>(() => Object.fromEntries(unit.mappings.map((m) => [m.homeLevelId, m.buildingLevelId])));
   const sortedLevels = useMemo(() => [...levels].sort((a, b) => a.sortOrder - b.sortOrder), [levels]);
   const homeLevels = useMemo(() => [...(home.data?.levels ?? [])].sort((a, b) => a.sortOrder - b.sortOrder), [home.data]);
 
   const [placementEdited, setPlacementEdited] = useState(false); // untouched placement keeps its exact stored radians
   const nums = { by: parseNumber(by), bx: parseNumber(bx), bz: parseNumber(bz), deg: parseNumber(deg) };
-  const valid = nums.by !== null && (!placed || (nums.bx !== null && nums.bz !== null && nums.deg !== null));
-  const mappingsReady = home.isSuccess || home.isError; // until the home's levels are known a replace-all would wipe the mapping
+  // The deed area is the user's own figure: above 0 and at most MAX_DEED_AREA (the API accepts 0 too). A stored value that fails this
+  // (0) is not the user's edit, so it neither blocks the save nor changes.
+  const deedEdited = deed !== initialDeed;
+  const deedValue = deed.trim() === '' ? null : parseNumber(deed);
+  const deedInvalid = deedEdited && deed.trim() !== '' && (deedValue === null || deedValue <= 0 || deedValue > MAX_DEED_AREA);
+  const valid = nums.by !== null && !deedInvalid && (!placed || (nums.bx !== null && nums.bz !== null && nums.deg !== null));
+  const mappingsReady = home.isSuccess || home.isError; // until the home's levels are known a replace-all would wipe the mapping (and the start rotation would be a guess)
+
+  const clearServer = (field: string) => setServerFields(({ [field]: _gone, ...rest }) => rest);
+  const startPlacement = () => {
+    const radians = defaultUnitRotation(home.data); // rotation 0 when the home could not be read
+    const text = round(radToDeg(radians), 2);
+    setPlaced(true);
+    setPlacementEdited(true);
+    setDeg(text);
+    setExactRotation({ radians, text });
+    setAutoRotation(radians !== 0);
+  };
 
   const save = () => {
     if (!valid) return;
+    setServerFields({});
     patch.mutate(
       {
         homeId: unit.homeId,
@@ -50,14 +89,23 @@ function UnitForm({ buildingId, unit, levels, onDone, onError }: {
           baseUpdatedAt: unit.updatedAt,
           kind,
           unitNo: unitNo.trim() === '' ? null : unitNo.trim(),
+          bbNo: bbNo.trim() === '' ? null : bbNo.trim(),
+          deedGrossArea: deedEdited ? deedValue : unit.deedGrossArea,
           by: nums.by!,
-          ...(placementEdited ? { placement: placed ? { bx: nums.bx!, bz: nums.bz!, bRotationY: degToRad(nums.deg!) } : null } : {}),
+          ...(placementEdited ? { placement: placed ? { bx: nums.bx!, bz: nums.bz!, bRotationY: deg === exactRotation.text ? exactRotation.radians : degToRad(nums.deg!) } : null } : {}),
           mappings: home.isSuccess
             ? homeLevels.filter((l) => mapping[l.id]).map((l) => ({ homeLevelId: l.id, buildingLevelId: mapping[l.id]! }))
             : unit.mappings,
         },
       },
-      { onSuccess: onDone, onError },
+      {
+        onSuccess: onSaved,
+        onError: (e) => {
+          const split = splitValidation(e, UNIT_FIELDS);
+          if (split) setServerFields(split.fields);
+          if (!split || split.rest.length > 0) onError(e); // a message naming no field of this form is the panel's to show
+        },
+      },
     );
   };
 
@@ -68,24 +116,34 @@ function UnitForm({ buildingId, unit, levels, onDone, onError }: {
         <Select label={t('buildings.units.kind')} value={kind} onChange={(e) => setKind(e.target.value as UnitKind)}>
           {UNIT_KINDS.map((k) => <option key={k} value={k}>{t(`buildings.unitKind.${k}`)}</option>)}
         </Select>
-        <Field label={t('buildings.units.unitNo')} value={unitNo} maxLength={20} onChange={(e) => setUnitNo(e.target.value)} />
-        <Field label={t('buildings.units.by')} hint={t('buildings.units.byHint')} inputMode="decimal" value={by} onChange={(e) => setBy(e.target.value)} error={nums.by === null ? t('buildings.invalidNumber') : undefined} />
+        <Field label={t('buildings.units.unitNo')} value={unitNo} maxLength={UNIT_NO_MAX_LENGTH} error={serverFields.unitNo}
+          onChange={(e) => { setUnitNo(e.target.value); clearServer('unitNo'); }} />
+        <Field label={t('buildings.units.by')} hint={t('buildings.units.byHint')} inputMode="decimal" value={by} onChange={(e) => { setBy(e.target.value); clearServer('by'); }}
+          error={nums.by === null ? t('buildings.invalidNumber') : serverFields.by} />
+      </div>
+      <div className="grid gap-2 sm:grid-cols-2">
+        <Field label={t('buildings.units.bbNo')} value={bbNo} maxLength={BB_NO_MAX_LENGTH} error={serverFields.bbNo}
+          onChange={(e) => { setBbNo(e.target.value); clearServer('bbNo'); }} />
+        <Field label={t('buildings.units.deedGrossArea')} hint={t('buildings.units.deedHint')} inputMode="decimal" value={deed}
+          onChange={(e) => { setDeed(e.target.value); clearServer('deedGrossArea'); }}
+          error={deedInvalid ? t('buildings.units.invalidDeed') : serverFields.deedGrossArea} />
       </div>
       <fieldset className="space-y-2">
         <legend className="text-sm font-medium text-ink-700">{t('buildings.units.placement')}</legend>
         {placed ? (
           <>
             <div className="grid gap-2 sm:grid-cols-3">
-              <Field label={t('buildings.units.bx')} inputMode="decimal" value={bx} onChange={(e) => { setBx(e.target.value); setPlacementEdited(true); }} error={nums.bx === null ? t('buildings.invalidNumber') : undefined} />
-              <Field label={t('buildings.units.bz')} inputMode="decimal" value={bz} onChange={(e) => { setBz(e.target.value); setPlacementEdited(true); }} error={nums.bz === null ? t('buildings.invalidNumber') : undefined} />
-              <Field label={t('buildings.units.rotation')} inputMode="decimal" value={deg} onChange={(e) => { setDeg(e.target.value); setPlacementEdited(true); }} error={nums.deg === null ? t('buildings.invalidNumber') : undefined} />
+              <Field label={t('buildings.units.bx')} inputMode="decimal" value={bx} onChange={(e) => { setBx(e.target.value); setPlacementEdited(true); clearServer('bx'); }} error={nums.bx === null ? t('buildings.invalidNumber') : serverFields.bx} />
+              <Field label={t('buildings.units.bz')} inputMode="decimal" value={bz} onChange={(e) => { setBz(e.target.value); setPlacementEdited(true); clearServer('bz'); }} error={nums.bz === null ? t('buildings.invalidNumber') : serverFields.bz} />
+              <Field label={t('buildings.units.rotation')} inputMode="decimal" value={deg} hint={autoRotation && deg === exactRotation.text ? t('buildings.units.rotationAuto') : undefined}
+                onChange={(e) => { setDeg(e.target.value); setPlacementEdited(true); clearServer('rotation'); }} error={nums.deg === null ? t('buildings.invalidNumber') : serverFields.rotation} />
             </div>
             <Button type="button" size="sm" variant="secondary" onClick={() => { setPlaced(false); setPlacementEdited(true); }}>{t('buildings.units.clearPlacement')}</Button>
           </>
         ) : (
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-sm text-ink-500">{t('buildings.units.unplaced')}</span>
-            <Button type="button" size="sm" variant="secondary" onClick={() => { setPlaced(true); setPlacementEdited(true); }}>{t('buildings.units.place')}</Button>
+            <Button type="button" size="sm" variant="secondary" disabled={!mappingsReady} onClick={startPlacement}>{t('buildings.units.place')}</Button>
           </div>
         )}
       </fieldset>
@@ -121,13 +179,16 @@ export function UnitsPanel({ buildingId, levels, units }: { buildingId: string; 
   const homes = useHomes();
   const add = useAddUnit(buildingId);
   const remove = useRemoveUnit(buildingId);
+  const removing = useRef(false); // set synchronously: a second click can arrive before the pending state has rendered
   const [editing, setEditing] = useState<string | null>(null);
+  const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
   const [pick, setPick] = useState('');
   const [error, setError] = useState<unknown>();
   const [notice, setNotice] = useState<string>();
 
   const inBuilding = new Set(units.map((u) => u.homeId));
   const candidates = (homes.data ?? []).filter((h) => !inBuilding.has(h.id));
+  const ok = () => { setError(undefined); setNotice(undefined); }; // a later success makes an earlier error stale
   const fail = (e: unknown) => {
     if (isBuildingChanged(e)) {
       setEditing(null); // the mutation already refetched: the form reopens on the fresh row
@@ -137,6 +198,17 @@ export function UnitsPanel({ buildingId, levels, units }: { buildingId: string; 
       setNotice(undefined);
       setError(e);
     }
+  };
+
+  const confirmRemoval = (homeId: string) => {
+    if (removing.current) return;
+    removing.current = true;
+    setError(undefined);
+    remove.mutate(homeId, {
+      onSuccess: () => { setConfirmRemove(null); ok(); },
+      onError: (e) => { setConfirmRemove(null); fail(e); },
+      onSettled: () => { removing.current = false; },
+    });
   };
 
   return (
@@ -170,8 +242,23 @@ export function UnitsPanel({ buildingId, levels, units }: { buildingId: string; 
                     {u.removed ? t('buildings.units.removed') : u.placement ? t('buildings.units.placed') : t('buildings.units.notPlaced')}
                   </td>
                   <td className="space-x-1 whitespace-nowrap py-2">
-                    {!u.removed && <Button size="sm" variant="secondary" onClick={() => { setNotice(undefined); setEditing(u.homeId); }} aria-label={t('buildings.units.editNamed', { name: u.name })}>{t('buildings.units.editShort')}</Button>}
-                    <Button size="sm" variant="ghost" onClick={() => { setError(undefined); remove.mutate(u.homeId, { onError: fail }); }} aria-label={t('buildings.units.removeNamed', { name: u.name || u.homeId })}>{t('buildings.units.remove')}</Button>
+                    {confirmRemove === u.homeId ? (
+                      <div className="max-w-64 space-y-2 whitespace-normal text-sm text-danger-600" data-testid={`unit-confirm-${u.homeId}`}>
+                        <p>{t('buildings.units.removeConfirm', { name: u.name || u.homeId })}</p>
+                        <div className="flex gap-2">
+                          <Button size="sm" variant="danger" loading={remove.isPending && remove.variables === u.homeId}
+                            aria-label={t('buildings.units.removeYesNamed', { name: u.name || u.homeId })} onClick={() => confirmRemoval(u.homeId)}>
+                            {t('buildings.units.removeYes')}
+                          </Button>
+                          <Button size="sm" variant="secondary" disabled={remove.isPending} onClick={() => setConfirmRemove(null)}>{t('common.cancel')}</Button>
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        {!u.removed && <Button size="sm" variant="secondary" onClick={() => { setNotice(undefined); setEditing(u.homeId); }} aria-label={t('buildings.units.editNamed', { name: u.name })}>{t('buildings.units.editShort')}</Button>}
+                        <Button size="sm" variant="ghost" disabled={remove.isPending} onClick={() => setConfirmRemove(u.homeId)} aria-label={t('buildings.units.removeNamed', { name: u.name || u.homeId })}>{t('buildings.units.remove')}</Button>
+                      </>
+                    )}
                   </td>
                 </tr>
               ))}
@@ -180,7 +267,7 @@ export function UnitsPanel({ buildingId, levels, units }: { buildingId: string; 
         </div>
       )}
       {units.filter((u) => u.homeId === editing).map((u) => (
-        <UnitForm key={`${u.homeId}:${u.updatedAt}`} buildingId={buildingId} unit={u} levels={levels} onDone={() => setEditing(null)} onError={fail} />
+        <UnitForm key={`${u.homeId}:${u.updatedAt}`} buildingId={buildingId} unit={u} levels={levels} onDone={() => setEditing(null)} onSaved={() => { setEditing(null); ok(); }} onError={fail} />
       ))}
       <form
         className="flex flex-wrap items-end gap-2"
@@ -189,7 +276,7 @@ export function UnitsPanel({ buildingId, levels, units }: { buildingId: string; 
           if (!pick) return;
           setError(undefined);
           setNotice(undefined);
-          add.mutate({ homeId: pick }, { onSuccess: () => setPick(''), onError: fail });
+          add.mutate({ homeId: pick }, { onSuccess: () => { setPick(''); ok(); }, onError: fail });
         }}
       >
         <Select label={t('buildings.units.pickHome')} value={pick} onChange={(e) => setPick(e.target.value)} className="min-w-56 flex-1">
