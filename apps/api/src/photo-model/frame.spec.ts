@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { barsToCylinders, checkConnections, countProblems, DEFAULT_BEND, deviationFromLine, fitArmToLine, lineToSegment, draftGeometry, fillet, frameAnswerOf, frameStyle, hoopLandmarks, hoopOf, hubLandmarks, landmarkMapSvg, rectangleCorners, replaceFrame, resolvePoint, ringGeomOf, ringPoint, scanLandmarks, statedCountsOf, type FrameBar, type Landmark, type RingGeom, type ScanMeasureJson } from './frame';
+import { barsToCylinders, checkConnections, countProblems, DEFAULT_BEND, deviationFromLine, fitArmToLine, lineToSegment, draftGeometry, fillet, frameAnswerOf, frameLandmarks, frameLayerCondition, frameStyle, ringLandmarks, hoopLandmarks, hoopOf, hubLandmarks, landmarkMapSvg, rectangleCorners, replaceFrame, resolvePoint, ringGeomOf, ringPoint, scanLandmarks, statedCountsOf, type FrameBar, type Landmark, type RingGeom, type ScanMeasureJson } from './frame';
 // The frame check is a spike-only task (OC-10a spec, "Stays spike-only"); its schema and text are still tested here beside the frame's.
 import { FRAME_CHECK_SCHEMA, frameCheckTask } from '../../test/live/capture/spike-prompts';
-import { FRAME_SCHEMA, frameFixTask, frameTask, type ProductFacts } from './prompts';
+import { blueprintTask, FRAME_SCHEMA, frameFixTask, frameTask, MODEL_QUESTION_SCHEMA, MODEL_QUESTION_SUBJECTS, modelQuestionsOf, ownerReviseTask, statedLines, type ProductFacts } from './prompts';
 
 /**
  * OC-11: the frame layer of the capture spike's frame mode: landmarks, points written as a landmark plus an offset,
@@ -392,7 +392,7 @@ describe('OC-11 connection check', () => {
     expect(dangling).toEqual([]);
     expect(hubBars.sort()).toEqual(['arm', 'arm (mirror)', 'back']);
     expect(countProblems(hubBars, { hubRingBars: 3 })).toEqual([]);
-    expect(countProblems([...hubBars, 'leg'], { hubRingBars: 3 })).toEqual(["4 bars touch the hub's ring (arm, arm (mirror), back, leg); the owner says exactly 3 do"]);
+    expect(countProblems([...hubBars, 'leg'], { hubRingBars: 3 })).toEqual(["4 bars touch the hub's ring (arm, arm (mirror), back, leg); the stated count is exactly 3"]);
     expect(countProblems(hubBars, {})).toEqual([]);
     expect(statedCountsOf({ points: [], counts: { hubRingBars: 3 } })).toEqual({ hubRingBars: 3 });
     expect(statedCountsOf({ counts: { hubRingBars: 2.5 } })).toEqual({});
@@ -485,16 +485,69 @@ describe('OC-11 frame prompts', () => {
     expect(task).toContain('the scan shows 3 floor contacts');
     expect(task).toContain('cannot see a rail that runs level');
     expect(task).toContain('the scan and the photos decide');
+    expect(task).toContain('only the frame');
     expect(frameCheckTask(chair, 9, marks, scan, { bars: [] })).toContain('only the frame');
     const owner = [{ tr: 'Üç ayak da göbeğe bağlanıyor', en: 'All three legs join the hub' }];
-    expect(frameTask(chair, 9, marks, scan, [], owner)).toContain('1. Üç ayak da göbeğe bağlanıyor\n   (English: All three legs join the hub)');
-    expect(frameTask(chair, 9, marks, scan, [])).not.toContain('The owner looked');
-    const fix = frameFixTask('TASK', { bars: [] }, [{ bar: 'front_leg', end: 'to', point: { x: 664, y: 319, z: 560 }, nearest: 'hoop', gap: 41 }]);
+    expect(frameTask(chair, 9, marks, scan, [], owner)).toContain('<corrections>\n1. Üç ayak da göbeğe bağlanıyor\n   (English: All three legs join the hub)\n</corrections>');
+    expect(frameTask(chair, 9, marks, scan, [])).not.toContain('<corrections>');
+    // The spike's owner counts photos from 1; the product's points carry an index, so the line is there only on request.
+    expect(frameTask(chair, 9, marks, scan, [], owner)).not.toContain('Photo numbers');
+    expect(frameTask(chair, 9, marks, scan, [], owner, { photosCountedFromOne: true })).toContain('owner 9 = Photo 8');
+    const fix = frameFixTask('TASK', { bars: [] }, [{ bar: 'front_leg', end: 'to', point: { x: 664, y: 319, z: 560 }, nearest: 'ring rim', gap: 41 }]);
     expect(fix.startsWith('TASK')).toBe(true);
-    expect(fix).toContain('- front_leg.to at (664, 319, 560): nearest hoop, 41 mm away');
-    const counted = frameFixTask('TASK', { bars: [] }, [], ['5 bars touch the hub\'s ring']);
-    expect(counted).toContain('differs from what the owner states:\n- 5 bars touch');
+    expect(fix).toContain('- front_leg.to at (664, 319, 560): nearest ring rim, 41 mm away');
+    const counted = frameFixTask('TASK', { bars: [] }, [], ['5 bars touch ring rim']);
+    expect(counted).toContain('differs from what is stated:\n- 5 bars touch');
     expect(counted).not.toContain('are not joined');
+  });
+
+  it('explains only the kinds of landmark the product has, and states counts as input', () => {
+    const table: ProductFacts = { name: 'Table', category: 'masa', width: 1.8, depth: 0.99, height: 0.76 };
+    const bare = frameTask(table, 2, marks, { ...scan, feet: 4 }, []);
+    expect(bare).not.toContain('<ring>@<degrees>');
+    expect(bare).not.toContain('<part>.under');
+    expect(bare).not.toContain('a ring\'s tube');
+    const withParts = frameTask(table, 2, [...marks, { name: 'top.under', x: 900, y: 720, z: 495, what: 'the underside' }, { name: 'rim@90', x: 1, y: 2, z: 3, what: 'a ring' }], { ...scan, bases: 1 }, []);
+    for (const line of ['<ring>@<degrees>', '<part>.under', 'a ring\'s tube', 'a solid part of the model', 'B<n>: a wide floor contact (the scan shows 1)']) expect(withParts).toContain(line);
+    const stated = frameTask(table, 2, marks, scan, [], [], { stated: { legs: 4, ringBars: { rim: 3 }, straightBars: ['front_leg'] } });
+    expect(stated).toContain('- exactly 4 pieces of the frame reach the floor');
+    expect(stated).toContain('- exactly 3 bars touch ring rim');
+    expect(stated).toContain('- bar front_leg is one straight piece with no bend');
+    expect(statedLines(undefined)).toEqual([]);
+    expect(statedLines({})).toEqual([]);
+  });
+
+  it('names no kind of product and no part of one: what is special about a product comes in as data', () => {
+    // Built from neutral inputs, so every word below is the prompt's own. Kinds of part that any furniture may have
+    // (a door, a shelf, a cushion, as in the count keys of spec D6) are vocabulary, not a product.
+    const neutral: ProductFacts = { name: 'P', category: 'c', width: 1, depth: 1, height: 1 };
+    const point = [{ tr: 'x' }];
+    const texts = {
+      frameTask: frameTask(neutral, 3, marks, scan, [], point, { stated: { legs: 3, ringBars: { r: 2 }, straightBars: ['b'] }, photosCountedFromOne: true }),
+      frameTaskWithEveryLandmarkKind: frameTask(neutral, 3, [...marks, { name: 'p.under', x: 0, y: 0, z: 0, what: 'w' }, { name: 'r@0', x: 0, y: 0, z: 0, what: 'w' }], { ...scan, bases: 2 }, []),
+      frameFixTask: frameFixTask('', {}, [{ bar: 'b', end: 'to', point: { x: 0, y: 0, z: 0 }, nearest: 'floor', gap: 20 }], ['c']),
+      ownerReviseTask: ownerReviseTask(neutral, 3, {}, {}, point, { layer: 'PARTS', stated: { legs: 3 }, photosCountedFromOne: true }),
+      ownerReviseSurface: ownerReviseTask(neutral, 3, {}, {}, point, { layer: 'SURFACE' }),
+      blueprintQuestions: blueprintTask(neutral, { questions: true }),
+      frameSchema: JSON.stringify(FRAME_SCHEMA),
+      questionSchema: JSON.stringify(MODEL_QUESTION_SCHEMA),
+    };
+    const banned = /\b(chairs?|hoops?|hubs?|hubring|bowls?|cords?|ropes?|papasan|acapulco|sandalye|koltuk|minder|halka|göbek|gobek|ayak|bacak|ip|çanak|masa|gardırop|gardirop|dolap)\b/i;
+    for (const [name, text] of Object.entries(texts)) expect(banned.exec(text)?.[0] ?? null, `${name} names a product or one of its parts`).toBeNull();
+    // The check bites: the old wording of this very task would not pass it.
+    expect(banned.test('Task: write the steel frame of this chair, and only the frame.')).toBe(true);
+    // No example a model could copy as an answer: the point syntax is shown with placeholders, never with a landmark's name.
+    expect(texts.frameSchema).toContain('<name> + (dx, dy, dz)');
+    expect(texts.frameSchema).not.toMatch(/"F\d|L\d\.\d+ [+-]/);
+  });
+
+  it('leaves the first draft\'s task as it was unless questions are asked for', () => {
+    expect(blueprintTask(chair)).toBe('Task: write the blueprint of this product. Answer with the blueprint object.\nProduct: Hoop chair (sandalye).\nMeasured box: W 820 mm, D 700 mm, H 800 mm.\nVendor\'s note: four legs');
+    expect(blueprintTask(chair, {})).toBe(blueprintTask(chair));
+    const asking = blueprintTask(chair, { questions: true });
+    expect(asking.startsWith(blueprintTask(chair))).toBe(true);
+    expect(asking).toContain('one more property, "questions"');
+    expect(asking).toContain(JSON.stringify(MODEL_QUESTION_SCHEMA));
   });
 
   it('has schemas whose every object is closed and lists all its fields as required', () => {
@@ -510,5 +563,210 @@ describe('OC-11 frame prompts', () => {
     };
     walk(FRAME_SCHEMA);
     walk(FRAME_CHECK_SCHEMA);
+    walk(MODEL_QUESTION_SCHEMA);
+    expect(FRAME_SCHEMA.required).toContain('questions');
+  });
+});
+
+describe('OC-10a part 4: questions beside an answer', () => {
+  const q = (over: Record<string, unknown> = {}) => ({ kind: 'COUNT', subject: 'LEG_COUNT', part: 'front_leg', text: 'Ürün yere kaç noktadan basıyor?', options: [], photo: 2, ...over });
+
+  it('reads a closed question into the stores\' form, its subject as a code of its own', () => {
+    expect(modelQuestionsOf({ questions: [q()] })).toEqual([
+      { source: 'MODEL', code: 'MODEL_LEG_COUNT', params: { part: 'front_leg' }, kind: 'COUNT', options: [], photoIndex: 2, text: 'Ürün yere kaç noktadan basıyor?' },
+    ]);
+    const choice = modelQuestionsOf({ questions: [q({ kind: 'CHOICE', subject: 'BAR_END', part: '', options: ['Yere', 'Başka bir çubuğa'], photo: null })] });
+    expect(choice).toEqual([{ source: 'MODEL', code: 'MODEL_BAR_END', params: {}, kind: 'CHOICE', options: ['Yere', 'Başka bir çubuğa'], photoIndex: null, text: 'Ürün yere kaç noktadan basıyor?' }]);
+    // A model's subject never takes a check's code: LEG_COUNT and BAR_END are what the checks themselves ask.
+    for (const subject of MODEL_QUESTION_SUBJECTS) expect(['LEG_COUNT', 'BAR_END', 'SIZE_MISMATCH', 'PART_FLOATS']).not.toContain(`MODEL_${subject}`);
+  });
+
+  it('is lenient: drops what it does not know, keeps the rest, and never throws', () => {
+    const kept = modelQuestionsOf({
+      questions: [
+        q({ subject: 'COLOUR_OF_THE_SKY' }),                       // an unknown subject
+        q({ kind: 'RATING' }),                                     // an unknown kind
+        q({ text: 'x'.repeat(161) }),                              // too long: refused, never cut
+        q({ text: 'Model 8/10 doğru mu?' }),                       // reads as a rating
+        q({ kind: 'CHOICE', options: ['tek'] }),                   // a choice needs two options
+        'not an object', null, 7,
+        q({ kind: 'YES_NO', subject: 'BAR_PRESENT', options: ['evet', 'hayır'], text: 'Altta çapraz bir çubuk var mı?' }), // options on a yes/no are left out
+        q({ photo: 99, text: 'Arka tarafta kaç ayak var?' }),      // a photo that does not exist is left out
+        q({ photo: 1.5, part: 7, text: 'Üst tabla cam mı?' , subject: 'MATERIAL', kind: 'YES_NO' }),
+      ],
+    });
+    expect(kept.map((k) => [k.code, k.kind, k.options.length, k.photoIndex, k.params])).toEqual([
+      ['MODEL_BAR_PRESENT', 'YES_NO', 0, 2, { part: 'front_leg' }],
+      ['MODEL_LEG_COUNT', 'COUNT', 0, null, { part: 'front_leg' }],
+      ['MODEL_MATERIAL', 'YES_NO', 0, null, {}],
+    ]);
+    for (const junk of [null, undefined, 7, 'x', [], { questions: 'no' }, { questions: {} }, { uncertain: 3 }]) expect(modelQuestionsOf(junk)).toEqual([]);
+  });
+
+  it('keeps `uncertain` as the fallback: free-text questions after the closed ones, five in all', () => {
+    const both = modelQuestionsOf({ questions: [q()], uncertain: ['Is the top glass or mirror?', '', 9, 'x'.repeat(200)] });
+    expect(both.map((k) => [k.code, k.kind])).toEqual([['MODEL_LEG_COUNT', 'COUNT'], ['UNCERTAIN', 'TEXT']]);
+    expect(both[1]).toMatchObject({ text: 'Is the top glass or mirror?', options: [], params: {} });
+    const many = modelQuestionsOf({ questions: Array.from({ length: 4 }, (_, i) => q({ text: `Soru ${'abcdefg'[i]}?` })), uncertain: ['one?', 'two?', 'three?'] });
+    expect(many).toHaveLength(5);
+    expect(many.map((k) => k.code)).toEqual(['MODEL_LEG_COUNT', 'MODEL_LEG_COUNT', 'MODEL_LEG_COUNT', 'MODEL_LEG_COUNT', 'UNCERTAIN']);
+    // The same sentence twice is one question.
+    expect(modelQuestionsOf({ questions: [q(), q()] })).toHaveLength(1);
+    // A frame answer carries its questions through the lenient frame reader untouched.
+    const frame = frameAnswerOf({ bars: [], questions: [q(), 'junk'], uncertain: ['why?'] })!;
+    expect(frame.questions).toEqual([q()]);
+    expect(modelQuestionsOf(frame)).toHaveLength(2);
+  });
+});
+
+describe('OC-10a part 4: a frame for any product', () => {
+  /** A table: a solid top on four thin metal legs, no ring anywhere. */
+  const TABLE_BOX = { width: 1800, depth: 990, height: 760 };
+  const TABLE = {
+    summary: 'table', shapeClass: 'table',
+    materials: [{ id: 'wood', preset: 'wood_matte', color: '#c9a36b', sample: null, swatch: null }, { id: 'steel', preset: 'metal_painted', color: '#222222', sample: null, swatch: null }],
+    boxes: [{ id: 'top', role: 'top', min: { x: 0, y: 720, z: 0 }, max: { x: 1800, y: 760, z: 990 }, bevel: 0, material: 'wood', mirror: 'none', repeat, photo: false }],
+    cylinders: [{ id: 'leg', role: 'leg', section: 'round', from: { x: 60, y: 0, z: 60 }, to: { x: 200, y: 720, z: 160 }, radiusFrom: 12, radiusTo: 14, material: 'steel', mirror: 'xz', repeat }],
+    fronts: [], rings: [], panels: [], frontPhoto: null, uncertain: [],
+  };
+  const foot = (id: string, x: number, z: number) => ({ id, x, y: 0, z, sizeX: 24, sizeZ: 24, count: 30 });
+  const cut = (id: string, x: number, z: number) => ({ id, x, y: 0, z, sizeX: 26, sizeZ: 26, count: 30 });
+  const MEASURE: ScanMeasureJson = {
+    alignment: { yawDeg: 0, symmetry: 0.9, topZmm: 0, method: 'test', trusted: true, facing: 'symmetric' },
+    landmarksUsable: true, landmarksBlockedBy: [],
+    scanSize: { x: 1800, y: 760, z: 990 }, declared: { x: 1800, y: 760, z: 990 },
+    feet: [foot('F1', 60, 60), foot('F2', 1740, 60), foot('F3', 60, 930), foot('F4', 1740, 930)],
+    slices: [40, 80, 120].map((y) => ({ y, clusters: [cut(`S${y}.1`, 60 + y * 0.19, 60 + y * 0.14), cut(`S${y}.2`, 1740 - y * 0.19, 60 + y * 0.14), cut(`S${y}.3`, 60 + y * 0.19, 930 - y * 0.14), cut(`S${y}.4`, 1740 - y * 0.19, 930 - y * 0.14)] })),
+  };
+
+  it('names the landmarks from the data: a part by its id, a ring by its id, a panel\'s small ring as <panel>.hub', () => {
+    const table = draftGeometry(TABLE, TABLE_BOX);
+    expect(table).toMatchObject({ hoop: null, hub: null, rings: [] });
+    expect(table.solids).toEqual([{ name: 'top', role: 'top', material: 'wood', min: { x: 0, y: 720, z: 0 }, max: { x: 1800, y: 760, z: 990 } }]);
+    const marks = frameLandmarks(table, scanLandmarks(MEASURE, TABLE_BOX));
+    const names = marks.map((l) => l.name);
+    expect(names.slice(0, 6)).toEqual(['top.under', 'top.under.back-left', 'top.under.back-right', 'top.under.front-left', 'top.under.front-right', 'top.top']);
+    expect(marks.find((l) => l.name === 'top.under')).toMatchObject({ x: 900, y: 720, z: 495 });
+    expect(marks.find((l) => l.name === 'top.under.front-right')).toMatchObject({ x: 1800, y: 720, z: 990 });
+    expect(names).toEqual(expect.arrayContaining(['F1', 'F2', 'F3', 'F4', 'L1.40', 'L4.120']));
+    expect(names.some((name) => /hoop|hub/.test(name))).toBe(false);
+
+    // The chair: its rope ring and the small ring of its cords by their own ids; the cushion's rim and the metal frame are left out.
+    const chair = draftGeometry(DRAFT, BOX);
+    expect(chair.rings.map((ring) => [ring.name, ring.kind, ring.filled])).toEqual([['hoop', 'ring', 'cords'], ['seat_cords.hub', 'hub', 'open']]);
+    expect(chair.solids).toEqual([]);
+    expect(chair.rings[0]!.geom).toEqual(chair.hoop);
+    expect(chair.rings[1]!.geom).toEqual(chair.hub);
+    const ringMarks = ringLandmarks(chair.rings[0]!);
+    expect(ringMarks.map((l) => l.name)).toEqual([...Array.from({ length: 12 }, (_, i) => `hoop@${i * 30}`), 'hoop.centre']);
+    // What a point is comes from where it is built, not from knowing how a ring's degrees run.
+    expect(ringMarks.find((l) => l.name === 'hoop@90')!.what).toContain('its highest point and its rearmost point');
+    expect(ringMarks.find((l) => l.name === 'hoop@270')!.what).toContain('its lowest point and its foremost point');
+    expect(ringMarks.find((l) => l.name === 'hoop@0')!.what).toContain('its rightmost point');
+    expect(ringMarks.find((l) => l.name === 'hoop.centre')!.what).toContain('no bar ends here');
+    expect(ringLandmarks(chair.rings[1]!).map((l) => l.name)).toContain('seat_cords.hub@180');
+    // A ring whose draft id is another name is named by that name; a copy made by mirror gets a number.
+    const renamed = draftGeometry({ ...DRAFT, rings: [{ ...DRAFT.rings[0]!, id: 'rim' }], panels: [] }, BOX);
+    expect(renamed.rings.map((ring) => [ring.name, ring.filled])).toEqual([['rim', 'open']]);
+    const shelves = draftGeometry({ ...TABLE, boxes: [{ ...TABLE.boxes[0]!, id: 'shelf', min: { x: 0, y: 300, z: 0 }, max: { x: 800, y: 320, z: 990 }, mirror: 'x' }] }, TABLE_BOX);
+    expect(shelves.solids.map((solid) => solid.name)).toEqual(['shelf', 'shelf_2']);
+    // A flat ring has no highest point, and none is claimed.
+    const flat = ringLandmarks({ name: 'rim', kind: 'ring', role: 'top', material: 'm', filled: 'solid', geom: { centre: { x: 400, y: 700, z: 400 }, u: { x: 1, y: 0, z: 0 }, v: { x: 0, y: 0, z: -1 }, radius: 300, radiusV: 300, tube: 10 } });
+    expect(flat.some((l) => /highest|lowest/.test(l.what))).toBe(false);
+    expect(flat.find((l) => l.name === 'rim.centre')!.what).toContain('on the solid panel that fills it');
+  });
+
+  it('builds and checks a frame with no ring: legs from the floor to the underside of the top', () => {
+    const geometry = draftGeometry(TABLE, TABLE_BOX);
+    const scan = scanLandmarks(MEASURE, TABLE_BOX);
+    expect(frameLayerCondition(TABLE, scan)).toEqual({ run: true, skip: null, unmeasured: false });
+    const marks = frameLandmarks(geometry, scan);
+    const bars = { joints: [], bars: [
+      { id: 'front_leg', from: 'F4', via: [], to: 'top.under.front-right + (-197, 0, -131)', mirror: 'x' as const, radius: null, straight: true, equalLegs: false, meets: null, photos: [0], why: '' },
+      { id: 'back_leg', from: 'F2', via: [], to: 'top.under.back-right + (-197, 0, 131)', mirror: 'x' as const, radius: null, straight: true, equalLegs: false, meets: null, photos: [0], why: '' },
+    ] };
+    const built = barsToCylinders(bars, marks, TABLE_BOX, { material: 'steel', radius: 13, rings: geometry.rings });
+    expect(built.refused).toEqual([]);
+    expect(built.cylinders).toHaveLength(2);
+    const checked = checkConnections(built.polylines, geometry, TABLE_BOX);
+    expect(checked.dangling).toEqual([]);
+    expect(checked.ends.map((e) => e.touches)).toEqual(['floor', 'part top', 'floor', 'part top']);
+    expect([...checked.legs].sort()).toEqual(['back_leg', 'back_leg (mirror)', 'front_leg', 'front_leg (mirror)']);
+    expect(checked.ringBars).toEqual({});
+    expect(checked.hubBars).toEqual([]);
+    expect(countProblems(checked.hubBars, { legs: 4 }, built.polylines, checked)).toEqual([]);
+    expect(countProblems(checked.hubBars, { legs: 3 }, built.polylines, checked)).toEqual(['4 bars reach the floor (front_leg, front_leg (mirror), back_leg, back_leg (mirror)); the stated count of legs is exactly 3']);
+    // A leg that stops 60 mm under the top is in the air, and the check says what it is nearest to.
+    const short = barsToCylinders({ joints: [], bars: [{ ...bars.bars[0]!, to: 'top.under.front-right + (-197, -60, -131)' }] }, marks, TABLE_BOX, { material: 'steel', radius: 13 });
+    expect(checkConnections(short.polylines, geometry, TABLE_BOX).dangling).toMatchObject([{ bar: 'front_leg', end: 'to', touches: null, nearest: 'part top', gap: 47 }]);
+    // The frame replaces the draft's legs and nothing else.
+    const replaced = replaceFrame(TABLE, built.cylinders, built.rings);
+    expect(replaced.removed).toEqual(['leg']);
+    expect((replaced.draft.boxes as unknown[])).toEqual(TABLE.boxes);
+    // And the map draws it without a ring.
+    expect(landmarkMapSvg({ box: TABLE_BOX, rings: geometry.rings, solids: geometry.solids, bases: scan.bases, landmarks: marks, chains: scan.chains, bars: built.polylines, title: 't' })).toContain('top.under');
+  });
+
+  it('counts the bars on each ring by its name, and holds a small ring at its rim whatever it is called', () => {
+    const geometry = draftGeometry(DRAFT, BOX);
+    const hub = geometry.rings[1]!;
+    const at = (deg: number) => ringLandmarks(hub).find((l) => l.name === `seat_cords.hub@${deg}`)!;
+    const lines = [
+      { id: 'back', mirror: 'none' as const, radius: 7, points: [{ x: 410, y: 0, z: 96 }, at(90)] },
+      { id: 'arm', mirror: 'x' as const, radius: 7, points: [{ x: 700, y: 0, z: 600 }, at(0)] },
+    ];
+    const checked = checkConnections(lines, geometry, BOX);
+    expect(checked.dangling).toEqual([]);
+    expect(checked.ends.find((e) => e.bar === 'arm' && e.end === 'to')!.touches).toBe('ring seat_cords.hub');
+    expect([...checked.ringBars['seat_cords.hub']!].sort()).toEqual(['arm', 'arm (mirror)', 'back']);
+    expect(checked.ringBars.hoop).toEqual([]);
+    expect(checked.hubBars).toEqual(checked.ringBars['seat_cords.hub']);
+    expect(checked.legs).toHaveLength(3);
+    expect(countProblems([], { legs: 3, ringBars: { 'seat_cords.hub': 3 } }, lines, checked)).toEqual([]);
+    expect(countProblems([], { ringBars: { 'seat_cords.hub': 2, nowhere: 1 } }, lines, checked)).toEqual([
+      '3 bars touch ring seat_cords.hub (back, arm, arm (mirror)); the stated count is exactly 2',
+      'there is no ring nowhere to count bars on; 1 bars are stated to touch it',
+    ]);
+    const inHole = checkConnections([{ id: 'post', mirror: 'none', radius: 7, points: [{ x: 410, y: 0, z: 300 }, { ...hub.geom.centre }] }], geometry, BOX);
+    expect(inHole.dangling[0]!.problem).toBe('it ends in the open middle of ring seat_cords.hub; it must end on that ring\'s tube');
+    expect(statedCountsOf({ counts: { legs: 3, ringBars: { 'seat_cords.hub': 3, bad: 'x', worse: -1 }, straightBars: ['front_leg'] } })).toEqual({ legs: 3, ringBars: { 'seat_cords.hub': 3 }, straightBars: ['front_leg'] });
+  });
+
+  it('a bar may end on the solid panel that fills a ring (a round top), not in the air inside an open one', () => {
+    const geom = { centre: { x: 400, y: 700, z: 400 }, u: { x: 1, y: 0, z: 0 }, v: { x: 0, y: 0, z: -1 }, radius: 300, radiusV: 300, tube: 10 };
+    const post = [{ id: 'post', mirror: 'none' as const, radius: 10, points: [{ x: 400, y: 0, z: 400 }, { x: 400, y: 690, z: 400 }] }];
+    const ring = (filled: 'solid' | 'open') => [{ name: 'rim', kind: 'ring' as const, role: 'top', material: 'm', filled, geom }];
+    expect(checkConnections(post, { rings: ring('solid') }, { width: 800, depth: 800, height: 720 }).dangling).toEqual([]);
+    expect(checkConnections(post, { rings: ring('open') }, { width: 800, depth: 800, height: 720 }).dangling).toMatchObject([{ end: 'to', touches: null, nearest: 'ring rim' }]);
+  });
+
+  it('follows spec D4: no call without a frame of thin bars and a usable scan with three feet', () => {
+    const scan = scanLandmarks(MEASURE, TABLE_BOX);
+    expect(frameLayerCondition(TABLE, null)).toEqual({ run: false, skip: 'NO_SCAN', unmeasured: true });
+    expect(frameLayerCondition(TABLE, scanLandmarks({ ...MEASURE, landmarksUsable: false, landmarksBlockedBy: ['YAW_UNTRUSTED'] }, TABLE_BOX))).toEqual({ run: false, skip: 'LANDMARKS_BLOCKED', unmeasured: true });
+    expect(frameLayerCondition(TABLE, scanLandmarks({ ...MEASURE, feet: MEASURE.feet.slice(0, 2) }, TABLE_BOX))).toEqual({ run: false, skip: 'FEW_FEET', unmeasured: true });
+    // A wardrobe has no frame; legs as thick as a post are parts, not bars. Neither is "unmeasured".
+    expect(frameLayerCondition({ ...TABLE, cylinders: [] }, scan)).toEqual({ run: false, skip: 'NO_FRAME', unmeasured: false });
+    expect(frameLayerCondition({ ...TABLE, cylinders: [{ ...TABLE.cylinders[0]!, radiusFrom: 30, radiusTo: 30 }] }, scan)).toEqual({ run: false, skip: 'BAR_TOO_THICK', unmeasured: false });
+    expect(frameLayerCondition({ ...TABLE, cylinders: [{ ...TABLE.cylinders[0]!, material: 'wood' }] }, scan)).toEqual({ run: false, skip: 'NO_FRAME', unmeasured: false });
+    expect(frameLayerCondition(DRAFT, scan).run).toBe(true);
+    expect(frameLayerCondition(null, scan)).toEqual({ run: false, skip: 'NO_FRAME', unmeasured: false });
+  });
+
+  it('slides a meets bar along whichever ring it starts on, and says so when it starts on none', () => {
+    const geometry = draftGeometry(DRAFT, BOX);
+    const marks = [...frameLandmarks(geometry, { feet: [{ name: 'F1', what: '', x: 695, y: 0, z: 640 }], bases: [], chains: [], loose: [] }), { name: 'up', what: '', x: 640, y: 200, z: 560 }];
+    const arm = { id: 'arm', from: 'hoop@300', via: [{ at: 'hoop@300 + (-30, -75, 10)', bend: null }, { at: 'seat_cords.hub@0 + (10, -60, 15)', bend: null }], to: 'seat_cords.hub@0', mirror: 'x' as const, radius: null, equalLegs: true, straight: false, meets: { from: 'F1', through: 'up' }, photos: [], why: '' };
+    const leg = { id: 'leg', from: 'F1', via: [], to: 'arm.meet', mirror: 'x' as const, radius: null, equalLegs: false, straight: true, meets: null, photos: [], why: '' };
+    const built = barsToCylinders({ joints: [], bars: [leg, arm] }, marks, BOX, { material: 'frame', radius: 7, rings: geometry.rings });
+    expect(built.refused).toEqual([]);
+    expect(built.legs[0]!.fit).not.toBeNull();
+    expect(built.legs[0]!.fit!.gap).toBeLessThan(2);
+    expect(checkConnections(built.polylines, geometry, BOX).dangling).toEqual([]);
+    const off = barsToCylinders({ joints: [], bars: [{ ...arm, from: 'F1 + (0, 300, 0)' }] }, marks, BOX, { material: 'frame', radius: 7, rings: geometry.rings });
+    expect(off.notes.join(' ')).toContain('does not start on a ring');
+    // A landmark called like a bar is still a landmark: "hoop.centre" resolves though a bar is named "hoop".
+    const named = barsToCylinders({ joints: [], bars: [{ ...leg, id: 'hoop', to: 'hoop.centre' }] }, marks, BOX, { material: 'frame', radius: 7 });
+    expect(named.refused).toEqual([]);
   });
 });

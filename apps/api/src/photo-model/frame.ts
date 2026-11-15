@@ -1,12 +1,18 @@
 /**
- * OC-11 (rules 17, 18) — the frame layer of the hybrid route. A model that cannot place a thin steel frame by
- * coordinates is given named points instead: landmarks on the hoop of the current draft (computed here from its ring)
- * and on the frame as the owner's phone scan measured it (its feet and the legs traced through its slices). It answers
- * with bars between those points, each end a landmark or a landmark plus an offset in mm; this file turns the bars into
- * cylinders and puts them in the draft in place of its frame. Everything else in the draft stays.
+ * OC-11 (rules 17, 18) — the frame layer of the hybrid route. A model that cannot place a thin frame by coordinates is
+ * given named points instead: landmarks on the parts of the current draft as the engine builds them (its rings and its
+ * solid parts) and on the frame as the product's phone scan measured it (its feet, its wide floor contacts and the
+ * pieces traced through its slices). It answers with bars between those points, each end a landmark or a landmark plus
+ * an offset in mm; this file turns the bars into cylinders and puts them in the draft in place of its frame. Everything
+ * else in the draft stays.
  *
- * Pure: no files, no network. Moved here from the spike by OC-10a part 1a, unchanged: the job's `FRAME` step will call
- * it, and the spike's frame mode (`apps/api/test/live/capture/spike.live.ts`) still feeds it and builds what it returns.
+ * OC-10a part 4 made it serve any product: the landmarks are named from the data (a ring by its id in the draft, a part by
+ * its id), a frame needs no ring, and the connection check knows every ring and solid part a bar may end on. The names
+ * `hoop` and `hub` remain for the chair the spike measured: `DraftGeometry.hoop` is the draft's largest ring and `.hub`
+ * the small ring a radial panel of cords hangs from, and a caller that passes only those two is served as before.
+ *
+ * Pure: no files, no network. The job's `FRAME` step calls it, and the spike's frame mode
+ * (`apps/api/test/live/capture/spike.live.ts`) feeds it and builds what it returns.
  */
 import { blueprintFromDraft, expandBlueprint, planeAxes, type Point3 } from '@keyif/scene-engine/blueprint';
 
@@ -83,28 +89,55 @@ export function geomPoint(ring: RingGeom, deg: number): Mm3 {
   return { x: ring.centre.x + cu * ring.u.x + sv * ring.v.x, y: ring.centre.y + cu * ring.u.y + sv * ring.v.y, z: ring.centre.z + cu * ring.u.z + sv * ring.v.z };
 }
 
+/** A ring of the model as built that a bar may meet. Its name is its id in the draft; a panel's hub ring is `<panel>.hub`. */
+export interface BuiltRing {
+  name: string;
+  /** `hub`: the small ring a radial panel of cords hangs from at its low point; `ring`: a ring of the draft. */
+  kind: 'ring' | 'hub';
+  role: string;
+  material: string;
+  geom: RingGeom;
+  /** What is inside it: a solid panel (a bar may end on it), cords (it may not) or nothing. */
+  filled: 'solid' | 'cords' | 'open';
+}
+
+/** A solid part of the model as built (a top, a body, a shelf), as its box in the draft's millimetres. */
+export interface BuiltSolid { name: string; role: string; material: string; min: Mm3; max: Mm3 }
+
 export interface DraftGeometry {
-  /** The hoop as built (fitted into the box), or null. */
+  /** The draft's largest ring as built (the hoop of a hoop chair), or null. */
   hoop: RingGeom | null;
   /** The round hub at the bottom of a radial bowl of cords, as built, or null when the draft has none. */
   hub: RingGeom | null;
+  /** Every ring a bar may meet, as built: the draft's rings that are not frame, cushion or handle, and the hubs of its panels. */
+  rings: BuiltRing[];
+  /** Every solid part a bar may end on, as built: the draft's boxes that are not frame, cushion, handle, door or drawer. */
+  solids: BuiltSolid[];
   notes: string[];
 }
 
+/** A name a point may start with (`POINT`); a part whose id is anything else gets no landmarks. */
+const PART_NAME = /^[A-Za-z][A-Za-z0-9_-]*$/;
+/** Parts no bar is held by. */
+const SOFT_ROLES = new Set(['cushion', 'handle']);
+const FRONT_ROLES = new Set(['door', 'drawer']);
+
 /**
- * Where the draft's hoop and hub really are once the engine has expanded it into the box: the hoop is the largest ring,
- * the hub the ring a radial cords panel hangs at the bottom of its cone. In the draft's millimetres.
+ * Where the draft's parts really are once the engine has expanded it into the box, in the draft's millimetres: every
+ * ring and solid part that a frame may be fitted to, named from the draft. A copy made by `mirror` or `repeat` is
+ * `<id>_2`, `<id>_3`... The frame's own parts (see `isFramePart`) are left out: they are what the bars replace.
  */
 export function draftGeometry(draft: unknown, box: BoxMm): DraftGeometry {
   const notes: string[] = [];
   const size = { width: box.width / 1000, depth: box.depth / 1000, height: box.height / 1000 };
   const { blueprint, notes: draftNotes } = blueprintFromDraft(draft, size);
-  if (!blueprint) return { hoop: null, hub: null, notes: ['the draft does not convert to a blueprint', ...draftNotes] };
+  if (!blueprint) return { hoop: null, hub: null, rings: [], solids: [], notes: ['the draft does not convert to a blueprint', ...draftNotes] };
   const low: Point3 = [-size.width / 2, 0, -size.depth / 2];
   const high: Point3 = [size.width / 2, size.height, size.depth / 2];
   const instances = expandBlueprint(blueprint, { box: { min: low, max: high } });
   const mm = (p: readonly number[]): Mm3 => ({ x: p[0]! * 1000 + box.width / 2, y: p[1]! * 1000, z: p[2]! * 1000 + box.depth / 2 });
-  const geom = (ring: Extract<(typeof instances)[number], { kind: 'ring' }>): RingGeom => ({
+  type RingInstance = Extract<(typeof instances)[number], { kind: 'ring' }>;
+  const geom = (ring: RingInstance): RingGeom => ({
     centre: mm(ring.frame.centre),
     u: toMm3(ring.frame.u),
     v: toMm3(ring.frame.v),
@@ -112,14 +145,41 @@ export function draftGeometry(draft: unknown, box: BoxMm): DraftGeometry {
     radiusV: (ring.radiusV ?? ring.radius) * 1000,
     tube: ring.tube * 1000,
   });
-  const rings = instances.filter((i): i is Extract<(typeof instances)[number], { kind: 'ring' }> => i.kind === 'ring');
+  const ringInstances = instances.filter((i): i is RingInstance => i.kind === 'ring');
   const hoopId = hoopOf(draft)?.id;
-  const hoopRing = rings.find((r) => r.part === hoopId);
+  const hoopRing = ringInstances.find((r) => r.part === hoopId);
   const radialPanels = new Set(blueprint.panels.filter((panel) => panel.fill.kind === 'cords' && panel.fill.pattern === 'radial').map((panel) => panel.id));
-  const hubRing = rings.find((r) => radialPanels.has(r.part));
+  const hubRing = ringInstances.find((r) => radialPanels.has(r.part));
   if (!hoopRing) notes.push('no hoop was built');
   if (!hubRing) notes.push('no hub was built (no radial cords with a hub radius)');
-  return { hoop: hoopRing ? geom(hoopRing) : null, hub: hubRing ? geom(hubRing) : null, notes };
+
+  const metals = new Set(blueprint.materials.filter((m) => m.preset.startsWith('metal')).map((m) => m.id));
+  const isFrame = (part: { role: string; material: string }) => FRAME_ROLES.has(part.role) && metals.has(part.material);
+  const panelIds = new Set(blueprint.panels.map((panel) => panel.id));
+  const draftRingIds = new Set(blueprint.rings.map((ring) => ring.id));
+  const seen = new Map<string, number>();
+  const named = (base: string): string | null => {
+    if (!PART_NAME.test(base.split('.')[0]!)) return null;
+    const n = (seen.get(base) ?? 0) + 1;
+    seen.set(base, n);
+    return n === 1 ? base : `${base}_${n}`;
+  };
+  const rings: BuiltRing[] = [];
+  for (const ring of ringInstances) {
+    const hub = panelIds.has(ring.part) && !draftRingIds.has(ring.part);
+    if (!hub && (isFrame(ring) || SOFT_ROLES.has(ring.role))) continue;
+    const name = named(hub ? `${ring.part}.hub` : ring.part);
+    if (!name) continue;
+    const fill = hub ? null : blueprint.panels.find((panel) => panel.ring === ring.part)?.fill;
+    rings.push({ name, kind: hub ? 'hub' : 'ring', role: ring.role, material: ring.material, geom: geom(ring), filled: fill ? (fill.kind === 'solid' ? 'solid' : 'cords') : 'open' });
+  }
+  const solids: BuiltSolid[] = [];
+  for (const part of instances) {
+    if (part.kind !== 'box' || part.part.includes('.') || isFrame(part) || SOFT_ROLES.has(part.role) || FRONT_ROLES.has(part.role)) continue;
+    const name = named(part.part);
+    if (name) solids.push({ name, role: part.role, material: part.material, min: roundMm(mm(part.min)), max: roundMm(mm(part.max)) });
+  }
+  return { hoop: hoopRing ? geom(hoopRing) : null, hub: hubRing ? geom(hubRing) : null, rings, solids, notes };
 }
 
 /**
@@ -157,6 +217,77 @@ export function hoopLandmarks(ring: RingGeom, step = 30): Landmark[] {
 }
 
 const roundMm = (p: Mm3): Mm3 => ({ x: round(p.x), y: round(p.y), z: round(p.z) });
+
+/**
+ * Named points on a built ring's centre line, every `step` degrees, and its centre: `<ring>@<deg>` and `<ring>.centre`.
+ * What each line says comes from the ring as built: which of the points is its highest, lowest, leftmost, rightmost,
+ * rearmost and foremost, so nobody has to know how the engine counts a ring's degrees.
+ */
+export function ringLandmarks(ring: BuiltRing, step = 30): Landmark[] {
+  const degs: number[] = [];
+  for (let deg = 0; deg < 360; deg += step) degs.push(deg);
+  const points = degs.map((deg) => geomPoint(ring.geom, deg));
+  const extremes: [keyof Mm3, 1 | -1, string][] = [
+    ['y', 1, 'its highest point'], ['y', -1, 'its lowest point'],
+    ['x', -1, 'its leftmost point'], ['x', 1, 'its rightmost point'],
+    ['z', -1, 'its rearmost point'], ['z', 1, 'its foremost point'],
+  ];
+  const tags = degs.map((): string[] => []);
+  for (const [axis, sign, label] of extremes) {
+    const values = points.map((p) => p[axis] * sign);
+    const best = Math.max(...values);
+    // A ring that lies flat has no highest point: an extreme is named only when the ring spans that axis.
+    if (best - Math.min(...values) < 20) continue;
+    const at = values.indexOf(best);
+    if (values.filter((value) => best - value < 1).length === 1) tags[at]!.push(label);
+  }
+  const whose = ring.kind === 'hub' ? `the small ring "${ring.name}" where the cords of "${ring.name.replace(/\.hub(_\d+)?$/, '')}" meet` : `ring "${ring.name}"`;
+  const out: Landmark[] = degs.map((deg, i) => ({
+    name: `${ring.name}@${deg}`,
+    what: `${whose} at ${deg}°${tags[i]!.length ? `, ${tags[i]!.join(' and ')}` : ''}, on the centre line of its tube (tube radius ${round(ring.geom.tube)} mm)`,
+    ...roundMm(points[i]!),
+  }));
+  const inside = ring.filled === 'solid' ? 'on the solid panel that fills it' : ring.filled === 'cords' ? 'in the air among the cords that fill it: no bar ends here' : 'in the air, an open hole: no bar ends here';
+  out.push({ name: `${ring.name}.centre`, what: `the centre of ${whose} (radius ${round(ring.geom.radius)} mm, role ${ring.role}, material ${ring.material}), ${inside}`, ...roundMm(ring.geom.centre) });
+  return out;
+}
+
+/** Named points on a built solid part: the centre and the four corners of its underside, and the centre of its top. */
+export function solidLandmarks(solid: BuiltSolid): Landmark[] {
+  const { min, max } = solid;
+  const mid = { x: round((min.x + max.x) / 2), z: round((min.z + max.z) / 2) };
+  const spans = `part "${solid.name}" (role ${solid.role}) spans x ${min.x} to ${max.x}, y ${min.y} to ${max.y}, z ${min.z} to ${max.z}`;
+  const corner = (name: string, x: number, z: number, where: string): Landmark => ({ name: `${solid.name}.under.${name}`, what: `the ${where} corner of the underside of part "${solid.name}"`, x, y: min.y, z });
+  return [
+    { name: `${solid.name}.under`, what: `the centre of the underside of a solid part: ${spans}`, x: mid.x, y: min.y, z: mid.z },
+    corner('back-left', min.x, min.z, 'back left'),
+    corner('back-right', max.x, min.z, 'back right'),
+    corner('front-left', min.x, max.z, 'front left'),
+    corner('front-right', max.x, max.z, 'front right'),
+    { name: `${solid.name}.top`, what: `the centre of the top face of part "${solid.name}"`, x: mid.x, y: max.y, z: mid.z },
+  ];
+}
+
+/** How many solid parts get landmarks: the largest ones. A frame meets the big parts; a list of every slat helps nobody. */
+export const SOLID_LANDMARK_PARTS = 6;
+
+/**
+ * Every landmark of a frame call: the built rings and the largest solid parts of the draft, then the scan's feet, wide
+ * floor contacts, traced pieces and loose thin pieces. Works with no ring, no solid part or an unusable scan (its lists
+ * are then empty): what is left is what the product has.
+ */
+export function frameLandmarks(geometry: Pick<DraftGeometry, 'rings' | 'solids'>, scan: Pick<ScanLandmarks, 'feet' | 'bases' | 'chains' | 'loose'>): Landmark[] {
+  const volume = (s: BuiltSolid) => (s.max.x - s.min.x) * (s.max.y - s.min.y) * (s.max.z - s.min.z);
+  const solids = [...geometry.solids].sort((a, b) => volume(b) - volume(a)).slice(0, SOLID_LANDMARK_PARTS);
+  return [
+    ...geometry.rings.flatMap((ring) => ringLandmarks(ring)),
+    ...geometry.solids.filter((solid) => solids.includes(solid)).flatMap(solidLandmarks),
+    ...scan.feet,
+    ...scan.bases.map(({ name, what, x, y, z }) => ({ name, what, x, y, z })),
+    ...scan.chains.flatMap((chain) => chain.points),
+    ...scan.loose,
+  ];
+}
 
 // ---------------------------------------------------------------------------------------------------------------
 // The scan's landmarks
@@ -198,7 +329,7 @@ export interface ScanLandmarks {
   chains: Chain[];
   /** Thin clusters of the slices that belong to no chain. */
   loose: Landmark[];
-  /** How many clusters were wider than `thin` (the melted bowl and the web of cords): not bars, left out. */
+  /** How many clusters were wider than `thin` (surfaces and webs, not bars): left out. */
   dropped: number;
   notes: string[];
   /**
@@ -297,7 +428,7 @@ export function scanLandmarks(measure: ScanMeasureJson, box: BoxMm, options: { t
       }
       missed = 0;
       used.add(next.id);
-      points.push({ name: `${name}.${level.y}`, what: `the ${name} leg (from ${foot.name}) where it passes ${level.y} mm`, x: next.x, y: level.y, z: next.z });
+      points.push({ name: `${name}.${level.y}`, what: `the piece the scan traces up from ${foot.name}, where it passes ${level.y} mm`, x: next.x, y: level.y, z: next.z });
       last = next;
     }
     return { name, points };
@@ -347,17 +478,26 @@ export interface FrameBar {
   /** A straight bar: no bends; any via is dropped and the built bar is checked to be a line. */
   straight?: boolean;
   /**
-   * For an equalLegs U bar that starts on the hoop: a straight line (another bar's line, from a point through a point)
-   * its middle run must meet. The program slides the bar's hoop contact along the hoop and sets its drop so the run
+   * For an equalLegs U bar that starts on a ring: a straight line (another bar's line, from a point through a point)
+   * its middle run must meet. The program slides the bar's contact along that ring and sets its drop so the run
    * crosses that line, and names the crossing `<bar>.meet`.
    */
   meets?: { from: string; through: string } | null;
   photos: number[];
   why: string;
 }
+/** How far from a ring's centre line a `meets` bar may start and still be taken to start on that ring, mm. */
+export const MEETS_RING_REACH = 80;
 /** The radius of a bent steel bar's curve when the answer gives none, mm. */
 export const DEFAULT_BEND = 40;
-export interface FrameAnswer { topology: string; joints: FrameJoint[]; bars: FrameBar[]; uncertain: string[] }
+export interface FrameAnswer {
+  topology: string;
+  joints: FrameJoint[];
+  bars: FrameBar[];
+  uncertain: string[];
+  /** The model's questions as it wrote them (objects only); `modelQuestionsOf` in `prompts.ts` reads them into questions. */
+  questions?: unknown[];
+}
 
 /** Reads an answer leniently; null when it has no list of bars. */
 export function frameAnswerOf(json: unknown): FrameAnswer | null {
@@ -382,6 +522,7 @@ export function frameAnswerOf(json: unknown): FrameAnswer | null {
       why: typeof b.why === 'string' ? b.why : '',
     })),
     uncertain: strings(json.uncertain),
+    questions: Array.isArray(json.questions) ? json.questions.filter(isObject) : [],
   };
 }
 
@@ -519,7 +660,7 @@ export function fillet(prev: Mm3, p: Mm3, next: Mm3, r: number): { t1: Mm3; t2: 
  * `<bar>_bend1`... A point within `snap` mm of the centre plane is put on it; a point outside the box is pulled in. A
  * piece that reaches the floor is a leg, any other a frame bar. A mirrored bar that lies on the centre plane is built once.
  */
-export function barsToCylinders(answer: Pick<FrameAnswer, 'joints' | 'bars'>, landmarks: readonly Landmark[], box: BoxMm, options: { material: string; radius: number; snap?: number; hoop?: RingGeom | null }): FrameBuild {
+export function barsToCylinders(answer: Pick<FrameAnswer, 'joints' | 'bars'>, landmarks: readonly Landmark[], box: BoxMm, options: { material: string; radius: number; snap?: number; hoop?: RingGeom | null; rings?: readonly Pick<BuiltRing, 'geom'>[] }): FrameBuild {
   const snap = options.snap ?? 15;
   const mid = box.width / 2;
   const notes: string[] = [];
@@ -586,7 +727,8 @@ export function barsToCylinders(answer: Pick<FrameAnswer, 'joints' | 'bars'>, la
   const barOf = (text: string): string | null => {
     const name = (POINT.exec(text) ?? [])[1] ?? '';
     const head = name.split('.')[0]!;
-    return name.includes('.') && answer.bars.some((other) => other.id === head) ? head : null;
+    // A landmark's own name wins: a ring called "rim" has points "rim.centre" whether or not a bar is called "rim" too.
+    return name.includes('.') && !table.has(name) && answer.bars.some((other) => other.id === head) ? head : null;
   };
   const waitsFor = (bar: FrameBar): boolean =>
     [bar.from, ...bar.via.map((v) => v.at), bar.to, ...(bar.meets ? [bar.meets.from, bar.meets.through] : [])].some((text) => {
@@ -624,25 +766,29 @@ export function barsToCylinders(answer: Pick<FrameAnswer, 'joints' | 'bars'>, la
     const all = (resolved as Mm3[]).map((p, i) => ({ p: settle(p, `bar ${bar.id} point ${i}`), bend: texts[i]!.bend }));
     if (bar.equalLegs) {
       let fit: EqualLegs['fit'] = null;
-      if (all.length === 4 && bar.meets && options.hoop) {
+      // The ring the bar starts on: the one whose centre line is nearest its start, when that is near enough to be meant.
+      const fitRings = options.rings?.map((ring) => ring.geom) ?? (options.hoop ? [options.hoop] : []);
+      if (all.length === 4 && bar.meets) {
         const [from, through] = [resolvePoint(bar.meets.from, table, onBar), resolvePoint(bar.meets.through, table, onBar)];
-        if ('error' in from || 'error' in through) notes.push(`bar ${bar.id}: the line it meets does not resolve: left unfitted`);
-        else {
-          // Where it was written: the hoop angle nearest its start, and the length of its first piece.
-          let hoopDeg = 0;
-          let nearest = Infinity;
+        let onRing: { ring: RingGeom; deg: number; dist: number } | null = null;
+        for (const ring of fitRings) {
           for (let deg = 0; deg < 360; deg += 0.5) {
-            const dist = length(sub(geomPoint(options.hoop, deg), all[0]!.p));
-            if (dist < nearest) [nearest, hoopDeg] = [dist, deg];
+            const dist = length(sub(geomPoint(ring, deg), all[0]!.p));
+            if (!onRing || dist < onRing.dist) onRing = { ring, deg, dist };
           }
+        }
+        if ('error' in from || 'error' in through) notes.push(`bar ${bar.id}: the line it meets does not resolve: left unfitted`);
+        else if (!onRing || onRing.dist > MEETS_RING_REACH) notes.push(`bar ${bar.id}: it does not start on a ring, so it cannot be slid to meet its line: left unfitted`);
+        else {
+          // Where it was written: the ring angle nearest its start, and the length of its first piece.
           const drop = length(sub(all[1]!.p, all[0]!.p));
-          const f = fitArmToLine(options.hoop, all[3]!.p, { hoopDeg, drop }, { from, dir: unit(sub(through, from)) });
-          all[0] = { ...all[0]!, p: settle(f.a, `bar ${bar.id} hoop contact`) };
+          const f = fitArmToLine(onRing.ring, all[3]!.p, { hoopDeg: onRing.deg, drop }, { from, dir: unit(sub(through, from)) });
+          all[0] = { ...all[0]!, p: settle(f.a, `bar ${bar.id} ring contact`) };
           all[1] = { ...all[1]!, p: settle(f.b, `bar ${bar.id} first bend`) };
           all[2] = { ...all[2]!, p: settle(f.c, `bar ${bar.id} second bend`) };
           meets.set(`${bar.id}.meet`, tenthMm(f.meet));
           fit = { hoopDeg: tenth(f.hoopDeg), drop: f.drop, gap: tenth(f.gap), along: Math.round(f.along * 100) / 100 };
-          if (f.gap > 2) notes.push(`bar ${bar.id}: its run cannot cross the line it meets: ${tenth(f.gap)} mm short at the best hoop contact`);
+          if (f.gap > 2) notes.push(`bar ${bar.id}: its run cannot cross the line it meets: ${tenth(f.gap)} mm short at the best ring contact`);
         }
       }
       if (all.length === 4) {
@@ -769,24 +915,74 @@ const ringDistance = (p: Mm3, ring: RingGeom): number => {
   return best;
 };
 
+/** The distance from a point to a box, mm (0 inside it). */
+const boxDistance = (p: Mm3, min: Mm3, max: Mm3): number =>
+  Math.hypot(Math.max(min.x - p.x, 0, p.x - max.x), Math.max(min.y - p.y, 0, p.y - max.y), Math.max(min.z - p.z, 0, p.z - max.z));
+/** The distance from a point to the flat round or oval panel that fills a ring, mm (its plane; 0 on it). */
+const discDistance = (p: Mm3, ring: RingGeom): number => {
+  const d = sub(p, ring.centre);
+  const [a, b] = [dot(d, ring.u), dot(d, ring.v)];
+  const h = dot(d, unit(cross(ring.u, ring.v)));
+  const s = Math.hypot(a / (ring.radius || 1), b / (ring.radiusV || 1));
+  return s <= 1 ? Math.abs(h) : Math.hypot(a - a / s, b - b / s, h);
+};
+
+/** What a bar may end on, beside the floor and other bars. */
+export interface FrameSupports {
+  /** The chair the spike measured: its hoop and its hub. Read only when `rings` is absent. */
+  hoop?: RingGeom | null;
+  hub?: RingGeom | null;
+  /** Every ring of the model as built (`DraftGeometry.rings`). */
+  rings?: readonly BuiltRing[];
+  /** Every solid part of the model as built (`DraftGeometry.solids`). */
+  solids?: readonly BuiltSolid[];
+}
+
+export interface ConnectionCheck {
+  ends: EndCheck[];
+  dangling: EndCheck[];
+  /** The bars that touch the (first) hub ring, each side of a mirrored bar counted. */
+  hubBars: string[];
+  /** Per ring name, the bars that touch its tube anywhere along them, each side of a mirrored bar counted. */
+  ringBars: Record<string, string[]>;
+  /** The bars that reach the floor, each side of a mirrored bar counted: the legs as built. */
+  legs: string[];
+}
+
 /**
- * Every end of every bar must touch what holds it: the floor, the hub, the hoop's tube or another bar (its mirror twin
- * included). A bar's end touches when the gap between their surfaces is at most `tolerance` mm. Mirrored bars are
- * symmetric, so the ends of the built side are checked against every bar, both sides.
+ * Every end of every bar must touch what holds it: the floor, a ring's tube, a solid panel that fills a ring, a solid
+ * part or another bar (its mirror twin included). A bar's end touches when the gap between their surfaces is at most
+ * `tolerance` mm. Mirrored bars are symmetric, so the ends of the built side are checked against every bar, both sides.
+ * A small ring where cords meet (kind `hub`) is held at its rim: an end in its open middle, or two bars' ends on one
+ * spot of it, is a fault though it touches.
+ *
+ * With `{ hoop, hub }` alone (the spike's chair) the two rings are called "hoop" and "hub ring", as they always were;
+ * with `rings` each is called `ring <name>` and a solid part `part <name>`.
  */
-export function checkConnections(polylines: readonly FramePolyline[], geometry: Pick<DraftGeometry, 'hoop' | 'hub'>, box: BoxMm, tolerance = 10): { ends: EndCheck[]; dangling: EndCheck[]; hubBars: string[] } {
+export function checkConnections(polylines: readonly FramePolyline[], geometry: FrameSupports, box: BoxMm, tolerance = 10): ConnectionCheck {
   const mirrorOf = (p: Mm3): Mm3 => ({ ...p, x: box.width - p.x });
   const copies = polylines.flatMap((line) => [
     { id: line.id, label: `bar ${line.id}`, radius: line.radius, points: line.points },
     ...(line.mirror === 'x' ? [{ id: line.id, label: `bar ${line.id} (mirror)`, radius: line.radius, points: line.points.map(mirrorOf) }] : []),
   ]);
+  const legacy = geometry.rings === undefined;
+  const rings: { name: string; label: string; geom: RingGeom; hole: boolean; solid: boolean }[] = legacy
+    ? [
+        ...(geometry.hub ? [{ name: 'hub', label: 'hub ring', geom: geometry.hub, hole: true, solid: false }] : []),
+        ...(geometry.hoop ? [{ name: 'hoop', label: 'hoop', geom: geometry.hoop, hole: false, solid: false }] : []),
+      ]
+    : geometry.rings!.map((ring) => ({ name: ring.name, label: `ring ${ring.name}`, geom: ring.geom, hole: ring.kind === 'hub', solid: ring.filled === 'solid' }));
+  const holes = rings.filter((ring) => ring.hole);
   const ends: EndCheck[] = [];
   for (const line of polylines) {
     for (const end of ['from', 'to'] as const) {
       const point = end === 'from' ? line.points[0]! : line.points[line.points.length - 1]!;
       const gaps: { what: string; gap: number }[] = [{ what: 'floor', gap: Math.max(0, point.y - line.radius) }];
-      if (geometry.hub) gaps.push({ what: 'hub ring', gap: Math.max(0, ringDistance(point, geometry.hub) - geometry.hub.tube - line.radius) });
-      if (geometry.hoop) gaps.push({ what: 'hoop', gap: Math.max(0, ringDistance(point, geometry.hoop) - geometry.hoop.tube - line.radius) });
+      for (const ring of rings) {
+        const reach = ring.solid ? Math.min(ringDistance(point, ring.geom), discDistance(point, ring.geom)) : ringDistance(point, ring.geom);
+        gaps.push({ what: ring.label, gap: Math.max(0, reach - ring.geom.tube - line.radius) });
+      }
+      for (const solid of geometry.solids ?? []) gaps.push({ what: `part ${solid.name}`, gap: Math.max(0, boxDistance(point, solid.min, solid.max) - line.radius) });
       for (const other of copies) {
         if (other.label === `bar ${line.id}`) continue;
         let d = Infinity;
@@ -794,33 +990,38 @@ export function checkConnections(polylines: readonly FramePolyline[], geometry: 
         gaps.push({ what: other.label, gap: Math.max(0, d - line.radius - other.radius) });
       }
       const nearest = gaps.reduce((best, g) => (g.gap < best.gap ? g : best));
-      // An end inside the hub's hole, nearer its centre than its ring, is not on the ring whatever else it touches.
-      const inHole = geometry.hub !== null && geometry.hub !== undefined && length(sub(point, geometry.hub.centre)) < geometry.hub.radius - geometry.hub.tube - line.radius;
+      // An end inside such a ring's hole, nearer its centre than its tube, is not on the ring whatever else it touches.
+      const inHole = holes.find((ring) => length(sub(point, ring.geom.centre)) < ring.geom.radius - ring.geom.tube - line.radius);
       ends.push({
         bar: line.id, end, point: roundMm(point), touches: nearest.gap <= tolerance ? nearest.what : null, nearest: nearest.what, gap: round(nearest.gap),
-        problem: inHole ? 'it ends in the open centre of the hub; it must end on the hub\'s ring' : null,
+        problem: !inHole ? null : legacy ? 'it ends in the open centre of the hub; it must end on the hub\'s ring' : `it ends in the open middle of ring ${inHole.name}; it must end on that ring's tube`,
       });
     }
   }
-  // Bars that hold the hub touch its ring each at its own side, not each other.
-  const atHub = ends.filter((e) => geometry.hub && e.touches !== null && e.problem === null && ringDistance(e.point, geometry.hub) - geometry.hub.tube <= tolerance + 20);
-  for (const e of atHub) {
-    const radius = polylines.find((l) => l.id === e.bar)!.radius;
-    const other = atHub.find((o) => o !== e && o.bar !== e.bar && length(sub(o.point, e.point)) < radius + polylines.find((l) => l.id === o.bar)!.radius + tolerance);
-    if (other) e.problem = `it meets the end of ${other.bar} at the hub; each bar touches the hub's ring at its own side`;
+  // Bars that hold such a ring touch it each at its own place, not each other.
+  for (const ring of holes) {
+    const atRing = ends.filter((e) => e.touches !== null && e.problem === null && ringDistance(e.point, ring.geom) - ring.geom.tube <= tolerance + 20);
+    for (const e of atRing) {
+      const radius = polylines.find((l) => l.id === e.bar)!.radius;
+      const other = atRing.find((o) => o !== e && o.bar !== e.bar && length(sub(o.point, e.point)) < radius + polylines.find((l) => l.id === o.bar)!.radius + tolerance);
+      if (other) e.problem = legacy ? `it meets the end of ${other.bar} at the hub; each bar touches the hub's ring at its own side` : `it meets the end of ${other.bar} on ring ${ring.name}; each bar touches that ring at its own place`;
+    }
   }
-  // Which bars touch the hub's ring anywhere along them (an end on it, or a bar that passes it): each side of a mirrored
+  // Which bars touch a ring's tube anywhere along them (an end on it, or a bar that passes it): each side of a mirrored
   // bar counts as a bar of its own, as it is one in steel.
-  const hubBars: string[] = [];
-  if (geometry.hub) {
-    const ringPts = Array.from({ length: 73 }, (_, i) => geomPoint(geometry.hub!, i * 5));
+  const ringBars: Record<string, string[]> = {};
+  for (const ring of rings) {
+    const ringPts = Array.from({ length: 73 }, (_, i) => geomPoint(ring.geom, i * 5));
+    const touching: string[] = [];
     for (const copy of copies) {
       let d = Infinity;
       for (const q of ringPts) for (let i = 0; i + 1 < copy.points.length; i++) d = Math.min(d, segmentDistance(q, copy.points[i]!, copy.points[i + 1]!));
-      if (d - geometry.hub.tube - copy.radius <= tolerance) hubBars.push(copy.label.replace(/^bar /, ''));
+      if (d - ring.geom.tube - copy.radius <= tolerance) touching.push(copy.label.replace(/^bar /, ''));
     }
+    ringBars[ring.name] = touching;
   }
-  return { ends, dangling: ends.filter((e) => e.touches === null || e.problem !== null), hubBars };
+  const legs = copies.filter((copy) => Math.min(...copy.points.map((p) => p.y)) - copy.radius <= tolerance).map((copy) => copy.label.replace(/^bar /, ''));
+  return { ends, dangling: ends.filter((e) => e.touches === null || e.problem !== null), hubBars: holes[0] ? ringBars[holes[0].name]! : [], ringBars, legs };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -873,11 +1074,12 @@ const escapeXml = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&
 
 /**
  * A drawing of the landmarks in three straight views of the declared box, each `cell` px: from the left side (front
- * on the right, as the side look), from behind (the left face on the right), and from above (front at the bottom).
- * The hoop is drawn grey, the scan's legs blue, its feet red, the bars (when given) black, and every point that
- * has a short name is labelled. SVG text, for sharp to rasterise.
+ * on the right), from behind (the left face on the right), and from above (front at the bottom). The model's rings and
+ * solid parts are drawn grey (a small ring where cords meet gold), the pieces the scan traces blue, its feet red, its
+ * wide floor contacts as red outlines, the bars (when given) black, and the points worth a name are labelled. SVG text,
+ * for sharp to rasterise. `rings` and `solids` are `DraftGeometry`'s; `hoop` and `hub` alone draw the spike's chair.
  */
-export function landmarkMapSvg(input: { box: BoxMm; hoop: RingGeom | null; hub?: RingGeom | null; landmarks: readonly Landmark[]; chains: readonly Chain[]; bars?: FrameBuild['polylines']; title: string }, cell = 560): string {
+export function landmarkMapSvg(input: { box: BoxMm; hoop?: RingGeom | null; hub?: RingGeom | null; rings?: readonly BuiltRing[]; solids?: readonly BuiltSolid[]; bases?: ScanLandmarks['bases']; landmarks: readonly Landmark[]; chains: readonly Chain[]; bars?: FrameBuild['polylines']; title: string }, cell = 560): string {
   const { box } = input;
   const pad = 40;
   const span = Math.max(box.width, box.depth, box.height);
@@ -888,19 +1090,28 @@ export function landmarkMapSvg(input: { box: BoxMm; hoop: RingGeom | null; hub?:
     { name: 'from behind (left face on the right)', px: (p) => [pad + (box.width - p.x) * scale, cell - pad - p.y * scale] },
     { name: 'from above (front at the bottom)', px: (p) => [pad + p.x * scale, pad + p.z * scale] },
   ];
-  const hoop = input.hoop ? Array.from({ length: 73 }, (_, i) => geomPoint(input.hoop!, i * 5)) : [];
-  const hub = input.hub ? Array.from({ length: 37 }, (_, i) => geomPoint(input.hub!, i * 10)) : [];
+  const drawn: { geom: RingGeom; hub: boolean }[] = input.rings
+    ? input.rings.map((ring) => ({ geom: ring.geom, hub: ring.kind === 'hub' }))
+    : [...(input.hoop ? [{ geom: input.hoop, hub: false }] : []), ...(input.hub ? [{ geom: input.hub, hub: true }] : [])];
+  const outlines = drawn.map((ring) => ({ hub: ring.hub, points: Array.from({ length: 73 }, (_, i) => geomPoint(ring.geom, i * 5)) }));
+  const hubNames = new Set((input.rings ?? []).filter((ring) => ring.kind === 'hub').map((ring) => ring.name));
   const mirrorOf = (p: Mm3): Mm3 => ({ ...p, x: box.width - p.x });
   const parts: string[] = [];
   views.forEach((view, v) => {
     const ox = v * cell;
     const line = (points: Mm3[], colour: string, width: number) =>
       `<polyline fill="none" stroke="${colour}" stroke-width="${width}" points="${points.map((p) => view.px(p).map((n, k) => (k === 0 ? n + ox : n).toFixed(1)).join(',')).join(' ')}"/>`;
+    /** A box as its outline in this view: the rectangle of its two corners. */
+    const rect = (min: Mm3, max: Mm3, colour: string, width: number) => {
+      const [a, b] = [view.px(min), view.px(max)];
+      return `<rect x="${(Math.min(a[0], b[0]) + ox).toFixed(1)}" y="${Math.min(a[1], b[1]).toFixed(1)}" width="${Math.abs(a[0] - b[0]).toFixed(1)}" height="${Math.abs(a[1] - b[1]).toFixed(1)}" fill="none" stroke="${colour}" stroke-width="${width}"/>`;
+    };
     parts.push(`<rect x="${ox}" y="0" width="${cell}" height="${cell}" fill="#fff" stroke="#ccc"/>`);
     parts.push(`<text x="${ox + 10}" y="22" font-size="15" font-family="Helvetica, Arial" fill="#333">${escapeXml(view.name)}</text>`);
     parts.push(line([{ x: 0, y: 0, z: 0 }, { x: box.width, y: 0, z: 0 }, { x: box.width, y: 0, z: box.depth }, { x: 0, y: 0, z: box.depth }, { x: 0, y: 0, z: 0 }].map((p) => p), '#ddd', 1));
-    if (hoop.length) parts.push(line(hoop, '#999', 3));
-    if (hub.length) parts.push(line(hub, '#b8860b', 3));
+    for (const solid of input.solids ?? []) parts.push(rect(solid.min, solid.max, '#999', 2));
+    for (const base of input.bases ?? []) parts.push(rect({ x: base.x - base.sizeX / 2, y: 0, z: base.z - base.sizeZ / 2 }, { x: base.x + base.sizeX / 2, y: 0, z: base.z + base.sizeZ / 2 }, '#d22', 2));
+    for (const ring of outlines) parts.push(line(ring.points, ring.hub ? '#b8860b' : '#999', 3));
     for (const chain of input.chains) if (chain.points.length > 1) parts.push(line(chain.points, '#2a6fdb', 2));
     for (const bar of input.bars ?? []) {
       parts.push(line(bar.points, '#111', 4));
@@ -908,12 +1119,18 @@ export function landmarkMapSvg(input: { box: BoxMm; hoop: RingGeom | null; hub?:
     }
     for (const mark of input.landmarks) {
       const [x, y] = view.px(mark);
-      const foot = /^F\d+$/.test(mark.name);
-      const hoopMark = mark.name.startsWith('hoop');
-      const hubMark = mark.name === 'hub' || mark.name.startsWith('hubring@');
-      // Chain points other than every second level, and most of the hub's ring, stay unlabelled: the drawing would be unreadable.
-      const label = foot || hoopMark || /^hubring@(0|180)$/.test(mark.name) || /\.(40|120|200|280|360|440)$/.test(mark.name);
-      parts.push(`<circle cx="${(x + ox).toFixed(1)}" cy="${y.toFixed(1)}" r="${foot ? 6 : hubMark ? 2.5 : 3.5}" fill="${foot ? '#d22' : hoopMark ? '#777' : hubMark ? '#b8860b' : '#2a6fdb'}"/>`);
+      const foot = /^[FB]\d+$/.test(mark.name);
+      const onRing = /^(.*)@(\d+)$/.exec(mark.name);
+      const hubMark = mark.name === 'hub' || mark.name.startsWith('hubring@') || (onRing !== null && hubNames.has(onRing[1]!));
+      const ringMark = !hubMark && (mark.name.startsWith('hoop') || onRing !== null || mark.name.endsWith('.centre'));
+      const partMark = /\.(under|top)(\.|$)/.test(mark.name);
+      // Chain points other than every second level, and most of a ring's points, stay unlabelled: the drawing would be unreadable.
+      const level = /^L\d+\.(\d+)$/.exec(mark.name);
+      const label = foot || mark.name.startsWith('hoop') || /^hubring@(0|180)$/.test(mark.name)
+        || (onRing !== null && Number(onRing[2]) % (hubMark ? 180 : 90) === 0)
+        || /\.under$/.test(mark.name)
+        || (level !== null && (Number(level[1]) - 40) % 80 === 0);
+      parts.push(`<circle cx="${(x + ox).toFixed(1)}" cy="${y.toFixed(1)}" r="${foot ? 6 : hubMark ? 2.5 : 3.5}" fill="${foot ? '#d22' : ringMark || partMark ? '#777' : hubMark ? '#b8860b' : '#2a6fdb'}"/>`);
       if (label) parts.push(`<text x="${(x + ox + 6).toFixed(1)}" y="${(y - 5).toFixed(1)}" font-size="11" font-family="Helvetica, Arial" fill="#222">${escapeXml(mark.name)}</text>`);
     }
   });
@@ -921,10 +1138,17 @@ export function landmarkMapSvg(input: { box: BoxMm; hoop: RingGeom | null; hub?:
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${cell * 3}" height="${height}"><rect width="100%" height="100%" fill="#fff"/>${parts.join('')}<text x="10" y="${cell + 22}" font-size="14" font-family="Helvetica, Arial" fill="#333">${escapeXml(input.title)}</text></svg>`;
 }
 
-/** Counts the owner states for the frame (from the feedback file's `counts`), checked against what was built. */
+/**
+ * What the person who knows the product states about the frame as numbers, checked against what was built (spec D6:
+ * a correction's `counts`). `hubRingBars` is the spike's first form of `ringBars` for the one hub of its chair.
+ */
 export interface StatedCounts {
+  /** How many bars reach the floor, each side of a mirrored bar counted. */
+  legs?: number;
+  /** Per ring name (as in the landmarks), how many bars touch that ring. */
+  ringBars?: Record<string, number>;
   hubRingBars?: number;
-  /** Bars (by id) the owner says are straight: each must be built and stray from a line by at most 2 mm. */
+  /** Bars (by id) stated to be straight: each must be built and stray from a line by at most 2 mm. */
   straightBars?: string[];
 }
 
@@ -933,19 +1157,61 @@ export function statedCountsOf(json: unknown): StatedCounts {
   const counts = isObject(json) && isObject(json.counts) ? json.counts : {};
   const whole = (value: unknown) => (typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : undefined);
   const hubRingBars = whole(counts.hubRingBars);
+  const legs = whole(counts.legs);
+  const ringBars = Object.fromEntries(Object.entries(isObject(counts.ringBars) ? counts.ringBars : {}).flatMap(([name, value]) => (whole(value) === undefined ? [] : [[name, whole(value)!]])));
   const straightBars = Array.isArray(counts.straightBars) ? counts.straightBars.filter((id): id is string => typeof id === 'string' && id !== '') : [];
-  return { ...(hubRingBars === undefined ? {} : { hubRingBars }), ...(straightBars.length ? { straightBars } : {}) };
+  return {
+    ...(legs === undefined ? {} : { legs }),
+    ...(Object.keys(ringBars).length ? { ringBars } : {}),
+    ...(hubRingBars === undefined ? {} : { hubRingBars }),
+    ...(straightBars.length ? { straightBars } : {}),
+  };
 }
 
-/** What differs from the owner's stated counts, one sentence each; empty when everything matches. */
-export function countProblems(hubBars: readonly string[], stated: StatedCounts, polylines: readonly FramePolyline[] = []): string[] {
+/**
+ * What differs from the stated counts, one sentence each; empty when everything matches. `counted` is what
+ * `checkConnections` found (its `legs` and `ringBars`); without it only the straight bars and the spike's hub count are held.
+ */
+export function countProblems(hubBars: readonly string[], stated: StatedCounts, polylines: readonly FramePolyline[] = [], counted?: Pick<ConnectionCheck, 'legs' | 'ringBars'>): string[] {
   const out: string[] = [];
   for (const id of stated.straightBars ?? []) {
     const line = polylines.find((l) => l.id === id);
-    if (!line) out.push(`there is no bar ${id}; the owner says ${id} is one straight bar`);
-    else if (deviationFromLine(line.points) > 2) out.push(`${id} is not straight: it strays ${round(deviationFromLine(line.points))} mm from the line between its ends; the owner says it is one straight bar with no bend`);
+    if (!line) out.push(`there is no bar ${id}; ${id} is stated to be one straight bar`);
+    else if (deviationFromLine(line.points) > 2) out.push(`${id} is not straight: it strays ${round(deviationFromLine(line.points))} mm from the line between its ends; it is stated to be one straight bar with no bend`);
   }
   if (stated.hubRingBars !== undefined && hubBars.length !== stated.hubRingBars)
-    out.push(`${hubBars.length} bars touch the hub's ring (${hubBars.join(', ') || 'none'}); the owner says exactly ${stated.hubRingBars} do`);
+    out.push(`${hubBars.length} bars touch the hub's ring (${hubBars.join(', ') || 'none'}); the stated count is exactly ${stated.hubRingBars}`);
+  if (counted) {
+    if (stated.legs !== undefined && counted.legs.length !== stated.legs)
+      out.push(`${counted.legs.length} bars reach the floor (${counted.legs.join(', ') || 'none'}); the stated count of legs is exactly ${stated.legs}`);
+    for (const [name, count] of Object.entries(stated.ringBars ?? {})) {
+      const touching = counted.ringBars[name];
+      if (!touching) out.push(`there is no ring ${name} to count bars on; ${count} bars are stated to touch it`);
+      else if (touching.length !== count) out.push(`${touching.length} bars touch ring ${name} (${touching.join(', ') || 'none'}); the stated count is exactly ${count}`);
+    }
+  }
   return out;
+}
+
+/** D4: a frame is made of bars no thicker than this (radius, mm); thicker legs are solid parts and stay as drafted. */
+export const FRAME_BAR_RADIUS_MAX = 15;
+/** D4: a scan that shows fewer feet than this measures no frame. */
+export const FRAME_MIN_FEET = 3;
+export type FrameLayerSkip = 'NO_FRAME' | 'BAR_TOO_THICK' | 'NO_SCAN' | 'LANDMARKS_BLOCKED' | 'FEW_FEET';
+
+/**
+ * D4's frame layer condition: the draft has frame parts made of thin bars, and a scan whose landmarks may be used shows
+ * at least three feet. `run`: the frame call is worth making. Otherwise `skip` says why, and `unmeasured` whether the
+ * draft has a frame that therefore stays as drafted (`FRAME_UNMEASURED`); a draft without a frame has nothing to measure.
+ * `scan` is null when the product has no scan or it could not be read.
+ */
+export function frameLayerCondition(draft: unknown, scan: Pick<ScanLandmarks, 'usable' | 'feet'> | null): { run: boolean; skip: FrameLayerSkip | null; unmeasured: boolean } {
+  const style = frameStyle(draft);
+  const hasFrameCylinder = (isObject(draft) && Array.isArray(draft.cylinders) ? draft.cylinders : []).some((c) => isFramePart(c, metalMaterials(draft)));
+  if (style.material === null || !hasFrameCylinder) return { run: false, skip: 'NO_FRAME', unmeasured: false };
+  if (style.radius > FRAME_BAR_RADIUS_MAX) return { run: false, skip: 'BAR_TOO_THICK', unmeasured: false };
+  if (scan === null) return { run: false, skip: 'NO_SCAN', unmeasured: true };
+  if (!scan.usable) return { run: false, skip: 'LANDMARKS_BLOCKED', unmeasured: true };
+  if (scan.feet.length < FRAME_MIN_FEET) return { run: false, skip: 'FEW_FEET', unmeasured: true };
+  return { run: true, skip: null, unmeasured: false };
 }

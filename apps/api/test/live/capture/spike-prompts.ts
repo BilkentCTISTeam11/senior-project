@@ -210,14 +210,17 @@ export const detailTask = (product: ProductFacts, draft: unknown, build: unknown
     'Answer with the blueprint object: the blueprint above with your detail changes, complete, and nothing else.',
   ].join('\n\n');
 
-/** Reads a feedback file: `{ "points": [{ "tr": string, "en": string }, ...] }` with 1 to 12 points. Throws otherwise. */
+/**
+ * Reads a feedback file: `{ "points": [{ "tr": string, "en"?: string }, ...] }` with 1 to 12 points. Throws otherwise.
+ * `tr` is the person's own sentence; `en` an English line the spike's owner files carry (the product sends none, spec D6).
+ */
 export function ownerFeedbackOf(json: unknown): OwnerPoint[] {
   const points = typeof json === 'object' && json !== null ? (json as { points?: unknown }).points : undefined;
-  if (!Array.isArray(points) || points.length === 0 || points.length > 12) throw new Error('the feedback file must be {"points": [{"tr": ..., "en": ...}]} with 1 to 12 points');
+  if (!Array.isArray(points) || points.length === 0 || points.length > 12) throw new Error('the feedback file must be {"points": [{"tr": ..., "en"?: ...}]} with 1 to 12 points');
   return points.map((point: unknown, i) => {
     const p = (typeof point === 'object' && point !== null ? point : {}) as { tr?: unknown; en?: unknown };
-    if (typeof p.tr !== 'string' || !p.tr.trim() || typeof p.en !== 'string' || !p.en.trim()) throw new Error(`feedback point ${i + 1} needs a Turkish "tr" and an English "en"`);
-    return { tr: p.tr.trim(), en: p.en.trim() };
+    if (typeof p.tr !== 'string' || !p.tr.trim() || (p.en !== undefined && (typeof p.en !== 'string' || !p.en.trim()))) throw new Error(`feedback point ${i + 1} needs a sentence in "tr"; an English "en" is optional and may not be empty`);
+    return typeof p.en === 'string' ? { tr: p.tr.trim(), en: p.en.trim() } : { tr: p.tr.trim() };
   });
 }
 
