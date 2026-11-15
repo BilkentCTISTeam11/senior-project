@@ -46,6 +46,7 @@ import { DesignOpeningsPlanToolbar } from './designOpenings/DesignOpeningsPlanTo
 import { DesignOpeningsPlanReadOnly } from './designOpenings/DesignOpeningsPlanReadOnly';
 import { labelPoint, regionLabelPoint } from './polygonLabel';
 import { PlanHomeStairs } from './PlanHomeStairs';
+import { PlacementHintPlanLine } from './PlacementHintPlanLine';
 import { isSlidingDoor, resolveOpeningProduct } from './openings';
 import { slideStackArrow } from './slidingDoorUi';
 import { formatCm, formatDims } from './measure';
@@ -227,6 +228,8 @@ export function FloorPlanView() {
               strokeLinecap="round"
             />
           ))}
+        {/* LV-8h §10: the edge a floor drag is held to (nothing without a magnet hint). */}
+        <PlacementHintPlanLine room={room} designZones={scene.designZones} />
         {/* P3-6i: the home's stairs, read-only and not hit-testable. */}
         <PlanHomeStairs />
         {room.ceilingAreas.map((dropped) => {
