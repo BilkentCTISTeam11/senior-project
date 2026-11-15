@@ -1,3 +1,4 @@
+import { useRenderTag } from '../render/useRenderTag';
 import { Html, Line } from '@react-three/drei';
 import { useMemo } from 'react';
 import { Vector3 } from 'three';
@@ -40,8 +41,11 @@ export function DimensionLine({
       ].map((segment) => segment.map((v) => v.toArray() as [number, number, number])),
     };
   }, [from, to, tickAxis]);
+  // LV-8i: lines and the label are editor-only; a per-instance tag (a measurement can sit under a placed item, whose fade writes userData).
+  const line = useRenderTag('exclude', 'line');
+  const labelTag = useRenderTag('exclude', 'label');
   return (
-    <group>
+    <group {...labelTag}>
       {points.map((segment, i) => (
         <Line
           key={i}
@@ -52,9 +56,10 @@ export function DimensionLine({
           transparent
           renderOrder={30}
           raycast={() => null}
+          {...line}
         />
       ))}
-      <Html center zIndexRange={Z_RANGE} pointerEvents="none" position={mid}>
+      <Html center zIndexRange={Z_RANGE} pointerEvents="none" position={mid} {...labelTag}>
         <div className={LABEL} data-testid={testId} aria-hidden>
           {label}
         </div>

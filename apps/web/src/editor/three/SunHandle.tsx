@@ -5,11 +5,15 @@ import { resolveExterior, roomBounds, sunAngles, sunHandleRadius } from '@keyif/
 import { type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { useEditorStore } from '../editor.store';
 import { isMultiTouchGesture } from './touchGesture';
+import { renderTag } from '../render/renderTags';
 
 /**
  * A visual, direct-manipulation counterpart to the accessible compass dial. It has no semantic
  * role itself: pointer input only, excluded from ordinary scene picking and measurements.
  */
+// LV-8i: the sun handle is an editor helper: out of the render scene.
+const SUN_HANDLE_DATA = renderTag('exclude', { editorInteraction: 'handle' }, 'sun-handle');
+
 export function SunHandle({ room, scene }: { room: RoomDocument; scene: SceneDocument }) {
   const setExteriorLight = useEditorStore((s) => s.setExteriorLight);
   const setDragging = useEditorStore((s) => s.setDragging);
@@ -84,7 +88,7 @@ export function SunHandle({ room, scene }: { room: RoomDocument; scene: SceneDoc
   };
 
   return (
-    <group userData={{ editorInteraction: 'handle' }}>
+    <group userData={SUN_HANDLE_DATA}>
       <group position={handlePosition.toArray()}>
         <mesh
           castShadow={false}

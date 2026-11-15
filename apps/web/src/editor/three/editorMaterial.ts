@@ -31,6 +31,9 @@ export function isEditorMetal(material: Pick<MeshStandardMaterial, 'metalness' |
  */
 export function applyEditorMaterial(material: MeshStandardMaterial, environment: Texture | null): void {
   if (!isEditorMetal(material)) return;
+  // LV-8i: the render hand-over restores the catalogue values (no environment lighting there); stored once, before the first mutation.
+  const data = material.userData as Record<string, unknown>;
+  data.renderOriginal ??= { metalness: material.metalness, envMapIntensity: material.envMapIntensity };
   if (environment) {
     material.envMap = environment;
     material.envMapIntensity = EDITOR_METAL_ENV_INTENSITY;
