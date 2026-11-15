@@ -1,0 +1,155 @@
+import { describe, expect, it } from 'vitest';
+import {
+  CHECK_QUESTION_CODES, cleanSentence, CORRECTION_COUNT_KEYS, parseAnswer, parseCorrectionPoint, parseCorrectionRound, parseQuestion, parseQuestions,
+  parseRect, QUESTION_KINDS, readsAsRating, SIZE_MISMATCH_OPTIONS, sizeMismatchQuestion,
+} from './correction';
+import { questionHoldsRun } from './run-state';
+
+const VERSION = '0198a7c2-1111-7222-8333-444455556666';
+const context = { frameCount: 4 };
+const rect = { x: 0.1, y: 0.2, w: 0.3, h: 0.4 };
+
+describe('a vendor sentence', () => {
+  it('control characters, line separators and bidirectional overrides become spaces; white space is collapsed and trimmed', () => {
+    expect(cleanSentence('  Arka ayak\tdaha\nkisa\r\n olmali  ')).toBe('Arka ayak daha kisa olmali');
+    expect(cleanSentence('a\u0000b\u001Bc\u007Fd\u0085e')).toBe('a b c d e');
+    expect(cleanSentence('sol\u2028sag\u2029ust')).toBe('sol sag ust');
+    expect(cleanSentence('ab\u202Ecd\u202C\u2066\u2069ef')).toBe('ab cd ef');
+    // Turkish letters and an emoji are ordinary text.
+    expect(cleanSentence('Kolçak çok geniş, üç ayaklı 🙂')).toBe('Kolçak çok geniş, üç ayaklı 🙂');
+  });
+
+  it('at most 300 characters, counted as the database counts them; longer is refused, never cut; empty is refused', () => {
+    expect(cleanSentence('ş'.repeat(300))).toHaveLength(300);
+    expect(cleanSentence('ş'.repeat(301))).toBeNull();
+    expect(cleanSentence('🙂'.repeat(300))).not.toBeNull();
+    expect(cleanSentence('🙂'.repeat(301))).toBeNull();
+    expect(cleanSentence(' \n\t ')).toBeNull();
+    expect(cleanSentence(42)).toBeNull();
+    expect(cleanSentence('x'.repeat(161), 160)).toBeNull();
+  });
+});
+
+describe('a mark', () => {
+  it('is a rectangle inside the image, at least a hundredth of each side', () => {
+    expect(parseRect(rect)).toEqual(rect);
+    expect(parseRect({ x: 0, y: 0, w: 1, h: 1 })).toEqual({ x: 0, y: 0, w: 1, h: 1 });
+    for (const bad of [{ ...rect, x: -0.1 }, { ...rect, w: 0.95 }, { ...rect, h: 0.9 }, { ...rect, w: 0.001 }, { ...rect, y: Number.NaN }, { ...rect, x: '0.1' }, [0, 0, 1, 1], null]) {
+      expect(parseRect(bad)).toBeNull();
+    }
+  });
+});
+
+describe('a correction point (D6)', () => {
+  const point = (over: Record<string, unknown> = {}) => parseCorrectionPoint({ text: 'Ayaklar daha ince', ...over }, context);
+
+  it('one sentence alone is a point; marks and counts are optional', () => {
+    expect(point()).toEqual({ ok: true, point: { text: 'Ayaklar daha ince', photo: null, render: null, counts: null } });
+    expect(point({ photo: { index: 3, rect }, render: { versionId: VERSION, view: 'front_left', rect }, counts: { LEGS: 3, BARS_AT_MARK: 5 } })).toEqual({
+      ok: true,
+      point: { text: 'Ayaklar daha ince', photo: { index: 3, rect }, render: { versionId: VERSION, view: 'front_left', rect }, counts: { LEGS: 3, BARS_AT_MARK: 5 } },
+    });
+  });
+
+  it('refuses a missing, empty or too long sentence', () => {
+    for (const text of [undefined, '', '   ', 'x'.repeat(301), 7]) expect(point({ text })).toEqual({ ok: false, code: 'TEXT_INVALID' });
+  });
+
+  it('a photo mark names a photo of the set and a rectangle on it', () => {
+    for (const photo of [{ index: 4, rect }, { index: -1, rect }, { index: 1.5, rect }, { index: 1 }, { index: 1, rect: { ...rect, w: 2 } }, 'front']) {
+      expect(point({ photo })).toEqual({ ok: false, code: 'PHOTO_MARK_INVALID' });
+    }
+    expect(parseCorrectionPoint({ text: 'x', photo: { index: 11, rect } }, { frameCount: 12 }).ok).toBe(true);
+    expect(parseCorrectionPoint({ text: 'x', photo: { index: 12, rect } }, { frameCount: 13 }).ok).toBe(false);
+  });
+
+  it('a render mark names a version, one of the six views and a rectangle', () => {
+    for (const render of [{ versionId: VERSION, view: 'back', rect }, { versionId: 'v1', view: 'front', rect }, { versionId: VERSION, view: 'front' }, { view: 'front', rect }]) {
+      expect(point({ render })).toEqual({ ok: false, code: 'RENDER_MARK_INVALID' });
+    }
+  });
+
+  it('counts have closed keys and whole numbers from 0 to 99; BARS_AT_MARK needs a mark', () => {
+    for (const key of CORRECTION_COUNT_KEYS.filter((name) => name !== 'BARS_AT_MARK')) expect(point({ counts: { [key]: 0 } })).toMatchObject({ ok: true, point: { counts: { [key]: 0 } } });
+    for (const counts of [{ WHEELS: 4 }, { LEGS: 2.5 }, { LEGS: -1 }, { LEGS: 100 }, { LEGS: '4' }, [4], { BARS_AT_MARK: 3 }]) {
+      expect(point({ counts })).toEqual({ ok: false, code: 'COUNTS_INVALID' });
+    }
+    expect(point({ counts: { BARS_AT_MARK: 3 }, photo: { index: 0, rect } }).ok).toBe(true);
+    expect(point({ counts: {} })).toMatchObject({ ok: true, point: { counts: null } });
+  });
+});
+
+describe('a correction round (D6)', () => {
+  const round = (layer: unknown, count: number) => parseCorrectionRound({ layer, points: Array.from({ length: count }, (_unused, index) => ({ text: `nokta ${index}` })) }, context);
+
+  it('is 1 to 5 points of one layer chosen by the vendor', () => {
+    for (const layer of ['FRAME', 'PARTS', 'SURFACE']) for (const count of [1, 5]) expect(round(layer, count)).toMatchObject({ ok: true, layer });
+    expect(round('FRAME', 0)).toEqual({ ok: false, code: 'POINTS_COUNT' });
+    expect(round('FRAME', 6)).toEqual({ ok: false, code: 'POINTS_COUNT' });
+    for (const layer of ['DETAIL', 'frame', undefined]) expect(round(layer, 1)).toEqual({ ok: false, code: 'LAYER_INVALID' });
+    expect(parseCorrectionRound(null, context)).toEqual({ ok: false, code: 'ROUND_INVALID' });
+    expect(parseCorrectionRound({ layer: 'PARTS', points: [{ text: 'iyi' }, { text: '' }] }, context)).toEqual({ ok: false, code: 'TEXT_INVALID' });
+  });
+});
+
+describe('a question (D7)', () => {
+  const check = { source: 'CHECK', code: 'LEG_COUNT', kind: 'COUNT', params: { scanFeet: 3, modelLegs: 4 }, photoIndex: 2 };
+  const model = { source: 'MODEL', code: 'HANDLE_KIND', kind: 'CHOICE', text: 'Kulp nasıl?', options: ['Çubuk', 'Düğme'], params: { part: 'door-1' } };
+
+  it('a check question is closed: a known code, no text; a model question carries its own sentence', () => {
+    expect(parseQuestion(check)).toEqual({ ...check, options: [], text: null });
+    expect(parseQuestion(model)).toEqual({ ...model, photoIndex: null });
+    for (const code of CHECK_QUESTION_CODES) expect(parseQuestion({ ...check, code })).not.toBeNull();
+  });
+
+  it('drops what it does not know', () => {
+    for (const bad of [
+      { ...check, code: 'NEW_CHECK' }, { ...check, text: 'serbest metin' }, { ...check, kind: 'RATING' }, { ...check, source: 'JUDGE' }, { ...check, code: 'leg_count' },
+      { ...check, photoIndex: 12 }, { ...check, params: [1] }, { ...check, params: { score: 7 } }, { ...check, params: { deep: { Score: 7 } } }, { ...check, options: ['a', 'b'] },
+      { ...model, code: 'LEG_COUNT' }, { ...model, text: undefined }, { ...model, text: 'x'.repeat(161) }, { ...model, text: 'Kalite 8/10 mu?' },
+      { ...model, options: ['tek'] }, { ...model, options: ['a', 'a'] }, { ...model, options: ['1', '2', '3', '4', '5', '6', '7'] }, { ...model, options: ['a', 7] },
+      { ...model, options: ['%70 dolu', 'boş'] }, { source: 'MODEL', code: 'UNCERTAIN', kind: 'YES_NO', text: 'Emin değilim' }, 'soru', null,
+    ]) expect(parseQuestion(bad)).toBeNull();
+  });
+
+  it('an uncertain string without a closed twin is a free-text question', () => {
+    expect(parseQuestion({ source: 'MODEL', code: 'UNCERTAIN', kind: 'TEXT', text: 'Arka panel görünmüyor' })).toMatchObject({ kind: 'TEXT', options: [], params: {} });
+  });
+
+  it('a sentence that reads as a rating is refused', () => {
+    for (const text of ['8/10', 'yüzde 70% uygun', '%85 eminim', '3 / 5']) expect(readsAsRating(text)).toBe(true);
+    for (const text of ['Üç ayak mı dört ayak mı?', '2 kapak var', 'Model 2024 mü?']) expect(readsAsRating(text)).toBe(false);
+  });
+
+  it('a version keeps at most five questions, in order', () => {
+    const many = Array.from({ length: 8 }, (_unused, index) => ({ ...model, code: `SUBJECT_${index}` }));
+    expect(parseQuestions([{ nonsense: true }, ...many]).map((question) => question.code)).toEqual(['SUBJECT_0', 'SUBJECT_1', 'SUBJECT_2', 'SUBJECT_3', 'SUBJECT_4']);
+    expect(parseQuestions('none')).toEqual([]);
+  });
+
+  it('the size question is a closed choice, parses as a question, and is the only one that holds a run', () => {
+    const question = sizeMismatchQuestion({ declared: { width: 0.5 }, scan: { width: 0.8 } });
+    expect(parseQuestion(question)).toEqual(question);
+    expect(question.options).toEqual([...SIZE_MISMATCH_OPTIONS]);
+    expect(questionHoldsRun(question)).toBe(true);
+    expect(questionHoldsRun(parseQuestion({ source: 'CHECK', code: 'LEG_COUNT', kind: 'COUNT' })!)).toBe(false);
+  });
+});
+
+describe('an answer (D7)', () => {
+  it('fits the question\'s kind', () => {
+    const options = ['KEEP_ENTERED', 'USE_SCAN', 'NEW_SIZE'];
+    expect(parseAnswer({ kind: 'COUNT', options: [] }, { count: 4 })).toEqual({ count: 4 });
+    expect(parseAnswer({ kind: 'CHOICE', options }, { choice: 'USE_SCAN' })).toEqual({ choice: 'USE_SCAN' });
+    expect(parseAnswer({ kind: 'YES_NO', options: [] }, { yes: false })).toEqual({ yes: false });
+    expect(parseAnswer({ kind: 'TEXT', options: [] }, { text: ' iki\nraf ' })).toEqual({ text: 'iki raf' });
+  });
+
+  it('refuses anything else, for every kind', () => {
+    const wrong: unknown[] = [null, 'evet', {}, { count: 1.5 }, { count: -1 }, { count: 100 }, { choice: 'OTHER' }, { yes: 'true' }, { text: '' }, { text: 'x'.repeat(301) }];
+    for (const kind of QUESTION_KINDS) for (const value of wrong) expect(parseAnswer({ kind, options: ['A', 'B'] }, value)).toBeNull();
+    // An answer of another kind's shape is not taken either.
+    expect(parseAnswer({ kind: 'COUNT', options: [] }, { yes: true })).toBeNull();
+    expect(parseAnswer({ kind: 'YES_NO', options: [] }, { count: 1 })).toBeNull();
+  });
+});

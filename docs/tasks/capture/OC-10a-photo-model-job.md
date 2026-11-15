@@ -370,7 +370,7 @@ cache, so part 4's cost is the cost to quote, not the spike's.
 - **Spend is read from the ledger, not from versions:** every call of a run carries `operationId = pm-<runId>`, and
   the product's spend is the sum of `operationUsage` over its runs. Failed, timed-out and aborted calls (booked at
   their worst case, 1.04 USD) are therefore counted. A deploy aborts a call in flight and books it so.
-- **How the product cap is applied:** a round starts only while the product's booked spend is at most 5.30 USD (the
+- **How the product cap is applied:** a round starts only while the product's booked spend is at most 5.34 USD (the
   cap minus one measured revise call, 0.66). Inside a round the call count is bounded (D1). So a product can end up
   to one round over 6 USD; the alternative, reserving a worst case per call, would make the last 1.04 USD of 6
   unusable and stop most products one round early. The vendor, capture and app ceilings stay worst-case guarded by
@@ -551,3 +551,23 @@ Every finding was checked against the cited code before it was taken.
   lawyer; the route stays dark in production until then.
 - Still open: an AI note for the admin on a photo model; whether a size mismatch holds a run; the lifetime of the
   product cap.
+
+## Orchestrator's choices for part 2b (2026-11-15)
+
+Decided by the orchestrator while part 2b (the four tables and their stores) was built; not owner answers. Each is one
+function or one statement in `apps/api/src/photo-model/` and can be changed without a migration.
+
+1. **A round that fails after a rendered version exists** leaves the run `READY` with the failure's code kept on the
+   row; the round stays counted. Only a failed first round makes the run `FAILED`. This replaces "the run is `FAILED`"
+   of D1 and D5 for later rounds (`roundFailureTarget`).
+2. **The spend threshold for starting a round** is the cap minus 0.66 USD: 5.34 USD at a cap of 6 (D11 said 5.30, which
+   was an arithmetic slip; corrected above).
+3. **A budget wait.** The vendor's own monthly ceiling waits for the start of the next UTC month. A capture, build or
+   app ceiling is looked at again every six hours, as the judge does, so a raised budget is noticed (`budgetWaitOf`).
+   The vendor sees the date in both cases, never an amount.
+4. **The product cap's lifetime** is the product's life, and an admin can reset it (open question 7, option a;
+   `resetProductCaps`: each run records what was forgiven, the ledger is not touched).
+5. **A run whose product is gone** is deleted, with its versions, corrections and answers, once the purge has deleted
+   its files. A run that still has its product keeps its row and texts after the purge.
+6. **A call that ends in a transient fault** (timeout, 5xx, abort) is sent once more, once per task, as the judge does.
+   "5, 3, 2 calls per round" therefore counts different tasks; a round can start up to twice that many calls.

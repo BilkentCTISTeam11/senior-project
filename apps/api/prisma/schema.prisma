@@ -79,6 +79,11 @@ model User {
   captureJudgementsRequested CaptureJudgement[]
   /// OC-08c: capture pre-checks this user asked for.
   capturePrechecks CapturePrecheck[]
+  /// OC-10a: photo model runs this user started, versions accepted, corrections written and questions answered.
+  photoModelRunsStarted      PhotoModelRun[]        @relation("PhotoModelRunStartedBy")
+  photoModelVersionsAccepted PhotoModelVersion[]    @relation("PhotoModelVersionAcceptedBy")
+  photoModelCorrections      PhotoModelCorrection[] @relation("PhotoModelCorrectionCreatedBy")
+  photoModelAnswers          PhotoModelQuestion[]   @relation("PhotoModelQuestionAnsweredBy")
 
   @@map("users")
 }
@@ -445,6 +450,8 @@ model VendorProfile {
   modularSystems      ModularSystem[]
   /// OC-05: capture evidence sets of this vendor.
   captureEvidence     CaptureEvidence[]
+  /// OC-10a: photo model runs of this vendor's products.
+  photoModelRuns      PhotoModelRun[]
 
   @@index([status])
   @@map("vendor_profiles")
@@ -905,6 +912,8 @@ model Product {
   captureEvidence      CaptureEvidence[]
   /// OC-08c: the pre-checks of this product (route proposal before a shoot).
   capturePrechecks     CapturePrecheck[]
+  /// OC-10a: the photo model runs of this product.
+  photoModelRuns       PhotoModelRun[]
 
   @@index([vendorId, status])
   @@index([vendorId, sku])
@@ -1243,6 +1252,9 @@ model Asset3D {
   /// OC-08: judgements of this asset, and the judgements of its lineage (it is their root).
   captureJudgements        CaptureJudgement[] @relation("CaptureJudgementAsset")
   captureLineageJudgements CaptureJudgement[] @relation("CaptureJudgementRoot")
+  /// OC-10a: runs that measured this scan, and the version this asset was made from by accept.
+  photoModelScanRuns PhotoModelRun[]    @relation("PhotoModelRunScan")
+  photoModelVersion  PhotoModelVersion? @relation("PhotoModelVersionAsset")
 
   @@unique([repairSourceAssetId, repairInputHash, repairAlgorithmVersion], map: "assets_3d_repair_attempt_key")
   @@index([productId, isCurrent])
@@ -1286,6 +1298,8 @@ model CaptureEvidence {
 
   /// OC-08: the judgements that were given (or asked for) on this set.
   judgements CaptureJudgement[]
+  /// OC-10a: the photo model runs built from this set.
+  photoModelRuns PhotoModelRun[]
 
   @@index([assetId])
   @@map("capture_evidence")
@@ -2719,4 +2733,218 @@ model ModularSystemProduct {
   @@index([productId])
   @@index([variantId])
   @@map("modular_system_products")
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// OC-10a part 2b: the photo model job (docs/tasks/capture/OC-10a-photo-model-job.md D6, D7, D8, D10, D11). Four tables.
+// Statuses, steps, origins, layers and codes are text with CHECKs (the lists live in src/photo-model/run-state.ts and
+// correction.ts); the CHECKs, the partial indexes and the write-once trigger of versions are raw SQL in the migration.
+// No table here has a score column and no stored JSON may hold a `score` key (plan rule 21).
+// ---------------------------------------------------------------------------------------------------------------------
+
+/// One run of the photo model job for a product: the first model and every correction round after it. A product has at
+/// most one live run (partial unique index). Every paid call of the run carries `operationId` (`pm-<id>`), and a product's
+/// spend is the ledger's sum over its runs. The run's files hold photo pixels and follow its photo set: owners are SET
+/// NULL so the row outlives its product, vendor and set until the purge has deleted the files (as capture_evidence does).
+model PhotoModelRun {
+  id                    String    @id @default(uuid(7))
+  /// All three SET NULL: a run that lost one of them is due for the purge, and is deleted once its files are gone.
+  productId             String?   @map("product_id")
+  vendorId              String?   @map("vendor_id")
+  /// The PRODUCT_PHOTOS set the run builds from. The run is due for the purge as soon as that set is no longer live.
+  evidenceId            String?   @map("evidence_id")
+  startedById           String?   @map("started_by_id")
+  /// D4: the product's newest root scan when the run started, whatever its status; null when it had none.
+  scanAssetId           String?   @map("scan_asset_id")
+  /// PhotoModelRunStatus (run-state.ts).
+  status                String    @default("PENDING")
+  /// PhotoModelStep: where the round is. READY exactly while no round is under way.
+  step                  String    @default("PREPARE")
+  /// Why the run ended, why it waits (a budget), or why its last round failed while an earlier version stands.
+  failureCode           String?   @map("failure_code")
+  promptVersion         String    @map("prompt_version")
+  /// `pm-<id>`: the ledger's operation id of every call of this run (`photoModelOperationId`).
+  operationId           String    @map("operation_id")
+  /// Claims of the current step since the last advance (0 to 3).
+  attempts              Int       @default(0)
+  nextAttemptAt         DateTime? @map("next_attempt_at")
+  /// Set exactly while RUNNING: the runner's row lease (480 s) and its token.
+  leaseUntil            DateTime? @map("lease_until")
+  leaseToken            String?   @map("lease_token")
+  /// B4: a row that waits for a worker job. Tries 1 or 2 (a refused enqueue counts); the job writes only for its own try.
+  workerDeadlineAt      DateTime? @map("worker_deadline_at")
+  workerTries           Int       @default(0) @map("worker_tries")
+  /// Set by the worker's one write (a result or a failure code); makes the row claimable before its deadline.
+  workerResultAt        DateTime? @map("worker_result_at")
+  workerFailureCode     String?   @map("worker_failure_code")
+  /// D4: the scan's measure as the worker wrote it (yaw-free size, feet, landmarks); null without a scan or a measure.
+  scanMeasure           Json?     @map("scan_measure")
+  /// The round under way: present exactly in the working statuses. One slot, so a run cannot have two queued rounds.
+  roundId               String?   @map("round_id")
+  /// FIRST, CORRECTION, ANSWER, PHOTOS_ADDED.
+  roundOrigin           String?   @map("round_origin")
+  /// FRAME, PARTS, SURFACE; set exactly for a CORRECTION.
+  roundLayer            String?   @map("round_layer")
+  /// The version the round starts from (any version of the run; that is how a vendor goes back). Null for the first round.
+  roundBaseVersionId    String?   @map("round_base_version_id")
+  /// Every paid call the round has started, in order (`mayCall`): written before the call is sent.
+  roundTasks            Json      @default("[]") @map("round_tasks")
+  /// The round's working state between steps (the draft so far, failing checks); never sent to a client. Null when idle.
+  work                  Json?
+  /// D11: rounds queued on this run (corrections, answers, added photos; not the first model).
+  roundsUsed            Int       @default(0) @map("rounds_used")
+  /// What an admin's reset of the product's caps took out of the count: rounds, and the ledger's sum at that moment.
+  roundsForgiven        Int       @default(0) @map("rounds_forgiven")
+  spendForgivenMicroUsd BigInt    @default(0) @map("spend_forgiven_micro_usd")
+  /// Set exactly while WAITING_BUDGET: when the run continues (the vendor sees this date, never an amount).
+  resumeAt              DateTime? @map("resume_at")
+  /// D8: when the run's files are deleted at the latest (the photo set's expiry at enrolment; now() at a cancel).
+  purgeDueAt            DateTime  @map("purge_due_at")
+  purgeLeaseUntil       DateTime? @map("purge_lease_until")
+  purgeAttemptAt        DateTime? @map("purge_attempt_at")
+  purgedAt              DateTime? @map("purged_at")
+  createdAt             DateTime  @default(now()) @map("created_at")
+  /// Set exactly for FAILED, CANCELLED and EXPIRED.
+  finishedAt            DateTime? @map("finished_at")
+
+  product   Product?         @relation(fields: [productId], references: [id], onDelete: SetNull)
+  vendor    VendorProfile?   @relation(fields: [vendorId], references: [id], onDelete: SetNull)
+  evidence  CaptureEvidence? @relation(fields: [evidenceId], references: [id], onDelete: SetNull)
+  startedBy User?            @relation("PhotoModelRunStartedBy", fields: [startedById], references: [id], onDelete: SetNull)
+  scanAsset Asset3D?         @relation("PhotoModelRunScan", fields: [scanAssetId], references: [id], onDelete: SetNull)
+
+  versions    PhotoModelVersion[]
+  corrections PhotoModelCorrection[]
+  questions   PhotoModelQuestion[]
+
+  @@index([productId, createdAt(sort: Desc)])
+  @@index([vendorId, createdAt])
+  @@index([evidenceId])
+  @@index([scanAssetId])
+  @@index([startedById])
+  @@map("photo_model_runs")
+}
+
+/// One model of a run. Immutable: the API writes it once at creation, the worker writes its result once while it is
+/// RENDERING, and only the accept fields change later (database trigger). Versions are ordered by `n`; nothing is "best".
+model PhotoModelVersion {
+  id              String    @id @default(uuid(7))
+  runId           String    @map("run_id")
+  /// 1, 2, 3 … in the order the run made them.
+  n               Int
+  /// The round that made it (a round makes one version); the corrections of that round are the ones it answers.
+  roundId         String    @unique @map("round_id")
+  /// The version the round started from; null for the first.
+  parentVersionId String?   @map("parent_version_id")
+  /// FIRST, CORRECTION, ANSWER, PHOTOS_ADDED.
+  origin          String
+  /// FRAME, PARTS, SURFACE; set exactly for a CORRECTION.
+  layer           String?
+  draft           Json
+  frame           Json?
+  buildReport     Json      @map("build_report")
+  /// `[{ code, layer, status: PASS | FAIL | UNCHECKED, params }]` (D5).
+  checks          Json
+  /// M7: the sha256 of every frame the version was built from, in set order.
+  frameShas       Json      @map("frame_shas")
+  /// RENDERING, READY, FAILED.
+  status          String    @default("RENDERING")
+  failureCode     String?   @map("failure_code")
+  /// `review/photo-model/<runId>/<n>/model-<sha256>.glb`; the files are gone once the run is purged (`run.purgedAt`).
+  glbKey          String?   @map("glb_key")
+  /// `[{ view, key, bytes }]`, the six views in order.
+  renders         Json?
+  validation      Json?
+  renderedAt      DateTime? @map("rendered_at")
+  /// Part 10: the asset made by accepting this version; one asset per version.
+  assetId         String?   @unique @map("asset_id")
+  acceptedAt      DateTime? @map("accepted_at")
+  acceptedById    String?   @map("accepted_by_id")
+  /// What the vendor confirmed at accept: open failures ("the product is like this") and the unchecked layers compared.
+  acceptance      Json?
+  createdAt       DateTime  @default(now()) @map("created_at")
+
+  run        PhotoModelRun       @relation(fields: [runId], references: [id], onDelete: Cascade)
+  parent     PhotoModelVersion?  @relation("PhotoModelVersionParent", fields: [parentVersionId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  children   PhotoModelVersion[] @relation("PhotoModelVersionParent")
+  asset      Asset3D?            @relation("PhotoModelVersionAsset", fields: [assetId], references: [id], onDelete: SetNull)
+  acceptedBy User?               @relation("PhotoModelVersionAcceptedBy", fields: [acceptedById], references: [id], onDelete: SetNull)
+
+  corrections PhotoModelCorrection[]
+  questions   PhotoModelQuestion[]
+
+  @@unique([runId, n])
+  @@index([parentVersionId])
+  @@index([acceptedById])
+  @@map("photo_model_versions")
+}
+
+/// One point of a correction round (D6): one sentence, a layer, optional marks on a photo and on a render, optional
+/// stated counts. The points of one round share `roundId`, `layer` and `baseVersionId`; a round has 1 to 5.
+model PhotoModelCorrection {
+  id            String   @id @default(uuid(7))
+  runId         String   @map("run_id")
+  roundId       String   @map("round_id")
+  baseVersionId String   @map("base_version_id")
+  /// 0 to 4: the point's place in its round.
+  position      Int
+  /// FRAME, PARTS, SURFACE.
+  layer         String
+  /// One sentence, at most 300 characters, without control characters (stripped at parse, checked by the database).
+  text          String
+  /// `{ index, rect: { x, y, w, h } }`, shares of the stored frame.
+  photo         Json?
+  /// `{ versionId, view, rect }` on one of the six views.
+  render        Json?
+  /// `{ LEGS: 4, … }`, closed keys.
+  counts        Json?
+  createdById   String?  @map("created_by_id")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  run         PhotoModelRun     @relation(fields: [runId], references: [id], onDelete: Cascade)
+  baseVersion PhotoModelVersion @relation(fields: [baseVersionId], references: [id], onDelete: Cascade)
+  createdBy   User?             @relation("PhotoModelCorrectionCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@unique([roundId, position])
+  @@index([runId, createdAt])
+  @@index([baseVersionId])
+  @@index([createdById])
+  @@map("photo_model_corrections")
+}
+
+/// A question to the vendor (D7): from a code check (closed) or from the model with its draft. It belongs to a version,
+/// except the size mismatch, which is asked before any version exists and is the only question a run waits for.
+model PhotoModelQuestion {
+  id            String    @id @default(uuid(7))
+  runId         String    @map("run_id")
+  versionId     String?   @map("version_id")
+  /// 0 to 4: at most five questions per version.
+  position      Int       @default(0)
+  /// CHECK or MODEL.
+  source        String
+  code          String
+  params        Json      @default("{}")
+  /// COUNT, CHOICE, YES_NO, TEXT.
+  kind          String
+  options       Json      @default("[]")
+  photoIndex    Int?      @map("photo_index")
+  /// The model's own sentence (MODEL only, at most 160 characters); untrusted text for a client.
+  text          String?
+  /// OPEN, ANSWERED, CLOSED (a later version replaced the one it was asked about).
+  status        String    @default("OPEN")
+  answer        Json?
+  answeredAt    DateTime? @map("answered_at")
+  answeredById  String?   @map("answered_by_id")
+  /// The ANSWER round that took this answer into the next version; null until one is queued.
+  answerRoundId String?   @map("answer_round_id")
+  createdAt     DateTime  @default(now()) @map("created_at")
+
+  run        PhotoModelRun      @relation(fields: [runId], references: [id], onDelete: Cascade)
+  version    PhotoModelVersion? @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  answeredBy User?              @relation("PhotoModelQuestionAnsweredBy", fields: [answeredById], references: [id], onDelete: SetNull)
+
+  @@unique([versionId, position])
+  @@index([runId, status])
+  @@index([answeredById])
+  @@map("photo_model_questions")
 }

@@ -1,0 +1,378 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import type { AiErrorCode } from '../ai/ai.errors';
+import { PHOTO_MODEL_CALL_LIMITS, type PhotoModelTask } from './call-limits';
+import { CHECK_QUESTION_CODES, QUESTION_KINDS, QUESTION_SOURCES, QUESTION_STATUSES } from './correction';
+import {
+  aiFailureEffect, budgetWaitOf, canTransition, hasScoreKey, isEndedStatus, isIdleStatus, isLiveStatus, isWorkingStatus, mayCall, mayChangeVersionStatus, mayStartRound,
+  mayStep, mayWaitForVendor, PHOTO_MODEL_AI_FAILURES, PHOTO_MODEL_BLENDER_PAUSE_MS, PHOTO_MODEL_BUDGET_CODES, PHOTO_MODEL_BUDGET_RECHECK_MS, PHOTO_MODEL_CLAIMABLE_STATUSES, PHOTO_MODEL_CONFIG_PAUSE_MS,
+  PHOTO_MODEL_LAYERS, PHOTO_MODEL_LIVE_STATUSES, PHOTO_MODEL_ROUND_MAX_STARTS, PHOTO_MODEL_ROUND_ORIGINS, PHOTO_MODEL_ROUND_RESERVE_MICRO_USD,
+  PHOTO_MODEL_ROUND_TASKS, PHOTO_MODEL_RUN_STATUSES, PHOTO_MODEL_STEP_NEXT, PHOTO_MODEL_STEPS, PHOTO_MODEL_TRANSITIONS, PHOTO_MODEL_VERSION_FIELDS,
+  PHOTO_MODEL_VERSION_STATUSES, PHOTO_MODEL_WORKER_FAILURE_CODES, PHOTO_MODEL_WORKER_STEPS, PHOTO_MODEL_WORKING_STATUSES, questionHoldsRun, roundFailureTarget,
+  roundKindOf, roundsLeft, underDailyRunCaps, waitingStatusOf, workerDeadlineEffect, workerFailureEffect, workerFailureEndsVersion,
+  type PhotoModelRound, type PhotoModelRoundKind, type PhotoModelRunStatus, type PhotoModelStep,
+} from './run-state';
+
+const MIGRATION = readFileSync(join(__dirname, '../../prisma/migrations/20261115120000_photo_model_runs/migration.sql'), 'utf8');
+const SCHEMA = readFileSync(join(__dirname, '../../prisma/schema.prisma'), 'utf8');
+const sqlList = (values: readonly string[]) => values.map((value) => `'${value}'`).join(', ');
+
+const FIRST: PhotoModelRound = { origin: 'FIRST', layer: null };
+const ROUNDS: PhotoModelRound[] = [
+  FIRST,
+  { origin: 'CORRECTION', layer: 'FRAME' }, { origin: 'CORRECTION', layer: 'PARTS' }, { origin: 'CORRECTION', layer: 'SURFACE' },
+  { origin: 'ANSWER', layer: null }, { origin: 'PHOTOS_ADDED', layer: null },
+];
+
+describe('photo model run statuses', () => {
+  it('the ten statuses fall into live (seven) and ended (three); working and idle split the live ones', () => {
+    expect(PHOTO_MODEL_RUN_STATUSES).toHaveLength(10);
+    for (const status of PHOTO_MODEL_RUN_STATUSES) {
+      expect(isLiveStatus(status)).toBe(!isEndedStatus(status));
+      expect(isLiveStatus(status)).toBe(isWorkingStatus(status) || isIdleStatus(status));
+      expect(isWorkingStatus(status) && isIdleStatus(status)).toBe(false);
+    }
+    expect(PHOTO_MODEL_RUN_STATUSES.filter(isLiveStatus)).toEqual([...PHOTO_MODEL_LIVE_STATUSES]);
+    expect(PHOTO_MODEL_RUN_STATUSES.filter(isEndedStatus)).toEqual(['FAILED', 'CANCELLED', 'EXPIRED']);
+    expect(PHOTO_MODEL_RUN_STATUSES.filter(isIdleStatus)).toEqual(['READY', 'ACCEPTED']);
+  });
+
+  it('the whole transition matrix, cell by cell', () => {
+    const allowed: Record<PhotoModelRunStatus, PhotoModelRunStatus[]> = {
+      PENDING: ['RUNNING', 'CANCELLED', 'EXPIRED'],
+      RUNNING: ['PENDING', 'WAITING_WORKER', 'WAITING_VENDOR', 'WAITING_BUDGET', 'READY', 'FAILED', 'CANCELLED', 'EXPIRED'],
+      WAITING_WORKER: ['RUNNING', 'CANCELLED', 'EXPIRED'],
+      WAITING_VENDOR: ['PENDING', 'CANCELLED', 'EXPIRED'],
+      WAITING_BUDGET: ['RUNNING', 'CANCELLED', 'EXPIRED'],
+      READY: ['PENDING', 'ACCEPTED', 'CANCELLED', 'EXPIRED'],
+      ACCEPTED: ['PENDING', 'READY', 'CANCELLED', 'EXPIRED'],
+      FAILED: [],
+      CANCELLED: [],
+      EXPIRED: [],
+    };
+    for (const from of PHOTO_MODEL_RUN_STATUSES) {
+      for (const to of PHOTO_MODEL_RUN_STATUSES) expect([from, to, canTransition(from, to)]).toEqual([from, to, allowed[from].includes(to)]);
+    }
+  });
+
+  it('an ended run never changes status; no status changes into itself; every live status can be cancelled and can expire', () => {
+    for (const status of PHOTO_MODEL_RUN_STATUSES) {
+      expect(canTransition(status, status)).toBe(false);
+      if (isEndedStatus(status)) expect(PHOTO_MODEL_TRANSITIONS[status]).toEqual([]);
+      else expect([canTransition(status, 'CANCELLED'), canTransition(status, 'EXPIRED')]).toEqual([true, true]);
+    }
+  });
+
+  it('only RUNNING reaches FAILED, a wait or READY-after-a-round: nothing moves a run forward without a claim', () => {
+    for (const status of PHOTO_MODEL_RUN_STATUSES) {
+      expect(canTransition(status, 'FAILED')).toBe(status === 'RUNNING');
+      for (const wait of ['WAITING_WORKER', 'WAITING_VENDOR', 'WAITING_BUDGET'] as const) expect(canTransition(status, wait)).toBe(status === 'RUNNING');
+    }
+    // The claim takes exactly the statuses that can become RUNNING, plus a RUNNING row under a lapsed lease.
+    const becomesRunning = PHOTO_MODEL_RUN_STATUSES.filter((status) => canTransition(status, 'RUNNING'));
+    expect([...PHOTO_MODEL_CLAIMABLE_STATUSES].sort()).toEqual([...becomesRunning, 'RUNNING'].sort());
+  });
+
+  it('a round is queued (PENDING) only from the idle statuses, from the vendor\'s size answer, or by a release of the runner', () => {
+    expect(PHOTO_MODEL_RUN_STATUSES.filter((status) => canTransition(status, 'PENDING'))).toEqual(['RUNNING', 'WAITING_VENDOR', 'READY', 'ACCEPTED']);
+  });
+
+  it('every status can be reached from PENDING', () => {
+    const seen = new Set<PhotoModelRunStatus>(['PENDING']);
+    for (let pass = 0; pass < PHOTO_MODEL_RUN_STATUSES.length; pass++) for (const from of [...seen]) for (const to of PHOTO_MODEL_TRANSITIONS[from]) seen.add(to);
+    expect(seen.size).toBe(PHOTO_MODEL_RUN_STATUSES.length);
+  });
+});
+
+describe('photo model steps', () => {
+  const path = (round: PhotoModelRound, steps: PhotoModelStep[]) => steps.slice(1).every((to, index) => mayStep(round, steps[index]!, to));
+
+  it('the first round: prepare, measure, (ask), draft, build, (fix, build), (frame), render, ready', () => {
+    expect(path(FIRST, ['PREPARE', 'SCAN_MEASURE', 'SIZE_QUESTION', 'DRAFT', 'BUILD', 'FIX', 'BUILD', 'FRAME', 'RENDER', 'READY'])).toBe(true);
+    expect(path(FIRST, ['PREPARE', 'DRAFT', 'BUILD', 'RENDER', 'READY'])).toBe(true);
+    expect(path(FIRST, ['PREPARE', 'SCAN_MEASURE', 'DRAFT', 'BUILD', 'FRAME', 'RENDER', 'READY'])).toBe(true);
+    // No revise in a first round, and no frame before a draft.
+    expect(mayStep(FIRST, 'PREPARE', 'REVISE')).toBe(false);
+    expect(mayStep(FIRST, 'PREPARE', 'FRAME')).toBe(false);
+  });
+
+  it('a later round revises and never measures, asks or drafts again', () => {
+    for (const round of ROUNDS.slice(1)) {
+      expect(path(round, ['PREPARE', 'REVISE', 'BUILD', 'FIX', 'BUILD', 'RENDER', 'READY'])).toBe(true);
+      for (const from of PHOTO_MODEL_STEPS) for (const to of ['SCAN_MEASURE', 'SIZE_QUESTION', 'DRAFT'] as const) expect(mayStep(round, from, to)).toBe(false);
+    }
+  });
+
+  it('only a FRAME correction goes from PREPARE straight to FRAME', () => {
+    for (const round of ROUNDS) expect(mayStep(round, 'PREPARE', 'FRAME')).toBe(round.origin === 'CORRECTION' && round.layer === 'FRAME');
+    expect(path({ origin: 'CORRECTION', layer: 'FRAME' }, ['PREPARE', 'FRAME', 'RENDER', 'READY'])).toBe(true);
+  });
+
+  it('the whole step matrix for every round: allowed only along D1\'s table, code checks before any render, one loop (BUILD-FIX-BUILD)', () => {
+    for (const round of ROUNDS) {
+      for (const from of PHOTO_MODEL_STEPS) {
+        for (const to of PHOTO_MODEL_STEPS) {
+          if (mayStep(round, from, to)) expect(PHOTO_MODEL_STEP_NEXT[from]).toContain(to);
+          if (!PHOTO_MODEL_STEP_NEXT[from].includes(to)) expect(mayStep(round, from, to)).toBe(false);
+        }
+      }
+      // RENDER is entered only from BUILD (checks done) or FRAME; READY only from RENDER; nothing leaves READY.
+      expect(PHOTO_MODEL_STEPS.filter((from) => mayStep(round, from, 'RENDER'))).toEqual(['BUILD', 'FRAME']);
+      expect(PHOTO_MODEL_STEPS.filter((from) => mayStep(round, from, 'READY'))).toEqual(['RENDER']);
+      expect(PHOTO_MODEL_STEPS.filter((to) => mayStep(round, 'READY', to))).toEqual([]);
+      expect(PHOTO_MODEL_STEPS.filter((to) => mayStep(round, 'FIX', to))).toEqual(['BUILD']);
+    }
+  });
+
+  it('a run never waits on an answer except a size mismatch', () => {
+    // The only step that waits for the vendor is the size question, reachable only in the first round, only after the scan.
+    expect(PHOTO_MODEL_STEPS.filter((step) => waitingStatusOf(step) === 'WAITING_VENDOR')).toEqual(['SIZE_QUESTION']);
+    expect(PHOTO_MODEL_STEPS.filter(mayWaitForVendor)).toEqual(['SIZE_QUESTION']);
+    for (const round of ROUNDS) expect(PHOTO_MODEL_STEPS.filter((from) => mayStep(round, from, 'SIZE_QUESTION'))).toEqual(round.origin === 'FIRST' ? ['SCAN_MEASURE'] : []);
+    expect(PHOTO_MODEL_STEPS.filter((to) => mayStep(FIRST, 'SIZE_QUESTION', to))).toEqual(['DRAFT']);
+    // Of every question a check or the model can ask, only the check's SIZE_MISMATCH holds a run.
+    for (const source of QUESTION_SOURCES) {
+      for (const code of [...CHECK_QUESTION_CODES, 'UNCERTAIN', 'HANDLE_KIND']) expect(questionHoldsRun({ source, code })).toBe(source === 'CHECK' && code === 'SIZE_MISMATCH');
+    }
+  });
+
+  it('the worker steps are the scan and the render', () => {
+    expect(PHOTO_MODEL_STEPS.filter((step) => waitingStatusOf(step) === 'WAITING_WORKER')).toEqual([...PHOTO_MODEL_WORKER_STEPS]);
+    expect(PHOTO_MODEL_STEPS.filter((step) => waitingStatusOf(step) === null)).toEqual(['PREPARE', 'DRAFT', 'REVISE', 'BUILD', 'FIX', 'FRAME', 'READY']);
+  });
+});
+
+describe('paid calls per round (D1, review B5.3)', () => {
+  const tasks = Object.keys(PHOTO_MODEL_CALL_LIMITS) as PhotoModelTask[];
+  const kinds: PhotoModelRoundKind[] = ['FIRST', 'REVISE', 'FRAME'];
+
+  it('the round kind: the first model, a frame round only where D4\'s condition holds, else a revise round', () => {
+    for (const round of ROUNDS) {
+      for (const holds of [true, false]) {
+        const expected = round.origin === 'FIRST' ? 'FIRST' : round.origin === 'CORRECTION' && round.layer === 'FRAME' && holds ? 'FRAME' : 'REVISE';
+        expect(roundKindOf(round, holds)).toBe(expected);
+      }
+    }
+  });
+
+  it('at most 5, 3 and 2 different calls, each once', () => {
+    const most = (kind: PhotoModelRoundKind) => {
+      const started: string[] = [];
+      for (let pass = 0; pass < 3; pass++) for (const task of tasks) if (mayCall(kind, started, task)) started.push(task);
+      return started;
+    };
+    expect(most('FIRST').sort()).toEqual(['draft', 'fix', 'frame', 'frameFix', 'repair']);
+    expect(most('REVISE').sort()).toEqual(['fix', 'repair', 'revise']);
+    expect(most('FRAME').sort()).toEqual(['frame', 'frameFix']);
+    expect([PHOTO_MODEL_ROUND_TASKS.FIRST.length, PHOTO_MODEL_ROUND_TASKS.REVISE.length, PHOTO_MODEL_ROUND_TASKS.FRAME.length]).toEqual([5, 3, 2]);
+  });
+
+  it('every task of every kind: allowed only inside the kind\'s list, a second start only as the one retry, never a third', () => {
+    for (const kind of kinds) {
+      for (const task of tasks) {
+        const inList = (PHOTO_MODEL_ROUND_TASKS[kind] as readonly string[]).includes(task);
+        expect(mayCall(kind, [], task)).toBe(inList);
+        expect(mayCall(kind, [], task, { retry: true })).toBe(false);
+        expect(mayCall(kind, [task], task)).toBe(false);
+        expect(mayCall(kind, [task], task, { retry: true })).toBe(inList);
+        expect(mayCall(kind, [task, task], task)).toBe(false);
+        expect(mayCall(kind, [task, task], task, { retry: true })).toBe(false);
+      }
+    }
+    // With every task retried once a first round has started ten calls: what the database column holds at most.
+    expect(PHOTO_MODEL_ROUND_MAX_STARTS).toBe(10);
+    expect(MIGRATION).toContain('jsonb_array_length("round_tasks") <= 10');
+  });
+});
+
+describe('what a failure does', () => {
+  it('a worker failure: a scan goes on unmeasured whatever the code; a render fails the round, and an unavailable Blender pauses enrolment', () => {
+    for (const code of [...PHOTO_MODEL_WORKER_FAILURE_CODES, 'SOMETHING_NEW']) {
+      expect(workerFailureEffect('SCAN_MEASURE', code)).toEqual({ kind: 'CONTINUE_UNMEASURED' });
+      expect(workerFailureEffect('RENDER', code)).toEqual(
+        code === 'BLENDER_UNAVAILABLE' ? { kind: 'FAIL_ROUND', code, pauseEnrolmentMs: PHOTO_MODEL_BLENDER_PAUSE_MS } : { kind: 'FAIL_ROUND', code });
+    }
+    expect(PHOTO_MODEL_BLENDER_PAUSE_MS).toBe(30 * 60_000);
+  });
+
+  it('only the model\'s own render failures end the version in the worker\'s write', () => {
+    expect(PHOTO_MODEL_WORKER_FAILURE_CODES.filter(workerFailureEndsVersion)).toEqual(['RENDER_FAILED', 'VALIDATION']);
+  });
+
+  it('review B4: a passed deadline sends the job once more, then the round fails with WORKER_TIMEOUT', () => {
+    expect(workerDeadlineEffect(1)).toEqual({ kind: 'REENQUEUE' });
+    expect(workerDeadlineEffect(2)).toEqual({ kind: 'FAIL_ROUND', code: 'WORKER_TIMEOUT' });
+    expect(workerDeadlineEffect(3)).toEqual({ kind: 'FAIL_ROUND', code: 'WORKER_TIMEOUT' });
+  });
+
+  it('every AiErrorCode for every task: budget waits, busy is released uncounted, a transient fault is retried once, an unusable draft is repaired once', () => {
+    const codes = Object.keys(PHOTO_MODEL_AI_FAILURES) as AiErrorCode[];
+    expect(codes).toHaveLength(18);
+    const tasksOf: Record<PhotoModelRoundKind, readonly PhotoModelTask[]> = PHOTO_MODEL_ROUND_TASKS;
+    for (const kind of ['FIRST', 'REVISE', 'FRAME'] as const) {
+      for (const task of tasksOf[kind]) {
+        for (const code of codes) {
+          const first = aiFailureEffect(code, { kind, task, started: [task] });
+          const second = aiFailureEffect(code, { kind, task, started: [task, task] });
+          switch (PHOTO_MODEL_AI_FAILURES[code]) {
+            case 'BUDGET':
+              expect([first, second]).toEqual([{ kind: 'WAIT_BUDGET' }, { kind: 'WAIT_BUDGET' }]);
+              break;
+            case 'BUSY':
+              expect(first).toEqual({ kind: 'RELEASE', afterMs: 60_000, countAttempt: false });
+              expect(second).toEqual(first);
+              break;
+            case 'TRANSIENT':
+              expect(first).toEqual({ kind: 'RELEASE', afterMs: 15 * 60_000, countAttempt: true });
+              expect(second).toEqual({ kind: 'FAIL_ROUND', code });
+              break;
+            case 'UNUSABLE':
+              if (task === 'draft' || task === 'revise') {
+                expect(first).toEqual({ kind: 'REPAIR' });
+                expect(aiFailureEffect(code, { kind, task, started: [task, 'repair'] })).toEqual({ kind: 'FAIL_ROUND', code: 'DRAFT_UNUSABLE' });
+              } else if (task === 'repair') {
+                expect(first).toEqual({ kind: 'FAIL_ROUND', code: 'DRAFT_UNUSABLE' });
+              } else {
+                expect(first).toEqual({ kind: 'KEEP_PREVIOUS' });
+              }
+              break;
+            case 'FAIL':
+              expect([first, second]).toEqual([{ kind: 'FAIL_ROUND', code }, { kind: 'FAIL_ROUND', code }]);
+              break;
+            case 'CONFIGURATION':
+              expect(first).toEqual({ kind: 'FAIL_ROUND', code, pauseEnrolmentMs: PHOTO_MODEL_CONFIG_PAUSE_MS });
+              break;
+          }
+          // No failure ever asks for a call the round may not make, and none ranks or picks a version.
+          expect(['REENQUEUE', 'CONTINUE_UNMEASURED']).not.toContain(first.kind);
+        }
+      }
+    }
+  });
+
+  it('the rows of the table, by name', () => {
+    expect(PHOTO_MODEL_AI_FAILURES).toEqual({
+      AI_BUDGET_EXCEEDED: 'BUDGET', AI_BUSY: 'BUSY', AI_RATE_LIMITED: 'BUSY',
+      AI_TIMEOUT: 'TRANSIENT', AI_UNAVAILABLE: 'TRANSIENT', AI_ABORTED: 'TRANSIENT', AI_PROVIDER_ERROR: 'TRANSIENT', AI_ACCOUNTING_FAILED: 'TRANSIENT',
+      AI_INVALID_OUTPUT: 'UNUSABLE', AI_REFUSAL: 'FAIL', AI_MAX_TOKENS: 'FAIL', AI_INPUT_TOO_LARGE: 'FAIL',
+      AI_PROVIDER_AUTH: 'CONFIGURATION', AI_MODEL_UNPRICED: 'CONFIGURATION', AI_REQUEST_INVALID: 'CONFIGURATION', AI_PROVIDER_REQUEST: 'CONFIGURATION',
+      AI_NOT_CONFIGURED: 'CONFIGURATION', AI_SLOT_INVALID: 'CONFIGURATION',
+    });
+  });
+
+  it('a budget wait: the vendor\'s own ceiling until the next UTC month, every other ceiling for six hours at a time', () => {
+    expect(budgetWaitOf('VENDOR_BUDGET')).toEqual({ until: 'NEXT_UTC_MONTH' });
+    for (const code of PHOTO_MODEL_BUDGET_CODES.filter((name) => name !== 'VENDOR_BUDGET')) expect(budgetWaitOf(code)).toEqual({ until: 'RECHECK', afterMs: 6 * 60 * 60_000 });
+    expect(budgetWaitOf('SOMETHING_ELSE')).toEqual({ until: 'RECHECK', afterMs: PHOTO_MODEL_BUDGET_RECHECK_MS });
+  });
+
+  it('a rate limit waits at least as long as the provider says, never under a minute', () => {
+    const call = { kind: 'FIRST', task: 'draft', started: ['draft'] } as const;
+    expect(aiFailureEffect('AI_RATE_LIMITED', { ...call, retryAfterSeconds: 300 })).toEqual({ kind: 'RELEASE', afterMs: 300_000, countAttempt: false });
+    expect(aiFailureEffect('AI_RATE_LIMITED', { ...call, retryAfterSeconds: 5 })).toEqual({ kind: 'RELEASE', afterMs: 60_000, countAttempt: false });
+  });
+
+  it('a failed round leaves a run with a rendered version READY, and fails a run without one', () => {
+    expect(roundFailureTarget(true)).toBe('READY');
+    expect(roundFailureTarget(false)).toBe('FAILED');
+    expect(canTransition('RUNNING', roundFailureTarget(true)) && canTransition('RUNNING', roundFailureTarget(false))).toBe(true);
+  });
+});
+
+describe('money (D11, review B5)', () => {
+  const caps = { maxRounds: 6, productBudgetMicroUsd: 6_000_000n };
+
+  it('a round starts only while the booked spend leaves room for one revise call; the first model counts in USD only', () => {
+    const limit = caps.productBudgetMicroUsd - PHOTO_MODEL_ROUND_RESERVE_MICRO_USD;
+    expect(limit).toBe(5_340_000n);
+    for (const origin of PHOTO_MODEL_ROUND_ORIGINS) {
+      expect(mayStartRound(origin, { roundsUsed: 0, spentMicroUsd: limit }, caps)).toEqual({ ok: true });
+      expect(mayStartRound(origin, { roundsUsed: 0, spentMicroUsd: limit + 1n }, caps)).toEqual({ ok: false, reason: 'SPEND' });
+      expect(mayStartRound(origin, { roundsUsed: 5, spentMicroUsd: 0n }, caps)).toEqual({ ok: true });
+      expect(mayStartRound(origin, { roundsUsed: 6, spentMicroUsd: 0n }, caps)).toEqual(origin === 'FIRST' ? { ok: true } : { ok: false, reason: 'ROUNDS' });
+      // Spend is told first when both caps are reached.
+      expect(mayStartRound(origin, { roundsUsed: 9, spentMicroUsd: 7_000_000n }, caps)).toEqual({ ok: false, reason: 'SPEND' });
+    }
+  });
+
+  it('a zero budget or zero rounds starts nothing', () => {
+    expect(mayStartRound('FIRST', { roundsUsed: 0, spentMicroUsd: 0n }, { maxRounds: 6, productBudgetMicroUsd: 0n }).ok).toBe(false);
+    expect(mayStartRound('CORRECTION', { roundsUsed: 0, spentMicroUsd: 0n }, { maxRounds: 0, productBudgetMicroUsd: 6_000_000n })).toEqual({ ok: false, reason: 'ROUNDS' });
+  });
+
+  it('rounds left: what remains of the count, nothing once the spend cap stops a round, never negative', () => {
+    expect(roundsLeft({ roundsUsed: 0, spentMicroUsd: 0n }, caps)).toBe(6);
+    expect(roundsLeft({ roundsUsed: 4, spentMicroUsd: 3_000_000n }, caps)).toBe(2);
+    expect(roundsLeft({ roundsUsed: 8, spentMicroUsd: 0n }, caps)).toBe(0);
+    expect(roundsLeft({ roundsUsed: 1, spentMicroUsd: 5_340_001n }, caps)).toBe(0);
+  });
+
+  it('enrolment caps per UTC day: 3 per product, 10 per vendor', () => {
+    expect(underDailyRunCaps({ vendor: 9, product: 2 })).toBe(true);
+    expect(underDailyRunCaps({ vendor: 10, product: 0 })).toBe(false);
+    expect(underDailyRunCaps({ vendor: 3, product: 3 })).toBe(false);
+  });
+});
+
+describe('versions (review M8, plan rule 21)', () => {
+  it('a version\'s status leaves RENDERING once and never changes again', () => {
+    for (const from of PHOTO_MODEL_VERSION_STATUSES) for (const to of PHOTO_MODEL_VERSION_STATUSES) expect(mayChangeVersionStatus(from, to)).toBe(from === 'RENDERING' && to !== 'RENDERING');
+  });
+
+  it('every column of a version is written by exactly one writer, and the trigger names the write-once ones', () => {
+    const model = SCHEMA.slice(SCHEMA.indexOf('model PhotoModelVersion {'), SCHEMA.indexOf('model PhotoModelCorrection {'));
+    const columns = [...model.matchAll(/^ {2}([a-z][A-Za-z]*) +(String|Int|Json|DateTime)/gm)].map((match) => match[1]!);
+    const split = [...PHOTO_MODEL_VERSION_FIELDS.atCreation, ...PHOTO_MODEL_VERSION_FIELDS.byWorkerOnce, ...PHOTO_MODEL_VERSION_FIELDS.byAccept];
+    expect([...split].sort()).toEqual([...columns].sort());
+    expect(new Set(split).size).toBe(split.length);
+    const trigger = MIGRATION.slice(MIGRATION.indexOf('CREATE FUNCTION "photo_model_versions_write_once"'), MIGRATION.indexOf('CREATE TRIGGER "photo_model_versions_write_once_trg"'));
+    const snake = (name: string) => name.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
+    const [atCreation, byWorker] = trigger.split("IF OLD.status <> 'RENDERING'");
+    for (const field of PHOTO_MODEL_VERSION_FIELDS.atCreation) expect(atCreation).toContain(`NEW.${snake(field)} IS DISTINCT FROM OLD.${snake(field)}`);
+    for (const field of PHOTO_MODEL_VERSION_FIELDS.byWorkerOnce) expect(byWorker).toContain(`NEW.${snake(field)} IS DISTINCT FROM OLD.${snake(field)}`);
+    for (const field of PHOTO_MODEL_VERSION_FIELDS.byAccept) expect(trigger).not.toContain(`NEW.${snake(field)} `);
+  });
+
+  it('hasScoreKey finds a score key at any depth and in any case, and nothing else', () => {
+    expect(hasScoreKey({ a: [{ b: { Score: 1 } }] })).toBe(true);
+    expect(hasScoreKey({ score: null })).toBe(true);
+    expect(hasScoreKey([{ checks: [{ code: 'X', SCORE: 'high' }] }])).toBe(true);
+    expect(hasScoreKey({ underscore: 1, scores: [1], text: 'score', list: ['score'] })).toBe(false);
+    expect(hasScoreKey(null) || hasScoreKey('score') || hasScoreKey(7)).toBe(false);
+  });
+
+  it('no table of the job has a score column and nothing orders or marks a version as best', () => {
+    const tables = MIGRATION.slice(MIGRATION.indexOf('-- CreateTable'), MIGRATION.indexOf('-- CreateIndex'));
+    const columns = [...tables.matchAll(/^ {4}"([a-z_0-9]+)" /gm)].map((match) => match[1]!);
+    expect(columns.length).toBeGreaterThan(80);
+    for (const column of columns) expect(column).not.toMatch(/score|rank|best|rating|quality/);
+    const models = SCHEMA.slice(SCHEMA.indexOf('model PhotoModelRun {'));
+    expect(models).not.toMatch(/^\s+\w*(score|rank|best|rating)\w*\s/im);
+  });
+});
+
+describe('the lists are the ones the migration checks', () => {
+  it.each([
+    ['run statuses', '"status" IN (', PHOTO_MODEL_RUN_STATUSES],
+    ['steps', '"step" IN (', PHOTO_MODEL_STEPS],
+    ['round origins', '"round_origin" IN (', PHOTO_MODEL_ROUND_ORIGINS],
+    ['version origins', '"origin" IN (', PHOTO_MODEL_ROUND_ORIGINS],
+    ['round layers', '"round_layer" IN (', PHOTO_MODEL_LAYERS],
+    ['version statuses', '"status" IN (', PHOTO_MODEL_VERSION_STATUSES],
+    ['correction layers', 'CHECK ("layer" IN (', PHOTO_MODEL_LAYERS],
+    ['question sources', '"source" IN (', QUESTION_SOURCES],
+    ['question kinds', '"kind" IN (', QUESTION_KINDS],
+    ['question statuses', '"status" IN (', QUESTION_STATUSES],
+  ] as const)('%s', (_name, prefix, list) => {
+    expect(MIGRATION).toContain(`${prefix}${sqlList(list)})`);
+  });
+
+  it('the live and working statuses of the indexes and CHECKs', () => {
+    expect(MIGRATION).toContain(`WHERE "status" IN (${sqlList(PHOTO_MODEL_LIVE_STATUSES)});`);
+    expect(MIGRATION).toContain(`("status" IN (${sqlList(PHOTO_MODEL_WORKING_STATUSES)})) = ("round_id" IS NOT NULL)`);
+    expect(MIGRATION).toContain(`WHERE "status" IN (${sqlList(PHOTO_MODEL_CLAIMABLE_STATUSES)});`);
+    expect(MIGRATION).toContain(`"step" IN (${sqlList(PHOTO_MODEL_WORKER_STEPS)})`);
+    expect(MIGRATION).toContain(`CHECK ("status" <> 'WAITING_VENDOR' OR "step" = 'SIZE_QUESTION')`);
+  });
+});
