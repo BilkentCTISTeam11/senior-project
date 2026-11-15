@@ -1,5 +1,6 @@
 import { requireOptionalNativeModule } from 'expo';
 import { Platform } from 'react-native';
+import { queryClient } from '../api/queryClient';
 import { startCapture } from '../capture/capture';
 import { setDetectorReadiness } from '../capture/detectorState';
 
@@ -9,12 +10,20 @@ jest.mock('../auth/session', () => ({ useSession: { getState: () => ({ principal
 jest.mock('../i18n', () => ({ __esModule: true, default: { t: (key: string) => key, language: 'en' } }));
 jest.mock('../capture/markDefaults', () => ({ markKeysJSON: () => '[]' }));
 
+const granted = (type: string) => ({ type, grantedAt: '2026-11-14T10:00:00Z', withdrawnAt: null, textVersion: 1 });
+const consented = (consents: unknown[] = [granted('DETECTOR'), granted('OBJECT_PHOTOS')]) => ({
+  features: ['ROOM_DETECTOR'], entitlements: { captureEnabled: true }, consents,
+  consentRequirements: { CAPTURE: 2, DETECTOR: 1, OBJECT_PHOTOS: 1, OBJECT_PHOTOS_GEN: 1, TRAINING: 1 },
+});
+
 // M9-1a: Release builds run the detector for flagged accounts, so the class table ships in Release too.
 const originalDev = __DEV__;
 beforeEach(() => {
   Object.defineProperty(globalThis, '__DEV__', { value: false, configurable: true, writable: true });
   jest.replaceProperty(Platform, 'OS', 'ios');
   setDetectorReadiness({ state: 'off' });
+  // M9-3c: a flagged account with a current DETECTOR consent (the detector never runs without it).
+  queryClient.setQueryData(['me'], consented());
 });
 afterEach(() => {
   Object.defineProperty(globalThis, '__DEV__', { value: originalDev, configurable: true, writable: true });
@@ -60,4 +69,16 @@ it('lets the DEBUG switch force a mode and still pins the flagged version in dev
   setDetectorReadiness({ state: 'off' });
   const off = await nativeOptions({ detector: 'off' });
   expect(off).not.toHaveProperty('detector');
+});
+
+it.each([
+  ['a detector-only consent (no OBJECT_PHOTOS yet)', [granted('DETECTOR')]],
+  ['no DETECTOR row', []],
+  ['a withdrawn DETECTOR row', [{ ...granted('DETECTOR'), withdrawnAt: '2026-11-14T11:00:00Z' }, granted('OBJECT_PHOTOS')]],
+])('passes no detector in Release with %s, even with a stale ready readiness', async (_label, consents) => {
+  setDetectorReadiness({ state: 'ready', version: 'm42' });
+  queryClient.setQueryData(['me'], consented(consents));
+  const options = await nativeOptions();
+  expect(options).not.toHaveProperty('detector');
+  expect(options).not.toHaveProperty('detectorClasses');
 });
