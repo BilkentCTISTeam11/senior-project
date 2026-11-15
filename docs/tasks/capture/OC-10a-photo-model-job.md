@@ -859,3 +859,56 @@ cylinders of a metal, no thicker than 15 mm.
 
 Database checks: `apps/api/test/photo-model-runner.db-check.ts`
 (`pnpm --filter @keyif/api test:photo-model-runner-db:reviewed`), on a disposable database as the part 2b check.
+
+## As built in part 4: prompts for any product, and what the paid calls measured (2026-11-15)
+
+**Prompts** (`apps/api/src/photo-model/prompts.ts`; `SYSTEM` is unchanged byte for byte). The frame task, its fix and
+the revise task name no kind of product and no part of one (a spec asserts it on their text). Landmarks are named from
+the data in `frame.ts`: a ring by its id in the draft (`<ring>@<deg>`, `<ring>.centre`), the small ring a radial panel
+of cords hangs from as `<panel>.hub@<deg>`, a solid part as `<part>.under`, `.under.<corner>`, `.top`, beside the scan's
+`F<n>`, `L<n>.<height>`, `S<height>.<n>`, `B<n>`. What a person knows about one product is input: sentences in a fenced
+`<corrections>` block and stated counts (`legs`, `ringBars` per ring name, `straightBars`) that code checks after the
+build. Every task may carry `questions` beside its answer (`MODEL_QUESTION_SCHEMA`; subjects are stored as
+`MODEL_<SUBJECT>`, read by the lenient `modelQuestionsOf`, with `uncertain` as the free-text fallback). The revise task
+answers `{plan, revised, questions}`. `frameLayerCondition` is D4's gate; a frame needs no ring, and a bar may end on a
+ring's tube, a solid panel that fills a ring, a solid part, another bar or the floor.
+
+**Measured** (Opus 5.5; the frame call sees the photos and the landmark map, as D4 says; no referee call was made,
+rule 21). Judged by the code checks and the frame's topology. Spend of this part: 2.690877 USD of the 5 allowed; the
+spike's ledger stands at 23.718480 of 30.
+
+| Cell | Effort | USD | Seconds | Output tokens | Checks and topology |
+| --- | --- | --- | --- | --- | --- |
+| Chair, first draft with questions | high | 0.297 | 115 | 10 820 | 5 closed questions kept; the draft has four legs (the vendor's note) |
+| Chair, frame, no corrections | high | 0.590 | 226 | 20 047 | 3 legs (the scan decided), 0 of 6 ends loose, no fix call; front legs kinked and run to the big ring, no side arms, no front rail; 5 questions, on what the owner later corrected |
+| same | medium | 0.215 (about 0.40 without the warm cache) | 104 | 8 956 | 3 legs, 0 of 6 loose, no fix call; the same kind of frame, no better and no worse; 3 questions |
+| Chair, frame, the owner's eight frame sentences and counts (from v3) | high | 0.534 | 185 | 16 927 | **v9's topology in one round**: the same six bars, 3 legs of 3 stated, 3 bars on the small ring of 3 stated, 0 of 12 loose, every check OK, band GOOD |
+| same | medium | 0.287 | 53 | 4 554 | every check OK and every stated count held, but 4 bars: the three low rails that the photos and v9 have are missing (it asked whether there is one) |
+| Chair, revise task, the owner's six sentences of v3 (general prompt) | medium | 0.568 | 201 | 18 328 | all six points fixed with the blueprint's own settings (`restsOn`, `hubOpen`, sag); intersections 2 → 0; one FAIL left (`PART_CLAMPED` on the big ring, which the source draft also has) |
+| the spike's revise call of v3 (chair-specific prompt, for scale; not the same prompt) | high | 0.663 | 242 | 23 249 | intersections 0, no FAIL |
+| Table (`abo-table`), first draft with questions | high | 0.134 | 25 | 2 007 | legs of radius 24→15 mm: the gate skips the frame layer (`BAR_TOO_THICK`), no call |
+| Table, frame on the `pilot-1` draft (14 mm legs), `reference.glb` as the scan | high | 0.067 | 14 | 1 149 | four straight legs from the scan's feet to `top.under`, 0 of 4 loose, band GOOD; the legs' taper is lost (a bar has one radius) |
+
+- Effort: `high` stays for the frame. `medium` is half to two thirds of the price and a quarter to half the time, and it holds the
+  checks, but with corrections it left out bars that no check counts. The revise task at `medium` was not compared with
+  `high` on the same prompt.
+- The owner's own files for the frame rounds were gone; the eight sentences were rebuilt from the summary in
+  `OC-01-results.md`. They went in as one round; D6 allows five points a round, so the product needs two.
+- No product with a thin metal frame other than the chair exists in the data. The table shows that a frame without a
+  ring works end to end and that the gate holds; it shows nothing about a noisy phone scan or bent bars.
+
+**Call limits, by part 0's rule** (1.5 × the longest call, 1.25 × the most tokens, rounded up):
+
+| Task | Longest call | Most output tokens | Deadline | Output cap |
+| --- | --- | --- | --- | --- |
+| draft, repair, fix | 115 s (114 940 ms; was 88 s) | 10 820 (was 8 385) | **173 s** (was 135) | **14 000** (13 525; was 12 000) |
+| frame, frame fix, revise | 242 s (the spike's revise); this part's longest frame 226 s (was 213), revise 201 s | 23 249 (the spike's revise); this part's most 20 047 (frame; was 19 455) | 365 s, unchanged | 32 000, unchanged |
+
+Largest prompt of this part: 41 224 tokens (revise); part 0's maximum of 43 999 stands. No call was cut off.
+
+**Decided by the owner with this part:** legs thicker than 15 mm or tapered stay as drafted (the gate is kept); a later
+correction round carries every earlier sentence and stated count of the run; model question codes stay
+`MODEL_<SUBJECT>`.
+
+**Not built:** D4's `FRAME_BAR_FROM_PHOTOS` flag. **Spike only:** `CAPTURE_SPIKE_REVIEW`, `CAPTURE_SPIKE_QUESTIONS`,
+`CAPTURE_SPIKE_FRAME_EVIDENCE`, `CAPTURE_SPIKE_SCAN`; the frame check is off unless asked for.
