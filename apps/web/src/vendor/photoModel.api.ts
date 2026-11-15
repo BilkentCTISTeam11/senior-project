@@ -95,6 +95,12 @@ export interface PhotoModelRender {
 export interface PhotoModelVersion {
   id: string;
   n: number;
+  /** The version this one was made from (part 9); null for the first model. For "old beside new". */
+  parentVersionId: string | null;
+  /** FIRST, CORRECTION, ANSWER or PHOTOS_ADDED as a word; null when not sent. */
+  origin: string | null;
+  /** The layer of the round that made it (PARTS, SURFACE, FRAME), as a word; null for the first model and answers. */
+  layer: string | null;
   createdAt: string | null;
   /** As sent; `CaptureBandChip` shows only a band it knows. */
   band: unknown;
@@ -113,6 +119,12 @@ export interface PhotoModelQuestion {
   kind: (typeof PHOTO_MODEL_QUESTION_KINDS)[number] | null;
   /** MODEL questions only: the model's own words. Untrusted: shown as plain text, never as markup or a key. */
   options: string[];
+  /**
+   * What an answer of a CHOICE question may name (part 12). `value` is what is sent back: a CHECK question's option is
+   * a code (shown by its text, `label` null); a MODEL question's is the stored option as it came, with `label` its
+   * plain-text form for the screen. Never rendered from `value`.
+   */
+  choices: { value: string; label: string | null }[];
   photoIndex: number | null;
   /** MODEL questions only, untrusted plain text. */
   text: string | null;
@@ -132,13 +144,78 @@ export interface PhotoModelRun {
   canCancel: boolean;
   versions: PhotoModelVersion[];
   questions: PhotoModelQuestion[];
+  /** Part 9: the rounds after the first, oldest first. */
+  rounds: PhotoModelRound[];
 }
+
+/** A rectangle on a photo or a render, as shares of its width and height (the API's `MarkRect`). */
+export interface MarkRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+/** D6: the closed list of stated counts. `BARS_AT_MARK` needs a mark on its point. */
+export const CORRECTION_COUNT_KEYS = ['LEGS', 'DOORS', 'DRAWERS', 'SHELVES', 'CUSHIONS', 'BARS_AT_MARK'] as const;
+export type CorrectionCountKey = (typeof CORRECTION_COUNT_KEYS)[number];
+export const CORRECTION_COUNT_MAX = 99;
+export const CORRECTION_TEXT_MAX = 300;
+export const CORRECTION_POINTS_MAX = 5;
+export const ANSWERS_MAX = 5;
+export type CorrectionCounts = Partial<Record<CorrectionCountKey, number>>;
+
+export interface PhotoModelRoundPoint {
+  /** The vendor's own sentence, as plain text. */
+  text: string;
+  photo: { index: number; rect: MarkRect } | null;
+  render: { versionId: string; view: PhotoModelView; rect: MarkRect } | null;
+  counts: CorrectionCounts | null;
+}
+export type PhotoModelAnswerValue = { count: number } | { choice: string } | { yes: boolean } | { text: string };
+export interface PhotoModelRoundAnswer {
+  questionId: string;
+  code: string | null;
+  kind: (typeof PHOTO_MODEL_QUESTION_KINDS)[number] | null;
+  answer: PhotoModelAnswerValue;
+}
+export const PHOTO_MODEL_ROUND_ORIGINS = ['CORRECTION', 'ANSWER', 'PHOTOS_ADDED'] as const;
+export const PHOTO_MODEL_ROUND_STATES = ['WORKING', 'DONE', 'FAILED'] as const;
+export interface PhotoModelRound {
+  id: string;
+  origin: (typeof PHOTO_MODEL_ROUND_ORIGINS)[number];
+  /** PARTS, SURFACE, FRAME as a word (a layer this build has no text for is shown without its name). */
+  layer: string | null;
+  baseVersionId: string | null;
+  createdAt: string | null;
+  state: (typeof PHOTO_MODEL_ROUND_STATES)[number];
+  versionId: string | null;
+  versionN: number | null;
+  points: PhotoModelRoundPoint[];
+  answers: PhotoModelRoundAnswer[];
+}
+
+export const PHOTO_MODEL_CAP_OPTIONS = ['ACCEPT_EXISTING', 'ASK_TEAM'] as const;
+export type PhotoModelCapOption = (typeof PHOTO_MODEL_CAP_OPTIONS)[number];
+/** Part 9 (D11, rule 12): the product's caps in words, never an amount. */
+export interface PhotoModelLimits {
+  roundsLeft: number | null;
+  allowance: 'AVAILABLE' | 'USED_UP' | null;
+  reached: 'ROUNDS' | 'SPEND' | null;
+  whenReached: PhotoModelCapOption[];
+  /** A correction, answers or added photos would be taken as a round now. */
+  canCorrect: boolean;
+  /** The layers a correction may name now, as words (the page offers only those it has a text for). */
+  layers: string[];
+}
+
 export interface PhotoModelState {
   run: PhotoModelRun | null;
   /** Correction rounds the product may still start (parts 12 and 13 show it). */
   roundsLeft: number | null;
   /** No run of the product is live: a start would not be refused for that reason. */
   canStart: boolean;
+  /** Part 9; null from a server that does not send it (nothing is offered then). */
+  limits: PhotoModelLimits | null;
 }
 
 const ID = '[0-9a-fA-F-]{8,64}';
@@ -185,7 +262,8 @@ function versionOf(value: unknown): PhotoModelVersion | null {
     if (view && apiPath && !renders.some((known) => known.view === view)) renders.push({ view, apiPath });
   }
   return {
-    id, n, createdAt: date(version.createdAt), band: typeof version.band === 'string' ? version.band : null, checks,
+    id, n, parentVersionId: text(version.parentVersionId), origin: word(version.origin), layer: word(version.layer),
+    createdAt: date(version.createdAt), band: typeof version.band === 'string' ? version.band : null, checks,
     uncheckedLayers: (Array.isArray(version.uncheckedLayers) ? version.uncheckedLayers : []).flatMap((layer) => word(layer) ?? []),
     renders: PHOTO_MODEL_VIEWS.flatMap((view) => renders.find((render) => render.view === view) ?? []),
     glbApiPath: photoModelFilePath(version.glbPath, 'glb'),
@@ -201,12 +279,110 @@ function questionOf(value: unknown): PhotoModelQuestion | null {
   const params: Record<string, number | boolean> = {};
   for (const [key, entry] of Object.entries(record(question.params) ?? {})) if (WORD.test(key) && (typeof entry === 'boolean' || (typeof entry === 'number' && Number.isFinite(entry)))) params[key] = entry;
   const model = source === 'MODEL';
+  const raw = Array.isArray(question.options) ? question.options.slice(0, 8) : [];
+  // A CHECK question's options are codes (shown by their texts); a MODEL question's are the model's words, sent back as
+  // they came (the server compares them as stored) and shown only in their plain-text form.
+  const choices = model
+    ? raw.flatMap((option) => {
+        const label = plainModelText(option, 80);
+        return typeof option === 'string' && option.length <= 200 && label ? [{ value: option, label }] : [];
+      })
+    : raw.flatMap((option) => (word(option) ? [{ value: option as string, label: null }] : []));
   return {
     id, versionId: text(question.versionId), source, code: word(question.code), kind: member(PHOTO_MODEL_QUESTION_KINDS, question.kind),
-    options: model && Array.isArray(question.options) ? question.options.flatMap((option) => plainModelText(option, 80) ?? []).slice(0, 8) : [],
+    options: model ? choices.map((choice) => choice.label!) : [],
+    choices,
     photoIndex: count(question.photoIndex),
     text: model ? plainModelText(question.text) : null,
     params,
+  };
+}
+
+const share = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1;
+const round4 = (value: number) => Math.round(value * 10_000) / 10_000;
+/** A rectangle inside the image, at least a hundredth of each side (the API's `parseRect`); null for anything else. */
+export function markRectOf(value: unknown): MarkRect | null {
+  const rect = record(value);
+  if (!rect) return null;
+  const { x, y, w, h } = rect;
+  if (!share(x) || !share(y) || !share(w) || !share(h) || w < 0.01 || h < 0.01 || x + w > 1.0001 || y + h > 1.0001) return null;
+  return { x: round4(x), y: round4(y), w: round4(Math.min(w, 1 - x)), h: round4(Math.min(h, 1 - y)) };
+}
+
+/** Stated counts of the closed list, whole numbers 0 to 99; null when none is left. */
+export function countsOf(value: unknown): CorrectionCounts | null {
+  const counts: CorrectionCounts = {};
+  const source = record(value) ?? {};
+  for (const key of CORRECTION_COUNT_KEYS) {
+    const entry = count(source[key]);
+    if (entry !== null && entry <= CORRECTION_COUNT_MAX) counts[key] = entry;
+  }
+  return Object.keys(counts).length > 0 ? counts : null;
+}
+
+function pointOf(value: unknown): PhotoModelRoundPoint | null {
+  const point = record(value);
+  const sentence = plainModelText(point?.text, CORRECTION_TEXT_MAX);
+  if (!point || !sentence) return null;
+  const photo = record(point.photo);
+  const photoIndex = count(photo?.index);
+  const photoRect = markRectOf(photo?.rect);
+  const render = record(point.render);
+  const renderView = member(PHOTO_MODEL_VIEWS, render?.view);
+  const renderRect = markRectOf(render?.rect);
+  const renderVersion = text(render?.versionId);
+  return {
+    text: sentence,
+    photo: photoIndex !== null && photoRect ? { index: photoIndex, rect: photoRect } : null,
+    render: renderView && renderRect && renderVersion ? { versionId: renderVersion, view: renderView, rect: renderRect } : null,
+    counts: countsOf(point.counts),
+  };
+}
+
+function answerValueOf(value: unknown): PhotoModelAnswerValue | null {
+  const answer = record(value);
+  if (!answer) return null;
+  const counted = count(answer.count);
+  if (counted !== null) return { count: counted };
+  if (typeof answer.yes === 'boolean') return { yes: answer.yes };
+  // A choice and a text are the vendor's or the model's words: plain text only.
+  const choice = plainModelText(answer.choice, 80);
+  if (choice) return { choice };
+  const words = plainModelText(answer.text, CORRECTION_TEXT_MAX);
+  return words ? { text: words } : null;
+}
+
+function roundOf(value: unknown): PhotoModelRound | null {
+  const round = record(value);
+  const id = text(round?.id);
+  const origin = member(PHOTO_MODEL_ROUND_ORIGINS, round?.origin);
+  const state = member(PHOTO_MODEL_ROUND_STATES, round?.state);
+  if (!round || !id || !origin || !state) return null;
+  const answers: PhotoModelRoundAnswer[] = [];
+  for (const item of Array.isArray(round.answers) ? round.answers : []) {
+    const entry = record(item);
+    const questionId = text(entry?.questionId);
+    const answer = answerValueOf(entry?.answer);
+    if (entry && questionId && answer) answers.push({ questionId, code: word(entry.code), kind: member(PHOTO_MODEL_QUESTION_KINDS, entry.kind), answer });
+  }
+  return {
+    id, origin, state, layer: word(round.layer), baseVersionId: text(round.baseVersionId), createdAt: date(round.createdAt),
+    versionId: text(round.versionId), versionN: count(round.versionN),
+    points: (Array.isArray(round.points) ? round.points : []).flatMap((point) => pointOf(point) ?? []).slice(0, CORRECTION_POINTS_MAX),
+    answers: answers.slice(0, ANSWERS_MAX),
+  };
+}
+
+function limitsOf(value: unknown): PhotoModelLimits | null {
+  const limits = record(value);
+  if (!limits) return null;
+  return {
+    roundsLeft: count(limits.roundsLeft),
+    allowance: member(['AVAILABLE', 'USED_UP'] as const, limits.allowance),
+    reached: member(['ROUNDS', 'SPEND'] as const, limits.reached),
+    whenReached: (Array.isArray(limits.whenReached) ? limits.whenReached : []).flatMap((option) => member(PHOTO_MODEL_CAP_OPTIONS, option) ?? []),
+    canCorrect: limits.canCorrect === true,
+    layers: [...new Set((Array.isArray(limits.layers) ? limits.layers : []).flatMap((layer) => word(layer) ?? []))],
   };
 }
 
@@ -221,13 +397,14 @@ function runOf(value: unknown): PhotoModelRun | null {
     filesPurged: run.filesPurged === true, canCancel: run.canCancel === true,
     versions: (Array.isArray(run.versions) ? run.versions : []).flatMap((version) => versionOf(version) ?? []),
     questions: (Array.isArray(run.questions) ? run.questions : []).flatMap((question) => questionOf(question) ?? []),
+    rounds: (Array.isArray(run.rounds) ? run.rounds : []).flatMap((round) => roundOf(round) ?? []),
   };
 }
 
 /** `GET vendor/products/:id/photo-model` as it came over the wire. A run this build cannot read is no run. */
 export function photoModelOf(value: unknown): PhotoModelState {
   const view = record(value);
-  return { run: runOf(view?.run), roundsLeft: count(view?.roundsLeft), canStart: view?.canStart === true };
+  return { run: runOf(view?.run), roundsLeft: count(view?.roundsLeft), canStart: view?.canStart === true, limits: limitsOf(view?.limits) };
 }
 
 // ── Whether the feature is there at all ─────────────────────────────────────────────────────────────────────────────
@@ -313,6 +490,73 @@ export function useCancelPhotoModel(productId: string | undefined) {
     onSettled: () => void queryClient.invalidateQueries({ queryKey: photoModelKey(productId ?? '') }),
   });
 }
+
+// ── Rounds (part 12) ───────────────────────────────────────────────────────────────────────────────────────────────
+
+export interface CorrectionPointInput {
+  text: string;
+  photo: { index: number; rect: MarkRect } | null;
+  render: { versionId: string; view: PhotoModelView; rect: MarkRect } | null;
+  counts: CorrectionCounts | null;
+}
+export interface CorrectionRoundInput {
+  layer: string;
+  points: CorrectionPointInput[];
+  /** The version the round corrects: always sent, so the round is the one the vendor looked at. */
+  baseVersionId: string;
+}
+export interface AnswerInput {
+  questionId: string;
+  answer: PhotoModelAnswerValue;
+}
+export type SizeChoice = 'KEEP_ENTERED' | 'USE_SCAN' | 'NEW_SIZE';
+export interface SizeAnswerInput {
+  choice: SizeChoice;
+  /** NEW_SIZE only: metres. */
+  size?: { width: number; depth: number; height: number };
+}
+
+/**
+ * The three write routes of part 9 answer the vendor's view of the run. It is put in place at once (so the round shows
+ * as WORKING without waiting for the next poll) and read again; a refusal that says the page's picture is old (409)
+ * reads the run again too.
+ */
+function useRoundMutation<T>(productId: string | undefined, route: 'corrections' | 'answers' | 'size-answer', bodyOf: (input: T) => unknown) {
+  const queryClient = useQueryClient();
+  const key = photoModelKey(productId ?? '');
+  return useMutation({
+    mutationFn: (input: T) => api<unknown>(`/vendor/products/${productId}/photo-model/${route}`, { method: 'POST', body: bodyOf(input) }),
+    onSuccess: (data) => {
+      const state = photoModelOf(data);
+      if (state.run) queryClient.setQueryData(key, state);
+      void queryClient.invalidateQueries({ queryKey: key });
+    },
+    onError: (error) => {
+      // The page's picture is old: the run moved on, or the version or question named is not the newest any more.
+      const stale = isApiError(error) && (error.statusCode === 409 || error.code === 'BASE_INVALID' || error.code === 'QUESTION_UNKNOWN');
+      if (stale) void queryClient.invalidateQueries({ queryKey: key });
+    },
+  });
+}
+
+export const useSendCorrection = (productId: string | undefined) =>
+  useRoundMutation<CorrectionRoundInput>(productId, 'corrections', (input) => ({
+    layer: input.layer,
+    baseVersionId: input.baseVersionId,
+    // Only the keys the route takes: an empty mark or count is left out, never sent as an empty object.
+    points: input.points.map((point) => ({
+      text: point.text,
+      ...(point.photo ? { photo: point.photo } : {}),
+      ...(point.render ? { render: point.render } : {}),
+      ...(point.counts && Object.keys(point.counts).length > 0 ? { counts: point.counts } : {}),
+    })),
+  }));
+
+export const useSendAnswers = (productId: string | undefined) =>
+  useRoundMutation<{ answers: AnswerInput[]; versionId: string }>(productId, 'answers', (input) => ({ answers: input.answers, versionId: input.versionId }));
+
+export const useSendSizeAnswer = (productId: string | undefined) =>
+  useRoundMutation<SizeAnswerInput>(productId, 'size-answer', (input) => (input.choice === 'NEW_SIZE' ? { choice: input.choice, size: input.size } : { choice: input.choice }));
 
 export interface PhotoUpload {
   blob: Blob;

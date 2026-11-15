@@ -19,8 +19,12 @@ interface ChosenPhoto {
 
 type Phase = { kind: 'encoding'; done: number; total: number } | { kind: 'uploading'; sent: number | null };
 
-/** Why photos cannot be added to the set right now: a model is being built from it, or one was built from it. */
-export type PhotoSetUse = 'WORKING' | 'IN_USE' | null;
+/**
+ * What adding photos means for the run that uses the set (part 9): nothing can be added while it works (`WORKING`); an
+ * idle run takes them as a new round (`ROUND`: said before, asked again before the upload); an idle run that cannot take
+ * a round now (a cap, its photos ending) takes none (`CLOSED`). Null: no run uses the set.
+ */
+export type PhotoSetUse = 'WORKING' | 'ROUND' | 'CLOSED' | null;
 
 /** How a slot counts towards the required views: alone, as one of a group, or not at all. */
 function requirementOf(slot: CapturePhotoSlot): 'required' | 'oneOf' | 'optional' {
@@ -34,10 +38,12 @@ function requirementOf(slot: CapturePhotoSlot): 'required' | 'oneOf' | 'optional
  * (baseline JPEG, 2048 px, under 2 MB, no metadata: `photoEncode.ts`) and sent with progress.
  *
  * Three ways to send: create (no set yet: 3 to 12 photos with every required view), append (behind the last photo;
- * refused while a model run uses the set) and replace (a whole new set; it ends the run, so it asks first).
+ * refused while a model run works; on an idle run it starts a new round, so it says so and asks first) and replace (a
+ * whole new set; it ends the run, so it asks first).
  *
  * The stored photos are not shown: the API serves a product photo to nobody through this route. A slot shows how many
- * are stored; thumbnails are only of files chosen now, from the file itself.
+ * are stored; thumbnails are only of files chosen now, from the file itself. What was sent is handed to `onSent`, so
+ * the page can show those files in the compare view while it stays open.
  */
 export function PhotoSlotsCard({
   productId,
@@ -48,9 +54,15 @@ export function PhotoSlotsCard({
   onUploaded,
   onConsentUnreleased,
   onPendingChange,
+  onSent,
+  roundsLeft = null,
   encode = encodeProductPhoto,
   upload = uploadPhotoSet,
 }: {
+  /** The files that were stored, as encoded and sent, with the number of the first one in the set. */
+  onSent?: (mode: 'create' | 'replace' | 'append', photos: readonly PhotoUpload[], firstIndex: number) => void;
+  /** `use` ROUND: the rounds the product has left, for the sentence before the upload. */
+  roundsLeft?: number | null;
   productId: string;
   photoSet: PhotoSet | null;
   consentGranted: boolean;
@@ -110,7 +122,8 @@ export function PhotoSlotsCard({
   const max = photoSet?.maxPhotos ?? PHOTO_SET_MAX_PHOTOS;
   const total = stored.length + picks.length;
   const busy = phase !== null;
-  const blocked = mode === 'append' ? use : null;
+  const blocked = mode === 'append' && (use === 'WORKING' || use === 'CLOSED') ? use : null;
+  const asRound = mode === 'append' && use === 'ROUND';
   // What is still missing once the chosen files are sent: the set's views (when adding to it) with the chosen ones.
   const missing = missingPhotoSlots([...stored.map((photo) => photo.slot), ...picks.map((pick) => pick.slot)]);
   const missingNames = missingGroupNames(text, missing);
@@ -170,6 +183,7 @@ export function PhotoSlotsCard({
     try {
       await upload(productId, mode, encoded, (sent) => alive.current && setPhase({ kind: 'uploading', sent }));
       if (!alive.current) return;
+      onSent?.(mode, encoded, mode === 'append' ? stored.length : 0);
       clearPicks();
       setReplacing(false);
       setDone(true);
@@ -177,7 +191,7 @@ export function PhotoSlotsCard({
     } catch (failure) {
       if (!alive.current) return;
       if (consentTextUnreleased(failure)) onConsentUnreleased();
-      setError(photoModelErrorText(text, i18n.language, failure));
+      setError(photoModelErrorText(text, i18n.language, failure, mode === 'append' ? 'append' : undefined));
       // The server's picture of the set differs from the page's (a set exists, or is gone): read it again.
       if (isApiError(failure) && failure.statusCode !== 400 && failure.statusCode !== 413) onUploaded();
     } finally {
@@ -199,6 +213,12 @@ export function PhotoSlotsCard({
             {text('slots.replaceMode')}
             {/* Said before anything is chosen, and asked again before the upload. */}
             {hasRun && ` ${text('slots.replaceModeRun') ?? ''}`}
+          </p>
+        )}
+        {/* Said before anything is chosen, and asked again before the upload: added photos are a round of their own. */}
+        {asRound && (
+          <p data-testid="append-round" className="text-sm font-semibold text-ink-950">
+            {roundsLeft !== null ? text('slots.appendRound', { count: roundsLeft }) : text('slots.appendRoundUnknown')}
           </p>
         )}
       </div>
@@ -298,11 +318,16 @@ export function PhotoSlotsCard({
       {done && !error && <Alert tone="success">{text('slots.uploaded')}</Alert>}
 
       {confirming ? (
-        <div role="alertdialog" aria-label={text('slots.replaceStart') ?? undefined} data-testid="replace-confirm" className="space-y-3 rounded-[10px] border border-ink-950 p-3">
-          <p className="text-sm text-ink-950">{text(hasRun ? 'slots.replaceWarnRun' : 'slots.replaceWarn')}</p>
+        <div
+          role="alertdialog"
+          aria-label={text(mode === 'append' ? 'slots.append' : 'slots.replaceStart') ?? undefined}
+          data-testid={mode === 'append' ? 'append-confirm' : 'replace-confirm'}
+          className="space-y-3 rounded-[10px] border border-ink-950 p-3"
+        >
+          <p className="text-sm text-ink-950">{text(mode === 'append' ? 'slots.appendRoundWarn' : hasRun ? 'slots.replaceWarnRun' : 'slots.replaceWarn')}</p>
           <div className="grid gap-2 sm:grid-cols-2">
-            <Button variant="danger" className="min-h-11" onClick={() => void send()}>
-              {text('slots.replaceConfirm')}
+            <Button variant={mode === 'append' ? 'primary' : 'danger'} className="min-h-11" onClick={() => void send()}>
+              {text(mode === 'append' ? 'slots.appendRoundConfirm' : 'slots.replaceConfirm')}
             </Button>
             <Button variant="secondary" className="min-h-11" onClick={() => setConfirming(false)}>
               {text('slots.keep')}
@@ -317,7 +342,7 @@ export function PhotoSlotsCard({
             </p>
           )}
           <div className="flex flex-wrap gap-2">
-            <Button className="min-h-11" disabled={reason !== null} loading={busy} onClick={() => (mode === 'replace' ? setConfirming(true) : void send())}>
+            <Button className="min-h-11" disabled={reason !== null} loading={busy} onClick={() => (mode === 'replace' || asRound ? setConfirming(true) : void send())}>
               {text(mode === 'create' ? 'slots.upload' : mode === 'replace' ? 'slots.replaceUpload' : 'slots.append')}
             </Button>
             {mode === 'append' && (

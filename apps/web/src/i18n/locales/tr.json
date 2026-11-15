@@ -7284,8 +7284,13 @@
       "full": "Sette en çok {{max}} fotoğraf olabilir; fazlası alınmadı.",
       "appendBlocked": {
         "WORKING": "Model hazırlanırken fotoğraf eklenemez. Fotoğrafları değiştirebilirsiniz.",
-        "IN_USE": "Bu fotoğraflardan bir model hazırlandı. Fotoğraf eklemek için model çalışmasını iptal edin veya fotoğrafları değiştirin."
+        "CLOSED": "Fotoğraf eklemek modeli yeniden hazırlatır ve bu yeni bir tur sayılır; şu anda yeni tur başlatılamaz."
       },
+      "appendRound_one": "Bu fotoğraflardan bir model hazırlandı. Fotoğraf eklerseniz model yeniden hazırlanır; bu yeni bir tur sayılır ve kalan {{count}} tur hakkınızdan düşer.",
+      "appendRound_other": "Bu fotoğraflardan bir model hazırlandı. Fotoğraf eklerseniz model yeniden hazırlanır; bu yeni bir tur sayılır ve kalan {{count}} tur hakkınızdan düşer.",
+      "appendRoundUnknown": "Bu fotoğraflardan bir model hazırlandı. Fotoğraf eklerseniz model yeniden hazırlanır; bu yeni bir tur sayılır ve kalan tur hakkınızdan düşer.",
+      "appendRoundWarn": "Fotoğrafları eklediğinizde yeni bir tur başlar ve kalan tur hakkınızdan bir tur düşer. Devam etmek istiyor musunuz?",
+      "appendRoundConfirm": "Evet, ekle",
       "reason": {
         "none": "Eklemek için fotoğraf seçin.",
         "min": "En az {{min}} fotoğraf seçin.",
@@ -7411,9 +7416,15 @@
         "teamOther": "Modelde ekibimizin bakacağı başka bir nokta da var.",
         "action": {
           "TEAM": "Bu nokta bizden kaynaklanıyor; ekibimiz buna bakacak.",
-          "ANSWER": "Aşağıda bununla ilgili bir sorumuz var.",
-          "CORRECT": "Bunun için düzeltme isteme yakında bu sayfaya eklenecek."
+          "ANSWER": "Aşağıda bununla ilgili bir sorumuz var."
         },
+        "correct": "Düzeltme iste",
+        "explain": {
+          "PARTS_REMOVED": "Son düzeltmede önceki modelden bir parça çıkarıldı. İstediğiniz bu değilse düzeltme isteyin; buysa ürünün böyle olduğunu onaylayabilirsiniz.",
+          "CHANGED_OUTSIDE_LAYER": "Son düzeltmede seçtiğiniz bölümün dışında da bir şey değişti. İstediğiniz bu değilse düzeltme isteyin; buysa ürünün böyle olduğunu onaylayabilirsiniz."
+        },
+        "confirm": "Ürün böyle, onayla",
+        "confirmSoon": "Ürünün böyle olduğunu onaylamak, modeli kabul etmeyle birlikte yakında bu sayfaya eklenecek.",
         "FAIL": {
           "PARTS_INTERSECT": "Modelde bazı parçalar birbirinin içinden geçiyor.",
           "PART_FLOATS": "Modelde bir parça hiçbir yere dayanmadan duruyor.",
@@ -7440,7 +7451,8 @@
         "NOT_CHECKED": {
           "SIZE_UNCHECKED": "Ölçüler kontrol edilemedi, çünkü ürünün taraması yok. Girdiğiniz ölçüleri kontrol edin.",
           "FRAME_UNMEASURED": "İnce metal iskeletin yeri ölçülemedi. Ürünü telefonla kısaca tararsanız ölçülebilir.",
-          "DETAIL_UNCHECKED": "Kulp ve çerçeve gibi ayrıntılar kendiliğinden kontrol edilmez. Bunları fotoğraflarınızla karşılaştırın."
+          "DETAIL_UNCHECKED": "Kulp ve çerçeve gibi ayrıntılar kendiliğinden kontrol edilmez. Bunları fotoğraflarınızla karşılaştırın.",
+          "COUNTS_UNCHECKED": "Belirttiğiniz sayılar kendiliğinden kontrol edilmedi. Modeli fotoğraflarınızla karşılaştırın."
         }
       },
       "unchecked": {
@@ -7454,7 +7466,8 @@
         "detail": "Ayrıntılar",
         "materials": "Renk ve yüzey",
         "file": "Dosya",
-        "photos": "Fotoğraflar"
+        "photos": "Fotoğraflar",
+        "counts": "Sayılar"
       },
       "questions": {
         "title": "Açık sorular",
@@ -7467,7 +7480,213 @@
           "SIZE_MISMATCH": "Girdiğiniz ölçüler doğru mu?"
         }
       },
-      "soon": "Düzeltme isteme, soruları cevaplama ve modeli kabul etme yakında bu sayfaya eklenecek."
+      "soon": "Modeli kabul etme yakında bu sayfaya eklenecek."
+    },
+    "compare": {
+      "title": "Fotoğraf ve model",
+      "intro": "Fotoğrafınızı modelin aynı yönden görüntüsüyle yan yana karşılaştırın.",
+      "photo": "Fotoğraf",
+      "photoOption": "Fotoğraf {{n}} · {{slot}}",
+      "photoOptionBare": "Fotoğraf {{n}}",
+      "photoAlt": "Fotoğrafınız: {{photo}}",
+      "notShown": "{{photo}}: kayıtlı fotoğraflar burada gösterilemiyor. Bu sayfada yüklediğiniz fotoğraflar, sayfa açık kaldıkça görünür.",
+      "noPhotos": "Bu çalışmanın fotoğraf bilgisi okunamadı.",
+      "render": "Model",
+      "renderAlt": "{{n}}. sürüm, {{view}} görünümü",
+      "purged": "Bu sürümün görüntüleri silindi.",
+      "older": "{{n}}. sürüm gösteriliyor.",
+      "backToNewest": "En yeni sürüme dön"
+    },
+    "mark": {
+      "hint": "Bir bölgeyi işaretlemek için fotoğrafın veya modelin üzerinde parmağınızla ya da fareyle sürükleyin. İşaret isteğe bağlıdır.",
+      "gridFor": "{{target}}: bölge seçin",
+      "cell": {
+        "0": "Sol üst",
+        "1": "Üst orta",
+        "2": "Sağ üst",
+        "3": "Sol orta",
+        "4": "Orta",
+        "5": "Sağ orta",
+        "6": "Sol alt",
+        "7": "Alt orta",
+        "8": "Sağ alt"
+      },
+      "clearFor": "{{target}}: işareti kaldır",
+      "box": "{{target}} üzerindeki işaret",
+      "keys": "Ok tuşlarıyla taşıyın; Shift ile birlikte ok tuşlarıyla büyütüp küçültün.",
+      "targetPhoto": "Fotoğraf",
+      "targetRender": "Model görüntüsü",
+      "elsewhere": "Bu noktanın işareti başka bir görüntüde: {{where}}.",
+      "show": "Göster",
+      "notShown": "Bu fotoğraf burada gösterilemediği için üzerine işaret konamaz. İşareti modelin görüntüsüne koyabilirsiniz."
+    },
+    "round": {
+      "title": "Düzeltme iste",
+      "intro": "Modelde düzelmesi gereken şeyi bir cümleyle yazın; isterseniz fotoğrafta ve modelde yerini işaretleyin. Bir turda tek bölümden en çok {{max}} nokta gönderilir.",
+      "open": "Düzeltme iste",
+      "close": "Formu kapat",
+      "base": "{{n}}. sürüm düzeltilecek.",
+      "layerTitle": "Hangi bölüm düzeltilsin?",
+      "layer": {
+        "PARTS": {
+          "title": "Parçalar ve yapı",
+          "hint": "Parçaların biçimi, sayısı ve yeri."
+        },
+        "SURFACE": {
+          "title": "Renk ve yüzey",
+          "hint": "Renk, malzeme ve desen."
+        },
+        "FRAME": {
+          "title": "İnce metal iskelet",
+          "hint": "Ayaklar ve ince çubuklar."
+        }
+      },
+      "pointsTitle": "Noktalar ({{count}} / {{max}})",
+      "point": "{{n}}. nokta",
+      "sentence": "Ne düzeltilmeli?",
+      "sentenceHint": "Örnek: Üç çubuk küçük halkada birleşiyor.",
+      "counter": "{{count}} / {{max}}",
+      "tooLong": "Cümle en çok {{max}} karakter olabilir; {{over}} karakter kısaltın.",
+      "empty": "Bir cümle yazın.",
+      "counts": "Sayı belirtin (isteğe bağlı)",
+      "count": {
+        "LEGS": "Ayak",
+        "DOORS": "Kapak",
+        "DRAWERS": "Çekmece",
+        "SHELVES": "Raf",
+        "CUSHIONS": "Minder",
+        "BARS_AT_MARK": "İşaretli bölgede birleşen çubuk"
+      },
+      "countNotChecked": "Kendiliğinden kontrol edilmez.",
+      "countNeedsMark": "Önce bir bölge işaretleyin.",
+      "countInvalid": "0 ile 99 arasında bir tam sayı girin.",
+      "addPoint": "Noktayı ekle",
+      "savePoint": "Noktayı kaydet",
+      "cancelPoint": "Vazgeç",
+      "newPoint": "Yeni nokta yaz",
+      "edit": "Düzenle",
+      "remove": "Kaldır",
+      "editNamed": "{{n}}. noktayı düzenle",
+      "removeNamed": "{{n}}. noktayı kaldır",
+      "markPhoto": "{{photo}} üzerinde işaret",
+      "markRender": "Model, {{view}} görünümünde işaret",
+      "countLine": "{{name}}: {{value}}",
+      "send": "Düzeltmeyi gönder",
+      "sendNote_one": "Gönderdiğinizde yeni bir tur başlar; kalan {{count}} tur hakkınızdan bir tur düşer.",
+      "sendNote_other": "Gönderdiğinizde yeni bir tur başlar; kalan {{count}} tur hakkınızdan bir tur düşer.",
+      "sendNoteUnknown": "Gönderdiğinizde yeni bir tur başlar ve kalan tur hakkınızdan bir tur düşer.",
+      "needLayer": "Önce bölümü seçin.",
+      "needPoint": "Göndermek için en az bir nokta ekleyin.",
+      "unsaved": "Yazdığınız noktayı önce ekleyin veya vazgeçin.",
+      "full": "Bir turda en çok {{max}} nokta olabilir.",
+      "sent": "Düzeltmeniz alındı. Yeni sürüm hazırlanıyor.",
+      "refilled": "Tamamlanamayan turun noktaları forma yeniden eklendi. Gözden geçirip gönderin.",
+      "marksDropped": "Modelin görüntüsündeki işaretler bu sürüme taşınamadı; gerekirse yeniden işaretleyin.",
+      "olderBase": "Bu sürümden devam ederseniz sonraki sürümlerdeki düzeltmeler uygulanmaz."
+    },
+    "answers": {
+      "title": "Soruları cevaplayın",
+      "intro": "Bildiğiniz soruları cevaplayın. Cevaplarınız birlikte gönderilir ve model bunlara göre yeniden hazırlanır.",
+      "yes": "Evet",
+      "no": "Hayır",
+      "count": "Sayı",
+      "countHint": "0 ile 99 arası bir tam sayı.",
+      "countInvalid": "0 ile 99 arasında bir tam sayı girin.",
+      "textLabel": "Cevabınız",
+      "clear": "Cevabı temizle",
+      "unanswerable": "Bu soru burada cevaplanamıyor.",
+      "send": "Cevapları gönder",
+      "need": "Göndermek için en az bir soruyu cevaplayın.",
+      "sent": "Cevaplarınız alındı. Yeni sürüm hazırlanıyor."
+    },
+    "sizeQuestion": {
+      "title": "Ölçüler taramaya uymuyor",
+      "intro": "Girdiğiniz ölçüler ürünün taramasındaki ölçülerden farklı. Hangisinin doğru olduğunu seçin; model ondan sonra hazırlanır.",
+      "entered": "Girdiğiniz ölçüler",
+      "scan": "Taramadaki ölçüler",
+      "long": "Uzun kenar",
+      "short": "Kısa kenar",
+      "height": "Yükseklik",
+      "cm": "{{value}} cm",
+      "unknown": "Bilinmiyor",
+      "sidesNote": "Tarama hangi kenarın genişlik olduğunu bilmediği için kenarlar uzun ve kısa olarak gösterilir.",
+      "choiceLabel": "Hangisi doğru?",
+      "choice": {
+        "KEEP_ENTERED": "Girdiğim ölçüler doğru",
+        "USE_SCAN": "Taramadaki ölçüleri kullan",
+        "NEW_SIZE": "Yeni ölçü gireceğim"
+      },
+      "useScanNote": "Uzun kenar, girdiğiniz genişlik ve derinlikten büyük olanın yerine geçer.",
+      "width": "Genişlik (cm)",
+      "depth": "Derinlik (cm)",
+      "heightField": "Yükseklik (cm)",
+      "sizeHint": "Her ölçü 1 ile 2000 cm arasında olmalı.",
+      "sizeInvalid": "Her ölçüyü 1 ile 2000 cm arasında girin.",
+      "send": "Seçimi gönder",
+      "sent": "Seçiminiz alındı. Model hazırlanmaya devam ediyor."
+    },
+    "limits": {
+      "title": "Tur hakları",
+      "roundsLeft_one": "Bu ürün için {{count}} tur hakkınız kaldı.",
+      "roundsLeft_other": "Bu ürün için {{count}} tur hakkınız kaldı.",
+      "roundsNone": "Bu ürün için tur hakkınız kalmadı.",
+      "note": "Her düzeltme, her cevap gönderimi ve her fotoğraf ekleme bir tur sayılır.",
+      "allowanceUsedUp": "Bu ürün için ayrılan model hazırlama hakkı kullanıldı.",
+      "reached": {
+        "ROUNDS": "Bu ürünün tur hakları doldu.",
+        "SPEND": "Bu ürün için ayrılan model hazırlama hakkı doldu."
+      },
+      "options": "Şunları yapabilirsiniz:",
+      "option": {
+        "ACCEPT_EXISTING": "Hazır sürümlerden birini kabul edin. Kabul etme yakında bu sayfaya eklenecek.",
+        "ASK_TEAM": "Ekibimize başvurun."
+      },
+      "cannot": {
+        "WORKING": "Model hazırlanırken yeni tur başlatılamaz. Hazırlık bitince devam edebilirsiniz.",
+        "WAITING": "Model beklemede; devam ettiğinde yeni tur başlatabilirsiniz.",
+        "ENDED": "Bu çalışma sona erdiği için yeni tur başlatılamaz.",
+        "PURGED": "Bu çalışmanın dosyaları silindiği için yeni tur başlatılamaz.",
+        "NO_VERSION": "İlk model hazır olduğunda düzeltme isteyebilirsiniz.",
+        "OTHER": "Şu anda yeni tur başlatılamaz. Sayfa açık kaldıkça durum güncellenir."
+      }
+    },
+    "history": {
+      "title": "Sürüm geçmişi",
+      "first": "İlk model",
+      "origin": {
+        "CORRECTION": "Düzeltme",
+        "ANSWER": "Cevaplar",
+        "PHOTOS_ADDED": "Fotoğraf ekleme"
+      },
+      "state": {
+        "WORKING": "Hazırlanıyor",
+        "DONE": "{{n}}. sürümü oluşturdu",
+        "DONE_bare": "Yeni bir sürüm oluşturdu",
+        "FAILED": "Tamamlanamadı"
+      },
+      "version": "{{n}}. sürüm",
+      "showNamed": "{{n}}. sürümü göster",
+      "shown": "Gösteriliyor",
+      "compareNamed": "{{n}}. sürümü öncekiyle karşılaştır",
+      "closeCompare": "Karşılaştırmayı kapat",
+      "resend": "Yeniden gönder",
+      "failedNote": "Bu tur yeni bir sürüm oluşturmadı ve bir tur sayıldı. Noktaları forma geri alıp yeniden gönderebilirsiniz.",
+      "photosAdded": "Eklenen fotoğraflarla model yeniden hazırlandı.",
+      "answerYes": "Evet",
+      "answerNo": "Hayır",
+      "modelQuestion": "Modelin sorusu",
+      "answerLine": "{{question}} Cevap: {{answer}}",
+      "old": "{{n}}. sürüm (önceki)",
+      "new": "{{n}}. sürüm",
+      "changed": {
+        "title": "Değişen kontroller",
+        "added": "Yeni: {{sentence}}",
+        "resolved": "Giderildi: {{sentence}}",
+        "none": "Kontrol sonuçlarında değişiklik yok.",
+        "other": "Başka kontrollerde de değişiklik var."
+      },
+      "purged": "Bu sürümün görüntüleri silindi; kaydı duruyor.",
+      "parentGone": "Önceki sürümün kaydı artık yok."
     },
     "errors": {
       "network": "Bağlantı kurulamadı. İnternet bağlantınızı kontrol edip yeniden deneyin.",
@@ -7481,7 +7700,6 @@
       "PHOTO_SET_FULL": "Sette en çok {{max}} fotoğraf olabilir. Daha az fotoğraf seçin.",
       "PHOTO_SET_BUSY": "Fotoğraflar şu anda yükleniyor. Yükleme bitince yeniden deneyin.",
       "PHOTO_DUPLICATE": "Aynı fotoğraf iki kez seçilmiş. Birini kaldırın.",
-      "PHOTO_SET_IN_USE": "Bu fotoğraflardan bir model hazırlandı. Fotoğraf eklemek için model çalışmasını iptal edin veya fotoğrafları değiştirin.",
       "PHOTO_MODEL_WORKING": "Model hazırlanırken fotoğraf eklenemez. Hazırlık bitince yeniden deneyin.",
       "PHOTO_MODEL_IN_REVIEW": "Bu fotoğraflardan hazırlanan model ekibimizin incelemesinde. İnceleme bitene kadar fotoğraflar değiştirilemez ve çalışma iptal edilemez.",
       "PHOTO_MODEL_UNAVAILABLE": "Fotoğraflardan model hazırlama şu anda kapalı. Daha sonra yeniden deneyin.",
@@ -7517,7 +7735,49 @@
       "RATE_LIMITED": "Çok sık denediniz. Biraz bekleyip yeniden deneyin.",
       "RATE_LIMITED_in": "Çok sık denediniz. {{seconds}} saniye sonra yeniden deneyin.",
       "NOT_FOUND": "Ürün veya dosya bulunamadı.",
-      "FORBIDDEN": "Bu işlem için yetkiniz yok."
+      "FORBIDDEN": "Bu işlem için yetkiniz yok.",
+      "PHOTO_MODEL_CAP_REACHED": "Bu ürün için yeni tur başlatılamaz; tur hakları doldu. Ekibimize başvurabilirsiniz.",
+      "PHOTO_MODEL_CAP_REACHED_ROUNDS": "Bu ürünün tur hakları doldu; yeni tur başlatılamaz. Ekibimize başvurabilirsiniz.",
+      "PHOTO_MODEL_CAP_REACHED_SPEND": "Bu ürün için ayrılan model hazırlama hakkı doldu; yeni tur başlatılamaz. Ekibimize başvurabilirsiniz.",
+      "PHOTO_MODEL_RUN_ENDING": "Bu çalışmanın fotoğraflarının süresi doldu; model dosyaları yakında silinecek.",
+      "round": {
+        "ROUND_INVALID": "Düzeltme okunamadı. Sayfayı yenileyip yeniden deneyin.",
+        "LAYER_INVALID": "Düzeltilecek bölümü seçin.",
+        "LAYERS_MIXED": "Bir turda yalnızca bir bölüm düzeltilir. Öteki bölümün noktalarını ayrı bir turda gönderin.",
+        "POINTS_COUNT": "Bir turda en az 1, en çok 5 nokta olabilir.",
+        "TEXT_INVALID": "Her nokta en çok 300 karakterlik bir cümle olmalı.",
+        "PHOTO_MARK_INVALID": "Fotoğraftaki bir işaret okunamadı. İşareti kaldırıp yeniden çizin.",
+        "RENDER_MARK_INVALID": "Modeldeki işaret, düzeltilen sürümün görüntülerinden birinde olmalı. İşareti kaldırıp yeniden çizin.",
+        "COUNTS_INVALID": "Sayılar 0 ile 99 arasında tam sayı olmalı. İşaretli bölgedeki çubuk sayısı için bir bölge işaretleyin.",
+        "BASE_INVALID": "Düzeltmek istediğiniz sürüm artık kullanılamıyor. En yeni sürümü seçip yeniden gönderin.",
+        "PHOTO_MODEL_WORKING": "Model hazırlanırken yeni düzeltme gönderilemez. Hazırlık bitince yeniden deneyin.",
+        "PHOTO_MODEL_FRAME_LAYER_UNAVAILABLE": "İnce metal iskelet için düzeltme henüz kullanılamıyor. Değişikliği parçalar ve yapı bölümünde anlatın.",
+        "PHOTO_MODEL_IN_REVIEW": "Model ekibimizin incelemesinde; düzeltmeler inceleme bittikten sonra gönderilebilir.",
+        "PHOTO_MODEL_NO_RUN": "Bu ürün için süren bir model çalışması yok."
+      },
+      "answers": {
+        "ANSWERS_INVALID": "En az bir, en çok beş soruyu cevaplayın.",
+        "BASE_INVALID": "Bu sorular en yeni sürüme ait değil. Sayfa yenilendi; açık soruları cevaplayın.",
+        "QUESTION_UNKNOWN": "Bu soru artık açık değil. Sayfa yenilendi; açık soruları cevaplayın.",
+        "ANSWER_INVALID": "Bu cevap soruya uymuyor. Cevabı düzeltip yeniden gönderin.",
+        "PHOTO_MODEL_WORKING": "Model hazırlanırken cevap gönderilemez. Hazırlık bitince yeniden deneyin.",
+        "PHOTO_MODEL_IN_REVIEW": "Model ekibimizin incelemesinde; cevaplar inceleme bittikten sonra gönderilebilir.",
+        "PHOTO_MODEL_NO_RUN": "Bu ürün için süren bir model çalışması yok."
+      },
+      "size": {
+        "SIZE_ANSWER_INVALID": "Seçiminiz okunamadı. Üç seçenekten birini seçin.",
+        "SIZE_INVALID": "Her ölçüyü 1 ile 2000 cm arasında girin.",
+        "SIZE_SCAN_UNKNOWN": "Taramadaki ölçüler okunamadı. Girdiğiniz ölçüleri kullanın veya yeni ölçü girin.",
+        "OPENING_SPEC_INVALID": "Bu ölçüler ürünün kapı veya pencere bilgileriyle uyuşmuyor. Ölçüleri üründe düzenleyin.",
+        "PHOTO_MODEL_NOT_WAITING": "Model artık ölçü cevabı beklemiyor. Sayfa yenilendi.",
+        "PHOTO_MODEL_NO_RUN": "Bu ürün için süren bir model çalışması yok."
+      },
+      "append": {
+        "PHOTO_MODEL_CAP_REACHED_ROUNDS": "Bu ürünün tur hakları doldu. Fotoğraf eklemek yeni bir tur başlatacağı için fotoğraf eklenemez.",
+        "PHOTO_MODEL_CAP_REACHED_SPEND": "Bu ürün için ayrılan model hazırlama hakkı doldu. Fotoğraf eklemek yeni bir tur başlatacağı için fotoğraf eklenemez.",
+        "PHOTO_MODEL_RUN_ENDING": "Bu çalışmanın fotoğraflarının süresi doldu; fotoğraf eklenemez. Fotoğrafları değiştirebilirsiniz.",
+        "PHOTO_MODEL_IN_REVIEW": "Model ekibimizin incelemesinde; fotoğraflar inceleme bittikten sonra eklenebilir."
+      }
     }
   },
   "captureReview": {
@@ -7539,6 +7799,8 @@
     "alt": "{{pane}}, {{view}} görünümü",
     "axesNote": "Görünümler dosyanın eksenlerine göredir. Onarılmış bir modelde \"ön\" görünüm arkayı gösterebilir; önce ve sonra görüntüleri birbirine göre dönük olabilir.",
     "noView": "Bu görünüm için görüntü yok.",
+    "loading": "Görüntü yükleniyor.",
+    "fileGone": "Bu dosya artık saklanmıyor.",
     "loadFailed": "Görüntü yüklenemedi.",
     "retry": "Yeniden dene"
   }

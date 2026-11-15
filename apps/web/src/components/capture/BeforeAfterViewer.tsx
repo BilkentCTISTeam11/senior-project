@@ -1,22 +1,22 @@
 import { CAPTURE_REVIEW_VIEWS, type CaptureReviewView } from '@keyif/scene-schema';
-import { type KeyboardEvent, type ReactNode, useId, useRef } from 'react';
+import { type KeyboardEvent, type ReactNode, useId, useRef, useState } from 'react';
 import { cn } from '../../lib/cn';
 import { useCaptureText } from './captureText';
 import { ReviewImage, type ReviewImageSource } from './ReviewImage';
 
-export interface ReviewPaneImage {
-  view: CaptureReviewView;
+export interface ReviewPaneImage<V extends string = CaptureReviewView> {
+  view: V;
   source: ReviewImageSource;
   width?: number;
   height?: number;
 }
 
-export interface ReviewPane {
+export interface ReviewPane<V extends string = CaptureReviewView> {
   /** Stable within the viewer ("before", "after", "renders"); part of each image's identity. */
   id: string;
   /** Already translated, from a neutral namespace (`captureReview.pane.*`). */
   label: string;
-  images: ReviewPaneImage[];
+  images: ReviewPaneImage<V>[];
 }
 
 /**
@@ -28,40 +28,60 @@ export interface ReviewPane {
  * keeps the link it was first given (`ReviewImage`). All texts are neutral (`captureReview.*`): the viewer is used on
  * vendor pages as well. A view or text this build does not know is left out, never printed as a key.
  */
-export function BeforeAfterViewer({
+export function BeforeAfterViewer<V extends string = CaptureReviewView>({
   identity,
   panes,
   selectedView,
   onSelectView,
   onRetry,
   overlay,
+  views: givenViews,
+  axesNote = true,
+  lazy = false,
   className,
 }: {
+  /**
+   * Mount a view's images only once it has been shown (OC-10a: private API files fetched as blobs, up to 1.5 MB each),
+   * so opening the viewer loads the shown view and not every view of every pane. Views shown stay mounted.
+   */
+  lazy?: boolean;
   /** What the renders belong to (`asset.id + updatedAt`); with pane and view it is the identity a link is held by. */
   identity: string;
-  panes: ReviewPane[];
-  selectedView: CaptureReviewView;
-  onSelectView: (view: CaptureReviewView) => void;
+  panes: ReviewPane<V>[];
+  selectedView: V;
+  onSelectView: (view: V) => void;
   /** Refetches the response the links come from; offered by an image that could not be loaded. */
   onRetry?: () => void;
   /** Drawn over the shown image of a pane (OC-10a part 12: the marking). */
-  overlay?: (pane: ReviewPane, view: CaptureReviewView) => ReactNode;
+  overlay?: (pane: ReviewPane<V>, view: V) => ReactNode;
+  /**
+   * The views in their order with their labels, already translated by the caller, for a viewer of other views than the
+   * scan review's six (OC-10a's photo-model renders). Without it the scan review's views and `captureReview.view.*`.
+   */
+  views?: readonly { view: V; label: string }[];
+  /** The note that views follow the file's axes: true for a scan's renders, false where the views are fixed cameras. */
+  axesNote?: boolean;
   className?: string;
 }) {
   const text = useCaptureText();
   const groupId = useId();
-  const buttons = useRef(new Map<CaptureReviewView, HTMLButtonElement>());
+  const buttons = useRef(new Map<V, HTMLButtonElement>());
+  const [visited, setVisited] = useState<readonly V[]>([]);
+  const select = (view: V) => {
+    // The view being left stays mounted too (the first one shown was never chosen), so going back loads nothing.
+    if (lazy) setVisited((seen) => [...new Set([...seen, selectedView, view])]);
+    onSelectView(view);
+  };
   // The views any pane has, in the worker's order, each with its label; a view without a label has no button.
-  const views = CAPTURE_REVIEW_VIEWS.flatMap((view) => {
-    const label = panes.some((pane) => pane.images.some((image) => image.view === view)) ? text(`captureReview.view.${view}`) : null;
-    return label ? [{ view, label }] : [];
-  });
+  const offered: readonly { view: V; label: string | null }[] =
+    givenViews ?? (CAPTURE_REVIEW_VIEWS as readonly string[]).map((view) => ({ view: view as V, label: text(`captureReview.view.${view}`) }));
+  const views = offered.flatMap(({ view, label }) => (label && panes.some((pane) => pane.images.some((image) => image.view === view)) ? [{ view, label }] : []));
   if (panes.length === 0 || views.length === 0) return null;
   // A selection no pane has (a flaw names a view without a render) falls to the first view; the buttons show which.
   const shown = views.some((entry) => entry.view === selectedView) ? selectedView : views[0]!.view;
   const groupLabel = text('captureReview.viewsLabel');
   const noView = text('captureReview.noView');
-  const note = text('captureReview.axesNote');
+  const note = axesNote ? text('captureReview.axesNote') : null;
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const index = views.findIndex((entry) => entry.view === shown);
@@ -70,7 +90,7 @@ export function BeforeAfterViewer({
     if (target < 0) return;
     event.preventDefault();
     const next = views[target]!.view;
-    onSelectView(next);
+    select(next);
     buttons.current.get(next)?.focus();
   };
 
@@ -90,7 +110,7 @@ export function BeforeAfterViewer({
               role="radio"
               aria-checked={checked}
               tabIndex={checked ? 0 : -1}
-              onClick={() => onSelectView(view)}
+              onClick={() => select(view)}
               className={cn(
                 'min-h-11 min-w-11 rounded-full border px-4 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500',
                 checked ? 'border-ink-950 bg-ink-950 text-white' : 'border-ink-200 bg-white text-ink-900 hover:bg-ink-100',
@@ -113,7 +133,7 @@ export function BeforeAfterViewer({
               <div className="relative w-full max-w-[512px]">
                 {pane.images.map((image) => {
                   const label = views.find((entry) => entry.view === image.view)?.label;
-                  if (!label) return null;
+                  if (!label || (lazy && image.view !== shown && !visited.includes(image.view))) return null;
                   return (
                     <ReviewImage
                       key={image.view}

@@ -269,7 +269,43 @@ describe('PhotoSlotsCard: append and replace', () => {
     expect(upload.mock.calls[0]![2].map((photo) => photo.slot)).toEqual(['CLOSEUP']);
   });
 
-  it.each([['WORKING', EN.slots.appendBlocked.WORKING], ['IN_USE', EN.slots.appendBlocked.IN_USE]] as const)('append while a run uses the set (%s): refused with its sentence before anything is chosen', async (use, sentence) => {
+  it('append to an idle run (ROUND): says first that it starts a round and counts against the rounds left, asks again, then sends', async () => {
+    const onSent = vi.fn();
+    await act(async () =>
+      root.render(
+        <I18nextProvider i18n={i18n}>
+          <PhotoSlotsCard productId={P} photoSet={setWith(complete)} consentGranted use="ROUND" hasRun roundsLeft={4} onSent={onSent} {...handlers} encode={encode} upload={upload} />
+        </I18nextProvider>,
+      ),
+    );
+    // Before anything is chosen.
+    expect(host.querySelector('[data-testid="append-round"]')!.textContent).toBe(EN.slots.appendRound_other.replace('{{count}}', '4'));
+    await choose('CLOSEUP', [jpeg('c.jpg')]);
+    await click(button(EN.slots.append));
+    const dialog = host.querySelector('[data-testid="append-confirm"]')!;
+    expect(dialog.getAttribute('role')).toBe('alertdialog');
+    expect(dialog.textContent).toContain(EN.slots.appendRoundWarn);
+    expect(upload).not.toHaveBeenCalled();
+    await click(button(EN.slots.appendRoundConfirm));
+    await flush();
+    expect(upload).toHaveBeenCalledTimes(1);
+    expect(upload.mock.calls[0]![1]).toBe('append');
+    // What was stored is handed on with the number of its first photo: behind the three stored ones.
+    expect(onSent).toHaveBeenCalledTimes(1);
+    expect(onSent.mock.calls[0]![0]).toBe('append');
+    expect(onSent.mock.calls[0]![2]).toBe(3);
+  });
+
+  it('append refused on the append route\'s own terms: the cap says which, an ended run says so', async () => {
+    upload.mockRejectedValueOnce(new ApiError({ statusCode: 409, code: 'PHOTO_MODEL_CAP_REACHED', message: 'x', details: { reason: 'ROUNDS', options: ['ACCEPT_EXISTING', 'ASK_TEAM'] } }));
+    await show({ photoSet: setWith(complete) });
+    await choose('CLOSEUP', [jpeg('c.jpg')]);
+    await click(button(EN.slots.append));
+    await flush();
+    expect(body()).toContain(EN.errors.append.PHOTO_MODEL_CAP_REACHED_ROUNDS);
+  });
+
+  it.each([['WORKING', EN.slots.appendBlocked.WORKING], ['CLOSED', EN.slots.appendBlocked.CLOSED]] as const)('append while a run cannot take photos (%s): refused with its sentence before anything is chosen', async (use, sentence) => {
     await show({ photoSet: setWith(complete), use, hasRun: true });
     expect(host.querySelector('[data-testid="photo-upload-reason"]')!.textContent).toBe(sentence);
     expect((button(`Choose a photo for the ${ADVICE.slot.CLOSEUP} view`) as HTMLButtonElement).disabled).toBe(true);
@@ -279,7 +315,7 @@ describe('PhotoSlotsCard: append and replace', () => {
   });
 
   it('replace warns first that it ends the run, and sends nothing until confirmed', async () => {
-    await show({ photoSet: setWith(complete), use: 'IN_USE', hasRun: true });
+    await show({ photoSet: setWith(complete), use: 'ROUND', hasRun: true });
     await click(button(EN.slots.replaceStart));
     expect(host.querySelector('[data-testid="photo-slots"]')!.getAttribute('data-photo-mode')).toBe('replace');
     expect(host.querySelector('[data-testid="replace-mode"]')!.textContent).toBe(`${EN.slots.replaceMode} ${EN.slots.replaceModeRun}`);

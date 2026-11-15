@@ -92,13 +92,28 @@ export const fileGone = (error: unknown): boolean => isApiError(error) && error.
  * consent routes answer has its own sentence under `errors`; a code without one prints the neutral sentence with the
  * code, never nothing and never the server's English message. A request that never got an answer is the network's.
  */
-export function photoModelErrorText(text: PhotoModelText, language: string, error: unknown): string {
+/**
+ * Where a request was sent from, when one code means different things on different routes (PHOTO_MODEL_WORKING on an
+ * append is "no photos while it works", on a correction "no new round while it works"): `errors.<context>.<code>` is
+ * read first, then `errors.<code>`.
+ */
+export type PhotoModelErrorContext = 'round' | 'answers' | 'size' | 'append';
+
+export function photoModelErrorText(text: PhotoModelText, language: string, error: unknown, context?: PhotoModelErrorContext): string {
   if (!isApiError(error)) return text('errors.network') ?? '';
   const code = WORD.test(error.code) && error.code !== 'ERROR' ? error.code : String(error.statusCode);
   const details = error.details !== null && typeof error.details === 'object' ? (error.details as Record<string, unknown>) : {};
   let own: string | null = null;
-  const ownSentence = (name: string) => (WORD.test(name) ? text(`errors.${name}`, { min: PHOTO_SET_MIN_PHOTOS, max: PHOTO_SET_MAX_PHOTOS }) : null);
-  if (error.statusCode === 429 && (code === 'RATE_LIMITED' || ownSentence(code) === null)) {
+  const ownSentence = (name: string) => {
+    if (!WORD.test(name)) return null;
+    const options = { min: PHOTO_SET_MIN_PHOTOS, max: PHOTO_SET_MAX_PHOTOS };
+    return (context ? text(`errors.${context}.${name}`, options) : null) ?? text(`errors.${name}`, options);
+  };
+  // The cap says which one was reached (rounds or the allowance), never an amount.
+  if (code === 'PHOTO_MODEL_CAP_REACHED' && (details.reason === 'ROUNDS' || details.reason === 'SPEND')) own = ownSentence(`${code}_${details.reason}`);
+  if (own) {
+    // The cap's own sentence, above.
+  } else if (error.statusCode === 429 && (code === 'RATE_LIMITED' || ownSentence(code) === null)) {
     // The throttle (per account): too many requests, with the wait the server asked for when it said one.
     const seconds = error.retryAfterSeconds;
     own = (typeof seconds === 'number' && seconds > 0 ? text('errors.RATE_LIMITED_in', { seconds }) : null) ?? text('errors.RATE_LIMITED');

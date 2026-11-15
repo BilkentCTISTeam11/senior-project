@@ -7291,8 +7291,13 @@
       "full": "A set holds at most {{max}} photos; the rest were not taken.",
       "appendBlocked": {
         "WORKING": "Photos cannot be added while the model is being built. You can replace the photos.",
-        "IN_USE": "A model was built from these photos. To add photos, cancel the model run or replace the photos."
+        "CLOSED": "Adding photos builds the model again and counts as a new round; no new round can be started right now."
       },
+      "appendRound_one": "A model was built from these photos. If you add photos, the model is built again; this counts as a new round and is taken from the {{count}} round you have left.",
+      "appendRound_other": "A model was built from these photos. If you add photos, the model is built again; this counts as a new round and is taken from the {{count}} rounds you have left.",
+      "appendRoundUnknown": "A model was built from these photos. If you add photos, the model is built again; this counts as a new round and is taken from the rounds you have left.",
+      "appendRoundWarn": "When you add the photos a new round starts and one round is taken from the rounds you have left. Do you want to go on?",
+      "appendRoundConfirm": "Yes, add them",
       "reason": {
         "none": "Choose photos to add.",
         "min": "Choose at least {{min}} photos.",
@@ -7418,9 +7423,15 @@
         "teamOther": "There is another point of the model that our team will look at.",
         "action": {
           "TEAM": "This comes from our side; our team will look at it.",
-          "ANSWER": "A question about this is listed below.",
-          "CORRECT": "Asking for a correction of this is coming to this page soon."
+          "ANSWER": "A question about this is listed below."
         },
+        "correct": "Ask for a correction",
+        "explain": {
+          "PARTS_REMOVED": "The last correction took a part of the previous model away. If that is not what you wanted, ask for a correction; if it is, you can confirm that the product is like this.",
+          "CHANGED_OUTSIDE_LAYER": "The last correction also changed something outside the part you chose. If that is not what you wanted, ask for a correction; if it is, you can confirm that the product is like this."
+        },
+        "confirm": "The product is like this, confirm",
+        "confirmSoon": "Confirming that the product is like this comes to this page soon, together with accepting the model.",
         "FAIL": {
           "PARTS_INTERSECT": "Some parts of the model pass through each other.",
           "PART_FLOATS": "A part of the model rests on nothing.",
@@ -7447,7 +7458,8 @@
         "NOT_CHECKED": {
           "SIZE_UNCHECKED": "The size could not be checked because the product has no scan. Check the size you entered.",
           "FRAME_UNMEASURED": "The place of the thin metal frame could not be measured. A short scan of the product with the phone makes it measurable.",
-          "DETAIL_UNCHECKED": "Details such as handles and frames are not checked automatically. Compare them with your photos."
+          "DETAIL_UNCHECKED": "Details such as handles and frames are not checked automatically. Compare them with your photos.",
+          "COUNTS_UNCHECKED": "The numbers you stated were not checked automatically. Compare the model with your photos."
         }
       },
       "unchecked": {
@@ -7461,7 +7473,8 @@
         "detail": "Details",
         "materials": "Colour and surface",
         "file": "File",
-        "photos": "Photos"
+        "photos": "Photos",
+        "counts": "Counts"
       },
       "questions": {
         "title": "Open questions",
@@ -7474,7 +7487,213 @@
           "SIZE_MISMATCH": "Is the size you entered right?"
         }
       },
-      "soon": "Asking for a correction, answering the questions and accepting the model are coming to this page soon."
+      "soon": "Accepting the model is coming to this page soon."
+    },
+    "compare": {
+      "title": "Photo and model",
+      "intro": "Compare your photo with the model's image from the same side.",
+      "photo": "Photo",
+      "photoOption": "Photo {{n}} · {{slot}}",
+      "photoOptionBare": "Photo {{n}}",
+      "photoAlt": "Your photo: {{photo}}",
+      "notShown": "{{photo}}: stored photos cannot be shown here. Photos you upload on this page are shown while the page stays open.",
+      "noPhotos": "The photos of this run could not be read.",
+      "render": "Model",
+      "renderAlt": "Version {{n}}, {{view}} view",
+      "purged": "The images of this version were deleted.",
+      "older": "Showing version {{n}}.",
+      "backToNewest": "Back to the newest version"
+    },
+    "mark": {
+      "hint": "To mark a region, drag over the photo or the model with your finger or the mouse. A mark is optional.",
+      "gridFor": "{{target}}: choose a region",
+      "cell": {
+        "0": "Top left",
+        "1": "Top centre",
+        "2": "Top right",
+        "3": "Middle left",
+        "4": "Centre",
+        "5": "Middle right",
+        "6": "Bottom left",
+        "7": "Bottom centre",
+        "8": "Bottom right"
+      },
+      "clearFor": "{{target}}: remove the mark",
+      "box": "Mark on the {{target}}",
+      "keys": "Move it with the arrow keys; with Shift and the arrow keys, make it larger or smaller.",
+      "targetPhoto": "Photo",
+      "targetRender": "Model image",
+      "elsewhere": "The mark of this point is on another image: {{where}}.",
+      "show": "Show",
+      "notShown": "This photo cannot be shown here, so it cannot be marked. You can put the mark on the model's image."
+    },
+    "round": {
+      "title": "Ask for a correction",
+      "intro": "Write in one sentence what should be corrected in the model; if you like, mark where on the photo and on the model. One round sends at most {{max}} points of one part.",
+      "open": "Ask for a correction",
+      "close": "Close the form",
+      "base": "Version {{n}} will be corrected.",
+      "layerTitle": "Which part should be corrected?",
+      "layer": {
+        "PARTS": {
+          "title": "Parts and structure",
+          "hint": "The shape, number and place of the parts."
+        },
+        "SURFACE": {
+          "title": "Colour and surface",
+          "hint": "Colour, material and pattern."
+        },
+        "FRAME": {
+          "title": "Thin metal frame",
+          "hint": "Legs and thin bars."
+        }
+      },
+      "pointsTitle": "Points ({{count}} / {{max}})",
+      "point": "Point {{n}}",
+      "sentence": "What should be corrected?",
+      "sentenceHint": "Example: Three bars join the small ring.",
+      "counter": "{{count}} / {{max}}",
+      "tooLong": "A sentence can have at most {{max}} characters; shorten it by {{over}}.",
+      "empty": "Write a sentence.",
+      "counts": "State a number (optional)",
+      "count": {
+        "LEGS": "Legs",
+        "DOORS": "Doors",
+        "DRAWERS": "Drawers",
+        "SHELVES": "Shelves",
+        "CUSHIONS": "Cushions",
+        "BARS_AT_MARK": "Bars meeting in the marked region"
+      },
+      "countNotChecked": "Not checked automatically.",
+      "countNeedsMark": "Mark a region first.",
+      "countInvalid": "Enter a whole number from 0 to 99.",
+      "addPoint": "Add the point",
+      "savePoint": "Save the point",
+      "cancelPoint": "Cancel",
+      "newPoint": "Write a new point",
+      "edit": "Edit",
+      "remove": "Remove",
+      "editNamed": "Edit point {{n}}",
+      "removeNamed": "Remove point {{n}}",
+      "markPhoto": "Mark on {{photo}}",
+      "markRender": "Mark on the model, {{view}} view",
+      "countLine": "{{name}}: {{value}}",
+      "send": "Send the correction",
+      "sendNote_one": "When you send it a new round starts; one round is taken from the {{count}} round you have left.",
+      "sendNote_other": "When you send it a new round starts; one round is taken from the {{count}} rounds you have left.",
+      "sendNoteUnknown": "When you send it a new round starts and one round is taken from the rounds you have left.",
+      "needLayer": "Choose the part first.",
+      "needPoint": "Add at least one point to send.",
+      "unsaved": "Add the point you are writing first, or cancel it.",
+      "full": "One round can have at most {{max}} points.",
+      "sent": "Your correction was received. A new version is being built.",
+      "refilled": "The points of the round that did not finish are back in the form. Look them over and send them.",
+      "marksDropped": "The marks on the model's image could not be carried over to this version; mark again if needed.",
+      "olderBase": "If you go on from this version, the corrections of the later versions are not applied."
+    },
+    "answers": {
+      "title": "Answer the questions",
+      "intro": "Answer the questions you know. Your answers are sent together and the model is built again with them.",
+      "yes": "Yes",
+      "no": "No",
+      "count": "Number",
+      "countHint": "A whole number from 0 to 99.",
+      "countInvalid": "Enter a whole number from 0 to 99.",
+      "textLabel": "Your answer",
+      "clear": "Clear the answer",
+      "unanswerable": "This question cannot be answered here.",
+      "send": "Send the answers",
+      "need": "Answer at least one question to send.",
+      "sent": "Your answers were received. A new version is being built."
+    },
+    "sizeQuestion": {
+      "title": "The size does not match the scan",
+      "intro": "The size you entered differs from the size in the product's scan. Choose which one is right; the model is built after that.",
+      "entered": "The size you entered",
+      "scan": "The size in the scan",
+      "long": "Long side",
+      "short": "Short side",
+      "height": "Height",
+      "cm": "{{value}} cm",
+      "unknown": "Unknown",
+      "sidesNote": "The scan does not know which side is the width, so the sides are shown as long and short.",
+      "choiceLabel": "Which one is right?",
+      "choice": {
+        "KEEP_ENTERED": "The size I entered is right",
+        "USE_SCAN": "Use the size in the scan",
+        "NEW_SIZE": "I will enter a new size"
+      },
+      "useScanNote": "The long side takes the place of the larger of the width and depth you entered.",
+      "width": "Width (cm)",
+      "depth": "Depth (cm)",
+      "heightField": "Height (cm)",
+      "sizeHint": "Each side from 1 to 2000 cm.",
+      "sizeInvalid": "Enter each side from 1 to 2000 cm.",
+      "send": "Send the choice",
+      "sent": "Your choice was received. The model is being built further."
+    },
+    "limits": {
+      "title": "Rounds",
+      "roundsLeft_one": "You have {{count}} round left for this product.",
+      "roundsLeft_other": "You have {{count}} rounds left for this product.",
+      "roundsNone": "You have no rounds left for this product.",
+      "note": "Every correction, every set of answers and every addition of photos counts as a round.",
+      "allowanceUsedUp": "The model building allowed for this product has been used.",
+      "reached": {
+        "ROUNDS": "This product's rounds are used up.",
+        "SPEND": "The model building allowed for this product is used up."
+      },
+      "options": "What you can do:",
+      "option": {
+        "ACCEPT_EXISTING": "Accept one of the versions that are ready. Accepting is coming to this page soon.",
+        "ASK_TEAM": "Ask our team."
+      },
+      "cannot": {
+        "WORKING": "No new round can start while the model is being built. You can go on when it has finished.",
+        "WAITING": "The model is waiting; you can start a new round when it goes on.",
+        "ENDED": "No new round can start because this run has ended.",
+        "PURGED": "No new round can start because this run's files were deleted.",
+        "NO_VERSION": "You can ask for corrections once the first model is ready.",
+        "OTHER": "No new round can start right now. The page updates while it stays open."
+      }
+    },
+    "history": {
+      "title": "Version history",
+      "first": "First model",
+      "origin": {
+        "CORRECTION": "Correction",
+        "ANSWER": "Answers",
+        "PHOTOS_ADDED": "Photos added"
+      },
+      "state": {
+        "WORKING": "Being built",
+        "DONE": "Made version {{n}}",
+        "DONE_bare": "Made a new version",
+        "FAILED": "Did not finish"
+      },
+      "version": "Version {{n}}",
+      "showNamed": "Show version {{n}}",
+      "shown": "Shown",
+      "compareNamed": "Compare version {{n}} with the previous one",
+      "closeCompare": "Close the comparison",
+      "resend": "Send again",
+      "failedNote": "This round made no new version and counted as a round. You can take its points back into the form and send them again.",
+      "photosAdded": "The model was built again with the added photos.",
+      "answerYes": "Yes",
+      "answerNo": "No",
+      "modelQuestion": "The model's question",
+      "answerLine": "{{question}} Answer: {{answer}}",
+      "old": "Version {{n}} (previous)",
+      "new": "Version {{n}}",
+      "changed": {
+        "title": "Checks that changed",
+        "added": "New: {{sentence}}",
+        "resolved": "Fixed: {{sentence}}",
+        "none": "No check result changed.",
+        "other": "Other checks changed too."
+      },
+      "purged": "The images of this version were deleted; its record stays.",
+      "parentGone": "The record of the previous version is no longer there."
     },
     "errors": {
       "network": "No connection. Check your internet connection and try again.",
@@ -7488,7 +7707,6 @@
       "PHOTO_SET_FULL": "A set holds at most {{max}} photos. Choose fewer photos.",
       "PHOTO_SET_BUSY": "Photos are being uploaded right now. Try again when the upload has finished.",
       "PHOTO_DUPLICATE": "The same photo was chosen twice. Remove one of them.",
-      "PHOTO_SET_IN_USE": "A model was built from these photos. To add photos, cancel the model run or replace the photos.",
       "PHOTO_MODEL_WORKING": "Photos cannot be added while the model is being built. Try again when it has finished.",
       "PHOTO_MODEL_IN_REVIEW": "The model built from these photos is being reviewed by our team. Until the review ends the photos cannot be replaced and the run cannot be cancelled.",
       "PHOTO_MODEL_UNAVAILABLE": "Building a model from photos is switched off right now. Try again later.",
@@ -7524,7 +7742,49 @@
       "RATE_LIMITED": "Too many attempts. Wait a moment and try again.",
       "RATE_LIMITED_in": "Too many attempts. Try again in {{seconds}} seconds.",
       "NOT_FOUND": "The product or the file was not found.",
-      "FORBIDDEN": "You are not allowed to do this."
+      "FORBIDDEN": "You are not allowed to do this.",
+      "PHOTO_MODEL_CAP_REACHED": "No new round can start for this product; its rounds are used up. You can ask our team.",
+      "PHOTO_MODEL_CAP_REACHED_ROUNDS": "This product's rounds are used up; no new round can start. You can ask our team.",
+      "PHOTO_MODEL_CAP_REACHED_SPEND": "The model building allowed for this product is used up; no new round can start. You can ask our team.",
+      "PHOTO_MODEL_RUN_ENDING": "The photos of this run have expired; the model files will be deleted soon.",
+      "round": {
+        "ROUND_INVALID": "The correction could not be read. Reload the page and try again.",
+        "LAYER_INVALID": "Choose the part to correct.",
+        "LAYERS_MIXED": "One round corrects one part only. Send the points of the other part as a round of their own.",
+        "POINTS_COUNT": "A round has at least 1 and at most 5 points.",
+        "TEXT_INVALID": "Each point must be one sentence of at most 300 characters.",
+        "PHOTO_MARK_INVALID": "A mark on a photo could not be read. Remove the mark and draw it again.",
+        "RENDER_MARK_INVALID": "A mark on the model must be on one of the images of the version being corrected. Remove the mark and draw it again.",
+        "COUNTS_INVALID": "Numbers must be whole numbers from 0 to 99. For the bars meeting in the marked region, mark a region.",
+        "BASE_INVALID": "The version you want to correct can no longer be used. Choose the newest version and send again.",
+        "PHOTO_MODEL_WORKING": "No new correction can be sent while the model is being built. Try again when it has finished.",
+        "PHOTO_MODEL_FRAME_LAYER_UNAVAILABLE": "Corrections of the thin metal frame are not available yet. Describe the change under parts and structure.",
+        "PHOTO_MODEL_IN_REVIEW": "The model is in our team's review; corrections can be sent after the review.",
+        "PHOTO_MODEL_NO_RUN": "This product has no model run under way."
+      },
+      "answers": {
+        "ANSWERS_INVALID": "Answer at least one and at most five questions.",
+        "BASE_INVALID": "These questions do not belong to the newest version. The page was updated; answer the open questions.",
+        "QUESTION_UNKNOWN": "This question is no longer open. The page was updated; answer the open questions.",
+        "ANSWER_INVALID": "This answer does not fit the question. Correct it and send again.",
+        "PHOTO_MODEL_WORKING": "Answers cannot be sent while the model is being built. Try again when it has finished.",
+        "PHOTO_MODEL_IN_REVIEW": "The model is in our team's review; answers can be sent after the review.",
+        "PHOTO_MODEL_NO_RUN": "This product has no model run under way."
+      },
+      "size": {
+        "SIZE_ANSWER_INVALID": "Your choice could not be read. Choose one of the three options.",
+        "SIZE_INVALID": "Enter each side from 1 to 2000 cm.",
+        "SIZE_SCAN_UNKNOWN": "The size in the scan could not be read. Use the size you entered or enter a new one.",
+        "OPENING_SPEC_INVALID": "This size does not fit the product's door or window details. Edit the size on the product.",
+        "PHOTO_MODEL_NOT_WAITING": "The model is no longer waiting for the size. The page was updated.",
+        "PHOTO_MODEL_NO_RUN": "This product has no model run under way."
+      },
+      "append": {
+        "PHOTO_MODEL_CAP_REACHED_ROUNDS": "This product's rounds are used up. Adding photos would start a new round, so no photos can be added.",
+        "PHOTO_MODEL_CAP_REACHED_SPEND": "The model building allowed for this product is used up. Adding photos would start a new round, so no photos can be added.",
+        "PHOTO_MODEL_RUN_ENDING": "The photos of this run have expired; no photos can be added. You can replace the photos.",
+        "PHOTO_MODEL_IN_REVIEW": "The model is in our team's review; photos can be added after the review."
+      }
     }
   },
   "captureReview": {
@@ -7546,6 +7806,8 @@
     "alt": "{{pane}}, {{view}} view",
     "axesNote": "Views follow the file's axes. On a repaired model \"front\" can show the back, and before and after can be turned against each other.",
     "noView": "No render for this view.",
+    "loading": "Loading the image.",
+    "fileGone": "This file is no longer kept.",
     "loadFailed": "The image could not be loaded.",
     "retry": "Try again"
   }

@@ -363,7 +363,7 @@ describe('PhotoModelVersionCard: the first model as its vendor sees it', () => {
     expect(host.querySelector('[data-testid="photo-model-checks"]')!.textContent).toBe(`${EN.version.checks.title}${EN.version.checks.none}`);
   });
 
-  it('a row\'s action: TEAM says our team looks at it, ANSWER points to its listed question, CORRECT says corrections are coming', async () => {
+  it('a row\'s action: TEAM says our team looks at it, ANSWER points to its listed question, CORRECT has no "coming" note any more', async () => {
     const acted = (code: string, level: string, action: string, layer = 'structure', flags: { question?: boolean } = {}) => ({ ...check(code, level, layer, flags), action });
     await show(wireRun({
       versions: [wireVersion({
@@ -382,8 +382,10 @@ describe('PhotoModelVersionCard: the first model as its vendor sees it', () => {
       `${EN.version.checks.FAIL.PATTERN_SEAM}${EN.version.checks.action.TEAM}`,
       `${EN.version.checks.FAIL.PARTS_INTERSECT}${EN.version.checks.action.ANSWER}`,
       EN.version.checks.FAIL.PART_FLOATS,
-      `${EN.version.checks.FLAG.COLOUR_DIFFERS}${EN.version.checks.action.CORRECT}`,
+      // Without `onCorrect` (no correction can be sent) the row is its sentence alone.
+      EN.version.checks.FLAG.COLOUR_DIFFERS,
     ]);
+    expect(host.querySelector('[data-check-note]')?.textContent).not.toMatch(/coming/);
     // The unknown TEAM row: the team line, not the "needs a look" line, and never its code.
     const checks = host.querySelector('[data-testid="photo-model-checks"]')!.textContent!;
     expect(checks).toContain(EN.version.checks.teamOther);
@@ -393,7 +395,11 @@ describe('PhotoModelVersionCard: the first model as its vendor sees it', () => {
 
   it('the codes of the correction rounds have sentences already (PARTS_REMOVED, CHANGED_OUTSIDE_LAYER)', async () => {
     await show(wireRun({ versions: [wireVersion({ checks: [check('PARTS_REMOVED', 'FAIL'), check('CHANGED_OUTSIDE_LAYER', 'FAIL')], uncheckedLayers: [] })], questions: [] }));
-    expect([...host.querySelectorAll('[data-testid="photo-model-checks"] li')].map((li) => li.textContent)).toEqual([EN.version.checks.FAIL.PARTS_REMOVED, EN.version.checks.FAIL.CHANGED_OUTSIDE_LAYER]);
+    // Part 13: what happened, said plainly, with both ways out.
+    expect([...host.querySelectorAll('[data-testid="photo-model-checks"] li')].map((li) => li.textContent)).toEqual([
+      `${EN.version.checks.FAIL.PARTS_REMOVED}${EN.version.checks.explain.PARTS_REMOVED}`,
+      `${EN.version.checks.FAIL.CHANGED_OUTSIDE_LAYER}${EN.version.checks.explain.CHANGED_OUTSIDE_LAYER}`,
+    ]);
   });
 
   it('a render storage no longer has (404) says so, without a retry; a 429 waits for its Retry-After before the retry', async () => {
@@ -544,7 +550,7 @@ describe('photoModelErrorText: every code has its own sentence (OC-00 rule 19)',
   const error = (statusCode: number, code: string, details?: unknown) => new ApiError({ statusCode, code, message: 'English message for developers', details });
   const CODES: [number, string][] = [
     [400, 'PHOTO_SLOTS_INVALID'], [400, 'PHOTO_SLOTS_MISSING'], [409, 'PHOTO_SET_EXISTS'], [403, 'PHOTO_SET_NOT_UPLOADER'], [404, 'PHOTO_SET_NOT_FOUND'], [409, 'PHOTO_SET_FULL'], [409, 'PHOTO_SET_BUSY'],
-    [409, 'PHOTO_DUPLICATE'], [409, 'PHOTO_SET_IN_USE'], [409, 'PHOTO_MODEL_WORKING'], [409, 'PHOTO_MODEL_IN_REVIEW'], [503, 'PHOTO_MODEL_UNAVAILABLE'], [403, 'PHOTO_MODEL_NOT_OPEN'],
+    [409, 'PHOTO_DUPLICATE'], [409, 'PHOTO_MODEL_WORKING'], [409, 'PHOTO_MODEL_CAP_REACHED'], [409, 'PHOTO_MODEL_RUN_ENDING'], [409, 'PHOTO_MODEL_IN_REVIEW'], [503, 'PHOTO_MODEL_UNAVAILABLE'], [403, 'PHOTO_MODEL_NOT_OPEN'],
     [503, 'PHOTO_MODEL_CONSENT_TEXT_UNRELEASED'], [503, 'PHOTO_MODEL_FILE_UNAVAILABLE'], [400, 'OBJECT_CAPTURE_CONSENT_REQUIRED'], [400, 'OBJECT_CAPTURE_CONSENT_OUTDATED'],
     [400, 'FRAMES_COUNT'], [400, 'IMAGE_FORMAT'], [400, 'IMAGE_INVALID'], [400, 'MULTIPART_LIMIT'], [400, 'MULTIPART_INVALID'], [413, 'PAYLOAD_TOO_LARGE'], [409, 'EVIDENCE_EXPIRED'],
     [503, 'EVIDENCE_STORAGE_UNAVAILABLE'], [503, 'EVIDENCE_BUSY'],
@@ -553,17 +559,59 @@ describe('photoModelErrorText: every code has its own sentence (OC-00 rule 19)',
     [400, 'CONSENT_OUTDATED'], [400, 'CONSENT_TEXT_NOT_APPROVED'], [400, 'VALIDATION_FAILED'], [403, 'VENDOR_NOT_APPROVED'], [400, 'SURFACE_SPEC_INVALID'], [429, 'RATE_LIMITED'], [404, 'NOT_FOUND'], [403, 'FORBIDDEN'],
   ];
 
+  const enErrors = EN.errors as unknown as Record<string, string & Record<string, string>>;
+  const trErrors = TR.errors as unknown as Record<string, string & Record<string, string>>;
   it.each(CODES)('%i %s', (statusCode, code) => {
     const sentence = photoModelErrorText(text, 'en', error(statusCode, code));
-    expect(sentence).toBe((EN.errors as Record<string, string>)[code]!.replace('{{min}}', '3').replace('{{max}}', '12'));
+    expect(sentence).toBe(enErrors[code]!.replace('{{min}}', '3').replace('{{max}}', '12'));
     expect(sentence).not.toContain('Code:');
     expect(sentence).not.toContain('English message');
     expect(sentence).not.toMatch(/\{\{|vendorPhotoModel/);
-    expect((TR.errors as Record<string, string>)[code]).toBeTruthy();
+    expect(trErrors[code]).toBeTruthy();
+  });
+
+  it('PHOTO_SET_IN_USE is gone: an idle run takes added photos as a round (part 9)', () => {
+    expect(enErrors.PHOTO_SET_IN_USE).toBeUndefined();
+    expect(trErrors.PHOTO_SET_IN_USE).toBeUndefined();
+    expect((EN.slots.appendBlocked as Record<string, string>).IN_USE).toBeUndefined();
+  });
+
+  // Part 12: the round routes' codes, each with a sentence of its context (the same code means another thing on another route).
+  const ROUND_CODES: ['round' | 'answers' | 'size' | 'append', number, string][] = [
+    ['round', 400, 'ROUND_INVALID'], ['round', 400, 'LAYER_INVALID'], ['round', 400, 'LAYERS_MIXED'], ['round', 400, 'POINTS_COUNT'], ['round', 400, 'TEXT_INVALID'],
+    ['round', 400, 'PHOTO_MARK_INVALID'], ['round', 400, 'RENDER_MARK_INVALID'], ['round', 400, 'COUNTS_INVALID'], ['round', 400, 'BASE_INVALID'],
+    ['round', 409, 'PHOTO_MODEL_WORKING'], ['round', 409, 'PHOTO_MODEL_FRAME_LAYER_UNAVAILABLE'], ['round', 409, 'PHOTO_MODEL_NO_RUN'], ['round', 409, 'PHOTO_MODEL_IN_REVIEW'],
+    ['answers', 400, 'ANSWERS_INVALID'], ['answers', 400, 'BASE_INVALID'], ['answers', 400, 'QUESTION_UNKNOWN'], ['answers', 400, 'ANSWER_INVALID'],
+    ['answers', 409, 'PHOTO_MODEL_WORKING'], ['answers', 409, 'PHOTO_MODEL_NO_RUN'], ['answers', 409, 'PHOTO_MODEL_IN_REVIEW'],
+    ['size', 400, 'SIZE_ANSWER_INVALID'], ['size', 400, 'SIZE_INVALID'], ['size', 400, 'SIZE_SCAN_UNKNOWN'], ['size', 400, 'OPENING_SPEC_INVALID'], ['size', 409, 'PHOTO_MODEL_NOT_WAITING'], ['size', 409, 'PHOTO_MODEL_NO_RUN'],
+    ['append', 409, 'PHOTO_MODEL_RUN_ENDING'], ['append', 409, 'PHOTO_MODEL_IN_REVIEW'],
+  ];
+  it.each(ROUND_CODES)('%s: %i %s has its own sentence', (context, statusCode, code) => {
+    const sentence = photoModelErrorText(text, 'en', error(statusCode, code), context);
+    expect(sentence).toBe(enErrors[context]![code]);
+    expect(trErrors[context]![code]).toBeTruthy();
+    expect(sentence).not.toMatch(/Code:|\{\{|vendorPhotoModel/);
+  });
+
+  it('the cap says which one was reached, in each context, never an amount', () => {
+    for (const reason of ['ROUNDS', 'SPEND'] as const) {
+      const failure = error(409, 'PHOTO_MODEL_CAP_REACHED', { reason, options: ['ACCEPT_EXISTING', 'ASK_TEAM'] });
+      expect(photoModelErrorText(text, 'en', failure, 'round')).toBe(enErrors[`PHOTO_MODEL_CAP_REACHED_${reason}`]);
+      expect(photoModelErrorText(text, 'en', failure, 'append')).toBe(enErrors.append![`PHOTO_MODEL_CAP_REACHED_${reason}`]);
+      expect(photoModelErrorText(text, 'en', failure)).not.toMatch(/USD|\$|\d/);
+    }
+    // A reason this build does not know: the cap's general sentence.
+    expect(photoModelErrorText(text, 'en', error(409, 'PHOTO_MODEL_CAP_REACHED', { reason: 'MOON' }), 'round')).toBe(enErrors.PHOTO_MODEL_CAP_REACHED);
+  });
+
+  it('the rating refusals are gone (a sentence may hold "1/2" or "%20"): no sentence for them, the neutral one with the code', () => {
+    expect(enErrors.round!.TEXT_RATING).toBeUndefined();
+    expect(enErrors.answers!.ANSWER_RATING).toBeUndefined();
+    expect(photoModelErrorText(text, 'en', error(400, 'TEXT_RATING'), 'round')).toBe('This could not be done. Try again. (Code: TEXT_RATING)');
   });
 
   it('the sentences that can be told apart are: only codes that mean the same share one', () => {
-    const sentences = CODES.map(([, code]) => (EN.errors as Record<string, string>)[code]!);
+    const sentences = CODES.map(([, code]) => enErrors[code]!);
     const shared = sentences.filter((sentence, index) => sentences.indexOf(sentence) !== index);
     // The consent text is "not published yet" under two codes (the photo routes' and the grant's).
     expect(shared).toEqual([EN.errors.CONSENT_TEXT_NOT_APPROVED]);

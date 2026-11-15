@@ -11,6 +11,13 @@ import { fileGone, photoModelErrorText, type PhotoModelText, usePhotoModelText, 
 const ModelCanvas = lazy(() => import('../../../components/catalog/ModelCanvas'));
 
 /**
+ * PART 10 SEAM: accepting a version (and confirming "the product is like this" for a FAIL row) is not built on the
+ * server yet. While this is false the card says it is coming; part 10 sets it, passes `actions`, and gives the
+ * PARTS_REMOVED and CHANGED_OUTSIDE_LAYER rows their confirm button beside "ask for a correction".
+ */
+export const ACCEPT_AVAILABLE = false;
+
+/**
  * A version's check table as a vendor reads it (OC-00 rules 12 and 19; spec D5). The API sends a code, a layer and a
  * level per row, never a number or a part's name. Here:
  *   - `OK` rows say nothing;
@@ -19,7 +26,8 @@ const ModelCanvas = lazy(() => import('../../../components/catalog/ModelCanvas')
  *     the layers nothing checked are named separately, so "not checked" never reads as "passed";
  *   - a finding the API marks `TEAM` (our own code's fault: nothing the vendor does changes it) says that our team
  *     looks at it; one marked `ANSWER` points to its question, when that question is listed below; one marked `CORRECT`
- *     says that asking for a correction is coming (part 12 replaces that note); `RESHOOT` sentences ask for the photo;
+ *     carries its row, so the card leads into the correction form with the row's layer (part 12); `RESHOOT`
+ *     sentences ask for the photo;
  *   - a code without a sentence is left out. When such a row is a finding, one neutral line says that more needs a
  *     look (or, for a `TEAM` row, that our team looks at more), so the band never stands without a reason.
  * A row without `action` (a server older than part 11) is read as before: a sentence and no note.
@@ -28,6 +36,10 @@ export interface CheckFinding {
   sentence: string;
   /** What happens next, when the row says: our team looks at it, or a question below asks about it. */
   note: string | null;
+  /** The row's code, layer and action (part 12: a CORRECT row leads into the correction form with its layer). */
+  code: string;
+  layer: string;
+  action: PhotoModelCheck['action'];
 }
 export function checkSentences(
   text: PhotoModelText,
@@ -57,10 +69,10 @@ export function checkSentences(
         ? text('version.checks.action.TEAM')
         : row.action === 'ANSWER' && askedCodes.includes(row.code)
           ? text('version.checks.action.ANSWER')
-          : row.action === 'CORRECT'
-            ? text('version.checks.action.CORRECT')
-            : null;
-    if (!findings.some((known) => known.sentence === sentence && known.note === note)) findings.push({ sentence, note });
+          : null;
+    if (!findings.some((known) => known.sentence === sentence && known.note === note && known.action === row.action)) {
+      findings.push({ sentence, note, code: row.code, layer: row.layer, action: row.action });
+    }
   }
   return { findings, unchecked, other, team };
 }
@@ -238,24 +250,40 @@ function Preview({ version }: { version: PhotoModelVersion }) {
  * check, a part's name or anything else of how the model was made (OC-00 rule 12): the version was rebuilt from the
  * permitted fields in `photoModel.api.ts`, and every sentence here comes from a code this build knows.
  *
- * Seams for parts 12 and 13: `actions` (marking, corrections, answering, accept) renders under the questions, and the
- * line under it says that these are coming until a part passes something.
+ * Parts 12 and 13 fill its slots: `compare` (the photo beside the render, with the correction form) takes the place of
+ * the renders, `answering` the place of the read-only questions, `onCorrect` turns a CORRECT row into a way into the
+ * form, and `actions` (accepting, part 10) renders last; until it is passed the line says accepting is coming.
  */
 export function PhotoModelVersionCard({
   version,
   questions,
   actions,
+  compare,
+  answering,
+  onCorrect,
+  excludeQuestionIds = [],
+  note,
 }: {
   version: PhotoModelVersion;
   /** The run's open questions; the ones of this version and of the run itself are listed. */
   questions: readonly PhotoModelQuestion[];
-  /** Parts 12 and 13: the controls that act on a version. Until one is passed the card says they are coming. */
+  /** Part 10 (accepting a version). Until it is passed the card says it is coming. */
   actions?: ReactNode;
+  /** Part 12: replaces the renders (the compare view and the correction form). */
+  compare?: ReactNode;
+  /** Part 12: replaces the read-only list of questions (the answers form). */
+  answering?: ReactNode;
+  /** Part 12: a CORRECT row offers to ask for a correction; called with the row's check layer. */
+  onCorrect?: (checkLayer: string) => void;
+  /** Questions shown elsewhere on the page (the size question has its own card). */
+  excludeQuestionIds?: readonly string[];
+  /** A line under the title (an earlier version is shown). */
+  note?: ReactNode;
 }) {
   const text = usePhotoModelText();
   const title = text('version.title', { n: version.n });
   const layers = version.uncheckedLayers.flatMap((layer) => text(`version.layer.${layer}`) ?? []);
-  const open = questions.filter((question) => question.versionId === null || question.versionId === version.id).flatMap((question) => {
+  const open = questions.filter((question) => (question.versionId === null || question.versionId === version.id) && !excludeQuestionIds.includes(question.id)).flatMap((question) => {
     const sentence = questionText(text, question);
     return sentence ? [{ question, sentence }] : [];
   });
@@ -268,20 +296,40 @@ export function PhotoModelVersionCard({
         <CaptureBandChip band={version.band} />
         {version.accepted && <span className="rounded-full border border-ink-200 px-3 py-1.5 text-xs font-semibold text-ink-900">{text('version.accepted')}</span>}
       </div>
+      {note}
 
-      <Renders version={version} />
+      {compare ?? <Renders version={version} />}
       <Preview version={version} />
 
       <div className="space-y-2" data-testid="photo-model-checks">
         <h3 className="text-sm font-semibold text-ink-950">{text('version.checks.title')}</h3>
         {findings.length > 0 ? (
           <ul className="list-disc space-y-1.5 pl-5 text-sm text-ink-900">
-            {findings.map(({ sentence, note }) => (
-              <li key={`${sentence}|${note ?? ''}`}>
-                {sentence}
-                {note && <span data-check-note className="block text-xs text-ink-500">{note}</span>}
-              </li>
-            ))}
+            {findings.map(({ sentence, note: rowNote, code, layer, action }) => {
+              // PARTS_REMOVED and CHANGED_OUTSIDE_LAYER: what happened, and both ways out (correct it, or confirm it once accepting exists).
+              const explain = text(`version.checks.explain.${code}`);
+              const correct = onCorrect && action === 'CORRECT' ? text('version.checks.correct') : null;
+              return (
+                <li key={`${sentence}|${rowNote ?? ''}|${action ?? ''}`} data-check-code={code}>
+                  {sentence}
+                  {rowNote && <span data-check-note className="block text-xs text-ink-500">{rowNote}</span>}
+                  {explain && <span data-check-explain className="block text-xs text-ink-700">{explain}</span>}
+                  {correct && (
+                    <span className="mt-1 flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => onCorrect!(layer)}
+                        className="min-h-11 rounded-[9px] border border-ink-200 bg-white px-4 text-sm font-semibold text-ink-950 hover:bg-ink-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500"
+                      >
+                        {correct}
+                      </button>
+                      {/* Part 10's seam: "the product is like this" is confirmed together with accepting the model. */}
+                      {explain && !ACCEPT_AVAILABLE && <span data-check-confirm-soon className="text-xs text-ink-500">{text('version.checks.confirmSoon')}</span>}
+                    </span>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         ) : (
           !other && !team && <p className="text-sm text-ink-700">{text('version.checks.none')}</p>
@@ -305,7 +353,7 @@ export function PhotoModelVersionCard({
         </div>
       )}
 
-      {open.length > 0 && (
+      {answering ?? (open.length > 0 && (
         <div className="space-y-2" data-testid="photo-model-questions">
           <h3 className="text-sm font-semibold text-ink-950">{text('version.questions.title')}</h3>
           <ul className="list-disc space-y-1.5 pl-5 text-sm text-ink-900">
@@ -319,7 +367,7 @@ export function PhotoModelVersionCard({
             ))}
           </ul>
         </div>
-      )}
+      ))}
 
       {actions ?? (
         <p data-testid="photo-model-soon" className="rounded-[10px] bg-ink-100 px-3 py-2 text-sm text-ink-700">

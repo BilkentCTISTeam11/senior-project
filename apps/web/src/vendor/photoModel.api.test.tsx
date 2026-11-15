@@ -63,8 +63,8 @@ describe('photoModelOf (OC-00 rule 12: only what a vendor may see is kept)', () 
     run.questions = run.questions.map((question) => ({ ...question, ...secret, params: { count: 2, part: 'SECRET_PART', nested: { score: 5 } } as never }));
     const parsed = photoModelOf({ run, roundsLeft: 6, canStart: false, ...secret });
     const flat = JSON.stringify(parsed);
-    for (const word of ['score', 'cost', 'claude', 'draft', 'SECRET', 'buildReport', 'prompt', 'tokens', '87', '1.42', '14.9', 'origin']) expect(flat, word).not.toContain(word);
-    expect(Object.keys(parsed).sort()).toEqual(['canStart', 'roundsLeft', 'run']);
+    for (const word of ['score', 'cost', 'claude', 'draft', 'SECRET', 'buildReport', 'prompt', 'tokens', '87', '1.42', '14.9']) expect(flat, word).not.toContain(word);
+    expect(Object.keys(parsed).sort()).toEqual(['canStart', 'limits', 'roundsLeft', 'run']);
     expect(Object.keys(parsed.run!.versions[0]!.checks[0]!).sort()).toEqual(['action', 'code', 'layer', 'level', 'question', 'reshoot']);
     expect(parsed.run!.questions[0]!.params).toEqual({ count: 2 });
   });
@@ -85,8 +85,8 @@ describe('photoModelOf (OC-00 rule 12: only what a vendor may see is kept)', () 
 
   it('leaves out what it cannot read: an unknown status is no run, an unknown level no row, an unknown view no render', () => {
     expect(photoModelOf({ run: wireRun({ status: 'PAUSED_BY_MOON' }) }).run).toBeNull();
-    expect(photoModelOf(null)).toEqual({ run: null, roundsLeft: null, canStart: false });
-    expect(photoModelOf({ run: null, roundsLeft: 3, canStart: true })).toEqual({ run: null, roundsLeft: 3, canStart: true });
+    expect(photoModelOf(null)).toEqual({ run: null, roundsLeft: null, canStart: false, limits: null });
+    expect(photoModelOf({ run: null, roundsLeft: 3, canStart: true })).toEqual({ run: null, roundsLeft: 3, canStart: true, limits: null });
     const run = wireRun();
     run.versions[0]!.checks.push({ code: 'NEW_CHECK', layer: 'structure', level: 'MAYBE', question: false, reshoot: false }, { code: 'bad code!', layer: 'x', level: 'FAIL', question: false, reshoot: false });
     run.versions[0]!.renders.push({ view: 'underneath', path: `${base}/renders/underneath` });

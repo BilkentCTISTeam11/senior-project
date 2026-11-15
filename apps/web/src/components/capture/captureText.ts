@@ -15,7 +15,8 @@ const CAPTURE_NAMESPACES = ['captureAdvice.', 'captureReview.'];
  * fallback language (production: Turkish), and only a text no language holds is missing.
  */
 export function captureText(i18n: Pick<I18n, 'exists' | 't'>, key: string, options?: TOptions): string | null {
-  if (!i18n.exists(key)) return null;
+  // With the options, so a plural text (`key_one`, `key_other`) is found for its `count`.
+  if (!(options ? i18n.exists(key, options) : i18n.exists(key))) return null;
   const found: unknown = options ? i18n.t(key, options) : i18n.t(key);
   if (typeof found !== 'string' || found.trim() === '') return null;
   return found === key || CAPTURE_NAMESPACES.some((namespace) => found.includes(namespace)) ? null : found;

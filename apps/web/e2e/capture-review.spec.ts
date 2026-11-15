@@ -54,6 +54,14 @@ const RENDER = png(256, 256, (x, y) => {
   const leg = y >= 150 && y < 220 && ((x > 64 && x < 74) || (x > 182 && x < 192));
   return seat || back || leg ? [120, 84, 52] : [236, 236, 232];
 });
+/** The next version's render: the back made a little taller (OC-10a part 13, old beside new). */
+const RENDER_2 = png(256, 256, (x, y) => {
+  const seat = y > 120 && y < 150 && x > 60 && x < 196;
+  const back = y > 20 && y <= 120 && x > 60 && x < 84;
+  const leg = y >= 150 && y < 220 && ((x > 64 && x < 74) || (x > 182 && x < 192));
+  return seat || back || leg ? [96, 70, 44] : [236, 236, 232];
+});
+const VERSION_2 = '66666666-6666-4666-8666-666666666666';
 /** A product photo as a phone might give it (a PNG; the page re-encodes it as baseline JPEG). */
 const PHOTO = png(640, 480, (x, y) => [180 + ((x >> 4) % 2) * 40, 150 + ((y >> 4) % 2) * 40, 120]);
 
@@ -173,6 +181,9 @@ interface PhotoModelMock {
   /** `POST …/photo-set` (and `/photos`): what it answers; the request is kept in `uploads`. */
   upload?: () => unknown;
   uploads?: { contentType: string; bytes: number; slots: string | null; files: number; jpegFiles: number }[];
+  /** OC-10a part 12: `POST …/photo-model/<route>` (corrections, answers, size-answer); the body is kept in `rounds`. */
+  round?: (route: string, body: unknown) => unknown;
+  rounds?: { route: string; body: unknown }[];
 }
 
 async function mock(page: Page, role: 'VENDOR_USER' | 'ADMIN', photoModel?: PhotoModelMock): Promise<Calls> {
@@ -201,7 +212,14 @@ async function mock(page: Page, role: 'VENDOR_USER' | 'ADMIN', photoModel?: Phot
     if (photoModel && path === `/vendor/products/${PRODUCT}/photo-model` && method === 'GET') return json(photoModel.model());
     if (photoModel && path === `/vendor/products/${PRODUCT}/photo-set` && method === 'GET') return json(photoModel.set());
     if (photoModel && path.startsWith(`/vendor/products/${PRODUCT}/photo-model/versions/`) && path.includes('/renders/')) {
-      return route.fulfill({ status: 200, contentType: 'image/png', body: RENDER });
+      // A later version's renders differ a little, so old beside new shows two pictures.
+      return route.fulfill({ status: 200, contentType: 'image/png', body: path.includes(VERSION_2) ? RENDER_2 : RENDER });
+    }
+    const roundRoute = /^\/vendor\/products\/[^/]+\/photo-model\/(corrections|answers|size-answer)$/.exec(path)?.[1];
+    if (photoModel?.round && method === 'POST' && roundRoute) {
+      const sent = route.request().postDataJSON() as unknown;
+      photoModel.rounds?.push({ route: roundRoute, body: sent });
+      return json(photoModel.round(roundRoute, sent), 201);
     }
     if (photoModel?.upload && method === 'POST' && (path === `/vendor/products/${PRODUCT}/photo-set` || path === `/vendor/products/${PRODUCT}/photo-set/photos`)) {
       // What the browser sent: a multipart body with `slots` first and the re-encoded photos as JPEG.
@@ -506,11 +524,13 @@ test.describe('OC-10a part 11: model from photos at 360 × 640', () => {
     const radios = version.getByRole('radio');
     await expect(radios).toHaveCount(6);
     for (const radio of await radios.all()) expect((await radio.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-    const image = version.getByRole('img', { name: 'Model görüntüsü, Ön' });
+    // Part 12: the renders are the compare view's, beside the photo (which this page did not upload, so it is named).
+    const image = version.getByRole('img', { name: '1. sürüm, Ön görünümü' });
     await expect(image).toBeVisible();
     expect(await image.getAttribute('src')).toMatch(/^blob:/);
+    await expect(version.locator('[data-photo-not-shown]')).toContainText('Fotoğraf 1 · Ön');
     await version.getByRole('radio', { name: 'Sol ön', exact: true }).click();
-    await expect(version.getByRole('img', { name: 'Model görüntüsü, Sol ön' })).toBeVisible();
+    await expect(version.getByRole('img', { name: '1. sürüm, Sol ön görünümü' })).toBeVisible();
     // The checks: sentences; the team's fault says so; nothing checked is named; the questions are read-only.
     const checks = version.getByTestId('photo-model-checks');
     await expect(checks.getByRole('listitem')).toHaveCount(3);
@@ -519,7 +539,9 @@ test.describe('OC-10a part 11: model from photos at 360 × 640', () => {
     const asked = version.getByTestId('photo-model-questions');
     await expect(asked.getByRole('listitem')).toHaveCount(2);
     await expect(asked).toContainText('Ayaklar metal mi, ahşap mı?');
-    await expect(asked.locator('input, button, textarea, select')).toHaveCount(0);
+    // A server without `limits` (part 7's) takes no round: the answers are shown, and nothing can be sent.
+    await expect(asked.locator('button:enabled, input:enabled, textarea:enabled')).toHaveCount(0);
+    await expect(asked).toContainText('Şu anda yeni tur başlatılamaz.');
     await expect(version.getByTestId('photo-model-soon')).toBeVisible();
     // The 3D preview stays closed until asked for: the GLB is not fetched.
     await expect(version.getByRole('button', { name: '3B önizlemeyi aç' })).toBeVisible();
@@ -533,5 +555,218 @@ test.describe('OC-10a part 11: model from photos at 360 × 640', () => {
     expect(await overflow(page), `wider than the viewport: ${JSON.stringify(await wide(page))}`).toBeLessThanOrEqual(0);
     expect(calls.filter((call) => call.method !== 'GET')).toEqual([]);
     if (shots) await page.screenshot({ path: `${shots}/photo-model-ready-360.png`, fullPage: true });
+  });
+});
+
+// ── OC-10a parts 12 and 13: compare, mark, correct, answer, history ─────────────────────────────────────────────────
+
+const limitsOf = (extra: Record<string, unknown> = {}) => ({ roundsLeft: 5, allowance: 'AVAILABLE', reached: null, whenReached: [], canCorrect: true, layers: ['PARTS', 'SURFACE'], ...planted, ...extra });
+const secondVersion = {
+  ...readyVersion, id: VERSION_2, n: 2, parentVersionId: VERSION, origin: 'CORRECTION', layer: 'PARTS', createdAt: '2026-11-15T10:20:00.000Z',
+  checks: [
+    { code: 'PART_FLOATS', layer: 'structure', level: 'FAIL', question: false, reshoot: false, action: 'CORRECT' },
+    { code: 'COLOUR_DIFFERS', layer: 'materials', level: 'FLAG', question: false, reshoot: false, action: 'CORRECT' },
+    { code: 'COUNTS_UNCHECKED', layer: 'counts', level: 'NOT_CHECKED', question: false, reshoot: false, action: 'NONE' },
+    { code: 'DETAIL_UNCHECKED', layer: 'detail', level: 'NOT_CHECKED', question: false, reshoot: false, action: 'NONE' },
+  ],
+  uncheckedLayers: ['counts', 'detail'],
+  renders: PM_VIEWS.map((view) => ({ view, path: `/api/v1/vendor/products/${PRODUCT}/photo-model/versions/${VERSION_2}/renders/${view}` })),
+  glbPath: `/api/v1/vendor/products/${PRODUCT}/photo-model/versions/${VERSION_2}/glb`,
+};
+const doneRound = {
+  id: 'round-1', origin: 'CORRECTION', layer: 'PARTS', baseVersionId: VERSION, createdAt: '2026-11-15T10:00:00.000Z', state: 'DONE', versionId: VERSION_2, versionN: 2, ...planted,
+  points: [
+    { text: 'Üç çubuk küçük halkada birleşiyor.', photo: null, render: { versionId: VERSION, view: 'front', rect: { x: 0.3, y: 0.4, w: 0.3, h: 0.2 } }, counts: { BARS_AT_MARK: 3 }, ...planted },
+    { text: 'Minder havada duruyor.', photo: null, render: null, counts: null },
+  ],
+  answers: [],
+};
+const shotsOf = async (page: Page, name: string, target?: Locator) => {
+  if (!shots) return;
+  if (target) await target.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${shots}/${name}`, fullPage: true });
+  // A full-page shot resizes the page for a moment: let it settle before the next click lands.
+  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 150)))));
+};
+
+test.describe('OC-10a parts 12 and 13: corrections at 360 × 640', () => {
+  test.use({ viewport: { width: 360, height: 640 } });
+
+  test('a two-point round: a mark drawn with the pointer, a count, sent once with the documented body', async ({ page }) => {
+    let sentRound = false;
+    const pm: PhotoModelMock = {
+      consentVersion: 2,
+      model: () =>
+        sentRound
+          ? { run: run({ status: 'WORKING', step: 'DRAFTING', versions: [readyVersion], questions: [], rounds: [{ ...doneRound, state: 'WORKING', versionId: null, versionN: null, baseVersionId: null, createdAt: null, points: [] }] }), roundsLeft: 4, canStart: false, limits: limitsOf({ roundsLeft: 4, canCorrect: false }) }
+          : { run: run({ status: 'READY', step: null, versions: [readyVersion], questions: [], rounds: [] }), roundsLeft: 5, canStart: false, limits: limitsOf() },
+      set: () => photoSet(['FRONT', 'DIAGONAL_LEFT', 'SIDE']),
+      round: () => {
+        sentRound = true;
+        return pm.model();
+      },
+      rounds: [],
+    };
+    const calls = await mock(page, 'VENDOR_USER', pm);
+    await page.goto(`/vendor/products/${PRODUCT}/photo-model`);
+    const compare = page.getByTestId('photo-model-compare');
+    await expect(compare.getByRole('img', { name: '1. sürüm, Ön görünümü' })).toBeVisible();
+    await expect(page.getByTestId('rounds-left')).toHaveText('Bu ürün için 5 tur hakkınız kaldı.');
+    // The CORRECT row of the checks leads into the form; here the form is opened from its own button.
+    const round = page.getByTestId('photo-model-round');
+    await round.getByRole('button', { name: 'Düzeltme iste' }).click();
+    await expect(round.getByRole('radio')).toHaveCount(2);
+    await round.getByRole('radio', { name: /Parçalar ve yapı/ }).check();
+
+    // Point 1: a sentence and a rectangle drawn on the render with the pointer.
+    await round.getByRole('button', { name: 'Yeni nokta yaz' }).click();
+    await round.getByRole('textbox').fill('Üç çubuk küçük halkada birleşiyor.');
+    await expect(round.getByTestId('round-counter')).toHaveText('34 / 300');
+    const layer = page.locator('[data-testid="compare-render"] [data-mark-layer]');
+    await layer.scrollIntoViewIfNeeded();
+    const box = (await layer.boundingBox())!;
+    await page.mouse.move(box.x + box.width * 0.25, box.y + box.height * 0.3);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.45, box.y + box.height * 0.45, { steps: 4 });
+    await page.mouse.move(box.x + box.width * 0.65, box.y + box.height * 0.6, { steps: 4 });
+    await page.mouse.up();
+    const drawn = page.locator('[data-testid="compare-render"] [data-mark-rect]');
+    await expect(drawn).toBeVisible();
+    const [x, y, w, h] = (await drawn.getAttribute('data-mark-rect'))!.split(',').map(Number);
+    expect(x).toBeCloseTo(0.25, 1);
+    expect(y).toBeCloseTo(0.3, 1);
+    expect(w).toBeCloseTo(0.4, 1);
+    expect(h).toBeCloseTo(0.3, 1);
+    await shotsOf(page, 'photo-model-mark-360.png', compare);
+    await round.getByRole('button', { name: 'Noktayı ekle' }).click();
+
+    // Point 2: a count from the closed list, labelled as not checked automatically.
+    await round.getByRole('button', { name: 'Yeni nokta yaz' }).click();
+    await round.getByRole('textbox').fill('Minder havada duruyor.');
+    await round.getByText('Sayı belirtin (isteğe bağlı)').click();
+    await expect(round.getByText('Kendiliğinden kontrol edilmez.').first()).toBeVisible();
+    await round.getByLabel('Minder').fill('1');
+    await round.getByRole('button', { name: 'Noktayı ekle' }).click();
+    await expect(round.locator('[data-round-point]')).toHaveCount(2);
+    await expect(round.locator('[data-round-point="0"]')).toContainText('Model, Ön görünümünde işaret');
+    await shotsOf(page, 'photo-model-round-360.png', round);
+    expect(await overflow(page), `wider than the viewport: ${JSON.stringify(await wide(page))}`).toBeLessThanOrEqual(0);
+
+    // Sent once, even with a double tap.
+    await round.getByRole('button', { name: 'Düzeltmeyi gönder' }).dblclick();
+    await expect(page.getByTestId('photo-model-working')).toBeVisible();
+    expect(pm.rounds).toHaveLength(1);
+    const sent = pm.rounds![0]!.body as { layer: string; baseVersionId: string; points: Record<string, unknown>[] };
+    expect(pm.rounds![0]!.route).toBe('corrections');
+    expect(Object.keys(sent).sort()).toEqual(['baseVersionId', 'layer', 'points']);
+    expect(sent.layer).toBe('PARTS');
+    expect(sent.baseVersionId).toBe(VERSION);
+    expect(sent.points).toHaveLength(2);
+    expect(Object.keys(sent.points[0]!).sort()).toEqual(['render', 'text']);
+    expect(sent.points[0]).toMatchObject({ text: 'Üç çubuk küçük halkada birleşiyor.', render: { versionId: VERSION, view: 'front', rect: { x, y, w, h } } });
+    expect(Object.keys((sent.points[0]!.render as { rect: object }).rect).sort()).toEqual(['h', 'w', 'x', 'y']);
+    expect(sent.points[1]).toEqual({ text: 'Minder havada duruyor.', counts: { CUSHIONS: 1 } });
+    await expect(page.locator('[data-history-entry="CORRECTION"]')).toHaveAttribute('data-round-state', 'WORKING');
+    await expect(page.locator('body')).not.toContainText(LEAKS);
+    expect(calls.filter((call) => call.method === 'POST').map((call) => call.path)).toEqual([`/vendor/products/${PRODUCT}/photo-model/corrections`]);
+    await shotsOf(page, 'photo-model-sent-360.png', page.getByTestId('photo-model-run'));
+  });
+
+  test('answering the questions: yes or no, an option, a number, sent together as one round', async ({ page }) => {
+    let answered = false;
+    const asked = [
+      ...questions,
+      { id: 'q3', versionId: VERSION, source: 'MODEL', code: 'MODEL_LEG_COUNT', kind: 'COUNT', options: [], photoIndex: 0, text: 'Kaç ayak yere basıyor?', params: {} },
+    ];
+    const pm: PhotoModelMock = {
+      consentVersion: 2,
+      model: () =>
+        answered
+          ? { run: run({ status: 'WORKING', step: 'PREPARING', versions: [readyVersion], questions: [] }), roundsLeft: 4, canStart: false, limits: limitsOf({ roundsLeft: 4, canCorrect: false }) }
+          : { run: run({ status: 'READY', step: null, versions: [readyVersion], questions: asked, rounds: [] }), roundsLeft: 5, canStart: false, limits: limitsOf() },
+      set: () => photoSet(['FRONT', 'DIAGONAL_LEFT', 'SIDE']),
+      round: () => {
+        answered = true;
+        return pm.model();
+      },
+      rounds: [],
+    };
+    const calls = await mock(page, 'VENDOR_USER', pm);
+    await page.goto(`/vendor/products/${PRODUCT}/photo-model`);
+    const form = page.getByTestId('photo-model-questions');
+    await expect(form.getByRole('heading', { name: 'Soruları cevaplayın' })).toBeVisible();
+    await form.locator('[data-question="q1"]').getByRole('button', { name: 'Hayır' }).click();
+    await form.locator('[data-question="q2"]').getByRole('button', { name: 'Metal' }).click();
+    await form.locator('[data-question="q3"]').getByRole('spinbutton').fill('3');
+    for (const control of await form.getByRole('button').all()) expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await expect(form.locator('[data-question="q2"]').getByRole('button', { name: 'Metal' })).toHaveAttribute('aria-pressed', 'true');
+    // An element shot: it does not resize the page (a full-page shot here made the next tap miss in this harness).
+    if (shots) await form.screenshot({ path: `${shots}/photo-model-answers-360.png` });
+    expect(await overflow(page), `wider than the viewport: ${JSON.stringify(await wide(page))}`).toBeLessThanOrEqual(0);
+    await form.getByRole('button', { name: 'Cevapları gönder' }).click();
+    await expect(page.getByTestId('photo-model-working')).toBeVisible();
+    expect(calls.filter((call) => call.method === 'POST').map((call) => call.path)).toEqual([`/vendor/products/${PRODUCT}/photo-model/answers`]);
+    expect(pm.rounds).toEqual([{
+      route: 'answers',
+      body: { versionId: VERSION, answers: [{ questionId: 'q1', answer: { yes: false } }, { questionId: 'q2', answer: { choice: 'Metal' } }, { questionId: 'q3', answer: { count: 3 } }] },
+    }]);
+    await expect(page.locator('body')).not.toContainText(LEAKS);
+  });
+
+  test('the history: rounds with what was written, version 2 beside version 1 with the checks that changed', async ({ page }) => {
+    const failed = {
+      ...doneRound, id: 'round-2', layer: 'SURFACE', baseVersionId: VERSION_2, createdAt: '2026-11-15T11:00:00.000Z', state: 'FAILED', versionId: null, versionN: null,
+      points: [{ text: 'Minder keten, açık bej.', photo: null, render: null, counts: null }],
+    };
+    const pm: PhotoModelMock = {
+      consentVersion: 2,
+      model: () => ({ run: run({ status: 'READY', step: null, reason: 'COULD_NOT_BUILD', versions: [secondVersion, readyVersion], questions: [], rounds: [doneRound, failed] }), roundsLeft: 4, canStart: false, limits: limitsOf({ roundsLeft: 4 }) }),
+      set: () => photoSet(['FRONT', 'DIAGONAL_LEFT', 'SIDE']),
+      round: () => pm.model(),
+      rounds: [],
+    };
+    const calls = await mock(page, 'VENDOR_USER', pm);
+    await page.goto(`/vendor/products/${PRODUCT}/photo-model`);
+    await expect(page.getByTestId('photo-model-version')).toHaveAttribute('data-version', '2');
+    // The counts the vendor stated are a layer of their own that nothing checked.
+    await expect(page.getByTestId('photo-model-unchecked')).toContainText('Sayılar');
+    const history = page.getByTestId('photo-model-history');
+    await expect(history.locator('[data-history-entry]')).toHaveCount(3);
+    const done = history.locator('[data-history-entry="CORRECTION"]').first();
+    await expect(done).toContainText('Düzeltme · Parçalar ve yapı');
+    await expect(done).toContainText('2. sürümü oluşturdu');
+    await expect(done).toContainText('Üç çubuk küçük halkada birleşiyor.');
+    await expect(done).toContainText('İşaretli bölgede birleşen çubuk: 3');
+    const failedEntry = history.locator('[data-round-state="FAILED"]');
+    await expect(failedEntry).toContainText('Tamamlanamadı');
+    await expect(failedEntry.getByRole('button', { name: 'Yeniden gönder' })).toBeEnabled();
+
+    await done.getByRole('button', { name: '2. sürümü öncekiyle karşılaştır' }).click();
+    const pair = done.getByTestId('old-beside-new');
+    await expect(pair.getByRole('img', { name: '1. sürüm (önceki), Ön görünümü' })).toBeVisible();
+    await expect(pair.getByRole('img', { name: '2. sürüm, Ön görünümü' })).toBeVisible();
+    await expect(pair.locator('[data-change]')).toHaveText([
+      'Yeni: Modelde bir parça hiçbir yere dayanmadan duruyor.',
+      'Giderildi: Modelde bazı parçalar birbirinin içinden geçiyor.',
+      'Giderildi: Bir yüzeyde desenin ek yeri belli oluyor.',
+    ]);
+    // Fixed cameras: the scan review's note about the file's axes is not shown.
+    await expect(pair).not.toContainText('Görünümler dosyanın eksenlerine göredir.');
+    // Both panes stack at this width; the pair does not widen the page.
+    const [first, second] = await pair.locator('figure').all();
+    expect((await second!.boundingBox())!.y).toBeGreaterThan((await first!.boundingBox())!.y);
+    expect(await overflow(page), `wider than the viewport: ${JSON.stringify(await wide(page))}`).toBeLessThanOrEqual(0);
+    await shotsOf(page, 'photo-model-history-360.png', pair);
+
+    // Send again puts the failed round's points back into the form, on version 2, its base.
+    await failedEntry.getByRole('button', { name: 'Yeniden gönder' }).click();
+    const round = page.getByTestId('photo-model-round');
+    await expect(round).toHaveAttribute('data-round-open', 'true');
+    await expect(round.getByRole('radio', { name: /Renk ve yüzey/ })).toBeChecked();
+    await expect(round.locator('[data-round-point="0"]')).toContainText('Minder keten, açık bej.');
+    await shotsOf(page, 'photo-model-resend-360.png', round);
+    await expect(page.locator('body')).not.toContainText(LEAKS);
+    await expect(page.locator('body')).not.toContainText(/vendorPhotoModel\.|captureReview\.|COUNTS_UNCHECKED|PART_FLOATS/);
+    expect(calls.filter((call) => call.method !== 'GET')).toEqual([]);
   });
 });

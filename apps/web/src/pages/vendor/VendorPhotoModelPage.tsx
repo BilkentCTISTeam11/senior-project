@@ -1,5 +1,5 @@
 import { ArrowLeft } from 'lucide-react';
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
@@ -8,20 +8,30 @@ import { useMe } from '../../auth/auth.api';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { consentTextUnreleased, PHOTO_CONSENT_MIN_VERSION, photoConsentState, photoConsentText, useGrantPhotoConsent } from '../../vendor/photoConsent';
-import { photoModelClosed, photoModelKey, photoSetKey, useCancelPhotoModel, usePhotoModel, usePhotoSet, useStartPhotoModel } from '../../vendor/photoModel.api';
+import {
+  type PhotoModelRound, photoModelClosed, photoModelKey, photoSetKey, useCancelPhotoModel, usePhotoModel, usePhotoSet, useSendSizeAnswer, useStartPhotoModel,
+} from '../../vendor/photoModel.api';
 import { useVendorProduct } from '../../vendor/products.api';
 import { PhotoConsentStep } from './photoModel/PhotoConsentStep';
+import { type ComparePhoto } from './photoModel/PhotoModelCompare';
+import { PhotoModelHistory } from './photoModel/PhotoModelHistory';
+import { PhotoModelLimitsCard } from './photoModel/PhotoModelLimits';
 import { PhotoModelRunCard } from './photoModel/PhotoModelRunCard';
-import { PhotoModelVersionCard } from './photoModel/PhotoModelVersionCard';
+import { PhotoModelSizeQuestion } from './photoModel/PhotoModelSizeQuestion';
+import { isSizeQuestion, PhotoModelWorkbench } from './photoModel/PhotoModelWorkbench';
 import { missingGroupNames, photoModelErrorText, usePhotoModelText, useRetryWait } from './photoModel/photoModelText';
 import { PhotoSlotsCard, type PhotoSetUse } from './photoModel/PhotoSlotsCard';
+import { dropRenderMarks, emptyRound, refillFrom, type RoundDraft } from './photoModel/roundDraft';
+import { useSentPhotos } from './photoModel/useSentPhotos';
 
 const positive = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value > 0;
 
 /**
  * OC-10a part 11: the vendor's page for a product's model from photos: the photos by view, the consent for them, the
- * declared size, "Modelimi oluştur", the run's progress and the first model. Corrections, answers, history and
- * accepting are parts 12 and 13 (`PhotoModelVersionCard` has their seam).
+ * declared size, "Modelimi oluştur", the run's progress and the first model. Parts 12 and 13: the size question, the
+ * rounds left, the compare view with marking and the correction form, answering the questions, and the history with
+ * old beside new. Accepting a version is part 10 and not built on the server yet (`ACCEPT_AVAILABLE` in
+ * `PhotoModelVersionCard` is its seam; the page says it is coming).
  *
  * The route is open only for vendors the server allows (owner): a 403 PHOTO_MODEL_NOT_OPEN or a 503 of the run's read
  * hides everything here behind one sentence, and the links to this page are not shown at all (`PhotoModelLink`).
@@ -50,6 +60,12 @@ export function VendorPhotoModelPage() {
   // The server said so on a write (PHOTO_MODEL_CONSENT_TEXT_UNRELEASED): believed until the page is opened again.
   const [unreleased, setUnreleased] = useState(false);
   const [pendingPhotos, setPendingPhotos] = useState(false);
+  const sizeAnswer = useSendSizeAnswer(id);
+  // Parts 12 and 13: the version on screen (null: the newest) and the correction being written.
+  const [shownId, setShownId] = useState<string | null>(null);
+  const [round, setRound] = useState<RoundDraft>(emptyRound);
+  const formRef = useRef<HTMLElement | null>(null);
+  const sent = useSentPhotos(photoSet.data ?? null);
 
   const refresh = useCallback(() => {
     if (!id) return;
@@ -109,7 +125,9 @@ export function VendorPhotoModelPage() {
   const { width, depth, height } = product.data;
   const sized = positive(width) && positive(depth) && positive(height);
   const cm = (metres: number) => (Math.round(metres * 1000) / 10).toLocaleString(i18n.language);
-  const use: PhotoSetUse = !run || !run.canCancel ? null : run.status === 'WORKING' || run.status === 'WAITING_BUDGET' ? 'WORKING' : 'IN_USE';
+  // Part 9: an idle run takes added photos as a round, when it can take a round at all.
+  const use: PhotoSetUse =
+    !run || !run.canCancel ? null : run.status === 'WORKING' || run.status === 'WAITING_BUDGET' || run.status === 'WAITING_ANSWER' ? 'WORKING' : state.limits?.canCorrect ? 'ROUND' : 'CLOSED';
 
   const needs: string[] = [];
   const need = (sentence: string | null) => {
@@ -128,6 +146,24 @@ export function VendorPhotoModelPage() {
     if (isApiError(error) && error.statusCode === 409) refresh();
   };
   const newest = run?.versions[0] ?? null;
+  const shown = (shownId ? run?.versions.find((version) => version.id === shownId) : null) ?? newest;
+  const show = (versionId: string | null) => {
+    const next = versionId === newest?.id ? null : versionId;
+    if (next === shownId) return;
+    setShownId(next);
+    // Render marks belong to the version they were drawn on: another version on screen cannot keep them.
+    setRound((current) => dropRenderMarks(current));
+  };
+  const resend = (failed: PhotoModelRound) => {
+    // The round goes on from its own base when that version can still be looked at; otherwise from the newest.
+    const base = run?.versions.find((version) => version.id === failed.baseVersionId && version.renders.length > 0) ?? newest;
+    if (!base) return;
+    setShownId(base.id === newest?.id ? null : base.id);
+    setRound(refillFrom(failed.points, failed.layer, base.id));
+    setTimeout(() => formRef.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' }), 0);
+  };
+  const photos: ComparePhoto[] = (set?.photos ?? []).map((photo) => ({ index: photo.index, slot: photo.slot, url: sent.urlOf(photo.index) }));
+  const sizeQuestion = run?.status === 'WAITING_ANSWER' ? run.questions.find(isSizeQuestion) ?? null : null;
 
   return (
     <section className="space-y-4" data-testid="photo-model-page">
@@ -173,6 +209,8 @@ export function VendorPhotoModelPage() {
             onUploaded={refresh}
             onConsentUnreleased={() => setUnreleased(true)}
             onPendingChange={setPendingPhotos}
+            onSent={sent.onSent}
+            roundsLeft={state.limits?.roundsLeft ?? null}
           />
         ))}
 
@@ -207,8 +245,27 @@ export function VendorPhotoModelPage() {
         />
       )}
 
-      {/* The newest version of a live run. An ended run's files are deleted, so only its outcome is shown above. */}
-      {run?.canCancel && newest && <PhotoModelVersionCard key={newest.id} version={newest} questions={run.questions} />}
+      {sizeQuestion && <PhotoModelSizeQuestion key={sizeQuestion.id} question={sizeQuestion} onSend={(input) => sizeAnswer.mutateAsync(input)} />}
+
+      {run && state.limits && (run.canCancel || run.versions.length > 0) && <PhotoModelLimitsCard limits={state.limits} run={run} />}
+
+      {/* The version on screen of a live run, with the compare view, corrections and answers. */}
+      {run?.canCancel && shown && (
+        <PhotoModelWorkbench
+          productId={product.data.id}
+          run={run}
+          limits={state.limits}
+          version={shown}
+          isNewest={shown.id === newest?.id}
+          photos={photos}
+          round={round}
+          onRound={setRound}
+          onBackToNewest={() => show(null)}
+          formRef={formRef}
+        />
+      )}
+      {/* An ended run's files are deleted: its outcome is shown above, and its records stay in the history below. */}
+      {run && <PhotoModelHistory run={run} shownVersionId={shown?.id ?? null} onShow={(versionId) => show(versionId)} canResend={state.limits?.canCorrect === true} onResend={resend} />}
     </section>
   );
 }
