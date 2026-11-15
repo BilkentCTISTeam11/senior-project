@@ -6,7 +6,7 @@ import { Button } from '../../../components/ui/Button';
 import { cn } from '../../../lib/cn';
 import { useHeldBlob } from '../../../lib/heldBlob';
 import { type PhotoModelCheck, type PhotoModelQuestion, type PhotoModelVersion, type PhotoModelView } from '../../../vendor/photoModel.api';
-import { fileGone, photoModelErrorText, type PhotoModelText, usePhotoModelText, useRetryWait } from './photoModelText';
+import { checkRowSentence, fileGone, photoModelErrorText, type PhotoModelText, usePhotoModelText, useRetryWait } from './photoModelText';
 
 const ModelCanvas = lazy(() => import('../../../components/catalog/ModelCanvas'));
 
@@ -45,7 +45,7 @@ export function checkSentences(
   let team = false;
   for (const row of checks) {
     if (row.level === 'OK') continue;
-    const sentence = text(`version.checks.${row.level}.${row.code}`);
+    const sentence = checkRowSentence(text, row);
     if (row.level === 'NOT_CHECKED') {
       if (sentence && !unchecked.includes(sentence)) unchecked.push(sentence);
       else if (!sentence && (row.question || row.reshoot)) other = true;

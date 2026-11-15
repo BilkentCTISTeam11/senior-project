@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import en from '../../../i18n/locales/en.json';
 import tr from '../../../i18n/locales/tr.json';
 import { acceptBodyOf, acceptRequirementsOf, checkIsTeam, photoModelOf } from '../../../vendor/photoModel.api';
+import { MODEL_OUTCOME_REASONS } from './PhotoModelRunCard';
 import { cleanSentence, roundInput, type RoundDraft } from './roundDraft';
 
 /**
@@ -21,6 +22,8 @@ type ServerModules = {
   vendorCheckAction: (row: { code: string; layer: string; level: string; question: boolean; reshoot: boolean }) => string;
   vendorChecksOf: (checks: unknown) => { code: string; layer: string; level: string; question: boolean; reshoot: boolean; action: string }[];
   VENDOR_RUN_REASONS: readonly string[];
+  /** Rule 23 (a): the reason of a turned-down model from its cause (`turned-down.ts`); MODEL_TURNED_DOWN for none. */
+  turnedDownReasonOf: (cause: 'TEAM' | 'CHECKS' | 'CONSENT_GONE' | null) => string;
   /** `@keyif/photo-model`'s builder issue codes (`checks/table.ts`), which the API's TEAM rule reads. */
   BUILDER_ISSUE_LEVEL: Readonly<Record<string, unknown>>;
 };
@@ -177,6 +180,19 @@ describe('the accept step against the server\'s own accept rules (review of f25b
       expect((en.vendorPhotoModel.run.reason as Record<string, string>)[reason], `en ${reason}`).toBeTruthy();
       expect((tr.vendorPhotoModel.run.reason as Record<string, string>)[reason], `tr ${reason}`).toBeTruthy();
     }
-    expect(server.VENDOR_RUN_REASONS).toEqual(expect.arrayContaining(['MODEL_APPROVED', 'MODEL_TURNED_DOWN', 'MODEL_NOT_PROCESSED']));
+    expect(server.VENDOR_RUN_REASONS).toEqual(expect.arrayContaining([
+      'MODEL_APPROVED', 'MODEL_TURNED_DOWN', 'MODEL_NOT_PROCESSED', 'MODEL_TURNED_DOWN_BY_TEAM', 'MODEL_TURNED_DOWN_BY_CHECKS', 'MODEL_TURNED_DOWN_CONSENT_GONE',
+    ]));
+  });
+
+  it('OC-00 rule 23 (a): every reason the server derives for a turned-down model is a reason of the list, with its own sentence, and the page reads it as a model outcome', () => {
+    const derived = [server.turnedDownReasonOf('TEAM'), server.turnedDownReasonOf('CHECKS'), server.turnedDownReasonOf('CONSENT_GONE'), server.turnedDownReasonOf(null)];
+    expect(derived).toEqual(['MODEL_TURNED_DOWN_BY_TEAM', 'MODEL_TURNED_DOWN_BY_CHECKS', 'MODEL_TURNED_DOWN_CONSENT_GONE', 'MODEL_TURNED_DOWN']);
+    for (const reason of derived) {
+      expect(server.VENDOR_RUN_REASONS).toContain(reason);
+      expect(MODEL_OUTCOME_REASONS).toContain(reason);
+      expect((en.vendorPhotoModel.run.reason as Record<string, string>)[reason], `en ${reason}`).toBeTruthy();
+      expect((tr.vendorPhotoModel.run.reason as Record<string, string>)[reason], `tr ${reason}`).toBeTruthy();
+    }
   });
 });

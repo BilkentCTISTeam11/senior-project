@@ -18,16 +18,20 @@ export function runReasonText(text: PhotoModelText, reason: string | null): stri
 /**
  * Review of f25b24c6 (M1): the reasons that say what became of an ACCEPTED model (`vendor-projection.ts`), not that a
  * round failed: no "the last attempt did not finish" before them. MODEL_APPROVED is stored when the run ends with its
- * approved model (status EXPIRED); the other two are derived for an idle run whose accepted model was turned down (by our
- * team, by the automatic file checks, or automatically because the photos or a consent are no longer valid) or could not
- * be processed (status READY again).
+ * approved model (status EXPIRED); the others are derived for an idle run whose accepted model was turned down or could
+ * not be processed (status READY again). OC-00 rule 23 (a): a turned-down model names its cause (our team, the automatic
+ * file checks, the photos or a consent no longer valid), each with its own sentence; MODEL_TURNED_DOWN is the API's word
+ * when the cause cannot be told.
  */
-export const MODEL_OUTCOME_REASONS: readonly string[] = ['MODEL_APPROVED', 'MODEL_TURNED_DOWN', 'MODEL_NOT_PROCESSED'];
+export const MODEL_OUTCOME_REASONS: readonly string[] = [
+  'MODEL_APPROVED', 'MODEL_TURNED_DOWN', 'MODEL_NOT_PROCESSED',
+  'MODEL_TURNED_DOWN_BY_TEAM', 'MODEL_TURNED_DOWN_BY_CHECKS', 'MODEL_TURNED_DOWN_CONSENT_GONE',
+];
 
 /**
  * What the page knows of the photo set, from its own read: `live` (the product has a live set), `gone` (the read answered:
- * none), `unknown` (no answer yet, or it failed). The projection does not say who turned a model down; the set is the one
- * thing that tells the two outcomes apart: with the set gone (withdrawn, expired) the run ends soon (`DUE_RUN`).
+ * none), `unknown` (no answer yet, or it failed). The reason says who turned a model down; what the vendor can do next
+ * depends on the set: with the set gone (withdrawn, expired) the run ends soon (`DUE_RUN`).
  */
 export type RunPhotos = 'live' | 'gone' | 'unknown';
 

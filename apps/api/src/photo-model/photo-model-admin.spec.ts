@@ -14,7 +14,7 @@ import { PhotoModelAdminReview } from './photo-model-admin-review';
 import type { CorrectionRow, PhotoModelRoundStore, QuestionRow } from './round-store';
 import { PHOTO_MODEL_PURGE_GRACE_SECONDS, type PhotoModelRunRow, type PhotoModelRunStore, type PhotoModelVersionRow } from './run-store';
 import { photoModelGlbKey, photoModelRenderKey, PHOTO_MODEL_VIEWS } from './storage-keys';
-import { vendorLimitsOf, vendorRunOf } from './vendor-projection';
+import { turnedDownReasonOf, VENDOR_RUN_REASONS, vendorLimitsOf, vendorRunOf } from './vendor-projection';
 import { DEFAULT_CONSENT_POLICY } from '../users/consent';
 
 /**
@@ -284,6 +284,27 @@ describe('OC-10a review: the admin\'s gates on a photo model (M1, M3) and its ow
     expect(vendorRunOf('p1', run, ready, [], { corrections: [], answered: [], inReview: false, acceptedModelStatus: 'VALIDATED' }).canCancel).toBe(false);
     expect(vendorRunOf('p1', run, ready, [], { corrections: [], answered: [], inReview: true, acceptedModelStatus: 'ADMIN_REVIEW' }).canCancel).toBe(false);
     expect(vendorRunOf('p1', run, ready, [], { corrections: [], answered: [], inReview: false, acceptedModelStatus: 'REJECTED' }).canCancel).toBe(true);
+  });
+
+  it('rule 23 (a): a turned-down model reads its cause (team, file checks, photos or consent gone); MODEL_TURNED_DOWN when the cause is not known', () => {
+    const ready = [versionRow(1)];
+    const history = { corrections: [], answered: [], inReview: false, acceptedModelStatus: 'REJECTED' };
+    for (const status of ['READY', 'ACCEPTED'] as const) {
+      const run = runRow({ status });
+      expect(vendorRunOf('p1', run, ready, [], { ...history, acceptedModelTurnedDownBy: 'TEAM' })).toMatchObject({ status: 'READY', reason: 'MODEL_TURNED_DOWN_BY_TEAM' });
+      expect(vendorRunOf('p1', run, ready, [], { ...history, acceptedModelTurnedDownBy: 'CHECKS' })).toMatchObject({ status: 'READY', reason: 'MODEL_TURNED_DOWN_BY_CHECKS' });
+      expect(vendorRunOf('p1', run, ready, [], { ...history, acceptedModelTurnedDownBy: 'CONSENT_GONE' })).toMatchObject({ status: 'READY', reason: 'MODEL_TURNED_DOWN_CONSENT_GONE' });
+      expect(vendorRunOf('p1', run, ready, [], { ...history, acceptedModelTurnedDownBy: null }).reason).toBe('MODEL_TURNED_DOWN');
+      expect(vendorRunOf('p1', run, ready, [], history).reason).toBe('MODEL_TURNED_DOWN');
+    }
+    // The cause says nothing unless the model is REJECTED: a model in review, approved or not processed reads as before.
+    const run = runRow({ status: 'ACCEPTED' });
+    expect(vendorRunOf('p1', run, ready, [], { ...history, acceptedModelStatus: 'FAILED', acceptedModelTurnedDownBy: 'TEAM' }).reason).toBe('MODEL_NOT_PROCESSED');
+    expect(vendorRunOf('p1', run, ready, [], { ...history, inReview: true, acceptedModelStatus: 'ADMIN_REVIEW', acceptedModelTurnedDownBy: 'TEAM' }).reason).toBeNull();
+    // A stored code (a later round's failure) still comes first.
+    expect(vendorRunOf('p1', runRow({ status: 'READY', failureCode: 'RENDER_FAILED' }), ready, [], { ...history, acceptedModelTurnedDownBy: 'TEAM' }).reason).toBe('COULD_NOT_RENDER');
+    expect(turnedDownReasonOf(undefined)).toBe('MODEL_TURNED_DOWN');
+    for (const reason of ['MODEL_TURNED_DOWN_BY_TEAM', 'MODEL_TURNED_DOWN_BY_CHECKS', 'MODEL_TURNED_DOWN_CONSENT_GONE', 'MODEL_TURNED_DOWN'] as const) expect(VENDOR_RUN_REASONS).toContain(reason);
   });
 
   it('a failed round never reads the run\'s END code as its reason (an approval, the photos\' end)', () => {

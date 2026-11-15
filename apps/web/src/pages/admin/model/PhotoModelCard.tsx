@@ -6,6 +6,7 @@ import { isApiError } from '../../../api/client';
 import { BeforeAfterViewer } from '../../../components/capture/BeforeAfterViewer';
 import { useHeldBlob } from '../../../lib/heldBlob';
 import { CORRECTION_COUNT_KEYS, type PhotoModelAnswerValue, type PhotoModelView, PHOTO_MODEL_VIEWS } from '../../../vendor/photoModel.api';
+import { checkRowSentence, usePhotoModelText } from '../../vendor/photoModel/photoModelText';
 import { type AdminAcceptedFail, type AdminPhotoModel, type AdminPhotoModelCheck, adminPhotoModelOf } from './photoModelAdmin';
 
 const ModelCanvas = lazy(() => import('../../../components/catalog/ModelCanvas'));
@@ -153,8 +154,15 @@ function Preview({ assetId, apiPath }: { assetId: string; apiPath: string | null
   );
 }
 
+/**
+ * One check row: its code, then (OC-00 rule 23 (b)) the sentence the vendor saw for it, by the vendor page's own function and
+ * keys (`checkRowSentence`, `vendorPhotoModel.version.checks.*`) in the admin's current language. A row the vendor read no
+ * sentence for (a pass, a code without one) shows the code alone. No score, band or cost (rule 21).
+ */
 function CheckRow({ row }: { row: AdminPhotoModelCheck }) {
   const { t } = useTranslation();
+  const vendorText = usePhotoModelText();
+  const vendorSentence = checkRowSentence(vendorText, row);
   const facts = [
     t(`${P}.level.${row.level}`, { defaultValue: row.level }),
     t(`${P}.layer`, { layer: t(`${P}.layers.${row.layer}`, { defaultValue: row.layer }) }),
@@ -164,6 +172,7 @@ function CheckRow({ row }: { row: AdminPhotoModelCheck }) {
   return (
     <li data-check-row={row.code} data-check-level={row.level} className="space-y-1 rounded-[9px] border border-ink-200 p-3">
       <p className="font-mono text-[12px] font-semibold text-ink-950 [overflow-wrap:anywhere]">{row.code}</p>
+      {vendorSentence && <p data-check-vendor-sentence className="text-ink-900">{vendorSentence}</p>}
       <p>{facts.join(' · ')}</p>
       {row.detail.length > 0 && (
         <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[12px]" data-check-detail>

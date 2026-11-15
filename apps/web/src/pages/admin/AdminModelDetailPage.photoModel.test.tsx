@@ -232,6 +232,48 @@ describe('PhotoModelCard on the admin model detail', () => {
     expect(versions[1]).toContain('Version 1 · First model · Ready');
   });
 
+  it('OC-00 rule 23 (b): each check row is its code plus the sentence the vendor saw, by the vendor\'s own function, in the admin\'s language; a row without one is the code alone', async () => {
+    const VC = en.vendorPhotoModel.version.checks;
+    const TC = tr.vendorPhotoModel.version.checks;
+    const checks = [
+      ...(photoModel().acceptedVersion.checks as Record<string, unknown>[]),
+      { code: 'COLOUR_DIFFERS', layer: 'materials', level: 'FLAG', question: false, reshoot: false, independent: null, calibrated: null, detail: null },
+      { code: 'GLB_VALIDATION', layer: 'file', level: 'OK', question: false, reshoot: false, independent: null, calibrated: null, detail: null },
+      { code: 'NEW_CHECK', layer: 'structure', level: 'FAIL', question: false, reshoot: false, independent: null, calibrated: null, detail: null },
+    ];
+    const sentenceOf = (code: string) => host.querySelector(`[data-check-row="${code}"] [data-check-vendor-sentence]`)?.textContent ?? null;
+    await render(asset({ photoModel: photoModel({}, { checks }) }));
+    // The vendor's version card reads `version.checks.<level>.<code>`: the same text here.
+    expect(sentenceOf('PARTS_INTERSECT')).toBe(VC.FAIL.PARTS_INTERSECT);
+    expect(sentenceOf('PATTERN_SEAM')).toBe(VC.FAIL.PATTERN_SEAM);
+    expect(sentenceOf('DETAIL_UNCHECKED')).toBe(VC.NOT_CHECKED.DETAIL_UNCHECKED);
+    expect(sentenceOf('COLOUR_DIFFERS')).toBe(VC.FLAG.COLOUR_DIFFERS);
+    // The code stays the row's first line.
+    expect(host.querySelector('[data-check-row="PARTS_INTERSECT"] p')!.textContent).toBe('PARTS_INTERSECT');
+    // A pass (the vendor read nothing for it) and a code with no sentence: the code alone, never a key.
+    expect(sentenceOf('GLB_VALIDATION')).toBeNull();
+    expect(sentenceOf('NEW_CHECK')).toBeNull();
+    expect(host.querySelector('[data-check-row="NEW_CHECK"] p')!.textContent).toBe('NEW_CHECK');
+    expect(host.innerHTML).not.toMatch(/vendorPhotoModel\.|version\.checks\./);
+    // Rule 21: no score, band or cost comes with the sentences.
+    expect(card()!.textContent).not.toMatch(/GOOD|NEEDS_WORK|RESHOOT|\b91\b|0\.4|score|cost|puan|maliyet/i);
+
+    // The admin's language: Turkish.
+    act(() => root.unmount());
+    root = createRoot(host);
+    await act(async () => { await i18n.changeLanguage('tr'); });
+    try {
+      await render(asset({ photoModel: photoModel({}, { checks }) }));
+      expect(sentenceOf('PARTS_INTERSECT')).toBe(TC.FAIL.PARTS_INTERSECT);
+      expect(sentenceOf('DETAIL_UNCHECKED')).toBe(TC.NOT_CHECKED.DETAIL_UNCHECKED);
+      expect(sentenceOf('COLOUR_DIFFERS')).toBe(TC.FLAG.COLOUR_DIFFERS);
+      expect(sentenceOf('NEW_CHECK')).toBeNull();
+      expect(TC.FAIL.PARTS_INTERSECT).not.toBe(VC.FAIL.PARTS_INTERSECT);
+    } finally {
+      await act(async () => { await i18n.changeLanguage('en'); });
+    }
+  });
+
   it('every round with the satıcı\'s words as plain text, marks, counts and answers (the MODEL question\'s own text)', async () => {
     await render(asset());
     const rounds = host.querySelector('[data-testid="photo-model-rounds"]')!;

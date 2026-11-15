@@ -7,7 +7,7 @@ import {
   type PhotoModelVersion, PHOTO_MODEL_VIEWS, type PhotoModelView,
 } from '../../../vendor/photoModel.api';
 import { runReasonText } from './PhotoModelRunCard';
-import { dateTimeText, type PhotoModelText, usePhotoModelText } from './photoModelText';
+import { checkRowSentence, dateTimeText, type PhotoModelText, usePhotoModelText } from './photoModelText';
 
 /**
  * The check rows that changed from `before` to `after`, as sentences: a finding (FAIL or FLAG) that is new, and one that
@@ -23,7 +23,7 @@ export function changedChecks(text: PhotoModelText, before: readonly PhotoModelC
   const sentences = (rows: PhotoModelCheck[]) => [
     ...new Set(
       rows.flatMap((row) => {
-        const sentence = text(`version.checks.${row.level}.${row.code}`);
+        const sentence = checkRowSentence(text, row);
         if (!sentence) other = true;
         return sentence ? [sentence] : [];
       }),

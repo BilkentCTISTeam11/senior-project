@@ -1122,7 +1122,14 @@ by the judge. New `PhotoModelAcceptSweep` (60 s, whatever the switch says).
 - **Minors.** (1) every asset keeps its own acceptance (`photo_model_accepts.acceptance`, with `assetId` and
   `replacesAssetId`); the admin block reads it and says `linked`. (2) Derived in the vendor's projection, not stored: an
   idle run whose newest accepted model is REJECTED or FAILED, with nothing in review, reads `READY` with reason
-  `MODEL_TURNED_DOWN` or `MODEL_NOT_PROCESSED`. (3) A run ended after its model's approval has the end code
+  `MODEL_TURNED_DOWN` or `MODEL_NOT_PROCESSED`. OC-00 rule 23 (a), 2026-11-15: a REJECTED model names its cause, read
+  from the asset row by `turnedDownCauseOf` (`turned-down.ts`; no migration): `MODEL_TURNED_DOWN_BY_TEAM` (an admin's
+  reject: `reviewed_at` / `reviewed_by_id` set), `MODEL_TURNED_DOWN_CONSENT_GONE` (the accept sweep: no review, reason
+  exactly `CONSENT_GONE_REJECTION`), `MODEL_TURNED_DOWN_BY_CHECKS` (the worker's file checks: no review, the worker's
+  `issueReason` JSON); `MODEL_TURNED_DOWN` stays for a row none of these wrote. The admin's note and the worker's issues
+  are not sent. Rule 23 (b): the admin card shows each check row's code plus the vendor's sentence for it
+  (`checkRowSentence`, the vendor page's own function and keys, in the admin's language); the code alone when there is
+  none. (3) A run ended after its model's approval has the end code
   `MODEL_APPROVED` (vendor reason `MODEL_APPROVED`); a failed round never takes an end code as its reason. (4) `canCancel`
   is false while in review. (5) A failed delete of a refused accept's copy does not change the answer. (6) The accept's
   transaction is retried once on a deadlock. (7) An accept's queue refusal says "accept again". (8) The shared intake's

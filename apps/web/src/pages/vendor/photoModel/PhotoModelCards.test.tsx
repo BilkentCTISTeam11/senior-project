@@ -208,7 +208,35 @@ describe('PhotoModelRunCard: every state of a run, in the vendor\'s terms', () =
       expect(body()).not.toContain(EN.run.lastRoundFailed);
       expect(body()).not.toContain('MODEL_NOT_PROCESSED');
     });
-    it.each(['MODEL_APPROVED', 'MODEL_TURNED_DOWN', 'MODEL_NOT_PROCESSED'] as const)('%s has its own sentence in tr and en', (reason) => {
+    // OC-00 rule 23 (a): the API names the cause of a turned-down model; each has its own sentence, then the set's line.
+    it.each(['MODEL_TURNED_DOWN_BY_TEAM', 'MODEL_TURNED_DOWN_BY_CHECKS', 'MODEL_TURNED_DOWN_CONSENT_GONE'] as const)('%s: READY again, its own sentence, then what the set allows; no code, no "last attempt"', async (reason) => {
+      await show(stateOf(wireRun({ status: 'READY', reason })), { photos: 'live' });
+      expect(outcome()!.getAttribute('data-reason')).toBe(reason);
+      expect(outcome()!.textContent).toBe(`${EN.run.reason[reason]}${EN.run.modelNext.live}`);
+      expect(body()).not.toContain(EN.run.lastRoundFailed);
+      expect(body()).not.toContain(reason);
+      // Not the neutral sentence that lists every cause.
+      expect(body()).not.toContain(EN.run.reason.MODEL_TURNED_DOWN);
+      await show(stateOf(wireRun({ status: 'READY', reason })), { photos: 'gone' });
+      expect(outcome()!.textContent).toBe(`${EN.run.reason[reason]}${EN.run.modelNext.gone}`);
+      // In Turkish, the same sentence of the cause and the same follow-up line.
+      const trI18n = await captureTestI18n({ lng: 'tr' });
+      await show(stateOf(wireRun({ status: 'READY', reason })), { photos: 'live' }, trI18n);
+      expect(outcome()!.textContent).toBe(`${TR.run.reason[reason]}${TR.run.modelNext.live}`);
+    });
+    it('the three causes read three different sentences, none of them the neutral one, in tr and en', () => {
+      for (const locale of [EN, TR]) {
+        const sentences = ['MODEL_TURNED_DOWN_BY_TEAM', 'MODEL_TURNED_DOWN_BY_CHECKS', 'MODEL_TURNED_DOWN_CONSENT_GONE', 'MODEL_TURNED_DOWN'].map((reason) => locale.run.reason[reason as 'MODEL_TURNED_DOWN']);
+        expect(new Set(sentences).size).toBe(4);
+      }
+      expect(EN.run.reason.MODEL_TURNED_DOWN_BY_TEAM).toContain('Our team');
+      expect(TR.run.reason.MODEL_TURNED_DOWN_BY_TEAM).toContain('ekibimiz');
+      expect(EN.run.reason.MODEL_TURNED_DOWN_BY_CHECKS).toContain('automatic file checks');
+      expect(TR.run.reason.MODEL_TURNED_DOWN_BY_CHECKS).toContain('otomatik dosya kontrollerinden');
+      expect(EN.run.reason.MODEL_TURNED_DOWN_CONSENT_GONE).toContain('no longer valid');
+      expect(TR.run.reason.MODEL_TURNED_DOWN_CONSENT_GONE).toContain('artık geçerli olmadığı');
+    });
+    it.each(['MODEL_APPROVED', 'MODEL_TURNED_DOWN', 'MODEL_NOT_PROCESSED', 'MODEL_TURNED_DOWN_BY_TEAM', 'MODEL_TURNED_DOWN_BY_CHECKS', 'MODEL_TURNED_DOWN_CONSENT_GONE'] as const)('%s has its own sentence in tr and en', (reason) => {
       expect(EN.run.reason[reason]).toMatch(/\.$/);
       expect(TR.run.reason[reason]).toMatch(/\.$/);
       expect(TR.run.reason[reason]).not.toBe(TR.run.reason.unknown);

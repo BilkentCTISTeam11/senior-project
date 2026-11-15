@@ -7523,6 +7523,9 @@
         "MODEL_APPROVED": "Our team approved the model you accepted; it stays with your product. The run ended with it; the run's images, files and your photos are deleted.",
         "MODEL_TURNED_DOWN": "The model you accepted was turned down and will not be published. It may have been turned down by our team, by the automatic file checks, or because the photos or the consent are no longer valid.",
         "MODEL_NOT_PROCESSED": "The model you accepted could not be processed; it did not reach our team's review.",
+        "MODEL_TURNED_DOWN_BY_TEAM": "Our team turned down the model you accepted; it will not be published.",
+        "MODEL_TURNED_DOWN_BY_CHECKS": "The model you accepted did not pass the automatic file checks; it will not be published.",
+        "MODEL_TURNED_DOWN_CONSENT_GONE": "The model you accepted was turned down automatically because its photos or the consent to use them are no longer valid; it will not be published.",
         "unknown": "The run could not be finished. Try again; if it happens again, ask our team."
       },
       "expires": "If you accept a version, accept it below before {{date}}. The run ends on that date, or earlier if the photos are deleted or replaced before; its images and model file are deleted after that.",

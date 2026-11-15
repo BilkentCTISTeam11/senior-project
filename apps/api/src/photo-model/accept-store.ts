@@ -4,6 +4,7 @@ import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { hasScoreKey } from './run-state';
 import { ASSET_ON_ITS_WAY, LIVE_RUN, PhotoModelStoreError, type PhotoModelDb } from './run-store';
+import { turnedDownCauseOf, type TurnedDownCause } from './turned-down';
 
 /**
  * OC-10a part 10 review (M2, M3, M4, minor 1): the statements on `photo_model_accepts`, one row per accept (= per asset).
@@ -189,11 +190,15 @@ export class PhotoModelAcceptStore {
    * Minor 2: the newest accept of a run that made an asset, with the asset's status (the vendor is told when it was turned
    * down by the pipeline or the team). Null when the run made none.
    */
-  async newestOfRun(runId: string, db: PhotoModelDb = this.prisma): Promise<{ assetId: string; status: string } | null> {
-    const [row] = await db.$queryRaw<{ asset_id: string; status: string }[]>`
-      SELECT p.asset_id, a.status::text AS status FROM photo_model_accepts p JOIN assets_3d a ON a.id = p.asset_id
+  async newestOfRun(runId: string, db: PhotoModelDb = this.prisma): Promise<{ assetId: string; status: string; turnedDownBy: TurnedDownCause | null } | null> {
+    // Rule 23 (a): who turned it down, from the row (`turnedDownCauseOf`); the reason text itself goes no further than here.
+    const [row] = await db.$queryRaw<{ asset_id: string; status: string; reviewed_at: Date | null; reviewed_by_id: string | null; rejection_reason: string | null }[]>`
+      SELECT p.asset_id, a.status::text AS status, a.reviewed_at, a.reviewed_by_id, a.rejection_reason
+      FROM photo_model_accepts p JOIN assets_3d a ON a.id = p.asset_id
       WHERE p.run_id = ${runId} ORDER BY p.created_at DESC, p.id DESC LIMIT 1`;
-    return row ? { assetId: row.asset_id, status: row.status } : null;
+    if (!row) return null;
+    const turnedDownBy = turnedDownCauseOf({ status: row.status, reviewedAt: row.reviewed_at, reviewedById: row.reviewed_by_id, rejectionReason: row.rejection_reason });
+    return { assetId: row.asset_id, status: row.status, turnedDownBy };
   }
 
   /**

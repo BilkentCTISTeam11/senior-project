@@ -12,11 +12,11 @@ import { CONSENT_POLICY, type ConsentPolicy, objectCaptureRequiredVersion } from
 import { PhotoModelAcceptStore } from './accept-store';
 import { PhotoModelRunStore } from './run-store';
 import { PHOTO_MODEL_PURGE_BATCH, PHOTO_MODEL_PURGE_TICK_MS } from './runner-rules';
+import { CONSENT_GONE_CODE, CONSENT_GONE_REJECTION } from './turned-down';
 
-/** The asset's reason when its photos or a consent were withdrawn while it waited for the team (M3); the admin and the vendor read it. */
-export const CONSENT_GONE_REJECTION = 'Fotoğraflar ya da kullanım izni geri çekildi; bu model yayımlanamaz. (PHOTO_MODEL_CONSENT_GONE)';
-/** Review of 82ad7418 (m1): the reason code of that automatic rejection, in its audit entry's metadata. */
-export const CONSENT_GONE_CODE = 'PHOTO_MODEL_CONSENT_GONE';
+// Rule 23 (a): the two constants live in `turned-down.ts` (a pure module the vendor projection reads to tell the causes
+// of a turned-down model apart); exported here as before.
+export { CONSENT_GONE_CODE, CONSENT_GONE_REJECTION };
 /** The `actor_id` of an audit entry the system wrote (no person decided). The audit log shows it as is. */
 export const SYSTEM_AUDIT_ACTOR = 'system';
 /**

@@ -15,6 +15,7 @@ import { CHECK_ROW_QUESTIONS } from './runner-rules';
 import { PHOTO_MODEL_END_CODES, type PhotoModelRunStatus, type PhotoModelStep, type RoundStart } from './run-state';
 import type { PhotoModelRunRow, PhotoModelVersionRow } from './run-store';
 import { parsePhotoModelKey, parseRenders, type PhotoModelView } from './storage-keys';
+import type { TurnedDownCause } from './turned-down';
 
 export const VENDOR_RUN_STATUSES = ['WORKING', 'WAITING_BUDGET', 'WAITING_ANSWER', 'READY', 'ACCEPTED', 'FAILED', 'CANCELLED', 'EXPIRED'] as const;
 export type VendorRunStatus = (typeof VENDOR_RUN_STATUSES)[number];
@@ -41,8 +42,11 @@ export const VENDOR_RUN_REASONS = [
   'CANCELLED_BY_VENDOR', 'PHOTOS_REPLACED', 'PHOTOS_GONE', 'CONSENT_WITHDRAWN', 'PRODUCT_GONE', 'ENDED_BY_TEAM',
   'NOT_READY', 'PHOTOS_UNREADABLE', 'PHOTOS_CHANGED', 'COULD_NOT_BUILD', 'COULD_NOT_RENDER', 'PRODUCT_LIMIT', 'SERVICE_UNAVAILABLE', 'INTERNAL',
   // Review of part 10: the accepted model was approved (minor 3: the run then ends with it); the accepted model was turned
-  // down by the team or by the automatic file checks, or could not be processed (minor 2: the run is READY again).
+  // down, or could not be processed (minor 2: the run is READY again).
   'MODEL_APPROVED', 'MODEL_TURNED_DOWN', 'MODEL_NOT_PROCESSED',
+  // Rule 23 (a): which of the three causes turned it down (`turnedDownCauseOf`): our team, the automatic file checks, or the
+  // photos or a consent no longer valid. MODEL_TURNED_DOWN stays for a rejection whose cause the row does not say.
+  'MODEL_TURNED_DOWN_BY_TEAM', 'MODEL_TURNED_DOWN_BY_CHECKS', 'MODEL_TURNED_DOWN_CONSENT_GONE',
 ] as const;
 export type VendorRunReason = (typeof VENDOR_RUN_REASONS)[number];
 
@@ -55,6 +59,15 @@ const REASON: Readonly<Record<string, VendorRunReason>> = {
   PRODUCT_CAPPED: 'PRODUCT_LIMIT',
   MODEL_APPROVED: 'MODEL_APPROVED',
 };
+
+const TURNED_DOWN: Readonly<Record<TurnedDownCause, VendorRunReason>> = {
+  TEAM: 'MODEL_TURNED_DOWN_BY_TEAM', CHECKS: 'MODEL_TURNED_DOWN_BY_CHECKS', CONSENT_GONE: 'MODEL_TURNED_DOWN_CONSENT_GONE',
+};
+
+/** Rule 23 (a): the reason of a turned-down accepted model: its cause's own, else (the cause is not known) MODEL_TURNED_DOWN. */
+export function turnedDownReasonOf(cause: TurnedDownCause | null | undefined): VendorRunReason {
+  return (cause && TURNED_DOWN[cause]) || 'MODEL_TURNED_DOWN';
+}
 
 /** The vendor's word for a stored code: its own row above, `SERVICE_UNAVAILABLE` for every fault of the provider, else `INTERNAL`. */
 export function vendorReasonOf(code: string | null): VendorRunReason | null {
@@ -413,16 +426,19 @@ export function vendorRunOf(
     corrections: readonly CorrectionRow[]; answered: readonly QuestionRow[]; inReview?: boolean;
     /** Review minor 2: the status of the asset the run's newest accept made (null: none was accepted). */
     acceptedModelStatus?: string | null;
+    /** Rule 23 (a): who turned that asset down (`turnedDownCauseOf`); null or left out: not known. */
+    acceptedModelTurnedDownBy?: TurnedDownCause | null;
   } = { corrections: [], answered: [] },
 ): VendorRunView {
   const live = LIVE.includes(run.status);
   const inReview = live && history.inReview === true;
   // Review minor 2, derived here (the API is not told when process-asset rejects or fails the copy): an idle run whose
-  // newest accepted model was turned down (the team, the automatic file checks) or could not be processed, with nothing on
-  // its way or in review, is READY to the vendor, with the reason. The row may still say ACCEPTED; every gate reads
-  // `hasAssetInReview`, never that status.
+  // newest accepted model was turned down (rule 23 (a): with its cause, when the row tells it) or could not be processed,
+  // with nothing on its way or in review, is READY to the vendor, with the reason. The row may still say ACCEPTED; every
+  // gate reads `hasAssetInReview`, never that status.
   const modelDown = live && !inReview && (run.status === 'READY' || run.status === 'ACCEPTED')
-    ? (history.acceptedModelStatus === 'REJECTED' ? 'MODEL_TURNED_DOWN' : history.acceptedModelStatus === 'FAILED' ? 'MODEL_NOT_PROCESSED' : null)
+    ? (history.acceptedModelStatus === 'REJECTED' ? turnedDownReasonOf(history.acceptedModelTurnedDownBy)
+      : history.acceptedModelStatus === 'FAILED' ? 'MODEL_NOT_PROCESSED' : null)
     : null;
   const status = modelDown ? 'READY' : STATUS[run.status];
   const ready = versions.filter((version) => version.status === 'READY').sort((a, b) => b.n - a.n);

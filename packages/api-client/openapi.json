@@ -10512,6 +10512,9 @@
               "MODEL_APPROVED",
               "MODEL_TURNED_DOWN",
               "MODEL_NOT_PROCESSED",
+              "MODEL_TURNED_DOWN_BY_TEAM",
+              "MODEL_TURNED_DOWN_BY_CHECKS",
+              "MODEL_TURNED_DOWN_CONSENT_GONE",
               null
             ],
             "type": [
@@ -10617,6 +10620,9 @@
               "MODEL_APPROVED",
               "MODEL_TURNED_DOWN",
               "MODEL_NOT_PROCESSED",
+              "MODEL_TURNED_DOWN_BY_TEAM",
+              "MODEL_TURNED_DOWN_BY_CHECKS",
+              "MODEL_TURNED_DOWN_CONSENT_GONE",
               null
             ],
             "type": [

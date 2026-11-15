@@ -1283,7 +1283,8 @@ describe('OC-10a part 10 review: accept rows, the accept sweep, the admin\'s gat
     // And it is not counted among the vendor's rejected models (the product detail's summary, the vendor insights).
     expect(await prisma.asset3D.count({ where: { id: asset!.id, status: 'REJECTED', ...NOT_A_SYSTEM_REJECTION } })).toBe(0);
     expect(await run(runId)).toMatchObject({ status: 'READY' });
-    expect((await a.service.view(f.vendorId, f.productId)).run).toMatchObject({ status: 'READY', reason: 'MODEL_TURNED_DOWN', inReview: false, canCancel: true });
+    // Rule 23 (a): the vendor reads this cause, not the neutral MODEL_TURNED_DOWN.
+    expect((await a.service.view(f.vendorId, f.productId)).run).toMatchObject({ status: 'READY', reason: 'MODEL_TURNED_DOWN_CONSENT_GONE', inReview: false, canCancel: true });
 
     // A withdrawn SET (consent kept) is the same.
     const g = await fixture();
@@ -1298,6 +1299,50 @@ describe('OC-10a part 10 review: accept rows, the accept sweep, the admin\'s gat
     expect(await refusal(b.admin.approve(assetG!.id, asAdmin))).toMatchObject({ status: 409, code: 'PHOTO_MODEL_CONSENT_GONE' });
     await b.sweep.runOnce();
     expect((await one('SELECT status FROM assets_3d WHERE id = $1', [assetG!.id])).status).toBe('REJECTED');
+    expect((await b.service.view(g.vendorId, g.productId)).run).toMatchObject({ reason: 'MODEL_TURNED_DOWN_CONSENT_GONE' });
+  });
+
+  it('rule 23 (a): a turned-down model tells its cause from the asset row: the team, the automatic file checks, the photos or a consent gone; else the neutral reason', async () => {
+    const turnedDown = async (turnDown: (assetId: string, ctx: { a: ReturnType<typeof acceptSetup>; f: Awaited<ReturnType<typeof fixture>> }) => Promise<unknown>) => {
+      const f = await fixture();
+      const t = setup();
+      const a = acceptSetup(t);
+      const runId = await t.start(f);
+      const version = await toReady(t, runId);
+      await a.accepts.accept({ vendorId: f.vendorId, productId: f.productId, versionId: version.id, userId: f.userId, body: ticks(version) });
+      const [asset] = await q('SELECT id FROM assets_3d WHERE product_id = $1', [f.productId]);
+      await turnDown(asset!.id, { a, f });
+      expect((await one('SELECT status FROM assets_3d WHERE id = $1', [asset!.id])).status).toBe('REJECTED');
+      const view = (await a.service.view(f.vendorId, f.productId)).run!;
+      expect(view).toMatchObject({ status: 'READY', inReview: false, canCancel: true });
+      // Neither the admin's note nor the worker's issue codes reach the vendor's view.
+      expect(JSON.stringify(view)).not.toMatch(/Ayaklar|TOO_MANY_TRIANGLES|GLB_INVALID|rejection/i);
+      return view.reason;
+    };
+
+    // The team: the admin's reject (reviewed_at, reviewed_by_id, an audit entry).
+    expect(await turnedDown(async (id, { a }) => {
+      await processed(id);
+      await a.admin.reject(id, { reason: 'Ayaklar yanlış' }, asAdmin);
+      expect(await one('SELECT reviewed_at IS NOT NULL AS reviewed, reviewed_by_id FROM assets_3d WHERE id = $1', [id])).toEqual({ reviewed: true, reviewed_by_id: asAdmin.id });
+    })).toBe('MODEL_TURNED_DOWN_BY_TEAM');
+
+    // The automatic file checks: what the worker's pipeline writes (`updateAsset` with `issueReason`), no review. The run is
+    // not told (the row still says ACCEPTED); the projection reads it READY.
+    const workerReason = JSON.stringify({ issues: [{ code: 'TOO_MANY_TRIANGLES', params: { triangles: 900000 } }], text: 'Too many triangles.' });
+    expect(await turnedDown((id) => q(`UPDATE assets_3d SET status = 'REJECTED', rejection_reason = $2, updated_at = now() WHERE id = $1`, [id, workerReason]))).toBe('MODEL_TURNED_DOWN_BY_CHECKS');
+    const conversionReason = JSON.stringify({ issues: [{ code: 'GLB_INVALID', params: {} }], text: 'The file is not a valid glTF binary.' });
+    expect(await turnedDown((id) => q(`UPDATE assets_3d SET status = 'REJECTED', rejection_reason = $2, updated_at = now() WHERE id = $1`, [id, conversionReason]))).toBe('MODEL_TURNED_DOWN_BY_CHECKS');
+
+    // The photos or a consent gone: the accept sweep's system rejection (no review, its own reason).
+    expect(await turnedDown(async (id, { a, f }) => {
+      await processed(id);
+      await evidence.withdrawByVendor(f.vendorId, f.evidenceId);
+      expect(await a.sweep.runOnce()).toMatchObject({ rejected: 1 });
+    })).toBe('MODEL_TURNED_DOWN_CONSENT_GONE');
+
+    // A row none of these wrote (no review, a reason that is neither the sweep's nor the worker's): the neutral reason.
+    expect(await turnedDown((id) => q(`UPDATE assets_3d SET status = 'REJECTED', rejection_reason = 'x', updated_at = now() WHERE id = $1`, [id]))).toBe('MODEL_TURNED_DOWN');
   });
 
   it('M4: a rejected model\'s raw copy and processed files are deleted after the grace and it names them no more; an approved one keeps its files; an orphan copy is deleted', async () => {

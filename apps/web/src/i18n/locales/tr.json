@@ -7516,6 +7516,9 @@
         "MODEL_APPROVED": "Kabul ettiğiniz model ekibimizce onaylandı ve ürününüzde duruyor. Çalışma bununla sona erdi; çalışmanın görüntüleri, dosyaları ve fotoğraflarınız silinir.",
         "MODEL_TURNED_DOWN": "Kabul ettiğiniz model reddedildi ve yayımlanmayacak. Ret ekibimizden, otomatik dosya kontrollerinden ya da fotoğrafların veya iznin artık geçerli olmamasından gelmiş olabilir.",
         "MODEL_NOT_PROCESSED": "Kabul ettiğiniz model işlenemedi; ekibimizin incelemesine ulaşmadı.",
+        "MODEL_TURNED_DOWN_BY_TEAM": "Kabul ettiğiniz model ekibimiz tarafından reddedildi ve yayımlanmayacak.",
+        "MODEL_TURNED_DOWN_BY_CHECKS": "Kabul ettiğiniz model otomatik dosya kontrollerinden geçemedi ve yayımlanmayacak.",
+        "MODEL_TURNED_DOWN_CONSENT_GONE": "Kabul ettiğiniz model, fotoğrafları ya da kullanım izni artık geçerli olmadığı için kendiliğinden reddedildi ve yayımlanmayacak.",
         "unknown": "Çalışma tamamlanamadı. Yeniden deneyin; sorun sürerse ekibimize başvurun."
       },
       "expires": "Bir sürümü kabul edecekseniz {{date}} tarihinden önce aşağıdan kabul edin. Çalışma o tarihte, fotoğraflar daha önce silinir ya da değiştirilirse daha erken sona erer; görüntüleri ve model dosyası ardından silinir.",

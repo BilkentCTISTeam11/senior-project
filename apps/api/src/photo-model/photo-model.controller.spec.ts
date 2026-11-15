@@ -63,7 +63,7 @@ describe('OC-10a photo-model routes', () => {
     // Part 10.
     lock: null as Record<string, unknown> | null, queueFails: false,
     // Review of part 10.
-    consentInTx: null as string | null, newestAccept: null as { assetId: string; status: string } | null, deleteFails: false,
+    consentInTx: null as string | null, newestAccept: null as { assetId: string; status: string; turnedDownBy?: 'TEAM' | 'CHECKS' | 'CONSENT_GONE' | null } | null, deleteFails: false,
   });
   /** The per-account counter's clock: moved an hour on before every test, so each starts with empty windows. */
   let clock = 0;
@@ -1071,6 +1071,13 @@ describe('OC-10a photo-model routes', () => {
       state.run = runRow({ status: 'ACCEPTED' });
       state.newestAccept = { assetId: 'asset-new', status: 'REJECTED' };
       expect((await http().get(base)).body.run).toMatchObject({ status: 'READY', reason: 'MODEL_TURNED_DOWN', inReview: false, canCancel: true });
+      // Rule 23 (a): the store's cause becomes its own reason on the wire.
+      for (const [turnedDownBy, reason] of [
+        ['TEAM', 'MODEL_TURNED_DOWN_BY_TEAM'], ['CHECKS', 'MODEL_TURNED_DOWN_BY_CHECKS'], ['CONSENT_GONE', 'MODEL_TURNED_DOWN_CONSENT_GONE'], [null, 'MODEL_TURNED_DOWN'],
+      ] as const) {
+        state.newestAccept = { assetId: 'asset-new', status: 'REJECTED', turnedDownBy };
+        expect((await http().get(base)).body.run, String(turnedDownBy)).toMatchObject({ status: 'READY', reason, inReview: false, canCancel: true });
+      }
       state.newestAccept = { assetId: 'asset-new', status: 'FAILED' };
       expect((await http().get(base)).body.run).toMatchObject({ status: 'READY', reason: 'MODEL_NOT_PROCESSED' });
       state.newestAccept = { assetId: 'asset-new', status: 'ADMIN_REVIEW' };

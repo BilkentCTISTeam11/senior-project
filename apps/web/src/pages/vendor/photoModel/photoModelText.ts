@@ -32,6 +32,16 @@ export function usePhotoModelText(): PhotoModelText {
 
 const WORD = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 
+/**
+ * The sentence a vendor reads for one check row (`version.checks.<level>.<code>`), or null when there is none: a pass says
+ * nothing, and a code this build has no sentence for has none. The vendor's version card and history use it, and the admin's
+ * photo-model card shows the same sentence beside the code (OC-00 rule 23 (b)).
+ */
+export function checkRowSentence(text: PhotoModelText, row: { level: string; code: string }): string | null {
+  if (row.level === 'OK' || !WORD.test(row.level) || !WORD.test(row.code)) return null;
+  return text(`version.checks.${row.level}.${row.code}`);
+}
+
 /** The labels of some slots, in the list's order, joined for a sentence. Slots without a label are left out. */
 export function slotNames(text: PhotoModelText, slots: readonly CapturePhotoSlot[]): string {
   return CAPTURE_PHOTO_SLOTS.filter((slot) => slots.includes(slot)).flatMap((slot) => text(capturePhotoSlotKey(slot)) ?? []).join(', ');
