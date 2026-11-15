@@ -16,6 +16,7 @@ import { type AssetRow, formatMb, type ModelRequestRow, useDeliverModel, useMode
 import { adminButton, adminLinkButton } from '../../admin/styles';
 import { Button } from '../../components/ui/Button';
 import { AdminWrite } from '../../admin/components/AdminWrite';
+import { aiColumnText } from './model/aiColumn';
 
 type Tab = 'review' | 'requests';
 
@@ -77,6 +78,8 @@ function ReviewQueue() {
       render: (a) => `${formatMb(a.fileSize)} · ${a.triangleCount?.toLocaleString('tr-TR') ?? '—'} ${t('admin.models.triangles')}`,
     },
     { key: 'date', header: t('admin.models.columns.uploaded'), className: 'w-[150px]', render: (a) => formatDayTime(a.createdAt) },
+    // OC-09 W5c: the AI note as a number or a state word. Plain text: no sorting, no filter, no colour (rules 11 and 21).
+    { key: 'ai', header: t('admin.models.aiColumn.header'), className: 'w-[130px]', render: (a) => aiColumnText(a.aiReview, t) },
     {
       key: 'open',
       header: '',

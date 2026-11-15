@@ -36,8 +36,9 @@ export function useRepairPanes(repairReview: unknown): { panes: ReviewPane[]; bo
   const { before, after } = repairPhasesOf(repairReview);
   const both = before.length > 0 && after.length > 0;
   const pane = (id: string, images: ReviewPaneImage[]): ReviewPane[] => {
+    if (images.length === 0) return [];
     const label = text(`captureReview.pane.${id}`);
-    return label && images.length > 0 ? [{ id, label, images }] : [];
+    return label ? [{ id, label, images }] : [];
   };
   if (both) return { panes: [...pane('before', before), ...pane('after', after)], both };
   return { panes: pane('renders', before.length > 0 ? before : after), both };

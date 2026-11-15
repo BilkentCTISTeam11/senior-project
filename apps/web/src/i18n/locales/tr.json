@@ -1126,7 +1126,8 @@
         "message_report_warn": "Mesaj raporu: uyarı",
         "message_report_restrict": "Görüşme kısıtlandı",
         "plan_update": "Plan limitleri değişti",
-        "asset_retry": "3D işi yeniden kuyruğa alındı"
+        "asset_retry": "3D işi yeniden kuyruğa alındı",
+        "evidence_view": "Çekim fotoğrafları görüntülendi"
       },
       "types": {
         "vendor": "vendor",
@@ -1390,6 +1391,17 @@
       "detailSubtitle": "Model görüntüleyici, teknik rapor ve gerekçeli karar.",
       "noGlb": "Bu sürüm için GLB yok.",
       "loadFailed": "Model yüklenemedi. Sayfayı yenileyip tekrar deneyin.",
+      "aiColumn": {
+        "header": "YZ notu",
+        "pending": "Değerlendiriliyor",
+        "waiting": "Bekliyor",
+        "failed": "Başarısız",
+        "skipped": "Değerlendirilmedi",
+        "none": "Yok",
+        "noScore": "Puan yok",
+        "unknown": "Bilinmiyor"
+      },
+      "refreshFailed": "Sayfa yenilenemedi; gösterilen bilgiler eski olabilir.",
       "toolbar": {
         "orbit": "Döndür: sürükle",
         "wireframe": "Tel kafes",
@@ -1427,7 +1439,54 @@
         "title": "Yapay zekâ notu",
         "refresh": "Yenile",
         "disclaimer": "Bu not yapay zekânın görüşüdür; hiçbir şeye karar vermez. Onay ve ret sizin kararınızdır.",
-        "none": "Henüz yapay zekâ notu yok.",
+        "none": "Yapay zekâ notu yok.",
+        "info": {
+          "reasonCode": "Neden kodu:",
+          "gate": "Değerlendirme durumu:",
+          "lastFailure": "Son deneme şu hatayla başarısız oldu:",
+          "lastSkip": "Son değerlendirme yapılmadı: {{reason}}.",
+          "nextAttempt": "Sonraki deneme: {{date}}",
+          "judgedInstead": "Değerlendirilen onarılmış sürümü aç",
+          "frame": {
+            "none": "Yapay zekâ notu yok: {{reason}}.",
+            "expected": "Henüz yapay zekâ notu yok; bir not bekleniyor: {{reason}}.",
+            "rowNone": "Bir değerlendirme bekliyor, ancak bu koşullarda yapılmayacak: {{reason}}.",
+            "rowWaits": "Beklediği: {{reason}}.",
+            "rowExpected": "Yeni bir değerlendirme bekleniyor: {{reason}}.",
+            "rowNoNew": "Yeni bir değerlendirme beklenmiyor: {{reason}}."
+          },
+          "frameUnknown": {
+            "none": "Yapay zekâ notu yok.",
+            "expected": "Henüz yapay zekâ notu yok; bir not bekleniyor.",
+            "rowNone": "Bir değerlendirme bekliyor, ancak bu koşullarda yapılmayacak.",
+            "rowExpected": "Yeni bir değerlendirme bekleniyor.",
+            "rowNoNew": "Yeni bir değerlendirme beklenmiyor."
+          },
+          "EXPECTED": {
+            "ENROLMENT": "bu sürüm bir sonraki turda sıraya alınır",
+            "DAILY_CAP": "bugünün değerlendirme sınırına ulaşıldı",
+            "VENDOR_BUDGET": "satıcının aylık tavanına ulaşıldı",
+            "REPAIR_CHILD": "onarılmış sürüm hâlâ işleniyor; incelemeye geldiğinde o değerlendirilir, onarım başarısız olursa bu sürüm",
+            "QUEUED": "sırada bekliyor",
+            "RETRY": "başarısız bir çağrıdan sonra ikinci denemesini bekliyor",
+            "HELD": "geçebilecek bir koşul yüzünden bekletiliyor (satıcı şu an onaylı değil, ürün şu an silinmiş veya sürüm yeniden işleniyor)",
+            "BUDGET": "bütçe bekliyor",
+            "OFF": "yapay zekâ değerlendirmesi kapalı veya kurulmamış olduğu için bekliyor"
+          },
+          "NONE": {
+            "OFF": "yapay zekâ değerlendirmesi kapalı veya kurulmamış",
+            "BUDGET": "değerlendirme bütçesi sıfır olarak ayarlı",
+            "NOT_A_SCAN": "yalnızca satıcı taramaları değerlendirilir",
+            "PROCESSING": "bu sürüm hâlâ işleniyor; incelemeye geldiğinde yeniden bakılır",
+            "DECIDED": "bu sürüm veya onarılmış sürümü karara bağlanmış",
+            "NO_RENDERS": "bu sürümün değerlendirmede kullanılacak görüntüleri yok",
+            "NO_EVIDENCE": "bu tarama için saklanan çekim fotoğrafı yok (yüklenmemiş, onay verilmemiş, onay geri alınmış veya süresi dolmuş)",
+            "SUPERSEDED": "onun yerine onarılmış sürüm değerlendirilir",
+            "NOT_REVIEWABLE": "bu sürüm otomatik kontrollerde reddedilmiş veya işlenememiş, ya da satıcı veya ürün etkin değil",
+            "FAILED": "son değerlendirme başarısız oldu",
+            "SKIPPED": "son değerlendirme yapılmadı"
+          }
+        },
         "pending": "Değerlendiriliyor. İstek: {{date}}",
         "waitingBudget": "Bekliyor: bütçe.",
         "waitingBudgetNext": "Bekliyor: bütçe. Sonraki deneme: {{date}}",
@@ -1437,7 +1496,7 @@
           "ASSET_DECIDED": "sürüm karara bağlanmış",
           "NOT_REVIEWABLE": "sürüm incelenebilir durumda değil",
           "EVIDENCE_GONE": "çekim fotoğrafları artık saklanmıyor",
-          "SUPERSEDED": "yerini daha yeni bir değerlendirme aldı"
+          "SUPERSEDED": "onun yerine onarılmış sürüm değerlendirilir"
         },
         "failed": "Değerlendirme başarısız oldu.",
         "failureCode": "Hata kodu:",
@@ -1460,8 +1519,8 @@
           "materials": "Malzeme"
         },
         "scoreHint": "Tek bir değerlendirme birkaç puan sapabilir.",
-        "vendorSees": "Vendor'ın gördüğü (bu puandan): {{band}}",
-        "vendorSeesAdviceOnly": "Vendor'ın gördüğü: yalnızca öneriler",
+        "vendorSees": "Satıcının gördüğü (bu puandan): {{band}}",
+        "vendorSeesAdviceOnly": "Satıcının gördüğü: yalnızca öneriler",
         "flaws": "Kusurlar",
         "noFlaws": "Kusur bildirilmedi.",
         "flawView": "görünüm: {{view}}",
@@ -1483,7 +1542,7 @@
           "minor": "küçük",
           "major": "büyük"
         },
-        "advice": "Vendor'ın okuduğu öneriler",
+        "advice": "Satıcının okuduğu öneriler",
         "noAdvice": "Öneri yok.",
         "note": "Not",
         "noNote": "Not yok.",
@@ -5177,6 +5236,16 @@
     "processing": "Model işleniyor…",
     "noPreview": "Bu sürüm için önizleme yok.",
     "history": "Versiyon geçmişi",
+    "ai": {
+      "title": "Çekim önerileri",
+      "preparing": "Bu tarama için öneriler hazırlanıyor.",
+      "notReady": "Öneriler henüz hazır değil; hazır olduğunda burada görünür.",
+      "decides": "Bunlar öneridir. Modelinizi ekibimiz inceler ve kararı ekibimiz verir.",
+      "none": "Bu tarama için öneri yok."
+    },
+    "renders": {
+      "title": "Onarım öncesi ve sonrası"
+    },
     "validation": {
       "title": "Otomatik doğrulama",
       "size": "Dosya boyutu",

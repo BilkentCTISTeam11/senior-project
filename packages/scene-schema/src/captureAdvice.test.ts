@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   CAPTURE_ADVICE_CODES, CAPTURE_ADVICE_PARTS, CAPTURE_COMPUTED_ADVICE_CODES, CAPTURE_FLAW_CODES, CAPTURE_FLAW_SEVERITIES, CAPTURE_JUDGE_ADVICE_CODES,
@@ -236,15 +238,50 @@ describe('CAPTURE_ADVICE_TEXTS', () => {
     for (const code of CAPTURE_ADVICE_CODES) expect(texts.tr[`captureAdvice.${code}`], code).toMatch(/(ın|in|un|ün)\.$/);
   });
 
-  it('the photo-route sentences name no route of the app and point to the team', () => {
-    for (const key of ['captureAdvice.USE_PHOTO_ROUTE', 'captureAdvice.route.PHOTO']) {
-      expect(texts.tr[key], key).toMatch(/ekibimize başvurun\.$/);
+  it('no sentence names the photo route: a vendor cannot open it today, so those three point to the team', () => {
+    for (const key of ['captureAdvice.USE_PHOTO_ROUTE', 'captureAdvice.route.PHOTO', 'captureAdvice.route.EITHER']) {
+      expect(texts.tr[key], key).toMatch(/ekibimize (de )?başvur(un|abilirsiniz)\.$/);
       expect(texts.en[key], key).toMatch(/ask our team/);
-      expect(texts.tr[key], key).not.toMatch(/fotoğraf rotas|fotoğraftan model(le| öner)|sekme|düğme|menü/i);
     }
-    // The two can stand in one card (a route sentence above the advice): they are not the same sentence.
+    for (const [key, text] of Object.entries(texts.tr)) expect(text, key).not.toMatch(/fotoğraf rotas|fotoğraftan model|fotoğrafla model|modellenebilir|sekme|düğme|menü/i);
+    for (const [key, text] of Object.entries(texts.en)) expect(text, key).not.toMatch(/photo route|modelled from|built from photos|tab\b|button|menu/i);
+    // The scan half of EITHER is still said.
+    expect(texts.tr['captureAdvice.route.EITHER']).toMatch(/^Bu ürün telefonla taranabilir/);
+    expect(texts.en['captureAdvice.route.EITHER']).toMatch(/^This product can be scanned with the phone/);
+    // Two of them can stand in one card (a route sentence above the advice): they are not the same sentence.
     expect(texts.tr['captureAdvice.USE_PHOTO_ROUTE']).not.toBe(texts.tr['captureAdvice.route.PHOTO']);
     expect(texts.en['captureAdvice.USE_PHOTO_ROUTE']).not.toBe(texts.en['captureAdvice.route.PHOTO']);
+  });
+
+  it('each sentence says what its code means and what a vendor can do today', () => {
+    // RESHOOT_SLOWER: the model came out blurred (not "the images are blurred").
+    expect(texts.tr['captureAdvice.RESHOOT_SLOWER']).toMatch(/^Model bulanık çıkmış/);
+    expect(texts.en['captureAdvice.RESHOOT_SLOWER']).toMatch(/^The model came out blurred/);
+    // ADD_CLOSEUP: a scan vendor cannot add a photo; the sentence says how to shoot again, and reads without a part label.
+    for (const lang of ['tr', 'en'] as const) expect(texts[lang]['captureAdvice.ADD_CLOSEUP'], lang).not.toMatch(/ekleyin|\badd\b|fotoğraf|photo/i);
+    expect(texts.tr['captureAdvice.ADD_CLOSEUP']).toMatch(/yaklaşıp daha uzun çekin\.$/);
+    expect(texts.tr['captureAdvice.ADD_CLOSEUP']).not.toMatch(/\bbu bölüm/i);
+    // LEFT / RIGHT: the side as seen in the photo.
+    for (const side of ['LEFT', 'RIGHT']) {
+      expect(texts.tr[`captureAdvice.${side}_SIDE_DARK`], side).toMatch(/^Fotoğrafta ürünün (sol|sağ) tarafı karanlık/);
+      expect(texts.en[`captureAdvice.${side}_SIDE_DARK`], side).toMatch(/^In the photo the (left|right) side/);
+    }
+    expect(texts.tr['captureAdvice.LEFT_SIDE_DARK']).toContain('sol');
+    expect(texts.tr['captureAdvice.RIGHT_SIDE_DARK']).toContain('sağ');
+    // AGAINST_WALL_USE_FIXED_MODE: the phone has no control to "say so"; the vendor walks as far as possible.
+    expect(texts.tr['captureAdvice.AGAINST_WALL_USE_FIXED_MODE']).not.toMatch(/belirtin|seçin/);
+    expect(texts.en['captureAdvice.AGAINST_WALL_USE_FIXED_MODE']).not.toMatch(/say so|select|choose/);
+  });
+
+  it('docs/tasks/capture/OC-09-advice-texts.md, the copy the owner reads, holds exactly these texts', () => {
+    const doc = readFileSync(fileURLToPath(new URL('../../../docs/tasks/capture/OC-09-advice-texts.md', import.meta.url)), 'utf8');
+    const rows = new Map<string, { tr: string; en: string }>();
+    for (const [, key, tr, en] of doc.matchAll(/^\| `([A-Za-z_.]+)` \| (.+?) \| (.+?) \|$/gm)) {
+      expect(rows.has(key!), `${key} is listed twice`).toBe(false);
+      rows.set(key!, { tr: tr!, en: en! });
+    }
+    expect([...rows.keys()].map((key) => `captureAdvice.${key}`).sort()).toEqual(captureAdviceKeys().sort());
+    for (const [key, row] of rows) expect(row, key).toEqual({ tr: texts.tr[`captureAdvice.${key}`], en: texts.en[`captureAdvice.${key}`] });
   });
 
   it('captureAdviceParts reads them: every code gives a sentence in both languages', () => {

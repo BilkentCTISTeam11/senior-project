@@ -1127,7 +1127,8 @@
         "message_report_warn": "Message report: warning",
         "message_report_restrict": "Conversation restricted",
         "plan_update": "Plan limits changed",
-        "asset_retry": "3D job queued again"
+        "asset_retry": "3D job queued again",
+        "evidence_view": "Shoot photos viewed"
       },
       "types": {
         "vendor": "vendor",
@@ -1391,6 +1392,17 @@
       "detailSubtitle": "Model viewer, technical report and a reasoned decision.",
       "noGlb": "No GLB for this version.",
       "loadFailed": "The model could not be loaded. Refresh the page and try again.",
+      "aiColumn": {
+        "header": "AI",
+        "pending": "Being judged",
+        "waiting": "Waiting",
+        "failed": "Failed",
+        "skipped": "Not judged",
+        "none": "None",
+        "noScore": "No score",
+        "unknown": "Unknown"
+      },
+      "refreshFailed": "The page could not be refreshed; what is shown may be out of date.",
       "toolbar": {
         "orbit": "Orbit: drag",
         "wireframe": "Wireframe",
@@ -1428,7 +1440,54 @@
         "title": "AI note",
         "refresh": "Refresh",
         "disclaimer": "This note is the AI's opinion and decides nothing. Approving or rejecting is your decision.",
-        "none": "No AI note yet.",
+        "none": "No AI note.",
+        "info": {
+          "reasonCode": "Reason code:",
+          "gate": "Judge state:",
+          "lastFailure": "The last attempt failed with:",
+          "lastSkip": "The last judgement was not made: {{reason}}.",
+          "nextAttempt": "Next attempt: {{date}}",
+          "judgedInstead": "Open the repaired version that is judged",
+          "frame": {
+            "none": "No AI note: {{reason}}.",
+            "expected": "No AI note yet; one is expected: {{reason}}.",
+            "rowNone": "A judgement is waiting, but none will run as things stand: {{reason}}.",
+            "rowWaits": "What it waits for: {{reason}}.",
+            "rowExpected": "A new judgement is expected: {{reason}}.",
+            "rowNoNew": "No new judgement is expected: {{reason}}."
+          },
+          "frameUnknown": {
+            "none": "No AI note.",
+            "expected": "No AI note yet; one is expected.",
+            "rowNone": "A judgement is waiting, but none will run as things stand.",
+            "rowExpected": "A new judgement is expected.",
+            "rowNoNew": "No new judgement is expected."
+          },
+          "EXPECTED": {
+            "ENROLMENT": "this version is queued at the judge's next pass",
+            "DAILY_CAP": "today's cap of judgements is reached",
+            "VENDOR_BUDGET": "the vendor's monthly ceiling is reached",
+            "REPAIR_CHILD": "the repaired version is still being processed; it is judged when it reaches review, or this version if the repair fails",
+            "QUEUED": "it is queued",
+            "RETRY": "it waits for its second attempt after a failed call",
+            "HELD": "it is held by a condition that may pass (the vendor is not approved now, the product is deleted now, or the version is back in processing)",
+            "BUDGET": "it waits for budget",
+            "OFF": "it waits while the AI judge is switched off or not set up"
+          },
+          "NONE": {
+            "OFF": "the AI judge is switched off or not set up",
+            "BUDGET": "the budget for judgements is set to zero",
+            "NOT_A_SCAN": "only vendor scans are judged",
+            "PROCESSING": "this version is still being processed; it is looked at again when it reaches review",
+            "DECIDED": "this version or its repaired version is already decided",
+            "NO_RENDERS": "this version has no renders for the judge to look at",
+            "NO_EVIDENCE": "no shoot photos are kept for this scan (not uploaded, not consented, consent withdrawn or expired)",
+            "SUPERSEDED": "the repaired version is judged instead",
+            "NOT_REVIEWABLE": "this version was rejected by the automatic checks or failed, or the vendor or the product is not active",
+            "FAILED": "the newest judgement failed",
+            "SKIPPED": "the newest judgement was not made"
+          }
+        },
         "pending": "Being judged. Requested: {{date}}",
         "waitingBudget": "Waiting: budget.",
         "waitingBudgetNext": "Waiting: budget. Next attempt: {{date}}",
@@ -1438,7 +1497,7 @@
           "ASSET_DECIDED": "the version is already decided",
           "NOT_REVIEWABLE": "the version is not in a reviewable state",
           "EVIDENCE_GONE": "the shoot photos are no longer kept",
-          "SUPERSEDED": "a newer judgement took its place"
+          "SUPERSEDED": "the repaired version is judged instead"
         },
         "failed": "The judgement failed.",
         "failureCode": "Error code:",
@@ -5184,6 +5243,16 @@
     "processing": "Processing the model…",
     "noPreview": "There is no preview for this version.",
     "history": "Version history",
+    "ai": {
+      "title": "Tips for this scan",
+      "preparing": "Tips for this scan are being prepared.",
+      "notReady": "Tips are not ready yet; they appear here when they are.",
+      "decides": "These are tips. Our team reviews your model and decides.",
+      "none": "No tips for this scan."
+    },
+    "renders": {
+      "title": "Before and after the repair"
+    },
     "validation": {
       "title": "Automatic validation",
       "size": "File size",

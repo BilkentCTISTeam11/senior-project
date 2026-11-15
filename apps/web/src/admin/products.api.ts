@@ -83,6 +83,8 @@ export interface AssetRow {
   triangleCount: number | null;
   createdAt: string;
   product: { id: string; name: string; slug: string; width: number; depth: number; height: number; vendor: { id: string; companyName: string } };
+  /** OC-08: the AI note of this version. Absent when the API runs without the judge module; null without a judgement row. */
+  aiReview?: AdminAiReview | null;
 }
 
 /**
@@ -123,10 +125,34 @@ export interface AdminAiReview {
   result: AdminJudgementResult | null;
 }
 
+/**
+ * OC-09 A1: why a version has no finished judgement to show (`judge-review-info.ts` `AdminAiReviewInfo`), on the admin
+ * detail only; the list does not carry it. `EXPECTED`: one will come without anyone acting; `NONE`: none will come as
+ * things stand. A PENDING row together with `NONE` is a valid pair (the row waits but will not run).
+ *
+ * EXPECTED reasons: ENROLMENT, DAILY_CAP, VENDOR_BUDGET, REPAIR_CHILD, QUEUED, RETRY, HELD, BUDGET, OFF.
+ * NONE reasons: OFF, BUDGET, NOT_A_SCAN, PROCESSING, DECIDED, NO_RENDERS, NO_EVIDENCE, SUPERSEDED, NOT_REVIEWABLE, FAILED, SKIPPED.
+ * `reason` is typed as a string on purpose: the API's list grows, and a reason this build has no sentence for is
+ * printed as its code, never as another sentence.
+ */
+export interface AdminAiReviewInfo {
+  state: 'EXPECTED' | 'NONE';
+  reason: string;
+  /** The runner's gate now. */
+  gate: 'ON' | 'DISABLED' | 'BUDGET_ZERO' | 'NO_REVIEW_STORAGE' | 'NO_EVIDENCE_STORAGE' | 'TIMEOUT_TOO_SHORT' | (string & {});
+  /** Stays set with `EXPECTED` after a failed row: the last attempt failed with it and a new one is expected. */
+  failureCode: string | null;
+  skipReason: 'ASSET_DECIDED' | 'NOT_REVIEWABLE' | 'EVIDENCE_GONE' | 'SUPERSEDED' | (string & {}) | null;
+  /** With `SUPERSEDED`: the repaired version that is judged instead. */
+  judgedAssetId: string | null;
+  /** ISO; with DAILY_CAP the next UTC midnight, with VENDOR_BUDGET the next UTC month. */
+  nextAttemptAt: string | null;
+}
+
 export interface AssetDetail extends Omit<AssetRow, 'product'> {
   updatedAt: string;
-  /** Absent when the API runs without the judge module; null when the version has no judgement row. */
-  aiReview?: AdminAiReview | null;
+  /** Null when the newest judgement is done (nothing to explain); absent from an API without A1. */
+  aiReviewInfo?: AdminAiReviewInfo | null;
   /**
    * OC-07: the repair's review renders (`repairReviewMetadata`), present only for a version with repair metadata. Each
    * link in `previews` is signed anew on every response; it is parsed where it is shown (`components/capture/repairPanes`).

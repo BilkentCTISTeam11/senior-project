@@ -21,6 +21,9 @@ import {
   useVendorProduct,
 } from '../../vendor/products.api';
 
+import { AiAdviceCard } from './model/AiAdviceCard';
+import { RepairRendersSection } from './model/RepairRendersSection';
+
 const ModelCanvas = lazy(() => import('../../components/catalog/ModelCanvas'));
 
 const ASSET_EXTENSIONS = ['.glb', '.gltf', '.obj', '.fbx'];
@@ -132,7 +135,8 @@ export function VendorModelPage() {
         {t('common.loading')}
       </p>
     );
-  if (product.isError || assets.isError || !product.data)
+  // Only a list that never loaded replaces the page: a failed background refetch (the page polls) leaves it as it was.
+  if (!product.data || (assets.isError && !assets.data))
     return (
       <div className="space-y-3" role="alert">
         <Alert tone="danger">{t('common.error')}</Alert>
@@ -287,6 +291,7 @@ export function VendorModelPage() {
                   </p>
                 )}
               </div>
+              <RepairRendersSection key={`renders:${selected.id}`} identity={`${selected.id}:${selected.updatedAt}`} repairReview={selected.repairReview} onRetry={() => void assets.refetch()} />
             </section>
 
             <section className="rounded-[14px] border border-ink-200 bg-white p-5">
@@ -323,6 +328,7 @@ export function VendorModelPage() {
                 />
               </dl>
               <Lock asset={selected} />
+              <AiAdviceCard key={`advice:${selected.id}`} review={selected.aiReview} createdAt={selected.createdAt} />
               {(selected.status === 'ADMIN_REVIEW' || selected.status === 'VALIDATED') && (
                 <Recess key={selected.id} asset={selected} productId={product.data.id} editable={canPublish && selected.status === 'ADMIN_REVIEW'} readOnlyReason={selected.status === 'ADMIN_REVIEW' ? 'role' : 'status'} />
               )}

@@ -1,0 +1,181 @@
+// @vitest-environment jsdom
+import { CAPTURE_ADVICE_TEXTS } from '@keyif/scene-schema';
+import type { i18n as I18n } from 'i18next';
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { I18nextProvider } from 'react-i18next';
+import type * as ReactRouter from 'react-router';
+import { MemoryRouter } from 'react-router';
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import { testI18n } from '../../test-i18n';
+import { VendorModelPage } from './VendorModelPage';
+
+/** OC-09 W3 and W6v on the vendor model page: the advice card, the repair's before/after, and the list's polling. */
+const mocks = vi.hoisted(() => ({
+  assets: undefined as Record<string, unknown>[] | undefined,
+  assetsError: false,
+  productError: false,
+  refetch: vi.fn(),
+}));
+vi.mock('../../embed/host', () => ({ isEmbedded: () => false, postToHost: vi.fn() }));
+vi.mock('../../vendor/access', () => ({ useVendorAccess: () => ({ canPublish: true, canWrite: true }) }));
+vi.mock('../../vendor/products.api', () => ({
+  useVendorProduct: () => ({ data: { id: 'p', name: 'Sandalye', width: 0.5, depth: 0.5, height: 0.9 }, isPending: false, isError: mocks.productError }),
+  useVendorAssets: () => ({
+    data: mocks.assets ? { budget: { maxTriangles: 50000, maxFileBytes: 5e6, maxTexturePx: 2048 }, assets: mocks.assets } : undefined,
+    isPending: false, isError: mocks.assetsError, refetch: mocks.refetch,
+  }),
+  useUploadAsset: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useMakeAssetCurrent: () => ({ mutate: vi.fn(), isPending: false, isError: false, error: null }),
+}));
+vi.mock('../../vendor/model.api', () => ({ useSetAssetRecess: () => ({ mutate: vi.fn(), isPending: false, isError: false, error: null, isSuccess: false }) }));
+vi.mock('../../api/client', () => ({ isApiError: () => false }));
+vi.mock('react-router', async (original) => ({ ...(await original<typeof ReactRouter>()), useParams: () => ({ id: 'p' }) }));
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const VIEWS = ['front', 'back', 'left', 'right', 'top', 'bottom'] as const;
+const previews = (n: number, phases: readonly string[]) =>
+  Object.fromEntries(phases.map((phase) => [phase, VIEWS.map((view) => ({ view, width: 256, height: 256, contentType: 'image/webp', url: `https://storage.test/review/${phase}/${view}.webp?X-Amz-Signature=${n}` }))]));
+const repairReview = (n: number, phases: readonly string[]) => ({
+  sourceAssetId: 'root', state: 'DONE', analysis: { openBase: true, strategy: 'CAP', skipReasons: [], boundaryEdgeCount: 12, nonManifoldEdgeCount: 3 }, previews: previews(n, phases),
+});
+/** One version as `GET vendor/products/:id/assets` sends it. */
+const asset = (extra: Record<string, unknown> = {}) => ({
+  id: 'a1', productId: 'p', tier: 'TIER3_VENDOR_SCAN', sourceFormat: 'GLB', glbUrl: null, usdzUrl: null, thumbnailUrl: null, triangleCount: 10, fileSize: 100,
+  boundsWidth: 0.5, boundsDepth: 0.5, boundsHeight: 0.9, reviewedAt: null, updatedAt: '2026-11-15T11:50:00.000Z', recessDepth: null, recessShape: null,
+  version: 1, status: 'ADMIN_REVIEW', rejectionReason: null, isCurrent: false, createdAt: new Date().toISOString(), ...extra,
+});
+
+let i18n: I18n;
+let root: Root;
+let host: HTMLDivElement;
+const render = (assets: Record<string, unknown>[] | undefined) => {
+  mocks.assets = assets;
+  return act(async () => root.render(<I18nextProvider i18n={i18n}><MemoryRouter><VendorModelPage /></MemoryRouter></I18nextProvider>));
+};
+const card = () => host.querySelector('[data-testid="ai-advice"]');
+const renders = () => host.querySelector('[data-testid="repair-renders"]');
+const images = () => [...host.querySelectorAll('img')];
+
+beforeAll(async () => {
+  i18n = await testI18n('en');
+});
+const consoleError = vi.spyOn(console, 'error');
+beforeEach(() => {
+  consoleError.mockClear();
+  mocks.assetsError = mocks.productError = false;
+  mocks.refetch.mockReset();
+  host = document.createElement('div');
+  document.body.append(host);
+  root = createRoot(host);
+});
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+  // The new cards share a parent with keyed siblings: no duplicate-key (or any other) React error.
+  expect(consoleError.mock.calls.map((call) => String(call[0]))).toEqual([]);
+});
+
+it('the advice card stands right under the publish lock, for the selected version', async () => {
+  await render([asset({ aiReview: { status: 'DONE', band: 'NEEDS_WORK', advice: [{ code: 'RESHOOT_SLOWER', params: {} }] } })]);
+  expect(card()!.textContent).toBe(`Tips for this scanNeeds work${CAPTURE_ADVICE_TEXTS.en.RESHOOT_SLOWER as string}These are tips. Our team reviews your model and decides.`);
+  // The lock box is the element just before it.
+  expect(card()!.previousElementSibling!.textContent).toContain('Publish lock');
+});
+
+it('no card without a review; the pending line while one is awaited', async () => {
+  await render([asset()]);
+  expect(card()).toBeNull();
+  await render([asset({ aiReview: null })]);
+  expect(card()).toBeNull();
+  await render([asset({ aiReview: { status: 'PENDING' } })]);
+  expect(card()!.querySelector('[role="status"]')!.textContent).toBe('Tips for this scan are being prepared.');
+  // Another version, 45 minutes old: its age decides, not how long the page has been open.
+  await render([asset({ id: 'a0', aiReview: { status: 'PENDING' }, createdAt: new Date(Date.now() - 45 * 60_000).toISOString() })]);
+  expect(card()!.textContent).toContain('Tips are not ready yet; they appear here when they are.');
+});
+
+it('each version shows its own tips: picking another version in the history changes the card', async () => {
+  await render([
+    asset({ id: 'a2', version: 2, aiReview: { status: 'DONE', advice: [{ code: 'MORE_LIGHT', params: {} }] } }),
+    asset({ id: 'a1', version: 1, aiReview: { status: 'DONE', advice: [{ code: 'CLEAR_SURROUNDINGS', params: {} }] } }),
+  ]);
+  expect(card()!.textContent).toContain(CAPTURE_ADVICE_TEXTS.en.MORE_LIGHT as string);
+  await act(async () => [...host.querySelectorAll('button')].find((b) => b.textContent?.startsWith('v1'))!.click());
+  expect(card()!.textContent).toContain(CAPTURE_ADVICE_TEXTS.en.CLEAR_SURROUNDINGS as string);
+  expect(card()!.textContent).not.toContain(CAPTURE_ADVICE_TEXTS.en.MORE_LIGHT as string);
+});
+
+it('rule 12: nothing of a judgement but tips and band reaches the page, whatever the response carries', async () => {
+  await render([asset({
+    aiReview: { status: 'DONE', band: 'RESHOOT', advice: [{ code: 'MORE_LIGHT', params: {} }], score: 34, flaws: [{ code: 'HOLE', view: 'back', severity: 'major' }], noteTr: 'Arka yüzde delik var.', model: 'judge-model-x', promptVersion: 'judge-v3' },
+    repairReview: repairReview(1, ['before', 'after']),
+  })]);
+  expect(host.textContent).not.toMatch(/34|HOLE|major|delik|judge-model-x|judge-v3|boundaryEdge|CAP\b/);
+  expect(card()!.textContent).toContain('Re-shoot recommended');
+});
+
+it('a failed background refetch leaves the page as it was; a list that never loaded shows the error', async () => {
+  await render([asset({ aiReview: { status: 'PENDING' } })]);
+  const before = host.innerHTML;
+  mocks.assetsError = true;
+  await render(mocks.assets);
+  expect(host.innerHTML).toBe(before);
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  mocks.productError = true; // a failed product refetch with its data kept does not replace the page either
+  await render(mocks.assets);
+  expect(host.innerHTML).toBe(before);
+  // Never loaded: the error replaces the page, with a retry.
+  await render(undefined);
+  expect(host.querySelector('[role="alert"]')).not.toBeNull();
+  expect(card()).toBeNull();
+  await act(async () => host.querySelector<HTMLButtonElement>('[role="alert"] button')!.click());
+  expect(mocks.refetch).toHaveBeenCalledTimes(1);
+});
+
+it('W6v: a repaired version (both phases) shows before and after under the preview, with the neutral caption and no analysis numbers', async () => {
+  await render([asset({ repairReview: repairReview(1, ['before', 'after']) })]);
+  expect(renders()!.querySelector('h3')!.textContent).toBe('Before and after the repair');
+  expect([...renders()!.querySelectorAll('figcaption')].map((c) => c.textContent)).toEqual(['Before repair', 'After repair']);
+  expect(images()).toHaveLength(12);
+  expect(renders()!.textContent).toContain("Views follow the file's axes.");
+  expect(renders()!.textContent).not.toMatch(/\d/);
+  // It is inside the preview section, after the model's box.
+  const preview = [...host.querySelectorAll('h2')].find((h) => h.textContent?.includes('v1'))!.closest('section')!;
+  expect(preview.contains(renders())).toBe(true);
+});
+
+it.each([
+  ['one phase only (an unrepaired scan)', { repairReview: repairReview(1, ['before']) }],
+  ['only the after phase', { repairReview: repairReview(1, ['after']) }],
+  ['no previews', { repairReview: { previews: {} } }],
+  ['no repairReview', {}],
+])('W6v: %s: no viewer, and nothing is said', async (_name, extra) => {
+  await render([asset(extra)]);
+  expect(renders()).toBeNull();
+  expect(images()).toHaveLength(0);
+  expect(host.textContent).not.toMatch(/render|Before repair|Renders of the scan/i);
+});
+
+it('W6v: the list\'s polling brings new links every time; no image is loaded a second time', async () => {
+  await render([asset({ aiReview: { status: 'PENDING' }, repairReview: repairReview(1, ['before', 'after']) })]);
+  const first = images();
+  for (const n of [2, 3, 4]) await render([asset({ aiReview: { status: 'PENDING' }, repairReview: repairReview(n, ['before', 'after']) })]);
+  // The poll that brings the finished tips changes the card and still no image.
+  await render([asset({ aiReview: { status: 'DONE', advice: [{ code: 'MORE_LIGHT', params: {} }] }, repairReview: repairReview(5, ['before', 'after']) })]);
+  expect(card()!.textContent).toContain(CAPTURE_ADVICE_TEXTS.en.MORE_LIGHT as string);
+  expect(images()).toEqual(first);
+  expect(images().every((img) => img.src.endsWith('X-Amz-Signature=1'))).toBe(true);
+});
+
+it('W6v: a render that failed offers a retry that refetches the list; another version shows its own renders', async () => {
+  await render([asset({ repairReview: repairReview(1, ['before', 'after']) })]);
+  await act(async () => { images()[0]!.dispatchEvent(new Event('error')); });
+  const retry = renders()!.querySelector<HTMLButtonElement>('[data-review-image-failed] button')!;
+  expect(retry.className).toMatch(/\bmin-h-11\b/);
+  await act(async () => retry.click());
+  expect(mocks.refetch).toHaveBeenCalledTimes(1);
+  await render([asset({ id: 'a2', version: 2, repairReview: repairReview(7, ['before', 'after']) }), asset({ repairReview: repairReview(8, ['before', 'after']) })]);
+  expect(images()).toHaveLength(12);
+  expect(images().every((img) => img.src.endsWith('X-Amz-Signature=7'))).toBe(true);
+});

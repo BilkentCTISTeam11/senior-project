@@ -60,7 +60,9 @@ export function AdminModelDetailPage() {
     </Button>
   );
 
-  if (detail.isPending || detail.isError) {
+  // Only a detail that never loaded replaces the page. A failed refetch ("Refresh", a render's retry) keeps what is
+  // shown, with the admin's typed note, and says so above it.
+  if (detail.isPending || (detail.isError && !detail.data)) {
     return (
       <AdminPage title={t('admin.models.detailTitle')} subNav={nav} actions={actions}>
         {detail.isPending ? (
@@ -76,11 +78,16 @@ export function AdminModelDetailPage() {
   const a = detail.data;
   return (
     <AdminPage title={t('admin.models.detailTitle')} description={t('admin.models.detailSubtitle')} subNav={nav} actions={actions}>
+      {detail.isError && (
+        <p role="alert" className="rounded-[10px] bg-[#fde6e3] p-3.5 text-[13px] font-semibold text-danger-600">
+          {t('admin.models.refreshFailed')}
+        </p>
+      )}
       <div className="grid gap-6 lg:grid-cols-[1.4fr_1fr]">
         <Viewer asset={a} refetch={() => detail.refetch()} />
         <div className="space-y-6">
           <Report asset={a} />
-          <AiNoteCard review={a.aiReview} onRefresh={() => void detail.refetch()} refreshing={detail.isRefetching} onSelectView={showView} />
+          <AiNoteCard review={a.aiReview} info={a.aiReviewInfo} onRefresh={() => void detail.refetch()} refreshing={detail.isRefetching} onSelectView={showView} />
           <RecessCard key={a.id} asset={a} />
         </div>
       </div>

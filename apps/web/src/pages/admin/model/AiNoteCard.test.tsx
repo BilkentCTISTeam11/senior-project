@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
-import { CAPTURE_FLAW_CODES, CAPTURE_FLAW_SEVERITIES } from '@keyif/scene-schema';
+import { CAPTURE_ADVICE_TEXTS, CAPTURE_FLAW_CODES, CAPTURE_FLAW_SEVERITIES } from '@keyif/scene-schema';
 import type { i18n as I18n } from 'i18next';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { I18nextProvider } from 'react-i18next';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AdminAiReview, AdminJudgementResult } from '../../../admin/products.api';
+import { MemoryRouter } from 'react-router';
+import type { AdminAiReview, AdminAiReviewInfo, AdminJudgementResult } from '../../../admin/products.api';
 import en from '../../../i18n/locales/en.json';
 import tr from '../../../i18n/locales/tr.json';
 import { testI18n } from '../../../test-i18n';
@@ -33,7 +34,9 @@ let root: Root;
 let host: HTMLDivElement;
 const refresh = vi.fn();
 const show = (value: AdminAiReview | null | undefined, props: Partial<Parameters<typeof AiNoteCard>[0]> = {}) =>
-  act(() => root.render(<I18nextProvider i18n={i18n}><AiNoteCard review={value} onRefresh={refresh} {...props} /></I18nextProvider>));
+  act(() => root.render(<I18nextProvider i18n={i18n}><MemoryRouter><AiNoteCard review={value} onRefresh={refresh} {...props} /></MemoryRouter></I18nextProvider>));
+/** `aiReviewInfo` as `adminAiReviewInfo` builds it (apps/api/src/capture-ai/judge-review-info.ts). */
+const info = (state: string, reason: string, extra: Partial<AdminAiReviewInfo> = {}): AdminAiReviewInfo => ({ state: state as AdminAiReviewInfo['state'], reason, gate: 'ON', failureCode: null, skipReason: null, judgedAssetId: null, nextAttemptAt: null, ...extra });
 const body = () => host.textContent ?? '';
 const disclaimer = () => host.querySelector(`#${AI_NOTE_DISCLAIMER_ID}`)?.textContent;
 
@@ -52,13 +55,122 @@ afterEach(() => {
 });
 
 describe('AiNoteCard: every row of the state table (OC-09 D2)', () => {
-  it('absent or null: "No AI note yet", with the disclaimer', async () => {
+  it('absent or null, and no reason from the API: "No AI note", never "yet", with the disclaimer', async () => {
     for (const value of [undefined, null]) {
-      await show(value);
-      expect(body()).toContain('No AI note yet.');
-      expect(disclaimer()).toBe("This note is the AI's opinion and decides nothing. Approving or rejecting is your decision.");
-      expect(host.querySelector('[data-testid="ai-score"]')).toBeNull();
+      for (const none of [undefined, null]) {
+        await show(value, { info: none });
+        expect(body()).toContain('No AI note.');
+        expect(body()).not.toMatch(/yet|expected/i);
+        expect(disclaimer()).toBe("This note is the AI's opinion and decides nothing. Approving or rejecting is your decision.");
+        expect(host.querySelector('[data-testid="ai-score"]')).toBeNull();
+      }
     }
+  });
+
+  it('no row, one is expected (A1): "yet" is said only with the reason, as a status', async () => {
+    await show(null, { info: info('EXPECTED', 'ENROLMENT') });
+    expect(host.querySelector('[role="status"]')?.textContent).toBe("No AI note yet; one is expected: this version is queued at the judge's next pass.");
+    await show(null, { info: info('EXPECTED', 'REPAIR_CHILD') });
+    expect(host.querySelector('[role="status"]')?.textContent).toContain('the repaired version is still being processed');
+    await show(null, { info: info('EXPECTED', 'DAILY_CAP', { nextAttemptAt: '2026-11-16T00:00:00.000Z' }) });
+    expect(host.querySelector('[role="status"]')?.textContent).toBe("No AI note yet; one is expected: today's cap of judgements is reached.Next attempt: @2026-11-16T00:00");
+    await show(null, { info: info('EXPECTED', 'VENDOR_BUDGET', { nextAttemptAt: '2026-12-01T00:00:00.000Z' }) });
+    expect(host.querySelector('[role="status"]')?.textContent).toBe("No AI note yet; one is expected: the vendor's monthly ceiling is reached.Next attempt: @2026-12-01T00:00");
+    await show(null, { info: info('EXPECTED', 'HELD') });
+    expect(host.querySelector('[role="status"]')?.textContent).toContain('held by a condition that may pass');
+  });
+
+  it.each([
+    ['OFF', 'the AI judge is switched off or not set up.'],
+    ['BUDGET', 'the budget for judgements is set to zero.'],
+    ['NOT_A_SCAN', 'only vendor scans are judged.'],
+    ['PROCESSING', 'this version is still being processed'],
+    ['DECIDED', 'already decided.'],
+    ['NO_RENDERS', 'no renders for the judge'],
+    ['NO_EVIDENCE', 'no shoot photos are kept'],
+    ['SUPERSEDED', 'the repaired version is judged instead.'],
+    ['NOT_REVIEWABLE', 'rejected by the automatic checks or failed'],
+  ])('no row and none will come, reason %s: its own sentence, without "yet"', async (reason, words) => {
+    await show(null, { info: info('NONE', reason) });
+    expect(body()).toContain('No AI note: ');
+    expect(body()).toContain(words);
+    expect(body()).not.toMatch(/\byet\b|is expected/);
+    expect(host.querySelector('[role="status"]')).toBeNull();
+    expect(body()).not.toMatch(/admin\.models|Reason code/);
+  });
+
+  it('the detail a reason carries: the gate of OFF, the judged repair child of SUPERSEDED, the next attempt', async () => {
+    await show(null, { info: info('NONE', 'OFF', { gate: 'NO_REVIEW_STORAGE' }) });
+    expect(host.querySelector('code')?.textContent).toBe('NO_REVIEW_STORAGE');
+    await show(null, { info: info('NONE', 'SUPERSEDED', { judgedAssetId: 'child-1' }) });
+    const link = host.querySelector('a')!;
+    expect(link.getAttribute('href')).toBe('/admin/products/models/child-1');
+    expect(link.textContent).toBe('Open the repaired version that is judged');
+    await show(null, { info: info('NONE', 'SUPERSEDED') });
+    expect(host.querySelector('a')).toBeNull();
+  });
+
+  it.each([
+    ['NONE', 'NEW_REASON', 'No AI note.'],
+    ['EXPECTED', 'NEW_REASON', 'No AI note yet; one is expected.'],
+    ['LATER', 'SOMETHING', 'No AI note.'],
+  ])('a reason this build does not know (%s / %s) is printed as its code, never as another reason\'s sentence', async (state, reason, line) => {
+    await show(null, { info: info(state, reason) });
+    expect(host.querySelector('[data-testid="ai-why"] p')!.textContent).toBe(line);
+    expect(host.querySelector('code')?.textContent).toBe(`${state} / ${reason}`);
+    expect(body()).toContain('Reason code:');
+    // None of the known reasons' sentences is borrowed.
+    expect(body()).not.toMatch(/switched off|set to zero|only vendor scans|being processed|decided|renders|shoot photos|judged instead|automatic checks|next pass|cap|ceiling|held/);
+    expect(body()).not.toContain('admin.models');
+  });
+
+  it('a PENDING row with NONE is a valid pair: the reason is said, not "being judged"', async () => {
+    await show(review({ status: 'PENDING', result: null }), { info: info('NONE', 'NO_EVIDENCE') });
+    expect(body()).toContain('A judgement is waiting, but none will run as things stand: no shoot photos are kept for this scan');
+    expect(body()).not.toContain('Being judged');
+    expect(host.querySelector('[role="status"]')).toBeNull();
+    // An unknown reason: the same frame and the code.
+    await show(review({ status: 'PENDING', result: null }), { info: info('NONE', 'NEW_REASON') });
+    expect(host.querySelector('[data-testid="ai-why"] p')!.textContent).toBe('A judgement is waiting, but none will run as things stand.');
+    expect(host.querySelector('code')?.textContent).toBe('NONE / NEW_REASON');
+    expect(body()).not.toContain('Being judged');
+  });
+
+  it('a PENDING row that is expected says what it waits for, and does not repeat what the row already says', async () => {
+    await show(review({ status: 'PENDING', result: null }), { info: info('EXPECTED', 'REPAIR_CHILD') });
+    expect(body()).toContain('Being judged. Requested: @2026-11-14T09:29');
+    expect(host.querySelector('[data-testid="ai-why"]')!.textContent).toBe('What it waits for: the repaired version is still being processed; it is judged when it reaches review, or this version if the repair fails.');
+    await show(review({ status: 'PENDING', result: null, attempts: 1, failureCode: 'AI_TIMEOUT' }), { info: info('EXPECTED', 'RETRY', { failureCode: 'AI_TIMEOUT' }) });
+    expect(host.querySelector('[data-testid="ai-why"]')!.textContent).toBe('What it waits for: it waits for its second attempt after a failed call.The last attempt failed with: AI_TIMEOUT');
+    for (const reason of ['QUEUED', 'BUDGET', 'OFF']) {
+      await show(review({ status: 'PENDING', result: null, waiting: reason === 'QUEUED' ? null : (reason as 'BUDGET' | 'OFF') }), { info: info('EXPECTED', reason) });
+      expect(host.querySelector('[data-testid="ai-why"]')!.textContent, reason).toBe('');
+    }
+    // A budget wait's next attempt is said once, by the row.
+    await show(review({ status: 'PENDING', result: null, waiting: 'BUDGET', nextAttemptAt: '2026-12-01T00:00:00.000Z' }), { info: info('EXPECTED', 'BUDGET', { nextAttemptAt: '2026-12-01T00:00:00.000Z' }) });
+    expect(body().match(/Next attempt/g)).toHaveLength(1);
+    // An unknown reason beside a row: the row's line and the code, no borrowed sentence.
+    await show(review({ status: 'PENDING', result: null }), { info: info('EXPECTED', 'NEW_REASON') });
+    expect(body()).toContain('Being judged.');
+    expect(host.querySelector('[data-testid="ai-why"]')!.textContent).toBe('Reason code: EXPECTED / NEW_REASON');
+  });
+
+  it('EXPECTED after a failed or skipped row: both are said, the failure and that a new judgement is expected', async () => {
+    await show(review({ status: 'FAILED', failureCode: 'AI_TIMEOUT', attempts: 2, result: null }), { info: info('EXPECTED', 'ENROLMENT', { failureCode: 'AI_TIMEOUT' }) });
+    expect(host.querySelector('[role="alert"]')!.textContent).toContain('The judgement failed.');
+    expect(host.querySelector('[role="alert"] code')!.textContent).toBe('AI_TIMEOUT');
+    expect(host.querySelector('[data-testid="ai-why"]')!.textContent).toBe("A new judgement is expected: this version is queued at the judge's next pass.");
+    await show(review({ status: 'SKIPPED', skipReason: 'EVIDENCE_GONE', result: null }), { info: info('EXPECTED', 'DAILY_CAP', { skipReason: 'EVIDENCE_GONE', nextAttemptAt: '2026-11-16T00:00:00.000Z' }) });
+    expect(body()).toContain('Not judged: the shoot photos are no longer kept');
+    expect(host.querySelector('[data-testid="ai-why"]')!.textContent).toBe("A new judgement is expected: today's cap of judgements is reached.Next attempt: @2026-11-16T00:00");
+    // No row any more, but the last attempt's failure or skip is still carried.
+    await show(null, { info: info('EXPECTED', 'ENROLMENT', { failureCode: 'AI_PROVIDER_ERROR' }) });
+    expect(host.querySelector('[data-testid="ai-why"]')!.textContent).toContain('The last attempt failed with: AI_PROVIDER_ERROR');
+    await show(null, { info: info('EXPECTED', 'ENROLMENT', { skipReason: 'SUPERSEDED' }) });
+    expect(host.querySelector('[data-testid="ai-why"]')!.textContent).toContain('The last judgement was not made: the repaired version is judged instead.');
+    // A failed or skipped row with NONE / FAILED or SKIPPED adds nothing to the row's own line.
+    await show(review({ status: 'FAILED', failureCode: 'AI_TIMEOUT', result: null }), { info: info('NONE', 'FAILED', { failureCode: 'AI_TIMEOUT' }) });
+    expect(host.querySelector('[data-testid="ai-why"]')!.textContent).toBe('');
   });
 
   it('PENDING, not waiting: being judged, with when it was requested, as a status', async () => {
@@ -94,8 +206,8 @@ describe('AiNoteCard: every row of the state table (OC-09 D2)', () => {
     expect(items).toEqual([
       'Hole · major · view: Back',
       'Blurry texture · minor · view: Top',
-      'Add a close-up photo.Part: handle',
-      'The images are blurred; shoot again moving the phone more slowly.',
+      `${CAPTURE_ADVICE_TEXTS.en.ADD_CLOSEUP as string}Part: handle`,
+      CAPTURE_ADVICE_TEXTS.en.RESHOOT_SLOWER as string,
     ]);
     const note = host.querySelector('[lang="tr"]');
     expect(note?.textContent).toBe('Arka yüzde delik var.');
@@ -126,6 +238,10 @@ describe('AiNoteCard: every row of the state table (OC-09 D2)', () => {
     expect(body()).toContain('Not judged: the shoot photos are no longer kept');
     await show(review({ status: 'SKIPPED', skipReason: 'NEW_REASON', result: null }));
     expect(body()).toContain('Not judged: NEW_REASON');
+    // SUPERSEDED means the root's repaired version is judged instead; it is not "a newer judgement".
+    await show(review({ status: 'SKIPPED', skipReason: 'SUPERSEDED', result: null }));
+    expect(body()).toContain('Not judged: the repaired version is judged instead');
+    expect(body()).not.toMatch(/newer judgement/);
   });
 
   it('FAILED: said as an alert, with the failure code as written and the attempts', async () => {
@@ -147,7 +263,7 @@ describe('AiNoteCard: every row of the state table (OC-09 D2)', () => {
     expect(host.querySelector('[data-testid="ai-score"]')?.textContent).toBe('72 / 100');
     if (status === 'FAILED') expect(host.querySelector('[role="alert"] code')?.textContent).toBe('AI_TIMEOUT');
     if (status === 'PENDING') expect(host.querySelector('[role="status"]')?.textContent).toContain('Being judged.');
-    if (status === 'SKIPPED') expect(body()).toContain('Not judged: a newer judgement took its place');
+    if (status === 'SKIPPED') expect(body()).toContain('Not judged: the repaired version is judged instead');
   });
 
   it('rule 19: a status this build does not know, or DONE without a result, is said and never shown as "no note"', async () => {
@@ -170,6 +286,14 @@ describe('AiNoteCard: what it never does', () => {
     expect([...host.querySelectorAll('li')].map((li) => li.textContent)).toEqual(['Dark side · minor · view: Left']);
     expect(body()).toContain('No advice.');
     expect(body()).not.toMatch(/NEW_FLAW|NEW_ADVICE|admin\.models|captureAdvice\.|captureReview\./);
+  });
+
+  it('a trigger this build does not know is printed as its code, never as "automatic"', async () => {
+    await show(review({ result: result({ trigger: 'SCHEDULED' as AdminJudgementResult['trigger'] }) }));
+    expect(body()).toContain('Started by: SCHEDULED');
+    expect(body()).not.toContain('automatic');
+    await show(review({ result: result({ trigger: 'ADMIN' }) }));
+    expect(body()).toContain('Started by: admin');
   });
 
   it('holds one control only, "Refresh", which refetches; no approve, reject or re-judge button and no field', async () => {
@@ -237,6 +361,37 @@ describe('admin.models.ai locale coverage', () => {
     }
   });
 
+  it('every reason of the API\'s final list has a sentence in both languages, and no other key stands under info.EXPECTED / info.NONE', () => {
+    const reasons = {
+      EXPECTED: ['ENROLMENT', 'DAILY_CAP', 'VENDOR_BUDGET', 'REPAIR_CHILD', 'QUEUED', 'RETRY', 'HELD', 'BUDGET', 'OFF'],
+      NONE: ['OFF', 'BUDGET', 'NOT_A_SCAN', 'PROCESSING', 'DECIDED', 'NO_RENDERS', 'NO_EVIDENCE', 'SUPERSEDED', 'NOT_REVIEWABLE', 'FAILED', 'SKIPPED'],
+    };
+    for (const lang of ['tr', 'en'] as const) {
+      for (const [state, list] of Object.entries(reasons)) {
+        expect(Object.keys(ai[lang]).filter((key) => key.startsWith(`info.${state}.`)).sort()).toEqual(list.map((reason) => `info.${state}.${reason}`).sort());
+        // A reason is a clause inside a frame: no capital start, no full stop of its own.
+        for (const reason of list) expect(ai[lang][`info.${state}.${reason}`], `${lang} ${state}.${reason}`).toMatch(/^[a-zçğıöşü].*[^.]$/);
+      }
+      // "yet" is said only where a judgement is expected and there is no row.
+      for (const [key, value] of Object.entries(ai[lang])) {
+        expect(/\byet\b|henüz/i.test(value), `${lang} ${key}`).toBe(key === 'info.frame.expected' || key === 'info.frameUnknown.expected');
+      }
+    }
+  });
+
+  it('SUPERSEDED says that the repaired version is judged instead, in both places and both languages', () => {
+    for (const key of ['skip.SUPERSEDED', 'info.NONE.SUPERSEDED']) {
+      expect(ai.en[key], key).toBe('the repaired version is judged instead');
+      expect(ai.tr[key], key).toBe('onun yerine onarılmış sürüm değerlendirilir');
+      expect(`${ai.en[key]} ${ai.tr[key]}`, key).not.toMatch(/newer|daha yeni/);
+    }
+  });
+
+  it('new Turkish admin copy says "satıcı", not "vendor"', () => {
+    for (const [key, value] of Object.entries(ai.tr)) expect(value, key).not.toMatch(/vendor/i);
+    expect(ai.tr.vendorSees).toMatch(/^Satıcının gördüğü/);
+  });
+
   it('the fixed sentence and the hint are the spec\'s', () => {
     expect(ai.tr.disclaimer).toBe('Bu not yapay zekânın görüşüdür; hiçbir şeye karar vermez. Onay ve ret sizin kararınızdır.');
     expect(ai.en.disclaimer).toBe("This note is the AI's opinion and decides nothing. Approving or rejecting is your decision.");
@@ -248,7 +403,12 @@ describe('admin.models.ai locale coverage', () => {
     for (const key of Object.keys(ai.en).map(base)) {
       const [head] = key.split('.');
       const dynamic = ['flaw', 'severity', 'skip', 'trigger', 'part', 'older'].includes(head!) && key.includes('.');
-      expect(source.includes(dynamic ? `admin.models.ai.${head}.` : `admin.models.ai.${key}`), key).toBe(true);
+      // `info.EXPECTED.*` and `info.NONE.*` are read as `info.${state}.${known}`, the frames as `info.frame.${frame}`.
+      const needle = /^info\.(EXPECTED|NONE)\./.test(key) ? 'admin.models.ai.info.${state}.${known}'
+        : key.startsWith('info.frame.') ? 'admin.models.ai.info.frame.${frame}'
+          : key.startsWith('info.frameUnknown.') ? 'admin.models.ai.info.frameUnknown.${frame}'
+            : dynamic ? `admin.models.ai.${head}.` : `admin.models.ai.${key}`;
+      expect(source.includes(needle), key).toBe(true);
     }
   });
 });

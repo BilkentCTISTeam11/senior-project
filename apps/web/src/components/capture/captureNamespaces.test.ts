@@ -1,4 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs';
+import { relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import en from '../../i18n/locales/en.json';
@@ -9,9 +10,18 @@ import tr from '../../i18n/locales/tr.json';
  * read `captureAdvice.*` (the shared package) and `captureReview.*` (the web's own neutral labels), never `admin.*`.
  */
 const folder = fileURLToPath(new URL('.', import.meta.url));
-const sources = readdirSync(folder)
-  .filter((name) => /\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name))
-  .map((name) => [name, readFileSync(`${folder}/${name}`, 'utf8')] as const);
+const src = fileURLToPath(new URL('../..', import.meta.url));
+/** Every source file under `dir` (recursively), tests left out, as `[path from src, text]`. */
+function sourcesUnder(dir: string): (readonly [string, string])[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = `${dir}/${entry.name}`;
+    if (entry.isDirectory()) return sourcesUnder(path);
+    return /\.tsx?$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name) ? [[relative(src, path), readFileSync(path, 'utf8')] as const] : [];
+  });
+}
+const sources = sourcesUnder(folder.replace(/\/$/, ''));
+/** What a vendor's browser runs: the vendor pages, the vendor area's modules, and the shared capture components. */
+const vendorSide = [...sourcesUnder(`${src}pages/vendor`), ...sourcesUnder(`${src}vendor`), ...sources];
 
 type Tree = { [key: string]: string | Tree };
 const leaves = (tree: Tree, prefix: string): string[] =>
@@ -23,6 +33,26 @@ describe('components/capture texts', () => {
     for (const [name, source] of sources) {
       expect(source, name).not.toMatch(/['"`]admin\./);
       expect(source, name).not.toMatch(/from '[^']*\/admin\//);
+    }
+  });
+
+  it('W6v: no file under pages/vendor, vendor/ or components/capture/ reads an admin key', () => {
+    expect(vendorSide.length).toBeGreaterThan(40);
+    expect(vendorSide.some(([name]) => name === 'pages/vendor/model/AiAdviceCard.tsx')).toBe(true);
+    expect(vendorSide.some(([name]) => name === 'pages/vendor/model/RepairRendersSection.tsx')).toBe(true);
+    for (const [name, source] of vendorSide) {
+      // A translation key is a quoted string that starts with the namespace; `vendorAdmin.` and paths like '/admin/…' are not.
+      expect(source.match(/['"`]admin\.[A-Za-z]/g) ?? [], name).toEqual([]);
+    }
+    // The cards a vendor sees import nothing from the admin area (its pages or its modules).
+    for (const [name, source] of vendorSide.filter(([file]) => file.startsWith('pages/vendor/model/') || file.startsWith('components/capture/'))) {
+      expect(source, name).not.toMatch(/from '[^']*\/admin\//);
+    }
+  });
+
+  it('the vendor cards read only vendorModel.*, captureReview.* and captureAdvice.* keys', () => {
+    for (const [name, source] of vendorSide.filter(([file]) => file.startsWith('pages/vendor/model/'))) {
+      for (const [, key] of source.matchAll(/t\(['"`]([A-Za-z]+)\./g)) expect(['vendorModel', 'captureReview', 'captureAdvice'], `${name}: ${key}`).toContain(key);
     }
   });
 

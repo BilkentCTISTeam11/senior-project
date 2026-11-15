@@ -15,12 +15,12 @@ import { AdminModelDetailPage } from './AdminModelDetailPage';
  * OC-09 D1 (OC-00 rule 11): an AI note decides nothing. The decision controls are the same DOM, in the same enabled
  * state, whatever the note says, and nothing of a judgement is copied into a decision field.
  */
-const mocks = vi.hoisted(() => ({ asset: {} as Record<string, unknown>, decide: vi.fn(), refetch: vi.fn(), readOnly: false }));
+const mocks = vi.hoisted(() => ({ asset: {} as Record<string, unknown> | undefined, decide: vi.fn(), refetch: vi.fn(), readOnly: false, isError: false }));
 vi.mock('../../api/client', () => ({ api: vi.fn(), isApiError: () => false }));
 vi.mock('@tanstack/react-query', async (original) => ({ ...(await original<typeof ReactQuery>()), useMutation: () => ({ mutate: vi.fn(), isPending: false }) }));
 vi.mock('../../admin/products.api', async (original) => ({
   ...(await original<typeof ProductsApi>()),
-  useAssetDetail: () => ({ data: mocks.asset, isPending: false, isError: false, isRefetching: false, refetch: mocks.refetch }),
+  useAssetDetail: () => ({ data: mocks.asset, isPending: false, isError: mocks.isError, error: mocks.isError ? new Error('offline') : null, isRefetching: false, refetch: mocks.refetch }),
   useAssetDecision: () => ({ mutate: mocks.decide, isPending: false, isError: false, error: null, variables: undefined }),
   useSetAssetRecess: () => ({ mutate: vi.fn(), isPending: false, isError: false, error: null, isSuccess: false }),
 }));
@@ -52,7 +52,7 @@ const response = (extra: Record<string, unknown> = {}) => ({
 let i18n: I18n;
 let root: Root;
 let host: HTMLDivElement;
-const render = (asset: Record<string, unknown>) => {
+const render = (asset: Record<string, unknown> | undefined) => {
   mocks.asset = asset;
   return act(async () => root.render(<I18nextProvider i18n={i18n}><MemoryRouter><AdminModelDetailPage /></MemoryRouter></I18nextProvider>));
 };
@@ -65,6 +65,7 @@ beforeAll(async () => {
 });
 beforeEach(() => {
   mocks.readOnly = false;
+  mocks.isError = false;
   mocks.decide.mockClear();
   host = document.createElement('div');
   document.body.append(host);
@@ -90,7 +91,7 @@ it('the decision controls are the same DOM and equally enabled at score 5, at sc
   await render(response({ aiReview: judged(5) }));
   expect(host.textContent).toContain('5 / 100');
   await render(response({ aiReview: null }));
-  expect(host.textContent).toContain('No AI note yet.');
+  expect(host.textContent).toContain('No AI note.');
 });
 
 it('the same holds in the other AI states: pending, waiting, failed, skipped', async () => {
@@ -160,4 +161,35 @@ it('rule 21: the versions list never carries a judgement, even if a response hel
   const list = [...host.querySelectorAll('h3')].find((h) => h.textContent === 'Versions')!.nextElementSibling!;
   expect(list.children).toHaveLength(2);
   expect(list.textContent).not.toMatch(/91|13 \/|\/ 100|Good|Re-shoot/);
+});
+
+it('a failed refetch (Refresh, a render\'s retry) keeps the page and the typed note, and says that it failed', async () => {
+  await render(response({ aiReview: judged(95) }));
+  const note = host.querySelector<HTMLInputElement>('#a20-note')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(note, 'Arka yüz eksik');
+    note.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  const bar = decisionBar();
+  // The refetch failed: react-query keeps the last data and sets isError.
+  mocks.isError = true;
+  await render(mocks.asset);
+  expect(decisionBar()).toBe(bar);
+  expect(host.querySelector<HTMLInputElement>('#a20-note')!.value).toBe('Arka yüz eksik');
+  expect(host.textContent).toContain('95 / 100');
+  expect([...host.querySelectorAll('[role="alert"]')].map((a) => a.textContent)).toContain('The page could not be refreshed; what is shown may be out of date.');
+  for (const label of ['Approve model', 'Reject']) expect(button(label).disabled).toBe(false);
+  // The next successful refetch removes the notice and still keeps the note.
+  mocks.isError = false;
+  await render(mocks.asset);
+  expect(host.textContent).not.toContain('could not be refreshed');
+  expect(host.querySelector<HTMLInputElement>('#a20-note')!.value).toBe('Arka yüz eksik');
+});
+
+it('a detail that never loaded still shows the error state in place of the page', async () => {
+  mocks.isError = true;
+  await render(undefined);
+  expect(host.querySelector('#a20-note')).toBeNull();
+  expect(host.querySelector('#ai-note-disclaimer')).toBeNull();
+  expect([...host.querySelectorAll('button')].length).toBeGreaterThan(0); // the error state's retry
 });

@@ -1,5 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
 import { api, apiUpload } from '../api/client';
+import { aiReviewAwaited } from './aiReview';
 
 export type ProductStatus = 'DRAFT' | 'ACTIVE' | 'INACTIVE';
 export type AssetStatus =
@@ -208,6 +210,30 @@ export interface VendorAsset {
   rejectionReason: string | null;
   isCurrent: boolean;
   createdAt: string;
+  /**
+   * OC-08: what a vendor gets of the AI judge (`vendorAiReview`): null, `{ status: 'PENDING' }` or `{ status: 'DONE',
+   * advice, band? }`. Kept `unknown` and read through `vendorAiReviewOf` (`./aiReview`), so that nothing else a response might carry
+   * (a score, a flaw, a note, a model name) has a field to be read from (OC-00 rule 12).
+   */
+  aiReview?: unknown;
+  /** OC-07: the repair's review renders, signed anew on every response; parsed where shown (`components/capture/repairPanes`). */
+  repairReview?: unknown;
+}
+
+const AI_REVIEW_FAST_POLL_MS = 10_000;
+const AI_REVIEW_SLOW_POLL_MS = 30_000;
+const AI_REVIEW_FAST_FOR_MS = 2 * 60_000;
+
+/**
+ * How often the vendor's asset list is refetched: every 2.5 s while the worker moves a version; else, while a
+ * version's tips are awaited, every 10 s for the first two minutes the page is open and every 30 s after; else never.
+ * The bound is the version's age, not how long the page has been open.
+ */
+export function vendorAssetsPollInterval(assets: readonly Pick<VendorAsset, 'status' | 'aiReview' | 'createdAt'>[] | undefined, now: number, openedAt: number): number | false {
+  if (!assets) return false;
+  if (assets.some((asset) => ASSET_IN_PROGRESS.includes(asset.status))) return 2500;
+  if (!assets.some((asset) => aiReviewAwaited(asset, now))) return false;
+  return now - openedAt < AI_REVIEW_FAST_FOR_MS ? AI_REVIEW_FAST_POLL_MS : AI_REVIEW_SLOW_POLL_MS;
 }
 
 export interface AssetBudget {
@@ -335,12 +361,13 @@ export function useDeleteImage() {
 export const assetsKey = (productId: string) => [...productKey(productId), 'assets'] as const;
 
 export function useVendorAssets(productId: string | undefined) {
+  // When this page started watching the list: the tips' poll slows down two minutes after it.
+  const [openedAt] = useState(() => Date.now());
   return useQuery({
     queryKey: assetsKey(productId ?? ''),
     queryFn: () => api<VendorAssetsResponse>(`/vendor/products/${productId}/assets`),
     enabled: Boolean(productId),
-    refetchInterval: (query) =>
-      query.state.data?.assets.some((asset) => ASSET_IN_PROGRESS.includes(asset.status)) ? 2500 : false,
+    refetchInterval: (query) => vendorAssetsPollInterval(query.state.data?.assets, Date.now(), openedAt),
   });
 }
 

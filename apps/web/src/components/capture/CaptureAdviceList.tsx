@@ -4,6 +4,25 @@ import { useTranslation } from 'react-i18next';
 import { cn } from '../../lib/cn';
 import { captureText } from './captureText';
 
+export interface CaptureAdviceEntry {
+  code: CaptureAdviceCode;
+  sentence: string;
+  /** The part's label, when the entry names a part and the label has a text. */
+  part: string | null;
+}
+
+/**
+ * The entries of an `advice` array (as it came over the wire) that can be shown: a known code with a sentence in some
+ * language, in the order sent. A card uses it to know whether there is anything to say.
+ */
+export function useCaptureAdvice(advice: unknown): CaptureAdviceEntry[] {
+  const { t, i18n } = useTranslation();
+  return captureAdviceListOf(advice).flatMap((entry) => {
+    const texts = captureAdviceParts(entry, (key) => t(key), (key) => i18n.exists(key));
+    return texts ? [{ code: entry.code, ...texts }] : [];
+  });
+}
+
 /**
  * Advice sentences as a vendor reads them (OC-09, shared with OC-10a parts 11 and 12): the vendor's advice card, the
  * pre-check card and the admin's "as the vendor reads it".
@@ -25,11 +44,8 @@ export function CaptureAdviceList({
   emptyText?: string;
   className?: string;
 }) {
-  const { t, i18n } = useTranslation();
-  const entries = captureAdviceListOf(advice).flatMap((entry) => {
-    const texts = captureAdviceParts(entry, (key) => t(key), (key) => i18n.exists(key));
-    return texts ? [{ code: entry.code, ...texts }] : [];
-  });
+  const { i18n } = useTranslation();
+  const entries = useCaptureAdvice(advice);
   if (entries.length === 0) return emptyText ? <p className={className}>{emptyText}</p> : null;
   return (
     <ul className={cn('list-disc space-y-1.5 pl-5', className)}>

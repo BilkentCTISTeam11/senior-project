@@ -6,9 +6,12 @@ export const formatDate = (iso: string | null | undefined) =>
 export const formatDayTime = (iso: string) =>
   new Date(iso).toLocaleString('tr-TR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
 
-/** "14 Kas 2026 09:30": a day with its time, where the year matters (a judgement, a pre-check). */
-export const formatDateTime = (iso: string | null | undefined) =>
-  iso ? new Date(iso).toLocaleString('tr-TR', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—';
+/**
+ * "14 Kas 2026 09:30": a day with its time, where the year matters (a judgement, a pre-check), in the given language
+ * (the admin's; Turkish when none is given, like the rest of the console).
+ */
+export const formatDateTime = (iso: string | null | undefined, lang = 'tr') =>
+  iso ? new Date(iso).toLocaleString(lang.startsWith('en') ? 'en-GB' : 'tr-TR', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—';
 
 const units: [Intl.RelativeTimeFormatUnit, number][] = [
   ['day', 86_400_000],
