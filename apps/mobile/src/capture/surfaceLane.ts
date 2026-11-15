@@ -194,9 +194,8 @@ export function objectPhotosGranted(me: Pick<Me, 'entitlements' | 'consents' | '
  * version. Weaker than `objectPhotosGranted` (no photos are involved) and the same chain as the server's DETECTOR gate.
  */
 export function detectionSummaryAllowed(me: Pick<Me, 'consents' | 'consentRequirements'> & { features?: readonly string[] } | undefined): boolean {
-  if (!me?.features?.includes('ROOM_DETECTOR')) return false;
-  const required = me.consentRequirements?.DETECTOR;
-  return typeof required === 'number' && (me.consents ?? []).some((c) => c.type === 'DETECTOR' && !c.withdrawnAt && c.textVersion === required);
+  // The 3c helper: flag + active DETECTOR row at the required text version (`>=`, as on the server).
+  return consentCurrent(me, 'DETECTOR');
 }
 
 /** The rows the user saw and kept: shown by the card (`surfaceShown`) and not dismissed, in native order. */
