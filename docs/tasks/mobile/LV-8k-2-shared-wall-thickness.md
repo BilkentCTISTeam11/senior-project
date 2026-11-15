@@ -182,3 +182,57 @@ Order matters: each part is inert until the next; flags `WALL_THICKNESS_ENABLED`
   has the estimate, needs 0.10–0.60 clamp); (3) a one-click "tüm dış duvarlara uygula" writing typed values (explicit, undoable; later part).
 - **Q3 Thick outer wall with a neighbour at the same gap (d 0.30–0.50).** (1) **recommended**: stays `THICK_HINT`, typed stays active,
   notice only; (2) raise `SHARED_D_MAX` to 0.60 (RoomPlan's detector, snap and align bands all move); (3) typed value ends at 0.30.
+
+## Rev 2 — architect review (2026-11-15); overrides the sections above where it differs
+
+**Partly shared walls: strict rule (was Q1; decided by the standing rule, not an owner question).** Any neighbour
+interval on a wall makes the WHOLE wall read-only with the derived value; the typed value stays stored and inactive.
+No 0.60 m threshold, no per-interval steps, no virtual splitting (extrude, skip intervals and openings index by stored
+wall). It can be loosened later without hiding anything. This removes interval-level `INTRUDES` and niche-span cases.
+
+**Defaults taken (recorded, reversible):** a stored typed value becomes active again when the neighbour leaves, and
+the field says so while inactive ("Komşu oda varken kullanılmıyor"). Typed values do not propagate to rooms stacked
+above or below; a ledge between levels is drawn as is (documented, tested). `outer_wall_thickness` stays the plan
+export's estimate only (was Q2). A neighbour between 0.30 and 0.50 m stays an unmerged hint: the typed value is active
+at 0.31 m and inactive at 0.30 m, stated plainly (was Q3; raising `SHARED_D_MAX` is rejected: it would change homes
+without typed values).
+
+**Missed consumers (B1).** `apps/web/src/rooms/wallCap.ts` (`wallCapShape`, cut-wall caps of the overview and room
+stages; scalar thickness, gap rects `thickness*2`): band from `wallOuterPolygon` per wall, gap rects per wall; default
+case hash unchanged. `stairSolidObstacles.ts:85` and `stairwell.ts:227` (uniform offset): a typed stair-hall wall
+would let a stair clip the wall, so they move into the home-view part and use the same outer polygon.
+
+**Editor data path (B3).** The room editor already loads the home (`useEditorHomeStairs`, `useHome(room.homeId, …)`),
+skips the public share view and only trusts the home while its polygon equals the live `floorPolygon`
+(`roomPolygonKey`). The profile hook is built on the same query and the same stale-frame rule: when the keys differ
+(unsaved outline edit), on the public share, on a failed or forbidden home fetch, or for a standalone room, there is
+"no profile" and the field behaves as in 8k-1.
+
+**Frames (N1).** The resolver returns both the stored-wall index and the CCW edge index (or a helper); a clockwise
+test per consumer. **`INTRUDES`** comes only from `sharedWalls` notes (THICK_HINT / CROSSING pairs passing its gates);
+short overlaps produce neither body nor note and are not claimed. A T ≈ gap test covers coplanar faces.
+
+**Corrections of "exists today".** Neighbours are decided by shared height (≥ 0.30 m), not by level: split-level rooms
+can share; OUTDOOR and unplaced rooms are excluded from `sharedWalls`. Room editors do not get the neighbour's union.
+
+**Niche cap (N7).** Under the strict rule the cap is per wall: shared wall → 0.08; free wall → the typed cap. Without
+a profile (public share, server default path, stale client) the cap is the typed cap (8k-1 behaviour), documented as
+a limit. A server refusal needs its own code.
+
+**Balcony and terrace (N6).** A wall with a balcony door is free (OUTDOOR rooms are not neighbours) and may be typed;
+the parapet skip tolerance and terrace slab follow the wall's thickness in the home-view part; test with T > 0.25.
+
+**Wiring notes (N8).** `HomeOverview` calls `homeShellMeshes(home)` without shared walls (signature change);
+`HomeDollhouse` memo key gains an edge-thickness signature; notched rooms fall back to a uniform `offsetRing` in the
+shell (a typed wall there is ignored in the home view: recorded, tested); `DollhouseSpace.room` gets the optional field.
+
+**Parts and order (N9).**
+1. **8k-2a + 2c-1 (LV files only, no API change):** the resolver, the editor field read-only with the derived value on
+   shared walls, the per-wall niche cap. Fixes the 8k-1 hazard of a deep niche reaching into a neighbour room.
+2. **8k-2b:** home read model field (RoomPlan's read model; SQL with `jsonb_array_elements … WITH ORDINALITY`).
+3. **8k-2d-1:** dollhouse shells, `wallCap`, stair obstacles. **8k-2d-2:** home shell. Shipped together behind the flags.
+4. **8k-2e** as drafted.
+
+**More tests.** d = 0.29 / 0.31 / 0.45 with T = 0.40; a wall shared with two neighbours; interior structure walls are
+not neighbours; input order independence; a wall PATCH refreshes the profile; phone WebView; standalone room; home
+fetch 403; balcony; stacked ledge.
