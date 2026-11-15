@@ -1,5 +1,67 @@
 # CV2-24 B4e: cloth-simulated duvet / bedspread drape (prototype and plan)
 
+## Rev 16b on 4.2.3 (server validation, 2026-11-15)
+
+The orchestrator ran the committed script with the rev 16b defaults (`gen_cloth_drape.py` sha 306be747…) for duvet 160 on the pinned
+`renoda/blender:4.2.3` image (Blender 4.2.3 LTS, x86_64, ai-server).
+
+**Server result:**
+- `gatesOk` true; 11 926 triangles (Mac 5.2.2: 11 946).
+- In-process repeats with `-t 1` and a separate default-thread process gave identical GLBs.
+- GLB sha256 prefixes: duvet `0b440e8d3a7a`, fitted sheets h225 `6f408d579e12`, h230 `c46f10c7c0fe`, h235 `583f8bd5abec`.
+- The pulled-back files are in `/private/tmp/claude-501/cloth423/`.
+
+The comparison below is against a fresh Mac 5.2.2 run of the same commit (duvet GLB `898b5219…`, the accepted rev 16b).
+
+**Geometry drift, duvet.**
+
+| Measure | Value |
+|---|---|
+| Vertex counts (4.2.3 / 5.2.2) | 5 967 / 5 977 (different triangulation after the decimate, so compared by surface distance, not by vertex index) |
+| Mean point-to-surface distance (4.2.3 → 5.2.2 / reverse) | 0.59 mm / 0.61 mm |
+| p95 | 1.9 mm |
+| p99 | 4.0-4.9 mm |
+| Max | 15.5 mm / 14.2 mm |
+| Points over 1 cm | 10 / 7 of ~5 970 |
+| Points over 5 mm | 43 / 56 |
+
+The largest deviations sit in one foot-corner fold: GLB coordinates (0.85, 0.12, 0.76), the right foot corner's edge roll.
+
+**Geometry drift, fitted sheet h230:** identical geometry (0.0 mm by vertex index). The sheet is pure Python, so only the GLB encoding differs between the two
+Blender exporters.
+
+**Gate and contract values (4.2.3 vs 5.2.2):**
+
+| Value | 4.2.3 | 5.2.2 |
+|---|---|---|
+| `down` | 0.0966 | 0.0963 |
+| side / foot overhang | 0.2020 / 0.1666 | 0.2027 / 0.1665 |
+| outer w x l x h | 2.0290 x 1.6275 x 0.2261 | 2.0304 x 1.6279 x 0.2257 |
+| off-centre x / z | +2.0 / -1.4 mm | +2.3 / -1.7 mm |
+| hem outside frame min (foot / L / R) | 0.0977 (0.1148 / 0.1028 / 0.0977) | 0.0940 (0.1151 / 0.1027 / 0.0940) |
+| frame clearance raw (min style) / final | 0.110 / 0.0755 | 0.1064 / 0.0721 |
+| penetration (mattress + sheet) | 0 | 0 |
+| seat - down min | 0.383 | 0.384 |
+| final-mesh self-intersections | 749 | 842 |
+| simulation time | 33 s (x86 server) | 26 s (M4) |
+
+**Renders.** The 4.2.3 duvet is rendered with the same cameras, beds, lights, textures and the h230 / h235 sheet geometry (identical to the server's), next
+to the 5.2.2 rev 16b renders. Files in `/private/tmp/claude-501/b4e-renders/`:
+- `rev16-423-low-side.png`, `rev16-423-three-quarter.png`, `rev16-423-top.png`;
+- each image, left to right: Kreativ reference, ahsap 5.2.2, ahsap 4.2.3, baza 5.2.2, baza 4.2.3.
+
+Per-pixel difference between the 5.2.2 and 4.2.3 renders of the same view:
+- mean 0.004-0.005 (0-1 scale);
+- 0.04-0.08 % of pixels differ by more than 0.05;
+- at most 0.01 % by more than 0.15.
+
+These are Cycles noise and the one corner-fold edge.
+
+**Verdict:** the accepted look is preserved on 4.2.3. Slab, short drop, frame visibility, turn-down, foot-corner tips and fitted sheet are visually
+indistinguishable from the 5.2.2 renders. All contract numbers move by under 1 mm except the hem-outside-frame minimum (+3.7 mm, at the right side) and
+one corner fold (up to 1.5 cm locally). The frozen reference is therefore the 4.2.3 output (bake-once rule, section 4), and the Mac 5.2.2 hashes are not
+production values.
+
 ## Rev 16 reference analysis (the owner's three IKEA Kreativ screenshots, 2026-11-14)
 
 The owner sent three more Kreativ screenshots (`/private/tmp/claude-501/kreativ-ref/k1-low-side.png` 3022 x 1716, `k2-three-quarter.png` 1222 x 656,
