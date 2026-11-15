@@ -88,6 +88,15 @@ product's door frames, routed band, grips and real handles "much better". From t
     (`OC-09-advice-texts.md`, including the "ask our team" sentences as written, without a quota clause). Per rule 13
     the consent text stays a draft, with its `TODO(owner, lawyer)` lines, until the lawyer releases it; the owner's
     part is done. A later change of either text needs his reading again.
+23. **OC-10a accept and outcome wording read and approved by the owner** (2026-11-15, "Okudum, onaylıyorum", given
+    `OC-10a-kabul-cumleleri.md`: the accept step, the run's outcomes, the accept and cancel errors, the admin card;
+    source `apps/web/src/i18n/locales/tr.json` at 705bc75d). Decided the same day: (a) a turned-down model tells the
+    vendor which of the three causes it was (our team, the automatic file checks, the photos or the consent no longer
+    valid), one sentence per cause, so the API carries the cause; (b) the admin card shows each check row as its code
+    plus the sentence the vendor saw. Sentences written for (a) and (b) need his reading.
+24. **Owner decisions of 2026-11-15, evening:** the spending cap for this initiative's trial calls is raised from 30 to
+    **50 USD** (23.72 used); OC-10a part 14 (the live check on the owner's own products, about 5 USD) is approved; the
+    owner forwarded the `OBJECT_CAPTURE` v2 draft to the lawyer (the text stays a draft until the lawyer releases it).
 16. **The flow:** add the product, take or upload its photos, the system sorts them and names what is missing, enter
     the measured size, then the model: scan with the phone (matte, organic products) or build from the photos (boxy,
     glossy, mirrored products), with the pre-check proposing which; the model goes to review.
