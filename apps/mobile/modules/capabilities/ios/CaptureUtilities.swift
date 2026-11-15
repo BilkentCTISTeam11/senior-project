@@ -186,6 +186,20 @@ struct RoomWallSnapshot {
   var isFinite: Bool { [x, y, z, yaw, width, height, depth].allSatisfy { $0.isFinite } }
 }
 
+/// A live RoomPlan door, window or opening, read only: the detector uses it to tell glass reflections from objects.
+/// `parent` is the wall `identifier` when RoomPlan reports one.
+struct RoomOpeningSnapshot {
+  let identifier: String
+  let parent: String?
+  let x: Double
+  let y: Double
+  let z: Double
+  let yaw: Double
+  let width: Double
+  let height: Double
+  var isFinite: Bool { [x, y, z, yaw, width, height].allSatisfy { $0.isFinite } && width > 0 && height > 0 }
+}
+
 func roomWallYawDifference(_ a: Double, _ b: Double) -> Double {
   guard a.isFinite, b.isFinite else { return .infinity }
   let difference = abs((a - b).remainder(dividingBy: .pi))

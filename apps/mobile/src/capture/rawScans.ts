@@ -6,6 +6,7 @@ import { queryClient } from '../api/queryClient';
 import { useSession } from '../auth/session';
 import { purgeCaptureSummaries } from './summaryStorage';
 import { purgeHomeCaptures } from './homeCaptureControl';
+import './objectCrops';
 import { useCaptureStore } from './store';
 
 export interface RawScanRecord {

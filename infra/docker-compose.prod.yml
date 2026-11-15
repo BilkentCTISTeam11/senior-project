@@ -125,9 +125,18 @@ services:
 
   api:
     image: ghcr.io/${GITHUB_REPOSITORY:-ulasct0/keyif}/api:${IMAGE_TAG:-latest}
-    env_file: ${ENV_FILE:-.env.production}
+    env_file:
+      - ${ENV_FILE:-.env.production}
+      # OC-05 capture evidence: its bucket and its own key live in infra/.env.evidence (from infra/.env.evidence.example),
+      # which only this service loads; the worker, which runs Blender on vendor files, never gets them. Optional: without
+      # the file the stack starts and evidence is off.
+      - path: ${EVIDENCE_ENV_FILE:-.env.evidence}
+        required: false
     environment:
       NODE_ENV: production
+    # The API decodes vendor images. A starting value, to be measured on the server.
+    mem_limit: 1g
+    memswap_limit: 1g
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -145,22 +154,72 @@ services:
     env_file: ${ENV_FILE:-.env.production}
     environment:
       NODE_ENV: production
-      # M9-1a §4: the private bucket token is the api's only; the worker never reads private objects. Defence in depth, not a
-      # boundary: the worker mounts the Docker socket, so it could read the api container's environment.
+      # M9-1a §4: the private bucket token is the api's only; the worker never reads private objects.
       S3_PRIVATE_BUCKET: ''
       S3_PRIVATE_ACCESS_KEY_ID: ''
       S3_PRIVATE_SECRET_ACCESS_KEY: ''
-      BLENDER_MODE: docker
-      BLENDER_DOCKER_IMAGE: ghcr.io/${GITHUB_REPOSITORY:-ulasct0/keyif}/blender:latest
+      # OC-02: the worker listens on a Unix socket; the `blender` service connects and runs one job at a time.
+      # No Docker socket, no BLENDER_DOCKER_IMAGE. BLENDER_RUNNER_TOKEN is the secret the runner must present on every
+      # connection; set here from the same interpolation as for the `blender` service, so both always get one value.
+      BLENDER_MODE: runner
+      BLENDER_RUNNER_TOKEN: ${BLENDER_RUNNER_TOKEN:?set BLENDER_RUNNER_TOKEN (openssl rand -hex 32)}
+      BLENDER_SOCKET_PATH: /run/keyif-blender/blender.sock
+      BLENDER_THREADS: '2'
       WORKER_TMP_DIR: /work
     command: ['node', '/app/worker/dist/main.js']
     volumes:
-      # Blender runs as a sibling container: the worker needs the Docker socket and a shared temp dir.
-      - /var/run/docker.sock:/var/run/docker.sock
       - worker-tmp:/work
+      - blender-socket:/run/keyif-blender
     depends_on:
       migrate:
         condition: service_completed_successfully
+      blender:
+        condition: service_started
+    restart: unless-stopped
+
+  blender:
+    # OC-02: Blender parses files that vendors upload. It gets one job at a time over the worker's socket and nothing
+    # else: no network, no credentials (no env_file), no Docker socket, a read-only root, no capabilities. The runner is
+    # PID 1 and kills every other process after each job, so do not add `init: true`.
+    #
+    # No healthcheck, and never `docker exec` into this container while the worker is up: Docker starts such a process
+    # with the container's environment, token included, under the uid Blender runs as, and a job could read it there
+    # (the runner itself is closed to that, see blender-runner.py). Whether the runner is connected is in the worker's
+    # log ("Blender runner connected", written only after the token was checked).
+    image: ghcr.io/${GITHUB_REPOSITORY:-ulasct0/keyif}/blender:${IMAGE_TAG:-latest}
+    build:
+      context: ./docker
+      dockerfile: blender.Dockerfile
+    platform: linux/amd64
+    user: '10002:10002'
+    command: ['/usr/local/bin/blender-python', '-I', '/opt/keyif/blender-runner.py', '--socket', '/run/keyif-blender/blender.sock', '--work-root', '/tmp']
+    environment:
+      # The only variable this service gets: the secret that tells the runner from any other process that connects to
+      # the worker's socket. Blender itself never sees it. The worker gets the same value.
+      BLENDER_RUNNER_TOKEN: ${BLENDER_RUNNER_TOKEN:?set BLENDER_RUNNER_TOKEN (openssl rand -hex 32)}
+    network_mode: none
+    read_only: true
+    tmpfs:
+      # Job files live here (it counts against the memory limit).
+      - /tmp:size=1g,mode=1777,noexec,nosuid,nodev
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    ipc: private
+    shm_size: 256m
+    pids_limit: 512
+    # Starting values, to be measured on the server.
+    mem_limit: 4g
+    memswap_limit: 4g
+    cpus: 2
+    volumes:
+      - blender-socket:/run/keyif-blender
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'
     restart: unless-stopped
 
   web:
@@ -229,5 +288,13 @@ services:
 volumes:
   postgres-data:
   worker-tmp:
+  # The worker's Blender socket. tmpfs owned by the worker (uid 10001), 0755: the runner (uid 10002) can connect but
+  # cannot remove or replace the socket. A named volume without these options would take its owner from the first image
+  # that mounts it.
+  blender-socket:
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: size=1m,uid=10001,gid=10001,mode=0755,nodev,nosuid,noexec
   caddy-data:
   caddy-config:

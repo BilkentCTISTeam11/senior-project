@@ -5663,6 +5663,25 @@
       "INVITE_PENDING": "This address already has a pending invitation."
     }
   },
+  "vendorProfile": {
+    "title": "Profile settings",
+    "subtitle": "Your own vendor account: interface language and account security.",
+    "open": "Profile settings",
+    "openHint": "Interface language (TR/EN) and your account details.",
+    "back": "Team & settings",
+    "account": "Account",
+    "name": "Name",
+    "email": "Email",
+    "store": "Store",
+    "role": "Role in the store",
+    "language": "Interface language",
+    "languageHint": "The choice applies to the whole vendor panel at once and is saved on your account.",
+    "saved": "Language preference saved.",
+    "saveFailed": "The language changed in this browser but could not be saved on your account.",
+    "embeddedHint": "In the mobile app the interface language follows the app’s language setting.",
+    "security": "Security",
+    "securityHint": "Changing your password signs you out on your other devices."
+  },
   "vendorAppeal": {
     "title": "Account decision and appeal",
     "subtitle": "Review the reasons for the decision and ask for a re-assessment with documents.",
@@ -6415,6 +6434,7 @@
           "button": "Fit to the scanned stair",
           "applied": "Suggested from the scan, please check",
           "none": "The scanned stair was not recognised: {{reasons}}",
+          "treadEstimated": "The tread depth ({{cm}} cm) is a guess: the scan did not measure the steps, and a steep value was taken because the hall is short. Measure the stair and correct the tread depth.",
           "mismatch": "The scanned boxes add up to {{cm}} cm more or less than the floor-to-floor height.",
           "reason": {
             "LOW_BOX_IGNORED": "a very low box was ignored",
@@ -6436,6 +6456,7 @@
             "WINDERS_DROPPED": "winders did not fit, a flat landing was used",
             "WIDTH_REDUCED": "width reduced to {{cm}} cm",
             "TREAD_REDUCED": "tread depth shortened",
+            "TREAD_ESTIMATED": "the tread depth was not measured, {{cm}} cm is a guess",
             "LAYOUT_ADJUSTED": "winder count or flight split moved to make it fit",
             "RISERS_ESTIMATED": "the riser count was estimated from the floor-to-floor height",
             "STEPS_DROPPED": "the per-step settings could not be kept, steps are uniform again",

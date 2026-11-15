@@ -17,6 +17,7 @@ import { AppConfigService } from '../src/config/app-config.service';
 import { ModularCatalogProvider } from '../src/rooms/modular-catalog.provider';
 import { type AdminRole, type Prisma } from '../src/generated/prisma/client';
 import { adminToken, bearer, createTestApp, loginAs, registerUser, registerVendor, type TestApp, unique } from './helpers/app';
+import { perfBudget } from '../src/testing/perfBudget';
 
 // Each case registers throw-away users; the registration throttle (5/min) is not what this suite tests. The config is
 // read when AppModule is imported, so the switch is set before the imports run (as in admin-foundation.e2e.ts).
@@ -1092,5 +1093,5 @@ describe('MOD-1b modular systems', () => {
     } finally {
       await t.prisma.$executeRawUnsafe(`DELETE FROM products WHERE id LIKE '${prefix}-%'`);
     }
-  }, 120_000);
+  }, perfBudget(120_000));
 });

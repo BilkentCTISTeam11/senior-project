@@ -15,6 +15,7 @@ import type { PrismaService } from '../prisma/prisma.service';
 import { layoutComposition, modularCatalogOf, type ModularCatalog, type ValidationOptions } from '@keyif/scene-engine';
 import { DesignsService, SCENE_FEATURE_CHECKS } from './designs.service';
 import { EmptyModularCatalogProvider } from './modular-catalog.provider';
+import { perfBudget } from '../testing/perfBudget';
 
 /**
  * CV3-03b: `poison` makes the engine's `applyRunPoses` return a non-finite pose. The engine never does (its I9 guard
@@ -440,7 +441,7 @@ describe('CV3-03b security review 1: the run size is bounded before any engine w
     const started = performance.now();
     await expect(save(service, crowded, CV3)).rejects.toMatchObject({ response: { code: 'RUN_ITEM_LIMIT', details: { runId: 'r1', count: 400, limit: 60 } } });
     expect(await codeOf(service.check('u', 'd', crowded, CV3))).toBe('422 RUN_ITEM_LIMIT');
-    expect(performance.now() - started).toBeLessThan(1000);
+    expect(performance.now() - started).toBeLessThan(perfBudget(1000));
     expect(normalise).not.toHaveBeenCalled();
     expect(update).not.toHaveBeenCalled();
   });

@@ -33,7 +33,10 @@ export interface FreeMark { point: Vec2; snapped?: boolean; label?: string }
 type CameraView = 'fit' | 'grid' | CanvasCamera;
 
 type PlanProps = {
-  document: RoomDocument; objects?: RoomDocument['capturedObjects']; freeform?: boolean; closed?: boolean; invalidEdges?: number[]; selectedWall?: number;
+  document: RoomDocument; objects?: RoomDocument['capturedObjects'];
+  /** Detector suggestions: no fill, a copper[600] 2 px outline with a 4 3 dash; hidden objects keep a grey 6 4 dash
+   * and the selection a 4 px stroke. capture-review shows the legend. */
+  suggestedObjectIds?: readonly string[]; freeform?: boolean; closed?: boolean; invalidEdges?: number[]; selectedWall?: number;
   /**
    * P3-2f6a (opt-in): a number badge per wall. P3-2f8a: the selected wall is drawn in dark ink at stroke 8 over a light
    * copper halo (14), and the highlighted opening keeps its type's stroke, 2 wider, so wall, glass and door stay apart.
@@ -70,6 +73,8 @@ type PlanProps = {
   highlightCorner?: number;
   highlightOpeningId?: string;
   highlightObjectId?: string;
+  /** A second highlighted box (an overlap check marks both boxes of the pair). */
+  highlightOtherObjectId?: string;
   highlightStructureId?: string;
   /**
    * P3-2g-g C1: an interior-wall opening drawn as selected: its span gets the copper halo and a copper stroke 2 wider, as
@@ -111,6 +116,8 @@ type PlanProps = {
   onMultiTouch?: (active: boolean) => void;
   ceilingAreas?: RoomDocument['ceilingAreas'];
   raisedAreas?: RoomDocument['raisedAreas'];
+  /** M9-1f rev 3: numbered dots for the "Masa/raf üstü" row in focus (room-local metres, the plan's own frame). */
+  surfaceMarkers?: readonly { n: number; x: number; z: number }[];
 };
 
 /** Everything the static drawing needs; the camera-dependent labels and gestures stay in `FloorPlanCanvas`. */
@@ -470,9 +477,9 @@ const PlanGrid = memo(function PlanGrid({ scale, ox, oz, fromX, toX, fromZ, toZ 
 
 const PlanDrawing = memo(function PlanDrawing({
   document, closed, invalidEdges = [], selectedWall, scale, ox, oz, labelFontSize, width, committedZoom, zoomable = false,
-  wallNumbers = false, wallStart, offsetDimension, highlightCorner, highlightOpeningId, highlightObjectId, highlightObjectIds, highlightStructureId,
-  highlightStructureOpeningId, highlightCeilingAreaId, fixedFace, objects = [], structures = [], structureOpenings = [], structureLabels,
-  freeMarks = [], activeFreeMark, freeLength, ceilingAreas = [], raisedAreas = [], markAlong, spanGeometry, handleWall, activeHandle,
+  wallNumbers = false, wallStart, offsetDimension, highlightCorner, highlightOpeningId, highlightObjectId, highlightObjectIds, highlightOtherObjectId, highlightStructureId,
+  highlightStructureOpeningId, highlightCeilingAreaId, fixedFace, objects = [], suggestedObjectIds = [], structures = [], structureOpenings = [], structureLabels,
+  freeMarks = [], activeFreeMark, freeLength, ceilingAreas = [], raisedAreas = [], surfaceMarkers = [], markAlong, spanGeometry, handleWall, activeHandle,
 }: DrawingProps) {
   const { t, i18n } = useTranslation();
   const points = document.floorPolygon;
@@ -488,7 +495,7 @@ const PlanDrawing = memo(function PlanDrawing({
   // P3-2f8b: dashes keep their screen length at any committed zoom too ("6 4" at k = 1).
   const dash = `${6 * k} ${4 * k}`;
   const haloEnds = wallNumbers && selectedWall !== undefined && !invalidEdges.includes(selectedWall) && walls[selectedWall] ? wallEnds[selectedWall] : undefined;
-  const highlighted = (id: string) => id === highlightObjectId || !!highlightObjectIds?.includes(id);
+  const highlighted = (id: string) => id === highlightObjectId || id === highlightOtherObjectId || !!highlightObjectIds?.includes(id);
   const selectedOpeningHost = highlightStructureOpeningId
     ? structureOpenings.find((opening) => opening.id === highlightStructureOpeningId)?.structureId : undefined;
   const polygonPoints = (corners: Vec2[]) => corners.map((p) => project(p).join(',')).join(' ');
@@ -560,10 +567,30 @@ const PlanDrawing = memo(function PlanDrawing({
                 </SvgText>
               </G>;
             })}
-            {objects.filter((o) => o.visible || highlighted(o.id)).map((o) => <Polygon key={o.id} testID={`captured-footprint-${o.id}`} points={footprintCorners({ cx: o.position.x, cz: o.position.z, width: o.width, depth: o.depth, rotationY: o.rotationY }).map((p) => project(p).join(',')).join(' ')}
-              fill={o.visible ? colors.ink[500] : 'none'} fillOpacity={0.4}
-              stroke={highlighted(o.id) ? colors.copper[600] : colors.ink[700]}
-              strokeWidth={(highlighted(o.id) ? 4 : 1) * k} strokeDasharray={!o.visible ? dash : undefined} />)}
+            {objects.filter((o) => o.visible || highlighted(o.id)).map((o) => {
+              const suggested = suggestedObjectIds.includes(o.id);
+              return <Polygon key={o.id} testID={`captured-footprint-${o.id}`} points={footprintCorners({ cx: o.position.x, cz: o.position.z, width: o.width, depth: o.depth, rotationY: o.rotationY }).map((p) => project(p).join(',')).join(' ')}
+                fill={o.visible && !suggested ? colors.ink[500] : 'none'} fillOpacity={0.4}
+                stroke={highlighted(o.id) || suggested ? colors.copper[600] : colors.ink[700]}
+                strokeWidth={(highlighted(o.id) ? 4 : suggested ? 2 : 1) * k} strokeDasharray={suggested ? `${4 * k} ${3 * k}` : !o.visible ? dash : undefined} />;
+            })}
+            {surfaceMarkers.map((marker) => {
+              const [cx, cy] = project([marker.x, marker.z]);
+              return <G key={`surface-marker-${marker.n}`} testID={`plan-surface-marker-${marker.n}`}>
+                <Circle cx={cx} cy={cy} r={11 * k} fill={colors.copper[600]} stroke={colors.white} strokeWidth={2 * k} />
+                <SvgText x={cx} y={cy + labelFontSize * k * 0.35} textAnchor="middle" fill={colors.white} fontSize={labelFontSize * k} fontWeight="bold">{marker.n}</SvgText>
+              </G>;
+            })}
+            {/* A wall item's footprint is too thin to see: the selected one also gets a 6 px segment along its width. */}
+            {objects.filter((o) => highlighted(o.id) && o.anchor === 'WALL').map((o) => {
+              const half = o.width / 2;
+              const c = Math.cos(o.rotationY);
+              const s = Math.sin(o.rotationY);
+              const [x1, y1] = project([o.position.x - half * c, o.position.z + half * s]);
+              const [x2, y2] = project([o.position.x + half * c, o.position.z - half * s]);
+              return <Line key={`wall-highlight-${o.id}`} testID={`captured-wall-highlight-${o.id}`} x1={x1} y1={y1} x2={x2} y2={y2}
+                stroke={colors.copper[600]} strokeWidth={6 * k} strokeLinecap="round" />;
+            })}
             {/* P3-2g-f §3: an interior wall is a filled ink 700 bar with a 1.5 pt ink 950 outline; the highlighted one gets
                 the 2f8 copper halo under it and a copper outline. Columns are unchanged. */}
             {structures.map((structure) => {

@@ -289,3 +289,180 @@ own look comes from M9-B2 instead.
 - NeRF or Gaussian splats of whole rooms, as measurement or display.
 - Relighting / intrinsic decomposition (ScribbleLight, SAIL): research only.
 - Android capture.
+
+## 11. Capture-time labelling (owner ideas, 2026-10-31, relayed by roomplan)
+These are not specced yet. Each part gets its own spec and architect review, and roomplan is pinged before any
+RoomPlan capture change. Everything stores geometry only (CON-12): a point or box, the surface, yaw, a category key
+and `source`. Frames and crops stay in memory and are discarded.
+(Test-account exception, owner 2026-11-07: object crops, never full frames, may be stored and uploaded for `ROOM_DETECTOR` accounts; see `M9-1b-match-spec.md` C1 "CON-12 wording".)
+
+- **Built-in wardrobes (approved):**
+  - (a) a user "gömülü" toggle on storage objects;
+  - (b) a geometry rule: storage that is flush with a wall, runs floor to ceiling and spans the wall suggests
+    built-in, and possibly a recess behind the wall line. This may explain the 25–28 cm floor overshoot from the
+    owner's tape session; roomplan confirms it from the raw scan.
+
+  Evidence from run 1 (roomplan `P3-1-results.md`, 6b270d1e): deep built-ins flush with the wall come back as wide
+  RoomPlan **doors**, with the wall line on the wardrobe front. Room 12 has a 298.6 × 252.7 cm door and room 13 a
+  254.6 × 201.5 cm one, back to back. So rule (b) also looks at doors: a door wider than about 150 cm, or as tall as
+  the room, that leads into no captured space suggests a built-in wardrobe, with the real wall behind it.
+  Reclassifying such a door touches RoomDocument openings, which roomplan owns, so the interface is agreed with
+  roomplan when (b) is specced.
+
+  Recorded in roomplan `P3-1-results.md` (0306b93b). The ClickUp task waits for the owner; roomplan opens it, not
+  M9. M9 plans (b) after M9-1a.
+- **M9-1a+ (a), tap first (proposed, size S–M):**
+  - Manual marks already exist: `RoomCaptureHost.swift` `enterMarkMode` / `mark(at:)`. The user picks a category,
+    taps, and the tap is raycast onto RoomPlan surfaces with an ARKit fallback. Up to 40 marks, 5 s undo.
+  - The extension: tap first, then run the detector on the current frame around the tap to suggest the class and
+    box size; the user confirms or picks a class.
+  - Add a "Diğer / bilinmeyen" choice. The `unknown` capture key exists, but `pickableCaptureKey` excludes it on
+    purpose, so the spec decides how an unknown mark is represented.
+  - Openings (glazing type, missed or partial openings) are RoomPlan surfaces owned by roomplan's capture track, not
+    M9-1a+. Today `openings.glass_door` is the only opening key that can be marked, and it is a wall-anchored object.
+    M9 can share the chip and cooldown from (b) as a reusable component.
+  - **Live AR marker (owner requirement, phone test on 38584f25, 2026-10-31).** After "Eşya eklendi" the owner
+    could not tell whether the scan went on or the item was boxed, because only RoomPlan's own boxes are drawn
+    live. Each mark must be drawn in the AR view during the scan, like RoomPlan's 16 categories: a box or marker
+    with the label at the mark, removable with undo. After saving, his marks were in the right place (curtain,
+    wardrobe, bed, radiator).
+  - **Size.** Default sizes can be wrong: a folded, narrow curtain became a full-size default curtain, while the
+    radiator was right. This is evidence for the detector-hinted size above. When there is no hint, the user can
+    adjust the size in review.
+  - A replacement product should fit the marked item's size. That belongs to the catalogue match (M9-1b /
+    Katalog v2), not to M9-1a+.
+  - Native and strings only; no API change.
+- **M9-1a+ (b), "Bu ne?" prompt (owner: "harika olur", size M):**
+  - When to ask: a low-confidence detection, a class mapped to null, or a box where RoomPlan and the detector
+    disagree.
+  - How: a non-blocking chip anchored on the box, showing the top 2–3 classes, "Diğer / bilinmeyen" and a dismiss.
+  - Rate limit: at most one open prompt at a time, with a cooldown.
+  - Unanswered prompts become review suggestions.
+  - What it needs: live per-cluster state and top-k classes in Release (today only the end snapshot leaves the
+    detector), projecting the box onto the screen every frame, and a live comparison with RoomPlan objects.
+  - Shares the class picker with (a), so it comes after (a).
+  - Its thresholds and cooldown are set from the M9-1a phone-run data. Precision is about 0.36, so untuned prompts
+    would fire too often.
+
+### Owner-approved additions (2026-11-01, relayed by roomplan)
+- **Built-in niches and cabinets (extends rule (b)).** A recessed shelf in an interior wall with two hinged doors
+  (the owner's kitchen) comes back as part of the wall, as a `storage` box, or as a wide door. Rule (b) also covers
+  recessed niches and cabinets in interior walls. Storage flush with the wall, or a 2-leaf door that leads into no
+  captured space, gets the suggestion "Gömme dolap / niş". The "Bu ne?" chip ((b) above) can offer
+  "Gömme dolap / Raf / Kapı". In review the user can hide the false door and mark the item as built-in. The opening
+  reclassification interface is still agreed with roomplan.
+- **"Ölç" tool during the scan (proposed for M9-1a+, next to tap-first (a)).** The user aims the crosshair at two
+  ends of an item or an opening. ARKit raycasts give the distance, and the value is written to the size of the
+  selected box or opening. Only numbers are stored (CON-12). Use cases: a folded curtain marked at its default
+  size, a designer or custom item, complex glazing. The opening side touches RoomDocument openings, so roomplan is
+  pinged before the spec.
+- **Custom or designer items with no catalogue match.** A "custom item" box sized by the user, or the fal SAM 3D /
+  TRELLIS fallback (M9-1c). This is already the pipeline direction.
+- **Linear fixtures: exposed pipes and cable trunking (owner, 2026-11-07).** Heating, water and gas pipes and
+  cable trunking that run inside the room are shown, because they shape the look and constrain placement, and pipe
+  covers and trunking are sellable products. They are polylines, not boxes: the user marks the start, end and any
+  corner points on a wall or floor with the same raycast as "Ölç", during the scan or at review. Then they pick the
+  type (heating pipe, water pipe, gas pipe, cable trunking) and the diameter or width and the colour. Only numbers are stored (CON-12).
+  The editor draws pipes as cylinders and trunking as thin boxes along the path, and they can be hidden. The
+  detector is not used at first: box detectors are weak on thin, long items, so detection waits for segmentation.
+  It needs new capture keys (`utilities.pipe`, `utilities.cable_trunking`) in the shared registry, so roomplan is
+  pinged before the spec. It comes after the run (a) fixes 1–9 (M9-1a-verification.md).
+- **Sockets and switches (owner, 2026-11-07).** Power sockets, light switches and TV/data sockets are shown. They
+  constrain placement (no cabinet in front of a socket, the TV near one, sockets above the worktop). Switch and
+  socket series are a sellable product category, and as-built and electrical plans need them. v1 is a manual mark:
+  a tap on the wall plus the type (`electrical.socket`, `electrical.switch`, `electrical.data_socket`) and the gang
+  count; the size comes from the standard plate (~8 × 8 cm per gang), and the mounting height comes from the raycast.
+  The editor draws a thin plate on the wall, on a layer that can be hidden. The 61-class detector has no such
+  classes, so `socket` and `switch` go on the retrain list for etiketleme-claude (small but distinctive; works at
+  close range). New registry keys, so roomplan is pinged before the spec.
+
+**Proposed order after the M9-1a phone run:**
+1. M9-1a+ (a) tap-first, with a live AR marker, a detector-hinted size and the "Ölç" tool for objects.
+2. M9-1a+ (b) "Bu ne?" prompt.
+3. Built-in rule (b) for wardrobes, niches and cabinets, together with roomplan.
+4. "Ölç" for openings, with roomplan.
+5. Linear fixtures (pipes, cable trunking), with roomplan for the capture keys.
+6. Sockets and switches (manual mark first, detector classes after the retrain), with roomplan for the keys.
+
+M9-1b (catalogue match) and M9-1c (generation) run as their own track after the CON-12 carve-out and KVKK review.
+Every step needs its own spec and the owner's go.
+
+
+### M9-1c generation trial and tiers (owner, 2026-11-04)
+- **Trial:** 10 of the owner's own items, the same inputs (3–4 masked views, measured box), run on
+  `fal-ai/sam-3/3d-objects`, TRELLIS 2 and Hunyuan3D v3 Rapid, compared side by side. Tripo is out (owner: game-oriented,
+  too expensive per room). It stays inside
+  the 100 TL cap. Each endpoint's price is confirmed before its first call. The Hunyuan licence (Tencent) is reviewed
+  before any production use. The trial starts after the CON-12 crop carve-out.
+- **Tiers:**
+  1. catalogue match;
+  2. otherwise, the nearest licence-clean library model, scaled into the box and tinted with the scanned colour;
+  3. otherwise, generation.
+- **No per-room cap and no opt-in default (owner, 2026-11-04).** Generation runs for every item left over after
+  tiers 1–2. Cost is controlled by the tiers and, during the trial, by the 100 TL cap.
+
+### No-generation options (owner, 2026-11-04)
+- **Tried:**
+  - parametric models (item rebuilt from the measured box and a few parameters; the CV3 kitchen engine is the
+    reference);
+  - a kit of parts;
+  - stretchable models (Katalog v2 end caps + middle slice).
+
+  Parts kits and stretching apply only to some products.
+- **Rejected:**
+  - Object Capture: it needs a 360° walk-around;
+  - photo billboards;
+  - user-supplied product links. The goal is that the scan itself gathers what is needed.
+- **The coloured smart box** is the last fallback. It overlaps tier 2.
+
+### Similarity score and calibration (proposed, 2026-11-04)
+One combined score drives catalogue matching, parametric fitting and generation QA. It has five signals:
+
+| Signal | Measures | Source |
+|---|---|---|
+| Category | Same kind of item | detector, RoomPlan or the "Bu ne?" prompt |
+| Size | Box vs product dimensions (e.g. ±15 %) | scan and product data |
+| Colour and material | Colour distance (ΔE) | scanned colour sample and product texture |
+| Appearance | Cosine similarity of image embeddings | DINOv2 or SigLIP (both Apache-2.0); item crop vs multi-view product renders |
+| Silhouette | Mask overlap (IoU) at the captured pose | product render vs item mask |
+
+- **Calibration.** The raw score is not a percentage.
+  1. For 50–100 of the owner's items, show the top candidates on a review page.
+  2. The owner labels each pair "aynı / benzer / farklı".
+  3. Set the threshold so that "90 %" means the owner agrees with 90 % of the matches the system accepts.
+  4. Re-calibrate later with corrections from the team and from users.
+- **Uses of the score:**
+  - catalogue match (tier 1);
+  - parametric fitting: choose the parameters that maximise the score, i.e. analysis by synthesis;
+  - generation QA: render the generated GLB at the captured pose and compare it with the crop; reject outputs
+    below the threshold.
+- **CON-12.** If the embedding runs on the phone (spike S2), only vectors leave the device. That may be enough for
+  appearance matching. Silhouette and generation need the mask or crop. The carve-out decides which data may leave
+  the phone: vectors only, or crops too.
+- **Thresholds (proposed starting values, 2026-11-04).**
+  - **Meaning.** The percentage is precision against the owner's labels, counting "aynı" or "benzer" as correct. It
+    does not demand an identical product. The catalogue rarely holds the exact item, so an "aynı" threshold would
+    send almost everything to generation.
+  - **Hard gates.** A match is rejected whatever its score unless:
+    - the category is the same;
+    - each size is within ±10–15 %;
+    - the colour difference is small. This gate is relaxed when the product is re-tinted to the scanned colour.
+  - **Per tier:**
+    - anchor items (sofa, bed, wardrobe, dining table, kitchen): 95 %;
+    - mid items (chair, coffee table, TV unit, chandelier): 90 %;
+    - small items and decor (lamp, plant, wall art, cushion): 80 %.
+  - **Room-level check.** Scan 2–3 of the owner's rooms. He rates the room photo against the editor view from 1 to
+    5 ("Bu benim odam mı?"); the target is 4 or more. If a room scores lower, find the item that breaks it and
+    tighten that category. Final values are set after the owner's labelling and this check.
+
+### Owner decisions after the M9-1a phone run (2026-11-07)
+
+- Order: the 9 run (a) fixes (M9-1a-verification.md) → re-scan the same living room and compare → catalogue import →
+  M9-1b match → M9-1c generation trial.
+- **KVKK and the CON-12 carve-out are skipped for the test phase.** The owner will have all legal documents done
+  before customers. Applied scope: item crops and generated meshes may be stored only for the owner's and the team's
+  test accounts behind the detector flag, in private storage, purgeable per room; nothing reaches other users until
+  the KVKK review, consent text and carve-out are written.
+- The match test runs against the **live catalogue**: 266 curated seed products plus the 4,000+ imported products.
+  Live R2 and the live DB stay read-only; the snapshot route is agreed with the catalog-v2 orchestrator first, and
+  needs the owner's go.

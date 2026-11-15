@@ -1,5 +1,7 @@
 import { Logger } from '@nestjs/common';
 import { z } from 'zod';
+import { isAiModelPriced } from '../ai/ai-pricing';
+import { evidenceStorageError } from './evidence-storage';
 import { layoutCaptureDirError } from './layout-capture-dir';
 import { privateStorageProblems } from './private-storage.config';
 
@@ -12,6 +14,13 @@ const optionalString = z
 const bool = z
   .union([z.boolean(), z.enum(['true', 'false', '1', '0'])])
   .transform((v) => v === true || v === 'true' || v === '1');
+
+/** Largest accepted value of a monthly AI budget setting, in USD: far above any real budget, far below an unlimited one. */
+export const AI_BUDGET_MAX_USD = 100_000;
+/** A monthly USD ceiling. An empty value coerces to 0 (fail closed: blocked, or capture off). */
+const budgetUsd = (fallback: number) => z.coerce.number().finite().nonnegative().max(AI_BUDGET_MAX_USD).default(fallback);
+const captureModel = (fallback: string) => z.string().trim().optional().transform((v) => v || fallback);
+const CAPTURE_MODEL_SETTINGS = ['AI_CAPTURE_PRECHECK_MODEL', 'AI_CAPTURE_BUILD_MODEL', 'AI_CAPTURE_JUDGE_MODEL'] as const;
 
 export const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -82,6 +91,18 @@ export const envSchema = z.object({
   S3_FORCE_PATH_STYLE: bool.default(true),
   ASSET_PUBLIC_URL: z.string().url(),
   /**
+   * OC-05 capture evidence: a private bucket of its own with a key pair of its own (endpoint and region are the S3_ ones). All
+   * three together or none; empty = evidence off (the upload answers 503). Checked in `validateEnv` (evidenceStorageError).
+   */
+  S3_EVIDENCE_BUCKET: z.string().trim().optional().default(''),
+  S3_EVIDENCE_ACCESS_KEY_ID: z.string().trim().optional().default(''),
+  S3_EVIDENCE_SECRET_ACCESS_KEY: z.string().trim().optional().default(''),
+  /**
+   * OC-05: optional, comma-separated public URL bases at which the evidence bucket could be served (its r2.dev URL, a custom
+   * domain). The start-up check also tries an anonymous read there; an empty value adds nothing.
+   */
+  S3_EVIDENCE_PROBE_URLS: z.string().trim().optional().default(''),
+  /**
    * M9-1a §4, all optional: a private bucket (no public URL, no CORS, presigned reads only) and its own token. Unset bucket →
    * the private store is off (detector downloads answer DETECTOR_NONE). Rules: config/private-storage.config.ts.
    */
@@ -100,8 +121,26 @@ export const envSchema = z.object({
   ANTHROPIC_API_KEY: z.string().optional().default(''),
   /** Empty = the SDK's own default host. Deliberately NOT the SDK's ANTHROPIC_BASE_URL, so a stray env var cannot redirect the key. */
   AI_BASE_URL: z.union([z.literal(''), z.string().url()]).optional().default(''),
-  /** Ceiling for the whole AI feature per UTC month, summed from ai_calls.cost_micro_usd (AI-04 gate, S-3). 0 blocks all calls. */
-  AI_MONTHLY_BUDGET_USD: z.coerce.number().finite().nonnegative().default(20),
+  /**
+   * Ceiling for every AI call per UTC month, capture included, summed from ai_calls.cost_micro_usd (AI-04 gate, S-3; OC-04 D2: one
+   * hard total). 0 blocks all calls. At most AI_BUDGET_MAX_USD so a typo cannot make the ceiling effectively unlimited.
+   */
+  AI_MONTHLY_BUDGET_USD: budgetUsd(20),
+  /**
+   * OC-04 capture models: trimmed, empty = the default. Not refused at start (a bad value must not stop the API): an unpriced
+   * model is logged once at start by name and fails each capture call on it with AI_MODEL_UNPRICED.
+   */
+  AI_CAPTURE_PRECHECK_MODEL: captureModel('claude-haiku-5-5'),
+  /** Model of `capture-build` and `capture-review`. */
+  AI_CAPTURE_BUILD_MODEL: captureModel('claude-opus-5-5'),
+  AI_CAPTURE_JUDGE_MODEL: captureModel('claude-opus-5-5'),
+  /**
+   * OC-04: ceiling per UTC month for all capture features together, inside AI_MONTHLY_BUDGET_USD (the start is refused when it is
+   * above it). 0 (the default) turns capture off: nothing is sent.
+   */
+  AI_CAPTURE_MONTHLY_BUDGET_USD: budgetUsd(0),
+  /** OC-04: ceiling per UTC month for one vendor's capture features. 0 also turns capture off. */
+  AI_CAPTURE_VENDOR_MONTHLY_BUDGET_USD: budgetUsd(5),
   AI_LEASE_TTL_SECONDS: z.coerce.number().int().min(10).max(900).default(120),
   /** DEPRECATED (AI-12 F5): no longer read; the per-plan `aiDailyAttempts` column decides. Accepted so an old .env still boots. */
   AI_PROPOSAL_DAILY_ATTEMPTS: z.unknown().optional(),
@@ -150,6 +189,11 @@ export function deprecatedAiEnvWarning(raw: Record<string, unknown>): string | n
   return `Deprecated and ignored: ${set.join(', ')}. AI daily attempts and the per-user monthly cost cap are per plan now (admin plan screen); remove them from .env.`;
 }
 
+/** OC-04: the capture model settings (names only, never values) that name a model missing from the price table. */
+export function unpricedCaptureModelSettings(env: Pick<Env, (typeof CAPTURE_MODEL_SETTINGS)[number]>): string[] {
+  return CAPTURE_MODEL_SETTINGS.filter((name) => !isAiModelPriced(env[name]));
+}
+
 export function validateEnv(raw: Record<string, unknown>): Env {
   const result = envSchema.safeParse(raw);
   if (!result.success) {
@@ -158,6 +202,17 @@ export function validateEnv(raw: Record<string, unknown>): Env {
   }
   const captureError = layoutCaptureDirError(result.data.AI_CAPTURE_LAYOUT_DIR, result.data.NODE_ENV);
   if (captureError) throw new Error(`Invalid environment configuration:\n  AI_CAPTURE_LAYOUT_DIR: ${captureError}`);
+  // OC-04 D2 (one hard total): the capture ceiling lies inside the whole-app ceiling.
+  if (result.data.AI_CAPTURE_MONTHLY_BUDGET_USD > result.data.AI_MONTHLY_BUDGET_USD) {
+    throw new Error('Invalid environment configuration:\n  AI_CAPTURE_MONTHLY_BUDGET_USD: must not exceed AI_MONTHLY_BUDGET_USD (one shared AI budget)');
+  }
+  // OC-05: names settings only, never their values.
+  const evidenceError = evidenceStorageError(result.data, raw.S3_REVIEW_BUCKET);
+  if (evidenceError) throw new Error(`Invalid environment configuration:\n  ${evidenceError}`);
+  const unpriced = unpricedCaptureModelSettings(result.data);
+  if (unpriced.length > 0) {
+    new Logger('Config').error(`Not a priced model: ${unpriced.join(', ')}. Capture calls on it fail with AI_MODEL_UNPRICED; the other AI features are unaffected.`);
+  }
   const deprecated = deprecatedAiEnvWarning(raw);
   if (deprecated) new Logger('Config').warn(deprecated);
   return result.data;
