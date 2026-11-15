@@ -1,6 +1,7 @@
 import { requireOptionalNativeModule } from 'expo';
 import { Platform } from 'react-native';
 import { client } from '../api/client';
+import { queryClient } from '../api/queryClient';
 import { useSession } from '../auth/session';
 import { startCapture } from '../capture/capture';
 import { DETECTOR_ANSWER_REUSE_MS, syncDetectorModel, type DetectorMe } from '../capture/detectorModel';
@@ -11,7 +12,13 @@ jest.mock('../capabilities', () => ({ capabilityClass: 'A' }));
 jest.mock('../api/client', () => ({ client: { GET: jest.fn() } }));
 
 const GET = client.GET as unknown as jest.Mock;
-const flagged: DetectorMe = { entitlements: { captureEnabled: true } as DetectorMe['entitlements'], features: ['ROOM_DETECTOR'] };
+const requirements = { CAPTURE: 2, DETECTOR: 1, OBJECT_PHOTOS: 1, OBJECT_PHOTOS_GEN: 1, TRAINING: 1 };
+const granted = (type: string, extra: Record<string, unknown> = {}) => ({ type, grantedAt: '2026-11-14T10:00:00Z', withdrawnAt: null, textVersion: 1, ...extra });
+// M9-3c: the model sync and the scan start need a current DETECTOR consent.
+const flagged: DetectorMe = {
+  entitlements: { captureEnabled: true } as DetectorMe['entitlements'], features: ['ROOM_DETECTOR'],
+  consentRequirements: requirements, consents: [granted('DETECTOR'), granted('OBJECT_PHOTOS')],
+};
 const answer = (version = 'm42', url = `https://r2.example.test/renoda-private/models/detector/${version}.aar?X-Amz-Signature=1`) => ({
   version, sha256: 'a'.repeat(64), bytes: 16_598_384, classOrderSha256: 'c'.repeat(64), url,
   expiresAt: '2026-10-30T12:05:00.000Z',
@@ -47,6 +54,7 @@ beforeEach(async () => {
   await clearDetectorModel();
   GET.mockReset();
   native.clearDetectorModel.mockClear();
+  queryClient.setQueryData(['me'], flagged);
 });
 afterEach(() => jest.restoreAllMocks());
 
@@ -293,4 +301,80 @@ it('unsubscribing the session hook resets it, so a later install listens again',
   first(); // A stale unsubscribe does not remove the new hook.
   useSession.setState({ principal: principal('customer-1') });
   expect(native.clearDetectorModel).toHaveBeenCalledTimes(1);
+});
+
+describe('M9-3c consent gates', () => {
+  const withConsents = (consents: ReturnType<typeof granted>[], requirementOverride = {}) =>
+    ({ ...flagged, consents, consentRequirements: { ...requirements, ...requirementOverride } }) as DetectorMe;
+  it.each([
+    ['no DETECTOR row', withConsents([])],
+    ['a withdrawn DETECTOR row', withConsents([granted('DETECTOR', { withdrawnAt: '2026-11-14T11:00:00Z' })])],
+    ['an outdated DETECTOR text', withConsents([granted('DETECTOR')], { DETECTOR: 2 })],
+    ['a DETECTOR row without a version', withConsents([granted('DETECTOR', { textVersion: null })])],
+    ['an API without consent requirements', { ...flagged, consentRequirements: undefined } as DetectorMe],
+  ])('never downloads the model with %s and clears the cache', async (_label, me) => {
+    status = { state: 'ready', version: 'm42' };
+    await expect(syncDetectorModel(me)).resolves.toEqual({ state: 'off' });
+    expect(GET).not.toHaveBeenCalled();
+    expect(native.ensureDetectorModel).not.toHaveBeenCalled();
+    expect(native.clearDetectorModel).toHaveBeenCalled();
+  });
+  it('downloads once the DETECTOR consent is current', async () => {
+    GET.mockReturnValue(ok(answer()));
+    await expect(syncDetectorModel(flagged)).resolves.toEqual({ state: 'ready', version: 'm42' });
+  });
+  it('clears the cached model when the server answers 403 DETECTOR_CONSENT_REQUIRED', async () => {
+    status = { state: 'ready', version: 'm42' };
+    GET.mockReturnValue(apiError(403, 'DETECTOR_CONSENT_REQUIRED'));
+    await expect(syncDetectorModel(flagged)).resolves.toEqual({ state: 'off' });
+    expect(native.clearDetectorModel).toHaveBeenCalled();
+  });
+  it('detector-only consent: no download, no endpoint call, the model is cleared, and the detector is not handed to native', async () => {
+    const detectorOnly = withConsents([granted('DETECTOR')]);
+    GET.mockReturnValue(ok(answer()));
+    await expect(syncDetectorModel(detectorOnly)).resolves.toEqual({ state: 'off' });
+    expect(GET).not.toHaveBeenCalled();
+    expect(native.ensureDetectorModel).not.toHaveBeenCalled();
+    expect(native.clearDetectorModel).toHaveBeenCalled();
+    queryClient.setQueryData(['me'], detectorOnly);
+    await startCapture();
+    expect(native.startCapture.mock.calls[0]![1]).not.toHaveProperty('detector');
+    expect(native.startCapture.mock.calls[0]![1]).not.toHaveProperty('surfaceCrops');
+  });
+  it('the download starts once OBJECT_PHOTOS joins DETECTOR, and stops again when the photos consent is withdrawn', async () => {
+    GET.mockReturnValue(ok(answer()));
+    await expect(syncDetectorModel(withConsents([granted('DETECTOR'), granted('OBJECT_PHOTOS')]))).resolves.toEqual({ state: 'ready', version: 'm42' });
+    native.clearDetectorModel.mockClear();
+    await expect(syncDetectorModel(withConsents([granted('DETECTOR'), granted('OBJECT_PHOTOS', { withdrawnAt: '2026-11-14T11:00:00Z' })]))).resolves.toEqual({ state: 'off' });
+    expect(native.clearDetectorModel).toHaveBeenCalled();
+  });
+  it.each([true, false])('startCapture passes the detector only with a current consent read at call time (__DEV__=%s)', async (dev) => {
+    const original = __DEV__;
+    Object.defineProperty(globalThis, '__DEV__', { value: dev, configurable: true, writable: true });
+    try {
+      GET.mockReturnValue(ok(answer()));
+      await syncDetectorModel(flagged); // readiness is now `ready` (process memory)
+      expect(detectorReadiness().state).toBe('ready');
+      // The cache says the consent was withdrawn since: readiness is stale, the detector must not run.
+      queryClient.setQueryData(['me'], withConsents([granted('DETECTOR', { withdrawnAt: '2026-11-14T11:00:00Z' }), granted('OBJECT_PHOTOS')]));
+      await startCapture(dev ? { detector: 'ane' } : undefined);
+      expect(native.startCapture.mock.calls[0]![1]).not.toHaveProperty('detector');
+      native.startCapture.mockClear();
+      queryClient.setQueryData(['me'], withConsents([granted('DETECTOR'), granted('OBJECT_PHOTOS')], { DETECTOR: 2 }));
+      await startCapture(dev ? { detector: 'ane' } : undefined);
+      expect(native.startCapture.mock.calls[0]![1]).not.toHaveProperty('detector');
+      native.startCapture.mockClear();
+      queryClient.setQueryData(['me'], flagged);
+      await startCapture();
+      expect(native.startCapture.mock.calls[0]![1]).toMatchObject({ detector: 'ane' });
+    } finally {
+      Object.defineProperty(globalThis, '__DEV__', { value: original, configurable: true, writable: true });
+    }
+  });
+  it('asks for lane thumbnails whenever the detector runs (it needs OBJECT_PHOTOS to run)', async () => {
+    GET.mockReturnValue(ok(answer()));
+    await syncDetectorModel(flagged);
+    await startCapture();
+    expect(native.startCapture.mock.calls[0]![1]).toMatchObject({ detector: 'ane', surfaceCrops: '1' });
+  });
 });
