@@ -91,16 +91,20 @@ export interface AreaTableRow {
   /** In the subtotals and the total (placed); see `nested`. */
   counted: boolean;
   /**
-   * Lies wholly inside another counted room of the level: its floor is already part of that room's area, so the row keeps its own
-   * area but is left out of the subtotal and the total.
+   * Lies wholly under the floors of larger counted rooms of the level (and totalling class): its floor is already part of their
+   * area, so the row keeps its own area but is left out of the subtotal and the total (`countedArea` 0).
    */
   nested: boolean;
+  /** m² of this room's floor already counted in a larger room of the same level and totalling class (0 when none; rounded to 0.01). */
+  overlapArea: number;
+  /** What the row adds to its subtotal, m²: `netArea` minus `overlapArea` for a counted row, 0 for any other (rounded to 0.01). */
+  countedArea: number;
 }
 export interface AreaTableGroup {
   key: AreaGroupKey;
   title: string;
   rows: AreaTableRow[];
-  /** Sum of the counted, non-nested rows, m² (the printed rows add up exactly). */
+  /** Sum of the counted rows' `countedArea`, m² (each overlap is counted once, in the larger room). */
   subtotal: number;
 }
 export interface AreaTable {
@@ -153,30 +157,50 @@ export function areaBelowHeadroom(room: HomePlanSpace['room'], limit = LOW_HEADR
 
 const inTotals = (g: AreaGroupKey) => g !== 'OUTDOOR';
 
-/** Space ids whose floor lies wholly inside another placed, valid room of the same level (and the same totalling class). */
-function nestedRooms(input: HomePlanInput, rooms: ReadonlyMap<string, Vec2[]>): Set<string> {
-  const out = new Set<string>();
-  const cand = input.spaces.filter((s) => rooms.has(s.id) && !s.room.invalid);
-  for (const inner of cand) {
-    const ip = rooms.get(inner.id)!;
-    const ia = polygonArea(ip);
-    for (const outer of cand) {
-      if (outer === inner || outer.levelId !== inner.levelId) continue;
-      if (inTotals(areaGroupOf(outer.kind, outer.roomType)) !== inTotals(areaGroupOf(inner.kind, inner.roomType))) continue;
-      const op = rooms.get(outer.id)!;
-      const oa = polygonArea(op);
-      if (ia > oa + 1e-6 || (Math.abs(ia - oa) <= 1e-6 && inner.id < outer.id)) continue;
+/** A row says its overlap from this size on (m²); a thinner sliver along a shared wall is still counted once, without a row note. */
+const OVERLAP_NOTE_MIN = 0.05;
+
+/** Signed area of a clipping result (outer rings minus holes), m². */
+function multiArea(mp: ReadonlyArray<ReadonlyArray<readonly (readonly [number, number])[]>>): number {
+  let a = 0;
+  for (const poly of mp) poly.forEach((r, i) => (a += (i === 0 ? 1 : -1) * polygonArea(r as unknown as Vec2[])));
+  return a;
+}
+
+/**
+ * Overlaps between placed, valid rooms of one level and totalling class: an overlapping floor is counted once, in the larger room
+ * (equal areas: the smaller space id is the larger one). Per room: `overlap` is its floor's area already under the rooms before it
+ * (largest first), `nested` that nothing of it is left (< 0.005 m²). A failed clip leaves the room counted in full.
+ */
+function roomOverlaps(input: HomePlanInput, rooms: ReadonlyMap<string, Vec2[]>): { overlap: Map<string, number>; nested: Set<string> } {
+  const overlap = new Map<string, number>();
+  const nested = new Set<string>();
+  const classes = new Map<string, { id: string; poly: Vec2[]; area: number }[]>();
+  for (const s of input.spaces) {
+    if (!rooms.has(s.id) || s.room.invalid) continue;
+    const key = `${s.levelId}|${inTotals(areaGroupOf(s.kind, s.roomType))}`;
+    const poly = rooms.get(s.id)!;
+    classes.set(key, [...(classes.get(key) ?? []), { id: s.id, poly, area: polygonArea(poly) }]);
+  }
+  for (const list of classes.values()) {
+    list.sort((a, b) => (Math.abs(a.area - b.area) <= 1e-6 ? (a.id < b.id ? -1 : 1) : b.area - a.area));
+    let covered: ReturnType<typeof pc.union> | null = null;
+    for (const { id, poly } of list) {
+      const geom: [Ring[]] = [[ring(poly)]];
       try {
-        const rest = pc.difference([[ring(ip)]], [[ring(op)]]);
-        let a = 0;
-        for (const poly of rest) poly.forEach((r, i) => (a += (i === 0 ? 1 : -1) * polygonArea(r as Vec2[])));
-        if (a < 0.005) { out.add(inner.id); break; }
+        if (covered) {
+          const own = multiArea(geom);
+          const rest = multiArea(pc.difference(geom, covered));
+          if (own - rest > 0) overlap.set(id, own - rest);
+          if (rest < 0.005) nested.add(id);
+        }
+        covered = covered ? pc.union(covered, geom) : pc.union(geom);
       } catch {
-        /* a failed clip leaves both rooms counted */
+        /* a failed clip leaves the room counted in full */
       }
     }
   }
-  return out;
+  return { overlap, nested };
 }
 
 /** m² of each upper-level room taken up by a stair opening (the stair is counted on its lower level). */
@@ -213,7 +237,7 @@ export function homeAreaTable(input: HomePlanInput, options: AreaTableOptions = 
     if (s.placed && hasPlanPolygon(s)) homeRooms.set(s.id, s.room.floorPolygon.map((p) => { const h = spaceToHome(s, 0, p); return [h.x, h.z] as Vec2; }));
   }
   const voids = stairVoids(input, homeRooms);
-  const nested = nestedRooms(input, homeRooms);
+  const { overlap, nested } = roomOverlaps(input, homeRooms);
 
   const rows: AreaTableRow[] = [];
   const levelOrder = new Map(levels.map((l, i) => [l.id, i]));
@@ -230,7 +254,10 @@ export function homeAreaTable(input: HomePlanInput, options: AreaTableOptions = 
     const notes: string[] = [];
     if (s.room.invalid) notes.push('geçersiz oda, alan yok');
     else if (!s.placed) notes.push('yerleştirilmemiş, toplama girmez');
-    if (nested.has(s.id)) notes.push('üst üste biniyor, toplama dahil değil');
+    const lap = placed ? cm2(Math.min(overlap.get(s.id) ?? 0, net)) : 0;
+    const isNested = placed && nested.has(s.id);
+    if (isNested) notes.push('üst üste biniyor, toplama dahil değil');
+    else if (placed && lap >= OVERLAP_NOTE_MIN) notes.push(`üst üste biniyor: ${commaNumber(lap)} m² toplamda bir kez sayıldı`);
     else if (pr.overlaps) notes.push('üst üste biniyor');
     if (stairVoid > 0) notes.push(`boşluk: merdiven ${commaNumber(stairVoid)} m² (alt katta sayıldı)`);
     const min = s.kind === 'CORRIDOR' ? PAIY29_MINIMUMS.HALLWAY : s.roomType ? PAIY29_MINIMUMS[s.roomType] : undefined;
@@ -257,7 +284,9 @@ export function homeAreaTable(input: HomePlanInput, options: AreaTableOptions = 
       below180: below === null ? null : cm2(below),
       notes,
       counted: placed,
-      nested: nested.has(s.id),
+      nested: isNested,
+      overlapArea: lap,
+      countedArea: placed && !isNested ? cm2(net - lap) : 0,
     });
   }
   rows.sort((a, b) => (levelOrder.get(a.levelId) ?? 0) - (levelOrder.get(b.levelId) ?? 0)
@@ -266,12 +295,14 @@ export function homeAreaTable(input: HomePlanInput, options: AreaTableOptions = 
 
   const groups: AreaTableGroup[] = AREA_TABLE_GROUPS.map((g) => {
     const gr = rows.filter((r) => r.group === g.key);
-    return { key: g.key, title: g.title, rows: gr, subtotal: cm2(gr.filter((r) => r.counted && !r.nested).reduce((sum, r) => sum + r.netArea, 0)) };
+    return { key: g.key, title: g.title, rows: gr, subtotal: cm2(gr.reduce((sum, r) => sum + r.countedArea, 0)) };
   });
   const sub = (k: AreaGroupKey) => groups.find((g) => g.key === k)!.subtotal;
   const eligible = rows.filter((r) => !r.invalid);
   const placedCount = eligible.filter((r) => r.counted).length;
   const total = cm2(sub('INDOOR') + sub('CIRCULATION'));
+  // What the overlaps took off the total (the open areas are not in it).
+  const deducted = cm2(rows.filter((r) => r.counted && r.group !== 'OUTDOOR').reduce((sum, r) => sum + r.netArea - r.countedArea, 0));
   return {
     columns: AREA_TABLE_COLUMNS,
     groups,
@@ -280,7 +311,11 @@ export function homeAreaTable(input: HomePlanInput, options: AreaTableOptions = 
     placedCount,
     roomCount: eligible.length,
     totalLabel: `Toplam (yerleştirilmiş ${placedCount}/${eligible.length} oda)`,
-    notes: ['Açık alan toplama dahil değildir.', 'Her alan taramadan net alandır; brüt alan verilmez.'],
+    notes: [
+      'Açık alan toplama dahil değildir.',
+      'Her alan taramadan net alandır; brüt alan verilmez.',
+      ...(deducted > 0 ? [`Üst üste binen alanlar toplamda bir kez sayılmıştır (${commaNumber(deducted)} m² düşüldü).`] : []),
+    ],
     notice: PLAN_EXPORT_NOTICE,
     toleranceNote: PLAN_EXPORT_TOLERANCE_NOTE,
     areaLabel: NET_AREA_LABEL,

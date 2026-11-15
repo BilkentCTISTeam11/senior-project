@@ -102,6 +102,14 @@ them would remove both rooms of an open-plan pair from the record).
   / merdiven ve sirkülasyon (STAIR_HALL; an internal stair's footprint counted on one level only, the void above
   marked "boşluk") / toplam. Balconies are never folded into the indoor total; how they count for title-deed or permit
   areas is a legal question the app does not answer.
+- **Overlapping rooms are counted once.** Scanned rooms can overlap wholly (a closet inside a corridor) or partly (a stair hall
+  that sticks out of its corridor). Per home level and totalling class (iç mekân and merdiven ve sirkülasyon together, açık alan
+  on its own) the placed, valid rooms are taken from the largest polygon area to the smallest (equal areas: the smaller space id
+  first); the part of a room's floor already under the rooms before it is its `overlapArea`, and the row adds
+  `countedArea = netArea - overlapArea` to its subtotal. `netArea` stays the room's own figure, so printed rows need not add up
+  to the subtotal. A room with nothing left (< 0.005 m²) is `nested` (counted 0, "üst üste biniyor, toplama dahil değil"); a
+  partly overlapping one is noted "üst üste biniyor: X m² toplamda bir kez sayıldı" (not tied to the 30 % `overlaps` flag), and a
+  table note says how much the total lost. A failed clip leaves the room counted in full.
 - **Below 1.80 m**: reported only where the room has sloped or lowered ceiling data; otherwise the column says
   "bilinmiyor". Ceiling and raised-floor zones are read **only through the scene-engine helpers** (`ceilingAreas`,
   `floorProfile`/raised areas), because the LV track (LV-4, LV-5b, LV-5c-m, LV-8a) makes them N-polygon; raised-area
