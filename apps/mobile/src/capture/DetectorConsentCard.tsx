@@ -52,11 +52,12 @@ export function DetectorConsentCard({ type, me, onDismiss, onGranted, onBusyChan
     setError(null);
     try {
       await grantDetectorConsent(type);
-      // The weights are downloaded only now (the sync itself re-checks the consent in `/me`).
-      if (type === 'DETECTOR') void syncDetectorModel(queryClient.getQueryData<Me>(['me']));
+      // The weights are downloaded only once DETECTOR and OBJECT_PHOTOS are both current: the sync re-checks `/me` and does nothing (it
+      // clears) after DETECTOR alone, and starts after OBJECT_PHOTOS.
+      if (type === 'DETECTOR' || type === 'OBJECT_PHOTOS') void syncDetectorModel(queryClient.getQueryData<Me>(['me']));
       // After the focus move to the next card (which would otherwise cut it off). The card often closes right after a grant, so the
       // announcement is not tied to it: it runs on a tracked timer (cancelled by the test setup, never left pending).
-      announceAfter(t('consent.saved'), 600);
+      announceAfter(t('consent.saved'), 600, { android: true });
       onGranted?.();
     } catch (failure) {
       const key = consentErrorKey(failure);

@@ -329,14 +329,24 @@ describe('M9-3c consent gates', () => {
     await expect(syncDetectorModel(flagged)).resolves.toEqual({ state: 'off' });
     expect(native.clearDetectorModel).toHaveBeenCalled();
   });
-  it('detector-only consent: the model is downloaded but the detector is not handed to native (crops cannot be separated yet)', async () => {
+  it('detector-only consent: no download, no endpoint call, the model is cleared, and the detector is not handed to native', async () => {
     const detectorOnly = withConsents([granted('DETECTOR')]);
     GET.mockReturnValue(ok(answer()));
-    await expect(syncDetectorModel(detectorOnly)).resolves.toEqual({ state: 'ready', version: 'm42' });
+    await expect(syncDetectorModel(detectorOnly)).resolves.toEqual({ state: 'off' });
+    expect(GET).not.toHaveBeenCalled();
+    expect(native.ensureDetectorModel).not.toHaveBeenCalled();
+    expect(native.clearDetectorModel).toHaveBeenCalled();
     queryClient.setQueryData(['me'], detectorOnly);
     await startCapture();
     expect(native.startCapture.mock.calls[0]![1]).not.toHaveProperty('detector');
     expect(native.startCapture.mock.calls[0]![1]).not.toHaveProperty('surfaceCrops');
+  });
+  it('the download starts once OBJECT_PHOTOS joins DETECTOR, and stops again when the photos consent is withdrawn', async () => {
+    GET.mockReturnValue(ok(answer()));
+    await expect(syncDetectorModel(withConsents([granted('DETECTOR'), granted('OBJECT_PHOTOS')]))).resolves.toEqual({ state: 'ready', version: 'm42' });
+    native.clearDetectorModel.mockClear();
+    await expect(syncDetectorModel(withConsents([granted('DETECTOR'), granted('OBJECT_PHOTOS', { withdrawnAt: '2026-11-14T11:00:00Z' })]))).resolves.toEqual({ state: 'off' });
+    expect(native.clearDetectorModel).toHaveBeenCalled();
   });
   it.each([true, false])('startCapture passes the detector only with a current consent read at call time (__DEV__=%s)', async (dev) => {
     const original = __DEV__;

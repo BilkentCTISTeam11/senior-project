@@ -7,6 +7,7 @@ import { useSession } from '../auth/session';
 import { purgeCaptureSummaries } from './summaryStorage';
 import { purgeHomeCaptures } from './homeCaptureControl';
 import './objectCrops';
+import { serialized } from './serial';
 import { useCaptureStore } from './store';
 
 export interface RawScanRecord {
@@ -33,7 +34,11 @@ function native() {
     ? requireOptionalNativeModule<RawScansModule>('KeyifCapabilities')
     : null;
 }
-export async function stripRoomScanColors(ownerKey: string, id: string): Promise<void> {
+/** Native strips and deletes of one owner's raw scans never overlap (the consent purge, the sweep and the CAPTURE purge can coincide). */
+const scanFiles = (ownerKey: string) => `scans:${ownerKey}`;
+export const stripRoomScanColors = (ownerKey: string, id: string): Promise<void> =>
+  serialized(scanFiles(ownerKey), () => stripColors(ownerKey, id));
+async function stripColors(ownerKey: string, id: string): Promise<void> {
   const module = native();
   if (Platform.OS === 'ios' && !module?.stripRoomScanColors) throw new Error('UNSUPPORTED');
   await module?.stripRoomScanColors?.(ownerKey, id);
@@ -55,14 +60,18 @@ async function afterDelete(ownerKey: string, removed: (id: string) => boolean) {
   }
   await queryClient.invalidateQueries({ queryKey: ['rawScans', ownerKey] });
 }
-export async function deleteRoomScan(ownerKey: string, id: string): Promise<void> {
+export const deleteRoomScan = (ownerKey: string, id: string): Promise<void> =>
+  serialized(scanFiles(ownerKey), () => deleteOneScan(ownerKey, id));
+async function deleteOneScan(ownerKey: string, id: string): Promise<void> {
   try {
     await native()?.deleteRoomScan?.(ownerKey, id);
   } finally {
     await afterDelete(ownerKey, (current) => current === id);
   }
 }
-export async function deleteRoomScans(ownerKey: string, beforeEpochMs?: number): Promise<void> {
+export const deleteRoomScans = (ownerKey: string, beforeEpochMs?: number): Promise<void> =>
+  serialized(scanFiles(ownerKey), () => deleteScansBefore(ownerKey, beforeEpochMs));
+async function deleteScansBefore(ownerKey: string, beforeEpochMs?: number): Promise<void> {
   try {
     await native()?.deleteRoomScans?.(ownerKey, beforeEpochMs ?? null);
   } finally {
@@ -98,7 +107,9 @@ async function carriesDetectorData(ownerKey: string, id: string): Promise<boolea
  * `stripRoomScanDetector` strips the file. A build without it (JS cannot write the protected file) deletes only the scans that carry
  * detector data, and keeps the others. Rejects when any scan could not be handled (callers retry). Scan ids start with their epoch ms.
  */
-export async function stripRoomScansDetector(ownerKey: string, beforeEpochMs: number): Promise<void> {
+export const stripRoomScansDetector = (ownerKey: string, beforeEpochMs: number): Promise<void> =>
+  serialized(scanFiles(ownerKey), () => stripScansDetector(ownerKey, beforeEpochMs));
+async function stripScansDetector(ownerKey: string, beforeEpochMs: number): Promise<void> {
   const module = native();
   const failures: unknown[] = [];
   const deleted = new Set<string>();

@@ -283,4 +283,47 @@ describe('M9-3c consent gates on the upload', () => {
     const gen = deps({ genAllowed: (() => { let n = 0; return () => n++ < 1; })(), wifi: async () => true });
     expect((await uploadObjectCrops(genJob, gen)).gen!.skipped).toBe('consent');
   });
+  describe('re-checks after a backoff and before the manifest PUTs (audit LOW)', () => {
+    beforeEach(() => { jest.mocked(objectCropStats).mockResolvedValue(stats); });
+    it('MATCH: a withdrawal or an account switch during the backoff sends no retry and no manifest', async () => {
+      let consented = true;
+      const d = deps({ put: jest.fn(async () => ({ status: 503 })), flagged: () => consented, sleep: jest.fn(async () => { consented = false; }) });
+      expect(await uploadObjectCrops(job, d)).toMatchObject({ skipped: 'off', uploaded: 0 });
+      expect(d.put).toHaveBeenCalledTimes(1);
+      expect(d.manifest).not.toHaveBeenCalled();
+      let owner = 'owner';
+      const switched = deps({ put: jest.fn(async () => ({ status: 503 })), owner: () => owner, sleep: jest.fn(async () => { owner = 'someone-else'; }) });
+      expect(await uploadObjectCrops(job, switched)).toMatchObject({ skipped: 'owner' });
+      expect(switched.put).toHaveBeenCalledTimes(1);
+      expect(switched.manifest).not.toHaveBeenCalled();
+    });
+    it('MATCH: a withdrawal while the crop is being read stops the send (first attempt included)', async () => {
+      let consented = true;
+      const d = deps({ read: jest.fn(async (_o: string, _s: string, file: string) => { consented = false; return { base64: btoa(file), sha256: 'a'.repeat(64), bytes: 1 }; }), flagged: () => consented });
+      expect(await uploadObjectCrops(job, d)).toMatchObject({ skipped: 'off', uploaded: 0 });
+      expect(d.put).not.toHaveBeenCalled();
+    });
+    it('MATCH: the manifest of photos already stored is not sent once the consent is gone or the account changed', async () => {
+      let puts = 0;
+      const d = deps({ put: jest.fn(async () => { puts++; return { status: 200 }; }), flagged: () => puts < 2 });
+      // The consent is gone after the second photo: the check before the manifest sees it.
+      const result = await uploadObjectCrops(job, d);
+      expect(result.uploaded).toBe(2);
+      expect(d.manifest).not.toHaveBeenCalled();
+    });
+    it('GEN: a withdrawal during the backoff stops the retries, and the GEN manifest is not sent after it', async () => {
+      jest.mocked(objectCropStats).mockResolvedValue(bothStats);
+      let allowed = true;
+      const retrying = deps({ put: jest.fn(async (..._a: Parameters<CropUploadDeps['put']>) => ({ status: 503 })), genAllowed: () => allowed, sleep: jest.fn(async () => { allowed = false; }), wifi: async () => true });
+      const result = await uploadObjectCrops({ ...job, keptObjects: keptA }, { ...retrying, put: jest.fn(async (_r: string, crop: Parameters<CropUploadDeps['put']>[1]) => (crop.kind === 'GEN' ? { status: 503 } : { status: 200 })) });
+      expect(result.gen!.skipped).toBe('consent');
+      expect(jest.mocked(retrying.manifest).mock.calls.every(([, body]) => body.objects.every((o) => o.crops.every((c) => c.kind !== 'GEN')))).toBe(true);
+      let withdrawn = false;
+      const last = deps({ put: jest.fn(async () => { withdrawn = true; return { status: 200 }; }), genAllowed: () => !withdrawn, wifi: async () => true });
+      jest.mocked(objectCropStats).mockResolvedValue({ objects: 1, crops: 1, bytes: 1, manifest: { version: 2, scanId: 'scan', objects: [{ objectId: A, gen: [genView(0, 0)] }] } });
+      const done = await uploadObjectCrops({ ...job, keptObjects: keptA }, last);
+      expect(done.gen).toMatchObject({ uploaded: 1 });
+      expect(last.manifest).not.toHaveBeenCalled();
+    });
+  });
 });

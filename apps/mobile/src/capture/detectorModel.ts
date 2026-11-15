@@ -94,14 +94,15 @@ async function prepare(module: DetectorModelModule, owner: string, run: number):
 
 /**
  * Runs when the capture start screen opens (and when `/me` refreshes, unless a capture is running). `/me.features` and the
- * DETECTOR consent (M9-3c) are checked every time; the endpoint answer is reused for 10 minutes. Never throws and never blocks a capture.
+ * DETECTOR + OBJECT_PHOTOS consents (M9-3c) are checked every time; the endpoint answer is reused for 10 minutes. Never throws and never blocks a capture.
  */
 export async function syncDetectorModel(me: DetectorMe | undefined): Promise<DetectorReadiness> {
   const module = detectorModelNative();
   const owner = useSession.getState().principal?.id;
   if (!module || !owner) return OFF;
-  // M9-3c: the weights are downloaded only after the DETECTOR consent (and removed when it is withdrawn or outdated).
-  if (!me?.features?.includes('ROOM_DETECTOR') || !me.entitlements.captureEnabled || !consentCurrent(me, 'DETECTOR')) {
+  // M9-3c: the detector runs only with DETECTOR **and** OBJECT_PHOTOS current (owner decision 2026-11-14), so the weights are downloaded
+  // only once both are (`consentCurrent` walks the chain) and removed when either is withdrawn or outdated.
+  if (!me?.features?.includes('ROOM_DETECTOR') || !me.entitlements.captureEnabled || !consentCurrent(me, 'OBJECT_PHOTOS')) {
     await clearDetectorModel();
     return OFF;
   }

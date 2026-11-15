@@ -10,13 +10,22 @@ import { setDetectorReadiness } from '../capture/detectorState';
 import { useConsentDeclines } from '../capture/consentDeclines';
 import { queryClient } from '../api/queryClient';
 import { discardCapture } from '../capture/store';
+import type * as Legal from '@keyif/legal';
 import i18n from '../i18n';
 
 jest.mock('expo-router', () => ({ router: { replace: jest.fn(), push: jest.fn(), back: jest.fn() }, Redirect: () => null, useLocalSearchParams: jest.fn(() => ({})) }));
 jest.mock('../api/client', () => ({ useMe: jest.fn(), client: { POST: jest.fn(), GET: jest.fn() } }));
 jest.mock('../capture/capture', () => ({ startCapture: jest.fn(), captureNativeErrorCode: () => undefined }));
 jest.mock('../capture/detectorModel', () => ({ syncDetectorModel: jest.fn().mockResolvedValue({ state: 'off' }) }));
-jest.mock('../capabilities', () => ({ capabilityClass: 'A' }));
+// The device class the capability check sees (A = iOS with the detector; B = a device without it).
+let mockClass: 'A' | 'B' = 'A';
+jest.mock('../capabilities', () => ({ get capabilityClass() { return mockClass; } }));
+// Pretends the lawyer approved the package texts, to see the draft banners follow the flag.
+let mockNoDraft = false;
+jest.mock('@keyif/legal', () => {
+  const actual = jest.requireActual<typeof Legal>('@keyif/legal');
+  return { ...actual, getCurrentLegalDocument: (...args: Parameters<typeof actual.getCurrentLegalDocument>) => { const doc = actual.getCurrentLegalDocument(...args); return doc && mockNoDraft ? { ...doc, draft: false } : doc; } };
+});
 
 const requirements = { CAPTURE: 4, DETECTOR: 1, OBJECT_PHOTOS: 1, OBJECT_PHOTOS_GEN: 1, TRAINING: 1 };
 const row = (type: string, extra: Record<string, unknown> = {}) => ({ type, grantedAt: '2026-11-14T10:00:00Z', withdrawnAt: null, textVersion: type === 'CAPTURE' ? 4 : 1, ...extra });
@@ -32,6 +41,8 @@ const renderScreen = () => render(
 
 beforeEach(async () => {
   jest.clearAllMocks();
+  mockClass = 'A';
+  mockNoDraft = false;
   await i18n.changeLanguage('tr');
   discardCapture();
   useConsentDeclines.getState().reset();
@@ -42,10 +53,20 @@ beforeEach(async () => {
   jest.spyOn(queryClient, 'invalidateQueries').mockResolvedValue(undefined);
 });
 
+afterEach(() => { queryClient.clear(); }); // the `/me` entries carry a 5-minute gc timer
+
 it('shows no consent card to an unflagged account', async () => {
   (useMe as jest.Mock).mockReturnValue(me([], []));
   const screen = await renderScreen();
   expect(screen.queryByTestId('capture-consent-card-DETECTOR')).toBeNull();
+});
+
+it('shows no card on a device without the detector (Android, class B), whatever the account says', async () => {
+  mockClass = 'B';
+  (useMe as jest.Mock).mockReturnValue(me([]));
+  const screen = await renderScreen();
+  expect(screen.queryByTestId(/capture-consent-card/)).toBeNull();
+  expect(screen.getByTestId('capture-start')).toBeTruthy();
 });
 
 it('shows the DETECTOR card (T2) first and never disables Start', async () => {
@@ -132,6 +153,28 @@ describe('T4 scan notice', () => {
     await fireEvent.press(screen.getByTestId('capture-start'));
     expect(screen.queryByTestId('scan-notice')).toBeNull();
     expect(startCapture).toHaveBeenCalled();
+  });
+  it('the notice draft banner follows the package draft flag', async () => {
+    ready();
+    (useMe as jest.Mock).mockReturnValue(me([row('DETECTOR'), row('OBJECT_PHOTOS')]));
+    const screen = await renderScreen();
+    await fireEvent.press(screen.getByTestId('capture-start'));
+    expect(screen.getByTestId('scan-notice-draft')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('scan-notice-cancel'));
+    mockNoDraft = true;
+    await fireEvent.press(screen.getByTestId('capture-start'));
+    expect(screen.getByTestId('scan-notice')).toBeTruthy();
+    expect(screen.queryByTestId('scan-notice-draft')).toBeNull();
+  });
+  it('leaving the screen during the 400 ms wait cancels the scan start (the timer is cleared on unmount)', async () => {
+    ready();
+    (useMe as jest.Mock).mockReturnValue(me([row('DETECTOR'), row('OBJECT_PHOTOS')]));
+    const screen = await renderScreen();
+    await fireEvent.press(screen.getByTestId('capture-start'));
+    await fireEvent.press(screen.getByTestId('scan-notice-continue'));
+    await screen.unmount();
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 600)); });
+    expect(startCapture).not.toHaveBeenCalled();
   });
   it('Vazgeç closes it without scanning', async () => {
     ready();

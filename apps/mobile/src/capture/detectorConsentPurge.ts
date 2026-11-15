@@ -7,6 +7,7 @@ import { consentCurrent, detectorAccountFlagged, sweepMarkerKey, type ConsentMe,
 import { clearDetectorModel, isScanRunning, isWithdrawalInFlight } from './detectorState';
 import { deleteObjectCrops } from './objectCrops';
 import { stripRoomScansDetector } from './rawScans';
+import { clearTakenBackMarks, withoutTakenBackMarks } from './withdrawalMarks';
 
 /**
  * M9-3c: what the phone removes when a detector consent is withdrawn or missing (spec M9-3 §4, phone column). Everything here is
@@ -20,20 +21,21 @@ const allDone = (results: PromiseSettledResult<unknown>[]) => results.every((res
 /**
  * In-app withdrawal, before the API call (the CAPTURE pattern). OBJECT_PHOTOS_GEN removes nothing here: its views sit in the
  * OBJECT_PHOTOS sidecar and the phone has no per-kind delete (the upload stops through the `/me` cache, see `markWithdrawnInCache`).
- * OBJECT_PHOTOS removes the crop folders (MATCH, GEN and surface-lane thumbnails share the sidecar). DETECTOR adds the model and strips the detector
- * data from the raw scans (the room scans stay).
+ * OBJECT_PHOTOS removes the crop folders (MATCH, GEN and surface-lane thumbnails share the sidecar) and the model (the detector runs only
+ * with OBJECT_PHOTOS too). DETECTOR also strips the detector data from the raw scans (the room scans stay).
  */
 export async function purgeLocalForWithdrawal(ownerKey: string, type: DetectorConsentType): Promise<boolean> {
   if (type === 'OBJECT_PHOTOS_GEN') return true;
   const before = Date.now();
-  const jobs: Promise<unknown>[] = [deleteObjectCrops(ownerKey)];
-  if (type === 'DETECTOR') jobs.push(clearDetectorModel(), stripRoomScansDetector(ownerKey, before));
+  const jobs: Promise<unknown>[] = [deleteObjectCrops(ownerKey), clearDetectorModel()];
+  if (type === 'DETECTOR') jobs.push(stripRoomScansDetector(ownerKey, before));
   return allDone(await Promise.allSettled(jobs));
 }
 
 /** Crops the native recorder wrote for a scan whose OBJECT_PHOTOS consent is not current are removed again. */
 export async function purgeCropsWithoutConsent(ownerKey: string): Promise<void> {
-  if (useSession.getState().principal?.id !== ownerKey || isScanRunning()) return;
+  // A withdrawal in flight leaves a provisional mark in the cache: if it fails nothing may have been deleted.
+  if (useSession.getState().principal?.id !== ownerKey || isScanRunning() || isWithdrawalInFlight()) return;
   const me = queryClient.getQueryData<Me>(['me']);
   if (!detectorAccountFlagged(me) || consentCurrent(me, 'OBJECT_PHOTOS')) return;
   await deleteObjectCrops(ownerKey).catch(() => {});
@@ -66,18 +68,21 @@ export function withdrawalCutoff(me: ConsentMe | undefined, withdrawnAt: number)
 
 const swept = new Map<string, string>();
 useSession.subscribe((state, previous) => {
-  if (state.principal?.id !== previous.principal?.id) swept.clear();
+  if (state.principal?.id !== previous.principal?.id) { swept.clear(); clearTakenBackMarks(); }
 });
 
 /**
  * The same removals, driven by `/me` (a withdrawal made on another phone or the web, or a failed local purge): at every signed-in
- * launch and `/me` change. No current DETECTOR clears the model; no current OBJECT_PHOTOS clears the crop folders. Each DETECTOR
+ * launch and `/me` change. No current DETECTOR or OBJECT_PHOTOS (the detector needs both) clears the model; no current OBJECT_PHOTOS clears
+ * the crop folders. Each DETECTOR
  * withdrawal also strips the detector data from the raw scans made before it, exactly once per owner and withdrawal (a persisted marker), whatever the
  * current state is (the person may have granted again on another device first). Never for a person who has not withdrawn: old test
  * scans stay. Skipped while a scan runs.
  */
-export async function sweepDetectorData(me: Me | undefined, ownerKey: string): Promise<void> {
+export async function sweepDetectorData(captured: Me | undefined, ownerKey: string): Promise<void> {
   if (isScanRunning() || isWithdrawalInFlight()) return;
+  // `captured` can be a `/me` from a render made while a withdrawal's provisional mark was in the cache, run after that withdrawal failed.
+  const me = captured && withoutTakenBackMarks(captured);
   // A person who withdrew and then lost the flag still gets the purge T5 promised; people who never held a DETECTOR row are not touched.
   if (!detectorAccountFlagged(me) && !(me?.consents ?? []).some((c) => c.type === 'DETECTOR')) return;
   const detectorOk = consentCurrent(me, 'DETECTOR');
@@ -93,8 +98,8 @@ export async function sweepDetectorData(me: Me | undefined, ownerKey: string): P
   const key = `${detectorOk ? 'd' : '-'}${photosOk ? 'p' : '-'}:${scansDue ? withdrawnAt : ''}`;
   if (swept.get(ownerKey) === key) return;
   const jobs: Promise<unknown>[] = [];
-  if (!detectorOk) jobs.push(clearDetectorModel());
-  if (!photosOk) jobs.push(deleteObjectCrops(ownerKey));
+  // `photosOk` implies `detectorOk` (the chain): one missing link means the detector does not run, so no model is kept.
+  if (!photosOk) jobs.push(clearDetectorModel(), deleteObjectCrops(ownerKey));
   if (scansDue) jobs.push(stripRoomScansDetector(ownerKey, withdrawalCutoff(me, withdrawnAt)));
   const results = await Promise.allSettled(jobs);
   if (useSession.getState().principal?.id !== ownerKey) return;

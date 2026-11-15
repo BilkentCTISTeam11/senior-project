@@ -4,7 +4,7 @@ import { Platform } from 'react-native';
 import { queryClient } from '../api/queryClient';
 import { useSession } from '../auth/session';
 import { useCaptureStore } from '../capture/store';
-import { stripRoomScansDetector } from '../capture/rawScans';
+import { deleteRoomScans, stripRoomScansDetector } from '../capture/rawScans';
 import { useDetectorSweepSettled } from '../capture/detectorConsentPurge';
 
 jest.mock('expo', () => ({ requireOptionalNativeModule: jest.fn() }));
@@ -36,6 +36,18 @@ beforeEach(() => {
     const id = /\/([^/]+)\.json$/.exec(url)![1]!;
     return { json: async () => { if (id in bodies) return bodies[id]; throw new Error('unreadable'); } };
   });
+});
+
+it('never runs two strips or a strip and a delete of one owner at the same time (withdrawal purge, sweep and CAPTURE purge can coincide)', async () => {
+  let running = 0;
+  let peak = 0;
+  const slow = async () => { running++; peak = Math.max(peak, running); await new Promise((resolve) => setTimeout(resolve, 5)); running--; };
+  native.stripRoomScanDetector!.mockImplementation(slow);
+  native.deleteRoomScans = jest.fn(slow);
+  await Promise.all([stripRoomScansDetector('owner', cutoff), stripRoomScansDetector('owner', cutoff), deleteRoomScans('owner', cutoff)]);
+  expect(native.stripRoomScanDetector).toHaveBeenCalledTimes(4);
+  expect(native.deleteRoomScans).toHaveBeenCalledTimes(1);
+  expect(peak).toBe(1);
 });
 
 describe('stripRoomScansDetector', () => {

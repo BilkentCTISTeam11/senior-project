@@ -6,6 +6,7 @@ import { purgeCropsWithoutConsent, purgeLocalForWithdrawal, schedulePurgeCropsWi
 import * as homeCaptureControl from '../capture/homeCaptureControl';
 import { deleteObjectCrops } from '../capture/objectCrops';
 import { stripRoomScansDetector } from '../capture/rawScans';
+import { markTakenBack } from '../capture/withdrawalMarks';
 
 jest.mock('../capture/objectCrops', () => ({ deleteObjectCrops: jest.fn() }));
 jest.mock('../capture/rawScans', () => ({ stripRoomScansDetector: jest.fn() }));
@@ -37,10 +38,10 @@ describe('in-app withdrawal purge (phone column of the spec table)', () => {
     expect(await purgeLocalForWithdrawal('owner', 'OBJECT_PHOTOS_GEN')).toBe(true);
     expect(deleteObjectCrops).not.toHaveBeenCalled();
   });
-  it('OBJECT_PHOTOS removes the crop folders only', async () => {
+  it('OBJECT_PHOTOS removes the crop folders and the model (the detector runs only with the photos consent), never the raw scans', async () => {
     await purgeLocalForWithdrawal('owner', 'OBJECT_PHOTOS');
     expect(deleteObjectCrops).toHaveBeenCalledWith('owner');
-    expect(clearDetectorModel).not.toHaveBeenCalled();
+    expect(clearDetectorModel).toHaveBeenCalled();
     expect(stripRoomScansDetector).not.toHaveBeenCalled();
   });
   it('DETECTOR also clears the model and strips the detector data from the raw scans (never deleting them), never the pending home scans', async () => {
@@ -114,10 +115,10 @@ describe('/me-driven sweep', () => {
   });
   it('still purges after a re-grant on another device, but never scans made under the new consent', async () => {
     const regrant = '2026-11-12T10:00:30Z';
-    const rows = [...detectorWithdrawn, row('DETECTOR', { grantedAt: regrant })];
+    const rows = [...detectorWithdrawn, row('DETECTOR', { grantedAt: regrant }), row('OBJECT_PHOTOS', { grantedAt: regrant })];
     await sweepDetectorData(me(rows), 'owner');
     expect(stripRoomScansDetector).toHaveBeenCalledWith('owner', Date.parse(regrant));
-    expect(clearDetectorModel).not.toHaveBeenCalled(); // DETECTOR is current again
+    expect(clearDetectorModel).not.toHaveBeenCalled(); // DETECTOR and OBJECT_PHOTOS are current again
     expect(withdrawalCutoff(me(rows), withdrawnMs)).toBe(Date.parse(regrant));
   });
   it('never deletes scans for a person who never withdrew; it only clears the model and the crops', async () => {
@@ -157,5 +158,45 @@ describe('/me-driven sweep', () => {
     await sweepDetectorData(me(detectorWithdrawn), 'owner');
     expect(stripRoomScansDetector).toHaveBeenCalledTimes(2);
     expect(await AsyncStorage.getItem('keyif.detectorSweep.owner')).toBe(String(withdrawnMs));
+  });
+});
+
+describe('the detector needs DETECTOR and OBJECT_PHOTOS (owner decision 2026-11-14)', () => {
+  it('a DETECTOR-only account keeps no model (it would never run); the crops go too', async () => {
+    await sweepDetectorData(me([row('DETECTOR')]), 'owner');
+    expect(clearDetectorModel).toHaveBeenCalled();
+    expect(deleteObjectCrops).toHaveBeenCalledWith('owner');
+    expect(stripRoomScansDetector).not.toHaveBeenCalled();
+  });
+  it('both current: nothing is removed', async () => {
+    await sweepDetectorData(me([row('DETECTOR'), row('OBJECT_PHOTOS')]), 'owner');
+    expect(clearDetectorModel).not.toHaveBeenCalled();
+    expect(deleteObjectCrops).not.toHaveBeenCalled();
+  });
+});
+
+describe('a failed withdrawal never purges (privacy review of the C3 fix)', () => {
+  const inFlight = () => (jest.requireMock('../capture/detectorState') as { isWithdrawalInFlight: jest.Mock }).isWithdrawalInFlight;
+  it('the post-scan crop clean-up waits while a withdrawal is in flight (its provisional mark reads as "no consent")', async () => {
+    queryClient.setQueryData(['me'], me([row('DETECTOR'), row('OBJECT_PHOTOS', { withdrawnAt: '2026-11-15T10:00:00Z' })]));
+    inFlight().mockReturnValue(true);
+    await purgeCropsWithoutConsent('owner');
+    expect(deleteObjectCrops).not.toHaveBeenCalled();
+    inFlight().mockReturnValue(false);
+    await purgeCropsWithoutConsent('owner');
+    expect(deleteObjectCrops).toHaveBeenCalledWith('owner');
+    queryClient.clear();
+  });
+  it('a `/me` captured with a provisional mark that was taken back since reads as active: the sweep removes nothing', async () => {
+    const at = '2026-11-15T10:05:00.000Z';
+    await sweepDetectorData(me([row('DETECTOR', { withdrawnAt: at }), row('OBJECT_PHOTOS', { withdrawnAt: at })]), 'owner'); // still provisional: a real withdrawal
+    jest.clearAllMocks();
+    useSession.setState({ status: 'authenticated', principal: principal('x') });
+    useSession.setState({ status: 'authenticated', principal: principal('owner') });
+    markTakenBack(at);
+    await sweepDetectorData(me([row('DETECTOR', { withdrawnAt: at }), row('OBJECT_PHOTOS', { withdrawnAt: at })]), 'owner');
+    expect(deleteObjectCrops).not.toHaveBeenCalled();
+    expect(stripRoomScansDetector).not.toHaveBeenCalled();
+    expect(clearDetectorModel).not.toHaveBeenCalled();
   });
 });

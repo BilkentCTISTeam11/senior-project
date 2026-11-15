@@ -1,5 +1,5 @@
 import type { Me } from '@keyif/api-client';
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { Modal, ScrollView, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { queryClient } from '../api/queryClient';
@@ -12,16 +12,25 @@ import { MAX_FONT_SCALE } from '../ui/fontScale';
 import { DetectorConsentCard } from './DetectorConsentCard';
 import { Bullet } from './LegalText';
 import {
-  consentCurrent, consentUpdateRequired, DETECTOR_CONSENT_TYPES, detectorAccountFlagged, PREREQUISITE, type DetectorConsentType,
+  consentCurrent, consentText, consentUpdateRequired, DETECTOR_CONSENT_TYPES, detectorAccountFlagged, hasActiveDetectorConsent, PREREQUISITE,
+  type DetectorConsentType,
 } from './detectorConsent';
-import { consentErrorKey, markWithdrawnInCache, withdrawDetectorConsent } from './detectorConsent.api';
+import { consentErrorKey, markWithdrawnInCache, restoreWithdrawalMark, withdrawDetectorConsent } from './detectorConsent.api';
 import { purgeLocalForWithdrawal } from './detectorConsentPurge';
-import { withdrawalEnded, withdrawalStarted } from './detectorState';
+import { detectorDeviceSupported, withdrawalEnded, withdrawalStarted } from './detectorState';
 
 /**
  * M9-3c: one Settings row per detector consent (TRAINING is 3t). A granted row withdraws through the T5 confirmation; a missing one
- * opens the same card as the capture screen when its prerequisite is current. Rendered inside the Privacy group, flagged accounts only.
+ * opens the same card as the capture screen when its prerequisite is current. Withdrawal is offered for **every active row**, whatever
+ * the account's flag, plan or device (a person must always be able to take a consent back); granting is offered only to a flagged
+ * account on a device that can run the detector (iOS, class A). A row whose text version is behind the requirement offers both: allow
+ * (the new text) and withdraw. Rendered inside the Privacy group.
  */
+/** Whether the Settings rows have anything to show: an active row to withdraw (always), or a grant this account and device may make. */
+export function detectorConsentRowsShown(me: Me | undefined): boolean {
+  return hasActiveDetectorConsent(me) || (detectorDeviceSupported() && detectorAccountFlagged(me));
+}
+
 export function DetectorConsentSettings({ me }: { me: Me | undefined }) {
   const { t, i18n } = useTranslation();
   const [granting, setGranting] = useState<DetectorConsentType | null>(null);
@@ -43,7 +52,8 @@ export function DetectorConsentSettings({ me }: { me: Me | undefined }) {
       resultTimer.current = null;
     };
   }, []);
-  if (!detectorAccountFlagged(me)) return null;
+  const grantable = detectorDeviceSupported() && detectorAccountFlagged(me);
+  if (!detectorConsentRowsShown(me)) return null;
   const focus = (target: Text | null) => focusAccessibility(target);
 
   async function withdraw(type: DetectorConsentType) {
@@ -53,12 +63,13 @@ export function DetectorConsentSettings({ me }: { me: Me | undefined }) {
     setError(null);
     setResult(null);
     let ended = false;
+    let mark: string | null = null;
     // First of all: running uploads read the `/me` cache and stop at once. The mark is provisional (the sweep waits while it lives); a
-    // failure refetches `/me` and never restores a snapshot. The server comes before the phone's own purge: a failed call (offline,
-    // 5xx) must not leave a consent that still stands with its data gone.
+    // failure takes exactly that mark back (and refetches `/me`, the truth). The server comes before the phone's own purge: a failed call
+    // (offline, 5xx) must not leave a consent that still stands with its data gone, nor show it as "not given".
     withdrawalStarted();
     try {
-      await markWithdrawnInCache(type);
+      mark = await markWithdrawnInCache(type);
       const purge = await withdrawDetectorConsent(type);
       withdrawalEnded();
       ended = true;
@@ -71,8 +82,10 @@ export function DetectorConsentSettings({ me }: { me: Me | undefined }) {
       // After the dialog is gone (its dismissal would swallow an immediate announcement); focus follows the message.
       if (!mounted.current) return;
       if (resultTimer.current) clearTimeout(resultTimer.current);
-      resultTimer.current = setTimeout(() => { resultTimer.current = null; focus(resultText.current); announce(message); }, 700);
+      resultTimer.current = setTimeout(() => { resultTimer.current = null; focus(resultText.current); announce(message, { android: true }); }, 700);
     } catch (failure) {
+      // Before the sweep is allowed to run again: the cache must read as it did before the attempt.
+      if (!ended && mark) restoreWithdrawalMark(mark, owner);
       if (!ended) withdrawalEnded();
       void queryClient.invalidateQueries({ queryKey: ['me'] });
       const key = consentErrorKey(failure);
@@ -87,25 +100,44 @@ export function DetectorConsentSettings({ me }: { me: Me | undefined }) {
       {DETECTOR_CONSENT_TYPES.map((type) => {
         const current = consentCurrent(me, type);
         const given = me?.consents.find((c) => c.type === type && !c.withdrawnAt);
+        // Nothing to withdraw and nothing this account or device may grant: no row.
+        if (!given && !grantable) return null;
         const prerequisite = PREREQUISITE[type];
         const update = consentUpdateRequired(me, type);
-        const canGrant = !current && !update && (!prerequisite || consentCurrent(me, prerequisite));
-        const blocked = !current && !update && !canGrant;
-        const subtitle = current && given ? t('consent.status.given', { date: new Date(given.grantedAt).toLocaleDateString(i18n.language) })
+        const canGrant = grantable && !current && !update && (!prerequisite || consentCurrent(me, prerequisite));
+        const blocked = grantable && !current && !update && !canGrant;
+        const openWithdraw = () => { setError(null); setWithdrawing(type); };
+        const openGrant = () => { setResult(null); setGranting(type); };
+        const name = t(`consent.rows.${type}`);
+        // An older text (the row is active, its version is behind): allow again, or withdraw, both reachable.
+        const stale = !!given && canGrant;
+        const photosMissing = type === 'DETECTOR' && current && !consentCurrent(me, 'OBJECT_PHOTOS');
+        const subtitle = current && given ? [t('consent.status.given', { date: new Date(given.grantedAt).toLocaleDateString(i18n.language) }), photosMissing ? t('consent.status.needsPhotos') : null].filter(Boolean).join('\n')
           : update ? t('consent.status.update')
-            : blocked ? `${t('consent.status.notGiven')}\n${t('consent.errors.prerequisite')}`
+            // Active here, but this account or device cannot use or re-grant it (flag or plan gone, no detector): no "new text" claim.
+            : given && !grantable ? [t('consent.status.given', { date: new Date(given.grantedAt).toLocaleDateString(i18n.language) }), t('consent.status.inactive')].join('\n')
+            : blocked ? `${given ? t('consent.status.reconsent') : t('consent.status.notGiven')}\n${t('consent.errors.prerequisite')}`
               : given ? t('consent.status.reconsent') : t('consent.status.notGiven');
-        const onPress = given ? () => { setError(null); setWithdrawing(type); } : canGrant ? () => { setResult(null); setGranting(type); } : undefined;
+        const onPress = stale ? openGrant : given ? openWithdraw : canGrant ? openGrant : undefined;
         return (
-          <ListRow
-            key={type}
-            title={t(`consent.rows.${type}`)}
-            subtitle={subtitle}
-            meta={given ? t('consent.withdraw') : canGrant ? t('consent.allow') : undefined}
-            accessibilityHint={given ? t('consent.withdrawHint') : canGrant ? t('consent.grantHint') : undefined}
-            onPress={onPress}
-            plain={!onPress}
-          />
+          <Fragment key={type}>
+            <ListRow
+              title={name}
+              subtitle={subtitle}
+              meta={stale || (!given && canGrant) ? t('consent.allow') : given ? t('consent.withdraw') : undefined}
+              accessibilityHint={stale || (!given && canGrant) ? t('consent.grantHint') : given ? t('consent.withdrawHint') : undefined}
+              onPress={onPress}
+              plain={!onPress}
+            />
+            {stale && (
+              <ListRow
+                title={t('consent.withdrawRow', { name })}
+                meta={t('consent.withdraw')}
+                accessibilityHint={t('consent.withdrawHint')}
+                onPress={openWithdraw}
+              />
+            )}
+          </Fragment>
         );
       })}
       {result && (
@@ -128,7 +160,8 @@ export function DetectorConsentSettings({ me }: { me: Me | undefined }) {
           {withdrawing && (
             <Card testID="consent-withdraw-dialog" style={{ gap: spacing[3] }}>
               {!i18n.language.startsWith('tr') && <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700], fontSize: typography.sizes[13] }}>{t('consent.turkishOnly')}</Text>}
-              <Text accessibilityLanguage="tr" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.danger, fontSize: typography.sizes[13], fontWeight: typography.weights.semibold }}>{t('consent.legal.draft')}</Text>
+              {/* The banner follows the package text's `draft` flag (T5 is the withdraw text of the same type). */}
+              {consentText(withdrawing)?.draft && <Text testID="consent-withdraw-draft" accessibilityLanguage="tr" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.danger, fontSize: typography.sizes[13], fontWeight: typography.weights.semibold }}>{t('consent.legal.draft')}</Text>}
               <Text ref={dialogHeading} accessibilityRole="header" accessibilityLanguage="tr" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[950], fontSize: typography.sizes[17], fontWeight: typography.weights.semibold }}>
                 {t(`consent.legal.withdraw.${withdrawing}.title`)}
               </Text>

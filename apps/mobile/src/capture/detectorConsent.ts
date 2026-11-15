@@ -52,6 +52,11 @@ export function consentCurrent(me: ConsentMe | undefined, type: DetectorConsentT
   return true;
 }
 
+/** An active row (not withdrawn) of one of the three detector consent types exists, whatever the flag, plan or text version. */
+export function hasActiveDetectorConsent(me: ConsentMe | undefined): boolean {
+  return (me?.consents ?? []).some((c) => !c.withdrawnAt && (DETECTOR_CONSENT_TYPES as readonly string[]).includes(c.type));
+}
+
 export interface ConsentText {
   type: DetectorConsentType;
   version: number;

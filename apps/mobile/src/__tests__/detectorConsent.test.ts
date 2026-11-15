@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { getCurrentLegalDocument } from '@keyif/legal';
 import en from '../i18n/locales/en.json';
 import tr from '../i18n/locales/tr.json';
+import { hasActiveDetectorConsent } from '../capture/detectorConsent';
 import { objectPhotosGranted } from '../capture/surfaceLane';
 import {
   consentCurrent, consentText, consentUpdateRequired, declineKey, DETECTOR_CONSENT_TYPES, detectorAccountFlagged, nextConsentCard,
@@ -81,7 +82,7 @@ describe('legal texts from @keyif/legal', () => {
 it('keeps the lawyer-draft legal strings identical in both locales (English renderings need the lawyer)', () => {
   expect(en.consent.legal).toEqual(tr.consent.legal);
   expect(tr.consent.legal.draft).toBe('TASLAK — avukat onayı gerekir.');
-  expect(tr.consent.legal.withdraw.DETECTOR.items).toContain('Odalarına daha önce eklenen eşya kutuları kalır; istersen odadan silebilirsin. [Q4, L7]');
+  expect(tr.consent.legal.withdraw.DETECTOR.items).toContain('Odalarına daha önce eklenen eşya kutuları kalır; istersen odadan silebilirsin.');
 });
 
 // Literals copied from docs/tasks/mobile/M9-3-consent-texts-tr.md (T4, T5): a silent edit of a lawyer draft fails here.
@@ -99,10 +100,11 @@ it('pins the T4 and T5 drafts verbatim', () => {
       "Renoda'daki fotoğrafların ve 3B modellerin silinir.",
       "fal.ai'ye daha önce gönderilmiş fotoğraflar orada en fazla 7 gün içinde silinir; bunu öne çekemiyoruz.",
       'Telefonundaki tanıma modeli ve tarama dosyalarındaki tanıma bilgileri (kamera konumları dahil), uygulamayı bu telefonda bir dahaki açışında silinir.',
-      'Odalarına daha önce eklenen eşya kutuları kalır; istersen odadan silebilirsin. [Q4, L7]',
+      'Odalarına daha önce eklenen eşya kutuları kalır; istersen odadan silebilirsin.',
     ] },
     OBJECT_PHOTOS: { title: 'Nesne fotoğrafı iznini geri çek?', items: [
       'Bundan sonra fotoğraf çekilmez ve 3B model üretilmez.',
+      'Nesne tanıma da çalışmaz: nesne fotoğrafı izni olmadan eşyalar otomatik tanınmaz.',
       "Renoda'daki nesne fotoğrafların, ekip kopyaları ve 3B modellerin silinir.",
       "fal.ai'ye gönderilmiş fotoğraflar orada en fazla 7 gün içinde silinir.",
       'Telefonundaki fotoğraflar, uygulamayı bu telefonda bir dahaki açışında silinir.',
@@ -117,4 +119,25 @@ it('pins the T4 and T5 drafts verbatim', () => {
     done: "İznin geri çekildi. Silme işlemi başlatıldı; Renoda'daki dosyaların silindi.",
     pending: 'İznin geri çekildi. Bazı dosyalar şu an silinemedi; kısa süre içinde yeniden denenecek.',
   });
+});
+
+/** Every string the person can see, flattened (arrays and nested objects included). */
+const strings = (value: unknown): string[] => (typeof value === 'string' ? [value] : value && typeof value === 'object' ? Object.values(value).flatMap(strings) : []);
+it('shows no internal tag (Q4, L7, ...) in any consent string, in either language', () => {
+  for (const text of [...strings(tr.consent), ...strings(en.consent)]) expect(text).not.toMatch(/\[[^\]]*\]/);
+});
+
+it('the OBJECT_PHOTOS text says that declining switches object recognition off (the detector needs both consents)', () => {
+  const doc = getCurrentLegalDocument('OBJECT_PHOTOS', 'tr');
+  expect(doc?.markdown).toContain('**İzin vermezsen:** tarama yine çalışır; nesne tanıma çalışmaz.');
+  expect(doc?.markdown).not.toContain('nesne tanıma yine çalışır');
+  expect(tr.consent.legal.withdraw.OBJECT_PHOTOS.items.join(' ')).toContain('Nesne tanıma da çalışmaz');
+  expect(tr.consent.status.needsPhotos).toContain('nesne tanıma çalışmaz');
+});
+
+it('hasActiveDetectorConsent: an active row of the three types, whatever the flag or plan; withdrawn rows and other types do not count', () => {
+  const row = (type: string, withdrawnAt: string | null = null) => ({ type, grantedAt: '2026-11-10T10:00:00Z', withdrawnAt, textVersion: 1 });
+  expect(hasActiveDetectorConsent({ consents: [row('OBJECT_PHOTOS')], features: [] } as never)).toBe(true);
+  expect(hasActiveDetectorConsent({ consents: [row('DETECTOR', '2026-11-11T10:00:00Z'), row('CAPTURE'), row('TRAINING')] } as never)).toBe(false);
+  expect(hasActiveDetectorConsent(undefined)).toBe(false);
 });

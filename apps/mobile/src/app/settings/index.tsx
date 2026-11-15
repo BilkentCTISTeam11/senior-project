@@ -10,7 +10,7 @@ import { useCaptureStore } from '../../capture/store';
 import { deleteRoomScans, usePurgeWithdrawnRoomScans } from '../../capture/rawScans';
 import { purgeHomeCaptures } from '../../capture/homeCaptureControl';
 import { DetectorConsentSettings } from '../../capture/DetectorConsentSettings';
-import { detectorAccountFlagged } from '../../capture/detectorConsent';
+import { detectorConsentRowsShown } from '../../capture/DetectorConsentSettings';
 import { useSession } from '../../auth/session';
 import { capabilityClass } from '../../capabilities';
 import { useMe } from '../../api/client';
@@ -93,7 +93,7 @@ export default function Settings() {
             plain
           />
         </ListGroup>
-        {(activeConsent || showRawScans || detectorAccountFlagged(me.data)) && (
+        {(activeConsent || showRawScans || detectorConsentRowsShown(me.data)) && (
           <>
             <Text accessibilityRole="header" style={{ color: colors.ink[700], fontWeight: typography.weights.semibold }}>
               {t('capture.privacy')}

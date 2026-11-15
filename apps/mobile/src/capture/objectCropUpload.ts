@@ -221,6 +221,9 @@ export async function uploadObjectCrops(
       let done = false;
       for (let attempt = 0; attempt < ATTEMPTS && !done; attempt++) {
         if (attempt > 0) await deps.sleep(BACKOFF_MS[attempt - 1]!);
+        // Right before every send (after the read and the backoff): the person may have signed out, switched account or withdrawn meanwhile.
+        if (deps.owner() !== job.ownerKey) return { ...result, skipped: 'owner' };
+        if (!deps.flagged()) return { ...result, skipped: 'off' };
         const answer = await deps.put(job.roomId, crop, decode(read.base64)).catch(() => ({ status: 0 }) as { status: number; code?: string });
         if (answer.status === 200) { done = true; break; }
         // The flag, the plan or the room is gone, or the session ended: nothing more to upload.
@@ -229,7 +232,8 @@ export async function uploadObjectCrops(
       }
       if (done) { result.uploaded++; stored.push(crop); } else result.failed++;
     }
-    if (stored.length) {
+    // The manifest names photos the server holds; it is not sent for another account or after a withdrawal.
+    if (stored.length && deps.owner() === job.ownerKey && deps.flagged()) {
       const byObject = new Map<string, { index: number; meta: Record<string, unknown> }[]>();
       for (const crop of stored) byObject.set(crop.objectId, [...(byObject.get(crop.objectId) ?? []), { index: crop.index, meta: crop.meta }]);
       await deps.manifest(job.roomId, { objects: [...byObject].map(([objectRef, crops]) => ({ objectRef, crops })) }).catch(() => {});
@@ -270,6 +274,7 @@ async function uploadGenViews(
         if (attempt > 0) await deps.sleep(BACKOFF_MS[attempt - 1]!);
         // A sign-out or account switch during the backoff must not send one more photo under the new session.
         if (deps.owner() !== job.ownerKey) { gen.skipped = 'owner'; stop = true; break; }
+        if (deps.genAllowed?.() === false) { gen.skipped = 'consent'; stop = true; break; }
         const answer = await deps.put(job.roomId, crop, decode(read.base64)).catch(() => ({ status: 0 }) as { status: number; code?: string; unchanged?: boolean });
         if (answer.status === 200) { done = true; if (answer.unchanged) gen.unchanged++; else gen.uploaded++; break; }
         if (answer.status === 401 || answer.status === 404) { stop = true; break; }
@@ -279,7 +284,7 @@ async function uploadGenViews(
     }
   };
   await Promise.all(Array.from({ length: Math.min(GEN_PARALLEL, views.length) }, work));
-  if (stored.length && deps.owner() === job.ownerKey) {
+  if (stored.length && deps.owner() === job.ownerKey && deps.genAllowed?.() !== false) {
     const byObject = new Map<string, { kind: 'GEN'; index: number; meta: Record<string, unknown> }[]>();
     for (const crop of stored) byObject.set(crop.objectId, [...(byObject.get(crop.objectId) ?? []), { kind: 'GEN', index: crop.index, meta: crop.meta }]);
     await deps.manifest(job.roomId, { objects: [...byObject].map(([objectRef, crops]) => ({ objectRef, crops })) }).catch(() => {});

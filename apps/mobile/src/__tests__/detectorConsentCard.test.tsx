@@ -1,5 +1,4 @@
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
-import { ApiError } from '@keyif/api-client';
 import { Linking } from 'react-native';
 import { client } from '../api/client';
 import { queryClient } from '../api/queryClient';
@@ -24,6 +23,8 @@ beforeEach(async () => {
   queryClient.setQueryData(['me'], meBase);
   jest.spyOn(queryClient, 'invalidateQueries').mockResolvedValue(undefined);
 });
+
+afterEach(() => { queryClient.clear(); }); // the `/me` entry carries a 5-minute gc timer
 
 const renderCard = async (type: 'DETECTOR' | 'OBJECT_PHOTOS' | 'OBJECT_PHOTOS_GEN', props: Partial<Parameters<typeof DetectorConsentCard>[0]> = {}) => {
   const onDismiss = jest.fn();
@@ -71,11 +72,17 @@ it('grants with the package version, hash and locale tr, refreshes /me and then 
   expect(screen.getByTestId('card-allow')).toBeTruthy();
 });
 
-it('does not sync the model for the photo consents', async () => {
+it('syncs the model after the OBJECT_PHOTOS grant too (the download waits for both consents; the sync itself checks them), not after the GEN grant', async () => {
   POST.mockReturnValue(ok({ type: 'OBJECT_PHOTOS', textVersion: 1, grantedAt: '2026-11-14T10:00:00Z', created: true }));
   const screen = await renderCard('OBJECT_PHOTOS');
   await fireEvent.press(screen.getByTestId('card-allow'));
   await waitFor(() => expect(screen.onGranted).toHaveBeenCalled());
+  expect(syncDetectorModel).toHaveBeenCalledTimes(1);
+  (syncDetectorModel as jest.Mock).mockClear();
+  POST.mockReturnValue(ok({ type: 'OBJECT_PHOTOS_GEN', textVersion: 1, grantedAt: '2026-11-14T10:00:00Z', created: true }));
+  const gen = await renderCard('OBJECT_PHOTOS_GEN');
+  await fireEvent.press(gen.getByTestId('card-allow'));
+  await waitFor(() => expect(gen.onGranted).toHaveBeenCalled());
   expect(syncDetectorModel).not.toHaveBeenCalled();
 });
 
@@ -104,7 +111,7 @@ it.each([
   ['NETWORK_ERROR', 0, 'No connection. Connect to the internet and try again.'],
   ['DETECTOR_DISABLED', 403, 'Object recognition is not enabled for this account.'],
   ['CONSENT_OUTDATED', 400, 'This consent text is not current in this app version. Update the app.'],
-  ['VALIDATION_FAILED', 400, 'This consent text is not current in this app version. Update the app.'],
+  ['VALIDATION_FAILED', 400, 'The consent could not be saved: the server did not accept the request. Update the app if it is out of date, then try again.'],
   ['CONSENT_TEXT_NOT_APPROVED', 400, 'This text is not approved yet; it cannot be used for now.'],
   ['PURGE_PENDING', 409, 'The earlier deletion is still running. Try again shortly.'],
   ['CONSENT_PREREQUISITE', 409, 'The previous consent is needed first.'],
@@ -115,11 +122,10 @@ it.each([
   await fireEvent.press(screen.getByTestId('card-allow'));
   await waitFor(() => expect(screen.getByText(message)).toBeTruthy());
   expect(screen.onGranted).not.toHaveBeenCalled();
-  // A refused text version is final (no grant button); every other failure allows a retry.
-  if (code === 'CONSENT_OUTDATED' || code === 'VALIDATION_FAILED') expect(screen.queryByTestId('card-allow')).toBeNull();
+  // A refused text version is final (no grant button); every other failure, a rejected body (VALIDATION_FAILED) included, allows a retry.
+  if (code === 'CONSENT_OUTDATED') expect(screen.queryByTestId('card-allow')).toBeNull();
   else expect(screen.getByTestId('card-allow').props.accessibilityState.disabled).toBe(false);
   if (code === 'DETECTOR_DISABLED' || code === 'CONSENT_PREREQUISITE') expect(queryClient.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['me'] });
-  expect(new ApiError(0, 'NETWORK_ERROR', 'x').statusCode).toBe(0);
 });
 
 it('asks for an app update, without a grant button, when the server needs a newer text', async () => {

@@ -3003,6 +3003,7 @@
     "understood": "Got it",
     "withdraw": "Withdraw",
     "cancel": "Cancel",
+    "withdrawRow": "{{name}}: withdraw consent",
     "turkishOnly": "Consent texts are currently available in Turkish only.",
     "saved": "Consent saved.",
     "updateRequired": "A newer version of the app is needed for this consent.",
@@ -3015,12 +3016,15 @@
       "given": "Given on {{date}}",
       "notGiven": "Not given",
       "reconsent": "Your consent is needed again for the new text",
+      "needsPhotos": "Object recognition does not run without the object photos consent.",
+      "inactive": "Not in use on this account or device right now.",
       "update": "Update the app"
     },
     "errors": {
       "network": "No connection. Connect to the internet and try again.",
       "disabled": "Object recognition is not enabled for this account.",
       "outdated": "This consent text is not current in this app version. Update the app.",
+      "validation": "The consent could not be saved: the server did not accept the request. Update the app if it is out of date, then try again.",
       "notApproved": "This text is not approved yet; it cannot be used for now.",
       "purgePending": "The earlier deletion is still running. Try again shortly.",
       "prerequisite": "The previous consent is needed first.",
@@ -3047,13 +3051,14 @@
             "Renoda'daki fotoğrafların ve 3B modellerin silinir.",
             "fal.ai'ye daha önce gönderilmiş fotoğraflar orada en fazla 7 gün içinde silinir; bunu öne çekemiyoruz.",
             "Telefonundaki tanıma modeli ve tarama dosyalarındaki tanıma bilgileri (kamera konumları dahil), uygulamayı bu telefonda bir dahaki açışında silinir.",
-            "Odalarına daha önce eklenen eşya kutuları kalır; istersen odadan silebilirsin. [Q4, L7]"
+            "Odalarına daha önce eklenen eşya kutuları kalır; istersen odadan silebilirsin."
           ]
         },
         "OBJECT_PHOTOS": {
           "title": "Nesne fotoğrafı iznini geri çek?",
           "items": [
             "Bundan sonra fotoğraf çekilmez ve 3B model üretilmez.",
+            "Nesne tanıma da çalışmaz: nesne fotoğrafı izni olmadan eşyalar otomatik tanınmaz.",
             "Renoda'daki nesne fotoğrafların, ekip kopyaları ve 3B modellerin silinir.",
             "fal.ai'ye gönderilmiş fotoğraflar orada en fazla 7 gün içinde silinir.",
             "Telefonundaki fotoğraflar, uygulamayı bu telefonda bir dahaki açışında silinir."

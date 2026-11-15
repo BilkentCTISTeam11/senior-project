@@ -1,6 +1,6 @@
 # M9-3c: phone consent screens for the detector (single room)
 
-Status: spec rev 3 (2026-11-14; architect review applied, see `M9-3c-architect-review.md`; rev 3 applies the owner decisions of the same day: detector only with OBJECT_PHOTOS, strip-only withdrawal of raw scans, raw-scans screen waits for the sweep, local test API enforced). Parent: `M9-3-detector-consent-and-release.md` (§3.3, §4, §5.2, §9 step 3c, §13 task 6) and its
+Status: spec rev 4 (2026-11-15; audit fixes C1-C7 applied, see §9); rev 3 (2026-11-14; architect review applied, see `M9-3c-architect-review.md`; rev 3 applies the owner decisions of the same day: detector only with OBJECT_PHOTOS, strip-only withdrawal of raw scans, raw-scans screen waits for the sweep, local test API enforced). Parent: `M9-3-detector-consent-and-release.md` (§3.3, §4, §5.2, §9 step 3c, §13 task 6) and its
 Turkish drafts `M9-3-consent-texts-tr.md`. Owner decisions in force (2026-11-14): weights come by runtime download after
 consent; detector boxes stay after a DETECTOR withdrawal (lawyer L7 pending); **TRAINING (3t) is not built now**; no Release,
 no TestFlight, no store change. **All legal wording is a lawyer draft: it is used verbatim, `[...]` placeholders stay, nothing
@@ -60,8 +60,8 @@ is invented.** Branch `feature/m9-5-consent` (cut from `origin/main` 534f7591). 
    sign-out); it comes back at the next launch and is always reachable from Settings. No negative record, no server call.
 5. **Withdrawal order:** (1) cancel running `/me` fetches and mark the type and its dependants withdrawn in the cache (a running upload
    re-reads the cache per crop and stops; the sweep waits while this provisional mark lives), (2) the API call, (3) invalidate `['me']`,
-   (4) the phone purge. If the API call fails nothing is deleted locally, `/me` is refetched (no snapshot is restored, the mark stays
-   until the refetch: fail closed) and the user can retry. A grant writes its new row into the cache (same owner only) before the refetch. A grant writes its new row into the
+   (4) the phone purge. If the API call fails nothing is deleted locally, `/me` is refetched (rev 4: the provisional mark is taken back before the sweep may run: exactly the rows
+   still carrying the mark's timestamp are active again; the refetch is the truth) and the user can retry. A grant writes its new row into the cache (same owner only) before the refetch. A grant writes its new row into the
    cache before the refetch, so the model sync never reads a stale `/me`.
 6. **The evidence binds to the source document:** the grant sends the package entry's sha256 of the Markdown bytes, not a hash of the
    rendered `Text` nodes; the link row and the buttons are chrome. The privacy link has no `?locale=` (as `PrivacyConsent.tsx`). The
@@ -70,7 +70,7 @@ is invented.** Branch `feature/m9-5-consent` (cut from `origin/main` 534f7591). 
 ## 3. Screens and states
 
 ### 3.1 Consent card (`DetectorConsentCard`, T2 / T3 / T3b)
-- **Where.** `app/rooms/capture.tsx`, below the CAPTURE checkbox block and above the Start buttons, only when `/me` is loaded, the
+- **Where.** (rev 4: only on iOS class A devices, `detectorDeviceSupported`) `app/rooms/capture.tsx`, below the CAPTURE checkbox block and above the Start buttons, only when `/me` is loaded, the
   account is flagged, and the card is not dismissed. **One card at a time, in order:** T2 (DETECTOR) while DETECTOR is not current;
   T3 (OBJECT_PHOTOS) once DETECTOR is current; T3b (OBJECT_PHOTOS_GEN) once T3 is current. It does not depend on the CAPTURE
   checkbox and never blocks Start: scanning works with the cards open ("İzin vermezsen tarama yine çalışır").
@@ -81,7 +81,7 @@ is invented.** Branch `feature/m9-5-consent` (cut from `origin/main` 534f7591). 
   and **Şimdi değil** (secondary). The `[...]` placeholder in T3 (`[30]`) is shown as is.
 - **States.** `idle`; `granting` (both buttons disabled, spinner, `accessibilityState.busy`); `error` (inline `ErrorText`,
   `accessibilityRole="alert"`, card stays open); `updateRequired` (the server `required` is higher than the shipped text version, or a
-  `CONSENT_OUTDATED`/`VALIDATION_FAILED` answer: message "update the app", no grant button, "Şimdi değil" stays).
+  `CONSENT_OUTDATED` answer: message "update the app", no grant button, "Şimdi değil" stays; a `VALIDATION_FAILED` answer is a retryable error, Allow stays, rev 4).
 - **Grant flow.** POST grant -> `await queryClient.invalidateQueries(['me'])` -> for DETECTOR call `syncDetectorModel(me)` (the model
   download starts only now) -> next card appears, announce "izin kaydedildi" (`announce`). The grant is idempotent (`created:false`
   is a success), so a retry after a lost response is safe.
@@ -100,10 +100,10 @@ is invented.** Branch `feature/m9-5-consent` (cut from `origin/main` 534f7591). 
   "Vazgeç"/back closes the sheet without scanning. The dev probe/sample buttons keep their direct path.
 
 ### 3.3 Settings rows (`DetectorConsentSettings`, inside the existing Privacy group of `settings/index.tsx`)
-- Shown only for flagged accounts. **Three rows** (DETECTOR, OBJECT_PHOTOS, OBJECT_PHOTOS_GEN; TRAINING is 3t). Row title = the card
+- (rev 4) A row is shown for every active consent of its type whatever the flag, plan or device (withdraw), and for a missing one only to a flagged account on an iOS class A device (grant). **Three rows** (DETECTOR, OBJECT_PHOTOS, OBJECT_PHOTOS_GEN; TRAINING is 3t). Row title = the card
   heading (first line of the package text). Granted: subtitle "verildi: <date>" (`consentGiven` style), meta **İzni geri çek**.
   Not granted: subtitle "verilmedi", meta **İzin ver** when the prerequisite is current (opens the same card in a modal), disabled
-  otherwise. A row whose version is behind `required` shows "güncelleme gerekli" and no grant action.
+  otherwise. A row whose version is behind `required` shows "güncelleme gerekli" and no grant action; a stale-version row (this build has the newer text) offers Allow and, in a second row, Withdraw (rev 4).
 - **Withdraw.** Tapping (any active row, also an outdated one) opens a confirm modal with the **T5 text of that type** (verbatim) and **Geri çek** (danger) / **Vazgeç**.
   Confirm -> cache mark -> `POST .../:type/withdraw` -> invalidate `['me']` -> phone purge (§4.6 table) -> a result card: `done` -> "İznin geri
   çekildi. Silme işlemi başlatıldı; Renoda'daki dosyaların silindi."; `pending` -> "İznin geri çekildi. Bazı dosyalar şu an
@@ -116,15 +116,15 @@ is invented.** Branch `feature/m9-5-consent` (cut from `origin/main` 534f7591). 
 ### 4.1 Grant payload and errors: §3.1. API module `capture/detectorConsent.api.ts` (`grantDetectorConsent`, `withdrawDetectorConsent`, `markWithdrawnInCache`), plain
 `client.POST` + `unwrap`, `ApiError` codes as above.
 
-### 4.2 Model download. `syncDetectorModel(me)` clears the model and returns `off` unless `consentCurrent(me, 'DETECTOR')`, before any call
+### 4.2 Model download. `syncDetectorModel(me)` clears the model and returns `off` unless `consentCurrent(me, 'OBJECT_PHOTOS')` (the whole chain: DETECTOR and OBJECT_PHOTOS, rev 4), before any call
 (covers every caller). `fetchAnswer` maps 403 `DETECTOR_CONSENT_REQUIRED` and `DETECTOR_DISABLED` to `disabled` (clear), so enforcement
 on the server removes a cached model. `DetectorMe` gains `consents`/`consentRequirements`. Existing `detectorModel.test.ts` fixtures get
 consents; the gate is not weakened for them.
 
 ### 4.3 Scan start (`capture/capture.ts`). **Owner decision 2026-11-14:** the detector is handed to native **only when DETECTOR and
 OBJECT_PHOTOS are both current** (`consentCurrent(me, 'OBJECT_PHOTOS')`, the whole chain), because native records crops whenever the
-detector runs. A detector-only consent therefore means no detector run (the model is still downloaded after DETECTOR; the next card,
-T3, follows at once). The `['me']` cache is read at call time (readiness is process memory and can be a stale `ready`). `surfaceCrops`
+detector runs. A detector-only consent therefore means no detector run (no model is downloaded after DETECTOR alone (rev 4); the next card,
+T3, follows at once and the OBJECT_PHOTOS grant starts the download). The `['me']` cache is read at call time (readiness is process memory and can be a stale `ready`). `surfaceCrops`
 follows the detector run. The `__DEV__` detector switch cannot bypass the consent for a flagged account (an unflagged developer account
 keeps it). T4 uses the same decision. **Follow-up:** a native `crops:false` option (and no GEN views without OBJECT_PHOTOS_GEN) will
 separate detection from photos; then the rule can relax to DETECTOR alone. Tests: `detectorModel.test.ts` (both `__DEV__` values,
@@ -145,7 +145,7 @@ the encoder queues; timers `unref`ed), and the root sweep component repeats it o
 | Withdrawn | Phone purge (after the API answer) | Same by sweep when `/me` shows it |
 |---|---|---|
 | OBJECT_PHOTOS_GEN | none locally (GEN views sit in the OBJECT_PHOTOS sidecar; no per-kind delete). Uploads stop through the cache mark | none |
-| OBJECT_PHOTOS | `deleteObjectCrops(owner)` (MATCH, GEN, lane thumbnails; M9-1f B2) | yes (no current OBJECT_PHOTOS) |
+| OBJECT_PHOTOS | `deleteObjectCrops(owner)` (MATCH, GEN, lane thumbnails; M9-1f B2) + `clearDetectorModel()` (rev 4: the detector needs both consents) | yes (no current OBJECT_PHOTOS) |
 | DETECTOR | the above + `clearDetectorModel()` + **detector data stripped from the raw scans** | model and crops: no current DETECTOR; scans: each withdrawal once |
 
 - **Raw scans are not deleted** (owner decision 2026-11-14). `stripRoomScansDetector(owner, before)` (`capture/rawScans.ts`) removes only the
@@ -205,7 +205,7 @@ withdrawal strips detector data from raw scans instead of deleting them, and the
    the draft texts and the device test can grant. On renoda.app (production, `infra/.env.production.example:61` sets true) every grant is
    refused and the model endpoint answers 403: the detector cannot work there until the lawyer approves, with or without 3c. Enforce
    only after the build with these screens is on the testers' phones.
-2. **Lawyer list.** T5 (DETECTOR) says the detector data in the scan files and the model are deleted "uygulamayı bu telefonda bir dahaki
+2. **Lawyer list** (rev 4 additions: §9 items (a)-(e)). T5 (DETECTOR) says the detector data in the scan files and the model are deleted "uygulamayı bu telefonda bir dahaki
    açışında"; the phone purge is now immediate (after the API answer) and a withdrawal made elsewhere is applied at the next launch or
    foreground. Also: English consent texts and `en` package entries; the privacy link on the T3/T3b cards (the drafts have it only in
    T2/T8); `@keyif/legal` bundles the TRAINING and PRIVACY drafts (inert).
@@ -215,3 +215,34 @@ withdrawal strips detector data from raw scans instead of deleting them, and the
    `ensureDetectorModel` stops when `clearDetectorModel` runs mid-download (residual: weights could land until the next sync).
 5. CI's package build already covers `@keyif/legal`; EAS/Metro builds must build it too (`apps/mobile` now depends on it).
 6. Device-only checks: VoiceOver focus and announcement order; the native scan presents cleanly 400 ms after the T4 sheet closes.
+
+## 9. Rev 4 (2026-11-15): fixes for the independent audit of PR #151 (phone consent, C1-C7 and LOW)
+- **C1.** The code rule stays (detector only with DETECTOR **and** OBJECT_PHOTOS). Everything else agrees: no model download until both are
+  current (`syncDetectorModel`; the card syncs after DETECTOR and OBJECT_PHOTOS grants, the gate decides); the sweep and the OBJECT_PHOTOS
+  withdrawal also clear the model; the OBJECT_PHOTOS withdraw dialog says recognition stops too; a DETECTOR row without OBJECT_PHOTOS says
+  "does not run". Package text `object_photos/tr/v1.md`: "tarama ve nesne tanıma yine çalışır" became "tarama yine çalışır; nesne tanıma
+  çalışmaz" (hash regenerated; the hash is only in the package, the API reads it from there).
+- **C2.** Withdrawal rows show for every active row of the three types, whatever the flag, plan or device; grant actions only for a
+  flagged account on a device that can run the detector.
+- **C3.** Provisional withdrawal mark, restored on failure (`restoreWithdrawalMark`); tests: failure followed by the sweep and by the
+  raw-scans screen.
+- **C4.** A stale-version row offers Allow and Withdraw (two rows); "Şimdi değil" (capture screen set or Settings card) never blocks Settings.
+- **C5.** No internal tag in any string; the draft banners of the withdraw dialog and the scan notice follow the package `draft` flag.
+- **C6.** Cards only on iOS class A (`detectorDeviceSupported`); Settings: no grant actions elsewhere. **Decision:** withdrawal of an
+  active grant stays reachable on any device (C2 wins over "no rows" there: a person must always be able to take a consent back).
+- **C7.** The 400 ms scan-start timer is tracked and cleared on unmount.
+- **LOW.** Owner/flag/consent re-checked after each backoff and before both manifest PUTs; `VALIDATION_FAILED` no longer hides Allow;
+  Android announcements for the grant confirmation; per-owner serial queues around native strip/delete of raw scans and crops; the
+  tautological `new ApiError(...).statusCode` assertion removed. Left as is (not in the fix list): B1 `===` vs `>=`, `detectionSent`.
+- **Lawyer list additions.** (a) T3 OBJECT_PHOTOS "İzin vermezsen" line changed as above (and `M9-3-consent-texts-tr.md`); (b) T5
+  OBJECT_PHOTOS gained the item "Nesne tanıma da çalışmaz: nesne fotoğrafı izni olmadan eşyalar otomatik tanınmaz."; (c) T5 DETECTOR lost
+  the internal tag "[Q4, L7]" from its last line (a note for the lawyer, not user text); (d) the `[30]` gün placeholder in T3 stays
+  verbatim and is still open; (e) T2 DETECTOR does not say that recognition also needs the object-photos consent: consider a line.
+- **Privacy review (2026-11-15) applied.** The post-scan crop clean-up waits while a withdrawal is in flight; the sweep reads a `/me`
+  captured with a taken-back provisional mark as active (`withdrawalMarks.ts`); owner/consent are re-checked right before every upload PUT
+  (after the read and the backoff); a row this account cannot use says so instead of "new text needed". Open for the owner/lawyer:
+  (f) an OBJECT_PHOTOS-only withdrawal leaves the detector block (camera poses) in older raw scans (only a DETECTOR withdrawal strips
+  them; the detector cannot run without OBJECT_PHOTOS any more, but the T3 text says nothing about poses); (g) the OBJECT_PHOTOS v1 text
+  changed in place without a version bump (still a draft, `effectiveAt` null: bump when approved); (h) the API model endpoint checks DETECTOR
+  only, the both-consents rule is enforced on the phone; (i) a failed withdrawal that interrupted a running upload leaves its photos without
+  a manifest (data quality only).

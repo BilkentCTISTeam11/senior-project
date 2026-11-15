@@ -2,8 +2,15 @@ import { useEffect } from 'react';
 import { AccessibilityInfo, AppState, findNodeHandle, Platform } from 'react-native';
 import { scheduleTracked } from './pendingTimers';
 
-/** Android speaks the rendered live region; iOS needs an explicit announcement. */
-export function announce(text: string): () => void {
+/**
+ * Android speaks the rendered live region; iOS needs an explicit announcement. A confirmation that has no live region of its own (a card
+ * that closes at once) passes `android: true` so TalkBack speaks it too.
+ */
+export function announce(text: string, options?: { android?: boolean }): () => void {
+  if (text && Platform.OS === 'android' && options?.android) {
+    AccessibilityInfo.announceForAccessibility(text);
+    return () => {};
+  }
   if (!text || Platform.OS !== 'ios') return () => {};
   if (typeof AccessibilityInfo.announceForAccessibilityWithOptions === 'function') {
     AccessibilityInfo.announceForAccessibilityWithOptions(text, { queue: true });
@@ -17,9 +24,9 @@ export function announce(text: string): () => void {
  * Announce after a delay, e.g. once a modal's dismissal or a focus move has settled. The speech is not tied to the caller's lifetime
  * (the card that asks often closes right after), so the timer is tracked rather than cleared on unmount. Returns the cancel function.
  */
-export function announceAfter(text: string, delayMs: number): () => void {
+export function announceAfter(text: string, delayMs: number, options?: { android?: boolean }): () => void {
   let cancelSpeech: (() => void) | undefined;
-  const cancelWait = scheduleTracked(() => { cancelSpeech = announce(text); }, delayMs);
+  const cancelWait = scheduleTracked(() => { cancelSpeech = announce(text, options); }, delayMs);
   return () => { cancelWait(); cancelSpeech?.(); };
 }
 
