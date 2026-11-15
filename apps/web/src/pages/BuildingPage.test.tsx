@@ -46,7 +46,7 @@ const unit = (homeId: string, over: Record<string, unknown> = {}) => ({
   removed: false, createdAt: at, updatedAt: at, ...over,
 });
 const schedule = {
-  areaBasis: 'SCAN_NET_PER_ROOM', areaBasisNote: 'Basis note', areaLabel: 'taramadan net alan', rows: [],
+  areaBasis: 'HOME_AREA_TABLE', areaBasisNote: 'Basis note', areaLabel: 'taramadan net alan', rows: [],
   totals: { unitCount: 0, removedCount: 0, netArea: 0, openArea: 0, perLevel: [], unmapped: { netArea: 0, openArea: 0 }, note: 'Ortak alanlar dahil değildir.' },
   toleranceNote: 'Tolerance note', notice: 'Notice',
 };

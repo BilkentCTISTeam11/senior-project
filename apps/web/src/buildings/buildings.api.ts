@@ -77,7 +77,7 @@ export interface ScheduleRow {
   notes: string[];
 }
 export interface Schedule {
-  areaBasis: 'SCAN_NET_PER_ROOM';
+  areaBasis: 'HOME_AREA_TABLE';
   areaBasisNote: string;
   areaLabel: string;
   rows: ScheduleRow[];

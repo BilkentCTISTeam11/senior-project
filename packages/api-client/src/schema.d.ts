@@ -2397,7 +2397,7 @@ export interface paths {
         };
         /**
          * Building, levels, units and the unit schedule
-         * @description Units carry home id, name, kind, numbers, placement, level mapping and `removed`. The schedule is computed server-side from rooms’ floor polygons and interior structures through slim queries (never room documents); `schedule.areaBasis` says how the areas are counted.
+         * @description Units carry home id, name, kind, numbers, placement, level mapping, `removed`, `warnings` (ELEVATION_MISMATCH, CLEAR_HEIGHT, UNMAPPED_LEVEL, OVERLAP: never blocking) and the estimated `roomSummary` ("3+1"). The schedule is computed server-side through the home’s own area table (`homeAreaTable`) on slim per-home reads (columns and the `structures` slice of a document, cached per home version; never a room document in the response): `schedule.areaBasis` is HOME_AREA_TABLE, a unit’s net area equals its home’s table total.
          */
         get: operations["BuildingsController_get_v1"];
         put?: never;
@@ -2480,6 +2480,46 @@ export interface paths {
         head?: never;
         /** Rename, set kind or elevation of a level (the order changes only through PUT levels/order) */
         patch: operations["BuildingsController_updateLevel_v1"];
+        trace?: never;
+    };
+    "/api/v1/buildings/{id}/massing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The massing of the building: every level and every placed unit’s outline with heights and warnings, with an ETag
+         * @description For the 3D view (R3-6): per placed unit of a live home and per building level the closed outline in the unit’s HOME frame (inner face, at most 32 vertices per ring; apply `placement`), BUILDING-frame `floorY` (by + the home-frame floor) and `topY` (floorY + the largest ceiling height), and the unit’s `warnings`. Read from plain columns; no document, no room names, no deed area, no bağımsız bölüm number. The ETag covers every building level, each placed unit’s home and unit row versions and its mapping; `If-None-Match` answers 304.
+         */
+        get: operations["BuildingsController_massing_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/buildings/{id}/placements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Place several units at once: one atomic write of their placements (and `by`) under the building lock
+         * @description Body `{ units: [{ homeId, baseUpdatedAt, placement: {bx,bz,bRotationY} | null, by? }] }`, 1 to 50 units, each at most once; `placement` is required (the whole triple, or null for "not placed"). Each `baseUpdatedAt` is that unit’s `updatedAt`: one stale item rejects the whole batch (409 UNIT_CHANGED, `details.homeId` / `details.homeIds`) and nothing is written. 404 (`details.homeIds`) for a home that is no unit of this building. Homes are never locked or touched.
+         */
+        patch: operations["BuildingsController_updatePlacements_v1"];
         trace?: never;
     };
     "/api/v1/buildings/{id}/schedule.csv": {
@@ -5568,7 +5608,36 @@ export interface components {
             building: components["schemas"]["BuildingResponse"];
             levels: components["schemas"]["BuildingLevelResponse"][];
             schedule: components["schemas"]["ScheduleResponse"];
-            units: components["schemas"]["BuildingUnitResponse"][];
+            units: components["schemas"]["BuildingDetailUnitResponse"][];
+        };
+        BuildingDetailUnitResponse: {
+            bbNo: string | null;
+            /** @description Building elevation of home-frame y = 0 */
+            by: number;
+            /** Format: date-time */
+            createdAt: string;
+            /** @description User-typed title-deed gross area, m², display only */
+            deedGrossArea: number | null;
+            /** Format: uuid */
+            homeId: string;
+            kind: components["schemas"]["UnitKind"];
+            mappings: components["schemas"]["UnitMappingResponse"][];
+            /** @description The home’s name, or its primary room’s; empty for a removed home */
+            name: string;
+            /** @description Home frame → building frame; null = not placed */
+            placement: components["schemas"]["UnitPlacementResponse"] | null;
+            /** @description The home was deleted; the row stays until the next unit write removes it */
+            removed: boolean;
+            /** @description Null when the home has neither a bedroom/kids room nor a living room, or the unit is removed */
+            roomSummary: components["schemas"]["RoomSummaryResponse"] | null;
+            unitNo: string | null;
+            /**
+             * Format: date-time
+             * @description Send back as baseUpdatedAt of PATCH
+             */
+            updatedAt: string;
+            /** @description Placement and height warnings (never blocking): ELEVATION_MISMATCH, CLEAR_HEIGHT, UNMAPPED_LEVEL, OVERLAP; empty for a removed unit */
+            warnings: components["schemas"]["UnitWarningResponse"][];
         };
         /** @enum {string} */
         BuildingKind: "RESIDENTIAL" | "COMMERCIAL" | "MIXED" | "OTHER";
@@ -7921,6 +7990,46 @@ export interface components {
             productCount: number;
             slug: string;
         };
+        MassingLevelResponse: {
+            /** @description Finished floor in the building frame, metres */
+            elevation: number;
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["BuildingLevelKind"];
+            /** @description 0 = lowest */
+            sortOrder: number;
+        };
+        MassingResponse: {
+            levels: components["schemas"]["MassingLevelResponse"][];
+            /** @description The placed units of live homes; no document, no deed area, no bağımsız bölüm number */
+            units: components["schemas"]["MassingUnitResponse"][];
+        };
+        MassingUnitLevelResponse: {
+            /** @description BUILDING-frame height of the unit’s floor on this level, metres: by + the home-frame floor (lower median of the rooms’ level and space elevations, stair halls apart). Subtract `by` to get the home-frame floor */
+            floorY: number;
+            /**
+             * Format: uuid
+             * @description The BUILDING level
+             */
+            levelId: string;
+            /** @description Multi-polygon in the unit’s HOME frame, inner face of the walls, at most 32 vertices per ring; the client applies the placement */
+            outline: number[][][][];
+            /** @description BUILDING-frame height of the top: floorY + the largest room ceiling height of the level (the unit’s own height, never snapped to the building level) */
+            topY: number;
+        };
+        MassingUnitResponse: {
+            /** @description Building elevation of home-frame y = 0 */
+            by: number;
+            /** Format: uuid */
+            homeId: string;
+            kind: components["schemas"]["UnitKind"];
+            levels: components["schemas"]["MassingUnitLevelResponse"][];
+            /** @description The home’s name (or its primary room’s); never a room list */
+            name: string;
+            placement: components["schemas"]["UnitPlacementResponse"];
+            unitNo: string | null;
+            warnings: components["schemas"]["UnitWarningResponse"][];
+        };
         MeResponseDto: {
             consentRequirements: components["schemas"]["ConsentRequirementsResponse"];
             consents: components["schemas"]["ConsentResponse"][];
@@ -9386,6 +9495,17 @@ export interface components {
             /** @description P3-4, PATCH only: present only when above 0 - how many stored zones the floor polygon edit dropped because they no longer fit (zones that still fit were clipped to the new floor). Absent when none was dropped. */
             zonesDropped?: number;
         };
+        RoomSummaryResponse: {
+            /**
+             * @description The hint as text. An estimate from the scanned room types: shown as "3+1 (tahmini)", never put in a deed field
+             * @example 3+1
+             */
+            label: string;
+            /** @description BEDROOM + KIDS rooms */
+            rooms: number;
+            /** @description LIVING rooms */
+            salons: number;
+        };
         /** @enum {string} */
         RoomType: "LIVING" | "DINING" | "KITCHEN" | "BEDROOM" | "KIDS" | "BATHROOM" | "WC" | "HALLWAY" | "STUDY" | "LAUNDRY" | "OUTDOOR" | "OFFICE" | "RETAIL" | "HOSPITALITY" | "GYM" | "CLINIC" | "SCHOOL" | "WAREHOUSE";
         RoomZoneInputDto: {
@@ -9474,10 +9594,10 @@ export interface components {
         };
         ScheduleResponse: {
             /**
-             * @description Per-room scan net area; without the stair-void and nested-room adjustments of the home area table
+             * @description Each unit’s areas are the home’s own area table (homeAreaTable): overlapping rooms counted once, stair and gallery voids off the upper room. Overlap between units is a placement warning, never a deduction
              * @enum {string}
              */
-            areaBasis: "SCAN_NET_PER_ROOM";
+            areaBasis: "HOME_AREA_TABLE";
             areaBasisNote: string;
             /** @description "taramadan net alan" */
             areaLabel: string;
@@ -9497,13 +9617,15 @@ export interface components {
             levelIds: string[];
             levelNames: string[];
             name: string;
-            /** @description m², taramadan net alan of the placed indoor and circulation rooms */
+            /** @description m², the home’s own area-table total (iç mekân + merdiven ve sirkülasyon): overlapping rooms counted once, stair and gallery voids off the upper room */
             netArea: number;
             notes: string[];
-            /** @description m², OUTDOOR spaces */
+            /** @description m², the home area table’s OUTDOOR subtotal */
             openArea: number;
             removed: boolean;
             roomCount: number;
+            /** @description The "3+1" hint (an estimate, "tahmini") */
+            roomSummary: components["schemas"]["RoomSummaryResponse"] | null;
             unitNo: string | null;
             unplacedRooms: number;
         };
@@ -9753,10 +9875,54 @@ export interface components {
             bx: number;
             bz: number;
         };
+        UnitPlacementItemDto: {
+            /**
+             * Format: date-time
+             * @description The unit’s updatedAt the client loaded (optimistic concurrency per unit); a stale one rejects the whole batch with 409 UNIT_CHANGED
+             */
+            baseUpdatedAt: string;
+            /** @description Building elevation of home-frame y = 0; absent leaves it unchanged */
+            by?: number;
+            /**
+             * Format: uuid
+             * @description A unit of this building (its home id)
+             */
+            homeId: string;
+            /** @description Required: the whole triple, or null for "not placed" */
+            placement: components["schemas"]["UnitPlacementDto"] | null;
+        };
         UnitPlacementResponse: {
             bRotationY: number;
             bx: number;
             bz: number;
+        };
+        UnitPlacementsResponse: {
+            /** @description The written units in the order of the request, with their new updatedAt (the next baseUpdatedAt) */
+            units: components["schemas"]["BuildingUnitResponse"][];
+        };
+        /** @enum {string} */
+        UnitWarningCode: "ELEVATION_MISMATCH" | "CLEAR_HEIGHT" | "UNMAPPED_LEVEL" | "OVERLAP";
+        UnitWarningResponse: {
+            code: components["schemas"]["UnitWarningCode"];
+            /**
+             * Format: uuid
+             * @description UNMAPPED_LEVEL: the home level that holds placed rooms but has no building level
+             */
+            homeLevelId?: string;
+            /**
+             * Format: uuid
+             * @description The building level concerned (absent for an unmapped home level)
+             */
+            levelId?: string;
+            /** @description ELEVATION_MISMATCH: the tolerance (m); CLEAR_HEIGHT: the limit, storey height minus the slab allowance (m) */
+            limit?: number;
+            /**
+             * Format: uuid
+             * @description OVERLAP: the other unit
+             */
+            otherHomeId?: string;
+            /** @description ELEVATION_MISMATCH: by + floor - level elevation (signed, m); CLEAR_HEIGHT: the room ceiling height (m); OVERLAP: the overlapping area (m²) */
+            value?: number;
         };
         UpdateBuildingDto: {
             /**
@@ -10276,6 +10442,10 @@ export interface components {
             /** @description Fixtures only: the anchors a fixture fits */
             compatibleAnchors?: ("FLOOR" | "WALL" | "CEILING" | "SURFACE")[];
             label?: string;
+        };
+        UpdateUnitPlacementsDto: {
+            /** @description Each unit at most once; written together in one transaction or not at all */
+            units: components["schemas"]["UnitPlacementItemDto"][];
         };
         UserEntitlementsResponse: {
             aiAllowanceRemaining: number;
@@ -14409,6 +14579,92 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BuildingLevelResponse"];
+                };
+            };
+        };
+    };
+    BuildingsController_massing_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MassingResponse"];
+                };
+            };
+            /** @description Not modified (If-None-Match matches the ETag) */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    BuildingsController_updatePlacements_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateUnitPlacementsDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnitPlacementsResponse"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description UNIT_CHANGED */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };

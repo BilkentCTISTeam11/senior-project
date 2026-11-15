@@ -28,4 +28,8 @@ describe('CATALOG_CAPABILITIES', () => {
   it('reports the home furniture boxes of P3-3e-3 S2 (GET /homes/:id/contents)', () => {
     expect(CATALOG_CAPABILITIES).toContain('home-contents@1');
   });
+
+  it('reports the building massing of P3-8a Rev 3 (GET /buildings/:id/massing, PATCH /buildings/:id/placements, warnings on the detail)', () => {
+    expect(CATALOG_CAPABILITIES).toContain('building-massing@1');
+  });
 });

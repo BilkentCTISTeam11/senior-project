@@ -738,7 +738,7 @@
           },
           "units": {
             "items": {
-              "$ref": "#/components/schemas/BuildingUnitResponse"
+              "$ref": "#/components/schemas/BuildingDetailUnitResponse"
             },
             "type": "array"
           }
@@ -748,6 +748,113 @@
           "levels",
           "units",
           "schedule"
+        ],
+        "type": "object"
+      },
+      "BuildingDetailUnitResponse": {
+        "properties": {
+          "bbNo": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "by": {
+            "description": "Building elevation of home-frame y = 0",
+            "type": "number"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "deedGrossArea": {
+            "description": "User-typed title-deed gross area, m², display only",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "homeId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/UnitKind"
+              }
+            ]
+          },
+          "mappings": {
+            "items": {
+              "$ref": "#/components/schemas/UnitMappingResponse"
+            },
+            "type": "array"
+          },
+          "name": {
+            "description": "The home’s name, or its primary room’s; empty for a removed home",
+            "type": "string"
+          },
+          "placement": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UnitPlacementResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Home frame → building frame; null = not placed"
+          },
+          "removed": {
+            "description": "The home was deleted; the row stays until the next unit write removes it",
+            "type": "boolean"
+          },
+          "roomSummary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RoomSummaryResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the home has neither a bedroom/kids room nor a living room, or the unit is removed"
+          },
+          "unitNo": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updatedAt": {
+            "description": "Send back as baseUpdatedAt of PATCH",
+            "format": "date-time",
+            "type": "string"
+          },
+          "warnings": {
+            "description": "Placement and height warnings (never blocking): ELEVATION_MISMATCH, CLEAR_HEIGHT, UNMAPPED_LEVEL, OVERLAP; empty for a removed unit",
+            "items": {
+              "$ref": "#/components/schemas/UnitWarningResponse"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "homeId",
+          "name",
+          "kind",
+          "unitNo",
+          "bbNo",
+          "deedGrossArea",
+          "placement",
+          "by",
+          "mappings",
+          "removed",
+          "createdAt",
+          "updatedAt",
+          "warnings",
+          "roomSummary"
         ],
         "type": "object"
       },
@@ -9305,6 +9412,155 @@
         ],
         "type": "object"
       },
+      "MassingLevelResponse": {
+        "properties": {
+          "elevation": {
+            "description": "Finished floor in the building frame, metres",
+            "type": "number"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/BuildingLevelKind"
+              }
+            ]
+          },
+          "sortOrder": {
+            "description": "0 = lowest",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "elevation",
+          "kind",
+          "sortOrder"
+        ],
+        "type": "object"
+      },
+      "MassingResponse": {
+        "properties": {
+          "levels": {
+            "items": {
+              "$ref": "#/components/schemas/MassingLevelResponse"
+            },
+            "type": "array"
+          },
+          "units": {
+            "description": "The placed units of live homes; no document, no deed area, no bağımsız bölüm number",
+            "items": {
+              "$ref": "#/components/schemas/MassingUnitResponse"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "levels",
+          "units"
+        ],
+        "type": "object"
+      },
+      "MassingUnitLevelResponse": {
+        "properties": {
+          "floorY": {
+            "description": "BUILDING-frame height of the unit’s floor on this level, metres: by + the home-frame floor (lower median of the rooms’ level and space elevations, stair halls apart). Subtract `by` to get the home-frame floor",
+            "type": "number"
+          },
+          "levelId": {
+            "description": "The BUILDING level",
+            "format": "uuid",
+            "type": "string"
+          },
+          "outline": {
+            "description": "Multi-polygon in the unit’s HOME frame, inner face of the walls, at most 32 vertices per ring; the client applies the placement",
+            "items": {
+              "items": {
+                "items": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "maxItems": 2,
+                  "minItems": 2,
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              "type": "array"
+            },
+            "type": "array"
+          },
+          "topY": {
+            "description": "BUILDING-frame height of the top: floorY + the largest room ceiling height of the level (the unit’s own height, never snapped to the building level)",
+            "type": "number"
+          }
+        },
+        "required": [
+          "levelId",
+          "outline",
+          "floorY",
+          "topY"
+        ],
+        "type": "object"
+      },
+      "MassingUnitResponse": {
+        "properties": {
+          "by": {
+            "description": "Building elevation of home-frame y = 0",
+            "type": "number"
+          },
+          "homeId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/UnitKind"
+              }
+            ]
+          },
+          "levels": {
+            "items": {
+              "$ref": "#/components/schemas/MassingUnitLevelResponse"
+            },
+            "type": "array"
+          },
+          "name": {
+            "description": "The home’s name (or its primary room’s); never a room list",
+            "type": "string"
+          },
+          "placement": {
+            "$ref": "#/components/schemas/UnitPlacementResponse"
+          },
+          "unitNo": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/UnitWarningResponse"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "homeId",
+          "kind",
+          "unitNo",
+          "name",
+          "placement",
+          "by",
+          "levels",
+          "warnings"
+        ],
+        "type": "object"
+      },
       "MeResponseDto": {
         "properties": {
           "consentRequirements": {
@@ -14822,6 +15078,29 @@
         ],
         "type": "object"
       },
+      "RoomSummaryResponse": {
+        "properties": {
+          "label": {
+            "description": "The hint as text. An estimate from the scanned room types: shown as \"3+1 (tahmini)\", never put in a deed field",
+            "example": "3+1",
+            "type": "string"
+          },
+          "rooms": {
+            "description": "BEDROOM + KIDS rooms",
+            "type": "number"
+          },
+          "salons": {
+            "description": "LIVING rooms",
+            "type": "number"
+          }
+        },
+        "required": [
+          "rooms",
+          "salons",
+          "label"
+        ],
+        "type": "object"
+      },
       "RoomType": {
         "enum": [
           "LIVING",
@@ -15163,9 +15442,9 @@
       "ScheduleResponse": {
         "properties": {
           "areaBasis": {
-            "description": "Per-room scan net area; without the stair-void and nested-room adjustments of the home area table",
+            "description": "Each unit’s areas are the home’s own area table (homeAreaTable): overlapping rooms counted once, stair and gallery voids off the upper room. Overlap between units is a placement warning, never a deduction",
             "enum": [
-              "SCAN_NET_PER_ROOM"
+              "HOME_AREA_TABLE"
             ],
             "type": "string"
           },
@@ -15253,7 +15532,7 @@
             "type": "string"
           },
           "netArea": {
-            "description": "m², taramadan net alan of the placed indoor and circulation rooms",
+            "description": "m², the home’s own area-table total (iç mekân + merdiven ve sirkülasyon): overlapping rooms counted once, stair and gallery voids off the upper room",
             "type": "number"
           },
           "notes": {
@@ -15263,7 +15542,7 @@
             "type": "array"
           },
           "openArea": {
-            "description": "m², OUTDOOR spaces",
+            "description": "m², the home area table’s OUTDOOR subtotal",
             "type": "number"
           },
           "removed": {
@@ -15271,6 +15550,17 @@
           },
           "roomCount": {
             "type": "number"
+          },
+          "roomSummary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RoomSummaryResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The \"3+1\" hint (an estimate, \"tahmini\")"
           },
           "unitNo": {
             "type": [
@@ -15297,6 +15587,7 @@
           "deedGrossArea",
           "roomCount",
           "unplacedRooms",
+          "roomSummary",
           "removed",
           "notes"
         ],
@@ -16211,6 +16502,43 @@
         ],
         "type": "object"
       },
+      "UnitPlacementItemDto": {
+        "properties": {
+          "baseUpdatedAt": {
+            "description": "The unit’s updatedAt the client loaded (optimistic concurrency per unit); a stale one rejects the whole batch with 409 UNIT_CHANGED",
+            "format": "date-time",
+            "type": "string"
+          },
+          "by": {
+            "description": "Building elevation of home-frame y = 0; absent leaves it unchanged",
+            "maximum": 500,
+            "minimum": -500,
+            "type": "number"
+          },
+          "homeId": {
+            "description": "A unit of this building (its home id)",
+            "format": "uuid",
+            "type": "string"
+          },
+          "placement": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UnitPlacementDto"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Required: the whole triple, or null for \"not placed\""
+          }
+        },
+        "required": [
+          "homeId",
+          "baseUpdatedAt",
+          "placement"
+        ],
+        "type": "object"
+      },
       "UnitPlacementResponse": {
         "properties": {
           "bRotationY": {
@@ -16227,6 +16555,68 @@
           "bx",
           "bz",
           "bRotationY"
+        ],
+        "type": "object"
+      },
+      "UnitPlacementsResponse": {
+        "properties": {
+          "units": {
+            "description": "The written units in the order of the request, with their new updatedAt (the next baseUpdatedAt)",
+            "items": {
+              "$ref": "#/components/schemas/BuildingUnitResponse"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "units"
+        ],
+        "type": "object"
+      },
+      "UnitWarningCode": {
+        "enum": [
+          "ELEVATION_MISMATCH",
+          "CLEAR_HEIGHT",
+          "UNMAPPED_LEVEL",
+          "OVERLAP"
+        ],
+        "type": "string"
+      },
+      "UnitWarningResponse": {
+        "properties": {
+          "code": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/UnitWarningCode"
+              }
+            ]
+          },
+          "homeLevelId": {
+            "description": "UNMAPPED_LEVEL: the home level that holds placed rooms but has no building level",
+            "format": "uuid",
+            "type": "string"
+          },
+          "levelId": {
+            "description": "The building level concerned (absent for an unmapped home level)",
+            "format": "uuid",
+            "type": "string"
+          },
+          "limit": {
+            "description": "ELEVATION_MISMATCH: the tolerance (m); CLEAR_HEIGHT: the limit, storey height minus the slab allowance (m)",
+            "type": "number"
+          },
+          "otherHomeId": {
+            "description": "OVERLAP: the other unit",
+            "format": "uuid",
+            "type": "string"
+          },
+          "value": {
+            "description": "ELEVATION_MISMATCH: by + floor - level elevation (signed, m); CLEAR_HEIGHT: the room ceiling height (m); OVERLAP: the overlapping area (m²)",
+            "type": "number"
+          }
+        },
+        "required": [
+          "code"
         ],
         "type": "object"
       },
@@ -18017,6 +18407,23 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "UpdateUnitPlacementsDto": {
+        "properties": {
+          "units": {
+            "description": "Each unit at most once; written together in one transaction or not at all",
+            "items": {
+              "$ref": "#/components/schemas/UnitPlacementItemDto"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "units"
+        ],
         "type": "object"
       },
       "UserEntitlementsResponse": {
@@ -24859,7 +25266,7 @@
         ]
       },
       "get": {
-        "description": "Units carry home id, name, kind, numbers, placement, level mapping and `removed`. The schedule is computed server-side from rooms’ floor polygons and interior structures through slim queries (never room documents); `schedule.areaBasis` says how the areas are counted.",
+        "description": "Units carry home id, name, kind, numbers, placement, level mapping, `removed`, `warnings` (ELEVATION_MISMATCH, CLEAR_HEIGHT, UNMAPPED_LEVEL, OVERLAP: never blocking) and the estimated `roomSummary` (\"3+1\"). The schedule is computed server-side through the home’s own area table (`homeAreaTable`) on slim per-home reads (columns and the `structures` slice of a document, cached per home version; never a room document in the response): `schedule.areaBasis` is HOME_AREA_TABLE, a unit’s net area equals its home’s table total.",
         "operationId": "BuildingsController_get_v1",
         "parameters": [
           {
@@ -25227,6 +25634,133 @@
           }
         ],
         "summary": "Rename, set kind or elevation of a level (the order changes only through PUT levels/order)",
+        "tags": [
+          "buildings"
+        ]
+      }
+    },
+    "/api/v1/buildings/{id}/massing": {
+      "get": {
+        "description": "For the 3D view (R3-6): per placed unit of a live home and per building level the closed outline in the unit’s HOME frame (inner face, at most 32 vertices per ring; apply `placement`), BUILDING-frame `floorY` (by + the home-frame floor) and `topY` (floorY + the largest ceiling height), and the unit’s `warnings`. Read from plain columns; no document, no room names, no deed area, no bağımsız bölüm number. The ETag covers every building level, each placed unit’s home and unit row versions and its mapping; `If-None-Match` answers 304.",
+        "operationId": "BuildingsController_massing_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MassingResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "304": {
+            "description": "Not modified (If-None-Match matches the ETag)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The massing of the building: every level and every placed unit’s outline with heights and warnings, with an ETag",
+        "tags": [
+          "buildings"
+        ]
+      }
+    },
+    "/api/v1/buildings/{id}/placements": {
+      "patch": {
+        "description": "Body `{ units: [{ homeId, baseUpdatedAt, placement: {bx,bz,bRotationY} | null, by? }] }`, 1 to 50 units, each at most once; `placement` is required (the whole triple, or null for \"not placed\"). Each `baseUpdatedAt` is that unit’s `updatedAt`: one stale item rejects the whole batch (409 UNIT_CHANGED, `details.homeId` / `details.homeIds`) and nothing is written. 404 (`details.homeIds`) for a home that is no unit of this building. Homes are never locked or touched.",
+        "operationId": "BuildingsController_updatePlacements_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateUnitPlacementsDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnitPlacementsResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "UNIT_CHANGED"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Place several units at once: one atomic write of their placements (and `by`) under the building lock",
         "tags": [
           "buildings"
         ]

@@ -11,6 +11,8 @@
  * - `home-merge@1` (P3-4d): `POST /homes/:id/spaces/:spaceId/merge` turns a room scanned inside another one into a zone of it.
  * - `capture-blocks@1` (P3-5 5b): spaces carry `sessionPose`, capture-layout takes `sessionPose`/`levelElevation`/`elevation` on `placed: false` items,
  *   and `PUT /homes/:id/capture-blocks/:sessionKey/placement` places a pending scan as one block.
+ * - `building-massing@1` (P3-8a Rev 3 R3-3/R3-4): `GET /buildings/:id/massing` (all levels, heights, warnings, ETag), `PATCH /buildings/:id/placements` (atomic batch), the building detail's
+ *   `units[].warnings` and `units[].roomSummary`, and the schedule on the home area table (`areaBasis` HOME_AREA_TABLE).
  * - `home-contents@1` (P3-3e-3 S2): `GET /homes/:id/contents?levelId=` answers the furniture boxes of one level (ETag, 304, cap 400).
  */
-export const CATALOG_CAPABILITIES: readonly string[] = ['family-read@1', 'family-collapse@1', 'structure-drop@1', 'room-zones@1', 'home-merge@1', 'capture-blocks@1', 'home-contents@1'];
+export const CATALOG_CAPABILITIES: readonly string[] = ['family-read@1', 'family-collapse@1', 'structure-drop@1', 'room-zones@1', 'home-merge@1', 'capture-blocks@1', 'home-contents@1', 'building-massing@1'];
