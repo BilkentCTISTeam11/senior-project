@@ -219,8 +219,8 @@ export function bodyStance(
 ): BodyStance {
   const idA = body.a.spaceId, idB = body.b.spaceId;
   const tallA = tall.has(idA), tallB = tall.has(idB);
-  const side = open === idA ? 'a' : open === idB ? 'b' : tallA && !tallB ? 'a' : tallB && !tallA ? 'b' : undefined;
-  const inside = side ? { inside: side } : {};
+  const side: 'a' | 'b' | undefined = open === idA ? 'a' : open === idB ? 'b' : tallA && !tallB ? 'a' : tallB && !tallA ? 'b' : undefined;
+  const inside: { inside?: 'a' | 'b' } = side ? { inside: side } : {};
   const cutA = cuts.get(idA)?.y, cutB = cuts.get(idB)?.y;
   if (lifted) return { mode: 'whole', ...inside };
   if (tallA || tallB) {
