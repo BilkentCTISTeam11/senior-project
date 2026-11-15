@@ -200,6 +200,19 @@ export function acceptSuggestions(indices: readonly number[]): boolean {
   return true;
 }
 
+/**
+ * M9-2 Q-O1 (visible): a home room's DETECTOR boxes are posted as ordinary objects, so the uploader clears `suggested` on every detected entry
+ * of a freshly normalised meta (`buildCapturePayload` leaves a suggestion out). Tier and overlap stay in the entry. Suggestions still never become
+ * structures (`structures.ts`: DETECTOR boxes stay untrusted). Pure: the review store is not touched.
+ */
+export function acceptDetectedSuggestions(meta: CaptureMeta): CaptureMeta {
+  return { ...meta, objects: meta.objects.map((entry) => {
+    if (!entry.detected || !entry.suggested) return entry;
+    const { suggested: _suggested, ...rest } = entry;
+    return rest;
+  }) };
+}
+
 export function updateOpening(index: number, patch: OpeningPatch): boolean {
   const { input, roomId, saving, openingEdited } = useCaptureStore.getState();
   const original = input?.openings[index];

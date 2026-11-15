@@ -9,6 +9,9 @@ import { useSession } from '../auth/session';
 import i18n from '../i18n';
 import { refreshRooms } from '../rooms/rooms.api';
 import { buildCapturePayload, CaptureOpeningConflictError, interiorWallRetries, isInteriorWallRejection } from './flow';
+import { consentCurrent } from './detectorConsent';
+import { countDetectorObjects, planHomeDetections, withoutDetectorObjects, withRoomMarks, type DetectionReason, type HomeDetectionPlan, type LedgerDetections } from './homeDetections';
+import { acceptDetectedSuggestions } from './store';
 import { describeScanOpenings, excludeScanOpenings, originalOpeningIndex, remainingScanOpenings, sanitizeExcluded, type ScanOpeningDescription } from './openingExclusions';
 import { homeUploadGeneration, onHomeCapturesPurged, onHomeUploadsStopped, stopHomeUploads } from './homeCaptureControl';
 import {
@@ -38,7 +41,7 @@ import { forgetResumeIntent, pruneResumeIntents, clearResumeIntents, readResumeI
 import { finalLayoutDelivered, useHomeCaptureStore } from './homeCaptureStore';
 import { chipSpace, defaultLevelName, distinctElevations, applyResumeGroup, layoutPlacement, roomName, type CaptureFrame, type HomeRoomPlacement, type ResumeGroup } from './homePlacement';
 import { normalizeCapture } from './normalizeCapture';
-import { CaptureNormalizationError, DROP_REASONS, DROPPED_OPENING_TYPES, HOST_ISSUES, MAX_DROPPED_ITEMS, type DroppedOpening } from './types';
+import { CaptureNormalizationError, DROP_REASONS, DROPPED_OPENING_TYPES, HOST_ISSUES, MAX_DROPPED_ITEMS, type CaptureResult, type DroppedOpening } from './types';
 
 /**
  * P3-2 §5.5 uploader: one sequential queue per session, driven by the JS-owned ledger `upload.json`. Write order per
@@ -83,6 +86,11 @@ export interface LedgerRoom {
   /** "Son odayı sil" after an upload: failed DELETE attempts (non-404 4xx), and the code once given up. */
   deleteAttempts?: number;
   removeFailed?: string;
+  /**
+   * M9-2 §5.4: the detector's share of the room, written in the `saved` or `failed` write only for a room whose file carried the pipeline's `marks`.
+   * `included` is counted from the POST response; `reason` is why detected items were left out in the pass that built the body.
+   */
+  detections?: LedgerDetections;
 }
 export interface HomeCaptureLedger {
   version: 1;
@@ -275,6 +283,28 @@ function pauseFor(error: ApiError): HomeUploadPause | null {
     case 'CAPTURE_CONSENT_OUTDATED': return 'outdated';
     case 'FEATURE_NOT_IN_PLAN': return 'capture';
     default: return null;
+  }
+}
+
+/**
+ * M9-2 H3: the one POST of a home room. A detection must never fail a room, so a 400 that may be caused by the DETECTOR objects is retried ONCE
+ * with them removed: only `VALIDATION_FAILED` (the API's code for a body that fails validation) that is not a pause code (the CAPTURE consent
+ * codes pause the queue), not an interior-wall rejection (the caller's own retries), and only when the body sends DETECTOR objects. A 400 stores
+ * nothing, so the `captureKey` replay never sees the first body. The detection-free body becomes `send.body` before it is posted, so the caller's
+ * interior-wall retries continue from it, also when that retry is the one that fails. Any other error is rethrown unchanged.
+ * Wraps every `postCaptureHomeRoom` call of the queue: the first POST and each interior-wall retry.
+ */
+async function postRoom(send: { body: CaptureHomeRoomBody; reason?: DetectionReason }): Promise<CaptureHomeRoomResult> {
+  try {
+    return await postCaptureHomeRoom(send.body);
+  } catch (error) {
+    const bare = error instanceof ApiError && error.statusCode === 400 && error.code === 'VALIDATION_FAILED' && pauseFor(error) === null
+      && !isInteriorWallRejection(error) ? withoutDetectorObjects(send.body) : null;
+    if (!bare) throw error;
+    console.warn('home capture upload: the API refused the body, retrying without the detected items', (error as ApiError).code);
+    send.body = bare;
+    send.reason = 'API_400';
+    return await postCaptureHomeRoom(bare);
   }
 }
 
@@ -638,6 +668,39 @@ export function buildLayoutBody(ledger: HomeCaptureLedger, layout: HomeCaptureLa
   return { levels, spaces, connections };
 }
 
+/** M9-2 §5.4: the ledger note of a room whose file carried the pipeline's marks (a room without them keeps a ledger byte-identical to today's). */
+function noteDetections(room: LedgerRoom, plan: HomeDetectionPlan, included: number, reason: DetectionReason | undefined) {
+  if (!plan.present) {
+    delete room.detections;
+    return;
+  }
+  room.detections = { included, ...(reason ? { reason } : {}) };
+}
+
+/**
+ * M9-2 §6.3: the room's payload with its marks merged into a COPY of the scan (hard rule H3: `file.scan` is never changed; `excludeScanOpenings`
+ * and `describeScanOpenings` keep reading it for the E22c numbering). Every detected suggestion is accepted (Q-O1, visible). A detection must never
+ * fail a room: an error that is not the scan's own (`CaptureNormalizationError`) nor a manual mark's opening conflict is retried without the detected
+ * items, then without any mark (`BUILD_ERROR`), so a bug in the marks handling costs the marks and never the room. Without marks it is today's build.
+ */
+function buildRoomPayload(scan: CaptureResult, plan: HomeDetectionPlan) {
+  const attempts = [{ items: [...plan.manual, ...plan.detected], fallback: false }];
+  if (plan.detected.length) attempts.push({ items: plan.manual, fallback: true });
+  if (plan.manual.length) attempts.push({ items: [], fallback: true });
+  for (const [position, attempt] of attempts.entries()) {
+    try {
+      const normalized = normalizeCapture(withRoomMarks(scan, attempt.items));
+      const built = buildCapturePayload({ input: normalized.input, meta: acceptDetectedSuggestions(normalized.meta), level: null, saveColors: false });
+      return { normalized, built, ...(attempt.fallback ? { reason: 'BUILD_ERROR' as const } : {}) };
+    } catch (error) {
+      const withDetected = attempt.items.some((mark) => mark.origin === 'detected');
+      if (position === attempts.length - 1 || error instanceof CaptureNormalizationError || (error instanceof CaptureOpeningConflictError && !withDetected)) throw error;
+      console.warn('home capture upload: building the room with its marks failed, retrying without them', error);
+    }
+  }
+  throw new Error('unreachable');
+}
+
 /** One pass over a session: rooms in order, then the layout. Every await is followed by a principal re-check. */
 async function runOnce(ownerKey: string, sessionId: string): Promise<void> {
   const gen = homeUploadGeneration();
@@ -915,12 +978,15 @@ async function runOnce(ownerKey: string, sessionId: string): Promise<void> {
       }
       let body: CaptureHomeRoomBody;
       let wallIds: { hostIds: string[]; plainIds: string[] } = { hostIds: [], plainIds: [] };
+      // M9-2 §6.3: DETECTOR must still be current at POST time (from this pass's `/me`), or only the manual marks go; the server tripwire is the last line.
+      const detection = planHomeDetections(file.marks, consentCurrent(me, 'DETECTOR'));
+      let buildReason: DetectionReason | undefined;
       try {
         const excluded = sanitizeExcluded(file.scan, room.excludedOpenings);
-        const normalized = normalizeCapture(excludeScanOpenings(file.scan, excluded));
+        const { normalized, built, reason } = buildRoomPayload(excludeScanOpenings(file.scan, excluded), detection);
+        buildReason = reason;
         const frame = normalized.meta.frame!;
         const dropped = normalized.warnings.find((warning) => warning.code === 'OPENINGS_DROPPED');
-        const built = buildCapturePayload({ input: normalized.input, meta: normalized.meta, level: null, saveColors: false });
         const { payload } = built;
         wallIds = { hostIds: built.hostIds, plainIds: built.plainIds };
         // P3-2g §6.1: interior-wall openings the save re-check left out join the scan's drops.
@@ -967,18 +1033,23 @@ async function runOnce(ownerKey: string, sessionId: string): Promise<void> {
           room.error = 'LOCAL_ERROR';
           console.warn('home capture upload: payload failed', error);
         }
+        noteDetections(room, detection, 0, detection.reason);
         await save();
         continue;
       }
       let result: CaptureHomeRoomResult;
+      // The body and the reason of the detections (`API_400` when the helper had to strip them) travel together: the interior-wall retries below
+      // continue from `send.body`, which is already detection-free once the helper stripped it.
+      const startReason = buildReason ?? detection.reason;
+      const send: { body: CaptureHomeRoomBody; reason?: DetectionReason } = { body, ...(startReason ? { reason: startReason } : {}) };
       try {
         try {
-          result = await postCaptureHomeRoom(body);
+          result = await postRoom(send);
         } catch (error) {
           // P3-2g §6.4, P3-2g-g R9: the API refused the interior walls (or does not know them yet): retry without the
           // plain walls, then without every scanned interior wall. The openings a retry leaves out are recorded as
           // dropped (`API`) before it is sent; a refusal of the last retry takes the usual paths below.
-          const retries = isInteriorWallRejection(error) ? interiorWallRetries(body, wallIds) : [];
+          const retries = isInteriorWallRejection(error) ? interiorWallRetries(send.body, wallIds) : [];
           if (!retries.length) throw error;
           console.warn('home capture upload: interior walls refused, retrying without them', (error as ApiError).code);
           let posted: CaptureHomeRoomResult | undefined;
@@ -988,9 +1059,11 @@ async function runOnce(ownerKey: string, sessionId: string): Promise<void> {
               recordDrops(room, (room.openingsDropped ?? 0) + retry.dropped.length, [...droppedItemsOf(room), ...retry.dropped]);
               await save();
             }
-            body = retry.body;
+            // Once the detections were stripped (API_400) the retries continue from the detection-free body: the retry bodies were all derived
+            // before that and still carry them.
+            send.body = send.reason === 'API_400' ? withoutDetectorObjects(retry.body) ?? retry.body : retry.body;
             try {
-              posted = await postCaptureHomeRoom(body);
+              posted = await postRoom(send);
               break;
             } catch (retryError) {
               if (i === retries.length - 1 || !isInteriorWallRejection(retryError)) throw retryError;
@@ -1024,11 +1097,14 @@ async function runOnce(ownerKey: string, sessionId: string): Promise<void> {
         else {
           room.state = 'failed';
           room.error = error.code;
+          noteDetections(room, detection, 0, send.reason);
         }
         await save();
         continue;
       }
       check();
+      body = send.body;
+      noteDetections(room, detection, countDetectorObjects(result.room.document), send.reason);
       room.state = 'saved';
       room.roomId = result.room.id;
       room.spaceId = result.spaceId;

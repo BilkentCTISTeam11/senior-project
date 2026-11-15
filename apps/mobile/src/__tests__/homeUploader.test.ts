@@ -31,6 +31,10 @@ import {
 import { buildReviewModel } from '../capture/homeReview';
 import { readResumeIntent, rememberResumeIntent } from '../capture/resumeIntents';
 import { captureTransform, sampleScanV2 } from '../capture/sample';
+import { acceptDetectedSuggestions } from '../capture/store';
+import { buildCapturePayload } from '../capture/flow';
+import { normalizeCapture } from '../capture/normalizeCapture';
+import type { CaptureMark } from '../capture/types';
 import i18n from '../i18n';
 import { on, partitionScan, scan, wallFrom } from '../test-utils/interiorWallScan';
 
@@ -56,6 +60,11 @@ jest.mock('../api/queryClient', () => ({
   queryClient: { fetchQuery: jest.fn(), getQueryData: jest.fn(), invalidateQueries: jest.fn().mockResolvedValue(undefined), setQueryData: jest.fn() },
 }));
 jest.mock('../rooms/rooms.api', () => ({ refreshRooms: jest.fn().mockResolvedValue(undefined) }));
+// M9-2 J2: the accept step is wrapped so a test can make it throw (the BUILD_ERROR fallback).
+jest.mock('../capture/store', () => {
+  const actual = jest.requireActual('../capture/store');
+  return { ...actual, acceptDetectedSuggestions: jest.fn(actual.acceptDetectedSuggestions) };
+});
 
 const OWNER = 'owner-1';
 const SESSION = '6f1c2a10-1111-4222-8333-444455556666';
@@ -1564,5 +1573,268 @@ describe('review 2 minor 5: the folders on this phone are published for the home
     expect(list()).toEqual([SESSION]);
     resetHomeUploaderForTests();
     expect(list()).toBeNull();
+  });
+});
+
+
+describe('M9-2 J2: detector items of a home room (the room file\'s marks)', () => {
+  const detectedMark = (key: string, anchor: CaptureMark['anchor'], surface: CaptureMark['surface'], position: CaptureMark['position'], size: [number, number] = [0.5, 0.8], extra: Partial<CaptureMark> = {}): CaptureMark =>
+    ({ key, anchor, surface, position, method: 'detector', reseated: true, origin: 'detected', size, score: 0.9, n: 4, clusterId: '5f0c2f6e-7a3b-4c1d-9e2a-0b1c2d3e4f50', ...extra });
+  const radiator = () => detectedMark('climate.radiator', 'WALL', 'wall', [2, 0.5, 0], [1, 0.5]);
+  const plant = () => detectedMark('decor.plant', 'FLOOR', 'floor', [2.5, 0, 2]);
+  const curtain: CaptureMark = { key: 'textiles.curtain', anchor: 'WALL', surface: 'wall', position: [1, 1, 0], method: 'capturedRoom', reseated: true };
+  const marksField = (items: CaptureMark[], extra: Record<string, unknown> = {}) => ({ version: 1, state: 'committed', detectorStatus: null, items, rawScanId: null, ...extra });
+  const row = (type: string) => ({ type, textVersion: 1, withdrawnAt: null, grantedAt: '2026-10-01T00:00:00Z' });
+  const flaggedMe = (detector = true) => ({
+    consents: [consent, ...(detector ? [row('DETECTOR'), row('OBJECT_PHOTOS')] : [])],
+    features: ['ROOM_DETECTOR'], entitlements: { captureEnabled: true },
+    consentRequirements: { DETECTOR: 1, OBJECT_PHOTOS: 1, OBJECT_PHOTOS_GEN: 1 },
+  });
+  const refused = (code: string, message = 'Refused.', details?: unknown) => new ApiError(400, code, message, details);
+  /** The API as it answers: the stored room holds the objects of the body it accepted. */
+  const stores = (body: { capturedObjects: unknown[]; captureKey?: string }) => {
+    const answer = created() as unknown as { room: { document: Record<string, unknown> } };
+    answer.room.document.capturedObjects = body.capturedObjects;
+    return answer as never;
+  };
+  const bodies = () => jest.mocked(postCaptureHomeRoom).mock.calls.map(([body]) => body);
+  const detectorOf = (body: { capturedObjects: { source?: string }[] }) => body.capturedObjects.filter((object) => object.source === 'DETECTOR');
+  let warn: jest.SpyInstance;
+  beforeEach(() => {
+    warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    jest.mocked(queryClient.fetchQuery).mockResolvedValue(flaggedMe() as never);
+    jest.mocked(postCaptureHomeRoom).mockImplementation(async (body) => { calls.push(`post:${body.captureKey}`); return stores(body); });
+  });
+  afterEach(() => { warn.mockRestore(); jest.mocked(acceptDetectedSuggestions).mockClear(); });
+
+  it('posts the detected items as visible DETECTOR objects after the RoomPlan objects, with no new key and no detectionSummary', async () => {
+    seed([room(0, { marks: marksField([curtain, radiator(), plant()]) as never })]);
+    await scheduleHomeUpload(OWNER, SESSION);
+    const [body] = bodies();
+    const sources = body!.capturedObjects.map((object) => object.source);
+    expect(sources.slice(0, sources.indexOf('DETECTOR'))).not.toContain('DETECTOR');
+    expect(sources.filter((source) => source === 'DETECTOR')).toHaveLength(2);
+    expect(sources.filter((source) => source === 'MANUAL')).toHaveLength(1);
+    expect(sources.lastIndexOf('DETECTOR')).toBe(sources.length - 1);
+    expect(detectorOf(body!)).toEqual([
+      expect.objectContaining({ category: 'climate.radiator', visible: true, anchor: 'WALL' }),
+      expect.objectContaining({ category: 'decor.plant', visible: true, anchor: 'FLOOR' }),
+    ]);
+    expect(body!.capturedObjects.length).toBeLessThanOrEqual(150);
+    expect(JSON.stringify(body)).not.toMatch(/suggested|"origin"|"score"|clusterId|marks/);
+    expect(body).not.toHaveProperty('detectionSummary');
+    expect(ledger().rooms[0]).toMatchObject({ state: 'saved', detections: { included: 2 } });
+    expect(ledger().rooms[0]!.detections).not.toHaveProperty('reason');
+  });
+  it('never changes the room file\'s own scan: the marks are merged into a copy (H3)', async () => {
+    const file = room(0, { marks: marksField([radiator()]) as never });
+    const before = JSON.stringify(file.scan);
+    seed([file]);
+    await scheduleHomeUpload(OWNER, SESSION);
+    expect(JSON.stringify(file.scan)).toBe(before);
+    expect(JSON.stringify(disk[SESSION] ? disk[SESSION]!.files['room-0.json'] : null)).not.toContain('climate.radiator');
+  });
+  it('keeps the order POST -> ledger -> mark and drops the marks with the tombstone', async () => {
+    seed([room(0, { marks: marksField([radiator()]) as never })]);
+    await scheduleHomeUpload(OWNER, SESSION);
+    expect(calls.filter((call) => call !== 'put:1').slice(0, 4)).toEqual(['ledger', `post:${KEYS[0]}`, 'ledger', 'mark:0']);
+    expect(disk[SESSION]!.files['room-0.json']).not.toHaveProperty('marks');
+  });
+  it('without DETECTOR current at upload time only the manual marks go (NO_CONSENT); the room is never held back', async () => {
+    jest.mocked(queryClient.fetchQuery).mockResolvedValue(flaggedMe(false) as never);
+    seed([room(0, { marks: marksField([curtain, radiator(), plant()]) as never })]);
+    await scheduleHomeUpload(OWNER, SESSION);
+    const [body] = bodies();
+    expect(detectorOf(body!)).toHaveLength(0);
+    expect(body!.capturedObjects.filter((object) => object.source === 'MANUAL')).toHaveLength(1);
+    expect(ledger().rooms[0]).toMatchObject({ state: 'saved', detections: { included: 0, reason: 'NO_CONSENT' } });
+  });
+  it('an account that lost the ROOM_DETECTOR flag sends no detector items either', async () => {
+    jest.mocked(queryClient.fetchQuery).mockResolvedValue({ ...flaggedMe(), features: [] } as never);
+    seed([room(0, { marks: marksField([radiator()]) as never })]);
+    await scheduleHomeUpload(OWNER, SESSION);
+    expect(detectorOf(bodies()[0]!)).toHaveLength(0);
+    expect(ledger().rooms[0]!.detections).toEqual({ included: 0, reason: 'NO_CONSENT' });
+  });
+  it.each([['late', 'LATE'], ['failed', 'FAILED'], ['stripped', 'NO_CONSENT']])('a %s marks field sends its manual items and notes %s', async (state, reason) => {
+    seed([room(0, { marks: marksField([curtain], { state, detectorStatus: state === 'failed' ? 'MODEL_MISSING' : null }) as never })]);
+    await scheduleHomeUpload(OWNER, SESSION);
+    expect(detectorOf(bodies()[0]!)).toHaveLength(0);
+    expect(bodies()[0]!.capturedObjects.some((object) => object.source === 'MANUAL')).toBe(true);
+    expect(ledger().rooms[0]!.detections).toEqual({ included: 0, reason });
+  });
+  it('a room without marks posts today\'s body and keeps today\'s ledger (no detections note); an empty or malformed marks field counts as absent', async () => {
+    seed([room(0), room(1, { marks: { version: 2, items: [] } as never }), room(2, { marks: { version: 1, items: new Array(101).fill(curtain) } as never })]);
+    await scheduleHomeUpload(OWNER, SESSION);
+    const plain = bodies();
+    expect(plain).toHaveLength(3);
+    const normalized = normalizeCapture(sampleScanV2());
+    const built = buildCapturePayload({ input: normalized.input, meta: normalized.meta, level: null, saveColors: false });
+    expect(normalized.input.capturedObjects.length).toBeGreaterThan(0);
+    for (const body of plain) expect(body).toMatchObject({ ...built.payload, name: expect.any(String) });
+    for (const index of [0, 1, 2]) expect(ledger().rooms[index]).not.toHaveProperty('detections');
+    // An empty (valid) marks field: the detector ran and found nothing, so the ledger says so.
+    disk = {};
+    posted = 0;
+    jest.mocked(postCaptureHomeRoom).mockClear();
+    seed([room(0, { marks: marksField([]) as never })]);
+    await scheduleHomeUpload(OWNER, SESSION);
+    expect(bodies()[0]!.capturedObjects).toEqual(plain[0]!.capturedObjects);
+    expect(ledger().rooms[0]!.detections).toEqual({ included: 0 });
+  });
+  it('detected items never become openings or structures (a detected glass door and a detected column)', async () => {
+    const glass = detectedMark('openings.glass_door', 'WALL', 'wall', [3, 1, 0], [0.9, 2.1]);
+    const column = detectedMark('structure.column', 'FLOOR', 'floor', [5, 0, 3], [0.4, 2.7]);
+    seed([room(0)]);
+    await scheduleHomeUpload(OWNER, SESSION);
+    const reference = bodies()[0]!;
+    disk = {};
+    posted = 0;
+    jest.mocked(postCaptureHomeRoom).mockClear();
+    seed([room(0, { marks: marksField([glass, column, plant()]) as never })]);
+    await scheduleHomeUpload(OWNER, SESSION);
+    const [body] = bodies();
+    // The glass door is dropped (a detected one is never an opening); the column stays an ordinary DETECTOR object, never a structure.
+    expect(body!.openings).toEqual(reference.openings);
+    expect(body).not.toHaveProperty('structures');
+    expect(detectorOf(body!).map((object) => (object as { category: string }).category)).toEqual(['structure.column', 'decor.plant']);
+  });
+  it('detections.included is counted from the response: a replay of an earlier detection-free save reports 0', async () => {
+    seed([room(0, { marks: marksField([radiator(), plant()]) as never })]);
+    jest.mocked(postCaptureHomeRoom).mockImplementation(async () => created() as never);
+    await scheduleHomeUpload(OWNER, SESSION);
+    expect(detectorOf(bodies()[0]!)).toHaveLength(2);
+    expect(ledger().rooms[0]!.detections).toEqual({ included: 0 });
+  });
+
+  describe('the POST fallback (H3)', () => {
+    it('a VALIDATION_FAILED 400 with detections retries once without them (API_400); the retry keeps the manual objects', async () => {
+      seed([room(0, { marks: marksField([curtain, radiator(), plant()]) as never })]);
+      jest.mocked(postCaptureHomeRoom).mockImplementationOnce(async () => { throw refused('VALIDATION_FAILED', 'Some fields are invalid.', ['capturedObjects.7.size invalid']); });
+      await scheduleHomeUpload(OWNER, SESSION);
+      const [first, second] = bodies();
+      expect(detectorOf(first!)).toHaveLength(2);
+      expect(detectorOf(second!)).toHaveLength(0);
+      expect(second!.capturedObjects.length).toBe(first!.capturedObjects.length - 2);
+      expect(second!.capturedObjects.some((object) => object.source === 'MANUAL')).toBe(true);
+      expect(second!.captureKey).toBe(first!.captureKey);
+      expect(ledger().rooms[0]).toMatchObject({ state: 'saved', detections: { included: 0, reason: 'API_400' } });
+    });
+    it('retries only once: a second refusal takes the usual failed path', async () => {
+      seed([room(0, { marks: marksField([radiator()]) as never })]);
+      jest.mocked(postCaptureHomeRoom).mockImplementation(async () => { throw refused('VALIDATION_FAILED'); });
+      await scheduleHomeUpload(OWNER, SESSION);
+      expect(bodies()).toHaveLength(2);
+      expect(ledger().rooms[0]).toMatchObject({ state: 'failed', error: 'VALIDATION_FAILED', detections: { included: 0, reason: 'API_400' } });
+    });
+    it('does not retry a 400 without detections in the body, or any other 400 code', async () => {
+      seed([room(0, { marks: marksField([curtain]) as never }), room(1, { marks: marksField([radiator()]) as never })]);
+      jest.mocked(postCaptureHomeRoom)
+        .mockImplementationOnce(async () => { throw refused('VALIDATION_FAILED'); })
+        .mockImplementationOnce(async () => { throw refused('POLYGON_INVALID'); });
+      await scheduleHomeUpload(OWNER, SESSION);
+      expect(bodies()).toHaveLength(2);
+      expect(ledger().rooms[0]).toMatchObject({ state: 'failed', error: 'VALIDATION_FAILED' });
+      expect(ledger().rooms[1]).toMatchObject({ state: 'failed', error: 'POLYGON_INVALID' });
+    });
+    it.each(['CAPTURE_CONSENT_REQUIRED', 'CAPTURE_CONSENT_OUTDATED'])('never retries %s: the queue pauses with the room unposted twice', async (code) => {
+      seed([room(0, { marks: marksField([radiator()]) as never })]);
+      jest.mocked(postCaptureHomeRoom).mockImplementation(async () => { throw refused(code); });
+      await scheduleHomeUpload(OWNER, SESSION);
+      expect(bodies()).toHaveLength(1);
+      expect(useHomeCaptureStore.getState().sessions[SESSION]?.paused).toBe(code === 'CAPTURE_CONSENT_REQUIRED' ? 'consent' : 'outdated');
+    });
+    it('an interior-wall rejection keeps the existing retries (the detections stay while the walls are the problem)', async () => {
+      seed([room(0, { scan: partitionScan(), marks: marksField([detectedMark('decor.plant', 'FLOOR', 'floor', [3, 0, 3])]) as never })]);
+      jest.mocked(postCaptureHomeRoom).mockImplementationOnce(async () => { throw refused('STRUCTURE_INVALID'); });
+      await scheduleHomeUpload(OWNER, SESSION);
+      const [first, second] = bodies();
+      expect(first).toHaveProperty('structures');
+      expect(second).not.toHaveProperty('structures');
+      expect(detectorOf(first!)).toHaveLength(1);
+      expect(detectorOf(second!)).toHaveLength(1);
+      expect(ledger().rooms[0]).toMatchObject({ state: 'saved', detections: { included: 1 } });
+    });
+    it('a detection 400 on an interior-wall retry strips the detections there too', async () => {
+      seed([room(0, { scan: partitionScan(), marks: marksField([detectedMark('decor.plant', 'FLOOR', 'floor', [3, 0, 3])]) as never })]);
+      jest.mocked(postCaptureHomeRoom)
+        .mockImplementationOnce(async () => { throw refused('STRUCTURE_INVALID'); })
+        .mockImplementationOnce(async () => { throw refused('VALIDATION_FAILED', 'Some fields are invalid.', ['capturedObjects.2.size invalid']); });
+      await scheduleHomeUpload(OWNER, SESSION);
+      const [first, second, third, fourth] = bodies();
+      expect(bodies()).toHaveLength(3);
+      expect(first).toHaveProperty('structures');
+      expect(second).not.toHaveProperty('structures');
+      expect(detectorOf(second!)).toHaveLength(1);
+      expect(third).not.toHaveProperty('structures');
+      expect(detectorOf(third!)).toHaveLength(0);
+      expect(fourth).toBeUndefined();
+      expect(ledger().rooms[0]).toMatchObject({ state: 'saved', detections: { included: 0, reason: 'API_400' } });
+    });
+    it('with two interior-wall retries, the detections stay off every body after the API_400 strip (STRUCTURE, VALIDATION, STRUCTURE, success)', async () => {
+      const partition = wallFrom('partition', [0, 2], 0, 2.5);
+      const withPlain = scan([partition, wallFrom('plain', [4, 0], -Math.PI / 2, 1.5)], [['doors', on('door', partition, 1.5)]]);
+      seed([room(0, { scan: withPlain, marks: marksField([detectedMark('decor.plant', 'FLOOR', 'floor', [3, 0, 3])]) as never })]);
+      jest.mocked(postCaptureHomeRoom)
+        .mockImplementationOnce(async () => { throw refused('STRUCTURE_INVALID'); })
+        .mockImplementationOnce(async () => { throw refused('VALIDATION_FAILED', 'Some fields are invalid.', ['capturedObjects.2.size invalid']); })
+        .mockImplementationOnce(async () => { throw refused('STRUCTURE_INVALID'); });
+      await scheduleHomeUpload(OWNER, SESSION);
+      const [first, second, third, fourth, fifth] = bodies();
+      expect(bodies()).toHaveLength(4);
+      expect(first!.structures!.map((structure) => structure.id)).toEqual(['w-0', 'w-1']);
+      expect(detectorOf(first!)).toHaveLength(1);
+      expect(second!.structures!.map((structure) => structure.id)).toEqual(['w-0']);
+      expect(detectorOf(second!)).toHaveLength(1);
+      // The detection 400 on the first retry: the stripped body is posted, and the next retry continues from it.
+      expect(third!.structures!.map((structure) => structure.id)).toEqual(['w-0']);
+      expect(detectorOf(third!)).toHaveLength(0);
+      expect(fourth).not.toHaveProperty('structures');
+      expect(detectorOf(fourth!)).toHaveLength(0);
+      expect(fifth).toBeUndefined();
+      expect(ledger().rooms[0]).toMatchObject({ state: 'saved', detections: { included: 0, reason: 'API_400' } });
+    });
+    it('after the detections were stripped, a later interior-wall refusal continues from the detection-free body', async () => {
+      seed([room(0, { scan: partitionScan(), marks: marksField([detectedMark('decor.plant', 'FLOOR', 'floor', [3, 0, 3])]) as never })]);
+      jest.mocked(postCaptureHomeRoom)
+        .mockImplementationOnce(async () => { throw refused('VALIDATION_FAILED', 'Some fields are invalid.', ['capturedObjects.2.size invalid']); })
+        .mockImplementationOnce(async () => { throw refused('STRUCTURE_INVALID'); });
+      await scheduleHomeUpload(OWNER, SESSION);
+      const [first, second, third] = bodies();
+      expect(detectorOf(first!)).toHaveLength(1);
+      expect(first).toHaveProperty('structures');
+      expect(detectorOf(second!)).toHaveLength(0);
+      expect(second).toHaveProperty('structures');
+      expect(third).not.toHaveProperty('structures');
+      expect(detectorOf(third!)).toHaveLength(0);
+      expect(ledger().rooms[0]).toMatchObject({ state: 'saved', detections: { included: 0, reason: 'API_400' } });
+    });
+  });
+
+  describe('the build fallback', () => {
+    it('an error in the accept step posts the room without the detected items and records BUILD_ERROR; the manual marks stay', async () => {
+      seed([room(0, { marks: marksField([curtain, radiator()]) as never })]);
+      jest.mocked(acceptDetectedSuggestions).mockImplementationOnce(() => { throw new Error('boom'); });
+      await scheduleHomeUpload(OWNER, SESSION);
+      expect(bodies()).toHaveLength(1);
+      expect(detectorOf(bodies()[0]!)).toHaveLength(0);
+      expect(bodies()[0]!.capturedObjects.some((object) => object.source === 'MANUAL')).toBe(true);
+      expect(ledger().rooms[0]).toMatchObject({ state: 'saved', detections: { included: 0, reason: 'BUILD_ERROR' } });
+    });
+    it('a failure that persists rebuilds from the scan alone: the room is posted, never failed', async () => {
+      seed([room(0, { marks: marksField([curtain, radiator()]) as never })]);
+      jest.mocked(acceptDetectedSuggestions).mockImplementationOnce(() => { throw new Error('boom'); }).mockImplementationOnce(() => { throw new Error('boom'); });
+      await scheduleHomeUpload(OWNER, SESSION);
+      expect(bodies()[0]!.capturedObjects.some((object) => object.source === 'MANUAL' || object.source === 'DETECTOR')).toBe(false);
+      expect(ledger().rooms[0]).toMatchObject({ state: 'saved', detections: { included: 0, reason: 'BUILD_ERROR' } });
+    });
+    it('the scan\'s own errors are not retried away: NO_FLOOR still fails the room', async () => {
+      const broken = sampleScanV2();
+      broken.floors = [];
+      seed([room(0, { scan: broken, marks: marksField([radiator()]) as never })]);
+      await scheduleHomeUpload(OWNER, SESSION);
+      expect(bodies()).toHaveLength(0);
+      expect(ledger().rooms[0]).toMatchObject({ state: 'failed', error: 'NO_FLOOR', detections: { included: 0 } });
+    });
   });
 });
