@@ -131,7 +131,7 @@ export function ModularSheet({ request }: { request: ModularSheetRequest }) {
     if (!data) return { error: 'editor.modular.sheetUnavailable' };
     const ids = counterIds();
     if (request.mode === 'new') {
-      if (!request.draft) return { data, init: {} };
+      if (!request.draft) return { data, init: request.initialFinish ? { finish: request.initialFinish } : {} };
       const restored = restoreDraft(data, encodeComposeDraft(request.draft), ids);
       if (!restored.ok) return { data, init: { notice: { kind: 'info', code: restored.reason } } };
       return {

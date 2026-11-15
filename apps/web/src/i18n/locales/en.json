@@ -2838,6 +2838,17 @@
     },
     "mountableBadge": "Wall-mount",
     "modularBadge": "Modular",
+    "series": {
+      "label": "Modular series",
+      "modules_one": "{{count}} module",
+      "modules_other": "{{count}} modules",
+      "modulesFrom": "Modules from {{price}}",
+      "colours": "Colours",
+      "configureIn": "Configure {{name}} in {{label}}",
+      "more": "+{{count}}",
+      "moreColours_one": "{{count}} more colour",
+      "moreColours_other": "{{count}} more colours"
+    },
     "modularPart": "This product is part of the <b>{{name}}</b> modular series",
     "configure": "Configure",
     "emptyMountable": "No wall-mountable products for this selection.",

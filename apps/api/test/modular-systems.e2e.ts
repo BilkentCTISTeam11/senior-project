@@ -772,7 +772,8 @@ describe('MOD-1b modular systems', () => {
       const s = spy();
       const name = (await t.prisma.product.findUniqueOrThrow({ where: { id: pid } })).name;
       const list = await t.http().get(`${api}/products`).query({ q: name, pageSize: 48 }).expect(200);
-      expect(list.body.items.find((i: { id: string }) => i.id === pid).modular).toEqual(want);
+      // MOD-8 §6.2: a list card carries `series` (null without the series collapse); batch and detail keep the plain block.
+      expect(list.body.items.find((i: { id: string }) => i.id === pid).modular).toEqual({ ...want, series: null });
       expect(s).toHaveBeenCalledTimes(1); // one query for the page, not one per card
       s.mockClear();
       const batch = await t.http().get(`${api}/products/batch`).query({ ids: [...dove.values()].join(','), placement: 'saved' }).expect(200);

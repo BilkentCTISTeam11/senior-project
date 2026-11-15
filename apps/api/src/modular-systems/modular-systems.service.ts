@@ -8,6 +8,7 @@ import {
 import { ModularSystemRevPayloadSchema, type Composition, type ModularSystemRevPayload } from '@keyif/scene-schema';
 import { MODULAR_FOOTPRINT_TOLERANCE, compositionBounds, layoutComposition, modularMappingKey, presetToComposition, selfOverlaps, validateModularRevPayload } from '@keyif/scene-engine';
 import { AuditService } from '../audit/audit.service';
+import { ACTIVE_SYSTEM_WHERE, CURRENT_REVISION_SELECT, parseRevisionPayload } from './active-revision';
 import { type AuthUser } from '../auth/auth.types';
 import { PUBLIC_PRODUCT_INPUT } from '../catalog/public-where';
 import { AppConfigService } from '../config/app-config.service';
@@ -143,10 +144,7 @@ export function footprintMiss(
 }
 
 /** A parsed stored revision payload, or null when it no longer parses (never expected: rows are validated on insert). */
-const parsePayload = (payload: unknown): ModularSystemRevPayload | null => {
-  const parsed = ModularSystemRevPayloadSchema.safeParse(payload);
-  return parsed.success ? parsed.data : null;
-};
+const parsePayload = parseRevisionPayload;
 
 interface MappingRow {
   id: string;
@@ -678,11 +676,12 @@ export class ModularSystemsService {
   }
 
   private async publicView(id: string) {
+    // MOD-8: the same ACTIVE/current-revision reading as the catalogue series card (`active-revision.ts`).
     const system = await this.prisma.modularSystem.findFirst({
-      where: { id, status: 'ACTIVE' },
+      where: { id, ...ACTIVE_SYSTEM_WHERE },
       select: {
         id: true, slug: true, name: true, kind: true, currentRev: true,
-        currentRevision: { select: { payload: true } },
+        ...CURRENT_REVISION_SELECT,
         products: { where: { product: PUBLIC_PRODUCT_INPUT }, orderBy: [{ moduleKey: 'asc' }, { finishKey: 'asc' }], select: PUBLIC_MAPPING_SELECT },
       },
     });

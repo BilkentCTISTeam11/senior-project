@@ -1,6 +1,6 @@
 import { effectiveFinish } from '@keyif/scene-engine';
 import { describe, expect, it } from 'vitest';
-import { view } from './modular.fixtures';
+import { mappingRow, view } from './modular.fixtures';
 import { buildConfiguratorData, counterIds, orderedChain, restoreDraft } from './modular.logic';
 import { createModularConfiguratorStore, HISTORY_DEPTH } from './useModularConfigurator';
 
@@ -10,6 +10,25 @@ function create(init = {}) {
   return createModularConfiguratorStore(data, init, counterIds());
 }
 const idOf = (store: ReturnType<typeof create>, moduleKey: string) => store.getState().draft.modules.find((m) => m.moduleKey === moduleKey)!.itemId;
+
+describe('initial finish (MOD-8, the editor sheet\'s initialFinish)', () => {
+  // Linen builds only the L preset once the corner is mapped in it.
+  const linen = buildConfiguratorData(view({ mapping: [...view().mapping, mappingRow('corner', 'linen')] }))!;
+
+  it('starts in the finish when a preset builds in it, else in the default', () => {
+    const store = createModularConfiguratorStore(linen, { finish: 'linen' }, counterIds());
+    expect(store.getState().draft.finishKey).toBe('linen');
+    expect(orderedChain(store.getState().draft, linen.rev).map((m) => m.moduleKey)).toEqual(['laf-sofa', 'corner', 'raf-loveseat']);
+    expect(create({ finish: 'stone' }).getState().draft.finishKey).toBe('dove');
+    expect(create({ finish: 'nope' }).getState().draft.finishKey).toBe('dove');
+  });
+
+  it('a restored draft and a ?from= product win over it', () => {
+    const draft = createModularConfiguratorStore(linen, {}, counterIds()).getState().draft;
+    expect(createModularConfiguratorStore(linen, { draft, finish: 'linen' }, counterIds()).getState().draft.finishKey).toBe('dove');
+    expect(createModularConfiguratorStore(linen, { from: 'p-corner-stone', finish: 'linen' }, counterIds()).getState().draft.finishKey).toBe('stone');
+  });
+});
 
 describe('presets', () => {
   it('opens the first preset; a clean draft changes preset without asking', () => {

@@ -71,9 +71,7 @@ export function counterIds(prefix = 'm'): () => string {
   return () => `${prefix}${++n}`;
 }
 
-/** The label of a payload entry in the active language (presets only have a Turkish label). */
-export const labelOf = (entry: { labelTr: string; labelEn?: string }, language: string): string =>
-  language.startsWith('en') && entry.labelEn ? entry.labelEn : entry.labelTr;
+export { labelOf } from './labelOf';
 
 type Comp = CompositionDraft;
 
@@ -223,9 +221,19 @@ export function noticeableSkips(comp: Comp, skipped: readonly string[], data: Pi
 /**
  * The first draft: with `from` (a product id) the first preset containing a module that product maps to, in the finish it
  * is mapped in; otherwise the first preset that builds in the first finish. Null when no preset builds.
+ * MOD-8: `finish` (a series card's colour dot, `?finish=`) is tried across all presets in order before that default: the
+ * first preset whose every chain module is mapped in it (the API's "builds a preset" rule for the card's colours, §6.8).
+ * It is ignored when `from` names one of this system's products (precedence `compose` > `from` > `finish`), when it is
+ * not a finish of the revision, or when no preset builds in it.
  */
-export function initialDraft(data: ConfiguratorData, ids: () => string, from?: string | null): Comp | null {
+export function initialDraft(data: ConfiguratorData, ids: () => string, from?: string | null, finish?: string | null): Comp | null {
   const hit = from ? [...data.targets.values()].find((row) => row.product.id === from) : undefined;
+  if (!hit && finish && data.rev.finishes.some((f) => f.key === finish))
+    for (const preset of data.rev.presets) {
+      if (!preset.chain.every((moduleKey) => data.mapping.has(modularMappingKey(moduleKey, finish)))) continue;
+      const built = presetToComposition(data.rev, preset.key, finish, data.mapping, ids);
+      if (built.ok) return built.comp;
+    }
   const finishes = [...new Set([...(hit ? [hit.finishKey] : []), ...data.rev.finishes.map((f) => f.key)])];
   const presets = data.rev.presets.filter((p) => !hit || p.chain.includes(hit.moduleKey));
   for (const preset of [...presets, ...data.rev.presets.filter((p) => !presets.includes(p))])

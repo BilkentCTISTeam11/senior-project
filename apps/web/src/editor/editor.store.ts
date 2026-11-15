@@ -281,10 +281,11 @@ export type PlacementResult<T = undefined> = { ok: true; value: T } | { ok: fals
 
 /**
  * MOD-3b: the configurator sheet the store opens (`openModularSheet`). `draft` is a decoded `?compose=` draft (prefilled,
- * never placed); `reconfigure` names the stored group the sheet edits.
+ * never placed); `reconfigure` names the stored group the sheet edits. MOD-8: `initialFinish` preselects a colour for a new
+ * draft, with the configurator page's `?finish=` rule (a `draft` wins; an unknown or unbuildable finish falls back).
  */
 export type ModularSheetRequest =
-  | { mode: 'new'; systemSlug?: string; draft?: ComposeDraft }
+  | { mode: 'new'; systemSlug?: string; draft?: ComposeDraft; initialFinish?: string }
   | { mode: 'reconfigure'; compositionId: string };
 
 /**

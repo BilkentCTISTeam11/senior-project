@@ -65,6 +65,34 @@ describe('initialDraft', () => {
     expect(chainOrder(comp).map((m) => m.moduleKey)).toContain('corner');
     expect(comp.finishKey).toBe('stone');
   });
+
+  describe('MOD-8 ?finish=', () => {
+    // Linen builds only the second preset once the corner is mapped in it (the armless chair has no linen).
+    const withLinenCorner = () => data({ mapping: [...view().mapping, mappingRow('corner', 'linen')] });
+    const keys = (comp: ReturnType<typeof draftOf>) => chainOrder(comp).map((m) => m.moduleKey);
+
+    it('tries the finish across the presets in order before the default', () => {
+      const d = withLinenCorner();
+      const comp = initialDraft(d, counterIds(), null, 'linen')!;
+      expect(comp.finishKey).toBe('linen');
+      expect(keys(comp)).toEqual(['laf-sofa', 'corner', 'raf-loveseat']);
+    });
+
+    it('falls back to the default for an unknown or unbuildable finish', () => {
+      const d = data();
+      for (const finish of ['nope', 'stone', '']) {
+        const comp = initialDraft(d, counterIds(), null, finish)!;
+        expect(comp.finishKey).toBe('dove');
+        expect(keys(comp)).toEqual(['laf-loveseat', 'armless-chair', 'raf-loveseat']);
+      }
+    });
+
+    it('a ?from= product of the system wins over the finish; an unknown one does not', () => {
+      const d = withLinenCorner();
+      expect(initialDraft(d, counterIds(), 'p-corner-stone', 'linen')!.finishKey).toBe('stone');
+      expect(initialDraft(d, counterIds(), 'p-elsewhere', 'linen')!.finishKey).toBe('linen');
+    });
+  });
 });
 
 describe('candidatesAt', () => {
