@@ -5,27 +5,31 @@ import {
 } from './leave-check-rules';
 
 /** OC-08d: the leave check's rules as pure functions (OC-08 §3a). */
-const CLEAN: LeaveCheckRead = { productSeen: true, sidesMissing: [], blur: 'NONE', closeups: [], conditions: [], againstWall: false };
+const CLEAN: LeaveCheckRead = { productSeen: true, sidesMissing: [], blur: 'NONE', closeups: [], conditions: [], placement: 'FREE_STANDING' };
 const read = (over: Partial<LeaveCheckRead>): LeaveCheckRead => ({ ...CLEAN, ...over });
 
 describe('leaveCheckAnswerOf (lenient, toward the value that claims less)', () => {
   it('reads a good answer as given', () => {
-    expect(leaveCheckAnswerOf({ productSeen: true, sidesMissing: ['BACK', 'LEFT'], blur: 'MOST', closeups: ['HANDLE'], conditions: ['MORE_LIGHT'], againstWall: false }))
-      .toEqual({ productSeen: true, sidesMissing: ['BACK', 'LEFT'], blur: 'MOST', closeups: ['HANDLE'], conditions: ['MORE_LIGHT'], againstWall: false });
+    expect(leaveCheckAnswerOf({ productSeen: true, sidesMissing: ['BACK', 'LEFT'], blur: 'MOST', closeups: ['HANDLE'], conditions: ['MORE_LIGHT'], placement: 'IN_CORNER_LEFT' }))
+      .toEqual({ productSeen: true, sidesMissing: ['BACK', 'LEFT'], blur: 'MOST', closeups: ['HANDLE'], conditions: ['MORE_LIGHT'], placement: 'IN_CORNER_LEFT' });
   });
 
   it('null only for a non-object or a productSeen that is not a boolean', () => {
     for (const bad of [null, 'x', 3, [], {}, { productSeen: 'maybe' }, { productSeen: 1 }]) expect(leaveCheckAnswerOf(bad)).toBeNull();
-    expect(leaveCheckAnswerOf({ productSeen: 'false' })).toEqual({ productSeen: false, sidesMissing: [], blur: 'NONE', closeups: [], conditions: [], againstWall: null });
+    expect(leaveCheckAnswerOf({ productSeen: 'false' })).toEqual({ productSeen: false, sidesMissing: [], blur: 'NONE', closeups: [], conditions: [], placement: 'UNSURE' });
     const hostile = Object.defineProperty({}, 'productSeen', { get: () => { throw new Error('boom'); } });
     expect(leaveCheckAnswerOf(hostile)).toBeNull();
   });
 
-  it('drops unknown and repeated values, reads case loosely, cuts close-ups to 2; unknown blur is NONE, unknown wall null', () => {
+  it('drops unknown and repeated values, reads case loosely, cuts close-ups to 2; unknown blur is NONE, unknown placement UNSURE', () => {
     expect(leaveCheckAnswerOf({
       productSeen: true, sidesMissing: ['back', 'BACK', 'TOP', 7], blur: 'VERY', closeups: ['LEG', 'LEG', 'HANDLE', 'EDGE', 'KNOB'],
-      conditions: ['LEFT_SIDE_DARK', 'AGAINST_WALL_USE_FIXED_MODE', 'CLEAR_SURROUNDINGS'], againstWall: 'perhaps',
-    })).toEqual({ productSeen: true, sidesMissing: ['BACK'], blur: 'NONE', closeups: ['LEG', 'HANDLE'], conditions: ['CLEAR_SURROUNDINGS'], againstWall: null });
+      conditions: ['LEFT_SIDE_DARK', 'AGAINST_WALL_USE_FIXED_MODE', 'CLEAR_SURROUNDINGS'], placement: true,
+    })).toEqual({ productSeen: true, sidesMissing: ['BACK'], blur: 'NONE', closeups: ['LEG', 'HANDLE'], conditions: ['CLEAR_SURROUNDINGS'], placement: 'UNSURE' });
+  });
+
+  it('close-ups only of the four parts the prompt defines (review m6): BACK, TOP and FRONT are dropped', () => {
+    expect(leaveCheckAnswerOf({ productSeen: true, closeups: ['BACK', 'TOP', 'FRONT', 'SURFACE'] })!.closeups).toEqual(['SURFACE']);
   });
 });
 
@@ -45,11 +49,22 @@ describe('leaveCheckAdvice', () => {
     expect(leaveCheckAdvice(read({ sidesMissing: ['LEFT', 'BACK'] }))).toEqual([{ code: 'RESHOOT_SIDE_PASS', params: {} }]);
   });
 
-  it('a missing back is not advised against a wall or when the wall is unknown: the vendor may not be able to go there', () => {
-    expect(leaveCheckAdvice(read({ sidesMissing: ['BACK'], againstWall: true }))).toEqual([]);
-    expect(leaveCheckAdvice(read({ sidesMissing: ['BACK'], againstWall: null }))).toEqual([]);
+  it('a missing back counts only for a free-standing product: against a wall, in a corner, built in or unsure it is not advised (review m5)', () => {
+    for (const placement of ['AGAINST_WALL', 'IN_CORNER_LEFT', 'IN_CORNER_RIGHT', 'BUILT_IN', 'UNSURE'] as const) {
+      expect(leaveCheckAdvice(read({ sidesMissing: ['BACK'], placement }))).toEqual([]);
+    }
     // Another side still counts, and is then the only one (its part follows).
-    expect(leaveCheckAdvice(read({ sidesMissing: ['BACK', 'FRONT'], againstWall: true }))).toEqual([{ code: 'RESHOOT_SIDE_PASS', params: { part: 'FRONT' } }]);
+    expect(leaveCheckAdvice(read({ sidesMissing: ['BACK', 'FRONT'], placement: 'AGAINST_WALL' }))).toEqual([{ code: 'RESHOOT_SIDE_PASS', params: { part: 'FRONT' } }]);
+  });
+
+  it('a corner also drops its walled side; built in leaves only the front; unsure keeps left and right', () => {
+    expect(leaveCheckAdvice(read({ sidesMissing: ['LEFT'], placement: 'IN_CORNER_LEFT' }))).toEqual([]);
+    expect(leaveCheckAdvice(read({ sidesMissing: ['RIGHT'], placement: 'IN_CORNER_LEFT' }))).toEqual([{ code: 'RESHOOT_SIDE_PASS', params: {} }]);
+    expect(leaveCheckAdvice(read({ sidesMissing: ['RIGHT'], placement: 'IN_CORNER_RIGHT' }))).toEqual([]);
+    expect(leaveCheckAdvice(read({ sidesMissing: ['LEFT'], placement: 'IN_CORNER_RIGHT' }))).toEqual([{ code: 'RESHOOT_SIDE_PASS', params: {} }]);
+    expect(leaveCheckAdvice(read({ sidesMissing: ['LEFT', 'RIGHT', 'BACK'], placement: 'BUILT_IN' }))).toEqual([]);
+    expect(leaveCheckAdvice(read({ sidesMissing: ['FRONT'], placement: 'BUILT_IN' }))).toEqual([{ code: 'RESHOOT_SIDE_PASS', params: { part: 'FRONT' } }]);
+    expect(leaveCheckAdvice(read({ sidesMissing: ['LEFT', 'BACK'], placement: 'UNSURE' }))).toEqual([{ code: 'RESHOOT_SIDE_PASS', params: {} }]);
   });
 
   it('blur: MOST gives SHOOT_BLURRED, SOME gives nothing', () => {

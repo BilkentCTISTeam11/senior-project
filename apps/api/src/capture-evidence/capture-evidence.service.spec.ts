@@ -555,6 +555,31 @@ describe('OC-05 readers and expiry', () => {
     await expect(f.service.readFrames(set.id)).rejects.toThrow(/does not match/);
   });
 
+  it('readFrames: a storage failure is 503 without the storage error; 404 when the set died meanwhile (OC-08d review m4)', async () => {
+    const f = setup();
+    const set = await f.upload();
+    f.storage.getEvidence.mockRejectedValueOnce(Object.assign(new Error('GET https://bucket.example/evidence/x/00.jpg failed'), { Key: 'evidence/x/00.jpg' }));
+    const failed = await rejection(f.service.readFrames(set.id));
+    expect(failed).toMatchObject({ status: 503, response: { code: 'EVIDENCE_STORAGE_UNAVAILABLE' } });
+    expect(JSON.stringify(failed)).not.toMatch(LEAK);
+    expect((failed as unknown as Error).cause).toBeUndefined();
+    f.storage.getEvidence.mockImplementationOnce(async () => { f.db.advance(31 * DAY); throw new Error('NoSuchKey evidence/x/00.jpg'); });
+    await expect(f.service.readFrames(set.id)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('readFrames with `only` reads just those frames, in that order; an index the set does not have is 404 without a read', async () => {
+    const f = setup();
+    const set = await f.upload();
+    f.storage.getEvidence.mockClear();
+    const frames = await f.service.readFrames(set.id, [1]);
+    expect(frames).toHaveLength(1);
+    expect(frames[0]!.equals(f.objects.get(`${set.id}/1`)!)).toBe(true);
+    expect(f.storage.getEvidence.mock.calls).toEqual([[set.id, 1]]);
+    f.storage.getEvidence.mockClear();
+    for (const bad of [[2], [-1], [0.5]]) await expect(f.service.readFrames(set.id, bad)).rejects.toMatchObject({ status: 404 });
+    expect(f.storage.getEvidence).not.toHaveBeenCalled();
+  });
+
   it('withdrawal by the vendor expires the set; repeating it is fine; another vendor gets 404', async () => {
     const f = setup();
     const set = await f.upload();

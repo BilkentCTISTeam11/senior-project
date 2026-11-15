@@ -171,9 +171,11 @@ export class CaptureJudgeRunner implements OnApplicationBootstrap, OnModuleDestr
       if (all.length !== set.frames.length) throw new JudgeInputError('frame count');
       frames = plan.frames.map((index) => all[index]!);
     } catch (error) {
-      // Expired or withdrawn while it was read: the set is gone. Evidence storage off for now: wait, nothing was spent.
+      // Expired or withdrawn while it was read: the set is gone. Evidence storage switched off for now: wait, nothing was spent.
+      // A 503 while the storage is on is a failed object read (since 08d `readFrames` wraps it without the storage error): it
+      // counts as unreadable, as before, so a frame object that is gone for good ends the row instead of retrying without end.
       if (error instanceof NotFoundException) return (await this.store.skip(row, 'EVIDENCE_GONE')) ? 'skipped' : 'lost';
-      if (error instanceof ServiceUnavailableException) {
+      if (error instanceof ServiceUnavailableException && !this.evidence.enabled) {
         return (await this.store.release(row, { countAttempt: false, afterMs: JUDGE_TRANSIENT_RETRY_MS, code: 'EVIDENCE_UNAVAILABLE' })) ? 'delayed' : 'lost';
       }
       return this.apply(row, judgeRowChange('INPUTS_UNREADABLE', { action: 'retry' }, row.attempts));

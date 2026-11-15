@@ -20,10 +20,15 @@ export class LeaveCheckStore {
     return this.prisma.captureEvidence.findFirst({ where: { id: evidenceId, purpose: 'SCAN_FRAMES' }, select: { uploadedById: true } });
   }
 
-  /** The vendor's billed leave checks of one asset, counted from the ledger (`operationId` = `leave-<assetId>-…`, a cost set). */
-  assetCalls(vendorId: string, assetId: string): Promise<number> {
+  /**
+   * The vendor's billed leave checks of one asset since `since`, counted from the ledger (`operationId` = `leave-<assetId>-…`, a
+   * cost set). `since` (the evidence window, `LEAVE_CHECK_ASSET_WINDOW_MS`) bounds the prefix match to the vendor's recent rows.
+   */
+  assetCalls(vendorId: string, assetId: string, since: Date): Promise<number> {
     return this.prisma.aiCall.count({
-      where: { vendorId, feature: 'capture-precheck', operationId: { startsWith: leaveCheckOperationPrefix(assetId) }, costMicroUsd: { not: null } },
+      where: {
+        vendorId, feature: 'capture-precheck', createdAt: { gte: since }, operationId: { startsWith: leaveCheckOperationPrefix(assetId) }, costMicroUsd: { not: null },
+      },
     });
   }
 }

@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 import { AiHttpException } from '../ai/ai-http';
+import type { AiLease } from '../ai/ai-lease.service';
 import { AiError, AiInvalidOutputError } from '../ai/ai.errors';
 import type { AiRequest } from '../ai/ai.types';
 import type { EvidenceSet } from '../capture-evidence/capture-evidence.service';
@@ -9,12 +10,12 @@ import { LEAVE_CHECK_SYSTEM } from './leave-check-prompt';
 import type { LeaveCheckRead } from './leave-check-rules';
 import { LEAVE_CHECK_SCHEMA } from './leave-check-schema';
 
-/** OC-08d: the leave-check service with a stand-in model, fake stores and fake evidence. No database, no paid call. */
+/** OC-08d: the leave-check service with a stand-in model, a fake lease, fake stores and fake evidence. No database, no paid call. */
 const VENDOR = '019a0000-0000-7000-8000-000000000001';
 const ASSET = '019a0000-0000-7000-8000-0000000000a1';
 const SET = '019a0000-0000-7000-8000-0000000000e1';
 const NOW = new Date('2026-11-15T10:00:00.000Z');
-const ANSWER = { productSeen: true, sidesMissing: ['BACK'], blur: 'NONE', closeups: ['HANDLE'], conditions: ['MORE_LIGHT'], againstWall: false };
+const ANSWER = { productSeen: true, sidesMissing: ['BACK'], blur: 'NONE', closeups: ['HANDLE'], conditions: ['MORE_LIGHT'], placement: 'FREE_STANDING' };
 
 const set = (over: Partial<EvidenceSet> = {}): EvidenceSet => ({
   id: SET, productId: 'product-1', assetId: ASSET, frameCount: 3,
@@ -24,42 +25,54 @@ const set = (over: Partial<EvidenceSet> = {}): EvidenceSet => ({
 
 function setup(over: {
   enabled?: boolean; storage?: boolean; asset?: unknown; sets?: EvidenceSet[]; uploader?: { uploadedById: string | null } | null;
-  assetCalls?: number; dayCalls?: number; answer?: unknown; required?: number; readFrames?: () => Promise<Buffer[]>;
+  assetCalls?: number; dayCalls?: number; answer?: unknown; required?: number;
+  readFrames?: (id: string, only?: readonly number[]) => Promise<Buffer[]>;
 } = {}) {
+  const order: string[] = [];
   const requests: AiRequest<LeaveCheckRead>[] = [];
   const generate = vi.fn(async (request: AiRequest<LeaveCheckRead>) => {
+    order.push('generate');
     requests.push(request);
     const data = request.parse(over.answer ?? ANSWER);
     if (data === undefined) throw new AiInvalidOutputError();
     return { data, callId: 'call-1', model: 'claude-haiku-5-5', durationMs: 900 };
   });
+  const lease: AiLease & { release: ReturnType<typeof vi.fn> } = {
+    subject: `vendor:${VENDOR}`, ttlMs: 120_000, renew: vi.fn(async () => undefined), release: vi.fn(async () => { order.push('release'); }),
+  };
+  const leases = { acquire: vi.fn(async (_subject: string) => { order.push('lease'); return lease; }) };
   const store = {
     asset: vi.fn(async () => (over.asset === undefined ? { id: ASSET, tier: 'TIER3_VENDOR_SCAN', repairSourceAssetId: null } : over.asset)),
     scanSetUploader: vi.fn(async () => (over.uploader === undefined ? { uploadedById: 'user-1' } : over.uploader)),
-    assetCalls: vi.fn(async () => over.assetCalls ?? 0),
+    assetCalls: vi.fn(async (_v: string, _a: string, _since: Date) => { order.push('assetCalls'); return over.assetCalls ?? 0; }),
   };
-  const prechecks = { callsSince: vi.fn(async () => over.dayCalls ?? 0) };
+  const prechecks = { callsSince: vi.fn(async (_v: string, _since: Date) => { order.push('dayCalls'); return over.dayCalls ?? 0; }) };
   const frames = [Buffer.from('f0'), Buffer.from('f1'), Buffer.from('f2')];
   const evidence = {
     enabled: over.storage ?? true,
-    assertObjectCaptureConsent: vi.fn(async () => 1),
+    assertObjectCaptureConsent: vi.fn(async (_userId: string, _purpose?: string) => 1),
     forAsset: vi.fn(async () => over.sets ?? [set()]),
-    readFrames: vi.fn(over.readFrames ?? (async () => frames)),
+    readFrames: vi.fn(async (id: string, only?: readonly number[]) => {
+      order.push('read');
+      return over.readFrames ? over.readFrames(id, only) : (only ?? [0, 1, 2]).map((index) => frames[index]!);
+    }),
   };
   const config = {
     captureLeaveCheckEnabled: over.enabled ?? true, ai: { leaseTtlSeconds: 120 },
     aiCapture: { monthlyBudgetMicroUsd: 5_000_000n, vendorMonthlyBudgetMicroUsd: 5_000_000n },
   };
   const policy = { required: { OBJECT_CAPTURE: over.required ?? 1 } };
-  const sleep = vi.fn(async () => undefined);
-  const service = new CaptureLeaveCheckService(store as never, prechecks as never, { generate } as never, evidence as never, config as never, policy as never, sleep);
-  return { service, generate, store, prechecks, evidence, sleep, requests, frames };
+  const sleep = vi.fn(async (_ms: number): Promise<void> => undefined);
+  const service = new CaptureLeaveCheckService(
+    store as never, prechecks as never, { generate } as never, leases as never, evidence as never, config as never, policy as never, sleep,
+  );
+  return { service, generate, lease, leases, store, prechecks, evidence, sleep, requests, frames, order };
 }
 
 const request = (over: Partial<LeaveCheckRequest> = {}): LeaveCheckRequest => ({ vendorId: VENDOR, userId: 'user-1', productId: 'product-1', assetId: ASSET, ...over });
 
 describe('a leave check that answers', () => {
-  it('sends the stored frames once to capture-precheck and answers with codes only', async () => {
+  it('sends the chosen stored frames once to capture-precheck under the vendor lease, and answers with codes only', async () => {
     const t = setup();
     const view = await t.service.run(request(), NOW);
     expect(view).toEqual({
@@ -70,14 +83,33 @@ describe('a leave check that answers', () => {
     const sent = t.requests[0]!;
     expect(sent).toMatchObject({ feature: 'capture-precheck', vendorId: VENDOR, effort: 'low', maxTokens: 2048, timeoutMs: 30_000, systemPrefix: LEAVE_CHECK_SYSTEM });
     expect(sent.schema).toBe(LEAVE_CHECK_SCHEMA);
+    expect(sent.lease).toBe(t.lease);
+    expect(t.leases.acquire).toHaveBeenCalledWith(`vendor:${VENDOR}`);
     expect(sent.operationId).toMatch(new RegExp(`^leave-${ASSET}-[0-9a-f-]{36}$`));
-    // The frames in order, each after its label, then the task; nothing about the product.
-    const content = sent.messages[0]!.content as { type: string; text?: string; data?: string }[];
+    const content = sent.messages[0]!.content as unknown as { type: string; data?: string }[];
     expect(content.filter((block) => block.type === 'image').map((block) => block.data)).toEqual(t.frames.map((frame) => frame.toString('base64')));
     expect(JSON.stringify(sent.messages)).not.toContain('product-1');
-    expect(t.evidence.readFrames).toHaveBeenCalledWith(SET);
+    // Only the planned frames are read; the consent checked is the caller's (the uploader's) for scan frames.
+    expect(t.evidence.readFrames).toHaveBeenCalledWith(SET, [0, 1, 2]);
+    expect(t.evidence.assertObjectCaptureConsent).toHaveBeenCalledWith('user-1', 'SCAN_FRAMES');
     expect(t.prechecks.callsSince).toHaveBeenCalledWith(VENDOR, new Date('2026-11-15T00:00:00.000Z'));
-    expect(t.store.assetCalls).toHaveBeenCalledWith(VENDOR, ASSET);
+    // The per-asset count is bounded to the evidence window (review m9).
+    expect(t.store.assetCalls).toHaveBeenCalledWith(VENDOR, ASSET, new Date('2026-10-16T10:00:00.000Z'));
+  });
+
+  it('lease first, then both counts, then the read, then the call, then the release (review M1, m3)', async () => {
+    const t = setup();
+    await t.service.run(request(), NOW);
+    expect(t.order).toEqual(['lease', 'assetCalls', 'dayCalls', 'read', 'generate', 'release']);
+  });
+
+  it('a set over 8 MB: only the planned frames are read', async () => {
+    const big = set({ frameCount: 12, frames: Array.from({ length: 12 }, (_, i) => ({ width: 1280, height: 960, bytes: 1_000_000, sha256: `s${i}` })) });
+    const t = setup({ sets: [big], readFrames: async (_id, only) => (only ?? []).map(() => Buffer.from('x')) });
+    const view = await t.service.run(request(), NOW);
+    const only = t.evidence.readFrames.mock.calls[0]![1]!;
+    expect(only).toHaveLength(8);
+    expect(view.frames).toBe(8);
   });
 
   it('an answer that cannot make out the product is not readable and carries no advice', async () => {
@@ -85,20 +117,21 @@ describe('a leave check that answers', () => {
     expect(view).toMatchObject({ readable: false, advice: [] });
   });
 
-  it('writes nothing: the service has no store write, and its view holds no model, cost or prompt version', async () => {
+  it('writes nothing: the store only reads, and the view holds no model, cost or prompt version', async () => {
     const t = setup();
     const view = await t.service.run(request(), NOW);
     expect(Object.keys(view).sort()).toEqual(['advice', 'checkedAt', 'evidenceId', 'frames', 'readable']);
-    expect(JSON.stringify(view)).not.toMatch(/haiku|call-1|leave-v1/);
+    expect(JSON.stringify(view)).not.toMatch(/haiku|call-1|leave-v/);
     expect(Object.keys(t.store).sort()).toEqual(['asset', 'assetCalls', 'scanSetUploader']);
   });
 
-  it('an invalid answer (no productSeen) is the client\'s AI_INVALID_OUTPUT, logged by operation and code only', async () => {
+  it('an invalid answer is the client\'s AI_INVALID_OUTPUT, logged by operation and code only; the lease is released', async () => {
     const t = setup({ answer: { sidesMissing: ['BACK'] } });
     const warn = vi.spyOn((t.service as unknown as { log: { warn: (m: string) => void } }).log, 'warn').mockImplementation(() => undefined);
     await expect(t.service.run(request(), NOW)).rejects.toBeInstanceOf(AiInvalidOutputError);
     expect(warn).toHaveBeenCalledOnce();
     expect(warn.mock.calls[0]![0]).toMatch(/^Capture leave check leave-.* failed: AI_INVALID_OUTPUT$/);
+    expect(t.lease.release).toHaveBeenCalledOnce();
   });
 });
 
@@ -131,23 +164,29 @@ describe('refusals cost nothing: no frame read, no call', () => {
     expect(t.evidence.forAsset).not.toHaveBeenCalled();
   });
 
-  it('409 LEAVE_CHECK_NO_FRAMES without a live set, below the required consent version, half recorded, or not a scan-frame set', async () => {
+  it('409 LEAVE_CHECK_NO_FRAMES without a live set, below the required consent version, half recorded, not a scan-frame set, or no frame to send', async () => {
+    const tooBig = set({ frameCount: 1, frames: [{ width: 1, height: 1, bytes: 9_000_000, sha256: 's' }] });
     for (const t of [
       setup({ sets: [] }), setup({ sets: [set({ consentVersion: 1 })], required: 2 }), setup({ sets: [set({ frameCount: 4 })] }), setup({ uploader: null }),
+      setup({ sets: [tooBig] }),
     ]) {
       await refuses(t, ConflictException);
       expect(t.evidence.readFrames).not.toHaveBeenCalled();
+      expect(t.leases.acquire).not.toHaveBeenCalled();
     }
   });
 
-  it('403 LEAVE_CHECK_NOT_UPLOADER when a teammate asks about frames someone else uploaded', async () => {
-    const t = setup({ uploader: { uploadedById: 'user-2' } });
-    await expect(t.service.run(request(), NOW)).rejects.toMatchObject({ response: { code: 'LEAVE_CHECK_NOT_UPLOADER' } });
-    expect(t.generate).not.toHaveBeenCalled();
-    await refuses(setup({ uploader: { uploadedById: null } }), ForbiddenException);
+  it('403 LEAVE_CHECK_NOT_UPLOADER when a teammate asks about frames someone else uploaded; nothing is read', async () => {
+    for (const uploadedById of ['user-2', null]) {
+      const t = setup({ uploader: { uploadedById } });
+      await expect(t.service.run(request(), NOW)).rejects.toMatchObject({ response: { code: 'LEAVE_CHECK_NOT_UPLOADER' } });
+      expect(t.evidence.readFrames).not.toHaveBeenCalled();
+      expect(t.leases.acquire).not.toHaveBeenCalled();
+      await refuses(setup({ uploader: { uploadedById } }), ForbiddenException);
+    }
   });
 
-  it('429 at 3 billed checks of the asset (no Retry-After) and at 30 billed calls of the vendor today (Retry-After to midnight)', async () => {
+  it('429 at 3 billed checks of the asset (no Retry-After) and at 30 billed calls of the vendor today (Retry-After to midnight); the lease is released', async () => {
     const asset = setup({ assetCalls: 3 });
     await expect(asset.service.run(request(), NOW)).rejects.toMatchObject({ publicCode: 'CAPTURE_LEAVE_CHECK_ASSET_LIMIT', retryAfterSeconds: undefined });
     expect(asset.prechecks.callsSince).not.toHaveBeenCalled();
@@ -158,6 +197,7 @@ describe('refusals cost nothing: no frame read, no call', () => {
     for (const t of [asset, day]) {
       expect(t.evidence.readFrames).not.toHaveBeenCalled();
       expect(t.generate).not.toHaveBeenCalled();
+      expect(t.lease.release).toHaveBeenCalledOnce();
     }
     await setup({ assetCalls: 2, dayCalls: 29 }).service.run(request(), NOW);
   });
@@ -165,23 +205,82 @@ describe('refusals cost nothing: no frame read, no call', () => {
   it('a set that died between the look-up and the read is 409, not 404 or 500', async () => {
     await refuses(setup({ readFrames: async () => { throw new NotFoundException(); } }), ConflictException);
   });
+
+  it('a storage failure stays 503; a hash mismatch or a short read becomes 503 EVIDENCE_STORAGE_UNAVAILABLE, logged by name only (review m4, m7)', async () => {
+    const t = setup({ readFrames: async () => { throw new ServiceUnavailableException({ code: 'EVIDENCE_STORAGE_UNAVAILABLE' }); } });
+    await refuses(t, ServiceUnavailableException);
+    const u = setup({ readFrames: async () => { throw Object.assign(new Error('capture evidence: a frame does not match its record (bucket/key)'), { name: 'Error' }); } });
+    const warn = vi.spyOn((u.service as unknown as { log: { warn: (m: string) => void } }).log, 'warn').mockImplementation(() => undefined);
+    await expect(u.service.run(request(), NOW)).rejects.toMatchObject({ status: 503, response: { code: 'EVIDENCE_STORAGE_UNAVAILABLE' } });
+    expect(warn.mock.calls[0]![0]).not.toMatch(/bucket|key|match/);
+    expect(u.generate).not.toHaveBeenCalled();
+    expect(u.lease.release).toHaveBeenCalledOnce();
+    const short = setup({ readFrames: async () => [Buffer.from('only one')] });
+    await expect(short.service.run(request(), NOW)).rejects.toMatchObject({ status: 503 });
+    expect(short.generate).not.toHaveBeenCalled();
+  });
 });
 
-describe('the call', () => {
-  it('AI_BUSY is tried 4 times, 1 s apart, then passed on; other errors at once', async () => {
+describe('the vendor lease (review M1, m3)', () => {
+  it('AI_BUSY on the lease is tried 4 times, 1 s apart, then passed on; nothing was counted, read or sent', async () => {
     const t = setup();
-    t.generate.mockRejectedValue(new AiError('AI_BUSY'));
+    t.leases.acquire.mockRejectedValue(new AiError('AI_BUSY'));
     await expect(t.service.run(request(), NOW)).rejects.toMatchObject({ code: 'AI_BUSY' });
-    expect(t.generate).toHaveBeenCalledTimes(4);
+    expect(t.leases.acquire).toHaveBeenCalledTimes(4);
     expect(t.sleep).toHaveBeenCalledTimes(3);
     expect(t.sleep).toHaveBeenCalledWith(1000);
-    const u = setup();
-    u.generate.mockRejectedValueOnce(new AiError('AI_TIMEOUT'));
-    await expect(u.service.run(request(), NOW)).rejects.toMatchObject({ code: 'AI_TIMEOUT' });
-    expect(u.generate).toHaveBeenCalledOnce();
+    expect(t.store.assetCalls).not.toHaveBeenCalled();
+    expect(t.evidence.readFrames).not.toHaveBeenCalled();
+    expect(t.generate).not.toHaveBeenCalled();
   });
 
-  it('a client that went away: the signal goes to the model call, and an aborted one sends nothing', async () => {
+  it('a withdrawal while the leave check waits for the lease: the read after it sees the expired set; no call is made', async () => {
+    const t = setup();
+    const state = { live: true };
+    t.leases.acquire.mockRejectedValueOnce(new AiError('AI_BUSY'));
+    // The withdrawal (expireLiveSetsOfUser) commits while the check sleeps.
+    t.sleep.mockImplementationOnce(async () => { state.live = false; });
+    t.evidence.readFrames.mockImplementation(async () => { if (!state.live) throw new NotFoundException(); return t.frames; });
+    await expect(t.service.run(request(), NOW)).rejects.toBeInstanceOf(ConflictException);
+    expect(t.generate).not.toHaveBeenCalled();
+    expect(t.lease.release).toHaveBeenCalledOnce();
+  });
+
+  it('an overlapping check of the same asset counts after the first one\'s ledger row exists: the third billed check is refused', async () => {
+    // The first request holds the lease; its call writes a costed row before it releases. The second waits, then counts.
+    const t = setup();
+    let billed = 2;
+    t.store.assetCalls.mockImplementation(async () => billed);
+    t.generate.mockImplementationOnce(async (req: AiRequest<LeaveCheckRead>) => {
+      billed += 1;
+      return { data: req.parse(ANSWER)!, callId: 'c', model: 'm', durationMs: 1 };
+    });
+    // A real pause between lease tries, so the first request finishes while the second waits.
+    t.sleep.mockImplementation((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms / 100)));
+    let held = false;
+    t.leases.acquire.mockImplementation(async () => {
+      if (held) throw new AiError('AI_BUSY');
+      held = true;
+      return { ...t.lease, release: vi.fn(async () => { held = false; }) };
+    });
+    const first = t.service.run(request(), NOW);
+    const second = t.service.run(request(), NOW);
+    await expect(first).resolves.toMatchObject({ readable: true });
+    await expect(second).rejects.toMatchObject({ publicCode: 'CAPTURE_LEAVE_CHECK_ASSET_LIMIT' });
+    expect(t.generate).toHaveBeenCalledOnce();
+  });
+
+  it('the call is not retried: AI_BUSY from the client (a lost lease) or a timeout is passed on at once', async () => {
+    for (const code of ['AI_BUSY', 'AI_TIMEOUT'] as const) {
+      const t = setup();
+      t.generate.mockRejectedValueOnce(new AiError(code));
+      await expect(t.service.run(request(), NOW)).rejects.toMatchObject({ code });
+      expect(t.generate).toHaveBeenCalledOnce();
+      expect(t.lease.release).toHaveBeenCalledOnce();
+    }
+  });
+
+  it('a client that went away: the signal goes to the call; aborted before the lease or after the read, nothing is sent', async () => {
     const t = setup();
     const gone = new AbortController();
     await t.service.run(request({ signal: gone.signal }), NOW);
@@ -189,6 +288,11 @@ describe('the call', () => {
     gone.abort();
     const u = setup();
     await expect(u.service.run(request({ signal: gone.signal }), NOW)).rejects.toMatchObject({ code: 'AI_ABORTED' });
-    expect(u.generate).not.toHaveBeenCalled();
+    expect(u.leases.acquire).not.toHaveBeenCalled();
+    const late = new AbortController();
+    const v = setup({ readFrames: async () => { late.abort(); return [Buffer.from('a'), Buffer.from('b'), Buffer.from('c')]; } });
+    await expect(v.service.run(request({ signal: late.signal }), NOW)).rejects.toMatchObject({ code: 'AI_ABORTED' });
+    expect(v.generate).not.toHaveBeenCalled();
+    expect(v.lease.release).toHaveBeenCalledOnce();
   });
 });

@@ -18,10 +18,13 @@ describe('LeaveCheckStore', () => {
     expect(findFirst).toHaveBeenCalledWith({ where: { id: 'e', purpose: 'SCAN_FRAMES' }, select: { uploadedById: true } });
   });
 
-  it('the asset\'s count is the vendor\'s billed capture-precheck rows whose operation id is leave-<assetId>-…', async () => {
+  it('the asset\'s count is the vendor\'s billed capture-precheck rows whose operation id is leave-<assetId>-…, since a bound', async () => {
     const count = vi.fn(async () => 2);
     const store = new LeaveCheckStore({ aiCall: { count } } as unknown as PrismaService);
-    expect(await store.assetCalls('v', 'a')).toBe(2);
-    expect(count).toHaveBeenCalledWith({ where: { vendorId: 'v', feature: 'capture-precheck', operationId: { startsWith: 'leave-a-' }, costMicroUsd: { not: null } } });
+    const since = new Date('2026-10-16T10:00:00.000Z');
+    expect(await store.assetCalls('v', 'a', since)).toBe(2);
+    expect(count).toHaveBeenCalledWith({
+      where: { vendorId: 'v', feature: 'capture-precheck', createdAt: { gte: since }, operationId: { startsWith: 'leave-a-' }, costMicroUsd: { not: null } },
+    });
   });
 });

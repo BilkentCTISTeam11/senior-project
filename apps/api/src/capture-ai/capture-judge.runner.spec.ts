@@ -260,8 +260,18 @@ describe('CaptureJudgeRunner: enrol, claim and run', () => {
       expect(h.generate).not.toHaveBeenCalled();
     });
     it('evidence storage off for now: released without counting', async () => {
-      const { row } = await claimedAfter((x) => x.evidence.readFrames.mockRejectedValue(new ServiceUnavailableException()));
+      // Switched off between the claim and the read (the runner checks the switch before it claims).
+      const { row } = await claimedAfter((x) => x.evidence.readFrames.mockImplementation(async () => { x.evidence.enabled = false; throw new ServiceUnavailableException(); }));
       expect(row).toMatchObject({ status: 'PENDING', attempts: 0, failureCode: 'EVIDENCE_UNAVAILABLE' });
+    });
+    it('a frame object that cannot be read while storage is on (503 from readFrames): counted, retried once, then FAILED/INPUTS_UNREADABLE; nothing sent', async () => {
+      const { h, row } = await claimedAfter((x) => x.evidence.readFrames.mockRejectedValue(new ServiceUnavailableException({ code: 'EVIDENCE_STORAGE_UNAVAILABLE' })));
+      expect(row).toMatchObject({ status: 'PENDING', attempts: 1, failureCode: 'INPUTS_UNREADABLE', nextAttemptAt: NOW + JUDGE_TRANSIENT_RETRY_MS });
+      advance(JUDGE_TRANSIENT_RETRY_MS);
+      await h.runner.runOnce();
+      expect(row).toMatchObject({ status: 'FAILED', failureCode: 'INPUTS_UNREADABLE', attempts: 2 });
+      expect(h.evidence.readFrames).toHaveBeenCalledTimes(2);
+      expect(h.generate).not.toHaveBeenCalled();
     });
     it('a render that cannot be read or does not match: counted, retried once, then FAILED/INPUTS_UNREADABLE; nothing sent', async () => {
       const { h, row } = await claimedAfter((x) => x.reader.getReviewObject.mockRejectedValue(new ReviewObjectError('REVIEW_OBJECT_MISMATCH')));

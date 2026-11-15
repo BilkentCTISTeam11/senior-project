@@ -314,14 +314,28 @@ export class CaptureEvidenceService {
     return rows.map(toSet);
   }
 
-  /** §6 the frames of one live set, in key order, for the API's own model calls. Never sent to a client. */
-  async readFrames(id: string): Promise<Buffer[]> {
+  /**
+   * §6 the frames of one live set, in key order, for the API's own model calls. Never sent to a client. OC-08d: `only` reads
+   * just those frame indexes, in the order given (the leave check reads only the frames it sends); an index the set does not
+   * have is 404. As in `readFrame`: a storage failure is 503 without the storage error (it can name a key), or 404 when the set
+   * died meanwhile; a frame that does not match its recorded hash throws a plain error (a caller counts it as unreadable).
+   */
+  async readFrames(id: string, only?: readonly number[]): Promise<Buffer[]> {
     const set = await this.liveSet(id);
     if (!set) throw notFound();
     if (!this.storage.enabled) throw unavailable();
+    const indexes = only ?? set.frames.map((_, index) => index);
+    if (indexes.some((index) => !Number.isInteger(index) || index < 0 || set.frames[index] === undefined)) throw notFound();
     const frames: Buffer[] = [];
-    for (const [frame, record] of set.frames.entries()) {
-      const data = await this.storage.getEvidence(set.id, frame);
+    for (const frame of indexes) {
+      const record = set.frames[frame]!;
+      let data: Buffer;
+      try {
+        data = await this.storage.getEvidence(set.id, frame);
+      } catch {
+        // Nothing of the storage error is passed on (it can name a key).
+        throw (await this.liveSet(id)) ? unavailable() : notFound();
+      }
       if (createHash('sha256').update(data).digest('hex') !== record.sha256) throw new Error('capture evidence: a frame does not match its record');
       frames.push(data);
     }
