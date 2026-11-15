@@ -546,6 +546,305 @@ func testNits() {
   check(taken == some.pointsUsed && taken == some.upSamples && taken > 1000, "accepted samples are used")
 }
 
+// MARK: - LV-1c: mode split, sparse sections, slope class (docs/tasks/mobile/LV-1c-grid-additions-stair-probe.md §2, §6)
+
+func heights(_ pairs: [(Int, Int)]) -> [Int16] { pairs.flatMap { v, n in [Int16](repeating: Int16(v), count: n) } }
+
+func testModeSplit() {
+  // Bimodal: a tread and the floor under it, with a little noise.
+  let low = [0, 5, -5, 0, 2, -2, 0, 3, -3, 0, 1, -1].map { Int16($0) }, high = low.map { $0 + 300 }
+  let split = levelModeSplit(low + high)
+  check(split != nil && split!.low.n == 12 && split!.high.n == 12 && near(split!.low.median, 0) && near(split!.high.median, 300), "bimodal splits 12/12: \(String(describing: split))")
+  check(near(split!.low.mad, 1.5) && near(split!.high.mad, 1.5), "side MADs: \(split!.low.mad), \(split!.high.mad)")
+  check(levelModeSplit(Array((low + high).reversed())) != nil, "input order does not matter")
+  // Unimodal: tight (fails the 8 mm MAD gate), and a wide one that passes the MAD gate (17 mm) and the 20 mm gap (halves
+  // 38.5 mm apart) but not the bimodality factor (side MADs about 9 mm: 54 mm needed).
+  check(levelModeSplit(heights([(0, 8)])) == nil && levelModeSplit([0, 4, -4, 2, -2, 5, -5, 1, -1, 3].map { Int16($0) }) == nil, "tight unimodal: MAD gate")
+  let wide = [-35, -26, -17, -9, 0, 9, 17, 26, 35].map { Int16($0) }
+  check(levelModeSplit(wide) == nil, "wide unimodal: halves 38.5 mm apart, side MAD about 9 mm")
+  // Stretched by 1.2 it still passes the MAD and gap gates (halves 46 mm apart) but is one wide spread, not two surfaces.
+  check(levelModeSplit(wide.map { Int16(Double($0) * 1.2) }) == nil, "the same shape at 1.2x fails the bimodality factor")
+  // False-mixed rate of UNIMODAL 24-height reservoirs (deterministic draws; a clumpy draw can look bimodal by chance).
+  // Measured by the reviewer over 100 000 draws: Gaussian sigma 8 mm 0.02 %, 12 mm 0.8 %, 15 mm 1.9 %, >= 20 mm about
+  // 3.0-3.2 %; uniform of width >= 60 mm 10.5 % (the known worst case: a flat top has no single mode).
+  func falseRate(_ draws: Int, seed: UInt64, _ height: (inout TestRandom) -> Double) -> Double {
+    var r = TestRandom(state: seed), mixed = 0
+    for _ in 0..<draws { if levelModeSplit((0..<24).map { _ in Int16(height(&r).rounded()) }) != nil { mixed += 1 } }
+    return Double(mixed) / Double(draws)
+  }
+  let gaussian30 = falseRate(5000, seed: 11) { $0.gauss() * 30 }, uniform60 = falseRate(5000, seed: 12) { $0.next() * 60 - 30 }
+  check(gaussian30 < 0.05, "Gaussian sigma 30 mm false-mixed rate \(gaussian30)")
+  check(uniform60 < 0.15, "uniform 60 mm false-mixed rate \(uniform60) (known worst case)")
+  print("false-mixed rates over 5000 draws: Gaussian 30 mm \(gaussian30), uniform 60 mm \(uniform60)")
+  // Two real surfaces with ~5 mm noise (MAD about 3) 150 mm apart are mixed.
+  var rng2 = TestRandom(state: 5)
+  let surfaces = (0..<24).map { Int16(($0 % 2 == 0 ? 0 : 150) + (rng2.gauss() * 5).rounded()) }
+  let two = levelModeSplit(surfaces)
+  check(two != nil && two!.low.n == 12 && two!.high.n == 12 && abs(two!.high.median - two!.low.median - 150) < 8 && max(two!.low.mad, two!.high.mad) < 8, "noisy two-surface reservoir is mixed: \(String(describing: two))")
+  // The factor: sides with MAD 10 (heights m-10, m-10, m+10, m+10: MAD 10) need a gap of 60 mm.
+  func sides(gap: Int) -> [Int16] { [-10, -10, 10, 10].map { Int16($0) } + [-10, -10, 10, 10].map { Int16($0 + gap) } }
+  check(levelModeSplit(sides(gap: 59)) == nil, "gap 59 < 6 x MAD 10")
+  check(levelModeSplit(sides(gap: 61)) != nil, "gap 61 >= 6 x MAD 10")
+  // The MAD floor: a side MAD of 0 counts as 3 mm, so the bimodality limit is 18 mm and the 20 mm gap rule governs.
+  check(levelModeSplit(heights([(0, 4), (20, 4)])) != nil && levelModeSplit(heights([(0, 4), (19, 4)])) == nil, "MAD floor leaves the 20 mm gap rule")
+  // A surface seen twice with a drift (a second pass of a walk-up scan): 36 mm with ~4 mm noise and 25 mm with ~3 mm noise
+  // are two modes; 15 mm is not (gap and MAD gates); a unimodal reservoir with MAD 10 mm is not.
+  func twoPass(drift: Int, noise: Double, seed: UInt64) -> [Int16] {
+    var r = TestRandom(state: seed)
+    return (0..<24).map { Int16(($0 % 2 == 0 ? 0 : drift) + Int((r.gauss() * noise).rounded())) }
+  }
+  for seed in [1, 2, 3, 4, 5] as [UInt64] {
+    let a = levelModeSplit(twoPass(drift: 36, noise: 4, seed: seed)), b = levelModeSplit(twoPass(drift: 25, noise: 3, seed: seed))
+    check(a != nil && a!.low.n == 12 && abs(a!.high.median - a!.low.median - 36) < 5, "36 mm drift, 4 mm noise is mixed (seed \(seed))")
+    check(b != nil && b!.low.n == 12 && abs(b!.high.median - b!.low.median - 25) < 5, "25 mm drift, 3 mm noise is mixed (seed \(seed))")
+    check(levelModeSplit(twoPass(drift: 15, noise: 3, seed: seed)) == nil, "15 mm drift is not mixed (seed \(seed))")
+  }
+  let mad10 = [-25, -17, -12, -8, -3, 0, 0, 3, 8, 12, 17, 25].map { Int16($0) }
+  check(levelModeSplit(mad10) == nil && levelModeSplit(mad10.map { Int16(Double($0) * 1.4) }) == nil, "unimodal MAD 10 mm (and 14 mm) is not mixed")
+  // Short reservoir: 7 heights are never split; 8 are.
+  check(levelModeSplit(heights([(0, 4), (100, 3)])) == nil, "7 heights")
+  check(levelModeSplit(heights([(0, 4), (100, 4)])) != nil, "8 heights")
+  check(levelModeSplit(heights([(0, 4), (100, 25)])) == nil, "more than the reservoir size is not a reservoir")
+  // Equal halves; the exact split point of a tie is the FIRST maximum.
+  let halves = levelModeSplit(heights([(0, 4), (100, 4)]))!
+  check(halves.low.n == 4 && halves.high.n == 4 && near(halves.low.median, 0) && near(halves.high.median, 100) && halves.low.mad == 0, "equal halves")
+  // 6 + 12 + 6 heights: the splits after 6 and after 18 score the same; the first one wins.
+  let tie = levelModeSplit(heights([(0, 6), (100, 12), (200, 6)]))!
+  check(tie.low.n == 6 && tie.high.n == 18 && near(tie.low.median, 0) && near(tie.high.median, 100), "tied splits: the first one wins \(tie)")
+  // Each side needs 4 heights: a 3/5 reservoir and a lone far outlier are not mixed cells.
+  check(levelModeSplit(heights([(0, 3), (100, 5)])) == nil, "3 + 5")
+  check(levelModeSplit(heights([(0, 5), (3, 6), (500, 1)])) == nil, "an outlier takes the split alone")
+  // The gap threshold: 19 mm is one mode, 20 mm is two (both pass the MAD gate: 9.5 / 10).
+  check(levelModeSplit(heights([(0, 4), (19, 4)])) == nil, "19 mm apart")
+  check(levelModeSplit(heights([(0, 4), (20, 4)])) != nil, "20 mm apart")
+  // Medians can end in .5.
+  let odd = levelModeSplit([0, 1, 0, 1, 100, 101, 100, 101].map { Int16($0) })!
+  check(near(odd.low.median, 0.5) && near(odd.high.median, 100.5), "half-mm medians")
+  print("mode split ok")
+}
+
+/// Cells in row-major order (iz first): five 1-sample cells, then (iz 1) a mixed-up cell, a plain cell and a mixed-down cell.
+func mixedGrid(thin: Bool) -> LevelGrid {
+  var grid = LevelGrid()
+  if thin { for ix in 0..<5 { grid.addSample(x: Double(ix) * 0.05 + 0.02, z: 0.02, y: 0, up: true, rangeM: 2, incidenceDeg: 5, tiltDeg: 0, tick: 1) } }
+  for k in 0..<24 {   // a tread and the floor under it: 12 samples at 0 and 12 at +30 cm
+    grid.addSample(x: 0.02, z: 0.07, y: k % 2 == 0 ? 0 : 0.3, up: true, rangeM: 2, incidenceDeg: 5, tiltDeg: 0, tick: 2 + k)
+  }
+  for k in 0..<5 { grid.addSample(x: 0.07, z: 0.07, y: 0.1, up: true, rangeM: 2, incidenceDeg: 5, tiltDeg: 0, tick: 2 + k) }
+  for k in 0..<16 {   // a ceiling and its frame: 8 samples at 2.5 m and 8 at 2.54 m (40 mm)
+    grid.addSample(x: 0.12, z: 0.07, y: k % 2 == 0 ? 2.5 : 2.54, up: false, rangeM: 2, incidenceDeg: 5, tiltDeg: 3, tick: 2 + k)
+  }
+  return grid
+}
+
+func absoluteCell(_ g: [String: Any], row: Int) -> (ix: Int, iz: Int) {
+  let origin = g["origin"] as! [Int]
+  return (origin[0] + (g["ix"] as! [Int])[row], origin[1] + (g["iz"] as! [Int])[row])
+}
+
+func testSparseSections() {
+  let names = ["row", "lowMm", "lowMadMm", "lowN", "highMm", "highMadMm", "highN"]
+  let full = mixedGrid(thin: true).serialized(floorY: 0, maxBytes: .max)
+  let g = full.grid!
+  let up = g["mixedUp"] as! [String: [Int]], down = g["mixedDown"] as! [String: [Int]]
+  check(Set(up.keys) == Set(names) && Set(down.keys) == Set(names), "section keys")
+  check(up["row"]! == [5] && up["lowMm"]! == [0] && up["lowMadMm"]! == [0] && up["lowN"]! == [12] && up["highMm"]! == [300] && up["highMadMm"]! == [0] && up["highN"]! == [12], "mixed up cell: \(up)")
+  check(down["row"]! == [7] && down["lowMm"]! == [2500] && down["highMm"]! == [2540] && down["lowN"]! == [8] && down["highN"]! == [8], "mixed down cell: \(down)")
+  check(absoluteCell(g, row: 5) == (0, 1) && absoluteCell(g, row: 7) == (2, 1), "rows index the kept key list")
+  check(full.mixedCells == 2 && full.cellsKept == 8, "two mixed cells of eight kept")
+  check((g["slope"] as! [String: [Int]]).values.allSatisfy { $0.isEmpty }, "no slope cells: the section is present and empty")
+  check(["ix", "iz", "upCount", "upMedianMm", "upMadMm", "downCount", "downMedianMm", "downMadMm", "downTiltDeciDeg", "rangeCm", "incidenceDeg", "firstTick", "lastTick"].allSatisfy { (g[$0] as? [Int])?.count == 8 }, "the 13 columns are unchanged")
+  // Heights share the floor shift; MADs and counts do not move.
+  let shifted = mixedGrid(thin: true).serialized(floorY: -0.5, maxBytes: .max).grid!
+  let su = shifted["mixedUp"] as! [String: [Int]]
+  check(su["lowMm"]! == [500] && su["highMm"]! == [800] && su["lowMadMm"]! == [0] && su["lowN"]! == [12], "shifted heights: \(su)")
+  // Deterministic.
+  check(NSDictionary(dictionary: g).isEqual(to: mixedGrid(thin: true).serialized(floorY: 0, maxBytes: .max).grid!), "same input, same grid")
+
+  // Byte accounting: measured on the JSON with the sections; the sections count against the cap.
+  check((try! JSONSerialization.data(withJSONObject: g)).count == full.gridBytes && full.gridBytesMeasured, "gridBytes is the measured JSON")
+  var stripped = g
+  for key in ["mixedUp", "mixedDown", "slope"] { stripped.removeValue(forKey: key) }
+  let strippedBytes = (try! JSONSerialization.data(withJSONObject: stripped)).count
+  check(strippedBytes < full.gridBytes, "the sections add bytes")
+  let plain = mixedGrid(thin: false)   // all cells have >= 3 samples: nothing to trim
+  let plainBytes = plain.serialized(floorY: 0, maxBytes: .max).gridBytes
+  var plainStripped = plain.serialized(floorY: 0, maxBytes: .max).grid!
+  for key in ["mixedUp", "mixedDown", "slope"] { plainStripped.removeValue(forKey: key) }
+  let plainStrippedBytes = (try! JSONSerialization.data(withJSONObject: plainStripped)).count
+  check(plainStrippedBytes < plainBytes && plain.serialized(floorY: 0, maxBytes: plainBytes).gridDropped == false, "fits at its own size")
+  check(plain.serialized(floorY: 0, maxBytes: plainStrippedBytes).gridDropped, "a cap that the 13 columns alone would meet drops the grid: the sections count")
+
+  // The second build attempt (cells under 3 samples removed) numbers its rows over its own kept list.
+  let trimmed = mixedGrid(thin: true).serialized(floorY: 0, maxBytes: plainBytes)
+  check(!trimmed.gridDropped && !trimmed.sectionsDropped && trimmed.cellsKept == 3 && trimmed.cellsTotal == 8 && trimmed.gridBytes == plainBytes, "second attempt: 3 cells kept, \(trimmed.gridBytes) vs \(plainBytes) bytes")
+  let tg = trimmed.grid!
+  let tu = tg["mixedUp"] as! [String: [Int]], td = tg["mixedDown"] as! [String: [Int]]
+  check(tu["row"]! == [0] && td["row"]! == [2], "rows renumbered: up \(tu["row"]!), down \(td["row"]!)")
+  check(absoluteCell(tg, row: 0) == (0, 1) && absoluteCell(tg, row: 2) == (2, 1), "the same cells, found through the new rows")
+  check(trimmed.mixedCells == 2, "mixed cells counted over the kept cells")
+  check(!full.sectionsDropped, "nothing dropped when it all fits")
+
+  // Third attempt: the sections are emptied (still present) before the grid is dropped; the 13 columns are intact.
+  // `plain` has no thin cells, so there is no second key list to try (no identical rebuild).
+  let emptied = plain.serialized(floorY: 0, maxBytes: plainBytes - 1)
+  check(!emptied.gridDropped && emptied.sectionsDropped && emptied.mixedCells == 0 && emptied.cellsKept == 3 && emptied.gridBytesMeasured && emptied.gridBytes < plainBytes, "sections emptied: \(emptied.gridBytes) < \(plainBytes)")
+  let eg = emptied.grid!
+  check(["mixedUp", "mixedDown"].allSatisfy { (eg[$0] as! [String: [Int]]).values.allSatisfy { $0.isEmpty } } && (eg["slope"] as! [String: [Int]]).values.allSatisfy { $0.isEmpty }, "the three sections are present and empty")
+  let pg = plain.serialized(floorY: 0, maxBytes: .max).grid!
+  check(["ix", "iz", "upCount", "upMedianMm", "upMadMm", "downCount", "downMedianMm", "downMadMm", "downTiltDeciDeg", "rangeCm", "incidenceDeg", "firstTick", "lastTick"].allSatisfy { (eg[$0] as! [Int]) == (pg[$0] as! [Int]) }, "the 13 columns are identical with and without sections")
+  check((try! JSONSerialization.data(withJSONObject: eg)).count == emptied.gridBytes, "emptied grid: gridBytes is the measured JSON")
+  // The same with thin cells present: filter first (still over), then empty the sections, on the thick key list.
+  let both = mixedGrid(thin: true).serialized(floorY: 0, maxBytes: plainBytes - 1)
+  check(!both.gridDropped && both.sectionsDropped && both.cellsKept == 3 && both.cellsTotal == 8 && both.gridBytes == emptied.gridBytes, "thin cells removed and sections emptied: \(both.gridBytes)")
+  // Last: the grid is dropped when even the emptied grid does not fit.
+  let dropped = mixedGrid(thin: true).serialized(floorY: 0, maxBytes: emptied.gridBytes - 1)
+  check(dropped.gridDropped && dropped.grid == nil && dropped.mixedCells == 0 && !dropped.sectionsDropped && dropped.gridBytesMeasured, "dropped grid reports no mixed cells")
+  check(!plain.serialized(floorY: 0, maxBytes: emptied.gridBytes).gridDropped, "the emptied size itself fits")
+  print("sparse sections ok: \(full.gridBytes) bytes (\(strippedBytes) without the sections)")
+}
+
+/// A camera 1 m below a plane that faces down, tilted `tilt` degrees from straight down, its normal toward +Z (azimuth 0).
+func slopeFrame(tiltDeg: Double) -> DepthFrameCopy {
+  let t = tiltDeg * Double.pi / 180
+  let nn = SIMD3(0.0, -cos(t), sin(t)), p0 = SIMD3(0.0, 2.5, -1.5)
+  return frame(pose: pose(pitchDeg: 45, y: 1.5)) { _, _, dir, cam in Float(simd_dot(nn, p0 - cam) / simd_dot(nn, dir)) }
+}
+
+func testSlopeClass() {
+  // The class function at the 15 and 75 degree edges (tilt from straight down, normal toward the camera).
+  func cls(_ tilt: Double) -> LevelSurfaceClass { levelClassify(ny: -cos(tilt * Double.pi / 180)) }
+  check(cls(14) == .down && cls(16) == .slope && cls(74) == .slope && cls(76) == .wall && cls(0) == .down && cls(90) == .wall, "14 down, 16 slope, 74 slope, 76 wall")
+  check(levelClassify(ny: cos(45 * Double.pi / 180)) == .other && levelClassify(ny: 1) == .up && levelClassify(ny: 0) == .wall, "up-facing slants are none of the classes")
+  // And on real frames, ceiling planes at those tilts.
+  for (tilt, expectSlope) in [(14.0, false), (16.0, true), (74.0, true), (76.0, false)] {
+    var grid = LevelGrid()
+    let used = grid.accumulate(slopeFrame(tiltDeg: tilt), stride: 2, tick: 0)
+    check(grid.validSamples > 500, "\(tilt) degrees: valid samples \(grid.validSamples)")
+    if expectSlope {
+      check(grid.slopeSamples > 500 && grid.downSamples == 0 && grid.wallSamples == 0 && grid.upSamples == 0, "\(tilt) degrees is slope: \(grid.slopeSamples) down \(grid.downSamples) wall \(grid.wallSamples)")
+      check(used == grid.pointsUsed && used > 0 && used <= grid.slopeSamples && grid.slopeCells > 100, "slope samples are taken points: \(used)")
+      let slope = grid.serialized(floorY: 0).grid!["slope"] as! [String: [Int]]
+      let tilts = slope["tiltDeciDeg"]!, az = slope["azimuthDeg"]!
+      check(slope["row"]!.count == grid.slopeCells && tilts.allSatisfy { abs($0 - Int(tilt * 10)) <= 5 } && az.allSatisfy { abs($0) <= 1 }, "serialized tilt \(Set(tilts)), azimuth \(Set(az)) (+Z = 0)")
+      check(slope["count"]!.allSatisfy { $0 >= levelSlopeMinSamples } && levelSlopeMinSamples == 5, "only cells with >= 5 slope samples are serialized")
+    } else {
+      check(grid.slopeSamples == 0 && (tilt < 15 ? grid.downSamples > 500 : grid.wallSamples > 100), "\(tilt) degrees is not slope: down \(grid.downSamples) wall \(grid.wallSamples)")
+    }
+  }
+}
+
+func testSlopeCells() {
+  // Azimuth is the circular mean: 179 and -179 degrees average to 180, not 0.
+  var grid = LevelGrid()
+  func add(_ x: Double, _ azimuthDeg: Double, _ y: Double = 2.0, tilt: Double = 40) {
+    let a = azimuthDeg * Double.pi / 180
+    check(grid.addSlopeSample(x: x, z: 0.02, y: y, rangeM: 2.2, incidenceDeg: 25, tiltDeg: tilt, nx: sin(a), nz: cos(a), tick: 3), "slope sample taken")
+  }
+  for az in [179.0, -179.0, 179.0, -179.0, 179.0] { add(0.02, az) }
+  for az in [10.0, 20.0, 30.0, 10.0, 30.0] { add(0.07, az) }
+  for az in [90.0, 90.0, 90.0, 90.0, 90.0] { add(0.12, az) }
+  for az in [-170.0, 170.0, -170.0, 170.0, -170.0, 170.0] { add(0.17, az, tilt: 20) }
+  let g = grid.serialized(floorY: 0).grid!
+  let s = g["slope"] as! [String: [Int]]
+  func angular(_ a: Int, _ b: Int) -> Int { let d = abs(a - b) % 360; return min(d, 360 - d) }
+  check(s["row"]! == [0, 1, 2, 3] && s["count"]! == [5, 5, 5, 6], "four slope cells: \(s["count"]!)")
+  let az = s["azimuthDeg"]!
+  check(angular(az[0], 180) <= 1 && angular(az[1], 20) <= 1 && angular(az[2], 90) <= 1 && angular(az[3], 180) <= 1, "circular mean azimuths \(az)")
+  check(az.allSatisfy { $0 > -180 && $0 <= 180 }, "azimuth range (-180, 180]")
+  check(s["tiltDeciDeg"]! == [400, 400, 400, 200], "mean tilt in tenths of a degree: \(s["tiltDeciDeg"]!)")
+
+  // A slope-only cell: total includes the slope samples, so the means are finite (no NaN from a zero divisor).
+  let key = levelCellKey(ix: 0, iz: 0)!
+  let cell = grid.cells[key]!
+  check(cell.upCount == 0 && cell.downCount == 0 && cell.slopeCount == 5 && cell.total == 5, "slope-only cell, total 5")
+  check(near(Double(cell.rangeCmSum) / Double(cell.total), 220, 0.01) && near(Double(cell.incidenceDegSum) / Double(cell.total), 25, 0.01), "means include the slope samples")
+  let out = grid.serialized(floorY: 0)
+  check(out.nonFinite == 0 && (g["rangeCm"] as! [Int])[0] == 220 && (g["incidenceDeg"] as! [Int])[0] == 25 && (g["upMedianMm"] as! [Int])[0] == levelGridSentinel && (g["downTiltDeciDeg"] as! [Int])[0] == levelGridSentinel, "slope-only cell serializes finite means and sentinels for the absent surfaces")
+  check((g["upCount"] as! [Int])[0] == 0 && grid.summaries(floorY: 0).allSatisfy { $0.rangeCm.isFinite && $0.upMedianMm == nil && $0.downMedianMm == nil }, "summaries are finite, without up/down medians")
+  check(levelHistograms(grid.summaries(floorY: 0)).range.isEmpty, "slope-only cells add no zero-weight range bins")
+  check(grid.slopeCells == 4, "slopeCells counts cells with >= 5 slope samples")
+  grid.addSlopeSample(x: 0.52, z: 0.02, y: 2, rangeM: 2, incidenceDeg: 25, tiltDeg: 40, nx: 0, nz: 1, tick: 3)
+  for _ in 0..<3 { grid.addSlopeSample(x: 0.52, z: 0.02, y: 2, rangeM: 2, incidenceDeg: 25, tiltDeg: 40, nx: 0, nz: 1, tick: 3) }
+  check(grid.cells[levelCellKey(ix: 10, iz: 0)!]!.slopeCount == 4 && grid.slopeCells == 4 && (grid.serialized(floorY: 0).grid!["slope"] as! [String: [Int]])["row"]!.count == 4, "4 slope samples: neither serialized nor counted")
+  // Slope samples join a cell that also has floor samples; the total counts both.
+  for k in 0..<3 { grid.addSample(x: 0.02, z: 0.02, y: 0.01 * Double(k), up: true, rangeM: 1, incidenceDeg: 5, tiltDeg: 0, tick: 9) }
+  check(grid.cells[key]!.total == 8 && (grid.serialized(floorY: 0).grid!["upCount"] as! [Int]).first == 3, "up and slope samples in one cell")
+
+  // Lazy reservoir: two stray slope samples cost count and sums only and are not serialized; the third starts it.
+  var lazy = LevelGrid()
+  let k0 = levelCellKey(ix: 0, iz: 0)!
+  lazy.addSlopeSample(x: 0.02, z: 0.02, y: 2.0, rangeM: 2, incidenceDeg: 20, tiltDeg: 30, nx: 0, nz: 1, tick: 1)
+  lazy.addSlopeSample(x: 0.02, z: 0.02, y: 2.1, rangeM: 2, incidenceDeg: 20, tiltDeg: 30, nx: 0, nz: 1, tick: 2)
+  check(lazy.cells[k0]!.slopeCount == 2 && lazy.slopes[k0]!.heights.isEmpty && lazy.slopes[k0]!.heights.capacity == 0, "2 samples: no reservoir")
+  check((lazy.serialized(floorY: 0).grid!["slope"] as! [String: [Int]])["row"]!.isEmpty && lazy.slopeCells == 0, "2 samples: not serialized")
+  lazy.addSlopeSample(x: 0.02, z: 0.02, y: 2.3, rangeM: 2, incidenceDeg: 20, tiltDeg: 30, nx: 0, nz: 1, tick: 3)
+  check(lazy.slopes[k0]!.heights == [2300] && lazy.slopeCells == 0 && (lazy.serialized(floorY: 0).grid!["slope"] as! [String: [Int]])["row"]!.isEmpty, "the reservoir starts at the third sample, but 3 samples are not serialized")
+  lazy.addSlopeSample(x: 0.02, z: 0.02, y: 2.4, rangeM: 2, incidenceDeg: 20, tiltDeg: 30, nx: 0, nz: 1, tick: 3)
+  lazy.addSlopeSample(x: 0.02, z: 0.02, y: 2.5, rangeM: 2, incidenceDeg: 20, tiltDeg: 30, nx: 0, nz: 1, tick: 3)
+  let fifth = lazy.serialized(floorY: 0).grid!["slope"] as! [String: [Int]]
+  check(lazy.slopes[k0]!.heights == [2300, 2400, 2500] && lazy.slopeCells == 1 && fifth["row"]! == [0] && fifth["count"]! == [5] && fifth["medianMm"]! == [2400] && fifth["madMm"]! == [100], "the fifth sample serializes it with 3 heights: \(fifth)")
+  for k in 0..<200 { lazy.addSlopeSample(x: 0.02, z: 0.02, y: 2.0 + 0.001 * Double(k), rangeM: 2, incidenceDeg: 20, tiltDeg: 30, nx: 0, nz: 1, tick: 4) }
+  check(lazy.slopes[k0]!.heights.count == levelReservoirSize && lazy.cells[k0]!.slopeCount == 205, "reservoir capped at 24")
+  var again = LevelGrid()
+  again.addSlopeSample(x: 0.02, z: 0.02, y: 2.0, rangeM: 2, incidenceDeg: 20, tiltDeg: 30, nx: 0, nz: 1, tick: 1)
+  again.addSlopeSample(x: 0.02, z: 0.02, y: 2.1, rangeM: 2, incidenceDeg: 20, tiltDeg: 30, nx: 0, nz: 1, tick: 2)
+  again.addSlopeSample(x: 0.02, z: 0.02, y: 2.3, rangeM: 2, incidenceDeg: 20, tiltDeg: 30, nx: 0, nz: 1, tick: 3)
+  again.addSlopeSample(x: 0.02, z: 0.02, y: 2.4, rangeM: 2, incidenceDeg: 20, tiltDeg: 30, nx: 0, nz: 1, tick: 3)
+  again.addSlopeSample(x: 0.02, z: 0.02, y: 2.5, rangeM: 2, incidenceDeg: 20, tiltDeg: 30, nx: 0, nz: 1, tick: 3)
+  for k in 0..<200 { again.addSlopeSample(x: 0.02, z: 0.02, y: 2.0 + 0.001 * Double(k), rangeM: 2, incidenceDeg: 20, tiltDeg: 30, nx: 0, nz: 1, tick: 4) }
+  check(again.slopes[k0]!.heights == lazy.slopes[k0]!.heights, "the reservoir slots are deterministic")
+
+  // Refused input: non-finite, no horizontal normal, off range.
+  var bad = LevelGrid()
+  check(!bad.addSlopeSample(x: .nan, z: 0, y: 2, rangeM: 1, incidenceDeg: 0, tiltDeg: 30, nx: 0, nz: 1, tick: 0)
+        && !bad.addSlopeSample(x: 0, z: 0, y: 2, rangeM: 1, incidenceDeg: 0, tiltDeg: 30, nx: 0, nz: 0, tick: 0)
+        && !bad.addSlopeSample(x: 0, z: 0, y: 2, rangeM: 1, incidenceDeg: 0, tiltDeg: .infinity, nx: 0, nz: 1, tick: 0)
+        && !bad.addSlopeSample(x: 0, z: 0, y: 40, rangeM: 1, incidenceDeg: 0, tiltDeg: 30, nx: 0, nz: 1, tick: 0)
+        && bad.cells.isEmpty && bad.heightOutOfRange == 1, "bad slope samples refused")
+
+  // Non-finite sums are written as the sentinel and counted.
+  var poisoned = grid
+  poisoned.slopes[levelCellKey(ix: 1, iz: 0)!]!.tiltDegSum = .nan
+  poisoned.slopes[levelCellKey(ix: 2, iz: 0)!]!.sinSum = .nan
+  let p = poisoned.serialized(floorY: 0), ps = p.grid!["slope"] as! [String: [Int]]
+  check(p.nonFinite == 2 && ps["tiltDeciDeg"]![1] == levelGridSentinel && ps["azimuthDeg"]![2] == levelGridSentinel && ps["tiltDeciDeg"]![0] == 400, "non-finite slope sums -> sentinel, counted: \(p.nonFinite)")
+  print("slope cells ok")
+}
+
+func testSlopeOnlyColumns() {
+  // What an old reader meets in the 13 columns for a cell that only saw slope samples.
+  var grid = LevelGrid()
+  for k in 0..<5 { grid.addSlopeSample(x: 0.02, z: 0.02, y: 2.2, rangeM: 2.4, incidenceDeg: 31, tiltDeg: 35, nx: 1, nz: 0, tick: 7 + k) }
+  let out = grid.serialized(floorY: 0), g = out.grid!
+  func col(_ name: String) -> [Int] { g[name] as! [Int] }
+  let names = ["ix", "iz", "upCount", "upMedianMm", "upMadMm", "downCount", "downMedianMm", "downMadMm", "downTiltDeciDeg", "rangeCm", "incidenceDeg", "firstTick", "lastTick"]
+  check(names.allSatisfy { col($0).count == 1 } && out.nonFinite == 0, "one row in each of the 13 columns")
+  check(col("upCount") == [0] && col("downCount") == [0], "no up or down samples")
+  check([col("upMedianMm"), col("upMadMm"), col("downMedianMm"), col("downMadMm"), col("downTiltDeciDeg")].allSatisfy { $0 == [levelGridSentinel] }, "absent surfaces are the sentinel")
+  check(col("rangeCm") == [240] && col("incidenceDeg") == [31] && col("firstTick") == [7] && col("lastTick") == [11], "finite means over the slope samples, ticks")
+}
+
+func testSlopeCapShare() {
+  // The 80 % rule on a cap of 10 cells: a slope sample may create a cell only while fewer than 8 exist.
+  var grid = LevelGrid(cellCap: 10)
+  for i in 0..<8 { check(grid.addSlopeSample(x: Double(i) * 0.05 + 0.02, z: 0.02, y: 2, rangeM: 2, incidenceDeg: 5, tiltDeg: 30, nx: 0, nz: 1, tick: 0), "slope cell \(i)") }
+  check(grid.cells.count == 8, "8 cells")
+  check(!grid.addSlopeSample(x: 0.5, z: 0.02, y: 2, rangeM: 2, incidenceDeg: 5, tiltDeg: 30, nx: 0, nz: 1, tick: 0) && grid.slopeSamplesRefused == 1 && grid.cellCapHit == 0 && grid.cells.count == 8, "the 9th slope cell is refused, not counted as a cap hit")
+  check(grid.addSlopeSample(x: 0.02, z: 0.02, y: 2, rangeM: 2, incidenceDeg: 5, tiltDeg: 30, nx: 0, nz: 1, tick: 0) && grid.cells.count == 8, "an existing slope cell keeps taking samples")
+  check(grid.addSample(x: 0.5, z: 0.02, y: 0, up: true, rangeM: 2, incidenceDeg: 5, tiltDeg: 0, tick: 0) && grid.addSample(x: 0.55, z: 0.02, y: 0, up: true, rangeM: 2, incidenceDeg: 5, tiltDeg: 0, tick: 0) && grid.cells.count == 10, "floor and ceiling cells use the rest of the cap")
+  check(!grid.addSample(x: 0.62, z: 0.02, y: 0, up: true, rangeM: 2, incidenceDeg: 5, tiltDeg: 0, tick: 0) && grid.cellCapHit == 1, "the hard cap still counts")
+  check(grid.addSlopeSample(x: 0.5, z: 0.02, y: 2, rangeM: 2, incidenceDeg: 5, tiltDeg: 30, nx: 0, nz: 1, tick: 0), "above 80 %, a slope sample still joins an existing floor cell")
+  // At the real cap: 96 000 slope cells fit, the next is refused.
+  var big = LevelGrid()
+  var taken = 0
+  for ix in 0..<400 { for iz in 0..<250 where big.addSlopeSample(x: Double(ix) * 0.05 + 0.025, z: Double(iz) * 0.05 + 0.025, y: 2, rangeM: 2, incidenceDeg: 5, tiltDeg: 30, nx: 1, nz: 0, tick: 0) { taken += 1 } }
+  check(taken == levelGridCellCap * 8 / 10 && big.cells.count == 96_000 && big.slopeSamplesRefused == 400 * 250 - 96_000 && big.cellCapHit == 0, "80 % of 120 000: \(taken)")
+  // The cell record stays 48 bytes (the slope sums live beside it).
+  check(MemoryLayout<LevelGridCell>.stride == 48, "LevelGridCell stride \(MemoryLayout<LevelGridCell>.stride)")
+  print("slope cap share ok")
+}
+
 func footprintMB() -> Double {
   var info = task_vm_info_data_t()
   var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
@@ -577,6 +876,7 @@ struct LevelGridTests {
     testFarRoomOriginForm(); testApplyingHeight(); testWallStoreBucketCaps(); testCoarsePeakRecentre()
     testNegativeCellKeys(); testSlantedIsNeitherClass(); testHuberWeights(); testAlongWallSlack(); testFineWindow()
     testNits()
+    testModeSplit(); testSparseSections(); testSlopeClass(); testSlopeCells(); testSlopeOnlyColumns(); testSlopeCapShare()
     print("LevelGridTests: all checks passed")
   }
 }

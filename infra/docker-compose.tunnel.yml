@@ -32,6 +32,16 @@ services:
     image: renoda/api:${IMAGE_TAG:-local}
     pull_policy: never
 
+  matcher:
+    # M9-4: the image deploy.sh built (never pulled); started only with `--profile matcher`.
+    image: renoda/api:${IMAGE_TAG:-local}
+    pull_policy: never
+
+  vector-backfill:
+    # M9-4: the image deploy.sh built (never pulled); a one-off run, profile ops.
+    image: renoda/api:${IMAGE_TAG:-local}
+    pull_policy: never
+
   api:
     image: renoda/api:${IMAGE_TAG:-local}
     pull_policy: build

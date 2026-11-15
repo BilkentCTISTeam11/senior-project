@@ -41,6 +41,7 @@
     "ASSET_NOT_VALIDATED": "3D model henüz doğrulanmadı.",
     "ASSET_NOT_EDITABLE": "Bu sürümün gömme derinliği artık düzenlenemez.",
     "ASSET_REVISION_STALE": "Bu sürüm sen bakarken değişti. Sayfayı yenileyip tekrar dene.",
+    "ASSET_DRAPE_METADATA": "Bu ürünün sarkma bilgisi var; model sürümü bu ekrandan değiştirilemez.",
     "RECESS_INVALID": "Gömme derinliği bu modele uymuyor (dikdörtgen kenar ve ölçülen yükseklik gerekir).",
     "RULE_REVISION_STALE": "Bu kategori kuralı sen bakarken değişti. Sayfayı yenileyip tekrar dene.",
     "ASSET_FORMAT": "Model dosyası GLB, glTF, OBJ, FBX veya USDZ olmalı.",

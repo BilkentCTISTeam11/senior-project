@@ -3,7 +3,7 @@
  * editor (placement, low-light warning, quota display) and the API (server-enforced quota exemption) agree by construction.
  */
 import { type FixtureLight, type RoomDocument, type SceneDocument, type Vec2 } from '@keyif/scene-schema';
-import { ceilingFrameOpenPolygon } from './ceilingAreas';
+import { ceilingAreaOutline, ceilingFrameOpenPolygon } from './ceilingAreas';
 import { minCeilingOverFootprint } from './ceilingSurface';
 import { footprintCorners } from './geometry';
 import {
@@ -181,15 +181,8 @@ function obstaclesOf(
     points.forEach((a, i) => edges.push({ a, b: points[(i + 1) % points.length]!, clearance }));
   // A footprint may sit inside a dropped area, never across its edge.
   for (const area of room.ceilingAreas ?? []) {
-    ring(
-      [
-        [area.x, area.z],
-        [area.x + area.width, area.z],
-        [area.x + area.width, area.z + area.depth],
-        [area.x, area.z + area.depth],
-      ],
-      footprintRadius + ceilingEdge,
-    );
+    // The area's real outline (LV-5c polygon, split side or the rectangle), not its bounding box.
+    ring(ceilingAreaOutline(area), footprintRadius + ceilingEdge);
   }
   if (room.ceilingFrame) {
     const open = ceilingFrameOpenPolygon(room.floorPolygon, room.ceilingFrame);
