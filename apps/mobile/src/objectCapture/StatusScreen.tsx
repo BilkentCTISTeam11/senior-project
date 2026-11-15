@@ -12,7 +12,7 @@ import { ErrorText } from '../ui/ErrorText';
 import { AppBar, Button, Screen, Spinner } from '../ui';
 import { useVendorMe } from '../vendor/vendor.api';
 import { ScanAdviceCard, useAdviceEntries, type AdviceView } from './AdviceCard';
-import { aiReviewPending, vendorAiReviewOf } from './aiReview';
+import { aiReviewPending, closedSideAdviceOf, vendorAiReviewOf } from './aiReview';
 import { assetReasonText } from './assetReason';
 import { canScanVendorProduct, isScanId, isProcessingAsset, type ScanAsset } from './model';
 import { holdEvidenceForCloseUp, resendWithCloseUps } from './evidenceUpload';
@@ -195,6 +195,9 @@ function ScanStatus({ productId, assetId, productName, cleanupFailed }: {
   const modelTimedOut = timedOut && processing;
   const advice = useScanAdvice(asset?.aiReview);
   const adviceReady = advice !== null && advice !== 'PENDING';
+  // OC-07 07e: the closed-side flag's advice (owner-approved 2026-11-15), once the model shown is done: not while a root is
+  // being completed, whose repair child may withhold it (a back panel on the side the camera never saw).
+  const closedSideEntries = entriesOf(asset && !processing ? closedSideAdviceOf(asset.repairReview) : []);
   // While this screen still waits for the model, its repair or its tips: the result reaches the web panel's model page
   // (status, reason, versions with the repair child, tips) whether or not the screen stays open.
   const waiting = !error && !timedOut && (processing || advice === 'PENDING');
@@ -214,7 +217,7 @@ function ScanStatus({ productId, assetId, productName, cleanupFailed }: {
   // Rule 28 (b): a model turned down for its size opens the product's own page, where the listed size is corrected (and the
   // stored scan can be checked again against it from the model page); anything else opens the model page.
   const panelPath = reason && asset && hasScaleMismatch(asset.rejectionReason) ? `/vendor/products/${productId}` : `/vendor/products/${productId}/model`;
-  useAnnouncement([!processing ? statusText : '', reason, cleanupFailed ? t('objectCapture.flow.cleanupFailed') : '', modelTimedOut ? t('objectCapture.flow.pollTimeout') : '', error ? t('objectCapture.flow.statusError') : '', adviceReady || leaveEntries.length > 0 ? t('objectCapture.advice.title') : ''].filter(Boolean).join('. ') || null);
+  useAnnouncement([!processing ? statusText : '', reason, cleanupFailed ? t('objectCapture.flow.cleanupFailed') : '', modelTimedOut ? t('objectCapture.flow.pollTimeout') : '', error ? t('objectCapture.flow.statusError') : '', adviceReady || leaveEntries.length > 0 || closedSideEntries.length > 0 ? t('objectCapture.advice.title') : ''].filter(Boolean).join('. ') || null);
   return <Screen scroll padded={false}>
     <AppBar title={t('objectCapture.flow.statusTitle')} back safeArea={false} />
     <View style={{ padding: spacing.gutter, gap: spacing[4] }} testID="object-capture-status">
@@ -231,6 +234,7 @@ function ScanStatus({ productId, assetId, productName, cleanupFailed }: {
       <Text testID="object-capture-status-error" accessibilityRole={error ? 'alert' : 'text'} accessibilityLiveRegion="assertive" maxFontSizeMultiplier={MAX_FONT_SCALE}>{error ? t('objectCapture.flow.statusError') : ''}</Text>
       {error && !timedOut && <Button accessibilityLabel={t('common.retry')} variant="secondary" onPress={startPolling}>{t('common.retry')}</Button>}
       {leaveEntries.length > 0 && <ScanAdviceCard testID="object-capture-leave-check" advice={{ entries: leaveEntries, band: null, none: false }} stopped={false} footer={closeUps.footer} />}
+      {closedSideEntries.length > 0 && <ScanAdviceCard testID="object-capture-closed-side" advice={{ entries: closedSideEntries, band: null, none: false }} stopped={false} />}
       {advice && <ScanAdviceCard advice={advice} stopped={timedOut || error} />}
       {previewUrl && <Button testID="object-capture-preview" accessibilityLabel={t('objectCapture.flow.preview')} variant="secondary" loading={arBusy} onPress={() => { void openPreview(); }}>{t('objectCapture.flow.preview')}</Button>}
       {!!arError && <ErrorText testID="object-capture-preview-error">{arError}</ErrorText>}

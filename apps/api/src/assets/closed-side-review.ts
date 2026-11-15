@@ -1,18 +1,19 @@
-import { CAPTURE_PROPOSED_ADVICE_CODES } from '@keyif/scene-schema';
+import { CAPTURE_CLOSED_SIDE_ADVICE_CODES } from '@keyif/scene-schema';
 
 /**
  * OC-07 07e: the closed-side flag as the asset routes show it (vendor and admin alike), from the worker's record in
  * `repair_metadata.closedSide` (`apps/worker/src/repair/closed-side.ts`). Never a repair: it says that a side the camera
  * may never have seen was closed by the reconstruction, and why it is suspected. The measured numbers stay in the database.
  *
- * `advice` holds the vendor's advice entry. Its code (`SIDE_NOT_SHOT`) is still a proposed one (scene-schema
- * `CAPTURE_PROPOSED_ADVICE_CODES`), so no client shows it until the owner has read its sentence.
+ * `advice` holds the vendor's advice entry. Its code (`SIDE_NOT_SHOT`, scene-schema `CAPTURE_CLOSED_SIDE_ADVICE_CODES`) is
+ * in the shared list with its sentences (owner-approved 2026-11-15), so the web model page and the phone's status screen
+ * show it. It is code's alone: no model's answer schema holds it.
  */
 export const CLOSED_SIDE_CODE = 'CLOSED_SIDE_SUSPECTED';
 export const CLOSED_SIDE_BASES = ['PHONE_NO_SCAN_PASS', 'FILE_SIGNALS'] as const;
 export const CLOSED_SIDE_SIDES = ['front', 'back', 'left', 'right'] as const;
 export const CLOSED_SIDE_PHONE = ['NO_SCAN_PASS', 'SCAN_PASS', 'UNKNOWN'] as const;
-const [SIDE_NOT_SHOT] = CAPTURE_PROPOSED_ADVICE_CODES;
+const [SIDE_NOT_SHOT] = CAPTURE_CLOSED_SIDE_ADVICE_CODES;
 
 export interface ClosedSideReview {
   suspected: boolean;

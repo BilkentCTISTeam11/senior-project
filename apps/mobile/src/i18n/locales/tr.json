@@ -2632,7 +2632,7 @@
       "walkHint": "Ürünün etrafında ulaşabildiğin kadar yavaşça dolaş ve kadrajda tut.",
       "flipHint": "Tarama duraklatılmışken nesneyi çevir, sonra yeni turu başlat.",
       "finishLocked": "En az %min% fotoğraf sonra bitirebilirsin (şu an %n%).",
-      "finishAnytime": "Ulaşabildiğin kadar dolaş; arkası ve altı sunucuda kapatılacak. İstediğin zaman Bitir.",
+      "finishAnytime": "Ulaşabildiğin kadar dolaş; çekmediğin taraflar modelde doğru çıkmayabilir. İstediğin zaman Bitir.",
       "cancelConfirmTitle": "Taramayı silmek istediğine emin misin?",
       "cancelConfirmDelete": "Taramayı sil",
       "cancelConfirmKeep": "Taramaya devam et",
@@ -2725,7 +2725,7 @@
         "lighting": "Sabit ve dengeli ışık kullan.",
         "surface": "Nesneyi düz, mat ve nesneden farklı renkte bir zemine koy (desenli halı olmasın).",
         "walk": "Ürünün etrafında ulaşabildiğin kadar yavaşça dolaş ve kadrajda tut; tam tur gerekmez.",
-        "server": "Ürünü çevirme. Ulaşamadığın arka, üst ve alt yüzeyler (örneğin duvara dayalıysa) sunucuda kapatılacak."
+        "server": "Ürünü çevirme. Ulaşamadığın taraflar modelde tahmin edilir ve doğru çıkmayabilir; ulaşabildiğin her tarafı çek."
       },
       "start": "Ürün taramasını başlat",
       "keepOpen": "Bu işlem birkaç dakika sürebilir. Model hazır olana kadar uygulamayı açık tut.",

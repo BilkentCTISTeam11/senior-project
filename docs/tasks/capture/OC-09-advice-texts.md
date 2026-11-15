@@ -1,8 +1,9 @@
 # OC-09 S1 — capture advice texts, for the owner's reading
 
 Status: draft texts, third pass (2026-11-15, after the review of the second). The owner reads every Turkish sentence before the release that shows
-them to vendors (`OC-09-review-ui.md` D8, "Release gate"). Nothing here is shown to a vendor yet: the judge and the
-pre-check are switched off for vendors.
+them to vendors (`OC-09-review-ui.md` D8, "Release gate"). The judge and the pre-check are switched off for vendors,
+so their sentences are not shown to a vendor yet. The closed-side flag's sentence (`SIDE_NOT_SHOT`, owner-approved
+2026-11-15) does not depend on that switch: it is shown whenever the worker's flag gives it.
 
 **Generated from** `packages/scene-schema/src/captureAdviceTexts.tr.json` and `.en.json`, which are the source of
 truth. A change is made in the JSON files (then `pnpm --filter @keyif/scene-schema build`) and the tables below are
@@ -40,9 +41,10 @@ one says when each sentence is given.
 | `PHOTO_NOT_FRONTAL` | İlk fotoğraftan ölçü karşılaştırılamadı; ilk fotoğrafta ön yüzün tamamını tam karşıdan çekin. | The size could not be compared from the first photo; in the first photo, shoot the whole front straight on. |
 | `SHOOT_BLURRED` | Bu çekimin fotoğraflarının çoğu bulanık; telefonu daha yavaş hareket ettirerek yeniden çekin. | Most photos of this shoot are blurred; shoot again moving the phone more slowly. |
 | `TAKE_CLOSEUP` | Bu bölüm çekimin fotoğraflarında seçilemiyor; yakından bir fotoğrafını çekin. | This part cannot be made out in the photos of the shoot; take a photo of it from close up. |
+| `SIDE_NOT_SHOT` | Ürünün bir tarafı çekilmemiş görünüyor; modelde o taraf doğru olmayabilir. O tarafı da çekebiliyorsanız yeniden çekin. | One side of the product seems not to have been shot; the model may not be right on that side. If you can shoot that side too, shoot again. |
 
-When each is given (from `apps/api/src/capture-ai/judge-prompt.ts`, `precheck-prompt.ts`, `precheck-rules.ts` and
-`leave-check-rules.ts`):
+When each is given (from `apps/api/src/capture-ai/judge-prompt.ts`, `precheck-prompt.ts`, `precheck-rules.ts`,
+`leave-check-rules.ts` and `apps/api/src/assets/closed-side-review.ts`):
 
 - `RESHOOT_MORE_LIGHT` (judge): the model or one side of it is dark, or its texture is blurred as dim light leaves it.
 - `RESHOOT_SOFTER_LIGHT` (judge): hard highlights or hard-edged shadows are painted into the model's surface.
@@ -75,8 +77,13 @@ When each is given (from `apps/api/src/capture-ai/judge-prompt.ts`, `precheck-pr
 - `TAKE_CLOSEUP` (leave check, code): a part the product visibly has (handle, leg, edge or surface) is not sharp or near
   enough in any kept scan photo; at most two, each with its part label. It asks for a photo of that part now, not for a
   new shoot (`ADD_CLOSEUP` does). Until the phone can take that photo (OC-06 06f) the sentence is shown as text.
+- `SIDE_NOT_SHOT` (closed-side flag, code; OC-07 07e): given by the worker's closed-side flag, when the phone reports
+  no completed scan pass or the file shows a closed side much coarser and plainer than its opposite. It is withheld on a
+  repair child whose repair added a back panel when the flag is the phone's alone (that panel is the side the camera
+  never saw). It promises no repair. Shown on the web model page and on the phone's status screen.
 
 The two leave-check sentences were read and approved by the owner on 2026-11-15 (OC-00 rule 25 (b)).
+The `SIDE_NOT_SHOT` sentences: owner-approved 2026-11-15.
 
 ## Part labels
 

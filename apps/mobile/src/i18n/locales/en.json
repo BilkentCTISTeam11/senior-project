@@ -2640,7 +2640,7 @@
       "walkHint": "Walk slowly as far round the product as you can and keep it in view.",
       "flipHint": "Flip the object while capture is paused, then start the next pass.",
       "finishLocked": "You can finish after at least %min% photos (now %n%).",
-      "finishAnytime": "Walk as far round as you can; the back and bottom will be closed on the server. Finish whenever you like.",
+      "finishAnytime": "Walk as far round as you can; sides you did not shoot may not be right in the model. Finish whenever you like.",
       "cancelConfirmTitle": "Are you sure you want to delete this scan?",
       "cancelConfirmDelete": "Delete scan",
       "cancelConfirmKeep": "Keep scanning",
@@ -2733,7 +2733,7 @@
         "lighting": "Use steady, even lighting.",
         "surface": "Place the object on a plain, matte surface that contrasts with it (not a patterned rug).",
         "walk": "Walk slowly as far round the product as you can and keep it in view; a full circle is not needed.",
-        "server": "Do not flip the product. The back, top and bottom you cannot reach (for example against a wall) will be closed on the server."
+        "server": "Do not flip the product. Sides you cannot reach are guessed in the model and may not be right; shoot every side you can reach."
       },
       "start": "Start product scan",
       "keepOpen": "This can take a few minutes. Keep the app open until the model is ready.",

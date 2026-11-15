@@ -16,6 +16,7 @@
   "PHOTO_NOT_FRONTAL": "The size could not be compared from the first photo; in the first photo, shoot the whole front straight on.",
   "SHOOT_BLURRED": "Most photos of this shoot are blurred; shoot again moving the phone more slowly.",
   "TAKE_CLOSEUP": "This part cannot be made out in the photos of the shoot; take a photo of it from close up.",
+  "SIDE_NOT_SHOT": "One side of the product seems not to have been shot; the model may not be right on that side. If you can shoot that side too, shoot again.",
   "part": {
     "HANDLE": "handle",
     "LEG": "leg",

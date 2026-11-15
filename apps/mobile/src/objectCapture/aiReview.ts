@@ -21,5 +21,15 @@ export function vendorAiReviewOf(value: unknown): VendorAiReview | null {
   };
 }
 
+/**
+ * OC-07 07e: the advice entries of the closed-side flag (`repairReview.closedSide.advice`, `SIDE_NOT_SHOT`) that this
+ * build knows. Nothing else of the flag or of `repairReview` is read. [] for absent or any other shape.
+ */
+export function closedSideAdviceOf(repairReview: unknown): CaptureAdvice[] {
+  const object = (value: unknown): Record<string, unknown> | null =>
+    value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
+  return captureAdviceListOf(object(object(repairReview)?.closedSide)?.advice);
+}
+
 /** OC-06 06c-4: the status screen keeps polling past ADMIN_REVIEW while the tips are still coming. */
 export const aiReviewPending = (value: unknown): boolean => vendorAiReviewOf(value)?.status === 'PENDING';

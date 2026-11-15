@@ -5,7 +5,8 @@ export type ScanAssetStatus = 'PENDING' | 'CONVERTING' | 'VALIDATING' | 'ADMIN_R
 // `repairedAssetId` (OC-07 D1): the repair child the worker made from this root, or null; `repair`: whether one follows
 // ('CHILD' | 'CHECKING' | 'NONE' | null, `repairFollowState` in the API). Both read only by `repairFollowOf`.
 // `usdzUrl` (OC-00 rule 28 a): the server's USDZ of this version, read only by `scanPreviewOf`.
-export type ScanAsset = { id: string; status: ScanAssetStatus; rejectionReason: string | null; aiReview?: unknown; repairedAssetId?: unknown; repair?: unknown; usdzUrl?: unknown };
+// `repairReview` (OC-07 07e): read only by `closedSideAdviceOf`, for the closed-side flag's advice entries.
+export type ScanAsset = { id: string; status: ScanAssetStatus; rejectionReason: string | null; aiReview?: unknown; repairedAssetId?: unknown; repair?: unknown; usdzUrl?: unknown; repairReview?: unknown };
 // `kind`: only OBJECT products take a 3D model (surface finishes are rejected by the vendor upload gate).
 // `width`, `depth`, `height`: the listed size in metres (rule 28 b); absent from an older server.
 export type ScanProduct = { id: string; name: string; kind?: string; thumbnailUrl: string | null; asset: ScanAsset | null; width?: unknown; depth?: unknown; height?: unknown };

@@ -483,20 +483,26 @@ The web (not changed here; another agent) needs:
   - the code;
   - the basis: the phone reports no completed pass, or the file shows a closed, coarse, plain side;
   - the side when there is one ("in the render called *back*").
-- **The vendor's model page.** The advice entry, through the shared advice texts, once the code is in the shared list
-  (below).
+- **The vendor's model page.** The advice entry, through the shared advice texts (the code is in the shared list,
+  below).
 - `captureFacts` may be shown to the admin as "pass completed: yes/no/unknown, N shots, N passes".
 
-**The vendor's sentence is not shipped yet.** The code `SIDE_NOT_SHOT` and its proposed sentences are in
-`packages/scene-schema` as `CAPTURE_PROPOSED_ADVICE_CODES` / `CAPTURE_PROPOSED_ADVICE_TEXTS`. They are not in
-`CAPTURE_ADVICE_CODES` and not in the texts the clients merge, so no client shows them: `captureAdviceOf` leaves an
-unknown code out. When the owner has read the sentence, it joins the shared list in one move:
+**The vendor's sentence is released (owner-approved 2026-11-15).** The code `SIDE_NOT_SHOT` is in
+`packages/scene-schema` as its own small group, `CAPTURE_CLOSED_SIDE_ADVICE_CODES`, spread into `CAPTURE_ADVICE_CODES`
+(like `CAPTURE_LEAVE_CHECK_ADVICE_CODES`). Its sentences are in `captureAdviceTexts.tr.json` / `.en.json` and in
+`OC-09-advice-texts.md`. The proposed-code mechanism (`CAPTURE_PROPOSED_ADVICE_CODES` / `CAPTURE_PROPOSED_ADVICE_TEXTS`)
+is removed; nothing else used it.
 
-- the list;
-- the two JSON files;
-- the row in `OC-09-advice-texts.md`.
+The code is code's alone. It is in no enum of the judge's, the pre-check's or the leave check's answer schema, and the
+tests of those schemas pin that. No prompt or schema version changes: the models' enums are the same.
 
-Until then the vendor's response carries the code and the admin sees the flag. The proposed sentences:
+It is shown to the vendor:
+
+- on the web model page (`closedSide.advice` through `CaptureAdviceList`);
+- on the phone's status screen, in its own "Çekim önerileri" card. It is not shown while a root is still being
+  completed, because its repair child may withhold it.
+
+The approved sentences:
 
 - tr: "Ürünün bir tarafı çekilmemiş görünüyor; modelde o taraf doğru olmayabilir. O tarafı da çekebiliyorsanız yeniden
   çekin."
@@ -540,7 +546,10 @@ Until then the vendor's response carries the code and the admin sees the flag. T
 
   An opt-in test runs on a real scan given by `CLOSED_SIDE_REAL_SCAN=/abs/path.glb`, read-only, without copying it into
   the repo.
-- **Scene-schema:** the proposed code is outside the shipped lists, and its sentences follow the shared rules.
+- **Scene-schema:** the closed-side code is in the shipped list with the approved sentences, and in no other source's
+  list (released 2026-11-15; before that, a test pinned it outside the shipped lists).
+- **Mobile jest:** the status screen shows the sentence in its own card, shows nothing else of the flag, and shows
+  nothing while a root is being completed.
 
 ### Not verified
 
@@ -557,6 +566,8 @@ Until then the vendor's response carries the code and the admin sees the flag. T
    - (b) Show the approved `RESHOOT_SIDE_PASS` now. It is less exact: it says "walk round more", which a vendor
      against a wall cannot do.
    - (c) Ship the proposed sentence unread.
+   - **Answered 2026-11-15: (a).** The owner read and approved the sentences; they are released (owner-approved
+     2026-11-15).
 2. **Judge version bump.** `judge-v2` makes every scan in admin review with consented evidence eligible for one new
    automatic judgement after the deploy, under the daily caps and the spending ceiling.
    - (a, recommended) Accept.
@@ -576,8 +587,9 @@ Until then the vendor's response carries the code and the admin sees the flag. T
      admin flag stays.
    - (b) Show it there too.
 7. **The phone's own texts.** `objectCapture.tips.server` and `objectCapture.native.finishAnytime` promise that the
-   server closes what was not shot. That is untrue for a side the reconstruction closed by itself. Replacements are
-   proposed in the report of this part and are not changed here.
+   server closes what was not shot. That is untrue for a side the reconstruction closed by itself.
+   - **Answered 2026-11-15.** Both texts were replaced with owner-approved wording (owner-approved 2026-11-15); see
+     OC-06 06d-3. The keys are `objectCapture.flow.tips.server` and `objectCapture.native.finishAnytime`.
 
 ### As built on the web (2026-11-15, night; not committed)
 
@@ -589,8 +601,8 @@ Until then the vendor's response carries the code and the admin sees the flag. T
     are stored on the root only.
   - Parsing is in `components/capture/closedSide.ts`.
 - **The vendor's model page** shows `closedSide.advice` through `CaptureAdviceList` (the shared advice texts), with no
-  heading. `SIDE_NOT_SHOT` is still proposed, so nothing shows; a test pins that. A shipped code in the same field
-  would show; a test pins that too.
+  heading. `SIDE_NOT_SHOT` is released (owner-approved 2026-11-15), so its sentence shows and nothing else of the flag
+  does; a test pins that. Another shipped code in the same field shows too; a test pins that as well.
 
 New admin sentences for the owner:
 

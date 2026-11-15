@@ -640,6 +640,57 @@ describe('OC-06 06c-3: the leave check on the status screen', () => {
   });
 });
 
+describe('OC-07 07e: the closed-side advice on the status screen (owner-approved 2026-11-15)', () => {
+  const flag = (advice: unknown) => ({ sourceAssetId: mockParams.assetId, closedSide: { suspected: true, code: 'CLOSED_SIDE_SUSPECTED', basis: ['PHONE_NO_SCAN_PASS'], side: 'back', phone: 'NO_SCAN_PASS', advice } });
+  const show = async (repairReview: unknown, aiReview: unknown = null) => {
+    mockRoute.params = mockParams;
+    jest.mocked(loadScanAsset).mockResolvedValue({ id: mockParams.assetId, status: 'ADMIN_REVIEW', rejectionReason: null, aiReview, repairReview });
+    const screen = await render(wrap(<ObjectCaptureStatusScreen />));
+    await waitFor(() => expect(screen.getByText(i18n.t('objectCapture.flow.status.ADMIN_REVIEW'))).toBeTruthy());
+    return screen;
+  };
+
+  it('shows the shared sentence in its own card with no judgement at all, and nothing else of the flag', async () => {
+    const screen = await show(flag([{ code: 'SIDE_NOT_SHOT', params: {} }]));
+    expect(screen.getByTestId('object-capture-closed-side')).toBeTruthy();
+    expect(screen.getByText('One side of the product seems not to have been shot; the model may not be right on that side. If you can shoot that side too, shoot again.')).toBeTruthy();
+    expect(screen.queryByTestId('object-capture-advice')).toBeNull();
+    const text = JSON.stringify(screen.toJSON());
+    for (const leak of ['SIDE_NOT_SHOT', 'CLOSED_SIDE', 'NO_SCAN_PASS', 'captureAdvice.', 'No tips for this scan.']) expect(text).not.toContain(leak);
+  });
+
+  it('in Turkish, the owner-approved sentence', async () => {
+    await i18n.changeLanguage('tr');
+    const screen = await show(flag([{ code: 'SIDE_NOT_SHOT', params: {} }]));
+    expect(screen.getByText('Ürünün bir tarafı çekilmemiş görünüyor; modelde o taraf doğru olmayabilir. O tarafı da çekebiliyorsanız yeniden çekin.')).toBeTruthy();
+  });
+
+  it.each([undefined, null, { previews: {} }, flag([]), flag([{ code: 'NOT_A_CODE', params: {} }]), flag('SIDE_NOT_SHOT')])('shows no card for %p', async (repairReview) => {
+    const screen = await show(repairReview);
+    expect(screen.queryByTestId('object-capture-closed-side')).toBeNull();
+  });
+
+  it('stands beside the judge\'s card', async () => {
+    const screen = await show(flag([{ code: 'SIDE_NOT_SHOT', params: {} }]), { status: 'DONE', advice: [{ code: 'MORE_LIGHT', params: {} }] });
+    expect(screen.getByTestId('object-capture-closed-side')).toBeTruthy();
+    expect(screen.getByTestId('object-capture-advice')).toBeTruthy();
+  });
+
+  it('is not shown while a rejected root is still being completed (its repair child may withhold it)', async () => {
+    jest.useFakeTimers();
+    try {
+      mockRoute.params = mockParams;
+      const sizeOnly = JSON.stringify({ issues: [{ code: 'SCALE_MISMATCH', params: { ratio: 1.6 } }], text: 'size' });
+      jest.mocked(loadScanAsset).mockResolvedValue({ id: mockParams.assetId, status: 'REJECTED', rejectionReason: sizeOnly, repairedAssetId: null, repair: 'CHECKING', aiReview: null,
+        repairReview: flag([{ code: 'SIDE_NOT_SHOT', params: {} }]) });
+      const screen = await render(wrap(<ObjectCaptureStatusScreen />));
+      await act(async () => { await jest.advanceTimersByTimeAsync(0); });
+      expect(screen.getByText(i18n.t('objectCapture.flow.status.VALIDATING'))).toBeTruthy();
+      expect(screen.queryByTestId('object-capture-closed-side')).toBeNull();
+    } finally { jest.useRealTimers(); }
+  });
+});
+
 describe('opened for one product (vendor panel "3D tara")', () => {
   it('skips the picker and shows the tips for that product', async () => {
     mockRoute.params = { productId: mockProduct.id.toUpperCase() };

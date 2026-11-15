@@ -414,8 +414,16 @@ and a session that fails can end as `CAPTURE_FAILED`, which deletes it too. For 
 
 #### 06d-3. Review
 
-The preview states that the back and the unseen sides will be closed on the server. That sentence is true only under
-the precondition of 06d-4.
+The preview stated that the back and the unseen sides would be closed on the server. That sentence was true only under
+the precondition of 06d-4, and not for a side the reconstruction closed by itself (OC-07 07e). The phone's two texts
+were changed (owner-approved 2026-11-15) and no longer promise it:
+
+- `objectCapture.flow.tips.server`: "Ürünü çevirme. Ulaşamadığın taraflar modelde tahmin edilir ve doğru
+  çıkmayabilir; ulaşabildiğin her tarafı çek." / "Do not flip the product. Sides you cannot reach are guessed in the
+  model and may not be right; shoot every side you can reach."
+- `objectCapture.native.finishAnytime`: "Ulaşabildiğin kadar dolaş; çekmediğin taraflar modelde doğru çıkmayabilir.
+  İstediğin zaman Bitir." / "Walk as far round as you can; sides you did not shoot may not be right in the model.
+  Finish whenever you like."
 
 #### 06d-4. The status screen follows a rejected root to its repair child
 

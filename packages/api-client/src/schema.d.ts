@@ -6435,7 +6435,7 @@ export interface components {
              * @description A client leaves out any code it has no sentence for (a newer server).
              * @enum {string}
              */
-            code: "RESHOOT_MORE_LIGHT" | "RESHOOT_SOFTER_LIGHT" | "RESHOOT_SIDE_PASS" | "RESHOOT_SLOWER" | "RESHOOT_CLEAR_SURROUNDINGS" | "REMOVE_ITEMS_ON_PRODUCT" | "ADD_CLOSEUP" | "USE_PHOTO_ROUTE" | "MORE_LIGHT" | "LEFT_SIDE_DARK" | "RIGHT_SIDE_DARK" | "AGAINST_WALL_USE_FIXED_MODE" | "CLEAR_SURROUNDINGS" | "CHECK_SIZE" | "PHOTO_NOT_FRONTAL" | "SHOOT_BLURRED" | "TAKE_CLOSEUP";
+            code: "RESHOOT_MORE_LIGHT" | "RESHOOT_SOFTER_LIGHT" | "RESHOOT_SIDE_PASS" | "RESHOOT_SLOWER" | "RESHOOT_CLEAR_SURROUNDINGS" | "REMOVE_ITEMS_ON_PRODUCT" | "ADD_CLOSEUP" | "USE_PHOTO_ROUTE" | "MORE_LIGHT" | "LEFT_SIDE_DARK" | "RIGHT_SIDE_DARK" | "AGAINST_WALL_USE_FIXED_MODE" | "CLEAR_SURROUNDINGS" | "CHECK_SIZE" | "PHOTO_NOT_FRONTAL" | "SHOOT_BLURRED" | "TAKE_CLOSEUP" | "SIDE_NOT_SHOT";
             params: components["schemas"]["CaptureLeaveCheckAdviceParams"];
         };
         CaptureLeaveCheckAdviceParams: {
@@ -6470,7 +6470,7 @@ export interface components {
         };
         CapturePrecheckAdvice: {
             /** @enum {string} */
-            code: "RESHOOT_MORE_LIGHT" | "RESHOOT_SOFTER_LIGHT" | "RESHOOT_SIDE_PASS" | "RESHOOT_SLOWER" | "RESHOOT_CLEAR_SURROUNDINGS" | "REMOVE_ITEMS_ON_PRODUCT" | "ADD_CLOSEUP" | "USE_PHOTO_ROUTE" | "MORE_LIGHT" | "LEFT_SIDE_DARK" | "RIGHT_SIDE_DARK" | "AGAINST_WALL_USE_FIXED_MODE" | "CLEAR_SURROUNDINGS" | "CHECK_SIZE" | "PHOTO_NOT_FRONTAL" | "SHOOT_BLURRED" | "TAKE_CLOSEUP";
+            code: "RESHOOT_MORE_LIGHT" | "RESHOOT_SOFTER_LIGHT" | "RESHOOT_SIDE_PASS" | "RESHOOT_SLOWER" | "RESHOOT_CLEAR_SURROUNDINGS" | "REMOVE_ITEMS_ON_PRODUCT" | "ADD_CLOSEUP" | "USE_PHOTO_ROUTE" | "MORE_LIGHT" | "LEFT_SIDE_DARK" | "RIGHT_SIDE_DARK" | "AGAINST_WALL_USE_FIXED_MODE" | "CLEAR_SURROUNDINGS" | "CHECK_SIZE" | "PHOTO_NOT_FRONTAL" | "SHOOT_BLURRED" | "TAKE_CLOSEUP" | "SIDE_NOT_SHOT";
             /** @description Always empty for a pre-check */
             params: Record<string, never>;
         };

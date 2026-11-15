@@ -71,21 +71,18 @@ export const CAPTURE_LEAVE_CHECK_ADVICE_CODES = ['SHOOT_BLURRED', 'TAKE_CLOSEUP'
 export type CaptureLeaveCheckAdviceCode = (typeof CAPTURE_LEAVE_CHECK_ADVICE_CODES)[number];
 
 /**
- * OC-07 07e: advice codes proposed, not yet read by the owner (OC-00 rules 22 and 25: a vendor sentence ships only after his
- * reading). Deliberately NOT in `CAPTURE_ADVICE_CODES` and its sentences NOT in the texts the clients merge
- * (`CAPTURE_ADVICE_TEXTS`): `captureAdviceOf` leaves an unknown code out, so no client shows it, while the API already sends
- * it with the closed-side flag. `SIDE_NOT_SHOT`: one side of the product seems not to have been shot (the phone reports no
- * completed scan pass, or the file shows a closed side much coarser and plainer than its opposite); the model may not be
- * right there. Once read: move the code into its own list in `CAPTURE_ADVICE_CODES`, the sentences into both JSON files and
- * `docs/tasks/capture/OC-09-advice-texts.md`, and delete it here.
+ * OC-07 07e: advice that only the closed-side flag gives (code, from the worker's record in `repair_metadata.closedSide`;
+ * the API's `closed-side-review.ts`). No model's answer schema holds it. `SIDE_NOT_SHOT`: one side of the product seems
+ * not to have been shot (the phone reports no completed scan pass, or the file shows a closed side much coarser and plainer
+ * than its opposite); the model may not be right there. Sentences read and approved by the owner on 2026-11-15.
  */
-export const CAPTURE_PROPOSED_ADVICE_CODES = ['SIDE_NOT_SHOT'] as const;
-export type CaptureProposedAdviceCode = (typeof CAPTURE_PROPOSED_ADVICE_CODES)[number];
+export const CAPTURE_CLOSED_SIDE_ADVICE_CODES = ['SIDE_NOT_SHOT'] as const;
+export type CaptureClosedSideAdviceCode = (typeof CAPTURE_CLOSED_SIDE_ADVICE_CODES)[number];
 
 /**
  * Every advice code a client may meet, and must have a text for: the judge's, the pre-check's conditions that the judge does
- * not share, the computed ones and the leave check's own. `USE_PHOTO_ROUTE` is the judge's to say and, in a pre-check, code's
- * (from the route rule).
+ * not share, the computed ones, the leave check's own and the closed-side flag's. `USE_PHOTO_ROUTE` is the judge's to say
+ * and, in a pre-check, code's (from the route rule).
  */
 export const CAPTURE_ADVICE_CODES = [
   ...CAPTURE_JUDGE_ADVICE_CODES,
@@ -96,6 +93,7 @@ export const CAPTURE_ADVICE_CODES = [
   'CLEAR_SURROUNDINGS',
   ...CAPTURE_COMPUTED_ADVICE_CODES,
   ...CAPTURE_LEAVE_CHECK_ADVICE_CODES,
+  ...CAPTURE_CLOSED_SIDE_ADVICE_CODES,
 ] as const;
 export type CaptureAdviceCode = (typeof CAPTURE_ADVICE_CODES)[number];
 

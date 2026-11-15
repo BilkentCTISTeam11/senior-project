@@ -131,6 +131,13 @@ product's door frames, routed band, grips and real handles "much better". From t
     (rule 27) still shows its bad side. (b) A listing size that is not the object's: the tips step shows the listed
     size before the scan ("if it is wrong, correct it first"), and a web button re-checks the stored scan against a
     corrected size without scanning again. New sentences for (a) and (b) need his reading.
+29. **Read and approved by the owner, 2026-11-15 late** (asked in the options dialog, each sentence quoted): the phone's
+    `objectCapture.flow.noNeedToWait`, `listedSize` and `listedSizeCheck`; the web's `vendorModel.recheck.size` and
+    `.button` and `vendorPhotoModel.consent.again`; the advice sentence `SIDE_NOT_SHOT`, which is released to vendors;
+    and the two corrected phone tips (`tips.server`, `finishAnytime`), which no longer promise that the server closes
+    unseen sides. Not yet read by him: the re-check's refusal sentences, `consent.notRenewed`, and the admin lines
+    (closed-side note, capture facts, the audit action labels). He also asked for the test stack and the phone build
+    to be updated with this evening's fixes.
 16. **The flow:** add the product, take or upload its photos, the system sorts them and names what is missing, enter
     the measured size, then the model: scan with the phone (matte, organic products) or build from the photos (boxy,
     glossy, mirrored products), with the pre-check proposing which; the model goes to review.

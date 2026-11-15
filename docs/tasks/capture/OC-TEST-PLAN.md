@@ -548,7 +548,7 @@ için gereken setleri kalsın. T4.4-20 … -26 sırasıyla 4.5, 4.6, 4.7 sonras�
 | T4.4-03 | OC-06b | build A | Devam | izin adımı **yok**; doğrudan "Taramadan önce", dört ipucu, "Ürün taramasını başlat" | ekran | — | ☐G ☐K ☐N |
 | T4.4-04 | OC-06b | build A | Diğer sekmesi | "Tarama fotoğrafları izni" satırı yok | ekran | — | ☐G ☐K ☐N |
 | T4.4-05 | OC-06d | build A | Taramada 20 fotoğraftan önce Bitir'e bak | "En az 20 fotoğraf sonra bitirebilirsin (şu an n)." ; çevirme isteği yok | ekran | — | ☐G ☐K ☐N |
-| T4.4-06 | OC-06d | T4.4-05 | 20'den sonra | "Ulaşabildiğin kadar dolaş; arkası ve altı sunucuda kapatılacak. İstediğin zaman Bitir." | ekran | — | ☐G ☐K ☐N |
+| T4.4-06 | OC-06d | T4.4-05 | 20'den sonra | "Ulaşabildiğin kadar dolaş; çekmediğin taraflar modelde doğru çıkmayabilir. İstediğin zaman Bitir." (metin owner-approved 2026-11-15) | ekran | — | ☐G ☐K ☐N |
 | T4.4-07 | OC-06d | ≥ 20 fotoğraf | "Vazgeç" | "Taramayı silmek istediğine emin misin?"; "Taramaya devam et" geri döner | ekran | — | ☐G ☐K ☐N |
 | T4.4-08 | OC-06d | duvara dayalı ürün | Yarım tur, "Taramayı bitir" → "3D model oluşturuluyor" → "Modelini kontrol et" → "Gerçek ölçekte önizle" → "İncelemeye yükle" | yüklenir; "Model durumu" ekranına geçer | ekran kaydı | — | ☐G ☐K ☐N |
 | T4.4-09 | OC-06c-4 | T4.4-08 | Durum ekranı | 3 s'de bir yoklar, 10 dk sınırı; durum satırları ("İşlenmeyi bekliyor" … ); "Çekim önerileri" kartı yok | ekran | — | ☐G ☐K ☐N |

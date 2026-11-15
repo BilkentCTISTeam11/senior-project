@@ -93,8 +93,8 @@ describe('closedSideReview', () => {
     expect(review).toEqual({ suspected: true, code: 'CLOSED_SIDE_SUSPECTED', basis: ['PHONE_NO_SCAN_PASS', 'FILE_SIGNALS'], side: 'back', phone: 'NO_SCAN_PASS',
       advice: [{ code: 'SIDE_NOT_SHOT', params: {} }] });
     expect(JSON.stringify(review)).not.toContain('8200');
-    // The advice code is still a proposed one: no client shows it until the owner has read its sentence.
-    expect(CAPTURE_ADVICE_CODES as readonly string[]).not.toContain('SIDE_NOT_SHOT');
+    // The advice code is released (owner-approved 2026-11-15): it is in the shared list, so both clients show its sentence.
+    expect(CAPTURE_ADVICE_CODES as readonly string[]).toContain('SIDE_NOT_SHOT');
   });
   it('a record that is not suspected says so, with no advice', () => {
     expect(closedSideReview({ closedSide: { ...record, code: null, basis: [], side: null, phone: 'SCAN_PASS' } }))

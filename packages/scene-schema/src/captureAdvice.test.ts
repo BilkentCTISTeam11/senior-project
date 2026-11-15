@@ -3,11 +3,11 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   CAPTURE_ADVICE_CODES, CAPTURE_ADVICE_PARTS, CAPTURE_COMPUTED_ADVICE_CODES, CAPTURE_FLAW_CODES, CAPTURE_FLAW_SEVERITIES, CAPTURE_JUDGE_ADVICE_CODES,
-  CAPTURE_LEAVE_CHECK_ADVICE_CODES, CAPTURE_PROPOSED_ADVICE_CODES, CAPTURE_COMPLEXITIES, CAPTURE_PHOTO_REQUIRED, CAPTURE_PHOTO_SLOTS, CAPTURE_PRECHECK_CONDITION_CODES, CAPTURE_REFLECTIVE, CAPTURE_REVIEW_BANDS, CAPTURE_REVIEW_VIEWS,
+  CAPTURE_LEAVE_CHECK_ADVICE_CODES, CAPTURE_CLOSED_SIDE_ADVICE_CODES, CAPTURE_COMPLEXITIES, CAPTURE_PHOTO_REQUIRED, CAPTURE_PHOTO_SLOTS, CAPTURE_PRECHECK_CONDITION_CODES, CAPTURE_REFLECTIVE, CAPTURE_REVIEW_BANDS, CAPTURE_REVIEW_VIEWS,
   CAPTURE_ROUTES, CAPTURE_SCAN_BLOCKERS, CAPTURE_SIZE_VERDICTS, captureAdviceKeys, capturePhotoSlotsOf, captureRouteOf, captureScanBlockersOf, missingPhotoSlots, captureAdviceListOf, captureAdviceOf, captureAdviceParts, captureAdviceText, captureReviewBandOf,
   missingCaptureAdviceKeys,
 } from './captureAdvice';
-import { CAPTURE_ADVICE_TEXTS, CAPTURE_PROPOSED_ADVICE_TEXTS, type CaptureAdviceTextTree } from './captureAdviceTexts';
+import { CAPTURE_ADVICE_TEXTS, type CaptureAdviceTextTree } from './captureAdviceTexts';
 import * as index from './index';
 
 /** OC-08 08b-2: the shared code list and the helpers both clients show advice with. */
@@ -20,9 +20,12 @@ describe('capture advice codes', () => {
     expect(CAPTURE_COMPUTED_ADVICE_CODES).toEqual(['CHECK_SIZE', 'PHOTO_NOT_FRONTAL']);
     expect(CAPTURE_PRECHECK_CONDITION_CODES).toEqual(['REMOVE_ITEMS_ON_PRODUCT', 'MORE_LIGHT', 'LEFT_SIDE_DARK', 'RIGHT_SIDE_DARK', 'AGAINST_WALL_USE_FIXED_MODE', 'CLEAR_SURROUNDINGS']);
     expect(CAPTURE_LEAVE_CHECK_ADVICE_CODES).toEqual(['SHOOT_BLURRED', 'TAKE_CLOSEUP']);
-    // Everything any source may say, each once: the judge's, the pre-check's, the computed, the leave check's own.
+    expect(CAPTURE_CLOSED_SIDE_ADVICE_CODES).toEqual(['SIDE_NOT_SHOT']);
+    // Everything any source may say, each once: the judge's, the pre-check's, the computed, the leave check's own and the
+    // closed-side flag's.
     expect(new Set<string>(CAPTURE_ADVICE_CODES)).toEqual(new Set<string>([
       ...CAPTURE_JUDGE_ADVICE_CODES, ...CAPTURE_PRECHECK_CONDITION_CODES, ...CAPTURE_COMPUTED_ADVICE_CODES, ...CAPTURE_LEAVE_CHECK_ADVICE_CODES,
+      ...CAPTURE_CLOSED_SIDE_ADVICE_CODES,
     ]));
     expect(CAPTURE_ADVICE_CODES.slice(0, CAPTURE_JUDGE_ADVICE_CODES.length)).toEqual([...CAPTURE_JUDGE_ADVICE_CODES]);
     expect(CAPTURE_ADVICE_PARTS).toEqual(['HANDLE', 'LEG', 'EDGE', 'SURFACE', 'BACK', 'TOP', 'FRONT']);
@@ -44,6 +47,13 @@ describe('capture advice codes', () => {
       expect(CAPTURE_JUDGE_ADVICE_CODES as readonly string[]).not.toContain(code);
       expect(CAPTURE_PRECHECK_CONDITION_CODES as readonly string[]).not.toContain(code);
       expect(CAPTURE_COMPUTED_ADVICE_CODES as readonly string[]).not.toContain(code);
+    }
+    // The closed-side flag's code is code's too (the worker's record): no model and no other code path may say it.
+    for (const code of CAPTURE_CLOSED_SIDE_ADVICE_CODES) {
+      expect(CAPTURE_JUDGE_ADVICE_CODES as readonly string[]).not.toContain(code);
+      expect(CAPTURE_PRECHECK_CONDITION_CODES as readonly string[]).not.toContain(code);
+      expect(CAPTURE_COMPUTED_ADVICE_CODES as readonly string[]).not.toContain(code);
+      expect(CAPTURE_LEAVE_CHECK_ADVICE_CODES as readonly string[]).not.toContain(code);
     }
   });
 
@@ -204,36 +214,23 @@ describe('captureAdviceParts (OC-09 D8)', () => {
 });
 
 /** OC-09 S1: the texts both clients show, kept once. */
-describe('OC-07 07e: the proposed closed-side advice, not shipped until the owner has read it', () => {
-  it('is outside every shipped list and every merged text, so no client shows it', () => {
-    expect(CAPTURE_PROPOSED_ADVICE_CODES).toEqual(['SIDE_NOT_SHOT']);
-    for (const code of CAPTURE_PROPOSED_ADVICE_CODES) {
-      expect(CAPTURE_ADVICE_CODES as readonly string[]).not.toContain(code);
-      expect(captureAdviceKeys()).not.toContain(`captureAdvice.${code}`);
-      expect(CAPTURE_ADVICE_TEXTS.tr).not.toHaveProperty(code);
-      expect(CAPTURE_ADVICE_TEXTS.en).not.toHaveProperty(code);
-      // A client reading it from the wire leaves it out.
-      expect(captureAdviceOf({ code, params: {} })).toBeNull();
-      expect(captureAdviceText({ code, params: {} }, () => 'any sentence')).toBeNull();
+describe('OC-07 07e: the closed-side advice, released (owner-approved 2026-11-15)', () => {
+  it('is in the shipped list and the merged texts, so a client reading it from the wire shows it', () => {
+    for (const code of CAPTURE_CLOSED_SIDE_ADVICE_CODES) {
+      expect(CAPTURE_ADVICE_CODES as readonly string[]).toContain(code);
+      expect(captureAdviceKeys()).toContain(`captureAdvice.${code}`);
+      expect(captureAdviceOf({ code, params: {} })).toEqual({ code, params: {} });
     }
-    expect(index.CAPTURE_PROPOSED_ADVICE_CODES).toBe(CAPTURE_PROPOSED_ADVICE_CODES);
-    expect(index.CAPTURE_PROPOSED_ADVICE_TEXTS).toBe(CAPTURE_PROPOSED_ADVICE_TEXTS);
+    expect(index.CAPTURE_CLOSED_SIDE_ADVICE_CODES).toBe(CAPTURE_CLOSED_SIDE_ADVICE_CODES);
+    expect('CAPTURE_PROPOSED_ADVICE_CODES' in index).toBe(false);
+    expect('CAPTURE_PROPOSED_ADVICE_TEXTS' in index).toBe(false);
   });
-  it('has one sentence per language that already follows the shared rules', () => {
-    for (const lang of ['tr', 'en'] as const) {
-      expect(Object.keys(CAPTURE_PROPOSED_ADVICE_TEXTS[lang]).sort()).toEqual([...CAPTURE_PROPOSED_ADVICE_CODES].sort());
-      for (const [code, text] of Object.entries(CAPTURE_PROPOSED_ADVICE_TEXTS[lang])) {
-        expect(text, code).toBe(text.trim());
-        expect(text, code).toMatch(/\.$/);
-        expect(text, code).not.toMatch(/\{\{|\d|[!–—]/);
-        expect(text, code).not.toMatch(/puan|skor|score|claude|anthropic|sonnet|opus|haiku|gpt|gemini|yapay zek|\bAI\b/i);
-      }
-    }
-    // The polite plural, as every shared advice sentence.
-    expect(CAPTURE_PROPOSED_ADVICE_TEXTS.tr.SIDE_NOT_SHOT).toMatch(/(ın|in|un|ün)\.$/);
+  it('holds exactly the sentences the owner approved', () => {
+    expect(CAPTURE_ADVICE_TEXTS.tr.SIDE_NOT_SHOT).toBe('Ürünün bir tarafı çekilmemiş görünüyor; modelde o taraf doğru olmayabilir. O tarafı da çekebiliyorsanız yeniden çekin.');
+    expect(CAPTURE_ADVICE_TEXTS.en.SIDE_NOT_SHOT).toBe('One side of the product seems not to have been shot; the model may not be right on that side. If you can shoot that side too, shoot again.');
     // It promises nothing about a repair: the server does not repair such a side.
-    expect(CAPTURE_PROPOSED_ADVICE_TEXTS.tr.SIDE_NOT_SHOT).not.toMatch(/kapatıl|onarıl|düzeltil/);
-    expect(CAPTURE_PROPOSED_ADVICE_TEXTS.en.SIDE_NOT_SHOT).not.toMatch(/closed|repair|fixed/i);
+    expect(CAPTURE_ADVICE_TEXTS.tr.SIDE_NOT_SHOT).not.toMatch(/kapatıl|onarıl|düzeltil/);
+    expect(CAPTURE_ADVICE_TEXTS.en.SIDE_NOT_SHOT).not.toMatch(/closed|repair|fixed/i);
   });
 });
 

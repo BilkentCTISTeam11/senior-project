@@ -244,9 +244,10 @@ describe('OC-00 rule 28 (b): checking a size rejection again against the correct
   });
 });
 
-it('OC-07 07e: SIDE_NOT_SHOT, still a proposed code, shows nothing; nor does any other field of the flag', async () => {
+it('OC-07 07e: SIDE_NOT_SHOT, released (owner-approved 2026-11-15), shows its sentence; no other field of the flag shows', async () => {
   await render([asset({ repairReview: { ...repairReview(1, ['before']), closedSide: closedSide([{ code: 'SIDE_NOT_SHOT', params: {} }]) } })]);
   const page = host.textContent ?? '';
+  expect(page).toContain('One side of the product seems not to have been shot; the model may not be right on that side. If you can shoot that side too, shoot again.');
+  expect(page).toContain(CAPTURE_ADVICE_TEXTS.en.SIDE_NOT_SHOT as string);
   expect(page).not.toMatch(/SIDE_NOT_SHOT|CLOSED_SIDE|PHONE_NO_SCAN_PASS|NO_SCAN_PASS|captureAdvice\./);
-  expect(page).not.toContain('One side of the product seems not to have been shot');
 });

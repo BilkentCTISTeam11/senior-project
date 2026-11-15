@@ -1,5 +1,5 @@
 import {
-  CAPTURE_ADVICE_CODES, CAPTURE_COMPLEXITIES, CAPTURE_COMPUTED_ADVICE_CODES, CAPTURE_PHOTO_SLOTS, CAPTURE_PRECHECK_CONDITION_CODES, CAPTURE_REFLECTIVE,
+  CAPTURE_ADVICE_CODES, CAPTURE_CLOSED_SIDE_ADVICE_CODES, CAPTURE_COMPLEXITIES, CAPTURE_COMPUTED_ADVICE_CODES, CAPTURE_PHOTO_SLOTS, CAPTURE_PRECHECK_CONDITION_CODES, CAPTURE_REFLECTIVE,
   CAPTURE_ROUTES, CAPTURE_SCAN_BLOCKERS,
 } from '@keyif/scene-schema';
 import { describe, expect, it } from 'vitest';
@@ -56,7 +56,7 @@ describe('OC-08c pre-check answer schema', () => {
 
   it('what code derives is in no enum: the model cannot say USE_PHOTO_ROUTE, CHECK_SIZE or PHOTO_NOT_FRONTAL', () => {
     const enums = nodes(PRECHECK_SCHEMA).flatMap((item) => (item.enum as unknown[] | undefined) ?? []);
-    for (const code of [...CAPTURE_COMPUTED_ADVICE_CODES, 'USE_PHOTO_ROUTE']) expect(enums).not.toContain(code);
+    for (const code of [...CAPTURE_COMPUTED_ADVICE_CODES, ...CAPTURE_CLOSED_SIDE_ADVICE_CODES, 'USE_PHOTO_ROUTE']) expect(enums).not.toContain(code);
     // Every condition the model may name is advice a client has a text for.
     for (const code of CAPTURE_PRECHECK_CONDITION_CODES) expect(CAPTURE_ADVICE_CODES).toContain(code);
   });

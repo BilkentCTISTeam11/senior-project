@@ -1,5 +1,6 @@
 import {
-  CAPTURE_ADVICE_CODES, CAPTURE_ADVICE_PARTS, CAPTURE_COMPUTED_ADVICE_CODES, CAPTURE_LEAVE_CHECK_ADVICE_CODES, CAPTURE_PRECHECK_CONDITION_CODES,
+  CAPTURE_ADVICE_CODES, CAPTURE_ADVICE_PARTS, CAPTURE_CLOSED_SIDE_ADVICE_CODES, CAPTURE_COMPUTED_ADVICE_CODES, CAPTURE_LEAVE_CHECK_ADVICE_CODES,
+  CAPTURE_PRECHECK_CONDITION_CODES,
 } from '@keyif/scene-schema';
 import { describe, expect, it } from 'vitest';
 import { MAX_OPTIONAL_PARAMS, MAX_UNION_PARAMS } from '../ai/provider-schema';
@@ -55,7 +56,7 @@ describe('OC-08d leave-check answer schema', () => {
 
   it('the model can name no derived advice code; its conditions are pre-check conditions with an approved sentence', () => {
     const enums = nodes(LEAVE_CHECK_SCHEMA).flatMap((item) => (item.enum as unknown[] | undefined) ?? []);
-    for (const code of [...CAPTURE_COMPUTED_ADVICE_CODES, ...CAPTURE_LEAVE_CHECK_ADVICE_CODES, 'RESHOOT_SIDE_PASS', 'ADD_CLOSEUP', 'RESHOOT_SLOWER', 'USE_PHOTO_ROUTE']) {
+    for (const code of [...CAPTURE_COMPUTED_ADVICE_CODES, ...CAPTURE_LEAVE_CHECK_ADVICE_CODES, ...CAPTURE_CLOSED_SIDE_ADVICE_CODES, 'RESHOOT_SIDE_PASS', 'ADD_CLOSEUP', 'RESHOOT_SLOWER', 'USE_PHOTO_ROUTE']) {
       expect(enums).not.toContain(code);
     }
     for (const condition of LEAVE_CHECK_CONDITIONS) {

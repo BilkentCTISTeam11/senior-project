@@ -341,8 +341,8 @@ export function VendorModelPage() {
               </dl>
               <Lock asset={selected} />
               <AiAdviceCard key={`advice:${selected.id}`} review={selected.aiReview} createdAt={selected.createdAt} />
-              {/* OC-07 07e: the closed-side flag's advice, through the shared texts only. Its code (SIDE_NOT_SHOT) is still a
-                  proposed one, so nothing shows until the owner releases its sentence into the shared list. */}
+              {/* OC-07 07e: the closed-side flag's advice, through the shared texts only. Its code (SIDE_NOT_SHOT) is in the
+                  shared list (sentence owner-approved 2026-11-15); nothing else of the flag is shown to the vendor. */}
               <CaptureAdviceList advice={closedSideOf(selected.repairReview)?.advice ?? null} className="mt-4 text-[13px] text-ink-700" />
               {(selected.status === 'ADMIN_REVIEW' || selected.status === 'VALIDATED') && (
                 <Recess key={selected.id} asset={selected} productId={product.data.id} editable={canPublish && selected.status === 'ADMIN_REVIEW'} readOnlyReason={selected.status === 'ADMIN_REVIEW' ? 'role' : 'status'} />

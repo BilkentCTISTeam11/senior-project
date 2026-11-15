@@ -94,6 +94,8 @@ describe('OC-08 judge answer schema', () => {
     for (const code of JUDGE_ADVICE_CODES) expect(shared.CAPTURE_ADVICE_CODES).toContain(code);
     const enums = nodes(JUDGE_SCHEMA).flatMap((item) => (item.enum as unknown[] | undefined) ?? []);
     for (const code of shared.CAPTURE_COMPUTED_ADVICE_CODES) expect(enums).not.toContain(code);
+    // OC-07 07e: the closed-side flag's code is the worker's record's, never the judge's.
+    for (const code of shared.CAPTURE_CLOSED_SIDE_ADVICE_CODES) expect(enums).not.toContain(code);
     for (const band of shared.CAPTURE_REVIEW_BANDS) expect(enums).not.toContain(band);
     // What the parser stores is what a client's reader keeps, entry for entry.
     const stored = judgeAnswerOf(GOOD)!.advice;
