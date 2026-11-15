@@ -174,6 +174,23 @@ describe('ceilingHolePlanes (CV2-04g S2)', () => {
     expect(Math.hypot(x - 4, z - 4)).toBeCloseTo(0.042, 9);
   });
 
+  it('cuts against a polygon area\'s real outline, concave included (not its bounding box)', () => {
+    // An L: the arm x 2..4, z 2..6 plus the foot x 4..6, z 2..4; the notch (x > 4, z > 4) is inside the bounding box but not the area.
+    const outline: Vec2[] = [[2, 2], [6, 2], [6, 4], [4, 4], [4, 6], [2, 6]];
+    const room = baseRoom({
+      ceilingAreas: [{ id: 'l', x: 2, z: 2, width: 4, depth: 4, elevation: 0.2, polygon: outline }],
+    });
+    // 'ok' is well inside the arm; 'notch' sits in the notch, so the polygon test puts it on the flat plane above.
+    // Hole cutting itself is concave-safe (point-in-polygon plus the distance to every outline edge); what the bounding box got
+    // wrong is the plane's OUTLINE, which the renderer draws: it would have drawn the notch as part of the dropped plane.
+    const planes = ceilingHolePlanes(room, sceneOf(guest('ok', 3, 4), guest('notch', 5, 5)), catalogue);
+    const area = planes.get('area:0')!;
+    expect(area.holes.map((h) => h.guestId)).toEqual(['ok']);
+    expect(area.outline).toHaveLength(6);
+    expect(area.outline.some(([x, z]) => x === 6 && z === 6)).toBe(false); // no bounding-box corner
+    expect(planes.get('flat')!.holes.map((h) => h.guestId)).toEqual(['notch']);
+  });
+
   it('assigns a guest to the dropped area it sits in, never to the flat plane above it', () => {
     const room = baseRoom({
       ceilingAreas: [{ id: 'd', x: 2, z: 2, width: 3, depth: 3, elevation: 0.2 }],

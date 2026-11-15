@@ -269,6 +269,24 @@ export const KIND_INSERT_COLUMNS = {
   // CV2-04g S3: a recessed ceiling downlight (object wave `rec`) writes its recess metadata with the row: the base columns plus the two
   // recess columns (`recess_depth` in metres, `recess_shape` CIRCLE). Every other `assets_3d` write keeps the global contract.
   'assets_3d:object-recess': [...INSERT_COLUMNS.assets_3d, 'recess_depth', 'recess_shape'],
+  // CV2-24 4c: a duvet or bedspread (object record with `drape`) writes its drape metadata and the folded model with the row: the base columns
+  // plus the six drape and seven fold columns, ALL thirteen always present (fold null when the record has no fold). Never together with recess.
+  'assets_3d:object-drape': [
+    ...INSERT_COLUMNS.assets_3d,
+    'drape_version',
+    'drape_side',
+    'drape_foot',
+    'drape_down',
+    'drape_ref_w',
+    'drape_ref_l',
+    'fold_glb_url',
+    'fold_mobile_glb_url',
+    'fold_bounds_width',
+    'fold_bounds_depth',
+    'fold_bounds_height',
+    'fold_triangle_count',
+    'fold_file_size',
+  ],
   // CV2-16d1: the opening spec of a door/window written by the seed path, with the 16d0a columns (clear size = nominal, sill, slide depth, stack hint) and, since CV2-16g1b-1a-i, `slide_mode`.
   'product_opening_specs:seed': [
     'product_id',

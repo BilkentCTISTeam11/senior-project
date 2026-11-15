@@ -38,7 +38,33 @@ const AssetDto = z.object({
   heightMap: z.unknown().nullable(),
   recessDepth: nullableFinite,
   recessShape: nullableString,
-});
+  // CV2-24 4c: optional with a null default, so snapshots taken before the drape columns existed still parse; a fold needs a drape.
+  drape: z
+    .object({
+      version: z.number().int().positive(),
+      side: finite,
+      foot: finite,
+      down: finite,
+      refW: finite,
+      refL: finite,
+    })
+    .nullable()
+    .optional()
+    .transform((v) => v ?? null),
+  fold: z
+    .object({
+      glbUrl: z.string().min(1),
+      mobileGlbUrl: z.string().min(1),
+      boundsWidth: finite,
+      boundsDepth: finite,
+      boundsHeight: finite,
+      triangleCount: z.number().int(),
+      fileSize: z.number().int(),
+    })
+    .nullable()
+    .optional()
+    .transform((v) => v ?? null),
+}).refine((a) => !a.fold || !!a.drape, { message: 'asset fold without drape' });
 const VariantDto = z.object({
   id,
   name: z.string(),

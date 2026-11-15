@@ -41,6 +41,7 @@
     "ASSET_NOT_VALIDATED": "The 3D model has not been validated yet.",
     "ASSET_NOT_EDITABLE": "The recess depth of this version can no longer be edited.",
     "ASSET_REVISION_STALE": "This version changed while you were looking at it. Refresh and try again.",
+    "ASSET_DRAPE_METADATA": "This product has drape metadata; its model version cannot be changed from this screen.",
     "RECESS_INVALID": "The recess depth does not fit this model (a rectangular rim and a measured height are required).",
     "RULE_REVISION_STALE": "This category rule changed while you were looking at it. Refresh and try again.",
     "ASSET_FORMAT": "The model file must be GLB, glTF, OBJ, FBX or USDZ.",

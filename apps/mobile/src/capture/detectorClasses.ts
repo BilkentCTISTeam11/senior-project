@@ -1,4 +1,4 @@
-import { CAPTURE_REGISTRY, captureKeyLabel } from '@keyif/scene-schema';
+import { CAPTURE_REGISTRY, captureKeyLabel, matchCategoryForCaptureKey } from '@keyif/scene-schema';
 
 export type DetectorMode = 'off' | 'ane' | 'gpu';
 export const DETECTOR_CLASSES: Readonly<Record<string, string | null>> = {
@@ -76,6 +76,31 @@ export const DETECTOR_CLASSES: Readonly<Record<string, string | null>> = {
   troffer_light: 'lighting.ceiling',
   ceiling_light: 'lighting.ceiling',
 };
+/**
+ * Catalogue category (M9 match slug) per detector class: the answer to "which products does this class suggest". Six classes have no capture
+ * key of their own on this base (CV2-22 step 4 adds `decor.box`, `decor.waste_bin`, `appliances.vacuum`, `appliances.robot_vacuum`,
+ * `security.camera`, `security.smoke_detector`), so their closest parent key would give the wrong leaf (`dekorasyon`, `beyaz-esya`, `elektronik`).
+ * These class-level slugs bridge that; they are owner-confirmed catalogue leaves, checked against the category tree by `detectorClassSlugs.test.ts`.
+ * INTERIM: delete an entry when its class maps to the CV2-22 key (the key's match-only entry then gives the same slug).
+ */
+export const DETECTOR_CLASS_CATEGORY_OVERRIDE: Readonly<Record<string, string>> = Object.freeze({
+  box: 'kutu-sepet',
+  trash_can: 'kutu-sepet',
+  vacuum_cleaner: 'supurge',
+  robot_vacuum: 'supurge',
+  security_camera: 'guvenlik-dedektor',
+  smoke_detector: 'guvenlik-dedektor',
+});
+/**
+ * The catalogue category slug of a detector class, or undefined when it has none (an unmapped class, or a key with no match entry). Uses the M9
+ * match table (`matchCategoryForCaptureKey`), never the editor table: kitchen and cushion keys are match-only there by design (CV2-22 6.1).
+ * A cushion is `kirlent` on every host (bed or sofa), never `yastik` (the bed sleeping-pillow leaf).
+ */
+export function detectorClassCategory(cls: string): string | undefined {
+  if (Object.prototype.hasOwnProperty.call(DETECTOR_CLASS_CATEGORY_OVERRIDE, cls)) return DETECTOR_CLASS_CATEGORY_OVERRIDE[cls];
+  const key = Object.prototype.hasOwnProperty.call(DETECTOR_CLASSES, cls) ? DETECTOR_CLASSES[cls] : null;
+  return key ? matchCategoryForCaptureKey(key) : undefined;
+}
 const duplicates = new Set(["sofa", "armchair", "chair", "table", "bed", "wardrobe", "shelf", "cabinet", "tv_unit", "refrigerator", "oven", "dishwasher", "washing_machine", "dryer", "toilet", "bathtub", "television"]);
 /**
  * Vote compatibility (M9-1d A2): the RoomPlan categories (`RoomCaptureSerializer.category`) whose box a RoomPlan-class detection may
