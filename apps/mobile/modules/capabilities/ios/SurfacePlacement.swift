@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 import simd
 
 struct PlacementRay {
@@ -91,6 +92,15 @@ func placementImageRay(u: Float, v: Float, intrinsics: simd_float3x3, cameraTran
   let camera = simd_float4((u - k.columns.2.x) / k.columns.0.x, -(v - k.columns.2.y) / k.columns.1.y, -1, 0)
   let world = cameraTransform * camera
   return PlacementRay(origin: simd_float3(cameraTransform.columns.3.x, cameraTransform.columns.3.y, cameraTransform.columns.3.z), direction: simd_normalize(simd_float3(world.x, world.y, world.z)))
+}
+
+/// M9-6 S1-core: the viewport -> image-pixel step of the marking ray, moved out of the `#if canImport(RoomPlan)` block unchanged (same operations, same
+/// order) so the host tests can round-trip it with `placementImageRay`. `display` is `ARFrame.displayTransform(for:viewportSize:)` (normalised image to
+/// normalised viewport); the point is divided by the viewport, mapped through its inverse and scaled to the image resolution.
+func placementViewportToImage(_ point: CGPoint, viewSize: CGSize, display: CGAffineTransform, resolution: CGSize) -> (u: Float, v: Float) {
+  let viewport = CGPoint(x: point.x / viewSize.width, y: point.y / viewSize.height)
+  let image = viewport.applying(display.inverted())
+  return (Float(image.x * resolution.width), Float(image.y * resolution.height))
 }
 
 typealias PlacementEdge = (simd_float2, simd_float2)
@@ -258,9 +268,7 @@ struct CapturedRoomSurfacePlacer: SurfacePlacer {
   }
 }
 func placementRay(screenPoint: CGPoint, viewSize: CGSize, frame: FrameMetadata) -> PlacementRay {
-  let viewport = CGPoint(x: screenPoint.x / viewSize.width, y: screenPoint.y / viewSize.height)
-  let image = viewport.applying(frame.displayTransform.inverted())
-  let u = Float(image.x * frame.imageResolution.width), v = Float(image.y * frame.imageResolution.height)
+  let (u, v) = placementViewportToImage(screenPoint, viewSize: viewSize, display: frame.displayTransform, resolution: frame.imageResolution)
   return placementImageRay(u: u, v: v, intrinsics: frame.intrinsics, cameraTransform: frame.cameraTransform)
 }
 struct RoomMarkKey: Decodable { let key: String; let name: String; let anchors: [String]; let terms: [String] }
