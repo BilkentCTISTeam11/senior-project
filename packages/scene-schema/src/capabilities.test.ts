@@ -142,7 +142,7 @@ describe('LV-8 ADR-1 1a material-color-v1', () => {
   const colour = { key: 'wall/paint-white', colorHex: '#aabbcc' };
 
   it('is gated by MATERIAL_COLOR_ENABLED and precedes the design-layer keys', () => {
-    expect(SCENE_CAPABILITIES.at(-4)).toBe('material-color-v1');
+    expect(SCENE_CAPABILITIES.at(-5)).toBe('material-color-v1');
     expect(SCENE_CAPABILITY_FLAGS['material-color-v1']).toBe('MATERIAL_COLOR_ENABLED');
   });
 
