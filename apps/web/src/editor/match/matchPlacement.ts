@@ -48,17 +48,19 @@ export type MatchedItemResult =
  * are refused, and in a room with levels a result more than `MATCH_LEVEL_TOLERANCE` from the observation is `LEVEL_MISMATCH`. A flat room
  * goes through the same call (it answers `FLAT`, y 0). WALL and CEILING items follow the
  * replace flow (`buildPlacedItem`: wall snap, structures, lowest ceiling). The origin is always `'MATCH'`.
- * `at` overrides the centre (a merged curtain run is placed at the run's centre, `entry.place`).
+ * `at` overrides the centre (a merged curtain run is placed at the run's centre, `entry.place`). `rotationY` replaces the scan's yaw (the resolved front
+ * yaw of M9-7a; it feeds the clamp, the level resolution and the item).
  */
 export function buildMatchedItem(
   room: RoomDocument,
   scene: SceneDocument,
   product: EditorProduct,
   object: CapturedObject,
-  options: { at?: { x: number; z: number }; index?: LevelIndex } = {},
+  options: { at?: { x: number; z: number }; index?: LevelIndex; rotationY?: number } = {},
 ): MatchedItemResult {
   const anchor = effectiveAnchor(object);
-  const rotationY = capturedYawToGlbFront(object.rotationY);
+  // M9-7a: `options.rotationY` is the resolved front yaw (`resolveMatchYaw`); without it the item takes the scan's yaw as before (a merged curtain run).
+  const rotationY = options.rotationY ?? capturedYawToGlbFront(object.rotationY);
   const x = options.at?.x ?? object.position.x;
   const z = options.at?.z ?? object.position.z;
   if (anchor !== 'FLOOR') {

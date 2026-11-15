@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import type { SceneDocument } from '@keyif/scene-schema';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { candidateOrientation, matchYawClass, matchYawContext, placedSize } from '@keyif/scene-engine';
 import { useTranslation } from 'react-i18next';
 import { api } from '../../api/client';
 import { cn } from '../../lib/cn';
@@ -290,7 +291,15 @@ function MatchRowView({ row, label, note, readOnly, onNotes }: { row: MatchRow; 
   const reasonId = `${titleId}-why`;
   const choosing = row.state === 'open' || row.state === 'answered' || row.state === 'placed' || row.state === 'reviewed';
   const candidates = choosing ? entry.candidates.filter((c) => products[c.productId]) : [];
-  const reason = reasonText(t, entry);
+  // M9-7a: the size a row shows is the product as it will be PLACED (a fronted product the matcher scored sideways is placed direct), so the delta and
+  // "Sığmayabilir" are recomputed for that orientation. A front-less or direct candidate keeps the matcher's numbers.
+  const yawCtx = useMemo(() => (room && scene ? matchYawContext(room, scene, entry.capturedId) : undefined), [room, scene, entry.capturedId]);
+  const placedOf = (c: (typeof entry.candidates)[number]) => {
+    const p = products[c.productId];
+    return yawCtx && p ? placedSize(matchYawClass(yawCtx.box, p), candidateOrientation(yawCtx.box, c.sizeDeltaCm, p), yawCtx.box, c, p) : { sizeDeltaCm: c.sizeDeltaCm, fits: c.fits };
+  };
+  const top = entry.candidates[0];
+  const reason = reasonText(t, top ? { ...entry, candidates: [{ sizeDeltaCm: placedOf(top).sizeDeltaCm }] } : entry);
   // An AUTO entry that was not placed (the design was not fresh, or it is approximate) must not say it was placed by itself.
   const showReason = !!reason && !(entry.tier === 'AUTO' && row.state === 'open') && (row.state === 'open' || row.state === 'placed' || row.state === 'reviewed');
   const highlight = (on: boolean) => {
@@ -369,7 +378,8 @@ function MatchRowView({ row, label, note, readOnly, onNotes }: { row: MatchRow; 
         <ul className="mt-2 flex flex-col gap-2">
           {candidates.map((c) => {
             const p = products[c.productId]!;
-            const d = c.sizeDeltaCm;
+            const placed = placedOf(c);
+            const d = placed.sizeDeltaCm;
             const big = [d.w, d.d, d.h].reduce((a, b) => (Math.abs(b) > Math.abs(a) ? b : a), 0);
             const placedNow = row.itemIds.some((id) => scene?.items.find((i) => i.id === id)?.productId === p.id);
             return (
@@ -380,7 +390,7 @@ function MatchRowView({ row, label, note, readOnly, onNotes }: { row: MatchRow; 
                   <span className="block text-xs text-ink-700">
                     {t('editor.match.size', { w: cm(p.width), d: cm(p.depth), h: cm(p.height) })}
                     {Math.abs(big) >= 2 ? ` · ${t(big > 0 ? 'editor.match.bigger' : 'editor.match.smaller', { n: Math.round(Math.abs(big)) })}` : ''}
-                    {!c.fits ? ` · ${t('editor.match.mayNotFit')}` : ''}
+                    {!placed.fits ? ` · ${t('editor.match.mayNotFit')}` : ''}
                   </span>
                   {entry.approximate && <span className="mt-0.5 inline-block rounded-full bg-ink-100 px-2 py-0.5 text-xs text-ink-700">{t('editor.match.chip.approximate')}</span>}
                 </span>

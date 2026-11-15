@@ -5,7 +5,7 @@ import { useEditorStore } from '../editor.store';
 import { claimMatchApply, fetchMatch, isMatchDisabled, matchWebEnabled } from './match.api';
 import { bumpCarrierLookup, setCarrierLookup, setCarrierProducts, setOnKeyPlaced, type CarrierLookupResult } from './carrierPlacement';
 import { useMatchStore } from './match.store';
-import { autoPicks, isFreshDesign } from './matchPlan';
+import { applyFrontVeto, autoPicks, isFreshDesign } from './matchPlan';
 
 /** The editor polls a QUEUED/RUNNING run every 5 s for at most 5 minutes (spec 4.1). */
 export const MATCH_POLL_MS = 5_000;
@@ -54,7 +54,12 @@ export async function runAutoApply(deps: MatchAutoDeps, applied: Set<string>): P
     applied.delete(key);
     return 'skipped';
   }
-  const preview = useEditorStore.getState().previewMatchPicks(picks);
+  // M9-7a R7: a size-AUTO entry of a fronted product that fits the box only turned sideways is not placed by itself (one tap in the sheet instead). It runs
+  // here, after the products are loaded: `autoPicks` only decides what to fetch.
+  const quiet = useEditorStore.getState();
+  const kept = quiet.room && quiet.scene ? applyFrontVeto(picks, { room: quiet.room, scene: quiet.scene, products: quiet.products }) : picks;
+  if (kept.length === 0) return 'skipped'; // everything vetoed: no claim
+  const preview = useEditorStore.getState().previewMatchPicks(kept);
   if (!preview || preview.placed.length === 0) return 'skipped'; // nothing to place: no claim (a failed fetch or a refusal never burns it)
   try {
     await claimMatchApply(deps.roomId, { designId: deps.designId, runId, designVersion: useEditorStore.getState().version, applyId: (deps.newApplyId ?? (() => crypto.randomUUID()))() });
@@ -70,7 +75,7 @@ export async function runAutoApply(deps: MatchAutoDeps, applied: Set<string>): P
     return 'skipped';
   }
   const claimedVersion = now.version;
-  const plan = now.applyMatchPicks(picks);
+  const plan = now.applyMatchPicks(kept);
   if (!plan || plan.placed.length === 0) return 'skipped';
   const appliedScene = useEditorStore.getState().scene;
   const placedIds = plan.placed.map((p) => p.itemId);

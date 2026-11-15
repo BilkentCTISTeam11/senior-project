@@ -31,7 +31,8 @@ const lamp = product({ id: 'lamp-p', name: 'Lamp', width: 0.2, depth: 0.2, heigh
 const cushion = product({ id: 'cushion-p', name: 'Cushion', width: 0.4, depth: 0.4, height: 0.15, anchorType: 'SURFACE', allowedAnchors: ['SURFACE', 'FLOOR'], carriesItems: false, categorySlug: 'kirlent' });
 const huge = product({ id: 'huge-p', name: 'Huge', width: 2, depth: 2, height: 0.3, anchorType: 'SURFACE', allowedAnchors: ['SURFACE', 'FLOOR'], carriesItems: false, categorySlug: 'masa-lambasi' });
 const floorProduct = product({ id: 'floor-p', name: 'Floor', width: 0.5, depth: 0.5, height: 0.5, anchorType: 'FLOOR', carriesItems: false });
-const all = [table, sofa, bareHost, lamp, cushion, huge, floorProduct];
+const coffee = product({ id: 'coffee-p', name: 'Coffee', width: 0.6, depth: 1.2, height: 0.4 });
+const all = [table, sofa, bareHost, lamp, cushion, huge, floorProduct, coffee];
 
 const box = (id: string, x: number, z: number, extra: Partial<CapturedObject> = {}): CapturedObject => ({
   id, category: 'storage.cabinet', rawCategory: 'table', source: 'ROOMPLAN', width: 1.2, depth: 0.8, height: 0.75, position: { x, y: 0, z }, rotationY: 0, visible: true, userCorrected: false, ...extra,
@@ -147,13 +148,51 @@ describe('planCarrierGuest (pure)', () => {
     expect(small.ok).toBe(true);
     if (small.ok) expect(small.guest.position.x).toBeCloseTo(3.5, 6); // 1.2 / 4 = 0.3 -> 0.5; unclamped 0.3 would give 3.3
   });
-  it('a host turned a quarter turn from the box (rotation delta pi/2): the offset [0.3, 0.1] lands at x = hx + 0.1, z = hz - 0.3', () => {
+  it('a host turned a quarter turn from the box (M9-7a H5): the scanned offset stays where it was seen, with the width and depth ratios crossed', () => {
+    // Before M9-7a the offset [0.3, 0.1] was carried rigidly (x = hx + 0.1, z = hz - 0.3). A quarter turn is now the same footprint seen in another
+    // orientation: world offset = (0.3 * 0.8 / 1.2, 0.1 * 1.2 / 0.8) from the host centre; only the guest's yaw follows the host.
     const result = plan({ objects: [box('box-1', 3, 3, { rotationY: 0 })], items: [hostOf('host-1', 'table-p', 3, 3, { rotationY: Math.PI / 2 })], carrier: ref([0.3, 0.1]) });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.guest.position.x).toBeCloseTo(3.1, 6);
-    expect(result.guest.position.z).toBeCloseTo(2.7, 6);
+    expect(result.guest.position.x).toBeCloseTo(3.2, 6);
+    expect(result.guest.position.z).toBeCloseTo(3.15, 6);
     expect(result.guest.rotationY).toBeCloseTo(Math.PI / 2, 9);
+  });
+  describe('M9-7a H5: quarter turns of the host', () => {
+    const coffeeBox = box('box-1', 2.5, 2, { width: 1.2, depth: 0.6 });
+    it('a front-less host turned 90 (footprint swap): a guest seen at the long end stays at the long end, not squashed and rotated', () => {
+      // Box 1.20 x 0.60, product 0.60 x 1.20 at yaw pi/2: the offset (0.4, 0) is along the box's long axis, which is the product's long axis too.
+      const result = plan({ objects: [coffeeBox], items: [hostOf('host-1', 'coffee-p', 2.5, 2, { rotationY: Math.PI / 2 })], carrier: ref([0.4, 0]) });
+      expect(result.ok).toBe(true);
+      if (!result.ok) return;
+      expect(result.guest.position.x).toBeCloseTo(2.9, 6);
+      expect(result.guest.position.z).toBeCloseTo(2.0, 6);
+      expect(result.guest.rotationY).toBeCloseTo(Math.PI / 2, 9);
+    });
+    it('k = -1 (host at box yaw minus pi/2) crosses the ratios the same way', () => {
+      const result = plan({ objects: [coffeeBox], items: [hostOf('host-1', 'coffee-p', 2.5, 2, { rotationY: -Math.PI / 2 })], carrier: ref([0.4, 0]) });
+      expect(result.ok).toBe(true);
+      if (!result.ok) return;
+      expect(result.guest.position.x).toBeCloseTo(2.9, 6);
+      expect(result.guest.position.z).toBeCloseTo(2.0, 6);
+    });
+    it('a host flipped by pi (a user flip or an R3 turn): the guest is not mirrored to the other end', () => {
+      const sofaBox = box('box-1', 2.5, 2, { rawCategory: 'sofa', width: 1.8, depth: 0.9 });
+      const flipped = plan({ objects: [sofaBox], items: [hostOf('host-1', 'sofa-p', 2.5, 2, { rotationY: Math.PI })], product: cushion, carrier: ref([0.6, 0]) });
+      expect(flipped.ok).toBe(true);
+      if (!flipped.ok) return;
+      expect(flipped.guest.position.x).toBeCloseTo(3.1, 6); // not 1.9
+      expect(flipped.guest.position.z).toBeCloseTo(2.0, 6);
+      expect(flipped.guest.rotationY).toBeCloseTo(Math.PI, 9);
+    });
+    it('a free user yaw keeps the rigid carry of the whole turn', () => {
+      const result = plan({ objects: [coffeeBox], items: [hostOf('host-1', 'coffee-p', 2.5, 2, { rotationY: 0.3 })], carrier: ref([0.4, 0]) });
+      expect(result.ok).toBe(true);
+      if (!result.ok) return;
+      // Ratios 0.6 / 1.2 = 0.5 on x: the scaled offset (0.2, 0) is rotated by the whole 0.3.
+      expect(result.guest.position.x).toBeCloseTo(2.5 + 0.2 * Math.cos(0.3), 6);
+      expect(result.guest.position.z).toBeCloseTo(2.0 - 0.2 * Math.sin(0.3), 6);
+    });
   });
   it('a box turned by the user per design (0.4 + 0.3) and a host turned again afterwards (1.2): the guest follows the host frame, whatever the delta', () => {
     const edits = [{ capturedId: 'box-1', replacedByItemId: 'host-1', move: { dx: 0.5, dz: 0, dRotationY: 0.3 } }];

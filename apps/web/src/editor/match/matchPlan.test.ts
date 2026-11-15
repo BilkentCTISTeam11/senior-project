@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { emptyScene, SceneDocumentSchema, type PlacedItem, type RoomDocument } from '@keyif/scene-schema';
 import { createLevelIndex } from '@keyif/scene-engine';
 import { buildMatchedItem, MATCH_SLIDE_BUDGET, observedLevel } from './matchPlacement';
-import { autoPicks, AUTO_APPLY_TIERS, buildRows, choosePicks, isFreshDesign, openRows, planMatchApply, planMatchRevert, rowPicks, type MatchApplyContext } from './matchPlan';
+import { applyFrontVeto, autoPicks, AUTO_APPLY_TIERS, buildRows, choosePicks, isFreshDesign, keepTurns, openRows, planMatchApply, planMatchRevert, rowPicks, type MatchApplyContext } from './matchPlan';
 import { entry, obj, product, productMap, proposalOf, scanRoom, scene } from './matchTestKit';
 
 const noBlock = () => false;
@@ -237,5 +237,144 @@ describe('M9-4 P1c: an ordinary swap or a refusal makes a matcher item the user\
     expect(useEditorStore.getState().placementNotice).toBe('editor.match.demoted');
     expect(useEditorStore.getState().replaceItem('g2', mug).ok).toBe(true);
     expect(useEditorStore.getState().scene!.items.find((i) => i.id === 'g2')).toMatchObject({ productId: 'mug', origin: 'MANUAL' });
+  });
+});
+
+describe('M9-7a front direction in the apply', () => {
+  const swappedDelta = { w: 0, d: 0, h: 0 };
+  const cand = (productId: string, sizeDeltaCm = swappedDelta) => ({ productId, score: 0.7, sizeDeltaCm, fits: true });
+  const coffeeBox = obj('t', 'tables.coffee', 3, 2, { width: 1.2, depth: 0.6, height: 0.45, source: 'ROOMPLAN' });
+  const coffee = product('coffee', { categorySlug: 'sehpa', width: 0.6, depth: 1.2, height: 0.45 });
+  const fridgeBox = obj('f', 'appliances.refrigerator', 3, 0.35, { width: 0.6, depth: 0.7, height: 1.8, source: 'ROOMPLAN' });
+  const fridge = product('fridge', { categorySlug: 'buzdolabi', width: 0.7, depth: 0.6, height: 1.8 });
+  const pick = (box: ReturnType<typeof obj>, productId: string, patch: Partial<ReturnType<typeof entry>> = {}) => ({ entry: entry(box.id, { candidates: [cand(productId)], ...patch }), productId });
+
+  it('buildMatchedItem: options.rotationY feeds the clamp, the level resolution and the item (a turned footprint stays on its podium)', () => {
+    const podium = { id: 'P', x: 3, z: 0, width: 3, depth: 4, elevation: 0.15 };
+    const room = scanRoom([], { raisedAreas: [podium] });
+    const long = product('long', { width: 1.6, depth: 0.4, height: 0.45 });
+    const seen = obj('a', 'tables.coffee', 3.6, 2, { position: { x: 3.6, y: 0.15, z: 2 } });
+    // Unturned, the 1.6 m long footprint crosses the riser at x = 3; turned 90 it stands on the podium.
+    expect(buildMatchedItem(room, scene(), long, seen)).toMatchObject({ ok: false });
+    const turned = buildMatchedItem(room, scene(), long, seen, { rotationY: Math.PI / 2 });
+    expect(turned).toMatchObject({ ok: true, item: { position: { y: 0.15 }, rotationY: Math.PI / 2 } });
+  });
+
+  it('a coffee table the matcher scored sideways is placed turned 90 and its footprint matches the box', () => {
+    const room = scanRoom([coffeeBox]);
+    const plan = planMatchApply(ctx(room, { products: productMap(coffee) }), [pick(coffeeBox, 'coffee')]);
+    expect(plan.placed).toHaveLength(1);
+    const item = plan.scene.items[0]!;
+    expect(item.rotationY).toBeCloseTo(Math.PI / 2, 9);
+    // The product's 0.6 m width lies along z and its 1.2 m depth along x: the box's 1.2 x 0.6 footprint.
+    expect(Math.abs(Math.sin(item.rotationY)) * 1.2 + Math.abs(Math.cos(item.rotationY)) * 0.6).toBeCloseTo(1.2, 9);
+  });
+
+  it('a swapped fridge keeps the scan yaw (the front decides), and a direct candidate is not turned', () => {
+    const room = scanRoom([fridgeBox, coffeeBox]);
+    const plan = planMatchApply(ctx(room, { products: productMap(fridge, coffee) }), [pick(fridgeBox, 'fridge'), pick(coffeeBox, 'coffee', { candidates: [cand('coffee', { w: -60, d: 60, h: 0 })] })]);
+    expect(plan.placed).toHaveLength(2);
+    expect(plan.scene.items.find((i) => i.productId === 'fridge')!.rotationY).toBe(0);
+    // Box 1.2 x 0.6 + (-60, +60) cm = 0.6 x 1.2 = the product as built: the matcher scored it direct.
+    expect(plan.scene.items.find((i) => i.productId === 'coffee')!.rotationY).toBe(0);
+  });
+
+  it('a user turn of a fronted scan is kept as the box yaw (USER_POSE); a user turn of a front-less scan still swaps', () => {
+    const sofa = obj('s', 'seating.sofa', 3, 2, { source: 'ROOMPLAN', width: 2, depth: 0.9 });
+    const sofaP = product('sofa', { categorySlug: 'kanepe', width: 2, depth: 0.9 });
+    const edits = [{ capturedId: 's', move: { dx: 0, dz: 0, dRotationY: 0.4 } }, { capturedId: 't', move: { dx: 0, dz: 0, dRotationY: 0.2 } }];
+    const room = scanRoom([sofa, coffeeBox]);
+    const plan = planMatchApply(ctx(room, { scene: scene({ capturedEdits: edits }), allowEdited: true, products: productMap(sofaP, coffee) }), [pick(sofa, 'sofa', { candidates: [cand('sofa', { w: 0, d: 0, h: 0 })] }), pick(coffeeBox, 'coffee')]);
+    expect(plan.placed).toHaveLength(2);
+    expect(plan.scene.items.find((i) => i.productId === 'sofa')!.rotationY).toBeCloseTo(0.4, 9);
+    expect(plan.scene.items.find((i) => i.productId === 'coffee')!.rotationY).toBeCloseTo(0.2 + Math.PI / 2, 9);
+  });
+
+  it('manual replace (replaceCaptured) resolves the front geometrically: a sideways front-less pick is turned 90, a fronted one keeps the scan yaw', async () => {
+    const { useEditorStore } = await import('../editor.store');
+    const load = (boxes: ReturnType<typeof obj>[], products: ReturnType<typeof product>[]) =>
+      useEditorStore.getState().load({ designId: 'd', roomId: 'room', name: 't', version: 1, room: scanRoom(boxes), scene: scene(), products });
+    load([coffeeBox], [coffee]);
+    const id = useEditorStore.getState().replaceCaptured('t', coffee);
+    expect(id).not.toBeNull();
+    expect(useEditorStore.getState().scene!.items.find((i) => i.id === id)!.rotationY).toBeCloseTo(Math.PI / 2, 9);
+    load([fridgeBox], [fridge]);
+    const fridgeId = useEditorStore.getState().replaceCaptured('f', fridge);
+    expect(useEditorStore.getState().scene!.items.find((i) => i.id === fridgeId)!.rotationY).toBe(0);
+  });
+
+  describe('keepTurns: a product swap in a row keeps the user\'s flip', () => {
+    const chair = obj('c', 'seating.chair', 2, 2, { source: 'ROOMPLAN', width: 0.5, depth: 0.5, height: 0.9 });
+    const chairP = product('chairA', { categorySlug: 'sandalye', width: 0.5, depth: 0.5, height: 0.9 });
+    const chairQ = product('chairB', { categorySlug: 'sandalye', width: 0.5, depth: 0.5, height: 0.9 });
+    const old = (rotationY: number): PlacedItem => ({ id: 'i1', productId: 'chairA', variantId: null, assetVersion: 1, position: { x: 2, y: 0, z: 2 }, rotationY, anchor: 'FLOOR', origin: 'MATCH' });
+    const sceneWith = (rotationY: number) => scene({ items: [old(rotationY)], capturedEdits: [{ capturedId: 'c', replacedByItemId: 'i1' }] });
+    const picks = [pick(chair, 'chairB', { candidates: [cand('chairA'), cand('chairB')] })];
+
+    it('the flip by pi is the residual, and the new item carries it', () => {
+      const room = scanRoom([chair]);
+      const base = { room, products: productMap(chairP, chairQ) };
+      const turns = keepTurns({ ...base, scene: sceneWith(Math.PI) }, picks, ['i1']);
+      expect([...turns.keys()]).toEqual(['c']);
+      expect(Math.abs(turns.get('c')!)).toBeCloseTo(Math.PI, 9);
+      const next = planMatchApply(ctx(room, { scene: { ...sceneWith(Math.PI), items: [], capturedEdits: [] }, products: productMap(chairP, chairQ), allowEdited: true, keepTurn: turns }), picks);
+      expect(Math.abs(Math.abs(next.scene.items[0]!.rotationY) - Math.PI)).toBeLessThan(1e-9);
+    });
+    it('an item still at the box yaw (placed before M9-7a), an unloaded old product and an unrelated item give no turn', () => {
+      const room = scanRoom([chair]);
+      expect(keepTurns({ room, scene: sceneWith(0), products: productMap(chairP, chairQ) }, picks, ['i1']).size).toBe(0);
+      expect(keepTurns({ room, scene: sceneWith(Math.PI), products: productMap(chairQ) }, picks, ['i1']).size).toBe(0);
+      expect(keepTurns({ room, scene: sceneWith(Math.PI), products: productMap(chairP, chairQ) }, picks, []).size).toBe(0);
+      expect(keepTurns({ room, scene: sceneWith(Math.PI), products: productMap(chairP, chairQ) }, picks, ['other']).size).toBe(0);
+    });
+    it('a legacy front-less item at the box yaw is not turned back by the swap bookkeeping', () => {
+      const room = scanRoom([coffeeBox]);
+      const legacy: PlacedItem = { ...old(0), productId: 'coffee', position: { x: 3, y: 0, z: 2 } };
+      const s = scene({ items: [legacy], capturedEdits: [{ capturedId: 't', replacedByItemId: 'i1' }] });
+      expect(keepTurns({ room, scene: s, products: productMap(coffee) }, [pick(coffeeBox, 'coffee')], ['i1']).size).toBe(0);
+    });
+  });
+
+  describe('applyFrontVeto (R7)', () => {
+    const auto = (patch: Partial<ReturnType<typeof entry>> = {}) => ({ tier: 'AUTO' as const, autoBasis: 'size' as const, ...patch });
+    const room = (boxes: ReturnType<typeof obj>[]) => scanRoom(boxes);
+    const products = productMap(fridge, coffee);
+
+    it('T19: an AUTO fridge that fits only sideways is dropped; a front-less one is kept', () => {
+      const picks = [pick(fridgeBox, 'fridge', auto()), pick(coffeeBox, 'coffee', auto())];
+      const kept = applyFrontVeto(picks, { room: room([fridgeBox, coffeeBox]), scene: scene(), products });
+      expect(kept.map((p) => p.entry.capturedId)).toEqual(['t']);
+    });
+    it('T21: a near-square swap that passes the exact bar direct is kept', () => {
+      const box = obj('f', 'appliances.refrigerator', 3, 0.35, { width: 0.6, depth: 0.62, height: 1.8, source: 'ROOMPLAN' });
+      const p = product('fr2', { categorySlug: 'buzdolabi', width: 0.62, depth: 0.6, height: 1.8 });
+      expect(applyFrontVeto([pick(box, 'fr2', auto())], { room: room([box]), scene: scene(), products: productMap(p) })).toHaveLength(1);
+    });
+    it('T22: autoLoose uses the fits bar', () => {
+      const p = product('fr3', { categorySlug: 'buzdolabi', width: 0.66, depth: 0.6, height: 1.8 });
+      const box = obj('f', 'appliances.refrigerator', 3, 0.35, { width: 0.6, depth: 0.66, height: 1.8, source: 'ROOMPLAN' });
+      expect(applyFrontVeto([pick(box, 'fr3', auto({ autoLoose: true }))], { room: room([box]), scene: scene(), products: productMap(p) })).toHaveLength(1); // 6 cm fits
+      expect(applyFrontVeto([pick(box, 'fr3', auto())], { room: room([box]), scene: scene(), products: productMap(p) })).toHaveLength(0); // 6 cm is over the 3 cm exact bar
+    });
+    it('a pick whose product or box is missing is kept (the apply skips it as before)', () => {
+      const picks = [pick(fridgeBox, 'missing', auto()), pick(obj('nobox', 'seating.chair', 1, 1), 'fridge', auto())];
+      expect(applyFrontVeto(picks, { room: room([fridgeBox]), scene: scene(), products })).toHaveLength(2);
+    });
+    it('a photo-basis or CHOOSE entry is never vetoed', () => {
+      const picks = [pick(fridgeBox, 'fridge', { tier: 'AUTO', autoBasis: 'photo' }), pick(fridgeBox, 'fridge', { tier: 'CHOOSE' })];
+      expect(applyFrontVeto(picks, { room: room([fridgeBox]), scene: scene(), products })).toHaveLength(2);
+    });
+    it('a group is vetoed as a whole: one chair that fails the direct bar drops both picks of the group', () => {
+      const c1 = obj('c1', 'seating.chair', 2, 2, { width: 0.6, depth: 0.62, height: 0.9, source: 'ROOMPLAN' });
+      const c2 = obj('c2', 'seating.chair', 3, 2, { width: 0.6, depth: 0.66, height: 0.9, source: 'ROOMPLAN' });
+      const chairP = product('chairP', { categorySlug: 'sandalye', width: 0.62, depth: 0.6, height: 0.9 });
+      // The group was scored sideways: box + delta = (0.6, 0.62) = (product depth, product width).
+      const group = [pick(c1, 'chairP', auto({ groupId: 'g', candidates: [cand('chairP', { w: 0, d: 0, h: 0 })] })), pick(c2, 'chairP', auto({ groupId: 'g', candidates: [cand('chairP', { w: 0, d: -4, h: 0 })] }))];
+      const ctxArgs = { room: room([c1, c2]), scene: scene(), products: productMap(chairP) };
+      expect(applyFrontVeto([group[0]!], ctxArgs)).toHaveLength(1); // c1 alone passes the direct bar (2 cm)
+      expect(applyFrontVeto(group, ctxArgs)).toHaveLength(0); // c2 fails (6 cm): both go
+      const other = pick(obj('x', 'tables.coffee', 5, 3, { source: 'ROOMPLAN' }), 'chairP', auto({ groupId: 'h' }));
+      expect(applyFrontVeto([...group, other], { ...ctxArgs, room: room([c1, c2, obj('x', 'tables.coffee', 5, 3, { source: 'ROOMPLAN' })]) }).map((p) => p.entry.capturedId)).toEqual(['x']);
+    });
   });
 });

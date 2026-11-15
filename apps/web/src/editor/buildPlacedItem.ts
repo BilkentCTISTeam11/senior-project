@@ -41,7 +41,8 @@ export function buildPlacedItem(
   let cz =
     pose?.position.z ?? (Math.min(...zs) + Math.max(...zs)) / 2 + (scene.items.length % 2) * 0.3;
   // Captured rotationY comes from the object local X axis (normalizeCapture); product GLB front is assumed +Z.
-  // Whether scan-box yaw also describes the semantic front is an open phone-QA question; no offset is guessed.
+  // The scan's local +Z is its front (measured, M9-7a); a matched or replacing product's yaw is chosen by `resolveMatchYaw` (scene-engine matchYaw.ts)
+  // and arrives here in `pose.rotationY`.
   let rotationY = pose?.rotationY ?? 0;
   let wallIndex: number | undefined;
   if (anchor === 'WALL') {

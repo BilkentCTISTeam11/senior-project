@@ -1,5 +1,20 @@
 import { effectiveAnchor, type CapturedObject, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
-import { capturedEditFor, capturedPermissions, createLevelIndex, MATCH_PLACEMENT_CAP, effectiveCapturedObjects, type LevelIndex } from '@keyif/scene-engine';
+import {
+  candidateOrientation,
+  capturedEditFor,
+  capturedPermissions,
+  createLevelIndex,
+  effectiveCapturedObjects,
+  effectiveProduct,
+  frontVeto,
+  MATCH_PLACEMENT_CAP,
+  matchYawClass,
+  matchYawContext,
+  normaliseAngle,
+  resolveMatchYaw,
+  sameYaw,
+  type LevelIndex,
+} from '@keyif/scene-engine';
 import { withCapturedEdit } from '../capturedEdits';
 import type { EditorProduct } from '../editor.api';
 import { guestsOf } from '../guests';
@@ -128,9 +143,26 @@ export interface MatchApplyContext {
   /** A tap on a row may replace a scan the user edited (moved or recoloured); an automatic apply never does. */
   allowEdited?: boolean;
   index?: LevelIndex;
+  /**
+   * M9-7a (spec 4.5): the turn the user gave an item this pick replaces, by captured id (see `keepTurns`). It is added to the resolved front
+   * yaw, so a product swap in a row keeps a flip or turn the user made.
+   */
+  keepTurn?: ReadonlyMap<string, number>;
 }
 
 const allowedAnchorsOf = (p: Pick<EditorProduct, 'anchorType' | 'allowedAnchors'>) => p.allowedAnchors ?? [p.anchorType];
+
+/** What the matcher scored for this product on this entry (`direct` / `swapped` / `unknown`), read back from the candidate's size delta. */
+function orientationOf(entry: MatchEntry, productId: string, product: EditorProduct, box: { width: number; depth: number }) {
+  const candidate = entry.candidates.find((c) => c.productId === productId);
+  return candidate ? candidateOrientation(box, candidate.sizeDeltaCm, product) : ('unknown' as const);
+}
+
+/** The front yaw of a pick (M9-7a `resolveMatchYaw`), or undefined when the box is not in the room. The inputs ignore replacement, so it is stable. */
+function yawFor(room: RoomDocument, scene: SceneDocument, capturedId: string, entry: MatchEntry, product: EditorProduct): number | undefined {
+  const yawCtx = matchYawContext(room, scene, capturedId);
+  return yawCtx ? resolveMatchYaw(yawCtx, product, orientationOf(entry, product.id, product, yawCtx.box)).rotationY : undefined;
+}
 
 /**
  * The scene after placing every pick, one item per captured object, plus what was skipped and why. A pick that cannot be placed (the
@@ -164,7 +196,15 @@ export function planMatchApply(ctx: MatchApplyContext, picks: readonly MatchPick
     if (!allowedAnchorsOf(product).includes(effectiveAnchor(object))) { skip(object.id, 'anchor'); continue; }
     // Matcher placements do not use the plan quota (owner decision 2026-11-14); the per-design cap of MATCH items is the abuse limit.
     if (scene.items.filter((i) => i.origin === 'MATCH').length >= MATCH_PLACEMENT_CAP) { skip(object.id, 'limit'); continue; }
-    const built = buildMatchedItem(room, scene, product, object, { index, ...(entry.place ? { at: { x: entry.place.x, z: entry.place.z } } : {}) });
+    // M9-7a: the front direction (a front-less product the matcher scored sideways is turned 90, a fronted one keeps the scan's front). A merged
+    // curtain run (`entry.place`) is a wall item: the wall decides its yaw, as before.
+    const yaw = entry.place ? undefined : yawFor(room, ctx.scene, object.id, entry, product);
+    const rotationY = yaw === undefined ? undefined : normaliseAngle(yaw + (ctx.keepTurn?.get(object.id) ?? 0));
+    const built = buildMatchedItem(room, scene, product, object, {
+      index,
+      ...(rotationY !== undefined ? { rotationY } : {}),
+      ...(entry.place ? { at: { x: entry.place.x, z: entry.place.z } } : {}),
+    });
     if (!built.ok) { skip(object.id, built.reason); continue; }
     const item = { id: ctx.newId(), ...built.item };
     const next = withCapturedEdit({ ...scene, items: [...scene.items, item] }, object.id, { replacedByItemId: item.id });
@@ -181,6 +221,55 @@ export function planMatchApply(ctx: MatchApplyContext, picks: readonly MatchPick
     }
   }
   return { scene, placed, skipped };
+}
+
+/**
+ * M9-7a R7 (owner Q2a): a size-AUTO entry of a FRONTED or SEAT product that fits the scanned box only turned sideways is not auto-placed; it stays an
+ * open one-tap row. Runs after the AUTO products are loaded (`autoPicks` only decides what to fetch). A pick whose product or box is unknown is kept
+ * (`planMatchApply` skips it as before). Group-wide: when one pick of a group is vetoed, every pick of that group is dropped, so a group never splits
+ * (the row is `placed` as soon as one member is, and the vetoed members could then not be placed from it).
+ */
+export function applyFrontVeto(
+  picks: readonly MatchPick[],
+  ctx: { room: RoomDocument; scene: SceneDocument; products: Readonly<Record<string, EditorProduct>> },
+): MatchPick[] {
+  const vetoedPick = (pick: MatchPick): boolean => {
+    const product = ctx.products[pick.productId];
+    const yawCtx = product ? matchYawContext(ctx.room, ctx.scene, pick.entry.capturedId) : undefined;
+    if (!product || !yawCtx) return false;
+    const orientation = orientationOf(pick.entry, pick.productId, product, yawCtx.box);
+    return frontVeto(pick.entry, matchYawClass(yawCtx.box, product), orientation, yawCtx.box, product);
+  };
+  const flags = picks.map(vetoedPick);
+  const groups = new Set(picks.flatMap((p, i) => (flags[i] && p.entry.groupId ? [p.entry.groupId] : [])));
+  return picks.filter((p, i) => !flags[i] && !(p.entry.groupId && groups.has(p.entry.groupId)));
+}
+
+/**
+ * M9-7a (spec 4.5): the turn the user gave the items a product swap is about to remove, by captured id: `old.rotationY` minus the yaw the resolver
+ * gives the old product. A flip or turn survives "Seç". It is 0 when the old product is not loaded, when the old item still sits at the box yaw (an
+ * item placed before M9-7a must not carry the old sideways error over) or when the old item is gone. `scene` is the scene BEFORE the removal.
+ */
+export function keepTurns(
+  ctx: { room: RoomDocument; scene: SceneDocument; products: Readonly<Record<string, EditorProduct>> },
+  picks: readonly MatchPick[],
+  removeItemIds: readonly string[],
+): Map<string, number> {
+  const turns = new Map<string, number>();
+  if (removeItemIds.length === 0) return turns;
+  const removed = new Set(removeItemIds);
+  for (const edit of ctx.scene.capturedEdits ?? []) {
+    if (!edit.replacedByItemId || !removed.has(edit.replacedByItemId)) continue;
+    const old = ctx.scene.items.find((i) => i.id === edit.replacedByItemId);
+    const pick = picks.find((p) => p.entry.capturedId === edit.capturedId);
+    const oldProduct = old ? effectiveProduct(old, ctx.products[old.productId]) : undefined;
+    const yawCtx = matchYawContext(ctx.room, ctx.scene, edit.capturedId);
+    if (!old || !pick || !oldProduct || !yawCtx || sameYaw(old.rotationY, yawCtx.box.rotationY)) continue;
+    const base = resolveMatchYaw(yawCtx, oldProduct, orientationOf(pick.entry, oldProduct.id, oldProduct, yawCtx.box)).rotationY;
+    const residual = normaliseAngle(old.rotationY - base);
+    if (Math.abs(residual) > 1e-6) turns.set(edit.capturedId, residual);
+  }
+  return turns;
 }
 
 /** The automatic path: the top candidate of every entry whose tier is in `tiers` (today none). */

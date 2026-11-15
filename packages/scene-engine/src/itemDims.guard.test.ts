@@ -147,6 +147,8 @@ const ALLOWED: [string, string, string, number?][] = [
   ["apps/web/src/editor/roomChangeImpact.ts", "const size = geometricSize(product);", "effective product (61 impact preview)"],
   ["apps/web/src/editor/match/matchPlacement.ts", "const size = geometricSize(product);", "catalogue product placed over a scan (M9-4 P1c; never a configured module: refused upstream)"],
   ["apps/web/src/editor/match/matchPlan.ts", "const product = products[productId];", "the catalogue product a matcher candidate names (M9-4 P1c)"],
+  ["apps/web/src/editor/match/matchPlan.ts", "const product = ctx.products[pick.productId];", "a catalogue product picked for a scanned box, no item yet: the size the front veto compares with the box (M9-7a R7)"],
+  ["apps/web/src/editor/sheets/MatchSheet.tsx", "const p = products[c.productId];", "a matcher candidate's catalogue product, no item yet: the size text of the row as the product will be placed (M9-7a)"],
   ["apps/web/src/editor/sheets/MatchSheet.tsx", "const candidates = choosing ? entry.candidates.filter((c) => products[c.productId]) : [];", "review sheet: candidate names, sizes and availability for display (M9-4 P1c)"],
   ["apps/web/src/editor/sheets/MatchSheet.tsx", "const choices = rows.filter((r) => r.state === 'open' && r.kind === 'choose' && r.entry.candidates.some((c) => products[c.productId]));", "review sheet: candidate names, sizes and availability for display (M9-4 P1c)"],
   ["apps/web/src/editor/sheets/MatchSheet.tsx", "const p = products[c.productId]!;", "review sheet: candidate names, sizes and availability for display (M9-4 P1c)"],

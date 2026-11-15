@@ -1,4 +1,4 @@
-import { capturedYawToGlbFront, type CeilingExposure } from '@keyif/scene-engine';
+import { capturedYawToGlbFront, matchYawContext, resolveMatchYaw, type CeilingExposure } from '@keyif/scene-engine';
 import { surfaceCameraTarget } from './surfaceCamera';
 import { create } from 'zustand';
 import {
@@ -179,7 +179,7 @@ import {
 } from '@keyif/scene-engine';
 import { type AiMergeContext, type AiProposal, type AiSelection } from './ai/ai.types';
 import { mergeAiProposal, AiMergeError, newBlockIssues } from './ai/mergeProposal';
-import { planMatchApply, planMatchRevert, type MatchApplyPlan, type MatchPick, type MatchRevertPlan } from './match/matchPlan';
+import { keepTurns, planMatchApply, planMatchRevert, type MatchApplyPlan, type MatchPick, type MatchRevertPlan } from './match/matchPlan';
 import type { MatchDesignDecisions, MatchProposal } from './match/matchTypes';
 import { joineryPlacementInput } from './designWalls/placementObstacles';
 import { buildPlacedItem } from './buildPlacedItem';
@@ -1589,7 +1589,7 @@ function modularBaselineFor(
 }
 
 /** The match plan of `picks` over `base` for the editor's room, products and plan limit; validation is judged against the editor's baselines. */
-function matchPlanFor(state: EditorState, base: SceneDocument, picks: readonly MatchPick[], options: { allowEdited?: boolean }): MatchApplyPlan {
+function matchPlanFor(state: EditorState, base: SceneDocument, picks: readonly MatchPick[], options: { allowEdited?: boolean; keepTurn?: ReadonlyMap<string, number> }): MatchApplyPlan {
   const { room, products } = state;
   const verdicts = new WeakMap<SceneDocument, ValidationResult>();
   const check = (candidate: SceneDocument) => {
@@ -1601,7 +1601,7 @@ function matchPlanFor(state: EditorState, base: SceneDocument, picks: readonly M
     return v;
   };
   return planMatchApply(
-    { room: room!, scene: base, products, newId, allowEdited: options.allowEdited === true, blocksNew: (before, after) => newBlockIssues(check(before), check(after)).length > 0 },
+    { room: room!, scene: base, products, newId, allowEdited: options.allowEdited === true, ...(options.keepTurn?.size ? { keepTurn: options.keepTurn } : {}), blocksNew: (before, after) => newBlockIssues(check(before), check(after)).length > 0 },
     picks,
   );
 }
@@ -4350,11 +4350,13 @@ const state: EditorState = {
     const object = effectiveCapturedObjects(room, scene).find((o) => o.id === id)!;
     const anchor = effectiveAnchor(object);
     // The new item takes the anchor of the place where the scan stood (a product may default to another allowed anchor).
+    // M9-7a: the front yaw (a catalogue pick is not a proposal candidate, so a front-less product's footprint swap is geometric).
+    const yawCtx = matchYawContext(room, scene, id);
     const item = {
       id: newId(),
       ...buildPlacedItem(room, scene, { ...product, anchorType: anchor }, {
         ...object,
-        rotationY: capturedYawToGlbFront(object.rotationY),
+        rotationY: yawCtx ? resolveMatchYaw(yawCtx, product, 'unknown').rotationY : capturedYawToGlbFront(object.rotationY),
       }),
     };
     get().addProducts([product]);
@@ -4377,7 +4379,9 @@ const state: EditorState = {
     let plan: MatchApplyPlan | null = null;
     get().commit((current) => {
       const base = options.removeItemIds?.length ? withoutItems(current, new Set(options.removeItemIds)) : current;
-      plan = matchPlanFor(get(), base, picks, options);
+      // M9-7a: a flip or turn the user gave the items being swapped out survives (computed on the scene BEFORE the removal).
+      const keepTurn = options.removeItemIds?.length ? keepTurns({ room, scene: current, products: get().products }, picks, options.removeItemIds) : undefined;
+      plan = matchPlanFor(get(), base, picks, { ...options, ...(keepTurn ? { keepTurn } : {}) });
       // A swap that could not place everything changes nothing (the old item stays); so does a pick list that placed nothing.
       if (plan.placed.length === 0 || (base !== current && plan.skipped.length > 0)) {
         plan = { ...plan, scene: current, placed: [] };
