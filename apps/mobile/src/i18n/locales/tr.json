@@ -2666,7 +2666,7 @@
       "title": "Çekim önerileri",
       "preparing": "Bu tarama için öneriler hazırlanıyor.",
       "notReady": "Öneriler henüz hazır değil.",
-      "decides": "Bunlar öneridir. Modelini ekibimiz inceler ve kararı ekibimiz verir.",
+      "decides": "Bunlar öneridir. Modelinizi ekibimiz inceler ve kararı ekibimiz verir.",
       "none": "Bu tarama için öneri yok.",
       "part": "Bölüm: {{part}}"
     },

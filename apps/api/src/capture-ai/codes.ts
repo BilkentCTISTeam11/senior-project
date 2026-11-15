@@ -38,20 +38,6 @@ export type JudgeView = CaptureReviewView;
 export const JUDGE_SEVERITIES = CAPTURE_FLAW_SEVERITIES;
 export type JudgeSeverity = CaptureFlawSeverity;
 
-/**
- * OC-08d: advice codes of the leave check whose sentences the owner has NOT read yet (OC-08 §3a, owner question 1). They are
- * deliberately not in `@keyif/scene-schema`'s `CAPTURE_ADVICE_CODES`: no client holds a sentence for them, and a client leaves
- * a code it does not know out (`captureAdviceListOf`), so nothing is shown for them until the owner has read the proposed
- * sentences. Then they move into the shared list with their read texts, and this list becomes empty.
- *
- * - `SHOOT_BLURRED`: most frames of the shoot are blurred (the approved `RESHOOT_SLOWER` speaks of a model, which a leave check
- *   has not seen).
- * - `TAKE_CLOSEUP` (with a part): a part cannot be made out in any frame; take it from close up now, into a reserved slot (the
- *   approved `ADD_CLOSEUP` says the part "came out blurred" and asks for a new shoot).
- */
-export const LEAVE_CHECK_UNREAD_CODES = ['SHOOT_BLURRED', 'TAKE_CLOSEUP'] as const;
-export type LeaveCheckUnreadCode = (typeof LEAVE_CHECK_UNREAD_CODES)[number];
-
 /** Caps the parser enforces; the provider's structured output cannot express them. */
 export const JUDGE_MAX_FLAWS = 12;
 export const JUDGE_MAX_ADVICE = 6;

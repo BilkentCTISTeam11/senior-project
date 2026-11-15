@@ -1,6 +1,5 @@
 import type { CaptureAdviceCode, CaptureAdvicePart } from '@keyif/scene-schema';
 import type { AiImageBlock, AiInputMessage } from '../ai/ai.types';
-import type { LeaveCheckUnreadCode } from './codes';
 import { pickJudgeImages } from './judge-images';
 import { leaveCheckFrameLabel } from './leave-check-prompt';
 import {
@@ -31,16 +30,31 @@ export function leaveCheckCallTimeoutMs(leaseTtlSeconds: number): number {
   return Math.min(LEAVE_CHECK_CALL_MAX_MS, leaseTtlSeconds * 1000 - AI_LEASE_MARGIN_MS);
 }
 
-export type LeaveCheckGate = 'ON' | 'DISABLED' | 'BUDGET_ZERO' | 'NO_EVIDENCE_STORAGE' | 'TIMEOUT_TOO_SHORT';
+/**
+ * OC-00 plan rule 25 (a): the leave check runs only for an uploader whose OBJECT_CAPTURE consent is at this text version or
+ * later. Version 2 is the amended text whose "Advice for the shoot" bullet covers the leave check (up to 12 of the kept scan
+ * photos sent right after a scan); version 1 covers keeping scan photos for checking and repairing a model, which is all an
+ * evidence upload needs (`policy.required.OBJECT_CAPTURE` stays 1). Below it the caller gets 400
+ * OBJECT_CAPTURE_CONSENT_OUTDATED. While this version cannot be granted here (in production: not released by the lawyer,
+ * OC-00 rule 13) the gate is `CONSENT_TEXT_UNRELEASED` and the route answers 503, whatever consent rows exist.
+ */
+export const LEAVE_CHECK_CONSENT_VERSION = 2;
 
-/** Whether a leave check may be asked for at all: switched on, both capture ceilings above 0, evidence storage on, deadline long enough. */
+export type LeaveCheckGate = 'ON' | 'DISABLED' | 'BUDGET_ZERO' | 'NO_EVIDENCE_STORAGE' | 'TIMEOUT_TOO_SHORT' | 'CONSENT_TEXT_UNRELEASED';
+
+/**
+ * Whether a leave check may be asked for at all: switched on, both capture ceilings above 0, evidence storage on, deadline long
+ * enough, and the consent text of `LEAVE_CHECK_CONSENT_VERSION` grantable here (`consentTextGrantable`).
+ */
 export function leaveCheckGate(input: {
   enabled: boolean; captureBudgetMicroUsd: bigint; vendorBudgetMicroUsd: bigint; evidenceStorage: boolean; leaseTtlSeconds: number;
+  consentTextGrantable: boolean;
 }): LeaveCheckGate {
   if (!input.enabled) return 'DISABLED';
   if (!(input.captureBudgetMicroUsd > 0n && input.vendorBudgetMicroUsd > 0n)) return 'BUDGET_ZERO';
   if (!input.evidenceStorage) return 'NO_EVIDENCE_STORAGE';
   if (leaveCheckCallTimeoutMs(input.leaseTtlSeconds) < LEAVE_CHECK_CALL_MIN_MS) return 'TIMEOUT_TOO_SHORT';
+  if (!input.consentTextGrantable) return 'CONSENT_TEXT_UNRELEASED';
   return 'ON';
 }
 
@@ -116,9 +130,8 @@ export function leaveCheckAnswerOf(json: unknown): LeaveCheckRead | null {
 
 // ---------------------------------------------------------------------------------------------------------------- advice
 
-export type LeaveCheckAdviceCode = CaptureAdviceCode | LeaveCheckUnreadCode;
 export interface LeaveCheckAdvice {
-  code: LeaveCheckAdviceCode;
+  code: CaptureAdviceCode;
   params: { part?: CaptureAdvicePart };
 }
 
@@ -130,8 +143,8 @@ export interface LeaveCheckAdvice {
  *  2. `SHOOT_BLURRED` when most frames are blurred (SOME says nothing: the phone already took the sharpest frame of each run);
  *  3. the conditions, in the order of `LEAVE_CHECK_CONDITIONS`;
  *  4. `TAKE_CLOSEUP` per part, at most 2.
- * `SHOOT_BLURRED` and `TAKE_CLOSEUP` are unread codes (`LEAVE_CHECK_UNREAD_CODES`): clients leave them out until their
- * sentences are read.
+ * `SHOOT_BLURRED` and `TAKE_CLOSEUP` are the leave check's own codes in the shared list (`CAPTURE_LEAVE_CHECK_ADVICE_CODES`),
+ * with sentences the owner read and approved (OC-00 rule 25 (b)).
  */
 export function leaveCheckAdvice(read: LeaveCheckRead): LeaveCheckAdvice[] {
   if (!read.productSeen) return [];

@@ -312,16 +312,38 @@ OC-08d fixes the route, its request and its limits. This part fixes the phone's 
   only with consent, so only a consenting user ever asks for it.
 - `Evidence/` and the receipt are kept until the leave check is answered. Rev 1 deleted the frames at the 201, which
   left nothing to add a close-up to. "Answered" means an answer, a final error, or the 7-day limit of the state
-  machine.
+  machine. *Deferred to 06f (as built, 2026-11-15):* the check reads the frames the server holds, so the phone still
+  discards them at the 201; keeping them matters only for a close-up re-send, which needs 06f's camera.
 - The advice is shown with the `captureAdvice.*` keys (06c-4). A leave check never blocks or fails a scan: on any
-  error the screen says nothing more than that the check is not available now (OC-08 part 2's rule for the pre-check).
+  error (4xx, 5xx, a network error, a timeout) and for `readable: false` the screen shows nothing and goes on. An
+  empty advice list shows nothing either: there is no "nothing to add" sentence (OC-00 rule 25; OC-08 owner
+  question 4 (b)).
+
+**As built (2026-11-15).** `objectCapture/leaveCheck.api.ts` and the status screen:
+
+- When the evidence upload of the asset the status screen shows answers 201 in this app session
+  (`useEvidenceOutbox(assetId) === 'sent'`), the screen calls `POST /api/v1/vendor/products/:productId/capture-leave-check`
+  with `{ assetId }`. One call per asset per app session (a module-level map), whatever it answered, so a remount or a
+  refocus does not bill again; the scan's 3 checks are left for close-ups.
+- 60 s timeout with abort (the server's worst case is a few seconds of lease retries plus a 30 s call).
+- Shown only for `readable: true`: `captureAdviceListOf`, then `captureAdviceParts` with `i18n.exists`. Codes this
+  build does not know are left out, and so is an entry without a sentence. The entries go in a card above the
+  judge's, with the same title ("Çekim önerileri"), the part label ("Bölüm: …") and the "decides" line, and no band
+  or "none" line. Nothing waits for it: Done and the panel button work throughout.
+- Not changed: the folder and receipt are still discarded at the 201 (the check reads the frames the server holds, so
+  it needs nothing on the phone). Keeping `Evidence/` until the answer matters only for a close-up re-send, which
+  needs 06f; until then `TAKE_CLOSEUP` is shown as text.
+- Limits that need the owner or a device: the advice appears on the status screen, which the vendor reaches right
+  after the upload, but only once the evidence upload (up to 2 tries, 120 s each) and the check (seconds to 30 s) are
+  done; a vendor who taps Done first sees nothing, and there is no later place that shows it. The card has the
+  judge card's title, so when both show there are two cards called "Çekim önerileri"; a heading of its own would be
+  new wording for the owner.
 - **Close-up.** A close-up taken on request is written to slot 10 or 11, and the whole set (the selected frames plus
   the close-ups) is sent again; the server replaces the asset's earlier set. Taking the photo needs a camera or a
   picker, which mobile gets only with 06f's native rebuild. Until then a close-up request is shown as text.
 
-Open for OC-08d: OC-08 part 3 says the leave check answers with the pre-check's advice codes, and that list has no
-close-up code; `ADD_CLOSEUP` is in the judge's list only. Whether the leave check may ask for a close-up is decided
-there. The reserve and the kept frames are built so that it can.
+Resolved in OC-08d (OC-08 §3a): the leave check asks for a close-up with its own `TAKE_CLOSEUP` (with a part) and
+reports blur with `SHOOT_BLURRED`, both in the shared list with sentences the owner approved (OC-00 rule 25 (b)).
 
 #### 06c-4. Advice on the status screen (with OC-08b-2)
 
@@ -483,7 +505,7 @@ The receipt's `sha` and `locale` are in the review's table. Under OC-08 part 4 t
 | From | Event | Then |
 | --- | --- | --- |
 | `MODEL_READY`, `MODEL_UNCERTAIN` | 202, or a recovered upload; frames present and the signed-in user is the consenting user | write the receipt first, then the evidence upload: two tries within about 30 s |
-| the evidence upload | 201, or a final answer | discard the folder and the receipt: `DONE` (with 06c-3: once the leave check is answered) |
+| the evidence upload | 201, or a final answer | discard the folder and the receipt: `DONE` (with 06c-3's close-up re-send, deferred to 06f: once the leave check is answered) |
 | the evidence upload | a retryable answer after the tries | trim to evidence: `EVIDENCE_PENDING` |
 | `EVIDENCE_PENDING` | app foreground, status screen, scan screen | try again |
 | `EVIDENCE_PENDING` | 7 days after `firstAt` | delete: `DONE` |

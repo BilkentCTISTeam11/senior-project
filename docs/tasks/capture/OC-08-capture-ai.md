@@ -245,12 +245,14 @@ rejected, which have no renders to judge.
 
 ### 3a. 08d as specified (2026-11-15)
 
-This replaces the paragraph above where they differ. Built API side only, dark by default. Revised the same day after
+This replaces the paragraph above where they differ. Built API side first; the phone's side since 2026-11-15 (OC-06c-3). Dark by default. Revised the same day after
 an independent review (findings M1, M2, m3 to m9; see "Review of 08d" at the end of this part).
 
-**`CAPTURE_LEAVE_CHECK_ENABLED` must stay false until the consent text covers the leave check** (owner question 5). The
-`OBJECT_CAPTURE` v2 draft says "one or two photos ... These photos are not kept", but the leave check sends up to 12 of
-the frames that the evidence upload keeps.
+**The leave check stays off until the consent text that covers it is released** (owner question 5, decided by OC-00
+rule 25 (a)). The v2 draft's "Advice for the shoot" bullet was amended to cover it (up to 12 of the kept scan photos,
+right after a scan). The code now enforces both halves: the gate is shut while the version-2 text cannot be granted
+(in production: until the lawyer releases it), and only an uploader at version 2 or later gets a check ("Consent"
+below).
 
 **Which frames.** The phone does not send the frames again. It asks after the evidence upload answered 201 (OC-06c-3),
 so the server already holds them: decoded by `processFrame`, EXIF dropped, at most 1280 px, each with its sha256, under
@@ -267,14 +269,16 @@ body), so the phone already holds both ids in its receipt. There is no `GET`, si
 
 1. `VENDOR_USER`, `@VendorScoped({ access: 'approved' })`, as for the evidence upload and the pre-check.
 2. The gate, checked (in an interceptor) before the body is validated and before any database read. The check is on only while `CAPTURE_LEAVE_CHECK_ENABLED` is true, both
-   capture ceilings are above 0, evidence storage is configured, and the call deadline is at least 10 s. Otherwise it
-   answers 503 `CAPTURE_LEAVE_CHECK_UNAVAILABLE`.
+   capture ceilings are above 0, evidence storage is configured, the call deadline is at least 10 s, and the
+   `OBJECT_CAPTURE` version-2 text can be granted here (`CONSENT_TEXT_UNRELEASED` otherwise). Otherwise it answers 503
+   `CAPTURE_LEAVE_CHECK_UNAVAILABLE`.
 3. The product: owned (through `TenantService.assertOwned`), not deleted, an object product (a `SURFACE` gets 400
    `SURFACE_SPEC_INVALID`, as the pre-check gives it).
 4. The asset: one of this product's assets, a vendor scan (`TIER3_VENDOR_SCAN`) and a root (not a repair child).
    Otherwise 404 `NOT_FOUND`.
 5. The caller's current `OBJECT_CAPTURE` consent for scan frames (`assertObjectCaptureConsent(userId, 'SCAN_FRAMES')`):
-   400 `OBJECT_CAPTURE_CONSENT_REQUIRED` or `OUTDATED`.
+   400 `OBJECT_CAPTURE_CONSENT_REQUIRED` or `OUTDATED`. Then 400 `OBJECT_CAPTURE_CONSENT_OUTDATED` when its newest
+   current version is under `LEAVE_CHECK_CONSENT_VERSION` = 2 (OC-00 rule 25 (a)).
 6. The set: the asset's newest live set, with purpose `SCAN_FRAMES`, a consent version at or above the policy's current
    required version (the judge's rule, `judgeEvidence`), and all of its frames recorded. Otherwise 409
    `LEAVE_CHECK_NO_FRAMES`.
@@ -357,7 +361,7 @@ the answer is not an object or `productSeen` is not a boolean. Unknown or repeat
 it chooses the value that claims less: `blur` becomes `NONE`, `placement` becomes `UNSURE`, and closeups are cut to 2.
 
 **What code derives (`leaveCheckAdvice`, pure).** When `productSeen` is false the advice is empty and `readable` is
-false; the phone shows its existing "the check is not available now". Otherwise the advice comes in this order, each
+false; the phone shows nothing. Otherwise the advice comes in this order, each
 code once:
 
 1. `RESHOOT_SIDE_PASS` when a side the vendor can reach is missing. Which sides can be reached depends on
@@ -403,23 +407,20 @@ else needs the owner's reading. The same test gives the following:
 | `LEFT_SIDE_DARK`, `RIGHT_SIDE_DARK` | "In the image the left side …". Across frames shot from all round, "left in the image" means nothing. | no |
 | `AGAINST_WALL_USE_FIXED_MODE` | Advice before a shoot. | no (the model's `placement` only stops a wrong "go round the back") |
 
-**Two new codes, with no wording shipped.** `SHOOT_BLURRED` and `TAKE_CLOSEUP` (the latter with a part) are the API's
-own list, `LEAVE_CHECK_UNREAD_CODES` in `apps/api/src/capture-ai/codes.ts`. They are not in `@keyif/scene-schema`'s
-`CAPTURE_ADVICE_CODES`, so neither client has, or may yet have, a sentence for them. Under the rule both clients
-already follow (`captureAdviceListOf`: a code the build does not know is left out), the phone shows nothing for them
-until the owner has read their sentences. Then they move into `CAPTURE_ADVICE_CODES` with the read texts in
-`captureAdviceTexts.{tr,en}.json`, the package test enforces both languages, and the API list empties. The response
-still carries them now, so the phone can be built against the final shape.
+**Two codes of its own, read and approved (OC-00 rule 25 (b), 2026-11-15).** `SHOOT_BLURRED` and `TAKE_CLOSEUP` (the
+latter with a part) are in `@keyif/scene-schema` as `CAPTURE_LEAVE_CHECK_ADVICE_CODES`, part of `CAPTURE_ADVICE_CODES`,
+with the owner's sentences in `captureAdviceTexts.{tr,en}.json` and in `OC-09-advice-texts.md` (the package test pins
+both languages and that file). The API's former "unread" list (`LEAVE_CHECK_UNREAD_CODES`) is gone, and the route's
+OpenAPI enum is `CAPTURE_ADVICE_CODES`. The judge's lists, and so `JUDGE_SCHEMA_VERSION` and `JUDGE_PROMPT_VERSION`,
+are unchanged, and so is the leave check's own schema (`leave-schema-v2`): the model never names these codes.
 
-These are proposals and are **not read by the owner. They must not ship as written:**
-
-| Code | tr (proposal, unread) | en (proposal, unread) |
+| Code | tr | en |
 | --- | --- | --- |
 | `SHOOT_BLURRED` | Bu çekimin fotoğraflarının çoğu bulanık; telefonu daha yavaş hareket ettirerek yeniden çekin. | Most photos of this shoot are blurred; shoot again moving the phone more slowly. |
 | `TAKE_CLOSEUP` | Bu bölüm çekimin fotoğraflarında seçilemiyor; yakından bir fotoğrafını çekin. | This part cannot be made out in the photos of the shoot; take a photo of it from close up. |
 
-The phone also needs a sentence for "checked, nothing to add" (`readable: true`, empty advice). That is client copy
-(OC-06c-3, OC-09) and is not written here.
+`readable: true` with an empty advice list shows nothing on the phone. There is no "checked, nothing to add" sentence,
+and none is written.
 
 **What is stored and logged.** No table and no row other than the client's ledger row in `ai_calls` (operationId,
 model, tokens, cost, outcome). The answer, the advice and the frames are not stored, cached or logged. The service
@@ -430,12 +431,33 @@ them, under that set's own 30-day and approval rules.
 `LEAVE_CHECK_NOT_UPLOADER`; 404 `NOT_FOUND`; 409 `LEAVE_CHECK_NO_FRAMES`; 429 `CAPTURE_LEAVE_CHECK_ASSET_LIMIT`,
 `CAPTURE_LEAVE_CHECK_DAILY_LIMIT` (with `Retry-After`), `AI_BUSY`, `AI_RATE_LIMITED`, or the per-minute throttle; 502
 `AI_OUTPUT_FAILED`; 503 `CAPTURE_LEAVE_CHECK_UNAVAILABLE`, `AI_BUDGET_EXCEEDED`, `AI_UNAVAILABLE`,
-`EVIDENCE_STORAGE_UNAVAILABLE`; 504 `AI_TIMEOUT`. On any of them the phone shows only "the check is not available now".
-A leave check never blocks, fails or changes a scan, and no other route reads it.
+`EVIDENCE_STORAGE_UNAVAILABLE`; 504 `AI_TIMEOUT`. On any of them, and on a timeout or a network error, the phone shows
+nothing and goes on (OC-06c-3). A leave check never blocks, fails or changes a scan, and no other route reads it.
 
-**Setting.** `CAPTURE_LEAVE_CHECK_ENABLED`, default false. It also needs both capture ceilings above 0 and the
-evidence storage. No other setting and no migration. **It stays false until the consent text covers the leave check**
-(owner question 5). Neither the setting nor the code enforces that: it is an owner-side condition of switching it on.
+**Consent (OC-00 rule 25 (a)).** The leave check runs only for an uploader whose OBJECT_CAPTURE consent is at
+`LEAVE_CHECK_CONSENT_VERSION` = 2 or later (`leave-check-rules.ts`): version 2 is the amended text whose "Advice for the
+shoot" bullet covers the leave check. The evidence upload itself still needs only `required.OBJECT_CAPTURE` = 1. The
+service first runs the evidence service's check for scan frames (400 `OBJECT_CAPTURE_CONSENT_REQUIRED` / `OUTDATED`),
+then answers 400 `OBJECT_CAPTURE_CONSENT_OUTDATED` (details `requiredVersion: 2`, `latestVersion`) when the caller's
+newest current version is under 2, before the set is looked up, the lease is taken or a frame is read.
+
+**Why the route stays unusable in production until version 2 is released.** Two independent reasons:
+
+1. The gate has a state of its own, `CONSENT_TEXT_UNRELEASED`: the route answers 503 `CAPTURE_LEAVE_CHECK_UNAVAILABLE`
+   (before the body is read) unless `latest.OBJECT_CAPTURE` is at least 2 and the version-2 text is grantable in at
+   least one locale (`isTextGrantable`: it exists in `packages/legal` and, in production, is not a draft and its
+   effective date has passed). Today both version-2 texts in `packages/legal/index.json` are drafts without an
+   effective date, so in production the gate is shut whatever rows the database holds.
+2. No version-2 row can exist in production anyway: the only writer of OBJECT_CAPTURE rows is
+   `ConsentsService.grant`, which accepts only the policy's `latest` text and, in production, only a released one
+   (`users/consents.service.ts`, the `textVersion !== latest` and `isTextGrantable` checks); rows without the text's
+   hash do not count (`objectCaptureConsentVersion`).
+
+When the lawyer releases version 2 (draft flag off, effective date set), the gate opens by itself, and only users who
+have granted version 2 get a check; everyone else gets 400 OUTDATED and the phone shows nothing.
+
+**Setting.** `CAPTURE_LEAVE_CHECK_ENABLED`, default false. It also needs both capture ceilings above 0, the evidence
+storage and the released version-2 text (above). No other setting and no migration.
 
 **Tests (stand-in model, no database, no paid call):**
 
@@ -451,7 +473,9 @@ evidence storage. No other setting and no migration. **It stays false until the 
 - The frame plan for a set over 8 MB, and that only the planned frames are read.
 - The service order: lease, counts, read, call, release. Also:
   - no read and no call on any refusal (no read on the 403 path either);
-  - consent is checked for the caller with `SCAN_FRAMES`;
+  - consent is checked for the caller with `SCAN_FRAMES`, and a caller below version 2 gets 400 OUTDATED with no
+    lease, read or call; the gate is `CONSENT_TEXT_UNRELEASED` for a draft in production, a missing text or a
+    `latest` below 2;
   - no frame to send gives 409;
   - a storage failure, a hash mismatch or a short read gives 503;
   - a set that expires while the check waits for the lease leads to no call;
@@ -470,7 +494,10 @@ each (resized by the provider), about 19 000 to 20 000 for the frames, plus abou
 caps bound one vendor at 30 checks of either kind a day (under 1 USD), and the vendor's monthly ceiling (20 USD) bounds
 the month.
 
-**Owner questions (recommended option first):**
+**Owner questions (recommended option first).** Decided on 2026-11-15 (OC-00 rule 25): 1 (a), the two sentences read
+and approved and in the shared list; 4 (b), no "nothing to add" sentence, the phone shows nothing for an empty list;
+5 (a), the bullet amended, the check off until the amended text is released and only for consent at version 2 or
+later. 2 and 3 stand as built (the approved `RESHOOT_SIDE_PASS`; the shared daily cap).
 
 1. *Close-up and blur sentences.* (a) Read the two proposed sentences above and approve or change them; then they move
    into the shared list and the phone shows them. (b) Reuse `ADD_CLOSEUP` and `RESHOOT_SLOWER` with their current
@@ -553,8 +580,9 @@ texts are drafts with two marked lines: the provider's retention, processing cou
 lawyer), and the place in the app where the consent is withdrawn, which must exist before release (OC-06b). They cover
 the pre-check's photos too (one or two, sent, not kept). **They do not cover the leave check** (corrected after the
 08d review, M2): it sends up to 12 frames that the evidence upload keeps, while the v2 draft's "Advice for the shoot"
-bullet speaks of "one or two photos" that "are not kept". See §3a, owner question 5; the leave check stays off until
-the text covers it. A test refuses any released text that still contains a
+bullet spoke of "one or two photos" that "are not kept". See §3a, owner question 5: decided by OC-00 rule 25 (a), the
+bullet is amended in the draft, and the leave check stays off (gate `CONSENT_TEXT_UNRELEASED`) until that text is
+released, then runs only for consent at version 2 or later. A test refuses any released text that still contains a
 TODO. Item 6 (how a client gets the text) is decided in OC-06b: the client reads `@keyif/legal`.
 
 Known limit: account-level suspension refuses every route, withdrawal included; today it applies to end users only

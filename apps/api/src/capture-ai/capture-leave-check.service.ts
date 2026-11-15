@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
-  ConflictException, ForbiddenException, HttpException, Inject, Injectable, Logger, NotFoundException, ServiceUnavailableException,
+  BadRequestException, ConflictException, ForbiddenException, HttpException, Inject, Injectable, Logger, NotFoundException, ServiceUnavailableException,
 } from '@nestjs/common';
 import { AiHttpException } from '../ai/ai-http';
 import { AiLeaseService, type AiLease } from '../ai/ai-lease.service';
@@ -9,12 +9,14 @@ import { AiError } from '../ai/ai.errors';
 import { AI_TOKEN_CAPS } from '../ai/ai.types';
 import { CaptureEvidenceService, EVIDENCE_UNAVAILABLE } from '../capture-evidence/capture-evidence.service';
 import { AppConfigService } from '../config/app-config.service';
-import { CONSENT_POLICY, type ConsentPolicy } from '../users/consent';
+import {
+  CONSENT_LOCALES, CONSENT_POLICY, CONSENT_TEXTS, OBJECT_CAPTURE_CONSENT, isTextGrantable, type ConsentPolicy, type ConsentTexts,
+} from '../users/consent';
 import { PRECHECK_SLEEP, type PrecheckSleep } from './capture-precheck.service';
 import { judgeEvidence } from './judge-rules';
 import { LEAVE_CHECK_SYSTEM, leaveCheckTask } from './leave-check-prompt';
 import {
-  LEAVE_CHECK_ASSET_LIMIT, LEAVE_CHECK_ASSET_WINDOW_MS, leaveCheckAdvice, leaveCheckAnswerOf, leaveCheckCallTimeoutMs, leaveCheckFrames, leaveCheckGate,
+  LEAVE_CHECK_ASSET_LIMIT, LEAVE_CHECK_ASSET_WINDOW_MS, LEAVE_CHECK_CONSENT_VERSION, leaveCheckAdvice, leaveCheckAnswerOf, leaveCheckCallTimeoutMs, leaveCheckFrames, leaveCheckGate,
   leaveCheckMessage, leaveCheckOperationPrefix, type LeaveCheckGate, type LeaveCheckRead, type VendorLeaveCheck,
 } from './leave-check-rules';
 import { LEAVE_CHECK_SCHEMA } from './leave-check-schema';
@@ -46,7 +48,7 @@ export interface LeaveCheckRequest {
  * are blurred, which parts need a close-up, and the three conditions that hold for frames. Code turns that into advice codes.
  *
  * It decides nothing and stores nothing: no table, no cache, no log of the answer; the client's ledger row is all that remains.
- * On any failure the phone shows "the check is not available now".
+ * On any failure the phone shows nothing and goes on.
  */
 @Injectable()
 export class CaptureLeaveCheckService {
@@ -61,9 +63,14 @@ export class CaptureLeaveCheckService {
     private readonly config: AppConfigService,
     @Inject(CONSENT_POLICY) private readonly policy: ConsentPolicy,
     @Inject(PRECHECK_SLEEP) private readonly sleep: PrecheckSleep,
+    @Inject(CONSENT_TEXTS) private readonly texts: ConsentTexts,
   ) {}
 
-  /** ON only when switched on (`CAPTURE_LEAVE_CHECK_ENABLED`), both capture ceilings above 0, evidence storage on and the deadline long enough. */
+  /**
+   * ON only when switched on (`CAPTURE_LEAVE_CHECK_ENABLED`), both capture ceilings above 0, evidence storage on, the deadline
+   * long enough, and the OBJECT_CAPTURE text of `LEAVE_CHECK_CONSENT_VERSION` grantable here in at least one locale: the
+   * policy's `latest` has reached it and, in production, it is released (OC-00 rules 13 and 25).
+   */
   gate(): LeaveCheckGate {
     return leaveCheckGate({
       enabled: this.config.captureLeaveCheckEnabled,
@@ -71,6 +78,8 @@ export class CaptureLeaveCheckService {
       vendorBudgetMicroUsd: this.config.aiCapture.vendorMonthlyBudgetMicroUsd,
       evidenceStorage: this.evidence.enabled,
       leaseTtlSeconds: this.config.ai.leaseTtlSeconds,
+      consentTextGrantable: this.policy.latest.OBJECT_CAPTURE >= LEAVE_CHECK_CONSENT_VERSION
+        && CONSENT_LOCALES.some((locale) => isTextGrantable(this.texts, OBJECT_CAPTURE_CONSENT, LEAVE_CHECK_CONSENT_VERSION, locale, this.config.isProduction)),
     });
   }
 
@@ -83,7 +92,8 @@ export class CaptureLeaveCheckService {
    * Order: everything that costs nothing first; then the vendor's lease; under it the caps, the read of the frames and the call.
    *  1. 503 while off;
    *  2. 404 unless the asset is a root vendor scan of this product;
-   *  3. 400 OBJECT_CAPTURE_CONSENT_REQUIRED / OUTDATED: the caller's own current grant for scan frames;
+   *  3. 400 OBJECT_CAPTURE_CONSENT_REQUIRED / OUTDATED: the caller's own current grant for scan frames, and OUTDATED too when
+   *     its newest current version is under `LEAVE_CHECK_CONSENT_VERSION` (OC-00 rule 25 (a));
    *  4. 409 LEAVE_CHECK_NO_FRAMES without a live scan-frame set at the required consent version (the judge's rule);
    *  5. 403 LEAVE_CHECK_NOT_UPLOADER unless the caller uploaded that set (the consent that covers the frames is the uploader's);
    *  6. the frame plan, from the recorded sizes (nothing read yet);
@@ -103,7 +113,14 @@ export class CaptureLeaveCheckService {
 
     const asset = await this.store.asset(request.productId, request.assetId);
     if (!asset || asset.tier !== 'TIER3_VENDOR_SCAN' || asset.repairSourceAssetId !== null) throw notFound();
-    await this.evidence.assertObjectCaptureConsent(request.userId, 'SCAN_FRAMES');
+    const consentVersion = await this.evidence.assertObjectCaptureConsent(request.userId, 'SCAN_FRAMES');
+    // OC-00 rule 25 (a): the text that covers the leave check is version 2; a grant of version 1 covers keeping the photos only.
+    if (consentVersion < LEAVE_CHECK_CONSENT_VERSION) {
+      throw new BadRequestException({
+        code: 'OBJECT_CAPTURE_CONSENT_OUTDATED', message: 'The consent given is for an older text; it has to be given again.',
+        details: { requiredVersion: LEAVE_CHECK_CONSENT_VERSION, latestVersion: this.policy.latest.OBJECT_CAPTURE },
+      });
+    }
 
     const set = judgeEvidence(await this.evidence.forAsset(asset.id), this.policy.required.OBJECT_CAPTURE);
     const owner = set ? await this.store.scanSetUploader(set.id) : null;

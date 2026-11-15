@@ -38,8 +38,11 @@ one says when each sentence is given.
 | `CLEAR_SURROUNDINGS` | Ürünün çevresini boşaltın. | Clear the space around the product. |
 | `CHECK_SIZE` | Girdiğiniz ölçüler görüntüdeki oranlara uymuyor; genişlik, derinlik ve yüksekliği kontrol edin. | The size you entered does not match the proportions in the image; check the width, depth and height. |
 | `PHOTO_NOT_FRONTAL` | İlk fotoğraftan ölçü karşılaştırılamadı; ilk fotoğrafta ön yüzün tamamını tam karşıdan çekin. | The size could not be compared from the first photo; in the first photo, shoot the whole front straight on. |
+| `SHOOT_BLURRED` | Bu çekimin fotoğraflarının çoğu bulanık; telefonu daha yavaş hareket ettirerek yeniden çekin. | Most photos of this shoot are blurred; shoot again moving the phone more slowly. |
+| `TAKE_CLOSEUP` | Bu bölüm çekimin fotoğraflarında seçilemiyor; yakından bir fotoğrafını çekin. | This part cannot be made out in the photos of the shoot; take a photo of it from close up. |
 
-When each is given (from `apps/api/src/capture-ai/judge-prompt.ts`, `precheck-prompt.ts` and `precheck-rules.ts`):
+When each is given (from `apps/api/src/capture-ai/judge-prompt.ts`, `precheck-prompt.ts`, `precheck-rules.ts` and
+`leave-check-rules.ts`):
 
 - `RESHOOT_MORE_LIGHT` (judge): the model or one side of it is dark, or its texture is blurred as dim light leaves it.
 - `RESHOOT_SOFTER_LIGHT` (judge): hard highlights or hard-edged shadows are painted into the model's surface.
@@ -67,6 +70,13 @@ When each is given (from `apps/api/src/capture-ai/judge-prompt.ts`, `precheck-pr
   more than 20 % away from the declared size.
 - `PHOTO_NOT_FRONTAL` (code): the size was not compared because the first photo gave no reading of the front (not
   frontal, not the front, or the front face not wholly in the photo).
+- `SHOOT_BLURRED` (leave check, code): right after a scan, most of the kept scan photos are too blurred to read the
+  product's surfaces. No model has been made yet, so it speaks of the photos, not of a model (`RESHOOT_SLOWER` does).
+- `TAKE_CLOSEUP` (leave check, code): a part the product visibly has (handle, leg, edge or surface) is not sharp or near
+  enough in any kept scan photo; at most two, each with its part label. It asks for a photo of that part now, not for a
+  new shoot (`ADD_CLOSEUP` does). Until the phone can take that photo (OC-06 06f) the sentence is shown as text.
+
+The two leave-check sentences were read and approved by the owner on 2026-11-15 (OC-00 rule 25 (b)).
 
 ## Part labels
 

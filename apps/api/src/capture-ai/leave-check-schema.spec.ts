@@ -1,7 +1,8 @@
-import { CAPTURE_ADVICE_CODES, CAPTURE_ADVICE_PARTS, CAPTURE_COMPUTED_ADVICE_CODES, CAPTURE_PRECHECK_CONDITION_CODES } from '@keyif/scene-schema';
+import {
+  CAPTURE_ADVICE_CODES, CAPTURE_ADVICE_PARTS, CAPTURE_COMPUTED_ADVICE_CODES, CAPTURE_LEAVE_CHECK_ADVICE_CODES, CAPTURE_PRECHECK_CONDITION_CODES,
+} from '@keyif/scene-schema';
 import { describe, expect, it } from 'vitest';
 import { MAX_OPTIONAL_PARAMS, MAX_UNION_PARAMS } from '../ai/provider-schema';
-import { LEAVE_CHECK_UNREAD_CODES } from './codes';
 import { LEAVE_CHECK_PROMPT_VERSION, LEAVE_CHECK_SYSTEM, leaveCheckFrameLabel, leaveCheckTask } from './leave-check-prompt';
 import {
   LEAVE_CHECK_BLUR, LEAVE_CHECK_CLOSEUP_PARTS, LEAVE_CHECK_CONDITIONS, LEAVE_CHECK_PLACEMENTS, LEAVE_CHECK_SCHEMA, LEAVE_CHECK_SCHEMA_VERSION, LEAVE_CHECK_SIDES,
@@ -52,9 +53,9 @@ describe('OC-08d leave-check answer schema', () => {
     for (const part of LEAVE_CHECK_CLOSEUP_PARTS) expect(CAPTURE_ADVICE_PARTS).toContain(part);
   });
 
-  it('the model can name no derived or unread advice code; its conditions are pre-check conditions with an approved sentence', () => {
+  it('the model can name no derived advice code; its conditions are pre-check conditions with an approved sentence', () => {
     const enums = nodes(LEAVE_CHECK_SCHEMA).flatMap((item) => (item.enum as unknown[] | undefined) ?? []);
-    for (const code of [...CAPTURE_COMPUTED_ADVICE_CODES, ...LEAVE_CHECK_UNREAD_CODES, 'RESHOOT_SIDE_PASS', 'ADD_CLOSEUP', 'RESHOOT_SLOWER', 'USE_PHOTO_ROUTE']) {
+    for (const code of [...CAPTURE_COMPUTED_ADVICE_CODES, ...CAPTURE_LEAVE_CHECK_ADVICE_CODES, 'RESHOOT_SIDE_PASS', 'ADD_CLOSEUP', 'RESHOOT_SLOWER', 'USE_PHOTO_ROUTE']) {
       expect(enums).not.toContain(code);
     }
     for (const condition of LEAVE_CHECK_CONDITIONS) {
@@ -65,8 +66,10 @@ describe('OC-08d leave-check answer schema', () => {
     for (const excluded of ['LEFT_SIDE_DARK', 'RIGHT_SIDE_DARK', 'AGAINST_WALL_USE_FIXED_MODE']) expect(LEAVE_CHECK_CONDITIONS).not.toContain(excluded);
   });
 
-  it('the unread codes are not in the shared list, so no client holds (or shows) a sentence for them yet', () => {
-    for (const code of LEAVE_CHECK_UNREAD_CODES) expect(CAPTURE_ADVICE_CODES as readonly string[]).not.toContain(code);
+  it('every code the leave check derives is in the shared list, so both clients hold its approved sentence (OC-00 rule 25 (b))', () => {
+    expect([...CAPTURE_LEAVE_CHECK_ADVICE_CODES]).toEqual(['SHOOT_BLURRED', 'TAKE_CLOSEUP']);
+    for (const code of CAPTURE_LEAVE_CHECK_ADVICE_CODES) expect(CAPTURE_ADVICE_CODES as readonly string[]).toContain(code);
+    for (const code of ['RESHOOT_SIDE_PASS', ...LEAVE_CHECK_CONDITIONS]) expect(CAPTURE_ADVICE_CODES as readonly string[]).toContain(code);
   });
 
   it('a well-formed answer passes the shape', () => {

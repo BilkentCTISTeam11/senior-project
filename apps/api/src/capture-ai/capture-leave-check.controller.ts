@@ -20,7 +20,6 @@ import { ThrottlePerUser } from '../rate-limit/per-user-throttle';
 import { VendorScoped } from '../tenancy/tenant.guard';
 import { TenantService } from '../tenancy/tenant.service';
 import { CaptureLeaveCheckService } from './capture-leave-check.service';
-import { LEAVE_CHECK_UNREAD_CODES } from './codes';
 import type { LeaveCheckAdvice, VendorLeaveCheck } from './leave-check-rules';
 
 /** Per minute, per signed-in user and per address. */
@@ -37,10 +36,7 @@ class CaptureLeaveCheckAdviceParams {
 }
 
 class CaptureLeaveCheckAdvice {
-  @ApiProperty({
-    enum: [...CAPTURE_ADVICE_CODES, ...LEAVE_CHECK_UNREAD_CODES],
-    description: `${LEAVE_CHECK_UNREAD_CODES.join(' and ')} have no approved sentence yet: a client leaves out any code it has no sentence for.`,
-  })
+  @ApiProperty({ enum: CAPTURE_ADVICE_CODES, description: 'A client leaves out any code it has no sentence for (a newer server).' })
   code!: LeaveCheckAdvice['code'];
   @ApiProperty({ type: CaptureLeaveCheckAdviceParams }) params!: LeaveCheckAdvice['params'];
 }
@@ -49,7 +45,7 @@ export class CaptureLeaveCheckResponse implements VendorLeaveCheck {
   @ApiProperty({ format: 'uuid', description: 'The photo set that was checked' }) evidenceId!: string;
   @ApiProperty({ format: 'date-time' }) checkedAt!: string;
   @ApiProperty({ description: 'How many photos were checked' }) frames!: number;
-  @ApiProperty({ description: 'False when the photos could not be read: there is no advice; show "the check is not available now"' }) readable!: boolean;
+  @ApiProperty({ description: 'False when the photos could not be read: there is no advice, and a client shows nothing' }) readable!: boolean;
   @ApiProperty({ type: [CaptureLeaveCheckAdvice] }) advice!: LeaveCheckAdvice[];
 }
 
@@ -91,10 +87,10 @@ export class VendorCaptureLeaveCheckController {
     summary:
       'Check the reference photos already uploaded for a scan (the evidence upload) for missing sides, blur and parts that need a close-up, ' +
       'before the vendor leaves the product. Nothing is uploaded again and nothing is kept. Only the person who uploaded the photos, with a current ' +
-      'OBJECT_CAPTURE consent. It never blocks or changes a scan: on any error show "the check is not available now". ' +
-      '400 OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED, SURFACE_SPEC_INVALID; 403 LEAVE_CHECK_NOT_UPLOADER; 404 NOT_FOUND; 409 LEAVE_CHECK_NO_FRAMES; ' +
+      'OBJECT_CAPTURE consent at text version 2 or later. It never blocks or changes a scan: on any error show nothing and go on. ' +
+      '400 OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED (OUTDATED also below version 2), SURFACE_SPEC_INVALID; 403 LEAVE_CHECK_NOT_UPLOADER; 404 NOT_FOUND; 409 LEAVE_CHECK_NO_FRAMES; ' +
       '429 CAPTURE_LEAVE_CHECK_ASSET_LIMIT (3 a scan), CAPTURE_LEAVE_CHECK_DAILY_LIMIT (30 a day per store with the pre-check; Retry-After says when it ends), ' +
-      'AI_BUSY, AI_RATE_LIMITED, or 5 a minute per user; 502 AI_OUTPUT_FAILED; 503 CAPTURE_LEAVE_CHECK_UNAVAILABLE, AI_BUDGET_EXCEEDED, AI_UNAVAILABLE, ' +
+      'AI_BUSY, AI_RATE_LIMITED, or 5 a minute per user; 502 AI_OUTPUT_FAILED; 503 CAPTURE_LEAVE_CHECK_UNAVAILABLE (also while the version 2 consent text is not released), AI_BUDGET_EXCEEDED, AI_UNAVAILABLE, ' +
       'EVIDENCE_STORAGE_UNAVAILABLE; 504 AI_TIMEOUT',
   })
   @ApiOkResponse({ type: CaptureLeaveCheckResponse })

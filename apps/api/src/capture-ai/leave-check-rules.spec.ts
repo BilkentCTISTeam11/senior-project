@@ -94,9 +94,12 @@ describe('leaveCheckAdvice', () => {
 });
 
 describe('gate and deadline', () => {
-  const on = { enabled: true, captureBudgetMicroUsd: 1n, vendorBudgetMicroUsd: 1n, evidenceStorage: true, leaseTtlSeconds: 120 };
+  const on = { enabled: true, captureBudgetMicroUsd: 1n, vendorBudgetMicroUsd: 1n, evidenceStorage: true, leaseTtlSeconds: 120, consentTextGrantable: true };
 
-  it('ON only when switched on, both ceilings above 0, evidence storage on and the deadline at least 10 s', () => {
+  it('ON only when switched on, both ceilings above 0, evidence storage on, the deadline at least 10 s and the v2 consent text grantable', () => {
+    expect(leaveCheckGate({ ...on, consentTextGrantable: false })).toBe('CONSENT_TEXT_UNRELEASED');
+    // Switched off says so first, whatever the text.
+    expect(leaveCheckGate({ ...on, enabled: false, consentTextGrantable: false })).toBe('DISABLED');
     expect(leaveCheckGate(on)).toBe('ON');
     expect(leaveCheckGate({ ...on, enabled: false })).toBe('DISABLED');
     expect(leaveCheckGate({ ...on, captureBudgetMicroUsd: 0n })).toBe('BUDGET_ZERO');

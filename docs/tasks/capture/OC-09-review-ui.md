@@ -570,5 +570,14 @@ Every finding was checked against the cited code at `bc84cea6` before it was tak
   null, absent or unknown shapes.
 - **Differences from the spec text:** the vendor overview's entry pushes `/vendor-scan` without a product and so
   reaches the warning through the picker; `panel/VendorPanelRoute.tsx` needed no change. The repair child is not
-  followed (06d-4 is not built), so the screen reads the root's `aiReview` only. The phone's existing copy uses "sen";
-  the new status-card lines follow it (`Modelini`), while the shared advice sentences are polite plural.
+  followed (06d-4 is not built), so the screen reads the root's `aiReview` only. The phone's existing copy uses "sen".
+  Owner decision (OC-00 rule 25 (c)): the advice card's own sentences use the polite plural like the shared advice, so
+  `objectCapture.advice.decides` is "Bunlar öneridir. Modelinizi ekibimiz inceler ve kararı ekibimiz verir."; the other
+  `advice.*` lines have no "sen" form. The rest of the phone stays "sen", the scan warning's button "Yine de tara"
+  included (an approved button label, not a card sentence). "Vazgeç" on the scan warning returns to the product list.
+- **M1d. The leave check on the status screen** (OC-06c-3, OC-08d). `objectCapture/leaveCheck.api.ts`: once the
+  evidence upload of the shown asset answered 201 (`useEvidenceOutbox` gives `sent`), `POST
+  …/capture-leave-check { assetId }`, once per asset in an app session, 60 s timeout with abort, never throws. Shown
+  only for `readable: true`, through `captureAdviceListOf` and `captureAdviceParts`, in a second card with the same
+  title, part labels and "decides" line as M1c (no band, no "none" line). An error of any kind, a timeout, an
+  unreadable answer or an empty list shows nothing; unknown codes are left out; Done is never held.

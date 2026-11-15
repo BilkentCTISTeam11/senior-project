@@ -7,7 +7,7 @@ import type { AiRequest } from '../ai/ai.types';
 import type { EvidenceSet } from '../capture-evidence/capture-evidence.service';
 import { CaptureLeaveCheckService, type LeaveCheckRequest } from './capture-leave-check.service';
 import { LEAVE_CHECK_SYSTEM } from './leave-check-prompt';
-import type { LeaveCheckRead } from './leave-check-rules';
+import { LEAVE_CHECK_CONSENT_VERSION, type LeaveCheckRead } from './leave-check-rules';
 import { LEAVE_CHECK_SCHEMA } from './leave-check-schema';
 
 /** OC-08d: the leave-check service with a stand-in model, a fake lease, fake stores and fake evidence. No database, no paid call. */
@@ -26,6 +26,12 @@ const set = (over: Partial<EvidenceSet> = {}): EvidenceSet => ({
 function setup(over: {
   enabled?: boolean; storage?: boolean; asset?: unknown; sets?: EvidenceSet[]; uploader?: { uploadedById: string | null } | null;
   assetCalls?: number; dayCalls?: number; answer?: unknown; required?: number;
+  /** The caller's newest current OBJECT_CAPTURE version, as the evidence service returns it. */
+  consentVersion?: number;
+  /** `latest.OBJECT_CAPTURE` of the policy. */
+  latest?: number;
+  /** Whether a text is released (`approved`); with `production` a draft cannot be granted. */
+  released?: boolean; production?: boolean; noText?: boolean;
   readFrames?: (id: string, only?: readonly number[]) => Promise<Buffer[]>;
 } = {}) {
   const order: string[] = [];
@@ -50,7 +56,7 @@ function setup(over: {
   const frames = [Buffer.from('f0'), Buffer.from('f1'), Buffer.from('f2')];
   const evidence = {
     enabled: over.storage ?? true,
-    assertObjectCaptureConsent: vi.fn(async (_userId: string, _purpose?: string) => 1),
+    assertObjectCaptureConsent: vi.fn(async (_userId: string, _purpose?: string) => over.consentVersion ?? 2),
     forAsset: vi.fn(async () => over.sets ?? [set()]),
     readFrames: vi.fn(async (id: string, only?: readonly number[]) => {
       order.push('read');
@@ -60,13 +66,18 @@ function setup(over: {
   const config = {
     captureLeaveCheckEnabled: over.enabled ?? true, ai: { leaseTtlSeconds: 120 },
     aiCapture: { monthlyBudgetMicroUsd: 5_000_000n, vendorMonthlyBudgetMicroUsd: 5_000_000n },
+    isProduction: over.production ?? false,
   };
-  const policy = { required: { OBJECT_CAPTURE: over.required ?? 1 } };
+  const policy = { required: { OBJECT_CAPTURE: over.required ?? 1 }, latest: { OBJECT_CAPTURE: over.latest ?? 2 } };
+  const texts = {
+    sha256: vi.fn((_type: string, _version: number, _locale: string) => (over.noText ? undefined : 'sha')),
+    approved: vi.fn((_type: string, _version: number, _locale: string) => over.released ?? true),
+  };
   const sleep = vi.fn(async (_ms: number): Promise<void> => undefined);
   const service = new CaptureLeaveCheckService(
-    store as never, prechecks as never, { generate } as never, leases as never, evidence as never, config as never, policy as never, sleep,
+    store as never, prechecks as never, { generate } as never, leases as never, evidence as never, config as never, policy as never, sleep, texts,
   );
-  return { service, generate, lease, leases, store, prechecks, evidence, sleep, requests, frames, order };
+  return { service, generate, lease, leases, store, prechecks, evidence, sleep, requests, frames, order, texts };
 }
 
 const request = (over: Partial<LeaveCheckRequest> = {}): LeaveCheckRequest => ({ vendorId: VENDOR, userId: 'user-1', productId: 'product-1', assetId: ASSET, ...over });
@@ -155,6 +166,38 @@ describe('refusals cost nothing: no frame read, no call', () => {
       await refuses(t, NotFoundException);
       expect(t.evidence.assertObjectCaptureConsent).not.toHaveBeenCalled();
     }
+  });
+
+  it('OC-00 rule 25 (a): a caller whose consent is current for scan frames but below version 2 gets 400 OUTDATED, before the set', async () => {
+    const t = setup({ consentVersion: 1 });
+    await expect(t.service.run(request(), NOW)).rejects.toMatchObject({
+      status: 400, response: { code: 'OBJECT_CAPTURE_CONSENT_OUTDATED', details: { requiredVersion: 2, latestVersion: 2 } },
+    });
+    expect(LEAVE_CHECK_CONSENT_VERSION).toBe(2);
+    expect(t.evidence.assertObjectCaptureConsent).toHaveBeenCalledWith('user-1', 'SCAN_FRAMES');
+    expect(t.evidence.forAsset).not.toHaveBeenCalled();
+    expect(t.leases.acquire).not.toHaveBeenCalled();
+    expect(t.evidence.readFrames).not.toHaveBeenCalled();
+    expect(t.generate).not.toHaveBeenCalled();
+    // Version 2 and later go on.
+    for (const consentVersion of [2, 3]) await expect(setup({ consentVersion }).service.run(request(), NOW)).resolves.toMatchObject({ readable: true });
+  });
+
+  it('503 while the version-2 text cannot be granted here: a draft in production, no such text, or latest below 2; nothing is read', async () => {
+    for (const t of [setup({ production: true, released: false }), setup({ noText: true }), setup({ latest: 1 })]) {
+      expect(t.service.gate()).toBe('CONSENT_TEXT_UNRELEASED');
+      await expect(t.service.run(request(), NOW)).rejects.toMatchObject({ status: 503, response: { code: 'CAPTURE_LEAVE_CHECK_UNAVAILABLE' } });
+      expect(t.store.asset).not.toHaveBeenCalled();
+      expect(t.evidence.assertObjectCaptureConsent).not.toHaveBeenCalled();
+      expect(t.generate).not.toHaveBeenCalled();
+    }
+    // The text asked about is OBJECT_CAPTURE version 2.
+    const draft = setup({ production: true, released: false });
+    draft.service.gate();
+    expect(draft.texts.approved).toHaveBeenCalledWith('OBJECT_CAPTURE', 2, expect.any(String));
+    // A draft outside production, and a released text in production, are grantable.
+    expect(setup({ production: false, released: false }).service.gate()).toBe('ON');
+    expect(setup({ production: true, released: true }).service.gate()).toBe('ON');
   });
 
   it('the caller\'s consent is checked before the set (400 from the evidence service)', async () => {

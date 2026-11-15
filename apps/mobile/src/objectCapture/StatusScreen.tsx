@@ -13,6 +13,7 @@ import { useVendorMe } from '../vendor/vendor.api';
 import { aiReviewPending, vendorAiReviewOf } from './aiReview';
 import { assetReasonText } from './assetReason';
 import { canScanVendorProduct, isScanId, isProcessingAsset, type ScanAsset } from './model';
+import { useLeaveCheck } from './leaveCheck.api';
 import { getObjectCaptureSupport } from './objectCapture';
 import { assetPollLimit, pollScanAsset } from './polling';
 import { loadScanAsset } from './products.api';
@@ -37,33 +38,44 @@ export function ObjectCaptureStatusScreen() {
     productName={typeof params.productName === 'string' ? params.productName : ''} cleanupFailed={params.cleanupFailed === '1'} />;
 }
 
-type AdviceView = 'PENDING' | { entries: { sentence: string; part: string | null }[]; band: string | null; none: boolean };
+type AdviceEntry = { sentence: string; part: string | null };
+type AdviceView = 'PENDING' | { entries: AdviceEntry[]; band: string | null; none: boolean };
 
 /**
- * OC-06 06c-4 / OC-09 M1c: what the status screen shows of the asset's `aiReview`, through the shared parsers and the
- * shared, owner-approved texts (`captureAdviceParts`): an entry with an unknown code or without a sentence is left out,
- * never replaced by another text and never printed as a key. Null when there is nothing to show.
+ * The sentences of advice entries through the shared, owner-approved texts (`captureAdviceParts`): an entry with an unknown
+ * code or without a sentence is left out, never replaced by another text and never printed as a key.
+ */
+function useAdviceEntries(): (advice: readonly unknown[]) => AdviceEntry[] {
+  const { t, i18n } = useTranslation();
+  const exists = (key: string) => i18n.exists(key);
+  return (advice) => advice.flatMap((entry) => {
+    const texts = captureAdviceParts(entry, (key) => t(key), exists);
+    return texts ? [texts] : [];
+  });
+}
+
+/**
+ * OC-06 06c-4 / OC-09 M1c: what the status screen shows of the asset's `aiReview`, through the shared parsers and
+ * `useAdviceEntries`. Null when there is nothing to show.
  */
 function useScanAdvice(value: unknown): AdviceView | null {
   const { t, i18n } = useTranslation();
+  const entriesOf = useAdviceEntries();
   const review = vendorAiReviewOf(value);
   if (!review) return null;
   if (review.status === 'PENDING') return 'PENDING';
   const exists = (key: string) => i18n.exists(key);
-  const entries = review.advice.flatMap((entry) => {
-    const texts = captureAdviceParts(entry, (key) => t(key), exists);
-    return texts ? [texts] : [];
-  });
+  const entries = entriesOf(review.advice);
   const bandKey = review.band ? captureReviewBandKey(review.band) : null;
   const band = bandKey && exists(bandKey) ? t(bandKey) : null;
   const none = review.adviceSent === 0;
   return entries.length || band || none ? { entries, band, none } : null;
 }
 
-function ScanAdviceCard({ advice, stopped }: { advice: AdviceView; stopped: boolean }) {
+function ScanAdviceCard({ advice, stopped, testID = 'object-capture-advice' }: { advice: AdviceView; stopped: boolean; testID?: string }) {
   const { t } = useTranslation();
   const muted = { color: colors.ink[700], fontSize: typography.sizes[14] };
-  return <Card testID="object-capture-advice" style={{ gap: spacing[3] }}>
+  return <Card testID={testID} style={{ gap: spacing[3] }}>
     <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ fontWeight: typography.weights.semibold }}>{t('objectCapture.advice.title')}</Text>
     {advice === 'PENDING'
       // No reason and no promise once polling has stopped (OC-09 D6): only that the tips are not ready.
@@ -92,7 +104,13 @@ function ScanStatus({ productId, assetId, productName, cleanupFailed }: {
   const stopPolling = useRef<(() => void) | null>(null);
   const expiresAt = useRef<number | null>(null);
   // OC-06 06c-2: the scan's reference frames are sent from here too; the model's status never depends on them.
-  const evidenceFailed = useEvidenceOutbox(assetId) === 'failed';
+  const evidence = useEvidenceOutbox(assetId);
+  const evidenceFailed = evidence === 'failed';
+  // OC-06 06c-3: once they are stored (201), the leave check, while the vendor is still beside the product. Nothing is
+  // shown for an error, a timeout, an unreadable answer or an empty list; nothing here waits for it.
+  const leaveAdvice = useLeaveCheck(productId, assetId, evidence === 'sent');
+  const entriesOf = useAdviceEntries();
+  const leaveEntries = entriesOf(leaveAdvice);
   const startPolling = useCallback(() => {
     if (!active.current) return;
     stopPolling.current?.();
@@ -122,7 +140,7 @@ function ScanStatus({ productId, assetId, productName, cleanupFailed }: {
   const modelTimedOut = timedOut && processing;
   const advice = useScanAdvice(asset?.aiReview);
   const adviceReady = advice !== null && advice !== 'PENDING';
-  useAnnouncement([!processing ? statusText : '', reason, cleanupFailed ? t('objectCapture.flow.cleanupFailed') : '', modelTimedOut ? t('objectCapture.flow.pollTimeout') : '', error ? t('objectCapture.flow.statusError') : '', adviceReady ? t('objectCapture.advice.title') : ''].filter(Boolean).join('. ') || null);
+  useAnnouncement([!processing ? statusText : '', reason, cleanupFailed ? t('objectCapture.flow.cleanupFailed') : '', modelTimedOut ? t('objectCapture.flow.pollTimeout') : '', error ? t('objectCapture.flow.statusError') : '', adviceReady || leaveEntries.length > 0 ? t('objectCapture.advice.title') : ''].filter(Boolean).join('. ') || null);
   return <Screen scroll padded={false}>
     <AppBar title={t('objectCapture.flow.statusTitle')} back safeArea={false} />
     <View style={{ padding: spacing.gutter, gap: spacing[4] }} testID="object-capture-status">
@@ -137,6 +155,7 @@ function ScanStatus({ productId, assetId, productName, cleanupFailed }: {
       <Text testID="object-capture-timeout" accessibilityRole={modelTimedOut ? 'alert' : 'text'} accessibilityLiveRegion="assertive" maxFontSizeMultiplier={MAX_FONT_SCALE}>{modelTimedOut ? t('objectCapture.flow.pollTimeout') : ''}</Text>
       <Text testID="object-capture-status-error" accessibilityRole={error ? 'alert' : 'text'} accessibilityLiveRegion="assertive" maxFontSizeMultiplier={MAX_FONT_SCALE}>{error ? t('objectCapture.flow.statusError') : ''}</Text>
       {error && !timedOut && <Button accessibilityLabel={t('common.retry')} variant="secondary" onPress={startPolling}>{t('common.retry')}</Button>}
+      {leaveEntries.length > 0 && <ScanAdviceCard testID="object-capture-leave-check" advice={{ entries: leaveEntries, band: null, none: false }} stopped={false} />}
       {advice && <ScanAdviceCard advice={advice} stopped={timedOut || error} />}
       <Button accessibilityLabel={t('objectCapture.flow.openPanel')} variant="secondary" onPress={() => router.push({ pathname: '/vendor-panel', params: { path: `/vendor/products/${productId}/model` } })}>{t('objectCapture.flow.openPanel')}</Button>
       <Button accessibilityLabel={t('objectCapture.flow.done')} onPress={() => router.replace('/(vendor)/vendor')}>{t('objectCapture.flow.done')}</Button>

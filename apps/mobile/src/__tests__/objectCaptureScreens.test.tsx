@@ -50,6 +50,10 @@ jest.mock('../api/queryClient', () => ({ queryClient: { invalidateQueries: jest.
 jest.mock('../objectCapture/consent', () => ({ sameGrant: () => false, useObjectCaptureConsent: () => ({ state: 'off', text: null, userId: 'user', grant: 'unknown', request: null, give: jest.fn(), decline: jest.fn() }) }));
 let mockEvidenceResult: 'sent' | 'pending' | 'failed' | null = null;
 jest.mock('../objectCapture/useEvidenceOutbox', () => ({ useEvidenceOutbox: () => mockEvidenceResult }));
+// OC-06 06c-3: the leave check's own request is covered in objectCaptureLeaveCheck; here only what the screen shows of it.
+let mockLeaveAdvice: unknown[] = [];
+const mockUseLeaveCheck = jest.fn((_productId: string, _assetId: string, sent: boolean) => (sent ? mockLeaveAdvice : []));
+jest.mock('../objectCapture/leaveCheck.api', () => ({ useLeaveCheck: (...args: [string, string, boolean]) => mockUseLeaveCheck(...args) }));
 jest.mock('../objectCapture/evidenceUpload', () => ({ flushEvidence: jest.fn(async () => {}), evidenceIdle: jest.fn(async () => true), evidenceInFlight: jest.fn(() => null) }));
 const model = { uri: 'file:///container/model.usdz', bytes: 2_097_152 };
 const saved = (vendorId = 'vendor', hasModel = false): StoredObjectCapture => ({
@@ -556,6 +560,69 @@ describe('OC-09 M1c: advice on the status screen', () => {
       expect(screen.getByTestId('object-capture-timeout').props.children).toBe('');
       expect(screen.getByText(i18n.t('objectCapture.flow.status.ADMIN_REVIEW'))).toBeTruthy();
     } finally { jest.useRealTimers(); }
+  });
+});
+
+describe('OC-06 06c-3: the leave check on the status screen', () => {
+  const show = async (evidence: typeof mockEvidenceResult, advice: unknown[], aiReview: unknown = null) => {
+    mockRoute.params = mockParams; mockEvidenceResult = evidence; mockLeaveAdvice = advice;
+    jest.mocked(loadScanAsset).mockResolvedValue({ id: mockParams.assetId, status: 'ADMIN_REVIEW', rejectionReason: null, aiReview });
+    const screen = await render(wrap(<ObjectCaptureStatusScreen />));
+    await waitFor(() => expect(screen.getByText(i18n.t('objectCapture.flow.status.ADMIN_REVIEW'))).toBeTruthy());
+    return screen;
+  };
+  afterEach(() => { mockEvidenceResult = null; mockLeaveAdvice = []; });
+
+  it('asks only once the reference photos are stored (201), for this product and asset', async () => {
+    for (const evidence of ['failed', 'pending', null] as const) {
+      const screen = await show(evidence, [{ code: 'SHOOT_BLURRED', params: {} }]);
+      expect(mockUseLeaveCheck).toHaveBeenLastCalledWith(mockProduct.id, mockParams.assetId, false);
+      expect(screen.queryByTestId('object-capture-leave-check')).toBeNull();
+      await screen.unmount();
+    }
+    await show('sent', []);
+    expect(mockUseLeaveCheck).toHaveBeenLastCalledWith(mockProduct.id, mockParams.assetId, true);
+  });
+
+  it('shows the shared sentences with the part as a label and the "decides" line; unknown codes are left out', async () => {
+    const screen = await show('sent', [
+      { code: 'RESHOOT_SIDE_PASS', params: { part: 'BACK' } }, { code: 'SHOOT_BLURRED', params: {} }, { code: 'NOT_A_CODE', params: {} },
+      { code: 'TAKE_CLOSEUP', params: { part: 'HANDLE' } },
+    ]);
+    const card = screen.getByTestId('object-capture-leave-check');
+    expect(card).toBeTruthy();
+    expect(screen.getByText(i18n.t('captureAdvice.SHOOT_BLURRED'))).toBeTruthy();
+    expect(screen.getByText(i18n.t('captureAdvice.TAKE_CLOSEUP'))).toBeTruthy();
+    expect(screen.getByText('Part: handle')).toBeTruthy();
+    expect(screen.getByText('Part: back')).toBeTruthy();
+    expect(screen.getByText('These are tips. Our team reviews your model and decides.')).toBeTruthy();
+    const text = JSON.stringify(screen.toJSON());
+    for (const leak of ['NOT_A_CODE', 'captureAdvice.', 'No tips for this scan.']) expect(text).not.toContain(leak);
+    // Done is never held by it.
+    await fireEvent.press(screen.getByRole('button', { name: 'Done' }));
+    expect(router.replace).toHaveBeenCalledWith('/(vendor)/vendor');
+  });
+
+  it.each([[[]], [[{ code: 'NOT_A_CODE', params: {} }]]])('shows nothing at all for %p (no "nothing to add" sentence)', async (advice) => {
+    const screen = await show('sent', advice);
+    expect(screen.queryByTestId('object-capture-leave-check')).toBeNull();
+    expect(screen.queryByText('No tips for this scan.')).toBeNull();
+    expect(screen.queryByRole('header', { name: 'Tips for this scan' })).toBeNull();
+  });
+
+  it('stands beside the judge\'s card, which keeps its own state', async () => {
+    const screen = await show('sent', [{ code: 'MORE_LIGHT', params: {} }], { status: 'PENDING' });
+    expect(screen.getByTestId('object-capture-leave-check')).toBeTruthy();
+    expect(screen.getByTestId('object-capture-advice')).toBeTruthy();
+    expect(screen.getByText('Tips for this scan are being prepared.')).toBeTruthy();
+  });
+
+  it('in Turkish: the shared sentence and the advice card\'s own line in the polite plural (OC-00 rule 25 (c))', async () => {
+    await i18n.changeLanguage('tr');
+    const screen = await show('sent', [{ code: 'TAKE_CLOSEUP', params: { part: 'LEG' } }]);
+    expect(screen.getByText('Bu bölüm çekimin fotoğraflarında seçilemiyor; yakından bir fotoğrafını çekin.')).toBeTruthy();
+    expect(screen.getByText('Bölüm: ayak')).toBeTruthy();
+    expect(screen.getByText('Bunlar öneridir. Modelinizi ekibimiz inceler ve kararı ekibimiz verir.')).toBeTruthy();
   });
 });
 

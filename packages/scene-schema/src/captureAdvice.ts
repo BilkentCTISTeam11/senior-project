@@ -62,8 +62,18 @@ export const CAPTURE_COMPUTED_ADVICE_CODES = ['CHECK_SIZE', 'PHOTO_NOT_FRONTAL']
 export type CaptureComputedAdviceCode = (typeof CAPTURE_COMPUTED_ADVICE_CODES)[number];
 
 /**
+ * OC-08d: advice that only the leave check gives (code derives it from what the model saw in a shoot's kept photos, before
+ * any model exists). The judge's `RESHOOT_SLOWER` and `ADD_CLOSEUP` speak of a model and of a new shoot, which is untrue
+ * there. `SHOOT_BLURRED`: most photos of the shoot are blurred. `TAKE_CLOSEUP` (with a part): that part cannot be made out
+ * in the photos; take a photo of it from close up. Sentences read and approved by the owner (OC-00 rule 25 (b)).
+ */
+export const CAPTURE_LEAVE_CHECK_ADVICE_CODES = ['SHOOT_BLURRED', 'TAKE_CLOSEUP'] as const;
+export type CaptureLeaveCheckAdviceCode = (typeof CAPTURE_LEAVE_CHECK_ADVICE_CODES)[number];
+
+/**
  * Every advice code a client may meet, and must have a text for: the judge's, the pre-check's conditions that the judge does
- * not share, and the computed ones. `USE_PHOTO_ROUTE` is the judge's to say and, in a pre-check, code's (from the route rule).
+ * not share, the computed ones and the leave check's own. `USE_PHOTO_ROUTE` is the judge's to say and, in a pre-check, code's
+ * (from the route rule).
  */
 export const CAPTURE_ADVICE_CODES = [
   ...CAPTURE_JUDGE_ADVICE_CODES,
@@ -73,6 +83,7 @@ export const CAPTURE_ADVICE_CODES = [
   'AGAINST_WALL_USE_FIXED_MODE',
   'CLEAR_SURROUNDINGS',
   ...CAPTURE_COMPUTED_ADVICE_CODES,
+  ...CAPTURE_LEAVE_CHECK_ADVICE_CODES,
 ] as const;
 export type CaptureAdviceCode = (typeof CAPTURE_ADVICE_CODES)[number];
 

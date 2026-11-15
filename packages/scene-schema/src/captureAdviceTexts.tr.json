@@ -14,6 +14,8 @@
   "CLEAR_SURROUNDINGS": "Ürünün çevresini boşaltın.",
   "CHECK_SIZE": "Girdiğiniz ölçüler görüntüdeki oranlara uymuyor; genişlik, derinlik ve yüksekliği kontrol edin.",
   "PHOTO_NOT_FRONTAL": "İlk fotoğraftan ölçü karşılaştırılamadı; ilk fotoğrafta ön yüzün tamamını tam karşıdan çekin.",
+  "SHOOT_BLURRED": "Bu çekimin fotoğraflarının çoğu bulanık; telefonu daha yavaş hareket ettirerek yeniden çekin.",
+  "TAKE_CLOSEUP": "Bu bölüm çekimin fotoğraflarında seçilemiyor; yakından bir fotoğrafını çekin.",
   "part": {
     "HANDLE": "kulp",
     "LEG": "ayak",

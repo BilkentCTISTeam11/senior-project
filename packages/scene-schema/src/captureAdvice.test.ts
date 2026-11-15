@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   CAPTURE_ADVICE_CODES, CAPTURE_ADVICE_PARTS, CAPTURE_COMPUTED_ADVICE_CODES, CAPTURE_FLAW_CODES, CAPTURE_FLAW_SEVERITIES, CAPTURE_JUDGE_ADVICE_CODES,
-  CAPTURE_COMPLEXITIES, CAPTURE_PHOTO_REQUIRED, CAPTURE_PHOTO_SLOTS, CAPTURE_PRECHECK_CONDITION_CODES, CAPTURE_REFLECTIVE, CAPTURE_REVIEW_BANDS, CAPTURE_REVIEW_VIEWS,
+  CAPTURE_LEAVE_CHECK_ADVICE_CODES, CAPTURE_COMPLEXITIES, CAPTURE_PHOTO_REQUIRED, CAPTURE_PHOTO_SLOTS, CAPTURE_PRECHECK_CONDITION_CODES, CAPTURE_REFLECTIVE, CAPTURE_REVIEW_BANDS, CAPTURE_REVIEW_VIEWS,
   CAPTURE_ROUTES, CAPTURE_SCAN_BLOCKERS, CAPTURE_SIZE_VERDICTS, captureAdviceKeys, capturePhotoSlotsOf, captureRouteOf, captureScanBlockersOf, missingPhotoSlots, captureAdviceListOf, captureAdviceOf, captureAdviceParts, captureAdviceText, captureReviewBandOf,
   missingCaptureAdviceKeys,
 } from './captureAdvice';
@@ -19,8 +19,11 @@ describe('capture advice codes', () => {
     ]);
     expect(CAPTURE_COMPUTED_ADVICE_CODES).toEqual(['CHECK_SIZE', 'PHOTO_NOT_FRONTAL']);
     expect(CAPTURE_PRECHECK_CONDITION_CODES).toEqual(['REMOVE_ITEMS_ON_PRODUCT', 'MORE_LIGHT', 'LEFT_SIDE_DARK', 'RIGHT_SIDE_DARK', 'AGAINST_WALL_USE_FIXED_MODE', 'CLEAR_SURROUNDINGS']);
-    // Everything any source may say, each once: the judge's, the pre-check's, the computed.
-    expect(new Set<string>(CAPTURE_ADVICE_CODES)).toEqual(new Set<string>([...CAPTURE_JUDGE_ADVICE_CODES, ...CAPTURE_PRECHECK_CONDITION_CODES, ...CAPTURE_COMPUTED_ADVICE_CODES]));
+    expect(CAPTURE_LEAVE_CHECK_ADVICE_CODES).toEqual(['SHOOT_BLURRED', 'TAKE_CLOSEUP']);
+    // Everything any source may say, each once: the judge's, the pre-check's, the computed, the leave check's own.
+    expect(new Set<string>(CAPTURE_ADVICE_CODES)).toEqual(new Set<string>([
+      ...CAPTURE_JUDGE_ADVICE_CODES, ...CAPTURE_PRECHECK_CONDITION_CODES, ...CAPTURE_COMPUTED_ADVICE_CODES, ...CAPTURE_LEAVE_CHECK_ADVICE_CODES,
+    ]));
     expect(CAPTURE_ADVICE_CODES.slice(0, CAPTURE_JUDGE_ADVICE_CODES.length)).toEqual([...CAPTURE_JUDGE_ADVICE_CODES]);
     expect(CAPTURE_ADVICE_PARTS).toEqual(['HANDLE', 'LEG', 'EDGE', 'SURFACE', 'BACK', 'TOP', 'FRONT']);
     expect(CAPTURE_REVIEW_BANDS).toEqual(['RESHOOT', 'NEEDS_WORK', 'GOOD']);
@@ -36,6 +39,12 @@ describe('capture advice codes', () => {
     }
     // The route proposal is code's in a pre-check (the route rule), so the pre-check model cannot say it as advice.
     expect(CAPTURE_PRECHECK_CONDITION_CODES as readonly string[]).not.toContain('USE_PHOTO_ROUTE');
+    // The leave check's own codes are derived by code too: neither the judge nor the pre-check model may say them.
+    for (const code of CAPTURE_LEAVE_CHECK_ADVICE_CODES) {
+      expect(CAPTURE_JUDGE_ADVICE_CODES as readonly string[]).not.toContain(code);
+      expect(CAPTURE_PRECHECK_CONDITION_CODES as readonly string[]).not.toContain(code);
+      expect(CAPTURE_COMPUTED_ADVICE_CODES as readonly string[]).not.toContain(code);
+    }
   });
 
   it('is exported from the package root', () => {
