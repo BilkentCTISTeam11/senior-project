@@ -97,6 +97,14 @@ product's door frames, routed band, grips and real handles "much better". From t
 24. **Owner decisions of 2026-11-15, evening:** the spending cap for this initiative's trial calls is raised from 30 to
     **50 USD** (23.72 used); OC-10a part 14 (the live check on the owner's own products, about 5 USD) is approved; the
     owner forwarded the `OBJECT_CAPTURE` v2 draft to the lawyer (the text stays a draft until the lawyer releases it).
+25. **Owner decisions of 2026-11-15, later:** (a) the v2 draft's "Advice for the shoot" bullet is amended so that it
+    covers the leave check (up to 12 of the kept scan photos, right after a scan); the amended draft replaced the
+    copies in the lawyer's Drive folder, and the owner sends the lawyer the current text. The leave check stays off
+    until that text is released and runs only for an uploader whose consent is at version 2 or later. (b) Read and
+    approved: the three turned-down sentences (`MODEL_TURNED_DOWN_BY_TEAM`, `_BY_CHECKS`, `_CONSENT_GONE`), the
+    phone's scan-warning and advice-card sentences (OC-09 M1b, M1c), and the two leave-check advice sentences
+    (`SHOOT_BLURRED`, `TAKE_CLOSEUP`), which join the shared list. (c) On the phone the advice card's own sentences
+    use the polite plural like the advice; "Vazgeç" on the scan warning returns to the product list.
 16. **The flow:** add the product, take or upload its photos, the system sorts them and names what is missing, enter
     the measured size, then the model: scan with the phone (matte, organic products) or build from the photos (boxy,
     glossy, mirrored products), with the pre-check proposing which; the model goes to review.
