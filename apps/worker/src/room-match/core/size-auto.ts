@@ -31,6 +31,16 @@ export const SIZE_AUTO_PARAMS = {
   maxDeltaM: SIZE_AUTO_MAX_DELTA_M, maxRel: SIZE_AUTO_MAX_REL, rank2Margin: SIZE_AUTO_RANK2_MARGIN, minCategory: SIZE_AUTO_MIN_CATEGORY,
 } as const;
 
+/** Mode `fits`: the structural part of the rule without any axis tolerance or margin: fits at scale 1, the exact class, not GLB-sized. */
+export function passesSizeAutoFits(top: SizeAutoCandidate, topDimsFromGlb = false): boolean {
+  return !topDimsFromGlb && top.fits && top.components.category >= SIZE_AUTO_MIN_CATEGORY;
+}
+
+/** The largest axis difference of a candidate, in cm (absolute). */
+export function maxAxisDeltaCm(c: SizeAutoCandidate): number {
+  return Math.max(Math.abs(c.sizeDeltaCm.w), Math.abs(c.sizeDeltaCm.h), Math.abs(c.sizeDeltaCm.d));
+}
+
 /** True when `top` (rank 1) is exact in size and clearly ahead of `second` (rank 2, if any). `scanned` is [w, h, d] in metres; `topDimsFromGlb`: the product's size was taken from its GLB. */
 export function passesSizeAuto(scanned: Dims, top: SizeAutoCandidate, second: SizeAutoCandidate | undefined, topDimsFromGlb = false, allowAmbiguous = false): boolean {
   if (topDimsFromGlb) return false;

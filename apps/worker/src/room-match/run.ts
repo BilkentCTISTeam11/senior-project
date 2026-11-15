@@ -52,6 +52,8 @@ export interface MatchDeps {
   sizeAuto?: boolean;
   /** ROOM_MATCH_SIZE_AUTO_AMBIGUOUS: with `sizeAuto`, the rank-2 margin is not required (see `MatchInput.sizeAutoAmbiguous`). */
   sizeAutoAmbiguous?: boolean;
+  /** ROOM_MATCH_SIZE_AUTO_MODE=fits (with `sizeAuto`): every non-approximate suggestion that fits is AUTO; the far ones are marked `autoLoose` (see `MatchInput.sizeAutoFits`). */
+  sizeAutoFits?: boolean;
 }
 
 /** `/matcher/` gate refusal: the account is no longer one the matcher may work on (flag removed, consent withdrawn, account gone): the run ends SUPERSEDED, nothing is computed. */
@@ -118,7 +120,7 @@ export async function processMatchJob(job: RoomMatchJob, deps: MatchDeps): Promi
       limits: MATCH_LIMITS,
       ...(detection ? { detection } : {}),
       ...(auto ? { auto } : {}),
-      ...(deps.sizeAuto ? { sizeAuto: true, ...(deps.sizeAutoAmbiguous ? { sizeAutoAmbiguous: true } : {}) } : {}),
+      ...(deps.sizeAuto ? { sizeAuto: true, ...(deps.sizeAutoAmbiguous ? { sizeAutoAmbiguous: true } : {}), ...(deps.sizeAutoFits ? { sizeAutoFits: true } : {}) } : {}),
     },
     deps.ctx,
   ).catch(async (e: unknown) => {
