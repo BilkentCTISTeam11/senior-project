@@ -60,6 +60,7 @@ const ALLOWED: [string, string, string, number?][] = [
   ["apps/web/src/editor/editor.store.ts", "const size = geometricSize(member);", "the catalogue curtain chosen for a new item (CV2-21c addCurtainToLayer)"],
   ["apps/web/src/editor/editor.store.ts", "out.push({ id: item.id, along, width: geometricSize(product).width, role: curtainLayerRole(product), name: product.name });", "the product is effective (`effectiveProduct`); a curtain's width for the legacy split (CV2-21c)"],
   ["apps/web/src/editor/three/PlacedItemMesh.tsx", "const panelBoxes = layerPlan ? openPanelBoxes(geometricSize(product).width, layerPlan.open) : null;", "Draggable's product is the effective one (`effectiveProduct` in PlacedItemMesh); a curtain's own width for its open touch boxes (CV2-21d)"],
+  ["packages/scene-engine/src/matchYaw.ts", "const g = geometricSize(product);", "a catalogue product picked for a scanned box, no item yet: the footprint it will be placed with (M9-7a R1 fallback, same read as matchPlacement.ts)"],
   ["packages/scene-engine/src/geometricSize.ts", "export function geometricSize(product: ProductWithBounds): GeometricSize {", "definition"],
   ["packages/scene-engine/src/itemDims.ts", "const dims = catalogue.get(item.productId);", "the resolver itself"],
   ["packages/scene-engine/src/kitchenFromScan/index.ts", "const entry = ref ? catalog.templates.get(ref.productId) : undefined;", "template entry of a seed key (M9-1e-A staleness check); module sizes come from the revision payload, never from a product"],
