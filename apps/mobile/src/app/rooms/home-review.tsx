@@ -9,7 +9,7 @@ import { homeKey, renameHomeLevel, renameHomeRoom, updateHomeSpace, useHome } fr
 import { chipSpace, sameChipSpace } from '../../capture/homePlacement';
 import { buildReviewModel, connectedOpeningIds, droppedHintKey, placedSpaceIds, type ReviewLevel, type ReviewModel, type ReviewRoom } from '../../capture/homeReview';
 import { HomeRoomOpenings } from '../../capture/HomeRoomOpenings';
-import { scheduleHomeUpload, updateHomeLedger, useHomeCaptureStore, type HomeCaptureLedger } from '../../capture/homeUploader';
+import { saveResumedAsNewHome, scheduleHomeUpload, updateHomeLedger, useHomeCaptureStore, type HomeCaptureLedger } from '../../capture/homeUploader';
 import { CAPTURE_CONSENT_TEXT_VERSION } from '../../i18n';
 import { formatLength } from '../../rooms/configurator';
 import { deleteRoom } from '../../rooms/rooms.api';
@@ -59,6 +59,7 @@ export default function HomeReview() {
   const [finishing, setFinishing] = useState(false);
   const [confirm, setConfirm] = useState<{ kind: 'delete' | 'dismiss'; room: ReviewRoom } | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
+  const [newHomeBusy, setNewHomeBusy] = useState(false);
   /** P3-2f §5.4: the room whose "Açıklıklar" sheet is open. */
   const [openingsRoom, setOpeningsRoom] = useState<ReviewRoom | null>(null);
   useEffect(() => {
@@ -97,6 +98,18 @@ export default function HomeReview() {
     updateHomeLedger(sessionView.ownerKey, sessionView.sessionId, change).catch(() => toast.show(t('common.error')));
   const retryUploads = () => void scheduleHomeUpload(sessionView.ownerKey, sessionView.sessionId, { force: true });
 
+  /** P3-5a: "Yeni ev olarak kaydet" (a resumed session whose home was deleted); only this tap lets the queue create a new home. */
+  async function saveAsNewHome() {
+    if (newHomeBusy) return;
+    setNewHomeBusy(true);
+    try {
+      await saveResumedAsNewHome(sessionView.ownerKey, sessionView.sessionId);
+    } catch {
+      toast.show(t('common.error'));
+    } finally {
+      setNewHomeBusy(false);
+    }
+  }
   function finish() {
     if (finishing) return;
     setFinishing(true);
@@ -147,7 +160,22 @@ export default function HomeReview() {
       <AppBar title={t('capture.home.review.title')} back safeArea={false} />
       <View style={{ gap: spacing[4] }}>
         <Text testID="home-review-summary" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{summary}</Text>
-        {sessionView.ledger.resume && !sessionView.ledger.resume.group && roomCount > 0 && (
+        {model.homeGone && (
+          <Card testID="home-review-home-gone" style={{ gap: spacing[3] }}>
+            <Text accessibilityRole="alert" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ fontWeight: typography.weights.semibold }}>
+              {t('capture.home.review.homeGone.question')}
+            </Text>
+            <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.home.review.homeGone.body')}</Text>
+            <Button testID="home-review-home-gone-new" loading={newHomeBusy} onPress={() => { void saveAsNewHome(); }}>
+              {t('capture.home.review.homeGone.saveNew')}
+            </Button>
+            <Button testID="home-review-home-gone-cancel" variant="secondary" disabled={newHomeBusy} onPress={() => router.replace('/rooms')}>
+              {t('capture.home.review.homeGone.cancel')}
+            </Button>
+          </Card>
+        )}
+        {/* Ledgers of older builds have no base level: their rooms were added to the home's lowest level. */}
+        {sessionView.ledger.resume && !sessionView.ledger.resume.group && sessionView.ledger.resume.baseElevation === undefined && !model.homeGone && roomCount > 0 && (
           <Text testID="home-review-level-unknown" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t('capture.home.review.levelUnknown')}</Text>
         )}
         {model.interrupted && (
@@ -468,13 +496,16 @@ function RoomRow({ room, unlocked, editing, levels, onEdit, onSave, onDelete, on
   const [leaveOut, setLeaveOut] = useState<number[]>([]);
   const chipLabel = room.chip ? t(`capture.home.chips.${room.chip}`) : null;
   const stateLabel = t(`capture.home.review.state.${room.state}`);
-  const badgeLabels = room.badges.map((badge) => t(`capture.home.review.badges.${badge}`, badge === 'openingsDropped' ? { count: room.openingsDropped } : undefined));
-  const badgeHints = room.badges.map((badge) => t(`capture.home.review.badgeHints.${badge === 'openingsDropped' ? droppedHintKey(room.openingsDroppedItems) : badge}`));
+  // P3-5a: a resumed room is saved unplaced on purpose: its own wording instead of "Yerleşim bulunamadı".
+  const badgeKey = (badge: ReviewRoom['badges'][number]) => badge === 'unplaced' && room.resumed ? 'unplacedResumed' : badge;
+  const badgeLabels = room.badges.map((badge) => t(`capture.home.review.badges.${badgeKey(badge)}`, badge === 'openingsDropped' ? { count: room.openingsDropped } : undefined));
+  const badgeHints = room.badges.map((badge) => t(`capture.home.review.badgeHints.${badge === 'openingsDropped' ? droppedHintKey(room.openingsDroppedItems) : badgeKey(badge)}`));
   const area = room.area !== null ? t('capture.home.review.area', { area: room.area.toLocaleString() }) : null;
   const failedHint = room.state === 'failed'
     ? room.error === 'TOO_COMPLEX' || room.error === 'PAYLOAD_TOO_LARGE' ? t('capture.home.review.failedHint')
       : room.error === 'CAPTURE_KEY_CONFLICT' ? t('capture.home.review.conflictHint')
-        : room.error === 'OPENING_CONFLICT' ? t('capture.home.review.openingConflictHint') : null
+        : room.error === 'OPENING_CONFLICT' ? t('capture.home.review.openingConflictHint')
+          : room.error === 'HOME_NOT_FOUND' ? t('capture.home.review.homeGone.roomHint') : null
     : null;
   const neighbourDoors = room.neighbourDoors > 0 ? t('capture.home.review.neighbourDoors') : null;
   // P3-2h §3: linked doors measured at two widths (a hint; never blocks).

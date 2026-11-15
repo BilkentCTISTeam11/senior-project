@@ -1,6 +1,6 @@
 import type { DetectorMode } from '../../capture/detectorClasses';
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, findNodeHandle, InteractionManager, Platform, Text, View, type ScrollView } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { Box, ChevronRight, Compass, Eye, LayoutTemplate } from 'lucide-react-native';
@@ -16,9 +16,11 @@ import { reviewCapture, useCaptureStore } from '../../capture/store';
 import { placementSearch } from '../../rooms/placement';
 import { colors, spacing } from '../../theme';
 import { MAX_FONT_SCALE } from '../../ui/fontScale';
-import { AppBar, Button, Card, Checkbox, Field, Screen, Spinner } from '../../ui';
+import { AppBar, Button, Card, Checkbox, Chip, Field, Screen, Spinner } from '../../ui';
 import { isHomeCaptureAvailable, newSessionId, startHomeCapture } from '../../capture/homeCapture';
 import { useHome } from '../../capture/homeCapture.api';
+import { resumeLevelChoices } from '../../capture/homePlacement';
+import { forgetResumeIntent, rememberResumeIntent } from '../../capture/resumeIntents';
 import { scheduleHomeUpload, useHomeCaptureStore } from '../../capture/homeUploader';
 import { captureLinkMode, captureReturnTo } from '../../capture/captureLink';
 import { ErrorText } from '../../ui/ErrorText';
@@ -33,7 +35,7 @@ const tips = [
 ] as const;
 
 export default function Capture() {
-  const { place, mode, compose, resumeHome } = useLocalSearchParams<{ place?: string; mode?: string; compose?: string; resumeHome?: string }>();
+  const { place, mode, compose, resumeHome, level: shownLevel } = useLocalSearchParams<{ place?: string; mode?: string; compose?: string; resumeHome?: string; level?: string }>();
   const { t, i18n } = useTranslation();
   const status = useSession((s) => s.status);
   const me = useMe();
@@ -50,11 +52,18 @@ export default function Capture() {
   const resumeId = typeof resumeHome === 'string' && resumeHome ? resumeHome : null;
   const resumeData = useHome(resumeId);
   const resumeReady = resumeId === null || !!resumeData.data;
+  // P3-5a: the level the resumed scan starts on: one of the home's levels or a new one above/below; the level the home screen shows is the default.
+  const levelChoices = useMemo(() => resumeLevelChoices(resumeData.data?.levels ?? []), [resumeData.data?.levels]);
+  const [levelPick, setLevelPick] = useState<string | null>(null);
+  const defaultLevel = levelChoices.find((choice) => choice.kind === 'level' && choice.key === shownLevel) ?? levelChoices[0];
+  const baseChoice = levelChoices.find((choice) => choice.key === levelPick) ?? defaultLevel;
   const homeIntroHeader = useRef<Text>(null);
   const homeStartButton = useRef<View>(null);
   const homeIntroSeen = useRef(false);
   // P3-2i: a `mode=home` link points at "Evi tara" (or the consent box first); it never starts a scan by itself.
   const homeCue = homeAvailable && captureLinkMode(mode) === 'home';
+  // Adding rooms to a home (P3-5a) is a home scan: it is the main action there, not the standalone single-room scan.
+  const homePrimary = homeCue || (homeAvailable && resumeId !== null);
   const scrollRef = useRef<ScrollView>(null);
   const consentBox = useRef<View>(null);
   const homeCueScrolled = useRef(false);
@@ -190,7 +199,16 @@ export default function Capture() {
     try {
       const name = resumeId !== null ? (resumeData.data?.name ?? t('capture.home.defaultName')).slice(0, 80) : homeName.trim().slice(0, 80) || t('capture.home.defaultName');
       // The uploader posts every room of this session with this homeId (written into its ledger by the first pass, before any room is posted).
-      if (resumeId !== null) useHomeCaptureStore.setState((state) => ({ resume: { ...state.resume, [sessionId]: { homeId: resumeId } } }));
+      // The intent is also stored on the phone before the scan can produce a room: an app kill before that pass must not make a second home.
+      if (resumeId !== null) {
+        const intent = { homeId: resumeId, baseElevation: baseChoice?.elevation ?? 0 };
+        try {
+          await rememberResumeIntent(ownerKey, sessionId, intent);
+        } catch {
+          throw Object.assign(new Error('STORAGE_FAILED'), { code: 'STORAGE_FAILED' });
+        }
+        useHomeCaptureStore.setState((state) => ({ resume: { ...state.resume, [sessionId]: intent } }));
+      }
       const result = await startHomeCapture({ ownerKey, sessionId, homeName: name });
       if (useSession.getState().principal?.id !== ownerKey) return;
       void scheduleHomeUpload(ownerKey, result.sessionId);
@@ -205,6 +223,7 @@ export default function Capture() {
           const { [sessionId]: _cancelled, ...resume } = state.resume;
           return { resume };
         });
+        void forgetResumeIntent(ownerKey, sessionId).catch(() => {});
         return;
       }
       const known = ['BUSY', 'CAMERA_DENIED', 'INTERRUPTED', 'STORAGE_FAILED', 'UNSUPPORTED'];
@@ -281,7 +300,7 @@ export default function Capture() {
             )}
             <Button
               testID="capture-start"
-              variant={homeCue ? 'secondary' : 'primary'}
+              variant={homePrimary ? 'secondary' : 'primary'}
               loading={busy}
               disabled={updateRequired || (!current && !accepted)}
               accessibilityHint={!current && !accepted ? t('capture.consentHint') : undefined}
@@ -295,7 +314,7 @@ export default function Capture() {
               <Button
                 ref={homeStartButton}
                 testID="capture-home-start"
-                variant={homeCue ? 'primary' : 'secondary'}
+                variant={homePrimary ? 'primary' : 'secondary'}
                 onLayout={consentPending ? undefined : () => scrollToHomeCue(homeStartButton.current)}
                 disabled={busy || updateRequired || (!current && !accepted) || !resumeReady}
                 accessibilityHint={!current && !accepted ? t('capture.consentHint') : t(resumeId ? 'capture.home.resume.startHint' : 'capture.home.startHint')}
@@ -317,9 +336,25 @@ export default function Capture() {
                 </Text>
                 <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.home.intro')}</Text>
                 {resumeId ? (
-                  <Text testID="capture-home-resume-note" maxFontSizeMultiplier={MAX_FONT_SCALE}>
-                    {t('capture.home.resume.intro', { name: resumeData.data?.name ?? '', count: resumeData.data?.spaces.length ?? 0 })}
-                  </Text>
+                  <>
+                    <Text testID="capture-home-resume-note" maxFontSizeMultiplier={MAX_FONT_SCALE}>
+                      {t('capture.home.resume.intro', { name: resumeData.data?.name ?? '', count: resumeData.data?.spaces.length ?? 0 })}
+                    </Text>
+                    {levelChoices.length > 0 && (
+                      <View testID="capture-home-levels" style={{ gap: spacing[2] }}>
+                        <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ fontWeight: '600' }}>{t('capture.home.resume.levelTitle')}</Text>
+                        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing[2] }}>
+                          {levelChoices.map((choice) => (
+                            <Chip key={choice.key} testID={`capture-home-level-${choice.key}`} active={baseChoice?.key === choice.key} disabled={busy}
+                              onPress={() => setLevelPick(choice.key)}>
+                              {choice.kind === 'level' ? choice.name! : t(choice.kind === 'up' ? 'capture.home.resume.levelNewUp' : 'capture.home.resume.levelNewDown')}
+                            </Chip>
+                          ))}
+                        </View>
+                        <Text testID="capture-home-levels-help" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t('capture.home.resume.levelHelp')}</Text>
+                      </View>
+                    )}
+                  </>
                 ) : (
                   <Field
                     testID="capture-home-name"

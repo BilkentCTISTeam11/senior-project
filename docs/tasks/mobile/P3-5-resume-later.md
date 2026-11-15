@@ -119,6 +119,12 @@ reversible. C is the only level with the privacy cost (feature points), and Room
 - Mobile jest: `buildLayoutBody` with `resume.group` (levelElevation, names, spaces), ledger without `resume` is byte-identical output (regression), entry-point gating, intro choices, review card state machine, HOME_NOT_FOUND copy.
 - Swift: `HomeCaptureStoreTests` — `session.json` with and without the new fields; `HomeCaptureReleaseGuardTests.py` stays unchanged for A/B (still forbids ARWorldMap).
 
+### 3.5a Implementation notes for the fixes of 2026-11-15 (P3-5a, phone side)
+- **Base level.** The scan starts on a level chosen on the intro card (the home's levels, or "Yeni üst kat" = highest + 3.00 m / "Yeni alt kat" = lowest − 3.00 m, a nominal storey height that is not measured; the phone has no control to change a level's height yet). It is `ledger.resume.baseElevation`; a resumed room without a group is posted unplaced at `baseElevation + own.levelElevation` (the session's own elevations are relative to its datum, the floor of its first room, so no further datum term is needed). Ledgers without it keep "lowest level" and say so in the review.
+- **Review.** A resumed session without a group is reviewed as unplaced (server poses are the origin): no neighbour-door hint, no door sheet hint; duplicates are still found among the session's own rooms, from layout.json in the session frame.
+- **Deleted home (§3.4).** `ledger.resume.homeGone` holds the queue (nothing is posted, scan files stay); the review asks "Ev silinmiş; yeni ev olarak kaydedilsin mi?"; only "Yeni ev olarak kaydet" clears `resume`/`homeId` and re-queues the held rooms as a new home placed by the session layout.
+- **Intent on disk.** The intent is written (AsyncStorage `keyif.home-capture.resume-intents.<owner>`, no native change) and awaited before the native scan starts, and copied into the ledger by the first pass. It stays until the session is gone from `listHomeCaptures` (24 h grace) or the user chose "new home", so `reconcileLedger` can restore `resume` after a lost `upload.json`.
+
 ### 3.6 Device test steps (owner, Turkish; phone with LiDAR)
 1. Evde 2 odalı bir bölüm tarayın (ör. Koridor + Banyo), "Evi bitir", "Bitti". Uygulamayı kapatın.
 2. Ertesi gün: Evler → bu ev → **Odaya devam / oda ekle** → **Sonra elle yerleştireceğim** → bitişik odayı tarayın → "Evi bitir". Beklenen: oda eski odaların üstüne binmez, blok yan tarafta; bloğu sürükleyin, "Kaymaları düzelt", Kaydet. Eski kapı bağlantıları durur ("N kapı bağlantısı" sayısı azalmaz).

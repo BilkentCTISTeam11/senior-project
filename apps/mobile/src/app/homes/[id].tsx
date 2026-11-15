@@ -106,8 +106,12 @@ export default function HomeScreen() {
       {/* `data.spaces` are the live rooms only (GET /homes/:id filters deleted ones); a full home cannot take more. */}
       {!placement.active && isHomeCaptureAvailable() && (data.spaces.length >= HOME_ROOMS_LIMIT
         ? <Text testID="home-add-rooms-full" style={{ color: colors.ink[500] }}>{t('capture.home.resume.full', { count: HOME_ROOMS_LIMIT })}</Text>
-        : <Button testID="home-add-rooms" variant="secondary" accessibilityHint={t('capture.home.resume.startHint')}
-          onPress={() => router.push(`/rooms/capture?resumeHome=${encodeURIComponent(data.id)}`)}>{t('capture.home.resume.start')}</Button>)}
+        : <View style={{ gap: spacing[2] }}>
+          {/* The level tab the plan shows is the default start level of the new scan. */}
+          <Button testID="home-add-rooms" variant="secondary" accessibilityHint={t('capture.home.resume.startHint')}
+            onPress={() => router.push(`/rooms/capture?resumeHome=${encodeURIComponent(data.id)}${planLevel ? `&level=${encodeURIComponent(planLevel)}` : ''}`)}>{t('capture.home.resume.start')}</Button>
+          {data.spaces.length > 0 && <Text testID="home-add-rooms-remaining" style={{ color: colors.ink[500] }}>{t('capture.home.resume.remaining', { count: HOME_ROOMS_LIMIT - data.spaces.length })}</Text>}
+        </View>)}
       <Card testID="home-plan-card">
         {placement.view
           // P3-3d: the layout mode draws the draft laid over the home; one stable component, so the camera survives the switch.

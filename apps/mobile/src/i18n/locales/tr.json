@@ -1781,7 +1781,13 @@
         "start": "Odaya devam / oda ekle",
         "startHint": "Bu eve yeni odalar ekler; eski odalar değişmez.",
         "introTitle": "Bu eve oda ekle",
-        "intro": "Bu eve ({{name}}, {{count}} oda) yeni odalar ekliyorsunuz. Yeni odalar eski odaların yanında yerleşmiş olarak başlamaz: tarama bitince onları planda elle yerleştirin (Yerleşimi düzenle) veya 'Kaymaları düzelt' ile hizalayın. Eski odalar ve kapı bağlantıları aynı kalır."
+        "intro": "Bu eve ({{name}}, {{count}} oda) yeni odalar ekliyorsunuz. Yeni odalar eski odaların yanında yerleşmiş olarak başlamaz: tarama bitince onları planda elle yerleştirin (Yerleşimi düzenle) veya 'Kaymaları düzelt' ile hizalayın. Eski odalar ve kapı bağlantıları aynı kalır.",
+        "levelTitle": "Taramaya hangi katta başlıyorsunuz?",
+        "levelNewUp": "Yeni üst kat",
+        "levelNewDown": "Yeni alt kat",
+        "levelHelp": "Kat yüksekliği varsayılan 3,00 m alınır; gerçek yükseklik ölçülmez.",
+        "remaining_one": "Bu eve en fazla {{count}} oda daha eklenebilir.",
+        "remaining_other": "Bu eve en fazla {{count}} oda daha eklenebilir."
       },
       "start": "Evi tara",
       "startHint": "Birden çok odayı ve katı tek taramada kaydeder.",
@@ -1862,10 +1868,17 @@
         "generic": "Ev taraması başlatılamadı."
       },
       "review": {
-        "levelUnknown": "Kat belirlenmedi: yerleşim modunda katı seçin.",
+        "levelUnknown": "Bu odalar evin en alt katına eklendi.",
+        "homeGone": {
+          "question": "Ev silinmiş; yeni ev olarak kaydedilsin mi?",
+          "body": "Bu taramanın odaları telefonda duruyor. Yeni ev olarak kaydedersen odalar bu taramadaki yerleşimleriyle eklenir. Sen onaylamadan hiçbir şey kaydedilmez. Vazgeçersen bu odalar kaydedilmez ve taramaları 14 gün sonra telefondan silinir.",
+          "saveNew": "Yeni ev olarak kaydet",
+          "cancel": "Vazgeç",
+          "roomHint": "Ev silinmiş; bu oda kaydedilmedi, taraması telefonda duruyor."
+        },
         "title": "Ev taraması",
-        "interrupted_one": "Tarama yarıda kaldı; {{count}} oda kaydedildi. Kaldığın yerden devam etme sonraki sürümde gelecek.",
-        "interrupted_other": "Tarama yarıda kaldı; {{count}} oda kaydedildi. Kaldığın yerden devam etme sonraki sürümde gelecek.",
+        "interrupted_one": "Tarama yarıda kaldı; {{count}} oda kaydedildi. Devam etmek için ev sayfasındaki \"Odaya devam / oda ekle\"yi kullan.",
+        "interrupted_other": "Tarama yarıda kaldı; {{count}} oda kaydedildi. Devam etmek için ev sayfasındaki \"Odaya devam / oda ekle\"yi kullan.",
         "state": {
           "saved": "Kaydedildi",
           "pending": "Kaydediliyor…",
@@ -1877,6 +1890,7 @@
         "dismissed": "{{name}} listeden kaldırıldı",
         "badges": {
           "unplaced": "Yerleşim bulunamadı",
+          "unplacedResumed": "Yerleştirilmedi",
           "story": "Kat belirsiz",
           "duplicate": "Olası tekrar",
           "estimated": "Yerleşim tahmini",
@@ -1885,6 +1899,7 @@
         },
         "badgeHints": {
           "unplaced": "Planda yeri bulunamadı; oda kaydedildi.",
+          "unplacedResumed": "Yerleştirilmedi: evin planında yerine koyun",
           "estimated": "Konumu yaklaşık; kontrol et.",
           "duplicate": "Aynı odayı iki kez taramış olabilirsin; fazlasını silebilirsin.",
           "story": "Kat belirsiz; Düzenle'den doğru katı seç.",
