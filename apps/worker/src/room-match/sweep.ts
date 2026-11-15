@@ -37,8 +37,8 @@ export async function sweepStuckRuns(db: MatchDb, queue: SweepQueue, opts: { ver
       continue;
     }
     if (!(await reopenRun(db, run.id))) continue;
-    await queueRunJob(queue, run);
-    queued++;
+    // One run whose job cannot be queued (a Redis blip) must not abort the sweep: its row stays QUEUED and is picked up by a later tick.
+    try { await queueRunJob(queue, run); queued++; } catch { continue; }
   }
   return queued;
 }

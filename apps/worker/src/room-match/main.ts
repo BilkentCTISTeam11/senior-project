@@ -42,7 +42,7 @@ if (!config.ROOM_MATCH_ENABLED) {
     process.exit(1);
   }
   if (await openingSpecGrantMissing(pool)) log.warn('matcher role cannot read product_opening_specs: runs carry no door/window proposals until infra/matcher-db-role.sql is re-applied');
-  if (await gateFunctionsMissing(pool)) log.error({ gateFunctionsMissing: true }, 'matcher role cannot call matcher_room_allowed / matcher_photo_allowed: no run can be opened or worked on until the API migration 20261114170000 is applied and infra/matcher-db-role.sql is re-applied');
+  if (await gateFunctionsMissing(pool)) log.error({ gateFunctionsMissing: true }, 'matcher role cannot call matcher_room_allowed / matcher_photo_allowed: every run job fails (and is retried) until the API migration 20261114170000 is applied and infra/matcher-db-role.sql is re-applied');
   if (await detectionSummaryGrantMissing(pool)) log.warn({ detectionSummaryGrantMissing: true }, 'matcher role cannot read rooms.detection_summary: runs end PARTIAL without table and shelf proposals until the API migration is applied and infra/matcher-db-role.sql is re-applied');
   if (await thresholdConfigGrantMissing(pool)) log.warn({ thresholdConfigGrantMissing: true }, 'matcher role cannot read room_match_threshold_configs: runs carry no AUTO tier until the API migration 20261114150000 is applied and infra/matcher-db-role.sql is re-applied');
   const connection = new Redis(config.REDIS_URL, { maxRetriesPerRequest: null });
@@ -87,8 +87,11 @@ if (!config.ROOM_MATCH_ENABLED) {
     // Each step on its own: a failing stuck sweep must not skip the re-run, nor the other way round.
     const pending = Promise.allSettled([
       sweepStuckRuns(pool, queue).then((n) => { if (n) log.info({ requeued: n }, 'stuck match runs queued again'); }),
-      rerunAfterVersionBump(pool, queue).then((n) => { if (n) log.info({ queued: n, version: MATCHER_VERSION }, 'match runs queued for rooms of an older matcher version'); }),
-      backfillRoomsWithoutRun(pool, queue).then((n) => { if (n) log.info({ queued: n, version: MATCHER_VERSION }, 'match runs queued for rooms that had none'); }),
+      // One after the other (each checks the queue back-pressure first, so together they never queue more than one tick's worth)
+      rerunAfterVersionBump(pool, queue)
+        .then((n) => { if (n) log.info({ queued: n, version: MATCHER_VERSION }, 'match runs queued for rooms of an older matcher version'); })
+        .then(() => backfillRoomsWithoutRun(pool, queue))
+        .then((n) => { if (n) log.info({ queued: n, version: MATCHER_VERSION }, 'match runs queued for rooms that had none'); }),
     ])
       .then((results) => { if (results.some((r) => r.status === 'rejected')) log.error('match sweep failed; will retry next interval'); })
       .finally(() => { sweeping = undefined; });

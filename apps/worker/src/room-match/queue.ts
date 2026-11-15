@@ -14,9 +14,10 @@ export async function queueRunJob(queue: RunQueue, run: RunRow, extra: { priorit
   const existing = await queue.getJob(jobId);
   if (existing) {
     const state = await existing.getState();
-    if (state !== 'failed' && state !== 'completed') return false;
+    // 'unknown': the job was evicted between getJob and getState: it is gone, add it
+    if (state !== 'failed' && state !== 'completed' && state !== 'unknown') return false;
     if (state === 'failed') { await existing.retry('failed', { resetAttemptsMade: true }); return true; }
-    await existing.remove();
+    if (state !== 'unknown') await existing.remove();
   }
   await queue.add('match-room', { type: 'match-room', roomId: run.room_id, pass: run.pass, runId: run.id }, { ...ROOM_MATCH_JOB_OPTIONS, ...extra, jobId });
   return true;

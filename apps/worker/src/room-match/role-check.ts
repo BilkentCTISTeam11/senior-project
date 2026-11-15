@@ -64,7 +64,7 @@ export async function detectionSummaryGrantMissing(db: MatchDb): Promise<boolean
 
 /**
  * S4: true when the role cannot call the two gate functions (`matcher_room_allowed`, `matcher_photo_allowed`: API migration 20261114170000, EXECUTE granted by
- * `infra/matcher-db-role.sql`). Fail closed: while they are missing the matcher refuses to open or work on any run (every gate answers no), so the start-up logs it.
+ * `infra/matcher-db-role.sql`). Fail closed: while they are missing every run job throws (and is retried), nothing is computed, so the start-up logs it.
  */
 export async function gateFunctionsMissing(db: MatchDb): Promise<boolean> {
   try {

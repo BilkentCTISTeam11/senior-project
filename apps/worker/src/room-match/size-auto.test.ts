@@ -86,6 +86,11 @@ describe('size-based AUTO through the engine (ROOM_MATCH_SIZE_AUTO)', () => {
     expect(res.kind === 'proposal' && res.params).toMatchObject({ sizeAuto: { maxDeltaM: 0.03, maxRel: 0.05, rank2Margin: SIZE_AUTO_RANK2_MARGIN, minCategory: 1 } });
     expect(res.kind === 'proposal' && res.counts).toMatchObject({ auto: 1, autoSize: 1, choose: 0 });
   });
+  it('a rotated scan (width and depth swapped against the product) is judged in the orientation the score chose', async () => {
+    const { p } = await run([obj('c1', 'seating.chair', 0.7, 0.9, 0.5)], [prod('p', 'sandalye', 0.5, 0.9, 0.7)], { sizeAuto: true });
+    expect(p.entries[0]).toMatchObject({ tier: 'AUTO', autoBasis: 'size' });
+    expect(p.entries[0]!.candidates[0]!.sizeDeltaCm).toEqual({ w: 0, d: 0, h: 0 });
+  });
   it('a group of identical chairs: every member is AUTO together', async () => {
     const { p } = await run([chair, obj('c2', 'seating.chair', 0.5, 0.9, 0.5)], [prod('p', 'sandalye', 0.5, 0.9, 0.5)], { sizeAuto: true });
     expect(p.entries.map((e) => e.tier)).toEqual(['AUTO', 'AUTO']);

@@ -463,6 +463,7 @@ describe('S4: the worker repeats the API\'s flag and consent gate (SECURITY DEFI
     expect(await roomAllowed(matcher, await user({ deleted: true }))).toBe(false);
     expect(await roomAllowed(matcher, await user({ status: 'SUSPENDED' }))).toBe(false);
     expect(await roomAllowed(matcher, await user({ status: 'SUSPENDED', suspendedUntil: '2000-01-01' }))).toBe(true); // a suspension that ended by itself
+    expect(await roomAllowed(matcher, await user({ status: 'SUSPENDED', suspendedUntil: '2999-01-01' }))).toBe(false);
     expect(await roomAllowed(matcher, await user({ role: 'ADMIN' }))).toBe(false);
     expect(await roomAllowed(matcher, randomUUID())).toBe(false);
   });
@@ -476,6 +477,9 @@ describe('S4: the worker repeats the API\'s flag and consent gate (SECURITY DEFI
     const withdrawn = await user();
     await consent(withdrawn, 'DETECTOR'); await consent(withdrawn, 'OBJECT_PHOTOS', true);
     expect(await photoAllowed(matcher, withdrawn)).toBe(false);
+    const noVersion = await user();
+    await pool.query(`INSERT INTO user_consents (id, user_id, type) VALUES ($1, $2, 'DETECTOR'::"ConsentType"), ($3, $2, 'OBJECT_PHOTOS'::"ConsentType")`, [randomUUID(), noVersion, randomUUID()]);
+    expect(await photoAllowed(matcher, noVersion)).toBe(false); // a row without a text version never counts (the API's isConsentRowCurrent)
     const noFlag = await user({ features: 'ARRAY[]' });
     await consent(noFlag, 'DETECTOR'); await consent(noFlag, 'OBJECT_PHOTOS');
     expect(await photoAllowed(matcher, noFlag)).toBe(false);
@@ -621,6 +625,11 @@ describe('S6 and the size AUTO against the real catalogue (the real engine, as t
     const run = await runRoom([scanned('sofa-1', 'seating.sofa', 2.1, 0.83, 0.97)], true);
     expect(run.row.counts.productsBoundsMismatch).toBeGreaterThanOrEqual(1);
     const entry = run.row.proposal.entries.find((e: { capturedId: string }) => e.capturedId === 'sofa-1');
-    expect(entry.tier).not.toBe('AUTO'); // 20 cm off: never AUTO (and a GLB-sized product never is)
+    expect(entry.tier).not.toBe('AUTO'); // 20 cm off: never AUTO
+    // exact against the GLB bounds: it ranks first and is offered, but a product whose size came from its GLB is never AUTO (the data disagree: a person confirms)
+    const exact = await runRoom([scanned('sofa-2', 'seating.sofa', 1.901, 0.831, 0.971)], true);
+    const e2 = exact.row.proposal.entries.find((e: { capturedId: string }) => e.capturedId === 'sofa-2');
+    expect(e2.candidates[0]).toMatchObject({ productId: id, fits: true });
+    expect(e2.tier).toBe('CHOOSE');
   });
 });

@@ -167,7 +167,7 @@ const ROOM_MATCH_TRANSITIONS: Record<RoomMatchStatus, readonly RoomMatchStatus[]
 };
 export const canMoveRoomMatchRun = (from: RoomMatchStatus, to: RoomMatchStatus): boolean => ROOM_MATCH_TRANSITIONS[from].includes(to);
 /** Error codes of runs that failed for infrastructure reasons: a new enqueue of the same input opens them again. */
-export const ROOM_MATCH_RETRYABLE_CODES = ['RETRIES_EXHAUSTED', 'STUCK'] as const;
+export const ROOM_MATCH_RETRYABLE_CODES = ['RETRIES_EXHAUSTED', 'STUCK', 'DEADLINE'] as const;
 
 /** Statuses that hold a proposal the editor may show. */
 export const ROOM_MATCH_PROPOSAL_STATUSES = ['READY', 'PARTIAL'] as const satisfies readonly RoomMatchStatus[];
@@ -186,7 +186,7 @@ export const ROOM_MATCH_ERROR_CODES = {
   STUCK: 'STUCK',
   /** The proposal would exceed the 256 KB cap of the run record. */
   PROPOSAL_TOO_LARGE: 'PROPOSAL_TOO_LARGE',
-  /** The per-job deadline of the matcher stopped the run (deterministic: retrying the same input would stop it again; not in ROOM_MATCH_RETRYABLE_CODES). */
+  /** The per-job deadline of the matcher stopped the run (one stop, no automatic attempts; a load-dependent timeout may succeed later, so a new enqueue of the same input opens it again: it is in ROOM_MATCH_RETRYABLE_CODES). */
   DEADLINE: 'DEADLINE',
 } as const;
 export type RoomMatchErrorCode = typeof ROOM_MATCH_ERROR_CODES[keyof typeof ROOM_MATCH_ERROR_CODES];

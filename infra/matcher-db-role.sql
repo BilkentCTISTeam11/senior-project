@@ -69,7 +69,7 @@ END
 $$;
 -- Audit 2026-11-15 S4: the matcher asks, per account, the one yes/no the API's gate answers at Save (ROOM_DETECTOR; for photos also the live DETECTOR and OBJECT_PHOTOS
 -- consents) through two SECURITY DEFINER functions: it never reads `users` or `user_consents`. Guarded like the grants above: applied before the API migration
--- 20261114170000_room_match_gate_functions, the grant is skipped with a NOTICE; until then every gate answers NO (the matcher opens no run and works on none: fail closed).
+-- 20261114170000_room_match_gate_functions, the grant is skipped with a NOTICE; until then every run job fails and is retried (the matcher computes nothing: fail closed).
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' AND p.proname = 'matcher_room_allowed')

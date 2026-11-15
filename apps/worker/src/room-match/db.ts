@@ -161,17 +161,14 @@ export async function supersedeRun(db: MatchDb, runId: string): Promise<void> {
   );
 }
 
-/** SQLSTATEs of a gate function that is missing or not granted (the deploy-order slip): the gate then answers NO (fail closed), the start-up probe says why. */
-const GATE_MISSING_CODES = new Set(['42883', '42501']);
-
+/**
+ * A gate function that is missing or not granted (the deploy-order slip, SQLSTATE 42883 / 42501) THROWS like any database error: the job is retried and ends
+ * RETRIES_EXHAUSTED (a code a later enqueue opens again), the sweeps log a failed tick, and the start-up probe (`gateFunctionsMissing`) says why. Answering "no"
+ * instead would supersede runs for good because of a configuration slip. Either way nothing is computed without the gate (fail closed).
+ */
 async function gate(db: MatchDb, fn: 'matcher_room_allowed' | 'matcher_photo_allowed', userId: string): Promise<boolean> {
-  try {
-    const r = await db.query<{ ok: boolean | null }>(`SELECT ${fn}($1) AS ok`, [userId]);
-    return r.rows[0]?.ok === true;
-  } catch (e) {
-    if (GATE_MISSING_CODES.has(String((e as { code?: unknown } | null)?.code ?? ''))) return false;
-    throw e;
-  }
+  const r = await db.query<{ ok: boolean | null }>(`SELECT ${fn}($1) AS ok`, [userId]);
+  return r.rows[0]?.ok === true;
 }
 /**
  * S4: may the matcher work on this account's rooms? The account is an active customer with ROOM_DETECTOR (`matcher_room_allowed`, a SECURITY DEFINER function of the API

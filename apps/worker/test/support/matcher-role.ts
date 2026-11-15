@@ -5,11 +5,12 @@ import { resolve } from 'node:path';
 import pg from 'pg';
 
 /**
- * The REAL matcher role of infra/matcher-db-role.sql, created in the isolated e2e cluster under a test-only name (a role is cluster-level, so the name must never be
+ * The REAL matcher role of infra/matcher-db-role.sql, created in the isolated e2e cluster under a test-only name derived from the database (a role is cluster-level, so the name must never be
  * `keyif_matcher`, which could be somebody's live role) and dropped again. The file is applied exactly as an operator would (psql, one session, ON_ERROR_STOP), with
  * the role name substituted textually; a test that needs the role FAILS when it cannot be created (never skips).
  */
-export const MATCHER_E2E_ROLE = 'keyif_matcher_e2e';
+/** One role per e2e database (roles are cluster-level: two worktrees on two *_e2e databases must not drop each other's role). */
+export const MATCHER_E2E_ROLE = `keyif_matcher_${new URL(process.env.DATABASE_URL ?? 'postgresql://x@localhost/none_e2e').pathname.slice(1).replace(/[^a-z0-9_]/gi, '_')}`.slice(0, 60);
 const SQL_FILE = resolve(__dirname, '../../../../infra/matcher-db-role.sql');
 
 function psqlCommand(): { cmd: string; args: string[] } {
@@ -39,7 +40,7 @@ export async function createMatcherRole(admin: pg.Pool, databaseUrl: string): Pr
   const sql = readFileSync(SQL_FILE, 'utf8').replace(/\bkeyif_matcher\b/g, MATCHER_E2E_ROLE);
   if (!sql.includes(MATCHER_E2E_ROLE)) throw new Error('matcher role: the SQL file no longer names keyif_matcher');
   const { cmd, args } = psqlCommand();
-  // Inside docker the client reaches the server on its own socket, so connect as the admin user without a host; the password goes in as a psql variable, never in argv of a shared host.
+  // Inside docker the client reaches the server on its own socket, so connect as the admin user without a host; the throw-away random password is passed as a psql variable (it is visible in argv for the second the command runs: it protects nothing but this test role).
   const isDocker = cmd === 'docker';
   const conn = isDocker ? ['-U', decodeURIComponent(url.username), '-d', dbname] : [databaseUrl.replace(/\?.*$/, '')];
   const run = spawnSync(cmd, [...args, ...conn, '-v', 'ON_ERROR_STOP=1', '-v', `dbname=${dbname}`, '-v', `matcher_password=${password}`, '-f', '-'], {
