@@ -208,7 +208,7 @@ describe('buildCapturePayload: detectionSummary and the index remap', () => {
 });
 
 describe('detectionSummaryAllowed and the shown rows', () => {
-  const me = (over: object = {}) => ({ features: ['ROOM_DETECTOR'], consentRequirements: { DETECTOR: 1 }, consents: [{ type: 'DETECTOR', textVersion: 1, withdrawnAt: null }], ...over });
+  const me = (over: object = {}) => ({ features: ['ROOM_DETECTOR'], entitlements: { captureEnabled: true }, consentRequirements: { DETECTOR: 1 }, consents: [{ type: 'DETECTOR', textVersion: 1, withdrawnAt: null }], ...over });
   it('needs ROOM_DETECTOR and an active, current DETECTOR consent', () => {
     expect(detectionSummaryAllowed(me() as never)).toBe(true);
     expect(detectionSummaryAllowed(me({ features: [] }) as never)).toBe(false);

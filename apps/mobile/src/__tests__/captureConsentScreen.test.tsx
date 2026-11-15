@@ -1,4 +1,5 @@
 import { act, fireEvent, render, waitFor, within } from '@testing-library/react-native';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import Capture from '../app/rooms/capture';
@@ -33,11 +34,15 @@ const me = (consents: unknown[], features: string[] = ['ROOM_DETECTOR']) => ({
   data: { role: 'END_USER', features, entitlements: { captureEnabled: true }, consents: [row('CAPTURE'), ...consents], consentRequirements: requirements },
   isPending: false, isError: false,
 });
-const renderScreen = () => render(
+const tree = () => (
   <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, right: 0, bottom: 0, left: 0 } }}>
-    <Capture />
-  </SafeAreaProvider>,
+    {/* The capture screen reads the home it resumes (`useHome`, P3-5a): a query client has to be there. */}
+    <QueryClientProvider client={queryClient}>
+      <Capture />
+    </QueryClientProvider>
+  </SafeAreaProvider>
 );
+const renderScreen = () => render(tree());
 
 beforeEach(async () => {
   jest.clearAllMocks();
@@ -118,7 +123,7 @@ it('granting calls the API, the model sync follows the refreshed /me, and the ne
   await fireEvent.press(screen.getByTestId('capture-consent-card-DETECTOR-allow'));
   await waitFor(() => expect(client.POST).toHaveBeenCalledWith('/api/v1/users/me/consents/{type}', expect.objectContaining({ params: { path: { type: 'DETECTOR' } } })));
   await waitFor(() => expect(syncDetectorModel).toHaveBeenCalledWith(expect.objectContaining({ consents: expect.arrayContaining([expect.objectContaining({ type: 'DETECTOR', withdrawnAt: null })]) })));
-  await act(async () => { await screen.rerender(<SafeAreaProvider><Capture /></SafeAreaProvider>); });
+  await act(async () => { await screen.rerender(tree()); });
   expect(screen.getByTestId('capture-consent-card-OBJECT_PHOTOS')).toBeTruthy();
 });
 
