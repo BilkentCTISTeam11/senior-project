@@ -12,6 +12,7 @@ export function useMatchBannerState() {
   const disabled = useMatchStore((s) => s.disabled);
   const status = useMatchStore((s) => s.status);
   const stale = useMatchStore((s) => s.stale);
+  const errorCode = useMatchStore((s) => s.errorCode);
   const gaveUp = useMatchStore((s) => s.gaveUp);
   const auto = useMatchStore((s) => s.auto);
   const notice = useMatchStore((s) => s.notice);
@@ -32,7 +33,7 @@ export function useMatchBannerState() {
   else if (counts.unreviewed > 0) kind = 'pending';
   const sticky = (kind === 'ready' && counts.unreviewed > 0) || kind === 'auto' || kind === 'pending' || kind === 'failed' || kind === 'staleGaveUp' || kind === 'notStarted' || kind === 'stillRunning';
   const visible = kind !== null && sheet === null && (sticky || !dismissed);
-  return { kind, visible, sticky, counts, notice, auto, off, objectRows: rows.length > 0 };
+  return { kind, visible, sticky, counts, notice, auto, off, errorCode, objectRows: rows.length > 0 };
 }
 
 /**
@@ -44,7 +45,7 @@ export function useMatchBannerState() {
  */
 export function MatchBanner() {
   const { t } = useTranslation();
-  const { kind, visible, sticky, counts, notice, auto, off, objectRows } = useMatchBannerState();
+  const { kind, visible, sticky, counts, notice, auto, off, errorCode, objectRows } = useMatchBannerState();
   const roomId = useMatchStore((s) => s.roomId);
   const unsaved = useMatchStore((s) => s.decisionsUnsaved);
   const openSheet = () => useEditorStore.getState().openSheet('match');
@@ -56,7 +57,7 @@ export function MatchBanner() {
   const review = <button type="button" className={LINK} data-testid="match-review" data-match-opener onClick={openSheet}>{t('editor.match.review')}</button>;
   const retry = <button type="button" className={LINK} data-testid="match-refresh" onClick={again}>{t('editor.match.retry')}</button>;
   switch (kind) {
-    case 'failed': text = live = t('editor.match.failed'); actions = <button type="button" className={LINK} data-testid="match-refresh" onClick={again}>{t('editor.match.refresh')}</button>; break;
+    case 'failed': text = live = t(errorCode === 'DEADLINE' ? 'editor.match.failedDeadline' : 'editor.match.failed'); actions = <button type="button" className={LINK} data-testid="match-refresh" onClick={again}>{t(errorCode === 'DEADLINE' ? 'editor.match.retry' : 'editor.match.refresh')}</button>; break;
     case 'staleGaveUp': text = live = t('editor.match.staleGaveUp'); actions = retry; break;
     case 'stale': text = live = t('editor.match.stale'); break;
     case 'notStarted': text = live = t('editor.match.notStarted'); actions = retry; break;

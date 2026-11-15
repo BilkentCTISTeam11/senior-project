@@ -18,6 +18,8 @@ export interface MatchUiState {
   disabled: boolean;
   status: MatchSnapshot['status'];
   runId: string | null;
+  /** The newest run's error code (FAILED runs). */
+  errorCode: string | null;
   stale: boolean;
   proposal: MatchProposal | null;
   /** The surface lane of the last proposal shown in this session: a tray chip still finds its carrier while a new run is queued (the proposal is null then). */
@@ -47,7 +49,7 @@ export interface MatchUiState {
   decide: (entries: DecisionPatch[], runId?: string | null) => void;
 }
 
-const empty = { pickBusy: false, disabled: false, status: 'NONE' as const, runId: null, stale: false, proposal: null, lastSurface: null, design: undefined, auto: null, notice: null, bannerDismissed: false, gaveUp: false, decisionsUnsaved: false };
+const empty = { pickBusy: false, disabled: false, status: 'NONE' as const, runId: null, errorCode: null, stale: false, proposal: null, lastSurface: null, design: undefined, auto: null, notice: null, bannerDismissed: false, gaveUp: false, decisionsUnsaved: false };
 /** A decision remembers the run the sheet showed when it was made: a pick that changes the room starts a new run before the batch is sent. */
 type Queued = DecisionPatch & { runId: string | null; tries?: number };
 /** Waiting to be sent (new decisions and the ones a failed send put back). */
@@ -199,6 +201,7 @@ export const useMatchStore = create<MatchUiState>((set, get) => ({
     set((prev) => ({
       status: s.status,
       runId: s.runId,
+      errorCode: s.errorCode ?? null,
       stale: s.stale,
       proposal: s.proposal,
       lastSurface: s.proposal ? s.proposal.surface : prev.lastSurface,

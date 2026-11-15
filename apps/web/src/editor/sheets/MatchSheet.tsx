@@ -62,6 +62,7 @@ export function MatchSheet({ onClose }: { onClose: () => void }) {
   const stale = useMatchStore((s) => s.stale);
   const gaveUp = useMatchStore((s) => s.gaveUp);
   const status = useMatchStore((s) => s.status);
+  const errorCode = useMatchStore((s) => s.errorCode);
   const notice = useMatchStore((s) => s.notice);
   const proposal = useMatchStore((s) => s.proposal);
   const matchRoomId = useMatchStore((s) => s.roomId);
@@ -185,8 +186,8 @@ export function MatchSheet({ onClose }: { onClose: () => void }) {
         )}
         {status === 'FAILED' && (
           <p className="flex flex-wrap items-center gap-x-2 text-sm text-ink-700" data-testid="match-failed">
-            {t('editor.match.failed')}
-            <button type="button" className={SECONDARY} onClick={again}>{t('editor.match.refresh')}</button>
+            {t(errorCode === 'DEADLINE' ? 'editor.match.failedDeadline' : 'editor.match.failed')}
+            <button type="button" className={SECONDARY} onClick={again}>{t(errorCode === 'DEADLINE' ? 'editor.match.retry' : 'editor.match.refresh')}</button>
           </p>
         )}
         {!hasContent ? (

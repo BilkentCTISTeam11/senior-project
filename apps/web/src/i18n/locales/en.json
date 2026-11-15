@@ -5178,7 +5178,8 @@
         "R1_HOOD": "Matched as a range hood",
         "AUTO_size": "Placed by itself because the size fits",
         "AUTO_photo": "Placed by itself because the photo and the size fit",
-        "KITCHEN_RUN": "Kitchen cabinet: the scanned box stays as it is"
+        "KITCHEN_RUN": "Kitchen cabinet: the scanned box stays as it is",
+        "AUTO_SIZE": "Placed to match the size"
       },
       "failed": "The scanned objects could not be matched. The boxes stay as they are.",
       "refresh": "Refresh",
@@ -5203,7 +5204,8 @@
       "andMore_other": " and {{count}} more",
       "reopenKept": "Suggest again",
       "kitchen_one": "Kitchen ({{count}} box): kitchen modules cannot be placed from this list; the box stays as it is.",
-      "kitchen_other": "Kitchen ({{count}} boxes): kitchen modules cannot be placed from this list; the boxes stay as they are."
+      "kitchen_other": "Kitchen ({{count}} boxes): kitchen modules cannot be placed from this list; the boxes stay as they are.",
+      "failedDeadline": "Suggestions could not be prepared ·"
     },
     "guests": {
       "title": "On top",

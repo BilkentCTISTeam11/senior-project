@@ -11,6 +11,8 @@ export interface MatchSnapshot {
   stale: boolean;
   status: 'NONE' | 'QUEUED' | 'RUNNING' | 'READY' | 'PARTIAL' | 'FAILED';
   runId: string | null;
+  /** The run's error code (a FAILED run: `DEADLINE`, ...); absent otherwise. */
+  errorCode?: string | null;
   proposal: MatchProposal | null;
   designs: MatchDecisions;
 }
@@ -21,7 +23,7 @@ export async function fetchMatch(roomId: string): Promise<MatchSnapshot> {
   const run = body.run;
   const status = !run ? 'NONE' : run.status === 'SUPERSEDED' ? 'NONE' : run.status;
   const proposal = run && (run.status === 'READY' || run.status === 'PARTIAL') ? parseProposal(run.proposal) : null;
-  return { stale: body.stale === true, status, runId: run?.id ?? null, proposal, designs: parseDecisions(body.designs) };
+  return { stale: body.stale === true, status, runId: run?.id ?? null, errorCode: run?.errorCode ?? null, proposal, designs: parseDecisions(body.designs) };
 }
 
 export const isMatchDisabled = (error: unknown): boolean => isApiError(error) && error.statusCode === 404 && error.code === 'MATCH_DISABLED';

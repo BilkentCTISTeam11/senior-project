@@ -118,7 +118,10 @@ describe('M9-5 banner states', () => {
   it('a failed run is told, a stale run that was given up on offers "Tekrar dene", a queued run that never started says so', () => {
     mount({ status: 'FAILED', proposal: null });
     expect(q('[data-testid="match-banner"]')!.textContent).toBe('Taranan eşyalar eşleştirilemedi. Kutular olduğu gibi duruyor.');
-    act(() => useMatchStore.setState({ status: 'READY', proposal, stale: true, gaveUp: true }));
+    act(() => useMatchStore.setState({ errorCode: 'DEADLINE' }));
+    expect(q('[data-testid="match-banner"]')!.textContent).toBe('Öneriler hazırlanamadı ·');
+    expect(q('[data-testid="match-refresh"]')!.textContent).toBe('Tekrar dene');
+    act(() => useMatchStore.setState({ errorCode: null, status: 'READY', proposal, stale: true, gaveUp: true }));
     expect(q('[data-testid="match-banner"]')!.textContent).toBe('Öneriler güncellenemedi');
     expect(q('[data-testid="match-refresh"]')!.textContent).toBe('Tekrar dene');
     act(() => useMatchStore.setState({ stale: false, proposal: null, status: 'QUEUED', gaveUp: true }));
@@ -212,6 +215,7 @@ describe('M9-5 copy helpers', () => {
   it('worded codes ignore the worker\'s technical text (old runs too); every other code keeps the worker\'s sentence', () => {
     expect(reasonText(t, { reasonCode: 'R1', reasonTr: 'Hangisi? Kanıt yetersiz: davlumbaz mı klima mı?' })).not.toMatch(/Kanıt/);
     expect(reasonText(t, { reasonCode: 'AUTO', reasonTr: 'Otomatik: puan onayladığınız eşiğin üstünde', autoBasis: 'photo' })).toBe('Fotoğrafı ve ölçüsü uyduğu için kendiliğinden yerleştirildi');
+    expect(reasonText(t, { reasonCode: 'AUTO_SIZE', reasonTr: 'x', autoBasis: 'size' })).toBe('Ölçüye göre yerleştirildi');
     expect(reasonText(t, { reasonCode: 'MATCH', reasonTr: 'Fotoğraf yok: sadece ölçü ve renk' })).toBe('Fotoğraf yok: sadece ölçü ve renk');
   });
 

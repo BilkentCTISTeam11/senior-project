@@ -5,7 +5,7 @@ import type { MatchEntry } from './matchTypes';
  * texts ("Kanıt yetersiz", "Otomatik: puan ..."); these codes are worded here, in the editor's own language files, whatever the run says. Every other code
  * keeps the worker's plain sentence.
  */
-const WORDED = new Set(['R1', 'R2', 'R1_AC', 'R1_HOOD', 'AUTO', 'KITCHEN_RUN']);
+const WORDED = new Set(['R1', 'R2', 'R1_AC', 'R1_HOOD', 'AUTO', 'KITCHEN_RUN', 'AUTO_SIZE']);
 
 export function reasonText(t: (key: string, options?: Record<string, unknown>) => string, entry: Pick<MatchEntry, 'reasonCode' | 'reasonTr' | 'autoBasis'>): string {
   if (!WORDED.has(entry.reasonCode)) return entry.reasonTr;

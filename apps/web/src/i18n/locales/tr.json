@@ -5171,7 +5171,8 @@
         "R1_HOOD": "Davlumbaz olarak eşleştirildi",
         "AUTO_size": "Ölçüsü uyduğu için kendiliğinden yerleştirildi",
         "AUTO_photo": "Fotoğrafı ve ölçüsü uyduğu için kendiliğinden yerleştirildi",
-        "KITCHEN_RUN": "Mutfak dolabı: taranan kutu olduğu gibi duruyor"
+        "KITCHEN_RUN": "Mutfak dolabı: taranan kutu olduğu gibi duruyor",
+        "AUTO_SIZE": "Ölçüye göre yerleştirildi"
       },
       "failed": "Taranan eşyalar eşleştirilemedi. Kutular olduğu gibi duruyor.",
       "refresh": "Yenile",
@@ -5196,7 +5197,8 @@
       "andMore_other": " ve {{count}} tane daha",
       "reopenKept": "Yeniden öner",
       "kitchen_one": "Mutfak ({{count}} kutu): mutfak modülleri bu listeden yerleştirilemez; kutular olduğu gibi duruyor.",
-      "kitchen_other": "Mutfak ({{count}} kutu): mutfak modülleri bu listeden yerleştirilemez; kutular olduğu gibi duruyor."
+      "kitchen_other": "Mutfak ({{count}} kutu): mutfak modülleri bu listeden yerleştirilemez; kutular olduğu gibi duruyor.",
+      "failedDeadline": "Öneriler hazırlanamadı ·"
     },
     "guests": {
       "title": "Üzerindekiler",
