@@ -82,6 +82,8 @@ import {
   guardCeilingHoles,
   keepAreaOrigin,
   keepFrameOrigin,
+  deriveFrameFromProfile,
+  guardFrameProfile,
   resolveAreaList,
   stripAreaOrigin,
   stripFrameOrigin,
@@ -464,7 +466,12 @@ export class RoomsService {
     // LV-5e: a frame object sent without `transition` (old client) keeps the stored one.
     const ceilingFrameInput =
       dto.ceilingFrame !== undefined
-        ? keepFrameOrigin(keepStoredFrameTransition(dto.ceilingFrame, current.ceilingFrame), current.ceilingFrame)
+        ? // LV-8d §10.10, in this order: stored transition, profile guard, derive width/elevation (before the schema parse and before
+          // the origin compare), origin.
+          keepFrameOrigin(
+            deriveFrameFromProfile(guardFrameProfile(keepStoredFrameTransition(dto.ceilingFrame, current.ceilingFrame), current.ceilingFrame, dto.shapes)),
+            current.ceilingFrame,
+          )
         : current.ceilingFrame;
     // When only the polygon is re-sent, columns keep their place like the areas, and an interior
     // wall attached to a room wall moves with that wall (re-checked in buildDocument either way).
@@ -1229,7 +1236,8 @@ export class RoomsService {
     );
     // A client removes the frame by sending `null`; zod's `.optional()` only accepts `undefined`.
     const parsedCeilingFrame = CeilingFrameSchema.optional().safeParse(
-      ceilingFrameInput === null ? undefined : stripNullTransition(ceilingFrameInput),
+      // LV-8d §10.10: create and capture derive width/elevation from a profile here (update already did, before the origin compare).
+      ceilingFrameInput === null ? undefined : deriveFrameFromProfile(stripNullTransition(ceilingFrameInput)),
     );
     if (!parsedCeilingFrame.success) {
       const details = parsedCeilingFrame.error.issues.map((issue) => ({
@@ -1602,6 +1610,8 @@ function keepRoomIds(value: unknown, existing: ReadonlySet<string>, minted: Map<
  */
 function keepStoredFrameTransition(incoming: unknown, stored: CeilingFrame | undefined): unknown {
   if (typeof incoming !== 'object' || incoming === null || Array.isArray(incoming) || 'transition' in incoming) return incoming;
+  // LV-8d: a frame that sends a profile is not the old slope frame (a profile and a transition exclude each other).
+  if (Array.isArray((incoming as { profile?: unknown }).profile)) return incoming;
   if (stored?.transition === undefined) return incoming;
   return { ...(incoming as Record<string, unknown>), transition: stored.transition };
 }

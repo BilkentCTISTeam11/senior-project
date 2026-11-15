@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   type CeilingArea,
   type CeilingFrame,
+  type FrameStep,
   type RoomDocument,
   type RaisedArea,
   type RoomStructure,
@@ -178,6 +179,9 @@ type WireTransition<T extends { transition?: unknown }> = Omit<T, 'transition'> 
   transition?: T['transition'] | null;
 };
 
+/** LV-8d: the frame on the wire; `profile: null` clears the stored profile (a client that sends `shapes >= 4`). */
+type WireFrame = Omit<WireTransition<CeilingFrame>, 'profile'> & { profile?: FrameStep[] | null };
+
 export const useUpdateRoom = () =>
   useRoomMutation(
     ({
@@ -199,7 +203,7 @@ export const useUpdateRoom = () =>
         raisedAreas?: (Omit<RaisedArea, 'split'> & { split?: RaisedArea['split'] | null })[];
         // LV-5e: `transition: null` clears a stored slope; the key is omitted only by clients that predate slopes.
         ceilingAreas?: WireTransition<CeilingArea>[];
-        ceilingFrame?: WireTransition<CeilingFrame> | null;
+        ceilingFrame?: WireFrame | null;
         structures?: RoomStructure[];
         structureOpenings?: StructureOpeningInput[];
       };

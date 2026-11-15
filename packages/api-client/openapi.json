@@ -1140,6 +1140,26 @@
                     ],
                     "type": "object"
                   },
+                  "profile": {
+                    "items": {
+                      "properties": {
+                        "drop": {
+                          "minimum": 0,
+                          "type": "number"
+                        },
+                        "run": {
+                          "minimum": 0,
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "run",
+                        "drop"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
                   "transition": {
                     "oneOf": [
                       {
@@ -2221,6 +2241,26 @@
                       "source"
                     ],
                     "type": "object"
+                  },
+                  "profile": {
+                    "items": {
+                      "properties": {
+                        "drop": {
+                          "minimum": 0,
+                          "type": "number"
+                        },
+                        "run": {
+                          "minimum": 0,
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "run",
+                        "drop"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
                   },
                   "transition": {
                     "oneOf": [
@@ -4463,6 +4503,29 @@
                   "elevation": {
                     "type": "number"
                   },
+                  "profile": {
+                    "items": {
+                      "properties": {
+                        "drop": {
+                          "minimum": 0,
+                          "type": "number"
+                        },
+                        "run": {
+                          "minimum": 0,
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "run",
+                        "drop"
+                      ],
+                      "type": "object"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
                   "transition": {
                     "anyOf": [
                       {
@@ -5339,6 +5402,29 @@
                 "properties": {
                   "elevation": {
                     "type": "number"
+                  },
+                  "profile": {
+                    "items": {
+                      "properties": {
+                        "drop": {
+                          "minimum": 0,
+                          "type": "number"
+                        },
+                        "run": {
+                          "minimum": 0,
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "run",
+                        "drop"
+                      ],
+                      "type": "object"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
                   },
                   "transition": {
                     "anyOf": [
@@ -15331,6 +15417,29 @@
                   "elevation": {
                     "type": "number"
                   },
+                  "profile": {
+                    "items": {
+                      "properties": {
+                        "drop": {
+                          "minimum": 0,
+                          "type": "number"
+                        },
+                        "run": {
+                          "minimum": 0,
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "run",
+                        "drop"
+                      ],
+                      "type": "object"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
                   "transition": {
                     "anyOf": [
                       {
@@ -15651,7 +15760,7 @@
             "type": "array"
           },
           "shapes": {
-            "description": "LV-8a stale-client marker, shared by `raisedAreas` and `ceilingAreas`: this client knows `polygon`, `holes`, `split`, `bandSplit`, `groupId`, `preset` and `transition` and sends full lists; `3` additionally means it knows ceiling `holes` (a ring-shaped ceiling area): with `2` or no marker a ceiling ring can be neither created nor changed (400 CEILING_HOLES_UNSUPPORTED), an unchanged one is restored by id and a one whose outline changed loses its holes. A marked list replaces the stored list as sent and needs `baseUpdatedAt` (400 BASE_REQUIRED without it, 409 ROOM_CHANGED when the room moved on). Without the marker a room that stores several areas keeps the areas the payload does not mention and restores keys an older client dropped. Never stored",
+            "description": "LV-8a stale-client marker, shared by `raisedAreas` and `ceilingAreas`: this client knows `polygon`, `holes`, `split`, `bandSplit`, `groupId`, `preset` and `transition` and sends full lists; `3` additionally means it knows ceiling `holes` (a ring-shaped ceiling area): with `2` or no marker a ceiling ring can be neither created nor changed (400 CEILING_HOLES_UNSUPPORTED), an unchanged one is restored by id and a one whose outline changed loses its holes. A marked list replaces the stored list as sent and needs `baseUpdatedAt` (400 BASE_REQUIRED without it, 409 ROOM_CHANGED when the room moved on). Without the marker a room that stores several areas keeps the areas the payload does not mention and restores keys an older client dropped. `4` additionally means the client knows the frame `profile`: a frame object sent without it keeps the stored profile, `profile: null` clears it. Never stored",
             "maximum": 9,
             "minimum": 2,
             "type": "number"

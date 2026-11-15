@@ -99,6 +99,22 @@ const AREA_ORIGIN_SCHEMA: SchemaObject = {
   },
 };
 
+/**
+ * LV-8d: the frame's cross-section from the wall inward. Each entry moves `run` m inward (0 is a vertical face) and ends `drop` m below
+ * the main ceiling; after the last entry the surface returns to drop 0 (the open centre). 1 to 8 entries (checked by the validator,
+ * 400 CEILING_FRAME_PROFILE_INVALID with a `reason`). With a profile the server derives `width` (sum of runs) and `elevation` (largest
+ * drop), ignores the client's values and the frame cannot carry a `transition`. `null` removes the profile on an update.
+ */
+const CEILING_FRAME_PROFILE_SCHEMA: SchemaObject = {
+  type: 'array',
+  nullable: true,
+  items: {
+    type: 'object',
+    required: ['run', 'drop'],
+    properties: { run: { type: 'number', minimum: 0 }, drop: { type: 'number', minimum: 0 } },
+  },
+};
+
 const CEILING_FRAME_SCHEMA: SchemaObject = {
   type: 'object',
   required: ['width', 'elevation'],
@@ -106,13 +122,20 @@ const CEILING_FRAME_SCHEMA: SchemaObject = {
     width: { type: 'number' },
     elevation: { type: 'number' },
     transition: CEILING_TRANSITION_SCHEMA,
+    profile: CEILING_FRAME_PROFILE_SCHEMA,
   },
 };
 
 const CEILING_FRAME_WITH_ORIGIN_SCHEMA: SchemaObject = {
   ...CEILING_FRAME_SCHEMA,
   // A capture builds a new frame (no stored slope to clear), so `transition: null` is not part of its contract.
-  properties: { ...CEILING_FRAME_SCHEMA.properties, transition: { ...CEILING_TRANSITION_SCHEMA, nullable: false }, origin: AREA_ORIGIN_SCHEMA },
+  properties: {
+    ...CEILING_FRAME_SCHEMA.properties,
+    transition: { ...CEILING_TRANSITION_SCHEMA, nullable: false },
+    // Same for a profile: a capture builds a new frame, there is no stored profile to clear.
+    profile: { ...CEILING_FRAME_PROFILE_SCHEMA, nullable: false },
+    origin: AREA_ORIGIN_SCHEMA,
+  },
 };
 
 /**
@@ -412,7 +435,7 @@ export class UpdateRoomDto {
       '`groupId`, `preset` and `transition` and sends full lists; `3` additionally means it knows ceiling `holes` (a ring-shaped ceiling area): ' +
       'with `2` or no marker a ceiling ring can be neither created nor changed (400 CEILING_HOLES_UNSUPPORTED), an unchanged one is restored by id and a one whose outline changed loses its holes. A marked list replaces the stored list as sent and needs ' +
       '`baseUpdatedAt` (400 BASE_REQUIRED without it, 409 ROOM_CHANGED when the room moved on). Without the marker a room that ' +
-      'stores several areas keeps the areas the payload does not mention and restores keys an older client dropped. Never stored',
+      'stores several areas keeps the areas the payload does not mention and restores keys an older client dropped. `4` additionally means the client knows the frame `profile`: a frame object sent without it keeps the stored profile, `profile: null` clears it. Never stored',
   })
   @IsOptional()
   @IsInt()

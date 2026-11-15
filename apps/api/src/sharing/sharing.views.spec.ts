@@ -148,4 +148,15 @@ describe('sharing view allowlists', () => {
     expect(shared.ceilingFrame).toEqual({ width: 0.3, elevation: 0.1 });
     expect((room.document as { ceilingFrame: { origin?: unknown } }).ceilingFrame.origin).toEqual(origin);
   });
+  it('LV-8d: a frame profile is shared as stored (geometry), without the origin', () => {
+    const profile = [{ run: 0.4, drop: 0.2 }, { run: 0.3, drop: 0.2 }];
+    const room = {
+      id: 'room', userId: 'u', name: 'n', isTemplate: false,
+      document: RoomDocumentSchema.parse({
+        schemaVersion: 1, source: 'CAPTURE', originClass: 'A', floorPolygon: [[0, 0], [4, 0], [4, 4], [0, 4]], ceilingHeight: 3,
+        ceilingFrame: { width: 0.7, elevation: 0.2, profile, origin: { source: 'SCAN' } },
+      }),
+    } as unknown as Room;
+    expect(toPublicRoom(room).document.ceilingFrame).toEqual({ width: 0.7, elevation: 0.2, profile });
+  });
 });

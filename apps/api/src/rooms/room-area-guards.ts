@@ -382,11 +382,19 @@ export function sameAreaGeometry(incoming: Record<string, unknown>, stored: Reco
   );
 }
 
-/** LV-3s §4.4: the frame's geometry (`width`, `elevation`, `transition`) at centimetre precision. */
+/**
+ * LV-3s §4.4: the frame's geometry (`width`, `elevation`, `transition`) at centimetre precision. LV-8d: and the `profile` (each
+ * entry's `run` and `drop`; an unknown key of a loose entry is not geometry).
+ */
 export function sameFrameGeometry(incoming: Record<string, unknown>, stored: Record<string, unknown>): boolean {
   const transitionOf = (a: Record<string, unknown>) => (isObject(a.transition) ? a.transition : undefined);
+  const profileOf = (a: Record<string, unknown>) =>
+    Array.isArray(a.profile) ? a.profile.map((e) => (isObject(e) ? { run: e.run, drop: e.drop } : e)) : undefined;
+  // Both sides carry a profile: width and elevation are derived from it (the server sets them), so only the profile is geometry. A
+  // cm-rounded re-send of [{0.434, ..}] must not turn the origin because its derived sum rounds differently.
+  if (Array.isArray(incoming.profile) && Array.isArray(stored.profile)) return looseEqual(profileOf(incoming), profileOf(stored));
   return looseEqual(incoming.width, stored.width) && looseEqual(incoming.elevation, stored.elevation) &&
-    looseEqual(transitionOf(incoming), transitionOf(stored));
+    looseEqual(transitionOf(incoming), transitionOf(stored)) && looseEqual(profileOf(incoming), profileOf(stored));
 }
 
 type Origin = { source: 'SCAN' | 'USER' } & Record<string, unknown>;
@@ -420,4 +428,78 @@ export function keepFrameOrigin(incoming: unknown, stored: { origin?: Origin } |
   const { origin: _client, ...rest } = incoming;
   if (!stored?.origin) return rest;
   return { ...rest, origin: turned(stored.origin, sameFrameGeometry(rest, stored as unknown as Record<string, unknown>)) };
+}
+
+
+// ───────────────────────── LV-8d: the ceiling frame profile ─────────────────────────
+
+/** The part of a stored frame the profile guard reads. Stored documents satisfy it (zod output). */
+export interface StoredFrame {
+  width: number;
+  elevation: number;
+  transition?: unknown;
+  profile?: unknown[];
+}
+
+/** First `shapes` value of a client that knows frame profiles (`UpdateRoomDto.shapes` doc). */
+export const FRAME_PROFILE_SHAPES = 4;
+
+/**
+ * LV-8d §10.11: the profile guard of a frame object a PATCH sends, for EVERY client. Runs after `keepStoredFrameTransition` and
+ * before `deriveFrameFromProfile`.
+ *  - `profile: null` clears the profile (any client): the frame is the simple frame it sent.
+ *  - `profile` sent as an array: kept as sent.
+ *  - `profile` key absent and the stored frame has one: the stored profile is kept, UNLESS the client is below `shapes: 4` and
+ *    changed `width` or `elevation` (centimetre precision, against the stored derived values) or sent a non-null `transition`: it
+ *    edited the simple fields, so the profile is dropped and the frame is what it sent. A marked client (`shapes >= 4`) that omits
+ *    the key keeps the profile whatever width and elevation it sends (they are derived anyway). `transition: null` is not a
+ *    transition.
+ * Anything that is not a frame object, and a frame with no stored profile, passes through.
+ */
+export function guardFrameProfile(incoming: unknown, stored: StoredFrame | undefined, shapes: number | undefined): unknown {
+  if (!isObject(incoming)) return incoming;
+  if ('profile' in incoming) {
+    if (incoming.profile !== null) return incoming;
+    const { profile: _cleared, ...rest } = incoming;
+    return rest;
+  }
+  if (!stored || !Array.isArray(stored.profile)) return incoming;
+  const marked = typeof shapes === 'number' && shapes >= FRAME_PROFILE_SHAPES;
+  if (!marked) {
+    const editedSimple =
+      !nearStored(incoming.width, stored.width) || !nearStored(incoming.elevation, stored.elevation) ||
+      (incoming.transition !== undefined && incoming.transition !== null);
+    if (editedSimple) return incoming;
+  }
+  return { ...incoming, profile: stored.profile };
+}
+
+/**
+ * A stand-in for a derived value that would be 0 (an empty or all-zero profile): the schema wants width and elevation > 0, and
+ * the typed `CEILING_FRAME_PROFILE_INVALID` (NO_WIDTH / NO_DROP / EMPTY) must reach the client instead of a generic schema 400.
+ * validateCeilingAreas reads the profile alone, and the room is refused, so the stand-in is never stored.
+ */
+const DERIVED_PLACEHOLDER = 0.01;
+const micro = (n: number) => Math.round(n * 1e6) / 1e6;
+
+/**
+ * LV-8d §10.10: a frame with a `profile` carries `width` = the sum of the runs and `elevation` = the largest drop, set by the
+ * server (the client's values are ignored). Runs before the Zod parse, and before `keepFrameOrigin` so a client's dummy width
+ * does not turn the origin. `profile: null` is removed; a frame without a profile and anything that is not a frame object pass
+ * through unchanged. Garbage entries are left for the schema (CEILING_FRAME_SCHEMA 400).
+ */
+export function deriveFrameFromProfile(input: unknown): unknown {
+  if (!isObject(input) || !('profile' in input)) return input;
+  if (input.profile === null) {
+    const { profile: _cleared, ...rest } = input;
+    return rest;
+  }
+  if (!Array.isArray(input.profile)) return input;
+  const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0);
+  const run = input.profile.reduce((sum: number, e: unknown) => sum + (isObject(e) ? num(e.run) : 0), 0);
+  const drop = input.profile.reduce((max: number, e: unknown) => Math.max(max, isObject(e) ? num(e.drop) : 0), 0);
+  // The stand-in applies whenever the rounded value is not positive (a 1e-9 run rounds to 0 and would be a generic schema 400).
+  const width = micro(run);
+  const elevation = micro(drop);
+  return { ...input, width: width > 0 ? width : DERIVED_PLACEHOLDER, elevation: elevation > 0 ? elevation : DERIVED_PLACEHOLDER };
 }
