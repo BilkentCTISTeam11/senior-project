@@ -14,7 +14,7 @@ class-specific doubt regions before export, same as era7 pass-2 doubts. Frame-le
 | M54 (2026-11-15) | 60 | 4 | 4 / 4 / 3 | 4 (3 accepted) | 0 (mirror view f56 not boxed) | 97 | certified 60/60 exhaustive 88, pending 0 |
 | M60 (2026-11-15) | 60 | 0 | 4 / 7 / 0 (spiral stair in f38-41 only, inner and outer guard; no distinct top rail visible) | 1 (accepted) | 0 | 31 | certified 60/60 exhaustive 88, pending 0 |
 | M41 (2026-11-15) | 90 | 0 | 6 / 6 / 4 (one background stair, f23-29; mesh dividers not boxed) | 3 (redrawn: stair, guard and rail split; f24 stair hidden, guard only) | 0 | 2318 | certified 90/90 exhaustive 88, pending 0 |
-| M47 (2026-11-15) | 120 | 7 (+3 after adding boxes, bands viewed) | 8 / 20 / 19 (curved chrome guard around a stair void; stair treads visible in 8 frames; 19 frames) | 3 handrail (redrawn as guard + top rail) | 0 (blurred f69 covered by its frame ignore region; mirror views not boxed) | 747 | certified 120/120 exhaustive 88, pending 0 |
+| M47 (2026-11-15) | 120 | 7 (+3 after adding boxes, bands viewed) | 8 / 19 / 19 (curved chrome guard around a stair void; stair treads visible in 8 frames; 19 frames) | 3 handrail (redrawn as guard + top rail) | 0 (blurred f69 covered by its frame ignore region; mirror views not boxed) | 750 | certified 120/120 exhaustive 88, pending 0 |
 
 Notes
 - M55 has a spiral stair (furniture store, one physical stair `stairs_1`, guard `balustrade_1`, top rail `handrail_1`). The teachers found it in
@@ -37,8 +37,9 @@ Notes
   penalised by store data. Measure on E02 before release.
 
 ## Gate before export (open)
-- M55 flags (12 open) must become era8 doubt regions: export reads one `pass2_doubts` sidecar ({code: [{frame_id, bbox, classes}]},
-  `export.py:617`), so the era8 config must merge the era7 doubts with the era8 flags (frame index -> frame id via `manifest.keyframes`).
+- Era8 flags are all resolved: M55 (14 flags) and M52 (9 flags) were answered by the owner (questionnaire) and became boxes or
+  "mirror, no box"; no era8 doubt region remains. The export `pass2_doubts` sidecar (`export.py:617`) therefore stays the era7
+  pass-2 doubts only; turning the old flags into doubt regions would hide boxes that are now positives.
 - The questionnaire gateway (8902) now reads the era8 dir; era7 questions were all answered before the switch.
 
 ## Revert results (2026-11-15)
@@ -46,3 +47,12 @@ Notes
   M12, M13, M21, M24, M34, M35, M36, M38, M49, M56. Five stores I had opened in the review page differed in `labels.timing` (review-session
   metadata written by the page); the script now keeps the current `timing` and ignores it in the comparison.
 - All six stair stores certified: M55, M52, M51, M54, M60, M41, M47 (M47 confirmed: real stair void with a curved guard).
+
+## Final checks (2026-11-15)
+- M47 f77: one guard had been drawn as two boxes across the portrait half seam; merged into one box, re-certified (rev 750).
+- Read-only scan of all 7 era8 stores: no frame holds two boxes of the same class and object id.
+- M55 second-side re-pass of f42, f43, f63, f65, f74, f76, f80: guard posts added in f65 and f74 (balustrade_1); f42, f43, f63
+  show only the stair underside, f76 and f80 show one guard side only. Re-certified (rev 158).
+- On disk: 62 homes; 60 stores finished with pending 0 (53 at era7, 7 certified at era8: M41, M47, M51, M52, M54, M55, M60);
+  E01 unchanged (byte-equal to the pre-era8 backup), E02 has no labels (test home). The `snapshot_owner` era check with the
+  final config is still to run as the first export step.
