@@ -99,6 +99,22 @@ const AREA_ORIGIN_SCHEMA: SchemaObject = {
   },
 };
 
+const CEILING_FRAME_SCHEMA: SchemaObject = {
+  type: 'object',
+  required: ['width', 'elevation'],
+  properties: {
+    width: { type: 'number' },
+    elevation: { type: 'number' },
+    transition: CEILING_TRANSITION_SCHEMA,
+  },
+};
+
+const CEILING_FRAME_WITH_ORIGIN_SCHEMA: SchemaObject = {
+  ...CEILING_FRAME_SCHEMA,
+  // A capture builds a new frame (no stored slope to clear), so `transition: null` is not part of its contract.
+  properties: { ...CEILING_FRAME_SCHEMA.properties, transition: { ...CEILING_TRANSITION_SCHEMA, nullable: false }, origin: AREA_ORIGIN_SCHEMA },
+};
+
 /**
  * LV-5c: one dropped-ceiling area. `polygon` is the true outline (room coordinates, CCW) and `split` a
  * straight ceiling step (line a-b, `side` = sign of cross(b - a, p - a) of the lower region). The
@@ -332,13 +348,8 @@ class RoomBaseDto {
   @ApiPropertyOptional({
     description:
       "Whole-room tray-ceiling border (\"asma tavan\"): a band of `width` metres around the room's own walls drops by `elevation`, following the room's actual shape",
-    type: 'object',
-    required: ['width', 'elevation'],
-    properties: {
-      width: { type: 'number' },
-      elevation: { type: 'number' },
-      transition: CEILING_TRANSITION_SCHEMA as never, // decorator metadata type has no oneOf/nullable
-    },
+    // A property-level `required` array is consumed by Nest (it only feeds the parent's list), so the object is wrapped in `allOf`.
+    allOf: [CEILING_FRAME_SCHEMA as never],
   })
   @Allow()
   ceilingFrame?: unknown;
@@ -463,13 +474,8 @@ export class UpdateRoomDto {
   ceilingAreas?: unknown;
   @ApiPropertyOptional({
     description: 'Replaces the whole-room tray-ceiling border (omit to leave unchanged, null/undefined value removes it)',
-    type: 'object',
-    required: ['width', 'elevation'],
-    properties: {
-      width: { type: 'number' },
-      elevation: { type: 'number' },
-      transition: CEILING_TRANSITION_SCHEMA as never, // decorator metadata type has no oneOf/nullable
-    },
+    // A property-level `required` array is consumed by Nest (it only feeds the parent's list), so the object is wrapped in `allOf`.
+    allOf: [CEILING_FRAME_SCHEMA as never],
   })
   @Allow()
   ceilingFrame?: unknown;
@@ -600,14 +606,8 @@ export class CaptureRoomDto {
   ceilingAreas?: unknown;
   @ApiPropertyOptional({
     description: 'LV-3s: the whole-room tray-ceiling border of a capture (validated with the dropped-ceiling areas); `origin` is accepted here only',
-    type: 'object',
-    required: ['width', 'elevation'],
-    properties: {
-      width: { type: 'number' },
-      elevation: { type: 'number' },
-      transition: CEILING_TRANSITION_SCHEMA as never,
-      origin: AREA_ORIGIN_SCHEMA as never,
-    },
+    // A property-level `required` array is consumed by Nest (it only feeds the parent's list), so the object is wrapped in `allOf`.
+    allOf: [CEILING_FRAME_WITH_ORIGIN_SCHEMA as never],
   })
   @Allow()
   ceilingFrame?: unknown;
