@@ -14,6 +14,7 @@ const state = vi.hoisted(() => ({
   end: vi.fn(),
   error: vi.fn(),
   warn: vi.fn(),
+  workers: [] as { name: string; processor: (job: { id?: string; data: unknown }) => Promise<unknown>; concurrency: number | undefined }[],
 }));
 vi.mock('./config.js', () => ({
   config: {
@@ -22,9 +23,13 @@ vi.mock('./config.js', () => ({
     WORKER_TMP_DIR: '/tmp/keyif-m8-21-worker-tmp',
     REDIS_URL: 'unused',
     ROOM_CAPTURE_CONCURRENCY: 2,
+    WORKER_CONCURRENCY: 1,
+    PHOTO_MODEL_WORKER_CONCURRENCY: 1,
+    REPAIR_TASK_TIMEOUT_MS: 900_000,
     BLENDER_MODE: 'local',
   },
 }));
+vi.mock('./convert.js', () => ({ BLENDER_LINE_WAIT_MS: 660_000 }));
 vi.mock('./db.js', () => ({
   pendingRepairJobs: state.pendingRepairJobs,
   pool: {
@@ -43,7 +48,12 @@ vi.mock('./pipeline.js', () => ({
 vi.mock('./photo-model-jobs.js', () => ({ handlePhotoModelJob: vi.fn() }));
 vi.mock('./photo-model-wiring.js', () => ({ photoModelJobDeps: {} }));
 vi.mock('node:fs/promises', () => ({ mkdir: vi.fn().mockResolvedValue(undefined) }));
-vi.mock('pino', () => ({ default: () => ({ info: vi.fn(), error: state.error, warn: state.warn }) }));
+vi.mock('pino', () => ({
+  default: () => {
+    const log = { info: vi.fn(), error: state.error, warn: state.warn, child: () => log };
+    return log;
+  },
+}));
 vi.mock('ioredis', () => ({
   Redis: class {
     disconnect = state.disconnect;
@@ -57,17 +67,22 @@ vi.mock('bullmq', () => ({
     close = state.close;
   },
   Worker: class {
+    constructor(name: string, processor: (job: { id?: string; data: unknown }) => Promise<unknown>, options: { concurrency?: number }) {
+      state.workers.push({ name, processor, concurrency: options.concurrency });
+    }
     on() {
       return this;
     }
     close = state.close;
   },
+  UnrecoverableError: class extends Error {},
 }));
 beforeEach(() => {
   vi.useFakeTimers();
   vi.resetModules();
   vi.resetAllMocks();
   state.events.length = 0;
+  state.workers.length = 0;
   state.producer = undefined;
   state.query.mockResolvedValue({ rows: [] });
   state.pendingRepairJobs.mockResolvedValue([]);
@@ -104,7 +119,7 @@ it('startup installs signals before a nonblocking sweep; hung Redis sweeps canno
   expect(state.getJobs).toHaveBeenCalledTimes(2);
   signals.get('SIGTERM')!();
   await vi.advanceTimersByTimeAsync(3_501);
-  expect(state.close).toHaveBeenCalledTimes(4); // both consumers and both queues
+  expect(state.close).toHaveBeenCalledTimes(5); // the three consumers (asset, photo-model, room capture) and both queues
   expect(state.disconnect).toHaveBeenCalled();
   expect(exit).toHaveBeenCalledWith(0);
   expect(vi.getTimerCount()).toBe(0);
@@ -213,4 +228,25 @@ it('does not warn when the private review bucket is configured', async () => {
   expect(state.warn).not.toHaveBeenCalled();
   await stop();
   vi.unstubAllEnvs();
+});
+
+it('OC-10a: consumes the photo-model queue apart from the asset queue, each with its own concurrency; the asset queue still drains old photo-model jobs', async () => {
+  const stop = await startMain();
+  expect(state.workers.map(({ name, concurrency }) => [name, concurrency])).toEqual([['asset-pipeline', 1], ['photo-model', 1], ['room-capture', 2]]);
+  const { handleJob } = await import('./pipeline.js');
+  const { handlePhotoModelJob } = await import('./photo-model-jobs.js');
+  vi.mocked(handleJob).mockResolvedValue({ assetId: 'child', status: 'VALIDATED', processingMs: 1 });
+  vi.mocked(handlePhotoModelJob).mockResolvedValue({ status: 'WRITTEN', processingMs: 1 });
+  const render = { type: 'photo-model-render', versionId: '11111111-2222-4333-8444-555555555555', tries: 1 };
+  const [asset, photoModel] = state.workers;
+  await photoModel!.processor({ id: 'pm-render-1', data: render });
+  expect(handlePhotoModelJob).toHaveBeenLastCalledWith(render, expect.anything(), {});
+  await expect(photoModel!.processor({ id: 'repair-child-heuristic-v1', data: repairJob })).rejects.toThrow(/not a photo-model job/);
+  expect(handleJob).not.toHaveBeenCalled();
+  // A job an API from before the split left in the asset queue is still run.
+  await asset!.processor({ id: 'pm-render-0', data: render });
+  expect(handlePhotoModelJob).toHaveBeenCalledTimes(2);
+  await asset!.processor({ id: 'repair-child-heuristic-v1', data: repairJob });
+  expect(handleJob).toHaveBeenCalledWith(repairJob, expect.anything());
+  await stop();
 });

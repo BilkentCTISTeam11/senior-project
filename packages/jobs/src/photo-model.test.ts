@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  PHOTO_MODEL_JOB_OPTIONS, PHOTO_MODEL_VIEWS, PHOTO_MODEL_WAIT_NONCE, PHOTO_MODEL_WORKER_DEADLINE_SECONDS, isGlbKeyOf, isPhotoModelJobType, parsePhotoModelKey, parseRenders,
+  PHOTO_MODEL_JOB_OPTIONS, PHOTO_MODEL_QUEUE, PHOTO_MODEL_VIEWS, PHOTO_MODEL_WAIT_NONCE, PHOTO_MODEL_WORKER_DEADLINE_SECONDS, isGlbKeyOf, isPhotoModelJobType, parsePhotoModelKey, parseRenders,
   photoModelBuildKey, photoModelGlbKey, photoModelJobId, photoModelJobSchema, photoModelRenderKey, photoModelRunPrefix,
 } from './photo-model.js';
 import * as root from './index.js';
@@ -74,6 +74,18 @@ describe('the root entry', () => {
   it('stays free of the photo-model entry (the offline catalogue inspector bundles index.ts alone)', () => {
     // "photo model" in any spelling; main's matcher has ROOM_MATCH_PHOTO_FALLBACK_DELAY_MS, which is not this entry.
     expect(Object.keys(root).filter((name) => /photo[-_]?model/i.test(name))).toEqual([]);
+  });
+});
+
+describe('the photo-model queue (owner\'s rule: photo-model jobs and scan conversions do not delay each other)', () => {
+  it('is a queue of its own, apart from every queue of the root entry, with a name BullMQ takes', () => {
+    expect(PHOTO_MODEL_QUEUE).toBe('photo-model');
+    expect([root.ASSET_QUEUE, root.ROOM_CAPTURE_QUEUE, root.ROOM_MATCH_QUEUE]).not.toContain(PHOTO_MODEL_QUEUE);
+    expect(PHOTO_MODEL_QUEUE).toMatch(/^[a-z][a-z0-9-]*$/);
+  });
+  it('leaves the job ids as they were (a job left in the old queue and its re-enqueue name the same try)', () => {
+    expect(photoModelJobId({ type: 'photo-model-render', versionId: VERSION, tries: 1 })).toBe(`pm-render-${VERSION}-1`);
+    expect(photoModelJobId({ type: 'photo-model-scan', runId: RUN, wait: WAIT, tries: 2 })).toBe(`pm-scan-${RUN}-${WAIT}-2`);
   });
 });
 

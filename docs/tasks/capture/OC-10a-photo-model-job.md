@@ -1367,8 +1367,57 @@ default slices find the legs of a product other than the chair and the table.
   `NOT_MEASURED`); a COUNT_DIFFERS or PARTS_REMOVED row that is FAIL or FLAG carries `sources` (`STATED`, `SCAN`; `PARTS`,
   `FRAME_BARS`, `FRAME_BARS_DRAFTED`); a version of layer FRAME carries `ranAs` (`FRAME` | `PARTS`). PARTS_REMOVED as a FLAG has
   the action CORRECT.
+- **Second review (be9043ba).**
+  - *Major 1.* The scan's feet are matched by place, not by number (`unmatchedFeet`): a foot is matched when a floor stretch of
+    a bar (each mirror side on its own) passes within 60 mm of it seen from above, or a solid part on the floor (a castor
+    housing, a glide, a plinth) covers it within 60 mm. 60 mm is the scan's own placement tolerance (`scanLandmarks` pairs mirror
+    feet and follows a leg from slice to slice within 60 mm). A U bar on two feet, a sled runner over two feet, a castor frame
+    and a foot split into two clusters are matched. Only an unmatched foot is sent back to the frame fix, by its name. An
+    unmatched foot is a COUNT_DIFFERS **FLAG** (entry `source: 'SCAN'`, `built` = feet matched, `missed` = their names), not a
+    FAIL: scans carry clutter, and a FLAG can be wrong without blocking a correct product; FRAME_UNMEASURED stays NOT_CHECKED
+    (`FEET_UNMATCHED`) with it, so the vendor compares the frame with the photos. A stated LEGS count is held to the floor
+    contacts (each floor stretch of a bar copy: a U bar stands on two, a sled runner on one) and stays a FAIL when different.
+    For the vendor's action on the FLAG the projection must list COUNT_DIFFERS among its correctable flags (not this part's file).
+  - *Minor 2.* On the step's last claim what is paid is used: FINAL and ANSWERED are built, an ATTEMPT is kept without its fix;
+    RETRIES_USED only when the row holds no paid answer. FINAL and NONE saves start the step's claims afresh (once).
+  - *Minor 3.* A fault caught by the claim loop is counted against the run as it is then (its step, its claims after a kept
+    answer), not as it was claimed.
+  - *Minor 4.* Bars past the 64 are one refused entry with their number; what the fix is told and what a version keeps of
+    problems, refused bars and notes is at most 40 each.
+  - *Minor 5.* The drafted frame's pieces are counted as the blueprint builds them (mirrors expanded, a part written twice
+    built once, metal boxes of role leg or frame included); the new frame's the same way.
+  - *Minor 6.* A bar's parts are named as the blueprint names ids (lower case, `[a-z0-9_-]`, cut to 41 so `_bend16` fits 48);
+    two bars that are one id there are refused (`BAR_ID`); points still name bars as the model wrote them.
+  - *Minor 7.* A paid answer replayed by a later claim is held to the counts of authors whose consent holds then.
+  - *Minor 11.* A first round's frame call whose budget read keeps failing counts the claims; on the third the drafted frame
+    ships (`RETRIES_USED`, about 30 minutes at the 15-minute hold).
 - **From the database check (2026-11-15).** Both values the vendor reads rested on the check table having a FRAME_UNMEASURED
   row (the check thread always writes one; the db check's stand-in builder does not). Now `ranAs` is read from the frame record
   (`frame ->> 'ranAs'`, the one closed value of the record a projection reads, `frameRanAs` on the version row), and the frame
   layer adds its FRAME_UNMEASURED NOT_CHECKED row when the table has none. The memory store's version rows now carry the layer
   and `frameRanAs` the real store writes.
+
+### Four open items closed (2026-11-15)
+
+- **The admin's closed values.** `adminChecksOf` copies `reason` and `sources` from the vendor's reading of the same row
+  (`vendorChecksOf`, so `vendorFrameReasonOf` and `vendorCheckSourcesOf`), on exactly the rows where the vendor's row has
+  them (`sources: []` included); the raw `detail` stays beside them. Every admin version of layer FRAME, of any status,
+  carries `ranAs` (`versionRanAsOf`), the accepted version too. One implementation: a client can drop its own copy.
+- **Own-property lookups.** The closed tables of `vendor-projection.ts` (`REASON`, `FRAME_REASON`, `TURNED_DOWN`, and
+  `CHECK_ROW_QUESTIONS` in `vendorCheckAction`) are read through `ownEntryOf` (`Object.hasOwn`): a stored `toString`,
+  `constructor` or `__proto__` reads `NOT_MEASURED`, `INTERNAL`, `MODEL_TURNED_DOWN`, and a FAIL row with `question: true`
+  whose code is `toString` is CORRECT, no longer ANSWER. `STATUS` and `STEP` are keyed by the database's enums and stay as they are.
+  Outside the projections, `checkQuestions` of `runner-rules.ts` reads `CHECK_ROW_QUESTIONS` the same plain way; its codes
+  are the check thread's own, not stored words (left as it is).
+- **A round's `ranAs`.** `VendorRoundView` (and so the admin's rounds) carries `ranAs` on a round of layer FRAME: `FRAME` or
+  `PARTS` from the version the round wrote (the READY one, else a FAILED one: a round that failed at its render), `null`
+  when no version of the round is stored. Not stored for a round that failed before its render: the decision lived in the
+  run's `work.frameSkip` and the round kind (step FRAME or REVISE), and `CLEAR_ROUND` sets `work = NULL` when the round
+  ends. Keeping it would need a column (on `photo_model_corrections` or the run), so a migration; none was made.
+- **The photo-model queue.** `PHOTO_MODEL_QUEUE = 'photo-model'` in `@keyif/jobs/photo-model` (not the root entry). The
+  API's `PhotoModelJobQueue` produces to it; the job ids are unchanged. The worker consumes it with
+  `PHOTO_MODEL_WORKER_CONCURRENCY` (default 1, at most 2) and keeps the photo-model branch of the asset queue to drain jobs
+  left there. Blender stays one run at a time (`blenderTail`, the runner link); `QueueGate` (worker,
+  `photo-model-queue.ts`) starts a photo-model job only while no asset job is in flight (cap `REPAIR_TASK_TIMEOUT_MS`), and
+  an asset job waits for the photo-model job in flight only (cap 660 s) before its own clocks start. The deadlines stay
+  1500 s (render) and 600 s (scan). Deploy order and rollback: `docs/ops/deploy-ai-server.md`, "The photo-model queue".

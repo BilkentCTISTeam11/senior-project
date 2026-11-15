@@ -1,6 +1,7 @@
 import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
 import { ASSET_QUEUE } from '@keyif/jobs';
+import { PHOTO_MODEL_QUEUE } from '@keyif/jobs/photo-model';
 import { AiModule } from '../ai/ai.module';
 import { ConsentPolicyModule } from '../users/consent-policy.module';
 import { AdminAssetPhotoModelController } from './admin-asset-photo-model.controller';
@@ -19,10 +20,11 @@ import { PhotoModelPurgeSweep } from './photo-model.sweep';
  * `PHOTO_MODEL_ENABLED` is false), the purge sweep (a timer of its own, whatever the switch says), the service and the
  * vendor's routes. The stores and the photo-set seam come from `PhotoModelModule`; `CaptureEvidenceService`,
  * `ProductPhotoSetService`, `StorageService`, `PrismaService` and the tenancy services from their global modules; the
- * asset queue's connection from `AssetsModule`'s `BullModule.forRootAsync`.
+ * queues' connection from `AssetsModule`'s `BullModule.forRootAsync`. Two queues: the photo-model queue for the worker's two
+ * jobs (`PhotoModelJobQueue`), the asset queue for the accept's `process-asset` (`PhotoModelAcceptService`, the accept sweep).
  */
 @Module({
-  imports: [AiModule, ConsentPolicyModule, PhotoModelModule, BullModule.registerQueue({ name: ASSET_QUEUE })],
+  imports: [AiModule, ConsentPolicyModule, PhotoModelModule, BullModule.registerQueue({ name: ASSET_QUEUE }, { name: PHOTO_MODEL_QUEUE })],
   controllers: [VendorPhotoModelController, AdminPhotoModelController, AdminAssetPhotoModelController],
   providers: [
     // PhotoModelPause comes from PhotoModelModule (one instance for the runner, the routes and the photo-set seam).

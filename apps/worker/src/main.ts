@@ -1,5 +1,5 @@
 import { ASSET_QUEUE, ASSET_JOB_OPTIONS, repairJobId, ROOM_CAPTURE_QUEUE, type ValidateRoomCaptureJob, type AssetJob } from '@keyif/jobs';
-import { isPhotoModelJobType, type PhotoModelJob } from '@keyif/jobs/photo-model';
+import { PHOTO_MODEL_QUEUE, type PhotoModelJob } from '@keyif/jobs/photo-model';
 import { Queue, Worker } from 'bullmq';
 import { Redis } from 'ioredis';
 import { mkdir } from 'node:fs/promises';
@@ -12,6 +12,8 @@ import { ROOM_CAPTURE_SWEEP_MS, sweepPendingCaptures, validateRoomCapture } from
 import { handleJob, enqueueRepairJob, setRepairEnqueuer } from './pipeline.js';
 import { handlePhotoModelJob } from './photo-model-jobs.js';
 import { photoModelJobDeps } from './photo-model-wiring.js';
+import { assetQueueProcessor, photoModelQueueProcessor, QueueGate } from './photo-model-queue.js';
+import { BLENDER_LINE_WAIT_MS } from './convert.js';
 import { reviewBucket } from './storage.js';
 
 const log = pino({
@@ -61,25 +63,30 @@ const sweepRepairs = () => {
     .finally(() => { if (repairSweeping === pending) repairSweeping = undefined; });
 };
 
-const worker = new Worker<AssetJob | PhotoModelJob>(
-  ASSET_QUEUE,
-  async (job) => {
-    // OC-10a part 3c: the photo-model run's two jobs share this queue (and so the one Blender); they name no asset.
-    if (isPhotoModelJobType(job.data.type)) {
-      log.info({ jobId: job.id, type: job.data.type }, 'job started');
-      return handlePhotoModelJob(job.data, log.child({ jobId: job.id }), photoModelJobDeps);
-    }
-    const data = job.data as AssetJob;
-    log.info({ jobId: job.id, type: data.type, assetId: data.assetId }, 'job started');
-    return handleJob(data, log.child({ jobId: job.id }));
-  },
-  { connection, concurrency: config.WORKER_CONCURRENCY },
-);
+// OC-10a: the photo-model jobs have a queue of their own; both queues share this process's one Blender, and the gate keeps a
+// photo-model job from starting while an asset job is in flight (photo-model-queue.ts).
+const gate = new QueueGate();
+const queueDeps = {
+  gate, log,
+  handleAsset: (data: AssetJob, jobLog: typeof log) => handleJob(data, jobLog),
+  handlePhotoModel: (payload: unknown, jobLog: typeof log) => handlePhotoModelJob(payload, jobLog, photoModelJobDeps),
+  assetMaxWaitMs: BLENDER_LINE_WAIT_MS,
+  photoModelMaxWaitMs: config.REPAIR_TASK_TIMEOUT_MS,
+};
 
-worker.on('error', () => log.error('asset worker connection failure'));
-worker.on('ready', () => log.info({ queue: ASSET_QUEUE, blender: config.BLENDER_MODE }, 'worker ready'));
-worker.on('completed', (job, result) => log.info({ jobId: job.id, status: (result as { status?: string })?.status }, 'job completed'));
-worker.on('failed', (job, err) => log.error({ jobId: job?.id, err: err.message }, 'job failed'));
+// The asset queue still runs the photo-model jobs an API from before the split left in it (drained, then that branch can go).
+const worker = new Worker<AssetJob | PhotoModelJob>(ASSET_QUEUE, assetQueueProcessor(queueDeps, ASSET_QUEUE), { connection, concurrency: config.WORKER_CONCURRENCY });
+const photoModelWorker = new Worker<PhotoModelJob>(PHOTO_MODEL_QUEUE, photoModelQueueProcessor(queueDeps, PHOTO_MODEL_QUEUE),
+  { connection, concurrency: config.PHOTO_MODEL_WORKER_CONCURRENCY });
+
+function observe(consumer: Worker, queue: string, concurrency: number): void {
+  consumer.on('error', () => log.error({ queue }, `${queue} worker connection failure`));
+  consumer.on('ready', () => log.info({ queue, concurrency, blender: config.BLENDER_MODE }, 'worker ready'));
+  consumer.on('completed', (job, result) => log.info({ jobId: job.id, queue, status: (result as { status?: string })?.status }, 'job completed'));
+  consumer.on('failed', (job, err) => log.error({ jobId: job?.id, queue, err: err.message }, 'job failed'));
+}
+observe(worker, ASSET_QUEUE, config.WORKER_CONCURRENCY);
+observe(photoModelWorker, PHOTO_MODEL_QUEUE, config.PHOTO_MODEL_WORKER_CONCURRENCY);
 
 const captureQueue = new Queue<ValidateRoomCaptureJob>(ROOM_CAPTURE_QUEUE, { connection });
 const captureWorker = new Worker<ValidateRoomCaptureJob>(ROOM_CAPTURE_QUEUE,
@@ -111,7 +118,7 @@ async function shutdown(signal: string): Promise<void> {
   const deadline = setTimeout(() => { connection.disconnect(); process.exit(0); }, 4_000);
   try {
     await withTimeout(sweeping ?? Promise.resolve(), 1_000).catch(() => {});
-    await withTimeout(Promise.all([worker.close(), captureWorker.close(), captureQueue.close(), assetQueue.close()]), 2_000)
+    await withTimeout(Promise.all([worker.close(), photoModelWorker.close(), captureWorker.close(), captureQueue.close(), assetQueue.close()]), 2_000)
       .catch(() => { log.error('worker close timed out; disconnecting'); });
     connection.disconnect();
     await withTimeout(pool.end(), 500).catch(() => {});

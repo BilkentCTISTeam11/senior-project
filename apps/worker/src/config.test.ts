@@ -10,6 +10,21 @@ async function load(env: Record<string, string>) {
 }
 afterEach(() => { vi.unstubAllEnvs(); });
 
+describe('PHOTO_MODEL_WORKER_CONCURRENCY', () => {
+  it('is 1 when not set, apart from WORKER_CONCURRENCY', async () => {
+    const config = await load({ WORKER_CONCURRENCY: '3' });
+    expect(config.PHOTO_MODEL_WORKER_CONCURRENCY).toBe(1);
+    expect(config.WORKER_CONCURRENCY).toBe(3);
+  });
+  it('takes 2', async () => {
+    expect((await load({ PHOTO_MODEL_WORKER_CONCURRENCY: '2' })).PHOTO_MODEL_WORKER_CONCURRENCY).toBe(2);
+  });
+  it.each(['0', '3', '1.5', 'many'])('refuses %s', async (value) => {
+    const error = await load({ PHOTO_MODEL_WORKER_CONCURRENCY: value }).then(() => null, (e: unknown) => e as Error);
+    expect(error?.message).toMatch(/PHOTO_MODEL_WORKER_CONCURRENCY/);
+  });
+});
+
 describe('BLENDER_RUNNER_TOKEN', () => {
   const token = 'a'.repeat(32);
   it('is accepted in runner mode from 32 characters on', async () => {

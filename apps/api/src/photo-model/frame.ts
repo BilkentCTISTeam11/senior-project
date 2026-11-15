@@ -452,6 +452,8 @@ export function scanLandmarks(measure: ScanMeasureJson, box: BoxMm, options: { t
  * spaces). A name holds no space, `+`, `(`, so where it ends is decided once.
  */
 const POINT = /^([A-Za-z][A-Za-z0-9_.@-]*)(?:\s*([+-])\s*\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\))?$/;
+/** The point pattern, for its spec (second review, minor 10: timed on long input without the length guard). */
+export const FRAME_POINT_PATTERN = POINT;
 
 /** "F1", "hoop.back-top + (0, -20, 15)" or "L2.120 - (5, 0, 0)" → the point, or an error saying why not. */
 export function resolvePoint(text: string, table: ReadonlyMap<string, Mm3>, extra?: (name: string) => Mm3 | undefined): Mm3 | { error: string } {
@@ -513,10 +515,21 @@ export interface FrameAnswer {
  * stays in the call; only `code` and the id are stored.
  */
 export type RefusedCode = 'JOINT_NAME' | 'POINT_UNRESOLVED' | 'BAR_CYCLE' | 'BAR_ID' | 'SAME_POINT' | 'TOO_LARGE';
-export interface RefusedBar { id: string; why: string; code: RefusedCode }
+export interface RefusedBar { id: string; why: string; code: RefusedCode; /** Second review, minor 4: how many bars one entry stands for (the bars over the limit). */ count?: number }
 
 /** OC-10a part 8 (review, minor 5): the bounds of one answer. Over them a bar is refused (never dropped silently). */
 export const FRAME_ANSWER_LIMITS = { bars: 64, joints: 64, vias: 16, point: 200, id: 64 } as const;
+
+/**
+ * Second review of part 8 (minor 6): a bar's id as the blueprint will hold the parts made of it. The blueprint lower-cases ids,
+ * writes anything but letters, digits, `_` and `-` as `_` and cuts them to 48 characters (`draft.ts` `slug`,
+ * `BLUEPRINT_LIMITS.id`); a bar's parts add at most `_bend16` (a bar has at most 16 bends), so a bar id is cut to 41. Two bars
+ * are the same bar when these are equal.
+ */
+export const FRAME_BAR_ID_MAX = 48 - '_bend16'.length;
+export function frameBarId(raw: string): string {
+  return raw.slice(0, 200).toLowerCase().replace(/[^a-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, FRAME_BAR_ID_MAX).replace(/_+$/g, '');
+}
 
 /** Reads an answer leniently; null when it has no list of bars. Bars over `FRAME_ANSWER_LIMITS` are listed in `refused`. */
 export function frameAnswerOf(json: unknown): FrameAnswer | null {
@@ -530,7 +543,13 @@ export function frameAnswerOf(json: unknown): FrameAnswer | null {
     .map((j) => ({ id: idOf(j.id), at: String(j.at ?? '') }))
     .filter((joint) => joint.at.length <= limits.point);
   const bars: FrameBar[] = [];
-  for (const [index, b] of json.bars.filter(isObject).entries()) {
+  const objects = json.bars.filter(isObject);
+  // Second review (minor 4): the bars past the limit are one entry, whatever their number, so the fix prompt stays bounded.
+  if (objects.length > limits.bars) {
+    const over = objects.length - limits.bars;
+    refused.push({ id: 'bars_over_limit', why: `the answer has ${objects.length} bars; only the first ${limits.bars} are read, ${over} were not`, code: 'TOO_LARGE', count: over });
+  }
+  for (const [index, b] of objects.slice(0, limits.bars).entries()) {
     const via = (Array.isArray(b.via) ? b.via : []).flatMap((v): FrameVia[] =>
       typeof v === 'string' ? [{ at: v, bend: null }] : isObject(v) && typeof v.at === 'string' ? [{ at: v.at, bend: typeof v.bend === 'number' && Number.isFinite(v.bend) ? v.bend : null }] : [],
     );
@@ -548,8 +567,8 @@ export function frameAnswerOf(json: unknown): FrameAnswer | null {
       why: typeof b.why === 'string' ? b.why.slice(0, 500) : '',
     };
     const points = [bar.from, bar.to, ...bar.via.map((v) => v.at), ...(bar.meets ? [bar.meets.from, bar.meets.through] : [])];
-    if (index >= limits.bars || bar.via.length > limits.vias || points.some((point) => point.length > limits.point)) {
-      refused.push({ id: bar.id || `bar_${index + 1}`, why: `the bar is over the answer's bounds (${limits.bars} bars, ${limits.vias} bends, ${limits.point} characters a point)`, code: 'TOO_LARGE' });
+    if (bar.via.length > limits.vias || points.some((point) => point.length > limits.point)) {
+      refused.push({ id: frameBarId(bar.id) || `bar_${index + 1}`, why: `the bar is over the answer's bounds (${limits.bars} bars, ${limits.vias} bends, ${limits.point} characters a point)`, code: 'TOO_LARGE' });
       continue;
     }
     bars.push(bar);
@@ -786,19 +805,23 @@ export function barsToCylinders(answer: Pick<FrameAnswer, 'joints' | 'bars'> & P
     pending = pending.filter((bar) => !ready.includes(bar));
   }
   built.clear();
-  for (const bar of pending) refused.push({ id: bar.id, why: 'it ends on a bar that waits on it in turn', code: 'BAR_CYCLE' });
+  for (const bar of pending) refused.push({ id: frameBarId(bar.id), why: 'it ends on a bar that waits on it in turn', code: 'BAR_CYCLE' });
   for (const bar of order) {
-    if (!bar.id || ids.has(bar.id)) {
-      refused.push({ id: bar.id, why: bar.id ? 'two bars share this id' : 'a bar needs an id', code: 'BAR_ID' });
+    // Review of part 8 (minor 6): the parts are named as the blueprint will name them (`frameBarId`), and two bars whose ids
+    // are one there ("Leg" and "leg", or ids that differ only past the blueprint's length) are refused, never renamed silently.
+    // Points keep naming bars by the id the model wrote (`built` below).
+    const id = frameBarId(bar.id);
+    if (!id || ids.has(id)) {
+      refused.push({ id: id || 'bar', why: id ? `two bars share the id ${id} once it is written as the program writes ids (lower case, letters, digits, _ and -, at most ${FRAME_BAR_ID_MAX})` : 'a bar needs an id', code: 'BAR_ID' });
       continue;
     }
-    ids.add(bar.id);
+    ids.add(id);
     if (bar.straight && bar.via.length > 0) notes.push(`bar ${bar.id}: straight, so its ${bar.via.length} bend(s) were dropped`);
     const texts = [{ at: bar.from, bend: 0 }, ...(bar.straight ? [] : bar.via), { at: bar.to, bend: 0 }];
     const resolved = texts.map((v) => resolvePoint(v.at, table, onBar));
     const error = resolved.find((p): p is { error: string } => 'error' in p);
     if (error) {
-      refused.push({ id: bar.id, why: error.error, code: 'POINT_UNRESOLVED' });
+      refused.push({ id, why: error.error, code: 'POINT_UNRESOLVED' });
       continue;
     }
     const all = (resolved as Mm3[]).map((p, i) => ({ p: settle(p, `bar ${bar.id} point ${i}`), bend: texts[i]!.bend }));
@@ -837,15 +860,15 @@ export function barsToCylinders(answer: Pick<FrameAnswer, 'joints' | 'bars'> & P
         const run = unit(sub(all[2]!.p, all[1]!.p));
         const ends = unit(sub(all[3]!.p, all[0]!.p));
         const runAngle = (Math.acos(Math.max(-1, Math.min(1, Math.abs(dot(run, ends))))) * 180) / Math.PI;
-        legs.push({ bar: bar.id, first: tenth(first), last: tenth(last), runAngle: tenth(runAngle), squared: true, fit });
+        legs.push({ bar: id, first: tenth(first), last: tenth(last), runAngle: tenth(runAngle), squared: true, fit });
       } else {
         notes.push(`bar ${bar.id}: equalLegs needs exactly two bends (from, two vias, to); it has ${all.length - 2}: left as written`);
-        legs.push({ bar: bar.id, first: 0, last: 0, runAngle: 0, squared: false });
+        legs.push({ bar: id, first: 0, last: 0, runAngle: 0, squared: false });
       }
     }
     const corners = all.filter((c, i) => i === 0 || length(sub(c.p, all[i - 1]!.p)) >= 1);
     if (corners.length < 2) {
-      refused.push({ id: bar.id, why: 'its ends are the same point', code: 'SAME_POINT' });
+      refused.push({ id, why: 'its ends are the same point', code: 'SAME_POINT' });
       continue;
     }
     built.set(bar.id, corners.map((c) => c.p));
@@ -880,7 +903,7 @@ export function barsToCylinders(answer: Pick<FrameAnswer, 'joints' | 'bars'> & P
       const start = angle(a);
       const sweep = (((angle(b) - start) % 360) + 360) % 360;
       bends.push({
-        id: `${bar.id}_bend${bends.length + 1}`,
+        id: `${id}_bend${bends.length + 1}`,
         role: 'frame',
         centre: tenthMm(curve.centre),
         normal,
@@ -904,10 +927,10 @@ export function barsToCylinders(answer: Pick<FrameAnswer, 'joints' | 'bars'> & P
     pieces.push([cursor, corners[corners.length - 1]!.p]);
     sampled.push(corners[corners.length - 1]!.p);
     const pairs = pieces.filter(([from, to]) => length(sub(to, from)) >= 0.5);
-    polylines.push({ id: bar.id, mirror, radius, points: sampled });
+    polylines.push({ id, mirror, radius, points: sampled });
     pairs.forEach(([from, to], i) => {
       cylinders.push({
-        id: pairs.length === 1 ? bar.id : `${bar.id}_${i + 1}`,
+        id: pairs.length === 1 ? id : `${id}_${i + 1}`,
         role: Math.min(from.y, to.y) <= 20 ? 'leg' : 'frame',
         section: 'round',
         from,
@@ -921,7 +944,7 @@ export function barsToCylinders(answer: Pick<FrameAnswer, 'joints' | 'bars'> & P
     });
     rings.push(...bends);
   }
-  const straightness = polylines.filter((line) => answer.bars.find((b) => b.id === line.id)?.straight).map((line) => ({ bar: line.id, deviation: tenth(deviationFromLine(line.points)) }));
+  const straightness = polylines.filter((line) => answer.bars.find((b) => frameBarId(b.id) === line.id)?.straight).map((line) => ({ bar: line.id, deviation: tenth(deviationFromLine(line.points)) }));
   return { cylinders, rings, polylines, notes, refused, legs, straightness };
 }
 
@@ -1227,7 +1250,7 @@ export function statedCountsOf(json: unknown): StatedCounts {
 export function countProblems(hubBars: readonly string[], stated: StatedCounts, polylines: readonly FramePolyline[] = [], counted?: Pick<ConnectionCheck, 'legs' | 'ringBars'>): string[] {
   const out: string[] = [];
   for (const id of stated.straightBars ?? []) {
-    const line = polylines.find((l) => l.id === id);
+    const line = polylines.find((l) => l.id === id || l.id === frameBarId(id));
     if (!line) out.push(`there is no bar ${id}; ${id} is stated to be one straight bar`);
     else if (deviationFromLine(line.points) > 2) out.push(`${id} is not straight: it strays ${round(deviationFromLine(line.points))} mm from the line between its ends; it is stated to be one straight bar with no bend`);
   }

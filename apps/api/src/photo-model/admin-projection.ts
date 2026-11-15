@@ -4,7 +4,9 @@ import type { PhotoModelRunRow, PhotoModelVersionRow } from './run-store';
 import { PHOTO_MODEL_PURGE_GRACE_SECONDS } from './run-store';
 import { parseRenders, PHOTO_MODEL_VIEWS, type PhotoModelView } from './storage-keys';
 import type { VendorBand } from '@keyif/photo-model';
-import { PHOTO_MODEL_ROUTE_PREFIX, vendorBandOf, vendorChecksOf, vendorRoundsOf, type VendorRoundView } from './vendor-projection';
+import {
+  PHOTO_MODEL_ROUTE_PREFIX, vendorBandOf, vendorChecksOf, vendorRoundsOf, versionRanAsOf, type VendorCheckView, type VendorRoundView, type VendorVersionView,
+} from './vendor-projection';
 
 /**
  * OC-10a part 10 (owner answer 3; D3 "an admin sees a run's renders, flags and texts, not its photos"): the photo-model
@@ -18,8 +20,12 @@ const isObject = (value: unknown): value is Record<string, unknown> => typeof va
 const WORD = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 const LEVELS = ['FAIL', 'FLAG', 'OK', 'NOT_CHECKED'] as const;
 
-/** One check row as the admin sees it: what the vendor sees plus whether it is independent, calibrated, and its detail. */
-export interface AdminCheckView {
+/**
+ * One check row as the admin sees it: what the vendor sees plus whether it is independent, calibrated, and its detail.
+ * `reason` and `sources` are the vendor's closed words for the same row (`vendorChecksOf`: `vendorFrameReasonOf`,
+ * `vendorCheckSourcesOf`), present on exactly the rows where the vendor's row has them, so a client reads one meaning for both.
+ */
+export interface AdminCheckView extends Pick<VendorCheckView, 'reason' | 'sources'> {
   code: string;
   layer: string;
   level: (typeof LEVELS)[number];
@@ -45,6 +51,8 @@ export function adminChecksOf(checks: unknown): AdminCheckView[] {
       independent: typeof row.independent === 'string' ? row.independent : null,
       calibrated: typeof row.calibrated === 'boolean' ? row.calibrated : null,
       detail: isObject(row.detail) ? row.detail : null,
+      ...('reason' in vendor ? { reason: vendor.reason } : {}),
+      ...('sources' in vendor ? { sources: vendor.sources } : {}),
     });
   }
   return rows;
@@ -70,6 +78,8 @@ export interface AdminPhotoModelVersionView {
   /** The asset this version became (null: never accepted, or its asset was deleted). */
   assetId: string | null;
   band: VendorBand | null;
+  /** Only on a version of layer FRAME, of any status: the vendor's `ranAs` (`versionRanAsOf`). */
+  ranAs?: VendorVersionView['ranAs'];
 }
 
 export interface AdminQuestionView {
@@ -163,6 +173,7 @@ function versionView(version: PhotoModelVersionRow, openQuestions: number): Admi
     failureCode: version.failureCode, createdAt: version.createdAt.toISOString(), renderedAt: version.renderedAt?.toISOString() ?? null,
     acceptedAt: version.acceptedAt?.toISOString() ?? null, assetId: version.assetId,
     band: version.status === 'READY' ? vendorBandOf(vendorChecksOf(version.checks), openQuestions) : null,
+    ...(version.layer === 'FRAME' ? { ranAs: versionRanAsOf(version) } : {}),
   };
 }
 

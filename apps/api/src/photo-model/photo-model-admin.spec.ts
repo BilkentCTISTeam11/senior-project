@@ -14,7 +14,7 @@ import { PhotoModelAdminReview } from './photo-model-admin-review';
 import type { CorrectionRow, PhotoModelRoundStore, QuestionRow } from './round-store';
 import { PHOTO_MODEL_PURGE_GRACE_SECONDS, type PhotoModelRunRow, type PhotoModelRunStore, type PhotoModelVersionRow } from './run-store';
 import { photoModelGlbKey, photoModelRenderKey, PHOTO_MODEL_VIEWS } from './storage-keys';
-import { turnedDownReasonOf, VENDOR_RUN_REASONS, vendorLimitsOf, vendorRunOf } from './vendor-projection';
+import { turnedDownReasonOf, VENDOR_RUN_REASONS, vendorChecksOf, vendorLimitsOf, vendorRunOf } from './vendor-projection';
 import { DEFAULT_CONSENT_POLICY } from '../users/consent';
 
 /**
@@ -119,6 +119,48 @@ describe('OC-10a part 10: the admin\'s photo-model block', () => {
     const rows = adminChecksOf([{ code: 'x y', layer: 'a', level: 'FAIL' }, { code: 'A', layer: 'b', level: 'MAYBE' }, ...checks.slice(0, 1)]);
     expect(rows.map((row) => row.code)).toEqual(['PARTS_INTERSECT']);
     expect(rows[0]!.detail).toEqual(checks[0]!.detail);
+  });
+
+  it('a check row carries the vendor\'s closed reason and sources, on exactly the rows the vendor\'s does, beside the raw detail', () => {
+    const table = [
+      { code: 'FRAME_UNMEASURED', layer: 'frame', level: 'NOT_CHECKED', independent: 'no', calibrated: true, question: false, reshoot: false, detail: { frameLayer: 'BAR_TOO_THICK', ranAs: 'PARTS' } },
+      { code: 'FRAME_UNMEASURED', layer: 'frame', level: 'NOT_CHECKED', question: false, reshoot: false, detail: { frameLayer: 'toString' } },
+      { code: 'FRAME_UNMEASURED', layer: 'frame', level: 'OK', question: false, reshoot: false, detail: { outcome: 'MEASURED' } },
+      { code: 'COUNT_DIFFERS', layer: 'counts', level: 'FAIL', question: false, reshoot: false, detail: { count: 1, counted: [{ key: 'LEGS', source: 'SCAN', scanFeet: 4, built: 2 }] } },
+      { code: 'COUNT_DIFFERS', layer: 'counts', level: 'FAIL', question: false, reshoot: false, detail: { count: 1, counted: [] } },
+      { code: 'PARTS_REMOVED', layer: 'structure', level: 'FLAG', question: false, reshoot: false, detail: { count: 0, frameBars: { before: 6, after: 4, drafted: true } } },
+      { code: 'PARTS_REMOVED', layer: 'structure', level: 'OK', question: false, reshoot: false, detail: { count: 0 } },
+    ];
+    const admin = adminChecksOf(table);
+    const vendor = vendorChecksOf(table);
+    expect(admin.map((row) => [row.code, row.level, row.reason, row.sources])).toEqual([
+      ['FRAME_UNMEASURED', 'NOT_CHECKED', 'NOT_THIN_FRAME', undefined], ['FRAME_UNMEASURED', 'NOT_CHECKED', 'NOT_MEASURED', undefined], ['FRAME_UNMEASURED', 'OK', undefined, undefined],
+      ['COUNT_DIFFERS', 'FAIL', undefined, ['SCAN']], ['COUNT_DIFFERS', 'FAIL', undefined, []], ['PARTS_REMOVED', 'FLAG', undefined, ['FRAME_BARS_DRAFTED']], ['PARTS_REMOVED', 'OK', undefined, undefined],
+    ]);
+    // One implementation: the same keys present, with the same values, as on the vendor's rows; the admin keeps its detail.
+    admin.forEach((row, index) => {
+      expect('reason' in row).toBe('reason' in vendor[index]!);
+      expect('sources' in row).toBe('sources' in vendor[index]!);
+      expect(row.reason).toEqual(vendor[index]!.reason);
+      expect(row.sources).toEqual(vendor[index]!.sources);
+      expect(row.detail).toEqual(table[index]!.detail);
+    });
+    expect(admin[0]).toMatchObject({ independent: 'no', calibrated: true, detail: { frameLayer: 'BAR_TOO_THICK', ranAs: 'PARTS' } });
+  });
+
+  it('a version of layer FRAME, of any status, carries the vendor\'s ranAs; no other version does', () => {
+    const asParts = [{ code: 'FRAME_UNMEASURED', layer: 'frame', level: 'NOT_CHECKED', question: false, reshoot: false, detail: { frameLayer: 'NO_SCAN', ranAs: 'PARTS' } }];
+    const frameAccepted = { ...accepted(), layer: 'FRAME' as const, checks: asParts };
+    const failed = versionRow(3, { id: '0198a7c2-2224-7222-8333-444455556666', roundId: 'round-3', layer: 'FRAME', status: 'FAILED', failureCode: 'RENDER_FAILED', frameRanAs: 'PARTS', checks: [] });
+    const view = block({ versions: [versionRow(1), frameAccepted, failed] })!;
+    expect(view.acceptedVersion.ranAs).toBe('PARTS');
+    expect(view.versions.map((version) => [version.n, version.ranAs])).toEqual([[3, 'PARTS'], [2, 'PARTS'], [1, undefined]]);
+    expect(view.versions.find((version) => version.n === 1)).not.toHaveProperty('ranAs');
+    const asFrame = block({ versions: [versionRow(1), { ...accepted(), layer: 'FRAME', checks }] })!;
+    expect(asFrame.acceptedVersion.ranAs).toBe('FRAME');
+    expect(block()!.acceptedVersion).not.toHaveProperty('ranAs');
+    // The rounds are the vendor's, so a FRAME round says how it ran there too.
+    expect(view.rounds.find((round) => round.id === 'round-3')).toMatchObject({ state: 'FAILED', ranAs: 'PARTS' });
   });
 });
 

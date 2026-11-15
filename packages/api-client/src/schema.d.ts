@@ -8950,6 +8950,11 @@ export interface components {
             /** @description A CORRECTION's points, in the vendor's order */
             points: components["schemas"]["PhotoModelRoundPointResponse"][];
             /**
+             * @description Only on a round of layer FRAME: FRAME when the frame layer took the round, PARTS when it ran as a parts correction, read from the version it wrote (also a FAILED one); null when no version of the round is stored (working, or failed before its render)
+             * @enum {string|null}
+             */
+            ranAs?: "FRAME" | "PARTS" | null;
+            /**
              * @description Why a FAILED round failed (the words of run.reason); null for other states, and null when nothing stored says it (an earlier round that failed before its render)
              * @enum {string|null}
              */

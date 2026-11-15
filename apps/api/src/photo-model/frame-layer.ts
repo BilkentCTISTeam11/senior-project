@@ -9,15 +9,15 @@
  * nothing (FRAME_END_LOOSE; stored by its id and a closed code, never by the model's point text), never a bar that quietly is
  * not there; a frame with fewer bar pieces than the version it was corrected from is a PARTS_REMOVED FAIL (OC-01: a correction
  * at medium effort dropped three rails and every check passed), and fewer than the drafted frame it replaced a PARTS_REMOVED
- * FLAG; fewer legs than the scan's feet is a COUNT_DIFFERS FAIL; and FRAME_UNMEASURED reads OK only when the bars were really
- * built from the scan's landmarks and stand on its feet.
+ * FLAG; a scan foot nothing stands on is a COUNT_DIFFERS FLAG (second review: matched by place, not by number); and
+ * FRAME_UNMEASURED reads OK only when the bars were really built from the scan's landmarks and stand on its feet.
  */
 import type { CheckRow, CheckTable, ConnectionEndInput } from '@keyif/photo-model';
-import { blueprintFromDraft } from '@keyif/scene-engine/blueprint';
+import { blueprintFromDraft, buildBlueprint } from '@keyif/scene-engine/blueprint';
 import {
   barsToCylinders, checkConnections, countProblems, draftGeometry, frameLandmarks, frameLayerCondition, frameStyle, landmarkMapSvg, metalMaterials,
-  replaceFrame, scanLandmarks, type BoxMm, type ConnectionCheck, type DraftGeometry, type EndCheck, type FrameAnswer, type FrameBuild, type FrameLayerSkip,
-  type FramePolyline, type Landmark, type RefusedCode, type ScanLandmarks, type ScanMeasureJson, type StatedCounts,
+  replaceFrame, scanLandmarks, type BoxMm, type BuiltSolid, type ConnectionCheck, type DraftGeometry, type EndCheck, type FrameAnswer, type FrameBuild, type FrameLayerSkip,
+  type FramePolyline, type Landmark, type Mm3, type RefusedCode, type ScanLandmarks, type ScanMeasureJson, type StatedCounts,
 } from './frame';
 import type { DanglingEnd, FrameScanFacts } from './prompts';
 import { tableOfRows } from './round-checks';
@@ -142,24 +142,98 @@ export interface FrameAssembly {
   buildable: boolean;
   /** Why the framed draft does not read, when it does not. */
   readNotes: string[];
-  /** Buildable, every end joined, every stated count held, every bar built, a leg on every foot: nothing to send back. */
+  /** Buildable, every end joined, every stated count held, every bar built, something on every foot: nothing to send back. */
   ok: boolean;
-  /** Review of part 8 (M2): fewer bars reach the floor than the scan shows feet (independent evidence: the scan). */
-  feetMissing: boolean;
+  /**
+   * Second review (major 1): the scan's feet that nothing of the model stands on (no floor stretch of a bar, no solid part on
+   * the floor within `FOOT_REACH_MM`). Matched by place, not by number: a U bar stands on two feet, a sled runner on two.
+   */
+  missedFeet: string[];
+  /** The model's floor contacts: each stretch of a bar copy that rests on the floor counts once (`floorContactsOf`). */
+  floorContacts: number;
+  /** The straight pieces of the frame as the blueprint builds it (`builtFramePiecesOf`); null when it does not build. */
+  straightPieces: number | null;
   /** The assembly itself failed on this answer (a fault of ours on a strange answer); it is then read as one with no bar. */
   threw?: true;
 }
 
-/** Copies a draft part makes by its `mirror` and `repeat` (the blueprint's own rule: x and z mirror once each). */
-function copiesOf(part: Json): number {
-  const mirror = part.mirror === 'x' || part.mirror === 'z' ? 2 : part.mirror === 'xz' ? 4 : 1;
-  const repeat = isObject(part.repeat) && Number.isInteger(part.repeat.count) && (part.repeat.count as number) > 1 ? (part.repeat.count as number) : 1;
-  return mirror * repeat;
+/** Things and lines past this many are left out of what the fix is told and of what a version keeps (second review, minor 4). */
+export const FRAME_LIST_MAX = 40;
+
+const sizeOf = (box: BoxMm) => ({ width: box.width / 1000, depth: box.depth / 1000, height: box.height / 1000 });
+
+/**
+ * Second review of part 8 (minor 5): the straight pieces (boxes and cylinders of role leg or frame in a metal) of a draft as
+ * the blueprint builds it: mirrors and repeats expanded, a part written twice built once (`DUPLICATE_PART`), anything over
+ * the limits left out. Null when the draft does not build. Counting the draft's own entries overcounted: two legs `leg_l`
+ * and `leg_r`, both mirrored, are two pieces built, not four.
+ */
+export function builtFramePiecesOf(draft: unknown, box: BoxMm): number | null {
+  const { blueprint } = blueprintFromDraft(draft, sizeOf(box));
+  if (!blueprint) return null;
+  const metals = new Set(blueprint.materials.filter((material) => material.preset.startsWith('metal')).map((material) => material.id));
+  return buildBlueprint(blueprint, sizeOf(box)).instances
+    .filter((instance) => (instance.kind === 'box' || instance.kind === 'frustum') && (instance.role === 'leg' || instance.role === 'frame') && metals.has(instance.material)).length;
 }
 
-/** The straight pieces of a draft's frame (its frame cylinders, each copy counted): what a replaced drafted frame had. */
-export function draftedFramePiecesOf(draft: unknown): number {
-  return currentFrameOf(draft).filter((part) => isObject(part.from) && isObject(part.to)).reduce((sum, part) => sum + copiesOf(part), 0);
+/** How far from a scan foot a floor stretch of a bar (or a part on the floor) may be and still stand on it, mm (see `unmatchedFeet`). */
+export const FOOT_REACH_MM = 60;
+/** A point of a bar is on the floor when its surface is this near it, mm (`checkConnections`' own tolerance for an end). */
+const FLOOR_BAND_MM = 10;
+
+/** One stretch of a bar copy that rests on the floor, as the points along it. */
+export interface FloorContact { bar: string; points: Mm3[] }
+
+/**
+ * Every stretch of a bar that rests on the floor, each side of a mirrored bar on its own: a leg is one, a U bar standing on
+ * both ends two, a sled runner lying along the floor one. This is how a person counts the pieces a product stands on, and it
+ * is what a stated LEGS count is held to.
+ */
+export function floorContactsOf(polylines: readonly FramePolyline[], box: BoxMm): FloorContact[] {
+  const contacts: FloorContact[] = [];
+  for (const line of polylines) {
+    const copies = line.mirror === 'x' ? [{ label: line.id, points: line.points }, { label: `${line.id} (mirror)`, points: line.points.map((p) => ({ ...p, x: box.width - p.x })) }] : [{ label: line.id, points: line.points }];
+    for (const copy of copies) {
+      let run: Mm3[] = [];
+      let n = 0;
+      const close = () => {
+        if (run.length === 0) return;
+        n += 1;
+        contacts.push({ bar: n === 1 ? copy.label : `${copy.label} #${n}`, points: run });
+        run = [];
+      };
+      for (const p of copy.points) {
+        if (p.y - line.radius <= FLOOR_BAND_MM) run.push(p);
+        else close();
+      }
+      close();
+    }
+  }
+  return contacts;
+}
+
+const xzDistance = (p: { x: number; z: number }, a: Mm3, b: Mm3): number => {
+  const [dx, dz] = [b.x - a.x, b.z - a.z];
+  const k = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.z - a.z) * dz) / (dx * dx + dz * dz || 1)));
+  return Math.hypot(p.x - (a.x + k * dx), p.z - (a.z + k * dz));
+};
+
+/**
+ * The scan's feet that nothing of the model stands on: no floor stretch of a bar passes within `reach` of the foot (seen from
+ * above), and no solid part of the model on the floor (a castor housing, a glide, a plinth) covers it within `reach`.
+ * `reach` is 60 mm, the scan's own placement tolerance: `scanLandmarks` makes two feet a mirrored pair when they lie within
+ * 60 mm of each other's mirror image and follows a leg up from slice to slice within 60 mm. A foot split into two clusters,
+ * or two clusters under one runner, are both near the same bar and both matched.
+ */
+export function unmatchedFeet(feet: readonly { name: string; x: number; z: number }[], contacts: readonly FloorContact[], solids: readonly BuiltSolid[], reach = FOOT_REACH_MM): string[] {
+  return feet.filter((foot) => {
+    const onBar = contacts.some((contact) => contact.points.length === 1
+      ? xzDistance(foot, contact.points[0]!, contact.points[0]!) <= reach
+      : contact.points.some((p, i) => i > 0 && xzDistance(foot, contact.points[i - 1]!, p) <= reach));
+    const onPart = solids.some((solid) => solid.min.y <= FLOOR_BAND_MM
+      && foot.x >= solid.min.x - reach && foot.x <= solid.max.x + reach && foot.z >= solid.min.z - reach && foot.z <= solid.max.z + reach);
+    return !onBar && !onPart;
+  }).map((foot) => foot.name);
 }
 
 /** An answer's bars in place of the draft's frame, checked in code (`checkConnections`, `countProblems`, the scan's feet). */
@@ -168,16 +242,22 @@ export function assembleFrame(answer: FrameAnswer, evidence: FrameEvidence, draf
   const build = barsToCylinders(answer, evidence.landmarks, box, { material: style.material, radius: style.radius, rings: geometry.rings });
   const replaced = replaceFrame(draft, build.cylinders, build.rings);
   const connections = checkConnections(build.polylines, { rings: geometry.rings, solids: geometry.solids }, box);
-  const feetMissing = connections.legs.length < evidence.scanFacts.feet;
+  const contacts = floorContactsOf(build.polylines, box);
+  const missedFeet = unmatchedFeet(evidence.scan.landmarks.feet, contacts, geometry.solids);
   const problems = [
-    ...countProblems(connections.hubBars, stated, build.polylines, connections),
-    ...(feetMissing ? [`${connections.legs.length} bars reach the floor (${connections.legs.join(', ') || 'none'}); the scan shows ${evidence.scanFacts.feet} feet, and each foot is a piece of the frame on the floor`] : []),
-  ];
-  const read = blueprintFromDraft(replaced.draft, { width: box.width / 1000, depth: box.depth / 1000, height: box.height / 1000 });
+    // A stated LEGS count is held to the floor contacts, as a person counts the pieces a product stands on.
+    ...countProblems(connections.hubBars, stated, build.polylines, { legs: contacts.map((contact) => contact.bar), ringBars: connections.ringBars }),
+    ...missedFeet.map((name) => {
+      const foot = evidence.scan.landmarks.feet.find((each) => each.name === name)!;
+      return `nothing of the frame stands on foot ${name} at (${foot.x}, 0, ${foot.z}): the scan shows the product touching the floor there; a bar that stands on it ends on ${name}, or passes along the floor over it`;
+    }),
+  ].slice(0, FRAME_LIST_MAX);
+  const read = blueprintFromDraft(replaced.draft, sizeOf(box));
   const buildable = build.cylinders.length > 0 && read.blueprint !== null;
   const parts = [...build.cylinders, ...build.rings].map((part) => String(part.id ?? '')).filter((id) => id !== '');
   return {
-    answer, build, draft: replaced.draft, removed: replaced.removed, parts, connections, problems, buildable, feetMissing,
+    answer, build, draft: replaced.draft, removed: replaced.removed, parts, connections, problems, buildable, missedFeet, floorContacts: contacts.length,
+    straightPieces: buildable ? builtFramePiecesOf(replaced.draft, box) : null,
     readNotes: read.blueprint === null ? read.notes.slice(0, 10) : [],
     ok: buildable && connections.dangling.length === 0 && problems.length === 0 && build.refused.length === 0,
   };
@@ -195,18 +275,19 @@ export function assembleFrameSafely(answer: FrameAnswer, evidence: FrameEvidence
     return {
       answer: { ...answer, bars: [], joints: [] }, build: { cylinders: [], rings: [], polylines: [], notes: [], refused: [], legs: [], straightness: [] },
       draft, removed: [], parts: [], connections: { ends: [], dangling: [], hubBars: [], ringBars: {}, legs: [] }, problems: [],
-      buildable: false, readNotes: [], ok: false, feetMissing: false, threw: true,
+      buildable: false, readNotes: [], ok: false, missedFeet: [], floorContacts: 0, straightPieces: null, threw: true,
     };
   }
 }
 
-/** What the frame fix is told: the ends in the air, and every other thing the program found, one line each. */
+/** What the frame fix is told: the ends in the air, and every other thing the program found, one line each; at most `FRAME_LIST_MAX` of each. */
 export function frameFixInput(assembly: FrameAssembly): { dangling: DanglingEnd[]; lines: string[] } {
   return {
-    dangling: assembly.connections.dangling,
+    dangling: assembly.connections.dangling.slice(0, FRAME_LIST_MAX),
     lines: [
       ...assembly.problems,
-      ...assembly.build.refused.map((refused) => `bar ${refused.id || '(no id)'} could not be built: ${refused.why}`),
+      ...assembly.build.refused.slice(0, FRAME_LIST_MAX).map((refused) => `bar ${refused.id || '(no id)'} could not be built: ${refused.why}`),
+      ...(assembly.build.refused.length > FRAME_LIST_MAX ? [`${assembly.build.refused.length - FRAME_LIST_MAX} more bars could not be built`] : []),
       ...(assembly.threw ? ['the program could not build a frame from your answer at all'] : []),
       ...(assembly.build.cylinders.length === 0 ? ['no bar of the answer could be built: the frame would have no part at all'] : []),
       ...(assembly.build.cylinders.length > 0 && assembly.readNotes.length > 0 ? [`the model with these bars does not read as a blueprint: ${assembly.readNotes.join('; ')}`] : []),
@@ -243,10 +324,20 @@ export type FrameRecord =
     schemaVersion: 1; applied: true; fixed: boolean; topology: string; joints: FrameAnswer['joints']; bars: FrameAnswer['bars']; uncertain: string[];
     removed: string[]; parts: string[]; pieces: number; legs: string[]; ringBars: Record<string, string[]>; ends: EndRecord[];
     /** Review of part 8 (minor 8): a refused bar by its id and a closed code, never the model's point text. */
-    problems: string[]; refused: { id: string; code: RefusedCode }[]; notes: string[]; landmarks: number; feet: number;
-    /** Review of part 8 (M2): the straight pieces of the new frame, and of the frame it replaced when that one was drafted (not measured). */
-    straightPieces: number;
+    problems: string[]; refused: { id: string; code: RefusedCode; count?: number }[]; notes: string[]; landmarks: number; feet: number;
+    /**
+     * Review of part 8 (M2): the straight pieces of the new frame, and of the frame it replaced when that one was drafted (not
+     * measured), both as the blueprint builds them (second review, minor 5). Null when not known.
+     */
+    straightPieces: number | null;
     drafted: { pieces: number } | null;
+    /**
+     * Second review (major 1): the floor contacts (each floor stretch of a bar copy: what a stated LEGS count is held to), the
+     * scan's feet nothing stands on (by their scan names), and where the feet are (to check them again in a later round).
+     */
+    floorContacts: number;
+    missedFeet: string[];
+    feetAt: { name: string; x: number; z: number }[];
     /** The bars as built (mm): what a later round's connection check is run on again when it keeps the frame as it is. */
     polylines: FramePolyline[];
     /** Kept from the version a later round started from, its frame unchanged, its ends checked again (`inheritedFrameRecord`). */
@@ -265,11 +356,19 @@ export function frameRecordOf(assembly: FrameAssembly, evidence: FrameEvidence, 
   return {
     schemaVersion: 1, applied: true, fixed, topology: assembly.answer.topology.slice(0, 4000), joints: assembly.answer.joints, bars: assembly.answer.bars,
     uncertain: assembly.answer.uncertain, removed: assembly.removed, parts: assembly.parts, pieces: piecesOf(assembly.build),
-    straightPieces: assembly.build.cylinders.reduce((sum, part) => sum + copiesOf(part), 0),
+    straightPieces: assembly.straightPieces,
     drafted: replacedDrafted === null ? null : { pieces: replacedDrafted },
+    floorContacts: assembly.floorContacts, missedFeet: assembly.missedFeet,
+    feetAt: evidence.scan.landmarks.feet.map(({ name, x, z }) => ({ name, x, z })),
     legs: assembly.connections.legs, ringBars: assembly.connections.ringBars,
-    ends: assembly.connections.ends.map(({ bar, end, touches, nearest, gap, problem }) => ({ bar, end, touches, nearest, gap, problem })),
-    problems: assembly.problems, refused: assembly.build.refused.map(({ id, code }) => ({ id: id.slice(0, 64), code })), notes: assembly.build.notes.slice(0, 40),
+    ends: assembly.connections.ends.slice(0, 4 * FRAME_LIST_MAX).map(({ bar, end, touches, nearest, gap, problem }) => ({ bar, end, touches, nearest, gap, problem })),
+    // Second review (minor 4): bounded; past the limit one entry says how many more.
+    problems: assembly.problems.slice(0, FRAME_LIST_MAX),
+    refused: [
+      ...assembly.build.refused.slice(0, FRAME_LIST_MAX).map(({ id, code, count }) => ({ id: id.slice(0, 64), code, ...(count ? { count } : {}) })),
+      ...(assembly.build.refused.length > FRAME_LIST_MAX ? [{ id: 'bars_over_limit', code: 'TOO_LARGE' as const, count: assembly.build.refused.length - FRAME_LIST_MAX }] : []),
+    ],
+    notes: assembly.build.notes.slice(0, FRAME_LIST_MAX),
     landmarks: evidence.landmarks.length, feet: evidence.scan.landmarks.feet.length,
     polylines: assembly.build.polylines.map((line) => ({ id: line.id, mirror: line.mirror, radius: line.radius, points: line.points.map(({ x, y, z }) => ({ x: tenth(x), y: tenth(y), z: tenth(z) })) })),
   };
@@ -308,10 +407,14 @@ export function inheritedFrameRecord(baseFrame: unknown, baseDraft: unknown, dra
   const geometry = draftGeometry(draft, box);
   const connections = checkConnections(polylines, { rings: geometry.rings, solids: geometry.solids }, box);
   const base = baseFrame as unknown as Extract<FrameRecord, { applied: true }>;
+  const contacts = floorContactsOf(polylines, box);
+  const feetAt = Array.isArray(base.feetAt) ? base.feetAt.filter((foot) => isObject(foot) && typeof foot.name === 'string' && finite(foot.x) && finite(foot.z)) : [];
   return {
     ...base, inherited: true, polylines, legs: connections.legs, ringBars: connections.ringBars, problems: [], drafted: null,
-    straightPieces: Number.isInteger(base.straightPieces) ? base.straightPieces : 0, refused: Array.isArray(base.refused) ? base.refused : [],
+    straightPieces: Number.isInteger(base.straightPieces) ? base.straightPieces : null, refused: Array.isArray(base.refused) ? base.refused : [],
     ends: connections.ends.map(({ bar, end, touches, nearest, gap, problem }) => ({ bar, end, touches, nearest, gap, problem })),
+    // The feet checked again against this draft's parts on the floor; a record from before the feet were kept has none to check.
+    floorContacts: contacts.length, feetAt, missedFeet: unmatchedFeet(feetAt, contacts, geometry.solids),
   };
 }
 
@@ -341,18 +444,22 @@ export function framePiecesOf(frame: unknown): number | null {
  *  - FRAME_UNMEASURED is OK only when the bars were built from the scan's landmarks. `checkFrameMeasured` says MEASURED for any
  *    usable scan with three feet, whatever the frame layer did; when the draft has a frame (or the round was a FRAME correction
  *    run as PARTS) and the bars were not built, the row is NOT_CHECKED with the frame layer's reason.
- *    Review of part 8 (M2): also NOT_CHECKED (`FEET_UNMATCHED`) when fewer bars reach the floor than the scan shows feet.
- *  - COUNT_DIFFERS, whenever the bars were built: the bars that reach the floor against the scan's feet (`source: 'SCAN'`, FAIL
- *    when fewer) and against a stated LEGS count (`source: 'VENDOR'`, FAIL when different). The scan and the vendor are evidence
- *    independent of the model.
+ *    Review of part 8 (M2), second review (major 1): also NOT_CHECKED (`FEET_UNMATCHED`) when a scan foot has nothing of the
+ *    model standing on it (`unmatchedFeet`): the frame does not agree with the scan where it should.
+ *  - COUNT_DIFFERS, whenever the bars were built. `source: 'SCAN'`: the scan's feet, `built` the feet something stands on,
+ *    `missed` the others by their scan names: a FLAG when one is missed (a scan has clutter: a cable, a dropped glove, a foot
+ *    split badly; it is evidence to look at, not proof the frame is wrong). `source: 'VENDOR'`: a stated LEGS count against the
+ *    floor contacts (each floor stretch of a bar copy, as a person counts what a product stands on): a FAIL when different.
  *  - PARTS_REMOVED: a FAIL when the frame has fewer bar pieces than the measured frame of the version the round started from;
  *    a FLAG (review M2: the replaced frame was the model's own guess, not evidence) when it has fewer straight pieces than the
- *    drafted frame it replaced. A FIRST version gets the row only for that FLAG.
+ *    drafted frame it replaced, both as the blueprint builds them. A FIRST version gets the row only for that FLAG.
  */
 export function withFrameRows(table: CheckTable, input: { record: FrameRecord | null; framePresent: boolean; statedLegs?: number | undefined; basePieces?: number | null }): CheckTable {
   const { record } = input;
-  const feetMissing = record?.applied === true && record.legs.length < record.feet;
-  const drafted = record?.applied && record.drafted && record.straightPieces < record.drafted.pieces ? { before: record.drafted.pieces, after: record.straightPieces, drafted: true } : null;
+  const missed = record?.applied === true && Array.isArray(record.missedFeet) ? record.missedFeet : [];
+  const feetMissing = missed.length > 0;
+  const drafted = record?.applied && record.drafted && typeof record.straightPieces === 'number' && record.straightPieces < record.drafted.pieces
+    ? { before: record.drafted.pieces, after: record.straightPieces, drafted: true } : null;
   let partsRemovedSeen = false;
   const unmeasured = (row: CheckRow): CheckRow => {
     if (record?.applied) {
@@ -384,12 +491,14 @@ export function withFrameRows(table: CheckTable, input: { record: FrameRecord | 
     rows.push({ code: 'PARTS_REMOVED', layer: 'structure', level: 'FLAG', independent: 'no', calibrated: true, question: false, reshoot: false, detail: { count: 0, parts: [], frameBars: drafted } });
   }
   if (record?.applied) {
-    const counted: CheckRow['detail'][] = [{ key: 'LEGS', source: 'SCAN', scanFeet: record.feet, built: record.legs.length }];
-    const vendorDiffers = input.statedLegs !== undefined && record.legs.length !== input.statedLegs;
-    if (input.statedLegs !== undefined) counted.push({ key: 'LEGS', source: 'VENDOR', stated: input.statedLegs, built: record.legs.length });
+    // A record from before the floor contacts were kept counts the bars that reach the floor, as it did.
+    const contacts = Number.isInteger(record.floorContacts) ? record.floorContacts : record.legs.length;
+    const counted: CheckRow['detail'][] = [{ key: 'LEGS', source: 'SCAN', scanFeet: record.feet, built: record.feet - missed.length, missed: missed.slice(0, FRAME_LIST_MAX) }];
+    const vendorDiffers = input.statedLegs !== undefined && contacts !== input.statedLegs;
+    if (input.statedLegs !== undefined) counted.push({ key: 'LEGS', source: 'VENDOR', stated: input.statedLegs, built: contacts });
     const differing = (feetMissing ? 1 : 0) + (vendorDiffers ? 1 : 0);
     rows.push({
-      code: 'COUNT_DIFFERS', layer: COUNTS_LAYER, level: differing > 0 ? 'FAIL' : 'OK', independent: 'yes', calibrated: true, question: false, reshoot: false,
+      code: 'COUNT_DIFFERS', layer: COUNTS_LAYER, level: vendorDiffers ? 'FAIL' : feetMissing ? 'FLAG' : 'OK', independent: 'yes', calibrated: true, question: false, reshoot: false,
       detail: { count: differing, counted },
     });
   }

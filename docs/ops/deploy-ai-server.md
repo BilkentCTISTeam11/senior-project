@@ -146,13 +146,45 @@ a migration that dropped or renamed something needs a database restore (section 
 **The photo model job (OC-10a part 7: runner, purge, "build my model")**:
 
 It runs inside the API (`PhotoModelRunner`, a 15 s timer; `PhotoModelPurgeSweep`, a 60 s timer) and uses the worker for
-two jobs on the asset queue (`photo-model-scan`, `photo-model-render`). Nothing new is stored outside the review bucket
+two jobs on a queue of their own, `photo-model` (`photo-model-scan`, `photo-model-render`; before the split they shared
+the asset queue `asset-pipeline` and its one slot with scan conversions). Nothing new is stored outside the review bucket
 (`review/photo-model/<runId>/…`) and no migration ships with this part.
 
 1. **Order of the deploy.** The worker with the two jobs and the Blender runner image go out **before** the switch is
    turned on. A worker from before OC-10a part 3c takes a photo-model job for an asset job and fails it; the run then
    waits out its deadline and its round ends as `WORKER_TIMEOUT`. `infra/deploy.sh` deploys API and worker together, so
    this only matters when one of them is rolled back alone.
+   **The photo-model queue (the split).** The API produces the two jobs to `photo-model` only; the worker consumes
+   `photo-model` and, as before, `asset-pipeline`, where it still runs any photo-model job an older API left there (job
+   ids are unchanged: `pm-scan-<runId>-<wait>-<try>`, `pm-render-<versionId>-<try>`).
+   - **Deploy: the worker first, or both together** (`infra/deploy.sh` does both together). A worker from before the
+     split does not know the `photo-model` queue: jobs the new API puts there would wait unread until their deadline.
+     A render's round then ends `WORKER_TIMEOUT` after its re-enqueue (the vendor sees `COULD_NOT_RENDER`); a scan's run
+     goes on unmeasured (its size and frame are not checked against the scan). Jobs already waiting in `asset-pipeline`
+     at deploy time are consumed by the new worker as before.
+   - **Rollback: the API first, then the worker** (or both together). A rolled-back worker never reads `photo-model`;
+     the old API puts the jobs back on `asset-pipeline`, which both workers read. A try enqueued once on each side of
+     the deploy is not deduplicated across the two queues; the second delivery finds the try answered and does nothing
+     (`STALE`, the row's `worker_tries` guard).
+   - **Check after the deploy**: `c logs worker` shows `worker ready` twice, `queue: "asset-pipeline"` and
+     `queue: "photo-model"`, each with its concurrency. With `redis-cli` (Valkey) `LLEN bull:photo-model:wait` is 0 a
+     minute after a run has rendered.
+   - **One Blender, shared.** The worker has one Blender line (one run at a time, whatever the two concurrencies say;
+     the runner refuses a second call). So that the queues do not delay each other inside a job's clock, a photo-model
+     job starts only while no asset job is in flight (it waits at most `REPAIR_TASK_TIMEOUT_MS`, 900 s, then goes
+     anyway and logs `photo-model job starts beside an asset job in flight`), and an asset job that arrives while a
+     photo-model job runs waits for that one job only (at most 660 s: one render at Blender's limit plus the link's
+     margin) before its own clocks start. Six views take about 141 s at 2 cores (`OC-10a-server-measurements.md`), so
+     a scan conversion arriving mid-render starts up to about 141 s later, and a render waits behind at most the asset
+     jobs in flight.
+   - **Setting** (worker only): `PHOTO_MODEL_WORKER_CONCURRENCY` (default 1, at most 2), apart from `WORKER_CONCURRENCY`.
+     Keep 1 at 2 cores. At 2, a second render waits behind the first in the Blender line and can pass its 1500 s
+     deadline (the runner then sends it once more); 2 only helps a GLB scan be measured while a render runs. The API has
+     no new setting: the queue name is a constant of `@keyif/jobs/photo-model`. The queue keys use BullMQ's default
+     prefix `bull` (neither the API nor the worker sets one).
+   - **When the drain can go**: once `asset-pipeline` holds no `pm-*` job (waiting, delayed or active) and no API from
+     before the split can be rolled back to, the photo-model branch of the asset queue's processor can be removed
+     (`apps/worker/src/photo-model-queue.ts`).
 2. **Settings** (`infra/.env.production`; all read by the API only):
    - `PHOTO_MODEL_ENABLED=true`: the switch. While false nothing is enrolled or claimed, the photo-set routes and the
      photo-model routes answer 503, and rows wait. The purge keeps running whatever it says.

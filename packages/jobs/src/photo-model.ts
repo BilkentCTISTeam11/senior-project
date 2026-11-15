@@ -1,6 +1,6 @@
 /**
- * OC-10a part 3c (spec D1, review B4): the two worker jobs of a photo-model run, on the asset queue. Imported as
- * `@keyif/jobs/photo-model`, with the key scheme of a run's files (`photo-model-keys.ts`).
+ * OC-10a part 3c (spec D1, review B4): the two worker jobs of a photo-model run, on a queue of their own
+ * (`PHOTO_MODEL_QUEUE`). Imported as `@keyif/jobs/photo-model`, with the key scheme of a run's files (`photo-model-keys.ts`).
  *
  *   photo-model-scan   { runId, wait, tries }  measures the run's scan; writes `scan_measure` or a failure code on the run
  *   photo-model-render { versionId, tries }    validates and renders a version; writes the version's result and the run
@@ -22,6 +22,15 @@ import { PHOTO_MODEL_RUN_ID } from './photo-model-keys.js';
 export * from './photo-model-keys.js';
 /** The budget a rendered version is validated against: the one `process-asset` applies when it is accepted. */
 export type { AssetBudget };
+
+/**
+ * The queue of the two jobs (owner's rule before the route opens beyond his own vendor: a photo-model job must not delay an
+ * ordinary scan conversion, nor the other way round). Until this queue they shared `ASSET_QUEUE` (`asset-pipeline`) and its
+ * one slot; the worker still drains photo-model jobs left there by an API from before (`apps/worker/src/photo-model-queue.ts`).
+ * Exported here, not from the root entry: that one is bundled alone into the offline catalogue inspector. No colon (a BullMQ
+ * queue name is part of its Redis keys, `bull:<name>:…`).
+ */
+export const PHOTO_MODEL_QUEUE = 'photo-model';
 
 export const PHOTO_MODEL_SCAN_JOB = 'photo-model-scan';
 export const PHOTO_MODEL_RENDER_JOB = 'photo-model-render';
@@ -61,13 +70,15 @@ export function photoModelJobId(job: PhotoModelJob): string {
 }
 
 /**
- * What the runner passes as a waiting row's deadline, in seconds from the enqueue. The wait in the queue counts, and the
- * two jobs share the asset queue's one slot (orchestrator's choices of part 3c, 2026-11-15):
+ * What the runner passes as a waiting row's deadline, in seconds from the enqueue. The wait in the queue counts
+ * (orchestrator's choices of part 3c, 2026-11-15):
  *  - render: 1500 s. One try needs Blender's limit (480 s) and the runner link's margin (120 s); "2 x measured" is
  *    282 s (six views of the chair took 141 s on the live server, `OC-10a-server-measurements.md`). On top of those
- *    600 s the deadline covers one repair job in front in the queue (`REPAIR_TASK_TIMEOUT_MS`, 900 s). This is for the
- *    first opening: before the route opens beyond the owner's vendor the two jobs get a queue of their own.
- *  - scan: 600 s. A USDZ or FBX scan is converted by Blender within 180 s plus the link's 120 s; the rest is queue wait.
+ *    600 s the deadline covers one repair job in front (`REPAIR_TASK_TIMEOUT_MS`, 900 s): the jobs have their own queue
+ *    now, but the worker's one Blender is shared, and a photo-model job waits until no asset job is in flight, at most
+ *    that long (`QueueGate` of the worker).
+ *  - scan: 600 s. A USDZ or FBX scan is converted by Blender within 180 s plus the link's 120 s; the rest is queue wait
+ *    (a scan whose wait behind a repair passes it goes on unmeasured, as before).
  * The API's purge grace (`PHOTO_MODEL_PURGE_GRACE_SECONDS`, 1800 s) must stay above the render deadline.
  */
 export const PHOTO_MODEL_WORKER_DEADLINE_SECONDS = { scan: 600, render: 1500 } as const;

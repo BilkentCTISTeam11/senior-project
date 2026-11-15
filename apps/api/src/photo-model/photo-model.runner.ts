@@ -1,8 +1,7 @@
 import { InjectQueue } from '@nestjs/bullmq';
 import { Inject, Injectable, Logger, NotFoundException, ServiceUnavailableException, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
-import { ASSET_QUEUE } from '@keyif/jobs';
 import {
-  PHOTO_MODEL_JOB_OPTIONS, PHOTO_MODEL_RENDER_JOB, PHOTO_MODEL_SCAN_JOB, PHOTO_MODEL_WORKER_DEADLINE_SECONDS, photoModelJobId, type PhotoModelJob,
+  PHOTO_MODEL_JOB_OPTIONS, PHOTO_MODEL_QUEUE, PHOTO_MODEL_RENDER_JOB, PHOTO_MODEL_SCAN_JOB, PHOTO_MODEL_WORKER_DEADLINE_SECONDS, photoModelJobId, type PhotoModelJob,
 } from '@keyif/jobs/photo-model';
 import { CHECK_CALIBRATED, PhotoModelBuildError, type CheckTable, type PhotoModelBuildOptions, type PhotoModelDraftOutput } from '@keyif/photo-model';
 import { blueprintFromDraft } from '@keyif/scene-engine/blueprint';
@@ -20,7 +19,7 @@ import { StorageService } from '../storage/storage.service';
 import { photoModelCallLimits, PHOTO_MODEL_FEATURE, PHOTO_MODEL_LEASE_SCOPE, type PhotoModelTask } from './call-limits';
 import { frameAnswerOf, frameLayerCondition, framePartIds, type FrameAnswer, type StatedCounts } from './frame';
 import {
-  assembleFrameSafely, boxMmOf, connectionsInputOf, draftedFramePiecesOf, FRAME_MAP_LABEL, frameConditionOf, framedDraftOf, frameEvidenceOf, frameFixInput, frameMapSvg, frameNotApplied,
+  assembleFrameSafely, boxMmOf, builtFramePiecesOf, connectionsInputOf, FRAME_MAP_LABEL, frameConditionOf, framedDraftOf, frameEvidenceOf, frameFixInput, frameMapSvg, frameNotApplied,
   framePiecesOf, frameRecordOf, inheritedFrameRecord, isFrameNotApplied, withFrameRows, type FrameEvidence, type FrameNotApplied, type FrameRecord,
 } from './frame-layer';
 import { CALL_PHOTO_EDGES, pickCallImages, type CallPhotoEdge } from './image-budget';
@@ -51,16 +50,19 @@ export interface PhotoModelRunResult {
   outcomes: PhotoModelRowOutcome[];
 }
 
-/** The two worker jobs go onto the asset queue; the runner needs nothing else of it. A refused enqueue throws. */
+/** The two worker jobs go onto the photo-model queue; the runner needs nothing else of it. A refused enqueue throws. */
 export interface PhotoModelJobs {
   enqueue(job: PhotoModelJob): Promise<void>;
 }
 export const PHOTO_MODEL_JOBS = Symbol('PHOTO_MODEL_JOBS');
 
-/** `ASSET_QUEUE` with the photo-model job's own options and id (`pm-scan-<runId>-<wait>-<try>`, `pm-render-<versionId>-<try>`). */
+/**
+ * `PHOTO_MODEL_QUEUE` (not the asset queue: photo-model jobs and scan conversions must not delay each other) with the
+ * photo-model job's own options and id (`pm-scan-<runId>-<wait>-<try>`, `pm-render-<versionId>-<try>`, unchanged by the move).
+ */
 @Injectable()
 export class PhotoModelJobQueue implements PhotoModelJobs {
-  constructor(@InjectQueue(ASSET_QUEUE) private readonly queue: Queue) {}
+  constructor(@InjectQueue(PHOTO_MODEL_QUEUE) private readonly queue: Queue) {}
 
   async enqueue(job: PhotoModelJob): Promise<void> {
     await this.queue.add(job.type, job, { ...PHOTO_MODEL_JOB_OPTIONS, jobId: photoModelJobId(job) });
@@ -147,6 +149,8 @@ interface Claim {
   withheld?: Set<string>;
   /** Part 8: the landmark map of the FRAME step, rasterised once per claim in memory and dropped with it. */
   frameMap?: Buffer;
+  /** Second review of part 8 (minor 3): a paid answer was kept with `freshAttempts` in this claim; the row's attempts are 0. */
+  attemptsReset?: boolean;
 }
 
 type Next = { next: ClaimedRun };
@@ -305,10 +309,14 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
 
   /** One claimed run: the checks of every claim, then its steps until it waits, ends or is released. */
   async process(claimed: ClaimedRun): Promise<PhotoModelRowOutcome> {
+    // Second review of part 8 (minor 3): a fault is counted against the run as it is NOW (its step, its attempts after a paid
+    // answer was kept with `freshAttempts`), not as it was claimed.
+    let run = claimed;
+    let claim: Claim | null = null;
     try {
-      const claim = await this.guard(claimed);
-      if (typeof claim === 'string') return claim;
-      let run = claimed;
+      const guarded = await this.guard(claimed);
+      if (typeof guarded === 'string') return guarded;
+      claim = guarded;
       for (let hop = 0; hop < MAX_HOPS; hop++) {
         if (this.stopped) return this.shutdown(run);
         const result = await this.step(run, claim);
@@ -318,9 +326,9 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
       return this.retryOrFail(run, 'INTERNAL');
     } catch (error) {
       // A fault of this code or of the database, not of the run's inputs. Nothing of the run is in the message.
-      this.log.error(`Photo model: run ${claimed.id} stopped at ${claimed.step}: ${(error as Error)?.name ?? 'error'}`);
+      this.log.error(`Photo model: run ${claimed.id} stopped at ${run.step}: ${(error as Error)?.name ?? 'error'}`);
       try {
-        return await this.retryOrFail(claimed, 'INTERNAL');
+        return await this.retryOrFail(claim?.attemptsReset ? { ...run, attempts: 0 } : run, 'INTERNAL');
       } catch {
         return 'lost';
       }
@@ -886,14 +894,25 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
 
     const frameWork = work.frame;
     if (frameWork?.stage === 'NONE') return kind === 'FIRST' ? this.buildFramed(run, claim, work, source, size, frameNotApplied(frameWork.why), null) : this.fail(run, 'DRAFT_UNUSABLE');
-    // Review of part 8 (minor 1): a first round on its last claim of the step does not risk its buildable model on the frame.
-    if (kind === 'FIRST' && run.attempts >= PHOTO_MODEL_MAX_ATTEMPTS) return this.frameNone(run, claim, work, source, size, 'RETRIES_USED');
-    if (frameWork?.stage === 'FINAL' || frameWork?.stage === 'ANSWERED') {
-      const counted = rows ? this.partsOf(run, rows, null, claim.withheld ?? new Set()) : null;
+    if (frameWork?.stage === 'FINAL' || frameWork?.stage === 'ANSWERED' || frameWork?.stage === 'ATTEMPT') {
+      // Second review (minor 7): a paid answer replayed by a later claim is held to the stated counts of the authors whose consent
+      // holds NOW (a withdrawn author's count must not decide whether a fix is sent); a withdrawn own author ends the round.
+      let counted: RoundInputParts | null = null;
+      if (rows) {
+        const check = await this.withheldAuthors(run, this.partsOf(run, rows, null, new Set()));
+        if ('outcome' in check) return check.outcome;
+        claim.withheld = check.withheld;
+        counted = this.partsOf(run, rows, null, check.withheld);
+      }
       if (frameWork.stage === 'FINAL') return this.finishFrame(run, claim, work, source, size, evidence, frameWork.json, frameWork.fixed, statedOf(counted), kind);
       // Review of part 8 (minor 2): a paid answer kept on the row by an earlier claim is assembled, never asked for again.
-      return this.afterFrameAnswer(run, claim, work, source, size, evidence, frameWork.task, frameWork.json, frameWork.attempt, statedOf(counted), kind);
+      if (frameWork.stage === 'ANSWERED') return this.afterFrameAnswer(run, claim, work, source, size, evidence, frameWork.task, frameWork.json, frameWork.attempt, statedOf(counted), kind);
+      // Second review (minor 2): on the step's last claim a first answer that waits for its fix is kept as it is (its faults are rows).
+      if (run.attempts >= PHOTO_MODEL_MAX_ATTEMPTS) return this.keepFrame(run, claim, work, source, size, evidence, frameWork.json, false, statedOf(counted), kind);
     }
+    // Review of part 8 (minor 1), second review (minor 2): a first round on its last claim of the step, with no paid answer on
+    // the row, does not risk its buildable model on another call.
+    if (kind === 'FIRST' && run.attempts >= PHOTO_MODEL_MAX_ATTEMPTS) return this.frameNone(run, claim, work, source, size, 'RETRIES_USED');
 
     // The images: the map, then (a FRAME round) the first two marked points' images; the photos the request can carry with them.
     const map = await this.frameMapOf(claim, evidence);
@@ -937,6 +956,7 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
       // again, since a paid answer is progress (minor 1).
       const answered: RoundWork = { ...work, frame: { stage: 'ANSWERED', task: task === 'frameFix' ? 'frameFix' : 'frame', json, attempt } };
       if (!(await this.twice(() => this.store.saveWork(answer.run, { ...answered }, { freshAttempts: true })))) return 'lost';
+      claim.attemptsReset = true;
       return this.afterFrameAnswer({ ...answer.run, attempts: 0, work: { ...answered } }, claim, answered, source, size, evidence, task === 'frameFix' ? 'frameFix' : 'frame', json, attempt, stated, kind);
     }
     if (task === 'frameFix') return this.keepFrame(answer.run, claim, work, source, size, evidence, attempt!, false, stated, kind);
@@ -959,6 +979,7 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
       if (!assembly.ok && mayCall(kind, run.roundTasks, 'frameFix')) {
         const next: RoundWork = { ...work, frame: { stage: 'ATTEMPT', json } };
         if (!(await this.twice(() => this.store.saveWork(run, { ...next }, { freshAttempts: true })))) return 'lost';
+        claim.attemptsReset = true;
         return { next: { ...run, attempts: 0, work: { ...next } } };
       }
       return this.keepFrame(run, claim, work, source, size, evidence, json, false, stated, kind);
@@ -972,16 +993,20 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
     run: ClaimedRun, claim: Claim, work: RoundWork, source: Record<string, unknown>, size: BuildSize, evidence: FrameEvidence,
     json: Record<string, unknown>, fixed: boolean, stated: StatedCounts, kind: PhotoModelRoundKind,
   ): Promise<StepResult> {
+    // Second review (minor 2): the answer to build is progress too; the build gets the step's claims afresh (once: a later
+    // claim finds FINAL and builds without saving it again).
     const next: RoundWork = { ...work, frame: { stage: 'FINAL', json, fixed } };
-    if (!(await this.twice(() => this.store.saveWork(run, { ...next })))) return 'lost';
-    return this.finishFrame({ ...run, work: { ...next } }, claim, next, source, size, evidence, json, fixed, stated, kind);
+    if (!(await this.twice(() => this.store.saveWork(run, { ...next }, { freshAttempts: true })))) return 'lost';
+    claim.attemptsReset = true;
+    return this.finishFrame({ ...run, attempts: 0, work: { ...next } }, claim, next, source, size, evidence, json, fixed, stated, kind);
   }
 
-  /** A first round whose frame layer gives nothing: why is kept on the row, and the drafted frame is built. */
+  /** A first round whose frame layer gives nothing: why is kept on the row (the step's claims afresh, once), and the drafted frame is built. */
   private async frameNone(run: ClaimedRun, claim: Claim, work: RoundWork, source: Record<string, unknown>, size: BuildSize, why: FrameNotApplied): Promise<StepResult> {
     const next: RoundWork = { ...work, frame: { stage: 'NONE', why } };
-    if (!(await this.twice(() => this.store.saveWork(run, { ...next })))) return 'lost';
-    return this.buildFramed({ ...run, work: { ...next } }, claim, next, source, size, frameNotApplied(why), null);
+    if (!(await this.twice(() => this.store.saveWork(run, { ...next }, { freshAttempts: true })))) return 'lost';
+    claim.attemptsReset = true;
+    return this.buildFramed({ ...run, attempts: 0, work: { ...next } }, claim, next, source, size, frameNotApplied(why), null);
   }
 
   /** The answer's bars in place of the draft's frame, then the build. A first round falls back to its drafted frame. */
@@ -994,7 +1019,7 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
     if (!draft) return kind === 'FIRST' ? this.buildFramed(run, claim, work, source, size, frameNotApplied('NO_BARS'), null) : this.fail(run, 'DRAFT_UNUSABLE');
     // Review of part 8 (M2): the frame replaced was the model's own guess in a first round, and in a FRAME round on a base whose
     // frame layer did not apply; its straight pieces are what the new frame is held to (a FLAG). A measured base is held by its record.
-    const replacedDrafted = kind === 'FIRST' || framePiecesOf(claim.base?.frame) === null ? draftedFramePiecesOf(source) : null;
+    const replacedDrafted = kind === 'FIRST' || framePiecesOf(claim.base?.frame) === null ? builtFramePiecesOf(source, boxMmOf(size)) : null;
     return this.buildFramed(run, claim, work, draft, size, frameRecordOf(assembly, evidence, fixed, replacedDrafted), kind === 'FIRST' ? source : null);
   }
 
@@ -1096,7 +1121,11 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
       crossed = await this.ai.captureCeilings(PHOTO_MODEL_FEATURE, run.vendorId!, limits.maxTokens);
     } catch (error) {
       const code = error instanceof AiError ? error.code : 'INTERNAL';
-      return { outcome: (await this.store.release(run, { afterMs: PHOTO_MODEL_HOLD_RETRY_MS, countAttempt: false, code })) ? 'delayed' : 'lost' };
+      // Second review (minor 11): for an optional call (a first round's frame) the failed read counts as a claim of the step, so
+      // a ceilings read that keeps failing ends, on the step's third claim (`PHOTO_MODEL_MAX_ATTEMPTS`, about 30 minutes at the
+      // 15-minute hold), with the drafted frame shipped (RETRIES_USED) instead of holding a built first model for ever. Every
+      // other call waits uncounted, as before: nothing else is ready to ship.
+      return { outcome: (await this.store.release(run, { afterMs: PHOTO_MODEL_HOLD_RETRY_MS, countAttempt: options.budgetFallback === true, code })) ? 'delayed' : 'lost' };
     }
     const waiting = budgetCodeOf(crossed);
     if (waiting && options.budgetFallback) return { failed: 'BUDGET', run };

@@ -1637,6 +1637,35 @@ describe('OC-10a part 2b: the database review (M2 to M6 and the minors)', () => 
   });
 });
 
+describe('second review of part 8 (minor 10): the round kind of noteCall, read from the row, for every round and step', () => {
+  it('only the kind the row\'s round and step make is noted: FIRST for a first round, FRAME for a FRAME correction at FRAME, REVISE for every other', async () => {
+    const rounds: { origin: string; layer: string | null }[] = [
+      { origin: 'FIRST', layer: null }, { origin: 'CORRECTION', layer: 'FRAME' }, { origin: 'CORRECTION', layer: 'PARTS' }, { origin: 'CORRECTION', layer: 'SURFACE' },
+      { origin: 'ANSWER', layer: null }, { origin: 'PHOTOS_ADDED', layer: null },
+    ];
+    const steps = ['PREPARE', 'DRAFT', 'REVISE', 'BUILD', 'FIX', 'FRAME'];
+    const taskOf = { FIRST: 'draft', FRAME: 'frame', REVISE: 'revise' } as const;
+    for (const round of rounds) {
+      for (const step of steps) {
+        const f = await fixture();
+        const id = await insertRun(f);
+        const base = await insertVersion(id);
+        await setRun(id, {
+          step, round_origin: round.origin, round_layer: round.layer, round_base_version_id: round.origin === 'FIRST' ? null : base,
+        });
+        const expected = round.origin === 'FIRST' ? 'FIRST' : round.layer === 'FRAME' && step === 'FRAME' ? 'FRAME' : 'REVISE';
+        const claimed = await claimOf(id);
+        for (const kind of ['FIRST', 'FRAME', 'REVISE'] as const) {
+          const noted = await runs.noteCall(claimed, kind, taskOf[kind]);
+          expect(noted.kind, `${round.origin}/${round.layer}/${step} as ${kind}`).toBe(kind === expected ? 'NOTED' : 'REFUSED');
+        }
+        expect((await run(id)).round_tasks, `${round.origin}/${round.layer}/${step}`).toEqual([taskOf[expected]]);
+        await setRun(id, { ...ENDED, lease_token: null, lease_until: null, round_layer: null, round_base_version_id: null, round_tasks: '[]', work: null });
+      }
+    }
+  });
+});
+
 describe('OC-10a part 8: the frame layer\'s steps and rows on the real store', () => {
   /** What the runner keeps of a frame on a version (`FrameRecord`), small. */
   const record = { schemaVersion: 1, applied: true, fixed: false, removed: ['leg'], parts: ['front_leg'], pieces: 2, legs: ['front_leg', 'front_leg (mirror)'], polylines: [] };

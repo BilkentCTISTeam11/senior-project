@@ -47,6 +47,13 @@ const schema = z.object({
   /** Repair version for new vendor scans (OC-07): v1 today's repair, v2 turns to the declared footprint and closes an open back. Stored children keep their own version. */
   SCAN_REPAIR_VERSION: z.enum(['v1', 'v2']).default('v1'),
   WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(8).default(1),
+  /**
+   * OC-10a: jobs at a time on the photo-model queue (`photo-model-scan`, `photo-model-render`), apart from the asset queue's
+   * `WORKER_CONCURRENCY`. Blender runs one job at a time whatever this says (the process's one Blender line); a photo-model job
+   * starts only while no asset job is in flight (`QueueGate`). 1 (the default) keeps at most one photo-model job in the
+   * Blender line; 2 lets a GLB scan be measured (no Blender) while a render waits. More would only queue renders in memory.
+   */
+  PHOTO_MODEL_WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(2).default(1),
   ROOM_CAPTURE_CONCURRENCY: z.coerce.number().int().min(1).max(8).default(2),
   WORKER_TMP_DIR: z.string().default('./tmp'),
 }).superRefine((env, ctx) => {

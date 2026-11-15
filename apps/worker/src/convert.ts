@@ -215,7 +215,9 @@ export const BLENDER_LINE_WAIT_MS = 660_000;
  * signal afterwards). A caller with a wall-clock budget over several Blender runs (the scan checkpoint) waits here
  * first and starts its clock afterwards, so the wait behind a slow render no longer counts against it. It reserves
  * nothing: a job that joins the line meanwhile is waited for under the caller's own budget, as before. So above
- * `WORKER_CONCURRENCY` 1 a checkpoint can take up to this wait plus its own timeout.
+ * `WORKER_CONCURRENCY` 1 a checkpoint can take up to this wait plus its own timeout. The photo-model queue's jobs do not
+ * join the line while an asset job is in flight (`QueueGate`, photo-model-queue.ts), so they do not land inside that budget
+ * unless their wait reached its cap (`REPAIR_TASK_TIMEOUT_MS`).
  */
 export async function blenderLineIdle(maxMs: number = BLENDER_LINE_WAIT_MS, signal?: AbortSignal): Promise<void> {
   if (signal?.aborted) return;

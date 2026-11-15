@@ -2,6 +2,7 @@ import { getQueueToken } from '@nestjs/bullmq';
 import { Global, Module } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { ASSET_QUEUE } from '@keyif/jobs';
+import { PHOTO_MODEL_QUEUE } from '@keyif/jobs/photo-model';
 import { describe, expect, it, vi } from 'vitest';
 import { AiClient } from '../ai/ai.client';
 import { AiModule } from '../ai/ai.module';
@@ -51,9 +52,11 @@ class AiStandIn {}
 describe('PhotoModelJobModule', () => {
   it('resolves with the evidence module: runner, sweep, service, routes; the photo-set service asks the real seam; nothing starts under test', async () => {
     const add = vi.fn();
+    const assetAdd = vi.fn();
     const moduleRef = await Test.createTestingModule({ imports: [AppGlobals, PhotoModelJobModule, CaptureEvidenceModule] })
       .overrideModule(AiModule).useModule(AiStandIn)
-      .overrideProvider(getQueueToken(ASSET_QUEUE)).useValue({ add })
+      .overrideProvider(getQueueToken(ASSET_QUEUE)).useValue({ add: assetAdd })
+      .overrideProvider(getQueueToken(PHOTO_MODEL_QUEUE)).useValue({ add })
       .compile();
     await moduleRef.init();
     try {
@@ -69,10 +72,16 @@ describe('PhotoModelJobModule', () => {
       expect((seam as unknown as { runs: unknown }).runs).toBe(moduleRef.get(PhotoModelRunStore, { strict: false }));
       // The service the runner and the routes share is one instance, and so is the pause.
       expect((moduleRef.get(PhotoModelRunner, { strict: false }) as unknown as { pause: unknown }).pause).toBe(moduleRef.get(PhotoModelPause, { strict: false }));
-      // The jobs go to the asset queue with the photo-model job's own id.
+      // The jobs go to the photo-model queue (never the asset queue) with the photo-model job's own id, unchanged by the move.
       await moduleRef.get<PhotoModelJobQueue>(PHOTO_MODEL_JOBS, { strict: false }).enqueue({ type: 'photo-model-render', versionId: '11111111-2222-4333-8444-555555555555', tries: 1 });
+      await moduleRef.get<PhotoModelJobQueue>(PHOTO_MODEL_JOBS, { strict: false }).enqueue({ type: 'photo-model-scan', runId: '11111111-2222-4333-8444-555555555555', wait: 'abc', tries: 2 });
       expect(add).toHaveBeenCalledWith('photo-model-render', { type: 'photo-model-render', versionId: '11111111-2222-4333-8444-555555555555', tries: 1 },
         expect.objectContaining({ jobId: 'pm-render-11111111-2222-4333-8444-555555555555-1', attempts: 2 }));
+      expect(add).toHaveBeenCalledWith('photo-model-scan', expect.objectContaining({ type: 'photo-model-scan' }),
+        expect.objectContaining({ jobId: 'pm-scan-11111111-2222-4333-8444-555555555555-abc-2' }));
+      expect(assetAdd).not.toHaveBeenCalled();
+      // The accept's process-asset still has the asset queue.
+      expect(moduleRef.get(getQueueToken(ASSET_QUEUE), { strict: false })).toEqual({ add: assetAdd });
       // Switched off and under test: the gate is OFF and a run claims nothing.
       expect(await moduleRef.get(PhotoModelRunner, { strict: false }).runOnce()).toEqual({ gate: 'OFF', interrupted: 0, claimed: 0, outcomes: [] });
     } finally {

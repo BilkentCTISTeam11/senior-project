@@ -1839,6 +1839,21 @@ describe('OC-10a part 8: the frame layer on real rows', () => {
     expect(JSON.stringify(view)).not.toContain('front_leg');
   }, 120_000);
 
+  it('second review, major 1: a U bar on each side (two bars on four feet) on real threads: no fix call, COUNT_DIFFERS OK, the frame measured', async () => {
+    const f = await tableProduct(true);
+    const u = { id: 'side_u', from: 'F1', via: [{ at: 'top.under.back-left + (60, 0, 60)', bend: null }, { at: 'top.under.front-left + (60, 0, -60)', bend: null }], to: 'F3', mirror: 'x', radius: null, straight: false, equalLegs: false, meets: null, photos: [0], why: '' };
+    const t = setup({ script: [TABLE_DRAFT, { ...TABLE_FRAME_ANSWER, bars: [u] }], builder: new ThreadedPhotoModelBuilder() });
+    const runId = await measured(t, f);
+    expect(await t.tick()).toEqual(['waiting-worker']);
+    expect((await run(runId)).round_tasks).toEqual(['draft', 'frame']);
+    const [version] = await versionsOf(runId);
+    expect(version!.frame).toMatchObject({ applied: true, missedFeet: [], floorContacts: 4 });
+    const rows = version!.checks as Row[];
+    expect(rows.find((row) => row.code === 'COUNT_DIFFERS')).toMatchObject({ level: 'OK' });
+    expect(rows.find((row) => row.code === 'FRAME_UNMEASURED')).toMatchObject({ level: 'OK' });
+    expect(rows.find((row) => row.code === 'FRAME_END_LOOSE')).toMatchObject({ level: 'OK' });
+  }, 120_000);
+
   it('a first round whose frame call is refused keeps its drafted frame, says why, and is not failed', async () => {
     const f = await tableProduct(true);
     const t = setup({ script: [TABLE_DRAFT, new AiError('AI_REFUSAL')] });

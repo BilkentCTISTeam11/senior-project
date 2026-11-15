@@ -269,6 +269,87 @@ describe('review of part 8: a first round never loses its buildable model to the
     expect(draftOf(t).cylinders.map((c) => c.id)).toEqual(['leg']);
   });
 
+  it('second review, minor 2: on the last claim what is paid is used: FINAL and ANSWERED are built, an ATTEMPT is kept without its fix; never RETRIES_USED', async () => {
+    for (const [frame, fixed] of [
+      [{ stage: 'FINAL', json: TABLE_FRAME_ANSWER, fixed: false }, false],
+      [{ stage: 'ANSWERED', task: 'frame', json: TABLE_FRAME_ANSWER, attempt: null }, false],
+      [{ stage: 'ATTEMPT', json: TABLE_FRAME_LOOSE }, false],
+    ] as const) {
+      const t = setup();
+      atFrame(t, { frame }, ['draft', 'frame']);
+      t.store.attempts = 2;
+      expect(await t.tick(), frame.stage).toEqual(['waiting-worker']);
+      expect(t.ai.calls, frame.stage).toHaveLength(0);
+      expect(frameOf(t), frame.stage).toMatchObject({ applied: true, fixed });
+    }
+  });
+
+  it('second review, minor 3: a fault after a paid answer was kept counts against the run as it is now (its claims afresh), so the next claim builds it', async () => {
+    const t = setup({ script: [TABLE_FRAME_ANSWER] });
+    const base = withBase(t);
+    t.store.queue({ origin: 'CORRECTION', layer: 'FRAME', baseVersionId: base, points: [{ text: 'x', photo: null, render: null, counts: null }] });
+    Object.assign(t.store, { step: 'FRAME', attempts: 2, work: { photoPlan: { photos: [0, 1, 2, 3], edge: 1280 } } });
+    // The answer is kept (claims afresh); then the build fails outside the build thread's own errors (a fault of ours).
+    t.builder.outputs.push(new Error('boom'));
+    expect(await t.tick()).toEqual(['delayed']);
+    expect(t.store).toMatchObject({ status: 'PENDING', step: 'FRAME', work: { frame: { stage: 'FINAL' } } });
+    t.store.comeDue();
+    expect(await t.tick()).toEqual(['waiting-worker']);
+    expect(t.ai.calls).toHaveLength(1);
+    expect(frameOf(t)).toMatchObject({ applied: true });
+  });
+
+  it('second review, minor 10: when the paid answer cannot be kept (the row write fails twice), the next claim asks again as the task\'s one retry', async () => {
+    const t = setup({ script: [TABLE_DRAFT, during(() => { t.store.failWrites = 2; }, TABLE_FRAME_ANSWER), TABLE_FRAME_ANSWER] });
+    expect(await t.tick()).toEqual(['delayed']);
+    expect(t.store).toMatchObject({ status: 'PENDING', step: 'FRAME' });
+    t.store.comeDue();
+    expect(await t.tick()).toEqual(['waiting-worker']);
+    expect(t.store.notes).toEqual(['+draft', '+frame', '+frame']);
+    expect(frameOf(t)).toMatchObject({ applied: true });
+  });
+
+  it('second review, minor 11: a ceilings read that keeps failing ends, on the step\'s third claim, with the drafted frame shipped (RETRIES_USED)', async () => {
+    const t = setup();
+    atFrame(t);
+    (t.ai.client as unknown as { captureCeilings: () => Promise<never> }).captureCeilings = async () => { throw new Error('database down'); };
+    expect(await t.tick()).toEqual(['delayed']);
+    expect(t.store.attempts).toBe(1);
+    t.store.comeDue();
+    expect(await t.tick()).toEqual(['delayed']);
+    t.store.comeDue();
+    expect(await t.tick()).toEqual(['waiting-worker']);
+    expect(t.ai.calls).toHaveLength(0);
+    expect(frameOf(t)).toEqual({ schemaVersion: 1, applied: false, why: 'RETRIES_USED' });
+  });
+
+  it('major 1: a U bar on each side stands on all four feet: no fix call, COUNT_DIFFERS OK, the frame measured', async () => {
+    const u = { id: 'side_u', from: 'F1', via: [{ at: 'top.under.back-left + (60, 0, 60)', bend: null }, { at: 'top.under.front-left + (60, 0, -60)', bend: null }], to: 'F3', mirror: 'x', radius: null, straight: false, equalLegs: false, meets: null, photos: [0], why: '' };
+    const t = setup({ script: [TABLE_DRAFT, { ...TABLE_FRAME_ANSWER, bars: [u] }] });
+    expect(await t.tick()).toEqual(['waiting-worker']);
+    expect(t.store.notes).toEqual(['+draft', '+frame']);
+    expect(rowOf(t, 'COUNT_DIFFERS')).toMatchObject({ level: 'OK', detail: { counted: [{ source: 'SCAN', scanFeet: 4, built: 4, missed: [] }] } });
+    expect(rowOf(t, 'FRAME_UNMEASURED')).toMatchObject({ level: 'OK' });
+  });
+
+  it('second review, minor 7: a paid answer replayed by a later claim is held only to the counts of authors whose consent holds now', async () => {
+    const t = setup();
+    const base = withBase(t);
+    // An earlier round of the lineage, by author-2, stated three legs.
+    const earlier = t.store.queue({ origin: 'CORRECTION', layer: 'FRAME', baseVersionId: base, points: [{ text: 'Üç ayak', photo: null, render: null, counts: { LEGS: 3 } }], by: 'author-2' });
+    const v2 = t.store.addReadyVersion(structuredClone(TABLE_DRAFT), [0, 1, 2, 3].map(sha), { renders: true, roundId: earlier, parentVersionId: base });
+    for (const view of PHOTO_MODEL_VIEWS) t.storage.objects.set(t.store.versions.at(-1)!.renders!.find((entry) => entry.view === view)!.key, render);
+    Object.assign(t.store, { status: 'READY', step: 'READY', roundId: null });
+    t.store.queue({ origin: 'CORRECTION', layer: 'FRAME', baseVersionId: v2, points: [{ text: 'Ayaklar düz', photo: null, render: null, counts: null }], by: 'author-1' });
+    // The frame answer (four legs) is on the row; author-2 has withdrawn since.
+    Object.assign(t.store, { step: 'FRAME', roundTasks: ['frame'], work: { photoPlan: { photos: [0, 1, 2, 3], edge: 1280 }, frame: { stage: 'ANSWERED', task: 'frame', json: TABLE_FRAME_ANSWER, attempt: null } } });
+    t.world.withdrawn = ['author-2'];
+    // With author-2's "three legs" the four-legged answer would be sent back (a paid fix); without it, it is kept.
+    expect(await t.tick()).toEqual(['waiting-worker']);
+    expect(t.ai.calls).toHaveLength(0);
+    expect(rowOf(t, 'COUNT_DIFFERS')!.detail.counted).toEqual([expect.objectContaining({ source: 'SCAN' })]);
+  });
+
   it('minor 1: a paid answer starts the step\'s claims again', async () => {
     const t = setup({ script: [TABLE_FRAME_LOOSE, AiErrorOf('AI_TIMEOUT')] });
     atFrame(t);
@@ -323,15 +404,17 @@ describe('review of part 8: a first round never loses its buildable model to the
     expect(vendorChecksOf(rowsOf(t)).find((row) => row.code === 'PARTS_REMOVED')).toMatchObject({ level: 'FLAG', action: 'CORRECT', sources: ['FRAME_BARS_DRAFTED'] });
   });
 
-  it('M2: a first round whose bars stand on fewer feet than the scan has: sent back once, then COUNT_DIFFERS FAIL and the frame not counted as measured', async () => {
+  it('major 1 (second review): scan feet nothing stands on: the fix is told those feet by name, then COUNT_DIFFERS FLAG and the frame not counted as measured', async () => {
     const t = setup({ script: [TABLE_DRAFT, TABLE_FRAME_TWO_LEGS, TABLE_FRAME_TWO_LEGS] });
     expect(await t.tick()).toEqual(['waiting-worker']);
     expect(t.store.notes).toEqual(['+draft', '+frame', '+frameFix']);
-    expect(textOf(t.ai.calls[2]!)).toContain('the scan shows 4 feet');
-    expect(rowOf(t, 'COUNT_DIFFERS')).toMatchObject({ level: 'FAIL', detail: { counted: [{ source: 'SCAN', scanFeet: 4, built: 2 }] } });
+    expect(textOf(t.ai.calls[2]!)).toContain('nothing of the frame stands on foot F3 at (60, 0, 930)');
+    expect(textOf(t.ai.calls[2]!)).not.toContain('foot F1 ');
+    expect(rowOf(t, 'COUNT_DIFFERS')).toMatchObject({ level: 'FLAG', detail: { counted: [{ source: 'SCAN', scanFeet: 4, built: 2, missed: ['F3', 'F4'] }] } });
     expect(rowOf(t, 'FRAME_UNMEASURED')).toMatchObject({ level: 'NOT_CHECKED', detail: { frameLayer: 'FEET_UNMATCHED' } });
     const vendor = vendorChecksOf(rowsOf(t));
-    expect(vendor.find((row) => row.code === 'COUNT_DIFFERS')).toMatchObject({ level: 'FAIL', action: 'CORRECT', sources: ['SCAN'] });
+    // The vendor's action for this FLAG is the projection's (`CORRECTABLE_FLAGS`, not this part's file): NONE until COUNT_DIFFERS is added there.
+    expect(vendor.find((row) => row.code === 'COUNT_DIFFERS')).toMatchObject({ level: 'FLAG', sources: ['SCAN'] });
     expect(vendor.find((row) => row.code === 'FRAME_UNMEASURED')).toMatchObject({ level: 'NOT_CHECKED', reason: 'FEET_UNMATCHED' });
     expect(vendor.find((row) => row.code === 'PARTS_REMOVED')).toMatchObject({ level: 'FLAG', sources: ['FRAME_BARS_DRAFTED'] });
   });

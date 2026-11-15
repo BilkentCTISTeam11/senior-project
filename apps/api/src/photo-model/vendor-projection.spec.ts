@@ -4,7 +4,9 @@ import type { PhotoModelRunRow, PhotoModelVersionRow } from './run-store';
 import { photoModelGlbKey, photoModelRenderKey, PHOTO_MODEL_VIEWS } from './storage-keys';
 import { sizeMismatchQuestion } from './correction';
 import { sizeQuestionParams } from './runner-rules';
-import { VENDOR_CHECK_ACTIONS, vendorBandOf, vendorCheckAction, vendorChecksOf, vendorLimitsOf, vendorReasonOf, vendorRunOf, VENDOR_RUN_REASONS } from './vendor-projection';
+import {
+  ownEntryOf, turnedDownReasonOf, VENDOR_CHECK_ACTIONS, vendorBandOf, vendorCheckAction, vendorChecksOf, vendorFrameReasonOf, vendorLimitsOf, vendorReasonOf, vendorRunOf, VENDOR_RUN_REASONS,
+} from './vendor-projection';
 import { PHOTO_MODEL_END_CODES, PHOTO_MODEL_ROUND_FAILURE_CODES, PHOTO_MODEL_RUN_STATUSES, PHOTO_MODEL_STEPS, PHOTO_MODEL_WORKER_FAILURE_CODES, PHOTO_MODEL_AI_FAILURES } from './run-state';
 
 const RUN = '11111111-2222-4333-8444-555555555555';
@@ -271,5 +273,82 @@ describe('review of part 8: what the page needs to say a true sentence about the
     expect(view({ layer: 'FRAME', checks: asParts }).ranAs).toBe('PARTS');
     expect(view({ layer: 'FRAME', checks: asFrame }).ranAs).toBe('FRAME');
     expect(view({ layer: 'PARTS', checks: asFrame })).not.toHaveProperty('ranAs');
+  });
+});
+
+describe('the closed tables are read as own properties only (a stored word of Object.prototype is not a value)', () => {
+  const PROTO_WORDS = ['toString', '__proto__', 'constructor', 'hasOwnProperty', 'valueOf'];
+
+  it('FRAME_UNMEASURED: a frameLayer or reason named like a prototype member reads NOT_MEASURED', () => {
+    for (const word of PROTO_WORDS) {
+      expect(vendorFrameReasonOf({ frameLayer: word })).toBe('NOT_MEASURED');
+      expect(vendorFrameReasonOf({ reason: word })).toBe('NOT_MEASURED');
+      const row = vendorChecksOf([{ code: 'FRAME_UNMEASURED', layer: 'frame', level: 'NOT_CHECKED', question: false, reshoot: false, detail: { frameLayer: word } }])[0]!;
+      expect(row.reason).toBe('NOT_MEASURED');
+      expect(JSON.parse(JSON.stringify(row))).toMatchObject({ reason: 'NOT_MEASURED' });
+    }
+    // A detail parsed from JSON with an own "__proto__" key, as jsonb gives it back.
+    expect(vendorFrameReasonOf(JSON.parse('{"frameLayer":"__proto__"}'))).toBe('NOT_MEASURED');
+  });
+
+  it('a run\'s or a round\'s stored code named like a prototype member is INTERNAL, never a function', () => {
+    for (const word of PROTO_WORDS) expect(vendorReasonOf(word)).toBe('INTERNAL');
+    expect(vendorRunOf(PRODUCT, run({ failureCode: 'toString' }), [version(1)], []).reason).toBe('INTERNAL');
+  });
+
+  it('a turned-down cause named like a prototype member is MODEL_TURNED_DOWN', () => {
+    for (const word of PROTO_WORDS) expect(turnedDownReasonOf(word as never)).toBe('MODEL_TURNED_DOWN');
+  });
+
+  it('a question row whose code is a prototype member opens no ANSWER (it is the vendor\'s to correct, like any other FAIL)', () => {
+    for (const code of ['toString', 'constructor', 'valueOf']) {
+      expect(vendorCheckAction({ code, layer: 'structure', level: 'FAIL', question: true, reshoot: false })).toBe('CORRECT');
+      expect(vendorCheckAction({ code, layer: 'structure', level: 'FLAG', question: true, reshoot: false })).toBe('NONE');
+    }
+    expect(ownEntryOf({ A: 1 }, 'toString')).toBeUndefined();
+    expect(ownEntryOf({ A: 1 }, 'A')).toBe(1);
+    expect(ownEntryOf({ A: 1 }, null)).toBeUndefined();
+  });
+});
+
+describe('a FRAME round says how it ran, from the version it wrote (closed value; null when no version is stored)', () => {
+  const at2 = (minute: number) => new Date(at.getTime() + minute * 60_000);
+  const correction = (roundId: string, minute: number, layer: CorrectionRow['layer'] = 'FRAME'): CorrectionRow => ({
+    id: `c-${roundId}`, runId: RUN, roundId, baseVersionId: version(1).id, position: 0, layer, text: 'x', photo: null, render: null, counts: null,
+    createdById: 'u', createdAt: at2(minute),
+  });
+  const asParts = [{ code: 'FRAME_UNMEASURED', layer: 'frame', level: 'NOT_CHECKED', question: false, reshoot: false, detail: { frameLayer: 'NO_SCAN', ranAs: 'PARTS' } }];
+  const asFrame = [{ code: 'FRAME_UNMEASURED', layer: 'frame', level: 'OK', question: false, reshoot: false, detail: { outcome: 'MEASURED' } }];
+  const roundVersion = (n: number, roundId: string, over: Partial<PhotoModelVersionRow>) =>
+    version(n, { roundId, origin: 'CORRECTION', layer: 'FRAME', parentVersionId: version(1).id, createdAt: at2(n), ...over });
+
+  it('DONE as FRAME, DONE as PARTS (frame record), FAILED at the render as PARTS, FAILED before any version null; other layers carry no field', () => {
+    const versions = [
+      version(1),
+      roundVersion(2, 'r-frame', { checks: asFrame }),
+      roundVersion(3, 'r-parts', { checks: asFrame, frameRanAs: 'PARTS' }),
+      roundVersion(4, 'r-render', { checks: asParts, status: 'FAILED', failureCode: 'RENDER_FAILED', glbKey: null, renders: null }),
+    ];
+    const view = vendorRunOf(PRODUCT, run({ failureCode: 'DRAFT_UNUSABLE' }), versions, [], {
+      corrections: [correction('r-frame', 2), correction('r-parts', 3), correction('r-render', 4), correction('r-early', 5), correction('r-surface', 6, 'SURFACE')], answered: [],
+    });
+    expect(view.rounds.map((round) => [round.id, round.state, round.ranAs])).toEqual([
+      ['r-frame', 'DONE', 'FRAME'], ['r-parts', 'DONE', 'PARTS'], ['r-render', 'FAILED', 'PARTS'], ['r-early', 'FAILED', null], ['r-surface', 'FAILED', undefined],
+    ]);
+    expect(view.rounds.find((round) => round.id === 'r-surface')).not.toHaveProperty('ranAs');
+    expect(view.rounds.find((round) => round.id === 'r-early')).toHaveProperty('ranAs', null);
+  });
+
+  it('a working FRAME round has nothing stored yet (null); the READY version of a round wins over a FAILED one of it', () => {
+    const working = vendorRunOf(PRODUCT, run({ status: 'RUNNING', step: 'REVISE', roundId: 'r-now', roundOrigin: 'CORRECTION', roundLayer: 'FRAME' }), [version(1)], [], {
+      corrections: [correction('r-now', 1)], answered: [],
+    });
+    expect(working.rounds).toEqual([expect.objectContaining({ id: 'r-now', state: 'WORKING', ranAs: null })]);
+    const both = vendorRunOf(PRODUCT, run(), [
+      version(1),
+      roundVersion(2, 'r-two', { checks: asParts, status: 'FAILED', failureCode: 'RENDER_FAILED', glbKey: null, renders: null }),
+      roundVersion(3, 'r-two', { checks: asFrame }),
+    ], [], { corrections: [correction('r-two', 2)], answered: [] });
+    expect(both.rounds).toEqual([expect.objectContaining({ id: 'r-two', state: 'DONE', ranAs: 'FRAME' })]);
   });
 });

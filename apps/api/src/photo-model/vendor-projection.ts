@@ -64,15 +64,23 @@ const TURNED_DOWN: Readonly<Record<TurnedDownCause, VendorRunReason>> = {
   TEAM: 'MODEL_TURNED_DOWN_BY_TEAM', CHECKS: 'MODEL_TURNED_DOWN_BY_CHECKS', CONSENT_GONE: 'MODEL_TURNED_DOWN_CONSENT_GONE',
 };
 
+/**
+ * An entry of one of the closed tables of this file, read as an own property only: a stored word such as `toString`,
+ * `constructor` or `__proto__` would otherwise answer a function or `Object.prototype` instead of a value of the table.
+ */
+export function ownEntryOf<V>(table: Readonly<Record<string, V>>, key: unknown): V | undefined {
+  return typeof key === 'string' && Object.hasOwn(table, key) ? table[key] : undefined;
+}
+
 /** Rule 23 (a): the reason of a turned-down accepted model: its cause's own, else (the cause is not known) MODEL_TURNED_DOWN. */
 export function turnedDownReasonOf(cause: TurnedDownCause | null | undefined): VendorRunReason {
-  return (cause && TURNED_DOWN[cause]) || 'MODEL_TURNED_DOWN';
+  return ownEntryOf(TURNED_DOWN, cause) ?? 'MODEL_TURNED_DOWN';
 }
 
 /** The vendor's word for a stored code: its own row above, `SERVICE_UNAVAILABLE` for every fault of the provider, else `INTERNAL`. */
 export function vendorReasonOf(code: string | null): VendorRunReason | null {
   if (code === null) return null;
-  return REASON[code] ?? (code.startsWith('AI_') ? 'SERVICE_UNAVAILABLE' : 'INTERNAL');
+  return ownEntryOf(REASON, code) ?? (code.startsWith('AI_') ? 'SERVICE_UNAVAILABLE' : 'INTERNAL');
 }
 
 /**
@@ -158,12 +166,13 @@ const FRAME_REASON: Readonly<Record<string, VendorFrameReason>> = {
 /** The vendor's reason of an unmeasured frame row: the frame layer's own word when it gave one, else the check's (`checkFrameMeasured`). */
 export function vendorFrameReasonOf(detail: unknown): VendorFrameReason {
   const value = isObject(detail) ? (typeof detail.frameLayer === 'string' ? detail.frameLayer : detail.reason) : null;
-  return (typeof value === 'string' && FRAME_REASON[value]) || 'NOT_MEASURED';
+  return ownEntryOf(FRAME_REASON, value) ?? 'NOT_MEASURED';
 }
 
 /** Findings a vendor may change with a correction although they do not fail the version. Every other FLAG is a note. */
 /** Part 8 review (M2): PARTS_REMOVED as a FLAG is a measured frame with fewer pieces than the drafted one: a FRAME correction puts bars back. */
-const CORRECTABLE_FLAGS: readonly string[] = ['COLOUR_DIFFERS', 'SIZE_MISMATCH', 'PATTERN_SCALE', 'PATTERN_DIRECTION', 'PARTS_REMOVED'];
+/** Second review of part 8: COUNT_DIFFERS as a FLAG is a foot of the scan that no bar or solid stands on: a FRAME correction adds the missing leg. */
+const CORRECTABLE_FLAGS: readonly string[] = ['COLOUR_DIFFERS', 'SIZE_MISMATCH', 'PATTERN_SCALE', 'PATTERN_DIRECTION', 'PARTS_REMOVED', 'COUNT_DIFFERS'];
 /** FAIL rows whose fault is our own code's: a tile with a seam, and a tile of mirror images (the only way PATTERN_DIRECTION fails). */
 const OUR_FAULTS: readonly string[] = ['PATTERN_SEAM', 'PATTERN_DIRECTION'];
 
@@ -177,7 +186,7 @@ export function vendorCheckAction(row: Pick<VendorCheckView, 'code' | 'layer' | 
   if (row.reshoot) return 'RESHOOT';
   if (row.level === 'OK' || row.level === 'NOT_CHECKED') return 'NONE';
   if (row.level === 'FAIL' && (OUR_FAULTS.includes(row.code) || Object.hasOwn(BUILDER_ISSUE_LEVEL, row.code) || row.layer === 'file')) return 'TEAM';
-  if (row.question && CHECK_ROW_QUESTIONS[row.code]) return 'ANSWER';
+  if (row.question && ownEntryOf(CHECK_ROW_QUESTIONS, row.code)) return 'ANSWER';
   if (row.level === 'FAIL') return 'CORRECT';
   return CORRECTABLE_FLAGS.includes(row.code) ? 'CORRECT' : 'NONE';
 }
@@ -298,6 +307,13 @@ export interface VendorRoundView {
    * known (the newest round's), so an earlier round that failed before rendering reads null.
    */
   reason: VendorRunReason | null;
+  /**
+   * Only on a round of layer FRAME: how it ran, read from the version it wrote (`versionRanAsOf`): the READY version of a
+   * DONE round, or the FAILED version of a round that failed at the render. FRAME when the frame layer took the round, PARTS
+   * when it ran as a parts correction. Null when no version of the round is stored (a working round, or one that failed
+   * before its render): the run's row forgets that decision when the round ends.
+   */
+  ranAs?: 'FRAME' | 'PARTS' | null;
   versionId: string | null;
   versionN: number | null;
   points: VendorRoundPointView[];
@@ -458,13 +474,20 @@ export function vendorRoundsOf(
     });
   }
   const failedCodes = new Map<string, string | null>();
+  // How a FRAME round ran, from the version it wrote: the READY one wins over a FAILED one of the same round.
+  const ranAs = new Map<string, { ready: boolean; value: 'FRAME' | 'PARTS' }>();
   for (const version of versions) {
     if (version.origin === 'FIRST') continue;
     const entry = round(version.roundId, version.origin, version.layer, version.parentVersionId, version.createdAt);
     if (version.status === 'READY') Object.assign(entry, { state: 'DONE', versionId: version.id, versionN: version.n });
     else if (version.status === 'FAILED') failedCodes.set(version.roundId, version.failureCode);
+    const ready = version.status === 'READY';
+    if (version.layer === 'FRAME' && (ready || version.status === 'FAILED') && !ranAs.get(version.roundId)?.ready) {
+      ranAs.set(version.roundId, { ready, value: versionRanAsOf(version) });
+    }
   }
   if (working && run.roundId && run.roundOrigin && run.roundOrigin !== 'FIRST') round(run.roundId, run.roundOrigin, run.roundLayer, null, null).state = 'WORKING';
+  for (const entry of rounds.values()) if (entry.layer === 'FRAME') entry.ranAs = ranAs.get(entry.id)?.value ?? null;
   const sorted = [...rounds.values()].sort((a, b) => (a.createdAt === null ? 1 : b.createdAt === null ? -1 : a.createdAt.localeCompare(b.createdAt)));
   // Coordinator's request (after part 10): each FAILED round its own reason. The run's code is its LAST round's failure
   // (a round that ends READY clears it), so it belongs to the newest round only.
