@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Host-compiled Swift tests for the capabilities module (no simulator, no device, no camera).
-# Usage: tests/run-host-tests.sh [name ...]   names: detector vote depth depthopt c4 lane laneopt crop surface color util scanstore  (default: all)
+# Usage: tests/run-host-tests.sh [name ...]   names: detector vote depth depthopt c4 lane laneopt crop surface color util scanstore planopt  (default: all)
+# `planopt` (M9-6 S0) is the cached-median equivalence test plus the live mark plan cost gate, built with -O (KEYIF_HOST_OPTIMISED=1); KEYIF_PRINT_GOLDENS=1 prints the fixture fingerprints instead of checking them.
 # `depthopt` is the depth test built with -O (KEYIF_HOST_OPTIMISED=1): the C4 evidence cost limit of 1 ms per frame is checked there.
 # `lane` is the M9-1f surface lane test; `laneopt` is the same built with -O, where the lane cost budget (p95 <= 1.5 ms per inferred frame) is checked.
 # `assert` needs a non-optimised build, hence -Onone. RoomDetectorTests takes an optional model path as its first argument
@@ -13,7 +14,7 @@ build() { # name, sources...
   xcrun swiftc ${OPT:--Onone} -D DEBUG -swift-version 5 -warnings-as-errors -module-cache-path "$cache" "$@" -o "$out/$name"
   "$out/$name"
 }
-want=("$@"); [[ ${#want[@]} -eq 0 ]] && want=(detector vote depth depthopt c4 lane laneopt crop color util scanstore)  # `surface` needs the M8-19 fold fixture in /tmp, so it is opt-in
+want=("$@"); [[ ${#want[@]} -eq 0 ]] && want=(detector vote depth depthopt c4 lane laneopt crop color util scanstore planopt)  # `surface` needs the M8-19 fold fixture in /tmp, so it is opt-in
 for t in "${want[@]}"; do
   case $t in
     detector)
@@ -41,6 +42,9 @@ for t in "${want[@]}"; do
       build RoomCropTests "$ios/CaptureUtilities.swift" "$ios/SurfacePlacement.swift" "$ios/RoomColorMath.swift" "$ios/RoomDetectorMath.swift" \
         "$ios/RoomCropSelection.swift" "$ios/RoomCropGen.swift" "$ios/RoomCropStore.swift" "$ios/RoomScanStore.swift" \
         "$here/RoomCropTests.swift" "$here/RoomCropGenTests.swift" ;;
+    planopt)
+      OPT=-O KEYIF_HOST_OPTIMISED=1 build RoomPlanPerfTests "$ios/CaptureUtilities.swift" "$ios/SurfacePlacement.swift" "$ios/RoomColorMath.swift" "$ios/RoomDetectorMath.swift" \
+        "$ios/RoomCropSelection.swift" "$ios/RoomObjectVoteMath.swift" "$ios/RoomDepthShadowMath.swift" "$ios/RoomDepthCopy.swift" "$here/RoomPlanPerfTests.swift" ;;
     surface)
       build SurfacePlacementTests "$ios/CaptureUtilities.swift" "$ios/SurfacePlacement.swift" "$ios/RoomColorMath.swift" "$here/SurfacePlacementTests.swift" ;;
     color)

@@ -286,8 +286,13 @@ struct DetectorCluster {
   let surfaceId: String?
   var n = 0
   var maxScore: Float = 0
-  var points: [SIMD3<Float>] = []
-  var sizes: [SIMD2<Float>] = []
+  /// M9-6 S0: the medians are cached and recomputed by the `didSet` observers, so a direct assignment (a test, a merge) is seen too.
+  /// A property observer does not run inside an initialiser: do not pass `points` or `sizes` to the memberwise `init` (nothing does).
+  var points: [SIMD3<Float>] = [] { didSet { medianPosition = Self.medianPoint(points) } }
+  var sizes: [SIMD2<Float>] = [] { didSet { medianSize = Self.medianSize(sizes) } }
+  /// The cached `position` / `size` medians (internal only because a private stored member would make the memberwise `init` private); never assign.
+  private(set) var medianPosition = SIMD3<Float>.zero
+  private(set) var medianSize = SIMD2<Float>.zero
   /// Horizontal unit directions from the camera to each hit (x, z), kept like `points`.
   var views: [SIMD2<Float>] = []
   /// Set on a wall box that absorbed its neighbours (`detectorMergeWallBoxes`): the union rectangle's centre, size and view.
@@ -309,11 +314,14 @@ struct DetectorCluster {
   var c4 = DetectorC4Evidence()
   /// Minted at the cluster's first fuse and never changed (a wall merge keeps its lead's id); `det:<clusterId>` is the saved object's sourceId.
   var clusterId = UUID().uuidString.lowercased()
-  var position: SIMD3<Float> {
-    positionOverride ?? SIMD3(median(points.map(\.x)), median(points.map(\.y)), median(points.map(\.z)))
+  var position: SIMD3<Float> { positionOverride ?? medianPosition }
+  var size: SIMD2<Float> { sizeOverride ?? medianSize }
+  /// The per-axis median of the observations, exactly the arithmetic the computed `position` / `size` used before the cache (empty is 0).
+  static func medianPoint(_ points: [SIMD3<Float>]) -> SIMD3<Float> {
+    SIMD3(median(points.map(\.x)), median(points.map(\.y)), median(points.map(\.z)))
   }
-  var size: SIMD2<Float> { sizeOverride ?? SIMD2(median(sizes.map(\.x)), median(sizes.map(\.y))) }
-  private func median(_ values: [Float]) -> Float {
+  static func medianSize(_ sizes: [SIMD2<Float>]) -> SIMD2<Float> { SIMD2(median(sizes.map(\.x)), median(sizes.map(\.y))) }
+  private static func median(_ values: [Float]) -> Float {
     let s = values.sorted(); return s.isEmpty ? 0 : (s[(s.count - 1) / 2] + s[s.count / 2]) / 2
   }
   /// The mean viewing direction on the floor plane: a floor item's fused point is its front-bottom edge, so the
@@ -633,6 +641,13 @@ func detectorRoomPlanOverlap(_ point: SIMD3<Float>, objects: [RoomColorObject]) 
     if best == nil || (found == .inside && best!.0 == .edge) || (found == best!.0 && distance < best!.2) { best = (found, object.id, distance) }
   }
   return best.map { ($0.0, $0.1) }
+}
+/// M9-6 S0: seconds between two live mark plans (spec 4.2): 25 x the last plan's wall time (0.025 s per ms), which keeps a plan within 4 % of the detector queue
+/// (the 0.9 s floor makes it smaller below 36 ms; only the 5 s cap, from plans of 200 ms or more, can exceed 4 %).
+/// 0.9 and not 1.0, so a 1 Hz tap with timer tolerance does not skip every other frame. A nonfinite time takes the cap.
+func detectorLivePlanInterval(lastPlanMs: Double) -> Double {
+  guard lastPlanMs.isFinite else { return 5 }
+  return min(5, max(0.9, 0.025 * lastPlanMs))
 }
 /// `clusters` is the input with merged wall boxes in place of their best member; absorbed members keep their own data.
 /// `c4` (M9-1d C4): the verdict of every cluster that reached the C4 rules, by index; they only act when `DetectorC4Context.enabled`.
