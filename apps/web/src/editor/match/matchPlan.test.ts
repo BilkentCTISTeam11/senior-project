@@ -169,7 +169,7 @@ describe('M9-4 P1c rows, freshness and revert', () => {
     expect(isFreshDesign(lit, { applied: { runId: 'r', applyId: 'a', at: 't', designVersion: 1 }, entries: {} })).toBe(false);
   });
 
-  it('revert keeps accepted items and items that carry guests, removes the rest; a row revert removes exactly its items', () => {
+  it('revert removes every matcher item the user tapped too, keeps items that carry guests; a row revert removes exactly its items', () => {
     const mk = (id: string, extra: Partial<PlacedItem> = {}): PlacedItem => ({ id, productId: 'p1', variantId: null, assetVersion: 1, position: { x: 1, y: 0, z: 1 }, rotationY: 0, anchor: 'FLOOR', origin: 'MATCH', ...extra });
     const s = scene({
       items: [mk('i1'), mk('i2'), mk('i3'), mk('cushion', { anchor: 'SURFACE', parentItemId: 'i3', origin: 'MANUAL' })],
@@ -177,8 +177,9 @@ describe('M9-4 P1c rows, freshness and revert', () => {
     });
     const decisions = { entries: { a: { state: 'accepted' as const, at: 't' } } };
     const all = planMatchRevert({ scene: s, proposal, decisions, remove: withoutItems });
-    expect(all.removed).toEqual(['i2']);
-    expect(all.keptAccepted).toBe(1);
+    expect(all.removed).toEqual(['i1', 'i2']);
+    expect(all.capturedIds).toEqual(['a', 'b']);
+    expect(all.chosen).toBe(1); // the accepted one is named in the confirmation
     expect(all.keptGuests).toBe(1);
     expect(planMatchRevert({ scene: s, proposal, decisions, remove: withoutItems }, ['i1']).removed).toEqual(['i1']);
   });
@@ -194,7 +195,7 @@ describe('M9-4 P1c rows, freshness and revert', () => {
     // i1 carries the lamp and i2 carries the cup: both hosts stay; the lamp is a replacement of its own (removed), the cup is a guest (kept).
     expect(all.removed).toEqual(['lamp']);
     expect(all.keptGuests).toBe(2);
-    expect(all.keptAccepted).toBe(1);
+    expect(all.keptSurface).toBe(1);
     // A row's "Kutuya dön" never names a guest; one that does is skipped, and its host that carries it is refused.
     const row = planMatchRevert({ scene: s, proposal, decisions: undefined, remove: withoutItems }, ['i2', 'cup']);
     expect(row.removed).toEqual([]);

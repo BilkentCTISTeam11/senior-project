@@ -1,20 +1,21 @@
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import type { SceneDocument } from '@keyif/scene-schema';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api } from '../../api/client';
 import { cn } from '../../lib/cn';
 import type { RoomView } from '../../rooms/rooms.api';
 import { capturedLabel } from '../capturedEdits';
 import { useEditorStore } from '../editor.store';
-import { acceptRows, answerQuestion, boxBack, ensureCandidateProducts, keepBox, placeAll, placeRow, previewRevertAll, reopenCatalogue, reopenQuestion, revertAll, showRow, type RowNotes } from '../match/matchActions';
+import { acceptRows, answerQuestion, boxBack, ensureCandidateProducts, keepBox, placeAll, placeRow, previewRevertAll, reopenCatalogue, reopenKept, reopenQuestion, revertAll, showRow, undoRevertAll, type RowNotes } from '../match/matchActions';
+import { reasonText } from '../match/matchCopy';
 import { useMatchStore } from '../match/match.store';
-import { buildRows, openRows, type MatchRow } from '../match/matchPlan';
-import { buildLightRows } from '../match/lightRows';
+import { type MatchRow } from '../match/matchPlan';
 import { applyOpeningStyles, ensureOpeningProducts } from '../match/openingActions';
-import { bulkStyleRows, buildOpeningRows, openOpeningRows } from '../match/openingRows';
+import { bulkStyleRows, openOpeningRows } from '../match/openingRows';
 import { ensureSurfaceProducts } from '../match/surfaceActions';
-import { buildSurfaceRows } from '../match/surfaceRows';
-import { placedKeySet } from '../pendingPlacements';
+import { useMatchModel } from '../match/useMatchModel';
+import { refreshMatch } from '../match/useMatchProposal';
 import { useApplyOpeningProduct } from '../useOpeningsPersist';
 import { MatchLightsSection } from './MatchLightsSection';
 import { MatchOpeningRow } from './MatchOpeningRow';
@@ -40,29 +41,39 @@ function Silhouette({ w, d }: { w: number; d: number }) {
 const focusRow = (capturedId: string) =>
   requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-testid="match-row"][data-captured-id="${typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(capturedId) : capturedId}"] h3`)?.focus());
 
+/** The result line under the summary: what the last bulk action did, and, while the scene is still the one it made, a "Geri al" for it. */
+interface ResultLine {
+  text: string;
+  scene: SceneDocument | null;
+  undo: (() => void) | null;
+}
+const NO_RESULT: ResultLine = { text: '', scene: null, undo: null };
+
 /**
  * M9-4 P1c (spec 5.2-5.3): "Taranan eşyalar", the review of the matcher's proposal. Non-modal (the canvas stays live). One row per group of
  * scanned objects; a candidate tap places it over the scanned boxes (one commit, origin MATCH), the bulk buttons act on the whole list.
- * While the proposal is stale (the room changed after the run) the rows are read-only.
+ * While the proposal is stale (the room changed after the run) placing is off, but taking items back to their boxes keeps working (M9-5).
  */
 export function MatchSheet({ onClose }: { onClose: () => void }) {
   const { t, i18n } = useTranslation();
   const room = useEditorStore((s) => s.room);
   const scene = useEditorStore((s) => s.scene);
   const products = useEditorStore((s) => s.products);
-  const proposal = useMatchStore((s) => s.proposal);
-  const design = useMatchStore((s) => s.design);
   const stale = useMatchStore((s) => s.stale);
+  const gaveUp = useMatchStore((s) => s.gaveUp);
   const status = useMatchStore((s) => s.status);
+  const errorCode = useMatchStore((s) => s.errorCode);
   const notice = useMatchStore((s) => s.notice);
+  const proposal = useMatchStore((s) => s.proposal);
+  const matchRoomId = useMatchStore((s) => s.roomId);
+  const { rows, openingRows, surfaceRows, lightRows, kitchen, counts, hasContent } = useMatchModel();
   const [notes, setNotes] = useState<RowNotes>({});
-  const [summary, setSummary] = useState('');
+  const [result, setResult] = useState<ResultLine>(NO_RESULT);
   const [confirming, setConfirming] = useState(false);
   const [productsFailed, setProductsFailed] = useState(false);
   const confirmHeading = useRef<HTMLParagraphElement>(null);
   const revertButton = useRef<HTMLButtonElement>(null);
 
-  const rows = useMemo(() => (proposal && room && scene ? buildRows(proposal, room, scene, design) : []), [proposal, room, scene, design]);
   // P2: doors and windows (their own section below the object rows).
   const applyProduct = useApplyOpeningProduct();
   const [openingNotes, setOpeningNotes] = useState<Record<string, string>>({});
@@ -71,18 +82,6 @@ export function MatchSheet({ onClose }: { onClose: () => void }) {
   // Read from the cache only (as the opening sheet does): the room's other designs follow a resize too.
   const roomQuery = useQuery({ queryKey: ['room', roomId], queryFn: () => api<RoomView>(`/rooms/${roomId}`), enabled: false });
   const otherDesigns = Math.max(0, (roomQuery.data?.designCount ?? 1) - 1);
-  const openingRows = useMemo(
-    () => (proposal && room && scene ? buildOpeningRows(proposal.openings, room, scene, products, design) : []),
-    [proposal, room, scene, products, design],
-  );
-  // P3: small items on tables and shelves (a section of their own) and the scan's lights (counts). The tray is read so a chip made here updates the rows.
-  const designId = useEditorStore((s) => s.designId);
-  const tray = useEditorStore((s) => s.pendingPlacements);
-  const surfaceRows = useMemo(
-    () => (proposal ? buildSurfaceRows(proposal.surface, { decisions: design, trayKeys: new Set(tray.flatMap((e) => (e.key ? [e.key] : []))), isPlaced: ((placed) => (key: string) => placed.has(key))(designId ? placedKeySet(designId) : new Set<string>()) }) : []),
-    [proposal, design, tray, designId],
-  );
-  const lightRows = useMemo(() => (proposal && room && scene ? buildLightRows(room, proposal, scene) : []), [proposal, room, scene]);
   const retryProducts = () => {
     setProductsFailed(false);
     void Promise.all([ensureCandidateProducts(rows), ensureOpeningProducts(openingRows), ensureSurfaceProducts(surfaceRows)]).catch(() => setProductsFailed(true));
@@ -99,9 +98,9 @@ export function MatchSheet({ onClose }: { onClose: () => void }) {
       const state = useEditorStore.getState();
       state.setHoveredCaptured(null);
       state.setHoveredItem(null);
-      // The banner's "İncele" (the opener) is unmounted while the sheet is open: focus returns to it once it is back, if nothing took the focus.
+      // The opener (the banner's "İncele" or the entry chip) is unmounted while the sheet is open: focus returns to it once it is back, if nothing took the focus.
       requestAnimationFrame(() => {
-        if (document.activeElement === document.body) document.querySelector<HTMLElement>('[data-testid="match-review"]')?.focus();
+        if (document.activeElement === document.body) document.querySelector<HTMLElement>('[data-match-opener]')?.focus();
       });
     },
     [],
@@ -110,13 +109,13 @@ export function MatchSheet({ onClose }: { onClose: () => void }) {
     if (confirming) confirmHeading.current?.focus();
   }, [confirming]);
 
-  const open = openRows(rows);
-  const placed = rows.filter((r) => r.state === 'placed' || r.state === 'reviewed').length;
-  const questions = rows.filter((r) => r.kind === 'question' && r.state === 'open').length;
-  const choices = open.filter((r) => r.kind === 'choose' && r.entry.candidates.some((c) => products[c.productId]));
+  // The sheet's count is the banner's: what is still open (`useMatchModel`), then what awaits an OK.
+  const choices = rows.filter((r) => r.state === 'open' && r.kind === 'choose' && r.entry.candidates.some((c) => products[c.productId]));
   const unreviewed = rows.filter((r) => r.state === 'placed');
   const removable = previewRevertAll();
+  /** Placing is off while the proposal is stale; taking items back to their boxes never is. */
   const readOnly = stale;
+  const kept = removable.keptGuests + removable.keptSurface;
   const openingOpen = openOpeningRows(openingRows).length;
   const bulkStyles = scene ? bulkStyleRows(openingRows, scene) : [];
 
@@ -132,37 +131,80 @@ export function MatchSheet({ onClose }: { onClose: () => void }) {
     requestAnimationFrame(() => revertButton.current?.focus());
   };
   const label = (row: MatchRow) => {
+    if (row.kind === 'question') {
+      const names = (row.entry.conflict?.alternatives ?? row.entry.question?.options ?? []).filter((o) => o !== 'none').map((o) => t(`editor.match.options.${o}`, { defaultValue: o }).toLocaleLowerCase(i18n.language));
+      return t('editor.match.questionTitle', { options: names.join(t('editor.match.or')) });
+    }
     const object = room?.capturedObjects.find((o) => o.id === row.entry.capturedId);
     const name = object ? capturedLabel(object, i18n.language) : row.entry.capturedId;
     const members = row.entries.filter((e) => !e.mergedInto).length;
     return members > 1 ? t('editor.match.group', { name, count: members }) : name;
   };
+  /** A line for the result area; `undoSteps` (the commits the action made) offers "Geri al" while the scene is still the one the action produced. */
+  const say = (text: string, undoSteps = 0) =>
+    setResult(undoSteps > 0 ? { text, scene: useEditorStore.getState().scene, undo: () => { for (let i = 0; i < undoSteps; i++) useEditorStore.getState().undo(); } } : { text, scene: null, undo: null });
   /** A pick finished: say so in the live status; a pick that changed the room starts a new run, so the rows go away: focus the status, not the vanished row. */
   const donePick = (roomEdited: boolean) => {
-    setSummary(t(roomEdited ? 'editor.match.openings.pickedRecalc' : 'editor.match.openings.picked'));
+    say(t(roomEdited ? 'editor.match.openings.pickedRecalc' : 'editor.match.openings.picked'));
     if (roomEdited) requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-testid="match-live"]')?.focus());
   };
   const doPlaceAll = () => {
     const before = useEditorStore.getState().scene?.items.length ?? 0;
     const n = placeAll(choices);
     merge(n, choices);
-    const after = useEditorStore.getState().scene?.items.length ?? 0;
-    const skipped = Object.keys(n).length;
-    setSummary(skipped > 0 ? t('editor.match.placedSkipped', { placed: Math.max(0, after - before), skipped }) : t('editor.match.placedOnly', { placed: Math.max(0, after - before) }));
+    const placed = Math.max(0, (useEditorStore.getState().scene?.items.length ?? 0) - before);
+    const skippedRows = choices.filter((r) => n[r.key]);
+    if (skippedRows.length === 0) return say(t('editor.match.placedOnly', { placed }), placed > 0 ? 1 : 0);
+    // Every skipped item is named with the reason that blocked it (the rows carry the same reason).
+    const shown = skippedRows.slice(0, 3).map((r) => `${label(r)}: ${t(`editor.match.reason.${n[r.key]}`)}`);
+    const more = skippedRows.length - shown.length;
+    say(t('editor.match.placedSkipped', { placed, skipped: skippedRows.length, list: shown.join('; ') + (more > 0 ? t('editor.match.andMore', { count: more }) : '') }), placed > 0 ? 1 : 0);
   };
+  const doRevertAll = () => {
+    const r = revertAll();
+    closeConfirm();
+    if (r.count === 0) return say('');
+    setNotes({});
+    setResult({ text: t('editor.match.reverted', { count: r.count }), scene: r.scene, undo: () => void undoRevertAll(r) });
+  };
+  const undoResult = () => {
+    result.undo?.();
+    setResult({ text: t('editor.match.undone'), scene: null, undo: null });
+  };
+  const canUndo = !!result.undo && result.scene === scene;
+  const again = () => { if (matchRoomId) refreshMatch(matchRoomId); };
 
   return (
     <Sheet id={MATCH_PANEL_ID} title={t('editor.match.title')} onClose={onClose} focusTitle>
       <div data-testid="match-panel" className="flex flex-col gap-3">
         {notice === 'saveFailed' && <p className="rounded-lg bg-amber-50 p-3 text-sm text-ink-950">{t('editor.match.saveFailed')}</p>}
-        {stale && <p className="rounded-lg bg-ink-100 p-3 text-sm text-ink-700">{t('editor.match.stale')}</p>}
-        {rows.length === 0 && openingRows.length === 0 && surfaceRows.length === 0 && lightRows.length === 0 ? (
-          <p className="text-sm text-ink-700">{status === 'QUEUED' || status === 'RUNNING' ? t('editor.match.running') : t('editor.match.empty')}</p>
+        {stale && (
+          <p className="flex flex-wrap items-center gap-x-2 rounded-lg bg-ink-100 p-3 text-sm text-ink-700" data-testid="match-stale">
+            {gaveUp ? t('editor.match.staleGaveUp') : t('editor.match.stale')}
+            {gaveUp && <button type="button" className={SECONDARY} data-testid="match-stale-retry" onClick={again}>{t('editor.match.retry')}</button>}
+          </p>
+        )}
+        {status === 'FAILED' && (
+          <p className="flex flex-wrap items-center gap-x-2 text-sm text-ink-700" data-testid="match-failed">
+            {t(errorCode === 'DEADLINE' ? 'editor.match.failedDeadline' : 'editor.match.failed')}
+            <button type="button" className={SECONDARY} onClick={again}>{t(errorCode === 'DEADLINE' ? 'editor.match.retry' : 'editor.match.refresh')}</button>
+          </p>
+        )}
+        {!hasContent ? (
+          <p className="text-sm text-ink-700">{status === 'QUEUED' || status === 'RUNNING' ? t(gaveUp ? (status === 'QUEUED' ? 'editor.match.notStarted' : 'editor.match.stillRunning') : 'editor.match.running') : status === 'FAILED' ? '' : t('editor.match.empty')}</p>
         ) : (
           <>
             <div role="status" data-testid="match-live" tabIndex={-1} className="outline-none">
-              {rows.length > 0 && <p data-testid="match-summary" className="text-sm text-ink-700">{t('editor.match.summary', { placed, open: choices.length, questions })}</p>}
-              {summary && <p data-testid="match-result" className="text-sm font-semibold text-ink-950">{summary}</p>}
+              <p data-testid="match-summary" className="text-sm text-ink-700">
+                {counts.open > 0 ? t('editor.match.summary', { count: counts.open }) : counts.unreviewed > 0 ? t('editor.match.summaryReview', { count: counts.unreviewed }) : t('editor.match.summaryNone')}
+                {counts.placed > 0 && ` · ${t('editor.match.summaryPlaced', { count: counts.placed })}`}
+              </p>
+              {result.text && (
+                <p data-testid="match-result" className="flex flex-wrap items-center gap-x-1 text-sm font-semibold text-ink-950">
+                  <span>{result.text}</span>
+                  {canUndo && <button type="button" data-testid="match-result-undo" className="inline-flex min-h-11 items-center px-2 text-sm font-semibold underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500" onClick={undoResult}>{t('editor.match.undoLast')}</button>}
+                </p>
+              )}
             </div>
             {productsFailed && (
               <p className="flex flex-wrap items-center gap-2 text-sm text-ink-950">
@@ -172,8 +214,8 @@ export function MatchSheet({ onClose }: { onClose: () => void }) {
             )}
             {rows.length > 0 && <div className="flex flex-wrap gap-2">
               <button type="button" data-testid="match-place-all" className={PRIMARY} disabled={readOnly || choices.length === 0} onClick={doPlaceAll}>{t('editor.match.placeAll')}</button>
-              <button type="button" data-testid="match-accept-all" className={SECONDARY} disabled={readOnly || unreviewed.length === 0} onClick={() => { acceptRows(unreviewed); setSummary(''); }}>{t('editor.match.acceptAll')}</button>
-              <button ref={revertButton} type="button" data-testid="match-revert-all" className={SECONDARY} disabled={readOnly || removable.removed.length === 0} title={removable.removed.length === 0 ? t('editor.match.revertNone') : undefined} onClick={() => setConfirming(true)}>{t('editor.match.revertAll')}</button>
+              <button type="button" data-testid="match-accept-all" className={SECONDARY} disabled={readOnly || unreviewed.length === 0} onClick={() => { acceptRows(unreviewed); say(''); }}>{t('editor.match.acceptAll')}</button>
+              <button ref={revertButton} type="button" data-testid="match-revert-all" className={SECONDARY} disabled={removable.removed.length === 0} title={removable.removed.length === 0 ? t('editor.match.revertNone') : undefined} onClick={() => setConfirming(true)}>{t('editor.match.revertAll')}</button>
             </div>}
             {confirming && (
               <div
@@ -184,13 +226,14 @@ export function MatchSheet({ onClose }: { onClose: () => void }) {
                 data-testid="match-revert-confirm"
                 onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); closeConfirm(); } }}
               >
-                <p id="match-revert-q" ref={confirmHeading} tabIndex={-1} className={cn('text-sm font-semibold', FOCUS_HEADING)}>{t('editor.match.revertConfirm')}</p>
+                <p id="match-revert-q" ref={confirmHeading} tabIndex={-1} className={cn('text-sm font-semibold', FOCUS_HEADING)}>{t('editor.match.revertConfirm', { count: removable.removed.length })}</p>
                 <p id="match-revert-d" className="mt-1 text-sm text-ink-700">
-                  {t('editor.match.revertRemoves', { count: removable.removed.length })}
-                  {removable.keptAccepted + removable.keptGuests > 0 && <> {t('editor.match.revertKept', { count: removable.keptAccepted + removable.keptGuests })}</>}
+                  {removable.chosen > 0 && <>{t('editor.match.revertChosen', { count: removable.chosen })} </>}
+                  {kept > 0 && <>{t('editor.match.revertKept', { count: kept })} </>}
+                  {t('editor.match.revertHint')}
                 </p>
                 <div className="mt-2 flex gap-2">
-                  <button type="button" className={DANGER} data-testid="match-revert-yes" onClick={() => { revertAll(); setSummary(''); closeConfirm(); }}>{t('editor.match.revertYes')}</button>
+                  <button type="button" className={DANGER} data-testid="match-revert-yes" onClick={doRevertAll}>{t('editor.match.revertYes')}</button>
                   <button type="button" className={SECONDARY} onClick={closeConfirm}>{t('editor.match.cancel')}</button>
                 </div>
               </div>
@@ -207,7 +250,7 @@ export function MatchSheet({ onClose }: { onClose: () => void }) {
                 <h2 id="match-openings-h" className="text-sm font-semibold text-ink-950">{t('editor.match.openings.heading')}</h2>
                 <p data-testid="match-openings-summary" className="text-sm text-ink-700">{t('editor.match.openings.summary', { count: openingOpen })}</p>
                 <div>
-                  <button type="button" data-testid="match-openings-apply-all" className={SECONDARY} disabled={readOnly || pickBusy || bulkStyles.length === 0} onClick={() => { const n = applyOpeningStyles(openingRows); setSummary(t('editor.match.openings.appliedCount', { count: n })); }}>
+                  <button type="button" data-testid="match-openings-apply-all" className={SECONDARY} disabled={readOnly || pickBusy || bulkStyles.length === 0} onClick={() => { const n = applyOpeningStyles(openingRows); say(t('editor.match.openings.appliedCount', { count: n })); }}>
                     {t('editor.match.openings.applyAll')}
                   </button>
                 </div>
@@ -218,8 +261,9 @@ export function MatchSheet({ onClose }: { onClose: () => void }) {
                 </ul>
               </section>
             )}
-            {surfaceRows.length > 0 && <MatchSurfaceSection rows={surfaceRows} readOnly={readOnly} onSummary={setSummary} />}
-            {lightRows.length > 0 && <MatchLightsSection rows={lightRows} readOnly={readOnly} onSummary={setSummary} />}
+            {surfaceRows.length > 0 && <MatchSurfaceSection rows={surfaceRows} readOnly={readOnly} onSummary={say} />}
+            {lightRows.length > 0 && <MatchLightsSection rows={lightRows} readOnly={readOnly} onSummary={say} />}
+            {kitchen.length > 0 && <p data-testid="match-kitchen" className="rounded-lg bg-ink-100 p-3 text-sm text-ink-700">{t('editor.match.kitchen', { count: kitchen.length })}</p>}
             {status === 'PARTIAL' && <p className="text-xs text-ink-700">{t('editor.match.partial')}</p>}
           </>
         )}
@@ -242,7 +286,9 @@ function MatchRowView({ row, label, note, readOnly, onNotes }: { row: MatchRow; 
   const reasonId = `${titleId}-why`;
   const choosing = row.state === 'open' || row.state === 'answered' || row.state === 'placed' || row.state === 'reviewed';
   const candidates = choosing ? entry.candidates.filter((c) => products[c.productId]) : [];
-  const showReason = !!entry.reasonTr && (row.state === 'open' || row.state === 'placed' || row.state === 'reviewed');
+  const reason = reasonText(t, entry);
+  // An AUTO entry that was not placed (the design was not fresh, or it is approximate) must not say it was placed by itself.
+  const showReason = !!reason && !(entry.tier === 'AUTO' && row.state === 'open') && (row.state === 'open' || row.state === 'placed' || row.state === 'reviewed');
   const highlight = (on: boolean) => {
     if (!on) { setHoveredCaptured(null); setHoveredItem(null); return; }
     if (row.itemIds[0]) setHoveredItem(row.itemIds[0]);
@@ -251,7 +297,7 @@ function MatchRowView({ row, label, note, readOnly, onNotes }: { row: MatchRow; 
   /** Runs a row action, drops the 3D highlight and moves focus to the row's heading (the focused button may be gone). */
   const act = (fn: () => void) => { fn(); highlight(false); focusRow(entry.capturedId); };
   const chips: string[] = [];
-  if (row.state === 'placed') chips.push(t('editor.match.chip.proposed'));
+  if (row.state === 'placed') chips.push(entry.tier === 'AUTO' ? t(`editor.match.chip.autoPlaced_${entry.autoBasis ?? 'photo'}`) : t('editor.match.chip.proposed'));
   if (row.state === 'reviewed') chips.push(t('editor.match.chip.reviewed'));
   if (row.state === 'userPlaced') chips.push(t('editor.match.chip.userPlaced'));
   if (row.state === 'hidden') chips.push(t('editor.match.chip.hidden'));
@@ -288,7 +334,7 @@ function MatchRowView({ row, label, note, readOnly, onNotes }: { row: MatchRow; 
               {chips.map((c) => <span key={c} className="rounded-full bg-ink-100 px-2 py-0.5 text-xs text-ink-700">{c}</span>)}
             </p>
           )}
-          {showReason && <p id={reasonId} className="mt-1 text-xs text-ink-700">{entry.reasonTr}</p>}
+          {showReason && <p id={reasonId} className="mt-1 text-xs text-ink-700">{reason}</p>}
         </div>
         <button type="button" className={SECONDARY} aria-label={named('editor.match.show')} onClick={() => showRow(row)}>{t('editor.match.show')}</button>
       </div>
@@ -296,7 +342,7 @@ function MatchRowView({ row, label, note, readOnly, onNotes }: { row: MatchRow; 
       {asking && (
         <div role="group" aria-labelledby={titleId} className="mt-2 flex flex-wrap gap-2" data-testid="match-question">
           {options.map((o) => (
-            <button key={o} type="button" disabled={readOnly} aria-describedby={entry.reasonTr ? reasonId : undefined} data-answer={o} className={SECONDARY} onClick={() => act(() => answerQuestion(row, o))}>
+            <button key={o} type="button" disabled={readOnly} aria-describedby={reason ? reasonId : undefined} data-answer={o} className={SECONDARY} onClick={() => act(() => answerQuestion(row, o))}>
               {t(`editor.match.options.${o}`, { defaultValue: o })}
             </button>
           ))}
@@ -353,8 +399,9 @@ function MatchRowView({ row, label, note, readOnly, onNotes }: { row: MatchRow; 
 
       <div className="mt-2 flex flex-wrap gap-2">
         {row.state === 'placed' && <button type="button" disabled={readOnly} className={SECONDARY} aria-label={named('editor.match.accept')} onClick={() => act(() => acceptRows([row]))}>{t('editor.match.accept')}</button>}
-        {(row.state === 'placed' || row.state === 'reviewed') && <button type="button" disabled={readOnly} className={SECONDARY} aria-label={named('editor.match.boxBack')} onClick={() => act(() => onNotes(boxBack(row)))}>{t('editor.match.boxBack')}</button>}
-        {(row.kind === 'choose' || row.kind === 'generic') && row.state === 'open' && <button type="button" disabled={readOnly} className={SECONDARY} aria-label={named('editor.match.keepBox')} onClick={() => act(() => onNotes(keepBox(row)))}>{t('editor.match.keepBox')}</button>}
+        {(row.state === 'placed' || row.state === 'reviewed') && <button type="button" className={SECONDARY} aria-label={named('editor.match.boxBack')} onClick={() => act(() => onNotes(boxBack(row)))}>{t('editor.match.boxBack')}</button>}
+        {(row.kind === 'choose' || row.kind === 'generic') && row.state === 'open' && <button type="button" className={SECONDARY} aria-label={named('editor.match.keepBox')} onClick={() => act(() => onNotes(keepBox(row)))}>{t('editor.match.keepBox')}</button>}
+        {row.state === 'kept' && row.kind !== 'keep' && <button type="button" data-testid="match-reopen-kept" className={SECONDARY} aria-label={named('editor.match.reopenKept')} onClick={() => act(() => reopenKept(row))}>{t('editor.match.reopenKept')}</button>}
       </div>
     </li>
   );

@@ -209,15 +209,21 @@ export function choosePicks(rows: readonly MatchRow[], available: (productId: st
 export interface MatchRevertPlan {
   scene: SceneDocument;
   removed: string[];
-  /** MATCH items left alone: the user accepted them, or products sit on them. */
-  keptAccepted: number;
+  /** Of the removed items, how many the user had confirmed or swapped himself (the confirmation says so: "siz seçtiğiniz"). */
+  chosen: number;
+  /** Surface guests (the user's own tap on a chip): never removed. */
+  keptSurface: number;
+  /** MATCH items left alone because products sit on them. */
   keptGuests: number;
+  /** The scanned object each removed item stood for (to record `reverted` and to restore the decisions on "Geri al"). */
+  capturedIds: string[];
 }
 
 /**
- * "Tümünü geri al" (spec 3.4): removes the MATCH items the user has not accepted (nor swapped) and that carry no guests, clears their
- * scan replacements and un-hides the boxes of a merged curtain run. `only` (a row's "Kutuya dön") removes exactly those items whatever
- * their state. `remove` is the store's item removal (lighting entries, fixtures, replacements); it is injected so this stays pure.
+ * "Tümünü geri al" (the owner's one action): removes EVERY MATCH item that replaced a scanned box, the ones the user tapped included, clears their
+ * scan replacements and un-hides the boxes of a merged curtain run. Left alone: items that carry products (the user's own, named in the
+ * confirmation) and surface guests. `only` (a row's "Kutuya dön" or the banner's "Geri al") removes exactly those items. `remove` is the store's item
+ * removal (lighting entries, fixtures, replacements); it is injected so this stays pure.
  */
 export function planMatchRevert(
   ctx: {
@@ -232,23 +238,23 @@ export function planMatchRevert(
   const capturedOf = new Map<string, string>();
   for (const edit of scene.capturedEdits ?? []) if (edit.replacedByItemId) capturedOf.set(edit.replacedByItemId, edit.capturedId);
   const removed: string[] = [];
-  let keptAccepted = 0;
+  let chosen = 0;
+  let keptSurface = 0;
   let keptGuests = 0;
   for (const id of only ?? matchedItemIds(scene)) {
     const item = scene.items.find((i) => i.id === id);
     if (!item || item.origin !== 'MATCH') continue;
     // A surface guest (MATCH, owner decision 2026-11-15) replaces no scanned object: it comes from the user's own tap (a keyed chip, state accepted),
     // so neither the bulk revert nor a row's "Kutuya dön" removes it.
-    if (!capturedOf.has(id) && item.anchor === 'SURFACE' && item.parentItemId !== undefined) { if (!only) keptAccepted++; continue; }
+    if (!capturedOf.has(id) && item.anchor === 'SURFACE' && item.parentItemId !== undefined) { if (!only) keptSurface++; continue; }
     // Products the user put on a matched item are never removed with it (neither by the bulk revert nor by a row's "Kutuya dön").
     if (guestsOf(scene, id).length > 0) { keptGuests++; continue; }
-    if (!only) {
-      const state = ctx.decisions?.entries[capturedOf.get(id) ?? '']?.state;
-      if (state === 'accepted' || state === 'swapped') { keptAccepted++; continue; }
-    }
+    const state = ctx.decisions?.entries[capturedOf.get(id) ?? '']?.state;
+    if (state === 'accepted' || state === 'swapped') chosen++;
     removed.push(id);
   }
-  if (removed.length === 0) return { scene, removed, keptAccepted, keptGuests };
+  const capturedIds = removed.flatMap((id) => (capturedOf.has(id) ? [capturedOf.get(id)!] : []));
+  if (removed.length === 0) return { scene, removed, chosen, keptSurface, keptGuests, capturedIds };
   let next = ctx.remove(scene, new Set(removed));
   const entries = new Map((ctx.proposal?.entries ?? []).map((e) => [e.capturedId, e]));
   for (const id of removed) {
@@ -257,5 +263,5 @@ export function planMatchRevert(
       if (memberId !== leader && capturedEditFor(next, memberId)?.hidden) next = withCapturedEdit(next, memberId, { hidden: undefined });
     }
   }
-  return { scene: next, removed, keptAccepted, keptGuests };
+  return { scene: next, removed, chosen, keptSurface, keptGuests, capturedIds };
 }

@@ -226,7 +226,7 @@ describe('M9-4 P2 doors and windows in the review sheet', () => {
   });
 
   it('an openings-only proposal says so: neutral banner, no object summary or object bulk buttons', () => {
-    expect(q('[data-testid="match-summary"]')).toBeNull();
+    expect(q('[data-testid="match-summary"]')!.textContent).toBe('3 öneri sizi bekliyor'); // the banner's own count
     expect(q('[data-testid="match-place-all"]')).toBeNull();
     set({ sheet: null });
     expect(q('[data-testid="match-banner"]')!.textContent).toContain('Kapı ve pencereler için öneriler hazır (3)');

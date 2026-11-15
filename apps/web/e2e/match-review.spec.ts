@@ -90,11 +90,11 @@ test('review sheet: banner, place a group, Hangisi? hide, bulk revert (one undo 
   await sofa.getByRole('button', { name: 'Yerleştir: Koltuk Beta' }).click();
   await expect(sofa).toHaveAttribute('data-row-state', 'reviewed');
 
-  // "Tümünü yerleştir" places the chair group (two boxes, one product) as "Önerildi".
+  // "Tümünü yerleştir" places the chair group (two boxes, one product) as "Onay bekliyor".
   await page.getByTestId('match-place-all').click();
   const chairs = page.locator('[data-testid="match-row"][data-captured-id="c1"]');
   await expect(chairs).toHaveAttribute('data-row-state', 'placed');
-  await expect(chairs).toContainText('Önerildi');
+  await expect(chairs).toContainText('Onay bekliyor');
 
   // R1 has no preselected answer; Hiçbiri hides the box.
   const hood = page.locator('[data-testid="match-row"][data-captured-id="hood"]');
@@ -103,15 +103,20 @@ test('review sheet: banner, place a group, Hangisi? hide, bulk revert (one undo 
   await hood.locator('[data-answer="none"]').click();
   await expect(hood).toHaveAttribute('data-row-state', 'hidden');
 
-  // Tümünü geri al: the chairs go back to boxes, the accepted sofa stays and the dialog says so.
+  // Tümünü geri al: ONE action returns every matcher item, the sofa the user tapped included; the dialog counts them, the result line can undo it.
   await page.getByTestId('match-revert-all').click();
-  await expect(page.getByTestId('match-revert-confirm')).toContainText('1 eşya kalacak');
+  await expect(page.getByTestId('match-revert-confirm')).toContainText('Yerleştirilen 3 eşya kaldırılıp taramadaki kutuları geri konsun mu');
+  await expect(page.getByTestId('match-revert-confirm')).toContainText('Bunlardan 1 tanesini siz seçmiştiniz');
   await page.getByTestId('match-revert-yes').click();
   await expect(chairs).toHaveAttribute('data-row-state', 'open');
+  await expect(sofa).toHaveAttribute('data-row-state', 'open');
+  await expect(page.getByTestId('match-result')).toContainText('3 eşya kutularına döndü.');
+  await page.getByTestId('match-result-undo').click();
   await expect(sofa).toHaveAttribute('data-row-state', 'reviewed');
 
-  // Review decisions went to the API in batches (sofa accepted).
+  // Review decisions went to the API in batches (sofa accepted, then reverted by the bulk revert, then accepted again by its undo).
   await expect.poll(() => JSON.stringify(calls.patch)).toContain('"state":"accepted"');
+  await expect.poll(() => JSON.stringify(calls.patch)).toContain('"state":"reverted"');
   // No horizontal overflow on the phone.
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 });

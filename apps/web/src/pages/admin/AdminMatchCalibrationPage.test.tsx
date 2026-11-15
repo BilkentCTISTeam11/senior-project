@@ -207,3 +207,25 @@ it('Thresholds tab with no photo labels says "insufficient" and cannot propose',
   expect(container.textContent).toContain(en.admin.matchCal.thresholds.insufficient);
   expect((button(en.admin.matchCal.thresholds.propose) as HTMLButtonElement).disabled).toBe(true);
 });
+
+it('M9-5: an approval with autoApply says the matcher READS the table; only an older record-only approval says it is a record, and neither says the matcher ignores approvals', async () => {
+  await mount();
+  const approved = (autoApply: boolean): ThresholdConfig => ({ ...proposed, status: 'APPROVED', params: { ...proposed.params, autoApply }, decidedAt: '2026-11-14T12:00:00.000Z' });
+  const withApproved = (config: ThresholdConfig) => mocks.api.mockImplementation(async (url: string) => (
+    url.endsWith('/status') ? { matcherVersion: 'p1b.0', sourceAccounts: 1, rooms: 1, minN: 5, minPrecision: 0.9, approved: config, proposed: null }
+      : url.endsWith('/thresholds/configs') ? [config]
+        : url.includes('/thresholds') ? report
+          : { items: [], nextCursor: null, progress: { total: 0, labelled: 0, skipped: 0, remaining: 0 } }));
+  withApproved(approved(true));
+  await click(button(en.admin.matchCal.tabs.thresholds));
+  await client.invalidateQueries();
+  await settle();
+  expect(container.textContent).toContain('The matcher reads this table');
+  expect(container.textContent).not.toContain('does not read this table');
+  withApproved(approved(false));
+  await client.invalidateQueries();
+  await settle();
+  expect(container.textContent).toContain('record only');
+  expect(container.textContent).toContain('propose the table again');
+  expect(container.textContent).not.toContain('the matcher does not read');
+});

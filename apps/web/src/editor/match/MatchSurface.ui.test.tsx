@@ -9,13 +9,13 @@ import { DEFAULT_SPOT_PRODUCT_ID } from '@keyif/scene-engine';
 import { emptyScene, type PlacedItem } from '@keyif/scene-schema';
 import { testI18n } from '../../test-i18n';
 import { useEditorStore } from '../editor.store';
-import { getCarrierLookup } from './carrierPlacement';
+import { getCarrierLookup, setCarrierLookup, setCarrierProducts, setOnKeyPlaced } from './carrierPlacement';
 import { MatchSheet } from '../sheets/MatchSheet';
 import { PENDING_TRAY_MAX, resetPendingStorageForTests } from '../pendingPlacements';
 import { MatchBanner } from './MatchBanner';
 import { resetMatchQueueForTests, useMatchStore } from './match.store';
 import { entry, obj, product, proposalOf, scanRoom, surfaceCand, surfaceId, surfaceItem } from './matchTestKit';
-import { useMatchProposal } from './useMatchProposal';
+import { carrierLookupFor, carrierProductsFor, keyPlacedDecision, useMatchProposal } from './useMatchProposal';
 
 const mocks = vi.hoisted(() => ({ patch: vi.fn(), fetchProducts: vi.fn(), fetchMatch: vi.fn() }));
 vi.mock('./match.api', async (orig) => ({ ...(await orig<Record<string, unknown>>()), patchMatchDecisions: mocks.patch, fetchMatch: mocks.fetchMatch, matchWebEnabled: () => true }));
@@ -124,7 +124,7 @@ describe('M9-4 P3 surface section', () => {
     click(q('[data-testid="match-surface-add"]'));
     await flush();
     expect(state().pendingPlacements).toEqual([1, 2].map((n) => ({ id: `pend-${surfaceId(n)}`, productId: B, source: 'b1', key: surfaceId(n) })));
-    expect(q('[data-testid="match-result"]')!.textContent).toBe("Kırlent × 2: 2 eşya Yerleştirilecekler'e eklendi. Taranan kanepe, masa gibi bir eşyanın üstündekileri yerleştirmeden önce o eşyayı bir ürünle değiştir.");
+    expect(q('[data-testid="match-result"]')!.textContent).toBe("Kırlent × 2: 2 eşya Yerleştirilecekler'e eklendi. Önce kanepe için bir ürün seçin; sonra Yerleştirilecekler'den yerleştirebilirsiniz.");
     expect(state().scene).toBe(scene);
     expect(row('cushion')!.getAttribute('data-row-state')).toBe('added');
     expect([...row('cushion')!.querySelectorAll('[data-testid="match-surface-item"]')].every((l) => l.textContent!.includes("Yerleştirilecekler'de"))).toBe(true);
@@ -138,7 +138,7 @@ describe('M9-4 P3 surface section', () => {
     click(q('[data-testid="match-surface-add"]'));
     await flush();
     expect(state().pendingPlacements).toHaveLength(PENDING_TRAY_MAX);
-    expect(q('[data-testid="match-result"]')!.textContent).toBe("Kırlent × 2: 1 eşya Yerleştirilecekler'e eklendi. 1 eşya eklenemedi: liste dolu ya da ürün yerleştirilemiyor. Taranan kanepe, masa gibi bir eşyanın üstündekileri yerleştirmeden önce o eşyayı bir ürünle değiştir.");
+    expect(q('[data-testid="match-result"]')!.textContent).toBe("Kırlent × 2: 1 eşya Yerleştirilecekler'e eklendi. 1 eşya eklenemedi: liste dolu ya da ürün yerleştirilemiyor. Önce kanepe için bir ürün seçin; sonra Yerleştirilecekler'den yerleştirebilirsiniz.");
   });
 
   it('"Gerek yok" records kept without a scene change and collapses the row; "Yeniden göster" reopens it', async () => {
@@ -223,14 +223,60 @@ describe('M9-4 P3 surface section: review fixes', () => {
 
   it('the add status says a not yet replaced sofa/table must be replaced first, and drops the sentence when the carrier was replaced', async () => {
     await mount({ surfaceItems: [same[0]!] });
+    expect(q('[data-testid="match-surface-waiting"]')!.textContent).toContain('Önce kanepe için bir ürün seçin');
     click(q('[data-testid="match-surface-add"]'));
     await flush();
-    expect(q('[data-testid="match-result"]')!.textContent).toContain('o eşyayı bir ürünle değiştir');
-    const scene = { ...emptyScene('room'), capturedEdits: [{ capturedId: 'sofa-1', replacedByItemId: 'x' }] };
-    await mount({ surfaceItems: [same[0]!], scene });
-    click(q('[data-testid="match-surface-add"]'));
+    expect(q('[data-testid="match-result"]')!.textContent).toContain('Önce kanepe için bir ürün seçin');
+    await mount({ surfaceItems: [same[0]!], scene: sofaScene() });
+    expect(q('[data-testid="match-surface-add"]')).toBeNull(); // nothing waits for a carrier any more: the one tap is the way
+    expect(q('[data-testid="match-surface-waiting"]')).toBeNull();
+  });
+});
+
+/** The scene of a design where the scanned sofa is already a (matcher) product, big enough to carry a cushion. */
+const sofaScene = () => ({
+  ...emptyScene('room'),
+  items: [{ id: 'host', productId: 'host-p', variantId: null, assetVersion: 1, anchor: 'FLOOR' as const, position: { x: 2, y: 0, z: 2 }, rotationY: 0, origin: 'MATCH' as const }],
+  capturedEdits: [{ capturedId: 'sofa-1', replacedByItemId: 'host' }],
+});
+
+describe('M9-5 surface items in one tap', () => {
+  const cushions = [1, 2].map((n) => surfaceItem(n, { candidates: [surfaceCand(A, 3)] }));
+  const mountReady = async (items = cushions) => {
+    await mount({ surfaceItems: items, scene: sofaScene() });
+    state().addProducts([product('host-p', { width: 2, depth: 0.9, height: 0.8, carriesItems: true })]);
+    useMatchStore.setState({ proposal: proposalOf([], [], items), runId: 'r1', status: 'READY' });
+    setCarrierLookup(carrierLookupFor);
+    setCarrierProducts(carrierProductsFor);
+    setOnKeyPlaced(keyPlacedDecision);
+  };
+  afterEach(() => { setCarrierLookup(null); setCarrierProducts(null); setOnKeyPlaced(null); });
+
+  it('with the carrier already a product, "Yerleştir" puts every item of the row on it in one tap (matcher origin, accepted decisions) and the result line can undo it', async () => {
+    await mountReady();
+    expect(q('[data-testid="match-surface-add"]')).toBeNull();
+    expect(q('[data-testid="match-surface-waiting"]')).toBeNull();
+    const past = state().past.length;
+    click(q('[data-testid="match-surface-place"]'));
     await flush();
-    expect(q('[data-testid="match-result"]')!.textContent).not.toContain('değiştir');
+    const guests = state().scene!.items.filter((i) => i.parentItemId === 'host');
+    expect(guests).toHaveLength(2);
+    expect(guests.every((g) => g.origin === 'MATCH' && g.productId === A)).toBe(true);
+    expect(state().past.length).toBe(past + 2); // one commit per guest (the tray's own placement)
+    expect(state().pendingPlacements).toEqual([]);
+    expect(useMatchStore.getState().design?.entries[surfaceId(1)]?.state).toBe('accepted');
+    expect(row('cushion')!.getAttribute('data-row-state')).toBe('added');
+    expect(q('[data-testid="match-result"]')!.textContent).toContain('2 eşya, üstünde durduğu eşyanın üzerine yerleştirildi');
+    // One "Geri al" takes both guests back (two commits).
+    click(q('[data-testid="match-result-undo"]'));
+    expect(state().scene!.items.filter((i) => i.parentItemId === 'host')).toHaveLength(0);
+  });
+
+  it('with the carrier still a scanned box the row says which object needs a product first and keeps the tray path', async () => {
+    await mount({ surfaceItems: cushions });
+    expect(q('[data-testid="match-surface-place"]')).toBeNull();
+    expect(q('[data-testid="match-surface-waiting"]')!.textContent).toBe('Önce kanepe için bir ürün seçin (yukarıdaki listeden); sonra bu eşyalar yerleştirilebilir.');
+    expect(q('[data-testid="match-surface-add"]')).not.toBeNull();
   });
 });
 
@@ -244,14 +290,14 @@ describe('M9-4 P3 lights section', () => {
 
   it('counts scanned lights per class with the fixed note, and offers no default-spot removal while nothing is placed', async () => {
     await mount({ surfaceItems: [], entries, scene: withSpots(false) });
-    expect(qa('[data-testid="match-light-row"]').map((r) => r.textContent)).toEqual(['Spot: taramada 2 · tavana yerleştirilen 0', 'Aplik: taramada 1 · duvara yerleştirilen 0']);
-    expect(q('[data-testid="match-lights-note"]')!.textContent).toBe('Algılama gerçek sayıdan az bulabilir; eksik ışıkları Işık aracından ekleyebilirsin');
+    expect(qa('[data-testid="match-light-line"]').map((r) => r.textContent)).toEqual(['Spot: 2 görüldü, 0 yerleştirildi', 'Aplik: 1 görüldü, 0 yerleştirildi']);
+    expect(q('[data-testid="match-lights-note"]')!.textContent).toBe('Tarama bazı ışıkları görmemiş olabilir; eksik olanları Işık aracından ekleyebilirsiniz.');
     expect(q('[data-testid="match-lights-remove-defaults"]')).toBeNull();
   });
 
   it('the removal is offered only with a placed scanned light and default spots; rendering never calls it, a tap removes them in one undo step', async () => {
     await mount({ surfaceItems: [], entries, scene: withSpots(true, 2) });
-    expect(q('[data-testid="match-light-row"]')!.textContent).toBe('Spot: taramada 2 · tavana yerleştirilen 1');
+    expect(q('[data-testid="match-light-line"]')!.textContent).toBe('Spot: 2 görüldü, 1 yerleştirildi');
     expect(state().scene!.items.filter((i) => i.productId === DEFAULT_SPOT_PRODUCT_ID)).toHaveLength(2);
     expect(state().past.length).toBe(0);
     const button = q('[data-testid="match-lights-remove-defaults"]')!;
@@ -260,7 +306,7 @@ describe('M9-4 P3 lights section', () => {
     click(button);
     expect(state().scene!.items.map((i) => i.id)).toEqual(['m1']);
     expect(state().past.length).toBe(1);
-    expect(q('[data-testid="match-result"]')!.textContent).toBe('2 varsayılan spot kaldırıldı. Geri alabilirsin.');
+    expect(q('[data-testid="match-result"]')!.textContent).toBe('2 varsayılan spot kaldırıldı. Geri alabilirsiniz.');
     expect(q('[data-testid="match-lights-remove-defaults"]')).toBeNull();
     state().undo();
     expect(state().scene!.items).toHaveLength(3);
@@ -270,11 +316,11 @@ describe('M9-4 P3 lights section', () => {
     const base = withSpots(false, 2);
     const sconce = { ...base, items: [...base.items, matchSpot('m2')], capturedEdits: [{ capturedId: 'sc1', replacedByItemId: 'm2' }] };
     await mount({ surfaceItems: [], entries, scene: sconce });
-    expect(qa('[data-testid="match-light-row"]').map((r) => r.textContent)).toEqual(['Spot: taramada 2 · tavana yerleştirilen 0', 'Aplik: taramada 1 · duvara yerleştirilen 1']);
+    expect(qa('[data-testid="match-light-line"]').map((r) => r.textContent)).toEqual(['Spot: 2 görüldü, 0 yerleştirildi', 'Aplik: 1 görüldü, 1 yerleştirildi']);
     expect(q('[data-testid="match-lights-remove-defaults"]')).toBeNull();
     await mount({ surfaceItems: [], entries, scene: withSpots(true, 1) });
     expect(q('[data-testid="match-lights-remove-defaults"]')!.parentElement!.textContent).toContain('Taramadaki 2 tavan ışığından 1 tanesi yerleştirildi');
-    expect(q('[data-testid="match-lights-remove-defaults"]')!.parentElement!.textContent).toContain('Geri alabilirsin');
+    expect(q('[data-testid="match-lights-remove-defaults"]')!.parentElement!.textContent).toContain('Geri alabilirsiniz');
   });
 
   it('no default spots (or none placed) means no button, and the section is read-only while stale', async () => {

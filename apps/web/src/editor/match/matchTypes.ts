@@ -42,6 +42,8 @@ export interface MatchEntry {
   place: { x: number; z: number; width: number; members: string[] } | null;
   reasonCode: string;
   reasonTr: string;
+  /** Only on an AUTO entry: what the matcher's own check stood on. Absent for any other tier and for a value this build does not know (never fails the entry). */
+  autoBasis?: 'size' | 'photo';
 }
 
 /** M9-4 P2: the proposal for one door or window of the room (additive `openings[]` of proposal v1). */
@@ -221,6 +223,7 @@ function parseEntry(v: unknown): MatchEntry | null {
     place,
     reasonCode: typeof v.reasonCode === 'string' ? v.reasonCode : '',
     reasonTr: typeof v.reasonTr === 'string' ? v.reasonTr.slice(0, 200) : '',
+    ...(v.autoBasis === 'size' || v.autoBasis === 'photo' ? { autoBasis: v.autoBasis } : {}),
   };
 }
 

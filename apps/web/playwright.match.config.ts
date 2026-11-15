@@ -10,7 +10,7 @@ const port = process.env.MATCH_WEB_PORT ?? '5674';
 
 export default defineConfig({
   testDir: './e2e',
-  testMatch: 'match-review.spec.ts',
+  testMatch: ['match-review.spec.ts', 'match-phone.spec.ts'],
   timeout: 60_000,
   fullyParallel: false,
   workers: 1,

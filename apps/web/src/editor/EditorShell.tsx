@@ -24,6 +24,7 @@ import { IssuesSheet } from './sheets/IssuesSheet';
 import { GuestListSheet } from './sheets/GuestListSheet';
 import { MatchSheet } from './sheets/MatchSheet';
 import { MatchBanner } from './match/MatchBanner';
+import { MatchEntryChip } from './match/MatchEntryChip';
 import { FloorPlanView } from './FloorPlanView';
 import { AiPreviewBanner, AiRuntime, AiSheet, AiStatusPill } from './sheets/AiSheet';
 import { CatalogSheet } from './sheets/CatalogSheet';
@@ -252,6 +253,7 @@ export function EditorShell({
       </div>
 
       {/* Notices: save errors, validation badges (FR-DSN-26), elevation wall switcher (FR-DSN-25). */}
+      {/* M9-5 W2: the match banner, chip and unsaved line stay clear of the tool rail below md (they leave 60 px on the right), so their tap targets are never under a floating button. */}
       <div className="pointer-events-none absolute left-1/2 top-[68px] z-10 flex w-[min(92vw,640px)] -translate-x-1/2 flex-col items-center gap-1.5 md:top-24">
         <PlacementNotice />
         {placeNotice && (
@@ -265,6 +267,7 @@ export function EditorShell({
           </Alert>
         )}
         <MatchBanner />
+        <MatchEntryChip />
         {saveError && (
           <div className="pointer-events-auto w-full">
             <Alert tone="danger">
