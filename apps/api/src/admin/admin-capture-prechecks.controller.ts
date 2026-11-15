@@ -41,7 +41,8 @@ class DeclaredRatios {
 class AdminPrecheckItem implements AdminPrecheck {
   @ApiProperty({ type: 'string', format: 'uuid', nullable: true }) id!: string | null;
   @ApiProperty({ format: 'date-time' }) createdAt!: string;
-  @ApiProperty({ enum: PRECHECK_SOURCES }) source!: PrecheckSource;
+  @ApiProperty({ type: 'string', enum: [...PRECHECK_SOURCES], nullable: true, description: 'The stored source; null when it is not one of the list (never a default)' })
+  source!: PrecheckSource | null;
   @ApiProperty() promptVersion!: string;
   @ApiProperty() model!: string;
   @ApiProperty({ type: AdminPrecheckRead, nullable: true, description: 'What the model read from the photos, as stored; null for a row that cannot be read back' })

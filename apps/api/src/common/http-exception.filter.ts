@@ -35,6 +35,11 @@ export class HttpExceptionFilter implements ExceptionFilter {
     const res = host.switchToHttp().getResponse<Response>();
     const body = this.toBody(exception);
     if (body.statusCode >= 500) this.log.error({ err: exception }, body.message);
+    this.write(res, body);
+  }
+
+  /** How the body is sent. A route with stricter response rules (a private image proxy) overrides this one step. */
+  protected write(res: Response, body: ErrorBody): void {
     res.status(body.statusCode).json(body);
   }
 

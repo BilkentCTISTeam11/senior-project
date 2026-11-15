@@ -160,3 +160,37 @@ describe('CaptureJudgeStore.candidates (M3, M1)', () => {
     expect(calls[0]!.values).toContain('AND a.id > ?');
   });
 });
+
+describe('CaptureJudgeStore.enrolmentFacts (OC-09 A1)', () => {
+  it('is one read-only statement that counts as the enrolment counts and reads the vendor\'s deferred row as the candidates do', async () => {
+    const calls: Call[] = [];
+    const until = new Date('2026-12-01T00:00:00.000Z');
+    const nextDay = new Date('2026-11-16T00:00:00.000Z');
+    const query = vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      calls.push(textOf(strings, values));
+      return [{ pending_evidence_id: 'e-old', has_auto_row: true, vendor_today: 4, product_today: 3, next_utc_day: nextDay, vendor_budget_until: until }];
+    });
+    const store = new CaptureJudgeStore({ $queryRaw: query, $executeRaw: vi.fn(), $transaction: vi.fn() } as unknown as PrismaService);
+    expect(await store.enrolmentFacts({ assetId: 'a1', vendorId: 'v1', productId: 'p1', evidenceId: 'e1', promptVersion: 'judge-v1' }))
+      .toEqual({ pendingEvidenceId: 'e-old', hasAutoRow: true, today: { vendor: 4, product: 3 }, nextUtcDay: nextDay, vendorBudgetUntil: until });
+    expect(calls).toHaveLength(1);
+    const { text, values } = calls[0]!;
+    expect(text).not.toMatch(/\b(INSERT|UPDATE|DELETE|FOR UPDATE|pg_advisory)/);
+    // The PENDING row's own set; the AUTO row of the set asked about; today's AUTO rows that are not skipped, twice (vendor, product).
+    expect(text).toMatch(/SELECT j\.evidence_id FROM capture_judgements j WHERE j\.asset_id = \? AND j\.status = 'PENDING'/);
+    expect(text).toMatch(/j\."trigger" = 'AUTO' AND j\.evidence_id = \? AND j\.prompt_version = \?/);
+    expect(text.match(/j\."trigger" = 'AUTO' AND j\.status <> 'SKIPPED' AND j\.created_at >= \?/g)).toHaveLength(2);
+    expect(text).toMatch(/j\.status = 'PENDING' AND j\.failure_code = \? AND j\.next_attempt_at > now\(\)/);
+    expect(values).toEqual(expect.arrayContaining(['a1', 'v1', 'p1', 'e1', 'judge-v1', 'VENDOR_BUDGET']));
+  });
+
+  it('answers "nothing known" when the statement returns no row, and passes a missing set as null', async () => {
+    const query = vi.fn(async (_strings: TemplateStringsArray, ..._values: unknown[]) => []);
+    const store = new CaptureJudgeStore({ $queryRaw: query } as unknown as PrismaService);
+    const facts = await store.enrolmentFacts({ assetId: 'a1', vendorId: null, productId: 'p1', evidenceId: null, promptVersion: 'judge-v1' });
+    expect(facts).toMatchObject({ pendingEvidenceId: null, hasAutoRow: false, today: { vendor: 0, product: 0 }, vendorBudgetUntil: null });
+    expect(facts.nextUtcDay.getTime()).toBeGreaterThan(Date.now());
+    expect(query.mock.calls[0]!.slice(1)).toContain(null);
+  });
+});
+

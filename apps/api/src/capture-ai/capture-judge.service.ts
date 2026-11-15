@@ -135,16 +135,20 @@ export class CaptureJudgeService {
 
   /**
    * OC-09 A1: why one asset has no judgement to show (`judge-review-info.ts`), for the admin detail. `review` is that asset's
-   * admin projection (`adminReviews`). Two reads (the lineage, the live evidence sets); null when the newest row is a judgement
-   * or the asset is gone. Admin routes only: no vendor route calls this.
+   * admin projection (`adminReviews`). Three reads (the lineage, the live evidence sets, one statement on the judgement table);
+   * none when the newest row is a judgement, null then and when the asset is gone. The sets are read for a waiting row too:
+   * a row whose own set is gone will be skipped, not judged. Admin routes only: no vendor route calls this.
    */
   async adminReviewInfo(assetId: string, review: AdminAiReview | null): Promise<AdminAiReviewInfo | null> {
     if (review?.status === 'DONE') return null;
     const lineage = await this.store.lineage(assetId);
     if (!lineage) return null;
-    // With a row the sets are not consulted (the row says what it waits for).
-    const sets = review ? [] : await this.evidence.forAsset(assetId);
-    return adminAiReviewInfo({ review, lineage, gate: this.gate(), sets, requiredConsentVersion: this.requiredConsentVersion });
+    const required = this.requiredConsentVersion;
+    const sets = await this.evidence.forAsset(assetId);
+    const facts = await this.store.enrolmentFacts({
+      assetId, vendorId: lineage.asset.vendorId, productId: lineage.asset.productId, evidenceId: judgeEvidence(sets, required)?.id ?? null, promptVersion: JUDGE_PROMPT_VERSION,
+    });
+    return adminAiReviewInfo({ review, lineage, gate: this.gate(), sets, requiredConsentVersion: required, facts });
   }
 
   /**

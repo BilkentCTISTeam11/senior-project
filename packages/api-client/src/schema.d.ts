@@ -215,7 +215,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** A20: one version with its validation figures, the listing size and the version history. `aiReview` is the AI judge's note (it decides nothing); `aiReviewInfo` says why there is none: state EXPECTED (reason ENROLMENT, REPAIR_CHILD, QUEUED, RETRY, BUDGET, OFF) or NONE (OFF, BUDGET, NOT_A_SCAN, PROCESSING, DECIDED, NO_RENDERS, NO_EVIDENCE, SUPERSEDED, NOT_REVIEWABLE, FAILED, SKIPPED); null when the newest judgement is done */
+        /** A20: one version with its validation figures, the listing size and the version history. `aiReview` is the AI judge's note (it decides nothing); `aiReviewInfo` says why there is none: state EXPECTED (reason ENROLMENT, DAILY_CAP, VENDOR_BUDGET, REPAIR_CHILD, QUEUED, RETRY, HELD, BUDGET, OFF) or NONE (OFF, BUDGET, NOT_A_SCAN, PROCESSING, DECIDED, NO_RENDERS, NO_EVIDENCE, SUPERSEDED, NOT_REVIEWABLE, FAILED, SKIPPED); null when the newest judgement is done. REPAIR_CHILD means: this version, or its repaired child, will be judged. A waiting row that the judge would skip (approved meanwhile, its photos gone, superseded) reads NONE */
         get: operations["AdminAssetsController_detail_v1"];
         put?: never;
         post?: never;
@@ -266,7 +266,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** OC-09: one photo of an opened set, as JPEG bytes through the API (never a storage link). `Cache-Control: private, no-store`, no ETag. 403 EVIDENCE_ROLE_FORBIDDEN for a read-only role (although this is a GET); 403 EVIDENCE_VIEW_REQUIRED until the calling admin has opened the set with `POST …/view`; 404 when the set is not live any more, is not this version's, or has no such frame (then drop every photo of the set); 503 EVIDENCE_STORAGE_UNAVAILABLE; 429 above 60 a minute per admin. */
+        /** OC-09: one photo of an opened set, as JPEG bytes through the API (never a storage link). `Cache-Control: private, no-store` and no ETag, on errors too. 403 EVIDENCE_ROLE_FORBIDDEN for a read-only role (although this is a GET); 403 EVIDENCE_VIEW_REQUIRED until the calling admin has opened the set with `POST …/view`; 404 when the set is not live any more, is not this version's, or has no such frame (then drop every photo of the set); 503 EVIDENCE_STORAGE_UNAVAILABLE; 429 above 60 a minute per admin. */
         get: operations["AdminAssetEvidenceController_frame_v1"];
         put?: never;
         post?: never;
@@ -5410,8 +5410,11 @@ export interface components {
             promptVersion: string;
             /** @description What the model read from the photos, as stored; null for a row that cannot be read back */
             read: components["schemas"]["AdminPrecheckRead"] | null;
-            /** @enum {string} */
-            source: "PHOTOS" | "SCAN_FRAMES";
+            /**
+             * @description The stored source; null when it is not one of the list (never a default)
+             * @enum {string|null}
+             */
+            source: "PHOTOS" | "SCAN_FRAMES" | null;
             /** @description What the vendor is told of this pre-check (the vendor projection itself), with the size declared now */
             vendor: components["schemas"]["CapturePrecheckResponse"] | null;
         };

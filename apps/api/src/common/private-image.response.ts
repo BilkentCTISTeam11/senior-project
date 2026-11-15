@@ -1,4 +1,7 @@
+import { Catch } from '@nestjs/common';
+import { type Response } from 'express';
 import { type ServerResponse } from 'node:http';
+import { type ErrorBody, HttpExceptionFilter } from './http-exception.filter';
 
 /** The image types a private proxy may serve. */
 export const PRIVATE_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
@@ -34,3 +37,25 @@ export function sendPrivateImage(res: ServerResponse, image: { data: Buffer; con
   res.statusCode = 200;
   res.end(image.data);
 }
+
+/**
+ * The errors of a private image route, for `@UseFilters` on that route (it then also catches what the global guards throw for
+ * it: role, throttle). Same body as everywhere (`HttpExceptionFilter`), but `Cache-Control: private, no-store` and no
+ * validator: `res.json` would add a weak ETag, and a cached or revalidated 403 or 404 would outlive the state it described
+ * (a set that was opened since, or a set that died). Written with `res.end`, like the image itself.
+ */
+@Catch()
+export class PrivateImageErrorFilter extends HttpExceptionFilter {
+  protected override write(res: Response, body: ErrorBody): void {
+    const json = Buffer.from(JSON.stringify(body), 'utf8');
+    res.removeHeader('ETag');
+    res.removeHeader('Last-Modified');
+    res.setHeader('Cache-Control', PRIVATE_IMAGE_HEADERS['Cache-Control']);
+    res.setHeader('X-Content-Type-Options', PRIVATE_IMAGE_HEADERS['X-Content-Type-Options']);
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Content-Length', json.length);
+    res.statusCode = body.statusCode;
+    res.end(json);
+  }
+}
+

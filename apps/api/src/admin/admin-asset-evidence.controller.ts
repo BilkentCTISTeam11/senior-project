@@ -1,4 +1,4 @@
-import { Controller, ForbiddenException, Get, Header, HttpCode, NotFoundException, Param, ParseIntPipe, ParseUUIDPipe, Post, Res, ServiceUnavailableException } from '@nestjs/common';
+import { Controller, ForbiddenException, Get, Header, HttpCode, NotFoundException, Param, ParseIntPipe, ParseUUIDPipe, Post, Res, ServiceUnavailableException, UseFilters } from '@nestjs/common';
 import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiProduces, ApiProperty, ApiTags } from '@nestjs/swagger';
 import { type Response } from 'express';
 import { AuditService } from '../audit/audit.service';
@@ -9,7 +9,7 @@ import { CaptureEvidenceService, EVIDENCE_UNAVAILABLE, type EvidenceSet } from '
 import { isObjectProduct } from '../catalog/object-product';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
-import { sendPrivateImage } from '../common/private-image.response';
+import { PrivateImageErrorFilter, sendPrivateImage } from '../common/private-image.response';
 import { Role } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { ThrottlePerUser } from '../rate-limit/per-user-throttle';
@@ -134,30 +134,35 @@ export class AdminAssetEvidenceController {
     const look = await this.prisma.$transaction(async (tx) => {
       // Two presses at once (a double click, two tabs) must not write two records: one admin's looks at one set are serialised.
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`evidence-view:${admin.id}:${set.id}`}, 0))`;
+      // Read again under the lock: a set that died since the check above (approved, withdrawn, expired) is 404 and no look
+      // at it is recorded. The frames returned below are the ones of this read.
+      const current = await this.liveSet(id, evidenceId);
       const earlier = await tx.adminAuditLog.findFirst({ where: viewWhere(admin.id, [set.id]), orderBy: { createdAt: 'asc' }, select: { createdAt: true } });
-      if (earlier) return { firstView: false, viewedAt: earlier.createdAt };
+      if (earlier) return { set: current, firstView: false, viewedAt: earlier.createdAt };
       // The record names the set, the version looked at, its root scan and the product; never a key, a link or a frame.
       const row = await this.audit.record({
-        actorId: admin.id, action: EVIDENCE_VIEW_ACTION, targetType: EVIDENCE_VIEW_TARGET, targetId: set.id, targetLabel: `${asset.product.name} · v${asset.version}`,
-        metadata: { assetId: asset.id, rootAssetId: set.assetId, productId: asset.productId, frameCount: set.frameCount },
+        actorId: admin.id, action: EVIDENCE_VIEW_ACTION, targetType: EVIDENCE_VIEW_TARGET, targetId: current.id, targetLabel: `${asset.product.name} · v${asset.version}`,
+        metadata: { assetId: asset.id, rootAssetId: current.assetId, productId: asset.productId, frameCount: current.frameCount },
       }, tx);
-      return { firstView: true, viewedAt: row.createdAt };
+      return { set: current, firstView: true, viewedAt: row.createdAt };
     });
     return {
-      evidenceId: set.id,
+      evidenceId: look.set.id,
       firstView: look.firstView,
       viewedAt: look.viewedAt.toISOString(),
-      expiresAt: set.expiresAt.toISOString(),
-      frames: set.frames.map((frame, index) => ({ index, width: frame.width, height: frame.height, bytes: frame.bytes })),
+      expiresAt: look.set.expiresAt.toISOString(),
+      frames: look.set.frames.map((frame, index) => ({ index, width: frame.width, height: frame.height, bytes: frame.bytes })),
     };
   }
 
   @Get(':evidenceId/frames/:index')
+  // Errors of this route (thrown here, by a pipe or by a guard) are private no-store and carry no ETag either.
+  @UseFilters(PrivateImageErrorFilter)
   @ThrottlePerUser(EVIDENCE_FRAMES_PER_MINUTE, 60_000)
   @ApiProduces('image/jpeg')
   @ApiOperation({
     summary:
-      'OC-09: one photo of an opened set, as JPEG bytes through the API (never a storage link). `Cache-Control: private, no-store`, no ETag. ' +
+      'OC-09: one photo of an opened set, as JPEG bytes through the API (never a storage link). `Cache-Control: private, no-store` and no ETag, on errors too. ' +
       '403 EVIDENCE_ROLE_FORBIDDEN for a read-only role (although this is a GET); 403 EVIDENCE_VIEW_REQUIRED until the calling admin has opened the set ' +
       'with `POST …/view`; 404 when the set is not live any more, is not this version\'s, or has no such frame (then drop every photo of the set); ' +
       '503 EVIDENCE_STORAGE_UNAVAILABLE; 429 above 60 a minute per admin.',

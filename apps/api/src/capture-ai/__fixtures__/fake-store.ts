@@ -65,6 +65,22 @@ export class FakeJudgeStore {
       .slice(0, limit)
       .map((id) => ({ id }));
   }
+  /** OC-09 A1: as the store's one query answers it (today's AUTO rows that are not skipped, the vendor's deferred row). */
+  async enrolmentFacts(input: { assetId: string; vendorId: string | null; productId: string; evidenceId: string | null; promptVersion: string }) {
+    const now = Date.now();
+    const dayStart = new Date(now).setUTCHours(0, 0, 0, 0);
+    const today = this.rows.filter((row) => row.trigger === 'AUTO' && row.status !== 'SKIPPED' && row.createdAt >= dayStart && row.vendorId === input.vendorId);
+    const pending = this.rows.filter((row) => row.assetId === input.assetId && row.status === 'PENDING').sort((a, b) => b.createdAt - a.createdAt)[0];
+    const deferred = this.rows.filter((row) => row.vendorId === input.vendorId && row.status === 'PENDING' && row.failureCode === JUDGE_VENDOR_BUDGET_CODE && (row.nextAttemptAt ?? 0) > now)
+      .map((row) => row.nextAttemptAt!);
+    return {
+      pendingEvidenceId: pending?.evidenceId ?? null,
+      hasAutoRow: input.evidenceId !== null && this.rows.some((row) => row.assetId === input.assetId && row.evidenceId === input.evidenceId && row.promptVersion === input.promptVersion && row.trigger === 'AUTO'),
+      today: { vendor: today.length, product: today.filter((row) => row.productId === input.productId).length },
+      nextUtcDay: new Date(dayStart + 86_400_000),
+      vendorBudgetUntil: deferred.length > 0 ? new Date(Math.min(...deferred)) : null,
+    };
+  }
   async hasAutoRow(assetId: string, evidenceId: string, promptVersion: string) {
     return this.rows.some((row) => row.assetId === assetId && row.evidenceId === evidenceId && row.promptVersion === promptVersion && row.trigger === 'AUTO');
   }

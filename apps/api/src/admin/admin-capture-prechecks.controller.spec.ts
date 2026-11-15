@@ -160,6 +160,14 @@ describe('OC-09 A3 admin pre-check history', () => {
     expect(body.prechecks[1]!.vendor).toMatchObject({ size: 'MISMATCH', advice: [{ code: 'CHECK_SIZE' }, { code: 'MORE_LIGHT' }] });
   });
 
+  it('sends the stored source or null, never a default: an unknown source is not shown as PHOTOS', async () => {
+    rows = [row(1, { source: 'SCAN_FRAMES' }), row(2, { source: 'PHOTOS' }), row(3, { source: 'VIDEO' }), row(4, { source: '' })];
+    const body = (await get().expect(200)).body as { prechecks: { id: string; source: string | null; read: unknown }[] };
+    expect(body.prechecks.map((item) => [item.id, item.source])).toEqual([['row-004', null], ['row-003', null], ['row-002', 'PHOTOS'], ['row-001', 'SCAN_FRAMES']]);
+    // What the model read is still shown for a row whose source is unknown.
+    expect(body.prechecks[1]!.read).toMatchObject({ route: 'SCAN' });
+  });
+
   it('no pre-check: an empty list; an unknown or non-object product: 404; a bad id: 400', async () => {
     expect((await get().expect(200)).body).toMatchObject({ productId: PRODUCT, prechecks: [] });
     expect((await get('0192f3a4-5b6c-7d8e-9f01-0000000000ff').expect(404)).body).toMatchObject({ code: 'NOT_FOUND' });

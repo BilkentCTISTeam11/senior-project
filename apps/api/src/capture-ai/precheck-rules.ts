@@ -6,7 +6,7 @@ import {
 } from '@keyif/scene-schema';
 import type { AiImageBlock, AiInputMessage } from '../ai/ai.types';
 import type { StoredPrecheck } from './precheck-answer';
-import { precheckPhotoLabel, type PrecheckSource } from './precheck-prompt';
+import { PRECHECK_SOURCES, precheckPhotoLabel, type PrecheckSource } from './precheck-prompt';
 
 /**
  * OC-08c: the decisions of the pre-check as pure functions, so each rule of the spec (part 2 "Pre-check") and of OC-00 rule 17
@@ -222,7 +222,8 @@ export const PRECHECK_HISTORY_MAX = 50;
 export interface AdminPrecheck {
   id: string | null;
   createdAt: string;
-  source: PrecheckSource;
+  /** The stored source, or null when it is not one of the list: never a default. */
+  source: PrecheckSource | null;
   promptVersion: string;
   model: string;
   read: StoredPrecheck | null;
@@ -236,7 +237,7 @@ export function adminPrecheck(row: AdminPrecheckRow, declared: DeclaredSize): Ad
   return {
     id: row.id,
     createdAt: row.createdAt.toISOString(),
-    source: row.source === 'SCAN_FRAMES' ? 'SCAN_FRAMES' : 'PHOTOS',
+    source: member(PRECHECK_SOURCES, row.source),
     promptVersion: row.promptVersion,
     model: row.model,
     read: storedPrecheckOf(row),

@@ -55,6 +55,22 @@ export interface JudgementRow {
   finishedAt: Date | null;
 }
 
+/**
+ * OC-09 A1: what the admin's "why no judgement" needs from this table, for one asset (`enrolmentFacts`).
+ */
+export interface JudgeEnrolmentFacts {
+  /** The evidence set of the asset's PENDING row (at most one exists); null when there is none or its set's row is gone. */
+  pendingEvidenceId: string | null;
+  /** Whether the asset already has an AUTO row for the set asked about and this prompt version (it is then not enrolled again). */
+  hasAutoRow: boolean;
+  /** The vendor's and the product's AUTO rows of today that are not skipped, as `enrol` counts them against the daily caps. */
+  today: { vendor: number; product: number };
+  /** The next UTC midnight: when the daily caps start again. */
+  nextUtcDay: Date;
+  /** Set while a row of this vendor is deferred to the next UTC month at the vendor's own ceiling: that month's start. */
+  vendorBudgetUntil: Date | null;
+}
+
 export type EnrolOutcome = { kind: 'INSERTED'; id: string } | { kind: 'CAPPED' } | { kind: 'CONFLICT' };
 
 /** The start of the current UTC day, as a timestamptz (rows' `created_at` are written with `now()`). */
@@ -158,6 +174,36 @@ export class CaptureJudgeStore {
     const rows = await this.prisma.$queryRaw<{ id: string }[]>`
       SELECT id FROM capture_judgements WHERE asset_id = ${assetId} AND evidence_id = ${evidenceId} AND prompt_version = ${promptVersion} AND "trigger" = 'AUTO' LIMIT 1`;
     return rows.length > 0;
+  }
+
+  /**
+   * OC-09 A1: one statement, read only. `evidenceId` is the newest usable live set of the asset (null when there is none).
+   * The counts are `enrol`'s own (AUTO rows of today that are not SKIPPED, by the vendor of the row's product), the deferred
+   * row is `candidates`' own `vendors_at_ceiling`, so the admin is told what the enrolment will do.
+   */
+  async enrolmentFacts(input: { assetId: string; vendorId: string | null; productId: string; evidenceId: string | null; promptVersion: string }): Promise<JudgeEnrolmentFacts> {
+    const [row] = await this.prisma.$queryRaw<{
+      pending_evidence_id: string | null; has_auto_row: boolean; vendor_today: number; product_today: number; next_utc_day: Date; vendor_budget_until: Date | null;
+    }[]>`
+      SELECT
+        (SELECT j.evidence_id FROM capture_judgements j WHERE j.asset_id = ${input.assetId} AND j.status = 'PENDING'
+          ORDER BY j.created_at DESC, j.id DESC LIMIT 1) AS pending_evidence_id,
+        EXISTS (SELECT 1 FROM capture_judgements j WHERE j.asset_id = ${input.assetId} AND j."trigger" = 'AUTO'
+          AND j.evidence_id = ${input.evidenceId} AND j.prompt_version = ${input.promptVersion}) AS has_auto_row,
+        (SELECT count(*)::int FROM capture_judgements j JOIN assets_3d a ON a.id = j.asset_id JOIN products p ON p.id = a.product_id
+          WHERE p.vendor_id = ${input.vendorId} AND j."trigger" = 'AUTO' AND j.status <> 'SKIPPED' AND j.created_at >= ${UTC_DAY_START}) AS vendor_today,
+        (SELECT count(*)::int FROM capture_judgements j JOIN assets_3d a ON a.id = j.asset_id JOIN products p ON p.id = a.product_id
+          WHERE p.vendor_id = ${input.vendorId} AND p.id = ${input.productId} AND j."trigger" = 'AUTO' AND j.status <> 'SKIPPED' AND j.created_at >= ${UTC_DAY_START}) AS product_today,
+        (${UTC_DAY_START} + interval '1 day') AS next_utc_day,
+        (SELECT min(j.next_attempt_at) FROM capture_judgements j JOIN assets_3d a ON a.id = j.asset_id JOIN products p ON p.id = a.product_id
+          WHERE p.vendor_id = ${input.vendorId} AND j.status = 'PENDING' AND j.failure_code = ${JUDGE_VENDOR_BUDGET_CODE} AND j.next_attempt_at > now()) AS vendor_budget_until`;
+    return {
+      pendingEvidenceId: row?.pending_evidence_id ?? null,
+      hasAutoRow: row?.has_auto_row === true,
+      today: { vendor: row?.vendor_today ?? 0, product: row?.product_today ?? 0 },
+      nextUtcDay: row?.next_utc_day ?? new Date(new Date().setUTCHours(24, 0, 0, 0)),
+      vendorBudgetUntil: row?.vendor_budget_until ?? null,
+    };
   }
 
   /**

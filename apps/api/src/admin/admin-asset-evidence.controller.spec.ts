@@ -287,6 +287,17 @@ describe('OC-09 A2 admin evidence routes', () => {
       expect(audits).toHaveLength(1);
     });
 
+    it('a set that dies between the first check and the lock (approved, withdrawn) is 404 and is not recorded: it is read again under the lock', async () => {
+      forAsset.mockImplementationOnce(async () => [set(SET, ROOT)]);
+      live = [];
+      expect((await view('moderator').expect(404)).body).toMatchObject({ code: 'NOT_FOUND' });
+      expect(audits).toEqual([]);
+      expect(client.adminAuditLog.create).not.toHaveBeenCalled();
+      // The second read is the one after the advisory lock.
+      expect(forAsset).toHaveBeenCalledTimes(2);
+      expect(locks).toEqual([`evidence-view:moderator:${SET}`]);
+    });
+
     it('a look at a set that is not live, or not this version\'s, is 404 and is not recorded; storage off is 503 and not recorded', async () => {
       expect((await view('moderator', ROOT, FOREIGN_SET).expect(404)).body).toMatchObject({ code: 'NOT_FOUND' });
       await view('moderator', OTHER, SET).expect(404);
@@ -337,6 +348,35 @@ describe('OC-09 A2 admin evidence routes', () => {
       await frame('moderator', 0, OTHER, FOREIGN_SET).expect(200);
     });
 
+    it('every error of the frame route is private no-store and carries no validator, whoever refused it (guard, pipe, handler, throttle)', async () => {
+      const errors: [string, () => request.Test, number, string][] = [
+        ['a vendor token (role guard)', () => frame('vendor-user', 0, ROOT, SET, 'VENDOR_USER'), 403, 'ROLE_FORBIDDEN'],
+        ['an admin outside the area (role guard)', () => frame('editor'), 403, 'ADMIN_AREA_FORBIDDEN'],
+        ['a read-only role (handler)', () => frame('analyst'), 403, 'EVIDENCE_ROLE_FORBIDDEN'],
+        ['no view record (handler)', () => frame('ops'), 403, 'EVIDENCE_VIEW_REQUIRED'],
+        ['another version\'s set', () => frame('moderator', 0, OTHER, SET), 404, 'NOT_FOUND'],
+        ['a frame outside the set (service)', () => frame('moderator', 7), 404, 'NOT_FOUND'],
+        ['a bad frame number (pipe)', () => frame('moderator', 'first'), 400, 'BAD_REQUEST'],
+      ];
+      for (const [label, send, status, code] of errors) {
+        const res = await send().set('If-None-Match', '*').expect(status);
+        expect(res.body, label).toMatchObject({ statusCode: status, code });
+        expect(res.headers['content-type'], label).toMatch(/application\/json/);
+        expect(res.headers['cache-control'], label).toBe('private, no-store');
+        for (const absent of ['etag', 'last-modified']) expect(res.headers, label).not.toHaveProperty(absent);
+      }
+      live = [];
+      const dead = await frame('moderator').expect(404);
+      expect(dead.headers['cache-control']).toBe('private, no-store');
+      expect(dead.headers).not.toHaveProperty('etag');
+      rate.enabled = true;
+      for (let i = 0; i < EVIDENCE_FRAMES_PER_MINUTE; i++) await frame('super');
+      const throttled = await frame('super').expect(429);
+      expect(throttled.headers['cache-control']).toBe('private, no-store');
+      expect(throttled.headers['retry-after']).toBeDefined();
+      expect(throttled.headers).not.toHaveProperty('etag');
+    });
+
     it('outside the set is 404; a frame number that is not a number is 400', async () => {
       await frame('moderator', 2).expect(404);
       await frame('moderator', 'first').expect(400);
@@ -367,6 +407,9 @@ describe('OC-09 A2: frame bytes reach a client from one file only', () => {
   it('`readFrame` is called by the admin evidence controller alone; the vendor evidence routes send no image', () => {
     expect(users(/\.readFrame\(/)).toEqual(['admin/admin-asset-evidence.controller.ts']);
     expect(users(/sendPrivateImage\(/)).toEqual(['admin/admin-asset-evidence.controller.ts', 'common/private-image.response.ts']);
+    // The storage read itself has one caller: the evidence service (`readFrames` and `readFrame`). Nothing else can fetch a frame.
+    expect(users(/\bgetEvidence\(/)).toEqual(['capture-evidence/capture-evidence.service.ts', 'storage/evidence-storage.service.ts']);
+    expect(users(/\.getEvidence\(/)).toEqual(['capture-evidence/capture-evidence.service.ts']);
     // `readFrames` (the whole set) stays in process: the judge's runner, never a controller.
     expect(users(/\.readFrames\(/).filter((path) => /controller/.test(path))).toEqual([]);
     for (const path of files(join(src, 'capture-evidence')).filter((file) => /controller\.ts$/.test(file))) {
