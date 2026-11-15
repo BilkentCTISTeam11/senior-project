@@ -570,16 +570,36 @@ export function exemptDefaultSpotIds(
   return ids;
 }
 
+/** The most items one design may hold with origin `MATCH` (the abuse limit that replaces the plan quota for matcher placements). */
+export const MATCH_PLACEMENT_CAP = 64;
+
+/**
+ * The most surface guests (anchor SURFACE, origin `MATCH`) one host item may hold (M9-4 P3 review S2): a flat bound, so one `surface[]` entry
+ * ("2 cushions") cannot back dozens of identical free guests on one carrier. The server refuses more with `MATCH_ORIGIN_INVALID {reason: 'cap'}`
+ * and the editor makes the guest past the bound a MANUAL (counted) placement.
+ */
+export const MATCH_GUESTS_PER_HOST = 8;
+
 /**
  * The number of placements that count toward the per-design limit (§2.5): the CV3 §9 count (`placementCount`: a kitchen run
- * is one placement, its modules and slotted appliances are free) of every item except the exempt default spots.
+ * is one placement, its modules and slotted appliances are free) of every item except the exempt default spots and the items the
+ * scan-to-editor matcher placed (origin `MATCH`, owner decision 2026-11-14: they do not use the plan's placement quota; the server only
+ * accepts that origin for a real scan replacement of a room that has a matcher run, and at most `MATCH_PLACEMENT_CAP` per design).
  */
 export function countedPlacements(
   scene: Pick<SceneDocument, 'items' | 'lighting' | 'kitchenRuns' | 'compositions'>,
   room: Pick<RoomDocument, 'floorPolygon'> | null | undefined,
 ): number {
-  const exempt = exemptDefaultSpotIds(scene, room);
-  return placementCount({ ...scene, items: scene.items.filter((item) => !exempt.has(item.id)) });
+  // Matcher items never take one of the default spots' exemption slots (the cap picks the first listed default-product items).
+  const nonMatch = { ...scene, items: scene.items.filter((item) => item.origin !== 'MATCH') };
+  const exempt = exemptDefaultSpotIds(nonMatch, room);
+  const counted = scene.items.filter((item) => !exempt.has(item.id));
+  // The count is judged on the whole scene (slots and compositions need every item); then the plain matcher items, which `placementCount`
+  // counted one each, are taken off. A MATCH item that is a kitchen module, a slotted guest or a group member keeps its normal accounting.
+  const matchFree = counted.filter(
+    (item) => item.origin === 'MATCH' && item.slot === undefined && item.runId === undefined && item.compositionId === undefined && item.config === undefined,
+  ).length;
+  return placementCount({ ...scene, items: counted }) - matchFree;
 }
 
 /** A product's lumen for the estimate: the default spot's own, else the internal per-type table, else the fallback. */

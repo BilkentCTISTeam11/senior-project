@@ -6,6 +6,7 @@ import { isApiError } from '../../api/client';
 import { useDeleteAccount } from '../../auth/auth.api';
 import { useAuthStore } from '../../auth/auth.store';
 import { purgeAllResume } from '../../editor/ai/aiResume';
+import { clearAllPendingTrays } from '../../editor/pendingPlacements';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { Checkbox } from '../../components/ui/Checkbox';
@@ -31,6 +32,7 @@ export function DeleteAccountPage() {
           // Leave the guarded page first, then drop the session (the server already revoked it).
           navigate('/account-deleted', { replace: true });
           purgeAllResume();
+          clearAllPendingTrays(); // M9-1f N5
           useAuthStore.getState().clear();
           qc.clear();
         },

@@ -22,7 +22,7 @@ const run = KitchenRunSchema.parse({ id: 'r1', kind: 'BASE', wall: { wallId: 'w-
 
 describe('MOD-1a scene capabilities', () => {
   it('modular-v1 is appended after the CV3 keys', () => {
-    expect(SCENE_CAPABILITIES).toEqual(['custom-furniture-v1', 'custom-furniture-v2', 'modular-v1', 'recess-ceiling-v1', 'item-params-v1', 'item-host-v1', 'curtain-layers-v1', 'skirting-v1', 'material-color-v1', 'design-zones-v1', 'design-walls-v1', 'design-openings-v1']);
+    expect(SCENE_CAPABILITIES).toEqual(['custom-furniture-v1', 'custom-furniture-v2', 'modular-v1', 'recess-ceiling-v1', 'item-params-v1', 'item-host-v1', 'curtain-layers-v1', 'skirting-v1', 'material-color-v1', 'design-zones-v1', 'design-walls-v1', 'design-openings-v1', 'match-origin-v1']);
   });
 
   it('every capability has a flag', () => {
@@ -35,6 +35,16 @@ describe('MOD-1a scene capabilities', () => {
     expect(SCENE_CAPABILITY_FLAGS['item-params-v1']).toBe('ITEM_PARAMS_ENABLED');
     expect(SCENE_CAPABILITY_FLAGS['item-host-v1']).toBe('ITEM_PARAMS_ENABLED');
     expect(SCENE_CAPABILITY_FLAGS['curtain-layers-v1']).toBe('CURTAIN_LAYERS_ENABLED');
+    expect(SCENE_CAPABILITY_FLAGS['match-origin-v1']).toBe('ROOM_MATCH_ENABLED');
+  });
+
+  it('M9-4 P1c: an item with origin MATCH needs match-origin-v1 (last in order); MANUAL and AI need nothing', () => {
+    const scene = emptyScene('room');
+    expect(PlacedItemSchema.parse({ ...item, origin: 'MATCH' }).origin).toBe('MATCH');
+    expect(PlacedItemSchema.safeParse({ ...item, origin: 'OTHER' }).success).toBe(false);
+    expect(requiredSceneCapabilities({ ...scene, items: [{ ...item, origin: 'MATCH' }] })).toEqual(['match-origin-v1']);
+    expect(requiredSceneCapabilities({ ...scene, items: [{ ...item, origin: 'AI' }, { ...item, id: 'i2', origin: 'MANUAL' }] })).toEqual([]);
+    expect(requiredSceneCapabilities({ ...scene, items: [{ ...item, runId: 'r1', origin: 'MATCH' }] })).toEqual(['custom-furniture-v1', 'match-origin-v1']);
   });
 
   it('the capability set for each scene shape, in SCENE_CAPABILITIES order', () => {
@@ -99,7 +109,7 @@ describe('CV2-25a1 skirting presets', () => {
   const wall = { wallIndex: 0, at: [0, 0] as [number, number], enabled: false };
 
   it('is gated by SKIRTING_ENABLED and precedes material-color-v1', () => {
-    expect(SCENE_CAPABILITIES.at(-5)).toBe('skirting-v1');
+    expect(SCENE_CAPABILITIES.at(-6)).toBe('skirting-v1');
     expect(SCENE_CAPABILITY_FLAGS['skirting-v1']).toBe('SKIRTING_ENABLED');
   });
 
@@ -132,7 +142,7 @@ describe('LV-8 ADR-1 1a material-color-v1', () => {
   const colour = { key: 'wall/paint-white', colorHex: '#aabbcc' };
 
   it('is gated by MATERIAL_COLOR_ENABLED and precedes the design-layer keys', () => {
-    expect(SCENE_CAPABILITIES.at(-4)).toBe('material-color-v1');
+    expect(SCENE_CAPABILITIES.at(-5)).toBe('material-color-v1');
     expect(SCENE_CAPABILITY_FLAGS['material-color-v1']).toBe('MATERIAL_COLOR_ENABLED');
   });
 

@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, type TokenPair } from '../api/client';
 import { isEmbedded } from '../embed/host';
 import { purgeAllResume } from '../editor/ai/aiResume';
+import { clearAllPendingTrays } from '../editor/pendingPlacements';
 import i18n from '../i18n';
 import { useAuthStore } from './auth.store';
 
@@ -205,6 +206,7 @@ export function useLogout() {
     onSettled: () => {
       // AI-06: a stored AI request belongs to the signed-in user and must not outlive the session.
       purgeAllResume();
+      clearAllPendingTrays(); // M9-1f N5: the per-design tray records of the previous user
       clear();
       qc.clear();
     },

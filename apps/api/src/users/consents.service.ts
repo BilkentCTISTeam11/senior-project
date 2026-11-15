@@ -4,8 +4,9 @@ import { DetectorAccountGate } from '../capture/detector-account-gate';
 import { AppConfigService } from '../config/app-config.service';
 import { redact } from '../capture/generated-models-purge';
 import { ObjectCropsService } from '../capture/object-crops.service';
-import { ConsentType } from '../generated/prisma/client';
+import { ConsentType, type Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { purgeDetectionSummaries } from '../capture/room-match/surface-purge';
 import {
   CONSENT_CASCADE,
   CONSENT_LOCALES,
@@ -132,7 +133,10 @@ export class ConsentsService {
     // The purge ALWAYS runs (data can exist without a consent row: it was stored before the consent API, or while it was not
     // enforced). `held` only decides whether evidence is written: nobody who never held the consent gets evidence rows.
     const held = (await this.prisma.userConsent.count({ where: { userId, type: { in: affected } } })) > 0;
-    const changed = held ? await this.withdrawRows(userId, affected) : false;
+    // M9-4 P3 (review S4): withdrawing DETECTOR also takes the stored detection summaries and their copies in the match proposals (the detector boxes stay: owner
+    // decision L7), in the same transaction as the withdrawal. Like the object purge it runs even when no active row was left to withdraw (a repeat finishes it).
+    const summaries = type === ConsentType.DETECTOR ? purgeDetectionSummaries : undefined;
+    const changed = held || summaries ? await this.withdrawRows(userId, affected, summaries) : false;
 
     if (type === ConsentType.TRAINING) return { purge: await this.training.purge(userId, 'training_withdrawn') };
     // GEN alone: the generation photos and the 3D models go, the matching photos stay. Anything wider: everything.
@@ -186,18 +190,20 @@ export class ConsentsService {
     await this.purgeObjects(userId, ConsentType.CAPTURE, {}, record);
   }
 
-  /** Returns true when at least one active row was withdrawn by this call. */
-  private async withdrawRows(userId: string, types: ConsentType[]): Promise<boolean> {
+  /** Returns true when at least one active row was withdrawn by this call. `alsoInTx` runs in the same transaction, after the rows were updated (so a capture that held a share lock on the consent row has committed), also when nothing was left to withdraw. */
+  private async withdrawRows(userId: string, types: ConsentType[], alsoInTx?: (tx: Prisma.TransactionClient, userId: string) => Promise<void>): Promise<boolean> {
     return this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${consentLockKey(userId)}, 0))`;
       const active = await tx.userConsent.findMany({ where: { userId, type: { in: types }, withdrawnAt: null }, orderBy: { grantedAt: 'asc' } });
-      if (!active.length) return false;
-      const at = new Date();
-      await tx.userConsent.updateMany({ where: { id: { in: active.map((r) => r.id) } }, data: { withdrawnAt: at } });
-      for (const row of active) {
-        await this.evidence.record({ userId, event: 'withdraw', type: row.type, version: row.textVersion, textSha256: row.textSha256, locale: row.locale }, tx);
+      if (active.length) {
+        const at = new Date();
+        await tx.userConsent.updateMany({ where: { id: { in: active.map((r) => r.id) } }, data: { withdrawnAt: at } });
+        for (const row of active) {
+          await this.evidence.record({ userId, event: 'withdraw', type: row.type, version: row.textVersion, textSha256: row.textSha256, locale: row.locale }, tx);
+        }
       }
-      return true;
+      await alsoInTx?.(tx, userId);
+      return active.length > 0;
     });
   }
 

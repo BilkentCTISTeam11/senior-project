@@ -26,6 +26,11 @@ const missing = () =>
   new NotFoundException({ code: 'NOT_FOUND', message: 'Sharing resource not found.' });
 const liveDesign = { deletedAt: null, room: { deletedAt: null } };
 
+/** M9-4 P1c: a design copy owes nothing to the original account's matcher runs: its matcher items become ordinary placements. */
+export function demoteMatchOrigin<S extends SceneDocument>(scene: S): S {
+  return { ...scene, items: scene.items.map((item) => (item.origin === 'MATCH' ? { ...item, origin: 'MANUAL' as const } : item)) };
+}
+
 @Injectable()
 export class SharingService {
   constructor(
@@ -269,6 +274,12 @@ export class SharingService {
         uses: async () => needs.has('design-openings-v1'),
         message: 'This design uses ceiling openings or designed openings, which are not available yet.',
       },
+      // M9-4 P1c: items the scan-to-editor matcher placed do not spread into other accounts while the matcher is off.
+      'match-origin-v1': {
+        flag: this.config.get('ROOM_MATCH_ENABLED'),
+        uses: async () => needs.has('match-origin-v1'),
+        message: 'This design uses scanned-object matches, which are not available yet.',
+      },
     };
     for (const feature of SCENE_CAPABILITIES) {
       const { flag, uses, message } = refusals[feature];
@@ -384,7 +395,9 @@ export class SharingService {
       await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId} FOR NO KEY UPDATE`;
       // LV-8e: a copy is a write path: the layer is snapped to 1 cm like a save.
       const copyRoom = RoomDocumentSchema.parse(invite.design.room.document); // raw-room: outline and wall ids, for the 1 cm snap
-      const scene = withSnappedLayer(SceneDocumentSchema.parse(invite.design.scene), copyRoom.floorPolygon, copyRoom.walls);
+      // M9-4 P1c: a copy owes nothing to the original account's matcher runs: its matcher items become ordinary placements (and count toward the
+      // recipient's plan quota like any other).
+      const scene = demoteMatchOrigin(withSnappedLayer(SceneDocumentSchema.parse(invite.design.scene), copyRoom.floorPolygon, copyRoom.walls));
       await this.assertCopyFeatures(tx, scene);
       await this.entitlements.assertUser(userId, 'room.create', undefined, tx);
       await this.entitlements.assertUser(userId, 'design.create', undefined, tx);

@@ -170,6 +170,7 @@ describe('catalogue slugs and the allowlist mirrors', () => {
     // M9 reads the match table: a cushion is `kirlent` (match-only), where the editor table has no slug for it.
     expect(surfaceRowSlug({ cls: 'cushion', key: 'textiles.cushion' })).toBe('kirlent');
     expect(catalogCategoryForCaptureKey('textiles.cushion')).toBeUndefined();
+    expect(surfaceRowSlug({ cls: 'not_a_class', key: 'not.a.key' })).toBeUndefined();
     expect(surfaceRowSlug({ cls: 'kitchen_units', key: 'kitchen.base_cabinet' })).toBe('mutfak-dolabi');
     // CV2-22 (main) gave small appliances a catalogue leaf, so that row is no longer hidden.
     expect(surfaceRowSlug({ cls: 'small_appliance', key: 'appliances.small' })).toBe('kucuk-ev-aleti');

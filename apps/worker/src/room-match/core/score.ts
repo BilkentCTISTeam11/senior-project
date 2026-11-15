@@ -163,6 +163,8 @@ export interface Product {
   anchor: string;
   /** False when the measured GLB bounds disagree with the product's size (the reference excludes such products). */
   boundsOk: boolean;
+  /** S6: `dims` are the validated GLB's measured bounds because the declared size disagreed with them by more than 5 % (catalogue.ts). */
+  dimsFromGlb?: boolean;
 }
 
 export interface GroupCtx {
@@ -187,6 +189,8 @@ export interface Candidate {
   score: number; scoreRaw: number; scoreScaled: number; scoreTinted: number;
   /** False when appearance did not take part for this product (no vector, `missingVector: 'size-only'`). */
   scoredWithPhoto: boolean;
+  /** S6: the product's size is its GLB's measured bounds (the declared size disagreed). */
+  dimsFromGlb?: true;
   ev: SizeEval;
 }
 
@@ -206,6 +210,8 @@ export interface RankOptions {
    * candidate to the size-only threshold.
    */
   missingVector?: 'zero' | 'size-only';
+  /** Among candidates of the same score, the one whose colour is nearer the group's colour (dE2000) comes first, before the size error; a product without colour comes after one with. */
+  tieColour?: boolean;
   productColours: ReadonlyMap<string, Lab>;
   /**
    * Zero-shot material overlap of the group with a product, 0..1 (reference: SigLIP 2 text tower). Not provided in production (no text tower
@@ -275,12 +281,16 @@ export function rankGroup(ctx: GroupCtx, products: readonly Product[], opts: Ran
         sizeRaw: round(ev.rawScore, 4), sizeScaled: round(ev.scaledScore, 4), scale: round(ev.scale, 4), swapped: rankBy === 'raw' ? ev.swappedRaw : ev.swappedScaled,
         fitsRaw: ev.fitsRaw, fitsScaled: ev.fitsScaled, heightOff,
       },
-      score: rankBy === 'raw' ? scoreRaw : scoreScaled, scoreRaw, scoreScaled, scoreTinted: round(total(ev.scaledScore, 1), 4), scoredWithPhoto: withPhoto, ev,
+      score: rankBy === 'raw' ? scoreRaw : scoreScaled, scoreRaw, scoreScaled, scoreTinted: round(total(ev.scaledScore, 1), 4), scoredWithPhoto: withPhoto, ...(p.dimsFromGlb ? { dimsFromGlb: true as const } : {}), ev,
     });
   }
   const errOf = (r: Candidate) => (rankBy === 'raw' ? r.ev.rawErr : r.ev.scaledErr);
   if (opts.sortBy === 'size') rows.sort((a, b) => errOf(a) - errOf(b) || b.score - a.score || cmp(a.productId, b.productId));
-  else rows.sort((a, b) => b.score - a.score || errOf(a) - errOf(b) || cmp(a.productId, b.productId));
+  else if (opts.tieColour) {
+    const de = (r: Candidate) => r.components.colourDE ?? Infinity; // Infinity - Infinity is NaN: compare explicitly
+    const byColour = (a: Candidate, b: Candidate) => (de(a) === de(b) ? 0 : de(a) < de(b) ? -1 : 1);
+    rows.sort((a, b) => b.score - a.score || byColour(a, b) || errOf(a) - errOf(b) || cmp(a.productId, b.productId));
+  } else rows.sort((a, b) => b.score - a.score || errOf(a) - errOf(b) || cmp(a.productId, b.productId));
   const { kept, hidden } = dedupeFamilyCandidates(rows.slice(0, top * 30));
   return { top: kept.slice(0, top), stats: { candidates: rows.length, excluded, familyHidden: hidden, weights: hasPhoto ? 'photo' : 'no-photo' } };
 }

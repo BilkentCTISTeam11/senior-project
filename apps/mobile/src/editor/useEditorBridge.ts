@@ -89,7 +89,7 @@ export function useEditorBridge(send: (message: HostToWeb) => void, options: {
     if (!bridge.ready || !designId) return;
     const pending = pendingPlacementsFor(designId);
     if (!pending) return;
-    send({ type: 'placePending', designId, handoffId: pending.handoffId, productIds: pending.productIds, source: pending.source });
+    send({ type: 'placePending', designId, handoffId: pending.handoffId, productIds: pending.productIds, ...(pending.items ? { items: pending.items } : {}), source: pending.source });
     // No ack in time (an older web build rejects the message): drop the entry and hand the first product to the old `?place=` path.
     const timer = setTimeout(() => {
       const still = pendingPlacementsFor(designId);

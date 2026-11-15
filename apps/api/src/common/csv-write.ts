@@ -11,7 +11,8 @@ export function csvLine(cells: (string | number | null | undefined)[]): string {
       .map((cell) => {
         if (cell === null || cell === undefined) return '';
         let text = String(cell);
-        if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
+        // a real number (a negative size delta) is data, not a formula: only text is defanged
+        if (typeof cell !== 'number' && /^[=+\-@\t\r]/.test(text)) text = `'${text}`;
         return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
       })
       .join(',') + '\r\n'

@@ -48,6 +48,19 @@ export class RoomMatchEnqueuer {
   }
 
   /**
+   * M9-4 P3: may a capture's `detectionSummary` be stored for this account? Only while the matcher is on and the account holds ROOM_DETECTOR
+   * (nothing reads the summary otherwise, so storing it would break minimisation). `null` means yes; else the short code the caller counts. Never throws.
+   */
+  async summaryGate(userId: string): Promise<null | 'matcher_off' | 'not_flagged'> {
+    if (!this.enabled) return 'matcher_off';
+    try {
+      return (await this.gate.isFlagged(userId)) ? null : 'not_flagged';
+    } catch {
+      return 'not_flagged';
+    }
+  }
+
+  /**
    * The room document was written (Save, a geometry edit, a retype). SIZE always; PHOTO too when the room already has crops (the
    * document changed under them). `photoFallback` (Save only) adds the delayed PHOTO job that covers a crop manifest that never arrives.
    * Each pass has its own failure scope: a Redis blip on SIZE must not stop the PHOTO row or the fallback from being written.
@@ -95,26 +108,35 @@ export class RoomMatchEnqueuer {
   }
 
   /**
-   * PHOTO runs of rooms that no longer have a crop row (crops purged by a withdrawal, a flag removal, the retention sweep or the owner):
-   * their proposals were made from photos that are gone, so they go too. SIZE runs hold geometry and colour only and stay.
+   * PHOTO runs of rooms that no longer have a MATCH crop row (crops purged by a withdrawal, a flag removal, the retention sweep or the owner):
+   * their proposals were made from photos that are gone, so they go too. Only `kind = 'MATCH'` crops count (audit 2026-11-15 S3): a GEN photo (3D generation, its own
+   * consent) is not what a PHOTO run reads, so a room that keeps only GEN crops keeps no PHOTO proposal either. SIZE runs hold geometry and colour only and stay.
    */
   async dropPhotoRunsWithoutCrops(scope: { roomId?: string; userId?: string } = {}): Promise<number> {
     try {
+      // M9-4 P1c: the review choices (products picked from a photo-derived proposal) go with those photos; the apply claim stays.
+      await this.prisma.$executeRaw`
+        UPDATE room_match_design_state s SET entries = '{}'::jsonb
+        WHERE s.entries <> '{}'::jsonb
+          AND (${scope.roomId ?? null}::text IS NULL OR s.room_id = ${scope.roomId ?? null})
+          AND (${scope.userId ?? null}::text IS NULL OR s.user_id = ${scope.userId ?? null})
+          AND NOT EXISTS (SELECT 1 FROM room_object_crops c WHERE c.room_id = s.room_id AND c.kind = 'MATCH')`;
       return await this.prisma.$executeRaw`
         DELETE FROM room_match_runs r WHERE r.pass = 'PHOTO'
           AND (${scope.roomId ?? null}::text IS NULL OR r.room_id = ${scope.roomId ?? null})
           AND (${scope.userId ?? null}::text IS NULL OR r.user_id = ${scope.userId ?? null})
-          AND NOT EXISTS (SELECT 1 FROM room_object_crops c WHERE c.room_id = r.room_id)`;
+          AND NOT EXISTS (SELECT 1 FROM room_object_crops c WHERE c.room_id = r.room_id AND c.kind = 'MATCH')`;
     } catch (error) {
       this.log.warn({ event: 'room_match.drop_photo_runs_failed', err: (error as Error).name });
       return 0;
     }
   }
 
-  /** A deleted room keeps no proposals (rooms are soft-deleted, so the foreign-key cascade does not fire). */
+  /** A deleted room keeps no proposals or review state (rooms are soft-deleted, so the foreign-key cascade does not fire). */
   async dropRoomRuns(roomId: string): Promise<void> {
     try {
       await this.prisma.roomMatchRun.deleteMany({ where: { roomId } });
+      await this.prisma.roomMatchDesignState.deleteMany({ where: { roomId } });
     } catch (error) {
       this.log.warn({ event: 'room_match.drop_runs_failed', err: (error as Error).name });
     }

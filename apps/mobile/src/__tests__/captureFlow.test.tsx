@@ -577,6 +577,35 @@ describe('M9-1f part 2: Save hands the class picks to the editor as a one-shot (
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith(`/editor/${DESIGN}?newRoom=1&place=${PLACE}&compose=abc`));
     expect(pendingPlacementsFor(DESIGN)?.productIds).toEqual([LAMP]);
   });
+  // M9-1f B1 (review N5): the screen passes `detectionSent` to `surfaceHandoffItems`: keyed chips only when the room was saved with the summary.
+  const keyedHandoff = async (detection: boolean) => {
+    reviewCapture({ ...sampleScanV2(), surfaceSuggestions: [lane('cushion', 'textiles.cushion', 1)] }, true, 'Keyed', storedScan.id);
+    expect(setSurfacePick('cushion', { productId: LAMP, name: 'Cushion' })).toBe(true);
+    const state = useCaptureStore.getState();
+    const sofa = state.input!.capturedObjects.find((o) => o.rawCategory === 'sofa')!;
+    const row = state.meta!.surfaceSuggestions![0]!;
+    // The card (no catalogue counts in this test) reports no shown rows; the test records the row it would have shown, with a position on the sofa.
+    useCaptureStore.setState({ meta: { ...state.meta!, surfaceSuggestions: [{ ...row, items: [{ ...row.items[0]!, at: [sofa.position.x, sofa.position.z] }] }] } });
+    (useMe as jest.Mock).mockReturnValue({
+      data: { role: 'END_USER', entitlements: { captureEnabled: true }, features: detection ? ['ROOM_DETECTOR'] : [], consentRequirements: { DETECTOR: 1 },
+        consents: [consent, { type: 'DETECTOR', grantedAt: '2026-11-01', withdrawnAt: null, textVersion: 1 }] },
+      isPending: false, isError: false,
+    });
+    const screen = await renderReview();
+    await act(async () => { useCaptureStore.setState({ surfaceShown: ['cushion'] }); });
+    await fireEvent.press(screen.getByTestId('capture-save'));
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith(`/editor/${DESIGN}?newRoom=1`));
+  };
+  it('review N5: a room saved with the detection summary hands off a keyed chip (s-<cluster id>) for an item on a carrier', async () => {
+    await keyedHandoff(true);
+    expect((client.POST as jest.Mock).mock.calls[0]![1].body.detectionSummary.lane[0].items[0]).toMatchObject({ carrierIndex: 0 }); // the summary was sent (the store flag is reset by the discard after Save)
+    expect(pendingPlacementsFor(DESIGN)?.items).toEqual([{ productId: LAMP, key: 's-00000000-0000-4000-8000-000000000001' }]);
+  });
+  it('review N5: without the summary (no flag) the same pick is handed off unkeyed', async () => {
+    await keyedHandoff(false);
+    expect((client.POST as jest.Mock).mock.calls[0]![1].body).not.toHaveProperty('detectionSummary');
+    expect(pendingPlacementsFor(DESIGN)?.items).toEqual([{ productId: LAMP }]);
+  });
 });
 it('design quota redirects to plans, retains room id and retries without a duplicate POST', async () => {
   reviewCapture(sampleScan(), true, 'Kept');

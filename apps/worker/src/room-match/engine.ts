@@ -1,10 +1,13 @@
-import { MATCHER_EMBEDDING, type RoomMatchErrorCode, type RoomMatchPass } from '@keyif/jobs';
-import type { RoomDocument } from '@keyif/scene-schema';
+import { type ApprovedThresholds, MATCHER_EMBEDDING, type RoomMatchErrorCode, type RoomMatchPass } from '@keyif/jobs';
+import type { DetectionSummary, RoomDocument } from '@keyif/scene-schema';
 import type { CropReader } from './crop-reader.js';
 import type { CatalogueReader } from './catalogue.js';
+import { openingProposals, OPENINGS_PROPOSAL_MAX_BYTES, type OpeningProduct } from './core/openings.js';
+import { candidateRows, laneSlugs, surfaceProposals } from './core/surface.js';
 import { compatFor, curtainOverDoor, kitchenCandidates, nestedInRoomPlanBox, objectsFromRoom, plausibilityRules, R1_DECIDE_MARGIN, R1_WEIGHTS, type MatchObject } from './core/objects.js';
 import { APPROX_MIN_SIZE, buildPlan, DEFAULT_THRESHOLD, SIZE_ONLY_EXTRA } from './core/plan.js';
 import { TAU } from './core/group.js';
+import { SIZE_AUTO_PARAMS } from './core/size-auto.js';
 import { APP_RANGE, appearanceSims, AXIS_W, FIT_TOL, type Gallery, WEIGHTS_NO_PHOTO, WEIGHTS_PHOTO, type AppSims } from './core/score.js';
 import type { CropRow } from './db.js';
 import { objectVectors, type PhotoStats } from './photo.js';
@@ -37,10 +40,36 @@ export interface MatchRunKey {
 /** The per-room budget of §3.2. The CPU budget is set by the P0 measurement and is not part of P1a. */
 export const MATCH_LIMITS = { maxCropsPerObject: 8, maxObjects: 64, maxCandidates: 3 } as const;
 
+/**
+ * M9-4 P3: what the plumbing found of the room's detection summary. `ok`: a valid summary. `invalid`: stored but failed the shared schema (no summary is
+ * used, counted). `unreadable`: the read was refused (missing grant, table or column): the run ends PARTIAL without lane proposals. Absent: no summary
+ * (the run is exactly what it was before P3).
+ */
+export type DetectionInput = { kind: 'ok'; summary: DetectionSummary } | { kind: 'invalid' } | { kind: 'unreadable'; code: string };
+
 export interface MatchInput {
   run: MatchRunKey;
   /** The room document, already validated against the scene schema. */
   room: RoomDocument;
+  /** P1d-2: the owner's approved thresholds for this version and embedder, resolved by the plumbing (`resolveThresholds`). Absent: no AUTO tier. */
+  auto?: { configId: string; thresholds: ApprovedThresholds };
+  /**
+   * ROOM_MATCH_SIZE_AUTO (owner decision 2026-11-15): entries of the size basis that pass the size rule (core/size-auto.ts) get tier AUTO with `autoBasis: 'size'`.
+   * The plumbing passes it only for a run whose account passed the gate (ROOM_DETECTOR) at the start of the job. Absent: exactly the proposal of before.
+   */
+  sizeAuto?: boolean;
+  /**
+   * ROOM_MATCH_SIZE_AUTO_AMBIGUOUS (owner decision 2026-11-15, only with `sizeAuto`): the rank-2 margin is not required, the best candidate is placed anyway
+   * and marked `autoAmbiguous` when rivals of the same size exist. Candidates of equal score are then ordered by colour distance, size error, product id.
+   */
+  sizeAutoAmbiguous?: boolean;
+  /**
+   * ROOM_MATCH_SIZE_AUTO_MODE=fits (owner decision 2026-11-15, only with `sizeAuto`; implies the ambiguous behaviour): the best candidate is AUTO whenever it fits at scale 1
+   * in its exact class, is not approximate and not GLB-sized - no axis tolerance, no rank-2 margin. An entry more than 3 cm / 5 % off is marked `autoLoose`.
+   */
+  sizeAutoFits?: boolean;
+  /** The capture's detection summary, read separately from the room (see `getDetectionSummary`). */
+  detection?: DetectionInput;
   /** Crop metadata rows of the room (empty for a SIZE run). Bytes come from `ctx.crops`. */
   crops: readonly CropRow[];
   limits: typeof MATCH_LIMITS;
@@ -60,7 +89,7 @@ export interface MatchContext {
 
 export type MatchResult =
   | { kind: 'proposal'; proposal: unknown; counts: Record<string, number>; params: Record<string, unknown>; catalogueVersion?: string; partial?: boolean }
-  | { kind: 'failed'; errorCode: Extract<RoomMatchErrorCode, 'NOT_IMPLEMENTED' | 'INVALID_INPUT'> };
+  | { kind: 'failed'; errorCode: Extract<RoomMatchErrorCode, 'NOT_IMPLEMENTED' | 'INVALID_INPUT' | 'DEADLINE'> };
 
 export type RunMatch = (input: MatchInput, ctx: MatchContext) => Promise<MatchResult>;
 
@@ -121,11 +150,15 @@ export const runMatch: RunMatch = async (input, ctx) => {
   const planObjects = all.filter((o) => !demotedIds.has(o.id));
   const kitchen = kitchenCandidates(planObjects);
 
+  const detection = input.detection;
+  const laneRows = detection?.kind === 'ok' ? candidateRows(detection.summary) : [];
   const catalogue = await ctx.catalogue.load((childrenOf) => {
     const slugs = new Set<string>();
     for (const o of planObjects) if (o.replaceable) for (const s of Object.keys(compatFor(o.category, childrenOf))) slugs.add(s);
     // R1 compares a hood box with air conditioners (photo evidence) and may re-class it: the AC slugs are needed whenever a hood is in the room.
     if (planObjects.some((o) => o.category.startsWith('appliances.range_hood'))) for (const s of Object.keys(compatFor('climate.air_conditioner', childrenOf))) slugs.add(s);
+    // P3: the lane classes with items add their slug and every descendant (only then: a room without a summary loads exactly what it did before).
+    for (const row of laneRows) for (const s of laneSlugs(row.key, childrenOf).slugs) slugs.add(s);
     return slugs;
   });
 
@@ -190,21 +223,62 @@ export const runMatch: RunMatch = async (input, ctx) => {
     return appearanceSims({ siglip2: gal }, memberIds.flatMap((m) => (vecOf(m) ? [{ siglip2: vecOf(m)! }] : [])));
   };
 
+  const sizeAutoFits = input.sizeAuto === true && input.sizeAutoFits === true;
+  const sizeAutoAmbiguous = sizeAutoFits || (input.sizeAuto === true && input.sizeAutoAmbiguous === true);
   const plan = await buildPlan(matchObjects, {
     products: catalogue.products, childrenOf: catalogue.childrenOf, productColours: catalogue.colours, objVecs, appearance,
-    rankBy: MATCH_PARAMS.rankBy, top: limits.maxCandidates, missingVector: 'size-only', yieldFn,
+    rankBy: MATCH_PARAMS.rankBy, top: limits.maxCandidates, missingVector: 'size-only', yieldFn, ...(sizeAutoAmbiguous ? { tieColour: true } : {}),
   });
 
   const captured = new Map(room.capturedObjects.map((c) => [c.id, c]));
   const proposal = buildProposal({
     roomId: input.run.roomId, docHash: input.run.docHash, pass: input.run.pass, objects: matchObjects, captured, plan, conflicts, kitchen, demoted, templates: catalogue.proxyTemplates,
+    ...(input.auto ? { auto: { thresholds: input.auto.thresholds, userId: input.run.userId, matcherVersion: input.run.matcherVersion } } : {}),
+    ...(input.sizeAuto ? { sizeAuto: true } : {}),
+    ...(sizeAutoAmbiguous ? { sizeAutoAmbiguous: true } : {}),
+    ...(sizeAutoFits ? { sizeAutoFits: true } : {}),
   });
+  // P2: doors and windows (finish suggestion, products within 5 cm, glass question). The room is only read.
+  let openingStats = { openings: 0, openingsWithCandidates: 0, openingsFinish: 0, openingsSkipped: 0 };
+  if (room.openings.some((o) => o.type === 'DOOR' || o.type === 'WINDOW')) {
+    // A failed read (the role lacks the grant, a deploy order slip) costs the door/window proposals only: the objects stay and the run is PARTIAL.
+    let products: OpeningProduct[] | undefined = [];
+    try {
+      if (ctx.catalogue.openingProducts) products = await ctx.catalogue.openingProducts();
+    } catch (e) {
+      // Only a missing privilege, table or column degrades (the deploy-order slip); a dropped connection or a timeout is infrastructure: the job retries.
+      const sqlState = (e as { code?: unknown } | null)?.code;
+      if (sqlState !== '42501' && sqlState !== '42P01' && sqlState !== '42703') throw e;
+      products = undefined;
+      partialReasons.push(`door and window products could not be read (${sqlState})`);
+    }
+    if (products) {
+      const { items, skipped } = openingProposals(room, products, new Set(room.capturedObjects.map((c) => c.id)));
+      // The run fails when the proposal is over the size limit: the openings give way before the objects do.
+      if (items.length > 0 && Buffer.byteLength(JSON.stringify({ ...proposal, openings: items })) <= OPENINGS_PROPOSAL_MAX_BYTES) proposal.openings = items;
+      else if (items.length > 0) partialReasons.push('door and window proposals dropped: proposal too large');
+      openingStats = { openings: items.length, openingsWithCandidates: items.filter((i) => i.candidates.length > 0).length, openingsFinish: items.filter((i) => i.finish).length, openingsSkipped: skipped };
+    }
+  }
+  // P3: table and shelf items from the capture's detection summary (size-only, approximate). Read-only; nothing is applied. The size guard runs after the
+  // openings, and the lane proposals are dropped first (objects and openings stay).
+  let surfaceStats: Record<string, number> = {};
+  if (detection?.kind === 'unreadable') partialReasons.push(`detection summary could not be read (${detection.code})`);
+  else if (detection?.kind === 'invalid') surfaceStats = { detectionSummaryInvalid: 1 };
+  else if (detection?.kind === 'ok') {
+    const { items, skipped } = surfaceProposals(room, detection.summary, catalogue.products, catalogue.childrenOf);
+    if (items.length > 0 && Buffer.byteLength(JSON.stringify({ ...proposal, surface: items })) <= OPENINGS_PROPOSAL_MAX_BYTES) proposal.surface = items;
+    else if (items.length > 0) partialReasons.push('table and shelf item proposals dropped: proposal too large');
+    const kept = proposal.surface ?? [];
+    surfaceStats = { surface: kept.length, surfaceWithCandidates: kept.filter((i) => i.candidates.length > 0).length, surfaceSkipped: skipped, ...(items.length > kept.length ? { surfaceDropped: items.length - kept.length } : {}) };
+  }
   const counts = proposalCounts(proposal, {
+    ...openingStats, ...surfaceStats,
     objects: all.length, objectsCapped: capped, groups: plan.length, products: catalogue.products.length,
-    photoObjects: photo?.objectsWithVectors ?? 0, photoCrops: photo?.cropsEmbedded ?? 0, photoCropsFailed: photo?.cropsFailed ?? 0, conflicts: conflicts.length, r1Decided: conflicts.filter((c) => c.rule === 'R1' && c.decision === 'decided').length, demoted: demoted.length, productsWithColour: catalogue.colours.size,
+    productsBoundsMismatch: catalogue.boundsMismatch, photoObjects: photo?.objectsWithVectors ?? 0, photoCrops: photo?.cropsEmbedded ?? 0, photoCropsFailed: photo?.cropsFailed ?? 0, conflicts: conflicts.length, r1Decided: conflicts.filter((c) => c.rule === 'R1' && c.decision === 'decided').length, demoted: demoted.length, productsWithColour: catalogue.colours.size,
   });
   const result: MatchResult = {
-    kind: 'proposal', proposal, counts, params: { ...MATCH_PARAMS, partialReasons }, catalogueVersion: catalogue.version, ...(partialReasons.length ? { partial: true } : {}),
+    kind: 'proposal', proposal, counts, params: { ...MATCH_PARAMS, ...(input.auto ? { tAuto: input.auto.thresholds.tAuto, autoConfigId: input.auto.configId } : {}), ...(input.sizeAuto ? { sizeAuto: { ...SIZE_AUTO_PARAMS, ...(sizeAutoAmbiguous ? { ambiguous: true } : {}), ...(sizeAutoFits ? { fits: true } : {}) } } : {}), partialReasons }, catalogueVersion: catalogue.version, ...(partialReasons.length ? { partial: true } : {}),
   };
   return result;
 };
