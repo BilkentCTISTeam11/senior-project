@@ -113,6 +113,15 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
   var deliver: (@Sendable (DetectorOverlayResult) -> Void)?
   /// Read-only latest cluster boxes (M9-1c2); the crop recorder is the second consumer after the marking.
   let clusterMailbox = DetectorClusterMailbox()
+  /// M9-6: the live mark plan's boxes for the display (a generation per plan) and the host's manual marks for its `manualProximity` rule. Created here like
+  /// `clusterMailbox` and never reassigned; the plan runs only after the host opted in with `setLiveBoxesWanted(true)` before `start()`.
+  let liveBoxMailbox = DetectorLiveBoxMailbox()
+  let manualMailbox = DetectorManualMailbox()
+  private var liveBoxesWanted = false
+  /// Queue-owned live plan state: when the last plan ran (frame time), its wall time and the numbers logged under `stats.liveBoxes`.
+  private var lastLivePlanAt: Double?
+  private var lastPlanMs: Double = 0
+  private var liveStats = RoomLivePlanStats()
   private var ceilingHeight: Float = 2.6
 
   private let modelVersion: String?
@@ -125,6 +134,10 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
   }
   func setOrientation(_ value: UIInterfaceOrientation) {
     lock.lock(); orientation = DetectorOrientation(value); lock.unlock()
+  }
+  /// M9-6: the host asks for live boxes (call before `start()`). A detector nobody watches never runs the live plan and adds nothing to the raw scan.
+  func setLiveBoxesWanted(_ wanted: Bool) {
+    lock.lock(); liveBoxesWanted = wanted; lock.unlock()
   }
   /// M9-1d B0: whether the tap should copy depth for the next sample: only while the detector is loaded, not refused, not stopped and not
   /// still busy with the previous frame (such a frame would be dropped anyway). Read on the main thread at the tick.
@@ -196,6 +209,7 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
     let rotation = orientation
     if allowed { busy = true }
     let running = !stopped && !refused
+    let wantLive = liveBoxesWanted && RoomLiveBoxes.detectorEnabled
     lock.unlock()
     guard running else { return }
     queue.async { [self] in seen += 1; if wasBusy { skippedBusy += 1 } }
@@ -357,6 +371,8 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
           if !hot { surfaceBoxMailbox.offer(detectorSurfaceBoxes(surfaceLane.selection())) }
           if !hot { surfaceCost.append((CACurrentMediaTime() - laneStart) * 1000) }  // a skipped frame costs nothing and would skew the p95
         }
+        // M9-6: the live mark plan (the Done snapshot's own function with C4 off) for the display; inside `post`, at most once per `detectorLivePlanInterval`.
+        if wantLive, normal, let snapshot, let liveRoom, let liveScene { publishLiveBoxes(snapshot: snapshot, liveRoom: liveRoom, scene: liveScene, t: t) }
         let postMs = (CACurrentMediaTime() - postStart) * 1000
         post.append(postMs)
         frameLog.append(frame: inferred, rows: [["t": t, "n": decoded.count, "ms": ms, "preprocess": preprocessMs, "post": postMs]])
@@ -385,6 +401,20 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
       if boxes.count >= 60 { break }
     }
     clusterMailbox.offer(boxes)
+  }
+  /// On `queue`: the live mark plan as boxes for the display (M9-6 S1). It is `detectorMarkPlan` exactly as the Done snapshot calls it, with the live walls and
+  /// openings, the host's manual marks and C4 off (every acting C4 branch is gated by it; the snapshot passes a disabled context), so the boxes are the clusters
+  /// the snapshot would save at this moment. Runs after the lane block and at most once per `detectorLivePlanInterval(lastPlanMs:)`, which keeps it within about
+  /// 4 % of the queue; the cached cluster medians (S0) make a plan cost 1.6 ms at 300 clusters and 22 ms at 1200 on a Mac.
+  private func publishLiveBoxes(snapshot: PlacementRoom, liveRoom: CapturedRoom, scene: RoomVoteScene, t: Double) {
+    if let last = lastLivePlanAt, t - last < detectorLivePlanInterval(lastPlanMs: lastPlanMs) { return }
+    let start = CACurrentMediaTime()
+    let plan = detectorMarkPlan(clusters, manual: manualMailbox.peek(), liveWalls: snapshot.walls, liveOpenings: placementOpenings(liveRoom), keyLimits: keyLimits, c4: nil)
+    let output = detectorLiveBoxes(plan: plan, walls: snapshot.walls, room: snapshot, objects: scene.objects, ceilingHeight: ceilingHeight)
+    liveBoxMailbox.offer(output)
+    let ms = (CACurrentMediaTime() - start) * 1000
+    lastPlanMs = ms; lastLivePlanAt = t
+    liveStats.record(planMs: ms, interval: detectorLivePlanInterval(lastPlanMs: ms), clusters: clusters.count, output: output)
   }
   /// Call only after stopping and draining the tap. Queue barrier then snapshots all numeric state:
   /// the bounded raw-scan block and the eligible clusters (by score) that become detected marks.
@@ -453,6 +483,9 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
       // M9-1f: the lane's rows and its log. The log members are the first the byte budget sheds; the rows are keys and numbers only.
       let laneSelection = surfaceLane.selection()
       stats["surfaceLane"] = surfaceLane.statsJSON(costMs: latency(surfaceCost))
+      // M9-6: only when the host asked for live boxes, so a scan without them keeps today's block unchanged.
+      lock.lock(); let liveWanted = liveBoxesWanted; lock.unlock()
+      if liveWanted { stats["liveBoxes"] = liveStats.json }
       block["stats"] = stats
       block["surfaceClusters"] = surfaceLane.logRows(laneSelection)
       let json = detectorBoundedJSON(block)
@@ -486,12 +519,15 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
     lock.lock(); stopped = true; ready = false; lock.unlock()
     clusterMailbox.close()
     surfaceBoxMailbox.close()
+    liveBoxMailbox.close()
+    manualMailbox.close()
     finishSampling()
     queue.async { [self] in
       if let leased { DetectorModelLease.release(leased) }; leased = nil
       model = nil; placementDebug = DetectorPlacementDebug(); labels.removeAll(); clusters.removeAll(); frameLog = DetectorRowLog(capacity: 1500); detectionLog = DetectorRowLog(capacity: 3000); preprocessing.removeAll(); inference.removeAll(); post.removeAll()
       depthLog = DetectorRowLog(capacity: 800); depthShadow = RoomDepthShadow(); depthCost.removeAll(); depthCopy.removeAll(); depthCopyFailed = 0
       surfaceLane = DetectorSurfaceLane(); surfaceCost.removeAll()
+      lastLivePlanAt = nil; lastPlanMs = 0; liveStats = RoomLivePlanStats()
       voteLog = DetectorRowLog(capacity: 2000); poseLog = DetectorRowLog(capacity: 1500); cameraJSON = nil; liveObjectSnapshots.removeAll(); lastLiveObjectSnapshot = nil
       votes = RoomObjectVoteBoard(); voteCost.removeAll() }
   }

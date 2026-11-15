@@ -507,3 +507,78 @@ func roomLiveFrame(_ views: [RoomLiveTrackView], camera: RoomLiveBoxCamera, ther
   frame.chips = roomLiveChipSelection(candidates, previous: previousChips)
   return frame
 }
+
+// MARK: - The live plan as boxes (detector queue)
+
+/// `DETECTED_OUTSIDE_MAX` of `normalizeCapture.ts:63`: a detected FLOOR or CEILING box whose centre lies farther than this (m) outside the floor polygon is
+/// dropped when the scan is saved, so it is not drawn either. The JS test is `distance > 0.5 + 1e-6`.
+let detectorLiveOutsideMax: Float = 0.5
+
+/// The live mark plan (`detectorMarkPlan`, C4 off) as the boxes the Done snapshot would save at this moment (spec 4.2), in rank order:
+/// - `manualProximity` clusters are not drawn and their ids are listed (the user's own marker replaces them);
+/// - only `eligible` clusters are drawn; the plan's own `limit` and `keyLimit` already bound them, so there is no further cap;
+/// - a FLOOR or CEILING box whose centre is outside the live floor polygon by more than `detectorLiveOutsideMax` is hidden and counted (only when the
+///   polygon comes from the floor, `PlacementRoom.polygonSource == "floor"`; a wall-derived polygon applies no rule, as in JS the processed polygon decides);
+/// - a cluster the snapshot would flag tier `low` (`detectorFlagRoomPlanOverlaps` on live RoomPlan boxes) is `.dashed`, every other one `.solid`. The flag is the
+///   function itself run on a copy, so the style cannot differ from the saved tier;
+/// - a wall cluster needs its live wall for the box normal; one without it (the plan already made it `unplaceable`) or a box `detectorClusterBox` refuses
+///   (structure and openings keys, non-finite values) is skipped.
+/// `walls` are the live walls the plan used; `ceilingHeight` is the live ceiling height as `publishClusterBoxes` has it. The label is the class name.
+func detectorLiveBoxes(plan: DetectorMarkPlan, walls: [RoomWallSnapshot], room: PlacementRoom, objects: [RoomColorObject], ceilingHeight: Float) -> RoomLiveBoxPlanOutput {
+  var output = RoomLiveBoxPlanOutput()
+  var flagged = plan.clusters
+  detectorFlagRoomPlanOverlaps(&flagged, reasons: plan.reasons, objects: objects)
+  for index in detectorRankOrder(plan.clusters) {
+    let c = plan.clusters[index]
+    let reason = plan.reasons[index]
+    if reason == "manualProximity" {
+      if output.hiddenManualIds.count < 60 { output.hiddenManualIds.append(c.clusterId) }
+      continue
+    }
+    guard reason == "eligible", let key = c.entry.key else { continue }
+    var normal: SIMD3<Float>?
+    if c.surface == "wall" {
+      guard let hit = detectorSurfaceHit(surface: c.surface, surfaceId: c.surfaceId, position: c.position, liveWalls: walls) else { continue }
+      normal = hit.normal
+    }
+    guard let box = detectorClusterBox(clusterId: c.clusterId, key: key, surface: c.surface, position: c.position, size: c.size, view: c.view,
+      wallNormal: normal, ceilingHeight: ceilingHeight, confidence: c.maxScore, observations: c.n) else { continue }
+    if c.surface != "wall", room.polygonSource == "floor" {
+      let xz = SIMD2(box.center.x, box.center.z)
+      if !placementPolygonContains(xz, edges: room.edges), placementPolygonEdgeDistance(xz, edges: room.edges) > detectorLiveOutsideMax + 1e-6 {
+        output.hiddenOutside += 1
+        continue
+      }
+    }
+    output.boxes.append(RoomLiveBox(id: c.clusterId, kind: .detector, style: flagged[index].tier == "low" ? .dashed : .solid, key: key, label: c.entry.name,
+      center: box.center, size: box.size, yaw: box.yaw, anchor: box.anchor, normal: normal))
+  }
+  return output
+}
+
+// MARK: - Live plan statistics
+
+/// Numbers logged under `stats.liveBoxes` of the raw-scan detector block (only when the host asked for live boxes).
+struct RoomLivePlanStats {
+  private(set) var plans = 0
+  private var planMs: [Double] = []
+  private var intervalMax = 0.0
+  private var clustersMax = 0, boxesMax = 0, dashedMax = 0, laneBoxesMax = 0, hiddenManualMax = 0, hiddenOutsideMax = 0
+  /// Plan wall times kept for the percentiles; a scan makes about one plan a second, so the cap is far above a real scan.
+  private static let sampleCap = 4000
+  mutating func record(planMs ms: Double, interval: Double, clusters: Int, output: RoomLiveBoxPlanOutput) {
+    plans += 1
+    planMs.append(ms)
+    if planMs.count > Self.sampleCap { planMs.removeFirst(planMs.count - Self.sampleCap) }
+    intervalMax = max(intervalMax, interval)
+    clustersMax = max(clustersMax, clusters); boxesMax = max(boxesMax, output.boxes.count)
+    dashedMax = max(dashedMax, output.boxes.filter { $0.style == .dashed }.count)
+    laneBoxesMax = max(laneBoxesMax, output.laneBoxes.count)
+    hiddenManualMax = max(hiddenManualMax, output.hiddenManualIds.count); hiddenOutsideMax = max(hiddenOutsideMax, output.hiddenOutside)
+  }
+  var json: [String: Any] {
+    let latency: [String: Any] = ["p50": detectorPercentile(planMs, 0.5) as Any? ?? NSNull(), "p95": detectorPercentile(planMs, 0.95) as Any? ?? NSNull(), "max": planMs.max() as Any? ?? NSNull()]
+    return ["plans": plans, "planMs": latency, "intervalMax": intervalMax, "clustersMax": clustersMax, "boxesMax": boxesMax, "dashedMax": dashedMax,
+      "laneBoxesMax": laneBoxesMax, "hiddenManualMax": hiddenManualMax, "hiddenOutsideMax": hiddenOutsideMax]
+  }
+}
