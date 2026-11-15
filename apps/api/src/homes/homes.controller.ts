@@ -44,10 +44,10 @@ export class HomesController {
   }
 
   @Patch(':id')
-  @ApiOperation({ summary: 'Rename (null follows the primary room); stale baseUpdatedAt → 409 HOME_CHANGED' })
+  @ApiOperation({ summary: 'Rename (null follows the primary room) and/or set the plan-export fields outerWallThickness (0.05..1.0 m) and northAngle (radians); an empty body is 400; stale baseUpdatedAt → 409 HOME_CHANGED' })
   @ApiOkResponse({ type: HomeDetailResponse })
-  rename(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateHomeDto) {
-    return this.homes.rename(user.id, id, dto.name, dto.baseUpdatedAt);
+  update(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateHomeDto) {
+    return this.homes.updateHome(user.id, id, dto);
   }
 
   @Post(':id/levels')

@@ -1,4 +1,4 @@
-import { DoubleSide, MeshStandardMaterial, Color, SRGBColorSpace, type BufferGeometry } from 'three';
+import { DoubleSide, MeshStandardMaterial, Color, Plane, SRGBColorSpace, Vector3, type BufferGeometry } from 'three';
 import { sharedBodyMesh, sharedRoomOpenings, sharedWallSkips, type DollhouseRoomGeometry, type DollhouseWallLift, type MeshData, type SharedWallBody } from '@keyif/scene-engine';
 import { toGeometry } from '../lib/meshGeometry';
 import type { HomeDetail } from './homes.api';
@@ -25,7 +25,7 @@ type WallSkip = ReturnType<typeof sharedWallSkips>[number];
 
 /** P3-6m: the lifted stretches of one room's own walls as cap skips (every height: the wall is not cut there). */
 function liftSkips(lifts: readonly DollhouseWallLift[], spaceId: string): WallSkip[] {
-  return lifts.filter((l) => l.spaceId === spaceId && l.bodyId === undefined).map((l) => ({ wallIndex: l.wallIndex, u0: l.u0, u1: l.u1, y0: -Infinity, y1: Infinity }));
+  return lifts.filter((l) => l.spaceId === spaceId && l.bodyId === undefined).map((l) => ({ wallIndex: l.wallIndex, u0: l.u0, u1: l.u1, y0: -Infinity, y1: Infinity, corners: true }));
 }
 
 /** P3-6m: what the classic 3B reads from `Dollhouse.wallLifts`: the room walls and the shared bodies that are not cut low. */
@@ -177,3 +177,92 @@ export function bodyCutY(cutA: number | undefined, cutB: number | undefined, tal
   return Math.max(cutA, cutB);
 }
 
+
+/**
+ * P3-6p: the cut of the LOW band of a shared body next to a tall (open) room. With exactly one tall side the body stands full height
+ * above the OTHER room's cut and stays low (that cut) below it, so the low neighbour keeps its continuous wall and cap whatever fades.
+ * `undefined` (no band): both rooms tall, or the body is lifted behind a wall handrail (it stands whole). With no tall side it is the
+ * plain `bodyCutY`.
+ */
+export function bodyBandCutY(cutA: number | undefined, cutB: number | undefined, tallA = false, tallB = false, lifted = false): number | undefined {
+  if (lifted || (tallA && tallB)) return undefined;
+  if (tallA) return cutB;
+  if (tallB) return cutA;
+  return bodyCutY(cutA, cutB);
+}
+
+/**
+ * How the classic 3B draws one shared body (P3-6p): `low` one piece cut at `cutY` (with its cap), `whole` one uncut piece, `split` a low band
+ * plus a full-height upper part cut at `cutY`. A `low` body next to a tall room has nothing above the neighbour's cut: it has no `cutY` (no
+ * clip, no cap) and no `inside` (it never fades).
+ */
+export interface BodyStance {
+  mode: 'low' | 'whole' | 'split';
+  cutY?: number;
+  /** The open side ('a' or 'b'): the body fades while the camera sees it from the other room (a normal on that face). Absent: no facing rule. */
+  inside?: 'a' | 'b';
+}
+/** A cut this close to the top of a body leaves nothing above it (m). */
+const BODY_TOP_EPS = 1e-3;
+
+/**
+ * P3-6p: the stance of a body from the rooms it stands between. `tall` holds the rooms standing full height (stair rooms and the open
+ * room), `open` is the selected room that opens. The inside is the open room when it is one of the two, else the one tall side
+ * (a stair room opens its inner bodies), else none (two stair rooms: segment rules only).
+ */
+export function bodyStance(
+  body: { a: { spaceId: string }; b: { spaceId: string }; yMax: number },
+  cuts: ReadonlyMap<string, { y: number }>,
+  tall: ReadonlySet<string>,
+  open: string | null,
+  lifted: boolean,
+): BodyStance {
+  const idA = body.a.spaceId, idB = body.b.spaceId;
+  const tallA = tall.has(idA), tallB = tall.has(idB);
+  const side: 'a' | 'b' | undefined = open === idA ? 'a' : open === idB ? 'b' : tallA && !tallB ? 'a' : tallB && !tallA ? 'b' : undefined;
+  const inside: { inside?: 'a' | 'b' } = side ? { inside: side } : {};
+  const cutA = cuts.get(idA)?.y, cutB = cuts.get(idB)?.y;
+  if (lifted) return { mode: 'whole', ...inside };
+  if (tallA || tallB) {
+    const band = bodyBandCutY(cutA, cutB, tallA, tallB, lifted);
+    if (band === undefined) return { mode: 'whole', ...inside };
+    if (band >= body.yMax - BODY_TOP_EPS) return { mode: 'low' }; // nothing above the neighbour's cut: it is the low wall
+    return { mode: 'split', cutY: band, ...inside };
+  }
+  const cutY = bodyCutY(cutA, cutB);
+  if (cutY === undefined || cutY >= body.yMax - BODY_TOP_EPS) return { mode: 'whole' };
+  return { mode: 'low', cutY };
+}
+
+/** P3-6p: the pieces of a split body: the band (keep y <= cut), the upper part (keep y >= cut), both on the body's geometry, and the cap for the real cut. */
+export interface BodyBandVisual {
+  band: MeshStandardMaterial;
+  upper: MeshStandardMaterial;
+  cap: WallCapVisual | null;
+}
+
+/**
+ * P3-6p: the extra visuals of a body split at `cutY` (home frame). The cap is built for the REAL cut (its door gaps depend on the height),
+ * and pushed back in depth like the room caps so it loses against the opaque upper part's faces. Materials and cap are the caller's to dispose.
+ */
+export function buildBodyBand(body: SharedWallBody, cutY: number): BodyBandVisual {
+  const band = new MeshStandardMaterial({ color: WALL_TONE, side: DoubleSide, clippingPlanes: [new Plane(new Vector3(0, -1, 0), cutY)] });
+  const upper = new MeshStandardMaterial({ color: WALL_TONE, side: DoubleSide, clippingPlanes: [new Plane(new Vector3(0, 1, 0), -cutY)] });
+  const mesh = bodyCapFor(body, cutY);
+  const geo = mesh ? plain(mesh) : null;
+  let cap: WallCapVisual | null = null;
+  if (geo) {
+    cap = { geo, mat: capMaterial() };
+    cap.mat.polygonOffset = true;
+    cap.mat.polygonOffsetFactor = 1;
+    cap.mat.polygonOffsetUnits = 1;
+  }
+  return { band, upper, cap };
+}
+
+export function disposeBodyBand(v: BodyBandVisual): void {
+  v.band.dispose();
+  v.upper.dispose();
+  v.cap?.geo.dispose();
+  v.cap?.mat.dispose();
+}

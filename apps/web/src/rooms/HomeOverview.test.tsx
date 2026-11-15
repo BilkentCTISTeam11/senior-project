@@ -145,7 +145,7 @@ it('draws the chosen level room by room (floors, labels with name and area) and 
   const labels = [...element.querySelectorAll('[data-testid="overview-label"]')];
   expect(labels.map((l) => l.getAttribute('data-space-id'))).toEqual(['s-a', 's-b']);
   expect(labels[0]!.textContent).toContain('s-a');
-  expect(labels[0]!.textContent).toContain('homes.area:12.0');
+  expect(labels[0]!.textContent).toContain('homes.areaNet:12.0');
   expect(element.querySelector('[data-testid="overview-scale"]')).not.toBeNull();
   expect(element.querySelector('[data-testid="overview-roof"]')).toBeNull();
   const t = targetOf(LEVEL1);
@@ -529,10 +529,41 @@ it('the stair\'s upper part (the stairwell guard) is drawn only while its level 
     await rerender({ stage: 'level', levelId: 'l2', spaceId: null }, h);
     expect(part('upper').visible).toBe(true); // its own level is the chosen one
     expect(part('upper').position!.y).toBe(0);
-    expect(part('main').visible).toBe(false); // the ground floor is only a cross-section below: the flight would hang under the slab
+    // E31: the flight is drawn on the level it arrives on too (it shows through the stairwell hole of the raised ground plate).
+    expect(part('main').visible).toBe(true);
+    expect(part('main').position!.y).toBe(0); // it still stands on the ground floor
   } finally {
     stairs.withUpper = false;
   }
+});
+
+it('E31: a chosen upper level stands on the ground: its plate (with the stairwell hole) and the depth-only plane ride up to it; outside and on the lowest level they are not drawn', async () => {
+  vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('reduce'), addEventListener: () => {}, removeEventListener: () => {} }));
+  const h = withStair();
+  const group = () => element.querySelector('group[name="home-level-ground"]') as unknown as Placed;
+  await render(OUT, h);
+  group().position = { y: -1 };
+  expect(element.querySelector('mesh[name="home-ground"]')).not.toBeNull();
+  // Outside: nothing chosen, no level ground at all.
+  expect(element.querySelector('mesh[name="home-level-plate"]')).toBeNull();
+  await rerender(LEVEL1, h);
+  expect(element.querySelector('mesh[name="home-level-plate"]')).toBeNull(); // the lowest level sits on the base ground already
+  expect(group().visible).toBe(false);
+  const upper: OverviewState = { stage: 'level', levelId: 'l2', spaceId: null };
+  await rerender(upper, h);
+  expect(element.querySelector('mesh[name="home-level-plate"]')).not.toBeNull();
+  const occluder = element.querySelector('mesh[name="home-ground-occluder"]')!;
+  expect(occluder.getAttribute('renderorder')).toBe('-1'); // before everything else: what is under the ground is hidden beside the plate
+  expect(group().visible).toBe(true);
+  expect(group().position!.y).toBeCloseTo(3); // the first floor's elevation above the ground floor
+  expect(element.querySelector('mesh[name="home-ground"]')).not.toBeNull(); // the base ground stays: the stair stands on it, seen through the hole
+  // The room stage of that level keeps it; back outside it sinks (and is hidden once it lies in the base ground).
+  await rerender({ stage: 'room', levelId: 'l2', spaceId: 's-c' }, h);
+  expect(group().visible).toBe(true);
+  expect(group().position!.y).toBeCloseTo(3);
+  await rerender(OUT, h);
+  expect(group().visible).toBe(false);
+  expect(group().position!.y).toBe(0);
 });
 
 it('the room stage removes centered labels; the level stage keeps every label', async () => {

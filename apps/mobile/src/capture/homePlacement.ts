@@ -104,6 +104,43 @@ export function layoutPlacement(layout: HomeCaptureLayoutFile | null, index: num
   return { placed: true, ...spacePlacement(frame, room.placement), ...heights, estimated: room.estimated };
 }
 
+/**
+ * P3-5 §3.2: the rigid transform of a resumed session's home frame into the existing home's frame: `home = rotateY(p, yaw) + (dx, dz)`
+ * on the plane, `dy` metres up. Not set by 5a (the block placement of 5b writes it); a resumed session without one is laid out unplaced.
+ */
+export interface ResumeGroup {
+  dx: number;
+  dz: number;
+  yaw: number;
+  dy: number;
+}
+
+/** Composes the group onto a placement made in the session's frame (before the origin-shift compensation, which is the server's). */
+export function applyResumeGroup(placement: HomeRoomPlacement, group: ResumeGroup): HomeRoomPlacement {
+  const levelElevation = round(placement.levelElevation + group.dy);
+  if (!placement.placed) return { placed: false, levelElevation };
+  const [x, z] = rotateY([placement.x, placement.z], group.yaw);
+  return { ...placement, levelElevation, x: round(x + group.dx), z: round(z + group.dz), rotationY: placement.rotationY + group.yaw };
+}
+
+/** The storey height assumed for a level a resumed scan adds above or below the home's levels (not measured). */
+export const NOMINAL_STOREY = 3;
+export type ResumeLevelChoice = { key: string; kind: 'level' | 'up' | 'down'; elevation: number; name?: string };
+/**
+ * P3-5a: where a scan that adds rooms to a home can start: each of the home's levels (lowest first), then a new level above the
+ * highest and one below the lowest at the nominal storey height. A home without levels offers no choice (base 0).
+ */
+export function resumeLevelChoices(levels: readonly { id: string; name: string; elevation: number }[]): ResumeLevelChoice[] {
+  if (levels.length === 0) return [];
+  const sorted = [...levels].sort((a, b) => a.elevation - b.elevation);
+  const cents = (value: number) => Math.round(value * 100) / 100;
+  return [
+    ...sorted.map((level): ResumeLevelChoice => ({ key: level.id, kind: 'level', elevation: level.elevation, name: level.name })),
+    { key: 'new-up', kind: 'up', elevation: cents(sorted[sorted.length - 1]!.elevation + NOMINAL_STOREY) },
+    { key: 'new-down', kind: 'down', elevation: cents(sorted[0]!.elevation - NOMINAL_STOREY) },
+  ];
+}
+
 const LEVEL_TOLERANCE = 0.5;
 /** Distinct level elevations (±0.5 m merges), ascending. */
 export function distinctElevations(elevations: readonly number[]): number[] {

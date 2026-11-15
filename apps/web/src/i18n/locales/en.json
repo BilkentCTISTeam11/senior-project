@@ -3546,9 +3546,6 @@
     "on": "On",
     "off": "Off",
     "brightness": "Brightness",
-    "colour": "Colour",
-    "colourWarm": "Warm",
-    "colourCool": "Cool",
     "brightnessFor": "{{name}} brightness",
     "colorTemperature": "Colour temperature",
     "presetColor": "Scene default",
@@ -3947,8 +3944,6 @@
       "depth": "Depth (cm)",
       "elevation": "Drop (cm)",
       "planLabel": "-{{height}} cm",
-      "thickness": "Thickness (cm)",
-      "thicknessNone": "Solid",
       "invalidNumbers": "Position and dimensions must be valid numbers; width, depth and drop must be positive.",
       "mode": "Ceiling style",
       "modeArea": "Custom area",
@@ -3985,7 +3980,9 @@
           "SLAB_NOT_LAST": "The light lip must be the last step of the section, and there can be only one.",
           "SLAB_NEEDS_LEDGE": "The light lip needs a flat solid edge of the same drop before it."
         }
-      }
+      },
+      "thickness": "Thickness (cm)",
+      "thicknessNone": "Solid"
     },
     "ceilingStep": {
       "tapHint": "Tap the two ends of the step line.",
@@ -4053,6 +4050,12 @@
           "TRAILING_RISER": "The last step cannot be vertical; the section returns to the main ceiling by itself.",
           "FLAT_AT_CEILING": "A step cannot lie flat at the main ceiling height; lower the ceiling first."
         },
+        "CEILING_FRAME_TOO_WIDE_RING": {
+          "MITRE_TOO_LONG": "This section does not fit a narrow corner of the room; reduce the width.",
+          "DEGENERATE": "This section does not fit the shape of the room.",
+          "PARALLEL": "This section cannot be drawn at a corner of the room; change the measurements.",
+          "NESTING": "The section must leave an open centre in the room; reduce the total width."
+        },
         "CEILING_SLAB_INVALID": {
           "THICKNESS_RANGE": "The lip must be 1 to 30 cm thick and leave at least 2 cm of air above it.",
           "SLAB_ON_SLOPE": "The light lip cannot slope; its drop must equal the flat edge before it.",
@@ -4063,12 +4066,6 @@
           "SLAB_OVERLAP": "This rule does not apply to the frame.",
           "SLAB_NOT_LAST": "The light lip must be the last step of the section, and there can be only one.",
           "SLAB_NEEDS_LEDGE": "The light lip needs a flat solid edge of the same drop before it."
-        },
-        "CEILING_FRAME_TOO_WIDE_RING": {
-          "MITRE_TOO_LONG": "This section does not fit a narrow corner of the room; reduce the width.",
-          "DEGENERATE": "This section does not fit the shape of the room.",
-          "PARALLEL": "This section cannot be drawn at a corner of the room; change the measurements.",
-          "NESTING": "The section must leave an open centre in the room; reduce the total width."
         }
       },
       "readOnly": "This ceiling section cannot be edited in this version",
@@ -4094,6 +4091,7 @@
         "addStep": "Add step",
         "removeStep": "Remove step",
         "maxSteps": "At most {{count}} steps can be added.",
+        "invalidNumbers": "All measurements must be valid numbers of 0 or more.",
         "stepThickness": "Thickness (cm)",
         "stepThicknessNone": "Solid",
         "lip": {
@@ -4109,8 +4107,7 @@
             "lipSlope": "The light lip cannot be combined with a sloped edge; remove the slope or switch the lip off.",
             "lipDrop": "The light lip needs a drop of at least 15 cm (15 to 25 cm of gap for the light strip)."
           }
-        },
-        "invalidNumbers": "All measurements must be valid numbers of 0 or more."
+        }
       }
     },
     "structures": {
@@ -4378,9 +4375,9 @@
         "clearance": "This spot needs {{need}} cm of space above the ceiling; there is {{have}} cm here. Place it under a dropped ceiling or pick a smaller size.",
         "dropOnly": "This spot can only be placed under a dropped ceiling.",
         "overlap": "Another ceiling item is in the way. Move the spot so the rings don't touch it.",
-        "slab": "This panel is too thin for a recessed spot. Place the spot on the flat ceiling or on the solid part of the dropped ceiling.",
         "limit": "A ceiling level can take at most 64 built-in spots. Remove one first.",
-        "size": "The hole for this spot would be too small, so it can't be placed. Choose another product."
+        "size": "The hole for this spot would be too small, so it can't be placed. Choose another product.",
+        "slab": "This panel is too thin for a recessed spot. Place the spot on the flat ceiling or on the solid part of the dropped ceiling."
       },
       "reasons": {
         "flagOff": "Built-in ceiling spots are not available right now, so this product can't be placed.",
@@ -4391,12 +4388,12 @@
         "hostDisabled": "This surface can't hold built-in items. Choose a worktop or a kitchen/vanity unit.",
         "wallHost": "Built-in items can't go into a wall-mounted unit. Choose a worktop that stands on the floor.",
         "overlap": "Built-in items overlap. Move one of them so they don't touch.",
-        "slab": "This panel is thin; place the spot on the flat edge or on the ceiling.",
         "size": "The opening for this product would be too small, so it can't be built in. Choose another product.",
         "limit": "A worktop can show at most 4 openings. Remove one or choose another surface.",
         "height": "The height of this item no longer matches its worktop. Move it, or reload the design to re-level it.",
         "support": "There isn't enough flat worktop here. Move it to another spot.",
-        "host": "This item isn't attached to a valid worktop. Pick a surface for it again."
+        "host": "This item isn't attached to a valid worktop. Pick a surface for it again.",
+        "slab": "This panel is thin; place the spot on the flat edge or on the ceiling."
       }
     },
     "pickWallForOpeningPrompt": "Click the wall the door/window goes on",
@@ -5048,7 +5045,6 @@
       "errorItem": "{{name}}: {{reason}}",
       "reasonAboveCeiling": "sticks out above the ceiling",
       "reasonRecessDrop": "the built-in spot under the dropped ceiling no longer fits; move, shrink or remove the spot first",
-      "reasonRecessSlab": "the panel above it is now thin, so a recessed spot cannot stay there; move the spot to the flat ceiling or the solid part, or remove it",
       "reasonOutside": "ends up outside the room",
       "reasonDoorFrame": "runs into a door/window frame",
       "reasonFloor": "ends up below the floor",
@@ -5070,7 +5066,8 @@
       "dropHint": "{{min}}–{{max}} cm",
       "dropClamped": "The drop can be at most {{max}} cm; it was set to {{max}} cm",
       "dropAdjusted": "Drop set to {{cm}} cm",
-      "dropReadout": "Drop {{cm}} cm"
+      "dropReadout": "Drop {{cm}} cm",
+      "reasonRecessSlab": "the panel above it is now thin, so a recessed spot cannot stay there; move the spot to the flat ceiling or the solid part, or remove it"
     },
     "run": {
       "locked": "Modules of a kitchen run can only be deleted for now.",
@@ -5402,7 +5399,6 @@
       "ringHint": "Ring-shaped ceiling area: {{count}} centre opening(s). Edit the openings on the plan; the ceiling in the middle stays at the main height.",
       "originScanned": "Measured from the scan (≈ {{cm}} cm)",
       "originEdited": "From the scan, corrected by hand (scan: ≈ {{cm}} cm)",
-      "slabCleared": "Panel thickness removed: this shape cannot be a thin panel.",
       "groupDetach": "Detach",
       "groupDetachConfirm": "{{count}} areas will become separate rows; the group information is removed.",
       "limit": "The maximum number of areas is reached ({{count}}).",
@@ -5437,18 +5433,12 @@
           "NO_SPLIT": "This line does not split the room in two"
         }
       },
-      "groupMixed": "Members have different heights"
+      "groupMixed": "Members have different heights",
+      "slabCleared": "Panel thickness removed: this shape cannot be a thin panel."
     },
     "areaPreset": {
       "PELMET": "Curtain pelmet",
       "ISLAND": "Island",
-      "CLOUD": "Hanging panel",
-      "thickness": "Thickness (cm)",
-      "shape": "Panel shape",
-      "shapes": {
-        "RECT": "Rectangle",
-        "ROUND": "Round"
-      },
       "add": "Add a ready shape",
       "kind": "Shape",
       "wall": "Wall",
@@ -5469,8 +5459,15 @@
         "PELMET_NO_WALL_IDS": "The walls of this room are not numbered yet; reload the page and try again.",
         "PELMET_WALL_UNKNOWN": "The chosen wall is not part of this room.",
         "PELMET_RANGE": "The pelmet must lie on the wall.",
-        "CLOUD_AT_WALL": "A hanging panel must keep at least 10 cm from every wall; move it into the room.",
-        "PRESET_AREA_INVALID": "A ready shape of this size does not fit the room."
+        "PRESET_AREA_INVALID": "A ready shape of this size does not fit the room.",
+        "CLOUD_AT_WALL": "A hanging panel must keep at least 10 cm from every wall; move it into the room."
+      },
+      "CLOUD": "Hanging panel",
+      "thickness": "Thickness (cm)",
+      "shape": "Panel shape",
+      "shapes": {
+        "RECT": "Rectangle",
+        "ROUND": "Round"
       }
     },
     "design": {
@@ -5744,30 +5741,6 @@
         "DESIGN_ZONE_GEOMETRY": "The zone's shape is invalid."
       }
     },
-    "wallThickness": {
-      "title": "Wall thickness",
-      "field": "Thickness (cm, {{min}} to {{max}})",
-      "default": "Default ({{cm}} cm)",
-      "hint": "{{name}}: the inside size of the room stays, the wall grows outward.",
-      "nicheLimit": "A niche in this wall can be at most {{cm}} cm deep.",
-      "nicheLimitShared": "A niche in a shared wall can be at most {{cm}} cm deep.",
-      "sharedField": "Wall shared with the neighbouring room (cm)",
-      "shared": "{{name}}: a wall shared with the neighbouring room, about {{cm}} cm. Its thickness comes from the distance between the two rooms; change it when you place the rooms.",
-      "inactive": "The {{cm}} cm you typed is not used while a neighbouring room is there; it applies again if the neighbour is gone.",
-      "nicheNotice": "This design has {{count}} niche(s) deeper than the wall's new thickness allows. They are not deleted; they are drawn as deep as the wall allows. You can make them shallower.",
-      "uniform": "These thicknesses do not fit the room's shape. The room is drawn with {{cm}} cm walls for now; make one wall thinner.",
-      "range": "Wall thickness must be between {{min}} and {{max}} cm.",
-      "saved": "Wall thickness updated",
-      "undo": "Undo thickness",
-      "err": {
-        "RANGE": "Wall thickness must be between 10 and 60 cm.",
-        "SHAPE": "This thickness does not fit the room's shape: the walls run into each other. Try a smaller value.",
-        "UNKNOWN_WALL": "This wall is no longer in the room. Reload and try again.",
-        "NO_WALL_IDS": "The walls are not numbered yet. Try again in a moment.",
-        "GENERIC": "The wall thickness could not be saved. Reload and try again.",
-        "FEATURE_DISABLED": "Wall thickness is not available in this environment yet."
-      }
-    },
     "wallName": {
       "fromDoor": "{{cm}} cm from the door wall",
       "fromWindow": "{{cm}} cm from the window wall",
@@ -5797,6 +5770,33 @@
       "blockedJoinery": "This item would go into built-in joinery; it stayed where it was.",
       "blockedStraddle": "This item would span two floor levels; it stayed where it was.",
       "stepped": "Stepped onto another floor level."
+    },
+    "colour": "Colour",
+    "colourWarm": "Warm",
+    "colourCool": "Cool",
+    "wallThickness": {
+      "title": "Wall thickness",
+      "field": "Thickness (cm, {{min}} to {{max}})",
+      "default": "Default ({{cm}} cm)",
+      "hint": "{{name}}: the inside size of the room stays, the wall grows outward.",
+      "nicheLimit": "A niche in this wall can be at most {{cm}} cm deep.",
+      "nicheNotice": "This design has {{count}} niche(s) deeper than the wall's new thickness allows. They are not deleted; they are drawn as deep as the wall allows. You can make them shallower.",
+      "uniform": "These thicknesses do not fit the room's shape. The room is drawn with {{cm}} cm walls for now; make one wall thinner.",
+      "range": "Wall thickness must be between {{min}} and {{max}} cm.",
+      "saved": "Wall thickness updated",
+      "undo": "Undo thickness",
+      "err": {
+        "RANGE": "Wall thickness must be between 10 and 60 cm.",
+        "SHAPE": "This thickness does not fit the room's shape: the walls run into each other. Try a smaller value.",
+        "UNKNOWN_WALL": "This wall is no longer in the room. Reload and try again.",
+        "NO_WALL_IDS": "The walls are not numbered yet. Try again in a moment.",
+        "GENERIC": "The wall thickness could not be saved. Reload and try again.",
+        "FEATURE_DISABLED": "Wall thickness is not available in this environment yet."
+      },
+      "nicheLimitShared": "A niche in a shared wall can be at most {{cm}} cm deep.",
+      "sharedField": "Wall shared with the neighbouring room (cm)",
+      "shared": "{{name}}: a wall shared with the neighbouring room, about {{cm}} cm. Its thickness comes from the distance between the two rooms; change it when you place the rooms.",
+      "inactive": "The {{cm}} cm you typed is not used while a neighbouring room is there; it applies again if the neighbour is gone."
     }
   },
   "messages": {
@@ -7320,6 +7320,24 @@
     "back": "Back to My Rooms",
     "area": "{{area}} m²",
     "roomLabel": "{{name}}, {{type}}, {{area}}",
+    "export": {
+      "title": "Export plan",
+      "button": "Export plan",
+      "levels": "Levels",
+      "allLevels": "All levels (one file per level)",
+      "zeroLevel": "Level at ±0.00",
+      "outerWall": "Outer wall thickness (cm)",
+      "outerWallHint": "Optional; {{min}}–{{max}} cm. Drawn dashed and marked as an estimate; it never changes an area.",
+      "outerWallInvalid": "Enter a number between {{min}} and {{max}} cm.",
+      "ack": "I understand this drawing is not an official document",
+      "acked": "acknowledged",
+      "saveFailed": "The outer wall thickness could not be saved; the drawing was downloaded anyway.",
+      "dxf": "Download DXF",
+      "areaTable": "Area table",
+      "csv": "Download CSV",
+      "subtotal": "subtotal"
+    },
+    "areaNet": "{{area}} m² · net area from scan",
     "renameHome": "Rename home",
     "renameLevel": "Rename level",
     "renameLevelNamed": "Rename level {{name}}",
@@ -7522,10 +7540,15 @@
             "LAYOUT_ADJUSTED": "winder count or flight split moved to make it fit",
             "RISERS_ESTIMATED": "the riser count was estimated from the floor-to-floor height",
             "STEPS_DROPPED": "the per-step settings could not be kept, steps are uniform again",
-            "EVIDENCE_RISERS_REJECTED": "the measured riser heights were invalid and ignored",
-            "EVIDENCE_RISE_USED": "the measured floor-to-floor height was used",
-            "EVIDENCE_RISERS_USED": "the measured riser count was used",
-            "EVIDENCE_NOT_OBSERVED": "the measurement was not observed, only noted"
+            "EVIDENCE_RISERS_COUNTED": "the scan counted {{value}} risers",
+            "EVIDENCE_RISERS_DERIVED": "{{value}} risers were worked out from the floor-to-floor height; count them to confirm",
+            "EVIDENCE_RISERS_AMBIGUOUS": "the riser height was measured as ≈ {{cm}} cm, the riser count is not certain; count and enter it",
+            "EVIDENCE_RISE_DIFFERS": "the stair's height in the scan differs from the floor-to-floor height by {{cm}} cm",
+            "EVIDENCE_END_RISER_DIFFERS": "the first or last riser differs from the others by {{cm}} cm",
+            "EVIDENCE_TOP_UNCERTAIN": "the top landing was not seen or does not match the floor-to-floor height, the risers could not be counted",
+            "EVIDENCE_FIT_POOR": "the scan's alignment is poor, the step measurements were not used",
+            "EVIDENCE_GOING_USED": "the going was measured on a straight flight as ≈ {{cm}} cm",
+            "EVIDENCE_NOT_OBSERVED": "the steps could not be read from the scan"
           }
         },
         "hallTitle": "Mark \"{{name}}\" as a stair room?",
@@ -7537,6 +7560,8 @@
         "overlapWith": "This staircase overlaps {{other}}: move it first",
         "issueOverlap": "It overlaps another staircase: move it first.",
         "issueFootprintOutside": "The stair is outside its room: move it or fit it",
+        "saveBlockedWhy": "Cannot save:",
+        "handrailOnTopHint": "Separate from the wall handrail: the rail on top of the low wall stays even when the wall handrail is None.",
         "nestedWith": "This room was scanned inside {{other}}",
         "solidWallN": "wall {{n}}",
         "saveAnyway": "Save anyway ({{n}} conflicts)",
@@ -7583,7 +7608,7 @@
         "stepsShowMore": "Show all",
         "stepsShowLess": "Show fewer",
         "placement": "Placement",
-        "planHint": "Click the plan to move the stair's centre there.",
+        "planHint": "Move the stair only by dragging it; tapping the plan does not move it.",
         "viewUpper": "Upper level",
         "viewLower": "Lower level",
         "fit": "Fit to space",
@@ -7956,7 +7981,7 @@
       "zoomIn": "Zoom in",
       "zoomOut": "Zoom out",
       "reset": "Reset view",
-      "onlyLevel": "This floor only"
+      "allLevels": "All"
     },
     "overview": {
       "tab": "Overview",
@@ -8088,6 +8113,147 @@
       "notFoundTitle": "This version was not found",
       "notFoundBody": "The privacy notice version you asked for does not exist.",
       "currentLink": "Open the current privacy notice"
+    }
+  },
+  "buildings": {
+    "title": "My buildings",
+    "myBuildings": "My buildings",
+    "new": "New building",
+    "create": "Create building",
+    "empty": "No buildings yet",
+    "emptyBody": "Create a building and place your homes in it as flats and levels.",
+    "counts": "{{levels}} · {{units}}",
+    "levelCount_one": "{{count}} level",
+    "levelCount_other": "{{count}} levels",
+    "unitCount_one": "{{count}} unit",
+    "unitCount_other": "{{count}} units",
+    "seePlans": "See plans",
+    "invalidNumber": "Enter a valid number",
+    "loadFailed": "Could not load the building. Check your connection and try again.",
+    "retry": "Try again",
+    "changed": "This record changed while you were looking; the latest version is loaded. Check your change and save again.",
+    "delete": "Delete building",
+    "deleteYes": "Yes, delete",
+    "deleteConfirm": "Delete “{{name}}”? Homes are kept; only the building record and placements go.",
+    "deleteNote": "Building data appears only on this page and in the schedule's CSV file; no other export includes it.",
+    "fields": {
+      "name": "Building name",
+      "blockName": "Block",
+      "kind": "Type"
+    },
+    "kind": {
+      "RESIDENTIAL": "Residential",
+      "COMMERCIAL": "Commercial",
+      "MIXED": "Mixed use",
+      "OTHER": "Other"
+    },
+    "levelKind": {
+      "BASEMENT": "Basement",
+      "SEMI_BASEMENT": "Semi-basement",
+      "GROUND": "Ground",
+      "NORMAL": "Regular level",
+      "MEZZANINE": "Mezzanine",
+      "ROOF_FLOOR": "Roof level",
+      "TERRACE": "Terrace",
+      "ATTIC": "Attic"
+    },
+    "unitKind": {
+      "FLAT": "Flat",
+      "SHOP": "Shop",
+      "OFFICE": "Office",
+      "STORAGE": "Storage",
+      "PARKING": "Parking",
+      "COMMON": "Common area",
+      "TECHNICAL": "Technical",
+      "OTHER": "Other"
+    },
+    "levels": {
+      "title": "Levels",
+      "empty": "No levels yet.",
+      "name": "Level name",
+      "newName": "New level name",
+      "kind": "Level type",
+      "elevation": "Elevation (m)",
+      "add": "Add level",
+      "moveUp": "Move {{name}} up",
+      "moveDown": "Move {{name}} down",
+      "delete": "Delete level {{name}}"
+    },
+    "units": {
+      "title": "Units",
+      "empty": "No homes in this building yet.",
+      "unitNo": "Unit no",
+      "name": "Name",
+      "kind": "Type",
+      "levels": "Levels",
+      "state": "State",
+      "actions": "Actions",
+      "removedName": "(deleted home)",
+      "removed": "Home deleted",
+      "placed": "Placed",
+      "notPlaced": "Not placed",
+      "editShort": "Edit",
+      "editNamed": "Edit unit {{name}}",
+      "edit": "Unit: {{name}}",
+      "remove": "Remove",
+      "removeNamed": "Remove {{name}} from the building",
+      "by": "Base elevation (m)",
+      "byHint": "Building elevation of the home's zero point",
+      "placement": "Placement",
+      "bx": "x (m)",
+      "bz": "z (m)",
+      "rotation": "Rotation (degrees)",
+      "clearPlacement": "Clear placement",
+      "place": "Place",
+      "unplaced": "Not placed",
+      "mapping": "Level mapping",
+      "mappingUnavailable": "The home's levels could not be read; the level mapping stays as it is.",
+      "homeLevel": "{{name}} (level in the home)",
+      "noLevel": "Not mapped",
+      "pickHome": "Add a home",
+      "pickPlaceholder": "Pick a home…",
+      "noHomes": "No homes to add",
+      "addHome": "Add home"
+    },
+    "schedule": {
+      "title": "Area schedule",
+      "csv": "Download CSV",
+      "areaLabel": "net area from the scan",
+      "net": "Net m²",
+      "open": "Open area m²",
+      "notes": "Notes",
+      "levelTotal": "{{name}} total",
+      "unmapped": "Not mapped to a level",
+      "total": "Total ({{count}} units)"
+    },
+    "plan": {
+      "title": "Level plan",
+      "levels": "Choose level",
+      "noLevels": "Add a level first to see the plan.",
+      "empty": "No placed unit on this level.",
+      "svgTitle": "Plan of {{level}}",
+      "svgDesc": "Approximate placement of {{count}} units",
+      "caption": "Approximate placement",
+      "openUnit": "Open {{name}}",
+      "unplacedTitle": "Not placed",
+      "unplaced": "not placed"
+    },
+    "errors": {
+      "QUOTA_EXCEEDED": "Your plan has no building allowance left.",
+      "LEVEL_ORDER_BREAKS_MAPPING": "This level order would break a unit's level mapping; change the mapping first.",
+      "UNIT_EXISTS": "This home is already in this building.",
+      "HOME_IN_OTHER_BUILDING": "This home is already in another building.",
+      "MAPPING_CONFLICT": "This level mapping clashes with another unit or with the level order; change it and try again.",
+      "MAPPING_INVALID": "The level mapping is not valid: map each home level to a level of this building, each at most once, and keep the order of the levels.",
+      "UNIT_NO_TAKEN": "Another unit in this building already has this unit number.",
+      "BUILDING_CHANGED": "The building changed while you were looking.",
+      "UNIT_CHANGED": "The unit changed while you were looking.",
+      "LEVEL_HAS_UNITS": "Units are mapped to this level; change their level mapping first:",
+      "LEVEL_ORDER_INVALID": "The level order is invalid; reload the page.",
+      "BUILDING_LIMIT": "A building holds at most 50 units and 40 levels; you reached the limit.",
+      "UNIT_HOME_INVALID": "This home cannot be added: it may not be yours or may be deleted.",
+      "NOT_FOUND": "Building not found. It may have been deleted.",
+      "CONFLICT": "The home may already be in another building, or the record changed. Reload and try again."
     }
   },
   "render": {

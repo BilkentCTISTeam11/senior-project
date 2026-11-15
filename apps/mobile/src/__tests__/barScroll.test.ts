@@ -1,4 +1,4 @@
-import { BAR_MIN_SCROLL_RANGE, BAR_SETTLE_EXTRA_MS, BAR_SLIDE_MS, barScrollStep, barSettling, type BarScrollState } from '../capture/stairEditor/barScroll';
+import { BAR_MIN_SCROLL_RANGE, BAR_SETTLE_EXTRA_MS, BAR_SLIDE_MS, barScrollStep, barSettling, nextRowHeight, type BarScrollState } from '../capture/stairEditor/barScroll';
 
 /** P3-6j: the hide-on-scroll step function, as the UI-thread handler calls it (clamped offset, settling window, minimum range). */
 const open = { pinned: false, settling: false };
@@ -65,5 +65,21 @@ describe('barSettling', () => {
     expect(barSettling(1279, 1000)).toBe(true);
     expect(barSettling(1280, 1000)).toBe(false);
     expect(barSettling(5000, 0)).toBe(false); // nothing has hidden yet
+  });
+});
+
+describe('nextRowHeight (a collapsing row keeps its natural height)', () => {
+  it('the first reading and any reading at full progress are taken', () => {
+    expect(nextRowHeight(-1, 48, 0)).toBe(48);
+    expect(nextRowHeight(48, 52, 1)).toBe(52);
+    expect(nextRowHeight(52, 48, 1)).toBe(48);
+  });
+  it('a squeezed reading while the row is collapsing does not shrink it (scroll down and back up)', () => {
+    expect(nextRowHeight(48, 20, 0.5)).toBe(48);
+    expect(nextRowHeight(48, 0, 0)).toBe(48);
+  });
+  it('a taller reading while collapsed is taken; a bad reading is ignored', () => {
+    expect(nextRowHeight(48, 72, 0)).toBe(72);
+    expect(nextRowHeight(48, Number.NaN, 1)).toBe(48);
   });
 });

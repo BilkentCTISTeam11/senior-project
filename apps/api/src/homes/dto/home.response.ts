@@ -114,6 +114,8 @@ export class HomeDetailResponse implements HomeDetailView {
   @ApiProperty() id!: string;
   @ApiProperty({ description: 'Home name, or the primary room’s name when none was set' }) name!: string;
   @ApiProperty({ type: String, nullable: true, description: 'The stored name; null = follows the primary room' }) customName!: string | null;
+  @ApiProperty({ type: Number, nullable: true, description: 'P3-8c: the user’s estimate of the outer wall thickness, metres (0.05..1.0); null = not entered' }) outerWallThickness!: number | null;
+  @ApiProperty({ type: Number, nullable: true, description: 'P3-8a/8c: the plan’s north direction, radians; null = not set' }) northAngle!: number | null;
   @ApiProperty({ type: [HomeLevelResponse] }) levels!: HomeLevelResponse[];
   @ApiProperty({ type: [HomeSpaceResponse], description: 'Live spaces, lowest level first' }) spaces!: HomeSpaceResponse[];
   @ApiProperty({ type: [HomeConnectionResponse] }) connections!: HomeConnectionResponse[];
