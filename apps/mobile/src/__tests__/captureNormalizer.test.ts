@@ -541,11 +541,20 @@ it('ignores the LV-1 level probe, even a stray grid, throughout normalization an
   const scan = sampleScanV2();
   const baseline = normalizeCapture(scan);
   const probe = levelCaptureProbe();
-  scan.probe = { ...probe, level: { ...probe.level!, grid: { ix: [0, 1], iz: [0, 0], upMedianMm: [0, 300] } } };
+  const sections = { row: [0], lowMm: [0], lowMadMm: [0], lowN: [4], highMm: [300], highMadMm: [0], highN: [4] };
+  scan.probe = {
+    ...probe,
+    level: {
+      ...probe.level!,
+      grid: { ix: [0, 1], iz: [0, 0], upMedianMm: [0, 300], mixedUp: sections, mixedDown: sections, slope: { row: [0], count: [3] } },
+    },
+  };
   const result = normalizeCapture(scan);
   expect(result).toEqual(baseline);
   const text = JSON.stringify(result.input);
-  for (const key of ['"probe"', '"level"', '"grid"', '"upMedianMm"']) expect(text).not.toContain(key);
+  for (const key of ['"probe"', '"level"', '"grid"', '"upMedianMm"', '"mixedUp"', '"mixedDown"', '"slope"', '"mixedCells"', '"slopeCells"']) {
+    expect(text).not.toContain(key);
+  }
 });
 
 it('keeps opening confidence aligned through drops, area sorting and the 20 cap', () => {

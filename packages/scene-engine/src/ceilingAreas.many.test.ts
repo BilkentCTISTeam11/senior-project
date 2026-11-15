@@ -157,11 +157,11 @@ describe('validateCeilingAreas with N areas (LV-8a §4)', () => {
     expect(ms).toBeLessThan(15_000 * (process.env.CI ? 3 : 1));
   });
 
-  it('band codes and holes: CEILING_BAND_INVALID, CEILING_BAND_LINES_CROSS, CEILING_HOLES_UNSUPPORTED', () => {
+  it('band codes and holes: CEILING_BAND_INVALID, CEILING_BAND_LINES_CROSS, CEILING_HOLES_UNSUPPORTED (LV-8b: only with the injected cap; the shipped caps accept a ring)', () => {
     const mk = (extra: Partial<CeilingArea>): CeilingArea => ({ id: 'x', x: 0, z: 0, width: 5, depth: 4, elevation: 0.2, ...extra });
     expect(codes(withAreas([mk({ bandSplit: { first: vLine(1, -1), second: vLine(0.5, 1) } })]))).toEqual(['CEILING_BAND_INVALID']);
     expect(codes(withAreas([mk({ bandSplit: { first: vLine(2, -1), second: { a: [0, 2], b: [5, 2], side: 1 } } })]))).toEqual(['CEILING_BAND_LINES_CROSS']);
-    expect(codes(withAreas([drop('h', 1, 1, 2, 2, 0.2, { polygon: [[1, 1], [3, 1], [3, 3], [1, 3]], holes: [[[1.5, 1.5], [2, 1.5], [2, 2]]] })]))).toContain('CEILING_HOLES_UNSUPPORTED');
+    expect(codes(withAreas([drop('h', 1, 1, 2, 2, 0.2, { polygon: [[1, 1], [3, 1], [3, 3], [1, 3]], holes: [[[1.5, 1.5], [2, 1.5], [2, 2]]] })], {}), { ...CAPS, allowCeilingHoles: false })).toContain('CEILING_HOLES_UNSUPPORTED');
   });
 
   it('headroom is checked on the TRUE raised outline: a ceiling panel inside a ring hole no longer conflicts', () => {

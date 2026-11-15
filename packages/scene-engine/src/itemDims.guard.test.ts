@@ -47,6 +47,7 @@ const ALLOWED: [string, string, string, number?][] = [
   ["packages/scene-engine/src/cost.ts", "const p = products.get(ref.productId);", "prices and vendors; configured items are skipped"],
   ["packages/scene-engine/src/cost.ts", "const p = products.get(line.productId)!;", "prices and vendors; configured items are skipped", 2],
   ["packages/scene-engine/src/cost.ts", "const p = products.get(ref.material.productId);", "prices and vendors; configured items are skipped"],
+  ["packages/scene-engine/src/designZoneEdit.ts", "const product = products?.get(suggestion.productId);", "price and surface spec of the suggested paint product for a zone estimate (LV-8e); no item size"],
   ["packages/scene-engine/src/defaultSpotProduct.ts", "const lumen = SPOT_LUMEN_BY_PRODUCT_ID[productId];", "default spot lumen (main CV2-16c2 merge)"],
   ["packages/scene-engine/src/lightSpecs.ts", "return LIGHT_SPEC_BY_PRODUCT_ID[productId];", "a spot product's beam / CCT / accessory options (CV2-20), not an item's size"],
   ["apps/web/src/editor/editor.store.ts", "(next, item) => withSpotStamp(next, item.id, bundleProducts[item.productId] ?? { id: item.productId, fixtureType: 'NONE' }).scene,", "the placement snapshot reads the product's id and fixture type only (CV2-20 20d), never a size"],

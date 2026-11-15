@@ -3,8 +3,8 @@
  * editor (placement, low-light warning, quota display) and the API (server-enforced quota exemption) agree by construction.
  */
 import { type FixtureLight, type RoomDocument, type SceneDocument, type Vec2 } from '@keyif/scene-schema';
-import { ceilingFrameOpenPolygon } from './ceilingAreas';
-import { areaOutline } from './raisedAreas';
+import { frameBands, frameOpenOf, frameProfileGeometry, hasFrameEffect, hasFrameProfile } from './frameProfile';
+import { ceilingAreaRings } from './ceilingRings';
 import { minCeilingOverFootprint } from './ceilingSurface';
 import { footprintCorners } from './geometry';
 import {
@@ -167,6 +167,8 @@ interface Obstacles {
   edges: { a: Vec2; b: Vec2; clearance: number }[];
   /** Solid floor-to-ceiling outlines (structures, future beams): the centre may not be inside them. */
   solids: (readonly Vec2[])[];
+  /** LV-8d: the sloped bands of a frame PROFILE (no recessed spot sits on a slope): the centre may not lie in `outer` and outside `inner`. */
+  slopes: { outer: readonly Vec2[]; inner: readonly Vec2[] }[];
   doors: { hinge: Vec2; closed: Vec2; inward: Vec2; radius: number }[];
 }
 
@@ -178,16 +180,31 @@ function obstaclesOf(
   const { footprintRadius, ceilingEdge, structure, door } = DEFAULT_SPOT_CLEARANCE;
   const edges: Obstacles['edges'] = [];
   const solids: Obstacles['solids'] = [];
+  const slopes: Obstacles['slopes'] = [];
   const ring = (points: readonly Vec2[], clearance: number) =>
     points.forEach((a, i) => edges.push({ a, b: points[(i + 1) % points.length]!, clearance }));
   // A footprint may sit inside a dropped area, never across its edge.
   for (const area of room.ceilingAreas ?? []) {
     // LV-8a: the true outline (a split region, a band or a polygon), the rectangle corners otherwise.
-    ring(areaOutline(area), footprintRadius + ceilingEdge);
+    for (const edge of ceilingAreaRings(area)) ring(edge, footprintRadius + ceilingEdge); // LV-8b: and never across a ring's hole edge
   }
-  if (room.ceilingFrame) {
-    const open = ceilingFrameOpenPolygon(room.floorPolygon, room.ceilingFrame);
-    if (open) ring(open, footprintRadius + ceilingEdge);
+  if (room.ceilingFrame && hasFrameEffect(room.ceilingFrame)) {
+    // LV-8d: a frame with a profile has an edge at every ring (a step or a slope foot), not only at the open centre.
+    const geo = hasFrameProfile(room.ceilingFrame) ? frameProfileGeometry(room.floorPolygon, room.ceilingFrame) : null;
+    if (geo?.ok) {
+      for (const band of frameBands(geo)) {
+        ring(band.inner, footprintRadius + ceilingEdge);
+        if (!band.flat) {
+          // A slope takes no spot: forbidden inside the band, and the same clearance from its outer edge as from its inner one.
+          slopes.push({ outer: band.outer, inner: band.inner });
+          ring(band.outer, footprintRadius + ceilingEdge);
+        }
+      }
+    }
+    else {
+      const open = frameOpenOf(room.floorPolygon, room.ceilingFrame);
+      if (open) ring(open, footprintRadius + ceilingEdge);
+    }
   }
   for (const s of room.structures ?? []) {
     const corners = structureCorners(s);
@@ -216,11 +233,12 @@ function obstaclesOf(
       radius: opening.width + door + footprintRadius,
     });
   }
-  return { edges, solids, doors };
+  return { edges, solids, slopes, doors };
 }
 
 function blocked(point: Vec2, obstacles: Obstacles): boolean {
   if (obstacles.solids.some((solid) => pointInPolygon(point, solid))) return true;
+  if (obstacles.slopes.some((s) => pointInPolygon(point, s.outer) && !pointInPolygon(point, s.inner))) return true;
   if (
     obstacles.edges.some(
       (edge) => distancePointToSegment(point, edge.a, edge.b) < edge.clearance - EPS,

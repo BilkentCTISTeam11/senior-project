@@ -1,6 +1,8 @@
 import type { PlacedItem, RoomDocument, SceneDocument, Vec3 } from '@keyif/scene-schema';
 import {
   clampFootprintClear,
+  designOf,
+  effectiveRoom,
   FLOOR_PLACEMENT,
   floorElevationAt,
   geometricSize,
@@ -12,6 +14,7 @@ import {
   wallsOf,
 } from '@keyif/scene-engine';
 import type { EditorProduct } from './editor.api';
+import { joineryPlacementInput } from './designWalls/placementObstacles';
 import { lowestCeilingOverFootprint } from './lowestCeilingOverItem';
 import { clearAlong, wallHasRoomFor } from './wallSpans';
 
@@ -22,11 +25,13 @@ export interface PlacementPose {
 
 /** Pure placement defaults shared by add and captured replacement; caller supplies identity. */
 export function buildPlacedItem(
-  room: RoomDocument,
+  roomFacts: RoomDocument,
   scene: SceneDocument,
   product: EditorProduct,
   pose?: PlacementPose,
 ): Omit<PlacedItem, 'id'> {
+  // LV-8 ADR-1 §3.4: placement reads the room as designed (designed rises are levels; the same object without a layer).
+  const room = effectiveRoom(roomFacts, scene);
   const size = geometricSize(product);
   const anchor = product.anchorType;
   const xs = room.floorPolygon.map(([x]) => x),
@@ -109,7 +114,7 @@ export function buildPlacedItem(
         ? isHeightAdjustable({ ...product, anchor })
           ? Math.max(0, Math.min(pose?.position.y ?? 1.4, maxY))
           : maxY
-        : anchor === 'FLOOR' && room.raisedAreas?.length
+        : anchor === 'FLOOR' && (room.raisedAreas?.length || designOf(room).obstacles.length > 0)
           ? // LV-8h step 3 (row 9): after the clamp, the level the footprint fits; the small automatic slide (attracted to a riser
             // within the magnet range) as for a new item. A flat room: `floorElevationAt` as before.
             (() => {
@@ -119,6 +124,8 @@ export function buildPlacedItem(
                 attract: true,
                 slideBudget: FLOOR_PLACEMENT.MAGNET_RANGE,
                 ...(productKind(productDimsOf(product), anchor) === 'rug' ? { ignoreStructures: true } : {}),
+                // LV-8f §3.4: the design's joinery boxes (and the item's real height) block the replacement's position too.
+                ...joineryPlacementInput(room, size.height),
               });
               [cx, cz] = placed.position;
               // A footprint that fits no level (and cannot be slid onto one) keeps the centre rule it always had: this is a

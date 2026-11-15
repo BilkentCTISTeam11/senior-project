@@ -3,6 +3,7 @@ import { DetectionSummaryInputSchema, getCaptureKeyDef, LANE_CANDIDATE_CLASSES, 
 import type { DetectionSummaryInput, RoomDocument } from '@keyif/scene-schema';
 import {
   DETECTOR_CLASSES,
+  DETECTOR_CLASS_CATEGORY_OVERRIDE,
   DETECTOR_LABEL_ONLY_KEYS,
   DETECTOR_SURFACE_LANE_CLASSES,
   DETECTOR_SURFACE_NO_COUNT_CLASSES,
@@ -61,15 +62,12 @@ export function normalizeSurfaceSuggestions(raw: unknown): SurfaceSuggestion[] {
 }
 
 /**
- * The catalogue category of a row (the suggestion table: lane rows only suggest, they never replace), or undefined when its key has none: such a
- * row is not shown. M9-1f B1: this is the match lookup, so a cushion row suggests `kirlent` (the editor table has no entry for it).
+ * The catalogue category of a row: the class-level slug where the class has none of its own key yet (box, trash can, security), else the M9 match
+ * slug of its key. A cushion is `kirlent` whatever it stands on (bed or sofa), never `yastik`. Undefined when nothing maps: the row is not shown.
  */
-export function surfaceRowSlug(row: Pick<SurfaceSuggestion, 'key'>): string | undefined {
-  return matchCategoryForCaptureKey(row.key);
+export function surfaceRowSlug(row: Pick<SurfaceSuggestion, 'key' | 'cls'>): string | undefined {
+  return own(DETECTOR_CLASS_CATEGORY_OVERRIDE, row.cls) ? DETECTOR_CLASS_CATEGORY_OVERRIDE[row.cls] : matchCategoryForCaptureKey(row.key);
 }
-
-/** The catalogue slug for cushions that stand on a bed (pillows). TODO(CV2-22 W0b): `yastik` (under dekorasyon) does not exist in this branch's catalogue data, so cushions keep `kirlent`; set it when the slug ships. */
-export const CUSHION_BED_SLUG: string | null = null;
 
 /** The RoomPlan objects a lane item can be placed against (the review plan's `capturedObjects`, room-local metres). */
 export type SurfaceObject = Pick<RoomDocument['capturedObjects'][number], 'position' | 'width' | 'depth' | 'rotationY' | 'visible'> & { rawCategory?: string | undefined };
@@ -152,13 +150,6 @@ function carrierLink(at: [number, number], objects: readonly SurfaceObject[], ca
   const c = Math.cos(object.rotationY), s = Math.sin(object.rotationY);
   const round = (n: number) => Math.round(n * 100) / 100 || 0;
   return { index: best.index, category: object.rawCategory!, local: [round(dx * c - dz * s), round(dx * s + dz * c)] };
-}
-/** The catalogue slug of a row given where its items stood: cushions that all stand on a bed use the pillow slug when it exists, else the row's own slug. */
-export function surfaceRowSlugFor(row: SurfaceSuggestion, objects: readonly SurfaceObject[], bedSlug: string | null = CUSHION_BED_SLUG): string | undefined {
-  const base = surfaceRowSlug(row);
-  if (row.cls !== 'cushion' || !bedSlug || !row.items.length) return base;
-  const places = surfaceItemPlaces(row, objects);
-  return places.every((p) => p.carrier === 'bed') ? bedSlug : base;
 }
 /** The dots the plan draws for a row: only items with a position, numbered like their lines. */
 export function surfaceMarkers(row: Pick<SurfaceSuggestion, 'items'> | undefined): { n: number; x: number; z: number }[] {

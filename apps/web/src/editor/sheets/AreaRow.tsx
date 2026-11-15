@@ -13,7 +13,8 @@ import {
   NO_TRANSITION,
   TRANSITION_CODE,
 } from './ceilingTransitionDraft';
-import { uid, type AreaKind, type AreaRow as Row, type GroupItem, type RowError } from './areaListDraft';
+import { convertOps, type ConvertOp } from '../areaEdit/areaEditDraft';
+import { scanNote, uid, type AreaKind, type AreaRow as Row, type GroupItem, type RowError } from './areaListDraft';
 
 const P = 'editor.areaList';
 const RECT_KEYS = ['x', 'z', 'width', 'depth'] as const;
@@ -21,6 +22,8 @@ const RECT_KEYS = ['x', 'z', 'width', 'depth'] as const;
 export interface RowIssue {
   code: string;
   message?: string;
+  /** LV-8d: the rule behind a `CEILING_FRAME_PROFILE_INVALID`, or a profile's `CEILING_FRAME_TOO_WIDE` (ring failure). */
+  reason?: string;
 }
 
 /** What a row shows (primitives only, so a memoised row re-renders only when its own data changed). */
@@ -142,6 +145,9 @@ export const AreaRowView = memo(function AreaRowView({
   doorsBelow,
   liftDoors,
   onLiftDoors,
+  onToggleLift,
+  onConvert,
+  wallLabels,
   onChange,
   onHighlight,
   onDelete,
@@ -159,6 +165,10 @@ export const AreaRowView = memo(function AreaRowView({
   doorsBelow: number;
   liftDoors: boolean;
   onLiftDoors: (lift: boolean) => void;
+  /** LV-8b (flag on): per-area lift (the row toggles its OWN id), row conversions and named wall labels in the step picker. */
+  onToggleLift?: (key: string) => void;
+  onConvert?: (key: string, op: ConvertOp) => void;
+  wallLabels?: (p: Vec2) => string;
   onChange: (key: string, patch: Partial<Row>, coalesce: string) => void;
   onHighlight: (key: string) => void;
   onDelete: (key: string) => void;
@@ -181,6 +191,7 @@ export const AreaRowView = memo(function AreaRowView({
   ]
     .filter(Boolean)
     .join(' · ');
+  const provenance = scanNote(row.base);
   const setElevation = (text: string) => onChange(row.key, { elevation: text, ...(row.step ? { step: { ...row.step, elevation: text } } : {}) }, `${row.key}:elevation`);
   const mode = row.shape === 'split' ? 'step' : 'area';
   const drop = Number(row.elevation) > 0 ? Number(row.elevation) / 100 : null;
@@ -200,19 +211,36 @@ export const AreaRowView = memo(function AreaRowView({
       stepper={<HeightStepper value={row.elevation} label={heightLabel} onChange={setElevation} rowName={name} />}
       issues={plainIssues}
       actions={
-        (row.shape === 'rect' || row.shape === 'split') && (
-          <Button type="button" size="sm" variant="secondary" className="min-h-11" aria-expanded={open} data-testid="area-row-edit" onClick={() => setOpen((o) => !o)}>
-            {t(`${P}.edit`)}
-          </Button>
-        )
+        <>
+          {(row.shape === 'rect' || row.shape === 'split') && (
+            <Button type="button" size="sm" variant="secondary" className="min-h-11" aria-expanded={open} data-testid="area-row-edit" onClick={() => setOpen((o) => !o)}>
+              {t(`${P}.edit`)}
+            </Button>
+          )}
+          {onConvert && !(row.shape === 'split' && !row.step?.a) &&
+            convertOps(row.base).map((op) => (
+              <Button key={op} type="button" size="sm" variant="secondary" className="min-h-11" data-testid={`area-row-convert-${op}`} onClick={() => onConvert(row.key, op)}>
+                {t(`editor.areaEdit.convert.${op === 'toRect' ? (row.base.polygon && !row.base.split && !row.base.bandSplit ? 'freeToRect' : 'splitToRect') : op}`)}
+              </Button>
+            ))}
+        </>
       }
     >
-      {row.shape === 'stored' && <p className="text-xs text-ink-500" data-testid="area-row-scanned">{t(`${P}.scannedHint`)}</p>}
+      {row.shape === 'stored' && (row.base.holes?.length ?? 0) > 0 && !raised ? (
+        <p className="text-xs text-ink-500" data-testid="area-row-ring">{t(`${P}.ringHint`, { count: row.base.holes!.length })}</p>
+      ) : (
+        row.shape === 'stored' && <p className="text-xs text-ink-500" data-testid="area-row-scanned">{t(`${P}.scannedHint`)}</p>
+      )}
+      {provenance && (
+        <p className="text-xs text-ink-500" data-testid="area-row-origin">
+          {t(provenance.edited ? `${P}.originEdited` : `${P}.originScanned`, { cm: provenance.cm })}
+        </p>
+      )}
       {error === 'numbers' && <p role="alert" className="text-xs text-danger-600">{t(`${raised ? 'editor.raisedArea' : 'editor.ceilingArea'}.invalidNumbers`)}</p>}
       {doorsBelow > 0 && (
         <div className="space-y-2" data-testid="raised-doors-note">
           <Alert tone="info">{t(liftDoors ? 'editor.raisedSide.doorsPending' : 'editor.raisedSide.doorsNote', { count: doorsBelow })}</Alert>
-          <Button type="button" size="sm" variant="secondary" onClick={() => onLiftDoors(!liftDoors)}>
+          <Button type="button" size="sm" variant="secondary" className={onToggleLift ? 'min-h-11' : undefined} data-testid={onToggleLift ? 'raised-doors-toggle' : undefined} onClick={() => (onToggleLift ? onToggleLift(row.key) : onLiftDoors(!liftDoors))}>
             {t(liftDoors ? 'editor.raisedSide.doorsCancel' : 'editor.raisedSide.doorsAction')}
           </Button>
         </div>
@@ -242,6 +270,7 @@ export const AreaRowView = memo(function AreaRowView({
           showFitError={Boolean(row.step.a && row.step.b)}
           i18nPrefix={raised ? 'editor.raisedSide' : 'editor.ceilingStep'}
           showSlopeHint={!raised}
+          {...(wallLabels ? { wallLabels } : {})}
           onChange={({ transition: _t, ...step }) => onChange(row.key, { step, elevation: step.elevation }, `${row.key}:step`)}
         />
       )}
@@ -282,6 +311,7 @@ export function GroupRowView({
   issues,
   heightText,
   mixed,
+  extra,
 }: {
   group: GroupItem;
   common: Common;
@@ -292,6 +322,8 @@ export function GroupRowView({
   heightText: string;
   /** The members stand at different heights: no stepper (it would flatten them), read-only text instead. */
   mixed: boolean;
+  /** LV-8d (8d-2): the preset's own fields, under the row's name (flag `VITE_AREA_PRESETS`). */
+  extra?: React.ReactNode;
 }) {
   const { t } = useTranslation();
   const [confirm, setConfirm] = useState(false);
@@ -317,6 +349,7 @@ export function GroupRowView({
         </Button>
       }
     >
+      {extra}
       {confirm && (
         <div className="space-y-2" data-testid="area-group-confirm">
           <Alert tone="info">{t(`${P}.groupDetachConfirm`, { count: group.rows.length })}</Alert>

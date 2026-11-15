@@ -5,7 +5,7 @@ import { riserMesh, wallCapMesh, WALL_THICKNESS, type MeshData } from './extrude
 import { raisedRiserSegments, raisedWallCapSegments } from './floorProfile';
 import { offsetPolygon } from './offset';
 import { ensureCounterClockwise } from './polygon';
-import { raisedOutline, raisedHoles } from './raisedAreas';
+import { raisedOutline } from './raisedAreas';
 import { isHangingWall, structureCorners } from './structures';
 import type { StairLayout } from './stairs';
 import type { HomePlanSpace } from './homePlan';

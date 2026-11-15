@@ -6,7 +6,16 @@ import {
   type Vec2,
 } from '@keyif/scene-schema';
 import { footprintInsidePolygon } from './geometry';
-import { offsetPolygon, offsetPolygonPerEdge } from './offset';
+import {
+  ceilingFrameOpenPolygon,
+  frameMaxDrop,
+  frameProfileGeometry,
+  hasFrameProfile,
+  MIN_REGION_AREA,
+  usesCeilingFaces,
+  validInset,
+} from './frameProfile';
+import { offsetPolygonPerEdge } from './offset';
 import {
   ensureCounterClockwise,
   pointInPolygon,
@@ -14,7 +23,9 @@ import {
   validatePolygon,
   wallsOf,
 } from './polygon';
-import { areaOutline, overlapsRaisedArea, polygonMatchesRegion, polygonMatchesRegionCm, raisedAreaCorners } from './raisedAreas';
+import { areaOutline, overlapsRaisedArea, polygonMatchesRegionCm, raisedAreaCorners, validateAreaHoles } from './raisedAreas';
+import { regionArea, regionTriangles } from './areaRegion';
+import { ceilingAreaRegion, hasCeilingHoles, pointUnderCeilingArea, ringOverlapsRaised } from './ceilingRings';
 import { deriveBandRegion } from './bandSplit';
 import { CEILING_MAX, CEILING_VERTEX_BUDGET, type AreaCaps } from './areaLimits';
 import { firstDuplicateId, validateAreaGroups } from './areaGroups';
@@ -35,12 +46,17 @@ export type CeilingAreaIssueCode =
   | 'CEILING_FRAME_ELEVATION_RANGE'
   | 'CEILING_FRAME_HEADROOM'
   | 'CEILING_FRAME_TOO_WIDE'
+  // LV-8d: a frame profile rule; the specific rule is the issue's `reason`
+  | 'CEILING_FRAME_PROFILE_INVALID'
   | 'CEILING_TRANSITION_INVALID'
   // LV-8a
   | 'CEILING_BAND_INVALID'
   | 'CEILING_BAND_LINES_CROSS'
   | 'CEILING_OVERLAP_CROSSING'
   | 'CEILING_HOLES_UNSUPPORTED'
+  // LV-8b step 2
+  | 'CEILING_HOLE_INVALID'
+  | 'CEILING_SHAPE_CONFLICT'
   | 'AREA_GROUP_INVALID'
   | 'AREA_ID_DUPLICATE'
   | 'AREA_STEP_SHAPE';
@@ -51,10 +67,14 @@ export interface CeilingAreaIssue {
   areaId?: string;
   /** LV-8a: the second area of a pair issue (crossing slopes). */
   otherAreaId?: string;
+  /**
+   * LV-8d: the rule behind a `CEILING_FRAME_PROFILE_INVALID` (`FrameProfileReason`) or a profile's `CEILING_FRAME_TOO_WIDE`
+   * (`FrameRingReason`). Absent on every other issue, including the legacy `CEILING_FRAME_TOO_WIDE`.
+   */
+  reason?: string;
 }
 
 /** Smallest area (m²) a dropped region, or the piece of the room a step leaves, may have. */
-const MIN_REGION_AREA = 0.05;
 /** Bounding box of an outline. */
 function outlineBox(outline: readonly Vec2[]): { minX: number; minZ: number; maxX: number; maxZ: number } {
   let minX = Infinity;
@@ -100,33 +120,11 @@ function outlineOverlapsRectangle(
 }
 
 /**
- * The open centre left by the room's whole-perimeter ceiling frame (task 15 follow-up, "asma
- * tavan"): `floorPolygon` inset inward by `frame.width`, following the room's actual shape —
- * including non-rectangular rooms — rather than a positioned rectangle. `null` when there is no
- * positive opening: `offsetPolygon`'s per-vertex mitre offset moves each vertex based only on its
- * own two adjacent edges, so a border wider than the room's own half-width doesn't collapse to an
- * empty shape — it overshoots past the centre and comes back out the other side as a smaller
- * polygon that still has a positive area, just wound the wrong way along the edges it overshot on.
- * A genuine inward offset keeps every edge parallel to, and pointing the same way as, its source
- * edge (just shifted inward); an edge whose direction has flipped signals an overshoot there.
+ * The open centre left by the room's whole-perimeter ceiling frame (task 15 follow-up, "asma tavan"): `floorPolygon` inset inward
+ * by `frame.width`, following the room's actual shape; `null` when there is no positive opening. LV-8d: the implementation moved to
+ * `frameProfile.ts` (a leaf module) unchanged and is re-exported here, so every import path keeps working.
  */
-export function ceilingFrameOpenPolygon(
-  floorPolygon: readonly Vec2[],
-  frame: CeilingFrame,
-): Vec2[] | null {
-  const poly = ensureCounterClockwise(floorPolygon);
-  const open = offsetPolygon(poly, -frame.width);
-  const n = poly.length;
-  for (let i = 0; i < n; i++) {
-    const [sx, sz] = poly[(i + 1) % n]!;
-    const [px, pz] = poly[i]!;
-    const [ox, oz] = open[(i + 1) % n]!;
-    const [ix, iz] = open[i]!;
-    const dot = (sx - px) * (ox - ix) + (sz - pz) * (oz - iz);
-    if (dot <= 1e-9) return null;
-  }
-  return open;
-}
+export { ceilingFrameOpenPolygon };
 
 /** One outline edge with the sub-intervals (metres along the edge) that do not lie on a room wall. */
 export interface FreeEdge {
@@ -405,23 +403,6 @@ export type FrameTransitionResult =
     }
   | { ok: false; reason: string };
 
-/** An exact inset must keep every edge's direction and be a simple polygon of real size. */
-function validInset(source: readonly Vec2[], inset: readonly Vec2[]): boolean {
-  const n = source.length;
-  for (let i = 0; i < n; i++) {
-    const [sx, sz] = source[(i + 1) % n]!;
-    const [px, pz] = source[i]!;
-    const [ox, oz] = inset[(i + 1) % n]!;
-    const [ix, iz] = inset[i]!;
-    if ((sx - px) * (ox - ix) + (sz - pz) * (oz - iz) <= 1e-9) return false;
-  }
-  return (
-    validatePolygon(inset).length === 0 &&
-    polygonArea(inset) >= MIN_REGION_AREA &&
-    footprintInsidePolygon(inset, source)
-  );
-}
-
 /**
  * LV-5e-m1c: the exact (uncapped) geometry of a ceiling frame with a transition, or why it is
  * invalid. Uses `offsetPolygonPerEdge`, so every ring quad is planar; a room with a corner sharper
@@ -492,6 +473,7 @@ const ceilingMemo = new WeakMap<
     frame: CeilingValidateRoom['ceilingFrame'];
     height: number;
     max: number;
+    allowHoles: boolean;
     issues: CeilingAreaIssue[];
   }
 >();
@@ -503,6 +485,7 @@ const ceilingMemo = new WeakMap<
  */
 export function validateCeilingAreas(room: CeilingValidateRoom, caps?: AreaCaps): CeilingAreaIssue[] {
   const max = caps?.ceilingMax ?? CEILING_MAX;
+  const allowHoles = caps?.allowCeilingHoles ?? max > 1;
   const memo = ceilingMemo.get(room);
   if (
     memo &&
@@ -511,11 +494,12 @@ export function validateCeilingAreas(room: CeilingValidateRoom, caps?: AreaCaps)
     memo.raised === room.raisedAreas &&
     memo.frame === room.ceilingFrame &&
     memo.height === room.ceilingHeight &&
-    memo.max === max
+    memo.max === max &&
+    memo.allowHoles === allowHoles
   ) {
     return [...memo.issues];
   }
-  const issues = computeCeilingIssues(room, max);
+  const issues = computeCeilingIssues(room, max, allowHoles);
   ceilingMemo.set(room, {
     floorPolygon: room.floorPolygon,
     areas: room.ceilingAreas,
@@ -523,12 +507,13 @@ export function validateCeilingAreas(room: CeilingValidateRoom, caps?: AreaCaps)
     frame: room.ceilingFrame,
     height: room.ceilingHeight,
     max,
+    allowHoles,
     issues,
   });
   return [...issues];
 }
 
-function computeCeilingIssues(room: CeilingValidateRoom, max: number): CeilingAreaIssue[] {
+function computeCeilingIssues(room: CeilingValidateRoom, max: number, allowHoles: boolean): CeilingAreaIssue[] {
   const issues: CeilingAreaIssue[] = [];
   if (room.ceilingAreas.length > max) {
     issues.push({
@@ -540,8 +525,11 @@ function computeCeilingIssues(room: CeilingValidateRoom, max: number): CeilingAr
     });
     return issues; // over the cap: no per-area or pair work
   }
-  // O(n) first: the corner total of every stored outline.
-  const corners = room.ceilingAreas.reduce((sum, a) => sum + (a.polygon?.length ?? 4), 0);
+  // O(n) first: the corner total of every stored outline and hole (LV-8b: a ring's holes count).
+  const corners = room.ceilingAreas.reduce(
+    (sum, a) => sum + (a.polygon?.length ?? 4) + (a.holes ?? []).reduce((t, h) => t + h.length, 0),
+    0,
+  );
   if (corners > CEILING_VERTEX_BUDGET) {
     issues.push({
       code: 'TOO_MANY_CEILING_AREAS',
@@ -610,12 +598,41 @@ function computeCeilingIssues(room: CeilingValidateRoom, max: number): CeilingAr
         });
       }
     }
-    if (area.holes && area.holes.length > 0) {
-      issues.push({
-        code: 'CEILING_HOLES_UNSUPPORTED',
-        message: 'A dropped ceiling area cannot have holes yet; use an overlapping border and panel instead.',
-        areaId: area.id,
-      });
+    if (hasCeilingHoles(area)) {
+      if (!allowHoles) {
+        issues.push({
+          code: 'CEILING_HOLES_UNSUPPORTED',
+          message: 'A dropped ceiling area cannot have holes yet; use an overlapping border and panel instead.',
+          areaId: area.id,
+        });
+      } else if (area.split || area.bandSplit || !area.polygon) {
+        // A ring is a free polygon (a rectangle ring is its corners as `polygon`) with holes; never a step zone.
+        issues.push({
+          code: 'CEILING_SHAPE_CONFLICT',
+          message: 'A dropped ceiling area is a rectangle, a split, a band or a polygon (with holes); it cannot be several.',
+          areaId: area.id,
+        });
+      } else if (area.transition) {
+        // A ring is flat: a slope along its outline and around the holes is not defined.
+        issues.push({
+          code: 'CEILING_TRANSITION_INVALID',
+          message: 'A dropped ceiling area with holes cannot have a sloped edge.',
+          areaId: area.id,
+        });
+      } else if (!issues.some((i) => i.areaId === area.id && i.code === 'CEILING_POLYGON_INVALID')) {
+        // Outline simple and inside the room are judged by the checks below; the holes need a valid outline to be judged against.
+        const holeIssue = (code: CeilingAreaIssueCode, message: string) => issues.push({ code, message, areaId: area.id });
+        const outer = ensureCounterClockwise(area.polygon);
+        if (validateAreaHoles(outer, area.holes!, holeIssue, 'CEILING_HOLE_INVALID')) {
+          const region = ceilingAreaRegion(area);
+          if (regionArea(region) < MIN_REGION_AREA) {
+            holeIssue('CEILING_HOLE_INVALID', 'The dropped ceiling area minus its holes must be at least 0.05 m².');
+          } else if (Math.abs(regionTriangles(region).reduce((sum, t) => sum + polygonArea(t), 0) - regionArea(region)) > 1e-6) {
+            // Self-check: the triangulation must cover exactly the region (else the ceiling would be drawn wrong).
+            holeIssue('CEILING_HOLE_INVALID', 'The ring cannot be drawn from these holes; adjust them.');
+          }
+        }
+      }
     }
     if (area.split && area.bandSplit) {
       issues.push({
@@ -676,7 +693,7 @@ function computeCeilingIssues(room: CeilingValidateRoom, max: number): CeilingAr
       ) {
         continue;
       }
-      if (!outlineOverlapsRectangle(outline, floor)) continue;
+      if (!(hasCeilingHoles(area) && area.polygon ? ringOverlapsRaised(area, floor) : outlineOverlapsRectangle(outline, floor))) continue;
       if (room.ceilingHeight - area.elevation - floor.elevation < MIN_HEADROOM - HEADROOM_EPSILON) {
         issues.push({
           code: 'CEILING_FLOOR_HEADROOM_CONFLICT',
@@ -711,6 +728,31 @@ function computeCeilingIssues(room: CeilingValidateRoom, max: number): CeilingAr
   // invalid area are a fallback). Frame pairs keep LV-5e behaviour.
   if (room.ceilingAreas.length > 1 && issues.length === 0 && room.ceilingAreas.some((a) => a.transition)) {
     for (const p of ceilingAreaPairIssues(room)) issues.push(p);
+  }
+  if (room.ceilingFrame && hasFrameProfile(room.ceilingFrame)) {
+    // LV-8d: a profile frame. Its `width` / `elevation` are server-derived and never read here; the max drop and the total run
+    // come from the entries. A profile failure is reported once; the readers fall back to the flat band (`legacyFrameOf`).
+    const frame = room.ceilingFrame;
+    const geo = frameProfileGeometry(room.floorPolygon, frame);
+    if (!geo.ok && geo.code === 'CEILING_FRAME_PROFILE_INVALID') {
+      issues.push({ code: geo.code, message: geo.message, reason: geo.reason });
+      return issues;
+    }
+    const drop = frameMaxDrop(frame);
+    if (drop < 0.02 || drop > 1) {
+      issues.push({
+        code: 'CEILING_FRAME_ELEVATION_RANGE',
+        message: 'The ceiling frame drop must be between 0.02 m and 1.00 m.',
+      });
+    }
+    if (room.ceilingHeight - drop < MIN_HEADROOM - HEADROOM_EPSILON) {
+      issues.push({
+        code: 'CEILING_FRAME_HEADROOM',
+        message: 'At least 1.80 m of headroom is required under the ceiling frame.',
+      });
+    }
+    if (!geo.ok) issues.push({ code: geo.code, message: geo.message, reason: geo.reason });
+    return issues;
   }
   if (room.ceilingFrame) {
     const framePrior = issues.length;
@@ -763,16 +805,14 @@ export function ceilingElevationAt(
 ): number {
   // CV2-23 C0b: a room with a transition or with ceiling members reads the height surface; a room with neither keeps
   // the legacy loop below untouched (same results, same cost).
-  if (room.ceilingAreas.some((a) => a.transition) || room.ceilingFrame?.transition || room.ceilingMembers?.length) {
+  // LV-8d: usesCeilingFaces adds the frame profile to that gate.
+  if (usesCeilingFaces(room)) {
     return minFaceHeightAt(ceilingSurfaceFaces(room), x, z) ?? room.ceilingHeight;
   }
   let result = room.ceilingHeight;
   for (const area of room.ceilingAreas) {
-    // With a polygon the outline alone decides; the rectangle is only its bounding box.
-    const under = area.polygon
-      ? pointInPolygon([x, z], area.polygon)
-      : x >= area.x && x <= area.x + area.width && z >= area.z && z <= area.z + area.depth;
-    if (under) result = Math.min(result, room.ceilingHeight - area.elevation);
+    // With a polygon the outline alone decides; the rectangle is only its bounding box. LV-8b: a ring excludes its holes.
+    if (pointUnderCeilingArea(area, x, z)) result = Math.min(result, room.ceilingHeight - area.elevation);
   }
   if (room.ceilingFrame) {
     const open = ceilingFrameOpenPolygon(room.floorPolygon, room.ceilingFrame);

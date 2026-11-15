@@ -18,6 +18,7 @@ export function toPublicDesign(design: Design, cost: CostSummary) {
 }
 
 export function toPublicRoom(room: Room) {
+  // raw-room: the public room is facts only, never merged (§6.2); the viewer merges the design layer client-side
   const doc = RoomDocumentSchema.parse(room.document);
   const area = polygonArea(doc.floorPolygon);
   return {
@@ -33,7 +34,8 @@ export function toPublicRoom(room: Room) {
       // LV-8a: geometry only. `groupId` / `preset` (and LV-3s `origin`) are display-only editor data and are not shared.
       raisedAreas: areasWithoutDisplayKeys(doc.raisedAreas) ?? [],
       ceilingAreas: areasWithoutDisplayKeys(doc.ceilingAreas) ?? [],
-      ...(doc.ceilingFrame ? { ceilingFrame: doc.ceilingFrame } : {}),
+      // LV-3s: provenance (`origin`) is not shared.
+      ...(doc.ceilingFrame ? { ceilingFrame: (({ origin: _origin, ...frame }) => frame)(doc.ceilingFrame) } : {}),
       ...(doc.structures ? { structures: doc.structures } : {}),
       // P3-2g §5.5: the doors/windows of those interior walls, geometry only, as for `openings`.
       ...(doc.structureOpenings ? { structureOpenings: doc.structureOpenings } : {}),

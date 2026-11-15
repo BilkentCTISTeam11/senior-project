@@ -274,3 +274,29 @@ describe('LV-8a step 3: the owner\'s three cases through the UI', () => {
     expect(q('area-add-step-error')?.getAttribute('data-code')).toBe('RAISED_BAND_LINES_CROSS');
   });
 });
+
+describe('LV-3s: the provenance line of a scanned area', () => {
+  const scanned = (origin: NonNullable<RaisedArea['origin']>, id = 'ring'): RaisedArea => ({ ...ring, id, origin });
+  it('shows "measured" for a depth extractor (lv...) and "corrected by hand" after a person changed it', () => {
+    mount(doc([scanned({ source: 'SCAN', scanElevation: 0.304, analysis: 'lv2-1' })]));
+    expect(q('area-row-origin')?.textContent).toBe('editor.areaList.originScanned|{"cm":30}');
+    act(() => root.unmount());
+    qc.clear();
+    document.body.innerHTML = '';
+    mount(doc([scanned({ source: 'USER', scanElevation: 0.304, analysis: 'lv2-1' })]));
+    expect(q('area-row-origin')?.textContent).toBe('editor.areaList.originEdited|{"cm":30}');
+  });
+
+  it('shows nothing for an M8-11 box, a hand-drawn area or a scan without a reading', () => {
+    mount(doc([scanned({ source: 'SCAN', confidence: 'LOW', scanElevation: 0.3, analysis: 'm8-11' }), { ...ring, id: 'by-hand' }, scanned({ source: 'SCAN', analysis: 'lv2-1' }, 'noelev')]));
+    expect(qa('area-row')).toHaveLength(3);
+    expect(q('area-row-origin')).toBeNull();
+  });
+
+  it('the draft carries origin untouched: an unedited scanned row is sent back as stored', async () => {
+    const origin = { source: 'SCAN', scanElevation: 0.304, analysis: 'lv2-1' } as const;
+    mount(doc([scanned(origin)]));
+    await save();
+    expect(body().raisedAreas[0]).toMatchObject({ id: 'ring', origin });
+  });
+});

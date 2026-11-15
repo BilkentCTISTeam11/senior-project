@@ -204,7 +204,7 @@ describe('validateRaisedAreas for N areas (LV-8a §5)', () => {
   });
 
   it('AREA_GROUP_INVALID: preset without group, two presets, bad kind, too many params, too big', () => {
-    const a = (id: string, extra: Partial<RaisedArea>) => rectArea(id, id === 'a' ? 0.2 : 2.2, 0.2, 1, 1, 0.1 + (id === 'a' ? 0 : 0.1));
+    const a = (id: string, _extra: Partial<RaisedArea>) => rectArea(id, id === 'a' ? 0.2 : 2.2, 0.2, 1, 1, 0.1 + (id === 'a' ? 0 : 0.1));
     const withExtra = (id: string, extra: Partial<RaisedArea>): RaisedArea => ({ ...a(id, {}), ...extra });
     const run = (...areas: RaisedArea[]) => codes(room(RECT_5X4, { raisedAreas: areas }));
     expect(run(withExtra('a', { preset: { kind: 'GRID', params: {} } }))).toEqual(['AREA_GROUP_INVALID']);

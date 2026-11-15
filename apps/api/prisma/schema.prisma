@@ -1217,6 +1217,21 @@ model Asset3D {
   recessDepth      Float?            @map("recess_depth")
   /// CV2-09a1: authored flange shape; RECTANGLE or CIRCLE (CV2-04g, ceiling spots) is admitted (DB CHECK).
   recessShape      String?           @map("recess_shape")
+  /// CV2-24 4c: per-asset drape of a duvet or bedspread (importer-written; DB CHECKs: all six null or all non-null, 0<=side,foot<=0.35, 0<down<=0.6 and down<bounds_height, 0.5<=ref<=2.5, version>=1, all finite). Null = flat.
+  drapeVersion     Int?              @map("drape_version") @db.SmallInt
+  drapeSide        Float?            @map("drape_side")
+  drapeFoot        Float?            @map("drape_foot")
+  drapeDown        Float?            @map("drape_down")
+  drapeRefW        Float?            @map("drape_ref_w")
+  drapeRefL        Float?            @map("drape_ref_l")
+  /// CV2-24 4c: the folded model (all seven null or all non-null, and only with the drape columns; 0<bounds<=2.5, triangles>0, size>0).
+  foldGlbUrl       String?           @map("fold_glb_url")
+  foldMobileGlbUrl String?           @map("fold_mobile_glb_url")
+  foldBoundsWidth  Float?            @map("fold_bounds_width")
+  foldBoundsDepth  Float?            @map("fold_bounds_depth")
+  foldBoundsHeight Float?            @map("fold_bounds_height")
+  foldTriangleCount Int?            @map("fold_triangle_count")
+  foldFileSize     Int?              @map("fold_file_size")
   /// AI-08: immutable source identity for one automatic repair attempt.
   repairSourceAssetId String? @map("repair_source_asset_id")
   repairInputHash String? @map("repair_input_hash")

@@ -85,11 +85,67 @@ const AREA_GROUP_ID_SCHEMA: SchemaObject = {
 };
 
 /**
+ * LV-3s: where an area or the ceiling frame came from. Accepted only on the capture routes (`source` SCAN, or USER after the person
+ * corrected the reading); a create or update request's value is dropped by the server. Descriptive, never a permission.
+ */
+const AREA_ORIGIN_SCHEMA: SchemaObject = {
+  type: 'object',
+  required: ['source'],
+  properties: {
+    source: { type: 'string', enum: ['SCAN', 'USER'] },
+    confidence: { type: 'string', enum: ['HIGH', 'MEDIUM', 'LOW'] },
+    scanElevation: { type: 'number', minimum: -5, maximum: 5, description: 'What the scan measured, metres' },
+    analysis: { type: 'string', pattern: '^[a-z0-9-]{1,24}$', description: 'Extractor family and revision, e.g. lv2-1' },
+  },
+};
+
+/**
+ * LV-8d: the frame's cross-section from the wall inward. Each entry moves `run` m inward (0 is a vertical face) and ends `drop` m below
+ * the main ceiling; after the last entry the surface returns to drop 0 (the open centre). 1 to 8 entries (checked by the validator,
+ * 400 CEILING_FRAME_PROFILE_INVALID with a `reason`). With a profile the server derives `width` (sum of runs) and `elevation` (largest
+ * drop), ignores the client's values and the frame cannot carry a `transition`. `null` removes the profile on an update.
+ */
+const CEILING_FRAME_PROFILE_SCHEMA: SchemaObject = {
+  type: 'array',
+  nullable: true,
+  items: {
+    type: 'object',
+    required: ['run', 'drop'],
+    properties: { run: { type: 'number', minimum: 0 }, drop: { type: 'number', minimum: 0 } },
+  },
+};
+
+const CEILING_FRAME_SCHEMA: SchemaObject = {
+  type: 'object',
+  required: ['width', 'elevation'],
+  properties: {
+    width: { type: 'number' },
+    elevation: { type: 'number' },
+    transition: CEILING_TRANSITION_SCHEMA,
+    profile: CEILING_FRAME_PROFILE_SCHEMA,
+  },
+};
+
+const CEILING_FRAME_WITH_ORIGIN_SCHEMA: SchemaObject = {
+  ...CEILING_FRAME_SCHEMA,
+  // A capture builds a new frame (no stored slope to clear), so `transition: null` is not part of its contract.
+  properties: {
+    ...CEILING_FRAME_SCHEMA.properties,
+    transition: { ...CEILING_TRANSITION_SCHEMA, nullable: false },
+    // Same for a profile: a capture builds a new frame, there is no stored profile to clear.
+    profile: { ...CEILING_FRAME_PROFILE_SCHEMA, nullable: false },
+    origin: AREA_ORIGIN_SCHEMA,
+  },
+};
+
+/**
  * LV-5c: one dropped-ceiling area. `polygon` is the true outline (room coordinates, CCW) and `split` a
  * straight ceiling step (line a-b, `side` = sign of cross(b - a, p - a) of the lower region). The
  * server re-derives `polygon` and the bounding x/z/width/depth from `split` (LV-8a: and from `bandSplit`, the piece
  * between two step lines); client values are not trusted. A `polygon` without `split`/`bandSplit` is a free polygon,
- * kept as sent. `groupId` / `preset` are display-only. Ceiling `holes` are refused (CEILING_HOLES_UNSUPPORTED).
+ * kept as sent. `groupId` / `preset` are display-only. LV-8b: a `polygon` with `holes` (at most 8, 3-32 corners each, either winding, normalised to
+ * clockwise by the server) is a ring-shaped ceiling area; it needs `shapes` >= 3 (a client that does not send it cannot create or change
+ * one: 400 CEILING_HOLES_UNSUPPORTED) and cannot carry `split`, `bandSplit` or `transition`.
  */
 const CEILING_AREA_ITEM_SCHEMA: SchemaObject = {
   type: 'object',
@@ -112,9 +168,15 @@ const CEILING_AREA_ITEM_SCHEMA: SchemaObject = {
       nullable: true, // input only: `null` makes the area a plain rectangle (LV-4m-2); a stored free polygon, ring or band keeps its outline
     },
     bandSplit: AREA_BAND_SCHEMA,
+    holes: {
+      type: 'array',
+      maxItems: 8,
+      items: { type: 'array', minItems: 3, maxItems: 32, items: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 } },
+    },
     transition: CEILING_TRANSITION_SCHEMA,
     groupId: AREA_GROUP_ID_SCHEMA,
     preset: AREA_PRESET_SCHEMA,
+    origin: AREA_ORIGIN_SCHEMA,
   },
 };
 
@@ -146,6 +208,7 @@ const RAISED_AREA_ITEM_SCHEMA: SchemaObject = {
     },
     groupId: AREA_GROUP_ID_SCHEMA,
     preset: AREA_PRESET_SCHEMA,
+    origin: AREA_ORIGIN_SCHEMA,
   },
 };
 
@@ -299,7 +362,7 @@ class RoomBaseDto {
   raisedAreas?: unknown;
   @ApiPropertyOptional({
     description:
-      'At most 64 dropped ceiling areas in metres: a rectangle, a straight step (`split`) or the step between two lines (`bandSplit`); elevation is how far it drops',
+      'At most 64 dropped ceiling areas in metres: a rectangle, a straight step (`split`), the step between two lines (`bandSplit`) or a free polygon with optional `holes` (a ring, `shapes` >= 3); elevation is how far it drops',
     type: 'array',
     items: CEILING_AREA_ITEM_SCHEMA,
   })
@@ -308,13 +371,8 @@ class RoomBaseDto {
   @ApiPropertyOptional({
     description:
       "Whole-room tray-ceiling border (\"asma tavan\"): a band of `width` metres around the room's own walls drops by `elevation`, following the room's actual shape",
-    type: 'object',
-    required: ['width', 'elevation'],
-    properties: {
-      width: { type: 'number' },
-      elevation: { type: 'number' },
-      transition: CEILING_TRANSITION_SCHEMA as never, // decorator metadata type has no oneOf/nullable
-    },
+    // A property-level `required` array is consumed by Nest (it only feeds the parent's list), so the object is wrapped in `allOf`.
+    allOf: [CEILING_FRAME_SCHEMA as never],
   })
   @Allow()
   ceilingFrame?: unknown;
@@ -374,9 +432,10 @@ export class UpdateRoomDto {
     maximum: 9,
     description:
       'LV-8a stale-client marker, shared by `raisedAreas` and `ceilingAreas`: this client knows `polygon`, `holes`, `split`, `bandSplit`, ' +
-      '`groupId`, `preset` and `transition` and sends full lists. A marked list replaces the stored list as sent and needs ' +
+      '`groupId`, `preset` and `transition` and sends full lists; `3` additionally means it knows ceiling `holes` (a ring-shaped ceiling area): ' +
+      'with `2` or no marker a ceiling ring can be neither created nor changed (400 CEILING_HOLES_UNSUPPORTED), an unchanged one is restored by id and a one whose outline changed loses its holes. A marked list replaces the stored list as sent and needs ' +
       '`baseUpdatedAt` (400 BASE_REQUIRED without it, 409 ROOM_CHANGED when the room moved on). Without the marker a room that ' +
-      'stores several areas keeps the areas the payload does not mention and restores keys an older client dropped. Never stored',
+      'stores several areas keeps the areas the payload does not mention and restores keys an older client dropped. `4` additionally means the client knows the frame `profile`: a frame object sent without it keeps the stored profile, `profile: null` clears it. Never stored',
   })
   @IsOptional()
   @IsInt()
@@ -438,13 +497,8 @@ export class UpdateRoomDto {
   ceilingAreas?: unknown;
   @ApiPropertyOptional({
     description: 'Replaces the whole-room tray-ceiling border (omit to leave unchanged, null/undefined value removes it)',
-    type: 'object',
-    required: ['width', 'elevation'],
-    properties: {
-      width: { type: 'number' },
-      elevation: { type: 'number' },
-      transition: CEILING_TRANSITION_SCHEMA as never, // decorator metadata type has no oneOf/nullable
-    },
+    // A property-level `required` array is consumed by Nest (it only feeds the parent's list), so the object is wrapped in `allOf`.
+    allOf: [CEILING_FRAME_SCHEMA as never],
   })
   @Allow()
   ceilingFrame?: unknown;
@@ -567,12 +621,19 @@ export class CaptureRoomDto {
 
   @ApiPropertyOptional({
     description:
-      'At most 64 dropped ceiling areas in metres: a rectangle, a straight step (`split`) or the step between two lines (`bandSplit`); elevation is how far it drops',
+      'At most 64 dropped ceiling areas in metres: a rectangle, a straight step (`split`), the step between two lines (`bandSplit`) or a free polygon with optional `holes` (a ring, `shapes` >= 3); elevation is how far it drops',
     type: 'array',
     items: CEILING_AREA_ITEM_SCHEMA,
   })
   @Allow()
   ceilingAreas?: unknown;
+  @ApiPropertyOptional({
+    description: 'LV-3s: the whole-room tray-ceiling border of a capture (validated with the dropped-ceiling areas); `origin` is accepted here only',
+    // A property-level `required` array is consumed by Nest (it only feeds the parent's list), so the object is wrapped in `allOf`.
+    allOf: [CEILING_FRAME_WITH_ORIGIN_SCHEMA as never],
+  })
+  @Allow()
+  ceilingFrame?: unknown;
   @ApiPropertyOptional({
     description:
       'Columns and interior walls (task 40): floor-to-ceiling footprints centred on x/z, in metres',

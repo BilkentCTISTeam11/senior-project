@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   type CeilingArea,
   type CeilingFrame,
+  type FrameStep,
   type RoomDocument,
   type RaisedArea,
   type RoomStructure,
@@ -11,7 +12,7 @@ import {
   type StructureOpening,
   type Vec2,
 } from '@keyif/scene-schema';
-import { api } from '../api/client';
+import { api, ApiError } from '../api/client';
 import { meQueryKey } from '../auth/auth.api';
 
 export interface RoomView {
@@ -178,6 +179,9 @@ type WireTransition<T extends { transition?: unknown }> = Omit<T, 'transition'> 
   transition?: T['transition'] | null;
 };
 
+/** LV-8d: the frame on the wire; `profile: null` clears the stored profile (a client that sends `shapes >= 4`). */
+type WireFrame = Omit<WireTransition<CeilingFrame>, 'profile'> & { profile?: FrameStep[] | null };
+
 export const useUpdateRoom = () =>
   useRoomMutation(
     ({
@@ -199,7 +203,7 @@ export const useUpdateRoom = () =>
         raisedAreas?: (Omit<RaisedArea, 'split'> & { split?: RaisedArea['split'] | null })[];
         // LV-5e: `transition: null` clears a stored slope; the key is omitted only by clients that predate slopes.
         ceilingAreas?: WireTransition<CeilingArea>[];
-        ceilingFrame?: WireTransition<CeilingFrame> | null;
+        ceilingFrame?: WireFrame | null;
         structures?: RoomStructure[];
         structureOpenings?: StructureOpeningInput[];
       };
@@ -233,3 +237,16 @@ export const useDuplicateDesign = () =>
   useDesignMutation((id: string) =>
     api<DesignView>(`/designs/${id}/duplicate`, { method: 'POST', body: {} }),
   );
+
+/**
+ * LV-8f: gives a room saved before wall ids its ids (idempotent, geometry unchanged). A lost race answers 409 ROOM_CHANGED: the room is then
+ * re-read, which already carries the ids the winner minted.
+ */
+export async function ensureRoomWallIds(id: string): Promise<RoomView> {
+  try {
+    return await api<RoomView>(`/rooms/${id}/wall-ids`, { method: 'POST', body: {} });
+  } catch (e) {
+    if (e instanceof ApiError && e.code === 'ROOM_CHANGED') return api<RoomView>(`/rooms/${id}`);
+    throw e;
+  }
+}

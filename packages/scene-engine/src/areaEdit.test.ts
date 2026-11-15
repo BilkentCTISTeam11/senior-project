@@ -393,11 +393,21 @@ describe('free polygon and ring (spec §1.3, §1.4)', () => {
     const rh = addHole(rr, 'raised', 'a');
     expect(rh.area.polygon).toEqual(raisedAreaCorners({ x: 1, z: 1, width: 2, depth: 1.5 }));
     expect(rh.area).toMatchObject({ x: 1, z: 1, width: 2, depth: 1.5 });
-    // a ceiling ring is step 2
+    // LV-8b step 2: a ceiling ring is made the same way (the refusal of step 3 is retired)
     const rc = withCeiling(room(), [{ id: 'c', x: 1, z: 1, width: 2, depth: 1.5, elevation: 0.2 }]);
-    const refused = addHole(rc, 'ceiling', 'c');
+    const made = addHole(rc, 'ceiling', 'c');
+    expect(made.ok).toBe(true);
+    expect(areaShape(made.area)).toBe('ring');
+    expect(made.area.polygon).toEqual(raisedAreaCorners({ x: 1, z: 1, width: 2, depth: 1.5 }));
+    // a sloped ceiling area cannot take a hole
+    const sloped = withCeiling(room(), [{ id: 's', x: 1, z: 1, width: 2, depth: 1.5, elevation: 0.2, transition: { kind: 'CHAMFER', run: 0.2 } }]);
+    const refused = addHole(sloped, 'ceiling', 's');
     expect(refused.ok).toBe(false);
-    expect(refused.issues[0]!.code).toBe('CEILING_HOLES_UNSUPPORTED');
+    expect(refused.issues[0]!.code).toBe('CEILING_TRANSITION_INVALID');
+    // a bad hole on a ceiling ring reports CEILING_HOLE_INVALID
+    const cring = withCeiling(room(), [made.area as CeilingArea]);
+    const badHole = applyDrag(cring, 'ceiling', 'c', { type: 'vertex', index: 0, hole: 0 }, [1.0, 1.0], { snap: false });
+    expect(badHole.issues[0]!.code).toBe('CEILING_HOLE_INVALID');
   });
 
   it('a hole vertex drag keeps the ring valid or reports RAISED_HOLE_INVALID; a hole at the outline is invalid', () => {

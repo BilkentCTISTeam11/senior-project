@@ -32,4 +32,9 @@ export interface AreaCaps {
    * several areas or this is set (the default caps 32/64 allow it; a cap of 1 keeps `RAISED_POLYGON_UNSUPPORTED`).
    */
   allowFreePolygons?: boolean;
+  /**
+   * LV-8b: a ceiling area with `holes` (a ring) validates only when the injected cap allows several areas or this is set (the
+   * default cap 64 allows it; a cap of 1 keeps `CEILING_HOLES_UNSUPPORTED`).
+   */
+  allowCeilingHoles?: boolean;
 }

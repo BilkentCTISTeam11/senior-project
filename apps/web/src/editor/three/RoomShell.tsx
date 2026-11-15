@@ -16,6 +16,9 @@ import {
   baseboardGeometry,
   DEFAULT_BASEBOARD_THICKNESS,
   doorSwingPolygon,
+  designOf,
+  designWallNiches,
+  effectiveRoom,
   extrudeRoom,
   interiorWallAxis,
   interiorWallFaces,
@@ -60,7 +63,10 @@ import { type InspectShellTreatment, inspectShellTreatment, inspectSubject } fro
 import { CeilingKornis } from './CeilingKornis';
 import { WallRail } from './WallRail';
 import { CeilingHolePreview } from './CeilingHolePreview';
-import { ceilingColorOf, resolveSurface, structureSurfaceRef, surfaceRef, wallBodyColorOf } from '../surfaceProducts';
+import { DesignFloorZones } from './DesignFloorZones';
+import { DesignCeilingZones } from './DesignCeilingZones';
+import { DesignWallZones } from './DesignWallZones';
+import { ceilingColorOf, refColorOf, resolveSurface, structureSurfaceRef, surfaceRef, wallBodyColorOf } from '../surfaceProducts';
 import { type EditorProduct } from '../editor.api';
 import { surfaceVariantAppearance, useProductSurfaceMaps } from './productSurfaceTextures';
 import { surfaceMaps } from './surfaceTextures';
@@ -73,6 +79,11 @@ import { arcVisible } from './doorArc';
 import { doorIsOpen, slidePose, slideSpecOf, type SlidePose, type SlideProductSpec } from './slidingProduct';
 import { draggedStructure } from '../structures';
 import { toGeometry } from './meshData';
+import { frameTopDraw } from './frameTopDraw';
+import { SkylightWells } from './skylight/SkylightWells';
+import { useSkylightStatus } from './skylight/skylightStatus';
+import { SkylightSkyCard } from './skylight/SkylightSkyCard';
+import { ceilingCutRings, skylightMeshes, skylightRings } from './skylight/skylightGeometry';
 import { requestLampShadowRefresh } from './lampShadows';
 import { isMultiTouchGesture } from './touchGesture';
 
@@ -91,8 +102,11 @@ function SurfaceMaterial({
   highlighted = false,
   product,
   variantId,
+  colorHex,
 }: {
   materialKey: string;
+  /** LV-8 ADR-1 `MaterialRef.colorHex`: a free sRGB colour; wins over the key and any product, no texture. */
+  colorHex?: string;
   product?: EditorProduct;
   variantId?: string;
   wall?: boolean;
@@ -107,7 +121,7 @@ function SurfaceMaterial({
    * LV-8c: a surface lying exactly on a wall's inner face (the wall caps of a platform or a dropped ceiling): pushed back in
    * depth so the opaque wall always wins where both are drawn, instead of z-fighting with it.
    */
-  polygonOffset?: boolean;
+  polygonOffset?: boolean | number;
   materialRef?: (material: Material | null) => void;
   highlighted?: boolean;
 }) {
@@ -118,6 +132,22 @@ function SurfaceMaterial({
   // CV2-16b1a: every paint gets the shared plaster relief; null while loading or after a failed load (plain colour).
   const relief = usePaintRelief(isPaintProduct(product));
   const tint = product ? surfaceVariantAppearance(product, variantId).tint : '#ffffff';
+  if (colorHex !== undefined)
+    return (
+      <meshStandardMaterial
+        ref={materialRef}
+        color={colorHex}
+        roughness={wall ? 0.9 : materialKey.startsWith('floor/') ? 0.6 : 0.95}
+        emissive="#34d399"
+        emissiveIntensity={highlighted ? 0.3 : 0}
+        transparent={transparent || wall || fading || opacity < 1}
+        {...(doubleSided ? { side: DoubleSide } : {})}
+        {...(polygonOffset ? { polygonOffset: true, polygonOffsetFactor: typeof polygonOffset === 'number' ? polygonOffset : 1, polygonOffsetUnits: typeof polygonOffset === 'number' ? polygonOffset : 1 } : {})}
+        opacity={opacity}
+        depthWrite={opacity >= 1 && !fading}
+        userData={wall ? { base: opacity } : undefined}
+      />
+    );
   return (
     <meshStandardMaterial
       // A normal map appearing on an already compiled material needs a new shader program (USE_NORMALMAP): remount the
@@ -137,7 +167,7 @@ function SurfaceMaterial({
       emissiveIntensity={highlighted ? 0.3 : 0}
       transparent={transparent || wall || fading || opacity < 1}
       {...(doubleSided ? { side: DoubleSide } : {})}
-      {...(polygonOffset ? { polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 } : {})}
+      {...(polygonOffset ? { polygonOffset: true, polygonOffsetFactor: typeof polygonOffset === 'number' ? polygonOffset : 1, polygonOffsetUnits: typeof polygonOffset === 'number' ? polygonOffset : 1 } : {})}
       opacity={opacity}
       depthWrite={opacity >= 1 && !fading}
       userData={wall ? { base: opacity } : undefined}
@@ -570,10 +600,24 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
   const openDoors = useEditorStore((s) => s.openDoors);
   const floorSurface = resolveSurface(scene.floor, products, 'FLOOR');
   const ceilingSurface = resolveSurface(surfaceRef(scene, 'CEILING'), products, 'CEILING');
-  const geometry = useMemo(() => extrudeRoom(room), [room]);
+  // LV-8 ADR-1 stage 1b: the shell is the room as designed (the same object when the scene has no layer, so nothing changes). Designed
+  // rises, ceiling presets and their levels come through the extrusion; the floor finishes of the layer are drawn by `DesignFloorZones`.
+  // Ceiling openings and designed (wall) openings do not render yet (their capabilities are not declared); wall zones, new walls and joinery do (LV-8f).
+  const designZones = scene.designZones;
+  const shellRoom = useMemo(() => effectiveRoom(room, { designZones }), [room, designZones]);
+  const designFloorFinishes = designOf(shellRoom).floorFinishes;
+  // LV-8e-3: finish-only ceiling zones (priced and rendered before `DESIGN_ZONES_ENABLED` can be on anywhere).
+  const designCeilingZones = designOf(shellRoom).ceilingZones;
+  // LV-8f-2/3: wall zones (finish overlays, linings, niches), new walls' finishes and joinery boxes. Always drawn for a stored layer (a build that
+  // declares `design-walls-v1` must show every kind it round-trips); the edit flag only gates the editor. A room without them: the same extrusion.
+  const shellDesign = designOf(shellRoom);
+  const wallNiches = useMemo(() => designWallNiches(shellDesign), [shellDesign]);
+  const designStructureFinishes = useMemo(() => new Map(shellDesign.structureFinishes.map((f) => [f.structureId, f.material] as const)), [shellDesign]);
+  const hasWallDesign = shellDesign.wallZones.length > 0 || shellDesign.joinery.length > 0;
+  const geometry = useMemo(() => extrudeRoom(shellRoom, undefined, wallNiches.length > 0 ? { niches: wallNiches } : undefined), [shellRoom, wallNiches]);
   // P3-6i: a stairwell cuts the floor (same object back without rings). The UNCUT `geometry.floor` stays the base of the
   // room's own ceiling and its shadow caster; the cut floor feeds the floor, its underside, the overlays and its caster.
-  const cut = useMemo(() => applyStairwellCut(geometry, room, stairView.floorRings), [geometry, room, stairView.floorRings]);
+  const cut = useMemo(() => applyStairwellCut(geometry, shellRoom, stairView.floorRings), [geometry, shellRoom, stairView.floorRings]);
   const floorGeo = useMemo(() => toGeometry(geometry.floor), [geometry]);
   const cutFloorGeo = useMemo(() => (cut === geometry ? floorGeo : toGeometry(cut.floor)), [cut, geometry, floorGeo]);
   const floorHoleSidesGeo = useMemo(() => (cut.floorHoleSides ? toGeometry(cut.floorHoleSides) : null), [cut]);
@@ -628,12 +672,13 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
   // CV2-04g §5.1: the recessed spots' holes. The planes that carry one are rebuilt from their hole polygons (a plane whose
   // holes did not change keeps its geometry); every other plane keeps today's geometry untouched. Holes are frozen while a
   // spot is dragged (`selectCeilingHoles`), so a pointer move rebuilds nothing.
+  const ceilingExposure = useEditorStore((s) => s.ceilingExposure);
   const holeValidation = useEditorStore((s) => s.validation);
   const holeDragging = useEditorStore((s) => s.dragging);
   const holeSelectedId = useEditorStore((s) => s.selectedId);
   const holeFeed = selectCeilingHoles({
     scene,
-    room,
+    room: shellRoom,
     products,
     validation: holeValidation,
     dragging: holeDragging,
@@ -662,6 +707,9 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
   );
   // Dev-server only (never in a build): the number of cut holes, read by the Playwright editor spec.
   const holeCount = [...holeFeed.values()].reduce((sum, plane) => sum + plane.holes.length, 0);
+  // LV-8g-2: a skylight is a hole of the flat plane too (`openingId`), so the stairwell guard counts RECESS holes only; a skylight cuts the slab itself.
+  const recessHoleCount = [...holeFeed.values()].reduce((sum, plane) => sum + plane.holes.filter((h) => h.openingId === undefined).length, 0);
+  const skylights = shellDesign.ceilingOpenings;
   useEffect(() => {
     if (!import.meta.env.DEV) return;
     document.documentElement.dataset.ceilingHoles = String(holeCount);
@@ -670,13 +718,22 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
   // P3-6i: dev-only, like the engine's stairwell fallbacks: the ceiling stays uncut over a stair because recess holes own it.
   const ceilingRingCount = stairView.ceilingRings.length;
   useEffect(() => {
-    if (import.meta.env.DEV && holeCount > 0 && ceilingRingCount > 0) stairwellWarn('ceiling left uncut under a stair: the room has recessed ceiling holes');
-  }, [holeCount, ceilingRingCount]);
+    if (import.meta.env.DEV && recessHoleCount > 0 && ceilingRingCount > 0) stairwellWarn('ceiling left uncut under a stair: the room has recessed ceiling holes');
+  }, [recessHoleCount, ceilingRingCount]);
   // P3-6i: the lower room's ceiling under a stair. All or nothing (dropped area, frame, slope: inside the engine; recess holes: here).
-  const ceilingCut = useMemo(
-    () => (holeCount > 0 ? null : cutCeilingForStairwell(room, stairView.ceilingRings)),
-    [room, stairView.ceilingRings, holeCount],
-  );
+  // LV-8g-2: the skylight rings join the same cut (slab top, hole sides, the shadow caster); with a recess hole only they are cut, so a stored
+  // skylight + stairwell still cuts both (spec §4.2.2: the combination is a BLOCK/WARNING, never a silent drop of the skylight cut).
+  const ceilingCut = useMemo(() => {
+    const { rings } = ceilingCutRings(stairView.ceilingRings, skylightRings(skylights), recessHoleCount);
+    return cutCeilingForStairwell(shellRoom, rings);
+  }, [shellRoom, stairView.ceilingRings, recessHoleCount, skylights]);
+  // LV-8g-2: a skylight whose slab cut failed lights nothing (the sky fill is skipped by `Lights`) and says so in development.
+  const skylightCutFailed = skylights.length > 0 && ceilingCut === null;
+  useEffect(() => {
+    useSkylightStatus.setState({ cutFailed: skylightCutFailed });
+    if (import.meta.env.DEV && skylightCutFailed) stairwellWarn('skylight ceiling cut failed; the slab stays closed and the sky fill is skipped');
+    return () => useSkylightStatus.setState({ cutFailed: false });
+  }, [skylightCutFailed]);
   const ceilingCutGeos = useMemo(
     () =>
       ceilingCut && {
@@ -700,8 +757,20 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
     },
     [ceilingCutGeos],
   );
-  const flatCeilingGeo = holeGeos.get('flat') ?? ceilingCutGeos?.ceiling ?? floorGeo;
-  const frameHoleGeo = holeGeos.get('frame') ?? null;
+  // A skylight room draws the cut ceiling (stairwell and skylight rings) unless recess holes own the plane; every other room keeps today's choice.
+  const flatCeilingGeo = skylights.length > 0 && recessHoleCount === 0 && ceilingCutGeos ? ceilingCutGeos.ceiling : (holeGeos.get('flat') ?? ceilingCutGeos?.ceiling ?? floorGeo);
+  // LV-8g-2: the shaft above the slab and the glass pane (nothing without an opening).
+  const skylightGeos = useMemo(() => {
+    const m = skylightMeshes(room, skylights);
+    return { well: m.wells ? toGeometry(m.wells) : null, glass: m.glass ? toGeometry(m.glass) : null };
+  }, [room, skylights]);
+  useEffect(
+    () => () => {
+      skylightGeos.well?.dispose();
+      skylightGeos.glass?.dispose();
+    },
+    [skylightGeos],
+  );
   const ceilingFrameRiserGeos = useMemo(
     () => geometry.ceilingFrameRisers.map(toGeometry),
     [geometry],
@@ -748,9 +817,12 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
         startCap: toGeometry(w.startCap),
         endCap: toGeometry(w.endCap),
         reveals: toGeometry(w.reveals),
+        nicheBacks: (w.nicheBacks ?? []).map((b) => ({ zoneId: b.zoneId, geo: toGeometry(b.mesh) })),
       })),
     [geometry],
   );
+  // LV-8f: the niche backs are built in the memo above; released when it rebuilds or the shell goes.
+  useEffect(() => () => wallGeos.forEach((w) => w.nicheBacks.forEach((b) => b.geo.dispose())), [wallGeos]);
   const cornerGeos = useMemo(
     () =>
       geometry.corners.map((c) => ({
@@ -1247,7 +1319,7 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
         receiveShadow
         {...(interactive ? floorShell : {})}
       >
-        <SurfaceMaterial product={floorSurface.product} variantId={scene.floor.variantId} materialKey={scene.floor.key} />
+        <SurfaceMaterial product={floorSurface.product} variantId={scene.floor.variantId} materialKey={scene.floor.key} colorHex={scene.floor.colorHex} />
       </mesh>
       <SurfaceTransitionOverlay geometry={cutFloorGeo} materialKey={scene.floor.key} />
       <FloorOutline polygon={room.floorPolygon} />
@@ -1259,14 +1331,14 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
         seen from outside the room anyway.
       */}
       <mesh geometry={floorBottomGeo} receiveShadow raycast={() => null}>
-        <meshStandardMaterial color={materialByKey(scene.floor.key).color} roughness={0.9} />
+        <meshStandardMaterial color={(scene.floor.colorHex ?? materialByKey(scene.floor.key).color)} roughness={0.9} />
       </mesh>
       <mesh geometry={floorEdgeGeo} receiveShadow raycast={() => null}>
-        <meshStandardMaterial color={materialByKey(scene.floor.key).color} roughness={0.9} />
+        <meshStandardMaterial color={(scene.floor.colorHex ?? materialByKey(scene.floor.key).color)} roughness={0.9} />
       </mesh>
       {floorHoleSidesGeo && (
         <mesh ref={floorHoleSidesMesh} name="shell-floor-hole-sides" geometry={floorHoleSidesGeo} receiveShadow raycast={() => null}>
-          <meshStandardMaterial color={materialByKey(scene.floor.key).color} roughness={0.9} side={DoubleSide} />
+          <meshStandardMaterial color={(scene.floor.colorHex ?? materialByKey(scene.floor.key).color)} roughness={0.9} side={DoubleSide} />
         </mesh>
       )}
       {raisedTopGeos.map((geo, index) => (
@@ -1279,7 +1351,7 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
             receiveShadow
             {...(interactive ? floorShell : {})}
           >
-            <SurfaceMaterial product={floorSurface.product} variantId={scene.floor.variantId} materialKey={scene.floor.key} />
+            <SurfaceMaterial product={floorSurface.product} variantId={scene.floor.variantId} materialKey={scene.floor.key} colorHex={scene.floor.colorHex} />
           </mesh>
           <SurfaceTransitionOverlay geometry={geo} materialKey={scene.floor.key} />
         </group>
@@ -1293,11 +1365,22 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
             geometry={geo}
             receiveShadow
           >
-            <SurfaceMaterial product={floorSurface.product} variantId={scene.floor.variantId} materialKey={scene.floor.key} doubleSided />
+            <SurfaceMaterial product={floorSurface.product} variantId={scene.floor.variantId} materialKey={scene.floor.key} colorHex={scene.floor.colorHex} doubleSided />
           </mesh>
           <SurfaceTransitionOverlay geometry={geo} materialKey={scene.floor.key} />
         </group>
       ))}
+      {designFloorFinishes.length > 0 && <DesignFloorZones finishes={designFloorFinishes} />}
+      {designCeilingZones.length > 0 && (
+        <DesignCeilingZones
+          zones={designCeilingZones}
+          alpha={ceilingAlpha}
+          holeFeed={holeFeed}
+          material={(zone) => (
+            <SurfaceMaterial product={resolveSurface(zone.finish, products, 'CEILING').product} variantId={zone.finish.variantId} materialKey={zone.finish.key} colorHex={zone.finish.colorHex} transparent doubleSided />
+          )}
+        />
+      )}
       {/* LV-8c (one merged mesh for all intervals): platform faces against the walls (where the risers above omit them), seen through a faded wall. They lie on
           the wall's inner face: polygon offset keeps the wall in front, no picking (would steal wall clicks), and no shadow
           caster (the wall faces already cast). */}
@@ -1312,7 +1395,7 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
           receiveShadow
           raycast={() => null}
         >
-          <SurfaceMaterial product={floorSurface.product} variantId={scene.floor.variantId} materialKey={scene.floor.key} doubleSided polygonOffset />
+          <SurfaceMaterial product={floorSurface.product} variantId={scene.floor.variantId} materialKey={scene.floor.key} colorHex={scene.floor.colorHex} doubleSided polygonOffset />
         </mesh>
       ))}
       {/* Task 15: the dropped-ceiling area's own lowered underside and vertical drop — same pattern
@@ -1328,7 +1411,7 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
             receiveShadow
             {...ceilingPick}
           >
-            <SurfaceMaterial product={ceilingSurface.product} variantId={scene.ceiling?.variantId} materialKey={ceilingKey} transparent doubleSided />
+            <SurfaceMaterial product={ceilingSurface.product} variantId={scene.ceiling?.variantId} materialKey={ceilingKey} colorHex={scene.ceiling?.colorHex} transparent doubleSided />
           </mesh>
           <SurfaceTransitionOverlay geometry={holeGeos.get(`area:${index}`) ?? geo} materialKey={ceilingKey} />
         </group>
@@ -1344,7 +1427,7 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
             receiveShadow
             {...ceilingPick}
           >
-            <SurfaceMaterial product={ceilingSurface.product} variantId={scene.ceiling?.variantId} materialKey={ceilingKey} transparent doubleSided />
+            <SurfaceMaterial product={ceilingSurface.product} variantId={scene.ceiling?.variantId} materialKey={ceilingKey} colorHex={scene.ceiling?.colorHex} transparent doubleSided />
           </mesh>
           <SurfaceTransitionOverlay geometry={geo} materialKey={ceilingKey} />
         </group>
@@ -1361,13 +1444,13 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
           receiveShadow
           raycast={() => null}
         >
-          <SurfaceMaterial product={ceilingSurface.product} variantId={scene.ceiling?.variantId} materialKey={ceilingKey} transparent doubleSided polygonOffset />
+          <SurfaceMaterial product={ceilingSurface.product} variantId={scene.ceiling?.variantId} materialKey={ceilingKey} colorHex={scene.ceiling?.colorHex} transparent doubleSided polygonOffset />
         </mesh>
       ))}
       {/* Task 15 follow-up: the whole-room ceiling frame's border ring and its open-centre drop —
           same pattern as the positioned dropped-ceiling area above. */}
-      {(frameHoleGeo ? [frameHoleGeo] : ceilingFrameTopGeos).map((geo, index) => (
-        <group key={frameHoleGeo ? 'ceiling-frame-top-holes' : `ceiling-frame-top-${index}`}>
+      {frameTopDraw(geometry.ceilingFrameTops, ceilingFrameTopGeos, holeGeos).map(({ key, geo }, index) => (
+        <group key={key}>
           <mesh
             ref={(mesh) => {
               ceilingFrameTopMeshes.current[index] = mesh;
@@ -1377,7 +1460,7 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
             receiveShadow
             {...ceilingPick}
           >
-            <SurfaceMaterial product={ceilingSurface.product} variantId={scene.ceiling?.variantId} materialKey={ceilingKey} transparent doubleSided />
+            <SurfaceMaterial product={ceilingSurface.product} variantId={scene.ceiling?.variantId} materialKey={ceilingKey} colorHex={scene.ceiling?.colorHex} transparent doubleSided />
           </mesh>
           <SurfaceTransitionOverlay geometry={geo} materialKey={ceilingKey} />
         </group>
@@ -1393,7 +1476,7 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
             receiveShadow
             {...ceilingPick}
           >
-            <SurfaceMaterial product={ceilingSurface.product} variantId={scene.ceiling?.variantId} materialKey={ceilingKey} transparent doubleSided />
+            <SurfaceMaterial product={ceilingSurface.product} variantId={scene.ceiling?.variantId} materialKey={ceilingKey} colorHex={scene.ceiling?.colorHex} transparent doubleSided />
           </mesh>
           <SurfaceTransitionOverlay geometry={geo} materialKey={ceilingKey} />
         </group>
@@ -1416,13 +1499,20 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
             transparent
           />
         ) : (
-          <SurfaceMaterial product={ceilingSurface.product} variantId={scene.ceiling?.variantId} materialKey={ceilingKey} transparent doubleSided />
+          <SurfaceMaterial product={ceilingSurface.product} variantId={scene.ceiling?.variantId} materialKey={ceilingKey} colorHex={scene.ceiling?.colorHex} transparent doubleSided />
         )}
       </mesh>
       {ceilingCutGeos && (
         <mesh ref={ceilingHoleSidesMesh} name="shell-ceiling-hole-sides" geometry={ceilingCutGeos.holeSides} receiveShadow raycast={() => null}>
           <meshStandardMaterial color={ceilingColor} roughness={0.9} side={DoubleSide} transparent />
         </mesh>
+      )}
+      {/* LV-8g-2: the skylight's shaft and glass (fade with the ceiling) and the throwaway sky card (hidden above the ceiling and when COVERED). */}
+      {skylights.length > 0 && (
+        <>
+          <SkylightWells wellGeo={skylightGeos.well} glassGeo={skylightGeos.glass} alpha={ceilingAlpha} ceilingColor={ceilingColor} />
+          <SkylightSkyCard openings={skylights.length} exposure={ceilingExposure} room={room} lighting={scene.lighting} />
+        </>
       )}
       <CeilingKornis room={room} rails={scene.curtainRails} />
       <CeilingHolePreview room={room} scene={scene} />
@@ -1483,7 +1573,7 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
           {floor && (
             <mesh geometry={floor} receiveShadow raycast={() => null}>
               <meshStandardMaterial
-                color={materialByKey(scene.floor.key).color}
+                color={(scene.floor.colorHex ?? materialByKey(scene.floor.key).color)}
                 roughness={0.9}
                 transparent
                 userData={{ base: 1 }}
@@ -1502,7 +1592,7 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
           )}
         </group>
       ))}
-      {wallGeos.map(({ index, inner, outer, cap, startCap, endCap, reveals }) => {
+      {wallGeos.map(({ index, inner, outer, cap, startCap, endCap, reveals, nicheBacks }) => {
         const ref = surfaceRef(scene, 'WALL', index);
         const wallSurface = resolveSurface(ref, products, 'WALL');
         const key = wallKeyOf(index);
@@ -1558,7 +1648,7 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
                 flashWall(index);
               } : interactive ? (event) => wallShell().onClick(event) : undefined}
             >
-              <SurfaceMaterial product={wallSurface.product} variantId={ref.variantId} materialKey={key} wall highlighted={
+              <SurfaceMaterial product={wallSurface.product} variantId={ref.variantId} materialKey={key} colorHex={ref.colorHex} wall highlighted={
                 (sheet === 'wall' && highlightedWall === index) || (wallPick && hoveredWall === index)
               } />
             </mesh>
@@ -1583,13 +1673,25 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
                 />
               </mesh>
             ))}
+            {/* LV-8f-2/3: wall zones, linings, niches and joinery of this wall, inside its fade group (they fade with it). */}
+            {hasWallDesign && wall && (
+              <DesignWallZones
+                design={shellDesign}
+                wallIndex={index}
+                wall={wall}
+                room={shellRoom}
+                bodyColor={bodyColor}
+                nicheBacks={nicheBacks}
+                material={(f) => <SurfaceMaterial product={resolveSurface(f, products, 'WALL').product} variantId={f.variantId} materialKey={f.key} colorHex={f.colorHex} wall polygonOffset={-2} />}
+              />
+            )}
             {floorBandGeos
               .filter((c) => c.wallIndex === index)
               .map((c) => (
                 <group key={`floor-band-${index}`}>
                   <mesh geometry={c.geo} receiveShadow raycast={() => null}>
                     <meshStandardMaterial
-                      color={materialByKey(scene.floor.key).color}
+                      color={(scene.floor.colorHex ?? materialByKey(scene.floor.key).color)}
                       roughness={0.9}
                       transparent
                       userData={{ base: 1 }}
@@ -1702,12 +1804,12 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
       */}
       {structureGeos.map(({ id, sides, top }) => {
         // 51-B: its own paint or surface product, else the room's default wall material.
-        const ref = structureSurfaceRef(scene, id);
+        const ref = designStructureFinishes.get(id) ?? structureSurfaceRef(scene, id);
         const surface = resolveSurface(ref, products, 'WALL');
         const topColor =
           surface.product?.surface?.priceUnit === 'LITRE' && surface.product.surface.paintHex
             ? surface.product.surface.paintHex
-            : materialByKey(ref.key).color;
+            : refColorOf(ref);
         const structureShell = shellHandlers({ kind: 'structure', id });
         return (
         <group key={`structure-${id}`}>
@@ -1732,6 +1834,7 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
           >
             <SurfaceMaterial
               materialKey={ref.key}
+              colorHex={ref.colorHex}
               product={surface.product}
               variantId={ref.variantId}
               highlighted={
@@ -1833,6 +1936,7 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
         <ShadowCaster geometry={floorEdgeGeo} />
         <ShadowCaster geometry={ceilingCutGeos?.ceiling ?? floorGeo} position={[0, room.ceilingHeight, 0]} />
         <ShadowCaster geometry={ceilingCutGeos?.slabTop ?? ceilingTopGeo} />
+        {skylightGeos.well && <ShadowCaster geometry={skylightGeos.well} />}
         {fittedCasters.map(({ key, ...caster }) => (
           <FittedOpeningCaster key={`shadow-fitted-opening-${key}`} {...caster} />
         ))}

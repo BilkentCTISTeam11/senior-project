@@ -752,7 +752,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Owner's explicit approval of a PROPOSED table (records it; the matcher does not read it in P1d) */
+        /** Owner's explicit approval of a PROPOSED table. With autoApply the matcher reads it (AUTO tiers for the owner's source accounts only); without, it is a record */
         post: operations["RoomMatchCalibrationController_approve_v1"];
         delete?: never;
         options?: never;
@@ -771,6 +771,23 @@ export interface paths {
         put?: never;
         /** Reject a PROPOSED table */
         post: operations["RoomMatchCalibrationController_reject_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/match-calibration/thresholds/configs/{id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Revoke the approved table: no later matcher run reads it (existing runs keep their AUTO entries until they are re-run) */
+        post: operations["RoomMatchCalibrationController_revoke_v1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5458,10 +5475,34 @@ export interface components {
             note?: string;
         };
         ApproveDto: {
+            /** @description true: the matcher reads this table and emits AUTO tiers for the owner's source accounts (the dialog says so). Absent or false: the approval is a record only. */
+            autoApply?: boolean;
             /** @description Must be true: the explicit click. */
             confirm: boolean;
             /** @description The digest of the PROPOSED row the owner saw; the server compares it with the stored one and with a fresh derivation. */
             digest: string;
+        };
+        AssetDrapeResponse: {
+            /** @description Metres the longest hem hangs below the rest plane; the engine rests the model this far below the seat plane. */
+            down: number;
+            /** @description Metres the skirt reaches beyond the support footprint at the foot. */
+            foot: number;
+            /** @description Reference mattress length (m) the model is built for. */
+            refL: number;
+            /** @description Reference mattress width (m) the model is built for. */
+            refW: number;
+            /** @description Metres the skirt reaches beyond the support footprint on each side. */
+            side: number;
+            version: number;
+        };
+        AssetFoldResponse: {
+            boundsDepth: number;
+            boundsHeight: number;
+            boundsWidth: number;
+            fileSize: number;
+            glbUrl: string;
+            mobileGlbUrl: string;
+            triangleCount: number;
         };
         AssetRecessDto: {
             /** @description updatedAt of the version as loaded; a stale value is refused with 409. */
@@ -5495,6 +5536,10 @@ export interface components {
             boundsDepth: number | null;
             boundsHeight: number | null;
             boundsWidth: number | null;
+            /** @description CV2-24: per-asset drape of a duvet or bedspread (null or absent = flat). */
+            drape?: components["schemas"]["AssetDrapeResponse"] | null;
+            /** @description CV2-24: the folded model of a draped duvet or bedspread (null or absent = none). */
+            fold?: components["schemas"]["AssetFoldResponse"] | null;
             glbUrl: string | null;
             heightMap: Record<string, never> | null;
             id: string;
@@ -5603,7 +5648,7 @@ export interface components {
              */
             captureKey: string;
             capturedObjects: components["schemas"]["CapturedObjectInputDto"][];
-            /** @description At most 64 dropped ceiling areas in metres: a rectangle, a straight step (`split`) or the step between two lines (`bandSplit`); elevation is how far it drops */
+            /** @description At most 64 dropped ceiling areas in metres: a rectangle, a straight step (`split`), the step between two lines (`bandSplit`) or a free polygon with optional `holes` (a ring, `shapes` >= 3); elevation is how far it drops */
             ceilingAreas?: {
                 bandSplit?: {
                     first: {
@@ -5623,7 +5668,18 @@ export interface components {
                 elevation: number;
                 /** @description LV-8a display-only group label; geometry never depends on it. A share view omits it */
                 groupId?: string | null;
+                holes?: number[][][];
                 id: string;
+                origin?: {
+                    /** @description Extractor family and revision, e.g. lv2-1 */
+                    analysis?: string;
+                    /** @enum {string} */
+                    confidence?: "HIGH" | "MEDIUM" | "LOW";
+                    /** @description What the scan measured, metres */
+                    scanElevation?: number;
+                    /** @enum {string} */
+                    source: "SCAN" | "USER";
+                };
                 polygon?: number[][];
                 preset?: {
                     /** @example COFFER_GRID */
@@ -5651,6 +5707,33 @@ export interface components {
                 x: number;
                 z: number;
             }[];
+            /** @description LV-3s: the whole-room tray-ceiling border of a capture (validated with the dropped-ceiling areas); `origin` is accepted here only */
+            ceilingFrame?: {
+                elevation: number;
+                origin?: {
+                    /** @description Extractor family and revision, e.g. lv2-1 */
+                    analysis?: string;
+                    /** @enum {string} */
+                    confidence?: "HIGH" | "MEDIUM" | "LOW";
+                    /** @description What the scan measured, metres */
+                    scanElevation?: number;
+                    /** @enum {string} */
+                    source: "SCAN" | "USER";
+                };
+                profile?: {
+                    drop: number;
+                    run: number;
+                }[];
+                transition?: {
+                    /** @enum {string} */
+                    kind: "CHAMFER";
+                    run: number;
+                } | {
+                    /** @enum {string} */
+                    kind: "FULL";
+                };
+                width: number;
+            };
             ceilingHeight: number;
             consent?: boolean;
             consentVersion?: number;
@@ -5702,6 +5785,16 @@ export interface components {
                 groupId?: string | null;
                 holes?: number[][][];
                 id: string;
+                origin?: {
+                    /** @description Extractor family and revision, e.g. lv2-1 */
+                    analysis?: string;
+                    /** @enum {string} */
+                    confidence?: "HIGH" | "MEDIUM" | "LOW";
+                    /** @description What the scan measured, metres */
+                    scanElevation?: number;
+                    /** @enum {string} */
+                    source: "SCAN" | "USER";
+                };
                 polygon?: number[][];
                 preset?: {
                     /** @example COFFER_GRID */
@@ -5832,7 +5925,7 @@ export interface components {
         };
         CaptureRoomDto: {
             capturedObjects: components["schemas"]["CapturedObjectInputDto"][];
-            /** @description At most 64 dropped ceiling areas in metres: a rectangle, a straight step (`split`) or the step between two lines (`bandSplit`); elevation is how far it drops */
+            /** @description At most 64 dropped ceiling areas in metres: a rectangle, a straight step (`split`), the step between two lines (`bandSplit`) or a free polygon with optional `holes` (a ring, `shapes` >= 3); elevation is how far it drops */
             ceilingAreas?: {
                 bandSplit?: {
                     first: {
@@ -5852,7 +5945,18 @@ export interface components {
                 elevation: number;
                 /** @description LV-8a display-only group label; geometry never depends on it. A share view omits it */
                 groupId?: string | null;
+                holes?: number[][][];
                 id: string;
+                origin?: {
+                    /** @description Extractor family and revision, e.g. lv2-1 */
+                    analysis?: string;
+                    /** @enum {string} */
+                    confidence?: "HIGH" | "MEDIUM" | "LOW";
+                    /** @description What the scan measured, metres */
+                    scanElevation?: number;
+                    /** @enum {string} */
+                    source: "SCAN" | "USER";
+                };
                 polygon?: number[][];
                 preset?: {
                     /** @example COFFER_GRID */
@@ -5880,6 +5984,33 @@ export interface components {
                 x: number;
                 z: number;
             }[];
+            /** @description LV-3s: the whole-room tray-ceiling border of a capture (validated with the dropped-ceiling areas); `origin` is accepted here only */
+            ceilingFrame?: {
+                elevation: number;
+                origin?: {
+                    /** @description Extractor family and revision, e.g. lv2-1 */
+                    analysis?: string;
+                    /** @enum {string} */
+                    confidence?: "HIGH" | "MEDIUM" | "LOW";
+                    /** @description What the scan measured, metres */
+                    scanElevation?: number;
+                    /** @enum {string} */
+                    source: "SCAN" | "USER";
+                };
+                profile?: {
+                    drop: number;
+                    run: number;
+                }[];
+                transition?: {
+                    /** @enum {string} */
+                    kind: "CHAMFER";
+                    run: number;
+                } | {
+                    /** @enum {string} */
+                    kind: "FULL";
+                };
+                width: number;
+            };
             ceilingHeight: number;
             consent?: boolean;
             consentVersion?: number;
@@ -5912,6 +6043,16 @@ export interface components {
                 groupId?: string | null;
                 holes?: number[][][];
                 id: string;
+                origin?: {
+                    /** @description Extractor family and revision, e.g. lv2-1 */
+                    analysis?: string;
+                    /** @enum {string} */
+                    confidence?: "HIGH" | "MEDIUM" | "LOW";
+                    /** @description What the scan measured, metres */
+                    scanElevation?: number;
+                    /** @enum {string} */
+                    source: "SCAN" | "USER";
+                };
                 polygon?: number[][];
                 preset?: {
                     /** @example COFFER_GRID */
@@ -6426,7 +6567,7 @@ export interface components {
             title: string;
         };
         CreatePolygonRoomDto: {
-            /** @description At most 64 dropped ceiling areas in metres: a rectangle, a straight step (`split`) or the step between two lines (`bandSplit`); elevation is how far it drops */
+            /** @description At most 64 dropped ceiling areas in metres: a rectangle, a straight step (`split`), the step between two lines (`bandSplit`) or a free polygon with optional `holes` (a ring, `shapes` >= 3); elevation is how far it drops */
             ceilingAreas?: {
                 bandSplit?: {
                     first: {
@@ -6446,7 +6587,18 @@ export interface components {
                 elevation: number;
                 /** @description LV-8a display-only group label; geometry never depends on it. A share view omits it */
                 groupId?: string | null;
+                holes?: number[][][];
                 id: string;
+                origin?: {
+                    /** @description Extractor family and revision, e.g. lv2-1 */
+                    analysis?: string;
+                    /** @enum {string} */
+                    confidence?: "HIGH" | "MEDIUM" | "LOW";
+                    /** @description What the scan measured, metres */
+                    scanElevation?: number;
+                    /** @enum {string} */
+                    source: "SCAN" | "USER";
+                };
                 polygon?: number[][];
                 preset?: {
                     /** @example COFFER_GRID */
@@ -6476,7 +6628,11 @@ export interface components {
             }[];
             /** @description Whole-room tray-ceiling border ("asma tavan"): a band of `width` metres around the room's own walls drops by `elevation`, following the room's actual shape */
             ceilingFrame?: {
-                elevation?: number;
+                elevation: number;
+                profile?: {
+                    drop: number;
+                    run: number;
+                }[] | null;
                 transition?: ({
                     /** @enum {string} */
                     kind: "CHAMFER";
@@ -6485,7 +6641,7 @@ export interface components {
                     /** @enum {string} */
                     kind: "FULL";
                 }) | null;
-                width?: number;
+                width: number;
             };
             /**
              * @description metres
@@ -6543,6 +6699,16 @@ export interface components {
                 groupId?: string | null;
                 holes?: number[][][];
                 id: string;
+                origin?: {
+                    /** @description Extractor family and revision, e.g. lv2-1 */
+                    analysis?: string;
+                    /** @enum {string} */
+                    confidence?: "HIGH" | "MEDIUM" | "LOW";
+                    /** @description What the scan measured, metres */
+                    scanElevation?: number;
+                    /** @enum {string} */
+                    source: "SCAN" | "USER";
+                };
                 polygon?: number[][];
                 preset?: {
                     /** @example COFFER_GRID */
@@ -6661,7 +6827,7 @@ export interface components {
             width: number;
         };
         CreateRectRoomDto: {
-            /** @description At most 64 dropped ceiling areas in metres: a rectangle, a straight step (`split`) or the step between two lines (`bandSplit`); elevation is how far it drops */
+            /** @description At most 64 dropped ceiling areas in metres: a rectangle, a straight step (`split`), the step between two lines (`bandSplit`) or a free polygon with optional `holes` (a ring, `shapes` >= 3); elevation is how far it drops */
             ceilingAreas?: {
                 bandSplit?: {
                     first: {
@@ -6681,7 +6847,18 @@ export interface components {
                 elevation: number;
                 /** @description LV-8a display-only group label; geometry never depends on it. A share view omits it */
                 groupId?: string | null;
+                holes?: number[][][];
                 id: string;
+                origin?: {
+                    /** @description Extractor family and revision, e.g. lv2-1 */
+                    analysis?: string;
+                    /** @enum {string} */
+                    confidence?: "HIGH" | "MEDIUM" | "LOW";
+                    /** @description What the scan measured, metres */
+                    scanElevation?: number;
+                    /** @enum {string} */
+                    source: "SCAN" | "USER";
+                };
                 polygon?: number[][];
                 preset?: {
                     /** @example COFFER_GRID */
@@ -6711,7 +6888,11 @@ export interface components {
             }[];
             /** @description Whole-room tray-ceiling border ("asma tavan"): a band of `width` metres around the room's own walls drops by `elevation`, following the room's actual shape */
             ceilingFrame?: {
-                elevation?: number;
+                elevation: number;
+                profile?: {
+                    drop: number;
+                    run: number;
+                }[] | null;
                 transition?: ({
                     /** @enum {string} */
                     kind: "CHAMFER";
@@ -6720,7 +6901,7 @@ export interface components {
                     /** @enum {string} */
                     kind: "FULL";
                 }) | null;
-                width?: number;
+                width: number;
             };
             /**
              * @description metres
@@ -6762,6 +6943,16 @@ export interface components {
                 groupId?: string | null;
                 holes?: number[][][];
                 id: string;
+                origin?: {
+                    /** @description Extractor family and revision, e.g. lv2-1 */
+                    analysis?: string;
+                    /** @enum {string} */
+                    confidence?: "HIGH" | "MEDIUM" | "LOW";
+                    /** @description What the scan measured, metres */
+                    scanElevation?: number;
+                    /** @enum {string} */
+                    source: "SCAN" | "USER";
+                };
                 polygon?: number[][];
                 preset?: {
                     /** @example COFFER_GRID */
@@ -6907,6 +7098,11 @@ export interface components {
             validation: components["schemas"]["ValidationResponse"];
         };
         DesignDetailResponse: {
+            /**
+             * @description LV-8g: whether the room ceiling is open to the sky (top storey of its home, nothing on a higher level above its footprint). A hint only; the server is the authority. Recomputed on every read; present only while DESIGN_OPENINGS_ENABLED is on or the design holds a ceiling opening.
+             * @enum {string}
+             */
+            ceilingExposure?: "TOP" | "COVERED" | "UNKNOWN";
             cost: components["schemas"]["CostResponse"];
             /** Format: date-time */
             createdAt: string;
@@ -6931,8 +7127,16 @@ export interface components {
             curtainLayers: boolean;
             /** @description CV3 custom furniture is enabled in this environment (CUSTOM_FURNITURE_ENABLED). */
             customFurniture: boolean;
+            /** @description LV-8 design layer: ceiling openings and designed openings (design-openings-v1) are enabled in this environment (DESIGN_OPENINGS_ENABLED). */
+            designOpenings: boolean;
+            /** @description LV-8 design layer: wall zones, new walls and joinery (design-walls-v1) are enabled in this environment (DESIGN_WALLS_ENABLED). */
+            designWalls: boolean;
+            /** @description LV-8 design layer: floor zones and ceiling presets (design-zones-v1) are enabled in this environment (DESIGN_ZONES_ENABLED). */
+            designZones: boolean;
             /** @description CV2 stretchable products and host binding are enabled in this environment (ITEM_PARAMS_ENABLED). */
             itemParams: boolean;
+            /** @description LV-8 free colours (material-color-v1) are enabled in this environment (MATERIAL_COLOR_ENABLED). */
+            materialColor: boolean;
             /** @description MOD modular furniture (compositions) is enabled in this environment (MODULAR_ENABLED). */
             modular: boolean;
             /** @description CV2-25 skirting presets are enabled in this environment (SKIRTING_ENABLED). */
@@ -8463,6 +8667,10 @@ export interface components {
             boundsDepth: number | null;
             boundsHeight: number | null;
             boundsWidth: number | null;
+            /** @description CV2-24: per-asset drape of a duvet or bedspread (null or absent = flat). */
+            drape?: components["schemas"]["AssetDrapeResponse"] | null;
+            /** @description CV2-24: the folded model of a draped duvet or bedspread (null or absent = none). */
+            fold?: components["schemas"]["AssetFoldResponse"] | null;
             glbUrl: string | null;
             heightMap: Record<string, never> | null;
             id: string;
@@ -9444,7 +9652,18 @@ export interface components {
                 elevation: number;
                 /** @description LV-8a display-only group label; geometry never depends on it. A share view omits it */
                 groupId?: string | null;
+                holes?: number[][][];
                 id: string;
+                origin?: {
+                    /** @description Extractor family and revision, e.g. lv2-1 */
+                    analysis?: string;
+                    /** @enum {string} */
+                    confidence?: "HIGH" | "MEDIUM" | "LOW";
+                    /** @description What the scan measured, metres */
+                    scanElevation?: number;
+                    /** @enum {string} */
+                    source: "SCAN" | "USER";
+                };
                 polygon?: number[][];
                 preset?: {
                     /** @example COFFER_GRID */
@@ -9474,7 +9693,11 @@ export interface components {
             }[];
             /** @description Replaces the whole-room tray-ceiling border (omit to leave unchanged, null/undefined value removes it) */
             ceilingFrame?: {
-                elevation?: number;
+                elevation: number;
+                profile?: {
+                    drop: number;
+                    run: number;
+                }[] | null;
                 transition?: ({
                     /** @enum {string} */
                     kind: "CHAMFER";
@@ -9483,7 +9706,7 @@ export interface components {
                     /** @enum {string} */
                     kind: "FULL";
                 }) | null;
-                width?: number;
+                width: number;
             };
             /** @description metres */
             ceilingHeight?: number;
@@ -9513,6 +9736,16 @@ export interface components {
                 groupId?: string | null;
                 holes?: number[][][];
                 id: string;
+                origin?: {
+                    /** @description Extractor family and revision, e.g. lv2-1 */
+                    analysis?: string;
+                    /** @enum {string} */
+                    confidence?: "HIGH" | "MEDIUM" | "LOW";
+                    /** @description What the scan measured, metres */
+                    scanElevation?: number;
+                    /** @enum {string} */
+                    source: "SCAN" | "USER";
+                };
                 polygon?: number[][];
                 preset?: {
                     /** @example COFFER_GRID */
@@ -9532,7 +9765,7 @@ export interface components {
                 x: number;
                 z: number;
             }[];
-            /** @description LV-8a stale-client marker, shared by `raisedAreas` and `ceilingAreas`: this client knows `polygon`, `holes`, `split`, `bandSplit`, `groupId`, `preset` and `transition` and sends full lists. A marked list replaces the stored list as sent and needs `baseUpdatedAt` (400 BASE_REQUIRED without it, 409 ROOM_CHANGED when the room moved on). Without the marker a room that stores several areas keeps the areas the payload does not mention and restores keys an older client dropped. Never stored */
+            /** @description LV-8a stale-client marker, shared by `raisedAreas` and `ceilingAreas`: this client knows `polygon`, `holes`, `split`, `bandSplit`, `groupId`, `preset` and `transition` and sends full lists; `3` additionally means it knows ceiling `holes` (a ring-shaped ceiling area): with `2` or no marker a ceiling ring can be neither created nor changed (400 CEILING_HOLES_UNSUPPORTED), an unchanged one is restored by id and a one whose outline changed loses its holes. A marked list replaces the stored list as sent and needs `baseUpdatedAt` (400 BASE_REQUIRED without it, 409 ROOM_CHANGED when the room moved on). Without the marker a room that stores several areas keeps the areas the payload does not mention and restores keys an older client dropped. `4` additionally means the client knows the frame `profile`: a frame object sent without it keeps the stored profile, `profile: null` clears it. Never stored */
             shapes?: number;
             /** @description Replaces the doors/windows in interior walls (task 50-E); omit to leave them unchanged. Openings of an interior wall that `structures` removes are dropped. */
             structureOpenings?: components["schemas"]["StructureOpeningInputDto"][];
@@ -11083,6 +11316,36 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    RoomMatchCalibrationController_revoke_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description CONFIG_NOT_APPROVED */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
             };
             default: {
                 headers: {
@@ -14219,7 +14482,7 @@ export interface operations {
                     "application/json": components["schemas"]["InviteAcceptedResponse"];
                 };
             };
-            /** @description FEATURE_DISABLED (details.feature: custom-furniture-v1 | modular-v1 | item-params-v1 | item-host-v1 | curtain-layers-v1 | skirting-v1): the design uses a gated feature whose flag (CUSTOM_FURNITURE_ENABLED, MODULAR_ENABLED, ITEM_PARAMS_ENABLED, CURTAIN_LAYERS_ENABLED, SKIRTING_ENABLED) is off in this environment */
+            /** @description FEATURE_DISABLED (details.feature: custom-furniture-v1 | modular-v1 | item-params-v1 | item-host-v1 | curtain-layers-v1 | skirting-v1 | material-color-v1 | design-zones-v1 | design-walls-v1 | design-openings-v1 | design-zones-future): the design uses a gated feature whose flag (CUSTOM_FURNITURE_ENABLED, MODULAR_ENABLED, ITEM_PARAMS_ENABLED, CURTAIN_LAYERS_ENABLED, SKIRTING_ENABLED, MATERIAL_COLOR_ENABLED, DESIGN_ZONES_ENABLED, DESIGN_WALLS_ENABLED, DESIGN_OPENINGS_ENABLED) is off in this environment */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -14397,7 +14660,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description SCENE_CAPABILITY_REQUIRED (details.missing: string[]); on save also VERSION_CONFLICT (details.currentVersion) */
+            /** @description SCENE_CAPABILITY_REQUIRED (details.missing: string[], also design-zones-future for a design-layer entry of a kind this version does not know); on save also VERSION_CONFLICT (details.currentVersion) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -14415,7 +14678,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description FEATURE_DISABLED (details.feature: custom-furniture-v1 for new or changed custom-furniture content while CUSTOM_FURNITURE_ENABLED is off; modular-v1 for a new or structurally changed composition while MODULAR_ENABLED is off; item-params-v1 | item-host-v1 for a new or changed item params/host while ITEM_PARAMS_ENABLED is off, with details.flag; curtain-layers-v1 for new or changed curtain rail layers while CURTAIN_LAYERS_ENABLED is off (removal-only edits are accepted), with details.flag; skirting-v1 for new or changed baseboard skirting content (profile, productId, variantId, matchFloor, wallOverrides) while SKIRTING_ENABLED is off (removal-only edits are accepted), with details.flag; a moved group is unchanged for the flag rule, but it still needs a loaded system revision to lay out, and with no system it is refused), CONFIG_REQUIRED, CONFIG_TEMPLATE_UNKNOWN, CONFIG_LINE_UNAVAILABLE (details.itemIds: string[]), CONFIG_REVISION_STALE (details.itemIds, details.itemId, details.currentRev), CONFIG_INVALID (details.itemIds, details.itemId, details.reasons: {field, reason}[]), COMPOSITION_DUPLICATE_ID, COMPOSITION_UNKNOWN, COMPOSITION_MEMBER_MISMATCH, COMPOSITION_MEMBER_INVALID, COMPOSITION_INVALID, COMPOSITION_SYSTEM_UNKNOWN, COMPOSITION_SYSTEM_UNAVAILABLE, COMPOSITION_REVISION_STALE, COMPOSITION_MEMBER_MISSING, COMPOSITION_FINISH_MISMATCH, COMPOSITION_LAYOUT_MISMATCH, COMPOSITION_SELF_OVERLAP, COMPOSITION_OPEN_END (save only: details.compositionIds: string[], details.itemIds: string[]; a BLOCK of the modular composition rules, unchanged compositions only warn; check returns them as BLOCK issues in its validation), SCENE_ITEM_LIMIT (details.count, details.limit: 400), SURFACE_PRODUCT_INVALID, OPENING_PRODUCT_INVALID */
+            /** @description FEATURE_DISABLED (details.feature: custom-furniture-v1 for new or changed custom-furniture content while CUSTOM_FURNITURE_ENABLED is off; modular-v1 for a new or structurally changed composition while MODULAR_ENABLED is off; item-params-v1 | item-host-v1 for a new or changed item params/host while ITEM_PARAMS_ENABLED is off, with details.flag; curtain-layers-v1 for new or changed curtain rail layers while CURTAIN_LAYERS_ENABLED is off (removal-only edits are accepted), with details.flag; skirting-v1 for new or changed baseboard skirting content (profile, productId, variantId, matchFloor, wallOverrides) while SKIRTING_ENABLED is off (removal-only edits are accepted), with details.flag; material-color-v1 for a new or changed colorHex on a floor, wall, ceiling, structure finish or baseboard while MATERIAL_COLOR_ENABLED is off (removal-only edits are accepted), with details.flag; design-zones-v1 | design-walls-v1 | design-openings-v1 for a new or changed design-layer zone (floor zones, ceiling zones and ceiling presets | wall zones, new walls and joinery | ceiling openings and designed openings) while DESIGN_ZONES_ENABLED | DESIGN_WALLS_ENABLED | DESIGN_OPENINGS_ENABLED is off (unchanged stored zones, removal and reorder are accepted), with details.flag; on save the layer is also refused 422 with its own code (DESIGN_ZONES_OVER_CAP, DESIGN_VERTEX_LIMIT, DESIGN_ZONES_TOO_LARGE, DESIGN_ZONE_ID_DUPLICATE, DESIGN_ZONE_GEOMETRY, DESIGN_ZONE_OUTSIDE_ROOM, DESIGN_ZONE_OVERLAPS_FACT with details.areaId, DESIGN_ZONE_OVERLAPS_ZONE, DESIGN_ZONE_SPANS_LEVELS with details.areaId, DESIGN_ZONE_SPANS_PLANES, DESIGN_ZONE_PRODUCT_UNSUPPORTED with details.kind, DESIGN_ZONE_ORPHAN, DESIGN_FRAME_CONFLICT, WALL_ZONE_BLOCKS_OPENING, WALL_ZONE_NICHE_OVER_OPENING, WALL_ZONE_NICHE_TOO_DEEP (details.niche, details.max), NEW_WALL_BLOCKS_OPENING, NEW_WALL_OVERLAPS_SOLID (details.otherZoneId), JOINERY_OVER_OPENING, JOINERY_OVERLAPS_JOINERY (details.otherZoneId), DESIGN_CEILING_CONCEPT_CONFLICT, and for a ceiling opening CEILING_OPENING_HOST_UNSUPPORTED, CEILING_OPENING_OVERLAPS_AREA, CEILING_OPENING_OVERLAPS_CUT (details.otherZoneId), CEILING_OPENING_CLEARANCE, CEILING_OPENING_NOT_TOP_STOREY, CEILING_OPENING_STAIRWELL) for a new or changed zone; a zone kept as stored only warns; a moved group is unchanged for the flag rule, but it still needs a loaded system revision to lay out, and with no system it is refused), CONFIG_REQUIRED, CONFIG_TEMPLATE_UNKNOWN, CONFIG_LINE_UNAVAILABLE (details.itemIds: string[]), CONFIG_REVISION_STALE (details.itemIds, details.itemId, details.currentRev), CONFIG_INVALID (details.itemIds, details.itemId, details.reasons: {field, reason}[]), COMPOSITION_DUPLICATE_ID, COMPOSITION_UNKNOWN, COMPOSITION_MEMBER_MISMATCH, COMPOSITION_MEMBER_INVALID, COMPOSITION_INVALID, COMPOSITION_SYSTEM_UNKNOWN, COMPOSITION_SYSTEM_UNAVAILABLE, COMPOSITION_REVISION_STALE, COMPOSITION_MEMBER_MISSING, COMPOSITION_FINISH_MISMATCH, COMPOSITION_LAYOUT_MISMATCH, COMPOSITION_SELF_OVERLAP, COMPOSITION_OPEN_END (save only: details.compositionIds: string[], details.itemIds: string[]; a BLOCK of the modular composition rules, unchanged compositions only warn; check returns them as BLOCK issues in its validation), SCENE_ITEM_LIMIT (details.count, details.limit: 400), SURFACE_PRODUCT_INVALID, OPENING_PRODUCT_INVALID */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -14576,7 +14839,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description SCENE_CAPABILITY_REQUIRED (details.missing: string[]); on save also VERSION_CONFLICT (details.currentVersion) */
+            /** @description SCENE_CAPABILITY_REQUIRED (details.missing: string[], also design-zones-future for a design-layer entry of a kind this version does not know); on save also VERSION_CONFLICT (details.currentVersion) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -14594,7 +14857,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description FEATURE_DISABLED (details.feature: custom-furniture-v1 for new or changed custom-furniture content while CUSTOM_FURNITURE_ENABLED is off; modular-v1 for a new or structurally changed composition while MODULAR_ENABLED is off; item-params-v1 | item-host-v1 for a new or changed item params/host while ITEM_PARAMS_ENABLED is off, with details.flag; curtain-layers-v1 for new or changed curtain rail layers while CURTAIN_LAYERS_ENABLED is off (removal-only edits are accepted), with details.flag; skirting-v1 for new or changed baseboard skirting content (profile, productId, variantId, matchFloor, wallOverrides) while SKIRTING_ENABLED is off (removal-only edits are accepted), with details.flag; a moved group is unchanged for the flag rule, but it still needs a loaded system revision to lay out, and with no system it is refused), CONFIG_REQUIRED, CONFIG_TEMPLATE_UNKNOWN, CONFIG_LINE_UNAVAILABLE (details.itemIds: string[]), CONFIG_REVISION_STALE (details.itemIds, details.itemId, details.currentRev), CONFIG_INVALID (details.itemIds, details.itemId, details.reasons: {field, reason}[]), COMPOSITION_DUPLICATE_ID, COMPOSITION_UNKNOWN, COMPOSITION_MEMBER_MISMATCH, COMPOSITION_MEMBER_INVALID, COMPOSITION_INVALID, COMPOSITION_SYSTEM_UNKNOWN, COMPOSITION_SYSTEM_UNAVAILABLE, COMPOSITION_REVISION_STALE, COMPOSITION_MEMBER_MISSING, COMPOSITION_FINISH_MISMATCH, COMPOSITION_LAYOUT_MISMATCH, COMPOSITION_SELF_OVERLAP, COMPOSITION_OPEN_END (save only: details.compositionIds: string[], details.itemIds: string[]; a BLOCK of the modular composition rules, unchanged compositions only warn; check returns them as BLOCK issues in its validation), SCENE_ITEM_LIMIT (details.count, details.limit: 400), SURFACE_PRODUCT_INVALID, OPENING_PRODUCT_INVALID */
+            /** @description FEATURE_DISABLED (details.feature: custom-furniture-v1 for new or changed custom-furniture content while CUSTOM_FURNITURE_ENABLED is off; modular-v1 for a new or structurally changed composition while MODULAR_ENABLED is off; item-params-v1 | item-host-v1 for a new or changed item params/host while ITEM_PARAMS_ENABLED is off, with details.flag; curtain-layers-v1 for new or changed curtain rail layers while CURTAIN_LAYERS_ENABLED is off (removal-only edits are accepted), with details.flag; skirting-v1 for new or changed baseboard skirting content (profile, productId, variantId, matchFloor, wallOverrides) while SKIRTING_ENABLED is off (removal-only edits are accepted), with details.flag; material-color-v1 for a new or changed colorHex on a floor, wall, ceiling, structure finish or baseboard while MATERIAL_COLOR_ENABLED is off (removal-only edits are accepted), with details.flag; design-zones-v1 | design-walls-v1 | design-openings-v1 for a new or changed design-layer zone (floor zones, ceiling zones and ceiling presets | wall zones, new walls and joinery | ceiling openings and designed openings) while DESIGN_ZONES_ENABLED | DESIGN_WALLS_ENABLED | DESIGN_OPENINGS_ENABLED is off (unchanged stored zones, removal and reorder are accepted), with details.flag; on save the layer is also refused 422 with its own code (DESIGN_ZONES_OVER_CAP, DESIGN_VERTEX_LIMIT, DESIGN_ZONES_TOO_LARGE, DESIGN_ZONE_ID_DUPLICATE, DESIGN_ZONE_GEOMETRY, DESIGN_ZONE_OUTSIDE_ROOM, DESIGN_ZONE_OVERLAPS_FACT with details.areaId, DESIGN_ZONE_OVERLAPS_ZONE, DESIGN_ZONE_SPANS_LEVELS with details.areaId, DESIGN_ZONE_SPANS_PLANES, DESIGN_ZONE_PRODUCT_UNSUPPORTED with details.kind, DESIGN_ZONE_ORPHAN, DESIGN_FRAME_CONFLICT, WALL_ZONE_BLOCKS_OPENING, WALL_ZONE_NICHE_OVER_OPENING, WALL_ZONE_NICHE_TOO_DEEP (details.niche, details.max), NEW_WALL_BLOCKS_OPENING, NEW_WALL_OVERLAPS_SOLID (details.otherZoneId), JOINERY_OVER_OPENING, JOINERY_OVERLAPS_JOINERY (details.otherZoneId), DESIGN_CEILING_CONCEPT_CONFLICT, and for a ceiling opening CEILING_OPENING_HOST_UNSUPPORTED, CEILING_OPENING_OVERLAPS_AREA, CEILING_OPENING_OVERLAPS_CUT (details.otherZoneId), CEILING_OPENING_CLEARANCE, CEILING_OPENING_NOT_TOP_STOREY, CEILING_OPENING_STAIRWELL) for a new or changed zone; a zone kept as stored only warns; a moved group is unchanged for the flag rule, but it still needs a loaded system revision to lay out, and with no system it is refused), CONFIG_REQUIRED, CONFIG_TEMPLATE_UNKNOWN, CONFIG_LINE_UNAVAILABLE (details.itemIds: string[]), CONFIG_REVISION_STALE (details.itemIds, details.itemId, details.currentRev), CONFIG_INVALID (details.itemIds, details.itemId, details.reasons: {field, reason}[]), COMPOSITION_DUPLICATE_ID, COMPOSITION_UNKNOWN, COMPOSITION_MEMBER_MISMATCH, COMPOSITION_MEMBER_INVALID, COMPOSITION_INVALID, COMPOSITION_SYSTEM_UNKNOWN, COMPOSITION_SYSTEM_UNAVAILABLE, COMPOSITION_REVISION_STALE, COMPOSITION_MEMBER_MISSING, COMPOSITION_FINISH_MISMATCH, COMPOSITION_LAYOUT_MISMATCH, COMPOSITION_SELF_OVERLAP, COMPOSITION_OPEN_END (save only: details.compositionIds: string[], details.itemIds: string[]; a BLOCK of the modular composition rules, unchanged compositions only warn; check returns them as BLOCK issues in its validation), SCENE_ITEM_LIMIT (details.count, details.limit: 400), SURFACE_PRODUCT_INVALID, OPENING_PRODUCT_INVALID */
             422: {
                 headers: {
                     [name: string]: unknown;

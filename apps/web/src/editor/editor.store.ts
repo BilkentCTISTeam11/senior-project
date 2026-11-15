@@ -1,4 +1,4 @@
-import { capturedYawToGlbFront } from '@keyif/scene-engine';
+import { capturedYawToGlbFront, type CeilingExposure } from '@keyif/scene-engine';
 import { surfaceCameraTarget } from './surfaceCamera';
 import { create } from 'zustand';
 import {
@@ -60,6 +60,7 @@ import {
   geometricSize,
   isHeightAdjustable,
   levelOfFootprint,
+  designOf,
   resolveFloorPlacement,
   type FloorPlacement,
   nearestMountWall,
@@ -174,11 +175,13 @@ import {
   type ModularBaseline,
   type ModularCatalog,
   type ModularCatalogEntry,
+  effectiveRoom,
 } from '@keyif/scene-engine';
 import { type AiMergeContext, type AiProposal, type AiSelection } from './ai/ai.types';
 import { mergeAiProposal, AiMergeError, newBlockIssues } from './ai/mergeProposal';
 import { planMatchApply, planMatchRevert, type MatchApplyPlan, type MatchPick, type MatchRevertPlan } from './match/matchPlan';
 import type { MatchDesignDecisions, MatchProposal } from './match/matchTypes';
+import { joineryPlacementInput } from './designWalls/placementObstacles';
 import { buildPlacedItem } from './buildPlacedItem';
 import { lowestCeilingForWallMount, lowestCeilingOverFootprint, lowestCeilingOverItem } from './lowestCeilingOverItem';
 import { clampAlongClear, clearAlong, wallHasRoomFor } from './wallSpans';
@@ -409,6 +412,8 @@ export interface EditorState {
   /** Stored (productId, anchor) per item of the design as loaded or last saved (CV2-07a C1). */
   validationBaseline: PreviousAnchors;
   surfaceValidationBaseline: PreviousSurfaceBindings;
+  /** LV-8 ADR-1: the saved scene's `designZones`, the baseline of the layer's issues (a stored zone only warns, as on the server). */
+  designZonesBaseline: SceneDocument['designZones'];
   /** CV3-01a: the loaded or last saved scene's custom-furniture issues, which stay WARNINGs (as on the server). */
   customFurnitureBaseline: EditorFurnitureBaseline;
   /** CV3-01b §6.1: the template catalogue of the loaded design (from the §5 reads); the baseline carries it too. */
@@ -421,6 +426,16 @@ export interface EditorState {
   curtainLayersEnabled: boolean;
   /** CV2-25 `features.skirting` (SKIRTING_ENABLED): the skirting preset controls show and write only while it is on (25d); stored skirting always renders. */
   skirtingEnabled: boolean;
+  /** LV-8 ADR-1 `features.materialColor` (MATERIAL_COLOR_ENABLED): the free-colour field of the finish pickers shows only while it is on; a stored colour always renders. */
+  materialColorEnabled: boolean;
+  /** LV-8e-3 `features.designZones` (DESIGN_ZONES_ENABLED): the zone editor ("Bölgeler") shows only while it is on (and `VITE_DESIGN_ZONES_EDIT`); stored zones always render. */
+  designZonesEnabled: boolean;
+  /** LV-8f-2 `features.designWalls` (DESIGN_WALLS_ENABLED): the wall editor ("Duvar") shows only while it is on (and `VITE_DESIGN_WALLS_EDIT`); stored wall zones always render. */
+  designWallsEnabled: boolean;
+  /** LV-8g-2 `features.designOpenings` (DESIGN_OPENINGS_ENABLED): the skylight editor shows only while it is on (and `VITE_DESIGN_OPENINGS_EDIT`); a stored skylight always renders. */
+  designOpeningsEnabled: boolean;
+  /** LV-8g-2: the API's hint whether the room's ceiling is open to the sky (recomputed per design GET); null = an older API. Greys the tool out and gates the sky card; the server stays the authority. */
+  ceilingExposure: CeilingExposure | null;
   /**
    * MOD-3b §3.1: the design-scoped modular catalogue (null = not loaded: the groups are then read-only), the product ids the
    * reader may see (what a save validates against) and the baseline of the loaded or last saved scene. `validateEditorScene`
@@ -608,6 +623,15 @@ export interface EditorState {
     curtainLayersEnabled?: boolean;
     /** CV2-25: `features.skirting`. */
     skirtingEnabled?: boolean;
+    /** LV-8 ADR-1: `features.materialColor`. */
+    materialColorEnabled?: boolean;
+    /** LV-8e-3: `features.designZones`. */
+    designZonesEnabled?: boolean;
+    /** LV-8f-2: `features.designWalls`. */
+    designWallsEnabled?: boolean;
+    /** LV-8g-2: `features.designOpenings` and the design's `ceilingExposure`. */
+    designOpeningsEnabled?: boolean;
+    ceilingExposure?: CeilingExposure | null;
     /** MOD-3b §3.1: `fetchModularCatalogueForScene` (null = unavailable) and `features.modular`. */
     modularCatalog?: ModularCatalog | null;
     modularVisibleProductIds?: ReadonlySet<string>;
@@ -1527,6 +1551,13 @@ const EMPTY_TEMPLATES: TemplateCatalog = new Map();
  * `validateEditorScene` gives it (the baseline's catalogue and run memory, the products' dims), so the layer, `inRun`,
  * the W issues and the CostSheet all read one computation.
  */
+/**
+ * LV-8 ADR-1 §3.4: the open room as designed (facts plus the design's layer). The store keeps only the RAW room (facts: the room editors and
+ * every save of the room read it); this selector is what design-evaluating readers take. `effectiveRoom` is memoised on (room, `scene.designZones`)
+ * identity and returns the room itself when the scene has no layer.
+ */
+export const selectEffectiveRoom = (s: Pick<EditorState, 'room' | 'scene'>): RoomDocument | null => (s.room ? effectiveRoom(s.room, s.scene ?? undefined) : null);
+
 export const selectRunParts = (s: Pick<EditorState, 'room' | 'scene' | 'products' | 'customFurnitureBaseline'>) =>
   runPartsFor(s.room, s.scene, s.customFurnitureBaseline.templates ?? EMPTY_TEMPLATES, dimsOf(s.products), s.customFurnitureBaseline.runPoses);
 
@@ -1590,8 +1621,10 @@ export function validateEditorScene(
   // `load` and `markSaved` validate before their state is set), so the editor computes the same COMPOSITION_* issues as the server.
   const { modularContext, ...validationOptions } = options;
   const modular = modularContext ?? modularContextOf(useEditorStore.getState());
+  const zonesBaseline = options.previousDesignZones ?? useEditorStore.getState().designZonesBaseline;
   return validateScene(room, scene, dims, {
     recessRootGeometry: recessRootGeometryMapOf(products),
+    ...(zonesBaseline ? { previousDesignZones: zonesBaseline } : {}),
     ...(modular.catalog
       ? {
           modular: modular.catalog,
@@ -1667,7 +1700,7 @@ function staysOnLegacyOverlap(
 
 /** LV-8h §10: what a drag move did at a raised edge. `edge` is the engine's area-ring edge (`areaId`, `ring`, `index`). */
 export interface PlacementHint {
-  kind: 'magnet' | 'stepped' | 'blocked';
+  kind: 'magnet' | 'stepped' | 'blocked' | 'joinery';
   edge?: NonNullable<FloorPlacement['edge']>;
   /** Bumped on every new hint so a repeat restarts a flash. */
   seq: number;
@@ -1688,12 +1721,16 @@ export function placementHintOf(placement: FloorPlacement | undefined, seq: numb
         ? 'stepped'
         : placement.reason === 'BLOCKED_STRADDLE'
           ? 'blocked'
-          : null;
+          : // LV-8f: the position ran into a design joinery box or partial lining (the item stayed where it was).
+            placement.reason === 'BLOCKED_JOINERY'
+            ? 'joinery'
+            : null;
   return kind ? { kind, ...(placement.edge ? { edge: placement.edge } : {}), seq: seq + 1 } : null;
 }
 
 /** LV-8h step 3 (bundle members): the y of the level a floor footprint fits; never moves it. */
-function floorYForMember(room: RoomDocument, footprint: FootprintBox, product: EditorProduct, anchor: PlacedItem['anchor']): number {
+function floorYForMember(roomFacts: RoomDocument, footprint: FootprintBox, product: EditorProduct, anchor: PlacedItem['anchor'], scene: SceneDocument): number {
+  const room = effectiveRoom(roomFacts, scene);
   return resolveFloorPlacement({
     room,
     footprint,
@@ -1708,14 +1745,18 @@ function floorYForMember(room: RoomDocument, footprint: FootprintBox, product: E
  * the side of a structure it came from; wall-to-floor and new items pass none.
  */
 function settleOnFloor(
-  room: RoomDocument,
+  roomFacts: RoomDocument,
   item: Pick<PlacedItem, 'anchor' | 'rotationY' | 'wallIndex' | 'compositionId'>,
   product: EditorProduct,
   position: { x: number; y: number; z: number },
   snap: boolean,
-  from?: { x: number; z: number },
-  out?: { placement?: FloorPlacement; levelOnly?: boolean },
+  from: { x: number; z: number } | undefined,
+  out: { placement?: FloorPlacement; levelOnly?: boolean } | undefined,
+  /** The scene being edited (its layer makes the designed rises levels); never read from the store. */
+  scene: SceneDocument | undefined,
 ): { x: number; y: number; z: number } {
+  // LV-8 ADR-1 §3.4: a floor item rests on the room as designed (designed rises are levels); the same object without a layer.
+  const room = effectiveRoom(roomFacts, scene);
   // MOD-1a §3.3: a modular group member is placed by its group's layout, never snapped or clamped on its own (that
   // would pull it out of the layout); MOD-3's group operations replace this. It still rests on the local floor.
   if (item.compositionId !== undefined) return { x: position.x, y: floorElevationAt(room, position.x, position.z), z: position.z };
@@ -1749,7 +1790,9 @@ function settleOnFloor(
   }
   // Never let a floor item leave the room or rest inside a column or interior wall.
   const clamped = clampClearOfStructures(room, obstacles, { cx: x, cz: z, width: size.width, depth: size.depth, rotationY }, from);
-  if (!raised || item.anchor !== 'FLOOR') return { x: clamped.cx, y: floorElevationAt(room, clamped.cx, clamped.cz), z: clamped.cz };
+  // LV-8f: a room with design joinery runs the placement rules too (a box blocks a floor item), raised or not.
+  const joinery = joineryPlacementInput(room, size.height);
+  if ((!raised && !joinery.obstacles) || item.anchor !== 'FLOOR') return { x: clamped.cx, y: floorElevationAt(room, clamped.cx, clamped.cz), z: clamped.cz };
   // LV-8h §4 step 4: the level rule goes last, because it is the only one that can refuse. `previous` is the level the item
   // stands on now (the drag's level without any extra state), `from` its position before this move.
   const placement = resolveFloorPlacement({
@@ -1765,8 +1808,34 @@ function settleOnFloor(
       : {}),
     attract: snap && !out?.levelOnly,
     ...(productKind(productDimsOf(product), item.anchor) === 'rug' ? { ignoreStructures: true } : {}),
+    ...joinery,
   });
   if (out) out.placement = placement;
+  // LV-8f: a move INTO a design joinery box (or partial lining) holds the item where it was (the box blocks it, like a column does); an item with
+  // no previous position (a new one) keeps the asked-for position and the validator marks it (JOINERY_ITEM_OVERLAP).
+  // A fast drag can jump over a box between two pointer events: the segment from -> target is swept in <= 10 cm steps (at most 60), so a box is never
+  // tunnelled through. Only with joinery and a previous position; rugs ignore obstacles as above.
+  const tunnelled = (): boolean => {
+    if (!from || !joinery.obstacles || placement.reason === 'BLOCKED_JOINERY') return false;
+    const dx = clamped.cx - from.x;
+    const dz = clamped.cz - from.z;
+    const steps = Math.min(60, Math.ceil(Math.hypot(dx, dz) / 0.1));
+    for (let i = 1; i < steps; i++) {
+      const t = i / steps;
+      const probe = resolveFloorPlacement({
+        room,
+        footprint: { cx: from.x + dx * t, cz: from.z + dz * t, width: size.width, depth: size.depth, rotationY },
+        ...(productKind(productDimsOf(product), item.anchor) === 'rug' ? { ignoreStructures: true } : {}),
+        ...joinery,
+      });
+      if (probe.reason === 'BLOCKED_JOINERY') return true;
+    }
+    return false;
+  };
+  if (from && (placement.reason === 'BLOCKED_JOINERY' || tunnelled())) {
+    if (out && placement.reason !== 'BLOCKED_JOINERY') out.placement = { ...placement, reason: 'BLOCKED_JOINERY' };
+    return { x: from.x, y: floorElevationAt(room, from.x, from.z), z: from.z };
+  }
   // BLOCKED_*: the position stays the step-3 one (the result returns it unchanged) and only the held level's y is used.
   return { x: placement.position[0], y: placement.y, z: placement.position[1] };
 }
@@ -1834,7 +1903,7 @@ function mountOnWall(room: RoomDocument, item: PlacedItem, product: EditorProduc
  * wall (D5), stepped clear of it, then settled like a dropped floor item (D6). An item whose wall
  * no longer exists keeps its stored angle and position.
  */
-function standOnFloor(room: RoomDocument, item: PlacedItem, product: EditorProduct): PlacedItem {
+function standOnFloor(room: RoomDocument, item: PlacedItem, product: EditorProduct, scene: SceneDocument): PlacedItem {
   const wall =
     item.wallIndex === undefined ? undefined : wallsOf(room.floorPolygon)[item.wallIndex];
   const { wallIndex: _wallIndex, parentItemId: _parent, ...rest } = item;
@@ -1860,8 +1929,11 @@ function standOnFloor(room: RoomDocument, item: PlacedItem, product: EditorProdu
     room,
     floorItem,
     product,
-    { x, y: floorElevationAt(room, x, z), z },
+    { x, y: floorElevationAt(effectiveRoom(room, scene), x, z), z },
     true,
+    undefined,
+    undefined,
+    scene,
   );
   return { ...floorItem, position };
 }
@@ -2016,7 +2088,7 @@ function remountForSwap(item: PlacedItem, product: EditorProduct, target: 'WALL'
     store.commit((s) => slotCurtain({ ...s, items: s.items.map((i) => (i.id === item.id ? curtain : i)) }, item.id, hung.railId, hung.layer));
     return { ok: true, value: undefined };
   }
-  const next = target === 'WALL' ? mountOnWall(room, swapped, product) : standOnFloor(room, swapped, product);
+  const next = target === 'WALL' ? mountOnWall(room, swapped, product) : standOnFloor(room, swapped, product, scene);
   if (!next) return { ok: false, reason: 'editor.mount.noWall' };
   const carried = carryAndRelevel(
     room,
@@ -2543,7 +2615,7 @@ export function findDuplicatePlacement(
       const z = item.position.z - Math.sin(angle) * dx + Math.cos(angle) * dz;
       let position: PlacedItem['position'];
       if (item.anchor === 'FLOOR') {
-        position = settleOnFloor(room, item, product, { x, y: item.position.y, z }, false, item.position, { levelOnly: true });
+        position = settleOnFloor(room, item, product, { x, y: item.position.y, z }, false, item.position, { levelOnly: true }, scene);
       } else {
         const clamped = clampFootprintToPolygon(
           { cx: x, cz: z, width: size.width, depth: size.depth, rotationY: angle },
@@ -3247,7 +3319,7 @@ let refusedDragParams: NoticeParams | null = null;
  * product swapped in place, or the reason it is refused. Nothing in the store changes.
  */
 export function computeReplacement(
-  room: RoomDocument,
+  roomFacts: RoomDocument,
   scene: SceneDocument,
   products: Record<string, EditorProduct>,
   itemId: string,
@@ -3255,6 +3327,8 @@ export function computeReplacement(
   /** CV2-04g §4: the baselines the ceiling rules validate against; without them (a proposal merge) that one check is skipped. */
   baselines?: Pick<EditorState, 'validationBaseline' | 'surfaceValidationBaseline' | 'customFurnitureBaseline'>,
 ): PlacementResult<SceneDocument> {
+    // LV-8 ADR-1 §3.4: placement reads the room as designed (designed rises are levels; the same object when the scene has no layer).
+  const room = effectiveRoom(roomFacts, scene);
   const item = scene.items.find((i) => i.id === itemId);
   if (!item) return { ok: false, reason: 'editor.surface.replaceRefused' };
   if (isRunLocked(scene, itemId)) return { ok: false, reason: RUN_LOCKED };
@@ -3318,7 +3392,8 @@ export function computeReplacement(
   // LV-8h step 3 (row 5): a FLOOR replacement stands on the level its NEW footprint fits (the old pose's level is the hold level
   // of a straddler); the automatic slide is the small one (`MAGNET_RANGE`), no attraction. A flat room: `floorElevationAt` as before.
   const floorY = (): number => {
-    if (item.anchor !== 'FLOOR' || !room.raisedAreas?.length) return floorElevationAt(room, x, z);
+    const joinery = joineryPlacementInput(room, size.height);
+    if (item.anchor !== 'FLOOR' || (!room.raisedAreas?.length && !joinery.obstacles)) return floorElevationAt(room, x, z);
     const footprint = { cx: x, cz: z, width: size.width, depth: size.depth, rotationY: placedItemRotationY(item, room.floorPolygon) };
     const placement = resolveFloorPlacement({
       room,
@@ -3326,6 +3401,7 @@ export function computeReplacement(
       previous: { levelId: levelOfFootprint(room, { ...footprint, cx: item.position.x, cz: item.position.z }).levelId },
       slideBudget: FLOOR_PLACEMENT.MAGNET_RANGE,
       ...(productKind(productDimsOf(product), item.anchor) === 'rug' ? { ignoreStructures: true } : {}),
+      ...joinery,
     });
     [x, z] = placement.position;
     return placement.y;
@@ -3887,6 +3963,7 @@ const state: EditorState = {
   products: {},
   validationBaseline: new Map(),
   surfaceValidationBaseline: new Map(),
+  designZonesBaseline: undefined,
   placementLimit: undefined,
   flushDesignSave: undefined,
   roomSavePending: false,
@@ -3896,6 +3973,11 @@ const state: EditorState = {
   customFurnitureEnabled: false,
   curtainLayersEnabled: false,
   skirtingEnabled: false,
+  materialColorEnabled: false,
+  designZonesEnabled: false,
+  designWallsEnabled: false,
+  designOpeningsEnabled: false,
+  ceilingExposure: null,
   layerTarget: null,
   modularCatalog: null,
   modularVisibleProductIds: undefined,
@@ -4042,6 +4124,11 @@ const state: EditorState = {
     customFurnitureEnabled = false,
     curtainLayersEnabled = false,
     skirtingEnabled = false,
+    materialColorEnabled = false,
+    designZonesEnabled = false,
+    designWallsEnabled = false,
+    designOpeningsEnabled = false,
+    ceilingExposure = null,
     modularCatalog = null,
     modularVisibleProductIds,
     modularEnabled = false,
@@ -4078,6 +4165,11 @@ const state: EditorState = {
       customFurnitureEnabled,
       curtainLayersEnabled,
       skirtingEnabled,
+      materialColorEnabled,
+      designZonesEnabled,
+      designWallsEnabled,
+      designOpeningsEnabled,
+      ceilingExposure,
       modularCatalog,
       modularVisibleProductIds,
       modularBaseline,
@@ -4116,7 +4208,9 @@ const state: EditorState = {
       validationBaseline,
       surfaceValidationBaseline,
       customFurnitureBaseline,
+      designZonesBaseline: saved.designZones,
       validation: validateEditorScene(room, scene, map, validationBaseline, surfaceValidationBaseline, customFurnitureBaseline, {
+        previousDesignZones: saved.designZones ?? [],
         modularContext: { catalog: modularCatalog, baseline: modularBaseline, visibleProductIds: modularVisibleProductIds },
       }),
       loadSeq: get().loadSeq + 1,
@@ -4764,9 +4858,11 @@ const state: EditorState = {
   },
 
   addItem: (product, position, options) => {
-    const { room, scene, products } = get();
+    const { room: roomFacts, scene, products } = get();
     const id = newId();
-    if (!room || !scene) return { ok: false, reason: 'editor.surface.noHost' };
+    if (!roomFacts || !scene) return { ok: false, reason: 'editor.surface.noHost' };
+    // LV-8 ADR-1 §3.4: placement reads the room as designed (designed rises are levels; the same object when the scene has no layer).
+    const room = effectiveRoom(roomFacts, scene);
     // Only products with a 3D model may be placed; the catalog panel already filters, this is the backstop.
     if (!product.asset?.glbUrl) return { ok: false, reason: 'editor.no3dModel' };
     // A recess request is placed from the authoritative batch geometry just hydrated, never from an older entry.
@@ -4887,7 +4983,7 @@ const state: EditorState = {
                 ),
               )
             : maxY
-          : anchor === 'FLOOR' && room.raisedAreas?.length
+          : anchor === 'FLOOR' && (room.raisedAreas?.length || designOf(room).obstacles.length > 0)
             ? // LV-8h step 3 (row 6): a new FLOOR item stands on the level it fits and may slide the small automatic distance
               // to do so (attracted to a riser within the magnet range). A flat room: `floorElevationAt` as before.
               (() => {
@@ -4897,6 +4993,7 @@ const state: EditorState = {
                   attract: true,
                   slideBudget: FLOOR_PLACEMENT.MAGNET_RANGE,
                   ...(productKind(productDimsOf(product), anchor) === 'rug' ? { ignoreStructures: true } : {}),
+                  ...joineryPlacementInput(room, size.height),
                 });
                 [cx, cz] = placed.position;
                 return placed.y;
@@ -4953,9 +5050,11 @@ const state: EditorState = {
   },
 
   addBundle: (bundleProduct, position) => {
-    const { room, scene, products } = get();
-    if (!room || !scene || !bundleProduct.bundleMembers?.length)
+    const { room: roomFacts, scene, products } = get();
+    if (!roomFacts || !scene || !bundleProduct.bundleMembers?.length)
       return { ok: false, reason: 'editor.surface.bundleRefused' };
+    // LV-8 ADR-1 §3.4: placement reads the room as designed (designed rises are levels; the same object when the scene has no layer).
+    const room = effectiveRoom(roomFacts, scene);
     // All-or-nothing, the same backstop `addItem` applies to a lone product: the catalog panel
     // already filters this, but a bundle can't be placed with one of its pieces missing a model.
     if (bundleProduct.bundleMembers.some((m) => !m.product.asset?.glbUrl))
@@ -5059,7 +5158,7 @@ const state: EditorState = {
               : room.raisedAreas?.length && anchor === 'FLOOR'
                 ? // LV-8h step 3 (row 7): the level the member's footprint fits (no attraction, no slide: a blocked member keeps
                   // its place at the held level and shows the validator's red state; bundles are not sets).
-                  floorYForMember(room, { cx: mx, cz: mz, width: size.width, depth: size.depth, rotationY: member.rotationDelta }, product, anchor)
+                  floorYForMember(room, { cx: mx, cz: mz, width: size.width, depth: size.depth, rotationY: member.rotationDelta }, product, anchor, scene)
                 : floorElevationAt(room, mx, mz);
       return {
         id: newId(),
@@ -5283,8 +5382,8 @@ const state: EditorState = {
         }
         if (item && room && item.anchor === 'FLOOR') {
           position = product
-            ? settleOnFloor(room, item, product, position, options?.snap ?? false, item.position, floorOut)
-            : { ...position, y: floorElevationAt(room, position.x, position.z) };
+            ? settleOnFloor(room, item, product, position, options?.snap ?? false, item.position, floorOut, s)
+            : { ...position, y: floorElevationAt(effectiveRoom(room, s), position.x, position.z) };
         }
         // Never let a ceiling item leave the room either (floor/surface items were kept inside by
         // settleOnFloor) — wall items are already confined to their wall's own length in
@@ -5440,7 +5539,10 @@ const state: EditorState = {
     // LV-8h §10: the hint of this drag move (only while dragging; a flat room never produces one).
     if (get().dragging) {
       const hint = placementHintOf(floorOut.placement, get().placementHint?.seq ?? 0);
-      if (hint || get().placementHint) set({ placementHint: hint });
+      // LV-8f: a held move into joinery repeats on every pointer move: set the hint only when it STARTS (or ends), so the store and its readers
+      // are not written per move.
+      const held = hint?.kind === 'joinery' && get().placementHint?.kind === 'joinery';
+      if (!held && (hint || get().placementHint)) set({ placementHint: hint });
     }
   },
   setItemAnchor: (itemId, anchor) => {
@@ -5512,7 +5614,7 @@ const state: EditorState = {
       }
     }
     const next =
-      anchor === 'WALL' ? mountOnWall(room, item, product) : standOnFloor(room, item, product);
+      anchor === 'WALL' ? mountOnWall(room, item, product) : standOnFloor(room, item, product, scene);
     if (!next) {
       if (anchor === 'WALL') set({ placementNotice: 'editor.mount.noWall' });
       return false;
@@ -6279,11 +6381,11 @@ const state: EditorState = {
     if (!room || !scene) return { wall: false, floor: false, spots: 0 };
     // CV2-19 C: only the untouched built-ins are replaced: a ref with a product, another key or per-wall overrides is left alone.
     const wallRef: MaterialRef | null =
-      wall && scene.walls.length === 0 && !scene.defaultWall.productId && scene.defaultWall.key === BUILTIN_WALL_KEY
+      wall && scene.walls.length === 0 && !scene.defaultWall.productId && scene.defaultWall.colorHex === undefined && scene.defaultWall.key === BUILTIN_WALL_KEY
         ? { key: BUILTIN_WALL_KEY, productId: wall.id }
         : null;
     const floorRef: MaterialRef | null =
-      floor && !scene.floor.productId && scene.floor.key === BUILTIN_FLOOR_KEY ? { key: BUILTIN_FLOOR_KEY, productId: floor.id } : null;
+      floor && !scene.floor.productId && scene.floor.colorHex === undefined && scene.floor.key === BUILTIN_FLOOR_KEY ? { key: BUILTIN_FLOOR_KEY, productId: floor.id } : null;
     const items = spots ? defaultSpotItems(room, scene, get().products, spots.product, spots.points) : [];
     if (!wallRef && !floorRef && items.length === 0) return { wall: false, floor: false, spots: 0 };
     get().addProducts([...(wallRef && wall ? [wall] : []), ...(floorRef && floor ? [floor] : []), ...(items.length > 0 && spots ? [spots.product] : [])]);
@@ -6417,9 +6519,11 @@ const state: EditorState = {
         surfaceValidationBaseline,
         customFurnitureBaseline,
         modularBaseline,
+        designZonesBaseline: savedScene ? savedScene.designZones : s.designZonesBaseline,
         validation:
           s.room && s.scene
             ? validateEditorScene(s.room, s.scene, s.products, validationBaseline, surfaceValidationBaseline, customFurnitureBaseline, {
+                previousDesignZones: (savedScene ? savedScene.designZones : s.designZonesBaseline) ?? [],
                 modularContext: { catalog: s.modularCatalog, baseline: modularBaseline, visibleProductIds: s.modularVisibleProductIds },
               })
             : s.validation,

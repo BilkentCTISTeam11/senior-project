@@ -52,6 +52,7 @@ import {
   validateStructureOpenings,
   wallAttachmentOf,
   wallsOf,
+  frameShiftZoneKinds,
 } from '@keyif/scene-engine';
 import { randomUUID } from 'node:crypto';
 import { EntitlementsService } from '../entitlements/entitlements.service';
@@ -80,7 +81,14 @@ import {
 import {
   areaCapIssue,
   captureAreaIssue,
+  guardCeilingHoles,
+  keepAreaOrigin,
+  keepFrameOrigin,
+  deriveFrameFromProfile,
+  guardFrameProfile,
   resolveAreaList,
+  stripAreaOrigin,
+  stripFrameOrigin,
   stripNullDisplay,
   stripNullSplit,
 } from './room-area-guards';
@@ -217,9 +225,10 @@ export class RoomsService {
       polygon,
       dto.ceilingHeight,
       dto.openings ?? [],
-      dto.raisedAreas === undefined ? [] : dto.raisedAreas,
-      dto.ceilingAreas === undefined ? [] : dto.ceilingAreas,
-      dto.ceilingFrame,
+      // LV-3s §4.0/§4.2: a client never sets `origin` on a create route.
+      dto.raisedAreas === undefined ? [] : stripAreaOrigin(dto.raisedAreas),
+      dto.ceilingAreas === undefined ? [] : stripAreaOrigin(dto.ceilingAreas),
+      stripFrameOrigin(dto.ceilingFrame),
       dto.structures === undefined ? [] : dto.structures,
     ).then((r) => r.room);
   }
@@ -234,9 +243,10 @@ export class RoomsService {
       dto.floorPolygon,
       dto.ceilingHeight,
       dto.openings ?? [],
-      dto.raisedAreas === undefined ? [] : dto.raisedAreas,
-      dto.ceilingAreas === undefined ? [] : dto.ceilingAreas,
-      dto.ceilingFrame,
+      // LV-3s §4.0/§4.2: a client never sets `origin` on a create route.
+      dto.raisedAreas === undefined ? [] : stripAreaOrigin(dto.raisedAreas),
+      dto.ceilingAreas === undefined ? [] : stripAreaOrigin(dto.ceilingAreas),
+      stripFrameOrigin(dto.ceilingFrame),
       dto.structures === undefined ? [] : dto.structures,
     ).then((r) => r.room);
   }
@@ -247,6 +257,7 @@ export class RoomsService {
     });
     if (!template)
       throw new NotFoundException({ code: 'TEMPLATE_UNKNOWN', message: 'Template not found.' });
+    // raw-room: a room template's facts, no design involved
     const doc = RoomDocumentSchema.parse(template.document);
     return this.create(
       userId,
@@ -257,9 +268,9 @@ export class RoomsService {
       doc.ceilingHeight,
       // A template opening whose kind does not fit its type (a bad template row) loses the kind instead of a 400.
       doc.openings.map(({ id: _id, kind, ...o }) => (kind && kindAllowed(kind, o.type) ? { ...o, kind } : o)),
-      doc.raisedAreas,
-      doc.ceilingAreas,
-      doc.ceilingFrame,
+      stripAreaOrigin(doc.raisedAreas),
+      stripAreaOrigin(doc.ceilingAreas),
+      stripFrameOrigin(doc.ceilingFrame),
       doc.structures ?? [],
     ).then((r) => r.room);
   }
@@ -318,11 +329,13 @@ export class RoomsService {
     // create checks quota before geometry. A failure rolls back both room and consent.
     // P3-2g-f §12 A1: capture-local structure ids must be unique too (which wall would an opening name?).
     assertUniqueStructureIds(dto.structures);
-    const captureAreas = captureAreaIssue(dto.raisedAreas, dto.ceilingAreas);
+    const captureAreas = captureAreaIssue(dto.raisedAreas, dto.ceilingAreas, dto.ceilingFrame);
     if (captureAreas) throw new BadRequestException({ code: 'CAPTURE_AREAS_UNSUPPORTED', message: captureAreas });
     const captured = captureStructureIds(dto.structures, dto.structureOpenings ?? []);
+    // LV-3s §5: the capture routes take `ceilingFrame` (validated with the other ceiling data in `buildDocument`). Its `origin`, like
+    // the areas', is accepted here only: descriptive, never trusted.
     const created = await this.create(userId, dto.name, RoomSource.CAPTURE, CapabilityClass.A,
-      dto.floorPolygon, dto.ceilingHeight, dto.openings, captureIds(dto.raisedAreas), captureIds(dto.ceilingAreas), undefined, captured.structures, capturedObjects,
+      dto.floorPolygon, dto.ceilingHeight, dto.openings, captureIds(dto.raisedAreas), captureIds(dto.ceilingAreas), dto.ceilingFrame, captured.structures, capturedObjects,
       { tx, surfaceColors: dto.surfaceColors, withHome: options.withHome, intoLiveHome: options.intoLiveHome, structureOpeningsInput: captured.structureOpenings });
     if (!current || (dto.consent === true && consentVersion > highest)) await tx.userConsent.create({ data: { userId, type: ConsentType.CAPTURE, textVersion: consentVersion } });
     // M9-4 P3: the lane summary rides on the room row (never in `document`); best effort, it never fails the scan.
@@ -382,7 +395,7 @@ export class RoomsService {
   async update(
     userId: string,
     id: string,
-    dto: UpdateRoomDto,
+    dtoSent: UpdateRoomDto,
     /** CV2-16d0c: extra writes that must land with the room or not at all; runs in the transaction after the fan-out (a throw rolls everything back). */
     inTransaction?: (
       tx: Prisma.TransactionClient,
@@ -390,6 +403,14 @@ export class RoomsService {
       document: RoomDocument,
     ) => Promise<void>,
   ): Promise<RoomView> {
+    // LV-3s §4.0: `origin` is server-owned on PATCH; it is removed from every incoming area and from the frame before anything
+    // reads them (the stale-client guards, the schema parse). `keepAreaOrigin` / `keepFrameOrigin` set it from the stored document.
+    const dto: UpdateRoomDto = {
+      ...dtoSent,
+      ...(dtoSent.raisedAreas !== undefined ? { raisedAreas: stripAreaOrigin(dtoSent.raisedAreas) } : {}),
+      ...(dtoSent.ceilingAreas !== undefined ? { ceilingAreas: stripAreaOrigin(dtoSent.ceilingAreas) } : {}),
+      ...(dtoSent.ceilingFrame !== undefined ? { ceilingFrame: stripFrameOrigin(dtoSent.ceilingFrame) } : {}),
+    };
     // LV-8a: a marked list replaces the stored list as sent, so the 409 compare-and-set below is its only protection against
     // overwriting a list another client changed. `{name, shapes}` carries no list and stays a rename.
     const existing = await this.prisma.room.findFirst({ where: { id, userId, deletedAt: null } });
@@ -416,6 +437,7 @@ export class RoomsService {
       if (!room) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Room not found.' });
       return this.view(room, room._count.designs);
     }
+    // raw-room: the room PATCH edits the facts (room lists); a design's layer never changes them
     const current = RoomDocumentSchema.parse(existing.document);
     // Reversing a clockwise ring would move every wall-keyed record (and wall id) to another wall.
     if (dto.floorPolygon && signedArea(dto.floorPolygon.map(([x, z]) => [round(x), round(z)] as Vec2)) < 0
@@ -430,6 +452,9 @@ export class RoomsService {
     // before buildDocument applies that input's origin shift.
     const newMinX = Math.min(...polygon.map(([x]) => x));
     const newMinZ = Math.min(...polygon.map(([, z]) => z));
+    // LV-8 ADR-1 §6.1: a frame shift would leave the designs' floor/ceiling zones behind (their coordinates are in the room frame and
+    // `shiftDesignZones` is not wired yet), so it is refused while any design holds such a zone. Wall-keyed zones are safe.
+    if (dto.floorPolygon && (newMinX !== 0 || newMinZ !== 0)) await this.assertNoShiftingDesignZones(id);
     const shiftIntoNewFrame = <T extends ShiftableArea>(areas: T[]): T[] =>
       areas.map((area) => shiftArea(area, newMinX, newMinZ, false));
     const storedRaisedFrames = dto.floorPolygon
@@ -442,13 +467,16 @@ export class RoomsService {
       this.log.warn(`Room ${id}: more than one area list item without the shapes marker (a list-aware client forgot it).`);
     const raisedAreasInput =
       dto.raisedAreas !== undefined
-        ? resolveAreaList(dto.raisedAreas, {
-            kind: 'raised',
-            marked,
-            stored: current.raisedAreas,
-            frames: storedRaisedFrames,
-            onUnmarkedFullList,
-          })
+        ? keepAreaOrigin(
+            resolveAreaList(dto.raisedAreas, {
+              kind: 'raised',
+              marked,
+              stored: current.raisedAreas,
+              frames: storedRaisedFrames,
+              onUnmarkedFullList,
+            }),
+            { stored: current.raisedAreas, frames: storedRaisedFrames },
+          )
         : dto.floorPolygon
           ? shiftIntoNewFrame(current.raisedAreas)
           : current.raisedAreas;
@@ -462,26 +490,47 @@ export class RoomsService {
       dto.ceilingFrame !== undefined && (dto.ceilingFrame !== null || current.ceilingFrame !== undefined);
     const ceilingAreasInput =
       dto.ceilingAreas !== undefined
-        ? keepStoredCeilingTransitions(
-            resolveAreaList(dto.ceilingAreas, {
-              kind: 'ceiling',
-              marked,
-              stored: current.ceilingAreas,
-              frames: storedCeilingFrames,
-              emptyKeepsAll,
-              onUnmarkedFullList,
-            }),
-            current.ceilingAreas,
+        ? keepAreaOrigin(
+            keepStoredCeilingTransitions(
+              resolveAreaList(dto.ceilingAreas, {
+                kind: 'ceiling',
+                marked,
+                stored: current.ceilingAreas,
+                frames: storedCeilingFrames,
+                emptyKeepsAll,
+                onUnmarkedFullList,
+              }),
+              current.ceilingAreas,
+            ),
+            { stored: current.ceilingAreas, frames: storedCeilingFrames },
           )
         : dto.floorPolygon
           ? shiftIntoNewFrame(current.ceilingAreas)
           : current.ceilingAreas;
+    // LV-8b §7: below `shapes: 3` a client can neither create nor change a ceiling ring; an unchanged one is restored by id.
+    const ceilingHolesGuard =
+      dto.ceilingAreas !== undefined
+        ? guardCeilingHoles(ceilingAreasInput, { shapes: dto.shapes, frames: storedCeilingFrames })
+        : { list: ceilingAreasInput };
+    if (ceilingHolesGuard.refusedAreaId !== undefined) {
+      const message = 'A client that does not send `shapes: 3` cannot create or change a ring-shaped ceiling area; update the editor.';
+      throw new BadRequestException({
+        code: 'CEILING_AREA_INVALID',
+        message,
+        details: [{ code: 'CEILING_HOLES_UNSUPPORTED', message, areaId: ceilingHolesGuard.refusedAreaId }],
+      });
+    }
     // No x/z of its own (it spans the whole room), so unlike raisedAreas/ceilingAreas it needs no
     // shift into a new polygon's frame when only the floor polygon changes.
     // LV-5e: a frame object sent without `transition` (old client) keeps the stored one.
     const ceilingFrameInput =
       dto.ceilingFrame !== undefined
-        ? keepStoredFrameTransition(dto.ceilingFrame, current.ceilingFrame)
+        ? // LV-8d §10.10, in this order: stored transition, profile guard, derive width/elevation (before the schema parse and before
+          // the origin compare), origin.
+          keepFrameOrigin(
+            deriveFrameFromProfile(guardFrameProfile(keepStoredFrameTransition(dto.ceilingFrame, current.ceilingFrame), current.ceilingFrame, dto.shapes)),
+            current.ceilingFrame,
+          )
         : current.ceilingFrame;
     // When only the polygon is re-sent, columns keep their place like the areas, and an interior
     // wall attached to a room wall moves with that wall (re-checked in buildDocument either way).
@@ -513,7 +562,7 @@ export class RoomsService {
       // P3-2g-f §12 A2: object visibility rides on the same PATCH (one transaction, 409 guard, fingerprint, enqueue).
       withCapturedObjectVisibility(current.capturedObjects, dto.capturedObjectVisibility),
       raisedAreasInput,
-      ceilingAreasInput,
+      ceilingHolesGuard.list,
       ceilingFrameInput,
       structuresInput,
       dto.floorPolygon
@@ -642,6 +691,7 @@ export class RoomsService {
       });
     const roomRow = await this.prisma.room.findFirst({ where: { id: design.roomId, userId, deletedAt: null } });
     if (!roomRow) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Room not found.' });
+    // raw-room: opening ids and kinds are facts of the room; zone openings are not applied through this route
     const roomDoc = RoomDocumentSchema.parse(roomRow.document);
     const outer = roomDoc.openings.find((o) => o.id === dto.openingId);
     const inner = outer ? undefined : (roomDoc.structureOpenings ?? []).find((o) => o.id === dto.openingId);
@@ -784,6 +834,18 @@ export class RoomsService {
     });
   }
 
+  /** 409 `ROOM_HAS_DESIGN_ZONES` while a live design of the room holds a FLOOR_ZONE, CEILING_PRESET, NEW_WALL or CEILING_OPENING (WALL_ZONE, JOINERY and unknown kinds never block). */
+  private async assertNoShiftingDesignZones(roomId: string): Promise<void> {
+    const rows = await this.prisma.design.findMany({ where: { roomId, deletedAt: null }, select: { id: true, scene: true } });
+    const blocked = rows.filter((row) => frameShiftZoneKinds((row.scene as { designZones?: unknown } | null)?.designZones).length > 0);
+    if (blocked.length === 0) return;
+    throw new ConflictException({
+      code: 'ROOM_HAS_DESIGN_ZONES',
+      message: 'Designs of this room hold floor or ceiling zones; the room cannot be moved in its frame until they are removed.',
+      details: { designIds: blocked.slice(0, 20).map((row) => row.id) },
+    });
+  }
+
   /** 61-H: refuses a room-wall door/window that this edit puts above the ceiling (`openingsAboveCeiling`). */
   private assertOpeningsFit(current: RoomDocument, next: RoomDocument): void {
     const openings = openingsAboveCeiling(current, next);
@@ -851,6 +913,7 @@ export class RoomsService {
       include: ROOM_INCLUDE,
     });
     if (!existing) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Room not found.' });
+    // raw-room: room-editor route: lists are facts
     const current = RoomDocumentSchema.parse(existing.document);
     const object = current.capturedObjects.find((candidate) => candidate.id === objectId);
     if (!object)
@@ -868,6 +931,7 @@ export class RoomsService {
     }
     if (next === object) return this.view(existing, existing._count.designs);
     // Do not rebuild geometry: older rooms may fail today's geometry checks.
+    // raw-room: builds the facts document of a room
     const document = RoomDocumentSchema.parse({
       ...current,
       capturedObjects: current.capturedObjects.map((candidate) =>
@@ -912,8 +976,10 @@ export class RoomsService {
         include: ROOM_INCLUDE,
       });
       if (!existing) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Room not found.' });
+      // raw-room: mints wall ids on the facts
       const current = RoomDocumentSchema.parse(existing.document);
       if (current.walls) return this.view(existing, existing._count.designs);
+      // raw-room: mints wall ids on the facts
       const document = RoomDocumentSchema.parse({ ...current, walls: mintWallIds(current.floorPolygon.length) });
       const room = await this.prisma.$transaction(async (tx) => {
         const result = await tx.room.updateMany({
@@ -1077,9 +1143,14 @@ export class RoomsService {
     room: Room,
     openingIds: Map<string, string>,
   ): Promise<Room & { homeId: string }> {
+    // raw-room: copyDocument keeps the facts (wall ids included); the layer travels in the scene
     const document = RoomDocumentSchema.parse(room.document);
     const copy = await this.persistDocument(tx, userId, room.name, {
       ...document,
+      // LV-3s §4.7: provenance belongs to the scanned room, not to its copies.
+      raisedAreas: document.raisedAreas.map(({ origin: _o, ...area }) => area),
+      ceilingAreas: document.ceilingAreas.map(({ origin: _o, ...area }) => area),
+      ...(document.ceilingFrame ? { ceilingFrame: (({ origin: _o, ...frame }) => frame)(document.ceilingFrame) } : {}),
       capturedObjects: [],
       openings: document.openings.map((o) => ({ ...o, id: openingIds.get(o.id)! })),
     });
@@ -1241,7 +1312,8 @@ export class RoomsService {
     );
     // A client removes the frame by sending `null`; zod's `.optional()` only accepts `undefined`.
     const parsedCeilingFrame = CeilingFrameSchema.optional().safeParse(
-      ceilingFrameInput === null ? undefined : stripNullTransition(ceilingFrameInput),
+      // LV-8d §10.10: create and capture derive width/elevation from a profile here (update already did, before the origin compare).
+      ceilingFrameInput === null ? undefined : deriveFrameFromProfile(stripNullTransition(ceilingFrameInput)),
     );
     if (!parsedCeilingFrame.success) {
       const details = parsedCeilingFrame.error.issues.map((issue) => ({
@@ -1276,6 +1348,7 @@ export class RoomsService {
     const structureOpenings = dropOrphanOpenings
       ? structureOpeningsInput.filter((o) => structureIds.has(o.structureId))
       : structureOpeningsInput;
+    // raw-room: validates a facts document
     const parsed = RoomDocumentSchema.safeParse({
       schemaVersion: SCHEMA_VERSION,
       source,
@@ -1432,6 +1505,7 @@ export class RoomsService {
     designCount: number,
     includeReport = false,
   ): RoomView {
+    // raw-room: the room view returns facts, never merged
     const document = this.withGeneratedUrls(RoomDocumentSchema.parse(room.document));
     const poly = document.floorPolygon;
     const area =
@@ -1612,6 +1686,8 @@ function keepRoomIds(value: unknown, existing: ReadonlySet<string>, minted: Map<
  */
 function keepStoredFrameTransition(incoming: unknown, stored: CeilingFrame | undefined): unknown {
   if (typeof incoming !== 'object' || incoming === null || Array.isArray(incoming) || 'transition' in incoming) return incoming;
+  // LV-8d: a frame that sends a profile is not the old slope frame (a profile and a transition exclude each other).
+  if (Array.isArray((incoming as { profile?: unknown }).profile)) return incoming;
   if (stored?.transition === undefined) return incoming;
   return { ...(incoming as Record<string, unknown>), transition: stored.transition };
 }

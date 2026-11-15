@@ -17,6 +17,7 @@ import {
   polygonsOverlapArea,
   type Footprint,
 } from './geometry';
+import { obstacleHit } from './designObstacles';
 import { regionBox, type AreaRegion } from './areaRegion';
 import { wallsOf, type WallSegment } from './polygon';
 import { EDGE_TOL, notWhollyOn, raisedAreaAt, raisedRegion, reachesInto } from './raisedAreas';
@@ -35,7 +36,7 @@ export const FLOOR_PLACEMENT = {
   HINT_BAND: 0.05,
 } as const;
 
-export interface FloorPlacementInput {
+export interface FloorPlacementBase {
   /** Walls = `wallsOf(floorPolygon)`; structures = columns and interior walls (may be undefined). */
   room: Pick<RoomDocument, 'floorPolygon' | 'raisedAreas'> & { structures?: readonly RoomStructure[] };
   /** The item as asked for (centre = input position). With `parts` this is their bounding rectangle. */
@@ -58,6 +59,26 @@ export interface FloorPlacementInput {
   index?: LevelIndex;
 }
 
+/**
+ * LV-8f §3.4: the design's joinery boxes and partial linings (`designOf(room).obstacles`). With `obstacles` the item's height is REQUIRED: a
+ * final position that overlaps one in footprint AND height range is refused as `BLOCKED_JOINERY`, input position unchanged. `itemHeight: 'unknown'`
+ * is the explicit opt-in for a caller that cannot know the height (conservative: the item is treated as unbounded upwards, so any box above its
+ * base blocks). Without `obstacles` nothing changes (every existing output identical). Ignored with `ignoreStructures` (a rug lies flat).
+ * Callers (editor store, `buildPlacedItem`, AI layout, M9 auto-apply) read it from `designOf`; none passes it yet.
+ */
+export type FloorPlacementInput = FloorPlacementBase &
+  (
+    | { obstacles?: undefined; itemHeight?: undefined }
+    | { obstacles: readonly PlacementObstacle[]; itemHeight: number | 'unknown' }
+  );
+
+/** What placement needs of a `DesignObstacle`: its footprint and the height range it occupies above the room floor. */
+export interface PlacementObstacle {
+  footprint: readonly Vec2[];
+  baseY: number;
+  topY: number;
+}
+
 export type FloorPlacementReason =
   | 'FLAT'
   | 'ON_LEVEL'
@@ -66,7 +87,9 @@ export type FloorPlacementReason =
   | 'STEPPED_DOWN'
   | 'BLOCKED_STRADDLE'
   | 'BLOCKED_WALL'
-  | 'BLOCKED_COLUMN';
+  | 'BLOCKED_COLUMN'
+  /** LV-8f: the position runs into a design joinery box or a partial lining (`obstacles`). */
+  | 'BLOCKED_JOINERY';
 
 export interface FloorPlacement {
   y: number;
@@ -391,6 +414,20 @@ export function levelOfFootprint(
  * does not move the item; a changed position is rounded to 1e-6 and never lies outside the room or inside a column or interior wall.
  */
 export function resolveFloorPlacement(input: FloorPlacementInput): FloorPlacement {
+  const result = resolveLevelPlacement(input);
+  const obstacles = input.obstacles;
+  if (obstacles !== undefined && input.itemHeight === undefined) throw new TypeError('resolveFloorPlacement: `itemHeight` is required with `obstacles` (a number, or \'unknown\').');
+  if (!obstacles || obstacles.length === 0 || input.ignoreStructures === true) return result;
+  // LV-8f: judged on the FINAL position (a slide or magnet that would end inside a box blocks too), at the level the item ends on.
+  const final = footprintCorners({ ...input.footprint, cx: result.position[0], cz: result.position[1] });
+  const parts = input.parts && input.parts.length > 0 ? input.parts.map((f) => footprintCorners({ ...f, cx: f.cx + result.position[0] - input.footprint.cx, cz: f.cz + result.position[1] - input.footprint.cz })) : [final];
+  const bottom = result.y;
+  const top = bottom + (typeof input.itemHeight === 'number' ? input.itemHeight : Infinity);
+  const hit = obstacleHit(obstacles, parts, bottom, top) !== undefined;
+  return hit ? { y: result.y, position: [input.footprint.cx, input.footprint.cz], levelId: result.levelId, reason: 'BLOCKED_JOINERY' } : result;
+}
+
+function resolveLevelPlacement(input: FloorPlacementInput): FloorPlacement {
   const fp = input.footprint;
   const inPos = (): Vec2 => [fp.cx, fp.cz];
   const index = input.index ?? createLevelIndex(input.room);

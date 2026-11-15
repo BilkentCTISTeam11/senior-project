@@ -85,7 +85,7 @@ export interface CapturePayloadState {
    */
   surfaceRows?: readonly SurfaceSuggestion[];
 }
-/** The capture body: the room input plus the optional detection summary (the generated client type predates it; the API's DTO accepts it). */
+/** The capture body: the room input plus the optional detection summary (the generated client types it as an open object, so it is omitted from the room input and typed here). */
 export type CaptureBody = CaptureRoomInput & { detectionSummary?: DetectionSummaryInput };
 /**
  * The capture body the single-room review saves (P3-2 §4.1): structures, ceiling areas and the raised area derived

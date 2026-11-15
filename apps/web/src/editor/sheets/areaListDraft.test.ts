@@ -81,7 +81,7 @@ describe('addStep through the list model: the owner\'s three cases', () => {
 
   it('refusal codes all have tr and en texts', () => {
     const codes = ['RAISED_BAND_INVALID', 'RAISED_BAND_LINES_CROSS', 'RAISED_SHAPE_CONFLICT', 'RAISED_HOLE_INVALID', 'RAISED_AREAS_OVERLAP', 'RAISED_NEIGHBOUR_SAME_HEIGHT', 'RAISED_NO_BASE', 'AREA_STEP_SHAPE', 'AREA_GROUP_INVALID', 'TOO_MANY_RAISED_AREAS'];
-    const ceiling = ['CEILING_BAND_INVALID', 'CEILING_BAND_LINES_CROSS', 'CEILING_OVERLAP_CROSSING', 'CEILING_HOLES_UNSUPPORTED', 'AREA_STEP_SHAPE', 'TOO_MANY_CEILING_AREAS'];
+    const ceiling = ['CEILING_BAND_INVALID', 'CEILING_BAND_LINES_CROSS', 'CEILING_OVERLAP_CROSSING', 'CEILING_HOLES_UNSUPPORTED', 'CEILING_HOLE_INVALID', 'CEILING_SHAPE_CONFLICT', 'CEILING_TRANSITION_INVALID', 'AREA_STEP_SHAPE', 'TOO_MANY_CEILING_AREAS'];
     for (const l of [tr, en]) {
       for (const c of codes) expect((l.editor.raisedArea.errors as Record<string, string>)[c], c).toBeTruthy();
       for (const c of ceiling) expect((l.editor.ceilingArea.errors as Record<string, string>)[c], c).toBeTruthy();

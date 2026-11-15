@@ -38,9 +38,11 @@ import { CeilingStepPicker, StepGoneAlert, type StepDraft } from './CeilingStepP
 import { CeilingTransitionSection } from './CeilingTransitionField';
 import { RaisedSideSection } from './RaisedSideSection';
 import { AreaListSection } from './AreaListSection';
-import { areaListsEnabled } from './areaListGate';
+import { areaEditEnabled, areaListsEnabled, areaPresetsEnabled, ceilingHolesEnabled, frameProfileEnabled, frameProfileLocked, roomHoldsCeilingRing } from './areaListGate';
+import { useAreaEdit } from '../areaEdit.store';
+import { liftOpeningsForAreas, planRoomFrom } from '../areaEdit/areaEditDraft';
 import { useAreaListDraft, useDebounced } from './useAreaListDraft';
-import { LIST_CAPS, listDraftFromRoom, parseLists, toWire, type ListDraft } from './areaListDraft';
+import { LIST_CAPS, listDraftFromRoom, parseLists, toWire, wireShapes, type ListDraft } from './areaListDraft';
 import { deriveRaisedState, liftOpeningsToRaisedFloor, parseRaised, toRaisedDraft, type RaisedDraft } from './raisedSideDraft';
 import {
   applyDropTransition,
@@ -61,6 +63,8 @@ const IMPACT_DEBOUNCE_MS = 250;
 const ANNOUNCE_DEBOUNCE_MS = 800;
 /** Task 61-H (architect 9): at most this many offender lines; the rest is "+N daha". */
 const MAX_ERROR_LINES = 5;
+/** LV-8b: no raised area is lifted (a shared empty set, so a reset never allocates). */
+const NO_LIFT: ReadonlySet<string> = new Set();
 
 type ProductNames = Record<string, { name?: string } | undefined>;
 /** A placed item's product name, or its id (task 59 reuses it for the issues panel labels). */
@@ -282,6 +286,13 @@ const defaultAreaDraft = (xs: number[], zs: number[]): AreaDraft => ({
 });
 const defaultFrameDraft = (): FrameDraft => ({ width: '30', elevation: '15' });
 
+/** LV-8d: drops the `ceilingFrame` key of a payload when the stored profile cannot be edited here. */
+function withoutLockedFrame<T extends { ceilingFrame?: unknown }>(payload: T, locked: boolean): T {
+  if (!locked) return payload;
+  const { ceilingFrame: _kept, ...rest } = payload;
+  return rest as T;
+}
+
 function isAxisAlignedRect(polygon: Vec2[]): boolean {
   if (polygon.length !== 4) return false;
   return wallsOf(polygon).every((w) => Math.abs(w.dir[0]) < 1e-6 || Math.abs(w.dir[1]) < 1e-6);
@@ -351,7 +362,8 @@ function draftRoomOf(
   const dropped0 =
     d.ceilingDropDraft?.mode === 'area' ? parseAreaDraft(d.ceilingDropDraft.area) : step && step !== 'split' ? step : null;
   if (d.ceilingDropDraft?.mode === 'area' && !dropped0) return null;
-  const frame0 = d.ceilingDropDraft?.mode === 'frame' ? parseFrame(d.ceilingDropDraft.frame) : null;
+  // LV-8d: the old frame mode never edits a stored profile (it is read-only there); the preview keeps the frame whole.
+  const frame0 = d.ceilingDropDraft?.mode === 'frame' ? (Array.isArray(room.ceilingFrame?.profile) ? room.ceilingFrame! : parseFrame(d.ceilingDropDraft.frame)) : null;
   if (d.ceilingDropDraft?.mode === 'frame' && !frame0) return null;
   // LV-5e: the preview is made from the draft WITH its slope, as the save sends it.
   const sendable = applyDropTransition(d.ceilingDropDraft, dropped0, frame0);
@@ -463,12 +475,17 @@ export function DimensionsTab() {
   );
   // LV-4m-3: "move the openings onto the raised floor" goes into the next save.
   const [liftDoors, setLiftDoors] = useState(false);
+  // LV-8b: with the plan editor on, the door lift is per raised area (the ids whose doors go onto THEIR floor); the boolean above stays the fallback.
+  const [liftAreas, setLiftAreas] = useState<ReadonlySet<string>>(NO_LIFT);
   const [serverAreaIssues, setServerAreaIssues] = useState<{ code: string; message: string }[]>([]);
   const [rawCeilingDropDraft, setCeilingDropDraft] = useState<CeilingDropDraft | null>(() => initialDropDraft(room));
   // LV-8a: the list editors replace the single-area sections only when the API is known to take the marker (`areaListGate`);
   // until then everything below behaves as before. In list mode the single-area drafts are not used at all.
   // The flag ships only AFTER the API step (caps, marker, old-client table) is deployed: an older API answers 400 to `shapes`.
   const listMode = areaListsEnabled(roomQuery.data, room);
+  // LV-8d: the frame "Kesit" editor needs the list mode and its own flag; a stored profile this build cannot edit is read-only and never sent.
+  const profileEditor = listMode && frameProfileEnabled();
+  const profileLocked = frameProfileLocked(room, profileEditor);
   const lists = useAreaListDraft(() => listDraftFromRoom(room));
   // The room version the list draft was seeded from: a marked save sends THIS as `baseUpdatedAt`, never the cache's current
   // value, so a refetch between opening and saving cannot smuggle a fresh base under a stale draft (the API answers 409).
@@ -482,7 +499,7 @@ export function DimensionsTab() {
   const [serverCeilingAreaIssues, setServerCeilingAreaIssues] = useState<
     { code: string; message: string; areaId?: string }[]
   >([]);
-  const [serverFrameIssues, setServerFrameIssues] = useState<{ code: string; message: string; areaId?: string }[]>(
+  const [serverFrameIssues, setServerFrameIssues] = useState<{ code: string; message: string; areaId?: string; reason?: string }[]>(
     [],
   );
   const [focusStep, setFocusStep] = useState(false);
@@ -589,6 +606,35 @@ export function DimensionsTab() {
     [rect, widthCm, depthCm, polygon, room],
   );
   const parsedLists = useMemo(() => parseLists(lists.draft, listPolygon), [lists.draft, listPolygon]);
+  // LV-8b: the plan editor edits (and the plan draws) the room the PARSED rows describe, published whenever the draft changes.
+  const editMode = listMode && areaEditEnabled();
+  const typedCeiling = Number(ceilingCm) / 100;
+  const planCeiling = typedCeiling > 0 ? typedCeiling : (room?.ceilingHeight ?? 2.7);
+  useEffect(() => {
+    if (!editMode || !room) return;
+    // While a row does not parse the plan editor is frozen (no draft room, no handles): it never edits a stale room.
+    if (!parsedLists.ok) {
+      useAreaEdit.getState().publish(null, null);
+      return;
+    }
+    useAreaEdit.getState().publish(planRoomFrom(room, listPolygon, planCeiling, parsedLists), parsedLists);
+  }, [editMode, room, parsedLists, listPolygon, planCeiling]);
+  useEffect(() => () => useAreaEdit.getState().publish(null, null), []);
+  // LV-8b step 2: "Orta açıklık ekle" on ceiling areas is offered only when the API accepts rings (gate `ceilingHolesEnabled`).
+  const ceilingHolesOn = ceilingHolesEnabled(roomQuery.data, room);
+  useEffect(() => {
+    if (editMode) useAreaEdit.getState().setCeilingHoles(ceilingHolesOn);
+  }, [editMode, ceilingHolesOn]);
+  // A plan edit changes the draft like a row edit does: the server's answers about the old draft go away.
+  useEffect(() => {
+    if (!editMode) return;
+    return useAreaEdit.subscribe((now, before) => {
+      if (now.history?.draft === before.history?.draft) return;
+      setServerAreaIssues((cur) => (cur.length ? [] : cur));
+      setServerCeilingAreaIssues((cur) => (cur.length ? [] : cur));
+      setServerFrameIssues((cur) => (cur.length ? [] : cur));
+    });
+  }, [editMode]);
   const listUpdate = useCallback(
     (next: ListDraft | ((d: ListDraft) => ListDraft), coalesce?: string | null) => {
       setServerAreaIssues([]);
@@ -683,7 +729,7 @@ export function DimensionsTab() {
       setFieldError(t('editor.ceilingArea.invalidNumbers'));
       return;
     }
-    const frame = ceilingDropDraft?.mode === 'frame' ? parseFrame(ceilingDropDraft.frame) : null;
+    const frame = ceilingDropDraft?.mode === 'frame' ? (profileLocked ? room.ceilingFrame! : parseFrame(ceilingDropDraft.frame)) : null;
     if (ceilingDropDraft?.mode === 'frame' && !frame) {
       setFieldError(t('editor.ceilingFrame.invalidNumbers'));
       return;
@@ -713,9 +759,14 @@ export function DimensionsTab() {
     const resized = resizedOpenings(floorPolygon);
     if (resized && (resized.tooWide > 0 || resized.overlapping > 0)) return;
     // LV-4m-3: the openings of this save (the saved ones, resized if the walls moved), lifted onto the raised floor when asked.
-    const lifted = liftDoors
-      ? liftOpeningsToRaisedFloor({ floorPolygon, raisedAreas, ceilingHeight: ceiling, openings: resized?.changed ? resized.openings : savedOpenings })
-      : null;
+    const liftInput = { floorPolygon, raisedAreas, ceilingHeight: ceiling, openings: resized?.changed ? resized.openings : savedOpenings };
+    const lifted = editMode
+      ? liftAreas.size > 0
+        ? liftOpeningsForAreas(liftInput, liftAreas)
+        : null
+      : liftDoors
+        ? liftOpeningsToRaisedFloor(liftInput)
+        : null;
     const sentOpenings = lifted?.changed ? lifted.openings : resized?.changed ? resized.openings : null;
     const fromPolygon = room.floorPolygon;
     const draft = room.openings.find((o) => o.id === draftOpeningId);
@@ -755,7 +806,8 @@ export function DimensionsTab() {
           id: roomId,
           input: {
             baseUpdatedAt: marked ? listBase : qc.getQueryData<RoomView>(['room', roomId])?.updatedAt,
-            ...(marked ? { shapes: 2 } : {}),
+            // LV-8b §7: `3` ("knows ceiling holes") whenever the ring gate is on, the stored room holds a ring or the draft does (so removing an opening is never restored by id), else `2` as in 8a.
+            ...(marked ? { shapes: wireShapes(ceilingHolesOn || roomHoldsCeilingRing(room) || listed?.ceiling.some((a) => (a.holes?.length ?? 0) > 0) ? 3 : 2, profileEditor, room.ceilingFrame, listed?.frame) } : {}),
             name: name !== null && name.trim() && name.trim() !== roomQuery.data?.name ? name.trim() : undefined,
             ceilingHeight: ceiling,
             floorPolygon,
@@ -765,16 +817,17 @@ export function DimensionsTab() {
               ? { wallIds: room.walls.map((wall) => wall.id) }
               : {}),
             // LV-4m: `split: null` turns a former raised side into a plain rectangle; a side carries its line.
+            // LV-8d: a stored profile this build cannot edit is never sent back (no `ceilingFrame` key: the stored frame stays).
             ...(listed && marked
-              ? toWire(listed, Boolean(room.ceilingFrame))
+              ? withoutLockedFrame(toWire(listed, Boolean(room.ceilingFrame), Boolean(room.ceilingFrame?.profile)), profileLocked)
               : listed && (room.raisedAreas.length > 1 || room.ceilingAreas.length > 1)
                 ? {} // unchanged lists of a many-area room: leave them out, the server keeps and re-anchors them
-                : {
+                : withoutLockedFrame({
                   raisedAreas: raisedAreas.map((r) => ({ ...r, split: r.split ?? null })),
                   // LV-5e: the `transition` key is always sent (the value, or null for "Dik"), so a slope is never kept by accident.
                   ceilingAreas: ceilingAreas.map(withTransitionKey),
                   ceilingFrame: frameToSend && withTransitionKey(frameToSend),
-                }),
+                }, profileLocked)),
             // Without `openings` the API keeps the stored offsets, so a remap is sent in full, with every id (§5.5 point 3).
             ...(sentOpenings ? { openings: sentOpenings.map(toOpeningInput) } : {}),
           },
@@ -796,6 +849,7 @@ export function DimensionsTab() {
         setWallCm(wallsOf(result.document.floorPolygon).map((w) => cm(w.length)));
         setRaisedDraft(result.document.raisedAreas[0] ? toRaisedDraft(result.document.raisedAreas[0]) : null);
         setLiftDoors(false);
+        setLiftAreas(NO_LIFT);
         setCeilingDropDraft(initialDropDraft(result.document));
         lists.reset(listDraftFromRoom(result.document));
         seedJson.current = JSON.stringify([result.document.raisedAreas, result.document.ceilingAreas, result.document.ceilingFrame ?? null]);
@@ -817,6 +871,7 @@ export function DimensionsTab() {
           }
           const refreshed = useEditorStore.getState().room!;
           setLiftDoors(false);
+          setLiftAreas(NO_LIFT);
           // The lists are the full lists: another client's change is adopted, never overwritten by this stale draft.
           lists.reset(listDraftFromRoom(refreshed));
           seedJson.current = JSON.stringify([refreshed.raisedAreas, refreshed.ceilingAreas, refreshed.ceilingFrame ?? null]);
@@ -911,6 +966,7 @@ export function DimensionsTab() {
     ? openingsBelowRaisedFloor({ ...room, floorPolygon: nextPolygon() ?? room.floorPolygon, openings: savedOpenings, raisedAreas: parsedLists.raised }).length
     : raisedState.doorsBelow.length;
   if (liftDoors && doorsBelowCount === 0) setLiftDoors(false);
+  if (liftAreas.size > 0 && doorsBelowCount === 0) setLiftAreas(NO_LIFT);
   const stepResult = ceilingDropDraft?.mode === 'step' ? parseStep(ceilingDropDraft.step, nextPolygon() ?? room.floorPolygon) : null;
   const stepDoesNotFit = stepResult === 'split';
   const parsedCeilingArea =
@@ -919,7 +975,7 @@ export function DimensionsTab() {
       : stepResult && stepResult !== 'split'
         ? stepResult
         : null;
-  const parsedFrame = ceilingDropDraft?.mode === 'frame' ? parseFrame(ceilingDropDraft.frame) : null;
+  const parsedFrame = ceilingDropDraft?.mode === 'frame' ? (profileLocked ? room.ceilingFrame! : parseFrame(ceilingDropDraft.frame)) : null;
   // LV-5e: the precheck runs on the draft WITH its slope; a run that is not a number is shown by the Geçiş field.
   const checked = applyDropTransition(ceilingDropDraft, parsedCeilingArea, parsedFrame);
   const runInvalid = !checked;
@@ -1075,10 +1131,26 @@ export function DimensionsTab() {
               parsed={parsedLists}
               issues={kind === 'raised' ? listRaisedIssues : listCeilingIssues}
               frameIssues={listFrameIssues}
+              frameProfile={profileEditor}
+              presets={listMode && areaPresetsEnabled()}
               room={room}
               openings={savedOpenings}
               liftDoors={liftDoors}
               onLiftDoors={setLiftDoors}
+              {...(editMode
+                ? {
+                    areaEdit: true,
+                    redo: lists.redo,
+                    canRedo: lists.canRedo,
+                    liftAreas,
+                    onToggleLift: (id: string) =>
+                      setLiftAreas((cur) => {
+                        const next = new Set(cur);
+                        if (!next.delete(id)) next.add(id);
+                        return next;
+                      }),
+                  }
+                : {})}
             />
           ))}
         </>
@@ -1104,6 +1176,7 @@ export function DimensionsTab() {
       >
         <div className="flex items-center justify-between gap-2">
           <h3 className="text-sm font-semibold text-ink-900">{t('editor.ceilingArea.title')}</h3>
+          {!profileLocked && (
           <Button
             type="button"
             size="sm"
@@ -1117,8 +1190,13 @@ export function DimensionsTab() {
           >
             {t(ceilingDropDraft ? 'editor.ceilingArea.remove' : 'editor.ceilingArea.add')}
           </Button>
+          )}
         </div>
-        {ceilingDropDraft && (
+        {profileLocked && (
+          // LV-8d: this build cannot edit a ceiling cross-section; nothing here can change it and the save sends no frame.
+          <p className="text-sm text-ink-700" data-testid="frame-profile-readonly">{t('editor.ceilingFrame.readOnly')}</p>
+        )}
+        {ceilingDropDraft && !profileLocked && (
           <div
             className="flex min-w-0 gap-2"
             role="radiogroup"
@@ -1243,7 +1321,7 @@ export function DimensionsTab() {
               {t(`editor.ceilingArea.errors.${issue.code}`, { defaultValue: issue.message })}
             </Alert>
           ))}
-        {ceilingDropDraft?.mode === 'frame' && (
+        {ceilingDropDraft?.mode === 'frame' && !profileLocked && (
           <div className="grid min-w-0 grid-cols-2 gap-3">
             <Field
               className="min-w-0"
@@ -1290,7 +1368,7 @@ export function DimensionsTab() {
               {t(`editor.ceilingFrame.errors.${issue.code}`, { defaultValue: issue.message })}
             </Alert>
           ))}
-        {ceilingDropDraft && !outlineGone && !stepGone && (
+        {ceilingDropDraft && !outlineGone && !stepGone && !profileLocked && (
           <CeilingTransitionSection
             draft={ceilingDropDraft}
             setDraft={setCeilingDropDraft}

@@ -8,6 +8,7 @@ import {
 import type { Vec2 } from '@keyif/scene-schema';
 import { buildCeilingHoleGeometry } from './ceilingHoleGeometry';
 import { toGeometry } from './meshData';
+import { perfBudget } from '../../test-perf-budget';
 
 const room: Vec2[] = [
   [0, 0],
@@ -174,6 +175,6 @@ describe('buildCeilingHoleGeometry (CV2-04g S2)', () => {
     console.info(
       `[CV2-04g benchmark] segments=${RECESS_HOLE_SEGMENTS} runtime=${(globalThis as { process?: { version?: string; platform?: string; arch?: string } }).process?.version ?? 'unknown'} ${(globalThis as { process?: { platform?: string; arch?: string } }).process?.platform ?? ''}/${(globalThis as { process?: { arch?: string } }).process?.arch ?? ''}\n  36 holes: ${fmt(r36)}\n  64 holes: ${fmt(r64)}`,
     );
-    expect(r64.p95).toBeLessThan(20);
+    expect(r64.p95).toBeLessThan(perfBudget(20));
   });
 });
