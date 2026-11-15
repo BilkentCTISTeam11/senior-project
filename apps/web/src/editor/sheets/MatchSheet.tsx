@@ -22,8 +22,12 @@ import { MatchOpeningRow } from './MatchOpeningRow';
 import { MatchSurfaceSection } from './MatchSurfaceSection';
 import { DANGER, FOCUS_HEADING, PRIMARY, SECONDARY } from './matchSheetStyles';
 import { Sheet } from './Sheet';
+import { halfRatioOf } from './sheetSnap';
 
 export const MATCH_PANEL_ID = 'match-panel';
+
+/** The three bulk buttons share one row on a phone: equal widths, a smaller label that may take two lines instead of pushing a button onto the next row. */
+const BULK = 'flex-1 px-1.5 text-[13px] leading-tight md:flex-none md:px-3 md:text-sm md:leading-normal';
 
 /** The scanned box as a footprint rectangle (no photo in P1c): scaled into a 56 px square. */
 function Silhouette({ w, d }: { w: number; d: number }) {
@@ -175,7 +179,7 @@ export function MatchSheet({ onClose }: { onClose: () => void }) {
   const again = () => { if (matchRoomId) refreshMatch(matchRoomId); };
 
   return (
-    <Sheet id={MATCH_PANEL_ID} title={t('editor.match.title')} onClose={onClose} focusTitle>
+    <Sheet id={MATCH_PANEL_ID} title={t('editor.match.title')} onClose={onClose} focusTitle halfRatio={halfRatioOf('match')}>
       <div data-testid="match-panel" className="flex flex-col gap-3">
         {notice === 'saveFailed' && <p className="rounded-lg bg-amber-50 p-3 text-sm text-ink-950">{t('editor.match.saveFailed')}</p>}
         {stale && (
@@ -212,10 +216,10 @@ export function MatchSheet({ onClose }: { onClose: () => void }) {
                 <button type="button" className={SECONDARY} onClick={retryProducts}>{t('editor.match.retry')}</button>
               </p>
             )}
-            {rows.length > 0 && <div className="flex flex-wrap gap-2">
-              <button type="button" data-testid="match-place-all" className={PRIMARY} disabled={readOnly || choices.length === 0} onClick={doPlaceAll}>{t('editor.match.placeAll')}</button>
-              <button type="button" data-testid="match-accept-all" className={SECONDARY} disabled={readOnly || unreviewed.length === 0} onClick={() => { acceptRows(unreviewed); say(''); }}>{t('editor.match.acceptAll')}</button>
-              <button ref={revertButton} type="button" data-testid="match-revert-all" className={SECONDARY} disabled={removable.removed.length === 0} title={removable.removed.length === 0 ? t('editor.match.revertNone') : undefined} onClick={() => setConfirming(true)}>{t('editor.match.revertAll')}</button>
+            {rows.length > 0 && <div className="flex gap-1.5 md:gap-2" data-testid="match-bulk">
+              <button type="button" data-testid="match-place-all" className={cn(PRIMARY, BULK)} disabled={readOnly || choices.length === 0} onClick={doPlaceAll}>{t('editor.match.placeAll')}</button>
+              <button type="button" data-testid="match-accept-all" className={cn(SECONDARY, BULK)} disabled={readOnly || unreviewed.length === 0} onClick={() => { acceptRows(unreviewed); say(''); }}>{t('editor.match.acceptAll')}</button>
+              <button ref={revertButton} type="button" data-testid="match-revert-all" className={cn(SECONDARY, BULK)} disabled={removable.removed.length === 0} title={removable.removed.length === 0 ? t('editor.match.revertNone') : undefined} onClick={() => setConfirming(true)}>{t('editor.match.revertAll')}</button>
             </div>}
             {confirming && (
               <div
@@ -318,6 +322,8 @@ function MatchRowView({ row, label, note, readOnly, onNotes }: { row: MatchRow; 
       data-captured-id={entry.capturedId}
       aria-labelledby={titleId}
       className={cn('rounded-xl border border-ink-200 p-3', asking && 'border-emerald-600')}
+      // A tap on the row (not on one of its buttons) does what "Göster" does: the object is selected and the camera frames it above the sheet.
+      onClick={(event) => { if (!(event.target as Element).closest('button, a, input, select, textarea')) showRow(row); }}
       onMouseEnter={() => highlight(true)}
       onMouseLeave={() => highlight(false)}
       onFocus={() => highlight(true)}

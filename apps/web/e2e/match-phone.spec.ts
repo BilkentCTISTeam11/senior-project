@@ -193,6 +193,37 @@ test.describe('phone 390 x 844, touch', () => {
     await expect(sofa).toHaveAttribute('data-row-state', 'reviewed');
   });
 
+  test('the sheet opens at 45 %, the three bulk buttons share one row, a row tap selects its object, and the warning pills stay clear of the tool rail', async ({ page, baseURL }) => {
+    // The dining table box sits where the (wide) sofa product will reach: a real new overlap, so a warning pill appears.
+    const room = { ...richRoom, capturedObjects: richRoom.capturedObjects.map((o) => (o.id === 'tbl' ? { ...o, position: { x: 5.4, y: 0, z: 3 } } : o)) };
+    await mockApi(page, new URL(baseURL!).port, { room });
+    await page.goto(`/editor/${DESIGN_ID}`);
+    await page.getByTestId('match-review').tap();
+    await expect(page.getByTestId('match-panel')).toBeVisible();
+    await page.waitForTimeout(700);
+    await shot(page, '10-sheet-45');
+    const panelBox = (await page.getByTestId('editor-sheet-panel').boundingBox())!;
+    expect(panelBox.height).toBeGreaterThan(844 * 0.4);
+    expect(panelBox.height).toBeLessThanOrEqual(844 * 0.46);
+    const buttons = await Promise.all(['match-place-all', 'match-accept-all', 'match-revert-all'].map((id) => page.getByTestId(id).boundingBox()));
+    for (const b of buttons) expect(Math.abs(b!.y - buttons[0]!.y)).toBeLessThan(2);
+    expect(buttons[2]!.x + buttons[2]!.width).toBeLessThanOrEqual(390);
+    // A tap on the row's title (not a button) selects its scanned box; the camera frames it above the sheet.
+    const sofa = page.locator('[data-testid="match-row"][data-captured-id="sofa"]');
+    await sofa.getByRole('heading', { level: 3 }).tap();
+    await page.waitForTimeout(1200);
+    await shot(page, '11-row-tap-focus');
+    await sofa.getByRole('button', { name: /Yerleştir: Üç/ }).tap();
+    const pill = page.getByTestId('issue-pill').first();
+    await expect(pill).toBeVisible({ timeout: 10_000 });
+    await shot(page, '12-pill');
+    const rail = (await page.getByRole('group', { name: 'Araçlar' }).boundingBox())!;
+    for (const p of await page.getByTestId('issue-pill').all()) {
+      const b = (await p.boundingBox())!;
+      expect(b.x + b.width).toBeLessThanOrEqual(rail.x);
+    }
+  });
+
   test('decisions the server did not take are kept, said so quietly and sent again: nothing a user tapped is lost', async ({ page, baseURL }) => {
     const calls = await mockApi(page, new URL(baseURL!).port, { patchStatuses: [503, 503] });
     await page.goto(`/editor/${DESIGN_ID}`);
@@ -216,7 +247,7 @@ test.describe('phone 390 x 844, touch', () => {
     const calls = await mockApi(page, new URL(baseURL!).port, { room: autoRoom, proposal: autoProposal });
     await page.goto(`/editor/${DESIGN_ID}`);
     const banner = page.getByTestId('match-banner');
-    await expect(banner).toHaveText('1 eşya taramanıza göre yerleştirildi', { timeout: 20_000 });
+    await expect(banner).toHaveText(/^1 eşya taramanıza göre yerleştirildi( · \d+ öneri sizi bekliyor)?$/, { timeout: 20_000 });
     await expect(page.getByTestId('match-banner-box').getByRole('button')).toHaveText(['Geri al', 'İncele']);
     await expect(page.getByTestId('match-banner-box').getByRole('button', { name: 'Geri al' })).toHaveCount(1);
     expect(calls.apply).toHaveLength(1);
@@ -242,7 +273,7 @@ test.describe('phone 390 x 844, touch', () => {
   test('AUTO banner "Geri al" brings the boxes back', async ({ page, baseURL }) => {
     await mockApi(page, new URL(baseURL!).port, { room: autoRoom, proposal: autoProposal });
     await page.goto(`/editor/${DESIGN_ID}`);
-    await expect(page.getByTestId('match-banner')).toHaveText('1 eşya taramanıza göre yerleştirildi', { timeout: 20_000 });
+    await expect(page.getByTestId('match-banner')).toHaveText(/^1 eşya taramanıza göre yerleştirildi( · \d+ öneri sizi bekliyor)?$/, { timeout: 20_000 });
     expect(await items(page)).toBe(1);
     await page.getByTestId('match-auto-undo').tap();
     expect(await items(page)).toBe(0);

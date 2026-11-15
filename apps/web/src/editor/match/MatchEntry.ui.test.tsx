@@ -139,11 +139,31 @@ describe('M9-5 banner states', () => {
 
   it('the automatic apply says "N eşya taramanıza göre yerleştirildi", with ONE "Geri al" first and "İncele" after it, on a phone-size column', () => {
     mount({ auto: { itemIds: ['a', 'b'], appliedScene: null } });
-    expect(q('[data-testid="match-banner"]')!.textContent).toBe('2 eşya taramanıza göre yerleştirildi');
+    expect(q('[data-testid="match-banner"]')!.textContent).toBe('2 eşya taramanıza göre yerleştirildi · 3 öneri sizi bekliyor');
     const buttons = qa('[data-testid="match-banner-box"] button').map((b) => b.textContent);
     expect(buttons).toEqual(['Geri al', 'İncele']);
     expect(q('[data-testid="match-banner-dismiss"]')).toBeNull(); // never hides the undo
     expect(q('[data-testid="match-entry"]')).toBeNull(); // the chip adds no second entry
+  });
+});
+
+describe('M9-5 one count', () => {
+  it('the automatic banner, the entry chip and the sheet header say the same number of suggestions that wait for the user, before and after "Tümünü yerleştir"', () => {
+    mount({ auto: { itemIds: ['a', 'b'], appliedScene: null } });
+    expect(q('[data-testid="match-banner"]')!.textContent).toBe('2 eşya taramanıza göre yerleştirildi · 3 öneri sizi bekliyor');
+    open();
+    expect(q('[data-testid="match-summary"]')!.textContent).toBe('3 öneri sizi bekliyor');
+    act(() => useEditorStore.setState({ sheet: null }));
+    act(() => useMatchStore.setState({ auto: null }));
+    act(() => useMatchStore.getState().dismissBanner());
+    expect(q('[data-testid="match-entry-count"]')!.textContent).toBe('3');
+    open();
+    click(qa('button').find((b) => b.textContent === 'Tümünü yerleştir')!);
+    // The question stays open; the two choices are placed and wait for an OK: one number on every surface.
+    const sheetSays = q('[data-testid="match-summary"]')!.textContent!;
+    expect(sheetSays).toMatch(/^1 öneri sizi bekliyor/);
+    act(() => useEditorStore.setState({ sheet: null }));
+    expect(q('[data-testid="match-banner"]')!.textContent).toBe('Taranan eşyalar için öneriler hazır (1)');
   });
 });
 

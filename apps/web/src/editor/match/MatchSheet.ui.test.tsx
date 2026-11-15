@@ -100,6 +100,29 @@ describe('M9-4 P1c review sheet', () => {
     expect(mocks.patch).toHaveBeenCalledWith('room', { designId: 'd', runId: 'r1', entries: [{ capturedId: 'c1', state: 'accepted' }, { capturedId: 'c2', state: 'accepted' }] });
   });
 
+  it('a tap on a row (not only "Göster") selects its scanned box and asks the camera to focus it; a tap on a row button does neither', () => {
+    const before = state().cameraRequest?.nonce ?? 0;
+    click(rowOf('sofa')!.querySelector('h3'));
+    expect(state().selectedCapturedId).toBe('sofa');
+    expect(state().cameraRequest).toMatchObject({ kind: 'focus', nonce: before + 1 });
+    click(byText(rowOf('c1')!, 'Göster'));
+    expect(state().selectedCapturedId).toBe('c1');
+    expect(state().cameraRequest!.nonce).toBe(before + 2);
+    click(byText(rowOf('c1')!, 'Kutu kalsın'));
+    expect(state().cameraRequest!.nonce).toBe(before + 2);
+  });
+
+  it('a placed row focuses its item; the three bulk buttons share one row', () => {
+    click(byText(rowOf('sofa')!, 'Yerleştir'));
+    const itemId = state().scene!.items[0]!.id;
+    click(rowOf('sofa')!.querySelector('h3'));
+    expect(state().selectedId).toBe(itemId);
+    expect(state().cameraRequest!.kind).toBe('focus');
+    const bulk = q('[data-testid="match-bulk"]')!;
+    expect([...bulk.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Tümünü yerleştir', 'Tümünü kabul', 'Tümünü geri al']);
+    expect(bulk.className).not.toContain('flex-wrap');
+  });
+
   it('swapping a placed row replaces the item in one commit and writes "swapped" with the product', () => {
     click(byText(rowOf('sofa')!, 'Yerleştir'));
     expect(state().scene!.items.map((i) => i.productId)).toEqual(['p1']);

@@ -191,11 +191,17 @@ export function reopenQuestion(row: MatchRow): void {
   ui().decide([{ capturedId: row.entry.capturedId, state: 'reverted' }]);
 }
 
-/** "Göster": selects the scanned box or the placed item of a row in the 3D view. */
+/**
+ * "Göster" and a tap on the row: selects the scanned box or the placed item of a row in the 3D view and brings the camera to it (framed into
+ * the part of the view the open review sheet leaves visible; the 2D plan has no camera to move).
+ */
 export function showRow(row: MatchRow): void {
   const state = editor();
   if (row.itemIds[0]) state.select(row.itemIds[0]);
   else state.selectCaptured(row.entry.capturedId);
+  const now = editor();
+  const selected = row.itemIds[0] ? now.selectedId === row.itemIds[0] : now.selectedCapturedId === row.entry.capturedId;
+  if (selected && (now.cameraMode === 'ORBIT' || now.cameraMode === 'DOLLHOUSE' || now.cameraMode === 'TOP_DOWN')) now.requestCamera('focus');
 }
 
 /** "Ürün seç" on an answered R1 question: the replace catalogue on the class the user named. */
