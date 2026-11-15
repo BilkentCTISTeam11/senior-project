@@ -3,7 +3,15 @@ import CryptoKit
 
 enum RoomScanStoreError: Error {
   case invalidOwner, notFound
-  var code: String { self == .invalidOwner ? "INVALID_OWNER" : "NOT_FOUND" }
+  /// M9-2: a raw scan could not be read or rewritten (for example a locked device); the caller retries later.
+  case storage
+  var code: String {
+    switch self {
+    case .invalidOwner: return "INVALID_OWNER"
+    case .notFound: return "NOT_FOUND"
+    case .storage: return "STORAGE_FAILED"
+    }
+  }
 }
 
 /// Geometry JSON only. Serializes main-thread saves with bridge work and utility pruning.
@@ -11,6 +19,11 @@ enum RoomScanStore {
   private static let lock = NSLock()
   private static let retentionMillis: Int64 = 14 * 24 * 60 * 60 * 1000
   private static let futureGraceMillis: Int64 = 24 * 60 * 60 * 1000
+  /// M9-2 N0 (owner Q2, 2026-11-15): raised from 10 per owner and 30 per device for the home-capture test round, because every home room
+  /// keeps one raw scan. Retention is still 14 days (the DETECTOR consent text names only the days). Each prune also sweeps the crop
+  /// sidecars of evicted scans, so a low cap would delete pending single-room crops after about ten home rooms.
+  static let perOwnerLimit = 40
+  static let perDeviceLimit = 60
 
   struct FileName {
     let id: String
@@ -31,6 +44,15 @@ enum RoomScanStore {
     let glassDoors = marks.filter { ($0["key"] as? String) == "openings.glass_door" }.count
     return ["walls": walls.count, "openings": doors.count + windows.count + openings.count + glassDoors,
       "objects": objects.count + marks.count - glassDoors, "marks": marks.count]
+  }
+
+  /// M9-2: `homeCapture.index` of a home room's raw scan (an integer 0...999); nil for a single-room scan or a malformed member.
+  static func homeRoomIndex(_ json: [String: Any]) -> Int? {
+    guard let home = json["homeCapture"] as? [String: Any], let number = home["index"] as? NSNumber,
+      CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
+    let value = number.doubleValue
+    guard value.isFinite, value.rounded() == value, value >= 0, value <= 999 else { return nil }
+    return Int(value)
   }
 
   static func validateOwner(_ ownerKey: String) throws {
@@ -54,7 +76,7 @@ enum RoomScanStore {
     epochMillis < now - retentionMillis || epochMillis > now + futureGraceMillis
   }
 
-  /// Pure filename-only decision: expiry, then 10 per owner, then 30 per device.
+  /// Pure filename-only decision: expiry, then `perOwnerLimit` per owner, then `perDeviceLimit` per device.
   static func pruningKeys(_ entries: [Entry], now: Int64) -> Set<String> {
     let newest = entries.sorted {
       $0.epochMillis != $1.epochMillis ? $0.epochMillis > $1.epochMillis : $0.key > $1.key
@@ -63,7 +85,7 @@ enum RoomScanStore {
     var ownerCounts: [String: Int] = [:]
     var deviceCount = 0
     for entry in newest {
-      if isExpired(entry.epochMillis, now: now) || ownerCounts[entry.owner, default: 0] >= 10 || deviceCount >= 30 {
+      if isExpired(entry.epochMillis, now: now) || ownerCounts[entry.owner, default: 0] >= perOwnerLimit || deviceCount >= perDeviceLimit {
         removed.insert(entry.key)
       } else {
         ownerCounts[entry.owner, default: 0] += 1
@@ -207,6 +229,50 @@ enum RoomScanStore {
     try stripScanDetector(in: ownerDirectory(ownerKey), id: id)
   }
 
+  /// M9-2 H1: a home session reads the consent once at its start, so rooms committed after a withdrawal made elsewhere would escape the
+  /// file-epoch cutoff of `stripRoomScansDetector`. This cuts by the session's own start: every raw scan whose `homeCapture.sessionStartedAtMs`
+  /// is before `beforeEpochMs` (nil: every home raw scan) loses its detector block and lane rows (`stripDetectorFile`; the geometry and the marks
+  /// stay, as in a single-room strip). A home raw scan without a usable start counts as inside, because withdrawal errs on the side of removal.
+  /// Single-room scans are never touched. A file that cannot be read (locked device) is counted and the call throws `.storage` after the
+  /// others were handled, so the sweep retries. A file that is not a JSON object is left to the epoch strip. Returns the number rewritten.
+  static func homeSessionStripDue(_ json: [String: Any], beforeEpochMs: Double?) -> Bool {
+    guard json["homeCapture"] is [String: Any] else { return false }
+    guard let beforeEpochMs else { return true }
+    guard let home = json["homeCapture"] as? [String: Any], let number = home["sessionStartedAtMs"] as? NSNumber,
+      CFGetTypeID(number) != CFBooleanGetTypeID(), number.doubleValue.isFinite else { return true }
+    return number.doubleValue < beforeEpochMs
+  }
+  @discardableResult
+  static func stripHomeSessionFiles(in folder: URL, beforeEpochMs: Double?, now: Int64 = Int64(Date().timeIntervalSince1970 * 1000)) throws -> Int {
+    if let beforeEpochMs, !beforeEpochMs.isFinite { throw RoomScanStoreError.notFound }
+    let urls: [URL]
+    do {
+      urls = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)
+    } catch {
+      let failure = error as NSError
+      if failure.domain == NSCocoaErrorDomain && failure.code == CocoaError.fileReadNoSuchFile.rawValue { return 0 }
+      throw RoomScanStoreError.storage
+    }
+    var changed = 0, failures = 0
+    for url in urls {
+      guard let name = parseName(url.lastPathComponent), !isExpired(name.epochMillis, now: now), isCapturePathContained(url, in: folder),
+        (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else { continue }
+      guard let data = try? Data(contentsOf: url) else { failures += 1; continue }
+      guard let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+        homeSessionStripDue(json, beforeEpochMs: beforeEpochMs) else { continue }
+      do { if try stripDetectorFile(url) { changed += 1 } } catch { failures += 1 }
+    }
+    if failures > 0 { throw RoomScanStoreError.storage }
+    return changed
+  }
+  @discardableResult
+  static func stripHomeSessions(_ ownerKey: String, beforeEpochMs: Double?) throws -> Int {
+    lock.lock(); defer { lock.unlock() }
+    try validateOwner(ownerKey)
+    pruneLocked()
+    return try stripHomeSessionFiles(in: ownerDirectory(ownerKey), beforeEpochMs: beforeEpochMs)
+  }
+
   private static func files(in folder: URL) -> [URL]? {
     guard let urls = try? FileManager.default.contentsOfDirectory(at: folder,
       includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey], options: .skipsHiddenFiles) else { return nil }
@@ -251,6 +317,8 @@ enum RoomScanStore {
         let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
         if let version = json["version"] as? Int, version == 1 || version == 2 { entry["version"] = version }
         if let summary = summary(json) { entry["summary"] = summary }
+        // M9-2: a home room's raw scan names its room position only (never the session id), so the list can label it "Ev taraması · oda {index + 1}".
+        if let index = homeRoomIndex(json) { entry["homeCapture"] = ["index": index] }
       }
       return entry
     }

@@ -54,20 +54,91 @@ struct RoomScanStoreTests {
     assert(RoomScanStore.pruningKeys([expired, future, oldestAllowed, newestAllowed], now: now) == Set([expired.key, future.key]))
     assert(RoomScanStore.isExpired(future.epochMillis, now: now))
     assert(!RoomScanStore.isExpired(newestAllowed.epochMillis, now: now))
-    // A future-dated file must not consume a retention slot and evict a valid scan.
-    let ten = (0..<10).map { entry("owner", now - Int64($0)) }
-    assert(RoomScanStore.pruningKeys(ten + [future], now: now) == Set([future.key]))
-    let eleventh = entry("owner", now - 10)
-    assert(RoomScanStore.pruningKeys(ten + [eleventh], now: now) == Set([eleventh.key]))
-    let forty = (0..<40).map { entry("owner-\($0 / 10)", now - Int64($0)) }
-    assert(RoomScanStore.pruningKeys(forty, now: now) == Set(forty.suffix(10).map(\.key)))
+    // M9-2 N0 (owner Q2): 40 per owner and 60 per device. A future-dated file must not consume a retention slot and evict a valid scan.
+    assert(RoomScanStore.perOwnerLimit == 40 && RoomScanStore.perDeviceLimit == 60)
+    let owned = (0..<40).map { entry("owner", now - Int64($0)) }
+    assert(RoomScanStore.pruningKeys(owned + [future], now: now) == Set([future.key]))
+    let fortyFirst = entry("owner", now - 40)
+    assert(RoomScanStore.pruningKeys(owned + [fortyFirst], now: now) == Set([fortyFirst.key]))
+    // 70 scans over seven owners (ten each): every owner is under its cap, the device cap drops the ten oldest.
+    let seventy = (0..<70).map { entry("owner-\($0 / 10)", now - Int64($0)) }
+    assert(RoomScanStore.pruningKeys(seventy, now: now) == Set(seventy.suffix(10).map(\.key)))
+    // A 12-room home followed by a single-room scan evicts nothing, so the single-room scan's crop sidecar is kept (the sweep keeps every stored id).
+    let singleOld = entry("owner", now - 100), home = (0..<12).map { entry("owner", now - 50 + Int64($0)) }, singleNew = entry("owner", now)
+    let mixed = [singleOld] + home + [singleNew]
+    assert(RoomScanStore.pruningKeys(mixed, now: now).isEmpty)
+    let keepMixed = RoomScanStore.sidecarKeeping(mixed, removed: [], exists: { _ in true })
+    assert(keepMixed["owner"]?.count == 14 || keepMixed.values.first?.count == 14)
     let raw: [String: Any] = ["walls": [1, 2], "doors": [1], "windows": [1], "openings": [], "objects": [1],
       "marks": [["key": "lighting.chandelier"], ["key": "textiles.rug"], ["key": "openings.glass_door"]]]
     assert(RoomScanStore.summary(raw) == ["walls": 2, "openings": 3, "objects": 3, "marks": 3])
     var legacy = raw; legacy.removeValue(forKey: "marks")
     assert(RoomScanStore.summary(legacy) == ["walls": 2, "openings": 2, "objects": 1, "marks": 0])
-    print("PASS: owner validation, filename parsing, expiry/future boundaries, per-owner and device caps")
+    print("PASS: owner validation, filename parsing, expiry/future boundaries, per-owner (40) and device (60) caps")
+    try homeRawScans()
     try objectCropSidecar(now: now, day: day)
+  }
+
+  /// M9-2 N0: the home-room label field of `list` and `stripHomeSessions` (by the session's own start, never by file epoch).
+  static func homeRawScans() throws {
+    assert(RoomScanStore.homeRoomIndex(["homeCapture": ["index": 3, "sessionId": "x"]]) == 3)
+    assert(RoomScanStore.homeRoomIndex(["homeCapture": ["index": 0]]) == 0)
+    for bad: Any in [-1, 1000, 1.5, true, "2", Double.nan] { assert(RoomScanStore.homeRoomIndex(["homeCapture": ["index": bad]]) == nil) }
+    assert(RoomScanStore.homeRoomIndex(["walls": []]) == nil && RoomScanStore.homeRoomIndex(["homeCapture": "x"]) == nil)
+    let folder = URL(fileURLWithPath: "/tmp/keyif-m9-2-n0-" + UUID().uuidString, isDirectory: true)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let now = Int64(Date().timeIntervalSince1970 * 1000)
+    var serial: Int64 = 0
+    func write(_ json: [String: Any], raw: Data? = nil) throws -> URL {
+      serial += 1
+      let url = folder.appendingPathComponent("\(now - serial)-\(UUID().uuidString).json")
+      try (raw ?? JSONSerialization.data(withJSONObject: json)).write(to: url)
+      return url
+    }
+    func read(_ url: URL) throws -> [String: Any] { try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as! [String: Any] }
+    func block(_ extra: [String: Any]) -> [String: Any] {
+      var json: [String: Any] = ["version": 2, "walls": [["a": 1]], "marks": [["key": "x", "origin": "manual"]], "detector": ["poses": [[0.1]]], "surfaceSuggestions": [["cls": "lamp"]]]
+      for (key, value) in extra { json[key] = value }
+      return json
+    }
+    let cutoff = Double(now) - 1000
+    let oldHome = try write(block(["homeCapture": ["sessionId": "s1", "sessionStartedAtMs": cutoff - 5000, "index": 0, "captureKey": "k"]]))
+    let sameSession = try write(block(["homeCapture": ["sessionId": "s1", "sessionStartedAtMs": cutoff - 5000, "index": 1, "captureKey": "k2"]]))
+    let newHome = try write(block(["homeCapture": ["sessionId": "s2", "sessionStartedAtMs": cutoff + 5000, "index": 0, "captureKey": "k3"]]))
+    let single = try write(block([:]))
+    let noStart = try write(block(["homeCapture": ["sessionId": "s3", "index": 2]]))
+    let notObject = try write([:], raw: Data("[1,2]".utf8))
+    // The session start decides: a scan written long after the cutoff by an old session is stripped, a new session's is not.
+    let stripped = try RoomScanStore.stripHomeSessionFiles(in: folder, beforeEpochMs: cutoff, now: now)
+    assert(stripped == 3, "old session (two rooms) and the home scan without a start")
+    for url in [oldHome, sameSession, noStart] {
+      let json = try read(url)
+      assert(json["detector"] == nil && json["surfaceSuggestions"] == nil, "detector block and lane rows stripped")
+      assert((json["walls"] as? [Any])?.count == 1 && (json["marks"] as? [Any])?.count == 1 && json["homeCapture"] != nil, "geometry, marks and the link stay")
+    }
+    for url in [newHome, single] { let kept = try read(url); assert(kept["detector"] != nil, "later session and single-room scans untouched") }
+    assert(FileManager.default.fileExists(atPath: notObject.path), "a file that is not a JSON object is left to the epoch strip")
+    let again = try RoomScanStore.stripHomeSessionFiles(in: folder, beforeEpochMs: cutoff, now: now)
+    assert(again == 0, "idempotent")
+    // No cutoff: every home raw scan; the single-room scan still stays.
+    let rest = try RoomScanStore.stripHomeSessionFiles(in: folder, beforeEpochMs: nil, now: now)
+    let newAfter = try read(newHome), singleAfter = try read(single)
+    assert(rest == 1 && newAfter["detector"] == nil && singleAfter["detector"] != nil)
+    // Non-finite cutoff is refused; a missing folder is a no-op.
+    do { try RoomScanStore.stripHomeSessionFiles(in: folder, beforeEpochMs: .nan, now: now); assertionFailure("nan cutoff") } catch RoomScanStoreError.notFound {}
+    let absent = try RoomScanStore.stripHomeSessionFiles(in: folder.appendingPathComponent("absent"), beforeEpochMs: nil, now: now)
+    assert(absent == 0)
+    // A file that cannot be read (a locked device) makes the call throw .storage after the readable ones were handled.
+    let locked = try write(block(["homeCapture": ["sessionId": "s4", "sessionStartedAtMs": cutoff - 1, "index": 5]]))
+    let readable = try write(block(["homeCapture": ["sessionId": "s4", "sessionStartedAtMs": cutoff - 1, "index": 6]]))
+    try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: locked.path)
+    do { try RoomScanStore.stripHomeSessionFiles(in: folder, beforeEpochMs: cutoff, now: now); assertionFailure("unreadable file") } catch RoomScanStoreError.storage {}
+    try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: locked.path)
+    let handled = try read(readable)
+    assert(handled["detector"] == nil, "the readable file was handled before the throw")
+    assert(RoomScanStoreError.storage.code == "STORAGE_FAILED")
+    print("PASS: home raw scans (list label index, strip by session start, unreadable files retry)")
   }
 
   /// M9-1b1 sidecar: outside room-scans/, lazy directories, commit/move, delete/deleteAll/prune sweep, owner clear.
