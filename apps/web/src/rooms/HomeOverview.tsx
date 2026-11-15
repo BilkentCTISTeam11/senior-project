@@ -16,6 +16,7 @@ import { clampTarget, easeInOut, FOV, roomWallVisibility, type CameraFrame } fro
 import { RendererInfoProbe, rendererOverlayEnabled } from '../editor/three/RendererInfoProbe';
 import { buildGeos, RoomMesh, WebglBoundary, type Registry, type RoomGeos } from './HomeDollhouse';
 import { exteriorSkinWanted, skinCovers, skinMaterials, useHomeSkin, type Skin } from './homeEnvelopeMeshes';
+import { applySurroundings, SurroundingsLayer, useHomeSurroundings, type SurroundingsView } from './homeSurroundings';
 import type { BoxSet } from './homeBoxMeshes';
 import { useBoxSet } from './useBoxSet';
 import type { HomeDetail } from './homes.api';
@@ -376,6 +377,8 @@ interface SceneProps {
   /** P3-9: the exterior skin (null: the closing shell is drawn) and its materials, one set per level. */
   skin: Skin | null;
   skinMats: Map<string, ReturnType<typeof skinMaterials>> | null;
+  /** P3-9: the surroundings (plot, neighbours, trees, sky); mounted at the outside stage only. null: none (flag off, no outline, style NONE). */
+  surroundings: SurroundingsView | null;
   groundMat: MeshStandardMaterial;
   /**
    * E31: the ground of the chosen level (null on the lowest level and outside) and its depth-only material. The base ground plate
@@ -428,6 +431,7 @@ function Scene(props: SceneProps) {
   const invalidate = useThree((s) => s.invalidate);
   const size = useThree((s) => s.size);
   const gl = useThree((s) => s.gl);
+  const scene = useThree((s) => s.scene);
   const controls = useRef<ElementRef<typeof OrbitControls>>(null);
   const objects = useRef(new Map<string, Object3D>());
   const registry = useRef<Registry>(new Map());
@@ -449,6 +453,18 @@ function Scene(props: SceneProps) {
     live.current = props;
     sizeRef.current = size;
   });
+  // P3-9: the surroundings exist at the outside stage and while they fade out of it ("entering the building drops the city"): once the
+  // closing fraction has reached 0 away from the outside stage `applyLook` clears `lingering` and the layer unmounts (the scene is restored then).
+  const stageNow = props.target.state.stage;
+  const [prevStage, setPrevStage] = useState(stageNow);
+  const [lingering, setLingering] = useState(false);
+  if (stageNow !== prevStage) {
+    setPrevStage(stageNow);
+    if (prevStage === 'out' && stageNow !== 'out') setLingering(true);
+  }
+  const lingeringRef = useRef(false);
+  useLayoutEffect(() => { lingeringRef.current = lingering; }, [lingering]);
+  const showSurroundings = props.surroundings !== null && (stageNow === 'out' || lingering);
 
   /** The shell fractions a stage ends on, for the skin the view has now. */
   const shellOf = useCallback((tg: StageTarget) => shellLookOf(tg, !!live.current.skin), []);
@@ -647,6 +663,12 @@ function Scene(props: SceneProps) {
     });
     // E31: the chosen level stands on the ground: its plate (and the depth-only plane around it) rides up with the stage's lift, and
     // is not drawn at all while it lies in the base ground (outside, the lowest level).
+    // P3-9: the surroundings fade (and the sky, fog and sun follow) with the closing shell; gone for good once it is 0 away from the outside stage.
+    applySurroundings(objects.current.get('surroundings'), shell.closing);
+    if (shell.closing <= 0.001 && tg.state.stage !== 'out' && lingeringRef.current) {
+      lingeringRef.current = false;
+      setLingering(false);
+    }
     const levelGround = objects.current.get('levelGround');
     if (levelGround) {
       levelGround.visible = tg.groundLift > 0.01;
@@ -760,7 +782,7 @@ function Scene(props: SceneProps) {
     applyLook(current.current);
     applyVisibility();
     syncOverlay();
-  }, [props.renderLevels, props.renderRooms, props.caps, props.bodies, props.contextCaps, props.visuals, props.skin, props.skinMats, props.levelGround, props.stairs, props.labels, props.boxes, props.preview, shellOf, applyLook, applyVisibility, syncOverlay]);
+  }, [props.renderLevels, props.renderRooms, props.caps, props.bodies, props.contextCaps, props.visuals, props.skin, props.skinMats, props.surroundings, showSurroundings, props.levelGround, props.stairs, props.labels, props.boxes, props.preview, shellOf, applyLook, applyVisibility, syncOverlay]);
 
   useEffect(() => { syncOverlay(); }, [props.target.state.stage, syncOverlay]);
 
@@ -900,7 +922,8 @@ function Scene(props: SceneProps) {
   return (
     <>
       <ambientLight intensity={0.9} />
-      <directionalLight position={[6, 10, 4]} intensity={1.6} />
+      {/* P3-9: the key light is the sun while the surroundings show (re-aimed and put back by the surroundings layer; no light is added). */}
+      <directionalLight name="home-key-light" position={[6, 10, 4]} intensity={1.6} />
       <directionalLight position={[-5, 6, -6]} intensity={0.6} />
       {/* Dev only (`?perf=1`): draw calls and triangles next to the PerfMeter fps (the editor's probe, CV3-02 section 10). */}
       {rendererOverlayEnabled(window.location.search) && <RendererInfoProbe />}
@@ -915,6 +938,8 @@ function Scene(props: SceneProps) {
         onStart={onStart}
         onEnd={() => { orbiting.current = false; }}
       />
+      {/* P3-9: plot, neighbours, trees, sky and fog (outside stage only; no pointer handlers: taps go through to the home). */}
+      {showSurroundings && p.surroundings && <SurroundingsLayer view={p.surroundings} scene={scene} reg={reg('surroundings')} />}
       {p.visuals.ground && <mesh name="home-ground" geometry={p.visuals.ground} material={p.groundMat} onPointerMove={(e) => { e.stopPropagation(); p.setPreview(null); }} />}
       {/* E31: the chosen level's own ground. The depth-only plane is drawn before everything else, so what lies under the ground shows through the stairwell hole only. */}
       <group name="home-level-ground" ref={reg('levelGround')} visible={false}>
@@ -1185,6 +1210,8 @@ export default function HomeOverview({ home, state, onStateChange, onDesign, onM
     return covered;
   }, [skinState.skin, visuals]);
   const skin = skinCovered ? skinState.skin : null;
+  // P3-9: the surroundings (behind the same flag as the skin): built once per ground outline, seed, plot style, north angle and LOD, kept across stages.
+  const surroundings = useHomeSurroundings(home, exteriorNow, { enabled: skinWanted, lowDetail });
   // A stable id list: every stage target has a fresh `levelOrder` array, but the materials of a level live as long as the level does.
   const levelKey = target.levelOrder.join('\u0000');
   const levelIds = useMemo(() => (levelKey ? levelKey.split('\u0000') : []), [levelKey]);
@@ -1346,6 +1373,7 @@ export default function HomeOverview({ home, state, onStateChange, onDesign, onM
               mats={mats}
               skin={skin}
               skinMats={skinMats}
+              surroundings={surroundings}
               groundMat={fixed.ground}
               levelGround={levelGround}
               occluderMat={fixed.occluder}

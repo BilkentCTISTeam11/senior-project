@@ -162,3 +162,4 @@ export * from './envelopeFacade';
 export * from './envelopeBalconies';
 export * from './envelopeRoof';
 export * from './envelopeMeshes';
+export * from './surroundings';
