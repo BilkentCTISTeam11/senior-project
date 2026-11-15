@@ -52,6 +52,8 @@ function edgeUsesBad(meshes: MeshData[]): number {
   return bad;
 }
 const L: Vec2[] = [[0, 0], [10, 0], [10, 3], [4, 3], [4, 6], [0, 6]];
+/** An L with a diagonal wall: not rectilinear, so S1b's wings refuse it and the flat fallback stays. */
+const L_DIAGONAL: Vec2[] = [[0, 0], [10, 0], [10, 3], [4, 3], [4, 6], [2, 7], [0, 6]];
 const T: Vec2[] = [[0, 0], [10, 0], [10, 3], [6, 3], [6, 6], [4, 6], [4, 3], [0, 3]];
 const NOTCH: Vec2[] = [[0, 0], [10, 0], [10, 6], [1, 6], [1, 5], [0, 5]]; // a 1 x 1 corner cut out of 10 x 6
 
@@ -208,10 +210,24 @@ describe('roofFor on a rectangle (10 x 6 room, outer face 10.6 x 6.6)', () => {
 describe('roofFor refusals', () => {
   const l = oneLevel(L);
   const tt = oneLevel(T);
+  const ld = oneLevel(L_DIAGONAL);
   const notch = oneLevel(NOTCH);
 
-  it('GABLE on an L or a T is refused with ROOF_SHAPE_UNSUPPORTED and falls back to a flat roof with a note', () => {
+  it('S1b: GABLE and HIP on an L or a T are no longer refused: wings (see envelopeWings.test.ts), not the flat fallback', () => {
     for (const env of [l, tt]) {
+      for (const type of ['GABLE', 'HIP'] as const) {
+        const r = roofOf(env, { type });
+        expect(r.type).toBe(type);
+        expect(r.fallback).toBe(false);
+        expect(r.wings).toHaveLength(2);
+        expect(r.notes.map((n) => n.code)).not.toContain('ROOF_SHAPE_UNSUPPORTED');
+        expect(r.notes.map((n) => n.code)).not.toContain('ROOF_NOT_CONVEX');
+      }
+    }
+  });
+
+  it('GABLE on an L with a diagonal wall is still refused with ROOF_SHAPE_UNSUPPORTED and falls back to a flat roof with a note', () => {
+    for (const env of [ld]) {
       const r = roofOf(env);
       expect(r.requested).toBe('GABLE');
       expect(r.type).toBe('FLAT');
@@ -219,11 +235,12 @@ describe('roofFor refusals', () => {
       expect(r.notes.map((n) => n.code)).toEqual(expect.arrayContaining(['ROOF_SHAPE_UNSUPPORTED', 'ROOF_SCHEMATIC']));
       expect(r.parapet).toBe(0.5);
       expect(r.ridgeY).toBeNull();
+      expect(r.wingRefusal).toBe('NOT_RECTILINEAR');
     }
   });
 
-  it('HIP on an L or a T is refused with ROOF_NOT_CONVEX and falls back to flat', () => {
-    for (const env of [l, tt]) {
+  it('HIP on an L with a diagonal wall is still refused with ROOF_NOT_CONVEX and falls back to flat', () => {
+    for (const env of [ld]) {
       const r = roofOf(env, { type: 'HIP' });
       expect(r.type).toBe('FLAT');
       expect(r.fallback).toBe(true);
@@ -256,17 +273,20 @@ describe('roofFor refusals', () => {
       const s = slotsOfLevel(envelopeMeshes(env, [], [g], null, 'HIGH'));
       expect(edgeUsesBad([s.roof!, s.soffit!])).toBe(0);
     }
-    // while a real L stays refused
-    expect(roofOf(l).type).toBe('FLAT');
+    // while a real L is no longer refused (S1b): it is a winged roof of two wings
+    expect(roofOf(l).type).toBe('GABLE');
+    expect(roofOf(l).wings).toHaveLength(2);
   });
 
-  it('Evim\'s upper level (three reflex corners, fill 0.90) is a real L-ish plan: the gable is refused there, with the note', () => {
+  it('Evim\'s upper level (reflex corners, fill 0.90) was refused by the single gable; S1b builds a winged gable there (three wings)', () => {
     const env = buildEnvelope(evim as unknown as DollhouseInput, t);
     const st = settings();
     const roof = roofPatches(env, st).find((p) => p.kind === 'ROOF')!;
     const r = roofFor(roof, st, env.levels[1]!.rooms);
-    expect(r.type).toBe('FLAT');
-    expect(r.notes.map((n) => n.code)).toContain('ROOF_SHAPE_UNSUPPORTED');
+    expect(r.type).toBe('GABLE');
+    expect(r.fallback).toBe(false);
+    expect(r.wings).toHaveLength(3);
+    expect(r.notes.map((n) => n.code)).not.toContain('ROOF_SHAPE_UNSUPPORTED');
   });
 
   it('a flat fallback keeps the free runs and never throws on a degenerate patch', () => {

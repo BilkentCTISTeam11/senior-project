@@ -14,9 +14,15 @@ import { MaterialRefSchema } from './index';
  * `MaterialRefSchema` is read lazily: it lives in `index.ts`, which re-exports this file.
  */
 
-/** Largest serialised `HomeExterior`, bytes (the spec says "< 2 kB"). */
-export const HOME_EXTERIOR_MAX_BYTES = 2048;
+/**
+ * Largest serialised `HomeExterior`, bytes. The spec said "< 2 kB"; S1b raises it to 3 kB because the per-door answers (up to
+ * `HOME_EXTERIOR_DOORS_MAX` entries of about 58 bytes each for a uuid, up to 90 for a 64-character id; `RoomOpening.id` has no length rule) come on top of a roof, three finishes, a plot
+ * and a handful of per-level finishes (about 2.5 kB in a realistic worst case); it stays a small column, never a document.
+ */
+export const HOME_EXTERIOR_MAX_BYTES = 3072;
 export const HOME_EXTERIOR_BY_LEVEL_MAX = 40;
+/** At most this many per-door answers (a home with more doors that open to an unscanned side is not expected). */
+export const HOME_EXTERIOR_DOORS_MAX = 16;
 
 export const ExteriorRoofTypeSchema = z.enum(['FLAT', 'GABLE', 'HIP', 'SHED']);
 export type ExteriorRoofType = z.infer<typeof ExteriorRoofTypeSchema>;
@@ -69,6 +75,15 @@ export const ExteriorPlotSchema = z.strictObject({
 });
 export type ExteriorPlot = z.infer<typeof ExteriorPlotSchema>;
 
+/**
+ * What the user says about a scanned door that opens to the outside of the closed outline with nothing scanned behind it:
+ * `BALCONY` (a balcony that was not scanned: the engine draws a guard across the door and the hint "Balkonu tara"),
+ * `UNSCANNED_ROOM` (a room that was never scanned: plain wall), `EXTERIOR_DOOR` (a real door to the outside: an aperture, eligible as
+ * the entrance). No answer yet = the door is drawn as plain wall and the engine reports it as undecided.
+ */
+export const ExteriorDoorAnswerSchema = z.enum(['BALCONY', 'UNSCANNED_ROOM', 'EXTERIOR_DOOR']);
+export type ExteriorDoorAnswer = z.infer<typeof ExteriorDoorAnswerSchema>;
+
 export const HomeExteriorSchema = z
   .strictObject({
     v: z.literal(1),
@@ -76,11 +91,14 @@ export const HomeExteriorSchema = z
     facade: ExteriorFacadeSchema.optional(),
     ground: ExteriorGroundSchema.optional(),
     plot: ExteriorPlotSchema.optional(),
+    /** The answer per scanned opening id (`RoomOpening.id`); an answer for an opening that no longer needs one is ignored by the engine (stale). No location. */
+    doors: z.record(z.string().min(1).max(64), ExteriorDoorAnswerSchema).optional(),
   })
   .superRefine((value, ctx) => {
     const byLevel = value.facade?.byLevel;
     if (byLevel && Object.keys(byLevel).length > HOME_EXTERIOR_BY_LEVEL_MAX)
       ctx.addIssue({ code: 'custom', path: ['facade', 'byLevel'], message: 'EXTERIOR_BY_LEVEL_TOO_MANY' });
+    if (value.doors && Object.keys(value.doors).length > HOME_EXTERIOR_DOORS_MAX) ctx.addIssue({ code: 'custom', path: ['doors'], message: 'EXTERIOR_DOORS_TOO_MANY' });
     if (JSON.stringify(value).length > HOME_EXTERIOR_MAX_BYTES) ctx.addIssue({ code: 'custom', message: 'EXTERIOR_TOO_LARGE' });
   });
 export type HomeExterior = z.infer<typeof HomeExteriorSchema>;

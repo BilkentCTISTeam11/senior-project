@@ -97,8 +97,9 @@ function segmentsFor(env: Envelope, levelId: string, pieces: readonly Piece[], s
  *   `CANTILEVER_DEPTH` (PAİY 41, a note never an error) and every cantilever the note `STRUCTURAL_ENGINEER`.
  * - Kind: `GLAZED` (a free edge glazed: glass slot from the slab to the ceiling height, a roof slab), `LOGGIA` (at least 70 % inside the
  *   level's closed outline: a recess, guard on the mouth), else `OPEN`. The guard (1.10 m, PAİY 38) stands on the free runs that are not glazed.
- * - The unscanned balcony: a DOOR (or folding glazing door) of an upper storey with no outdoor space beyond it gets a `FRENCH_GUARD` across
- *   the opening, the note `BALCONY_NOT_SCANNED` and the hint `BALCONY_NOT_SCANNED` ("Balkonu tara"); no slab is invented.
+ * - The unscanned balcony (S1b): a door of an upper storey with no outdoor space beyond it is ASKED about (`Envelope.undecidedDoors`); only a
+ *   door the user answered `BALCONY` gets a `FRENCH_GUARD` across the opening, the note `BALCONY_NOT_SCANNED` and the hint
+ *   `BALCONY_NOT_SCANNED` ("Balkonu tara"); no slab is invented, and an unanswered door gets nothing.
  * Pure and deterministic; never throws (a degraded outdoor space is left out).
  */
 export function balconies(input: DollhouseInput, env: Envelope, o: BalconyOptions = {}): BalconyModel[] {
@@ -122,7 +123,8 @@ export function balconies(input: DollhouseInput, env: Envelope, o: BalconyOption
   for (const seg of env.segments) {
     for (const op of seg.openings) {
       const floorY = op.y0 - op.sill;
-      if (op.type !== 'DOOR' || op.opensOnto !== null || op.kind === 'ENTRANCE' || op.kind === 'PASSAGE') continue;
+      // S1b: a guard only where the user said BALCONY; an unanswered or other door never gets one (the engine invents nothing)
+      if (op.answer !== 'BALCONY' || op.type !== 'DOOR' || op.opensOnto !== null || op.kind === 'ENTRANCE' || op.kind === 'PASSAGE') continue;
       if (!(floorY - groundY > GROUND_STEP)) continue;
       out.push(frenchGuard(seg, op, floorY));
     }

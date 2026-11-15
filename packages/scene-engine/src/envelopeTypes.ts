@@ -1,4 +1,4 @@
-import type { HomeExterior, Vec2 } from '@keyif/scene-schema';
+import type { ExteriorDoorAnswer, HomeExterior, Vec2 } from '@keyif/scene-schema';
 import type { MeshData } from './extrude';
 import type { HomeStair } from './homeStairs';
 import type { MultiPoly2, Poly2 } from './offsetRing';
@@ -44,6 +44,12 @@ export const ENVELOPE_CANTILEVER_MAX = 1.5;
 export const ENVELOPE_ROOF_THICKNESS = 0.15;
 /** Parapet thickness (m). */
 export const ENVELOPE_PARAPET_THICKNESS = 0.1;
+/** S1b: a winged roof is built from at most this many rectangular wings; more are refused (`TOO_MANY_WINGS`). */
+export const ENVELOPE_WINGS_MAX = 6;
+/** S1b: a wing narrower than this (m, across its ridge, on the outer face) is refused (`WING_TOO_NARROW`). */
+export const ENVELOPE_WING_MIN_WIDTH = 1.5;
+/** S1b: the edges of a patch may be this far (radians, 4 degrees) off a common pair of perpendicular axes to count as rectilinear. */
+export const ENVELOPE_WING_ANGLE_TOL = (4 * Math.PI) / 180;
 /** Spec budgets (4-level home): triangles at HIGH / LOW detail and draw calls per level. */
 export const ENVELOPE_BUDGET = { trianglesHigh: 25_000, trianglesLow: 8_000, drawCallsPerLevel: 6 } as const;
 
@@ -71,9 +77,12 @@ export type EnvelopeNoteCode =
   | 'CANTILEVER_DEPTH'
   /** Editing a cantilever, overhang or wall opening needs a structural engineer. */
   | 'STRUCTURAL_ENGINEER'
-  /** GABLE refused: the patch is not close enough to a rectangle (L / T shapes, holes). Flat fallback. */
+  /**
+   * GABLE refused: the patch is neither close to a rectangle nor a rectilinear plan the wings can split (S1b: a diagonal wall, a hole, more than
+   * six wings or a wing under 1.5 m wide; `RoofResult.wingRefusal` says which). Flat fallback.
+   */
   | 'ROOF_SHAPE_UNSUPPORTED'
-  /** HIP refused: the patch is not convex. Flat fallback. */
+  /** HIP refused: the patch is not convex and the wings cannot split it either (`RoofResult.wingRefusal`). Flat fallback. */
   | 'ROOF_NOT_CONVEX'
   /** The roof surface is under the ceiling of a room beneath it at a room vertex (attic with knee walls, flat or too shallow roof). */
   | 'ROOF_BELOW_CEILING'
@@ -82,7 +91,11 @@ export type EnvelopeNoteCode =
   /** The roof is not surveyed; always present. */
   | 'ROOF_SCHEMATIC'
   /** A roof setting was outside its range and was clamped. */
-  | 'ROOF_SETTING_CLAMPED';
+  | 'ROOF_SETTING_CLAMPED'
+  /** S1b: a door opens to the outside of the closed outline with nothing scanned behind it and the user has not said what it is: drawn as plain wall. `value` = its width. */
+  | 'DOOR_UNDECIDED'
+  /** S1b: an answer in `HomeExterior.doors` for an opening that does not exist or needs no answer any more: ignored (`openingId` is the key). */
+  | 'DOOR_ANSWER_STALE';
 
 export interface EnvelopeNote {
   code: EnvelopeNoteCode;
@@ -114,7 +127,14 @@ export interface EnvelopeOptions {
   floorAboveGround?: number;
   /** `homes.north_angle` (radians, counter-clockwise in plan view from -z to north; the convention is unverified for homes): compass LABELS only. */
   northAngle?: number | null;
+  /**
+   * S1b: `HomeExterior.doors`, the user's answer per scanned door (`RoomOpening.id`) that opens to the outside of the closed outline with nothing
+   * scanned behind it. No answer = undecided (plain wall, reported in `Envelope.undecidedDoors`); an answer that no longer applies is `staleDoorAnswers`.
+   */
+  doorAnswers?: Readonly<Record<string, ExteriorDoorAnswer>> | null;
 }
+
+export type DoorAnswer = ExteriorDoorAnswer;
 
 /** An indoor room of an envelope level: the scan's inner face in the home frame (counter-clockwise; edge i is wall i of the scan). */
 export interface EnvelopeRoom {
@@ -200,6 +220,11 @@ export interface FacadeOpening {
   notes: EnvelopeNoteCode[];
   /** A door that opens onto a scanned outdoor space (`OUTDOOR`) or onto the roof terrace of the level below (`TERRACE`); null otherwise. */
   opensOnto: 'OUTDOOR' | 'TERRACE' | null;
+  /**
+   * S1b: the user's answer for a door that was asked about (`BALCONY` keeps the aperture and gets a French guard, `EXTERIOR_DOOR` keeps the
+   * aperture and may be the entrance). Absent / null on every other opening. `UNSCANNED_ROOM` doors are not drawn at all.
+   */
+  answer?: DoorAnswer | null;
 }
 
 export interface FacadeProfilePart {
@@ -258,6 +283,18 @@ export interface EnvelopeEntrance {
   levelId: string;
 }
 
+/** S1b: a door the user still has to answer about; it is drawn as plain wall until then. One entry per scanned opening (a split door counts once, with its total width). */
+export interface UndecidedDoor {
+  /** The scanned `RoomOpening.id` (the key of `HomeExterior.doors`). */
+  openingId: string;
+  spaceId: string;
+  levelId: string;
+  /** The facade segment (of its first part) the door would stand on. */
+  segmentId: string;
+  /** Total width (m) of the door's pieces on the facade. */
+  width: number;
+}
+
 /** The levels of a home with their facade segments: what the roof, balcony and mesh functions take. */
 export interface Envelope {
   thickness: EnvelopeThickness;
@@ -266,6 +303,10 @@ export interface Envelope {
   /** Every level's segments, bottom level first. */
   segments: FacadeSegment[];
   entrance: EnvelopeEntrance | null;
+  /** S1b: doors that open to an unscanned side and have no answer yet (sorted by space order, then opening order); drawn as plain wall. */
+  undecidedDoors: UndecidedDoor[];
+  /** S1b: keys of `doorAnswers` that were ignored (no such opening, or it needs no answer): the UI can prune them. Sorted. */
+  staleDoorAnswers: string[];
   notes: EnvelopeNote[];
 }
 
@@ -377,10 +418,41 @@ export interface RoofPatch {
 
 /** One planar face of a roof: a simple ring (with holes) and the plane `h = a * x + b * z + c` over it. */
 export interface RoofCell {
+  /**
+   * The ring is counter-clockwise. A winged roof's rings may carry collinear vertices: every vertex another face has on this face's edge is
+   * on the ring too, so neighbouring faces share their vertices and the welded mesh has no T-junction.
+   */
   ring: Vec2[];
   /** Holes (clockwise): only FLAT and SHED cells have any (a stairwell or a courtyard in the cap). */
   holes: Vec2[][];
   plane: [number, number, number];
+}
+
+/** Why a winged roof was refused (the flat fallback and the existing note stay; this says which limit it was). */
+export type WingRefusal = 'NOT_RECTILINEAR' | 'HOLES' | 'TOO_MANY_WINGS' | 'WING_TOO_NARROW' | 'DEGENERATE';
+
+/** One rectangular wing of a winged roof (S1b). The rectangle is the wing's full extent on the outer face (no overhang), counter-clockwise. */
+export interface RoofWing {
+  rect: Vec2[];
+  /** Unit vector of the ridge direction (home frame). */
+  axis: Vec2;
+  /** Extent along the ridge and across it (m). */
+  length: number;
+  width: number;
+  /** Half the span the planes rise over: across / 2 for a gable (hip: half the shorter side). */
+  halfSpan: number;
+  /** Top of this wing's ridge in the home frame (eave + halfSpan x tan pitch). */
+  ridgeY: number;
+  ridge: [Vec2, Vec2];
+  /** The largest wing (ties: the first in coordinate order). */
+  main: boolean;
+}
+
+/** A crease of a winged roof where two faces meet at equal heights: `RIDGE` (convex: ridges and hips) or `VALLEY` (concave). Collinear creases are merged. */
+export interface RoofCrease {
+  kind: 'RIDGE' | 'VALLEY';
+  a: Vec2;
+  b: Vec2;
 }
 
 export interface RoofResult {
@@ -403,10 +475,19 @@ export interface RoofResult {
   cells: RoofCell[];
   /** Parapet height on the patch's free runs (FLAT only), else null. */
   parapet: number | null;
-  /** Where a pitched roof meets the ridge: the two ends (GABLE, and HIP: the longest ridge segment); null otherwise. */
+  /** Where a pitched roof meets the ridge: the two ends (GABLE, and HIP: the longest ridge segment; a winged roof: the ridge of its highest wing, the one `ridgeY` is the height of); null otherwise. */
   ridgeLine: [Vec2, Vec2] | null;
   runs: RoofPatchRun[];
   notes: EnvelopeNote[];
+  /**
+   * S1b: the wings of a winged GABLE / HIP (a notched rectilinear plan split into rectangles, the roof the upper envelope of the wings); the
+   * main wing first. Absent / null for every other roof. Its faces may step (a gable end standing over a lower slope): the mesh closes those.
+   */
+  wings?: RoofWing[] | null;
+  /** S1b: ridges, hips and valleys of a winged roof (empty otherwise). */
+  creases?: RoofCrease[];
+  /** S1b: set when a winged roof was tried and refused: the flat fallback carries the old note and this says which limit it was. */
+  wingRefusal?: WingRefusal | null;
 }
 
 // ───────────────────────────── meshes ─────────────────────────────

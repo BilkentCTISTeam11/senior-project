@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { HOME_EXTERIOR_MAX_BYTES, HomeExteriorSchema, MaterialRefSchema } from './index';
+import { HOME_EXTERIOR_DOORS_MAX, HOME_EXTERIOR_MAX_BYTES, HomeExteriorSchema, MaterialRefSchema } from './index';
 
 const ok = { v: 1, roof: { type: 'GABLE' }, plot: { style: 'SUBURB', seed: 12345 } };
 const UUID = '0b6f8d3e-2c64-4c7a-9b0a-0d2f4e5a6b7c';
@@ -72,6 +72,40 @@ describe('HomeExteriorSchema', () => {
     expect(JSON.stringify(small).length).toBeLessThan(HOME_EXTERIOR_MAX_BYTES);
   });
 
+  it('P3-9 S1b: answers per scanned door (balcony / unscanned room / exterior door), keyed by opening id, strict and capped', () => {
+    const id = (i: number) => `0b6f8d3e-2c64-4c7a-9b0a-${String(i).padStart(12, '0')}`;
+    const doors = (d: object) => HomeExteriorSchema.safeParse({ v: 1, doors: d });
+    expect(doors({ [id(1)]: 'BALCONY', [id(2)]: 'UNSCANNED_ROOM', [id(3)]: 'EXTERIOR_DOOR' }).success).toBe(true);
+    expect(HomeExteriorSchema.parse({ v: 1, doors: { [UUID]: 'BALCONY' } }).doors).toEqual({ [UUID]: 'BALCONY' });
+    expect(doors({}).success).toBe(true);
+    // only the three answers; nothing else as a value
+    expect(doors({ [id(1)]: 'GARDEN' }).success).toBe(false);
+    expect(doors({ [id(1)]: true }).success).toBe(false);
+    expect(doors({ [id(1)]: { answer: 'BALCONY' } }).success).toBe(false);
+    // keys are opening ids (`RoomOpening.id` is any non-empty string, in practice a uuid): not empty, at most 64 characters like the per-level keys
+    expect(doors({ '': 'BALCONY' }).success).toBe(false);
+    expect(doors({ ['x'.repeat(65)]: 'BALCONY' }).success).toBe(false);
+    expect(doors({ ['x'.repeat(64)]: 'BALCONY' }).success).toBe(true);
+    // the count is capped
+    const many = (n: number) => Object.fromEntries(Array.from({ length: n }, (_, i) => [id(i), 'BALCONY']));
+    expect(HOME_EXTERIOR_DOORS_MAX).toBe(16);
+    expect(doors(many(HOME_EXTERIOR_DOORS_MAX)).success).toBe(true);
+    const over = doors(many(HOME_EXTERIOR_DOORS_MAX + 1));
+    expect(over.success).toBe(false);
+    expect(JSON.stringify(over.error?.issues)).toContain('EXTERIOR_DOORS_TOO_MANY');
+    // a full map still fits the byte cap next to a roof, finishes and a plot (the reason the cap is 3 kB and not 2 kB)
+    const full = { ...good(), doors: many(HOME_EXTERIOR_DOORS_MAX) };
+    expect(JSON.stringify(full).length).toBeLessThan(HOME_EXTERIOR_MAX_BYTES);
+    expect(HomeExteriorSchema.safeParse(full).success).toBe(true);
+    // even with 64-character ids (the longest a key may be) the full map fits next to a roof and a plot
+    const longIds = { v: 1, roof: { type: 'GABLE', pitchDeg: 30, overhang: 0.5, scope: 'TOP' }, plot: { style: 'SUBURB', seed: 9 }, doors: Object.fromEntries(Array.from({ length: HOME_EXTERIOR_DOORS_MAX }, (_, i) => [`${'x'.repeat(60)}${String(i).padStart(4, '0')}`, 'UNSCANNED_ROOM'])) };
+    expect(JSON.stringify(longIds).length).toBeLessThan(HOME_EXTERIOR_MAX_BYTES);
+    expect(HomeExteriorSchema.safeParse(longIds).success).toBe(true);
+    // the strict object still rejects unknown keys next to it, and an array is not a map
+    expect(HomeExteriorSchema.safeParse({ v: 1, doors: [UUID] }).success).toBe(false);
+    expect(HomeExteriorSchema.safeParse({ v: 1, door: { [UUID]: 'BALCONY' } }).success).toBe(false);
+  });
+
   it('holds no location: no address, coordinate or place field exists anywhere in the schema (KVKK / CON-12)', () => {
     const keys = new Set<string>();
     type Node = { _zod?: { def?: Def }; def?: Def };
@@ -88,7 +122,7 @@ describe('HomeExteriorSchema', () => {
     walk(HomeExteriorSchema as unknown as Node);
     expect([...keys].sort()).toEqual(
       // The MaterialRef fields (key, productId, variantId, colorHex) come in through the lazy finish reference.
-      ['accessible', 'byLevel', 'colorHex', 'depth', 'facade', 'fall', 'floorAboveGround', 'frames', 'ground', 'key', 'overhang', 'parapet', 'pitchDeg', 'plinth', 'plot', 'productId', 'ridge', 'roof', 'roofing', 'scope', 'seed', 'style', 'type', 'v', 'variantId', 'wall', 'width'].sort(),
+      ['accessible', 'byLevel', 'colorHex', 'depth', 'doors', 'facade', 'fall', 'floorAboveGround', 'frames', 'ground', 'key', 'overhang', 'parapet', 'pitchDeg', 'plinth', 'plot', 'productId', 'ridge', 'roof', 'roofing', 'scope', 'seed', 'style', 'type', 'v', 'variantId', 'wall', 'width'].sort(),
     );
     const forbidden = /address|adres|lat|lng|lon|coord|geo|location|city|street|parcel|ada|parsel|postal|zip|place/i;
     // `style: 'CITY'` is a value of a generic style enum, not a field; only field names are checked here.

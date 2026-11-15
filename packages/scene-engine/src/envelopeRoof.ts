@@ -12,12 +12,16 @@ import {
   type RoofPatch,
   type RoofPatchRun,
   type RoofResult,
+  type RoofCrease,
   type RoofSettings,
   type RoofType,
+  type RoofWing,
+  type WingRefusal,
 } from './envelopeTypes';
 import { along, boundaryIntervals, coveredRanges, edgesOf, finite, meanWidth, pointInPoly, rightNormal, subtractIntervals } from './envelopeGeometry';
 import { convexHull, intersectMulti, multiArea, offsetMulti, polyArea, simplifyRing, type MultiPoly2, type Poly2 } from './offsetRing';
 import { minAreaRect, signedArea } from './polygon';
+import { buildWingedRoof } from './envelopeWings';
 
 /** GABLE: the patch must fill at least this share of its oriented rectangle and have at most one reflex vertex. */
 const GABLE_MIN_FILL = 0.88;
@@ -153,13 +157,19 @@ function distToRing(p: Vec2, ring: readonly Vec2[]): number {
   return best;
 }
 
-/** The roof top height at a point (the cell that holds it, boundary points included), or null outside the roof. */
-export function roofHeightAt(cells: readonly RoofCell[], p: Vec2): number | null {
+/** The cell that holds a point (boundary points included), or null outside the roof. */
+export function roofCellAt(cells: readonly RoofCell[], p: Vec2): RoofCell | null {
   for (const c of cells) {
     const poly: Poly2 = [c.ring, ...c.holes];
-    if (pointInPoly(p, poly) || poly.some((r) => distToRing(p, r) < 1e-6)) return planeHeight(c, p);
+    if (pointInPoly(p, poly) || poly.some((r) => distToRing(p, r) < 1e-6)) return c;
   }
   return null;
+}
+
+/** The roof top height at a point (the cell that holds it, boundary points included), or null outside the roof. */
+export function roofHeightAt(cells: readonly RoofCell[], p: Vec2): number | null {
+  const c = roofCellAt(cells, p);
+  return c ? planeHeight(c, p) : null;
 }
 
 interface Built {
@@ -167,6 +177,20 @@ interface Built {
   grown: MultiPoly2;
   ridgeY: number;
   ridgeLine: [Vec2, Vec2] | null;
+  /** S1b: a winged roof's wings and creases. */
+  wings?: RoofWing[];
+  creases?: RoofCrease[];
+}
+
+/** S1b: a notched rectilinear patch (what the single gable / hip refuse) as wings; `built` or the limit that refused it. */
+function tryWinged(patch: RoofPatch, settings: RoofSettings, hip: boolean, tan: number): { built: Built } | { refusal: WingRefusal } {
+  try {
+    const w = buildWingedRoof({ polygon: patch.polygon, eave: patch.eaveY, tan, overhang: settings.overhang, hip, ridgeShort: settings.ridge === 'SHORT' });
+    if (!w.ok) return { refusal: w.refusal };
+    return { built: { cells: w.cells, grown: w.grown, ridgeY: w.ridgeY, ridgeLine: w.ridgeLine, wings: w.wings, creases: w.creases } };
+  } catch {
+    return { refusal: 'DEGENERATE' };
+  }
 }
 
 function grow(polygon: MultiPoly2, d: number): MultiPoly2 {
@@ -266,9 +290,13 @@ function buildShed(outer: readonly Vec2[], patch: Poly2, runs: readonly RoofPatc
  * P3-9 S1: the roof of one patch. A `TERRACE` patch is a flat cap with a parapet. A `ROOF` patch follows `settings`:
  * - FLAT: the cap (slab of the level's cap thickness) with a parapet on the free runs; never refused.
  * - SHED: one plane over any simple polygon, falling across the shorter side of the oriented rectangle (or `fall`).
- * - GABLE: the plane `h = eave + tan(p) * (half - |u - ridge|)` over the patch grown by the overhang, split at the ridge; refused with
- *   `ROOF_SHAPE_UNSUPPORTED` when the patch fills under 88 % of its oriented rectangle, has more than one reflex vertex or a hole.
- * - HIP: `h = eave + tan(p) * min(distance inside each edge)` over the convex hull; refused with `ROOF_NOT_CONVEX` under 97 % hull fill or a hole.
+ * - GABLE: the plane `h = eave + tan(p) * (half - |u - ridge|)` over the patch grown by the overhang, split at the ridge, when the patch fills at least
+ *   88 % of its oriented rectangle with at most one reflex vertex and no hole.
+ * - HIP: `h = eave + tan(p) * min(distance inside each edge)` over the convex hull, when the patch fills at least 97 % of its hull.
+ * - S1b, WINGS: what those two refuse (a notched plan: L, T, U, Z, stepped) is split into rectangular wings, each with its own ridge at the same eave
+ *   height, the roof the upper envelope of the wings (`envelopeWings.ts`: method and limits); `RoofResult.wings`, `creases`. Still refused with
+ *   `ROOF_SHAPE_UNSUPPORTED` / `ROOF_NOT_CONVEX` and `wingRefusal` naming the limit: a plan that is not rectilinear (4 degrees), a patch with a hole,
+ *   more than six wings, a wing under 1.5 m wide.
  * A refused (or failing) pitched roof falls back to FLAT with the refusal note: the user's choice is never overridden silently.
  * The plane meets the wall top (`eaveY`) at the wall face; the overhang continues the slope below it (the drip edge is `overhang * tan`
  * under the eave). The faces tile the grown patch; the slab is `ENVELOPE_ROOF_THICKNESS` thick (vertical). Notes: `ROOF_SCHEMATIC` always,
@@ -286,6 +314,7 @@ export function roofFor(patch: RoofPatch, settings: RoofSettings, rooms: readonl
   let built: Built | null = null;
   let type: RoofType = requested;
   let refusal: EnvelopeNoteCode | null = null;
+  let wingRefusal: WingRefusal | null = null;
 
   if (requested !== 'FLAT') {
     try {
@@ -295,12 +324,25 @@ export function roofFor(patch: RoofPatch, settings: RoofSettings, rooms: readonl
       const area = polyArea([cls]);
       if (requested === 'GABLE') {
         const rect = minAreaRect(cls);
-        if (patch.polygon.length > 1 || !(area / Math.max(1e-9, rect.length * rect.width) >= GABLE_MIN_FILL) || reflexCount(cls) > 1) refusal = 'ROOF_SHAPE_UNSUPPORTED';
-        else built = buildGable(outer, patch.polygon, patch.eaveY, tan, settings.overhang, settings.ridge === 'SHORT');
+        if (patch.polygon.length > 1 || !(area / Math.max(1e-9, rect.length * rect.width) >= GABLE_MIN_FILL) || reflexCount(cls) > 1) {
+          // S1b: a notched plan the single gable cannot close is split into rectangular wings (still refused with the old note where that cannot be done honestly)
+          const w = tryWinged(patch, settings, false, tan);
+          if ('built' in w) built = w.built;
+          else {
+            refusal = 'ROOF_SHAPE_UNSUPPORTED';
+            wingRefusal = w.refusal;
+          }
+        } else built = buildGable(outer, patch.polygon, patch.eaveY, tan, settings.overhang, settings.ridge === 'SHORT');
       } else if (requested === 'HIP') {
         const hullArea = Math.abs(signedArea(convexHull(cls)));
-        if (patch.polygon.length > 1 || !(area / Math.max(1e-9, hullArea) >= HIP_MIN_FILL)) refusal = 'ROOF_NOT_CONVEX';
-        else built = buildHip(outer, patch.eaveY, tan, settings.overhang);
+        if (patch.polygon.length > 1 || !(area / Math.max(1e-9, hullArea) >= HIP_MIN_FILL)) {
+          const w = tryWinged(patch, settings, true, tan);
+          if ('built' in w) built = w.built;
+          else {
+            refusal = 'ROOF_NOT_CONVEX';
+            wingRefusal = w.refusal;
+          }
+        } else built = buildHip(outer, patch.eaveY, tan, settings.overhang);
       } else {
         built = buildShed(outer, patch.polygon, patch.runs, patch.eaveY, tan, settings.overhang, settings.fall);
       }
@@ -337,6 +379,9 @@ export function roofFor(patch: RoofPatch, settings: RoofSettings, rooms: readonl
       ridgeLine: null,
       runs: patch.runs,
       notes,
+      wings: null,
+      creases: [],
+      wingRefusal,
     };
   }
 
@@ -372,6 +417,9 @@ export function roofFor(patch: RoofPatch, settings: RoofSettings, rooms: readonl
     ridgeLine: built.ridgeLine,
     runs: patch.runs,
     notes,
+    wings: built.wings ?? null,
+    creases: built.creases ?? [],
+    wingRefusal: null,
   };
 }
 

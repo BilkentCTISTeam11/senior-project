@@ -1,8 +1,8 @@
 import type { Vec2 } from '@keyif/scene-schema';
 import type { MeshData } from './extrude';
 import { offsetPolygon } from './offset';
-import { boxAlong, EnvelopeBuilder, solidRects, type Rect } from './envelopeBuilder';
-import { roofHeightAt } from './envelopeRoof';
+import { boxAlong, EnvelopeBuilder, snap, solidRects, type Rect } from './envelopeBuilder';
+import { roofCellAt, roofHeightAt } from './envelopeRoof';
 import { finite } from './envelopeGeometry';
 import {
   ENVELOPE_BAND_HEIGHT,
@@ -122,7 +122,97 @@ const quantKey = (p: Vec2): string => `${Math.round(p[0] * 1e5)},${Math.round(p[
 /** A cell's rings moved by `d` (outer rings out, holes in: plain mitres, for tiny `d`). */
 const growCell = (c: RoofCell, d: number): { rings: Vec2[][] } => ({ rings: [c.ring, ...c.holes].map((r) => (d === 0 ? r : offsetPolygon(r, d))) });
 
+/**
+ * S1b: the slab of a winged roof. Its faces share vertices exactly (T-junction free, `RoofCell.ring`), so the edge between two faces is either
+ * a crease (equal heights: nothing), a STEP (a gable end standing over a lower slope: the slab columns of the two sides differ, and the faces
+ * that bound the part of each column the other does not cover are added; where the step is higher than the slab is thick a plain wall
+ * (skin slot) closes the attic between the lower roof and the underside of the higher slab) or the rim of the footprint. Every vertical face is
+ * a ladder over the heights that any face has at its two ends, so the faces above and below share their vertices.
+ */
+function roofSlabWinged(s: Slots, roof: RoofResult, high: boolean): void {
+  const top = slot(s, 'roof');
+  const bottom = slot(s, 'soffit');
+  const skin = slot(s, 'skin');
+  const T = roof.thickness;
+  // One height per plan vertex and level: the faces of a crease meet at the same point only to within the vertex merge (a few micrometres, times
+  // the slope), which the 10 micrometre position grid could round to two heights; the heights of a vertex within 0.1 mm of each other are one.
+  const reps = new Map<string, number[]>();
+  const canon = (p: Vec2, h: number): number => {
+    const k = quantKey(p);
+    const l = reps.get(k) ?? [];
+    const hit = l.find((r) => Math.abs(r - h) < 1e-4);
+    if (hit !== undefined) return hit;
+    l.push(h);
+    reps.set(k, l);
+    return h;
+  };
+  const tops = new Map<RoofCell, Map<string, number>>();
+  for (const c of roof.cells) tops.set(c, new Map(c.ring.map((p) => [quantKey(p), canon(p, c.plane[0] * p[0] + c.plane[1] * p[1] + c.plane[2])] as [string, number])));
+  const hTop = (c: RoofCell, p: Vec2) => tops.get(c)!.get(quantKey(p))!;
+  const hBot = (c: RoofCell, p: Vec2) => hTop(c, p) - T;
+  const cols = new Map<string, number[]>();
+  const addCol = (p: Vec2, ...ys: number[]) => {
+    const k = quantKey(p);
+    const l = cols.get(k) ?? [];
+    for (const y of ys) l.push(snap(y));
+    cols.set(k, l);
+  };
+  const edges = new Map<string, { c: RoofCell; p: Vec2; q: Vec2 }>();
+  for (const c of roof.cells) {
+    const ys = c.ring.map((p) => hTop(c, p));
+    const tris = top.face([c.ring], c.plane, true, 0, undefined, true, ys);
+    if (high) bottom.face([c.ring], [c.plane[0], c.plane[1], c.plane[2] - T], false, 0, tris, true, ys.map((y) => y - T));
+    c.ring.forEach((p, i) => {
+      const q = c.ring[(i + 1) % c.ring.length]!;
+      addCol(p, hTop(c, p), hBot(c, p));
+      edges.set(`${quantKey(p)}>${quantKey(q)}`, { c, p, q });
+    });
+  }
+  /** The heights at `p` between `lo` and `hi` (both included): the faces above and below share these vertices. */
+  const chain = (p: Vec2, lo: number, hi: number): number[] => {
+    const a = snap(lo), b = snap(hi);
+    const mid = (cols.get(quantKey(p)) ?? []).filter((y) => y > a + 1e-9 && y < b - 1e-9);
+    return [a, ...[...new Set(mid)].sort((x, y) => x - y), b];
+  };
+  for (const [key, e] of edges) {
+    const [kp, kq] = key.split('>') as [string, string];
+    const l = Math.hypot(e.q[0] - e.p[0], e.q[1] - e.p[1]);
+    if (l < 1e-9) continue;
+    const right: Vec2 = [(e.q[1] - e.p[1]) / l, -(e.q[0] - e.p[0]) / l];
+    const left: Vec2 = [-right[0], -right[1]];
+    const opp = edges.get(`${kq}>${kp}`);
+    if (!opp) {
+      // the rim of the footprint
+      top.ladder(e.p, e.q, chain(e.p, hBot(e.c, e.p), hTop(e.c, e.p)), chain(e.q, hBot(e.c, e.q), hTop(e.c, e.q)), right);
+      continue;
+    }
+    if (kp > kq) continue;
+    const L = e.c, R = opp.c;
+    const dp = hTop(L, e.p) - hTop(R, e.p), dq = hTop(L, e.q) - hTop(R, e.q);
+    if (Math.abs(dp) < 1e-7 && Math.abs(dq) < 1e-7) continue; // a crease
+    const hiL = dp + dq > 0;
+    const H = hiL ? L : R, Lo = hiL ? R : L;
+    const toLow = hiL ? right : left; // the side of the lower slab
+    const toHigh: Vec2 = [-toLow[0], -toLow[1]];
+    const overlap = (Math.abs(dp) + Math.abs(dq)) / 2 <= T + 1e-9;
+    // the higher slab's side above the lower slab's top, facing the low side
+    const hiBottom = (p: Vec2) => (overlap ? hTop(Lo, p) : hBot(H, p));
+    top.ladder(e.p, e.q, chain(e.p, hiBottom(e.p), hTop(H, e.p)), chain(e.q, hiBottom(e.q), hTop(H, e.q)), toLow);
+    if (high) {
+      // the lower slab's side below the higher slab's underside, facing the high side
+      const loTop = (p: Vec2) => (overlap ? hBot(H, p) : hTop(Lo, p));
+      bottom.ladder(e.p, e.q, chain(e.p, hBot(Lo, e.p), loTop(e.p)), chain(e.q, hBot(Lo, e.q), loTop(e.q)), toHigh);
+    }
+    if (!overlap) {
+      // the gable end between the lower roof and the underside of the higher slab (a wall, like the gable ends along the runs)
+      const n: V3 = [toLow[0], 0, toLow[1]];
+      skin.quad([e.p[0], hTop(Lo, e.p), e.p[1]], [e.q[0], hTop(Lo, e.q), e.q[1]], [e.q[0], hBot(H, e.q), e.q[1]], [e.p[0], hBot(H, e.p), e.p[1]], n);
+    }
+  }
+}
+
 function roofSlab(s: Slots, roof: RoofResult, high: boolean): void {
+  if (roof.wings) return roofSlabWinged(s, roof, high);
   const top = slot(s, 'roof');
   const bottom = slot(s, 'soffit');
   const T = roof.thickness;
@@ -156,6 +246,7 @@ function roofSlab(s: Slots, roof: RoofResult, high: boolean): void {
 function roofWalls(s: Slots, roof: RoofResult): void {
   if (roof.type === 'FLAT') return;
   const skin = slot(s, 'skin');
+  const winged = !!roof.wings;
   for (const run of roof.runs) {
     const len = Math.hypot(run.b[0] - run.a[0], run.b[1] - run.a[1]);
     if (len < 1e-3) continue;
@@ -178,7 +269,20 @@ function roofWalls(s: Slots, roof: RoofResult): void {
     for (let i = 0; i + 1 < ss.length; i++) {
       if (ss[i + 1]! - ss[i]! < 1e-6) continue;
       const p = at(ss[i]!), q = at(ss[i + 1]!);
-      const hp = hOf(p), hq = hOf(q);
+      let hp = hOf(p), hq = hOf(q);
+      if (winged) {
+        // a winged roof can step at a wall: take the face just inside the piece's middle (the plane is exact along the whole piece)
+        const mid: Vec2 = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
+        let plane: RoofCell['plane'] | null = null;
+        for (const d of [1e-4, 0.02, 0.05, 0.1, 0.2]) {
+          const hit = roofCellAt(roof.cells, [mid[0] - run.normal[0] * d, mid[1] - run.normal[1] * d]);
+          if (hit) { plane = hit.plane; break; }
+        }
+        if (plane) {
+          hp = Math.max(roof.eaveY, plane[0] * p[0] + plane[1] * p[1] + plane[2]);
+          hq = Math.max(roof.eaveY, plane[0] * q[0] + plane[1] * q[1] + plane[2]);
+        }
+      }
       if (hp <= roof.eaveY + 1e-4 && hq <= roof.eaveY + 1e-4) continue;
       skin.quad([p[0], roof.eaveY, p[1]], [q[0], roof.eaveY, q[1]], [q[0], hq, q[1]], [p[0], hp, p[1]], [run.normal[0], 0, run.normal[1]]);
     }

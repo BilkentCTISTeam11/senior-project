@@ -2275,6 +2275,22 @@
               {
                 "additionalProperties": false,
                 "properties": {
+                  "doors": {
+                    "additionalProperties": {
+                      "enum": [
+                        "BALCONY",
+                        "UNSCANNED_ROOM",
+                        "EXTERIOR_DOOR"
+                      ],
+                      "type": "string"
+                    },
+                    "propertyNames": {
+                      "maxLength": 64,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "type": "object"
+                  },
                   "facade": {
                     "additionalProperties": false,
                     "properties": {
@@ -8281,6 +8297,22 @@
               {
                 "additionalProperties": false,
                 "properties": {
+                  "doors": {
+                    "additionalProperties": {
+                      "enum": [
+                        "BALCONY",
+                        "UNSCANNED_ROOM",
+                        "EXTERIOR_DOOR"
+                      ],
+                      "type": "string"
+                    },
+                    "propertyNames": {
+                      "maxLength": 64,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "type": "object"
+                  },
                   "facade": {
                     "additionalProperties": false,
                     "properties": {
@@ -17495,6 +17527,22 @@
               {
                 "additionalProperties": false,
                 "properties": {
+                  "doors": {
+                    "additionalProperties": {
+                      "enum": [
+                        "BALCONY",
+                        "UNSCANNED_ROOM",
+                        "EXTERIOR_DOOR"
+                      ],
+                      "type": "string"
+                    },
+                    "propertyNames": {
+                      "maxLength": 64,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "type": "object"
+                  },
                   "facade": {
                     "additionalProperties": false,
                     "properties": {

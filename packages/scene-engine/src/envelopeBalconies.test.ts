@@ -139,8 +139,10 @@ describe('balconies', () => {
     expect(b.notes.some((n) => n.code === 'CANTILEVER_DEPTH')).toBe(false);
   });
 
-  it('a door to an unscanned balcony gets a French-balcony guard and the hint, and no slab is invented', () => {
-    const { env, list } = run(building());
+  it('a door to an unscanned balcony is asked about (S1b): without an answer there is no guard, with BALCONY a French-balcony guard and the hint, and no slab is invented', () => {
+    expect(run(building()).list).toEqual([]);
+    expect(run(building()).env.undecidedDoors.map((d) => d.openingId)).toEqual(['door']);
+    const { env, list } = run(building(), {}, { ...t, doorAnswers: { door: 'BALCONY' } });
     expect(list).toHaveLength(1);
     const f = list[0]!;
     expect(f.kind).toBe('FRENCH_GUARD');
@@ -164,7 +166,8 @@ describe('balconies', () => {
     expect(run(ground).list).toEqual([]);
     // the same door on the 6th floor (floorAboveGround counts); the first door of the lowest level is the entrance and stays free
     const two = home([room({ id: 'g', x: 0, z: 0, w: 6, d: 4, openings: [door('e'), { ...door('d2'), offset: 0.2 }] })], 1);
-    const lifted = run(two, {}, { ...t, floorAboveGround: 15 }).list;
+    expect(run(two, {}, { ...t, floorAboveGround: 15 }).list).toEqual([]); // S1b: d2 is undecided until the user answers
+    const lifted = run(two, {}, { ...t, floorAboveGround: 15, doorAnswers: { d2: 'BALCONY', e: 'BALCONY' } }).list; // an answer for the entrance is stale
     expect(lifted.map((x) => x.french?.openingId)).toEqual(['g:d2:0']);
   });
 
@@ -195,8 +198,10 @@ describe('balconies', () => {
     }
   });
 
-  it('the Evim home has no OUTDOOR space: its three upper doors on the facade without a balcony get guards, its balcony door (onto the terrace) does not', () => {
-    const { list } = run(evim as unknown as DollhouseInput);
+  it('the Evim home has no OUTDOOR space: its three upper doors without a balcony are undecided (no guard), answered BALCONY they get guards, its balcony door (onto the terrace) never does', () => {
+    expect(run(evim as unknown as DollhouseInput).list).toEqual([]);
+    const ids = ['37db96db-a1e6-4565-ac87-5edcca275292', '4334d2f6-a8ad-44e1-b42a-05ec1c6aad14', '4d7b2406-19e4-460d-983b-0e296f5d4634'];
+    const { list } = run(evim as unknown as DollhouseInput, {}, { ...t, doorAnswers: Object.fromEntries([...ids, 'f110dda9-5e64-46eb-8ab5-686147d88cf9'].map((id) => [id, 'BALCONY' as const])) });
     expect(list.every((b) => b.kind === 'FRENCH_GUARD')).toBe(true);
     expect(list.map((b) => b.french!.openingId.split(':')[1]).sort()).toEqual(['37db96db-a1e6-4565-ac87-5edcca275292', '4334d2f6-a8ad-44e1-b42a-05ec1c6aad14', '4d7b2406-19e4-460d-983b-0e296f5d4634']);
     expect(list.every((b) => b.slab === null && b.hint === 'BALCONY_NOT_SCANNED')).toBe(true);

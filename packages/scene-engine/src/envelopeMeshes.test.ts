@@ -173,11 +173,17 @@ describe('envelopeMeshes: roofs', () => {
     for (const mesh of solid) validMesh(mesh);
   });
 
-  it('a pitched roof of a refused shape is the flat fallback, closed as well', () => {
+  it('S1b: a gable on an L shape is a winged roof, closed; a pitched roof of a shape that stays refused (a diagonal wall) is the flat fallback, closed as well', () => {
     const l = buildEnvelope(home([room({ id: 'a', x: 0, z: 0, w: 10, d: 6, polygon: [[0, 0], [10, 0], [10, 3], [4, 3], [4, 6], [0, 6]] })], 1), t);
     const roofs = buildRoofs(l, roofOf('GABLE'));
-    expect(roofs[0]!.fallback).toBe(true);
-    const s = slotsOf(envelopeMeshes(l, [], roofs, roofOf('GABLE'), 'HIGH'), 'L0');
+    expect(roofs[0]!.fallback).toBe(false);
+    expect(roofs[0]!.wings).toHaveLength(2);
+    const w = slotsOf(envelopeMeshes(l, [], roofs, roofOf('GABLE'), 'HIGH'), 'L0');
+    expect(edgeUses([w.roof!, w.soffit!]).bad).toBe(0);
+    const diag = buildEnvelope(home([room({ id: 'a', x: 0, z: 0, w: 10, d: 6, polygon: [[0, 0], [10, 0], [10, 3], [4, 3], [4, 6], [2, 7], [0, 6]] })], 1), t);
+    const flat = buildRoofs(diag, roofOf('GABLE'));
+    expect(flat[0]!.fallback).toBe(true);
+    const s = slotsOf(envelopeMeshes(diag, [], flat, roofOf('GABLE'), 'HIGH'), 'L0');
     expect(edgeUses([s.roof!, s.soffit!]).bad).toBe(0);
   });
 
@@ -225,8 +231,8 @@ describe('envelopeMeshes: balconies', () => {
   const door = opening('door', { wallIndex: 2, type: 'DOOR', width: 0.9, height: 2.1, offset: 3 });
   const outdoor = (over: Partial<Parameters<typeof room>[0]> = {}) => room({ id: 'b', kind: 'OUTDOOR', roomType: 'OUTDOOR', levelId: 'L1', x: 2, z: 6, w: 3.6, d: 1.8, ceiling: 2.4, ...over });
   const base = (extra = [outdoor()]) => home([room({ id: 'g', levelId: 'L0', x: 0, z: 0, w: 8, d: 6 }), room({ id: 'u', levelId: 'L1', x: 0, z: 0, w: 8, d: 6, openings: [door] }), ...extra], 2);
-  const run = (h: DollhouseInput, style: 'SOLID' | 'RAILING' = 'SOLID') => {
-    const env = buildEnvelope(h, t);
+  const run = (h: DollhouseInput, style: 'SOLID' | 'RAILING' = 'SOLID', doorAnswers?: Record<string, 'BALCONY'>) => {
+    const env = buildEnvelope(h, { ...t, doorAnswers });
     const b = balconies(h, env, { guardStyle: style });
     return { env, b, m: envelopeMeshes(env, b, [], null, 'HIGH') };
   };
@@ -283,8 +289,10 @@ describe('envelopeMeshes: balconies', () => {
     expect(area(s.band, (cy) => Math.abs(cy - (2.8 + 2.4 + 0.1)) < 1e-6)).toBeGreaterThan(3.6 * 1.8 - 0.01);
   });
 
-  it('a French guard across an unscanned balcony door is a railing at the opening, 1.10 m high, and no slab', () => {
-    const { b, m } = run(base([]));
+  it('a French guard across an unscanned balcony door (answered BALCONY) is a railing at the opening, 1.10 m high, and no slab; unanswered there is none', () => {
+    expect(run(base([])).b).toEqual([]); // S1b: asked, not invented
+    expect(slotsOf(run(base([])).m, 'L1').guard).toBeUndefined();
+    const { b, m } = run(base([]), 'SOLID', { [door.id]: 'BALCONY' });
     expect(b).toHaveLength(1);
     expect(b[0]!.kind).toBe('FRENCH_GUARD');
     const s = slotsOf(m, 'L1');
@@ -348,7 +356,7 @@ describe('envelopeMeshes: budgets, purity, motion', () => {
   });
 
   it('never throws on empty or broken input', () => {
-    expect(envelopeMeshes({ thickness: { value: 0.3, source: 'DEFAULT' }, floorAboveGround: 0, levels: [], segments: [], entrance: null, notes: [] }, [], [], null, 'HIGH')).toEqual({ detail: 'HIGH', levels: [] });
+    expect(envelopeMeshes({ thickness: { value: 0.3, source: 'DEFAULT' }, floorAboveGround: 0, levels: [], segments: [], entrance: null, undecidedDoors: [], staleDoorAnswers: [], notes: [] }, [], [], null, 'HIGH')).toEqual({ detail: 'HIGH', levels: [] });
     const e = buildEnvelope(home([room({ id: 'a', x: 0, z: 0, w: 4, d: 4 })], 1), t);
     const roofs = buildRoofs(e, null).map((r) => ({ ...r, cells: [{ ring: [[Number.NaN, 0], [1, 0], [1, 1]] as Vec2[], holes: [], plane: [0, 0, Number.NaN] as [number, number, number] }] }));
     const bad = [{ id: 'x', spaceId: 'x', levelId: 'L0', kind: 'OPEN', support: 'CANTILEVER', slab: [[0, 0], [Number.NaN, 1], [2, 2]], slabY: 1, slabThickness: 0.15, depth: 1, edges: [], segmentIds: [], guard: null, glazedHeight: null, hint: null, french: null, notes: [] }] as never;

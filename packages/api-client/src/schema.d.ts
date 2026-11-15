@@ -6015,6 +6015,9 @@ export interface components {
             customName: string | null;
             /** @description P3-9: the exterior settings of the outside view (roof, facade, ground, plot), as stored after `HomeExteriorSchema` of @keyif/scene-schema (defaults filled in, e.g. `roof.scope`); null = not set, show the derived defaults (also when the stored value is not readable by this API version). Detail only: the homes list and every public share view omit it. Opening ids inside it are not validated against the rooms; the engine reports a stale one. */
             exterior: {
+                doors?: {
+                    [key: string]: "BALCONY" | "UNSCANNED_ROOM" | "EXTERIOR_DOOR";
+                };
                 facade?: {
                     byLevel?: {
                         [key: string]: {
@@ -7719,6 +7722,9 @@ export interface components {
             customName: string | null;
             /** @description P3-9: the exterior settings of the outside view (roof, facade, ground, plot), as stored after `HomeExteriorSchema` of @keyif/scene-schema (defaults filled in, e.g. `roof.scope`); null = not set, show the derived defaults (also when the stored value is not readable by this API version). Detail only: the homes list and every public share view omit it. Opening ids inside it are not validated against the rooms; the engine reports a stale one. */
             exterior: {
+                doors?: {
+                    [key: string]: "BALCONY" | "UNSCANNED_ROOM" | "EXTERIOR_DOOR";
+                };
                 facade?: {
                     byLevel?: {
                         [key: string]: {
@@ -10181,6 +10187,9 @@ export interface components {
             baseUpdatedAt?: string;
             /** @description P3-9: the exterior settings of the outside view (roof, facade, ground, plot; later per-door answers by opening id). An object REPLACES the stored one (never merged) and must be valid for `HomeExteriorSchema` of @keyif/scene-schema, strict (an unknown key such as an address is refused) and at most 2048 bytes serialised, else 400 EXTERIOR_INVALID with `details: { path, reason }` of the first issue; `null` clears it (derived defaults); absent leaves it unchanged. Opening ids named inside it are not checked against the home’s rooms here (a stale one is reported by the engine). A write bumps `updatedAt` like any other field. */
             exterior?: {
+                doors?: {
+                    [key: string]: "BALCONY" | "UNSCANNED_ROOM" | "EXTERIOR_DOOR";
+                };
                 facade?: {
                     byLevel?: {
                         [key: string]: {

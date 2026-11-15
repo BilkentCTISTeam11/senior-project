@@ -1487,8 +1487,8 @@ describe('homes', () => {
       await bad('x', '');
       await bad([], '');
       await bad(5, '');
-      await bad({ v: 1, facade: { wall: { key: 'a'.repeat(2100) } } }, '', 'EXTERIOR_TOO_LARGE');
-      await bad({ v: 1, facade: { wall: { key: 'ş'.repeat(1100) } } }, '', 'EXTERIOR_TOO_LARGE'); // bytes, not characters
+      await bad({ v: 1, facade: { wall: { key: 'a'.repeat(3200) } } }, '', 'EXTERIOR_TOO_LARGE');
+      await bad({ v: 1, facade: { wall: { key: 'ş'.repeat(1700) } } }, '', 'EXTERIOR_TOO_LARGE'); // bytes, not characters
       const after = await home(u, a.homeId);
       expect(after.exterior).toBeNull();
       expect(after.updatedAt).toBe(before.updatedAt); // refused before the lock: not even a version bump

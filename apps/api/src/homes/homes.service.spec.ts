@@ -413,7 +413,7 @@ describe('HomesService.updateHome exterior (P3-9 S5)', () => {
 
   it('refuses an object over the byte cap with EXTERIOR_INVALID / EXTERIOR_TOO_LARGE', async () => {
     const { service, transaction } = writer();
-    const r = await refusal(service.updateHome('user', 'home', { exterior: { v: 1, facade: { wall: { key: 'ş'.repeat(1100) } } } }));
+    const r = await refusal(service.updateHome('user', 'home', { exterior: { v: 1, facade: { wall: { key: 'ş'.repeat(1700) } } } }));
     expect(r.details.reason).toBe('EXTERIOR_TOO_LARGE');
     expect(transaction).not.toHaveBeenCalled();
   });

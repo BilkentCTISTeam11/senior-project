@@ -92,18 +92,22 @@ describe('buildEnvelope / facadeSegments on the Evim stair home', () => {
     }
   });
 
-  it('(b) every window and door of an exterior wall lands on exactly one facade segment, and none from an interior wall does', () => {
+  it('(b) every window and door of an exterior wall lands on exactly one facade segment, and none from an interior wall does (the three doors asked about are answered here)', () => {
     const exterior = exteriorOpenings(EVIM, (id) => env.levels.find((l) => l.levelId === id)!.outer, 0.3);
+    // S1b: the three upper doors that open to an unscanned side are drawn only once the user said EXTERIOR_DOOR; undecided they are plain wall
+    const answered = buildEnvelope(EVIM, { wallThickness: 0.3, ...NO_STAIRS, doorAnswers: Object.fromEntries(env.undecidedDoors.map((d) => [d.openingId, 'EXTERIOR_DOOR' as const])) });
+    expect(env.undecidedDoors).toHaveLength(3);
+    expect(env.segments.flatMap((s) => s.openings).length + 3).toBe(answered.segments.flatMap((s) => s.openings).length);
     const landed = new Map<string, FacadeOpening[]>();
-    for (const s of env.segments) for (const o of s.openings) landed.set(o.openingId, [...(landed.get(o.openingId) ?? []), o]);
+    for (const s of answered.segments) for (const o of s.openings) landed.set(o.openingId, [...(landed.get(o.openingId) ?? []), o]);
     // exactly the exterior set
     expect([...landed.keys()].sort()).toEqual([...exterior.keys()].sort());
     expect(exterior.size).toBeGreaterThan(3);
     for (const [id, list] of landed) expect(list, id).toHaveLength(1);
     // all of them are windows, doors or passages of the scan
-    for (const s of env.segments) for (const o of s.openings) expect(['WINDOW', 'DOOR', 'OPENING']).toContain(o.type);
+    for (const s of answered.segments) for (const o of s.openings) expect(['WINDOW', 'DOOR', 'OPENING']).toContain(o.type);
     // it carries the scanned width: the piece spans the scanned width (no clipping on Evim)
-    for (const s of env.segments) for (const o of s.openings) {
+    for (const s of answered.segments) for (const o of s.openings) {
       const sp = EVIM.spaces.find((x) => x.id === o.spaceId)!;
       const sc = sp.room.openings.find((x) => x.id === o.openingId)!;
       // the piece spans at most the scanned width (an opening that is partly on an interior stretch is clipped, with a note on the segment)

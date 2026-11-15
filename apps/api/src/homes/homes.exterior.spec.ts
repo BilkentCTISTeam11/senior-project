@@ -49,15 +49,15 @@ describe('home exterior (P3-9 S5): the body is validated by HomeExteriorSchema a
   });
 
   it('enforces the byte cap, counted in UTF-8 bytes (not UTF-16 units)', () => {
-    const wide = { v: 1, facade: { wall: { key: 'ş'.repeat(1100) } } };
+    const wide = { v: 1, facade: { wall: { key: 'ş'.repeat(1700) } } };
     expect(JSON.stringify(wide).length).toBeLessThan(HOME_EXTERIOR_MAX_BYTES);
     expect(jsonByteLength(wide)).toBeGreaterThan(HOME_EXTERIOR_MAX_BYTES);
     expect(HomeExteriorSchema.safeParse(wide).success).toBe(true); // the schema alone would let it through
     const r = refused(wide);
     expect(r.code).toBe('EXTERIOR_INVALID');
     expect(r.details.reason).toBe('EXTERIOR_TOO_LARGE');
-    expect(refused({ v: 1, facade: { wall: { key: 'a'.repeat(2100) } } }).details.reason).toBe('EXTERIOR_TOO_LARGE');
-    const fits = { v: 1, facade: { wall: { key: 'a'.repeat(1800) } } };
+    expect(refused({ v: 1, facade: { wall: { key: 'a'.repeat(3200) } } }).details.reason).toBe('EXTERIOR_TOO_LARGE');
+    const fits = { v: 1, facade: { wall: { key: 'a'.repeat(2800) } } };
     expect(parseHomeExteriorInput(fits)).toEqual(fits);
   });
 

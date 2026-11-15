@@ -16,6 +16,7 @@ import {
   type FacadeOpeningKind,
   type FacadeProfilePart,
   type FacadeSegment,
+  type UndecidedDoor,
 } from './envelopeTypes';
 import { boundaryIntervals, coveredRanges, edgesOf, finite, pointInMulti, rightNormal, type Edge } from './envelopeGeometry';
 import { envelopeLevels, resolveWallThickness } from './envelopeLevels';
@@ -481,28 +482,85 @@ export function facadeSegments(lv: EnvelopeLevel, input: DollhouseInput, o: Faca
  * P3-9 S1: the entrance: the first door (input order, then the room's opening order) of the LOWEST level that lies on the facade and
  * opens onto no balcony or terrace; folding glazing and passages never count (`isEntranceOpening`). It defines the generic "front" (road,
  * driveway side). `null` when the lowest level has none: the surroundings seed decides.
+ * S1b: a door the user marked `EXTERIOR_DOOR` on the lowest level is preferred over the first door; a door marked `BALCONY` never counts.
  */
 export function entranceOf(env: Pick<Envelope, 'levels' | 'segments'>, input: DollhouseInput): EnvelopeEntrance | null {
   const lowest = env.levels[0];
   if (!lowest) return null;
   const order = new Map(input.spaces.map((s, i) => [s.id, i]));
   const slot = (spaceId: string, openingId: string) => input.spaces.find((s) => s.id === spaceId)?.room.openings.findIndex((x) => x.id === openingId) ?? 0;
-  let best: { seg: FacadeSegment; o: FacadeOpening; key: [number, number, number] } | null = null;
+  let best: { seg: FacadeSegment; o: FacadeOpening; key: [number, number, number, number] } | null = null;
   for (const seg of env.segments) {
     if (seg.levelId !== lowest.levelId) continue;
     for (const o of seg.openings) {
-      if (o.type !== 'DOOR' || o.opensOnto !== null || !(o.kind === 'DOOR' || o.kind === 'SLIDING' || o.kind === 'ENTRANCE')) continue;
-      const key: [number, number, number] = [order.get(o.spaceId) ?? 1e9, slot(o.spaceId, o.openingId), o.part];
-      const better = !best || key[0] < best.key[0] || (key[0] === best.key[0] && (key[1] < best.key[1] || (key[1] === best.key[1] && key[2] < best.key[2])));
-      if (better) best = { seg, o, key };
+      if (o.type !== 'DOOR' || o.opensOnto !== null || !(o.kind === 'DOOR' || o.kind === 'SLIDING' || o.kind === 'ENTRANCE') || o.answer === 'BALCONY') continue;
+      const key: [number, number, number, number] = [o.answer === 'EXTERIOR_DOOR' ? 0 : 1, order.get(o.spaceId) ?? 1e9, slot(o.spaceId, o.openingId), o.part];
+      const first = best ? key.findIndex((k, i) => k !== best!.key[i]) : -1;
+      if (!best || (first >= 0 && key[first]! < best.key[first]!)) best = { seg, o, key };
     }
   }
   return best ? { segmentId: best.seg.id, openingId: best.o.id, scannedOpeningId: best.o.openingId, spaceId: best.o.spaceId, levelId: lowest.levelId } : null;
 }
 
+/** A scanned door the user can be asked about: a DOOR that opens onto no scanned outdoor space or terrace, on a floor above the ground, that is not the entrance. */
+interface Askable {
+  openingId: string;
+  spaceId: string;
+  pieces: { seg: FacadeSegment; op: FacadeOpening }[];
+}
+
+const DOOR_ANSWERS: ReadonlySet<string> = new Set(['BALCONY', 'UNSCANNED_ROOM', 'EXTERIOR_DOOR']);
+
+/**
+ * S1b: applies the per-door answers to the segments of a freshly built envelope (mutates those segments only): an unanswered or
+ * `UNSCANNED_ROOM` door leaves the facade (plain wall), `BALCONY` / `EXTERIOR_DOOR` keep their aperture and carry the answer. Returns the
+ * undecided doors (in space order, then opening order) and the stale keys (sorted).
+ */
+function applyDoorAnswers(levels: EnvelopeLevel[], segments: FacadeSegment[], input: DollhouseInput, o: EnvelopeOptions): { undecided: UndecidedDoor[]; stale: string[] } {
+  const answers = o.doorAnswers ?? {};
+  const has = (k: string) => Object.prototype.hasOwnProperty.call(answers, k);
+  const lowestFloor = Math.min(...levels.flatMap((l) => l.rooms.map((r) => r.y0)));
+  const groundY = (finite(lowestFloor) ? lowestFloor : 0) - Math.max(0, o.floorAboveGround ?? 0);
+  const entrance = entranceOf({ levels, segments }, input);
+  const order = new Map(input.spaces.map((s, i) => [s.id, i]));
+  const slot = (spaceId: string, openingId: string) => input.spaces.find((s) => s.id === spaceId)?.room.openings.findIndex((x) => x.id === openingId) ?? 0;
+  const askable = new Map<string, Askable>();
+  for (const seg of segments) {
+    for (const op of seg.openings) {
+      if (op.type !== 'DOOR' || op.opensOnto !== null || op.kind === 'PASSAGE') continue;
+      if (!(op.y0 - op.sill - groundY > GROUND_STEP)) continue;
+      if (entrance && op.openingId === entrance.scannedOpeningId) continue; // the default entrance is never asked
+      const a = askable.get(op.openingId) ?? { openingId: op.openingId, spaceId: op.spaceId, pieces: [] };
+      a.pieces.push({ seg, op });
+      askable.set(op.openingId, a);
+    }
+  }
+  const undecided: UndecidedDoor[] = [];
+  const drop = new Set<FacadeOpening>();
+  const list = [...askable.values()].sort((x, y) => (order.get(x.spaceId) ?? 1e9) - (order.get(y.spaceId) ?? 1e9) || slot(x.spaceId, x.openingId) - slot(y.spaceId, y.openingId));
+  for (const a of list) {
+    const given = has(a.openingId) ? (answers[a.openingId] as string) : undefined;
+    const answer = given !== undefined && DOOR_ANSWERS.has(given) ? (given as 'BALCONY' | 'UNSCANNED_ROOM' | 'EXTERIOR_DOOR') : undefined; // an unknown value is ignored
+    if (answer === 'BALCONY' || answer === 'EXTERIOR_DOOR') {
+      for (const p of a.pieces) p.op.answer = answer;
+      continue;
+    }
+    for (const p of a.pieces) drop.add(p.op);
+    if (answer === undefined) {
+      const first = a.pieces[0]!;
+      undecided.push({ openingId: a.openingId, spaceId: a.spaceId, levelId: first.seg.levelId, segmentId: first.seg.id, width: a.pieces.reduce((sum, p) => sum + (p.op.u1 - p.op.u0), 0) });
+    }
+  }
+  if (drop.size > 0) for (const seg of segments) if (seg.openings.some((x) => drop.has(x))) seg.openings = seg.openings.filter((x) => !drop.has(x));
+  const stale = Object.keys(answers).filter((k) => !askable.has(k) || !DOOR_ANSWERS.has(answers[k] as string)).sort();
+  return { undecided, stale };
+}
+
 /**
  * P3-9 S1: the whole envelope of a home: its levels (`envelopeLevels`), their facade segments bottom-up (an upper skin starts where the
- * storey below ends), the entrance (its opening takes the kind `ENTRANCE`) and the notes. Pure and deterministic; never throws.
+ * storey below ends), the entrance (its opening takes the kind `ENTRANCE`) and the notes. S1b: the doors that open to an unscanned side are
+ * asked about (`o.doorAnswers`): an unanswered or `UNSCANNED_ROOM` door is plain wall, an unanswered one is listed in `undecidedDoors`, an answer
+ * that no longer applies in `staleDoorAnswers`. Pure and deterministic; never throws.
  */
 export function buildEnvelope(input: DollhouseInput, o: EnvelopeOptions = {}): Envelope {
   const levels = envelopeLevels(input, o);
@@ -514,6 +572,7 @@ export function buildEnvelope(input: DollhouseInput, o: EnvelopeOptions = {}): E
     segments.push(...segs);
     below = segs;
   }
+  const { undecided, stale } = applyDoorAnswers(levels, segments, input, o);
   const entrance = entranceOf({ levels, segments }, input);
   if (entrance) {
     const seg = segments.find((s) => s.id === entrance.segmentId);
@@ -521,5 +580,7 @@ export function buildEnvelope(input: DollhouseInput, o: EnvelopeOptions = {}): E
   }
   const notes: EnvelopeNote[] = [];
   if (thickness.source === 'DEFAULT') notes.push({ code: 'WALL_THICKNESS_DEFAULT', value: thickness.value });
-  return { thickness, floorAboveGround: Math.max(0, o.floorAboveGround ?? 0), levels, segments, entrance, notes };
+  for (const d of undecided) notes.push({ code: 'DOOR_UNDECIDED', levelId: d.levelId, spaceId: d.spaceId, segmentId: d.segmentId, openingId: d.openingId, value: d.width });
+  for (const k of stale) notes.push({ code: 'DOOR_ANSWER_STALE', openingId: k });
+  return { thickness, floorAboveGround: Math.max(0, o.floorAboveGround ?? 0), levels, segments, entrance, undecidedDoors: undecided, staleDoorAnswers: stale, notes };
 }
