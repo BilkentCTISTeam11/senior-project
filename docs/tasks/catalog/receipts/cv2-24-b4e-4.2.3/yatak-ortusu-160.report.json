@@ -1,0 +1,329 @@
+{
+ "bbox": {
+  "max": [
+   0.926681,
+   0.448107,
+   1.053696
+  ],
+  "min": [
+   -0.926681,
+   0,
+   -1.053696
+  ]
+ },
+ "blender": "4.2.3",
+ "clothSize": {
+  "l": 2.408,
+  "w": 2.4
+ },
+ "colourway": "pike-beyaz",
+ "facts": {
+  "clearance": {
+   "ahsap-karyola": {
+    "box": "ahsap-karyola:leg",
+    "minM": 0.006
+   },
+   "baza-kapitone": {
+    "box": "baza-kapitone:base",
+    "minM": 0.006
+   },
+   "dosemeli-cerceve": {
+    "box": "dosemeli-cerceve:base",
+    "minM": 0.006
+   },
+   "metal-karyola": {
+    "box": "metal-karyola:foot_bar",
+    "minM": 0.006
+   }
+  },
+  "closedShell": false,
+  "coverage": {
+   "at": [
+    -0.791,
+    -0.379,
+    1.045
+   ],
+   "covered": true,
+   "highestHemY": -0.379,
+   "marginBelowMattressM": 0.144
+  },
+  "headRowZ": {
+   "max": -0.9668,
+   "min": -0.9842
+  },
+  "hemOutsideFrame": {
+   "at": [
+    -0.776,
+    -0.406,
+    1.04
+   ],
+   "hemHeightBelowFrameTopM": {
+    "ahsap-karyola": 0.206,
+    "baza-kapitone": 0.201,
+    "dosemeli-cerceve": 0.211,
+    "metal-karyola": 0.206
+   },
+   "minM": 0.006,
+   "perSideMinM": {
+    "foot": 0.006,
+    "left": 0.0063,
+    "right": 0.0062
+   }
+  },
+  "hems": {
+   "foot": {
+    "highest": -0.379,
+    "lowest": -0.4225
+   },
+   "left": {
+    "highest": -0.389,
+    "lowest": -0.4354
+   },
+   "right": {
+    "highest": -0.389,
+    "lowest": -0.436
+   }
+  },
+  "highestAt": [
+   0.7754,
+   0.0083,
+   0.4907
+  ],
+  "lowestAt": [
+   0.804,
+   -0.436,
+   1.073
+  ],
+  "mattressPenetration": {
+   "checked": 28041,
+   "maxM": 0.0,
+   "points": 0
+  },
+  "minY": -0.436,
+  "postMesh": {
+   "checked": 53620,
+   "frameClearanceM": 0.0021,
+   "highestAt": [
+    0.7763,
+    0.0121,
+    0.9129
+   ],
+   "mattressPoints": 0,
+   "maxPenetrationM": 0.0,
+   "selfIntersections": 2005
+  },
+  "printThroughDeg": {
+   "control": 30.45,
+   "mattressBottom": 46.92
+  },
+  "realDrop": {
+   "foot": 0.4225,
+   "left": 0.4354,
+   "right": 0.436
+  },
+  "slab": false,
+  "tent": false,
+  "top": {
+   "max": 0.008,
+   "min": 0.006
+  }
+ },
+ "fittedSheets": {},
+ "gates": {
+  "coverage": {
+   "gated": true,
+   "limit": 0.05,
+   "ok": true,
+   "value": 0.144
+  },
+  "floor": {
+   "limit": 0.46,
+   "ok": true,
+   "value": 0.435966
+  },
+  "frameClearance": {
+   "limit": 0.005,
+   "ok": true,
+   "value": 0.006
+  },
+  "mattressPenetration": {
+   "limit": 0.0,
+   "ok": true,
+   "value": 0.0
+  },
+  "postFrameClearance": {
+   "limit": 0.001,
+   "ok": true,
+   "value": 0.0021
+  },
+  "postMattress": {
+   "limit": 0.0,
+   "ok": true,
+   "value": 0.0
+  },
+  "triangles": {
+   "limit": 20000,
+   "ok": true,
+   "value": 18092
+  }
+ },
+ "gatesOk": true,
+ "glbBytes": 833296,
+ "identicalInProcess": true,
+ "leaf": "yatak-ortusu",
+ "mattress": {
+  "deepestH": 0.235,
+  "l": 2.0,
+  "w": 1.6
+ },
+ "member": "160",
+ "normalised": {
+  "down": 0.435966,
+  "drape": {
+   "down": 0.435966,
+   "foot": 0.088847,
+   "side": 0.114181
+  },
+  "headOffsetM": 0.0,
+  "headOverhangM": 0.0105,
+  "minTopY": 0.48,
+  "outer": {
+   "h": 0.448107,
+   "l": 2.107391,
+   "w": 1.853362
+  },
+  "placementError": {
+   "x": -0.0019,
+   "z": -0.0053
+  },
+  "sideAsymmetryM": -0.0038,
+  "support": {
+   "l": 2.008,
+   "w": 1.625
+  }
+ },
+ "runs": [
+  {
+   "glbBinSha256": "e9299860aa7a54ff138826187bde1002807c880696698786608f8ae020c4cc57",
+   "glbJsonSha256": "5a1d75f792097ae69afdfe4039620638d3498e0920ae341cd6022224843fc1ed",
+   "glbSha256": "dcc4fd32da014a657392daa676bab53665639809c24318f87e960fb5ec49552d",
+   "pinned": 4397,
+   "postVertsSha256": "924b25c179cf70cf46f4417a146ff5864484ef573aaedb94d6f0ac4b04063e2b",
+   "run": 0,
+   "seconds": 57.4,
+   "settleMotionM": [
+    0.00112,
+    0.00109,
+    0.00086,
+    0.00102,
+    0.00162
+   ],
+   "simSeconds": 56.1,
+   "simVertsSha256": "0ba72b37d21efd8f210381d2ca5b9b2ebfcabe58658ebe3a4869dc60698892b9",
+   "verts": 9412
+  },
+  {
+   "glbBinSha256": "e9299860aa7a54ff138826187bde1002807c880696698786608f8ae020c4cc57",
+   "glbJsonSha256": "5a1d75f792097ae69afdfe4039620638d3498e0920ae341cd6022224843fc1ed",
+   "glbSha256": "dcc4fd32da014a657392daa676bab53665639809c24318f87e960fb5ec49552d",
+   "pinned": 4397,
+   "postVertsSha256": "924b25c179cf70cf46f4417a146ff5864484ef573aaedb94d6f0ac4b04063e2b",
+   "run": 1,
+   "seconds": 56.8,
+   "settleMotionM": [
+    0.00112,
+    0.00109,
+    0.00086,
+    0.00102,
+    0.00162
+   ],
+   "simSeconds": 55.6,
+   "simVertsSha256": "0ba72b37d21efd8f210381d2ca5b9b2ebfcabe58658ebe3a4869dc60698892b9",
+   "verts": 9412
+  }
+ ],
+ "seatMinusDown": {
+  "ahsap-karyola": 0.064,
+  "baza-kapitone": 0.084,
+  "dosemeli-cerceve": 0.044,
+  "metal-karyola": 0.054
+ },
+ "seed": 112690124,
+ "sizeMode": "ideal",
+ "threads": "?",
+ "triangles": 18092,
+ "tune": {
+  "air": 1.5,
+  "bending": 0.05,
+  "bendingDamping": 0.5,
+  "collider": "bed",
+  "colliderOuter": 0.003,
+  "collisionQuality": 4,
+  "compression": 2.0,
+  "cornerLiftM": 0.06,
+  "cornerMap": false,
+  "cornerRadiusM": 0.3,
+  "cornerThickFactor": 1.0,
+  "cornerThinInsetM": 0.02,
+  "crownM": 0.0,
+  "crownRampM": 0.35,
+  "distance": 0.003,
+  "edgeWaveM": 0.0,
+  "exportTop": false,
+  "fittedSheet": false,
+  "flatInsetM": 0.15,
+  "foldBand": false,
+  "foldRollM": 0.05,
+  "frames": 150,
+  "friction": 8.0,
+  "gridM": 0.025,
+  "headOffsetM": 0.0,
+  "hemExtraM": 0.0,
+  "internalMaxM": 0.0,
+  "internalStiff": 15.0,
+  "loft0": 0.01,
+  "loftWaveM": 0.0,
+  "mass": 0.08,
+  "perturbM": 0.025,
+  "perturbRampM": 0.2,
+  "perturbWaveM": 0.25,
+  "pinInsetM": 0.1,
+  "planarDeg": 0.5,
+  "plateauEdgeR": 0.04,
+  "plateauOverFootM": 0.1,
+  "plateauOverSideM": 0.12,
+  "pressure": 0.0,
+  "pressureFactor": 1.0,
+  "quality": 10,
+  "reliefScale": 1.0,
+  "rimBevelM": 0.0,
+  "rimRound": false,
+  "rollM": 0.02,
+  "sagM": 0.0,
+  "selfCollision": false,
+  "selfDistance": 0.005,
+  "shear": 4.0,
+  "sheetOffsetM": 0.004,
+  "sheetThickM": 0.003,
+  "smoothLook": false,
+  "soften": false,
+  "solidifyOffset": 1.0,
+  "startGap": 0.008,
+  "targetLoftM": 0.0,
+  "targetTris": 0,
+  "tension": 6.0,
+  "tentCornerR": 0.05,
+  "tentDepthM": 0.62,
+  "tentFootCornerR": null,
+  "tentHemDropM": 0.3,
+  "tentLoftM": 0.03,
+  "tentOutFootM": 0.04,
+  "tentOutM": 0.15,
+  "tentShape": "line",
+  "tentShoulderR": 0.06,
+  "thicknessM": 0.004,
+  "tileM": 0.48,
+  "turnDownH": 0.03,
+  "turnDownM": 0.0
+ }
+}

@@ -1,0 +1,478 @@
+{
+ "assets": {
+  "yatak-ortusu-100": {
+   "coverageMarginM": 0.1446,
+   "down": 0.431874,
+   "drape": {
+    "down": 0.431874,
+    "foot": 0.116475,
+    "side": 0.076751
+   },
+   "failedGates": [],
+   "fittedSheets": {},
+   "gatesOk": true,
+   "glbBytes": 790788,
+   "glbSha256": "2d907ccf79a4748b2dca6d932c2197a3fea456ce000ba04f2ce34e4365b850db",
+   "hemOutsideFrameMinM": 0.006,
+   "identicalInProcess": true,
+   "mattressPenetrationPoints": 0,
+   "minFrameClearanceM": 0.006,
+   "offCentre": {
+    "x": -0.0087,
+    "z": -0.0035
+   },
+   "outer": {
+    "h": 0.444335,
+    "l": 2.131561,
+    "w": 1.178502
+   },
+   "postVertsSha256": "dd327bc35ff7cbad46950cb0c37b3dc74f8611c05daa8dd312fd2d1846338c4b",
+   "reportSha256": "5a880a406e30ac82aed47cf17e2b2e70971041f47aa580dd8117637f02abced7",
+   "runs": 2,
+   "seatMinusDownMin": 0.0481,
+   "simVertsSha256": "8756e437fd344c206165a941ccf2a88bcca6f3c4756829cc10675cb477bd1bcf",
+   "support": {
+    "l": 2.008,
+    "w": 1.025
+   },
+   "triangles": 16160
+  },
+  "yatak-ortusu-120": {
+   "coverageMarginM": 0.1504,
+   "down": 0.436999,
+   "drape": {
+    "down": 0.436999,
+    "foot": 0.112289,
+    "side": 0.077372
+   },
+   "failedGates": [],
+   "fittedSheets": {},
+   "gatesOk": true,
+   "glbBytes": 792548,
+   "glbSha256": "b21f08074dafcdc19d2b2a953efcdb1bb4152e43acf4781d0222979afcf6205b",
+   "hemOutsideFrameMinM": 0.0047,
+   "identicalInProcess": true,
+   "mattressPenetrationPoints": 0,
+   "minFrameClearanceM": 0.006,
+   "offCentre": {
+    "x": 0.0092,
+    "z": -0.0031
+   },
+   "outer": {
+    "h": 0.449855,
+    "l": 2.126466,
+    "w": 1.379745
+   },
+   "postVertsSha256": "7f3b28fa8c01d2ffe848fe1f8f2f36a738a6c33c61bbc86a7b1a8fd4b5cb7cd8",
+   "reportSha256": "24db71397f3749784ffe91192210f2e84798d300dab8951cda165cd9f7d63ba9",
+   "runs": 2,
+   "seatMinusDownMin": 0.043,
+   "simVertsSha256": "460429070eb8163c318515451b2c886f3bbdde6466626c37a9650d3a64333ad1",
+   "support": {
+    "l": 2.008,
+    "w": 1.225
+   },
+   "triangles": 16240
+  },
+  "yatak-ortusu-140": {
+   "coverageMarginM": 0.1454,
+   "down": 0.434635,
+   "drape": {
+    "down": 0.434635,
+    "foot": 0.111588,
+    "side": 0.078944
+   },
+   "failedGates": [],
+   "fittedSheets": {},
+   "gatesOk": true,
+   "glbBytes": 812704,
+   "glbSha256": "8bfaeb66c73969c82ea29848bb45e34799225e30684feb9478b2edba5e3e9754",
+   "hemOutsideFrameMinM": 0.006,
+   "identicalInProcess": true,
+   "mattressPenetrationPoints": 0,
+   "minFrameClearanceM": 0.006,
+   "offCentre": {
+    "x": 0.0003,
+    "z": -0.0067
+   },
+   "outer": {
+    "h": 0.446925,
+    "l": 2.032941,
+    "w": 1.582888
+   },
+   "postVertsSha256": "61b1e930860af72ff5c8ac63834c9db5405ab225051aa84751ba13d6a3a311fb",
+   "reportSha256": "54f4d56dbf7be7faeb38b6a3bc16443596e1ad7f34bc2076750b182fffd9d11e",
+   "runs": 2,
+   "seatMinusDownMin": 0.0454,
+   "simVertsSha256": "5b0229b73395dca9dc728c4f9024e243c8938a3f3641ed408e796836f4341be1",
+   "support": {
+    "l": 1.908,
+    "w": 1.425
+   },
+   "triangles": 17156
+  },
+  "yatak-ortusu-160": {
+   "coverageMarginM": 0.144,
+   "down": 0.435966,
+   "drape": {
+    "down": 0.435966,
+    "foot": 0.088847,
+    "side": 0.114181
+   },
+   "failedGates": [],
+   "fittedSheets": {},
+   "gatesOk": true,
+   "glbBytes": 833296,
+   "glbSha256": "dcc4fd32da014a657392daa676bab53665639809c24318f87e960fb5ec49552d",
+   "hemOutsideFrameMinM": 0.006,
+   "identicalInProcess": true,
+   "mattressPenetrationPoints": 0,
+   "minFrameClearanceM": 0.006,
+   "offCentre": {
+    "x": -0.0019,
+    "z": -0.0053
+   },
+   "outer": {
+    "h": 0.448107,
+    "l": 2.107391,
+    "w": 1.853362
+   },
+   "postVertsSha256": "924b25c179cf70cf46f4417a146ff5864484ef573aaedb94d6f0ac4b04063e2b",
+   "reportSha256": "8d2a09cc3e657d8aa6cbeaae8939bb8473ab4e8bda7d7975ba2b8910bcce8637",
+   "runs": 2,
+   "seatMinusDownMin": 0.044,
+   "simVertsSha256": "0ba72b37d21efd8f210381d2ca5b9b2ebfcabe58658ebe3a4869dc60698892b9",
+   "support": {
+    "l": 2.008,
+    "w": 1.625
+   },
+   "triangles": 18092
+  },
+  "yatak-ortusu-180": {
+   "coverageMarginM": 0.1465,
+   "down": 0.437855,
+   "drape": {
+    "down": 0.437855,
+    "foot": 0.093842,
+    "side": 0.06463
+   },
+   "failedGates": [],
+   "fittedSheets": {},
+   "gatesOk": true,
+   "glbBytes": 861192,
+   "glbSha256": "86ea56ec68e614765411189d1567910488a34ca42856cf64861c7ebe998bb862",
+   "hemOutsideFrameMinM": 0.006,
+   "identicalInProcess": true,
+   "mattressPenetrationPoints": 0,
+   "minFrameClearanceM": 0.0059,
+   "offCentre": {
+    "x": -0.008,
+    "z": -0.0038
+   },
+   "outer": {
+    "h": 0.450179,
+    "l": 2.109451,
+    "w": 1.95426
+   },
+   "postVertsSha256": "77f0973834f96024ca0fe7b5e9a0c028cb2acb30cb273bfed15514e737586d39",
+   "reportSha256": "5cdd8f88965d29c0e7b3027c043e4042d7f5af70af4e565d7485b5051c5ec203",
+   "runs": 2,
+   "seatMinusDownMin": 0.0421,
+   "simVertsSha256": "e0b1dcc93cc371db12abc808031cd4c326cab54f221b1d07d8b1027969aa75c6",
+   "support": {
+    "l": 2.008,
+    "w": 1.825
+   },
+   "triangles": 19360
+  },
+  "yatak-ortusu-90": {
+   "coverageMarginM": 0.1522,
+   "down": 0.433238,
+   "drape": {
+    "down": 0.433238,
+    "foot": 0.110964,
+    "side": 0.073829
+   },
+   "failedGates": [],
+   "fittedSheets": {},
+   "gatesOk": true,
+   "glbBytes": 781636,
+   "glbSha256": "8d36a8de7b80f6f5e686882b1b8557b75a68e41adb75d7e2710e545726f26f50",
+   "hemOutsideFrameMinM": 0.006,
+   "identicalInProcess": true,
+   "mattressPenetrationPoints": 0,
+   "minFrameClearanceM": 0.006,
+   "offCentre": {
+    "x": -0.0015,
+    "z": -0.0058
+   },
+   "outer": {
+    "h": 0.445934,
+    "l": 2.030544,
+    "w": 1.072659
+   },
+   "postVertsSha256": "d2fc622b2e16dbbc9871f1dc0c5cc5d92969236dab3245c1e2062ee81554184b",
+   "reportSha256": "6286b208b123349171d11a1d13986fb98be035f72cdb5740e340a9c98223a341",
+   "runs": 2,
+   "seatMinusDownMin": 0.0468,
+   "simVertsSha256": "cf1037c0b7163d5f7f9fed27145ea436c3966e7cceb9710950d848b8de71e50a",
+   "support": {
+    "l": 1.908,
+    "w": 0.925
+   },
+   "triangles": 15744
+  },
+  "yorgan-nevresim-100": {
+   "coverageMarginM": -0.2387,
+   "down": 0.092924,
+   "drape": {
+    "down": 0.092924,
+    "foot": 0.155069,
+    "side": 0.193619
+   },
+   "failedGates": [],
+   "fittedSheets": {
+    "carsaf-100-h225.glb": "c4e27886dd3f8f9024a00b1b1b9152116117787d07379ebbe1bfbce68deb0cb6",
+    "carsaf-100-h230.glb": "16df86dad0bac7585f510f98643731ad10a9235c9277d4d94a105f057150590e",
+    "carsaf-100-h235.glb": "ea5cc10a3224c3295e66a8bf36add5ddd2cb2a49561e2139d43ac28932b702b4"
+   },
+   "gatesOk": true,
+   "glbBytes": 545716,
+   "glbSha256": "83f9c9307f88d211a0456a9462bd96d3970b611a5a9c838a045ae49c7fa5e96e",
+   "hemOutsideFrameMinM": 0.1078,
+   "identicalInProcess": true,
+   "mattressPenetrationPoints": 0,
+   "minFrameClearanceM": 0.1283,
+   "offCentre": {
+    "x": -0.0035,
+    "z": -0.0012
+   },
+   "outer": {
+    "h": 0.222295,
+    "l": 1.615501,
+    "w": 1.412237
+   },
+   "postVertsSha256": "2c3e96486f7d4fc6c2088ad003240aa28a347daabc5640f5f842773a9472e888",
+   "reportSha256": "988de7677e1842c5925eb2a1c0e5710109d139934da676fbc8ee2e9ce8ee45eb",
+   "runs": 2,
+   "seatMinusDownMin": 0.3871,
+   "simVertsSha256": "a0f1d1e2688af04dde73e0af588e106f4660835b887bb2a318d8e3f5d7633802",
+   "support": {
+    "l": 1.458,
+    "w": 1.025
+   },
+   "triangles": 10262
+  },
+  "yorgan-nevresim-120": {
+   "coverageMarginM": -0.2389,
+   "down": 0.09476,
+   "drape": {
+    "down": 0.09476,
+    "foot": 0.163867,
+    "side": 0.197607
+   },
+   "failedGates": [],
+   "fittedSheets": {
+    "carsaf-120-h225.glb": "e18afd77529583cd344a14cdf25be163e4b8cd6b364cf73c3bf48a9143125a8b",
+    "carsaf-120-h230.glb": "9f03815601cb8d5ecaac1032b9a2a375df03fc6d1c1bd9b86d36ad31f69d0683",
+    "carsaf-120-h235.glb": "e9765b97ff4295453ac8898716b717e2358c78e30cd2d96c45da467163b66ee4"
+   },
+   "gatesOk": true,
+   "glbBytes": 556320,
+   "glbSha256": "030c0493834299b880cafc53b8c9e8dff53fa0e6b15c6d7b17024689cbc630db",
+   "hemOutsideFrameMinM": 0.1026,
+   "identicalInProcess": true,
+   "mattressPenetrationPoints": 0,
+   "minFrameClearanceM": 0.1123,
+   "offCentre": {
+    "x": -0.0004,
+    "z": -0.0012
+   },
+   "outer": {
+    "h": 0.224313,
+    "l": 1.624262,
+    "w": 1.620215
+   },
+   "postVertsSha256": "16f145189293487515a1bb009e0d10a2929756e56e104b48b9add02965333ac3",
+   "reportSha256": "baa656ef67240792ba23a756a7f05f1bef864738f257d0589ca34885eb595fbd",
+   "runs": 2,
+   "seatMinusDownMin": 0.3852,
+   "simVertsSha256": "087b25312cc52e44df84d0bc7601f2968274e0c74cec47c75fa0ae63ad3f859e",
+   "support": {
+    "l": 1.458,
+    "w": 1.225
+   },
+   "triangles": 10744
+  },
+  "yorgan-nevresim-140": {
+   "coverageMarginM": -0.2429,
+   "down": 0.094458,
+   "drape": {
+    "down": 0.094458,
+    "foot": 0.16187,
+    "side": 0.202082
+   },
+   "failedGates": [],
+   "fittedSheets": {
+    "carsaf-140-h225.glb": "e7055ea706fa403281278d2cac335212e58804113e3d1b83f119dc593608dc46",
+    "carsaf-140-h230.glb": "69c4eac9a86004c11beb32c22c890c6ed430cc219f5c8d3aa219547a3b4eb62d",
+    "carsaf-140-h235.glb": "3c14bb5cb5472d74758b1066d913b45eb218955874fadabb61f82825b79e22ba"
+   },
+   "gatesOk": true,
+   "glbBytes": 560236,
+   "glbSha256": "a4efc577676543a40704596a3272bc8a20351066f019c5f450adad2629558cc1",
+   "hemOutsideFrameMinM": 0.0978,
+   "identicalInProcess": true,
+   "mattressPenetrationPoints": 0,
+   "minFrameClearanceM": 0.1105,
+   "offCentre": {
+    "x": 0.0001,
+    "z": -0.0012
+   },
+   "outer": {
+    "h": 0.224232,
+    "l": 1.522173,
+    "w": 1.829163
+   },
+   "postVertsSha256": "dfc652c895538a925311e88a2cffa17d086d79b71f1314e6ef60fe45fdd08511",
+   "reportSha256": "ddfe6be2a2068598446bc423d8ec405997e21d3151bb79eac53581c12dcc54b1",
+   "runs": 2,
+   "seatMinusDownMin": 0.3855,
+   "simVertsSha256": "4061c56c95e4c35cb2b1b919733abd54f792f9eeb1dc4309b1f9bfcc648d14ab",
+   "support": {
+    "l": 1.358,
+    "w": 1.425
+   },
+   "triangles": 10922
+  },
+  "yorgan-nevresim-160": {
+   "coverageMarginM": -0.2431,
+   "down": 0.096634,
+   "drape": {
+    "down": 0.096634,
+    "foot": 0.166616,
+    "side": 0.202
+   },
+   "failedGates": [],
+   "fittedSheets": {
+    "carsaf-160-h225.glb": "6f408d579e121e81e10d1961f4ce5ba68b363cbd815f11f4a420a910d65fcfa0",
+    "carsaf-160-h230.glb": "c46f10c7c0fea3d6623f3f099d66edd93e1684d752bbd913e9114806859c71cd",
+    "carsaf-160-h235.glb": "583f8bd5abec07c6c9fb49577f2a414ebed252cb2300e3061c5bf9045b0fc41e"
+   },
+   "gatesOk": true,
+   "glbBytes": 582324,
+   "glbSha256": "0b440e8d3a7aec0ade879f6cc2c6c8daf6469cbafb4155ce7ed254475a06940a",
+   "hemOutsideFrameMinM": 0.0977,
+   "identicalInProcess": true,
+   "mattressPenetrationPoints": 0,
+   "minFrameClearanceM": 0.11,
+   "offCentre": {
+    "x": 0.002,
+    "z": -0.0014
+   },
+   "outer": {
+    "h": 0.226071,
+    "l": 1.6275,
+    "w": 2.028999
+   },
+   "postVertsSha256": "cfec4f49455e33964ddcf52edc8d029528558ef0fe6ace0e898c06924eb1412f",
+   "reportSha256": "7e8c1cafc7b19e6450c57ff3b5a68e8c03a5d1293941886200c1e8a22b3c35f4",
+   "runs": 2,
+   "seatMinusDownMin": 0.3834,
+   "simVertsSha256": "bd4191819e3cfd397b6e2fdef4e5154f08895510accc7a2074c412cd6afd0b69",
+   "support": {
+    "l": 1.458,
+    "w": 1.625
+   },
+   "triangles": 11926
+  },
+  "yorgan-nevresim-180": {
+   "coverageMarginM": -0.2412,
+   "down": 0.098826,
+   "drape": {
+    "down": 0.098826,
+    "foot": 0.164235,
+    "side": 0.200989
+   },
+   "failedGates": [],
+   "fittedSheets": {
+    "carsaf-180-h225.glb": "4e5b8e3d14848119209424843266b72c62aa9752eac006079585a6e10fbeebe3",
+    "carsaf-180-h230.glb": "d5ad25bded8b3b4dfac804cdcd463b8ed6ae7064008cb50ad05ecf7fad254e27",
+    "carsaf-180-h235.glb": "767c0450e7c6f4801267efc247a3680a1a26864d070cbee1186d536e8b51f471"
+   },
+   "gatesOk": true,
+   "glbBytes": 591432,
+   "glbSha256": "98f71db3d117cf4365fa834f36c15396015e0263a4636a9ee23489433bbe9684",
+   "hemOutsideFrameMinM": 0.1013,
+   "identicalInProcess": true,
+   "mattressPenetrationPoints": 0,
+   "minFrameClearanceM": 0.1109,
+   "offCentre": {
+    "x": 0.0011,
+    "z": -0.0013
+   },
+   "outer": {
+    "h": 0.228738,
+    "l": 1.624854,
+    "w": 2.226978
+   },
+   "postVertsSha256": "ea7271a85db147b42c23be849932983b449ea5f06d003e7bcc79d9616168ca3d",
+   "reportSha256": "8c04ff3faa00df913fe253e702dffbe1ff25a27f3306930fe41a551549ddc60d",
+   "runs": 2,
+   "seatMinusDownMin": 0.3812,
+   "simVertsSha256": "6b729f8f2e7d42d984955b1c7159a52b6f15c9e0cfe802aadff26f4270f6a50a",
+   "support": {
+    "l": 1.458,
+    "w": 1.825
+   },
+   "triangles": 12340
+  },
+  "yorgan-nevresim-90": {
+   "coverageMarginM": -0.2443,
+   "down": 0.096657,
+   "drape": {
+    "down": 0.096657,
+    "foot": 0.1622,
+    "side": 0.202933
+   },
+   "failedGates": [],
+   "fittedSheets": {
+    "carsaf-90-h225.glb": "ebd7f06c4fec2eda5da8f1d1fa8faef78dd22ede26b51dc4ccdfaaa1a66832a1",
+    "carsaf-90-h230.glb": "7ed152eeb8cf8f2384806b8105adfef6eceb455b64c50aee897e53112dab1f28",
+    "carsaf-90-h235.glb": "5c6598c20527df90d4056e01800d074b0beffc3540ff0f04eeedeaaa4fa2a43c"
+   },
+   "gatesOk": true,
+   "glbBytes": 528336,
+   "glbSha256": "c4621ab821a1bc1eaf8a3c899ef119d69c82f4a97899fd2058f07d9fc18f4733",
+   "hemOutsideFrameMinM": 0.0985,
+   "identicalInProcess": true,
+   "mattressPenetrationPoints": 0,
+   "minFrameClearanceM": 0.1099,
+   "offCentre": {
+    "x": -0.0009,
+    "z": -0.0014
+   },
+   "outer": {
+    "h": 0.226488,
+    "l": 1.523057,
+    "w": 1.330867
+   },
+   "postVertsSha256": "f4d172d160f256a964ebe64a1b0c72f576a70ca1933daea391e59b907d564eca",
+   "reportSha256": "d1fd9a870ec5902cd7c1a023a7ca4c375386046c6adc8ee359cd057aef82aa96",
+   "runs": 2,
+   "seatMinusDownMin": 0.3833,
+   "simVertsSha256": "dee08212101c78acc3a16528f8a12860219cbd456e90bb81889addcc6d2cc732",
+   "support": {
+    "l": 1.358,
+    "w": 0.925
+   },
+   "triangles": 9472
+  }
+ },
+ "blender": "4.2.3",
+ "blenderArchiveSha256": "3a64efd1…",
+ "image": "renoda/blender:4.2.3",
+ "imageDigest": "sha256:8d97f648…",
+ "note": "Digests are truncated as reported by the orchestrator; the full values are on the server image. Per-asset receipts are the *.report.json files next to this file.",
+ "script": "tools/catalog-cv216/blender/cloth_drape/gen_cloth_drape.py (rev 16b defaults, file sha256 prefix 306be747)"
+}
