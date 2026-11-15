@@ -113,6 +113,11 @@ export interface PhotoModelVersionRow {
   renderedAt: Date | null;
   /** The run's files were purged: `glbKey` and the keys in `renders` point at nothing and must not be offered. */
   filesPurged: boolean;
+  /**
+   * Review of part 8: the one closed value of the version's frame record a projection may read: PARTS when a FRAME correction
+   * ran as a parts correction (`frame.ranAs`), else null. The record itself never leaves the runner.
+   */
+  frameRanAs?: 'PARTS' | null;
 }
 
 /** A whole version, for the runner only (the next round's base). */
@@ -163,6 +168,7 @@ interface VersionDbRow {
   id: string; run_id: string; n: number; round_id: string; parent_version_id: string | null; origin: PhotoModelRoundOrigin; layer: PhotoModelLayer | null;
   status: PhotoModelVersionStatus; failure_code: string | null; checks: unknown; frame_count: number; glb_key: string | null; renders: unknown;
   asset_id: string | null; accepted_at: Date | null; accepted_by_id: string | null; acceptance: unknown; created_at: Date; rendered_at: Date | null; files_purged: boolean;
+  frame_ran_as: string | null;
 }
 interface VersionFullDbRow extends VersionDbRow { draft: unknown; frame: unknown; build_report: unknown; frame_shas: unknown; validation: unknown }
 
@@ -171,7 +177,7 @@ const RUN_COLUMNS = Prisma.sql`r.id, r.product_id, r.vendor_id, r.evidence_id, r
 /** No draft, frame or build report: they never leave the runner (D10). Expects `photo_model_versions v JOIN photo_model_runs r ON r.id = v.run_id`. */
 const VERSION_COLUMNS = Prisma.sql`v.id, v.run_id, v.n, v.round_id, v.parent_version_id, v.origin, v.layer, v.status, v.failure_code, v.checks,
   jsonb_array_length(v.frame_shas) AS frame_count, v.glb_key, v.renders, v.asset_id, v.accepted_at, v.accepted_by_id, v.acceptance, v.created_at, v.rendered_at,
-  (r.purged_at IS NOT NULL) AS files_purged`;
+  (r.purged_at IS NOT NULL) AS files_purged, (v.frame ->> 'ranAs') AS frame_ran_as`;
 
 const runOf = (row: RunDbRow): PhotoModelRunRow => ({
   id: row.id, productId: row.product_id, vendorId: row.vendor_id, evidenceId: row.evidence_id, scanAssetId: row.scan_asset_id, status: row.status,
@@ -182,7 +188,7 @@ const versionOf = (row: VersionDbRow): PhotoModelVersionRow => ({
   id: row.id, runId: row.run_id, n: row.n, roundId: row.round_id, parentVersionId: row.parent_version_id, origin: row.origin, layer: row.layer,
   status: row.status, failureCode: row.failure_code, checks: row.checks, frameCount: row.frame_count, glbKey: row.glb_key, renders: row.renders,
   assetId: row.asset_id, acceptedAt: row.accepted_at, acceptedById: row.accepted_by_id ?? null, acceptance: row.acceptance, createdAt: row.created_at, renderedAt: row.rendered_at,
-  filesPurged: row.files_purged === true,
+  filesPurged: row.files_purged === true, frameRanAs: row.frame_ran_as === 'PARTS' ? 'PARTS' : null,
 });
 
 /** The start of the current UTC day and of the next UTC month, as timestamptz (rows' times are written with `now()`). */
@@ -440,10 +446,15 @@ export class PhotoModelRunStore {
     return count === 1;
   }
 
-  /** Keeps the round's working state without changing the step (a paid answer is stored before the next thing can fail). */
-  async saveWork(run: ClaimedRun, work: Record<string, unknown>): Promise<boolean> {
+  /**
+   * Keeps the round's working state without changing the step (a paid answer is stored before the next thing can fail).
+   * `freshAttempts` (review of part 8, minor 1): the step's claims start again, as an advance does: a paid answer kept is
+   * progress, so a later fault of the step does not inherit the claims spent before it.
+   */
+  async saveWork(run: ClaimedRun, work: Record<string, unknown>, options: { freshAttempts?: boolean } = {}): Promise<boolean> {
+    const attempts = options.freshAttempts ? Prisma.sql`, attempts = 0` : Prisma.empty;
     const count = await this.prisma.$executeRaw`
-      UPDATE photo_model_runs SET work = ${json(work, 'work')}::jsonb, lease_until = now() + interval '480 seconds' WHERE ${held(run)}`;
+      UPDATE photo_model_runs SET work = ${json(work, 'work')}::jsonb, lease_until = now() + interval '480 seconds'${attempts} WHERE ${held(run)}`;
     return count === 1;
   }
 
@@ -454,7 +465,10 @@ export class PhotoModelRunStore {
    *  - a first start only while the row holds no start of the task, a retry (`retry: true`, after a transient fault) only
    *    while it holds exactly one: never a third;
    *  - the row never holds more than twice the kind's tasks;
-   *  - a retry only while the product's booked spend is under its cap (`mayRetryUnderCap`): PRODUCT_CAPPED.
+   *  - a retry only while the product's booked spend is under its cap (`mayRetryUnderCap`): PRODUCT_CAPPED;
+   *  - review of part 8 (minor 6): `kind` must be the round's own, read from the row (a first round is FIRST; a FRAME correction
+   *    at the FRAME step is FRAME; every other round, a FRAME correction run as PARTS included, is REVISE), so a fault of the
+   *    caller cannot give a round another kind's tasks or bound.
    * NOTED returns the row's list after the write. REFUSED: the lease was lost or the bound was reached; the call must not
    * be sent either way.
    */
@@ -470,6 +484,7 @@ export class PhotoModelRunStore {
     const rows = await this.prisma.$queryRaw<{ round_tasks: unknown }[]>`
       UPDATE photo_model_runs SET round_tasks = round_tasks || to_jsonb(${task}::text), lease_until = now() + interval '480 seconds'
       WHERE ${held(run)}
+        AND (CASE WHEN round_origin = 'FIRST' THEN 'FIRST' WHEN round_origin = 'CORRECTION' AND round_layer = 'FRAME' AND step = 'FRAME' THEN 'FRAME' ELSE 'REVISE' END) = ${kind}
         AND jsonb_array_length(round_tasks) < ${tasks.length * PHOTO_MODEL_TASK_MAX_STARTS}::int
         AND (SELECT count(*) FROM jsonb_array_elements_text(round_tasks) AS started(task) WHERE started.task = ${task}) = ${options.retry ? 1 : 0}::int
       RETURNING round_tasks`;

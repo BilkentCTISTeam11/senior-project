@@ -4909,7 +4909,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Check the reference photos already uploaded for a scan (the evidence upload) for missing sides, blur and parts that need a close-up, before the vendor leaves the product. Nothing is uploaded again and nothing is kept. Only the person who uploaded the photos, with a current OBJECT_CAPTURE consent. It never blocks or changes a scan: on any error show "the check is not available now". 400 OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED, SURFACE_SPEC_INVALID; 403 LEAVE_CHECK_NOT_UPLOADER; 404 NOT_FOUND; 409 LEAVE_CHECK_NO_FRAMES; 429 CAPTURE_LEAVE_CHECK_ASSET_LIMIT (3 a scan), CAPTURE_LEAVE_CHECK_DAILY_LIMIT (30 a day per store with the pre-check; Retry-After says when it ends), AI_BUSY, AI_RATE_LIMITED, or 5 a minute per user; 502 AI_OUTPUT_FAILED; 503 CAPTURE_LEAVE_CHECK_UNAVAILABLE, AI_BUDGET_EXCEEDED, AI_UNAVAILABLE, EVIDENCE_STORAGE_UNAVAILABLE; 504 AI_TIMEOUT */
+        /** Check the reference photos already uploaded for a scan (the evidence upload) for missing sides, blur and parts that need a close-up, before the vendor leaves the product. Nothing is uploaded again and nothing is kept. Only the person who uploaded the photos, with a current OBJECT_CAPTURE consent at text version 2 or later. It never blocks or changes a scan: on any error show nothing and go on. 400 OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED (OUTDATED also below version 2), SURFACE_SPEC_INVALID; 403 LEAVE_CHECK_NOT_UPLOADER; 404 NOT_FOUND; 409 LEAVE_CHECK_NO_FRAMES; 429 CAPTURE_LEAVE_CHECK_ASSET_LIMIT (3 a scan), CAPTURE_LEAVE_CHECK_DAILY_LIMIT (30 a day per store with the pre-check; Retry-After says when it ends), AI_BUSY, AI_RATE_LIMITED, or 5 a minute per user; 502 AI_OUTPUT_FAILED; 503 CAPTURE_LEAVE_CHECK_UNAVAILABLE (also while the version 2 consent text is not released), AI_BUDGET_EXCEEDED, AI_UNAVAILABLE, EVIDENCE_STORAGE_UNAVAILABLE; 504 AI_TIMEOUT */
         post: operations["VendorCaptureLeaveCheckController_check_v1"];
         delete?: never;
         options?: never;
@@ -6025,7 +6025,7 @@ export interface components {
         };
         CaptureLeaveCheckAdvice: {
             /**
-             * @description SHOOT_BLURRED and TAKE_CLOSEUP have no approved sentence yet: a client leaves out any code it has no sentence for.
+             * @description A client leaves out any code it has no sentence for (a newer server).
              * @enum {string}
              */
             code: "RESHOOT_MORE_LIGHT" | "RESHOOT_SOFTER_LIGHT" | "RESHOOT_SIDE_PASS" | "RESHOOT_SLOWER" | "RESHOOT_CLEAR_SURROUNDINGS" | "REMOVE_ITEMS_ON_PRODUCT" | "ADD_CLOSEUP" | "USE_PHOTO_ROUTE" | "MORE_LIGHT" | "LEFT_SIDE_DARK" | "RIGHT_SIDE_DARK" | "AGAINST_WALL_USE_FIXED_MODE" | "CLEAR_SURROUNDINGS" | "CHECK_SIZE" | "PHOTO_NOT_FRONTAL" | "SHOOT_BLURRED" | "TAKE_CLOSEUP";
@@ -6053,7 +6053,7 @@ export interface components {
             evidenceId: string;
             /** @description How many photos were checked */
             frames: number;
-            /** @description False when the photos could not be read: there is no advice; show "the check is not available now" */
+            /** @description False when the photos could not be read: there is no advice, and a client shows nothing */
             readable: boolean;
         };
         CapturePositionDto: {
@@ -6063,7 +6063,7 @@ export interface components {
         };
         CapturePrecheckAdvice: {
             /** @enum {string} */
-            code: "RESHOOT_MORE_LIGHT" | "RESHOOT_SOFTER_LIGHT" | "RESHOOT_SIDE_PASS" | "RESHOOT_SLOWER" | "RESHOOT_CLEAR_SURROUNDINGS" | "REMOVE_ITEMS_ON_PRODUCT" | "ADD_CLOSEUP" | "USE_PHOTO_ROUTE" | "MORE_LIGHT" | "LEFT_SIDE_DARK" | "RIGHT_SIDE_DARK" | "AGAINST_WALL_USE_FIXED_MODE" | "CLEAR_SURROUNDINGS" | "CHECK_SIZE" | "PHOTO_NOT_FRONTAL";
+            code: "RESHOOT_MORE_LIGHT" | "RESHOOT_SOFTER_LIGHT" | "RESHOOT_SIDE_PASS" | "RESHOOT_SLOWER" | "RESHOOT_CLEAR_SURROUNDINGS" | "REMOVE_ITEMS_ON_PRODUCT" | "ADD_CLOSEUP" | "USE_PHOTO_ROUTE" | "MORE_LIGHT" | "LEFT_SIDE_DARK" | "RIGHT_SIDE_DARK" | "AGAINST_WALL_USE_FIXED_MODE" | "CLEAR_SURROUNDINGS" | "CHECK_SIZE" | "PHOTO_NOT_FRONTAL" | "SHOOT_BLURRED" | "TAKE_CLOSEUP";
             /** @description Always empty for a pre-check */
             params: Record<string, never>;
         };
@@ -8388,8 +8388,15 @@ export interface components {
             level: "FAIL" | "FLAG" | "OK" | "NOT_CHECKED";
             /** @description The row opens a question to the vendor */
             question: boolean;
+            /**
+             * @description Only on a FRAME_UNMEASURED row that is NOT_CHECKED: why the frame is not measured. A quick scan helps only for NO_SCAN and SCAN_UNUSABLE
+             * @enum {string}
+             */
+            reason?: "NO_SCAN" | "SCAN_UNUSABLE" | "NOT_THIN_FRAME" | "FRAME_LAYER_FAILED" | "BUDGET" | "PRODUCT_LIMIT" | "FEET_UNMATCHED" | "NOT_MEASURED";
             /** @description The row asks for a photo (a close-up, or a missing view) */
             reshoot: boolean;
+            /** @description Only on a COUNT_DIFFERS or PARTS_REMOVED row that is FAIL or FLAG: what it found. COUNT_DIFFERS: STATED (the stated leg count), SCAN (fewer bars on the floor than the scan's feet). PARTS_REMOVED: PARTS (parts that disappeared), FRAME_BARS (fewer bars than the measured frame corrected), FRAME_BARS_DRAFTED (fewer pieces than the drafted frame: a FLAG) */
+            sources?: ("STATED" | "SCAN" | "PARTS" | "FRAME_BARS" | "FRAME_BARS_DRAFTED")[];
         };
         PhotoModelCorrectionBody: {
             /**
@@ -8640,6 +8647,11 @@ export interface components {
              * @description The version this one was made from (the round's base); null for the first model
              */
             parentVersionId: string | null;
+            /**
+             * @description Only on a version of layer FRAME: FRAME when the frame layer took the round, PARTS when it ran as a parts correction (the frame guarantee did not apply)
+             * @enum {string}
+             */
+            ranAs?: "FRAME" | "PARTS";
             /** @description The six views; empty once the files are deleted */
             renders: components["schemas"]["PhotoModelRenderResponse"][];
             /** @description Layers nothing checked: the vendor compares these with the photos */

@@ -1361,21 +1361,45 @@ describe('OC-10a part 2b: the database review (M2 to M6 and the minors)', () => 
     }
     await expect(q(`UPDATE photo_model_runs SET round_tasks = round_tasks || '"draft"'::jsonb WHERE id = $1`, [id])).rejects.toMatchObject({ constraint: 'photo_model_runs_round_tasks_check' });
 
-    // Per kind: a frame round holds at most 2 x 2 starts, a revise round 2 x 3.
-    const frame = await atDraft(await fixture());
+    // Review of part 8 (minor 6): the kind is the row's own round's: a first round never takes FRAME's or REVISE's tasks.
+    const first = await atDraft(await fixture());
+    expect(await runs.noteCall(first.claimed, 'FRAME', 'frame')).toEqual({ kind: 'REFUSED' });
+    expect(await runs.noteCall(first.claimed, 'REVISE', 'revise')).toEqual({ kind: 'REFUSED' });
+    expect((await run(first.id)).round_tasks).toEqual([]);
+
+    // Per kind, on real rounds: a frame round holds at most 2 x 2 starts, a revise round 2 x 3.
+    const atRound = async (layer: 'FRAME' | 'PARTS', to: 'FRAME' | 'REVISE') => {
+      const g = await fixture();
+      const id2 = await enrolled(g);
+      const v1 = await firstVersion(id2);
+      const parsed = parseCorrectionRound({ layer, points: [{ text: 'Arka ayak daha kısa' }] }, { frameCount: 3 });
+      if (!parsed.ok) throw new Error(parsed.code);
+      expect(await rounds.queueRound({ vendorId: g.vendorId, runId: id2, createdById: g.userId, caps, round: { origin: 'CORRECTION', layer, baseVersionId: v1, points: parsed.points } })).toMatchObject({ kind: 'QUEUED' });
+      const claimed2 = await claimOf(id2);
+      expect(await runs.advance(claimed2, to)).toBe(true);
+      return { id: id2, claimed: { ...claimed2, step: to } };
+    };
+    const frame = await atRound('FRAME', 'FRAME');
     for (const [task, retry] of [['frame', false], ['frame', true], ['frameFix', false], ['frameFix', true]] as const) {
       expect((await runs.noteCall(frame.claimed, 'FRAME', task, { retry, caps })).kind).toBe('NOTED');
     }
     expect(await runs.noteCall(frame.claimed, 'FRAME', 'frame', { retry: true, caps })).toEqual({ kind: 'REFUSED' });
     expect(await runs.noteCall(frame.claimed, 'FRAME', 'draft')).toEqual({ kind: 'REFUSED' });
+    // A FRAME round at FRAME is not FIRST nor REVISE, whatever the caller says.
+    expect(await runs.noteCall(frame.claimed, 'FIRST', 'draft')).toEqual({ kind: 'REFUSED' });
     expect((await run(frame.id)).round_tasks).toEqual(['frame', 'frame', 'frameFix', 'frameFix']);
-    const revise = await atDraft(await fixture());
+    const revise = await atRound('PARTS', 'REVISE');
+    expect(await runs.noteCall(revise.claimed, 'FRAME', 'frame')).toEqual({ kind: 'REFUSED' });
     for (const task of ['revise', 'repair', 'fix'] as const) {
       expect((await runs.noteCall(revise.claimed, 'REVISE', task)).kind).toBe('NOTED');
       expect((await runs.noteCall(revise.claimed, 'REVISE', task, { retry: true, caps })).kind).toBe('NOTED');
     }
     expect(await runs.noteCall(revise.claimed, 'REVISE', 'frame')).toEqual({ kind: 'REFUSED' });
     expect((await run(revise.id)).round_tasks).toHaveLength(6);
+    // A FRAME correction run as PARTS is a REVISE round at REVISE.
+    const asParts = await atRound('FRAME', 'REVISE');
+    expect(await runs.noteCall(asParts.claimed, 'FRAME', 'frame')).toEqual({ kind: 'REFUSED' });
+    expect(await runs.noteCall(asParts.claimed, 'REVISE', 'revise')).toMatchObject({ kind: 'NOTED' });
   });
 
   it('review M4: no retry starts once the product\'s booked spend has reached its cap', async () => {
@@ -1627,6 +1651,11 @@ describe('OC-10a part 8: the frame layer\'s steps and rows on the real store', (
     const atFrame = { ...claimed, step: 'FRAME' as const };
     expect(await runs.saveWork(atFrame, { photoPlan: { photos: [0, 1, 2], edge: 1280 }, draft: { boxes: [] }, frame: { stage: 'ATTEMPT', json: { bars: [] } } })).toBe(true);
     expect((await run(id)).work).toMatchObject({ frame: { stage: 'ATTEMPT', json: { bars: [] } } });
+    // Review of part 8 (minor 1): a kept paid answer starts the step's claims again.
+    await setRun(id, { attempts: 2 });
+    expect(await runs.saveWork(atFrame, { photoPlan: { photos: [0, 1, 2], edge: 1280 }, draft: { boxes: [] }, frame: { stage: 'ANSWERED', task: 'frame', json: { bars: [] }, attempt: null } }, { freshAttempts: true })).toBe(true);
+    expect(await run(id)).toMatchObject({ attempts: 0, work: { frame: { stage: 'ANSWERED' } } });
+    expect(await runs.saveWork(atFrame, { photoPlan: { photos: [0, 1, 2], edge: 1280 }, draft: { boxes: [] }, frame: { stage: 'ATTEMPT', json: { bars: [] } } })).toBe(true);
     expect(await runs.noteCall(atFrame, 'FIRST', 'frame')).toEqual({ kind: 'NOTED', started: ['frame'] });
     expect(await runs.noteCall(atFrame, 'FIRST', 'frameFix')).toEqual({ kind: 'NOTED', started: ['frame', 'frameFix'] });
     // A frame answer is a model's: a score key in it is refused like one in a draft (plan rule 21).

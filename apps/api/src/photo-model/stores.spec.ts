@@ -215,15 +215,17 @@ describe('PhotoModelRunStore: the claim and the writes after it', () => {
     expect(await runs.noteCall(claimed(), 'FIRST', 'repair')).toEqual({ kind: 'NOTED', started: ['draft', 'draft', 'repair'] });
     const text = calls[0]!.text;
     expect(text).toContain('round_tasks = round_tasks || to_jsonb($1::text)');
-    expect(text).toContain('jsonb_array_length(round_tasks) < $4::int');
-    expect(text).toContain('(SELECT count(*) FROM jsonb_array_elements_text(round_tasks) AS started(task) WHERE started.task = $5) = $6::int');
+    // Review of part 8 (minor 6): the kind is checked against the row's own round and step.
+    expect(text).toContain("(CASE WHEN round_origin = 'FIRST' THEN 'FIRST' WHEN round_origin = 'CORRECTION' AND round_layer = 'FRAME' AND step = 'FRAME' THEN 'FRAME' ELSE 'REVISE' END) = $4");
+    expect(text).toContain('jsonb_array_length(round_tasks) < $5::int');
+    expect(text).toContain('(SELECT count(*) FROM jsonb_array_elements_text(round_tasks) AS started(task) WHERE started.task = $6) = $7::int');
     expect(text).toContain('RETURNING round_tasks');
     // A first round holds at most 2 x 5 starts, and a first start needs zero earlier starts of the task.
-    expect(calls[0]!.values.slice(3)).toEqual([10, 'repair', 0]);
+    expect(calls[0]!.values.slice(3)).toEqual(['FIRST', 10, 'repair', 0]);
     await runs.noteCall(claimed(), 'FRAME', 'frameFix');
-    expect(calls[1]!.values.slice(3)).toEqual([4, 'frameFix', 0]);
+    expect(calls[1]!.values.slice(3)).toEqual(['FRAME', 4, 'frameFix', 0]);
     await runs.noteCall(claimed(), 'REVISE', 'revise');
-    expect(calls[2]!.values.slice(3)).toEqual([6, 'revise', 0]);
+    expect(calls[2]!.values.slice(3)).toEqual(['REVISE', 6, 'revise', 0]);
   });
 
   it('a task outside the round kind\'s list is refused before any statement; a refused row write is REFUSED', async () => {
@@ -239,7 +241,7 @@ describe('PhotoModelRunStore: the claim and the writes after it', () => {
   it('a retry needs exactly one earlier start, and starts only while the product\'s booked spend is under its cap', async () => {
     const under = fake((call) => (call.text.includes('AS spent') ? [{ rounds: 0, spent: '5999999' }] : call.text.includes('RETURNING round_tasks') ? [{ round_tasks: ['draft', 'draft'] }] : undefined));
     expect(await under.runs.noteCall(claimed(), 'FIRST', 'draft', { retry: true, caps })).toEqual({ kind: 'NOTED', started: ['draft', 'draft'] });
-    expect(under.calls[1]!.values.slice(3)).toEqual([10, 'draft', 1]);
+    expect(under.calls[1]!.values.slice(3)).toEqual(['FIRST', 10, 'draft', 1]);
     const at = fake((call) => (call.text.includes('AS spent') ? [{ rounds: 0, spent: '6000000' }] : undefined));
     expect(await at.runs.noteCall(claimed(), 'FIRST', 'draft', { retry: true, caps })).toEqual({ kind: 'PRODUCT_CAPPED' });
     expect(at.calls.some((call) => call.text.startsWith('UPDATE'))).toBe(false);
@@ -443,7 +445,9 @@ describe('PhotoModelRunStore: versions', () => {
     expect(calls[1]!.text).toContain('WHERE v.run_id = $1 AND r.vendor_id = $2 ORDER BY v.n DESC');
     expect(calls[2]!.text).toContain('WHERE r.product_id = $1 AND r.vendor_id = $2 ORDER BY r.created_at DESC, r.id DESC, v.n DESC');
     for (const call of calls) {
-      expect(call.text).not.toMatch(/v\.draft|v\.frame\b|v\.build_report/);
+      // Review of part 8: of the frame record exactly one closed value is read (`ranAs`), never the record.
+      expect(call.text.replace("(v.frame ->> 'ranAs') AS frame_ran_as", '')).not.toMatch(/v\.draft|v\.frame\b|v\.build_report/);
+      expect(call.text).toContain("(v.frame ->> 'ranAs') AS frame_ran_as");
       expect(call.text).toContain('(r.purged_at IS NOT NULL) AS files_purged');
     }
     // Only the runner reads a whole version, and only of its own run.

@@ -446,11 +446,17 @@ export function scanLandmarks(measure: ScanMeasureJson, box: BoxMm, options: { t
 // ---------------------------------------------------------------------------------------------------------------
 // Points written as a landmark plus an offset
 
-const POINT = /^\s*([A-Za-z][A-Za-z0-9_.@-]*?)\s*(?:([+-])\s*\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\))?\s*$/;
+/**
+ * Matched against the trimmed text, with no two `\s*` side by side and no lazy part: linear in the text's length (OC-10a part 8,
+ * review minor 5: the earlier form, `\s*` round a lazy name and an optional group, backtracked quadratically on a long run of
+ * spaces). A name holds no space, `+`, `(`, so where it ends is decided once.
+ */
+const POINT = /^([A-Za-z][A-Za-z0-9_.@-]*)(?:\s*([+-])\s*\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\))?$/;
 
 /** "F1", "hoop.back-top + (0, -20, 15)" or "L2.120 - (5, 0, 0)" → the point, or an error saying why not. */
 export function resolvePoint(text: string, table: ReadonlyMap<string, Mm3>, extra?: (name: string) => Mm3 | undefined): Mm3 | { error: string } {
-  const match = POINT.exec(text);
+  if (text.length > FRAME_ANSWER_LIMITS.point) return { error: `a point is at most ${FRAME_ANSWER_LIMITS.point} characters` };
+  const match = POINT.exec(text.trim());
   if (!match) return { error: `"${text}" is not a landmark or "landmark + (dx, dy, dz)"` };
   const [, name, sign, dx, dy, dz] = match;
   const base = table.get(name!) ?? extra?.(name!);
@@ -497,32 +503,63 @@ export interface FrameAnswer {
   uncertain: string[];
   /** The model's questions as it wrote them (objects only); `modelQuestionsOf` in `prompts.ts` reads them into questions. */
   questions?: unknown[];
+  /** OC-10a part 8 (review, minor 5): bars `frameAnswerOf` did not take, over the answer's bounds; `barsToCylinders` reports them as refused. */
+  refused?: RefusedBar[];
 }
 
-/** Reads an answer leniently; null when it has no list of bars. */
+/**
+ * Why a bar (or a joint) of an answer was not built, as a closed code (OC-10a part 8, review minor 8): what the version keeps
+ * and the checks see. `why` is the program's sentence for the model's frame fix, which quotes the model's own point text and
+ * stays in the call; only `code` and the id are stored.
+ */
+export type RefusedCode = 'JOINT_NAME' | 'POINT_UNRESOLVED' | 'BAR_CYCLE' | 'BAR_ID' | 'SAME_POINT' | 'TOO_LARGE';
+export interface RefusedBar { id: string; why: string; code: RefusedCode }
+
+/** OC-10a part 8 (review, minor 5): the bounds of one answer. Over them a bar is refused (never dropped silently). */
+export const FRAME_ANSWER_LIMITS = { bars: 64, joints: 64, vias: 16, point: 200, id: 64 } as const;
+
+/** Reads an answer leniently; null when it has no list of bars. Bars over `FRAME_ANSWER_LIMITS` are listed in `refused`. */
 export function frameAnswerOf(json: unknown): FrameAnswer | null {
   if (!isObject(json) || !Array.isArray(json.bars)) return null;
+  const limits = FRAME_ANSWER_LIMITS;
   const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []);
-  return {
-    topology: typeof json.topology === 'string' ? json.topology : '',
-    joints: (Array.isArray(json.joints) ? json.joints : []).filter(isObject).map((j) => ({ id: String(j.id ?? ''), at: String(j.at ?? '') })),
-    bars: json.bars.filter(isObject).map((b) => ({
-      id: String(b.id ?? ''),
+  const idOf = (value: unknown) => String(value ?? '').slice(0, limits.id);
+  const refused: RefusedBar[] = [];
+  // A joint over the bounds is left out: a bar that uses it does not resolve and is refused by `barsToCylinders`.
+  const joints = (Array.isArray(json.joints) ? json.joints : []).filter(isObject).slice(0, limits.joints)
+    .map((j) => ({ id: idOf(j.id), at: String(j.at ?? '') }))
+    .filter((joint) => joint.at.length <= limits.point);
+  const bars: FrameBar[] = [];
+  for (const [index, b] of json.bars.filter(isObject).entries()) {
+    const via = (Array.isArray(b.via) ? b.via : []).flatMap((v): FrameVia[] =>
+      typeof v === 'string' ? [{ at: v, bend: null }] : isObject(v) && typeof v.at === 'string' ? [{ at: v.at, bend: typeof v.bend === 'number' && Number.isFinite(v.bend) ? v.bend : null }] : [],
+    );
+    const bar: FrameBar = {
+      id: idOf(b.id),
       from: String(b.from ?? ''),
-      via: (Array.isArray(b.via) ? b.via : []).flatMap((v): FrameVia[] =>
-        typeof v === 'string' ? [{ at: v, bend: null }] : isObject(v) && typeof v.at === 'string' ? [{ at: v.at, bend: typeof v.bend === 'number' && Number.isFinite(v.bend) ? v.bend : null }] : [],
-      ),
+      via,
       to: String(b.to ?? ''),
       mirror: b.mirror === 'x' ? 'x' : 'none',
       radius: typeof b.radius === 'number' && Number.isFinite(b.radius) ? b.radius : null,
       equalLegs: b.equalLegs === true,
       straight: b.straight === true,
       meets: isObject(b.meets) && typeof b.meets.from === 'string' && typeof b.meets.through === 'string' ? { from: b.meets.from, through: b.meets.through } : null,
-      photos: Array.isArray(b.photos) ? b.photos.filter((p): p is number => Number.isInteger(p)) : [],
-      why: typeof b.why === 'string' ? b.why : '',
-    })),
-    uncertain: strings(json.uncertain),
-    questions: Array.isArray(json.questions) ? json.questions.filter(isObject) : [],
+      photos: Array.isArray(b.photos) ? b.photos.filter((p): p is number => Number.isInteger(p)).slice(0, 12) : [],
+      why: typeof b.why === 'string' ? b.why.slice(0, 500) : '',
+    };
+    const points = [bar.from, bar.to, ...bar.via.map((v) => v.at), ...(bar.meets ? [bar.meets.from, bar.meets.through] : [])];
+    if (index >= limits.bars || bar.via.length > limits.vias || points.some((point) => point.length > limits.point)) {
+      refused.push({ id: bar.id || `bar_${index + 1}`, why: `the bar is over the answer's bounds (${limits.bars} bars, ${limits.vias} bends, ${limits.point} characters a point)`, code: 'TOO_LARGE' });
+      continue;
+    }
+    bars.push(bar);
+  }
+  return {
+    topology: typeof json.topology === 'string' ? json.topology.slice(0, 4000) : '',
+    joints, bars,
+    uncertain: strings(json.uncertain).slice(0, 10),
+    questions: Array.isArray(json.questions) ? json.questions.filter(isObject).slice(0, 10) : [],
+    ...(refused.length ? { refused } : {}),
   };
 }
 
@@ -567,7 +604,7 @@ export interface FrameBuild {
   polylines: FramePolyline[];
   notes: string[];
   /** Bars that could not be built, with why. */
-  refused: { id: string; why: string }[];
+  refused: RefusedBar[];
   /** The U bars built with equalLegs, measured as built. */
   legs: EqualLegs[];
   /** Every bar marked straight, measured as built. */
@@ -660,11 +697,12 @@ export function fillet(prev: Mm3, p: Mm3, next: Mm3, r: number): { t1: Mm3; t2: 
  * `<bar>_bend1`... A point within `snap` mm of the centre plane is put on it; a point outside the box is pulled in. A
  * piece that reaches the floor is a leg, any other a frame bar. A mirrored bar that lies on the centre plane is built once.
  */
-export function barsToCylinders(answer: Pick<FrameAnswer, 'joints' | 'bars'>, landmarks: readonly Landmark[], box: BoxMm, options: { material: string; radius: number; snap?: number; hoop?: RingGeom | null; rings?: readonly Pick<BuiltRing, 'geom'>[] }): FrameBuild {
+export function barsToCylinders(answer: Pick<FrameAnswer, 'joints' | 'bars'> & Pick<Partial<FrameAnswer>, 'refused'>, landmarks: readonly Landmark[], box: BoxMm, options: { material: string; radius: number; snap?: number; hoop?: RingGeom | null; rings?: readonly Pick<BuiltRing, 'geom'>[] }): FrameBuild {
   const snap = options.snap ?? 15;
   const mid = box.width / 2;
   const notes: string[] = [];
-  const refused: { id: string; why: string }[] = [];
+  // Bars the reader did not take (over the answer's bounds) are refused like the ones that cannot be built.
+  const refused: RefusedBar[] = [...(answer.refused ?? [])];
   const table = new Map<string, Mm3>(landmarks.map((l) => [l.name, { x: l.x, y: l.y, z: l.z }]));
   const settle = (p: Mm3, label: string): Mm3 => {
     const out = { ...p };
@@ -681,11 +719,11 @@ export function barsToCylinders(answer: Pick<FrameAnswer, 'joints' | 'bars'>, la
   };
   for (const joint of answer.joints) {
     if (!joint.id || table.has(joint.id)) {
-      refused.push({ id: joint.id, why: joint.id ? 'a joint may not reuse a landmark\'s or another joint\'s name' : 'a joint needs an id' });
+      refused.push({ id: joint.id, why: joint.id ? 'a joint may not reuse a landmark\'s or another joint\'s name' : 'a joint needs an id', code: 'JOINT_NAME' });
       continue;
     }
     const p = resolvePoint(joint.at, table);
-    if ('error' in p) refused.push({ id: joint.id, why: p.error });
+    if ('error' in p) refused.push({ id: joint.id, why: p.error, code: 'POINT_UNRESOLVED' });
     else table.set(joint.id, settle(p, `joint ${joint.id}`));
   }
   const cylinders: Json[] = [];
@@ -748,10 +786,10 @@ export function barsToCylinders(answer: Pick<FrameAnswer, 'joints' | 'bars'>, la
     pending = pending.filter((bar) => !ready.includes(bar));
   }
   built.clear();
-  for (const bar of pending) refused.push({ id: bar.id, why: 'it ends on a bar that waits on it in turn' });
+  for (const bar of pending) refused.push({ id: bar.id, why: 'it ends on a bar that waits on it in turn', code: 'BAR_CYCLE' });
   for (const bar of order) {
     if (!bar.id || ids.has(bar.id)) {
-      refused.push({ id: bar.id, why: bar.id ? 'two bars share this id' : 'a bar needs an id' });
+      refused.push({ id: bar.id, why: bar.id ? 'two bars share this id' : 'a bar needs an id', code: 'BAR_ID' });
       continue;
     }
     ids.add(bar.id);
@@ -760,7 +798,7 @@ export function barsToCylinders(answer: Pick<FrameAnswer, 'joints' | 'bars'>, la
     const resolved = texts.map((v) => resolvePoint(v.at, table, onBar));
     const error = resolved.find((p): p is { error: string } => 'error' in p);
     if (error) {
-      refused.push({ id: bar.id, why: error.error });
+      refused.push({ id: bar.id, why: error.error, code: 'POINT_UNRESOLVED' });
       continue;
     }
     const all = (resolved as Mm3[]).map((p, i) => ({ p: settle(p, `bar ${bar.id} point ${i}`), bend: texts[i]!.bend }));
@@ -807,7 +845,7 @@ export function barsToCylinders(answer: Pick<FrameAnswer, 'joints' | 'bars'>, la
     }
     const corners = all.filter((c, i) => i === 0 || length(sub(c.p, all[i - 1]!.p)) >= 1);
     if (corners.length < 2) {
-      refused.push({ id: bar.id, why: 'its ends are the same point' });
+      refused.push({ id: bar.id, why: 'its ends are the same point', code: 'SAME_POINT' });
       continue;
     }
     built.set(bar.id, corners.map((c) => c.p));

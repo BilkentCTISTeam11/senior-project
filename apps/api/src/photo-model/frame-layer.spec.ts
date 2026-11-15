@@ -1,9 +1,9 @@
 import type { CheckRow, CheckTable } from '@keyif/photo-model';
 import { describe, expect, it } from 'vitest';
 import { TABLE_DRAFT, TABLE_FRAME_ANSWER, TABLE_FRAME_LOOSE, TABLE_FRAME_TWO_LEGS, TABLE_SCAN_BLOCKED, TABLE_SCAN_ROW, TABLE_SIZE } from './__fixtures__/frame-fixtures';
-import { frameAnswerOf } from './frame';
+import { frameAnswerOf, resolvePoint } from './frame';
 import {
-  assembleFrame, boxMmOf, connectionsInputOf, frameConditionOf, framedDraftOf, frameEvidenceOf, frameFixInput, frameMapSvg, frameNotApplied, framePiecesOf, frameRecordOf,
+  assembleFrame, assembleFrameSafely, boxMmOf, draftedFramePiecesOf, connectionsInputOf, frameConditionOf, framedDraftOf, frameEvidenceOf, frameFixInput, frameMapSvg, frameNotApplied, framePiecesOf, frameRecordOf,
   inheritedFrameRecord, scanMeasureOf, withFrameRows, type FrameEvidence,
 } from './frame-layer';
 import { frameTask, productFrameTask } from './prompts';
@@ -69,12 +69,19 @@ describe('an answer assembled', () => {
     const counted = assembleFrame(frameAnswerOf(TABLE_FRAME_ANSWER)!, evidence, TABLE_DRAFT, { legs: 3 });
     expect(counted.ok).toBe(false);
     expect(frameFixInput(counted).lines).toEqual(['4 bars reach the floor (front_leg, front_leg (mirror), back_leg, back_leg (mirror)); the stated count of legs is exactly 3']);
+    // Review of part 8 (M2): fewer legs than the scan's feet is sent back too (the scan is evidence the model did not write).
+    const two = assembleFrame(frameAnswerOf(TABLE_FRAME_TWO_LEGS)!, evidence, TABLE_DRAFT, {});
+    expect(two).toMatchObject({ ok: false, feetMissing: true, buildable: true });
+    expect(frameFixInput(two).lines).toEqual(['2 bars reach the floor (back_leg, back_leg (mirror)); the scan shows 4 feet, and each foot is a piece of the frame on the floor']);
     const refused = assembleFrame(frameAnswerOf({ ...TABLE_FRAME_ANSWER, bars: [...TABLE_FRAME_ANSWER.bars, { ...TABLE_FRAME_ANSWER.bars[0], id: 'ghost', from: 'Z9' }] })!, evidence, TABLE_DRAFT, {});
     expect(refused.ok).toBe(false);
     expect(frameFixInput(refused).lines.join('\n')).toContain('bar ghost could not be built');
     const empty = assembleFrame({ topology: '', joints: [], bars: [], uncertain: [] }, evidence, TABLE_DRAFT, {});
     expect(empty).toMatchObject({ ok: false, buildable: false });
-    expect(frameFixInput(empty).lines).toEqual(['no bar of the answer could be built: the frame would have no part at all']);
+    expect(frameFixInput(empty).lines).toEqual([
+      '0 bars reach the floor (none); the scan shows 4 feet, and each foot is a piece of the frame on the floor',
+      'no bar of the answer could be built: the frame would have no part at all',
+    ]);
   });
 
   it('the version\'s draft: the frame answer\'s questions; a first round keeps the draft\'s own behind them, a FRAME round drops the base\'s', () => {
@@ -99,7 +106,8 @@ describe('what a version keeps of its frame, and the ends the check table gets',
     expect(framePiecesOf(record)).toBe(4);
     expect(framePiecesOf(frameNotApplied('NO_SCAN'))).toBeNull();
     expect(connectionsInputOf(record)!.ends).toHaveLength(4);
-    expect(connectionsInputOf({ ...record, refused: [{ id: 'ghost', why: '"Z9" is not a landmark' }] })!.ends.at(-1)).toMatchObject({ bar: 'ghost', touches: null, problem: expect.stringContaining('could not be built') });
+    // Review of part 8 (minor 8): a refused bar by its id and a closed code; the model's point text never reaches the row.
+    expect(connectionsInputOf({ ...record, refused: [{ id: 'ghost', code: 'POINT_UNRESOLVED' }] })!.ends.at(-1)).toEqual({ bar: 'ghost', end: 'from', gap: 0, touches: null, problem: 'the bar could not be built (POINT_UNRESOLVED)' });
     expect(connectionsInputOf(frameNotApplied('NO_SCAN'))).toBeNull();
     expect(connectionsInputOf(null)).toBeNull();
   });
@@ -144,9 +152,14 @@ describe('the frame layer\'s rows (rule 19)', () => {
 
   it('COUNT_DIFFERS: a stated leg count against the bars that reach the floor; PARTS_REMOVED: fewer bar pieces than the base\'s frame', () => {
     const differs = withFrameRows(base(), { record: measured(), framePresent: true, statedLegs: 3 });
-    expect(differs.rows.find((each) => each.code === 'COUNT_DIFFERS')).toMatchObject({ level: 'FAIL', layer: 'counts', independent: 'yes', detail: { counted: [{ key: 'LEGS', stated: 3, built: 4 }] } });
+    expect(differs.rows.find((each) => each.code === 'COUNT_DIFFERS')).toMatchObject({
+      level: 'FAIL', layer: 'counts', independent: 'yes',
+      detail: { count: 1, counted: [{ key: 'LEGS', source: 'SCAN', scanFeet: 4, built: 4 }, { key: 'LEGS', source: 'VENDOR', stated: 3, built: 4 }] },
+    });
     expect(differs.band).toBe('NEEDS_WORK');
     expect(withFrameRows(base(), { record: measured(), framePresent: true, statedLegs: 4 }).rows.find((each) => each.code === 'COUNT_DIFFERS')).toMatchObject({ level: 'OK' });
+    // Built bars are always counted against the scan's feet, with or without a stated count.
+    expect(withFrameRows(base(), { record: measured(), framePresent: true }).rows.find((each) => each.code === 'COUNT_DIFFERS')).toMatchObject({ level: 'OK', detail: { count: 0 } });
     expect(withFrameRows(base(), { record: frameNotApplied('NO_SCAN'), framePresent: true, statedLegs: 4 }).rows.some((each) => each.code === 'COUNT_DIFFERS')).toBe(false);
 
     const evidence = evidenceOf();
@@ -154,6 +167,61 @@ describe('the frame layer\'s rows (rule 19)', () => {
     const fewer = withFrameRows(base(), { record: two, framePresent: true, basePieces: 4 });
     expect(fewer.rows.find((each) => each.code === 'PARTS_REMOVED')).toMatchObject({ level: 'FAIL', detail: { frameBars: { before: 4, after: 2 } } });
     expect(withFrameRows(base(), { record: measured(), framePresent: true, basePieces: 4 }).rows.find((each) => each.code === 'PARTS_REMOVED')).toMatchObject({ level: 'OK' });
+  });
+
+  it('review M2: two legs on a scan of four feet: COUNT_DIFFERS FAIL (source SCAN), FRAME_UNMEASURED NOT_CHECKED (FEET_UNMATCHED); fewer pieces than the drafted frame: a PARTS_REMOVED FLAG', () => {
+    const evidence = evidenceOf();
+    const assembly = assembleFrame(frameAnswerOf(TABLE_FRAME_TWO_LEGS)!, evidence, TABLE_DRAFT, {});
+    // The drafted table: one leg cylinder mirrored to four.
+    expect(draftedFramePiecesOf(TABLE_DRAFT)).toBe(4);
+    const two = frameRecordOf(assembly, evidence, false, draftedFramePiecesOf(TABLE_DRAFT));
+    expect(two).toMatchObject({ straightPieces: 2, drafted: { pieces: 4 } });
+    // A first version has no PARTS_REMOVED row of its own: the FLAG brings one.
+    const first = withFrameRows(table(row('FRAME_UNMEASURED', 'frame', 'OK', { outcome: 'MEASURED' })), { record: two, framePresent: true });
+    expect(first.rows.find((each) => each.code === 'COUNT_DIFFERS')).toMatchObject({ level: 'FAIL', detail: { count: 1, counted: [{ source: 'SCAN', scanFeet: 4, built: 2 }] } });
+    expect(first.rows.find((each) => each.code === 'FRAME_UNMEASURED')).toMatchObject({ level: 'NOT_CHECKED', detail: { frameLayer: 'FEET_UNMATCHED' } });
+    expect(first.rows.find((each) => each.code === 'PARTS_REMOVED')).toMatchObject({ level: 'FLAG', independent: 'no', detail: { frameBars: { before: 4, after: 2, drafted: true } } });
+    // A later round's PARTS_REMOVED that already failed stays a FAIL; an OK one becomes the FLAG.
+    const failing = table(row('FRAME_UNMEASURED', 'frame', 'OK'), row('PARTS_REMOVED', 'structure', 'FAIL', { count: 1 }));
+    expect(withFrameRows(failing, { record: two, framePresent: true }).rows.find((each) => each.code === 'PARTS_REMOVED')).toMatchObject({ level: 'FAIL', detail: { count: 1, frameBars: { drafted: true } } });
+    expect(withFrameRows(base(), { record: two, framePresent: true }).rows.find((each) => each.code === 'PARTS_REMOVED')).toMatchObject({ level: 'FLAG' });
+    // The same number of pieces as drafted: nothing.
+    expect(withFrameRows(base(), { record: measured(), framePresent: true }).rows.find((each) => each.code === 'PARTS_REMOVED')).toMatchObject({ level: 'OK' });
+  });
+
+  it('review minor 2: an answer the program cannot assemble is read as one with no bar, and never throws', () => {
+    const evidence = { ...evidenceOf(), landmarks: null as never };
+    const safe = assembleFrameSafely(frameAnswerOf(TABLE_FRAME_ANSWER)!, evidence, TABLE_DRAFT, {});
+    expect(safe).toMatchObject({ threw: true, ok: false, buildable: false });
+    expect(frameFixInput(safe).lines).toContain('the program could not build a frame from your answer at all');
+  });
+});
+
+describe('review minor 5: the answer\'s bounds and the point reader', () => {
+  it('over 64 bars, 16 bends or 200 characters a point, a bar is refused (TOO_LARGE), never dropped silently', () => {
+    const bar = TABLE_FRAME_ANSWER.bars[0]!;
+    const many = { ...TABLE_FRAME_ANSWER, bars: Array.from({ length: 70 }, (_unused, index) => ({ ...bar, id: `b${index}` })) };
+    const read = frameAnswerOf(many)!;
+    expect(read.bars).toHaveLength(64);
+    expect(read.refused).toHaveLength(6);
+    expect(read.refused![0]).toMatchObject({ id: 'b64', code: 'TOO_LARGE' });
+    const long = frameAnswerOf({ ...TABLE_FRAME_ANSWER, bars: [{ ...bar, to: `F1${' '.repeat(300)}` }, { ...bar, id: 'bendy', via: Array(17).fill('F1') }] })!;
+    expect(long.bars).toEqual([]);
+    expect(long.refused!.map((entry) => [entry.id, entry.code])).toEqual([['front_leg', 'TOO_LARGE'], ['bendy', 'TOO_LARGE']]);
+    // The refused bars reach the connection check as ends that touch nothing.
+    const assembly = assembleFrame(long, evidenceOf(), TABLE_DRAFT, {});
+    expect(assembly.build.refused.map((entry) => entry.code)).toEqual(['TOO_LARGE', 'TOO_LARGE']);
+  });
+
+  it('reads a point in time linear in its length, a long run of spaces included', () => {
+    const table = new Map([['F1', { x: 1, y: 2, z: 3 }]]);
+    expect(resolvePoint('  F1 + ( 1 , 2 , 3 )  ', table)).toEqual({ x: 2, y: 4, z: 6 });
+    expect(resolvePoint('F1-(1,0,0)', table)).toEqual({ x: 0, y: 2, z: 3 });
+    const started = Date.now();
+    for (const text of [`F1${' '.repeat(199)}x`, `a${' '.repeat(190)}+(`, `F1 ${'- '.repeat(95)}`]) expect(resolvePoint(text, table)).toHaveProperty('error');
+    // Anything over 200 characters is refused before the pattern sees it.
+    expect(resolvePoint(`F1${' '.repeat(100_000)}x`, table)).toEqual({ error: 'a point is at most 200 characters' });
+    expect(Date.now() - started).toBeLessThan(200);
   });
 });
 

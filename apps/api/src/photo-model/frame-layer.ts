@@ -6,16 +6,18 @@
  * No database, no storage, no model call, no clock.
  *
  * Rule 19, "a failed check never ships silently": a bar the model wrote that could not be built is an end that touches
- * nothing (FRAME_END_LOOSE), never a bar that quietly is not there; a frame with fewer bar pieces than the version it was
- * corrected from is a PARTS_REMOVED FAIL (OC-01: a correction at medium effort dropped three rails and every check passed);
- * and FRAME_UNMEASURED reads OK only when the bars were really built from the scan's landmarks.
+ * nothing (FRAME_END_LOOSE; stored by its id and a closed code, never by the model's point text), never a bar that quietly is
+ * not there; a frame with fewer bar pieces than the version it was corrected from is a PARTS_REMOVED FAIL (OC-01: a correction
+ * at medium effort dropped three rails and every check passed), and fewer than the drafted frame it replaced a PARTS_REMOVED
+ * FLAG; fewer legs than the scan's feet is a COUNT_DIFFERS FAIL; and FRAME_UNMEASURED reads OK only when the bars were really
+ * built from the scan's landmarks and stand on its feet.
  */
 import type { CheckRow, CheckTable, ConnectionEndInput } from '@keyif/photo-model';
 import { blueprintFromDraft } from '@keyif/scene-engine/blueprint';
 import {
   barsToCylinders, checkConnections, countProblems, draftGeometry, frameLandmarks, frameLayerCondition, frameStyle, landmarkMapSvg, metalMaterials,
   replaceFrame, scanLandmarks, type BoxMm, type ConnectionCheck, type DraftGeometry, type EndCheck, type FrameAnswer, type FrameBuild, type FrameLayerSkip,
-  type FramePolyline, type Landmark, type ScanLandmarks, type ScanMeasureJson, type StatedCounts,
+  type FramePolyline, type Landmark, type RefusedCode, type ScanLandmarks, type ScanMeasureJson, type StatedCounts,
 } from './frame';
 import type { DanglingEnd, FrameScanFacts } from './prompts';
 import { tableOfRows } from './round-checks';
@@ -28,11 +30,14 @@ const finite = (value: unknown): value is number => typeof value === 'number' &&
 /**
  * Why a draft's frame stayed as drafted. D4's own reasons (`FrameLayerSkip`), and the frame layer's: the call failed or was
  * refused, its answer could not be read, no bar of it could be built, the framed draft did not build, the call's images did
- * not fit one request, the product's cap was reached before the call, or the step never ran (`NOT_RUN`).
+ * not fit one request, the product's cap was reached before the call, or the step never ran (`NOT_RUN`). Review of part 8:
+ * a budget would have made the first model wait for the frame call (`BUDGET`), the map could not be drawn (`MAP_FAILED`), the
+ * step used its claims (`RETRIES_USED`).
  */
-export type FrameNotApplied = FrameLayerSkip | 'CALL_FAILED' | 'ANSWER_UNUSABLE' | 'NO_BARS' | 'DID_NOT_BUILD' | 'INPUT_TOO_LARGE' | 'PRODUCT_CAPPED' | 'NOT_RUN';
+export type FrameNotApplied = FrameLayerSkip | 'CALL_FAILED' | 'ANSWER_UNUSABLE' | 'NO_BARS' | 'DID_NOT_BUILD' | 'INPUT_TOO_LARGE' | 'PRODUCT_CAPPED' | 'BUDGET' | 'MAP_FAILED' | 'RETRIES_USED' | 'NOT_RUN';
 export const FRAME_NOT_APPLIED: readonly FrameNotApplied[] = [
-  'NO_FRAME', 'BAR_TOO_THICK', 'NO_SCAN', 'LANDMARKS_BLOCKED', 'FEW_FEET', 'CALL_FAILED', 'ANSWER_UNUSABLE', 'NO_BARS', 'DID_NOT_BUILD', 'INPUT_TOO_LARGE', 'PRODUCT_CAPPED', 'NOT_RUN',
+  'NO_FRAME', 'BAR_TOO_THICK', 'NO_SCAN', 'LANDMARKS_BLOCKED', 'FEW_FEET', 'CALL_FAILED', 'ANSWER_UNUSABLE', 'NO_BARS', 'DID_NOT_BUILD', 'INPUT_TOO_LARGE', 'PRODUCT_CAPPED',
+  'BUDGET', 'MAP_FAILED', 'RETRIES_USED', 'NOT_RUN',
 ];
 export const isFrameNotApplied = (value: unknown): value is FrameNotApplied => FRAME_NOT_APPLIED.includes(value as FrameNotApplied);
 
@@ -137,25 +142,62 @@ export interface FrameAssembly {
   buildable: boolean;
   /** Why the framed draft does not read, when it does not. */
   readNotes: string[];
-  /** Buildable, every end joined, every stated count held and every bar built: nothing to send back. */
+  /** Buildable, every end joined, every stated count held, every bar built, a leg on every foot: nothing to send back. */
   ok: boolean;
+  /** Review of part 8 (M2): fewer bars reach the floor than the scan shows feet (independent evidence: the scan). */
+  feetMissing: boolean;
+  /** The assembly itself failed on this answer (a fault of ours on a strange answer); it is then read as one with no bar. */
+  threw?: true;
 }
 
-/** An answer's bars in place of the draft's frame, checked in code (`checkConnections`, `countProblems`). */
+/** Copies a draft part makes by its `mirror` and `repeat` (the blueprint's own rule: x and z mirror once each). */
+function copiesOf(part: Json): number {
+  const mirror = part.mirror === 'x' || part.mirror === 'z' ? 2 : part.mirror === 'xz' ? 4 : 1;
+  const repeat = isObject(part.repeat) && Number.isInteger(part.repeat.count) && (part.repeat.count as number) > 1 ? (part.repeat.count as number) : 1;
+  return mirror * repeat;
+}
+
+/** The straight pieces of a draft's frame (its frame cylinders, each copy counted): what a replaced drafted frame had. */
+export function draftedFramePiecesOf(draft: unknown): number {
+  return currentFrameOf(draft).filter((part) => isObject(part.from) && isObject(part.to)).reduce((sum, part) => sum + copiesOf(part), 0);
+}
+
+/** An answer's bars in place of the draft's frame, checked in code (`checkConnections`, `countProblems`, the scan's feet). */
 export function assembleFrame(answer: FrameAnswer, evidence: FrameEvidence, draft: Json, stated: StatedCounts): FrameAssembly {
   const { box, geometry, style } = evidence;
   const build = barsToCylinders(answer, evidence.landmarks, box, { material: style.material, radius: style.radius, rings: geometry.rings });
   const replaced = replaceFrame(draft, build.cylinders, build.rings);
   const connections = checkConnections(build.polylines, { rings: geometry.rings, solids: geometry.solids }, box);
-  const problems = countProblems(connections.hubBars, stated, build.polylines, connections);
+  const feetMissing = connections.legs.length < evidence.scanFacts.feet;
+  const problems = [
+    ...countProblems(connections.hubBars, stated, build.polylines, connections),
+    ...(feetMissing ? [`${connections.legs.length} bars reach the floor (${connections.legs.join(', ') || 'none'}); the scan shows ${evidence.scanFacts.feet} feet, and each foot is a piece of the frame on the floor`] : []),
+  ];
   const read = blueprintFromDraft(replaced.draft, { width: box.width / 1000, depth: box.depth / 1000, height: box.height / 1000 });
   const buildable = build.cylinders.length > 0 && read.blueprint !== null;
   const parts = [...build.cylinders, ...build.rings].map((part) => String(part.id ?? '')).filter((id) => id !== '');
   return {
-    answer, build, draft: replaced.draft, removed: replaced.removed, parts, connections, problems, buildable,
+    answer, build, draft: replaced.draft, removed: replaced.removed, parts, connections, problems, buildable, feetMissing,
     readNotes: read.blueprint === null ? read.notes.slice(0, 10) : [],
     ok: buildable && connections.dangling.length === 0 && problems.length === 0 && build.refused.length === 0,
   };
+}
+
+/**
+ * Review of part 8 (minor 2): `assembleFrame` that never throws. An answer the program cannot assemble (a fault of ours on a
+ * strange answer) is read as one with no bar, so the round goes on to its fix or its fallback and nothing is paid for twice.
+ */
+export function assembleFrameSafely(answer: FrameAnswer, evidence: FrameEvidence, draft: Json, stated: StatedCounts): FrameAssembly {
+  try {
+    return assembleFrame(answer, evidence, draft, stated);
+  } catch {
+    // Nothing of the answer is used: no bar, no part replaced, nothing to build.
+    return {
+      answer: { ...answer, bars: [], joints: [] }, build: { cylinders: [], rings: [], polylines: [], notes: [], refused: [], legs: [], straightness: [] },
+      draft, removed: [], parts: [], connections: { ends: [], dangling: [], hubBars: [], ringBars: {}, legs: [] }, problems: [],
+      buildable: false, readNotes: [], ok: false, feetMissing: false, threw: true,
+    };
+  }
 }
 
 /** What the frame fix is told: the ends in the air, and every other thing the program found, one line each. */
@@ -165,6 +207,7 @@ export function frameFixInput(assembly: FrameAssembly): { dangling: DanglingEnd[
     lines: [
       ...assembly.problems,
       ...assembly.build.refused.map((refused) => `bar ${refused.id || '(no id)'} could not be built: ${refused.why}`),
+      ...(assembly.threw ? ['the program could not build a frame from your answer at all'] : []),
       ...(assembly.build.cylinders.length === 0 ? ['no bar of the answer could be built: the frame would have no part at all'] : []),
       ...(assembly.build.cylinders.length > 0 && assembly.readNotes.length > 0 ? [`the model with these bars does not read as a blueprint: ${assembly.readNotes.join('; ')}`] : []),
     ],
@@ -199,7 +242,11 @@ export type FrameRecord =
   | {
     schemaVersion: 1; applied: true; fixed: boolean; topology: string; joints: FrameAnswer['joints']; bars: FrameAnswer['bars']; uncertain: string[];
     removed: string[]; parts: string[]; pieces: number; legs: string[]; ringBars: Record<string, string[]>; ends: EndRecord[];
-    problems: string[]; refused: { id: string; why: string }[]; notes: string[]; landmarks: number; feet: number;
+    /** Review of part 8 (minor 8): a refused bar by its id and a closed code, never the model's point text. */
+    problems: string[]; refused: { id: string; code: RefusedCode }[]; notes: string[]; landmarks: number; feet: number;
+    /** Review of part 8 (M2): the straight pieces of the new frame, and of the frame it replaced when that one was drafted (not measured). */
+    straightPieces: number;
+    drafted: { pieces: number } | null;
     /** The bars as built (mm): what a later round's connection check is run on again when it keeps the frame as it is. */
     polylines: FramePolyline[];
     /** Kept from the version a later round started from, its frame unchanged, its ends checked again (`inheritedFrameRecord`). */
@@ -210,13 +257,19 @@ export type FrameRecord =
 /** Bar pieces as built, each side of a mirrored bar counted. */
 const piecesOf = (build: FrameBuild): number => build.polylines.reduce((sum, line) => sum + (line.mirror === 'x' ? 2 : 1), 0);
 
-export function frameRecordOf(assembly: FrameAssembly, evidence: FrameEvidence, fixed: boolean): FrameRecord {
+/**
+ * `replacedDrafted`: the straight pieces of the frame the bars replaced when that frame was the model's own guess (a first
+ * round's draft, or a base whose frame layer did not apply); null when it was measured (its own record is compared then).
+ */
+export function frameRecordOf(assembly: FrameAssembly, evidence: FrameEvidence, fixed: boolean, replacedDrafted: number | null = null): FrameRecord {
   return {
     schemaVersion: 1, applied: true, fixed, topology: assembly.answer.topology.slice(0, 4000), joints: assembly.answer.joints, bars: assembly.answer.bars,
     uncertain: assembly.answer.uncertain, removed: assembly.removed, parts: assembly.parts, pieces: piecesOf(assembly.build),
+    straightPieces: assembly.build.cylinders.reduce((sum, part) => sum + copiesOf(part), 0),
+    drafted: replacedDrafted === null ? null : { pieces: replacedDrafted },
     legs: assembly.connections.legs, ringBars: assembly.connections.ringBars,
     ends: assembly.connections.ends.map(({ bar, end, touches, nearest, gap, problem }) => ({ bar, end, touches, nearest, gap, problem })),
-    problems: assembly.problems, refused: assembly.build.refused, notes: assembly.build.notes.slice(0, 40),
+    problems: assembly.problems, refused: assembly.build.refused.map(({ id, code }) => ({ id: id.slice(0, 64), code })), notes: assembly.build.notes.slice(0, 40),
     landmarks: evidence.landmarks.length, feet: evidence.scan.landmarks.feet.length,
     polylines: assembly.build.polylines.map((line) => ({ id: line.id, mirror: line.mirror, radius: line.radius, points: line.points.map(({ x, y, z }) => ({ x: tenth(x), y: tenth(y), z: tenth(z) })) })),
   };
@@ -256,7 +309,8 @@ export function inheritedFrameRecord(baseFrame: unknown, baseDraft: unknown, dra
   const connections = checkConnections(polylines, { rings: geometry.rings, solids: geometry.solids }, box);
   const base = baseFrame as unknown as Extract<FrameRecord, { applied: true }>;
   return {
-    ...base, inherited: true, polylines, legs: connections.legs, ringBars: connections.ringBars, problems: [],
+    ...base, inherited: true, polylines, legs: connections.legs, ringBars: connections.ringBars, problems: [], drafted: null,
+    straightPieces: Number.isInteger(base.straightPieces) ? base.straightPieces : 0, refused: Array.isArray(base.refused) ? base.refused : [],
     ends: connections.ends.map(({ bar, end, touches, nearest, gap, problem }) => ({ bar, end, touches, nearest, gap, problem })),
   };
 }
@@ -272,7 +326,7 @@ export function connectionsInputOf(record: FrameRecord | null): { ends: Connecti
   return {
     ends: [
       ...record.ends.map(({ bar, end, gap, touches, problem }) => ({ bar, end, gap, touches, problem })),
-      ...record.refused.map((refused) => ({ bar: refused.id || 'bar', end: 'from' as const, gap: 0, touches: null, problem: `the bar could not be built: ${refused.why}`.slice(0, 300) })),
+      ...record.refused.map((refused) => ({ bar: refused.id || 'bar', end: 'from' as const, gap: 0, touches: null, problem: `the bar could not be built (${refused.code})` })),
     ],
   };
 }
@@ -287,29 +341,56 @@ export function framePiecesOf(frame: unknown): number | null {
  *  - FRAME_UNMEASURED is OK only when the bars were built from the scan's landmarks. `checkFrameMeasured` says MEASURED for any
  *    usable scan with three feet, whatever the frame layer did; when the draft has a frame (or the round was a FRAME correction
  *    run as PARTS) and the bars were not built, the row is NOT_CHECKED with the frame layer's reason.
- *  - COUNT_DIFFERS: a stated LEGS count against the bars that reach the floor, when the bars were built (FAIL or OK).
- *  - PARTS_REMOVED: a FAIL when the frame has fewer bar pieces than the frame of the version the round started from.
+ *    Review of part 8 (M2): also NOT_CHECKED (`FEET_UNMATCHED`) when fewer bars reach the floor than the scan shows feet.
+ *  - COUNT_DIFFERS, whenever the bars were built: the bars that reach the floor against the scan's feet (`source: 'SCAN'`, FAIL
+ *    when fewer) and against a stated LEGS count (`source: 'VENDOR'`, FAIL when different). The scan and the vendor are evidence
+ *    independent of the model.
+ *  - PARTS_REMOVED: a FAIL when the frame has fewer bar pieces than the measured frame of the version the round started from;
+ *    a FLAG (review M2: the replaced frame was the model's own guess, not evidence) when it has fewer straight pieces than the
+ *    drafted frame it replaced. A FIRST version gets the row only for that FLAG.
  */
 export function withFrameRows(table: CheckTable, input: { record: FrameRecord | null; framePresent: boolean; statedLegs?: number | undefined; basePieces?: number | null }): CheckTable {
   const { record } = input;
-  const rows: CheckRow[] = table.rows.map((row) => {
-    if (row.code === 'FRAME_UNMEASURED') {
-      if (record?.applied) return row;
-      const ranAs = record && !record.applied ? record.ranAs : undefined;
-      if (!input.framePresent && !ranAs) return row;
-      const why = record && !record.applied ? record.why : 'NOT_RUN';
-      return { ...row, level: 'NOT_CHECKED', independent: 'no', detail: { ...row.detail, outcome: 'UNMEASURED', frameLayer: why, ...(ranAs ? { ranAs } : {}) } };
+  const feetMissing = record?.applied === true && record.legs.length < record.feet;
+  const drafted = record?.applied && record.drafted && record.straightPieces < record.drafted.pieces ? { before: record.drafted.pieces, after: record.straightPieces, drafted: true } : null;
+  let partsRemovedSeen = false;
+  const unmeasured = (row: CheckRow): CheckRow => {
+    if (record?.applied) {
+      return feetMissing ? { ...row, level: 'NOT_CHECKED', independent: 'no', detail: { ...row.detail, outcome: 'UNMEASURED', frameLayer: 'FEET_UNMATCHED' } } : row;
     }
-    if (row.code === 'PARTS_REMOVED' && record?.applied && typeof input.basePieces === 'number' && record.pieces < input.basePieces) {
-      return { ...row, level: 'FAIL', detail: { ...row.detail, frameBars: { before: input.basePieces, after: record.pieces } } };
+    const ranAs = record && !record.applied ? record.ranAs : undefined;
+    if (!input.framePresent && !ranAs) return row;
+    const why = record && !record.applied ? record.why : 'NOT_RUN';
+    return { ...row, level: 'NOT_CHECKED', independent: 'no', detail: { ...row.detail, outcome: 'UNMEASURED', frameLayer: why, ...(ranAs ? { ranAs } : {}) } };
+  };
+  const rows: CheckRow[] = table.rows.map((row) => {
+    if (row.code === 'FRAME_UNMEASURED') return unmeasured(row);
+    if (row.code === 'PARTS_REMOVED') {
+      partsRemovedSeen = true;
+      if (record?.applied && typeof input.basePieces === 'number' && record.pieces < input.basePieces) {
+        return { ...row, level: 'FAIL', detail: { ...row.detail, frameBars: { before: input.basePieces, after: record.pieces } } };
+      }
+      if (drafted) return { ...row, level: row.level === 'FAIL' ? 'FAIL' : 'FLAG', detail: { ...row.detail, frameBars: drafted } };
     }
     return row;
   });
-  if (record?.applied && input.statedLegs !== undefined) {
-    const built = record.legs.length;
+  // Review of the db check: what the frame layer says does not rest on the table having its FRAME_UNMEASURED row (the check
+  // thread always writes one; a table without it would have hidden an unmeasured frame and a run as PARTS).
+  if (!table.rows.some((row) => row.code === 'FRAME_UNMEASURED')) {
+    const added = unmeasured({ code: 'FRAME_UNMEASURED', layer: 'frame', level: 'OK', independent: 'yes', calibrated: true, question: false, reshoot: false, detail: {} });
+    if (added.level === 'NOT_CHECKED') rows.push(added);
+  }
+  if (drafted && !partsRemovedSeen) {
+    rows.push({ code: 'PARTS_REMOVED', layer: 'structure', level: 'FLAG', independent: 'no', calibrated: true, question: false, reshoot: false, detail: { count: 0, parts: [], frameBars: drafted } });
+  }
+  if (record?.applied) {
+    const counted: CheckRow['detail'][] = [{ key: 'LEGS', source: 'SCAN', scanFeet: record.feet, built: record.legs.length }];
+    const vendorDiffers = input.statedLegs !== undefined && record.legs.length !== input.statedLegs;
+    if (input.statedLegs !== undefined) counted.push({ key: 'LEGS', source: 'VENDOR', stated: input.statedLegs, built: record.legs.length });
+    const differing = (feetMissing ? 1 : 0) + (vendorDiffers ? 1 : 0);
     rows.push({
-      code: 'COUNT_DIFFERS', layer: COUNTS_LAYER, level: built === input.statedLegs ? 'OK' : 'FAIL', independent: 'yes', calibrated: true, question: false, reshoot: false,
-      detail: { count: built === input.statedLegs ? 0 : 1, counted: [{ key: 'LEGS', stated: input.statedLegs, built }] },
+      code: 'COUNT_DIFFERS', layer: COUNTS_LAYER, level: differing > 0 ? 'FAIL' : 'OK', independent: 'yes', calibrated: true, question: false, reshoot: false,
+      detail: { count: differing, counted },
     });
   }
   return tableOfRows(rows);

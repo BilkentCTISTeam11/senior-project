@@ -21,7 +21,8 @@ import { PhotoModelAcceptService } from './photo-model-accept.service';
 import { PhotoModelService } from './photo-model.service';
 import { PHOTO_MODEL_VIEWS, type PhotoModelView } from './storage-keys';
 import {
-  VENDOR_CAP_OPTIONS, VENDOR_CHECK_ACTIONS, VENDOR_CORRECTION_LAYERS, VENDOR_ROUND_STATES, VENDOR_RUN_REASONS, VENDOR_RUN_STATUSES, VENDOR_RUN_STEPS, type VendorCheckView,
+  VENDOR_CAP_OPTIONS, VENDOR_CHECK_ACTIONS, VENDOR_CHECK_SOURCES, VENDOR_CORRECTION_LAYERS, VENDOR_FRAME_REASONS, VENDOR_ROUND_STATES, VENDOR_RUN_REASONS, VENDOR_RUN_STATUSES, VENDOR_RUN_STEPS,
+  type VendorCheckSource, type VendorCheckView, type VendorFrameReason,
   type VendorLimitsView, type VendorPhotoModelView, type VendorQuestionView, type VendorRoundAnswerView, type VendorRoundPointView, type VendorRoundView, type VendorRunView,
   type VendorVersionView,
 } from './vendor-projection';
@@ -36,6 +37,17 @@ class PhotoModelCheckResponse implements VendorCheckView {
   level!: VendorCheckView['level'];
   @ApiProperty({ description: 'The row opens a question to the vendor' }) question!: boolean;
   @ApiProperty({ description: 'The row asks for a photo (a close-up, or a missing view)' }) reshoot!: boolean;
+  @ApiPropertyOptional({
+    enum: [...VENDOR_FRAME_REASONS],
+    description: 'Only on a FRAME_UNMEASURED row that is NOT_CHECKED: why the frame is not measured. A quick scan helps only for NO_SCAN and SCAN_UNUSABLE',
+  })
+  reason?: VendorFrameReason;
+  @ApiPropertyOptional({
+    enum: [...VENDOR_CHECK_SOURCES], isArray: true,
+    description: 'Only on a COUNT_DIFFERS or PARTS_REMOVED row that is FAIL or FLAG: what it found. COUNT_DIFFERS: STATED (the stated leg count), SCAN (fewer bars on the floor than the scan\'s feet). ' +
+      'PARTS_REMOVED: PARTS (parts that disappeared), FRAME_BARS (fewer bars than the measured frame corrected), FRAME_BARS_DRAFTED (fewer pieces than the drafted frame: a FLAG)',
+  })
+  sources?: VendorCheckSource[];
   @ApiProperty({
     enum: [...VENDOR_CHECK_ACTIONS],
     description:
@@ -68,6 +80,11 @@ class PhotoModelVersionResponse implements VendorVersionView {
   @ApiProperty({ type: 'string', nullable: true, description: 'The route of this API that answers the GLB to the product\'s vendor; null once the files are deleted' })
   glbPath!: string | null;
   @ApiProperty() accepted!: boolean;
+  @ApiPropertyOptional({
+    enum: ['FRAME', 'PARTS'],
+    description: 'Only on a version of layer FRAME: FRAME when the frame layer took the round, PARTS when it ran as a parts correction (the frame guarantee did not apply)',
+  })
+  ranAs?: VendorVersionView['ranAs'];
 }
 
 class PhotoModelQuestionResponse implements VendorQuestionView {

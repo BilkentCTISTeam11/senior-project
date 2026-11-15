@@ -20,7 +20,7 @@ import { StorageService } from '../storage/storage.service';
 import { photoModelCallLimits, PHOTO_MODEL_FEATURE, PHOTO_MODEL_LEASE_SCOPE, type PhotoModelTask } from './call-limits';
 import { frameAnswerOf, frameLayerCondition, framePartIds, type FrameAnswer, type StatedCounts } from './frame';
 import {
-  assembleFrame, boxMmOf, connectionsInputOf, FRAME_MAP_LABEL, frameConditionOf, framedDraftOf, frameEvidenceOf, frameFixInput, frameMapSvg, frameNotApplied,
+  assembleFrameSafely, boxMmOf, connectionsInputOf, draftedFramePiecesOf, FRAME_MAP_LABEL, frameConditionOf, framedDraftOf, frameEvidenceOf, frameFixInput, frameMapSvg, frameNotApplied,
   framePiecesOf, frameRecordOf, inheritedFrameRecord, isFrameNotApplied, withFrameRows, type FrameEvidence, type FrameNotApplied, type FrameRecord,
 } from './frame-layer';
 import { CALL_PHOTO_EDGES, pickCallImages, type CallPhotoEdge } from './image-budget';
@@ -111,7 +111,12 @@ interface RoundWork {
    * (`ATTEMPT`), the answer the version is built from (`FINAL`, `fixed` when it is the fix's), or why the drafted frame stays
    * (`NONE`, a first round only).
    */
-  frame?: { stage: 'ATTEMPT'; json: Record<string, unknown> } | { stage: 'FINAL'; json: Record<string, unknown>; fixed: boolean } | { stage: 'NONE'; why: FrameNotApplied };
+  frame?:
+    | { stage: 'ATTEMPT'; json: Record<string, unknown> }
+    /** Review of part 8 (minor 2): a paid answer as it came, kept before it is assembled; `attempt` is the first answer a fix answers. */
+    | { stage: 'ANSWERED'; task: 'frame' | 'frameFix'; json: Record<string, unknown>; attempt: Record<string, unknown> | null }
+    | { stage: 'FINAL'; json: Record<string, unknown>; fixed: boolean }
+    | { stage: 'NONE'; why: FrameNotApplied };
   /** Part 8: a FRAME correction run as PARTS, and why D4's condition did not hold (decided at PREPARE). */
   frameSkip?: FrameNotApplied;
 }
@@ -158,6 +163,9 @@ const isObject = (value: unknown): value is Record<string, unknown> => typeof va
 function frameWorkOf(value: unknown): RoundWork['frame'] | undefined {
   if (!isObject(value)) return undefined;
   if (value.stage === 'ATTEMPT' && isObject(value.json)) return { stage: 'ATTEMPT', json: value.json };
+  if (value.stage === 'ANSWERED' && isObject(value.json) && (value.task === 'frame' || value.task === 'frameFix')) {
+    return { stage: 'ANSWERED', task: value.task, json: value.json, attempt: isObject(value.attempt) ? value.attempt : null };
+  }
   if (value.stage === 'FINAL' && isObject(value.json)) return { stage: 'FINAL', json: value.json, fixed: value.fixed === true };
   if (value.stage === 'NONE' && isFrameNotApplied(value.why)) return { stage: 'NONE', why: value.why };
   return undefined;
@@ -764,10 +772,15 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
     if (!output.glb) return this.fail(run, 'INTERNAL');
     // A round after the first that left a measured frame exactly as it was keeps its measurement; its ends are checked again
     // against this draft's parts (part 8).
-    const record = given ?? (claim.base ? inheritedFrameRecord(claim.base.frame, claim.base.draft, draft, boxMmOf(size)) : null);
     // D4, by part 4's one rule (`frameLayerCondition`): asked without a scan it says "unmeasured" exactly when the draft has
     // frame cylinders of a metal no thicker than a bar.
     const framePresent = frameLayerCondition(draft, null).unmeasured;
+    let record = given ?? (claim.base ? inheritedFrameRecord(claim.base.frame, claim.base.draft, draft, boxMmOf(size)) : null);
+    // Review of part 8 (minor 7): a thin frame the scan could not measure says why (NO_SCAN, LANDMARKS_BLOCKED, FEW_FEET).
+    if (!record && framePresent) {
+      const condition = frameConditionOf(draft, run.scanMeasure, boxMmOf(size));
+      if (condition.skip && condition.unmeasured) record = frameNotApplied(condition.skip);
+    }
     let table: CheckTable;
     try {
       table = await this.builder.check({
@@ -787,9 +800,11 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
     // replaced and became); a FRAME correction run as PARTS may change exactly the frame's parts of either draft. A FIRST round
     // has no base and gets no such row.
     if (claim.baseDraft !== undefined) {
-      const replacedParts = run.round.layer !== 'FRAME' ? undefined
-        : given?.applied ? [...given.removed, ...given.parts] : [...new Set([...framePartIds(claim.baseDraft), ...framePartIds(draft)])];
-      table = withCheckRows(table, roundChangeRows({ previous: claim.baseDraft, next: draft, layer: run.round.layer, ...(replacedParts ? { replacedParts } : {}) }));
+      // Review of part 8 (M1): only a frame the bars replaced (`replaceFrame` ran) may lose its old parts without a FAIL; in a
+      // FRAME correction run as PARTS the frame's parts may change, but one the revise answer left out is PARTS_REMOVED.
+      const frameRows = run.round.layer !== 'FRAME' ? {}
+        : given?.applied ? { replacedParts: [...given.removed, ...given.parts] } : { frameParts: [...new Set([...framePartIds(claim.baseDraft), ...framePartIds(draft)])] };
+      table = withCheckRows(table, roundChangeRows({ previous: claim.baseDraft, next: draft, layer: run.round.layer, ...frameRows }));
     }
     // Part 9: stated counts that no code counted in this round are said to be unchecked, never passed silently. Part 8: when
     // the frame's bars were built (or kept, and checked again), the program counts the legs (COUNT_DIFFERS); the rest stay unchecked.
@@ -871,14 +886,18 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
 
     const frameWork = work.frame;
     if (frameWork?.stage === 'NONE') return kind === 'FIRST' ? this.buildFramed(run, claim, work, source, size, frameNotApplied(frameWork.why), null) : this.fail(run, 'DRAFT_UNUSABLE');
-    if (frameWork?.stage === 'FINAL') {
+    // Review of part 8 (minor 1): a first round on its last claim of the step does not risk its buildable model on the frame.
+    if (kind === 'FIRST' && run.attempts >= PHOTO_MODEL_MAX_ATTEMPTS) return this.frameNone(run, claim, work, source, size, 'RETRIES_USED');
+    if (frameWork?.stage === 'FINAL' || frameWork?.stage === 'ANSWERED') {
       const counted = rows ? this.partsOf(run, rows, null, claim.withheld ?? new Set()) : null;
-      return this.finishFrame(run, claim, work, source, size, evidence, frameWork.json, frameWork.fixed, statedOf(counted), kind);
+      if (frameWork.stage === 'FINAL') return this.finishFrame(run, claim, work, source, size, evidence, frameWork.json, frameWork.fixed, statedOf(counted), kind);
+      // Review of part 8 (minor 2): a paid answer kept on the row by an earlier claim is assembled, never asked for again.
+      return this.afterFrameAnswer(run, claim, work, source, size, evidence, frameWork.task, frameWork.json, frameWork.attempt, statedOf(counted), kind);
     }
 
     // The images: the map, then (a FRAME round) the first two marked points' images; the photos the request can carry with them.
-    const map = await this.frameMapOf(run, claim, evidence);
-    if ('outcome' in map) return map.outcome;
+    const map = await this.frameMapOf(claim, evidence);
+    if (!map) return kind === 'FIRST' ? this.frameNone(run, claim, work, source, size, 'MAP_FAILED') : this.retryOrFail(run, 'INPUTS_UNREADABLE');
     const looks = images ? otherImagesOf(images).filter((other) => !other.sheet).slice(0, 2) : [];
     const plan = await this.framePlan(run, claim, work, [map.image, ...looks]);
     if ('outcome' in plan) return plan.outcome;
@@ -902,31 +921,50 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
     const task: CallTask = attempt ? 'frameFix' : 'frame';
     let callText = text;
     if (attempt) {
-      const found = frameFixInput(assembleFrame(frameAnswerOf(attempt) ?? NO_BARS, evidence, source, stated));
+      const found = frameFixInput(assembleFrameSafely(frameAnswerOf(attempt) ?? NO_BARS, evidence, source, stated));
       callText = frameFixTask(text, attempt, found.dangling, found.lines);
     }
-    // A first round's frame calls, and every frame fix, keep what the round has when they fail (see above).
+    // A first round's frame calls, and every frame fix, keep what the round has when they fail (see above). Review of part 8
+    // (minor 3): a first round's frame calls never wait for a budget; the drafted frame ships flagged instead.
     const keep = kind === 'FIRST' || task === 'frameFix';
-    const answer = await this.call(run, claim, { ...work, photoPlan: plan.photoPlan }, task, callText, kind, plan.others, input ? this.authorsRecheck(input) : undefined, { schema: FRAME_SCHEMA, keep });
+    const answer = await this.call(run, claim, { ...work, photoPlan: plan.photoPlan }, task, callText, kind, plan.others, input ? this.authorsRecheck(input) : undefined, {
+      schema: FRAME_SCHEMA, keep, budgetFallback: kind === 'FIRST',
+    });
     if ('outcome' in answer) return answer.outcome;
     const json = 'json' in answer && isObject(answer.json) && !hasScoreKey(answer.json) ? answer.json : null;
-
-    if (task === 'frame') {
-      if (!json) {
-        const why: FrameNotApplied = !('failed' in answer) || answer.failed === 'AI_INVALID_OUTPUT' ? 'ANSWER_UNUSABLE' : answer.failed === 'PRODUCT_CAPPED' ? 'PRODUCT_CAPPED' : 'CALL_FAILED';
-        return kind === 'FIRST' ? this.frameNone(answer.run, claim, work, source, size, why) : this.fail(answer.run, 'failed' in answer ? answer.failed : 'DRAFT_UNUSABLE');
-      }
-      const assembly = assembleFrame(frameAnswerOf(json) ?? NO_BARS, evidence, source, stated);
-      if (!assembly.ok && mayCall(kind, answer.run.roundTasks, 'frameFix')) {
-        const next: RoundWork = { ...work, frame: { stage: 'ATTEMPT', json } };
-        if (!(await this.twice(() => this.store.saveWork(answer.run, { ...next })))) return 'lost';
-        return { next: { ...answer.run, work: { ...next } } };
-      }
-      return this.keepFrame(answer.run, claim, work, source, size, evidence, json, false, stated, kind);
+    if (json) {
+      // Review of part 8 (minor 2): the paid answer is kept on the row before anything is done with it; the step's claims start
+      // again, since a paid answer is progress (minor 1).
+      const answered: RoundWork = { ...work, frame: { stage: 'ANSWERED', task: task === 'frameFix' ? 'frameFix' : 'frame', json, attempt } };
+      if (!(await this.twice(() => this.store.saveWork(answer.run, { ...answered }, { freshAttempts: true })))) return 'lost';
+      return this.afterFrameAnswer({ ...answer.run, attempts: 0, work: { ...answered } }, claim, answered, source, size, evidence, task === 'frameFix' ? 'frameFix' : 'frame', json, attempt, stated, kind);
     }
-    // The fix: its answer when it has a bar to build, else the first answer, whose faults the checks then show.
-    const fixed = json !== null && assembleFrame(frameAnswerOf(json) ?? NO_BARS, evidence, source, stated).buildable;
-    return this.keepFrame(answer.run, claim, work, source, size, evidence, fixed ? json : attempt!, fixed, stated, kind);
+    if (task === 'frameFix') return this.keepFrame(answer.run, claim, work, source, size, evidence, attempt!, false, stated, kind);
+    const failed = 'failed' in answer ? answer.failed : null;
+    const why: FrameNotApplied = failed === null || failed === 'AI_INVALID_OUTPUT' ? 'ANSWER_UNUSABLE' : failed === 'PRODUCT_CAPPED' ? 'PRODUCT_CAPPED' : failed === 'BUDGET' ? 'BUDGET' : 'CALL_FAILED';
+    return kind === 'FIRST' ? this.frameNone(answer.run, claim, work, source, size, why) : this.fail(answer.run, failed ?? 'DRAFT_UNUSABLE');
+  }
+
+  /**
+   * A frame answer that is on the row: the first one is sent back once when the program found something (`ATTEMPT`, the step's
+   * claims start again), else kept; the fix's answer is kept when it has a bar to build, else the first answer, whose faults
+   * the checks then show. The assembly never throws (`assembleFrameSafely`).
+   */
+  private async afterFrameAnswer(
+    run: ClaimedRun, claim: Claim, work: RoundWork, source: Record<string, unknown>, size: BuildSize, evidence: FrameEvidence,
+    task: 'frame' | 'frameFix', json: Record<string, unknown>, attempt: Record<string, unknown> | null, stated: StatedCounts, kind: PhotoModelRoundKind,
+  ): Promise<StepResult> {
+    const assembly = assembleFrameSafely(frameAnswerOf(json) ?? NO_BARS, evidence, source, stated);
+    if (task === 'frame') {
+      if (!assembly.ok && mayCall(kind, run.roundTasks, 'frameFix')) {
+        const next: RoundWork = { ...work, frame: { stage: 'ATTEMPT', json } };
+        if (!(await this.twice(() => this.store.saveWork(run, { ...next }, { freshAttempts: true })))) return 'lost';
+        return { next: { ...run, attempts: 0, work: { ...next } } };
+      }
+      return this.keepFrame(run, claim, work, source, size, evidence, json, false, stated, kind);
+    }
+    const fixed = assembly.buildable || attempt === null;
+    return this.keepFrame(run, claim, work, source, size, evidence, fixed ? json : attempt, fixed && attempt !== null, stated, kind);
   }
 
   /** The answer the version is built from, kept on the row first (a paid answer is never paid for twice), then built. */
@@ -951,10 +989,13 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
     run: ClaimedRun, claim: Claim, work: RoundWork, source: Record<string, unknown>, size: BuildSize, evidence: FrameEvidence,
     json: Record<string, unknown>, fixed: boolean, stated: StatedCounts, kind: PhotoModelRoundKind,
   ): Promise<StepResult> {
-    const assembly = assembleFrame(frameAnswerOf(json) ?? NO_BARS, evidence, source, stated);
+    const assembly = assembleFrameSafely(frameAnswerOf(json) ?? NO_BARS, evidence, source, stated);
     const draft = assembly.buildable ? storableDraft(framedDraftOf(assembly, source, kind === 'FIRST')) : null;
     if (!draft) return kind === 'FIRST' ? this.buildFramed(run, claim, work, source, size, frameNotApplied('NO_BARS'), null) : this.fail(run, 'DRAFT_UNUSABLE');
-    return this.buildFramed(run, claim, work, draft, size, frameRecordOf(assembly, evidence, fixed), kind === 'FIRST' ? source : null);
+    // Review of part 8 (M2): the frame replaced was the model's own guess in a first round, and in a FRAME round on a base whose
+    // frame layer did not apply; its straight pieces are what the new frame is held to (a FLAG). A measured base is held by its record.
+    const replacedDrafted = kind === 'FIRST' || framePiecesOf(claim.base?.frame) === null ? draftedFramePiecesOf(source) : null;
+    return this.buildFramed(run, claim, work, draft, size, frameRecordOf(assembly, evidence, fixed, replacedDrafted), kind === 'FIRST' ? source : null);
   }
 
   /** The build of a FRAME step; a framed draft that does not build gives way to `fallback` (the drafted frame) when there is one. */
@@ -972,12 +1013,12 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
   }
 
   /** The landmark map as a PNG, drawn once per claim in memory (never stored), with its label. */
-  private async frameMapOf(run: ClaimedRun, claim: Claim, evidence: FrameEvidence): Promise<{ image: OtherImage } | { outcome: PhotoModelRowOutcome }> {
+  private async frameMapOf(claim: Claim, evidence: FrameEvidence): Promise<{ image: OtherImage } | null> {
     if (!claim.frameMap) {
       try {
         claim.frameMap = await sharp(Buffer.from(frameMapSvg(evidence))).png().toBuffer();
       } catch {
-        return { outcome: await this.retryOrFail(run, 'INPUTS_UNREADABLE') };
+        return null;
       }
     }
     return { image: { image: claim.frameMap, label: FRAME_MAP_LABEL, sheet: false, mediaType: 'image/png' } };
@@ -1034,7 +1075,11 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
   private async call(
     run: ClaimedRun, claim: Claim, work: RoundWork, task: CallTask, text: string, kind: PhotoModelRoundKind, otherImages: readonly OtherImage[],
     recheck?: (run: ClaimedRun) => Promise<PhotoModelRowOutcome | null>,
-    options: { schema?: Record<string, unknown>; keep?: boolean } = {},
+    /**
+     * `budgetFallback` (review of part 8, minor 3): the call is optional to the round (a first round's frame calls): a budget
+     * that would make the run wait comes back as `failed: 'BUDGET'` instead, and nothing waits for it.
+     */
+    options: { schema?: Record<string, unknown>; keep?: boolean; budgetFallback?: boolean } = {},
   ): Promise<CallResult> {
     const keep = options.keep === true;
     const starts = run.roundTasks.filter((started) => started === task).length;
@@ -1054,6 +1099,7 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
       return { outcome: (await this.store.release(run, { afterMs: PHOTO_MODEL_HOLD_RETRY_MS, countAttempt: false, code })) ? 'delayed' : 'lost' };
     }
     const waiting = budgetCodeOf(crossed);
+    if (waiting && options.budgetFallback) return { failed: 'BUDGET', run };
     if (waiting) return { outcome: (await this.store.waitForBudget(run, waiting)) ? 'waiting-budget' : 'lost' };
 
     const frames = await this.frames(run, claim);
@@ -1122,7 +1168,7 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
       });
       return { json: result.data, run: current };
     } catch (error) {
-      return this.afterFailedCall(current, task, error, kind, limits.maxTokens, keep);
+      return this.afterFailedCall(current, task, error, kind, limits.maxTokens, keep, options.budgetFallback === true);
     }
   }
 
@@ -1131,7 +1177,7 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
    * round without pausing anything (an unusable answer, a refusal, a truncation, an input too large, a second transient fault)
    * comes back as `failed`, and the caller goes on with what the round has.
    */
-  private async afterFailedCall(run: ClaimedRun, task: CallTask, error: unknown, kind: PhotoModelRoundKind, maxTokens: number, keep = false): Promise<CallResult> {
+  private async afterFailedCall(run: ClaimedRun, task: CallTask, error: unknown, kind: PhotoModelRoundKind, maxTokens: number, keep = false, budgetFallback = false): Promise<CallResult> {
     if (!(error instanceof AiError)) {
       this.log.error(`Photo model: a call of run ${run.id} failed outside the client: ${(error as Error)?.name ?? 'error'}`);
       return { outcome: await this.retryOrFail(run, 'INTERNAL') };
@@ -1161,6 +1207,8 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
         // The look-ahead passed, but a ceiling refused the call (spend of other processes or features since): which one?
         const crossed = await this.ai.captureCeilings(PHOTO_MODEL_FEATURE, run.vendorId!, maxTokens).catch(() => null);
         const code = (crossed && budgetCodeOf(crossed)) ?? 'AI_BUDGET_EXCEEDED';
+        // Review of part 8 (minor 3): an optional call never makes the run wait for a budget.
+        if (budgetFallback) return { failed: 'BUDGET', run: current };
         return { outcome: (await this.store.waitForBudget(current, code)) ? 'waiting-budget' : 'lost' };
       }
       case 'RELEASE':
@@ -1169,6 +1217,12 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
         return { unusable: true, run: current };
       case 'FAIL_ROUND':
         if (keep && !effect.pauseEnrolmentMs) return { failed: effect.code, run: current };
+        // Review of part 8 (minor 4): a first round's frame call refused for configuration (the request, the key, the price) keeps
+        // the pause of every other call, and the paid draft: the drafted frame ships flagged.
+        if (keep && kind === 'FIRST' && effect.pauseEnrolmentMs) {
+          this.pauseFor(effect.code, effect.pauseEnrolmentMs);
+          return { failed: effect.code, run: current };
+        }
         return { outcome: await this.fail(current, effect.code, effect.pauseEnrolmentMs) };
       case 'KEEP_PREVIOUS':
         // Part 8: a frame call that keeps what the round has. Otherwise: a revise round's `fix` answers with the whole draft
@@ -1217,13 +1271,15 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
 
   /** The round is over without a version (`roundFailureTarget` says where the run goes). */
   private async fail(run: ClaimedRun, code: string, pauseMs?: number): Promise<PhotoModelRowOutcome> {
-    if (pauseMs) {
-      // D1: an unavailable Blender pauses new runs; a configuration fault of the provider pauses claims too (as the judge).
-      if (code === 'BLENDER_UNAVAILABLE') this.pause.pauseStarts(pauseMs);
-      else this.pause.pauseClaims(pauseMs);
-      this.log.warn(`Photo model paused for ${Math.round(pauseMs / 60_000)} min after ${code}.`);
-    }
+    if (pauseMs) this.pauseFor(code, pauseMs);
     return (await this.store.failRound(run, code)) ? 'failed' : 'lost';
+  }
+
+  /** D1: an unavailable Blender pauses new runs; a configuration fault of the provider pauses claims too (as the judge). */
+  private pauseFor(code: string, pauseMs: number): void {
+    if (code === 'BLENDER_UNAVAILABLE') this.pause.pauseStarts(pauseMs);
+    else this.pause.pauseClaims(pauseMs);
+    this.log.warn(`Photo model paused for ${Math.round(pauseMs / 60_000)} min after ${code}.`);
   }
 
   /** Cancel plus purge: the run is CANCELLED with the reason, its files become due and the sweep deletes them after its grace. */

@@ -60,12 +60,19 @@ export interface RoundChangeInput {
    * what the bars became). Their removal and change is the round's work. Ignored for every other layer.
    */
   replacedParts?: readonly string[];
+  /**
+   * Review of part 8 (M1): a FRAME correction run as PARTS (no `replaceFrame` ran: the revise answer rewrote the draft). These
+   * frame parts may CHANGE inside the round's layer, but one that is gone is still listed in PARTS_REMOVED. Ignored for every
+   * other layer.
+   */
+  frameParts?: readonly string[];
 }
 
 /** The two rows of a round after the first; see the file's header. Both are always present, at OK when nothing was found. */
 export function roundChangeRows(input: RoundChangeInput): CheckRow[] {
   const differences = draftDiff(input.previous, input.next).filter((difference) => difference.layer !== 'other' && difference.path !== 'questions' && !difference.path.startsWith('questions'));
   const replaced = new Set(input.layer === 'FRAME' ? input.replacedParts ?? [] : []);
+  const changeable = new Set([...replaced, ...(input.layer === 'FRAME' ? input.frameParts ?? [] : [])]);
   const row = (code: (typeof ROUND_CHANGE_CODES)[number], level: CheckLevel, detail: CheckDetail): CheckRow =>
     ({ code, layer: 'structure', level, independent: 'yes', calibrated: true, question: false, reshoot: false, detail });
 
@@ -92,7 +99,7 @@ export function roundChangeRows(input: RoundChangeInput): CheckRow[] {
     if (input.layer === 'PARTS') return !onFrame(difference);
     if (input.layer !== 'FRAME') return true;
     const part = partOf(difference.path);
-    return part !== null && replaced.has(part.id);
+    return part !== null && changeable.has(part.id);
   };
   const outside = differences.filter((difference) => !inLayer(difference));
   const parts = [...new Set(outside.map((difference) => partOf(difference.path)?.id).filter((id): id is string => id !== undefined))];

@@ -19,6 +19,8 @@ interface MemoryVersion {
   renders?: PhotoModelRender[] | null;
   parentVersionId?: string | null;
   origin?: PhotoModelRoundOrigin;
+  /** As the store writes it: the round's layer. */
+  layer?: PhotoModelLayer | null;
 }
 
 export class MemoryRunStore {
@@ -221,16 +223,20 @@ export class MemoryRunStore {
     return true;
   }
 
-  async saveWork(run: ClaimedRun, work: Record<string, unknown>): Promise<boolean> {
+  async saveWork(run: ClaimedRun, work: Record<string, unknown>, options: { freshAttempts?: boolean } = {}): Promise<boolean> {
     this.statement();
     if (!this.held(run)) return false;
     this.work = structuredClone(work);
+    if (options.freshAttempts) this.attempts = 0;
     return true;
   }
 
   async noteCall(run: ClaimedRun, kind: PhotoModelRoundKind, task: string, options: { retry?: boolean; caps?: PhotoModelCaps } = {}) {
     const tasks: readonly string[] = PHOTO_MODEL_ROUND_TASKS[kind];
     if (!tasks.includes(task)) return { kind: 'REFUSED' as const };
+    // As the store's SQL: the kind is the round's own, read from the row.
+    const own = this.roundOf.origin === 'FIRST' ? 'FIRST' : this.roundOf.origin === 'CORRECTION' && this.roundOf.layer === 'FRAME' && this.step === 'FRAME' ? 'FRAME' : 'REVISE';
+    if (own !== kind) return { kind: 'REFUSED' as const };
     await this.beforeNote?.();
     if (options.retry && !mayRetryUnderCap({ roundsUsed: 0, spentMicroUsd: this.spentMicroUsd }, options.caps!)) return { kind: 'PRODUCT_CAPPED' as const };
     const starts = this.roundTasks.filter((started) => started === task).length;
@@ -272,7 +278,7 @@ export class MemoryRunStore {
     const version: MemoryVersion = {
       id: randomUUID(), n: this.versions.length + 1, roundId: this.roundId!, status: 'RENDERING', failureCode: null, input: structuredClone(input),
       questions: parseQuestions(input.questions ?? []).filter((question) => question.code !== 'SIZE_MISMATCH'),
-      parentVersionId: this.roundOf.baseVersionId, origin: this.roundOf.origin,
+      parentVersionId: this.roundOf.baseVersionId, origin: this.roundOf.origin, layer: this.roundOf.layer,
     };
     this.versions.push(version);
     this.status = 'WAITING_WORKER';
@@ -362,9 +368,11 @@ export class MemoryRunStore {
 
   private rowOf(version: MemoryVersion): PhotoModelVersionFull {
     return {
-      id: version.id, runId: this.id, n: version.n, roundId: version.roundId, parentVersionId: version.parentVersionId ?? null, origin: version.origin ?? 'FIRST', layer: null,
+      id: version.id, runId: this.id, n: version.n, roundId: version.roundId, parentVersionId: version.parentVersionId ?? null, origin: version.origin ?? 'FIRST', layer: version.layer ?? null,
       status: version.status, failureCode: version.failureCode, checks: version.input.checks, frameCount: version.input.frameShas.length, glbKey: null, renders: version.renders ?? null, assetId: null,
       acceptedAt: null, acceptance: null, createdAt: new Date(), renderedAt: null, filesPurged: false,
+      // As the store's `frame ->> 'ranAs'`: read from what the runner wrote.
+      frameRanAs: (version.input.frame as { ranAs?: unknown } | null)?.ranAs === 'PARTS' ? 'PARTS' : null,
       draft: version.input.draft, frame: version.input.frame, buildReport: version.input.buildReport, frameShas: version.input.frameShas, validation: null,
     };
   }

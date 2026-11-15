@@ -237,3 +237,39 @@ describe('after part 10: each failed round\'s reason, and whether the run is in 
     expect(vendorRunOf(PRODUCT, run({ status: 'EXPIRED', failureCode: 'EVIDENCE_GONE', finishedAt: at }), [version(1)], [], { corrections: [], answered: [], inReview: true }).inReview).toBe(false);
   });
 });
+
+describe('review of part 8: what the page needs to say a true sentence about the frame (closed values only)', () => {
+  const frameRow = (level: string, detail: Record<string, unknown>) => ({ code: 'FRAME_UNMEASURED', layer: 'frame', level, question: false, reshoot: false, detail });
+  it('FRAME_UNMEASURED NOT_CHECKED carries a closed reason; an OK row carries none', () => {
+    const cases: [Record<string, unknown>, string][] = [
+      [{ reason: 'NO_SCAN' }, 'NO_SCAN'], [{ reason: 'LANDMARKS_BLOCKED' }, 'SCAN_UNUSABLE'], [{ reason: 'FEW_FEET' }, 'SCAN_UNUSABLE'],
+      [{ reason: 'NO_SCAN', frameLayer: 'NO_SCAN', ranAs: 'PARTS' }, 'NO_SCAN'], [{ frameLayer: 'BAR_TOO_THICK', ranAs: 'PARTS' }, 'NOT_THIN_FRAME'],
+      [{ frameLayer: 'CALL_FAILED' }, 'FRAME_LAYER_FAILED'], [{ frameLayer: 'RETRIES_USED' }, 'FRAME_LAYER_FAILED'], [{ frameLayer: 'BUDGET' }, 'BUDGET'],
+      [{ frameLayer: 'PRODUCT_CAPPED' }, 'PRODUCT_LIMIT'], [{ frameLayer: 'FEET_UNMATCHED' }, 'FEET_UNMATCHED'], [{ frameLayer: 'NOT_RUN' }, 'NOT_MEASURED'], [{ frameLayer: 'SOMETHING_NEW' }, 'NOT_MEASURED'],
+    ];
+    for (const [detail, reason] of cases) expect(vendorChecksOf([frameRow('NOT_CHECKED', detail)])[0]).toMatchObject({ reason, action: 'NONE' });
+    expect(vendorChecksOf([frameRow('OK', { outcome: 'MEASURED' })])[0]).not.toHaveProperty('reason');
+  });
+
+  it('COUNT_DIFFERS and PARTS_REMOVED carry their causes; the numbers stay in the database', () => {
+    const counted = (entries: unknown[]) => ({ code: 'COUNT_DIFFERS', layer: 'counts', level: 'FAIL', question: false, reshoot: false, detail: { count: 1, counted: entries } });
+    expect(vendorChecksOf([counted([{ key: 'LEGS', source: 'SCAN', scanFeet: 4, built: 2 }, { key: 'LEGS', source: 'VENDOR', stated: 3, built: 2 }])])[0]).toEqual({
+      code: 'COUNT_DIFFERS', layer: 'counts', level: 'FAIL', question: false, reshoot: false, action: 'CORRECT', sources: ['STATED', 'SCAN'],
+    });
+    expect(vendorChecksOf([counted([{ key: 'LEGS', source: 'SCAN', scanFeet: 4, built: 4 }, { key: 'LEGS', source: 'VENDOR', stated: 3, built: 4 }])])[0]!.sources).toEqual(['STATED']);
+    const removed = (level: string, detail: Record<string, unknown>) => vendorChecksOf([{ code: 'PARTS_REMOVED', layer: 'structure', level, question: false, reshoot: false, detail }])[0]!;
+    expect(removed('FAIL', { count: 2, parts: ['a', 'b'] })).toMatchObject({ action: 'CORRECT', sources: ['PARTS'] });
+    expect(removed('FAIL', { count: 1, parts: ['a'], frameBars: { before: 4, after: 2 } }).sources).toEqual(['PARTS', 'FRAME_BARS']);
+    expect(removed('FLAG', { count: 0, parts: [], frameBars: { before: 6, after: 4, drafted: true } })).toMatchObject({ action: 'CORRECT', sources: ['FRAME_BARS_DRAFTED'] });
+    expect(removed('OK', { count: 0 })).not.toHaveProperty('sources');
+  });
+
+  it('a FRAME version says whether it ran as FRAME or as PARTS; no other version carries the field', () => {
+    const asParts = [{ code: 'FRAME_UNMEASURED', layer: 'frame', level: 'NOT_CHECKED', question: false, reshoot: false, detail: { frameLayer: 'NO_SCAN', ranAs: 'PARTS' } }];
+    const asFrame = [{ code: 'FRAME_UNMEASURED', layer: 'frame', level: 'OK', question: false, reshoot: false, detail: { outcome: 'MEASURED' } }];
+    const view = (over: Partial<PhotoModelVersionRow>) => vendorRunOf(PRODUCT, run(), [version(2, { origin: 'CORRECTION', ...over })], []).versions[0]!;
+    expect(view({ layer: 'FRAME', checks: asParts }).ranAs).toBe('PARTS');
+    expect(view({ layer: 'FRAME', checks: asFrame }).ranAs).toBe('FRAME');
+    expect(view({ layer: 'PARTS', checks: asFrame })).not.toHaveProperty('ranAs');
+  });
+});

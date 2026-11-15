@@ -1332,3 +1332,43 @@ the frame call's time and tokens with the product's photo plan and map (part 4 m
 the chair; the limits are 365 s and 32 000); the map's text rendered by the server's librsvg (fonts); a vendor's FRAME correction
 written in Turkish through `productFrameTask` (part 4 measured the owner's eight sentences through `frameTask`); and whether the
 default slices find the legs of a product other than the chair and the table.
+
+### Review of part 8 (5881eec8): what changed (2026-11-15)
+
+- **M1.** A FRAME correction run as PARTS (no `replaceFrame` ran) passes the frame's part ids as `frameParts`: they may change
+  inside the layer, but one the revise answer left out is a PARTS_REMOVED FAIL. Only a frame the bars replaced exempts its old
+  parts (`replacedParts`).
+- **M2.** (a) Fewer bars reach the floor than the scan has feet: the frame is sent back once with that line; after it,
+  COUNT_DIFFERS FAILs (an entry `source: 'SCAN'`) and FRAME_UNMEASURED is NOT_CHECKED (`FEET_UNMATCHED`): such a frame is never
+  "measured". COUNT_DIFFERS is now on every version whose bars were built (OK when nothing differs). (b) The frame replaced was a
+  drafted one (a first round, or a FRAME round on a base whose frame layer did not apply): fewer straight pieces than it had is a
+  PARTS_REMOVED FLAG (`frameBars.drafted`; a FIRST version gets the row only for that), the vendor's action CORRECT. A measured
+  base is held as before (FAIL).
+- **Minor 1.** A kept paid answer starts the step's claims again (`saveWork(…, { freshAttempts })`). A first round on its last
+  claim of FRAME builds the drafted frame (`RETRIES_USED`); a map that cannot be drawn is `MAP_FAILED`, not a failed round.
+- **Minor 2.** Right after a frame call its answer is on the row (`work.frame.stage = 'ANSWERED'`); the next claim assembles it
+  without a call. The assembly never throws (`assembleFrameSafely`: an answer it cannot assemble is read as one with no bar).
+- **Minor 3.** A first round's frame calls never wait for a budget: the drafted frame ships flagged (`BUDGET`). A FRAME round
+  waits as every round does.
+- **Minor 4.** A first round's frame request refused for configuration (AI_REQUEST_INVALID, a key, a price) keeps the 30-minute
+  claims pause and the paid draft (`CALL_FAILED`).
+- **Minor 5.** `frameAnswerOf` takes at most 64 bars, 16 bends a bar, 200 characters a point; a bar over them is refused
+  (`TOO_LARGE`) and reaches FRAME_END_LOOSE. The point pattern is matched on the trimmed text without adjacent `\s*` or a lazy
+  part (linear), and a point over 200 characters is refused before it.
+- **Minor 6.** `noteCall` checks the round kind against the row in SQL (FIRST round: FIRST; a FRAME correction at FRAME: FRAME;
+  every other round: REVISE).
+- **Minor 7.** A first (or later) round with a thin frame and no usable scan records why (`NO_SCAN`, `LANDMARKS_BLOCKED`,
+  `FEW_FEET`) in the version's frame record and on FRAME_UNMEASURED, not `NOT_RUN`.
+- **Minor 8.** A refused bar is stored by its id and a closed code (`JOINT_NAME`, `POINT_UNRESOLVED`, `BAR_CYCLE`, `BAR_ID`,
+  `SAME_POINT`, `TOO_LARGE`); the model's point text stays in the fix call. (The FRAME_END_LOOSE detail of `@keyif/photo-model`
+  never carried the problem text: bar, end, gap and a kind only.)
+- **For the vendor's page** (closed values, nothing numeric): a FRAME_UNMEASURED NOT_CHECKED row carries `reason`
+  (`NO_SCAN`, `SCAN_UNUSABLE`, `NOT_THIN_FRAME`, `FRAME_LAYER_FAILED`, `BUDGET`, `PRODUCT_LIMIT`, `FEET_UNMATCHED`,
+  `NOT_MEASURED`); a COUNT_DIFFERS or PARTS_REMOVED row that is FAIL or FLAG carries `sources` (`STATED`, `SCAN`; `PARTS`,
+  `FRAME_BARS`, `FRAME_BARS_DRAFTED`); a version of layer FRAME carries `ranAs` (`FRAME` | `PARTS`). PARTS_REMOVED as a FLAG has
+  the action CORRECT.
+- **From the database check (2026-11-15).** Both values the vendor reads rested on the check table having a FRAME_UNMEASURED
+  row (the check thread always writes one; the db check's stand-in builder does not). Now `ranAs` is read from the frame record
+  (`frame ->> 'ranAs'`, the one closed value of the record a projection reads, `frameRanAs` on the version row), and the frame
+  layer adds its FRAME_UNMEASURED NOT_CHECKED row when the table has none. The memory store's version rows now carry the layer
+  and `frameRanAs` the real store writes.

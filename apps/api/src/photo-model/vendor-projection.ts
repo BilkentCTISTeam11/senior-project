@@ -98,10 +98,72 @@ export interface VendorCheckView {
   reshoot: boolean;
   /** What the vendor can do about the row; see `VENDOR_CHECK_ACTIONS`. */
   action: VendorCheckAction;
+  /** Part 8 review: only on a FRAME_UNMEASURED row that is NOT_CHECKED, why the frame is not measured (`VENDOR_FRAME_REASONS`). */
+  reason?: VendorFrameReason;
+  /**
+   * Part 8 review: only on a COUNT_DIFFERS or PARTS_REMOVED row that is FAIL or FLAG, what it found, one closed word per cause
+   * (`VENDOR_CHECK_SOURCES`), in this order: COUNT_DIFFERS: STATED (the vendor's stated leg count), SCAN (fewer bars on the
+   * floor than the scan's feet). PARTS_REMOVED: PARTS (parts that disappeared), FRAME_BARS (fewer bars than the measured frame
+   * the round started from), FRAME_BARS_DRAFTED (fewer straight pieces than the drafted frame the measured one replaced: the FLAG).
+   */
+  sources?: VendorCheckSource[];
+}
+
+export const VENDOR_CHECK_SOURCES = ['STATED', 'SCAN', 'PARTS', 'FRAME_BARS', 'FRAME_BARS_DRAFTED'] as const;
+export type VendorCheckSource = (typeof VENDOR_CHECK_SOURCES)[number];
+
+/** The causes of a COUNT_DIFFERS or PARTS_REMOVED row, read from its stored detail (the numbers stay in the database). */
+export function vendorCheckSourcesOf(code: string, detail: unknown): VendorCheckSource[] {
+  if (!isObject(detail)) return [];
+  if (code === 'COUNT_DIFFERS') {
+    const counted = Array.isArray(detail.counted) ? detail.counted.filter(isObject) : [];
+    const sources: VendorCheckSource[] = [];
+    for (const entry of counted) {
+      if (entry.source === 'VENDOR' && typeof entry.stated === 'number' && entry.built !== entry.stated) sources.push('STATED');
+      if (entry.source === 'SCAN' && typeof entry.scanFeet === 'number' && typeof entry.built === 'number' && entry.built < entry.scanFeet) sources.push('SCAN');
+    }
+    return VENDOR_CHECK_SOURCES.filter((source) => sources.includes(source));
+  }
+  if (code === 'PARTS_REMOVED') {
+    const bars = isObject(detail.frameBars) ? detail.frameBars : null;
+    return [
+      ...(typeof detail.count === 'number' && detail.count > 0 ? ['PARTS' as const] : []),
+      ...(bars && bars.drafted !== true ? ['FRAME_BARS' as const] : []),
+      ...(bars && bars.drafted === true ? ['FRAME_BARS_DRAFTED' as const] : []),
+    ];
+  }
+  return [];
+}
+
+/**
+ * Part 8 review: why a frame is not measured, in a closed list the page has texts for, so it suggests a quick scan only where
+ * one would help (NO_SCAN, SCAN_UNUSABLE).
+ *  - NO_SCAN: the product has no scan. SCAN_UNUSABLE: its scan's feet could not be used (the turn not trusted, the front
+ *    undecided, the size a mismatch, fewer than three feet).
+ *  - NOT_THIN_FRAME: a FRAME correction on legs that are not thin metal bars (or no frame at all) ran as a parts correction.
+ *  - FRAME_LAYER_FAILED: the frame step did not give a frame (the call failed, its answer could not be used or built, the
+ *    images did not fit, it used its tries). BUDGET: a spending ceiling was reached. PRODUCT_LIMIT: the product's own cap.
+ *  - FEET_UNMATCHED: the frame was built from the scan, but fewer of its bars stand on the floor than the scan has feet.
+ *  - NOT_MEASURED: a later change took the frame away from what was measured, or nothing more is known.
+ */
+export const VENDOR_FRAME_REASONS = ['NO_SCAN', 'SCAN_UNUSABLE', 'NOT_THIN_FRAME', 'FRAME_LAYER_FAILED', 'BUDGET', 'PRODUCT_LIMIT', 'FEET_UNMATCHED', 'NOT_MEASURED'] as const;
+export type VendorFrameReason = (typeof VENDOR_FRAME_REASONS)[number];
+const FRAME_REASON: Readonly<Record<string, VendorFrameReason>> = {
+  NO_SCAN: 'NO_SCAN', LANDMARKS_BLOCKED: 'SCAN_UNUSABLE', FEW_FEET: 'SCAN_UNUSABLE', NO_FRAME: 'NOT_THIN_FRAME', BAR_TOO_THICK: 'NOT_THIN_FRAME',
+  CALL_FAILED: 'FRAME_LAYER_FAILED', ANSWER_UNUSABLE: 'FRAME_LAYER_FAILED', NO_BARS: 'FRAME_LAYER_FAILED', DID_NOT_BUILD: 'FRAME_LAYER_FAILED',
+  INPUT_TOO_LARGE: 'FRAME_LAYER_FAILED', MAP_FAILED: 'FRAME_LAYER_FAILED', RETRIES_USED: 'FRAME_LAYER_FAILED',
+  BUDGET: 'BUDGET', PRODUCT_CAPPED: 'PRODUCT_LIMIT', FEET_UNMATCHED: 'FEET_UNMATCHED', NOT_RUN: 'NOT_MEASURED',
+};
+
+/** The vendor's reason of an unmeasured frame row: the frame layer's own word when it gave one, else the check's (`checkFrameMeasured`). */
+export function vendorFrameReasonOf(detail: unknown): VendorFrameReason {
+  const value = isObject(detail) ? (typeof detail.frameLayer === 'string' ? detail.frameLayer : detail.reason) : null;
+  return (typeof value === 'string' && FRAME_REASON[value]) || 'NOT_MEASURED';
 }
 
 /** Findings a vendor may change with a correction although they do not fail the version. Every other FLAG is a note. */
-const CORRECTABLE_FLAGS: readonly string[] = ['COLOUR_DIFFERS', 'SIZE_MISMATCH', 'PATTERN_SCALE', 'PATTERN_DIRECTION'];
+/** Part 8 review (M2): PARTS_REMOVED as a FLAG is a measured frame with fewer pieces than the drafted one: a FRAME correction puts bars back. */
+const CORRECTABLE_FLAGS: readonly string[] = ['COLOUR_DIFFERS', 'SIZE_MISMATCH', 'PATTERN_SCALE', 'PATTERN_DIRECTION', 'PARTS_REMOVED'];
 /** FAIL rows whose fault is our own code's: a tile with a seam, and a tile of mirror images (the only way PATTERN_DIRECTION fails). */
 const OUR_FAULTS: readonly string[] = ['PATTERN_SEAM', 'PATTERN_DIRECTION'];
 
@@ -137,6 +199,23 @@ export interface VendorVersionView {
   /** The route that answers the GLB to the product's vendor; null once the files are gone. */
   glbPath: string | null;
   accepted: boolean;
+  /**
+   * Part 8 review: only on a version of layer FRAME: FRAME when the frame layer took the round (bars from the scan's landmarks,
+   * nothing else changed), PARTS when it ran as a parts correction (D6: the frame guarantee did not apply).
+   */
+  ranAs?: 'FRAME' | 'PARTS';
+}
+
+/**
+ * Whether a FRAME version ran as one. Read from the version's frame record (`frameRanAs`, the store's `frame ->> 'ranAs'`:
+ * the runner writes `ranAs: 'PARTS'` on every FRAME correction run as PARTS), and from its check rows as well (the frame layer
+ * marks such a run on FRAME_UNMEASURED). Review of the db check: reading the rows alone said FRAME where the check table had no
+ * FRAME_UNMEASURED row.
+ */
+export function versionRanAsOf(version: Pick<PhotoModelVersionRow, 'checks' | 'frameRanAs'>): 'FRAME' | 'PARTS' {
+  if (version.frameRanAs === 'PARTS') return 'PARTS';
+  const rows = Array.isArray(version.checks) ? version.checks : [];
+  return rows.some((row) => isObject(row) && row.code === 'FRAME_UNMEASURED' && isObject(row.detail) && row.detail.ranAs === 'PARTS') ? 'PARTS' : 'FRAME';
 }
 
 export interface VendorQuestionView {
@@ -276,7 +355,9 @@ export function vendorChecksOf(checks: unknown): VendorCheckView[] {
     if (!level) continue;
     const validated = row.code === 'GLB_VALIDATION' && level === 'NOT_CHECKED';
     const shown = { code: row.code, layer: row.layer, level: validated ? ('OK' as const) : level, question: row.question === true, reshoot: row.reshoot === true };
-    rows.push({ ...shown, action: vendorCheckAction(shown) });
+    const reason = row.code === 'FRAME_UNMEASURED' && level === 'NOT_CHECKED' ? { reason: vendorFrameReasonOf(row.detail) } : {};
+    const sources = (row.code === 'COUNT_DIFFERS' || row.code === 'PARTS_REMOVED') && (level === 'FAIL' || level === 'FLAG') ? { sources: vendorCheckSourcesOf(row.code, row.detail) } : {};
+    rows.push({ ...shown, action: vendorCheckAction(shown), ...reason, ...sources });
   }
   return rows;
 }
@@ -306,6 +387,7 @@ export function vendorVersionOf(productId: string, version: PhotoModelVersionRow
     renders: renders.map((render) => ({ view: render.view, path: `${versionBase(productId, version.id)}/renders/${render.view}` })),
     glbPath: glb?.kind === 'glb' && glb.runId === version.runId && glb.n === version.n ? `${versionBase(productId, version.id)}/glb` : null,
     accepted: version.acceptedAt !== null,
+    ...(version.layer === 'FRAME' ? { ranAs: versionRanAsOf(version) } : {}),
   };
 }
 
