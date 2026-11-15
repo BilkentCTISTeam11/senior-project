@@ -3,6 +3,7 @@ import {
   Bone,
   BoxGeometry,
   BufferGeometry,
+  type DataTexture,
   DirectionalLight,
   DoubleSide,
   Float32BufferAttribute,
@@ -406,7 +407,7 @@ const dayLighting = (curtains?: ReadonlyMap<string, number>) =>
   renderLighting({ room, scene: curtains ? curtainScene() : dayScene(), fixtures: new Map(), ...(curtains ? { webFacts: { curtains } } : {}) });
 
 describe('buildRenderScene: daylight and environment', () => {
-  it('adds one rect emitter per daylight opening at the engine\'s nits and colour; no environment light; sky is background only; ground below', () => {
+  it('adds one rect emitter per daylight opening at the engine\'s nits and colour; no environment light; sky and a ground tone are background only', () => {
     const live = new Scene();
     const floor = new Mesh(new BoxGeometry(4, 0.1, 3), new MeshStandardMaterial());
     floor.position.set(2, -0.05, 1.5);
@@ -425,12 +426,11 @@ describe('buildRenderScene: daylight and environment', () => {
     expect(out.scene.environmentIntensity).toBe(0);
     expect(out.scene.background).not.toBeNull();
     expect(out.scene.backgroundIntensity).toBeGreaterThan(0);
-    const ground = out.scene.getObjectByName('render-ground') as Mesh;
-    expect(ground.position.y).toBeLessThan(-0.1);
-    expect((ground.material as MeshStandardMaterial).color.r).toBeCloseTo(0.2);
-    // B5b: the ground is lit by nothing and adds no light: no emissive
-    expect((ground.material as MeshStandardMaterial).emissive.getHex()).toBe(0);
-    expect((ground.material as MeshStandardMaterial).emissiveIntensity).toBeLessThanOrEqual(1);
+    // N10: no ground geometry at all; the view below the horizon is a ground TONE in the background picture, and the background is no light
+    expect(out.scene.getObjectByName('render-ground')).toBeUndefined();
+    const picture = out.scene.background as DataTexture;
+    expect(picture.isDataTexture).toBe(true);
+    expect(out.scene.backgroundIntensity).toBe(1);
     expect(out.report.ground).toBe(true);
     expect(out.report.counts.daylightEmitters).toBe(1);
     expect(out.report.dark).toBe(false);

@@ -7613,5 +7613,72 @@
       "notFoundBody": "The privacy notice version you asked for does not exist.",
       "currentLink": "Open the current privacy notice"
     }
+  },
+  "render": {
+    "title": "Render",
+    "button": "Render",
+    "checking": "Checking this device…",
+    "unsupportedTitle": "Rendering is not available on this device",
+    "reasons": {
+      "PHONE": "This device is not supported yet; try a computer.",
+      "NO_WEBGPU": "Your browser does not support WebGPU.",
+      "NO_ADAPTER": "No usable graphics card was found.",
+      "LIMITS_TOO_LOW": "The graphics card is not capable enough for this.",
+      "DEVICE_FAILED": "The graphics card could not be started.",
+      "BACKEND_FALLBACK": "The browser cannot really use WebGPU."
+    },
+    "refusalTitle": "Render could not start",
+    "refusals": {
+      "CAMERA_OUTSIDE": "Pick a view from inside the room to render.",
+      "CAMERA_MODE": "Render works from inside the room only. Choose the walkthrough view in the Camera menu.",
+      "NOT_PERSPECTIVE": "Render works from inside the room only. Choose the walkthrough view in the Camera menu.",
+      "NO_SOURCE": "The view is not ready yet. Try again in a moment.",
+      "NO_ROOM": "The room has not loaded yet."
+    },
+    "failureTitle": "Render stopped",
+    "failures": {
+      "DEVICE_LOST": "The connection to the graphics card was lost.",
+      "GPU_ERROR": "The graphics card reported an error.",
+      "LOAD_FAILED": "The render component could not be loaded. Check your connection and try again.",
+      "BUILD_FAILED": "The scene could not be prepared for rendering.",
+      "READBACK_FAILED": "The image could not be read.",
+      "PREPARE_FAILED": "The scene could not be prepared for rendering. Reload the page and try again."
+    },
+    "phase": {
+      "preparing": "Preparing…",
+      "building": "Preparing the scene…",
+      "accumulating": "Calculating light…",
+      "denoising": "Cleaning up noise…",
+      "done": "Ready",
+      "cancelled": "Stopped",
+      "failed": "Stopped"
+    },
+    "progress": "{{percent}}% · {{seconds}} s",
+    "remaining": "about {{seconds}} s left",
+    "denoiseFailed": "Noise could not be cleaned up; the unprocessed image is shown.",
+    "stop": "Stop",
+    "stopping": "Stopping…",
+    "hiddenTab": "The tab is in the background, the render is waiting",
+    "loadingView": "Opening Render…",
+    "openFailed": "Render could not be opened, reload the page",
+    "save": "Save",
+    "share": "Share",
+    "close": "Close",
+    "retry": "Try again",
+    "brightness": "Brightness",
+    "size": "Size",
+    "sizeStandard": "Standard (1280)",
+    "sizeLarge": "Large (1920)",
+    "saveFailed": "The image could not be saved.",
+    "imageAlt": "Rendered image",
+    "notes": {
+      "estimated": "Light values are estimates",
+      "dark": "No light is on",
+      "recess": "{{name}}: the counter cut-out was not drawn",
+      "unsupported": "{{name}}: could not be drawn exactly",
+      "loading": "{{name}}: not drawn because its model has not loaded",
+      "interiorDoors": "Light through interior doors was counted as daylight",
+      "more": "and {{count}} more"
+    }
   }
 }

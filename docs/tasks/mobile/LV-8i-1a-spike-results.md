@@ -4,6 +4,10 @@ Verdict: **GO** for 8i-1 on desktop WebGPU. Spec: `LV-8i-render-lighting.md` §9
 `apps/web/src/dev/render-spike/` (dev-only route `/dev/render-spike`, only with `vite dev` or
 `VITE_RENDER_SPIKE=true`; no API, no login). It is an experiment, to be replaced by 8i-1b–d.
 
+> 2026-11-15, 8i-1c/1d: the spike folder and its route are deleted; its tracer code, device request and denoiser set-up now live in
+> `apps/web/src/editor/render/` (`renderTracer.ts`, `gpuCapability.ts`), the weights in `apps/web/src/editor/render/weights/`. The
+> spike's calibration scene and photometry helpers stay in git history (commit 95083e73); the units are pinned by the engine tests.
+
 ## How it was run
 
 Headless Chromium 153 (Playwright) on the owner's Mac with a real WebGPU adapter (vendor apple, metal-3, not a

@@ -7606,5 +7606,72 @@
       "notFoundBody": "İstediğin aydınlatma metni sürümü yok.",
       "currentLink": "Güncel aydınlatma metnini aç"
     }
+  },
+  "render": {
+    "title": "Render",
+    "button": "Render",
+    "checking": "Cihaz kontrol ediliyor…",
+    "unsupportedTitle": "Bu cihazda render yapılamıyor",
+    "reasons": {
+      "PHONE": "Bu cihazda henüz desteklenmiyor; bir bilgisayarda deneyin.",
+      "NO_WEBGPU": "Tarayıcınız WebGPU desteklemiyor.",
+      "NO_ADAPTER": "Kullanılabilir bir ekran kartı bulunamadı.",
+      "LIMITS_TOO_LOW": "Ekran kartı bu iş için yetersiz.",
+      "DEVICE_FAILED": "Ekran kartı başlatılamadı.",
+      "BACKEND_FALLBACK": "Tarayıcı WebGPU'yu gerçekten kullanamıyor."
+    },
+    "refusalTitle": "Render başlatılamadı",
+    "refusals": {
+      "CAMERA_OUTSIDE": "Render için odanın içinden bir bakış seçin",
+      "CAMERA_MODE": "Render yalnızca oda içinden yapılır. Kamera menüsünden gezinti görünümünü seçin.",
+      "NOT_PERSPECTIVE": "Render yalnızca oda içinden yapılır. Kamera menüsünden gezinti görünümünü seçin.",
+      "NO_SOURCE": "Görünüm henüz hazır değil. Biraz sonra tekrar deneyin.",
+      "NO_ROOM": "Oda henüz yüklenmedi."
+    },
+    "failureTitle": "Render durdu",
+    "failures": {
+      "DEVICE_LOST": "Ekran kartı bağlantısı koptu.",
+      "GPU_ERROR": "Ekran kartı bir hata verdi.",
+      "LOAD_FAILED": "Render bileşeni yüklenemedi. Bağlantınızı kontrol edip tekrar deneyin.",
+      "BUILD_FAILED": "Sahne render için hazırlanamadı.",
+      "READBACK_FAILED": "Görüntü okunamadı.",
+      "PREPARE_FAILED": "Sahne render için hazırlanamadı. Sayfayı yenileyip tekrar deneyin."
+    },
+    "phase": {
+      "preparing": "Hazırlanıyor…",
+      "building": "Sahne hazırlanıyor…",
+      "accumulating": "Işık hesaplanıyor…",
+      "denoising": "Gürültü temizleniyor…",
+      "done": "Hazır",
+      "cancelled": "Durduruldu",
+      "failed": "Durdu"
+    },
+    "progress": "%{{percent}} · {{seconds}} sn",
+    "remaining": "yaklaşık {{seconds}} sn kaldı",
+    "denoiseFailed": "Gürültü temizlenemedi; temizlenmemiş görüntü gösteriliyor.",
+    "stop": "Durdur",
+    "stopping": "Durduruluyor…",
+    "hiddenTab": "Sekme arka planda, render bekliyor",
+    "loadingView": "Render açılıyor…",
+    "openFailed": "Render açılamadı, sayfayı yenileyin",
+    "save": "Kaydet",
+    "share": "Paylaş",
+    "close": "Kapat",
+    "retry": "Yeniden dene",
+    "brightness": "Parlaklık",
+    "size": "Boyut",
+    "sizeStandard": "Standart (1280)",
+    "sizeLarge": "Büyük (1920)",
+    "saveFailed": "Görüntü kaydedilemedi.",
+    "imageAlt": "Render görüntüsü",
+    "notes": {
+      "estimated": "Işık değerleri tahminidir",
+      "dark": "Hiç ışık açık değil",
+      "recess": "{{name}}: tezgâh oyuğu çizilmedi",
+      "unsupported": "{{name}}: tam doğru çizilemedi",
+      "loading": "{{name}}: model yüklenmediği için çizilmedi",
+      "interiorDoors": "İç kapılardan gelen ışık gün ışığı sayıldı",
+      "more": "ve {{count}} tane daha"
+    }
   }
 }

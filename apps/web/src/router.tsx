@@ -105,12 +105,12 @@ import { VendorRoute } from './vendor/components/VendorRoute';
  *   /admin     admin console (ADMIN)
  */
 export const router = createBrowserRouter([
-  // LV-8i 8i-1a: the render feasibility spike. Dev server or an explicit VITE_RENDER_SPIKE build only; it needs no API and no login.
-  ...(import.meta.env.DEV || import.meta.env.VITE_RENDER_SPIKE === 'true'
+  // LV-8i-1d: the render harness (real editor three components + the real render session, no API, no login). Dev server only.
+  ...(import.meta.env.DEV
     ? [
         {
-          path: '/dev/render-spike',
-          lazy: async () => ({ Component: (await import('./dev/render-spike/RenderSpikePage')).RenderSpikePage }),
+          path: '/dev/render-harness',
+          lazy: async () => ({ Component: (await import('./dev/render-harness/RenderHarnessPage')).RenderHarnessPage }),
         },
       ]
     : []),

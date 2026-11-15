@@ -1,14 +1,18 @@
 import {
   Box3,
   Color,
+  DataTexture,
+  DataUtils,
+  EquirectangularReflectionMapping,
+  HalfFloatType,
+  LinearFilter,
   LinearSRGBColorSpace,
   Matrix4,
-  Mesh,
-  MeshStandardMaterial,
+  NoColorSpace,
   type Object3D,
-  PlaneGeometry,
   PointLight,
   RectAreaLight,
+  RGBAFormat,
   type Scene,
   SpotLight,
   Vector3,
@@ -35,8 +39,6 @@ import {
 
 /** LV-8i: the engine's default spot beam (full angle, degrees; `renderLights`). */
 export const DEFAULT_RENDER_BEAM_DEG = 100;
-export const GROUND_ALBEDO = 0.2;
-export const GROUND_SIZE_M = 400;
 /** LV-8i: a spot's soft edge when the inventory has no hint (the spike's reference room used 0.25). */
 export const DEFAULT_SPOT_PENUMBRA = 0.25;
 /** LV-8i: three's SpotLight half angle is at most 90 degrees; the cone maths already clamped the full angle to 180. */
@@ -201,31 +203,71 @@ export function daylightLights(
 
 const luminance = (c: RenderRgb): number => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
 
+/** LV-8i: what the camera sees below the horizon (through a window): a neutral grey-green ground of this albedo, lit like the sky. */
+export const GROUND_TONE_ALBEDO = 0.18;
+/** Grey-green tint of that ground (luminance-normalised, so the albedo above is its real reflectance). */
+export const GROUND_TONE_TINT: RenderRgb = [0.9, 1.05, 0.8];
+/** Half width (degrees) of the soft band that blends the sky into the ground tone at the horizon. */
+export const HORIZON_BAND_DEG = 6;
+export const BACKGROUND_ROWS = 64;
+export const BACKGROUND_COLUMNS = 8;
+
+/**
+ * LV-8i: RGB (nits) of the background rows of an equirect picture from the nadir (first row) to the zenith (last row): the ground tone
+ * below the horizon, the sky above, a smoothstep band of `HORIZON_BAND_DEG` either side of it. Pure.
+ */
+export function backgroundRows(skyNits: RenderRgb, groundNits: RenderRgb, rows = BACKGROUND_ROWS, bandDeg = HORIZON_BAND_DEG): RenderRgb[] {
+  return Array.from({ length: rows }, (_, row) => {
+    const elevation = ((row + 0.5) / rows) * 180 - 90; // degrees, -90 nadir .. +90 zenith
+    const x = Math.min(1, Math.max(0, (elevation + bandDeg) / (2 * bandDeg)));
+    const t = x * x * (3 - 2 * x);
+    return [0, 1, 2].map((c) => groundNits[c]! + (skyNits[c]! - groundNits[c]!) * t) as RenderRgb;
+  });
+}
+
 /**
  * LV-8i: the environment. Light from the environment is ZERO (`environment = null`, intensity 0): the openings are the only daylight.
- * The sky is background only (the view through a window): a colour in 0..1 and `backgroundIntensity` = sky radiance `E_sky / pi` over the
- * colour's luminance, because the tracer stores a colour background as 8-bit. A ground plane (albedo 0.2) under the lowest geometry shows
- * outside; it is a plain surface lit by nothing (no emissive), so it adds no light.
+ * What a window shows is a background only: a two-tone equirect gradient in nits (sky above the horizon at `E_sky / pi`, a neutral ground
+ * tone below it at `albedo * E_sky / pi`, so it follows SUN / MOON / DIM through the sky illuminance), `backgroundIntensity` 1. There is no
+ * ground geometry: nothing outside is a surface the tracer could light the room from. Night / no daylight: a black background.
  */
-export function applyEnvironment(scene: Scene, daylight: RenderDaylight, groundY: number): { ground: Mesh | null; skyNits: number } {
+export function applyEnvironment(scene: Scene, daylight: RenderDaylight): { skyNits: number; background: DataTexture | null } {
   scene.environment = null;
   scene.environmentIntensity = 0;
   const sky = daylight.sky;
+  const skyNits = daylight.on ? sky.illuminanceLux / Math.PI : 0;
+  if (!daylight.on) {
+    scene.background = new Color(0, 0, 0);
+    scene.backgroundIntensity = 0;
+    return { skyNits, background: null };
+  }
   const max = Math.max(sky.colour[0], sky.colour[1], sky.colour[2], 1e-6);
   const unit: RenderRgb = [sky.colour[0] / max, sky.colour[1] / max, sky.colour[2] / max];
-  const skyNits = daylight.on ? sky.illuminanceLux / Math.PI : 0;
-  scene.background = linear(unit);
-  scene.backgroundIntensity = skyNits / Math.max(luminance(unit), 1e-6);
-  if (!daylight.on) return { ground: null, skyNits };
-  const ground = new Mesh(
-    new PlaneGeometry(GROUND_SIZE_M, GROUND_SIZE_M),
-    new MeshStandardMaterial({ color: new Color().setRGB(GROUND_ALBEDO, GROUND_ALBEDO, GROUND_ALBEDO, LinearSRGBColorSpace), roughness: 1, metalness: 0 }),
-  );
-  ground.name = 'render-ground';
-  ground.rotation.x = -Math.PI / 2;
-  ground.position.set(0, groundY, 0);
-  ground.userData = { renderGenerated: 'ground' };
-  return { ground, skyNits };
+  const skyRgb = unit.map((v) => (v * skyNits) / Math.max(luminance(unit), 1e-6)) as RenderRgb;
+  const tint = GROUND_TONE_TINT.map((v) => v / luminance(GROUND_TONE_TINT)) as RenderRgb;
+  const groundRgb = tint.map((v) => v * GROUND_TONE_ALBEDO * skyNits) as RenderRgb;
+  const rows = backgroundRows(skyRgb, groundRgb);
+  const data = new Uint16Array(BACKGROUND_COLUMNS * rows.length * 4);
+  rows.forEach((rgb, row) => {
+    for (let column = 0; column < BACKGROUND_COLUMNS; column++) {
+      const i = (row * BACKGROUND_COLUMNS + column) * 4;
+      data[i] = DataUtils.toHalfFloat(rgb[0]);
+      data[i + 1] = DataUtils.toHalfFloat(rgb[1]);
+      data[i + 2] = DataUtils.toHalfFloat(rgb[2]);
+      data[i + 3] = DataUtils.toHalfFloat(1);
+    }
+  });
+  // A DataTexture's first row is v = 0 (the nadir of an equirect picture), the last is the zenith.
+  const texture = new DataTexture(data, BACKGROUND_COLUMNS, rows.length, RGBAFormat, HalfFloatType);
+  texture.mapping = EquirectangularReflectionMapping;
+  texture.colorSpace = NoColorSpace;
+  texture.minFilter = LinearFilter;
+  texture.magFilter = LinearFilter;
+  texture.generateMipmaps = false;
+  texture.needsUpdate = true;
+  scene.background = texture;
+  scene.backgroundIntensity = 1;
+  return { skyNits, background: texture };
 }
 
 export const newRigReport = (): RigReport & DaylightExtras => ({ point: 0, spot: 0, rect: 0, disc: 0, daylightEmitters: 0, estimated: 0, curtainPushed: [], unknownExposure: [], curtainFallback: [] });

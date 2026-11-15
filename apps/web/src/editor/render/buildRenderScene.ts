@@ -1,5 +1,4 @@
 import {
-  Box3,
   type Camera,
   Matrix3,
   type MeshPhysicalMaterial,
@@ -80,6 +79,7 @@ export interface RenderSceneReport {
   /** Lamp glow surfaces capped at `GLOW_NITS` and shade meshes given the v1 translucency. */
   glowSurfaces: number;
   translucentShades: number;
+  /** Daylight is on: the background is the two-tone sky / ground-tone picture (no ground geometry exists). */
   ground: boolean;
   cameraKind: 'perspective';
   /** Lint of the OUTPUT (strict stage); expected empty. */
@@ -259,11 +259,8 @@ export function buildRenderScene(live: Object3D, options: BuildRenderSceneOption
     .filter((box) => !box.isEmpty());
   const rig = newRigReport();
   const lights = [...fixtureLights(lighting, rig), ...daylightLights(lighting.daylight, curtainBodies, blockers, rig)];
-  const bounds = new Box3().setFromObject(scene);
-  const groundY = bounds.isEmpty() ? 0 : bounds.min.y - 0.002;
-  const env = applyEnvironment(scene, lighting.daylight, groundY);
+  const env = applyEnvironment(scene, lighting.daylight);
   for (const light of lights) scene.add(light);
-  if (env.ground) scene.add(env.ground);
   scene.updateMatrixWorld(true);
 
   const camera = new PerspectiveCamera();
@@ -292,7 +289,7 @@ export function buildRenderScene(live: Object3D, options: BuildRenderSceneOption
     unknownExposureOpenings: rig.unknownExposure,
     glowSurfaces: look.glow,
     translucentShades: look.shades,
-    ground: env.ground !== null,
+    ground: env.background !== null,
     cameraKind: 'perspective',
     lint: renderSceneLint(scene, { stage: 'render' }),
   };
@@ -303,8 +300,7 @@ export function buildRenderScene(live: Object3D, options: BuildRenderSceneOption
     report,
     dispose() {
       for (const m of created) m.dispose();
-      env.ground?.geometry.dispose();
-      (env.ground?.material as Material | undefined)?.dispose();
+      env.background?.dispose();
     },
   };
 }
