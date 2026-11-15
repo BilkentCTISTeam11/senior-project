@@ -356,6 +356,18 @@ describe('M9-7a front direction in the apply', () => {
       expect(applyFrontVeto([pick(box, 'fr3', auto({ autoLoose: true }))], { room: room([box]), scene: scene(), products: productMap(p) })).toHaveLength(1); // 6 cm fits
       expect(applyFrontVeto([pick(box, 'fr3', auto())], { room: room([box]), scene: scene(), products: productMap(p) })).toHaveLength(0); // 6 cm is over the 3 cm exact bar
     });
+    it('M9-7b: a fronted detector box with an unmeasured depth is not vetoed (no swap evidence), and its yaw is not R3-flipped on a guessed depth', () => {
+      const box = obj('f', 'appliances.refrigerator', 3, 0.35, { width: 0.6, depth: 0.7, height: 1.8 }); // DETECTOR
+      const mask = [true, true, false] as const;
+      expect(applyFrontVeto([pick(box, 'fridge', auto({ autoLoose: true }))], { room: room([box]), scene: scene(), products })).toHaveLength(0);
+      expect(applyFrontVeto([pick(box, 'fridge', auto({ autoLoose: true, axisMask: mask }))], { room: room([box]), scene: scene(), products })).toHaveLength(1);
+      // The front face of a sofa-sized detector box on the wall z = 0 (yaw pi): the depth is a default, so the apply keeps the scan yaw instead of turning it 180.
+      const sofaBox = obj('s', 'seating.sofa', 3, 0.45, { width: 2, depth: 0.9, rotationY: Math.PI });
+      const sofaP = product('sofa', { categorySlug: 'kanepe', width: 2, depth: 0.9 });
+      const place = (axisMask?: readonly [boolean, boolean, boolean]) => planMatchApply(ctx(scanRoom([sofaBox]), { products: productMap(sofaP) }), [pick(sofaBox, 'sofa', { candidates: [cand('sofa', { w: 0, d: 0, h: 0 })], ...(axisMask ? { axisMask } : {}) })]).scene.items[0]!.rotationY;
+      expect(Math.abs(place())).toBeLessThan(1e-9); // depth measured: R3 turned it 180 to face the room
+      expect(Math.abs(Math.abs(place(mask)) - Math.PI)).toBeLessThan(1e-9); // depth not measured: the scan yaw stays
+    });
     it('a pick whose product or box is missing is kept (the apply skips it as before)', () => {
       const picks = [pick(fridgeBox, 'missing', auto()), pick(obj('nobox', 'seating.chair', 1, 1), 'fridge', auto())];
       expect(applyFrontVeto(picks, { room: room([fridgeBox]), scene: scene(), products })).toHaveLength(2);

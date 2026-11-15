@@ -1,8 +1,8 @@
-import { frontVeto, matcherDims, MATCH_BOUNDS_AGREEMENT, MATCH_EXACT_MAX_M, MATCH_EXACT_MAX_REL, MATCH_FIT_ABS, MATCH_FIT_TOL, MATCH_WALL_PREFIXES } from '@keyif/scene-engine';
+import { candidateOrientation, frontVeto, matcherDims, MATCH_BOUNDS_AGREEMENT, MATCH_EXACT_MAX_M, MATCH_EXACT_MAX_REL, MATCH_FIT_ABS, MATCH_FIT_TOL, MATCH_WALL_PREFIXES } from '@keyif/scene-engine';
 import { describe, expect, it } from 'vitest';
 import { BOUNDS_AGREEMENT, boundsAgree } from './catalogue.js';
 import { WALL_PREFIXES } from './core/objects.js';
-import { FIT_ABS, FIT_TOL, fits } from './core/score.js';
+import { FIT_ABS, FIT_TOL, fits, memberSize, sizeEval, type AxisMask } from './core/score.js';
 import { passesSizeAuto, SIZE_AUTO_MAX_DELTA_M, SIZE_AUTO_MAX_REL } from './core/size-auto.js';
 
 // M9-7a spec 7.1 T27: `scene-engine/src/matchYaw.ts` mirrors six matcher constants (the editor reads the matcher's size decision back from the
@@ -48,5 +48,64 @@ describe('matchYaw behaviour against the worker predicates', () => {
       const got = matcherDims({ width: declared[0]!, height: declared[1]!, depth: declared[2]!, asset: { glbUrl: 'x.glb', boundsWidth: bounds[0]!, boundsHeight: bounds[1]!, boundsDepth: bounds[2]! } });
       expect([got.width, got.height, got.depth]).toEqual(workerDims);
     }
+  });
+});
+
+// M9-7b review A1: the worker leaves an unmeasured axis (a detector box's default depth, a clamped size) out of `fits`, the size error and the w/d choice;
+// the editor's veto bar, size read-back and orientation read-back must leave the same axis out.
+describe('matchYaw behaviour against the worker predicates, WITH axis masks', () => {
+  const sizes = [0.4, 0.55, 0.6, 0.62, 0.66, 0.7, 0.75, 0.9];
+  const maskedH: AxisMask = [true, false, true];
+
+  it('frontVeto uses the worker\'s MASKED fits bar when w and d are measured (only h is masked)', () => {
+    for (const bw of sizes) for (const bd of sizes) for (const pw of sizes) for (const pd of sizes) {
+      const box = { width: bw, depth: bd, height: 1.8 };
+      const product = { width: pw, height: 0.2, depth: pd }; // an unmeasured height 1.6 m off must not matter
+      const loose = fits([bw, 1.8, bd], [pw, 0.2, pd], maskedH);
+      expect(frontVeto({ tier: 'AUTO', autoBasis: 'size', autoLoose: true }, 'FRONTED', 'swapped', box, product, maskedH), `${bw}x${bd} vs ${pw}x${pd}`).toBe(!loose);
+    }
+  });
+
+  it('a fronted box with an unmeasured width or depth is never vetoed (no swap evidence)', () => {
+    for (const mask of [[true, true, false], [false, true, true], [false, true, false]] as AxisMask[]) {
+      for (const bw of sizes) for (const pw of sizes) {
+        const box = { width: bw, depth: 0.5, height: 1.8 };
+        const product = { width: pw, height: 1.8, depth: 1.5 };
+        expect(frontVeto({ tier: 'AUTO', autoBasis: 'size', autoLoose: true }, 'FRONTED', 'swapped', box, product, mask)).toBe(false);
+      }
+    }
+  });
+
+  it('a masked entry can never be exact on the worker side, so only `autoLoose` is reachable (the invariant the web relies on)', () => {
+    const top = { score: 1, fits: true, components: { category: 1 }, sizeDeltaCm: { w: 0, d: 0, h: 0 } };
+    for (const mask of [[true, true, false], [false, true, true], [true, false, true], [false, false, false]] as AxisMask[]) {
+      expect(passesSizeAuto([0.6, 1.8, 0.5], top, undefined, false, true, mask)).toBe(false);
+    }
+  });
+
+  // A2 (review MEDIUM): the web reads the worker's orientation back from `box + sizeDeltaCm`; it must agree with what `sizeEval` chose, masks included.
+  it('candidateOrientation reads back what sizeEval chose (swappedRaw), for every mask', () => {
+    const masks: Array<AxisMask | undefined> = [undefined, [true, true, false], [true, false, true], [false, true, true], [true, true, true]];
+    const dims = [0.3, 0.45, 0.6, 0.9, 1.2];
+    let checked = 0;
+    for (const mask of masks) for (const bw of dims) for (const bd of dims) for (const pw of dims) for (const pd of dims) {
+      if (Math.abs(pw - pd) < 0.01) continue; // a (near-)square product has no orientation: both read back, 'unknown'
+      const box: [number, number, number] = [bw, 0.9, bd];
+      const prod: [number, number, number] = [pw, 0.9, pd];
+      const ev = sizeEval([box], prod, true, undefined, [mask]);
+      const ms = memberSize(box, ev, mask);
+      const product = { width: pw, height: 0.9, depth: pd };
+      const got = candidateOrientation({ width: bw, depth: bd }, ms.deltaCm, product, mask);
+      expect(got, `${mask ?? 'full'} ${bw}x${bd} vs ${pw}x${pd}`).toBe(ev.swappedRaw ? 'swapped' : 'direct');
+      // Without the mask the read-back is arithmetic on the delta and agrees as well (the mask only widens what is compared).
+      expect(candidateOrientation({ width: bw, depth: bd }, ms.deltaCm, product)).toBe(ev.swappedRaw ? 'swapped' : 'direct');
+      checked++;
+    }
+    expect(checked).toBeGreaterThan(500);
+  });
+
+  it('with width and depth both unmeasured the read-back is always unknown (the worker had no evidence either)', () => {
+    const mask: AxisMask = [false, true, false];
+    expect(candidateOrientation({ width: 0.5, depth: 0.5 }, { w: 10, d: -20 }, { width: 0.6, height: 1, depth: 0.3 }, mask)).toBe('unknown');
   });
 });

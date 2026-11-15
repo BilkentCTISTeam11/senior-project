@@ -17,6 +17,7 @@ import { capturedBoxBackPoint, wallForCapturedBox } from './capturedBoxWall';
 import { levelSharesOfFootprint, type LevelIndex } from './floorPlacement';
 import { footprintCorners, polygonsOverlapArea } from './geometry';
 import { pointInPolygon, wallsOf } from './polygon';
+import type { MatchAxisMask } from './matchYaw';
 
 /**
  * M9-7b S1a-1: apply-side hints for DETECTOR objects (docs/tasks/mobile/M9-7b-detector-box-accuracy-spec.md, section 3.2, rev 3).
@@ -136,6 +137,42 @@ function boxOf(object: CapturedObject): Box {
 const corners = (b: Box, grow = 0): Vec2[] => footprintCorners({ cx: b.x, cz: b.z, width: b.w + 2 * grow, depth: b.d + 2 * grow, rotationY: b.r });
 const near = (a: number, b: number, eps: number) => Math.abs(a - b) <= eps;
 
+/** Rule 6 for one box: the sides that sit on a `detectedMarkSize` bound (or a full-height upright box) were clamped by the normaliser. */
+function clampReasonsOf(b: Pick<Box, 'key' | 'anchor' | 'w' | 'h' | 'd'>, ceiling: number): Set<DetectedReason> {
+  const found = new Set<DetectedReason>();
+  const bounds = detectedSizeBounds(b.key, b.anchor, ceiling);
+  const onBound = (value: number, range: readonly number[]) => range.some((bound) => near(value, bound, DETECTED_CLAMP_EPS));
+  if (onBound(b.w, bounds.width)) found.add('CLAMPED_W');
+  if (bounds.flat) {
+    if (onBound(b.d, bounds.second)) found.add('CLAMPED_D');
+  } else if (b.key !== 'textiles.curtain') {
+    // A curtain's height is not compared (FLEX width only) and a full-height curtain is normal.
+    if (onBound(b.h, bounds.second) || near(b.h, ceiling, DETECTED_CEILING_EPS)) found.add('CLAMPED_H');
+  }
+  return found;
+}
+
+/**
+ * The measured axes `[w, h, d]` of a DETECTOR box, from its capture key and its hint reasons: a detector box has a default depth (a flat key a default
+ * height) and an axis the normaliser clamped is a bound, not a measurement. Other sources have every axis (undefined). The worker's `axisMaskFor`
+ * calls this with the reasons of `detectedPlacementHints`; the editor's manual replace uses `capturedAxisMask`.
+ */
+export function detectorAxisMask(source: string | undefined, key: string, reasons: readonly DetectedReason[]): MatchAxisMask | undefined {
+  if (source !== 'DETECTOR') return undefined;
+  const flat = FLAT_DETECTED_KEYS.includes(key);
+  return [!reasons.includes('CLAMPED_W'), !flat && !reasons.includes('CLAMPED_H'), flat && !reasons.includes('CLAMPED_D')];
+}
+
+/**
+ * `detectorAxisMask` of one captured object, clamps inferred from its own size (no hints needed). A `userCorrected` box has no mask: its size is the
+ * user's. This is what the editor's manual replace uses (no proposal entry, so no `axisMask` on it).
+ */
+export function capturedAxisMask(object: CapturedObject, ceilingHeight: number): MatchAxisMask | undefined {
+  if (object.source !== 'DETECTOR' || object.userCorrected) return undefined;
+  const b = boxOf(object);
+  return detectorAxisMask(object.source, b.key, [...clampReasonsOf(b, ceilingHeight)]);
+}
+
 /** The hints of a room, by captured-object id. Only visible, uncorrected DETECTOR objects of anchor WALL, FLOOR or CEILING have an entry. */
 export interface DetectedHintOptions {
   /** A prebuilt `createLevelIndex(room)`; must come from the same `raisedAreas`. */
@@ -168,19 +205,7 @@ export function detectedPlacementHints(room: DetectedHintRoom, opts?: DetectedHi
 
   // Rule 6: a measured side sitting on a `detectedMarkSize` bound was clamped by the normaliser (an already-saved room has no flag for it).
   const clamps = new Map<string, Set<DetectedReason>>();
-  for (const b of eligible) {
-    const found = new Set<DetectedReason>();
-    const bounds = detectedSizeBounds(b.key, b.anchor, ceiling);
-    const onBound = (value: number, range: readonly number[]) => range.some((bound) => near(value, bound, DETECTED_CLAMP_EPS));
-    if (onBound(b.w, bounds.width)) found.add('CLAMPED_W');
-    if (bounds.flat) {
-      if (onBound(b.d, bounds.second)) found.add('CLAMPED_D');
-    } else if (b.key !== 'textiles.curtain') {
-      // A curtain's height is not compared (FLEX width only) and a full-height curtain is normal.
-      if (onBound(b.h, bounds.second) || near(b.h, ceiling, DETECTED_CEILING_EPS)) found.add('CLAMPED_H');
-    }
-    clamps.set(b.id, found);
-  }
+  for (const b of eligible) clamps.set(b.id, clampReasonsOf(b, ceiling));
 
   // Rule 2: the wall of a WALL box and its centre along it after the end clamp.
   const placed = new Map<string, { wallIndex: number; length: number; centre: number; start: number; end: number }>();

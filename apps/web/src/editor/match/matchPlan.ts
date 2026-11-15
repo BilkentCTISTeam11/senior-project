@@ -155,13 +155,13 @@ const allowedAnchorsOf = (p: Pick<EditorProduct, 'anchorType' | 'allowedAnchors'
 /** What the matcher scored for this product on this entry (`direct` / `swapped` / `unknown`), read back from the candidate's size delta. */
 function orientationOf(entry: MatchEntry, productId: string, product: EditorProduct, box: { width: number; depth: number }) {
   const candidate = entry.candidates.find((c) => c.productId === productId);
-  return candidate ? candidateOrientation(box, candidate.sizeDeltaCm, product) : ('unknown' as const);
+  return candidate ? candidateOrientation(box, candidate.sizeDeltaCm, product, entry.axisMask) : ('unknown' as const);
 }
 
 /** The front yaw of a pick (M9-7a `resolveMatchYaw`), or undefined when the box is not in the room. The inputs ignore replacement, so it is stable. */
 function yawFor(room: RoomDocument, scene: SceneDocument, capturedId: string, entry: MatchEntry, product: EditorProduct): number | undefined {
   const yawCtx = matchYawContext(room, scene, capturedId);
-  return yawCtx ? resolveMatchYaw(yawCtx, product, orientationOf(entry, product.id, product, yawCtx.box)).rotationY : undefined;
+  return yawCtx ? resolveMatchYaw(yawCtx, product, orientationOf(entry, product.id, product, yawCtx.box), entry.axisMask).rotationY : undefined;
 }
 
 /**
@@ -238,7 +238,7 @@ export function applyFrontVeto(
     const yawCtx = product ? matchYawContext(ctx.room, ctx.scene, pick.entry.capturedId) : undefined;
     if (!product || !yawCtx) return false;
     const orientation = orientationOf(pick.entry, pick.productId, product, yawCtx.box);
-    return frontVeto(pick.entry, matchYawClass(yawCtx.box, product), orientation, yawCtx.box, product);
+    return frontVeto(pick.entry, matchYawClass(yawCtx.box, product), orientation, yawCtx.box, product, pick.entry.axisMask);
   };
   const flags = picks.map(vetoedPick);
   const groups = new Set(picks.flatMap((p, i) => (flags[i] && p.entry.groupId ? [p.entry.groupId] : [])));
@@ -265,7 +265,7 @@ export function keepTurns(
     const oldProduct = old ? effectiveProduct(old, ctx.products[old.productId]) : undefined;
     const yawCtx = matchYawContext(ctx.room, ctx.scene, edit.capturedId);
     if (!old || !pick || !oldProduct || !yawCtx || sameYaw(old.rotationY, yawCtx.box.rotationY)) continue;
-    const base = resolveMatchYaw(yawCtx, oldProduct, orientationOf(pick.entry, oldProduct.id, oldProduct, yawCtx.box)).rotationY;
+    const base = resolveMatchYaw(yawCtx, oldProduct, orientationOf(pick.entry, oldProduct.id, oldProduct, yawCtx.box), pick.entry.axisMask).rotationY;
     const residual = normaliseAngle(old.rotationY - base);
     if (Math.abs(residual) > 1e-6) turns.set(edit.capturedId, residual);
   }
@@ -291,7 +291,7 @@ export function facingQuestionItemIds(
     if (!item || !product || item.origin !== 'MATCH' || (item.anchor !== 'FLOOR' && item.anchor !== 'SURFACE')) continue;
     const yawCtx = matchYawContext(ctx.room, ctx.scene, entry.capturedId);
     if (!yawCtx) continue;
-    const yaw = resolveMatchYaw(yawCtx, product, orientationOf(entry, product.id, product, yawCtx.box));
+    const yaw = resolveMatchYaw(yawCtx, product, orientationOf(entry, product.id, product, yawCtx.box), entry.axisMask);
     if (yaw.confidence !== 'high' && sameYaw(item.rotationY, yaw.rotationY)) ids.push(item.id);
   }
   return ids;

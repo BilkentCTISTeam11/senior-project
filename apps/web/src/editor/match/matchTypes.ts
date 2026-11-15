@@ -48,6 +48,8 @@ export interface MatchEntry {
   autoAmbiguous?: true;
   /** Only on a size-basis AUTO entry: the placed product is more than 3 cm / 5 % off the scanned box (mode `fits`). Absent for anything but `true`. */
   autoLoose?: true;
+  /** M9-7b: the measured axes of the scanned box `[w, h, d]`, present only when one was NOT measured (a detector box's default depth, a clamped size). Malformed: dropped. */
+  axisMask?: readonly [boolean, boolean, boolean];
 }
 
 /** M9-4 P2: the proposal for one door or window of the room (additive `openings[]` of proposal v1). */
@@ -230,7 +232,15 @@ function parseEntry(v: unknown): MatchEntry | null {
     ...(v.autoBasis === 'size' || v.autoBasis === 'photo' ? { autoBasis: v.autoBasis } : {}),
     ...(v.autoAmbiguous === true && v.autoBasis === 'size' ? { autoAmbiguous: true as const } : {}),
     ...(v.autoLoose === true && v.autoBasis === 'size' ? { autoLoose: true as const } : {}),
+    ...axisMaskOf(v.axisMask),
   };
+}
+
+/** M9-7b: `axisMask` is additive and optional, so a malformed value (not three booleans, or all measured) drops the field, never the entry or the proposal. */
+function axisMaskOf(v: unknown): { axisMask: readonly [boolean, boolean, boolean] } | Record<string, never> {
+  if (!Array.isArray(v) || v.length !== 3 || !v.every((b) => typeof b === 'boolean')) return {};
+  const mask = v as [boolean, boolean, boolean];
+  return mask.every(Boolean) ? {} : { axisMask: [mask[0], mask[1], mask[2]] as const };
 }
 
 const STYLES: readonly string[] = ['SINGLE', 'DOUBLE', 'GLAZED'];

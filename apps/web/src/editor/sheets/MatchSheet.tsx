@@ -296,7 +296,7 @@ function MatchRowView({ row, label, note, readOnly, onNotes }: { row: MatchRow; 
   const yawCtx = useMemo(() => (room && scene ? matchYawContext(room, scene, entry.capturedId) : undefined), [room, scene, entry.capturedId]);
   const placedOf = (c: (typeof entry.candidates)[number]) => {
     const p = products[c.productId];
-    return yawCtx && p ? placedSize(matchYawClass(yawCtx.box, p), candidateOrientation(yawCtx.box, c.sizeDeltaCm, p), yawCtx.box, c, p) : { sizeDeltaCm: c.sizeDeltaCm, fits: c.fits };
+    return yawCtx && p ? placedSize(matchYawClass(yawCtx.box, p), candidateOrientation(yawCtx.box, c.sizeDeltaCm, p, entry.axisMask), yawCtx.box, c, p, entry.axisMask) : { sizeDeltaCm: c.sizeDeltaCm, fits: c.fits };
   };
   // M9-7a: a placed fronted item the scan could not vouch for gets "Yönü doğru mu?" with a one-tap turn (only the items that qualify, one undo step).
   const facing = useMemo(() => (room && scene ? facingQuestionItemIds(row, { room, scene, products }) : []), [row, room, scene, products]);
@@ -391,7 +391,9 @@ function MatchRowView({ row, label, note, readOnly, onNotes }: { row: MatchRow; 
             const p = products[c.productId]!;
             const placed = placedOf(c);
             const d = placed.sizeDeltaCm;
-            const big = [d.w, d.d, d.h].reduce((a, b) => (Math.abs(b) > Math.abs(a) ? b : a), 0);
+            // The biggest difference over the axes the scan measured (an unmeasured default depth says nothing).
+            const mask = entry.axisMask;
+            const big = [mask?.[0] === false ? 0 : d.w, mask?.[2] === false ? 0 : d.d, mask?.[1] === false ? 0 : d.h].reduce((a, b) => (Math.abs(b) > Math.abs(a) ? b : a), 0);
             const placedNow = row.itemIds.some((id) => scene?.items.find((i) => i.id === id)?.productId === p.id);
             return (
               <li key={c.productId} data-testid="match-candidate" className="flex items-center gap-3">

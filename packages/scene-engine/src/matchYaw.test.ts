@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { RoomDocumentSchema, emptyScene, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
+import { capturedAxisMask } from './detectedPlacement';
 import {
   candidateOrientation,
   frontVeto,
@@ -313,5 +314,70 @@ describe('every result is a pure function of its inputs', () => {
     const results = os.map((o) => resolveMatchYaw(c, product('kanepe', 2, 0.9), o));
     expect(results[0]).toEqual(results[1]);
     expect(results[1]).toEqual(results[2]);
+  });
+});
+
+// M9-7b review A1: an unmeasured axis (a detector box's default depth, a clamped size) is never compared, never evidence for a w/d swap and never locates a face.
+describe('axis mask (M9-7b review A1)', () => {
+  const NO_DEPTH = [true, true, false] as const;
+  const NO_W_NO_D = [false, true, false] as const;
+  it('R3 does not turn a box whose depth was not measured (the front face is a guess): low, no evidence, turn 0', () => {
+    // The T2 sofa: front face on wall 0, back free. With the depth measured it is turned 180; with a default depth it must not be.
+    const boxes = [box('s', 'seating.sofa', 2, 0.9, 2.5, 0.45, Math.PI, { source: 'DETECTOR' })];
+    expect(resolveMatchYaw(ctxOf(boxes, 's'), product('kanepe', 2, 0.9), 'direct')).toMatchObject({ turn: 180, reason: 'FRONT_TO_WALL' });
+    expect(resolveMatchYaw(ctxOf(boxes, 's'), product('kanepe', 2, 0.9), 'direct', NO_DEPTH)).toMatchObject({ turn: 0, confidence: 'low', reason: 'NO_EVIDENCE' });
+  });
+  it('R2 does not claim "back to wall, high" from a default depth either; a seat falls through to its partner (R4)', () => {
+    const boxes = [box('s', 'seating.sofa', 2, 0.9, 2.5, 0.45, 0, { source: 'DETECTOR' })];
+    expect(resolveMatchYaw(ctxOf(boxes, 's'), product('kanepe', 2, 0.9), 'direct')).toMatchObject({ reason: 'BACK_TO_WALL', confidence: 'high' });
+    expect(resolveMatchYaw(ctxOf(boxes, 's'), product('kanepe', 2, 0.9), 'direct', NO_DEPTH)).toMatchObject({ turn: 0, reason: 'NO_EVIDENCE', confidence: 'low' });
+    const withTv = [...boxes, box('tv', 'storage.tv_unit', 1.6, 0.4, 2.5, 3.5)];
+    expect(resolveMatchYaw(ctxOf(withTv, 's'), product('kanepe', 2, 0.9), 'direct', NO_DEPTH)).toMatchObject({ turn: 0, reason: 'SEAT_FACES_PARTNER', confidence: 'high' });
+  });
+  it('a front-less box with no measured depth keeps the worker\'s orientation (it chose on the measured width) and the geometric fallback ignores the depth', () => {
+    const c = ctxOf([box('t', 'tables.coffee', 0.6, 1.2, 2.5, 2.0, 0, { source: 'DETECTOR' })], 't');
+    expect(resolveMatchYaw(c, product('sehpa', 1.2, 0.6, 0.4), 'swapped', NO_DEPTH)).toMatchObject({ turn: 90, reason: 'FOOTPRINT_SWAP' });
+    // Fallback: product 0.6 x 0.3 against a box 0.6 wide with a default depth of 1.2. Both axes: eD 0.9, eS 0.6 -> swapped (0.03 margin). Width only: 0 vs 0.3 -> direct.
+    expect(resolveMatchYaw(c, product('sehpa', 0.6, 0.3, 0.4), 'unknown')).toMatchObject({ turn: 90 });
+    expect(resolveMatchYaw(c, product('sehpa', 0.6, 0.3, 0.4), 'unknown', NO_DEPTH)).toMatchObject({ turn: 0, reason: 'FOOTPRINT_DIRECT' });
+    // Nothing measured to swap on: never turned.
+    expect(resolveMatchYaw(c, product('sehpa', 1.2, 0.6, 0.4), 'unknown', NO_W_NO_D)).toMatchObject({ turn: 0 });
+  });
+  it('candidateOrientation does not compare an unmeasured axis (a catalogue edit of the depth is no evidence)', () => {
+    const p = { width: 0.7, height: 0.9, depth: 0.55 }; // the depth changed from 0.6 since the run
+    const b = { width: 0.6, depth: 0.7 };
+    expect(candidateOrientation(b, { w: 0, d: 0 }, p)).toBe('unknown');
+    expect(candidateOrientation(b, { w: 0, d: 0 }, p, NO_DEPTH)).toBe('unknown'); // width 0.6 + 0 = neither 0.7 nor 0.55
+    expect(candidateOrientation(b, { w: 10, d: -15 }, p, NO_DEPTH)).toBe('direct'); // width 0.7 = the product's width; the depth 0.55 is not looked at
+    expect(candidateOrientation(b, { w: -5, d: 0 }, p, NO_DEPTH)).toBe('swapped'); // width 0.55 = the product's depth
+    expect(candidateOrientation(b, { w: 10, d: -15 }, { ...p, depth: 0.7 }, NO_DEPTH)).toBe('unknown'); // square product
+  });
+  it('placedSize: `fits` ignores the unmeasured depth, the delta keeps all three axes', () => {
+    const b = { width: 0.6, depth: 0.5, height: 1.8 }; // 0.5 = a default depth
+    const p = { width: 0.62, height: 1.8, depth: 0.9 }; // 0.4 m deeper than the default
+    const cand = { sizeDeltaCm: { w: 0, d: 0, h: 0 }, fits: true };
+    expect(placedSize('FRONTED', 'swapped', b, cand, p)).toMatchObject({ sizeDeltaCm: { w: 2, d: 40, h: 0 }, fits: false });
+    expect(placedSize('FRONTED', 'swapped', b, cand, p, NO_DEPTH)).toMatchObject({ sizeDeltaCm: { w: 2, d: 40, h: 0 }, fits: true });
+  });
+  it('frontVeto: no veto for a fronted box with an unmeasured width or depth; with them measured it still vetoes', () => {
+    const entry = { tier: 'AUTO', autoBasis: 'size' as const, autoLoose: true as const };
+    const b = { width: 0.6, depth: 0.7, height: 1.8 };
+    const p = { width: 0.9, height: 1.8, depth: 0.6 };
+    expect(frontVeto(entry, 'FRONTED', 'swapped', b, p)).toBe(true);
+    expect(frontVeto(entry, 'FRONTED', 'swapped', b, p, [true, true, true])).toBe(true);
+    expect(frontVeto(entry, 'FRONTED', 'swapped', b, p, NO_DEPTH)).toBe(false);
+    expect(frontVeto(entry, 'SEAT', 'swapped', b, p, [false, true, true])).toBe(false);
+  });
+  it('capturedAxisMask: detector boxes only; depth out for an upright key, height for a flat one, clamps out, a corrected box none', () => {
+    const room = (o: Record<string, unknown>) => RoomDocumentSchema.parse({
+      schemaVersion: 1, source: 'CAPTURE', originClass: 'A', floorPolygon: POLY, ceilingHeight: 2.7,
+      capturedObjects: [{ id: 'x', width: 0.6, depth: 0.5, height: 0.9, position: { x: 1, y: 0, z: 1 }, rotationY: 0, ...o }],
+    }).capturedObjects[0]!;
+    expect(capturedAxisMask(room({ category: 'seating.sofa', source: 'ROOMPLAN' }), 2.7)).toBeUndefined();
+    expect(capturedAxisMask(room({ category: 'decor.plant', source: 'DETECTOR' }), 2.7)).toEqual([true, true, false]);
+    expect(capturedAxisMask(room({ category: 'textiles.rug', source: 'DETECTOR' }), 2.7)).toEqual([true, false, true]);
+    expect(capturedAxisMask(room({ category: 'decor.plant', source: 'DETECTOR', userCorrected: true }), 2.7)).toBeUndefined();
+    // An air conditioner at the 0.5 m width bound was clamped.
+    expect(capturedAxisMask(room({ category: 'climate.air_conditioner', source: 'DETECTOR', anchor: 'WALL', width: 0.5, height: 0.35, depth: 0.25 }), 2.7)?.[0]).toBe(false);
   });
 });

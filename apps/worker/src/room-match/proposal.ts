@@ -63,6 +63,12 @@ export interface ProposalEntry {
   level?: { levelId: string | null; y: number };
   /** M9-7b (R5, owner Q8 (a)): the second boxes of the same item; hidden with this entry when its product replaces it. */
   absorbs?: string[];
+  /**
+   * M9-7b: the measured axes of the scanned box, `[w, h, d]`, only when some axis was NOT measured (a detector box's default depth, a clamped size). The
+   * matcher left an unmeasured axis out of `fits`, the size error and the w/d orientation choice; the editor must too (M9-7a front direction).
+   * Absent: every axis was measured (RoomPlan and manual boxes, a corrected box).
+   */
+  axisMask?: [boolean, boolean, boolean];
   /** Why the box stays or why the tier is what it is (machine-readable). */
   reasonCode: string;
   reasonTr: string;
@@ -89,7 +95,8 @@ export const LOW_REASON_TR: Readonly<Record<DetectedReason, string>> = {
 };
 
 const r3 = (x: number) => Math.round(x * 1000) / 1000;
-const maxAbsDelta = (d: { w: number; d: number; h: number }) => Math.max(Math.abs(d.w), Math.abs(d.d), Math.abs(d.h));
+const maxAbsDelta = (d: { w: number; d: number; h: number }, mask?: AxisMask) =>
+  Math.max(mask && !mask[0] ? 0 : Math.abs(d.w), mask && !mask[2] ? 0 : Math.abs(d.d), mask && !mask[1] ? 0 : Math.abs(d.h));
 
 function candidateOf(c: Candidate, dims: readonly [number, number, number], mask?: AxisMask): ProposalCandidate {
   const ms = memberSize(dims, c.ev, mask);
@@ -98,14 +105,16 @@ function candidateOf(c: Candidate, dims: readonly [number, number, number], mask
     score: c.score,
     components: { category: c.components.category, appearance: c.components.appearance, colour: c.components.colour, size: r3(ms.rawScore), material: c.components.material },
     sizeDeltaCm: ms.deltaCm,
-    fits: c.components.fitsRaw,
+    // A box with no measured axis says nothing about its size, so nothing "fits" it (the scorer's vacuous `true` is not a claim): false.
+    fits: mask?.every((measured) => !measured) ? false : c.components.fitsRaw,
     imageId: c.imageId,
     colourDE: c.components.colourDE,
   };
 }
 
-function reasonFor(tier: ProposalTier, g: PlanGroup, top: ProposalCandidate | undefined, approximate: boolean): { code: string; tr: string } {
-  const delta = top ? maxAbsDelta(top.sizeDeltaCm) : 0;
+function reasonFor(tier: ProposalTier, g: PlanGroup, top: ProposalCandidate | undefined, approximate: boolean, mask?: AxisMask): { code: string; tr: string } {
+  // The difference named in the text is over the measured axes: an AC's default depth is not "42 cm off".
+  const delta = top ? maxAbsDelta(top.sizeDeltaCm, mask) : 0;
   const sizeNote = top && delta >= 2 ? `; ölçü ${Math.round(delta)} cm farklı` : '';
   const basis = g.scoredWithPhoto ? 'fotoğraf, ölçü ve renk karşılaştırıldı' : 'fotoğraf yok: sadece ölçü ve renk';
   if (tier === 'CHOOSE' && approximate && g.low?.length) return { code: 'LOW_QUALITY', tr: `Yaklaşık: kutu eksik görüldü · ${LOW_REASON_TR[g.low[0]!]}` };
@@ -173,12 +182,13 @@ export function buildProposal(input: ProposalInput): MatchProposal {
       else if (g.approximate && g.candidates.length) { tier = 'CHOOSE'; approximate = true; }
       else if (generic) tier = 'GENERIC';
       else tier = 'KEEP';
-      const reason = reasonFor(tier, g, cands[0], approximate);
+      const reason = reasonFor(tier, g, cands[0], approximate, o.axisMask);
       const entry: ProposalEntry = {
         capturedId: id, groupId: g.id, kind: 'replace', tier, basis: g.scoredWithPhoto ? 'photo' : 'size',
         candidates: tier === 'GENERIC' || tier === 'KEEP' ? [] : cands, reasonCode: reason.code, reasonTr: reason.tr,
       };
       if (approximate) entry.approximate = true;
+      if (o.axisMask?.some((measured) => !measured)) entry.axisMask = [...o.axisMask];
       if (generic) entry.generic = generic;
       if (runLeader) entry.mergedInto = runLeader;
       if (place) entry.place = place;
@@ -243,7 +253,7 @@ export function buildProposal(input: ProposalInput): MatchProposal {
         }
         if (input.sizeAutoFits && !passesSizeAuto(dimsOf(o), top, undefined, false, true, o.axisMask)) {
           entry.autoLoose = true;
-          entry.reasonTr = `Ölçüsü yakın bir ürün yerleştirildi (fark: ${Math.round(maxAxisDeltaCm(top))} cm)`;
+          entry.reasonTr = `Ölçüsü yakın bir ürün yerleştirildi (fark: ${Math.round(maxAxisDeltaCm(top, o.axisMask))} cm)`;
         }
       }
       entries.push(entry);

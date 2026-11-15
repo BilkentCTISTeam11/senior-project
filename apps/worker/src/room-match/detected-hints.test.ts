@@ -147,6 +147,23 @@ describe('the axis mask in the engine (mode fits, DETECTOR_MASKED_FITS_AUTO)', (
   });
 });
 
+describe('the axis mask travels in the proposal (review A1)', () => {
+  const bitki = [prod('v', 'bitki', 0.5, 1, 0.5)];
+  it('a detector box says which axes were not measured; a RoomPlan box and a fully measured one say nothing', async () => {
+    const roomPlan = { id: 'rp', category: 'decor.plant', source: 'ROOMPLAN', width: 0.5, height: 1, depth: 0.5, position: { x: 5, y: 0, z: 4 }, rotationY: 0, visible: true, userCorrected: false, anchor: 'FLOOR' };
+    const { p } = await run(roomOf([plant('d', 3, 2.5), roomPlan, ac('a', 0.5, 0.3, 3)]), bitki);
+    expect(entry(p, 'd').axisMask).toEqual([true, true, false]);
+    expect(entry(p, 'rp')).not.toHaveProperty('axisMask');
+    // A clamped air conditioner: width at the 0.5 m bound, depth the default.
+    expect(entry(p, 'a').axisMask).toEqual([false, true, false]);
+  });
+  it('a flat key (rug) masks its height instead of its depth', async () => {
+    const rug = det('r', 'textiles.rug', 1.6, 0.02, 2.2, [3, 0, 2.5], { anchor: 'FLOOR' });
+    const { p } = await run(roomOf([rug]), [prod('h', 'hali', 1.6, 0.02, 2.2)]);
+    expect(entry(p, 'r').axisMask).toEqual([true, false, true]);
+  });
+});
+
 describe('curtains bound to an opening: runs before grouping', () => {
   const room = (objects: unknown[], openings: unknown[], extra: Record<string, unknown> = {}) => roomOf(objects, { openings, ...extra });
   const perde = [prod('perde', 'perde', 1.6, 2.4, 0.1)];

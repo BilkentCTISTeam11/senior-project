@@ -1,4 +1,4 @@
-import { capturedYawToGlbFront, matchYawContext, resolveMatchYaw, type CeilingExposure } from '@keyif/scene-engine';
+import { capturedAxisMask, capturedYawToGlbFront, matchYawContext, resolveMatchYaw, type CeilingExposure } from '@keyif/scene-engine';
 import { surfaceCameraTarget } from './surfaceCamera';
 import { create } from 'zustand';
 import {
@@ -4396,7 +4396,7 @@ const state: EditorState = {
       id: newId(),
       ...buildPlacedItem(room, scene, { ...product, anchorType: anchor }, {
         ...object,
-        rotationY: yawCtx ? resolveMatchYaw(yawCtx, product, 'unknown').rotationY : capturedYawToGlbFront(object.rotationY),
+        rotationY: yawCtx ? resolveMatchYaw(yawCtx, product, 'unknown', capturedAxisMask(object, room.ceilingHeight)).rotationY : capturedYawToGlbFront(object.rotationY),
       }),
     };
     get().addProducts([product]);

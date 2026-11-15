@@ -80,6 +80,16 @@ export interface MatchYawContext {
 
 type YawProduct = ProductWithBounds & ProductDimsSource;
 
+/**
+ * M9-7b: which axes of the scanned box were measured, `[w, h, d]` (the worker's `AxisMask`, carried on the proposal entry as `axisMask`; absent =
+ * every axis). A DETECTOR box has a default depth (a flat key a default height) and an axis the normaliser clamped is a bound, not a measurement.
+ * An unmeasured axis is never compared with a product, never counts as evidence for a w/d swap and never locates a face of the box.
+ */
+export type MatchAxisMask = readonly [boolean, boolean, boolean];
+const isMeasured = (mask: MatchAxisMask | undefined, axis: 0 | 1 | 2): boolean => mask === undefined || mask[axis];
+/** A fronted box's width and depth both have to be measured before the matcher's w/d orientation says anything about it. */
+const swapEvidence = (mask: MatchAxisMask | undefined): boolean => isMeasured(mask, 0) && isMeasured(mask, 2);
+
 // ---- Mirrors of worker constants (apps/worker parity test, spec 7.1 T27) ----
 
 /** = `WALL_PREFIXES` of `apps/worker/src/room-match/core/objects.ts`. */
@@ -270,11 +280,25 @@ const result = (box: MatchYawBox, turn: MatchTurn, confidence: MatchYaw['confide
 });
 
 /**
+ * SEAM (M9-7a R5, review A4). "This box has no facing": a detector or manual box that stands away from every wall has yaw 0 only because nothing set
+ * it (a detector box near a wall takes the wall's yaw). Today this is INFERRED from `rotationY == 0`, which cannot tell "no facing" from a real yaw of 0.
+ * TODO(M9-7b S2): once `captureQuality.facing` is stored on the captured object, read it here instead and keep the inference only for rooms scanned
+ * before it existed. Do not build the field in this function.
+ */
+export function boxCarriesNoFacing(box: MatchYawBox, walls: readonly WallSegment[]): boolean {
+  return (
+    (box.source === 'DETECTOR' || box.source === 'MANUAL') &&
+    Math.abs(box.rotationY) <= 1e-9 &&
+    walls.every((s) => distanceToSegment([box.position.x, box.position.z], s) > NO_FACING_WALL_M + box.depth / 2)
+  );
+}
+
+/**
  * The yaw a product replacing this box is placed at (spec 4.3). `orientation` is what the matcher scored (`candidateOrientation`); it only
  * matters for a front-less product. First match wins inside each class: WALL > FRONTLESS (R1) > user pose (R0) > no facing (R5) >
  * back to wall (R2) > front to wall (R3) > seat faces partner (R4, never turned) > no evidence (R6).
  */
-export function resolveMatchYaw(ctx: MatchYawContext, product: YawProduct, orientation: CandidateOrientation): MatchYaw {
+export function resolveMatchYaw(ctx: MatchYawContext, product: YawProduct, orientation: CandidateOrientation, axisMask?: MatchAxisMask): MatchYaw {
   const { box } = ctx;
   const cls = matchYawClass(box, product);
   if (cls === 'WALL') return result(box, 0, 'high', 'WALL_SNAP', cls);
@@ -283,28 +307,30 @@ export function resolveMatchYaw(ctx: MatchYawContext, product: YawProduct, orien
     let swap = orientation === 'swapped';
     if (orientation === 'unknown') {
       // Manual replace or a product the run no longer describes: the geometric test on what will really be placed.
+      // An unmeasured axis (a detector box's default depth) takes no part: with both w and d unmeasured there is nothing to swap on.
       const g = geometricSize(product);
-      const eD = Math.max(Math.abs(g.width - box.width), Math.abs(g.depth - box.depth));
-      const eS = Math.max(Math.abs(g.depth - box.width), Math.abs(g.width - box.depth));
-      swap = eS + SWAP_MARGIN < eD;
+      const wOk = isMeasured(axisMask, 0);
+      const dOk = isMeasured(axisMask, 2);
+      const eD = Math.max(wOk ? Math.abs(g.width - box.width) : 0, dOk ? Math.abs(g.depth - box.depth) : 0);
+      const eS = Math.max(wOk ? Math.abs(g.depth - box.width) : 0, dOk ? Math.abs(g.width - box.depth) : 0);
+      swap = (wOk || dOk) && eS + SWAP_MARGIN < eD;
     }
     return result(box, swap ? 90 : 0, 'high', swap ? 'FOOTPRINT_SWAP' : 'FOOTPRINT_DIRECT', cls);
   }
 
   // FRONTED and SEAT.
   if (Math.abs(ctx.userTurn) > YAW_EPS) return result(box, 0, 'high', 'USER_POSE', cls);
-  // R5: a detector or manual box that stands away from every wall has yaw 0 because nothing set it: it carries no facing at all.
-  if (
-    (box.source === 'DETECTOR' || box.source === 'MANUAL') &&
-    Math.abs(box.rotationY) <= 1e-9 &&
-    ctx.walls.every((s) => distanceToSegment([box.position.x, box.position.z], s) > NO_FACING_WALL_M + box.depth / 2)
-  )
-    return result(box, 0, 'low', 'NO_FACING', cls);
+  // R5: a box that carries no facing at all (see `boxCarriesNoFacing`).
+  if (boxCarriesNoFacing(box, ctx.walls)) return result(box, 0, 'low', 'NO_FACING', cls);
 
   const kinds = layoutKinds(productDimsOf(product), 'FLOOR');
-  const at = faces(box, ctx.walls);
-  if (at.back) return result(box, 0, 'high', 'BACK_TO_WALL', cls);
-  if (at.front && (cls === 'FRONTED' || kinds.includes('seating'))) return result(box, 180, 'medium', 'FRONT_TO_WALL', cls);
+  // R2 and R3 place the box's faces with its depth. A detector box's depth is a default: the faces are guesses, so neither rule may speak (above all
+  // not R3's 180 degree turn); the seat's partner (R4) or "no evidence" (R6, low) decides instead. M9-7b review A1.
+  if (isMeasured(axisMask, 2)) {
+    const at = faces(box, ctx.walls);
+    if (at.back) return result(box, 0, 'high', 'BACK_TO_WALL', cls);
+    if (at.front && (cls === 'FRONTED' || kinds.includes('seating'))) return result(box, 180, 'medium', 'FRONT_TO_WALL', cls);
+  }
 
   if (cls === 'SEAT') {
     const partner = nearestPartner(box, kinds, ctx.neighbours);
@@ -338,29 +364,34 @@ export function matcherDims(product: ProductWithBounds): { width: number; height
 
 /**
  * Which orientation the worker scored, read back from `box + sizeDeltaCm` against `matcherDims` (1.5 mm). 'unknown': neither or both match
- * (a square product, or a catalogue edit since the run).
+ * (a square product, or a catalogue edit since the run). An unmeasured axis (`axisMask`) is not compared: the worker chose the orientation on
+ * the measured axes only, so a mismatch on a default depth is no evidence either way (with both w and d unmeasured the answer is always 'unknown').
  */
 export function candidateOrientation(
   box: { width: number; depth: number },
   delta: { w: number; d: number },
   product: ProductWithBounds,
+  axisMask?: MatchAxisMask,
 ): CandidateOrientation {
   const p = matcherDims(product);
   const bw = box.width + delta.w / 100;
   const bd = box.depth + delta.d / 100;
-  const direct = Math.abs(bw - p.width) <= ORIENTATION_TOL && Math.abs(bd - p.depth) <= ORIENTATION_TOL;
-  const swapped = Math.abs(bw - p.depth) <= ORIENTATION_TOL && Math.abs(bd - p.width) <= ORIENTATION_TOL;
+  const wOk = isMeasured(axisMask, 0);
+  const dOk = isMeasured(axisMask, 2);
+  const direct = (!wOk || Math.abs(bw - p.width) <= ORIENTATION_TOL) && (!dOk || Math.abs(bd - p.depth) <= ORIENTATION_TOL);
+  const swapped = (!wOk || Math.abs(bw - p.depth) <= ORIENTATION_TOL) && (!dOk || Math.abs(bd - p.width) <= ORIENTATION_TOL);
   return direct === swapped ? 'unknown' : direct ? 'direct' : 'swapped';
 }
 
-/** The matcher's `fits` (`core/score.ts`): every axis within max(tolerance x product, 4 cm). */
-function fitsBar(o: Dims3, q: Dims3): boolean {
-  return [0, 1, 2].every((i) => Math.abs(o[i]! - q[i]!) <= Math.max(MATCH_FIT_TOL[i]! * q[i]!, MATCH_FIT_ABS) + 1e-12);
+/** The matcher's `fits` (`core/score.ts`): every MEASURED axis within max(tolerance x product, 4 cm). */
+function fitsBar(o: Dims3, q: Dims3, mask?: MatchAxisMask): boolean {
+  return [0, 1, 2].every((i) => (mask && !mask[i]) || Math.abs(o[i]! - q[i]!) <= Math.max(MATCH_FIT_TOL[i]! * q[i]!, MATCH_FIT_ABS) + 1e-12);
 }
 
-/** The matcher's exact size-AUTO bar (`core/size-auto.ts`): every axis within 3 cm and 5 % of the scanned box. */
-function exactBar(o: Dims3, q: Dims3): boolean {
+/** The matcher's exact size-AUTO bar (`core/size-auto.ts`): every measured axis within 3 cm and 5 % of the scanned box. */
+function exactBar(o: Dims3, q: Dims3, mask?: MatchAxisMask): boolean {
   return [0, 1, 2].every((i) => {
+    if (mask && !mask[i]) return true;
     const delta = Math.abs(o[i]! - q[i]!);
     return delta <= MATCH_EXACT_MAX_M + 1e-9 && delta <= MATCH_EXACT_MAX_REL * o[i]! + 1e-9;
   });
@@ -376,7 +407,7 @@ const directDims3 = (product: ProductWithBounds): Dims3 => {
 /**
  * The product as it will be placed against the box: its size difference in cm and `fits`. FRONTED and SEAT products are placed in the direct
  * orientation (the front decides), so when the matcher scored them swapped the numbers are recomputed for the direct orientation. Everything
- * else (front-less, wall, and a candidate scored direct or unknown) keeps the worker's numbers.
+ * else (front-less, wall, and a candidate scored direct or unknown) keeps the worker's numbers. `fits` skips the axes the scan did not measure.
  */
 export function placedSize(
   cls: MatchYawClass,
@@ -384,18 +415,20 @@ export function placedSize(
   box: BoxDims,
   candidate: { sizeDeltaCm: { w: number; d: number; h: number }; fits: boolean },
   product: ProductWithBounds,
+  axisMask?: MatchAxisMask,
 ): { sizeDeltaCm: { w: number; d: number; h: number }; fits: boolean } {
   if ((cls !== 'FRONTED' && cls !== 'SEAT') || orientation !== 'swapped') return { sizeDeltaCm: candidate.sizeDeltaCm, fits: candidate.fits };
   const p = matcherDims(product);
   return {
     sizeDeltaCm: { w: round1((p.width - box.width) * 100), d: round1((p.depth - box.depth) * 100), h: candidate.sizeDeltaCm.h },
-    fits: fitsBar(boxDims3(box), directDims3(product)),
+    fits: fitsBar(boxDims3(box), directDims3(product), axisMask),
   };
 }
 
 /**
  * R7 (owner Q2a): true when this AUTO entry needed the swap to pass the bar the worker used (the exact bar, or the `fits` bar for `autoLoose`)
- * and its class keeps the front. Size-basis only (photo basis is not vetoed in S1).
+ * and its class keeps the front. Size-basis only (photo basis is not vetoed in S1). Unmeasured axes (`axisMask`) are not compared, and a box with an
+ * unmeasured width or depth is never vetoed (no swap evidence; the entry can only be `autoLoose`).
  */
 export function frontVeto(
   entry: { tier: string; autoBasis?: 'photo' | 'size'; autoLoose?: true },
@@ -403,11 +436,14 @@ export function frontVeto(
   orientation: CandidateOrientation,
   box: BoxDims,
   product: ProductWithBounds,
+  axisMask?: MatchAxisMask,
 ): boolean {
   if (entry.tier !== 'AUTO' || entry.autoBasis !== 'size') return false;
   if (cls !== 'FRONTED' && cls !== 'SEAT') return false;
   if (orientation !== 'swapped') return false;
+  // A box whose width or depth was not measured gives no w/d swap evidence (the worker chose the orientation on one axis, or on none): no veto.
+  if (!swapEvidence(axisMask)) return false;
   const o = boxDims3(box);
   const q = directDims3(product);
-  return !(entry.autoLoose ? fitsBar(o, q) : exactBar(o, q));
+  return !(entry.autoLoose ? fitsBar(o, q, axisMask) : exactBar(o, q, axisMask));
 }

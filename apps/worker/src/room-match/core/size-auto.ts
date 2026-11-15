@@ -44,9 +44,9 @@ export function passesSizeAutoFits(top: SizeAutoCandidate, topDimsFromGlb = fals
   return !topDimsFromGlb && top.fits && top.components.category >= SIZE_AUTO_MIN_CATEGORY;
 }
 
-/** The largest axis difference of a candidate, in cm (absolute). */
-export function maxAxisDeltaCm(c: SizeAutoCandidate): number {
-  return Math.max(Math.abs(c.sizeDeltaCm.w), Math.abs(c.sizeDeltaCm.h), Math.abs(c.sizeDeltaCm.d));
+/** The largest axis difference of a candidate, in cm (absolute), over the MEASURED axes only (an unmeasured default depth is not a difference). */
+export function maxAxisDeltaCm(c: SizeAutoCandidate, mask?: AxisMask): number {
+  return Math.max(mask && !mask[0] ? 0 : Math.abs(c.sizeDeltaCm.w), mask && !mask[1] ? 0 : Math.abs(c.sizeDeltaCm.h), mask && !mask[2] ? 0 : Math.abs(c.sizeDeltaCm.d));
 }
 
 /** True when `top` (rank 1) is exact in size and clearly ahead of `second` (rank 2, if any). `scanned` is [w, h, d] in metres; `topDimsFromGlb`: the product's size was taken from its GLB. */

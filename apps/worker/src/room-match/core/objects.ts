@@ -1,5 +1,5 @@
-import { capturedPermissions, wallsOf, type DetectedHint } from '@keyif/scene-engine';
-import { FLAT_DETECTED_KEYS, matchCategoryForCaptureKey, toCaptureKey, type CapturedObject, type RoomDocument } from '@keyif/scene-schema';
+import { capturedPermissions, detectorAxisMask, wallsOf, type DetectedHint } from '@keyif/scene-engine';
+import { matchCategoryForCaptureKey, toCaptureKey, type CapturedObject, type RoomDocument } from '@keyif/scene-schema';
 import type { Dims } from './group.js';
 import type { AxisMask } from './score.js';
 
@@ -89,11 +89,10 @@ export const dimsOf = (o: Pick<MatchObject, 'w' | 'h' | 'd'>): Dims => [o.w, o.h
  * axis the normaliser clamped to a table bound (hint reasons `CLAMPED_W/H/D`) is a bound, not a measurement. Until S2 stores the per-axis status, this is
  * the inference; `captureQuality.size` will replace it. Other sources have every axis.
  */
-export function axisMaskFor(source: string | undefined, category: string, hint?: DetectedHint): AxisMask | undefined {
-  if (source !== 'DETECTOR') return undefined;
-  const flat = FLAT_DETECTED_KEYS.includes(category);
-  const reasons = hint?.reasons ?? [];
-  return [!reasons.includes('CLAMPED_W'), !flat && !reasons.includes('CLAMPED_H'), flat && !reasons.includes('CLAMPED_D')];
+export function axisMaskFor(source: string | undefined, category: string, hint?: DetectedHint, userCorrected?: boolean): AxisMask | undefined {
+  // A box the user corrected has the user's own size: nothing about it is a default or a clamp.
+  if (userCorrected) return undefined;
+  return detectorAxisMask(source, category, hint?.reasons ?? []);
 }
 
 export function objectsFromRoom(room: Pick<RoomDocument, 'capturedObjects'>, maxObjects = 64, hints?: ReadonlyMap<string, DetectedHint>): { objects: MatchObject[]; capped: number } {
@@ -110,7 +109,7 @@ export function objectsFromRoom(room: Pick<RoomDocument, 'capturedObjects'>, max
       skipReason: structure ? 'structure (never replaced)' : permitted ? null : 'not replaceable in the editor',
       wallType: startsWithAny(category, WALL_PREFIXES),
       ...(hints?.get(o.id) ? { hint: hints.get(o.id)! } : {}),
-      ...(axisMaskFor(o.source, category, hints?.get(o.id)) ? { axisMask: axisMaskFor(o.source, category, hints?.get(o.id))! } : {}),
+      ...(axisMaskFor(o.source, category, hints?.get(o.id), o.userCorrected) ? { axisMask: axisMaskFor(o.source, category, hints?.get(o.id), o.userCorrected)! } : {}),
     });
   }
   // Only objects the matcher can replace count toward the cap: large structure boxes (walls, beams) would win a volume sort and push furniture out.
