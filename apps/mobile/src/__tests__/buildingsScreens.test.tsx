@@ -266,6 +266,39 @@ describe('building screen', () => {
     expect(screen.queryByText('Retry')).toBeNull();
     expect(screen.queryByTestId('building-web')).toBeNull();
   });
+  it('an API without building-massing@1 (deep link, restored navigation state): no building read, no 3D page (it is what asks for /massing), no error state; the screen says buildings are not available yet', async () => {
+    mockCapability = 'absent';
+    const screen = await render(<BuildingScreen />, { wrapper });
+    await waitFor(() => expect(screen.getByText('Buildings are not available on this server yet.')).toBeTruthy());
+    expect(client.GET).not.toHaveBeenCalled();
+    expect(mockProps).toBeUndefined();
+    expect(screen.queryByTestId('building-web')).toBeNull();
+    expect(screen.queryByTestId('building-units')).toBeNull();
+    expect(screen.queryByText('Retry')).toBeNull();
+    expect(screen.queryByText('The building could not be loaded. Check your connection and try again.')).toBeNull();
+    expect(screen.queryByText('Building not found. It may have been deleted, or you may not have access.')).toBeNull();
+  });
+  it('while the capability list is still being read nothing is requested and no page loads (a spinner shows); once it lists the key the building loads as before', async () => {
+    mockCapability = 'loading';
+    const screen = await render(<BuildingScreen />, { wrapper });
+    expect(client.GET).not.toHaveBeenCalled();
+    expect(mockProps).toBeUndefined();
+    expect(screen.queryByText('Buildings are not available on this server yet.')).toBeNull();
+    expect(screen.queryByTestId('building-web')).toBeNull();
+    mockCapability = 'present';
+    await screen.rerender(<BuildingScreen />);
+    await waitFor(() => expect(screen.getByText('Güneş Apt')).toBeTruthy());
+    expect(calls('/api/v1/buildings/{id}')).toHaveLength(1);
+    await waitFor(() => expect(mockProps?.source).toEqual({ uri: `${WEB_URL.replace(/\/+$/, '')}/embed/building/b1?perf=1` }));
+  });
+  it('the unavailable note is in Turkish and Back still works', async () => {
+    mockCapability = 'absent';
+    await i18n.changeLanguage('tr');
+    const screen = await render(<BuildingScreen />, { wrapper });
+    await waitFor(() => expect(screen.getByText('Binalar bu sunucuda henüz kullanılamıyor.')).toBeTruthy());
+    await fireEvent.press(screen.getByLabelText('Geri'));
+    expect(router.back).toHaveBeenCalled();
+  });
   it('an unsafe route id is rejected without any request', async () => {
     (useLocalSearchParams as jest.Mock).mockReturnValue({ id: '../homes' });
     const screen = await render(<BuildingScreen />, { wrapper });
