@@ -16,9 +16,14 @@ describe('formatDateTime', () => {
     expect(formatDateTime(iso, 'en-US')).toBe(formatDateTime(iso, 'en'));
     expect(formatDateTime(iso, 'en')).not.toBe(formatDateTime(iso, 'tr'));
   });
-  it('a missing date is a dash', () => {
+  it('a missing or unreadable date is a dash, never "Invalid Date"', () => {
     expect(formatDateTime(null)).toBe('—');
     expect(formatDateTime(undefined, 'en')).toBe('—');
+    expect(formatDateTime('')).toBe('—');
+    for (const junk of ['not a date', '2026-13-45T99:00:00Z', 'x']) {
+      expect(formatDateTime(junk), junk).toBe('—');
+      expect(formatDateTime(junk, 'en'), junk).toBe('—');
+    }
   });
 });
 

@@ -260,14 +260,21 @@ export const useProductCounts = () =>
 export const useProductDetail = (id: string | undefined) =>
   useQuery({ queryKey: [...key, 'product', id], queryFn: () => api<ProductDetail>(`/admin/products/${id}`), enabled: Boolean(id) });
 
-export const useAssetDetail = (id: string | undefined) =>
-  useQuery({ queryKey: [...key, 'asset', id], queryFn: () => api<AssetDetail>(`/admin/assets/${id}`), enabled: Boolean(id) });
+/** `refetchInterval` (OC-09 W5b, `assetPolling.ts`) is asked after every response; without it the detail never polls. */
+export const useAssetDetail = (id: string | undefined, refetchInterval?: (asset: AssetDetail | undefined) => number | false) =>
+  useQuery({
+    queryKey: [...key, 'asset', id],
+    queryFn: () => api<AssetDetail>(`/admin/assets/${id}`),
+    enabled: Boolean(id),
+    refetchInterval: refetchInterval ? (query) => refetchInterval(query.state.data) : false,
+  });
 
 export const usePlacement = () => useQuery({ queryKey: placementKey, queryFn: ({ signal }) => api<PlacementOverview>('/admin/placement', { signal }) });
 
-function useCatalogMutation<T, R = unknown>(fn: (vars: T) => Promise<R>) {
+function useCatalogMutation<T, R = unknown>(fn: (vars: T) => Promise<R>, mutationKey?: readonly unknown[]) {
   const qc = useQueryClient();
   return useMutation({
+    mutationKey,
     mutationFn: fn,
     onSuccess: () => void qc.invalidateQueries({ queryKey: key }),
     onError: (error) => {
@@ -301,11 +308,14 @@ export const useBulkReviewed = () =>
 export const fetchNextProduct = (after?: string) =>
   api<{ id: string | null }>(`/admin/products/moderation/next${after ? `?after=${after}` : ''}`);
 
+/** The key of the approve/reject mutation: what watches for a decision (the shoot-photo card clears on one) reads it. */
+export const ASSET_DECISION_KEY = [...key, 'asset-decision'] as const;
+
 export const useAssetDecision = () =>
   useCatalogMutation(({ id, action, reason, reasonCode, expectedUpdatedAt }: { id: string; action: 'approve' | 'reject'; reason?: string; reasonCode?: ReasonCode; expectedUpdatedAt?: string }) =>
     // CV2-09a1 F-01: an approval is bound to the revision the admin reviewed, so a vendor edit in between is a 409.
     api(`/admin/assets/${id}/${action}`, { method: 'POST', body: action === 'reject' ? { reason, reasonCode } : expectedUpdatedAt ? { expectedUpdatedAt } : undefined }),
-  );
+  ASSET_DECISION_KEY);
 
 export const useModelRequestStatus = () =>
   useCatalogMutation(({ id, status, adminNote, reasonCode }: { id: string; status: 'IN_PROGRESS' | 'REJECTED'; adminNote?: string; reasonCode?: ReasonCode }) =>

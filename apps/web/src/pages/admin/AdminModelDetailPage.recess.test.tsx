@@ -41,6 +41,9 @@ vi.mock('react-i18next', () => {
   const t = (key: string, o?: Record<string, unknown>) => (o?.value ? `${key}:${o.value}` : key);
   return { useTranslation: () => ({ t, i18n: { language: 'tr', exists: () => true, t } }) };
 });
+// The photo and pre-check cards load their own data (their tests: model/EvidencePhotosCard.test.tsx, model/PrecheckHistoryCard.test.tsx).
+vi.mock('./model/EvidencePhotosCard', () => ({ EvidencePhotosCard: () => <div data-testid="evidence-card" /> }));
+vi.mock('./model/PrecheckHistoryCard', () => ({ PrecheckHistoryCard: () => <div data-testid="precheck-card" /> }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const asset = (extra: Record<string, unknown> = {}) => ({

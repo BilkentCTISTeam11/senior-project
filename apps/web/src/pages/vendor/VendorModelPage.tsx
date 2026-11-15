@@ -95,7 +95,8 @@ export function VendorModelPage() {
   const { t, i18n } = useTranslation();
   const { canPublish } = useVendorAccess();
   const product = useVendorProduct(id);
-  const assets = useVendorAssets(id);
+  // `tips`: this page shows the AI's tips, so its list keeps looking while they are pending (OC-09 D6).
+  const assets = useVendorAssets(id, { tips: true });
   const upload = useUploadAsset();
   const makeCurrent = useMakeAssetCurrent();
   const fileInput = useRef<HTMLInputElement>(null);
@@ -291,7 +292,7 @@ export function VendorModelPage() {
                   </p>
                 )}
               </div>
-              <RepairRendersSection key={`renders:${selected.id}`} identity={`${selected.id}:${selected.updatedAt}`} repairReview={selected.repairReview} onRetry={() => void assets.refetch()} />
+              <RepairRendersSection key={`renders:${selected.id}`} identity={`${selected.id}:${selected.updatedAt}`} repairReview={selected.repairReview} fetchedAt={assets.dataUpdatedAt} onRetry={() => void assets.refetch()} />
             </section>
 
             <section className="rounded-[14px] border border-ink-200 bg-white p-5">

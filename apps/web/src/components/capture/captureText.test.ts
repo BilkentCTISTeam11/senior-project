@@ -5,7 +5,7 @@ import { captureText } from './captureText';
 
 /** OC-09 D7: one test per kind of text that is read through `captureText`. */
 const KINDS = [
-  ['band', captureReviewBandKey('NEEDS_WORK'), 'Needs work', 'Geliştirilebilir'],
+  ['band', captureReviewBandKey('NEEDS_WORK'), 'Needs work', 'Geliştirilmeli'],
   ['route', captureRouteKey('SCAN'), 'This product can be scanned with the phone.', 'Bu ürün telefonla taranabilir.'],
   ['blocker', captureScanBlockerKey('MIRROR'), 'Mirror surfaces break a scan.', 'Ayna yüzeyler taramayı bozar.'],
   ['slot', capturePhotoSlotKey('DIAGONAL_LEFT'), 'Left diagonal', 'Sol çapraz'],

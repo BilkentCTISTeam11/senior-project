@@ -10,8 +10,12 @@ export const formatDayTime = (iso: string) =>
  * "14 Kas 2026 09:30": a day with its time, where the year matters (a judgement, a pre-check), in the given language
  * (the admin's; Turkish when none is given, like the rest of the console).
  */
-export const formatDateTime = (iso: string | null | undefined, lang = 'tr') =>
-  iso ? new Date(iso).toLocaleString(lang.startsWith('en') ? 'en-GB' : 'tr-TR', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—';
+export const formatDateTime = (iso: string | null | undefined, lang = 'tr') => {
+  const date = iso ? new Date(iso) : null;
+  // A missing or unreadable date is a dash, never "Invalid Date".
+  if (!date || Number.isNaN(date.getTime())) return '—';
+  return date.toLocaleString(lang.startsWith('en') ? 'en-GB' : 'tr-TR', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+};
 
 const units: [Intl.RelativeTimeFormatUnit, number][] = [
   ['day', 86_400_000],

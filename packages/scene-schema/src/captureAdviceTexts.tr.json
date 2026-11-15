@@ -6,13 +6,13 @@
   "RESHOOT_CLEAR_SURROUNDINGS": "Zemin, duvar veya yandaki eşyalar modele karışmış; ürünün çevresini boşaltıp yeniden çekin.",
   "REMOVE_ITEMS_ON_PRODUCT": "Ürünün üstündeki, ürüne ait olmayan eşyaları kaldırın.",
   "ADD_CLOSEUP": "Bir bölüm bulanık çıkmış; yeniden çekerken o bölüme yaklaşıp daha uzun çekin.",
-  "USE_PHOTO_ROUTE": "Bu ürün için telefonla tarama önerilmiyor; fotoğraflarından model hazırlanması için ekibimize başvurun.",
-  "MORE_LIGHT": "Ürün fotoğrafta karanlık görünüyor; ışığı artırın.",
-  "LEFT_SIDE_DARK": "Fotoğrafta ürünün sol tarafı karanlık; o tarafı aydınlatın.",
-  "RIGHT_SIDE_DARK": "Fotoğrafta ürünün sağ tarafı karanlık; o tarafı aydınlatın.",
-  "AGAINST_WALL_USE_FIXED_MODE": "Ürünün çevresinde tam dolaşılamıyor; görünmeyen yüzler sonradan kapatılır, ulaşabildiğiniz kadar dolaşın.",
+  "USE_PHOTO_ROUTE": "Bu ürünün modeli fotoğraflarından hazırlanabilir; bunun için ekibimize başvurun.",
+  "MORE_LIGHT": "Ürün görüntüde karanlık görünüyor; ışığı artırın.",
+  "LEFT_SIDE_DARK": "Görüntüde ürünün sol tarafı karanlık; o tarafı aydınlatın.",
+  "RIGHT_SIDE_DARK": "Görüntüde ürünün sağ tarafı karanlık; o tarafı aydınlatın.",
+  "AGAINST_WALL_USE_FIXED_MODE": "Ürünün çevresinde tam dolaşılamıyor; ulaşabildiğiniz kadar dolaşın.",
   "CLEAR_SURROUNDINGS": "Ürünün çevresini boşaltın.",
-  "CHECK_SIZE": "Girdiğiniz ölçüler fotoğraftaki oranlara uymuyor; genişlik, derinlik ve yüksekliği kontrol edin.",
+  "CHECK_SIZE": "Girdiğiniz ölçüler görüntüdeki oranlara uymuyor; genişlik, derinlik ve yüksekliği kontrol edin.",
   "PHOTO_NOT_FRONTAL": "İlk fotoğraftan ölçü karşılaştırılamadı; ilk fotoğrafta ön yüzün tamamını tam karşıdan çekin.",
   "part": {
     "HANDLE": "kulp",
@@ -25,17 +25,17 @@
   },
   "band": {
     "RESHOOT": "Yeniden çekim önerilir",
-    "NEEDS_WORK": "Geliştirilebilir",
+    "NEEDS_WORK": "Geliştirilmeli",
     "GOOD": "İyi"
   },
   "route": {
     "SCAN": "Bu ürün telefonla taranabilir.",
-    "PHOTO": "Bu ürün için telefonla tarama önerilmiyor; model için ekibimize başvurun.",
-    "EITHER": "Bu ürün telefonla taranabilir; dilerseniz model için ekibimize de başvurabilirsiniz."
+    "PHOTO": "Bu ürün için telefonla tarama önerilmiyor.",
+    "EITHER": "Bu ürün telefonla taranabilir."
   },
   "blocker": {
     "THIN_PARTS": "İnce parçalar (çubuk, boru, tel, ip, çıta) taramada kaybolur.",
-    "SEE_THROUGH": "Arkası görünen yüzeyler (örgü, hasır, file, delikli panel, cam) taranamaz.",
+    "SEE_THROUGH": "Arkası görünen yüzeyler (örgü, hasır, file, delikli panel, cam) taramada eksik çıkar.",
     "MIRROR": "Ayna yüzeyler taramayı bozar.",
     "CHROME": "Parlak metal yüzeyler (krom gibi) taramayı bozar.",
     "HIGH_GLOSS": "Çok parlak yüzeyler (lake, cilalı taş) taramayı bozar."

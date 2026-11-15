@@ -6,6 +6,7 @@ import { useNavigate, useParams } from 'react-router';
 import { api } from '../../api/client';
 import { CONTENT_REASONS, type Paged } from '../../admin/api';
 import { AdminCard } from '../../admin/components/AdminCard';
+import { useAssetReviewPolling } from '../../admin/assetPolling';
 import { AdminPage } from '../../admin/components/AdminPage';
 import { DecisionModal } from '../../admin/components/DecisionModal';
 import { ErrorState } from '../../admin/components/StateViews';
@@ -23,6 +24,9 @@ import { assetReasonText } from '../../lib/assetReason';
 import { toErrorText } from '../../lib/errorText';
 import { AssetRecessControls } from '../../components/catalog/AssetRecessControls';
 import { AI_NOTE_DISCLAIMER_ID, AiNoteCard } from './model/AiNoteCard';
+import { EvidencePhotosCard } from './model/EvidencePhotosCard';
+import { PrecheckHistoryCard } from './model/PrecheckHistoryCard';
+import { RejudgeButton } from './model/RejudgeButton';
 import { REVIEW_RENDERS_ID, ReviewRendersCard } from './model/ReviewRendersCard';
 
 const ModelCanvas = lazy(() => import('../../components/catalog/ModelCanvas'));
@@ -37,7 +41,9 @@ export function AdminModelDetailPage() {
   const { id } = useParams<{ id: string }>();
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const detail = useAssetDetail(id);
+  // OC-09 W5b: the detail refetches by itself only while a judgement is expected soon, with a back-off and a stop.
+  const polling = useAssetReviewPolling(id);
+  const detail = useAssetDetail(id, polling.interval);
   // "Sonraki model": the oldest version waiting for review other than this one.
   const next = useMutation({
     mutationFn: () => api<Paged<AssetRow>>('/admin/assets?limit=200'),
@@ -52,6 +58,11 @@ export function AdminModelDetailPage() {
   const showView = (next: CaptureReviewView) => {
     setView(next);
     document.getElementById(REVIEW_RENDERS_ID)?.scrollIntoView?.({ block: 'nearest' });
+  };
+  // "Judge again" was accepted: show the waiting row now and poll for its note.
+  const rejudged = () => {
+    polling.restart();
+    void detail.refetch();
   };
   const nav = <SubNav items={productsNav} label={t('admin.nav.products')} />;
   const actions = (
@@ -87,12 +98,15 @@ export function AdminModelDetailPage() {
         <Viewer asset={a} refetch={() => detail.refetch()} />
         <div className="space-y-6">
           <Report asset={a} />
-          <AiNoteCard review={a.aiReview} info={a.aiReviewInfo} onRefresh={() => void detail.refetch()} refreshing={detail.isRefetching} onSelectView={showView} />
+          <AiNoteCard review={a.aiReview} info={a.aiReviewInfo} onRefresh={() => void detail.refetch()} refreshing={detail.isRefetching} onSelectView={showView} extra={<RejudgeButton key={a.id} assetId={a.id} status={a.status} onRequested={rejudged} />} />
           <RecessCard key={a.id} asset={a} />
         </div>
       </div>
       <ReviewRendersCard identity={assetIdentity(a)} repairReview={a.repairReview} selectedView={view} onSelectView={setView} onRetry={() => void detail.refetch()} />
-      <DecisionBar asset={a} />
+      {a.tier === 'TIER3_VENDOR_SCAN' && <EvidencePhotosCard key={`photos:${a.id}`} assetId={a.id} />}
+      {a.tier !== 'TIER1_TEAM' && a.tier !== 'TIER2_PARAMETRIC' && <PrecheckHistoryCard productId={a.product.id} />}
+      {/* Keyed by version: a note typed for one version never carries over to another (the "repaired version" link). */}
+      <DecisionBar key={`decision:${a.id}`} asset={a} />
     </AdminPage>
   );
 }

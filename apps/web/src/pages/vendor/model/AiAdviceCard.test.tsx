@@ -48,7 +48,9 @@ describe('AiAdviceCard: the five states (OC-09 D6)', () => {
 
   it('PENDING after the bound: "not ready yet", no status role and no reason', async () => {
     await show({ status: 'PENDING', waiting: 'BUDGET', nextAttemptAt: '2026-12-01T00:00:00.000Z', failureCode: 'AI_BUDGET_EXCEEDED' }, ago(31));
-    expect(body()).toContain('Tips are not ready yet; they appear here when they are.');
+    // It promises nothing: a PENDING row can start late (a re-judge) or never run.
+    expect(host.querySelector('section')!.textContent).toBe('Tips for this scanTips are not ready yet.');
+    expect(body()).not.toMatch(/appear|when they are|soon/);
     expect(host.querySelector('[role="status"]')).toBeNull();
     expect(body()).not.toMatch(/budget|BUDGET|2026|December|switched|being prepared/i);
   });
@@ -74,16 +76,34 @@ describe('AiAdviceCard: the five states (OC-09 D6)', () => {
     expect(host.querySelector('[data-capture-band]')).toBeNull();
   });
 
-  it('DONE without a sentence: the band chip if sent, and "No tips for this scan"', async () => {
+  it('DONE with an empty advice list: "No tips for this scan"; with a band, the band and that it decides nothing', async () => {
+    await show({ status: 'DONE', advice: [] });
+    expect(body()).toBe('Tips for this scanNo tips for this scan.');
+    expect(host.querySelector('ul')).toBeNull();
     await show({ status: 'DONE', band: 'GOOD', advice: [] });
     expect(host.querySelector('[data-capture-band]')?.textContent).toBe('Good');
-    expect(body()).toContain('No tips for this scan.');
-    expect(body()).not.toContain('These are tips');
-    expect(host.querySelector('ul')).toBeNull();
-    // Only codes this build does not know: the same.
+    expect(body()).toBe('Tips for this scanGoodNo tips for this scan.These are tips. Our team reviews your model and decides.');
+  });
+
+  it('tips were sent but this build has no text for them: that is not "no tips"; the band stands alone, or nothing is drawn', async () => {
+    await show({ status: 'DONE', band: 'NEEDS_WORK', advice: [{ code: 'NEW_ON_SERVER', params: {} }] });
+    expect(body()).toBe('Tips for this scanNeeds workThese are tips. Our team reviews your model and decides.');
+    expect(body()).not.toContain('No tips');
     await show({ status: 'DONE', advice: [{ code: 'NEW_ON_SERVER', params: {} }] });
-    expect(body()).toContain('No tips for this scan.');
-    expect(body()).not.toContain('NEW_ON_SERVER');
+    expect(host.innerHTML).toBe('');
+    // Advice that is not a list at all (a newer server's shape) is not "no tips" either.
+    await show({ status: 'DONE', advice: { codes: ['MORE_LIGHT'] } });
+    expect(host.innerHTML).toBe('');
+    await show({ status: 'DONE' });
+    expect(host.innerHTML).toBe('');
+  });
+
+  it('whenever a band chip is shown, the card says that it decides nothing', async () => {
+    for (const advice of [[], [{ code: 'MORE_LIGHT', params: {} }], [{ code: 'NEW_ON_SERVER', params: {} }]]) {
+      await show({ status: 'DONE', band: 'RESHOOT', advice });
+      expect(host.querySelector('[data-capture-band]')).not.toBeNull();
+      expect(body(), JSON.stringify(advice)).toContain('These are tips. Our team reviews your model and decides.');
+    }
   });
 });
 
@@ -108,8 +128,11 @@ describe('AiAdviceCard: what a vendor never sees (OC-00 rule 12)', () => {
   it('a missing text drops its element, never prints a key (D7)', async () => {
     const lacking = await captureTestI18n({ missing: ['captureAdvice.band.GOOD', 'captureAdvice.MORE_LIGHT'] });
     await show({ status: 'DONE', band: 'GOOD', advice: [{ code: 'MORE_LIGHT', params: {} }] }, ago(1), lacking);
-    expect(host.querySelector('[data-capture-band]')).toBeNull();
-    expect(body()).toBe('Tips for this scanNo tips for this scan.');
+    // Neither the band nor the sentence has a text: nothing is drawn, and "no tips" is not claimed (one was sent).
+    expect(host.innerHTML).toBe('');
+    const noSentence = await captureTestI18n({ missing: ['captureAdvice.MORE_LIGHT'] });
+    await show({ status: 'DONE', band: 'GOOD', advice: [{ code: 'MORE_LIGHT', params: {} }] }, ago(2), noSentence);
+    expect(body()).toBe('Tips for this scanGoodThese are tips. Our team reviews your model and decides.');
     expect(host.innerHTML).not.toMatch(/captureAdvice\.|captureReview\./);
   });
 });

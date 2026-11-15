@@ -224,15 +224,21 @@ Without A2 or A3 the matching card is not rendered.
 | --- | --- |
 | absent or `null` | nothing |
 | `PENDING`, within the bound | "Tips for this scan are being prepared." (`role="status"`) |
-| `PENDING`, after the bound | "Tips are not ready yet; they appear here when they are." No reason is given |
+| `PENDING`, after the bound | "Tips are not ready yet." It promises nothing and gives no reason (review of `c41f0ff0`: a `PENDING` row can start late or never run) |
 | `DONE`, at least one sentence | the band chip if sent, the sentences, and "These are tips. Our team reviews your model and decides." |
 | `DONE`, no sentence | the band chip if sent, and "No tips for this scan." |
 
 - The props type holds only `status`, `advice`, `band`, each read through the shared parsers. Leak test: a response
   with `score`, `flaws`, `noteTr`, `model`, `promptVersion` renders none of them.
-- **Polling:** while any version's review is `PENDING` and that version's `createdAt` is less than 30 minutes ago
-  (20 minutes of waiting for a repair child, plus the call): every 10 s for the first two minutes on the page, then
-  every 30 s. The bound is the version's age, not how long the page has been open. The default single retry stays.
+- **Polling (as built, after the review of `c41f0ff0`):** only the model page asks for it (`useVendorAssets(id, { tips:
+  true })`; the product edit page and the 3D support page do not poll for tips). While any version's review is
+  `PENDING`, by the age of the youngest such version: every 10 s in its first two minutes, every 30 s until 30 minutes
+  (20 minutes of waiting for a repair child, plus the call), then every 5 minutes for as long as it stays `PENDING`.
+  The pace depends on the versions alone, not on when the page was opened. A hidden tab does not poll, and the list is
+  refetched when the tab becomes visible again. The default single retry stays.
+- **Clock (left as it is):** the bound compares the browser's clock with the server's `createdAt`. A wrong clock moves
+  the moment the line changes from "being prepared" to "not ready yet" and the polling pace; it cannot hide or invent
+  tips. The server does not send its time on this route.
 - **Error state:** the page-replacing error becomes `isError && !data`; a failed background refetch leaves the page
   as it was.
 - `USE_PHOTO_ROUTE` is a sentence only (its wording: open question 1); OC-10a part 11 may pass the advice list an

@@ -33,7 +33,7 @@ describe('CaptureBandChip', () => {
         texts[lng]!.push(host.textContent ?? '');
       }
     }
-    expect(texts.tr).toEqual(['Yeniden çekim önerilir', 'Geliştirilebilir', 'İyi']);
+    expect(texts.tr).toEqual(['Yeniden çekim önerilir', 'Geliştirilmeli', 'İyi']);
     expect(texts.en).toEqual(['Re-shoot recommended', 'Needs work', 'Good']);
   });
 

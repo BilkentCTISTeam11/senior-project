@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CaptureAdviceList, useCaptureAdvice } from '../../../components/capture/CaptureAdviceList';
-import { CaptureBandChip } from '../../../components/capture/CaptureBandChip';
+import { CaptureBandChip, useCaptureBandText } from '../../../components/capture/CaptureBandChip';
 import { AI_REVIEW_PENDING_BOUND_MS, vendorAiReviewOf } from '../../../vendor/aiReview';
 
 const ageOf = (createdAt: string, now: number) => {
@@ -27,7 +27,8 @@ function usePastBound(createdAt: string): boolean {
  * review is read through `vendorAiReviewOf`, which keeps `status`, `advice` and `band` and nothing else, and the
  * shared list and chip show only codes they know.
  *
- * The tips decide nothing (rule 11) and the card says so. No reason is ever given for a wait.
+ * The tips decide nothing (rule 11) and the card says so. No reason is ever given for a wait, and after the bound the
+ * card promises nothing: it says only that the tips are not ready.
  */
 export function AiAdviceCard({
   review,
@@ -42,7 +43,12 @@ export function AiAdviceCard({
   const parsed = vendorAiReviewOf(review);
   const past = usePastBound(createdAt);
   const entries = useCaptureAdvice(parsed?.status === 'DONE' ? parsed.advice : null);
+  const band = useCaptureBandText()(parsed?.status === 'DONE' ? parsed.band : null);
   if (!parsed) return null;
+  // "No tips" is said only when the server sent none. Tips this build has no text for are not "no tips": then the band
+  // stands alone, and without a band there is nothing to show.
+  const noneSent = parsed.status === 'DONE' && Array.isArray(parsed.advice) && parsed.advice.length === 0;
+  if (parsed.status === 'DONE' && entries.length === 0 && !noneSent && !band) return null;
   return (
     <section aria-label={t('vendorModel.ai.title')} data-testid="ai-advice" className="mt-4 space-y-2.5 rounded-[10px] border border-ink-200 p-4 text-[13px] text-ink-700">
       <h3 className="text-sm font-semibold text-ink-950">{t('vendorModel.ai.title')}</h3>
@@ -51,14 +57,9 @@ export function AiAdviceCard({
       ) : (
         <>
           <CaptureBandChip band={parsed.band} />
-          {entries.length > 0 ? (
-            <>
-              <CaptureAdviceList advice={parsed.advice} />
-              <p className="text-xs text-ink-500">{t('vendorModel.ai.decides')}</p>
-            </>
-          ) : (
-            <p>{t('vendorModel.ai.none')}</p>
-          )}
+          {entries.length > 0 ? <CaptureAdviceList advice={parsed.advice} /> : noneSent && <p>{t('vendorModel.ai.none')}</p>}
+          {/* Whenever a tip or a band is shown: neither decides anything. */}
+          {(entries.length > 0 || band) && <p className="text-xs text-ink-500">{t('vendorModel.ai.decides')}</p>}
         </>
       )}
     </section>

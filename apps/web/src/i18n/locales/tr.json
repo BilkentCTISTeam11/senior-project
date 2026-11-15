@@ -1393,7 +1393,6 @@
       "loadFailed": "Model yüklenemedi. Sayfayı yenileyip tekrar deneyin.",
       "aiColumn": {
         "header": "YZ notu",
-        "pending": "Değerlendiriliyor",
         "waiting": "Bekliyor",
         "failed": "Başarısız",
         "skipped": "Değerlendirilmedi",
@@ -1402,6 +1401,95 @@
         "unknown": "Bilinmiyor"
       },
       "refreshFailed": "Sayfa yenilenemedi; gösterilen bilgiler eski olabilir.",
+      "prechecks": {
+        "title": "Ön kontrol geçmişi",
+        "subtitle": "Satıcıya söylenen ile modelin fotoğraflardan okuduğu, yan yana. En yeni üstte.",
+        "loadError": "Ön kontrol geçmişi yüklenemedi.",
+        "none": "Bu ürün için ön kontrol yapılmadı.",
+        "sizeNow": "Ölçü sonucu, kontrolün yapıldığı günkü değil, şu an beyan edilen ölçüyle karşılaştırılır: {{w}} × {{d}} × {{h}} cm.",
+        "limited_one": "En yeni {{count}} ön kontrol gösteriliyor.",
+        "limited_other": "En yeni {{count}} ön kontrol gösteriliyor.",
+        "source": {
+          "PHOTOS": "Satıcının fotoğrafları",
+          "SCAN_FRAMES": "Taramanın ilk kareleri",
+          "unknown": "Kaynak bilinmiyor"
+        },
+        "unreadable": "Bu ön kontrol kaydı okunamıyor.",
+        "told": "Satıcıya söylenen",
+        "read": "Modelin okuduğu",
+        "scanWarning": "Tarama uyarısı gösterildi",
+        "noAdvice": "Öneri verilmedi.",
+        "missing": "Kontrol edilen fotoğraflarda yok: {{slots}}",
+        "sizeVerdict": "Ölçü sonucu (şu anki beyana göre):",
+        "size": {
+          "OK": "uyuyor",
+          "MISMATCH": "uymuyor",
+          "UNKNOWN": "karşılaştırılamadı"
+        },
+        "modelRoute": "Modelin kendi yol önerisi:",
+        "route": {
+          "SCAN": "tarama",
+          "PHOTO": "fotoğraf",
+          "EITHER": "ikisi de"
+        },
+        "complexityLabel": "Karmaşıklık:",
+        "complexity": {
+          "SIMPLE": "basit",
+          "MEDIUM": "orta",
+          "COMPLEX": "karmaşık"
+        },
+        "reflectiveLabel": "Yansıtan yüzey:",
+        "reflective": {
+          "NONE": "yok",
+          "PARTS": "küçük parçalar",
+          "MAIN_SURFACE": "ana yüzey"
+        },
+        "blockers": "Tarama engelleri:",
+        "conditions": "Çekim koşulları:",
+        "noneSeen": "görülmedi",
+        "photoSlots": "Fotoğrafların görünümleri:",
+        "noSlot": "belirsiz",
+        "frontal": "İlk fotoğraf ön yüze tam karşıdan mı:",
+        "frontalYes": "evet",
+        "frontalNo": "hayır",
+        "frontalUnknown": "belirtilmedi",
+        "ratio": "Ön yüz oranı (genişlik / yükseklik):",
+        "ratioAgainst": "{{read}}; beyan: genişlik / yükseklik {{wh}}, derinlik / yükseklik {{dh}}",
+        "footer": "Model: {{model}} · İstem sürümü: {{promptVersion}}"
+      },
+      "photos": {
+        "title": "Çekim fotoğrafları",
+        "loadError": "Fotoğraf bilgisi yüklenemedi.",
+        "storageOff": "Fotoğraf depolaması kapalı.",
+        "none": "Bu tarama için saklanan fotoğraf yok (onay verilmemiş, onay geri alınmış, süresi dolmuş veya onaydan sonra silinmiş).",
+        "gone": "Bu tarama için saklanan fotoğraf yok.",
+        "taken": "Çekim: {{date}}",
+        "expires": "Saklama sonu: {{date}}",
+        "frames_one": "{{count}} fotoğraf",
+        "frames_other": "{{count}} fotoğraf",
+        "consent": "Onay metni sürümü: {{version}}",
+        "aiUsable": "Yapay zekâ bu seti kullanabilir.",
+        "aiNotUsable": "Yapay zekâ bu seti kullanamaz (onay metni sürümü eski).",
+        "viewed": "Bu seti ilk kez {{date}} tarihinde açtınız.",
+        "notViewed": "Bu seti henüz açmadınız.",
+        "roleCannot": "Rolünüz çekim fotoğraflarını görüntüleyemez.",
+        "recordedBefore": "Fotoğrafları açtığınızda bu sete ilk bakışınız denetim kaydına yazılır.",
+        "recordedAlready": "Bu sete ilk bakışınız {{date}} tarihinde denetim kaydına yazıldı; yeniden açmak yeni kayıt oluşturmaz.",
+        "recordedNow": "Bu bakış denetim kaydına yazıldı.",
+        "show": "Fotoğrafları göster",
+        "hide": "Fotoğrafları gizle",
+        "loadRest": "Kalanları yükle",
+        "frameFailed": "Yüklenemedi",
+        "alt": "Çekimden fotoğraf {{index}} / {{count}}",
+        "errors": {
+          "GONE": "Bu tarama için saklanan fotoğraf yok.",
+          "VIEW_REQUIRED": "Fotoğraflar gösterilmeden önce setin açılması ve ilk bakışın kaydedilmesi gerekir. \"Fotoğrafları göster\"e yeniden basın.",
+          "ROLE": "Rolünüz çekim fotoğraflarını görüntüleyemez.",
+          "RATE": "Çok fazla istek gönderildi. Bir dakika bekleyip yeniden deneyin.",
+          "STORAGE": "Fotoğraf depolaması şu an kullanılamıyor.",
+          "FAILED": "Fotoğraflar açılamadı."
+        }
+      },
       "toolbar": {
         "orbit": "Döndür: sürükle",
         "wireframe": "Tel kafes",
@@ -1440,6 +1528,18 @@
         "refresh": "Yenile",
         "disclaimer": "Bu not yapay zekânın görüşüdür; hiçbir şeye karar vermez. Onay ve ret sizin kararınızdır.",
         "none": "Yapay zekâ notu yok.",
+        "rejudge": {
+          "button": "Yeniden değerlendir",
+          "hint": "Yapay zekâdan bu sürüm için yeni bir not ister (sürüm başına günde en çok 3; denetim kaydına yazılır). Hiçbir şeye karar vermez.",
+          "requested": "Yeni değerlendirme istendi.",
+          "errors": {
+            "CAPTURE_JUDGE_OFF": "Yapay zekâ değerlendirmesi şu an kullanılamıyor (kapalı veya kurulmamış).",
+            "JUDGE_NOT_ELIGIBLE": "Bu sürüm şu an değerlendirilemez.",
+            "JUDGEMENT_PENDING": "Bu sürüm için bir değerlendirme zaten bekliyor.",
+            "JUDGE_LIMIT": "Bu sürüm için bugünkü yeniden değerlendirme sınırına ulaşıldı. Yarın yeniden deneyin.",
+            "OTHER": "İstek gönderilemedi."
+          }
+        },
         "info": {
           "reasonCode": "Neden kodu:",
           "gate": "Değerlendirme durumu:",
@@ -5239,7 +5339,7 @@
     "ai": {
       "title": "Çekim önerileri",
       "preparing": "Bu tarama için öneriler hazırlanıyor.",
-      "notReady": "Öneriler henüz hazır değil; hazır olduğunda burada görünür.",
+      "notReady": "Öneriler henüz hazır değil.",
       "decides": "Bunlar öneridir. Modelinizi ekibimiz inceler ve kararı ekibimiz verir.",
       "none": "Bu tarama için öneri yok."
     },

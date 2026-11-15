@@ -1,4 +1,5 @@
 import { CAPTURE_FLAW_CODES, CAPTURE_FLAW_SEVERITIES, CAPTURE_REVIEW_VIEWS, type CaptureFlawCode, type CaptureFlawSeverity, type CaptureReviewView } from '@keyif/scene-schema';
+import { type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { AdminCard } from '../../../admin/components/AdminCard';
@@ -60,6 +61,7 @@ export function AiNoteCard({
   onRefresh,
   refreshing = false,
   onSelectView,
+  extra,
 }: {
   /** `aiReview` of `GET admin/assets/:id`: absent, null or the newest row's state with the newest DONE result. */
   review: AdminAiReview | null | undefined;
@@ -69,6 +71,8 @@ export function AiNoteCard({
   refreshing?: boolean;
   /** Selects a render in the page's viewer; with it a flaw's view is a button. */
   onSelectView?: (view: CaptureReviewView) => void;
+  /** Under the note: the page's "judge again" (W5b). Never a control that decides. */
+  extra?: ReactNode;
 }) {
   const { t } = useTranslation();
   const status = review ? member(STATUSES, review.status) : null;
@@ -94,6 +98,7 @@ export function AiNoteCard({
           <Result result={result} olderThan={status === 'DONE' ? null : status ?? 'OTHER'} onSelectView={onSelectView} />
         )}
       </div>
+      {extra}
     </AdminCard>
   );
 }
@@ -121,8 +126,11 @@ function Why({ info, review, status }: { info: AdminAiReviewInfo | null | undefi
   const sentence = frame === null ? null : reason ? t(`admin.models.ai.info.frame.${frame}`, { reason }) : frame === 'rowWaits' ? null : t(`admin.models.ai.info.frameUnknown.${frame}`);
   const gate = text(info.gate);
   // The row's own line already prints its failure code (FAILED), its skip reason (SKIPPED) and a budget wait's next attempt.
-  const failureCode = status === 'FAILED' ? null : text(info.failureCode);
-  const skipReason = status === 'SKIPPED' ? null : text(info.skipReason);
+  // On a PENDING row the API's `skipReason` is the reason the runner will write, not a judgement that was skipped, and
+  // its `failureCode` may be a deferral (a budget) without any attempt: only a row that waits for its retry has a last
+  // attempt that failed.
+  const failureCode = status === 'FAILED' || (status === 'PENDING' && known !== 'RETRY') ? null : text(info.failureCode);
+  const skipReason = status === 'SKIPPED' || status === 'PENDING' ? null : text(info.skipReason);
   const nextAttempt = review?.waiting === 'BUDGET' && review.nextAttemptAt ? null : text(info.nextAttemptAt);
   const judged = text(info.judgedAssetId);
   const code = (label: string, value: string) => (

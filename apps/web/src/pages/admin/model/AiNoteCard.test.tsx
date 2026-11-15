@@ -124,16 +124,25 @@ describe('AiNoteCard: every row of the state table (OC-09 D2)', () => {
     expect(body()).not.toContain('admin.models');
   });
 
-  it('a PENDING row with NONE is a valid pair: the reason is said, not "being judged"', async () => {
-    await show(review({ status: 'PENDING', result: null }), { info: info('NONE', 'NO_EVIDENCE') });
-    expect(body()).toContain('A judgement is waiting, but none will run as things stand: no shoot photos are kept for this scan');
-    expect(body()).not.toContain('Being judged');
+  it('a PENDING row with NONE is a valid pair: the reason is said, not "being judged", and nothing is called skipped or failed', async () => {
+    // The shape the API sends: `skipReason` is the reason the runner will write for this row; nothing was skipped yet.
+    await show(review({ status: 'PENDING', result: null }), { info: info('NONE', 'NO_EVIDENCE', { skipReason: 'EVIDENCE_GONE' }) });
+    expect(host.querySelector('[data-testid="ai-why"]')!.textContent).toBe(
+      'A judgement is waiting, but none will run as things stand: no shoot photos are kept for this scan (not uploaded, not consented, consent withdrawn or expired).',
+    );
+    expect(body()).not.toMatch(/Being judged|was not made|Not judged|failed/);
     expect(host.querySelector('[role="status"]')).toBeNull();
-    // An unknown reason: the same frame and the code.
-    await show(review({ status: 'PENDING', result: null }), { info: info('NONE', 'NEW_REASON') });
-    expect(host.querySelector('[data-testid="ai-why"] p')!.textContent).toBe('A judgement is waiting, but none will run as things stand.');
-    expect(host.querySelector('code')?.textContent).toBe('NONE / NEW_REASON');
+    // An unknown reason: the same frame and the code, and still no "last judgement" line.
+    await show(review({ status: 'PENDING', result: null }), { info: info('NONE', 'NEW_REASON', { skipReason: 'SUPERSEDED' }) });
+    expect(host.querySelector('[data-testid="ai-why"]')!.textContent).toBe('A judgement is waiting, but none will run as things stand.Reason code: NONE / NEW_REASON');
     expect(body()).not.toContain('Being judged');
+  });
+
+  it('a PENDING row deferred for budget made no attempt: its budget code is not called a failed attempt', async () => {
+    for (const [reason, waiting] of [['BUDGET', 'BUDGET'], ['VENDOR_BUDGET', null], ['DAILY_CAP', null]] as const) {
+      await show(review({ status: 'PENDING', result: null, waiting, failureCode: 'AI_BUDGET_EXCEEDED', attempts: 0 }), { info: info('EXPECTED', reason, { failureCode: 'AI_BUDGET_EXCEEDED' }) });
+      expect(body(), reason).not.toMatch(/last attempt failed|AI_BUDGET_EXCEEDED/);
+    }
   });
 
   it('a PENDING row that is expected says what it waits for, and does not repeat what the row already says', async () => {
@@ -399,10 +408,14 @@ describe('admin.models.ai locale coverage', () => {
   });
 
   it('every key of the namespace is used by the card (no dead text)', async () => {
-    const source = (await import('./AiNoteCard.tsx?raw')).default as string;
+    const source = `${(await import('./AiNoteCard.tsx?raw')).default as string}\n${(await import('./RejudgeButton.tsx?raw')).default as string}`;
     for (const key of Object.keys(ai.en).map(base)) {
       const [head] = key.split('.');
-      const dynamic = ['flaw', 'severity', 'skip', 'trigger', 'part', 'older'].includes(head!) && key.includes('.');
+      const dynamic = (['flaw', 'severity', 'skip', 'trigger', 'part', 'older'].includes(head!) && key.includes('.')) || key.startsWith('rejudge.errors.');
+      if (key.startsWith('rejudge.errors.')) {
+        expect(source.includes('admin.models.ai.rejudge.errors.'), key).toBe(true);
+        continue;
+      }
       // `info.EXPECTED.*` and `info.NONE.*` are read as `info.${state}.${known}`, the frames as `info.frame.${frame}`.
       const needle = /^info\.(EXPECTED|NONE)\./.test(key) ? 'admin.models.ai.info.${state}.${known}'
         : key.startsWith('info.frame.') ? 'admin.models.ai.info.frame.${frame}'

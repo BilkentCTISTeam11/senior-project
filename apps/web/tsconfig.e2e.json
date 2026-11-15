@@ -5,5 +5,5 @@
     "incremental": false,
     "types": ["node", "vite/client"]
   },
-  "include": ["e2e/recessed-render.spec.ts", "e2e/harness"]
+  "include": ["e2e/recessed-render.spec.ts", "e2e/capture-review.spec.ts", "e2e/harness", "playwright.capture.config.ts"]
 }

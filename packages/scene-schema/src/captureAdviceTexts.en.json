@@ -6,13 +6,13 @@
   "RESHOOT_CLEAR_SURROUNDINGS": "The floor, the wall or nearby items got into the model; clear the space around the product and shoot again.",
   "REMOVE_ITEMS_ON_PRODUCT": "Remove the items on the product that are not part of it.",
   "ADD_CLOSEUP": "One part came out blurred; when you shoot again, move closer to that part and stay on it longer.",
-  "USE_PHOTO_ROUTE": "A phone scan is not recommended for this product; ask our team for a model made from its photos.",
-  "MORE_LIGHT": "The product looks dark in the photo; add light.",
-  "LEFT_SIDE_DARK": "In the photo the left side of the product is dark; light that side.",
-  "RIGHT_SIDE_DARK": "In the photo the right side of the product is dark; light that side.",
-  "AGAINST_WALL_USE_FIXED_MODE": "Nobody can walk all the way around the product; the sides that are not seen are closed afterwards, so go around it as far as you can.",
+  "USE_PHOTO_ROUTE": "A model of this product can be made from its photos; ask our team for it.",
+  "MORE_LIGHT": "The product looks dark in the image; add light.",
+  "LEFT_SIDE_DARK": "In the image the left side of the product is dark; light that side.",
+  "RIGHT_SIDE_DARK": "In the image the right side of the product is dark; light that side.",
+  "AGAINST_WALL_USE_FIXED_MODE": "Nobody can walk all the way around the product; go around it as far as you can.",
   "CLEAR_SURROUNDINGS": "Clear the space around the product.",
-  "CHECK_SIZE": "The size you entered does not match the proportions in the photo; check the width, depth and height.",
+  "CHECK_SIZE": "The size you entered does not match the proportions in the image; check the width, depth and height.",
   "PHOTO_NOT_FRONTAL": "The size could not be compared from the first photo; in the first photo, shoot the whole front straight on.",
   "part": {
     "HANDLE": "handle",
@@ -30,12 +30,12 @@
   },
   "route": {
     "SCAN": "This product can be scanned with the phone.",
-    "PHOTO": "A phone scan is not recommended for this product; ask our team for a model.",
-    "EITHER": "This product can be scanned with the phone; you can also ask our team for a model."
+    "PHOTO": "A phone scan is not recommended for this product.",
+    "EITHER": "This product can be scanned with the phone."
   },
   "blocker": {
     "THIN_PARTS": "Thin parts (rods, tubes, wire, cord, slats) are lost in a scan.",
-    "SEE_THROUGH": "See-through surfaces (open weave, cane, mesh, perforated panels, glass) cannot be scanned.",
+    "SEE_THROUGH": "See-through surfaces (open weave, cane, mesh, perforated panels, glass) come out incomplete in a scan.",
     "MIRROR": "Mirror surfaces break a scan.",
     "CHROME": "Polished metal surfaces (such as chrome) break a scan.",
     "HIGH_GLOSS": "High-gloss surfaces (lacquer, polished stone) break a scan."

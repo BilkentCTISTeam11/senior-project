@@ -87,7 +87,8 @@ it('the AI column shows the score as a plain number, or one state word', async (
   await render();
   expect(column()).toBeGreaterThan(0);
   expect(cells().map((cell) => cell.textContent)).toEqual([
-    '95', '5', '72', 'No score', 'Being judged', 'Waiting', 'Waiting', 'Failed', 'Not judged', 'None', 'None', 'Unknown',
+    // A PENDING row is "Waiting" whatever it waits for: the list cannot know whether it is being judged or will ever run.
+    '95', '5', '72', 'No score', 'Waiting', 'Waiting', 'Waiting', 'Failed', 'Not judged', 'None', 'None', 'Unknown',
     // An older result under a newer failed row: the word of the newest row, not the old number.
     'Failed',
   ]);
@@ -134,7 +135,12 @@ it('rule 12 has no bearing here but rule 11 does: nothing else of a judgement is
   expect(host.textContent).not.toMatch(/Re-shoot|HOLE|Hole|gizli|judge-model-x|judge-v3|AI_TIMEOUT|SUPERSEDED/);
 });
 
+it('the column never says "being judged"', async () => {
+  await render();
+  expect(cells().map((cell) => cell.textContent).join(' ')).not.toMatch(/judged$|Being/);
+});
+
 it('the column\'s words exist in both languages', () => {
-  const keys = ['header', 'pending', 'waiting', 'failed', 'skipped', 'none', 'noScore', 'unknown'];
+  const keys = ['header', 'waiting', 'failed', 'skipped', 'none', 'noScore', 'unknown'];
   for (const locale of [tr, en]) expect(Object.keys((locale as unknown as { admin: { models: { aiColumn: Record<string, string> } } }).admin.models.aiColumn).sort()).toEqual([...keys].sort());
 });

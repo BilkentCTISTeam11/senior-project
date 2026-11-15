@@ -1394,7 +1394,6 @@
       "loadFailed": "The model could not be loaded. Refresh the page and try again.",
       "aiColumn": {
         "header": "AI",
-        "pending": "Being judged",
         "waiting": "Waiting",
         "failed": "Failed",
         "skipped": "Not judged",
@@ -1403,6 +1402,95 @@
         "unknown": "Unknown"
       },
       "refreshFailed": "The page could not be refreshed; what is shown may be out of date.",
+      "prechecks": {
+        "title": "Pre-check history",
+        "subtitle": "What the vendor was told beside what the model read from the photos. Newest first.",
+        "loadError": "The pre-check history could not be loaded.",
+        "none": "No pre-check was run for this product.",
+        "sizeNow": "The size verdict uses the size declared now, not the size of the day the check ran: {{w}} × {{d}} × {{h}} cm.",
+        "limited_one": "The newest {{count}} pre-check is shown.",
+        "limited_other": "The newest {{count}} pre-checks are shown.",
+        "source": {
+          "PHOTOS": "The vendor's photos",
+          "SCAN_FRAMES": "First frames of a scan",
+          "unknown": "Source unknown"
+        },
+        "unreadable": "This pre-check record cannot be read back.",
+        "told": "Told to the vendor",
+        "read": "Read by the model",
+        "scanWarning": "The scan warning was shown",
+        "noAdvice": "No advice was given.",
+        "missing": "Not in the checked photos: {{slots}}",
+        "sizeVerdict": "Size verdict (against the size declared now):",
+        "size": {
+          "OK": "fits",
+          "MISMATCH": "does not fit",
+          "UNKNOWN": "could not be compared"
+        },
+        "modelRoute": "The model's own route:",
+        "route": {
+          "SCAN": "scan",
+          "PHOTO": "photo",
+          "EITHER": "either"
+        },
+        "complexityLabel": "Complexity:",
+        "complexity": {
+          "SIMPLE": "simple",
+          "MEDIUM": "medium",
+          "COMPLEX": "complex"
+        },
+        "reflectiveLabel": "Reflective surface:",
+        "reflective": {
+          "NONE": "none",
+          "PARTS": "small parts",
+          "MAIN_SURFACE": "main surface"
+        },
+        "blockers": "Scan blockers:",
+        "conditions": "Shoot conditions:",
+        "noneSeen": "none seen",
+        "photoSlots": "Views of the photos:",
+        "noSlot": "unclear",
+        "frontal": "First photo straight at the front:",
+        "frontalYes": "yes",
+        "frontalNo": "no",
+        "frontalUnknown": "not said",
+        "ratio": "Front face ratio (width / height):",
+        "ratioAgainst": "{{read}}; declared: width / height {{wh}}, depth / height {{dh}}",
+        "footer": "Model: {{model}} · Prompt version: {{promptVersion}}"
+      },
+      "photos": {
+        "title": "Shoot photos",
+        "loadError": "The photo information could not be loaded.",
+        "storageOff": "Photo storage is switched off.",
+        "none": "No photos are kept for this scan (not consented, consent withdrawn, expired or deleted after approval).",
+        "gone": "No photos are kept for this scan.",
+        "taken": "Shot: {{date}}",
+        "expires": "Kept until: {{date}}",
+        "frames_one": "{{count}} photo",
+        "frames_other": "{{count}} photos",
+        "consent": "Consent text version: {{version}}",
+        "aiUsable": "The AI judge may use this set.",
+        "aiNotUsable": "The AI judge may not use this set (older consent text version).",
+        "viewed": "You first opened this set on {{date}}.",
+        "notViewed": "You have not opened this set.",
+        "roleCannot": "Your role cannot view shoot photos.",
+        "recordedBefore": "When you open the photos, your first look at this set is written to the audit log.",
+        "recordedAlready": "Your first look at this set was written to the audit log on {{date}}; opening it again writes nothing new.",
+        "recordedNow": "This look was written to the audit log.",
+        "show": "Show photos",
+        "hide": "Hide photos",
+        "loadRest": "Load the rest",
+        "frameFailed": "Could not be loaded",
+        "alt": "Photo {{index}} of {{count}} from the shoot",
+        "errors": {
+          "GONE": "No photos are kept for this scan.",
+          "VIEW_REQUIRED": "The set has to be opened, and the first look recorded, before its photos are shown. Press \"Show photos\" again.",
+          "ROLE": "Your role cannot view shoot photos.",
+          "RATE": "Too many requests. Wait a minute and try again.",
+          "STORAGE": "Photo storage is not available right now.",
+          "FAILED": "The photos could not be opened."
+        }
+      },
       "toolbar": {
         "orbit": "Orbit: drag",
         "wireframe": "Wireframe",
@@ -1441,6 +1529,18 @@
         "refresh": "Refresh",
         "disclaimer": "This note is the AI's opinion and decides nothing. Approving or rejecting is your decision.",
         "none": "No AI note.",
+        "rejudge": {
+          "button": "Judge again",
+          "hint": "Asks the AI for a new note on this version (at most 3 a day per version; written to the audit log). It decides nothing.",
+          "requested": "A new judgement was requested.",
+          "errors": {
+            "CAPTURE_JUDGE_OFF": "The AI judge is not available now (switched off or not set up).",
+            "JUDGE_NOT_ELIGIBLE": "This version cannot be judged now.",
+            "JUDGEMENT_PENDING": "A judgement of this version is already waiting.",
+            "JUDGE_LIMIT": "Today's limit of new judgements for this version is reached. Try again tomorrow.",
+            "OTHER": "The request could not be sent."
+          }
+        },
         "info": {
           "reasonCode": "Reason code:",
           "gate": "Judge state:",
@@ -5246,7 +5346,7 @@
     "ai": {
       "title": "Tips for this scan",
       "preparing": "Tips for this scan are being prepared.",
-      "notReady": "Tips are not ready yet; they appear here when they are.",
+      "notReady": "Tips are not ready yet.",
       "decides": "These are tips. Our team reviews your model and decides.",
       "none": "No tips for this scan."
     },

@@ -27,6 +27,9 @@ vi.mock('../../admin/products.api', async (original) => ({
 vi.mock('../../admin/access.api', () => ({ useAdminMe: () => ({ data: { readOnly: mocks.readOnly } }) }));
 vi.mock('react-router', async (original) => ({ ...(await original<typeof ReactRouter>()), useParams: () => ({ id: 'a1' }) }));
 vi.mock('../../admin/components/AdminPage', () => ({ AdminPage: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }));
+// The photo and pre-check cards load their own data (their tests: model/EvidencePhotosCard.test.tsx, model/PrecheckHistoryCard.test.tsx).
+vi.mock('./model/EvidencePhotosCard', () => ({ EvidencePhotosCard: () => <div data-testid="evidence-card" /> }));
+vi.mock('./model/PrecheckHistoryCard', () => ({ PrecheckHistoryCard: () => <div data-testid="precheck-card" /> }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const NOTE = 'Model kullanılamaz, reddedilmeli.';
@@ -144,8 +147,10 @@ it('the AI card holds no control that decides, and a read-only admin still reads
   await render(response({ aiReview: judged(5) }));
   const card = document.getElementById('ai-note-disclaimer')!.closest('section')!;
   // "Refresh" and the flaw's link to its render; nothing that approves, rejects or judges again.
-  expect([...card.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Refresh', 'view: Back']);
+  expect([...card.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Refresh', 'view: Back', 'Judge again']);
   expect(card.querySelectorAll('input, select, textarea')).toHaveLength(0);
+  // A read-only role cannot ask for a new judgement.
+  expect([...card.querySelectorAll('button')].find((b) => b.textContent === 'Judge again')!.matches(':disabled')).toBe(true);
   expect(card.querySelector('button')!.matches(':disabled')).toBe(false);
   expect(card.textContent).toContain('5 / 100');
   act(() => card.querySelector('button')!.click());

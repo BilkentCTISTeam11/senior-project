@@ -238,19 +238,50 @@ describe('CAPTURE_ADVICE_TEXTS', () => {
     for (const code of CAPTURE_ADVICE_CODES) expect(texts.tr[`captureAdvice.${code}`], code).toMatch(/(ın|in|un|ün)\.$/);
   });
 
-  it('no sentence names the photo route: a vendor cannot open it today, so those three point to the team', () => {
-    for (const key of ['captureAdvice.USE_PHOTO_ROUTE', 'captureAdvice.route.PHOTO', 'captureAdvice.route.EITHER']) {
-      expect(texts.tr[key], key).toMatch(/ekibimize (de )?başvur(un|abilirsiniz)\.$/);
-      expect(texts.en[key], key).toMatch(/ask our team/);
-    }
+  it('no sentence names the photo route (a vendor cannot open it today); the advice points to the team', () => {
+    expect(texts.tr['captureAdvice.USE_PHOTO_ROUTE']).toMatch(/ekibimize başvurun\.$/);
+    expect(texts.en['captureAdvice.USE_PHOTO_ROUTE']).toMatch(/ask our team/);
     for (const [key, text] of Object.entries(texts.tr)) expect(text, key).not.toMatch(/fotoğraf rotas|fotoğraftan model|fotoğrafla model|modellenebilir|sekme|düğme|menü/i);
     for (const [key, text] of Object.entries(texts.en)) expect(text, key).not.toMatch(/photo route|modelled from|built from photos|tab\b|button|menu/i);
-    // The scan half of EITHER is still said.
-    expect(texts.tr['captureAdvice.route.EITHER']).toMatch(/^Bu ürün telefonla taranabilir/);
-    expect(texts.en['captureAdvice.route.EITHER']).toMatch(/^This product can be scanned with the phone/);
-    // Two of them can stand in one card (a route sentence above the advice): they are not the same sentence.
-    expect(texts.tr['captureAdvice.USE_PHOTO_ROUTE']).not.toBe(texts.tr['captureAdvice.route.PHOTO']);
-    expect(texts.en['captureAdvice.USE_PHOTO_ROUTE']).not.toBe(texts.en['captureAdvice.route.PHOTO']);
+  });
+
+  it('route.PHOTO says the reason and USE_PHOTO_ROUTE the action, so they do not repeat in one card', () => {
+    for (const lang of ['tr', 'en'] as const) {
+      const route = texts[lang]['captureAdvice.route.PHOTO']!;
+      const advice = texts[lang]['captureAdvice.USE_PHOTO_ROUTE']!;
+      // The reason: a scan is not recommended. No action, no team.
+      expect(route, lang).toMatch(lang === 'tr' ? /telefonla tarama önerilmiyor\.$/ : /phone scan is not recommended/);
+      expect(route, lang).not.toMatch(/ekib|team|başvur|ask/i);
+      // The action: ask the team. It does not say again that a scan is not recommended.
+      expect(advice, lang).not.toMatch(/önerilmiyor|taram|not recommended|scan/i);
+      expect(advice.split(/[;.]/)[0], lang).not.toBe(route.split(/[;.]/)[0]);
+    }
+  });
+
+  it('route.EITHER is the scan sentence: a product that scans fine is not steered to the team', () => {
+    for (const lang of ['tr', 'en'] as const) {
+      expect(texts[lang]['captureAdvice.route.EITHER'], lang).toBe(texts[lang]['captureAdvice.route.SCAN']);
+      expect(texts[lang]['captureAdvice.route.EITHER'], lang).not.toMatch(/ekib|team/i);
+    }
+  });
+
+  it('nothing says that a product cannot be scanned: the scan button stays and the proposal is "not recommended"', () => {
+    for (const [key, text] of Object.entries(texts.tr)) expect(text, key).not.toMatch(/taranamaz|uygun değil/);
+    for (const [key, text] of Object.entries(texts.en)) expect(text, key).not.toMatch(/cannot be scanned|does not suit/);
+  });
+
+  it('what a pre-check says of scan frames too says "image", not "photo"', () => {
+    for (const code of ['MORE_LIGHT', 'LEFT_SIDE_DARK', 'RIGHT_SIDE_DARK', 'CLEAR_SURROUNDINGS', 'AGAINST_WALL_USE_FIXED_MODE', 'REMOVE_ITEMS_ON_PRODUCT', 'CHECK_SIZE']) {
+      expect(texts.tr[`captureAdvice.${code}`], code).not.toMatch(/fotoğraf/i);
+      expect(texts.en[`captureAdvice.${code}`], code).not.toMatch(/photo/i);
+    }
+    expect(texts.tr['captureAdvice.MORE_LIGHT']).toContain('görüntüde');
+    expect(texts.en['captureAdvice.MORE_LIGHT']).toContain('in the image');
+  });
+
+  it('the band labels mean the same in both languages', () => {
+    expect(texts.tr['captureAdvice.band.NEEDS_WORK']).toBe('Geliştirilmeli');
+    expect(texts.en['captureAdvice.band.NEEDS_WORK']).toBe('Needs work');
   });
 
   it('each sentence says what its code means and what a vendor can do today', () => {
@@ -261,16 +292,18 @@ describe('CAPTURE_ADVICE_TEXTS', () => {
     for (const lang of ['tr', 'en'] as const) expect(texts[lang]['captureAdvice.ADD_CLOSEUP'], lang).not.toMatch(/ekleyin|\badd\b|fotoğraf|photo/i);
     expect(texts.tr['captureAdvice.ADD_CLOSEUP']).toMatch(/yaklaşıp daha uzun çekin\.$/);
     expect(texts.tr['captureAdvice.ADD_CLOSEUP']).not.toMatch(/\bbu bölüm/i);
-    // LEFT / RIGHT: the side as seen in the photo.
+    // LEFT / RIGHT: the side as seen in the image (a photo or a scan frame).
     for (const side of ['LEFT', 'RIGHT']) {
-      expect(texts.tr[`captureAdvice.${side}_SIDE_DARK`], side).toMatch(/^Fotoğrafta ürünün (sol|sağ) tarafı karanlık/);
-      expect(texts.en[`captureAdvice.${side}_SIDE_DARK`], side).toMatch(/^In the photo the (left|right) side/);
+      expect(texts.tr[`captureAdvice.${side}_SIDE_DARK`], side).toMatch(/^Görüntüde ürünün (sol|sağ) tarafı karanlık/);
+      expect(texts.en[`captureAdvice.${side}_SIDE_DARK`], side).toMatch(/^In the image the (left|right) side/);
     }
     expect(texts.tr['captureAdvice.LEFT_SIDE_DARK']).toContain('sol');
     expect(texts.tr['captureAdvice.RIGHT_SIDE_DARK']).toContain('sağ');
-    // AGAINST_WALL_USE_FIXED_MODE: the phone has no control to "say so"; the vendor walks as far as possible.
-    expect(texts.tr['captureAdvice.AGAINST_WALL_USE_FIXED_MODE']).not.toMatch(/belirtin|seçin/);
-    expect(texts.en['captureAdvice.AGAINST_WALL_USE_FIXED_MODE']).not.toMatch(/say so|select|choose/);
+    // AGAINST_WALL_USE_FIXED_MODE: the phone has no control to "say so"; the vendor walks as far as possible, and the
+    // sentence promises nothing about the sides that are not seen.
+    expect(texts.tr['captureAdvice.AGAINST_WALL_USE_FIXED_MODE']).toMatch(/ulaşabildiğiniz kadar dolaşın\.$/);
+    expect(texts.tr['captureAdvice.AGAINST_WALL_USE_FIXED_MODE']).not.toMatch(/belirtin|seçin|kapatıl|sonradan/);
+    expect(texts.en['captureAdvice.AGAINST_WALL_USE_FIXED_MODE']).not.toMatch(/say so|select|choose|closed|afterwards/);
   });
 
   it('docs/tasks/capture/OC-09-advice-texts.md, the copy the owner reads, holds exactly these texts', () => {
@@ -282,6 +315,11 @@ describe('CAPTURE_ADVICE_TEXTS', () => {
     }
     expect([...rows.keys()].map((key) => `captureAdvice.${key}`).sort()).toEqual(captureAdviceKeys().sort());
     for (const [key, row] of rows) expect(row, key).toEqual({ tr: texts.tr[`captureAdvice.${key}`], en: texts.en[`captureAdvice.${key}`] });
+    // "When each is given": one entry per advice code, no code missing and none that is not in the list.
+    const prose = doc.slice(doc.indexOf('When each is given'), doc.indexOf('## Part labels'));
+    const explained = [...prose.matchAll(/^- `([A-Z_]+)` \(/gm)].map((match) => match[1]!);
+    expect(explained.length).toBeGreaterThan(0);
+    expect([...explained].sort()).toEqual([...CAPTURE_ADVICE_CODES].sort());
   });
 
   it('captureAdviceParts reads them: every code gives a sentence in both languages', () => {

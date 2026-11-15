@@ -1,7 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
 import { api, apiUpload } from '../api/client';
-import { aiReviewAwaited } from './aiReview';
+import { aiReviewPollInterval } from './aiReview';
 
 export type ProductStatus = 'DRAFT' | 'ACTIVE' | 'INACTIVE';
 export type AssetStatus =
@@ -220,20 +219,15 @@ export interface VendorAsset {
   repairReview?: unknown;
 }
 
-const AI_REVIEW_FAST_POLL_MS = 10_000;
-const AI_REVIEW_SLOW_POLL_MS = 30_000;
-const AI_REVIEW_FAST_FOR_MS = 2 * 60_000;
-
 /**
- * How often the vendor's asset list is refetched: every 2.5 s while the worker moves a version; else, while a
- * version's tips are awaited, every 10 s for the first two minutes the page is open and every 30 s after; else never.
- * The bound is the version's age, not how long the page has been open.
+ * How often the vendor's asset list is refetched: every 2.5 s while the worker moves a version. With `tips` (the
+ * model page, which shows the AI's tips; OC-09 D6) also while a version's tips are PENDING, at the pace of
+ * `aiReviewPollInterval`. Without `tips` a page never polls for them.
  */
-export function vendorAssetsPollInterval(assets: readonly Pick<VendorAsset, 'status' | 'aiReview' | 'createdAt'>[] | undefined, now: number, openedAt: number): number | false {
+export function vendorAssetsPollInterval(assets: readonly Pick<VendorAsset, 'status' | 'aiReview' | 'createdAt'>[] | undefined, now: number, tips = false): number | false {
   if (!assets) return false;
   if (assets.some((asset) => ASSET_IN_PROGRESS.includes(asset.status))) return 2500;
-  if (!assets.some((asset) => aiReviewAwaited(asset, now))) return false;
-  return now - openedAt < AI_REVIEW_FAST_FOR_MS ? AI_REVIEW_FAST_POLL_MS : AI_REVIEW_SLOW_POLL_MS;
+  return tips ? aiReviewPollInterval(assets, now) : false;
 }
 
 export interface AssetBudget {
@@ -360,14 +354,19 @@ export function useDeleteImage() {
 
 export const assetsKey = (productId: string) => [...productKey(productId), 'assets'] as const;
 
-export function useVendorAssets(productId: string | undefined) {
-  // When this page started watching the list: the tips' poll slows down two minutes after it.
-  const [openedAt] = useState(() => Date.now());
+/**
+ * The versions of a product. `tips: true` is for the page that shows the AI's tips: it also polls while tips are
+ * PENDING and refetches when the tab becomes visible again (the app's queries do not refetch on focus by default), so
+ * tips that come late appear without a reload. Background tabs do not poll (react-query's default).
+ */
+export function useVendorAssets(productId: string | undefined, options: { tips?: boolean } = {}) {
+  const tips = options.tips === true;
   return useQuery({
     queryKey: assetsKey(productId ?? ''),
     queryFn: () => api<VendorAssetsResponse>(`/vendor/products/${productId}/assets`),
     enabled: Boolean(productId),
-    refetchInterval: (query) => vendorAssetsPollInterval(query.state.data?.assets, Date.now(), openedAt),
+    refetchInterval: (query) => vendorAssetsPollInterval(query.state.data?.assets, Date.now(), tips),
+    refetchOnWindowFocus: (query) => (tips && aiReviewPollInterval(query.state.data?.assets ?? [], Date.now()) !== false ? 'always' : false),
   });
 }
 

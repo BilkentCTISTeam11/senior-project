@@ -199,4 +199,30 @@ export async function apiDownload(path: string, fallbackName: string): Promise<v
   URL.revokeObjectURL(url);
 }
 
+/**
+ * Authenticated bytes (OC-09 W7: a scan's shoot photos, which the API sends as JPEG through itself and never as a
+ * storage link). An `<img>` cannot load an API path: the request needs the bearer header, so the bytes are fetched
+ * here and the caller shows them through an object URL, which it must revoke. Errors are the API's JSON, as in `api()`.
+ */
+export async function apiBlob(path: string, options: { signal?: AbortSignal } = {}): Promise<Blob> {
+  const run = (): Promise<Response> => {
+    const token = useAuthStore.getState().accessToken;
+    return fetch(`${API_BASE}${path}`, {
+      credentials: 'include',
+      // Never from, and never into, the HTTP cache: the route answers `private, no-store`.
+      cache: 'no-store',
+      signal: options.signal,
+      headers: token ? { authorization: `Bearer ${token}` } : undefined,
+    });
+  };
+  let res = await run();
+  if (res.status === 401 && (await tryRefresh())) res = await run();
+  if (!res.ok) {
+    const b = ((await res.json().catch(() => ({}))) ?? {}) as Partial<ApiErrorBody>;
+    endSessionIfRevoked(b.code);
+    throw new ApiError({ statusCode: b.statusCode ?? res.status, code: b.code ?? 'ERROR', message: b.message ?? res.statusText, details: b.details });
+  }
+  return res.blob();
+}
+
 export const isApiError = (e: unknown): e is ApiError => e instanceof ApiError;

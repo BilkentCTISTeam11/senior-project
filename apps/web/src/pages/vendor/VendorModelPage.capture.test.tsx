@@ -16,14 +16,16 @@ const mocks = vi.hoisted(() => ({
   assetsError: false,
   productError: false,
   refetch: vi.fn(),
+  fetchedAt: 0,
+  options: undefined as { tips?: boolean } | undefined,
 }));
 vi.mock('../../embed/host', () => ({ isEmbedded: () => false, postToHost: vi.fn() }));
 vi.mock('../../vendor/access', () => ({ useVendorAccess: () => ({ canPublish: true, canWrite: true }) }));
 vi.mock('../../vendor/products.api', () => ({
   useVendorProduct: () => ({ data: { id: 'p', name: 'Sandalye', width: 0.5, depth: 0.5, height: 0.9 }, isPending: false, isError: mocks.productError }),
-  useVendorAssets: () => ({
+  useVendorAssets: (_id: string, options?: { tips?: boolean }) => (mocks.options = options, {
     data: mocks.assets ? { budget: { maxTriangles: 50000, maxFileBytes: 5e6, maxTexturePx: 2048 }, assets: mocks.assets } : undefined,
-    isPending: false, isError: mocks.assetsError, refetch: mocks.refetch,
+    isPending: false, isError: mocks.assetsError, refetch: mocks.refetch, dataUpdatedAt: mocks.fetchedAt,
   }),
   useUploadAsset: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useMakeAssetCurrent: () => ({ mutate: vi.fn(), isPending: false, isError: false, error: null }),
@@ -65,6 +67,7 @@ beforeEach(() => {
   consoleError.mockClear();
   mocks.assetsError = mocks.productError = false;
   mocks.refetch.mockReset();
+  mocks.fetchedAt = Date.now();
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
@@ -92,7 +95,7 @@ it('no card without a review; the pending line while one is awaited', async () =
   expect(card()!.querySelector('[role="status"]')!.textContent).toBe('Tips for this scan are being prepared.');
   // Another version, 45 minutes old: its age decides, not how long the page has been open.
   await render([asset({ id: 'a0', aiReview: { status: 'PENDING' }, createdAt: new Date(Date.now() - 45 * 60_000).toISOString() })]);
-  expect(card()!.textContent).toContain('Tips are not ready yet; they appear here when they are.');
+  expect(card()!.textContent).toBe('Tips for this scanTips are not ready yet.');
 });
 
 it('each version shows its own tips: picking another version in the history changes the card', async () => {
@@ -178,4 +181,33 @@ it('W6v: a render that failed offers a retry that refetches the list; another ve
   await render([asset({ id: 'a2', version: 2, repairReview: repairReview(7, ['before', 'after']) }), asset({ repairReview: repairReview(8, ['before', 'after']) })]);
   expect(images()).toHaveLength(12);
   expect(images().every((img) => img.src.endsWith('X-Amz-Signature=7'))).toBe(true);
+});
+
+it('the model page asks its list to keep looking for tips (the other pages do not)', async () => {
+  await render([asset()]);
+  expect(mocks.options).toEqual({ tips: true });
+});
+
+it('W6v: picking a version whose links come from an answer older than four minutes refetches the list once; a fresh answer does not', async () => {
+  const versions = [asset({ id: 'a2', version: 2, repairReview: repairReview(1, ['before', 'after']) }), asset({ repairReview: repairReview(1, ['before', 'after']) })];
+  await render(versions);
+  expect(mocks.refetch).not.toHaveBeenCalled();
+  // The answer on the page is five minutes old when the vendor picks version 1: its render links have expired.
+  mocks.fetchedAt = Date.now() - 5 * 60_000;
+  await act(async () => [...host.querySelectorAll('button')].find((b) => b.textContent?.startsWith('v1'))!.click());
+  expect(mocks.refetch).toHaveBeenCalledTimes(1);
+  // Re-renders of the same version (the refetch's answer, a poll) do not ask again.
+  await render(versions);
+  await render(versions);
+  expect(mocks.refetch).toHaveBeenCalledTimes(1);
+  // Back to version 2 with an answer three minutes old: no refetch.
+  mocks.fetchedAt = Date.now() - 3 * 60_000;
+  await act(async () => [...host.querySelectorAll('button')].find((b) => b.textContent?.startsWith('v2'))!.click());
+  expect(mocks.refetch).toHaveBeenCalledTimes(1);
+});
+
+it('W6v: an old answer refetches nothing for a version without both phases (no renders are about to be shown)', async () => {
+  mocks.fetchedAt = Date.now() - 10 * 60_000;
+  await render([asset({ repairReview: repairReview(1, ['before']) })]);
+  expect(mocks.refetch).not.toHaveBeenCalled();
 });
