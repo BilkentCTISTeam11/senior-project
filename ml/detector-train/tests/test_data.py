@@ -326,3 +326,60 @@ def test_loading_last_class_preserves_order_and_exhaustive_bit(tmp_path, num_cla
     assert raw['targets'][0, 0] == num_classes - 1
     assert raw['zones'].shape == (1, 4 + num_classes)
     assert raw['zones'][0, 4:].tolist() == [0] * (num_classes - 1) + [1]
+
+
+def make_commons(tmp_path, *, name='holdout', image_dir='images'):
+    private = SyntheticRoot(tmp_path)
+    folder = tmp_path / 'eval' / name
+    (folder / image_dir).mkdir(parents=True)
+    path = folder / image_dir / 'c0001.jpg'
+    assert cv2.imwrite(str(path), sample()['image'])
+    payload = dict(categories=[dict(id=i + 1, name=f'class_{i + 1}') for i in range(88)],
+                   images=[dict(id=1, file_name=str(path), width=20, height=10, source='commons',
+                                exhaustive_category_ids=[86, 87, 88], ignore_regions=[])],
+                   annotations=[dict(id=1, image_id=1, category_id=86, bbox=[2, 3, 6, 4])])
+    annotation = folder / 'val.json'
+    annotation.write_text(json.dumps(payload))
+    return private, annotation, payload
+
+
+def test_commons_images_load_only_for_evaluation_under_their_eval_folder(tmp_path):
+    private, annotation, payload = make_commons(tmp_path)
+    dataset = ExportDataset(private, annotation, training=False, allow_eval=True)
+    raw = dataset[0]
+    assert raw['image'].shape == (10, 20, 3)
+    np.testing.assert_equal(raw['targets'], [[85, 2, 3, 8, 7]])
+    for training, allowed in ((True, True), (True, False), (False, False)):
+        with pytest.raises(PrivacyError, match='EvaluationForbidden'):
+            ExportDataset(private, annotation, training=training, allow_eval=allowed)
+    # The same file list under exports/ is never accepted, even for evaluation.
+    exports = tmp_path / 'exports' / 'holdout'
+    exports.mkdir(parents=True)
+    (exports / 'val.json').write_text(json.dumps(payload))
+    for training in (True, False):
+        with pytest.raises(PrivacyError, match='EvaluationForbidden'):
+            ExportDataset(private, exports / 'val.json', training=training, allow_eval=True)
+
+
+@pytest.mark.parametrize('place', ['sibling', 'elsewhere', 'missing'])
+def test_commons_file_must_be_in_the_holdout_images_folder(tmp_path, place):
+    private, annotation, payload = make_commons(tmp_path)
+    path = tmp_path / 'eval' / 'holdout' / 'images' / 'c0001.jpg'
+    if place == 'sibling':
+        other = tmp_path / 'eval' / 'other' / 'images'
+        other.mkdir(parents=True)
+        (other / 'c0001.jpg').write_bytes(path.read_bytes())
+        value = str(other / 'c0001.jpg')
+    elif place == 'elsewhere':
+        (tmp_path / 'eval' / 'holdout' / 'c0001.jpg').write_bytes(path.read_bytes())
+        value = str(tmp_path / 'eval' / 'holdout' / 'c0001.jpg')
+    else:
+        value = str(tmp_path / 'eval' / 'holdout' / 'images' / 'absent.jpg')
+    payload['images'][0]['file_name'] = value
+    annotation.write_text(json.dumps(payload))
+    with pytest.raises(PrivacyError, match='CommonsImageOutsideHoldout'):
+        ExportDataset(private, annotation, training=False, allow_eval=True)
+    payload['images'][0]['file_name'] = 'images/c0001.jpg'
+    annotation.write_text(json.dumps(payload))
+    with pytest.raises(PrivacyError, match='AbsoluteImageRequired'):
+        ExportDataset(private, annotation, training=False, allow_eval=True)

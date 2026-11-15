@@ -588,3 +588,20 @@ def test_classes_subset_ignored_for_store_domains_and_validated():
     for bad in (0, 3, True, 1.5):
         with pytest.raises(ValueError, match='InvalidEvaluationConfig'):
             evaluate_predictions(data, [], classes_subset=bad)
+
+
+def test_commons_holdout_scores_three_classes_and_ignores_inside_regions():
+    data = coco(images=2, categories=88)
+    for image in data['images']:
+        image.update(source='commons', exhaustive_category_ids=[86, 87, 88])
+    gt(data, 1, 86)
+    data['images'][1]['ignore_regions'] = [dict(bbox=[0, 0, 50, 50], category_id=88)]
+    predictions = [prediction(1, 86), prediction(2, 88, bbox=(5, 5, 10, 10)), prediction(2, 87, bbox=(5, 5, 10, 10))]
+    result = evaluate_predictions(data, predictions, bootstrap=0)
+    assert set(result['splits']) == {'public-val'}
+    classes = result['splits']['public-val']['classes']
+    assert [c['status'] for c in classes[:85]] == ['no-eval'] * 85
+    assert classes[85]['ap50'] == 1 and classes[85]['status'] == 'insufficient'
+    # handrail detection inside the class ignore region is not a false positive; the other class region is
+    assert classes[87]['ignored_detections'] == 1 and classes[87]['fixed']['false_positives'] == 0
+    assert classes[86]['ignored_detections'] == 0 and classes[86]['fixed']['false_positives'] == 1

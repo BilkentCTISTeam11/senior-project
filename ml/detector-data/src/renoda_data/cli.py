@@ -47,6 +47,19 @@ def parser():
     public = commands.add_parser('public').add_subparsers(dest='public_command', required=True)
     public.add_parser('fetch-meta')
     public.add_parser('prepare').add_argument('config')
+    holdout = public.add_parser('commons-holdout-list')
+    holdout.add_argument('--manifest', required=True)
+    holdout.add_argument('--out', required=True)
+    holdout.add_argument('--public-root')
+    commons_init = public.add_parser('commons-review-init')
+    commons_init.add_argument('name')
+    commons_init.add_argument('--manifest', required=True)
+    commons_review = public.add_parser('commons-review')
+    commons_review.add_argument('name')
+    commons_review.add_argument('--port', type=int, default=8766)
+    commons_eval = public.add_parser('commons-eval')
+    commons_eval.add_argument('name')
+    commons_eval.add_argument('--review', required=True)
     manifest = public.add_parser('build-stairs-manifest')
     manifest.add_argument('--root', help='public pool root (default: ~/renoda/data/public)')
     manifest.add_argument('--source', help='existing manifest (default: <public root>/manifest.jsonl)')
@@ -102,6 +115,10 @@ def execute(args):
             raise PrivacyError('EncryptedRootRequired') from error
         private.startup()
         config = load_config(private)
+        if args.command == 'public' and args.public_command.startswith('commons-'):
+            # Before the prepare fall-through below. commons-review serves like `review`: no outer pipeline_lock.
+            from . import commons_holdout
+            return commons_holdout.cli(private, args)
         if args.command == 'public':
             from .public_meta import prepare
             return prepare(args.config)
@@ -176,11 +193,12 @@ def main(argv=None):
             print(json.dumps(result, separators=(',', ':'), allow_nan=False))
         return 0
     except KeyboardInterrupt:
-        return 0 if args.command == 'review' else 130
+        return 0 if args.command == 'review' or getattr(args, 'public_command', None) == 'commons-review' else 130
     except Exception as error:
         # Never print exception values, tracebacks, arrays or pixels.
         result = {'stage': args.command + '_failed', 'error_type': type(error).__name__}
-        if str(error) in ('PipelineBusy', 'ReviewLocked', 'UnreadableExport', 'RevisionConflict'):
+        if str(error) in ('PipelineBusy', 'ReviewLocked', 'UnreadableExport', 'RevisionConflict') \
+                or type(error).__name__ == 'CommonsHoldoutError':
             result['error'] = str(error)
         print(json.dumps(result), file=sys.stderr)
         return 3 if isinstance(error, PrivacyError) else 1

@@ -115,6 +115,15 @@ class ExportDataset(Dataset):
             if not path.is_file():
                 raise PrivacyError('MissingOwnerImage')
             return path
+        if image['source'] == 'commons':
+            # Commons holdout images are evaluation-only, and only inside their own eval/<name>/images.
+            relative = self.annotation_path.relative_to(self.private.root)
+            if self.training or not self.allow_eval or relative.parts[0] != 'eval':
+                raise PrivacyError('EvaluationForbidden')
+            path = self.private.path(candidate)
+            if path.parent != self.private.path(self.annotation_path.parent / 'images') or not path.is_file():
+                raise PrivacyError('CommonsImageOutsideHoldout')
+            return path
         if image['source'] not in ('openimages', 'lvis'):
             raise ValueError('UnknownImageSource')
         return _safe_public(candidate, self.public_root)

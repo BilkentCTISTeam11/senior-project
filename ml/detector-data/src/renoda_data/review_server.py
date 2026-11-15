@@ -377,7 +377,7 @@ class LoopbackServer(ThreadingHTTPServer):
         pass
 
 
-def serve(private, root, classes, port=8765):
+def serve(private, root, classes, port=8765, store_cls=Store):
     from .privacy import clear_review_lock, pipeline_lock
 
     lock_path = private.path(root / '.review.lock')
@@ -398,7 +398,7 @@ def serve(private, root, classes, port=8765):
     try:
         for signum in (signal.SIGHUP, signal.SIGTERM):
             previous_handlers[signum] = signal.signal(signum, stop)
-        store = Store(root, private, classes)
+        store = store_cls(root, private, classes)
         page = Path(__file__).with_name('review.html').read_bytes()
         server = LoopbackServer(('127.0.0.1', port), make_handler(store, page, port))
         server.RequestHandlerClass = make_handler(store, page, server.server_port)
