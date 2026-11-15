@@ -12,6 +12,7 @@ class-specific doubt regions before export, same as era7 pass-2 doubts. Frame-le
 | M52 (2026-11-15) | 60 | 0 | 4 / 0 / 0 | 6 (3 accepted, rest mirror/false) | 9 (mirror vs direct, partial guard) | 157 | certified 60/60 exhaustive 88, pending 0 |
 | M51 (2026-11-15) | 60 | 8 | 5 / 5 / 2 (inner and outer guard) | 5 (2 accepted, rest redrawn or false) | 0 (partial views boxed per owner rule) | 225 | certified 60/60 exhaustive 88, pending 0 |
 | M54 (2026-11-15) | 60 | 4 | 4 / 4 / 3 | 4 (3 accepted) | 0 (mirror view f56 not boxed) | 97 | certified 60/60 exhaustive 88, pending 0 |
+| M60 (2026-11-15) | 60 | 0 | 4 / 7 / 0 (spiral stair in f38-41 only, inner and outer guard; no distinct top rail visible) | 1 (accepted) | 0 | 31 | certified 60/60 exhaustive 88, pending 0 |
 
 Notes
 - M55 has a spiral stair (furniture store, one physical stair `stairs_1`, guard `balustrade_1`, top rail `handrail_1`). The teachers found it in
@@ -42,4 +43,4 @@ Notes
 - 53 stores returned to era7 state (finished, applied [era7], pending 0): the 38 zero-suggestion stores plus M02, and M03, M05, M09, M10,
   M12, M13, M21, M24, M34, M35, M36, M38, M49, M56. Five stores I had opened in the review page differed in `labels.timing` (review-session
   metadata written by the page); the script now keeps the current `timing` and ignores it in the comparison.
-- Remaining unfinished, queued for full certification: M41, M47, M51, M54, M60. Certified: M55, M52.
+- Remaining unfinished, queued for full certification: M41, M47. Certified: M55, M52, M51, M54, M60.
