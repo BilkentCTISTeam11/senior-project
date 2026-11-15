@@ -103,3 +103,72 @@ the browser path or waits for 8i-2.
 2. Server render (8i-2): **later**, after the browser render has been seen and measured. No spec or code now.
 3. Lamp data: **estimates with a "tahmini ışık" note** until Katalog adds real lumen / colour temperature / beam
    fields; Katalog is told.
+
+## 9. Rev 2 — architect review (2026-11-15); overrides the sections above where it differs
+
+**Order.** 1) **8i-1a spike with a go/no-go** (below). 2) 8i-0a fixture drafts + photometry, 8i-0b daylight + web
+facts (may start in parallel, but unit conventions and golden numbers are frozen only after the spike has calibrated
+the library's units). 3) 8i-1b hand-over, tagging, lint, render-mode shell. 4) 8i-1c tracer session. 5) 8i-1d
+denoise, save/share, UI, gates.
+
+**8i-1a spike (dev-only route behind the flag, one reference room: 6 spots, 1 window).** A lazy chunk with the WebGPU
+renderer, the path tracer and the denoiser; the live R3F frame loop paused; N samples; close. Go only if: the editor
+is alive after 10 open/close cycles with no `webglcontextlost` and its frame rate recovers; the WebGPU limits the
+tracer needs are requested and checked (not only `navigator.gpu`); the chunk size is recorded and the main chunk
+contains no tracer code; denoise works with **self-hosted** weights; and the units are calibrated by an analytic
+scene (white Lambertian floor under a 1000 lm point light: E = I·cos/d², pixel radiance = ρ·E/π, within 10 %).
+No-go → 8i-1 stops and the owner is told with the measurements (the server path is then the only real render).
+
+**8i-0 resolver split (B1).** `resolveFixtureLights` multiplies non-physical gains and then budgets and merges. It is
+split into stage 1, pure fixture **drafts** (item, type, position, aim, beam, optic, CCT, user multiplier, on/off,
+captured and default-spot rules) used by BOTH the live view and the inventory, and stage 2, the live-only mapping to
+three intensities with budget and merge. The inventory applies physics to stage 1 and never merges. The live output
+is pinned by the existing goldens; a drift test asserts every live-lit id is in the inventory.
+
+**Lamp bodies (B2).** A path tracer has no "lit lamps cast no shadow" switch, and emissive meshes are not importance
+sampled. Policy per fixture type: an analytic light (point, spot or rect) at the lens plane / shade centre, and the
+fixture's own body made non-occluding for the render (v1: the body is rendered but excluded from occlusion of its own
+light by placing the emitter just outside the housing along the aim, with a per-type offset table; shades are given
+translucency). The proper fix is catalogue data: a product-local emitter pose and a diffuser mesh tag.
+
+**Daylight (B3): one model, no double counting.** v1 = rect emitters in the openings for sky and sun (curtain and
+glass share as today's factors), environment lighting zero, a procedural sky used only for the view through the
+window and for reflections; the spike compares it once against sky + sun through real openings. Inputs that exist
+only in the web layer (glass share, open doors, ceiling exposure, skylight cut state, draft opening) enter the
+inventory as a typed `WebFacts` object. Preset table to physical values is part of the spec of 8i-0b (sun lux by
+elevation, sky lux, CCT; MOON; DIM; the user's 0–3 sun multiplier is linear), numbers marked as chosen, not measured.
+
+**Hand-over (B4): clone-and-normalise with a tagging contract, not a naive clone and not a second builder.**
+- `userData.render = 'exclude' | 'keep'` set at the sources: shadow casters (colorWrite false), the skylight sky
+  card, drei Line/Html, edges and outlines, door arcs, hole previews, pick boxes, captured proxy boxes, handles.
+- A render mode in the shell fade logic: all walls and the ceiling forced visible and opaque for the hand-over.
+- Recess cut-outs made by shader patches (sinks, hobs) and coplanar layers relying on polygonOffset/renderOrder are
+  handled explicitly (real cut geometry where it exists, a small physical offset for coplanar finish layers); the
+  first version lists what it cannot honour in the render view instead of drawing it wrong.
+- Materials restored from the cached GLB originals where the editor mutated instances (metalness, envMapIntensity).
+- A scene-lint test: traversing a representative live scene fails on any untagged non-mesh, any material that is not
+  Standard/Physical, any `colorWrite = false` mesh and any untagged invisible object.
+- The render uses the same scene as the view (`aiPreview ?? scene`) and `effectiveRoom`.
+
+**Environment and cameras (B5).** Procedural sky and a ground plane (albedo 0.2) in the render scene. Render is
+offered from the perspective room camera only; top-down ortho and dollhouse views get a plain refusal in v1.
+
+**Photometry corrections.** Area luminance L = lm / (π·A) for one Lambertian face. Colour temperature → linear RGB
+normalised to Y = 1 (lumens carry brightness); the default lamp colour gets a stated K (3000). Exposure = automatic
+from the accumulated image (key 0.18) with the EV slider, an explicit tone mapper and firefly clamping; no lux
+accuracy is claimed. A separate central-estimate lumen table (today's `FIXTURE_LUMEN_BY_TYPE` is deliberately low).
+Since almost every lamp is an estimate, the whole render carries the note "Işık değerleri tahminidir".
+
+**Catalogue request (Katalog).** Per lamp product: `luminousFluxLm`, `cctK`, `beamAngleDeg` (full), emitter pose and
+shape in product-local coordinates (several for chandeliers), up/down split for sconces, diffuser mesh name; IES later.
+
+**Privacy and licences.** Denoiser weights are self-hosted, never fetched from a CDN, their licence verified before
+use; the exact denoiser package is confirmed in the spike (the name in §1 is unverified). `pnpm licenses` audit of the
+transitive tree as a gate; entries in the web third-party notice file. A network test: a render makes no third-party
+request. To check before claiming "nothing leaves the device": drei's default Draco decoder URL (gstatic) if
+catalogue GLBs are Draco-compressed.
+
+**More tests.** Light-tightness (sealed room, sun above → dark); analytic calibration; render independent of the
+shell's fade state; open/close leak cycles and WebGL context recovery; denoiser failure falls back to the undenoised
+image; device lost mid-render; cancel during BVH build; camera guard; main chunk free of tracer code; network test.
+Default size 1280 until memory is measured.
