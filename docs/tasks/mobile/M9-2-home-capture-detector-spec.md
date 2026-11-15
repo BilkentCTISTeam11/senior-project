@@ -308,8 +308,18 @@ Status: **rev 4** (2026-11-15). This revision is for implementation now. It repl
   - The overlay slows at `serious` and pauses at `critical`.
   - Thermal critical ends the home and keeps the room (`HomeCaptureHost.swift:400-401`).
   - Phase 1 removes the two biggest extra costs: no crops/GEN encoding and no depth copies.
-  - The round's §12 pair is the measurement. Its stop rule switches the home detector off without a build: remove
-    `ROOM_DETECTOR` from the account, or withdraw the consent.
+  - The round's §12 pair is the measurement.
+  - **The OFF arm and the routine off switch** are a dev-client-only home toggle ("Ev taramasında dedektör", J1). It
+    makes `homeStartOptions` omit every detector and mark key and touches no data.
+  - Withdrawing a consent or removing the flag are **not** routine switches:
+    - a DETECTOR withdrawal strips the detector block from every earlier raw scan, single-room evidence included
+      (`detectorConsentPurge.ts:27-33,82-110`);
+    - a missing OBJECT_PHOTOS or flag clears the model and deletes not-yet-uploaded single-room crops
+      (`deleteObjectCrops`, the `!photosOk` branch).
+  - A DEBUG `detector: 'off'` does not help either: `capture.ts:62-63` falls back to `'ane'` for a consented, ready
+    account.
+  - Flag removal stays the **emergency** kill switch only, with those side effects: model cleared, crops deleted, model
+    re-download needed.
 - **D8 Consent and flag gating identical to single-room.**
   - The detector runs only when the shared options builder (§6.1) returns a mode:
     - flagged (`ROOM_DETECTOR` + `captureEnabled`);
@@ -362,19 +372,26 @@ Status: **rev 4** (2026-11-15). This revision is for implementation now. It repl
 
 ### 4.2 The protocol (the only M9 surface `Home*` files see)
 ```swift
-/// Declared in RoomCapturePipeline.swift. Every call is main-actor except liveRoomUpdated (nonisolated, lock-protected).
+/// Declared in RoomCapturePipeline.swift. Lock-protected, @unchecked Sendable (the LiveRoomMailbox pattern,
+/// RoomCaptureHost.swift:21): the only object the host's nonisolated didUpdate touches.
+final class HomeRoomLiveRouter: @unchecked Sendable {
+  func offer(_ room: CapturedRoom)   // to the open run's LiveRoomMailbox; dropped when no run is open
+}
+
 @MainActor protocol HomeRoomPipeline: AnyObject {
+  /// Created by the factory with the pipeline; the host stores it as `private nonisolated let liveRouter`.
+  var liveRouter: HomeRoomLiveRouter { get }
   /// The room's three mark buttons (add, centre, undo); the host places them, the flow owns their state.
   var markControls: [UIView] { get }
   /// At `.didStart` while the machine is `.scanning`; idempotent for the same generation.
   func roomStarted(generation: Int, session: ARSession, captureView: UIView, in view: UIView)
-  nonisolated func liveRoomUpdated(_ room: CapturedRoom)
   /// At `.stopSession`, before `stop(pauseARSession: false)`: tap and overlay stop, marks freeze, snapshot starts.
   func endRoom(generation: Int)
   /// In `roomBuilt(.success)`: calls `then` once the snapshot arrived or 3 s after `endRoom`, whichever is first.
   func joinRoom(generation: Int, then: @escaping @MainActor () -> Void)
   /// In `saveRoom`, synchronously: reseat, raw-scan save, and the room file's `marks` field (§5.1).
-  func commitRoom(generation: Int, index: Int, built: CapturedRoom, scan: [String: Any], captureKey: String) -> [String: Any]
+  /// nil when no run exists for this generation (e.g. `.didStart` arrived while `.stopping`): the host writes no `marks`.
+  func commitRoom(generation: Int, index: Int, built: CapturedRoom, scan: [String: Any], captureKey: String) -> [String: Any]?
   /// The room file write failed after commit: delete that room's raw scan.
   func commitFailed(index: Int)
   /// Lost or abandoned room (roomLost, built failure, stopWatchdog, performEnd while scanning, interrupt).
@@ -391,19 +408,22 @@ Status: **rev 4** (2026-11-15). This revision is for implementation now. It repl
 - **Generation guard.** Each call carries the machine's `roomGeneration` and is ignored when it is older than the
   current run's. `roomStarted` for a generation that already has a run does nothing (the restart path can report
   `didStartWith` twice). This logic is the pure `HomeRoomRunState` (host-tested).
-- **`liveRoomUpdated`** forwards to the current run's `LiveRoomMailbox` under a lock. It drops the update when no run
-  is open (between rooms, after `endRoom`).
+- **`liveRouter.offer`** forwards to the current run's `LiveRoomMailbox` under the router's lock. It drops the update
+  when no run is open (between rooms, after `endRoom`). The run opens and closes the router slot on the main actor.
+- **The `@MainActor` protocol existential is never stored `nonisolated`.** The host keeps `private var pipeline` on the
+  main actor and `private nonisolated let liveRouter` separately. This avoids a Sendable error under the module's
+  concurrency settings, which were not verified (§16).
 
 ### 4.3 Host hooks (`HomeCaptureHost.swift`)
 | Event (current code) | Hook |
 |---|---|
-| init (`:162-173`) | `pipeline = homeRoomPipeline(...)` from the new presenter argument (`:1306,1338`); stored as `nonisolated let` |
+| init (`:162-173`) | `pipeline = homeRoomPipeline(...)` from the new presenter argument (`:1306,1338`); `liveRouter = pipeline?.liveRouter` as `nonisolated let` |
 | `viewDidLoad` bottom stack (`:228`) | a fourth row `UIStackView(arrangedSubviews: pipeline?.markControls ?? [])`, hidden when empty |
 | `.didStart` (`:550-557`) | after `perform(machine.handle(.didStart))`: `if machine.phase == .scanning { pipeline?.roomStarted(generation: machine.roomGeneration, ...) }` |
-| new `captureSession(_:didUpdate:)` (nonisolated) | `pipeline?.liveRoomUpdated(room)` |
+| new `captureSession(_:didUpdate:)` (nonisolated) | `liveRouter?.offer(room)` |
 | `.stopSession` (`:432-433`) | `pipeline?.endRoom(generation: machine.roomGeneration)` **first**, then the existing stop |
-| `roomBuilt(.success)` (`:601-603`) | `pipeline?.joinRoom(generation:) { saveRoom…; perform(.built) }`; without a pipeline, unchanged. The build task (`:574-587`) ends after the join |
-| `saveRoom` (`:608-634`) | `if let marks = pipeline?.commitRoom(...) { file["marks"] = marks }` before the one `writeRoom`; on a write failure `pipeline?.commitFailed(index:)` |
+| `roomBuilt(.success)` (`:601-603`) | `pipeline?.joinRoom(generation:) { guard machine.phase == .building else { return }; saveRoom…; perform(.built) }`. The re-check is required because an `interrupt` or `tearDown` can land inside the ≤ 3 s window. Without a pipeline, unchanged. The build task (`:574-587`) ends after the join, also when the guard returns |
+| `saveRoom` (`:608-634`) | `if let marks = pipeline?.commitRoom(...) { file["marks"] = marks }` (nil adds nothing) before the one `writeRoom`; on a write failure `pipeline?.commitFailed(index:)` |
 | `.roomLost` (`:454-455`), `roomBuilt(.failure)`, `performEnd` (`:745`), `interrupt` (`:887`) | `pipeline?.discardRoom(generation: machine.roomGeneration)` |
 | `removeLastRoom` success (`:540-542`) | `pipeline?.roomRemoved(index: index)` |
 | new `viewWillTransition`, `viewDidLayoutSubviews` | `pipeline?.transition(_)` / `pipeline?.layoutChanged(_)` |
@@ -522,7 +542,7 @@ Status: **rev 4** (2026-11-15). This revision is for implementation now. It repl
   (JSON), `detectorVersion`, `markKeys` (JSON, ≤ 64 kB).
 - `labels` gains the single-room mark labels: `addItem`, `searchItems`, `markPrompt`, `markCentre`, `markAdded`,
   `markMiss`, `markSteady`, `markLimit`, `markAnchor`, `undo` and `surfaceWall|Floor|Ceiling|Surface`, from
-  `capture.native.*` as in `capture.ts:52`.
+  `capture.native.*` as in `capture.ts:50`.
 
 ### 5.4 Ledger room entry (`upload.json`, JS-owned): new optional field
 `detections?: { included: number; reason?: 'NO_CONSENT' | 'API_400' | 'BUILD_ERROR' | 'LATE' | 'FAILED' }`.
@@ -583,7 +603,13 @@ Status: **rev 4** (2026-11-15). This revision is for implementation now. It repl
      post once more and record `API_400`.
      - This is safe because a 400 stores nothing, so the `captureKey` replay never sees the first body.
      - The interior-wall retries keep the body they are given.
-6. **Ledger note:** `room.detections = { included: n, reason? }`, in the existing `saved` or `failed` write.
+6. **Ledger note:** `room.detections = { included, reason? }`, in the existing `saved` or `failed` write.
+   - **`included` is counted from the response,** `result.room.document.capturedObjects` with `source === 'DETECTOR'`,
+     never from the body.
+   - Why: a kill after an `API_400` retry stored the room without detections. The next pass rebuilds the body with
+     them, and the replay returns the stripped room. Counting from the response keeps the note true for a create and a
+     replay alike.
+   - `reason` is the local reason of the pass that built the body.
 7. **Order:** POST → ledger → `markHomeCaptureUploaded` → `forgetRoomFile` is unchanged (H5). The tombstone drops
    `marks` (H4).
 
@@ -623,9 +649,19 @@ Status: **rev 4** (2026-11-15). This revision is for implementation now. It repl
 - **Post:** DETECTOR current at upload time (client), then the server tripwire.
 - **Manual marks:** only with the detector this round (D4, Q1).
 
-The consent texts (T2/T3/T4) already name room and object detection for test accounts. This revision adds no new data
-class: the home raw scan is D2 (`M9-3-detector-consent-and-release.md:74`). The KVKK/consent v4 gate before customers is
-unchanged.
+**Consent text check** (`packages/legal/documents/detector/tr/v1.md`, read 2026-11-15):
+- The DETECTOR text speaks of "tarama" in general: the phone recognises the items in the room, and camera positions
+  stay on the phone (`:3-7`). It does not limit this to single-room scans.
+- **But `:9` names sharing only for "tek oda taraması".** A home raw scan is shareable too, in test builds only
+  (`settings/raw-scans.tsx:59`).
+- **This round:** sharing stays test-build-only, which means the owner's dev clients. This is the same CON-12
+  test-account exception.
+- **Before any Release or TestFlight tester gets the home detector,** the text gets a lawyer-reviewed amendment: home
+  scans named, and the sharing line generalised. This goes on the M9-3 lawyer list.
+- The OBJECT_PHOTOS and T4 texts were not re-read for home wording (§16).
+
+This revision adds no new data class: the home raw scan is D2 (`M9-3-detector-consent-and-release.md:74`). The
+KVKK/consent v4 gate before customers is unchanged.
 
 ## 9. Guards
 - **`HomeCaptureReleaseGuardTests.py`:**
@@ -633,10 +669,11 @@ unchanged.
     `capturedImage` or `CVPixelBuffer`.
   - `BRIDGE_FUNCTIONS` gains `stripHomeCaptureDetector`.
   - New tests:
-    1. `Home*.swift` name only `HomeRoomPipeline` and `homeRoomPipeline(` of the M9 pipeline. No `RoomDetector`,
+    1. `Home*.swift` name only `HomeRoomPipeline`, `HomeRoomLiveRouter` and `homeRoomPipeline(` of the M9 pipeline. No `RoomDetector`,
        `RoomFrameTap`, `RoomLiveBox`, `RoomScanStore`, `RoomMark`, `LiveRoomMailbox` or `DetectorManualPoint` token.
-    2. Every use is `pipeline?.`.
-    3. In the `.stopSession` case, `pipeline?.endRoom(` comes before `stop(pauseARSession: false)`.
+    2. Every use is `pipeline?.` or `liveRouter?.`.
+    3. In the `.stopSession` case, `pipeline?.endRoom(` comes before `stop(pauseARSession: false)`. The `joinRoom`
+       closure starts with `guard machine.phase == .building`.
     4. `saveRoom` has exactly one `store.writeRoom(` and sets `file["marks"]` before it.
   - The store still has exactly one `.write(to:`.
   - Every new test gets a negative self-test, like `test_guard_detects_violations`.
@@ -662,7 +699,10 @@ unchanged.
   - a stale-generation `endRoom`, `discardRoom` or `commitRoom` is ignored;
   - the join fires once, on arrival or at the 3 s deadline, whichever comes first;
   - a late arrival after the deadline is dropped and counted;
-  - a discard after `endRoom` cancels the join.
+  - a discard after `endRoom` cancels the join;
+  - `commitRoom` without a run for the generation returns nil;
+  - the join callback after the machine has left `.building` (an interrupt in the window) saves nothing. The host's
+    phase guard is asserted by the Python guard.
 - **`homeRoomMarksField`:**
   - bounds (≤ 100 items, the detected share ≤ 60 − manual);
   - finite values;
@@ -705,6 +745,7 @@ unchanged.
   - a 400 with detections retries once without them (`API_400`), and an interior-wall rejection keeps the existing
     retries;
   - a `BUILD_ERROR` posts the room without detections;
+  - `detections.included` is counted from the response, including a kill after `API_400`; the replay then reports 0;
   - the order POST → ledger → mark is unchanged;
   - the tombstone and folder deletion are unchanged;
   - detections never become openings or structures (fixture with a detected glass door and a detected column key).
@@ -760,7 +801,7 @@ unchanged.
 | **N3** | Host and bridge wiring: the §4.3 hooks, `didUpdate`, rotation, presenter and bridge options; header comment; `HomeCaptureReleaseGuardTests.py` changes | `HomeCaptureHost.swift`, `CapabilitiesModule.swift`, guard | N2 | M |
 | **N4** | Store: `markRemoved` drops `marks`, `stripDetections`, bridge `stripHomeCaptureDetector`; `HomeCaptureTests.swift` | `HomeCaptureStore.swift`, `CapabilitiesModule.swift`, tests | — | S |
 | **N5** | Home mark flow: `RoomMarkFlow.swift` (picker, mark mode, centre, undo, limit), wired into the run; manual live markers | `RoomMarkFlow.swift`, `RoomCapturePipeline.swift`, `HomeCaptureHost.swift` (button row) | N3 | M |
-| **J1** | Options builder extracted from `capture.ts`; home start order, T4 notice, `scanStarted`/`scanEnded`, labels; `homeCapture.ts` types | `detectorStartOptions.ts`, `capture.ts`, `capture.tsx`, `homeCapture.ts`, tests | N3 (bridge keys) | M |
+| **J1** | Options builder extracted from `capture.ts`; home start order, T4 notice, `scanStarted`/`scanEnded`, labels; `homeCapture.ts` types; the dev-client-only home detector toggle (persisted per phone, default on, `__DEV__` only; it omits the detector and mark keys, D7) | `detectorStartOptions.ts`, `capture.ts`, `capture.tsx`, `homeCapture.ts`, tests | N3 (bridge keys) | M |
 | **J2** | Uploader: `marks` validator and merge, consent re-check, `acceptDetectedSuggestions`, the 400 and build fallbacks, ledger note | `homeUploader.ts`, `store.ts`, tests | N3 format (§5.1) | M |
 | **J3** | Purge wiring and comment | `detectorConsentPurge.ts`, `homeCapture.ts`, tests | N4 | S |
 | **A1** | API e2e tests (§7) | `apps/api` test files | — | S |
@@ -780,8 +821,8 @@ unchanged.
 
 ## 12. Round measurement and stop rule (replaces Phase 0)
 - **The pair:** the production host, about 10 rooms and 15 min each run.
-  - The same day: OFF (flag kept, consent withdrawn or detector readiness off), then ON, after at least 45 min cool-down
-    to `nominal`.
+  - The same day: OFF, using the dev-only home toggle (D7; the flag and the consents stay as they are), then ON, after
+    at least 45 min cool-down to `nominal`.
   - Battery is recharged to within 5 points.
   - Same route, same pace.
 - **Bands:** the rev 3.1 bands are kept as the Go limits:
@@ -797,7 +838,8 @@ unchanged.
   - a jetsam;
   - an extra RoomPlan error or a lost room;
   - `serious` more than 5 min earlier than in OFF.
-- **Kill switch:** remove `ROOM_DETECTOR` from the account, or withdraw the consent. No build is needed (D7).
+- **Off switch:** the dev-only home toggle (no data touched). The emergency kill switch is `ROOM_DETECTOR` removal, which
+  needs no build but clears the model and the pending crops (D7).
 - **Also recorded per room:** `modelLoadMs`, the first-plan delay, `liveDisplay`, outside and doorway counts, and the
   `marks.state` distribution.
 
@@ -832,6 +874,20 @@ unchanged.
   - Q-O3 about 400 MB per home on Wi-Fi (Phase 2);
   - Q-O5 export off.
   - Q-O6 is superseded: runtime model download (commit b902b551; `capture.ts:56-58`).
+
+## 16. Not verified here
+- **The RoomPlan window's unmerged JS** (`homeUploader.ts` ledger resume and `buildLayoutBody`, `homeCaptureStore.ts`,
+  `resumeIntents.ts`, `homeCapture.api.ts`). H1–H6 come from that window. The JS slices must re-locate every hook on
+  its final head.
+- **Whether the module's Swift concurrency settings accept** the planned storage. §4.2 avoids a nonisolated `@MainActor`
+  existential for that reason.
+- **The home wording of the OBJECT_PHOTOS and T4 texts** (only the DETECTOR text was read, §8).
+- **Phone-only:**
+  - the model load time per room;
+  - a late `didUpdate` from the previous room after a restart;
+  - snapshot-versus-build timing on a hot phone;
+  - overlay alignment in the home host.
+- **The doorway false-positive rate** (D2). It is measured in the round.
 
 ## 15. Owner question (one)
 - **Q1. "Eşya ekle" in the home scan: who gets it?**
