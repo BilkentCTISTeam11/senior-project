@@ -5,7 +5,7 @@ import { PanelWebView } from '../panel/PanelWebView.web';
 import type { PanelHandle } from '../panel/handle';
 
 interface BridgeOptions {
-  reload: () => void; close: () => void; fail: () => void; homeRoomSelected?: (spaceId: string, action: 'design' | 'menu') => void; homeRoomCleared?: () => void; onDraftApplied?: (rev: number) => void;
+  reload: () => void; close: () => void; fail: () => void; homeRoomSelected?: (spaceId: string, action: 'design' | 'menu') => void; homeRoomCleared?: () => void; buildingUnitOpen?: (homeId: string) => void; onDraftApplied?: (rev: number) => void;
   onCameraAzimuth?: (azimuth: number) => void; onStairDrag?: (point: [number, number], phase: 'start' | 'move' | 'end' | 'cancel') => void;
 }
 let mockPrefix: string | null = null;
@@ -37,6 +37,15 @@ it('wires homeRoomSelected, onDraftApplied, onCameraAzimuth and onStairDrag into
   expect(onDraftApplied).toHaveBeenCalledWith(3);
   expect(onCameraAzimuth).toHaveBeenCalledWith(-1.5);
   expect(onStairDrag).toHaveBeenCalledWith([1, 2], 'move');
+  await screen.unmount();
+});
+
+it('wires buildingUnitOpen into the bridge for the building prefix (R3-8)', async () => {
+  const onBuildingUnitOpen = jest.fn();
+  const screen = await render(<PanelWebView prefix="/embed/building/b1" path="/embed/building/b1" title="B" close={jest.fn()} bare onBuildingUnitOpen={onBuildingUnitOpen} />);
+  expect(mockPrefix).toBe('/embed/building/b1');
+  mockOptions!.buildingUnitOpen?.('h-1');
+  expect(onBuildingUnitOpen).toHaveBeenCalledWith('h-1');
   await screen.unmount();
 });
 

@@ -626,6 +626,45 @@
       "days": "{{count}} d ago"
     }
   },
+  "buildings": {
+    "entry": {
+      "title": "My buildings",
+      "summary_one": "{{count}} building",
+      "summary_other": "{{count}} buildings",
+      "label_one": "My buildings, {{count}} building",
+      "label_other": "My buildings, {{count}} buildings"
+    },
+    "listTitle": "My buildings",
+    "screenTitle": "Building",
+    "empty": "No buildings yet",
+    "emptyBody": "You can create buildings on the web.",
+    "loadError": "The building could not be loaded. Check your connection and try again.",
+    "notFound": "Building not found. It may have been deleted, or you may not have access.",
+    "levels_one": "{{count}} level",
+    "levels_other": "{{count}} levels",
+    "units_one": "{{count}} unit",
+    "units_other": "{{count}} units",
+    "unitsTitle": "Units",
+    "unitsEmpty": "This building has no units yet.",
+    "unit": {
+      "unnamed": "Unnamed unit",
+      "number": "No. {{no}}",
+      "estimate": "{{label}} (estimate)",
+      "warnings_one": "{{count}} warning",
+      "warnings_other": "{{count}} warnings",
+      "openHint": "Opens the home"
+    },
+    "kind": {
+      "FLAT": "Flat",
+      "SHOP": "Shop",
+      "OFFICE": "Office",
+      "STORAGE": "Storage",
+      "PARKING": "Parking",
+      "COMMON": "Common area",
+      "TECHNICAL": "Technical",
+      "OTHER": "Other"
+    }
+  },
   "homes": {
     "netArea": "{{area}} m² (net area from scan)",
     "areaTable": {

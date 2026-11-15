@@ -21,6 +21,7 @@ const selected = { type: 'homeRoom/selected', spaceId: 's1' };
 const selectedDesign = { ...selected, action: 'design' };
 const deselect = { type: 'homeRoom/deselect' };
 const cleared = { type: 'homeRoom/cleared' };
+const buildingOpen = { type: 'buildingUnit/open', homeId: '3f6c1c52-8a41-4d38-9b64-0d9f5a7b2c10' };
 const camera = { type: 'homeStair/camera', azimuth: -2.356 };
 const drag = { type: 'homeStair/drag', phase: 'move', point: [1.25, -3] };
 
@@ -31,8 +32,15 @@ const hostSamples: unknown[] = [
   draft, { ...draft, rev: -1 }, { ...draft, homeUpdatedAt: '2026-11-10T00:00:00.000Z' }, { ...draft, homeUpdatedAt: '' }, { ...draft, homeUpdatedAt: 'x'.repeat(64) }, { ...draft, homeUpdatedAt: 'x'.repeat(65) }, { ...draft, homeUpdatedAt: 5 }, { ...draft, homeUpdatedAt: null }, { ...draft, connectionId: '' }, { ...draft, spaceBId: 'x'.repeat(65) },
   { ...view, pad: 'x'.repeat(33 * 1024) }, JSON.stringify({ ...view, pad: 'x'.repeat(33 * 1024) }), ack, selected,
   deselect, JSON.stringify(deselect), cleared, { ...deselect, extra: 1 }, { type: 'homeRoom/deselected' }, { type: 'home/deselect' }, { ...deselect, pad: 'x'.repeat(33 * 1024) },
+  // R3-8: buildingUnit/open is page -> host only, so both copies reject it from the host
+  buildingOpen, JSON.stringify(buildingOpen),
 ];
-const webSamples: unknown[] = [deselect, cleared, JSON.stringify(cleared), { ...cleared, extra: 1 }, { type: 'homeRoom/clear' }, { ...cleared, pad: 'x'.repeat(33 * 1024) }, ack, { ...ack, rev: -1 }, { type: 'homeStair/draftApplied' }, selected, { ...selected, spaceId: '' }, view, draft,
+const buildingOpenSamples: unknown[] = [
+  buildingOpen, JSON.stringify(buildingOpen), { ...buildingOpen, homeId: 'h_1-A' }, { ...buildingOpen, homeId: 'x'.repeat(64) }, { ...buildingOpen, homeId: 'x'.repeat(65) },
+  { ...buildingOpen, homeId: '' }, { ...buildingOpen, homeId: 'a/b' }, { ...buildingOpen, homeId: 'a b' }, { ...buildingOpen, homeId: 5 }, { ...buildingOpen, homeId: undefined },
+  { type: 'buildingUnit/open' }, { ...buildingOpen, extra: 1 }, { ...buildingOpen, pad: 'x'.repeat(33 * 1024) }, { type: 'buildingUnit/opened', homeId: 'h1' }, { type: 'buildingUnit/open ', homeId: 'h1' },
+];
+const webSamples: unknown[] = [...buildingOpenSamples, deselect, cleared, JSON.stringify(cleared), { ...cleared, extra: 1 }, { type: 'homeRoom/clear' }, { ...cleared, pad: 'x'.repeat(33 * 1024) }, ack, { ...ack, rev: -1 }, { type: 'homeStair/draftApplied' }, selected, { ...selected, spaceId: '' }, view, draft,
   // P3-3e: homeRoom/selected action (valid, missing = menu, invalid)
   selectedDesign, JSON.stringify(selectedDesign), { ...selected, action: 'menu' }, { ...selected, action: 'open' }, { ...selected, action: '' }, { ...selected, action: 3 }, { ...selected, action: null }, { ...selected, action: undefined }, { ...selectedDesign, spaceId: 'x'.repeat(65) }, { ...selectedDesign, extra: 1 },
   camera, JSON.stringify(camera), { ...camera, azimuth: 0 }, { ...camera, azimuth: -Math.PI }, { ...camera, azimuth: Number.NaN }, { ...camera, azimuth: Infinity },
@@ -44,10 +52,10 @@ const webSamples: unknown[] = [deselect, cleared, JSON.stringify(cleared), { ...
   { type: 'error', message: 'e'.repeat(2000) }, { type: 'error', message: 'e'.repeat(2001) }, { type: 'auth/refresh', requestId: 'r'.repeat(128) }, { type: 'auth/refresh', requestId: 'r'.repeat(129) },
   { type: 'ready', pad: 'x'.repeat(33 * 1024) }, { type: 'ready' }];
 
-/** The `homeStair/<name>` and `homeRoom/<name>` z.object blocks of a protocol source, comments and whitespace removed. */
+/** The `homeStair/<name>`, `homeRoom/<name>` and `buildingUnit/<name>` z.object blocks of a protocol source, comments and whitespace removed. */
 function stairBlocks(source: string): string[] {
   const out: string[] = [];
-  for (const m of source.matchAll(/z\.object\(\{\s*(?:\/\/[^\n]*\n\s*)*type: z\.literal\('home(?:Stair|Room)\/[A-Za-z]+'\)[\s\S]*?\}\)/g)) out.push(m[0].replace(/\/\/[^\n]*/g, '').replace(/\s+/g, ' '));
+  for (const m of source.matchAll(/z\.object\(\{\s*(?:\/\/[^\n]*\n\s*)*type: z\.literal\('(?:home(?:Stair|Room)|buildingUnit)\/[A-Za-z]+'\)[\s\S]*?\}\)/g)) out.push(m[0].replace(/\/\/[^\n]*/g, '').replace(/\s+/g, ' '));
   return out;
 }
 
@@ -64,12 +72,16 @@ describe('embed protocol: web and mobile copies', () => {
     // the sample set really exercises both outcomes
     expect(web.parseHostToWeb(view)).not.toBeNull();
     expect(web.parseHostToWeb({ ...view, mode: 'all' })).toBeNull();
+    expect(web.parseWebToHost(buildingOpen)).not.toBeNull();
+    expect(web.parseWebToHost({ ...buildingOpen, homeId: 'a/b' })).toBeNull();
+    expect(web.parseHostToWeb(buildingOpen)).toBeNull();
   });
 
-  it('declare identical homeStair/* and homeRoom/* schema blocks', () => {
+  it('declare identical homeStair/*, homeRoom/* and buildingUnit/* schema blocks', () => {
     const webBlocks = stairBlocks(webSource);
     const mobileBlocks = stairBlocks(mobileSource);
-    expect(webBlocks.length).toBe(8); // stair view, draft, draftApplied, camera, drag + homeRoom/selected, deselect (host), cleared (page)
+    expect(webBlocks.length).toBe(9); // stair view, draft, draftApplied, camera, drag + homeRoom/selected, deselect (host), cleared (page) + buildingUnit/open (page, R3-8)
+    expect(webBlocks.some((block) => block.includes("buildingUnit/open") && block.includes('homeId'))).toBe(true);
     expect(webBlocks.some((block) => block.includes("homeRoom/deselect"))).toBe(true);
     expect(webBlocks.some((block) => block.includes("homeRoom/cleared"))).toBe(true);
     expect(webBlocks.some((block) => block.includes("homeRoom/selected") && block.includes("action: z.enum(['design', 'menu']).optional()"))).toBe(true);

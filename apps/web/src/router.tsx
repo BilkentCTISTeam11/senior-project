@@ -129,6 +129,14 @@ export const router = createBrowserRouter([
       return { Component: EmbedHomeView };
     },
   },
+  // P3-8a R3-8: the read-only 3D building view in the phone's WebView (outside the app it redirects to /buildings/:id).
+  {
+    path: '/embed/building/:id',
+    lazy: async () => {
+      const { EmbedBuildingView } = await import('./embed/EmbedBuildingView');
+      return { Component: EmbedBuildingView };
+    },
+  },
   {
     path: '/',
     element: (

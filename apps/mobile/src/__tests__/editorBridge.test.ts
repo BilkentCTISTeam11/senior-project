@@ -61,6 +61,12 @@ describe('message validation', () => {
     expect(parseWebToHost({ type: 'homeRoom/cleared' })).toEqual({ type: 'homeRoom/cleared' });
     expect(parseWebToHost('{"type":"homeRoom/cleared"}')).toEqual({ type: 'homeRoom/cleared' });
     expect(parseWebToHost({ type: 'homeRoom/deselect' })).toBeNull(); // host -> web only
+    // P3-8a R3-8: "Evi aç" of the read-only building view
+    expect(parseWebToHost({ type: 'buildingUnit/open', homeId: 'h_1-A' })).toEqual({ type: 'buildingUnit/open', homeId: 'h_1-A' });
+    expect(parseWebToHost('{"type":"buildingUnit/open","homeId":"3f6c1c52-8a41-4d38-9b64-0d9f5a7b2c10"}')).toEqual({ type: 'buildingUnit/open', homeId: '3f6c1c52-8a41-4d38-9b64-0d9f5a7b2c10' });
+    for (const homeId of [undefined, '', 'x'.repeat(65), 'a/b', '../x', 'a b', 'a?b', 5, null]) expect(parseWebToHost({ type: 'buildingUnit/open', homeId })).toBeNull();
+    expect(parseWebToHost({ type: 'buildingUnit/open' })).toBeNull();
+    expect(parseWebToHost({ type: 'buildingUnit/opened', homeId: 'h1' })).toBeNull();
     expect(parseWebToHost({ type: 'nav', path: '/plans', state: { reason: 'quota' } }))
       .toEqual({ type: 'nav', path: '/plans', state: { reason: 'quota' } });
     expect(parseWebToHost({ type: 'editor/state', dirty: true, saving: false, version: 2 }))
@@ -82,6 +88,7 @@ describe('message validation', () => {
     expect(parseHostToWeb('{"type":"homeRoom/deselect"}')).toEqual({ type: 'homeRoom/deselect' });
     expect(parseHostToWeb({ type: 'homeRoom/cleared' })).toBeNull(); // page -> host only
     expect(parseHostToWeb({ type: 'homeRoom/deselected' })).toBeNull();
+    expect(parseHostToWeb({ type: 'buildingUnit/open', homeId: 'h1' })).toBeNull(); // page -> host only
   });
 });
 

@@ -17,6 +17,12 @@ export const HOME_MERGE_CAPABILITY = 'home-merge@1';
  */
 export const CAPTURE_BLOCKS_CAPABILITY = 'capture-blocks@1';
 
+/**
+ * P3-8a Rev 3 R3-3/R3-4: `GET /buildings/:id/massing`, the unit warnings and the room summary on `GET /buildings/:id`. The phone's building
+ * entry (the "Binalarım" row, the list and the building screen) appears only when the server lists it, so an older API is never asked for buildings.
+ */
+export const BUILDING_MASSING_CAPABILITY = 'building-massing@1';
+
 /** A hung request rejects after this long, which also clears the cache so the next sheet asks again. */
 export const CAPABILITIES_TIMEOUT_MS = 8000;
 
