@@ -267,6 +267,9 @@ describe('M9-5 surface items in one tap', () => {
     expect(useMatchStore.getState().design?.entries[surfaceId(1)]?.state).toBe('accepted');
     expect(row('cushion')!.getAttribute('data-row-state')).toBe('added');
     expect(q('[data-testid="match-result"]')!.textContent).toContain('2 eşya taşıyıcılarının üstüne yerleştirildi');
+    // One "Geri al" takes both guests back (two commits).
+    click(q('[data-testid="match-result-undo"]'));
+    expect(state().scene!.items.filter((i) => i.parentItemId === 'host')).toHaveLength(0);
   });
 
   it('with the carrier still a scanned box the row says which object needs a product first and keeps the tray path', async () => {

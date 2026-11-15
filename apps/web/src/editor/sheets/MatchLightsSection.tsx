@@ -12,7 +12,7 @@ import { cn } from '../../lib/cn';
  * points to the light tool. Once a scanned ceiling light (spot, ceiling, chandelier, track) is placed and default spots still stand, "Varsayılan spotları kaldır" is offered: it removes only
  * unchanged default spots (the editor's own action, one undo step) and runs on this tap alone, never by itself. Read-only while stale.
  */
-export function MatchLightsSection({ rows, readOnly, onSummary }: { rows: readonly LightRow[]; readOnly: boolean; onSummary: (text: string, undoable?: boolean) => void }) {
+export function MatchLightsSection({ rows, readOnly, onSummary }: { rows: readonly LightRow[]; readOnly: boolean; onSummary: (text: string, undoSteps?: number) => void }) {
   const { t } = useTranslation();
   const defaults = useDefaultSpotCount();
   const ceiling = ceilingLightCounts(rows);
@@ -26,7 +26,7 @@ export function MatchLightsSection({ rows, readOnly, onSummary }: { rows: readon
       const notes = await placeLightRows(row.choosable);
       const placed = Math.max(0, (useEditorStore.getState().scene?.items.length ?? 0) - before);
       const skipped = Object.keys(notes).length;
-      onSummary(skipped > 0 ? t('editor.match.lights.placedSkipped', { placed, skipped }) : t('editor.match.lights.placed', { count: placed }), placed > 0);
+      onSummary(skipped > 0 ? t('editor.match.lights.placedSkipped', { placed, skipped }) : t('editor.match.lights.placed', { count: placed }), placed > 0 ? 1 : 0);
     } finally {
       setBusy(null);
     }

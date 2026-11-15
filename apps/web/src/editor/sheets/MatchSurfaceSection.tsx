@@ -35,7 +35,7 @@ const statusFor = (t: (key: string, options?: Record<string, unknown>) => string
  * ekle" fills the tray with keyed chips (the user places each one, on the carrier's replacement when it has one); "Gerek yok" records `kept`.
  * Nothing here changes the scene. Read-only while the proposal is stale.
  */
-export function MatchSurfaceSection({ rows, readOnly, onSummary }: { rows: readonly SurfaceRow[]; readOnly: boolean; onSummary: (text: string, undoable?: boolean) => void }) {
+export function MatchSurfaceSection({ rows, readOnly, onSummary }: { rows: readonly SurfaceRow[]; readOnly: boolean; onSummary: (text: string, undoSteps?: number) => void }) {
   const { t } = useTranslation();
   const [chosen, setChosen] = useState<Record<string, string>>({});
   const open = openSurfaceRows(rows).length;
@@ -52,7 +52,7 @@ export function MatchSurfaceSection({ rows, readOnly, onSummary }: { rows: reado
   );
 }
 
-function SurfaceRowView({ row, readOnly, chosen, onChoose, onSummary }: { row: SurfaceRow; readOnly: boolean; chosen: string | undefined; onChoose: (productId: string) => void; onSummary: (text: string, undoable?: boolean) => void }) {
+function SurfaceRowView({ row, readOnly, chosen, onChoose, onSummary }: { row: SurfaceRow; readOnly: boolean; chosen: string | undefined; onChoose: (productId: string) => void; onSummary: (text: string, undoSteps?: number) => void }) {
   const { t, i18n } = useTranslation();
   const products = useEditorStore((s) => s.products);
   const scene = useEditorStore((s) => s.scene);
@@ -84,7 +84,7 @@ function SurfaceRowView({ row, readOnly, chosen, onChoose, onSummary }: { row: S
         r.placed > 0 ? t('editor.match.surface.placedN', { count: r.placed }) : '',
         r.failed > 0 ? t('editor.match.surface.placeFailed', { count: r.failed }) : '',
       ].filter(Boolean);
-      onSummary(parts.length > 0 ? statusFor(t, name, parts.join('. ')) : '', r.placed > 0);
+      onSummary(parts.length > 0 ? statusFor(t, name, parts.join('. ')) : '', r.placed);
     } finally {
       setBusy(false);
       focusRow(row.cls);

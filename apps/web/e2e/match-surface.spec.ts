@@ -51,11 +51,12 @@ const EMPTY_GLB = (() => {
 })();
 const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url');
 
-async function mockApi(page: Page) {
+async function mockApi(page: Page, opts: { sofaReplaced?: boolean } = {}) {
+  const sofaReplaced = opts.sofaReplaced !== false;
   const calls = { patch: [] as { entries: { capturedId: string; state: string }[] }[], put: [] as { scene: { items: { id: string; parentItemId?: string; origin: string }[] } }[] };
   const scene = JSON.parse(JSON.stringify(emptyScene(ROOM_ID)));
-  scene.items = [{ id: SOFA_ITEM, productId: SOFA_PRODUCT, variantId: null, assetVersion: 1, anchor: 'FLOOR', position: { x: 2.5, y: 0, z: 2 }, rotationY: 0, origin: 'MATCH' }];
-  scene.capturedEdits = [{ capturedId: 'sofa-1', replacedByItemId: SOFA_ITEM }];
+  scene.items = sofaReplaced ? [{ id: SOFA_ITEM, productId: SOFA_PRODUCT, variantId: null, assetVersion: 1, anchor: 'FLOOR', position: { x: 2.5, y: 0, z: 2 }, rotationY: 0, origin: 'MATCH' }] : [];
+  scene.capturedEdits = sofaReplaced ? [{ capturedId: 'sofa-1', replacedByItemId: SOFA_ITEM }] : [];
   // The scanned spot 'sp1' is also replaced by a matcher item: the lights section counts it as placed.
   scene.items.push({ id: 'spot-item', productId: '0198a000-0000-7000-8000-0000000000d9', variantId: null, assetVersion: 1, anchor: 'CEILING', position: { x: 1, y: 2.6, z: 1 }, rotationY: 0, origin: 'MATCH' });
   scene.capturedEdits.push({ capturedId: 'sp1', replacedByItemId: 'spot-item' });
@@ -117,7 +118,7 @@ async function inPage<T>(page: Page, fn: string): Promise<T> {
   }, fn) as Promise<T>;
 }
 
-test('surface items: the rows show, one tap fills the tray, a chip places a cushion on the replaced sofa and records the decision', async ({ page }) => {
+test('surface items: the rows show; with the sofa already a product ONE tap puts both cushions on it, records the decisions and can be undone', async ({ page }) => {
   const calls = await mockApi(page);
   await page.goto(`/editor/${DESIGN_ID}`);
   await expect(page.getByTestId('editor')).toBeVisible();
@@ -134,47 +135,49 @@ test('surface items: the rows show, one tap fills the tray, a chip places a cush
   await expect(row.getByTestId('match-surface-candidate').first()).toContainText('Yaklaşık');
   await expectNoHorizontalOverflow(page); // the sheet is open with its rows and candidates
 
-  // The lights: two scanned spots, one replaced by a matcher item; the note is always there; no default spot exists, so no removal button.
-  await expect(page.getByTestId('match-light-row')).toHaveText(['Spot: taramada 2 · tavana yerleştirilen 1']);
-  await expect(page.getByTestId('match-lights-note')).toHaveText('Algılama gerçek sayıdan az bulabilir; eksik ışıkları Işık aracından ekleyebilirsin');
+  // The lights: two scanned spots, one replaced by a matcher item, the other without a catalogue product: it says why. No default spot, no removal button.
+  await expect(page.getByTestId('match-light-line')).toHaveText(['Spot: taramada 2 · tavana yerleştirilen 1']);
+  await expect(page.getByTestId('match-light-why')).toHaveText('Katalogda bu ışık için uygun ürün yok');
+  await expect(page.getByTestId('match-lights-note')).toHaveText('Algılama gerçek sayıdan az bulabilir; eksik ışıkları Işık aracından siz ekleyebilirsiniz');
   await expect(page.getByTestId('match-lights-remove-defaults')).toHaveCount(0);
 
-  // One tap adds a keyed chip per cushion (the second candidate chosen); nothing is placed in the scene.
+  // The carrier is a product already: no tray step, no waiting line. The second candidate is chosen, one tap places both cushions on the sofa.
+  await expect(row.getByTestId('match-surface-waiting')).toHaveCount(0);
+  await expect(row.getByTestId('match-surface-add')).toHaveCount(0);
   await row.getByRole('button', { name: 'Bunu seç: Kırlent Beta (Kırlent × 2)' }).click();
-  await row.getByRole('button', { name: "Yerleştirilecekler'e ekle: Kırlent × 2" }).click();
-  await expect(page.getByTestId('match-result')).toHaveText("Kırlent × 2: 2 eşya Yerleştirilecekler'e eklendi");
+  await row.getByRole('button', { name: 'Yerleştir: Kırlent × 2' }).click();
+  await expect(page.getByTestId('match-result')).toContainText('Kırlent × 2: 2 eşya taşıyıcılarının üstüne yerleştirildi');
   await expect(row).toHaveAttribute('data-row-state', 'added');
-  expect(await inPage<number>(page, 'return store.getState().scene.items.length')).toBe(2);
-  expect(await inPage<string[]>(page, 'return store.getState().pendingPlacements.map((e) => e.id)')).toEqual([`pend-${KEY_1}`, `pend-${KEY_2}`]);
+  expect(await inPage<number>(page, 'return store.getState().scene.items.length')).toBe(4);
+  expect(await inPage<string[]>(page, 'return store.getState().pendingPlacements.map((e) => e.id)')).toEqual([]);
+  const guests = await inPage<{ productId: string; parentItemId: string; anchor: string; origin: string; position: { x: number; y: number; z: number } }[]>(page, 'return store.getState().scene.items.filter((i) => i.parentItemId)');
+  expect(guests).toHaveLength(2);
+  expect(guests.every((g) => g.productId === CUSHION_B && g.parentItemId === SOFA_ITEM && g.anchor === 'SURFACE' && g.origin === 'MATCH')).toBe(true);
+  // Resting on the seat plane of the sofa (half of 0.9 m).
+  expect(guests[0]!.position.y).toBeCloseTo(0.45, 1);
+  await expectNoHorizontalOverflow(page);
 
-  await expectNoHorizontalOverflow(page); // rows after the add (state chips, status line)
-  // Close the sheet with its real close button (focus returns to the page), then place the first chip: the cushion goes onto the sofa that replaced
-  // the scanned one (MATCH: the cushion is a candidate of that surface entry and the sofa is the MATCH item that replaced its carrier; a SURFACE guest of that item).
-  await page.getByRole('dialog').getByRole('button', { name: 'Kapat' }).click();
-  await expect(page.getByTestId('match-panel')).toHaveCount(0);
-  const chip = page.getByTestId(`pending-place-${CUSHION_B}`).first();
-  await expect(chip).toBeVisible();
-  await chip.click();
-  await expect.poll(() => inPage<number>(page, 'return store.getState().scene.items.length')).toBe(3);
-  const guest = await inPage<{ productId: string; parentItemId: string; anchor: string; origin: string; position: { x: number; y: number; z: number } }>(page, 'return store.getState().scene.items.find((i) => i.parentItemId)');
-  expect(guest).toMatchObject({ productId: CUSHION_B, parentItemId: SOFA_ITEM, anchor: 'SURFACE', origin: 'MATCH' });
-  // Resting on the seat plane of the sofa (half of 0.9 m), at the scanned offset 0.3 m from the sofa centre.
-  expect(guest.position.y).toBeCloseTo(0.45, 1);
-  expect(guest.position.x).toBeCloseTo(2.8, 1);
-  expect(await inPage<string[]>(page, 'return store.getState().pendingPlacements.map((e) => e.key)')).toEqual([KEY_2]);
-  // The placed chip took its focus with it: it lands on the chip that took its place (real browser, real tab order).
-  await expect(page.locator('[data-pending-place]').first()).toBeFocused();
-
-  // The save the editor sends carries the origin its web rule decided (the server's earned rule accepts a surface guest of a MATCH host: P3 review N2).
+  // The save carries the origin the web rule decided, and both keys are recorded as accepted on the run shown.
   await expect.poll(() => calls.put.some((body) => body.scene.items.some((i) => i.parentItemId === SOFA_ITEM)), { timeout: 15_000 }).toBe(true);
-  expect(calls.put.at(-1)!.scene.items.find((i) => i.parentItemId === SOFA_ITEM)).toMatchObject({ origin: 'MATCH' });
+  expect(calls.put.at(-1)!.scene.items.filter((i) => i.parentItemId === SOFA_ITEM).every((i) => i.origin === 'MATCH')).toBe(true);
+  await expect.poll(() => calls.patch.flatMap((p) => p.entries).map((e) => `${e.capturedId}:${e.state}`).sort()).toEqual([`${KEY_1}:accepted`, `${KEY_2}:accepted`]);
 
-  // The placed key is recorded as `accepted` on the run shown (and only that key).
-  await expect.poll(() => JSON.stringify(calls.patch)).toContain('"state":"accepted"');
-  expect(calls.patch.flatMap((p) => p.entries).map((e) => [e.capturedId, e.state])).toEqual([[KEY_1, 'accepted']]);
-
-  // No horizontal overflow on the phone, with the tray in view.
+  // The result line's "Geri al" takes back BOTH cushions (two commits, one undo link).
+  await page.getByTestId('match-result-undo').click();
+  expect(await inPage<number>(page, 'return store.getState().scene.items.length')).toBe(2);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+});
+
+test('surface items: with the sofa still a scanned box the row says which object needs a product first and the tray path stays', async ({ page }) => {
+  await mockApi(page, { sofaReplaced: false });
+  await page.goto(`/editor/${DESIGN_ID}`);
+  await page.getByTestId('match-review').click();
+  const row = page.locator('[data-testid="match-surface-row"][data-surface-cls="cushion"]');
+  await expect(row.getByTestId('match-surface-place')).toHaveCount(0);
+  await expect(row.getByTestId('match-surface-waiting')).toHaveText('Önce kanepe için bir ürün seçin (yukarıdaki listeden); sonra bu eşyalar yerleştirilebilir.');
+  await row.getByRole('button', { name: "Yerleştirilecekler'e ekle: Kırlent × 2" }).click();
+  await expect(page.getByTestId('match-result')).toContainText("2 eşya Yerleştirilecekler'e eklendi. Önce kanepe için bir ürün seçin");
+  expect(await inPage<number>(page, 'return store.getState().scene.items.length')).toBe(1);
 });
 
 test('surface items: "Gerek yok" collapses the row without touching the scene, "Yeniden göster" brings it back', async ({ page }) => {

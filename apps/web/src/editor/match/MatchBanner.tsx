@@ -47,7 +47,6 @@ export function MatchBanner() {
   const { kind, visible, sticky, counts, notice, auto, off, objectRows } = useMatchBannerState();
   const roomId = useMatchStore((s) => s.roomId);
   const unsaved = useMatchStore((s) => s.decisionsUnsaved);
-  const sheet = useEditorStore((s) => s.sheet);
   const openSheet = () => useEditorStore.getState().openSheet('match');
   const again = () => { if (roomId) refreshMatch(roomId); };
 
@@ -85,7 +84,8 @@ export function MatchBanner() {
       break;
     default:
   }
-  const showUnsaved = unsaved && !off && sheet === null;
+  // Shown with the sheet open too (the column is above the sheet): a scrolled sheet would hide a line inside it.
+  const showUnsaved = unsaved && !off;
   return (
     <>
       <div className="sr-only" role="status" data-testid="match-banner-live">{visible ? live : ''}</div>
@@ -94,7 +94,7 @@ export function MatchBanner() {
           <span data-testid="match-banner" className="py-2">{text}</span>
           {actions}
           {!sticky && (
-            <button type="button" className={`${LINK} ml-auto min-w-11 justify-center text-lg`} data-testid="match-banner-dismiss" aria-label={t('editor.match.dismissBanner')} onClick={() => useMatchStore.getState().dismissBanner()}>×</button>
+            <button type="button" className={`${LINK} ml-auto min-w-11 justify-center text-xl`} data-testid="match-banner-dismiss" aria-label={t('editor.match.dismissBanner')} onClick={() => useMatchStore.getState().dismissBanner()}>×</button>
           )}
         </div>
       )}

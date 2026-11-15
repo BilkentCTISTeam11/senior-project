@@ -5127,8 +5127,8 @@
       "mayNotFit": "May not fit",
       "revertNone": "Nothing to undo",
       "revertYes": "Back to boxes",
-      "placedSkipped": "{{placed}} placed, {{skipped}} not placed: {{list}}",
-      "placedOnly": "{{placed}} placed",
+      "placedSkipped": "{{placed}} objects placed, {{skipped}} not placed: {{list}}",
+      "placedOnly": "{{placed}} objects placed",
       "itemList": "Object list",
       "pickProduct": "Pick a product",
       "chip": {

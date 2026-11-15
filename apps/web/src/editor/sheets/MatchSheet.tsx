@@ -9,7 +9,6 @@ import { capturedLabel } from '../capturedEdits';
 import { useEditorStore } from '../editor.store';
 import { acceptRows, answerQuestion, boxBack, ensureCandidateProducts, keepBox, placeAll, placeRow, previewRevertAll, reopenCatalogue, reopenKept, reopenQuestion, revertAll, showRow, undoRevertAll, type RowNotes } from '../match/matchActions';
 import { reasonText } from '../match/matchCopy';
-import { UnsavedLine } from '../match/MatchBanner';
 import { useMatchStore } from '../match/match.store';
 import { type MatchRow } from '../match/matchPlan';
 import { applyOpeningStyles, ensureOpeningProducts } from '../match/openingActions';
@@ -64,7 +63,6 @@ export function MatchSheet({ onClose }: { onClose: () => void }) {
   const gaveUp = useMatchStore((s) => s.gaveUp);
   const status = useMatchStore((s) => s.status);
   const notice = useMatchStore((s) => s.notice);
-  const unsaved = useMatchStore((s) => s.decisionsUnsaved);
   const proposal = useMatchStore((s) => s.proposal);
   const matchRoomId = useMatchStore((s) => s.roomId);
   const { rows, openingRows, surfaceRows, lightRows, kitchen, counts, hasContent } = useMatchModel();
@@ -141,9 +139,9 @@ export function MatchSheet({ onClose }: { onClose: () => void }) {
     const members = row.entries.filter((e) => !e.mergedInto).length;
     return members > 1 ? t('editor.match.group', { name, count: members }) : name;
   };
-  /** A line for the result area; `undoable` offers "Geri al" while the scene is still the one the action produced. */
-  const say = (text: string, undoable = false) =>
-    setResult(undoable ? { text, scene: useEditorStore.getState().scene, undo: () => useEditorStore.getState().undo() } : { text, scene: null, undo: null });
+  /** A line for the result area; `undoSteps` (the commits the action made) offers "Geri al" while the scene is still the one the action produced. */
+  const say = (text: string, undoSteps = 0) =>
+    setResult(undoSteps > 0 ? { text, scene: useEditorStore.getState().scene, undo: () => { for (let i = 0; i < undoSteps; i++) useEditorStore.getState().undo(); } } : { text, scene: null, undo: null });
   /** A pick finished: say so in the live status; a pick that changed the room starts a new run, so the rows go away: focus the status, not the vanished row. */
   const donePick = (roomEdited: boolean) => {
     say(t(roomEdited ? 'editor.match.openings.pickedRecalc' : 'editor.match.openings.picked'));
@@ -155,11 +153,11 @@ export function MatchSheet({ onClose }: { onClose: () => void }) {
     merge(n, choices);
     const placed = Math.max(0, (useEditorStore.getState().scene?.items.length ?? 0) - before);
     const skippedRows = choices.filter((r) => n[r.key]);
-    if (skippedRows.length === 0) return say(t('editor.match.placedOnly', { placed }), placed > 0);
+    if (skippedRows.length === 0) return say(t('editor.match.placedOnly', { placed }), placed > 0 ? 1 : 0);
     // Every skipped item is named with the reason that blocked it (the rows carry the same reason).
     const shown = skippedRows.slice(0, 3).map((r) => `${label(r)}: ${t(`editor.match.reason.${n[r.key]}`)}`);
     const more = skippedRows.length - shown.length;
-    say(t('editor.match.placedSkipped', { placed, skipped: skippedRows.length, list: shown.join('; ') + (more > 0 ? t('editor.match.andMore', { count: more }) : '') }), placed > 0);
+    say(t('editor.match.placedSkipped', { placed, skipped: skippedRows.length, list: shown.join('; ') + (more > 0 ? t('editor.match.andMore', { count: more }) : '') }), placed > 0 ? 1 : 0);
   };
   const doRevertAll = () => {
     const r = revertAll();
@@ -179,7 +177,6 @@ export function MatchSheet({ onClose }: { onClose: () => void }) {
     <Sheet id={MATCH_PANEL_ID} title={t('editor.match.title')} onClose={onClose} focusTitle>
       <div data-testid="match-panel" className="flex flex-col gap-3">
         {notice === 'saveFailed' && <p className="rounded-lg bg-amber-50 p-3 text-sm text-ink-950">{t('editor.match.saveFailed')}</p>}
-        {unsaved && <UnsavedLine className="self-start" />}
         {stale && (
           <p className="flex flex-wrap items-center gap-x-2 rounded-lg bg-ink-100 p-3 text-sm text-ink-700" data-testid="match-stale">
             {gaveUp ? t('editor.match.staleGaveUp') : t('editor.match.stale')}
@@ -289,7 +286,8 @@ function MatchRowView({ row, label, note, readOnly, onNotes }: { row: MatchRow; 
   const choosing = row.state === 'open' || row.state === 'answered' || row.state === 'placed' || row.state === 'reviewed';
   const candidates = choosing ? entry.candidates.filter((c) => products[c.productId]) : [];
   const reason = reasonText(t, entry);
-  const showReason = !!reason && (row.state === 'open' || row.state === 'placed' || row.state === 'reviewed');
+  // An AUTO entry that was not placed (the design was not fresh, or it is approximate) must not say it was placed by itself.
+  const showReason = !!reason && !(entry.tier === 'AUTO' && row.state === 'open') && (row.state === 'open' || row.state === 'placed' || row.state === 'reviewed');
   const highlight = (on: boolean) => {
     if (!on) { setHoveredCaptured(null); setHoveredItem(null); return; }
     if (row.itemIds[0]) setHoveredItem(row.itemIds[0]);

@@ -5120,8 +5120,8 @@
       "mayNotFit": "Sığmayabilir",
       "revertNone": "Geri alınacak eşya yok",
       "revertYes": "Kutulara dön",
-      "placedSkipped": "{{placed}} yerleştirildi, {{skipped}} yerleştirilemedi: {{list}}",
-      "placedOnly": "{{placed}} yerleştirildi",
+      "placedSkipped": "{{placed}} eşya yerleştirildi, {{skipped}} yerleştirilemedi: {{list}}",
+      "placedOnly": "{{placed}} eşya yerleştirildi",
       "itemList": "Eşya listesi",
       "pickProduct": "Ürün seç",
       "chip": {

@@ -166,6 +166,13 @@ describe('M9-5 sheet copy', () => {
     expect(sofa.getAttribute('data-row-state')).toBe('open');
   });
 
+  it('an AUTO entry that was not placed does not claim it was placed by itself', () => {
+    mount();
+    open();
+    expect(rowOf('sofa')!.getAttribute('data-row-state')).toBe('open');
+    expect(rowOf('sofa')!.textContent).not.toContain('kendiliğinden');
+  });
+
   it('a scanned kitchen run is not dropped silently: one plain line, never open work', () => {
     mount();
     open();

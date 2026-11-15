@@ -35,7 +35,7 @@ export function matchCounts(rows: readonly MatchRow[], openingRows: readonly Ope
     openings,
     surface,
     open: open.length + openings + surface,
-    placed: rows.filter((r) => r.state === 'placed' || r.state === 'reviewed').length,
+    placed: rows.filter((r) => r.state === 'placed' || r.state === 'reviewed').reduce((n, r) => n + r.itemIds.length, 0),
     unreviewed: rows.filter((r) => r.state === 'placed').length,
   };
 }
