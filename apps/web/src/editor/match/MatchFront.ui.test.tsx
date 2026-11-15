@@ -75,3 +75,78 @@ describe('M9-7a: the size a row shows is the product as it will be placed', () =
     expect(text).not.toContain('Sığmayabilir');
   });
 });
+
+describe('M9-7a: "Yönü doğru mu?" on placed rows', () => {
+  const byText = (scope: ParentNode, text: string) => [...scope.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === text) ?? null;
+  const click = (el: HTMLElement | null) => act(() => el!.click());
+  const placeAll = () => click(host.querySelector<HTMLElement>('[data-testid="match-place-all"]'));
+  const hint = (id: string) => rowOf(id)?.querySelector('[data-testid="match-facing"]') ?? null;
+  const yawOf = (itemId: string) => state().scene!.items.find((i) => i.id === itemId)!.rotationY;
+  const itemOf = (capturedId: string) => state().scene!.capturedEdits!.find((e) => e.capturedId === capturedId)!.replacedByItemId!;
+  const sofa = product('sofa', { name: 'Kanepe', categorySlug: 'kanepe', width: 2, depth: 0.9, height: 0.85 });
+  const chair = product('chair', { name: 'Sandalye', categorySlug: 'sandalye', width: 0.5, depth: 0.5, height: 0.9 });
+
+  it('a placed row whose facing is unknown shows the question; its button turns the item by 180 in one undo step, and the hint is gone afterwards', () => {
+    // A detector box in the middle of the room: yaw 0 only because nothing set it (no facing).
+    const box = obj('s', 'seating.sofa', 3, 2, { width: 2, depth: 0.9, height: 0.85 });
+    boot([box], [entry('s', { candidates: [cand('sofa', 0)] })], [sofa]);
+    expect(hint('s')).toBeNull(); // not placed yet
+    placeAll();
+    expect(rowOf('s')!.getAttribute('data-row-state')).toBe('placed');
+    expect(hint('s')!.textContent).toContain('Yönü doğru mu?');
+    const item = itemOf('s');
+    const past = state().past.length;
+    click(byText(hint('s') as HTMLElement, 'Çevir 180°'));
+    expect(Math.abs(yawOf(item))).toBeCloseTo(Math.PI, 9);
+    expect(state().past.length).toBe(past + 1);
+    expect(hint('s')).toBeNull();
+    act(() => state().undo());
+    expect(yawOf(item)).toBe(0);
+    expect(hint('s')).not.toBeNull(); // the undo put it back at the resolved yaw, so the question is open again
+  });
+
+  it('the hint goes away on "Tamam" (reviewed) and when the user turns the item by hand', () => {
+    const box = obj('s', 'seating.sofa', 3, 2, { width: 2, depth: 0.9, height: 0.85 });
+    boot([box], [entry('s', { candidates: [cand('sofa', 0)] })], [sofa]);
+    placeAll();
+    expect(hint('s')).not.toBeNull();
+    const item = itemOf('s');
+    act(() => state().rotateItem(item, Math.PI / 12));
+    expect(hint('s')).toBeNull();
+    act(() => state().undo());
+    expect(hint('s')).not.toBeNull();
+    click(byText(rowOf('s')!, 'Tamam'));
+    expect(rowOf('s')!.getAttribute('data-row-state')).toBe('reviewed');
+    expect(hint('s')).toBeNull();
+  });
+
+  it('a group turns exactly the members that qualify (the one with a partner in its front half is left alone), in one undo step', () => {
+    const c1 = obj('c1', 'seating.chair', 3, 2, { width: 0.5, depth: 0.5 }); // detector, no facing
+    const c2 = obj('c2', 'seating.chair', 2, 3, { width: 0.5, depth: 0.5, source: 'ROOMPLAN' }); // faces the table: high
+    const table = obj('t', 'tables.dining', 2, 3.7, { width: 1.2, depth: 0.8, source: 'ROOMPLAN' });
+    boot([c1, c2, table], [entry('c1', { groupId: 'g', candidates: [cand('chair', 0)] }), entry('c2', { groupId: 'g', candidates: [cand('chair', 0)] })], [chair]);
+    placeAll();
+    expect(hint('c1')).not.toBeNull();
+    const [i1, i2] = [itemOf('c1'), itemOf('c2')];
+    const past = state().past.length;
+    click(byText(hint('c1') as HTMLElement, 'Çevir 180°'));
+    expect(Math.abs(yawOf(i1))).toBeCloseTo(Math.PI, 9);
+    expect(yawOf(i2)).toBe(0);
+    expect(state().past.length).toBe(past + 1);
+    act(() => state().undo());
+    expect(yawOf(i1)).toBe(0);
+  });
+
+  it('no hint for a front-less row, for a high-confidence seat, or after its partner table was replaced', () => {
+    const c2 = obj('c2', 'seating.chair', 2, 3, { width: 0.5, depth: 0.5, source: 'ROOMPLAN' });
+    const table = obj('t', 'tables.dining', 2, 3.7, { width: 1.2, depth: 0.8, source: 'ROOMPLAN' });
+    const coffeeBox = obj('k', 'tables.coffee', 4.5, 1.5, { width: 1.2, depth: 0.6, source: 'DETECTOR' });
+    const coffee = product('coffee', { name: 'Sehpa', categorySlug: 'sehpa', width: 0.6, depth: 1.2, height: 0.45 });
+    const dining = product('dining', { name: 'Masa', categorySlug: 'yemek-masasi', width: 1.2, depth: 0.8, height: 0.75 });
+    boot([c2, table, coffeeBox], [entry('c2', { candidates: [cand('chair', 0)] }), entry('t', { candidates: [cand('dining', 0)] }), entry('k', { candidates: [cand('coffee', 0)] })], [chair, dining, coffee]);
+    placeAll();
+    expect(qa('[data-testid="match-row"][data-row-state="placed"]')).toHaveLength(3);
+    // The table was replaced by a MATCH item in the same commit; the chair's partner still counts (the raw boxes are used), so it stays high.
+    for (const id of ['c2', 't', 'k']) expect(hint(id)).toBeNull();
+  });
+});

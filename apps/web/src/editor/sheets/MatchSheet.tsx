@@ -11,7 +11,7 @@ import { useEditorStore } from '../editor.store';
 import { acceptRows, answerQuestion, boxBack, ensureCandidateProducts, keepBox, placeAll, placeRow, previewRevertAll, reopenCatalogue, reopenKept, reopenQuestion, revertAll, showRow, undoRevertAll, type RowNotes } from '../match/matchActions';
 import { reasonText } from '../match/matchCopy';
 import { useMatchStore } from '../match/match.store';
-import { type MatchRow } from '../match/matchPlan';
+import { facingQuestionItemIds, type MatchRow } from '../match/matchPlan';
 import { applyOpeningStyles, ensureOpeningProducts } from '../match/openingActions';
 import { bulkStyleRows, openOpeningRows } from '../match/openingRows';
 import { ensureSurfaceProducts } from '../match/surfaceActions';
@@ -298,6 +298,8 @@ function MatchRowView({ row, label, note, readOnly, onNotes }: { row: MatchRow; 
     const p = products[c.productId];
     return yawCtx && p ? placedSize(matchYawClass(yawCtx.box, p), candidateOrientation(yawCtx.box, c.sizeDeltaCm, p), yawCtx.box, c, p) : { sizeDeltaCm: c.sizeDeltaCm, fits: c.fits };
   };
+  // M9-7a: a placed fronted item the scan could not vouch for gets "Yönü doğru mu?" with a one-tap turn (only the items that qualify, one undo step).
+  const facing = useMemo(() => (room && scene ? facingQuestionItemIds(row, { room, scene, products }) : []), [row, room, scene, products]);
   const top = entry.candidates[0];
   const reason = reasonText(t, top ? { ...entry, candidates: [{ sizeDeltaCm: placedOf(top).sizeDeltaCm }] } : entry);
   // An AUTO entry that was not placed (the design was not fresh, or it is approximate) must not say it was placed by itself.
@@ -370,6 +372,15 @@ function MatchRowView({ row, label, note, readOnly, onNotes }: { row: MatchRow; 
           )}
           <button type="button" disabled={readOnly} className={SECONDARY} aria-label={named(row.state === 'hidden' ? 'editor.match.showBox' : 'editor.match.changeAnswer')} onClick={() => act(() => reopenQuestion(row))}>
             {row.state === 'hidden' ? t('editor.match.showBox') : t('editor.match.changeAnswer')}
+          </button>
+        </div>
+      )}
+
+      {facing.length > 0 && (
+        <div className="mt-2 flex flex-wrap items-center gap-2" data-testid="match-facing">
+          <span className="text-sm text-ink-700">{t('editor.match.facingQuestion')}</span>
+          <button type="button" className={SECONDARY} aria-label={named('editor.match.turn180')} onClick={() => act(() => void useEditorStore.getState().turnItems(facing, Math.PI))}>
+            {t('editor.match.turn180')}
           </button>
         </div>
       )}

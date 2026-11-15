@@ -272,6 +272,31 @@ export function keepTurns(
   return turns;
 }
 
+/**
+ * M9-7a (spec 5.2): the MATCH items of a placed row whose front the scan could not vouch for ("Yönü doğru mu?"): the item is on a floor or surface, its
+ * resolved confidence is below `high`, and it still sits exactly at the resolved yaw (any flip or turn by the user ends the question). The resolver
+ * reads the raw boxes with moves applied and ignores replacement, so the answer is the same as at apply time and stays after a partner was replaced.
+ */
+export function facingQuestionItemIds(
+  row: Pick<MatchRow, 'entries' | 'state'>,
+  ctx: { room: RoomDocument; scene: SceneDocument; products: Readonly<Record<string, EditorProduct>> },
+): string[] {
+  if (row.state !== 'placed') return [];
+  const ids: string[] = [];
+  for (const entry of row.entries) {
+    if (entry.mergedInto) continue;
+    const itemId = capturedEditFor(ctx.scene, entry.capturedId)?.replacedByItemId;
+    const item = itemId ? ctx.scene.items.find((i) => i.id === itemId) : undefined;
+    const product = item ? effectiveProduct(item, ctx.products[item.productId]) : undefined;
+    if (!item || !product || item.origin !== 'MATCH' || (item.anchor !== 'FLOOR' && item.anchor !== 'SURFACE')) continue;
+    const yawCtx = matchYawContext(ctx.room, ctx.scene, entry.capturedId);
+    if (!yawCtx) continue;
+    const yaw = resolveMatchYaw(yawCtx, product, orientationOf(entry, product.id, product, yawCtx.box));
+    if (yaw.confidence !== 'high' && sameYaw(item.rotationY, yaw.rotationY)) ids.push(item.id);
+  }
+  return ids;
+}
+
 /** The automatic path: the top candidate of every entry whose tier is in `tiers` (today none). */
 export function autoPicks(proposal: MatchProposal, tiers: readonly MatchTier[] = AUTO_APPLY_TIERS): MatchPick[] {
   return proposal.entries.flatMap((entry) => (entry.kind === 'replace' && !entry.approximate && tiers.includes(entry.tier) && entry.candidates[0] ? [{ entry, productId: entry.candidates[0].productId }] : []));

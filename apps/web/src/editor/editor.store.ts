@@ -798,6 +798,12 @@ export interface EditorState {
   setItemDrop: (id: string, drop: number) => void;
   rotateItem: (id: string, deltaRadians: number) => void;
   setRotation: (id: string, radians: number) => void;
+  /**
+   * M9-7a (spec 5.2): turns several loose items by `deltaRadians` in ONE commit (one undo step restores all of them), the match sheet's "Yönü doğru mu?".
+   * Each item takes the steps of `setRotation` (run lock, SURFACE support, hanging drop, guests carried) on a working scene. All or nothing: when any item
+   * is refused (a run member, a modular group member, a support failure) nothing changes and that item's notice is shown. Returns whether it committed.
+   */
+  turnItems: (ids: readonly string[], deltaRadians: number) => boolean;
   removeItem: (id: string) => void;
   setVariant: (id: string, variantId: string | null) => void;
   setFloor: (material: string | MaterialRef) => void;
@@ -2321,6 +2327,40 @@ function rotateGroup(target: { itemId: string } | { compositionId: string }, tur
   const scene = useEditorStore.getState().scene;
   if (result.ok && used.series && scene) rotationBase = { ...used.series, scene };
   return result;
+}
+
+/**
+ * The loose-item steps of a turn, shared by `setRotation` and `turnItems`: `scene` with `id` turned to `radians` (a hanging item keeps its drop, a SURFACE
+ * guest is re-supported, the guests of the item are carried), `null` when nothing changes, or the notice that refuses it. `dragStart` is the scene a drag
+ * started from (a mid-drag turn derives a hanging item's drop from it, so nothing accumulates).
+ */
+function turnLooseItem(
+  state: Pick<EditorState, 'room' | 'products'>,
+  scene: SceneDocument,
+  id: string,
+  radians: number,
+  dragStart?: SceneDocument | null,
+): { scene: SceneDocument } | { notice: string } | null {
+  const { room, products } = state;
+  const item = scene.items.find((i) => i.id === id);
+  if (!item || !room || item.anchor === 'WALL' || !Number.isFinite(radians)) return null;
+  let next = { ...item, rotationY: normalizeAngle(radians) };
+  if (next.rotationY === item.rotationY) return null;
+  // Task 61 review (N3): a chandelier keeps its drop when a turn moves a footprint corner under a dropped-ceiling
+  // edge (same `itemYForDrop` step as `moveItem`; mid-drag from the item as the drag started, so nothing accumulates).
+  const hangingProduct = effectiveProduct(item, products[item.productId]);
+  if (hangingProduct && isHangingItem(item, hangingProduct)) {
+    const start = dragStart?.items.find((i) => i.id === id);
+    const size = geometricSize(hangingProduct);
+    next = { ...next, position: { ...next.position, y: itemYForDrop(room, next, size, dropOf(room, start ?? item, size)) } };
+  }
+  if (item.anchor === 'SURFACE') {
+    const supported = supportGuestDetailed(room, scene.items, products, next);
+    if (!supported.ok) return { notice: supported.reason ?? 'editor.surface.rotationRefused' };
+    next = supported.item;
+  }
+  const rotated = carryAndRelevel(room, products, scene, { ...scene, items: scene.items.map((i) => (i.id === id ? next : i)) }, true);
+  return rotated.scene ? { scene: rotated.scene } : { notice: rotated.failure ?? 'editor.surface.rotationRefused' };
 }
 
 /** `scene` without the items in `removed` (and their lighting entries, fixture link and captured replacements). */
@@ -5680,7 +5720,7 @@ const state: EditorState = {
     if (item) get().setRotation(id, item.rotationY + delta);
   },
   setRotation: (id, radians) => {
-    const { room, scene, products, surfacePick } = get();
+    const { room, scene, surfacePick } = get();
     if (isRunLocked(scene, id)) {
       set({ placementNotice: RUN_LOCKED, placementNoticeSeq: get().placementNoticeSeq + 1 });
       return;
@@ -5696,37 +5736,38 @@ const state: EditorState = {
     }
     if (!item || !room || item.anchor === 'WALL' || surfacePick || !Number.isFinite(radians))
       return;
-    let next = { ...item, rotationY: normalizeAngle(radians) };
-    if (next.rotationY === item.rotationY) return;
-    // Task 61 review (N3): a chandelier keeps its drop when a turn moves a footprint corner under a dropped-ceiling
-    // edge (same `itemYForDrop` step as `moveItem`; mid-drag from the item as the drag started, so nothing accumulates).
-    const hangingProduct = effectiveProduct(item, products[item.productId]);
-    if (hangingProduct && isHangingItem(item, hangingProduct)) {
-      const start = get().dragging ? get().dragStartScene?.items.find((i) => i.id === id) : undefined;
-      const size = geometricSize(hangingProduct);
-      next = { ...next, position: { ...next.position, y: itemYForDrop(room, next, size, dropOf(room, start ?? item, size)) } };
-    }
-    if (item.anchor === 'SURFACE') {
-      const supported = supportGuestDetailed(room, scene!.items, products, next);
-      if (!supported.ok) {
-        set({ placementNotice: supported.reason ?? 'editor.surface.rotationRefused' });
-        return;
-      }
-      next = supported.item;
-    }
-    const rotated = carryAndRelevel(
-      room,
-      products,
-      scene!,
-      { ...scene!, items: scene!.items.map((i) => (i.id === id ? next : i)) },
-      true,
-    );
-    if (!rotated.scene) {
-      set({ placementNotice: rotated.failure ?? 'editor.surface.rotationRefused' });
+    const turned = turnLooseItem(get(), scene!, id, radians, get().dragging ? get().dragStartScene : null);
+    if (!turned) return;
+    if ('notice' in turned) {
+      set({ placementNotice: turned.notice });
       return;
     }
-    const rotatedItems = rotated.scene.items;
+    const rotatedItems = turned.scene.items;
     get().commit((s) => ({ ...s, items: rotatedItems }));
+  },
+  turnItems: (ids, delta) => {
+    const { scene, surfacePick } = get();
+    if (!scene || surfacePick || !Number.isFinite(delta) || ids.length === 0) return false;
+    const refuse = (notice: string) => {
+      set((s) => ({ placementNotice: notice, placementNoticeSeq: s.placementNoticeSeq + 1 }));
+      return false;
+    };
+    let working = scene;
+    for (const id of ids) {
+      if (isRunLocked(scene, id)) return refuse(RUN_LOCKED);
+      const item = working.items.find((i) => i.id === id);
+      if (!item) continue;
+      // A modular group member turns with its group (`rotateGroup` commits on its own, so it cannot share this commit): refused here.
+      if (claimsGroup(item)) return refuse(CONFIGURE_GROUP);
+      const turned = turnLooseItem(get(), working, id, item.rotationY + delta);
+      if (!turned) continue;
+      if ('notice' in turned) return refuse(turned.notice);
+      working = turned.scene;
+    }
+    if (working === scene) return false;
+    const items = working.items;
+    get().commit((s) => ({ ...s, items }));
+    return true;
   },
   removeItem: (id) => {
     const current = get().scene;

@@ -120,3 +120,50 @@ test('review sheet: banner, place a group, Hangisi? hide, bulk revert (one undo 
   // No horizontal overflow on the phone.
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 });
+
+/**
+ * M9-7a: "Yönü doğru mu?" in the sheet and "Çevir 180°" on the item toolbar. The chairs are detector boxes in the middle of the room (yaw 0 only because nothing set
+ * it), so their facing is unknown and the placed row asks. The toolbar must stay inside the viewport at 360 px.
+ */
+test('turn 180: the sheet hint turns the placed chairs, the item toolbar turns the selected item, and the toolbar stays inside a 360 px viewport', async ({ page, baseURL }, testInfo) => {
+  const port = new URL(baseURL!).port;
+  await mockApi(page, port);
+  await page.setViewportSize({ width: testInfo.project.name === 'mobile' ? 360 : 1280, height: 800 });
+  await page.goto(`/editor/${DESIGN_ID}`);
+  await expect(page.getByTestId('editor')).toBeVisible();
+  await page.getByTestId('match-review').click();
+  await expect(page.getByTestId('match-panel')).toBeVisible();
+
+  await page.getByTestId('match-place-all').click();
+  const chairs = page.locator('[data-testid="match-row"][data-captured-id="c1"]');
+  await expect(chairs).toHaveAttribute('data-row-state', 'placed');
+  const hint = chairs.getByTestId('match-facing');
+  await expect(hint).toContainText('Yönü doğru mu?');
+
+  // The row's own button turns the placed chairs (one step) and the question goes away.
+  await hint.getByRole('button', { name: /Çevir 180°/ }).click();
+  await expect(hint).toHaveCount(0);
+
+  // "Göster" selects the placed item; with the sheet closed its toolbar is on the canvas.
+  await chairs.getByRole('button', { name: /Göster/ }).click();
+  await page.getByRole('button', { name: 'Kapat' }).first().click();
+  const toolbar = page.getByRole('toolbar').first();
+  await expect(toolbar).toBeVisible();
+  const turn = toolbar.getByRole('button', { name: 'Çevir 180°' });
+  await expect(turn).toBeVisible();
+  const angle = toolbar.getByLabel('Dönüş açısı (derece)');
+  await expect(angle).toHaveValue('180');
+  await turn.click();
+  await expect(angle).toHaveValue('0');
+  await turn.click();
+  await expect(angle).toHaveValue('180');
+
+  // The toolbar stays inside the viewport (it wraps instead of overflowing), and the page does not scroll sideways.
+  const viewport = page.viewportSize()!;
+  const box = (await toolbar.boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(viewport.width + 0.5);
+  expect(box.y).toBeGreaterThanOrEqual(0);
+  expect(box.y + box.height).toBeLessThanOrEqual(viewport.height + 0.5);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+});

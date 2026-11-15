@@ -6,7 +6,7 @@ import { selectionToolbarVisible } from '../shellSelection';
 import { type ThreeEvent, useFrame, useThree } from '@react-three/fiber';
 import { memo, Suspense, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Copy, MoveUpRight, Lightbulb, LightbulbOff, Palette, Repeat2, RotateCcw, RotateCw, Trash2, X } from 'lucide-react';
+import { Copy, MoveUpRight, Lightbulb, LightbulbOff, Palette, RefreshCw, Repeat2, RotateCcw, RotateCw, Trash2, X } from 'lucide-react';
 import { Box3, Color, type Group, type Material, type Mesh, MeshStandardMaterial, type Object3D, Plane, Raycaster, type Texture, Vector3 } from 'three';
 import { type PlacedItem, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import {
@@ -396,6 +396,12 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
             <RotateCw className="size-4" />
           </ToolbarButton>
           <RotationAngleInput item={item} />
+          {/* M9-7a: one tap for a product that came in facing the wrong way (a ceiling item's 180 degrees is not visible, so it has none). */}
+          {item.anchor !== 'CEILING' && (
+            <ToolbarButton label={t('editor.turn180')} onClick={() => rotateItem(item.id, Math.PI)}>
+              <RefreshCw className="size-4" aria-hidden />
+            </ToolbarButton>
+          )}
         </>
       )}
       {(item.anchor === 'WALL' || item.anchor === 'CEILING') && !locked &&
