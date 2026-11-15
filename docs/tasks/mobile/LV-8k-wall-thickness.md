@@ -93,3 +93,64 @@ whether a thick outer wall may host a pocket door or a deep-set window).
   dollhouse strip the values?
 - Opening product depth position in thick walls (inner-face reference) — acceptable for v1?
 - PATCH shape (`wallThickness` map vs `walls` array).
+
+## 9. Rev 2 — architect review (2026-11-15); overrides the sections above where it differs
+
+**Geometry (B1).**
+- Switch: `ExtrudeOptions.wallThicknesses?: readonly number[]` (one per edge, already clamped, from one
+  `wallThicknessesOf(room)`), not a boolean. `extrude.ts` reads no schema; the dollhouse passes nothing and cannot
+  leak; 8k-2 can feed derived shared-wall values through the same option. `RoomShell` computes the array inside its
+  existing memo. Slab depth keeps its own local (the scalar), separate from the per-wall value.
+- One pure `wallOuterPolygon(poly, thicknesses) -> {ok, outer, joins} | {ok: false, reason}` used by extrude and by
+  the PATCH check:
+  - every wall ends square at `inner corner + out·T` for convex and near-collinear joins (`|cross| < ε` is treated
+    convex-style);
+  - convex corner wedge: the exact tip (intersection of the two offset lines) when its offset along the wall is
+    positive and it lies within `2·max(Tp, Tn)` of the corner; otherwise the **chord**: tip = midpoint of the two
+    square ends (the existing wedge/roof/side meshes work unchanged, the exposed step face is the side strip over
+    the chord);
+  - reflex joins: the exact intersection when bounded, else the same chord fallback;
+  - if no simple outer polygon results: the uniform shell is drawn and the wall panel shows a notice; the PATCH
+    refuses the value (`WALL_THICKNESS_INVALID`, reason `SHAPE`).
+- Opening jambs: with `wallThicknesses` the outer end of a reveal is the perpendicular offset of the inner point (not
+  the `u/length` mapping, which skews next to a thick neighbour). `OpeningOutline` (RoomShell ~1798) uses the wall's
+  thickness. The catalogue `OpeningProduct` call is NOT changed (default 0.10, centre 5 cm behind the inner face).
+
+**Dollhouse (B2).** It passes no niches and no design layer, so no niche is drawn there at all; the "clamped in the
+dollhouse" claim and test are deleted. Test instead: the dollhouse output is byte-identical when a thickness is
+stored.
+
+**No zone gate (B3, ADR-1 §6.1).** A room PATCH is never refused because of design zones. Lowering a thickness always
+succeeds; stored niches over the new cap are drawn at the cap and reported as `WALL_ZONE_NICHE_TOO_DEEP` (WARNING, as
+today); the editor shows a notice when the open design has such niches.
+
+**Server (B4, B5).**
+- `reconcileWallIds` returns `{...oldWall, id}` by id on EVERY PATCH (it runs even without `floorPolygon`).
+- A wall split on the client: the half keeping the original id keeps the value; the new half gets the default (no
+  inheritance in 8k-1). `splitWall` / `deleteVertex` client helpers are tested for this.
+- PATCH shape: `wallThickness?: {wallId: string; thickness: number | null}[]` (max 40 entries, unique ids, nested
+  validation); never a record keyed by id. Combined with `floorPolygon` in one PATCH → 400. Values are rounded to
+  1 cm; 0.10 is stored as absent. A room without wall ids → 400 `WALL_THICKNESS_INVALID` (reason `NO_WALL_IDS`).
+- Parse leniently (`thickness` any finite positive number in the schema; `wallThicknessOf` ignores out-of-range
+  values), validate strictly on PATCH only: a stored odd value never makes the room unparseable.
+- Server flag `WALL_THICKNESS_ENABLED` (default false, in the design-flags guard test): a new or changed thickness is
+  refused with 422 `FEATURE_DISABLED` when off; clearing and round-trips stay allowed.
+
+**Texts.** The niche limit texts take the number from the issue details / `nicheMax`; `nicheMax` and `nicheMaxCm`
+read `room.walls`; `WALL_BODY` uses in `DesignWallsPanel` go through the function.
+
+**Recorded limits (v1).**
+- The editor shows the typed thickness; home views, stair obstacles and placement keep 10 cm until 8k-2.
+- The typed value is for walls that really are thick. The room editor does not know a wall is shared: a deep niche in
+  a shared wall can reach into the neighbour room; 8k-2 makes shared walls read-only with their derived value.
+- Pocket doors stay refused in thick outer walls (`openingHostOf` stays 0.10) until Katalog decides.
+- Fallback if corner geometry proves too costly in review: one room-wide thickness (no steps).
+
+**To agree before coding.** RoomPlan: field semantics (inner face fixed, grows outward) vs their derived shared-wall
+thickness (name collision with the phone's `thicknessCm`). Katalog: opening anchor in thick walls, pocket-door
+minimum.
+
+**More tests.** Collinear step, near-collinear step, 90° convex corner with different T, acute corner / chord cap,
+short wall at a reflex corner with 0.6 m (uniform fallback), clockwise outline index mapping, thickness kept by id
+across a PATCH without a polygon and across a rename, sharing copy, 0.10 → absent, memo stability of the array, a
+deep niche near a reflex corner on a short wall.
