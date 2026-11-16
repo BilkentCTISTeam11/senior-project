@@ -12,6 +12,7 @@ import {
   configRevisionPayloadSchemaFor,
   type ConfigLineOptions,
   type ConfigModuleType,
+  type ConfigRevisionPayloadAny,
   type ConfigRevisionPayload,
   type PlacedItem,
 } from '@keyif/scene-schema';
@@ -35,7 +36,7 @@ export interface TemplateCatalogEntry extends ProductConfigTemplateRef {
    */
   available: boolean;
   /** Pinned and current revisions by `rev`, each read with the schema of its own payload version. */
-  revisions: ReadonlyMap<number, ConfigRevisionPayload>;
+  revisions: ReadonlyMap<number, ConfigRevisionPayloadAny>;
   /** The line's option catalogue, hidden entries included (they stay valid for unchanged items, C1). */
   lineOptions: ConfigLineOptions;
   /**
@@ -78,7 +79,7 @@ export function templateCatalogOf(source: TemplateCatalogSource): TemplateCatalo
     if (line.carcassDefaults !== undefined && ConfigLineCarcassDefaultsSchema.safeParse(line.carcassDefaults).success)
       carcass.set(line.id, lineCarcassOf(line.carcassDefaults));
   }
-  const revisions = new Map<string, Map<number, ConfigRevisionPayload>>();
+  const revisions = new Map<string, Map<number, ConfigRevisionPayloadAny>>();
   for (const row of source.revisions) {
     const parsed = configRevisionPayloadSchemaFor(row.payloadVersion)?.safeParse(row.payload);
     if (!parsed?.success) continue;

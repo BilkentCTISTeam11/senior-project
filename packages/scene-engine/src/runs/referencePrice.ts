@@ -8,7 +8,7 @@
  * card's table prices at the highest tier that table defines (never at 0). The card is an argument: deltas and totals
  * must always come from the same card. Joints, cutouts, appliances, installation and delivery are not priced.
  */
-import { tierRate, type ConfigFinishKind, type ConfigLineOptions, type RateCardV1, type SceneDocument } from '@keyif/scene-schema';
+import { isKitchenModuleType, tierRate, type ConfigFinishKind, type ConfigLineOptions, type RateCardV1, type SceneDocument } from '@keyif/scene-schema';
 import type { TemplateCatalog, TemplateCatalogEntry } from '../templateCatalog';
 import type { RunCostLine } from './runCost';
 
@@ -94,7 +94,9 @@ function moduleLines(scene: Pick<SceneDocument, 'items'>, templates: TemplateCat
     const config = item.config;
     const entry = templates.get(item.productId);
     if (!config || !entry) continue;
-    const rate = card.modules[entry.moduleType];
+    // CV3-09a (review R1): the kitchen card is keyed by kitchen types; storage lines are priced from 09j on.
+    const rate = isKitchenModuleType(entry.moduleType) ? card.modules[entry.moduleType] : undefined;
+    if (!rate) continue;
     const revision = entry.revisions.get(config.templateRev);
     const kinds = revision?.finishKinds ?? MODULE_KINDS;
     const options: Record<string, string | number | boolean> = {};

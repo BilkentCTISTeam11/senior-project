@@ -89,6 +89,14 @@ export function carcassVariantOf(moduleType: ConfigModuleType, firstSlotKind: Sl
       return 'filler';
     case 'END_PANEL':
       return 'end-panel';
+    // CV3-09a (review R2): the storage generators arrive with 09b and later; until then no generator draws a storage
+    // template, so write-time checks refuse it (`carcass-unsupported`) and a stored one has no parts.
+    case 'STORAGE':
+    case 'STORAGE_SLIDING':
+    case 'STORAGE_CORNER':
+    case 'STORAGE_FILLER':
+    case 'STORAGE_END_PANEL':
+      return null;
   }
 }
 
