@@ -325,6 +325,22 @@ export async function getRepairTarget(job: RepairAssetJob): Promise<RepairTarget
 }
 
 /**
+ * OC-11 slice 2a: whether this database has the refine tables at their newest shape (the column of migration
+ * 20261116170000). Until then this worker never names them in a statement: with the flags off it may start before its
+ * migration, or against a database without it, and the order of build and migration does not matter. A catalog read, never
+ * the tables; cached once true (a rollback first deploys an older build, R7.3 rollback order).
+ */
+let refineTables = false;
+export async function refineTablesPresent(): Promise<boolean> {
+  if (refineTables) return true;
+  const { rows } = await pool.query<{ ok: boolean }>(`SELECT EXISTS (SELECT 1 FROM pg_attribute
+      WHERE attrelid = to_regclass('capture_refine_runs') AND attname = 'worker_lease_until' AND NOT attisdropped)
+    AND to_regclass('capture_refine_steps') IS NOT NULL AS ok`);
+  refineTables = rows[0]?.ok === true;
+  return refineTables;
+}
+
+/**
  * OC-11 slice 2a: a refine child whose run exists has passed PREPARE; from then on the run, not the repair lease, owns it, so
  * neither a re-delivered job nor the reconciliation sweep may claim it again (PREPARE would run twice).
  */
@@ -390,10 +406,16 @@ export async function pendingRepairJobs(limit = 20): Promise<RepairAssetJob[]> {
       (repair_metadata - 'token' - 'leaseExpiresAt') || '{"state":"EXHAUSTED","enqueuePending":false}'::jsonb
     WHERE id IN (SELECT id FROM exhausted)`, [bounded]);
   // Every stored version is reconciled, whatever SCAN_REPAIR_VERSION says: a child keeps the version it was made with.
-  // OC-11 slice 2a: a refine child is reconciled only until its run exists (PREPARE done); the run has its own recovery.
+  // OC-11 slice 2a: a refine child is reconciled only until its run exists (PREPARE done); the run has its own recovery. On a
+  // database without the refine tables (this build before its migration) no refine child can have a run, and none is named.
+  const refine = await refineTablesPresent();
+  const versions = refine ? `'heuristic-v1', 'heuristic-v2', 'refine-v1'` : `'heuristic-v1', 'heuristic-v2'`;
+  const refineNotStarted = refine
+    ? `AND (repair_algorithm_version <> 'refine-v1' OR NOT EXISTS (SELECT 1 FROM capture_refine_runs r WHERE r.child_asset_id = assets_3d.id))`
+    : '';
   const { rows } = await pool.query(`SELECT id, product_id, repair_source_asset_id, repair_input_hash, repair_algorithm_version
-    FROM assets_3d WHERE repair_source_asset_id IS NOT NULL AND repair_algorithm_version IN ('heuristic-v1', 'heuristic-v2', 'refine-v1')
-      AND (repair_algorithm_version <> 'refine-v1' OR NOT EXISTS (SELECT 1 FROM capture_refine_runs r WHERE r.child_asset_id = assets_3d.id))
+    FROM assets_3d WHERE repair_source_asset_id IS NOT NULL AND repair_algorithm_version IN (${versions})
+      ${refineNotStarted}
       AND COALESCE((repair_metadata->>'attempt')::int, 0) < 2
       AND COALESCE(repair_metadata->>'state', '') <> 'SKIPPED_BLENDER_UNAVAILABLE'
       AND ((status = 'PENDING' AND repair_metadata->>'enqueuePending' = 'true') OR status = 'FAILED'

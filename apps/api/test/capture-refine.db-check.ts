@@ -8,13 +8,17 @@
  * call, no storage, no Blender: candidates are hashes, nothing is read or written outside the database.
  *
  * Runs only against a disposable local database named in CAPTURE_REFINE_DB_CHECK_DATABASE (and equal to DATABASE_URL's),
- * migrated to head (20261116160000_capture_refine), never one of the shared development databases:
+ * migrated to head (20261116170000_capture_refine_worker_lease), never one of the shared development databases. The review
+ * fixes add: the second migration's CHECKs and the catalog probe, a FINALISE ending ADMIN_DECIDED after an admin decision,
+ * the lost-job rule from the job's start (lease) and the never-started bound, a failed enqueue retried without a try, four
+ * FINALISE tries, the first call counted, the waits decided by the database in an Istanbul session, and the rollback's step 1:
  *   CAPTURE_REFINE_DB_CHECK_DATABASE=oc11_tmp_xxxx DATABASE_URL=postgresql://…@localhost:5432/oc11_tmp_xxxx \
  *     pnpm --filter @keyif/api test:capture-refine-db:reviewed
  * The worker's modules read their own environment at import (S3 settings are required there, never used here): the file sets
  * stand-in values before importing them. It creates its own users, plan, vendor, products, assets and runs and deletes them.
  */
 import { createHash, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import pg from 'pg';
 import { resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -39,6 +43,8 @@ const ids = { user: randomUUID(), plan: randomUUID(), vendor: randomUUID(), prod
 let categoryId: string;
 
 type Row = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+/** The refine tables hold UTC wall time (TIMESTAMP(3) without a zone): every write here uses it, whatever the session's zone. */
+const UTC_NOW = `(now() AT TIME ZONE 'UTC')`;
 const q = async (text: string, values: unknown[] = []): Promise<Row[]> => (await observer.query(text, values)).rows;
 
 /** A root scan in review with frames, and its refine child CONVERTING under a live repair lease (`token`). */
@@ -70,7 +76,7 @@ async function started(): Promise<{ productId: string; root: string; child: stri
 }
 const claimRun = async (runId: string): Promise<ClaimedRefineRun> => {
   // Other runs of earlier cases may be due too: take this one only (the others are pushed out of the way for the claim).
-  await q(`UPDATE capture_refine_runs SET next_attempt_at = now() + interval '1 hour' WHERE id <> $1 AND status = 'API'`, [runId]);
+  await q(`UPDATE capture_refine_runs SET next_attempt_at = ${UTC_NOW} + interval '1 hour' WHERE id <> $1 AND status = 'API'`, [runId]);
   const claimed = await store.claim();
   expect(claimed?.id).toBe(runId);
   return claimed!;
@@ -193,7 +199,7 @@ describe('the API\'s turn and the worker\'s', () => {
     expect(facts).toMatchObject({ childStatus: 'CONVERTING', rootStatus: 'ADMIN_REVIEW', vendorId: ids.vendor, vendorStatus: 'APPROVED', lineageApproved: false });
     const inspectId = randomUUID();
     const answer = { score: 60, productKind: 'OTHER', findings: [], previous: [] };
-    expect(await store.recordInspect(claimed, { id: inspectId, n: 1, inSha256: claimed.baseSha256, answer: answer as never, model: 'claude-opus-5-5', costMicroUsd: 120_000n, evidenceId: 'e', versions: { prompt: 'refine-inspect-v1', schema: 'refine-inspect-v1', plan: 'plan-v1' } }, null)).toBe(true);
+    expect(await store.recordInspect(claimed, { id: inspectId, n: 1, inSha256: claimed.baseSha256, answer: answer as never, model: 'claude-opus-5-5', costMicroUsd: 120_000n, spentMicroUsd: 120_000n, evidenceId: 'e', versions: { prompt: 'refine-inspect-v1', schema: 'refine-inspect-v1', plan: 'plan-v1' } }, null)).toBe(true);
     expect((await q(`SELECT result FROM capture_refine_steps WHERE id = $1`, [inspectId]))[0]!.result).toEqual({ evidenceId: 'e', prompt: 'refine-inspect-v1', schema: 'refine-inspect-v1', plan: 'plan-v1' });
     const plan = { version: 'plan-v1', tier: 'T1', ops: [{ id: 'o1', op: 'close_hole', findingId: 'f1', code: 'HOLE', part: 'BACK', action: 'CLOSE_OPENING', frames: [1], regions: [] }] };
     const nonce = randomUUID();
@@ -207,18 +213,20 @@ describe('the API\'s turn and the worker\'s', () => {
     const again = await claimRun(r.runId);
     expect(again.spentMicroUsd).toBe(120_000n);
     const secondId = randomUUID();
-    expect(await store.recordInspect(again, { id: secondId, n: 3, inSha256: sha('c1'), answer: answer as never, model: 'claude-opus-5-5', costMicroUsd: 100_000n, evidenceId: 'e', versions: { prompt: 'refine-inspect-v1', schema: 'refine-inspect-v1', plan: 'plan-v1' } },
+    expect(await store.recordInspect(again, { id: secondId, n: 3, inSha256: sha('c1'), answer: answer as never, model: 'claude-opus-5-5', costMicroUsd: null, spentMicroUsd: 220_000n, evidenceId: 'e', versions: { prompt: 'refine-inspect-v1', schema: 'refine-inspect-v1', plan: 'plan-v1' } },
       { n: 2, accepted: true, code: null, outSha256: sha('c1') })).toBe(true);
     const [row] = await q('SELECT accepted_sha256, steps_applied, apply_steps, spent_micro_usd, step FROM capture_refine_runs WHERE id = $1', [r.runId]);
     expect(row).toMatchObject({ accepted_sha256: sha('c1'), steps_applied: 1, apply_steps: 1, spent_micro_usd: '220000', step: 3 });
     expect((await q(`SELECT verdict FROM capture_refine_steps WHERE run_id = $1 AND n = 2`, [r.runId]))[0]!.verdict).toBe('ACCEPTED');
+    // A cost the ledger could not give is stored as unknown, never 0; the run's spend is what the runner set (its cap then).
+    expect((await q(`SELECT cost_micro_usd FROM capture_refine_steps WHERE id = $1`, [secondId]))[0]!.cost_micro_usd).toBeNull();
     // A lost lease writes nothing.
     expect(await store.startFinalise({ ...again, leaseToken: 'other' }, 'NOTHING_TO_FIX', sha('c1'), randomUUID())).toBe(false);
     const finalNonce = randomUUID();
     expect(await store.startFinalise({ ...again, spentMicroUsd: 220_000n }, 'NOTHING_TO_FIX', sha('c1'), finalNonce)).toBe(true);
-    expect(await worker.store.finishRefine(r.runId, randomUUID(), { status: 'ADMIN_REVIEW' }, {}, 'NOTHING_TO_FIX')).toBe(false);
+    expect(await worker.store.finishRefine(r.runId, randomUUID(), { status: 'ADMIN_REVIEW' }, {}, 'NOTHING_TO_FIX')).toBeNull();
     expect(await worker.store.finishRefine(r.runId, finalNonce, { status: 'ADMIN_REVIEW', rejectionReason: null, triangleCount: 10, fileSize: 100,
-      bounds: { width: 0.5, depth: 0.55, height: 0.85 } }, { state: 'COMPLETED', refine: { state: 'REFINED' } }, 'NOTHING_TO_FIX')).toBe(true);
+      bounds: { width: 0.5, depth: 0.55, height: 0.85 } }, { state: 'COMPLETED', refine: { state: 'REFINED' } }, 'NOTHING_TO_FIX')).toBe('FINISHED');
     const [child] = await q('SELECT status, triangle_count, repair_metadata FROM assets_3d WHERE id = $1', [r.child]);
     expect(child).toMatchObject({ status: 'ADMIN_REVIEW', triangle_count: 10 });
     expect(child!.repair_metadata).toMatchObject({ state: 'COMPLETED', refine: { state: 'REFINED' }, enqueuePending: false });
@@ -235,13 +243,38 @@ describe('the API\'s turn and the worker\'s', () => {
     const nonce = randomUUID();
     expect(await store.startFinalise(claimed, 'AI_OFF', sha(`root-${r.root}`), nonce)).toBe(true);
     await q(`UPDATE assets_3d SET status = 'FAILED' WHERE id = $1`, [r.child]);
-    expect(await worker.store.finishRefine(r.runId, nonce, { status: 'REJECTED', rejectionReason: 'x' }, { state: 'REJECTED' }, 'AI_OFF')).toBe(true);
+    expect(await worker.store.finishRefine(r.runId, nonce, { status: 'REJECTED', rejectionReason: 'x' }, { state: 'REJECTED' }, 'AI_OFF')).toBe('FINISHED');
     expect((await q('SELECT status FROM assets_3d WHERE id = $1', [r.child]))[0]!.status).toBe('FAILED');
 
     const s = await started();
     const other = await claimRun(s.runId);
     expect(await store.endWithoutChild(other, 'NOT_REVIEWABLE')).toBe(true);
     expect((await q('SELECT status, end_reason FROM capture_refine_runs WHERE id = $1', [s.runId]))[0]).toEqual({ status: 'DONE', end_reason: 'NOT_REVIEWABLE' });
+  });
+
+  it.each([
+    ['the root rejected by an admin', async (l: { root: string; productId: string }) => {
+      await q(`UPDATE assets_3d SET status = 'REJECTED', rejection_reason = 'Not the product.', reviewed_by_id = $2, reviewed_at = now() WHERE id = $1`, [l.root, ids.user]);
+    }],
+    ['a version of the lineage approved', async (l: { root: string; productId: string }) => {
+      await q(`INSERT INTO assets_3d(id, product_id, tier, source_format, status, version, repair_source_asset_id, repair_algorithm_version, updated_at)
+        VALUES ($1, $2, 'TIER3_VENDOR_SCAN', 'GLB', 'VALIDATED', 3, $3, 'heuristic-v2', now())`, [randomUUID(), l.productId, l.root]);
+    }],
+  ])('a FINALISE queued before an admin decision (%s) ends ADMIN_DECIDED; the child never reaches review', async (_name, decide) => {
+    const r = await started();
+    const claimed = await claimRun(r.runId);
+    const nonce = randomUUID();
+    expect(await store.startFinalise({ ...claimed, mode: 'ENFORCED' }, 'NOTHING_TO_FIX', sha(`c1-${r.root}`), nonce)).toBe(true);
+    await decide(r);
+    expect(await worker.store.finishRefine(r.runId, nonce, { status: 'ADMIN_REVIEW', rejectionReason: null, triangleCount: 10, fileSize: 100 },
+      { state: 'COMPLETED', refine: { state: 'REFINED', runId: r.runId, mode: 'ENFORCED', stepsApplied: 1, ops: [{ op: 'close_hole' }] } }, 'NOTHING_TO_FIX')).toBe('ADMIN_DECIDED');
+    const [child] = await q('SELECT status, is_current, rejection_reason, triangle_count, repair_metadata FROM assets_3d WHERE id = $1', [r.child]);
+    expect(child).toMatchObject({ status: 'REJECTED', is_current: false, triangle_count: null });
+    expect(JSON.parse(child!.rejection_reason).issues).toEqual([{ code: 'REFINE_ADMIN_DECIDED', params: {} }]);
+    expect(child!.repair_metadata).toMatchObject({ state: 'REJECTED', rejectionCode: 'REFINE_ADMIN_DECIDED', enqueuePending: false,
+      refine: { state: 'RAW', reason: 'ADMIN_DECIDED', runId: r.runId, stepsApplied: 0, ops: [] } });
+    expect((await q('SELECT status, end_reason, worker_nonce FROM capture_refine_runs WHERE id = $1', [r.runId]))[0])
+      .toEqual({ status: 'DONE', end_reason: 'ADMIN_DECIDED', worker_nonce: null });
   });
 
   it('release delays the next claim; renew needs a live lease; an unapplied step is rejected', async () => {
@@ -264,61 +297,220 @@ describe('the API\'s turn and the worker\'s', () => {
   });
 });
 
-describe('lost jobs, the sweep, the daily count', () => {
-  it('a lost APPLY is enqueued once more, then goes back to the API as WORKER_LOST; a FINALISE twice lost fails the child', async () => {
+const runRow = async (runId: string): Promise<Row> => (await q(`SELECT status, worker_kind, worker_nonce, worker_tries, end_reason, worker_failure_code,
+    worker_enqueued_at IS NOT NULL AS enqueued, worker_started_at IS NOT NULL AS started, worker_lease_until IS NOT NULL AS leased, final_sha256 = base_sha256 AS c0
+  FROM capture_refine_runs WHERE id = $1`, [runId]))[0]!;
+const ago = (runId: string, column: 'worker_enqueued_at' | 'updated_at', minutes: number) =>
+  q(`UPDATE capture_refine_runs SET ${column} = ${UTC_NOW} - ($2::int * interval '1 minute') WHERE id = $1`, [runId, minutes]);
+
+describe('migration 20261116170000 (worker lease, first call, FINALISE tries)', () => {
+  it('a started job has a lease and is a worker wait; a FINALISE may have four tries, not five', async () => {
     const r = await started();
     const claimed = await claimRun(r.runId);
-    expect(await store.startApply(claimed, 1, { version: 'plan-v1', tier: 'T1', ops: [] } as never, randomUUID())).toBe(true);
-    // Not before 35 minutes of silence (a job may wait 15 at the queue gate and run 15).
-    await q(`UPDATE capture_refine_runs SET worker_enqueued_at = now() - interval '30 minutes' WHERE id = $1`, [r.runId]);
-    expect((await store.lostWorkerJobs(100)).map((j) => j.runId)).not.toContain(r.runId);
-    await q(`UPDATE capture_refine_runs SET worker_enqueued_at = now() - interval '36 minutes' WHERE id = $1`, [r.runId]);
-    const jobs = await store.lostWorkerJobs(100);
-    expect(jobs).toContainEqual({ type: 'refine-apply', runId: r.runId, nonce: expect.any(String) });
-    expect((await q('SELECT worker_tries FROM capture_refine_runs WHERE id = $1', [r.runId]))[0]!.worker_tries).toBe(2);
-    await q(`UPDATE capture_refine_runs SET worker_enqueued_at = now() - interval '36 minutes' WHERE id = $1`, [r.runId]);
-    await store.lostWorkerJobs(100);
-    expect((await q('SELECT status, worker_failure_code FROM capture_refine_runs WHERE id = $1', [r.runId]))[0]).toEqual({ status: 'API', worker_failure_code: 'WORKER_LOST' });
+    await expect(q(`UPDATE capture_refine_runs SET worker_started_at = now() WHERE id = $1`, [r.runId])).rejects.toThrow(/capture_refine_runs_worker_lease_check/);
+    await expect(q(`UPDATE capture_refine_runs SET worker_started_at = now(), worker_lease_until = now() WHERE id = $1`, [r.runId]))
+      .rejects.toThrow(/capture_refine_runs_worker_lease_check/);
+    const nonce = randomUUID();
+    expect(await store.startFinalise(claimed, 'AI_OFF', sha(`root-${r.root}`), nonce)).toBe(true);
+    await q(`UPDATE capture_refine_runs SET worker_tries = 4 WHERE id = $1`, [r.runId]);
+    await expect(q(`UPDATE capture_refine_runs SET worker_tries = 5 WHERE id = $1`, [r.runId])).rejects.toThrow(/capture_refine_runs_counts_check/);
+  });
 
-    // The API is down past the deadline: the worker's sweep finalises with c0 (mode unknown), then fails the child after two tries.
-    await q(`UPDATE capture_refine_runs SET deadline_at = now() - interval '11 minutes' WHERE id = $1`, [r.runId]);
+  it('both builds see the tables through the catalog probe', async () => {
+    const { refineTablesPresent } = await import('../src/capture-ai/refine-tables');
+    expect(await refineTablesPresent(prisma)).toBe(true);
+    expect(await worker.db.refineTablesPresent()).toBe(true);
+  });
+});
+
+describe('lost jobs, the sweep, the daily count', () => {
+  it('the lost-job clock runs from the job\'s start (its lease), never from its queue time; a lost APPLY is enqueued once more, then WORKER_LOST', async () => {
+    const r = await started();
+    const claimed = await claimRun(r.runId);
+    const nonce = randomUUID();
+    expect(await store.startApply(claimed, 1, { version: 'plan-v1', tier: 'T1', ops: [] } as never, nonce)).toBe(true);
+    // Handed to the worker but not yet in the queue: no enqueue time until the enqueue succeeded.
+    expect(await runRow(r.runId)).toMatchObject({ status: 'WORKER', enqueued: false, started: false });
+    await store.markEnqueued(r.runId, nonce);
+    expect(await runRow(r.runId)).toMatchObject({ enqueued: true });
+    // Queued for three hours (a busy queue, a gate behind asset jobs): not lost.
+    await ago(r.runId, 'worker_enqueued_at', 180);
+    expect((await store.lostWorkerJobs(100)).map((j) => j.runId)).not.toContain(r.runId);
+    // The worker starts it with a lease of its own task timeout (here 60 minutes) plus the margin: still not lost.
+    expect(await worker.store.startRefineJob(r.runId, randomUUID(), 3_900_000)).toBe(false);
+    expect(await worker.store.startRefineJob(r.runId, nonce, 3_900_000)).toBe(true);
+    expect((await store.lostWorkerJobs(100)).map((j) => j.runId)).not.toContain(r.runId);
+    expect((await worker.store.staleRefineRuns(100)).map((j: { runId: string }) => j.runId)).not.toContain(r.runId);
+    // The lease ran out: lost, enqueued once more with a new nonce (its start and enqueue time cleared).
+    await q(`UPDATE capture_refine_runs SET worker_lease_until = ${UTC_NOW} - interval '1 second' WHERE id = $1`, [r.runId]);
+    const jobs = await store.lostWorkerJobs(100);
+    const again = jobs.find((j) => j.runId === r.runId)!;
+    expect(again).toMatchObject({ type: 'refine-apply', nonce: expect.not.stringMatching(nonce) });
+    expect(await runRow(r.runId)).toMatchObject({ worker_tries: 2, enqueued: false, started: false, leased: false });
+    await store.markEnqueued(r.runId, again.nonce);
+    // A job that throws ends its lease at once.
+    expect(await worker.store.startRefineJob(r.runId, again.nonce, 3_900_000)).toBe(true);
+    await worker.store.expireRefineJob(r.runId, again.nonce);
+    await store.lostWorkerJobs(100);
+    expect(await runRow(r.runId)).toMatchObject({ status: 'API', worker_failure_code: 'WORKER_LOST', worker_nonce: null, started: false, leased: false });
+  });
+
+  it('a job that never started counts as lost only after the long bound (240 minutes)', async () => {
+    const r = await started();
+    const claimed = await claimRun(r.runId);
+    const nonce = randomUUID();
+    expect(await store.startApply(claimed, 1, { version: 'plan-v1', tier: 'T1', ops: [] } as never, nonce)).toBe(true);
+    await store.markEnqueued(r.runId, nonce);
+    await ago(r.runId, 'worker_enqueued_at', 239);
+    expect((await store.lostWorkerJobs(100)).map((j) => j.runId)).not.toContain(r.runId);
+    await ago(r.runId, 'worker_enqueued_at', 241);
+    expect((await store.lostWorkerJobs(100)).map((j) => j.runId)).toContain(r.runId);
+    expect(await runRow(r.runId)).toMatchObject({ worker_tries: 2 });
+  });
+
+  it('a failed enqueue is enqueued again with its nonce and costs no try (the API and the worker\'s sweep)', async () => {
+    const r = await started();
+    const claimed = await claimRun(r.runId);
+    const nonce = randomUUID();
+    expect(await store.startApply(claimed, 1, { version: 'plan-v1', tier: 'T1', ops: [] } as never, nonce)).toBe(true);
+    // Within the grace the enqueue may still be in flight: nothing.
+    expect((await store.lostWorkerJobs(100)).map((j) => j.runId)).not.toContain(r.runId);
+    await ago(r.runId, 'updated_at', 3);
+    expect(await store.lostWorkerJobs(100)).toContainEqual({ type: 'refine-apply', runId: r.runId, nonce });
+    await ago(r.runId, 'updated_at', 3);
+    expect(await worker.store.staleRefineRuns(100)).toContainEqual({ type: 'refine-apply', runId: r.runId, nonce });
+    expect(await runRow(r.runId)).toMatchObject({ worker_tries: 1, worker_nonce: nonce, enqueued: false });
+    await worker.store.markRefineEnqueued(r.runId, nonce);
+    expect(await runRow(r.runId)).toMatchObject({ enqueued: true });
+  });
+
+  it('the API down past the deadline: the sweep finalises with c0; a lost FINALISE is retried up to four tries, then the child FAILED', async () => {
+    const r = await started();
+    await q(`UPDATE capture_refine_runs SET deadline_at = ${UTC_NOW} - interval '11 minutes' WHERE id = $1`, [r.runId]);
     const swept = await worker.store.staleRefineRuns(100);
-    expect(swept.map((j: { runId: string }) => j.runId)).toContain(r.runId);
-    expect((await q('SELECT status, worker_kind, end_reason, final_sha256 = base_sha256 AS c0, worker_tries FROM capture_refine_runs WHERE id = $1', [r.runId]))[0])
-      .toEqual({ status: 'WORKER', worker_kind: 'FINALISE', end_reason: 'API_TIMEOUT', c0: true, worker_tries: 1 });
-    await q(`UPDATE capture_refine_runs SET worker_enqueued_at = now() - interval '30 minutes' WHERE id = $1`, [r.runId]);
-    await worker.store.staleRefineRuns(100);
-    expect((await q('SELECT worker_tries FROM capture_refine_runs WHERE id = $1', [r.runId]))[0]!.worker_tries).toBe(1);
-    await q(`UPDATE capture_refine_runs SET worker_enqueued_at = now() - interval '36 minutes' WHERE id = $1`, [r.runId]);
-    await worker.store.staleRefineRuns(100);
-    expect((await q('SELECT worker_tries FROM capture_refine_runs WHERE id = $1', [r.runId]))[0]!.worker_tries).toBe(2);
-    await q(`UPDATE capture_refine_runs SET worker_enqueued_at = now() - interval '36 minutes' WHERE id = $1`, [r.runId]);
-    await worker.store.staleRefineRuns(100);
-    expect((await q('SELECT status, end_reason FROM capture_refine_runs WHERE id = $1', [r.runId]))[0]).toEqual({ status: 'DONE', end_reason: 'WORKER_FAILED' });
-    const [child] = await q('SELECT status, repair_metadata FROM assets_3d WHERE id = $1', [r.child]);
+    const first = swept.find((j: { runId: string }) => j.runId === r.runId);
+    expect(first).toMatchObject({ type: 'refine-finalise' });
+    expect(await runRow(r.runId)).toMatchObject({ status: 'WORKER', worker_kind: 'FINALISE', end_reason: 'API_TIMEOUT', c0: true, worker_tries: 1, enqueued: false });
+    let nonce = first.nonce as string;
+    for (let tries = 1; tries <= 4; tries++) {
+      await worker.store.markRefineEnqueued(r.runId, nonce);
+      expect(await worker.store.startRefineJob(r.runId, nonce, 60_000)).toBe(true);
+      // Still within its lease: never replaced.
+      expect((await worker.store.staleRefineRuns(100)).map((j: { runId: string }) => j.runId)).not.toContain(r.runId);
+      await worker.store.expireRefineJob(r.runId, nonce);
+      const next = (await worker.store.staleRefineRuns(100)).find((j: { runId: string }) => j.runId === r.runId);
+      if (tries < 4) {
+        expect(next).toMatchObject({ type: 'refine-finalise' });
+        expect(await runRow(r.runId)).toMatchObject({ status: 'WORKER', worker_tries: tries + 1, started: false });
+        nonce = next.nonce;
+      } else expect(next).toBeUndefined();
+    }
+    expect(await runRow(r.runId)).toMatchObject({ status: 'DONE', end_reason: 'WORKER_FAILED', started: false, leased: false });
+    const [child] = await q('SELECT status, rejection_reason, repair_metadata FROM assets_3d WHERE id = $1', [r.child]);
     expect(child!.status).toBe('FAILED');
+    expect(JSON.parse(child!.rejection_reason).issues).toEqual([{ code: 'PROCESSING_FAILED', params: {} }]);
     expect(child!.repair_metadata).toMatchObject({ state: 'FAILED', refine: { state: 'RAW', reason: 'WORKER_FAILED' } });
   });
 
-  it('counts the vendor\'s other runs that made a call today', async () => {
+  it('counts the vendor\'s other runs that tried a call today: a stored INSPECT, or a first call that failed', async () => {
     const a = await started();
     const b = await started();
+    const c = await started();
     const before = await store.vendorRunsToday(ids.vendor, b.runId);
     const id = randomUUID();
     await q(`INSERT INTO capture_refine_steps(id, run_id, n, kind, operation_id) VALUES ($1, $2, 1, 'INSPECT', $3)`, [id, a.runId, `refine-${id}`]);
     expect(await store.vendorRunsToday(ids.vendor, b.runId)).toBe(before + 1);
     expect(await store.vendorRunsToday(ids.vendor, a.runId)).toBe(before);
+    // c's first call is about to be made (renew marks it), and fails: no INSPECT row, still counted; c itself knows it called.
+    const claimed = await claimRun(c.runId);
+    expect(claimed.calledBefore).toBe(false);
+    expect(await store.renew(claimed)).toBe(true);
+    expect(await store.vendorRunsToday(ids.vendor, b.runId)).toBe(before + 2);
+    expect(await store.release(claimed, 1000, { callFailures: 1 })).toBe(true);
+    await q(`UPDATE capture_refine_runs SET next_attempt_at = NULL WHERE id = $1`, [c.runId]);
+    expect((await claimRun(c.runId)).calledBefore).toBe(true);
   });
 });
 
 describe('the judge and the gate wait for an active run (R7.4)', () => {
-  it('lineage carries the run\'s deadline + 10 minutes while it is not DONE; the waiting queue holds the root', async () => {
+  it('lineage says "waiting" while the run is not DONE and its deadline + 10 minutes is ahead; the waiting queue holds the root', async () => {
     const r = await started();
-    const facts = await judges.lineage(r.root);
-    const [{ expected }] = await q(`SELECT (deadline_at + interval '10 minutes') AT TIME ZONE 'UTC' AS expected FROM capture_refine_runs WHERE id = $1`, [r.runId]) as [{ expected: Date }];
-    expect(facts!.refineWaitUntil?.getTime()).toBe(expected.getTime());
+    expect((await judges.lineage(r.root))!.refineWaiting).toBe(true);
     expect(await holds.waitingAssetIds(15, 1)).toContain(r.root);
-    await q(`UPDATE capture_refine_runs SET status = 'DONE', end_reason = 'NOTHING_TO_FIX', finished_at = now() WHERE id = $1`, [r.runId]);
-    expect((await judges.lineage(r.root))!.refineWaitUntil).toBeNull();
+    await q(`UPDATE capture_refine_runs SET deadline_at = ${UTC_NOW} - interval '11 minutes' WHERE id = $1`, [r.runId]);
+    expect((await judges.lineage(r.root))!.refineWaiting).toBe(false);
+    await q(`UPDATE capture_refine_runs SET deadline_at = ${UTC_NOW} + interval '5 minutes', status = 'DONE', end_reason = 'NOTHING_TO_FIX', finished_at = ${UTC_NOW} WHERE id = $1`, [r.runId]);
+    expect((await judges.lineage(r.root))!.refineWaiting).toBe(false);
+  });
+
+  it('a session in Europe/Istanbul (UTC+3): the deadline, the judge\'s wait and the evidence wait are decided by the database, with no offset', async () => {
+    // Its own client whose sessions run in Istanbul time, against rows written by the worker's and this file's sessions (their
+    // own zone): every refine statement writes and compares UTC wall time, so all of them agree. A comparison in Node, or with
+    // a bare now() against the zone-less columns, would be three hours off here.
+    const url = new URL(process.env.DATABASE_URL!);
+    url.searchParams.set('options', '-c TimeZone=Europe/Istanbul -c lock_timeout=5000');
+    const istanbul = new PrismaService({ get: () => url.href, isProduction: true, isTest: true } as unknown as AppConfigService);
+    await istanbul.$connect();
+    try {
+      const [setting] = await istanbul.$queryRaw<{ tz: string }[]>`SELECT current_setting('TimeZone') AS tz`;
+      expect(setting?.tz).toBe('Europe/Istanbul');
+      const iStore = new CaptureRefineStore(istanbul);
+      const iJudges = new CaptureJudgeStore(istanbul);
+      const r = await started();
+      // As the worker wrote it (deadline 20 minutes ahead, created now): waiting, deadline not passed, evidence wait not over.
+      expect((await iJudges.lineage(r.root))!.refineWaiting).toBe(true);
+      // Every other API run is pushed an hour ahead by this file's session; the Istanbul session must not see them as due.
+      await q(`UPDATE capture_refine_runs SET next_attempt_at = ${UTC_NOW} + interval '1 hour' WHERE id <> $1 AND status = 'API'`, [r.runId]);
+      const fresh = await iStore.claim(8);
+      expect(fresh).toMatchObject({ id: r.runId, deadlinePassed: false, evidenceWaitOver: false });
+      expect(await iStore.release(fresh!, 1000)).toBe(true);
+      // Written by the Istanbul session: created 9 minutes ago (evidence wait of 8 over), deadline 5 minutes ahead.
+      await istanbul.$executeRaw`UPDATE capture_refine_runs SET created_at = (now() AT TIME ZONE 'UTC') - interval '9 minutes',
+        deadline_at = (now() AT TIME ZONE 'UTC') + interval '5 minutes', next_attempt_at = NULL WHERE id = ${r.runId}`;
+      const claimed = await iStore.claim(8);
+      expect(claimed).toMatchObject({ id: r.runId, deadlinePassed: false, evidenceWaitOver: true });
+      expect((await iJudges.lineage(r.root))!.refineWaiting).toBe(true);
+      expect(await iStore.release(claimed!, 1000)).toBe(true);
+      // Written by this file's session: created 7 minutes ago, deadline 11 minutes past (its wait over).
+      await q(`UPDATE capture_refine_runs SET created_at = ${UTC_NOW} - interval '7 minutes', deadline_at = ${UTC_NOW} - interval '11 minutes',
+        next_attempt_at = NULL WHERE id = $1`, [r.runId]);
+      const again = await iStore.claim(8);
+      expect(again).toMatchObject({ id: r.runId, deadlinePassed: true, evidenceWaitOver: false });
+      expect((await iJudges.lineage(r.root))!.refineWaiting).toBe(false);
+      expect(await iStore.release(again!, 1000)).toBe(true);
+    } finally {
+      await istanbul.$disconnect();
+    }
+  });
+});
+
+describe('the rollback of 20261116160000, step 1 (in a transaction that is rolled back)', () => {
+  it('fails every unfinished refine child, with or without a run row, with a JSON code the apps render; nothing else', async () => {
+    const withRun = await started();
+    const waiting = await lineage();
+    await q(`UPDATE assets_3d SET status = 'PENDING' WHERE id = $1`, [waiting.child]);
+    const v2 = randomUUID();
+    await q(`INSERT INTO assets_3d(id, product_id, tier, source_format, status, version, repair_source_asset_id, repair_algorithm_version, updated_at)
+      VALUES ($1, $2, 'TIER3_VENDOR_SCAN', 'GLB', 'CONVERTING', 3, $3, 'heuristic-v2', now())`, [v2, waiting.productId, waiting.root]);
+    const file = readFileSync(resolve(__dirname, '../prisma/rollbacks/20261116160000_capture_refine.sql'), 'utf8');
+    const from = file.indexOf('UPDATE assets_3d a SET status = \'FAILED\'');
+    const step1 = file.slice(from, file.indexOf(';', from) + 1);
+    expect(step1).toContain("repair_algorithm_version = 'refine-v1'");
+    expect(step1.endsWith("'VALIDATING');")).toBe(true);
+    await q('BEGIN');
+    try {
+      await q(step1);
+      const rows = await q(`SELECT id, status, rejection_reason, repair_metadata FROM assets_3d WHERE id = ANY($1::text[])`, [[withRun.child, waiting.child, v2, waiting.root]]);
+      const byId = Object.fromEntries(rows.map((row) => [row.id, row]));
+      for (const id of [withRun.child, waiting.child]) {
+        expect(byId[id]!.status).toBe('FAILED');
+        expect(JSON.parse(byId[id]!.rejection_reason).issues).toEqual([{ code: 'PROCESSING_FAILED', params: {} }]);
+        expect(byId[id]!.repair_metadata).toMatchObject({ state: 'FAILED', enqueuePending: false, refine: { state: 'RAW', reason: 'WORKER_FAILED' } });
+      }
+      expect(byId[v2]!.status).toBe('CONVERTING');
+      expect(byId[waiting.root]!.status).toBe('ADMIN_REVIEW');
+    } finally {
+      await q('ROLLBACK');
+    }
   });
 });

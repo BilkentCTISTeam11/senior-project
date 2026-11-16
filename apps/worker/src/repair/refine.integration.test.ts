@@ -50,6 +50,8 @@ function boxAround(frame: Frame, view: View, point: number[], half = 0.04): [num
 
 describe.skipIf(!enabled)('OC-11 slice 2a refinement T1 operations (Blender)', () => {
   let body = Buffer.alloc(0);
+  let cloud = Buffer.alloc(0);
+  let plates = Buffer.alloc(0);
   let sledOnSlab = Buffer.alloc(0);
   beforeAll(async () => {
     expect(process.env.BLENDER_MODE, 'run with BLENDER_MODE=local').toBe('local');
@@ -57,34 +59,43 @@ describe.skipIf(!enabled)('OC-11 slice 2a refinement T1 operations (Blender)', (
     await execFileAsync('blender', ['--background', '--python-exit-code', '1', '--python', here('fixtures/generate_refine_fixtures.py'), '--', dir],
       { timeout: 240_000, maxBuffer: 32 * 1024 * 1024 });
     body = await normalised(await readFile(join(dir, 'body_with_faults.glb')));
+    cloud = await normalised(await readFile(join(dir, 'debris_cloud.glb')));
+    plates = await normalised(await readFile(join(dir, 'box_with_plates.glb')));
     await execFileAsync('blender', ['--background', '--python-exit-code', '1', '--python', here('fixtures/generate_floor_fixtures.py'), '--', dir],
       { timeout: 240_000, maxBuffer: 32 * 1024 * 1024 });
     sledOnSlab = await readFile(join(dir, 'sled_on_slab.glb'));
   }, 600_000);
 
-  it('removes the loose speck without AI, closes the front hole, caps the tube end; the step checks pass', async () => {
+  it('removes the inner speck without AI but keeps the one that sets a bound, closes the front hole, caps the tube end', async () => {
     const { applyRefineT1, renderCandidate } = await import('./refine.js');
     const frame = await frameOf(body);
-    // The product's own size (box and tube); the loose speck makes the scan deeper than declared.
-    const declared = { width: 0.7, depth: 0.5, height: 0.5 };
+    // About the product's own size (box and tube); the loose speck behind it makes the scan deeper.
+    const declared = { width: 0.7, depth: 0.55, height: 0.5 };
 
     const debris = await applyRefineT1(body, [{ id: 'd1', op: 'remove_debris', regions: [] }], frame, null);
-    expect(debris.metrics.operations[0]).toMatchObject({ op: 'remove_debris', status: 'APPLIED' });
+    expect(debris.metrics.operations[0]).toMatchObject({ op: 'remove_debris', status: 'APPLIED', targetCount: 1 });
     expect(debris.metrics.operations[0]!.targets).toHaveLength(1);
+    expect(debris.metrics.operations[0]!.targets[0]!.centroid[2]).toBeCloseTo(frame.min[2]! + 0.25 + 0.30, 2);
     expect(debris.metrics.operations[0]!.removedFaces).toBeGreaterThan(0);
     const c0 = await normalised(debris.glb);
     const c0Frame = await frameOf(c0);
-    expect(c0Frame.depth).toBeCloseTo(0.5, 2);
+    // Rule 19: without a cited frame the speck that sets the back bound stays; the size is the input's.
+    expect(c0Frame.depth).toBeCloseTo(frame.depth, 3);
+    // PREPARE's checks: strict bounds (no removed piece explains a shrink).
     const debrisChecks = refineStepChecks({ declared, base: frame, candidate: c0Frame,
-      issues: validateGlb(await inspectGlb(await readGlb(c0)), c0.length, DEFAULT_ASSET_BUDGET, declared), metrics: debris.metrics,
-      removed: debris.metrics.operations[0]!.targets.map((t) => ({ min: t.min!, max: t.max! })), baseExtent: frame });
+      issues: validateGlb(await inspectGlb(await readGlb(c0)), c0.length, DEFAULT_ASSET_BUDGET, declared), metrics: debris.metrics });
     expect(debrisChecks.filter((c) => !c.ok)).toEqual([]);
     expect(checksPassed(debrisChecks)).toBe(true);
+    // With the closed side named at the back, even the inner speck (behind the box) stays.
+    const suspect = await applyRefineT1(body, [{ id: 'd1', op: 'remove_debris', regions: [] }], frame, 'back');
+    expect(suspect.metrics.operations[0]).toMatchObject({ status: 'REFUSED' });
+    expect(['SETS_BOUND', 'ON_SUSPECT_SIDE']).toContain(suspect.metrics.operations[0]!.code);
+    expect(suspect.metrics.sourceFaces.removed).toBe(0);
 
     // In c0 (normalised: centred on x and z, standing on y = 0) the box's left face is min x, its front face min z, and the
-    // tube's open end max x.
+    // tube's open end max x, at the box's middle depth (the kept speck makes the frame deeper behind it).
     const hole = [c0Frame.min[0]! + 0.25, 0.25, c0Frame.min[2]!];
-    const tubeEnd = [c0Frame.max[0]!, 0.25, (c0Frame.min[2]! + c0Frame.max[2]!) / 2];
+    const tubeEnd = [c0Frame.max[0]!, 0.25, c0Frame.min[2]! + 0.25];
     const result = await applyRefineT1(c0, [
       { id: 'o1', op: 'close_hole', regions: [{ view: 'front', box: boxAround(c0Frame, 'front', hole, 0.08) }] },
       { id: 'o2', op: 'cap_tube_end', regions: [{ view: 'right', box: boxAround(c0Frame, 'right', tubeEnd) }] },
@@ -110,7 +121,60 @@ describe.skipIf(!enabled)('OC-11 slice 2a refinement T1 operations (Blender)', (
       expect([meta.width, meta.height, meta.format], view).toEqual([512, 512, 'png']);
       expect(views[view].length).toBeLessThanOrEqual(480 * 1024);
     }
+
+    // The bound-setting speck, located with a frame (remove_piece): a box that covers only part of it is refused; a box
+    // around all of it removes it, and the step checks accept the shrink of the axis its extent reached.
+    const speck = [(c1Frame.min[0]! + 0.25), 0.25, c1Frame.max[2]! - 0.01];
+    const [cx, cy] = project(c1Frame, 'back', speck);
+    const partly = await applyRefineT1(c1, [{ id: 'o1', op: 'remove_piece', regions: [{ view: 'back', box: [cx - 0.1, cy - 0.1, cx - 0.015, cy + 0.1] }] }], c1Frame, null);
+    expect(partly.metrics.operations[0]).toMatchObject({ status: 'REFUSED', code: 'PARTLY_IN_REGION' });
+    const whole = await applyRefineT1(c1, [{ id: 'o1', op: 'remove_piece', regions: [{ view: 'back', box: boxAround(c1Frame, 'back', speck, 0.05) }] }], c1Frame, null);
+    expect(whole.metrics.operations[0]).toMatchObject({ status: 'APPLIED', targetCount: 1 });
+    const c2 = await normalised(whole.glb);
+    const c2Frame = await frameOf(c2);
+    expect(c2Frame.depth).toBeCloseTo(0.5, 2);
+    const extent = whole.metrics.operations[0]!.extent!;
+    const pieceChecks = refineStepChecks({ declared, base: c1Frame, candidate: c2Frame,
+      issues: validateGlb(await inspectGlb(await readGlb(c2)), c2.length, DEFAULT_ASSET_BUDGET, declared), metrics: whole.metrics,
+      removed: [extent], baseExtent: c1Frame });
+    expect(pieceChecks.filter((c) => !c.ok)).toEqual([]);
   }, 900_000);
+
+  it('more than 64 loose specks: all removed, 64 listed with the count and their extent, and the metrics parse', async () => {
+    const { applyRefineT1 } = await import('./refine.js');
+    const frame = await frameOf(cloud);
+    const result = await applyRefineT1(cloud, [{ id: 'd1', op: 'remove_debris', regions: [] }], frame, null);
+    const op = result.metrics.operations[0]!;
+    expect(op).toMatchObject({ status: 'APPLIED', targetCount: 70 });
+    expect(op.targets).toHaveLength(64);
+    expect(result.metrics.sourceFaces.removed).toBe(op.removedFaces);
+    expect(op.extent!.min[0]).toBeGreaterThan(frame.min[0]!);
+    expect(op.extent!.max[0]).toBeLessThan(frame.max[0]!);
+    const out = await frameOf(await normalised(result.glb));
+    expect(out.width).toBeCloseTo(frame.width, 3);
+  }, 600_000);
+
+  it('a step removes at most 5 % of the surface: the second plate of two is refused', async () => {
+    const { applyRefineT1 } = await import('./refine.js');
+    const frame = await frameOf(plates);
+    const x = frame.max[0]!;
+    const z = (frame.min[2]! + frame.max[2]!) / 2;
+    const plateBox = (low: number): [number, number, number, number] => {
+      const corners = [[x, low, z - 0.1], [x, low + 0.2, z + 0.1]].map((p) => project(frame, 'right', p));
+      const xs = corners.map((c) => c[0]);
+      const ys = corners.map((c) => c[1]);
+      return [Math.min(...xs) - 0.02, Math.min(...ys) - 0.02, Math.max(...xs) + 0.02, Math.max(...ys) + 0.02];
+    };
+    const result = await applyRefineT1(plates, [
+      { id: 'o1', op: 'remove_piece', regions: [{ view: 'right', box: plateBox(0.02) }] },
+      { id: 'o2', op: 'remove_piece', regions: [{ view: 'right', box: plateBox(0.28) }] },
+    ], frame, null);
+    const byId = Object.fromEntries(result.metrics.operations.map((o) => [o.id, o]));
+    expect(byId.o1).toMatchObject({ status: 'APPLIED', targetCount: 1 });
+    expect(byId.o2).toMatchObject({ status: 'REFUSED', code: 'REMOVAL_TOO_LARGE' });
+    expect(result.metrics.sourceFaces.removed).toBe(byId.o1!.removedFaces);
+    expect(byId.o2!.removedFaces).toBe(0);
+  }, 600_000);
 
   it('never acts on the suspected closed side, and never on the largest component', async () => {
     const { applyRefineT1 } = await import('./refine.js');

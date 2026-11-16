@@ -6,25 +6,31 @@ import { vendorRefinement } from './refine-projection';
 
 /** OC-11 slice 2a: the judge and the score gate judge the final model (R7.4), the refine keys, the vendor's coded state. */
 const on = { reviewStorage: true };
-const now = Date.UTC(2026, 10, 16, 12);
 
 describe('OC-11 slice 2a: the judge waits for a refining lineage (R7.4)', () => {
-  const refining = { ...rootLineage([childOf('CONVERTING')]), refineWaitUntil: new Date(now + 60_000) };
+  // `refineWaiting` is the database's answer (the run not DONE and its deadline + 10 minutes not passed, against now()).
+  const refining = { ...rootLineage([childOf('CONVERTING')]), refineWaiting: true };
   it('a root whose refined child is still running waits, even after the 20 minutes of a repair child', () => {
-    expect(judgeTarget(refining, { ...on, childWaitOver: true, now })).toEqual({ kind: 'wait' });
-    expect(judgeTarget(refining, { ...on, now })).toEqual({ kind: 'wait' });
+    expect(judgeTarget(refining, { ...on, childWaitOver: true })).toEqual({ kind: 'wait' });
+    expect(judgeTarget(refining, on)).toEqual({ kind: 'wait' });
   });
   it('after the run\'s deadline + 10 minutes the root is judged alone, as before', () => {
-    expect(judgeTarget(refining, { ...on, childWaitOver: true, now: now + 120_000 })).toMatchObject({ kind: 'judge', judgeKind: 'ROOT' });
+    expect(judgeTarget({ ...refining, refineWaiting: false }, { ...on, childWaitOver: true })).toMatchObject({ kind: 'judge', judgeKind: 'ROOT' });
   });
   it('without an active run nothing changes: the 20-minute wait still holds and then ends', () => {
     const plain = rootLineage([childOf('CONVERTING')]);
-    expect(judgeTarget(plain, { ...on, now })).toEqual({ kind: 'wait' });
-    expect(judgeTarget(plain, { ...on, childWaitOver: true, now })).toMatchObject({ kind: 'judge', judgeKind: 'ROOT' });
+    expect(judgeTarget(plain, on)).toEqual({ kind: 'wait' });
+    expect(judgeTarget(plain, { ...on, childWaitOver: true })).toMatchObject({ kind: 'judge', judgeKind: 'ROOT' });
   });
   it('the refined child in review supersedes the root; a refined child that ended rejected leaves the root to be judged', () => {
-    expect(judgeTarget({ ...rootLineage([childOf('ADMIN_REVIEW')]), refineWaitUntil: null }, on)).toEqual({ kind: 'skip', reason: 'SUPERSEDED' });
-    expect(judgeTarget({ ...rootLineage([childOf('REJECTED', false)]), refineWaitUntil: null }, on)).toMatchObject({ kind: 'judge', judgeKind: 'ROOT' });
+    expect(judgeTarget({ ...rootLineage([childOf('ADMIN_REVIEW')]), refineWaiting: false }, on)).toEqual({ kind: 'skip', reason: 'SUPERSEDED' });
+    expect(judgeTarget({ ...rootLineage([childOf('REJECTED', false)]), refineWaiting: false }, on)).toMatchObject({ kind: 'judge', judgeKind: 'ROOT' });
+  });
+  it('R7.4.3: a refined child in review without its after views is still the final model: the root is not judged as if it were', () => {
+    const refined = { ...childOf('ADMIN_REVIEW', false), repairMetadata: { ...childOf('ADMIN_REVIEW', false).repairMetadata, refine: { state: 'REFINED' } } };
+    expect(judgeTarget(rootLineage([refined]), on)).toEqual({ kind: 'skip', reason: 'SUPERSEDED' });
+    // A repair child of v2 without after views keeps today's rule (the root is judged).
+    expect(judgeTarget(rootLineage([childOf('ADMIN_REVIEW', false)]), on)).toMatchObject({ kind: 'judge', judgeKind: 'ROOT' });
   });
 });
 

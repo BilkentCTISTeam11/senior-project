@@ -9,8 +9,14 @@ six renders the model's regions refer to (glTF bounds, as render.py frames them)
 operations, each with its regions. Everything here is in glTF coordinates (Y up), as the analysis is.
 
 Operations. Each is found on the welded copy of the model as it came in, then applied; a refused one changes nothing:
-  remove_debris  (no AI; PREPARE) every component with less than 0.5 % of the surface, at least 2 cm from the largest
-  remove_piece   the component(s) a region names: never the largest, at most 5 % of the surface, visible in that view
+  remove_debris  (no AI; PREPARE) every component with less than 0.5 % of the surface, at least 2 cm from the largest, that
+                 sets none of the model's bounds (within 1 cm of the frame's min or max on any axis) and does not lie on the
+                 suspected closed side: no frame is cited, so a piece that decides the size is never removed (rule 19, R4)
+  remove_piece   the component(s) a region names: never the largest, at most 5 % of the surface, visible in that view and
+                 wholly inside the region's box (a piece the region only partly covers is refused)
+Every removal of a step together is at most REMOVAL_MAX_SHARE of the surface (an operation that would pass it is refused
+whole). The metrics list at most MAX_TARGETS targets per operation (the largest first) with the count and the union extent
+of every removed component, so the step checks still see each axis a removal reached.
   close_hole     the largest visible boundary loop a region names: a patch relaxed to the ring (not a flat lid), one colour
                  sampled from the texture around the ring; added area <= 1.3 x the ring's spanning area, inside its box + 1 cm
   cap_tube_end   a small, flat, near-circular loop a region names (<= 6 cm across, plane residual <= 2 mm): a flat cap whose
@@ -26,6 +32,12 @@ VIEW_DIRECTIONS = {'front': (0, 0, -1), 'back': (0, 0, 1), 'left': (-1, 0, 0), '
 DEBRIS_SHARE = 0.005
 DEBRIS_GAP = 0.02
 PIECE_MAX_SHARE = 0.05
+# Every removal of one step together (debris and pieces), as a share of the surface.
+REMOVAL_MAX_SHARE = 0.05
+# A component this close (m) to the frame's min or max on an axis sets that bound (refine-checks.ts: half its 2 cm tolerance).
+BOUND_TOLERANCE = 0.01
+# Targets listed per operation in the metrics (refine-contracts.ts `refineOpResultSchema`); the rest are counted.
+MAX_TARGETS = 64
 HOLE_MAX_GROWTH = 1.3
 HOLE_BOX_MARGIN = 0.01
 HOLE_RELAX_ITERATIONS = 40
@@ -161,6 +173,14 @@ def loop_in_region(tree, loop, region):
 def target_summary(kind, centroid, area, extra):
     return dict(kind=kind, centroid=[round(c, 5) for c in centroid], area=area, **extra)
 
+def sets_bound(group):
+    """Whether the component reaches the frame's min or max on any axis (its removal could change the model's size)."""
+    return any(group['min'][a] <= FRAME['min'][a] + BOUND_TOLERANCE or group['max'][a] >= FRAME['max'][a] - BOUND_TOLERANCE for a in range(3))
+
+def wholly_in_region(group, region):
+    """Every vertex of the component projects inside the region's box (with the box's own slack)."""
+    return all(in_box(project(region['view'], v.co), region['box']) for v in {v for f in group['faces'] for v in f.verts})
+
 def oriented_ring(loop):
     """The ring in the order a new surface must traverse it (opposite to the retained faces), or None (mixed winding)."""
     vertices, edges = loop['vertices'], loop['edges']
@@ -295,14 +315,22 @@ try:
         regions = [r for r in operation.get('regions', []) if r.get('view') in VIEW_DIRECTIONS]
         if op == 'remove_debris':
             chosen = []
+            refused = None
             for group in groups[1:]:
                 if group['area'] >= DEBRIS_SHARE * total or group['index'] in removed_groups or body_tree is None:
                     continue
                 gap = min((nearest_distance(body_tree, v.co) for f in group['faces'] for v in f.verts), default=0.0)
-                if gap >= DEBRIS_GAP:
+                if gap < DEBRIS_GAP:
+                    continue
+                # No frame is cited: a piece that decides a bound, or lies on the suspected side, stays (rule 19).
+                if sets_bound(group):
+                    refused = 'SETS_BOUND'
+                elif on_suspect_side(group['centroid']):
+                    refused = refused or 'ON_SUSPECT_SIDE'
+                else:
                     chosen.append(group)
             if not chosen:
-                result['code'] = 'NO_TARGET'
+                result['code'] = refused or 'NO_TARGET'
                 continue
         elif op == 'remove_piece':
             if not regions:
@@ -314,7 +342,8 @@ try:
                 if group['index'] in removed_groups:
                     continue
                 needed = min(REGION_MIN_FACES, max(1, len(group['faces']) // 2))
-                if not any(in_box(project(r['view'], group['centroid']), r['box']) and region_faces(tree, group, r) >= needed for r in regions):
+                named = [r for r in regions if in_box(project(r['view'], group['centroid']), r['box']) and region_faces(tree, group, r) >= needed]
+                if not named:
                     continue
                 if group['index'] == 0:
                     refused = 'LARGEST_COMPONENT'
@@ -322,6 +351,8 @@ try:
                     refused = 'PIECE_TOO_LARGE'
                 elif on_suspect_side(group['centroid']):
                     refused = 'ON_SUSPECT_SIDE'
+                elif not any(wholly_in_region(group, r) for r in named):
+                    refused = 'PARTLY_IN_REGION'
                 else:
                     chosen.append(group)
             if not chosen:
@@ -330,12 +361,20 @@ try:
         else:
             chosen = None
         if chosen is not None:
+            step_removed = sum(groups[index]['area'] for index in removed_groups)
+            if step_removed + sum(group['area'] for group in chosen) > REMOVAL_MAX_SHARE * total:
+                result['code'] = 'REMOVAL_TOO_LARGE'
+                continue
+            chosen.sort(key=lambda g: -g['area'])
             for group in chosen:
                 removed_groups[group['index']] = operation['id']
-                result['targets'].append(target_summary('component', group['centroid'], group['area'],
-                                                        dict(faces=len(group['faces']), min=group['min'], max=group['max'])))
+                if len(result['targets']) < MAX_TARGETS:
+                    result['targets'].append(target_summary('component', group['centroid'], group['area'],
+                                                            dict(faces=len(group['faces']), min=group['min'], max=group['max'])))
                 result['removedFaces'] += len(group['faces'])
                 result['removedArea'] += group['area']
+            result['targetCount'] = len(chosen)
+            result['extent'] = dict(min=[min(g['min'][a] for g in chosen) for a in range(3)], max=[max(g['max'][a] for g in chosen) for a in range(3)])
             result['status'] = 'APPLIED'
             continue
         if op not in ('close_hole', 'cap_tube_end'):

@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import type { StoredJudgement } from './judge-answer';
+import { refineTablesPresent } from './refine-tables';
 import {
   JUDGE_PRODUCT_DAILY, JUDGE_VENDOR_BUDGET_CODE, JUDGE_VENDOR_DAILY, underAdminCap, underDailyCaps, type JudgeLineage, type JudgeSkipReason,
 } from './judge-rules';
@@ -112,9 +113,11 @@ export class CaptureJudgeStore {
     if (!row) return null;
     const children = row.repair_source_asset_id !== null ? [] : await this.prisma.$queryRaw<{ id: string; status: string; repair_source_asset_id: string; repair_metadata: unknown }[]>`
       SELECT id, status::text AS status, repair_source_asset_id, repair_metadata FROM assets_3d WHERE repair_source_asset_id = ${row.id}`;
-    // OC-11 slice 2a (R7.4): the end of the wait for the lineage's active refinement run, if any.
-    const [refine] = row.repair_source_asset_id !== null ? [] : await this.prisma.$queryRaw<{ wait_until: Date | null }[]>`
-      SELECT max(deadline_at) + interval '10 minutes' AS wait_until FROM capture_refine_runs WHERE root_asset_id = ${row.id} AND status <> 'DONE'`;
+    // OC-11 slice 2a (R7.4): whether the lineage's refinement run is active and its wait (deadline + 10 minutes) not over,
+    // decided by the database against now(); not read on a database without the refine tables.
+    const [refine] = row.repair_source_asset_id !== null || !(await refineTablesPresent(this.prisma)) ? [] : await this.prisma.$queryRaw<{ waiting: boolean }[]>`
+      SELECT EXISTS (SELECT 1 FROM capture_refine_runs WHERE root_asset_id = ${row.id} AND status <> 'DONE'
+        AND deadline_at + interval '10 minutes' > (now() AT TIME ZONE 'UTC')) AS waiting`;
     return {
       asset: {
         id: row.id, status: row.status, tier: row.tier, repairSourceAssetId: row.repair_source_asset_id, repairMetadata: row.repair_metadata,
@@ -123,7 +126,7 @@ export class CaptureJudgeStore {
         categoryId: row.category_id, categoryName: row.category_name ?? '', vendorId: row.vendor_id, vendorStatus: row.vendor_status,
       },
       children: children.map((child) => ({ id: child.id, status: child.status, repairSourceAssetId: child.repair_source_asset_id, repairMetadata: child.repair_metadata })),
-      refineWaitUntil: refine?.wait_until ?? null,
+      refineWaiting: refine?.waiting === true,
     };
   }
 

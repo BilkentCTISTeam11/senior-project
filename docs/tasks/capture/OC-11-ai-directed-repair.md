@@ -1366,8 +1366,10 @@ sha256; answer, plan, result, renders; verdict; ledger operation id `refine-<ste
 rollback `prisma/rollbacks/20261116160000_capture_refine.sql` (unfinished children FAILED, tables dropped). New
 `REPAIR_ALGORITHM_VERSIONS` value `refine-v1` (text column, no migration). Database check written, not run:
 `apps/api/test/capture-refine.db-check.ts` (`pnpm --filter @keyif/api test:capture-refine-db:reviewed`, a disposable database).
-The worker's `pendingRepairJobs` and every API process of this build read the new table: the migration must run first (the
-`migrate` service does, before `api` and `worker` start).
+Review fixes add migration `20261116170000_capture_refine_worker_lease` (with its rollback, to run before the first one's):
+`worker_started_at`, `worker_lease_until`, `first_call_at`, `worker_tries` up to 4, and a CHECK that a started job has a lease.
+No statement of this build names the refine tables until a catalog probe (`to_regclass` and the new column; `refine-tables.ts`,
+worker `db.ts`) finds them, so the build may start before its migration and the order does not matter (see "Review fixes").
 
 **Flow.**
 1. *Checkpoint (worker `pipeline.ts`).* With the flag, every root vendor scan analysed by v2 gets one `refine-v1` child in place
@@ -1408,18 +1410,30 @@ The worker's `pendingRepairJobs` and every API process of this build read the ne
    otherwise GLB, mobile GLB, USDZ, the 256 px `before`/`after` review pair in one frame, `afterAnalysis`, and ADMIN_REVIEW with
    `repair_metadata.refine` (state, run, mode, end reason, the ops that were applied and accepted with their finding, code, part
    and cited frames). Guarded by nonce and by the child still being the refining child.
-8. *Recovery.* A job counts as lost only after 35 min of silence (its wait at the photo-model queue's gate, at most 15 min, plus
-   its own run, at most `REPAIR_TASK_TIMEOUT_MS`, 15 min, and a margin), so a slow job is never replaced while it works. API: a
-   lost job is re-enqueued once (new nonce) while the deadline + 10 min has not passed; an APPLY lost twice is a rejected step
-   (`WORKER_LOST`). Worker sweep (every 30 s): a run in the API's turn 10 min after its deadline, or an APPLY lost after it, is
-   finalised with the accepted candidate (if the API had it in `on`) or c0, `API_TIMEOUT`; a lost FINALISE is re-enqueued once,
-   and after its second try the child is FAILED (`REFINE_WORKER_FAILED`). An admin who approves or rejects the lineage during a
-   run ends it with the uploaded scan itself (`REFINE_ADMIN_DECIDED`), never a new version in review. Known limit: a run on a
-   busy server can end well after its 20 minutes.
+8. *Recovery* (as amended by the review fixes). The worker writes `worker_started_at` and `worker_lease_until` (its own
+   `REPAIR_TASK_TIMEOUT_MS`, up to 60 min, which also aborts the job, plus 5 min) under the nonce when a job leaves the queue and
+   the gate; a job that throws ends its lease at once. A started job is lost when its lease ran out; a job that never started
+   only after 240 min (a backstop for a job Redis lost: a queued job is not working, and replacing it would only queue the new
+   one behind it and cost a try). Queue time never counts. `worker_enqueued_at` is written only once the job is in the queue: a
+   failed enqueue is enqueued again with the same nonce after 2 min, by the API or the worker's sweep, and costs no try. API: a
+   lost job is re-enqueued (new nonce) while the deadline + 10 min has not passed; an APPLY lost on its second try is a
+   rejected step (`WORKER_LOST`). Worker sweep (every 30 s): a run in the API's turn 10 min after its deadline, or an APPLY
+   lost after it, is finalised with the accepted candidate (if the API had it in `on`) or c0, `API_TIMEOUT`; a lost FINALISE is
+   re-enqueued up to four tries in all, so a refined candidate is not discarded because a worker restarted; after its fourth
+   is lost the child is FAILED (`PROCESSING_FAILED`, `refine.state = RAW`, `WORKER_FAILED`). FINALISE reads the lineage again
+   in the child's own UPDATE, after locking the product row (an approval locks it) and the root row: an admin who approved a
+   version of the lineage or rejected the root, even while the FINALISE job was queued, ends the run `ADMIN_DECIDED` and the
+   child REJECTED `REFINE_ADMIN_DECIDED` with the uploaded scan shown, never a new version in review (files already uploaded
+   for it stay unreferenced in the bucket). Known limit: a run on a busy server can end well after its 20 minutes.
 
 **refine.py** (Blender, concatenated after `analyse.py` and repair.py's definitions, cut at its main section's first line). A
 region maps to targets through render.py's own orthographic camera (frame centre, 1.15 x the largest side) and a visibility
-ray per sample. `remove_piece`: components in a region, never the largest, at most 5 % of the surface. `close_hole`: the
+ray per sample. `remove_debris` (PREPARE, no frame): never a component that sets one of the bounds (within 1 cm of the frame's
+min or max on an axis) or lies on the suspected side; none at all when PREPARE turned the scan (side unknown); its step checks
+keep the strict 2 cm bound. `remove_piece`: components in a region, never the largest, at most 5 % of the surface, wholly inside
+the region's box (`PARTLY_IN_REGION` otherwise). All removals of a step together at most 5 % of the surface
+(`REMOVAL_TOO_LARGE`). At most 64 targets listed per operation (largest first) with `targetCount` and the union `extent`, which
+the bounds check uses. `close_hole`: the
 largest visible boundary loop in a region; concentric rows from the ring to its centre, inner vertices relaxed (40 Laplacian
 passes, the ring fixed), one colour sampled from the texture around the ring (repair.py's `neighbour_colour`); added area <=
 1.3 x the ring's spanning area, inside the ring's box + 1 cm, crossing no retained surface. `cap_tube_end`: a loop <= 6 cm
@@ -1430,17 +1444,24 @@ except a removal that set the input's bound on that axis (or 5 cm on a slab's cu
 than the input's; source faces left = input minus the removed components; something applied.
 
 **Caps (rule 33 a), in code before every call** (`refineCap`): this run's ledger spend + one call's worst case (0.36 USD on
-Opus: 40 000 prompt tokens written to the cache, 8 000 out) over 1 USD -> `SCAN_CAP`; a run that has made no call yet while
-the vendor has 10 other runs with a call today (UTC) -> `VENDOR_DAILY_CAP`; this month's `capture-refine` spend + the worst
+Opus: 40 000 prompt tokens written to the cache, 8 000 out) over 1 USD -> `SCAN_CAP` (a call whose ledger row cannot be read
+puts the run at its cap; the month's ledger unreadable ends the run `SCAN_CAP` without a call); a run that has not tried a call
+yet while the vendor has 10 other runs that tried one today (UTC; `first_call_at`, set right before the first call whatever its
+outcome, so a failed first call counts) -> `VENDOR_DAILY_CAP`; this month's `capture-refine` spend + the worst
 case over min(120 USD, the capture ceiling) -> `LAYER_MONTHLY_CAP`; then the client's own ceilings. Past any cap the run is
 finalised with c0 (clean-up without AI). The final judgement and the gate's confirmation are not refine calls and are not
 capped by these. `capture-refine` has its own ledger line on the costs page.
 
-**The gate on the final model (R7.4).** `CaptureJudgeStore.lineage` reads the lineage's active run; `judgeTarget` waits while a
-run is not DONE, up to its deadline + 10 min, even past the judge's 20 minutes, so the root is no longer judged (and held)
-while it is being refined; the refined child in review supersedes it and is judged with before and after; a raw end leaves the
-root to be judged as before. The gate's waiting queue holds a lineage while its run is active. INSPECT calls are not
-judgements: no `afterJudgement`, no judge caps, no vendor advice.
+**The gate on the final model (R7.4).** `CaptureJudgeStore.lineage` asks the database whether the lineage's run is active and
+its deadline + 10 min still ahead (`refineWaiting`, compared with now() in SQL, as the run's `deadline_passed` and the evidence
+wait, so neither the API's clock nor the session's time zone matters); `judgeTarget` waits while it is, even past the judge's 20
+minutes, so the root is no longer judged (and held) while it is being refined; the refined child in review supersedes it and is
+judged with before and after; a raw end leaves the root to be judged as before. R7.4.3, chosen: a refined child
+(`refine.state = REFINED`) in review whose `after` views FINALISE could not render also supersedes the root (the root is not
+judged as if it were final) and cannot be judged itself, so the lineage gets no AI judgement and the gate does not hold it (as
+for any judge failure); the admin reviews it as before the judge. A v2 child without after views keeps today's rule. The
+gate's waiting queue holds a lineage while its run is active. INSPECT calls are not judgements: no `afterJudgement`, no judge
+caps, no vendor advice.
 
 **Projections.** Admin `GET admin/assets/:id` carries `refine` (for a refined child, or a root's newest run): status, mode, end
 reason, steps applied, spend, and per step before/after views (five-minute links), the score, the located findings, each
@@ -1476,6 +1497,29 @@ en as drafted in R8), none added to a locale file. The admin lines of R8 are not
     phone**: the web lists the newest version, so a refined child that changed nothing reads as a rejected version, and the
     phone's 10-minute poll text ("10 dakika") is no longer true while a run lasts up to 20 minutes. *(Slice 2b below builds
     them.)*
+16. **Fixed in the review (was a deviation from rule 19 and R4):** the debris removal without AI (PREPARE) could delete a
+    piece that set a bound with no cited frame, and its step check then allowed any shrink on that axis. Now it never removes
+    a bound-setting piece or one on the suspected side, does nothing on a turned scan, and its bounds check is strict.
+
+**Review fixes of `f729ee7c` (2026-11-16, not committed).** (1) FINALISE re-reads the lineage under locks: an admin decision
+taken while it was queued ends the run `ADMIN_DECIDED` (Recovery above). (2) Lost jobs count from the job's start and lease,
+never from queue time; never-started bound 240 min; FINALISE up to four tries; failed enqueues retried with their nonce
+without a try (Recovery above; new migration). (3) The rollback of `20261116160000` fails every unfinished `refine-v1` child,
+with or without a run row, with `{"issues":[{"code":"PROCESSING_FAILED"}]}` (a code the web and phone render) and
+`refine.state = RAW`; run the new migration's rollback first. (4) Debris without a frame: deviation 16. Minors: a step's
+removals capped at 5 % of the surface, no partly covered piece, >64 targets aggregated; the waits in SQL; each enqueue
+guarded (API batch, worker sweep, repair jobs); the ledger caps; R7.4.3 as chosen above.
+
+**Production with the flags off, and the deploy order.** Behaviour changes with every refine flag off: the vendor capture
+ceiling's default is 50 USD (rule 33 a, owner-approved); `capture-refine` appears as a (zero) line in the capture costs; the
+vendor asset responses carry `refinement: null`. Nothing makes a run. The refine tables are read only once the catalog probe
+finds them (then by the API's 15 s claim and lost-job query, the worker's 30 s sweep and repair reconciliation, the judge's
+lineage and the gate's waiting queue when those are on, and the admin's asset view): on empty tables these find nothing.
+Deliberately not gated on `SCAN_REFINE_ENABLED`/`CAPTURE_REFINE` themselves: a run made while a flag was on must still be
+finished after it is switched off (the rollback order relies on it), and the probe already makes the order of build and
+migration irrelevant. Deploy order: the usual one (`migrate` runs both migrations, then `api` and `worker` start); a build that
+starts first simply does not read the tables until they exist. Rollback order: flags off, wait for runs to end (or accept
+step 1's FAILED children), deploy the older build, run `20261116170000`'s rollback, then `20261116160000`'s.
 
 **Tests.** API unit: `refine-schema.spec.ts`, `refine-plan.spec.ts`, `refine.runner.spec.ts` (a scripted fake model: first look,
 accepted and rejected steps, watch, the step cap, every gate and cap, busy/timeout/invalid answers, admin decided, deadline, a

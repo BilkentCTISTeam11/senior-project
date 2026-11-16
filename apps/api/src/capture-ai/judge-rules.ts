@@ -103,10 +103,11 @@ export interface JudgeLineage {
   /** The repair children of the asset when it is a root; empty for a child. */
   children: { id: string; status: string; repairSourceAssetId: string | null; repairMetadata: unknown }[];
   /**
-   * OC-11 slice 2a (R7.4): while the lineage's refinement run is not DONE, the end of the judge's wait for it (its deadline +
-   * 10 minutes, the worker sweep's line); null or absent when no run is active.
+   * OC-11 slice 2a (R7.4): the lineage's refinement run is not DONE and its wait (its deadline + 10 minutes, the worker
+   * sweep's line) is not over. Computed by the database against now() (`CaptureJudgeStore.lineage`), so neither the API's
+   * clock nor the session's time zone matters; absent or false when no run is active.
    */
-  refineWaitUntil?: Date | null;
+  refineWaiting?: boolean;
 }
 
 export type JudgeSkipReason = 'ASSET_DECIDED' | 'NOT_REVIEWABLE' | 'EVIDENCE_GONE' | 'SUPERSEDED';
@@ -130,8 +131,12 @@ export type JudgeTarget =
  *    processing: `hold` (the runner tries again later, without counting the attempt, until the evidence set is gone);
  *  - a root whose repair child is in review with an `after` manifest: SUPERSEDED (the child is judged, before and after in one
  *    call); a root whose child is still processing: wait; a root with no child, or whose child failed or was rejected: judged alone.
+ *  - OC-11 slice 2a (R7.4.3): a root whose refined child (`repair_metadata.refine.state` REFINED) is in review WITHOUT an
+ *    `after` manifest (FINALISE could not render it): SUPERSEDED as well. The refined child is the final model; the root is not
+ *    judged as if it were, and the child cannot be judged without its after views, so the lineage has no AI judgement and the
+ *    gate does not hold it (every failure of the judge lets a scan through); the admin reviews it as before the judge.
  */
-export function judgeTarget(lineage: JudgeLineage, options: { reviewStorage: boolean; childWaitOver?: boolean; now?: number }): JudgeTarget {
+export function judgeTarget(lineage: JudgeLineage, options: { reviewStorage: boolean; childWaitOver?: boolean }): JudgeTarget {
   const asset = lineage.asset;
   if (asset.status === 'VALIDATED' || (asset.status === 'REJECTED' && asset.reviewedById !== null)) return { kind: 'skip', reason: 'ASSET_DECIDED' };
   const processing = PROCESSING.includes(asset.status);
@@ -149,14 +154,21 @@ export function judgeTarget(lineage: JudgeLineage, options: { reviewStorage: boo
   if (!before) return { kind: 'skip', reason: 'NOT_REVIEWABLE' };
   const children = lineage.children.filter((child) => child.repairSourceAssetId === asset.id);
   if (children.some((child) => child.status === 'VALIDATED')) return { kind: 'skip', reason: 'ASSET_DECIDED' };
-  if (children.some((child) => child.status === 'ADMIN_REVIEW' && reviewManifestEntries(child, 'after'))) return { kind: 'skip', reason: 'SUPERSEDED' };
+  if (children.some((child) => child.status === 'ADMIN_REVIEW' && (reviewManifestEntries(child, 'after') || refinedChild(child)))) {
+    return { kind: 'skip', reason: 'SUPERSEDED' };
+  }
   if (children.some((child) => PROCESSING.includes(child.status))) {
     // OC-11 slice 2a (R7.4): a refined child is the final model; the root is not judged while its run lasts (up to its deadline
     // + 10 minutes), whatever the 20 minutes of `childWaitOver` say. After that the root is judged alone, as before.
-    const refining = lineage.refineWaitUntil != null && (options.now ?? Date.now()) < lineage.refineWaitUntil.getTime();
-    if (refining || options.childWaitOver !== true) return { kind: 'wait' };
+    if (lineage.refineWaiting === true || options.childWaitOver !== true) return { kind: 'wait' };
   }
   return { kind: 'judge', judgeKind: 'ROOT', renders: { before, after: null } };
+}
+
+/** OC-11 slice 2a: a child carrying the refined model (FINALISE wrote `refine.state = REFINED`). */
+function refinedChild(child: { repairMetadata: unknown }): boolean {
+  const refine = (child.repairMetadata as { refine?: { state?: unknown } } | null | undefined)?.refine;
+  return refine?.state === 'REFINED';
 }
 
 /**

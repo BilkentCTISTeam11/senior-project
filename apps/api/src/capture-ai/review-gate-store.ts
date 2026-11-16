@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { JUDGE_FLAW_CODES, type JudgeFlawCode } from './codes';
+import { refineTablesPresent } from './refine-tables';
 import { REVIEW_GATE_RULE_VERSION, type GateJudgement, type ReviewHold, type ReviewHoldMode } from './review-gate';
 
 interface HoldRow {
@@ -96,6 +97,12 @@ export class ReviewGateStore {
    * lineage waits longer than `waitMinutes` after its last enrolment, or the lease of a call in flight.
    */
   async waitingAssetIds(waitMinutes: number, requiredConsentVersion: number): Promise<string[]> {
+    // OC-11 slice 2a: the refine table is named only once it exists (`refine-tables.ts`).
+    const refining = await refineTablesPresent(this.prisma)
+      ? Prisma.sql`EXISTS (
+            SELECT 1 FROM capture_refine_runs rr WHERE rr.root_asset_id = l.root_id AND rr.status <> 'DONE'
+              AND rr.deadline_at + interval '10 minutes' > (now() AT TIME ZONE 'UTC'))`
+      : Prisma.sql`false`;
     const rows = await this.prisma.$queryRaw<{ id: string }[]>`
       WITH lineage AS (
         SELECT a.id, COALESCE(a.repair_source_asset_id, a.id) AS root_id
@@ -106,9 +113,7 @@ export class ReviewGateStore {
       WHERE NOT EXISTS (SELECT 1 FROM capture_review_holds h WHERE h.root_asset_id = l.root_id)
         AND (
           -- OC-11 slice 2a (R7.4 4): the lineage's refinement run is active (until its deadline + 10 minutes).
-          EXISTS (
-            SELECT 1 FROM capture_refine_runs rr WHERE rr.root_asset_id = l.root_id AND rr.status <> 'DONE'
-              AND rr.deadline_at + interval '10 minutes' > now())
+          ${refining}
           OR EXISTS (
             SELECT 1 FROM capture_judgements j WHERE j.root_asset_id = l.root_id AND j.status = 'PENDING'
               AND (j.lease_until > now() OR j.created_at > now() - (${waitMinutes}::int * interval '1 minute')))

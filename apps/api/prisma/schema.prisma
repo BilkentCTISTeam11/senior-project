@@ -1504,9 +1504,16 @@ model CaptureRefineRun {
   /// `APPLY` or `FINALISE` while status is WORKER.
   workerKind        String?   @map("worker_kind")
   workerNonce       String?   @map("worker_nonce")
+  /// 1 or 2 for an APPLY, 1 to 4 for a FINALISE (a lost FINALISE is enqueued again up to three times).
   workerTries       Int       @default(0) @map("worker_tries")
+  /// When the job was enqueued; null between handing the run to the worker and a successful enqueue.
   workerEnqueuedAt  DateTime? @map("worker_enqueued_at")
   workerFailureCode String?   @map("worker_failure_code")
+  /// When the worker actually started the job (after its queue wait), and its lease: REPAIR_TASK_TIMEOUT_MS plus a margin.
+  workerStartedAt   DateTime? @map("worker_started_at")
+  workerLeaseUntil  DateTime? @map("worker_lease_until")
+  /// Right before the run's first INSPECT call, whatever its outcome (the vendor's daily count).
+  firstCallAt       DateTime? @map("first_call_at")
   createdAt         DateTime  @default(now()) @map("created_at")
   updatedAt         DateTime  @default(now()) @map("updated_at")
   finishedAt        DateTime? @map("finished_at")

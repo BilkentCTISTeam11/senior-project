@@ -114,9 +114,10 @@ export class CaptureRefineRunner implements OnApplicationBootstrap, OnModuleDest
 
   private async run(): Promise<RefineOutcome[]> {
     const outcomes: RefineOutcome[] = [];
-    for (const job of await this.store.lostWorkerJobs()) await this.jobs.enqueue(job);
+    // Each on its own (`enqueue` catches): one Redis error does not drop the rest of the batch.
+    for (const job of await this.store.lostWorkerJobs()) await this.enqueue(job);
     for (let i = 0; i < REFINE_RUNS_PER_TICK && !this.stopped; i++) {
-      const run = await this.store.claim();
+      const run = await this.store.claim(this.settings.evidenceWaitMinutes);
       if (!run) break;
       outcomes.push(await this.process(run));
     }
@@ -172,17 +173,23 @@ export class CaptureRefineRunner implements OnApplicationBootstrap, OnModuleDest
     // Evidence and consent (R7.5): the newest live set at the required version, its uploader's grant now.
     const set = judgeEvidence(await this.evidence.forAsset(run.rootAssetId), this.judgements.requiredConsentVersion);
     if (!set) {
-      const waited = Date.now() - run.createdAt.getTime() >= settings.evidenceWaitMinutes * 60_000;
-      return waited ? this.finish(run, 'EVIDENCE_MISSING') : ((await this.store.release(run, REFINE_RETRY_MS)) ? 'delayed' : 'lost');
+      // The evidence wait is measured by the database against now() (the claim's `evidenceWaitOver`), as the deadline.
+      return run.evidenceWaitOver ? this.finish(run, 'EVIDENCE_MISSING') : ((await this.store.release(run, REFINE_RETRY_MS)) ? 'delayed' : 'lost');
     }
     if (!(await this.uploaderConsentHolds(set))) return this.finish(run, 'CONSENT_MISSING');
-    // The caps (rule 33 a), before anything is read.
+    // The caps (rule 33 a), before anything is read. A run counts toward the vendor's daily number from its first try of a
+    // call (`calledBefore`, also when that call failed). The month's ledger unreadable: no call (as at the cap).
     const model = modelForFeature('capture-refine', this.config);
     const worstCase = refineWorstCaseMicroUsd(model);
-    const calledBefore = steps.some((s) => s.kind === 'INSPECT');
+    const calledBefore = run.calledBefore || steps.some((s) => s.kind === 'INSPECT');
+    let monthSpent: bigint;
+    try { monthSpent = await this.usage.monthlySpendMicroUsd({ features: ['capture-refine'] }); }
+    catch {
+      this.log.warn(`Refine run ${run.id}: the month's ledger could not be read; no call (as at the cap).`);
+      return this.finish(run, 'SCAN_CAP');
+    }
     const cap = refineCap({
-      settings, worstCase, spent: run.spentMicroUsd,
-      monthSpent: await this.usage.monthlySpendMicroUsd({ features: ['capture-refine'] }),
+      settings, worstCase, spent: run.spentMicroUsd, monthSpent,
       captureCeiling: this.config.aiCapture.monthlyBudgetMicroUsd,
       vendorRunsToday: calledBefore ? 0 : await this.store.vendorRunsToday(vendorId, run.id), calledBefore,
     });
@@ -231,8 +238,8 @@ export class CaptureRefineRunner implements OnApplicationBootstrap, OnModuleDest
       // The judge's failure table (`judgeFailureOf`): `delay` (busy, rate limited) is tried again without counting; `retry`
       // (timeout, 5xx, broken stream) counts, and the second ends the run; `fail` (refusal, truncation, invalid output,
       // configuration) ends it at once. A budget refusal ends it with BUDGET_CEILING. A failed call's ledger row (the worst
-      // case when it may have been billed) is added to the run's spend.
-      const spentMicroUsd = run.spentMicroUsd + await this.costOf(operationId);
+      // case when it may have been billed) is added to the run's spend; a ledger that cannot be read puts the run at its cap.
+      const spentMicroUsd = this.spentAfter(run, await this.costOf(operationId));
       const { code, failure } = judgeFailureOf(error);
       if (code === 'AI_BUDGET_EXCEEDED') return this.finish({ ...run, spentMicroUsd }, 'BUDGET_CEILING');
       if (failure.action === 'delay' && !this.stopped) {
@@ -244,6 +251,7 @@ export class CaptureRefineRunner implements OnApplicationBootstrap, OnModuleDest
       return (await this.store.release(run, REFINE_RETRY_MS, { callFailures: failures, spentMicroUsd })) ? 'delayed' : 'lost';
     }
     const cost = await this.costOf(operationId);
+    const spentMicroUsd = this.spentAfter(run, cost);
 
     // R6.3: the APPLY this INSPECT judged is accepted or rejected now.
     let verdict: { n: number; accepted: boolean; code: string | null; outSha256: string | null } | null = null;
@@ -254,11 +262,11 @@ export class CaptureRefineRunner implements OnApplicationBootstrap, OnModuleDest
       verdict = { n: appliedStep.n, accepted: decided.accepted, code: decided.accepted ? null : decided.code, outSha256: candidate };
     }
     const n = run.step + 1;
-    const stored = await this.store.recordInspect(run, { id: stepId, n, inSha256: candidate, answer, model: answeredBy, costMicroUsd: cost, evidenceId: set.id,
-      versions: { prompt: REFINE_PROMPT_VERSION, schema: REFINE_SCHEMA_VERSION, plan: REFINE_PLAN_VERSION } }, verdict);
+    const stored = await this.store.recordInspect(run, { id: stepId, n, inSha256: candidate, answer, model: answeredBy, costMicroUsd: cost, spentMicroUsd,
+      evidenceId: set.id, versions: { prompt: REFINE_PROMPT_VERSION, schema: REFINE_SCHEMA_VERSION, plan: REFINE_PLAN_VERSION } }, verdict);
     if (!stored) return 'lost';
     const accepted = verdict?.accepted === true;
-    const next: ClaimedRefineRun = { ...run, step: n, spentMicroUsd: run.spentMicroUsd + cost, callFailures: 0,
+    const next: ClaimedRefineRun = { ...run, step: n, spentMicroUsd, callFailures: 0, calledBefore: true,
       acceptedSha256: accepted ? candidate : run.acceptedSha256, stepsApplied: run.stepsApplied + (accepted ? 1 : 0) };
     return this.plan(next, await this.store.steps(run.id));
   }
@@ -295,15 +303,33 @@ export class CaptureRefineRunner implements OnApplicationBootstrap, OnModuleDest
     return 'finalise';
   }
 
-  /** A failed enqueue is not lost: the run waits as WORKER and `lostWorkerJobs` enqueues it again after 15 minutes. */
+  /**
+   * A failed enqueue is not lost and costs no try: the run waits as WORKER with no enqueue time, and `lostWorkerJobs` (or the
+   * worker's sweep) enqueues the same job (same nonce) again after a short grace. The enqueue time is written only once the
+   * job is in the queue.
+   */
   private async enqueue(job: RefineJob): Promise<void> {
-    try { await this.jobs.enqueue(job); }
-    catch (error) { this.log.warn(`Refine run ${job.runId}: ${job.type} not enqueued (${(error as Error)?.name ?? 'error'}); retried later.`); }
+    try {
+      await this.jobs.enqueue(job);
+    } catch (error) {
+      this.log.warn(`Refine run ${job.runId}: ${job.type} not enqueued (${(error as Error)?.name ?? 'error'}); retried later.`);
+      return;
+    }
+    try { await this.store.markEnqueued(job.runId, job.nonce); }
+    catch { this.log.warn(`Refine run ${job.runId}: enqueue time not written; the job is enqueued again with its nonce.`); }
   }
 
-  private async costOf(operationId: string): Promise<bigint> {
+  /** The call's ledger cost, or null when the ledger cannot be read. */
+  private async costOf(operationId: string): Promise<bigint | null> {
     try { return (await this.usage.operationUsage(operationId)).costMicroUsd; }
-    catch { return 0n; }
+    catch { return null; }
+  }
+
+  /** The run's spend after a call: its cost added, or (cost unknown) at least the scan's cap, so no further call is made. */
+  private spentAfter(run: ClaimedRefineRun, cost: bigint | null): bigint {
+    if (cost !== null) return run.spentMicroUsd + cost;
+    const cap = this.settings.scanCapMicroUsd;
+    return run.spentMicroUsd > cap ? run.spentMicroUsd : cap;
   }
 
   private async uploaderConsentHolds(set: EvidenceSet): Promise<boolean> {

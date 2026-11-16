@@ -1,7 +1,7 @@
 import { ASSET_QUEUE, ASSET_JOB_OPTIONS, repairJobId, ROOM_CAPTURE_QUEUE, type ValidateRoomCaptureJob, type AssetJob } from '@keyif/jobs';
-import { PHOTO_MODEL_QUEUE, REFINE_FINALISE_JOB, REFINE_JOB_OPTIONS, refineJobId, type PhotoModelJob } from '@keyif/jobs/photo-model';
+import { PHOTO_MODEL_QUEUE, REFINE_JOB_OPTIONS, refineJobId, type PhotoModelJob } from '@keyif/jobs/photo-model';
 import { handleRefineJob } from './refine-jobs.js';
-import { staleRefineRuns } from './refine-store.js';
+import { markRefineEnqueued, staleRefineRuns } from './refine-store.js';
 import { Queue, Worker } from 'bullmq';
 import { Redis } from 'ioredis';
 import { mkdir } from 'node:fs/promises';
@@ -60,11 +60,19 @@ let repairSweeping: Promise<void> | undefined;
 const sweepRepairs = () => {
   if (shuttingDown || repairSweeping) return;
   const pending = (async () => {
-    for (const job of await pendingRepairJobs(20)) await enqueueRepairJob(job);
-    // OC-11 slice 2a: refinement runs past their deadline (the API down, a job lost) are finalised with what they have.
-    for (const { runId, nonce } of await staleRefineRuns(10)) {
-      const job = { type: REFINE_FINALISE_JOB, runId, nonce } as const;
-      await photoModelQueue.add(job.type, job, { ...REFINE_JOB_OPTIONS, jobId: refineJobId(job) });
+    // Each enqueue on its own: one Redis error does not drop the rest of the batch (the next sweep finds it again).
+    for (const job of await pendingRepairJobs(20)) {
+      try { await enqueueRepairJob(job); }
+      catch { log.warn({ assetId: job.assetId }, 'repair job not enqueued; retried next interval'); }
+    }
+    // OC-11 slice 2a: refinement runs past their deadline (the API down) or whose job is lost are finalised with what they
+    // have; a job whose earlier enqueue failed is enqueued again with its nonce. A job's enqueue time is written only once it
+    // is in the queue, so a failed enqueue costs no try (`refine-store.ts`).
+    for (const job of await staleRefineRuns(10)) {
+      try {
+        await photoModelQueue.add(job.type, job, { ...REFINE_JOB_OPTIONS, jobId: refineJobId(job) });
+        await markRefineEnqueued(job.runId, job.nonce);
+      } catch { log.warn({ runId: job.runId, type: job.type }, 'refine job not enqueued; retried next interval'); }
     }
   })();
   repairSweeping = pending;

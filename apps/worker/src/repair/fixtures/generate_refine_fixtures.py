@@ -9,7 +9,13 @@ Sizes in metres; comments give glTF coordinates (Y up), the code builds Blender 
   - a 10 x 10 cm hole in its front face (glTF z = -0.25, centred at x = 0, y = 0.25),
   - a closed horizontal tube (radius 2 cm) from its right face (x = 0.25) to x = 0.45 at y = 0.25, z = 0, whose far end is
     open (a tube cut end),
-  - a 1 cm loose sphere at x = 0, y = 0.25, z = 0.40 (in front of nothing, 15 cm behind the back face: debris).
+  - a 1 cm loose sphere at x = 0, y = 0.25, z = 0.40 (in front of nothing, 15 cm behind the back face): a piece that sets the
+    model's back bound, so the clean-up without AI keeps it (rule 19) and only a located `remove_piece` removes it,
+  - a 1 cm loose sphere at x = 0.1, y = 0.1, z = 0.30 (5 cm behind the back face, inside every bound, hidden from the front):
+    debris the clean-up without AI removes.
+- debris_cloud: a closed 0.5 m box with 70 loose 3 mm specks inside it (more than the 64 targets the metrics list).
+- box_with_plates: a closed 0.5 m box with two loose 0.2 x 0.2 m plates beside its right face (x = 0.40), one low, one high;
+  each about 2.5 % of the surface, the two together over the 5 % a step may remove.
 """
 import bpy, bmesh, sys, os
 from mathutils import Matrix, Vector
@@ -76,11 +82,60 @@ assert len(far) == 1, len(far)
 bmesh.ops.delete(bm, geom=far, context='FACES_ONLY')
 link('tube', bm, steel)
 
-# The debris: glTF (0, 0.25, 0.40) is Blender (0, -0.40, 0.25).
+# The loose piece that sets the back bound: glTF (0, 0.25, 0.40) is Blender (0, -0.40, 0.25).
 bm = bmesh.new()
 bmesh.ops.create_icosphere(bm, subdivisions=2, radius=0.01, matrix=Matrix.Translation((0, -0.40, 0.25)))
 link('debris', bm, dust)
 
-path = os.path.join(out_dir, 'body_with_faults.glb')
-bpy.ops.export_scene.gltf(filepath=path, export_format='GLB', export_apply=True, export_yup=True)
-print('KEYIF_REFINE_FIXTURE', 'body_with_faults', os.path.getsize(path), flush=True)
+# The debris inside every bound: glTF (0.1, 0.1, 0.30) is Blender (0.1, -0.30, 0.1).
+bm = bmesh.new()
+bmesh.ops.create_icosphere(bm, subdivisions=2, radius=0.01, matrix=Matrix.Translation((0.1, -0.30, 0.1)))
+link('inner_debris', bm, dust)
+
+
+def export(name):
+    path = os.path.join(out_dir, name + '.glb')
+    bpy.ops.export_scene.gltf(filepath=path, export_format='GLB', export_apply=True, export_yup=True)
+    print('KEYIF_REFINE_FIXTURE', name, os.path.getsize(path), flush=True)
+
+
+def clear():
+    for obj in list(bpy.data.objects):
+        bpy.data.objects.remove(obj, do_unlink=True)
+
+
+def closed_box():
+    bm = bmesh.new()
+    bmesh.ops.create_cube(bm, size=0.5)
+    bmesh.ops.subdivide_edges(bm, edges=bm.edges[:], cuts=4, use_grid_fill=True)
+    bmesh.ops.translate(bm, verts=bm.verts[:], vec=Vector((0, 0, 0.25)))
+    link('box', bm, wood)
+
+
+export('body_with_faults')
+
+# debris_cloud: 70 specks (5 x 7 x 2) well inside the box, each at least 10 cm from its faces.
+clear()
+closed_box()
+for i in range(5):
+    for j in range(7):
+        for k in range(2):
+            bm = bmesh.new()
+            bmesh.ops.create_icosphere(bm, subdivisions=1, radius=0.003,
+                                       matrix=Matrix.Translation((-0.1 + 0.05 * i, -0.12 + 0.04 * j, 0.2 + 0.1 * k)))
+            link('speck', bm, dust)
+export('debris_cloud')
+
+# box_with_plates: two one-sided 0.2 x 0.2 m plates facing +x at glTF x = 0.40, z from -0.1 to 0.1; the low one from
+# y = 0.02 to 0.22, the high one from y = 0.28 to 0.48 (Blender: x, y = -z, z = y).
+clear()
+closed_box()
+for name, low in (('plate_low', 0.02), ('plate_high', 0.28)):
+    bm = bmesh.new()
+    corners = [bm.verts.new((0.40, y, z)) for y, z in ((-0.1, low), (0.1, low), (0.1, low + 0.2), (-0.1, low + 0.2))]
+    face = bm.faces.new(corners)
+    bm.normal_update()
+    if face.normal.x < 0:
+        face.normal_flip()
+    link(name, bm, steel)
+export('box_with_plates')

@@ -21,7 +21,9 @@ import { ConversionError, fullGlbObjectKey, glbToUsdz, mobileGlbObjectKey, usdzO
 import { type RepairTarget } from './db.js';
 import { buildMobileDerivative, computeBounds, computeHeightMap, inspectGlb, normalizeGlb, readGlb, validateGlb, writeGlb } from './glb.js';
 import { issueReason } from './reason.js';
-import { acceptedApplySteps, finishRefine, recordApplyResult, refineWork, startRefineRun, type RefineStepRow } from './refine-store.js';
+import {
+  acceptedApplySteps, expireRefineJob, finishRefine, recordApplyResult, REFINE_JOB_LEASE_MARGIN_MS, refineWork, startRefineJob, startRefineRun, type RefineStepRow,
+} from './refine-store.js';
 import { analyseScanV2 } from './repair/analyse.js';
 import { analysisReportV2Schema, boundsSchema, renderManifestSchema, REPAIR_STRATEGY_MISMATCH, sha256, VIEWS, type AnalysisReport, type AnalysisReportV2, type DeclaredSize, type View } from './repair/contracts.js';
 import { assertRepairQualityV2, RepairQualityError } from './repair/heuristic.js';
@@ -121,16 +123,19 @@ export async function prepareRefine(job: RepairAssetJob, target: RepairTarget, t
       log.info({ assetId: job.assetId, code }, 'refine PREPARE: v2 strategy refused; c0 starts from the root');
     }
   }
-  // 2. Tiny debris, without AI (R4 remove_piece: components <= 0.5 % of the surface, >= 2 cm from the body).
+  // 2. Tiny debris, without AI (R4 remove_piece: components <= 0.5 % of the surface, >= 2 cm from the body). No frame is
+  // cited here, so (rule 19, R4 "refused when the piece defines a bound and no frame is cited") refine.py never removes a
+  // piece that sets one of the candidate's bounds or lies on the suspected closed side, and the step checks keep the strict
+  // 2 cm bound (no removed piece explains a shrink). A turned scan's closed side is unknown in its frame: no debris then.
   const closedSide = closedSideOf(target.repairMetadata, turned);
-  try {
+  if (closedSide === 'TURNED') steps.push({ op: 'remove_debris', outcome: 'REFUSED', code: 'SIDE_UNKNOWN' });
+  else try {
     const frame = await boundsOf(c0);
-    const debris = await applyRefineT1(c0, [{ id: 'd1', op: 'remove_debris', regions: [] }], frame, closedSide === 'TURNED' ? null : closedSide, signal);
+    const debris = await applyRefineT1(c0, [{ id: 'd1', op: 'remove_debris', regions: [] }], frame, closedSide, signal);
     if (debris.metrics.operations[0]?.status === 'APPLIED') {
       const bytes = await normalised(debris.glb);
       const checks = refineStepChecks({ declared, base: sizeOf(frame), candidate: sizeOf(await boundsOf(bytes)),
-        issues: validateGlb(await inspectGlb(await readGlb(bytes)), bytes.length, budget, declared), metrics: debris.metrics,
-        removed: debris.metrics.operations[0].targets.flatMap((t) => (t.min && t.max ? [{ min: t.min, max: t.max }] : [])), baseExtent: frame });
+        issues: validateGlb(await inspectGlb(await readGlb(bytes)), bytes.length, budget, declared), metrics: debris.metrics });
       if (checksPassed(checks)) {
         c0 = bytes;
         steps.push({ op: 'remove_debris', outcome: 'APPLIED' });
@@ -229,8 +234,10 @@ async function applyStep(job: RefineJob, log: pino.Logger, signal: AbortSignal):
         declared, base: sizeOf(baseRenders.frame), candidate: sizeOf(await boundsOf(outcome.glb)),
         issues: validateGlb(await inspectGlb(doc), outcome.glb.length, budget, declared),
         ...(outcome.result.kind === 'refine-t1' ? { metrics: outcome.result as never } : {}),
-        removed: ((outcome.result.operations ?? []) as { status: string; targets?: { min?: number[]; max?: number[] }[] }[])
-          .filter((o) => o.status === 'APPLIED').flatMap((o) => (o.targets ?? []).flatMap((t) => (t.min && t.max ? [{ min: t.min, max: t.max }] : []))),
+        // Each removal's union extent (it covers every removed component, also past the 64 listed targets).
+        removed: ((outcome.result.operations ?? []) as { status: string; extent?: { min: number[]; max: number[] }; targets?: { min?: number[]; max?: number[] }[] }[])
+          .filter((o) => o.status === 'APPLIED')
+          .flatMap((o) => (o.extent ? [o.extent] : (o.targets ?? []).flatMap((t) => (t.min && t.max ? [{ min: t.min, max: t.max }] : [])))),
         baseExtent: baseRenders.frame,
         ...(typeof outcome.result.slabAxis === 'string' ? { slabAxis: outcome.result.slabAxis as keyof Size } : {}),
       });
@@ -358,12 +365,27 @@ async function finaliseStep(job: RefineJob, log: pino.Logger, signal: AbortSigna
   log.info({ runId: run.id, done, warnings }, 'refine-finalise: refined child in review');
 }
 
-/** The photo-model queue's refine branch: one payload, parsed strictly; a payload that does not parse is dropped. */
+/**
+ * The photo-model queue's refine branch: one payload, parsed strictly; a payload that does not parse is dropped. Called once
+ * the job leaves the queue and the gate: it writes the job's start and lease (this worker's `REPAIR_TASK_TIMEOUT_MS`, which
+ * also aborts the job, plus a margin) under its nonce, so the lost-job rule counts from here, never from the queue time. A job
+ * that throws ends its lease at once, so the sweep (or the API) replaces it without waiting for the lease.
+ */
 export async function handleRefineJob(payload: unknown, log: pino.Logger): Promise<{ status: string }> {
   const parsed = refineJobSchema.safeParse(payload);
   if (!parsed.success) { log.warn('refine job payload refused'); return { status: 'REFUSED' }; }
+  const job = parsed.data;
+  if (!(await startRefineJob(job.runId, job.nonce, config.REPAIR_TASK_TIMEOUT_MS + REFINE_JOB_LEASE_MARGIN_MS))) {
+    log.info({ runId: job.runId, type: job.type }, 'refine job: the run no longer waits for this job');
+    return { status: 'DONE' };
+  }
   const signal = AbortSignal.timeout(config.REPAIR_TASK_TIMEOUT_MS);
-  if (parsed.data.type === 'refine-apply') await applyStep(parsed.data, log, signal);
-  else await finaliseStep(parsed.data, log, signal);
+  try {
+    if (job.type === 'refine-apply') await applyStep(job, log, signal);
+    else await finaliseStep(job, log, signal);
+  } catch (error) {
+    await expireRefineJob(job.runId, job.nonce).catch(() => undefined);
+    throw error;
+  }
   return { status: 'DONE' };
 }

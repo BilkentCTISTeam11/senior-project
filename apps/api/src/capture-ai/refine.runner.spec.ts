@@ -50,9 +50,12 @@ class FakeStore {
   due() { this.delayed = false; }
   constructor(change: Partial<ClaimedRefineRun> = {}) {
     this.run = { id: 'run-1', rootAssetId: ROOT, childAssetId: CHILD, mode: null, rootSha256: ROOT_SHA, baseSha256: C0, acceptedSha256: C0, step: 0,
-      applySteps: 0, stepsApplied: 0, callFailures: 0, spentMicroUsd: 0n, deadlinePassed: false, createdAt: new Date(), workerFailureCode: null,
-      leaseToken: 't', status: 'API', ...change };
+      applySteps: 0, stepsApplied: 0, callFailures: 0, spentMicroUsd: 0n, deadlinePassed: false, evidenceWaitOver: false, calledBefore: false,
+      createdAt: new Date(), workerFailureCode: null, leaseToken: 't', status: 'API', ...change };
   }
+  enqueued: string[] = [];
+  lost: { type: 'refine-apply' | 'refine-finalise'; runId: string; nonce: string }[] = [];
+  async markEnqueued(_runId: string, nonce: string) { this.enqueued.push(nonce); }
   claim = async () => (this.run.status === 'API' && !this.delayed ? { ...this.run } : null);
   stepsOf = async () => this.steps.map((s) => ({ ...s }));
   async setMode(_run: ClaimedRefineRun, mode: ClaimedRefineRun['mode']) { this.run.mode = mode; return true; }
@@ -63,8 +66,8 @@ class FakeStore {
     if (change.spentMicroUsd !== undefined) this.run.spentMicroUsd = change.spentMicroUsd;
     return true;
   }
-  async renew() { return true; }
-  async recordInspect(_run: ClaimedRefineRun, inspect: { id: string; n: number; inSha256: string; answer: unknown; costMicroUsd: bigint }, verdict: { n: number; accepted: boolean; code: string | null; outSha256: string | null } | null) {
+  async renew() { this.run.calledBefore = true; return true; }
+  async recordInspect(_run: ClaimedRefineRun, inspect: { id: string; n: number; inSha256: string; answer: unknown; costMicroUsd: bigint | null; spentMicroUsd: bigint }, verdict: { n: number; accepted: boolean; code: string | null; outSha256: string | null } | null) {
     this.steps.push(step({ id: inspect.id, n: inspect.n, kind: 'INSPECT', inSha256: inspect.inSha256, outSha256: null, answer: inspect.answer, renders: null, verdict: 'NONE', costMicroUsd: inspect.costMicroUsd }));
     if (verdict) {
       const applied = this.steps.find((s) => s.n === verdict.n)!;
@@ -73,7 +76,7 @@ class FakeStore {
       if (verdict.accepted) { this.run.acceptedSha256 = verdict.outSha256!; this.run.stepsApplied += 1; }
     }
     this.run.step = inspect.n;
-    this.run.spentMicroUsd += inspect.costMicroUsd;
+    this.run.spentMicroUsd = inspect.spentMicroUsd;
     return true;
   }
   async rejectUnapplied(_run: ClaimedRefineRun, n: number, code: string) {
@@ -91,7 +94,7 @@ class FakeStore {
     return true;
   }
   async endWithoutChild(_run: ClaimedRefineRun, reason: string) { this.run.status = 'DONE'; this.run.endReason = reason; return true; }
-  async lostWorkerJobs() { return []; }
+  async lostWorkerJobs() { const jobs = this.lost; this.lost = []; return jobs; }
   async vendorRunsToday() { return this.vendorToday; }
   /** The worker's APPLY result: a candidate (`out`) and which ops it applied, or no candidate (`code`). */
   workerApplied(out: string | null, applied: string[], code: string | null = null) {
@@ -102,7 +105,10 @@ class FakeStore {
   }
 }
 
-function harness(options: { store?: FakeStore; mode?: RefineSettings['mode']; answers?: (unknown | Error)[]; consent?: boolean; evidence?: boolean; settings?: Partial<RefineSettings> } = {}) {
+function harness(options: {
+  store?: FakeStore; mode?: RefineSettings['mode']; answers?: (unknown | Error)[]; consent?: boolean; evidence?: boolean; settings?: Partial<RefineSettings>;
+  ledger?: 'down' | 'month-down'; queue?: RefineJobs;
+} = {}) {
   const store = options.store ?? new FakeStore();
   const answers = [...(options.answers ?? [])];
   const calls: { operationId: string; content: number; task: string }[] = [];
@@ -121,7 +127,10 @@ function harness(options: { store?: FakeStore; mode?: RefineSettings['mode']; an
     },
     captureCeilings: async () => ({ app: false, capture: false, vendor: false, build: false }),
   };
-  const usage = { monthlySpendMicroUsd: async () => 0n, operationUsage: async () => ({ costMicroUsd: 120_000n }) };
+  const usage = {
+    monthlySpendMicroUsd: async () => { if (options.ledger === 'month-down') throw new Error('ledger down'); return 0n; },
+    operationUsage: async () => { if (options.ledger === 'down') throw new Error('ledger down'); return { costMicroUsd: 120_000n }; },
+  };
   const set = { id: 'set-1', frames: [{ bytes: 10 }, { bytes: 10 }, { bytes: 10 }], frameCount: 3, consentVersion: 2, uploadedById: 'user-1' };
   const evidence = {
     enabled: true,
@@ -138,12 +147,12 @@ function harness(options: { store?: FakeStore; mode?: RefineSettings['mode']; an
     aiCapture: { precheckModel: 'claude-haiku-5-5', buildModel: 'claude-opus-5-5', judgeModel: 'claude-opus-5-5', refineModel: 'claude-opus-5-5',
       monthlyBudgetMicroUsd: 200_000_000n, vendorMonthlyBudgetMicroUsd: 50_000_000n },
   };
-  const queue: RefineJobs = { enqueue: async (job) => { jobs.push(job); } };
+  const queue: RefineJobs = options.queue ?? { enqueue: async (job) => { jobs.push(job); } };
   const storeApi = {
     claim: () => store.claim(), steps: () => store.stepsOf(), facts: async () => store.facts, setMode: store.setMode.bind(store), release: store.release.bind(store),
     renew: store.renew.bind(store), recordInspect: store.recordInspect.bind(store), rejectUnapplied: store.rejectUnapplied.bind(store),
     startApply: store.startApply.bind(store), startFinalise: store.startFinalise.bind(store), endWithoutChild: store.endWithoutChild.bind(store),
-    lostWorkerJobs: store.lostWorkerJobs.bind(store), vendorRunsToday: store.vendorRunsToday.bind(store),
+    lostWorkerJobs: store.lostWorkerJobs.bind(store), vendorRunsToday: store.vendorRunsToday.bind(store), markEnqueued: store.markEnqueued.bind(store),
   };
   const runner = new CaptureRefineRunner(storeApi as never, { requiredConsentVersion: 2 } as never, ai as never, usage as never, evidence as never, reviews as never, config as never, queue);
   return { runner, store, calls, jobs };
@@ -244,9 +253,70 @@ describe('OC-11 slice 2a: the refine runner', () => {
     const fresh = harness({ evidence: false });
     expect(await fresh.runner.runOnce()).toEqual(['delayed']);
     expect(fresh.store.released).toEqual([60_000]);
-    const old = harness({ evidence: false, store: new FakeStore({ createdAt: new Date(Date.now() - 9 * 60_000) }) });
+    // The wait is the database's (`evidenceWaitOver`, against now()): the API's clock is not read, so a run created long ago
+    // by this clock still waits while the database says the wait is not over.
+    const clockOld = harness({ evidence: false, store: new FakeStore({ createdAt: new Date(Date.now() - 9 * 60 * 60_000) }) });
+    expect(await clockOld.runner.runOnce()).toEqual(['delayed']);
+    const old = harness({ evidence: false, store: new FakeStore({ evidenceWaitOver: true }) });
     expect(await old.runner.runOnce()).toEqual(['finalise']);
     expect(old.store.run.endReason).toBe('EVIDENCE_MISSING');
+  });
+
+  it('a ledger that cannot be read after a call puts the scan at its cap: no further call', async () => {
+    const { runner, store, calls } = harness({ ledger: 'down', answers: [answer(), answer({ previous: [{ op: 'o1', verdict: 'FIXED' }], findings: [] })] });
+    expect(await runner.runOnce()).toEqual(['apply']);
+    expect(store.run.spentMicroUsd).toBe(1_000_000n);
+    expect(store.steps[1]!.costMicroUsd).toBeNull();
+    store.workerApplied(C1, ['o1']);
+    expect(await runner.runOnce()).toEqual(['finalise']);
+    expect(calls).toHaveLength(1);
+    expect(store.run.endReason).toBe('SCAN_CAP');
+  });
+
+  it('a failed call whose ledger row cannot be read also puts the scan at its cap', async () => {
+    const { runner, store, calls } = harness({ ledger: 'down', answers: [new AiError('AI_TIMEOUT'), answer()] });
+    expect(await runner.runOnce()).toEqual(['delayed']);
+    expect(store.run.spentMicroUsd).toBe(1_000_000n);
+    store.due();
+    expect(await runner.runOnce()).toEqual(['finalise']);
+    expect(calls).toHaveLength(1);
+    expect(store.run.endReason).toBe('SCAN_CAP');
+  });
+
+  it('the month\'s ledger unreadable: no call, finalised as at the cap', async () => {
+    const { runner, store, calls } = harness({ ledger: 'month-down', answers: [answer()] });
+    expect(await runner.runOnce()).toEqual(['finalise']);
+    expect(calls).toHaveLength(0);
+    expect(store.run.endReason).toBe('SCAN_CAP');
+  });
+
+  it('a run whose first call failed counts as called: the vendor\'s daily count is not asked again for it', async () => {
+    const store = new FakeStore({ calledBefore: true });
+    store.vendorToday = 10;
+    const { runner, calls } = harness({ store, answers: [answer()] });
+    expect(await runner.runOnce()).toEqual(['apply']);
+    expect(calls).toHaveLength(1);
+  });
+
+  it('one failed enqueue does not drop the others; the enqueue time is written only for a job in the queue', async () => {
+    const store = new FakeStore({ status: 'DONE' } as never);
+    const ids = ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222', '33333333-3333-4333-8333-333333333333'];
+    store.lost = ids.map((nonce) => ({ type: 'refine-apply' as const, runId: `run-${nonce}`, nonce }));
+    const added: string[] = [];
+    const queue: RefineJobs = { enqueue: async (job) => { if (job.nonce === ids[1]) throw new Error('redis down'); added.push(job.nonce); } };
+    const { runner } = harness({ store, queue });
+    await runner.runOnce();
+    expect(added).toEqual([ids[0], ids[2]]);
+    expect(store.enqueued).toEqual([ids[0], ids[2]]);
+  });
+
+  it('a plan\'s job that cannot be enqueued leaves the run waiting without an enqueue time (retried with its nonce)', async () => {
+    const store = new FakeStore();
+    const queue: RefineJobs = { enqueue: async () => { throw new Error('redis down'); } };
+    const { runner } = harness({ store, queue, answers: [answer()] });
+    expect(await runner.runOnce()).toEqual(['apply']);
+    expect(store.run.status).toBe('WORKER');
+    expect(store.enqueued).toEqual([]);
   });
 
   it('a busy provider is tried again without counting; a timeout counts; the second counted failure ends the run', async () => {

@@ -175,7 +175,8 @@ describe('scan repair persistence', () => {
 
   it('limits reconciliation and records exhausted expired attempts', async () => {
     const { pendingRepairJobs } = await import('./db.js');
-    query.mockResolvedValueOnce({ rowCount: 1, rows: [] }).mockResolvedValueOnce({ rows: [
+    // The refine tables are absent (this build before its migration): the select names neither them nor `refine-v1`.
+    query.mockResolvedValueOnce({ rowCount: 1, rows: [] }).mockResolvedValueOnce({ rows: [{ ok: false }] }).mockResolvedValueOnce({ rows: [
       { id: 'child', product_id: 'product', repair_source_asset_id: 'source', repair_input_hash: 'a'.repeat(64) },
     ] });
     expect(await pendingRepairJobs(1000)).toEqual([{ type: 'repair-asset', assetId: 'child', productId: 'product',
@@ -183,8 +184,19 @@ describe('scan repair persistence', () => {
     expect(query.mock.calls[0]![1]).toEqual([100]);
     expect(query.mock.calls[0]![0]).toContain('EXHAUSTED');
     expect(query.mock.calls[0]![0]).toContain('FOR UPDATE SKIP LOCKED');
-    expect(query.mock.calls[1]![0]).toContain('SKIPPED_BLENDER_UNAVAILABLE');
-    expect(query.mock.calls[1]![0]).not.toContain('ADMIN_REVIEW');
+    expect(query.mock.calls[1]![0]).toContain("to_regclass('capture_refine_runs')");
+    expect(query.mock.calls[2]![0]).toContain('SKIPPED_BLENDER_UNAVAILABLE');
+    expect(query.mock.calls[2]![0]).not.toContain('ADMIN_REVIEW');
+    expect(query.mock.calls[2]![0]).not.toContain('capture_refine_runs');
+    expect(query.mock.calls[2]![0]).not.toContain('refine-v1');
+  });
+
+  it('reconciles a refine child only until its run exists, once the refine tables are there', async () => {
+    const { pendingRepairJobs } = await import('./db.js');
+    query.mockResolvedValueOnce({ rowCount: 0, rows: [] }).mockResolvedValueOnce({ rows: [{ ok: true }] }).mockResolvedValueOnce({ rows: [] });
+    await pendingRepairJobs(5);
+    expect(query.mock.calls[2]![0]).toContain("'refine-v1'");
+    expect(query.mock.calls[2]![0]).toContain('NOT EXISTS (SELECT 1 FROM capture_refine_runs r WHERE r.child_asset_id = assets_3d.id)');
   });
 
   it('locks product then source, reuses child and leaves the source untouched', async () => {

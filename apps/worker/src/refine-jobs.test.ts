@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { sha256, VIEWS } from './repair/contracts.js';
 const mocks = vi.hoisted(() => ({
   refineWork: vi.fn(), recordApplyResult: vi.fn(), finishRefine: vi.fn(), acceptedApplySteps: vi.fn(), startRefineRun: vi.fn(),
+  startRefineJob: vi.fn(), expireRefineJob: vi.fn(), REFINE_JOB_LEASE_MARGIN_MS: 300_000,
   getObject: vi.fn(), getRefineObject: vi.fn(), putObject: vi.fn(), putRefineObject: vi.fn(), putReviewObject: vi.fn(),
   applyRefineT1: vi.fn(), renderCandidate: vi.fn(), turnSideDown: vi.fn(), turnBack: vi.fn(),
   readGlb: vi.fn(), writeGlb: vi.fn(), normalizeGlb: vi.fn(), inspectGlb: vi.fn(), validateGlb: vi.fn(), computeBounds: vi.fn(), computeHeightMap: vi.fn(),
@@ -50,7 +51,9 @@ beforeEach(() => {
   vi.resetAllMocks();
   mocks.config.BLENDER_MODE = 'local';
   mocks.recordApplyResult.mockResolvedValue(true);
-  mocks.finishRefine.mockResolvedValue(true);
+  mocks.finishRefine.mockResolvedValue('FINISHED');
+  mocks.startRefineJob.mockResolvedValue(true);
+  mocks.expireRefineJob.mockResolvedValue(undefined);
   mocks.acceptedApplySteps.mockResolvedValue([]);
   mocks.getRefineObject.mockImplementation(async (key: string) => (key.includes(sha256(c0)) ? c0 : key.includes(sha256(c1)) ? c1 : 'MISSING'));
   mocks.readGlb.mockResolvedValue({}); mocks.normalizeGlb.mockResolvedValue({}); mocks.writeGlb.mockResolvedValue(c1);
@@ -104,6 +107,21 @@ describe('refine-apply', () => {
   it('a payload that does not parse is refused', async () => {
     expect(await handleRefineJob({ type: 'refine-apply', runId: 'x', nonce: NONCE }, log as never)).toEqual({ status: 'REFUSED' });
     expect(mocks.refineWork).not.toHaveBeenCalled();
+  });
+  it('the lost-job clock starts when the job starts: its lease is this worker\'s task timeout plus the margin', async () => {
+    mocks.refineWork.mockResolvedValue(work({}, steps));
+    await handleRefineJob({ type: 'refine-apply', runId: RUN, nonce: NONCE }, log as never);
+    expect(mocks.startRefineJob).toHaveBeenCalledWith(RUN, NONCE, 900_000 + 300_000);
+    expect(mocks.startRefineJob.mock.invocationCallOrder[0]).toBeLessThan(mocks.refineWork.mock.invocationCallOrder[0]!);
+    expect(mocks.expireRefineJob).not.toHaveBeenCalled();
+  });
+  it('a job whose nonce is no longer waited for does nothing; a job that throws ends its lease at once', async () => {
+    mocks.startRefineJob.mockResolvedValueOnce(false);
+    expect(await handleRefineJob({ type: 'refine-apply', runId: RUN, nonce: NONCE }, log as never)).toEqual({ status: 'DONE' });
+    expect(mocks.refineWork).not.toHaveBeenCalled();
+    mocks.refineWork.mockRejectedValueOnce(new Error('database gone'));
+    await expect(handleRefineJob({ type: 'refine-apply', runId: RUN, nonce: NONCE }, log as never)).rejects.toThrow('database gone');
+    expect(mocks.expireRefineJob).toHaveBeenCalledWith(RUN, NONCE);
   });
 });
 

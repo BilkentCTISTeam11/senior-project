@@ -60,10 +60,15 @@ export const refineTargetSchema = z.object({
   faces: count.optional(), min: point.optional(), max: point.optional(),
   diameter: nonnegative.optional(), residual: nonnegative.optional(), vertices: count.optional(),
 }).strict();
+/** Targets listed per operation (refine.py's `MAX_TARGETS`, the largest first); the others are only counted. */
+export const REFINE_MAX_TARGETS = 64;
 export const refineOpResultSchema = z.object({
   id: z.string().max(8), op: z.enum(REFINE_PY_OPS), status: z.enum(['APPLIED', 'REFUSED']), code: z.string().max(40).nullable(),
-  targets: z.array(refineTargetSchema).max(64), addedFaces: count, removedFaces: count, addedArea: nonnegative, removedArea: nonnegative,
+  targets: z.array(refineTargetSchema).max(REFINE_MAX_TARGETS), addedFaces: count, removedFaces: count, addedArea: nonnegative, removedArea: nonnegative,
   colour: z.string().max(40).optional(),
+  /** A removal: how many components it removed (more than the listed targets when over 64) and their union extent. */
+  targetCount: count.optional(),
+  extent: z.object({ min: point, max: point }).strict().optional(),
 }).strict();
 export type RefineOpResult = z.infer<typeof refineOpResultSchema>;
 /** What `refine.py` wrote: each operation's outcome, the welded topology before and after, and the source faces. */
