@@ -664,6 +664,32 @@
     }
   },
   "homes": {
+    "designs": {
+      "title": "Ev tasarımları",
+      "none": "Henüz tasarım seti yok. Bir ad verip oluşturun.",
+      "loadError": "Tasarım setleri yüklenemedi.",
+      "namePlaceholder": "Set adı (Yaz, Kış…)",
+      "adopt": "Mevcut tasarımları kullan",
+      "create": "Set oluştur",
+      "rename": "Adlandır",
+      "deleteConfirm": "“{{name}}” seti ve içindeki oda tasarımları silinsin mi?",
+      "design": "Tasarla",
+      "noDesign": "Tasarım yok",
+      "items_one": "{{count}} ürün",
+      "items_other": "{{count}} ürün",
+      "costShow": "Maliyeti göster",
+      "costHide": "Maliyeti gizle",
+      "costError": "Maliyet yüklenemedi.",
+      "total": "Toplam: {{total}}",
+      "unpriced_one": "{{count}} kalemin fiyatı yok; toplama dahil değil.",
+      "unpriced_other": "{{count}} kalemin fiyatı yok; toplama dahil değil.",
+      "error": {
+        "quota": "Tasarım hakkınız doldu. Yer açmak için bir tasarımı silin ya da planınızı yükseltin.",
+        "limit": "Bir evde en fazla 5 tasarım seti olabilir. Önce birini silin.",
+        "gone": "Bu set ya da oda artık yok. Liste yenilendi.",
+        "generic": "İşlem yapılamadı. Bağlantınızı kontrol edip tekrar deneyin."
+      }
+    },
     "netArea": "{{area}} m² (taramadan net alan)",
     "areaTable": {
       "title": "Alan tablosu",

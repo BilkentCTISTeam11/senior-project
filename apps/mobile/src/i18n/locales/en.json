@@ -667,6 +667,32 @@
     }
   },
   "homes": {
+    "designs": {
+      "title": "Home designs",
+      "none": "No design sets yet. Give it a name and create one.",
+      "loadError": "Could not load the design sets.",
+      "namePlaceholder": "Set name (Summer, Winter…)",
+      "adopt": "Use existing designs",
+      "create": "Create set",
+      "rename": "Rename",
+      "deleteConfirm": "Delete the set “{{name}}” and its room designs?",
+      "design": "Design",
+      "noDesign": "No design",
+      "items_one": "{{count}} item",
+      "items_other": "{{count}} items",
+      "costShow": "Show cost",
+      "costHide": "Hide cost",
+      "costError": "Could not load the cost.",
+      "total": "Total: {{total}}",
+      "unpriced_one": "{{count}} item has no price; not included in the total.",
+      "unpriced_other": "{{count}} items have no price; not included in the total.",
+      "error": {
+        "quota": "Your design allowance is used up. Delete a design or upgrade your plan to free a slot.",
+        "limit": "A home can have at most 5 design sets. Delete one first.",
+        "gone": "This set or room no longer exists. The list was refreshed.",
+        "generic": "That did not work. Check your connection and try again."
+      }
+    },
     "netArea": "{{area}} m² (net area from scan)",
     "areaTable": {
       "title": "Area table",
