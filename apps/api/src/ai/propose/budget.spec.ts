@@ -17,6 +17,13 @@ const make = (category: string, slot: Partial<PlanSlot>, pinned = false): Pick =
 };
 
 describe('totals are summarizeCost over a scratch scene', () => {
+  it('05a5d: the AI budget total is vendor money only; it exposes no kitchen estimate', () => {
+    const floor = make('parke', { slotId: 's1', kind: 'SURFACE', surfaceTarget: 'FLOOR', layer: 'FLOOR' });
+    const total = proposalTotal(roomId, room, [floor]);
+    expect(Object.keys(total).sort()).toEqual(['total', 'unpriced']);
+    const priced = new Map(floor.candidates.map((c) => [c.id, toPriced(c, 'parke')] as const));
+    expect(summarizeCost(scratchScene(roomId, [floor]), priced, room)).not.toHaveProperty('estimate');
+  });
   it('prices LITRE and M2 surfaces exactly like summarizeCost', () => {
     const floor = make('parke', { slotId: 's1', kind: 'SURFACE', surfaceTarget: 'FLOOR', layer: 'FLOOR' });
     const paint = make('boya', { slotId: 's2', kind: 'SURFACE', surfaceTarget: 'WALL', layer: 'WALL' });

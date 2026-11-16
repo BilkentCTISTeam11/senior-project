@@ -322,6 +322,20 @@ it('keeps the catalogue open with a notice when replace or bundle placement is r
   expect(closed).not.toHaveBeenCalled();
 
 });
+it('CV3-05a OD1: the Mutfak branch starts with "Mutfak tasarla" (flag on only), which opens the Mutfak tool', () => {
+  mocks.tree = [node('mutfak', 3, [node('mutfak-dolabi')]), node('decor')];
+  useEditorStore.setState({ customFurnitureEnabled: true, readOnly: false, sheet: 'catalog' });
+  render('mutfak');
+  const card = host.querySelector<HTMLButtonElement>('[data-testid="kitchen-design-card"]');
+  expect(card?.textContent).toContain('editor.kitchen.card.title');
+  act(() => card!.click());
+  expect(useEditorStore.getState().sheet).toBe('kitchen');
+  render('decor');
+  expect(host.querySelector('[data-testid="kitchen-design-card"]')).toBeNull();
+  useEditorStore.setState({ customFurnitureEnabled: false });
+  render('mutfak');
+  expect(host.querySelector('[data-testid="kitchen-design-card"]')).toBeNull();
+});
 
 it('CV2-20: replacing a spot with one that lacks its beam/optic keeps the "removed" notice after the sheet closes', async () => {
   const { fetchProductsBatch } = await import('../editor.api');

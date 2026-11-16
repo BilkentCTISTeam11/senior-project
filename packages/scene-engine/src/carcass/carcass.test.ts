@@ -14,7 +14,7 @@ import {
   runPlinthHeightOf,
   type HandleStyle,
 } from './constants';
-import { carcassConfigIssues, carcassFeasibility } from './feasibility';
+import { carcassConfigIssues, carcassFeasibility, carcassInputOf } from './feasibility';
 import { WELL_KNOWN_OPTIONS, carcassVariantOf, wellKnownOptionIssues } from './options';
 import { PART_UNITS_PER_METRE, carcassEnvelope, carcassLayout, type CarcassInput, type Part } from './parts';
 import { defaultOptions, loadRenodaLine, optionCombos, sizesOf, type LineTemplate } from './lineData.testkit';
@@ -69,7 +69,7 @@ function bounds(parts: readonly Part[]) {
 }
 
 describe('CV3-02a Renoda standard line data (§11)', () => {
-  it('is the frozen version 1: line renoda-standart, KITCHEN, all six carcass keys, the §7 options and 17 templates', () => {
+  it('is the frozen version 1: line renoda-standart, KITCHEN, all six carcass keys, the §7 options and 18 templates (D13 added boy-dolgu)', () => {
     expect(data.raw.version).toBe(1);
     expect(data.raw.line).toMatchObject({ slug: 'renoda-standart', kind: 'KITCHEN' });
     expect(missingCarcassKeys(data.carcassDefaults)).toEqual([]);
@@ -92,8 +92,9 @@ describe('CV3-02a Renoda standard line data (§11)', () => {
       'buzdolabi-boy:TALL_APPLIANCE:FRIDGE_INT',
       'alt-dolgu:FILLER:-',
       'yan-panel:END_PANEL:-',
+      'boy-dolgu:FILLER:-',
     ]);
-    expect(new Set(data.templates.map((t) => t.seedKey)).size).toBe(17);
+    expect(new Set(data.templates.map((t) => t.seedKey)).size).toBe(18);
     // Every option entry names a §7 material key of its slot; glass is never a front choice.
     const keys = [...CABINET_MATERIAL_KEYS.front, ...CABINET_MATERIAL_KEYS.carcass, ...CABINET_MATERIAL_KEYS.handle] as string[];
     for (const kind of ['frontFinish', 'handle', 'carcass'] as const) for (const o of data.options[kind]) expect(keys).toContain(o.materialKey);
@@ -121,7 +122,9 @@ describe('CV3-02a envelope contract (§3)', () => {
     for (const t of data.templates) {
       const { width, height, depth } = t;
       const env = carcassEnvelope({ moduleType: t.moduleType, width, height, depth, line });
-      if (t.moduleType.startsWith('BASE') || t.moduleType === 'FILLER') {
+      // D13: the full-height filler is tall-family (plinth zone, no worktop zone).
+      if (t.moduleType === 'FILLER' && t.height > 0.86) expect([env.plinth, env.worktop]).toEqual([[0, 0.1 * U], null]);
+      else if (t.moduleType.startsWith('BASE') || t.moduleType === 'FILLER') {
         expect(height).toBe(0.86);
         expect(env.plinth).toEqual([0, 0.1 * U]);
         expect(env.worktop).toEqual([0.82 * U, 0.86 * U]);
@@ -398,5 +401,20 @@ describe('CV3-02a carcass constants', () => {
       { path: 'panelT', code: 'not-representable' }, { path: 'backT', code: 'too-small' }, { path: 'toeRecess', code: 'too-large' },
     ]);
     expect([handleStyleOf('handle.bar-steel'), handleStyleOf('handle.knob-steel'), handleStyleOf('handle.gola'), handleStyleOf(undefined)]).toEqual(['bar', 'knob', 'gola', 'bar']);
+    // CV3-05a5a: knob-black is a knob; push-open and profile-black have no geometry of their own yet and draw as a bar.
+    expect([handleStyleOf('handle.knob-black'), handleStyleOf('handle.push-open'), handleStyleOf('handle.profile-black'), handleStyleOf('handle.bar-gold')]).toEqual(['knob', 'bar', 'bar', 'bar']);
+  });
+});
+
+describe('CV3-00 D13 (R12) end panel finish', () => {
+  it('a revision offering frontFinish draws the end panel in the front slot; revision 1 (carcass only) keeps the carcass', () => {
+    const t = template('yan-panel');
+    const slot = (finishKinds: ConfigRevisionPayload['finishKinds']) => {
+      const input = carcassInputOf('END_PANEL', { ...t.payload, finishKinds }, { width: t.width, height: t.height, depth: t.depth, options: {} }, line, { handle: 'bar', inRun: true });
+      return carcassLayout(input).parts.filter((p) => p.key === 'end-panel').map((p) => p.slot);
+    };
+    expect(t.payload.finishKinds).toEqual(['frontFinish', 'carcass']);
+    expect(slot(['frontFinish', 'carcass'])).toEqual(['front']);
+    expect(slot(['carcass'])).toEqual(['carcass']);
   });
 });

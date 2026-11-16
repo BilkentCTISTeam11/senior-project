@@ -1592,7 +1592,7 @@ export function validateScene(
   issues.push(...paramSpecIssues(scene, products, opt.previousItemParams));
   issues.push(...customFurnitureIssues(scene, opt.previousCustomFurniture, templates));
   // §6.3 step 7: the geometric (G) and warning (W) run issues come after the structural ones.
-  issues.push(...runIssues(layout));
+  issues.push(...runIssues(layout, scene, products, room));
   // CV3-04 §6: the run-part warnings, from the same `runParts` call the renderer uses. Review mn4: a caller that already
   // holds the result for this scene (the editor's `runPartsFor` selector, 04c) passes it instead of computing it again.
   if (layout.runs.size) issues.push(...(opt.runParts ?? runParts(room, scene, layout, templates, products)).issues);
