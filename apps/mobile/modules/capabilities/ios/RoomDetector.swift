@@ -401,7 +401,7 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
       let cluster = clusters[index]
       guard cluster.n >= 2 else { continue }
       detections.append(RoomProxyDetection(id: c.id, clusterId: cluster.clusterId, key: c.key, anchor: cluster.surface.uppercased(), surfaceId: cluster.surfaceId, score: c.score, rect: c.rect,
-        position: cluster.position, radius: detectorClusterRadius(cluster.surface), faceArea: cluster.size.x * cluster.size.y, clusterN: cluster.n))
+        position: cluster.position, radius: detectorClusterRadius(cluster.surface), faceArea: cluster.size.x * cluster.size.y, clusterN: cluster.n, width: cluster.size.x))
     }
     let scene = RoomProxyScene(walls: snapshot.walls, floor: snapshot.floor, ceiling: snapshot.ceiling, edges: snapshot.edges, objects: objects)
     proxyStores.observe(RoomProxyFrame(t: t, camera: camera, raw: raw, detections: detections, scene: scene, fair: thermalState == "fair"))
@@ -519,6 +519,8 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
           let proxy = proxyStores.snapshot(clusters: marked, mergedInto: plan.mergedInto, scene: scene, liveWalls: liveWalls, costMs: latency(proxyCost), fitCostMs: latency(proxyStores.fitMs))
           clusterRows = proxyAttachRows(rows, proxy: proxy.rows)
           stats["proxy"] = proxy.stats
+          // Next to the host's `late` flag: how long the Done refit took on this queue (a slow phone or a -Onone dev build).
+          block["proxySnapshotMs"] = proxy.stats["snapshotMs"] ?? NSNull()
         } else { stats["proxy"] = ["noRoom": true] as [String: Any] }
       }
       block["frames"] = frameLog.rows; block["detections"] = detectionLog.rows; block["clusters"] = clusterRows

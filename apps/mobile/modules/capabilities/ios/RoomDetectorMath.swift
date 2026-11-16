@@ -1008,8 +1008,13 @@ func detectorBoundedJSONCore(_ value: [String: Any]) -> [String: Any]? {
     stats["altDropped"] = true; result["stats"] = stats
     return true
   }
-  /// M9-7b P1: the shadow proxy members go before anything else (about 400 B a cluster row, the stats and settings blocks); the rest of the budget is untouched, and
-  /// nothing happens when no proxy member is present.
+  /// M9-7b P1: the shadow proxy members (about 40 KB: the cluster rows' `proxy`, `stats.proxy`, `settings.proxy`) are shed LAST among the optional members: only when none of
+  /// them is left to drop and before a core row array is thinned; nothing changes when no proxy member is present.
+  /// Shed order with the shadow on (L3): `alt` pairs, then the C4 members, then the optional members (largest first), then the proxy members, then the core row arrays thin.
+  func hasProxy() -> Bool {
+    (result["clusters"] as? [[String: Any]])?.contains(where: { $0["proxy"] != nil }) == true || (result["stats"] as? [String: Any])?["proxy"] != nil
+      || (result["settings"] as? [String: Any])?["proxy"] != nil
+  }
   func shedProxy() -> Bool {
     var stats = result["stats"] as? [String: Any] ?? [:]
     if let rows = result["clusters"] as? [[String: Any]], rows.contains(where: { $0["proxy"] != nil }) {
@@ -1039,7 +1044,6 @@ func detectorBoundedJSONCore(_ value: [String: Any]) -> [String: Any]? {
   while let data = try? JSONSerialization.data(withJSONObject: result), data.count >= detectorByteCeiling {
     // M9-1d C4 members go first, before any pre-existing member or row loses data: the cluster rows (about 100-200 B per C4 cluster), then
     // `stats.c4` and `settings.c4` (about 1.3 KB together, never part of the pre-C4 block).
-    if shedProxy() { continue }
     if shedAlt() { continue }
     if shedC4() { continue }
     var candidates: [(key: String, thin: Bool, rows: Int, bytes: Int)] = []
@@ -1051,7 +1055,12 @@ func detectorBoundedJSONCore(_ value: [String: Any]) -> [String: Any]? {
     for name in wholeOnly {
       if let value = result[name], let bytes = try? JSONSerialization.data(withJSONObject: [value]).count { candidates.append((name, false, 0, bytes)) }
     }
-    guard let largest = candidates.max(by: { $0.bytes < $1.bytes }) else { return nil }
+    var pool = candidates
+    if hasProxy() {
+      let optional = pool.filter { c in detectorOptionalMembers.contains(c.key) }
+      if optional.isEmpty { if shedProxy() { continue } } else { pool = optional }
+    }
+    guard let largest = pool.max(by: { $0.bytes < $1.bytes }) else { return nil }
     if largest.thin { thin(largest.key, limit: largest.rows / 2); continue }
     result.removeValue(forKey: largest.key)
     var stats = result["stats"] as? [String: Any] ?? [:]

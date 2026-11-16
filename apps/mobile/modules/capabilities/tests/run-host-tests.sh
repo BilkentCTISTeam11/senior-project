@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Host-compiled Swift tests for the capabilities module (no simulator, no device, no camera).
-# Usage: tests/run-host-tests.sh [name ...]   names: detector vote depth depthopt c4 lane laneopt crop surface color util scanstore planopt livebox liveboxopt liveplan proxy proxyopt homepipe home  (default: all)
+# Usage: tests/run-host-tests.sh [name ...]   names: detector vote depth depthopt c4 lane laneopt crop surface color util scanstore planopt livebox liveboxopt liveplan proxy proxyopt proxyrel homepipe home  (default: all)
 # `homepipe` (M9-2 N1) is the pure core of the home-capture detector pipeline (run state with the always-firing join, the room file's `marks` field, the home raw scan, the reseat, the start options); `home` is the P3-2b home capture phase machine, store and bridge validation (M9-2 N4 adds the `marks` strip cases).
 # `planopt` (M9-6 S0) is the cached-median equivalence test plus the live mark plan cost gate, built with -O (KEYIF_HOST_OPTIMISED=1); KEYIF_PRINT_GOLDENS=1 prints the fixture fingerprints instead of checking them.
 # `liveplan` (M9-6 S1-core) is the live mark plan -> boxes test on the seeded fixtures (see = get, RoomPlan overlap, manual proximity, outside room, merges, no cap).
@@ -8,7 +8,7 @@
 # where the per-tick cost budget (p95 <= 0.3 ms for 120 tracks) is checked. They compile the crop and lane sources too: the box builder `detectorClusterBox` lives in RoomCropGen.swift.
 # `proxy` (M9-7b P1) is the 3D proxy box test on SYNTHETIC rendered depth (back-projection and rejection, voxel stores, fit, rows, flag-off equivalence); `proxyopt` is the same built with -O
 # (KEYIF_HOST_OPTIMISED=1), where the cost gates are checked (< 1 ms per frame, fit of 12 dirty stores <= 5 ms, snapshot of 96 stores <= 60 ms, memory <= 2.5 MB). Both compile the crop sources:
-# the ray box `detectorClusterBox` lives in RoomCropGen.swift.
+# the ray box `detectorClusterBox` lives in RoomCropGen.swift. `proxyrel` compiles the pure sources WITHOUT -D DEBUG (the Release configuration) and asserts the shadow switch is off and the block unchanged.
 # `depthopt` is the depth test built with -O (KEYIF_HOST_OPTIMISED=1): the C4 evidence cost limit of 1 ms per frame is checked there.
 # `lane` is the M9-1f surface lane test; `laneopt` is the same built with -O, where the lane cost budget (p95 <= 1.5 ms per inferred frame) is checked.
 # `assert` needs a non-optimised build, hence -Onone. RoomDetectorTests takes an optional model path as its first argument
@@ -18,10 +18,11 @@ here="$(cd "$(dirname "$0")" && pwd)"; ios="$here/../ios"; out="${TMPDIR:-/tmp}/
 cache="$out/module-cache"
 build() { # name, sources...
   local name="$1"; shift
-  xcrun swiftc ${OPT:--Onone} -D DEBUG -swift-version 5 -warnings-as-errors -module-cache-path "$cache" "$@" -o "$out/$name"
+  local debug=(-D DEBUG); [[ -n "${NODEBUG:-}" ]] && debug=()   # `proxyrel` builds the Release configuration (no DEBUG)
+  xcrun swiftc ${OPT:--Onone} "${debug[@]}" -swift-version 5 -warnings-as-errors -module-cache-path "$cache" "$@" -o "$out/$name"
   "$out/$name"
 }
-want=("$@"); [[ ${#want[@]} -eq 0 ]] && want=(detector vote depth depthopt c4 lane laneopt crop color util scanstore planopt livebox liveboxopt liveplan proxy proxyopt homepipe home)  # `surface` needs the M8-19 fold fixture in /tmp, so it is opt-in
+want=("$@"); [[ ${#want[@]} -eq 0 ]] && want=(detector vote depth depthopt c4 lane laneopt crop color util scanstore planopt livebox liveboxopt liveplan proxy proxyopt proxyrel homepipe home)  # `surface` needs the M8-19 fold fixture in /tmp, so it is opt-in
 # M9-6: the pure live-box maths and its box builder need the lane, crop and scan-store sources besides the detector maths.
 livebox_sources=("$ios/CaptureUtilities.swift" "$ios/SurfacePlacement.swift" "$ios/RoomColorMath.swift" "$ios/RoomDetectorMath.swift" "$ios/RoomCropSelection.swift"
   "$ios/RoomObjectVoteMath.swift" "$ios/RoomDepthShadowMath.swift" "$ios/RoomDepthCopy.swift" "$ios/RoomSurfaceLane.swift" "$ios/RoomCropGen.swift"
@@ -69,6 +70,8 @@ for t in "${want[@]}"; do
       build RoomProxyTests "${proxy_sources[@]}" "$here/RoomProxyTests.swift" ;;
     proxyopt)
       OPT=-O KEYIF_HOST_OPTIMISED=1 build RoomProxyTestsOpt "${proxy_sources[@]}" "$here/RoomProxyTests.swift" ;;
+    proxyrel)
+      NODEBUG=1 build RoomProxyReleaseTests "${proxy_sources[@]}" "$here/RoomProxyReleaseTests.swift" ;;
     surface)
       build SurfacePlacementTests "$ios/CaptureUtilities.swift" "$ios/SurfacePlacement.swift" "$ios/RoomColorMath.swift" "$here/SurfacePlacementTests.swift" ;;
     color)
