@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chainOrder } from '@keyif/scene-engine';
+import { chainOrder, modularMappingKey } from '@keyif/scene-engine';
 import { COMPOSE_PARAM_MAX, encodeComposeDraft } from '@keyif/scene-schema';
 import { mappingRow, payload, SYSTEM_ID, view } from './modular.fixtures';
 import {
@@ -8,6 +8,7 @@ import {
   chainEnds,
   composeParamOf,
   counterIds,
+  noticeableSkips,
   dimensionsOf,
   draftIssues,
   initialDraft,
@@ -63,6 +64,34 @@ describe('initialDraft', () => {
     const comp = draftOf(d, 'p-corner-stone');
     expect(chainOrder(comp).map((m) => m.moduleKey)).toContain('corner');
     expect(comp.finishKey).toBe('stone');
+  });
+
+  describe('MOD-8 ?finish=', () => {
+    // Linen builds only the second preset once the corner is mapped in it (the armless chair has no linen).
+    const withLinenCorner = () => data({ mapping: [...view().mapping, mappingRow('corner', 'linen')] });
+    const keys = (comp: ReturnType<typeof draftOf>) => chainOrder(comp).map((m) => m.moduleKey);
+
+    it('tries the finish across the presets in order before the default', () => {
+      const d = withLinenCorner();
+      const comp = initialDraft(d, counterIds(), null, 'linen')!;
+      expect(comp.finishKey).toBe('linen');
+      expect(keys(comp)).toEqual(['laf-sofa', 'corner', 'raf-loveseat']);
+    });
+
+    it('falls back to the default for an unknown or unbuildable finish', () => {
+      const d = data();
+      for (const finish of ['nope', 'stone', '']) {
+        const comp = initialDraft(d, counterIds(), null, finish)!;
+        expect(comp.finishKey).toBe('dove');
+        expect(keys(comp)).toEqual(['laf-loveseat', 'armless-chair', 'raf-loveseat']);
+      }
+    });
+
+    it('a ?from= product of the system wins over the finish; an unknown one does not', () => {
+      const d = withLinenCorner();
+      expect(initialDraft(d, counterIds(), 'p-corner-stone', 'linen')!.finishKey).toBe('stone');
+      expect(initialDraft(d, counterIds(), 'p-elsewhere', 'linen')!.finishKey).toBe('linen');
+    });
   });
 });
 
@@ -155,5 +184,26 @@ describe('compose round-trip and rebuild', () => {
     const d = data();
     expect(placeProductId(draftOf(d), d)).toBe('p-laf-loveseat-dove');
     expect(mappingRow('a', 'b').product.id).toBe('p-a-b');
+  });
+});
+
+describe('noticeableSkips (MOD-7 7a-2: "N modülde yok")', () => {
+  // Elvas-like: `seat` exists in beige and polka, `chaise` only in lime.
+  const data = {
+    rev: { finishes: [{ key: 'beige' }, { key: 'polka' }, { key: 'lime' }] },
+    mapping: new Map([
+      [modularMappingKey('seat', 'beige'), {}],
+      [modularMappingKey('seat', 'polka'), {}],
+      [modularMappingKey('chaise', 'lime'), {}],
+    ]),
+  } as unknown as Parameters<typeof noticeableSkips>[2];
+  const comp = { modules: [{ itemId: 's1', moduleKey: 'seat' }, { itemId: 'c1', moduleKey: 'chaise' }] } as unknown as Parameters<typeof noticeableSkips>[0];
+
+  it('does not count a module that exists in one finish only', () => {
+    expect(noticeableSkips(comp, ['c1'], data)).toBe(0);
+  });
+
+  it('counts a module that has other finishes but not this one, and ignores unknown ids', () => {
+    expect(noticeableSkips(comp, ['s1', 'c1', 'gone'], data)).toBe(1);
   });
 });

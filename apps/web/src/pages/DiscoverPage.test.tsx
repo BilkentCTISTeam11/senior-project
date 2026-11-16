@@ -10,6 +10,9 @@ import { DiscoverPage } from './DiscoverPage';
 
 const mocks = vi.hoisted(() => ({
   query: vi.fn(),
+  /** MOD-8: the hook options of the grid (infinite) and facet (`useProducts`) queries. */
+  gridOptions: vi.fn(),
+  facetOptions: vi.fn(),
   items: [] as { id: string; name: string }[],
   /** Further pages the mocked infinite query still has (each a list of items). */
   morePages: [] as { id: string; name: string }[][],
@@ -28,10 +31,14 @@ const mocks = vi.hoisted(() => ({
 vi.mock('../catalog/catalog.api', async (importOriginal) => ({
   // The URL helpers (fromSearchParams / toSearchParams) stay real.
   ...(await importOriginal<typeof CatalogApi>()),
-  useProducts: () => ({ data: { facets: mocks.facets } }),
+  useProducts: (_query: ProductQuery, options?: unknown) => {
+    mocks.facetOptions(options);
+    return { data: { facets: mocks.facets } };
+  },
   useAllMapLocations: () => ({ data: mocks.mapLocations, isPending: false }),
-  useInfiniteProducts: (query: ProductQuery) => {
+  useInfiniteProducts: (query: ProductQuery, options?: unknown) => {
     mocks.query(query);
+    mocks.gridOptions(options);
     return {
       data: { pages: [{ items: mocks.items }, ...mocks.morePages.map((items) => ({ items }))] },
       isPlaceholderData: mocks.isPlaceholderData,
@@ -134,6 +141,15 @@ it('has no Montelenebilir chip: the Kategoriler menu, then the category chips af
   expect(labels.slice(0, 3)).toEqual(['catalog.categoryMenu.open', 'catalog.all', 'Oturma']);
   expect(labels).not.toContain('catalog.mountable');
   expect(mocks.query.mock.lastCall?.[0]).not.toHaveProperty('mountable');
+});
+
+it('MOD-8: the grid asks for series cards; the facet query keeps single modules', () => {
+  expect(mocks.gridOptions.mock.lastCall?.[0]).toEqual({ collapseSeries: true });
+  click('Oturma');
+  expect(mocks.gridOptions.mock.lastCall?.[0]).toEqual({ collapseSeries: true });
+  expect(mocks.query.mock.lastCall?.[0]).not.toHaveProperty('collapseSeries');
+  expect(mocks.facetOptions).toHaveBeenCalled();
+  expect(mocks.facetOptions.mock.calls.every(([options]) => options === undefined)).toBe(true);
 });
 
 it('a category chip filters the catalogue and hides the curated modules', () => {

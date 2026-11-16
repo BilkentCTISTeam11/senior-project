@@ -30,6 +30,7 @@ const jsonText = () => {
   return q<HTMLTextAreaElement>('textarea');
 };
 const toForm = () => click(byText('button', 'admin.modular.modules.views.form'));
+const toJson = () => click(byText('button', 'admin.modular.modules.views.json'));
 
 beforeEach(() => {
   mocks.readOnly = false;
@@ -57,6 +58,12 @@ it('a form edit shows in the JSON view (cm → m, rounded to 1e-4) and a JSON ed
   type(q('textarea'), JSON.stringify({ ...json, rules: { maxModules: 8, openEnd: 'BLOCK' } }, null, 2));
   toForm();
   expect(label('openEnd').value).toBe('BLOCK');
+  // MOD-7 7a-1: ALLOW (an armless series) round-trips through the form too.
+  toJson();
+  type(q('textarea'), JSON.stringify({ ...json, rules: { maxModules: 8, openEnd: 'ALLOW' } }, null, 2));
+  toForm();
+  expect(label('openEnd').value).toBe('ALLOW');
+  expect([...label('openEnd').querySelectorAll('option')].map((o) => o.value)).toEqual(['WARN', 'BLOCK', 'ALLOW']);
 });
 
 it('shows the line and column of a JSON syntax error and keeps save disabled', () => {

@@ -2518,6 +2518,7 @@
         "CORNER_SOFA_LEFT": "Köşe kanepe (sol kol)",
         "CORNER_SOFA_RIGHT": "Köşe kanepe (sağ kol)",
         "CHAISE": "Şezlong",
+        "CONSOLE": "Ara sehpa (konsol)",
         "OTTOMAN": "Puf"
       },
       "sides": {
@@ -2638,6 +2639,11 @@
         "rules": "Kurallar",
         "maxModules": "En çok modül (1–8)",
         "openEnd": "Açık uç",
+        "openEndOptions": {
+          "WARN": "Uyar",
+          "BLOCK": "Engelle",
+          "ALLOW": "Uyarma (kolsuz seri)"
+        },
         "history": "Revizyon geçmişi",
         "noRevisions": "Henüz revizyon yok.",
         "revisionUnavailable": "Bu revizyon okunamadı.",
@@ -3036,6 +3042,17 @@
     },
     "mountableBadge": "Duvara monte",
     "modularBadge": "Modüler",
+    "series": {
+      "label": "Modüler seri",
+      "modules_one": "{{count}} modül",
+      "modules_other": "{{count}} modül",
+      "modulesFrom": "Modüller {{price}}'{{suffix}}",
+      "colours": "Renkler",
+      "configureIn": "{{name}}, {{label}} renginde yapılandır",
+      "more": "+{{count}}",
+      "moreColours_one": "{{count}} renk daha",
+      "moreColours_other": "{{count}} renk daha"
+    },
     "modularPart": "Bu ürün <b>{{name}}</b> modüler serisinin parçası",
     "configure": "Yapılandır",
     "emptyMountable": "Bu seçimde duvara monte edilebilen ürün yok.",
@@ -8039,6 +8056,15 @@
       "pickerTitle": "Eklenecek modül",
       "close": "Kapat"
     },
+    "free": {
+      "add": "Puf ekle",
+      "addNamed": "Puf ekle: {{name}}",
+      "placement": "Pufun yeri",
+      "left": "Sola",
+      "front": "Öne",
+      "right": "Sağa",
+      "nudgeHint": "Ok tuşlarıyla 5 cm kaydır"
+    },
     "summary": {
       "total": "Toplam",
       "modules": "toplam {{count}} modül",
@@ -8088,7 +8114,13 @@
       "compose-system": "Paylaşılan düzen başka bir sisteme ait; hazır bir düzenle başlandı.",
       "fallback": "Bu işlem yapılamadı.",
       "from-unknown": "Bu ürün bu sistemde yok; ilk düzenle başlandı.",
-      "compose-unavailable": "Bu düzen odaya aktarılamıyor."
+      "compose-unavailable": "Bu düzen odaya aktarılamıyor.",
+      "not-free": "Bu modül serbest yerleştirilemez.",
+      "max-free": "Puf sınırına ulaşıldı.",
+      "pose": "Puf bu konuma konamıyor.",
+      "free": "Puf kanepeye bağlanamaz.",
+      "last-module-free": "Pufu bırakmak için en az bir oturma modülü gerekir.",
+      "too-far": "Puf kanepeden en fazla 2 m uzakta olabilir."
     }
   },
   "legal": {

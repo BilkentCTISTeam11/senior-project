@@ -546,6 +546,14 @@ describe('MOD-1b modular systems', () => {
   });
 
   describe('ACTIVE', () => {
+    it('MOD-7 7a-4: a preset module mapped only in a non-default finish still covers the preset (mixed colours)', async () => {
+      const { id } = await bagley({ linen: true });
+      const v = await version(id);
+      // The chair now exists in Linen only: the straight preset builds with a Linen chair, so it is covered.
+      await map(id, v, [], [{ moduleKey: 'armless-chair', finishKey: 'dove' }]).expect(200);
+      await patch(id, { contentVersion: v + 1, status: 'ACTIVE' }).expect(200);
+    });
+
     it('refuses each failing precondition, then publishes; HIDDEN -> ACTIVE runs them again', async () => {
       const bare = (await create().expect(201)).body.id as string;
       expect((await patch(bare, { contentVersion: 1, status: 'ACTIVE' }).expect(422)).body.details.reasons).toEqual(['no-revision']);
@@ -765,7 +773,8 @@ describe('MOD-1b modular systems', () => {
       const s = spy();
       const name = (await t.prisma.product.findUniqueOrThrow({ where: { id: pid } })).name;
       const list = await t.http().get(`${api}/products`).query({ q: name, pageSize: 48 }).expect(200);
-      expect(list.body.items.find((i: { id: string }) => i.id === pid).modular).toEqual(want);
+      // MOD-8 §6.2: a list card carries `series` (null without the series collapse); batch and detail keep the plain block.
+      expect(list.body.items.find((i: { id: string }) => i.id === pid).modular).toEqual({ ...want, series: null });
       expect(s).toHaveBeenCalledTimes(1); // one query for the page, not one per card
       s.mockClear();
       const batch = await t.http().get(`${api}/products/batch`).query({ ids: [...dove.values()].join(','), placement: 'saved' }).expect(200);

@@ -1,6 +1,6 @@
-import { effectiveFinish, modularMappingKey, type CompositionDraft } from '@keyif/scene-engine';
+import { addFreeModule, effectiveFinish, isFreeMember, modularMappingKey, type CompositionDraft } from '@keyif/scene-engine';
 import { Redo2, Undo2, X } from 'lucide-react';
-import { lazy, type ReactNode, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { type KeyboardEvent as ReactKeyboardEvent, lazy, type ReactNode, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatPrice } from '../catalog/catalog.api';
 import { Button } from '../components/ui/Button';
@@ -11,6 +11,7 @@ import {
   composeParamOf,
   dimensionsOf,
   draftIssues,
+  freeModuleDefs,
   labelOf,
   memberViews,
   orderedChain,
@@ -18,6 +19,7 @@ import {
   priceOf,
   type ConfiguratorData,
   type EndSide,
+  type FreeDirection,
 } from './modular.logic';
 import { type ConfiguratorInit, useModularConfigurator } from './useModularConfigurator';
 import { useFocusTrap } from './useFocusTrap';
@@ -50,6 +52,15 @@ interface Props {
 
 const cm = (m: number) => Math.round(m * 100);
 const TILE_PX_PER_M = 44;
+/** MOD-7 7b: one arrow-key nudge of an ottoman, metres. */
+export const FREE_NUDGE = 0.05;
+const NUDGE_KEYS: Record<string, [number, number]> = {
+  ArrowLeft: [-FREE_NUDGE, 0],
+  ArrowRight: [FREE_NUDGE, 0],
+  ArrowUp: [0, -FREE_NUDGE],
+  ArrowDown: [0, FREE_NUDGE],
+};
+const FREE_DIRECTIONS: FreeDirection[] = ['left', 'front', 'right'];
 
 /** A confirmation or picker panel: a modal dialog with a focus trap. */
 function Dialog({ label, onClose, children }: { label: string; onClose: () => void; children: ReactNode }) {
@@ -138,20 +149,22 @@ export function ModularConfigurator({ data, init, onPlace, onReady, placeLabel, 
 
   // Focus never drops to the body: after an add the new tile gets it (when the "+" that opened the picker is gone), after a
   // remove the strip does.
-  const refocus = useRef<{ before: Set<string> } | 'strip' | null>(null);
+  const refocus = useRef<{ before: Set<string>; force?: boolean } | 'strip' | null>(null);
   const stripRef = useRef<HTMLUListElement>(null);
   useEffect(() => {
     const pending = refocus.current;
     if (!pending) return;
     refocus.current = null;
     const active = document.activeElement;
-    if (active && active !== document.body && active.isConnected) return;
+    // After "Puf ekle" the button stays, but focus moves to the new ottoman's tile (its placement buttons follow it).
+    const force = pending !== 'strip' && pending.force === true;
+    if (!force && active && active !== document.body && active.isConnected) return;
     const added = pending === 'strip' ? undefined : draft.modules.find((m) => !pending.before.has(m.itemId));
     const tile = added ? document.querySelector<HTMLElement>(`[data-testid="tile-${added.itemId}"] button`) : null;
     (tile ?? stripRef.current)?.focus();
   }, [draft]);
 
-  const moduleList = order.map((m) => moduleName(m.moduleKey)).join(', ');
+  const moduleList = [...order, ...draft.modules.filter(isFreeMember)].map((m) => moduleName(m.moduleKey)).join(', ');
   const alt = dims
     ? t('configurator.canvas.alt', { dimensions: t('configurator.summary.dimensions', { width: cm(dims.width), depth: cm(dims.depth) }), modules: moduleList })
     : t('configurator.canvas.altNoSize', { modules: moduleList });
@@ -183,6 +196,73 @@ export function ModularConfigurator({ data, init, onPlace, onReady, placeLabel, 
         +
       </button>
     );
+
+  // MOD-7 7b: free modules (ottomans): "Puf ekle" per free module type (disabled with the engine's reason), their own tiles.
+  const freeDefs = useMemo(() => freeModuleDefs(data.rev), [data.rev]);
+  const freeMembers = draft.modules.filter(isFreeMember);
+  const freeAdds = useMemo(
+    () =>
+      freeDefs.map((def) => {
+        const result = addFreeModule(draft, data.rev, def.key, data.mapping, () => 'dry');
+        return { key: def.key, disabled: result.ok ? undefined : result.reason };
+      }),
+    [freeDefs, draft, data],
+  );
+  const selectedFree = selected && isFreeMember(selected) ? selected : null;
+  const nudge = (itemId: string) => (event: ReactKeyboardEvent<HTMLButtonElement>) => {
+    const step = NUDGE_KEYS[event.key];
+    if (!step || event.metaKey || event.ctrlKey || event.altKey) return;
+    event.preventDefault();
+    store.nudgeFree(itemId, step[0], step[1]);
+  };
+
+  const renderTile = (m: CompositionDraft['modules'][number], free: boolean) => {
+    const def = defs.get(m.moduleKey);
+    const lastSeatHeld = !free && order.length === 1 && freeMembers.length > 0;
+    const override = m.finishKey !== undefined;
+    const active = m.itemId === selectedId;
+    return (
+      <li key={m.itemId} className={cn('flex shrink-0 items-stretch', free && 'ml-2')} data-testid={`tile-${m.itemId}`} data-free={free || undefined}>
+        <button
+          type="button"
+          aria-pressed={active}
+          aria-label={t('configurator.strip.tile', { name: moduleName(m.moduleKey), finish: finishName(effectiveFinish(draft, m)) })}
+          aria-describedby={free && active ? 'free-nudge-hint' : undefined}
+          onClick={() => store.select(active ? null : m.itemId)}
+          onKeyDown={free ? nudge(m.itemId) : undefined}
+          style={{ width: Math.max(72, Math.round((def?.footprint.w ?? 1) * TILE_PX_PER_M)), minHeight: 44 }}
+          className={cn(
+            'flex flex-col items-start justify-center rounded-l-xl border px-2 text-left text-xs font-semibold',
+            free && 'border-dashed',
+            active ? 'border-emerald-500 bg-emerald-50' : 'border-ink-200 bg-ink-50',
+          )}
+        >
+          <span className="line-clamp-2">{moduleName(m.moduleKey)}</span>
+          {override && (
+            <span className="mt-1 flex items-center gap-1 font-normal text-ink-500">
+              <span aria-hidden className="size-2.5 rounded-full border border-ink-300" style={{ background: finishes.get(m.finishKey!)?.colourHex ?? '#d4d4d8' }} />
+              <span className="sr-only">{t('configurator.strip.overridden')}</span>
+            </span>
+          )}
+        </button>
+        <button
+          type="button"
+          aria-label={t('configurator.strip.remove', { name: moduleName(m.moduleKey) })}
+          disabled={!free && order.length === 1}
+          // MOD-7 7b: the last seat stays while an ottoman does: say why its × is off.
+          title={lastSeatHeld ? t('configurator.reasons.last-module-free') : undefined}
+          aria-describedby={lastSeatHeld ? 'last-seat-reason' : undefined}
+          onClick={() => {
+            refocus.current = 'strip';
+            store.remove(m.itemId);
+          }}
+          className="grid w-11 place-items-center rounded-r-xl border border-l-0 border-ink-200 bg-white disabled:text-ink-300"
+        >
+          <X className="size-4" aria-hidden />
+        </button>
+      </li>
+    );
+  };
 
   const swatchActive = (key: string) => (selected ? effectiveFinish(draft, selected) === key : draft.finishKey === key);
   const swatchEnabled = (key: string) =>
@@ -275,45 +355,64 @@ export function ModularConfigurator({ data, init, onPlace, onReady, placeLabel, 
         <div>
           <ul ref={stripRef} tabIndex={-1} aria-label={t('configurator.strip.label')} className="flex items-center gap-2 overflow-x-auto pb-1">
             <li className="contents">{addButton('start')}</li>
-            {order.map((m) => {
-              const def = defs.get(m.moduleKey);
-              const override = m.finishKey !== undefined;
-              const active = m.itemId === selectedId;
-              return (
-                <li key={m.itemId} className="flex shrink-0 items-stretch" data-testid={`tile-${m.itemId}`}>
-                  <button
-                    type="button"
-                    aria-pressed={active}
-                    aria-label={t('configurator.strip.tile', { name: moduleName(m.moduleKey), finish: finishName(effectiveFinish(draft, m)) })}
-                    onClick={() => store.select(active ? null : m.itemId)}
-                    style={{ width: Math.max(72, Math.round((def?.footprint.w ?? 1) * TILE_PX_PER_M)), minHeight: 44 }}
-                    className={cn('flex flex-col items-start justify-center rounded-l-xl border px-2 text-left text-xs font-semibold', active ? 'border-emerald-500 bg-emerald-50' : 'border-ink-200 bg-ink-50')}
-                  >
-                    <span className="line-clamp-2">{moduleName(m.moduleKey)}</span>
-                    {override && (
-                      <span className="mt-1 flex items-center gap-1 font-normal text-ink-500">
-                        <span aria-hidden className="size-2.5 rounded-full border border-ink-300" style={{ background: finishes.get(m.finishKey!)?.colourHex ?? '#d4d4d8' }} />
-                        <span className="sr-only">{t('configurator.strip.overridden')}</span>
+            {order.map((m) => renderTile(m, false))}
+            <li className="contents">{addButton('end')}</li>
+            {freeMembers.map((m) => renderTile(m, true))}
+          </ul>
+          {order.length === 1 && freeMembers.length > 0 && (
+            <p id="last-seat-reason" data-testid="last-seat-reason" className="mt-1 text-xs text-ink-500">
+              {t('configurator.reasons.last-module-free')}
+            </p>
+          )}
+          {freeAdds.length > 0 && (
+            <div className="mt-2 flex flex-wrap gap-2">
+              {freeAdds.map((add) => {
+                const name = moduleName(add.key);
+                const reasonId = `free-add-reason-${add.key}`;
+                return (
+                  <div key={add.key} className="flex flex-col gap-1">
+                    <button
+                      type="button"
+                      data-testid={`free-add-${add.key}`}
+                      aria-label={t('configurator.free.addNamed', { name })}
+                      aria-describedby={add.disabled !== undefined ? reasonId : undefined}
+                      disabled={add.disabled !== undefined}
+                      onClick={() => {
+                        refocus.current = { before: new Set(draft.modules.map((m) => m.itemId)), force: true };
+                        store.addFree(add.key);
+                      }}
+                      className={cn(chip(false), 'border-dashed disabled:opacity-40')}
+                    >
+                      {freeAdds.length > 1 ? t('configurator.free.addNamed', { name }) : t('configurator.free.add')}
+                    </button>
+                    {add.disabled !== undefined && (
+                      <span id={reasonId} data-testid={`free-add-reason-${add.key}`} className="text-xs text-ink-500">
+                        {t(`configurator.reasons.${add.disabled}`, { defaultValue: t('configurator.reasons.fallback') })}
                       </span>
                     )}
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={t('configurator.strip.remove', { name: moduleName(m.moduleKey) })}
-                    disabled={order.length === 1}
-                    onClick={() => {
-                      refocus.current = 'strip';
-                      store.remove(m.itemId);
-                    }}
-                    className="grid w-11 place-items-center rounded-r-xl border border-l-0 border-ink-200 bg-white disabled:text-ink-300"
-                  >
-                    <X className="size-4" aria-hidden />
-                  </button>
-                </li>
-              );
-            })}
-            <li className="contents">{addButton('end')}</li>
-          </ul>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          {selectedFree && (
+            <div role="group" aria-label={t('configurator.free.placement')} data-testid="free-placement" className="mt-2 flex flex-wrap items-center gap-2">
+              {FREE_DIRECTIONS.map((direction) => (
+                <button
+                  key={direction}
+                  type="button"
+                  data-testid={`free-${direction}`}
+                  onClick={() => store.moveFree(selectedFree.itemId, direction)}
+                  className={chip(false)}
+                >
+                  {t(`configurator.free.${direction}`)}
+                </button>
+              ))}
+              <span id="free-nudge-hint" className="text-xs text-ink-500">
+                {t('configurator.free.nudgeHint')}
+              </span>
+            </div>
+          )}
         </div>
 
         <div aria-live="polite" className="space-y-1 text-sm" data-testid="messages">

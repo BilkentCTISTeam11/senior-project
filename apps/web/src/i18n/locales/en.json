@@ -2519,6 +2519,7 @@
         "CORNER_SOFA_LEFT": "Corner sofa (arm left)",
         "CORNER_SOFA_RIGHT": "Corner sofa (arm right)",
         "CHAISE": "Chaise",
+        "CONSOLE": "Console / table",
         "OTTOMAN": "Ottoman"
       },
       "sides": {
@@ -2639,6 +2640,11 @@
         "rules": "Rules",
         "maxModules": "Max modules (1–8)",
         "openEnd": "Open end",
+        "openEndOptions": {
+          "WARN": "Warn",
+          "BLOCK": "Block",
+          "ALLOW": "Allow (armless series)"
+        },
         "history": "Revision history",
         "noRevisions": "No revisions yet.",
         "revisionUnavailable": "This revision could not be read.",
@@ -3037,6 +3043,17 @@
     },
     "mountableBadge": "Wall-mount",
     "modularBadge": "Modular",
+    "series": {
+      "label": "Modular series",
+      "modules_one": "{{count}} module",
+      "modules_other": "{{count}} modules",
+      "modulesFrom": "Modules from {{price}}",
+      "colours": "Colours",
+      "configureIn": "Configure {{name}} in {{label}}",
+      "more": "+{{count}}",
+      "moreColours_one": "{{count}} more colour",
+      "moreColours_other": "{{count}} more colours"
+    },
     "modularPart": "This product is part of the <b>{{name}}</b> modular series",
     "configure": "Configure",
     "emptyMountable": "No wall-mountable products for this selection.",
@@ -8046,6 +8063,15 @@
       "pickerTitle": "Module to add",
       "close": "Close"
     },
+    "free": {
+      "add": "Add ottoman",
+      "addNamed": "Add ottoman: {{name}}",
+      "placement": "Ottoman position",
+      "left": "Left",
+      "front": "Front",
+      "right": "Right",
+      "nudgeHint": "Arrow keys move it by 5 cm"
+    },
     "summary": {
       "total": "Total",
       "modules": "{{count}} modules in total",
@@ -8095,7 +8121,13 @@
       "compose-system": "The shared layout belongs to another system; started from a ready-made layout.",
       "fallback": "That could not be done.",
       "from-unknown": "This product is not part of this system; started from the first layout.",
-      "compose-unavailable": "This layout cannot be carried to a room."
+      "compose-unavailable": "This layout cannot be carried to a room.",
+      "not-free": "This module cannot be placed freely.",
+      "max-free": "The ottoman limit is reached.",
+      "pose": "The ottoman cannot go there.",
+      "free": "An ottoman cannot be joined to the sofa.",
+      "last-module-free": "Keep at least one seat module to keep the ottoman.",
+      "too-far": "The ottoman can be at most 2 m from the sofa."
     }
   },
   "legal": {

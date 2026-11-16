@@ -92,6 +92,17 @@ describe('MOD-1a CompositionSchema and scene fields', () => {
     expect(ok(CompositionSchema, composition({ modules: [{ itemId: 'i1', moduleKey: 'seat', attach: { ...attach, extra: 1 } }] }))).toBe(false);
   });
 
+  it('MOD-7 7b: a module may carry a strict pose, x/z within ±30 m, rotationY required and within ±2π', () => {
+    const posed = (pose: unknown) => composition({ modules: [{ itemId: 'i0', moduleKey: 'seat' }, { itemId: 'o1', moduleKey: 'footrest', pose }] });
+    expect(ok(CompositionSchema, posed({ x: -30, z: 30, rotationY: Math.PI }))).toBe(true);
+    expect(ok(CompositionSchema, posed({ x: 30.001, z: 0, rotationY: 0 }))).toBe(false);
+    expect(ok(CompositionSchema, posed({ x: 0, z: -30.001, rotationY: 0 }))).toBe(false);
+    expect(ok(CompositionSchema, posed({ x: 0, z: 0 }))).toBe(false);
+    expect(ok(CompositionSchema, posed({ x: 0, z: 0, rotationY: 7 }))).toBe(false);
+    expect(ok(CompositionSchema, posed({ x: Number.NaN, z: 0, rotationY: 0 }))).toBe(false);
+    expect(ok(CompositionSchema, posed({ x: 0, z: 0, rotationY: 0, y: 0 }))).toBe(false);
+  });
+
   it('a scene holds at most 4 compositions, and stored scenes with dangling references still parse', () => {
     const item = { id: 'i1', productId: 'p1', assetVersion: 1, position: { x: 1, y: 0, z: 1 }, rotationY: 0, anchor: 'FLOOR', compositionId: 'ghost' };
     const scene = { ...emptyScene('room'), items: [item, { ...item, id: 'i2', compositionId: 'c1' }], compositions: [composition({ anchorItemId: 'gone', modules: [{ itemId: 'missing', moduleKey: 'seat' }] })] };

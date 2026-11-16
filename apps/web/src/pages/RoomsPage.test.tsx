@@ -73,6 +73,11 @@ describe('MOD-FIX-01 E: the banner of a configurator hand-off names the sofa', (
     expect(await banner(`?place=${id}&compose=${compose}`, null)).toContain('Choose a room for the modular sofa (3 modules)');
   });
 
+  it('MOD-7 7b: counts the free members (o) as modules of the group', async () => {
+    const withOttoman = encodeComposeDraft({ s: '0b9a7c1e-6f1d-4a5b-9c2e-3d4f5a6b7c8d', r: 1, f: 'dove', m: [['laf-loveseat'], ['raf-loveseat']], o: [['footrest', 0.69, 1.2]] });
+    expect(await banner(`?place=${id}&compose=${withOttoman}`, { composeName: 'Bagley' })).toContain('Choose a room for the Bagley sofa (3 modules)');
+  });
+
   it('keeps the product banner for an invalid draft or none', async () => {
     expect(await banner(`?place=${id}&compose=abc_DEF-123`, { composeName: 'Bagley' })).toContain('Choose where to place Chair');
     expect(await banner(`?place=${id}`, { composeName: 'Bagley' })).toContain('Choose where to place Chair');

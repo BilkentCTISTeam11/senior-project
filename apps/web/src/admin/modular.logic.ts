@@ -1,5 +1,5 @@
-import { defaultConnectors, modularMappingKey, validateModularRevPayload } from '@keyif/scene-engine';
-import type { ModularConnector, ModularFinish, ModularModule, ModularModuleType, ModularPreset } from '@keyif/scene-schema';
+import { MODULAR_FOOTPRINT_TOLERANCE, defaultConnectors, modularMappingKey, validateModularRevPayload } from '@keyif/scene-engine';
+import type { ModularConnector, ModularFinish, ModularModule, ModularModuleType, ModularPreset, ModularSystemRevPayload } from '@keyif/scene-schema';
 import type { ModularMappingRow, PutModularMappingBody } from './modular.api';
 
 /**
@@ -12,13 +12,13 @@ export interface RevDraft {
   modules: ModularModule[];
   finishes: ModularFinish[];
   presets: ModularPreset[];
-  rules: { maxModules: number; openEnd: 'WARN' | 'BLOCK' };
+  rules: { maxModules: number; openEnd: ModularSystemRevPayload['rules']['openEnd'] };
 }
 
-export const MODULE_TYPES: ModularModuleType[] = ['ARM_LEFT', 'ARM_RIGHT', 'ARMLESS', 'CORNER', 'CORNER_SOFA_LEFT', 'CORNER_SOFA_RIGHT', 'CHAISE', 'OTTOMAN'];
+export const MODULE_TYPES: ModularModuleType[] = ['ARM_LEFT', 'ARM_RIGHT', 'ARMLESS', 'CORNER', 'CORNER_SOFA_LEFT', 'CORNER_SOFA_RIGHT', 'CHAISE', 'CONSOLE', 'OTTOMAN'];
 export const NUDGE_MAX_M = 0.1;
-/** The mapping footprint rule of MOD-1b §4: ≤ 1 cm per axis, plus float noise. */
-export const FOOTPRINT_TOLERANCE = 0.01 + 1e-9;
+/** The mapping footprint rule of MOD-1b §4: ≤ 1 cm per axis, plus float noise. The engine's constant (MOD-7 7a-5). */
+export const FOOTPRINT_TOLERANCE = MODULAR_FOOTPRINT_TOLERANCE + 1e-9;
 
 export const emptyDraft = (): RevDraft => ({ payloadVersion: 1, modules: [], finishes: [], presets: [], rules: { maxModules: 8, openEnd: 'WARN' } });
 

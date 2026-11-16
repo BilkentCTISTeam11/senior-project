@@ -6,8 +6,9 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { ModularSystemRevPayloadSchema, type Composition, type ModularSystemRevPayload } from '@keyif/scene-schema';
-import { compositionBounds, layoutComposition, modularMappingKey, presetToComposition, selfOverlaps, validateModularRevPayload } from '@keyif/scene-engine';
+import { MODULAR_FOOTPRINT_TOLERANCE, compositionBounds, layoutComposition, modularMappingKey, presetToComposition, selfOverlaps, validateModularRevPayload } from '@keyif/scene-engine';
 import { AuditService } from '../audit/audit.service';
+import { ACTIVE_SYSTEM_WHERE, CURRENT_REVISION_SELECT, parseRevisionPayload } from './active-revision';
 import { type AuthUser } from '../auth/auth.types';
 import { PUBLIC_PRODUCT_INPUT } from '../catalog/public-where';
 import { AppConfigService } from '../config/app-config.service';
@@ -34,8 +35,9 @@ export const MODULAR_REVISION_PAIRS_MAX = 16;
 export const MODULAR_LIST_PAGE = 100;
 /** Products per candidates page (MOD-2 §6). */
 export const MODULAR_CANDIDATES_PAGE = 50;
-/** MOD-1b §4: a mapped product's width/depth match the module's nominal footprint within 1 cm (plus float noise). */
-export const FOOTPRINT_TOLERANCE = 0.01 + 1e-9;
+/** MOD-1b §4: a mapped product's width/depth match the module's nominal footprint within 1 cm (plus float noise). The engine's
+ * constant, shared with the editor's wall clearance (MOD-7 7a-5). */
+export const FOOTPRINT_TOLERANCE = MODULAR_FOOTPRINT_TOLERANCE + 1e-9;
 
 /** The reasons of `MODULAR_MAPPING_INVALID` (§4). `duplicate`: the same key twice in `set`, or in both `set` and `remove`. */
 export type MappingReason =
@@ -142,10 +144,7 @@ export function footprintMiss(
 }
 
 /** A parsed stored revision payload, or null when it no longer parses (never expected: rows are validated on insert). */
-const parsePayload = (payload: unknown): ModularSystemRevPayload | null => {
-  const parsed = ModularSystemRevPayloadSchema.safeParse(payload);
-  return parsed.success ? parsed.data : null;
-};
+const parsePayload = parseRevisionPayload;
 
 interface MappingRow {
   id: string;
@@ -155,11 +154,15 @@ interface MappingRow {
   variantId: string | null;
 }
 
-/** §4: presets whose chain is not fully mapped in the default (first) finish. */
+/**
+ * §4: presets that cannot be built: a chain module with no mapping in any finish. MOD-7 7a-4: a module mapped only in
+ * other finishes is fine — the engine builds it in its first mapped finish (`finishFor`), as for a series whose every
+ * module exists in one colour only (Elvas, owner decision 2026-11-11: mixed colours are acceptable).
+ */
 function uncoveredPresets(payload: ModularSystemRevPayload, rows: readonly Pick<MappingRow, 'moduleKey' | 'finishKey'>[]): string[] {
-  const finish = payload.finishes[0]!.key;
-  const mapped = new Set(rows.map((r) => modularMappingKey(r.moduleKey, r.finishKey)));
-  return payload.presets.filter((p) => p.chain.some((m) => !mapped.has(modularMappingKey(m, finish)))).map((p) => p.key);
+  const finishes = new Set(payload.finishes.map((f) => f.key));
+  const mappedModules = new Set(rows.filter((r) => finishes.has(r.finishKey)).map((r) => r.moduleKey));
+  return payload.presets.filter((p) => p.chain.some((m) => !mappedModules.has(m))).map((p) => p.key);
 }
 
 /** An item id minter for the preset layouts of `validate` (deterministic). */
@@ -673,11 +676,12 @@ export class ModularSystemsService {
   }
 
   private async publicView(id: string) {
+    // MOD-8: the same ACTIVE/current-revision reading as the catalogue series card (`active-revision.ts`).
     const system = await this.prisma.modularSystem.findFirst({
-      where: { id, status: 'ACTIVE' },
+      where: { id, ...ACTIVE_SYSTEM_WHERE },
       select: {
         id: true, slug: true, name: true, kind: true, currentRev: true,
-        currentRevision: { select: { payload: true } },
+        ...CURRENT_REVISION_SELECT,
         products: { where: { product: PUBLIC_PRODUCT_INPUT }, orderBy: [{ moduleKey: 'asc' }, { finishKey: 'asc' }], select: PUBLIC_MAPPING_SELECT },
       },
     });

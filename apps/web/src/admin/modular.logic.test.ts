@@ -16,6 +16,7 @@ import {
   profileOf,
   rebaseChanges,
   reshapeModule,
+  MODULE_TYPES,
   serverMappingOf,
   setNudge,
   slugify,
@@ -111,6 +112,13 @@ describe('connectors and the z nudge', () => {
     expect(o.connectors).toEqual([]);
     expect(o.free).toBe(true);
     expect(reshapeModule(o, { moduleType: 'ARMLESS' }).free).toBeUndefined();
+  });
+
+  it('MOD-7 7c: a console joins on both sides, is not free, and is offered in the type list', () => {
+    const c = reshapeModule(mod('t', 'ARMLESS', 0.4, 0.93), { moduleType: 'CONSOLE' });
+    expect(c.connectors.map((x) => x.side)).toEqual(['LEFT', 'RIGHT']);
+    expect(c.free).toBeUndefined();
+    expect(MODULE_TYPES).toContain('CONSOLE');
   });
 
   it('never overwrites connectors that carry different profiles', () => {
