@@ -138,7 +138,12 @@ Rules (Zod shape only above; these are `resolveConfig` rejections, never clamps,
 - `STORAGE_CORNER`: exactly two bays (leg A, leg B); all fronts `OPEN` or all `DOOR`.
 - `STORAGE_FILLER`, `STORAGE_END_PANEL`: `interior` must be absent.
 - Size bound (§16 R5): at most 24 zones per module (`STORAGE_ZONES_TOTAL_MAX`); `validateScene` refuses a serialised `interior` above
-  1.5 kB; a test keeps 60 worst-case members plus the largest scene fixture under `DESIGN_BODY_LIMIT` (192 kB) − 32 kB (`CONFIG_INVALID`, reason `interior-shape`). The run member limit (60) and run limit (8) are unchanged.
+  1.5 kB (`CONFIG_INVALID`, reason `interior-shape`; 09a also refuses both in `StorageInteriorSchema`). The run member limit (60) and run limit (8) are unchanged.
+  What the per-module bound buys (measured in 09a, `payload.test.ts`): 60 worst-case storage members plus the 8 runs of the CV3
+  worst case and 100 captured edits stay under `DESIGN_BODY_LIMIT` (192 kB) − 32 kB. It does **not** hold for 60 worst interiors
+  plus the full CV3 worst case (192 ordinary placements, 60 appliance guests, 150 edits): about 237 kB, above the body limit.
+  Such a save is refused by the body limit (413), not by `validateScene`. No cheap per-scene budget fixes it (the CV3 worst
+  case alone leaves under 10 kB for interiors); see Q11.
 - The editor always writes `interior` explicitly when it creates a storage module (the template default,
   materialised), so a storage scene always needs the new capability (§3.5). The engine still accepts an absent
   `interior` and reads the revision's default.
@@ -911,6 +916,7 @@ local commit.
 | Q8 | Run limit 8 per scene is shared by kitchen and storage runs. Enough? | Keep 8 for v1; raise with data. |
 | Q9 | Separate go-live flag `CUSTOM_STORAGE_ENABLED`, switched on after the phone gate? | Yes. |
 | Q10 | May 09a–09e start before `feature/cv3-01a` is merged? | No (architect review R1, R7): 09a must change `rateCard.ts` and 09d reuses `runs/plan.ts`, both only on that branch. Start right after the merge. |
+| Q11 | A storage-heavy design plus the full CV3 worst case (~237 kB) exceeds `DESIGN_BODY_LIMIT` (192 kB); the per-module 1.5 kB bound cannot prevent it. Accept a 413 at that extreme, add a per-scene interior byte budget (it would have to be small, < 10 kB, or the scene limits shrink), or raise the design body limit? | Accept for v1 (the extreme needs 60 six-bay modules and 192 other placements in one room); the editor should show the 413 as "tasarım çok büyük"; revisit with real payload sizes after 09f. Owner/architect decision. |
 
 ## 14. Deliverable checklist
 Goal §1 · scope §2 · decisions §0 · data model §3 · engine §4 · price §5 · API §6 · web §7 · seed §8 ·
