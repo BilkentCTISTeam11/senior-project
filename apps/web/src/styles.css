@@ -80,7 +80,16 @@
   .ai-launcher[data-compact='true'] .ai-launcher-label { max-width: 0; margin-left: 0; opacity: 0; }
 }
 @media (max-width: 767.98px) {
-  .ai-launcher[data-compact='true'] { transform: translateY(calc(100% + 1.5rem)); opacity: 0; pointer-events: none; }
+  /* WebKit can leave a backdrop-filter element unpainted after its opacity goes 0 -> 1, so the phone hide never touches
+     opacity: the button slides down under the tab bar (z-20) and drops its backdrop filter while hidden. */
+  .ai-launcher { will-change: transform; }
+  .ai-launcher[data-compact='true'] {
+    z-index: 15;
+    transform: translateY(calc(var(--launcher-bottom, 6rem) + 100%));
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    pointer-events: none;
+  }
 }
 .ai-launcher:hover {
   background-color: rgb(58 86 62 / 0.88);
