@@ -17,10 +17,17 @@
  * - `building-exterior@1` (P3-8e S3 + S5): `exterior` on `PATCH /buildings/:id` and `GET /buildings/:id`, and `GET /buildings/:id/facade` (ETag, 304). Published when the web
  *   slice S5 landed (`BUILDING_EXTERIOR_CAPABILITY_PUBLISHED`), so a client never saw a half-built feature.
  * - `home-contents@1` (P3-3e-3 S2): `GET /homes/:id/contents?levelId=` answers the furniture boxes of one level (ETag, 304, cap 400).
+ * - `area-outline@1` (P3-2m): NOT PUBLISHED YET. `POST /homes/:id/spaces/outline` (ARKit corner-tap garden / terrace outline) and the RoomType values ENTRANCE, TERRACE, GARDEN and
+ *   RoomSource ARKIT exist in the API, but the phone step that sends them is native and waits for the P3-1c exterior walk. Flip `AREA_OUTLINE_CAPABILITY_PUBLISHED`
+ *   when that step ships (and update capabilities.spec.ts).
  * - `home-design@1` (P3-7 S1-S4): NOT PUBLISHED YET. Home design sets (`/homes/:id/designs`, `/home-designs/*`). Rev 4: it is added only when S1-S4 have
  *   all landed, so a client never sees a half-built feature. Flip `HOME_DESIGN_CAPABILITY_PUBLISHED` then (and update capabilities.spec.ts).
  */
 export const HOME_DESIGN_CAPABILITY_PUBLISHED = true; // 2026-11-16: S1-S4 landed (API, web, phone), reviewed, Playwright green
+
+/** The capability string of P3-2m. Defined, never published until the native ARKit step exists. */
+export const AREA_OUTLINE_CAPABILITY = 'area-outline@1';
+export const AREA_OUTLINE_CAPABILITY_PUBLISHED = false;
 
 export const BUILDING_EXTERIOR_CAPABILITY_PUBLISHED = true; // 2026-11-16: the web slice S5 landed (skin, surroundings, "Dış görünüm" card behind ?exterior=1)
 
@@ -28,4 +35,5 @@ export const CATALOG_CAPABILITIES: readonly string[] = [
   'family-read@1', 'family-collapse@1', 'structure-drop@1', 'room-zones@1', 'home-merge@1', 'capture-blocks@1', 'home-contents@1', 'building-massing@1', 'home-exterior@1',
   ...(HOME_DESIGN_CAPABILITY_PUBLISHED ? ['home-design@1'] : []),
   ...(BUILDING_EXTERIOR_CAPABILITY_PUBLISHED ? ['building-exterior@1'] : []),
+  ...(AREA_OUTLINE_CAPABILITY_PUBLISHED ? [AREA_OUTLINE_CAPABILITY] : []),
 ];

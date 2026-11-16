@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BUILDING_EXTERIOR_CAPABILITY_PUBLISHED, CATALOG_CAPABILITIES, HOME_DESIGN_CAPABILITY_PUBLISHED } from './capabilities';
+import { AREA_OUTLINE_CAPABILITY, AREA_OUTLINE_CAPABILITY_PUBLISHED, BUILDING_EXTERIOR_CAPABILITY_PUBLISHED, CATALOG_CAPABILITIES, HOME_DESIGN_CAPABILITY_PUBLISHED } from './capabilities';
 
 describe('CATALOG_CAPABILITIES', () => {
   it('lists well-formed unique keys', () => {
@@ -10,6 +10,12 @@ describe('CATALOG_CAPABILITIES', () => {
   it('reports the family read contract of 05v-2a and the one-card-per-family collapse of 05v-2b', () => {
     expect(CATALOG_CAPABILITIES).toContain('family-read@1');
     expect(CATALOG_CAPABILITIES).toContain('family-collapse@1');
+  });
+
+  it('P3-2m: area-outline@1 is defined but NOT published (the phone step is native and waits for the P3-1c walk)', () => {
+    expect(AREA_OUTLINE_CAPABILITY).toBe('area-outline@1');
+    expect(AREA_OUTLINE_CAPABILITY_PUBLISHED).toBe(false);
+    expect(CATALOG_CAPABILITIES).not.toContain('area-outline@1');
   });
 
   it('reports the hanging-wall schema of P3-2g-i', () => {

@@ -530,6 +530,9 @@ enum RoomType {
   CLINIC
   SCHOOL
   WAREHOUSE
+  ENTRANCE
+  TERRACE
+  GARDEN
 }
 
 model Category {
@@ -1539,6 +1542,7 @@ enum RoomSource {
   CONFIGURATOR_POLYGON
   TEMPLATE
   CAPTURE
+  ARKIT
 }
 
 enum RoomCaptureStatus {

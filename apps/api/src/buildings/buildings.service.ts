@@ -768,7 +768,7 @@ export class BuildingsService {
         JOIN rooms r ON r.id = s.room_id AND r.deleted_at IS NULL
         JOIN home_levels hl ON hl.id = s.level_id
        WHERE s.level_id = ${homeLevelId} AND s.placed
-         AND s.kind::text <> 'OUTDOOR' AND (s.room_type IS NULL OR s.room_type::text <> 'OUTDOOR')`;
+         AND s.kind::text <> 'OUTDOOR' AND (s.room_type IS NULL OR s.room_type::text NOT IN ('OUTDOOR', 'TERRACE', 'GARDEN'))`;
   }
 
   /** Per home, the home levels that hold a placed indoor live room (to find the ones with no building level mapping). */
@@ -777,7 +777,7 @@ export class BuildingsService {
       SELECT DISTINCT s.home_id AS "homeId", s.level_id AS "levelId"
         FROM home_spaces s JOIN rooms r ON r.id = s.room_id AND r.deleted_at IS NULL
        WHERE s.home_id = ANY(${[...homeIds]}::text[]) AND s.placed
-         AND s.kind::text <> 'OUTDOOR' AND (s.room_type IS NULL OR s.room_type::text <> 'OUTDOOR')
+         AND s.kind::text <> 'OUTDOOR' AND (s.room_type IS NULL OR s.room_type::text NOT IN ('OUTDOOR', 'TERRACE', 'GARDEN'))
        ORDER BY 1, 2`;
     const out = new Map<string, string[]>();
     for (const r of rows) (out.get(r.homeId) ?? out.set(r.homeId, []).get(r.homeId)!).push(r.levelId);

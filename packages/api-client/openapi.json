@@ -5556,6 +5556,84 @@
         ],
         "type": "object"
       },
+      "CreateOutlineSpaceDto": {
+        "properties": {
+          "baseUpdatedAt": {
+            "description": "Home updatedAt the client loaded; mismatch → 409 HOME_CHANGED",
+            "format": "date-time",
+            "type": "string"
+          },
+          "elevation": {
+            "description": "Floor offset relative to the level, metres (a terrace); a garden ignores it (see levelId)",
+            "maximum": 500,
+            "minimum": -500,
+            "type": "number"
+          },
+          "floorPolygon": {
+            "description": "The tapped corners, metres: in the home frame, or in the frame `placement` maps into the home frame. Any winding; at least 3 corners, simple, up to 1000 m across",
+            "items": {
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            "maxItems": 40,
+            "minItems": 3,
+            "type": "array"
+          },
+          "kind": {
+            "description": "Only OUTDOOR: an outline is never an indoor room",
+            "enum": [
+              "OUTDOOR"
+            ],
+            "type": "string"
+          },
+          "levelId": {
+            "description": "A level of this home; a garden lies at the ground whatever the level says (its elevation is set from the home exterior)",
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "example": "Bahçe",
+            "maxLength": 80,
+            "minLength": 1,
+            "type": "string"
+          },
+          "placement": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/OutlinePlacementDto"
+              }
+            ],
+            "description": "Absent: the polygon is already in the home frame"
+          },
+          "roomType": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/OutlineRoomType"
+              }
+            ]
+          },
+          "source": {
+            "description": "The only source an outline has",
+            "enum": [
+              "ARKIT"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "kind",
+          "roomType",
+          "source",
+          "levelId",
+          "floorPolygon"
+        ],
+        "type": "object"
+      },
       "CreatePolicyDto": {
         "properties": {
           "key": {
@@ -9789,6 +9867,17 @@
             },
             "type": "array"
           },
+          "source": {
+            "description": "P3-2m: how the room was made (ARKIT = a corner-tap outline: garden, terrace). Absent when the stored document could not be read.",
+            "enum": [
+              "CONFIGURATOR_RECT",
+              "CONFIGURATOR_POLYGON",
+              "TEMPLATE",
+              "CAPTURE",
+              "ARKIT"
+            ],
+            "type": "string"
+          },
           "stairObjects": {
             "description": "P3-6l: the scanned stairs boxes of this room (visible, structure.stairs), room frame: geometry and category only, at most 12; the editor suggests a stair from them. Empty when none or unreadable",
             "items": {
@@ -9898,6 +9987,7 @@
                     "CLINIC",
                     "SCHOOL",
                     "WAREHOUSE",
+                    "ENTRANCE",
                     null
                   ],
                   "type": [
@@ -13689,6 +13779,37 @@
         ],
         "type": "object"
       },
+      "OutlinePlacementDto": {
+        "properties": {
+          "rotationY": {
+            "description": "Radians about +Y",
+            "type": "number"
+          },
+          "x": {
+            "maximum": 10000,
+            "minimum": -10000,
+            "type": "number"
+          },
+          "z": {
+            "maximum": 10000,
+            "minimum": -10000,
+            "type": "number"
+          }
+        },
+        "required": [
+          "x",
+          "z",
+          "rotationY"
+        ],
+        "type": "object"
+      },
+      "OutlineRoomType": {
+        "enum": [
+          "TERRACE",
+          "GARDEN"
+        ],
+        "type": "string"
+      },
       "ParamAxisDto": {
         "properties": {
           "axis": {
@@ -16806,7 +16927,8 @@
               "CONFIGURATOR_RECT",
               "CONFIGURATOR_POLYGON",
               "TEMPLATE",
-              "CAPTURE"
+              "CAPTURE",
+              "ARKIT"
             ],
             "type": "string"
           },
@@ -16894,7 +17016,10 @@
           "GYM",
           "CLINIC",
           "SCHOOL",
-          "WAREHOUSE"
+          "WAREHOUSE",
+          "ENTRANCE",
+          "TERRACE",
+          "GARDEN"
         ],
         "type": "string"
       },
@@ -16930,7 +17055,7 @@
             "type": "array"
           },
           "roomType": {
-            "description": "The zone's function (the `RoomType` of a space); null = none.",
+            "description": "The zone's function (the `RoomType` of a space, but never TERRACE or GARDEN: those are outdoor spaces, not sub-areas); null = none.",
             "enum": [
               "LIVING",
               "DINING",
@@ -16950,6 +17075,7 @@
               "CLINIC",
               "SCHOOL",
               "WAREHOUSE",
+              "ENTRANCE",
               null
             ],
             "type": [
@@ -17276,6 +17402,10 @@
               "null"
             ]
           },
+          "gardenArea": {
+            "description": "P3-2m: m², the home’s garden subtotal (Bahçe); outside netArea, openArea and every level total; present only when the unit has a garden",
+            "type": "number"
+          },
           "homeId": {
             "format": "uuid",
             "type": "string"
@@ -17369,6 +17499,10 @@
       },
       "ScheduleTotalsResponse": {
         "properties": {
+          "gardenArea": {
+            "description": "P3-2m: sum of the units’ garden areas, outside every other total; present only when there is one",
+            "type": "number"
+          },
           "netArea": {
             "type": "number"
           },
@@ -32359,6 +32493,113 @@
           }
         ],
         "summary": "Move a single-room home’s room into this home (409 SOURCE_HOME_NOT_SINGLE otherwise)",
+        "tags": [
+          "homes"
+        ]
+      }
+    },
+    "/api/v1/homes/{id}/spaces/outline": {
+      "post": {
+        "description": "P3-2m Rev 3. kind OUTDOOR, roomType TERRACE or GARDEN, source ARKIT (stored as Room.source). The polygon is in the home frame, or in the frame `placement` maps into it. One transaction under the home lock; owner only (a foreign or unknown home 404 HOME_NOT_FOUND). It uses no unit of the room quota and needs no capture consent (no scan data). A GARDEN that overlaps the house outline (the indoor rooms of its level) answers 400 GARDEN_OVERLAPS_HOUSE. A garden lies at the ground (elevation from the home exterior). Gardens are outside the home area total and not walkable. Not idempotent: a replay adds another outline.",
+        "operationId": "HomeCaptureController_createOutline_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateOutlineSpaceDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaptureHomeRoomResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "VALIDATION_FAILED, POLYGON_INVALID, or GARDEN_OVERLAPS_HOUSE (details.overlapArea)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not a customer account"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "HOME_NOT_FOUND (unknown, another user’s or hidden) or LEVEL_NOT_FOUND"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "HOME_CHANGED: baseUpdatedAt is stale"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "HOME_LIMIT (details.limit): 30 rooms"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "RATE_LIMITED"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Add an ARKit corner-tap outline (garden or terrace) to a home as an OUTDOOR space",
         "tags": [
           "homes"
         ]

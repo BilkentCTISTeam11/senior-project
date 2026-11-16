@@ -1,4 +1,5 @@
 import { homeToSpace, isEntranceOpening, rotateY, spaceToHome, type Vec2 } from '@keyif/scene-schema';
+import { isGardenSpace, isOutdoorSpace } from './outdoorSpaces';
 import { isDollhouseDrawable, type DollhouseInput, type DollhouseSpace } from './homeDollhouse';
 import { homeStairs, type HomeStair } from './homeStairs';
 import { spaceVoids } from './homeVoids';
@@ -85,6 +86,8 @@ export function buildHomeWalk(input: DollhouseInput, opts: BuildHomeWalkOptions 
   const ctxs: RoomCtx[] = [];
   for (const s of spaces) {
     if (!isDollhouseDrawable(s, input.levels)) continue;
+    // P3-2m: a garden is not walkable yet (owner 2026-11-16): no walk room, no surface, no portal to it.
+    if (isGardenSpace(s)) continue;
     const local = ensureCounterClockwise(s.room.floorPolygon.map((p) => [p[0], p[1]] as Vec2));
     const polygon = local.map((p): Vec2 => {
       const h = spaceToHome(s, 0, p);
@@ -105,7 +108,7 @@ export function buildHomeWalk(input: DollhouseInput, opts: BuildHomeWalkOptions 
       roomId: s.room.id,
       name: s.room.name,
       levelId: s.levelId,
-      outdoor: s.kind === 'OUTDOOR' || s.roomType === 'OUTDOOR',
+      outdoor: isOutdoorSpace(s),
       polygon,
       box: boxOf(polygon),
       baseY: elevationOf.get(s.levelId)! + s.elevation,

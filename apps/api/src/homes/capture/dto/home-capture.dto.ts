@@ -2,10 +2,12 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
+  ArrayMinSize,
   IsArray,
   IsBoolean,
   IsEnum,
   IsIn,
+  IsISO8601,
   IsNumber,
   IsOptional,
   IsString,
@@ -13,12 +15,13 @@ import {
   Length,
   Max,
   Min,
+  Validate,
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
 import { HOME_MAX_ELEVATION, HOME_MAX_OFFSET } from '@keyif/scene-schema';
 import { RoomType, SpaceKind } from '../../../generated/prisma/client';
-import { CaptureRoomDto } from '../../../rooms/dto/room.dto';
+import { CaptureRoomDto, FiniteVec2Polygon } from '../../../rooms/dto/room.dto';
 import { OptionalNotNull, Raw } from '../../dto/optional-fields';
 import { CAPTURE_CONNECTION_KINDS, CAPTURE_LAYOUT_CAPS, type CaptureConnectionKind } from '../home-capture.rules';
 
@@ -277,4 +280,95 @@ export class CaptureLayoutDto {
   @ValidateNested({ each: true })
   @Type(() => CaptureLayoutConnectionDto)
   connections!: CaptureLayoutConnectionDto[];
+}
+
+/** The ARKit placement of an outline: its polygon's own frame (as submitted) → the home frame, like a capture room's `x`/`z`/`rotationY`. */
+export class OutlinePlacementDto {
+  @ApiProperty({ minimum: -HOME_MAX_OFFSET, maximum: HOME_MAX_OFFSET })
+  @Raw()
+  @IsNumber(FINITE)
+  @Min(-HOME_MAX_OFFSET)
+  @Max(HOME_MAX_OFFSET)
+  x!: number;
+
+  @ApiProperty({ minimum: -HOME_MAX_OFFSET, maximum: HOME_MAX_OFFSET })
+  @Raw()
+  @IsNumber(FINITE)
+  @Min(-HOME_MAX_OFFSET)
+  @Max(HOME_MAX_OFFSET)
+  z!: number;
+
+  @ApiProperty({ description: 'Radians about +Y' })
+  @Raw()
+  @IsNumber(FINITE)
+  @Min(-MAX_ROTATION)
+  @Max(MAX_ROTATION)
+  rotationY!: number;
+}
+
+/** `outlineRoomTypes`: the room types an ARKit outline may be (the API refuses any other with a 400). */
+export const OUTLINE_ROOM_TYPES = [RoomType.TERRACE, RoomType.GARDEN] as const;
+
+/**
+ * `POST /homes/:id/spaces/outline` (P3-2m Rev 3): one outdoor piece of a home outlined with ARKit corner taps: a garden or a terrace, stored as an
+ * OUTDOOR space with `Room.source` ARKIT. No scan data, so no capture consent, entitlement or room-quota unit.
+ */
+export class CreateOutlineSpaceDto {
+  @ApiProperty({ minLength: 1, maxLength: 80, example: 'Bahçe' })
+  @Raw()
+  @IsString()
+  @Length(1, 80)
+  name!: string;
+
+  @ApiProperty({ enum: ['OUTDOOR'], description: 'Only OUTDOOR: an outline is never an indoor room' })
+  @Raw()
+  @IsIn(['OUTDOOR'])
+  kind!: 'OUTDOOR';
+
+  @ApiProperty({ enum: OUTLINE_ROOM_TYPES, enumName: 'OutlineRoomType' })
+  @Raw()
+  @IsIn(OUTLINE_ROOM_TYPES)
+  roomType!: (typeof OUTLINE_ROOM_TYPES)[number];
+
+  @ApiProperty({ enum: ['ARKIT'], description: 'The only source an outline has' })
+  @Raw()
+  @IsIn(['ARKIT'])
+  source!: 'ARKIT';
+
+  @ApiProperty({ format: 'uuid', description: 'A level of this home; a garden lies at the ground whatever the level says (its elevation is set from the home exterior)' })
+  @Raw()
+  @IsUUID()
+  levelId!: string;
+
+  @ApiProperty({
+    type: 'array',
+    minItems: 3,
+    maxItems: 40,
+    items: { type: 'array', minItems: 2, maxItems: 2, items: { type: 'number' } },
+    description: 'The tapped corners, metres: in the home frame, or in the frame `placement` maps into the home frame. Any winding; at least 3 corners, simple, up to 1000 m across',
+  })
+  @Raw()
+  @IsArray()
+  @ArrayMinSize(3)
+  @ArrayMaxSize(40)
+  @Validate(FiniteVec2Polygon)
+  floorPolygon!: [number, number][];
+
+  @ApiPropertyOptional({ type: OutlinePlacementDto, description: 'Absent: the polygon is already in the home frame' })
+  @ValidateIf((_o: unknown, value: unknown) => value !== undefined)
+  @ValidateNested()
+  @Type(() => OutlinePlacementDto)
+  placement?: OutlinePlacementDto;
+
+  @ApiPropertyOptional({ description: 'Floor offset relative to the level, metres (a terrace); a garden ignores it (see levelId)', minimum: -HOME_MAX_ELEVATION, maximum: HOME_MAX_ELEVATION })
+  @OptionalNotNull()
+  @IsNumber(FINITE)
+  @Min(-HOME_MAX_ELEVATION)
+  @Max(HOME_MAX_ELEVATION)
+  elevation?: number;
+
+  @ApiPropertyOptional({ format: 'date-time', description: 'Home updatedAt the client loaded; mismatch → 409 HOME_CHANGED' })
+  @OptionalNotNull()
+  @IsISO8601({ strict: true })
+  baseUpdatedAt?: string;
 }

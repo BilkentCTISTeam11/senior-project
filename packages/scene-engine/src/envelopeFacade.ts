@@ -1,5 +1,6 @@
 import { effectiveOpeningKind, type OpeningKind, type RoomOpening, type Vec2 } from '@keyif/scene-schema';
 import type { DollhouseInput, DollhouseSpace } from './homeDollhouse';
+import { isGardenSpace } from './outdoorSpaces';
 import { hasFootprint, isOutdoorSpace, roomInfo, SHELL_CAP_THICKNESS, TALL_MARGIN } from './homeShell';
 import {
   ENVELOPE_OPENING_MIN,
@@ -149,7 +150,8 @@ function contextOf(lv: EnvelopeLevel, input: Pick<DollhouseInput, 'levels' | 'sp
   const outdoors: Vec2[][] = [];
   if (elevation !== undefined && finite(elevation)) {
     for (const s of input.spaces) {
-      if (s.levelId !== lv.levelId || !isOutdoorSpace(s) || !s.placed || s.room.invalid) continue;
+      // P3-2m: a garden is not a balcony: a door next to it stays a plain door (no BALCONY_DOOR).
+      if (s.levelId !== lv.levelId || !isOutdoorSpace(s) || isGardenSpace(s) || !s.placed || s.room.invalid) continue;
       try {
         const info = roomInfo(s, elevation);
         if (hasFootprint(info) && info.poly.every((p) => finite(p[0]) && finite(p[1]))) outdoors.push(info.poly);

@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import type { HomeExterior, RaisedArea, RoomDocument, RoomZone, Vec2 } from '@keyif/scene-schema';
+import type { HomeExterior, RaisedArea, RoomDocument, RoomSource, RoomZone, Vec2 } from '@keyif/scene-schema';
 import { homeExteriorResponseApi } from '../homes.exterior';
 import { ZONE_READ_ITEM_SCHEMA } from '../../rooms/dto/room.dto';
 import type { HomeBoxSkipped, HomeContentObject, HomeContents, HomeRoomContents, StairScanObject } from '@keyif/scene-engine';
@@ -59,6 +59,11 @@ export class HomeSpaceRoomResponse implements HomeSpaceRoomView {
       'The key is absent when the room has no zones (or they are unreadable); read it as `[]`.',
   })
   zones?: RoomZone[];
+  @ApiPropertyOptional({
+    enum: ['CONFIGURATOR_RECT', 'CONFIGURATOR_POLYGON', 'TEMPLATE', 'CAPTURE', 'ARKIT'],
+    description: 'P3-2m: how the room was made (ARKIT = a corner-tap outline: garden, terrace). Absent when the stored document could not be read.',
+  })
+  source?: RoomSource;
   @ApiProperty({ description: 'RoomPlan saw a stair in this room (a visible captured structure.stairs object); false when none or unreadable. With kind STAIR_HALL it makes the room a stair room, the only kind of room a stair may start in' })
   hasCapturedStairs!: boolean;
   @ApiProperty({

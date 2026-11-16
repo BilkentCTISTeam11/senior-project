@@ -1,12 +1,13 @@
 import { BadRequestException, ConflictException, GoneException, HttpException, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { seedStairParams } from '@keyif/scene-engine';
+import { intersectMulti, isOutdoorSpace, multiArea, seedStairParams, unionMulti, type MultiPoly2 } from '@keyif/scene-engine';
+import { HomeExteriorSchema, spaceToHome, type Vec2 } from '@keyif/scene-schema';
 import { EntitlementsService, QuotaExceededException } from '../../entitlements/entitlements.service';
 import { ConnectionSource, Prisma, type HomeLevel } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { RoomsService, type RoomView } from '../../rooms/rooms.service';
 import { connectionShapeError, HOME_LIMITS, openingIdsOf, orderStairSpaces } from '../homes.rules';
 import { HomesService, homeSpaceView, limit, LIVE_SPACE, roomGeometries, sessionPoseOf, type HomeDetailView } from '../homes.service';
-import type { CaptureHomeRoomDto, CaptureLayoutDto } from './dto/home-capture.dto';
+import type { CaptureHomeRoomDto, CaptureLayoutDto, CreateOutlineSpaceDto } from './dto/home-capture.dto';
 import { capturePlacement, connectionsInScope, diffConnections, LEVEL_MATCH_TOLERANCE, matchLevel, rankByElevation, stairSeedUpdate, unorderedPair, type LevelLike } from './home-capture.rules';
 
 type Tx = Prisma.TransactionClient;
@@ -36,6 +37,11 @@ const isQuotaOrLimit = (error: unknown) => {
   const body = error.getResponse();
   return typeof body === 'object' && body !== null && (body as { code?: unknown }).code === 'HOME_LIMIT';
 };
+
+/** A yard has no ceiling; the room row needs a positive value (m). */
+const OUTLINE_CEILING_HEIGHT = 2.4;
+/** A garden may cover this much of the house outline (m2) before it is refused: ARKit corner taps on the outer wall face carry centimetres of noise. */
+export const OUTLINE_OVERLAP_TOLERANCE = 0.01;
 
 const homeNotFound = () => new NotFoundException({ code: 'HOME_NOT_FOUND', message: 'Home not found.' });
 
@@ -81,6 +87,78 @@ export class HomeCaptureService {
     // M9-4 §7: home rooms get the SIZE pass (and PHOTO if crops exist); a no-op unless the matcher is on for this account.
     await this.rooms.enqueueMatch(view.room.id);
     return { created: true, view };
+  }
+
+  // ───────────────────────── POST /homes/:id/spaces/outline (P3-2m) ─────────────────────────
+
+  /**
+   * An ARKit corner-tap outline (garden or terrace) as an OUTDOOR space of a live home, in one transaction: the home lock (owner only; unknown,
+   * foreign or hidden home 404 HOME_NOT_FOUND), the room (`Room.source` ARKIT, through `RoomsService.createOutlineInTx`: no consent, no
+   * entitlement, and no unit of the room quota because it joins a live home) and its space. A GARDEN that overlaps the house outline (the union of the
+   * indoor rooms of its level, inner faces) by more than `OUTLINE_OVERLAP_TOLERANCE` m2 is refused 400 GARDEN_OVERLAPS_HOUSE and nothing is written.
+   * A garden lies at the ground: its elevation is the ground (the lowest level minus the exterior's `ground.floorAboveGround`) relative to its level.
+   * Not idempotent by a key (the capture step is native and not built yet): a replay writes another outline.
+   */
+  async createOutline(userId: string, homeId: string, dto: CreateOutlineSpaceDto): Promise<CaptureHomeRoomView> {
+    return this.prisma.$transaction(async (tx) => {
+      await this.lockHome(tx, userId, homeId, dto.baseUpdatedAt);
+      const live = await tx.homeSpace.count({ where: { homeId, ...LIVE_SPACE } });
+      if (live === 0) throw homeNotFound(); // a home without a live space is hidden (and swept)
+      if (live >= HOME_LIMITS.rooms) throw limit('rooms', HOME_LIMITS.rooms);
+      const levels = await tx.homeLevel.findMany({ where: { homeId } });
+      const level = levels.find((l) => l.id === dto.levelId);
+      if (!level) throw new NotFoundException({ code: 'LEVEL_NOT_FOUND', message: 'Level not found.' });
+
+      const { room, originShift } = await this.rooms.createOutlineInTx(tx, userId, { name: dto.name, floorPolygon: dto.floorPolygon, ceilingHeight: OUTLINE_CEILING_HEIGHT });
+      const placement = dto.placement ?? { x: 0, z: 0, rotationY: 0 };
+      const p = capturePlacement(placement, originShift);
+
+      let elevation = dto.elevation ?? 0;
+      if (dto.roomType === 'GARDEN') {
+        const home = await tx.home.findUniqueOrThrow({ where: { id: homeId }, select: { exterior: true } });
+        const exterior = home.exterior === null ? null : HomeExteriorSchema.safeParse(home.exterior);
+        const above = exterior?.success ? (exterior.data.ground?.floorAboveGround ?? 0) : 0;
+        const lowest = Math.min(...levels.map((l) => l.elevation));
+        elevation = lowest - Math.max(0, above) - level.elevation;
+        await this.assertGardenOutsideHouse(tx, homeId, level, dto.floorPolygon, placement);
+      }
+      const space = await tx.homeSpace.create({
+        data: { homeId, levelId: level.id, roomId: room.id, kind: dto.kind, roomType: dto.roomType, x: p.x, z: p.z, rotationY: p.rotationY, elevation, placed: true },
+      });
+      const updated = await tx.home.findUniqueOrThrow({ where: { id: homeId }, select: { updatedAt: true } });
+      return { homeId, levelId: level.id, spaceId: space.id, room: { ...room, homeId, spaceId: space.id }, home: { updatedAt: updated.updatedAt.toISOString() } };
+    });
+  }
+
+  /** 400 GARDEN_OVERLAPS_HOUSE when the garden covers more than the tolerance of the union of the level's indoor rooms (inner faces, home frame). */
+  private async assertGardenOutsideHouse(tx: Tx, homeId: string, level: HomeLevel, polygon: readonly Vec2[], placement: { x: number; z: number; rotationY: number }): Promise<void> {
+    const spaces = await tx.homeSpace.findMany({
+      where: { homeId, levelId: level.id, placed: true, ...LIVE_SPACE },
+      select: { id: true, roomId: true, kind: true, roomType: true, x: true, z: true, rotationY: true, elevation: true },
+    });
+    const indoor = spaces.filter((s) => !isOutdoorSpace(s));
+    if (indoor.length === 0) return;
+    const geometry = await roomGeometries(tx, indoor.map((s) => s.roomId));
+    const rings: MultiPoly2[] = [];
+    for (const s of indoor) {
+      const floor = geometry.get(s.roomId)?.floorPolygon;
+      if (!floor) continue;
+      rings.push([[floor.map((v) => { const h = spaceToHome(s, level.elevation, v); return [h.x, h.z] as Vec2; })]]);
+    }
+    if (rings.length === 0) return;
+    const garden: Vec2[] = polygon.map((v) => { const h = spaceToHome({ ...placement, elevation: 0 }, level.elevation, v); return [h.x, h.z] as Vec2; });
+    let overlap = 0;
+    try {
+      overlap = multiArea(intersectMulti([[garden]], unionMulti(rings)));
+    } catch {
+      return; // the clipper failed on a degenerate ring: the polygon check of the room write has the say
+    }
+    if (overlap > OUTLINE_OVERLAP_TOLERANCE)
+      throw new BadRequestException({
+        code: 'GARDEN_OVERLAPS_HOUSE',
+        message: 'The garden overlaps the house outline.',
+        details: { overlapArea: Math.round(overlap * 100) / 100, tolerance: OUTLINE_OVERLAP_TOLERANCE },
+      });
   }
 
   private async replay(userId: string, captureKey: string): Promise<CaptureHomeRoomView | null> {

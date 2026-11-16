@@ -107,6 +107,7 @@ export class ScheduleRowResponse implements ScheduleRow {
   @ApiProperty({ type: [String] }) levelNames!: string[];
   @ApiProperty({ description: 'm², the home’s own area-table total (iç mekân + merdiven ve sirkülasyon): overlapping rooms counted once, stair and gallery voids off the upper room' }) netArea!: number;
   @ApiProperty({ description: 'm², the home area table’s OUTDOOR subtotal' }) openArea!: number;
+  @ApiPropertyOptional({ description: 'P3-2m: m², the home’s garden subtotal (Bahçe); outside netArea, openArea and every level total; present only when the unit has a garden' }) gardenArea?: number;
   @ApiProperty({ type: Number, nullable: true }) deedGrossArea!: number | null;
   @ApiProperty() roomCount!: number;
   @ApiProperty() unplacedRooms!: number;
@@ -132,6 +133,7 @@ export class ScheduleTotalsResponse {
   @ApiProperty() removedCount!: number;
   @ApiProperty() netArea!: number;
   @ApiProperty() openArea!: number;
+  @ApiPropertyOptional({ description: 'P3-2m: sum of the units’ garden areas, outside every other total; present only when there is one' }) gardenArea?: number;
   @ApiProperty({ type: [ScheduleLevelTotalResponse] }) perLevel!: ScheduleLevelTotalResponse[];
   @ApiProperty({ type: ScheduleAreaPairResponse, description: 'Rooms on a home level with no building level' }) unmapped!: ScheduleAreaPairResponse;
   @ApiProperty({ description: '"Ortak alanlar dahil değildir."' }) note!: string;

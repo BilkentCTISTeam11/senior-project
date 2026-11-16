@@ -3667,6 +3667,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/homes/{id}/spaces/outline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add an ARKit corner-tap outline (garden or terrace) to a home as an OUTDOOR space
+         * @description P3-2m Rev 3. kind OUTDOOR, roomType TERRACE or GARDEN, source ARKIT (stored as Room.source). The polygon is in the home frame, or in the frame `placement` maps into it. One transaction under the home lock; owner only (a foreign or unknown home 404 HOME_NOT_FOUND). It uses no unit of the room quota and needs no capture consent (no scan data). A GARDEN that overlaps the house outline (the indoor rooms of its level) answers 400 GARDEN_OVERLAPS_HOUSE. A garden lies at the ground (elevation from the home exterior). Gardens are outside the home area total and not walkable. Not idempotent: a replay adds another outline.
+         */
+        post: operations["HomeCaptureController_createOutline_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/homes/{id}/spaces/{spaceId}": {
         parameters: {
             query?: never;
@@ -7302,6 +7322,37 @@ export interface components {
             /** @enum {string} */
             type: "HERO" | "FEATURED_VENDORS" | "EDITORS_PICK" | "NEW_ARRIVALS" | "BY_ROOM";
         };
+        CreateOutlineSpaceDto: {
+            /**
+             * Format: date-time
+             * @description Home updatedAt the client loaded; mismatch → 409 HOME_CHANGED
+             */
+            baseUpdatedAt?: string;
+            /** @description Floor offset relative to the level, metres (a terrace); a garden ignores it (see levelId) */
+            elevation?: number;
+            /** @description The tapped corners, metres: in the home frame, or in the frame `placement` maps into the home frame. Any winding; at least 3 corners, simple, up to 1000 m across */
+            floorPolygon: number[][];
+            /**
+             * @description Only OUTDOOR: an outline is never an indoor room
+             * @enum {string}
+             */
+            kind: "OUTDOOR";
+            /**
+             * Format: uuid
+             * @description A level of this home; a garden lies at the ground whatever the level says (its elevation is set from the home exterior)
+             */
+            levelId: string;
+            /** @example Bahçe */
+            name: string;
+            /** @description Absent: the polygon is already in the home frame */
+            placement?: components["schemas"]["OutlinePlacementDto"];
+            roomType: components["schemas"]["OutlineRoomType"];
+            /**
+             * @description The only source an outline has
+             * @enum {string}
+             */
+            source: "ARKIT";
+        };
         CreatePolicyDto: {
             key: string;
             rules: components["schemas"]["RuleDto"][];
@@ -8537,6 +8588,11 @@ export interface components {
             raisedAreas: {
                 [key: string]: unknown;
             }[];
+            /**
+             * @description P3-2m: how the room was made (ARKIT = a corner-tap outline: garden, terrace). Absent when the stored document could not be read.
+             * @enum {string}
+             */
+            source?: "CONFIGURATOR_RECT" | "CONFIGURATOR_POLYGON" | "TEMPLATE" | "CAPTURE" | "ARKIT";
             /** @description P3-6l: the scanned stairs boxes of this room (visible, structure.stairs), room frame: geometry and category only, at most 12; the editor suggests a stair from them. Empty when none or unreadable */
             stairObjects: {
                 /** @example structure.stairs */
@@ -8565,7 +8621,7 @@ export interface components {
                 name: string;
                 polygon: number[][];
                 /** @enum {string|null} */
-                roomType: "LIVING" | "DINING" | "KITCHEN" | "BEDROOM" | "KIDS" | "BATHROOM" | "WC" | "HALLWAY" | "STUDY" | "LAUNDRY" | "OUTDOOR" | "OFFICE" | "RETAIL" | "HOSPITALITY" | "GYM" | "CLINIC" | "SCHOOL" | "WAREHOUSE" | null;
+                roomType: "LIVING" | "DINING" | "KITCHEN" | "BEDROOM" | "KIDS" | "BATHROOM" | "WC" | "HALLWAY" | "STUDY" | "LAUNDRY" | "OUTDOOR" | "OFFICE" | "RETAIL" | "HOSPITALITY" | "GYM" | "CLINIC" | "SCHOOL" | "WAREHOUSE" | "ENTRANCE" | null;
                 /** @enum {string} */
                 source: "SECTION" | "GEOMETRY" | "USER";
                 split?: {
@@ -9598,6 +9654,14 @@ export interface components {
              */
             stackHint?: "LEFT" | "RIGHT" | null;
         };
+        OutlinePlacementDto: {
+            /** @description Radians about +Y */
+            rotationY: number;
+            x: number;
+            z: number;
+        };
+        /** @enum {string} */
+        OutlineRoomType: "TERRACE" | "GARDEN";
         ParamAxisDto: {
             /** @enum {string} */
             axis: "width" | "depth" | "height";
@@ -10382,7 +10446,7 @@ export interface components {
             /** @enum {string} */
             originClass: "A" | "B" | "C";
             /** @enum {string} */
-            source: "CONFIGURATOR_RECT" | "CONFIGURATOR_POLYGON" | "TEMPLATE" | "CAPTURE";
+            source: "CONFIGURATOR_RECT" | "CONFIGURATOR_POLYGON" | "TEMPLATE" | "CAPTURE" | "ARKIT";
             /** @description P3-0: the room's space in its home. */
             spaceId: string | null;
             templateKey: string | null;
@@ -10403,7 +10467,7 @@ export interface components {
             salons: number;
         };
         /** @enum {string} */
-        RoomType: "LIVING" | "DINING" | "KITCHEN" | "BEDROOM" | "KIDS" | "BATHROOM" | "WC" | "HALLWAY" | "STUDY" | "LAUNDRY" | "OUTDOOR" | "OFFICE" | "RETAIL" | "HOSPITALITY" | "GYM" | "CLINIC" | "SCHOOL" | "WAREHOUSE";
+        RoomType: "LIVING" | "DINING" | "KITCHEN" | "BEDROOM" | "KIDS" | "BATHROOM" | "WC" | "HALLWAY" | "STUDY" | "LAUNDRY" | "OUTDOOR" | "OFFICE" | "RETAIL" | "HOSPITALITY" | "GYM" | "CLINIC" | "SCHOOL" | "WAREHOUSE" | "ENTRANCE" | "TERRACE" | "GARDEN";
         RoomZoneInputDto: {
             /** @description 1-64 characters of [A-Za-z0-9_-]; unique within the room. Zone ids are kept as sent. */
             id: string;
@@ -10414,10 +10478,10 @@ export interface components {
                 number
             ][];
             /**
-             * @description The zone's function (the `RoomType` of a space); null = none.
+             * @description The zone's function (the `RoomType` of a space, but never TERRACE or GARDEN: those are outdoor spaces, not sub-areas); null = none.
              * @enum {string|null}
              */
-            roomType: "LIVING" | "DINING" | "KITCHEN" | "BEDROOM" | "KIDS" | "BATHROOM" | "WC" | "HALLWAY" | "STUDY" | "LAUNDRY" | "OUTDOOR" | "OFFICE" | "RETAIL" | "HOSPITALITY" | "GYM" | "CLINIC" | "SCHOOL" | "WAREHOUSE" | null;
+            roomType: "LIVING" | "DINING" | "KITCHEN" | "BEDROOM" | "KIDS" | "BATHROOM" | "WC" | "HALLWAY" | "STUDY" | "LAUNDRY" | "OUTDOOR" | "OFFICE" | "RETAIL" | "HOSPITALITY" | "GYM" | "CLINIC" | "SCHOOL" | "WAREHOUSE" | "ENTRANCE" | null;
             /** @enum {string} */
             source: "SECTION" | "GEOMETRY" | "USER";
             /** @description A straight cut: the zone is the piece of the floor on `side` of the line a-b, minus the zones before it. `null` is rejected. */
@@ -10506,6 +10570,8 @@ export interface components {
             bbNo: string | null;
             blockName: string | null;
             deedGrossArea: number | null;
+            /** @description P3-2m: m², the home’s garden subtotal (Bahçe); outside netArea, openArea and every level total; present only when the unit has a garden */
+            gardenArea?: number;
             /** Format: uuid */
             homeId: string;
             kind: components["schemas"]["UnitKind"];
@@ -10526,6 +10592,8 @@ export interface components {
             unplacedRooms: number;
         };
         ScheduleTotalsResponse: {
+            /** @description P3-2m: sum of the units’ garden areas, outside every other total; present only when there is one */
+            gardenArea?: number;
             netArea: number;
             /** @description "Ortak alanlar dahil değildir." */
             note: string;
@@ -18442,6 +18510,85 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HomeDetailResponse"];
+                };
+            };
+        };
+    };
+    HomeCaptureController_createOutline_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateOutlineSpaceDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaptureHomeRoomResponse"];
+                };
+            };
+            /** @description VALIDATION_FAILED, POLYGON_INVALID, or GARDEN_OVERLAPS_HOUSE (details.overlapArea) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not a customer account */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description HOME_NOT_FOUND (unknown, another user’s or hidden) or LEVEL_NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description HOME_CHANGED: baseUpdatedAt is stale */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description HOME_LIMIT (details.limit): 30 rooms */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description RATE_LIMITED */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };

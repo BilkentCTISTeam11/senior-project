@@ -23,6 +23,12 @@ describe('facadeRoomOf', () => {
     expect(facadeRoomOf(row({ roomType: 'OUTDOOR' }))!.roomType).toBe('OUTDOOR');
   });
 
+  it('P3-2m: a terrace is an OUTDOOR room of the building, a garden is left out (it would read as a balcony)', () => {
+    expect(facadeRoomOf(row({ roomType: 'TERRACE' }))!.roomType).toBe('OUTDOOR');
+    expect(facadeRoomOf(row({ roomType: 'GARDEN' }))).toBeNull();
+    expect(facadeRoomOf(row({ roomType: 'ENTRANCE' }))!.roomType).toBeNull();
+  });
+
   it('leaves out a room without a usable polygon or pose', () => {
     expect(facadeRoomOf(row({ floorPolygon: [[0, 0], [1, 1]] }))).toBeNull();
     expect(facadeRoomOf(row({ floorPolygon: 'x' }))).toBeNull();

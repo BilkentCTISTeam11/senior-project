@@ -132,6 +132,8 @@ export const RoomSourceSchema = z.enum([
   'CONFIGURATOR_POLYGON',
   'TEMPLATE',
   'CAPTURE',
+  /** P3-2m: an ARKit corner-tap outline (garden, terrace); no RoomPlan scan data. */
+  'ARKIT',
 ]);
 export type RoomSource = z.infer<typeof RoomSourceSchema>;
 
@@ -443,8 +445,13 @@ export type RoomWall = z.infer<typeof RoomWallSchema>;
 export const RoomTypeSchema = z.enum([
   'LIVING', 'DINING', 'KITCHEN', 'BEDROOM', 'KIDS', 'BATHROOM', 'WC', 'HALLWAY', 'STUDY', 'LAUNDRY',
   'OUTDOOR', 'OFFICE', 'RETAIL', 'HOSPITALITY', 'GYM', 'CLINIC', 'SCHOOL', 'WAREHOUSE',
+  /** P3-2m: entrance (counts indoors); TERRACE and GARDEN are outdoor spaces (OUTDOOR kind) and never zone types. */
+  'ENTRANCE', 'TERRACE', 'GARDEN',
 ]);
 export type RoomType = z.infer<typeof RoomTypeSchema>;
+/** P3-2m: a zone is a sub-area of one indoor room; outdoor space types are not zone labels. */
+export const ZoneRoomTypeSchema = RoomTypeSchema.exclude(['TERRACE', 'GARDEN']);
+export type ZoneRoomType = z.infer<typeof ZoneRoomTypeSchema>;
 
 /**
  * P3-4: a named sub-area of one room (open kitchen into living). `polygon` is in the room frame, counter-clockwise and
@@ -454,7 +461,7 @@ export type RoomType = z.infer<typeof RoomTypeSchema>;
 export const RoomZoneSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1).max(40),
-  roomType: RoomTypeSchema.nullable(),
+  roomType: ZoneRoomTypeSchema.nullable(),
   polygon: z.array(Vec2Schema).min(3).max(32),
   split: AreaSplitSchema.optional(),
   source: z.enum(['SECTION', 'GEOMETRY', 'USER']),

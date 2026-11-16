@@ -1,5 +1,6 @@
 import { effectiveOpeningKind, type RoomOpening, type Vec2 } from '@keyif/scene-schema';
 import type { DollhouseInput, DollhouseSpace } from './homeDollhouse';
+import { isGardenSpace } from './outdoorSpaces';
 import { hasFootprint, isOutdoorSpace, roomInfo } from './homeShell';
 import {
   ENVELOPE_BALCONY_SLAB,
@@ -111,7 +112,8 @@ export function balconies(input: DollhouseInput, env: Envelope, o: BalconyOption
   const guardStyle = o.guardStyle ?? 'SOLID';
 
   for (const s of input.spaces) {
-    if (!isOutdoorSpace(s) || !s.placed || s.room.invalid) continue;
+    // P3-2m: a garden is a yard piece on the ground, never a balcony, terrace slab or loggia.
+    if (!isOutdoorSpace(s) || isGardenSpace(s) || !s.placed || s.room.invalid) continue;
     try {
       const m = outdoorModel(s, input, env, groundY, t, guardStyle);
       if (m) out.push(m);

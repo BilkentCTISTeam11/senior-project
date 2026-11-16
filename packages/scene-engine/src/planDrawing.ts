@@ -1,4 +1,5 @@
 import { effectiveOpeningKind, type OpeningKind, spaceToHome, type Vec2 } from '@keyif/scene-schema';
+import { isOutdoorSpace } from './outdoorSpaces';
 import type { DollhouseInput } from './homeDollhouse';
 import { homePlan, homeSpaceVoids, type HomePlan, type PlanDoor, type PlanRoom, type PlanVoid, type PlanWall } from './homePlan';
 import type { SpaceVoid } from './homeVoids';
@@ -384,7 +385,7 @@ export function homePlanDrawing(input: DollhouseInput, levelId: string | null, o
 
     // Outer walls: the inner face only, on edges of non-OUTDOOR rooms that no shared body or interior wall covers.
     for (const s of levelSpaces) {
-      if (!placedIds.has(s.id) || s.kind === 'OUTDOOR' || s.roomType === 'OUTDOOR') continue;
+      if (!placedIds.has(s.id) || isOutdoorSpace(s)) continue;
       const poly = planRoomById.get(s.id)!.polygon;
       // The room side of an edge is its left normal for a counter-clockwise ring and its right normal for a clockwise one.
       const side = signedArea(poly) < 0 ? -1 : 1;

@@ -1,4 +1,5 @@
 import { rotateY, type ExteriorDoorAnswer, type RoomOpening, type Vec2 } from '@keyif/scene-schema';
+import { isOutdoorSpace } from './outdoorSpaces';
 import { buildEnvelope } from './envelopeFacade';
 import type { DollhouseInput, DollhouseSpace } from './homeDollhouse';
 import { intersectMulti, multiArea, type MultiPoly2 } from './offsetRing';
@@ -152,7 +153,7 @@ export interface BuildingDollhouse {
 
 const finite = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);
 const placementFinite = (p: UnitPlacement | null): p is UnitPlacement => p !== null && finite(p.bx) && finite(p.bz) && finite(p.bRotationY);
-const isOutdoor = (r: Pick<BuildingFacadeRoom, 'kind' | 'roomType'>): boolean => r.kind === 'OUTDOOR' || r.roomType === 'OUTDOOR';
+const isOutdoor = (r: Pick<BuildingFacadeRoom, 'kind' | 'roomType'>): boolean => isOutdoorSpace(r);
 const ruleOf = (kind: string): 'SKIN' | 'SKIP' => BUILDING_LEVEL_RULES[kind] ?? 'SKIN';
 
 /**

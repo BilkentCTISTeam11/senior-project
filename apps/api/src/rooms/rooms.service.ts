@@ -364,6 +364,23 @@ export class RoomsService {
   }
 
   /**
+   * P3-2m: an ARKit corner-tap outline (garden, terrace) as a room in the caller's transaction: `source` ARKIT, no openings, areas, structures or
+   * capture data, so no consent and no capture check. It joins a live home (`intoLiveHome`: no unit of the room quota) and leaves its space to the caller
+   * (`withHome: false`), which gets the origin shift of the re-anchored polygon. `ceilingHeight` is a nominal value (a yard has no ceiling).
+   */
+  async createOutlineInTx(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    input: { name: string; floorPolygon: Vec2[]; ceilingHeight: number },
+  ): Promise<{ room: RoomView; originShift: Vec2 }> {
+    return this.create(userId, input.name, RoomSource.ARKIT, CapabilityClass.C, input.floorPolygon, input.ceilingHeight, [], [], [], undefined, [], [], {
+      tx,
+      withHome: false,
+      intoLiveHome: true,
+    });
+  }
+
+  /**
    * M9-4 P3 (review S1): may this body's `detectionSummary` be stored? Decided BEFORE the capture transaction opens, because the account gate
    * (`DetectorAccountGate.isFlagged`) reads through the pool and a second connection taken inside the transaction can starve it under load
    * (the capture would then fail, which the contract forbids). `undefined`: no summary sent; `null`: allowed; else the short code the write counts.

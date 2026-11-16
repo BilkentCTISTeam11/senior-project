@@ -83,6 +83,8 @@ function openingOf(raw: unknown): BuildingFacadeOpening | null {
 
 /** A room row as a facade room: only the plain columns, numbers rounded to a millimetre, a malformed opening dropped, a room with no usable polygon left out. */
 export function facadeRoomOf(row: FacadeRoomRow): BuildingFacadeRoom | null {
+  // P3-2m: a garden is a yard piece, not part of the building: left out of the facade (it would otherwise read as a balcony).
+  if (row.roomType === 'GARDEN') return null;
   const floorPolygon = polygonOf(row.floorPolygon);
   if (floorPolygon.length < 3 || ![row.x, row.z, row.rotationY, row.elevation, row.ceilingHeight].every(finite)) return null;
   const openings = (Array.isArray(row.openings) ? row.openings : []).map(openingOf).filter((o): o is BuildingFacadeOpening => o !== null);
@@ -90,7 +92,7 @@ export function facadeRoomOf(row: FacadeRoomRow): BuildingFacadeRoom | null {
     id: row.id,
     homeLevelId: row.homeLevelId,
     kind: row.kind,
-    roomType: row.roomType === 'OUTDOOR' ? 'OUTDOOR' : null,
+    roomType: row.roomType === 'OUTDOOR' || row.roomType === 'TERRACE' ? 'OUTDOOR' : null,
     x: mm(row.x),
     z: mm(row.z),
     rotationY: rad(row.rotationY),
