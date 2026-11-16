@@ -91,3 +91,15 @@ D6. **Mobile.** The WebView follows the web capability; native shows product vie
   byte-identical results for them).
 - `editor.store.ts` and `validation.ts` are also touched by LV, P3 and kitchen work: rebase often and tell those windows before E2/E4.
 - The change is large (L in the catalogue plan). Each commit keeps the flag off and the suite green so it can ship early.
+
+## 6. Decisions and inputs received (2026-11-16, from the catalog-v2 orchestrator)
+
+- **D1 accepted by the catalogue window (owner decision relayed):** extend the allowed y-range for layer > 0 guests by the height of the
+  lower-layer sibling they overlap, in validation and in the lift (shared with the server, parity-tested). Conditions: strictly behind
+  `BEDDING_DRAPE_ENABLED` (flag off = today's behaviour byte for byte); only for a guest whose declared layer is above an overlapped
+  lower-layer sibling; the lift never exceeds that sibling's top; a unit and an e2e case for the sink scenario. Rev 15 §5a.8 and
+  acceptance tests 9-10 will be amended by the catalogue window (pillow over duvet removed, throw over duvet stays).
+- **drape-v1.json:** canonical path `tools/catalog-cv216/blender/drape-v1.json` on `feat/cv2-24-b2-gen-bedding`; today it is still version 3.
+  Version 4 (rules table, regenerated fit matrix and explicit-size table) is the catalogue's step 4j and does not exist yet. E0 writes the
+  parity test against the table shape of §4.2b.7 and plugs the real file in when the stable copy and commit id arrive.
+- **SIZE-family fixture:** with step 4j. **`carsaf` leaf and soft-host rule:** step 4i0, before E6.
