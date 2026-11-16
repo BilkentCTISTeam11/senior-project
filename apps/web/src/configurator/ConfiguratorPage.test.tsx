@@ -4,7 +4,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { I18nextProvider } from 'react-i18next';
 import { createMemoryRouter, RouterProvider } from 'react-router';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { testI18n } from '../test-i18n';
 import { r3f, resetR3f, setGltfPending, silenceIntrinsicWarnings } from '../test-r3f-viewer';
 import { encodeComposeDraft } from '@keyif/scene-schema';
@@ -152,6 +152,13 @@ it('"Odaya yerleştir" goes to the room chooser with place= and compose= carried
   expect(q('[data-testid="rooms"]')).not.toBeNull();
 });
 
+it('MOD-9c: the room chooser hand-off carries the system name and kind', async () => {
+  await mount();
+  await settle('[data-testid="place"]');
+  await act(async () => q('[data-testid="place"]')!.click());
+  expect(router.state.location.state).toEqual({ composeName: 'Bagley', composeKind: 'SOFA' });
+});
+
 it('embedded, "Odaya yerleştir" asks the host to navigate instead', async () => {
   host.embedded = true;
   await mount('', '/embed/configure/bagley');
@@ -219,4 +226,45 @@ it('a guest who places is sent to sign in with place= and compose= kept for the 
   expect(url.pathname).toBe('/rooms');
   expect(url.searchParams.get('place')).toBe('p-laf-loveseat-dove');
   expect(url.searchParams.get('compose')).toMatch(/^[A-Za-z0-9_-]+$/);
+});
+
+describe('?finish= (MOD-8)', () => {
+  // Linen builds only the L preset once the corner is mapped in it (the armless chair has no linen).
+  const linenCornerView = () => view({ mapping: [...view().mapping, mappingRow('corner', 'linen')] });
+  const DEFAULT = ['laf-loveseat, Dove', 'armless-chair, Dove', 'raf-loveseat, Dove'];
+  beforeEach(() => setGltfPending(mappingRow('corner', 'linen').product.mobileGlb!));
+
+  it('opens the first preset that builds in that finish, then drops the parameter from the URL', async () => {
+    vi.mocked(fetch).mockImplementation(async () => json(linenCornerView()));
+    await mount('?finish=linen&x=1');
+    await settle('[data-testid="modular-configurator"]');
+    expect(tiles()).toEqual(['laf-sofa, Keten', 'corner, Keten', 'raf-loveseat, Keten']);
+    await vi.waitFor(() => expect(router.state.location.search).toBe('?x=1'));
+    expect(router.state.location.pathname).toBe('/configure/bagley');
+    expect(tiles()).toEqual(['laf-sofa, Keten', 'corner, Keten', 'raf-loveseat, Keten']);
+  });
+
+  it.each(['nope', 'stone'])('an unknown or unbuildable finish (%s) opens the default, and is dropped too', async (finish) => {
+    await mount(`?finish=${finish}`);
+    await settle('[data-testid="modular-configurator"]');
+    expect(tiles()).toEqual(DEFAULT);
+    await vi.waitFor(() => expect(router.state.location.search).toBe(''));
+  });
+
+  it('?from= wins over ?finish=', async () => {
+    vi.mocked(fetch).mockImplementation(async () => json(linenCornerView()));
+    await mount('?from=p-corner-stone&finish=linen');
+    await settle('[data-testid="modular-configurator"]');
+    expect(tiles()).toEqual(['laf-sofa, Dove', 'corner, Taş', 'raf-loveseat, Dove']);
+    await vi.waitFor(() => expect(router.state.location.search).toBe('?from=p-corner-stone'));
+  });
+
+  it('?compose= wins over ?finish=', async () => {
+    vi.mocked(fetch).mockImplementation(async () => json(linenCornerView()));
+    const compose = encodeComposeDraft({ s: SYSTEM_ID, r: 1, f: 'dove', m: [['laf-loveseat'], ['armless-chair'], ['raf-loveseat']] });
+    await mount(`?compose=${compose}&finish=linen`);
+    await settle('[data-testid="modular-configurator"]');
+    expect(tiles()).toEqual(DEFAULT);
+    await vi.waitFor(() => expect(router.state.location.search).toBe(`?compose=${compose}`));
+  });
 });

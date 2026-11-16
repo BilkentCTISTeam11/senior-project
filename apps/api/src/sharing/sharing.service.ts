@@ -226,6 +226,12 @@ export class SharingService {
         uses: async () => needs.has('modular-v1'),
         message: 'This design uses modular furniture, which is not available yet.',
       },
+      // MOD-7 7b: free members imply `modular-v1`, so the entry above already refuses them; kept for the key.
+      'modular-v2': {
+        flag: this.config.get('MODULAR_ENABLED'),
+        uses: async () => needs.has('modular-v2'),
+        message: 'This design uses modular furniture, which is not available yet.',
+      },
       // CV2-04g: a recessed ceiling spot copies like any spot (it renders as a flush spot while the flag is off), so a copy is
       // never refused for it; the capability only guards stale clients on write (`DesignsService.assertRecessCeilingCapability`).
       'recess-ceiling-v1': { flag: this.config.get('RECESS_ENABLED'), uses: async () => false, message: 'This design uses recessed ceiling spots, which are not available yet.' },

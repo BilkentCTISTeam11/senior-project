@@ -974,7 +974,7 @@ export interface paths {
         /** Modular systems, newest first, 100 per page */
         get: operations["AdminModularSystemsController_list_v1"];
         put?: never;
-        /** Create a DRAFT system of a vendor under moduler-kanepe (or a descendant) */
+        /** Create a DRAFT system of a vendor under its kind's root category (SOFA: moduler-kanepe, STORAGE: depolama) or a descendant; the kind is immutable */
         post: operations["AdminModularSystemsController_create_v1"];
         delete?: never;
         options?: never;
@@ -2601,7 +2601,7 @@ export interface paths {
         };
         /**
          * Building, levels, units and the unit schedule
-         * @description Units carry home id, name, kind, numbers, placement, level mapping and `removed`. The schedule is computed server-side from rooms’ floor polygons and interior structures through slim queries (never room documents); `schedule.areaBasis` says how the areas are counted.
+         * @description Units carry home id, name, kind, numbers, placement, level mapping, `removed`, `warnings` (ELEVATION_MISMATCH, CLEAR_HEIGHT, UNMAPPED_LEVEL, OVERLAP: never blocking) and the estimated `roomSummary` ("3+1"). The schedule is computed server-side through the home’s own area table (`homeAreaTable`) on slim per-home reads (columns and the `structures` slice of a document, cached per home version; never a room document in the response): `schedule.areaBasis` is HOME_AREA_TABLE, a unit’s net area equals its home’s table total.
          */
         get: operations["BuildingsController_get_v1"];
         put?: never;
@@ -2684,6 +2684,46 @@ export interface paths {
         head?: never;
         /** Rename, set kind or elevation of a level (the order changes only through PUT levels/order) */
         patch: operations["BuildingsController_updateLevel_v1"];
+        trace?: never;
+    };
+    "/api/v1/buildings/{id}/massing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The massing of the building: every level and every placed unit’s outline with heights and warnings, with an ETag
+         * @description For the 3D view (R3-6): per placed unit of a live home and per building level the closed outline in the unit’s HOME frame (inner face, at most 32 vertices per ring; apply `placement`), BUILDING-frame `floorY` (by + the home-frame floor) and `topY` (floorY + the largest ceiling height), and the unit’s `warnings`. Read from plain columns; no document, no room names, no deed area, no bağımsız bölüm number. The ETag covers every building level, each placed unit’s home and unit row versions and its mapping; `If-None-Match` answers 304.
+         */
+        get: operations["BuildingsController_massing_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/buildings/{id}/placements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Place several units at once: one atomic write of their placements (and `by`) under the building lock
+         * @description Body `{ units: [{ homeId, baseUpdatedAt, placement: {bx,bz,bRotationY} | null, by? }] }`, 1 to 50 units, each at most once; `placement` is required (the whole triple, or null for "not placed"). Each `baseUpdatedAt` is that unit’s `updatedAt`: one stale item rejects the whole batch (409 UNIT_CHANGED, `details.homeId` / `details.homeIds`) and nothing is written. 404 (`details.homeIds`) for a home that is no unit of this building. Homes are never locked or touched.
+         */
+        patch: operations["BuildingsController_updatePlacements_v1"];
         trace?: never;
     };
     "/api/v1/buildings/{id}/schedule.csv": {
@@ -3336,8 +3376,28 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Rename (null follows the primary room) and/or set the plan-export fields outerWallThickness (0.05..1.0 m) and northAngle (radians); an empty body is 400; stale baseUpdatedAt → 409 HOME_CHANGED */
+        /** Rename (null follows the primary room) and/or set the plan-export fields outerWallThickness (0.05..1.0 m) and northAngle (radians) and the P3-9 exterior settings (an object replaces, null clears, 400 EXTERIOR_INVALID); an empty body is 400; stale baseUpdatedAt → 409 HOME_CHANGED */
         patch: operations["HomesController_update_v1"];
+        trace?: never;
+    };
+    "/api/v1/homes/{id}/capture-blocks/{sessionKey}/placement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Place a pending scan (block) of a resumed capture session with explicit poses, in one transaction
+         * @description P3-5 5b. A block is the set of the home’s live unplaced spaces whose sessionPose.key (GET /homes/:id) is sessionKey. The body names EVERY member of the block, each with its pose in the home frame (the client sends poses, never deltas); a listed space that is not a member (placed, another session’s, another home’s, unknown) or a member left out is 409 BLOCK_CHANGED with details { missing, unexpected } and nothing is written. Owner only, baseUpdatedAt required (409 HOME_CHANGED on a stale base; no no-op shortcut: a retry after a lost response answers HOME_CHANGED or BLOCK_CHANGED and the client reloads). Each member is written like PUT /homes/:id/placements (placed, captureManaged false, sessionPose cleared); stairs of a moved lower space are re-based and the stair overlap and solid checks run (409 STAIR_OVERLAP, 409 STAIR_GEOMETRY_CONFLICT, 422 STAIR_PARAMS as there). Then the CAPTURE stairs whose both ends are members are seeded (a stair that cannot be seeded stays unseeded). The answer is the home as GET /homes/:id.
+         */
+        put: operations["HomeCaptureController_placeCaptureBlock_v1"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/homes/{id}/capture-layout": {
@@ -3393,6 +3453,26 @@ export interface paths {
         head?: never;
         /** Edit a STAIR connection (params and/or spaces); a CAPTURE stair becomes USER; stale baseUpdatedAt → 409 HOME_CHANGED */
         patch: operations["HomesController_updateConnection_v1"];
+        trace?: never;
+    };
+    "/api/v1/homes/{id}/contents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Furniture boxes of the placed rooms of one level (captured objects after the latest design’s edits), with an ETag
+         * @description P3-3e-3: per room `{ i, c, x, y, z, w, d, h, r, k? }` in the room frame (`y` is the box bottom). Hidden and replaced objects (the room’s latest live design) are absent; ceiling, structure, opening and surface objects never leave the server. At most 400 boxes per level (largest volume first); `truncated` counts the rest and `skipped` the dropped ones by rule. The ETag covers each room’s `updated_at` and its latest design’s id, version and `updated_at` (not the home’s), is computed before any object is read, and `If-None-Match` answers 304. Owner only; a foreign home or a level of another home is 404.
+         */
+        get: operations["HomesController_contents_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/homes/{id}/levels": {
@@ -3482,6 +3562,26 @@ export interface paths {
         head?: never;
         /** Place a space: level, kind, room type and transform into the home frame */
         patch: operations["HomesController_updateSpace_v1"];
+        trace?: never;
+    };
+    "/api/v1/homes/{id}/spaces/{spaceId}/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Merge a nested room into the larger room as one zone (not undoable)
+         * @description P3-4d. The space in the path (B) is removed and becomes the zone `zm_<B space id>` of `intoSpaceId` (A): A’s floor, walls, wall ids, colours, ceiling height and doors stay (the part of B outside A’s floor is cut off); B’s captured objects, structures, interior openings and the wall openings that lie on a wall of A move into A (new opening ids). The server classifies the pair from the stored geometry (nested: at least 85 % of B inside A, B at most 80 % of A, at most 0.5 m² outside); the client’s preview is never trusted. Connections: those between A and B are deleted, those of B are re-pointed to A and become USER rows (duplicates dropped, STAIR rows kept, an opening that did not move is cleared and the row marked stale). A STAIR that starts in B needs A to be a stair room. Designs: an empty design of B goes with it, a design of B with at least one item blocks (409 ROOM_HAS_DESIGN, details roomId, name, count). One transaction: a rejection of the merged document is 422 MERGE_INVALID and nothing is written. dryRun true answers `{ merge }` (no home) after every check, takes no lock and writes nothing. A retry after a lost response (B gone, A carries the zone) answers 200 `{ home, replay: true }` before the baseUpdatedAt check and writes nothing; when the merge made no zone there is no marker and the retry is 404 NOT_FOUND (details.spaceId): reload the home. There is no undo; deleting the zone later does not bring B back.
+         */
+        post: operations["HomeMergeController_mergeSpace_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/inquiries": {
@@ -5754,7 +5854,36 @@ export interface components {
             building: components["schemas"]["BuildingResponse"];
             levels: components["schemas"]["BuildingLevelResponse"][];
             schedule: components["schemas"]["ScheduleResponse"];
-            units: components["schemas"]["BuildingUnitResponse"][];
+            units: components["schemas"]["BuildingDetailUnitResponse"][];
+        };
+        BuildingDetailUnitResponse: {
+            bbNo: string | null;
+            /** @description Building elevation of home-frame y = 0 */
+            by: number;
+            /** Format: date-time */
+            createdAt: string;
+            /** @description User-typed title-deed gross area, m², display only */
+            deedGrossArea: number | null;
+            /** Format: uuid */
+            homeId: string;
+            kind: components["schemas"]["UnitKind"];
+            mappings: components["schemas"]["UnitMappingResponse"][];
+            /** @description The home’s name, or its primary room’s; empty for a removed home */
+            name: string;
+            /** @description Home frame → building frame; null = not placed */
+            placement: components["schemas"]["UnitPlacementResponse"] | null;
+            /** @description The home was deleted; the row stays until the next unit write removes it */
+            removed: boolean;
+            /** @description Null when the home has neither a bedroom/kids room nor a living room, or the unit is removed */
+            roomSummary: components["schemas"]["RoomSummaryResponse"] | null;
+            unitNo: string | null;
+            /**
+             * Format: date-time
+             * @description Send back as baseUpdatedAt of PATCH
+             */
+            updatedAt: string;
+            /** @description Placement and height warnings (never blocking): ELEVATION_MISMATCH, CLEAR_HEIGHT, UNMAPPED_LEVEL, OVERLAP; empty for a removed unit */
+            warnings: components["schemas"]["UnitWarningResponse"][];
         };
         /** @enum {string} */
         BuildingKind: "RESIDENTIAL" | "COMMERCIAL" | "MIXED" | "OTHER";
@@ -6107,6 +6236,8 @@ export interface components {
             /** @description Room local frame (as submitted) → home frame; required unless placed is false */
             x?: number;
             z?: number;
+            /** @description P3-4: named sub-areas of this one room (at most 8); zones need not tile the floor, the rest belongs to the space itself. A zone breaking a geometry rule is a 400 `ZONES_INVALID` with `details: { index, reason }`. */
+            zones?: components["schemas"]["RoomZoneInputDto"][];
         };
         CaptureHomeRoomResponse: {
             home: components["schemas"]["CaptureHomeRefResponse"];
@@ -6136,6 +6267,77 @@ export interface components {
             createdAt: string;
             /** @description The stored name; null = follows the primary room */
             customName: string | null;
+            /** @description P3-9: the exterior settings of the outside view (roof, facade, ground, plot), as stored after `HomeExteriorSchema` of @keyif/scene-schema (defaults filled in, e.g. `roof.scope`); null = not set, show the derived defaults (also when the stored value is not readable by this API version). Detail only: the homes list and every public share view omit it. Opening ids inside it are not validated against the rooms; the engine reports a stale one. */
+            exterior: {
+                doors?: {
+                    [key: string]: "BALCONY" | "UNSCANNED_ROOM" | "EXTERIOR_DOOR";
+                };
+                facade?: {
+                    byLevel?: {
+                        [key: string]: {
+                            colorHex?: string;
+                            key: string;
+                            /** Format: uuid */
+                            productId?: string;
+                            /** Format: uuid */
+                            variantId?: string;
+                        };
+                    };
+                    frames?: string;
+                    plinth?: {
+                        colorHex?: string;
+                        key: string;
+                        /** Format: uuid */
+                        productId?: string;
+                        /** Format: uuid */
+                        variantId?: string;
+                    };
+                    roofing?: {
+                        colorHex?: string;
+                        key: string;
+                        /** Format: uuid */
+                        productId?: string;
+                        /** Format: uuid */
+                        variantId?: string;
+                    };
+                    wall?: {
+                        colorHex?: string;
+                        key: string;
+                        /** Format: uuid */
+                        productId?: string;
+                        /** Format: uuid */
+                        variantId?: string;
+                    };
+                };
+                ground?: {
+                    floorAboveGround?: number;
+                };
+                plot?: {
+                    depth?: number;
+                    seed: number;
+                    /** @enum {string} */
+                    style: "SUBURB" | "VILLAGE" | "CITY" | "NONE";
+                    width?: number;
+                };
+                roof?: {
+                    accessible?: boolean;
+                    fall?: number;
+                    overhang?: number;
+                    parapet?: number;
+                    pitchDeg?: number;
+                    /** @enum {string} */
+                    ridge?: "LONG" | "SHORT";
+                    /**
+                     * @default TOP
+                     * @enum {string}
+                     */
+                    scope: "TOP" | "ALL";
+                    /** @enum {string} */
+                    type: "FLAT" | "GABLE" | "HIP" | "SHED";
+                };
+                /** @constant */
+                v: 1;
+            } | null;
             id: string;
             levels: components["schemas"]["HomeLevelResponse"][];
             /** @description Home name, or the primary room’s name when none was set */
@@ -6163,16 +6365,19 @@ export interface components {
         CaptureLayoutSpaceDto: {
             /** Format: uuid */
             captureKey: string;
+            /** @description Floor offset relative to the level, metres. Required unless placed is false; with placed false (P3-5 5b) it is written for a still unplaced, capture-managed space */
             elevation?: number;
-            /** @description Required unless placed is false; matched to a level within ±0.5 m */
+            /** @description Required unless placed is false; matched to a level within ±0.5 m. With placed false (P3-5 5b): moves a still unplaced, capture-managed space to that level; the level must be in levels or already in the home (400 VALIDATION_FAILED otherwise) */
             levelElevation?: number;
             /**
-             * @description false: keep the stored placement
+             * @description false: keep the stored placement (x, z, rotationY and placed are never written for such a space; see levelElevation, elevation and sessionPose)
              * @default true
              */
             placed: boolean;
             /** @description Radians about +Y */
             rotationY?: number;
+            /** @description P3-5 5b: only with placed false. The space origin’s pose in the scan session’s own frame (the frame x/z/rotationY of a placed item use); stored (re-anchored by the room’s capture anchor, key kept) for a still unplaced, capture-managed space and cleared by every placement. Ignored for a placed item. */
+            sessionPose?: components["schemas"]["CaptureSessionPoseDto"];
             x?: number;
             z?: number;
         };
@@ -6367,6 +6572,20 @@ export interface components {
                 z: number;
             }[];
             surfaceColors?: components["schemas"]["SurfaceColorsInputDto"];
+            /** @description P3-4: named sub-areas of this one room (at most 8); zones need not tile the floor, the rest belongs to the space itself. A zone breaking a geometry rule is a 400 `ZONES_INVALID` with `details: { index, reason }`. */
+            zones?: components["schemas"]["RoomZoneInputDto"][];
+        };
+        CaptureSessionPoseDto: {
+            /**
+             * Format: uuid
+             * @description The scan session (a UUID made on the device); the unplaced spaces of one home with the same key are one block
+             */
+            key: string;
+            /** @description Radians about +Y */
+            rotationY: number;
+            /** @description Room local frame (as submitted) → the session frame, metres */
+            x: number;
+            z: number;
         };
         /**
          * @description Clients must tolerate codes added later (log and ignore)
@@ -6834,7 +7053,7 @@ export interface components {
         CreateModularRevisionDto: {
             /** @description The current revision the new one is based on (null for the first); the new revision is (baseRev ?? 0) + 1 (409 when it moved). */
             baseRev: number | null;
-            /** @description Revision payload version 1 (scene-schema ModularSystemRevPayloadSchema): {payloadVersion: 1, modules ≤ 16, finishes ≤ 48 (the first is the default), presets ≤ 16, rules {maxModules 1..8, openEnd WARN|BLOCK}}; at most 32 kB. */
+            /** @description Revision payload version 1 (scene-schema ModularSystemRevPayloadSchema): {payloadVersion: 1, modules ≤ 16, finishes ≤ 48 (the first is the default), presets ≤ 16, rules {maxModules 1..8, openEnd WARN|BLOCK|ALLOW}}; at most 32 kB. MOD-9a: module types must belong to the system kind (SOFA: sofa types; STORAGE: UNIT, CORNER_UNIT), free modules are SOFA-only, and a STORAGE revision whose rules omit openEnd is stored with openEnd ALLOW. */
             payload: {
                 [key: string]: unknown;
             };
@@ -6842,9 +7061,14 @@ export interface components {
         CreateModularSystemDto: {
             /**
              * Format: uuid
-             * @description The `moduler-kanepe` category or one of its descendants.
+             * @description The kind's root category or one of its descendants: `moduler-kanepe` (SOFA), `depolama` (STORAGE).
              */
             categoryId: string;
+            /**
+             * @description MOD-9a: the system kind, SOFA when omitted; immutable afterwards (no update field). It decides the category root and the module types a revision may use.
+             * @enum {string}
+             */
+            kind?: "SOFA" | "STORAGE";
             name: string;
             /** @description Not `revisions` or `by-product`. */
             slug: string;
@@ -7056,6 +7280,8 @@ export interface components {
                 x: number;
                 z: number;
             }[];
+            /** @description P3-4: named sub-areas of this one room (at most 8); zones need not tile the floor, the rest belongs to the space itself. A zone breaking a geometry rule is a 400 `ZONES_INVALID` with `details: { index, reason }`. */
+            zones?: components["schemas"]["RoomZoneInputDto"][];
         };
         CreateProductDto: {
             /**
@@ -7309,6 +7535,8 @@ export interface components {
              * @example 4.2
              */
             width: number;
+            /** @description P3-4: named sub-areas of this one room (at most 8); zones need not tile the floor, the rest belongs to the space itself. A zone breaking a geometry rule is a 400 `ZONES_INVALID` with `details: { index, reason }`. */
+            zones?: components["schemas"]["RoomZoneInputDto"][];
         };
         CreateShareDto: {
             /** @description Omitted means no expiry. */
@@ -7462,6 +7690,11 @@ export interface components {
         DesignModularSystemResponse: {
             currentRev: number;
             id: string;
+            /**
+             * @description MOD-9a: the system kind.
+             * @enum {string}
+             */
+            kind: "SOFA" | "WARDROBE" | "STORAGE";
             /** @description The public mapping fields only; publicly visible products only. */
             mapping: components["schemas"]["ModularPublicMappingResponse"][];
             /** @description Revision payloads by revision number: the pinned ones and the current one (non-ACTIVE systems: pinned, up to the published revision). */
@@ -7734,12 +7967,127 @@ export interface components {
             /** @description An opening it referenced was removed by a room edit */
             stale: boolean;
         };
+        HomeContentObjectResponse: {
+            /** @description Resolved taxonomy key, e.g. seating.sofa */
+            c: string;
+            /** @description Depth (room-frame z before the yaw), metres */
+            d: number;
+            /** @description Height, metres; clamped to the room’s ceiling */
+            h: number;
+            /** @description Captured object id (the id `capturedEdits` and the match proposal use) */
+            i: string;
+            /** @description Colour (the scan’s or the design’s edit); absent = the client picks a tone by category */
+            k?: string;
+            /** @description Yaw about +Y, radians (3 decimals) */
+            r: number;
+            /** @description Width (room-frame x before the yaw), metres */
+            w: number;
+            /** @description Box centre x in the room frame, metres (1 cm) */
+            x: number;
+            /** @description Box BOTTOM in the room frame, metres */
+            y: number;
+            /** @description Box centre z in the room frame, metres */
+            z: number;
+        };
+        HomeContentsResponse: {
+            /** Format: uuid */
+            levelId: string;
+            /** @description Only rooms with at least one box */
+            rooms: components["schemas"]["HomeRoomContentsResponse"][];
+            /** @description What the server dropped on this level, by rule */
+            skipped: components["schemas"]["HomeContentsSkippedResponse"];
+            /** @description Boxes dropped by the per-level cap of 400 (the largest are kept) */
+            truncated: number;
+        };
+        HomeContentsSkippedResponse: {
+            aboveCeiling: number;
+            /** @description Ceiling-anchored objects (lights, ducts) */
+            ceiling: number;
+            footprint: number;
+            hidden: number;
+            outside: number;
+            /** @description Structure, opening and surface roles (stairs, columns, doors, windows) */
+            role: number;
+            /** @description Non-finite or zero size, and objects that failed validation */
+            size: number;
+        };
         HomeDetailResponse: {
             connections: components["schemas"]["HomeConnectionResponse"][];
             /** Format: date-time */
             createdAt: string;
             /** @description The stored name; null = follows the primary room */
             customName: string | null;
+            /** @description P3-9: the exterior settings of the outside view (roof, facade, ground, plot), as stored after `HomeExteriorSchema` of @keyif/scene-schema (defaults filled in, e.g. `roof.scope`); null = not set, show the derived defaults (also when the stored value is not readable by this API version). Detail only: the homes list and every public share view omit it. Opening ids inside it are not validated against the rooms; the engine reports a stale one. */
+            exterior: {
+                doors?: {
+                    [key: string]: "BALCONY" | "UNSCANNED_ROOM" | "EXTERIOR_DOOR";
+                };
+                facade?: {
+                    byLevel?: {
+                        [key: string]: {
+                            colorHex?: string;
+                            key: string;
+                            /** Format: uuid */
+                            productId?: string;
+                            /** Format: uuid */
+                            variantId?: string;
+                        };
+                    };
+                    frames?: string;
+                    plinth?: {
+                        colorHex?: string;
+                        key: string;
+                        /** Format: uuid */
+                        productId?: string;
+                        /** Format: uuid */
+                        variantId?: string;
+                    };
+                    roofing?: {
+                        colorHex?: string;
+                        key: string;
+                        /** Format: uuid */
+                        productId?: string;
+                        /** Format: uuid */
+                        variantId?: string;
+                    };
+                    wall?: {
+                        colorHex?: string;
+                        key: string;
+                        /** Format: uuid */
+                        productId?: string;
+                        /** Format: uuid */
+                        variantId?: string;
+                    };
+                };
+                ground?: {
+                    floorAboveGround?: number;
+                };
+                plot?: {
+                    depth?: number;
+                    seed: number;
+                    /** @enum {string} */
+                    style: "SUBURB" | "VILLAGE" | "CITY" | "NONE";
+                    width?: number;
+                };
+                roof?: {
+                    accessible?: boolean;
+                    fall?: number;
+                    overhang?: number;
+                    parapet?: number;
+                    pitchDeg?: number;
+                    /** @enum {string} */
+                    ridge?: "LONG" | "SHORT";
+                    /**
+                     * @default TOP
+                     * @enum {string}
+                     */
+                    scope: "TOP" | "ALL";
+                    /** @enum {string} */
+                    type: "FLAT" | "GABLE" | "HIP" | "SHED";
+                };
+                /** @constant */
+                v: 1;
+            } | null;
             id: string;
             levels: components["schemas"]["HomeLevelResponse"][];
             /** @description Home name, or the primary room’s name when none was set */
@@ -7764,6 +8112,12 @@ export interface components {
             /** @description Stacking order, 0 = lowest */
             sortOrder: number;
         };
+        HomeRoomContentsResponse: {
+            /** @description Largest volume first, ties by id */
+            objects: components["schemas"]["HomeContentObjectResponse"][];
+            /** @description The home space (placed, live) the boxes belong to */
+            spaceId: string;
+        };
         HomeSpaceResponse: {
             /** @description true while scans place this space; false once the user placed it by hand */
             captureManaged: boolean;
@@ -7780,6 +8134,8 @@ export interface components {
             rotationY: number;
             /** @description P3-3d: where the capture put the space before the user placed it by hand (written the first time a placed, capture-managed space is moved manually; cleared when a capture layout places it again); null otherwise. Send it back through PUT /homes/:id/placements to restore it. */
             scanPose: components["schemas"]["ScanPoseResponse"] | null;
+            /** @description P3-5 5b: the pose a resumed capture session gave this space in the session’s own frame; non-null only while the space is unplaced (every placement clears it). Group the unplaced spaces by key to get a block, place it with PUT /homes/:id/capture-blocks/:sessionKey/placement. x and z of an unplaced space stay the home origin. */
+            sessionPose: components["schemas"]["SessionPoseResponse"] | null;
             /** @description Room local frame → home frame, metres */
             x: number;
             z: number;
@@ -7821,6 +8177,22 @@ export interface components {
             /** @description Columns and interior walls (all kinds); the hosts of `structureOpenings` */
             structures: {
                 [key: string]: unknown;
+            }[];
+            /** @description P3-4: named sub-areas of the room (open plan), room frame, metres: `{ id, name, roomType, polygon, split?, source }`, at most 8. The key is absent when the room has no zones (or they are unreadable); read it as `[]`. */
+            zones?: {
+                id: string;
+                name: string;
+                polygon: number[][];
+                /** @enum {string|null} */
+                roomType: "LIVING" | "DINING" | "KITCHEN" | "BEDROOM" | "KIDS" | "BATHROOM" | "WC" | "HALLWAY" | "STUDY" | "LAUNDRY" | "OUTDOOR" | "OFFICE" | "RETAIL" | "HOSPITALITY" | "GYM" | "CLINIC" | "SCHOOL" | "WAREHOUSE" | null;
+                /** @enum {string} */
+                source: "SECTION" | "GEOMETRY" | "USER";
+                split?: {
+                    a: number[];
+                    b: number[];
+                    /** @enum {number} */
+                    side: 1 | -1;
+                };
             }[];
         };
         HomeSummaryResponse: {
@@ -8069,6 +8441,46 @@ export interface components {
             productCount: number;
             slug: string;
         };
+        MassingLevelResponse: {
+            /** @description Finished floor in the building frame, metres */
+            elevation: number;
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["BuildingLevelKind"];
+            /** @description 0 = lowest */
+            sortOrder: number;
+        };
+        MassingResponse: {
+            levels: components["schemas"]["MassingLevelResponse"][];
+            /** @description The placed units of live homes; no document, no deed area, no bağımsız bölüm number */
+            units: components["schemas"]["MassingUnitResponse"][];
+        };
+        MassingUnitLevelResponse: {
+            /** @description BUILDING-frame height of the unit’s floor on this level, metres: by + the home-frame floor (lower median of the rooms’ level and space elevations, stair halls apart). Subtract `by` to get the home-frame floor */
+            floorY: number;
+            /**
+             * Format: uuid
+             * @description The BUILDING level
+             */
+            levelId: string;
+            /** @description Multi-polygon in the unit’s HOME frame, inner face of the walls, at most 32 vertices per ring; the client applies the placement */
+            outline: number[][][][];
+            /** @description BUILDING-frame height of the top: floorY + the largest room ceiling height of the level (the unit’s own height, never snapped to the building level) */
+            topY: number;
+        };
+        MassingUnitResponse: {
+            /** @description Building elevation of home-frame y = 0 */
+            by: number;
+            /** Format: uuid */
+            homeId: string;
+            kind: components["schemas"]["UnitKind"];
+            levels: components["schemas"]["MassingUnitLevelResponse"][];
+            /** @description The home’s name (or its primary room’s); never a room list */
+            name: string;
+            placement: components["schemas"]["UnitPlacementResponse"];
+            unitNo: string | null;
+            warnings: components["schemas"]["UnitWarningResponse"][];
+        };
         MatchApplyDto: {
             /**
              * Format: uuid
@@ -8133,6 +8545,99 @@ export interface components {
             id: string;
             slug: string;
             status: string;
+        };
+        MergeBZonesResponse: {
+            dropped: number;
+            kept: number;
+        };
+        MergeCeilingChangeResponse: {
+            /** @description The removed room's ceiling height, m */
+            from: number;
+            /** @description A's ceiling height, m: the merged room keeps it */
+            to: number;
+        };
+        MergeConnectionsResponse: {
+            /** @description Deleted: the doors between A and B, duplicates, openings already in use */
+            removed: number;
+            /** @description Kept and re-pointed from B to A (marked USER) */
+            repointed: number;
+            /** @description Of those, how many lost their opening and are marked stale */
+            stale: number;
+        };
+        MergeDroppedResponse: {
+            /** @description Wall openings that lie on no wall of A, do not fit or collide: not moved */
+            openings: number;
+            structureOpenings: number;
+            /** @description Structures whose centre is outside A's floor */
+            structures: number;
+        };
+        MergeMovedResponse: {
+            objects: number;
+            /** @description Wall openings of the removed room put on a wall of A (new ids) */
+            openings: number;
+            structureOpenings: number;
+            structures: number;
+        };
+        MergeSpaceDto: {
+            /**
+             * Format: date-time
+             * @description Home updatedAt the client loaded; required unless dryRun; mismatch → 409 HOME_CHANGED (a retry of a merge that already happened is answered before this check)
+             */
+            baseUpdatedAt?: string;
+            /** @description true: runs every check and answers the summary (merge only), takes no lock and writes nothing; baseUpdatedAt is ignored */
+            dryRun?: boolean;
+            /**
+             * Format: uuid
+             * @description The larger room A that absorbs the space named in the path; its own id is 400
+             */
+            intoSpaceId: string;
+            /** @description Name of the zone; default: the name of the merged room */
+            zoneName?: string;
+        };
+        MergeSpaceResponse: {
+            /** @description The home after the merge; absent for a dry run */
+            home?: components["schemas"]["HomeDetailResponse"];
+            /** @description What the merge did (dry run: what it would do); absent on a replay (nothing was computed) */
+            merge?: components["schemas"]["MergeSummaryResponse"];
+            /** @description true: the merge had already happened (a retry after a lost response); nothing was written, `home` is current */
+            replay?: boolean;
+        };
+        MergeSummaryResponse: {
+            /** @description The removed room's own zones */
+            bZones: components["schemas"]["MergeBZonesResponse"];
+            /** @description Present when the two ceilings differ by more than 0.30 m */
+            ceilingChange?: components["schemas"]["MergeCeilingChangeResponse"];
+            ceilingWarning: boolean;
+            /** @description m²: the part of the removed room outside A's floor, cut off */
+            clippedArea: number;
+            connections: components["schemas"]["MergeConnectionsResponse"];
+            dropped: components["schemas"]["MergeDroppedResponse"];
+            /** @description Pairs of captured boxes (one per room) that look like the same object scanned twice; kept, the capture check asks */
+            duplicates: number;
+            /** @description m: the removed room's floor height minus A's; its objects move by it, a stair from or to it changes its rise by the same amount */
+            floorDelta: number;
+            /** Format: uuid */
+            intoSpaceId: string;
+            /** @description Openings of the removed room that are the same opening as one of A's (not moved) */
+            matchedOpenings: number;
+            /** @description A visible captured stair is in the merged room (a stair from the removed room needs a stair room) */
+            mergedHasCapturedStair: boolean;
+            moved: components["schemas"]["MergeMovedResponse"];
+            /** Format: uuid */
+            removedSpaceId: string;
+            /** @description The zone the removed room became; null when it did not validate (zoneSkipped says why) */
+            zone: components["schemas"]["MergeZoneResponse"] | null;
+            /** @enum {string} */
+            zoneSkipped?: "TOO_SMALL" | "TOO_NARROW" | "NOT_ONE_PIECE" | "ZONE_LIMIT" | "INVALID";
+            /** @description The validator's message when zoneSkipped is INVALID */
+            zoneSkippedReason?: string;
+        };
+        MergeZoneResponse: {
+            /** @description m², net of the zones inside it */
+            area: number;
+            /** @description `zm_<removed space id>`: the marker a retry recognises */
+            id: string;
+            name: string;
         };
         MessageResponse: {
             attachedDesign: components["schemas"]["AttachedDesignResponse"] | null;
@@ -8304,7 +8809,7 @@ export interface components {
             currentRev: number | null;
             id: string;
             /** @enum {string} */
-            kind: "SOFA" | "WARDROBE";
+            kind: "SOFA" | "WARDROBE" | "STORAGE";
             moderatedVersion: number | null;
             name: string;
             /** @description The highest revision made current while ACTIVE; readers outside the admin area see revisions up to it only. */
@@ -8341,18 +8846,24 @@ export interface components {
             variant: components["schemas"]["ModularPublicVariantResponse"] | null;
         };
         ModularPublicProductResponse: {
+            /** @description MOD-9a: catalogue depth, metres. */
+            depth: number;
             glb: string | null;
+            /** @description MOD-9a: catalogue height, metres (the configurator preview box height). */
+            height: number;
             id: string;
             mobileGlb: string | null;
             name: string;
             price: number;
             thumbnail: string | null;
+            /** @description MOD-9a: catalogue width, metres. */
+            width: number;
         };
         ModularPublicSystemResponse: {
             currentRev: number;
             id: string;
             /** @enum {string} */
-            kind: "SOFA" | "WARDROBE";
+            kind: "SOFA" | "WARDROBE" | "STORAGE";
             name: string;
             slug: string;
         };
@@ -8417,7 +8928,7 @@ export interface components {
             currentRevision: components["schemas"]["ModularRevisionResponse"] | null;
             id: string;
             /** @enum {string} */
-            kind: "SOFA" | "WARDROBE";
+            kind: "SOFA" | "WARDROBE" | "STORAGE";
             /** @description Rows of keys a later revision dropped stay listed (ignored by the palette). */
             mapping: components["schemas"]["ModularMappingRowResponse"][];
             moderatedVersion: number | null;
@@ -8450,7 +8961,7 @@ export interface components {
             currentRev: number | null;
             id: string;
             /** @enum {string} */
-            kind: "SOFA" | "WARDROBE";
+            kind: "SOFA" | "WARDROBE" | "STORAGE";
             moderatedVersion: number | null;
             name: string;
             /** @description The highest revision made current while ACTIVE; readers outside the admin area see revisions up to it only. */
@@ -8472,7 +8983,7 @@ export interface components {
             currentRev: number | null;
             id: string;
             /** @enum {string} */
-            kind: "SOFA" | "WARDROBE";
+            kind: "SOFA" | "WARDROBE" | "STORAGE";
             mappingCount: number;
             moderatedVersion: number | null;
             name: string;
@@ -8930,6 +9441,14 @@ export interface components {
             /** @description This card product first, then sort order, at most 6. */
             swatches: components["schemas"]["FamilySwatchResponse"][];
         };
+        ProductCardModularResponse: {
+            /** @description The system single name, shown as is in both locales. */
+            name: string;
+            /** @description Set only on `GET /products` with `collapseSeries=true` while modular systems are enabled; null on every other card. */
+            series: components["schemas"]["ProductModularSeriesResponse"] | null;
+            slug: string;
+            systemId: string;
+        };
         ProductCardResponse: {
             acceptsRecessed: boolean;
             allowedAnchors: components["schemas"]["AnchorType"][];
@@ -8950,7 +9469,7 @@ export interface components {
             /** @enum {string} */
             kind: "OBJECT" | "SURFACE";
             /** @description ACTIVE modular system this product is a module of (MOD-4); null otherwise, and always null while MODULAR_ENABLED is off. */
-            modular: components["schemas"]["ProductModularResponse"] | null;
+            modular: components["schemas"]["ProductCardModularResponse"] | null;
             mountable: boolean;
             name: string;
             price: number;
@@ -9134,6 +9653,24 @@ export interface components {
             name: string;
             slug: string;
             systemId: string;
+        };
+        ProductModularSeriesFinishResponse: {
+            /** @description Lowercase #rrggbb, or null for a finish without a colour. */
+            colourHex: string | null;
+            key: string;
+            labelEn: string;
+            labelTr: string;
+        };
+        ProductModularSeriesResponse: {
+            currency: string;
+            /** @description All finishes that build at least one preset (for "+N"). */
+            finishCount: number;
+            /** @description Finishes that build at least one preset, in revision order, at most 6. */
+            finishes: components["schemas"]["ProductModularSeriesFinishResponse"][];
+            /** @description Module keys of the current revision with at least one visible mapped product. */
+            moduleCount: number;
+            /** @description Lowest price of the visible mapped products that match the list filters (a module price, not a sofa price). */
+            priceMin: number;
         };
         ProductPageResponse: {
             facets: components["schemas"]["ProductFacetsResponse"];
@@ -9467,9 +10004,53 @@ export interface components {
             templateKey: string | null;
             /** Format: date-time */
             updatedAt: string;
+            /** @description P3-4, PATCH only: present only when above 0 - how many stored zones the floor polygon edit dropped because they no longer fit (zones that still fit were clipped to the new floor). Absent when none was dropped. */
+            zonesDropped?: number;
+        };
+        RoomSummaryResponse: {
+            /**
+             * @description The hint as text. An estimate from the scanned room types: shown as "3+1 (tahmini)", never put in a deed field
+             * @example 3+1
+             */
+            label: string;
+            /** @description BEDROOM + KIDS rooms */
+            rooms: number;
+            /** @description LIVING rooms */
+            salons: number;
         };
         /** @enum {string} */
         RoomType: "LIVING" | "DINING" | "KITCHEN" | "BEDROOM" | "KIDS" | "BATHROOM" | "WC" | "HALLWAY" | "STUDY" | "LAUNDRY" | "OUTDOOR" | "OFFICE" | "RETAIL" | "HOSPITALITY" | "GYM" | "CLINIC" | "SCHOOL" | "WAREHOUSE";
+        RoomZoneInputDto: {
+            /** @description 1-64 characters of [A-Za-z0-9_-]; unique within the room. Zone ids are kept as sent. */
+            id: string;
+            name: string;
+            /** @description Room frame, metres. Ignored for a zone with `split`: the server derives it. */
+            polygon: [
+                number,
+                number
+            ][];
+            /**
+             * @description The zone's function (the `RoomType` of a space); null = none.
+             * @enum {string|null}
+             */
+            roomType: "LIVING" | "DINING" | "KITCHEN" | "BEDROOM" | "KIDS" | "BATHROOM" | "WC" | "HALLWAY" | "STUDY" | "LAUNDRY" | "OUTDOOR" | "OFFICE" | "RETAIL" | "HOSPITALITY" | "GYM" | "CLINIC" | "SCHOOL" | "WAREHOUSE" | null;
+            /** @enum {string} */
+            source: "SECTION" | "GEOMETRY" | "USER";
+            /** @description A straight cut: the zone is the piece of the floor on `side` of the line a-b, minus the zones before it. `null` is rejected. */
+            split?: components["schemas"]["RoomZoneSplitInputDto"];
+        };
+        RoomZoneSplitInputDto: {
+            a: [
+                number,
+                number
+            ];
+            b: [
+                number,
+                number
+            ];
+            /** @enum {number} */
+            side: 1 | -1;
+        };
         RouteDto: {
             routed: boolean;
         };
@@ -9525,10 +10106,10 @@ export interface components {
         };
         ScheduleResponse: {
             /**
-             * @description Per-room scan net area; without the stair-void and nested-room adjustments of the home area table
+             * @description Each unit’s areas are the home’s own area table (homeAreaTable): overlapping rooms counted once, stair and gallery voids off the upper room. Overlap between units is a placement warning, never a deduction
              * @enum {string}
              */
-            areaBasis: "SCAN_NET_PER_ROOM";
+            areaBasis: "HOME_AREA_TABLE";
             areaBasisNote: string;
             /** @description "taramadan net alan" */
             areaLabel: string;
@@ -9548,13 +10129,15 @@ export interface components {
             levelIds: string[];
             levelNames: string[];
             name: string;
-            /** @description m², taramadan net alan of the placed indoor and circulation rooms */
+            /** @description m², the home’s own area-table total (iç mekân + merdiven ve sirkülasyon): overlapping rooms counted once, stair and gallery voids off the upper room */
             netArea: number;
             notes: string[];
-            /** @description m², OUTDOOR spaces */
+            /** @description m², the home area table’s OUTDOOR subtotal */
             openArea: number;
             removed: boolean;
             roomCount: number;
+            /** @description The "3+1" hint (an estimate, "tahmini") */
+            roomSummary: components["schemas"]["RoomSummaryResponse"] | null;
             unitNo: string | null;
             unplacedRooms: number;
         };
@@ -9568,6 +10151,15 @@ export interface components {
             unitCount: number;
             /** @description Rooms on a home level with no building level */
             unmapped: components["schemas"]["ScheduleAreaPairResponse"];
+        };
+        SessionPoseResponse: {
+            /** @description The scan session that gave the pose (its UUID); the unplaced spaces of one home with the same key are one block */
+            key: string;
+            /** @description Radians about +Y */
+            rotationY: number;
+            /** @description Metres, in the session’s own frame */
+            x: number;
+            z: number;
         };
         SessionResponse: {
             email: string;
@@ -9795,10 +10387,54 @@ export interface components {
             bx: number;
             bz: number;
         };
+        UnitPlacementItemDto: {
+            /**
+             * Format: date-time
+             * @description The unit’s updatedAt the client loaded (optimistic concurrency per unit); a stale one rejects the whole batch with 409 UNIT_CHANGED
+             */
+            baseUpdatedAt: string;
+            /** @description Building elevation of home-frame y = 0; absent leaves it unchanged */
+            by?: number;
+            /**
+             * Format: uuid
+             * @description A unit of this building (its home id)
+             */
+            homeId: string;
+            /** @description Required: the whole triple, or null for "not placed" */
+            placement: components["schemas"]["UnitPlacementDto"] | null;
+        };
         UnitPlacementResponse: {
             bRotationY: number;
             bx: number;
             bz: number;
+        };
+        UnitPlacementsResponse: {
+            /** @description The written units in the order of the request, with their new updatedAt (the next baseUpdatedAt) */
+            units: components["schemas"]["BuildingUnitResponse"][];
+        };
+        /** @enum {string} */
+        UnitWarningCode: "ELEVATION_MISMATCH" | "CLEAR_HEIGHT" | "UNMAPPED_LEVEL" | "OVERLAP";
+        UnitWarningResponse: {
+            code: components["schemas"]["UnitWarningCode"];
+            /**
+             * Format: uuid
+             * @description UNMAPPED_LEVEL: the home level that holds placed rooms but has no building level
+             */
+            homeLevelId?: string;
+            /**
+             * Format: uuid
+             * @description The building level concerned (absent for an unmapped home level)
+             */
+            levelId?: string;
+            /** @description ELEVATION_MISMATCH: the tolerance (m); CLEAR_HEIGHT: the limit, storey height minus the slab allowance (m) */
+            limit?: number;
+            /**
+             * Format: uuid
+             * @description OVERLAP: the other unit
+             */
+            otherHomeId?: string;
+            /** @description ELEVATION_MISMATCH: by + floor - level elevation (signed, m); CLEAR_HEIGHT: the room ceiling height (m); OVERLAP: the overlapping area (m²) */
+            value?: number;
         };
         UpdateBuildingDto: {
             /**
@@ -9919,6 +10555,77 @@ export interface components {
              * @description Home updatedAt the client loaded; mismatch → 409 HOME_CHANGED
              */
             baseUpdatedAt?: string;
+            /** @description P3-9: the exterior settings of the outside view (roof, facade, ground, plot; later per-door answers by opening id). An object REPLACES the stored one (never merged) and must be valid for `HomeExteriorSchema` of @keyif/scene-schema, strict (an unknown key such as an address is refused) and at most 2048 bytes serialised, else 400 EXTERIOR_INVALID with `details: { path, reason }` of the first issue; `null` clears it (derived defaults); absent leaves it unchanged. Opening ids named inside it are not checked against the home’s rooms here (a stale one is reported by the engine). A write bumps `updatedAt` like any other field. */
+            exterior?: {
+                doors?: {
+                    [key: string]: "BALCONY" | "UNSCANNED_ROOM" | "EXTERIOR_DOOR";
+                };
+                facade?: {
+                    byLevel?: {
+                        [key: string]: {
+                            colorHex?: string;
+                            key: string;
+                            /** Format: uuid */
+                            productId?: string;
+                            /** Format: uuid */
+                            variantId?: string;
+                        };
+                    };
+                    frames?: string;
+                    plinth?: {
+                        colorHex?: string;
+                        key: string;
+                        /** Format: uuid */
+                        productId?: string;
+                        /** Format: uuid */
+                        variantId?: string;
+                    };
+                    roofing?: {
+                        colorHex?: string;
+                        key: string;
+                        /** Format: uuid */
+                        productId?: string;
+                        /** Format: uuid */
+                        variantId?: string;
+                    };
+                    wall?: {
+                        colorHex?: string;
+                        key: string;
+                        /** Format: uuid */
+                        productId?: string;
+                        /** Format: uuid */
+                        variantId?: string;
+                    };
+                };
+                ground?: {
+                    floorAboveGround?: number;
+                };
+                plot?: {
+                    depth?: number;
+                    seed: number;
+                    /** @enum {string} */
+                    style: "SUBURB" | "VILLAGE" | "CITY" | "NONE";
+                    width?: number;
+                };
+                roof?: {
+                    accessible?: boolean;
+                    fall?: number;
+                    overhang?: number;
+                    parapet?: number;
+                    pitchDeg?: number;
+                    /** @enum {string} */
+                    ridge?: "LONG" | "SHORT";
+                    /**
+                     * @default TOP
+                     * @enum {string}
+                     */
+                    scope: "TOP" | "ALL";
+                    /** @enum {string} */
+                    type: "FLAT" | "GABLE" | "HIP" | "SHED";
+                };
+                /** @constant */
+                v: 1;
+            } | null;
             /** @description null shows the primary room’s name; absent leaves the name unchanged */
             name?: string | null;
             /** @description P3-8a/8c: the plan’s north direction, radians; null clears it; absent leaves it unchanged */
@@ -10265,6 +10972,8 @@ export interface components {
             wallIds?: string[];
             /** @description LV-8k: sets (a number) or clears (`null`) the thickness of the listed walls, by wall id; walls not listed keep theirs, and every PATCH keeps stored thicknesses by wall id. Never together with `floorPolygon` (400 WALL_THICKNESS_INVALID, reason WITH_POLYGON). 400 WALL_THICKNESS_INVALID with `details.reason` (and `details.wallId` when one wall is meant): NO_WALL_IDS, DUPLICATE_ID, UNKNOWN_WALL, RANGE (0.10 to 0.60 m) or SHAPE (the bodies do not make a simple outline). A new or changed value while WALL_THICKNESS_ENABLED is off answers 422 FEATURE_DISABLED; clearing and the stored value sent again are allowed. Lowering a thickness under a stored niche is never refused (the niche is drawn at the new cap and warned). */
             wallThickness?: components["schemas"]["WallThicknessInputDto"][];
+            /** @description P3-4: named sub-areas of this one room (at most 8); zones need not tile the floor, the rest belongs to the space itself. A zone breaking a geometry rule is a 400 `ZONES_INVALID` with `details: { index, reason }`. Replaces the zones; omit to leave them unchanged (they follow a floor polygon edit and are clipped to it, see `zonesDropped`), an empty array removes them all. `null` is rejected. */
+            zones?: components["schemas"]["RoomZoneInputDto"][];
         };
         UpdateSpaceDto: {
             /**
@@ -10322,6 +11031,10 @@ export interface components {
             /** @description Fixtures only: the anchors a fixture fits */
             compatibleAnchors?: ("FLOOR" | "WALL" | "CEILING" | "SURFACE")[];
             label?: string;
+        };
+        UpdateUnitPlacementsDto: {
+            /** @description Each unit at most once; written together in one transaction or not at all */
+            units: components["schemas"]["UnitPlacementItemDto"][];
         };
         UserEntitlementsResponse: {
             aiAllowanceRemaining: number;
@@ -12126,7 +12839,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
-            /** @description MODULAR_CATEGORY_INVALID; MODULAR_VENDOR_INVALID (no such vendor) */
+            /** @description MODULAR_CATEGORY_INVALID (details.kind, details.root); MODULAR_VENDOR_INVALID (no such vendor) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -12357,7 +13070,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
-            /** @description MODULAR_PAYLOAD_INVALID (details.reasons: schema:<path> and validateModularRevPayload reasons; while ACTIVE or HIDDEN footprint:<module>:<finish> of mapped products); MODULAR_ACTIVE_COVERAGE (details.presets) */
+            /** @description MODULAR_PAYLOAD_INVALID (details.reasons: schema:<path> and validateModularRevPayload reasons, incl. MOD-9a type-kind:<module> and free-kind:<module>; while ACTIVE or HIDDEN footprint:<module>:<finish> of mapped products); MODULAR_ACTIVE_COVERAGE (details.presets) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -14835,6 +15548,92 @@ export interface operations {
             };
         };
     };
+    BuildingsController_massing_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MassingResponse"];
+                };
+            };
+            /** @description Not modified (If-None-Match matches the ETag) */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    BuildingsController_updatePlacements_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateUnitPlacementsDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnitPlacementsResponse"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description UNIT_CHANGED */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     BuildingsController_schedule_v1: {
         parameters: {
             query?: never;
@@ -16378,6 +17177,86 @@ export interface operations {
             };
         };
     };
+    HomeCaptureController_placeCaptureBlock_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                sessionKey: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdatePlacementsDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeDetailResponse"];
+                };
+            };
+            /** @description VALIDATION_FAILED (body, a space listed twice, an empty list, a pose out of range, sessionKey not a UUID) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not a customer account */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description HOME_NOT_FOUND: home unknown, another user’s or soft-deleted */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description HOME_CHANGED (stale baseUpdatedAt), BLOCK_CHANGED (details.missing / details.unexpected: space ids), STAIR_OVERLAP, STAIR_GEOMETRY_CONFLICT */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description STAIR_PARAMS: a re-based stair would leave the valid range of the home frame */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description RATE_LIMITED */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     HomeCaptureController_captureLayout_v1: {
         parameters: {
             query?: never;
@@ -16555,6 +17434,45 @@ export interface operations {
             };
             /** @description E22d STAIR_GEOMETRY_UNRESOLVED (details.spaceIds); also STAIR_PARAMS, STAIR_ROOM_NOT_ELIGIBLE; P3-6n STAIR_FOOTPRINT_OUTSIDE_ROOM (details.spaceId) only when the PATCH changes the footprint or the lower space (a railing-only PATCH of a legacy stair is not blocked); STAIR_GEOMETRY_UNRESOLVED is also raised with acknowledgeConflicts */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    HomesController_contents_v1: {
+        parameters: {
+            query: {
+                /** @description A level of this home */
+                levelId: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeContentsResponse"];
+                };
+            };
+            /** @description Not modified (If-None-Match matches the ETag) */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -16752,6 +17670,77 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HomeDetailResponse"];
+                };
+            };
+        };
+    };
+    HomeMergeController_mergeSpace_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                spaceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MergeSpaceDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MergeSpaceResponse"];
+                };
+            };
+            /** @description VALIDATION_FAILED (body, baseUpdatedAt missing without dryRun, intoSpaceId equal to the path space); OPENING_ABOVE_CEILING: a moved opening is taller than A’s ceiling */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description NOT_FOUND: home unknown or another user’s; a space that is not a live space of this home (details.spaceId) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description HOME_CHANGED (stale baseUpdatedAt), ROOM_HAS_DESIGN (a design with items; details roomId, name, count), ROOM_CHANGED (a concurrent room write): nothing is written */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description MERGE_NOT_NESTED (details.reason NOT_PLACED, DIFFERENT_LEVEL, INVALID_DOCUMENT, INVALID_GEOMETRY, B_LARGER, or kind/share/ratio/outside), MERGE_FLOOR_MISMATCH, MERGE_KIND_MISMATCH, MERGE_HAS_AREAS, MERGE_TOO_LARGE, MERGE_NOT_ONE_PIECE, MERGE_INVALID (details.code: the room validator that rejected the merged document), STAIR_ROOM_NOT_ELIGIBLE (details.spaceId: B starts a stair and A is not a stair room) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description RATE_LIMITED */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -17126,6 +18115,8 @@ export interface operations {
                 mountable?: boolean;
                 /** @description Products whose effective anchors (category rule + own anchor) include this one */
                 allowsAnchor?: components["schemas"]["AnchorType"];
+                /** @description MOD-8: also collapse the modules of one ACTIVE modular system to one card (with `modular.series`). Ignored while modular systems are disabled. */
+                collapseSeries?: boolean;
                 sort?: "relevance" | "price_asc" | "price_desc" | "newest";
                 page?: number;
                 pageSize?: number;

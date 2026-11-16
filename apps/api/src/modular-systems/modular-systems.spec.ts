@@ -4,8 +4,16 @@ import { describe, expect, it, vi } from 'vitest';
 import { Prisma } from '../generated/prisma/client';
 import { parseModularPairs } from './modular-systems.controller';
 import { isDeadlock, modularMappingViolation } from './mapping-errors';
-import { ModularCandidatesQueryDto } from './modular-systems.dto';
-import { MODULAR_CANDIDATES_PAGE, ModularSystemsService, footprintMiss, mappingConstraintOf } from './modular-systems.service';
+import { CreateModularSystemDto, ModularCandidatesQueryDto, UpdateModularSystemDto } from './modular-systems.dto';
+import {
+  MODULAR_CANDIDATES_PAGE,
+  MODULAR_ROOT_CATEGORY_BY_KIND,
+  ModularSystemsService,
+  footprintMiss,
+  mappingConstraintOf,
+  publicMappingOf,
+  withKindDefaults,
+} from './modular-systems.service';
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
@@ -119,5 +127,77 @@ describe('MOD-2 candidates', () => {
     });
     expect(res.items[1]).toMatchObject({ thumbnailUrl: null, glbUrl: null, mobileGlbUrl: null });
     expect(res.items[1]).not.toHaveProperty('mappedAt');
+  });
+});
+
+describe('MOD-9a kind', () => {
+  const create = (plain: object) => plainToInstance(CreateModularSystemDto, { vendorId: uuid(1), name: 'Iris CX', slug: 'iris-cx', categoryId: uuid(2), ...plain });
+
+  it('create DTO: kind optional (SOFA by default in the service), SOFA or STORAGE only', () => {
+    expect(validateSync(create({}))).toHaveLength(0);
+    expect(validateSync(create({ kind: 'SOFA' }))).toHaveLength(0);
+    expect(validateSync(create({ kind: 'STORAGE' }))).toHaveLength(0);
+    expect(validateSync(create({ kind: 'WARDROBE' }))).not.toHaveLength(0);
+    expect(validateSync(create({ kind: 'storage' }))).not.toHaveLength(0);
+  });
+
+  it('the update DTO has no kind field (immutable)', () => {
+    expect(Object.keys(plainToInstance(UpdateModularSystemDto, { contentVersion: 1, name: 'x' }))).not.toContain('kind');
+  });
+
+  it('category roots by kind', () => {
+    expect(MODULAR_ROOT_CATEGORY_BY_KIND).toEqual({ SOFA: 'moduler-kanepe', STORAGE: 'depolama' });
+  });
+
+  it('withKindDefaults: a STORAGE revision without rules.openEnd gets ALLOW; nothing else changes', () => {
+    const payload = { payloadVersion: 1, rules: { maxModules: 8 } };
+    expect(withKindDefaults(payload, 'STORAGE')).toEqual({ payloadVersion: 1, rules: { maxModules: 8, openEnd: 'ALLOW' } });
+    expect(payload.rules).toEqual({ maxModules: 8 });
+    expect(withKindDefaults(payload, 'SOFA')).toBe(payload);
+    const given = { rules: { maxModules: 8, openEnd: 'WARN' } };
+    expect(withKindDefaults(given, 'STORAGE')).toBe(given);
+    const noRules = { payloadVersion: 1 };
+    expect(withKindDefaults(noRules, 'STORAGE')).toBe(noRules);
+    const arrayRules = { rules: [] };
+    expect(withKindDefaults(arrayRules, 'STORAGE')).toBe(arrayRules);
+  });
+
+  function service(category: { slug: string; parent?: { slug: string; parent?: { slug: string } | null } | null } | null) {
+    const prisma = {
+      vendorProfile: { findUnique: vi.fn().mockResolvedValue({ id: uuid(1) }) },
+      category: { findUnique: vi.fn().mockResolvedValue(category) },
+      $transaction: vi.fn().mockRejectedValue(new Error('reached the write')),
+    };
+    return new ModularSystemsService(prisma as never, {} as never, {} as never);
+  }
+  const dto = (kind?: 'SOFA' | 'STORAGE') => ({ vendorId: uuid(1), name: 'Iris CX', slug: 'iris-cx', categoryId: uuid(2), ...(kind ? { kind } : {}) });
+
+  it.each([
+    ['STORAGE', { slug: 'depolama' }],
+    ['STORAGE', { slug: 'raf', parent: { slug: 'kitaplik', parent: { slug: 'depolama' } } }],
+    ['SOFA', { slug: 'moduler-kanepe' }],
+    [undefined, { slug: 'kose', parent: { slug: 'moduler-kanepe' } }],
+  ] as const)('accepts a %s system in its root subtree', async (kind, category) => {
+    await expect(service(category).create(dto(kind), { id: 'admin' } as never)).rejects.toThrow('reached the write');
+  });
+
+  it.each([
+    ['STORAGE', { slug: 'moduler-kanepe' }, 'depolama'],
+    ['SOFA', { slug: 'kitaplik', parent: { slug: 'depolama' } }, 'moduler-kanepe'],
+    [undefined, { slug: 'depolama' }, 'moduler-kanepe'],
+    ['STORAGE', null, 'depolama'],
+  ] as const)('refuses a %s system outside its root and names the root', async (kind, category, root) => {
+    await expect(service(category).create(dto(kind), { id: 'admin' } as never)).rejects.toMatchObject({
+      response: { code: 'MODULAR_CATEGORY_INVALID', message: `The category is not ${root} or one of its descendants.`, details: { kind: kind ?? 'SOFA', root } },
+    });
+  });
+
+  it('the public mapping entry carries the product dimensions', () => {
+    const entry = publicMappingOf({
+      moduleKey: 'cx1', finishKey: 'brown',
+      product: { id: 'p', name: 'CX-1', price: { toString: () => '10' } as never, width: 0.415, depth: 0.29, height: 0.305, images: [], assets: [] },
+      variant: null,
+    } as never);
+    expect(entry.product).toEqual({ id: 'p', name: 'CX-1', price: 10, width: 0.415, depth: 0.29, height: 0.305, thumbnail: null, glb: null, mobileGlb: null });
   });
 });

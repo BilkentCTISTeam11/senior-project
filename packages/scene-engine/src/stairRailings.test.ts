@@ -361,11 +361,13 @@ describe('integration: homeStairs, plan, dollhouse', () => {
     expect(none.railings).toEqual([]);
   });
   it('the upper room walls leave the guard out where the opening touches them', () => {
-    const s = homeStairs(inp({ ...params, origin: [0.03, 1] }))[0]!;
+    // The opening starts 0.45 m after the stair's origin (the first treads are not under the headroom limit): origin x -0.4 puts its
+    // short end 5 cm from the upper room's wall at x = 0 (inside the 8 cm clearance), so the guard is left out along it.
+    const s = homeStairs(inp({ ...params, origin: [-0.4, 1] }))[0]!;
     expect(s.railings).not.toBeNull();
     const free = homeStairs(inp(params))[0]!;
     const len = (g: StairRailingsGeometry) => g.paths.filter((q) => q.kind === 'guard').reduce((t, q) => t + q.points.slice(1).reduce((u, v, i) => u + d2(q.points[i]!, v), 0), 0);
-    expect(len(s.railings!)).toBeLessThan(len(free.railings!));
+    expect(len(s.railings!)).toBeLessThan(len(free.railings!) - 0.5);
   });
   it('railings survive nothing: a stair with no layout has none', () => {
     const s = homeStairs({ ...inp(params), connections: [conn({ nonsense: true })] } as never)[0]!;

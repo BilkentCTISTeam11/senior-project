@@ -5,23 +5,29 @@ import { colors, radii, spacing, typography } from '../theme';
 import { Button } from '../ui';
 
 export type Action = { label: string; destructive?: boolean; onPress: () => void };
-export function ActionSheet({ title, actions, onClose }: { title: string; actions: Action[]; onClose: () => void }) {
+/**
+ * `onClose` runs on every way out; `onDismiss` (optional) only when the user leaves WITHOUT choosing an action (cancel, backdrop, back),
+ * after `onClose`. Choosing an action runs `onClose` then the action, never `onDismiss`.
+ */
+export function ActionSheet({ title, actions, onClose, onDismiss }: { title: string; actions: Action[]; onClose: () => void; onDismiss?: () => void }) {
   const { t } = useTranslation();
-  const initial = useRef({ title, actions, onClose, cancel: t('common.cancel') });
+  const initial = useRef({ title, actions, onClose, onDismiss, cancel: t('common.cancel') });
   useEffect(() => {
     if (Platform.OS !== 'ios') return;
-    const { title, actions, onClose, cancel } = initial.current;
+    const { title, actions, onClose, onDismiss, cancel } = initial.current;
     ActionSheetIOS.showActionSheetWithOptions({ title, options: [...actions.map((a) => a.label), cancel], cancelButtonIndex: actions.length, destructiveButtonIndex: actions.findIndex((a) => a.destructive) }, (index) => {
       onClose();
       if (index < actions.length) actions[index]?.onPress();
+      else onDismiss?.();
     });
   }, []);
   if (Platform.OS === 'ios') return null;
-  return <Modal transparent visible animationType="slide" onRequestClose={onClose}><Pressable style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: '#0008' }} onPress={onClose}>
+  const dismiss = () => { onClose(); onDismiss?.(); };
+  return <Modal transparent visible animationType="slide" onRequestClose={dismiss}><Pressable style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: '#0008' }} onPress={dismiss}>
     <View style={{ backgroundColor: colors.white, borderTopLeftRadius: radii.card, borderTopRightRadius: radii.card, padding: spacing[4], gap: spacing[2] }} onStartShouldSetResponder={() => true}>
       <Text style={{ fontSize: typography.sizes[18], fontWeight: typography.weights.semibold }}>{title}</Text>
       {actions.map((a) => <Button key={a.label} variant={a.destructive ? 'danger' : 'secondary'} block onPress={() => { onClose(); a.onPress(); }}>{a.label}</Button>)}
-      <Button variant="ghost" block onPress={onClose}>{t('common.cancel')}</Button>
+      <Button variant="ghost" block onPress={dismiss}>{t('common.cancel')}</Button>
     </View>
   </Pressable></Modal>;
 }

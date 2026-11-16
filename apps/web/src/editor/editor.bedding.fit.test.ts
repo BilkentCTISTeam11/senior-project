@@ -90,6 +90,11 @@ describe('task 66-D part 2: the size pick on "Üstüne ekle"', () => {
     expect(cardAcceptedBy(deskProduct, { category: { slug: 'vazo-obje' } })).toBe(true);
     expect(cardAcceptedBy(bedProduct(160), { category: { slug: 'yastik' } })).toBe(true);
     expect(cardAcceptedBy(bedProduct(160), { category: { slug: 'vazo-obje' } })).toBe(false);
+    // a MOD-8 series card has no category (a crash with #107 and main): never a soft-host guest, a carriesItems host still lists it
+    expect(cardAcceptedBy(bedProduct(160), {})).toBe(false);
+    expect(cardAcceptedBy(deskProduct, {})).toBe(true);
+    expect(cardAcceptedBy(deskProduct, { category: null })).toBe(true);
+    expect(cardAcceptedBy(undefined, {})).toBe(false);
     // the cot (0.8 x 1.5) takes the 90 duvet (0.925) only if it fits: nothing does, so the pick refuses; a 1 adet pillow fits
     expect(state().addOnTop('cot', pillow1).ok).toBe(true);
     const cotPillow = guestsOf(state().scene!, 'cot')[0]!;

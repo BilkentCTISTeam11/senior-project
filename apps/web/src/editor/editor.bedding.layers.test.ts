@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import type { PlacedItem } from '@keyif/scene-schema';
 import { guestsOf } from './guests';
 import {
-  bedItem, duvetOf, loadBedding, pillow1, pillow2, SEAT_Y, spreadOf, state, throwSmall,
+  bedItem, duvetOf, loadBedding, pillow1, pillow2, placed, SEAT_Y, spreadOf, state, throwSmall,
 } from './bedding.fixtures';
 
 const guests = () => guestsOf(state().scene!, 'bed');
@@ -144,5 +145,30 @@ describe('task 66-D part 4: the other ways a lower layer changes', () => {
     expect(of('pillow-2').position.y).toBeCloseTo(SEAT_Y, 6);
     state().undo();
     expect(of('pillow-2').position.y).toBeCloseTo(SEAT_Y + SPREAD, 6);
+  });
+});
+
+describe('task 66-D review fix: a saved scene keeps its lift on load', () => {
+  const saved = (id: string, productId: string, y: number, z: number): PlacedItem =>
+    placed(id, productId, { anchor: 'SURFACE', parentItemId: 'bed', position: { x: 3, y, z } });
+  it('a pillow over a bedspread and a throw over a duvet load with the saved y values', () => {
+    loadBedding([
+      bedItem(160),
+      saved('spread', 'spread-160', SEAT_Y, 3.0),
+      saved('pillow', 'pillow-1', SEAT_Y + SPREAD, 2.35),
+      placed('bed2', 'bed-160', { position: { x: 1, y: 0, z: 1 } }),
+      placed('duvet', 'duvet-160', { anchor: 'SURFACE', parentItemId: 'bed2', position: { x: 1, y: SEAT_Y, z: 1.0 } }),
+      placed('throw', 'throw-small', { anchor: 'SURFACE', parentItemId: 'bed2', position: { x: 1, y: SEAT_Y + DUVET, z: 1.0 } }),
+    ]);
+    const y = (id: string) => state().scene!.items.find((i) => i.id === id)!.position.y;
+    expect(y('spread')).toBeCloseTo(SEAT_Y, 6);
+    expect(y('pillow')).toBeCloseTo(SEAT_Y + SPREAD, 6);
+    expect(y('duvet')).toBeCloseTo(SEAT_Y, 6);
+    expect(y('throw')).toBeCloseTo(SEAT_Y + DUVET, 6);
+  });
+
+  it('a flat guest off the seat plane is still re-seated on load', () => {
+    loadBedding([bedItem(160), saved('spread', 'spread-160', 0.9, 3.0)]);
+    expect(state().scene!.items.find((i) => i.id === 'spread')!.position.y).toBeCloseTo(SEAT_Y, 6);
   });
 });

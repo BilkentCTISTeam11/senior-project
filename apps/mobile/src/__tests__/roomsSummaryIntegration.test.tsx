@@ -19,6 +19,7 @@ jest.mock('react-native-reanimated', () => jest.requireActual('../test-utils/ges
 jest.mock('react-native-worklets', () => jest.requireActual('../test-utils/gestureMocks').workletsMock());
 jest.mock('../capture/HomeRoomOpenings', () => ({ HomeRoomOpenings: () => null }));
 jest.mock('../capabilities', () => ({ capabilityClass: 'A' }));
+jest.mock('../api/serverCapabilities', () => ({ ...jest.requireActual('../api/serverCapabilities'), useServerCapability: () => false })); // P3-8a R3-8: the Rooms tab reads `/health` for the buildings row; no real request here
 jest.mock('../api/client', () => ({ client: { GET: jest.fn(), DELETE: jest.fn() }, useMe: jest.fn() }));
 jest.mock('expo-router', () => ({ router: { push: jest.fn() }, Redirect: () => null, useFocusEffect: jest.fn((callback: () => void) => jest.requireActual('react').useEffect(callback, [callback])) }));
 function wrapper({ children }: { children: ReactNode }) {

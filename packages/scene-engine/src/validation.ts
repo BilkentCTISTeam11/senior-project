@@ -1014,6 +1014,48 @@ export function runGeometryBaselineOf(
   return keys;
 }
 
+/**
+ * MOD-9b: the per-item room checks (`itemIssues`: boundary, opening frame, structure, door swing, …) of the named items
+ * only, with the context `validateScene` builds for this scene (no runs, no floor-pair or walkway pass). The storage
+ * orient-to-wall search (`orientedStorageSpot`) uses it to skip a wall stretch where a member would hit an opening frame
+ * or a door swing, so it judges exactly as validation does. Items without dims are skipped.
+ */
+export function itemRoomIssues(
+  room: RoomDocument,
+  scene: SceneDocument,
+  products: ReadonlyMap<string, ProductDims>,
+  itemIds: Iterable<string>,
+  options: Pick<ValidationOptions, 'walkwayWidth' | 'wallTolerance'> = {},
+): PlacementIssue[] {
+  return itemRoomChecker(room, scene, products, options)(scene, itemIds);
+}
+
+/**
+ * MOD-9b: {@link itemRoomIssues} for many candidate poses of the same items: the room context (walls, door arcs, opening
+ * frames, structures) is built once from `scene`, and each call checks the named items of the scene it is given (the same
+ * scene with those items moved). The room must not change between calls.
+ */
+export function itemRoomChecker(
+  room: RoomDocument,
+  scene: SceneDocument,
+  products: ReadonlyMap<string, ProductDims>,
+  options: Pick<ValidationOptions, 'walkwayWidth' | 'wallTolerance'> = {},
+): (scene: SceneDocument, itemIds: Iterable<string>) => PlacementIssue[] {
+  const polygon = ensureCounterClockwise(room.floorPolygon);
+  const base = itemCheckContext(room, scene, polygon, { ...DEFAULTS, ...options }, undefined, products);
+  return (current, itemIds) => {
+    const ids = new Set(itemIds);
+    const ctx = { ...base, scene: current };
+    const issues: PlacementIssue[] = [];
+    for (const item of current.items) {
+      if (!ids.has(item.id)) continue;
+      const p = placedEntryOf(item, products, polygon);
+      if (p) issues.push(...itemIssues(p, ctx));
+    }
+    return issues;
+  };
+}
+
 const r4 = (n: number) => Math.round(n * 10000) / 10000;
 
 /**

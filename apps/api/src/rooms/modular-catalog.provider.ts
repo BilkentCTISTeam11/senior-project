@@ -62,15 +62,15 @@ export class DbModularCatalogProvider extends ModularCatalogProvider {
     if (!ids.length) return new Map();
     const rows = await this.prisma.modularSystem.findMany({
       where: { id: { in: ids }, currentRev: { not: null } },
-      select: { id: true, status: true, vendorId: true, currentRev: true, publishedRev: true },
+      select: { id: true, status: true, kind: true, vendorId: true, currentRev: true, publishedRev: true },
     });
     // §6.1 / review LOW-1: an ACTIVE system is public (its current revision is published). Any other system is loaded only
     // when the stored scene pins it, and then only as far as it was ever published: its reported current revision is
     // `publishedRev` (never an unpublished one) and only the stored pins up to it are loaded.
     const systems = rows.flatMap((s): ModularCatalogSource['systems'][number][] => {
-      if (s.status === 'ACTIVE') return [{ id: s.id, status: s.status, vendorId: s.vendorId, currentRev: s.currentRev! }];
+      if (s.status === 'ACTIVE') return [{ id: s.id, status: s.status, kind: s.kind, vendorId: s.vendorId, currentRev: s.currentRev! }];
       if (!storedSystems.has(s.id) || s.publishedRev === null) return [];
-      return [{ id: s.id, status: s.status, vendorId: s.vendorId, currentRev: s.publishedRev }];
+      return [{ id: s.id, status: s.status, kind: s.kind, vendorId: s.vendorId, currentRev: s.publishedRev }];
     });
     if (!systems.length) return new Map();
     const publishedOf = new Map(rows.map((r) => [r.id, r.publishedRev]));

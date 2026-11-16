@@ -277,6 +277,16 @@ function fillBalusters(path: RailingPath, spacing: number): void {
   path.balusters = out.filter((q) => q.top - q.foot[1] > 0.05);
 }
 
+/**
+ * The chain of a guard along a floor edge: `pts` (plan) moved `setback` toward the floor, i.e. to the right of the direction of a counter-clockwise
+ * ring (the opening is on the left), at rail height `floorY + height`. Null when fewer than two distinct points remain.
+ */
+function edgeChain(pts: readonly Vec2[], closed: boolean, floorY: number, height: number, setback: number): Chain | null {
+  const c = new Chain();
+  for (const q of offsetLeft(pts, -setback, closed)) c.add(q[0], floorY + height, q[1], floorY, 'edge');
+  return c.points.length < 2 ? null : c;
+}
+
 function makePath(kind: RailingPathKind, style: RailingStyle, spacing: number, c: Chain, closed = false, baluster: BalusterStyle = 'SQUARE'): RailingPath {
   const path: RailingPath = {
     kind,
@@ -430,10 +440,8 @@ export function stairRailings(input: StairRailingsInput): StairRailingsGeometry 
   if (r.stairwellGuard && (hasSide || raw?.stairwellGuard === true) && input.stairwell && Number.isFinite(upperY)) {
     const polys = (input.upperPolygons ?? []).filter((q) => q.length >= 3);
     for (const run of guardRuns(input.stairwell, layout.topEdge, input.upperWalls ?? [], polys)) {
-      const pts = offsetLeft(run.pts, -RAILING_INSET, run.closed);
-      const c = new Chain();
-      for (const q of pts) c.add(q[0], upperY + he, q[1], upperY, 'edge');
-      if (c.points.length < 2) continue;
+      const c = edgeChain(run.pts, run.closed, upperY, he, RAILING_INSET);
+      if (!c) continue;
       guardChains.push({ c, closed: run.closed, joinStart: false, joinEnd: false });
     }
   }
@@ -803,6 +811,34 @@ export function stairRailings(input: StairRailingsInput): StairRailingsGeometry 
     wellRaised,
   };
   return geometry;
+}
+
+/** P3-6q S3: one run of a guard along a floor edge (home frame, plan points in order; `closed` = a loop round the opening). */
+export interface GuardEdgeRun {
+  pts: readonly Vec2[];
+  closed?: boolean;
+}
+
+/**
+ * P3-6q S3: the guard of the stairwell (`stairRailings`' guard path) for any floor edge: for each run a `guard` path `height` high (top of the
+ * handrail) on the floor at `floorY`, `setback` metres toward the floor from the edge (the runs go counter-clockwise round the opening, so the
+ * floor is on their right), and the one mesh of them (null when nothing is drawn). Style: BAR (rail, three bars, posts every `BAR_POST_SPACING`),
+ * or BALUSTER / GLASS with `spacing`. Runs with fewer than two distinct points are left out.
+ */
+export function guardEdgeRails(
+  runs: readonly GuardEdgeRun[],
+  floorY: number,
+  height: number,
+  options: { setback?: number; style?: 'BALUSTER' | 'GLASS' | 'BAR'; spacing?: number; baluster?: BalusterStyle } = {},
+): { paths: RailingPath[]; mesh: MeshData | null } {
+  const { setback = RAILING_INSET, style = 'BAR', spacing = BAR_POST_SPACING, baluster = 'SQUARE' } = options;
+  const paths: RailingPath[] = [];
+  for (const run of runs) {
+    const closed = run.closed === true;
+    const c = edgeChain(run.pts, closed, floorY, height, setback);
+    if (c) paths.push(makePath('guard', style, spacing, c, closed, baluster));
+  }
+  return { paths, mesh: paths.length > 0 ? railingsMesh(paths, [], []) : null };
 }
 
 /**

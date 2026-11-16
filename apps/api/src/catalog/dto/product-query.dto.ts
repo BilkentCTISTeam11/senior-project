@@ -124,6 +124,17 @@ export class ProductQueryDto {
   @IsEnum(AnchorType)
   allowsAnchor?: AnchorType;
 
+  @ApiPropertyOptional({
+    type: Boolean,
+    default: false,
+    description:
+      'MOD-8: also collapse the modules of one ACTIVE modular system to one card (with `modular.series`). Ignored while modular systems are disabled.',
+  })
+  @IsOptional()
+  @Transform(toStrictBool)
+  @IsBoolean()
+  collapseSeries?: boolean;
+
   @ApiPropertyOptional({ enum: ProductSort, default: ProductSort.RELEVANCE })
   @IsOptional()
   @IsEnum(ProductSort)

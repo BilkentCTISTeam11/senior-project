@@ -171,3 +171,50 @@ export function etagMatches(header: string | undefined, etag: string): boolean {
   if (header.trim() === '*') return true;
   return header.split(',').some((t) => t.trim().replace(/^W\//, '') === etag);
 }
+
+/** One building level's contribution to the massing ETag (levels have no `updatedAt`, so every field the body carries is hashed). */
+export interface EtagLevel {
+  id: string;
+  kind: string;
+  sortOrder: number;
+  elevation: number;
+}
+
+/** Bump when the massing algorithm or its body changes so that tags issued before it stop matching. */
+export const MASSING_ETAG_VERSION = 'v1';
+
+/**
+ * P3-8a Rev 3 R3.4: the ETag of `GET /buildings/:id/massing`: a hash of the version, every building level (id, kind, sortOrder,
+ * elevation), and, per placed unit sorted by home id, its home's `updatedAt` (every writer of an outline or a height takes the home
+ * lock and bumps it), the unit row's `updatedAt` (every unit PATCH, mappings included, touches it) and the sorted mapping tuples.
+ * Strong, quoted.
+ */
+export function massingEtag(levels: readonly EtagLevel[], units: readonly EtagUnit[]): string {
+  const hash = createHash('sha256');
+  hash.update(`massing:${MASSING_ETAG_VERSION}\n`);
+  for (const l of [...levels].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) hash.update(`level:${l.id}|${l.kind}|${l.sortOrder}|${l.elevation}\n`);
+  for (const u of [...units].sort((a, b) => (a.homeId < b.homeId ? -1 : a.homeId > b.homeId ? 1 : 0))) {
+    const maps = u.mappings.map((m) => `${m.homeLevelId}>${m.buildingLevelId}`).sort().join(',');
+    hash.update(`${u.homeId}|${u.homeUpdatedAt.getTime()}|${u.unitUpdatedAt.getTime()}|${maps}\n`);
+  }
+  return `"${hash.digest('hex').slice(0, 32)}"`;
+}
+
+/**
+ * `PATCH /buildings/:id/placements`: against the units as they are under the building lock, the items that name a home that is no
+ * unit of this building (`unknown`, which also covers a unit removed by the cleanup) and those whose `baseUpdatedAt` is not the
+ * unit's current `updatedAt` (`stale`), each in the order of the items.
+ */
+export function placementBatchCheck(
+  items: readonly { homeId: string; baseUpdatedAt: Date }[],
+  current: ReadonlyMap<string, Date>,
+): { unknown: string[]; stale: string[] } {
+  const unknown: string[] = [];
+  const stale: string[] = [];
+  for (const item of items) {
+    const at = current.get(item.homeId);
+    if (!at) unknown.push(item.homeId);
+    else if (at.getTime() !== item.baseUpdatedAt.getTime()) stale.push(item.homeId);
+  }
+  return { unknown, stale };
+}

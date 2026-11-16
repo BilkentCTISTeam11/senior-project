@@ -9,7 +9,9 @@ import { OverlapCard } from './OverlapCard';
 import type { HomeDetail } from './homes.api';
 
 const del = vi.hoisted(() => ({ fn: undefined as unknown }));
-vi.mock('react-i18next', () => ({
+// The card now reaches the api client (the merge action), whose import chain initialises i18n: keep the real exports besides `useTranslation`.
+vi.mock('react-i18next', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   useTranslation: () => ({ t: (k: string, o?: Record<string, unknown>) => (o ? `${k}${JSON.stringify(o)}` : k) }),
 }));
 vi.mock('./rooms.api', () => ({ useDeleteRoom: () => ({ mutateAsync: (id: string) => (del.fn as (i: string) => Promise<void>)(id), isPending: false }) }));
