@@ -20,7 +20,11 @@ describe('CostSheet run rows (CV3-04 §8.9)', () => {
       designId: 'd', roomId: 'perf-room', name: 'D', version: 1, room: PERF_RUNS_ROOM, scene: perfRunsScene(),
       products: lineProducts(), templates: lineCatalog(), customFurnitureEnabled, ...(publicCost ? { readOnly: true, publicCost } : {}),
     });
-  const rows = () => [...container.querySelectorAll('[data-testid="cost-run-lines"] li')].map((li) => li.textContent);
+  // 05a5d: with the estimate on, the worktop/plinth/cornice measures live in the estimate group (the quote-only rows are replaced).
+  const rows = () => [
+    ...container.querySelectorAll('[data-testid="cost-run-lines"] li'),
+    ...[...container.querySelectorAll('[data-testid="cost-estimate-line"] > span:first-child')].filter((n) => /^(Tezgâh|Baza|Korniş)/.test(n.textContent!)),
+  ].map((li) => li.textContent!.replace(/ · Dizi \d+, (Alt|Üst)$/, ''));
   const render = () => act(() => root.render(<MemoryRouter><CostSheet onClose={() => {}} /></MemoryRouter>));
   beforeEach(async () => {
     await i18n.changeLanguage('tr');

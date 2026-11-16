@@ -11,7 +11,7 @@ import type * as Runs from '../runs';
 
 /**
  * CV3-03c phone round 2 (review S3): what `Draggable` does with a touch on a locked run module. Only a one-finger tap
- * (within 10 px) selects it and raises the lock notice once; a slide, the first finger of a pinch and a cancel do
+ * (within the shared 6 px slop, CV3-05a §6.4) selects it and raises the lock notice once; a slide, the first finger of a pinch and a cancel do
  * nothing; a mouse still selects and notifies on pointerdown. The lock itself is stubbed: `isRunLocked` has its own tests.
  * Task 65: the locked path is the one the arbitration (touchArbitration.ts) generalised, so a locked module that is already
  * selected is still tap-only (never a pending drag), and a second finger on it cancels the tap.
@@ -83,7 +83,7 @@ it('a one-finger tap selects the locked module and says it is locked, once', () 
   act(() => handlers.onPointerDown(event(1, 'touch')));
   expect(state()).toEqual({ selectedId: null, notices, dragging: false });
   finger('pointerup', 1, true);
-  act(() => handlers.onPointerUp(event(1, 'touch', 106, 104)));
+  act(() => handlers.onPointerUp(event(1, 'touch', 104, 103))); // within the shared 6 px slop (CV3-05a §6.4)
   expect(state()).toEqual({ selectedId: 'module', notices: notices + 1, dragging: false });
   expect(target.setPointerCapture).not.toHaveBeenCalled();
 });

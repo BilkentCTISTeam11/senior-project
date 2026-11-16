@@ -1,23 +1,13 @@
-import { pointInPolygon } from '@keyif/scene-engine';
+import { DOOR_MATCH, pointInPolygon, WIDTH_MISMATCH } from '@keyif/scene-engine';
 import { rotateY, type SpaceKind, type Vec2 } from '@keyif/scene-schema';
 import type { CaptureLayoutBody } from './homeCapture.api';
 import type { SpacePlacement } from './homePlacement';
 
-/** P3-2 §4.3: capture connections from the placed rooms. Pure. Thresholds from P3-1 (median 8 cm, max 31 cm). */
-export const DOOR_MATCH = {
-  /** Same level: home-frame floor heights within this, metres. */
-  level: 0.5,
-  /** Wall directions parallel or anti-parallel: |cos| above this. */
-  parallel: 0.9,
-  /** Centre distance, metres (wall thickness included). */
-  centre: 0.6,
-  /** Offset along the wall, metres. */
-  tangential: 0.35,
-  /** Stair → upper space fallback: nearest polygon edge within this, metres. */
-  stairNearest: 1,
-} as const;
-/** P3-2h §2: a linked pair whose widths differ by more than this (metres) is one door measured at two widths. */
-export const WIDTH_MISMATCH = 0.15;
+/**
+ * P3-2 §4.3: capture connections from the placed rooms. Pure. Thresholds from P3-1 (median 8 cm, max 31 cm). P3-5c (Rev 2, D13):
+ * `DOOR_MATCH` and `WIDTH_MISMATCH` live in `@keyif/scene-engine` (the block door snap and the web share them); re-exported here.
+ */
+export { DOOR_MATCH, WIDTH_MISMATCH };
 
 interface DoorOpeningBase {
   id: string;

@@ -134,6 +134,12 @@ export interface StageTarget {
    * owner: its height offset need not show). Interpolated with the stage move.
    */
   groundLift: number;
+  /**
+   * P3-3e-3 S3: 0..1, how much of the furniture boxes of the drawn rooms is shown: 0 outside, 1 in the level and room stages. The level
+   * alpha stays 1 outside, so it cannot fade them on the way in and out; the renderer multiplies this into the boxes' alpha. Interpolated
+   * with the stage move.
+   */
+  contents: number;
 }
 
 /** Stage change duration, ms. */
@@ -430,7 +436,7 @@ export function stageTarget(stage: OverviewStage, home: OverviewHome, levelId: s
     return {
       state, frame: pose, levels, levelOrder, roomDim, capsOn: true, wallMode: 'all', wallCut,
       orbit: { minPolar: 20 * DEG, maxPolar: 85 * DEG, baseAzimuth: azimuthOf(pose), minDistance: d * 0.4, maxDistance: d * 2.5 },
-      pickable: ['levels'], stairs: stairStates(home, levels, null), groundLift: 0,
+      pickable: ['levels'], stairs: stairStates(home, levels, null), groundLift: 0, contents: 0,
     };
   }
 
@@ -453,7 +459,7 @@ export function stageTarget(stage: OverviewStage, home: OverviewHome, levelId: s
     return {
       state, frame: pose, levels, levelOrder, roomDim, capsOn: false, wallMode: 'all', wallCut,
       orbit: { minPolar: 25 * DEG, maxPolar: 70 * DEG, baseAzimuth: azimuthOf(pose), minDistance: d * 0.35, maxDistance: d * 1.8 },
-      pickable: ['rooms'], stairs: stairStates(home, levels, chosen), groundLift: groundLift(home, chosen),
+      pickable: ['rooms'], stairs: stairStates(home, levels, chosen), groundLift: groundLift(home, chosen), contents: 1,
     };
   }
 
@@ -465,7 +471,7 @@ export function stageTarget(stage: OverviewStage, home: OverviewHome, levelId: s
   return {
     state, frame: pose, levels, levelOrder, roomDim, capsOn: false, wallMode: 'all', wallCut,
     orbit: { minPolar: 20 * DEG, maxPolar: 75 * DEG, baseAzimuth: azimuthOf(pose), minDistance: d * 0.3, maxDistance: d * ROOM_ZOOM_OUT },
-    pickable: ['rooms'], stairs: stairStates(home, levels, chosen), groundLift: groundLift(home, chosen),
+    pickable: ['rooms'], stairs: stairStates(home, levels, chosen), groundLift: groundLift(home, chosen), contents: 1,
   };
 }
 
@@ -525,5 +531,6 @@ export function lerpStageTarget(a: StageTarget, b: StageTarget, t: number): Stag
     pickable: [],
     stairs,
     groundLift: mix(a.groundLift, b.groundLift, t),
+    contents: mix(a.contents, b.contents, t),
   };
 }

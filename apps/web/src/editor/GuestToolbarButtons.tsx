@@ -4,7 +4,7 @@ import { type PlacedItem } from '@keyif/scene-schema';
 import { type EditorProduct } from './editor.api';
 import { useEditorStore } from './editor.store';
 import { guestsOf, isHostItem, showsGuestList } from './guests';
-import { ToolbarButton } from './three/ToolbarButton';
+import { ToolbarButton } from './ToolbarButton';
 
 /** Test ids double as the focus targets of the list sheet's close (the opener is unmounted while the sheet is open). */
 export const GUESTS_BUTTON_ID = 'guests-button';

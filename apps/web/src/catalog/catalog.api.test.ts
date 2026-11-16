@@ -3,6 +3,7 @@ import {
   fromSearchParams,
   nextProductPage,
   priceUnitSuffix,
+  productsPath,
   toSearchParams,
   withDefaultKind,
   type ProductPage,
@@ -102,5 +103,22 @@ describe('priceUnitSuffix (CV2-16b1a)', () => {
     expect(priceUnitSuffix('M2')).toBe('/m²');
     expect(priceUnitSuffix(null)).toBe('');
     expect(priceUnitSuffix(undefined)).toBe('');
+  });
+});
+
+describe('productsPath (MOD-8)', () => {
+  it('adds collapseSeries=true only when the caller opts in', () => {
+    expect(productsPath({ category: 'kanepe', pageSize: 24 })).toBe('/products?category=kanepe&pageSize=24');
+    expect(productsPath({ category: 'kanepe', pageSize: 24 }, true)).toBe(
+      '/products?category=kanepe&pageSize=24&collapseSeries=true',
+    );
+  });
+
+  it('keeps the default listing kind', () => {
+    expect(productsPath({ pageSize: 24 }, true)).toBe('/products?pageSize=24&kind=OBJECT&collapseSeries=true');
+  });
+
+  it('is not a ProductQuery field, so a page URL never carries it', () => {
+    expect(fromSearchParams(new URLSearchParams('collapseSeries=true&q=x'))).not.toHaveProperty('collapseSeries');
   });
 });

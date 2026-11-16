@@ -45,7 +45,7 @@ export const SHELL_OPENING_PROUD = 0.01;
 /** The upper outline is shrunk by this much before it is cut from the cap below, so the cap tucks under the upper walls. */
 const UPPER_OVERLAP = 0.05;
 /** Above this the room counts as reaching into the next level (double height, split stair halls). */
-const TALL_MARGIN = 0.05;
+export const TALL_MARGIN = 0.05;
 const GROUND_MARGIN = 3;
 /**
  * Cap top faces sit this much above the wall tops they meet and the cap's edge faces this much outside the walls' outer
@@ -69,7 +69,7 @@ function shellWarn(msg: string, err?: unknown): void {
 
 type V3 = [number, number, number];
 
-interface RoomInfo {
+export interface RoomInfo {
   space: DollhouseSpace;
   /** Floor polygon in the home frame, counter-clockwise; index i = wall i of `wallsOf(ensureCounterClockwise(polygon))`. */
   poly: Vec2[];
@@ -80,7 +80,7 @@ interface RoomInfo {
   outdoor: boolean;
 }
 
-function roomInfo(s: DollhouseSpace, levelElevation: number): RoomInfo {
+export function roomInfo(s: DollhouseSpace, levelElevation: number): RoomInfo {
   const ccw = ensureCounterClockwise(s.room.floorPolygon.map((p) => [p[0], p[1]] as Vec2));
   const poly = ccw.map((p) => {
     const h = spaceToHome(s, levelElevation, p);
@@ -91,7 +91,7 @@ function roomInfo(s: DollhouseSpace, levelElevation: number): RoomInfo {
 }
 
 /** A zero-area or collinear footprint cannot carry a wall ring; the shell leaves such rooms out. */
-const hasFootprint = (r: RoomInfo): boolean => Math.abs(signedArea(r.poly)) > MIN_ROOM_AREA;
+export const hasFootprint = (r: RoomInfo): boolean => Math.abs(signedArea(r.poly)) > MIN_ROOM_AREA;
 
 export interface LevelOutline {
   /** Union of the grown room polygons (or the grown polygons as they are, possibly overlapping, when even that union failed). */
@@ -330,7 +330,7 @@ const outwardOf = (a: Vec2, b: Vec2): Vec2 => {
   return [(b[1] - a[1]) / l, -(b[0] - a[0]) / l];
 };
 /** The lower median: an actual floor height of the level, never the mean of two. */
-const lowerMedian = (v: number[]): number => [...v].sort((x, y) => x - y)[(v.length - 1) >> 1]!;
+export const lowerMedian = (v: number[]): number => [...v].sort((x, y) => x - y)[(v.length - 1) >> 1]!;
 
 // ───────────────────────────── the shell ─────────────────────────────
 

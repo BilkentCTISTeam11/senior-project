@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import type { RoomOpening, RoomStructure, Vec2 } from '@keyif/scene-schema';
+import type { RoomOpening, RoomStructure, RoomZone, Vec2 } from '@keyif/scene-schema';
 import type { DollhouseInput, DollhouseSpace } from './homeDollhouse';
 import { homePlan } from './homePlan';
 import { areaTableToCsv, homeAreaTable } from './homeAreaTable';
-import { homePlanDrawing, PLAN_LAYERS, PLAN_NOTE_LINE_SPACING, type PlanDrawing, type PlanEntity } from './planDrawing';
+import { homePlanDrawing, PLAN_LAYER, PLAN_LAYERS, PLAN_NOTE_LINE_SPACING, type PlanDrawing, type PlanEntity } from './planDrawing';
 import { dxfText, planDrawingToDxf, planDxfFileName } from './planDxf';
 import { PLAN_EXPORT_NOTICE } from './planCommon';
 import { LEVELS, STRAIGHT, rect, space, stairConn } from './roomStairTestKit';
@@ -427,5 +427,86 @@ describe('nested rooms in the area table', () => {
     expect(indoor.subtotal).toBeCloseTo(indoor.rows.filter((r) => r.counted && !r.nested).reduce((s, r) => s + r.netArea, 0), 9);
     expect(indoor.subtotal).toBeCloseTo(indoor.rows.filter((r) => r.counted).reduce((s, r) => s + r.netArea, 0) - nish.netArea, 9);
     expect(t.total).toBeCloseTo(indoor.subtotal + t.groups.find((g) => g.key === 'CIRCULATION')!.subtotal, 9);
+  });
+});
+
+describe('zone layer (P3-4 S3)', () => {
+  const ZONE_LAYER = 'A-ZONE--E-';
+  const zone: RoomZone = { id: 'z1', name: 'Çalışma köşesi', roomType: 'STUDY', polygon: [[0, 0], [2, 0], [2, 2], [0, 2]], source: 'USER' };
+  const withZone = (): DollhouseInput => {
+    const h = golden();
+    h.spaces.find((x) => x.id === SALON)!.room.zones = [zone];
+    return h;
+  };
+  const d = homePlanDrawing(withZone(), 'L0', { homeName: 'Ev' });
+  const plain = homePlanDrawing(golden(), 'L0', { homeName: 'Ev' });
+  const onZone = (dr: PlanDrawing) => dr.entities.filter((e) => e.layer === ZONE_LAYER);
+  /** The room-frame point (x, z) of the 5 x 4 Salon in drawing mm, through the room's own corners (the plan is turned and moved as a whole). */
+  const salonPoint = (dr: PlanDrawing, x: number, z: number) => {
+    const [p0, p1, , p3] = dr.rooms.find((r) => r.spaceId === SALON)!.polygon;
+    return [p0![0] + ((p1![0] - p0![0]) * x) / 5 + ((p3![0] - p0![0]) * z) / 4, p0![1] + ((p1![1] - p0![1]) * x) / 5 + ((p3![1] - p0![1]) * z) / 4] as Vec2;
+  };
+
+  it('names the layer in the ISO 13567 style and declares it', () => {
+    expect(PLAN_LAYER.zone).toBe(ZONE_LAYER);
+    expect(PLAN_LAYER.zone).toHaveLength(10);
+    expect(PLAN_LAYERS.map((l) => l.name)).toContain(ZONE_LAYER);
+  });
+  it('draws one dashed closed outline and one text at the label point, in the drawing frame (mm)', () => {
+    const entities = onZone(d);
+    expect(entities.map((e) => e.kind)).toEqual(['polyline', 'text']);
+    const [outline, text] = entities as [Extract<PlanEntity, { kind: 'polyline' }>, Extract<PlanEntity, { kind: 'text' }>];
+    expect([outline.closed, outline.dashed]).toEqual([true, true]);
+    expect(outline.points).toHaveLength(4);
+    [[0, 0], [2, 0], [2, 2], [0, 2]].forEach(([x, z], i) => {
+      const e = salonPoint(d, x!, z!);
+      expect(Math.abs(outline.points[i]![0] - e[0])).toBeLessThan(0.5);
+      expect(Math.abs(outline.points[i]![1] - e[1])).toBeLessThan(0.5);
+    });
+    expect(text.text).toBe('Çalışma köşesi');
+    expect(text.align).toBe('center');
+    const c = salonPoint(d, 1, 1);
+    expect(Math.abs(text.at[0] - c[0])).toBeLessThan(1);
+    expect(Math.abs(text.at[1] - c[1])).toBeLessThan(1);
+  });
+  it('draws nothing on the layer for a home without zones and for an invalid zone set; the rest is the same', () => {
+    expect(onZone(plain)).toEqual([]);
+    const bad = golden();
+    bad.spaces.find((x) => x.id === SALON)!.room.zones = [{ ...zone, polygon: [[4, 0], [9, 0], [9, 3], [4, 3]] }];
+    expect(onZone(homePlanDrawing(bad, 'L0', { homeName: 'Ev' }))).toEqual([]);
+    expect(d.entities.filter((e) => e.layer !== ZONE_LAYER)).toEqual(plain.entities);
+    expect(d.rooms).toEqual(plain.rooms);
+    expect(d.notes).toEqual(plain.notes);
+  });
+  it('writes the DXF with the Turkish name escaped, Y flipped and a strict-reader-clean table set', () => {
+    const dxf = planDrawingToDxf(d);
+    const sec = parseDxf(dxf);
+    const ents = sec.get('ENTITIES')!.filter((r) => gv(r, 8) === ZONE_LAYER);
+    expect(ents.map((r) => r.type)).toEqual(['LWPOLYLINE', 'TEXT']);
+    const [poly, text] = ents as [Rec, Rec];
+    expect(gv(poly, 6)).toBe('DASHED');
+    expect(num(poly, 70)).toBe(1);
+    expect(polyOf(poly)).toHaveLength(num(poly, 90));
+    expect(gv(text, 1)).toBe('\\U+00C7al\\U+0131\\U+015Fma k\\U+00F6\\U+015Fesi');
+    expect(/^[\x20-\x7e\n]*$/.test(dxf)).toBe(true);
+    const c = salonPoint(d, 1, 1);
+    expect(Math.abs(num(text, 10) - c[0])).toBeLessThan(1);
+    expect(Math.abs(num(text, 20) + c[1])).toBeLessThan(1);
+    polyOf(poly).forEach((p, i) => {
+      const e = salonPoint(d, [0, 2, 2, 0][i]!, [0, 0, 2, 2][i]!);
+      expect(Math.abs(p[0] - e[0])).toBeLessThan(1);
+      expect(Math.abs(p[1] + e[1])).toBeLessThan(1);
+    });
+    // Every entity (blocks included) names a declared layer and linetype.
+    const tables = sec.get('TABLES')!;
+    const layers = new Set(tables.filter((r) => r.type === 'LAYER').map((r) => gv(r, 2)));
+    const ltypes = new Set(tables.filter((r) => r.type === 'LTYPE').map((r) => gv(r, 2)));
+    expect(layers.has(ZONE_LAYER)).toBe(true);
+    for (const r of [...sec.get('ENTITIES')!, ...sec.get('BLOCKS')!.filter((b) => !['BLOCK', 'ENDBLK'].includes(b.type))]) {
+      expect(layers.has(gv(r, 8)!)).toBe(true);
+      const lt = gv(r, 6);
+      if (lt !== undefined) expect(ltypes.has(lt)).toBe(true);
+    }
+    for (const r of tables.filter((x) => x.type === 'LAYER')) expect(ltypes.has(gv(r, 6)!)).toBe(true);
   });
 });
