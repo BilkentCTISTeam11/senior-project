@@ -1,3 +1,4 @@
+import { renderKeep } from '../render/renderTags';
 import { useFrame } from '@react-three/fiber';
 import { useMemo, useRef, type MutableRefObject, type ReactNode } from 'react';
 import { BufferGeometry, Float32BufferAttribute, type Material, type Mesh } from 'three';
@@ -86,6 +87,7 @@ export function DesignCeilingZones({ zones, alpha, material, holeFeed }: { zones
             meshes.current[index] = mesh;
           }}
           name={`design-ceiling-zone:${zone.zoneId}`}
+          {...renderKeep()}
           geometry={geometry}
           raycast={() => null}
           renderOrder={index}

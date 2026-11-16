@@ -10,6 +10,7 @@
  * them. No new IssueCode: the BLOCKs are `ANCHOR_SURFACE` with the 09a2 `details.reason` vocabulary.
  */
 import type { PlacedItem, RoomDocument, SceneDocument, Vec2 } from '@keyif/scene-schema';
+import { areaSlabThickness } from './ceilingAreas';
 import { ceilingAreaRings, pointUnderCeilingArea } from './ceilingRings';
 import { ceilingFaces, faceContains, faceHeightAt } from './ceilingSurface';
 import { frameBands, frameMaxDrop, frameOpenOf, frameProfileGeometry, hasFrameEffect, hasFrameProfile, type FrameBand } from './frameProfile';
@@ -64,6 +65,8 @@ export interface CeilingRecessModel {
   bands: FrameBand[] | null;
   planeY: Map<CeilingPlaneKey, number>;
   segments: Map<CeilingPlaneKey, Segment[]>;
+  /** LV-8d-3: the planes that are thin slabs (a valid area `thickness`, a cove lip band): a recessed spot is refused there. */
+  slabPlanes: ReadonlySet<CeilingPlaneKey>;
 }
 
 /** The edges of an area's outline: its free outline or step region (LV-5c) when it has one, else its rectangle. */
@@ -182,7 +185,12 @@ function buildModel(room: CeilingRoom): CeilingRecessModel {
       segments.get(kr)!.push([p, q]);
     }
   }
-  return { room, polygon, open, bands, planeY, segments };
+  const slabPlanes = new Set<CeilingPlaneKey>();
+  room.ceilingAreas.forEach((area, k) => {
+    if (areaSlabThickness(area) !== undefined) slabPlanes.add(`area:${k}`);
+  });
+  for (const b of bands ?? []) if (b.thickness !== undefined) slabPlanes.add(`frame:${b.k}`);
+  return { room, polygon, open, bands, planeY, segments, slabPlanes };
 }
 
 /** The ceiling model of one room, built once per validation and passed to the queries below. */
@@ -235,7 +243,7 @@ const cmOf = (metres: number): number => Math.round(metres * 1000) / 10;
 export type CeilingClearanceDetails = { depthCm: number; availableCm: number };
 
 export type CeilingRecessReason =
-  'recess-depth' | 'recess-clearance' | 'recess-margin' | 'cutout-size';
+  'recess-depth' | 'recess-clearance' | 'recess-margin' | 'cutout-size' | 'recess-slab';
 
 export type CeilingRecessGeometry =
   | {
@@ -290,6 +298,9 @@ export function ceilingRecessGeometry(
     planeKey: host.planeKey,
   });
   const limit = radius + RECESS_MARGIN - RECESS_NUMERIC_EPSILON;
+  // LV-8d-3: a thin slab has no second hole plane at its top face (v1): a spot on a slab area or on a cove lip is refused. Spots go on
+  // the solid ledge.
+  if (model.slabPlanes.has(host.planeKey)) return fail('recess-slab');
   // LV-5e: an inclined ceiling face (a `transition`) has no single plane to cut a round hole in. A ring on one, or within
   // the margin of one, is refused before the depth test, whose plane height would be wrong there.
   for (const face of ceilingFaces(room)) {

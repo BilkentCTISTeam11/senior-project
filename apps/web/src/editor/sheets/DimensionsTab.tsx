@@ -38,11 +38,12 @@ import { CeilingStepPicker, StepGoneAlert, type StepDraft } from './CeilingStepP
 import { CeilingTransitionSection } from './CeilingTransitionField';
 import { RaisedSideSection } from './RaisedSideSection';
 import { AreaListSection } from './AreaListSection';
-import { areaEditEnabled, areaListsEnabled, areaPresetsEnabled, ceilingHolesEnabled, frameProfileEnabled, frameProfileLocked, roomHoldsCeilingRing } from './areaListGate';
+import { areaEditEnabled, areaListsEnabled, areaPresetsEnabled, areaSlabsEnabled, ceilingHolesEnabled, frameProfileEnabled, frameProfileLocked, roomHoldsCeilingRing } from './areaListGate';
 import { useAreaEdit } from '../areaEdit.store';
 import { liftOpeningsForAreas, planRoomFrom } from '../areaEdit/areaEditDraft';
 import { useAreaListDraft, useDebounced } from './useAreaListDraft';
-import { LIST_CAPS, listDraftFromRoom, parseLists, toWire, wireShapes, type ListDraft } from './areaListDraft';
+import { frameIssueKey } from './frameProfileDraft';
+import { LIST_CAPS, areaIssueKey, listDraftFromRoom, parseLists, toWire, wireShapes, type ListDraft } from './areaListDraft';
 import { deriveRaisedState, liftOpeningsToRaisedFloor, parseRaised, toRaisedDraft, type RaisedDraft } from './raisedSideDraft';
 import {
   applyDropTransition,
@@ -127,7 +128,7 @@ export function impactErrors(
   });
   return [
     ...impact.aboveCeiling.map((id) => item(id, 'reasonAboveCeiling')),
-    ...(impact.recessSpots ?? []).map((id) => item(id, 'reasonRecessDrop')),
+    ...(impact.recessSpots ?? []).map((id) => item(id, impact.recessSlabSpots?.includes(id) ? 'reasonRecessSlab' : 'reasonRecessDrop')),
     ...openings,
     ...captured,
     ...impact.blocked.map(({ id, code }) => item(id, BLOCK_REASON[code] ?? 'reasonOther')),
@@ -497,7 +498,7 @@ export function DimensionsTab() {
   const raisedDraft = listMode ? null : rawRaisedDraft;
   const ceilingDropDraft = listMode ? null : rawCeilingDropDraft;
   const [serverCeilingAreaIssues, setServerCeilingAreaIssues] = useState<
-    { code: string; message: string; areaId?: string }[]
+    { code: string; message: string; areaId?: string; reason?: string }[]
   >([]);
   const [serverFrameIssues, setServerFrameIssues] = useState<{ code: string; message: string; areaId?: string; reason?: string }[]>(
     [],
@@ -807,7 +808,7 @@ export function DimensionsTab() {
           input: {
             baseUpdatedAt: marked ? listBase : qc.getQueryData<RoomView>(['room', roomId])?.updatedAt,
             // LV-8b §7: `3` ("knows ceiling holes") whenever the ring gate is on, the stored room holds a ring or the draft does (so removing an opening is never restored by id), else `2` as in 8a.
-            ...(marked ? { shapes: wireShapes(ceilingHolesOn || roomHoldsCeilingRing(room) || listed?.ceiling.some((a) => (a.holes?.length ?? 0) > 0) ? 3 : 2, profileEditor, room.ceilingFrame, listed?.frame) } : {}),
+            ...(marked ? { shapes: wireShapes(ceilingHolesOn || roomHoldsCeilingRing(room) || listed?.ceiling.some((a) => (a.holes?.length ?? 0) > 0) ? 3 : 2, profileEditor, room.ceilingFrame, listed?.frame, listed ? { stored: room.ceilingAreas, saved: listed.ceiling } : undefined) } : {}),
             name: name !== null && name.trim() && name.trim() !== roomQuery.data?.name ? name.trim() : undefined,
             ceilingHeight: ceiling,
             floorPolygon,
@@ -819,7 +820,10 @@ export function DimensionsTab() {
             // LV-4m: `split: null` turns a former raised side into a plain rectangle; a side carries its line.
             // LV-8d: a stored profile this build cannot edit is never sent back (no `ceilingFrame` key: the stored frame stays).
             ...(listed && marked
-              ? withoutLockedFrame(toWire(listed, Boolean(room.ceilingFrame), Boolean(room.ceilingFrame?.profile)), profileLocked)
+              ? withoutLockedFrame(toWire(listed, Boolean(room.ceilingFrame), Boolean(room.ceilingFrame?.profile), {
+                  thickAreaIds: new Set(room.ceilingAreas.filter((a) => typeof a.thickness === 'number').map((a) => a.id)),
+                  ...(room.ceilingFrame?.profile ? { profile: room.ceilingFrame.profile } : {}),
+                }), profileLocked)
               : listed && (room.raisedAreas.length > 1 || room.ceilingAreas.length > 1)
                 ? {} // unchanged lists of a many-area room: leave them out, the server keeps and re-anchors them
                 : withoutLockedFrame({
@@ -1132,6 +1136,7 @@ export function DimensionsTab() {
               issues={kind === 'raised' ? listRaisedIssues : listCeilingIssues}
               frameIssues={listFrameIssues}
               frameProfile={profileEditor}
+              slabs={listMode && areaSlabsEnabled()}
               presets={listMode && areaPresetsEnabled()}
               room={room}
               openings={savedOpenings}
@@ -1283,7 +1288,7 @@ export function DimensionsTab() {
         {ceilingDropDraft?.mode === 'area' && !outlineGone &&
           plainAreaIssues.map((issue, index) => (
             <Alert key={`${issue.code}-${index}`} tone="danger">
-              {t(`editor.ceilingArea.errors.${issue.code}`, { defaultValue: issue.message })}
+              {t(areaIssueKey('editor.ceilingArea', issue), { defaultValue: issue.message })}
             </Alert>
           ))}
         {ceilingDropDraft?.mode === 'step' && (
@@ -1318,7 +1323,7 @@ export function DimensionsTab() {
         {ceilingDropDraft?.mode === 'step' &&
           stepIssues.map((issue, index) => (
             <Alert key={`${issue.code}-${index}`} tone="danger">
-              {t(`editor.ceilingArea.errors.${issue.code}`, { defaultValue: issue.message })}
+              {t(areaIssueKey('editor.ceilingArea', issue), { defaultValue: issue.message })}
             </Alert>
           ))}
         {ceilingDropDraft?.mode === 'frame' && !profileLocked && (
@@ -1365,7 +1370,7 @@ export function DimensionsTab() {
         {ceilingDropDraft?.mode === 'frame' &&
           plainFrameIssues.map((issue, index) => (
             <Alert key={`${issue.code}-${index}`} tone="danger">
-              {t(`editor.ceilingFrame.errors.${issue.code}`, { defaultValue: issue.message })}
+              {t(frameIssueKey(issue), { defaultValue: issue.message })}
             </Alert>
           ))}
         {ceilingDropDraft && !outlineGone && !stepGone && !profileLocked && (

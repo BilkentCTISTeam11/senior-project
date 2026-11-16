@@ -3,6 +3,7 @@ import { useRef, type MutableRefObject } from 'react';
 import type { BufferGeometry, Material, Mesh } from 'three';
 import { DoubleSide } from 'three';
 import { GLASS } from '../OpeningMesh';
+import { renderKeep } from '../../render/renderTags';
 
 /** The window glass material's look (OpeningMesh's pane: `#d4e6f5`, 35% opaque, roughness 0.12, metalness 0.1), reused for the skylight pane. */
 const GLASS_OPACITY = 0.35;
@@ -39,13 +40,13 @@ export function SkylightWells({
   return (
     <>
       {wellGeo && (
-        <mesh ref={well} name="shell-skylight-well" geometry={wellGeo} receiveShadow raycast={() => null}>
-          <meshStandardMaterial color={ceilingColor} roughness={0.9} side={DoubleSide} />
+        <mesh ref={well} name="shell-skylight-well" geometry={wellGeo} receiveShadow raycast={() => null} {...renderKeep()}>
+          <meshStandardMaterial color={ceilingColor} roughness={0.9} side={DoubleSide} userData={{ renderRest: { opacity: 1 } }} />
         </mesh>
       )}
       {glassGeo && (
-        <mesh ref={glass} name="shell-skylight-glass" geometry={glassGeo} raycast={() => null}>
-          <meshStandardMaterial color={GLASS} roughness={0.12} metalness={0.1} side={DoubleSide} transparent opacity={GLASS_OPACITY} />
+        <mesh ref={glass} name="shell-skylight-glass" geometry={glassGeo} raycast={() => null} {...renderKeep()}>
+          <meshStandardMaterial color={GLASS} roughness={0.12} metalness={0.1} side={DoubleSide} transparent opacity={GLASS_OPACITY} userData={{ renderRest: { opacity: GLASS_OPACITY } }} />
         </mesh>
       )}
     </>

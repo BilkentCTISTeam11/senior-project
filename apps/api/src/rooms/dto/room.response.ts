@@ -4,6 +4,7 @@ import type { CaptureCheck, CaptureReport, CaptureStatus, CostSummary, Validatio
 import { CapabilityClass, RoomSource } from '../../generated/prisma/client';
 import type { RoomView } from '../rooms.service';
 import { ModularPublicMappingResponse } from '../../modular-systems/modular-systems.responses';
+import { MODULAR_SYSTEM_KINDS } from '../../modular-systems/modular-systems.dto';
 import type { DesignDetail, DesignSaveResult, DesignView } from '../designs.service';
 
 export class CaptureCheckTargetResponse {
@@ -54,6 +55,7 @@ export class DesignResponse implements DesignView {
   @ApiProperty() id!: string;
   @ApiProperty() roomId!: string;
   @ApiProperty({ type: String, nullable: true, description: 'P3-0: home of the room\'s space.' }) homeId!: string | null;
+  @ApiProperty({ type: String, nullable: true, format: 'uuid', description: 'P3-7: the home design set this design is a member of; null for a standalone design.' }) homeDesignId!: string | null;
   @ApiProperty() name!: string;
   @ApiProperty() version!: number;
   @ApiProperty() itemCount!: number;
@@ -124,6 +126,8 @@ export class DesignFeaturesResponse {
   designWalls!: boolean;
   @ApiProperty({ description: 'LV-8 design layer: ceiling openings and designed openings (design-openings-v1) are enabled in this environment (DESIGN_OPENINGS_ENABLED).' })
   designOpenings!: boolean;
+  @ApiProperty({ description: 'LV-8k: a wall\'s typed thickness can be set (WALL_THICKNESS_ENABLED); off, a new or changed thickness is refused (422 FEATURE_DISABLED).' })
+  wallThickness!: boolean;
 }
 
 export class DesignDetailResponse extends DesignSaveResponse implements DesignDetail {
@@ -152,6 +156,7 @@ export class OpeningProductResponse {
 export class DesignModularSystemResponse {
   @ApiProperty() id!: string;
   @ApiProperty({ enum: ['DRAFT', 'ACTIVE', 'HIDDEN'], description: 'A system that is not ACTIVE reports its published revision as `currentRev`.' }) status!: string;
+  @ApiProperty({ enum: MODULAR_SYSTEM_KINDS, description: 'MOD-9a: the system kind.' }) kind!: string;
   @ApiProperty() currentRev!: number;
   @ApiProperty({
     type: 'object',

@@ -160,7 +160,9 @@ const ALLOWED: [string, string, string, number?][] = [
   ["apps/web/src/editor/sheets/DimensionsTab.tsx", "return (item && products[item.productId]?.name) || id;", "item name (61-H error list)"],
   ["apps/web/src/editor/three/DropInput.tsx", "const rangeMax = dropCm(dropRange(room, item, geometricSize(product)).max);", "effective product (the item toolbar passes one in)"],
   ["apps/web/src/editor/three/DropInput.tsx", "dropCm(dropOf(room, item, geometricSize(product)));", "effective product (the item toolbar passes one in)"],
-  ["apps/web/src/editor/three/Lights.tsx", "curtains.set(item.id, geometricSize(product).width);", "effective product (57-A curtain width)"],
+  ["apps/web/src/editor/three/windowFillFacts.ts", "curtains.set(item.id, geometricSize(product).width);", "effective product (57-A curtain width, moved out of Lights.tsx by LV-8i-1b)"],
+  ["apps/web/src/editor/render/RenderView.tsx", "return (item && state.products[item.productId]?.name) || fallback;", "item name for the render notes (LV-8i-1c)"],
+  ["apps/web/src/editor/render/liveScene.testkit.tsx", "const p = products[placed.productId];", "test kit: catalogue product handed to PlacedItemMesh, which applies effectiveProduct itself (LV-8i-1b)"],
   ["apps/web/src/editor/three/PlacedItemMesh.tsx", "{outline && <ItemOutline size={geometricSize(props.product)} selected={outline.selected} variant={outline.variant} />}", "effective product (PlacedItemMesh wraps its product in effectiveProduct, CV3-02 §9)"],
   ["apps/web/src/editor/three/PlacedItemMesh.tsx", "localCeiling={localCeilingOver(room, props.item, geometricSize(props.product))}", "effective product (PlacedItemMesh wraps its product in effectiveProduct, CV3-02 §9)"],
   ["apps/api/src/ai/propose/existing-suggestions.ts", "const assetOf = (productId: string) => assets.get(productId) ?? 1;", "asset version of a catalogue product (AI-20a), not a size"],
@@ -235,6 +237,8 @@ const ALLOWED: [string, string, string, number?][] = [
   ["packages/scene-engine/src/layout/solve.ts", "const d = input.products.get(request.productId);", "AI proposal: a catalogue product the AI picked, swapped or offers; plain products with no config (AI-06/AI-20)"],
   ["packages/scene-engine/src/layout/solve.ts", "const fixture = input.fixtures.get(i.productId);", "AI proposal: a catalogue product the AI picked, swapped or offers; plain products with no config (AI-06/AI-20)"],
   ["packages/scene-engine/src/layout/solve.ts", "const itemDims = input.products.get(item.productId);", "AI proposal: a catalogue product the AI picked, swapped or offers; plain products with no config (AI-06/AI-20)"],
+  ["apps/web/src/editor/beddingFit.ts", "return products[guest.productId];", "the catalogue product behind a guest about to be placed or placed: its category and size family; the size comes from itemDims (66-D)"],
+  ["apps/web/src/editor/beddingPrefetch.ts", "const product = products[item.productId];", "the bedding guest's catalogue product: its category and family id to prefetch; no size read (66-D)"],
 ];
 
 function sources(dir: string): string[] {

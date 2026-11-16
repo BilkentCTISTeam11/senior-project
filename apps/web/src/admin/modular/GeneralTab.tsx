@@ -90,6 +90,8 @@ export function GeneralTab({ system, defaultFinish }: { system: ModularSystemDet
             <Fact label={t('admin.modular.general.publishedRev')} value={system.publishedRev ?? '—'} />
             <Fact label={t('admin.modular.general.contentVersion')} value={system.contentVersion} />
             <Fact label={t('admin.modular.general.moderatedVersion')} value={system.moderatedVersion ?? '—'} />
+            {/* MOD-9c: the kind is fixed at create (read-only here). */}
+            <Fact label={t('admin.modular.general.kind')} value={<span data-testid="system-kind">{t(`admin.modular.kinds.${system.kind}`)}</span>} />
             <Fact label={t('admin.modular.general.slug')} value={<span className="font-mono text-xs">{system.slug}</span>} />
             <Fact label={t('admin.modular.general.createdAt')} value={formatDayTime(system.createdAt)} />
             <Fact label={t('admin.modular.general.updatedAt')} value={formatDayTime(system.updatedAt)} />

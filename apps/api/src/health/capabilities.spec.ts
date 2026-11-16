@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CATALOG_CAPABILITIES } from './capabilities';
+import { CATALOG_CAPABILITIES, HOME_DESIGN_CAPABILITY_PUBLISHED } from './capabilities';
 
 describe('CATALOG_CAPABILITIES', () => {
   it('lists well-formed unique keys', () => {
@@ -39,5 +39,10 @@ describe('CATALOG_CAPABILITIES', () => {
 
   it('reports the capture quality field of M9-7b S2', () => {
     expect(CATALOG_CAPABILITIES).toContain('capture-quality@1');
+  });
+
+  it('reports the home design sets of P3-7 S1-S4 (published once all four landed, Rev 4)', () => {
+    expect(HOME_DESIGN_CAPABILITY_PUBLISHED).toBe(true);
+    expect(CATALOG_CAPABILITIES).toContain('home-design@1');
   });
 });

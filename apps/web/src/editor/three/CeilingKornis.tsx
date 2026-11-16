@@ -22,6 +22,8 @@ const COLOR = '#d8d8d4';
  */
 export function CeilingKornis({ room, rails }: { room: RoomDocument; rails: readonly CurtainRail[] | undefined }) {
   const group = useRef<Group>(null);
+  // LV-8i: untagged on purpose: it only GHOSTS with the ceiling (`CEILING_ITEM_GHOST`, never `visible = false`) and the legacy snapshot test pins
+  // its userData; the render restores its materials through `itemOpacity` (see `tagging.fade.test.tsx`).
   const faded = useRef(1);
   useFrame(() => {
     const g = group.current;

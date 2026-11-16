@@ -8,7 +8,7 @@ import {
   DEFAULT_WALL_SURFACE_PRODUCT_ID,
   defaultSpotLayout,
 } from '@keyif/scene-engine';
-import { decodeComposeDraft, type RoomSource } from '@keyif/scene-schema';
+import { COMPOSE_PARAM_MAX, decodeComposeDraft, type RoomSource } from '@keyif/scene-schema';
 import { useMe } from '../auth/auth.api';
 import { fetchProductsBatch, type EditorProduct } from './editor.api';
 import { type EditorState, useEditorStore } from './editor.store';
@@ -33,11 +33,14 @@ export function placementSearch(value: unknown): string {
 
 /**
  * CV2-16c2 §2.2: the editor URL search a creation page (template or configurator) opens: `newRoom=1` asks for the default ceiling
- * spots, `place` keeps a product intent. No other page sets `newRoom`.
+ * spots, `place` keeps a product intent. No other page sets `newRoom`. A configurator hand-off's `compose` draft rides along with a
+ * valid `place` (same length cap as `composeSearch`), so a user who had to create a room first still gets the whole group.
  */
-export function newRoomSearch(place: unknown): string {
+export function newRoomSearch(place: unknown, compose?: unknown): string {
   const placed = placementSearch(place);
-  return placed ? `?newRoom=1&${placed.slice(1)}` : '?newRoom=1';
+  if (!placed) return '?newRoom=1';
+  const draft = typeof compose === 'string' && compose.length > 0 && compose.length <= COMPOSE_PARAM_MAX ? `&compose=${encodeURIComponent(compose)}` : '';
+  return `?newRoom=1&${placed.slice(1)}${draft}`;
 }
 
 const NEW_ROOM_SOURCES: ReadonlySet<RoomSource> = new Set(['TEMPLATE', 'CONFIGURATOR_RECT', 'CONFIGURATOR_POLYGON']);

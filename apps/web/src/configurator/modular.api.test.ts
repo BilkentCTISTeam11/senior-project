@@ -7,7 +7,7 @@ const keys = <T>(shape: Record<keyof T, true>): string[] => Object.keys(shape).s
 
 const BODIES: [string, string[]][] = [
   ['ModularPublicSystemResponse', keys<Api.ModularPublicSystem>({ id: true, slug: true, name: true, kind: true, currentRev: true })],
-  ['ModularPublicProductResponse', keys<Api.ModularPublicProduct>({ id: true, name: true, price: true, thumbnail: true, glb: true, mobileGlb: true })],
+  ['ModularPublicProductResponse', keys<Api.ModularPublicProduct>({ id: true, name: true, price: true, width: true, depth: true, height: true, thumbnail: true, glb: true, mobileGlb: true })],
   ['ModularPublicVariantResponse', keys<Api.ModularPublicVariant>({ id: true, name: true, priceDelta: true, available: true })],
   ['ModularPublicMappingResponse', keys<Api.ModularPublicMapping>({ moduleKey: true, finishKey: true, product: true, variant: true })],
   ['ModularPublicViewResponse', keys<Api.ModularPublicView>({ system: true, payload: true, mapping: true })],

@@ -22,7 +22,7 @@ const ctl = vi.hoisted(() => ({
   props: {} as Record<string, unknown>,
 }));
 // A stair with a stairwell guard: `meshUpper` (the engine's split) is the stair mesh again, when a test asks for it.
-const stairs = vi.hoisted(() => ({ withUpper: false }));
+const stairs = vi.hoisted(() => ({ withUpper: false, failures: undefined as undefined | { spaceId: string; reason: string }[] }));
 // What the view hands the engine: the rooms it draws (after the stairs) and every bake of the levels with its options and result.
 const seen = vi.hoisted(() => ({ options: [] as unknown[], rooms: [] as unknown[], baked: [] as { args: unknown[]; result: unknown }[] }));
 vi.mock('@keyif/scene-engine', async (importOriginal) => {
@@ -33,7 +33,8 @@ vi.mock('@keyif/scene-engine', async (importOriginal) => {
       const d = actual.homeDollhouseStairs(...a);
       seen.rooms.push(d.rooms);
       seen.options.push(a[2]);
-      return stairs.withUpper ? { ...d, stairs: d.stairs.map((x) => ({ ...x, meshUpper: x.mesh })) } : d;
+      const e = stairs.failures ? { ...d, floorCutFailures: stairs.failures } : d;
+      return stairs.withUpper ? { ...e, stairs: e.stairs.map((x) => ({ ...x, meshUpper: x.mesh })) } : e;
     },
     bakeHomeLevels: (...a: Parameters<typeof actual.bakeHomeLevels>) => {
       const result = actual.bakeHomeLevels(...a);
@@ -115,6 +116,7 @@ beforeEach(() => {
   seen.options.length = 0;
   seen.baked.length = 0;
   boxSets.built.length = 0;
+  stairs.failures = undefined;
   vi.spyOn(console, 'error').mockImplementation(() => {});
   vi.spyOn(console, 'warn').mockImplementation(() => {});
 });
@@ -1205,3 +1207,31 @@ it('S3 look(): the `contents` fraction fades and hides the boxes, a room cut nev
   wall.dispose();
 });
 const disposeAll = (set: BoxSet) => { for (const r of set.rooms.values()) { r.mesh.dispose(); r.material.dispose(); } set.geometry.dispose(); };
+
+// Review: the engine reports a floor cut that failed (`Dollhouse.floorCutFailures`: the floor is drawn closed); the view must say so.
+it('a failed floor cut is said on the page, naming the room, at every stage', async () => {
+  stairs.failures = [{ spaceId: 's-c', reason: 'clipping failed' }];
+  await render(OUT);
+  const note = () => element.querySelectorAll('[data-testid="overview-floor-cut-note"]');
+  expect(note()).toHaveLength(1);
+  expect(note()[0]!.textContent).toBe('homes.overview.floorCutFailed:s-c');
+  await rerender(LEVEL1);
+  expect(note()).toHaveLength(1);
+  expect(console.warn).not.toHaveBeenCalled();
+});
+
+it('several failed rooms make ONE notice that names them', async () => {
+  stairs.failures = [{ spaceId: 's-c', reason: 'x' }, { spaceId: 's-a', reason: 'y' }];
+  await render(OUT);
+  const notes = element.querySelectorAll('[data-testid="overview-floor-cut-note"]');
+  expect(notes).toHaveLength(1);
+  expect(notes[0]!.textContent).toBe('homes.overview.floorCutFailed:s-c, s-a');
+});
+
+it('no failed floor cut, no notice', async () => {
+  await render(OUT);
+  expect(element.querySelector('[data-testid="overview-floor-cut-note"]')).toBeNull();
+  stairs.failures = [];
+  await render(LEVEL1);
+  expect(element.querySelector('[data-testid="overview-floor-cut-note"]')).toBeNull();
+});

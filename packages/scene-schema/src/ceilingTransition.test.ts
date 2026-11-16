@@ -87,3 +87,28 @@ describe('ceiling frame profile schema (LV-8d)', () => {
     expect(parsed.profile).toEqual([{ run: 0.1, drop: 0.2, extra: 1 }]);
   });
 });
+
+describe('slab thickness schema (LV-8d-3)', () => {
+  const area = { id: 'a', x: 1, z: 1, width: 1, depth: 1, elevation: 0.3 };
+  const base = { width: 0.57, elevation: 0.2 };
+  const cove = [{ run: 0, drop: 0.2 }, { run: 0.5, drop: 0.2 }, { run: 0.07, drop: 0.2, thickness: 0.03 }];
+
+  it('absent thickness changes nothing: no key appears on an area, a frame or a profile entry', () => {
+    expect('thickness' in CeilingAreaSchema.parse(area)).toBe(false);
+    expect('thickness' in CeilingFrameSchema.parse({ ...base, profile: [{ run: 0.3, drop: 0.2 }] }).profile![0]!).toBe(false);
+  });
+
+  it('round-trips a positive finite thickness on an area (any value: the range is a validator check) and on a profile entry', () => {
+    for (const thickness of [0.05, 0.001, 0.5, 5]) expect(CeilingAreaSchema.parse({ ...area, thickness })).toEqual({ ...area, thickness });
+    const frame = { ...base, profile: cove };
+    expect(CeilingFrameSchema.parse(frame)).toEqual(frame);
+    expect(RoomDocumentSchema.parse({ ...room, ceilingFrame: frame, ceilingAreas: [{ ...area, thickness: 0.05 }] }).ceilingFrame).toEqual(frame);
+  });
+
+  it('rejects zero, negative, non-finite, text and null (the API strips a null before parsing)', () => {
+    for (const thickness of [0, -0.05, Number.NaN, Number.POSITIVE_INFINITY, '0.05', null, {}]) {
+      expect(CeilingAreaSchema.safeParse({ ...area, thickness }).success, String(thickness)).toBe(false);
+      expect(CeilingFrameSchema.safeParse({ ...base, profile: [{ run: 0.3, drop: 0.2, thickness }] }).success, String(thickness)).toBe(false);
+    }
+  });
+});

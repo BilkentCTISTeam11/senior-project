@@ -37,6 +37,7 @@ vi.mock('./homes.api', async (importOriginal) => ({
   refetchHome: (...args: unknown[]) => api.refetch(...args),
 }));
 const snap = vi.hoisted(() => ({ calls: [] as unknown[][], override: null as null | (() => unknown) }));
+const blockAlign = vi.hoisted(() => ({ calls: [] as unknown[][], override: null as null | (() => unknown) }));
 vi.mock('@keyif/scene-engine', async (importOriginal) => {
   const real = await importOriginal<typeof ScenePkg>();
   return {
@@ -44,6 +45,10 @@ vi.mock('@keyif/scene-engine', async (importOriginal) => {
     blockDoorSnap: (...args: Parameters<typeof ScenePkg.blockDoorSnap>) => {
       snap.calls.push(args);
       return snap.override ? (snap.override() as ReturnType<typeof ScenePkg.blockDoorSnap>) : real.blockDoorSnap(...args);
+    },
+    proposeBlockAlignment: (...args: Parameters<typeof ScenePkg.proposeBlockAlignment>) => {
+      blockAlign.calls.push(args);
+      return blockAlign.override ? (blockAlign.override() as ReturnType<typeof ScenePkg.proposeBlockAlignment>) : real.proposeBlockAlignment(...args);
     },
   };
 });
@@ -138,6 +143,8 @@ beforeEach(() => {
   api.refetch.mockReset();
   snap.calls = [];
   snap.override = null;
+  blockAlign.calls = [];
+  blockAlign.override = null;
   onClose.mockReset();
   onDirty.mockReset();
 });
@@ -748,4 +755,225 @@ it('the door tool can be left without choosing; only doors (not windows) are off
   await click(q('placement-block-door'));
   expect(q('placement-door-pick-n1-nd')).toBeNull();
   expect(q('placement-block-door-hint')).toBeNull();
+});
+
+// ---- "Kaymaları düzelt" in block mode (P3-5 Rev 3: the block aligns as ONE rigid body) ---------------------------------------------
+
+const alignButton = () => q('placement-align') as HTMLButtonElement;
+/** The proposal runs in a timer (off the click path): press, let it run. */
+const pressAlign = async () => {
+  await click(alignButton());
+  await act(async () => { await new Promise((r) => setTimeout(r, 5)); });
+};
+const emptyStats = { crossings: 0, flagged: 0, overlaps: 0 };
+const movedResult = (h: HomeDetail, block: BlockPose) => ({
+  kind: 'MOVED',
+  block,
+  delta: { block, dx: 0, dz: 0, dRotation: 0 },
+  proposed: {},
+  summary: {
+    move: { spaceId: 'n1', dx: 0.3, dz: 0, dRotationDeg: 0 }, big: false,
+    moves: membersOf(h).map((m) => ({ spaceId: m.id, dx: 0.3, dz: 0, dRotationDeg: 0, big: false })),
+    fixedSpaceIds: ['a', 'c'], before: { crossings: 1, flagged: 0, overlaps: 0 }, after: emptyStats, residual: [], blocked: [],
+  },
+});
+
+it('block align MOVED: the new block pose is applied as ONE undo step, the summary card shows it, undo restores the previous pose exactly', async () => {
+  const h = makeHome();
+  await mount(h);
+  const start = startBlock(h);
+  const moved: BlockPose = { dx: start.dx - 0.3, dz: start.dz + 0.02, yaw: start.yaw + deg(0.5) };
+  blockAlign.override = () => movedResult(h, moved);
+  expect(alignButton()).not.toBeNull();
+  expect(alignButton().disabled).toBe(false);
+  expect(alignButton().title).toBe('homes.placement.align.blockButtonTitle');
+  expect(undoButton().disabled).toBe(true);
+  await pressAlign();
+  // The engine got the home, the current draft, the CURRENT block pose and the block's members.
+  expect(blockAlign.calls).toHaveLength(1);
+  const [input, draftArg, poseArg, membersArg] = blockAlign.calls[0] as [HomeDetail, PlacementDraft, BlockPose, BlockMember[]];
+  expect(input).toBe(h);
+  expect(poseArg.dx).toBeCloseTo(start.dx, 9);
+  expect(poseArg.dz).toBeCloseTo(start.dz, 9);
+  expect(draftArg).toEqual(startDraft(h));
+  expect(membersArg.map((m) => m.id)).toEqual(['n1', 'n2']);
+  // The card describes the committed result.
+  expect(q('placement-align-computing')).toBeNull();
+  expect(q('placement-align-summary')).not.toBeNull();
+  expect(q('placement-align-summary')!.textContent).toContain('homes.placement.align.title');
+  expect(q('placement-align-summary')!.textContent).toContain('homes.placement.align.scopeBlock');
+  expect(q('placement-align-move-n1')).not.toBeNull();
+  expect(q('placement-align-move-n2')).not.toBeNull();
+  expect(q('placement-align-fixed')).not.toBeNull();
+  expect(q('placement-align-count-crossings')).not.toBeNull();
+  expect(q('placement-align-none')).toBeNull();
+  expect(undoButton().disabled).toBe(false);
+  expect(onDirty).toHaveBeenCalledWith(true);
+  // Kaydet sends exactly the new pose, every member rigid.
+  api.block.mockResolvedValue(savedHome(h));
+  await click(saveButton());
+  let got = rigidity(h, blockCall()[2]);
+  expect(got.worst).toBeLessThan(1e-9);
+  expect(got.block.dx).toBeCloseTo(moved.dx, 9);
+  expect(got.block.dz).toBeCloseTo(moved.dz, 9);
+  expect(angleDiff(got.block.yaw, moved.yaw)).toBeCloseTo(0, 9);
+  // (a fresh panel for the undo half: the save closed the first)
+  act(() => root?.unmount());
+  host?.remove();
+  api.block.mockReset();
+  await mount(h);
+  await pressAlign();
+  expect(undoButton().disabled).toBe(false);
+  await click(undoButton());
+  expect(undoButton().disabled).toBe(true); // ONE step
+  expect(q('placement-align-summary')).toBeNull(); // the card only describes the latest step
+  api.block.mockResolvedValue(savedHome(h));
+  await click(saveButton());
+  got = rigidity(h, blockCall()[2]);
+  expect(got.block.dx).toBeCloseTo(start.dx, 9);
+  expect(got.block.dz).toBeCloseTo(start.dz, 9);
+  expect(angleDiff(got.block.yaw, start.yaw)).toBeCloseTo(0, 9);
+});
+
+it.each([
+  ['ALREADY_ALIGNED', 'blockAligned'],
+  ['NOTHING_TO_ALIGN', 'blockNothing'],
+  ['LIMIT', 'blockFar'],
+  ['OVERLAPS', 'blockOverlaps'],
+  ['UNSOLVABLE', 'blockGeneric'],
+  ['GROUP_FIXED', 'blockGeneric'],
+  ['UNCARRIED_MEMBERS', 'blockGeneric'],
+  ['NOT_RIGID', 'blockGeneric'],
+  ['NO_MEMBERS', 'blockGeneric'],
+])('block align NONE (%s): one plain sentence, nothing changes', async (reason, key) => {
+  const h = makeHome();
+  await mount(h);
+  blockAlign.override = () => ({ kind: 'NONE', reason });
+  await pressAlign();
+  expect(blockAlign.calls).toHaveLength(1);
+  expect(q('placement-align-none')!.textContent).toBe(`homes.placement.align.${key}`);
+  expect(q('placement-align-moves')).toBeNull();
+  expect(undoButton().disabled).toBe(true);
+  expect(onDirty).not.toHaveBeenCalledWith(true);
+  // The block is where it was.
+  api.block.mockResolvedValue(savedHome(h));
+  await click(saveButton());
+  const got = rigidity(h, blockCall()[2]);
+  expect(got.block.dx).toBeCloseTo(startBlock(h).dx, 9);
+  expect(got.block.dz).toBeCloseTo(startBlock(h).dz, 9);
+});
+
+it('block align NONE with residuals: the sentence stays and the same residual lines as the normal mode are listed under it', async () => {
+  const h = makeHome();
+  await mount(h);
+  blockAlign.override = () => ({
+    kind: 'NONE',
+    reason: 'LIMIT',
+    summary: {
+      move: { spaceId: 'n1', dx: 0, dz: 0, dRotationDeg: 0 }, big: false, moves: [], fixedSpaceIds: ['a'],
+      before: { crossings: 0, flagged: 0, overlaps: 0 }, after: { crossings: 0, flagged: 0, overlaps: 0 }, blocked: [],
+      residual: [
+        { pairKey: 'a:1|n1:1', spaceIds: ['a', 'n1'], wallIndexes: [1, 1], d: 0.4, reason: 'THICK' },
+        { pairKey: 'a|n1', spaceIds: ['a', 'n1'], wallIndexes: null, d: null, reason: 'NESTED' },
+      ],
+    },
+  });
+  await pressAlign();
+  expect(q('placement-align-none')!.textContent).toBe('homes.placement.align.blockFar');
+  expect(q('placement-align-residual-THICK')!.textContent).toContain('homes.placement.align.');
+  expect(q('placement-align-residual-NESTED')).not.toBeNull();
+  expect(q('placement-align-moves')).toBeNull();
+  expect(undoButton().disabled).toBe(true);
+});
+
+it('block align: the answer disappears with the next edit', async () => {
+  const h = makeHome();
+  await mount(h);
+  blockAlign.override = () => ({ kind: 'NONE', reason: 'ALREADY_ALIGNED' });
+  await pressAlign();
+  expect(q('placement-align-none')).not.toBeNull();
+  await press('ArrowRight');
+  expect(q('placement-align-none')).toBeNull();
+});
+
+const withFakeTimers = async (body: () => Promise<void>) => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    await body();
+  } finally {
+    vi.useRealTimers();
+  }
+};
+const runPendingTimers = async () => { await act(async () => { vi.advanceTimersByTime(5); }); };
+
+it('block align runs after the press, not in the click: "Hesaplanıyor…" shows first and the edits wait', () => withFakeTimers(async () => {
+  const h = makeHome();
+  await mount(h);
+  blockAlign.override = () => ({ kind: 'NONE', reason: 'ALREADY_ALIGNED' });
+  await click(alignButton());
+  expect(blockAlign.calls).toHaveLength(0);
+  expect(q('placement-align-computing')).not.toBeNull();
+  for (const id of ['placement-align', 'placement-undo', 'placement-rotate-left', 'placement-cancel', 'placement-save']) expect((q(id) as HTMLButtonElement).disabled, id).toBe(true);
+  await runPendingTimers();
+  expect(blockAlign.calls).toHaveLength(1);
+  expect(q('placement-align-computing')).toBeNull();
+  expect(alignButton().disabled).toBe(false);
+}));
+
+it('block align is cancelled, not applied, when the plan changed under the calculation', () => withFakeTimers(async () => {
+  const h = makeHome();
+  await mount(h);
+  blockAlign.override = () => movedResult(h, { ...startBlock(h), dx: startBlock(h).dx - 1 });
+  await click(alignButton());
+  await rerender(makeHome({ updatedAt: 'u2' }));
+  await runPendingTimers();
+  expect(blockAlign.calls).toHaveLength(0);
+  expect(q('placement-align-computing')).toBeNull();
+  expect(q('placement-align-summary')).toBeNull();
+  expect(q('placement-notice')!.textContent).toBe('homes.placement.align.cancelled');
+  expect(undoButton().disabled).toBe(true);
+}));
+
+it('block align: the button is disabled while Kaydet is in flight', async () => {
+  const h = makeHome();
+  await mount(h);
+  let release!: (v: HomeDetail) => void;
+  api.block.mockReturnValue(new Promise<HomeDetail>((r) => { release = r; }));
+  await click(saveButton());
+  expect(api.block).toHaveBeenCalledTimes(1);
+  expect(alignButton().disabled).toBe(true);
+  await click(alignButton());
+  expect(blockAlign.calls).toHaveLength(0);
+  api.refetch.mockResolvedValue(savedHome(h));
+  await act(async () => { release(savedHome(h)); });
+});
+
+it('outside block mode the button is the single-room one: it never asks for a block alignment', async () => {
+  const h = makeHome();
+  await mount(h, { blockKey: null });
+  expect(alignButton()).not.toBeNull();
+  expect(alignButton().title).toBe('homes.placement.align.buttonTitle');
+  await pressAlign();
+  expect(blockAlign.calls).toHaveLength(0);
+  expect(q('placement-align-none')!.textContent).toBe('homes.placement.align.none');
+});
+
+it('block align with the real engine: a block 30 cm off the old rooms is pulled in as one rigid body, one undo step', async () => {
+  const h = makeHome({ sessionRotation: 0 });
+  await mount(h);
+  for (let i = 0; i < 14; i++) await press('ArrowLeft', { shift: true });
+  const nudged = startBlock(h).dx - 0.7;
+  await pressAlign();
+  expect(blockAlign.calls).toHaveLength(1);
+  expect(q('placement-align-summary')).not.toBeNull();
+  expect(q('placement-align-none')).toBeNull(); // it moved the block
+  expect(q('placement-align-move-n1')).not.toBeNull();
+  expect(q('placement-align-move-n2')).not.toBeNull();
+  api.block.mockResolvedValue(savedHome(h));
+  await click(saveButton());
+  const got = rigidity(h, blockCall()[2]);
+  expect(got.worst).toBeLessThan(1e-6); // still ONE rigid body
+  expect(got.block.dx).toBeLessThan(nudged); // pulled towards the old rooms (to the left), by a few cm
+  expect(nudged - got.block.dx).toBeLessThan(0.3);
+  expect(Math.abs(angleDiff(got.block.yaw, startBlock(h).yaw))).toBeLessThan(deg(3) + 1e-9);
 });

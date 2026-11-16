@@ -5,9 +5,10 @@ import {
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
-import { ModularSystemRevPayloadSchema, type Composition, type ModularSystemRevPayload } from '@keyif/scene-schema';
-import { compositionBounds, layoutComposition, modularMappingKey, presetToComposition, selfOverlaps, validateModularRevPayload } from '@keyif/scene-engine';
+import { ModularSystemRevPayloadSchema, type Composition, type ModularSystemKind, type ModularSystemRevPayload } from '@keyif/scene-schema';
+import { MODULAR_FOOTPRINT_TOLERANCE, compositionBounds, layoutComposition, modularMappingKey, presetToComposition, selfOverlaps, validateModularRevPayload } from '@keyif/scene-engine';
 import { AuditService } from '../audit/audit.service';
+import { ACTIVE_SYSTEM_WHERE, CURRENT_REVISION_SELECT, parseRevisionPayload } from './active-revision';
 import { type AuthUser } from '../auth/auth.types';
 import { PUBLIC_PRODUCT_INPUT } from '../catalog/public-where';
 import { AppConfigService } from '../config/app-config.service';
@@ -18,6 +19,7 @@ import {
   type CreateModularRevisionDto,
   type CreateModularSystemDto,
   type ModularCandidatesQueryDto,
+  type ModularCreateKind,
   type ModularSystemListQueryDto,
   type PutModularMappingDto,
   type UpdateModularSystemDto,
@@ -28,14 +30,30 @@ type Status = 'DRAFT' | 'ACTIVE' | 'HIDDEN';
 
 /** The category every modular sofa system is filed under (itself or a descendant). */
 export const MODULAR_ROOT_CATEGORY_SLUG = 'moduler-kanepe';
+/** MOD-9a: the category root of each creatable kind (the system category is the root or one of its descendants). */
+export const MODULAR_ROOT_CATEGORY_BY_KIND: Readonly<Record<ModularCreateKind, string>> = {
+  SOFA: MODULAR_ROOT_CATEGORY_SLUG,
+  STORAGE: 'depolama',
+};
+
+/**
+ * MOD-9a §2: a STORAGE revision whose `rules` object omits `openEnd` is stored with `openEnd: 'ALLOW'` (a shelf run has open
+ * ends by design). Anything else is returned unchanged, so the validator still reports a missing `rules` or a bad value.
+ */
+export function withKindDefaults(payload: Record<string, unknown>, kind: ModularSystemKind): Record<string, unknown> {
+  const rules = payload.rules;
+  if (kind !== 'STORAGE' || typeof rules !== 'object' || rules === null || Array.isArray(rules) || 'openEnd' in rules) return payload;
+  return { ...payload, rules: { ...rules, openEnd: 'ALLOW' } };
+}
 /** MOD-1b §5: at most this many `(systemId, rev)` pairs per revisions read (a scene pins at most 4). */
 export const MODULAR_REVISION_PAIRS_MAX = 16;
 /** Systems per admin list page. */
 export const MODULAR_LIST_PAGE = 100;
 /** Products per candidates page (MOD-2 §6). */
 export const MODULAR_CANDIDATES_PAGE = 50;
-/** MOD-1b §4: a mapped product's width/depth match the module's nominal footprint within 1 cm (plus float noise). */
-export const FOOTPRINT_TOLERANCE = 0.01 + 1e-9;
+/** MOD-1b §4: a mapped product's width/depth match the module's nominal footprint within 1 cm (plus float noise). The engine's
+ * constant, shared with the editor's wall clearance (MOD-7 7a-5). */
+export const FOOTPRINT_TOLERANCE = MODULAR_FOOTPRINT_TOLERANCE + 1e-9;
 
 /** The reasons of `MODULAR_MAPPING_INVALID` (§4). `duplicate`: the same key twice in `set`, or in both `set` and `remove`. */
 export type MappingReason =
@@ -87,7 +105,7 @@ export const PUBLIC_MAPPING_SELECT = {
   finishKey: true,
   product: {
     select: {
-      id: true, name: true, price: true,
+      id: true, name: true, price: true, width: true, depth: true, height: true,
       ...PRODUCT_MEDIA_SELECT,
     },
   },
@@ -142,10 +160,7 @@ export function footprintMiss(
 }
 
 /** A parsed stored revision payload, or null when it no longer parses (never expected: rows are validated on insert). */
-const parsePayload = (payload: unknown): ModularSystemRevPayload | null => {
-  const parsed = ModularSystemRevPayloadSchema.safeParse(payload);
-  return parsed.success ? parsed.data : null;
-};
+const parsePayload = parseRevisionPayload;
 
 interface MappingRow {
   id: string;
@@ -155,11 +170,15 @@ interface MappingRow {
   variantId: string | null;
 }
 
-/** §4: presets whose chain is not fully mapped in the default (first) finish. */
+/**
+ * §4: presets that cannot be built: a chain module with no mapping in any finish. MOD-7 7a-4: a module mapped only in
+ * other finishes is fine — the engine builds it in its first mapped finish (`finishFor`), as for a series whose every
+ * module exists in one colour only (Elvas, owner decision 2026-11-11: mixed colours are acceptable).
+ */
 function uncoveredPresets(payload: ModularSystemRevPayload, rows: readonly Pick<MappingRow, 'moduleKey' | 'finishKey'>[]): string[] {
-  const finish = payload.finishes[0]!.key;
-  const mapped = new Set(rows.map((r) => modularMappingKey(r.moduleKey, r.finishKey)));
-  return payload.presets.filter((p) => p.chain.some((m) => !mapped.has(modularMappingKey(m, finish)))).map((p) => p.key);
+  const finishes = new Set(payload.finishes.map((f) => f.key));
+  const mappedModules = new Set(rows.filter((r) => finishes.has(r.finishKey)).map((r) => r.moduleKey));
+  return payload.presets.filter((p) => p.chain.some((m) => !mappedModules.has(m))).map((p) => p.key);
 }
 
 /** An item id minter for the preset layouts of `validate` (deterministic). */
@@ -288,17 +307,18 @@ export class ModularSystemsService {
   async create(dto: CreateModularSystemDto, admin: AuthUser) {
     const vendor = await this.prisma.vendorProfile.findUnique({ where: { id: dto.vendorId }, select: { id: true } });
     if (!vendor) throw new UnprocessableEntityException({ code: 'MODULAR_VENDOR_INVALID', message: 'The vendor does not exist.' });
-    await this.assertModularCategory(dto.categoryId);
+    const kind = dto.kind ?? 'SOFA';
+    await this.assertModularCategory(kind, dto.categoryId);
     const name = dto.name.trim();
     if (!name) throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'The name is empty.' });
     try {
       return await this.prisma.$transaction(async (tx) => {
         const system = await tx.modularSystem.create({
-          data: { vendorId: dto.vendorId, slug: dto.slug, name, categoryId: dto.categoryId, kind: 'SOFA', status: 'DRAFT', moderatedVersion: 1 },
+          data: { vendorId: dto.vendorId, slug: dto.slug, name, categoryId: dto.categoryId, kind, status: 'DRAFT', moderatedVersion: 1 },
           select: SYSTEM_SELECT,
         });
         await this.audit.record(
-          { actorId: admin.id, action: 'modular.system.create', targetType: 'modular_system', targetId: system.id, targetLabel: system.name, metadata: { slug: system.slug, vendorId: system.vendorId, categoryId: system.categoryId, status: system.status } },
+          { actorId: admin.id, action: 'modular.system.create', targetType: 'modular_system', targetId: system.id, targetLabel: system.name, metadata: { slug: system.slug, kind: system.kind, vendorId: system.vendorId, categoryId: system.categoryId, status: system.status } },
           tx,
         );
         return system;
@@ -330,7 +350,7 @@ export class ModularSystemsService {
         const allowed = (from === 'DRAFT' && to === 'ACTIVE') || (from !== 'DRAFT' && to !== 'DRAFT');
         if (!allowed) throw statusInvalid([`path:${from}->${to}`]);
         if (to === 'ACTIVE') {
-          const reasons = await this.activePreconditions(tx, id, system.currentRev);
+          const reasons = await this.activePreconditions(tx, id, system.kind, system.currentRev);
           if (reasons.length) throw statusInvalid(reasons);
         }
         before.status = from;
@@ -357,9 +377,14 @@ export class ModularSystemsService {
   // ───────────────────────── revisions ─────────────────────────
 
   async createRevision(id: string, dto: CreateModularRevisionDto, admin: AuthUser) {
-    const reasons = validateModularRevPayload(dto.payload);
+    // MOD-9a: the kind decides the allowed module types and the defaults. It is immutable (`modular_systems_identity_immutable`),
+    // so reading it before the lock below is safe.
+    const owner = await this.prisma.modularSystem.findUnique({ where: { id }, select: { kind: true } });
+    if (!owner) throw notFound();
+    const raw = withKindDefaults(dto.payload, owner.kind);
+    const reasons = validateModularRevPayload(raw, owner.kind);
     if (reasons.length) throw payloadInvalid(reasons);
-    const payload = ModularSystemRevPayloadSchema.parse(dto.payload);
+    const payload = ModularSystemRevPayloadSchema.parse(raw);
     const baseRev = dto.baseRev ?? null;
     try {
       return await this.prisma.$transaction(async (tx) => {
@@ -576,7 +601,7 @@ export class ModularSystemsService {
   async validate(id: string) {
     const system = await this.prisma.modularSystem.findUnique({
       where: { id },
-      select: { id: true, status: true, vendorId: true, categoryId: true, currentRev: true, currentRevision: { select: { payload: true } } },
+      select: { id: true, status: true, kind: true, vendorId: true, categoryId: true, currentRev: true, currentRevision: { select: { payload: true } } },
     });
     if (!system) throw notFound();
     const rows = await this.prisma.modularSystemProduct.findMany({
@@ -595,7 +620,7 @@ export class ModularSystemsService {
     });
     if (!system.currentRevision) return { systemId: id, status: system.status, currentRev: null, issues: ['no-revision'], presets: [], coverage: [], retired: rows.map(({ product: _p, ...r }) => r) };
     const raw = system.currentRevision.payload;
-    const issues = validateModularRevPayload(raw);
+    const issues = validateModularRevPayload(raw, system.kind);
     const payload = parsePayload(raw);
     if (!payload) return { systemId: id, status: system.status, currentRev: system.currentRev, issues, presets: [], coverage: [], retired: [] };
     const byKey = new Map(rows.map((r) => [modularMappingKey(r.moduleKey, r.finishKey), r]));
@@ -673,11 +698,12 @@ export class ModularSystemsService {
   }
 
   private async publicView(id: string) {
+    // MOD-8: the same ACTIVE/current-revision reading as the catalogue series card (`active-revision.ts`).
     const system = await this.prisma.modularSystem.findFirst({
-      where: { id, status: 'ACTIVE' },
+      where: { id, ...ACTIVE_SYSTEM_WHERE },
       select: {
         id: true, slug: true, name: true, kind: true, currentRev: true,
-        currentRevision: { select: { payload: true } },
+        ...CURRENT_REVISION_SELECT,
         products: { where: { product: PUBLIC_PRODUCT_INPUT }, orderBy: [{ moduleKey: 'asc' }, { finishKey: 'asc' }], select: PUBLIC_MAPPING_SELECT },
       },
     });
@@ -756,10 +782,10 @@ export class ModularSystemsService {
    * mapped in the default finish, every product of those presets publicly visible, and every mapping row (with a key of
    * the current payload) inside the footprint tolerance.
    */
-  private async activePreconditions(tx: Tx, id: string, currentRev: number | null): Promise<string[]> {
+  private async activePreconditions(tx: Tx, id: string, kind: ModularSystemKind, currentRev: number | null): Promise<string[]> {
     if (currentRev === null) return ['no-revision'];
     const revision = await tx.modularSystemRev.findUniqueOrThrow({ where: { systemId_rev: { systemId: id, rev: currentRev } }, select: { payload: true } });
-    const issues = validateModularRevPayload(revision.payload);
+    const issues = validateModularRevPayload(revision.payload, kind);
     if (issues.length) return issues.map((i) => `payload:${i}`);
     const payload = ModularSystemRevPayloadSchema.parse(revision.payload);
     const rows = await this.mappingRows(tx, id);
@@ -778,15 +804,23 @@ export class ModularSystemsService {
     return reasons;
   }
 
-  /** §4: the category is `moduler-kanepe` or one of its descendants (categories are three levels deep). */
-  private async assertModularCategory(categoryId: string): Promise<void> {
+  /**
+   * §4 / MOD-9a: the category is the kind's root (`moduler-kanepe` for SOFA, `depolama` for STORAGE) or one of its descendants
+   * (categories are three levels deep). The error names the kind's root.
+   */
+  private async assertModularCategory(kind: ModularCreateKind, categoryId: string): Promise<void> {
+    const root = MODULAR_ROOT_CATEGORY_BY_KIND[kind];
     const category = await this.prisma.category.findUnique({
       where: { id: categoryId },
       select: { slug: true, parent: { select: { slug: true, parent: { select: { slug: true } } } } },
     });
     const slugs = [category?.slug, category?.parent?.slug, category?.parent?.parent?.slug];
-    if (!category || !slugs.includes(MODULAR_ROOT_CATEGORY_SLUG))
-      throw new UnprocessableEntityException({ code: 'MODULAR_CATEGORY_INVALID', message: `The category is not ${MODULAR_ROOT_CATEGORY_SLUG} or one of its descendants.` });
+    if (!category || !slugs.includes(root))
+      throw new UnprocessableEntityException({
+        code: 'MODULAR_CATEGORY_INVALID',
+        message: `The category is not ${root} or one of its descendants.`,
+        details: { kind, root },
+      });
   }
 }
 
@@ -802,7 +836,10 @@ function adminMediaOf(
   };
 }
 
-/** §5's public mapping entry: product `{id, name, price, thumbnail, glb, mobileGlb}` and variant `{id, name, priceDelta, available}`. */
+/**
+ * §5's public mapping entry: product `{id, name, price, width, depth, height, thumbnail, glb, mobileGlb}` (MOD-9a: the catalogue
+ * dimensions in metres, additive) and variant `{id, name, priceDelta, available}`.
+ */
 export function publicMappingOf(row: PublicMappingRow) {
   const asset = row.product.assets[0];
   return {
@@ -812,6 +849,9 @@ export function publicMappingOf(row: PublicMappingRow) {
       id: row.product.id,
       name: row.product.name,
       price: Number(row.product.price),
+      width: row.product.width,
+      depth: row.product.depth,
+      height: row.product.height,
       thumbnail: row.product.images[0]?.url ?? null,
       glb: asset?.glbUrl ?? null,
       mobileGlb: asset?.mobileGlbUrl ?? null,

@@ -94,11 +94,15 @@ export function DiscoverPage() {
     () => (categories.data ?? []).filter((c) => c.productCount > 0),
     [categories.data],
   );
-  const products = useInfiniteProducts({
-    ...filters,
-    city: filterCity,
-    pageSize: 24,
-  });
+  // MOD-8: the shop grid lists one card per modular series (the facet query below keeps single modules).
+  const products = useInfiniteProducts(
+    {
+      ...filters,
+      city: filterCity,
+      pageSize: 24,
+    },
+    { collapseSeries: true },
+  );
   // The filter options come from the same feed without the colour/material/style picks, so choosing one value
   // never hides the others in its list (the API narrows facets to the matching products).
   const facetQuery = useProducts({

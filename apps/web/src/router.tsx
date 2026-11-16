@@ -3,6 +3,7 @@ import { createBrowserRouter } from 'react-router';
 import { CommerceOnly, RequireAuth, RequireRole } from './auth/RequireAuth';
 import { BuildingPage } from './pages/BuildingPage';
 import { BuildingsPage } from './pages/BuildingsPage';
+import { HomeDesignPage } from './pages/HomeDesignPage';
 import { HomeDetailPage } from './pages/HomeDetailPage';
 import { SharePage } from './pages/SharePage';
 import { PrivacyPage } from './pages/legal/PrivacyPage';
@@ -108,6 +109,15 @@ import { buildingPerfRoutes } from './buildings/buildingPerfRoutes';
  *   /admin     admin console (ADMIN)
  */
 export const router = createBrowserRouter([
+  // LV-8i-1d: the render harness (real editor three components + the real render session, no API, no login). Dev server only.
+  ...(import.meta.env.DEV
+    ? [
+        {
+          path: '/dev/render-harness',
+          lazy: async () => ({ Component: (await import('./dev/render-harness/RenderHarnessPage')).RenderHarnessPage }),
+        },
+      ]
+    : []),
   { path: '/share/:token', Component: SharePage },
   // M9-3 §6: the privacy notice is public and outside the app shell (the phone opens it without signing in).
   { path: '/privacy', Component: PrivacyPage },
@@ -184,6 +194,14 @@ export const router = createBrowserRouter([
         element: (
           <RequireAuth feature="rooms">
             <HomeDetailPage />
+          </RequireAuth>
+        ),
+      },
+      {
+        path: 'homes/:id/designs/:setId',
+        element: (
+          <RequireAuth feature="rooms">
+            <HomeDesignPage />
           </RequireAuth>
         ),
       },

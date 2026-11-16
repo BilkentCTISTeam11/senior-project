@@ -11,7 +11,7 @@ Status: 2026-11-15. Branch `feature/p3-4-6q`. These are the two gates that [P3-0
 3. **The building view** (P3-8a Rev 3, R3-9; R3.7 of [P3-8a-building-model.md](P3-8a-building-model.md)): hard proxies in CI and the same fps method on a
    dev-only page, with its own thresholds. Section 4.
 
-Nothing here touches a server, a database or the network. The Playwright specs of section 3 are **written, not run**.
+Nothing here touches a server, a database or the network. The Playwright specs of section 3 were first run on 2026-11-16 (see "Playwright run" at the end).
 
 ## 1. Gate 1: the home corpus
 
@@ -315,3 +315,16 @@ The gate is met when the 50 x 8 rows pass on the laptop and the iPhone (all thre
 - **Real homes' building views** (real outlines, real count of levels) are measured once more at the owner test; the synthetic building is a proxy.
 - Build time and tap time on a **device** are shown by the page but not gated there; only the CI machine has limits for them.
 
+
+## Playwright run (2026-11-16, `feature/p3-next`)
+Isolated stack only: database `keyif_roomplan_e2e`, Redis DB 13, API 3601, web 5601 (no `.env` in the worktree, env sourced from the e2e file).
+```
+for p in jobs legal scene-schema catalog-manifest scene-engine api-client; do pnpm --filter ./packages/$p build; done
+pnpm --filter ./apps/api build && (cd apps/api && node dist/main.js)            # env sourced first; listens on API_PORT
+(cd apps/web && WEB_DEV_PORT=5601 WEB_DEV_API_PROXY=http://localhost:3601 pnpm exec vite --port 5601 --strictPort)
+(cd apps/web && E2E_BASE_URL=http://localhost:5601 pnpm exec playwright test home-page home-plan-export home-stair-editor home-nested-and-blocks)
+```
+Result: 10 passed (mobile 5, desktop 5), no spec or product change needed; the seeding assumptions marked UNVERIFIED in `homeSeed.ts` held.
+Repeated: 7 more default runs, `--repeat-each=3 --workers=10` (30 passed), `--workers=1`.
+**Open:** one early run had failures (at least desktop nested-merge and desktop home-page; the output was cut, the count and cause are unknown) at
+machine load 22-28; not reproduced since. Not covered: `seedStressHome`, the R3.7 renderer-budget check, and no mutation check of the assertions.

@@ -529,9 +529,10 @@ const DOOR_ANSWERS: ReadonlySet<string> = new Set(['BALCONY', 'UNSCANNED_ROOM', 
 /**
  * S1b: applies the per-door answers to the segments of a freshly built envelope (mutates those segments only): an unanswered or
  * `UNSCANNED_ROOM` door leaves the facade (plain wall), `BALCONY` / `EXTERIOR_DOOR` keep their aperture and carry the answer. Returns the
- * undecided doors (in space order, then opening order) and the stale keys (sorted).
+ * undecided doors (in space order, then opening order) and the stale keys (sorted). Segments of the lowest level alone are enough to decide the
+ * entrance (`entranceOf` reads only that level): `surroundingsGroundOf` applies the answers to those, so its entrance is `buildEnvelope`'s.
  */
-function applyDoorAnswers(levels: EnvelopeLevel[], segments: FacadeSegment[], input: DollhouseInput, o: EnvelopeOptions): { undecided: UndecidedDoor[]; stale: string[] } {
+export function applyDoorAnswers(levels: EnvelopeLevel[], segments: FacadeSegment[], input: DollhouseInput, o: EnvelopeOptions): { undecided: UndecidedDoor[]; stale: string[] } {
   const answers = o.doorAnswers ?? {};
   const has = (k: string) => Object.prototype.hasOwnProperty.call(answers, k);
   const lowestFloor = Math.min(...levels.flatMap((l) => l.rooms.map((r) => r.y0)));

@@ -254,10 +254,10 @@ describe('custom-furniture flag (CV3-01a Part E)', () => {
   });
 
   it('get reports features.customFurniture from the flag (false by default)', async () => {
-    expect((await setup(plain).service.get('u', 'd')).features).toEqual({ customFurniture: false, modular: false, itemParams: false, curtainLayers: false, skirting: false, materialColor: false, designZones: false, designWalls: false, designOpenings: false });
-    expect((await setup(plain, { custom: true }).service.get('u', 'd')).features).toEqual({ customFurniture: true, modular: false, itemParams: false, curtainLayers: false, skirting: false, materialColor: false, designZones: false, designWalls: false, designOpenings: false });
-    expect((await setup(plain, { modular: true }).service.get('u', 'd')).features).toEqual({ customFurniture: false, modular: true, itemParams: false, curtainLayers: false, skirting: false, materialColor: false, designZones: false, designWalls: false, designOpenings: false });
-    expect((await setup(plain, { itemParams: true }).service.get('u', 'd')).features).toEqual({ customFurniture: false, modular: false, itemParams: true, curtainLayers: false, skirting: false, materialColor: false, designZones: false, designWalls: false, designOpenings: false });
+    expect((await setup(plain).service.get('u', 'd')).features).toEqual({ customFurniture: false, modular: false, itemParams: false, curtainLayers: false, skirting: false, materialColor: false, designZones: false, designWalls: false, designOpenings: false, wallThickness: false });
+    expect((await setup(plain, { custom: true }).service.get('u', 'd')).features).toEqual({ customFurniture: true, modular: false, itemParams: false, curtainLayers: false, skirting: false, materialColor: false, designZones: false, designWalls: false, designOpenings: false, wallThickness: false });
+    expect((await setup(plain, { modular: true }).service.get('u', 'd')).features).toEqual({ customFurniture: false, modular: true, itemParams: false, curtainLayers: false, skirting: false, materialColor: false, designZones: false, designWalls: false, designOpenings: false, wallThickness: false });
+    expect((await setup(plain, { itemParams: true }).service.get('u', 'd')).features).toEqual({ customFurniture: false, modular: false, itemParams: true, curtainLayers: false, skirting: false, materialColor: false, designZones: false, designWalls: false, designOpenings: false, wallThickness: false });
   });
 });
 
@@ -269,7 +269,7 @@ describe('save write and limits (CV3-01a-2 review)', () => {
   });
 
   it('save returns features too, so the design cache keeps them', async () => {
-    expect((await save(setup(plain).service, plain)).features).toEqual({ customFurniture: false, modular: false, itemParams: false, curtainLayers: false, skirting: false, materialColor: false, designZones: false, designWalls: false, designOpenings: false });
+    expect((await save(setup(plain).service, plain)).features).toEqual({ customFurniture: false, modular: false, itemParams: false, curtainLayers: false, skirting: false, materialColor: false, designZones: false, designWalls: false, designOpenings: false, wallThickness: false });
   });
 
   it('refuses more than 400 items before the quota and validation (save and check)', async () => {
@@ -553,6 +553,21 @@ describe('modular compositions (MOD-1a §5)', () => {
       const { service, update } = setup(stored, { modular: true, catalog });
       expect(await refusal(save(service, submitted))).toMatchObject({ status: 409, code: 'SCENE_CAPABILITY_REQUIRED', details: { missing: ['modular-v1'] } });
       expect(await codeOf(service.check('u', 'd', submitted))).toBe('409 SCENE_CAPABILITY_REQUIRED');
+      expect(update).not.toHaveBeenCalled();
+    }
+  });
+
+  it('MOD-7 7b: a free member (pose) needs modular-v2: 409 SCENE_CAPABILITY_REQUIRED with modular-v1 only, stored or submitted', async () => {
+    const posed = (): SceneDocument => {
+      const scene = sofa();
+      const c = scene.compositions![0]!;
+      return { ...scene, compositions: [{ ...c, modules: [c.modules[0]!, { itemId: 'k1', moduleKey: 'seat', pose: { x: 0.9, z: 0.8, rotationY: 0 } }] }] };
+    };
+    for (const [stored, submitted] of [[posed(), plain], [plain, posed()]] as const) {
+      const { service, update } = setup(stored, { modular: true, catalog });
+      expect(await refusal(save(service, submitted, MOD))).toMatchObject({ status: 409, code: 'SCENE_CAPABILITY_REQUIRED', details: { missing: ['modular-v2'] } });
+      expect(await codeOf(service.check('u', 'd', submitted, MOD))).toBe('409 SCENE_CAPABILITY_REQUIRED');
+      expect(await codeOf(service.check('u', 'd', submitted, new Set(['modular-v1', 'modular-v2'])))).not.toBe('409 SCENE_CAPABILITY_REQUIRED');
       expect(update).not.toHaveBeenCalled();
     }
   });

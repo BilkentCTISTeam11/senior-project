@@ -270,3 +270,18 @@ Order: S1 and S2 are independent and can run in parallel; S3 needs S2; S4 needs 
 2. A block moves and turns in the plane only (recommendation, not asked separately).
 3. The web block mode is part of this release, after the phone.
 
+
+## Rev 3 (2026-11-16): "Kaymaları düzelt" in block mode keeps the block rigid
+
+Owner decision (2026-11-16): in block mode the alignment moves the block as ONE rigid body. The block as a whole is aligned to the home, rooms inside the block never move relative to each other, and every room that is not a member of the block is fixed (D10). The result is applied at once as one undo step (client side).
+
+Engine contract (`packages/scene-engine`, `placementAlign.ts`, `placementBlock.ts`):
+- `proposeAlignment(input, draft, { rigidGroups: string[][], pinned, ... })`. All members of a group get the same transform (one turn about the group pivot, the area-weighted mean of the member centroids, then one shift). Relative poses inside a group are kept to 1e-6 m and 1e-9 rad.
+- Limits apply to the group: the turn is at most `maxRotationDeg` (default 3 degrees), the pivot shift is clamped to 1.5 m, and no member's centroid may move farther than 1.5 m. A group that cannot reach a wall pair within these limits gives the pair up as `LIMIT` and is never half-applied: a group moves with all members or not at all.
+- A group with a pinned member, a member held back for a stair, or the anchor of its level is fixed as a whole (pairs against it are `BOTH_FIXED`). A member is never the anchor of a level when its group has a pinned room (outside the group) on one of the group's levels, so a block with one room alone on an upper level still aligns to the pinned rooms of its other level. The engine does not pin the other rooms: the caller passes `pinned` with every non-member (D10).
+- Members that are not rooms of the solve (a balcony, an invalid room, a level left out by `levelIds`) are carried: no constraint, but the same transform, listed in `moves`, `draft` and the group's `spaceIds`, so the block never tears. A member that is not placed even with the draft cannot be carried: the group is fixed and the id is listed in `groups[].uncarried`.
+- A room may be in one group only: ids that are unknown, unplaced, repeated, or already taken by an earlier group are dropped; a group left with fewer than two rooms is ignored (its rooms are solved one by one, as today). Without `rigidGroups` the behaviour is unchanged.
+- Wall pairs, doors, crossings and overlaps between two members of one group are not constrained, not reported as residuals and not counted in `before` / `after`. The cost of a group is the sum of its members' costs.
+- The result keeps one move per room, each with an optional `groupId` (the smallest member id), plus an optional `groups` list (id, members, `fixed`, pivot shift, turn) when the option was given.
+- Helper `blockDeltaFromProposal(members, block, proposal)` returns the single pose change of the block (`block`, `dx`, `dz`, `dRotation`): turn by `dRotation` about the block's own origin (`rotateBlockAbout`), then move by (`dx`, `dz`) (`translateBlock`). The group's own `pivotDx`/`pivotDz` are about the alignment pivot, not the block origin. It fits the best rigid motion, so a draft rounded to 1 mm (and 0.001 rad) is accepted when every member is within 1.5 mm and 0.001 rad; it returns null for a half-listed or non-rigid proposal.
+- Known limit: the 1.5 m member limit can give up a lightly weighted constraint (a matched door) first when a member is very far (about 30 m or more) from the group pivot and a large turn is asked for; real scan sessions are tens of metres at most, so this was left as it is.

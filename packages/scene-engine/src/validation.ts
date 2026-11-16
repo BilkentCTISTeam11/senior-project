@@ -21,7 +21,7 @@ import { POCKET_MIN_WALL_DEPTH, slideFaceOf, slideModeOfSpec, slideNeedsRun, sli
 import { WALL_THICKNESS } from './extrude';
 import { surfaceHostOf, surfaceItemIndex, type PreviousSurfaceBindings } from './surfaceBindings';
 import { wallFloorIssues, wallOverlapIssues } from './wallItemChecks';
-import { softSeatFraction, softSeatRange, softSeatSupport } from './softHost';
+import { beddingLayersDiffer, hostCarriesGuest, softSeatFraction, softSeatRange, softSeatSupport } from './softHost';
 import { surfaceSupport, SURFACE_BASE_TOLERANCE, SURFACE_NUMERIC_EPSILON } from './surfaceSupport';
 import {
   isCeilingRecessGuest,
@@ -1014,6 +1014,48 @@ export function runGeometryBaselineOf(
   return keys;
 }
 
+/**
+ * MOD-9b: the per-item room checks (`itemIssues`: boundary, opening frame, structure, door swing, …) of the named items
+ * only, with the context `validateScene` builds for this scene (no runs, no floor-pair or walkway pass). The storage
+ * orient-to-wall search (`orientedStorageSpot`) uses it to skip a wall stretch where a member would hit an opening frame
+ * or a door swing, so it judges exactly as validation does. Items without dims are skipped.
+ */
+export function itemRoomIssues(
+  room: RoomDocument,
+  scene: SceneDocument,
+  products: ReadonlyMap<string, ProductDims>,
+  itemIds: Iterable<string>,
+  options: Pick<ValidationOptions, 'walkwayWidth' | 'wallTolerance'> = {},
+): PlacementIssue[] {
+  return itemRoomChecker(room, scene, products, options)(scene, itemIds);
+}
+
+/**
+ * MOD-9b: {@link itemRoomIssues} for many candidate poses of the same items: the room context (walls, door arcs, opening
+ * frames, structures) is built once from `scene`, and each call checks the named items of the scene it is given (the same
+ * scene with those items moved). The room must not change between calls.
+ */
+export function itemRoomChecker(
+  room: RoomDocument,
+  scene: SceneDocument,
+  products: ReadonlyMap<string, ProductDims>,
+  options: Pick<ValidationOptions, 'walkwayWidth' | 'wallTolerance'> = {},
+): (scene: SceneDocument, itemIds: Iterable<string>) => PlacementIssue[] {
+  const polygon = ensureCounterClockwise(room.floorPolygon);
+  const base = itemCheckContext(room, scene, polygon, { ...DEFAULTS, ...options }, undefined, products);
+  return (current, itemIds) => {
+    const ids = new Set(itemIds);
+    const ctx = { ...base, scene: current };
+    const issues: PlacementIssue[] = [];
+    for (const item of current.items) {
+      if (!ids.has(item.id)) continue;
+      const p = placedEntryOf(item, products, polygon);
+      if (p) issues.push(...itemIssues(p, ctx));
+    }
+    return issues;
+  };
+}
+
 const r4 = (n: number) => Math.round(n * 10000) / 10000;
 
 /**
@@ -1236,7 +1278,8 @@ export function validateScene(
           // A request that cannot be honoured (invalid depth/shape/no current asset) never degrades silently.
           if (p.dims.recessPlacementReason) block(p.dims.recessPlacementReason);
           // Task 63: a soft host (sofa, bed) accepts only its listed guest categories, at the seat plane.
-          const carries = host.dims.carriesItems === true;
+          // 66-D: a bedding guest is never carried through `carriesItems`; only the soft-host list admits it.
+          const carries = hostCarriesGuest(host.dims, p.dims);
           const seatFraction = carries ? null : softSeatFraction(host.dims, host.anchor, p.dims);
           if (!carries && seatFraction === null) {
             if (sameBinding) issues.push({
@@ -1332,7 +1375,7 @@ export function validateScene(
       if (!overflowHosts.has(ra.hostId) && recessFootprintsOverlap(ra.corners, rb.corners))
         issues.push({ code: 'ANCHOR_SURFACE', severity: 'BLOCK', itemIds: [a.id, b.id].sort(),
           message: 'Two recessed items overlap.', details: { reason: 'recess-overlap' } });
-    } else if (convexPolygonsOverlap(a.corners, b.corners))
+    } else if (convexPolygonsOverlap(a.corners, b.corners) && !beddingLayersDiffer(a.dims, b.dims))
       issues.push({ code: 'ITEM_OVERLAP', severity: 'WARNING', itemIds: [a.id, b.id],
         message: 'Two items on the same supporting surface overlap.', details: { kind: 'surface-guests' } });
   }

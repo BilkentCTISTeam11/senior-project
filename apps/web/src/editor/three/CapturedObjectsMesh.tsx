@@ -1,3 +1,4 @@
+import { CAPTURED_GROUP_PREFIX, renderExclude } from '../render/renderTags';
 import { useThree } from '@react-three/fiber';
 import { CAPTURE_PICK_LAYER } from './capturedPicking';
 import { memo, Suspense, useEffect, useMemo } from 'react';
@@ -134,7 +135,7 @@ export function CapturedObjectProxyView({
     </ModelErrorBoundary>
   );
   return (
-    <group>
+    <group name={`${CAPTURED_GROUP_PREFIX}${object.id}`}>
       {choice.kind === 'generated' ? (
         // A generated GLB that fails to load falls back to the proxy template, then the box.
         <ModelErrorBoundary key={choice.url} fallback={proxy}>
@@ -147,6 +148,7 @@ export function CapturedObjectProxyView({
       )}
       <mesh
         name={`captured-object-${object.id}`}
+        {...renderExclude('pick-box')}
         position={box.position}
         rotation={box.rotation}
         layers-mask={1 << CAPTURE_PICK_LAYER}
@@ -182,7 +184,7 @@ export function CapturedObjectProxyView({
       >
         <boxGeometry args={box.size} />
         <meshStandardMaterial colorWrite={false} depthWrite={false} />
-        {selected && editable && <Edges color="#c9643a" raycast={() => {}} />}
+        {selected && editable && <Edges color="#c9643a" raycast={() => {}} {...renderExclude('selection')} />}
       </mesh>
     </group>
   );
@@ -191,7 +193,7 @@ export function CapturedObjectProxyView({
 function CapturedBox({ object, outline = false }: { object: CapturedObject; outline?: boolean }) {
   const box = capturedObjectBox(object);
   return (
-    <mesh position={box.position} rotation={box.rotation} raycast={() => null}>
+    <mesh position={box.position} rotation={box.rotation} raycast={() => null} {...renderExclude('proxy-box')}>
       <boxGeometry args={box.size} />
       {outline ? (
         // M9-7b S1b: the second box of one item is only a wire outline (the kept box carries the item).
