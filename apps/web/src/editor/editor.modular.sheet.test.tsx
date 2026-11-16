@@ -34,7 +34,13 @@ vi.mock('./three/Viewport', async () => {
     },
   };
 });
-vi.mock('./sheets/CostSheet', () => ({ CostSheet: () => null, useCostSummary: () => null }));
+// CV3 (main merge): the shell computes the cost once (`useShellCost`) and shares it through `CostSummaryProvider`.
+vi.mock('./sheets/CostSheet', () => ({
+  CostSheet: () => null,
+  useCostSummary: () => null,
+  useShellCost: () => null,
+  CostSummaryProvider: ({ children }: { children: React.ReactNode }) => children,
+}));
 vi.mock('../configurator/modular.api', () => ({ fetchModularBySlug: mocks.bySlug, fetchModularByProduct: mocks.byProduct, fetchModularById: mocks.byId }));
 vi.mock('./editor.api', async (importOriginal) => ({ ...(await importOriginal<typeof EditorApi>()), fetchProductsBatch: mocks.batch }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;

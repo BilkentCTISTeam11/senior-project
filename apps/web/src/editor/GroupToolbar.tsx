@@ -6,7 +6,7 @@ import { useEditorStore } from './editor.store';
 import { FloatingSelectionToolbar } from './FloatingSelectionToolbar';
 import { modularCopy } from '../configurator/modularCopy';
 import { GROUP_TURN_DEGREES, moduleFinishTargets } from './modularEditing';
-import { ToolbarButton } from './three/ToolbarButton';
+import { ToolbarButton } from './ToolbarButton';
 import { useGroupAccess } from './useGroupAccess';
 
 /**

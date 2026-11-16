@@ -17,7 +17,7 @@ export const SEED_KEYS: Record<string, string> = {
   base: 'alt-dolap', sink: 'evye-alti', drawer: 'cekmeceli-alt', oven: 'firin-alti', dishwasher: 'bulasik-makinesi-kapagi',
   cornerL: 'l-kose-alt', blind: 'kor-kose-alt', wall: 'ust-dolap', wallShort: 'ust-dolap-kisa', wallCorner: 'kose-ust',
   shelf: 'acik-raf', wallFiller: 'ust-dolgu', tall: 'boy-dolap', tallOven: 'firin-boy', fridge: 'buzdolabi-boy',
-  filler: 'alt-dolgu', endPanel: 'yan-panel',
+  filler: 'alt-dolgu', endPanel: 'yan-panel', tallFiller: 'boy-dolgu',
 };
 
 export function lineCatalog(extra: Partial<TemplateCatalogEntry> = {}): TemplateCatalog {

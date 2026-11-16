@@ -5097,7 +5097,368 @@
     },
     "run": {
       "locked": "Mutfak dizisindeki modüller şimdilik yalnızca silinebilir.",
-      "deleteRun": "Bu, mutfak dizisinin son modülü: dizi de silinecek."
+      "deleteRun": "Bu, mutfak dizisinin son modülü: dizi de silinecek.",
+      "useKitchen": "Mutfak modülleri Mutfak aracından düzenlenir: modülü seçip araç çubuğunu ya da Mutfak panelini kullan."
+    },
+    "kitchen": {
+      "unavailable": "Mutfak aracı şu an kullanılamıyor.",
+      "chain": {
+        "empty": "Önce en az bir duvar seç.",
+        "tooMany": "En fazla üç duvar seçebilirsin.",
+        "notAdjacent": "Seçilen duvarlar birbirine bitişik olmalı.",
+        "faceMixed": "Bölme duvarı tek başına seçilmeli; oda duvarlarıyla birlikte seçilemez.",
+        "hasRun": "Bu duvarda zaten mutfak dizisi var.",
+        "unknownWall": "Bu duvar bulunamadı; odayı yeniden açmayı dene."
+      },
+      "aisle": {
+        "refuseU": "Karşılıklı dolaplar arasında {{cm}} cm kalıyor; U mutfak için en az 90 cm gerekir. L deneyin.",
+        "narrow": "Dolapların önünde yalnızca {{cm}} cm geçiş kalıyor; en az 100 cm önerilir."
+      },
+      "limit": {
+        "runs": "Bir tasarımda en fazla {{limit}} mutfak dizisi olabilir.",
+        "modules": "Bir tasarımda en fazla {{limit}} mutfak modülü olabilir."
+      },
+      "refuse": {
+        "config": "Bu modül bu ölçü ya da seçenekle yapılamıyor.",
+        "overflow": "Modül dizinin sonuna sığmıyor.",
+        "occupied": "Bu konumda başka bir modül var.",
+        "opening": "Modül kapı açıklığına denk geliyor.",
+        "corner": "Modül köşe payına giriyor.",
+        "obstacle": "Modül pencere, kapı ya da boy dolap bölgesine denk geliyor.",
+        "cornerModule": "Köşe modülü dizinin köşe tarafındaki ucunda kalmalı.",
+        "cornerSwap": "Köşe modülünün yeri değiştirilemez; köşe türünü Dizi sekmesinden değiştir.",
+        "noNeighbour": "Bu yönde bitişik modül yok.",
+        "kind": "Bu modül bu diziye eklenemez (alt ve üst dolaplar ayrı dizilerdedir).",
+        "otherLine": "Bu modül başka bir mutfak serisine ait; aynı seriden bir modül seçin.",
+        "noWall": "Diziyi bağlayacak uygun duvar yok.",
+        "block": "Bu değişiklik yapılamadı: {{reason}}",
+        "nothing": "Değiştirilecek bir şey yok.",
+        "detached": "Bu dizi bir duvara bağlı değil; önce yeniden bağla.",
+        "notACorner": "Burada iki dizinin buluştuğu bir köşe yok.",
+        "notAllowed": "Bu köşe türü bu köşede kullanılamıyor.",
+        "dragging": "Önce süren sürüklemeyi bitir.",
+        "wallTooLow": "Tavan çok alçak; bu duvara üst dolap konamıyor.",
+        "notDragging": "Bu değişiklik yalnızca sürükleme sırasında yapılabilir.",
+        "cornerChoice": "Seçilen köşe türü bu köşeye uymuyor."
+      },
+      "shortWorktop": "Tezgâh toplam {{cm}} cm; rahat bir çalışma için en az 180 cm önerilir.",
+      "wallTooLow": "Tavan {{cm}} cm; bu duvara üst dolap konmadı.",
+      "ceilingCheck": "Tavan yüksekliği {{cm}} cm görünüyor; ölçüyü kontrol et.",
+      "fridgeNoWall": "Buzdolabı için yan duvarı olan bir uç yok; dizinin ucuna konuldu.",
+      "fridgeNoSpace": "Buzdolabına yer kalmadı.",
+      "tallTooHigh": "{{what}} tavana sığmadığı için konmadı.",
+      "tallScribe": "Boy dolap duvara sıfır kondu; montajda kesilecek dolgu gerekir.",
+      "cornerLeftEmpty": "Bir köşeye modül sığmadı; köşe boş bırakıldı.",
+      "noSink": "Evye modülü yerleştirilemedi.",
+      "noCookingZone": "Pişirme bölgesine uygun yer bulunamadı.",
+      "panelSkipped": "Bir yan panel eklenmedi: {{reason}}",
+      "panelReason": {
+        "fixed-corner": "dizi köşeden başlıyor",
+        "corner": "köşe payına giriyor",
+        "inset": "duvara kadar yer yok",
+        "gap": "boşluk panele yetmiyor",
+        "obstacle": "kapı, pencere ya da engel var",
+        "wall": "oda sınırının dışına taşıyor",
+        "occupied": "yerinde modül var"
+      },
+      "noGo": {
+        "base": "alt dolap",
+        "wall": "üst dolap",
+        "petek": "Petek nedeniyle bu bölüme {{what}} konmadı.",
+        "kombi": "Kombi nedeniyle bu bölüme {{what}} konmadı.",
+        "termosifon": "Termosifon nedeniyle bu bölüme {{what}} konmadı.",
+        "klima": "Klima nedeniyle bu bölüme {{what}} konmadı.",
+        "other": "Bir engel nedeniyle bu bölüme {{what}} konmadı.",
+        "petekMove": "Peteği taşımayı düşünebilirsin."
+      },
+      "role": {
+        "fridgeTall": "Ankastre buzdolabı dolabı",
+        "ovenTall": "Fırın boy dolabı",
+        "tall": "Kiler dolabı"
+      },
+      "freeStretch": "{{cm}} cm boş kaldı (modül sığmıyor).",
+      "lookSkipped_one": "{{count}} modül bu rengi desteklemediği için değişmedi.",
+      "lookSkipped_other": "{{count}} modül bu rengi desteklemediği için değişmedi.",
+      "title": "Mutfak",
+      "entry": "Özel tasarım",
+      "card": {
+        "title": "Mutfak tasarla",
+        "body": "Duvarları seç; dolaplar, evye ve tezgâh otomatik yerleşsin."
+      },
+      "pick": {
+        "wall": "Duvar {{n}}",
+        "face": "Bölme {{n}}, {{side}} yüzü",
+        "list": "Duvarlar",
+        "hint": "Mutfak kurulacak duvarlara dokun (en fazla üç bitişik duvar ya da bir bölme yüzü).",
+        "hasRun": "mutfak var",
+        "order": "sıra {{n}}",
+        "feature": {
+          "DOOR": "kapı",
+          "WINDOW": "pencere",
+          "noGo": "kombi, petek, termosifon, klima",
+          "hasRun": "mutfak var"
+        }
+      },
+      "shape": {
+        "straight": "Düz mutfak",
+        "L": "L mutfak",
+        "U": "U mutfak"
+      },
+      "next": "Devam",
+      "create": "Oluştur",
+      "done": "Mutfak oluşturuldu: {{runs}} dizi, {{modules}} modül.",
+      "corner": {
+        "title": "Köşeler",
+        "n": "Köşe {{n}}",
+        "L": "L köşe",
+        "BLIND": "Kör köşe",
+        "NONE": "Köşesiz",
+        "lBlocked": "L köşe sığmıyor: köşeye 90 cm içinde {{what}} var.",
+        "what": {
+          "door": "kapı",
+          "window": "pencere",
+          "tall": "boy dolap",
+          "noGo": "kombi, petek ya da benzeri",
+          "structure": "kolon ya da bölme",
+          "wallEnd": "duvar sonu",
+          "angle": "dik olmayan köşe",
+          "run": "başka bir dizi",
+          "step": "zemin basamağı"
+        },
+        "blindBlocked": "Kör köşe için iki duvarda da yeterli yer yok.",
+        "noneBlocked": "Köşesiz birleşim için yer yok.",
+        "continuingWall": "Devam eden duvar",
+        "lBlockedAngle": "L köşe sığmıyor: köşe dik değil.",
+        "leftEmpty": "Bu köşeye modül sığmadı; köşe boş bırakıldı."
+      },
+      "fridge": {
+        "title": "Buzdolabı",
+        "solo": "Solo",
+        "builtIn": "Ankastre",
+        "none": "Mutfakta değil",
+        "width": "Buzdolabı genişliği",
+        "noTemplate": "Bu seride ankastre buzdolabı dolabı yok."
+      },
+      "extras": {
+        "ovenTall": "Fırın boy dolabı",
+        "pantry": "Kiler dolabı"
+      },
+      "wallUnits": "Üst dolaplar",
+      "wallHeight": {
+        "title": "Üst dolap yüksekliği",
+        "auto": "Tavana göre",
+        "fromCeiling": "{{cm}} cm (tavan {{ceiling}} m)"
+      },
+      "ceilingClose": "Tavana kadar kapat ({{cm}} cm korniş)",
+      "fill": {
+        "title": "Doldurma",
+        "auto": "Otomatik doldur",
+        "empty": "Boş başla"
+      },
+      "endPanels": "Açık uçlara yan panel",
+      "doorSegment": "Kapının diğer tarafı ({{cm}} cm, +1 yerleşim)",
+      "look": {
+        "title": "Görünüm",
+        "frontFinish": "Kapaklar",
+        "handle": "Kulp",
+        "carcass": "Gövde",
+        "worktop": "Tezgâh"
+      },
+      "summary": {
+        "title": "Özet",
+        "counts": "{{runs}} dizi, {{modules}} modül",
+        "sink": "Evye yerleştirildi.",
+        "cookingZone": "Pişirme bölgesi ayrıldı.",
+        "fridge": {
+          "SOLO": "Solo buzdolabı için {{cm}} cm boşluk.",
+          "BUILT_IN": "Ankastre buzdolabı dolabı.",
+          "NONE": "Buzdolabı mutfakta değil."
+        }
+      },
+      "overQuota": "Bu tasarım planının yerleşim sınırını aşıyor; kaydetmek için ürün çıkar ya da planını yükselt.",
+      "plans": "Planlar",
+      "quotaHint": "Üst dolapları kapatmak dizi sayısını yarıya indirir.",
+      "module": {
+        "position": "Konum",
+        "title": "Modül",
+        "width": "Genişlik",
+        "custom": "Özel",
+        "widthCm": "Genişlik, cm",
+        "height": "Yükseklik",
+        "depth": "Derinlik",
+        "topAligned": "Üst dolaplar üstten hizalanır.",
+        "blindSideFollows": "köşeye göre belirlenir",
+        "changeType": "Türünü değiştir",
+        "minus": "{{label}} −{{cm}} cm",
+        "plus": "{{label}} +{{cm}} cm",
+        "swapLeft": "Soldakiyle yer değiştir",
+        "swapRight": "Sağdakiyle yer değiştir",
+        "adjust": "Ayarla",
+        "listTitle": "Dizideki modüller ({{count}})",
+        "group": {
+          "size": "Ölçüler",
+          "position": "Konum",
+          "type": "Tür",
+          "more": "Diğer ayarlar"
+        },
+        "runLabel": "Dizi {{n}}, {{kind}}",
+        "kind": {
+          "BASE": "Alt",
+          "WALL": "Üst"
+        },
+        "row": "{{run}}, {{n}}. modül: {{name}}, {{cm}} cm",
+        "adjustNamed": "{{name}} modülünü ayarla",
+        "removed": "{{name}} kaldırıldı.",
+        "removedWith": "{{name}} ve ona bağlı {{n}} ürün kaldırıldı. Geri almak için Geri al.",
+        "runRemoved": "Dizi kaldırıldı. Geri almak için Geri al.",
+        "positionNow": "Konum: dizi başından {{cm}} cm.",
+        "positionValue": "Dizi başından {{cm}} cm",
+        "moveLeft": "{{label}}: {{cm}} cm sola",
+        "moveRight": "{{label}}: {{cm}} cm sağa"
+      },
+      "plansLeave": "Kaydedilmemiş değişiklikler var. Planlar sayfasına gidersen bunlar kaybolur. Devam edilsin mi?",
+      "estimate": {
+        "title": "Mutfak (tahmini)",
+        "chip": "+ Mutfak ~{{low}}–{{high}} tahmini",
+        "chipSr": "Mutfak tahmini, KDV dahil, yaklaşık {{low}} ile {{high}} lira arası. Maliyet özetini aç.",
+        "excluded": "Genel toplam mutfak tahminini içermez.",
+        "includedSr": "diğer kalemlere dahil, tahmini",
+        "moduleFallback": "Modül",
+        "vat": "KDV dahil",
+        "module": "{{name}} · {{cm}} cm",
+        "total": "Mutfak toplamı",
+        "totalSr": "Mutfak toplamı yaklaşık {{low}} ile {{high}} lira arası, KDV dahil, tahmini",
+        "disclaimer": "Fiyatlar Renoda referans oranlarıyla hesaplanan tahminlerdir, bağlayıcı değildir."
+      },
+      "picker": {
+        "title": {
+          "frontFinish": "Kapak",
+          "handle": "Kulp",
+          "carcass": "Gövde",
+          "worktop": "Tezgâh"
+        },
+        "entry": {
+          "section": "Görünüm",
+          "worktopRun": "Tezgâh (bu dizi)"
+        },
+        "scope": {
+          "label": "Nereye uygulansın",
+          "kitchen": "Tüm mutfak",
+          "run": "Bu dizi",
+          "module": "Bu modül"
+        },
+        "sameAsRun": "Diziyle aynı: {{name}}",
+        "mixed": "Karışık",
+        "current": "Şimdiki: {{name}}",
+        "delta": {
+          "included": "Dahil",
+          "plus": "+{{price}}",
+          "minus": "−{{price}}",
+          "moreSr": "{{amount}} lira daha pahalı",
+          "lessSr": "{{amount}} lira daha ucuz",
+          "noneSr": "fiyat farkı yok"
+        },
+        "hint": "Fiyatlar şimdiki seçime göre farktır, KDV dahil. Seçmek için Enter.",
+        "mixedHint": "Karışık: farklar en yaygın seçime göre.",
+        "unchanged": "Değişiklik yok.",
+        "dialogTitle": "{{kind}} seçimi",
+        "notSet": "Seçilmedi",
+        "scopeTotal": "{{scope}}: {{total}}",
+        "selected": "Seçili",
+        "total": {
+          "kitchen": "Mutfak toplamı",
+          "run": "Dizi toplamı",
+          "module": "Modül toplamı"
+        },
+        "range": "yaklaşık {{low}} ile {{high}} arası",
+        "vat": "KDV dahil",
+        "disclaimer": "Fiyatlar Renoda referans oranlarıyla hesaplanan tahminlerdir, bağlayıcı değildir. Kesin fiyat için üreticilerden teklif alın.",
+        "single": "Tek seçenek",
+        "done": "Bitti",
+        "options": "{{kind}} seçenekleri",
+        "applied": "{{kind}}: {{name}} uygulandı.",
+        "appliedDelta": "{{kind}}: {{name}} uygulandı, {{delta}}.",
+        "skipped": "{{count}} modül bu seçeneği almıyor.",
+        "unavailable": "Bu seçenek bu modül için uygun değil."
+      },
+      "palette": {
+        "title": "Modüller",
+        "closeTargets": "Hedef seçmeyi kapat",
+        "pickTarget": "Aşağıdan bir yer seç ya da 3D görünümde + işaretine dokun.",
+        "group": {
+          "base": "Alt",
+          "wall": "Üst",
+          "tall": "Boy",
+          "corner": "Köşe",
+          "filler": "Dolgu ve panel"
+        },
+        "noTarget": "Bu modül için uygun yer yok.",
+        "targets": "Eklenecek yerler",
+        "target": {
+          "start": "{{run}}, başına, {{cm}} cm",
+          "end": "{{run}}, sonuna, {{cm}} cm",
+          "between": "{{a}} ile {{b}} arasındaki boşluğa, {{cm}} cm",
+          "gap": "{{run}}, boşluğa, {{cm}} cm"
+        }
+      },
+      "modulePicker": {
+        "title": "Modül ekle",
+        "add": "Modül ekle",
+        "tabs": "Modül grupları",
+        "tabSpoken": "{{count}} modül",
+        "size": "{{w}}×{{d}}×{{h}} cm",
+        "sizeSr": "genişlik {{w}}, derinlik {{d}}, yükseklik {{h}} santimetre",
+        "price": "~{{price}}",
+        "priceSr": "yaklaşık {{amount}} lira, KDV dahil, tahmini",
+        "hint": "Fiyatlar tahminidir, KDV dahil. Eklemek için bir modül seçin.",
+        "empty": "Bu hatta modül yok",
+        "replaceTitle": "Modülü değiştir",
+        "replaceHint": "Fiyatlar tahminidir, KDV dahil. Değiştirmek için bir modül seçin.",
+        "replaced": "{{name}} ile değiştirildi",
+        "current": "Seçili",
+        "currentSpoken": "{{name}} zaten seçili",
+        "added": "{{name}} eklendi",
+        "pickPlace": "{{name}} · yer seçin",
+        "reason": {
+          "noRun": "Bu mutfakta bu modül için uygun dizi yok.",
+          "config": "Bu modül şu an eklenemiyor.",
+          "noPlace": "Uygun yer yok.",
+          "refused": "Bu modül şu an eklenemiyor."
+        }
+      },
+      "newKitchen": "Yeni mutfak",
+      "option": {
+        "hinge": "Menteşe",
+        "shelves": "Raf",
+        "drawers": "Çekmece",
+        "drawerSplit": "Çekmece düzeni",
+        "glass": "Cam kapak",
+        "doors": "Kapak",
+        "blindSide": "Kör taraf",
+        "fridgeSplit": "Buzdolabı bölmesi"
+      },
+      "optionValue": {
+        "hinge": {
+          "L": "Sol",
+          "R": "Sağ"
+        },
+        "glass": {
+          "true": "Camlı",
+          "false": "Camsız"
+        },
+        "drawerSplit": {
+          "equal": "Eşit",
+          "top-small": "Üst küçük"
+        },
+        "blindSide": {
+          "L": "Sol",
+          "R": "Sağ"
+        }
+      },
+      "step": {
+        "pick": "Duvarları seç",
+        "setup": "Mutfağı ayarla"
+      }
     },
     "grandTotalValue": "Genel toplam: {{price}}",
     "issuesPanel": {

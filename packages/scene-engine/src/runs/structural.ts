@@ -31,7 +31,9 @@ function cornerSide(moduleType: ConfigModuleType, item: Item): RunSide | null {
   return null;
 }
 
-interface Placed { item: Item; t0: number; t1: number; moduleType: ConfigModuleType | null }
+/** A placed member as the structural rules read it (no room needed). */
+export interface PlacedRunMember { item: Item; t0: number; t1: number; moduleType: ConfigModuleType | null }
+type Placed = PlacedRunMember;
 
 /** The placed member nearest a wall end of `run`, by the run's own `t` (no room needed). */
 function endOf(run: KitchenRun, members: readonly Placed[], side: RunSide): Placed | undefined {
@@ -41,6 +43,16 @@ function endOf(run: KitchenRun, members: readonly Placed[], side: RunSide): Plac
   for (const m of members)
     if (!best || (atFixed ? m.t0 < best.t0 : m.t1 > best.t1)) best = m;
   return best;
+}
+
+/**
+ * `CORNER_MODULE_MISPLACED` (m14, O3), exported for the 05a mid-drag check (§5.3): a corner or blind module must be its
+ * run's end member on its corner side, with a corner there, on a room wall. False for any other module.
+ */
+export function cornerModuleMisplaced(run: KitchenRun, members: readonly PlacedRunMember[], m: PlacedRunMember): boolean {
+  if (m.moduleType === null || !CORNER_TYPES.has(m.moduleType)) return false;
+  const side = cornerSide(m.moduleType, m.item)!;
+  return 'structureId' in run.wall || run.corners?.[side] === undefined || endOf(run, members, side) !== m;
 }
 
 type PartField = 'plinth' | 'cornice' | 'worktop';
@@ -162,9 +174,7 @@ export function runStructuralIssues(scene: Scene, templates: TemplateCatalog | n
 
     // A corner or blind module must be its run's end module on its corner side, with a corner there (m14, O3).
     for (const m of members) {
-      if (m.moduleType === null || !CORNER_TYPES.has(m.moduleType)) continue;
-      const side = cornerSide(m.moduleType, m.item)!;
-      if (onFace || run.corners?.[side] === undefined || endOf(run, members, side) !== m)
+      if (cornerModuleMisplaced(run, members, m))
         issues.push({
           code: 'CORNER_MODULE_MISPLACED', itemIds: [m.item.id], message: 'A corner module must stand at a kitchen corner, facing it.',
           details: { runId },
