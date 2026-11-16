@@ -25,6 +25,7 @@ import {
   windowFillLights,
   designOf,
   effectiveRoom,
+  withDesignedOpenings,
 } from '@keyif/scene-engine';
 import { type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { deviceTier } from '../../lib/device';
@@ -208,8 +209,12 @@ function WindowFills({
   const skylightCutFailed = useSkylightStatus((s) => s.cutFailed);
   const glass = useOpeningGlass();
   const fills = useMemo(() => {
-    const facts = windowFillFacts(room, scene, products, { glass, openDoors, draftOpeningId });
-    const windows = windowFillLights(room, scene, exterior, {
+    // LV-8f-4: windows and doors come from the EFFECTIVE room (a designed wall opening is a `dz:` entry), like the render's `renderDaylight`; the same
+    // room object without a layer, so live view and render never diverge and rooms without a designed opening are unchanged.
+    // Only its openings come from the effective room, so a design with other zones but no designed opening is byte-identical.
+    const eff = withDesignedOpenings(room, effectiveRoom(room, { designZones: scene.designZones }));
+    const facts = windowFillFacts(eff, scene, products, { glass, openDoors, draftOpeningId });
+    const windows = windowFillLights(eff, scene, exterior, {
       max,
       fittedOpeningIds: facts.fittedOpeningIds,
       glazedOpenings: facts.glazedOpenings,

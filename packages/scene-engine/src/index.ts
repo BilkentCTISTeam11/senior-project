@@ -159,6 +159,7 @@ export * from './materialColor';
 export * from './designZones';
 export * from './designObstacles';
 export * from './designZoneEdit';
+export * from './designWallOpenings';
 export * from './effectiveRoom';
 export * from './paintMatch';
 export * from './homeFootprint';

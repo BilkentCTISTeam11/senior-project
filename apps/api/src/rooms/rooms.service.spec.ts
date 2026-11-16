@@ -3,7 +3,7 @@ import { getQueueToken } from '@nestjs/bullmq';
 import { ROOM_CAPTURE_QUEUE } from '@keyif/jobs';
 import { RoomDocumentSchema } from '@keyif/scene-schema';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { assertOpeningKinds, captureStructureIds, RoomsService, withoutOpeningKinds } from './rooms.service';
+import { assertOpeningIdsNotReserved, assertOpeningKinds, captureStructureIds, RoomsService, withoutOpeningKinds } from './rooms.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { EntitlementsService } from '../entitlements/entitlements.service';
 import { HomesService } from '../homes/homes.service';
@@ -1391,4 +1391,10 @@ describe('room delete, shared by remove and the merge (review 2 A3 and item 8)',
     await service.afterRoomRemoved('owner', 'room', { purgeObjectData: true });
     expect(objectCrops.purgeRoomBestEffort).toHaveBeenCalledWith('owner', 'room');
   });
+});
+
+// LV-8f-4: a room write never carries the `dz:` id of a designed wall opening (it would become a room fact).
+it('LV-8f-4: a room opening id starting with dz: is 400 OPENING_ID_RESERVED; ordinary and missing ids pass', () => {
+  expect(() => assertOpeningIdsNotReserved([{ id: 'o1' }, {}])).not.toThrow();
+  expect(() => assertOpeningIdsNotReserved([{ id: 'o1' }, { id: 'dz:abc' }])).toThrow(expect.objectContaining({ response: expect.objectContaining({ code: 'OPENING_ID_RESERVED' }) }));
 });

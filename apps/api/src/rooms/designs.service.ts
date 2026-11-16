@@ -163,6 +163,8 @@ export const SCENE_FEATURE_CHECKS = {
   'design-zones-v1': 'assertDesignZones',
   'design-walls-v1': 'assertDesignWalls',
   'design-openings-v1': 'assertDesignOpenings',
+  // LV-8f-4: designed frame-only wall openings (their own flag, independent of the walls and skylight flags).
+  'design-wall-openings-v1': 'assertDesignWallOpenings',
 } as const satisfies Record<SceneCapability, string>;
 
 export interface CatalogSnapshot {
@@ -248,7 +250,7 @@ export interface DesignModularCatalogue {
 
 /** The design read also tells the editor which gated features this environment offers (CV3-01a Part E). */
 export interface DesignDetail extends DesignSaveResult {
-  features: { customFurniture: boolean; modular: boolean; itemParams: boolean; curtainLayers: boolean; skirting: boolean; materialColor: boolean; designZones: boolean; designWalls: boolean; designOpenings: boolean; wallThickness: boolean };
+  features: { customFurniture: boolean; modular: boolean; itemParams: boolean; curtainLayers: boolean; skirting: boolean; materialColor: boolean; designZones: boolean; designWalls: boolean; designOpenings: boolean; designWallOpenings: boolean; wallThickness: boolean };
   /**
    * LV-8g spec §4.1: whether the room's ceiling is open to the sky, recomputed on EVERY read (a level added later changes it). Only a hint so the
    * editor can grey the skylight tool out early; the server stays the authority. Present only while `DESIGN_OPENINGS_ENABLED` is on or the
@@ -320,6 +322,7 @@ export class DesignsService {
       designZones: this.config.get('DESIGN_ZONES_ENABLED'),
       designWalls: this.config.get('DESIGN_WALLS_ENABLED'),
       designOpenings: this.config.get('DESIGN_OPENINGS_ENABLED'),
+      designWallOpenings: this.config.get('DESIGN_WALL_OPENINGS_ENABLED'),
       wallThickness: this.config.get('WALL_THICKNESS_ENABLED'),
     };
   }
@@ -1086,11 +1089,12 @@ export class DesignsService {
    * layer) needs its flag. Unchanged stored zones and every removal-only edit are always accepted, and so is a pure reorder (it can
    * only repaint stored content), so a design with a stored layer stays editable and cleanable with the flag off.
    */
-  private assertDesignFamily(stored: SceneDocument, scene: SceneDocument, family: 'zones' | 'walls' | 'openings'): void {
+  private assertDesignFamily(stored: SceneDocument, scene: SceneDocument, family: 'zones' | 'walls' | 'openings' | 'wallOpenings'): void {
     const spec = {
       zones: { flag: 'DESIGN_ZONES_ENABLED', feature: 'design-zones-v1', message: 'Floor zones, ceiling zones and ceiling presets are not available yet.' },
       walls: { flag: 'DESIGN_WALLS_ENABLED', feature: 'design-walls-v1', message: 'Wall zones, new walls and joinery are not available yet.' },
       openings: { flag: 'DESIGN_OPENINGS_ENABLED', feature: 'design-openings-v1', message: 'Ceiling openings and designed openings are not available yet.' },
+      wallOpenings: { flag: 'DESIGN_WALL_OPENINGS_ENABLED', feature: 'design-wall-openings-v1', message: 'Wall openings are not available yet.' },
     } as const;
     const { flag, feature, message } = spec[family];
     if (this.config.get(flag)) return;
@@ -1108,6 +1112,10 @@ export class DesignsService {
 
   private assertDesignOpenings(stored: SceneDocument, scene: SceneDocument): void {
     this.assertDesignFamily(stored, scene, 'openings');
+  }
+
+  private assertDesignWallOpenings(stored: SceneDocument, scene: SceneDocument): void {
+    this.assertDesignFamily(stored, scene, 'wallOpenings');
   }
 
   /**

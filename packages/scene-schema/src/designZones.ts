@@ -5,7 +5,7 @@
 import type { SceneDocument } from './index';
 
 /** The kinds this build knows. Anything else parses as `UnknownDesignZone` and round-trips (ADR §5.5). */
-export const DESIGN_ZONE_KINDS = ['FLOOR_ZONE', 'CEILING_PRESET', 'CEILING_ZONE', 'WALL_ZONE', 'NEW_WALL', 'JOINERY', 'CEILING_OPENING'] as const;
+export const DESIGN_ZONE_KINDS = ['FLOOR_ZONE', 'CEILING_PRESET', 'CEILING_ZONE', 'WALL_ZONE', 'NEW_WALL', 'JOINERY', 'CEILING_OPENING', 'WALL_OPENING'] as const;
 export type DesignZoneKind = (typeof DESIGN_ZONE_KINDS)[number];
 
 /** The container cap, also the only count the schema itself enforces (the others are validator / API checks, below). */
@@ -30,6 +30,8 @@ export const DESIGN_LIMITS = Object.freeze({
   newWalls: 16,
   joinery: 32,
   ceilingOpenings: 8,
+  /** LV-8f-4: designed frame-only wall openings per design (M9 asks one per wall). */
+  wallOpenings: 8,
   /** Total vertices over every kind of one design (ADR §2.1). */
   vertices: 1300,
   /**
@@ -59,6 +61,22 @@ export const CEILING_OPENING_LIMITS = Object.freeze({
   productTolerance: 0.02,
 });
 
+/**
+ * LV-8f-4 (spec §2, all **E**stimates): the designed wall opening's validator numbers and the defaults of `addDesignWallOpening`
+ * (window 0.9 / 1.2 and door 0 / 2.1 are copied from web `openings.ts` DEFAULT_*_SIZE).
+ */
+export const WALL_OPENING_LIMITS = Object.freeze({
+  minWidth: 0.4,
+  maxWidth: 5,
+  minHeight: 0.4,
+  maxHeight: 3.5,
+  maxSill: 2.5,
+  window: Object.freeze({ sillHeight: 0.9, height: 1.2 }),
+  door: Object.freeze({ sillHeight: 0, height: 2.1 }),
+  /** Along the wall, a designed opening and a designed lining / niche / joinery keep this clear gap (like `NEW_WALL_OPENING_MARGIN`). */
+  solidMargin: 0.05,
+});
+
 type Zones = NonNullable<SceneDocument['designZones']>;
 type Zone = Zones[number];
 type Known<K extends DesignZoneKind> = Extract<Zone, { kind: K }>;
@@ -75,7 +93,7 @@ export function designZoneVertexCount(zone: Zone): number {
   if (isDesignZoneOfKind(zone, 'FLOOR_ZONE') || isDesignZoneOfKind(zone, 'CEILING_ZONE')) return zone.polygon.length + (zone.holes ?? []).reduce((n, h) => n + h.length, 0);
   if (isDesignZoneOfKind(zone, 'CEILING_PRESET'))
     return zone.areas.reduce((n, a) => n + (a.polygon?.length ?? 4) + (a.holes ?? []).reduce((m, h) => m + h.length, 0), 0);
-  if (isDesignZoneOfKind(zone, 'WALL_ZONE')) return 2;
+  if (isDesignZoneOfKind(zone, 'WALL_ZONE') || isDesignZoneOfKind(zone, 'WALL_OPENING')) return 2;
   if (isKnownDesignKind(zone.kind)) return 4; // NEW_WALL, JOINERY, CEILING_OPENING: one rectangle
   return 0;
 }
@@ -95,8 +113,8 @@ export function hasUnknownDesignZone(scene: Partial<Pick<SceneDocument, 'designZ
 }
 
 /** The capability families a scene's layer needs (ADR §5.1; `CEILING_ZONE` joins `design-zones-v1`, spec LV-8e §2.1). A `DesignOpening` anywhere needs `design-openings-v1`. */
-export function designZoneFamilies(scene: Partial<Pick<SceneDocument, 'designZones'>>): { zones: boolean; walls: boolean; openings: boolean } {
-  const out = { zones: false, walls: false, openings: false };
+export function designZoneFamilies(scene: Partial<Pick<SceneDocument, 'designZones'>>): { zones: boolean; walls: boolean; openings: boolean; wallOpenings: boolean } {
+  const out = { zones: false, walls: false, openings: false, wallOpenings: false };
   for (const zone of scene.designZones ?? []) {
     if (isDesignZoneOfKind(zone, 'FLOOR_ZONE') || isDesignZoneOfKind(zone, 'CEILING_PRESET') || isDesignZoneOfKind(zone, 'CEILING_ZONE')) out.zones = true;
     else if (isDesignZoneOfKind(zone, 'WALL_ZONE')) {
@@ -107,6 +125,8 @@ export function designZoneFamilies(scene: Partial<Pick<SceneDocument, 'designZon
       if (zone.openings?.length) out.openings = true;
     } else if (isDesignZoneOfKind(zone, 'JOINERY')) out.walls = true;
     else if (isDesignZoneOfKind(zone, 'CEILING_OPENING')) out.openings = true;
+    // LV-8f-4: a designed wall opening has its own key, independent of the walls and skylight flags.
+    else if (isDesignZoneOfKind(zone, 'WALL_OPENING')) out.wallOpenings = true;
   }
   return out;
 }

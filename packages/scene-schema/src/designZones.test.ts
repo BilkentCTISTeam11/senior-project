@@ -29,6 +29,7 @@ const ceilingZone = { id: 'cz1', kind: 'CEILING_ZONE', polygon: sq(0, 0, 1), fin
 const wallZone = { id: 'wz1', kind: 'WALL_ZONE', wallId: 'w1', from: 0, to: 2, finish: { key: 'wall/paint-white', colorHex: '#aabbcc' }, protrusion: 0.05 };
 const newWall = { id: 'nw1', kind: 'NEW_WALL', x: 1, z: 1, width: 2, depth: 0.1, finish: { key: 'wall/paint-white' } };
 const joinery = { id: 'j1', kind: 'JOINERY', wallId: 'w1', from: 0.2, to: 1.8, depth: 0.4, height: 0.5, baseY: 0, type: 'tv-unit' };
+const wallOpening = { id: 'wo1', kind: 'WALL_OPENING', wallId: 'w1', type: 'WINDOW', along: 1.5, width: 1.2, height: 1.2, sillHeight: 0.9, createdByItemId: 'item-1' };
 const skylight = { id: 'co1', kind: 'CEILING_OPENING', x: 1, z: 1, width: 1, depth: 1, wellDepth: 0.2, host: 'ROOF' };
 
 describe('LV-8 ADR-1 1b design layer schema', () => {
@@ -38,14 +39,23 @@ describe('LV-8 ADR-1 1b design layer schema', () => {
     expect(JSON.stringify(parsed)).toBe(JSON.stringify(emptyScene('room-1')));
   });
 
-  it.each([['FLOOR_ZONE', floor], ['CEILING_PRESET', ceiling], ['WALL_ZONE', wallZone], ['NEW_WALL', newWall], ['JOINERY', joinery], ['CEILING_OPENING', skylight]])('parses a %s', (_kind, zone) => {
+  it.each([['FLOOR_ZONE', floor], ['CEILING_PRESET', ceiling], ['WALL_ZONE', wallZone], ['NEW_WALL', newWall], ['JOINERY', joinery], ['CEILING_OPENING', skylight], ['WALL_OPENING', wallOpening]])('parses a %s', (_kind, zone) => {
     const result = parse([zone]);
     expect(result.success).toBe(true);
     if (result.success) expect(result.data.designZones).toHaveLength(1);
   });
 
+  it('LV-8f-4: a malformed WALL_OPENING is rejected (never accepted as unknown), a newer field round-trips, bounds stay validator checks', () => {
+    for (const bad of [{ ...wallOpening, type: 'OPENING' }, { ...wallOpening, wallId: 'a:b' }, { ...wallOpening, width: 0 }, { ...wallOpening, along: -1 }, { ...wallOpening, createdByItemId: 'x'.repeat(65) }])
+      expect(parse([bad]).success).toBe(false);
+    expect(parse([{ ...wallOpening, width: 9, height: 9, future: { a: 1 } }]).success).toBe(true);
+    const kept = SceneDocumentSchema.parse(scene([{ ...wallOpening, future: 7 }])).designZones![0] as unknown as { future: number };
+    expect(kept.future).toBe(7);
+    expect(DESIGN_LIMITS.wallOpenings).toBe(8);
+  });
+
   it('keeps a layer through parse unchanged (round trip)', () => {
-    const zones = [floor, ceiling, wallZone, newWall, joinery, skylight];
+    const zones = [floor, ceiling, wallZone, newWall, joinery, skylight, wallOpening];
     const once = SceneDocumentSchema.parse(scene(zones));
     const twice = SceneDocumentSchema.parse(JSON.parse(JSON.stringify(once)));
     expect(twice.designZones).toEqual(once.designZones);
@@ -123,6 +133,11 @@ describe('LV-8 ADR-1 1b design layer schema', () => {
       const opening = { id: 'o1', along: 1, width: 0.9, height: 2, sillHeight: 0 };
       expect(need([{ ...wallZone, finish: undefined, opening }])).toEqual(['design-walls-v1', 'design-openings-v1']);
       expect(need([{ ...newWall, openings: [opening] }])).toEqual(['design-walls-v1', 'design-openings-v1']);
+    });
+    it('LV-8f-4: a WALL_OPENING needs only design-wall-openings-v1, independent of the walls and skylight keys', () => {
+      expect(need([wallOpening])).toEqual(['design-wall-openings-v1']);
+      expect(need([wallOpening, skylight])).toEqual(['design-openings-v1', 'design-wall-openings-v1']);
+      expect(SCENE_CAPABILITY_FLAGS['design-wall-openings-v1']).toBe('DESIGN_WALL_OPENINGS_ENABLED');
     });
     it('a zone colour also needs material-color-v1', () => {
       expect(need([wallZone])).toEqual(['material-color-v1', 'design-walls-v1']);
