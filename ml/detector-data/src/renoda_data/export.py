@@ -79,8 +79,9 @@ KNOWN_LICENCES = {
 _CC_URL = re.compile(r'https?://(?:www\.)?creativecommons\.org/(?:licenses/(by|by-sa)/\d+(?:\.\d+)?|'
                      r'publicdomain/(zero|mark)/1\.0)/?')
 # Commons-style names: CC0, Public domain, PD / PD-*, CC BY x.y, CC BY-SA x.y (also cc-by-sa-4.0).
+# Commons names may carry a ported (jurisdiction) suffix, e.g. 'CC BY-SA 3.0 es'; nc/nd tokens are refused earlier.
 _COMMONS = re.compile(r'(cc0(?: 1\.0)?|public domain|pd(?:-[a-z0-9.-]+)?|'
-                      r'cc[ -]by(-sa)?(?:[ -]\d+(?:\.\d+)?)?)')
+                      r'cc[ -]by(-sa)?(?:[ -]\d+(?:\.\d+)?(?: (?!nc|nd|sa)[a-z]{2})?)?)')
 
 
 def licence_kind(value):

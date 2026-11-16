@@ -6,10 +6,11 @@
 # the 3 new classes as negatives that nobody looked for).
 # exclude_classes_by_home is a guard only: E01 is not in owner.codes. Never list E02 (test home) there.
 # pass2_doubts is a path relative to the private root (copy of the era7 sidecar, same sha256).
-# TODO before the real export (not yet decided / needs server data):
+# Final values (2026-11-16):
 #   - public.train_total_cap = 10000 + 2300 (2026-11-16 measurement: `public prepare` with an uncapped total selected
 #     2287 train stairs images from manifest-era8; owner decision O4). The cache is keyed by this file's sha256.
-#   - public.holdout_dhashes (commented out below) needs the Commons holdout list under the private root.
+#   - public.holdout_dhashes: Commons stairs holdout list (155 entries, 17 Flickr ids, sha256 9a127455...), written by
+#     `public commons-holdout-list`; public train/val images near it are dropped (DETECTOR-ERA8-COMMONS-HOLDOUT-SPEC).
 classes:
   - refrigerator
   - oven
@@ -169,7 +170,7 @@ public:
   train_total_cap: 12300
   train_per_class_cap: 6000
   seed: 20261017
-  # holdout_dhashes: doubts/commons-holdout.json  # PLACEHOLDER name; enable once the Commons holdout list exists.
+  holdout_dhashes: doubts/commons-holdout.json
 exclude_origins: []
 strict_scope: true
 exclude_classes_by_home:
