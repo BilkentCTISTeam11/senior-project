@@ -284,3 +284,15 @@ remove of the last room has no 40P01, `moveSpace` and `sweepUser` soft-delete se
 names, foreign ids 404, cost equals the sum of each member's `GET /designs/:id` cost; Playwright: create set, "Tasarla" opens the editor, back, cost
 totals; phone card hidden without the capability. The create button is disabled while the request runs. `home-design@1` is published only when
 S1-S4 have all landed.
+
+## Editor team answers E1-E4 (2026-11-16, editor-light window, read from code at main 11-16; not owner approval)
+- **E1 yes.** `EditorShell` already takes an unused `topBar?: ReactNode` (EditorShell.tsx:62, rendered :190); EditorPage would read `?hd=` with
+  `useSearchParams` (store untouched) and pass a node. At 360 px the top row (y 12-56) is full and notices start at 68 px: a room strip needs its own
+  offset or another place, and its own `touch-action` (`useEditorGestureLock` cancels page-wide gestures). "Back to the home" follows EditorMenu's Link.
+- **E2 supported only with guards the editor team must add first:** the route switch does not remount EditorPage; `load()` resets most state but
+  not `cameraMode`, `sheet`, nor EditorPage's `outdated`, `autosaveOff`, `saveError`, `shareOpen`, `loadError`; `runSave` and an in-flight save's
+  `markSaved` have no designId check (a save of A could land under B's id). `flushDesignSave` never rejects, but `null` does not always mean saved:
+  a safe switch is `await flushDesignSave()`, then require `null` AND `!dirty`. The editor team adds the designId guards when S5 is picked.
+- **E3 yes**, copying `HomeStairsLayer`'s rules (Viewport.tsx ~225): no `userData`, raycast off, no shadows cast, owned and disposed geometry; phone
+  cost measured with `?perf=1`.
+- **E4 no plan.** The store is single-design throughout: keep one active design and draw neighbours read-only (§3 stands).
