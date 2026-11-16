@@ -520,8 +520,22 @@ async function s3(name) {
     count += await s3ConfigTemplates(client, refused, accepted);
     count += await s3ModularSystems(client, refused, accepted);
     count += await s3AssetDrape(client);
+    count += await s3StorageModuleTypes(client);
   } finally { await client.end(); }
   record('S3 row-level contract', 'ok', `${count} cases`);
+}
+
+/**
+ * CV3-09a: the five storage values of "ConfigModuleType" (20261120120000_cv3_storage_module_types) exist after the head migration, in
+ * the order of the Prisma enum and the scene-schema list (kitchen types first), and the values are castable.
+ */
+async function s3StorageModuleTypes(client) {
+  const labels = (await client.query("SELECT e.enumlabel FROM pg_enum e JOIN pg_type t ON t.oid = e.enumtypid WHERE t.typname = 'ConfigModuleType' ORDER BY e.enumsortorder")).rows.map((r) => r.enumlabel);
+  const storage = ['STORAGE', 'STORAGE_SLIDING', 'STORAGE_CORNER', 'STORAGE_FILLER', 'STORAGE_END_PANEL'];
+  if (JSON.stringify(labels.slice(-5)) !== JSON.stringify(storage) || labels.length !== 16)
+    throw new Error(`s3StorageModuleTypes: ConfigModuleType is ${labels.join(',')}`);
+  for (const value of storage) await client.query(`SELECT '${value}'::"ConfigModuleType"`);
+  return storage.length + 1;
 }
 
 /**
