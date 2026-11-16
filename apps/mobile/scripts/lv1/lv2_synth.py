@@ -56,6 +56,8 @@ class Case:
     applied: str = "walls"                       # 'none' writes a scan whose fit is unavailable
     expect: dict = field(default_factory=dict)   # free-form notes used by the scorer: min_below, min_unknown, ramps, levels, regions
     yaw_deg: float = YAW_DEG                     # session -> processed rotation: the angle of the cell lattice to the processed frame
+    band: object = None                          # (x, z) -> (p_unobserved, p_smear, p_hide_low): a riser band (shadow, intermediate-height and lip-hidden cells), see case_step_band
+    smear_mm: tuple = (180.0, 280.0)             # height range of a smeared cell of the band (single intermediate height)
 
 
 class Rigid:
@@ -189,6 +191,9 @@ def build_scan(case, noise=None, seed=1, fit_peak_cm=1.5, fit_mad_cm=0.8, segmen
                 continue
             if any(x0 <= cx <= x1 and z0 <= cz <= z1 for x0, z0, x1, z1 in case.patches) or rng.random() < noise.dropout:
                 continue
+            p_gone, p_smear, p_hide = case.band(cx, cz) if case.band else (0.0, 0.0, 0.0)
+            if p_gone and rng.random() < p_gone:
+                continue
             layers = {}
             for sx, sz in sub:
                 x, z = xf.apply((i + sx) * CELL, (j + sz) * CELL)
@@ -198,6 +203,10 @@ def build_scan(case, noise=None, seed=1, fit_peak_cm=1.5, fit_mad_cm=0.8, segmen
                     layers[h] = layers.get(h, 0.0) + w
             if not layers:
                 continue
+            if p_hide and len(layers) > 1 and rng.random() < p_hide:
+                layers = {max(layers): 1.0}               # the lip hides the lower floor from the sensor: no second mode
+            if p_smear and rng.random() < p_smear:
+                layers = {rng.uniform(*case.smear_mm): 1.0}
             n_total = rng.randint(1, 2) if rng.random() < noise.sparse else rng.randint(*noise.count_range)
             r = min(n_total, RESERVOIR)
             hs, ws = zip(*sorted(layers.items()))
@@ -367,6 +376,45 @@ def _rect_fn(x0, z0, x1, z1, h, base=0.0, floor_share=0.0):
             return [(h, 1.0 - floor_share)] + ([(base, floor_share)] if floor_share else [])
         return [(base, 1.0)]
     return f
+
+
+# A step seen through a riser band, with the statistics measured on the first real scan (numbers only): across a 30 cm step the grid has
+# no sharp boundary: on the low side a shadow band 25 cm wide where a quarter to a half of the cells are unobserved (the lip hides the
+# floor at its foot), on the high side a band 25 cm wide where a third to a half of the cells hold ONE intermediate height (180-280 mm); cells
+# straddling the lip keep one height (the lip hides the lower floor), so only about a fifth of them are mixed two-height cells. The step is 34 degrees off the room's z axis, not a lattice direction.
+STEP_BAND_ANGLE_DEG = 34.0
+STEP_BAND_LINE = ((3.0 - 1.8 * math.tan(math.radians(STEP_BAND_ANGLE_DEG)), 0.0), (3.0 + 1.8 * math.tan(math.radians(STEP_BAND_ANGLE_DEG)), ROOM_D))
+
+
+STEP_BAND_WIGGLE_M, STEP_BAND_WAVELENGTH_M = 0.05, 1.6     # the real boundary is not a ruled line: it meanders by +-5 cm over about 1.6 m
+
+
+def _step_band_offset(x, z, p=STEP_BAND_LINE[0], q=STEP_BAND_LINE[1]):
+    """Signed distance (m) of a point from the (meandering) step line, positive on the raised side (+x)."""
+    ln = math.hypot(q[0] - p[0], q[1] - p[1])
+    across = -((q[0] - p[0]) * (z - p[1]) - (q[1] - p[1]) * (x - p[0])) / ln
+    along = ((q[0] - p[0]) * (x - p[0]) + (q[1] - p[1]) * (z - p[1])) / ln
+    return across - STEP_BAND_WIGGLE_M * math.sin(2 * math.pi * along / STEP_BAND_WAVELENGTH_M + 0.6)
+
+
+def step_band_model(x, z):
+    o = _step_band_offset(x, z)
+    hide = 0.8 if -0.05 <= o < 0.10 else 0.0          # straddling cells keep one height: mixed two-height cells stay near 20 % there
+    if -0.25 <= o < 0.0:
+        return 0.25 + (o + 0.25) / 0.25 * 0.25, 0.0, hide   # shadow: 0.25 at the outer edge, 0.5 at the lip
+    if 0.0 <= o < 0.05:
+        return 0.25, 0.30, hide
+    if 0.05 <= o < 0.20:
+        return 0.04, 0.40, hide if o < 0.10 else 0.0
+    if 0.20 <= o < 0.25:
+        return 0.0, 0.15, 0.0
+    return 0.0, 0.0, 0.0
+
+
+def case_step_band():
+    side = lambda x, z: _step_band_offset(x, z) >= 0
+    return Case("step_band", lambda x, z: [(300.0 if side(x, z) else 0.0, 1.0)], band=step_band_model,
+                truth=[{"elev": 0.30, "inside": side, "edge": STEP_BAND_LINE}])
 
 
 def case_flat():
@@ -609,7 +657,7 @@ def case_table_shadow():
 
 CASES = {"platform45": case_platform45, "sunken_mid": case_sunken_mid, "sunken_small": case_sunken_small, "sunken_big": case_sunken_big, "strip": case_strip, "rot33": case_rot33, "lroom": case_lroom,
          "tub": case_tub, "tray": case_tray, "sofa": case_sofa, "sofa_fp": lambda: case_sofa(True), "counter": case_counter,
-         "stairs_11": case_stairs_11, "salon_owner": case_salon_owner, "table_shadow": case_table_shadow, "salon_aligned": case_salon_aligned, "thin": case_thin, "blind_part": case_blind, "blind_full": lambda: case_blind(True), "stool": case_stool, "flat": case_flat, "salon": case_salon, "salon_diag": case_salon_diag, "podium": case_podium,
+         "stairs_11": case_stairs_11, "salon_owner": case_salon_owner, "table_shadow": case_table_shadow, "salon_aligned": case_salon_aligned, "thin": case_thin, "blind_part": case_blind, "blind_full": lambda: case_blind(True), "stool": case_stool, "flat": case_flat, "salon": case_salon, "salon_diag": case_salon_diag, "step_band": case_step_band, "podium": case_podium,
          "sill": case_sill, "rug": case_rug, "table": case_table, "table_fp": lambda: case_table(True), "bed": case_bed,
          "bed_fp": lambda: case_bed(True), "stairs": case_stairs, "stairs_wide": lambda: case_stairs(True), "patches": case_patches,
          "ramp": case_ramp, "two": case_two, "poor_fit": case_poor_fit, "box": case_box, "bench": case_bench,
@@ -621,7 +669,7 @@ CASES = {"platform45": case_platform45, "sunken_mid": case_sunken_mid, "sunken_s
 ACCEPT_MAD = 8.0
 SCENARIOS = {
     "flat": ("flat", {}), "salon": ("salon", {}), "salon_aligned": ("salon_aligned", {}), "salon_diag": ("salon_diag", {}),
-    "salon_owner": ("salon_owner", {}), "rot33": ("rot33", {}), "lroom": ("lroom", {}), "podium": ("podium", {}),
+    "salon_owner": ("salon_owner", {}), "step_band": ("step_band", {"smear": 0.15}), "rot33": ("rot33", {}), "lroom": ("lroom", {}), "podium": ("podium", {}),
     "sunken_mid": ("sunken_mid", {}), "sunken_small": ("sunken_small", {}), "sunken_big": ("sunken_big", {}), "tub": ("tub", {}), "tray": ("tray", {}),
     "ramp": ("ramp", {}), "two": ("two", {}), "patches": ("patches", {}), "table_shadow": ("table_shadow", {}),
     "salon_drop15": ("salon", {"dropout": 0.15}), "salon_drop30": ("salon", {"dropout": 0.30}), "strip": ("strip", {"dropout": 0.01}),

@@ -50,18 +50,19 @@ def check_block(tc, block):
     tc.assertEqual((block["version"], block["frame"]), (1, "processed"))
     tc.assertEqual(set(block["sampling"]), {"cell", "stride", "frames", "seconds", "reducedRateSeconds", "segments", "cellCapHit"})
     tc.assertEqual(set(block["alignment"]), {"applied", "wallPeak", "wallMad", "matchedFraction", "degenerate", "floorY", "floorYSession",
-                                             "liveToProcessedDy", "floorDelta"})
-    tc.assertIn(block["alignment"]["applied"], ("walls", "wallsRefined", "none"))
+                                             "liveToProcessedDy", "floorDelta", "evidence", "pointShare", "medianPeak", "normalSpan", "wallsUsed",
+                                             "wallsExcluded"})
+    tc.assertIn(block["alignment"]["applied"], ("live", "processed", "none"))
     tc.assertIsInstance(block["alignment"]["degenerate"], bool)
     if block["alignment"]["floorDelta"] is not None:
         num(block["alignment"]["floorDelta"])
     if "floor" not in block:
         return
     f = block["floor"]
-    tc.assertEqual(set(f), {"analysis", "baseOffset", "noiseMad", "coverage", "unplaced", "levels", "regions", "ramps", "belowResolution",
+    tc.assertEqual(set(f), {"analysis", "baseOffset", "noiseMad", "coverage", "coverageBaseAndTop", "unplaced", "levels", "regions", "ramps", "belowResolution",
                             "unknown", "boxChecks"})
     tc.assertEqual(f["analysis"], "lv2-1")
-    for k in ("baseOffset", "noiseMad", "coverage"):
+    for k in ("baseOffset", "noiseMad", "coverage", "coverageBaseAndTop"):
         num(f[k])
     tc.assertTrue(0 <= f["coverage"] <= 1 and f["noiseMad"] >= 0)
     tc.assertIsInstance(f["unplaced"], bool)
@@ -156,7 +157,7 @@ class SyntheticCases(unittest.TestCase):
     def test_alignment_and_sampling_come_from_the_scan(self):
         _, raw, block, _ = run("salon")
         a, s = block["alignment"], block["sampling"]
-        self.assertEqual((a["applied"], a["degenerate"]), ("walls", False))
+        self.assertEqual((a["applied"], a["degenerate"]), ("live", False))
         self.assertAlmostEqual(a["floorY"], synth.FLOOR_Y)
         self.assertAlmostEqual(a["liveToProcessedDy"], 0.01)
         self.assertAlmostEqual(a["floorYSession"], synth.FLOOR_Y - 0.01)
@@ -488,7 +489,7 @@ class SyntheticCases(unittest.TestCase):
 
     def test_refine_selects_the_refined_fit(self):
         _, _, block, _ = run("salon", refine=True)
-        self.assertEqual(block["alignment"]["applied"], "wallsRefined")
+        self.assertEqual(block["alignment"]["applied"], "processed")
         self.assertAlmostEqual(block["alignment"]["wallPeak"], 0.009)             # registration.processed.after
         self.assertEqual(len(block["floor"]["regions"]), 1)
 
@@ -576,6 +577,143 @@ class GeneratorRealism(unittest.TestCase):
         self.assertLess(run("table_shadow")[2]["floor"]["coverage"], run("salon")[2]["floor"]["coverage"])
 
 
+class Rev4FirstRealScan(unittest.TestCase):
+    """Rev 4 (first real scan, 2026-11-16): the alignment gate on per-wall aggregates, the step edge through a riser band, the coverage
+    definition. Every number here is a seeded model or a made-up aggregate; nothing is copied from a scan."""
+
+    @staticmethod
+    def wall(i, matched, peak, mad=1.0):
+        return {"id": i, "matched": matched, "peakCm": peak, "madCm": mad}
+
+    GEO = {0: ((0.0, 0.0), (4.0, 0.0)), 1: ((0.5, 1.3), (3.5, 1.3)), 2: ((0.0, 5.0), (4.0, 5.0)), 3: ((0.0, 0.0), (0.0, 5.0)), 4: ((0.0, 2.0), (0.0, 4.0))}
+
+    def test_a_parallel_wall_alias_is_an_outlier_and_the_partner_is_information(self):
+        # w0's cluster sits 1.28 m off: w1's surface (1.3 m away, overlapping). The consensus of w1, w2, w3 carries the fit.
+        good = [self.wall(1, 900, 0.5), self.wall(2, 3000, -1.0), self.wall(3, 2500, 1.5)]
+        g = lv2.alignment_gate([self.wall(0, 1500, 128.0)] + good, self.GEO)
+        self.assertTrue(g["passed"], g["failed"])
+        self.assertEqual([(e["id"], e["reason"], e["partner"]) for e in g["excluded"]], [(0, "outlier", 1)])
+        self.assertEqual(g["used"], [1, 2, 3])
+        self.assertAlmostEqual(g["normalSpan"], 90.0, delta=0.1)
+        # with no wall near the cluster it is the same outlier, no partner: the decision never depended on one
+        g = lv2.alignment_gate([self.wall(0, 1500, 128.0 + 100 * lv2.ALIGN_ALIAS_TOL_M + 40)] + good, self.GEO)
+        self.assertTrue(g["passed"])
+        self.assertEqual([(e["id"], e["reason"], e["partner"]) for e in g["excluded"]], [(0, "outlier", None)])
+
+    def test_a_consistent_offset_from_a_non_wall_surface_is_an_outlier(self):
+        # a cabinet face 31 cm in front of w4: 2429 points, MAD 0.7 cm, not 0.5 m, no parallel wall there
+        walls = [self.wall(0, 1300, 1.0), self.wall(1, 900, -2.0), self.wall(3, 2500, 1.5), self.wall(4, 2429, -31.0, 0.7)]
+        g = lv2.alignment_gate(walls, self.GEO)
+        self.assertEqual([(e["id"], e["reason"], e["partner"]) for e in g["excluded"]], [(4, "outlier", None)])
+        self.assertTrue(g["passed"], g["failed"])
+        self.assertAlmostEqual(g["share"], 4700 / 7129, places=3)
+
+    def test_too_few_inliers_or_a_wide_median_or_parallel_only_inliers_refuse(self):
+        good = [self.wall(1, 900, 0.5), self.wall(2, 3000, -1.0), self.wall(3, 2500, 1.5)]
+        g = lv2.alignment_gate([self.wall(0, 9000, 40.0)] + good, self.GEO)               # the outlier holds the majority of the points
+        self.assertFalse(g["passed"])
+        self.assertEqual(g["failed"], ["inlier share"])
+        g = lv2.alignment_gate([self.wall(0, 300, 4.5), self.wall(2, 2000, 4.5), self.wall(3, 2000, 4.5)], self.GEO)
+        self.assertEqual(g["failed"], ["median peak"])                                    # inliers (<= 5 cm) but a median over 3 cm
+        g = lv2.alignment_gate([self.wall(0, 2000, 1.0), self.wall(2, 3000, -1.0), self.wall(3, 400, 80.0)], self.GEO)   # w0, w2 parallel; w3 an outlier
+        self.assertEqual(g["failed"], ["normal span"])
+        self.assertEqual(g["normalSpan"], 0.0)
+        g = lv2.alignment_gate([self.wall(0, 2000, 1.0), self.wall(2, 3000, -1.0)], None, normal_span=89.0)    # no geometry: the fit's own span
+        self.assertTrue(g["passed"])
+        self.assertIn("normal span", lv2.alignment_gate([self.wall(0, 2000, 1.0)], None, normal_span=10.0)["failed"])
+        self.assertIn("matched fraction", lv2.alignment_gate(good, self.GEO, matched_fraction=0.3)["failed"])
+        self.assertFalse(lv2.alignment_gate("x", None)["passed"])                         # garbage never raises
+
+    def test_small_and_unmeasured_walls_do_not_vote_and_are_reported(self):
+        walls = [self.wall(0, 199, 1.0), self.wall(1, 4000, 2.0), {"id": 2, "matched": 500, "peakCm": None, "madCm": 1.0}, self.wall(3, 800, 1.0)]
+        g = lv2.alignment_gate(walls, self.GEO)
+        self.assertEqual([(e["id"], e["reason"]) for e in g["excluded"]], [(0, "small"), (2, "unmeasured")])
+        self.assertEqual(g["used"], [1, 3])
+        self.assertAlmostEqual(g["share"], 4800 / 5499, places=3)
+
+    def test_the_registration_chooses_the_candidate_with_the_larger_inlier_share(self):
+        _, raw, _, _ = run("salon")
+        raw = json.loads(json.dumps(raw))
+        reg = raw["probe"]["level"]["registration"]
+        reg["live"]["normalSpanDeg"] = reg["processed"]["normalSpanDeg"] = 89
+        wf = lambda peaks, n=400, frac=0.7: {"matched": len(peaks) * n, "matchedFraction": frac, "rmsCm": 2.0,
+                                             "walls": [{"id": i, "matched": n, "matchedFraction": 0.8, "peakCm": p, "madCm": 1.0} for i, p in enumerate(peaks)]}
+        reg["processed"]["before"] = wf([36.0] * 4)          # the app's fit is 36 cm off against the processed walls ...
+        reg["processed"]["after"] = wf([1.0, 1.0, 1.0, 40.0])   # ... the refit has one bad wall (3 of 4 inliers)
+        reg["live"]["after"] = wf([1.5, 1.0, 1.0, 1.0, 1.0, 130.0], frac=0.7)
+        block, _ = replay.regions_block(raw)
+        a = block["alignment"]
+        self.assertEqual((a["applied"], a["evidence"], a["wallsUsed"]), ("live", "live.after", 5))      # 5/6 beats 3/4
+        self.assertEqual([(e["id"], e["reason"]) for e in a["wallsExcluded"]], [(5, "outlier")])
+        self.assertAlmostEqual(a["pointShare"], 5 / 6, places=3)
+        self.assertAlmostEqual(a["normalSpan"], 89.0)
+        self.assertFalse(block["floor"]["unplaced"])
+        for refine, ev in ((False, "processed.before"), (True, "processed.after")):
+            b, _ = replay.regions_block(raw, refine)
+            self.assertEqual((b["alignment"]["applied"], b["floor"]["unplaced"]) if ev == "processed.before" else b["alignment"]["applied"],
+                             ("none", True) if ev == "processed.before" else "processed")      # B: 3 of 4 inliers pass on its own
+        check_block(self, block)
+        reg["live"]["after"] = wf([1.5, 1.0, 130.0, 130.0, 130.0, 130.0])
+        reg["processed"]["after"] = wf([1.0, 40.0, 40.0, 40.0])
+        c, _ = replay.regions_block(raw)
+        self.assertEqual((c["alignment"]["applied"], c["floor"]["unplaced"]), ("none", True))
+        check_block(self, c)
+
+    def test_a_long_step_through_a_riser_band_is_one_edge(self):
+        truth = synth.STEP_BAND_LINE
+        tl = math.hypot(truth[1][0] - truth[0][0], truth[1][1] - truth[0][1])
+        for seed in (1, 2, 3, 4):
+            case = synth.CASES["step_band"]()
+            raw = synth.build_scan(case, synth.Noise(cell_mad_mm=8.0, smear=0.15), seed)
+            block, _ = replay.regions_block(raw, False)
+            regions = block["floor"]["regions"]
+            self.assertEqual(len(regions), 1, seed)
+            edges = regions[0]["edges"]
+            self.assertEqual(len(edges), 1, (seed, edges))
+            e = edges[0]
+            length = math.hypot(e["b"][0] - e["a"][0], e["b"][1] - e["a"][1])
+            ang = math.degrees(math.atan2(e["b"][1] - e["a"][1], e["b"][0] - e["a"][0])) % 180
+            self.assertGreaterEqual(length, 0.9 * tl, (seed, length))
+            self.assertAlmostEqual(ang, synth.STEP_BAND_ANGLE_DEG + 22.0, delta=3.0)      # 56 degrees to x: 34 degrees off the room's z axis
+            self.assertGreaterEqual(e["observed"], 0.9)
+            self.assertEqual(regions[0]["confidence"], "HIGH")
+            sc = synth.score(case, block)
+            self.assertTrue(sc["ok"], sc["reasons"])
+
+    def test_the_old_edge_rules_fragment_the_same_step(self):
+        # the pre-Rev-4 constants (sharp-boundary assumptions) on the same seeded case: shorter edges, lower `observed`, a lower confidence
+        saved = (lv2.EDGE_SHADOW_CELLS, lv2.EDGE_INLIER_M, lv2.EDGE_COVER_M, lv2.EDGE_BAND_DUP_M)
+        truth = synth.STEP_BAND_LINE
+        tl = math.hypot(truth[1][0] - truth[0][0], truth[1][1] - truth[0][1])
+        try:
+            lv2.EDGE_SHADOW_CELLS, lv2.EDGE_INLIER_M, lv2.EDGE_COVER_M, lv2.EDGE_BAND_DUP_M = 0, 0.04, 0.05, 0.0
+            worst = []
+            for seed in (1, 2, 4):
+                raw = synth.build_scan(synth.CASES["step_band"](), synth.Noise(cell_mad_mm=8.0, smear=0.15), seed)
+                r = replay.regions_block(raw, False)[0]["floor"]["regions"][0]
+                es = r["edges"]
+                worst.append((max((math.hypot(e["b"][0] - e["a"][0], e["b"][1] - e["a"][1]) for e in es), default=0.0) / tl,
+                              max((e["observed"] for e in es), default=0.0)))
+            self.assertTrue(any(l < 0.9 for l, _ in worst) and all(o < 0.9 for _, o in worst), worst)
+        finally:
+            lv2.EDGE_SHADOW_CELLS, lv2.EDGE_INLIER_M, lv2.EDGE_COVER_M, lv2.EDGE_BAND_DUP_M = saved
+
+    def test_coverage_counts_floor_levels_and_not_furniture(self):
+        f = run("salon")[2]["floor"]
+        self.assertEqual(f["coverage"], f["coverageBaseAndTop"])                          # one offered level: the two definitions agree
+        self.assertGreater(f["coverage"], 0.9)
+        two = run("two")[2]["floor"]                                                       # a second, lower platform (15 cm) is a floor level too
+        self.assertGreater(two["coverage"], two["coverageBaseAndTop"])
+        self.assertTrue(all(r["confidence"] != "LOW" for r in two["regions"]))
+        sofa = run("sofa_fp")[2]["floor"]                                                   # a sofa seat is a LOW region: not floor
+        self.assertTrue(all(r["confidence"] == "LOW" for r in sofa["regions"]))
+        self.assertEqual(sofa["coverage"], sofa["coverageBaseAndTop"])
+        self.assertLess(sofa["coverage"], run("flat")[2]["floor"]["coverage"])
+        raw = run("salon")[1]
+        diag = replay.regions_block(raw)[1]
+        self.assertGreaterEqual(diag["coverage_any_usable"], f["coverage"])
+
+
 class Robustness(unittest.TestCase):
     def test_garbage_never_raises(self):
         junk = [None, 0, "x", [], {}, {"probe": None}, {"probe": {"level": None}}, {"probe": {"level": {"grid": None}}},
@@ -616,7 +754,7 @@ class Robustness(unittest.TestCase):
 
     def test_empty_and_tiny_inputs_in_the_core(self):
         ident = synth.Rigid()
-        al = {"applied": "walls"}
+        al = {"applied": "live"}
         for cells in ({}, {(0, 0): {}}, {(0, 0): {"upCount": 5, "upMedianMm": 0, "upMadMm": 1, "upLow": None, "upHigh": None}},
                       {(i, j): {"upCount": 5, "upMedianMm": 0, "upMadMm": 1, "upLow": None, "upHigh": None} for i in range(5) for j in range(5)},
                       {(i, j): {"upCount": float("inf"), "upMedianMm": float("nan"), "upMadMm": 1} for i in range(5) for j in range(5)}):
@@ -628,7 +766,7 @@ class Robustness(unittest.TestCase):
             check_block(self, block)
         # an internal failure is contained and reported, never raised
         block, diag = lv2.extract({(0, 0): {"upCount": 9, "upMedianMm": 0, "upMadMm": 1}}, 0.05, object(), [(0, 0), (9, 0), (9, 9), (0, 9)], [], [],
-                                  {"applied": "walls"}, {})
+                                  {"applied": "live"}, {})
         self.assertNotIn("floor", block)
         self.assertTrue(diag["error"])
 
@@ -698,7 +836,7 @@ class CommandLine(unittest.TestCase):
             self.assertEqual(json.load(f), block)
         self.assertEqual(len(block["floor"]["regions"]), 1)
         self.assertIn("region 0: +30", out)
-        self.assertEqual(block, json.loads(json.dumps(run("salon")[2])))          # the CLI and regions_block agree
+        self.assertEqual(block, json.loads(json.dumps(run("salon", refine=None)[2])))          # the CLI and regions_block agree
 
     def test_output_without_the_flag_is_unchanged(self):
         plain = self.cli(self.path).stdout

@@ -1255,11 +1255,31 @@ def scan_floor_polygon(raw):
     return best
 
 
-def regions_block(raw, refine=False):
+def _gate_candidates(level, xf0, geometry, refine):
+    """Rev 4: the fits the alignment gate may accept, as [(applied, evidence, xf, section, geometry, degenerate, normalSpanDeg)] (the gate takes the passing one with the larger inlier share):
+    A ('live', processed.before): the app's live->processed fit, judged against the processed walls; B ('processed', processed.after): that fit
+    plus the depth-to-processed-walls refinement; C ('live', live.after): the same placement judged in the live frame (depth against the live
+    walls after the depth fit; no live wall geometry is in the dump). refine False: A only (the old default); True: B only; None: A, C, B."""
+    proc = get(level, "registration", "processed") or {}
+    live = get(level, "registration", "live") or {}
+    fit = fit_from(proc)
+    out = []
+    if refine is not True and xf0 is not None and proc.get("available") is not False:
+        out.append(("live", "processed.before", xf0, get(proc, "before") or {}, geometry, bool(proc.get("fitDegenerate")), proc.get("normalSpanDeg")))
+    if refine is None and xf0 is not None and live.get("available") and fit_from(live) is not None:
+        out.append(("live", "live.after", xf0, get(live, "after") or {}, None, bool(live.get("fitDegenerate")), live.get("normalSpanDeg")))
+    if refine is not False and xf0 is not None and fit is not None and not proc.get("fitDegenerate"):
+        out.append(("processed", "processed.after", xf0.then(fit), get(proc, "after") or {}, geometry, False, proc.get("normalSpanDeg")))
+    return out
+
+
+def regions_block(raw, refine=None):
     """LV-2a: (architecture block, diagnostics) of a raw scan, the path `--regions` takes. Never raises: a scan without a usable grid
-    gives a block with no `floor` section. Frames and placement as the other sections (session -> processed fit, --refine);
-    `alignment.applied` is 'none' when there is no fit or the measured fit fails G-R's limits (a fit with no measured wall numbers is
-    not trusted either), 'walls' for the app's fit and 'wallsRefined' with --refine."""
+    gives a block with no `floor` section. Frames and placement as the other sections (session -> processed fit). The alignment is decided by
+    `lv2_floor.alignment_gate` on the per-wall aggregates of `registration` (a consensus of the inlier walls; the others are reported in
+    `alignment.wallsExcluded`): `applied` is 'none' when there is no fit or no candidate passes, 'live' for the app's fit and 'processed' for
+    that fit plus the depth refinement. `refine`: None chooses (the passing candidate of `_gate_candidates` with the larger inlier share), False only the app's fit
+    against the processed walls, True only the refined one (`--refine`)."""
     lv2 = _lv2_floor()
     try:
         level = get(raw, "probe", "level") or {}
@@ -1273,30 +1293,36 @@ def regions_block(raw, refine=False):
         diag["notes"] = ["unsupported grid version %r" % (level.get("version"),)]
         return block, diag
     try:
-        xf = fit_from(get(level, "placement", "liveToProcessed"))
-        refined = False
-        if xf is not None and refine and fit_from(get(level, "registration", "processed")) is not None \
-                and not get(level, "registration", "processed", "fitDegenerate"):
-            xf, refined = xf.then(fit_from(get(level, "registration", "processed"))), True
-        which = "after" if refined else "before"
-        parts = fit_parts(level, which)
-        proc = get(level, "registration", "processed") or {}
-        matched = get(proc, which, "matchedFraction")
-        measured = "wallPeak" in parts and "wallMad" in parts and _num(matched)
-        good = measured and parts["wallPeak"] <= lv2.G_R_PEAK_MAX_M and parts["wallMad"] <= lv2.G_R_MAD_MAX_M and matched >= lv2.G_R_MATCHED_MIN
-        applied = "none" if xf is None or not good else ("wallsRefined" if refined else "walls")
+        xf0 = fit_from(get(level, "placement", "liveToProcessed"))
+        scan = scan_walls(raw) if isinstance(raw, dict) else []
+        geometry = {w[0]: (w[1], w[2]) for w in scan if not w[3]}
+        gate, chosen = None, None
+        for applied, evidence, xf_c, section, geo, degenerate, span in _gate_candidates(level, xf0, geometry, refine):
+            matched = section.get("matchedFraction")
+            g = lv2.alignment_gate(section.get("walls") or [], geo, matched, span)
+            g.update(applied=applied, evidence=evidence, matched=matched, degenerate=degenerate, xf=xf_c)
+            if gate is None:
+                gate = g
+            if g["passed"] and (chosen is None or (g["share"], -g["medianPeak"]) > (chosen["share"], -chosen["medianPeak"])):
+                chosen = g     # the larger inlier share wins, a tie the smaller median
+        if chosen:
+            gate = chosen
+        xf = chosen["xf"] if chosen else (xf0 if gate is None else gate["xf"])
+        applied = chosen["applied"] if chosen else "none"
         fy = get(level, "placement", "floorYProcessed")
-        dy = (get(level, "placement", "liveToProcessed", "translationCm") or [0, 0, 0])[1] / 100 if xf is not None else 0.0
-        align = {"applied": applied, "wallPeak": parts.get("wallPeak", 0.0), "wallMad": parts.get("wallMad", 0.0),
-                 "matchedFraction": matched if _num(matched) else 0.0, "degenerate": bool(parts.get("degenerate", False)),
+        dy = (get(level, "placement", "liveToProcessed", "translationCm") or [0, 0, 0])[1] / 100 if xf0 is not None else 0.0
+        g = gate or {}
+        align = {"applied": applied, "wallPeak": g.get("maxPeak", 0.0), "wallMad": g.get("maxMad", 0.0),
+                 "matchedFraction": g["matched"] if _num(g.get("matched")) else 0.0, "degenerate": bool(g.get("degenerate", False)),
                  "floorY": fy if _num(fy) else 0.0, "floorYSession": get(level, "placement", "floorYSession", default=(fy or 0.0) - dy),
-                 "liveToProcessedDy": dy}
+                 "liveToProcessedDy": dy, "evidence": g.get("evidence", "none"), "pointShare": g.get("share", 0.0),
+                 "medianPeak": g.get("medianPeak", 0.0), "normalSpan": g.get("normalSpan", 0.0), "wallsUsed": len(g.get("used", [])), "wallsExcluded": g.get("excluded", [])}
         stats = get(level, "gridStats") or {}
         sampling = {"cell": cell, "stride": level.get("stride", 0), "frames": stats.get("framesUsed", 0), "seconds": level.get("durationSeconds", 0.0),
                     "reducedRateSeconds": 0.0, "cellCapHit": level.get("cellCapHit", False),
                     "segments": 1 + int(level["restarts"]) if _num(level.get("restarts")) and 0 <= level["restarts"] <= 1000
                     else 2 if level.get("interrupted") else 1}
-        walls = [(w[1], w[2]) for w in scan_walls(raw) if not w[3]] if isinstance(raw, dict) else []
+        walls = [(w[1], w[2]) for w in scan if not w[3]]
         objects = scan_objects(raw, fy if _num(fy) else 0.0) if isinstance(raw, dict) else []
         poly = scan_floor_polygon(raw)
     except (KeyError, TypeError, ValueError, IndexError, AttributeError, ZeroDivisionError):
@@ -1305,7 +1331,7 @@ def regions_block(raw, refine=False):
 
 
 def print_regions(raw, refine, out_path):
-    block, diag = regions_block(raw, refine)
+    block, diag = regions_block(raw, True if refine else None)
     print("\n== 5. regions (LV-2a, provisional thresholds, SYNTHETIC-tested only; analysis lv2-1)")
     print(json.dumps(block, sort_keys=True, separators=(",", ":")) if block is not None else "null  (block dropped: %s)" % diag.get("dropped"))
     floor = (block or {}).get("floor")
@@ -1322,6 +1348,13 @@ def print_regions(raw, refine, out_path):
                   "edges %d %s, low rules %s" % (i, r["elevation"] * 100, r["area"], r["confidence"], r["coverage"], r["wallContact"],
                                                  r["objectOverlap"], r["floorBeneath"], r["reachable"], len(r["edges"]), d["edgeEvidence"], d["lowRules"]))
         print("ramps %d, unknown patches %d, box checks %d" % (len(floor["ramps"]), len(floor["unknown"]), len(floor["boxChecks"])))
+    if block is not None:
+        al = block["alignment"]
+        print("alignment: applied=%s on %s; %d inlier walls, share %.2f, median |peak| %.1f cm, span %.0f deg, worst |peak| %.1f cm, worst MAD %.1f cm" % (
+            al["applied"], al["evidence"], al["wallsUsed"], al["pointShare"], al["medianPeak"] * 100, al["normalSpan"], al["wallPeak"] * 100, al["wallMad"] * 100))
+        for e in al["wallsExcluded"]:
+            print("  excluded wall %d: %s (%d points, peak %s cm%s)" % (e["id"], e["reason"], e["matched"],
+                  "%.1f" % (e["peak"] * 100) if e["peak"] is not None else "n/a", ", aliased with wall %d" % e["aliasedWith"] if e["aliasedWith"] is not None else ""))
     if out_path:
         with open(out_path, "w", encoding="utf-8") as f:
             json.dump(block, f, sort_keys=True, indent=1)

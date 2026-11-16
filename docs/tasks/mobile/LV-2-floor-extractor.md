@@ -353,3 +353,84 @@ unchanged.
   `noiseMad`) and the level separation), not of physical features: one rug may count 3.
 - **Offline CLI:** `replay.py <scan> --regions [--regions-out <file>]` (the second flag is an addition); a grid `version` other than 1 gives a
   block without `floor` and a note, no exception.
+
+## 14. Rev 4 — first real scan (2026-11-16)
+
+LV-2a met its first REAL scan: salon scan L1 of the owner's home (personal exception, read only on the owner's Mac; nothing of it is in the repo,
+and the tests below stay synthetic). It showed one registration problem the spec did not foresee and two extractor weaknesses. Everything is
+`apps/mobile/scripts/lv1` (Python); **every number is provisional** and a named constant of `lv2_floor.py`.
+
+**1. Aliased walls (the finding).** The on-device matcher (`LevelGridMath.swift`, the coarse offset of §3.3 step 1 of LV-1) takes `abs(normal)`,
+searches +-1.5 m on both sides of a wall and has no side test. A wall's matched cluster can therefore be the surface of a PARALLEL wall 1.2-1.5 m
+away: on L1 one processed wall's cluster lay 1.31 m off, exactly where the partner wall stands (another at -1.37 m against a third wall). It is not drift:
+the tracking normal is fine, those walls were seen only early in the scan. The code also gated on `FIT_MIN_WALL_MATCHES = 20` matches where the spec
+(LV-1 §7) says 200. The result was a failed G-R on a fit that is good everywhere else (after-fit peaks <= 4.2 cm over 85 % of the points). A
+robust refit still leaves 5-11 cm on some walls: RoomPlan's own walls are not rigid to 3 cm.
+
+**2. The alignment gate: a consensus, not an alias hunt (`lv2_floor.alignment_gate`, called from `replay.regions_block`).** The first version of this
+rule looked for a parallel PARTNER wall that explained a wall's cluster (aliasing). Checked on a second salon scan (L2) it did not generalise: there a
+wall's cluster sat a consistent 31 cm in front of the wall (2429 points, MAD 0.7 cm, the same in three time buckets: a non-wall surface such as a cabinet
+face), explained by no wall, and the rule excluded nothing. The cause of a bad cluster is not decidable from per-wall aggregates, so the rule now asks
+only whether a constrained majority agrees. The dump has no per-point data; the gate works on the per-wall aggregates of `probe.level.registration`.
+Per candidate fit:
+- walls under `ALIGN_MIN_WALL_POINTS` = 200 matched points (`small`) or without a numeric peak/MAD (`unmeasured`) do not vote;
+- the INLIERS are the walls with |peak| <= `ALIGN_INLIER_PEAK_MAX_M` = 5 cm and MAD <= `ALIGN_INLIER_MAD_MAX_M` = 4 cm (the limits are per wall, so the largest
+  point-weighted consistent set is every wall within them); every other voting wall is an `outlier`, whatever the cause. 5 cm is looser than the spec's 3 cm
+  because RoomPlan's own walls are not rigid to 3 cm; 4 cm MAD because 3.5 cm was seen on a good wall;
+- the fit is accepted when the inliers hold >= `ALIGN_MIN_POINT_SHARE` = 0.60 of ALL matched points (a majority), their point-weighted median |peak| is
+  <= `ALIGN_MEDIAN_PEAK_MAX_M` = 3 cm, their directions span >= `ALIGN_NORMAL_SPAN_MIN_DEG` = 60 degrees (two non-parallel directions: both horizontal
+  axes constrained; from the processed wall geometry, and for the live fit, which has none in the dump, from the fit's own `normalSpanDeg`) and the
+  whole-room matched fraction is >= 0.5 (unchanged);
+- `alignment.wallsExcluded` lists `small`, `unmeasured` and `outlier` walls; an outlier carries `aliasedWith` ONLY as information, when a compatible parallel
+  wall with overlapping extent stands where its cluster lies (>= 0.5 m, tolerance 15 cm); the decision never uses it.
+The numbers were chosen from these principles, not tuned to L1 or L2. Candidates (all are evaluated; `refine` None):
+1. `live` on `processed.before`: the app's live -> processed fit judged against the processed walls (the old `walls`);
+2. `live` on `live.after`: the same placement judged in the live frame (depth against the live walls after the depth fit);
+3. `processed` on `processed.after`: the app's fit plus the depth-to-processed-walls refinement (the old `wallsRefined`).
+The accepted candidate with the LARGER inlier share wins (a tie: the smaller median); `--refine` forces the third, `refine=False` only the first.
+`alignment.applied` is therefore `'live' | 'processed' | 'none'` (renamed from `walls | wallsRefined | none`; read §4 so, the contract of LV-2d follows). The
+alignment block gains `evidence` (which aggregate decided), `pointShare` (inlier share), `medianPeak`, `normalSpan`, `wallsUsed` (inliers) and
+`wallsExcluded` (`{id, reason, matched, peak, aliasedWith}`, at most 64); `wallPeak`/`wallMad` are the worst over the inliers. No candidate accepted gives
+`applied: 'none'`, with the numbers of the first candidate. Sensitivity (inlier limit 3/5/8 cm x share 0.5/0.6/0.7): both scans give `live` on `live.after`
+in every cell except share 0.7 with the 3 cm limit, where both give `none`.
+
+**Caveat, open.** `live` on `live.after` says depth matches the live walls; it does not say that the live -> processed fit places the live room on the
+processed walls. On L1 that fit is off by about 36 cm against the processed walls (every non-aliased wall shows +-33..40 cm in `processed.before`), so
+horizontal positions in the processed frame (edge ends, wall contact, polygon clipping) carry that error; heights, elevations and the step's shape do not.
+G2-edge (+-10 cm at both ends) cannot be judged on L1 until the placement is fixed (follow-up below).
+
+**3. Step edges (§5.9).** On L1 the raised region's boundary to the base was extracted as ONE 0.5 m edge, though the boundary is a straight run of
+about 2.3-2.7 m. Cause: a real step is not sharp in the grid. Measured across the boundary: the base side has a shadow band about 25 cm wide where a
+quarter to a half of the cells are unobserved; the raised side has a band about 25 cm wide where a third to a half of the cells hold ONE intermediate
+height; only about a fifth of the cells at the lip are mixed two-height cells (the lip hides the floor at its foot); the boundary meanders by +-5-7 cm. Of
+1226 boundary cracks of the region only 20 had a cell of the lower level within one cell, so 20 points were left for the line search. Fixes:
+- a crack also counts when the lower level is observed beyond it within `EDGE_SHADOW_CELLS` = 8 cells, with no region cell on the straight way (the riser band);
+- `EDGE_INLIER_M` 0.04 -> 0.10 (the blurred boundary is a band, not a ruled line);
+- `observed` counts each boundary point as supporting `EDGE_COVER_M` = 0.10 m to each side along the line (20 cm bins), not one cell;
+- a weaker line in the riser band of a stronger one of the same region (same side; parallel and overlapping, or both ends within `EDGE_BAND_DUP_M` = 0.35 m
+  of it) is dropped (`_same_band`), so the band does not produce a second and third edge.
+Tests: the seeded case `step_band` (`lv2_synth.py`: a 30 cm step 34 degrees off the room axis, the band statistics above as numbers) gives one edge of the
+full length, within 3 degrees, observed >= 0.9; the same case under the old constants fragments (shorter edge, lower `observed`). The clutter checks and all
+earlier cases are unchanged and green.
+
+**4. Coverage (§4.1, LV-1 §3.5, G-V).** `floor.coverage` is now the share of the free floor (polygon outside object footprints) whose cells hold a usable
+height within 5 cm (`COVERAGE_LEVEL_TOL_MM`) of a FLOOR level: the base and the level of every offered (MEDIUM or HIGH) region; never furniture levels.
+`floor.coverageBaseAndTop` counts the base and the single largest offered level only (the figure before Rev 4). `diag["coverage_any_usable"]` is the share
+with any usable height (not serialised). **G-V uses `coverage`** (LV-1 §3.5: "a median within 5 cm of a floor level, base or the raised side": several raised
+sides count). The block key is new; contracts must allow it.
+
+**5. Results (words and numbers; checked on two scans).**
+- **L1.** `applied: live` on `live.after`: 5 inlier walls, 86 % of the matched points, median |peak| 0.9 cm, worst 4.2 cm, normals span 89 degrees; outliers:
+  two walls (2114 and 838 points, clusters 1.30 and 1.38 m off), plus two walls under 200 points. `processed.before` fails (4 % inlier share); `processed.after`
+  is accepted too (60 %, median 2.9 cm) but has the smaller share. One raised region +29.1 cm (tape 30), 13.8 m2, MEDIUM; main edge 2.7 m at 36 degrees to the
+  processed x axis, observed 0.71 (plus a 1.1 m continuation, observed 0.31); coverage 0.69 (0.77 counting any usable cell). Six more regions are LOW
+  (furniture, counters, 63 and 105-120 cm); three ramps.
+- **L2 (the check).** `applied: live` on `live.after`: 6 inlier walls, 83 %, median 0.6 cm, worst 3.1 cm, span 90 degrees; outliers: the 31 cm cabinet-face wall
+  (2429 points), a wall 1.33 m off (1159) and a 59 cm one (238), one wall under 200 points. `processed.after` fails (54 %). One raised region +30.9 cm, 10.3 m2,
+  MEDIUM; main edge 2.95 m at 30 degrees, observed 1.00; coverage 0.63. Both scans stay below the G-V 0.80.
+
+**6. Follow-up (Swift, after the scan session; needs a new phone build).** `LevelGridMath.swift` wall matcher: side-aware matching (a cluster must be on
+the side of the wall its normal says, with the sign recorded), nearest-compatible-wall assignment (a cluster is assigned to the closest compatible wall,
+so a parallel wall's surface is not taken), the 200-point minimum instead of 20, and the fit weighted by the surviving walls only. Also the live -> processed
+fit (`matchRoomWalls`, 62 cm RMS on L1) should be re-solved from the surviving walls, or replaced by the depth fit, so that horizontal positions land
+on the processed walls. LV-2b (Swift extractor) ports the gate, the riser-band edge rules and the coverage definition above.

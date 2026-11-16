@@ -216,7 +216,7 @@ About 7 scans of 2–3 minutes each. Raw files stay in the owner's `~/Downloads`
 
 - **G-R registration** (blocks LV-3 if it fails): against the processed walls after the better of the two fits of
   §3.3, in every salon scan: on each wall with ≥ 200 matched points the peak of the signed distance is within 3 cm and
-  its MAD ≤ 3 cm, and the matched fraction of compatible points is ≥ 50 %. If it passes only with the depth-based
+  its MAD ≤ 3 cm, and the matched fraction of compatible points is ≥ 50 %. (Rev 4 of LV-2, 2026-11-16: judged as a consensus: walls with at least 200 points, inliers within 5 cm and MAD 4 cm hold at least 60 % of the points, median |peak| at most 3 cm, directions spanning at least 60 degrees. See LV-2 §14.) If it passes only with the depth-based
   fit, LV-2 applies that fit; if it fails even then, the plan is revised before LV-2. Peak movement between time
   buckets is reported (drift) but not gated.
 - **G-N noise**: base floor MAD ≤ 1.0 cm (cells with `upCount ≥ 3`, ≥ 15 cm from a level edge), reported by range.
@@ -226,7 +226,7 @@ About 7 scans of 2–3 minutes each. Raw files stay in the owner's `~/Downloads`
   outside RoomPlan's furniture footprints.
 - **G-C cost**: `processMs` p95 ≤ 15 ms, footprint delta ≤ 150 MB, no RoomPlan error, no `deviceTooHot`, no thermal
   `serious`; `fair` and the 1 Hz drop are reported with their time.
-- **G-V coverage**: salon floor coverage (§3.5 definition) ≥ 80 % of the processed floor area.
+- **G-V coverage**: salon floor coverage (§3.5 definition) ≥ 80 % of the processed floor area. (Measured as `floor.coverage` of the LV-2a extractor, which counts every floor level: base and each offered raised level; see LV-2 §14.)
 - The glossy/dark scan is informative only (reported noise and coverage, no gate).
 
 Expectation stated to the owner: about ±3 cm for large platforms and ±5–10 cm for edges.

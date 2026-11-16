@@ -17,8 +17,8 @@ Inputs (all plain Python values):
   floor_poly RoomPlan's floor polygon in the processed frame [(x, z)], or None (levels only, `unplaced`).
   walls      straight processed walls [((ax, az), (bx, bz))].
   objects    RoomPlan objects in the processed frame [{category, centre, dims, rect}] (replay.scan_objects), optional.
-  align      the `alignment` block (applied, wallPeak, wallMad, matchedFraction, degenerate, floorY, floorYSession,
-             liveToProcessedDy); `floorDelta` is filled here.
+  align      the `alignment` block (applied 'live'|'processed'|'none', wallPeak, wallMad, matchedFraction, degenerate, floorY, floorYSession,
+             liveToProcessedDy, and the Rev 4 gate report: evidence, pointShare, medianPeak, wallsUsed, wallsExcluded); `floorDelta` is filled here.
   sampling   the `sampling` block.
 """
 import json
@@ -68,7 +68,7 @@ SNAP_DIST_M = 0.075             # LV-2a: provisional (spec 5.8): snap an edge to
 SNAP_ANGLE_DEG = 10.0           # LV-2a: provisional (spec 5.8): ... and this angle
 WALL_CONTACT_M = 0.10           # LV-2a: provisional (spec 4.1): outline within this of a wall counts as contact
 EDGE_MIN_LEN_M = 0.30           # LV-2a: provisional (LV-2a): shortest boundary piece reported as an edge
-EDGE_INLIER_M = 0.04            # LV-2a: provisional (LV-2a): boundary cells within this of a line belong to the straight piece
+EDGE_INLIER_M = 0.10            # LV-2a: provisional (Rev 4; was 0.04): boundary cells within this of a line belong to the straight piece (a real riser band blurs the boundary by +-10 cm)
 EDGE_GAP_M = 1.00               # LV-2a: provisional (LV-2a): collinear boundary pieces are one edge across gaps up to this (the gap lowers `observed`)
 EDGE_ANGLE_STEP_DEG = 2.0       # LV-2a: provisional (LV-2a): direction step of the line search
 EDGE_MAX_POINTS = 2400          # LV-2a: provisional (LV-2a): boundary points beyond this are thinned evenly (cost bound of the line search)
@@ -78,6 +78,11 @@ EDGE_MIN_POINTS = 6             # LV-2a: provisional (LV-2a): boundary points a 
 EDGE_MIN_OBSERVED = 0.3         # LV-2a: provisional (LV-2a): an edge observed on less of its length is dropped (kept, flagged, when it is the only one)
 EDGE_END_REACH_M = 0.25         # LV-2a: provisional (LV-2a): an edge end is pinned to a wall line within this of its last boundary cell
 EDGE_POINT_WINDOW = 1           # LV-2a: provisional (spec 5.9 says 2; 1 keeps ragged-edge notches out): a boundary point needs a cell of the other level within this many cells
+EDGE_BAND_DUP_M = 0.35          # LV-2a: provisional (Rev 4): an edge about parallel to a stronger one of the same region, on the same side, overlapping it and this near is the same riser band, not another edge
+EDGE_BAND_DUP_ANGLE_DEG = 20.0  # LV-2a: provisional (Rev 4): ... 'about parallel' means within this angle
+COVERAGE_LEVEL_TOL_MM = 50.0    # LV-2a: provisional (LV-1 3.5): a cell counts as floor when a usable height lies within this of a floor level
+EDGE_COVER_M = 0.10             # LV-2a: provisional (Rev 4; was one cell): a boundary point supports the edge this far to each side along it (20 cm bins) in `observed`
+EDGE_SHADOW_CELLS = 8           # LV-2a: provisional (Rev 4): a boundary crack also counts when the lower level is observed this many cells away across the riser band (smear and shadow cells; 30-40 cm wide on a real 30 cm step)
 EDGE_OBSERVED_MIN = 0.7         # LV-2a: provisional (spec 5.11): an edge this observed is 'observed' evidence
 PIT_MIN_SHARE = 0.30            # LV-2a: provisional (LV-2a): a level that is not the dominant one is the base only with this share of the observed floor ...
 PIT_MIN_AREA_M2 = 3.0           # LV-2a: provisional (LV-2a): ... or this area (a sunken room section); a smaller, lower patch is a pit (tub, tray, drain)
@@ -103,7 +108,17 @@ STAIR_RUN_MIN, STAIR_RISE_LO, STAIR_RISE_HI, STAIR_TREAD_MAX_M2 = 3, 0.10, 0.25,
 MAX_LEVELS, MAX_REGIONS, MAX_VERTS, MAX_HOLES, MAX_HOLE_VERTS, MAX_EDGES = 6, 8, 64, 4, 32, 8   # spec 4 caps
 MAX_RAMPS, MAX_RAMP_VERTS, MAX_UNKNOWN, MAX_UNKNOWN_VERTS, MAX_BOXES = 4, 32, 8, 32, 12      # spec 4 caps
 MAX_BLOCK_BYTES = 64 * 1024     # spec 4 cap: over this the block is dropped whole
-G_R_PEAK_MAX_M, G_R_MAD_MAX_M, G_R_MATCHED_MIN = 0.03, 0.03, 0.5   # LV-2a: provisional (LV-1 G-R): fit limits for applied != 'none'
+G_R_PEAK_MAX_M, G_R_MAD_MAX_M, G_R_MATCHED_MIN = 0.03, 0.03, 0.5   # LV-2a: provisional (LV-1 G-R, spec numbers): the matched fraction limit still gates; peak/MAD are kept for reference
+ALIGN_MIN_WALL_POINTS = 200     # LV-2a: provisional (LV-1 7 says 200): a wall with fewer matched points is left out of the alignment gate (and reported)
+ALIGN_INLIER_PEAK_MAX_M = 0.05  # LV-2a: provisional (Rev 4): a wall is an INLIER of a fit when its |peak| is within this (RoomPlan walls are not rigid to the spec's 3 cm) ...
+ALIGN_INLIER_MAD_MAX_M = 0.04   # LV-2a: provisional (Rev 4): ... and its MAD within this (the spec's 3 cm; 3.5 cm was seen on a good wall)
+ALIGN_MIN_POINT_SHARE = 0.60    # LV-2a: provisional (Rev 4): the inliers hold at least this share of all matched points (a majority that agrees)
+ALIGN_MEDIAN_PEAK_MAX_M = 0.03  # LV-2a: provisional (Rev 4): their point-weighted median |peak| (the spec's 3 cm, now a median)
+ALIGN_NORMAL_SPAN_MIN_DEG = 60.0  # LV-2a: provisional (Rev 4): the inliers' directions span at least this: both horizontal axes are constrained
+ALIGN_ALIAS_TOL_M = 0.15        # LV-2a: provisional (Rev 4): information only: an outlier whose cluster is within this of the distance to a parallel wall `aliasedWith` it
+ALIGN_ALIAS_MIN_OFFSET_M = 0.50  # LV-2a: provisional (Rev 4): information only: nearer than this the offset is not read as an alias
+ALIGN_ALIAS_ANGLE_DEG = 20.0    # LV-2a: provisional (Rev 4): information only: walls this near parallel are compatible
+ALIGN_ALIAS_MIN_OVERLAP_M = 0.20  # LV-2a: provisional (Rev 4): information only: a partner must overlap the wall's extent by this much
 CONSTANT_NAMES = tuple(n for n in list(globals()) if n.isupper() and n not in ("ANALYSIS", "BLOCK_VERSION", "CONSTANT_NAMES"))
 
 _N8 = ((1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1))
@@ -454,16 +469,135 @@ def snap_to_walls(poly, walls):
     return dedup, len(snapped)
 
 
+# ---- alignment gate (Rev 4) -----------------------------------------------------------------------------------------------
+
+def _wall_frame(seg):
+    (ax, az), (bx, bz) = seg
+    ln = math.hypot(bx - ax, bz - az)
+    if ln < 1e-9:
+        return None
+    d = ((bx - ax) / ln, (bz - az) / ln)
+    return (ax, az), d, (-d[1], d[0]), ln
+
+
+def alias_partner(wall_id, peak_m, geometry):
+    """The wall whose surface a matched cluster at signed distance `peak_m` from wall `wall_id` could be: a compatible (near parallel) wall
+    with overlapping extent whose line lies within ALIGN_ALIAS_TOL_M of that distance (unsigned: the dump's peak sign convention is not
+    relied on). (partner id, |distance to the partner|) or None. `geometry` {id: ((ax, az), (bx, bz))} in the processed frame."""
+    me = _wall_frame(geometry[wall_id]) if wall_id in geometry else None
+    if me is None:
+        return None
+    a, d, n, ln = me
+    best = None
+    for j, seg in geometry.items():
+        other = _wall_frame(seg) if j != wall_id else None
+        if other is None:
+            continue
+        b, e, _, lm = other
+        if abs(d[0] * e[0] + d[1] * e[1]) < math.cos(math.radians(ALIGN_ALIAS_ANGLE_DEG)):
+            continue
+        t0 = (b[0] - a[0]) * d[0] + (b[1] - a[1]) * d[1]
+        t1 = t0 + (e[0] * d[0] + e[1] * d[1]) * lm
+        if min(max(t0, t1), ln) - max(min(t0, t1), 0.0) < ALIGN_ALIAS_MIN_OVERLAP_M:
+            continue
+        dist = abs((b[0] + e[0] * lm / 2 - a[0]) * n[0] + (b[1] + e[1] * lm / 2 - a[1]) * n[1])
+        gap = abs(abs(peak_m) - dist)
+        if gap <= ALIGN_ALIAS_TOL_M and (best is None or gap < best[0]):
+            best = (gap, j, dist)
+    return None if best is None else (best[1], best[2])
+
+
+def _direction_span(segs):
+    """Largest angle (degrees, 0..90) between the directions of walls given as ((ax, az), (bx, bz))."""
+    angs = []
+    for (ax, az), (bx, bz) in segs:
+        if math.hypot(bx - ax, bz - az) > 1e-9:
+            angs.append(math.degrees(math.atan2(bz - az, bx - ax)) % 180)
+    return max((min(abs(p - q), 180 - abs(p - q)) for p in angs for q in angs), default=0.0)
+
+
+def alignment_gate(walls, geometry=None, matched_fraction=None, normal_span=None):
+    """Rev 4: the G-R alignment gate as a CONSENSUS on PER-WALL AGGREGATES (the dump has no per-point data). `walls` [{id, matched, peakCm, madCm}]
+    of one fit (registration.<live|processed>.<before|after>). Walls with fewer than ALIGN_MIN_WALL_POINTS matched points (`small`) or no numeric
+    peak/MAD (`unmeasured`) do not vote. The largest point-weighted set of the others with |peak| <= ALIGN_INLIER_PEAK_MAX_M and MAD <=
+    ALIGN_INLIER_MAD_MAX_M (the inliers; the limits are per wall, so that is every wall within them) is the consensus; the rest are `outlier`s,
+    whatever the cause (a parallel wall's surface, a cabinet face, a wall RoomPlan drew wrongly). The fit is accepted when the inliers hold >=
+    ALIGN_MIN_POINT_SHARE of all matched points, their point-weighted median |peak| is <= ALIGN_MEDIAN_PEAK_MAX_M, their directions span >=
+    ALIGN_NORMAL_SPAN_MIN_DEG (from `geometry` {id: ((ax, az), (bx, bz))}, the processed walls; without geometry `normal_span`, the fit's own
+    normalSpanDeg, is used) and (when given) the whole-room matched fraction is >= G_R_MATCHED_MIN. `aliasedWith` on an outlier is information
+    only: the parallel wall whose surface its cluster could be (see `alias_partner`), never the decision. Never raises."""
+    geometry = geometry or None
+    inl, excluded, total = [], [], 0
+    for w in walls if isinstance(walls, list) else []:
+        if not isinstance(w, dict) or not _num(w.get("id")):
+            continue
+        n = w.get("matched") if _num(w.get("matched")) else 0
+        total += n
+        rec = {"id": int(w["id"]), "matched": int(n), "peak": _r(w["peakCm"] / 100) if _num(w.get("peakCm")) else None, "partner": None}
+        if not (_num(w.get("peakCm")) and _num(w.get("madCm"))):
+            excluded.append(dict(rec, reason="unmeasured"))
+        elif n < ALIGN_MIN_WALL_POINTS:
+            excluded.append(dict(rec, reason="small"))
+        elif abs(w["peakCm"]) / 100 <= ALIGN_INLIER_PEAK_MAX_M and w["madCm"] / 100 <= ALIGN_INLIER_MAD_MAX_M:
+            inl.append(w)
+        else:
+            part = None
+            if geometry is not None and abs(w["peakCm"]) / 100 >= ALIGN_ALIAS_MIN_OFFSET_M and int(w["id"]) in geometry:
+                hit = alias_partner(int(w["id"]), w["peakCm"] / 100, geometry)
+                part = hit[0] if hit else None
+            excluded.append(dict(rec, reason="outlier", partner=part))
+    pts = sum(w["matched"] for w in inl)
+    share = pts / total if total else 0.0
+    peaks = sorted((abs(w["peakCm"]) / 100, w["matched"]) for w in inl)
+    median, acc = 0.0, 0
+    for p, n in peaks:
+        acc += n
+        if acc * 2 >= pts:
+            median = p
+            break
+    if geometry is not None:
+        span = _direction_span([geometry[int(w["id"])] for w in inl if int(w["id"]) in geometry])
+    else:
+        span = float(normal_span) if _num(normal_span) else 0.0
+    why = []
+    if not inl:
+        why.append("no inlier")
+    if share < ALIGN_MIN_POINT_SHARE:
+        why.append("inlier share")
+    if inl and median > ALIGN_MEDIAN_PEAK_MAX_M:
+        why.append("median peak")
+    if span < ALIGN_NORMAL_SPAN_MIN_DEG:
+        why.append("normal span")
+    if matched_fraction is not None and not (_num(matched_fraction) and matched_fraction >= G_R_MATCHED_MIN):
+        why.append("matched fraction")
+    return {"passed": not why, "failed": why, "share": _r(share), "medianPeak": _r(median),
+            "maxPeak": _r(max((p for p, _ in peaks), default=0.0)), "maxMad": _r(max((w["madCm"] / 100 for w in inl), default=0.0)),
+            "normalSpan": _r(span, 1), "used": sorted(int(w["id"]) for w in inl), "excluded": sorted(excluded, key=lambda e: e["id"])}
+
+
 # ---- the extractor ----------------------------------------------------------------------------------------------------
 
 def _clean_align(align):
     a = align if isinstance(align, dict) else {}
-    out = {"applied": a.get("applied") if a.get("applied") in ("walls", "wallsRefined", "none") else "none"}
+    out = {"applied": a.get("applied") if a.get("applied") in ("live", "processed", "none") else "none"}
     for k in ("wallPeak", "wallMad", "matchedFraction", "floorY", "floorYSession", "liveToProcessedDy"):
         out[k] = _r(a[k]) if _num(a.get(k)) else 0.0
     out["degenerate"] = bool(a.get("degenerate", False))
     out["floorDelta"] = None
-    order = ("applied", "wallPeak", "wallMad", "matchedFraction", "degenerate", "floorY", "floorYSession", "liveToProcessedDy", "floorDelta")
+    out["evidence"] = a["evidence"] if isinstance(a.get("evidence"), str) and len(a["evidence"]) <= 32 else "none"
+    out["pointShare"] = _r(a["pointShare"]) if _num(a.get("pointShare")) else 0.0
+    out["medianPeak"] = _r(a["medianPeak"]) if _num(a.get("medianPeak")) else 0.0
+    out["wallsUsed"] = int(a["wallsUsed"]) if _num(a.get("wallsUsed")) else 0
+    out["normalSpan"] = _r(a["normalSpan"], 1) if _num(a.get("normalSpan")) else 0.0
+    ex = []
+    for e in a.get("wallsExcluded") if isinstance(a.get("wallsExcluded"), list) else []:
+        if isinstance(e, dict) and _num(e.get("id")) and e.get("reason") in ("unmeasured", "small", "outlier"):
+            ex.append({"id": int(e["id"]), "reason": e["reason"], "matched": int(e["matched"]) if _num(e.get("matched")) else 0,
+                       "peak": _r(e["peak"]) if _num(e.get("peak")) else None,
+                       "aliasedWith": int(e["partner"]) if _num(e.get("partner")) else None})
+    out["wallsExcluded"] = ex[:64]
+    order = ("applied", "wallPeak", "wallMad", "matchedFraction", "degenerate", "floorY", "floorYSession", "liveToProcessedDy", "floorDelta",
+             "evidence", "pointShare", "medianPeak", "normalSpan", "wallsUsed", "wallsExcluded")
     return {k: out[k] for k in order}
 
 
@@ -613,7 +747,7 @@ def _floor(cells, cell, xf, floor_poly, walls, objects, alignment, diag):
     below = _below_resolution(E, base_i, base_mm, noise_mm, centres, ramp_cells)
     diag["below_resolution"] = below
     floor = {"analysis": ANALYSIS, "baseOffset": _r(base_mm / 1000), "noiseMad": _r(noise_mm / 1000), "coverage": 0.0,
-             "unplaced": unplaced, "levels": level_out, "regions": [], "ramps": [], "belowResolution": below, "unknown": [],
+             "coverageBaseAndTop": 0.0, "unplaced": unplaced, "levels": level_out, "regions": [], "ramps": [], "belowResolution": below, "unknown": [],
              "boxChecks": []}
     if unplaced:
         return floor
@@ -634,7 +768,6 @@ def _floor(cells, cell, xf, floor_poly, walls, objects, alignment, diag):
                         foot_nonstairs.add((i, j))
     obs_all = set(E)
     free = core - fp
-    floor["coverage"] = _r(len(free & obs_all) / len(free)) if free else 0.0
     unk = _components(free - obs_all)
     unk = [c for c in unk if len(c) >= UNKNOWN_MIN_CELLS]
     unk.sort(key=lambda c: (-len(c), c[0]))
@@ -681,6 +814,16 @@ def _floor(cells, cell, xf, floor_poly, walls, objects, alignment, diag):
     floor["regions"] = [r for r, _ in out_regions[:MAX_REGIONS]]
     diag["regions"] = [d for _, d in out_regions[:MAX_REGIONS]]
     _stair_run(floor["regions"], diag)
+    # coverage (Rev 4, LV-1 3.5 G-V): share of the free floor (polygon outside object footprints) with a usable height within COVERAGE_LEVEL_TOL_MM
+    # of a FLOOR level: the base and the levels of the offered (MEDIUM/HIGH) regions, never furniture levels; `coverageBaseAndTop` counts the base
+    # and the single largest offered level only (the figure before Rev 4, kept for comparison).
+    offered = [r for r in floor["regions"] if r["confidence"] != "LOW"]
+    def covered(level_mms):
+        hit = sum(1 for k in free if any(abs(e[0] - m) <= COVERAGE_LEVEL_TOL_MM for e in E.get(k, ()) for m in level_mms))
+        return _r(hit / len(free)) if free else 0.0
+    floor["coverage"] = covered([base_mm] + [base_mm + r["elevation"] * 1000 for r in offered])
+    floor["coverageBaseAndTop"] = covered([base_mm] + [base_mm + r["elevation"] * 1000 for r in sorted(offered, key=lambda r: -r["area"])[:1]])
+    diag["coverage_any_usable"] = _r(len(free & obs_all) / len(free)) if free else 0.0
     for r in ramps[:MAX_RAMPS]:
         floor["ramps"].append({"polygon": r["polygon"], "low": _r(elev(r["low_mm"])), "high": _r(elev(r["high_mm"]))})
     # step 13: boxes
@@ -1034,12 +1177,37 @@ def _best_line(items, used):
     return keep, c, u, rms
 
 
+def _across_the_band(cset, b, n, E, core, centres, li, pit):
+    """Rev 4: the entries of the nearest cell of the stepped-to level that lies beyond the crack (on its outward side, within EDGE_SHADOW_CELLS,
+    with no region cell on the straight way there), else []. A real step is not sharp in the grid: the foot of a riser is a band of
+    unobserved (shadow) cells and cells of intermediate height (smear), so the lower level starts several cells away from the region."""
+    best = None
+    r = EDGE_SHADOW_CELLS
+    for dj in range(-r, r + 1):
+        for di in range(-r, r + 1):
+            a = (b[0] + di, b[1] + dj)
+            d2 = di * di + dj * dj
+            if d2 > r * r or di * n[0] + dj * n[1] < 1 or a not in core or (best is not None and d2 >= best[0]):
+                continue
+            hit = [e for e in E.get(a, ()) if _is_across(e, centres, li, pit)]
+            if not hit:
+                continue
+            steps = 2 * int(math.sqrt(d2)) + 1
+            if any((b[0] + round(di * q / steps), b[1] + round(dj * q / steps)) in cset for q in range(1, steps)):
+                continue
+            best = (d2, hit)
+    return best[1] if best else []
+
+
 def _edges(cset, li, E, cell, xf, core, ramp_cells, centres, base_mm, walls, pit):
     """LV-2 5.9: the straight pieces of the boundary against a LOWER level (a pit: a higher one). Boundary points are the cracks between a
-    region cell and an in-room non-region cell, kept only where a cell of that other level is observed within EDGE_POINT_WINDOW cells (an
-    outline round an unobserved hole is not an edge); a cell that also holds that level marks the edge by its centre. Lines are taken out one
-    at a time (most boundary points within EDGE_INLIER_M, total-least-squares fit); collinear pieces across gaps up to EDGE_GAP_M are one edge
-    and `observed` is the share of its length covered by boundary points, so a gap lowers it. Edges under EDGE_MIN_OBSERVED are dropped
+    region cell and an in-room non-region cell, kept only where a cell of that other level is observed within EDGE_POINT_WINDOW cells, or
+    (Rev 4) beyond the crack within EDGE_SHADOW_CELLS with no region cell on the way (a real riser is a band of shadow and smear cells, so the
+    lower level starts several cells away; an outline round an unobserved hole with no lower level near is not an edge); a cell that also holds
+    that level marks the edge by its centre. Lines are taken out one at a time (most boundary points within EDGE_INLIER_M, total-least-squares
+    fit); collinear pieces across gaps up to EDGE_GAP_M are one edge and `observed` is the share of its length covered by boundary points
+    (each supports EDGE_COVER_M to both sides along the line), so a gap lowers it; a weaker line in the riser band of a stronger one (`_same_band`)
+    is dropped. Edges under EDGE_MIN_OBSERVED are dropped
     (the best one is kept, and flagged, when none reaches it); the rest are ordered by observed x length. `riser` is None: the grid holds no
     near-vertical samples (the wall class is not serialised). Returns (edges, flags)."""
     pts = {}
@@ -1051,6 +1219,8 @@ def _edges(cset, li, E, cell, xf, core, ramp_cells, centres, base_mm, walls, pit
                 continue
             found = [e for dj2 in range(-EDGE_POINT_WINDOW, EDGE_POINT_WINDOW + 1) for di2 in range(-EDGE_POINT_WINDOW, EDGE_POINT_WINDOW + 1)
                      if (b[0] + di2, b[1] + dj2) in core for e in E.get((b[0] + di2, b[1] + dj2), ()) if _is_across(e, centres, li, pit)]
+            if not found and not mixed:
+                found = _across_the_band(cset, b, (di, dj), E, core, centres, li, pit)
             if not found and not mixed:
                 continue
             p = xf.apply((i + 0.5) * cell, (j + 0.5) * cell) if mixed else xf.apply((i + 0.5 + 0.5 * di) * cell, (j + 0.5 + 0.5 * dj) * cell)
@@ -1074,9 +1244,9 @@ def _edges(cset, li, E, cell, xf, core, ramp_cells, centres, base_mm, walls, pit
             t = (it[0][0] - c[0]) * u[0] + (it[0][1] - c[1]) * u[1]
             if along[0] - cell <= t <= along[-1] + cell and abs((it[0][0] - c[0]) * -u[1] + (it[0][1] - c[1]) * u[0]) <= EDGE_DUP_M:
                 used.add(k)
-        covered, reach = 0.0, along[0]          # union of [t - cell, t + cell] inside [first, last]
+        covered, reach = 0.0, along[0]          # union of [t - EDGE_COVER_M, t + EDGE_COVER_M] inside [first, last]
         for t in along:
-            lo, hi = max(t - cell, reach), min(t + cell, along[-1])
+            lo, hi = max(t - EDGE_COVER_M, reach), min(t + EDGE_COVER_M, along[-1])
             if hi > lo:
                 covered += hi - lo
                 reach = hi
@@ -1085,17 +1255,48 @@ def _edges(cset, li, E, cell, xf, core, ramp_cells, centres, base_mm, walls, pit
         lower = [(e[2], e[0]) for k in keep for e in items[k][3]]
         lv = [l for l, _ in lower if l is not None]
         to = ((centres[max(sorted(set(lv)), key=lv.count)] if lv else _median([h for _, h in lower])) - base_mm) / 1000 if lower else 0.0
+        out_vec = [(xf.apply((b[0] - i) * cell, (b[1] - j) * cell)[0] - xf.apply(0.0, 0.0)[0], xf.apply((b[0] - i) * cell, (b[1] - j) * cell)[1] - xf.apply(0.0, 0.0)[1])
+                   for _, (i, j), b, _ in (items[k] for k in keep)]
+        ov = (sum(v[0] for v in out_vec) / len(out_vec), sum(v[1] for v in out_vec) / len(out_vec))
         cands.append({"a": [_r(ends[0][0]), _r(ends[0][1])], "b": [_r(ends[1][0]), _r(ends[1][1])], "rms": _r(rms), "observed": _r(observed),
-                      "riser": None, "toElevation": _r(to), "_w": observed * length})
+                      "riser": None, "toElevation": _r(to), "_w": observed * length, "_c": c, "_u": u, "_t": (along[0], along[-1]), "_ov": ov})
     cands.sort(key=lambda e: (-e["_w"], e["a"]))
+    kept = []
+    for e in cands:      # the same riser band seen as a second, offset line: dropped in favour of the stronger one
+        if any(_same_band(e, k) for k in kept):
+            continue
+        kept.append(e)
+    cands = kept
     good = [e for e in cands if e["observed"] >= EDGE_MIN_OBSERVED]
     flags = []
     if not good and cands:
         good = cands[:1]
         flags.append("onlyEdgeBelowObservedMinimum")
     for e in good:
-        del e["_w"]
+        for k in ("_w", "_c", "_u", "_t", "_ov"):
+            del e[k]
     return good[:MAX_EDGES], flags
+
+
+def _same_band(e, k):
+    """Rev 4: candidate edge `e` lies in the riser band of the stronger `k`: the region on the same side of both, and either about parallel
+    (EDGE_BAND_DUP_ANGLE_DEG), overlapping `k` over at least half of the shorter one and within EDGE_BAND_DUP_M of it across (at e's centre),
+    or both its ends within EDGE_BAND_DUP_M of the segment of `k` (a chord across a blurred band is not another edge)."""
+    cu, ku = e["_u"], k["_u"]
+    if (e["_ov"][0] * k["_ov"][0] + e["_ov"][1] * k["_ov"][1]) <= 0:
+        return False
+    ce, ck = e["_c"], k["_c"]
+    ends_e = [(ce[0] + t * cu[0], ce[1] + t * cu[1]) for t in e["_t"]]
+    ends_k = [(ck[0] + t * ku[0], ck[1] + t * ku[1]) for t in k["_t"]]
+    if all(_seg_dist(q, ends_k[0], ends_k[1]) <= EDGE_BAND_DUP_M for q in ends_e):
+        return True
+    if abs(cu[0] * ku[0] + cu[1] * ku[1]) < math.cos(math.radians(EDGE_BAND_DUP_ANGLE_DEG)):
+        return False
+    nk = (-ku[1], ku[0])
+    te = sorted((q[0] - ck[0]) * ku[0] + (q[1] - ck[1]) * ku[1] for q in ends_e)
+    lo, hi = max(te[0], k["_t"][0]), min(te[1], k["_t"][1])
+    shorter = min(te[1] - te[0], k["_t"][1] - k["_t"][0])
+    return hi - lo >= 0.5 * shorter and abs((ce[0] - ck[0]) * nk[0] + (ce[1] - ck[1]) * nk[1]) <= EDGE_BAND_DUP_M
 
 
 def _line_end(c, u, t, walls):
