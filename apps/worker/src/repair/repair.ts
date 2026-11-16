@@ -30,8 +30,10 @@ export async function repairScanV2(glb: Buffer, analysis: AnalysisReportV2, sign
   }
   const python = await readFile(new URL('./repair.py',import.meta.url),'utf8');
   const helper = await readFile(new URL('./analyse.py',import.meta.url),'utf8');
-  // Both sources are controlled package resources; the report is one argv entry, never Python source.
-  const outputs = await blenderWorkspace(glb,'glb',helper + '\n' + python,['model.glb','metrics.json'],[JSON.stringify(report)],signal);
+  // OC-11: floor.py only defines `remove_floor`, which repair.py calls for that operation alone.
+  const floor = await readFile(new URL('./floor.py',import.meta.url),'utf8');
+  // All three sources are controlled package resources; the report is one argv entry, never Python source.
+  const outputs = await blenderWorkspace(glb,'glb',helper + '\n' + floor + '\n' + python,['model.glb','metrics.json'],[JSON.stringify(report)],signal);
   const metrics = parseReport(outputs['metrics.json']!,repairMetricsV2Schema);
   if (!metrics.newFaceCount || !metrics.operations.length) throw new ConversionError('No safely supported repair operation remained after topology checks.', 'NO_SAFE_REPAIR');
   return {glb:outputs['model.glb']!, metrics};

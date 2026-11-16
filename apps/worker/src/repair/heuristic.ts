@@ -1,4 +1,4 @@
-import { analysisReportSchema, analysisReportV2Schema, type AnalysisReport, type AnalysisReportV2, type Operation } from './contracts.js';
+import { analysisReportSchema, analysisReportV2Schema, type AnalysisReport, type AnalysisReportV2, type DeclaredSize, type Operation } from './contracts.js';
 export const REPAIR_LIMITS = { triangles: 500_000, loops: 128, samples: 10_000, weldEpsilon: 1e-5, holeDiagonalFraction: 0.05, holeDiameter: 0.05, newAreaFraction: 0.05, baseResidual: 0.002, mirrorScore: 0.95, mirrorCoverage: 0.9, mirrorMissingArea: 0.15 } as const;
 export function selectStrategy(input: AnalysisReport): AnalysisReport {
   const r = analysisReportSchema.parse(input);
@@ -26,7 +26,9 @@ function flatLoops(r: Pick<AnalysisReport, 'bounds' | 'loops' | 'surfaceArea'>):
   const hole = holes.some(l => { area += l.area; return area <= r.surfaceArea * REPAIR_LIMITS.newAreaFraction; });
   return { base, hole };
 }
-export type RepairQualityCode = 'REPAIR_TOPOLOGY_WORSENED' | 'REPAIR_SOURCE_CHANGED' | 'REPAIR_BOUNDS_CHANGED' | 'NO_IMPROVEMENT';
+export type RepairQualityCode = 'REPAIR_TOPOLOGY_WORSENED' | 'REPAIR_SOURCE_CHANGED' | 'REPAIR_BOUNDS_CHANGED' | 'NO_IMPROVEMENT' |
+  /** OC-11 floor removal: a projection of the product above the layer shrank or grew. */ 'REPAIR_PART_LOST' |
+  /** OC-11 floor removal: the child was not measured, or a fused floor is still found in it. */ 'FLOOR_NOT_REMOVED';
 /** A deterministic quality rejection of a repaired child (never an infrastructure failure, never retried). */
 export class RepairQualityError extends Error {
   constructor(readonly code: RepairQualityCode, detail: string) {
@@ -85,6 +87,15 @@ export function selectStrategyV2(input: AnalysisReportV2): AnalysisReportV2 {
     r.skipReasons.push({ code: 'UNSAFE_TOPOLOGY', message: 'Truncated, branched or non-manifold geometry requires manual review.' });
     return r;
   }
+  // OC-11 floor removal: only from the measured evidence (present only when the analysis was asked for it), and exclusive.
+  if (r.fusedFloor) {
+    const floor = detectFusedFloor(r);
+    if (floor.detected) {
+      r.operations = ['remove_floor']; r.strategy = { strategy: 'remove_floor' };
+      return r;
+    }
+    if (r.fusedFloor.layer) r.skipReasons.push({ code: 'FLOOR_KEPT', message: `The bottom layer is not taken for a fused floor: ${floor.reasons.join(', ')}.` });
+  }
   if (!r.alignment || r.alignment.uncertain) {
     if (r.alignment?.opening) r.skipReasons.push({ code: 'ALIGNMENT_UNCERTAIN', message: 'The scan cannot be turned to the declared footprint with confidence.' });
   } else if (r.openBack) r.operations.push('cap_back');
@@ -103,6 +114,11 @@ export function selectStrategyV2(input: AnalysisReportV2): AnalysisReportV2 {
  * surface than the panels it was allowed, and have less open boundary.
  */
 export function assertRepairQualityV2(before: AnalysisReportV2, after: AnalysisReportV2): void {
+  // OC-11: removing a floor takes surface away and turns nothing; it has rules of its own, and the rules below stay as they were.
+  if (before.operations.includes('remove_floor')) {
+    assertFloorRemoval(before, after);
+    return;
+  }
   const declared = before.declared;
   // A scan that could not be aligned is not turned and gets no panel: only v1's operations ran, so v1's rules judge.
   if (!before.alignment || before.alignment.uncertain) {
@@ -129,4 +145,103 @@ export function assertRepairQualityV2(before: AnalysisReportV2, after: AnalysisR
   if (before.operations.includes('cap_base')) allowed += REPAIR_V2_LIMITS.baseArea * declared.width * declared.depth;
   if (after.surfaceArea - before.surfaceArea > allowed) throw new RepairQualityError('REPAIR_BOUNDS_CHANGED', 'the repair added more surface than its panels allow');
   assertBoundaryReduced(before, after);
+}
+
+// ---- OC-11 floor removal (docs/tasks/capture/OC-11-floor-removal.md) -------------------------------------------
+/**
+ * When a measured bottom layer is a fused floor. CALIBRATION WARNING: set on ONE real scan, the owner's cantilever chair of
+ * 2026-11-16 (layer 0.275 m², core 0.207 m², top 23.4 mm, spread 2.3 mm, tilt 0.2°, underside p50 12.9 mm and p90 − p10
+ * 9.8 mm, 515 support cells of 0.0129 m², no stray contact). The hallway chair of 2026-11-15 has a "layer" of 3 cells. Every
+ * rule must hold.
+ */
+export const FLOOR_LIMITS = {
+  /** The layer covers at least this much, and this share of the bounding footprint. */
+  minArea: 0.05, minFootprintShare: 0.15,
+  /** What is left after eroding the layer by 3 cm: a sheet, not a strip such as a runner. */
+  minCoreArea: 0.02,
+  /** Low: its top at most this high, and at most this share of the model's height. */
+  maxTop: 0.05, maxTopShare: 0.08,
+  /** Flat: p90 − p10 of its top, and the tilt of a plane through it (degrees). */
+  maxTopSpread: 0.005, maxTilt: 1.5,
+  /** A product stands above it: the model is at least this tall, and this many times the cut height. */
+  minHeight: 0.15, heightPerCut: 8,
+  /** It holds supports, and is much larger than where they stand in it. */
+  minSupportCells: 1, supportRatio: 2,
+  /** Its underside is the reconstruction's, not a made base standing flat on the floor: p50 at least this far up, or p90 − p10 at least this. */
+  undersideMedian: 0.004, undersideSpread: 0.006,
+  /** No other contact with the floor that the cut would trim. */
+  maxStrayCells: 0,
+} as const;
+export type FloorDecision = { detected: boolean; reasons: string[] };
+/** The decision on `analyse.py`'s measurement of a bottom layer. No layer, or one rule failing: not a fused floor. */
+export function detectFusedFloor(r: Pick<AnalysisReportV2, 'fusedFloor' | 'bounds' | 'boundaryEdgeCount' | 'nonManifoldEdgeCount'>): FloorDecision {
+  const floor = r.fusedFloor;
+  if (!floor || !floor.measured) return { detected: false, reasons: [floor?.reason ?? 'FLOOR_NOT_MEASURED'] };
+  const layer = floor.layer;
+  if (!layer || !floor.above) return { detected: false, reasons: [floor.reason ?? 'FLOOR_NO_LAYER'] };
+  const L = FLOOR_LIMITS;
+  const reasons: string[] = [];
+  if (r.boundaryEdgeCount || r.nonManifoldEdgeCount) reasons.push('FLOOR_OPEN_MESH');
+  if (layer.area < Math.max(L.minArea, L.minFootprintShare * floor.footprintArea)) reasons.push('FLOOR_SMALL');
+  if (layer.coreArea < L.minCoreArea) reasons.push('FLOOR_NOT_A_SHEET');
+  if (layer.top > L.maxTop || layer.top > L.maxTopShare * r.bounds.height) reasons.push('FLOOR_NOT_LOW');
+  if (layer.topSpread > L.maxTopSpread || layer.tilt === null || layer.tilt > L.maxTilt) reasons.push('FLOOR_NOT_FLAT');
+  if (r.bounds.height < Math.max(L.minHeight, L.heightPerCut * layer.cut)) reasons.push('FLOOR_NOTHING_ABOVE');
+  if (layer.supportCells < L.minSupportCells || layer.area < L.supportRatio * layer.supportArea) reasons.push('FLOOR_NO_SUPPORTS');
+  if (layer.underside.p50 < L.undersideMedian && layer.underside.p90 - layer.underside.p10 < L.undersideSpread) reasons.push('FLOOR_FLAT_UNDERSIDE');
+  if (layer.strayLowCells > L.maxStrayCells) reasons.push('FLOOR_OTHER_CONTACT');
+  return { detected: reasons.length === 0, reasons };
+}
+export const FLOOR_GATE = {
+  /** Surface the removal may take: this many times the layer's area (its top, underside and rim), plus this share of the root's. */
+  removedPerLayerArea: 2.5, removedSlack: 0.02,
+  /** The child's height is the root's minus the cut, within this. */
+  height: 0.003,
+  /** Width and depth: not larger than the root's (+grow), not smaller than the extents above the cut (−shrink). */
+  grow: 0.002, shrink: 0.005,
+  /** Each projection of the child above 1 cm is within this share of the root's above the cut + 1 cm. */
+  projection: 0.03,
+  sizeRatio: REPAIR_V2_LIMITS.sizeRatio,
+} as const;
+/** The dimensions against the declared size in the footprint turn that fits better (the file is not turned for this operation). */
+function declaredRatios(bounds: AnalysisReportV2['bounds'], declared: DeclaredSize): number[] {
+  const straight = [bounds.width / declared.width, bounds.depth / declared.depth];
+  const quarter = [bounds.width / declared.depth, bounds.depth / declared.width];
+  const misfit = (ratios: number[]) => ratios.reduce((sum, ratio) => sum + Math.abs(ratio - 1), 0);
+  return [...(misfit(quarter) < misfit(straight) ? quarter : straight), bounds.height / declared.height];
+}
+/**
+ * The gate of a `remove_floor` child (rule 19), from the analyses only: the floor is gone, the product above it is all
+ * there, nothing was added, the model is as watertight as before and stands at the root's height less the cut.
+ */
+export function assertFloorRemoval(before: AnalysisReportV2, after: AnalysisReportV2): void {
+  const G = FLOOR_GATE;
+  const layer = before.fusedFloor?.layer;
+  const above = before.fusedFloor?.above;
+  if (!layer || !above || !detectFusedFloor(before).detected) throw new RepairQualityError('REPAIR_SOURCE_CHANGED', 'the root holds no measured fused floor');
+  if (!after.fusedFloor?.measured || !after.fusedFloor.aboveLowest) throw new RepairQualityError('FLOOR_NOT_REMOVED', 'the repaired model was not measured for a floor');
+  if (detectFusedFloor(after).detected) throw new RepairQualityError('FLOOR_NOT_REMOVED', 'a fused floor is still found in the repaired model');
+  if (after.safetyLimitsHit || after.omittedLoopCount > 0 || after.nonManifoldEdgeCount > before.nonManifoldEdgeCount ||
+      after.boundaryEdgeCount > before.boundaryEdgeCount || after.branchedBoundaryCount > before.branchedBoundaryCount ||
+      after.componentCount > before.componentCount) {
+    throw new RepairQualityError('REPAIR_TOPOLOGY_WORSENED', 'floor removal worsened topology');
+  }
+  if (after.surfaceArea > before.surfaceArea) throw new RepairQualityError('REPAIR_SOURCE_CHANGED', 'floor removal added surface');
+  if (before.surfaceArea - after.surfaceArea > G.removedPerLayerArea * layer.area + G.removedSlack * before.surfaceArea) {
+    throw new RepairQualityError('REPAIR_SOURCE_CHANGED', 'floor removal took more surface than the layer holds');
+  }
+  if (Math.abs(after.bounds.height - (before.bounds.height - layer.cut)) > G.height) throw new RepairQualityError('REPAIR_BOUNDS_CHANGED', 'the height is not the root\'s less the cut');
+  for (const [name, is, was, kept] of [['width', after.bounds.width, before.bounds.width, above.width], ['depth', after.bounds.depth, before.bounds.depth, above.depth]] as const) {
+    if (is > was + G.grow) throw new RepairQualityError('REPAIR_BOUNDS_CHANGED', `${name} grew`);
+    if (is < kept - G.shrink) throw new RepairQualityError('REPAIR_PART_LOST', `${name} is smaller than the product above the floor`);
+  }
+  const wanted = declaredRatios(after.bounds, before.declared);
+  const was = declaredRatios(before.bounds, before.declared);
+  wanted.forEach((ratio, i) => {
+    if (ratio > G.sizeRatio + 1e-6 && ratio > was[i]! + 1e-6) throw new RepairQualityError('REPAIR_BOUNDS_CHANGED', 'a dimension exceeds the declared size');
+  });
+  const now = after.fusedFloor.aboveLowest;
+  for (const view of ['top', 'front', 'side'] as const) {
+    if (Math.abs(now[view] - above[view]) > G.projection * above[view]) throw new RepairQualityError('REPAIR_PART_LOST', `the ${view} projection above the floor changed`);
+  }
 }

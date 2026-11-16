@@ -311,8 +311,11 @@ async function scanCheckpoint(job: ProcessAssetJob, bytes: Buffer, log: pino.Log
     // photo-model render in front (up to 480 s) cannot use the checkpoint's time up before Blender has started on it.
     await blenderLineIdle();
     const signal = AbortSignal.timeout(config.SCAN_CHECKPOINT_TIMEOUT_MS);
+    // OC-11: the floor is measured only when switched on; otherwise the call is exactly v2's.
     const analysis = configuredVersion() === 'heuristic-v2'
-      ? await analyseScanV2(bytes, target.declared, signal)
+      ? (config.SCAN_REPAIR_FLOOR_REMOVAL === 'on'
+        ? await analyseScanV2(bytes, target.declared, signal, { floor: true })
+        : await analyseScanV2(bytes, target.declared, signal))
       : await analyseScan(bytes, signal);
     if (analysis.inputHash !== sha256(bytes)) throw new Error('Analysis input hash mismatch');
     let before;
@@ -479,7 +482,13 @@ async function processRepair(job: RepairAssetJob, log: pino.Logger): Promise<Ass
     const report = await inspectGlb(doc);
     const issues = validateGlb(report, bytes.length, budget, target.declared);
     if (issues.length) throw new RepairValidationError(issueReason(issues));
-    const after = v2 ? await analyseScanV2(bytes, (before as AnalysisReportV2).declared, signal) : await analyseScan(bytes, signal);
+    // OC-11: the child is measured for a floor whenever its root was, whatever the setting says now.
+    const measureFloor = v2 && (before as AnalysisReportV2).fusedFloor !== undefined;
+    const after = v2
+      ? (measureFloor
+        ? await analyseScanV2(bytes, (before as AnalysisReportV2).declared, signal, { floor: true })
+        : await analyseScanV2(bytes, (before as AnalysisReportV2).declared, signal))
+      : await analyseScan(bytes, signal);
     if (after.inputHash !== sha256(bytes)) throw new RepairValidationError('Post-analysis hash mismatch');
     if (v2) assertRepairQualityV2(before as AnalysisReportV2, after as AnalysisReportV2);
     else assertRepairQuality(before as AnalysisReport, after as AnalysisReport);

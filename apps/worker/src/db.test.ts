@@ -381,6 +381,16 @@ describe('repair versions (OC-07)', () => {
     expect(clientQuery).toHaveBeenLastCalledWith('COMMIT');
   });
 
+  it('OC-11: a v2 child may remove a fused floor; a v1 child may not', async () => {
+    const { createRepairChild } = await import('./db.js');
+    source();
+    await createRepairChild(childInput({ analysis: v2Analysis('remove_floor') }));
+    expect(inserted()![1][5]).toBe('remove_floor');
+    clientQuery.mockReset();
+    source();
+    await expect(createRepairChild(childInput({ algorithmVersion: undefined, analysis: { strategy: 'remove_floor' } }))).rejects.toBeInstanceOf(AssetTargetError);
+  });
+
   it('keeps the v1 statements byte for byte when no version is given', async () => {
     const { createRepairChild } = await import('./db.js');
     source();

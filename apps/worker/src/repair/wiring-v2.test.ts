@@ -51,6 +51,15 @@ describe('analyseScanV2', () => {
     workspace.mockResolvedValue({ 'analysis.json': Buffer.from(JSON.stringify(report({ inputHash: 'b'.repeat(64) }))) });
     await expect(analyseScanV2(glb, { width: 1, depth: 1, height: 1 })).rejects.toThrow('hash mismatch');
   });
+  it('OC-11: the floor option is one more JSON argument of fixed keys; without it the arguments are today\'s', async () => {
+    workspace.mockResolvedValue({ 'analysis.json': Buffer.from(JSON.stringify(report())) });
+    await analyseScanV2(glb, { width: 1, depth: 1, height: 1 }, undefined, { floor: true });
+    await analyseScanV2(glb, { width: 1, depth: 1, height: 1 }, undefined, { floor: false });
+    await analyseScanV2(glb, { width: 1, depth: 1, height: 1 }, undefined, { floor: 'yes' } as never);
+    expect(workspace.mock.calls.map(call => call[4])).toEqual([
+      ['{"width":1,"depth":1,"height":1}', '{"floor":true}'], ['{"width":1,"depth":1,"height":1}'], ['{"width":1,"depth":1,"height":1}']]);
+    expect(workspace.mock.calls[0]![2]).toContain("== 5 and sys.argv[sys.argv.index('--')+1] == 'analyse-v2'");
+  });
 });
 
 describe('repairScanV2', () => {
@@ -62,6 +71,11 @@ describe('repairScanV2', () => {
     expect(args).toEqual([JSON.stringify(report())]);
     expect(python.startsWith(ANALYSE_V2_PRELUDE)).toBe(false);
     expect(result.metrics.yaw).toBe(0.3);
+    // OC-11: analyse.py, then floor.py (definitions only), then repair.py, which runs.
+    const at = (text: string) => python.indexOf(text);
+    expect(at('def fused_floor(')).toBeGreaterThan(-1);
+    expect(at('def fused_floor(')).toBeLessThan(at('def remove_floor('));
+    expect(at('def remove_floor(')).toBeLessThan(at('src, dst, encoded_report = sys.argv'));
   });
   it('a stored strategy the guards no longer give is a deterministic refusal, before Blender', async () => {
     const stale = report({ operations: ['fill_holes'], strategy: { strategy: 'fill_holes' } });

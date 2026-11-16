@@ -44,7 +44,8 @@ export function parseReport<T>(bytes: Buffer, schema: z.ZodType<T>): T {
 }
 
 // ---- OC-07 (heuristic-v2). Version 1 above is frozen: stored analyses and queued jobs of it keep their meaning. ----
-export const operationV2Schema = z.enum(['cap_back', 'fill_holes', 'cap_base']);
+/** `remove_floor` (OC-11 floor removal) is exclusive: a report that selects it selects nothing else. */
+export const operationV2Schema = z.enum(['cap_back', 'fill_holes', 'cap_base', 'remove_floor']);
 export type OperationV2 = z.infer<typeof operationV2Schema>;
 export const declaredSizeSchema = z.object({ width: finite.positive(), depth: finite.positive(), height: finite.positive() }).strict();
 export type DeclaredSize = z.infer<typeof declaredSizeSchema>;
@@ -60,9 +61,34 @@ export const alignmentSchema = z.object({
   rivalOpening: z.boolean(),
 }).strict();
 export const openBackSchema = z.object({ area: nonnegative, projectedArea: nonnegative, perimeter: nonnegative, maxGap: nonnegative, vertexCount: count }).strict();
+/** Projected areas (m²) of the model above `level` (glTF y, m), from the top, the front (along z) and the side (along x). */
+const projectionSchema = z.object({ level: finite, top: nonnegative, front: nonnegative, side: nonnegative }).strict();
+const rgb = z.tuple([finite, finite, finite]);
+/**
+ * OC-11 floor removal: what `analyse.py` measured of a thin, flat layer at the bottom of a closed model with air above it.
+ * Measurements only; `detectFusedFloor` (heuristic.ts) decides. Heights are above the model's lowest point.
+ */
+export const fusedFloorSchema = z.object({
+  measured: z.boolean(),
+  reason: z.enum(['FLOOR_OPEN_MESH', 'FLOOR_NO_LAYER']).nullable(),
+  cell: nonnegative, lowest: finite, footprintArea: nonnegative,
+  layer: z.object({
+    top: finite, cut: finite, cells: count, area: nonnegative, coreArea: nonnegative,
+    topSpread: nonnegative, tilt: nonnegative.nullable(),
+    underside: z.object({ p10: finite, p50: finite, p90: finite }).strict(),
+    thickness: finite, supportCells: count, supportArea: nonnegative, strayLowCells: count,
+    /** Mean linear colour of the layer's top and of the rest seen from above; null when no texture could be read. Recorded, never decides. */
+    colour: z.object({ layer: rgb, rest: rgb, contrast: nonnegative }).strict().nullable(),
+  }).strict().nullable(),
+  /** Above the cut + 1 cm, with the extents there: what the child must keep. */
+  above: projectionSchema.extend({ width: nonnegative, depth: nonnegative }).strict().nullable(),
+  /** Above the lowest point + 1 cm: what a child is compared by. */
+  aboveLowest: projectionSchema.nullable(),
+}).strict();
+export type FusedFloor = z.infer<typeof fusedFloorSchema>;
 export const analysisReportV2Schema = analysisReportSchema.extend({
   schemaVersion: z.literal(2), selector: z.literal('heuristic-v2'),
-  strategy: z.object({ strategy: z.enum(['cap_back', 'fill_holes', 'cap_base', 'combo', 'none']) }).strict(),
+  strategy: z.object({ strategy: z.enum(['cap_back', 'fill_holes', 'cap_base', 'remove_floor', 'combo', 'none']) }).strict(),
   operations: z.array(operationV2Schema).max(8),
   declared: declaredSizeSchema,
   /** Null when the analysis stopped at its safety limits. */
@@ -71,9 +97,13 @@ export const analysisReportV2Schema = analysisReportSchema.extend({
   openBack: openBackSchema.nullable(),
   /** Large openings left alone, by where they face in the aligned frame. */
   unsupported: z.array(z.object({ facing: z.enum(VIEWS), area: nonnegative }).strict()).max(128),
+  /** OC-11: present only when the analysis was asked to measure the floor (SCAN_REPAIR_FLOOR_REMOVAL); older reports lack it. */
+  fusedFloor: fusedFloorSchema.optional(),
 }).strict();
 export type AnalysisReportV2 = z.infer<typeof analysisReportV2Schema>;
-export const repairMetricsV2Schema = z.object({ schemaVersion: z.literal(2), operations: z.array(operationV2Schema).max(8), newFaceCount: count, yaw: finite, warnings: z.array(z.object({ code: z.string().max(100), faceCount: count }).strict()).max(128) }).strict();
+/** What `remove_floor` did: the cut height above the root's lowest point, source faces removed, loose pieces dropped, loops capped. */
+export const floorMetricsSchema = z.object({ cut: finite, removedFaceCount: count, debrisComponents: count, capLoops: count }).strict();
+export const repairMetricsV2Schema = z.object({ schemaVersion: z.literal(2), operations: z.array(operationV2Schema).max(8), newFaceCount: count, yaw: finite, warnings: z.array(z.object({ code: z.string().max(100), faceCount: count }).strict()).max(128), floor: floorMetricsSchema.optional() }).strict();
 export type RepairMetricsV2 = z.infer<typeof repairMetricsV2Schema>;
 /**
  * The code of a `ConversionError` with which `repairScanV2` refuses a stored v2 analysis that the guards no longer

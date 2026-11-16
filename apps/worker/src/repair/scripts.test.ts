@@ -42,6 +42,25 @@ describe('controlled repair scripts', () => {
     expect(repair).toContain('sample_texture(image, middle)');
     expect(repair).toContain("shader.inputs['Base Color'].default_value = rgba");
   });
+  it('OC-11: floor.py only defines; it cuts the source meshes at a stored height and closes the cut with a separate patch', async () => {
+    const floor = await read('floor.py');
+    // No top-level statement other than constants and definitions: repair.py runs, floor.py is a library.
+    const docstringEnd = floor.indexOf('"""', 3) + 3;
+    expect(floor.startsWith('"""')).toBe(true);
+    for (const line of floor.slice(docstringEnd).split('\n')) {
+      if (/^\S/.test(line)) expect(line).toMatch(/^(def |FLOOR_[A-Z_]+ = )/);
+    }
+    expect(floor).toContain("bmesh.ops.bisect_plane(bm, geom=geometry, dist=1e-7, plane_co=(0.0, 0.0, cut_y), plane_no=(0.0, 0.0, 1.0), clear_inner=True)");
+    expect(floor).toContain("build_patch_object(patch, 'Keyif repair remove_floor')");
+    expect(floor).toContain('neighbour_colour(bm, rings[k][2])');
+    expect(floor).not.toContain('holes_fill');
+    // The cut is the re-measured one, and only when it matches what was stored.
+    expect(floor).toContain("abs(measured['layer']['cut'] - layer['cut']) > FLOOR_CUT_MATCH");
+    // repair.py dispatches remove_floor alone and never turns it.
+    const repair = await read('repair.py');
+    expect(repair).toContain("if 'remove_floor' in operations:");
+    expect(repair.indexOf("if 'remove_floor' in operations:")).toBeLessThan(repair.indexOf("elif stored and not stored['uncertain']:"));
+  });
   it('renders the fixed six views', async () => {
     const render = await read('render.py');
     for (const view of ['front', 'back', 'left', 'right', 'top', 'bottom']) expect(render).toContain(`('${view}',`);

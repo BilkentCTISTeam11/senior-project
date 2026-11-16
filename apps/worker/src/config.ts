@@ -46,6 +46,12 @@ const schema = z.object({
   SCAN_CHECKPOINT_TIMEOUT_MS: z.coerce.number().int().min(60_000).max(3_600_000).default(480_000),
   /** Repair version for new vendor scans (OC-07): v1 today's repair, v2 turns to the declared footprint and closes an open back. Stored children keep their own version. */
   SCAN_REPAIR_VERSION: z.enum(['v1', 'v2']).default('v1'),
+  /**
+   * OC-11 floor removal (docs/tasks/capture/OC-11-floor-removal.md): with `on` and v2, a new vendor scan's analysis also
+   * measures a floor fused under the product, and a v2 child removes it when the measurement says so. `off` (the default):
+   * the analysis is exactly v2's. Stored children keep what their analysis measured.
+   */
+  SCAN_REPAIR_FLOOR_REMOVAL: z.enum(['off', 'on']).default('off'),
   WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(8).default(1),
   /**
    * OC-10a: jobs at a time on the photo-model queue (`photo-model-scan`, `photo-model-render`), apart from the asset queue's

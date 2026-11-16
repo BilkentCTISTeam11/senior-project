@@ -166,7 +166,7 @@ function versionSql(version: RepairAlgorithmVersion): string {
 /** Strategy names a child of each version may carry (OC-07: v2 has no mirroring). */
 const CHILD_STRATEGIES: Readonly<Record<RepairAlgorithmVersion, readonly string[]>> = {
   'heuristic-v1': ['cap_base', 'fill_holes', 'mirror_x', 'mirror_z', 'combo'],
-  'heuristic-v2': ['cap_back', 'fill_holes', 'cap_base', 'combo'],
+  'heuristic-v2': ['cap_back', 'fill_holes', 'cap_base', 'remove_floor', 'combo'],
 };
 const hasPartialScan = (metadata: unknown): boolean => {
   const partial = (metadata as { partialScan?: unknown } | null | undefined)?.partialScan;

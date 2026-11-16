@@ -16,7 +16,7 @@ const mocks = vi.hoisted(() => ({
   repairScan: vi.fn(), repairScanV2: vi.fn(), renderScan: vi.fn(),
   readGlb: vi.fn(), normalizeGlb: vi.fn(), writeGlb: vi.fn(), inspectGlb: vi.fn(), validateGlb: vi.fn(),
   computeHeightMap: vi.fn(), buildMobileDerivative: vi.fn(), glbToUsdz: vi.fn(), blenderLineIdle: vi.fn(), gateV1: vi.fn(), gateV2: vi.fn(),
-  config: { BLENDER_MODE: 'local', SCAN_REPAIR_VERSION: 'v2', ASSET_MAX_TRIANGLES: 50000, ASSET_MAX_FILE_BYTES: 5242880, ASSET_MAX_TEXTURE_PX: 2048, REPAIR_TASK_TIMEOUT_MS: 900_000, SCAN_CHECKPOINT_TIMEOUT_MS: 480_000 },
+  config: { BLENDER_MODE: 'local', SCAN_REPAIR_VERSION: 'v2', SCAN_REPAIR_FLOOR_REMOVAL: 'off', ASSET_MAX_TRIANGLES: 50000, ASSET_MAX_FILE_BYTES: 5242880, ASSET_MAX_TEXTURE_PX: 2048, REPAIR_TASK_TIMEOUT_MS: 900_000, SCAN_CHECKPOINT_TIMEOUT_MS: 480_000 },
 }));
 vi.mock('./config.js', () => ({ config: mocks.config }));
 vi.mock('./db.js', () => ({ ...mocks, pool: { query: mocks.query } }));
@@ -81,6 +81,7 @@ beforeEach(async () => {
   vi.resetAllMocks();
   mocks.config.BLENDER_MODE = 'local';
   mocks.config.SCAN_REPAIR_VERSION = 'v2';
+  mocks.config.SCAN_REPAIR_FLOOR_REMOVAL = 'off';
   const real = await vi.importActual<typeof Heuristic>('./repair/heuristic.js');
   mocks.gateV1.mockImplementation(real.assertRepairQuality);
   mocks.gateV2.mockImplementation(real.assertRepairQualityV2);
@@ -171,6 +172,36 @@ describe('repair child version', () => {
     const result = await handleJob(v2Job, log as never);
     expect(result).toMatchObject({ status: 'REJECTED', reason: expect.stringContaining('REPAIR_BOUNDS_CHANGED') });
     expect(mocks.putObject).not.toHaveBeenCalled();
+  });
+});
+
+describe('OC-11 floor removal wiring (SCAN_REPAIR_FLOOR_REMOVAL)', () => {
+  const floor = { measured: true, reason: null, cell: 0.005, lowest: 0, footprintArea: 1, layer: null, above: null,
+    aboveLowest: { level: 0.01, top: 1, front: 1, side: 1 } } as const;
+  it('on: the checkpoint asks the v2 analysis to measure the floor', async () => {
+    mocks.config.SCAN_REPAIR_FLOOR_REMOVAL = 'on';
+    await handleJob(sourceJob, log as never);
+    expect(mocks.analyseScanV2).toHaveBeenCalledWith(input, declared, expect.any(AbortSignal), { floor: true });
+  });
+  it('on with v1: nothing of v2 runs', async () => {
+    mocks.config.SCAN_REPAIR_FLOOR_REMOVAL = 'on';
+    mocks.config.SCAN_REPAIR_VERSION = 'v1';
+    await handleJob(sourceJob, log as never);
+    expect(mocks.analyseScanV2).not.toHaveBeenCalled();
+  });
+  it('a child whose root was measured is measured too, whatever the setting says now', async () => {
+    mocks.writeGlb.mockResolvedValue(output);
+    const root = v2Analysis(input, { fusedFloor: floor });
+    mocks.getRepairTarget.mockResolvedValue({ status: 'PENDING', normalizedInputKey: 'immutable/source', analysis: root, declared });
+    await handleJob(v2Job, log as never);
+    expect(mocks.analyseScanV2).toHaveBeenCalledWith(output, declared, expect.any(AbortSignal), { floor: true });
+  });
+  it('a child whose root was not measured is analysed exactly as before, even with the setting on', async () => {
+    mocks.config.SCAN_REPAIR_FLOOR_REMOVAL = 'on';
+    mocks.writeGlb.mockResolvedValue(output);
+    mocks.getRepairTarget.mockResolvedValue({ status: 'PENDING', normalizedInputKey: 'immutable/source', analysis: v2Analysis(), declared });
+    await handleJob(v2Job, log as never);
+    expect(mocks.analyseScanV2.mock.calls).toEqual([[output, declared, expect.any(AbortSignal)]]);
   });
 });
 
