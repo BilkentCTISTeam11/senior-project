@@ -9,7 +9,7 @@ Status: SPEC rev 15.1 (2026-11-16: fitted-sheet implementation numbers, steps 4i
     Sink below the mattress-bottom plane (allowed): 0 on the 0.235 mattress, 3.05 mm on the 0.230 wood base, 1.45 mm on the 0.230 metal base, 7.85 mm on the 0.225 mattress.
   - **Look and UV:** the sheet uses the duvet's smooth-cotton look (a stripe colourway keeps its stripes); UVs are unwrapped (sides by arc length, caps planar), 1 UV unit = tile metres.
   - **Leaf:** `carsaf` is created HIDDEN (flipped ACTIVE at the 4k release, owner go); one combined frozen file + one migration (`20261119120000_catalog_carsaf_leaf`) instead of a new soft-host file version.
-    `slotKind` data (no DB column): yastik pillow, carsaf sheet, yorgan-nevresim top, battaniye top, yatak-ortusu top (until 4m), kirlent pillow.
+    `slotKind` data (no DB column), see D22: yastik / kirlent pillow, carsaf sheet, yorgan-nevresim / yatak-ortusu top, battaniye throw.
   - **Prices:** `seed-import-defaults-carsaf-b2.json` holds PLACEHOLDER prices (500-1250), real prices are set at the freeze.
   - **Steps:** 4j gains the carsaf roles / canonical-leaf / public-gate overlay (required); a new release step R-CV224 pins {v2, carsaf}.
 - **Rev 15 (2026-11-15, architect review of rev 14, verdict "not ready for 4g-4j as written"; owner answers Q12 and Q14):**
@@ -77,13 +77,14 @@ Split of the work:
 | Architect 1 | The soft-host v2 migration **fails closed** (`RAISE EXCEPTION`) when a guest leaf is missing. CV2-22 rev 3 §4.5 states the same | §3.2 |
 | Architect 6 | **No throw in a set that contains a duvet.** Every set's default arrangement is pairwise disjoint (fit-tested) | §4.4 |
 | Architect 9 | Width auto-pick, layering and category spots are owned by **66-D** in the editor window. **B2 goes ACTIVE only after 66-D is live** | §5, §8 |
+| D22 (rev 15.1, orchestrator / editor window 2026-11-16) | **Slot kinds:** pillow = yastik, kirlent; sheet = carsaf; top = yorgan-nevresim AND yatak-ortusu (full-bed covers, at most one, mutually exclusive); throw = battaniye (layer 1, not exclusive with top, may lie over a duvet or a bare sheet, several allowed). Corrects the earlier "duvet OR blanket" wording and the frozen `slotKinds` of `catalog-cv224-carsaf-v1.json` | §4.2b.6, 4i0 |
 | D21 (rev 15.1, orchestrator 2026-11-16) | **Fitted-sheet numbers:** intrusion tolerance 0.007 m (skin) into frame boxes the mattress touches replaces "sink only below the plane"; hem at -0.233 (bounds 0.240, `down` 0.233); smooth-cotton look, unwrapped UVs; leaf HIDDEN until 4k; combined migration; placeholder prices | §4.2b.5, 4i0, 4i |
 | D20 (rev 15, owner 2026-11-15) | **Fitted-sheet leaf `carsaf`** (title "Çarşaf"), with **all 8 duvet colourways** (ranforce beyaz / gri / bej / toz-pembe, saten ekru / antrasit, çizgili lacivert-beyaz, keten haki): every duvet colourway then has a matched "nevresim takımı"; 6 widths × 8 = 48 sheet assets | §4.2b.5, 4i0 |
 | D19 (rev 15, owner 2026-11-15) | **Bedspread = thin slab:** side drop 0.15-0.25 m below the mattress top, **no turn-down**, head end **not** under the pillows (it starts after the pillow zone, head offset 0.55 like the duvet) | §4.2b.3, step 4m |
 | D18 (rev 15, owner 2026-11-15) | **"Nevresim takımı"** = bundle of existing members with a matched colourway, price = sum, **no set discount**, width resolved at placement, swapping a slot removes that member from the set, 2 pillowcases for widths ≥ 140 and 1 for ≤ 120 | §4.2b.6, step 4l |
 | D17 (rev 15, owner 2026-11-15) | **6 fitted sheets per colourway** (one per width, built to the 0.235 mattress, top-aligned), not 18; bedspread rebuilt as a thin slab (Q12); frozen meshes in the repo with a hash manifest (Q14) | §4.2b.2, §4.2b.5 |
 | D16 (rev 14) | **Flags and visibility unchanged:** `bedding-fold-v1` / `bedding-drape-v1` behind `BEDDING_DRAPE_ENABLED`; every B2 product stays **HIDDEN** until the engine step and the capability-aware web are live. The engine/editor work is **unowned** (ClickUp z8tj1j079v) | §5a.1b, §4.2b.8 |
-| D15 (rev 14, owner; rev 15 defaults) | **Swappable bundle slots on a bed:** pillows; nevresim / fitted sheet; top layer = duvet OR blanket (exclusive), each swappable on its own (`slotKind` on the leaf rule). **The baza is not a slot.** "Nevresim takımı" = proposed as a **bundle of existing members with a matched colourway** (price = sum, width resolved at placement, a swapped slot leaves the set); new ids only for new goods (flanged pillowcases) | §4.2b.6 |
+| D15 (rev 14, owner; rev 15 defaults) | **Swappable bundle slots on a bed:** pillows; nevresim / fitted sheet; top layer = duvet OR bedspread (exclusive; superseded by D22 for the blanket), each swappable on its own (`slotKind` on the leaf rule). **The baza is not a slot.** "Nevresim takımı" = proposed as a **bundle of existing members with a matched colourway** (price = sum, width resolved at placement, a swapped slot leaves the set); new ids only for new goods (flanged pillowcases) | §4.2b.6 |
 | D14 (rev 14, rev 15) | **Support rule:** the duvet starts **0.55 m after the mattress head end** (support l = L + 0.008 − 0.55; owner-accepted value, Kreativ reference 0.50 ± 0.05); the turn-down band sits at its head edge; the pillows lie on the fitted sheet. Head offset = a **version-keyed constant** (no column); depth undersize uses `supportL + headOffset`; centring gate ≤ 0.005 per asset | §4.2b.4 |
 | D13 (rev 14, rev 15) | **Bake once, freeze in the repo, generate from the frozen meshes:** simulated on `renoda/blender:4.2.3` (archive sha256 `3a64efd1…`, image digest `sha256:8d97f648…`); evidence = the 12 committed server receipts (`docs/tasks/catalog/receipts/cv2-24-b4e-4.2.3/`, all gates true, byte-identical in-process); 4g freezes the **6 duvet** meshes (byte-canonical, repo, no LFS) with a manifest of mesh, envelope, params and sim-source hashes; GLB bytes deterministic only on the image; re-bake = manual release gate | §4.2b.2 |
 | D12 (rev 14, owner; rev 15 architect) | **Fitted sheet (çarşaf) asset** covering the mattress top and sides; the duvet no longer covers the mattress side (coverage gate dropped). Rev 15: **one model per width (6 per colourway) built to the 0.235 mattress, top-aligned**, a `down`-carrying drape-v4 guest with side = foot = 0 (changes the owner's Q13 pick of 18 per colourway; reversible) | §4.2b.5 |
@@ -627,13 +628,14 @@ the mattress top. A guest without `down` would float 0.23 m high.
 *Slots on a bed* (owner), each swappable on its own:
 1. pillows;
 2. fitted sheet (nevresim);
-3. top layer = duvet **or** blanket.
+3. top layer = duvet **or** bedspread (a full-bed cover; at most one, exclusive);
+4. throw = the folded blanket `battaniye` (layer 1, not exclusive with the top slot: it may lie over a duvet or a bare sheet; several allowed).
 
 The baza is **not** a slot: it belongs to the bed product.
 
 *Mechanism (F19).*
-- Each bedding leaf gets a `slotKind` in the soft-host rules entry: `pillow`, `sheet` or `top`. The `top` slot is exclusive: a duvet replaces a blanket on
-  the same bed and vice versa.
+- Each bedding leaf gets a `slotKind` in the soft-host rules entry: `pillow` (yastik, kirlent), `sheet` (carsaf), `top` (yorgan-nevresim, yatak-ortusu) or `throw` (battaniye). The `top` slot is exclusive: a duvet
+  replaces a bedspread on the same bed and vice versa. `throw` is not exclusive and does not replace the top.
 - Swapping is a replace of the guest in that slot (66-A / 66-D replace flow).
 - This is an engine/editor item for 4k; nothing in 4g-4j depends on it.
 
@@ -645,7 +647,7 @@ The baza is **not** a slot: it belongs to the bed product.
 - Pillowcases: 2 for widths ≥ 140, 1 for ≤ 120.
 - The width is resolved at placement from the bed (the existing width auto-pick), so there is one set per colourway, not per width.
 - After placement each member is an independent guest. A swapped slot leaves the set: the price is shown per item, no discount is lost silently, the
-  matched colourway is not enforced after a swap, and duvet ↔ blanket exclusivity holds.
+  matched colourway is not enforced after a swap, and duvet ↔ bedspread exclusivity holds.
 - The "Birlikte gider" relation is optional later metadata.
 - Specified in step 4l.
 

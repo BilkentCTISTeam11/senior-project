@@ -35,9 +35,11 @@
   },
   "slotKinds": {
     "yastik": "pillow",
+    "kirlent": "pillow",
     "carsaf": "sheet",
     "yorgan-nevresim": "top",
-    "battaniye": "top"
+    "yatak-ortusu": "top",
+    "battaniye": "throw"
   },
   "guestRules": {
     "carsaf": {

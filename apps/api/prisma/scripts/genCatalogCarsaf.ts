@@ -42,11 +42,11 @@ const CarsafSchema = z.strictObject({
     }),
   }),
   softHosts: z.record(Slug, z.strictObject({ from: Rule, to: Rule })),
-  slotKinds: z.record(Slug, z.enum(['pillow', 'sheet', 'top'])),
+  slotKinds: z.record(Slug, z.enum(['pillow', 'sheet', 'top', 'throw'])),
   guestRules: z.record(
     Slug,
     z.strictObject({
-      slotKind: z.enum(['pillow', 'sheet', 'top']),
+      slotKind: z.enum(['pillow', 'sheet', 'top', 'throw']),
       layer: z.number().int().min(0),
       lift: z.boolean(),
       skinM: z.number().positive(),

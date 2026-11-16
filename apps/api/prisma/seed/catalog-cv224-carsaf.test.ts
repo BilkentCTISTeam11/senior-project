@@ -108,8 +108,8 @@ describe('CV2-24 4i0 frozen file', () => {
     }
     expect(carsafSoftHostTo()).toEqual({ yatak: frozen.softHosts.yatak!.to, 'cocuk-karyolasi': frozen.softHosts['cocuk-karyolasi']!.to });
   });
-  it('the slot kinds follow spec 4.2b.6 (pillow, sheet, top; the bedspread and kirlent are not named there)', () => {
-    expect(frozen.slotKinds).toEqual({ yastik: 'pillow', carsaf: 'sheet', 'yorgan-nevresim': 'top', battaniye: 'top' });
+  it('the slot kinds follow D22: pillow (yastik, kirlent), sheet, top (duvet, bedspread: exclusive), throw (battaniye)', () => {
+    expect(frozen.slotKinds).toEqual({ yastik: 'pillow', kirlent: 'pillow', carsaf: 'sheet', 'yorgan-nevresim': 'top', 'yatak-ortusu': 'top', battaniye: 'throw' });
     expect(frozen.guestRules.carsaf!.slotKind).toBe('sheet');
   });
   it('the sheet guest rules equal the generator params (params-24i.json): colourways, skin, support margin, built-for mattress', () => {
