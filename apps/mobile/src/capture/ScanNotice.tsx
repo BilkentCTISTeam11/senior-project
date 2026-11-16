@@ -12,14 +12,15 @@ import { MAX_FONT_SCALE } from '../ui/fontScale';
  * M9-3c (T4): the short notice before every detector-assisted scan. Not a consent: nothing is stored or sent. The photo line is
  * a condition of the draft ("[Fotoğraf izni varsa:]"): shown only when OBJECT_PHOTOS is current.
  */
-export function ScanNotice({ visible, photos, onContinue, onCancel }: { visible: boolean; photos: boolean; onContinue: () => void; onCancel: () => void }) {
+/** `home`: the home scan's notice (its first line speaks of the scanned rooms, plural; M9-2). */
+export function ScanNotice({ visible, photos, home = false, onContinue, onCancel }: { visible: boolean; photos: boolean; home?: boolean; onContinue: () => void; onCancel: () => void }) {
   const { t, i18n } = useTranslation();
   const heading = useRef<Text>(null);
   // `onShow` fires when the sheet is on screen: the right moment to move VoiceOver focus to its heading.
   const focusHeading = () => focusAccessibility(heading.current);
   // T4 is no package document: its draft marker follows the two package texts it summarises (it is shown only while both are current).
   const draft = consentText('DETECTOR')?.draft === true || consentText('OBJECT_PHOTOS')?.draft === true;
-  const items = t('consent.legal.notice.items', { returnObjects: true }) as unknown as string[];
+  const items = t(home ? 'consent.legal.homeNotice.items' : 'consent.legal.notice.items', { returnObjects: true }) as unknown as string[];
   const detector = `${t('consent.legal.notice.detectorOn')}${photos ? ` ${t('consent.legal.notice.photos')}` : ''}`;
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onCancel} onShow={focusHeading}>

@@ -134,7 +134,7 @@ const FUNCTIONS = [
 const NATIVE_LABELS = [
   'finishHome', 'finishRoom', 'nextRoom', 'changeFloor', 'changeFloorHint', 'floorUp', 'floorDown', 'cancel',
   'removeLastRoom', 'scanning', 'processing', 'roomSaved', 'roomNumbered', 'roomLost', 'roomRemoved', 'removeFailed',
-  'storyHintUp', 'storyHintDown', 'finishing', 'warningRooms', 'warningThermal',
+  'storyHintUp', 'storyHintDown', 'finishing', 'markLimit', 'warningRooms', 'warningThermal',
   // P3-2k merged preview after "Evi bitir".
   'previewContinue', 'previewSummary', 'previewNotSaved', 'previewPartial', 'previewLevel', 'previewAllLevels',
   'previewLevelPicker',

@@ -1,3 +1,4 @@
+import { consentCurrent, latestDetectorWithdrawal, withdrawalCutoff, type ConsentMe } from './detectorConsent';
 import type { HomeRoomMarks } from './homeCapture';
 import type { CaptureMark, CaptureResult } from './types';
 
@@ -12,6 +13,25 @@ export interface LedgerDetections {
   /** DETECTOR objects of the stored room, counted from the POST response (a replay reports what the server holds). */
   included: number;
   reason?: DetectionReason;
+  /** The build fallback had to leave the person's own marks out too (the last step of `BUILD_ERROR`): how many. The review says so. */
+  manualDropped?: number;
+}
+
+/**
+ * M9-2 D11: may this room still send its detected items? Re-checked per room, right before the room's payload is planned, because a pass can run
+ * for minutes and `/me` changes meanwhile: DETECTOR must be current in the pass's `/me` AND in the cache now, no withdrawal may be between its cache
+ * mark and the API answer, and the session must not have started before the latest DETECTOR withdrawal (the cutoff the native strip uses; defence
+ * in depth for a strip that raced the pass's room read). The server tripwire is the last line.
+ */
+export function detectionsAllowed(input: { passMe: ConsentMe | undefined; cachedMe: ConsentMe | undefined; withdrawalInFlight: boolean; sessionStartedAt: string | null | undefined }): boolean {
+  if (input.withdrawalInFlight) return false;
+  if (!consentCurrent(input.passMe, 'DETECTOR') || !consentCurrent(input.cachedMe, 'DETECTOR')) return false;
+  const started = input.sessionStartedAt ? Date.parse(input.sessionStartedAt) : NaN;
+  if (!Number.isFinite(started)) return true;
+  return ![input.passMe, input.cachedMe].some((me) => {
+    const withdrawnAt = latestDetectorWithdrawal(me);
+    return withdrawnAt !== undefined && started < withdrawalCutoff(me, withdrawnAt);
+  });
 }
 
 /** The most items a room file's `marks` field may hold (40 manual + 60 detected, spec §5.1). */

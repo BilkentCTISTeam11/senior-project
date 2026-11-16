@@ -1974,6 +1974,7 @@
         "basementN": "{{n}}. bodrum kat"
       },
       "native": {
+        "markLimit": "Bir odada en fazla 40 eşya işaretlenebilir.",
         "finishHome": "Evi bitir",
         "finishRoom": "Odayı bitir",
         "nextRoom": "Sonraki oda",
@@ -2079,6 +2080,8 @@
         "neighbourDoors": "Komşu odada eşleşmeyen kapı var",
         "neighbourDoorHint": "{{room}} tarafında bu odanın {{wall}}. duvarına yakın bir kapı var. Bu odada eksik olabilir.",
         "neighbourDoorAdd": "Buraya kapı ekle",
+        "marksDropped_one": "{{count}} işaretlediğin eşya kaydedilemedi.",
+        "marksDropped_other": "{{count}} işaretlediğin eşya kaydedilemedi.",
         "widthMismatches_one": "{{count}} kapı iki odadan farklı genişlikte ölçüldü",
         "widthMismatches_other": "{{count}} kapı iki odadan farklı genişlikte ölçüldü",
         "widthMismatch": "Bu kapı {{room}} tarafında {{other}} m, burada {{mine}} m ölçüldü. Hangisi doğru?",
@@ -3227,6 +3230,12 @@
     },
     "legal": {
       "draft": "TASLAK — avukat onayı gerekir.",
+      "homeNotice": {
+        "items": [
+          "Taranan odalarda kimse olmasın.",
+          "Ekranları kapat, belgeleri ve fotoğrafları kaldır."
+        ]
+      },
       "notice": {
         "title": "Taramadan önce",
         "items": [

@@ -120,6 +120,12 @@ describe('home mark labels (the keys the native mark flow reads)', () => {
     expect(markLabels.markAnchor).toContain('{surface}');
     expect(Object.values(markLabels).some((value) => value.includes('{{'))).toBe(false);
   });
+  it.each([['tr', 'Bir odada en fazla 40 eşya işaretlenebilir.'], ['en', 'You can mark at most 40 items per room.']] as const)('the per-room limit text is a home label that wins over the single-room "per scan" one (%s)', async (language, text) => {
+    await i18n.changeLanguage(language);
+    const { markLabels } = homeDetectorPlan(accounts['flagged, both current'], readinesses.ready!, { language });
+    expect(markLabels.markLimit).toContain(language === 'tr' ? 'taramada' : 'per scan');
+    expect({ ...markLabels, ...homeCaptureLabels() }.markLimit).toBe(text);
+  });
   it('a home label of the same name is never replaced by a mark label (cancel stays the home one)', async () => {
     await i18n.changeLanguage('tr');
     const home = homeCaptureLabels();

@@ -48,6 +48,8 @@ export interface ReviewRoom {
   openingsDropped: number;
   /** P3-2f7d: what was dropped and why (sanitised); empty for an old ledger that only has the count. */
   openingsDroppedItems: DroppedOpening[];
+  /** M9-2: marks the person placed with "Eşya ekle" that the build fallback left out (`detections.manualDropped` of the ledger note); 0 normally. */
+  marksDropped: number;
   /** E22c: scanned openings in conflict that hold the room back until one is left out (home review only). */
   openingConflicts: ScanOpeningDescription[];
   /** The conflict named no scanned entry, so `openingConflicts` lists every scanned opening of the room (a manual mark is involved). */
@@ -427,6 +429,7 @@ export function buildReviewModel(view: HomeSessionView, home: HomeDetail | undef
       openingsToCheck: 0,
       openingsDropped: room.openingsDropped ?? 0,
       openingsDroppedItems: droppedItemsOf(room),
+      marksDropped: room.state === 'saved' && room.detections?.reason === 'BUILD_ERROR' && Number.isInteger(room.detections.manualDropped) ? Math.max(0, room.detections.manualDropped!) : 0,
       openingConflicts: room.state === 'failed' && room.error === 'OPENING_CONFLICT' ? conflictsOf(room) : [],
       openingConflictsAll: room.state === 'failed' && room.error === 'OPENING_CONFLICT' && room.openingConflictsAll === true,
       openingConflictReasons: room.state === 'failed' && room.error === 'OPENING_CONFLICT' ? conflictReasonsOf(room) : [],

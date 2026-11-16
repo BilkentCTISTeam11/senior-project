@@ -1,7 +1,7 @@
 import type { Me } from '@keyif/api-client';
 import type { DetectorMode } from '../../capture/detectorClasses';
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { AccessibilityInfo, findNodeHandle, InteractionManager, Platform, Text, View, type ScrollView } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { Box, ChevronRight, Compass, Eye, LayoutTemplate } from 'lucide-react-native';
@@ -84,10 +84,10 @@ export default function Capture() {
   useEffect(() => () => { if (noticeTimer.current) clearTimeout(noticeTimer.current); noticeTimer.current = null; }, []);
   const hadConsentCard = useRef(false);
   /** VoiceOver focus back to "Taramayı başlat" when a consent card or the scan notice closes (its focused control is gone). */
-  const focusStart = () => {
+  const focusStart = (target: RefObject<View | null> = startButton) => {
     if (Platform.OS !== 'ios' && Platform.OS !== 'android') return;
     const task = InteractionManager.runAfterInteractions(() => {
-      const handle = findNodeHandle(startButton.current);
+      const handle = findNodeHandle(target.current);
       if (handle != null) AccessibilityInfo.setAccessibilityFocus(handle);
     });
     return task;
@@ -111,6 +111,7 @@ export default function Capture() {
   const baseChoice = levelChoices.find((choice) => choice.key === levelPick) ?? defaultLevel;
   const homeIntroHeader = useRef<Text>(null);
   const homeStartButton = useRef<View>(null);
+  const homeBeginButton = useRef<View>(null);
   const homeIntroSeen = useRef(false);
   // P3-2i: a `mode=home` link points at "Evi tara" (or the consent box first); it never starts a scan by itself.
   const homeCue = homeAvailable && captureLinkMode(mode) === 'home';
@@ -464,6 +465,7 @@ export default function Capture() {
                   />
                 )}
                 <Button
+                  ref={homeBeginButton}
                   testID="capture-home-begin"
                   loading={busy}
                   disabled={updateRequired || (!current && !accepted)}
@@ -534,7 +536,8 @@ export default function Capture() {
         visible={notice}
         // The home scan takes no object photos, so its notice carries no photo line (M9-2 M3).
         photos={noticeTarget === 'room' && consentCurrent(me.data, 'OBJECT_PHOTOS')}
-        onCancel={() => { setNotice(false); focusStart(); }}
+        home={noticeTarget === 'home'}
+        onCancel={() => { setNotice(false); focusStart(noticeTarget === 'home' ? homeBeginButton : startButton); }}
         onContinue={() => {
           setNotice(false);
           // The native scan is presented only after the sheet's fade-out: a native view controller cannot be presented while an

@@ -9,8 +9,8 @@ import { useSession } from '../auth/session';
 import i18n from '../i18n';
 import { refreshRooms } from '../rooms/rooms.api';
 import { buildCapturePayload, CaptureOpeningConflictError, interiorWallRetries, isInteriorWallRejection } from './flow';
-import { consentCurrent } from './detectorConsent';
-import { countDetectorObjects, planHomeDetections, withoutDetectorObjects, withRoomMarks, type DetectionReason, type HomeDetectionPlan, type LedgerDetections } from './homeDetections';
+import { isWithdrawalInFlight } from './detectorState';
+import { countDetectorObjects, detectionsAllowed, planHomeDetections, withoutDetectorObjects, withRoomMarks, type DetectionReason, type HomeDetectionPlan, type LedgerDetections } from './homeDetections';
 import { acceptDetectedSuggestions } from './store';
 import { describeScanOpenings, excludeScanOpenings, originalOpeningIndex, remainingScanOpenings, sanitizeExcluded, type ScanOpeningDescription } from './openingExclusions';
 import { homeUploadGeneration, onHomeCapturesPurged, onHomeDetectorStripped, onHomeUploadsStopped, stopHomeUploads } from './homeCaptureControl';
@@ -422,6 +422,9 @@ async function readRooms(ownerKey: string, sessionId: string, count: number, act
   // While a host writes the session (chips, final, removed) every file is read; afterwards only this queue changes
   // them (the mark, which drops the cached entry), so parsed files are reused across passes.
   const cache = active ? new Map<number, HomeCaptureRoomFile>() : fileCache.get(key) ?? new Map<number, HomeCaptureRoomFile>();
+  // M9-2 J3: a detector strip that lands while this read is in flight rewrote files this pass may already have parsed; the cache is then not written
+  // back (the next pass reads the disk again).
+  const stripGeneration = detectorStripGeneration(ownerKey);
   const files: HomeCaptureRoomFile[] = [];
   // Indices are contiguous (index = rooms built so far); tolerate a gap by reading a little past the count.
   for (let index = 0; files.length < count && index < count + 5 && index < 1000; index++) {
@@ -434,15 +437,19 @@ async function readRooms(ownerKey: string, sessionId: string, count: number, act
     }
     if (file) files.push(file);
   }
-  if (active) fileCache.delete(key);
+  if (active || stripGeneration !== detectorStripGeneration(ownerKey)) fileCache.delete(key);
   else fileCache.set(key, cache);
   return files;
 }
+/** Bumped per owner by every detector strip (`forgetHomeCaptureFiles`); a room read that straddles a bump does not fill the cache. */
+const stripGenerations = new Map<string, number>();
+const detectorStripGeneration = (ownerKey: string) => stripGenerations.get(ownerKey) ?? 0;
 function forgetRoomFile(ownerKey: string, sessionId: string, index: number) {
   fileCache.get(jobKey(ownerKey, sessionId))?.delete(index);
 }
 /** M9-2 J3: drops the parsed room files of every session of `ownerKey` (a detector strip rewrote their `marks` on disk); the next pass reads them again. */
 export function forgetHomeCaptureFiles(ownerKey: string) {
+  stripGenerations.set(ownerKey, detectorStripGeneration(ownerKey) + 1);
   for (const key of [...fileCache.keys()]) if (key.startsWith(`${ownerKey}:`)) fileCache.delete(key);
 }
 
@@ -674,12 +681,12 @@ export function buildLayoutBody(ledger: HomeCaptureLedger, layout: HomeCaptureLa
 }
 
 /** M9-2 §5.4: the ledger note of a room whose file carried the pipeline's marks (a room without them keeps a ledger byte-identical to today's). */
-function noteDetections(room: LedgerRoom, plan: HomeDetectionPlan, included: number, reason: DetectionReason | undefined) {
+function noteDetections(room: LedgerRoom, plan: HomeDetectionPlan, included: number, reason: DetectionReason | undefined, manualDropped = 0) {
   if (!plan.present) {
     delete room.detections;
     return;
   }
-  room.detections = { included, ...(reason ? { reason } : {}) };
+  room.detections = { included, ...(reason ? { reason } : {}), ...(manualDropped > 0 ? { manualDropped } : {}) };
 }
 
 /**
@@ -688,6 +695,7 @@ function noteDetections(room: LedgerRoom, plan: HomeDetectionPlan, included: num
  * fail a room: an error that is not the scan's own (`CaptureNormalizationError`) nor a manual mark's opening conflict is retried without the detected
  * items, then without any mark (`BUILD_ERROR`), so a bug in the marks handling costs the marks and never the room. Without marks it is today's build.
  */
+const SCAN_LEVEL_ERRORS: readonly string[] = ['NO_FLOOR', 'TOO_COMPLEX', 'INVALID_POLYGON', 'NO_WALLS', 'UNSUPPORTED_VERSION'];
 function buildRoomPayload(scan: CaptureResult, plan: HomeDetectionPlan) {
   const attempts = [{ items: [...plan.manual, ...plan.detected], fallback: false }];
   if (plan.detected.length) attempts.push({ items: plan.manual, fallback: true });
@@ -696,10 +704,12 @@ function buildRoomPayload(scan: CaptureResult, plan: HomeDetectionPlan) {
     try {
       const normalized = normalizeCapture(withRoomMarks(scan, attempt.items));
       const built = buildCapturePayload({ input: normalized.input, meta: acceptDetectedSuggestions(normalized.meta), level: null, saveColors: false });
-      return { normalized, built, ...(attempt.fallback ? { reason: 'BUILD_ERROR' as const } : {}) };
+      return { normalized, built, ...(attempt.fallback ? { reason: 'BUILD_ERROR' as const } : {}), manualDropped: attempt.items.length === 0 ? plan.manual.length : 0 };
     } catch (error) {
       const withDetected = attempt.items.some((mark) => mark.origin === 'detected');
-      if (position === attempts.length - 1 || error instanceof CaptureNormalizationError || (error instanceof CaptureOpeningConflictError && !withDetected)) throw error;
+      // Only the scan's own failures stop the room; INVALID_SCAN is also what a bad mark position or a mark-derived object raises, so it falls back.
+      const scanLevel = error instanceof CaptureNormalizationError && SCAN_LEVEL_ERRORS.includes(error.code);
+      if (position === attempts.length - 1 || scanLevel || (error instanceof CaptureOpeningConflictError && !withDetected)) throw error;
       console.warn('home capture upload: building the room with its marks failed, retrying without them', error);
     }
   }
@@ -984,12 +994,17 @@ async function runOnce(ownerKey: string, sessionId: string): Promise<void> {
       let body: CaptureHomeRoomBody;
       let wallIds: { hostIds: string[]; plainIds: string[] } = { hostIds: [], plainIds: [] };
       // M9-2 §6.3: DETECTOR must still be current at POST time (from this pass's `/me`), or only the manual marks go; the server tripwire is the last line.
-      const detection = planHomeDetections(file.marks, consentCurrent(me, 'DETECTOR'));
+      // Re-checked for every room of the pass, not once per pass: a withdrawal can land between two rooms (`detectionsAllowed`).
+      const detection = planHomeDetections(file.marks, detectionsAllowed({
+        passMe: me, cachedMe: queryClient.getQueryData<Me>(['me']), withdrawalInFlight: isWithdrawalInFlight(), sessionStartedAt: session?.startedAt,
+      }));
       let buildReason: DetectionReason | undefined;
+      let manualDropped = 0;
       try {
         const excluded = sanitizeExcluded(file.scan, room.excludedOpenings);
-        const { normalized, built, reason } = buildRoomPayload(excludeScanOpenings(file.scan, excluded), detection);
+        const { normalized, built, reason, manualDropped: lostMarks } = buildRoomPayload(excludeScanOpenings(file.scan, excluded), detection);
         buildReason = reason;
+        manualDropped = lostMarks;
         const frame = normalized.meta.frame!;
         const dropped = normalized.warnings.find((warning) => warning.code === 'OPENINGS_DROPPED');
         const { payload } = built;
@@ -1083,6 +1098,7 @@ async function runOnce(ownerKey: string, sessionId: string): Promise<void> {
           if (localFailure(`${key}:${room.captureKey}`, error)) {
             room.state = 'failed';
             room.error = 'LOCAL_ERROR';
+            noteDetections(room, detection, 0, send.reason);
             await save();
             continue;
           }
@@ -1109,7 +1125,7 @@ async function runOnce(ownerKey: string, sessionId: string): Promise<void> {
       }
       check();
       body = send.body;
-      noteDetections(room, detection, countDetectorObjects(result.room.document), send.reason);
+      noteDetections(room, detection, countDetectorObjects(result.room.document), send.reason, manualDropped);
       room.state = 'saved';
       room.roomId = result.room.id;
       room.spaceId = result.spaceId;
@@ -1231,5 +1247,6 @@ export function resetHomeUploaderForTests() {
   resumed.clear();
   localErrors.clear();
   pendingMutations.clear();
+  stripGenerations.clear();
   useHomeCaptureStore.setState({ sessions: {}, consent: {}, resume: {}, localSessions: null });
 }

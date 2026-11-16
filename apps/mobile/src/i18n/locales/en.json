@@ -1977,6 +1977,7 @@
         "basementN": "Basement {{n}}"
       },
       "native": {
+        "markLimit": "You can mark at most 40 items per room.",
         "finishHome": "Finish home",
         "finishRoom": "Finish room",
         "nextRoom": "Next room",
@@ -2082,6 +2083,8 @@
         "neighbourDoors": "A neighbouring room has an unmatched door",
         "neighbourDoorHint": "{{room}} has a door close to wall {{wall}} of this room. It may be missing here.",
         "neighbourDoorAdd": "Add a door here",
+        "marksDropped_one": "{{count}} item you marked could not be saved.",
+        "marksDropped_other": "{{count}} items you marked could not be saved.",
         "widthMismatches_one": "{{count}} door measured at different widths from the two rooms",
         "widthMismatches_other": "{{count}} doors measured at different widths from the two rooms",
         "widthMismatch": "This door measured {{other}} m from {{room}} and {{mine}} m here. Which is right?",
@@ -3235,6 +3238,12 @@
     },
     "legal": {
       "draft": "TASLAK — avukat onayı gerekir.",
+      "homeNotice": {
+        "items": [
+          "Taranan odalarda kimse olmasın.",
+          "Ekranları kapat, belgeleri ve fotoğrafları kaldır."
+        ]
+      },
       "notice": {
         "title": "Taramadan önce",
         "items": [

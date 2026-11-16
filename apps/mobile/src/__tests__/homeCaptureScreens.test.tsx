@@ -332,6 +332,30 @@ describe('M9-2 J1: the home scan with the on-device detector', () => {
     });
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith(`/rooms/home-review?session=${SESSION}`));
   });
+  it('the home notice speaks of the scanned rooms (plural), and cancelling it moves the screen-reader focus to "Başla" of the intro', async () => {
+    (useMe as jest.Mock).mockReturnValue(flaggedMe());
+    ready();
+    const focus = jest.spyOn(AccessibilityInfo, 'setAccessibilityFocus').mockImplementation(() => {});
+    const handle = jest.spyOn(jest.requireActual<typeof ReactNative>('react-native'), 'findNodeHandle').mockImplementation(((node: unknown) => (node as { props?: { testID?: string } } | null)?.props?.testID === 'capture-home-begin' ? 777 : 1) as never);
+    try {
+      const screen = await wrap(<Capture />);
+      await openIntro(screen);
+      await begin(screen);
+      const notice = within(screen.getByTestId('scan-notice'));
+      expect(notice.getByText('Taranan odalarda kimse olmasın.')).toBeTruthy();
+      expect(notice.queryByText('Odada kimse olmasın.')).toBeNull();
+      focus.mockClear();
+      await fireEvent.press(screen.getByTestId('scan-notice-cancel'));
+      await waitFor(() => expect(focus).toHaveBeenCalledWith(777));
+    } finally { focus.mockRestore(); handle.mockRestore(); }
+  });
+  it('the single-room notice keeps its own first line', async () => {
+    (useMe as jest.Mock).mockReturnValue(flaggedMe());
+    ready();
+    const screen = await wrap(<Capture />);
+    await fireEvent.press(screen.getByTestId('capture-start'));
+    expect(within(screen.getByTestId('scan-notice')).getByText('Odada kimse olmasın.')).toBeTruthy();
+  });
   it('Vazgeç closes the notice and starts nothing', async () => {
     (useMe as jest.Mock).mockReturnValue(flaggedMe());
     ready();
@@ -807,6 +831,21 @@ describe('home-review: review fixes', () => {
     expect(screen.getByTestId('home-review-badge-hint-1-estimated').props.children).toBe('Konumu yaklaşık; kontrol et.');
     expect(screen.getByTestId('home-review-badge-hint-0-duplicate').props.children).toBe('Aynı odayı iki kez taramış olabilirsin; fazlasını silebilirsin.');
     expect(screen.getByTestId('home-review-badge-hint-2-story').props.children).toBe("Kat belirsiz; Düzenle'den doğru katı seç.");
+  });
+  it('M9-2: says how many of the person\'s own marks the build fallback could not save (ledger note), and only then', async () => {
+    const base = view();
+    base.ledger.rooms[0] = { ...base.ledger.rooms[0]!, detections: { included: 0, reason: 'BUILD_ERROR', manualDropped: 2 } };
+    base.ledger.rooms[1] = { ...base.ledger.rooms[1]!, detections: { included: 0, reason: 'BUILD_ERROR' } };
+    base.ledger.rooms[2] = { ...base.ledger.rooms[2]!, detections: { included: 0, reason: 'API_400', manualDropped: 1 } };
+    useHomeCaptureStore.setState({ sessions: { [SESSION]: base } });
+    const screen = await wrap(<HomeReview />);
+    expect(screen.getByTestId('home-review-marks-dropped-0').props.children).toBe('2 işaretlediğin eşya kaydedilemedi.');
+    expect(screen.queryByTestId('home-review-marks-dropped-1')).toBeNull();
+    expect(screen.queryByTestId('home-review-marks-dropped-2')).toBeNull();
+    await i18n.changeLanguage('en');
+    const english = await wrap(<HomeReview />);
+    expect(english.getAllByTestId('home-review-marks-dropped-0').at(-1)!.props.children).toBe('2 items you marked could not be saved.');
+    await i18n.changeLanguage('tr');
   });
   it('confirms "Listeden kaldır" in a modal that says the scan leaves the phone', async () => {
     useHomeCaptureStore.setState({ sessions: { [SESSION]: view() } });

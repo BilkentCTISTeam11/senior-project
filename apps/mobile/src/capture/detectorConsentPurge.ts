@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import type { Me } from '@keyif/api-client';
 import { queryClient } from '../api/queryClient';
 import { useSession } from '../auth/session';
-import { consentCurrent, detectorAccountFlagged, sweepMarkerKey, type ConsentMe, type DetectorConsentType } from './detectorConsent';
+import { consentCurrent, detectorAccountFlagged, sweepMarkerKey, withdrawalCutoff, type DetectorConsentType } from './detectorConsent';
 import { clearDetectorModel, isScanRunning, isWithdrawalInFlight } from './detectorState';
 import { stripHomeDetector } from './homeCaptureControl';
 import { deleteObjectCrops } from './objectCrops';
@@ -57,17 +57,8 @@ export function schedulePurgeCropsWithoutConsent(ownerKey: string): void {
   }
 }
 
-const SWEEP_MARGIN_MS = 5 * 60 * 1000; // the CAPTURE purge's skew margin (server time vs the phone's clock)
 const markerKey = sweepMarkerKey;
-
-/**
- * The raw-scan cutoff of one withdrawal: scans made before it carry detector data. `withdrawnAt` is a server time and scan ids carry the
- * phone's clock, so a 5-minute margin is added; a later re-grant caps it, so a scan made under the new consent is never removed.
- */
-export function withdrawalCutoff(me: ConsentMe | undefined, withdrawnAt: number): number {
-  const regrants = (me?.consents ?? []).filter((c) => c.type === 'DETECTOR' && !c.withdrawnAt && Date.parse(c.grantedAt) > withdrawnAt).map((c) => Date.parse(c.grantedAt));
-  return Math.min(withdrawnAt + SWEEP_MARGIN_MS, ...regrants);
-}
+export { withdrawalCutoff };
 
 const swept = new Map<string, string>();
 useSession.subscribe((state, previous) => {
