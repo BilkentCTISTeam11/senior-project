@@ -8214,7 +8214,8 @@
       "walkLevel": "Level: {{name}}",
       "walkHere": "{{room}} · {{level}}",
       "walkOnStair": "On the stair · {{room}} · {{level}}",
-      "walkHint": "W A S D or arrows: walk · drag: look around · R: back to start · Esc: exit"
+      "walkHint": "W A S D or arrows: walk · drag: look around · R: back to start · Esc: exit",
+      "walkHintTouch": "left: walk · right: look around"
     }
   },
   "configurator": {

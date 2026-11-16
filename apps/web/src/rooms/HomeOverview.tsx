@@ -1166,6 +1166,9 @@ function OverviewNav({ state, levels, roomName, up, homeReachable, levelReachabl
 
 // -- Component --------------------------------------------------------------------------------------------------------------
 
+/** The walking view: a fixed layer over the page, the full dynamic viewport height (phones: the toolbars do not cut it), above the app bars (z-20). */
+const WALK_FULLSCREEN = 'fixed inset-x-0 top-0 z-40 h-dvh touch-none overflow-hidden bg-ink-50';
+
 export default function HomeOverview({ home, state, onStateChange, onDesign, onMenu, focusNav = false, fill = false, viewAngle = 0, contents, exterior, lowDetail = false, skin: skinProp, walk: walkProp, onWalk }: HomeOverviewProps) {
   const { t, i18n } = useTranslation();
   const reduced = useMediaQuery('(prefers-reduced-motion: reduce)');
@@ -1198,6 +1201,13 @@ export default function HomeOverview({ home, state, onStateChange, onDesign, onM
   const walkPoseRef = useRef<WalkPoseInfo | null>(null);
   const [walkRespawn, setWalkRespawn] = useState(0);
   const walkRootRef = useRef<HTMLDivElement>(null);
+  // The walk fills the viewport (the page behind it must not scroll: the joystick is always on screen). Escape / Çık give the page back.
+  useEffect(() => {
+    if (!walking) return;
+    const { overflow } = document.body.style;
+    document.body.style.overflow = 'hidden';
+    return () => { document.body.style.overflow = overflow; };
+  }, [walking]);
   const onWalkPose = useCallback((info: WalkPoseInfo) => { walkPoseRef.current = info; setWalkPose(info); }, []);
   const dollhouse = useMemo(() => homeDollhouseStairs(home, roomsCtx, { separateWallHandrails: true, voids }), [home, roomsCtx, voids]);
 
@@ -1413,6 +1423,8 @@ export default function HomeOverview({ home, state, onStateChange, onDesign, onM
   const focused = stage === 'room' ? labels.find((l) => l.id === target.state.spaceId) : undefined;
   return (
     <div className={fill ? 'flex h-full min-h-0 flex-col' : undefined}>
+      {/* While walking the view is a fixed full-viewport layer; this keeps the page the height it had (no jump when the walk ends). */}
+      {walking && !fill && <div aria-hidden className="h-[26rem] sm:h-[30rem] lg:h-[34rem]" />}
       <div
         role="group"
         aria-label={t('homes.overview.label')}
@@ -1420,7 +1432,7 @@ export default function HomeOverview({ home, state, onStateChange, onDesign, onM
         data-stage={stage}
         data-walking={walking || undefined}
         onPointerLeave={() => setPreview(null)}
-        className={fill ? 'relative min-h-0 flex-1 touch-none overflow-hidden bg-ink-50' : 'relative h-[26rem] touch-none overflow-hidden rounded-xl border border-ink-200 bg-ink-50 sm:h-[30rem] lg:h-[34rem]'}
+        className={walking ? WALK_FULLSCREEN : fill ? 'relative min-h-0 flex-1 touch-none overflow-hidden bg-ink-50' : 'relative h-[26rem] touch-none overflow-hidden rounded-xl border border-ink-200 bg-ink-50 sm:h-[30rem] lg:h-[34rem]'}
       >
         <WebglBoundary onError={onError}>
           <Canvas

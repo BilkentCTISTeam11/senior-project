@@ -1,7 +1,7 @@
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type RefObject } from 'react';
 import { DoubleSide, MathUtils, MeshStandardMaterial, type BufferGeometry, type Camera, type PerspectiveCamera } from 'three';
-import { homeWalkSpawn, type DollhouseRoomGeometry, type HomeWalk, type WalkPose } from '@keyif/scene-engine';
+import { homeWalkSpawn, type DollhouseRoomGeometry, type HomeWalk, type WalkPose, type WalkSpawn } from '@keyif/scene-engine';
 // Read-only imports from the editor team's walk modules: all three are store-free (checked: walkInput imports the engine and schema types only,
 // walkLock nothing, WalkthroughControls lucide / i18n / walkInput). Moved to a neutral folder later (spec E5).
 import { clearWalkInput, resolveWalkInput, screenWalkInput, setWalkKey, subscribeWalkInput, walkKeys, type WalkDir } from '../editor/three/walkInput';
@@ -10,6 +10,7 @@ import { FOV } from './dollhouseView';
 import { RoomMesh, type Registry, type RoomGeos } from './HomeDollhouse';
 import type { BoxSet } from './homeBoxMeshes';
 import { damp, walkTick } from './walkTick';
+import { walkArrival } from './walkFacing';
 
 /**
  * P3-7 S11d: the walk mode of the home overview. It is mounted INSIDE the overview's own `<Canvas>` in place of the overview `Scene` (one WebGL
@@ -136,8 +137,11 @@ export default function HomeWalkScene({ walk, rooms, geos, bodies, stairs, guard
 
   /** Puts the walker at the spawn of `at` (or the entrance), looking into the room. The camera is only touched here, in the frame loop and in a drag. */
   const spawn = (camera: Camera, at: string | null) => {
-    const s = homeWalkSpawn(live.current.walk, at ? { spaceId: at } : {});
-    if (!s) return;
+    const found = homeWalkSpawn(live.current.walk, at ? { spaceId: at } : {});
+    if (!found) return;
+    // A room asked for (a teleport, a link, "Başa dön"): face a stair foot / door / the longest line, not a corner. The entrance keeps the engine's look.
+    const arrival = at && found.spaceId ? walkArrival(live.current.walk, found.spaceId, found) : null;
+    const s: WalkSpawn = arrival ? { ...arrival.pose, look: arrival.look } : found;
     pose.current = s;
     velocity.current = [0, 0];
     camera.rotation.order = 'YXZ';

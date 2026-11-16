@@ -7,13 +7,18 @@ import { collectErrors, premiumCustomer, seedNestedPair, seedTwoLevelHome, signI
  * NO shared wall and no door portal between them: the room list is the way across), a bedroom above the hall, a straight stair from the hall.
  * Assumes: the engine finds a valid spawn in one of the ground rooms (the point 0.6 m inside a door on wall 0), a held W moves the walker (the
  * frame loop writes `data-pose="x,z"` on `walk-overlay` without a React render, so the poll reads it), the test ids `overview-walk-enter`,
- * `walk-overlay`, `walk-room-<spaceId>`, `walk-status`, `walk-level`, `walk-exit`, and the Turkish texts "Gez" / "Çık" / "1. kat".
+ * `walk-overlay`, `walk-rooms-toggle`, `walk-room-<spaceId>`, `walk-status`, `walk-level`, `walk-exit`, and the Turkish texts "Gez" / "Çık" / "1. kat".
  * Not covered here (listed in the report): a flat inside a building (needs the buildings API), the touch joystick, a screenshot gate.
  */
 // Evidence screenshots (WALK_SHOTS=1 only; not run in CI) and console errors of the walk.
 const SHOTS = '/private/tmp/claude-501/-Users-ulasctmac-projects-renoda-roomplan/20edcab4-09fa-464e-a7fc-011b4a810820/scratchpad/walk-shots';
 const shot = async (page: Page, name: string): Promise<void> => {
   if (process.env.WALK_SHOTS === '1') await page.screenshot({ path: `${SHOTS}/${name}.png` });
+};
+/** The room list is a sheet behind "Odalar": open it, pick the room (the sheet closes after the pick). */
+const pickRoom = async (page: Page, spaceId: string): Promise<void> => {
+  await page.getByTestId('walk-rooms-toggle').click();
+  await page.getByTestId(`walk-room-${spaceId}`).click();
 };
 const poseOf = async (page: Page): Promise<string> => (await page.getByTestId('walk-overlay').getAttribute('data-pose')) ?? '';
 
@@ -41,6 +46,15 @@ test.describe('home walk (villa)', () => {
     await expect(page.getByTestId('walk-status')).not.toHaveText('');
     await expect(page.getByTestId('walk-level')).toContainText('Zemin kat');
     await expect.poll(() => poseOf(page)).not.toBe(''); // the spawn wrote its pose
+    // The walk fills the viewport (no page scroll needed to see the joystick) and the overlay stays slim.
+    const viewport = page.viewportSize()!;
+    const box = (await overview.boundingBox())!;
+    expect(Math.round(box.y)).toBe(0);
+    expect(Math.round(box.height)).toBeGreaterThanOrEqual(viewport.height - 1);
+    expect(await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight || getComputedStyle(document.body).overflow === 'hidden')).toBe(true);
+    await expect(page.getByTestId('walkthrough-controls')).toBeInViewport();
+    expect((await page.getByTestId('walk-bar').boundingBox())!.height).toBeLessThan(80);
+    await expect(page.getByTestId('walk-rooms')).toHaveCount(0); // collapsed behind "Odalar"
     await page.waitForTimeout(800);
     await shot(page, `2-entered-${test.info().project.name}`);
 
@@ -53,21 +67,26 @@ test.describe('home walk (villa)', () => {
     await page.keyboard.up('KeyW');
     await page.screenshot({ path: 'test-results/home-walk-ground.png' });
 
-    // The stair hall: hold W from the teleport (evidence of the stair; the level may change).
-    await page.getByTestId(`walk-room-${home.hallId}`).click();
+    // The stair hall: the teleport puts the walker in front of the stair foot looking up the flight, so a held W climbs it end to end.
+    await pickRoom(page, home.hallId);
+    await expect(page.getByTestId('walk-status')).toContainText('Merdiven holü');
+    await expect(page.getByTestId('walk-level')).toContainText(home.lowerLevelName);
     await page.waitForTimeout(500);
+    await shot(page, `4-stair-hall-before-${test.info().project.name}`);
     await page.keyboard.down('KeyW');
-    await page.waitForTimeout(2500);
-    await shot(page, `4-stair-hall-W-${test.info().project.name}`);
+    await page.waitForTimeout(2000);
+    await shot(page, `4a-on-the-stair-${test.info().project.name}`);
+    await expect(page.getByTestId('walk-level')).toContainText(home.upperLevelName, { timeout: 15_000 }); // the level indicator changes: the climb works
     await page.keyboard.up('KeyW');
+    await shot(page, `4b-top-of-the-stair-${test.info().project.name}`);
 
     // The salon has no portal from the hall: the room list is the way. The upper bedroom is on another level.
-    await page.getByTestId(`walk-room-${home.upperId}`).click();
+    await pickRoom(page, home.upperId);
     await expect(page).toHaveURL(new RegExp(`at=${home.upperId}`));
     await expect(page.getByTestId('walk-status')).toContainText('Yatak odası');
     await expect(page.getByTestId('walk-level')).toContainText(home.upperLevelName);
     await page.screenshot({ path: 'test-results/home-walk-upper.png' });
-    await shot(page, `4b-upper-${test.info().project.name}`);
+    await shot(page, `4c-upper-${test.info().project.name}`);
 
     // Escape leaves: the walk and `at` are gone from the address and the overview shows the room the walker stood in.
     await page.keyboard.press('Escape');

@@ -8207,7 +8207,8 @@
       "walkLevel": "Kat: {{name}}",
       "walkHere": "{{room}} · {{level}}",
       "walkOnStair": "Merdivende · {{room}} · {{level}}",
-      "walkHint": "W A S D veya oklar: yürü · sürükle: etrafa bak · R: başa dön · Esc: çık"
+      "walkHint": "W A S D veya oklar: yürü · sürükle: etrafa bak · R: başa dön · Esc: çık",
+      "walkHintTouch": "sol: yürü · sağ: etrafa bak"
     }
   },
   "configurator": {

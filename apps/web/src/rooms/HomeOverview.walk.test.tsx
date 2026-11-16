@@ -42,7 +42,6 @@ vi.mock('@react-three/drei', async () => {
 
 const villa = (extra: Record<string, unknown> = {}) => ({ id: 'villa', name: 'Villa', updatedAt: 'v1', ...structuredClone(evimFixture), ...extra }) as unknown as HomeDetail;
 const L1 = (evimFixture as { levels: { id: string }[] }).levels[0]!.id;
-const L2 = (evimFixture as { levels: { id: string }[] }).levels[1]!.id;
 const upperRoom = '01a19212-dea4-76ec-abef-65ed38985a1d'; // 'Living room 2' on the upper level
 const OUT: OverviewState = { stage: 'out', levelId: null, spaceId: null };
 const ROOM: OverviewState = { stage: 'room', levelId: L1, spaceId: '01a1920a-6470-768d-9e3c-48861b36f66e' };
@@ -142,6 +141,8 @@ it('walking replaces the overview scene in the same canvas (no orbit controls, r
 
 it('the overlay lists the rooms (44 px targets) and a level indicator; a room button teleports (URL ask) and the camera goes there', async () => {
   await render(OUT, villa(), { walk: { at: null } });
+  expect(q('walk-rooms')).toBeNull(); // collapsed behind "Odalar"
+  await act(async () => { q('walk-rooms-toggle')!.click(); });
   const list = q('walk-rooms')!;
   expect(list.querySelectorAll('button').length).toBe(9);
   for (const b of list.querySelectorAll('button')) expect(b.className).toContain('min-h-11');
@@ -150,6 +151,7 @@ it('the overlay lists the rooms (44 px targets) and a level indicator; a room bu
   expect(lowEye).toBeLessThan(3);
   await act(async () => { q(`walk-room-${upperRoom}`)!.click(); });
   expect(onWalk).toHaveBeenLastCalledWith({ at: upperRoom });
+  expect(q('walk-rooms-sheet')).toBeNull(); // the sheet closes after a pick
   await rerender({ walk: { at: upperRoom } });
   expect(gl.camera.position.y).toBeGreaterThan(3.258); // the upper floor is at 3.258 m
   expect(q('walk-status')!.textContent).toContain('Living room 2');
@@ -219,4 +221,42 @@ it('a walk request on a home that cannot be walked (a flat) is ignored', async (
   await render(OUT, villa({ buildingUnit: { buildingId: 'b', unitCount: 3 } }), { walk: { at: null } });
   expect(q('walk-overlay')).toBeNull();
   expect(q('orbit-controls')).not.toBeNull();
+});
+
+// -- Polish: the walk fills the viewport, the editor's round buttons are the walk's turn / run ------------------------------------------
+
+it('walking is a fixed full-viewport layer and the page behind does not scroll; leaving gives both back', async () => {
+  await render(OUT, villa(), { walk: { at: null } });
+  const root = q('home-overview')!;
+  expect(root.className).toContain('fixed');
+  expect(root.className).toContain('h-dvh');
+  expect(root.className).toContain('top-0');
+  expect(document.body.style.overflow).toBe('hidden');
+  await rerender({});
+  expect(q('home-overview')!.className).not.toContain('fixed');
+  expect(document.body.style.overflow).toBe('');
+});
+
+it('the round buttons are the walk\'s: holding the right turn button turns the camera (labelled), the run button toggles running', async () => {
+  await render(OUT, villa(), { walk: { at: null } });
+  const turn = element.querySelector('[aria-label="editor.walkthrough.turnRight"]') as HTMLElement;
+  const runBtn = element.querySelector('[aria-label="editor.walkthrough.run"]') as HTMLElement;
+  expect(turn).not.toBeNull();
+  expect(runBtn).not.toBeNull();
+  const yaw0 = gl.camera.rotation.y;
+  await act(async () => { turn.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, cancelable: true })); });
+  await tick(0.05, 10);
+  await act(async () => { turn.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, cancelable: true })); });
+  expect(gl.camera.rotation.y).toBeLessThan(yaw0 - 0.2); // turning right = a smaller yaw
+  await act(async () => { runBtn.click(); });
+  expect(runBtn.getAttribute('aria-pressed')).toBe('true');
+});
+
+it('a teleport to the Evim stair hall lands in the hall with a unit facing (the climb itself is covered by walkFacing.test)', async () => {
+  const hall = '01a1920f-01f1-720c-b3bb-57c5ca524e8a';
+  await render(OUT, villa(), { walk: { at: hall } });
+  const yaw = gl.camera.rotation.y;
+  // the camera looks down -Z at yaw 0: its floor direction is (-sin yaw, -cos yaw), a unit vector
+  expect(Math.hypot(Math.sin(yaw), Math.cos(yaw))).toBeCloseTo(1, 6);
+  expect(q('walk-status')!.textContent).toContain('Stairs');
 });
