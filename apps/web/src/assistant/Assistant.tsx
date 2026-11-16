@@ -81,8 +81,11 @@ export interface AssistantPanel {
   actions?: ReactNode;
   onChat: () => void;
   onHome?: () => void;
-  /** Full-page surface: wider reading column, toolbar aligned to it, and no composer autofocus on arrival. */
+  /** Full-page surface: wider reading column, colour haze behind bubbles and no composer autofocus on arrival. From md up the
+   *  toolbar becomes the left column (`aside` above History and New chat) and the chat fills the rest; phones keep a one-line toolbar. */
   fullPage?: boolean;
+  /** Full page only: branding shown above the toolbar buttons in the left column (md and up). */
+  aside?: ReactNode;
 }
 
 function AssistantHomeContent({ renderHome, onSendPrompt, onFocusComposer, disabled }: {
@@ -648,16 +651,19 @@ function AssistantSession({
     'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500';
   // Phone full-page header: History and New chat shrink to 44 px icon buttons.
   const compactPill = panel?.fullPage ? 'max-md:size-11 max-md:px-0' : '';
+  // Left-column buttons of the full page: full width, label left-aligned.
+  const pageButton = panel?.fullPage ? 'md:w-full md:justify-start' : '';
   const HeaderElement = panel ? 'div' : 'header';
   // Compact pill buttons of the Renoda AI panel toolbar: 44 px touch target, same radius language as the panel header.
   const panelPill =
     'inline-flex min-h-11 cursor-pointer list-none items-center justify-center gap-2 whitespace-nowrap rounded-full border px-4 text-sm font-semibold transition-colors';
   return (
-    <div className={`flex h-full min-h-0 flex-col ${panel ? '' : 'bg-white'}`}>
-      <HeaderElement role={panel ? 'toolbar' : undefined} aria-label={panel ? t('assistant.title') : undefined} className={`flex shrink-0 items-center gap-3 px-4 ${panel ? `ai-panel-toolbar h-16 ${panel.fullPage ? 'max-md:h-14' : ''}` : 'h-14 border-b border-ink-100'}`}>
+    <div className={`flex h-full min-h-0 flex-col ${panel ? '' : 'bg-white'} ${panel?.fullPage ? 'md:grid md:grid-cols-[18rem_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)_auto] lg:grid-cols-[20rem_minmax(0,1fr)]' : ''}`}>
+      <HeaderElement role={panel ? 'toolbar' : undefined} aria-label={panel ? t('assistant.title') : undefined} className={`flex shrink-0 items-center gap-3 px-4 ${panel ? `ai-panel-toolbar h-16 ${panel.fullPage ? 'max-md:h-14 md:col-start-1 md:row-span-2 md:row-start-1 md:h-auto md:flex-col md:items-stretch md:gap-0 md:self-start md:px-8 md:pb-6 md:pt-12 lg:px-10' : ''}` : 'h-14 border-b border-ink-100'}`}>
         {panel?.fullPage && <>
           <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-ink-50 md:hidden"><Sparkles aria-hidden className="size-4" /></span>
           <p aria-hidden className="text-[15px] font-semibold text-ink-950 md:hidden">{t('assistant.title')}</p>
+          {panel.aside && <div aria-hidden className="hidden md:block">{panel.aside}</div>}
         </>}
         {!panel && <>
         <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-600">
@@ -670,11 +676,11 @@ function AssistantSession({
           <p className="truncate text-xs text-ink-500 max-sm:hidden">{t('assistant.subtitle')}</p>
         </div>
         </>}
-        <div className={`flex items-center ${panel ? `gap-2 ${panel.fullPage ? 'max-md:ml-auto md:mx-auto md:w-full md:max-w-[46rem]' : ''}` : 'ml-auto gap-1'}`}>
+        <div className={`flex items-center ${panel ? `gap-2 ${panel.fullPage ? 'max-md:ml-auto md:mt-6 md:flex-col md:items-stretch' : ''}` : 'ml-auto gap-1'}`}>
           {authenticated && (
             <details
               ref={historyBox}
-              className="group relative"
+              className={`group relative ${panel?.fullPage ? 'md:w-full' : ''}`}
               onKeyDown={(event) => {
                 if (event.key === 'Escape' && historyBox.current?.open) {
                   // The popover closes first; the dialog keeps its own Escape for the next press.
@@ -688,7 +694,7 @@ function AssistantSession({
               <summary
                 ref={historySummary}
                 className={panel
-                  ? `${panelPill} ${compactPill} border-ink-200 bg-white text-ink-900 shadow-xs hover:border-ink-300 hover:bg-ink-50 group-open:border-ink-300 group-open:bg-ink-100 [&::-webkit-details-marker]:hidden ${focusRing}`
+                  ? `${panelPill} ${compactPill} ${pageButton} border-ink-200 bg-white text-ink-900 shadow-xs hover:border-ink-300 hover:bg-ink-50 group-open:border-ink-300 group-open:bg-ink-100 [&::-webkit-details-marker]:hidden ${focusRing}`
                   : `inline-flex size-10 cursor-pointer list-none items-center justify-center gap-1.5 rounded-full text-sm font-medium text-ink-700 transition-colors hover:bg-ink-100 whitespace-nowrap sm:w-auto sm:px-3 [&::-webkit-details-marker]:hidden ${focusRing}`}
               >
                 <History aria-hidden className={panel ? 'size-4 text-ink-500' : 'size-4'} />
@@ -755,7 +761,7 @@ function AssistantSession({
           )}
           <button
             className={panel
-              ? `${panelPill} ${compactPill} border-emerald-100 bg-emerald-100 text-emerald-600 hover:border-emerald-400 ${focusRing}`
+              ? `${panelPill} ${compactPill} ${pageButton} border-emerald-100 bg-emerald-100 text-emerald-600 hover:border-emerald-400 ${focusRing}`
               : `inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-full border border-ink-200 text-sm font-medium text-ink-900 transition-colors hover:bg-ink-100 px-3 max-sm:w-10 max-sm:justify-center max-sm:px-0 ${focusRing}`}
             onClick={reset}
           >
@@ -765,7 +771,7 @@ function AssistantSession({
           </button>
         </div>
       </HeaderElement>
-      <div className="ai-chat-surface relative min-h-0 flex-1">
+      <div className={`ai-chat-surface relative min-h-0 flex-1 ${panel?.fullPage ? 'md:col-start-2 md:row-start-1' : ''}`}>
         <div
           ref={log}
           className="absolute inset-0 z-[1] overflow-y-auto overscroll-contain"
@@ -824,7 +830,7 @@ function AssistantSession({
               row.role === 'user' ? (
                 <article key={row.id} data-role="user" className={`flex justify-end ${row.fresh ? 'chat-send-in' : ''}`}>
                   <p className="sr-only">{t('assistant.you')}</p>
-                  <div className="max-w-[85%] rounded-2xl rounded-br-md bg-emerald-600 px-4 py-2.5 text-[15px] leading-relaxed text-white shadow-sm">
+                  <div className={`max-w-[85%] ${panel?.fullPage ? 'ai-haze-user' : ''} rounded-2xl rounded-br-md bg-emerald-600 px-4 py-2.5 text-[15px] leading-relaxed text-white shadow-sm`}>
                     <ChatText text={row.text} products={row.products} variant="user" />
                   </div>
                 </article>
@@ -842,7 +848,7 @@ function AssistantSession({
                     )}
                   </p>
                   {/* The copper bubble appears only once text exists; while waiting, only the "preparing an answer" row shimmers. */}
-                  {row.text.trim() !== '' && <div data-testid="assistant-text-bubble" className="max-w-[90%] rounded-2xl rounded-bl-md bg-ai-bubble px-4 py-3 text-[15.5px] font-medium leading-relaxed text-ai-bubble-ink shadow-sm">
+                  {row.text.trim() !== '' && <div data-testid="assistant-text-bubble" className={`max-w-[90%] ${panel?.fullPage ? 'ai-haze-ai' : ''} rounded-2xl rounded-bl-md bg-ai-bubble px-4 py-3 text-[15.5px] font-medium leading-relaxed text-ai-bubble-ink shadow-sm`}>
                     <ChatText text={row.text} products={row.products} variant="assistant" />
                   </div>}
                   {row.truncated && (
@@ -1056,7 +1062,7 @@ function AssistantSession({
       </div>
       {allowed && (
         <form
-          className={`shrink-0 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3 ${panel ? 'bg-transparent' : 'border-t border-ink-100 bg-white/85 backdrop-blur-sm md:border-t-0'}`}
+          className={`shrink-0 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3 ${panel?.fullPage ? 'md:col-start-2 md:row-start-2' : ''} ${panel ? 'bg-transparent' : 'border-t border-ink-100 bg-white/85 backdrop-blur-sm md:border-t-0'}`}
           onSubmit={(event) => void send(event)}
         >
           <div className={`mx-auto w-full ${column}`}>
