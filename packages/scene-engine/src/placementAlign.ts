@@ -3,11 +3,13 @@ import { isDollhouseDrawable, type DollhouseSpace } from './homeDollhouse';
 import { type HomePlanConnection, type HomePlanLevel } from './homePlan';
 import {
   applyPlacementDraft,
+  placementNormaliseAngle,
   placementPivot,
   placementShift,
   placementStairRewrites,
   placementToHome,
   rotateAbout,
+  translatePose,
   type PlacementDraft,
   type PlacementPose,
 } from './placementDraft';
@@ -63,6 +65,14 @@ import { stairOverlapEntry, stairOverlaps, type StairOverlapEntry, type StairOve
  *   limit) is the reason (`LIMIT`); satisfied alone = it conflicts with other constraints or the room shapes (`UNSOLVABLE`). A pair
  *   outside the band whose two rooms are both hard-fixed is `BOTH_FIXED`. A pair outside the band that was never given up (the
  *   bulk round after the drop budget) is `UNSOLVABLE` unless it was classified `LIMIT` the same way.
+ * - Rigid groups (`options.rigidGroups`, P3-5 Rev 3: a capture block placed as one body): the members of a group share ONE set of
+ *   unknowns (a turn phi about the group pivot, the area-weighted mean of the members' centroids at the starting poses, then one
+ *   shift), so their relative poses never change. The cost of a group is the sum of its members' costs (a hand-placed member counts
+ *   `PLACEMENT_ALIGN_HAND_WEIGHT` times), the rotation limit and the translation clamp apply to the group's transform, and in
+ *   addition no member's centroid may move farther than `MAX_TRANSLATION` (a violation gives constraints of the group up like any
+ *   other conflict: `LIMIT`). A group is fixed as a whole when one member is pinned, held back for a stair or the anchor of its
+ *   level. Wall pairs, doors, crossings and overlaps between two members are neither constrained nor reported (they cannot change;
+ *   the counts in `before` / `after` leave them out too). Without `rigidGroups` nothing of this runs.
  * - Stairs ride their LOWER space (`applyPlacementDraft`). A proposal that makes a stair overlap another stair, or whose re-based
  *   params would be invalid, is not offered for that room: it stays put (hard-fixed from then on), is listed in `blocked`, and the
  *   rest is solved again (only the components that held that room).
@@ -119,8 +129,24 @@ export interface PlacementAlignOptions {
   pinned?: readonly string[];
   /** Solve only these levels (default: every level of the home). */
   levelIds?: readonly string[];
-  /** Rotation limit per room, degrees (default 3). */
+  /** Rotation limit per room, degrees (default 3). For a rigid group it is the limit of the group's turn. */
   maxRotationDeg?: number;
+  /**
+   * Rigid groups of space ids (capture blocks): every member of a group gets the SAME rigid transform, so the relative poses inside
+   * a group are kept to numerical precision. A group with a pinned member, a member held back for a stair, or the anchor of its
+   * level is fixed as a whole. A member that is a room of the solve (placed, drawable, not OUTDOOR, on a solved level) takes part in
+   * the solve. Any other member that is PLACED once the draft is laid over the input (a balcony, a room with an unusable polygon,
+   * a room on a level `levelIds` leaves out) is CARRIED: it adds no constraint but gets the group's transform, is listed in
+   * `moves` (shift measured at its pose origin), in `draft` and in the group's `spaceIds`. A member that is not placed even with
+   * the draft cannot be carried: the group is fixed as a whole and the id is listed in `PlacementAlignGroup.uncarried`.
+   * Normalised before solving, in this order: unknown ids and repeated ids are dropped; an id already taken by an EARLIER group is
+   * dropped from the later one (the first group in the array wins; the array order only matters then); a group with no room of the
+   * solve, or with fewer than two members, is ignored (its rooms are solved one by one as without the option, and it takes no
+   * id). The engine does not pin the other rooms: a caller that wants "only the block moves" passes `pinned` with every non-member
+   * (P3-5 D10). A member is never the anchor of a level when its group has a pinned room (not in the group) on one of the
+   * group's levels: the group aligns to that room instead of freezing.
+   */
+  rigidGroups?: readonly (readonly string[])[];
 }
 
 export interface PlacementAlignMove {
@@ -130,6 +156,28 @@ export interface PlacementAlignMove {
   dz: number;
   /** Counter-clockwise on the plan, degrees. */
   dRotationDeg: number;
+  /** Present only for a member of a rigid group: the id of the group (its smallest member id). All members of a group share one transform. */
+  groupId?: string;
+}
+
+/** One rigid group of the solve (present in `PlacementAlignResult.groups` only when `rigidGroups` was given). */
+export interface PlacementAlignGroup {
+  /** The smallest member id. */
+  groupId: string;
+  /** All members, sorted: the rooms of the solve and the carried ones. */
+  spaceIds: string[];
+  /** The group was held fixed (a pinned member, a stair hold-back, the anchor, or a member that cannot be carried). */
+  fixed: boolean;
+  /**
+   * Home-frame shift (m) of the group PIVOT (the area-weighted mean of the solved members' centroids at the start; not the block
+   * origin: for the block pose use `blockDeltaFromProposal`, whose dx / dz are about the block origin) and the turn about it
+   * (degrees, counter-clockwise on the plan). 0 when the group does not move.
+   */
+  pivotDx: number;
+  pivotDz: number;
+  dRotationDeg: number;
+  /** Members that are not placed even with the draft: the reason the group is fixed. Absent when there are none. */
+  uncarried?: string[];
 }
 
 export interface PlacementAlignStats {
@@ -187,6 +235,8 @@ export interface PlacementAlignResult {
   residual: PlacementAlignResidual[];
   /** Rooms held back because their stair would overlap another stair; sorted. */
   blocked: PlacementAlignBlocked[];
+  /** The rigid groups that took part (sorted by `groupId`). Absent when `options.rigidGroups` was not given. */
+  groups?: PlacementAlignGroup[];
 }
 
 // ───────────────────────── frames ─────────────────────────
@@ -201,6 +251,10 @@ interface Room {
   pose0: PlacementPose;
   /** Home-frame pivot (centroid) at the starting pose. */
   c0: Vec2;
+  /** The home-frame point the room turns about: `c0`, or the pivot of its rigid group. */
+  turnAbout: Vec2;
+  /** The rigid group the room belongs to, or null. */
+  group: RigidGroup | null;
   /** Room-local pivot (`placementPivot` of the stored polygon, as the UI uses). */
   pivot: Vec2;
   area: number;
@@ -210,6 +264,22 @@ interface Room {
   hand: boolean;
   /** First unknown of the room inside its component (3: tx, tz, phi); -1 for a fixed room. Set when the component is solved. */
   v: number;
+}
+
+/** Rooms that move as one body. `members` is id-sorted. */
+interface RigidGroup {
+  /** The smallest member id (of all members, carried ones included). */
+  id: string;
+  /** The rooms of the solve. */
+  members: Room[];
+  /** Placed members that are not rooms of the solve: they get the group's transform and add no constraint. */
+  carried: { id: string; pose0: PlacementPose }[];
+  /** Members that are not placed even with the draft: the group cannot move. */
+  uncarried: string[];
+  /** Held fixed in the current round. */
+  fixed: boolean;
+  /** Home-frame pivot: the area-weighted mean of the members' centroids at the starting poses. */
+  pivot: Vec2;
 }
 
 const dot = (a: Vec2, b: Vec2) => a[0] * b[0] + a[1] * b[1];
@@ -224,7 +294,7 @@ function roomOf(space: PlacementAlignSpace): Room | null {
   if (walls.some((w) => !Number.isFinite(w.length) || w.length <= 0)) return null;
   const pose0 = { x: space.x, z: space.z, rotationY: space.rotationY };
   const pivot = placementPivot(ccw);
-  return { id: space.id, space, levelId: space.levelId, local: ccw, walls, pose0, c0: placementToHome(pose0, pivot), pivot, area: polygonArea(ccw), fixed: false, hand: false, v: -1 };
+  return { id: space.id, space, levelId: space.levelId, local: ccw, walls, pose0, c0: placementToHome(pose0, pivot), turnAbout: placementToHome(pose0, pivot), group: null, pivot, area: polygonArea(ccw), fixed: false, hand: false, v: -1 };
 }
 
 /** The rooms `sharedWalls` would consider on the solved levels, id-sorted. */
@@ -239,7 +309,7 @@ function roomsOf(input: PlacementAlignInput, levelIds: ReadonlySet<string>): Roo
 /** Pose of a free room under the unknowns `x`: turned by phi about its pivot, then moved by (tx, tz). */
 function poseUnder(r: Room, x: ArrayLike<number>): PlacementPose {
   if (r.v < 0) return r.pose0;
-  const turned = rotateAbout(r.pose0, r.c0, x[r.v + 2]!);
+  const turned = rotateAbout(r.pose0, r.turnAbout, x[r.v + 2]!);
   return { x: turned.x + x[r.v]!, z: turned.z + x[r.v + 1]!, rotationY: turned.rotationY };
 }
 
@@ -511,13 +581,19 @@ function solveActive(rows: readonly Row[], active: ReadonlySet<string>, winv: Fl
   return x;
 }
 
-/** The active groups whose rows are off their bounds by more than their tolerance at `x`. */
-function violatedGroups(rows: readonly Row[], active: ReadonlySet<string>, x: Float64Array): Set<string> {
+/**
+ * The active groups whose rows are off their bounds by more than their tolerance at `x`. `over(x)` (rigid groups only) lists the
+ * bodies (first unknown) whose members moved farther than the limit: every active group that has a row over such a body counts as
+ * violated, so the least evidenced of them is given up.
+ */
+function violatedGroups(rows: readonly Row[], active: ReadonlySet<string>, x: Float64Array, over: ((x: Float64Array) => Set<number>) | null = null): Set<string> {
   const out = new Set<string>();
+  const tooFar = over ? over(x) : null;
   for (const row of rows) {
     if (!active.has(row.group)) continue;
     const v = row.fn(x);
     if (Math.max(row.lo - v, v - row.hi, 0) > row.tol) out.add(row.group);
+    else if (tooFar && tooFar.size > 0 && row.vars.some((u) => tooFar.has(u - (u % 3)))) out.add(row.group);
   }
   return out;
 }
@@ -583,16 +659,62 @@ function specsOf(pairs: readonly Pair[], doors: readonly DoorLink[]): Spec[] {
  * giving up conflicting groups until the rest hold (see the module comment). Returns the poses and why pairs were given up.
  */
 function solveComponent(rooms: readonly Room[], specs: readonly Spec[], phiMax: number): ComponentResult {
-  rooms.forEach((r, i) => { r.v = 3 * i; });
-  const n = rooms.length;
+  // One body (three unknowns) per room, or per rigid group: the members of a group share theirs.
+  const bodies: (Room | RigidGroup)[] = [];
+  const bodyOf = new Map<RigidGroup, number>();
+  for (const r of rooms) {
+    if (!r.group) {
+      r.v = 3 * bodies.length;
+      bodies.push(r);
+    } else if (bodyOf.has(r.group)) r.v = 3 * bodyOf.get(r.group)!;
+    else {
+      bodyOf.set(r.group, bodies.length);
+      r.v = 3 * bodies.length;
+      bodies.push(r.group);
+    }
+  }
+  const n = bodies.length;
   const winv = new Float64Array(3 * n);
-  rooms.forEach((r, i) => {
-    const w = r.hand ? 1 / PLACEMENT_ALIGN_HAND_WEIGHT : 1;
-    winv[3 * i] = w;
-    winv[3 * i + 1] = w;
-    winv[3 * i + 2] = w / ROTATION_WEIGHT;
+  bodies.forEach((b, i) => {
+    if (!('members' in b)) {
+      const w = b.hand ? 1 / PLACEMENT_ALIGN_HAND_WEIGHT : 1;
+      winv[3 * i] = w;
+      winv[3 * i + 1] = w;
+      winv[3 * i + 2] = w / ROTATION_WEIGHT;
+      return;
+    }
+    // A group costs what its members cost: the sum of their movement costs (the turn about the pivot also carries each centroid).
+    let move = 0, turn = 0;
+    for (const m of b.members) {
+      const c = m.hand ? PLACEMENT_ALIGN_HAND_WEIGHT : 1;
+      move += c;
+      turn += c * (ROTATION_WEIGHT + (m.c0[0] - b.pivot[0]) ** 2 + (m.c0[1] - b.pivot[1]) ** 2);
+    }
+    winv[3 * i] = 1 / move;
+    winv[3 * i + 1] = 1 / move;
+    winv[3 * i + 2] = 1 / turn;
   });
-  const varsOf = (a: Room, b: Room) => [...(a.v >= 0 ? [a.v, a.v + 1, a.v + 2] : []), ...(b.v >= 0 ? [b.v, b.v + 1, b.v + 2] : [])];
+  // No member's centroid may move farther than `MAX_TRANSLATION` (the clamp on the pivot alone does not bound the lever of the turn).
+  const bodiesOver = [...bodyOf].map(([g, i]) => ({ v: 3 * i, members: g.members }));
+  const over = bodiesOver.length === 0 ? null : (x: Float64Array) => {
+    const out = new Set<number>();
+    for (const b of bodiesOver) {
+      for (const m of b.members) {
+        const was = m.c0, now = placementToHome(poseUnder(m, x), m.pivot);
+        if (Math.hypot(now[0] - was[0], now[1] - was[1]) > MAX_TRANSLATION + 1e-6) {
+          out.add(b.v);
+          break;
+        }
+      }
+    }
+    return out;
+  };
+  const varsOf = (a: Room, b: Room) => {
+    const out: number[] = [];
+    if (a.v >= 0) out.push(a.v, a.v + 1, a.v + 2);
+    if (b.v >= 0 && b.v !== a.v) out.push(b.v, b.v + 1, b.v + 2);
+    return out;
+  };
   const groups: Group[] = [];
   for (const s of specs) {
     const vars = varsOf(s.a, s.b);
@@ -608,13 +730,13 @@ function solveComponent(rooms: readonly Room[], specs: readonly Spec[], phiMax: 
   const classify = (g: Group): GivenUp => {
     const alone = new Set([g.key]);
     const x = solveActive(g.rows, alone, winv, phiMax, sweeps, { x: new Float64Array(3 * n), lambda: null, work: { left: PLACEMENT_ALIGN_WORK_BUDGET } });
-    return violatedGroups(g.rows, alone, x).size > 0 ? 'LIMIT' : 'UNSOLVABLE';
+    return violatedGroups(g.rows, alone, x, over).size > 0 ? 'LIMIT' : 'UNSOLVABLE';
   };
 
   let x = solveActive(rows, active, winv, phiMax, sweeps, warm);
   let drops = 0;
   for (;;) {
-    const violated = violatedGroups(rows, active, x);
+    const violated = violatedGroups(rows, active, x, over);
     if (violated.size === 0) break;
     const bulk = drops >= PLACEMENT_ALIGN_MAX_DROPS || warm.work.left <= 0;
     const candidates = groups.filter((g) => violated.has(g.key)).sort((p, q) => p.weight - q.weight || byId(p.key, q.key));
@@ -629,7 +751,15 @@ function solveComponent(rooms: readonly Room[], specs: readonly Spec[], phiMax: 
       rows.forEach((row, i) => { if (!active.has(row.group)) { warm.lambda![2 * i] = 0; warm.lambda![2 * i + 1] = 0; } });
     }
     x = solveActive(rows, active, winv, phiMax, sweeps, warm);
-    if (bulk) break; // accepted as it is: what is still off shows as a residual
+    if (bulk) {
+      // Accepted as it is: what is still off shows as a residual. A rigid group whose members still moved too far does not move at all.
+      const tooFar = over ? over(x) : null;
+      if (tooFar && tooFar.size > 0) {
+        for (const v of tooFar) x.fill(0, v, v + 3);
+        for (const g of groups) if (active.has(g.key) && g.wall && g.rows.some((row) => row.vars.some((u) => tooFar.has(u - (u % 3))))) givenUp.set(g.key, 'LIMIT');
+      }
+      break;
+    }
   }
   const poses = new Map<string, PlacementPose>();
   for (const r of rooms) poses.set(r.id, poseUnder(r, x));
@@ -638,24 +768,27 @@ function solveComponent(rooms: readonly Room[], specs: readonly Spec[], phiMax: 
 
 // ───────────────────────── stats and stairs ─────────────────────────
 
-function roomOverlaps(input: PlacementAlignInput, levelIds: ReadonlySet<string>): string[] {
+/** True for a pair of spaces the proposal cannot change (two members of one rigid group): left out of the counts. */
+type SameBody = (a: string, b: string) => boolean;
+
+function roomOverlaps(input: PlacementAlignInput, levelIds: ReadonlySet<string>, same?: SameBody): string[] {
   const rooms = roomsOf(input, levelIds);
   const homes = rooms.map((r) => {
     const poly = homePolygon(r, r.pose0);
     return { poly, box: boxOf(poly) };
   });
   const items = rooms.map((r, i) => ({ id: r.id, levelId: r.levelId, poly: homes[i]!.poly }));
-  return nestedPairsOfPolygons(items).map((p) => `${p.aId}|${p.bId}`);
+  return nestedPairsOfPolygons(items).filter((p) => !same?.(p.aId, p.bId)).map((p) => `${p.aId}|${p.bId}`);
 }
 
-function statsOf(input: PlacementAlignInput, levelIds: ReadonlySet<string>): PlacementAlignStats {
+function statsOf(input: PlacementAlignInput, levelIds: ReadonlySet<string>, same?: SameBody): PlacementAlignStats {
   const level = new Map(input.spaces.map((s) => [s.id, s.levelId]));
   const solved = (a: string, b: string) => level.get(a) === level.get(b) && levelIds.has(level.get(a) ?? '');
   const sw = sharedWalls(input);
   return {
-    crossings: sw.notes.filter((n) => n.kind === 'CROSSING' && solved(n.a.spaceId, n.b.spaceId)).length,
-    flagged: sw.bodies.filter((b) => b.placementFlag && solved(b.a.spaceId, b.b.spaceId)).length,
-    overlaps: roomOverlaps(input, levelIds).length,
+    crossings: sw.notes.filter((n) => n.kind === 'CROSSING' && solved(n.a.spaceId, n.b.spaceId) && !same?.(n.a.spaceId, n.b.spaceId)).length,
+    flagged: sw.bodies.filter((b) => b.placementFlag && solved(b.a.spaceId, b.b.spaceId) && !same?.(b.a.spaceId, b.b.spaceId)).length,
+    overlaps: roomOverlaps(input, levelIds, same).length,
   };
 }
 
@@ -697,7 +830,7 @@ function badStairRooms(working: PlacementAlignInput, trial: PlacementDraft, befo
 const finitePose = (p: PlacementPose | undefined): p is PlacementPose => !!p && Number.isFinite(p.x) && Number.isFinite(p.z) && Number.isFinite(p.rotationY);
 
 /** Connected components of the free rooms: rooms linked by a pair or a door with two free ends. Id-ordered by their smallest room. */
-function componentsOf(rooms: readonly Room[], specs: readonly Spec[]): { rooms: Room[]; specs: Spec[] }[] {
+function componentsOf(rooms: readonly Room[], specs: readonly Spec[], groups: readonly RigidGroup[] = []): { rooms: Room[]; specs: Spec[] }[] {
   const free = rooms.filter((r) => !r.fixed);
   const index = new Map(free.map((r, i) => [r.id, i]));
   const parent = free.map((_, i) => i);
@@ -708,11 +841,19 @@ function componentsOf(rooms: readonly Room[], specs: readonly Spec[]): { rooms: 
     }
     return i;
   };
+  const link = (ia: number, ib: number) => {
+    const ra = find(ia), rb = find(ib);
+    if (ra !== rb) parent[Math.max(ra, rb)] = Math.min(ra, rb); // the smaller index (the smaller id) stays the root
+  };
   for (const s of specs) {
     const ia = index.get(s.a.id), ib = index.get(s.b.id);
     if (ia === undefined || ib === undefined) continue;
-    const ra = find(ia), rb = find(ib);
-    if (ra !== rb) parent[Math.max(ra, rb)] = Math.min(ra, rb); // the smaller index (the smaller id) stays the root
+    link(ia, ib);
+  }
+  // The members of a rigid group are one body, whatever their pairs (a block over several levels stays together).
+  for (const g of groups) {
+    const ids = g.members.map((m) => index.get(m.id)).filter((i): i is number => i !== undefined);
+    for (let k = 1; k < ids.length; k++) link(ids[0]!, ids[k]!);
   }
   const byRoot = new Map<number, { rooms: Room[]; specs: Spec[] }>();
   free.forEach((r, i) => {
@@ -729,6 +870,79 @@ function componentsOf(rooms: readonly Room[], specs: readonly Spec[]): { rooms: 
 }
 
 /**
+ * The rigid groups of a solve (see `PlacementAlignOptions.rigidGroups` for the rules), sorted by smallest member id. Sets `group` and
+ * `turnAbout` of the members.
+ */
+function rigidGroupsOf(
+  lists: readonly (readonly string[])[] | undefined,
+  byRoom: ReadonlyMap<string, Room>,
+  spaces: ReadonlyMap<string, PlacementAlignSpace>,
+): RigidGroup[] {
+  const claimed = new Set<string>();
+  const out: RigidGroup[] = [];
+  for (const list of lists ?? []) {
+    const ids = [...new Set(list)].filter((id) => spaces.has(id) && !claimed.has(id)).sort(byId);
+    const members = ids.filter((id) => byRoom.has(id)).map((id) => byRoom.get(id)!);
+    if (members.length === 0 || ids.length < 2) continue;
+    for (const id of ids) claimed.add(id);
+    const carried: RigidGroup['carried'] = [];
+    const uncarried: string[] = [];
+    for (const id of ids) {
+      if (byRoom.has(id)) continue;
+      const sp = spaces.get(id)!;
+      if (sp.placed && Number.isFinite(sp.x) && Number.isFinite(sp.z) && Number.isFinite(sp.rotationY)) carried.push({ id, pose0: { x: sp.x, z: sp.z, rotationY: sp.rotationY } });
+      else uncarried.push(id);
+    }
+    let area = 0, px = 0, pz = 0;
+    for (const m of members) {
+      area += m.area;
+      px += m.area * m.c0[0];
+      pz += m.area * m.c0[1];
+    }
+    const group: RigidGroup = { id: ids[0]!, members, carried, uncarried, fixed: false, pivot: [px / area, pz / area] };
+    for (const m of members) {
+      m.group = group;
+      m.turnAbout = group.pivot;
+    }
+    out.push(group);
+  }
+  return out.sort((p, q) => byId(p.id, q.id));
+}
+
+/** The group's rigid transform that the proposal applied (turn about the pivot, then shift), or null when the group stays. */
+function groupTransform(g: RigidGroup, kept: ReadonlyMap<string, PlacementPose>): { phi: number; tx: number; tz: number } | null {
+  const m0 = g.members[0]!, pose = kept.get(m0.id);
+  if (!pose) return null;
+  const phi = pose.rotationY - m0.pose0.rotationY;
+  const turned = rotateAbout(m0.pose0, g.pivot, phi);
+  return { phi, tx: pose.x - turned.x, tz: pose.z - turned.z };
+}
+
+/** The poses of the carried members of the groups that move. */
+function carriedPoses(groups: readonly RigidGroup[], kept: ReadonlyMap<string, PlacementPose>): Map<string, PlacementPose> {
+  const out = new Map<string, PlacementPose>();
+  for (const g of groups) {
+    const t = groupTransform(g, kept);
+    if (!t) continue;
+    for (const c of g.carried) out.set(c.id, translatePose(rotateAbout(c.pose0, g.pivot, t.phi), t.tx, t.tz));
+  }
+  return out;
+}
+
+/** The group's own shift: where its pivot went and how far the group turned (zeros for a group that stays). */
+function groupReport(g: RigidGroup, kept: ReadonlyMap<string, PlacementPose>): PlacementAlignGroup {
+  const base = {
+    groupId: g.id,
+    spaceIds: [...g.members.map((m) => m.id), ...g.carried.map((c) => c.id), ...g.uncarried].sort(byId),
+    fixed: g.fixed,
+  };
+  const extra = g.uncarried.length > 0 ? { uncarried: [...g.uncarried] } : {};
+  const t = groupTransform(g, kept);
+  if (!t) return { ...base, pivotDx: 0, pivotDz: 0, dRotationDeg: 0, ...extra };
+  return { ...base, pivotDx: t.tx, pivotDz: t.tz, dRotationDeg: (placementNormaliseAngle(t.phi) * 180) / Math.PI, ...extra };
+}
+
+/**
  * Proposes a draft that brings the shared walls of neighbouring rooms into the band with the least movement. `draft` is what the
  * user already has: it is laid over `input` first; its rooms are movable at a heavy cost, pinned rooms are not (see the module
  * comment for the rules). Draft entries with a non-finite number are dropped.
@@ -740,22 +954,38 @@ export function proposeAlignment(input: PlacementAlignInput, rawDraft: Placement
   const levelFilter = options.levelIds ? new Set(options.levelIds) : null;
   const levelIds = new Set(working.levels.filter((l) => !levelFilter || levelFilter.has(l.id)).map((l) => l.id));
   const phiMax = Math.max(0, options.maxRotationDeg ?? PLACEMENT_ALIGN_MAX_ROTATION_DEG) * DEG;
-  const before = statsOf(working, levelIds);
 
   const rooms = roomsOf(working, levelIds);
   const byRoom = new Map(rooms.map((r) => [r.id, r]));
+  const groups = rigidGroupsOf(options.rigidGroups, byRoom, new Map(working.spaces.map((sp) => [sp.id, sp])));
+  const groupOfId = new Map<string, RigidGroup>();
+  for (const g of groups) for (const id of [...g.members.map((m) => m.id), ...g.carried.map((c) => c.id), ...g.uncarried]) groupOfId.set(id, g);
+  const sameGroup = (a: Room, b: Room) => a.group !== null && a.group === b.group;
+  const sameBody: SameBody | undefined = groups.length === 0 ? undefined : (a, b) => {
+    const ga = groupOfId.get(a);
+    return ga !== undefined && ga === groupOfId.get(b);
+  };
+  const before = statsOf(working, levelIds, sameBody);
   const levels = [...new Set(rooms.map((r) => r.levelId))].sort(byId);
-  const pairs = levels.flatMap((l) => findPairs(rooms.filter((r) => r.levelId === l))).sort((p, q) => byId(p.key, q.key));
-  const doors = matchedDoors(working.connections, byRoom);
+  // Pairs and doors inside a rigid group cannot change: no constraint, no residual.
+  const pairs = levels.flatMap((l) => findPairs(rooms.filter((r) => r.levelId === l))).filter((p) => !sameGroup(p.a, p.b)).sort((p, q) => byId(p.key, q.key));
+  const doors = matchedDoors(working.connections, byRoom).filter((d) => !sameGroup(d.a, d.b));
   const specs = specsOf(pairs, doors);
 
   const pinned = new Set(options.pinned ?? []);
   for (const r of rooms) r.hand = r.id in draft || r.space.captureManaged === false;
   // A level where nobody is pinned is anchored by its largest room.
   const pinnedLevels = new Set(rooms.filter((r) => pinned.has(r.id)).map((r) => r.levelId));
+  // A member of a group that has a pinned room (not in the group) on one of its levels never anchors: the group aligns to that room.
+  const alignsToPinned = (g: RigidGroup) => {
+    const levelsOfGroup = new Set(g.members.map((m) => m.levelId));
+    return rooms.some((r) => pinned.has(r.id) && r.group !== g && levelsOfGroup.has(r.levelId));
+  };
+  const noAnchor = new Set<RigidGroup>(groups.filter(alignsToPinned));
   const anchor = new Map<string, Room>();
   for (const r of rooms) {
     if (pinnedLevels.has(r.levelId)) continue;
+    if (r.group && noAnchor.has(r.group)) continue;
     const cur = anchor.get(r.levelId);
     if (!cur || r.area > cur.area + 1e-9) anchor.set(r.levelId, r);
   }
@@ -763,6 +993,7 @@ export function proposeAlignment(input: PlacementAlignInput, rawDraft: Placement
   const blocked = new Map<string, PlacementAlignBlocked>();
   const solved = new Map<string, ComponentResult>(); // by the ids of a component: a stair round re-solves only what changed
   let kept = new Map<string, PlacementPose>();
+  let carriedNow: Map<string, PlacementPose>; // poses of the carried members of the groups that move
   let givenUp: Map<string, GivenUp>;
   // Each round holds back at least one more lower space of a stair connection (a finite set), so the loop ends.
   for (;;) {
@@ -770,23 +1001,33 @@ export function proposeAlignment(input: PlacementAlignInput, rawDraft: Placement
       r.fixed = pinned.has(r.id) || blocked.has(r.id) || anchor.get(r.levelId) === r;
       r.v = -1;
     }
+    // A rigid group is fixed as a whole as soon as one member is.
+    for (const g of groups) {
+      g.fixed = g.members.some((m) => m.fixed) || g.uncarried.length > 0 || g.carried.some((c) => blocked.has(c.id));
+      if (g.fixed) for (const m of g.members) m.fixed = true;
+    }
     kept = new Map();
     givenUp = new Map();
-    for (const c of componentsOf(rooms, specs)) {
+    for (const c of componentsOf(rooms, specs, groups)) {
       const key = c.rooms.map((r) => r.id).join('|');
       let result = solved.get(key);
       if (!result) solved.set(key, (result = solveComponent(c.rooms, c.specs, phiMax)));
       for (const [id, why] of result.givenUp) givenUp.set(id, why);
+      const moving = new Set<RigidGroup>(); // groups of which some member moves enough to count: all of its members are kept
       for (const r of c.rooms) {
         const pose = result.poses.get(r.id)!;
         const shift = placementShift(r.pose0, pose, r.pivot);
         if (Math.hypot(shift.dx, shift.dz) < PLACEMENT_ALIGN_MIN_MOVE && Math.abs(shift.rotationDeg) < PLACEMENT_ALIGN_MIN_TURN_DEG) continue;
-        kept.set(r.id, pose);
+        if (r.group) moving.add(r.group);
+        else kept.set(r.id, pose);
       }
+      for (const g of moving) for (const m of g.members) kept.set(m.id, result.poses.get(m.id)!);
     }
+    carriedNow = carriedPoses(groups, kept);
     // Stairs ride their lower room: what would make stairs overlap, or invalidate a stair, is not offered.
     const trial: Record<string, PlacementPose> = { ...draft };
     for (const [id, pose] of kept) trial[id] = pose;
+    for (const [id, pose] of carriedNow) trial[id] = pose;
     const bad = badStairRooms(working, trial, stairsBefore).filter((b) => !blocked.has(b.spaceId));
     if (bad.length === 0) break;
     for (const b of bad) blocked.set(b.spaceId, b);
@@ -799,8 +1040,18 @@ export function proposeAlignment(input: PlacementAlignInput, rawDraft: Placement
     if (!pose) continue;
     proposal[r.id] = pose;
     const shift = placementShift(r.pose0, pose, r.pivot);
-    moves.push({ spaceId: r.id, dx: shift.dx, dz: shift.dz, dRotationDeg: shift.rotationDeg });
+    moves.push({ spaceId: r.id, dx: shift.dx, dz: shift.dz, dRotationDeg: shift.rotationDeg, ...(r.group ? { groupId: r.group.id } : {}) });
   }
+  for (const g of groups) {
+    for (const c of g.carried) {
+      const pose = carriedNow.get(c.id);
+      if (!pose) continue;
+      proposal[c.id] = pose;
+      const shift = placementShift(c.pose0, pose, [0, 0]); // no polygon to take a centroid of: measured at the pose origin
+      moves.push({ spaceId: c.id, dx: shift.dx, dz: shift.dz, dRotationDeg: shift.rotationDeg, groupId: g.id });
+    }
+  }
+  if (groups.length > 0) moves.sort((p, q) => byId(p.spaceId, q.spaceId));
   const proposed = moves.length > 0 ? applyPlacementDraft(input, proposal) : working;
   const finalPose = (r: Room) => kept.get(r.id) ?? r.pose0;
 
@@ -820,7 +1071,7 @@ export function proposeAlignment(input: PlacementAlignInput, rawDraft: Placement
       residual.push(item(p.a.fixed && p.b.fixed ? 'BOTH_FIXED' : (givenUp.get(p.key) ?? 'UNSOLVABLE')));
     }
   }
-  for (const key of roomOverlaps(proposed, levelIds)) {
+  for (const key of roomOverlaps(proposed, levelIds, sameBody)) {
     if (nestedSpaces.has(key)) continue;
     const [a, b] = key.split('|') as [string, string];
     residual.push({ pairKey: key, spaceIds: [a, b], wallIndexes: null, d: null, reason: 'NESTED' });
@@ -834,10 +1085,14 @@ export function proposeAlignment(input: PlacementAlignInput, rawDraft: Placement
   return {
     draft: moves.length > 0 ? proposal : { ...draft },
     moves,
-    fixedSpaceIds: rooms.filter((r) => r.fixed).map((r) => r.id),
+    fixedSpaceIds: [
+      ...rooms.filter((r) => r.fixed).map((r) => r.id),
+      ...groups.filter((g) => g.fixed).flatMap((g) => [...g.carried.map((c) => c.id), ...g.uncarried]),
+    ].sort(byId),
     before,
-    after: moves.length > 0 ? statsOf(proposed, levelIds) : before,
+    after: moves.length > 0 ? statsOf(proposed, levelIds, sameBody) : before,
     residual,
     blocked: [...blocked.values()].sort((p, q) => byId(p.spaceId, q.spaceId)),
+    ...(options.rigidGroups ? { groups: groups.map((g) => groupReport(g, kept)) } : {}),
   };
 }

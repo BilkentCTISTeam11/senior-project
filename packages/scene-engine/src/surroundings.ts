@@ -1,5 +1,5 @@
 import type { ExteriorPlot, Vec2 } from '@keyif/scene-schema';
-import { entranceOf, facadeSegments } from './envelopeFacade';
+import { applyDoorAnswers, entranceOf, facadeSegments } from './envelopeFacade';
 import { envelopeLevels } from './envelopeLevels';
 import type { EnvelopeOptions } from './envelopeTypes';
 import type { MeshData } from './extrude';
@@ -650,9 +650,10 @@ export interface SurroundingsGround {
 
 /**
  * The ground outline and the entrance of a home for the surroundings, from the envelope's own functions (`envelopeLevels`, then the facade of
- * the LOWEST level and `entranceOf`), so the web does not build the whole envelope twice. Same options as `buildEnvelope`. Caveat: the
- * per-door answers of `HomeExterior.doors` are applied by `buildEnvelope` only, so an `EXTERIOR_DOOR` answer on the lowest level (possible
- * only with a height above the ground) does not move the front here. `null` for a home with no drawable level.
+ * the LOWEST level and `entranceOf`), so the web does not build the whole envelope twice. Same options as `buildEnvelope`, including the
+ * per-door answers of `HomeExterior.doors` (`o.doorAnswers`): the entrance is the one `buildEnvelope` reports, so an `EXTERIOR_DOOR` answer
+ * on the lowest level (possible only with a height above the ground) moves the front, the path and the clear zone here too; an upper level's
+ * answer never creates a ground entrance. `null` for a home with no drawable level.
  */
 export function surroundingsGroundOf(input: DollhouseInput, o: EnvelopeOptions = {}): SurroundingsGround | null {
   try {
@@ -663,6 +664,8 @@ export function surroundingsGroundOf(input: DollhouseInput, o: EnvelopeOptions =
     const footprint = footprintOf(levels.map((l) => l.outer));
     if (!footprint) return null;
     const segments = facadeSegments(lowest, input, { ...o, levels, belowSegments: [] });
+    // The per-door answers decide the entrance exactly as in `buildEnvelope` (an `EXTERIOR_DOOR` door is preferred, a `BALCONY` / unanswered / `UNSCANNED_ROOM` one is not a door).
+    applyDoorAnswers(levels, segments, input, o);
     const found = entranceOf({ levels, segments }, input);
     let entrance: SurroundingsEntrance | null = null;
     if (found) {

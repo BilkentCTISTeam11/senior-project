@@ -21,7 +21,7 @@ import evimFixture from '../../../../packages/scene-engine/src/__fixtures__/evim
 const gl = vi.hoisted(() => ({ fail: false, invalidate: vi.fn(), camera: undefined as unknown as PerspectiveCamera, cameraProp: undefined as unknown, renderer: undefined as unknown }));
 const ctl = vi.hoisted(() => ({ props: {} as Record<string, unknown>, api: undefined as undefined | { enabled?: boolean; target: { x: number; y: number; z: number; set: (x: number, y: number, z: number) => void }; update: () => void } }));
 vi.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (key: string, o?: { count?: number }) => (o?.count === undefined ? key : `${key}:${o.count}`) }),
+  useTranslation: () => ({ t: (key: string, o?: { count?: number; names?: string }) => (o?.names !== undefined ? `${key}:${o.names}` : o?.count === undefined ? key : `${key}:${o.count}`) }),
 }));
 // Canvas renders its children as plain DOM elements (`mesh`, `group`, ...), which is enough to find floors and click them.
 vi.mock('@react-three/fiber', () => ({
@@ -1705,5 +1705,38 @@ describe('furniture boxes (contents prop)', () => {
     act(() => root!.unmount());
     root = undefined;
     for (const spy of second) expect(spy).toHaveBeenCalledTimes(1);
+  });
+});
+
+// Review: a floor cut that failed (`Dollhouse.floorCutFailures`, the floor is drawn closed) is said under the 3D view, for the shown rooms only.
+describe('a failed floor cut', () => {
+  const failing = (failures: { spaceId: string; reason: string }[]) => {
+    const spy = vi.mocked(engine.homeDollhouseStairs);
+    const real = spy.getMockImplementation()!;
+    spy.mockImplementation((...a: Parameters<typeof engine.homeDollhouseStairs>) => ({ ...real(...a), floorCutFailures: failures }));
+    return () => spy.mockImplementation(real);
+  };
+  const note = () => element.querySelectorAll('[data-testid="dollhouse-floor-cut-note"]');
+
+  it('is said once, naming the shown room', async () => {
+    const restore = failing([{ spaceId: 's-c', reason: 'clipping failed' }]);
+    try {
+      await render(home(), 'l2');
+      expect(note()).toHaveLength(1);
+      expect(note()[0]!.textContent).toBe('homes.overview.floorCutFailed:s-c');
+    } finally { restore(); }
+  });
+
+  it('says nothing about a room on a level that is not shown', async () => {
+    const restore = failing([{ spaceId: 's-c', reason: 'clipping failed' }]);
+    try {
+      await render(home(), 'l1');
+      expect(note()).toHaveLength(0);
+    } finally { restore(); }
+  });
+
+  it('says nothing when every cut worked', async () => {
+    await render(home(), 'l2');
+    expect(note()).toHaveLength(0);
   });
 });

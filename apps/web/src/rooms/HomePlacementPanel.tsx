@@ -27,6 +27,7 @@ import {
   placementToHome,
   placementUndo,
   proposeAlignment,
+  proposeBlockAlignment,
   rotateAbout,
   rotateBlockAbout,
   translateBlock,
@@ -115,11 +116,25 @@ type Dialog =
   | { kind: 'turn'; dir: 1 | -1 }
   | { kind: 'save'; crossings: number; far: { id: string; name: string; metres: number }[]; /** Block mode: old rooms the block overlaps (a skewed block has no crossing walls but still overlaps). */ overlaps?: number };
 
+/** What the summary card shows of an alignment: the normal-mode result, or the block-wide summary of the block mode (same fields). */
+type AlignCard = Pick<PlacementAlignResult, 'moves' | 'fixedSpaceIds' | 'before' | 'after' | 'residual' | 'blocked'>;
+
+/** Block mode: why nothing was proposed, as a plain sentence key (`homes.placement.align.*`). */
+/** Widened to string: `OVERLAPS` (the block overlaps or crosses an old room) comes with the engine change and is compared as a string. */
+const BLOCK_NONE_KEY: Record<string, string | undefined> = {
+  ALREADY_ALIGNED: 'blockAligned',
+  NOTHING_TO_ALIGN: 'blockNothing',
+  LIMIT: 'blockFar',
+  OVERLAPS: 'blockOverlaps',
+};
+
 /** The last "Kaymalari duzelt" answer; it is shown only while the draft is still the one it produced (`at`), any later edit or undo hides it. */
 interface AlignShown {
   at: PlacementDraft;
-  scope: 'level' | 'home';
-  result: PlacementAlignResult;
+  scope: 'level' | 'home' | 'block';
+  result: AlignCard;
+  /** Block mode, nothing proposed: the sentence key that replaces the card's body. */
+  noneKey?: string;
 }
 
 /** A pair of doors the user matched with the door tool: the old room's and the block room's. */
@@ -316,8 +331,8 @@ export function HomePlacementPanel({ home, levelId, viewAngle, selectedSpaceId, 
   /** A save or link request is in flight: `busy` is stale for two clicks in one tick, this is not. */
   const sending = useRef(false);
   /** What the pending proposal must still find unchanged when it runs. */
-  const latest = useRef({ home, history, pinned, levelId });
-  useEffect(() => { latest.current = { home, history, pinned, levelId }; });
+  const latest = useRef({ home, history, pinned, levelId, blockKey });
+  useEffect(() => { latest.current = { home, history, pinned, levelId, blockKey }; });
   const locked = busy || computing;
   const [throttled, setThrottled] = useState<PlacementDraft | null>(null);
   const gesture = useRef<{ spaceId: string; startPose: PlacementPose; startPoint: Vec2; state: PlacementSnapState | null; moved: boolean; startBlock?: BlockPose } | null>(null);
@@ -453,6 +468,46 @@ export function HomePlacementPanel({ home, levelId, viewAngle, selectedSpaceId, 
         const next = placementCommit(started.history, result.draft, { at: Date.now() });
         setHistory(next);
         setAlignShown({ at: next.present, scope, result });
+      } catch (e) {
+        setError(e);
+      } finally {
+        setComputing(false);
+      }
+    }, 0);
+  };
+
+  /**
+   * Block mode "Kaymalari duzelt": the whole block is aligned to the rest of the home as ONE rigid body (`proposeBlockAlignment`); the
+   * new block pose becomes the draft in ONE history step (undo restores the previous pose), nothing is saved until Kaydet. Same timer
+   * and cancel rule as the normal mode. Nothing proposed: the draft stays as it is and the card says why in one plain sentence.
+   */
+  const runBlockAlign = () => {
+    if (locked || live !== null || gesture.current || alignTimer.current !== null) return;
+    setNotice(null);
+    setError(null);
+    const started = { home, history, pinned, levelId, blockKey, members: blockMembers };
+    setComputing(true);
+    alignTimer.current = setTimeout(() => {
+      alignTimer.current = null;
+      try {
+        const now = latest.current;
+        if (gesture.current || now.home !== started.home || now.history !== started.history || now.blockKey !== started.blockKey) {
+          setNotice((n) => n ?? t('homes.placement.align.cancelled'));
+          return;
+        }
+        const pose = blockPoseOfDraft(started.members, started.history.present);
+        const result = pose ? proposeBlockAlignment(started.home, started.history.present, pose, started.members) : null;
+        if (!result || result.kind === 'NONE') {
+          const noneKey = (result && BLOCK_NONE_KEY[result.reason]) ?? 'blockGeneric';
+          // The engine may attach what it found it could not fix (a thick wall, a nested room, a door offset...): the card lists it under the sentence.
+          const found = result?.summary;
+          setAlignShown({ at: started.history.present, scope: 'block', noneKey, result: { moves: [], fixedSpaceIds: [], before: { crossings: 0, flagged: 0, overlaps: 0 }, after: { crossings: 0, flagged: 0, overlaps: 0 }, residual: found?.residual ?? [], blocked: [] } });
+          return;
+        }
+        const next = placementCommit(started.history, { ...started.history.present, ...blockDraft(started.members, result.block) }, { at: Date.now() });
+        setHistory(next);
+        const { summary } = result;
+        setAlignShown({ at: next.present, scope: 'block', result: { moves: summary.moves, fixedSpaceIds: summary.fixedSpaceIds, before: summary.before, after: summary.after, residual: summary.residual, blocked: summary.blocked } });
       } catch (e) {
         setError(e);
       } finally {
@@ -948,7 +1003,7 @@ export function HomePlacementPanel({ home, levelId, viewAngle, selectedSpaceId, 
         <button type="button" className={tool} data-testid="placement-undo" disabled={!placementCanUndo(history) || locked || live !== null} onClick={undo}><Undo2 className="size-4" aria-hidden />{t('homes.placement.undo')}</button>
         <button type="button" className={tool} data-testid="placement-rotate-left" disabled={(!selectedSpace && !blockMode) || locked} aria-label={t('homes.placement.rotateLeft')} title="[" onClick={() => rotateSelected(ROTATE_STEP, true)}><RotateCcw className="size-4" aria-hidden />1°</button>
         <button type="button" className={tool} data-testid="placement-rotate-right" disabled={(!selectedSpace && !blockMode) || locked} aria-label={t('homes.placement.rotateRight')} title="]" onClick={() => rotateSelected(-ROTATE_STEP, true)}><RotateCw className="size-4" aria-hidden />1°</button>
-        {!blockMode && <button type="button" className={tool} data-testid="placement-align" disabled={locked || live !== null} title={t('homes.placement.align.buttonTitle')} onClick={() => runAlign('level')}><WandSparkles className="size-4" aria-hidden />{t('homes.placement.align.button')}</button>}
+        <button type="button" className={tool} data-testid="placement-align" disabled={locked || live !== null} title={t(blockMode ? 'homes.placement.align.blockButtonTitle' : 'homes.placement.align.buttonTitle')} onClick={() => (blockMode ? runBlockAlign() : runAlign('level'))}><WandSparkles className="size-4" aria-hidden />{t('homes.placement.align.button')}</button>
         {blockMode && <button type="button" className={cn(tool, doorTool && 'border-emerald-600 bg-emerald-50')} data-testid="placement-block-door" aria-pressed={doorTool !== null} disabled={locked || live !== null} onClick={toggleDoorTool}><DoorOpen className="size-4" aria-hidden />{t('homes.placement.block.doorTool')}</button>}
         {!blockMode && levelsWithRooms >= 2 && <button type="button" className={tool} data-testid="placement-align-all" disabled={locked || live !== null} aria-label={t('homes.placement.align.buttonAllLabel')} title={t('homes.placement.align.buttonAllLabel')} onClick={() => runAlign('home')}>{t('homes.placement.align.buttonAll')}</button>}
         <button type="button" className={tool} data-testid="placement-advanced" aria-expanded={advanced} disabled={!selectedSpace && !blockMode} onClick={() => setAdvanced((v) => !v)}>{t('homes.placement.advanced')}</button>
@@ -968,10 +1023,10 @@ export function HomePlacementPanel({ home, levelId, viewAngle, selectedSpaceId, 
       {align && alignSummary && (
         <section data-testid="placement-align-summary" role="status" aria-live="polite" className="space-y-2 rounded-xl border border-ink-200 bg-white p-3 text-sm">
           {align.result.moves.length === 0 ? (
-            <p data-testid="placement-align-none" className="font-medium text-ink-950">{t('homes.placement.align.none')}</p>
+            <p data-testid="placement-align-none" className="font-medium text-ink-950">{t(`homes.placement.align.${align.noneKey ?? 'none'}`)}</p>
           ) : (
             <>
-              <h3 className="font-semibold">{t('homes.placement.align.title', { scope: t(align.scope === 'home' ? 'homes.placement.align.scopeHome' : 'homes.placement.align.scopeLevel') })}</h3>
+              <h3 className="font-semibold">{t('homes.placement.align.title', { scope: t(align.scope === 'home' ? 'homes.placement.align.scopeHome' : align.scope === 'block' ? 'homes.placement.align.scopeBlock' : 'homes.placement.align.scopeLevel') })}</h3>
               <p className="text-xs text-ink-500">{t('homes.placement.align.notSaved')}</p>
               <ul className="space-y-1" data-testid="placement-align-moves">
                 {alignSummary.moves.map((m) => (

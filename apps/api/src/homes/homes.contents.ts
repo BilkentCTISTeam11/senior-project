@@ -1,10 +1,12 @@
 import { createHash } from 'node:crypto';
-import { CapturedEditSchema, CapturedObjectSchema, Vec2Schema, type CapturedEdit, type CapturedObject, type Vec2 } from '@keyif/scene-schema';
+import { CapturedEditSchema, CapturedObjectSchema, PlacedItemSchema, Vec2Schema, type CapturedEdit, type CapturedObject, type PlacedItem, type Vec2 } from '@keyif/scene-schema';
 import {
   compareHomeBoxes,
   HOME_BOXES_MAX,
   homeContentsOf,
+  homeItemBoxesOf,
   type HomeBoxSkipped,
+  type HomeItemDims,
   type HomeContentObject,
   type HomeContentsRoom,
 } from '@keyif/scene-engine';
@@ -57,6 +59,8 @@ export interface ContentsRoomInput {
   hasDesign: boolean;
   edits: unknown;
   itemIds: unknown;
+  /** P3-7 S3 (set contents only): the design's placed items as stored (`scene.items`), unvalidated; drawn as boxes when `buildContents` is given `dims`. */
+  items?: unknown;
 }
 
 export interface HomeContentsBody {
@@ -87,6 +91,18 @@ function parseObjects(raw: unknown): { objects: CapturedObject[]; malformed: num
   return { objects, malformed };
 }
 
+/** Each item on its own, like the objects: a malformed one drops only itself (counted under `size`). */
+function parseItems(raw: unknown): { items: PlacedItem[]; malformed: number } {
+  const items: PlacedItem[] = [];
+  let malformed = 0;
+  for (const i of arrayOf(raw)) {
+    const parsed = PlacedItemSchema.safeParse(i);
+    if (parsed.success) items.push(parsed.data);
+    else malformed++;
+  }
+  return { items, malformed };
+}
+
 function parseEdits(raw: unknown): CapturedEdit[] {
   return arrayOf(raw).flatMap((e) => {
     const parsed = CapturedEditSchema.safeParse(e);
@@ -105,7 +121,13 @@ function geometryOf(floorPolygon: unknown, ceilingHeight: number): HomeContentsR
  * per-level cap: the `HOME_BOXES_MAX` largest boxes by `compareHomeBoxes` (volume of the rounded wire size, ties by id, then space
  * id: the order the web uses) are kept, the rest are counted as `truncated`. Inside a room the order is that same order.
  */
-export function buildContents(levelId: string, rooms: readonly ContentsRoomInput[], max = HOME_BOXES_MAX): HomeContentsBody {
+export function buildContents(
+  levelId: string,
+  rooms: readonly ContentsRoomInput[],
+  max = HOME_BOXES_MAX,
+  /** P3-7 S3: the catalogue sizes of the members' products; with it each room's `items` are drawn as boxes beside the scan's, under the same cap. */
+  itemDims?: ReadonlyMap<string, HomeItemDims>,
+): HomeContentsBody {
   const skipped = emptySkips();
   const all: { spaceId: string; object: HomeContentObject; volume: number }[] = [];
   for (const room of rooms) {
@@ -117,6 +139,18 @@ export function buildContents(levelId: string, rooms: readonly ContentsRoomInput
     const result = homeContentsOf(objects, scene, geometryOf(room.floorPolygon, room.ceilingHeight));
     for (const key of Object.keys(skipped) as (keyof HomeBoxSkipped)[]) skipped[key] += result.skipped[key];
     for (const object of result.objects) all.push({ spaceId: room.spaceId, object, volume: object.w * object.d * object.h });
+    const geometry = itemDims ? geometryOf(room.floorPolygon, room.ceilingHeight) : undefined;
+    if (itemDims && room.items !== undefined) {
+      const { items, malformed: badItems } = parseItems(room.items);
+      skipped.size += badItems;
+      if (geometry) {
+        const placed = homeItemBoxesOf(items, itemDims, geometry);
+        for (const key of Object.keys(skipped) as (keyof HomeBoxSkipped)[]) skipped[key] += placed.skipped[key];
+        for (const object of placed.objects) all.push({ spaceId: room.spaceId, object, volume: object.w * object.d * object.h });
+      } else {
+        skipped.size += items.length; // a room without a usable outline or ceiling has no frame to draw the items in
+      }
+    }
   }
   all.sort((a, b) => compareHomeBoxes({ volume: a.volume, id: a.object.i, spaceId: a.spaceId }, { volume: b.volume, id: b.object.i, spaceId: b.spaceId }));
   const kept = all.slice(0, Math.max(0, max));

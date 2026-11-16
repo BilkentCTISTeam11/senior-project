@@ -14,7 +14,7 @@ import { closeRings, differenceMulti, intersectMulti, multiArea, normalisePoly, 
  * `WALL_THICKNESS` (the walls' outer face, so units 0.20 m apart touch and the block reads as one building) and extruded from
  * `by + floorY` up to `by + floorY + maxCeiling`: the unit's OWN height, never snapped to the building level, so a mismatch is
  * visible and warned. Each building level also gets a slab (`SLAB_THICKNESS`, `[E - 0.20, E]`) from `buildingLevelOutline`,
- * and the top level a roof slab. Plan and picking outlines stay inner-face.
+ * and the highest level that has a footprint a roof slab (an empty level above it has none). Plan and picking outlines stay inner-face.
  *
  * Frames: an outline arrives in its HOME frame; `placement` (`bx, bz, bRotationY`, the same `rotateY` convention as a space pose
  * and `spaceToHome`) maps it into the BUILDING frame. Growing and triangulating happen in the home frame and the finished
@@ -347,7 +347,7 @@ export interface MassingLevel {
   y1: number;
   /** Slab occupying `[elevation - SLAB_THICKNESS, elevation]`. */
   slab: { y0: number; y1: number };
-  /** Roof slab on the top level (`[topY, topY + SLAB_THICKNESS]`), null elsewhere. */
+  /** Roof slab on the highest level with a footprint (`[topY, topY + SLAB_THICKNESS]`; an empty level above it has none), null elsewhere. */
   roof: { y0: number; y1: number } | null;
   /** Union of the placed units' inner outlines (building frame). */
   outline: BuildingLevelOutline;
@@ -382,12 +382,17 @@ export function buildingMassing(input: BuildingMassingInput, opts: MassingOption
       else prismsByLevel.set(level.levelId, [prism]);
     }
   }
-  const top = storeys[storeys.length - 1];
-  const levels: MassingLevel[] = storeys.map((s) => {
+  const parts = storeys.map((s) => {
     const prisms = (prismsByLevel.get(s.id) ?? []).sort(byHomeId);
     const outline = buildingLevelOutline(prisms.map((p) => p.outline), opts);
     const grown = growOutline(outline.outline, opts.grow ?? WALL_THICKNESS);
     fallback ||= outline.fallback || grown.fallback;
+    return { s, prisms, outline, grown };
+  });
+  // The roof sits on the highest level that has a footprint: a top level with no placed unit (an empty storey above the last occupied one)
+  // contributes nothing, so the building is not left without a roof.
+  const roofLevelId = [...parts].reverse().find((x) => x.grown.outline.length > 0)?.s.id ?? null;
+  const levels: MassingLevel[] = parts.map(({ s, prisms, outline, grown }) => {
     const highest = prisms.length > 0 ? Math.max(...prisms.map((p) => p.y1)) : s.elevation;
     const y1 = s.storey !== null ? s.elevation + s.storey : highest;
     const roofY = Math.max(highest, s.elevation);
@@ -400,7 +405,7 @@ export function buildingMassing(input: BuildingMassingInput, opts: MassingOption
       y0: s.elevation,
       y1,
       slab: { y0: s.elevation - SLAB_THICKNESS, y1: s.elevation },
-      roof: top && s.id === top.id && grown.outline.length > 0 ? { y0: roofY, y1: roofY + SLAB_THICKNESS } : null,
+      roof: s.id === roofLevelId ? { y0: roofY, y1: roofY + SLAB_THICKNESS } : null,
       outline,
       shell: grown.outline,
       prisms,
@@ -528,9 +533,24 @@ export interface BuildingChecks {
 }
 
 /**
+ * The part of a tall unit's footprint (`placed`, building frame) that is open on the level above: the footprint minus the unit's OWN outline on that
+ * level. A duplex has a floor of its own upstairs, which is no void; a unit with no outline there (it stands under another unit's floor) is open over
+ * its whole footprint, as is the footprint when the clipping fails (never a false alarm).
+ */
+function openAbove(placed: MultiPoly2, unit: MassingUnit, upperLevelId: string): MultiPoly2 {
+  const own = unit.levels.find((l) => l.levelId === upperLevelId);
+  if (!own || own.outline.length === 0) return placed;
+  try {
+    return differenceMulti(placed, placeOutline(own.outline, unit.placement as UnitPlacement));
+  } catch {
+    return placed;
+  }
+}
+
+/**
  * All warnings of a building at once (`unitLevelChecks` per unit plus OVERLAP between units, added to both units). A unit taller
  * than its storey (its top more than 0.10 m above the next level's floor) voids its footprint on the level above for the overlap
- * check only.
+ * check only, except where the unit has a floor of its own there (`openAbove`): a duplex's overlaps over its own upstairs are real.
  */
 export function buildingChecks(input: BuildingMassingInput): BuildingChecks {
   const storeys = buildingStoreys(input.levels);
@@ -549,7 +569,7 @@ export function buildingChecks(input: BuildingMassingInput): BuildingChecks {
       if (s.nextId !== null && s.nextElevation !== null && Number.isFinite(unit.by + level.floorY + level.maxCeiling)
         && unit.by + level.floorY + level.maxCeiling > s.nextElevation + ELEVATION_TOLERANCE + EPS) {
         const list = voidParts.get(s.nextId) ?? [];
-        list.push(placed);
+        list.push(openAbove(placed, unit, s.nextId));
         voidParts.set(s.nextId, list);
       }
     }

@@ -252,3 +252,6 @@ that reverses the scanning advice and there is no accuracy evidence for large si
 | S4 | inference (`zoneInference.ts`: openPlanCuts, inferZoneProposals, thresholds), R6 span geometry | scene-engine `zoneInference.ts`; mobile `interiorWalls.ts` |
 | S5 | phone proposal flow, card, ledger, i18n | mobile `homeUploader.ts`, `homeReview.ts`, `home-review.tsx`, `ZoneProposalCard.tsx` |
 | S6 | renderers and zone management outside the editor | web `HomePlanSvg.tsx`, `HomeDollhouse.tsx`, `HomeOverview.tsx`; mobile `HomeFloorPlan.tsx` |
+
+**Owner, 2026-11-16 (clarifies the 2026-11-15 note above):** "ayrı ayrı ölçüm" means a separate capture STEP per area: "Dış cephe", "Giriş/antre",
+"Teras/bahçe" next to rooms, each with its own name and area in the home. See P3-00-vision.md "Owner decisions 2026-11-16".
