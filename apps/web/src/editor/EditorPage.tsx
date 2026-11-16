@@ -106,6 +106,7 @@ export function EditorPage() {
           designWallsEnabled: design.data!.features?.designWalls ?? false,
           designOpeningsEnabled: design.data!.features?.designOpenings ?? false,
           wallThicknessEnabled: design.data!.features?.wallThickness ?? false,
+          customStorageEnabled: design.data!.features?.customStorage ?? false,
           ceilingExposure: design.data!.ceilingExposure ?? null,
           modularCatalog: modular?.catalog ?? null,
           ...(modular ? { modularVisibleProductIds: modular.visibleProductIds } : {}),

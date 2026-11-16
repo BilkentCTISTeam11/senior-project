@@ -450,6 +450,8 @@ export interface EditorState extends KitchenSlice {
   designOpeningsEnabled: boolean;
   /** LV-8k `features.wallThickness` (WALL_THICKNESS_ENABLED): the "Duvar kalınlığı" field shows only while it is on (and `VITE_WALL_THICKNESS`); a stored thickness always renders. */
   wallThicknessEnabled: boolean;
+  /** CV3-09 `features.customStorage` (CUSTOM_STORAGE_ENABLED): the storage tools (09h) show only while it is on; the server stays the authority. */
+  customStorageEnabled: boolean;
   /** LV-8g-2: the API's hint whether the room's ceiling is open to the sky (recomputed per design GET); null = an older API. Greys the tool out and gates the sky card; the server stays the authority. */
   ceilingExposure: CeilingExposure | null;
   /**
@@ -649,6 +651,8 @@ export interface EditorState extends KitchenSlice {
     designOpeningsEnabled?: boolean;
     /** LV-8k: `features.wallThickness`. */
     wallThicknessEnabled?: boolean;
+    /** CV3-09: `features.customStorage`. */
+    customStorageEnabled?: boolean;
     ceilingExposure?: CeilingExposure | null;
     /** MOD-3b §3.1: `fetchModularCatalogueForScene` (null = unavailable) and `features.modular`. */
     modularCatalog?: ModularCatalog | null;
@@ -4223,6 +4227,7 @@ const state: EditorState = {
   designWallsEnabled: false,
   designOpeningsEnabled: false,
   wallThicknessEnabled: false,
+  customStorageEnabled: false,
   ceilingExposure: null,
   layerTarget: null,
   modularCatalog: null,
@@ -4375,6 +4380,7 @@ const state: EditorState = {
     designWallsEnabled = false,
     designOpeningsEnabled = false,
     wallThicknessEnabled = false,
+    customStorageEnabled = false,
     ceilingExposure = null,
     modularCatalog = null,
     modularVisibleProductIds,
@@ -4418,6 +4424,7 @@ const state: EditorState = {
       designWallsEnabled,
       designOpeningsEnabled,
       wallThicknessEnabled,
+      customStorageEnabled,
       ceilingExposure,
       modularCatalog,
       modularVisibleProductIds,
