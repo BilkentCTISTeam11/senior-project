@@ -1,5 +1,5 @@
 import { type TFunction } from 'i18next';
-import { nicheDepthMax, type PlacementIssue } from '@keyif/scene-engine';
+import { DRAPE_SURFACE_REASONS, nicheDepthMax, type PlacementIssue } from '@keyif/scene-engine';
 import { recessIssueKey } from './recessNotices';
 
 /** LV-8k: a text with `{{maxCm}}` (a niche limit) never prints it literally, whichever renderer shows the issue. */
@@ -18,7 +18,10 @@ export function issueText(
   const recessKey = recessIssueKey(issue, issue.itemIds.some((id) => recessGuestIds?.has(id)));
   const key =
     recessKey ??
-    (issue.code === 'ITEM_OVERLAP' && issue.details?.kind === 'chair-under-table'
+    // 66-E E6a: the draped-bedding reasons of an ANCHOR_SURFACE issue (drape-offset, drape-rotation, fold-invalid, fold-required, fold-fit, drape-undersize, drape-host) have their own copy.
+    (issue.code === 'ANCHOR_SURFACE' && typeof issue.details?.reason === 'string' && DRAPE_SURFACE_REASONS.has(issue.details.reason as never)
+      ? `editor.surface.${issue.details.reason}`
+      : issue.code === 'ITEM_OVERLAP' && issue.details?.kind === 'chair-under-table'
       ? 'editor.issues.CHAIR_UNDER_TABLE'
       : issue.code === 'CAPTURED_PAIR_OVERLAP' && issue.details?.duplicate
         ? 'editor.issues.CAPTURED_PAIR_DUPLICATE'

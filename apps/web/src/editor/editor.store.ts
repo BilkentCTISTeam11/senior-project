@@ -1,4 +1,4 @@
-import { beddingFitMode, beddingLayerOf, beddingSpot, DRAPE_SURFACE_REASONS, capturedYawToGlbFront, type CeilingExposure } from '@keyif/scene-engine';
+import { beddingFitMode, beddingLayerOf, beddingSpot, beddingStateOf, drapeOf, foldedFits, DRAPE_SURFACE_REASONS, capturedYawToGlbFront, type CeilingExposure } from '@keyif/scene-engine';
 import { layeredGuestBase, reseatBeddingLayers } from './beddingLayers';
 import { asPicked, BEDDING_NO_SIZE, chosenProductOf, clearFamilyMembers, beddingOnTopSpot, isDerivedBeddingGuest, isFamilyCached, pickBeddingMember, snapDerivedGuest } from './beddingFit';
 import { beddingDrapeDeclared } from './beddingDrapeGate';
@@ -757,6 +757,13 @@ export interface EditorState {
    * re-levelled for the new dimensions. A product that does not allow the item's current anchor is
    * ignored (CV2-07b D8). */
   replaceItem: (itemId: string, product: EditorProduct) => PlacementResult;
+  /**
+   * 66-E E6a: switches a layer-0 draped-bedding guest (a product with drape and fold metadata) between draped and folded in ONE undo
+   * step: `fold` is set or cleared, the spot of the new state is derived again and the guest and the upper layers are re-seated. A
+   * refusal (`editor.surface.fold-fit`, `fold-required`, `fold-invalid`) changes nothing; a guest without fold metadata, or already in
+   * the target state, is a no-op (ok). A forced fold is NOT remembered across a bed replace or a reload: the state is re-resolved there.
+   */
+  setBeddingFold: (guestId: string, folded: boolean) => PlacementResult;
   /**
    * Task 58-A: copies a placed item (product, variant, pose, mount, its `lighting.fixtures` entry) to the nearest free
    * spot (`findDuplicatePlacement`) in ONE undo step and selects the copy. Guests, captured links and the shared
@@ -3470,6 +3477,54 @@ function respotBeddingGuest(
   return spot ? { ...guest, position: spot.position, rotationY: spot.rotationY } : guest;
 }
 
+/**
+ * 66-E E6a: the pure core of `setBeddingFold`: the scene with `guestId` shown folded or draped, or the reason it cannot be.
+ * `value === scene` (the same object) is the no-op: no fold metadata, not a layer-0 guest on a surface, or already in that state.
+ */
+export function computeBeddingFold(
+  roomFacts: RoomDocument,
+  scene: SceneDocument,
+  products: Record<string, EditorProduct>,
+  guestId: string,
+  folded: boolean,
+): PlacementResult<SceneDocument> {
+  const noop: PlacementResult<SceneDocument> = { ok: true, value: scene };
+  const guest = scene.items.find((i) => i.id === guestId);
+  if (!guest || guest.anchor !== 'SURFACE' || !guest.parentItemId) return noop;
+  const room = effectiveRoom(roomFacts, scene);
+  const dims = dimsOf(products);
+  // The guest's own (unfolded) dims carry the drape and the fold metadata whichever state it is in now.
+  const plain = itemDims({ ...guest, fold: undefined }, dims);
+  if (!plain || !plain.fold) return noop;
+  if (guest.fold === true === folded) return noop;
+  const host = scene.items.find((i) => i.id === guest.parentItemId);
+  const hostDims = host && itemDims(host, dims);
+  if (!host || !hostDims) return noop;
+  if (drapeOf(plain) === null || beddingLayerOf(plain.categorySlug) !== 0) return { ok: false, reason: 'editor.surface.fold-invalid' };
+  if (folded ? !foldedFits(hostDims, plain) : beddingStateOf(hostDims, plain) !== 'draped') {
+    // Draping is refused with `fold-required` when the folded model fits (the cover is too short for this bed), else nothing fits.
+    return { ok: false, reason: !folded && foldedFits(hostDims, plain) ? 'editor.surface.fold-required' : 'editor.surface.fold-fit' };
+  }
+  const { fold: _fold, ...rest } = guest;
+  const next: PlacedItem = folded ? { ...rest, fold: true } : rest;
+  const nextDims = itemDims(next, dims);
+  const spot = nextDims && beddingSpot(host, hostDims, next, nextDims, room.floorPolygon);
+  if (!spot) return { ok: false, reason: 'editor.surface.fold-fit' };
+  const supported = supportGuestDetailed(room, scene.items, products, { ...next, position: spot.position, rotationY: spot.rotationY });
+  if (!supported.ok) return { ok: false, reason: supported.reason ?? 'editor.surface.fold-fit' };
+  const items = scene.items.map((i) => (i.id === guestId ? supported.item : i));
+  return { ok: true, value: { ...scene, items: [...reseatBeddingLayers(items, dims, room.floorPolygon, new Set([host.id]))] } };
+}
+
+/** Whether `after` holds a folded guest that was not folded (or not there) in `before`. */
+function newlyFolded(before: SceneDocument, after: SceneDocument): boolean {
+  const was = new Set(before.items.filter((i) => i.fold === true).map((i) => i.id));
+  return after.items.some((i) => i.fold === true && !was.has(i.id));
+}
+
+/** Set by `setBeddingFold` around its commit: a state the user chose is not announced as "set automatically". */
+let explicitFold = false;
+
 /** `computeReplacement`'s answer: the scene, and (66-D) the size-family members the swapped bedding guests now use, for the product cache. */
 export type ReplacementResult = { ok: true; value: SceneDocument; products?: EditorProduct[] } | Extract<PlacementResult<SceneDocument>, { ok: false }>;
 
@@ -4949,6 +5004,24 @@ const state: EditorState = {
     set({ guestMarkId: guest.id, hoveredItemId: null });
     return { ok: true, value: guest.id };
   },
+  setBeddingFold: (guestId, folded) => {
+    const { room, scene, products } = get();
+    if (!room || !scene) return { ok: false, reason: 'editor.surface.replaceRefused' };
+    const result = computeBeddingFold(room, scene, products, guestId, folded);
+    if (!result.ok) {
+      set({ placementNotice: result.reason, placementNoticeSeq: get().placementNoticeSeq + 1 });
+      return result;
+    }
+    if (result.value === scene) return { ok: true, value: undefined };
+    explicitFold = true;
+    try {
+      get().commit(() => result.value);
+    } finally {
+      explicitFold = false;
+    }
+    // A refused commit (a run lock) changes nothing.
+    return get().scene === scene ? { ok: false, reason: get().placementNotice ?? 'editor.surface.replaceRefused' } : { ok: true, value: undefined };
+  },
   setToolbarPosition: (toolbarPosition) => set({ toolbarPosition }),
   requestCamera: (kind) =>
     set((s) => {
@@ -5085,6 +5158,8 @@ const state: EditorState = {
             skipWalkway: dragging || transient,
           }),
     });
+    // 66-E E6a: a draped-bedding guest that came out folded without the user asking (add on top, drop, replace, bed replace) is announced.
+    if (!transient && !explicitFold && newlyFolded(scene, next)) set({ placementNotice: 'editor.bedding.folded', placementNoticeSeq: get().placementNoticeSeq + 1 });
   },
 
   addItem: (product, position, options) => {

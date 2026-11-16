@@ -157,3 +157,17 @@ names are right (new lines: `placedEntryOf` validation.ts ~966, `itemSurfaceSupp
 - **Renderer = engine.** `foldedAssetOf` draws the folded model only for a product stamped `drapeEnabled` (at load, from the build flag) whose strict-current asset the engine accepts (rule, bounds, fold); `itemDims` treats a pinned older `assetVersion` as flat.
 - `carsaf` stays pending (with `yatak-ortusu`) until E6 adds the leaf to the layer table; the upper-layer cap is one helper (`beddingStackCap`) for the editor and the server re-seat.
 
+
+## 9. Slot kinds and the carsaf data (catalogue decision 2026-11-17)
+
+- **Slots by leaf slug (engine constant next to the layer table, no DB column, no migration):** `pillow` = yastik, kirlent (several
+  allowed); `sheet` = carsaf (at most one); `top` = yorgan-nevresim and yatak-ortusu (the full-bed cover: at most one per bed,
+  mutually exclusive, a new one replaces the old); `throw` = battaniye (layer 1): NOT exclusive with `top`, it may lie over a duvet
+  (D1) or a bare sheet; several throws allowed. "Duvet OR blanket" in rev 15 §4.2b.6 means duvet versus bedspread; the catalogue
+  corrects the wording. The baza is not a slot (it is the bed).
+- **Parity:** the constant is parity-tested against the frozen carsaf data (`apps/api/prisma/seed/catalog-cv224-carsaf-v1.json`
+  carries `slotKinds` for carsaf; local head of `feat/cv2-24-b2-gen-bedding`, step 4i0) and against `drape-v1.json` v4 when it exists.
+- **Step 4i0 data (read-only, another window's worktree):** carsaf leaf, migration `20261119120000_catalog_carsaf_leaf`, soft-host
+  widening on yatak/cocuk-karyolasi, sheet geometry in `tools/catalog-cv216/blender/params-24i.json` (skin 0.007, down 0.233,
+  support margin 0.014, built to the 0.235 mattress, bounds height 0.240). The carsaf category is created HIDDEN.
+- **Rollout:** `BEDDING_DRAPE_ENABLED` on the API first, then `VITE_DECLARE_BEDDING_DRAPE=1` in the web build; rollback in reverse.
