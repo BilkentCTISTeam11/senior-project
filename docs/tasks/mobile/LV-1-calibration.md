@@ -50,3 +50,23 @@ L3, L4, L6, L7, S2, S4, S6, S7 were not taken (owner: salon 2 scans instead of 3
 
 Owner tape: step line ends, salon ceiling in the middle, frame ledge / slope / drop, one stair riser. Matcher fix
 build + verification scans. Then LV-2b/2c (on device) and LV-3 (review screen).
+
+## Owner tape, 2026-11-16 evening (his note: "ölçümlerde biraz hata olabilir"; carpet on the floor)
+
+| Measure | Tape | Scan | Difference |
+|---|---|---|---|
+| Salon, lower side, floor to main ceiling | 274–275 (tape may have leaned) | 272–273 (ceiling 267–269 above the processed floor + base offset 3.5–5) | ≈ −2 cm |
+| Salon, raised side, floor to main ceiling | 243 | ≈ 243 (272.5 − 29.5 step) | ≈ 0 |
+| Salon, raised side, floor to the underside of the frame | 231 | ≈ 232 (262.5 − 30) | ≈ +1 |
+| Frame drop | 12–13 | 10 | −2 to −3 |
+| Room length, TV-unit wall to the big mirror | 273 + 289 = 562 | processed wall w0 568 | +6 |
+| Stair: first riser | 15.5 | 15.4 | −0.1 |
+| Stair: floor to 2nd tread | ≈ 33 (15.5 + 18) | 34.2 | +1.2 |
+| Stair: one riser ("tam 20 cm", which one not stated) | 20.0 | interior 18.2–19.3 | −0.7 to −1.8 |
+| Stair width | 112.5 | RoomPlan boxes 105–110 | −2.5 to −7.5 |
+
+Reading: no general vertical scale error (ceilings and the 30 cm step agree within ~2 cm). The earlier stair tape
+(15 risers totalling 305.5 cm, each 19.5–22) conflicts with tonight's first two risers (15.5, 18): the scan's
+floor-to-floor rise of 278.5 cm is the better-supported figure until the stair is re-taped; a residual of about 1 cm
+per riser is possible on single risers. Frame: drop 12–13 cm (tape) vs 10 cm (scan); slope run and flat ledge width
+are still to be taped. Preset defaults in LV-8d (drop 20 cm) are to be replaced by these values.
