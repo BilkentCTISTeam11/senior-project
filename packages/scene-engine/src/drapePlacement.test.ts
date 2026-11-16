@@ -59,6 +59,17 @@ describe('E2a: itemDims with fold', () => {
     expect(itemDims(guestOf('duvet', { fold: false }), dims)).toBe(duvetDims);
     expect(itemDims(guestOf('flat', { fold: true }), dims)).toBe(flatDims); // no fold metadata: unchanged (fold-invalid is E3/E4)
   });
+  it('an item pinned to an older asset version is flat: no drape, no fold, even with fold === true', () => {
+    const versioned = new Map([['duvet', { ...duvetDims, recessAssetVersion: 3 }]]);
+    const pinned = itemDims(guestOf('duvet', { assetVersion: 2, fold: true }), versioned)!;
+    expect(pinned.drape).toBeUndefined();
+    expect(pinned.fold).toBeUndefined();
+    expect(pinned).toMatchObject({ width: duvetDims.width, depth: duvetDims.depth, height: duvetDims.height });
+    expect(itemDims(guestOf('duvet', { assetVersion: 2 }), versioned)!.drape).toBeUndefined();
+    // Bound to the current version it keeps both.
+    expect(itemDims(guestOf('duvet', { assetVersion: 3 }), versioned)!.drape).toBeDefined();
+    expect(itemDims(guestOf('duvet', { assetVersion: 3, fold: true }), versioned)).toMatchObject({ width: 1.0, depth: 0.7, height: 0.15 });
+  });
 });
 
 describe('E2a: supportFootprintOf', () => {

@@ -7,7 +7,7 @@
  * and `relevelForRoom` use `settleFloorItems` and `resupportGuests` from here too, so the three agree. Pure.
  */
 import { type CapturedObject, type PlacedItem, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
-import { beddingLayerItemOf, beddingLayerY, isLowerBeddingLayer } from './bedding';
+import { beddingLayerItemOf, beddingLayerY, beddingStackCap, isLowerBeddingLayer } from './bedding';
 import { effectiveCapturedObjects } from './capturedEdits';
 import { isAboveCeiling, liftUnderCeiling, localCeilingOver, verticalFit, type FitProduct } from './ceilingFit';
 import { itemDims } from './itemDims';
@@ -87,16 +87,17 @@ export function resupportGuests(
     const support = itemSurfaceSupport(host, hd, guest, gd, room.floorPolygon);
     if (!support.supported) continue;
     const seat = guestBaseY(support.topY, gd, guest);
-    const lower = current
+    const lowerSiblings = current
       .filter((sibling) => sibling.id !== guest.id && sibling.parentItemId === host.id && sibling.anchor === 'SURFACE')
       .flatMap((sibling) => {
         const sd = itemDims(sibling, dims);
-        return sd && isLowerBeddingLayer(gd.categorySlug, sd.categorySlug) ? [beddingLayerItemOf(sibling, sd, room.floorPolygon)] : [];
+        return sd && isLowerBeddingLayer(gd.categorySlug, sd.categorySlug) ? [{ item: sibling, dims: sd }] : [];
       });
+    const lower = lowerSiblings.map((sibling) => beddingLayerItemOf(sibling.item, sibling.dims, room.floorPolygon));
     const y =
       lower.length === 0
         ? seat
-        : beddingLayerY(seat, { footprint: beddingLayerItemOf(guest, gd, room.floorPolygon).footprint, categorySlug: gd.categorySlug }, lower, support.range?.max ?? Infinity);
+        : beddingLayerY(seat, { footprint: beddingLayerItemOf(guest, gd, room.floorPolygon).footprint, categorySlug: gd.categorySlug }, lower, beddingStackCap(support, lowerSiblings));
     const now = current.find((item) => item.id === guest.id)!;
     if (Math.abs(y - now.position.y) <= SURFACE_BASE_TOLERANCE) continue;
     changed = true;

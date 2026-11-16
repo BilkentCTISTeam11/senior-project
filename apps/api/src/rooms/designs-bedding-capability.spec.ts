@@ -76,6 +76,12 @@ const baseRow = {
 const plainRow = { ...baseRow, anchorType: 'FLOOR', width: 0.5, depth: 0.5, height: 0.5, assets: [{ ...baseRow.assets[0]!, boundsWidth: 0.5, boundsDepth: 0.5, boundsHeight: 0.5 }] };
 const duvetRow = { ...baseRow, id: 'duvet', categoryId: 'cat-duvet', category: { slug: 'yorgan-nevresim', placementRule: null }, assets: [{ ...baseRow.assets[0]!, id: 'a1', ...drapeColumns }] };
 
+// A soft bed host and a flat cover (leaf with no drape metadata): the SURFACE branch of validation, not the FLOOR items above.
+const bedRow = { ...baseRow, id: 'bed', anchorType: 'FLOOR', width: 1.65, depth: 2.04, height: 0.46, category: { slug: 'yatak', placementRule: { allowedAnchors: ['FLOOR'], softHostGuests: ['yorgan-nevresim'], softHostSeatFraction: 0.45 } }, assets: [{ ...baseRow.assets[0]!, id: 'ab', boundsWidth: 1.65, boundsDepth: 2.04, boundsHeight: 0.46 }] };
+const coverRow = { ...baseRow, id: 'cover', width: 1.6, depth: 1.8, height: 0.1, category: { slug: 'yorgan-nevresim', placementRule: { allowedAnchors: ['SURFACE'] } }, assets: [{ ...baseRow.assets[0]!, id: 'ac', boundsWidth: 1.6, boundsDepth: 1.8, boundsHeight: 0.1 }] };
+const bedItem = floorGuest('bed-1', 'bed', { position: { x: 2.5, y: 0, z: 2 } });
+const foldedSurfaceScene = sceneOf(bedItem, guest('g', 'cover', { parentItemId: 'bed-1', fold: true, position: { x: 2.5, y: 0.414, z: 2 } }));
+
 const setup = (stored: SceneDocument, drapeOn: boolean) => {
   const design = { id: 'd', roomId: 'room', userId: 'u', name: 'D', version: 1, scene: stored, itemCount: stored.items.length, thumbnailUrl: null, createdAt: new Date(), updatedAt: new Date() };
   const prisma = {
@@ -91,7 +97,7 @@ const setup = (stored: SceneDocument, drapeOn: boolean) => {
     room: { findUniqueOrThrow: vi.fn(async () => ({ document: room, updatedAt: new Date(0) })) },
     vendorProfile: { findMany: vi.fn(async () => []) },
     product: {
-      findMany: vi.fn(async ({ where }: { where: { id: { in: string[] } } }) => [plainRow, duvetRow].filter((row) => where.id.in.includes(row.id))),
+      findMany: vi.fn(async ({ where }: { where: { id: { in: string[] } } }) => [plainRow, duvetRow, bedRow, coverRow].filter((row) => where.id.in.includes(row.id))),
       updateMany: vi.fn(),
     },
     interactionEvent: { createMany: vi.fn() },
@@ -185,6 +191,10 @@ describe('bedding-fold-v1 (66-E E1)', () => {
     const { service } = setup(foldedPlain, false);
     expect(await codeOf(service.save('u', 'd', { scene: foldedPlain, baseVersion: 1 }, FOLD))).toBe('OK');
     expect(await codeOf(setup(foldedPlain, false).service.save('u', 'd', { scene: plainScene, baseVersion: 1 }, FOLD))).toBe('OK');
+  });
+
+  it('flag off: an unchanged stored SURFACE fold stays saveable (no dims.fold: a warning under the saved binding, never a 422)', async () => {
+    expect(await codeOf(setup(foldedSurfaceScene, false).service.save('u', 'd', { scene: foldedSurfaceScene, baseVersion: 1 }, FOLD))).toBe('OK');
   });
 
   it('a scene without fold and without drape guests needs neither key (byte-identical for existing scenes)', async () => {

@@ -1342,7 +1342,8 @@ export function validateScene(
             });
             else block(reason);
           };
-          if (foldInvalid) block('fold-invalid');
+          // An unchanged stored fold stays saveable (flag off drops `dims.fold`): a WARNING under the saved binding, a BLOCK otherwise.
+          if (foldInvalid) drapeReason('fold-invalid');
           if (drapeGuest && (carries || (seatFraction !== null && softSeatFraction(host.dims, host.anchor, p.dims, { down: 0 }) === null))) {
             block('drape-host');
           } else {
@@ -1373,7 +1374,14 @@ export function validateScene(
             else if (!Number.isFinite(y)) block('base-height');
             else if (drapeGuest) {
               // §5a.4: the rest plane (not the origin) lies on the seat plane; a saved design never turns unsavable over it.
-              if (Math.abs(restPlaneY(p.item, p.dims) - support.topY) > tol) drapeReason('base-height');
+              // A saved draped guest keeps the wide softSeatRange as its fallback (never the old top-only test): a warning only while the
+              // rest plane still lies inside it; a rest plane outside (y of metres, or y = seat on a low bed) is a BLOCK even when saved.
+              const rest = restPlaneY(p.item, p.dims);
+              if (Math.abs(rest - support.topY) > tol) {
+                const range = softSeatRange(host.item.position.y, host.dims.height);
+                if (sameBinding && rest >= range.min - tol && rest <= range.max + tol) drapeReason('base-height');
+                else block('base-height');
+              }
               const spot = beddingSpotLocal(host.dims, p.dims);
               if (spot) {
                 const c = Math.cos(host.fp.rotationY), s = Math.sin(host.fp.rotationY);

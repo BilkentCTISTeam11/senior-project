@@ -61,16 +61,15 @@ const ZERO_EPS = 1e-6;
 export const DRAPE_RULES_BY_VERSION: Readonly<Record<number, Readonly<Record<string, DrapeRule>>>> = {
   4: {
     'yorgan-nevresim': { headOffsetM: 0.55, supportMarginW: 0.025, supportMarginL: 0.008, zeroOverhang: false, heightAboveRest: { min: 0.05, max: 0.2 } },
-    // |height - down - 0.007| <= 0.002
-    carsaf: { headOffsetM: 0, supportMarginW: 0.014, supportMarginL: 0.014, zeroOverhang: true, heightAboveRest: { min: 0.005, max: 0.009 } },
   },
 };
 
 /**
  * Leaves whose version-4 row is announced but not sent yet (`yatak-ortusu`: head offset 0.55 per D19, margins "set by the slab
- * rebuild"). They are NOT in the accepted set, so a `yatak-ortusu` with drape metadata stays flat until the catalogue sends its row.
+ * rebuild"; `carsaf`: supportMargin 0.014, zeroOverhang, height above rest 0.005..0.009, accepted only once E6 / step 4i0 adds the
+ * leaf to `BEDDING_LAYERS`/`FIT_MODES`, else a rule would be accepted for a leaf the layer table does not know). They are NOT in the accepted set, so a `yatak-ortusu` with drape metadata stays flat until the catalogue sends its row.
  */
-export const DRAPE_PENDING_LEAVES_BY_VERSION: Readonly<Record<number, readonly string[]>> = { 4: ['yatak-ortusu'] };
+export const DRAPE_PENDING_LEAVES_BY_VERSION: Readonly<Record<number, readonly string[]>> = { 4: ['yatak-ortusu', 'carsaf'] };
 
 /** The accepted rule of a leaf for a drape version; null when the version is unknown or the leaf has no accepted row. */
 export function drapeRuleFor(version: number, categorySlug: string | undefined): DrapeRule | null {
@@ -95,7 +94,8 @@ export function drapeDescribesBounds(rule: DrapeRule, bounds: { width: number; d
   if (rule.zeroOverhang && (Math.abs(side) > ZERO_EPS || Math.abs(foot) > ZERO_EPS)) return false;
   if (Math.abs(width - 2 * side - (refW + rule.supportMarginW)) > DRAPE_TOLERANCE) return false;
   if (Math.abs(depth - foot - (refL + rule.supportMarginL - rule.headOffsetM)) > DRAPE_TOLERANCE) return false;
-  const above = height - down;
+  // Rounded to 1e-6 like the Python reference, so a cover at exactly the range edge does not fail on float noise.
+  const above = Math.round((height - down) * 1e6) / 1e6;
   return above >= rule.heightAboveRest.min && above <= rule.heightAboveRest.max;
 }
 

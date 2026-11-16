@@ -111,6 +111,11 @@ export interface EditorProduct {
       fileSize: number;
     } | null;
   } | null;
+  /**
+   * 66-E: stamped at load from the build flag (`beddingDrapeDeclared()`, see `mapEditorAssetUrls`). The renderer (`foldedAssetOf`) draws the
+   * folded model only for a stamped product, the same acceptance `dimsOf` applies, so the scene never shows what the engine does not model.
+   */
+  drapeEnabled?: boolean;
   /** CV2-09a1: the strict isCurrent && VALIDATED asset (never the legacy fallback above); null when none. */
   currentValidatedAsset?: NonNullable<EditorProduct['asset']> | null;
   assetVersions: { version: number; glbUrl: string | null; mobileGlbUrl?: string | null }[];
@@ -256,7 +261,8 @@ export function mapEditorAssetUrls(products: EditorProduct[]): EditorProduct[] {
   });
 }
 
-function mapEditorProductAsset(product: EditorProduct): EditorProduct {
+function mapEditorProductAsset(source: EditorProduct): EditorProduct {
+  const product = beddingDrapeDeclared() ? { ...source, drapeEnabled: true } : source;
   return (product.resolvedRecessDepth ?? 0) > 0
     ? product
     : {
@@ -311,7 +317,7 @@ export const declaredSceneCapabilities = (declareDesignWalls: boolean, declareDe
   'custom-furniture-v1', 'custom-furniture-v2', 'modular-v1', 'modular-v2', 'recess-ceiling-v1', 'curtain-layers-v1', 'skirting-v1', 'material-color-v1', 'design-zones-v1',
   ...(declareDesignWalls ? (['design-walls-v1'] as const) : []),
   ...(declareDesignOpenings ? (['design-openings-v1'] as const) : []),
-  // 66-E E1: the two bedding keys only when this build ships the draped-bedding engine and editor (`VITE_DECLARE_BEDDING_DRAPE=1`, the API flag `BEDDING_DRAPE_ENABLED` goes with it).
+  // 66-E E1: the two bedding keys only when this build ships the draped-bedding engine and editor (`VITE_DECLARE_BEDDING_DRAPE=1`). Nothing couples it to the API flag `BEDDING_DRAPE_ENABLED` at run time (the web learns no server flag): the two are deployed together, see docs/tasks/66-E-draped-bedding.md and .env.example.
   ...(declareBeddingDrape ? (['bedding-fold-v1', 'bedding-drape-v1'] as const) : []),
 ];
 export const SUPPORTED_SCENE_CAPABILITIES: readonly SceneCapability[] = [

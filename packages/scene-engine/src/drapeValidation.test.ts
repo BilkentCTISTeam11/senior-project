@@ -67,12 +67,33 @@ describe('E4: rest plane and spot (acceptance test 4)', () => {
       const bad = validateScene(room, sceneOf([host, floating]), products, {});
       expect(reasons(bad.issues), `${w} H${h}`).toEqual(['base-height']);
       expect(restPlaneY(floating, duvet)).toBeCloseTo(seatOf(h) + DOWN, 12);
-      // Saved before with the same product and host: the same mismatch is only a WARNING.
+      // Saved before with the same product and host: y = seat puts the rest plane at seat + down, outside the wide softSeatRange
+      // (0.95 h) on these low beds, so even a saved item is a BLOCK (the fallback is the seat range, not "anything goes").
       const saved = new Map([[floating.id, { productId: 'duvet', parentItemId: 'bed-1', hostProductId: 'bed' }]]);
       const soft = validateScene(room, sceneOf([host, floating]), products, { previousSurfaceBindings: saved });
-      expect(reasons(soft.issues)).toEqual([]);
-      expect(reasons(soft.issues, 'WARNING')).toEqual(['base-height']);
+      expect(reasons(soft.issues), `${w} H${h}`).toEqual(['base-height']);
+      // A rest plane inside the range but off the seat plane (an older seat fraction) stays a WARNING.
+      const inside = { ...good, position: { ...good.position, y: good.position.y - 0.03 } };
+      const kept = validateScene(room, sceneOf([host, inside]), products, { previousSurfaceBindings: new Map([[inside.id, { productId: 'duvet', parentItemId: 'bed-1', hostProductId: 'bed' }]]) });
+      expect(reasons(kept.issues), `${w} H${h}`).toEqual([]);
+      expect(reasons(kept.issues, 'WARNING'), `${w} H${h}`).toEqual(['base-height']);
+      // A wildly wrong y (5 m) is a BLOCK even under the saved binding.
+      const wild = { ...good, position: { ...good.position, y: 5 } };
+      const wildSaved = validateScene(room, sceneOf([host, wild]), products, { previousSurfaceBindings: new Map([[wild.id, { productId: 'duvet', parentItemId: 'bed-1', hostProductId: 'bed' }]]) });
+      expect(reasons(wildSaved.issues), `${w} H${h}`).toEqual(['base-height']);
     }
+  });
+  it('a saved SURFACE fold:true item whose dims lost the fold metadata (flag off) is a WARNING under the saved binding, a BLOCK as new', () => {
+    const room = floorOf(6, 6), bed = bedOf(1.6, 0.46), flat = { ...memberOf(1.6, 'duvet'), drape: undefined, fold: undefined };
+    const products = new Map([['bed', bed], ['duvet', flat]]);
+    const host = hostAt(3, 3);
+    const item = guestOf('duvet', { x: 3, y: seatOf(0.46), z: 3 }, { fold: true });
+    const saved = new Map([[item.id, { productId: 'duvet', parentItemId: 'bed-1', hostProductId: 'bed' }]]);
+    const kept = validateScene(room, sceneOf([host, item]), products, { previousSurfaceBindings: saved });
+    expect(reasons(kept.issues)).not.toContain('fold-invalid');
+    expect(reasons(kept.issues, 'WARNING')).toContain('fold-invalid');
+    const fresh = validateScene(room, sceneOf([host, item]), products, {});
+    expect(reasons(fresh.issues)).toContain('fold-invalid');
   });
   it('a flat product without metadata keeps the old seat range (y = seat or anywhere in the band is fine)', () => {
     const room = floorOf(6, 6), bed = bedOf(1.6, 0.46);

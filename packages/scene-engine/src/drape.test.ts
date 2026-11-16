@@ -11,7 +11,9 @@ import {
   drapeRuleFor,
   supportDimsOf,
   type DrapeMeta,
+  type DrapeRule,
 } from './drape';
+import { beddingLayerOf } from './softHost';
 import type { PlacedItem } from '@keyif/scene-schema';
 import type { ProductDims } from './validation';
 import { productDimsOf, type CurrentValidatedSource, type ProductDimsSource } from './productDims';
@@ -30,7 +32,8 @@ const duvet = (b: (typeof BEDS)[number]) => ({
   drape: { version: 4, side: b.side, foot: b.foot, down: b.down, refW: b.refW, refL: b.refL } as DrapeMeta,
 });
 const duvetRule = DRAPE_RULES_BY_VERSION[4]!['yorgan-nevresim']!;
-const sheetRule = DRAPE_RULES_BY_VERSION[4]!['carsaf']!;
+// carsaf is pending until E6 adds the leaf to the layer table: its row is read from the fixture (not accepted by the engine yet).
+const { pending: _pending, ...sheetRule } = (fixture.rules['4'] as Record<string, DrapeRule & { pending?: boolean }>)['carsaf'];
 
 describe('drape rules table (parity with the version-4 table shape)', () => {
   it('equals the accepted rows of the fixture and keeps yatak-ortusu pending', () => {
@@ -42,6 +45,11 @@ describe('drape rules table (parity with the version-4 table shape)', () => {
     expect(Object.keys(DRAPE_RULES_BY_VERSION)).toEqual(['4']);
   });
 
+  it('accepts a rule only for a leaf the bedding layer table knows (guard for E6: add the leaf there before accepting its row)', () => {
+    for (const leaf of Object.keys(DRAPE_RULES_BY_VERSION[4]!)) expect(beddingLayerOf(leaf), leaf).not.toBeNull();
+    expect(DRAPE_PENDING_LEAVES_BY_VERSION[4]).toContain('carsaf');
+  });
+
   it('exposes the contract constants', () => {
     expect(DRAPE_UNDERSIZE_MAX).toBe(0.12);
     expect(DRAPE_FLOOR_CLEARANCE).toBe(0.02);
@@ -49,7 +57,7 @@ describe('drape rules table (parity with the version-4 table shape)', () => {
 
   it('looks a rule up by version and leaf, failing closed on unknown versions, pending and other leaves', () => {
     expect(drapeRuleFor(4, 'yorgan-nevresim')).toBe(duvetRule);
-    expect(drapeRuleFor(4, 'carsaf')).toBe(sheetRule);
+    expect(drapeRuleFor(4, 'carsaf')).toBeNull(); // pending until E6
     expect(drapeRuleFor(4, 'yatak-ortusu')).toBeNull();
     expect(drapeRuleFor(3, 'yorgan-nevresim')).toBeNull();
     expect(drapeRuleFor(99, 'yorgan-nevresim')).toBeNull();
@@ -93,6 +101,15 @@ describe('drapeDescribesBounds: duvet (yorgan-nevresim)', () => {
     expect(drapeDescribesBounds(duvetRule, d.bounds, { ...d.drape, side: Number.NaN })).toBe(false);
     expect(drapeDescribesBounds(duvetRule, d.bounds, { ...d.drape, down: d.bounds.height })).toBe(false);
     expect(drapeDescribesBounds(duvetRule, { ...d.bounds, width: Infinity }, d.drape)).toBe(false);
+  });
+});
+
+describe('drapeDescribesBounds: float noise at the range edge', () => {
+  it('accepts height - down at exactly the rule max despite float error (rounded to 1e-6)', () => {
+    const rule = { ...sheetRule };
+    const sheet = { width: 1.614, depth: 2.014, height: 0.0165 + 0.00000000001 };
+    const drape = { version: 4, side: 0, foot: 0, down: 0.0075, refW: 1.6, refL: 2.0 } as DrapeMeta; // 0.0165 - 0.0075 = 0.009
+    expect(drapeDescribesBounds(rule, sheet, drape)).toBe(true);
   });
 });
 

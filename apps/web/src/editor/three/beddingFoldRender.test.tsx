@@ -48,10 +48,12 @@ const asset = (version: number, glb: string, mobile: string | null, bounds: [num
   boundsWidth: bounds[0], boundsDepth: bounds[1], boundsHeight: bounds[2], ...extra,
 });
 const fold = { glbUrl: 'fold.glb', mobileGlbUrl: 'fold-m.glb', boundsWidth: 0.9, boundsDepth: 0.5, boundsHeight: 0.12, triangleCount: 1, fileSize: 1 };
-const drape = { version: 4, side: 0.3, foot: 0.3, down: 0.25, refW: 1.4, refL: 2 };
+// Accepted by the version-4 duvet rule (width = refW + 0.025 + 2 side, depth = refL + 0.008 - 0.55 + foot, height - down in 0.05..0.2).
+const drape = { version: 4, side: 0.2, foot: 0.2, down: 0.25, refW: 1.475, refL: 2.642 };
 const current = asset(2, 'draped.glb', 'draped-m.glb', [1.9, 2.3, 0.4], { drape, fold });
 const duvet: EditorProduct = {
   ...product('duvet', { categorySlug: 'yorgan-nevresim', anchorType: 'SURFACE', width: 1.9, depth: 2.3, height: 0.4 }),
+  drapeEnabled: true,
   asset: current,
   currentValidatedAsset: current,
   assetVersions: [
@@ -101,6 +103,17 @@ describe('effectiveProduct carries the folded bounds (66-E E2b)', () => {
     expect(effectiveProduct({ fold: true, assetVersion: 1 }, duvet)).toBe(duvet);
     expect(effectiveProduct({ fold: true, assetVersion: 1 }, flat)).toBe(flat);
   });
+  it('the renderer follows the engine acceptance: no flag stamp, a non-drape leaf or a rejected drape is flat (no folded model)', () => {
+    const noFlag = { ...duvet, drapeEnabled: undefined };
+    expect(effectiveProduct({ fold: true, assetVersion: 2 }, noFlag)).toBe(noFlag);
+    expect(modelUrlOf({ assetVersion: 2, fold: true }, noFlag, false)).toBe('draped.glb');
+    const wrongLeaf = { ...duvet, categorySlug: 'kanepe' };
+    expect(effectiveProduct({ fold: true, assetVersion: 2 }, wrongLeaf)).toBe(wrongLeaf);
+    const badDrape = { ...current, drape: { ...drape, side: 0.01 } };
+    const rejected = { ...duvet, asset: badDrape, currentValidatedAsset: badDrape };
+    expect(effectiveProduct({ fold: true, assetVersion: 2 }, rejected)).toBe(rejected);
+    expect(modelUrlOf({ assetVersion: 2, fold: true }, rejected, false)).toBe('draped.glb');
+  });
   it('a config item keeps its own size even with fold set', () => {
     const cfg = { templateRev: 1, width: 0.6, height: 0.7, depth: 0.5, options: {} };
     expect(geometricSize(effectiveProduct({ config: cfg, fold: true, assetVersion: 2 }, duvet))).toEqual({ width: 0.6, depth: 0.5, height: 0.7 });
@@ -108,6 +121,8 @@ describe('effectiveProduct carries the folded bounds (66-E E2b)', () => {
 });
 
 describe('folded bounds reach the 2D plan and the measurement overlay', () => {
+  beforeEach(() => vi.stubEnv('VITE_DECLARE_BEDDING_DRAPE', '1'));
+  afterEach(() => vi.unstubAllEnvs());
   it('the overlay outline and the plan polygon of a folded item use the folded footprint', () => {
     loadScene({ ...emptyScene('r'), items: [placed('d', 'duvet', 2, { fold: true }), placed('e', 'duvet', 2, { position: { x: 3, y: 0.17, z: 1.5 } })] }, [duvet], room);
     const { scene, products } = useEditorStore.getState();
@@ -162,10 +177,12 @@ describe('PlacedItemMesh (R3F, stub renderer)', () => {
   };
   const groupOf = (id: string) => _roots.get(canvas)!.store.getState().scene.getObjectByName(`placed-item-${id}`) as Group;
   beforeEach(() => {
+    vi.stubEnv('VITE_DECLARE_BEDDING_DRAPE', '1'); // the build declares draping: `load` keeps the fold and the products are stamped
     loaded.length = 0;
     window.matchMedia ??= (() => ({ matches: false })) as unknown as typeof window.matchMedia;
   });
   afterEach(async () => {
+    vi.unstubAllEnvs();
     await act(async () => root?.unmount());
     root = undefined;
   });

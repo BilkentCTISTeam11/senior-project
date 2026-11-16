@@ -1,10 +1,9 @@
 import type { PlacedItem, Vec2 } from '@keyif/scene-schema';
 import {
-  BEDDING_STACK_ALLOWANCE,
+  beddingStackCap,
   beddingLayerItemOf,
   beddingLayerOf,
   beddingLayerY,
-  isDrapedLayerZero,
   isLowerBeddingLayer,
   itemDims,
   itemSurfaceSupport,
@@ -37,8 +36,7 @@ export function layeredBase(
   const footprint = beddingLayerItemOf(guest, guestDims, polygon).footprint;
   // 66-E D1: over a draped or folded layer-0 cover the cap is the seat range plus the stack allowance (the lift itself never
   // exceeds the top of the sibling it overlaps), the same bound validation accepts; flat covers keep the seat range.
-  const covered = lowerSiblings.some((sibling) => isDrapedLayerZero(sibling.item, sibling.dims));
-  const cap = (support.range?.max ?? Infinity) + (covered ? BEDDING_STACK_ALLOWANCE : 0);
+  const cap = beddingStackCap(support, lowerSiblings);
   return beddingLayerY(seat, { footprint, categorySlug: guestDims.categorySlug }, lower, cap);
 }
 

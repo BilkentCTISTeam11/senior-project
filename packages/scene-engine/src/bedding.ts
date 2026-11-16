@@ -7,9 +7,9 @@
  */
 import type { PlacedItem, Vec2 } from '@keyif/scene-schema';
 import { convexPolygonsOverlap, footprintCorners, placedItemRotationY, type Footprint } from './geometry';
-import { BED_HEAD_ZONE_OFFSET, beddingLayerOf, softSeatFraction, softSeatSupport } from './softHost';
+import { BED_HEAD_ZONE_OFFSET, BEDDING_STACK_ALLOWANCE, beddingLayerOf, softSeatFraction, softSeatSupport } from './softHost';
 import { guestBaseY, itemSurfaceSupport, surfaceGuestFootprintOf, type SurfaceSpot } from './surfacePlacement';
-import { drapeDownOf, drapeOf, supportDimsOf } from './drape';
+import { drapeDownOf, drapeOf, isDrapedLayerZero, supportDimsOf } from './drape';
 import { beddingStateOf, foldedFits, type BeddingState } from './beddingState';
 import { surfaceSupport } from './surfaceSupport';
 import type { ProductDims } from './validation';
@@ -221,6 +221,19 @@ export function beddingLayerY(
     top = Math.max(top, (sibling.y ?? seatY) + sibling.height);
   }
   return Math.min(top, maxY);
+}
+
+/**
+ * 66-E D1: the cap of an upper bedding layer's y (the `maxY` of `beddingLayerY`): the soft host's seat range, plus
+ * `BEDDING_STACK_ALLOWANCE` when one of the lower-layer `siblings` it may overlap is a draped or folded layer-0 cover. The ONE
+ * definition the editor (`layeredBase`), the server re-seat (`resupportGuests`) and validation agree on.
+ */
+export function beddingStackCap(
+  support: { range?: { max: number } },
+  siblings: readonly { item: PlacedItem; dims: ProductDims }[],
+): number {
+  const covered = siblings.some((sibling) => isDrapedLayerZero(sibling.item, sibling.dims));
+  return (support.range?.max ?? Infinity) + (covered ? BEDDING_STACK_ALLOWANCE : 0);
 }
 
 /** Convenience: the bedding layer item of a placed guest, from its dims and polygon (rotation as validation uses). */

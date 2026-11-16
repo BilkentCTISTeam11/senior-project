@@ -149,3 +149,11 @@ names are right (new lines: `placedEntryOf` validation.ts ~966, `itemSurfaceSupp
    explicit-size table). Engine fixtures from the receipts suffice for 1, 2, 3, 5, 8, 9, 10, 11, 12 (test 4 can use synthetic beds with
    H 0.46 and 0.31); test 13 uses `apps/web/src/editor/bedding.fixtures.ts`. Tests 9 and 10 are rewritten (D2) and a D1 test
    (throw over a draped duvet, flag on and off) is added.
+
+## 8. Review fixes (E0-E4)
+
+- **Flag coupling.** The web (`beddingDrapeDeclared()`, build-time `VITE_DECLARE_BEDDING_DRAPE=1`) and the API (`BEDDING_DRAPE_ENABLED`) are two independent switches and the web learns no server flag (no `/features` endpoint carries one), so the coupling is operational, stated in `.env.example` and `infra/.env.production.example`: switch both together, API first, then the web build; roll back in reverse. A web build that declares draping against a flag-off API places a draped duvet the server validates flat and refuses (422).
+- **Saved items** (`sameBinding`): `fold-invalid` is a WARNING (a stored fold survives the flag going off) and `base-height` of a draped guest is a WARNING only while its rest plane is inside the wide soft seat range `[0.05 H, 0.95 H]`; outside it (y of metres, or y = seat on a low bed) it is a BLOCK.
+- **Renderer = engine.** `foldedAssetOf` draws the folded model only for a product stamped `drapeEnabled` (at load, from the build flag) whose strict-current asset the engine accepts (rule, bounds, fold); `itemDims` treats a pinned older `assetVersion` as flat.
+- `carsaf` stays pending (with `yatak-ortusu`) until E6 adds the leaf to the layer table; the upper-layer cap is one helper (`beddingStackCap`) for the editor and the server re-seat.
+

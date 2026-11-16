@@ -8,6 +8,7 @@
 import type { PlacedItem, PlacedItemConfig } from '@keyif/scene-schema';
 import type { FoldMeta } from './drape';
 import { geometricSize, type GeometricSize, type ProductWithBounds } from './geometricSize';
+import { productDimsOf, type ProductDimsSource } from './productDims';
 import { paramDimsOfProduct, stretchOf, type ParamDims } from './paramQuant';
 import { withRootGeometry, type RecessRootGeometryMap } from './recessPlacement';
 import type { ProductDims } from './validation';
@@ -33,6 +34,14 @@ type FoldCarrier = { version?: number; fold?: FoldedAsset | null } | null | unde
  */
 export function foldedAssetOf(item: { fold?: boolean; assetVersion?: number } | null | undefined, product: unknown): FoldedAsset | null {
   if (item?.fold !== true || !product) return null;
+  // Same acceptance as the engine's dims (`drapeDimsOf`): the product opted in (`drapeEnabled`, the build's flag) and its strict-current
+  // asset carries accepted drape + fold metadata for the leaf. Otherwise the engine sees a flat product and so does the renderer.
+  // A product `effectiveProduct` already turned into the folded one (its drape is dropped, `foldedModel` set) was accepted then.
+  if ((product as { foldedModel?: boolean }).foldedModel !== true) {
+    if ((product as { drapeEnabled?: boolean }).drapeEnabled !== true) return null;
+    const accepted = productDimsOf(product as ProductDimsSource);
+    if (!accepted.drape || !accepted.fold) return null;
+  }
   const { currentValidatedAsset: current, asset } = product as { currentValidatedAsset?: FoldCarrier; asset?: FoldCarrier };
   const valid = (f: FoldedAsset | null | undefined): f is FoldedAsset =>
     !!f && [f.boundsWidth, f.boundsDepth, f.boundsHeight].every((n) => typeof n === 'number' && Number.isFinite(n) && n > 0);
@@ -86,6 +95,7 @@ export function effectiveProduct<P extends ProductWithBounds>(item: ConfiguredIt
         width: fold.boundsWidth,
         depth: fold.boundsDepth,
         height: fold.boundsHeight,
+        foldedModel: true,
         asset: asFolded(product.asset, fold),
         ...(current !== undefined ? { currentValidatedAsset: asFolded(current, fold) } : {}),
       };
@@ -111,13 +121,25 @@ export function effectiveProduct<P extends ProductWithBounds>(item: ConfiguredIt
   };
 }
 
+/**
+ * 66-E: drape and fold describe the strict-current asset only. An item pinned to an older asset version is a flat product (the
+ * renderer draws its own pinned model), so it gets neither, matching `foldedAssetOf`/`modelUrlOf`.
+ */
+function flatIfPinnedOlder<D>(item: Partial<Pick<PlacedItem, 'assetVersion'>>, dims: D): D {
+  const { recessAssetVersion: current, drape, fold } = dims as { recessAssetVersion?: number | null; drape?: unknown; fold?: unknown };
+  if (item.assetVersion === undefined || current == null || item.assetVersion === current || (!drape && !fold)) return dims;
+  const { drape: _drape, fold: _fold, ...flat } = dims as D & { drape?: unknown; fold?: unknown };
+  return flat as unknown as D;
+}
+
 /** The engine dims of one item from a productId-keyed catalogue (`ProductDims`, `FixtureDims`, ...). */
 export function itemDims<D extends GeometricSize>(
-  item: Pick<PlacedItem, 'productId' | 'config' | 'params' | 'fold'>,
+  item: Pick<PlacedItem, 'productId' | 'config' | 'params' | 'fold'> & Partial<Pick<PlacedItem, 'assetVersion'>>,
   catalogue: ReadonlyMap<string, D>,
 ): D | undefined {
-  const dims = catalogue.get(item.productId);
-  if (!dims) return dims;
+  const catalogued = catalogue.get(item.productId);
+  if (!catalogued) return catalogued;
+  const dims = flatIfPinnedOlder(item, catalogued);
   if (item.config) return { ...dims, ...sizeOf(item.config), heightMap: null };
   // 66-E E2: a folded guest occupies the folded bounds and has no drape (the folded model is a different, flat shape).
   if (item.fold === true) {
