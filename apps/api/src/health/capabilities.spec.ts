@@ -37,8 +37,9 @@ describe('CATALOG_CAPABILITIES', () => {
     expect(CATALOG_CAPABILITIES).toContain('home-exterior@1');
   });
 
-  it('keeps building-exterior@1 unpublished until the web slice S5 lands (P3-8e S3), then lists exactly when the constant is true', () => {
-    expect(BUILDING_EXTERIOR_CAPABILITY_PUBLISHED).toBe(false);
+  it('publishes building-exterior@1 now that the web slice S5 has landed (P3-8e), and lists it exactly when the constant is true', () => {
+    expect(BUILDING_EXTERIOR_CAPABILITY_PUBLISHED).toBe(true);
+    expect(CATALOG_CAPABILITIES).toContain('building-exterior@1');
     expect(CATALOG_CAPABILITIES.includes('building-exterior@1')).toBe(BUILDING_EXTERIOR_CAPABILITY_PUBLISHED);
   });
 
