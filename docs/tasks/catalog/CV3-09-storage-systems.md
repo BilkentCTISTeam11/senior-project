@@ -1,6 +1,6 @@
 # CV3-09 — "Dolap sistemleri": made-to-measure wardrobe and bookcase (storage engine + interior grid)
 
-Status: spec rev 2, 2026-11-16 (Dilara's session), docs only. Rev 1 was self-reviewed as an architect would
+Status: spec rev 2 + independent architect review applied (§16, `CV3-09-architect-review.md`), 2026-11-16, docs only. Rev 1 was self-reviewed as an architect would
 (§15); every finding is applied in this body. An independent architect review is still required before 09a starts
 (AGENTS.md workflow). No code, no push.
 
@@ -137,8 +137,8 @@ Rules (Zod shape only above; these are `resolveConfig` rejections, never clamps,
 - `STORAGE_SLIDING`: the panels cover every zone, so every `front` must be `OPEN` (the editor writes it so).
 - `STORAGE_CORNER`: exactly two bays (leg A, leg B); all fronts `OPEN` or all `DOOR`.
 - `STORAGE_FILLER`, `STORAGE_END_PANEL`: `interior` must be absent.
-- Size bound: at most 48 zones, about 2 kB per module; `validateScene` refuses a serialised `interior` above
-  4 kB (`CONFIG_INVALID`, reason `interior-shape`). The run member limit (60) and run limit (8) are unchanged.
+- Size bound (§16 R5): at most 24 zones per module (`STORAGE_ZONES_TOTAL_MAX`); `validateScene` refuses a serialised `interior` above
+  1.5 kB; a test keeps 60 worst-case members plus the largest scene fixture under `DESIGN_BODY_LIMIT` (192 kB) − 32 kB (`CONFIG_INVALID`, reason `interior-shape`). The run member limit (60) and run limit (8) are unchanged.
 - The editor always writes `interior` explicitly when it creates a storage module (the template default,
   materialised), so a storage scene always needs the new capability (§3.5). The engine still accepts an absent
   `interior` and reads the revision's default.
@@ -180,6 +180,8 @@ export const ConfigRevisionPayloadV2Schema = ConfigRevisionPayloadV1Schema.exten
 }).strict();
 configRevisionPayloadSchemaFor(2) → V2;  CONFIG_PAYLOAD_VERSION stays 1 for kitchen templates.
 ```
+- (§16 R9) `configRevisionPayloadSchemaFor` returns `ConfigRevisionPayloadAnySchema | undefined` (V1 | V2), every caller
+  is updated; the admin write path uses `configPayloadVersionFor(moduleType)` (2 for the three storage carcass types).
 - The admin API writes version 2 only for a template whose module type is `STORAGE`, `STORAGE_SLIDING` or
   `STORAGE_CORNER`, and then `interior` is required. Kitchen revisions keep version 1 byte for byte.
 - Write-time checks (extend `configRevisionPayloadIssues` for v2): `bays.min ≤ bays.max`, `bayWidth.min ≤ max`,
@@ -191,6 +193,7 @@ configRevisionPayloadSchemaFor(2) → V2;  CONFIG_PAYLOAD_VERSION stays 1 for ki
 - New scene capability **`custom-furniture-v3`**: required when any item has `config.interior`.
   `requiredSceneCapabilities` adds `interior = scene.items.some((i) => i.config?.interior !== undefined)`; such a
   scene needs `v1` and `v3`.
+- Server enforcement is not registry-driven (§16 R3): `designs.service.ts` gets `SCENE_FEATURE_CHECKS['custom-furniture-v3'] = 'assertCustomStorage'`: a new or changed item whose template's module type is a storage type, or a new/changed `interior`, needs the flag (422 `FEATURE_DISABLED`); unchanged stored content stays saveable. The web learns the flag from `DesignDetail.features.customStorage`.
 - New flag **`CUSTOM_STORAGE_ENABLED`** (server env + web, default off). `FeatureFlagKey` gains it and
   `SCENE_CAPABILITY_FLAGS['custom-furniture-v3'] = 'CUSTOM_STORAGE_ENABLED'`. The env schema refuses
   `CUSTOM_STORAGE_ENABLED=true` with `CUSTOM_FURNITURE_ENABLED=false` at boot. Precedent: CV3-CD-00 §3 ("one flag
@@ -206,7 +209,7 @@ configRevisionPayloadSchemaFor(2) → V2;  CONFIG_PAYLOAD_VERSION stays 1 for ki
 | Mobile WebView | Loads the server-served web page, so it follows the web deploy. Native screens do not read scenes. |
 | Public share / copy | No new rule: `interior` travels inside `config`. Share filtering of run-owned items is unchanged. |
 | Server rollback | API first; no rollback below the build that knows v3 once a v3 scene is stored (CV3-00 §9 rule). |
-| `RateCardV1` | Its refine demands a rate for every module type and would throw at import when the enum grows. 09a narrows the refine to `KITCHEN_MODULE_TYPES` in the same commit (§7.6). |
+| `RateCardV1` | `modules` is `z.record(ConfigModuleTypeSchema, …)`; in Zod 4 an enum-keyed record is exhaustive, so parsing (at import) fails when the enum grows, refine or not. 09a adds `KitchenModuleTypeSchema` and keys `modules` and its refine by it, in the same commit as the enum, after `feature/cv3-01a` is on `main` (§16 R1). |
 
 ## 4. Engine (`packages/scene-engine`)
 
@@ -265,8 +268,8 @@ Part         += { zone?: string,              // resolved zone key, or 'top' for
   unchanged.
 - `Part.visible` (reserved in CV3-02 for drawer boxes) is now used: `DRAWER_BOX` parts are `visible: false`.
   They are in the Part list (future cut list) and are drawn only while their motion group is open (§7.4).
-- `partsToMeshData(parts, filter?)` gains an optional predicate so the web can build the closed, static and
-  per-group meshes from one Part list.
+- `partsToMeshData(parts, filter?)` gains an optional predicate (replacing the `visible` test; default `p => p.visible`) so the web can build the closed, static and
+  per-group meshes from one Part list. It also returns per slot `partRanges: {key, start, count}[]` (triangle ranges) so a raycast `faceIndex` resolves to a part key and its `Part.group` (§16 R6).
 
 ### 4.5 Generators (`storage/parts.ts`)
 Common shell: sides, bottom, top, back (`backT`), plinth zone `[0, plinthH]` (drawn by the run when `inRun`),
@@ -324,7 +327,7 @@ field is still called `kitchenRuns`. The name is internal; no rename (a rename w
 
 Run integration (`runs/structural.ts`, `runs/issues.ts`, `runs/corners.ts`, `runs/parts.ts`):
 - `BASE_RUN_TYPES` gains the five storage types (floor runs, `kind: 'BASE'`). No storage type joins a `WALL` run.
-- A run is a **storage run** when any known member has a storage module type. `RUN_LINE_MIXED` (existing)
+- A run is a **storage run** when its line kind is `STORAGE` (`ConfigLine.kind`, carried on the run entry; §16 R10); with no known template the run derives no parts. `RUN_LINE_MIXED` (existing)
   already forbids kitchen and storage templates in one run, because they are on different lines.
 - A storage run derives **no worktop and no cornice**. `worktop` or `cornice` set on a storage run is
   `RUN_PART_INVALID` (reason `not-applicable`). The plinth is derived as today over every member with a plinth
@@ -409,7 +412,7 @@ storageFill(layout: CarcassLayout, seed: string, caps = { box: 160, garment: 24 
 
 ### 4.11 Auto-fill plan (`storage/plan.ts`)
 `planStorage(request): StoragePlan | refusal` — the storage counterpart of the kitchen plan the tool previews.
-Input: run frame(s), the free span on each wall (openings and existing runs removed, as the kitchen planner),
+Input: run frame(s), the free span on each wall (openings and existing runs removed, by the kitchen planner's exported span helpers from `runs/plan.ts`, not a copy; §16 R7),
 the chosen preset (template seed keys), target height. Output: members with `runOffset`, width and config.
 - Hinged/bookcase/vestiyer preset: `n = ceil(span / templateMaxW)` modules of equal width rounded down to the
   millimetre, two bays per module when the width exceeds 0.60 m; a remainder inside `FILLER_RANGE`
@@ -438,9 +441,11 @@ the chosen preset (template seed keys), target height. Output: members with `run
 Decorative fill, metal colour and glass tint do not change the price.
 
 ## 6. API (`apps/api`)
-- **Migration** (forward-only, `lock_timeout`): `ALTER TYPE "ConfigModuleType" ADD VALUE` × 5 (own migration,
-  values not used in the same transaction; MOD-9 precedent). A second reserved category leaf `dolap-modulu`
-  ("Dolap modülü", hidden, under `depolama`) and the `config_module_category_guard` trigger extended to it.
+- **Migration** (forward-only, `lock_timeout`): `ALTER TYPE "ConfigModuleType" ADD VALUE` × 5 (own migration in 09a,
+  values not used in the same transaction; MOD-9 precedent). In 09f: a second reserved category leaf `dolap-modulu`
+  ("Dolap modülü", hidden, under `depolama`); `CREATE OR REPLACE` of **both** `config_module_category_guard` and
+  `config_template_consistency` (which hard-codes `mutfak-modulu`) with the kind→leaf map `KITCHEN → mutfak-modulu`,
+  `STORAGE → dolap-modulu`, same constraint names (§16 R4).
 - `packages/scene-schema`: `CONFIG_MODULE_CATEGORY_SLUGS = { KITCHEN: 'mutfak-modulu', STORAGE: 'dolap-modulu' }`;
   `CONFIG_MODULE_CATEGORY_SLUG` stays exported as the kitchen value. `isReservedCategorySlug` and the vendor,
   CSV, importer and worker refusals (`reserved-category.ts`, `vendor-products.controller.ts`,
@@ -704,7 +709,11 @@ panels; `storageFill` determinism and caps; `planStorage` on straight, L, U and 
 - `storageFill` instances lie inside their zone's clear box, and the same seed gives the same list.
 - Mesh budgets (§10) hold for random feasible configs.
 
-**API:** migration chain fixture; reserved category for both slugs; admin write of a v2 revision (accept,
+**Added by the architect review:** rate card parses after enum growth; flag-off storage-filler save → 422; 60
+worst-case members under the body limit; face→part mapping; empty storage run derives nothing.
+
+**API:** migration chain fixture; reserved category for both slugs and both triggers (`config_module_category_guard`,
+`config_template_consistency`) in both refusal directions; admin write of a v2 revision (accept,
 each refusal); design save with `interior` (accept, `CONFIG_INVALID` reasons, 409 without the capability, flag
 off); seed dry run and apply on the e2e database; `cost-estimate.guard` still green.
 
@@ -757,7 +766,8 @@ gate fails, in order: phone `MAX_OPEN_ITEMS` 1; fill scene cap 400; merge closed
 
 ## 12. Parts
 
-Order: 09a → 09b → 09c → 09d → 09e → 09f → 09g → 09h → 09i → 09j → 09k (→ 09l). 09a–09e need only `main`.
+Order: 09a → 09b1 → 09b2 → 09c → 09d → 09e → 09f → 09g → 09h → 09i → 09j → 09k (→ 09l). The whole track starts after
+`feature/cv3-01a` is on `main` (§16 R1, R7).
 09g–09j need the kitchen editor (`feature/cv3-01a`) on `main`. 09e may run in parallel with 09d; 09j in
 parallel with 09g–09i once 09d is in. Every part ends with typecheck, eslint on changed files, its tests and a
 local commit.
@@ -766,30 +776,41 @@ local commit.
 - **Build:** §3.1 module types and helpers; §3.2 `storageInterior.ts` and `config.interior`; §3.4 payload v2;
   §3.5 capability `custom-furniture-v3`, flag `CUSTOM_STORAGE_ENABLED` (schema map, API env schema with the
   dependency rule, web flag plumbing); the Prisma enum migration (values only); narrow the `RateCardV1` refine
-  to kitchen types if `rateCard.ts` is on `main` by then, else note it for 09j.
+  to kitchen types: `KitchenModuleTypeSchema`, `RateCardV1Schema.modules` keyed by it (Zod 4 exhaustive record); storage
+  cases in `carcassVariantOf` returning `null`, `CONFIG_MODULE_ANCHOR`, admin write path refusing storage types until
+  09f; payload-version helpers (R9); `assertCustomStorage` + `features.customStorage` (R3); body-size cap and test (R5).
 - **Files:** `packages/scene-schema/src/{configTemplates,storageInterior,index,capabilities}.ts` + tests;
-  `apps/api/prisma/schema.prisma` + migration; `apps/api/src/config/env.schema.ts`; the web feature-flag reader.
-- **Depends on:** —
-- **Done when:** schema tests of §9 pass; a kitchen-only scene needs the same capabilities as before; all
-  existing scene-schema, scene-engine and API unit tests pass untouched; the migration applies on `keyif_cv3_e2e`.
+  `apps/api/prisma/schema.prisma` + migration; `apps/api/src/config/env.schema.ts`; `packages/scene-schema/src/rateCard.ts`;
+  `packages/scene-engine/src/carcass/options.ts`; `apps/api/src/config-lines/**`; `apps/api/src/rooms/designs.service.ts`
+  (+ `DesignDetail.features`); the web reader of `features`.
+- **Depends on:** `feature/cv3-01a` merged to `main`.
+- **Done when:** schema tests of §9 pass; `RENODA_REFERENCE_CARD_V1` parses after the enum grows; flag-off save of a
+  storage filler → 422; a kitchen-only scene needs the same capabilities as before; all
+  existing scene-schema, scene-engine and API tests pass (code may change, tests may not); the migration applies on `keyif_cv3_e2e`.
 
-### 09b — Engine: builder refactor, interior, `storage` generator
-- **Build:** §4.1 move; §4.2 `resolveInterior`, `fitInterior`, `resolveConfig` step; §4.3 registry for
-  `storage`, `storage-filler`, `storage-end-panel`; §4.4 Part additions and the mesh filter; §4.5 `storage`,
-  filler, end panel, top box, front styles flat/shaker/cane/fluted, internal and external drawers with hidden
-  boxes; envelope.
-- **Files:** `packages/scene-engine/src/carcass/{builder,parts,options,constants,mesh,feasibility,plan}.ts`,
-  `src/storage/{constants,interior,parts,index}.ts`, `src/config.ts`, goldens and tests, a storage line test kit.
+### 09b1 — Engine: builder refactor, interior resolution, Part format
+- **Build:** §4.1 move; §4.2 `resolveInterior`, `fitInterior`, `resolveConfig` step; §4.3 registry for all storage
+  variants (excluding the kitchen `hinge` and `glass` keys); §4.4 Part additions, `metal` slot, the mesh filter and
+  `partRanges`.
+- **Files:** `packages/scene-engine/src/carcass/{builder,parts,options,constants,mesh}.ts`, `src/storage/{constants,interior,index}.ts`,
+  `src/config.ts`, tests, a storage line test kit.
 - **Depends on:** 09a.
-- **Done when:** kitchen goldens are byte-identical; storage goldens exist for the hinged wardrobe, bookcase,
-  TV unit and vestiyer defaults; the §9 property tests for interior and parts pass; closed and interior budgets
-  of §10 hold.
+- **Done when:** kitchen goldens are byte-identical; the §9 interior property tests pass; `partRanges` cover each
+  slot's index buffer exactly.
+
+### 09b2 — Engine: `storage` generator, filler, end panel
+- **Build:** §4.5 `storage`, filler, end panel, top box, front styles flat/shaker/cane/fluted, internal and external
+  drawers with hidden boxes; envelope.
+- **Files:** `src/storage/{parts,constants}.ts`, `src/carcass/{feasibility,plan}.ts`, goldens and tests.
+- **Depends on:** 09b1.
+- **Done when:** storage goldens exist for the hinged wardrobe, bookcase, TV unit and vestiyer defaults; the §9
+  parts property tests pass; closed and interior budgets of §10 hold.
 
 ### 09c — Engine: sliding, corner, motion groups
 - **Build:** `storage-sliding` and `storage-corner` generators; `panels`, `panelMix`, `legDepth`; §4.9
   `storageMotion` and `slidingPose` for all variants (`Part.group` set by the generators of 09b and 09c).
 - **Files:** `src/storage/{parts,motion,constants}.ts`, `src/carcass/options.ts`, goldens and tests.
-- **Depends on:** 09b.
+- **Depends on:** 09b2.
 - **Done when:** goldens for sliding (2, 3, 4 panels, mirror mix) and corner; motion property tests pass;
   budgets hold.
 
@@ -797,7 +818,7 @@ local commit.
 - **Build:** §4.6 run integration; §4.7 `fitToCeiling`; §4.8 `STORAGE_FRONT_BLOCKED`; §4.11 `planStorage`.
 - **Files:** `src/runs/{structural,issues,corners,parts,layout}.ts`, `src/storage/plan.ts`,
   `src/customFurniture.ts` (issue registry), tests and run goldens.
-- **Depends on:** 09c.
+- **Depends on:** 09c; kitchen planner (`runs/plan.ts`) on `main`.
 - **Done when:** existing run tests and goldens are unchanged; new tests cover a straight, L and U storage run,
   a mixed kitchen/storage scene, no worktop on storage runs, corner offsets with `legDepth`, opening conflicts,
   ceiling fit under a flat and a sloped ceiling; the report lists every `BASE_LEG_DEPTH` call site changed and
@@ -806,7 +827,7 @@ local commit.
 ### 09e — Engine: interior fill
 - **Build:** §4.10 `storageFill` with the seeded PRNG, caps and `decor`.
 - **Files:** `src/storage/fill.ts` + tests.
-- **Depends on:** 09b (09c for sliding/corner fixtures).
+- **Depends on:** 09b2 (09c for sliding/corner fixtures).
 - **Done when:** determinism, containment and cap tests pass; a snapshot of the fill of the bookcase default.
 
 ### 09f — API and seed
@@ -889,7 +910,7 @@ local commit.
 | Q7 | Module type names `STORAGE_*` instead of CV3-00's BOOKCASE / TV_UNIT / WARDROBE? | Accept (one engine, presets as templates). |
 | Q8 | Run limit 8 per scene is shared by kitchen and storage runs. Enough? | Keep 8 for v1; raise with data. |
 | Q9 | Separate go-live flag `CUSTOM_STORAGE_ENABLED`, switched on after the phone gate? | Yes. |
-| Q10 | May 09a–09e (engine, flag off) start before `feature/cv3-01a` is merged? | Yes; they touch no kitchen UI file. |
+| Q10 | May 09a–09e start before `feature/cv3-01a` is merged? | No (architect review R1, R7): 09a must change `rateCard.ts` and 09d reuses `runs/plan.ts`, both only on that branch. Start right after the merge. |
 
 ## 14. Deliverable checklist
 Goal §1 · scope §2 · decisions §0 · data model §3 · engine §4 · price §5 · API §6 · web §7 · seed §8 ·
@@ -934,3 +955,19 @@ Residual risks, not removed by rev 2:
   touched here; converting them is its own spec.
 - **Independent review still due.** This self-review does not replace the architect sub-agent review that
   AGENTS.md requires before implementation.
+
+## 16. Rev 2 — architect review changes
+
+Independent review: `CV3-09-architect-review.md` (1 BLOCKER, 9 MAJOR, 12 MINOR). Applied here:
+- R1 (BLOCKER): Zod 4 enum records are exhaustive; `RateCardV1.modules` keyed by a new `KitchenModuleTypeSchema` in
+  09a; the track starts after `feature/cv3-01a` is on `main` (§3.6, 09a, Q10).
+- R2: 09a scope covers every compile break of the enum growth (`carcassVariantOf`, anchors, admin DTO).
+- R3: explicit `assertCustomStorage` server check keyed on storage templates, `features.customStorage` for the web (§3.5).
+- R4: `config_template_consistency` replaced with `config_module_category_guard` in 09f (§6).
+- R5: 24 zones / 1.5 kB per interior; body-size test against `DESIGN_BODY_LIMIT` (§3.2).
+- R6: `partRanges` from `partsToMeshData` for tap-to-toggle (§4.4).
+- R7: `planStorage` reuses the kitchen planner; 09d depends on the merge (§4.11, 09d).
+- R8: 09b split into 09b1 and 09b2.
+- R9: payload-version helpers and widened `configRevisionPayloadSchemaFor` (§3.4).
+- R10: storage run decided by line kind (§4.6).
+MINOR findings R11–R22 are for the part implementers (see the review).
