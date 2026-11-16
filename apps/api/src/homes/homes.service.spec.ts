@@ -569,6 +569,7 @@ describe('session pose (P3-5 5b S2)', () => {
         homeLevel: { count: vi.fn(async () => 1), deleteMany: vi.fn() },
         homeConnection: { deleteMany: vi.fn() },
         design: { updateMany: vi.fn() },
+        homeDesign: { updateMany: vi.fn() },
       };
       const prisma = {
         room: { findFirst: vi.fn(async () => ({ id: 'room' })) },
@@ -580,6 +581,43 @@ describe('session pose (P3-5 5b S2)', () => {
       vi.spyOn(service, 'get').mockResolvedValue({ id: 'target' } as never);
       await service.moveSpace('u', 'target', { roomId: 'room', levelId: 'l', x: 1, z: 1, rotationY: 0 });
       expect((tx.homeSpace.update.mock.calls[0]![0] as { data: Record<string, unknown> }).data).toMatchObject({ placed: true, scanPose: Prisma.DbNull, sessionPose: Prisma.DbNull });
+      // P3-7 Rev 4: the moved room's designs leave the source home's sets and the source home's sets die with it.
+      expect(tx.design.updateMany).toHaveBeenCalledWith({ where: { roomId: 'room' }, data: { homeId: 'target', homeDesignId: null } });
+      expect(tx.homeDesign.updateMany).toHaveBeenCalledWith({ where: { homeId: 'source', deletedAt: null }, data: { deletedAt: expect.any(Date) } });
+      expect(tx.home.update.mock.invocationCallOrder[0]!).toBeLessThan(tx.homeDesign.updateMany.mock.invocationCallOrder[0]!); // home row first, then the set rows
+    });
+  });
+
+  describe('P3-7 design sets and the room-delete / sweep hooks', () => {
+    it('afterRoomDeleted soft-deletes the home AND its sets only when no other live space remains (home row first)', async () => {
+      const mk = (others: number) => ({
+        homeConnection: { deleteMany: vi.fn() },
+        homeSpace: { count: vi.fn(async () => others) },
+        home: { update: vi.fn() },
+        homeDesign: { updateMany: vi.fn() },
+      });
+      const service = new HomesService({} as unknown as PrismaService);
+      const now = new Date();
+      const last = mk(0);
+      await service.afterRoomDeleted(last as never, { id: 's', homeId: 'h' } as never, now);
+      expect(last.homeDesign.updateMany).toHaveBeenCalledWith({ where: { homeId: 'h', deletedAt: null }, data: { deletedAt: now } });
+      expect(last.home.update.mock.invocationCallOrder[0]!).toBeLessThan(last.homeDesign.updateMany.mock.invocationCallOrder[0]!);
+      const notLast = mk(2);
+      await service.afterRoomDeleted(notLast as never, { id: 's', homeId: 'h' } as never, now);
+      expect(notLast.home.update).not.toHaveBeenCalled();
+      expect(notLast.homeDesign.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('sweepUser soft-deletes the sets of deleted homes of the user (idempotent heal), after the homes', async () => {
+      const prisma = {
+        room: { findMany: vi.fn(async () => []) },
+        home: { updateMany: vi.fn() },
+        homeDesign: { updateMany: vi.fn() },
+      };
+      const service = new HomesService(prisma as unknown as PrismaService);
+      await service.sweepUser('u');
+      expect(prisma.homeDesign.updateMany).toHaveBeenCalledWith({ where: { userId: 'u', deletedAt: null, home: { deletedAt: { not: null } } }, data: { deletedAt: expect.any(Date) } });
+      expect(prisma.home.updateMany.mock.invocationCallOrder[0]!).toBeLessThan(prisma.homeDesign.updateMany.mock.invocationCallOrder[0]!);
     });
   });
 

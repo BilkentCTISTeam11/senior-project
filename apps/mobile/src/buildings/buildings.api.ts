@@ -69,9 +69,10 @@ export const useBuildings = (enabled = true) =>
     retry: false,
   });
 
-export const useBuilding = (id: string | null | undefined) =>
+/** `enabled` is the building-massing@1 gate (the screen's capability check): an older API is not asked for the building at all. */
+export const useBuilding = (id: string | null | undefined, enabled = true) =>
   useQuery({
     queryKey: buildingKey(id ?? ''),
     queryFn: async () => toScreenData(await unwrap<BuildingDetailWire>(client.GET('/api/v1/buildings/{id}', { params: { path: { id: id! } } }))),
-    enabled: !!id,
+    enabled: !!id && enabled,
   });

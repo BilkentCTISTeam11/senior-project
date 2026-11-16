@@ -6,6 +6,7 @@ import {
   toCaptureKey,
   type CapturedEdit,
   type CapturedObject,
+  type PlacedItem,
   type Vec2,
 } from '@keyif/scene-schema';
 import { perfBudget } from './testing/perfBudget';
@@ -16,7 +17,9 @@ import {
   homeBoxGroup,
   homeBoxes,
   homeContentsOf,
+  homeItemBoxesOf,
   type HomeContentObject,
+  type HomeItemDims,
 } from './homeBoxes';
 import { captured, evimRooms, KEPT_CATEGORIES, stressHome, syntheticContents, syntheticHome, syntheticObjects } from './__fixtures__/homeContentsFixture';
 import evimBoxes from './__fixtures__/evimStairBoxes.json';
@@ -489,5 +492,69 @@ describe('stress: 17 rooms x 150 objects', () => {
     const r = homeContentsOf(raw);
     expect(performance.now() - t0).toBeLessThan(perfBudget(100));
     expect(r.objects).toHaveLength(2550);
+  });
+});
+
+// P3-7 S3: the boxes of a design's placed items.
+describe('homeItemBoxesOf: design items as boxes', () => {
+  const item = (id: string, over: Record<string, unknown> = {}) => ({
+    id, productId: 'p', variantId: null, assetVersion: 1, position: { x: 2, y: 0, z: 1.5 }, rotationY: 0.5, anchor: 'FLOOR' as const, origin: 'MANUAL' as const, ...over,
+  }) as PlacedItem;
+  // sofa 2.0 x 0.9 x 0.8; a stretchable radiator (REPEAT-less SCALE width 0.4..2.0 step 0.1, default 0.8); a door product.
+  const dims = new Map<string, HomeItemDims & Record<string, unknown>>([
+    ['p', { width: 2, depth: 0.9, height: 0.8 }],
+    ['stretch', { width: 0.8, depth: 0.1, height: 0.6, paramAxes: [{ axis: 'width', min: 0.4, max: 2, step: 0.1, default: 0.8, mode: 'SCALE' }] }],
+    ['door', { width: 0.9, depth: 0.1, height: 2.1, opening: { openingType: 'DOOR' } }],
+  ]);
+  const boxes = (items: PlacedItem[]) => homeItemBoxesOf(items, dims, room);
+
+  it('sizes a plain item by its product, rounded like the scan boxes, with c = unknown and no colour', () => {
+    expect(boxes([item('a')]).objects).toEqual([{ i: 'a', c: 'unknown', x: 2, y: 0, z: 1.5, w: 2, d: 0.9, h: 0.8, r: 0.5 }]);
+  });
+
+  it('a configured item (a run member among them) uses its own config size, not the product', () => {
+    const run = item('m1', { runId: 'run', config: { templateRev: 1, width: 0.6, height: 0.72, depth: 0.56, options: {} }, rotationY: 1.2 });
+    expect(boxes([run]).objects[0]).toMatchObject({ w: 0.6, h: 0.72, d: 0.56, r: 1.2 }); // a run member keeps its derived rotation
+  });
+
+  it('a stretched item takes the clamped, snapped params value on its axis and the product size on the others', () => {
+    const [a, b, c] = [item('s1', { productId: 'stretch', params: { width: 1.26 } }), item('s2', { productId: 'stretch', params: { width: 9 } }), item('s3', { productId: 'stretch' })];
+    const out = boxes([a, b, c]).objects;
+    expect(out.map((o) => [o.w, o.d, o.h])).toEqual([[1.3, 0.1, 0.6], [2, 0.1, 0.6], [0.8, 0.1, 0.6]]);
+  });
+
+  it('a WALL item faces into the room from its wall (stored yaw ignored)', () => {
+    // wall 0 of the 6 x 4 room runs along +x at z = 0; its inward normal points to +z: yaw atan2(0, 1) = 0
+    expect(boxes([item('w', { anchor: 'WALL', wallIndex: 0, rotationY: 2.2, position: { x: 3, y: 1.2, z: 0.05 } })]).objects[0]!.r).toBe(0);
+  });
+
+  it('skips door/window products, ceiling-anchored items, unknown products and tiny footprints, each under its own counter', () => {
+    const r = boxes([
+      item('door', { productId: 'door' }), item('lamp', { anchor: 'CEILING', position: { x: 2, y: 2.2, z: 1 } }), item('ghost', { productId: 'gone' }),
+      item('far', { position: { x: 20, y: 0, z: 1 } }), item('high', { position: { x: 2, y: 3, z: 1 } }), item('ok'),
+    ]);
+    expect(r.objects.map((o) => o.i)).toEqual(['ok']);
+    expect(r.skipped).toMatchObject({ role: 1, ceiling: 1, size: 1, outside: 1, aboveCeiling: 1 });
+  });
+
+  it('clamps the height to the ceiling like the scan boxes', () => {
+    expect(boxes([item('t', { position: { x: 2, y: 2.2, z: 1 } })]).objects[0]!.h).toBe(0.4);
+  });
+
+  // The §10 doubt of P3-7: `position.y` is the box BOTTOM for every anchor (the editor mounts the item as a group at `position` with the box at
+  // [0, height / 2, 0] and `ceilingFit` / `lighting` read `position.y + height` as the top), so `y` goes to the wire unchanged and the home
+  // frame centre is `transform.y + y + h / 2` (`homeBoxes`).
+  it('FIXTURE: y is the bottom for FLOOR (raised too), WALL and SURFACE items alike', () => {
+    const cases: [string, Record<string, unknown>, number][] = [
+      ['FLOOR', { anchor: 'FLOOR', position: { x: 2, y: 0, z: 1 } }, 0],
+      ['FLOOR on a raised floor', { anchor: 'FLOOR', position: { x: 2, y: 0.15, z: 1 } }, 0.15],
+      ['WALL (mounted 1.2 m up)', { anchor: 'WALL', wallIndex: 0, position: { x: 3, y: 1.2, z: 0.05 } }, 1.2],
+      ['SURFACE (on a 0.75 m table top)', { anchor: 'SURFACE', parentItemId: 'table', position: { x: 2, y: 0.75, z: 1 } }, 0.75],
+    ];
+    for (const [name, over, y] of cases) {
+      const o = boxes([item('x', over)]).objects[0]!;
+      expect(o.y, name).toBe(y);
+      expect(o.y + o.h, `${name}: the top is bottom + height`).toBeCloseTo(y + 0.8, 5);
+    }
   });
 });

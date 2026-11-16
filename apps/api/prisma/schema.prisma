@@ -58,6 +58,7 @@ model User {
   refreshTokens      RefreshToken[]
   rooms              Room[]
   homes              Home[]
+  homeDesigns        HomeDesign[]
   /// P3-8a: the user's buildings (hard-deleted with the account's content, see AccountDeletionService).
   buildings          Building[]
   roomObjectCrops    RoomObjectCrop[]
@@ -1855,6 +1856,10 @@ model Design {
   version       Int       @default(1) // server-assigned monotonic (FR-DSN-11)
   itemCount     Int       @default(0) @map("item_count")
   thumbnailUrl  String?   @map("thumbnail_url")
+  /// P3-7: the home design set this design is a member of (at most one); null = a standalone design. Only a design of a room of the
+  /// set's own home can be a member (composite foreign key with `homeId`). The migration adds the partial unique index
+  /// (home_design_id, room_id) WHERE deleted_at IS NULL AND home_design_id IS NOT NULL by hand: one live member per room and set.
+  homeDesignId  String?   @map("home_design_id")
   createdAt     DateTime  @default(now()) @map("created_at")
   updatedAt     DateTime  @updatedAt @map("updated_at")
   deletedAt     DateTime? @map("deleted_at")
@@ -1862,6 +1867,7 @@ model Design {
   user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   room     Room      @relation(fields: [roomId], references: [id], onDelete: Cascade)
   home     Home?     @relation(fields: [homeId], references: [id], onDelete: Cascade)
+  homeDesign HomeDesign? @relation(fields: [homeDesignId, homeId], references: [id, homeId], onDelete: NoAction)
   messages Message[]
   shares DesignShare[]
   copyInvites DesignCopyInvite[]
@@ -1899,11 +1905,35 @@ model Home {
   spaces      HomeSpace[]
   connections HomeConnection[]
   designs     Design[]
+  /// P3-7: the named sets of per-room designs of this home (at most 5 live).
+  homeDesigns HomeDesign[]
   /// P3-8a: the building this home is a unit of (at most one).
   buildingUnit BuildingUnit?
 
   @@index([userId])
   @@map("homes")
+}
+
+/// P3-7 (docs/tasks/mobile/P3-7-home-wide-design.md, Rev 4): a named set of per-room designs of one home. A set is ONE quota unit with or
+/// without members. It holds only its name; the designs keep their own scene and version. The migration adds by hand the partial index
+/// (home_id) WHERE deleted_at IS NULL.
+model HomeDesign {
+  id        String    @id @default(uuid(7))
+  userId    String    @map("user_id")
+  homeId    String    @map("home_id")
+  name      String
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+  deletedAt DateTime? @map("deleted_at")
+
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  home    Home     @relation(fields: [homeId], references: [id], onDelete: Cascade)
+  designs Design[]
+
+  /// Target of the composite foreign key of designs (a member's home must be the set's home).
+  @@unique([id, homeId])
+  @@index([userId])
+  @@map("home_designs")
 }
 
 model HomeLevel {

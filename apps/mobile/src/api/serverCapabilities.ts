@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { API_URL } from '../config';
 import { fetchWithoutNativeCacheBuster } from './nativeFetch';
 
@@ -91,16 +91,26 @@ export function useServerCapability(key: string): boolean {
 
 /**
  * `useServerCapability` cannot tell "still reading" from "absent" (both false). A screen that must not ask an old API for anything at all, and must
- * not spin forever either (the buildings list reached by a deep link), needs the three states: `loading` until the shared read ends, then `present` or
- * `absent` (a failed read counts as absent: nothing is known to be there).
+ * not spin forever either (the buildings list reached by a deep link), needs the states: `loading` until the shared read ends, then `present` or
+ * `absent` (the server answered and does not list the key). A failed read (network error, non-200, timeout) is `error`: nothing is known, so the
+ * screen offers a retry instead of claiming the server lacks the feature.
  */
+export type CapabilityRead = 'loading' | 'present' | 'absent' | 'error';
 export type CapabilityStatus = 'loading' | 'present' | 'absent';
-export function useServerCapabilityStatus(key: string): CapabilityStatus {
-  const [status, setStatus] = useState<CapabilityStatus>('loading');
+export function useServerCapabilityRead(key: string): { status: CapabilityRead; retry: () => void } {
+  const [status, setStatus] = useState<CapabilityRead>('loading');
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let live = true;
-    fetchServerCapabilities().then((keys) => { if (live) setStatus(keys.includes(key) ? 'present' : 'absent'); }, () => { if (live) setStatus('absent'); });
+    fetchServerCapabilities().then((keys) => { if (live) setStatus(keys.includes(key) ? 'present' : 'absent'); }, () => { if (live) setStatus('error'); });
     return () => { live = false; };
-  }, [key]);
-  return status;
+  }, [key, attempt]);
+  const retry = useCallback(() => { setStatus('loading'); setAttempt((n) => n + 1); }, []);
+  return { status, retry };
+}
+
+/** The three-state read for a caller that treats a failed read as absent. */
+export function useServerCapabilityStatus(key: string): CapabilityStatus {
+  const { status } = useServerCapabilityRead(key);
+  return status === 'error' ? 'absent' : status;
 }

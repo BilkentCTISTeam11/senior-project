@@ -242,3 +242,57 @@ the orchestrator's draft); (c) S1-S3 (the set itself) and E1-E4. S10 is ordered 
 **Tests S10 must carry:** allow-list snapshot of the public payload on the Evim fixture (no name, address, e-mail, session id); a room out of scope has
 no items and no name; revoked / expired / unknown all 404 with equal bodies; delete set / home / account revokes; merge and room delete shrink the
 scope; throttle; headers.
+
+## Rev 3 (2026-11-16): walking in villas
+Owner: walking is wanted in villas (supersedes §4 item 5 "Zoom, not walking" for villas only; flats keep zoom). A villa is a home whose rooms span
+two or more levels connected by a stair and that is not a unit of a building. New slice S11 (after S1-S4): first-person walk across rooms of the
+home (door portals from `HomeConnection`, stairs as walkable ramps from the stair geometry), reusing the single-room editor's walk controls;
+portal culling of §7 applies. Spec detail is written before S11 starts.
+
+## Rev 4 (2026-11-16): architect review of S1-S4 ("ready with changes"); these override the sections above
+Verified at `56f08bdd`. Required:
+1. **Phone outside S3.** S3 is web only. The phone part of S1-S4 is a native card on `apps/mobile/src/app/homes/[id].tsx`, gated by `home-design@1`
+   (`api/serverCapabilities.ts`): set list, the S4 cost sheet, and "Tasarla" = ensure-member, then `router.push('/editor/<memberDesignId>')` (existing
+   route). The phone level stage waits for S5. On web `?hd=` is ignored by `EditorPage` (no E1); until S5, browser back is the way back to the set.
+2. **Quota (replaces §6.3's COUNT DISTINCT rule; owner: a set = one right).** `designs.used = count(live designs with home_design_id IS NULL) +
+   count(live home_designs whose home is live)`. A set is one unit with or without members; ensure-member adds nothing. Create check:
+   `used - adoptedStandalone + 1 <= limit`, so `adopt: 'LATEST'` works at a full quota. At most 5 live sets per home.
+3. **Lock order.** Create set: home row `FOR NO KEY UPDATE` without bumping `updated_at` (not `HomesService.lock`), then the user lock (`withUserLock`,
+   new `assertDesignUnitCreate`), count live sets (cap 5), then adopted designs `FOR NO KEY UPDATE` in id order, re-checked live. Rename, delete,
+   ensure-member: home `FOR SHARE`, then the set row `FOR NO KEY UPDATE` (a member insert takes KEY SHARE through the FK; `homes.service.ts:849`),
+   then ensure-member continues through `ensureHome`. S6 `apply` also takes the set `FOR NO KEY UPDATE`. (Prevents a 40P01 between ensure-member
+   and `RoomsService.remove` of the last room.)
+4. **Lifecycle (S2).** `moveSpace` soft-deletes the SOURCE home's sets (not only nulls `homeDesignId`); `sweepUser` soft-deletes sets of the homes it
+   deletes; every read and the quota filter on `home.deletedAt IS NULL`; account deletion `homeDesign.updateMany({userId, deletedAt: null},
+   {deletedAt: now, name: ''})`. P3-4d merge needs no code change (`bDesignIds` already includes an empty member): drop the "count query" lines of
+   §6.4 and §8 S2.
+5. **Schema.** Migration after `20261118120000_home_exterior`. Unique `home_designs(id, home_id)` + composite FK `designs(home_design_id, home_id)
+   -> home_designs(id, home_id)`; partial index `home_designs(home_id) WHERE deleted_at IS NULL`; ensure-member catches P2002 on the partial unique
+   member index and returns the live member. `DesignView` gains `homeDesignId` (additive; regenerate the api-client).
+6. **Contents.** A separate `GET /home-designs/:id/contents` with its own ETag version; `/homes/:id/contents` v1 unchanged. Design-item boxes move
+   from S1 to S3 (they need a catalogue load: `effectiveProduct`/`itemDims`, templates, compositions); the ETag includes the max `products.updated_at`
+   of the loaded ids. A room without a member shows the raw scan, not another design.
+7. **Cost (S4).** `DesignsService.catalogForScenes(scenes)` (union of item, surface, opening ids; `templateCatalogFor` over all items; modular provider
+   widened to `forScenes`), `costOf(roomDoc, scene, catalogue)` (`deriveRuns`/`runCostLinesOf` + `summarizeCost`, no `validateScene`, no
+   `ceilingOpeningEnv`); rooms read with one `findMany`, `effectiveRoom` per member; `withInquiryFlags` once; `?rooms=` naming a room outside the
+   home is 404; a home room without a member is omitted.
+8. **Stale text.** Merge refuses a design with content (items or finishes), `merge.rules.ts:11-16`; `HomeStairsLayer` at `Viewport.tsx:191`; the web
+   home page is `apps/web/src/pages/HomeDetailPage.tsx`; "waits for E1-E4" applies to S5 and S9 only; the Q2 recommendation is superseded by Rev 2.
+**Tests to carry:** engine item-box sizes (stretched, configured, run members) and a `position.y`-per-anchor fixture; API e2e (isolated DB): empty set
+counts 1, adopt at full quota passes, 6th set refused, concurrent creates within caps, ensure-member vs ensure-member gives one member, ensure-member vs
+remove of the last room has no 40P01, `moveSpace` and `sweepUser` soft-delete sets, merge with an empty member keeps the set, account deletion blanks
+names, foreign ids 404, cost equals the sum of each member's `GET /designs/:id` cost; Playwright: create set, "Tasarla" opens the editor, back, cost
+totals; phone card hidden without the capability. The create button is disabled while the request runs. `home-design@1` is published only when
+S1-S4 have all landed.
+
+## Editor team answers E1-E4 (2026-11-16, editor-light window, read from code at main 11-16; not owner approval)
+- **E1 yes.** `EditorShell` already takes an unused `topBar?: ReactNode` (EditorShell.tsx:62, rendered :190); EditorPage would read `?hd=` with
+  `useSearchParams` (store untouched) and pass a node. At 360 px the top row (y 12-56) is full and notices start at 68 px: a room strip needs its own
+  offset or another place, and its own `touch-action` (`useEditorGestureLock` cancels page-wide gestures). "Back to the home" follows EditorMenu's Link.
+- **E2 supported only with guards the editor team must add first:** the route switch does not remount EditorPage; `load()` resets most state but
+  not `cameraMode`, `sheet`, nor EditorPage's `outdated`, `autosaveOff`, `saveError`, `shareOpen`, `loadError`; `runSave` and an in-flight save's
+  `markSaved` have no designId check (a save of A could land under B's id). `flushDesignSave` never rejects, but `null` does not always mean saved:
+  a safe switch is `await flushDesignSave()`, then require `null` AND `!dirty`. The editor team adds the designId guards when S5 is picked.
+- **E3 yes**, copying `HomeStairsLayer`'s rules (Viewport.tsx ~225): no `userData`, raycast off, no shadows cast, owned and disposed geometry; phone
+  cost measured with `?perf=1`.
+- **E4 no plan.** The store is single-design throughout: keep one active design and draw neighbours read-only (§3 stands).

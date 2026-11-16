@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { colors, radii, spacing, typography } from '../theme';
 import { Button, Chip, ChipRow, IconButton } from '../ui';
 import { MAX_FONT_SCALE } from '../ui/fontScale';
+import { AlignSummary } from './HomePlacementPanel';
 import { NUDGE_CM, NUDGE_LONG_CM } from './placementLayout';
 import type { BlockDoorModel, BlockLinkModel, BlockPanelModel, PendingBlockView } from './useBlockPlacement';
 import type { NudgeDirection } from './useHomePlacement';
@@ -121,6 +122,14 @@ export function HomeBlockPanel({ model }: { model: BlockPanelModel }) {
         <Note>{label('nudgeStep')}</Note>
         {[NUDGE_CM, NUDGE_LONG_CM].map((cm) => <Chip key={cm} testID={`block-step-${cm}`} accessibilityLabel={label('nudgeStepValue', { cm })} active={cm === step} disabled={busy} onPress={() => setStep(cm)}>{label('chip', { cm })}</Chip>)}
       </View>
+    </View>
+
+    <View testID="block-align" style={{ gap: spacing[2] }}>
+      <Button testID="block-align-run" size="sm" variant="secondary" disabled={model.align.disabled} onPress={model.align.onRun}>{label('align.run')}</Button>
+      {model.align.computing && <Note testID="block-align-computing">{label('align.computing')}</Note>}
+      {model.align.note && <Note testID="block-align-note" color={colors.warningText}>{model.align.note}</Note>}
+      {model.align.noteLines.map((line) => <Note key={line.key} testID={`block-align-note-${line.key}`} color={toneColor[line.tone]}>{line.text}</Note>)}
+      {model.align.summary && <AlignSummary summary={model.align.summary} label={label} />}
     </View>
 
     <View style={{ gap: spacing[2] }}>

@@ -15,6 +15,7 @@ import { useMediaQuery } from '../lib/useMediaQuery';
 import { clampTarget, easeInOut, FOV, roomWallVisibility, type CameraFrame } from './dollhouseView';
 import { RendererInfoProbe, rendererOverlayEnabled } from '../editor/three/RendererInfoProbe';
 import { buildGeos, RoomMesh, WebglBoundary, type Registry, type RoomGeos } from './HomeDollhouse';
+import { floorCutRoomNames } from './floorCutNote';
 import { exteriorSkinWanted, skinCovers, skinMaterials, useHomeSkin, type Skin } from './homeEnvelopeMeshes';
 import { applySurroundings, SurroundingsLayer, useHomeSurroundings, type SurroundingsView } from './homeSurroundings';
 import type { BoxSet } from './homeBoxMeshes';
@@ -1343,6 +1344,8 @@ export default function HomeOverview({ home, state, onStateChange, onDesign, onM
   // P3-3f: a stair hall whose document has no opening is a scan gap: on its level (level stage) or when it is the focused room, say so.
   const emptyHalls = dollhouse.sharedWalls?.emptyStairHalls ?? [];
   const hallNote = emptyHalls.some((id) => (stage === 'level' && dollhouse.rooms.some((r) => r.spaceId === id && r.levelId === target.state.levelId)) || (stage === 'room' && id === target.state.spaceId));
+  // Review: a floor cut that failed leaves the floor drawn closed where a gallery opening belongs; say which rooms (one notice, plain words).
+  const floorCutNames = floorCutRoomNames(dollhouse.floorCutFailures, home.spaces, (s) => s.room.name.trim() || (s.roomType ? t(`roomType.${s.roomType}`) : t(`homes.kind.${s.kind}`)));
   const focused = stage === 'room' ? labels.find((l) => l.id === target.state.spaceId) : undefined;
   return (
     <div className={fill ? 'flex h-full min-h-0 flex-col' : undefined}>
@@ -1425,6 +1428,7 @@ export default function HomeOverview({ home, state, onStateChange, onDesign, onM
               {stage === 'out' && skin && skinState.thickness?.source === 'DEFAULT' && <p data-testid="overview-wall-estimate" className="w-fit rounded bg-white/75 px-1.5 py-0.5">{t('homes.exterior.wallEstimate', { thickness: fmtMetres(skinState.thickness.value) })}</p>}
               <p data-testid="overview-approx" className="w-fit rounded bg-white/75 px-1.5 py-0.5">{t('homes.overview.approx')}</p>
               {hallNote && <p data-testid="overview-hall-note" className="w-fit rounded bg-white/75 px-1.5 py-0.5">{t('homes.overview.stairHallNoOpenings')}</p>}
+              {floorCutNames && <p data-testid="overview-floor-cut-note" className="w-fit rounded bg-white/75 px-1.5 py-0.5">{t('homes.overview.floorCutFailed', { names: floorCutNames })}</p>}
             </div>
             {stage !== 'out' && (
               <div ref={scaleRef} data-testid="overview-scale" aria-hidden className="invisible flex flex-col items-end gap-0.5">

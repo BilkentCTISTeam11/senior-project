@@ -192,13 +192,14 @@ describe('buildingMassing', () => {
     unit('ghost', at(20), [lv('NOPE', rectOutline)]),
   ];
   const m = buildingMassing({ levels: LEVELS, units });
-  it('lists levels bottom to top with slabs, storey ranges and one roof slab on the top level', () => {
+  it('lists levels bottom to top with slabs, storey ranges and one roof slab on the highest level with a footprint', () => {
     expect(m.levels.map((l) => l.id)).toEqual(['L0', 'L1', 'L2']);
     expect(m.levels[0]!.slab).toEqual({ y0: -SLAB_THICKNESS, y1: 0 });
     expect(m.levels[1]!.slab).toEqual({ y0: 3 - SLAB_THICKNESS, y1: 3 });
     expect([m.levels[0]!.y0, m.levels[0]!.y1]).toEqual([0, 3]);
     expect(m.levels[0]!.roof).toBeNull();
-    // The top level has no unit here, so no outline and no roof.
+    // The top level has no unit here, so no outline: the roof sits on the highest level that has a footprint (L1, see roofEmptyTopLevel.test.ts).
+    expect(m.levels[1]!.roof).toEqual({ y0: 5.7, y1: 5.7 + SLAB_THICKNESS });
     expect(m.levels[2]!.roof).toBeNull();
     const withTop = buildingMassing({ levels: LEVELS, units: [unit('t', at(0), [lv('L2', rectOutline, 6, 2.7)])] });
     expect(withTop.levels[2]!.roof).toEqual({ y0: 8.7, y1: 8.7 + SLAB_THICKNESS });

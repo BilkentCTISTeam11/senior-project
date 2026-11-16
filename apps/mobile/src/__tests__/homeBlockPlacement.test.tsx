@@ -649,3 +649,69 @@ describe('review 2, minors 6 to 8: the door pair and its link', () => {
     expect(useBlockLinkStore.getState().links.h1).toBeUndefined();
   });
 });
+
+describe('P3-5 Rev 3: "Kaymaları düzelt" in block mode', () => {
+  const snapThenNudge = async (screen: Awaited<ReturnType<typeof enter>>) => {
+    await fireEvent.press(screen.getByTestId('block-door-open'));
+    await fireEvent.press(screen.getByTestId('block-door-old-room-o1'));
+    await fireEvent.press(screen.getByTestId('block-door-old-door-od'));
+    await fireEvent.press(screen.getByTestId('block-door-new-room-n1'));
+    await fireEvent.press(screen.getByTestId('block-door-new-door-nd'));
+    await fireEvent.press(screen.getByTestId('block-step-5'));
+    await fireEvent.press(screen.getByTestId('block-nudge-left'));
+  };
+
+  it('the button is in the block panel only: a home without a pending block and the single-room mode have none', async () => {
+    const plain = await open(placedHome(blockHome()));
+    expect(plain.queryByTestId('block-align-run')).toBeNull();
+    expect(plain.queryByTestId('home-block-panel-card')).toBeNull();
+    await cleanup();
+    const screen = await open();
+    expect(screen.queryByTestId('block-align-run')).toBeNull();
+    await fireEvent.press(screen.getByTestId('home-placement-enter'));
+    await waitFor(() => expect(screen.getByTestId('placement-panel')).toBeTruthy());
+    expect(screen.queryByTestId('block-align-run')).toBeNull();
+    expect(screen.getByTestId('placement-align-level')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('placement-cancel'));
+    await waitFor(() => expect(screen.getByTestId(`home-block-card-${BLOCK_KEY}`)).toBeTruthy());
+    await fireEvent.press(screen.getByTestId(`home-block-place-${BLOCK_KEY}`));
+    await waitFor(() => expect(screen.getByTestId('block-align-run')).toBeTruthy());
+  });
+
+  it('MOVED: the summary card of the normal mode appears, and Geri al takes the whole result back in one tap', async () => {
+    const screen = await enter();
+    await snapThenNudge(screen);
+    expect(screen.queryByTestId('placement-align-summary')).toBeNull();
+    await fireEvent.press(screen.getByTestId('block-align-run'));
+    await waitFor(() => expect(screen.getByTestId('placement-align-summary')).toBeTruthy());
+    expect(screen.getByTestId('placement-align-move-block')).toBeTruthy();
+    expect(screen.getByText(/^New rooms: .* right$/)).toBeTruthy();
+    expect(screen.getByTestId('placement-align-fixed').props.children).toBe('Stayed in place: Salon, Mutfak');
+    expect(screen.queryByTestId('block-align-note')).toBeNull();
+    // one tap on Geri al removes the result and its card (the step before it is the nudge)
+    await fireEvent.press(screen.getByTestId('block-undo'));
+    expect(screen.queryByTestId('placement-align-summary')).toBeNull();
+  });
+
+  it('NONE: one plain sentence, no card, nothing moves and nothing new to undo', async () => {
+    const screen = await enter();
+    await fireEvent.press(screen.getByTestId('block-align-run'));
+    await waitFor(() => expect(screen.getByTestId('block-align-note')).toBeTruthy());
+    expect(screen.getByTestId('block-align-note').props.children).toBe('No shared wall or door with the rooms of the home was found.');
+    expect(screen.queryByTestId('placement-align-summary')).toBeNull();
+    expect(screen.getByTestId('block-undo').props.accessibilityState.disabled).toBe(true);
+  });
+
+  it('is disabled while a save is in flight', async () => {
+    let resolvePut!: (value: unknown) => void;
+    (client.PUT as jest.Mock).mockReturnValue(new Promise((resolve) => { resolvePut = resolve; }));
+    const screen = await enter();
+    expect(screen.getByTestId('block-align-run').props.accessibilityState.disabled).toBe(false);
+    await fireEvent.press(screen.getByTestId('block-save'));
+    await waitFor(() => expect(client.PUT).toHaveBeenCalledTimes(1));
+    expect(screen.getByTestId('block-align-run').props.accessibilityState.disabled).toBe(true);
+    await fireEvent.press(screen.getByTestId('block-align-run'));
+    expect(screen.queryByTestId('block-align-note')).toBeNull();
+    await act(async () => { resolvePut(ok(placedHome(current))); });
+  });
+});
