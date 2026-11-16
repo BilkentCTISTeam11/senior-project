@@ -1977,6 +1977,7 @@
         "basementN": "Basement {{n}}"
       },
       "native": {
+        "markLimit": "You can mark at most 40 items per room.",
         "finishHome": "Finish home",
         "finishRoom": "Finish room",
         "nextRoom": "Next room",
@@ -2082,6 +2083,8 @@
         "neighbourDoors": "A neighbouring room has an unmatched door",
         "neighbourDoorHint": "{{room}} has a door close to wall {{wall}} of this room. It may be missing here.",
         "neighbourDoorAdd": "Add a door here",
+        "marksDropped_one": "{{count}} item you marked could not be saved.",
+        "marksDropped_other": "{{count}} items you marked could not be saved.",
         "widthMismatches_one": "{{count}} door measured at different widths from the two rooms",
         "widthMismatches_other": "{{count}} doors measured at different widths from the two rooms",
         "widthMismatch": "This door measured {{other}} m from {{room}} and {{mine}} m here. Which is right?",
@@ -2461,6 +2464,11 @@
         "STRUCTURE": "This opening runs into an interior wall. Move it.",
         "STRUCTURE_OPENING": "An opening in an interior wall could not be saved. Check the interior walls."
       }
+    },
+    "homeDetector": {
+      "title": "Detector in the home scan (development)",
+      "on": "On",
+      "off": "Off"
     },
     "detector": {
       "title": "Object detection (experimental)",
@@ -2967,7 +2975,8 @@
     "deleteAll": "Delete all",
     "deleteConfirm": "Delete this raw scan from this phone?",
     "deleteAllConfirm": "Delete all your raw scans from this phone?",
-    "retention": "Your newest 10 raw scans stay on this phone for up to 14 days. This phone keeps at most 30 scans across all accounts. Raw scan files are never sent to Renoda."
+    "homeRoom": "Home scan · room {{n}}",
+    "retention": "This phone keeps your newest 10 room scans (at most 30 on the phone) and, for home scans, your newest 40 home-scan room recordings (at most 60 on the phone); all are deleted after 14 days. Raw scan files are never sent to Renoda."
   },
   "scanSummary": {
     "consentRequired": "Hints need room scan consent.",
@@ -3229,6 +3238,12 @@
     },
     "legal": {
       "draft": "TASLAK — avukat onayı gerekir.",
+      "homeNotice": {
+        "items": [
+          "Taranan odalarda kimse olmasın.",
+          "Ekranları kapat, belgeleri ve fotoğrafları kaldır."
+        ]
+      },
       "notice": {
         "title": "Taramadan önce",
         "items": [

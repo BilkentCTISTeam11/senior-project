@@ -57,6 +57,8 @@ function Harness() {
 
 beforeEach(async () => {
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  // jsdom has no matchMedia: the sheet would count as a phone, whose collapsed stop shows compact rows. These specs drive the full rows (desktop); the phone is in MatchSheet.phone tests.
+  vi.stubGlobal('matchMedia', (query: string) => ({ matches: true, media: query, addEventListener() {}, removeEventListener() {} }));
   i18n = await testI18n('tr');
   resetMatchQueueForTests();
   mocks.patch.mockReset().mockResolvedValue({ entries: {} });
@@ -121,6 +123,53 @@ describe('M9-4 P1c review sheet', () => {
     const bulk = q('[data-testid="match-bulk"]')!;
     expect([...bulk.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Tümünü yerleştir', 'Tümünü kabul', 'Tümünü geri al']);
     expect(bulk.className).not.toContain('flex-wrap');
+  });
+
+  it('a row tap keeps that row in focus: highlighted in the list and the selection moves with the next tap', () => {
+    click(rowOf('sofa')!.querySelector('h3'));
+    expect(rowOf('sofa')!.getAttribute('data-focused')).toBe('true');
+    expect(state().selectedCapturedId).toBe('sofa');
+    click(byText(rowOf('c1')!, 'Göster'));
+    expect(rowOf('sofa')!.getAttribute('data-focused')).toBeNull();
+    expect(rowOf('c1')!.getAttribute('data-focused')).toBe('true');
+    expect(state().selectedCapturedId).toBe('c1');
+    // Desktop keeps the selection when the card closes (the phone clears it, below).
+    act(() => state().openSheet(null));
+    expect(state().selectedCapturedId).toBe('c1');
+  });
+
+  it('a placed row shows the product that stands in the view; the item is the one selected while the row is in focus', () => {
+    useEditorStore.setState({ products: { ...state().products, p1: { ...state().products.p1!, thumbnailUrl: 'http://x/t.png' } } });
+    click(byText(rowOf('sofa')!, 'Yerleştir'));
+    const placed = rowOf('sofa')!.querySelector('[data-testid="match-row-placed"]')!;
+    expect(placed.textContent).toContain('Yerleşen:');
+    expect(rowOf('sofa')!.querySelector('[data-testid="match-row-thumb"]')).not.toBeNull();
+    click(rowOf('sofa')!.querySelector('h3'));
+    expect(state().selectedId).toBe(state().scene!.items[0]!.id);
+  });
+
+  it('on a phone at the collapsed stop the rows are compact and only the focused row opens its options; the tall stop opens every row', () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} }));
+    act(() => root.render(<QueryClientProvider client={new QueryClient()}><I18nextProvider i18n={i18n}><Harness key="phone" /></I18nextProvider></QueryClientProvider>));
+    useEditorStore.setState({ sheetSnap: 'half' });
+    const sofa = () => rowOf('sofa')!;
+    expect(sofa().getAttribute('data-compact')).toBe('true');
+    expect(byText(sofa(), 'Yerleştir')).toBeNull();
+    click(sofa().querySelector('h3'));
+    expect(sofa().getAttribute('data-compact')).toBeNull();
+    expect(byText(sofa(), 'Yerleştir')).not.toBeNull();
+    expect(rowOf('chand')!.getAttribute('data-compact')).toBe('true');
+    // A question row says it needs an answer, its buttons open with the tap (two taller rows would push the list out of the third).
+    expect(rowOf('hood')!.textContent).toContain('Yanıtınız gerekiyor');
+    expect(rowOf('hood')!.querySelector('[data-testid="match-question"]')).toBeNull();
+    click(rowOf('hood')!.querySelector('h3'));
+    expect(rowOf('hood')!.querySelector('[data-testid="match-question"]')).not.toBeNull();
+    act(() => useEditorStore.setState({ sheetSnap: 'full' }));
+    expect(rowOf('chand')!.getAttribute('data-compact')).toBeNull();
+    // Closing the phone sheet clears the highlight the review made.
+    expect(state().selectedCapturedId).toBe('hood');
+    act(() => state().openSheet(null));
+    expect(state().selectedCapturedId).toBeNull();
   });
 
   it('swapping a placed row replaces the item in one commit and writes "swapped" with the product', () => {

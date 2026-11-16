@@ -23,6 +23,9 @@ import i18n, { CAPTURE_CONSENT_TEXT_VERSION } from '../i18n';
 import * as announcer from '../ui/announce';
 import * as roomCapture from '../capture/capture';
 import { colors } from '../theme';
+import { isScanRunning, setDetectorReadiness } from '../capture/detectorState';
+import { sweepDetectorData } from '../capture/detectorConsentPurge';
+import { HOME_DETECTOR_TOGGLE_KEY } from '../capture/homeDetectorToggle';
 
 let announceSpy: jest.SpyInstance;
 
@@ -67,6 +70,25 @@ jest.mock('../capture/homeUploader', () => ({
   saveResumedAsNewHome: jest.fn().mockResolvedValue(undefined),
 }));
 
+// M9-2 J1: an order log of the start sequence (the options, the resume intent, the scan flag, the native call).
+const mockOrder: string[] = [];
+jest.mock('../capture/homeStartOptions', () => {
+  const actual = jest.requireActual('../capture/homeStartOptions');
+  return { ...actual, homeDetectorPlan: jest.fn((...args: unknown[]) => { mockOrder.push('plan'); return actual.homeDetectorPlan(...args); }) };
+});
+jest.mock('../capture/resumeIntents', () => {
+  const actual = jest.requireActual('../capture/resumeIntents');
+  return { ...actual, rememberResumeIntent: jest.fn(async (...args: unknown[]) => { mockOrder.push('remember'); return actual.rememberResumeIntent(...args); }) };
+});
+jest.mock('../capture/detectorState', () => {
+  const actual = jest.requireActual('../capture/detectorState');
+  return { ...actual, scanStarted: jest.fn(() => { mockOrder.push('scanStarted'); actual.scanStarted(); }), scanEnded: jest.fn(() => { mockOrder.push('scanEnded'); actual.scanEnded(); }) };
+});
+jest.mock('../capture/detectorConsentPurge', () => ({
+  ...jest.requireActual('../capture/detectorConsentPurge'),
+  sweepDetectorData: jest.fn((..._args: unknown[]) => { mockOrder.push('sweep'); return Promise.resolve(); }),
+}));
+
 const SESSION = '6f1c2a10-1111-4222-8333-444455556666';
 const consent = { type: 'CAPTURE', grantedAt: '2026-10-08', withdrawnAt: null, textVersion: CAPTURE_CONSENT_TEXT_VERSION };
 const me = (enabled = true, consents: unknown[] = [consent]) => ({
@@ -86,6 +108,8 @@ beforeEach(async () => {
   useHomeCaptureStore.setState({ sessions: {}, consent: {}, resume: {} });
   jest.mocked(useLocalSearchParams).mockReturnValue({});
   jest.mocked(useHome).mockReturnValue({ data: undefined } as never);
+  mockOrder.length = 0;
+  setDetectorReadiness({ state: 'off' });
   announceSpy = jest.spyOn(announcer, 'announce').mockImplementation(() => () => {});
 });
 afterEach(() => announceSpy.mockRestore());
@@ -262,6 +286,273 @@ describe('capture.tsx entry (§2.1)', () => {
     await act(async () => { await fireEvent.press(screen.getByTestId('capture-home-begin')); });
     await waitFor(() => expect(screen.getByText(i18n.t('capture.home.errors.BUSY'))).toBeTruthy());
     expect(router.replace).not.toHaveBeenCalled();
+  });
+});
+
+describe('M9-2 J1: the home scan with the on-device detector', () => {
+  const row = (type: string) => ({ type, grantedAt: '2026-11-01T00:00:00Z', withdrawnAt: null, textVersion: 1 });
+  const flaggedMe = (consents: unknown[] = [consent, row('DETECTOR'), row('OBJECT_PHOTOS'), row('OBJECT_PHOTOS_GEN')]) => ({
+    data: {
+      role: 'END_USER', features: ['ROOM_DETECTOR'], entitlements: { captureEnabled: true },
+      consentRequirements: { DETECTOR: 1, OBJECT_PHOTOS: 1, OBJECT_PHOTOS_GEN: 1 }, consents,
+    },
+    isPending: false, isError: false, refetch: jest.fn(),
+  });
+  const ready = () => setDetectorReadiness({ state: 'ready', version: 'm42' });
+  const finished = () => jest.mocked(homeCapture.startHomeCapture).mockResolvedValue({ sessionId: SESSION, rooms: 2, endReason: 'finished' });
+  const openIntro = async (screen: Awaited<ReturnType<typeof wrap>>) => { await fireEvent.press(screen.getByTestId('capture-home-start')); };
+  const begin = async (screen: Awaited<ReturnType<typeof wrap>>) => { await act(async () => { await fireEvent.press(screen.getByTestId('capture-home-begin')); }); };
+  const accept = async (screen: Awaited<ReturnType<typeof wrap>>) => {
+    expect(screen.getByTestId('scan-notice')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('scan-notice-continue'));
+    await waitFor(() => expect(homeCapture.startHomeCapture).toHaveBeenCalledTimes(1));
+  };
+  const options = () => jest.mocked(homeCapture.startHomeCapture).mock.calls[0]![0];
+
+  it('shows the T4 notice first (without the photo line), starts after Anladım with the detector, mark keys and mark labels', async () => {
+    (useMe as jest.Mock).mockReturnValue(flaggedMe());
+    ready();
+    finished();
+    const screen = await wrap(<Capture />);
+    await openIntro(screen);
+    await begin(screen);
+    const notice = within(screen.getByTestId('scan-notice'));
+    expect(notice.getByText('Taramadan önce')).toBeTruthy();
+    expect(notice.getByText(i18n.t('consent.legal.notice.detectorOn'))).toBeTruthy();
+    expect(screen.queryByText(new RegExp(i18n.t('consent.legal.notice.photos')))).toBeNull();
+    expect(homeCapture.startHomeCapture).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByTestId('scan-notice-continue'));
+    // Deferred past the sheet's fade-out, as for the single-room scan.
+    expect(homeCapture.startHomeCapture).not.toHaveBeenCalled();
+    await waitFor(() => expect(homeCapture.startHomeCapture).toHaveBeenCalledTimes(1));
+    expect(options()).toMatchObject({
+      ownerKey: 'owner-1', sessionId: SESSION, homeName: 'Evim', detector: 'ane', detectorVersion: 'm42',
+      detectorClasses: expect.any(String), detectorKeyLimits: expect.any(String), markKeys: expect.any(String),
+      markLabels: expect.objectContaining({ addItem: 'Eşya ekle', undo: 'Geri al', markPrompt: expect.stringContaining('{name}') }),
+    });
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith(`/rooms/home-review?session=${SESSION}`));
+  });
+  it('the home notice speaks of the scanned rooms (plural), and cancelling it moves the screen-reader focus to "Başla" of the intro', async () => {
+    (useMe as jest.Mock).mockReturnValue(flaggedMe());
+    ready();
+    const focus = jest.spyOn(AccessibilityInfo, 'setAccessibilityFocus').mockImplementation(() => {});
+    const handle = jest.spyOn(jest.requireActual<typeof ReactNative>('react-native'), 'findNodeHandle').mockImplementation(((node: unknown) => (node as { props?: { testID?: string } } | null)?.props?.testID === 'capture-home-begin' ? 777 : 1) as never);
+    try {
+      const screen = await wrap(<Capture />);
+      await openIntro(screen);
+      await begin(screen);
+      const notice = within(screen.getByTestId('scan-notice'));
+      expect(notice.getByText('Taranan odalarda kimse olmasın.')).toBeTruthy();
+      expect(notice.queryByText('Odada kimse olmasın.')).toBeNull();
+      focus.mockClear();
+      await fireEvent.press(screen.getByTestId('scan-notice-cancel'));
+      await waitFor(() => expect(focus).toHaveBeenCalledWith(777));
+    } finally { focus.mockRestore(); handle.mockRestore(); }
+  });
+  it('the single-room notice keeps its own first line', async () => {
+    (useMe as jest.Mock).mockReturnValue(flaggedMe());
+    ready();
+    const screen = await wrap(<Capture />);
+    await fireEvent.press(screen.getByTestId('capture-start'));
+    expect(within(screen.getByTestId('scan-notice')).getByText('Odada kimse olmasın.')).toBeTruthy();
+  });
+  it('Vazgeç closes the notice and starts nothing', async () => {
+    (useMe as jest.Mock).mockReturnValue(flaggedMe());
+    ready();
+    const screen = await wrap(<Capture />);
+    await openIntro(screen);
+    await begin(screen);
+    await fireEvent.press(screen.getByTestId('scan-notice-cancel'));
+    expect(homeCapture.startHomeCapture).not.toHaveBeenCalled();
+    expect(mockOrder).not.toContain('remember');
+  });
+  it('shows no notice and sends no detector, mark or label key for an unflagged account (also with the DEBUG detector switch on, H2)', async () => {
+    finished();
+    ready();
+    const screen = await wrap(<Capture />);
+    await fireEvent.press(screen.getByTestId('capture-detector-gpu'));
+    await openIntro(screen);
+    await begin(screen);
+    expect(screen.queryByTestId('scan-notice')).toBeNull();
+    expect(homeCapture.startHomeCapture).toHaveBeenCalledWith({ ownerKey: 'owner-1', sessionId: SESSION, homeName: 'Evim' });
+  });
+  it.each([
+    ['without DETECTOR + OBJECT_PHOTOS consent', () => flaggedMe([consent, row('DETECTOR')]), () => ready()],
+    ['while the model readiness is off', () => flaggedMe(), () => setDetectorReadiness({ state: 'off' })],
+  ])('shows no notice and sends no detector key for a flagged account %s', async (_name, account, readiness) => {
+    (useMe as jest.Mock).mockReturnValue(account());
+    readiness();
+    finished();
+    const screen = await wrap(<Capture />);
+    await openIntro(screen);
+    await begin(screen);
+    expect(screen.queryByTestId('scan-notice')).toBeNull();
+    expect(homeCapture.startHomeCapture).toHaveBeenCalledWith({ ownerKey: 'owner-1', sessionId: SESSION, homeName: 'Evim' });
+  });
+  it('the start order is: options, resume intent, scan flag, native call, scan flag off, sweep (H2); nothing between the intent and the native call', async () => {
+    jest.mocked(useLocalSearchParams).mockReturnValue({ resumeHome: 'home-7' });
+    jest.mocked(useHome).mockReturnValue({ data: { id: 'home-7', name: 'Kadıköy evi', spaces: [], levels: twoLevels } } as never);
+    (useMe as jest.Mock).mockReturnValue(flaggedMe());
+    ready();
+    jest.mocked(homeCapture.startHomeCapture).mockImplementation(async () => {
+      mockOrder.push('start');
+      expect(isScanRunning()).toBe(true);
+      return { sessionId: SESSION, rooms: 2, endReason: 'finished' };
+    });
+    const screen = await wrap(<Capture />);
+    mockOrder.length = 0;
+    await openIntro(screen);
+    await begin(screen);
+    mockOrder.push('notice');
+    await accept(screen);
+    expect(mockOrder).toEqual(['plan', 'notice', 'plan', 'remember', 'scanStarted', 'start', 'scanEnded', 'sweep']);
+    expect(isScanRunning()).toBe(false);
+  });
+  it('brackets the native call with the scan flag and runs the sweep once after it, also when the scan rejects', async () => {
+    (useMe as jest.Mock).mockReturnValue(flaggedMe());
+    ready();
+    jest.mocked(homeCapture.startHomeCapture).mockRejectedValue(Object.assign(new Error('BUSY'), { code: 'BUSY' }));
+    const screen = await wrap(<Capture />);
+    await openIntro(screen);
+    await begin(screen);
+    await accept(screen);
+    await waitFor(() => expect(screen.getByText(i18n.t('capture.home.errors.BUSY'))).toBeTruthy());
+    expect(mockOrder.filter((entry) => entry === 'scanStarted')).toHaveLength(1);
+    expect(mockOrder.slice(-2)).toEqual(['scanEnded', 'sweep']);
+    expect(sweepDetectorData).toHaveBeenCalledTimes(1);
+    expect(sweepDetectorData).toHaveBeenCalledWith(undefined, 'owner-1');
+    expect(isScanRunning()).toBe(false);
+  });
+  it('a failed resume intent never raises the scan flag (nothing to lower) and starts nothing', async () => {
+    jest.mocked(useLocalSearchParams).mockReturnValue({ resumeHome: 'home-7' });
+    jest.mocked(useHome).mockReturnValue({ data: { id: 'home-7', name: 'Kadıköy evi', spaces: [], levels: twoLevels } } as never);
+    const set = jest.spyOn(AsyncStorage, 'setItem').mockRejectedValueOnce(new Error('disk full'));
+    try {
+      const screen = await wrap(<Capture />);
+      await openIntro(screen);
+      await begin(screen);
+      expect(mockOrder).not.toContain('scanStarted');
+      expect(mockOrder).not.toContain('scanEnded');
+      expect(sweepDetectorData).not.toHaveBeenCalled();
+      expect(homeCapture.startHomeCapture).not.toHaveBeenCalled();
+    } finally { set.mockRestore(); }
+  });
+  it('CANCELLED forgets the resume intent and still lowers the scan flag and runs the sweep', async () => {
+    jest.mocked(useLocalSearchParams).mockReturnValue({ resumeHome: 'home-7' });
+    jest.mocked(useHome).mockReturnValue({ data: { id: 'home-7', name: 'Kadıköy evi', spaces: [], levels: twoLevels } } as never);
+    (useMe as jest.Mock).mockReturnValue(flaggedMe());
+    ready();
+    jest.mocked(homeCapture.startHomeCapture).mockRejectedValue(Object.assign(new Error('CANCELLED'), { code: 'CANCELLED' }));
+    const screen = await wrap(<Capture />);
+    await openIntro(screen);
+    await begin(screen);
+    await accept(screen);
+    await waitFor(() => expect(sweepDetectorData).toHaveBeenCalledTimes(1));
+    expect(await readResumeIntent('owner-1', SESSION)).toBeNull();
+    expect(useHomeCaptureStore.getState().resume).toEqual({});
+    expect(isScanRunning()).toBe(false);
+  });
+  it('leaving the screen during the 400 ms wait cancels the home start', async () => {
+    (useMe as jest.Mock).mockReturnValue(flaggedMe());
+    ready();
+    const screen = await wrap(<Capture />);
+    await openIntro(screen);
+    await begin(screen);
+    await fireEvent.press(screen.getByTestId('scan-notice-continue'));
+    await screen.unmount();
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 600)); });
+    expect(homeCapture.startHomeCapture).not.toHaveBeenCalled();
+  });
+  it('writes the capture consent once per session, before the scan', async () => {
+    (useMe as jest.Mock).mockReturnValue(flaggedMe([row('DETECTOR'), row('OBJECT_PHOTOS'), row('OBJECT_PHOTOS_GEN')]));
+    ready();
+    const writes: unknown[] = [];
+    const unsubscribe = useHomeCaptureStore.subscribe((state, previous) => { if (state.consent !== previous.consent) writes.push(state.consent); });
+    jest.mocked(homeCapture.startHomeCapture).mockImplementation(async () => {
+      expect(useHomeCaptureStore.getState().consent[SESSION]).toBeDefined();
+      return { sessionId: SESSION, rooms: 1, endReason: 'finished' };
+    });
+    const screen = await wrap(<Capture />);
+    await fireEvent.press(screen.getByTestId('capture-consent'));
+    await openIntro(screen);
+    await begin(screen);
+    await accept(screen);
+    unsubscribe();
+    expect(writes).toHaveLength(1);
+  });
+
+  describe('the development toggle of the OFF arm (D7)', () => {
+    it('is shown in development builds, on by default', async () => {
+      const screen = await wrap(<Capture />);
+      expect(screen.getByTestId('capture-home-detector')).toBeTruthy();
+      expect(screen.getByTestId('capture-home-detector-on').props.accessibilityState.checked).toBe(true);
+      expect(screen.getByTestId('capture-home-detector-off').props.accessibilityState.checked).toBe(false);
+    });
+    it('off omits every detector, mark and label key, shows no notice and keeps the consents and the model untouched', async () => {
+      (useMe as jest.Mock).mockReturnValue(flaggedMe());
+      ready();
+      finished();
+      const screen = await wrap(<Capture />);
+      await fireEvent.press(screen.getByTestId('capture-home-detector-off'));
+      await openIntro(screen);
+      await begin(screen);
+      expect(screen.queryByTestId('scan-notice')).toBeNull();
+      expect(homeCapture.startHomeCapture).toHaveBeenCalledWith({ ownerKey: 'owner-1', sessionId: SESSION, homeName: 'Evim' });
+      expect(await AsyncStorage.getItem(HOME_DETECTOR_TOGGLE_KEY)).toBe('off');
+    });
+    it('is read once at mount: a stored "off" starts the home scan without the detector', async () => {
+      await AsyncStorage.setItem(HOME_DETECTOR_TOGGLE_KEY, 'off');
+      (useMe as jest.Mock).mockReturnValue(flaggedMe());
+      ready();
+      finished();
+      const screen = await wrap(<Capture />);
+      await waitFor(() => expect(screen.getByTestId('capture-home-detector-off').props.accessibilityState.checked).toBe(true));
+      await openIntro(screen);
+      await begin(screen);
+      expect(screen.queryByTestId('scan-notice')).toBeNull();
+      expect(homeCapture.startHomeCapture).toHaveBeenCalledWith({ ownerKey: 'owner-1', sessionId: SESSION, homeName: 'Evim' });
+    });
+    it('turning it back on removes the stored value and the detector runs again', async () => {
+      await AsyncStorage.setItem(HOME_DETECTOR_TOGGLE_KEY, 'off');
+      (useMe as jest.Mock).mockReturnValue(flaggedMe());
+      ready();
+      finished();
+      const screen = await wrap(<Capture />);
+      await waitFor(() => expect(screen.getByTestId('capture-home-detector-off').props.accessibilityState.checked).toBe(true));
+      await fireEvent.press(screen.getByTestId('capture-home-detector-on'));
+      expect(await AsyncStorage.getItem(HOME_DETECTOR_TOGGLE_KEY)).toBeNull();
+      await openIntro(screen);
+      await begin(screen);
+      await accept(screen);
+      expect(options()).toMatchObject({ detector: 'ane' });
+    });
+  });
+
+  describe('a production build (no __DEV__), owner Q3 (b)', () => {
+    const dev = (globalThis as unknown as { __DEV__: boolean }).__DEV__;
+    afterEach(() => { Object.defineProperty(globalThis, '__DEV__', { value: dev, configurable: true, writable: true }); });
+    it('runs the home detector for a flagged, consented account, shows no dev toggle and ignores a stored "off"', async () => {
+      await AsyncStorage.setItem(HOME_DETECTOR_TOGGLE_KEY, 'off');
+      Object.defineProperty(globalThis, '__DEV__', { value: false, configurable: true, writable: true });
+      (useMe as jest.Mock).mockReturnValue(flaggedMe());
+      ready();
+      finished();
+      const screen = await wrap(<Capture />);
+      expect(screen.queryByTestId('capture-home-detector')).toBeNull();
+      await openIntro(screen);
+      await begin(screen);
+      await accept(screen);
+      expect(options()).toMatchObject({ detector: 'ane', markKeys: expect.any(String) });
+    });
+    it('sends nothing for an unflagged account', async () => {
+      Object.defineProperty(globalThis, '__DEV__', { value: false, configurable: true, writable: true });
+      finished();
+      ready();
+      const screen = await wrap(<Capture />);
+      await openIntro(screen);
+      await begin(screen);
+      expect(homeCapture.startHomeCapture).toHaveBeenCalledWith({ ownerKey: 'owner-1', sessionId: SESSION, homeName: 'Evim' });
+    });
   });
 });
 
@@ -540,6 +831,21 @@ describe('home-review: review fixes', () => {
     expect(screen.getByTestId('home-review-badge-hint-1-estimated').props.children).toBe('Konumu yaklaşık; kontrol et.');
     expect(screen.getByTestId('home-review-badge-hint-0-duplicate').props.children).toBe('Aynı odayı iki kez taramış olabilirsin; fazlasını silebilirsin.');
     expect(screen.getByTestId('home-review-badge-hint-2-story').props.children).toBe("Kat belirsiz; Düzenle'den doğru katı seç.");
+  });
+  it('M9-2: says how many of the person\'s own marks the build fallback could not save (ledger note), and only then', async () => {
+    const base = view();
+    base.ledger.rooms[0] = { ...base.ledger.rooms[0]!, detections: { included: 0, reason: 'BUILD_ERROR', manualDropped: 2 } };
+    base.ledger.rooms[1] = { ...base.ledger.rooms[1]!, detections: { included: 0, reason: 'BUILD_ERROR' } };
+    base.ledger.rooms[2] = { ...base.ledger.rooms[2]!, detections: { included: 0, reason: 'API_400', manualDropped: 1 } };
+    useHomeCaptureStore.setState({ sessions: { [SESSION]: base } });
+    const screen = await wrap(<HomeReview />);
+    expect(screen.getByTestId('home-review-marks-dropped-0').props.children).toBe('2 işaretlediğin eşya kaydedilemedi.');
+    expect(screen.queryByTestId('home-review-marks-dropped-1')).toBeNull();
+    expect(screen.queryByTestId('home-review-marks-dropped-2')).toBeNull();
+    await i18n.changeLanguage('en');
+    const english = await wrap(<HomeReview />);
+    expect(english.getAllByTestId('home-review-marks-dropped-0').at(-1)!.props.children).toBe('2 items you marked could not be saved.');
+    await i18n.changeLanguage('tr');
   });
   it('confirms "Listeden kaldır" in a modal that says the scan leaves the phone', async () => {
     useHomeCaptureStore.setState({ sessions: { [SESSION]: view() } });

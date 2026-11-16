@@ -1,10 +1,12 @@
+import type { Me } from '@keyif/api-client';
 import type { DetectorMode } from '../../capture/detectorClasses';
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { AccessibilityInfo, findNodeHandle, InteractionManager, Platform, Text, View, type ScrollView } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { Box, ChevronRight, Compass, Eye, LayoutTemplate } from 'lucide-react-native';
 import { useMe } from '../../api/client';
+import { queryClient } from '../../api/queryClient';
 import { useSession } from '../../auth/session';
 import { CaptureNormalizationError, type CaptureProbeSetup } from '../../capture/types';
 import { captureNativeErrorCode, startCapture } from '../../capture/capture';
@@ -13,7 +15,10 @@ import { consentCurrent, declineKey, consentText, nextConsentCard } from '../../
 import { useConsentDeclines } from '../../capture/consentDeclines';
 import { DetectorConsentCard } from '../../capture/DetectorConsentCard';
 import { ScanNotice } from '../../capture/ScanNotice';
-import { detectorDeviceSupported, detectorReadiness } from '../../capture/detectorState';
+import { detectorDeviceSupported, detectorReadiness, scanEnded, scanStarted } from '../../capture/detectorState';
+import { sweepDetectorData } from '../../capture/detectorConsentPurge';
+import { readHomeDetectorToggle, writeHomeDetectorToggle } from '../../capture/homeDetectorToggle';
+import { homeDetectorPlan, NO_HOME_DETECTOR } from '../../capture/homeStartOptions';
 import { captureConsentRequiredVersion, hasActiveCaptureConsent, hasCurrentCaptureConsent } from '../../capture/flow';
 import { CAPTURE_CONSENT_TEXT_VERSION } from '../../i18n';
 import { sampleScan } from '../../capture/sample';
@@ -56,7 +61,20 @@ export default function Capture() {
   const declined = useConsentDeclines((state) => state.declined);
   const owner = useSession((state) => state.principal?.id);
   const [consentGranted, setConsentGranted] = useState(false);
+  // T4: the notice is open or closed, and the scan it starts ('room' = the single-room scan, 'home' = the home scan). The target stays while the
+  // sheet fades out, so its photo line does not change under the person's eyes.
   const [notice, setNotice] = useState(false);
+  const [noticeTarget, setNoticeTarget] = useState<'room' | 'home'>('room');
+  const openNotice = (target: 'room' | 'home') => { setNoticeTarget(target); setNotice(true); };
+  // M9-2 D7 (development builds only): the home detector toggle of the measurement round's OFF arm. Read once at mount into state, so starting a
+  // scan reads it synchronously (hard rule H2); production builds never read it.
+  const [homeDetectorOn, setHomeDetectorOn] = useState(true);
+  useEffect(() => {
+    if (!__DEV__) return;
+    let live = true;
+    void readHomeDetectorToggle().then((on) => { if (live) setHomeDetectorOn(on); });
+    return () => { live = false; };
+  }, []);
   // Cards only where the detector can run (iOS, capability class A): nothing to grant elsewhere.
   const consentCard = detectorDeviceSupported() ? nextConsentCard(me.data, declined, owner) : null;
   const startButton = useRef<View>(null);
@@ -66,10 +84,10 @@ export default function Capture() {
   useEffect(() => () => { if (noticeTimer.current) clearTimeout(noticeTimer.current); noticeTimer.current = null; }, []);
   const hadConsentCard = useRef(false);
   /** VoiceOver focus back to "Taramayı başlat" when a consent card or the scan notice closes (its focused control is gone). */
-  const focusStart = () => {
+  const focusStart = (target: RefObject<View | null> = startButton) => {
     if (Platform.OS !== 'ios' && Platform.OS !== 'android') return;
     const task = InteractionManager.runAfterInteractions(() => {
-      const handle = findNodeHandle(startButton.current);
+      const handle = findNodeHandle(target.current);
       if (handle != null) AccessibilityInfo.setAccessibilityFocus(handle);
     });
     return task;
@@ -93,6 +111,7 @@ export default function Capture() {
   const baseChoice = levelChoices.find((choice) => choice.key === levelPick) ?? defaultLevel;
   const homeIntroHeader = useRef<Text>(null);
   const homeStartButton = useRef<View>(null);
+  const homeBeginButton = useRef<View>(null);
   const homeIntroSeen = useRef(false);
   // P3-2i: a `mode=home` link points at "Evi tara" (or the consent box first); it never starts a scan by itself.
   const homeCue = homeAvailable && captureLinkMode(mode) === 'home';
@@ -152,7 +171,7 @@ export default function Capture() {
     if (captureRunning.current || updateRequired || (!current && !accepted)) return;
     const resuming = !!useCaptureStore.getState().input;
     if (!resuming && me.data?.entitlements.captureEnabled && detectorReadiness().state !== 'off' && consentCurrent(me.data, 'OBJECT_PHOTOS')) {
-      setNotice(true);
+      openNotice('room');
       return;
     }
     void capture(false);
@@ -214,6 +233,20 @@ export default function Capture() {
       setBusy(false);
     }
   }
+  /**
+   * M9-2 §6.1: the home scan's detector plan (mode from flag, consents and readiness only; never the single-room DEBUG switch). Computed
+   * synchronously from the `/me` the screen holds; `enabled` is the development-only toggle (always true in production builds).
+   */
+  const homePlan = () => homeDetectorPlan(me.data, detectorReadiness(), { language: i18n.language.startsWith('tr') ? 'tr' : 'en', enabled: !__DEV__ || homeDetectorOn });
+  /** M9-2 M3: the intro's begin button. When the detector will run, the T4 notice comes first (without the photo line: home takes no crops). */
+  function requestHomeStart() {
+    if (captureRunning.current || updateRequired || (!current && !accepted) || !resumeReady) return;
+    if (homePlan().mode) {
+      openNotice('home');
+      return;
+    }
+    void captureHome(false);
+  }
   function openHomeIntro() {
     if (captureRunning.current || updateRequired || (!current && !accepted)) return;
     if (!me.data?.entitlements.captureEnabled) {
@@ -225,7 +258,7 @@ export default function Capture() {
     setHomeIntro(true);
   }
   /** P3-2 §2.1: one RoomPlan session for the whole home; rooms upload while it runs, then the review opens. */
-  async function captureHome() {
+  async function captureHome(noticeAccepted: boolean) {
     if (captureRunning.current || updateRequired || (!current && !accepted) || !resumeReady) return;
     if (!me.data?.entitlements.captureEnabled) {
       router.push('/plans?reason=capture');
@@ -237,6 +270,9 @@ export default function Capture() {
     if (!current && accepted) {
       useHomeCaptureStore.setState((state) => ({ consent: { ...state.consent, [sessionId]: { version: CAPTURE_CONSENT_TEXT_VERSION, at: new Date().toISOString() } } }));
     }
+    // M9-2 H2: every detector option (mode, classes, limits, version, mark keys, labels) is computed here, before the resume intent is stored.
+    // Without the T4 notice's "Anladım" the detector does not run, whatever the readiness did meanwhile.
+    const plan = noticeAccepted ? homePlan() : NO_HOME_DETECTOR;
     setMessage(null);
     captureRunning.current = true;
     setBusy(true);
@@ -253,7 +289,16 @@ export default function Capture() {
         }
         useHomeCaptureStore.setState((state) => ({ resume: { ...state.resume, [sessionId]: intent } }));
       }
-      const result = await startHomeCapture({ ownerKey, sessionId, homeName: name });
+      // H2: nothing is awaited and nothing returns between the resume intent and the native start. The scan flag brackets the native call only.
+      scanStarted();
+      let result: Awaited<ReturnType<typeof startHomeCapture>>;
+      try {
+        result = await startHomeCapture({ ownerKey, sessionId, homeName: name, ...plan.options, ...(plan.mode ? { markLabels: plan.markLabels } : {}) });
+      } finally {
+        scanEnded();
+        // M9-2 H1: the sweep skipped every withdrawal strip while the scan ran and nothing else re-triggers it. The native session is inactive by now.
+        if (useSession.getState().principal?.id === ownerKey) void sweepDetectorData(queryClient.getQueryData<Me>(['me']), ownerKey).catch(() => {});
+      }
       if (useSession.getState().principal?.id !== ownerKey) return;
       void scheduleHomeUpload(ownerKey, result.sessionId);
       setHomeIntro(false);
@@ -420,12 +465,11 @@ export default function Capture() {
                   />
                 )}
                 <Button
+                  ref={homeBeginButton}
                   testID="capture-home-begin"
                   loading={busy}
                   disabled={updateRequired || (!current && !accepted)}
-                  onPress={() => {
-                    void captureHome();
-                  }}
+                  onPress={requestHomeStart}
                 >
                   {t('capture.home.begin')}
                 </Button>
@@ -447,6 +491,18 @@ export default function Capture() {
                 <Button testID="capture-multiroom-probe" variant="ghost" disabled={busy} onPress={() => router.push('/dev/multiroom')}>
                   {t('dev.multiroom.open')}
                 </Button>
+              </Card>
+            )}
+            {__DEV__ && homeAvailable && (
+              <Card testID="capture-home-detector" style={{ gap: spacing[2] }}>
+                <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.homeDetector.title')}</Text>
+                {([true, false] as const).map((on) => (
+                  <Button key={String(on)} testID={`capture-home-detector-${on ? 'on' : 'off'}`} variant={homeDetectorOn === on ? 'primary' : 'secondary'}
+                    accessibilityRole="radio" accessibilityState={{ checked: homeDetectorOn === on }}
+                    disabled={busy} onPress={() => { setHomeDetectorOn(on); void writeHomeDetectorToggle(on); }}>
+                    {t(on ? 'capture.homeDetector.on' : 'capture.homeDetector.off')}
+                  </Button>
+                ))}
               </Card>
             )}
             {__DEV__ && (
@@ -478,14 +534,16 @@ export default function Capture() {
       </View>
       <ScanNotice
         visible={notice}
-        photos={consentCurrent(me.data, 'OBJECT_PHOTOS')}
-        onCancel={() => { setNotice(false); focusStart(); }}
+        // The home scan takes no object photos, so its notice carries no photo line (M9-2 M3).
+        photos={noticeTarget === 'room' && consentCurrent(me.data, 'OBJECT_PHOTOS')}
+        home={noticeTarget === 'home'}
+        onCancel={() => { setNotice(false); focusStart(noticeTarget === 'home' ? homeBeginButton : startButton); }}
         onContinue={() => {
           setNotice(false);
           // The native scan is presented only after the sheet's fade-out: a native view controller cannot be presented while an
           // RN Modal is still dismissing on iOS.
           if (noticeTimer.current) clearTimeout(noticeTimer.current);
-          noticeTimer.current = setTimeout(() => { noticeTimer.current = null; void capture(false); }, 400);
+          noticeTimer.current = setTimeout(() => { noticeTimer.current = null; if (noticeTarget === 'home') void captureHome(true); else void capture(false); }, 400);
         }}
       />
     </Screen>

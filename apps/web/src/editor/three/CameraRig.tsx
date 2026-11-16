@@ -27,7 +27,7 @@ import {
   overheadPose,
 } from './cameraTransition';
 import { sunHandleFrame, type VisibleWindow } from './sunHandleFrame';
-import { halfRatioOf, lightingVisibleWindow } from '../sheets/sheetSnap';
+import { fullRatioOf, halfRatioOf, lightingVisibleWindow } from '../sheets/sheetSnap';
 import { selectEffectiveCapturedObjects } from '../capturedSelectors';
 import { shiftPoseIntoWindow } from './focusFrame';
 import { applyPinchZoom, pinchCentreNdc, type PinchState, pinchStateOf } from './pinchZoom';
@@ -138,7 +138,7 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
   const phoneLightingSnap = lightingMode && size.width < 768 ? sheetSnap : null;
   const lightingWindow = useMemo(
     (): VisibleWindow =>
-      lightingVisibleWindow(size.width, size.height, sheet ? sheetSnap : null, halfRatioOf(sheet)),
+      lightingVisibleWindow(size.width, size.height, sheet ? sheetSnap : null, halfRatioOf(sheet), fullRatioOf(sheet)),
     [size.width, size.height, sheet, sheetSnap],
   );
   const lightingDistance = useMemo(() => {

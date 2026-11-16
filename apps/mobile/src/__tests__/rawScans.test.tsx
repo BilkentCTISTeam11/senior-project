@@ -118,6 +118,14 @@ it('lists protected files with localized dates, sizes and optional counts, and s
   );
   expect(native.roomScanFileURL).toHaveBeenCalledWith(owner.id, first.id);
 });
+it('M9-2: labels the raw scan of a home room "Home scan · room n" from homeCapture.index (0-based), and no other scan', async () => {
+  files = [{ ...first, homeCapture: { index: 2 } }, second];
+  native.listRoomScans.mockImplementation(async () => [...files]);
+  const screen = await render(<RawScans />, { wrapper });
+  await waitFor(() => expect(screen.getByTestId(`raw-scan-${first.id}`)).toBeTruthy());
+  expect(screen.getByTestId(`raw-scan-home-${first.id}`)).toHaveTextContent('Home scan · room 3');
+  expect(screen.queryByTestId(`raw-scan-home-${second.id}`)).toBeNull();
+});
 it('keeps the list and delete but hides sharing in a Release build (owner decision 2026-11-10)', async () => {
   const runtime = globalThis as typeof globalThis & { __DEV__: boolean };
   const previous = runtime.__DEV__;

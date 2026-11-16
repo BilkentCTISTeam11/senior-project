@@ -2,7 +2,8 @@ import { requireOptionalNativeModule } from 'expo';
 import { Platform } from 'react-native';
 import { capabilityClass } from '../capabilities';
 import i18n from '../i18n';
-import type { CaptureResult } from './types';
+import type { HomeDetectorOptions } from './homeStartOptions';
+import type { CaptureMark, CaptureResult } from './types';
 
 /**
  * P3-2c native wrapper for the multi-room home capture (docs/tasks/mobile/P3-2-multi-room-capture.md §3.4, bridge
@@ -44,6 +45,19 @@ export interface HomeCaptureSessionFile {
   homeName: string;
   end: { reason: string; at: string } | null;
 }
+/**
+ * M9-2 §5.1: the room file's top-level `marks` field, written natively with the room (no camera poses; positions in the built room's frame).
+ * `committed`: the detector snapshot joined; `late`/`failed`: manual items only; `stripped`: after a DETECTOR withdrawal. The field is gone from the
+ * tombstone of an uploaded room. Read through `homeRoomMarks` in the uploader, never trusted as typed.
+ */
+export interface HomeRoomMarks {
+  version: 1;
+  state: 'committed' | 'late' | 'failed' | 'stripped';
+  detectorStatus?: string | null;
+  items: CaptureMark[];
+  surfaceSuggestions?: unknown[];
+  rawScanId?: string | null;
+}
 /** A room file, or its tombstone once uploaded (`uploaded: true`, ids, no `scan`, no chip). */
 export interface HomeCaptureRoomFile {
   version: 1;
@@ -58,6 +72,8 @@ export interface HomeCaptureRoomFile {
   roomId?: string;
   spaceId?: string;
   scan?: CaptureResult;
+  /** M9-2: the room's manual marks and detector items; absent for a scan without the detector and in a tombstone. */
+  marks?: HomeRoomMarks;
 }
 export interface HomeCapturePlacement {
   /** Radians; home = rotateY(p, yaw) + (x, z). */
@@ -94,7 +110,7 @@ export interface HomeCaptureUploadedIds {
 interface HomeCaptureModule {
   startHomeCapture(
     labels: Record<string, string>,
-    options: { ownerKey: string; sessionId: string; homeName: string },
+    options: { ownerKey: string; sessionId: string; homeName: string } & HomeDetectorOptions,
   ): Promise<HomeCaptureStartResult>;
   listHomeCaptures(ownerKey: string): Promise<HomeCaptureSessionEntry[]>;
   readHomeCaptureFile(ownerKey: string, sessionId: string, name: string): Promise<string | null>;
@@ -102,6 +118,8 @@ interface HomeCaptureModule {
   markHomeCaptureUploaded(ownerKey: string, sessionId: string, index: number, ids: HomeCaptureUploadedIds): Promise<void>;
   deleteHomeCapture(ownerKey: string, sessionId: string): Promise<void>;
   deleteAllHomeCaptures(ownerKey: string, beforeEpochMs: number | null): Promise<void>;
+  /** M9-2 N4: not in `FUNCTIONS` (an older client keeps home capture without it); see `stripHomeCaptureDetector`. */
+  stripHomeCaptureDetector?(ownerKey: string, beforeEpochMs: number | null): Promise<void>;
   addListener?(
     event: 'onHomeCaptureRoom' | 'onHomeCaptureLayout',
     listener: (event: { sessionId: string; index?: number; revision?: number }) => void,
@@ -116,7 +134,7 @@ const FUNCTIONS = [
 const NATIVE_LABELS = [
   'finishHome', 'finishRoom', 'nextRoom', 'changeFloor', 'changeFloorHint', 'floorUp', 'floorDown', 'cancel',
   'removeLastRoom', 'scanning', 'processing', 'roomSaved', 'roomNumbered', 'roomLost', 'roomRemoved', 'removeFailed',
-  'storyHintUp', 'storyHintDown', 'finishing', 'warningRooms', 'warningThermal',
+  'storyHintUp', 'storyHintDown', 'finishing', 'markLimit', 'warningRooms', 'warningThermal',
   // P3-2k merged preview after "Evi bitir".
   'previewContinue', 'previewSummary', 'previewNotSaved', 'previewPartial', 'previewLevel', 'previewAllLevels',
   'previewLevelPicker',
@@ -174,10 +192,17 @@ export function newSessionId(): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-export async function startHomeCapture(options: { ownerKey: string; sessionId: string; homeName: string }): Promise<HomeCaptureStartResult> {
+/**
+ * M9-2: the detector and mark keys are optional strings (omitted when the detector does not run, so an old native build and an unflagged account get
+ * today's home scan). `markLabels` are the mark-flow labels, merged into the home labels (a home label of the same name wins) and never sent as an option.
+ */
+export type HomeCaptureStartOptions = { ownerKey: string; sessionId: string; homeName: string; markLabels?: Record<string, string> } & HomeDetectorOptions;
+
+export async function startHomeCapture(options: HomeCaptureStartOptions): Promise<HomeCaptureStartResult> {
   const mod = native();
   if (!mod) throw unsupported();
-  return mod.startHomeCapture(homeCaptureLabels(), options);
+  const { markLabels, ...nativeOptions } = options;
+  return mod.startHomeCapture({ ...markLabels, ...homeCaptureLabels() }, nativeOptions);
 }
 
 export async function listHomeCaptures(ownerKey: string): Promise<HomeCaptureSessionEntry[]> {
@@ -222,6 +247,19 @@ export async function deleteAllHomeCaptures(ownerKey: string, beforeEpochMs?: nu
   const mod = native();
   if (!mod) return;
   await mod.deleteAllHomeCaptures(ownerKey, beforeEpochMs ?? null);
+}
+
+/**
+ * M9-2 D11: a DETECTOR withdrawal removes what the detector contributed to the home scans still on the phone: the detected items, the lane rows and
+ * the raw-scan id from the `marks` field of every inactive session of the owner started before `beforeEpochMs` (manual items stay), and the detector
+ * block of the home raw scans of those sessions. An active session is skipped natively, so the caller runs it again when the scan ends. Feature-detected:
+ * a client without the function (an older native build) has nothing to strip, so this resolves. Rejects `STORAGE_FAILED` when a file could not be handled
+ * (callers retry). Call it through `stripHomeDetector` (homeCaptureControl), which also drops the uploader's cached room files.
+ */
+export async function stripHomeCaptureDetector(ownerKey: string, beforeEpochMs?: number): Promise<void> {
+  const mod = native();
+  if (!mod?.stripHomeCaptureDetector) return;
+  await mod.stripHomeCaptureDetector(ownerKey, beforeEpochMs ?? null);
 }
 
 /** Subscribes to the room/layout nudges; a no-op without the bridge. */

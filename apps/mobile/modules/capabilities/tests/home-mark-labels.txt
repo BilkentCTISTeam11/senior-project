@@ -1,0 +1,14 @@
+addItem
+cancel
+markAdded
+markAnchor
+markCentre
+markLimit
+markMiss
+markPrompt
+markSteady
+searchItems
+surfaceCeiling
+surfaceFloor
+surfaceWall
+undo

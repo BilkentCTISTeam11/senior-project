@@ -5,21 +5,25 @@ Source-level guard over the new production files:
 - no ARWorldMap, no CapturedRoomData export/encode/archive, no USDZ/mesh/texture export, no camera image or depth,
   and no Codable encoding of CapturedRoom or CapturedStructure (comments are ignored);
 - the P3-2k preview box model (HomeCaptureMath.swift) is memory only: no file, RoomPlan or UIKit;
-- the bridge registers the seven functions and both events outside `#if DEBUG`, with the input validation calls.
+- the bridge registers the eight functions and both events outside `#if DEBUG`, with the input validation calls.
+
+M9-2 (home detector pipeline): the host names only `HomeRoomPipeline`, `HomeRoomPipelineOptions`, `HomeRoomLiveRouter` and `homeRoomPipeline(` of the M9 pipeline, uses
+the pipeline only as `pipeline?.` and the router only as `liveRouter?.`, ends the room before it stops the session, joins before it saves (the build task ends inside
+the join closure), and writes the `marks` field in the one room-file write after the commit.
 """
 from pathlib import Path
 import re
 import unittest
 
 IOS = Path(__file__).resolve().parents[1] / 'ios'
-HOME_FILES = ['HomeCaptureHost.swift', 'HomeCaptureMath.swift', 'HomeCaptureStore.swift']
+HOME_FILES = sorted(path.name for path in IOS.glob('Home*.swift'))
 FORBIDDEN = re.compile(
     r'ARWorldMap|getCurrentWorldMap|worldMap|NSKeyedArchiver|JSONEncoder|PropertyListEncoder|\.encode\(|'
     r'\bexport\(|USDZ|usdz|\.mesh\b|ARMeshAnchor|MeshResource|capturedImage|sceneDepth|smoothedSceneDepth|'
     r'CVPixelBuffer|CIImage|UIImage|jpegData|pngData|AVAssetWriter|ARFrame\b|texture|serializeStructure|'
     r'MultiRoomProbe|probe[A-Z]\w*\(')
 BRIDGE_FUNCTIONS = ['startHomeCapture', 'listHomeCaptures', 'readHomeCaptureFile', 'writeHomeCaptureLedger',
-                    'markHomeCaptureUploaded', 'deleteHomeCapture', 'deleteAllHomeCaptures']
+                    'markHomeCaptureUploaded', 'deleteHomeCapture', 'deleteAllHomeCaptures', 'stripHomeCaptureDetector']
 
 
 def code_lines(text):
@@ -33,6 +37,50 @@ def code_lines(text):
 
 def forbidden_lines(text):
     return [(number, line.strip()) for number, line in code_lines(text) if FORBIDDEN.search(line)]
+
+
+# M9-2: what a Home* file may know of the M9 detector pipeline. The store keeps its pre-existing owner validation through RoomScanStore.
+PIPELINE_TOKENS = re.compile(r'RoomDetector|RoomFrameTap|RoomLiveBox|RoomScanStore|RoomMark|LiveRoomMailbox|DetectorManualPoint')
+ALLOWED_PIPELINE_NAMES = {'HomeRoomPipeline', 'HomeRoomPipelineOptions', 'HomeRoomLiveRouter', 'homeRoomPipeline'}
+
+
+def pipeline_token_lines(text, allow_scan_store=False):
+    pattern = re.compile(PIPELINE_TOKENS.pattern.replace('|RoomScanStore', '')) if allow_scan_store else PIPELINE_TOKENS
+    return [(number, line.strip()) for number, line in code_lines(text) if pattern.search(line)]
+
+
+def pipeline_names(text):
+    return sorted({name for _, line in code_lines(text) for name in re.findall(r'\b[Hh]omeRoom\w*', line)})
+
+
+def unchained_uses(text, name):
+    """Uses of `name` that are neither `name?.` nor its declaration or its one assignment in init."""
+    bad = []
+    for number, line in code_lines(text):
+        if not re.search(r'(?<![\w.])' + name + r'\b(?!\?\.)', line):
+            continue
+        if re.search(r'^\s*(private )?(nonisolated )?(var|let) ' + name + r'\b', line) or re.search(r'^\s*' + name + r' = made', line):
+            continue
+        bad.append((number, line.strip()))
+    return bad
+
+
+def block_after(text, start):
+    """The balanced `{...}` block that follows `start`."""
+    open_at = text.index('{', text.index(start))
+    depth = 0
+    for index in range(open_at, len(text)):
+        depth += {'{': 1, '}': -1}.get(text[index], 0)
+        if depth == 0:
+            return text[open_at:index + 1]
+    raise AssertionError('unbalanced ' + start)
+
+
+def case_body(text, case):
+    """The statements of one `case ...:` of the action switch, up to the next `case .`."""
+    start = text.index(case)
+    end = text.index('\n      case .', start + len(case))
+    return text[start:end]
 
 
 def debug_only_lines(text, names):
@@ -105,6 +153,13 @@ class HomeCaptureReleaseGuardTests(unittest.TestCase):
                       'permitsCapabilityEntry(activeOperation)', 'activeOperation = .homeCapture',
                       'self.homeCapture?.interrupt()', 'interruptForPurge(ownerKey: ownerKey', 'deleteAll(ownerKey, beforeEpochMs: beforeEpochMs)']:
             self.assertIn(check, module)
+        # M9-2: the strip validates its inputs, never interrupts the host, and always runs both strips.
+        strip = module.split('AsyncFunction("stripHomeCaptureDetector")', 1)[1].split('\n    }\n', 1)[0]
+        for check in ['homeCaptureValidateOwner(ownerKey)', 'beforeEpochMs.isFinite', 'store.stripDetections(ownerKey, beforeEpochMs: beforeEpochMs)',
+                      'RoomScanStore.stripHomeSessions(ownerKey, beforeEpochMs: beforeEpochMs)', 'HomeCaptureStoreError.storage']:
+            self.assertIn(check, strip)
+        self.assertNotIn('interrupt', strip)
+        self.assertNotIn('runOnQueue', module.split('AsyncFunction("stripHomeCaptureDetector")', 1)[1].split('AsyncFunction("ensureDetectorModel")', 1)[0])
         utilities = (IOS / 'CaptureUtilities.swift').read_text(encoding='utf-8')
         self.assertEqual(debug_only_lines(utilities, ['homeCapture']), [])
         self.assertRegex(utilities, r'case room, ar, objectCapture, reconstruction, homeCapture')
@@ -173,6 +228,90 @@ class HomeCaptureReleaseGuardTests(unittest.TestCase):
         self.assertLess(background.index('removePreviewPanel()'), background.index('perform(machine.handle('))
         teardown = host.split('func tearDown()', 1)[1].split('\n  }\n', 1)[0]
         self.assertIn('removePreviewPanel()', teardown)
+
+    def test_host_names_only_the_pipeline_surface(self):
+        host = (IOS / 'HomeCaptureHost.swift').read_text(encoding='utf-8')
+        self.assertEqual(pipeline_token_lines(host), [])
+        self.assertEqual(pipeline_names(host), sorted(ALLOWED_PIPELINE_NAMES))
+        for name in HOME_FILES:
+            if name != 'HomeCaptureHost.swift':
+                text = (IOS / name).read_text(encoding='utf-8')
+                self.assertEqual(pipeline_token_lines(text, allow_scan_store=True), [], name)
+                self.assertEqual(pipeline_names(text), [], name)
+
+    def test_pipeline_and_router_are_used_through_optional_chaining_only(self):
+        host = (IOS / 'HomeCaptureHost.swift').read_text(encoding='utf-8')
+        self.assertEqual(unchained_uses(host, 'pipeline'), [])
+        self.assertEqual(unchained_uses(host, 'liveRouter'), [])
+        self.assertIn('private nonisolated let liveRouter: HomeRoomLiveRouter?', host)
+        # The @MainActor existential is never stored nonisolated.
+        self.assertNotRegex(host, r'nonisolated[^\n]*HomeRoomPipeline\b')
+        self.assertIn('nonisolated func captureSession(_ session: RoomCaptureSession, didUpdate room: CapturedRoom)', host)
+        self.assertIn('liveRouter?.offer(room)', host)
+
+    def test_session_stops_after_the_room_ends_and_starts_the_run_at_did_start(self):
+        host = (IOS / 'HomeCaptureHost.swift').read_text(encoding='utf-8')
+        stop = case_body(host, 'case .stopSession:')
+        self.assertLess(stop.index('pipeline?.endRoom(generation: machine.roomGeneration)'), stop.index('stop(pauseARSession: false)'))
+        started = host.split('nonisolated func captureSession(_ session: RoomCaptureSession, didStartWith', 1)[1].split('\n  }\n', 1)[0]
+        self.assertLess(started.index('.handle(.didStart)'), started.index('if self.machine.phase == .scanning {'))
+        self.assertLess(started.index('if self.machine.phase == .scanning {'), started.index('pipeline?.roomStarted('))
+
+    def test_join_precedes_the_save_and_the_build_task_ends_inside_it(self):
+        host = (IOS / 'HomeCaptureHost.swift').read_text(encoding='utf-8')
+        built = host.split('private func roomBuilt(', 1)[1].split('\n  private func completeBuilt', 1)[0]
+        join = block_after(built, 'pipeline?.joinRoom(')
+        statements = [line.strip() for line in join.splitlines()[1:] if line.strip()]
+        self.assertTrue(statements[0].startswith('defer {') and 'task.end()' in statements[0], statements[0])
+        self.assertEqual(statements[1], 'guard let self, self.machine.phase == .building else { return }')
+        self.assertIn('self.completeBuilt(room, duration: duration)', join)
+        # The detached build closure hands the task to roomBuilt and does not end it after the call (only when the host is gone).
+        build = host.split('Task.detached(priority: .userInitiated) { [weak self] in\n      let result: HomeCaptureBuild<CapturedRoom>', 1)[1].split('\n  }\n', 1)[0]
+        self.assertIn('self.roomBuilt(result, duration: duration, task: task)', build)
+        self.assertEqual([line.strip() for line in build.splitlines() if 'task.end()' in line], ['guard let self else { task.end(); return }'])
+        # Without a pipeline the save is immediate, as before, and the task still ends.
+        self.assertIn('guard hasPipeline else {', built)
+        self.assertIn('self?.buildTask = nil', join)
+
+    def test_save_room_commits_after_its_refusals_and_writes_marks_once(self):
+        host = (IOS / 'HomeCaptureHost.swift').read_text(encoding='utf-8')
+        save = host.split('private func saveRoom(', 1)[1].split('\n  }\n', 1)[0]
+        self.assertEqual(save.count('store.writeRoom('), 1)
+        order = [save.index(step) for step in ['TOO_MANY_ROOMS', 'JSONSerialization.isValidJSONObject(scan)', 'pipeline?.commitRoom(', 'file["marks"] = marks', 'store.writeRoom(']]
+        self.assertEqual(order, sorted(order))
+        self.assertIn('pipeline?.commitFailed(index: index)', save.split('store.writeRoom(', 1)[1])
+        # The capture key is created once, before the commit, and the session id is only read.
+        self.assertEqual(save.count('UUID()'), 1)
+        self.assertLess(save.index('UUID()'), save.index('pipeline?.commitRoom('))
+
+    def test_discard_remove_and_teardown_hooks(self):
+        host = (IOS / 'HomeCaptureHost.swift').read_text(encoding='utf-8')
+        self.assertIn('pipeline?.discardRoom(', case_body(host, 'case .roomLost(let code):'))
+        built = host.split('private func roomBuilt(', 1)[1].split('\n  private func completeBuilt', 1)[0]
+        self.assertIn('pipeline?.discardRoom(', built.split('case .success', 1)[0])
+        perform_end = host.split('private func performEnd(', 1)[1].split('\n  }\n', 1)[0]
+        self.assertIn('pipeline?.discardRoom(', perform_end)
+        interrupt = host.split('func interrupt() {', 1)[1].split('\n  }\n', 1)[0]
+        self.assertIn('pipeline?.discardRoom(', interrupt)
+        remove = host.split('private func removeLastRoom()', 1)[1].split('\n  }\n', 1)[0]
+        self.assertLess(remove.index('try store.markRemoved('), remove.index('pipeline?.roomRemoved(index: index)'))
+        teardown = host.split('func tearDown() {', 1)[1].split('\n  }\n', 1)[0]
+        self.assertLess(teardown.index('pipeline?.tearDown()'), teardown.index('captureView.captureSession.stop()'))
+        self.assertIn('buildTask?.end(); buildTask = nil', teardown)
+
+    def test_pipeline_guard_helpers_detect_violations(self):
+        self.assertEqual(len(pipeline_token_lines('let d = RoomDetector(mode: m)')), 1)
+        self.assertEqual(len(pipeline_token_lines('let k: [RoomMarkKey] = []')), 1)
+        self.assertEqual(len(pipeline_token_lines('try RoomScanStore.validateOwner(x)')), 1)
+        self.assertEqual(pipeline_token_lines('try RoomScanStore.validateOwner(x)', allow_scan_store=True), [])
+        self.assertEqual(pipeline_token_lines('// RoomDetector is not named here'), [])
+        self.assertEqual(pipeline_names('let p: HomeRoomPipeline? = homeRoomPipeline(options: o)\nlet q: HomeRoomCoordinator'), ['HomeRoomCoordinator', 'HomeRoomPipeline', 'homeRoomPipeline'])
+        self.assertEqual(len(unchained_uses('if let pipeline { pipeline.joinRoom() }', 'pipeline')), 1)
+        self.assertEqual(unchained_uses('pipeline?.endRoom(generation: 1)\nprivate var pipeline: HomeRoomPipeline?\n    pipeline = made', 'pipeline'), [])
+        self.assertEqual(len(unchained_uses('let x = pipeline', 'pipeline')), 1)
+        self.assertEqual(unchained_uses('hasPipeline = made != nil\npipelineOptions: o', 'pipeline'), [])
+        text = 'case .stopSession:\n  a()\n      case .next:\n  b()'
+        self.assertEqual(case_body(text, 'case .stopSession:'), 'case .stopSession:\n  a()')
 
     def test_guard_detects_violations(self):
         self.assertEqual(len(forbidden_lines('let map = try await session.getCurrentWorldMap()')), 1)

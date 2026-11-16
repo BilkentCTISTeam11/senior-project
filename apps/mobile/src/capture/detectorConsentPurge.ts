@@ -3,16 +3,19 @@ import { useEffect, useState } from 'react';
 import type { Me } from '@keyif/api-client';
 import { queryClient } from '../api/queryClient';
 import { useSession } from '../auth/session';
-import { consentCurrent, detectorAccountFlagged, sweepMarkerKey, type ConsentMe, type DetectorConsentType } from './detectorConsent';
+import { consentCurrent, detectorAccountFlagged, sweepMarkerKey, withdrawalCutoff, type DetectorConsentType } from './detectorConsent';
 import { clearDetectorModel, isScanRunning, isWithdrawalInFlight } from './detectorState';
+import { stripHomeDetector } from './homeCaptureControl';
 import { deleteObjectCrops } from './objectCrops';
 import { stripRoomScansDetector } from './rawScans';
 import { clearTakenBackMarks, withoutTakenBackMarks } from './withdrawalMarks';
 
 /**
  * M9-3c: what the phone removes when a detector consent is withdrawn or missing (spec M9-3 §4, phone column). Everything here is
- * idempotent, never throws, and runs for flagged accounts (the sweep also for a withdrawn DETECTOR row after the flag is gone). Pending home scans are NOT touched: the home capture has no detector
- * yet (3h adds that purge).
+ * idempotent, never throws, and runs for flagged accounts (the sweep also for a withdrawn DETECTOR row after the flag is gone). M9-2 D11: pending
+ * home scans are stripped too: `stripHomeDetector` removes the detected items from the `marks` of the room files still waiting for upload (manual
+ * items stay) and the detector block of the home raw scans, by the session's own start; an active session is skipped natively and is covered by the
+ * sweep that `capture.tsx` runs when the scan ends.
  */
 
 /** Settled results: true when every job succeeded. */
@@ -28,7 +31,7 @@ export async function purgeLocalForWithdrawal(ownerKey: string, type: DetectorCo
   if (type === 'OBJECT_PHOTOS_GEN') return true;
   const before = Date.now();
   const jobs: Promise<unknown>[] = [deleteObjectCrops(ownerKey), clearDetectorModel()];
-  if (type === 'DETECTOR') jobs.push(stripRoomScansDetector(ownerKey, before));
+  if (type === 'DETECTOR') jobs.push(stripRoomScansDetector(ownerKey, before), stripHomeDetector(ownerKey, before));
   return allDone(await Promise.allSettled(jobs));
 }
 
@@ -54,17 +57,8 @@ export function schedulePurgeCropsWithoutConsent(ownerKey: string): void {
   }
 }
 
-const SWEEP_MARGIN_MS = 5 * 60 * 1000; // the CAPTURE purge's skew margin (server time vs the phone's clock)
 const markerKey = sweepMarkerKey;
-
-/**
- * The raw-scan cutoff of one withdrawal: scans made before it carry detector data. `withdrawnAt` is a server time and scan ids carry the
- * phone's clock, so a 5-minute margin is added; a later re-grant caps it, so a scan made under the new consent is never removed.
- */
-export function withdrawalCutoff(me: ConsentMe | undefined, withdrawnAt: number): number {
-  const regrants = (me?.consents ?? []).filter((c) => c.type === 'DETECTOR' && !c.withdrawnAt && Date.parse(c.grantedAt) > withdrawnAt).map((c) => Date.parse(c.grantedAt));
-  return Math.min(withdrawnAt + SWEEP_MARGIN_MS, ...regrants);
-}
+export { withdrawalCutoff };
 
 const swept = new Map<string, string>();
 useSession.subscribe((state, previous) => {
@@ -100,7 +94,10 @@ export async function sweepDetectorData(captured: Me | undefined, ownerKey: stri
   const jobs: Promise<unknown>[] = [];
   // `photosOk` implies `detectorOk` (the chain): one missing link means the detector does not run, so no model is kept.
   if (!photosOk) jobs.push(clearDetectorModel(), deleteObjectCrops(ownerKey));
-  if (scansDue) jobs.push(stripRoomScansDetector(ownerKey, withdrawalCutoff(me, withdrawnAt)));
+  if (scansDue) {
+    const cutoff = withdrawalCutoff(me, withdrawnAt);
+    jobs.push(stripRoomScansDetector(ownerKey, cutoff), stripHomeDetector(ownerKey, cutoff));
+  }
   const results = await Promise.allSettled(jobs);
   if (useSession.getState().principal?.id !== ownerKey) return;
   // A failed job is retried at the next `/me` change or launch.

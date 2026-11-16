@@ -1,6 +1,35 @@
-import { expect, test, type Page, type Route } from '@playwright/test';
+import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
 import { emptyScene, rectangularRoomPolygon } from '@keyif/scene-schema';
 import { curtainGlb } from './fixtures/curtainGlb';
+
+/** "Göster" selects the placed item, the sheet closes, and the item's toolbar is on the canvas. A phone sheet clears its own highlight when it closes, so the item is picked on the canvas again (as a tap would). */
+async function showThenClose(page: Page, row: Locator) {
+  await row.getByRole('button', { name: /Göster/ }).click();
+  const id = await storeRead(page, (s) => s.selectedId as string | null);
+  await page.getByRole('button', { name: 'Kapat' }).first().click();
+  if (id) await page.evaluate(async (itemId) => {
+    const resources = performance.getEntriesByType('resource').map((e) => e.name);
+    const { useEditorStore } = await import(/* @vite-ignore */ resources.find((n) => n.includes('/src/editor/editor.store.ts'))!);
+    useEditorStore.getState().select(itemId);
+  }, id);
+}
+const storeRead = <T,>(page: Page, pick: (s: Record<string, unknown>) => T) => page.evaluate(async (src) => {
+  const resources = performance.getEntriesByType('resource').map((e) => e.name);
+  const { useEditorStore } = await import(/* @vite-ignore */ resources.find((n) => n.includes('/src/editor/editor.store.ts'))!);
+  return (new Function('s', `return (${src})(s)`))(useEditorStore.getState());
+}, pick.toString()) as Promise<T>;
+
+/** The phone review sheet opens collapsed (33 %, compact rows); these specs drive the full rows, so they take the sheet to its tall stop first (the handle's keyboard alternative). */
+async function openReview(page: Page, how: 'click' | 'tap' = 'click') {
+  await (how === 'tap' ? page.getByTestId('match-review').tap() : page.getByTestId('match-review').click());
+  const handle = page.getByTestId('sheet-handle');
+  if (await handle.isVisible().catch(() => false)) {
+    await handle.focus();
+    await page.keyboard.press('ArrowUp');
+    await expect(page.getByTestId('editor-sheet-panel')).toHaveAttribute('data-snap', 'full');
+    await page.waitForTimeout(350);
+  }
+}
 
 /**
  * M9-4 P1c: the scan review sheet in the real editor. No database or real API: every /api/v1 call is answered here (see
@@ -78,7 +107,7 @@ test('review sheet: banner, place a group, Hangisi? hide, bulk revert (one undo 
   // The banner says what is open; the sheet opens from it.
   const banner = page.getByTestId('match-banner');
   await expect(banner).toHaveText('Taranan eşyalar için öneriler hazır (3)');
-  await page.getByTestId('match-review').click();
+  await openReview(page, 'click');
   const panel = page.getByTestId('match-panel');
   await expect(panel).toBeVisible();
   await expect(page.getByTestId('match-row')).toHaveCount(3);
@@ -131,7 +160,7 @@ test('turn 180: the sheet hint turns the placed chairs, the item toolbar turns t
   await page.setViewportSize({ width: testInfo.project.name === 'mobile' ? 360 : 1280, height: 800 });
   await page.goto(`/editor/${DESIGN_ID}`);
   await expect(page.getByTestId('editor')).toBeVisible();
-  await page.getByTestId('match-review').click();
+  await openReview(page, 'click');
   await expect(page.getByTestId('match-panel')).toBeVisible();
 
   await page.getByTestId('match-place-all').click();
@@ -145,8 +174,7 @@ test('turn 180: the sheet hint turns the placed chairs, the item toolbar turns t
   await expect(hint).toHaveCount(0);
 
   // "Göster" selects the placed item; with the sheet closed its toolbar is on the canvas.
-  await chairs.getByRole('button', { name: /Göster/ }).click();
-  await page.getByRole('button', { name: 'Kapat' }).first().click();
+  await showThenClose(page, chairs);
   const toolbar = page.getByRole('toolbar').first();
   await expect(toolbar).toBeVisible();
   const turn = toolbar.getByRole('button', { name: 'Çevir 180°' });
@@ -184,12 +212,11 @@ test('turn 180: the toolbar of a product with variants and a mount switch stays 
   await page.setViewportSize({ width: 360, height: 800 });
   await page.goto(`/editor/${DESIGN_ID}`);
   await expect(page.getByTestId('editor')).toBeVisible();
-  await page.getByTestId('match-review').click();
+  await openReview(page, 'click');
   await page.getByTestId('match-place-all').click();
   const chairs = page.locator('[data-testid="match-row"][data-captured-id="c1"]');
   await expect(chairs).toHaveAttribute('data-row-state', 'placed');
-  await chairs.getByRole('button', { name: /Göster/ }).click();
-  await page.getByRole('button', { name: 'Kapat' }).first().click();
+  await showThenClose(page, chairs);
   const toolbar = page.getByRole('toolbar').first();
   await expect(toolbar.getByRole('button', { name: 'Çevir 180°' })).toBeVisible();
   const box = (await toolbar.boundingBox())!;
@@ -233,12 +260,11 @@ for (const kind of ['plain', 'widest'] as const) {
     await page.setViewportSize({ width: 360, height: 800 });
     await page.goto(`/editor/${DESIGN_ID}`);
     await expect(page.getByTestId('editor')).toBeVisible();
-    await page.getByTestId('match-review').click();
+    await openReview(page, 'click');
     await page.getByTestId('match-place-all').click();
     const chairs = page.locator('[data-testid="match-row"][data-captured-id="c1"]');
     await expect(chairs).toHaveAttribute('data-row-state', 'placed');
-    await chairs.getByRole('button', { name: /Göster/ }).click();
-    await page.getByRole('button', { name: 'Kapat' }).first().click();
+    await showThenClose(page, chairs);
     const toolbar = page.getByRole('toolbar').first();
     await expect(toolbar).toBeVisible();
     const lines: string[] = [];
@@ -280,12 +306,11 @@ test('toolbar badges: a 44 px angle target, and both badges flip below the toolb
   await page.setViewportSize({ width: 393, height: 800 });
   await page.goto(`/editor/${DESIGN_ID}`);
   await expect(page.getByTestId('editor')).toBeVisible();
-  await page.getByTestId('match-review').click();
+  await openReview(page, 'click');
   await page.getByTestId('match-place-all').click();
   const chairs = page.locator('[data-testid="match-row"][data-captured-id="c1"]');
   await expect(chairs).toHaveAttribute('data-row-state', 'placed');
-  await chairs.getByRole('button', { name: /Göster/ }).click();
-  await page.getByRole('button', { name: 'Kapat' }).first().click();
+  await showThenClose(page, chairs);
   const toolbar = page.getByRole('toolbar').first();
   const angleBadge = page.getByTestId('rotation-angle');
   const deselect = toolbar.getByRole('button', { name: 'Seçimi bırak' });
@@ -333,7 +358,7 @@ test('curtain question: the answers fit the screen; yes stores the answer and sa
   await mockApi(page, port, PERDE, { room: curtainRoom, proposal: curtainQuestion });
   await page.goto(`/editor/${DESIGN_ID}`);
   await expect(page.getByTestId('editor')).toBeVisible();
-  await page.getByTestId('match-review').click();
+  await openReview(page, 'click');
   const row = page.locator('[data-testid="match-row"][data-captured-id="k1"]');
   await expect(row).toHaveAttribute('data-row-kind', 'question');
   await expect(row.getByRole('heading')).toHaveText('Arkasında pencere ya da balkon kapısı var mı?');
@@ -372,7 +397,7 @@ test('a curtain bound to a window is placed with its rail (a real perde, no rail
   await mockApi(page, port, PERDE, { room: boundRoom, proposal: boundProposal });
   await page.goto(`/editor/${DESIGN_ID}`);
   await expect(page.getByTestId('editor')).toBeVisible();
-  await page.getByTestId('match-review').click();
+  await openReview(page, 'click');
   const row = page.locator('[data-testid="match-row"][data-captured-id="k1"]');
   await expect(row).toHaveAttribute('data-row-state', 'open');
   await row.getByTestId('match-candidate').getByRole('button', { name: /Yerleştir/ }).click();

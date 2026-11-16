@@ -149,6 +149,34 @@ describe('HomeCaptureService.captureRoom (§5.2)', () => {
     expect(rooms.createCaptureInTx).toHaveBeenLastCalledWith(tx, 'user', expect.anything(), { withHome: false, intoLiveHome: true, summaryGate: null });
   });
 
+  it('M9-2 A1: a home room with DETECTOR objects takes the single-room write (the same body, the DETECTOR tripwire inside it) and then the matcher pass once; a replay enqueues nothing', async () => {
+    const { service, prisma, rooms, order } = setup();
+    const object = (source: string, category: string) => ({ category, source, anchor: 'FLOOR', width: 0.5, depth: 0.5, height: 0.8, position: { x: 1, y: 0, z: 1 }, rotationY: 0, visible: true, userCorrected: false });
+    const capturedObjects = [object('ROOMPLAN', 'seating.sofa'), object('DETECTOR', 'decor.plant'), object('DETECTOR', 'climate.radiator')] as unknown as CaptureHomeRoomDto['capturedObjects'];
+    const dto = roomDto({ capturedObjects });
+    const result = await service.captureRoom('user', dto);
+    // The home route adds no consent logic of its own: the dto goes to createCaptureInTx whole (the tripwire strips there), nothing is removed here.
+    expect(rooms.createCaptureInTx).toHaveBeenCalledTimes(1);
+    expect((rooms.createCaptureInTx.mock.calls[0] as unknown as [unknown, unknown, CaptureHomeRoomDto])[2]).toBe(dto);
+    expect(dto.capturedObjects.filter((o) => o.source === 'DETECTOR')).toHaveLength(2);
+    expect(dto).not.toHaveProperty('detectionSummary');
+    expect(rooms.decideSummaryGate).toHaveBeenCalledWith('user', dto);
+    // The matcher (SIZE pass over these objects) is enqueued after the commit, for the created room only.
+    expect(rooms.enqueueMatch).toHaveBeenCalledTimes(1);
+    expect(rooms.enqueueMatch).toHaveBeenCalledWith('room-new');
+    expect(order.indexOf('match')).toBeGreaterThan(order.indexOf('space'));
+    expect(result.created).toBe(true);
+    prisma.homeSpace.findUnique.mockResolvedValue({
+      id: 'space-old', homeId: 'home-old', levelId: 'level-old',
+      room: { id: 'room-old', userId: 'user', deletedAt: null }, home: { userId: 'user', updatedAt: new Date('2026-10-30T09:00:00Z'), deletedAt: null },
+    });
+    rooms.enqueueMatch.mockClear();
+    const replay = await service.captureRoom('user', roomDto({ capturedObjects: [] }));
+    expect(replay.created).toBe(false);
+    expect(rooms.enqueueMatch).not.toHaveBeenCalled();
+    expect(rooms.createCaptureInTx).toHaveBeenCalledTimes(1);
+  });
+
   it('P3-quota: a room into a home with live rooms uses no quota unit; a new home, or a locked home with no live room, pays one', async () => {
     const { service, tx, rooms } = setup();
     tx.homeLevel.findMany.mockResolvedValue([{ id: 'ground', elevation: 0, sortOrder: 0, captureManaged: false }]);

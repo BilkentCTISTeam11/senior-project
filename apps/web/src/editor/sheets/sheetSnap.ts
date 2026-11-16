@@ -36,16 +36,22 @@ export function releaseVelocity(samples: readonly { y: number; t: number }[], re
  * The share of the editor a panel's "half" stop covers. A review panel that points at objects in the 3D view (the scan review sheet,
  * M9-5) stays under half so the room stays visible above it; every other panel keeps half.
  */
-export const SHEET_HALF_RATIO: Readonly<Partial<Record<NonNullable<Sheet>, number>>> = { match: 0.45 };
+export const SHEET_HALF_RATIO: Readonly<Partial<Record<NonNullable<Sheet>, number>>> = { match: 0.33 };
 export const halfRatioOf = (sheet: Sheet): number => (sheet ? (SHEET_HALF_RATIO[sheet] ?? 0.5) : 0.5);
+/**
+ * The share of the editor a panel's "full" stop covers; none = the usual (all but `FULL_SHEET_TOP_GAP_PX`). The scan review sheet never goes
+ * past 70 %: its point is the plan above it, so the view stays visible even when the list is dragged taller.
+ */
+export const SHEET_FULL_RATIO: Readonly<Partial<Record<NonNullable<Sheet>, number>>> = { match: 0.7 };
+export const fullRatioOf = (sheet: Sheet): number | undefined => (sheet ? SHEET_FULL_RATIO[sheet] : undefined);
 
 /** Snap heights in px for an editor of layout height `vh` (the editor root, not the visual viewport: B1). */
-export function snapHeights(vh: number, halfRatio = 0.5): Record<SheetSnap, number> {
+export function snapHeights(vh: number, halfRatio = 0.5, fullRatio?: number): Record<SheetSnap, number> {
   const height = Math.max(vh, 0);
   return {
     small: SMALL_SHEET_PX,
     half: Math.round(height * halfRatio),
-    full: Math.max(SMALL_SHEET_PX, height - FULL_SHEET_TOP_GAP_PX),
+    full: Math.max(SMALL_SHEET_PX, fullRatio === undefined ? height - FULL_SHEET_TOP_GAP_PX : Math.round(height * fullRatio)),
   };
 }
 
@@ -107,13 +113,13 @@ export function nextSheetSnap({
  * The nominal snap heights are intended: the lighting panel is long, so its half/full are never capped at a natural
  * height, and small's measured header and safe area differ from the nominal 104 px by a few px only.
  */
-export function lightingVisibleWindow(w: number, h: number, snap: SheetSnap | null, halfRatio = 0.5): VisibleWindow {
+export function lightingVisibleWindow(w: number, h: number, snap: SheetSnap | null, halfRatio = 0.5, fullRatio?: number): VisibleWindow {
   const width = Math.max(w, 1);
   const height = Math.max(h, 1);
   const top = Math.min(0.3, 90 / height);
   if (width >= 768) return { left: 0, right: Math.max(0.3, (width - 528) / width), top, bottom: 1 };
   const covered =
-    snap === null ? 0 : snapHeights(height, halfRatio)[snap] + (snap === 'small' ? LIFTED_BOTTOM_ROW_PX : 0);
+    snap === null ? 0 : snapHeights(height, halfRatio, fullRatio)[snap] + (snap === 'small' ? LIFTED_BOTTOM_ROW_PX : 0);
   const bottom = snap === null ? 0.22 : (height - covered) / height;
   return { left: 0, right: 1, top, bottom: Math.max(top + 0.1, bottom) };
 }

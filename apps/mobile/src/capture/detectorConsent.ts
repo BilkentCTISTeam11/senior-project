@@ -92,5 +92,21 @@ export function nextConsentCard(me: ConsentMe | undefined, declined: Readonly<Re
 
 export const declineKey = (owner: string | undefined, type: DetectorConsentType, version: number) => `${owner ?? ''}:${type}:${version}`;
 
+const WITHDRAWAL_MARGIN_MS = 5 * 60 * 1000; // the CAPTURE purge's skew margin (server time vs the phone's clock)
+
+/**
+ * The cutoff of one DETECTOR withdrawal: scans made before it carry detector data. `withdrawnAt` is a server time and scan ids carry the
+ * phone's clock, so a 5-minute margin is added; a later re-grant caps it, so a scan made under the new consent is never removed.
+ */
+export function withdrawalCutoff(me: ConsentMe | undefined, withdrawnAt: number): number {
+  const regrants = (me?.consents ?? []).filter((c) => c.type === 'DETECTOR' && !c.withdrawnAt && Date.parse(c.grantedAt) > withdrawnAt).map((c) => Date.parse(c.grantedAt));
+  return Math.min(withdrawnAt + WITHDRAWAL_MARGIN_MS, ...regrants);
+}
+/** The latest DETECTOR `withdrawnAt` (ms) of `/me`, or undefined when there is none. */
+export function latestDetectorWithdrawal(me: ConsentMe | undefined): number | undefined {
+  const times = (me?.consents ?? []).filter((c) => c.type === 'DETECTOR' && c.withdrawnAt).map((c) => Date.parse(c.withdrawnAt!)).filter(Number.isFinite);
+  return times.length ? Math.max(...times) : undefined;
+}
+
 /** AsyncStorage key of the last DETECTOR withdrawal whose raw-scan purge ran on this phone (per owner; wiped with the account). */
 export const sweepMarkerKey = (ownerKey: string) => `keyif.detectorSweep.${ownerKey}`;

@@ -49,6 +49,8 @@ const decisions = () => Object.entries(useMatchStore.getState().design?.entries 
 
 beforeEach(async () => {
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  // jsdom has no matchMedia: the sheet would count as a phone, whose collapsed stop shows compact rows. These specs drive the full rows (desktop); the phone is in MatchSheet.phone tests.
+  vi.stubGlobal('matchMedia', (query: string) => ({ matches: true, media: query, addEventListener() {}, removeEventListener() {} }));
   i18n = await testI18n('tr');
   resetMatchQueueForTests();
   mocks.patch.mockReset().mockResolvedValue({ entries: {} });

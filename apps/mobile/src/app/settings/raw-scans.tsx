@@ -107,6 +107,9 @@ function Library({ ownerKey }: { ownerKey: string | undefined }) {
             return (
               <Card key={scan.id} testID={`raw-scan-${scan.id}`} style={{ gap: spacing[3] }}>
                 <Text maxFontSizeMultiplier={MAX_FONT_SCALE} accessibilityRole="header">{date}</Text>
+                {scan.homeCapture && Number.isInteger(scan.homeCapture.index) && (
+                  <Text testID={`raw-scan-home-${scan.id}`} maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('rawScans.homeRoom', { n: scan.homeCapture.index + 1 })}</Text>
+                )}
                 <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>
                   {t('rawScans.size', {
                     size: (scan.bytes / 1024).toLocaleString(i18n.language, {

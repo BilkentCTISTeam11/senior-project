@@ -70,6 +70,9 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
   /// lights (undecidable blocks it). It does NOT apply relabel (spot / plafonyer / chandelier by ceiling gap) or L4 spot repetition, and the
   /// informational reasons `flushReading`, `loneSpot` and `unlocated` never demote: those stay logged until a later step.
   private let c4Enabled: Bool
+  /// M9-7b P1: the depth-measured 3D proxy box in SHADOW mode. Off by default (`RoomProxy.shadowEnabled`), not wired to JS: switched on only by a reviewed change, for the
+  /// scan-day build. On, it logs `clusters[].proxy`, `stats.proxy` and `settings.proxy` and changes no mark, box, crop or placement; off, the raw-scan block is exactly the old one.
+  private let proxyShadow: Bool
   private let room: LiveRoomMailbox
   private var model: MLModel?
   private var labels: [String] = []
@@ -95,6 +98,9 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
   private var depthShadow = RoomDepthShadow()
   private var depthCost: [Double] = [], depthCopy: [Double] = []
   private var depthCopyFailed = 0
+  /// M9-7b P1 (shadow, queue-owned): the per-cluster voxel stores and the per-frame cost of the proxy pass. Reset in `stop()`; never serialised except as box numbers.
+  private var proxyStores = RoomProxyStores()
+  private var proxyCost: [Double] = []
   /// M9-1f B2 surface lane: its own accumulator (not `clusters`), its cost samples and the box mailbox the crop recorder peeks.
   private var surfaceLane = DetectorSurfaceLane()
   private var surfaceCost: [Double] = []
@@ -126,8 +132,9 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
 
   private let modelVersion: String?
   /// `modelVersion` pins the downloaded model JS considers current; nil accepts the newest cached one.
-  init(mode: RoomDetectorMode, classes: [RoomDetectorClass]?, room: LiveRoomMailbox, modelVersion: String? = nil, keyLimits: [String: Int] = [:], c4Enabled: Bool = false) {
-    self.mode = mode; self.room = room; self.modelVersion = modelVersion; self.keyLimits = keyLimits; self.c4Enabled = c4Enabled
+  init(mode: RoomDetectorMode, classes: [RoomDetectorClass]?, room: LiveRoomMailbox, modelVersion: String? = nil, keyLimits: [String: Int] = [:], c4Enabled: Bool = false,
+       proxyShadow: Bool = RoomProxy.shadowEnabled) {
+    self.mode = mode; self.room = room; self.modelVersion = modelVersion; self.keyLimits = keyLimits; self.c4Enabled = c4Enabled; self.proxyShadow = proxyShadow
     classesValid = classes != nil
     modelInfo = ["classCount": NSNull(), "computeUnits": mode == .gpu ? "cpuAndGPU" : "all"]
     self.classes = Dictionary((classes ?? []).map { ($0.cls, $0) }, uniquingKeysWith: { first, _ in first })
@@ -341,7 +348,7 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
         // M9-1d B-shadow, behind the same busy gate and on the same queue; skipped (and counted) when the phone runs hot, a few strided
         // reads per candidate otherwise. Its own cost is logged, and is part of `post`.
         if normal, !depthCandidates.isEmpty {
-          if thermalState == "serious" || thermalState == "critical" { depthShadow.countThermalSkip() }
+          if thermalState == "serious" || thermalState == "critical" { depthShadow.countThermalSkip(); if proxyShadow { proxyStores.countThermalSkip() } }
           else {
             let depthStart = CACurrentMediaTime()
             let openings: [(rect: CGRect, distance: Float)] = (liveScene?.openings ?? []).compactMap { o in
@@ -361,6 +368,8 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
             depthCost.append((CACurrentMediaTime() - depthStart) * 1000)
             if depthRaw != nil || depthSmoothed != nil { depthCopy.append(depthCopyMs) }
             if (hasDepth && depthRaw == nil) || (hasSmoothed && depthSmoothed == nil) { depthCopyFailed += 1 }
+            // M9-7b P1 shadow: the proxy pass right after the B-shadow, same branch (normal tracking, not hot), its own timer (part of `post`).
+            if proxyShadow, let snapshot { runProxyShadow(t: t, camera: cropCamera, raw: depthRaw, candidates: depthCandidates, snapshot: snapshot, objects: liveScene?.objects ?? []) }
           }
         }
         // M9-1f B2 surface lane: after the shadow, on the same queue, behind the same thermal gate. Part of `post`; its own cost is logged.
@@ -381,6 +390,26 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
         if active { deliver?(DetectorOverlayResult(timestamp: t, sensor: geometry.sensor, boxes: overlay, frames: inferred, p95: detectorPercentile(inference, 0.95), count: decoded.count, status: status)) }
       } catch { /* Detection failure cannot fail or stop RoomPlan. */ }
     }
+  }
+  /// On `queue` (M9-7b P1, log-only): the fused shadow candidates become proxy detections, the pass reads the raw depth map for them, and at most once a second the dirty
+  /// stores are fitted. Nothing here reaches a mark, a mailbox or a placement.
+  private func runProxyShadow(t: Double, camera: RoomCropCamera, raw: RoomDepthMap?, candidates: [RoomDepthCandidate], snapshot: PlacementRoom, objects: [RoomColorObject]) {
+    let start = CACurrentMediaTime()
+    var detections: [RoomProxyDetection] = []
+    for c in candidates {
+      guard let index = c.clusterIndex, index < clusters.count else { continue }
+      let cluster = clusters[index]
+      guard cluster.n >= 2 else { continue }
+      detections.append(RoomProxyDetection(id: c.id, clusterId: cluster.clusterId, key: c.key, anchor: cluster.surface.uppercased(), surfaceId: cluster.surfaceId, score: c.score, rect: c.rect,
+        position: cluster.position, radius: detectorClusterRadius(cluster.surface), faceArea: cluster.size.x * cluster.size.y, clusterN: cluster.n, width: cluster.size.x))
+    }
+    let scene = RoomProxyScene(walls: snapshot.walls, floor: snapshot.floor, ceiling: snapshot.ceiling, edges: snapshot.edges, objects: objects)
+    proxyStores.observe(RoomProxyFrame(t: t, camera: camera, raw: raw, detections: detections, scene: scene, fair: thermalState == "fair"))
+    if proxyStores.tickDue(t) {
+      let top = detectorRankOrder(clusters).prefix(RoomProxy.maxStores).map { clusters[$0].clusterId }
+      proxyStores.tick(t: t, topIds: Array(top))
+    }
+    proxyCost.append((CACurrentMediaTime() - start) * 1000)
   }
   /// On `queue`: the best markable clusters (at most 60) as world boxes for the crop recorder. Clusters whose wall cannot be
   /// resolved, structures and openings have none.
@@ -479,7 +508,22 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
       stats["votes"] = votes.statsJSON(rows: voteRows, suppressedRoomPlan: suppressedRoomPlan, costMs: latency(voteCost))
       var block: [String: Any] = ["model": modelInfo, "settings": settings, "stats": stats, "placementDebug": placementDebug.json]
       block["status"] = status as Any? ?? NSNull()
-      block["frames"] = frameLog.rows; block["detections"] = detectionLog.rows; block["clusters"] = rows
+      // M9-7b P1 (shadow only): the proxy box of each cluster with a store next to its row, `stats.proxy` and `settings.proxy`. Switched off, the block has none of them.
+      var clusterRows = rows
+      if proxyShadow {
+        var proxySettings = RoomProxy.settingsJSON
+        proxySettings["shadow"] = true; proxySettings["classesOn"] = classes.values.filter { $0.proxyBox == true }.map(\.cls).sorted()
+        settings["proxy"] = proxySettings; block["settings"] = settings
+        if let frozen = frozenRoom {
+          let scene = RoomProxyScene(walls: liveWalls, floor: frozen.floor, ceiling: frozen.ceiling, edges: frozen.edges, objects: liveObjects)
+          let proxy = proxyStores.snapshot(clusters: marked, mergedInto: plan.mergedInto, scene: scene, liveWalls: liveWalls, costMs: latency(proxyCost), fitCostMs: latency(proxyStores.fitMs))
+          clusterRows = proxyAttachRows(rows, proxy: proxy.rows)
+          stats["proxy"] = proxy.stats
+          // Next to the host's `late` flag: how long the Done refit took on this queue (a slow phone or a -Onone dev build).
+          block["proxySnapshotMs"] = proxy.stats["snapshotMs"] ?? NSNull()
+        } else { stats["proxy"] = ["noRoom": true] as [String: Any] }
+      }
+      block["frames"] = frameLog.rows; block["detections"] = detectionLog.rows; block["clusters"] = clusterRows
       block["camera"] = cameraJSON as Any? ?? NSNull(); block["poses"] = poseLog.rows; block["voteRows"] = voteLog.rows
       block["observations"] = depthLog.rows; block["depthTracks"] = shadow.rows
       block["liveObjects"] = finalObjects; block["liveWalls"] = liveWallRows; block["roomPlanVotes"] = voteRows
@@ -519,6 +563,9 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
       if let since = thermalSince { thermalSeconds[thermalState, default: 0] += max(0, now - since); thermalSince = nil }
     }
   }
+  /// M9-2 H2: runs `completion` on the detector's serial queue after everything queued so far: a model load in flight, a snapshot, and the clearing block of a
+  /// `stop()` called before this. The home pipeline waits on it (off main, bounded) so two rooms' models never load at once.
+  func whenQueueDrained(_ completion: @escaping @Sendable () -> Void) { queue.async(execute: completion) }
   func stop() {
     lock.lock(); stopped = true; ready = false; lock.unlock()
     clusterMailbox.close()
@@ -530,6 +577,7 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
       if let leased { DetectorModelLease.release(leased) }; leased = nil
       model = nil; placementDebug = DetectorPlacementDebug(); labels.removeAll(); clusters.removeAll(); frameLog = DetectorRowLog(capacity: 1500); detectionLog = DetectorRowLog(capacity: 3000); preprocessing.removeAll(); inference.removeAll(); post.removeAll()
       depthLog = DetectorRowLog(capacity: 800); depthShadow = RoomDepthShadow(); depthCost.removeAll(); depthCopy.removeAll(); depthCopyFailed = 0
+      proxyStores = RoomProxyStores(); proxyCost.removeAll()
       surfaceLane = DetectorSurfaceLane(); surfaceCost.removeAll()
       lastLivePlanAt = nil; lastPlanMs = 0; liveStats = RoomLivePlanStats()
       voteLog = DetectorRowLog(capacity: 2000); poseLog = DetectorRowLog(capacity: 1500); cameraJSON = nil; liveObjectSnapshots.removeAll(); lastLiveObjectSnapshot = nil

@@ -9,8 +9,10 @@ import {
   newSessionId,
   readHomeCaptureJSON,
   startHomeCapture,
+  stripHomeCaptureDetector,
   writeHomeCaptureLedger,
 } from '../capture/homeCapture';
+import { onHomeDetectorStripped, stripHomeDetector } from '../capture/homeCaptureControl';
 
 jest.mock('expo', () => ({ requireOptionalNativeModule: jest.fn() }));
 jest.mock('../capabilities', () => ({ capabilityClass: 'A' }));
@@ -86,6 +88,56 @@ it.each(['tr', 'en'])('passes %s labels with the native {placeholders} and every
   expect(labels['error.SCENE_TOO_LARGE']).toBeTruthy();
   expect(Object.values(homeCaptureLabels()).every((value) => !value.startsWith('capture.home'))).toBe(true);
   await i18n.changeLanguage('en');
+});
+
+it('M9-2: sends the detector and mark keys as native options, merges the mark labels into the labels and never sends them as an option', async () => {
+  const mod = fullModule();
+  (requireOptionalNativeModule as jest.Mock).mockReturnValue(mod);
+  await startHomeCapture({
+    ownerKey: 'owner', sessionId: 'abc', homeName: 'Evim', detector: 'ane', detectorClasses: '[]', detectorKeyLimits: '{}', detectorVersion: 'm42', markKeys: '[]',
+    markLabels: { addItem: 'Eşya ekle', cancel: 'MARK CANCEL' },
+  });
+  const [labels, options] = mod.startHomeCapture.mock.calls[0]!;
+  expect(options).toEqual({ ownerKey: 'owner', sessionId: 'abc', homeName: 'Evim', detector: 'ane', detectorClasses: '[]', detectorKeyLimits: '{}', detectorVersion: 'm42', markKeys: '[]' });
+  expect(labels.addItem).toBe('Eşya ekle');
+  expect(labels.cancel).toBe(homeCaptureLabels().cancel);
+  expect(labels.finishRoom).toBeTruthy();
+});
+
+describe('stripHomeCaptureDetector (M9-2 D11, feature-detected)', () => {
+  const withStrip = () => ({ ...fullModule(), stripHomeCaptureDetector: jest.fn().mockResolvedValue(undefined) });
+  it('passes the owner and the cutoff, null without one', async () => {
+    const mod = withStrip();
+    (requireOptionalNativeModule as jest.Mock).mockReturnValue(mod);
+    await stripHomeCaptureDetector('owner', 1234);
+    await stripHomeCaptureDetector('owner');
+    expect(mod.stripHomeCaptureDetector.mock.calls).toEqual([['owner', 1234], ['owner', null]]);
+  });
+  it('is not required for home capture: an older client without it keeps the entry and strips nothing', async () => {
+    (requireOptionalNativeModule as jest.Mock).mockReturnValue(fullModule());
+    expect(isHomeCaptureAvailable()).toBe(true);
+    await expect(stripHomeCaptureDetector('owner', 1)).resolves.toBeUndefined();
+    (requireOptionalNativeModule as jest.Mock).mockReturnValue(null);
+    await expect(stripHomeCaptureDetector('owner')).resolves.toBeUndefined();
+  });
+  it('propagates a native STORAGE_FAILED (the caller retries)', async () => {
+    const mod = withStrip();
+    mod.stripHomeCaptureDetector.mockRejectedValue(Object.assign(new Error('STORAGE_FAILED'), { code: 'STORAGE_FAILED' }));
+    (requireOptionalNativeModule as jest.Mock).mockReturnValue(mod);
+    await expect(stripHomeCaptureDetector('owner', 1)).rejects.toMatchObject({ code: 'STORAGE_FAILED' });
+  });
+  it('stripHomeDetector tells the uploader to forget its room files only after a successful strip', async () => {
+    const mod = withStrip();
+    (requireOptionalNativeModule as jest.Mock).mockReturnValue(mod);
+    const forgotten: string[] = [];
+    const off = onHomeDetectorStripped((owner) => forgotten.push(owner));
+    await stripHomeDetector('owner', 5);
+    expect(forgotten).toEqual(['owner']);
+    mod.stripHomeCaptureDetector.mockRejectedValueOnce(new Error('STORAGE_FAILED'));
+    await expect(stripHomeDetector('owner', 5)).rejects.toThrow('STORAGE_FAILED');
+    expect(forgotten).toEqual(['owner']);
+    off();
+  });
 });
 
 it.each([

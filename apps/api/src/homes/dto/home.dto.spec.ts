@@ -116,6 +116,42 @@ describe('home capture DTOs: the same rules', () => {
   });
 });
 
+describe('M9-2 A1: a home room with the objects the on-device detector found', () => {
+  const room = (capturedObjects: unknown[], extra: Record<string, unknown> = {}) => ({
+    name: 'Oda', ceilingHeight: 2.6, floorPolygon: [[0, 0], [4, 0], [4, 3], [0, 3]], openings: [], capturedObjects,
+    captureKey: ID, levelElevation: 0, levelName: 'Zemin', kind: 'ROOM', x: 0, z: 0, rotationY: 0, elevation: 0,
+    ...extra,
+  });
+  /** What the phone's uploader posts for a detected mark (`normalizeCapture`): no id, no rawCategory, visible, an upright size and a room-frame position. */
+  const detected = (category: string, anchor: string, extra: Record<string, unknown> = {}) => ({
+    category, source: 'DETECTOR', anchor, width: 0.5, depth: 0.5, height: 0.8, position: { x: 1, y: 0, z: 1 }, rotationY: 0, visible: true, userCorrected: false, ...extra,
+  });
+  it('accepts detected floor, wall and ceiling items next to RoomPlan and manual ones, without ids', async () => {
+    const objects = [
+      { category: 'seating.sofa', rawCategory: 'sofa', source: 'ROOMPLAN', width: 2, depth: 0.9, height: 0.8, position: { x: 2, y: 0, z: 1 }, rotationY: 0, visible: true, userCorrected: false },
+      { category: 'textiles.curtain', source: 'MANUAL', anchor: 'WALL', width: 1.4, depth: 0.15, height: 2.4, position: { x: 1, y: 0, z: 0.1 }, rotationY: 0, visible: true, userCorrected: false },
+      detected('decor.plant', 'FLOOR'),
+      detected('climate.radiator', 'WALL', { width: 1, depth: 0.1, height: 0.5, position: { x: 2, y: 0.3, z: 0.05 } }),
+      detected('lighting.chandelier', 'CEILING', { width: 0.6, depth: 0.6, height: 0.6, position: { x: 2, y: 2, z: 1.5 } }),
+    ];
+    expect(await rejected(CaptureHomeRoomDto, room(objects))).toBeNull();
+  });
+  it('accepts 150 objects and refuses 151 (the cap the phone applies, detections last)', async () => {
+    expect(await rejected(CaptureHomeRoomDto, room(Array.from({ length: 150 }, () => detected('decor.plant', 'FLOOR'))))).toBeNull();
+    expect(await rejected(CaptureHomeRoomDto, room(Array.from({ length: 151 }, () => detected('decor.plant', 'FLOOR'))))).not.toBeNull();
+  });
+  it('refuses a client id and the on-device bookkeeping keys on a detected object (ids are minted by the server)', async () => {
+    for (const extra of [{ id: '0190a1b2-0000-7000-8000-000000000001' }, { suggested: true }, { origin: 'detected' }, { score: 0.9 }, { clusterId: ID }, { sourceId: `det:${ID}` }]) {
+      expect(await rejected(CaptureHomeRoomDto, room([detected('decor.plant', 'FLOOR', extra)])), JSON.stringify(extra)).not.toBeNull();
+    }
+  });
+  it('carries no detectionSummary from a home room in this phase: the key is still an ordinary optional one, absent from the phone body', async () => {
+    const body = room([detected('decor.plant', 'FLOOR')]);
+    expect(body).not.toHaveProperty('detectionSummary');
+    expect(await rejected(CaptureHomeRoomDto, body)).toBeNull();
+  });
+});
+
 describe('capture layout: the unplaced item of a resumed session (P3-5 5b S2)', () => {
   const layout = (s: Record<string, unknown>) => ({ levels: [{ elevation: 0, name: 'Zemin' }], spaces: [{ captureKey: ID, placed: false, ...s }], connections: [] });
   const pose = (extra: Record<string, unknown> = {}) => ({ key: ID, x: 1, z: 2, rotationY: 0.5, ...extra });
