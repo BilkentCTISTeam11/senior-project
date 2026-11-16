@@ -208,7 +208,8 @@ export function bandExtent(poly: readonly Vec2[], wall: Pick<WallSegment, 'start
  *   same wall over a tall band block tall members only (the stack rule).
  * - Hard, WALL runs: doors whose top is above the lowest member bottom; windows overlapping the wall-unit band; tall
  *   BASE-run members of the same wall or face.
- * - Soft (`blocks: false`): no-go items (`KITCHEN_NO_GO`) within `NO_GO_WALL_REACH` of the wall: low ones for BASE runs,
+ * - Soft (`blocks: false`): no-go items (`KITCHEN_NO_GO`) within `NO_GO_WALL_REACH` of the wall, or within the run's module
+ *   depth (a corner item on the next wall): low ones for BASE runs,
  *   wall-mounted ones overlapping the wall-unit band for WALL runs; widened by `NO_GO_MARGIN`.
  * - With `planning`: doors widened by `PLANNING_DOOR_MARGIN`, windows by `PLANNING_WINDOW_MARGIN` for WALL runs and
  *   tall units (R8). The engine's own BLOCK margins never change.
@@ -329,7 +330,9 @@ export function runObstaclesIn(layout: RunLayout, index: RunObstacleIndex, opts:
       aMin = Math.min(aMin, a);
       aMax = Math.max(aMax, a);
     }
-    if (wMin > NO_GO_WALL_REACH || wMax < -NO_GO_MARGIN) continue;
+    // A no-go item the run's modules can actually reach counts, not only one within NO_GO_WALL_REACH of the wall: a
+    // combi boiler 0.34 m out on the next wall at a corner meets a 0.35 m wall unit (ITEM_OVERLAP; property sweep #526).
+    if (wMin > Math.max(NO_GO_WALL_REACH, depth) || wMax < -NO_GO_MARGIN) continue;
     if (aMax < -NO_GO_MARGIN || aMin > frame.wallLength + NO_GO_MARGIN) continue;
     const [t0, t1] = toT(aMin, aMax);
     out.push({ t0: t0 - NO_GO_MARGIN, t1: t1 + NO_GO_MARGIN, kind: 'noGo', blocks: false, id: g.item.id });
