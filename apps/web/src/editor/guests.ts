@@ -90,15 +90,21 @@ export function acceptedBy(host: Pick<PlacedItem, 'anchor'>, hostProduct: Editor
  */
 export function cardAcceptedBy(
   hostProduct: Pick<EditorProduct, 'carriesItems' | 'acceptsRecessed' | 'softHostGuests'> | undefined,
-  card: { category: { slug: string } },
+  /** A MOD-8 series card has no category: it is no bedding or soft-host guest, and keeps the pre-66-D behaviour otherwise. */
+  card: { category?: { slug: string } | null },
   /** A replaced guest's own category always stays listed, even when its host no longer accepts it (a legacy guest). */
   ownCategory?: string,
 ): boolean {
   if (!hostProduct) return false;
-  if (ownCategory !== undefined && card.category.slug === ownCategory) return true;
-  // 66-D: a bedding card is listed through the soft-host list only, never through `carriesItems` (the engine's `hostCarriesGuest`).
-  if (hostCarriesGuest(hostProduct, { categorySlug: card.category.slug })) return true;
-  if (hostProduct.softHostGuests?.includes(card.category.slug)) return true;
+  const slug = card.category?.slug;
+  if (slug !== undefined) {
+    if (ownCategory !== undefined && slug === ownCategory) return true;
+    // 66-D: a bedding card is listed through the soft-host list only, never through `carriesItems` (the engine's `hostCarriesGuest`).
+    if (hostCarriesGuest(hostProduct, { categorySlug: slug })) return true;
+    if (hostProduct.softHostGuests?.includes(slug)) return true;
+  } else if (hostProduct.carriesItems === true) {
+    return true;
+  }
   return hostProduct.acceptsRecessed === true && (hostProduct.softHostGuests?.length ?? 0) === 0;
 }
 
