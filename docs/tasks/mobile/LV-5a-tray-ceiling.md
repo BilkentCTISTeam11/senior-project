@@ -183,3 +183,77 @@ ridge; live coaching to look up; ceiling materials.
    to LV-5b (§5.4).
 5. Slopes of 3°–15° are down-class cells → one plane fit over both classes (§4.2).
 6. Wall exclusion unified at 12 cm; wording of the card; both heights on labels (§4, §7).
+
+## 12. Rev 2 — offline first version (2026-11-16)
+
+`apps/mobile/scripts/lv1/lv5a_ceiling.py` (Python, pure core, stdlib only) + `test_lv5a_ceiling.py`; `replay.py <scan> --ceiling [--ceiling-out <file>]` (separate function
+`print_ceiling`, flags taken before the other options). **Every number is provisional**, a named constant of the module. Tested on seeded synthetic grids and run once
+on three real scans of the owner's home (personal exception; nothing of them is in the repo). Spec §3-§5 are otherwise unchanged.
+
+**Method.**
+- **Alignment and floor** are the floor extractor's: `replay.regions_block` decides (consensus gate); `alignment.applied` rebuilds the placement; heights are mm minus
+  `floor.baseOffset`, i.e. above the LOWER floor. Unplaced or no polygon: levels only, LOW.
+- **Cells (§4.1).** Down cells (count >= 3, MAD <= 20 mm; a `mixedDown` cell through its modes), slope cells (count >= 3, MAD <= 40 mm) when the slope class holds more samples
+  than the down class; 1.8-6.0 m above the lower floor, inside the floor polygon grown by 10 cm.
+- **Levels.** Own 1-D KDE (sigma 10 mm; separation max(30 mm, 3 x noise); join +-25 mm, a 3 cm sag of the main ceiling over a room is one level; **16 cells** minimum, not the
+  floor's 100). **Main = the highest level holding >= 200 cells or 20 % of the flat cells.** Patches use the same search over down AND slope cells (an underside a few
+  decimetres wide is read as slope class: depth normals blend with the wall beside it).
+- **Per-wall cross-section (§5.1-5.3).** Each cell goes to its nearest straight wall; walls >= 0.6 m get a profile in 5 cm bins of wall distance (0-1.5 m; bins nearer than
+  5 cm are not read), drops measured against that wall's own main plateau (cells within 5 cm of main), not one global number. States: `flat`, `moulding`, `cove`,
+  `ramp` (FULL slope), `band` (ledge), `lowZone` (the far field 0.9-1.5 m is >= 5 cm low, or the ledge never returns to main), `other` (a rise over 40 cm: soffit, stair),
+  `unobserved` (< 25 % of the along-wall slices have cells).
+- **Moulding vs slope.** The azimuth of the slope class (0 = +Z, session frame, camera-facing normal: LevelGridMath.swift) is rotated into the processed frame and compared with
+  the wall's inward normal. A crown moulding, and the corner blending at every wall-ceiling joint, face the room; a slope that descends from the wall faces the wall. Rule:
+  a rise to main of >= 3 cm within 15 cm of the wall, <= 10 cm high, >= 60 % of its slope cells facing the room = `moulding`, never part of the profile (leading bins lower than
+  the ledge by more than 3 cm are dropped the same way). The L5 control shows the signature: 215 slope cells within 10 cm of the walls, 100 % facing the room, 43 deg median tilt.
+- **Band.** A ledge = a run of bins (1-bin gap) at one drop >= 5 cm (within 3 cm of its median), >= 20 cm wide, starting <= 25 cm from the wall, present on >= 50 % of the observed
+  slices; the inner edge must return to main (a riser's unobserved bins up to 3 are bridged: run 0). Spec §5.3 construction: run = (d90 - d10) / 0.8 and width = d50 + run / 2 at the
+  inner edge; the outer slope starts at the wall at drop 0 (LV-8d), its run = (where the drop reaches 0.9 D) / 0.9. Profile `[{run, drop}]` = `[{run_out, D}, {ledge, D}]`
+  (+ `{run_in, 0}` for a sloped inner edge), checked against the LV-8d §2 rules (`profile_issues`).
+- **Frame (§5.4-5.6).** Band walls are grouped by drop (within 3 cm); the best group is the candidate. Offered only when it holds >= 75 % of the observed perimeter of the walls that
+  read the main ceiling (walls on a lowered zone are not in that test), >= 200 main-level cells lie >= 1 m from every wall and >= 50 % of the perimeter is observed;
+  otherwise `frameCandidate` with the reasons. Confidence is MEDIUM at most (HIGH needs a tape-calibrated real run).
+- **Patches.** Spatial components of every level >= 5 cm below main (1-cell gaps bridged), >= 40 cells (**0.10 m2**, not 0.25: the entrance hanging part is 0.235 m2). >= 2 m2 and
+  >= 0.8 m wide: `lowZones`. Free-standing (no wall within 30 cm) and under 1 m2: `rejected` (lamp, chandelier). Otherwise a `ceilingAreas` candidate with the oriented footprint,
+  `dropMain` and `dropLocal` (the ceiling 0.15-0.6 m around it). `edge` per patch: slope run = (q90 - q10 of the distance to the patch of the samples between 10 and 90 % of the
+  drop) / 0.8, and `gap` = the flat-to-flat width across the step (it includes the riser's shadow).
+- **Chosen deviation (placement).** Wall distances come from the gate's placement (`live` on all three scans), so ledge widths carry its horizontal error (LV-2 Rev 4: up to
+  ~0.36 m on L1). Slope runs and drops do not depend on where the wall line is. Not anchored per wall; the block says so in `reasons`.
+
+**Real scans (heights above the lower floor, tape in brackets).**
+
+| | L1 salon | L2 salon | L5 bedroom (flat control) |
+|---|---|---|---|
+| main ceiling | 2.722 (2.745) | 2.725 (2.745) | 2.512 |
+| other levels, drop below main | 0.100 (7.5 m2), 0.304, 0.556 | 0.091 (6.5 m2), 0.307, 0.545 | none |
+| lowered zone at the frame level | 6.51 m2, 2.7 x 2.7 m, drop 9.9 cm (12-13) | 6.2 m2, drop 8.9 cm | none |
+| slope at the zone's edge to main | run 15.6 cm, rise 9.9 cm (13 x 10-13) | run 11.3 cm, rise 8.9 cm | none |
+| per-wall drop of walls on the zone | 9.2 / 9.6 / 9.6 / 10.9 / 11.8 / 12.2 cm (spread 3.0) | 8.3 / 9.3 / 12.0 cm (spread 3.7) | none |
+| ledge width (64) | not resolved (see below) | not resolved | none |
+| moulding at main-height walls | 1 wall: 5.4 cm rise within 5 cm, 100 % facing room | 2 walls: 7.4 and 3.6 cm | none |
+| frame offered | no: bands of one drop on 5 % of the observed perimeter | no: no band wall | no |
+| entrance hanging part | drop 30.4 cm (30-31), 0.872 x 0.268 m (0.885 x 0.265), 0.19 m2, wall contact 0.76, MEDIUM | 30.7 cm, 0.894 x 0.246, 0.19 m2, contact 1.0, MEDIUM | none |
+| walls: states | 1 band (the hanging part), 3 flat, 1 moulding, 6 lowZone, 1 other, 3 unobserved | 2 flat, 2 moulding, 3 lowZone, 2 cove, 1 ramp, 2 other, 1 unobserved | 4 flat |
+| unobserved share of the floor polygon | 0.30 | 0.39 | 0.32 |
+| confidence | MEDIUM | MEDIUM | MEDIUM |
+
+The 237-238 level of the scans (2.418 here) is the hanging part's underside, consistent with the entrance floor being the raised side (+30): 2.418 is then 2.12 above it (tape 2.15) and the drop below the
+local ceiling is the tape's 30 cm. Its footprint is mostly slope-class cells (76 cells, 22 % slope) at one plateau height.
+
+**What the scans say about the tape.** The lowered level (drop 9-12 cm) and the slope (11-16 cm run, 9-10 cm rise) match the tape, but they belong to a 6+ m2 lowered ZONE whose
+edge to the main ceiling is the slope; no wall shows the sequence slope from the wall, 64 cm ledge, return to main. The walls at main height (3 on L1) show a moulding or nothing. Under
+spec §5.4 this is not a frame. Either the tape's "frame" is this zone (its ledge being 2.7 m, not 64 cm wide), or the ledge is on walls the scans see only partly (cells nearer another
+wall are not in a wall's profile; a ledge between two walls under 1.3 m apart is cut): the data cannot say which.
+
+**Tests (synthetic, seeded; `test_lv5a_ceiling.py`).** Flat (nothing); moulding only (the separation evidence: `moulding` on >= 3 walls, no frame, no area); tray with a vertical riser
+(profile `[{0, D}, {L, D}]`, D +-2 cm, L +-8 cm); the owner's form with a moulding at the wall (run 13 +-6 cm, ledge 64 +-10 cm, drop 12 +-2 cm); chamfered inner edge (3 entries);
+bulkhead strip (one area, drop 25 +-3 cm, no frame); chandelier (rejected as free-standing, no frame); noise 8-9 mm with 15 % dropouts (frame kept; flat room stays empty); 3/4 of the
+ceiling unobserved (no frame, LOW); `profile_issues` per LV-8d code; cell/level units; unplaced and no-grid blocks; `--ceiling` and `--ceiling-out` (and its guards) through the CLI.
+
+**Gaps before ceilingFrame.profile can be filled from a scan.**
+1. The salon gives no frame: the ledge width and the wall-to-main sequence are unresolved. Needs the tape of which walls carry the ledge and a scan that looks up along the walls.
+2. Wall attribution is by nearest wall: a band between close walls is cut at half the distance; consider a strip-based profile with the opposite wall excluded.
+3. Horizontal placement (live fit) is not anchored per wall; widths are +-0.1-0.4 m until the on-device matcher fix (LV-2 Rev 5) is verified on a new scan.
+4. The riser's shadow (25 cm of unobserved cells) hides the inner edge: `gap` includes it, `run` reads the intermediate samples only (a vertical step has none).
+5. Frame or area, not both (§6): this scan would send the zone/hanging part as areas, the single `ceilingAreas` slot takes one.
+6. The slope class exists in DEBUG only (LV-1c); the production sampler must carry it (§3) with the azimuth for the moulding rule.

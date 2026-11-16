@@ -36,6 +36,9 @@ Option of the floor extractor (LV-2a, lv2_floor.py next to this file; LV-2 secti
   --regions             appends "== 5. regions": the `architecture` block (version 1, floor section "lv2-1") as JSON, then a short summary;
                         provisional thresholds, SYNTHETIC-tested only. --refine selects the refined placement as for the other sections.
   --regions-out <file>  writes the same block to a file (never over the scan; needs --regions).
+  --ceiling             appends "== 6. ceiling": the LV-5a `ceiling` block (lv5a_ceiling.py: main ceiling, lowered zones, per-wall cross-sections, frame
+                        profile, ceilingAreas candidates) as JSON, then a short summary; same alignment decision as --regions; provisional thresholds.
+  --ceiling-out <file>  writes that block to a file (never over the scan; needs --ceiling).
 
 Grid sections read when present (old scans have none and work unchanged): grid.mixedUp / grid.mixedDown {row, lowMm, lowMadMm, lowN,
 highMm, highMadMm, highN} and grid.slope {row, count, medianMm, madMm, tiltDeciDeg, azimuthDeg}; `row` indexes the cell columns.
@@ -1361,6 +1364,52 @@ def print_regions(raw, refine, out_path):
         print("block written to %s" % out_path)
 
 
+def _take_ceiling_args(argv):
+    """LV-5a: (argv without --ceiling / --ceiling-out <file>, ceiling flag, out path); kept apart from VALUE_OPTIONS so the other options are untouched."""
+    out, flag, path, i = [], False, None, 0
+    while i < len(argv):
+        if argv[i] == "--ceiling":
+            flag = True
+        elif argv[i] == "--ceiling-out":
+            if i + 1 >= len(argv) or argv[i + 1].startswith("--"):
+                raise SystemExit("--ceiling-out needs a value")
+            path, i = argv[i + 1], i + 1
+        else:
+            out.append(argv[i])
+        i += 1
+    if path and not flag:
+        raise SystemExit("--ceiling-out needs --ceiling")
+    return out, flag, path
+
+
+def print_ceiling(raw, refine, out_path):
+    """LV-5a: `--ceiling`: the ceiling block of lv5a_ceiling.py as JSON and a short summary; --ceiling-out writes the block to a file."""
+    import importlib.util
+    here = os.path.dirname(os.path.abspath(__file__))
+    path = os.path.join(here, "lv5a_ceiling.py")
+    if not os.path.isfile(path):
+        raise SystemExit("replay.py: --ceiling needs lv5a_ceiling.py next to it (not found: %s)" % path)
+    spec = importlib.util.spec_from_file_location("lv5a_ceiling", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    block, diag = mod.ceiling_block(raw, True if refine else None)
+    print("\n== 6. ceiling (LV-5a, provisional thresholds; analysis %s)" % mod.ANALYSIS)
+    print(json.dumps(block, sort_keys=True, separators=(",", ":")) if block is not None else "null  (block dropped: %s)" % diag.get("notes"))
+    if diag.get("error"):
+        print("extractor error: %s" % diag["error"])
+    if block is not None and block.get("main"):
+        fit = block.get("frameFit")
+        print("main ceiling %.2f m above the lower floor, %d lowered zone(s), %d area candidate(s), %d rejected, wall states %s, frame %s, confidence %s" % (
+            block["main"]["height"], len(block["lowZones"]), len(block["areas"]), len(block["rejected"]), block.get("wallStates"),
+            ("profile %s" % fit["profile"]) if fit else "none", block["confidence"]))
+        for r in block["reasons"]:
+            print("  - %s" % r)
+    if out_path and block is not None:
+        with open(out_path, "w", encoding="utf-8") as f:
+            json.dump(block, f, sort_keys=True, indent=1)
+        print("block written to %s" % out_path)
+
+
 def print_registration(level):
     reg = level.get("registration") or {}
     lp = get(level, "placement", "liveToProcessed") or {}
@@ -1388,6 +1437,7 @@ def print_registration(level):
 
 
 def main(argv):
+    argv, ceiling, ceiling_out = _take_ceiling_args(argv)
     args, i = [], 0
     while i < len(argv):  # "--profile -1,2,3,4" would look like an option to argparse-style parsers; accept both forms
         if argv[i] in VALUE_OPTIONS:
@@ -1416,6 +1466,10 @@ def main(argv):
         raise SystemExit("--rise, --tape and --patches-out need --stairs")
     if regions_out and not regions:
         raise SystemExit("--regions-out needs --regions")
+    if ceiling_out:   # LV-5a: same guard as --regions-out
+        real = os.path.realpath(ceiling_out)
+        if os.path.realpath(paths[0]) == real or os.path.isdir(real) or not os.access(os.path.dirname(real), os.W_OK):
+            raise SystemExit("--ceiling-out: %s cannot be written (the scan itself, a folder, or no writable folder)" % ceiling_out)
     if regions_out:   # never over the scan, and the folder must be writable (checked before anything is computed)
         real = os.path.realpath(regions_out)
         if os.path.realpath(paths[0]) == real or os.path.isdir(real) or not os.access(os.path.dirname(real), os.W_OK):
@@ -1463,6 +1517,8 @@ def main(argv):
             print_stairs(level, raw, cells, cell, xf, refined, rise, tape, out_arg, placed)
         if regions:
             print_regions(raw, refine, regions_out)
+        if ceiling:
+            print_ceiling(raw, refine, ceiling_out)
         return
     base = levels[0][0]
     print("level  height(cm rel. base)  cells  area(m2)  [absolute rel. processed floor %.1f cm]" % (base / 10))
@@ -1508,6 +1564,8 @@ def main(argv):
         print_stairs(level, raw, cells, cell, xf, refined, rise, tape, out_arg, placed)
     if regions:
         print_regions(raw, refine, regions_out)
+    if ceiling:
+        print_ceiling(raw, refine, ceiling_out)
 
 
 if __name__ == "__main__":
