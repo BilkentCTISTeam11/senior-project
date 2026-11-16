@@ -1,0 +1,64 @@
+{
+  "schemaVersion": 1,
+  "revision": "cv224-carsaf-1",
+  "note": "CV2-24 step 4i0 (spec CV2-24 rev 15 4.2b.5-4.2b.7, D15, D20, architect F9/F17/F19): the fitted-sheet leaf `carsaf` (Çarşaf), its placement rule and the widening of the two bed soft hosts. A versioned sibling of catalog-cv222-tree-v1.json and category-soft-host-v2.json, which stay byte-identical. The category is created HIDDEN (A12: it leaves the public tree) so the release has no visible effect before the engine step 4k; flipping it ACTIVE is a later owner go. `guestRules` and `slotKinds` are DATA ONLY: no DB column carries them (the engine step 4k and the drape-v4 rules table of step 4j read them); the database only gets the category, its placement rule and the two soft-host rows. Never edit after release; add a v2 file instead.",
+  "category": {
+    "slug": "carsaf",
+    "parentSlug": "dekorasyon",
+    "name": "Çarşaf",
+    "nameEn": "Fitted Sheets",
+    "sortOrder": 14,
+    "roomTypes": ["BEDROOM", "KIDS", "HOSPITALITY"],
+    "status": "HIDDEN",
+    "leaf": {
+      "role": "object",
+      "anchors": ["SURFACE"],
+      "defaultFixture": "NONE",
+      "carriesItems": false,
+      "softHost": null,
+      "originRules": {
+        "surface": {
+          "renoda-fixture": "bottom-centre"
+        }
+      }
+    }
+  },
+  "softHosts": {
+    "yatak": {
+      "from": { "guests": ["kirlent", "yastik", "yorgan-nevresim", "yatak-ortusu", "battaniye"], "seatFraction": 0.45 },
+      "to": { "guests": ["kirlent", "yastik", "yorgan-nevresim", "yatak-ortusu", "battaniye", "carsaf"], "seatFraction": 0.45 }
+    },
+    "cocuk-karyolasi": {
+      "from": { "guests": ["kirlent", "yastik", "yorgan-nevresim", "yatak-ortusu", "battaniye"], "seatFraction": 0.45 },
+      "to": { "guests": ["kirlent", "yastik", "yorgan-nevresim", "yatak-ortusu", "battaniye", "carsaf"], "seatFraction": 0.45 }
+    }
+  },
+  "slotKinds": {
+    "yastik": "pillow",
+    "carsaf": "sheet",
+    "yorgan-nevresim": "top",
+    "battaniye": "top"
+  },
+  "guestRules": {
+    "carsaf": {
+      "slotKind": "sheet",
+      "layer": 0,
+      "lift": false,
+      "skinM": 0.007,
+      "headOffsetM": 0,
+      "drape": { "side": 0, "foot": 0, "down": "boundsHeight - skinM" },
+      "supportMarginM": { "w": 0.014, "l": 0.014 },
+      "builtForMattressM": 0.235,
+      "colourways": [
+        "ranforce-beyaz",
+        "ranforce-gri",
+        "ranforce-bej",
+        "ranforce-toz-pembe",
+        "saten-ekru",
+        "saten-antrasit",
+        "cizgili-lacivert-beyaz",
+        "keten-haki"
+      ]
+    }
+  }
+}

@@ -5,6 +5,9 @@
  *
  *   DATABASE_URL=postgresql://...@localhost:<port>/<any> node apps/api/test/run-catalog-soft-host-v2.cjs
  *
+ * CV2-24 step 4i0 note: the migration 20261119120000_catalog_carsaf_leaf runs AFTER v2 and widens yatak and cocuk-karyolasi, so the head-built database (A) holds the
+ * carsaf `to` rows there; this runner still proves v2 on the chain truncated before both (B, C, D) and checks that head = pre-carsaf + carsaf (A0).
+ *
  * Writes ONLY scratch databases named `shv2_<8 hex>` that this process creates and drops (it refuses any other name). DATABASE_URL only
  * supplies a local host, port and credentials; no named database is ever opened. No HTTP server, Redis or storage client.
  *
@@ -26,6 +29,7 @@ const { createRequire } = require('node:module');
 const { resolve, join } = require('node:path');
 
 const V2 = '20261112120000_catalog_soft_host_v2';
+const V3 = '20261119120000_catalog_carsaf_leaf'; // CV2-24 step 4i0 (run-catalog-carsaf.cjs): sorts after v2 and widens yatak / cocuk-karyolasi by `carsaf`
 const apiRoot = resolve(__dirname, '..');
 const repoRoot = resolve(apiRoot, '../..');
 const req = createRequire(join(apiRoot, 'package.json'));
@@ -79,6 +83,9 @@ const sql = readFileSync(join(migrationRoot, V2, 'migration.sql'), 'utf8');
 const inverse = sql.split('\n').filter((l) => l.startsWith('--| ')).map((l) => l.slice(4)).join('\n');
 const frozen = JSON.parse(readFileSync(join(apiRoot, 'prisma/seed/category-soft-host-v2.json'), 'utf8')).hosts;
 const TO = Object.fromEntries(Object.entries(frozen).map(([s, h]) => [s, { guests: h.to.guests, fraction: h.to.seatFraction }]));
+// after 4i0 the head-built database holds the carsaf `to` rows on the two bed hosts; the v2 `to` rows stay the contract of the pre-carsaf state
+const CARSAF_TO = Object.fromEntries(Object.entries(JSON.parse(readFileSync(join(apiRoot, 'prisma/seed/catalog-cv224-carsaf-v1.json'), 'utf8')).softHosts).map(([s, h]) => [s, { guests: h.to.guests, fraction: h.to.seatFraction }]));
+const HEAD_TO = { ...TO, ...CARSAF_TO };
 const FROM = Object.fromEntries(Object.entries(frozen).map(([s, h]) => [s, h.from ? { guests: h.from.guests, fraction: h.from.seatFraction } : { guests: [], fraction: null }]));
 // CV2-22 M2 (before v2 in the chain) gives its own leaves soft hosts (today `banket`, kirlent 0.45): they are expected beside the six hosts and are never touched by v2.
 const cv222 = JSON.parse(readFileSync(join(apiRoot, 'prisma/seed/catalog-cv222-tree-v1.json'), 'utf8')).categories.filter((c) => c.leaf && c.leaf.softHost);
@@ -96,31 +103,43 @@ async function main() {
   const pre = mkdtempSync(join(tmpdir(), 'shv2-mig-'));
   tmpDirs.push(pre);
   for (const d of readdirSync(migrationRoot, { withFileTypes: true })) {
-    if (d.name === V2) continue;
+    if (d.name === V2 || d.name === V3) continue;
     cpSync(join(migrationRoot, d.name), join(pre, d.name), { recursive: true });
+  }
+  const preCarsaf = mkdtempSync(join(tmpdir(), 'shv2-mig2-'));
+  tmpDirs.push(preCarsaf);
+  for (const d of readdirSync(migrationRoot, { withFileTypes: true })) {
+    if (d.name === V3) continue;
+    cpSync(join(migrationRoot, d.name), join(preCarsaf, d.name), { recursive: true });
   }
   // A: head-built
   const A = await scratch();
   const dA = deploy(A.name, migrationRoot);
   must(dA.status === 0, `A: migrate deploy failed:\n${dA.out.slice(-1500)}`);
-  must(sortObj(toObj(await rows(A.db, RULES))) === sortObj({ ...TO, ...OTHER }), `A: soft-host rules are not the frozen to rules: ${JSON.stringify(await rows(A.db, RULES))}`);
-  log('PASS A1 empty -> head: exactly the six hosts hold the frozen `to` rules (plus the CV2-22 leaves\' own soft hosts)');
+  must(sortObj(toObj(await rows(A.db, RULES))) === sortObj({ ...HEAD_TO, ...OTHER }), `A: soft-host rules are not the frozen to rules: ${JSON.stringify(await rows(A.db, RULES))}`);
+  log('PASS A1 empty -> head: exactly the six hosts hold the frozen `to` rules, yatak and cocuk-karyolasi the carsaf `to` rules (plus the CV2-22 leaves\' own soft hosts)');
+  const A0 = await scratch();
+  const dA0 = deploy(A0.name, preCarsaf);
+  must(dA0.status === 0, `A0: the chain without carsaf failed:\n${dA0.out.slice(-1500)}`);
+  must(sortObj(toObj(await rows(A0.db, RULES))) === sortObj({ ...TO, ...OTHER }), 'A0: the chain without carsaf does not hold the v2 `to` rules');
+  const fpA0 = (await rows(A0.db, FP))[0];
+  log('PASS A0 the chain without 4i0 holds exactly the v2 `to` rules');
   const again = deploy(A.name, migrationRoot);
   must(again.status === 0 && /No pending migrations to apply/.test(again.out), `A: the second migrate deploy is not a no-op:\n${again.out.slice(-600)}`);
   log('PASS A2 second `prisma migrate deploy` applies nothing');
   const fpA = (await rows(A.db, FP))[0];
   const ts0 = JSON.stringify(await rows(A.db, 'SELECT category_id, updated_at FROM category_placement_rules ORDER BY category_id'));
   await tx(A.db, sql);
-  must(summary(A.db) === 'catalog_soft_host_v2: written 0, already 6, kept 0', `A: the v2 body re-run is not a no-op: ${summary(A.db)}`);
+  must(summary(A.db) === 'catalog_soft_host_v2: written 0, already 4, kept 2', `A: the v2 body re-run on head is not a no-op: ${summary(A.db)}`);
   must(JSON.stringify((await rows(A.db, FP))[0]) === JSON.stringify(fpA), 'A: the re-run changed rules');
   must(JSON.stringify(await rows(A.db, 'SELECT category_id, updated_at FROM category_placement_rules ORDER BY category_id')) === ts0, 'A: the re-run touched updated_at');
-  log('PASS A3 the v2 body re-run: written 0, already 6, kept 0; rules and updated_at unchanged');
+  log('PASS A3 the v2 body re-run on head: written 0, already 4, kept 2 (the two bed hosts now hold the later carsaf rules); rules and updated_at unchanged');
   const merged = spawnSync(tsxBin, ['-e', "import('./prisma/seed/catalog.ts').then((m) => process.stdout.write(JSON.stringify(m.softHostRulesMerged())))"], { cwd: apiRoot, encoding: 'utf8' });
   must(merged.status === 0, `A: cannot load softHostRulesMerged: ${merged.stderr}`);
   const seedRules = JSON.parse(merged.stdout);
-  must(sortObj(Object.fromEntries(Object.entries(seedRules).map(([s, r]) => [s, { guests: r.guests, fraction: r.seatFraction }]))) === sortObj(TO), 'A: softHostRulesMerged differs from the six migrated hosts');
+  must(sortObj(Object.fromEntries(Object.entries(seedRules).map(([s, r]) => [s, { guests: r.guests, fraction: r.seatFraction }]))) === sortObj(HEAD_TO), 'A: softHostRulesMerged differs from the six migrated hosts');
   const migrated = toObj(await rows(A.db, RULES));
-  for (const s of Object.keys(TO)) must(JSON.stringify(migrated[s]) === JSON.stringify(TO[s]), `A: ${s} differs`);
+  for (const s of Object.keys(HEAD_TO)) must(JSON.stringify(migrated[s]) === JSON.stringify(HEAD_TO[s]), `A: ${s} differs`);
   log('PASS A4 softHostRulesMerged (dev seed) equals the migrated state');
 
   // B: pre-v2
@@ -134,8 +153,8 @@ async function main() {
   log('PASS B1 pre-v2: the five v1 hosts hold their v1 rules (plus the CV2-22 leaves), cocuk-karyolasi has a rule row with both columns empty');
   await tx(B.db, sql);
   must(summary(B.db) === 'catalog_soft_host_v2: written 6, already 0, kept 0', `B: first run: ${summary(B.db)}`);
-  must(JSON.stringify((await rows(B.db, FP))[0]) === JSON.stringify(fpA), 'B: pre-v2 + v2 differs from the head-built database');
-  log('PASS B2 pre-v2 + v2 -> written 6; equals the head-built database (S6-style parity)');
+  must(JSON.stringify((await rows(B.db, FP))[0]) === JSON.stringify(fpA0), 'B: pre-v2 + v2 differs from the chain without carsaf');
+  log('PASS B2 pre-v2 + v2 -> written 6; equals the chain-without-carsaf database (S6-style parity)');
   await tx(B.db, inverse);
   must(JSON.stringify((await rows(B.db, FP))[0]) === JSON.stringify(fpPre), 'B: the inverse did not restore the pre state');
   await tx(B.db, inverse);

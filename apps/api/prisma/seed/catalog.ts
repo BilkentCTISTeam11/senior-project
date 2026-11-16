@@ -8,6 +8,7 @@ import { seedRoomTemplates } from '../../src/bootstrap/roomTemplates';
 import { recessHostSlugs } from '../scripts/genCategoryRecess';
 import { softHostRules, type SoftHostRules } from '../scripts/genCategorySoftHost';
 import { softHostRulesV2To } from '../scripts/genCategorySoftHostV2';
+import { carsafSoftHostTo } from '../scripts/genCatalogCarsaf';
 import { RETIRED_CATEGORY_SUCCESSORS } from './retired-categories';
 import { readFile, stat } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
@@ -411,9 +412,12 @@ export async function seedCategories(
   console.log(`categories: ${categories.length} upserted`);
 }
 
-/** CV2-24: the dev-seed soft-host rules = v1, then the v2 `to` row of each v2 host wins (what the v2 migration leaves on a migrated database). */
+/**
+ * CV2-24: the dev-seed soft-host rules = v1, then the v2 `to` row of each v2 host wins (what the v2 migration leaves on a migrated database), then the
+ * 4i0 `carsaf` rows of the two bed hosts (what migration 20261119120000_catalog_carsaf_leaf leaves).
+ */
 export function softHostRulesMerged(): SoftHostRules {
-  return { ...softHostRules(), ...softHostRulesV2To() };
+  return { ...softHostRules(), ...softHostRulesV2To(), ...carsafSoftHostTo() };
 }
 
 /**

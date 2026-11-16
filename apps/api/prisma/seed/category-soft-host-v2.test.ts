@@ -10,6 +10,7 @@ import {
   softHostV2MigrationPath,
   softHostRulesV2To,
 } from '../scripts/genCategorySoftHostV2';
+import { carsafSoftHostTo } from '../scripts/genCatalogCarsaf';
 import { cv222Tree } from '../scripts/genCatalogCv222Tree';
 import { seedPlacementRules, softHostRulesMerged } from './catalog';
 
@@ -36,10 +37,11 @@ describe('CV2-24 soft-host v2 migration (pure, no database)', () => {
     expect(sha(resolve(__dirname, 'category-soft-host-v1.json'))).toBe('fdc798dce023a14e994d6737b9f7d3a3ef1316b8bc956d934b22f60dc89db3d5');
     expect(sha(resolve(__dirname, '../scripts/genCategorySoftHost.ts'))).toBe('f038ee458970d475524696aa7dbd23f8c9b38da385fc835960a3395930225d32');
   });
-  it('sorts after every other migration directory', () => {
+  it('sorts after the migrations it builds on (CV2-22 W0b; later migrations, e.g. the CV2-24 carsaf leaf, may follow)', () => {
     const names = readdirSync(resolve(__dirname, '../migrations'), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).sort();
-    expect(names.at(-1)).toBe(SOFT_HOST_V2_MIGRATION);
-    expect(names).toContain('20261110120200_catalog_cv222_widening');
+    const at = names.indexOf(SOFT_HOST_V2_MIGRATION);
+    expect(at).toBeGreaterThan(names.indexOf('20261110120200_catalog_cv222_widening'));
+    expect(names.indexOf('20261110120200_catalog_cv222_widening')).toBeGreaterThanOrEqual(0);
   });
   it('has the guard SQL: lock timeout, equals-from UPDATE only, no other DDL/DML', () => {
     const c = code();
@@ -103,11 +105,12 @@ describe('CV2-24 soft-host v2 migration (pure, no database)', () => {
 });
 
 describe('CV2-24 the dev seed equals the migrated state', () => {
-  it('softHostRulesMerged is v1 with the v2 `to` rows winning', () => {
+  it('softHostRulesMerged is v1 with the v2 `to` rows winning, then the 4i0 carsaf rows of the two bed hosts', () => {
     const merged = softHostRulesMerged();
     expect(Object.keys(merged).sort()).toEqual(['berjer', 'cocuk-karyolasi', 'kanepe', 'koltuk', 'moduler-kanepe', 'yatak']);
-    expect(merged).toEqual({ ...softHostRules(), ...softHostRulesV2To() });
-    expect(merged.yatak).toEqual({ guests: ['kirlent', ...BEDDING], seatFraction: 0.45 });
+    expect(merged).toEqual({ ...softHostRules(), ...softHostRulesV2To(), ...carsafSoftHostTo() });
+    expect(merged.yatak).toEqual({ guests: ['kirlent', ...BEDDING, 'carsaf'], seatFraction: 0.45 });
+    expect(merged['cocuk-karyolasi']).toEqual({ guests: ['kirlent', ...BEDDING, 'carsaf'], seatFraction: 0.45 });
     expect(merged.berjer).toEqual({ guests: ['kirlent', 'battaniye'], seatFraction: 0.44 });
   });
   it('seedPlacementRules writes the merged rules, and the migration VALUES list the same `to` rows', async () => {
@@ -129,7 +132,9 @@ describe('CV2-24 the dev seed equals the migrated state', () => {
         [m[2]!.split(',').map((g) => g.trim().replaceAll("'", '')), Number(m[3])],
       ]),
     );
-    expect(fromSeed).toEqual(fromSql);
+    // the two bed hosts also hold the 4i0 guest `carsaf` in the seed (migration 20261119120000_catalog_carsaf_leaf widens them after v2)
+    const widened = Object.fromEntries(Object.entries(fromSql).map(([slug, [guests, fraction]]) => [slug, slug === 'yatak' || slug === 'cocuk-karyolasi' ? [[...(guests as string[]), 'carsaf'], fraction] : [guests, fraction]]));
+    expect(fromSeed).toEqual(widened);
     expect(Object.keys(fromSeed)).toHaveLength(6);
     expect(rows.find((r) => r.categoryId === 'ranza')).not.toHaveProperty('softHostGuests');
   });
