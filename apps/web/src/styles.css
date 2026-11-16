@@ -54,21 +54,23 @@
   --tool-rail-clearance: 68px;
 }
 
-/* Renoda AI launcher (floating button on browse, search and product pages): the panel's copper -> sage palette in its dark
-   stops, so white text passes AA on every stop (white on #a85f3f = 4.8:1, on #47664a = 6.3:1). A soft top highlight gives it
-   depth; hover shifts the gradient instead of swapping the colour. */
+/* Renoda AI launcher (floating button on browse, search and product pages): the same family as the full-page New chat button.
+   Solid emerald-600 glass (white on #47664a = 6.3:1), an internal sheen that fades out before the edge (never a rim line), and
+   a soft neutral shadow; no gradient, no coloured glow. */
 .ai-launcher {
-  background-image:
-    linear-gradient(to bottom, color-mix(in srgb, white 18%, transparent), transparent 55%),
-    linear-gradient(120deg, var(--color-ai-bubble) 0%, var(--color-emerald-600) 100%);
-  background-size: 100% 100%, 160% 100%;
-  background-position: 0 0, 0% 0;
-  box-shadow: 0 8px 20px -6px color-mix(in srgb, var(--color-ai-bubble) 55%, transparent), inset 0 1px 0 color-mix(in srgb, white 25%, transparent);
-  transition: background-position 300ms ease, box-shadow 300ms ease, transform 150ms ease;
+  background-color: rgb(71 102 74 / 0.96);
+  background-image: linear-gradient(to bottom, rgb(255 255 255 / 0.14), transparent 60%);
+  -webkit-backdrop-filter: blur(18px) saturate(180%);
+  backdrop-filter: blur(18px) saturate(180%);
+  box-shadow: 0 8px 22px -8px rgb(31 27 22 / 0.32), 0 2px 4px rgb(31 27 22 / 0.1);
+  transition: background-color 200ms ease, box-shadow 200ms ease, transform 150ms ease;
 }
-.ai-launcher:hover { background-position: 0 0, 100% 0; box-shadow: 0 10px 24px -6px color-mix(in srgb, var(--color-emerald-600) 60%, transparent), inset 0 1px 0 color-mix(in srgb, white 25%, transparent); }
+.ai-launcher:hover {
+  background-color: rgb(58 86 62 / 0.98);
+  box-shadow: 0 10px 26px -8px rgb(31 27 22 / 0.36), 0 2px 4px rgb(31 27 22 / 0.1);
+}
 .ai-launcher:active { transform: scale(0.97); }
-@media (prefers-reduced-motion: reduce) { .ai-launcher { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .ai-launcher { transition: none; } .ai-launcher:active { transform: none; } }
 
 /* Renoda AI panel header: warm sand/copper into soft sage, with a pale glow behind the room illustration. Text on it is
    ink-950/ink-900/ink-700 (>= 7:1 on every stop). Light theme only; the app has no dark mode. */
