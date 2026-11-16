@@ -9,8 +9,8 @@ N = {'LEFT': (-1, 0), 'RIGHT': (1, 0), 'FRONT': (0, 1)}
 def mod(name, kind):
     r = rows[name]; w, d = r['bbox_blender'][0], r['bbox_blender'][1]
     c = {}
-    if kind in ('ARM_LEFT', 'ARMLESS', 'CHAISE'): c['R'] = ('RIGHT', (w / 2, -d / 2))
-    if kind in ('ARM_RIGHT', 'ARMLESS', 'CHAISE'): c['L'] = ('LEFT', (-w / 2, -d / 2))
+    if kind in ('ARM_LEFT', 'ARMLESS', 'CHAISE', 'CONSOLE'): c['R'] = ('RIGHT', (w / 2, -d / 2))
+    if kind in ('ARM_RIGHT', 'ARMLESS', 'CHAISE', 'CONSOLE'): c['L'] = ('LEFT', (-w / 2, -d / 2))
     if kind == 'CORNER':      # right-back corner: open left + open front (front mates a LEFT)
         c['L'] = ('LEFT', (-w / 2, -d / 2)); c['F'] = ('FRONT', (w / 2, d / 2))
     if kind == 'CORNER_SOFA_L':   # arm left, integrated corner right

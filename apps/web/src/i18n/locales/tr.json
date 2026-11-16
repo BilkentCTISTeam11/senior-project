@@ -1518,7 +1518,7 @@
       "ASSET_NOT_FAILED": "Bu iş artık hatalı değil.",
       "ASSET_NOT_RETRYABLE": "Bu işin kaynak dosyası yok; yeni yükleme gerekiyor.",
       "MODULAR_SLUG_TAKEN": "Bu URL anahtarı başka bir sistemde kullanılıyor.",
-      "MODULAR_CATEGORY_INVALID": "Kategori, Modüler kanepe veya onun alt kategorisi olmalı.",
+      "MODULAR_CATEGORY_INVALID": "Kategori, seçilen türün kökü (kanepe için Modüler kanepe, raf sistemi için Depolama) veya onun alt kategorisi olmalı.",
       "MODULAR_VENDOR_INVALID": "Bu vendor bulunamadı.",
       "MODULAR_STATUS_INVALID": "Sistem bu duruma geçemez. Nedenler aşağıda.",
       "MODULAR_PAYLOAD_INVALID": "Revizyon geçerli değil. Nedenler aşağıda.",
@@ -2510,6 +2510,7 @@
       },
       "rev": "Rev {{rev}}",
       "coveragePresets": "Bozulacak hazır düzenler: {{presets}}",
+      "kinds": { "SOFA": "Kanepe", "STORAGE": "Raf / depolama", "WARDROBE": "Gardırop" },
       "moduleTypes": {
         "ARM_LEFT": "Sol kollu",
         "ARM_RIGHT": "Sağ kollu",
@@ -2518,7 +2519,10 @@
         "CORNER_SOFA_LEFT": "Köşe kanepe (sol kol)",
         "CORNER_SOFA_RIGHT": "Köşe kanepe (sağ kol)",
         "CHAISE": "Şezlong",
-        "OTTOMAN": "Puf"
+        "CONSOLE": "Ara sehpa (konsol)",
+        "OTTOMAN": "Puf",
+        "UNIT": "Ünite",
+        "CORNER_UNIT": "Köşe ünite"
       },
       "sides": {
         "LEFT": "sol",
@@ -2554,7 +2558,10 @@
         "slug": "URL anahtarı",
         "slugInvalid": "2–80 karakter: küçük harf, rakam ve tire. “revisions” ve “by-product” kullanılamaz.",
         "category": "Kategori",
-        "submit": "Oluştur"
+        "submit": "Oluştur",
+        "kind": "Tür",
+        "kindSofa": "Kanepe",
+        "kindStorage": "Raf / depolama"
       },
       "general": {
         "title": "Genel",
@@ -2566,6 +2573,7 @@
         "slug": "URL anahtarı",
         "createdAt": "Oluşturuldu",
         "updatedAt": "Güncellendi",
+        "kind": "Tür",
         "actions": {
           "publish": "Yayınla",
           "republish": "Yeniden yayınla",
@@ -2638,6 +2646,11 @@
         "rules": "Kurallar",
         "maxModules": "En çok modül (1–8)",
         "openEnd": "Açık uç",
+        "openEndOptions": {
+          "WARN": "Uyar",
+          "BLOCK": "Engelle",
+          "ALLOW": "Uyarma (kolsuz seri)"
+        },
         "history": "Revizyon geçmişi",
         "noRevisions": "Henüz revizyon yok.",
         "revisionUnavailable": "Bu revizyon okunamadı.",
@@ -2702,6 +2715,8 @@
         "connector-face": "{{a}} modülünde “{{b}}” bağlantısı yüzeyinden 5 mm’den fazla uzakta.",
         "connector-mates": "{{a}} modülünde “{{b}}” bağlantısının eşleşme tanımı hatalı.",
         "free": "{{a}}: yalnızca puf serbesttir ve bağlantısı olmaz.",
+        "type-kind": "{{a}}: bu modül tipi bu sistem türünde kullanılamaz.",
+        "free-kind": "{{a}}: serbest modül yalnızca kanepe sistemlerinde olabilir.",
         "preset-module": "“{{a}}” düzeni olmayan “{{b}}” modülünü kullanıyor.",
         "preset-layout": "“{{a}}” düzeni dizilemiyor: {{reason}}",
         "preset-overlap": "“{{a}}” düzeninde modüller üst üste biniyor.",
@@ -3036,6 +3051,17 @@
     },
     "mountableBadge": "Duvara monte",
     "modularBadge": "Modüler",
+    "series": {
+      "label": "Modüler seri",
+      "modules_one": "{{count}} modül",
+      "modules_other": "{{count}} modül",
+      "modulesFrom": "Modüller {{price}}'{{suffix}}",
+      "colours": "Renkler",
+      "configureIn": "{{name}}, {{label}} renginde yapılandır",
+      "more": "+{{count}}",
+      "moreColours_one": "{{count}} renk daha",
+      "moreColours_other": "{{count}} renk daha"
+    },
     "modularPart": "Bu ürün <b>{{name}}</b> modüler serisinin parçası",
     "configure": "Yapılandır",
     "emptyMountable": "Bu seçimde duvara monte edilebilen ürün yok.",
@@ -8204,10 +8230,20 @@
       "pickerTitle": "Eklenecek modül",
       "close": "Kapat"
     },
+    "free": {
+      "add": "Puf ekle",
+      "addNamed": "Puf ekle: {{name}}",
+      "placement": "Pufun yeri",
+      "left": "Sola",
+      "front": "Öne",
+      "right": "Sağa",
+      "nudgeHint": "Ok tuşlarıyla 5 cm kaydır"
+    },
     "summary": {
       "total": "Toplam",
       "modules": "toplam {{count}} modül",
       "dimensions": "{{width}} × {{depth}} cm",
+      "dimensionsHeight": "{{width}} × {{depth}} × {{height}} cm",
       "legs": "Kollar: {{legs}} cm",
       "unpriced": "{{count}} modülün fiyatı yok"
     },
@@ -8253,7 +8289,13 @@
       "compose-system": "Paylaşılan düzen başka bir sisteme ait; hazır bir düzenle başlandı.",
       "fallback": "Bu işlem yapılamadı.",
       "from-unknown": "Bu ürün bu sistemde yok; ilk düzenle başlandı.",
-      "compose-unavailable": "Bu düzen odaya aktarılamıyor."
+      "compose-unavailable": "Bu düzen odaya aktarılamıyor.",
+      "not-free": "Bu modül serbest yerleştirilemez.",
+      "max-free": "Puf sınırına ulaşıldı.",
+      "pose": "Puf bu konuma konamıyor.",
+      "free": "Puf kanepeye bağlanamaz.",
+      "last-module-free": "Pufu bırakmak için en az bir oturma modülü gerekir.",
+      "too-far": "Puf kanepeden en fazla 2 m uzakta olabilir."
     }
   },
   "legal": {
@@ -8267,6 +8309,36 @@
       "notFoundTitle": "Bu sürüm bulunamadı",
       "notFoundBody": "İstediğin aydınlatma metni sürümü yok.",
       "currentLink": "Güncel aydınlatma metnini aç"
+    }
+  },
+  "modularStorage": {
+    "configurator": {
+      "loading": "Raf sistemi yükleniyor…",
+      "finish": {
+        "group": "Renk (tüm raf sistemi)"
+      },
+      "canvas": {
+        "alt": "Raf sistemi önizlemesi. Ölçüler: {{dimensions}}. Modüller: {{modules}}.",
+        "altNoSize": "Raf sistemi önizlemesi. Modüller: {{modules}}."
+      }
+    },
+    "editor": {
+      "modular": {
+        "lastModule": "Son modül çıkarılamaz. Raf sistemini sil.",
+        "toolbar": "Raf sistemi araçları",
+        "toolbarHint": "Ok tuşları: raf sistemini 5 cm kaydır. R: 15° döndür.",
+        "deleteTitle": "Raf sisteminden ne silinsin?",
+        "deleteBody": "Bir modülü çıkarabilir ya da tüm raf sistemini silebilirsin.",
+        "deleteGroupGuests": "Raf sisteminin üstündeki {{count}} ürün de kalkar.",
+        "removeGroup": "Raf sistemini sil",
+        "sheetTitle": "Raf sistemi yapılandırıcı",
+        "sheetUnavailable": "Bu raf sistemi şu an açılamıyor.",
+        "failed": "Raf sistemi yerleştirilemedi. Yeniden dene."
+      }
+    },
+    "placement": {
+      "systemSofa": "{{system}} raf sistemi",
+      "sofa": "Modüler raf sistemi"
     }
   },
   "buildings": {

@@ -9,7 +9,7 @@ export interface ModularPublicSystem {
   id: string;
   slug: string;
   name: string;
-  kind: 'SOFA' | 'WARDROBE';
+  kind: 'SOFA' | 'WARDROBE' | 'STORAGE';
   currentRev: number;
 }
 
@@ -17,6 +17,10 @@ export interface ModularPublicProduct {
   id: string;
   name: string;
   price: number;
+  /** MOD-9a: catalogue dimensions, metres. */
+  width: number;
+  depth: number;
+  height: number;
   thumbnail: string | null;
   glb: string | null;
   mobileGlb: string | null;

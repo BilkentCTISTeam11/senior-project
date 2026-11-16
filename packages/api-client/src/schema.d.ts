@@ -974,7 +974,7 @@ export interface paths {
         /** Modular systems, newest first, 100 per page */
         get: operations["AdminModularSystemsController_list_v1"];
         put?: never;
-        /** Create a DRAFT system of a vendor under moduler-kanepe (or a descendant) */
+        /** Create a DRAFT system of a vendor under its kind's root category (SOFA: moduler-kanepe, STORAGE: depolama) or a descendant; the kind is immutable */
         post: operations["AdminModularSystemsController_create_v1"];
         delete?: never;
         options?: never;
@@ -7163,7 +7163,7 @@ export interface components {
         CreateModularRevisionDto: {
             /** @description The current revision the new one is based on (null for the first); the new revision is (baseRev ?? 0) + 1 (409 when it moved). */
             baseRev: number | null;
-            /** @description Revision payload version 1 (scene-schema ModularSystemRevPayloadSchema): {payloadVersion: 1, modules ≤ 16, finishes ≤ 48 (the first is the default), presets ≤ 16, rules {maxModules 1..8, openEnd WARN|BLOCK}}; at most 32 kB. */
+            /** @description Revision payload version 1 (scene-schema ModularSystemRevPayloadSchema): {payloadVersion: 1, modules ≤ 16, finishes ≤ 48 (the first is the default), presets ≤ 16, rules {maxModules 1..8, openEnd WARN|BLOCK|ALLOW}}; at most 32 kB. MOD-9a: module types must belong to the system kind (SOFA: sofa types; STORAGE: UNIT, CORNER_UNIT), free modules are SOFA-only, and a STORAGE revision whose rules omit openEnd is stored with openEnd ALLOW. */
             payload: {
                 [key: string]: unknown;
             };
@@ -7171,9 +7171,14 @@ export interface components {
         CreateModularSystemDto: {
             /**
              * Format: uuid
-             * @description The `moduler-kanepe` category or one of its descendants.
+             * @description The kind's root category or one of its descendants: `moduler-kanepe` (SOFA), `depolama` (STORAGE).
              */
             categoryId: string;
+            /**
+             * @description MOD-9a: the system kind, SOFA when omitted; immutable afterwards (no update field). It decides the category root and the module types a revision may use.
+             * @enum {string}
+             */
+            kind?: "SOFA" | "STORAGE";
             name: string;
             /** @description Not `revisions` or `by-product`. */
             slug: string;
@@ -7800,6 +7805,11 @@ export interface components {
         DesignModularSystemResponse: {
             currentRev: number;
             id: string;
+            /**
+             * @description MOD-9a: the system kind.
+             * @enum {string}
+             */
+            kind: "SOFA" | "WARDROBE" | "STORAGE";
             /** @description The public mapping fields only; publicly visible products only. */
             mapping: components["schemas"]["ModularPublicMappingResponse"][];
             /** @description Revision payloads by revision number: the pinned ones and the current one (non-ACTIVE systems: pinned, up to the published revision). */
@@ -9002,7 +9012,7 @@ export interface components {
             currentRev: number | null;
             id: string;
             /** @enum {string} */
-            kind: "SOFA" | "WARDROBE";
+            kind: "SOFA" | "WARDROBE" | "STORAGE";
             moderatedVersion: number | null;
             name: string;
             /** @description The highest revision made current while ACTIVE; readers outside the admin area see revisions up to it only. */
@@ -9039,18 +9049,24 @@ export interface components {
             variant: components["schemas"]["ModularPublicVariantResponse"] | null;
         };
         ModularPublicProductResponse: {
+            /** @description MOD-9a: catalogue depth, metres. */
+            depth: number;
             glb: string | null;
+            /** @description MOD-9a: catalogue height, metres (the configurator preview box height). */
+            height: number;
             id: string;
             mobileGlb: string | null;
             name: string;
             price: number;
             thumbnail: string | null;
+            /** @description MOD-9a: catalogue width, metres. */
+            width: number;
         };
         ModularPublicSystemResponse: {
             currentRev: number;
             id: string;
             /** @enum {string} */
-            kind: "SOFA" | "WARDROBE";
+            kind: "SOFA" | "WARDROBE" | "STORAGE";
             name: string;
             slug: string;
         };
@@ -9115,7 +9131,7 @@ export interface components {
             currentRevision: components["schemas"]["ModularRevisionResponse"] | null;
             id: string;
             /** @enum {string} */
-            kind: "SOFA" | "WARDROBE";
+            kind: "SOFA" | "WARDROBE" | "STORAGE";
             /** @description Rows of keys a later revision dropped stay listed (ignored by the palette). */
             mapping: components["schemas"]["ModularMappingRowResponse"][];
             moderatedVersion: number | null;
@@ -9148,7 +9164,7 @@ export interface components {
             currentRev: number | null;
             id: string;
             /** @enum {string} */
-            kind: "SOFA" | "WARDROBE";
+            kind: "SOFA" | "WARDROBE" | "STORAGE";
             moderatedVersion: number | null;
             name: string;
             /** @description The highest revision made current while ACTIVE; readers outside the admin area see revisions up to it only. */
@@ -9170,7 +9186,7 @@ export interface components {
             currentRev: number | null;
             id: string;
             /** @enum {string} */
-            kind: "SOFA" | "WARDROBE";
+            kind: "SOFA" | "WARDROBE" | "STORAGE";
             mappingCount: number;
             moderatedVersion: number | null;
             name: string;
@@ -9628,6 +9644,14 @@ export interface components {
             /** @description This card product first, then sort order, at most 6. */
             swatches: components["schemas"]["FamilySwatchResponse"][];
         };
+        ProductCardModularResponse: {
+            /** @description The system single name, shown as is in both locales. */
+            name: string;
+            /** @description Set only on `GET /products` with `collapseSeries=true` while modular systems are enabled; null on every other card. */
+            series: components["schemas"]["ProductModularSeriesResponse"] | null;
+            slug: string;
+            systemId: string;
+        };
         ProductCardResponse: {
             acceptsRecessed: boolean;
             allowedAnchors: components["schemas"]["AnchorType"][];
@@ -9648,7 +9672,7 @@ export interface components {
             /** @enum {string} */
             kind: "OBJECT" | "SURFACE";
             /** @description ACTIVE modular system this product is a module of (MOD-4); null otherwise, and always null while MODULAR_ENABLED is off. */
-            modular: components["schemas"]["ProductModularResponse"] | null;
+            modular: components["schemas"]["ProductCardModularResponse"] | null;
             mountable: boolean;
             name: string;
             price: number;
@@ -9832,6 +9856,24 @@ export interface components {
             name: string;
             slug: string;
             systemId: string;
+        };
+        ProductModularSeriesFinishResponse: {
+            /** @description Lowercase #rrggbb, or null for a finish without a colour. */
+            colourHex: string | null;
+            key: string;
+            labelEn: string;
+            labelTr: string;
+        };
+        ProductModularSeriesResponse: {
+            currency: string;
+            /** @description All finishes that build at least one preset (for "+N"). */
+            finishCount: number;
+            /** @description Finishes that build at least one preset, in revision order, at most 6. */
+            finishes: components["schemas"]["ProductModularSeriesFinishResponse"][];
+            /** @description Module keys of the current revision with at least one visible mapped product. */
+            moduleCount: number;
+            /** @description Lowest price of the visible mapped products that match the list filters (a module price, not a sofa price). */
+            priceMin: number;
         };
         ProductPageResponse: {
             facets: components["schemas"]["ProductFacetsResponse"];
@@ -13003,7 +13045,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
-            /** @description MODULAR_CATEGORY_INVALID; MODULAR_VENDOR_INVALID (no such vendor) */
+            /** @description MODULAR_CATEGORY_INVALID (details.kind, details.root); MODULAR_VENDOR_INVALID (no such vendor) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -13234,7 +13276,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
-            /** @description MODULAR_PAYLOAD_INVALID (details.reasons: schema:<path> and validateModularRevPayload reasons; while ACTIVE or HIDDEN footprint:<module>:<finish> of mapped products); MODULAR_ACTIVE_COVERAGE (details.presets) */
+            /** @description MODULAR_PAYLOAD_INVALID (details.reasons: schema:<path> and validateModularRevPayload reasons, incl. MOD-9a type-kind:<module> and free-kind:<module>; while ACTIVE or HIDDEN footprint:<module>:<finish> of mapped products); MODULAR_ACTIVE_COVERAGE (details.presets) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -18573,6 +18615,8 @@ export interface operations {
                 mountable?: boolean;
                 /** @description Products whose effective anchors (category rule + own anchor) include this one */
                 allowsAnchor?: components["schemas"]["AnchorType"];
+                /** @description MOD-8: also collapse the modules of one ACTIVE modular system to one card (with `modular.series`). Ignored while modular systems are disabled. */
+                collapseSeries?: boolean;
                 sort?: "relevance" | "price_asc" | "price_desc" | "newest";
                 page?: number;
                 pageSize?: number;

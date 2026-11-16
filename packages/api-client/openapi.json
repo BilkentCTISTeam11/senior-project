@@ -5150,7 +5150,7 @@
           },
           "payload": {
             "additionalProperties": true,
-            "description": "Revision payload version 1 (scene-schema ModularSystemRevPayloadSchema): {payloadVersion: 1, modules ≤ 16, finishes ≤ 48 (the first is the default), presets ≤ 16, rules {maxModules 1..8, openEnd WARN|BLOCK}}; at most 32 kB.",
+            "description": "Revision payload version 1 (scene-schema ModularSystemRevPayloadSchema): {payloadVersion: 1, modules ≤ 16, finishes ≤ 48 (the first is the default), presets ≤ 16, rules {maxModules 1..8, openEnd WARN|BLOCK|ALLOW}}; at most 32 kB. MOD-9a: module types must belong to the system kind (SOFA: sofa types; STORAGE: UNIT, CORNER_UNIT), free modules are SOFA-only, and a STORAGE revision whose rules omit openEnd is stored with openEnd ALLOW.",
             "type": "object"
           }
         },
@@ -5163,8 +5163,16 @@
       "CreateModularSystemDto": {
         "properties": {
           "categoryId": {
-            "description": "The `moduler-kanepe` category or one of its descendants.",
+            "description": "The kind's root category or one of its descendants: `moduler-kanepe` (SOFA), `depolama` (STORAGE).",
             "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "description": "MOD-9a: the system kind, SOFA when omitted; immutable afterwards (no update field). It decides the category root and the module types a revision may use.",
+            "enum": [
+              "SOFA",
+              "STORAGE"
+            ],
             "type": "string"
           },
           "name": {
@@ -7446,6 +7454,15 @@
           "id": {
             "type": "string"
           },
+          "kind": {
+            "description": "MOD-9a: the system kind.",
+            "enum": [
+              "SOFA",
+              "WARDROBE",
+              "STORAGE"
+            ],
+            "type": "string"
+          },
           "mapping": {
             "description": "The public mapping fields only; publicly visible products only.",
             "items": {
@@ -7474,6 +7491,7 @@
         "required": [
           "id",
           "status",
+          "kind",
           "currentRev",
           "revisions",
           "mapping"
@@ -11690,7 +11708,8 @@
           "kind": {
             "enum": [
               "SOFA",
-              "WARDROBE"
+              "WARDROBE",
+              "STORAGE"
             ],
             "type": "string"
           },
@@ -11853,11 +11872,19 @@
       },
       "ModularPublicProductResponse": {
         "properties": {
+          "depth": {
+            "description": "MOD-9a: catalogue depth, metres.",
+            "type": "number"
+          },
           "glb": {
             "type": [
               "string",
               "null"
             ]
+          },
+          "height": {
+            "description": "MOD-9a: catalogue height, metres (the configurator preview box height).",
+            "type": "number"
           },
           "id": {
             "type": "string"
@@ -11879,12 +11906,19 @@
               "string",
               "null"
             ]
+          },
+          "width": {
+            "description": "MOD-9a: catalogue width, metres.",
+            "type": "number"
           }
         },
         "required": [
           "id",
           "name",
           "price",
+          "width",
+          "depth",
+          "height",
           "thumbnail",
           "glb",
           "mobileGlb"
@@ -11902,7 +11936,8 @@
           "kind": {
             "enum": [
               "SOFA",
-              "WARDROBE"
+              "WARDROBE",
+              "STORAGE"
             ],
             "type": "string"
           },
@@ -12118,7 +12153,8 @@
           "kind": {
             "enum": [
               "SOFA",
-              "WARDROBE"
+              "WARDROBE",
+              "STORAGE"
             ],
             "type": "string"
           },
@@ -12244,7 +12280,8 @@
           "kind": {
             "enum": [
               "SOFA",
-              "WARDROBE"
+              "WARDROBE",
+              "STORAGE"
             ],
             "type": "string"
           },
@@ -12326,7 +12363,8 @@
           "kind": {
             "enum": [
               "SOFA",
-              "WARDROBE"
+              "WARDROBE",
+              "STORAGE"
             ],
             "type": "string"
           },
@@ -13890,6 +13928,38 @@
         ],
         "type": "object"
       },
+      "ProductCardModularResponse": {
+        "properties": {
+          "name": {
+            "description": "The system single name, shown as is in both locales.",
+            "type": "string"
+          },
+          "series": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProductModularSeriesResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set only on `GET /products` with `collapseSeries=true` while modular systems are enabled; null on every other card."
+          },
+          "slug": {
+            "type": "string"
+          },
+          "systemId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "systemId",
+          "slug",
+          "name",
+          "series"
+        ],
+        "type": "object"
+      },
       "ProductCardResponse": {
         "properties": {
           "acceptsRecessed": {
@@ -13965,7 +14035,7 @@
           "modular": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/ProductModularResponse"
+                "$ref": "#/components/schemas/ProductCardModularResponse"
               },
               {
                 "type": "null"
@@ -14850,6 +14920,67 @@
           "systemId",
           "slug",
           "name"
+        ],
+        "type": "object"
+      },
+      "ProductModularSeriesFinishResponse": {
+        "properties": {
+          "colourHex": {
+            "description": "Lowercase #rrggbb, or null for a finish without a colour.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "key": {
+            "type": "string"
+          },
+          "labelEn": {
+            "type": "string"
+          },
+          "labelTr": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "labelTr",
+          "labelEn",
+          "colourHex"
+        ],
+        "type": "object"
+      },
+      "ProductModularSeriesResponse": {
+        "properties": {
+          "currency": {
+            "type": "string"
+          },
+          "finishCount": {
+            "description": "All finishes that build at least one preset (for \"+N\").",
+            "type": "number"
+          },
+          "finishes": {
+            "description": "Finishes that build at least one preset, in revision order, at most 6.",
+            "items": {
+              "$ref": "#/components/schemas/ProductModularSeriesFinishResponse"
+            },
+            "type": "array"
+          },
+          "moduleCount": {
+            "description": "Module keys of the current revision with at least one visible mapped product.",
+            "type": "number"
+          },
+          "priceMin": {
+            "description": "Lowest price of the visible mapped products that match the list filters (a module price, not a sofa price).",
+            "type": "number"
+          }
+        },
+        "required": [
+          "moduleCount",
+          "finishes",
+          "finishCount",
+          "priceMin",
+          "currency"
         ],
         "type": "object"
       },
@@ -23053,7 +23184,7 @@
                 }
               }
             },
-            "description": "MODULAR_CATEGORY_INVALID; MODULAR_VENDOR_INVALID (no such vendor)"
+            "description": "MODULAR_CATEGORY_INVALID (details.kind, details.root); MODULAR_VENDOR_INVALID (no such vendor)"
           }
         },
         "security": [
@@ -23061,7 +23192,7 @@
             "bearer": []
           }
         ],
-        "summary": "Create a DRAFT system of a vendor under moduler-kanepe (or a descendant)",
+        "summary": "Create a DRAFT system of a vendor under its kind's root category (SOFA: moduler-kanepe, STORAGE: depolama) or a descendant; the kind is immutable",
         "tags": [
           "admin"
         ]
@@ -23403,7 +23534,7 @@
                 }
               }
             },
-            "description": "MODULAR_PAYLOAD_INVALID (details.reasons: schema:<path> and validateModularRevPayload reasons; while ACTIVE or HIDDEN footprint:<module>:<finish> of mapped products); MODULAR_ACTIVE_COVERAGE (details.presets)"
+            "description": "MODULAR_PAYLOAD_INVALID (details.reasons: schema:<path> and validateModularRevPayload reasons, incl. MOD-9a type-kind:<module> and free-kind:<module>; while ACTIVE or HIDDEN footprint:<module>:<finish> of mapped products); MODULAR_ACTIVE_COVERAGE (details.presets)"
           }
         },
         "security": [
@@ -32161,6 +32292,16 @@
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/AnchorType"
+            }
+          },
+          {
+            "description": "MOD-8: also collapse the modules of one ACTIVE modular system to one card (with `modular.series`). Ignored while modular systems are disabled.",
+            "in": "query",
+            "name": "collapseSeries",
+            "required": false,
+            "schema": {
+              "default": false,
+              "type": "boolean"
             }
           },
           {

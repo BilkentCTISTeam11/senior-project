@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { useCallback, useEffect, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router';
 import { isApiError } from '../api/client';
@@ -44,6 +44,17 @@ function ConfiguratorContent({ slug }: { slug: string }) {
   // one is a redirect to its slug, none is an info notice. (A `?compose=` draft wins over `from`.)
   const from = search.get('from');
   const compose = search.get('compose');
+  // MOD-8: `?finish=` (a series card's colour dot) is read once at mount and dropped from the URL right away (below), so a
+  // reload does not fight a later colour choice. A `?from=` redirect needs no finish: `from` wins over it on the new slug.
+  const [finish] = useState(() => search.get('finish'));
+  const finishInUrl = search.has('finish');
+  useEffect(() => {
+    if (!finishInUrl) return;
+    const rest = new URLSearchParams(location.search);
+    rest.delete('finish');
+    const next = rest.toString();
+    void navigate({ pathname: location.pathname, search: next ? `?${next}` : '' }, { replace: true, state: location.state });
+  }, [finishInUrl, location.pathname, location.search, location.state, navigate]);
   const foreign = !!data && !!from && !compose && ![...data.targets.values()].some((row) => row.product.id === from);
   const owner = useQuery({
     queryKey: ['modular-configurator-by-product', from],
@@ -57,27 +68,29 @@ function ConfiguratorContent({ slug }: { slug: string }) {
   const init = useMemo((): ConfiguratorInit | null => {
     if (!data || lookingUp || redirect) return null;
     const ids = counterIds();
-    if (!compose) return { from: foreign ? null : from, ...(foreign ? { notice: { kind: 'info', code: 'from-unknown' } as const } : {}) };
+    if (!compose) return { from: foreign ? null : from, finish, ...(foreign ? { notice: { kind: 'info', code: 'from-unknown' } as const } : {}) };
     const restored = restoreDraft(data, compose, ids);
-    if (!restored.ok) return { from, notice: { kind: 'info', code: restored.reason } };
+    if (!restored.ok) return { from, finish, notice: { kind: 'info', code: restored.reason } };
     return {
       draft: restored.comp,
       ...(restored.dropped || restored.fallbacks.length ? { notice: { kind: 'restored', dropped: restored.dropped, fallbacks: restored.fallbacks } as const } : {}),
     };
-  }, [data, lookingUp, redirect, compose, from, foreign]);
+  }, [data, lookingUp, redirect, compose, from, finish, foreign]);
 
   const onReady = useCallback(() => {
     if (isEmbedded()) postToHost({ type: 'ready' });
   }, []);
   const systemName = data?.system.name;
+  const systemKind = data?.system.kind;
   const onPlace = useCallback(
     ({ compose, productId }: PlaceRequest) => {
       const path = `/rooms?place=${encodeURIComponent(productId)}&compose=${encodeURIComponent(compose)}`;
       if (isEmbedded()) postToHost({ type: 'nav', path });
       // MOD-FIX-01 E: the room picker names the sofa (system) rather than the one module whose id `place` carries.
-      else void navigate(path, systemName ? { state: { composeName: systemName } } : undefined);
+      // MOD-9c: and its kind, so a storage system reads "… raf sistemi".
+      else void navigate(path, systemName ? { state: { composeName: systemName, composeKind: systemKind } } : undefined);
     },
-    [navigate, systemName],
+    [navigate, systemName, systemKind],
   );
 
   const state = failed || unavailable ? 'error' : data ? 'ready' : 'loading';

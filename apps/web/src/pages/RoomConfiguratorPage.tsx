@@ -399,7 +399,7 @@ export function RoomConfiguratorPage() {
             });
       const design = await createDesign.mutateAsync({ roomId: room.id, name: room.name });
       // CV2-16c2: a room created here opens with its default ceiling spots (`newRoom=1`).
-      navigate(`/editor/${design.id}${newRoomSearch(search.get('place'))}`);
+      navigate(`/editor/${design.id}${newRoomSearch(search.get('place'), search.get('compose'))}`);
     } catch (value) {
       if (isApiError(value) && value.code === 'QUOTA_EXCEEDED') {
         navigate('/plans', { state: { reason: 'quota' } });

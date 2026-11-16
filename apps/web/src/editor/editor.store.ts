@@ -162,7 +162,12 @@ import {
   compositionBounds,
   layoutComposition,
   diffForReconfigure,
+  reanchorComposition,
   findCompositionSpot,
+  orientedStorageSpot,
+  itemRoomChecker,
+  STORAGE_SKIP_CODES,
+  isFreeMember,
   modularBaselineOf,
   moveComposition,
   normaliseAngle,
@@ -231,8 +236,10 @@ import {
   finishForPick,
   groupAccess,
   isSyncError,
+  moveFreeMember,
   reclampGroups,
   relayoutGroup,
+  type RelayoutResult,
   syncMemberProducts,
   withComposition,
   type GroupAccess,
@@ -290,10 +297,11 @@ export type PlacementResult<T = undefined> = { ok: true; value: T } | { ok: fals
 
 /**
  * MOD-3b: the configurator sheet the store opens (`openModularSheet`). `draft` is a decoded `?compose=` draft (prefilled,
- * never placed); `reconfigure` names the stored group the sheet edits.
+ * never placed); `reconfigure` names the stored group the sheet edits. MOD-8: `initialFinish` preselects a colour for a new
+ * draft, with the configurator page's `?finish=` rule (a `draft` wins; an unknown or unbuildable finish falls back).
  */
 export type ModularSheetRequest =
-  | { mode: 'new'; systemSlug?: string; draft?: ComposeDraft }
+  | { mode: 'new'; systemSlug?: string; draft?: ComposeDraft; initialFinish?: string }
   | { mode: 'reconfigure'; compositionId: string };
 
 /**
@@ -1537,7 +1545,8 @@ export function relevelForRoom(
   const next = deriveRunPoses(newRoom, settled, dimsOf(products), runs?.templates ?? new Map(), original, runs?.runPoses);
   // MOD-3b §3.2: a group the new room no longer holds is re-clamped once as a whole (its members' x/z come only from
   // `applyCompositionLayout`); the floor relevel above already settled each member's `y`.
-  return reclampGroups(carryAndRelevel(newRoom, products, original, next, false).scene!, newRoom, modular);
+  // MOD-7 7a-5: the previous floor tells a wall moved flush to a group (re-clamped 5 mm off) from an unrelated edit.
+  return reclampGroups(carryAndRelevel(newRoom, products, original, next, false).scene!, newRoom, modular, oldRoom?.floorPolygon);
 }
 
 /**
@@ -2285,6 +2294,48 @@ function transformGroup(
 }
 
 /**
+ * MOD-7 7b-3 (MOD-7 §3.4): the drag of a free member (ottoman) moves only its pose, so its centre follows the pointer at
+ * `world` (`moveFreeMember`: kept inside the room, at most `FREE_MAX_DISTANCE` from the sofa, a step beyond projected onto
+ * the farthest passing point); the joined members stay and the guests on the ottoman ride with it (`applyCompositionLayout`).
+ * Mid-drag steps are transient (`setDragging(false)` makes the one undo entry, `cancelDrag` restores the start); a refused
+ * step leaves the ottoman where it last was and names the reason at the drop unless a later step passes. Like any commit it ends a rotation series (MOD-FIX-01 D). An overlap with a seat is allowed
+ * and shows as the existing `COMPOSITION_SELF_OVERLAP` BLOCK, which the save refuses as for every BLOCK.
+ */
+function movePose(itemId: string, world: { x: number; z: number }): ModularResult {
+  const store = useEditorStore.getState();
+  const { scene, room } = store;
+  if (!scene || !room) return { ok: false, reason: 'NOT_FOUND' };
+  const comp = compositionOfItem(scene, itemId);
+  if (!comp) return failGroup(CONFIGURE_GROUP);
+  const access = groupAccess(scene, store.modularCatalog, comp, { enabled: store.modularEnabled });
+  if (!access.canLayout || !access.rev) return failGroup('READ_ONLY', 'editor.modular.readOnlyGroup');
+  const rev = access.rev;
+  const moved = moveFreeMember(comp, rev, room, itemId, world);
+  if (!moved.ok)
+    return failGroup(
+      moved.reason,
+      moved.reason === 'too-far'
+        ? 'configurator.reasons.too-far'
+        : moved.reason === 'outside'
+          ? 'editor.modular.outside'
+          : 'editor.modular.layoutFailed',
+    );
+  // The notice at the drop reflects where the drag ends: a passing step forgets an earlier refused one.
+  if (store.dragging) {
+    refusedDragNotice = null;
+    refusedDragParams = null;
+  }
+  const before = comp.modules.find((m) => m.itemId === itemId)?.pose;
+  const after = moved.comp.modules.find((m) => m.itemId === itemId)?.pose;
+  if (before && after && before.x === after.x && before.z === after.z && before.rotationY === after.rotationY)
+    return { ok: true, value: undefined };
+  store.commit((s) => applyCompositionLayout(withComposition(s, moved.comp), comp.id, rev, room), {
+    transient: store.dragging,
+  });
+  return { ok: true, value: undefined };
+}
+
+/**
  * MOD-FIX-01 D: the start of the current run of rotations of one group, so turning back undoes the inward clamp a turn near a
  * wall needed. Module-level and NOT reactive (nothing renders from it). It is valid only while the scene is the very object the
  * last successful rotation committed: any other scene (another commit, undo, a load, `cancelDrag`) ends the series; redo back to
@@ -2476,8 +2527,11 @@ function planReconfigure(compositionId: string, draft: CompositionDraft, extra?:
   // The anchor keeps its transform; if its module goes, the first surviving module becomes the anchor where it stands.
   const anchorId = kept.has(old.anchorItemId) ? old.anchorItemId : chainOrder(diff.comp).find((m) => kept.has(m.itemId))?.itemId;
   const anchorItem = anchorId ? pose(anchorId) : undefined;
+  // MOD-7 7b: the draft's free members are posed in the draft anchor's frame; a different kept anchor re-bases them.
+  const reanchored = anchorId ? reanchorComposition(diff.comp, rev, anchorId) : null;
+  if (reanchored && !reanchored.ok) return { ok: false, reason: 'editor.modular.layoutFailed' };
   const comp: Composition = {
-    ...diff.comp,
+    ...(reanchored?.comp ?? diff.comp),
     ...(anchorId && anchorItem
       ? {
           anchorItemId: anchorId,
@@ -5356,8 +5410,15 @@ const state: EditorState = {
     // (`setDragging`); a drop that moves nothing changes nothing.
     const member = get().scene?.items.find((i) => i.id === id);
     if (claimsGroup(member)) {
-      if (!member || !compositionOfItem(get().scene, id)) {
+      const comp = compositionOfItem(get().scene, id);
+      if (!member || !comp) {
         notifyGroup(CONFIGURE_GROUP);
+        return;
+      }
+      // MOD-7 7b-3: a free member (ottoman) moves on its own, by its pose; a joined member moves the whole group. `snap` is
+      // ignored for both (no wall snap of a member; the ottoman only stops at the walls).
+      if (comp.modules.some((m) => m.itemId === id && isFreeMember(m))) {
+        movePose(id, { x: position.x, z: position.z });
         return;
       }
       const dx = position.x - member.position.x;
@@ -6882,16 +6943,33 @@ const state: EditorState = {
       x: (Math.min(...room.floorPolygon.map((p) => p[0])) + Math.max(...room.floorPolygon.map((p) => p[0]))) / 2,
       z: (Math.min(...room.floorPolygon.map((p) => p[1])) + Math.max(...room.floorPolygon.map((p) => p[1]))) / 2,
     };
-    const spot = findCompositionSpot(scene, room, comp, rev, dimsOf(products), start);
-    if (!spot.ok) return failGroup('NO_SPACE', 'editor.duplicateNoSpace');
-    const placed = relayoutGroup(
-      { ...synced, compositions: [...(scene.compositions ?? []), { ...comp, position: spot.position }] },
-      room,
-      rev,
-      comp,
-      { ...comp, position: spot.position },
-      { avoidStructures: 'nearest' },
-    );
+    const dims = dimsOf(products);
+    // MOD-9b (spec MOD-9 §8.3): a new STORAGE group stands with its back to the nearest wall that has room (clear of opening
+    // frames and door swings); when no wall works, and for every sofa, today's free-spot placement unchanged. New groups only:
+    // drop, move, nudge, rotate and remove-module never re-orient.
+    const relayout = (target: Composition) =>
+      relayoutGroup({ ...synced, compositions: [...(scene.compositions ?? []), target] }, room, rev, comp, target, { avoidStructures: 'nearest' });
+    const oriented: { placed?: RelayoutResult } = {};
+    if (entry.kind === 'STORAGE') {
+      // MOD-9b review: each spot is judged again AFTER the clamp, whose wall snap may slide the group (up to 12 cm, into a
+      // corner) into an opening frame or a door swing; such a spot is refused and the search goes on.
+      const check = itemRoomChecker(room, synced, dims);
+      const memberIds = comp.modules.map((m) => m.itemId);
+      orientedStorageSpot(synced, room, comp, rev, dims, start, {
+        accept: (spot) => {
+          const attempt = relayout({ ...comp, position: spot.position, rotationY: spot.rotationY });
+          if (!attempt.ok || check(attempt.scene, memberIds).some((i) => STORAGE_SKIP_CODES.has(i.code))) return false;
+          oriented.placed = attempt;
+          return true;
+        },
+      });
+    }
+    let placed = oriented.placed;
+    if (!placed) {
+      const spot = findCompositionSpot(scene, room, comp, rev, dims, start);
+      if (!spot.ok) return failGroup('NO_SPACE', 'editor.duplicateNoSpace');
+      placed = relayout({ ...comp, position: spot.position });
+    }
     if (!placed.ok) return failGroup(placed.reason, placed.reason === 'outside' ? 'editor.modular.outside' : 'editor.modular.layoutFailed');
     // Any local catalogue BLOCK refuses BEFORE the quota check (the server does the same, MOD-1a security note).
     if (groupBlocks(room, placed.scene, products, comp.id, store, catalog).length) return failGroup('BLOCKED', 'editor.modular.blocked');
@@ -6995,7 +7073,12 @@ const state: EditorState = {
     if (!edited.ok)
       return failGroup(
         edited.reason,
-        edited.reason === 'last-module' ? 'editor.modular.lastModule' : edited.reason === 'rechain' ? 'editor.modular.rechain' : 'editor.modular.layoutFailed',
+        edited.reason === 'last-module'
+          ? // MOD-7 7b-3: the last seat cannot go while an ottoman remains (the configurator's wording).
+            group.comp.modules.some(isFreeMember)
+            ? 'configurator.reasons.last-module-free'
+            : 'editor.modular.lastModule'
+          : edited.reason === 'rechain' ? 'editor.modular.rechain' : 'editor.modular.layoutFailed',
       );
     const removed = removedWithGuests(scene, [itemId]);
     let failure: 'layout' | 'outside' | null = null;

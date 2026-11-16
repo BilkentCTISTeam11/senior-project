@@ -10,13 +10,16 @@ import { SearchPage } from './SearchPage';
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const mocks = vi.hoisted(() => ({
   queries: [] as ProductQuery[],
+  /** MOD-8: the hook options of each `useProducts` call, in call order. */
+  options: [] as unknown[],
   total: 0,
 }));
 vi.mock('../catalog/catalog.api', async (importOriginal) => ({
   // The URL helpers (fromSearchParams / toSearchParams) stay real.
   ...(await importOriginal<typeof CatalogApi>()),
-  useProducts: (query: ProductQuery) => {
+  useProducts: (query: ProductQuery, options?: unknown) => {
     mocks.queries.push(query);
+    mocks.options.push(options);
     return {
       isPending: false,
       data: {
@@ -72,6 +75,7 @@ let host: HTMLDivElement;
 let root: Root;
 async function mount(path: string) {
   mocks.queries = [];
+  mocks.options = [];
   const router = createMemoryRouter([{ path: '/search', element: <SearchPage /> }], {
     initialEntries: [path],
   });
@@ -113,4 +117,16 @@ it('offers "Bunu mu demek istediniz?" with a link when a misspelt query finds no
 it('keeps a vendor link parameter in the product query', async () => {
   await mount('/search?vendor=mera-form&q=masa');
   expect(mocks.queries[0]).toMatchObject({ vendor: 'mera-form', q: 'masa' });
+});
+
+it('MOD-8: the results ask for series cards (not written into the URL); the facet query keeps single modules', async () => {
+  mocks.total = 3;
+  const router = await mount('/search?q=kanepe');
+  // Each render calls the results query first, then the facet query.
+  expect(mocks.options[0]).toEqual({ collapseSeries: true });
+  expect(mocks.options[1]).toBeUndefined();
+  expect(mocks.queries[0]).not.toHaveProperty('collapseSeries');
+  act(() => host.querySelector<HTMLLabelElement>('aside [data-filter-list="colour"] label')!.click());
+  expect(router.state.location.search).not.toContain('collapseSeries');
+  expect(mocks.options.at(-2)).toEqual({ collapseSeries: true });
 });
