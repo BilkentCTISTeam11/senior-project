@@ -2,7 +2,7 @@ import { requireOptionalNativeModule } from 'expo';
 import { useEffect, useState } from 'react';
 import { Platform } from 'react-native';
 import i18n from '../i18n';
-import type { CaptureFactsRecord } from './captureFacts';
+import { posesBuildEnabled, type CaptureFactsRecord } from './captureFacts';
 
 export type ObjectCaptureSupport = 'supported' | 'unsupported';
 export type ObjectCaptureMeta = { productId: string; productName: string; vendorId: string };
@@ -41,7 +41,8 @@ type ObjectCaptureModule = {
   addListener(event: 'onObjectReconstructionProgress', listener: (event: ObjectReconstructionProgress) => void): { remove(): void };
   // OC-06 06c. Never in `functions` below: an older dev client lacks them and must keep its vendor card. Each is
   // checked where it is used.
-  reconstructObjectWithEvidence?(captureId: string, options: { userId: string; consentVersion: string; grantedAt: string }): Promise<ObjectReconstructionResult>;
+  // `poses: '1'`: OC-11 rule 34(a) spike, the camera poses of the kept frames (a native build before it ignores the key).
+  reconstructObjectWithEvidence?(captureId: string, options: { userId: string; consentVersion: string; grantedAt: string; poses?: '1' }): Promise<ObjectReconstructionResult>;
   listObjectCapturesBrief?(): Promise<StoredObjectCapture[]>;
   trimObjectCaptureToEvidence?(captureId: string): Promise<void>;
   removeObjectCaptureEvidence?(captureId: string): Promise<void>;
@@ -109,7 +110,8 @@ export function reconstructObject(captureId: string): Promise<ObjectReconstructi
 /** As `reconstructObject`, and selects the reference frames first. Without the native function: no frames, as before. */
 export function reconstructObjectWithEvidence(captureId: string, request: EvidenceRequest): Promise<ObjectReconstructionResult> {
   return invoke((native) => typeof native.reconstructObjectWithEvidence === 'function'
-    ? native.reconstructObjectWithEvidence(captureId, { userId: request.userId, consentVersion: String(request.consentVersion), grantedAt: request.grantedAt })
+    ? native.reconstructObjectWithEvidence(captureId, { userId: request.userId, consentVersion: String(request.consentVersion),
+      grantedAt: request.grantedAt, ...(posesBuildEnabled() ? { poses: '1' as const } : {}) })
     : native.reconstructObject(captureId));
 }
 /** The stored captures without their folder sizes (`bytes` is 0): cheap enough for every return to the foreground. */

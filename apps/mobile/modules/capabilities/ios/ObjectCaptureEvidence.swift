@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 import ImageIO
+import simd
 
 // OC-06 06c-1: up to ten small reference frames ("evidence") picked from a capture's `Images/` before reconstruction.
 // ImageIO and CoreGraphics only (no UIKit, no RealityKit), so the host test runs it on macOS. The pure parts (runs,
@@ -17,6 +18,11 @@ enum ObjectCaptureEvidenceLimits {
   static let extensions: Set<String> = ["heic", "heif", "jpg", "jpeg", "png"]
   static let folder = "Evidence"
   static let temporaryFolder = "Evidence.tmp"
+  /// OC-11 rule 34(a) spike: the `Images/` file each slot was picked from (a JSON array of names, slot order), so a
+  /// slot can be matched to its reconstruction sample. Not a frame: `objectCaptureEvidenceFiles` lists `.jpg` only.
+  static let sourcesFile = "sources.json"
+  /// OC-11 rule 34(a) spike: the camera pose of each slot (ObjectReconstruction.swift), written only when asked for.
+  static let posesFile = "poses.json"
 }
 
 /// Who asked for frames: the consenting user, the consent's version and the moment that grant was given (a grant that
@@ -98,6 +104,7 @@ func selectObjectCaptureEvidence(images: URL, folder: URL) -> Int {
   let sources = objectCaptureEvidenceSources(images)
   guard !sources.isEmpty, (try? fm.createDirectory(at: temporary, withIntermediateDirectories: true)) != nil else { return 0 }
   var written = 0
+  var picked: [String] = []
   for run in evidenceRuns(count: sources.count, runs: ObjectCaptureEvidenceLimits.runs) {
     autoreleasepool {
       let candidates = evidenceCandidates(run: run, max: ObjectCaptureEvidenceLimits.candidatesPerRun)
@@ -110,8 +117,15 @@ func selectObjectCaptureEvidence(images: URL, folder: URL) -> Int {
       }
       guard let frame = data, frame.count <= ObjectCaptureEvidenceLimits.maxBytes else { return }
       let name = String(format: "%02d.jpg", written)
-      if (try? frame.write(to: temporary.appendingPathComponent(name), options: .atomic)) != nil { written += 1 }
+      if (try? frame.write(to: temporary.appendingPathComponent(name), options: .atomic)) != nil {
+        written += 1
+        picked.append(url.lastPathComponent)
+      }
     }
+  }
+  // Best effort: without it a slot simply has no pose later; the frames are unaffected.
+  if written > 0, let names = try? JSONSerialization.data(withJSONObject: picked) {
+    try? names.write(to: temporary.appendingPathComponent(ObjectCaptureEvidenceLimits.sourcesFile), options: .atomic)
   }
   guard written > 0, (try? fm.moveItem(at: temporary, to: final)) != nil else {
     try? fm.removeItem(at: temporary)
@@ -132,4 +146,94 @@ func objectCaptureEvidenceFiles(folder: URL) -> [[String: Any]] {
         let bytes = values.fileSize, bytes > 0 else { return nil }
       return ["uri": url.absoluteString, "bytes": bytes]
     }
+}
+
+// OC-11 rule 34(a) device spike: the camera pose of each kept evidence frame, as one JSON record per slot
+// (docs/tasks/capture/OC-11-poses-spike.md). Geometry only: numbers, never image content. ImageIO and simd only (no
+// RealityKit), so the host test runs it on macOS; ObjectReconstruction.swift feeds it from the PhotogrammetrySession.
+// Kept in this file, not a new one, so a dev client builds without regenerating the Pods project.
+
+/// The pixel size of an image as it is stored (before its EXIF orientation is applied) and that orientation (1...8).
+struct ObjectCaptureImageGeometry: Equatable {
+  let width: Int
+  let height: Int
+  let orientation: Int
+}
+
+func objectCaptureImageGeometry(_ url: URL) -> ObjectCaptureImageGeometry? {
+  guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+    let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+    let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue,
+    let height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue, width > 0, height > 0 else { return nil }
+  let orientation = (properties[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1
+  return ObjectCaptureImageGeometry(width: width, height: height, orientation: (1...8).contains(orientation) ? orientation : 1)
+}
+
+/// Six significant digits: a millimetre at ten metres, and short JSON.
+func objectCapturePoseNumber(_ value: Float) -> Double? {
+  guard value.isFinite else { return nil }
+  return Double(String(format: "%.6g", Double(value)))
+}
+
+private func objectCapturePoseNumbers(_ values: [Float]) -> [Double]? {
+  let rounded = values.compactMap(objectCapturePoseNumber)
+  return rounded.count == values.count ? rounded : nil
+}
+
+/// A pinhole matrix as [fx, fy, cx, cy] (simd is column-major: fx = c0.x, fy = c1.y, cx = c2.x, cy = c2.y).
+func objectCaptureIntrinsics(_ k: simd_float3x3) -> [Double]? {
+  objectCapturePoseNumbers([k.columns.0.x, k.columns.1.y, k.columns.2.x, k.columns.2.y])
+}
+
+/// A 4x4 transform as 16 numbers, column-major (the glTF order).
+func objectCaptureMatrix(_ m: simd_float4x4) -> [Double]? {
+  objectCapturePoseNumbers([m.columns.0, m.columns.1, m.columns.2, m.columns.3].flatMap { [$0.x, $0.y, $0.z, $0.w] })
+}
+
+/// One slot's record. `pose` is the reconstruction's estimate (PhotogrammetrySession.Pose: translation, and rotation as a
+/// quaternion x, y, z, w); `capture*` are what ObjectCaptureSession stored in the image (ARKit's camera transform and the
+/// capture's bounding box, iOS 18+). Every part may be absent; the record never carries pixels.
+func objectCapturePoseRecord(frame: Int, source: String, image: ObjectCaptureImageGeometry?, evidence: ObjectCaptureImageGeometry?,
+                             translation: SIMD3<Float>?, rotation: simd_quatf?,
+                             intrinsics: simd_float3x3?, intrinsicsSource: String?,
+                             captureTransform: simd_float4x4?, captureBoundingBox: simd_float4x4?) -> [String: Any] {
+  var record: [String: Any] = ["frame": frame, "source": source]
+  if let image { record["image"] = ["width": image.width, "height": image.height, "orientation": image.orientation] }
+  if let evidence { record["evidenceFrame"] = ["width": evidence.width, "height": evidence.height] }
+  if let translation, let rotation, let t = objectCapturePoseNumbers([translation.x, translation.y, translation.z]),
+    let q = objectCapturePoseNumbers([rotation.imag.x, rotation.imag.y, rotation.imag.z, rotation.real]) {
+    record["pose"] = ["translation": t, "rotation": q]
+  }
+  if let intrinsics, let intrinsicsSource, let k = objectCaptureIntrinsics(intrinsics) {
+    record["intrinsics"] = k
+    record["intrinsicsSource"] = intrinsicsSource
+  }
+  if let captureTransform, let m = objectCaptureMatrix(captureTransform) { record["captureTransform"] = m }
+  if let captureBoundingBox, let m = objectCaptureMatrix(captureBoundingBox) { record["captureBoundingBox"] = m }
+  return record
+}
+
+/// The names `selectObjectCaptureEvidence` recorded, slot order; empty when there are none.
+func objectCaptureEvidenceSourceNames(folder: URL) -> [String] {
+  let url = folder.appendingPathComponent(ObjectCaptureEvidenceLimits.folder, isDirectory: true)
+    .appendingPathComponent(ObjectCaptureEvidenceLimits.sourcesFile)
+  guard let data = try? Data(contentsOf: url), let names = (try? JSONSerialization.jsonObject(with: data)) as? [String] else { return [] }
+  return names
+}
+
+/// The poses file of a capture as text, for the reconstruction result; nil when there is none.
+func objectCaptureFramePosesText(folder: URL) -> String? {
+  let url = folder.appendingPathComponent(ObjectCaptureEvidenceLimits.folder, isDirectory: true)
+    .appendingPathComponent(ObjectCaptureEvidenceLimits.posesFile)
+  guard let data = try? Data(contentsOf: url), data.count <= 64 * 1024 else { return nil }
+  return String(data: data, encoding: .utf8)
+}
+
+/// Writes `Evidence/poses.json`: `{"schemaVersion":1,"posesStatus":…,"frames":[…]}`. Never throws.
+func writeObjectCaptureFramePoses(folder: URL, status: String, frames: [[String: Any]]) {
+  let url = folder.appendingPathComponent(ObjectCaptureEvidenceLimits.folder, isDirectory: true)
+    .appendingPathComponent(ObjectCaptureEvidenceLimits.posesFile)
+  let body: [String: Any] = ["schemaVersion": 1, "posesStatus": status, "frames": frames]
+  guard JSONSerialization.isValidJSONObject(body), let data = try? JSONSerialization.data(withJSONObject: body) else { return }
+  try? data.write(to: url, options: .atomic)
 }

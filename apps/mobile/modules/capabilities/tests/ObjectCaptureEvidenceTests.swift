@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 import ImageIO
+import simd
 
 // OC-06 06c-1 host test: frame selection and the encoder on real files (macOS ImageIO), outside the pod's source glob.
 // Set KEYIF_EVIDENCE_KEEP=<dir> to keep one written frame there (the API's `processFrame` spec can be fed with it).
@@ -108,6 +109,34 @@ struct ObjectCaptureEvidenceTests {
       let score = objectCaptureEvidenceScore(url)!
       assert(score > flat * 10 + 1, "\(url.lastPathComponent) is a sharp pick: \(score)")
     }
+    // OC-11 rule 34(a): each slot names the Images/ file it came from, in slot order, beside (not among) the frames.
+    let sources = objectCaptureEvidenceSourceNames(folder: root)
+    assert(sources.count == 10 && Set(sources).count == 10, "one source per slot: \(sources)")
+    assert(sources.allSatisfy { fm.fileExists(atPath: images.appendingPathComponent($0).path) }, "\(sources)")
+    assert(sources == sources.sorted { a, b in
+      objectCaptureEvidenceSources(images).firstIndex { $0.lastPathComponent == a }! < objectCaptureEvidenceSources(images).firstIndex { $0.lastPathComponent == b }!
+    }, "capture order: \(sources)")
+    let geometry = objectCaptureImageGeometry(root.appendingPathComponent("Evidence/00.jpg"))
+    assert(geometry == ObjectCaptureImageGeometry(width: 96, height: 64, orientation: 1), "\(String(describing: geometry))")
+    // A pose record: numbers only, rounded to six digits, column-major matrices, [fx, fy, cx, cy].
+    let k = simd_float3x3(columns: (SIMD3(1234.56789, 0, 0), SIMD3(0, 1233.5, 0), SIMD3(960.25, 720.75, 1)))
+    var m = matrix_identity_float4x4
+    m.columns.3 = SIMD4(0.1, 0.2, 0.3, 1)
+    let record = objectCapturePoseRecord(frame: 3, source: "IMG_03.png", image: ObjectCaptureImageGeometry(width: 1920, height: 1440, orientation: 6),
+      evidence: geometry, translation: SIMD3(0.5, 1.25, -2), rotation: simd_quatf(ix: 0, iy: 0.70710677, iz: 0, r: 0.70710677),
+      intrinsics: k, intrinsicsSource: "pose", captureTransform: m, captureBoundingBox: nil)
+    assert(record["frame"] as? Int == 3 && record["source"] as? String == "IMG_03.png")
+    assert((record["pose"] as? [String: [Double]])?["translation"] == [0.5, 1.25, -2])
+    assert((record["pose"] as? [String: [Double]])?["rotation"] == [0, 0.707107, 0, 0.707107], "\(record)")
+    assert(record["intrinsics"] as? [Double] == [1234.57, 1233.5, 960.25, 720.75] && record["intrinsicsSource"] as? String == "pose")
+    assert((record["captureTransform"] as? [Double])?[12...14] == [0.1, 0.2, 0.3], "translation in the last column")
+    assert(record["captureBoundingBox"] == nil)
+    assert(objectCapturePoseRecord(frame: 0, source: "x", image: nil, evidence: nil, translation: SIMD3(.nan, 0, 0), rotation: simd_quatf(),
+      intrinsics: nil, intrinsicsSource: nil, captureTransform: nil, captureBoundingBox: nil)["pose"] == nil, "a non-finite pose is left out")
+    writeObjectCaptureFramePoses(folder: root, status: "OK", frames: [record])
+    let posesText = objectCaptureFramePosesText(folder: root)!
+    assert(posesText.hasPrefix("{") && posesText.contains("\"posesStatus\":\"OK\""), posesText)
+    assert(objectCaptureEvidenceFiles(folder: root).count == 10, "the JSON files are not frames")
     // A second call never replaces an existing set.
     assert(selectObjectCaptureEvidence(images: images, folder: root) == 0)
     assert(objectCaptureEvidenceFiles(folder: root).count == 10)

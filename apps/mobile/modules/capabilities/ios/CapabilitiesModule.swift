@@ -203,9 +203,11 @@ public class CapabilitiesModule: Module {
     AsyncFunction("reconstructObjectWithEvidence") { [self] (captureId: String, options: [String: String], promise: Promise) in
       MainActor.assumeIsolated {
         let userId = options["userId"] ?? ""
+        // OC-11 rule 34(a) spike: `poses: "1"` only from a build with EXPO_PUBLIC_OBJECT_CAPTURE_POSES=1.
         self.startObjectReconstruction(captureId,
           evidence: userId.isEmpty ? nil : ObjectCaptureEvidenceRequest(userId: userId,
-            consentVersion: options["consentVersion"] ?? "", grantedAt: options["grantedAt"] ?? ""), promise: promise)
+            consentVersion: options["consentVersion"] ?? "", grantedAt: options["grantedAt"] ?? ""),
+          posesRequested: options["poses"] == "1", promise: promise)
       }
     }.runOnQueue(.main)
     // The same list without folder sizes (`bytes` is 0), for the outbox that runs on every return to the foreground.
@@ -314,7 +316,8 @@ public class CapabilitiesModule: Module {
     }
   }
 
-  @MainActor private func startObjectReconstruction(_ captureId: String, evidence: ObjectCaptureEvidenceRequest?, promise: Promise) {
+  @MainActor private func startObjectReconstruction(_ captureId: String, evidence: ObjectCaptureEvidenceRequest?,
+                                                    posesRequested: Bool = false, promise: Promise) {
     #if targetEnvironment(simulator)
     promise.reject("UNSUPPORTED", "UNSUPPORTED")
     #else
@@ -323,7 +326,7 @@ public class CapabilitiesModule: Module {
     guard ObjectCapturePresentation.isSupported else { promise.reject("UNSUPPORTED", "UNSUPPORTED"); return }
     guard let store = try? ObjectCaptureStore.existing(captureId) else { promise.reject("NOT_FOUND", "NOT_FOUND"); return }
     self.activeOperation = .reconstruction
-    let operation = ObjectReconstruction(store: store, evidence: evidence, progress: { [weak self] fraction in
+    let operation = ObjectReconstruction(store: store, evidence: evidence, posesRequested: posesRequested, progress: { [weak self] fraction in
       self?.sendEvent("onObjectReconstructionProgress", ["captureId": store.id.uuidString, "fraction": fraction])
     }) { [weak self] result, code in
       self?.reconstruction = nil; self?.activeOperation = nil

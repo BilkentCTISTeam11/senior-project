@@ -48,6 +48,54 @@ describe('parseCaptureFacts', () => {
   });
 });
 
+/** OC-11 rule 34(a) spike: v2 = v1 plus the camera pose of each kept evidence frame. */
+const identity = Array.from({ length: 16 }, (_, i) => (i % 5 === 0 ? 1 : 0));
+const frame0 = {
+  frame: 0, image: { width: 4032, height: 3024, orientation: 6 }, evidenceFrame: { width: 1200, height: 1600 },
+  pose: { translation: [0.12, 0.4, -0.85], rotation: [0, 0.707107, 0, 0.707107] },
+  intrinsics: [2900.5, 2900.5, 2016, 1512], intrinsicsSource: 'pose', captureTransform: identity, captureBoundingBox: identity,
+};
+const fullSet = Array.from({ length: 10 }, (_, frame) => ({ ...frame0, frame,
+  pose: { translation: [0.123456, -1.23456, 2.34567], rotation: [-0.123456, 0.654321, -0.234567, 0.712345] },
+  captureTransform: identity.map((n, i) => n + i * 0.123457), captureBoundingBox: identity.map((n, i) => n - i * 0.234568) }));
+const withPoses = { ...hallway, schemaVersion: 2, framePosesStatus: 'OK', framePoses: [frame0, { frame: 1 }] };
+
+describe('parseCaptureFacts v2 (frame poses)', () => {
+  it('reads v2 and keeps v1 valid', () => {
+    expect(parseCaptureFacts(JSON.stringify(withPoses))).toEqual(withPoses);
+    expect(parseCaptureFacts(JSON.stringify({ ...withPoses, framePosesStatus: 'FAILED', framePoses: [] })))
+      .toEqual({ ...withPoses, framePosesStatus: 'FAILED', framePoses: [] });
+    expect(parseCaptureFacts(JSON.stringify(hallway))).toEqual(hallway);
+  });
+  it('takes a full set of ten frames, with every part, within the field limit', () => {
+    const raw = JSON.stringify({ ...withPoses, framePoses: fullSet });
+    expect(raw.length).toBeLessThan(CAPTURE_FACTS_MAX_CHARS);
+    expect(parseCaptureFacts(raw)).toMatchObject({ schemaVersion: 2, framePoses: { length: 10 } });
+  });
+  it.each([
+    ['poses on a v1 record', { ...hallway, framePosesStatus: 'OK', framePoses: [] }],
+    ['v2 without poses', { ...hallway, schemaVersion: 2 }],
+    ['v2 without a status', { ...withPoses, framePosesStatus: undefined }],
+    ['an unknown status', { ...withPoses, framePosesStatus: 'MAYBE' }],
+    ['inconsistent v1 fields', { ...withPoses, completedScanPasses: 1 }],
+    ['eleven frames', { ...withPoses, framePoses: [...fullSet, { frame: 0 }] }],
+    ['a repeated slot', { ...withPoses, framePoses: [frame0, frame0] }],
+    ['a close-up slot', { ...withPoses, framePoses: [{ ...frame0, frame: 10 }] }],
+    ['an unknown key in a frame (a file name)', { ...withPoses, framePoses: [{ ...frame0, source: 'IMG_0004.HEIC' }] }],
+    ['image data in a frame', { ...withPoses, framePoses: [{ ...frame0, pixels: 'AAAA' }] }],
+    ['a short translation', { ...withPoses, framePoses: [{ ...frame0, pose: { ...frame0.pose, translation: [0, 0] } }] }],
+    ['a rotation outside a unit quaternion', { ...withPoses, framePoses: [{ ...frame0, pose: { ...frame0.pose, rotation: [0, 2, 0, 0] } }] }],
+    ['a 3x3 matrix', { ...withPoses, framePoses: [{ ...frame0, captureTransform: identity.slice(0, 9) }] }],
+    ['intrinsics without their source', { ...withPoses, framePoses: [{ ...frame0, intrinsicsSource: undefined }] }],
+    ['a source without intrinsics', { ...withPoses, framePoses: [{ ...frame0, intrinsics: undefined }] }],
+    ['a negative focal length', { ...withPoses, framePoses: [{ ...frame0, intrinsics: [-1, 2900, 2016, 1512] }] }],
+    ['an orientation out of range', { ...withPoses, framePoses: [{ ...frame0, image: { ...frame0.image, orientation: 0 } }] }],
+    ['a fractional image size', { ...withPoses, framePoses: [{ ...frame0, evidenceFrame: { width: 1200.5, height: 1600 } }] }],
+  ])('refuses %s', (_name, value) => {
+    expect(() => parseCaptureFacts(JSON.stringify(value))).toThrow(expect.objectContaining({ response: expect.objectContaining({ code: 'CAPTURE_FACTS_INVALID' }) }));
+  });
+});
+
 describe('the scan upload stores the facts on the asset', () => {
   function harness() {
     const product = { id: 'p', kind: 'OBJECT', vendorId: 'v', name: 'Chair', width: 0.47, depth: 0.54, height: 0.99, anchorType: 'FLOOR' };
@@ -70,6 +118,11 @@ describe('the scan upload stores the facts on the asset', () => {
     const h = harness();
     await h.upload(JSON.stringify(hallway));
     expect(h.create.mock.calls[0]![0].data.captureFacts).toEqual(hallway);
+  });
+  it('v2 with its frame poses, in the same JSON column', async () => {
+    const h = harness();
+    await h.upload(JSON.stringify(withPoses));
+    expect(h.create.mock.calls[0]![0].data.captureFacts).toEqual(withPoses);
   });
   it('as NULL (no key) when the phone sent none', async () => {
     const h = harness();

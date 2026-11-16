@@ -189,7 +189,7 @@ export class VendorAssetsController {
   @ApiConsumes('multipart/form-data')
   @ApiBody({ schema: { type: 'object', properties: {
     file: { type: 'string', format: 'binary' },
-    captureFacts: { type: 'string', description: 'Optional (OC-07 07e): JSON {schemaVersion:1, userCompletedScanPass, shotsTaken, scanPasses, completedScanPasses} from the phone. Absent = unknown.' },
+    captureFacts: { type: 'string', description: 'Optional (OC-07 07e): JSON {schemaVersion:1, userCompletedScanPass, shotsTaken, scanPasses, completedScanPasses} from the phone. Absent = unknown. schemaVersion 2 (OC-11 spike, flag-gated phone build) adds framePosesStatus and framePoses: the camera pose of each kept evidence frame, numbers only.' },
   } } })
   @ApiOperation({ summary: 'Upload a GLB / glTF / OBJ / FBX / USDZ scan (Tier 3); returns 202 with the pending asset (FR-AST-01/02)' })
   async upload(
