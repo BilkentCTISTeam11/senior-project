@@ -1330,3 +1330,148 @@ the confirming judgement becomes the newest one, so the vendor's tips and the ad
 tips read "being prepared" while it runs. A lineage recorded in watch mode is not decided again when the gate is switched
 on. The queue chips show in every mode. The waiting queue's FAILED, SKIPPED, cap, no-evidence and wait-over cases are
 covered only by the (unrun) database check.
+
+## 12. As built: slice 2a, the server side of the loop with T1 (2026-11-16, not committed, not reviewed)
+
+Plan rules 32 to 34; owner caps of rule 33 a. Every switch defaults to off; nothing was deployed, migrated or called.
+
+**Flags.** Worker: `SCAN_REFINE_ENABLED` (false; needs `SCAN_REPAIR_VERSION=v2` and Blender), `SCAN_REFINE_DEADLINE_MINUTES`
+(20). API: `CAPTURE_REFINE=off|watch|on` (off), `CAPTURE_REFINE_TIERS` (`T1`, the only tier), `CAPTURE_REFINE_MAX_STEPS` (3),
+`CAPTURE_REFINE_EVIDENCE_WAIT_MINUTES` (8), `CAPTURE_REFINE_SCAN_CAP_USD` (1), `CAPTURE_REFINE_VENDOR_DAILY` (10),
+`CAPTURE_REFINE_MONTHLY_BUDGET_USD` (120), `AI_CAPTURE_REFINE_MODEL` (Opus 5.5). `AI_CAPTURE_VENDOR_MONTHLY_BUDGET_USD`'s default
+is now 50 (was 20; rule 33 a). All in `.env.example` and `infra/.env.production.example`.
+
+**Data.** Migration `20261116160000_capture_refine`: `capture_refine_runs` (one per refined child; status `API|WORKER|DONE`;
+mode; closed end reason; root, c0, accepted and final sha256; step counters; spend; deadline; lease; worker kind, nonce and
+tries; CHECKs on every closed list and on the worker/end coherence) and `capture_refine_steps` (`PREPARE|INSPECT|APPLY`; in/out
+sha256; answer, plan, result, renders; verdict; ledger operation id `refine-<step id>`, enforced by a CHECK; cost). Reviewed
+rollback `prisma/rollbacks/20261116160000_capture_refine.sql` (unfinished children FAILED, tables dropped). New
+`REPAIR_ALGORITHM_VERSIONS` value `refine-v1` (text column, no migration). Database check written, not run:
+`apps/api/test/capture-refine.db-check.ts` (`pnpm --filter @keyif/api test:capture-refine-db:reviewed`, a disposable database).
+The worker's `pendingRepairJobs` and every API process of this build read the new table: the migration must run first (the
+`migrate` service does, before `api` and `worker` start).
+
+**Flow.**
+1. *Checkpoint (worker `pipeline.ts`).* With the flag, every root vendor scan analysed by v2 gets one `refine-v1` child in place
+   of the v2 child, whatever v2's strategy says (`none` included), before the root's USDZ. Blender off: no child (as today).
+2. *PREPARE* = the child's `repair-asset` job (`refine-jobs.ts` `prepareRefine`): c0 = v2's own strategy exactly as a v2 child
+   runs it (floor included when the root was measured for it; a refusal or a failed gate leaves c0 = the root, recorded), then
+   tiny debris without AI (`remove_debris`: components < 0.5 % of the surface and >= 2 cm from the largest). c0's six views go to
+   the review bucket; the run (status API), its PREPARE step and the child's `refine: RUNNING` are written in one transaction
+   under the child's repair lease; the lease keys are dropped, so neither the repair sweep nor a re-delivery takes the child
+   again. The child stays CONVERTING.
+3. *INSPECT* (API `refine.runner.ts`, a 15 s timer that always runs, so a run is finished whatever the mode). Gates in order:
+   admin decided -> `ADMIN_DECIDED`; deadline -> `DEADLINE`; mode off -> `AI_OFF`; product deleted or vendor not approved ->
+   `NOT_REVIEWABLE`; capture ceiling 0 -> `BUDGET_CEILING`; storage off -> `AI_OFF`; no live frame set at the required consent
+   version -> wait (1 min steps) up to the evidence wait, then `EVIDENCE_MISSING`; uploader's grant gone -> `CONSENT_MISSING`;
+   rule 33 a caps (below); the capture ceilings' look-ahead. One call (`capture-refine`, lease scope `refine`, medium effort,
+   8 000 tokens): up to 10 frames (the last one a cache breakpoint), the candidate's six 512 px views with a 10 x 10 grid, one
+   768 x 512 sheet of the uploaded scan's six review views, the task (category, declared size, the last step's operations; no
+   product name). Answer `refine-inspect-v1` (`refine-schema.ts`): score, product kind, up to 8 findings (code, severity, part,
+   shape, 1..3 regions, 0..3 frames, action, confidence), verdicts on the last step's ops; 0 unions, 0 optional properties.
+   Parsed leniently (bad boxes, frames and findings are dropped and the rest renumbered; only a bad shape or score is
+   `invalid_output`). Failures by the judge's table: busy/rate-limited retried without counting, a timeout or 5xx counts (the
+   second ends `CALL_FAILED`), refusal/truncation/invalid output end `CALL_FAILED` at once.
+4. *Acceptance* (R6.3, `stepVerdict`): every applied op FIXED, no new major finding overlapping an op's region, the worker made a
+   candidate (its checks passed), the score not more than 10 under the look the step was planned from. Accepted: it becomes
+   the accepted candidate. Rejected: its findings' (code, part, action) are not proposed again.
+5. *PLAN* (`refinePlan`, plan-v1, pure) from the look at the accepted candidate. T1 rows: `SURROUNDINGS_FUSED`+`FLOOR`+
+   `REMOVE_SURROUNDINGS` -> `remove_floor` (no frame needed); `SURROUNDINGS_FUSED`+`WALL`+`REMOVE_SURROUNDINGS` ->
+   `remove_wall_slab` (side = the region's view, front/back/left/right); `LEFTOVER_PIECE`+`REMOVE_PIECE` -> `remove_piece`;
+   `HOLE`+`CLOSE_OPENING` -> `close_hole`; `HOLE` or `MISSING_PART`+`CAP_TUBE_END` -> `cap_tube_end`. HIGH or MEDIUM confidence,
+   a cited frame, no region on the 07e suspected side (all refused when PREPARE turned the scan, `TURNED`), at most 4 ops, a
+   floor or wall slab alone in its step. No op, or 3 APPLY steps done -> FINALISE.
+6. *APPLY* (`refine-apply` on the photo-model queue, behind asset jobs): floor -> slice 1's own measure, cut and gate on the
+   candidate; wall slab -> the candidate turned so that side faces down, the same floor removal, turned back; the others ->
+   `refine.py` (below). Then normalise, validate, the step checks, six views; the step's output (or its refusal code) is written
+   once under the run's nonce and the run goes back to the API.
+7. *FINALISE* (`refine-finalise`): the final candidate is the accepted one (`on`) or c0 (`watch`, `off`). Unchanged from the
+   root -> the child is REJECTED `REFINE_NOTHING_CHANGED` (or `REFINE_<end reason>`), `refine.state = RAW`, nothing uploaded;
+   otherwise GLB, mobile GLB, USDZ, the 256 px `before`/`after` review pair in one frame, `afterAnalysis`, and ADMIN_REVIEW with
+   `repair_metadata.refine` (state, run, mode, end reason, the ops that were applied and accepted with their finding, code, part
+   and cited frames). Guarded by nonce and by the child still being the refining child.
+8. *Recovery.* A job counts as lost only after 35 min of silence (its wait at the photo-model queue's gate, at most 15 min, plus
+   its own run, at most `REPAIR_TASK_TIMEOUT_MS`, 15 min, and a margin), so a slow job is never replaced while it works. API: a
+   lost job is re-enqueued once (new nonce) while the deadline + 10 min has not passed; an APPLY lost twice is a rejected step
+   (`WORKER_LOST`). Worker sweep (every 30 s): a run in the API's turn 10 min after its deadline, or an APPLY lost after it, is
+   finalised with the accepted candidate (if the API had it in `on`) or c0, `API_TIMEOUT`; a lost FINALISE is re-enqueued once,
+   and after its second try the child is FAILED (`REFINE_WORKER_FAILED`). An admin who approves or rejects the lineage during a
+   run ends it with the uploaded scan itself (`REFINE_ADMIN_DECIDED`), never a new version in review. Known limit: a run on a
+   busy server can end well after its 20 minutes.
+
+**refine.py** (Blender, concatenated after `analyse.py` and repair.py's definitions, cut at its main section's first line). A
+region maps to targets through render.py's own orthographic camera (frame centre, 1.15 x the largest side) and a visibility
+ray per sample. `remove_piece`: components in a region, never the largest, at most 5 % of the surface. `close_hole`: the
+largest visible boundary loop in a region; concentric rows from the ring to its centre, inner vertices relaxed (40 Laplacian
+passes, the ring fixed), one colour sampled from the texture around the ring (repair.py's `neighbour_colour`); added area <=
+1.3 x the ring's spanning area, inside the ring's box + 1 cm, crossing no retained surface. `cap_tube_end`: a loop <= 6 cm
+across, plane residual <= 2 mm, perimeter^2/(4 pi area) <= 1.35, a flat cap. Base loops and the suspected side are refused.
+Source faces are only deleted whole; new faces are separate objects; nothing moves. **Step checks** (`refine-checks.ts`):
+validation with the declared size; no axis further from the declared size than the input; each axis within 2 cm of the input,
+except a removal that set the input's bound on that axis (or 5 cm on a slab's cut axis); open and non-manifold edges not more
+than the input's; source faces left = input minus the removed components; something applied.
+
+**Caps (rule 33 a), in code before every call** (`refineCap`): this run's ledger spend + one call's worst case (0.36 USD on
+Opus: 40 000 prompt tokens written to the cache, 8 000 out) over 1 USD -> `SCAN_CAP`; a run that has made no call yet while
+the vendor has 10 other runs with a call today (UTC) -> `VENDOR_DAILY_CAP`; this month's `capture-refine` spend + the worst
+case over min(120 USD, the capture ceiling) -> `LAYER_MONTHLY_CAP`; then the client's own ceilings. Past any cap the run is
+finalised with c0 (clean-up without AI). The final judgement and the gate's confirmation are not refine calls and are not
+capped by these. `capture-refine` has its own ledger line on the costs page.
+
+**The gate on the final model (R7.4).** `CaptureJudgeStore.lineage` reads the lineage's active run; `judgeTarget` waits while a
+run is not DONE, up to its deadline + 10 min, even past the judge's 20 minutes, so the root is no longer judged (and held)
+while it is being refined; the refined child in review supersedes it and is judged with before and after; a raw end leaves the
+root to be judged as before. The gate's waiting queue holds a lineage while its run is active. INSPECT calls are not
+judgements: no `afterJudgement`, no judge caps, no vendor advice.
+
+**Projections.** Admin `GET admin/assets/:id` carries `refine` (for a refined child, or a root's newest run): status, mode, end
+reason, steps applied, spend, and per step before/after views (five-minute links), the score, the located findings, each
+planned op with what the worker did and the next look's verdict, the checks, the verdict and the cost. Vendor list and poll
+carry `refinement` on a refined child only: `RUNNING`, `REFINED` or `RAW` with its closed reason. No sentence is shown; the
+drafted vendor sentences of R8 are held back under rule 29 (`objectCapture.flow.refining` / `vendorModel.refine.running`,
+`…refine.done`, `…refine.nothing`, `…refine.raw`, `vendorModel.version.raw`, `objectCapture.flow.pollTimeoutMinutes`, tr and
+en as drafted in R8), none added to a locale file. The admin lines of R8 are not built either (the admin page shows codes).
+
+**Deviations from section R, and why.**
+1. PREPARE is the existing `repair-asset` job of the `refine-v1` child (R7.2's `refine-prepare`): the repair lease, its
+   reconciliation and Blender-off handling come for free.
+2. Jobs carry a nonce (uuid) instead of step and try numbers; a re-enqueue is a new nonce.
+3. The deadline is a worker setting (`SCAN_REFINE_DEADLINE_MINUTES`, from PREPARE's end, not the child's creation): the worker
+   writes the run. R7.3's `CAPTURE_REFINE_DEADLINE_MINUTES` does not exist.
+4. No analysis v3: `refine.py` measures components and loops itself on the candidate it acts on.
+5. Region to faces by projection through the known camera plus a visibility ray per sample, not a face-index render pass.
+6. Candidate views render at 768 px (a size the Blender runner already admits) and are reduced to 512 px with the grid in the
+   worker (palette PNG when a view would pass 480 KiB, under the API's 512 KiB review-object cap). The uploaded scan is sent as
+   one 768 x 512 sheet of its 256 px review views (R5.1: 1536 x 1024).
+7. Bounds are checked against each step's input, not the root: PREPARE's v2 strategy may turn the scan; each accepted step was
+   checked against its input.
+8. The wall slab reuses `remove_floor` on the turned candidate (R4 describes "the same for a vertical sheet").
+9. R5.2's box is four named numbers; there is no `schema` field. Findings and verdicts are parsed leniently.
+10. A plan op carries the finding's action, so a rejected op's finding is recognised from the plan alone.
+11. The partial-scan child (07b-1 D1) stays v2 in 2a (R7.1 makes it `refine-v1`).
+12. `USE_PHOTO_ROUTE` is not dropped from a scan's advice (R8, R12 slice 2): 2a leaves the vendor projection unchanged.
+13. Candidate files are not purged (R7.1, R7.5); they stay private in the review bucket.
+14. `remove_floor` in an APPLY step measures the floor whatever `SCAN_REPAIR_FLOOR_REMOVAL` says (the model named it; the
+    geometry still decides).
+15. Not built (slice 2b): the phone's and the web's preview gating, skipping a `REFINE_*` child, the root's "raw scan" label,
+    the 25-minute poll and its sentence. **Until 2b, keep `SCAN_REFINE_ENABLED` off wherever vendors use the web or the
+    phone**: the web lists the newest version, so a refined child that changed nothing reads as a rejected version, and the
+    phone's 10-minute poll text ("10 dakika") is no longer true while a run lasts up to 20 minutes.
+
+**Tests.** API unit: `refine-schema.spec.ts`, `refine-plan.spec.ts`, `refine.runner.spec.ts` (a scripted fake model: first look,
+accepted and rejected steps, watch, the step cap, every gate and cap, busy/timeout/invalid answers, admin decided, deadline, a
+child that left), `refine-judge.spec.ts` (the judge's wait, the refine keys, the vendor state). Worker unit:
+`refine-unit.test.ts`, `refine-jobs.test.ts`, `pipeline.refine.test.ts`, queue routing. Blender (opt-in):
+`repair/refine.integration.test.ts` on a generated box with a front hole, an open tube end and a loose speck (debris removed,
+hole closed, tube capped, step checks green, 512 px views; the suspected side and the largest component refused) and slice 1's
+sled-on-slab turned so its slab is a wall on the left (removed through the turned floor removal).
+
+**First paid trial (owner's chairs, rule 33 d).** The stored copy of chair 2 has no frames, so INSPECT needs a new scan on the
+test stack (frames kept, consent at the required version). Before it: the database check on a disposable database, then this
+build and its migration on the test stack. Test stack only (the owner is its only vendor; the exception to deviation 15):
+`SCAN_REPAIR_VERSION=v2`, `SCAN_REPAIR_FLOOR_REMOVAL=on`, `SCAN_REFINE_ENABLED=true`, `CAPTURE_REFINE=on`,
+`CAPTURE_JUDGE_ENABLED=true`, the capture budgets above 0. He reads the result on the admin page; the phone stops checking at 10
+minutes, and on the web a run that changed nothing shows as a rejected version. Read the ledger first. Expected per run: 1 to
+4 INSPECT calls (one look at c0, one after each of up to 3 steps) of 0.10 to 0.15 USD plus the final judgement (0.10 to 0.15),
+about 0.25 to 0.75 USD, refine calls capped at 1 USD a run; three runs of chair 2 for R12's "3 of 3": about 1 to 2 USD of the
+10 USD of rule 33 d.

@@ -158,7 +158,9 @@ export async function saveRepairMetadata(id: string, metadata: Record<string, un
  * SQL literal of each repair version. The key is checked against this closed map (never caller text), so v1's
  * statements keep exactly today's text and parameters.
  */
-const VERSION_SQL: Readonly<Record<RepairAlgorithmVersion, string>> = Object.freeze({ 'heuristic-v1': "'heuristic-v1'", 'heuristic-v2': "'heuristic-v2'" });
+const VERSION_SQL: Readonly<Record<RepairAlgorithmVersion, string>> = Object.freeze({ 'heuristic-v1': "'heuristic-v1'", 'heuristic-v2': "'heuristic-v2'", 'refine-v1': "'refine-v1'" });
+/** OC-11 slice 2a: the versions whose stored analysis is a v2 report (a refine child is made from v2's analysis). */
+const usesV2Analysis = (version: string | null | undefined): boolean => version === 'heuristic-v2' || version === 'refine-v1';
 function versionSql(version: RepairAlgorithmVersion): string {
   if (!Object.prototype.hasOwnProperty.call(VERSION_SQL, version)) throw new AssetTargetError();
   return VERSION_SQL[version];
@@ -167,6 +169,8 @@ function versionSql(version: RepairAlgorithmVersion): string {
 const CHILD_STRATEGIES: Readonly<Record<RepairAlgorithmVersion, readonly string[]>> = {
   'heuristic-v1': ['cap_base', 'fill_holes', 'mirror_x', 'mirror_z', 'combo'],
   'heuristic-v2': ['cap_back', 'fill_holes', 'cap_base', 'remove_floor', 'combo'],
+  // OC-11 slice 2a: a refine child is made whatever v2's strategy says, `none` included (R7.1: INSPECT may still find faults).
+  'refine-v1': ['cap_back', 'fill_holes', 'cap_base', 'remove_floor', 'combo', 'none'],
 };
 const hasPartialScan = (metadata: unknown): boolean => {
   const partial = (metadata as { partialScan?: unknown } | null | undefined)?.partialScan;
@@ -261,8 +265,8 @@ async function insertRepairChild(client: pg.PoolClient, input: RepairChildInput,
     return { id: existing.rows[0].id, status: existing.rows[0].status, repairMetadata: existing.rows[0].repair_metadata ?? {} };
   }
   const analysis = input.analysis as { strategy?: unknown; selector?: unknown };
-  // A v2 child only from a v2 analysis, and a v1 child never from one.
-  if ((version === 'heuristic-v2') !== (analysis?.selector === 'heuristic-v2')) throw new AssetTargetError();
+  // A v2 (or refine) child only from a v2 analysis, and a v1 child never from one.
+  if (usesV2Analysis(version) !== (analysis?.selector === 'heuristic-v2')) throw new AssetTargetError();
   const metadata = {
     schemaVersion: 1, state: 'PENDING', normalizedInputKey: input.normalizedInputKey,
     analysis: input.analysis, ...(input.before === undefined ? {} : { before: input.before }),
@@ -315,10 +319,17 @@ export async function getRepairTarget(job: RepairAssetJob): Promise<RepairTarget
   if ((typeof strategy === 'string' ? strategy : strategy?.strategy) !== row.repair_strategy ||
       analysis?.strategy?.strategy !== row.repair_strategy || analysis?.inputHash !== job.inputHash ||
       // The stored analysis belongs to the job's version (a v2 report never runs as v1, nor the reverse).
-      (job.algorithmVersion === 'heuristic-v2') !== (analysis?.selector === 'heuristic-v2')) throw new AssetTargetError();
+      usesV2Analysis(job.algorithmVersion) !== (analysis?.selector === 'heuristic-v2')) throw new AssetTargetError();
   return { ...target, sourceAssetId: row.source_id, inputHash: row.repair_input_hash,
     normalizedInputKey: m.normalizedInputKey, analysis: m.analysis, strategy, declared };
 }
+
+/**
+ * OC-11 slice 2a: a refine child whose run exists has passed PREPARE; from then on the run, not the repair lease, owns it, so
+ * neither a re-delivered job nor the reconciliation sweep may claim it again (PREPARE would run twice).
+ */
+const REFINE_NOT_STARTED = `
+      AND NOT EXISTS (SELECT 1 FROM capture_refine_runs r WHERE r.child_asset_id = assets_3d.id)`;
 
 /** Single conditional update is the lease claim; no read-then-write race. The row must carry the job's version. */
 export async function claimRepair(id: string, version: RepairAlgorithmVersion = 'heuristic-v1'): Promise<string | null> {
@@ -330,7 +341,7 @@ export async function claimRepair(id: string, version: RepairAlgorithmVersion = 
       'attempt', COALESCE((repair_metadata->>'attempt')::int, 0) + 1)
     WHERE id = $1 AND repair_source_asset_id IS NOT NULL
       AND repair_algorithm_version = ${versionLiteral}
-      AND COALESCE((repair_metadata->>'attempt')::int, 0) < 2
+      AND COALESCE((repair_metadata->>'attempt')::int, 0) < 2${version === 'refine-v1' ? REFINE_NOT_STARTED : ''}
       AND (status IN ('PENDING', 'FAILED') OR (status = 'CONVERTING'
         AND (repair_metadata->>'leaseExpiresAt')::timestamptz <= now())) RETURNING id`, [id, token]);
   return result.rowCount === 1 ? token : null;
@@ -379,8 +390,10 @@ export async function pendingRepairJobs(limit = 20): Promise<RepairAssetJob[]> {
       (repair_metadata - 'token' - 'leaseExpiresAt') || '{"state":"EXHAUSTED","enqueuePending":false}'::jsonb
     WHERE id IN (SELECT id FROM exhausted)`, [bounded]);
   // Every stored version is reconciled, whatever SCAN_REPAIR_VERSION says: a child keeps the version it was made with.
+  // OC-11 slice 2a: a refine child is reconciled only until its run exists (PREPARE done); the run has its own recovery.
   const { rows } = await pool.query(`SELECT id, product_id, repair_source_asset_id, repair_input_hash, repair_algorithm_version
-    FROM assets_3d WHERE repair_source_asset_id IS NOT NULL AND repair_algorithm_version IN ('heuristic-v1', 'heuristic-v2')
+    FROM assets_3d WHERE repair_source_asset_id IS NOT NULL AND repair_algorithm_version IN ('heuristic-v1', 'heuristic-v2', 'refine-v1')
+      AND (repair_algorithm_version <> 'refine-v1' OR NOT EXISTS (SELECT 1 FROM capture_refine_runs r WHERE r.child_asset_id = assets_3d.id))
       AND COALESCE((repair_metadata->>'attempt')::int, 0) < 2
       AND COALESCE(repair_metadata->>'state', '') <> 'SKIPPED_BLENDER_UNAVAILABLE'
       AND ((status = 'PENDING' AND repair_metadata->>'enqueuePending' = 'true') OR status = 'FAILED'
@@ -388,7 +401,7 @@ export async function pendingRepairJobs(limit = 20): Promise<RepairAssetJob[]> {
     ORDER BY updated_at ASC, id ASC LIMIT $1`, [bounded]);
   return rows.map(row => ({ type: 'repair-asset', assetId: row.id, productId: row.product_id,
     sourceAssetId: row.repair_source_asset_id, inputHash: row.repair_input_hash,
-    algorithmVersion: row.repair_algorithm_version === 'heuristic-v2' ? 'heuristic-v2' : 'heuristic-v1' }));
+    algorithmVersion: row.repair_algorithm_version === 'heuristic-v2' || row.repair_algorithm_version === 'refine-v1' ? row.repair_algorithm_version : 'heuristic-v1' }));
 }
 
 export async function markRepairEnqueued(id: string): Promise<void> {

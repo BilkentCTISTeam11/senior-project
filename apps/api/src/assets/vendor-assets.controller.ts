@@ -43,6 +43,7 @@ import { closedSideReview } from './closed-side-review';
 import { createAssetVersion, enqueueAssetJob, type EnqueueRefusalText, MAX_RAW_UPLOAD, processAssetJob, putRawModel, rawModelFormat, UPLOAD_ENQUEUE_REFUSAL } from './asset-intake';
 import { IN_PROGRESS_STATUSES, listingOf, sameScanRoot, sizeCheckRunning, sizeOnlyRejection, sizeRecheckBlock, type SizeRecheckBlock } from './size-recheck';
 import { detectFormat } from './detect-format';
+import { vendorRefinement } from '../capture-ai/refine-projection';
 import { assertDrapePreserved, assertNotDrapeProduct, assertRecessPromotable, editAssetRecess, lockObjectProduct, PromotionTargetError, RecessMetadataError, setCurrent } from './object-promotion';
 import { AssetRecessDto, AssetRecessResponse } from './recess-metadata.dto';
 
@@ -178,6 +179,8 @@ export class VendorAssetsController {
         // OC-00 rule 28 (b): this rejected scan can be checked again against the product's current size (`sizeRecheck` route).
         sizeRecheck: sizeRecheckBlock(asset, product, assets) === null,
         ...(reviews ? { aiReview: reviews.get(asset.id) ?? null } : {}),
+        // OC-11 slice 2a: the refinement state of a refined child, in codes only (null for any other version).
+        refinement: vendorRefinement(asset),
       };
     })) };
   }
@@ -288,6 +291,7 @@ export class VendorAssetsController {
       repair: repairFollowState(asset, !!child),
       sizeRecheck,
       ...(reviews ? { aiReview: reviews.get(asset.id) ?? null } : {}),
+      refinement: vendorRefinement(asset),
     };
   }
 

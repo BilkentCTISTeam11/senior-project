@@ -470,13 +470,15 @@ describe('AiClient SDK boundary', () => {
     });
 
     it('maps every existing feature to AI_MODEL and each capture feature to its own setting (one Record keyed by the capture features)', () => {
-      const settings = { ai: { model: 'ai-model' }, aiCapture: { precheckModel: 'pre', buildModel: 'build', judgeModel: 'judge' } };
+      const settings = { ai: { model: 'ai-model' }, aiCapture: { precheckModel: 'pre', buildModel: 'build', judgeModel: 'judge', refineModel: 'refine' } };
       for (const feature of Object.keys(AI_TOKEN_CAPS) as AiFeature[]) {
-        const expected = { 'capture-precheck': 'pre', 'capture-build': 'build', 'capture-review': 'build', 'capture-judge': 'judge' }[feature as string] ?? 'ai-model';
+        const expected = { 'capture-precheck': 'pre', 'capture-build': 'build', 'capture-review': 'build', 'capture-judge': 'judge', 'capture-refine': 'refine' }[feature as string] ?? 'ai-model';
         expect(modelForFeature(feature, settings)).toBe(expected);
         expect(isCaptureFeature(feature)).toBe(expected !== 'ai-model');
       }
-      expect([...AI_CAPTURE_FEATURES].sort()).toEqual(['capture-build', 'capture-judge', 'capture-precheck', 'capture-review']);
+      // OC-11 slice 2a: settings built without `refineModel` run the refine feature on the judge's model.
+      expect(modelForFeature('capture-refine', { ai: { model: 'ai-model' }, aiCapture: { precheckModel: 'pre', buildModel: 'build', judgeModel: 'judge' } })).toBe('judge');
+      expect([...AI_CAPTURE_FEATURES].sort()).toEqual(['capture-build', 'capture-judge', 'capture-precheck', 'capture-refine', 'capture-review']);
       expect(Object.keys(AI_CAPTURE_MODEL_SETTING).sort()).toEqual([...AI_CAPTURE_FEATURES].sort());
       // OC-10a part 5: the build cap is 32 000 (the frame and revise tasks); the review, which has no caller, keeps 24 000.
       expect(AI_TOKEN_CAPS).toMatchObject({ 'capture-precheck': 2048, 'capture-build': 32_000, 'capture-review': 24_000, 'capture-judge': 6000 });

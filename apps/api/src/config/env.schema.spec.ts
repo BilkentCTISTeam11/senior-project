@@ -7,7 +7,7 @@ const base = {
   DATABASE_URL: 'postgresql://x@localhost/x', JWT_ACCESS_SECRET: 'a'.repeat(32), JWT_REFRESH_SECRET: 'b'.repeat(32),
   S3_ENDPOINT: 'http://localhost:9000', S3_BUCKET: 'b', S3_ACCESS_KEY_ID: 'k', S3_SECRET_ACCESS_KEY: 's', ASSET_PUBLIC_URL: 'http://localhost:9000/b',
 };
-const MODELS = ['AI_CAPTURE_PRECHECK_MODEL', 'AI_CAPTURE_BUILD_MODEL', 'AI_CAPTURE_JUDGE_MODEL'] as const;
+const MODELS = ['AI_CAPTURE_PRECHECK_MODEL', 'AI_CAPTURE_BUILD_MODEL', 'AI_CAPTURE_JUDGE_MODEL', 'AI_CAPTURE_REFINE_MODEL'] as const;
 const BUDGETS = ['AI_MONTHLY_BUDGET_USD', 'AI_CAPTURE_MONTHLY_BUDGET_USD', 'AI_CAPTURE_VENDOR_MONTHLY_BUDGET_USD', 'AI_CAPTURE_BUILD_MONTHLY_BUDGET_USD', 'PHOTO_MODEL_PRODUCT_BUDGET_USD'] as const;
 
 describe('OC-04 capture settings', () => {
@@ -15,11 +15,14 @@ describe('OC-04 capture settings', () => {
   beforeEach(() => { error = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined); });
   afterEach(() => { error.mockRestore(); });
 
-  it('defaults: Haiku precheck, Opus build and judge, capture off (0), builds off (0), 20 USD per vendor (OC-10a, was 5); nothing logged', () => {
+  it('defaults: Haiku precheck, Opus build, judge and refine, capture off (0), builds off (0), 50 USD per vendor (OC-11 slice 2a, rule 33 a; was 20); nothing logged', () => {
     expect(validateEnv(base)).toMatchObject({
       AI_MODEL: 'claude-haiku-5-5', AI_MONTHLY_BUDGET_USD: 20,
       AI_CAPTURE_PRECHECK_MODEL: 'claude-haiku-5-5', AI_CAPTURE_BUILD_MODEL: 'claude-opus-5-5', AI_CAPTURE_JUDGE_MODEL: 'claude-opus-5-5',
-      AI_CAPTURE_MONTHLY_BUDGET_USD: 0, AI_CAPTURE_VENDOR_MONTHLY_BUDGET_USD: 20, AI_CAPTURE_BUILD_MONTHLY_BUDGET_USD: 0,
+      AI_CAPTURE_REFINE_MODEL: 'claude-opus-5-5',
+      AI_CAPTURE_MONTHLY_BUDGET_USD: 0, AI_CAPTURE_VENDOR_MONTHLY_BUDGET_USD: 50, AI_CAPTURE_BUILD_MONTHLY_BUDGET_USD: 0,
+      CAPTURE_REFINE: 'off', CAPTURE_REFINE_TIERS: 'T1', CAPTURE_REFINE_MAX_STEPS: 3, CAPTURE_REFINE_EVIDENCE_WAIT_MINUTES: 8,
+      CAPTURE_REFINE_SCAN_CAP_USD: 1, CAPTURE_REFINE_VENDOR_DAILY: 10, CAPTURE_REFINE_MONTHLY_BUDGET_USD: 120,
     });
     expect(error).not.toHaveBeenCalled();
   });
@@ -39,7 +42,7 @@ describe('OC-04 capture settings', () => {
     }
   });
   it('lists every unpriced capture model setting by name in one line', () => {
-    expect(unpricedCaptureModelSettings({ AI_CAPTURE_PRECHECK_MODEL: 'x', AI_CAPTURE_BUILD_MODEL: 'claude-opus-5-5', AI_CAPTURE_JUDGE_MODEL: 'y' }))
+    expect(unpricedCaptureModelSettings({ AI_CAPTURE_PRECHECK_MODEL: 'x', AI_CAPTURE_BUILD_MODEL: 'claude-opus-5-5', AI_CAPTURE_JUDGE_MODEL: 'y', AI_CAPTURE_REFINE_MODEL: 'claude-opus-5-5' }))
       .toEqual(['AI_CAPTURE_PRECHECK_MODEL', 'AI_CAPTURE_JUDGE_MODEL']);
     validateEnv({ ...base, AI_CAPTURE_PRECHECK_MODEL: 'x', AI_CAPTURE_JUDGE_MODEL: 'y' });
     expect(error).toHaveBeenCalledOnce();
@@ -78,7 +81,7 @@ describe('OC-04 capture settings', () => {
     };
     const facade = new AppConfigService({ get: (name: string) => values[name] } as never);
     expect(facade.aiCapture).toEqual({
-      precheckModel: 'claude-haiku-5-5', buildModel: 'claude-opus-5-5', judgeModel: 'claude-opus-5-5',
+      precheckModel: 'claude-haiku-5-5', buildModel: 'claude-opus-5-5', judgeModel: 'claude-opus-5-5', refineModel: 'claude-opus-5-5',
       monthlyBudgetMicroUsd: 180_000_000n, vendorMonthlyBudgetMicroUsd: 500_000n, buildMonthlyBudgetMicroUsd: 160_000_000n,
     });
     expect(facade.ai).toEqual({ model: 'claude-haiku-5-5', key: '', baseUrl: 'https://api.anthropic.com', monthlyBudgetMicroUsd: 200_000_000n, leaseTtlSeconds: 120, draftDailyLimit: 20 });

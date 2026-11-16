@@ -21,7 +21,7 @@ export const AI_BUDGET_MAX_USD = 100_000;
 /** A monthly USD ceiling. An empty value coerces to 0 (fail closed: blocked, or capture off). */
 const budgetUsd = (fallback: number) => z.coerce.number().finite().nonnegative().max(AI_BUDGET_MAX_USD).default(fallback);
 const captureModel = (fallback: string) => z.string().trim().optional().transform((v) => v || fallback);
-const CAPTURE_MODEL_SETTINGS = ['AI_CAPTURE_PRECHECK_MODEL', 'AI_CAPTURE_BUILD_MODEL', 'AI_CAPTURE_JUDGE_MODEL'] as const;
+const CAPTURE_MODEL_SETTINGS = ['AI_CAPTURE_PRECHECK_MODEL', 'AI_CAPTURE_BUILD_MODEL', 'AI_CAPTURE_JUDGE_MODEL', 'AI_CAPTURE_REFINE_MODEL'] as const;
 
 
 const VENDOR_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -189,6 +189,8 @@ export const envSchema = z.object({
   /** Model of `capture-build` and `capture-review`. */
   AI_CAPTURE_BUILD_MODEL: captureModel('claude-opus-5-5'),
   AI_CAPTURE_JUDGE_MODEL: captureModel('claude-opus-5-5'),
+  /** OC-11 slice 2a: model of `capture-refine` (the refinement layer's INSPECT call). */
+  AI_CAPTURE_REFINE_MODEL: captureModel('claude-opus-5-5'),
   /**
    * OC-04: ceiling per UTC month for all capture features together, inside AI_MONTHLY_BUDGET_USD (the start is refused when it is
    * above it). 0 (the default) turns capture off: nothing is sent.
@@ -196,9 +198,10 @@ export const envSchema = z.object({
   AI_CAPTURE_MONTHLY_BUDGET_USD: budgetUsd(0),
   /**
    * OC-04: ceiling per UTC month for one vendor's capture features. 0 also turns capture off. OC-10a (owner, 2026-11-14): 20,
-   * was 5: three products at their photo-model cap of 6 USD, or about ten typical ones, plus judgements.
+   * was 5: three products at their photo-model cap of 6 USD, or about ten typical ones, plus judgements. OC-11 slice 2a (owner,
+   * plan rule 33 a): 50, so that the refinement layer (about 0.5 USD a scan, at most 10 refined scans a vendor a day) fits.
    */
-  AI_CAPTURE_VENDOR_MONTHLY_BUDGET_USD: budgetUsd(20),
+  AI_CAPTURE_VENDOR_MONTHLY_BUDGET_USD: budgetUsd(50),
   /**
    * OC-10a part 5: ceiling per UTC month for `capture-build` and `capture-review` together, inside
    * AI_CAPTURE_MONTHLY_BUDGET_USD (the start is refused when it is above it), so that builds cannot use up what the judge and
@@ -262,6 +265,30 @@ export const envSchema = z.object({
   CAPTURE_REVIEW_GATE_SCORE: z.coerce.number().int().min(1).max(100).default(50),
   /** OC-11 part A: how long a scan in review may wait for its judgement before it is shown to the admins anyway. */
   CAPTURE_REVIEW_GATE_WAIT_MINUTES: z.coerce.number().int().min(1).max(120).default(15),
+  /**
+   * OC-11 slice 2a (plan rule 32): the AI refinement layer's runner (`CaptureRefineRunner`). Runs exist only where the worker's
+   * SCAN_REFINE_ENABLED made them; the runner finishes every run whatever this says. `off` (the default): no call; each run
+   * is finalised with its deterministic clean-up (c0). `watch`: the loop runs with real calls and its result is kept for the
+   * admin, but the child is made from c0 (no AI-directed change reaches a vendor). `on`: the child is the loop's newest
+   * accepted candidate. Needs CAPTURE_JUDGE_ENABLED's storage (review bucket, evidence) and the capture ceilings above 0.
+   */
+  CAPTURE_REFINE: z.enum(['off', 'watch', 'on']).default('off'),
+  /** OC-11 slice 2a: the operation tiers the plan may use; only `T1` (clean-up) exists in slice 2a. */
+  CAPTURE_REFINE_TIERS: z.enum(['T1']).default('T1'),
+  /** OC-11 slice 2a (R6.4): APPLY steps of one run at most (accepted or not). */
+  CAPTURE_REFINE_MAX_STEPS: z.coerce.number().int().min(1).max(5).default(3),
+  /** OC-11 slice 2a (R6.1): how long a run waits for its scan frames to arrive before it is finalised without AI. */
+  CAPTURE_REFINE_EVIDENCE_WAIT_MINUTES: z.coerce.number().int().min(1).max(60).default(8),
+  /** OC-11 slice 2a (owner, plan rule 33 a): USD one scan's refinement calls may spend, read from the ledger. */
+  CAPTURE_REFINE_SCAN_CAP_USD: z.coerce.number().finite().nonnegative().max(10).default(1),
+  /** OC-11 slice 2a (owner, plan rule 33 a): scans of one vendor refined with AI per UTC day; the rest are cleaned without AI. */
+  CAPTURE_REFINE_VENDOR_DAILY: z.coerce.number().int().min(0).max(1000).default(10),
+  /**
+   * OC-11 slice 2a (owner, plan rule 33 a): ceiling per UTC month for `capture-refine` calls, inside the capture ceiling (the
+   * smaller of the two binds; no start-time cross-check, since the capture ceiling's default is 0). After it, scans are
+   * cleaned without AI.
+   */
+  CAPTURE_REFINE_MONTHLY_BUDGET_USD: budgetUsd(120),
   /** DEPRECATED (AI-12 F5): no longer read; the per-plan `aiDailyAttempts` column decides. Accepted so an old .env still boots. */
   AI_PROPOSAL_DAILY_ATTEMPTS: z.unknown().optional(),
   /** Distinct text-to-room drafts one user may start per UTC day, whether or not they produced a room (AI-05). */

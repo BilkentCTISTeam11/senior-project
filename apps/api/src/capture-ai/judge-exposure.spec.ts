@@ -208,7 +208,8 @@ describe('costs and system status', () => {
     const overview = await costs.overview({ month: '2026-11' });
     expect(overview.captureLedger).toEqual({
       spendMicroUsd: '1230000',
-      byFeatureMicroUsd: { 'capture-precheck': '30000', 'capture-build': '0', 'capture-review': '0', 'capture-judge': '1200000' },
+      // OC-11 slice 2a: the refinement layer has its own line (R7.3).
+      byFeatureMicroUsd: { 'capture-precheck': '30000', 'capture-build': '0', 'capture-review': '0', 'capture-judge': '1200000', 'capture-refine': '0' },
     });
     // Each feature summed for the requested month.
     expect(spend).toHaveBeenCalledWith({ features: ['capture-judge'] }, new Date(Date.UTC(2026, 10, 1)));

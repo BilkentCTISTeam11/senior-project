@@ -34,6 +34,7 @@
     "test:photo-model-db:reviewed": "vitest run --config test/vitest.photo-model-db.config.ts",
     "test:photo-model-runner-db:reviewed": "vitest run --config test/vitest.photo-model-runner-db.config.ts",
     "test:capture-review-gate-db:reviewed": "vitest run --config test/vitest.capture-review-gate-db.config.ts",
+    "test:capture-refine-db:reviewed": "vitest run --config test/vitest.capture-refine-db.config.ts",
     "test:migration-chain": "node test/run-migration-chain.cjs",
     "test:curtain-type-backfill": "node test/run-curtain-type-backfill.cjs",
     "test:soft-host-v2": "node test/run-catalog-soft-host-v2.cjs",

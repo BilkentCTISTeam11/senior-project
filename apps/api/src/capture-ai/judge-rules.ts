@@ -102,6 +102,11 @@ export interface JudgeLineage {
   asset: JudgeAssetFacts;
   /** The repair children of the asset when it is a root; empty for a child. */
   children: { id: string; status: string; repairSourceAssetId: string | null; repairMetadata: unknown }[];
+  /**
+   * OC-11 slice 2a (R7.4): while the lineage's refinement run is not DONE, the end of the judge's wait for it (its deadline +
+   * 10 minutes, the worker sweep's line); null or absent when no run is active.
+   */
+  refineWaitUntil?: Date | null;
 }
 
 export type JudgeSkipReason = 'ASSET_DECIDED' | 'NOT_REVIEWABLE' | 'EVIDENCE_GONE' | 'SUPERSEDED';
@@ -126,7 +131,7 @@ export type JudgeTarget =
  *  - a root whose repair child is in review with an `after` manifest: SUPERSEDED (the child is judged, before and after in one
  *    call); a root whose child is still processing: wait; a root with no child, or whose child failed or was rejected: judged alone.
  */
-export function judgeTarget(lineage: JudgeLineage, options: { reviewStorage: boolean; childWaitOver?: boolean }): JudgeTarget {
+export function judgeTarget(lineage: JudgeLineage, options: { reviewStorage: boolean; childWaitOver?: boolean; now?: number }): JudgeTarget {
   const asset = lineage.asset;
   if (asset.status === 'VALIDATED' || (asset.status === 'REJECTED' && asset.reviewedById !== null)) return { kind: 'skip', reason: 'ASSET_DECIDED' };
   const processing = PROCESSING.includes(asset.status);
@@ -145,7 +150,12 @@ export function judgeTarget(lineage: JudgeLineage, options: { reviewStorage: boo
   const children = lineage.children.filter((child) => child.repairSourceAssetId === asset.id);
   if (children.some((child) => child.status === 'VALIDATED')) return { kind: 'skip', reason: 'ASSET_DECIDED' };
   if (children.some((child) => child.status === 'ADMIN_REVIEW' && reviewManifestEntries(child, 'after'))) return { kind: 'skip', reason: 'SUPERSEDED' };
-  if (children.some((child) => PROCESSING.includes(child.status)) && options.childWaitOver !== true) return { kind: 'wait' };
+  if (children.some((child) => PROCESSING.includes(child.status))) {
+    // OC-11 slice 2a (R7.4): a refined child is the final model; the root is not judged while its run lasts (up to its deadline
+    // + 10 minutes), whatever the 20 minutes of `childWaitOver` say. After that the root is judged alone, as before.
+    const refining = lineage.refineWaitUntil != null && (options.now ?? Date.now()) < lineage.refineWaitUntil.getTime();
+    if (refining || options.childWaitOver !== true) return { kind: 'wait' };
+  }
   return { kind: 'judge', judgeKind: 'ROOT', renders: { before, after: null } };
 }
 

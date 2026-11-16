@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { judgeBandLimitsOf, type JudgeBandLimits } from '../capture-ai/judge-band';
+import type { RefineSettings } from '../capture-ai/refine-plan';
 import type { ReviewGateSettings } from '../capture-ai/review-gate';
 import { type Env, photoModelVendorIdsOf } from './env.schema';
 import { evidenceProbeUrlBases } from './evidence-storage';
@@ -47,13 +48,15 @@ export class AppConfigService {
    * reads it only for a capture feature.
    */
   get aiCapture(): {
-    precheckModel: string; buildModel: string; judgeModel: string;
+    precheckModel: string; buildModel: string; judgeModel: string; refineModel: string;
     monthlyBudgetMicroUsd: bigint; vendorMonthlyBudgetMicroUsd: bigint; buildMonthlyBudgetMicroUsd: bigint;
   } {
     return {
       precheckModel: this.get('AI_CAPTURE_PRECHECK_MODEL'),
       buildModel: this.get('AI_CAPTURE_BUILD_MODEL'),
       judgeModel: this.get('AI_CAPTURE_JUDGE_MODEL'),
+      // OC-11 slice 2a: a config built by hand without the key reads the judge's model (the same default).
+      refineModel: this.get('AI_CAPTURE_REFINE_MODEL') || this.get('AI_CAPTURE_JUDGE_MODEL'),
       monthlyBudgetMicroUsd: BigInt(Math.round(this.get('AI_CAPTURE_MONTHLY_BUDGET_USD') * 1_000_000)),
       vendorMonthlyBudgetMicroUsd: BigInt(Math.round(this.get('AI_CAPTURE_VENDOR_MONTHLY_BUDGET_USD') * 1_000_000)),
       // A config built by hand without the key (a test, an older caller) reads 0, builds off: the judge and the pre-check, which
@@ -105,6 +108,20 @@ export class AppConfigService {
       mode: this.get('CAPTURE_REVIEW_GATE'),
       scoreLine: this.get('CAPTURE_REVIEW_GATE_SCORE'),
       waitMinutes: this.get('CAPTURE_REVIEW_GATE_WAIT_MINUTES'),
+    };
+  }
+
+  /** OC-11 slice 2a: the refinement layer's settings (`CAPTURE_REFINE*`, default off). A missing value reads as off. */
+  get captureRefine(): RefineSettings {
+    const usd = (name: 'CAPTURE_REFINE_SCAN_CAP_USD' | 'CAPTURE_REFINE_MONTHLY_BUDGET_USD') => BigInt(Math.round((Number(this.get(name) ?? 0) || 0) * 1_000_000));
+    return {
+      mode: this.get('CAPTURE_REFINE') ?? 'off',
+      tiers: [this.get('CAPTURE_REFINE_TIERS') ?? 'T1'],
+      maxSteps: this.get('CAPTURE_REFINE_MAX_STEPS') ?? 3,
+      evidenceWaitMinutes: this.get('CAPTURE_REFINE_EVIDENCE_WAIT_MINUTES') ?? 8,
+      scanCapMicroUsd: usd('CAPTURE_REFINE_SCAN_CAP_USD'),
+      vendorDaily: this.get('CAPTURE_REFINE_VENDOR_DAILY') ?? 10,
+      monthlyBudgetMicroUsd: usd('CAPTURE_REFINE_MONTHLY_BUDGET_USD'),
     };
   }
 

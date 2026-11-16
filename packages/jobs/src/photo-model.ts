@@ -20,6 +20,8 @@ import type { AssetBudget } from './index.js';
 import { PHOTO_MODEL_RUN_ID } from './photo-model-keys.js';
 
 export * from './photo-model-keys.js';
+/** OC-11 slice 2a: the refinement layer's two jobs share this queue (and this entry, which already carries zod). */
+export * from './refine-jobs.js';
 /** The budget a rendered version is validated against: the one `process-asset` applies when it is accepted. */
 export type { AssetBudget };
 

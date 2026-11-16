@@ -105,7 +105,11 @@ export class ReviewGateStore {
       SELECT l.id FROM lineage l
       WHERE NOT EXISTS (SELECT 1 FROM capture_review_holds h WHERE h.root_asset_id = l.root_id)
         AND (
+          -- OC-11 slice 2a (R7.4 4): the lineage's refinement run is active (until its deadline + 10 minutes).
           EXISTS (
+            SELECT 1 FROM capture_refine_runs rr WHERE rr.root_asset_id = l.root_id AND rr.status <> 'DONE'
+              AND rr.deadline_at + interval '10 minutes' > now())
+          OR EXISTS (
             SELECT 1 FROM capture_judgements j WHERE j.root_asset_id = l.root_id AND j.status = 'PENDING'
               AND (j.lease_until > now() OR j.created_at > now() - (${waitMinutes}::int * interval '1 minute')))
           OR (

@@ -15,7 +15,7 @@
  *    margin), before its own clocks start. A photo-model job makes one Blender run at the most.
  */
 import type { AssetJob } from '@keyif/jobs';
-import { isPhotoModelJobType } from '@keyif/jobs/photo-model';
+import { isPhotoModelJobType, isRefineJobType } from '@keyif/jobs/photo-model';
 import { UnrecoverableError } from 'bullmq';
 
 export class QueueGate {
@@ -90,6 +90,8 @@ export interface QueueProcessorDeps<L extends QueueLog<L>> {
   log: L;
   handleAsset(job: AssetJob, log: L): Promise<unknown>;
   handlePhotoModel(payload: unknown, log: L): Promise<unknown>;
+  /** OC-11 slice 2a: the refinement layer's two jobs (`refine-apply`, `refine-finalise`), behind the same gate. */
+  handleRefine?(payload: unknown, log: L): Promise<unknown>;
   /** Cap of an asset job's wait for the photo-model job in flight (convert.ts `BLENDER_LINE_WAIT_MS`). */
   assetMaxWaitMs: number;
   /** Cap of a photo-model job's wait for the asset jobs in flight (`REPAIR_TASK_TIMEOUT_MS`). */
@@ -127,9 +129,21 @@ export function assetQueueProcessor<L extends QueueLog<L>>(deps: QueueProcessorD
   };
 }
 
-/** The photo-model queue (`PHOTO_MODEL_QUEUE`): the two photo-model jobs only. Anything else fails at once, never retried. */
+/**
+ * The photo-model queue (`PHOTO_MODEL_QUEUE`): the two photo-model jobs and (OC-11 slice 2a) the refinement layer's two jobs,
+ * which take the same place behind asset jobs (a new upload never waits behind a refinement loop, R6.5). Anything else fails
+ * at once, never retried.
+ */
 export function photoModelQueueProcessor<L extends QueueLog<L>>(deps: QueueProcessorDeps<L>, queue: string): (job: QueuedJob) => Promise<unknown> {
   return async (job) => {
+    const handleRefine = deps.handleRefine;
+    if (isRefineJobType(typeOf(job.data)) && handleRefine) {
+      const log = deps.log.child({ jobId: job.id });
+      return deps.gate.photoModel(async (waited) => {
+        deps.log.info({ jobId: job.id, type: typeOf(job.data), queue, waited }, 'job started');
+        return handleRefine(job.data, log);
+      }, deps.photoModelMaxWaitMs);
+    }
     if (!isPhotoModelJobType(typeOf(job.data))) throw new UnrecoverableError(`not a photo-model job on the ${queue} queue`);
     return runPhotoModel(deps, job, queue);
   };

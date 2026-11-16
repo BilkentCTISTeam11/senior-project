@@ -119,7 +119,8 @@ it('startup installs signals before a nonblocking sweep; hung Redis sweeps canno
   expect(state.getJobs).toHaveBeenCalledTimes(2);
   signals.get('SIGTERM')!();
   await vi.advanceTimersByTimeAsync(3_501);
-  expect(state.close).toHaveBeenCalledTimes(5); // the three consumers (asset, photo-model, room capture) and both queues
+  // the three consumers (asset, photo-model, room capture) and the three queues (room capture, asset, OC-11's photo-model producer)
+  expect(state.close).toHaveBeenCalledTimes(6);
   expect(state.disconnect).toHaveBeenCalled();
   expect(exit).toHaveBeenCalledWith(0);
   expect(vi.getTimerCount()).toBe(0);

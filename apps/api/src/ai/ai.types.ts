@@ -22,6 +22,9 @@ export const AI_TOKEN_CAPS = {
   'capture-build': 32_000,
   'capture-review': 24_000,
   'capture-judge': 6000,
+  // OC-11 slice 2a: the refinement layer's INSPECT call (judges and locates in one closed answer, up to 8 findings). R9 plans
+  // 1.5-2.5k of output; 8 000 leaves room for thinking at medium effort.
+  'capture-refine': 8000,
   // AI-15: designer notes, one best-effort call after the proposal is finished (no retry, so first = cap). AI-16 F4: 512 -> 768
   // (1/14 live calls truncated at 512); the runner's worst-case check rises from 556 to 684 micro-USD, far below the per-proposal cap (0.02 USD then, AI-17: 0.03).
   notes: 768,
@@ -37,7 +40,7 @@ export type AiFeature = keyof typeof AI_TOKEN_CAPS;
  * their own model settings, against the whole-app ceiling and their own two ceilings (D2: one hard total), and carry a
  * `vendorId` (a canonical UUID) and no `userId`.
  */
-export const AI_CAPTURE_FEATURES = ['capture-precheck', 'capture-build', 'capture-review', 'capture-judge'] as const satisfies readonly AiFeature[];
+export const AI_CAPTURE_FEATURES = ['capture-precheck', 'capture-build', 'capture-review', 'capture-judge', 'capture-refine'] as const satisfies readonly AiFeature[];
 export type AiCaptureFeature = (typeof AI_CAPTURE_FEATURES)[number];
 
 export function isCaptureFeature(feature: AiFeature): feature is AiCaptureFeature {
@@ -65,6 +68,9 @@ export function isCaptureBuildFeature(feature: AiFeature): feature is (typeof AI
  */
 export const AI_LEASE_SCOPES = {
   judge: { features: ['capture-judge'], ttlSeconds: null },
+  // OC-11 slice 2a: `vendor:<id>:refine`, the global TTL (an INSPECT call is a judgement's size), apart from the judge's lease
+  // so that a vendor's refinement and its judgement of another scan never answer each other with AI_BUSY.
+  refine: { features: ['capture-refine'], ttlSeconds: null },
   build: { features: AI_CAPTURE_BUILD_FEATURES, ttlSeconds: 400 },
 } as const satisfies Record<string, { features: readonly AiCaptureFeature[]; ttlSeconds: number | null }>;
 export type AiLeaseScope = keyof typeof AI_LEASE_SCOPES;
@@ -77,7 +83,8 @@ export function leaseTtlSecondsOf(scope: AiLeaseScope | undefined, globalTtlSeco
 /** The model settings `modelForFeature` reads (`AppConfigService.ai` and `.aiCapture` satisfy it). */
 export interface AiModelSettings {
   readonly ai: { readonly model: string };
-  readonly aiCapture: { readonly precheckModel: string; readonly buildModel: string; readonly judgeModel: string };
+  /** `refineModel` (OC-11 slice 2a) is optional for hand-built settings; missing, `capture-refine` runs on the judge's model. */
+  readonly aiCapture: { readonly precheckModel: string; readonly buildModel: string; readonly judgeModel: string; readonly refineModel?: string };
 }
 
 /**
@@ -89,6 +96,7 @@ export const AI_CAPTURE_MODEL_SETTING: Readonly<Record<AiCaptureFeature, keyof A
   'capture-build': 'buildModel',
   'capture-review': 'buildModel',
   'capture-judge': 'judgeModel',
+  'capture-refine': 'refineModel',
 };
 
 /**
@@ -96,7 +104,7 @@ export const AI_CAPTURE_MODEL_SETTING: Readonly<Record<AiCaptureFeature, keyof A
  * feature, so a capture setting never affects an existing feature.
  */
 export function modelForFeature(feature: AiFeature, config: AiModelSettings): string {
-  return isCaptureFeature(feature) ? config.aiCapture[AI_CAPTURE_MODEL_SETTING[feature]] : config.ai.model;
+  return isCaptureFeature(feature) ? config.aiCapture[AI_CAPTURE_MODEL_SETTING[feature]] ?? config.aiCapture.judgeModel : config.ai.model;
 }
 
 /**

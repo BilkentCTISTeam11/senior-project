@@ -52,6 +52,15 @@ const schema = z.object({
    * the analysis is exactly v2's. Stored children keep what their analysis measured.
    */
   SCAN_REPAIR_FLOOR_REMOVAL: z.enum(['off', 'on']).default('off'),
+  /**
+   * OC-11 slice 2a (the AI refinement layer, plan rule 32): with `true` and `SCAN_REPAIR_VERSION=v2`, every analysed root
+   * vendor scan gets one `refine-v1` child at the checkpoint, in place of the v2 child and whatever v2's strategy says. The
+   * child's run is then passed between this worker (PREPARE, apply, finalise) and the API's runner (`CAPTURE_REFINE`).
+   * `false` (the default): nothing changes. Stored runs finish whatever this says now.
+   */
+  SCAN_REFINE_ENABLED: bool.default(false),
+  /** OC-11 slice 2a: a run's time budget from PREPARE's end (R6.4); after it the run is finalised with what was accepted. */
+  SCAN_REFINE_DEADLINE_MINUTES: z.coerce.number().int().min(5).max(120).default(20),
   WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(8).default(1),
   /**
    * OC-10a: jobs at a time on the photo-model queue (`photo-model-scan`, `photo-model-render`), apart from the asset queue's

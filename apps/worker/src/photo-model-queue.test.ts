@@ -35,6 +35,17 @@ beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { vi.useRealTimers(); });
 
 describe('the photo-model queue', () => {
+  it('OC-11 slice 2a: runs the refine jobs through their own handler, behind the same gate', async () => {
+    const handleRefine = vi.fn(async () => 'refine');
+    const d = deps({ handleRefine });
+    const job = { type: 'refine-apply', runId: '11111111-2222-4333-8444-555555555555', nonce: '11111111-2222-4333-8444-666666666666' };
+    await expect(photoModelQueueProcessor(d, 'photo-model')({ id: 'r', data: job })).resolves.toBe('refine');
+    expect(handleRefine).toHaveBeenCalledWith(job, expect.anything());
+    expect(d.handlePhotoModel).not.toHaveBeenCalled();
+    // Without a refine handler a refine job is refused like any stranger.
+    await expect(photoModelQueueProcessor(deps(), 'photo-model')({ id: 'r', data: job })).rejects.toBeInstanceOf(UnrecoverableError);
+  });
+
   it('runs the two photo-model jobs with the payload as queued', async () => {
     const d = deps();
     const process = photoModelQueueProcessor(d, 'photo-model');

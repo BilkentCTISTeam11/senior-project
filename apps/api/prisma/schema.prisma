@@ -1290,6 +1290,9 @@ model Asset3D {
   captureLineageJudgements CaptureJudgement[] @relation("CaptureJudgementRoot")
   /// OC-11 A: the score gate's hold of this lineage (it is its root scan), if the gate ever held it.
   captureReviewHold CaptureReviewHold? @relation("CaptureReviewHoldRoot")
+  /// OC-11 slice 2a: refinement runs of this lineage (it is their root), and the run that made this refined child.
+  captureRefineRuns CaptureRefineRun[] @relation("CaptureRefineRunRoot")
+  captureRefineRun  CaptureRefineRun?  @relation("CaptureRefineRunChild")
   /// OC-10a: runs that measured this scan, and the version this asset was made from by accept.
   photoModelScanRuns PhotoModelRun[]    @relation("PhotoModelRunScan")
   photoModelVersion  PhotoModelVersion? @relation("PhotoModelVersionAsset")
@@ -1466,6 +1469,84 @@ model CaptureReviewHold {
   releasedBy       User?             @relation("CaptureReviewHoldReleasedBy", fields: [releasedById], references: [id], onDelete: SetNull)
 
   @@map("capture_review_holds")
+}
+
+/// OC-11 slice 2a: one AI refinement run, the life of one refined child (`refine-v1`). Status API (the API inspects and plans),
+/// WORKER (a worker job applies a plan or finalises; bound by `workerNonce`), DONE. Written by the worker (PREPARE, apply and
+/// finalise results) and the API (inspections, plans, verdicts); every write is guarded by status, lease or nonce. Candidates
+/// are review-bucket files named by their sha256, never rows. Database CHECKs: see the migration.
+model CaptureRefineRun {
+  id                String    @id @default(uuid(7))
+  rootAssetId       String    @map("root_asset_id")
+  childAssetId      String    @unique @map("child_asset_id")
+  /// `API`, `WORKER` or `DONE`.
+  status            String
+  /// The API's setting when it first took the run: `OFF`, `WATCH` or `ENFORCED`.
+  mode              String?
+  /// Closed list (R6.4): why the run ended.
+  endReason         String?   @map("end_reason")
+  rootSha256        String    @map("root_sha256")
+  /// c0, the candidate PREPARE made (v2's own strategy, tiny debris), without AI.
+  baseSha256        String    @map("base_sha256")
+  /// The newest accepted candidate (c0 until an APPLY step is accepted).
+  acceptedSha256    String    @map("accepted_sha256")
+  /// What FINALISE makes the child from: the accepted candidate, or c0 in watch mode.
+  finalSha256       String?   @map("final_sha256")
+  step              Int       @default(0)
+  applySteps        Int       @default(0) @map("apply_steps")
+  stepsApplied      Int       @default(0) @map("steps_applied")
+  callFailures      Int       @default(0) @map("call_failures")
+  spentMicroUsd     BigInt    @default(0) @map("spent_micro_usd")
+  deadlineAt        DateTime  @map("deadline_at")
+  nextAttemptAt     DateTime? @map("next_attempt_at")
+  leaseUntil        DateTime? @map("lease_until")
+  leaseToken        String?   @map("lease_token")
+  /// `APPLY` or `FINALISE` while status is WORKER.
+  workerKind        String?   @map("worker_kind")
+  workerNonce       String?   @map("worker_nonce")
+  workerTries       Int       @default(0) @map("worker_tries")
+  workerEnqueuedAt  DateTime? @map("worker_enqueued_at")
+  workerFailureCode String?   @map("worker_failure_code")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @default(now()) @map("updated_at")
+  finishedAt        DateTime? @map("finished_at")
+
+  rootAsset  Asset3D            @relation("CaptureRefineRunRoot", fields: [rootAssetId], references: [id], onDelete: Cascade)
+  childAsset Asset3D            @relation("CaptureRefineRunChild", fields: [childAssetId], references: [id], onDelete: Cascade)
+  steps      CaptureRefineStep[]
+
+  @@index([rootAssetId])
+  @@index([status])
+  @@map("capture_refine_runs")
+}
+
+/// OC-11 slice 2a: one step of a refinement run: PREPARE (worker), INSPECT (the API's closed answer; ledger operation id
+/// `refine-<id>`), APPLY (the plan, the worker's per-operation result and checks, the verdict).
+model CaptureRefineStep {
+  id            String    @id @default(uuid(7))
+  runId         String    @map("run_id")
+  n             Int
+  /// `PREPARE`, `INSPECT` or `APPLY`.
+  kind          String
+  inSha256      String?   @map("in_sha256")
+  outSha256     String?   @map("out_sha256")
+  answer        Json?
+  plan          Json?
+  result        Json?
+  renders       Json?
+  /// `ACCEPTED`, `REJECTED` or `NONE`.
+  verdict       String    @default("NONE")
+  rejectCode    String?   @map("reject_code")
+  operationId   String?   @map("operation_id")
+  model         String?
+  costMicroUsd  BigInt?   @map("cost_micro_usd")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  finishedAt    DateTime? @map("finished_at")
+
+  run CaptureRefineRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@unique([runId, n])
+  @@map("capture_refine_steps")
 }
 
 /// OC-08c: one answered pre-check of a product (`capture-precheck`, before or at the start of a shoot): what the model read

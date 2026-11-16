@@ -19,6 +19,7 @@ import { renderScan } from './repair/render.js';
 import { closedSideRecord, measureClosedSide, type ClosedSideRecord } from './repair/closed-side.js';
 import { analysisReportSchema, analysisReportV2Schema, renderManifestSchema, REPAIR_STRATEGY_MISMATCH, VIEWS, sha256, type AnalysisReport, type AnalysisReportV2 } from './repair/contracts.js';
 import { assertRepairQuality, assertRepairQualityV2, RepairQualityError } from './repair/heuristic.js';
+import { prepareRefine } from './refine-jobs.js';
 
 const budget = {
   maxTriangles: config.ASSET_MAX_TRIANGLES,
@@ -336,13 +337,17 @@ async function scanCheckpoint(job: ProcessAssetJob, bytes: Buffer, log: pino.Log
 }
 async function enqueueScanChild(job: ProcessAssetJob, normalizedInputKey: string, bytes: Buffer,
   checkpoint: ScanCheckpoint | null, log: pino.Logger): Promise<string | undefined> {
-  if (!checkpoint || checkpoint.analysis.strategy.strategy === 'none') return undefined;
-  const algorithmVersion = analysisVersion(checkpoint.analysis);
+  if (!checkpoint) return undefined;
+  // OC-11 slice 2a (R7.1): with the refinement layer on, every root scan analysed by v2 gets one refine child, in place of the
+  // v2 child and whatever v2's strategy says (`none` included: the AI may still find faults). v2's strategy runs in its PREPARE.
+  const refine = config.SCAN_REFINE_ENABLED && checkpoint.analysis.selector === 'heuristic-v2';
+  if (!refine && checkpoint.analysis.strategy.strategy === 'none') return undefined;
+  const algorithmVersion: RepairAlgorithmVersion = refine ? 'refine-v1' : analysisVersion(checkpoint.analysis);
   try {
     const child = await createRepairChild({ sourceAssetId: job.assetId, productId: job.productId,
       inputHash: sha256(bytes), normalizedInputKey, analysis: checkpoint.analysis,
       before: checkpoint.before, declared: checkpoint.declared,
-      ...(algorithmVersion === 'heuristic-v2' ? { algorithmVersion } : {}) });
+      ...(algorithmVersion !== 'heuristic-v1' ? { algorithmVersion } : {}) });
     if (['ADMIN_REVIEW', 'VALIDATED', 'REJECTED'].includes(child.status)) return child.id;
     try {
       await enqueueRepairJob({ type: 'repair-asset', assetId: child.id, productId: job.productId,
@@ -470,6 +475,8 @@ async function processRepair(job: RepairAssetJob, log: pino.Logger): Promise<Ass
   }, 30_000);
   heartbeat.unref();
   try {
+    // OC-11 slice 2a: a refine child's repair job is its run's PREPARE; the run then goes on outside this job.
+    if (job.algorithmVersion === 'refine-v1') return await prepareRefine(job, target, token, signal, log, started);
     // The job's version alone chooses schema, repair, re-analysis and gate; v1 is exactly the earlier path.
     const v2 = job.algorithmVersion === 'heuristic-v2';
     const before = v2 ? analysisReportV2Schema.parse(target.analysis) : analysisReportSchema.parse(target.analysis);

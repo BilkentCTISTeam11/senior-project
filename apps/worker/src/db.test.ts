@@ -562,15 +562,26 @@ describe('repair versions (OC-07)', () => {
     expect(query).toHaveBeenCalledTimes(2);
   });
 
-  it('reconciles both versions and returns each row\'s own version', async () => {
+  it('reconciles every version and returns each row\'s own version (OC-11: a refine child only until its run exists)', async () => {
     const { pendingRepairJobs } = await import('./db.js');
     query.mockResolvedValueOnce({ rowCount: 0, rows: [] }).mockResolvedValueOnce({ rows: [
       { id: 'one', product_id: 'product', repair_source_asset_id: 'source', repair_input_hash: hash, repair_algorithm_version: 'heuristic-v1' },
       { id: 'two', product_id: 'product', repair_source_asset_id: 'source', repair_input_hash: hash, repair_algorithm_version: 'heuristic-v2' },
+      { id: 'three', product_id: 'product', repair_source_asset_id: 'source', repair_input_hash: hash, repair_algorithm_version: 'refine-v1' },
     ] });
-    expect((await pendingRepairJobs(5)).map(job => [job.assetId, job.algorithmVersion])).toEqual([['one', 'heuristic-v1'], ['two', 'heuristic-v2']]);
+    expect((await pendingRepairJobs(5)).map(job => [job.assetId, job.algorithmVersion])).toEqual([['one', 'heuristic-v1'], ['two', 'heuristic-v2'], ['three', 'refine-v1']]);
     const select = flat(query.mock.calls[1]![0]);
-    expect(select).toContain("repair_algorithm_version IN ('heuristic-v1', 'heuristic-v2')");
+    expect(select).toContain("repair_algorithm_version IN ('heuristic-v1', 'heuristic-v2', 'refine-v1')");
+    expect(select).toContain("(repair_algorithm_version <> 'refine-v1' OR NOT EXISTS (SELECT 1 FROM capture_refine_runs r WHERE r.child_asset_id = assets_3d.id))");
     expect(select).toMatch(/^SELECT id, product_id, repair_source_asset_id, repair_input_hash, repair_algorithm_version FROM/);
+  });
+
+  it('OC-11: a refine child is claimed only before its run exists; v1 and v2 claims keep their text', async () => {
+    const { claimRepair } = await import('./db.js');
+    query.mockResolvedValue({ rowCount: 1, rows: [{ id: 'child' }] });
+    await claimRepair('child', 'refine-v1');
+    expect(flat(query.mock.calls.at(-1)![0])).toContain("AND repair_algorithm_version = 'refine-v1' AND COALESCE((repair_metadata->>'attempt')::int, 0) < 2 AND NOT EXISTS (SELECT 1 FROM capture_refine_runs r WHERE r.child_asset_id = assets_3d.id)");
+    await claimRepair('child', 'heuristic-v2');
+    expect(flat(query.mock.calls.at(-1)![0])).not.toContain('capture_refine_runs');
   });
 });

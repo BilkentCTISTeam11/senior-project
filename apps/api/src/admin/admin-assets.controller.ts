@@ -20,6 +20,8 @@ import { CaptureEvidenceService } from '../capture-evidence/capture-evidence.ser
 import { CaptureJudgeService } from '../capture-ai/capture-judge.service';
 import { REVIEW_QUEUES, type ReviewQueue } from '../capture-ai/review-gate';
 import { CaptureReviewGate } from '../capture-ai/review-gate.service';
+import { adminRefine } from '../capture-ai/refine-projection';
+import { CaptureRefineStore } from '../capture-ai/refine-store';
 import { PhotoModelAdminReview } from '../photo-model/photo-model-admin-review';
 import { isPhotoModelAssetTier } from '../capture-evidence/evidence-purpose';
 import { consentLockKey } from '../users/consent';
@@ -106,6 +108,9 @@ export class AdminAssetsController {
     private readonly photoModels?: PhotoModelAdminReview,
     // OC-11 A: the score gate's queues, pull-in and hold box. Required by Nest DI like `evidence`; optional only for TypeScript.
     private readonly gate?: CaptureReviewGate,
+    // OC-11 slice 2a: the refinement run of a version (before/after per step, located faults, what was fixed). Required by Nest
+    // DI like `evidence`; optional only for TypeScript.
+    private readonly refines?: CaptureRefineStore,
   ) {}
 
   @Get()
@@ -306,8 +311,11 @@ export class AdminAssetsController {
     const photoModel = this.photoModels ? await this.photoModels.detail(asset, adminMayWrite(admin?.adminRole, ['catalog'])) : null;
     // OC-11 A: the score gate's hold of this version's lineage (state, mode, the rule's inputs); null when it has none.
     const reviewHold = this.gate ? await this.gate.adminHold(asset) : null;
+    // OC-11 slice 2a: the AI refinement run of this version (a refined child) or of this root scan; null when it has none.
+    const refineRun = this.refines ? await this.refines.forAsset(asset.id) : null;
+    const refine = refineRun ? await adminRefine(refineRun, this.storage) : null;
     return {
-      ...await assetReviewResponse(rest, this.storage), product, previewUrl, versions, modelRequest, comparison: compareSize(asset, asset.product), photoModel, reviewHold,
+      ...await assetReviewResponse(rest, this.storage), product, previewUrl, versions, modelRequest, comparison: compareSize(asset, asset.product), photoModel, reviewHold, refine,
       // OC-09 A1: `aiReviewInfo` says why there is no judgement to show (one is expected, or the reason there will be none).
       // Admin detail only; the vendor asset routes never carry it.
       ...(reviews && this.judgements ? { aiReview, aiReviewInfo: await this.judgements.adminReviewInfo(asset.id, aiReview) } : {}),

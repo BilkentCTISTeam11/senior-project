@@ -11,16 +11,27 @@ export type ReviewPhase = 'before' | 'after';
 export const REVIEW_RENDER_SIZE = 256;
 
 const REVIEW_KEY = /^review\/scan-repair\/[A-Za-z0-9-]+\/(before|after)\/([a-f0-9]{64})-(front|back|left|right|top|bottom)\.png$/;
+/**
+ * OC-11 slice 2a: a refinement run's candidate view (`review/refine/<child id>/<sha256>-<view>.png`, 512 px, the worker's
+ * `refineRenderKey`). Read by the refine runner (INSPECT) and presigned for the admin's before/after per step.
+ */
+const REFINE_RENDER_KEY = /^review\/refine\/[A-Za-z0-9-]+\/([a-f0-9]{64})-(front|back|left|right|top|bottom)\.png$/;
 const SHA256 = /^[a-f0-9]{64}$/;
 
-/** True only for a key of the review layout above: no other prefix, no `..`, a known phase and view, a sha256. */
+/** True only for a key of the review layouts above: no other prefix, no `..`, a known phase and view, a sha256. */
 export function isReviewObjectKey(key: unknown): key is string {
-  return typeof key === 'string' && REVIEW_KEY.test(key);
+  return typeof key === 'string' && (REVIEW_KEY.test(key) || REFINE_RENDER_KEY.test(key));
+}
+
+/** True only for a refinement candidate's view (OC-11 slice 2a). */
+export function isRefineRenderKey(key: unknown): key is string {
+  return typeof key === 'string' && REFINE_RENDER_KEY.test(key);
 }
 
 /** The sha256 a review key names, or null when it is not a review key. */
 export function reviewKeySha256(key: unknown): string | null {
-  return isReviewObjectKey(key) ? REVIEW_KEY.exec(key)![2]! : null;
+  if (typeof key !== 'string') return null;
+  return REVIEW_KEY.exec(key)?.[2] ?? REFINE_RENDER_KEY.exec(key)?.[1] ?? null;
 }
 
 /**

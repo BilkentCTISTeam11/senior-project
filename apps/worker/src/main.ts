@@ -1,5 +1,7 @@
 import { ASSET_QUEUE, ASSET_JOB_OPTIONS, repairJobId, ROOM_CAPTURE_QUEUE, type ValidateRoomCaptureJob, type AssetJob } from '@keyif/jobs';
-import { PHOTO_MODEL_QUEUE, type PhotoModelJob } from '@keyif/jobs/photo-model';
+import { PHOTO_MODEL_QUEUE, REFINE_FINALISE_JOB, REFINE_JOB_OPTIONS, refineJobId, type PhotoModelJob } from '@keyif/jobs/photo-model';
+import { handleRefineJob } from './refine-jobs.js';
+import { staleRefineRuns } from './refine-store.js';
 import { Queue, Worker } from 'bullmq';
 import { Redis } from 'ioredis';
 import { mkdir } from 'node:fs/promises';
@@ -41,6 +43,8 @@ if (config.BLENDER_MODE !== 'off' && !reviewBucket()) {
 const connection = new Redis(config.REDIS_URL, { maxRetriesPerRequest: null });
 
 const assetQueue = new Queue<AssetJob>(ASSET_QUEUE, { connection });
+// OC-11 slice 2a: the worker's own producer on the photo-model queue, for the refine sweep's FINALISE jobs only.
+const photoModelQueue = new Queue(PHOTO_MODEL_QUEUE, { connection });
 setRepairEnqueuer(async job => {
   const jobId = repairJobId(job.assetId, job.algorithmVersion);
   const existing = await assetQueue.getJob(jobId);
@@ -57,6 +61,11 @@ const sweepRepairs = () => {
   if (shuttingDown || repairSweeping) return;
   const pending = (async () => {
     for (const job of await pendingRepairJobs(20)) await enqueueRepairJob(job);
+    // OC-11 slice 2a: refinement runs past their deadline (the API down, a job lost) are finalised with what they have.
+    for (const { runId, nonce } of await staleRefineRuns(10)) {
+      const job = { type: REFINE_FINALISE_JOB, runId, nonce } as const;
+      await photoModelQueue.add(job.type, job, { ...REFINE_JOB_OPTIONS, jobId: refineJobId(job) });
+    }
   })();
   repairSweeping = pending;
   void pending.catch(() => log.error('repair reconciliation failed; will retry next interval'))
@@ -70,6 +79,7 @@ const queueDeps = {
   gate, log,
   handleAsset: (data: AssetJob, jobLog: typeof log) => handleJob(data, jobLog),
   handlePhotoModel: (payload: unknown, jobLog: typeof log) => handlePhotoModelJob(payload, jobLog, photoModelJobDeps),
+  handleRefine: (payload: unknown, jobLog: typeof log) => handleRefineJob(payload, jobLog),
   assetMaxWaitMs: BLENDER_LINE_WAIT_MS,
   photoModelMaxWaitMs: config.REPAIR_TASK_TIMEOUT_MS,
 };
@@ -118,7 +128,7 @@ async function shutdown(signal: string): Promise<void> {
   const deadline = setTimeout(() => { connection.disconnect(); process.exit(0); }, 4_000);
   try {
     await withTimeout(sweeping ?? Promise.resolve(), 1_000).catch(() => {});
-    await withTimeout(Promise.all([worker.close(), photoModelWorker.close(), captureWorker.close(), captureQueue.close(), assetQueue.close()]), 2_000)
+    await withTimeout(Promise.all([worker.close(), photoModelWorker.close(), captureWorker.close(), captureQueue.close(), assetQueue.close(), photoModelQueue.close()]), 2_000)
       .catch(() => { log.error('worker close timed out; disconnecting'); });
     connection.disconnect();
     await withTimeout(pool.end(), 500).catch(() => {});

@@ -1,0 +1,113 @@
+import type { StorageService } from '../storage/storage.service';
+import { isRefineRenderKey, reviewManifestEntries } from '../storage/review-keys';
+import { REFINE_END_REASONS } from './refine-plan';
+import type { RefineStep } from './refine-store';
+
+/**
+ * OC-11 slice 2a: what the refinement layer shows, built from codes only (never from stored text).
+ *
+ * Vendor (R8 "API"): `refinement` on a refined child: RUNNING while its run lasts, REFINED when the child carries the
+ * refined model, RAW when the run ended with the uploaded scan unchanged (with the closed end reason). No sentence is
+ * attached: the drafted sentences of R8 are held back (plan rule 29) and the web and phone do not read this yet (slice 2b).
+ *
+ * Admin: the run and every step: before and after views per step (presigned, five minutes), the AI's located faults, the
+ * planned operations with what the worker did, the next look's verdict on each, the checks, the step's verdict and cost.
+ */
+export type VendorRefinement = { state: 'RUNNING' } | { state: 'REFINED' } | { state: 'RAW'; reason: string };
+
+const jsonObject = (value: unknown): Record<string, unknown> | undefined =>
+  value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
+const PROCESSING = ['PENDING', 'CONVERTING', 'VALIDATING'];
+
+export function vendorRefinement(asset: { status: string; repairAlgorithmVersion?: string | null; repairMetadata?: unknown }): VendorRefinement | null {
+  if (asset.repairAlgorithmVersion !== 'refine-v1') return null;
+  if (PROCESSING.includes(asset.status)) return { state: 'RUNNING' };
+  const refine = jsonObject(jsonObject(asset.repairMetadata)?.refine);
+  if (refine?.state === 'REFINED' && (asset.status === 'ADMIN_REVIEW' || asset.status === 'VALIDATED')) return { state: 'REFINED' };
+  if (asset.status === 'REJECTED' || asset.status === 'FAILED') {
+    const reason = typeof refine?.reason === 'string' && (REFINE_END_REASONS as readonly string[]).includes(refine.reason) ? refine.reason : 'WORKER_FAILED';
+    return { state: 'RAW', reason };
+  }
+  return null;
+}
+
+type Presign = Pick<StorageService, 'presignReviewGet'>;
+type View = { view: string; url: string };
+
+async function viewsOf(renders: unknown, storage: Presign): Promise<View[] | null> {
+  const entries = jsonObject(renders)?.entries;
+  if (!Array.isArray(entries)) return null;
+  try {
+    const views: View[] = [];
+    for (const entry of entries) {
+      const e = jsonObject(entry);
+      if (!e || !isRefineRenderKey(e.objectKey) || typeof e.view !== 'string') return null;
+      views.push({ view: e.view, url: await storage.presignReviewGet(e.objectKey, 300) });
+    }
+    return views;
+  } catch { return null; }
+}
+
+async function rootViews(child: { id: string; repairSourceAssetId: string | null; repairMetadata: unknown }, storage: Presign): Promise<View[] | null> {
+  const entries = reviewManifestEntries(child, 'before');
+  if (!entries) return null;
+  try { return await Promise.all(entries.map(async (e) => ({ view: e.view, url: await storage.presignReviewGet(e.objectKey, 300) }))); }
+  catch { return null; }
+}
+
+export interface AdminRefineStep {
+  n: number;
+  kind: RefineStep['kind'];
+  verdict: RefineStep['verdict'];
+  rejectCode: string | null;
+  before: View[] | null;
+  after: View[] | null;
+  score: number | null;
+  findings: unknown[];
+  ops: { id: string; op: string; findingId: string; code: string; part: string; frames: number[]; status: string | null; refusal: string | null; verdict: string | null }[];
+  checks: unknown[];
+  costMicroUsd: string | null;
+  createdAt: Date;
+}
+
+/** The admin's projection of one run (null when the asset has none). */
+export async function adminRefine(input: {
+  run: Record<string, unknown>; steps: RefineStep[]; child: { id: string; repairSourceAssetId: string | null; repairMetadata: unknown };
+}, storage: Presign) {
+  const { run, steps } = input;
+  const byOut = new Map(steps.filter((s) => s.outSha256 && s.renders).map((s) => [s.outSha256!, s.renders]));
+  const projected: AdminRefineStep[] = [];
+  for (const step of steps) {
+    const answer = jsonObject(step.answer);
+    const result = jsonObject(step.result);
+    const plan = jsonObject(step.plan);
+    const next = steps.find((s) => s.kind === 'INSPECT' && s.n > step.n);
+    const verdicts = Array.isArray(jsonObject(next?.answer)?.previous) ? (jsonObject(next?.answer)!.previous as { op?: string; verdict?: string }[]) : [];
+    const outcomes = Array.isArray(result?.operations) ? (result!.operations as { id?: string; status?: string; code?: string | null }[]) : [];
+    const ops = step.kind === 'APPLY' && Array.isArray(plan?.ops)
+      ? (plan!.ops as AdminRefineStep['ops']).map((op) => {
+        const outcome = outcomes.find((o) => o.id === op.id);
+        return { id: op.id, op: op.op, findingId: op.findingId, code: op.code, part: op.part, frames: op.frames,
+          status: outcome?.status ?? null, refusal: outcome?.code ?? null, verdict: verdicts.find((v) => v.op === op.id)?.verdict ?? null };
+      })
+      : [];
+    projected.push({
+      n: step.n, kind: step.kind, verdict: step.verdict, rejectCode: step.rejectCode,
+      before: step.kind === 'PREPARE' ? await rootViews(input.child, storage) : step.kind === 'APPLY' && step.inSha256 ? await viewsOf(byOut.get(step.inSha256), storage) : null,
+      after: step.kind === 'INSPECT' ? null : await viewsOf(step.renders, storage),
+      score: typeof answer?.score === 'number' ? answer.score : null,
+      findings: Array.isArray(answer?.findings) ? answer!.findings as unknown[] : [],
+      ops,
+      checks: Array.isArray(result?.checks) ? result!.checks as unknown[] : [],
+      costMicroUsd: step.costMicroUsd === null ? null : step.costMicroUsd.toString(),
+      createdAt: step.createdAt,
+    });
+  }
+  return {
+    runId: String(run.id), status: String(run.status), mode: (run.mode as string | null) ?? null, endReason: (run.end_reason as string | null) ?? null,
+    applySteps: Number(run.apply_steps), stepsApplied: Number(run.steps_applied), spentMicroUsd: String(run.spent_micro_usd),
+    changed: run.final_sha256 !== null && run.final_sha256 !== run.root_sha256,
+    deadlineAt: run.deadline_at as Date, createdAt: run.created_at as Date, finishedAt: (run.finished_at as Date | null) ?? null,
+    steps: projected,
+  };
+}

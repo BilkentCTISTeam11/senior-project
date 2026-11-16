@@ -48,6 +48,31 @@ export async function putReviewObject(key: string, body: Buffer, contentType: st
 }
 
 /**
+ * OC-11 slice 2a: a refinement run's candidates in the private review bucket, named by their own sha256: the model
+ * (`review/refine/<child id>/<sha256>.glb`) and its six 512 px views (`…/<sha256>-<view>.png`, the sha256 of the PNG).
+ */
+export const REFINE_OBJECT_KEY = /^review\/refine\/[a-zA-Z0-9-]+\/[a-f0-9]{64}(\.glb|-(front|back|left|right|top|bottom)\.png)$/;
+/** The largest candidate model the worker reads back (the asset budget's own file cap is lower). */
+export const REFINE_MODEL_MAX_BYTES = 60 * 1024 * 1024;
+
+function refineBucket(key: string): string {
+  const bucket = reviewBucket();
+  if (!bucket || bucket === config.S3_BUCKET || !REFINE_OBJECT_KEY.test(key)) throw new Error('Private review storage is not configured or key is invalid');
+  return bucket;
+}
+
+/** Writes one refinement candidate file; the key must name the sha256 of these bytes (checked by the caller's key builder). */
+export async function putRefineObject(key: string, body: Buffer, contentType: string, signal?: AbortSignal): Promise<void> {
+  await s3.send(new PutObjectCommand({ Bucket: refineBucket(key), Key: key, Body: body,
+    ContentType: contentType, CacheControl: 'private, max-age=31536000, immutable' }), signal ? { abortSignal: signal } : undefined);
+}
+
+/** Reads one refinement candidate model back, capped; MISSING when the object is gone. */
+export async function getRefineObject(key: string, signal?: AbortSignal): Promise<GuardedObject> {
+  return readCapped(refineBucket(key), key, REFINE_MODEL_MAX_BYTES, signal);
+}
+
+/**
  * S3's answer for a key that holds nothing (R2 and MinIO say the same). By its code only: a 404 can also be
  * `NoSuchBucket` (a wrong bucket setting), which is a fault of ours and must be thrown, never read as "no such file".
  */

@@ -1,4 +1,6 @@
+import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
+import { PHOTO_MODEL_QUEUE } from '@keyif/jobs/photo-model';
 import { AiModule } from '../ai/ai.module';
 import { StorageService } from '../storage/storage.service';
 import { ConsentPolicyModule } from '../users/consent-policy.module';
@@ -11,6 +13,8 @@ import { CapturePrecheckGateInterceptor, VendorCapturePrecheckController } from 
 import { CapturePrecheckService, PRECHECK_SLEEP } from './capture-precheck.service';
 import { LeaveCheckStore } from './leave-check-store';
 import { CapturePrecheckStore } from './precheck-store';
+import { CaptureRefineRunner, REFINE_JOBS, RefineJobQueue } from './refine.runner';
+import { CaptureRefineStore } from './refine-store';
 import { ReviewGateStore } from './review-gate-store';
 import { CaptureReviewGate } from './review-gate.service';
 
@@ -21,7 +25,7 @@ import { CaptureReviewGate } from './review-gate.service';
  * vendor route, its service and its store.
  */
 @Module({
-  imports: [AiModule, ConsentPolicyModule],
+  imports: [AiModule, ConsentPolicyModule, BullModule.registerQueue({ name: PHOTO_MODEL_QUEUE })],
   controllers: [VendorCapturePrecheckController, VendorCaptureLeaveCheckController],
   providers: [
     // OC-08d: the leave check (one inline call per request over the stored evidence frames; nothing stored).
@@ -40,8 +44,13 @@ import { CaptureReviewGate } from './review-gate.service';
     // OC-11 A: the score gate (its store, and the runner hook, queues, pull-in and decision end).
     ReviewGateStore,
     CaptureReviewGate,
+    // OC-11 slice 2a: the refinement layer's runner (a timer; the worker's jobs go on the photo-model queue).
+    CaptureRefineStore,
+    CaptureRefineRunner,
+    RefineJobQueue,
+    { provide: REFINE_JOBS, useExisting: RefineJobQueue },
   ],
   // OC-09 A3: the admin pre-check history (admin module) reads through the pre-check service.
-  exports: [CaptureJudgeService, CaptureJudgeRunner, CapturePrecheckService, CaptureReviewGate],
+  exports: [CaptureJudgeService, CaptureJudgeRunner, CapturePrecheckService, CaptureReviewGate, CaptureRefineStore, CaptureRefineRunner],
 })
 export class CaptureAiModule {}

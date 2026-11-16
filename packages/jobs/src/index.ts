@@ -33,7 +33,12 @@ export interface GenerateParametricJob {
 }
 
 /** Repair algorithms a stored child can carry. A child keeps the version it was made with (OC-07). */
-export const REPAIR_ALGORITHM_VERSIONS = ['heuristic-v1', 'heuristic-v2'] as const;
+/**
+ * OC-11 slice 2a: `refine-v1` is the AI refinement layer's child (one per root scan, made at the checkpoint in place of the v2
+ * child when the worker's `SCAN_REFINE_ENABLED` is on). Its `repair-asset` job is the layer's PREPARE step; the rest of the
+ * run is the refine jobs of `@keyif/jobs/photo-model` (`refine-jobs.ts`).
+ */
+export const REPAIR_ALGORITHM_VERSIONS = ['heuristic-v1', 'heuristic-v2', 'refine-v1'] as const;
 export type RepairAlgorithmVersion = typeof REPAIR_ALGORITHM_VERSIONS[number];
 
 /** Immutable child identity; source bytes and strategy are re-read from persisted rows. */

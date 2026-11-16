@@ -103,7 +103,7 @@ const capturePlainJsonSchema = z.object({
 });
 /** OC-04 04b: `capture-precheck` and `capture-judge`: a schema is required and effort is `low` or `medium`, as for the others. */
 const captureStructuredSchema = z.object({
-  feature: z.enum(['capture-precheck', 'capture-judge']),
+  feature: z.enum(['capture-precheck', 'capture-judge', 'capture-refine']),
   ...captureCommon,
   schema: z.record(z.string(), z.json()),
   effort: z.enum(['low', 'medium']),

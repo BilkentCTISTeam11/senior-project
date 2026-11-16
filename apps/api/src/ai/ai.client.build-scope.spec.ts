@@ -92,7 +92,8 @@ describe('AiClient OC-10a part 5: the build scope, its cap and its ceiling', () 
 
   describe('lease TTL per scope', () => {
     it('the scopes: judge on the global TTL, build on 400 s; no scope is the global TTL', () => {
-      expect(AI_LEASE_SCOPES).toEqual({ judge: { features: ['capture-judge'], ttlSeconds: null }, build: { features: ['capture-build', 'capture-review'], ttlSeconds: 400 } });
+      expect(AI_LEASE_SCOPES).toEqual({ judge: { features: ['capture-judge'], ttlSeconds: null }, refine: { features: ['capture-refine'], ttlSeconds: null },
+        build: { features: ['capture-build', 'capture-review'], ttlSeconds: 400 } });
       expect([leaseTtlSecondsOf(undefined, 120), leaseTtlSecondsOf('judge', 120), leaseTtlSecondsOf('build', 120), leaseTtlSecondsOf('build', 900)]).toEqual([120, 120, 400, 400]);
     });
     it('a build call takes `vendor:<id>:build` with a TTL of 400 s; a judge call takes its lease exactly as before (no TTL argument)', async () => {
