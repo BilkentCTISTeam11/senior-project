@@ -32,11 +32,15 @@ export const PHOTO_MODEL_PROMPT_VERSION = 'pm-4';
  * `pm-5` (part 8b, plan rule 35): the frame calls trace the bars in the photos (`photoFrameTask`, `photoFrameFixTask`,
  * `PHOTO_FRAME_SCHEMA`); every other text is `pm-4`'s. `pm-6` (part 8b after its first paid trial): each traced photo also
  * places the measured box's eight corners (`corners`), the cameras are pinhole cameras fitted to them, and the fix restates the
- * 0..1000 coordinates. Only a run started with `PHOTO_MODEL_FRAME_FROM_PHOTOS` on gets it; a run enrolled with `pm-5` makes no
- * further frame call (its texts are gone), and a `pm-5` answer already stored still assembles (cameras from its outline).
+ * 0..1000 coordinates. `pm-7` (plan rule 36, after the second paid trial): no box corners; the answer names the frame's own
+ * points (feet, joints, fixed points) and marks them per photo, the program solves the cameras and the points together
+ * (`frame-landmarks.ts`), and the frame fix answers with what it changes only. `pm-8` (after the pm-7 trial, whose marks on
+ * portrait photos used the width's units for y): each photo's pixel size and the per-axis rule in the task, and a photo the fix
+ * lists replaces all its marks. Only a run started with `PHOTO_MODEL_FRAME_FROM_PHOTOS` on gets it; a run enrolled with an
+ * earlier version makes no further frame call (its texts are gone), and an answer already stored still assembles.
  */
-export const PHOTO_MODEL_PROMPT_VERSION_FRAME_FROM_PHOTOS = 'pm-6';
-/** The prompt version a run is enrolled with: `pm-6` while the frame layer is measured against the photos, else `pm-4`. */
+export const PHOTO_MODEL_PROMPT_VERSION_FRAME_FROM_PHOTOS = 'pm-8';
+/** The prompt version a run is enrolled with: `pm-8` while the frame layer is measured against the photos, else `pm-4`. */
 export const photoModelPromptVersion = (frameFromPhotos: boolean): string => (frameFromPhotos ? PHOTO_MODEL_PROMPT_VERSION_FRAME_FROM_PHOTOS : PHOTO_MODEL_PROMPT_VERSION);
 /** The lease margin the client demands between a call's deadline and its lease's end (`ai.client.ts`). */
 const LEASE_MARGIN_MS = 5_000;

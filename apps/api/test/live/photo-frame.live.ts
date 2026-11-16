@@ -10,7 +10,8 @@ import { jsonOf } from '../../src/ai/ai-plain-json';
 import { photoModelCallLimits } from '../../src/photo-model/call-limits';
 import { boxMmOf, frameFixInput, withFrameRows } from '../../src/photo-model/frame-layer';
 import {
-  assemblePhotoFrameSafely, fitPhotoFrame, photoFrameAnswerOf, photoFrameCondition, photoFrameEvidenceOf, photoFrameNoneOf, photoFrameRecordOf, photoFrameSupportsOf, photoFrameViewsOf, type PhotoFrameEvidence,
+  assemblePhotoFrameSafely, fitPhotoFrame, mergePhotoFrameFix, photoFrameAnswerOf, photoFrameCondition, photoFrameEvidenceOf, photoFrameNoneOf, photoFrameRecordOf, photoFrameSupportsOf,
+  photoFrameViewsOf, sentSizeOf, type PhotoFrameEvidence,
 } from '../../src/photo-model/frame-photos';
 import { CALL_PHOTO_EDGES, estimatePromptTokens } from '../../src/photo-model/image-budget';
 import { PHOTO_FRAME_SCHEMA, photoFrameFixTask, photoFrameTask, SYSTEM } from '../../src/photo-model/prompts';
@@ -32,7 +33,9 @@ import { appendLedger, invocationMicroUsd, ledgerMicroUsd, readLedger, spendRefu
  * Dry, free: PHOTO_FRAME_DRY=1 with PHOTO_FRAME_DIR (and without RUN_AI_LIVE) builds the call exactly as a live run would and
  * prints what it would reserve; it never reads a key or creates a client. It also fits every answer already stored under
  * `_runs/*` again with the current code (cameras and bars, printed only; nothing is written): an answer of an older prompt
- * version is read as the assembly reads it (a pm-5 answer has no box corners, so its cameras come from the outline).
+ * version is read as the assembly reads it (a pm-5 answer has no box corners, so its cameras come from the outline; a pm-6
+ * answer has box corners and no points; a pm-7 answer is solved from its points). A fix is read over its run's first answer.
+ * Plan rule 36 (2026-11-16): a new paid trial of 2 to 3 USD is approved for pm-7; give it a new PHOTO_FRAME_RUN.
  *
  * PHOTO_FRAME_DIR holds `case.json` ({ name, category, widthMm, depthMm, heightMm, photos: [{ file, slot }], statedLegs? }:
  * the photos in the set's order with their slots FRONT, DIAGONAL_LEFT, DIAGONAL_RIGHT, SIDE, BACK, CLOSEUP) and `draft.json`,
@@ -45,7 +48,8 @@ import { appendLedger, invocationMicroUsd, ledgerMicroUsd, readLedger, spendRefu
  * CAPTURE_SPIKE_CAP_USD (default 50) with role `frame-photos`. Model: PHOTO_FRAME_MODEL (default claude-opus-5-5), effort
  * PHOTO_FRAME_EFFORT (default medium, as the product runner's frame calls: at high the first trial's 32 000 tokens all went to
  * thinking). The effort is part of an answer's inputs, so an answer of another effort is never reused.
- * Expected: 0.40 to 0.60 USD a call, a round with its fix 0.80 to 1.20 USD; at most 2 × 1.04 USD.
+ * Expected: 0.40 to 0.60 USD a call, a round with its fix 0.80 to 1.20 USD; the dry run prints the reserve of the frame call,
+ * of the fix (its text estimated with a 12 000-character first answer) and of the round (the two together).
  *
  * Not verified by this script: the product client's structured-output path (`AiClient.generate` with a schema); this calls
  * the SDK directly, as the judge's instrument does. Like that client it sends no thinking setting and retries nothing.
@@ -113,7 +117,7 @@ async function build(): Promise<Built> {
   const evidence = photoFrameEvidenceOf(draft, box, views)!;
   const text = photoFrameTask({
     product: { name: facts.name, category: facts.category, ...size },
-    views: evidence.views.map(({ photo, slot }) => ({ photo, slot })), supports: photoFrameSupportsOf(evidence.geometry),
+    views: evidence.views.map(({ photo, slot }) => ({ photo, slot, ...sentSizeOf(frames[photo]!, CALL_PHOTO_EDGES[0]) })), supports: photoFrameSupportsOf(evidence.geometry),
     currentFrame: evidence.currentFrame, toleranceMm: evidence.toleranceMm,
     points: [], earlier: [], answers: [], counts: facts.statedLegs === undefined ? [] : [{ key: 'LEGS', count: facts.statedLegs }],
   });
@@ -122,6 +126,13 @@ async function build(): Promise<Built> {
 
 const reserveOf = (model: SpikeModel, built: Built, text: string) =>
   spikeWorstCaseMicroUsd(model, estimatePromptTokens({ textChars: SYSTEM.length + text.length, photos: built.facts.photos.length, renders: 0 }), LIMITS.maxTokens);
+/**
+ * The dry run's estimate of the fix call's text: the task, the program's findings and the first answer (a stand-in of 12 000
+ * characters: a pm-7 answer of ten points marked in three photos and four traced bars is 6 000 to 10 000).
+ */
+const FIX_ANSWER_CHARS = 12_000;
+const fixTextEstimate = (built: Built): string =>
+  photoFrameFixTask(built.text, { firstAnswer: 'x'.repeat(FIX_ANSWER_CHARS) }, [], ['the program\'s findings, one line each, about 200 characters each'.repeat(5)]);
 
 interface Answer { inputs?: string; json: Record<string, unknown> | null; stop: string | null; usage: Record<string, number | null>; costMicroUsd: number; ms: number }
 
@@ -189,21 +200,39 @@ describe.skipIf(!DRY)('OC-10a part 8b: frame against the photos, dry (no network
   it('builds the frame call and prints what it would reserve', async () => {
     if (!isSpikeModel(MODEL)) throw new Error(`no price for ${MODEL}`);
     const built = await build();
+    const frameReserve = reserveOf(MODEL, built, built.text);
+    const fixText = fixTextEstimate(built);
+    const fixReserve = reserveOf(MODEL, built, fixText);
     printTable(`OC-10a 8b dry: ${MODEL}, prompt ${PHOTO_MODEL_PROMPT_VERSION_FRAME_FROM_PHOTOS}`, [{
       photos: built.facts.photos.length, frameViews: built.evidence.views.map((view) => `${view.photo}:${view.slot}`).join(' '), toleranceMm: built.evidence.toleranceMm,
-      taskChars: built.text.length, effort: EFFORT, reserveUsdPerCall: (reserveOf(MODEL, built, built.text) / 1e6).toFixed(3), maxUsdRound: ((2 * reserveOf(MODEL, built, built.text)) / 1e6).toFixed(3),
+      taskChars: built.text.length, fixChars: fixText.length, effort: EFFORT, maxTokens: LIMITS.maxTokens,
+      reserveUsdFrame: (frameReserve / 1e6).toFixed(3), reserveUsdFix: (fixReserve / 1e6).toFixed(3), maxUsdRound: ((frameReserve + fixReserve) / 1e6).toFixed(3),
     }]);
-    // The answers already paid for, fitted again with the current code: read only, nothing is written.
+    // The answers already paid for, fitted again with the current code: read only, nothing is written. A fix is read as the
+    // runner reads it: put over its run's first answer (`mergePhotoFrameFix`; a pm-5 or pm-6 fix was a whole answer, which
+    // merges to itself where it names everything).
     const runs = existsSync(join(DIR, '_runs')) ? readdirSync(join(DIR, '_runs')).filter((name) => /^[a-z0-9_-]{1,40}$/.test(name)).sort() : [];
     const stated = built.facts.statedLegs === undefined ? {} : { legs: built.facts.statedLegs };
     for (const run of runs) {
+      const firstPath = join(DIR, '_runs', run, 'answer-frame.json');
+      const first = existsSync(firstPath) ? (readJson(firstPath) as Partial<Answer>).json ?? null : null;
       for (const file of ['answer-frame.json', 'answer-fix.json']) {
         const path = join(DIR, '_runs', run, file);
         if (!existsSync(path)) continue;
         const stored = readJson(path) as Partial<Answer>;
         if (!stored.json) continue;
-        const assembly = assemblePhotoFrameSafely(stored.json, built.evidence, built.draft, stated);
-        const title = `OC-10a 8b dry re-fit: ${run}/${file}`;
+        const answer = file === 'answer-fix.json' && first ? mergePhotoFrameFix(first, stored.json) : stored.json;
+        report(`OC-10a 8b dry re-fit: ${run}/${file}`, answer);
+        // Diagnostic only (the pm-7 trial): a photo whose marks pass 1000 on its longer side was written in one unit for both
+        // axes; read that photo's points per axis (× short / long side) and fit again. Printed, never used by the product.
+        const perAxis = readPerAxis(answer, built.evidence);
+        if (perAxis) report(`OC-10a 8b dry re-fit: ${run}/${file}: diagnostic, photos ${perAxis.photos.join(', ')} read per axis`, perAxis.json);
+      }
+    }
+
+    function report(title: string, answer: Record<string, unknown>): void {
+      {
+        const assembly = assemblePhotoFrameSafely(answer, built.evidence, built.draft, stated);
         printTable(`${title}: cameras`, assembly.fit.cameras.map((cam) => ({
           photo: cam.photo, slot: cam.slot, side: cam.side, fit: cam.fit, yaw: cam.yawDeg.toFixed(1), pitch: cam.pitchDeg.toFixed(1), roll: cam.rollDeg.toFixed(1),
           focalMm: cam.focalMm, distanceMm: Math.round(Math.hypot(cam.at.x - built.evidence.box.width / 2, cam.at.y - built.evidence.box.height / 2, cam.at.z - built.evidence.box.depth / 2)), cornerRmsMm: cam.cornerRmsMm === null ? '-' : cam.cornerRmsMm.toFixed(1),
@@ -215,7 +244,13 @@ describe.skipIf(!DRY)('OC-10a part 8b: frame against the photos, dry (no network
         printTable(`${title}: outcome`, [{ ok: assembly.ok, buildable: assembly.buildable, none: photoFrameNoneOf(assembly) ?? '-', unfit: assembly.fit.unfit.join(' ') || '-', loose: assembly.connections.dangling.length, problems: assembly.problems.length }]);
         if (assembly.fit.lines.length) printTable(`${title}: lines`, assembly.fit.lines.map((line) => ({ line: line.slice(0, 400) })));
         // Diagnostic only: how far the photos agree when every outline camera is taken, however badly its outline fits.
-        const read = photoFrameAnswerOf(stored.json);
+        if (assembly.fit.solve) {
+          printTable(`${title}: points`, assembly.fit.solve.points.map((p) => ({
+            point: p.name, kind: p.kind, photos: p.photos.join(' '), at: p.at ? `${Math.round(p.at.x)} ${Math.round(p.at.y)} ${Math.round(p.at.z)}` : '-', maxErrorMm: p.maxErrorMm ?? '-', refused: p.refused ?? '-', why: p.why.slice(0, 160) || '-',
+          })));
+          printTable(`${title}: solve`, [{ redundancy: assembly.fit.solve.redundancy ?? '-', anchors: assembly.fit.solve.anchors.join('; ') || '-' }]);
+        }
+        const read = photoFrameAnswerOf(answer);
         const loose = read ? fitPhotoFrame(read, built.evidence, { outlineRmsMax: Infinity }) : null;
         if (loose && loose.cameras.length > assembly.fit.cameras.length) {
           printTable(`${title}: diagnostic, every outline camera taken`, loose.bars.map((bar) => ({
@@ -227,6 +262,39 @@ describe.skipIf(!DRY)('OC-10a part 8b: frame against the photos, dry (no network
     }
   });
 });
+
+/**
+ * An answer whose marks or traces pass 1000 on a photo's longer side, read per axis for those photos (the longer axis × short /
+ * long side); null when no photo needs it. For the dry run's diagnostic only.
+ */
+function readPerAxis(answer: Record<string, unknown>, evidence: PhotoFrameEvidence): { json: Record<string, unknown>; photos: number[] } | null {
+  type P = { x: number; y: number };
+  const isP = (p: unknown): p is P => typeof p === 'object' && p !== null && typeof (p as P).x === 'number' && typeof (p as P).y === 'number';
+  const views = Array.isArray(answer.views) ? (answer.views as { photo: number; marks?: unknown[] }[]) : [];
+  const bars = Array.isArray(answer.bars) ? (answer.bars as { traces?: { photo: number; points?: unknown[] }[] }[]) : [];
+  const pointsOf = (photo: number): P[] => [
+    ...views.filter((v) => v.photo === photo).flatMap((v) => (v.marks ?? []).filter(isP)),
+    ...bars.flatMap((b) => (b.traces ?? []).filter((t) => t.photo === photo).flatMap((t) => (t.points ?? []).filter(isP))),
+  ];
+  const photos = evidence.views.filter((view) => {
+    const long = view.aspect < 1 ? 'y' : 'x';
+    return view.aspect !== 1 && pointsOf(view.photo).some((p) => p[long] > 1000);
+  });
+  if (!photos.length) return null;
+  const scale = (photo: number, p: unknown): unknown => {
+    const view = photos.find((each) => each.photo === photo);
+    if (!view || !isP(p)) return p;
+    return view.aspect < 1 ? { ...p, y: Math.round(p.y * view.aspect) } : { ...p, x: Math.round(p.x / view.aspect) };
+  };
+  return {
+    photos: photos.map((view) => view.photo),
+    json: {
+      ...answer,
+      views: views.map((v) => ({ ...v, marks: (v.marks ?? []).map((m) => scale(v.photo, m)) })),
+      bars: bars.map((b) => ({ ...b, traces: (b.traces ?? []).map((t) => ({ ...t, points: (t.points ?? []).map((p) => scale(t.photo, p)) })) })),
+    },
+  };
+}
 
 describe.skipIf(!ENABLED)('OC-10a part 8b: frame against the photos (paid)', () => {
   it('one frame round on the case\'s photos', async () => {
@@ -248,7 +316,8 @@ describe.skipIf(!ENABLED)('OC-10a part 8b: frame against the photos (paid)', () 
       const fixText = photoFrameFixTask(built.text, first.json, found.dangling, found.lines);
       const fix = await answerOf(join(RUN_DIR, 'answer-fix.json'), inputsOf(MODEL, built, fixText), () => ask(client, MODEL, built, fixText, 'frameFix'));
       calls.push({ task: 'frameFix', ...fix });
-      const second = assemblePhotoFrameSafely(fix.json, built.evidence, built.draft, stated);
+      // pm-7: the fix is what changes, put over the first answer as the runner does.
+      const second = assemblePhotoFrameSafely(fix.json ? mergePhotoFrameFix(first.json, fix.json) : null, built.evidence, built.draft, stated);
       if (second.buildable) { assembly = second; fixed = true; }
     }
     const none = photoFrameNoneOf(assembly);
@@ -261,6 +330,10 @@ describe.skipIf(!ENABLED)('OC-10a part 8b: frame against the photos (paid)', () 
       output: call.usage.outputTokens, thinking: call.usage.thinkingTokens, seconds: Math.round(call.ms / 1000), usd: (call.costMicroUsd / 1e6).toFixed(3),
     })));
     printTable('OC-10a 8b: cameras', assembly.fit.cameras.map((cam) => ({ photo: cam.photo, slot: cam.slot, side: cam.side, yaw: cam.yawDeg.toFixed(1), pitch: cam.pitchDeg.toFixed(1), roll: cam.rollDeg.toFixed(1), focalMm: cam.focalMm, cornerRmsMm: cam.cornerRmsMm?.toFixed(1) ?? '-', fit: cam.fit })));
+    if (assembly.fit.solve) {
+      printTable('OC-10a 8b: points', assembly.fit.solve.points.map((p) => ({ point: p.name, kind: p.kind, photos: p.photos.join(' '), maxErrorMm: p.maxErrorMm ?? '-', refused: p.refused ?? '-', why: p.why.slice(0, 160) || '-' })));
+      printTable('OC-10a 8b: solve', [{ redundancy: assembly.fit.solve.redundancy ?? '-', anchors: assembly.fit.solve.anchors.join('; ') || '-' }]);
+    }
     printTable('OC-10a 8b: bars', assembly.fit.bars.map((bar) => ({ bar: bar.bar, photos: bar.photos.join(' '), maxErrorMm: bar.maxErrorMm, refused: bar.refused ?? '-', snapped: bar.snapped.map((s) => `${s.end}->${s.onto} ${s.mm}`).join('; ') || '-' })));
     printTable('OC-10a 8b: outcome', [{
       applied: record.applied, why: record.applied ? '-' : String((record as { why: string }).why), fixed, loose: assembly.connections.dangling.length, problems: assembly.problems.length,

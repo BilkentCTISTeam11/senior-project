@@ -239,7 +239,7 @@ export class PhotoModelService {
       outcome = await retryOnDeadlock(() => this.prisma.$transaction(async (tx) => {
         const enrolled = await this.runs.enrol({
           productId: product.id, vendorId: input.vendorId, evidenceId: set.id, startedById: input.userId, scanAssetId: null,
-          // Part 8b: `pm-6` while the frame layer is measured against the photos (`PHOTO_MODEL_FRAME_FROM_PHOTOS`), else `pm-4`.
+          // Part 8b: `pm-8` while the frame layer is measured against the photos (`PHOTO_MODEL_FRAME_FROM_PHOTOS`), else `pm-4`.
           promptVersion: photoModelPromptVersion(this.config.photoModel.frameFromPhotos === true), caps: this.caps,
         }, tx);
         if (enrolled.kind !== 'INSERTED') return enrolled;

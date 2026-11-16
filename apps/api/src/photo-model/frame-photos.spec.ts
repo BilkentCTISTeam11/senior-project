@@ -59,22 +59,8 @@ describe('part 8b: the photos and the condition', () => {
     expect(keys.has('minimum') || keys.has('maximum')).toBe(false);
   });
 
-  it('pm-6: every view lists the box\'s corners by the names the fit reads, with no union type (structured outputs allow 16 in a schema)', () => {
-    const view = (PHOTO_FRAME_SCHEMA.properties.views as { items: { required: string[]; properties: { corners: { type: string; items: { required: string[]; properties: { name: { enum: string[] } } } } } } }).items;
-    expect(view.required).toEqual(['photo', 'side', 'outline', 'corners']);
-    expect(view.properties.corners.type).toBe('array');
-    expect(view.properties.corners.items.required).toEqual(['name', 'x', 'y']);
-    expect(view.properties.corners.items.properties.name.enum).toEqual([...BOX_CORNER_NAMES]);
-    let unions = 0;
-    const walk = (value: unknown) => {
-      if (Array.isArray(value)) value.forEach(walk);
-      else if (value && typeof value === 'object') {
-        if ('anyOf' in value || Array.isArray((value as { type?: unknown }).type)) unions++;
-        Object.values(value).forEach(walk);
-      }
-    };
-    walk(PHOTO_FRAME_SCHEMA);
-    expect(unions).toBeLessThanOrEqual(4);
+  it('a stored pm-6 answer still reads: its views\' box corners by the names the fit reads (the pm-7 schema asks for points instead: frame-landmarks.spec.ts)', () => {
+    expect(BOX_CORNER_NAMES).toHaveLength(8);
     // The parser takes the first of each name and leaves out unknown names and points far outside the photo.
     const read = photoFrameAnswerOf({ bars: [], views: [{ photo: 0, side: 'NONE', outline: { left: 0, top: 0, right: 10, bottom: 10 }, corners: [{ name: 'leftBackFloor', x: 1, y: 2 }, { name: 'leftBackFloor', x: 9, y: 9 }, { name: 'middle', x: 1, y: 1 }, { name: 'rightBackTop', x: 1, y: 2500 }] }] })!;
     expect(read.views[0]!.corners).toEqual([{ name: 'leftBackFloor', at: { x: 1, y: 2 } }]);

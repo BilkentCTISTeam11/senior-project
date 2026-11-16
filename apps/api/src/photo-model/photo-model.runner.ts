@@ -23,7 +23,7 @@ import {
   framePiecesOf, inheritedFrameRecord, isFrameNotApplied, withFrameRows, type FrameNotApplied, type FrameRecord,
 } from './frame-layer';
 import {
-  assemblePhotoFrameSafely, photoFrameCondition, photoFrameEvidenceOf, photoFrameNoneOf, photoFrameRecordOf, photoFrameSupportsOf, photoFrameViewsOf,
+  assemblePhotoFrameSafely, mergePhotoFrameFix, photoFrameCondition, sentSizeOf, photoFrameEvidenceOf, photoFrameNoneOf, photoFrameRecordOf, photoFrameSupportsOf, photoFrameViewsOf,
   type PhotoFrameEvidence, type PhotoFrameView,
 } from './frame-photos';
 import { CALL_PHOTO_EDGES, pickCallImages, type CallPhotoEdge } from './image-budget';
@@ -929,7 +929,8 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
     const stated = statedOf(input);
     const text = photoFrameTask({
       product: { name: claim.product.name, category: claim.product.category, ...size },
-      views: evidence.views.map(({ photo, slot }) => ({ photo, slot })), supports: photoFrameSupportsOf(evidence.geometry),
+      // pm-8: each photo's size as sent, so the model's units cannot be read two ways.
+      views: evidence.views.map(({ photo, slot }) => ({ photo, slot, ...sentSizeOf(claim.set.frames[photo]!, plan.photoPlan.edge) })), supports: photoFrameSupportsOf(evidence.geometry),
       currentFrame: evidence.currentFrame, toleranceMm: evidence.toleranceMm,
       points: input?.points ?? [], earlier: input?.earlier ?? [], answers: input?.answers ?? [], counts: input?.counts ?? [],
     });
@@ -975,7 +976,10 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
     run: ClaimedRun, claim: Claim, work: RoundWork, source: Record<string, unknown>, size: BuildSize, evidence: PhotoFrameEvidence,
     task: 'frame' | 'frameFix', json: Record<string, unknown>, attempt: Record<string, unknown> | null, stated: StatedCounts, kind: PhotoModelRoundKind,
   ): Promise<StepResult> {
-    const assembly = assemblePhotoFrameSafely(json, evidence, source, stated);
+    // pm-7: the fix answers with what it changes; it is put over the first answer by name (`mergePhotoFrameFix`), and the
+    // merged answer is the one built and kept (FINAL), so a later claim rebuilds it without merging again.
+    const answered = task === 'frameFix' && attempt !== null ? mergePhotoFrameFix(attempt, json) : json;
+    const assembly = assemblePhotoFrameSafely(answered, evidence, source, stated);
     if (task === 'frame') {
       if (!assembly.ok && mayCall(kind, run.roundTasks, 'frameFix')) {
         const next: RoundWork = { ...work, frame: { stage: 'ATTEMPT', json } };
@@ -986,7 +990,7 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
       return this.keepFrame(run, claim, work, source, size, evidence, json, false, stated, kind);
     }
     const fixed = assembly.buildable || attempt === null;
-    return this.keepFrame(run, claim, work, source, size, evidence, fixed ? json : attempt, fixed && attempt !== null, stated, kind);
+    return this.keepFrame(run, claim, work, source, size, evidence, fixed ? answered : attempt!, fixed && attempt !== null, stated, kind);
   }
 
   /** The answer the version is built from, kept on the row first (a paid answer is never paid for twice), then built. */
@@ -1053,8 +1057,8 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
   /**
    * Part 8b: whether this run's frame layer is measured against the photos: `PHOTO_MODEL_FRAME_FROM_PHOTOS` is on (default
    * off; turning it off stops the layer at once, the kill switch) AND the run was enrolled with the prompt version that
-   * carries the traced frame (`pm-6`), so a run's recorded version always names the texts its calls were made from. A run
-   * enrolled with `pm-5` (before the pinhole cameras and the box corners) behaves as with the flag off: no further frame call.
+   * carries the traced frame (`pm-8`), so a run's recorded version always names the texts its calls were made from. A run
+   * enrolled with `pm-5`, `pm-6` or `pm-7` (box corners; marks without each photo's units) behaves as with the flag off: no further frame call.
    */
   private photoFrames(run: Pick<ClaimedRun, 'promptVersion'>): boolean {
     return this.config.photoModel.frameFromPhotos === true && run.promptVersion === PHOTO_MODEL_PROMPT_VERSION_FRAME_FROM_PHOTOS;

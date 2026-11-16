@@ -6,6 +6,7 @@ import { AiError } from '../ai/ai.errors';
 import {
   TABLE_DRAFT, TABLE_FRAME_ANSWER, TABLE_PHOTO_FRAME_ANSWER, TABLE_PHOTO_FRAME_CONTRADICTS, TABLE_PHOTO_FRAME_ONE_VIEW, TABLE_PHOTO_U_ANSWER, TABLE_SCAN_ROW, TABLE_SIZE,
 } from './__fixtures__/frame-fixtures';
+import { TABLE_LANDMARK_ANSWER } from './__fixtures__/landmark-fixtures';
 import { PHOTO_FRAME_SCHEMA } from './prompts';
 import { MemoryRunStore } from './__fixtures__/memory-run-store';
 import { ThreadedPhotoModelBuilder } from './photo-model-builder';
@@ -52,8 +53,8 @@ function setup(options: { script?: AiStep[]; frameFromPhotos?: boolean } = {}) {
   const store = new MemoryRunStore({ productId: randomUUID(), vendorId: VENDOR, evidenceId: randomUUID(), scanAssetId: null });
   // A usable scan measure on the row (a run stored before rule 32(f)): never read.
   store.scanMeasure = TABLE_SCAN_ROW;
-  // Part 8b: a run started with the flag on is enrolled with pm-6 (`photoModelPromptVersion`).
-  if (options.frameFromPhotos) store.promptVersion = 'pm-6';
+  // Part 8b: a run started with the flag on is enrolled with pm-8 (`photoModelPromptVersion`).
+  if (options.frameFromPhotos) store.promptVersion = 'pm-8';
   const world: FakeWorld = {
     product: { id: store.ids.productId, vendorId: VENDOR, name: 'Masa', category: 'Masa', ...TABLE_SIZE, object: true, vendorApproved: true },
     allowed: true, consent: true, setId: store.ids.evidenceId, slots: ['FRONT', 'DIAGONAL_LEFT', 'SIDE', 'CLOSEUP'], frames: photos, framesGone: false,
@@ -224,7 +225,8 @@ describe('part 8b (flag on): a first round measures its thin frame against the p
     // Four photos (the close-up travels as evidence), no other image.
     expect(imagesOf(t.ai.calls[1]!)).toBe(4);
     const text = textOf(t.ai.calls[1]!);
-    expect(text).toContain('- Photo 0: the front, straight on\n- Photo 1: from the front left corner\n- Photo 2: one side, straight on');
+    // pm-8: each photo's size as stored in the fake set (64 × 64), the rule per axis spelt out.
+    expect(text).toMatch(/- Photo 0: the front, straight on; 64 × 64 pixels \(square\): x = 1000 × pixels from the left \/ 64, y = 1000 × pixels from the top \/ 64; a point 32 pixels down is y = 500\n- Photo 1: from the front left corner; 64 × 64 pixels[^\n]*\n- Photo 2: one side, straight on; 64 × 64 pixels/);
     expect(text).toContain('- part top: top, x 0..1800, y 720..760, z 0..990 mm');
     expect(text).toContain('more than 54 mm');
     expect(text).not.toMatch(/scan|landmark/i);
@@ -301,11 +303,21 @@ describe('part 8b: the flag and the run\'s prompt version', () => {
     expect(frameOf(t)).toEqual({ schemaVersion: 1, applied: false, why: 'NO_SCAN' });
   });
 
-  it('a pm-6 run with the flag turned off again (the kill switch): no frame call', async () => {
+  it('a pm-8 run with the flag turned off again (the kill switch): no frame call', async () => {
     const t = setup({ script: [TABLE_DRAFT, TABLE_PHOTO_FRAME_ANSWER] });
-    t.store.promptVersion = 'pm-6';
+    t.store.promptVersion = 'pm-8';
     expect(await t.tick()).toEqual(['waiting-worker']);
     expect(t.store.notes).toEqual(['+draft']);
+  });
+
+  it('a run enrolled with pm-6 (box corners) or pm-7 (marks without each photo\'s units) makes no further frame call, the flag on', async () => {
+    for (const version of ['pm-6', 'pm-7']) {
+      const t = setup({ script: [TABLE_DRAFT, TABLE_PHOTO_FRAME_ANSWER], frameFromPhotos: true });
+      t.store.promptVersion = version;
+      expect(await t.tick()).toEqual(['waiting-worker']);
+      expect(t.store.notes, version).toEqual(['+draft']);
+      expect(frameOf(t)).toEqual({ schemaVersion: 1, applied: false, why: 'NO_SCAN' });
+    }
   });
 
   it('a run enrolled with pm-5 (before the pinhole cameras) makes no further frame call, the flag on: its texts are gone', async () => {
@@ -319,7 +331,7 @@ describe('part 8b: the flag and the run\'s prompt version', () => {
 describe('part 8b (flag on): the real build and check threads', () => {
   const real = (script: AiStep[]) => {
     const store = new MemoryRunStore({ productId: randomUUID(), vendorId: VENDOR, evidenceId: randomUUID(), scanAssetId: null });
-    store.promptVersion = 'pm-6';
+    store.promptVersion = 'pm-8';
     const world: FakeWorld = {
       product: { id: store.ids.productId, vendorId: VENDOR, name: 'Masa', category: 'Masa', ...TABLE_SIZE, object: true, vendorApproved: true },
       allowed: true, consent: true, setId: store.ids.evidenceId, slots: ['FRONT', 'DIAGONAL_LEFT', 'SIDE'], frames: photos.slice(0, 3), framesGone: false,
@@ -340,6 +352,33 @@ describe('part 8b (flag on): the real build and check threads', () => {
     expect(rows(store).find((row) => row.code === 'FRAME_UNMEASURED')).toMatchObject({ level: 'OK' });
     expect(rows(store).find((row) => row.code === 'COUNT_DIFFERS')).toMatchObject({ level: 'OK' });
     expect(rows(store).find((row) => row.code === 'PARTS_INTERSECT')).toMatchObject({ level: 'OK' });
+  }, 60_000);
+
+  it('pm-7: the legs from the points the photos show (feet, leg tops, the top\'s corners): built, every end held, measured, no fix call', async () => {
+    const { store, ai, runner } = real([TABLE_DRAFT, TABLE_LANDMARK_ANSWER]);
+    expect((await runner.runOnce()).outcomes).toEqual(['waiting-worker']);
+    expect(store.notes).toEqual(['+draft', '+frame']);
+    expect(ai.calls).toHaveLength(2);
+    const frame = store.versions.at(-1)!.input.frame as { photos: { cameras: { fit: string }[]; landmarks: unknown[] } };
+    expect(frame).toMatchObject({ applied: true, source: 'PHOTOS', pieces: 4, floorContacts: 4, refused: [] });
+    expect(frame.photos.cameras.map((cam) => cam.fit)).toEqual(['LANDMARKS', 'LANDMARKS', 'LANDMARKS']);
+    expect(frame.photos.landmarks).toHaveLength(12);
+    expect(rows(store).find((row) => row.code === 'FRAME_END_LOOSE')).toMatchObject({ level: 'OK', detail: { ends: 4, count: 0 } });
+    expect(rows(store).find((row) => row.code === 'FRAME_UNMEASURED')).toMatchObject({ level: 'OK' });
+  }, 60_000);
+
+  it('pm-7: the fix answers with the changed bar only; it is put over the first answer, built, and the merged answer is kept as fixed', async () => {
+    // The first answer traces the back leg's top end 150 of 1000 away from the leg top it names in every photo.
+    const off = { ...TABLE_LANDMARK_ANSWER, bars: TABLE_LANDMARK_ANSWER.bars.map((bar) => (bar.id === 'back_leg' ? { ...bar, traces: bar.traces.map((t) => ({ ...t, points: [t.points[0]!, { x: t.points[1]!.x, y: Math.max(0, t.points[1]!.y - 150) }] })) } : bar)) };
+    const patch = { topology: '', points: [], views: [], bars: [TABLE_LANDMARK_ANSWER.bars[1]], questions: [], uncertain: [] };
+    const { store, ai, runner } = real([TABLE_DRAFT, off, patch]);
+    expect((await runner.runOnce()).outcomes).toEqual(['waiting-worker']);
+    expect(store.notes).toEqual(['+draft', '+frame', '+frameFix']);
+    const fixText = (ai.calls[2]!.messages[0]!.content.at(-1) as { text: string }).text;
+    expect(fixText).toMatch(/bar back_leg could not be built: its to end is traced up to \d+ mm from point top_bl/);
+    expect(fixText).toContain('holding only what you change');
+    expect(store.versions.at(-1)!.input.frame).toMatchObject({ applied: true, source: 'PHOTOS', fixed: true, pieces: 4, refused: [] });
+    expect(rows(store).find((row) => row.code === 'FRAME_UNMEASURED')).toMatchObject({ level: 'OK' });
   }, 60_000);
 
   it('a U bar on each side: no fix call, FRAME_END_LOOSE and COUNT_DIFFERS OK, the frame measured', async () => {

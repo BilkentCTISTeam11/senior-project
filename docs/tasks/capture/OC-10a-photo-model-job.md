@@ -1734,3 +1734,134 @@ Total spent on 8b trials: 2.564 USD of the 3 USD approval; trials stopped. Concl
 correspondences for round or open products; a next design would use points that exist in the photos (each leg's floor
 contact, the hoop's lowest and highest points, joints) and the fix call needs a smaller task or a higher limit. The flag
 stays off; FRAME corrections of runs at pm-6 without the flag run as PARTS, as today.
+
+### Part 8b — landmarks (pm-7, 2026-11-16, plan rule 36)
+
+Owner, OC-00 rule 36: redesign the fit on points that are really visible in the photos; a new paid trial of 2 to 3 USD is
+approved for it. Nothing here was paid for (synthetic tests, the free dry run). The flag stays off until a trial applies a
+frame that passes the checks. Steps 5 and 6 of "How code fits the bars" (snapping, part 8's language) and the checks table
+stand; steps 1 to 4 are replaced for a pm-7 answer by what follows. Code: `frame-landmarks.ts` (new, pure: the solve),
+`frame-camera.ts` (the camera, least squares and triangulation, moved unchanged out of `frame-photos.ts` so both fits share
+them), `frame-photos.ts` (the answer, the dispatch, the bars, `mergePhotoFrameFix`), `prompts.ts`, `runner-rules.ts`
+(`pm-7`), `photo-model.runner.ts` (the fix merged), `test/live/photo-frame.live.ts`.
+
+**What the model is asked (`PHOTO_FRAME_SCHEMA`, pm-7).** No box corners, outline or side. `points[]`: the frame's points,
+each named once: `name`, `kind` (`FOOT` where a piece stands on the floor, `JOINT` where bars meet or a bar meets a part or
+ring, `POINT` another fixed, sharp point: a bar's free end, a part's corner, a hoop's top or front *in the middle*, on the
+mirror plane), `twin` (its mirror twin about x = W/2, its own name on the plane, `""` for none), `touches[]` (the box faces
+it lies on because it is the product's outermost there: `top`, `left`, `right`, `front`, `back`), `leftRight` /
+`frontBack` (rough place, used only to start the solve) and `what`. `views[]`: `{photo, marks[{point, x, y}]}`, every point
+the photo shows clearly, 0..1000 as before. `bars[]` gain `from` / `to`: the point each end is at (or `""`); traces are as
+pm-6 (from end, bends, to end), at least two photos a bar. The task forbids imagined points and a curve's outermost point as
+one photo shows it (it moves with the camera). Unions: 4, as pm-6 (the limit is 16): lists of named items and enums only.
+
+**The solve (a small bundle adjustment, `solveLandmarkFrame`).** Unknowns: per photo yaw, pitch, roll, position and ln(f/26
+mm); per point its free coordinates. Fixed by parametrisation: a FOOT has y = 0; `top` y = H, `left` x = 0, `right` x = W,
+`back` z = 0, `front` z = D; its own twin x = W/2 (contradictions, e.g. a foot at the top, refuse the point
+`TRACE_INVALID`). Residuals: each mark's image error in mm at its depth, under a Cauchy loss of scale 2 × tolerance (a mark
+under a wrong name pulls the cameras far less, so the check blames the point, not a photo); twins as mirror images (weight
+1, mm); the lens pulled to 26 mm (0.1 m per unit of ln f, a penalty outside 18..60 mm). The marks must fix the frame's size
+(a point at the top, or points on two opposite faces), its place across (twins, a point on the mirror plane or a side face),
+its depth (a point on the front or back face) and its turn (twins, or two points on side faces); anything left free and
+nothing is solved, the fix told what to mark (rule 19: a frame centred by a guess would read as measured). Start: each photo's camera resected (slot grid of yaw and pitch starts, 26 mm) on the points of known height
+(feet, top) at their rough places, then every point triangulated from those cameras; the solve runs from that start and
+from the rough places, the cheaper wins. Deterministic; about 15 ms for the chair.
+
+**Checks and limits (all uncalibrated, first values).** A photo needs four marks of points that another fitted photo marks
+too, at least one foot and one point off the floor (`LANDMARK_MARKS_MIN`); a point needs two fitted photos (`ONE_VIEW`).
+This is looser than "three feet and one point off the floor a photo" on purpose: the photos are solved together, so a
+joint placed by the other photos holds a camera as well as a foot does (the chair's side photo shows two or three feet).
+Observations minus unknowns at least 2 a photo (`LANDMARK_REDUNDANCY_PER_PHOTO`; the chair has 14, the table more), else
+nothing is solved. Then, one at a time and solving again after each: a camera outside its slot (FRONT |yaw| ≤ 40°, ...,
+pitch −20..75°, roll ≤ 25°) leaves its photo unfit; a photo whose marks miss its camera by more than the tolerance RMS
+(`landmarkPhotoRmsMaxMm`), also without its worst mark, leaves the photo unfit; a point more than the tolerance from its
+mark in any photo is refused `VIEWS_DISAGREE`. A point placed more than the tolerance outside the box is `OUTSIDE_BOX`. Twins
+that end more than the tolerance from mirror images, and named feet that differ from the stated legs, are told to the fix.
+Per photo the record keeps its RMS (`cornerRmsMm`, `fit: 'LANDMARKS'`), and `photos.landmarks[]` (each point, its photos,
+place, largest error, refusal), `redundancy` and `anchors`.
+
+**The bars.** An end at a point is that point's solved place (a foot exactly on the floor); its traced end must lie within the
+tolerance of the point in every fitted photo, else `VIEWS_DISAGREE`; an end at a refused point carries that point's code.
+Bends, and ends at no point, are triangulated from the solved cameras as before: the cameras are never fitted to the bars they
+check (rule 19), and every bar must be traced in two fitted photos (`ONE_VIEW`).
+
+**The frame fix: a smaller task, the same limit.** The fix answers with what it changes only: points given again replace the
+point and all its marks, other marks replace or add by (photo, point), bars replace by id in place or are added, a non-empty
+topology or question list replaces, `uncertain` is joined (`mergePhotoFrameFix`; a whole answer merges to itself). The runner
+builds and keeps the merged answer (FINAL), so a later claim rebuilds it without merging again. Chosen over a higher limit:
+the pm-6 fix spent its 32 000 tokens rewriting the whole frame; a patch of a few bars and marks is a short answer, and the
+task now names exactly what to correct. Raising the fix to 64 000 tokens would add 0.64 USD to its worst case (from 0.81 to
+1.45 USD in the dry run's terms) with no sign it would end. Effort stays medium, the limit 32 000.
+
+**Prompt versions.** `pm-7` while the flag is on; a run enrolled with `pm-5` or `pm-6` makes no more frame calls (the gate is
+the current version; tested). A stored pm-5 or pm-6 answer still assembles through its own fit (outline, box corners); a
+pm-5/pm-6 fix read in the dry run is merged over its first answer, as the runner would.
+
+**Offline numbers** (`frame-landmarks.spec.ts`; the round open chair of `landmark-fixtures.ts`: an oval hoop 820 mm across
+tilted back 50°, its top in the middle at (410, 800, 0), four legs, a rail a side; 3:4 portrait photos FRONT, DIAGONAL_LEFT,
+SIDE pitched 23 to 38°, lenses 23.4 / 28.6 / 26 mm, roll up to 3°; 8 or 9 marks a photo, each point in two or three photos;
+errors a fixed pattern up to the stated size on every mark and trace; tolerance 30 mm):
+
+| distance | marks off by | photos refused | camera angles | points (largest) | bars (largest miss) | largest error |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1.0 / 1.6 / 2.0 m | 0 | none | ≤ 0.6° | ≤ 4 mm | ≤ 4 mm | 3.2 mm |
+| 1.0 m | 12/1000 | none | ≤ 2.3° | 22 mm | 22 mm | 18 mm |
+| 1.6 m | 12/1000 | none | ≤ 2.3° | 28 mm | 21 mm | 28 mm |
+| 2.0 m | 10/1000 | none | ≤ 1.7° | 28 mm | 22 mm | 30 mm |
+| 2.0 m | 12/1000 | two points `VIEWS_DISAGREE` (31+ mm), then too few marks: nothing solved | — | — | — | — |
+
+**Not met: 2 m with 12/1000.** A mark off by 12/1000 at 2 m is about 32 mm on the product, more than the 30 mm tolerance, so
+the solve refuses rather than places; no limit was widened for it. Measured once with the tolerance at 40 mm (not kept): every
+point placed, bars within 27 mm of the drawing, one joint that no bar uses 34 mm off, largest error 36 mm. So the 30 mm
+tolerance is tighter than marks by eye allow at 2 m; whether the limits follow the marking precision at depth is the owner's
+decision after the trial. Also tested: feet far from their rough places (found within 5 mm); a 40 mm zoomed photo
+among 26 mm ones (bars within 12 mm; the lens itself is not recovered, the distance makes up for it); the table from its
+feet, leg tops and top corners (built, four floor contacts, nothing sent back; through the runner too); front feet named left
+for right in one photo (refused, no bar off the drawing); one name on two points (that point `VIEWS_DISAGREE` by hundreds of mm,
+its bar too, the rest solved: without the robust loss the same case turned the front camera over and refused the wrong photo); a photo with three marks (unfit, its bar `ONE_VIEW`); no size anchor (nothing solved, told); a mark
+outside 0..1000 (`TRACE_INVALID`, "not in pixels"); a trace end far from its point (`VIEWS_DISAGREE`); nothing on the front
+or back face (nothing solved, told; the assembly keeps the drafted frame `ONE_VIEW`); marks without points (told). **A hoop's top marked
+as the highest point each photo shows** (a silhouette point) is about 110 mm along the hoop in the diagonal photo: refused,
+and with it the only point at the top, so nothing is solved. The task asks for the top in the middle; whether the model
+marks it there is what the trial shows.
+
+**The stored pm-6 answer** (`frame-3-pm6/answer-frame.json`) cannot be re-fitted this way: it names no points and has no
+marks, only box corners; the closest real points in it, its bars' floor ends, are 2, 1 and 2 per photo (photos 0, 1, 2), of
+mirrored bars whose twins were never traced, under the four marks a photo needs. The dry run re-fits it with its own pm-6 fit
+(no camera, as in the trial).
+
+**Dry run** (`PHOTO_FRAME_DRY=1`, the Corta case, prompt pm-7, effort medium, 32 000 tokens): task 9 489 characters, fix
+about 23 300 (with a 12 000-character first answer); reserve 0.782 USD for the frame call, 0.805 USD for the fix, 1.587 USD a
+round at worst. Expected: 0.40 to 0.60 USD a call as before (a pm-7 answer is of the size of a pm-6 one: about ten points
+marked in three photos instead of eight corners in each).
+
+**Not verified until the paid trial:** whether the model names real points and marks them within about 12/1000 on hand-held
+shop photos, whether it marks a hoop's top in the middle (not its silhouette) and its feet as touching the faces they do,
+whether the fix answers with a patch within 32 000 tokens at medium, and the limits above. `test/photo-model-runner.db-check.ts`
+expects `pm-7` now (not run here: it needs the database).
+
+### Part 8b — the pm-7 paid trial and pm-8 (2026-11-16)
+
+Trial `frame-4-pm7` (the coordinator's run, 0.609 USD, both calls `end_turn` at medium; the fix answered with 7 216 output
+tokens, so the patch form ended well within its limit): no camera solved. Offline re-fit at the 30 mm tolerance (nothing widened):
+
+- The frame answer's marks on the 960 × 1280 portrait photos reach y = 1150 (photo 0) and 1080 (photo 1): y was written in
+  the width's units. Three points (`foot_fl`, `foot_fr`, `knee_fr`) are refused `TRACE_INVALID`, no photo keeps a foot, nothing
+  is solved. Read per axis (y × 0.75, a dry-run diagnostic): photo 1 solves to a camera outside its slot (−16° round, pitch 62°,
+  roll −41°) and is dropped; photos 0 and 2 then share too few points (16 numbers for 19 unknowns): nothing solved.
+- The fix answer (per axis already) merged over the first: its marks are used (the merge did replace them: the fix gave every
+  point again, so each point's marks were the fix's only; the trial printed the first answer's outcome because the script keeps
+  the first assembly when the fix is not buildable). Photo 1 again solves outside its slot (−149°, pitch 81°, roll 98°): its
+  marks name right-side points (`hip_br`) in the left diagonal; photos 0 and 2 alone have 28 numbers for 27 unknowns: nothing
+  solved. No camera, point or bar error exists to report.
+- Found and fixed: the turn about the vertical counted two points on the mirror plane (a hoop's top and front in the middle)
+  as fixing nothing; they fix it (the fix answer's "nothing fixes the turn" line).
+
+**pm-8** (the task text changes, so the version moves; a run enrolled with `pm-7` makes no more frame calls): the task lists
+each frame-view photo with its size in pixels as sent and the rule per axis with a worked example ("960 × 1280 pixels
+(portrait, taller than wide): x = 1000 × pixels from the left / 960, y = 1000 × pixels from the top / 1280; a point 640 pixels
+down is y = 500"); the schema's coordinate text says each axis is measured on its own side. A photo whose marks pass 1000 on its
+longer side within that side's ratio is told so plainly ("photo 0's marks reach y = 1150: y runs from 0 to 1000 over the photo's
+height, not in the units of its width"). The fix: a photo listed in its `views` replaces all that photo's marks (a photo in the
+wrong units is rewritten whole); a point listed again still replaces all its marks. Tests: the task's per-photo units, a
+portrait chair answer with every y in the width's units (told, no bar off the drawing; read per axis it solves), the merge.
