@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import type { SceneDocument } from '@keyif/scene-schema';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { candidateOrientation, matchYawClass, matchYawContexts, placedSize, type MatchYawContexts } from '@keyif/scene-engine';
 import { useTranslation } from 'react-i18next';
 import { api } from '../../api/client';
 import { cn } from '../../lib/cn';
@@ -10,7 +11,7 @@ import { useEditorStore } from '../editor.store';
 import { acceptRows, answerQuestion, boxBack, ensureCandidateProducts, keepBox, placeAll, placeRow, previewRevertAll, reopenCatalogue, reopenKept, reopenQuestion, revertAll, showRow, undoRevertAll, type RowNotes } from '../match/matchActions';
 import { reasonText } from '../match/matchCopy';
 import { useMatchStore } from '../match/match.store';
-import { type MatchRow } from '../match/matchPlan';
+import { applyFrontVeto, CURTAIN_YES, entryAxisMask, facingQuestionItemIds, isCurtainQuestion, type MatchRow } from '../match/matchPlan';
 import { applyOpeningStyles, ensureOpeningProducts } from '../match/openingActions';
 import { bulkStyleRows, openOpeningRows } from '../match/openingRows';
 import { ensureSurfaceProducts } from '../match/surfaceActions';
@@ -71,6 +72,8 @@ export function MatchSheet({ onClose }: { onClose: () => void }) {
   const proposal = useMatchStore((s) => s.proposal);
   const matchRoomId = useMatchStore((s) => s.roomId);
   const { rows, openingRows, surfaceRows, lightRows, kitchen, counts, hasContent } = useMatchModel();
+  // One batch of front-direction contexts per render of the sheet (the effective room and every box pose are shared by all rows).
+  const yawContexts = useMemo(() => (room && scene ? matchYawContexts(room, scene) : undefined), [room, scene]);
   const [notes, setNotes] = useState<RowNotes>({});
   const [result, setResult] = useState<ResultLine>(NO_RESULT);
   const [confirming, setConfirming] = useState(false);
@@ -135,6 +138,7 @@ export function MatchSheet({ onClose }: { onClose: () => void }) {
     requestAnimationFrame(() => revertButton.current?.focus());
   };
   const label = (row: MatchRow) => {
+    if (isCurtainQuestion(row.entry)) return t('editor.match.curtainBehind');
     if (row.kind === 'question') {
       const names = (row.entry.conflict?.alternatives ?? row.entry.question?.options ?? []).filter((o) => o !== 'none').map((o) => t(`editor.match.options.${o}`, { defaultValue: o }).toLocaleLowerCase(i18n.language));
       return t('editor.match.questionTitle', { options: names.join(t('editor.match.or')) });
@@ -245,7 +249,7 @@ export function MatchSheet({ onClose }: { onClose: () => void }) {
             {rows.length > 0 && (
               <ul className="flex flex-col gap-3" aria-label={t('editor.match.itemList')}>
                 {rows.map((row) => (
-                  <MatchRowView key={row.key} row={row} label={label(row)} note={notes[row.key]} readOnly={readOnly} onNotes={(n) => merge(n, [row])} />
+                  <MatchRowView key={row.key} row={row} label={label(row)} note={notes[row.key]} readOnly={readOnly} yawContexts={yawContexts} onNotes={(n) => merge(n, [row])} />
                 ))}
               </ul>
             )}
@@ -276,7 +280,7 @@ export function MatchSheet({ onClose }: { onClose: () => void }) {
   );
 }
 
-function MatchRowView({ row, label, note, readOnly, onNotes }: { row: MatchRow; label: string; note: string | undefined; readOnly: boolean; onNotes: (n: RowNotes) => void }) {
+function MatchRowView({ row, label, note, readOnly, yawContexts, onNotes }: { row: MatchRow; label: string; note: string | undefined; readOnly: boolean; yawContexts: MatchYawContexts | undefined; onNotes: (n: RowNotes) => void }) {
   const { t } = useTranslation();
   const products = useEditorStore((s) => s.products);
   const room = useEditorStore((s) => s.room);
@@ -286,13 +290,44 @@ function MatchRowView({ row, label, note, readOnly, onNotes }: { row: MatchRow; 
   const answer = useMatchStore((s) => s.design?.entries[row.entry.capturedId]?.answer);
   const object = room?.capturedObjects.find((o) => o.id === row.entry.capturedId);
   const entry = row.entry;
+  // The measured axes: the entry's own mask, or (a stale run without one) the one inferred from a detector box.
+  const axisMask = room ? entryAxisMask(entry, room) : entry.axisMask;
   const titleId = `match-row-${row.key}`;
   const reasonId = `${titleId}-why`;
   const choosing = row.state === 'open' || row.state === 'answered' || row.state === 'placed' || row.state === 'reviewed';
-  const candidates = choosing ? entry.candidates.filter((c) => products[c.productId]) : [];
-  const reason = reasonText(t, entry);
+  // S1c: a curtain question never offers a curtain while it is open or answered. After a "yes" the editor still cannot hang a curtain here: a rail belongs to a window or a
+  // door and the room has none on this wall (adding one to the design is not supported yet, see the spec), so the row says what is needed instead of a dead-end placement.
+  const curtainAsk = isCurtainQuestion(entry);
+  const curtainOpen = curtainAsk && row.state !== 'placed' && row.state !== 'reviewed';
+  const curtainYes = curtainAsk && row.state === 'answered' && answer !== undefined && CURTAIN_YES.includes(answer);
+  const candidates = choosing && !curtainOpen ? entry.candidates.filter((c) => products[c.productId]) : [];
+  // M9-7a: the size a row shows is the product as it will be PLACED (a fronted product the matcher scored sideways is placed direct), so the delta and
+  // "Sığmayabilir" are recomputed for that orientation. A front-less or direct candidate keeps the matcher's numbers.
+  const yawCtx = yawContexts?.(entry.capturedId);
+  const placedOf = (c: (typeof entry.candidates)[number]) => {
+    const p = products[c.productId];
+    return yawCtx && p ? placedSize(matchYawClass(yawCtx.box, p), candidateOrientation(yawCtx.box, c.sizeDeltaCm, p, axisMask), yawCtx.box, c, p, axisMask) : { sizeDeltaCm: c.sizeDeltaCm, fits: c.fits };
+  };
+  // M9-7a: a placed fronted item the scan could not vouch for gets "Yönü doğru mu?" with a one-tap turn (only the items that qualify, one undo step).
+  const facing = useMemo(() => (room && scene ? facingQuestionItemIds(row, { room, scene, products, ...(yawContexts ? { yawContexts } : {}) }) : []), [row, room, scene, products, yawContexts]);
+  // An AUTO row says it was placed by itself only when the automatic apply really placed it: a row the front veto (R7) kept open, and a placed row that came from
+  // a tap or "Tümünü yerleştir", is a proposal like any other. The automatic apply's items are remembered for the session (`auto`); in another session the stored claim
+  // (`design.applied`, written when the automatic apply was claimed) says an automatic apply happened for this design, and the veto still tells which AUTO rows it
+  // could not have placed. No claim: nothing was placed by itself.
+  const auto = useMatchStore((s) => s.auto);
+  const frontVetoed = useMemo(() => {
+    if (entry.tier !== 'AUTO' || !room || !scene) return false;
+    const picks = row.entries.flatMap((e) => (!e.mergedInto && e.candidates[0] ? [{ entry: e, productId: e.candidates[0].productId }] : []));
+    return applyFrontVeto(picks, { room, scene, products, ...(yawContexts ? { yawContexts } : {}) }).length < picks.length;
+  }, [entry.tier, row.entries, room, scene, products, yawContexts]);
+  const applied = useMatchStore((s) => s.design?.applied);
+  const autoPlaced = entry.tier === 'AUTO' && (auto ? row.itemIds.some((id) => auto.itemIds.includes(id)) : applied !== undefined && !frontVetoed);
+  // A box with no measured axis says nothing about its size: "Sığmayabilir" would be a claim (the LOW row shows the "Yaklaşık" card instead).
+  const allMasked = axisMask?.every((measured) => !measured) === true;
+  const top = entry.candidates[0];
+  const reason = reasonText(t, top ? { ...entry, ...(axisMask ? { axisMask } : {}), candidates: [{ sizeDeltaCm: placedOf(top).sizeDeltaCm }] } : entry);
   // An AUTO entry that was not placed (the design was not fresh, or it is approximate) must not say it was placed by itself.
-  const showReason = !!reason && !(entry.tier === 'AUTO' && row.state === 'open') && (row.state === 'open' || row.state === 'placed' || row.state === 'reviewed');
+  const showReason = !!reason && !(entry.tier === 'AUTO' && (row.state === 'open' || !autoPlaced)) && (row.state === 'open' || row.state === 'placed' || row.state === 'reviewed');
   const highlight = (on: boolean) => {
     if (!on) { setHoveredCaptured(null); setHoveredItem(null); return; }
     if (row.itemIds[0]) setHoveredItem(row.itemIds[0]);
@@ -301,11 +336,12 @@ function MatchRowView({ row, label, note, readOnly, onNotes }: { row: MatchRow; 
   /** Runs a row action, drops the 3D highlight and moves focus to the row's heading (the focused button may be gone). */
   const act = (fn: () => void) => { fn(); highlight(false); focusRow(entry.capturedId); };
   const chips: string[] = [];
-  if (row.state === 'placed') chips.push(entry.tier === 'AUTO' ? t(`editor.match.chip.autoPlaced_${entry.autoBasis ?? 'photo'}`) : t('editor.match.chip.proposed'));
+  if (row.state === 'placed') chips.push(autoPlaced ? t(`editor.match.chip.autoPlaced_${entry.autoBasis ?? 'photo'}`) : t('editor.match.chip.proposed'));
   if (row.state === 'reviewed') chips.push(t('editor.match.chip.reviewed'));
   if (row.state === 'userPlaced') chips.push(t('editor.match.chip.userPlaced'));
   if (row.state === 'hidden') chips.push(t('editor.match.chip.hidden'));
-  if (row.state === 'answered' && answer) chips.push(t('editor.match.answered', { answer: t(`editor.match.options.${answer}`, { defaultValue: answer }) }));
+  const optionText = (o: string) => (curtainAsk && o === 'none' ? t('editor.match.curtainNo') : t(`editor.match.options.${o}`, { defaultValue: o }));
+  if (row.state === 'answered' && answer) chips.push(t('editor.match.answered', { answer: optionText(answer) }));
   if (row.kind === 'generic' && row.state === 'open') chips.push(t('editor.match.chip.generic'));
   if ((row.kind === 'keep' && row.state === 'open') || row.state === 'kept') chips.push(t('editor.match.chip.keep'));
   if (note) chips.push(t('editor.match.chip.failed', { reason: t(`editor.match.reason.${note}`) }));
@@ -349,7 +385,7 @@ function MatchRowView({ row, label, note, readOnly, onNotes }: { row: MatchRow; 
         <div role="group" aria-labelledby={titleId} className="mt-2 flex flex-wrap gap-2" data-testid="match-question">
           {options.map((o) => (
             <button key={o} type="button" disabled={readOnly} aria-describedby={reason ? reasonId : undefined} data-answer={o} className={SECONDARY} onClick={() => act(() => answerQuestion(row, o))}>
-              {t(`editor.match.options.${o}`, { defaultValue: o })}
+              {optionText(o)}
             </button>
           ))}
         </div>
@@ -365,12 +401,26 @@ function MatchRowView({ row, label, note, readOnly, onNotes }: { row: MatchRow; 
         </div>
       )}
 
+      {curtainYes && <p data-testid="match-curtain-needs" className="mt-2 text-sm text-ink-700">{t(answer === 'balcony-door' ? 'editor.match.curtainNeedsDoor' : 'editor.match.curtainNeedsWindow')}</p>}
+
+      {facing.length > 0 && (
+        <div className="mt-2 flex flex-wrap items-center gap-2" data-testid="match-facing">
+          <span className="text-sm text-ink-700">{t('editor.match.facingQuestion')}</span>
+          <button type="button" className={SECONDARY} aria-label={named('editor.match.turn180')} onClick={() => act(() => void useEditorStore.getState().turnItems(facing, Math.PI))}>
+            {t('editor.match.turn180')}
+          </button>
+        </div>
+      )}
+
       {candidates.length > 0 && (
         <ul className="mt-2 flex flex-col gap-2">
           {candidates.map((c) => {
             const p = products[c.productId]!;
-            const d = c.sizeDeltaCm;
-            const big = [d.w, d.d, d.h].reduce((a, b) => (Math.abs(b) > Math.abs(a) ? b : a), 0);
+            const placed = placedOf(c);
+            const d = placed.sizeDeltaCm;
+            // The biggest difference over the axes the scan measured (an unmeasured default depth says nothing).
+            const mask = axisMask;
+            const big = [mask?.[0] === false ? 0 : d.w, mask?.[2] === false ? 0 : d.d, mask?.[1] === false ? 0 : d.h].reduce((a, b) => (Math.abs(b) > Math.abs(a) ? b : a), 0);
             const placedNow = row.itemIds.some((id) => scene?.items.find((i) => i.id === id)?.productId === p.id);
             return (
               <li key={c.productId} data-testid="match-candidate" className="flex items-center gap-3">
@@ -380,7 +430,7 @@ function MatchRowView({ row, label, note, readOnly, onNotes }: { row: MatchRow; 
                   <span className="block text-xs text-ink-700">
                     {t('editor.match.size', { w: cm(p.width), d: cm(p.depth), h: cm(p.height) })}
                     {Math.abs(big) >= 2 ? ` · ${t(big > 0 ? 'editor.match.bigger' : 'editor.match.smaller', { n: Math.round(Math.abs(big)) })}` : ''}
-                    {!c.fits ? ` · ${t('editor.match.mayNotFit')}` : ''}
+                    {!placed.fits && !allMasked ? ` · ${t('editor.match.mayNotFit')}` : ''}
                   </span>
                   {entry.approximate && <span className="mt-0.5 inline-block rounded-full bg-ink-100 px-2 py-0.5 text-xs text-ink-700">{t('editor.match.chip.approximate')}</span>}
                 </span>

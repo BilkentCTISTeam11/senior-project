@@ -210,6 +210,33 @@ describe('createCapture DETECTOR tripwire (M9-3b): strip, never fail', () => {
     expect(consentState.count).not.toHaveBeenCalled();
   });
 });
+describe('createCapture captureQuality (M9-7b S2): kept for a DETECTOR box, dropped silently otherwise', () => {
+  const quality = { v: 1, score: 0.8, n: 12, size: { w: 'MEASURED', h: 'CLAMPED', d: 'DEFAULT' }, facing: 'NONE' };
+  const body = (objects: Record<string, unknown>[]) => ({
+    name: 'capture', consent: true, consentVersion: 3, floorPolygon: document.floorPolygon, ceilingHeight: 3, openings: [],
+    capturedObjects: objects.map((o) => ({ category: 'seating.armchair', anchor: 'FLOOR', width: 0.8, depth: 0.8, height: 0.9, position: { x: 1, y: 0, z: 2 }, rotationY: 0, visible: true, ...o })),
+  });
+  const stored = () => (tx.room.create.mock.calls.at(-1)![0].data.document as { capturedObjects: { source?: string; captureQuality?: unknown }[] }).capturedObjects;
+  beforeEach(() => {
+    tx.userConsent.findMany.mockResolvedValue([]);
+    tx.room.create.mockImplementation(async ({ data }) => ({ ...record, ...data }));
+    prisma.$transaction.mockImplementation(async (fn) => fn(tx));
+  });
+  it('a well-formed v1 value on a DETECTOR box is stored with it', async () => {
+    await service.createCapture('owner', body([{ source: 'DETECTOR', captureQuality: quality }]) as never);
+    expect(stored()[0]!.captureQuality).toEqual(quality);
+  });
+  it('a malformed value, a future version, and a value on a RoomPlan, manual or user-corrected object are dropped silently (the scan still saves)', async () => {
+    const cases = [
+      { source: 'DETECTOR', captureQuality: { ...quality, v: 2 } }, { source: 'DETECTOR', captureQuality: { v: 1 } }, { source: 'DETECTOR', captureQuality: 'x' },
+      { source: 'ROOMPLAN', captureQuality: quality }, { source: 'MANUAL', captureQuality: quality }, { source: 'DETECTOR', userCorrected: true, captureQuality: quality }, { captureQuality: quality },
+    ];
+    for (const c of cases) {
+      await expect(service.createCapture('owner', body([c]) as never), JSON.stringify(c)).resolves.toBeTruthy();
+      expect(stored()[0], JSON.stringify(c)).not.toHaveProperty('captureQuality');
+    }
+  });
+});
 it('a hanging queue returns the saved PENDING room within 1.5 seconds and handles late rejection', async () => {
   vi.useFakeTimers();
   try {
@@ -1083,6 +1110,17 @@ it('retype to another category drops generatedModel; the same category keeps it;
   expect(tx.room.updateMany).not.toHaveBeenCalled(); // unchanged category is a no-op that keeps the object as stored
   await service.update('owner', 'room', { ceilingHeight: 2.8 });
   expect(storedDocument().capturedObjects[0]?.generatedModel).toEqual({ key: GEN_KEY, source: 'SAM3D', fit: 'UNIFORM' });
+});
+it('M9-7b S2: a retype to another category deletes captureQuality; the same category and an unrelated PATCH keep it', async () => {
+  const quality = { v: 1, score: 0.8, n: 12, size: { w: 'MEASURED', h: 'MEASURED', d: 'DEFAULT' }, facing: 'NONE' };
+  const withQuality = () => ({ ...record, document: { ...document, capturedObjects: [{ ...generatedSofa, source: 'DETECTOR', captureQuality: quality }] } });
+  tx.room.findFirst.mockResolvedValue(withQuality());
+  await service.retypeCapturedObject('owner', 'room', 'sofa', 'seating.chair');
+  expect(storedDocument().capturedObjects[0]).not.toHaveProperty('captureQuality');
+  tx.room.updateMany.mockClear();
+  tx.room.findFirst.mockResolvedValue(withQuality());
+  await service.update('owner', 'room', { ceilingHeight: 2.8 });
+  expect((storedDocument().capturedObjects[0] as { captureQuality?: unknown }).captureQuality).toEqual(quality);
 });
 it('share copy and template creation drop captured objects, so generatedModel never leaves the owner', async () => {
   const persisted: { capturedObjects: unknown[] }[] = [];

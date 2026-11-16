@@ -1,5 +1,5 @@
 import type { PlacedItem, RoomDocument, SceneDocument } from '@keyif/scene-schema';
-import { capturedPermissions, itemDims, itemSurfaceSupport, MATCH_GUESTS_PER_HOST, MATCH_PLACEMENT_CAP, placedItemRotationY, surfaceSpot, type ProductDims } from '@keyif/scene-engine';
+import { capturedPermissions, itemDims, itemSurfaceSupport, MATCH_GUESTS_PER_HOST, MATCH_PLACEMENT_CAP, normaliseAngle, placedItemRotationY, surfaceSpot, type ProductDims } from '@keyif/scene-engine';
 import type { EditorProduct } from '../editor.api';
 
 /**
@@ -141,13 +141,24 @@ export function planCarrierGuest(input: CarrierPlanInput, deps: CarrierDeps): Ca
   //    to the host centre). Together this is `host + R(hostRot) * scaled`, whatever the replacement slid or clamped.
   //    The ratios are clamped to [0.5, 2]: a degenerate scanned box (0.1 m wide) must not fling the offset 20x before the support clamp.
   const ratio = (host: number, scanned: number) => (scanned > 0 && finite(host / scanned) ? Math.min(MAX_RATIO, Math.max(MIN_RATIO, host / scanned)) : 1);
-  const sx = ratio(hostDims.width, box.width);
-  const sz = ratio(hostDims.depth, box.depth);
+  const hostRotation = placedItemRotationY(host, room.floorPolygon);
+  // M9-7a (H5): a host turned by a quarter turn of the scanned box (the footprint swap of a front-less product, or a user's 90 / 180 flip) is the same object seen
+  // in another orientation, so the scanned offset stays where it was seen: a quarter turn crosses the width and depth ratios and only the rest of the turn
+  // (`res`) is carried rigidly. Any other host yaw (a free user rotation) keeps the rigid carry of the whole turn.
+  const turn = normaliseAngle(hostRotation - box.rotationY);
+  let quarter = Math.round(turn / (Math.PI / 2));
+  let res = normaliseAngle(turn - quarter * (Math.PI / 2));
+  if (Math.abs(res) > 1e-6) {
+    quarter = 0;
+    res = turn;
+  }
+  const crossed = Math.abs(quarter) % 2 === 1; // k can be -1: use the absolute value
+  const sx = crossed ? ratio(hostDims.depth, box.width) : ratio(hostDims.width, box.width);
+  const sz = crossed ? ratio(hostDims.width, box.depth) : ratio(hostDims.depth, box.depth);
   const lx = carrier.local[0] * sx, lz = carrier.local[1] * sz;
   const bc = Math.cos(box.rotationY), bs = Math.sin(box.rotationY);
   const worldX = box.x + lx * bc + lz * bs, worldZ = box.z - lx * bs + lz * bc;
-  const hostRotation = placedItemRotationY(host, room.floorPolygon);
-  const delta = hostRotation - box.rotationY;
+  const delta = res;
   const dc = Math.cos(delta), ds = Math.sin(delta);
   const dx = worldX - box.x, dz = worldZ - box.z;
   const guest: PlacedItem = {

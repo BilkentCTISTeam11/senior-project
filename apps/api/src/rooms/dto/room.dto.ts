@@ -687,6 +687,16 @@ export class CapturedObjectInputDto {
   @ApiProperty() @IsNumber() rotationY!: number;
   @ApiProperty() @Transform(({ obj, key }: { obj: Record<string, unknown>; key: string }) => obj[key]) @IsBoolean() visible!: boolean;
   @ApiPropertyOptional({ required: false, default: false }) @IsOptional() @Transform(({ obj, key }: { obj: Record<string, unknown>; key: string }) => obj[key]) @IsBoolean() userCorrected?: boolean;
+  @ApiPropertyOptional({
+    type: 'object',
+    additionalProperties: true,
+    description:
+      'M9-7b S2: what the capture knew about a DETECTOR box `{v: 1, score, n, size: {w, h, d: MEASURED | CLAMPED | DEFAULT}, facing?, ...}`. Optional and best effort: it is kept ' +
+      'only for a DETECTOR object and a malformed, unknown-version or misplaced value is dropped silently, never a 400. Server-owned after capture: no update path takes it, and a retype deletes it. ' +
+      'The server lists `capture-quality@1` in `GET /health` `capabilities` once it accepts the field.',
+  })
+  @Allow()
+  captureQuality?: unknown;
 }
 
 /**

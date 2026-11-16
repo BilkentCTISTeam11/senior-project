@@ -138,7 +138,8 @@ export default function CaptureReview() {
       sillHeight: o.sillHeight ?? 0,
       swing: o.swing ?? 'NONE',
     })),
-    capturedObjects: input.capturedObjects.map((o, i) => ({
+    // The review plan has no use for the capture quality (a wire field: `captureQuality` is a loose object in the generated type).
+    capturedObjects: input.capturedObjects.map(({ captureQuality: _quality, ...o }, i) => ({
       ...o,
       id: `object-${i}`,
       userCorrected: o.userCorrected ?? false,

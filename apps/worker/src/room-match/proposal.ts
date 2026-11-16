@@ -1,13 +1,13 @@
 import { type ApprovedThresholds, familyOf, isAutoByThreshold } from '@keyif/jobs';
-import { pickProxyTemplate, type ProxyTemplate } from '@keyif/scene-engine';
+import { pickProxyTemplate, type DetectedHint, type DetectedReason, type ProxyTemplate } from '@keyif/scene-engine';
 import { isMatchOnlyCaptureKey, type CapturedObject } from '@keyif/scene-schema';
 import type { Conflict, MatchObject } from './core/objects.js';
 import type { OpeningProposal } from './core/openings.js';
 import type { SurfaceProposal } from './core/surface.js';
 import { dimsOf } from './core/objects.js';
 import type { PlanGroup } from './core/plan.js';
-import { memberSize, type Candidate } from './core/score.js';
-import { maxAxisDeltaCm, passesSizeAuto, passesSizeAutoFits, sizeAutoAmbiguous } from './core/size-auto.js';
+import { memberSize, type AxisMask, type Candidate } from './core/score.js';
+import { DETECTOR_MASKED_FITS_AUTO, maxAxisDeltaCm, passesSizeAuto, passesSizeAutoFits, sizeAutoAmbiguous } from './core/size-auto.js';
 
 /**
  * The proposal JSON of a run (spec 3.7), version 1. Ids, scores and room-local numbers only: no photo bytes, no world coordinates, no product
@@ -57,8 +57,20 @@ export interface ProposalEntry {
   question?: { key: string; options: string[] };
   /** A curtain box merged into another box of the same window: it takes the leader's choice. */
   mergedInto?: string;
-  /** A merged curtain run: the leader's place along the wall (room-local x/z, metres). */
+  /** A merged curtain run: the leader's place along the wall (room-local x/z, metres). M9-7b: also a single curtain bound to a room opening (`members: [id]`); the box centre of a run centred on the opening. */
   place?: { x: number; z: number; width: number; members: string[] };
+  /** M9-7b: a FLOOR detector box that stands on a raised level (`levelId` null = the room floor): the level the editor must place the product on instead of the box's saved y = 0. */
+  level?: { levelId: string | null; y: number };
+  /** M9-7b (R5, owner Q8 (a)): the second boxes of the same item; hidden with this entry when its product replaces it. */
+  absorbs?: string[];
+  /**
+   * M9-7b: the measured axes of the scanned box, `[w, h, d]`, only when some axis was NOT measured (a detector box's default depth, a clamped size). The
+   * matcher left an unmeasured axis out of `fits`, the size error and the w/d orientation choice; the editor must too (M9-7a front direction).
+   * Absent: every axis was measured (RoomPlan and manual boxes, a corrected box).
+   */
+  axisMask?: [boolean, boolean, boolean];
+  /** M9-7b: on a LOW-quality entry (`reasonCode: 'LOW_QUALITY'`), the first hint reason: the editor words it in the user's language (`reasonTr` stays the Turkish line). */
+  lowReason?: DetectedReason;
   /** Why the box stays or why the tier is what it is (machine-readable). */
   reasonCode: string;
   reasonTr: string;
@@ -76,28 +88,42 @@ export interface MatchProposal {
   surface?: SurfaceProposal[];
 }
 
-export interface DemotedObject { id: string; reasonCode: 'R3' | 'R4' | 'R1_AC_DUPLICATE'; reasonTr: string }
+/** M9-7b S1c: the curtain question of the review sheet (`question.key`) and its answers; the API validates an answer against the entry's options. */
+export const CURTAIN_QUESTION_KEY = 'curtain-behind';
+export const CURTAIN_QUESTION_OPTIONS = ['window', 'balcony-door', 'none'] as const;
+
+export interface DemotedObject { id: string; reasonCode: 'R3' | 'R4' | 'R5' | 'R1_AC_DUPLICATE'; reasonTr: string }
+
+/** The Turkish word for the first hint reason of a LOW entry (shown after "Yaklaşık: kutu eksik görüldü"). */
+export const LOW_REASON_TR: Readonly<Record<DetectedReason, string>> = {
+  FRAGMENT: 'parça', CLAMPED_W: 'ölçü sınırda', CLAMPED_H: 'ölçü sınırda', CLAMPED_D: 'ölçü sınırda', NO_OPENING: 'pencere yok', INSIDE_ROOMPLAN: 'başka eşyanın içinde',
+  STRADDLES_LEVEL: 'seki kenarında', LIFTED_TO_LEVEL: 'sekide', PAST_WALL_END: 'duvardan taşıyor', LOW_SCORE: 'az görüldü', FEW_OBS: 'az görüldü', DUPLICATE: 'ikinci kutu',
+};
 
 const r3 = (x: number) => Math.round(x * 1000) / 1000;
-const maxAbsDelta = (d: { w: number; d: number; h: number }) => Math.max(Math.abs(d.w), Math.abs(d.d), Math.abs(d.h));
+const maxAbsDelta = (d: { w: number; d: number; h: number }, mask?: AxisMask) =>
+  Math.max(mask && !mask[0] ? 0 : Math.abs(d.w), mask && !mask[2] ? 0 : Math.abs(d.d), mask && !mask[1] ? 0 : Math.abs(d.h));
 
-function candidateOf(c: Candidate, dims: readonly [number, number, number]): ProposalCandidate {
-  const ms = memberSize(dims, c.ev);
+function candidateOf(c: Candidate, dims: readonly [number, number, number], mask?: AxisMask): ProposalCandidate {
+  const ms = memberSize(dims, c.ev, mask);
   return {
     productId: c.productId,
     score: c.score,
     components: { category: c.components.category, appearance: c.components.appearance, colour: c.components.colour, size: r3(ms.rawScore), material: c.components.material },
     sizeDeltaCm: ms.deltaCm,
-    fits: c.components.fitsRaw,
+    // A box with no measured axis says nothing about its size, so nothing "fits" it (the scorer's vacuous `true` is not a claim): false.
+    fits: mask?.every((measured) => !measured) ? false : c.components.fitsRaw,
     imageId: c.imageId,
     colourDE: c.components.colourDE,
   };
 }
 
-function reasonFor(tier: ProposalTier, g: PlanGroup, top: ProposalCandidate | undefined, approximate: boolean): { code: string; tr: string } {
-  const delta = top ? maxAbsDelta(top.sizeDeltaCm) : 0;
+function reasonFor(tier: ProposalTier, g: PlanGroup, top: ProposalCandidate | undefined, approximate: boolean, mask?: AxisMask): { code: string; tr: string } {
+  // The difference named in the text is over the measured axes: an AC's default depth is not "42 cm off".
+  const delta = top ? maxAbsDelta(top.sizeDeltaCm, mask) : 0;
   const sizeNote = top && delta >= 2 ? `; ölçü ${Math.round(delta)} cm farklı` : '';
   const basis = g.scoredWithPhoto ? 'fotoğraf, ölçü ve renk karşılaştırıldı' : 'fotoğraf yok: sadece ölçü ve renk';
+  if (tier === 'CHOOSE' && approximate && g.low?.length) return { code: 'LOW_QUALITY', tr: `Yaklaşık: kutu eksik görüldü · ${LOW_REASON_TR[g.low[0]!]}` };
   if (tier === 'CHOOSE' && approximate) return { code: g.reason.startsWith('best score') ? 'BELOW_THRESHOLD' : 'DOES_NOT_FIT', tr: `Yaklaşık: en yakın ürün (${basis})${sizeNote}` };
   if (tier === 'CHOOSE') return { code: 'MATCH', tr: `${basis[0]!.toUpperCase()}${basis.slice(1)}${sizeNote}` };
   if (tier === 'GENERIC') return { code: 'GENERIC_TEMPLATE', tr: 'Uygun ürün yok: genel model' };
@@ -126,6 +152,16 @@ export interface ProposalInput {
   sizeAutoAmbiguous?: boolean;
   /** ROOM_MATCH_SIZE_AUTO_MODE=fits: AUTO for every non-approximate entry whose best candidate fits (`passesSizeAutoFits`); marks `autoLoose` beyond the exact bars. */
   sizeAutoFits?: boolean;
+  /** M9-7b: the detector hints (levels of FLOOR boxes). Absent: no `level` on any entry. */
+  hints?: ReadonlyMap<string, DetectedHint>;
+  /** M9-7b: leader id -> the OTHER members of its opening-bound curtain run (they are not in the plan; each gets an entry `mergedInto` the leader). */
+  runMembers?: ReadonlyMap<string, readonly string[]>;
+  /** M9-7b (R5): kept id -> the twin boxes that were demoted because of it. */
+  absorbs?: ReadonlyMap<string, readonly string[]>;
+  /** M9-7b S1c: leader ids of the curtain questions ("is there a window or a balcony door behind it?"); a leader with no candidate is no question (the entry stays a box). */
+  curtainQuestions?: ReadonlySet<string>;
+  /** M9-7b: `DETECTOR_MASKED_FITS_AUTO` unless a test says otherwise. */
+  maskedFitsAuto?: boolean;
 }
 
 export function buildProposal(input: ProposalInput): MatchProposal {
@@ -146,7 +182,7 @@ export function buildProposal(input: ProposalInput): MatchProposal {
       const runLeader = g.merged.get(id);
       const place = g.places.get(id);
       // A merged curtain run was scored on the run's width: its leader's size deltas are against that width, not the single box's.
-      const cands = g.candidates.map((c) => candidateOf(c, place ? [place.width, o.h, o.d] : dimsOf(o)));
+      const cands = g.candidates.map((c) => candidateOf(c, place ? [place.width, o.h, o.d] : dimsOf(o), o.axisMask));
       const generic = genericFor(id);
       let tier: ProposalTier;
       let approximate = false;
@@ -154,16 +190,30 @@ export function buildProposal(input: ProposalInput): MatchProposal {
       else if (g.approximate && g.candidates.length) { tier = 'CHOOSE'; approximate = true; }
       else if (generic) tier = 'GENERIC';
       else tier = 'KEEP';
-      const reason = reasonFor(tier, g, cands[0], approximate);
+      const reason = reasonFor(tier, g, cands[0], approximate, o.axisMask);
       const entry: ProposalEntry = {
         capturedId: id, groupId: g.id, kind: 'replace', tier, basis: g.scoredWithPhoto ? 'photo' : 'size',
         candidates: tier === 'GENERIC' || tier === 'KEEP' ? [] : cands, reasonCode: reason.code, reasonTr: reason.tr,
       };
       if (approximate) entry.approximate = true;
+      if (o.axisMask?.some((measured) => !measured)) entry.axisMask = [...o.axisMask];
+      if (reason.code === 'LOW_QUALITY' && g.low?.[0]) entry.lowReason = g.low[0];
       if (generic) entry.generic = generic;
       if (runLeader) entry.mergedInto = runLeader;
       if (place) entry.place = place;
+      const hint = input.hints?.get(id);
+      if (hint?.level) entry.level = { ...hint.level };
+      const twins = input.absorbs?.get(id);
+      if (twins?.length) entry.absorbs = [...twins];
 
+      // S1c (owner Q1 (c)): the unbound curtains of a wall are one question. Unlike R1 the entry KEEPS its candidates: after a "yes" the editor offers them (approximate: the
+      // width is the boxes' own), and they back the placed item server-side. Never AUTO (it is no `replace` entry). Without a candidate there is nothing to ask for.
+      if (input.curtainQuestions?.has(id) && cands.length > 0) {
+        entry.kind = 'question'; entry.tier = 'KEEP'; entry.approximate = true; entry.candidates = cands;
+        entry.question = { key: CURTAIN_QUESTION_KEY, options: [...CURTAIN_QUESTION_OPTIONS] };
+        entry.reasonCode = 'CURTAIN_BEHIND'; entry.reasonTr = 'Bu perdenin arkasında pencere ya da balkon kapısı var mı?';
+        delete entry.generic; delete entry.lowReason;
+      }
       const kit = input.kitchen.get(id);
       if (kit) {
         entry.kind = 'kitchen-config'; entry.tier = 'KEEP'; entry.candidates = [];
@@ -206,7 +256,9 @@ export function buildProposal(input: ProposalInput): MatchProposal {
         entry.reasonTr = 'Kendiliğinden yerleştirildi';
       } else if (input.sizeAuto && top && captureKey && entry.kind === 'replace' && entry.tier === 'CHOOSE' && entry.basis === 'size' && !entry.approximate && !entry.mergedInto && !entry.place && !entry.conflict &&
         !isMatchOnlyCaptureKey(captureKey) && !(input.auto && input.auto.thresholds.tAuto[familyOf(captureKey)] !== undefined && input.auto.thresholds.sourceUserIds.includes(input.auto.userId)) &&
-        (input.sizeAutoFits ? passesSizeAutoFits(top, g.candidates[0]?.dimsFromGlb === true) : passesSizeAuto(dimsOf(o), top, entry.candidates[1], g.candidates[0]?.dimsFromGlb === true, input.sizeAutoAmbiguous === true))) {
+        // M9-7b: a box with an unmeasured axis is AUTO only in mode `fits`, as `autoLoose`, and only while DETECTOR_MASKED_FITS_AUTO is on.
+        (!o.axisMask?.some((measured) => !measured) || (input.sizeAutoFits === true && (input.maskedFitsAuto ?? DETECTOR_MASKED_FITS_AUTO))) &&
+        (input.sizeAutoFits ? passesSizeAutoFits(top, g.candidates[0]?.dimsFromGlb === true) : passesSizeAuto(dimsOf(o), top, entry.candidates[1], g.candidates[0]?.dimsFromGlb === true, input.sizeAutoAmbiguous === true, o.axisMask))) {
         // An approved PHOTO table for the family takes precedence (the branch above decided it); this is the rule for families nobody calibrated yet.
         entry.tier = 'AUTO';
         entry.autoBasis = 'size';
@@ -216,12 +268,17 @@ export function buildProposal(input: ProposalInput): MatchProposal {
           entry.autoAmbiguous = true;
           entry.reasonTr = 'Ölçüye göre yerleştirildi · aynı ölçüde başka ürünler de var';
         }
-        if (input.sizeAutoFits && !passesSizeAuto(dimsOf(o), top, undefined, false, true)) {
+        if (input.sizeAutoFits && !passesSizeAuto(dimsOf(o), top, undefined, false, true, o.axisMask)) {
           entry.autoLoose = true;
-          entry.reasonTr = `Ölçüsü yakın bir ürün yerleştirildi (fark: ${Math.round(maxAxisDeltaCm(top))} cm)`;
+          entry.reasonTr = `Ölçüsü yakın bir ürün yerleştirildi (fark: ${Math.round(maxAxisDeltaCm(top, o.axisMask))} cm)`;
         }
       }
       entries.push(entry);
+      // The other members of an opening-bound curtain run take the leader's choice, like the members of an unbound run (`mergedInto`; no `place`: the leader's carries them).
+      for (const member of input.runMembers?.get(id) ?? []) {
+        const { place: _place, absorbs: _absorbs, ...rest } = entry;
+        entries.push({ ...rest, capturedId: member, mergedInto: id, candidates: entry.candidates.map((c) => ({ ...c })) });
+      }
     }
   }
   for (const d of input.demoted) {

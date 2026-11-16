@@ -36,4 +36,8 @@ describe('CATALOG_CAPABILITIES', () => {
   it('reports the home exterior of P3-9 S5 (`exterior` on PATCH and GET /homes/:id)', () => {
     expect(CATALOG_CAPABILITIES).toContain('home-exterior@1');
   });
+
+  it('reports the capture quality field of M9-7b S2', () => {
+    expect(CATALOG_CAPABILITIES).toContain('capture-quality@1');
+  });
 });

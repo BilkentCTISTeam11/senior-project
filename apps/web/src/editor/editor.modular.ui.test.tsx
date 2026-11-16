@@ -73,7 +73,7 @@ afterEach(() => {
 });
 
 describe('group toolbar', () => {
-  it('shows Yeniden yapılandır, Döndür ±15°, finish, Dağıt and Kaldır for a member, all 44 px, with the nudge in its tooltip', async () => {
+  it('shows Yeniden yapılandır, Döndür ±15°, Çevir 180°, finish, Dağıt and Kaldır for a member, all 44 px, with the nudge in its tooltip', async () => {
     state().select('m1');
     await render(<SelectedItemToolbar />);
     expect(labels()).toEqual([
@@ -82,6 +82,7 @@ describe('group toolbar', () => {
       'Kaplama',
       'Döndür −15°',
       'Döndür +15°',
+      'Çevir 180°',
       'Dağıt',
       'Kaldır',
       'Seçimi bırak',
@@ -106,6 +107,17 @@ describe('group toolbar', () => {
     expect(state().past).toHaveLength(2);
     expect(sceneItem('m0').position.x).not.toBeCloseTo(x, 3);
     state().undo();
+    state().undo();
+    expect(compOf()!.rotationY).toBeCloseTo(before.rotationY, 9);
+  });
+
+  it('Çevir 180° (M9-7a) turns the whole group by 180° in one undo step', async () => {
+    state().select('m1');
+    await render(<SelectedItemToolbar />);
+    const before = compOf()!;
+    click(button('Çevir 180°'));
+    expect(Math.abs(Math.abs(compOf()!.rotationY - before.rotationY) - Math.PI)).toBeLessThan(1e-6);
+    expect(state().past).toHaveLength(1);
     state().undo();
     expect(compOf()!.rotationY).toBeCloseTo(before.rotationY, 9);
   });

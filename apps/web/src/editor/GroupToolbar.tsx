@@ -1,4 +1,4 @@
-import { Palette, RotateCcw, RotateCw, SlidersHorizontal, Trash2, Unlink, X } from 'lucide-react';
+import { Palette, RefreshCw, RotateCcw, RotateCw, SlidersHorizontal, Trash2, Unlink, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { type PlacedItem } from '@keyif/scene-schema';
 import { focusEditorMenu } from './capturedAccessibility';
@@ -49,6 +49,12 @@ export function GroupToolbar({ item }: { item: PlacedItem }) {
           <ToolbarButton large label={t('editor.modular.rotateRight')} onClick={() => rotateBy(GROUP_TURN_DEGREES, groupId)}>
             <RotateCw className="size-4" aria-hidden />
           </ToolbarButton>
+          {/* M9-7a: `rotateCompositionBy` takes degrees; a group is a floor item, a ceiling one has no visible 180. */}
+          {item.anchor !== 'CEILING' && (
+            <ToolbarButton large label={t('editor.turn180')} onClick={() => rotateBy(180, groupId)}>
+              <RefreshCw className="size-4" aria-hidden />
+            </ToolbarButton>
+          )}
         </>
       )}
       <ToolbarButton large label={t('editor.modular.ungroup')} onClick={() => ungroup(groupId)}>

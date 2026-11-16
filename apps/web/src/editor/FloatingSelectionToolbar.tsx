@@ -1,7 +1,15 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { GripVertical } from 'lucide-react';
 import { useEditorStore } from './editor.store';
+
+/**
+ * Below md the toolbar's round badges (the deselect X, the angle field) float just above it (`ToolbarButton cornerOnPhone`). A toolbar dragged to the top edge has no
+ * room above, so they flip below it. The toolbar tells its children which side has room.
+ */
+const BADGE_ROOM = 56;
+const BadgeSideContext = createContext<'above' | 'below'>('above');
+export const useBadgeSide = () => useContext(BadgeSideContext);
 
 /** `label` names the toolbar for assistive technology (S11: `role="toolbar"`); `hint` is its tooltip and description (e.g. a keyboard alternative). */
 export function FloatingSelectionToolbar({ children, label, hint }: { children: ReactNode; label: string; hint?: string }) {
@@ -41,6 +49,7 @@ export function FloatingSelectionToolbar({ children, label, hint }: { children: 
     toolbarSize,
   );
 
+  const badgeSide: 'above' | 'below' = position.y - toolbarSize.height / 2 >= BADGE_ROOM ? 'above' : 'below';
   const stopCanvasEvent = (event: React.PointerEvent<HTMLDivElement>) => event.stopPropagation();
   return (
     <div ref={viewport} className="pointer-events-none absolute inset-0 z-[5]">
@@ -106,7 +115,7 @@ export function FloatingSelectionToolbar({ children, label, hint }: { children: 
         >
           <GripVertical className="size-3.5" />
         </button>
-        {children}
+        <BadgeSideContext.Provider value={badgeSide}>{children}</BadgeSideContext.Provider>
       </div>
     </div>
   );

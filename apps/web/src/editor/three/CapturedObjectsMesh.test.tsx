@@ -203,3 +203,16 @@ it('keeps selection Edges on the named box and prioritises overlapping handles/i
     expect(event.stopPropagation).not.toHaveBeenCalled();
   }
 });
+
+// M9-7b S1b: a displayed twin (R5) is drawn as a wire outline, but it is still the real object: the picking box (name, click, selection) is the same.
+it('an outlined twin keeps its picking mesh on the real id and draws a wireframe instead of the filled box', () => {
+  const object = room.capturedObjects[0]!;
+  const plain = CapturedObjectProxyView({ object, editable: true });
+  const outlined = CapturedObjectProxyView({ object, editable: true, outline: true });
+  const pick = (group: ReturnType<typeof CapturedObjectProxyView>) => group.props.children[1] as Mesh;
+  expect(pick(outlined).props.name).toBe('captured-object-a');
+  expect(pick(outlined).props.position).toEqual(pick(plain).props.position);
+  // The filled box and the proxy are replaced by the outlined CapturedBox (no template model for a twin).
+  expect(JSON.stringify(outlined.props.children[0])).toContain('"outline":true');
+  expect(JSON.stringify(plain.props.children[0])).not.toContain('"outline":true');
+});

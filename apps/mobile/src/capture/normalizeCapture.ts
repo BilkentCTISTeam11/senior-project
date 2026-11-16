@@ -28,6 +28,7 @@ import {
   type CaptureTransform,
   type CaptureMeta,
   type CaptureAttributes,
+  type CaptureMark,
 } from './types';
 import { normalizedColor, wallEdgeColors } from './colors';
 import { FLAT_DETECTED_KEYS, detectedMarkSize, markSize, pickableCaptureKey } from './markDefaults';
@@ -201,6 +202,38 @@ function simplify(input: Vec2[], openingSpans: OpeningSpan[]): Vec2[] {
 }
 
 /** A rigid Y rotation, never a reflection; the same frame is used for every scan element. */
+/**
+ * M9-7b S2: the `captureQuality` v1 of one detected box, from the mark's own fields (score, n, the measured size), the size the normaliser kept and where the yaw
+ * came from. Numbers only. `undefined` when the mark has no usable score or observation count (an older native build): no field is better than a made-up one.
+ * Per axis: MEASURED (the detector's value was kept), CLAMPED (`detectedMarkSize` moved it to a bound) or DEFAULT (a per-class constant: the depth of an upright key,
+ * the height of a flat one).
+ */
+export function detectedCaptureQuality(input: {
+  mark: Pick<CaptureMark, 'score' | 'n' | 'tier'>;
+  size: { width: number; depth: number; height: number };
+  measured: readonly [number, number] | undefined;
+  flat: boolean;
+  wallAttached: boolean;
+  snappedToWall: boolean;
+  rawBottom?: number;
+}): NonNullable<CaptureRoomInput['capturedObjects'][number]['captureQuality']> | undefined {
+  const { mark, size, measured, flat } = input;
+  if (!measured || !Number.isFinite(mark.score) || mark.score! < 0 || mark.score! > 1 || !Number.isInteger(mark.n) || mark.n! < 1 || mark.n! > 10000) return undefined;
+  const status = (kept: number, raw: number) => (Math.abs(kept - raw) <= 1e-9 ? 'MEASURED' : 'CLAMPED');
+  const second = flat ? status(size.depth, measured[1]) : status(size.height, measured[1]);
+  return {
+    v: 1,
+    score: Math.round(mark.score! * 1000) / 1000,
+    n: mark.n!,
+    size: { w: status(size.width, measured[0]), h: flat ? 'DEFAULT' : second, d: flat ? second : 'DEFAULT' },
+    // Where `rotationY` came from: a wall's normal (a wall item, or a floor or flat item the normaliser snapped to a wall), else nothing (a floor box far from a
+    // wall keeps yaw 0, a ceiling box has none): the editor must not read that 0 as a front.
+    facing: input.snappedToWall ? 'WALL' : 'NONE',
+    ...(input.rawBottom !== undefined && Number.isFinite(input.rawBottom) && input.rawBottom >= -5 && input.rawBottom <= 10 ? { preSnap: { baseYM: Math.round(input.rawBottom * 1000) / 1000 } } : {}),
+    ...(mark.tier === 'low' ? { tier: 'LOW' as const } : {}),
+  };
+}
+
 export function normalizeCapture(raw: CaptureResult): {
   input: CaptureRoomInput;
   warnings: CaptureWarning[];
@@ -575,9 +608,13 @@ export function normalizeCapture(raw: CaptureResult): {
     const position = { x: inside[0], z: inside[1], y: mark.anchor === 'FLOOR' ? 0 : mark.anchor === 'CEILING'
       ? ceilingHeight - size.height : clamp(wy - floorY - size.height / 2, 0, ceilingHeight - size.height) };
     if (detected) {
+      // M9-7b S2: what the capture knew about this box, from fields the mark already carries (numbers only). Sent only to an API that lists `capture-quality@1`.
+      const quality = detectedCaptureQuality({ mark, size, measured: mark.size, flat: FLAT_DETECTED_KEYS.includes(mark.key), wallAttached,
+        snappedToWall: wallAttached || (mark.anchor === 'FLOOR' && (FLAT_DETECTED_KEYS.includes(mark.key) ? nearest.distance <= 0.3 + 1e-6 : nearest.distance <= 0.3 + size.depth / 2 + 1e-6)),
+        rawBottom: mark.anchor === 'WALL' || wallAttached ? wy - floorY - size.height / 2 : undefined });
       // No id (the server mints it) and no rawCategory (the classifier skips it).
       detectedObjects.push({ ...(normalizedColor(mark.colorHex) ? { colorHex: normalizedColor(mark.colorHex) } : {}),
-        category: mark.key, source: 'DETECTOR', anchor: mark.anchor, ...size, position, rotationY, visible: true, userCorrected: false });
+        category: mark.key, source: 'DETECTOR', anchor: mark.anchor, ...size, position, rotationY, visible: true, userCorrected: false, ...(quality ? { captureQuality: quality } : {}) });
       // `det:<clusterId>` ties the saved object to the GEN photos the phone took of that cluster (M9-1c2).
       const clusterId = typeof mark.clusterId === 'string' && CLUSTER_ID.test(mark.clusterId) ? mark.clusterId.toLowerCase() : undefined;
       // Native A1c (M9-1d): the mark's point lies inside, or within 0.15 m of, a live RoomPlan box; kept, but low tier.

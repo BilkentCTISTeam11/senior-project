@@ -58,8 +58,10 @@ type Handlers = Record<
 >;
 let handlers: Handlers;
 let editable = true;
+/** What the box is DRAWN as (the S1b display pose); the store holds the raw scan. */
+let drawn: typeof raw = raw;
 function Harness() {
-  const tree = CapturedObjectProxyView({ object: raw, editable });
+  const tree = CapturedObjectProxyView({ object: drawn, editable });
   useLayoutEffect(() => {
     handlers = (tree.props.children[1] as ReactElement<Handlers>).props;
   });
@@ -97,6 +99,7 @@ const releaseWindow = (pointerId: number, name = 'pointerup') =>
   });
 beforeEach(() => {
   editable = true;
+  drawn = raw;
   vi.stubGlobal(
     'matchMedia',
     vi.fn(() => ({ matches: false })),
@@ -412,4 +415,32 @@ it('task 65 (B5): a second finger never starts a scan drag, and one that lands m
   expect(useEditorStore.getState().scene!.capturedEdits ?? []).toEqual(scene.capturedEdits ?? []);
   finger('pointerup', 3, true);
   finger('pointerup', 4, false);
+});
+
+// M9-7b review M2: a box drawn at a corrected pose is dragged from its STORED pose: only the user's delta is written, and a drag below the click threshold writes nothing.
+it('a drag below the 3 cm threshold writes nothing (a 1 px wobble never marks a box moved); one past it follows the pointer', () => {
+  act(() => useEditorStore.getState().selectCaptured('scan'));
+  const at = new Vector3(2, 0.4, 2);
+  fire('onPointerDown', event(7, { point: at }));
+  fire('onPointerMove', event(7, { clientX: 251 }));
+  expect(useEditorStore.getState().scene!.capturedEdits).toBeUndefined();
+  expect(useEditorStore.getState().past).toHaveLength(0);
+  fire('onPointerMove', event(7, { clientX: 270 }));
+  const move = useEditorStore.getState().scene!.capturedEdits![0]!.move!;
+  expect(move.dx).toBeGreaterThan(0.4);
+  expect(move.dx).toBeLessThan(0.6);
+  fire('onPointerUp');
+});
+
+it('a box drawn 1.2 m from its stored pose is dragged from the stored pose: the move is the pointer\'s delta, not the display correction', () => {
+  drawn = { ...raw, position: { ...raw.position, x: raw.position.x + 1.2 } };
+  render();
+  act(() => useEditorStore.getState().selectCaptured('scan'));
+  fire('onPointerDown', event(7, { point: new Vector3(2, 0.4, 2) }));
+  fire('onPointerMove', event(7, { clientX: 270 })); // about 0.5 m to the right
+  const move = useEditorStore.getState().scene!.capturedEdits![0]!.move!;
+  expect(move.dx).toBeGreaterThan(0.4);
+  expect(move.dx).toBeLessThan(0.6); // the old drag wrote about 1.7
+  expect(move.dz).toBeCloseTo(0, 6);
+  fire('onPointerUp');
 });

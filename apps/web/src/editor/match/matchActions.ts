@@ -6,7 +6,7 @@ import { useEditorStore } from '../editor.store';
 import type { SceneDocument } from '@keyif/scene-schema';
 import type { DecisionPatch } from './match.api';
 import { useMatchStore } from './match.store';
-import { choosePicks, planMatchRevert, rowPicks, type MatchApplyPlan, type MatchRow, type MatchSkipReason } from './matchPlan';
+import { isCurtainQuestion, choosePicks, planMatchRevert, rowPicks, type MatchApplyPlan, type MatchRow, type MatchSkipReason } from './matchPlan';
 
 /**
  * M9-4 P1c: what a tap in the review sheet does (spec 3.4, 5.2, 5.3). Each action is one scene commit at most, and records its review
@@ -161,6 +161,12 @@ export function undoAutoApply(): void {
  */
 export function answerQuestion(row: MatchRow, answer: string): void {
   const entry = row.entry;
+  // S1c (owner Q1 (c)): "is there a window or a balcony door behind this curtain?". Every answer is stored per design like the other decisions and changes nothing in the room
+  // or the scene: "yes" (window / balcony-door) only lets the row offer its curtain candidates, "none" closes the row and the boxes stay.
+  if (isCurtainQuestion(entry)) {
+    if (entry.question!.options.includes(answer)) ui().decide([{ capturedId: entry.capturedId, state: 'answered', answer }]);
+    return;
+  }
   const conflict = entry.conflict;
   if (!conflict) return;
   if (conflict.rule === 'R1') {
@@ -186,7 +192,9 @@ export function reopenQuestion(row: MatchRow): void {
   const state = editor();
   const ids = new Set(row.entries.map((e) => e.capturedId));
   for (const id of row.entry.conflict?.members ?? []) ids.add(id);
-  const hidden = [...ids].filter((id) => state.scene?.capturedEdits?.some((e) => e.capturedId === id && e.hidden));
+  // Only the boxes the ANSWER hid come back (an R1/R2 "Hiçbiri" hides through `hideCapturedMany`, unmarked). A box a placement hid carries `hiddenByItemId` and comes back
+  // with its item; a curtain question hides nothing, so a box the user hid is never shown by "Yanıtı değiştir".
+  const hidden = isCurtainQuestion(row.entry) ? [] : [...ids].filter((id) => state.scene?.capturedEdits?.some((e) => e.capturedId === id && e.hidden && !e.hiddenByItemId));
   if (hidden.length > 0) state.commit((scene) => hidden.reduce((next, id) => withCapturedEdit(next, id, { hidden: undefined }), scene));
   ui().decide([{ capturedId: row.entry.capturedId, state: 'reverted' }]);
 }

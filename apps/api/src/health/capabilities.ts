@@ -5,6 +5,7 @@
  *
  * - `family-read@1` (05v-2a): cards, detail, lazy family route and editor batch carry the family contract.
  * - `family-collapse@1` (05v-2b): listings, home, vendor page and counts show one card per family.
+ * - `capture-quality@1` (M9-7b S2): capture-room bodies (single and home) accept `captureQuality` on a DETECTOR object (`@Allow`, parsed silently, kept only when well formed); the phone sends it only when listed.
  * - `structure-drop@1` (P3-2g-i): rooms accept and keep `drop` on interior WALL structures (hanging walls). NOTE: this list is
  *   no longer catalogue-only; mobile reads it to show the "hangs from the ceiling" switch only when the server carries the schema.
  * - `room-zones@1` (P3-4): room documents carry `zones` (open-plan sub-areas) on create, update and read.
@@ -16,4 +17,4 @@
  * - `home-exterior@1` (P3-9 S5): `exterior` (the HomeExterior settings, validated by HomeExteriorSchema; null clears) on `PATCH /homes/:id` and on `GET /homes/:id`.
  * - `home-contents@1` (P3-3e-3 S2): `GET /homes/:id/contents?levelId=` answers the furniture boxes of one level (ETag, 304, cap 400).
  */
-export const CATALOG_CAPABILITIES: readonly string[] = ['family-read@1', 'family-collapse@1', 'structure-drop@1', 'room-zones@1', 'home-merge@1', 'capture-blocks@1', 'home-contents@1', 'building-massing@1', 'home-exterior@1'];
+export const CATALOG_CAPABILITIES: readonly string[] = ['family-read@1', 'family-collapse@1', 'structure-drop@1', 'room-zones@1', 'home-merge@1', 'capture-blocks@1', 'home-contents@1', 'building-massing@1', 'home-exterior@1', 'capture-quality@1'];

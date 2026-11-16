@@ -43,6 +43,7 @@ export function withCapturedEdit(
   const edit: CapturedEdit =
     patch === null ? { capturedId: id } : { ...previous, capturedId: id, ...patch };
   if (!edit.hidden) delete edit.hidden;
+  if (!edit.hidden || !edit.hiddenByItemId) delete edit.hiddenByItemId;
   if (!edit.colorHex) delete edit.colorHex;
   if (!edit.replacedByItemId || !scene.items.some((item) => item.id === edit.replacedByItemId))
     delete edit.replacedByItemId;

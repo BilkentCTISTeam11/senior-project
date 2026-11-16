@@ -163,3 +163,8 @@ export * from './envelopeBalconies';
 export * from './envelopeRoof';
 export * from './envelopeMeshes';
 export * from './surroundings';
+
+export * from './capturedBoxWall';
+export * from './detectedPlacement';
+export * from './detectedDisplay';
+export * from './matchYaw';

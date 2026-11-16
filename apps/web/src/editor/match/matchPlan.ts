@@ -1,8 +1,29 @@
 import { effectiveAnchor, type CapturedObject, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
-import { capturedEditFor, capturedPermissions, createLevelIndex, MATCH_PLACEMENT_CAP, effectiveCapturedObjects, type LevelIndex } from '@keyif/scene-engine';
+import {
+  candidateOrientation,
+  capturedAxisMask,
+  capturedEditFor,
+  capturedPermissions,
+  createLevelIndex,
+  effectiveCapturedObjects,
+  effectiveProduct,
+  frontVeto,
+  levelFromShares,
+  levelSharesOfFootprint,
+  MATCH_PLACEMENT_CAP,
+  matchYawClass,
+  matchYawContexts,
+  normaliseAngle,
+  type MatchYawContexts,
+  resolveMatchYaw,
+  sameYaw,
+  type LevelIndex,
+  type MatchAxisMask,
+} from '@keyif/scene-engine';
 import { withCapturedEdit } from '../capturedEdits';
 import type { EditorProduct } from '../editor.api';
 import { guestsOf } from '../guests';
+import { hangMatchedCurtain } from './matchCurtain';
 import { buildMatchedItem, type MatchBlockReason } from './matchPlacement';
 import type { MatchDesignDecisions, MatchEntry, MatchProposal, MatchTier } from './matchTypes';
 
@@ -26,6 +47,10 @@ export const matchedItemIds = (scene: Pick<SceneDocument, 'items'>): string[] =>
   scene.items.filter((item) => item.origin === 'MATCH').map((item) => item.id);
 
 // ───────────────────────────── rows (the sheet's model) ─────────────────────────────
+
+/** S1c: the curtain question ("is there a window or a balcony door behind it?"); its answers are `CURTAIN_YES` or `none`. */
+export const isCurtainQuestion = (e: Pick<MatchEntry, 'kind' | 'question'>): boolean => e.kind === 'question' && e.question?.key === 'curtain-behind';
+export const CURTAIN_YES: readonly string[] = ['window', 'balcony-door'];
 
 export type RowKind = 'question' | 'choose' | 'generic' | 'keep';
 /**
@@ -67,7 +92,8 @@ function stateOf(row: Pick<MatchRow, 'entries' | 'entry'>, scene: SceneDocument,
   if (user > 0) return { state: 'userPlaced', itemIds };
   if (hidden === row.entries.length) return { state: 'hidden', itemIds };
   if (d === 'kept') return { state: 'kept', itemIds };
-  if (d === 'answered') return { state: 'answered', itemIds };
+  // LOW: an answer stored for an entry that is no question any more (a later run bound the curtain to an opening) is ignored.
+  if (d === 'answered' && row.entry.kind === 'question') return { state: 'answered', itemIds };
   return { state: 'open', itemIds };
 }
 
@@ -128,9 +154,57 @@ export interface MatchApplyContext {
   /** A tap on a row may replace a scan the user edited (moved or recoloured); an automatic apply never does. */
   allowEdited?: boolean;
   index?: LevelIndex;
+  /**
+   * M9-7a (spec 4.5): the turn the user gave an item this pick replaces, by captured id (see `keepTurns`). It is added to the resolved front
+   * yaw, so a product swap in a row keeps a flip or turn the user made.
+   */
+  keepTurn?: ReadonlyMap<string, number>;
+}
+
+/** What the front-direction helpers read: the room, the design's scene, the loaded products and (optionally) one shared batch of contexts (`matchYawContexts`; built per call when absent). */
+export interface YawPlanContext {
+  room: RoomDocument;
+  scene: SceneDocument;
+  products: Readonly<Record<string, EditorProduct>>;
+  yawContexts?: MatchYawContexts;
+}
+
+/**
+ * The level an uncorrected DETECTOR FLOOR box stands on, for `buildMatchedItem` (its saved y is 0 whatever it stands on). Unmoved: the matcher's `entry.level`
+ * (raised levels only; absent = the room floor, today's path). Moved by the user: the level under the MOVED footprint, with the share rule the hints use, so a box
+ * moved onto or off a podium is placed on the level it now stands on (the stale y = 0 is not tested against it).
+ */
+function levelOfPick(room: RoomDocument, index: LevelIndex, entry: MatchEntry, object: CapturedObject, moved: boolean): { levelId: string | null; y: number } | undefined {
+  if (!moved) return entry.level;
+  if (object.source !== 'DETECTOR' || object.userCorrected || effectiveAnchor(object) !== 'FLOOR' || index.levels.length === 0) return undefined;
+  const fit = levelFromShares(levelSharesOfFootprint(room, { cx: object.position.x, cz: object.position.z, width: object.width, depth: object.depth, rotationY: object.rotationY }, index));
+  return { levelId: fit.levelId, y: fit.y };
 }
 
 const allowedAnchorsOf = (p: Pick<EditorProduct, 'anchorType' | 'allowedAnchors'>) => p.allowedAnchors ?? [p.anchorType];
+
+/**
+ * The measured axes of an entry's scanned box. A p1b.4 proposal carries `axisMask` on every DETECTOR entry that has an unmeasured axis; a stale p1b.3 run has none,
+ * so for a DETECTOR box the mask is inferred from the box itself (`capturedAxisMask`, the same inference manual replace uses). RoomPlan, manual and corrected boxes: none.
+ */
+export function entryAxisMask(entry: Pick<MatchEntry, 'capturedId' | 'axisMask'>, room: Pick<RoomDocument, 'capturedObjects' | 'ceilingHeight'>): MatchAxisMask | undefined {
+  if (entry.axisMask) return entry.axisMask;
+  const raw = room.capturedObjects.find((o) => o.id === entry.capturedId);
+  return raw ? capturedAxisMask(raw, room.ceilingHeight) : undefined;
+}
+
+/** What the matcher scored for this product on this entry (`direct` / `swapped` / `unknown`), read back from the candidate's size delta. */
+function orientationOf(entry: MatchEntry, productId: string, product: EditorProduct, box: { width: number; depth: number }, mask?: MatchAxisMask) {
+  const candidate = entry.candidates.find((c) => c.productId === productId);
+  return candidate ? candidateOrientation(box, candidate.sizeDeltaCm, product, mask) : ('unknown' as const);
+}
+
+/** The front yaw of a pick (M9-7a `resolveMatchYaw`), or undefined when the box is not in the room. The inputs ignore replacement, so it is stable. */
+function yawFor(yawContexts: MatchYawContexts, room: RoomDocument, capturedId: string, entry: MatchEntry, product: EditorProduct): number | undefined {
+  const yawCtx = yawContexts(capturedId);
+  const mask = entryAxisMask(entry, room);
+  return yawCtx ? resolveMatchYaw(yawCtx, product, orientationOf(entry, product.id, product, yawCtx.box, mask), mask).rotationY : undefined;
+}
 
 /**
  * The scene after placing every pick, one item per captured object, plus what was skipped and why. A pick that cannot be placed (the
@@ -141,6 +215,8 @@ const allowedAnchorsOf = (p: Pick<EditorProduct, 'anchorType' | 'allowedAnchors'
 export function planMatchApply(ctx: MatchApplyContext, picks: readonly MatchPick[]): MatchApplyPlan {
   const { room, products } = ctx;
   const index = ctx.index ?? createLevelIndex(room);
+  // One batch of front-direction contexts for the whole apply (the effective room and every pose are the same for all picks).
+  const yawContexts = matchYawContexts(room, ctx.scene);
   let scene = ctx.scene;
   const placed: MatchApplyPlan['placed'] = [];
   const skipped: MatchApplyPlan['skipped'] = [];
@@ -164,10 +240,25 @@ export function planMatchApply(ctx: MatchApplyContext, picks: readonly MatchPick
     if (!allowedAnchorsOf(product).includes(effectiveAnchor(object))) { skip(object.id, 'anchor'); continue; }
     // Matcher placements do not use the plan quota (owner decision 2026-11-14); the per-design cap of MATCH items is the abuse limit.
     if (scene.items.filter((i) => i.origin === 'MATCH').length >= MATCH_PLACEMENT_CAP) { skip(object.id, 'limit'); continue; }
-    const built = buildMatchedItem(room, scene, product, object, { index, ...(entry.place ? { at: { x: entry.place.x, z: entry.place.z } } : {}) });
+    // M9-7a: the front direction (a front-less product the matcher scored sideways is turned 90, a fronted one keeps the scan's front). A merged
+    // curtain run (`entry.place`) is a wall item: the wall decides its yaw, as before.
+    const yaw = entry.place ? undefined : yawFor(yawContexts, room, object.id, entry, product);
+    const rotationY = yaw === undefined ? undefined : normaliseAngle(yaw + (ctx.keepTurn?.get(object.id) ?? 0));
+    // M9-7b: the level a detector box stands on (its saved y is a structural 0, never an observation). The matcher's `entry.level` is for the box where the scan saw
+    // it; a box the user moved (a row tap may place over one) takes the level under its moved footprint instead (owner Q3 (a): a floor item on a raised area stands on it).
+    const level = levelOfPick(room, index, entry, object, !!edit?.move);
+    const built = buildMatchedItem(room, scene, product, object, {
+      index,
+      ...(rotationY !== undefined ? { rotationY } : {}),
+      ...(entry.place ? { at: { x: entry.place.x, z: entry.place.z } } : {}),
+      ...(level ? { level } : {}),
+    });
     if (!built.ok) { skip(object.id, built.reason); continue; }
     const item = { id: ctx.newId(), ...built.item };
-    const next = withCapturedEdit({ ...scene, items: [...scene.items, item] }, object.id, { replacedByItemId: item.id });
+    // H2: a curtain the matcher bound to a window or door hangs on that opening's rail, made in this same commit when it has none (the validator's rail rule is unchanged).
+    const added = { ...scene, items: [...scene.items, item] };
+    const hung = hangMatchedCurtain(room, added, item, product, ctx.newId) ?? added;
+    const next = withCapturedEdit(hung, object.id, { replacedByItemId: item.id });
     if (ctx.blocksNew(scene, next)) { skip(object.id, 'blocked'); continue; }
     scene = next;
     placed.push({ capturedId: object.id, itemId: item.id });
@@ -175,12 +266,105 @@ export function planMatchApply(ctx: MatchApplyContext, picks: readonly MatchPick
     // A curtain run: the boxes merged into this leader disappear behind its one item.
     for (const memberId of entry.place?.members ?? []) {
       if (memberId === object.id || !roomObjects.has(memberId)) continue;
-      // The schema allows one replacing item per scan only (`index.ts:851`): the other boxes of the run are hidden, not replaced.
-      scene = withCapturedEdit(scene, memberId, { hidden: true });
+      // The schema allows one replacing item per scan only (`index.ts:851`): the other boxes of the run are hidden, not replaced. The hiding is marked with the item,
+      // so a revert brings back exactly the boxes this apply hid (never one the user hid before).
+      if (!capturedEditFor(scene, memberId)?.hidden) scene = withCapturedEdit(scene, memberId, { hidden: true, hiddenByItemId: item.id });
       done.add(memberId);
+    }
+    // M9-7b (R5): the second boxes of the same item go with it. Only a twin that is still in the room, visible and untouched by the user (no move, colour, hiding or
+    // replacement of its own) is hidden; it comes back with the kept box on every revert, and an undo restores the whole commit.
+    for (const twinId of entry.absorbs ?? []) {
+      const twin = roomObjects.get(twinId);
+      if (!twin?.visible || twinId === object.id || done.has(twinId) || capturedEditFor(scene, twinId)) continue;
+      scene = withCapturedEdit(scene, twinId, { hidden: true, hiddenByItemId: item.id });
     }
   }
   return { scene, placed, skipped };
+}
+
+/**
+ * M9-7a R7 (owner Q2a): a size-AUTO entry of a FRONTED or SEAT product that fits the scanned box only turned sideways is not auto-placed; it stays an
+ * open one-tap row. Runs after the AUTO products are loaded (`autoPicks` only decides what to fetch). A pick whose product or box is unknown is kept
+ * (`planMatchApply` skips it as before). Group-wide: when one pick of a group is vetoed, every pick of that group is dropped, so a group never splits
+ * (the row is `placed` as soon as one member is, and the vetoed members could then not be placed from it).
+ */
+export function applyFrontVeto(picks: readonly MatchPick[], ctx: YawPlanContext): MatchPick[] {
+  const yawContexts = ctx.yawContexts ?? matchYawContexts(ctx.room, ctx.scene);
+  const vetoedPick = (pick: MatchPick): boolean => {
+    const product = ctx.products[pick.productId];
+    const yawCtx = product ? yawContexts(pick.entry.capturedId) : undefined;
+    if (!product || !yawCtx) return false;
+    const mask = entryAxisMask(pick.entry, ctx.room);
+    const orientation = orientationOf(pick.entry, pick.productId, product, yawCtx.box, mask);
+    return frontVeto(pick.entry, matchYawClass(yawCtx.box, product), orientation, yawCtx.box, product, mask);
+  };
+  const flags = picks.map(vetoedPick);
+  const groups = new Set(picks.flatMap((p, i) => (flags[i] && p.entry.groupId ? [p.entry.groupId] : [])));
+  return picks.filter((p, i) => !flags[i] && !(p.entry.groupId && groups.has(p.entry.groupId)));
+}
+
+/**
+ * M9-7a (spec 4.5) and review L3: the turn the user gave the items a product swap is about to remove, by captured id, as the value `planMatchApply` adds to the new
+ * product's resolved yaw. The user's intent is their ABSOLUTE facing, not a turn relative to what the old product's resolver said: the facing offset they chose is
+ * `old.rotationY - box.rotationY - (the old footprint turn)`, and the new product is placed at `box + its own footprint turn + that offset`. So a flip survives "Seç"
+ * even when the new product's resolver would decide differently (an R3-flipped sofa turned back to the wall and swapped for a chair stays facing the wall, and is not
+ * flipped by a second R3).
+ *
+ * Nothing is kept (the entry is absent) when the old product is not loaded, when the old item is gone, when the new product is unknown, or when the old item still
+ * sits at the box yaw and the resolver's own turn for it was not 180: an item placed before M9-7a was always put at the box yaw, a 90 degree footprint turn at the
+ * box yaw cannot be told from one, so neither carries a user turn. A 180 at the box yaw is the user turning an R3-flipped item back, which survives.
+ * `scene` is the scene BEFORE the removal.
+ */
+export function keepTurns(ctx: YawPlanContext, picks: readonly MatchPick[], removeItemIds: readonly string[]): Map<string, number> {
+  const turns = new Map<string, number>();
+  if (removeItemIds.length === 0) return turns;
+  const yawContexts = ctx.yawContexts ?? matchYawContexts(ctx.room, ctx.scene);
+  const removed = new Set(removeItemIds);
+  for (const edit of ctx.scene.capturedEdits ?? []) {
+    if (!edit.replacedByItemId || !removed.has(edit.replacedByItemId)) continue;
+    const old = ctx.scene.items.find((i) => i.id === edit.replacedByItemId);
+    const pick = picks.find((p) => p.entry.capturedId === edit.capturedId);
+    const oldProduct = old ? effectiveProduct(old, ctx.products[old.productId]) : undefined;
+    const newProduct = pick ? ctx.products[pick.productId] : undefined;
+    const yawCtx = yawContexts(edit.capturedId);
+    if (!old || !pick || !oldProduct || !newProduct || !yawCtx) continue;
+    const mask = entryAxisMask(pick.entry, ctx.room);
+    const before = resolveMatchYaw(yawCtx, oldProduct, orientationOf(pick.entry, oldProduct.id, oldProduct, yawCtx.box, mask), mask);
+    if (sameYaw(old.rotationY, before.rotationY)) continue; // the user did not touch it: the new product is resolved on its own
+    if (sameYaw(old.rotationY, yawCtx.box.rotationY) && before.turn !== 180) continue;
+    const after = resolveMatchYaw(yawCtx, newProduct, orientationOf(pick.entry, newProduct.id, newProduct, yawCtx.box, mask), mask);
+    // A 90 degree turn is the footprint (front-less); 180 is a facing guess. The user's facing offset is what is left of the old yaw once the footprint turn is taken off.
+    const footprint = (turn: number) => (turn === 90 ? Math.PI / 2 : 0);
+    const facing = normaliseAngle(old.rotationY - yawCtx.box.rotationY - footprint(before.turn));
+    const wanted = normaliseAngle(yawCtx.box.rotationY + footprint(after.turn) + facing);
+    const residual = normaliseAngle(wanted - after.rotationY);
+    if (Math.abs(residual) > 1e-6) turns.set(edit.capturedId, residual);
+  }
+  return turns;
+}
+
+/**
+ * M9-7a (spec 5.2): the MATCH items of a placed row whose front the scan could not vouch for ("Yönü doğru mu?"): the item is on a floor or surface, its
+ * resolved confidence is below `high`, and it still sits exactly at the resolved yaw (any flip or turn by the user ends the question). The resolver
+ * reads the raw boxes with moves applied and ignores replacement, so the answer is the same as at apply time and stays after a partner was replaced.
+ */
+export function facingQuestionItemIds(row: Pick<MatchRow, 'entries' | 'state'>, ctx: YawPlanContext): string[] {
+  if (row.state !== 'placed') return [];
+  const yawContexts = ctx.yawContexts ?? matchYawContexts(ctx.room, ctx.scene);
+  const ids: string[] = [];
+  for (const entry of row.entries) {
+    if (entry.mergedInto) continue;
+    const itemId = capturedEditFor(ctx.scene, entry.capturedId)?.replacedByItemId;
+    const item = itemId ? ctx.scene.items.find((i) => i.id === itemId) : undefined;
+    const product = item ? effectiveProduct(item, ctx.products[item.productId]) : undefined;
+    if (!item || !product || item.origin !== 'MATCH' || (item.anchor !== 'FLOOR' && item.anchor !== 'SURFACE')) continue;
+    const yawCtx = yawContexts(entry.capturedId);
+    if (!yawCtx) continue;
+    const mask = entryAxisMask(entry, ctx.room);
+    const yaw = resolveMatchYaw(yawCtx, product, orientationOf(entry, product.id, product, yawCtx.box, mask), mask);
+    if (yaw.confidence !== 'high' && sameYaw(item.rotationY, yaw.rotationY)) ids.push(item.id);
+  }
+  return ids;
 }
 
 /** The automatic path: the top candidate of every entry whose tier is in `tiers` (today none). */
@@ -256,12 +440,11 @@ export function planMatchRevert(
   const capturedIds = removed.flatMap((id) => (capturedOf.has(id) ? [capturedOf.get(id)!] : []));
   if (removed.length === 0) return { scene, removed, chosen, keptSurface, keptGuests, capturedIds };
   let next = ctx.remove(scene, new Set(removed));
-  const entries = new Map((ctx.proposal?.entries ?? []).map((e) => [e.capturedId, e]));
-  for (const id of removed) {
-    const leader = capturedOf.get(id);
-    for (const memberId of (leader && entries.get(leader)?.place?.members) || []) {
-      if (memberId !== leader && capturedEditFor(next, memberId)?.hidden) next = withCapturedEdit(next, memberId, { hidden: undefined });
-    }
+  // H1: the boxes an apply hid (a curtain run's other boxes, R5 twins) carry the id of the item that hid them; exactly those come back. A box the user hid has no
+  // marker and stays hidden, whatever the current proposal lists (a rerun may list nothing). Boxes hidden by an apply before the marker existed stay hidden.
+  const removedSet = new Set(removed);
+  for (const edit of scene.capturedEdits ?? []) {
+    if (edit.hidden && edit.hiddenByItemId && removedSet.has(edit.hiddenByItemId)) next = withCapturedEdit(next, edit.capturedId, { hidden: undefined });
   }
   return { scene: next, removed, chosen, keptSurface, keptGuests, capturedIds };
 }
