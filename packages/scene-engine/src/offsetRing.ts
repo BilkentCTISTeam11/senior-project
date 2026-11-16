@@ -122,6 +122,13 @@ export function differenceMulti(a: MultiPoly2, ...b: readonly MultiPoly2[]): Mul
   return fromPc(clipRetry((g) => pc.difference(g[0]!, ...g.slice(1)), [toPcMulti(a), ...clips]));
 }
 
+/** Intersection of `a` with every `b` (P3-8a Rev 3: the overlap of two units' outlines). Empty when they do not meet. Throws when polygon-clipping fails on every grid. */
+export function intersectMulti(a: MultiPoly2, ...b: readonly MultiPoly2[]): MultiPoly2 {
+  if (a.length === 0 || b.some((p) => p.length === 0)) return [];
+  if (b.length === 0) return a.map((p) => normalisePoly(p)).filter((p) => p.length > 0);
+  return fromPc(clipRetry((g) => pc.intersection(g[0]!, ...g.slice(1)), [toPcMulti(a), ...b.map(toPcMulti)]));
+}
+
 const right = (dx: number, dz: number): Vec2 => [dz, -dx];
 
 /** Rings with more vertices than this are simplified before an offset (the union of one quad per edge grows too slow). */

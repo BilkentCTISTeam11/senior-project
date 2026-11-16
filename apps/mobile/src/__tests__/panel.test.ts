@@ -215,3 +215,35 @@ it('lists each vendor web page once', () => {
   const paths = vendorTools.map((tool) => tool.path);
   expect(new Set(paths).size).toBe(paths.length);
 });
+
+describe('building scope (P3-8a R3-8: /embed/building/:id)', () => {
+  const prefix = '/embed/building/b1' as const;
+  it('trusts that building\'s page (and its query), not another building, a home embed or a panel', () => {
+    expect(panelNavigation(`${origin}/embed/building/b1`, true, origin, prefix)).toBe('allow');
+    expect(panelNavigation(`${origin}/embed/building/b1?perf=1`, true, origin, prefix)).toBe('allow');
+    expect(panelNavigation(`${origin}/embed/building/b2`, true, origin, prefix)).toBe('block');
+    expect(panelNavigation(`${origin}/embed/building/b1x`, true, origin, prefix)).toBe('block');
+    expect(panelNavigation(`${origin}/embed/home/b1`, true, origin, prefix)).toBe('block');
+    expect(panelNavigation(`${origin}/homes/h1`, true, origin, prefix)).toBe('block');
+    expect(panelNavigation(`${origin}/vendor`, true, origin, prefix)).toBe('block');
+    expect(panelNavigation(`${origin}/embed/building/b1/../b2`, true, origin, prefix)).toBe('block');
+  });
+  it('trust: messages only from the building page; sending only after it loaded', () => {
+    const trust = createPanelTrust(origin, prefix);
+    expect(trust.canSend()).toBe(false);
+    trust.loaded(`${origin}/embed/building/b1?perf=1`);
+    expect(trust.canSend()).toBe(true);
+    expect(trust.acceptMessage(`${origin}/embed/building/b1?perf=1`)).toBe(true);
+    expect(trust.acceptMessage(`${origin}/embed/building/b2`)).toBe(false);
+  });
+  it('nav inside the scope is a no-op; /homes/x and any other path close the panel (so a home must use buildingUnit/open)', async () => {
+    const close = jest.fn();
+    const actions = createPanelActions({ prefix, send: jest.fn(), refresh: jest.fn(), signOut: jest.fn(), reload: jest.fn(), close, openPassword: jest.fn() });
+    await actions.nav('/embed/building/b1?perf=1');
+    expect(close).not.toHaveBeenCalled();
+    await actions.nav('/homes/h1');
+    expect(close).toHaveBeenCalledTimes(1);
+    await actions.nav('/');
+    expect(close).toHaveBeenCalledTimes(2);
+  });
+});

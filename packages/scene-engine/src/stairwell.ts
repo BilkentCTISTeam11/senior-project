@@ -1,8 +1,8 @@
 import earcut from 'earcut';
 import pc from 'polygon-clipping';
 import { homeToSpace, type Vec2 } from '@keyif/scene-schema';
-import { riserMesh, WALL_THICKNESS, type MeshData } from './extrude';
-import { raisedRiserSegments } from './floorProfile';
+import { riserMesh, wallCapMesh, WALL_THICKNESS, type MeshData } from './extrude';
+import { raisedRiserSegments, raisedWallCapSegments } from './floorProfile';
 import { offsetPolygon } from './offset';
 import { ensureCounterClockwise } from './polygon';
 import { raisedOutline } from './raisedAreas';
@@ -28,6 +28,17 @@ export const STAIRWELL_MARGIN = 0.05;
 export const STAIRWELL_SNAP = 0.02;
 /** Overlap with a wall body or a structure under this area (m²) is ignored. */
 export const STAIRWELL_OVERLAP_MIN_AREA = 1e-3;
+/**
+ * The opening is built in the stair's own frame (first flight along +x), where every tread, landing and filler edge is axis aligned, and
+ * all pieces are snapped to this grid (metres, 0.1 micrometre) before the union: after the rigid motion into the home frame the same
+ * edge differs by ~1e-14, and `polygon-clipping` turns such near-coincident edges into slivers, holes, spikes or a second ring. The grid is
+ * far below anything drawn (a millimetre) and far above the float noise of a home 100 m from the origin.
+ */
+export const STAIRWELL_GRID = 1e-7;
+/** Cleaning of the outline: a vertex whose two edges turn by less than this (radians, sine of the angle) lies on a straight line and is removed. */
+export const STAIRWELL_COLLINEAR_ANGLE = 1e-5;
+/** Cleaning of the outline: a vertex closer than this (metres, 1 mm) to the kept one before it is a repeat and is removed. */
+export const STAIRWELL_MIN_EDGE = 1e-3;
 
 export interface StairwellOptions {
   slab?: number;
@@ -163,16 +174,19 @@ export function stairwellOpening(layout: StairLayout, upperY: number, opts: Stai
       }
     }
   }
+  // The union, the well exclusion and the cleaning run in the stair's own frame; the cleaned rings are turned back at the end.
+  const frame = stairFrameAngle(layout);
+  const toLocal = (r: Ring): Ring => snapRingToGrid(rotateRing(r, -frame), STAIRWELL_GRID);
+  const local = pieces.map((p): Poly => p.map(toLocal));
   let merged: MP;
   try {
-    merged = pc.union(pieces[0]!, ...pieces.slice(1));
+    merged = pc.union(local[0]!, ...local.slice(1));
   } catch (e) {
-    // Rotated stairs: pieces that meet along shared edges can differ by ~1e-16 and break polygon-clipping; retry on a coarse grid.
+    // Last resort: the pieces on a coarser grid (an unusual stair whose edges are not exact even in its own frame).
     let retry: MP | null = null;
-    for (const q of [1e-7, 1e-6]) {
-      const snap = (r: Ring): Ring => r.map(([x, z]) => [Math.round(x / q) * q, Math.round(z / q) * q] as [number, number]);
+    for (const q of [1e-6, 1e-5]) {
       try {
-        const sp = pieces.map((p): Poly => p.map(snap));
+        const sp = local.map((p): Poly => p.map((r) => snapRingToGrid(r, q)));
         retry = pc.union(sp[0]!, ...sp.slice(1));
         break;
       } catch {
@@ -186,13 +200,12 @@ export function stairwellOpening(layout: StairLayout, upperY: number, opts: Stai
     merged = retry;
   }
   if (opts.exclude && opts.exclude.length > 0) {
-    // Rotated stairs leave the well's edges and the opening's edges equal only to ~1e-16; polygon-clipping can fail on such
-    // near-coincident edges, so both sides are snapped to a 0.1 micrometre grid first (then 1 micrometre as a retry).
-    const exclude = opts.exclude;
-    for (const q of [1e-7, 1e-6]) {
-      const snap = (r: Ring): Ring => r.map(([x, z]) => [Math.round(x / q) * q, Math.round(z / q) * q] as [number, number]);
+    // The well's edges and the opening's edges are equal only to ~1e-14 when the well is not exactly in the stair's frame; the well is
+    // snapped to the same grid, then to a coarser one as a retry.
+    const exclude = opts.exclude.map((r) => rotateRing(toRing(r), -frame));
+    for (const q of [STAIRWELL_GRID, 1e-6]) {
       try {
-        merged = pc.difference(merged.map((poly) => poly.map(snap)), ...exclude.map((r): Poly => [snap(toRing(r))]));
+        merged = pc.difference(merged.map((poly) => poly.map((r) => snapRingToGrid(r, q))), ...exclude.map((r): Poly => [snapRingToGrid(r, q)]));
         break;
       } catch (e) {
         if (q === 1e-6) stairwellWarn('well exclusion failed; the opening keeps the well', e);
@@ -201,8 +214,61 @@ export function stairwellOpening(layout: StairLayout, upperY: number, opts: Stai
   }
   // Holes of the union (rings after the first of each polygon) are dropped on purpose: none exist for STRAIGHT / L / U.
   return merged
-    .filter((p) => Math.abs(ringArea(openRing(p[0]!))) > 1e-6)
-    .map((p) => ensureCounterClockwise(openRing(p[0]!)));
+    .map((p) => cleanOpeningRing(openRing(p[0]!)))
+    .filter((r) => r.length >= 3 && Math.abs(ringArea(r)) > 1e-6)
+    .map((r) => ensureCounterClockwise(rotateRing(r, frame).map((p) => [p[0], p[1]] as Vec2)));
+}
+
+/** The direction (radians) of the stair's own x axis: the first flight's walking direction, the radial start angle, else 0. */
+function stairFrameAngle(layout: StairLayout): number {
+  const f = layout.flights[0];
+  if (f) return Math.atan2(f.dir[1], f.dir[0]);
+  return layout.radial?.startAngle ?? 0;
+}
+
+/** Rotation about the origin by `angle`; exactly the identity for 0 (cos 1, sin 0), so an axis-aligned stair is not perturbed. */
+function rotateRing<T extends readonly number[]>(r: readonly T[], angle: number): [number, number][] {
+  if (angle === 0) return r.map((p) => [p[0]!, p[1]!] as [number, number]);
+  const c = Math.cos(angle);
+  const s = Math.sin(angle);
+  return r.map((p) => [p[0]! * c - p[1]! * s, p[0]! * s + p[1]! * c] as [number, number]);
+}
+
+/** Snaps to the grid via a multiply / divide by the inverse, so grid values print as the nearest decimal (0.35, not 0.35000000000000003). */
+function snapRingToGrid(r: Ring, grid: number): Ring {
+  const k = Math.round(1 / grid);
+  return r.map(([x, z]) => [Math.round(x * k) / k + 0, Math.round(z * k) / k + 0] as [number, number]);
+}
+
+/**
+ * Removes from a ring, until nothing changes: a vertex within `STAIRWELL_MIN_EDGE` of the one kept before it (a repeat), a vertex whose
+ * two edges turn by less than `STAIRWELL_COLLINEAR_ANGLE` (it lies on a straight line: every tread edge on a straight side), and a spike
+ * (an edge that runs back over the one before it, zero width). Each removal moves the outline by at most 1 mm (the minimum edge) or by about 1e-5 of an edge length (the collinear test).
+ */
+export function cleanOpeningRing(ring: readonly Vec2[] | Ring): Ring {
+  const r: Ring = ring.map((p) => [p[0]!, p[1]!] as [number, number]);
+  for (let guard = 0; guard < 1000 && r.length >= 3; guard++) {
+    let changed = false;
+    for (let i = 0; i < r.length && r.length >= 3; i++) {
+      const p = r[i]!;
+      const a = r[(i + r.length - 1) % r.length]!;
+      const b = r[(i + 1) % r.length]!;
+      const lu = Math.hypot(p[0] - a[0], p[1] - a[1]);
+      const lv = Math.hypot(b[0] - p[0], b[1] - p[1]);
+      let drop = lu < STAIRWELL_MIN_EDGE;
+      if (!drop && lv >= STAIRWELL_MIN_EDGE) {
+        const cross = ((p[0] - a[0]) * (b[1] - p[1]) - (p[1] - a[1]) * (b[0] - p[0])) / (lu * lv);
+        drop = Math.abs(cross) < STAIRWELL_COLLINEAR_ANGLE; // straight on, or a spike that turns back
+      }
+      if (drop) {
+        r.splice(i, 1);
+        i--;
+        changed = true;
+      }
+    }
+    if (!changed) break;
+  }
+  return r;
 }
 
 // ---- room-frame helpers --------------------------------------------------------------------------------------------
@@ -262,8 +328,13 @@ function snapRing(ring: readonly Vec2[], poly: readonly Vec2[]): Vec2[] {
 }
 
 /** The opening (room frame) with its vertices snapped to the walls within 2 cm, clipped to the room polygon. */
-function clipOpening(openRoom: readonly (readonly Vec2[])[], poly: readonly Vec2[]): MP {
-  const snapped = openRoom.map((r): Poly => [toRing(snapRing(r, poly))]);
+function clipOpening(openRoom: readonly (readonly Vec2[])[], poly: readonly Vec2[], grid: number | null = null): MP {
+  // On a retry grid the snapped vertices go back onto the grid: the projection onto a wall leaves them ~1e-16 off its line, and that
+  // near-coincidence with the wall edge is what `polygon-clipping` cannot resolve.
+  const snapped = openRoom.map((r): Poly => {
+    const ring = toRing(snapRing(r, poly));
+    return [grid === null ? ring : snapRingToGrid(ring, grid)];
+  });
   return pc.intersection(pc.union(snapped[0]!, ...snapped.slice(1)), [toRing(poly)]);
 }
 
@@ -345,7 +416,7 @@ const EMPTY_MESH = (): MeshData => ({ positions: new Float32Array(0), normals: n
  * Vertical strips along the cut edges that lie inside the room, facing into the hole: from y 0 (from the platform's
  * elevation where the edge runs through a raised area) down to -thickness.
  */
-function holeSides(remaining: MP, room: readonly Vec2[], raised: readonly { outline: Vec2[]; elevation: number }[]): MeshData {
+function holeSides(remaining: MP, room: readonly Vec2[], raised: readonly { outline: Vec2[]; elevation: number }[], onWall = 1e-6): MeshData {
   const roomMP: MP = [[toRing(room)]];
   const raisedMP = raised.map((r) => ({ mp: [[toRing(r.outline)]] as MP, outline: r.outline, elevation: r.elevation }));
   const pos: number[] = [];
@@ -372,7 +443,7 @@ function holeSides(remaining: MP, room: readonly Vec2[], raised: readonly { outl
         const b = r[(i + 1) % r.length]!;
         if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 1e-6) continue;
         // Edges lying on a room wall have the wall body behind them: no strip.
-        if (distToMP(roomMP, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2) < 1e-6) continue;
+        if (distToMP(roomMP, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2) < onWall) continue;
         // Split where the edge crosses a raised area's outline; inside one the strip starts at its elevation.
         const ts = new Set<number>([0, 1]);
         const ex = b[0] - a[0];
@@ -417,11 +488,14 @@ export interface CutFloorInput {
     depth: number;
     elevation: number;
     polygon?: readonly Vec2[];
-    /** The polygon counts only together with a split (LV-4m). */
+    /** LV-8a: a polygon counts with or without a split; `holes` are cut out of the top. */
     split?: unknown;
+    holes?: readonly (readonly Vec2[])[];
   }[];
   raisedTops: readonly MeshData[];
   raisedRisers: readonly MeshData[];
+  /** LV-8c: the platform's wall caps (`extrudeRoom().raisedWallCaps`); clipped where the opening reaches the wall. */
+  raisedWallCaps?: readonly MeshData[];
 }
 export interface CutFloorResult {
   floor: MeshData;
@@ -429,26 +503,112 @@ export interface CutFloorResult {
   floorHoleSides: MeshData;
   raisedTops: MeshData[];
   raisedRisers: MeshData[];
+  raisedWallCaps?: MeshData[];
+  /** Absent on a result: a failure is the `CutFloorFailure` of the same call, never a result with a flag. */
+  failed?: undefined;
+}
+/**
+ * Review 2 E1: the cut could not be computed on any grid although the opening may reach the room. The floor must then be left as it is
+ * AND the caller must say so (the dev warning is not a report): `homeDollhouse` lists the room in `Dollhouse.floorCutFailures`.
+ */
+export interface CutFloorFailure {
+  failed: true;
+  reason: string;
 }
 
-/** The cut of a room's floor parts by an opening already in the room frame; null when the opening misses the room. */
-export function cutRoomFloor(input: CutFloorInput): CutFloorResult | null {
+/**
+ * The retries of `cutRoomFloor` after the plain attempt, metres: the room polygon, the opening and the raised outlines are snapped to
+ * the grid in the room's own frame (a gallery cut shares edges with the polygon; after the home -> room turn they differ by ~1e-16 and
+ * `polygon-clipping` throws or leaves slivers), then a coarser one. The finest is far below anything drawn, the coarsest a tenth of a millimetre.
+ */
+export const CUT_FLOOR_GRIDS = [1e-7, 1e-6, 1e-5, 1e-4] as const;
+/** A cut piece or a floor piece under this area (m2) on a retry grid is an artefact of the snapping and is dropped. */
+const CUT_SLIVER_AREA = 1e-6;
+
+/** A multi-polygon without the rings that the snapping collapsed to a sliver or a spike (retry grids only). */
+function cleanMP(mp: MP): MP {
+  const out: MP = [];
+  for (const poly of mp) {
+    const rings: Poly = [];
+    poly.forEach((ring, i) => {
+      const clean = cleanOpeningRing(openRing(ring));
+      if (clean.length < 3 || Math.abs(ringArea(clean)) < CUT_SLIVER_AREA) {
+        if (i === 0) rings.length = 0;
+        return;
+      }
+      if (i === 0 || rings.length > 0) rings.push(clean);
+    });
+    if (rings.length > 0) out.push(rings);
+  }
+  return out;
+}
+
+interface FloorCut {
+  poly: Vec2[];
+  cut: MP;
+  remaining: MP;
+  outline: (area: CutFloorInput['raisedAreas'][number]) => Poly;
+  onWall: number;
+}
+
+/**
+ * One attempt (`grid` null: the plain one, exactly the original computation): the part of the opening inside the room and what is left
+ * of the floor. Null when the opening misses the room. Throws when `polygon-clipping` throws or when the two parts do not add up to the
+ * room (a result with a hole or a missing piece, which it can return without throwing).
+ */
+function floorCutOn(input: CutFloorInput, polyIn: Vec2[], grid: number | null): FloorCut | null {
+  const poly = grid === null ? polyIn : polyIn.map(([x, z]) => snapRingToGrid([[x, z]], grid)[0]! as Vec2);
+  const opening = grid === null ? input.opening : input.opening.map((r) => snapRingToGrid(toRing(r), grid));
+  if (grid !== null && Math.abs(ringArea(poly)) < 1e-6) throw new Error('room collapsed on the grid');
+  let cut = clipOpening(opening, poly, grid);
+  if (mpArea(cut) < 1e-6) return null;
+  let remaining = pc.difference([toRing(poly)], cut);
+  if (grid !== null) {
+    cut = cleanMP(cut);
+    remaining = cleanMP(remaining);
+  }
+  const roomArea = Math.abs(ringArea(poly));
+  const tol = 1e-5 + (grid ?? 0) * 8 * Math.sqrt(roomArea + 1);
+  if (!Number.isFinite(roomArea) || Math.abs(roomArea - mpArea(cut) - mpArea(remaining)) > tol) throw new Error('the cut and the floor left do not add up to the room');
+  const outline = (area: CutFloorInput['raisedAreas'][number]): Poly => {
+    const o = toRing(raisedOutline(area as never)); // the same corners extrudeRoom uses
+    return [grid === null ? o : snapRingToGrid(o, grid)];
+  };
+  return { poly, cut, remaining, outline, onWall: grid === null ? 1e-6 : Math.max(1e-6, grid * 2) };
+}
+
+/**
+ * The cut of a room's floor parts by an opening already in the room frame; null when the opening misses the room.
+ * Review 2 E1: the plain computation is tried first (byte-identical for every pose that works); when `polygon-clipping` throws or the
+ * result does not add up, the cut is computed on a snapped grid in the room's own frame, on coarser grids in turn (`CUT_FLOOR_GRIDS`). Only when
+ * every attempt failed the result is a `CutFloorFailure` (`failed: true`) and the caller keeps the floor and reports it.
+ */
+export function cutRoomFloor(input: CutFloorInput): CutFloorResult | CutFloorFailure | null {
   const poly = ensureCounterClockwise(input.floorPolygon.map((p) => [p[0], p[1]] as Vec2));
   if (input.opening.length === 0) return null;
-  let cut: MP;
-  try {
-    cut = clipOpening(input.opening, poly);
-  } catch {
-    return null;
+  let firstError: unknown;
+  for (const grid of [null, ...CUT_FLOOR_GRIDS]) {
+    try {
+      const found = floorCutOn(input, poly, grid);
+      if (!found) return null;
+      return buildFloorCut(input, found, poly);
+    } catch (e) {
+      firstError ??= e;
+    }
   }
-  if (mpArea(cut) < 1e-6) return null;
-  const room: Poly = [toRing(poly)];
-  const remaining = pc.difference(room, cut);
+  const reason = firstError instanceof Error ? firstError.message : String(firstError);
+  stairwellWarn(`floor cut failed on every grid; the floor stays uncut: ${reason}`);
+  return { failed: true, reason };
+}
+
+/** The meshes of a floor cut: the floor and its underside, the hole sides, the raised tops, risers and wall caps. */
+function buildFloorCut(input: CutFloorInput, found: FloorCut, poly: Vec2[]): CutFloorResult {
+  const { cut, remaining } = found;
   // Raised areas: the platform tops and the risers.
   const raisedTops = input.raisedTops.map((m, i) => {
     const area = input.raisedAreas[i];
     if (!area) return m;
-    const outline: Poly = [toRing(raisedOutline(area as never))]; // the same corners extrudeRoom uses
+    const outline = found.outline(area);
     if (mpArea(pc.intersection(outline, cut)) < 1e-9) return m;
     return planeFromMP(pc.difference(outline, cut), area.elevation, true);
   });
@@ -492,8 +652,53 @@ export function cutRoomFloor(input: CutFloorInput): CutFloorResult | null {
         else keep.push([t0, t1]);
       }
       if (!removed) return [input.raisedRisers[i]!];
-      return keep.map(([t0, t1]) => riserMesh(s.start, s.dir, t0, t1, s.elevation));
+      return keep.map(([t0, t1]) => riserMesh(s.start, s.dir, t0, t1, s.elevation, s.yLow ?? 0));
     });
+  }
+  // LV-8c: a wall cap stands on the wall line; where the opening reaches that wall (just inside it) the cap is removed.
+  let raisedWallCaps: MeshData[] | undefined;
+  if (input.raisedWallCaps) {
+    const capSegments = raisedWallCapSegments(poly, input.raisedAreas as never);
+    if (capSegments.length !== input.raisedWallCaps.length) {
+      stairwellWarn(`wall cap count mismatch (${capSegments.length} vs ${input.raisedWallCaps.length}); caps left uncut`);
+    } else {
+      raisedWallCaps = capSegments.flatMap((s, i): MeshData[] => {
+        const ts = new Set<number>([s.from, s.to]);
+        for (const p of cut)
+          for (const ring of p)
+            for (const v of openRing(ring)) {
+              const t = (v[0] - s.start[0]) * s.dir[0] + (v[1] - s.start[1]) * s.dir[1];
+              if (t > s.from + 1e-9 && t < s.to - 1e-9) ts.add(t);
+            }
+        const sorted = [...ts].sort((x, y) => x - y);
+        const keep: [number, number][] = [];
+        let removed = false;
+        const inward: Vec2 = [-s.dir[1], s.dir[0]];
+        for (let k = 0; k + 1 < sorted.length; k++) {
+          const t0 = sorted[k]!;
+          const t1 = sorted[k + 1]!;
+          if (t1 - t0 < 1e-9) continue;
+          const mt = (t0 + t1) / 2;
+          const mx = s.start[0] + s.dir[0] * mt + inward[0] * 1e-4;
+          const mz = s.start[1] + s.dir[1] * mt + inward[1] * 1e-4;
+          if (inMP(cut, mx, mz)) removed = true;
+          else if (keep.length && Math.abs(keep[keep.length - 1]![1] - t0) < 1e-9) keep[keep.length - 1]![1] = t1;
+          else keep.push([t0, t1]);
+        }
+        if (!removed) return [input.raisedWallCaps![i]!];
+        return keep.map(([t0, t1]) =>
+          wallCapMesh({
+            points: [
+              [s.start[0] + s.dir[0] * t0, 0, s.start[1] + s.dir[1] * t0],
+              [s.start[0] + s.dir[0] * t1, 0, s.start[1] + s.dir[1] * t1],
+              [s.start[0] + s.dir[0] * t1, s.elevation, s.start[1] + s.dir[1] * t1],
+              [s.start[0] + s.dir[0] * t0, s.elevation, s.start[1] + s.dir[1] * t0],
+            ],
+            normal: inward,
+          }),
+        );
+      });
+    }
   }
   const empty = mpArea(remaining) < 1e-9;
   return {
@@ -501,10 +706,12 @@ export function cutRoomFloor(input: CutFloorInput): CutFloorResult | null {
     floorBottom: empty ? EMPTY_MESH() : planeFromMP(remaining, -WALL_THICKNESS, false),
     floorHoleSides: holeSides(
       remaining,
-      poly,
+      found.poly,
       input.raisedAreas.map((r) => ({ outline: raisedOutline(r as never), elevation: r.elevation })),
+      found.onWall,
     ),
     raisedTops,
     raisedRisers,
+    ...(raisedWallCaps ? { raisedWallCaps } : {}),
   };
 }

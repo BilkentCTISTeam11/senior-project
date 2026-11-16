@@ -1,5 +1,6 @@
 import { ConflictException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import {
+  hasUnknownDesignZone,
   requiredSceneCapabilities,
   RoomDocumentSchema,
   SCENE_CAPABILITIES,
@@ -7,7 +8,7 @@ import {
   type SceneDocument,
   SceneDocumentSchema,
 } from '@keyif/scene-schema';
-import { countedPlacements, filterSceneItems, surfaceProductIds } from '@keyif/scene-engine';
+import { countedPlacements, filterSceneItems, surfaceProductIds, withSnappedLayer } from '@keyif/scene-engine';
 import { randomUUID } from 'node:crypto';
 import { ProductsService } from '../catalog/products.service';
 import { AppConfigService } from '../config/app-config.service';
@@ -24,6 +25,11 @@ const DAY = 86_400_000;
 const missing = () =>
   new NotFoundException({ code: 'NOT_FOUND', message: 'Sharing resource not found.' });
 const liveDesign = { deletedAt: null, room: { deletedAt: null } };
+
+/** M9-4 P1c: a design copy owes nothing to the original account's matcher runs: its matcher items become ordinary placements. */
+export function demoteMatchOrigin<S extends SceneDocument>(scene: S): S {
+  return { ...scene, items: scene.items.map((item) => (item.origin === 'MATCH' ? { ...item, origin: 'MANUAL' as const } : item)) };
+}
 
 @Injectable()
 export class SharingService {
@@ -160,6 +166,10 @@ export class SharingService {
         itemParams: this.config.get('ITEM_PARAMS_ENABLED'),
         curtainLayers: this.config.get('CURTAIN_LAYERS_ENABLED'),
         skirting: this.config.get('SKIRTING_ENABLED'),
+        materialColor: this.config.get('MATERIAL_COLOR_ENABLED'),
+        designZones: this.config.get('DESIGN_ZONES_ENABLED'),
+        designWalls: this.config.get('DESIGN_WALLS_ENABLED'),
+        designOpenings: this.config.get('DESIGN_OPENINGS_ENABLED'),
       },
     };
   }
@@ -216,6 +226,12 @@ export class SharingService {
         uses: async () => needs.has('modular-v1'),
         message: 'This design uses modular furniture, which is not available yet.',
       },
+      // MOD-7 7b: free members imply `modular-v1`, so the entry above already refuses them; kept for the key.
+      'modular-v2': {
+        flag: this.config.get('MODULAR_ENABLED'),
+        uses: async () => needs.has('modular-v2'),
+        message: 'This design uses modular furniture, which is not available yet.',
+      },
       // CV2-04g: a recessed ceiling spot copies like any spot (it renders as a flush spot while the flag is off), so a copy is
       // never refused for it; the capability only guards stale clients on write (`DesignsService.assertRecessCeilingCapability`).
       'recess-ceiling-v1': { flag: this.config.get('RECESS_ENABLED'), uses: async () => false, message: 'This design uses recessed ceiling spots, which are not available yet.' },
@@ -242,12 +258,47 @@ export class SharingService {
         uses: async () => needs.has('skirting-v1'),
         message: 'This design uses skirting presets, which are not available yet.',
       },
+      // LV-8 ADR-1: free colours (`colorHex` on a floor, wall, ceiling, structure finish or baseboard).
+      'material-color-v1': {
+        flag: this.config.get('MATERIAL_COLOR_ENABLED'),
+        uses: async () => needs.has('material-color-v1'),
+        message: 'This design uses free colours, which are not available yet.',
+      },
+      // LV-8 ADR-1 stage 1b: the design layer, one entry per family (a copy carries `designZones` unchanged, wall ids included).
+      'design-zones-v1': {
+        flag: this.config.get('DESIGN_ZONES_ENABLED'),
+        uses: async () => needs.has('design-zones-v1'),
+        message: 'This design uses floor zones, ceiling zones or ceiling presets, which are not available yet.',
+      },
+      'design-walls-v1': {
+        flag: this.config.get('DESIGN_WALLS_ENABLED'),
+        uses: async () => needs.has('design-walls-v1'),
+        message: 'This design uses wall zones, new walls or joinery, which are not available yet.',
+      },
+      'design-openings-v1': {
+        flag: this.config.get('DESIGN_OPENINGS_ENABLED'),
+        uses: async () => needs.has('design-openings-v1'),
+        message: 'This design uses ceiling openings or designed openings, which are not available yet.',
+      },
+      // M9-4 P1c: items the scan-to-editor matcher placed do not spread into other accounts while the matcher is off.
+      'match-origin-v1': {
+        flag: this.config.get('ROOM_MATCH_ENABLED'),
+        uses: async () => needs.has('match-origin-v1'),
+        message: 'This design uses scanned-object matches, which are not available yet.',
+      },
     };
     for (const feature of SCENE_CAPABILITIES) {
       const { flag, uses, message } = refusals[feature];
       if (!flag && (await uses()))
         throw new UnprocessableEntityException({ code: 'FEATURE_DISABLED', message, details: { feature } });
     }
+    // ADR §5.5: a layer entry of a kind this build does not know is not copied (it could not be shown or edited here).
+    if (hasUnknownDesignZone(scene))
+      throw new UnprocessableEntityException({
+        code: 'FEATURE_DISABLED',
+        message: 'This design uses features this version cannot copy yet.',
+        details: { feature: 'design-zones-future' },
+      });
   }
 
   async createInvite(userId: string, designId: string) {
@@ -348,10 +399,15 @@ export class SharingService {
       // unlike FOR UPDATE, does not conflict with the FOR KEY SHARE that a home or room insert of this user takes through
       // its foreign key (a concurrent home capture would otherwise deadlock, 40P01, against this claim).
       await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId} FOR NO KEY UPDATE`;
-      const scene = SceneDocumentSchema.parse(invite.design.scene);
+      // LV-8e: a copy is a write path: the layer is snapped to 1 cm like a save.
+      const copyRoom = RoomDocumentSchema.parse(invite.design.room.document); // raw-room: outline and wall ids, for the 1 cm snap
+      // M9-4 P1c: a copy owes nothing to the original account's matcher runs: its matcher items become ordinary placements (and count toward the
+      // recipient's plan quota like any other).
+      const scene = demoteMatchOrigin(withSnappedLayer(SceneDocumentSchema.parse(invite.design.scene), copyRoom.floorPolygon, copyRoom.walls));
       await this.assertCopyFeatures(tx, scene);
       await this.entitlements.assertUser(userId, 'room.create', undefined, tx);
       await this.entitlements.assertUser(userId, 'design.create', undefined, tx);
+      // raw-room: a copy keeps the room's facts (`copyDocument`, wall ids included); the layer travels in the scene and is merged where the copy is read
       const document = RoomDocumentSchema.parse(invite.design.room.document);
       // CV2-16c2: the copied design's default spots are exempt under the same room-based cap as a save.
       await this.entitlements.assertUser(userId, 'design.place', countedPlacements(scene, document), tx);

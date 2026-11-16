@@ -32,6 +32,8 @@ export const HostToWebSchema = z.discriminatedUnion('type', [
     mode: z.enum(['upTo', 'only']),
     focus: z.enum(['pair', 'lower', 'upper']),
   }),
+  // P3-6q: the host closed its room sheet/panel for the open room: the page clears its room selection (the walls close again). Nothing selected: no-op.
+  z.object({ type: z.literal('homeRoom/deselect') }),
   // M9-1f part 2: the one-shot hand-off of products the user picked in the capture review. At most 8 ids and short ids: far under the raw
   // message cap (MAX_HOST_MESSAGE_CHARS, checked in parseHostToWeb). The page handles it only for its own `designId` and once per handoffId.
   z.object({
@@ -39,8 +41,10 @@ export const HostToWebSchema = z.discriminatedUnion('type', [
     designId: z.string().min(1).max(64),
     handoffId: z.string().min(1).max(64),
     productIds: z.array(z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i)).min(1).max(8),
+    // M9-1f B1: per-item chips; a keyed one is a lane item resting on a scanned carrier (`s-<cluster uuid>`). An older page drops `items` and places one chip per product.
+    items: z.array(z.object({ productId: z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i), key: z.string().regex(/^s-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/).optional() })).min(1).max(8).optional(),
     source: z.enum(['capture', 'home', 'b1']).optional(),
-  }),
+  }).refine((m) => !m.items || m.items.every((item) => m.productIds.some((id) => id.toLowerCase() === item.productId.toLowerCase())), 'items must use the listed productIds'),
 ]);
 export type HostToWeb = z.infer<typeof HostToWebSchema>;
 
@@ -76,6 +80,8 @@ export const WebToHostSchema = z.discriminatedUnion('type', [
   }),
   /** P3-3e: `design` = the Tasarla button (open the room in the editor), `menu` = the room's other actions; missing = `menu` (older pages). */
   z.object({ type: z.literal('homeRoom/selected'), spaceId: z.string().min(1).max(64), action: z.enum(['design', 'menu']).optional() }),
+  /** P3-6q: the page's open room was cleared (second tap, level change or the host's `homeRoom/deselect`); sent once per clearing, never when nothing was open. */
+  z.object({ type: z.literal('homeRoom/cleared') }),
   z.object({ type: z.literal('homeStair/draftApplied'), rev: z.number().int().nonnegative() }),
   /** The 3B camera's azimuth (radians, camera-to-target direction on the XZ plane, `atan2(dx, dz)`); the arrows follow the screen. */
   z.object({ type: z.literal('homeStair/camera'), azimuth: z.number().finite() }),
@@ -85,6 +91,12 @@ export const WebToHostSchema = z.discriminatedUnion('type', [
    * `move` at most once per animation frame, `end` on release, `cancel` when the gesture is aborted (the stair keeps its place).
    */
   z.object({ type: z.literal('homeStair/drag'), phase: z.enum(['start', 'move', 'end', 'cancel']), point: z.tuple([z.number().finite(), z.number().finite()]) }),
+  /**
+   * P3-8a R3-8: "Evi aç" on a unit's card in the read-only building view (`/embed/building/:id`): the host opens that home's screen. The plain
+   * `nav` message cannot do it (it closes the panel for any path outside its scope). One message per tap; the id is the safe-id shape the
+   * host's routes accept, so a malformed one never parses.
+   */
+  z.object({ type: z.literal('buildingUnit/open'), homeId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/) }),
   z.object({ type: z.literal('error'), message: z.string().max(2000) }),
   /** M9-1f part 2: the page handled (or had already handled) this `placePending`; the app drops its pending entry. */
   z.object({ type: z.literal('placePendingAck'), handoffId: z.string().min(1).max(64) }),

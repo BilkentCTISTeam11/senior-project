@@ -1,7 +1,7 @@
 import { BadRequestException, Body, ConflictException, Controller, Get, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { IsEnum, IsIn, IsOptional, IsString, IsUUID, Length } from 'class-validator';
-import { assertRecessPromotable, editAssetRecess, lockAsset, lockObjectProduct, PromotionTargetError, RecessMetadataError, setCurrent } from '../assets/object-promotion';
+import { assertDrapePreserved, assertRecessPromotable, editAssetRecess, lockAsset, lockObjectProduct, PromotionTargetError, RecessMetadataError, setCurrent } from '../assets/object-promotion';
 import { ApproveAssetDto, AssetRecessDto, AssetRecessResponse } from '../assets/recess-metadata.dto';
 import { AdminAreas } from './admin-access';
 import { AuditService } from '../audit/audit.service';
@@ -16,6 +16,7 @@ import { AssetStatus, ModelRequestStatus, type Prisma, Role } from '../generated
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
 import { assetReviewResponse } from '../assets/vendor-assets.controller';
+import { CaptureEvidenceService } from '../capture-evidence/capture-evidence.service';
 
 class RejectAssetDto {
   @ApiProperty({ minLength: 3, maxLength: 500, description: 'Shown to the vendor.' })
@@ -81,6 +82,9 @@ export class AdminAssetsController {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly storage: StorageService,
+    // OC-05: required by Nest DI (no @Optional(): the app does not boot without it; pinned by capture-evidence.approve.spec.ts). Optional
+    // only for TypeScript, so hand-built controllers in existing unit and db tests keep their three arguments.
+    private readonly evidence?: CaptureEvidenceService,
   ) {}
 
   @Get()
@@ -132,8 +136,11 @@ export class AdminAssetsController {
       // CV2-09a1: re-read the claimed (locked) metadata and revalidate it against the measured bounds before promotion.
       try { assertRecessPromotable(asset); }
       catch (error) { if (error instanceof RecessMetadataError) throw new BadRequestException({ code: 'RECESS_INVALID', message: 'The recess depth does not fit this model; fix or clear it before approving.', details: { reason: error.reason } }); throw error; }
+      await assertDrapePreserved(tx, identity.productId, id);
       try { await setCurrent(tx, identity.productId, id); }
       catch (error) { if (error instanceof PromotionTargetError) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Asset not found.' }); throw error; }
+      // OC-05 §5: the approved model needs no photos; its root scan's evidence expires in this transaction (the sweep deletes it).
+      await this.evidence?.expireForApprovedAsset(tx, { id: asset.id, repairSourceAssetId: asset.repairSourceAssetId });
       const linked = await tx.modelRequest.findUnique({ where: { deliveredAssetId: id } });
       if (linked && linked.productId !== asset.productId) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Asset not found.' });
       // A team-made model for a Tier 1 request delivers the request with the approval (V31).

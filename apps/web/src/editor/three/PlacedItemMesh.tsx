@@ -1,3 +1,5 @@
+import { renderExclude, renderKeep, renderTag } from '../render/renderTags';
+import { useRenderTag } from '../render/useRenderTag';
 import { ModelErrorBoundary } from './ModelErrorBoundary';
 import { pointerRay } from './pointerRay';
 import { Html, useGLTF } from '@react-three/drei';
@@ -18,7 +20,6 @@ import {
   type FixtureType,
   ceilingElevationAt,
   clampPointToPolygon,
-  floorElevationAt,
   geometricSize,
   dropOf,
   isHangingItem,
@@ -33,6 +34,7 @@ import {
   RECESS_MAX_CUTOUTS,
   recessOf,
   type RecessCutout,
+  resolveExterior,
   fixtureOn,
   wallMountPoint,
   wallsOf,
@@ -55,6 +57,7 @@ import { useRecessMasks } from './useRecessMasks';
 import { setRecessRenderRefused } from './recessRenderIssues';
 import { wallUnderRay } from './wallDrag';
 import { ceilingDragTarget } from './ceilingDrag';
+import { floorDragHit } from './floorDrag';
 import { loadProxyTexture } from './proxyTexture';
 import { MountSwitch } from './MountSwitch';
 import { GroupToolbar } from '../GroupToolbar';
@@ -78,7 +81,8 @@ import {
   touchProxySize,
   worldPerPixel,
 } from './dropHandle';
-import { editorMetalness } from './editorMaterial';
+import { applyEditorMaterial, isEditorMetal, setEditorMetalEnvIntensity } from './editorMaterial';
+import { editorEnvironment } from './editorEnvironment';
 import { applyCurtainLayer, cameraOnRoomSide, CURTAIN_GHOST_ALPHA, curtainLayerPlans, layerGhosted, yieldsTapToFront, type CurtainLayerPlan } from '../curtainLayerRender';
 import { type GlassCandidate, isGlassMaterial } from './glassMaterial';
 import { useLitFixtureIds } from './fixtureLights';
@@ -851,6 +855,7 @@ export function Model({
   layerRender?: Pick<CurtainLayerPlan, 'renderOrder' | 'foldScale' | 'open'>;
 }) {
   const gltf = useGLTF(url);
+  const { gl } = useThree();
   // CV2-21d: only a curtain with a render plan (on a layered rail) is ever split; every other model is untouched.
   const openable = layerRender !== undefined;
   const slideMode = slide?.mode;
@@ -873,6 +878,19 @@ export function Model({
     const owned: Material[] = [];
     let shared = 0;
     const glassMeshes: Object3D[] = [];
+    const metals: MeshStandardMaterial[] = [];
+    // The metals' environment is built by the first metal of the first model and cached per renderer; without a usable renderer a metal falls back.
+    let environment: Texture | null | undefined;
+    const metalEnvironment = () => {
+      if (environment === undefined) {
+        try {
+          environment = editorEnvironment(gl);
+        } catch {
+          environment = null;
+        }
+      }
+      return environment;
+    };
     cloned.traverse((o) => {
       const mesh = o as unknown as {
         isMesh?: boolean;
@@ -905,7 +923,11 @@ export function Model({
             for (const hook of ['onBeforeCompile', 'customProgramCacheKey'] as const)
               if (Object.prototype.hasOwnProperty.call(material, hook))
                 next[hook] = (material as unknown as Record<string, unknown>)[hook];
-          if (next instanceof MeshStandardMaterial) next.metalness = editorMetalness(next);
+          if (next instanceof MeshStandardMaterial && isEditorMetal(next)) {
+            const metalEnv = metalEnvironment();
+            applyEditorMaterial(next, metalEnv);
+            if (metalEnv) metals.push(next);
+          }
           if (next) owned.push(next as unknown as Material);
           else shared++;
           if (!isGlow && next?.color) tints.push({ material: next as { color: Color }, original: next.color.clone() });
@@ -922,8 +944,13 @@ export function Model({
     const glass = modelGlass(cloned, glassMeshes);
     // A sürme keeps its fixed glazed pane when open and clears a strip as wide as the travel (IN_FRAME with moving nodes only; a barn or pocket door clears the hole).
     if (rig && slideMode === 'IN_FRAME' && rig.nodes.length > 0 && glass.bounds && slideTravel !== undefined) glass.slideTravel = slideTravel;
-    return { scene: cloned, tints, owned, shared, parts, hasGlow: modelHasGlow, glass, rig, panelRig };
-  }, [gltf.scene, fixture, touch, castShadows, slideMode, slideTravel, openable]);
+    return { scene: cloned, tints, owned, shared, parts, metals, hasGlow: modelHasGlow, glass, rig, panelRig };
+  }, [gltf.scene, gl, fixture, touch, castShadows, slideMode, slideTravel, openable]);
+  // OC-03: a metal's reflection follows the day/night base light. Only a uniform changes: no re-clone, no recompile.
+  const exteriorMode = useEditorStore((s) => (s.scene ? resolveExterior(s.scene.lighting).mode : 'SUN'));
+  useLayoutEffect(() => {
+    setEditorMetalEnvIntensity(model.metals, exteriorMode);
+  }, [model, exteriorMode]);
   const emissionRef = useRef(emission);
   const transition = useRef<{ from: Color[]; to: Color[]; startedAt: number | null } | null>(null);
   const initialized = useRef<typeof model.scene | null>(null);
@@ -1077,8 +1104,17 @@ function SimpleProxyBox({
   const [mesh, setMesh] = useState<Mesh | null>(null);
   // The box is a stand-in: picking drops hits above the opening's floor, whatever its listing height is.
   useRecessMasks(mesh, cutouts, { pick: 'above' });
+  // LV-8i: the render drops a 'loading' box and reports it. Merged into the mesh's userData (never a `userData` prop, which R3F would
+  // assign over the object and drop what the item fade stored there, e.g. `itemRaycast`, when `tone` flips while faded).
+  const attach = useCallback(
+    (m: Mesh | null) => {
+      setMesh(m);
+      if (m) m.userData.renderPlaceholder = tone;
+    },
+    [tone],
+  );
   return (
-    <mesh ref={setMesh} position={[0, size.height / 2, 0]} castShadow={!emits}>
+    <mesh ref={attach} position={[0, size.height / 2, 0]} castShadow={!emits}>
       <boxGeometry args={[size.width, size.height, size.depth]} />
       <meshStandardMaterial
         color={tone === 'loading' ? '#d9d2c8' : '#c9b9a0'}
@@ -1139,11 +1175,12 @@ function SelectionRing({
   const size = geometricSize(product);
   const color = blocked ? '#b3261e' : warned ? '#b7791f' : '#c9643a';
   const pad = 0.04;
+  const tag = useRenderTag('exclude', 'selection'); // LV-8i
   // The invisible parent only orients the decal; three.js still raycasts invisible meshes, and this
   // 1 m diamond 6 mm above the item's base would win every pick around it. Over a host top that
   // swallowed presses meant for the host (CV2-08b), so only the footprint decal stays pickable.
   return (
-    <mesh position={[0, 0.006, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={() => null}>
+    <mesh position={[0, 0.006, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={() => null} {...tag}>
       <ringGeometry args={[0, 1, 4]} />
       <meshBasicMaterial visible={false} />
       <mesh>
@@ -1160,7 +1197,7 @@ function SelectionRing({
  */
 function FloorTargetMarker({ itemY }: { itemY: number }) {
   return (
-    <group position={[0, -itemY + 0.008, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+    <group position={[0, -itemY + 0.008, 0]} rotation={[-Math.PI / 2, 0, 0]} {...renderExclude('helper')}>
       <mesh raycast={() => null}>
         <ringGeometry args={[0.1, 0.13, 40]} />
         <meshBasicMaterial color={SELECTED_OUTLINE_COLOR} transparent opacity={0.85} depthWrite={false} />
@@ -1219,8 +1256,9 @@ function TouchHandleProxy(handlers: Record<string, (e: ThreeEvent<PointerEvent>)
     const { radius, length } = touchProxySize(worldPerPixel(camera, point, size.height));
     target.scale.set(radius, length, radius);
   });
+  const data = useMemo(() => renderTag('exclude', { touchProxy: true }, 'handle'), []); // LV-8i
   return (
-    <mesh ref={mesh} scale={[TOUCH_HANDLE_RADIUS, HANDLE_LENGTH, TOUCH_HANDLE_RADIUS]} userData={{ touchProxy: true }} {...handlers}>
+    <mesh ref={mesh} scale={[TOUCH_HANDLE_RADIUS, HANDLE_LENGTH, TOUCH_HANDLE_RADIUS]} userData={data} {...handlers}>
       <cylinderGeometry args={[1, 1, 1, 12]} />
       <meshBasicMaterial transparent opacity={0} depthWrite={false} />
     </mesh>
@@ -1244,7 +1282,7 @@ export const DROP_READOUT_STYLE = {
 function DropReadout({ cm }: { cm: number }) {
   const { t } = useTranslation();
   return (
-    <Html zIndexRange={[5, 0]} pointerEvents="none" style={DROP_READOUT_STYLE}>
+    <Html zIndexRange={[5, 0]} pointerEvents="none" style={DROP_READOUT_STYLE} {...renderExclude('label')}>
       {/* aria-hidden: the toolbar's "Sarkma (cm)" field is the accessible value. */}
       <div className={READOUT} data-testid="drop-readout" aria-hidden>
         {t('editor.roomHeight.dropReadout', { cm })}
@@ -1388,12 +1426,17 @@ function VerticalHeightHandle({ item, product }: Pick<Props, 'item' | 'product'>
     },
   };
 
+  // LV-8i: the handle (cylinder, touch proxy, readout) is editor-only.
+  const handleData = useMemo(
+    () => renderTag('exclude', { editorInteraction: 'handle', heightHandle: item.id, dropHandle: hanging }, 'handle'),
+    [item.id, hanging],
+  );
   // Review N5: a chandelier's handle hangs below it. Above a flush one it would sit inside the ceiling slab, where the
   // ceiling mesh is nearer to the camera and takes the ray first; below, nothing of the room is in front of it.
   return (
     <group
       position={[0, handleOffsetY(hanging, size.height), 0]}
-      userData={{ editorInteraction: 'handle', heightHandle: item.id, dropHandle: hanging }}
+      userData={handleData}
     >
       <mesh renderOrder={10} {...handlers}>
         <cylinderGeometry args={[HANDLE_RADIUS, HANDLE_RADIUS, HANDLE_LENGTH, 12]} />
@@ -1413,6 +1456,8 @@ interface Grab {
   plane: Plane;
   offset: Vector3;
   grabHeight: number;
+  /** FLOOR: the committed height of the item when `offset` was taken; the drag plane follows the store (`floorDragHit`). */
+  levelY: number;
   surfaceLift: number;
   /** Wall item: the wall `alongOffset` was measured on, and the grab point's distance from the item's centre along it. */
   wallIndex?: number;
@@ -1434,6 +1479,10 @@ export function Draggable({
   children,
 }: Props & { touch: boolean; cutouts: readonly RecessCutout[]; children: React.ReactNode }) {
   const group = useRef<Group>(null);
+  // LV-8i: the item root is drawn in the render but its `visible` belongs to the shell fade; the touch hit boxes are editor-only. Stable per
+  // instance (the item fade writes userData on the meshes).
+  const rootData = useMemo(() => renderTag('keep', { editorInteraction: 'item' }), []);
+  const pickTag = useRenderTag('exclude', 'pick-box');
   // INS-00 3.5a: every canvas pointer path below reads the one gate.
   const editable = interactive ?? itemEditable;
   // The touch hit box stands in for the host's triangles, so it filters hits in an opening exactly like they do (C16).
@@ -1654,6 +1703,7 @@ export function Draggable({
       pointerId: e.pointerId,
       plane,
       grabHeight: y - item.position.y,
+      levelY: item.position.y,
       surfaceLift: y - surfaceBase,
       offset: new Vector3(item.position.x - hit.x, 0, item.position.z - hit.z),
       wallIndex: item.wallIndex,
@@ -1716,14 +1766,11 @@ export function Draggable({
       return;
     }
     if (item.anchor === 'FLOOR') {
-      // Retain the grabbed height above the support surface, including raised platforms.
-      const elevation = room.raisedAreas[0]?.elevation ?? 0;
-      const raisedHit = new Vector3();
-      const onRaised = elevation > 0 && raycaster.ray.intersectPlane(
-        new Plane(new Vector3(0, 1, 0), -(elevation + d.grabHeight)), raisedHit,
-      ) && floorElevationAt(room, raisedHit.x + d.offset.x, raisedHit.z + d.offset.z) === elevation;
-      const level = (onRaised ? elevation : 0) + d.grabHeight;
-      if (!raycaster.ray.intersectPlane(new Plane(new Vector3(0, 1, 0), -level), hit)) return;
+      // Retain the grabbed height above the support surface, on every level: the plane sits at the item's committed height
+      // (LV-8h step 1: not `raisedAreas[0]`, and not decided from the pointer, which flip-flopped at an edge).
+      const committed =
+        useEditorStore.getState().scene?.items.find((i) => i.id === item.id)?.position ?? item.position;
+      if (!floorDragHit(raycaster.ray, d, committed, hit)) return;
     } else if (item.anchor === 'CEILING') {
       if (!ceilingDragTarget(raycaster.ray, -d.plane.constant, hit)) return;
     } else if (!raycaster.ray.intersectPlane(d.plane, hit)) return;
@@ -1831,7 +1878,7 @@ export function Draggable({
   return (
     <group
       ref={group}
-      userData={{ editorInteraction: 'item' }}
+      userData={rootData}
       name={`placed-item-${item.id}`}
       position={[item.position.x, item.position.y, item.position.z]}
       rotation={rotation}
@@ -1850,19 +1897,19 @@ export function Draggable({
         // the gap goes through to the curtain behind; otherwise the one box, as before.
         panelBoxes ? (
           panelBoxes.map((box, p) => (
-            <mesh key={p} ref={p === 0 ? hitBox : undefined} name="touch-hit-box" position={[box.x, size.height / 2, 0]}>
+            <mesh key={p} ref={p === 0 ? hitBox : undefined} name="touch-hit-box" position={[box.x, size.height / 2, 0]} {...pickTag}>
               <boxGeometry args={[box.width, size.height, size.depth]} />
               <meshBasicMaterial visible={false} />
             </mesh>
           ))
         ) : (
-          <mesh ref={hitBox} name="touch-hit-box" position={[0, size.height / 2, 0]}>
+          <mesh ref={hitBox} name="touch-hit-box" position={[0, size.height / 2, 0]} {...pickTag}>
             <boxGeometry args={[size.width, size.height, size.depth]} />
             <meshBasicMaterial visible={false} />
           </mesh>
         )
       )}
-      <group ref={occlusionGroup} name="item-model">{children}</group>
+      <group ref={occlusionGroup} name="item-model" {...renderKeep()}>{children}</group>
     </group>
   );
 }

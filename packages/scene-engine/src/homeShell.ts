@@ -45,7 +45,7 @@ export const SHELL_OPENING_PROUD = 0.01;
 /** The upper outline is shrunk by this much before it is cut from the cap below, so the cap tucks under the upper walls. */
 const UPPER_OVERLAP = 0.05;
 /** Above this the room counts as reaching into the next level (double height, split stair halls). */
-const TALL_MARGIN = 0.05;
+export const TALL_MARGIN = 0.05;
 const GROUND_MARGIN = 3;
 /**
  * Cap top faces sit this much above the wall tops they meet and the cap's edge faces this much outside the walls' outer
@@ -69,7 +69,7 @@ function shellWarn(msg: string, err?: unknown): void {
 
 type V3 = [number, number, number];
 
-interface RoomInfo {
+export interface RoomInfo {
   space: DollhouseSpace;
   /** Floor polygon in the home frame, counter-clockwise; index i = wall i of `wallsOf(ensureCounterClockwise(polygon))`. */
   poly: Vec2[];
@@ -80,7 +80,7 @@ interface RoomInfo {
   outdoor: boolean;
 }
 
-function roomInfo(s: DollhouseSpace, levelElevation: number): RoomInfo {
+export function roomInfo(s: DollhouseSpace, levelElevation: number): RoomInfo {
   const ccw = ensureCounterClockwise(s.room.floorPolygon.map((p) => [p[0], p[1]] as Vec2));
   const poly = ccw.map((p) => {
     const h = spaceToHome(s, levelElevation, p);
@@ -91,7 +91,7 @@ function roomInfo(s: DollhouseSpace, levelElevation: number): RoomInfo {
 }
 
 /** A zero-area or collinear footprint cannot carry a wall ring; the shell leaves such rooms out. */
-const hasFootprint = (r: RoomInfo): boolean => Math.abs(signedArea(r.poly)) > MIN_ROOM_AREA;
+export const hasFootprint = (r: RoomInfo): boolean => Math.abs(signedArea(r.poly)) > MIN_ROOM_AREA;
 
 export interface LevelOutline {
   /** Union of the grown room polygons (or the grown polygons as they are, possibly overlapping, when even that union failed). */
@@ -330,7 +330,7 @@ const outwardOf = (a: Vec2, b: Vec2): Vec2 => {
   return [(b[1] - a[1]) / l, -(b[0] - a[0]) / l];
 };
 /** The lower median: an actual floor height of the level, never the mean of two. */
-const lowerMedian = (v: number[]): number => [...v].sort((x, y) => x - y)[(v.length - 1) >> 1]!;
+export const lowerMedian = (v: number[]): number => [...v].sort((x, y) => x - y)[(v.length - 1) >> 1]!;
 
 // ───────────────────────────── the shell ─────────────────────────────
 
@@ -557,6 +557,68 @@ export function homeShellMeshes(input: DollhouseInput, options: HomeShellOptions
     levels.reduce((s, l) => s + trianglesOf(l.cap) + trianglesOf(l.gapSides) + trianglesOf(l.topUps) + trianglesOf(l.windows) + trianglesOf(l.doors) + trianglesOf(l.outdoor), 0) +
     trianglesOf(ground);
   return { levels, ground, unplaced, triangles };
+}
+
+/**
+ * E31: the ground under one level when that level is looked at on its own (the overview's level and room stages put the chosen
+ * level ON the ground instead of leaving it in the air above the plate of the lowest level).
+ * Both meshes lie at the base ground height (the caller raises them to the level); `plate` is the ground plate with a hole at
+ * every stairwell that arrives on the level, so the stair is seen going down through it; `occluder` is a far larger plane with
+ * the plate's outline cut out of it, to be drawn depth-only: with it nothing below the ground shows beside the plate, the
+ * stair is seen through its hole only.
+ */
+export interface HomeLevelGround {
+  levelId: string;
+  plate: MeshData;
+  occluder: MeshData;
+}
+
+/** The occluder reaches this far beyond the plate's box, metres (a camera 15 degrees above the horizon sees 4 m of depth within it). */
+const OCCLUDER_MARGIN = 60;
+
+/**
+ * The grounds of the levels that stand above the base ground (`shell.levels` with a `baseY` above the lowest one's): see
+ * `HomeLevelGround`. Empty without a ground plate. A clipping failure keeps the plate whole (no hole) for that level.
+ */
+export function homeLevelGrounds(input: DollhouseInput, shell: HomeShell, options: HomeShellOptions = {}): HomeLevelGround[] {
+  const shells = shell.levels.filter((l) => l.closed.length > 0);
+  if (!shell.ground || shells.length === 0) return [];
+  const lowest = shells.reduce((a, b) => (b.baseY < a.baseY ? b : a));
+  const y = lowest.baseY - 0.01;
+  const region = groundRegion(lowest.closed);
+  const ring = region[0]![0]!;
+  const xs = ring.map((p) => p[0]), zs = ring.map((p) => p[1]);
+  const [x0, x1, z0, z1] = [Math.min(...xs) - OCCLUDER_MARGIN, Math.max(...xs) + OCCLUDER_MARGIN, Math.min(...zs) - OCCLUDER_MARGIN, Math.max(...zs) + OCCLUDER_MARGIN];
+  let around: MultiPoly2;
+  try {
+    around = differenceMulti([[[[x0, z0], [x1, z0], [x1, z1], [x0, z1]]]], region);
+  } catch (e) {
+    shellWarn('ground occluder failed; the levels keep the plain plate', e);
+    return [];
+  }
+  const occluder = new Builder();
+  occluder.plane(around, y, true);
+  const occluderMesh = occluder.build();
+  const stairs = options.stairs ?? safeStairs(input);
+  const out: HomeLevelGround[] = [];
+  for (const level of shell.levels) {
+    if (!(level.baseY > lowest.baseY + 1e-3)) continue;
+    const rings: MultiPoly2 = stairs
+      .filter((s) => s.layout && s.params && s.upperLevelId === level.levelId)
+      .flatMap((s) => s.stairwell.filter((r) => r.length >= 3).map((r) => [r]));
+    let holed = region;
+    if (rings.length > 0) {
+      try {
+        holed = differenceMulti(region, rings);
+      } catch (e) {
+        shellWarn(`ground hole failed on level ${level.levelId}; the plate stays whole`, e);
+      }
+    }
+    const plate = new Builder();
+    plate.plane(holed, y, true);
+    out.push({ levelId: level.levelId, plate: plate.build(), occluder: occluderMesh });
+  }
+  return out;
 }
 
 function safeStairs(input: DollhouseInput): HomeStair[] {

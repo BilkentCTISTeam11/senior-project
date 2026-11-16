@@ -360,6 +360,159 @@ def repair_mirror(bm, current_report, operation):
         patch.triangle(ids, uvs, patch.material(material if material is not None else colour_material(Vector((0.5,0.5,0.5)))))
     return patch
 
+# The rim of a reconstructed scan curls by a few millimetres across the sweep that starts at it (measured: up to 9 mm
+# on a wardrobe); a panel through the body of a product is centimetres deep.
+CUT_TOLERANCE = 0.01
+
+# How far from the new surface retained surface is followed when it is asked whether it passes through.
+CUT_BAND = 0.05
+
+def cuts_retained(bm, patch, tolerance=CUT_TOLERANCE):
+    """True when retained surface passes through a new triangle: within the triangle's outline it reaches more than
+    the tolerance to both sides of the triangle's plane.
+
+    The retained surface is followed from each face that meets the new triangle, through neighbours that stay over
+    the triangle and near its plane, so the answer does not depend on how finely the scan is tessellated. A sweep
+    along the floor meets the bottom edges of the sides, which rise from the plane to one side only: that is
+    contact, not a cut (v1's `crosses_retained` refuses it)."""
+    if not patch.triangles:
+        return False
+    bm.faces.ensure_lookup_table()
+    retained_tree = BVHTree.FromBMesh(bm, epsilon=0.0)
+    new_tree = BVHTree.FromPolygons([tuple(p) for p in patch.positions], [list(t) for t in patch.triangles], epsilon=0.0)
+    pairs = {}
+    for old_index, new_index in retained_tree.overlap(new_tree):
+        if old_index < len(bm.faces) and new_index < len(patch.triangles):
+            pairs.setdefault(new_index, []).append(old_index)
+    for new_index, starts in pairs.items():
+        corners = [patch.positions[i] for i in patch.triangles[new_index]]
+        normal = (corners[1]-corners[0]).cross(corners[2]-corners[0])
+        if normal.length <= EPS * EPS:
+            continue
+        normal.normalize()
+        def over(point):
+            return all((corners[(i+1) % 3]-corners[i]).cross(point-corners[i]).dot(normal) >= -1e-9 for i in range(3))
+        seen = set(starts)
+        queue = list(starts)
+        low = high = 0.0
+        while queue:
+            face = bm.faces[queue.pop()]
+            distances = [(v.co - corners[0]).dot(normal) for v in face.verts]
+            near = [d for v, d in zip(face.verts, distances) if abs(d) <= CUT_BAND and over(v.co - normal * d)]
+            # The faces that meet the triangle count whole; further faces only where they are over it.
+            for d in (distances if face.index in starts else near):
+                low = min(low, d)
+                high = max(high, d)
+            if low < -tolerance and high > tolerance:
+                return True
+            if near or face.index in starts:
+                for edge in face.edges:
+                    for other in edge.link_faces:
+                        if other.index not in seen:
+                            seen.add(other.index)
+                            queue.append(other.index)
+    return False
+
+def repair_back(bm):
+    """cap_back (OC-07): a flat panel on the back plane of the aligned declared box. The ring need not be flat: a skirt
+    joins it to the panel, so no source vertex moves. Returns a Patch (possibly empty)."""
+    patch = Patch()
+    back, reason = open_back(bm, report['declared'])
+    if not back:
+        warn('CAP_BACK_SKIPPED_' + reason, 0)
+        return patch
+    ring = back['ring']
+    outline = back['outline']
+    owner = back['owner']
+    loop = Patch()
+    top_ids = [loop.vertex(p) for p in ring]
+    # A ring vertex that already is its outline point is reused, so no coincident duplicates are created.
+    cap_ids = []
+    for k, q in enumerate(outline):
+        same = next((i for i, p in enumerate(ring) if owner[i] == k and (p - q).length <= EPS), None)
+        cap_ids.append(top_ids[same] if same is not None else loop.vertex(q))
+    cap_points = [loop.positions[i] for i in cap_ids]
+    cap_normal = newell(cap_points)
+    if cap_normal.length <= EPS:
+        warn('CAP_BACK_SKIPPED_SHAPE', 0)
+        return patch
+    zero = (0.0, 0.0)
+    def add(ids):
+        if len(set(ids)) < 3:
+            return
+        a, b, c = (loop.positions[i] for i in ids)
+        if (b-a).cross(c-a).length <= 2 * EPS * EPS:
+            return
+        loop.triangle(ids, [zero, zero, zero], 0)
+    n = len(outline)
+    # Every edge of the panel's outline must carry a panel triangle, or the panel and the skirt do not meet. A fan
+    # from the middle does that whenever the outline is seen whole from its middle (a rectangle with ragged, partly
+    # straight sides is); a polygon tessellation may skip the points of a straight side.
+    middle = sum(cap_points, Vector((0.0, 0.0, 0.0))) / n
+    unit = cap_normal.normalized()
+    if all((cap_points[i]-middle).cross(cap_points[(i+1) % n]-middle).dot(unit) > 4 * EPS * EPS for i in range(n)):
+        middle_id = loop.vertex(middle)
+        for i in range(n):
+            add((middle_id, cap_ids[i], cap_ids[(i+1) % n]))
+    else:
+        used = set()
+        for a, b, c in tessellate_polygon([cap_points]):
+            ids = (cap_ids[a], cap_ids[b], cap_ids[c])
+            if (cap_points[b]-cap_points[a]).cross(cap_points[c]-cap_points[a]).dot(cap_normal) < 0:
+                ids = (ids[0], ids[2], ids[1])
+            before = len(loop.triangles)
+            add(ids)
+            if len(loop.triangles) > before:
+                used.update(frozenset((ids[k], ids[(k+1) % 3])) for k in range(3))
+        if any(cap_ids[i] != cap_ids[(i+1) % n] and frozenset((cap_ids[i], cap_ids[(i+1) % n])) not in used for i in range(n)):
+            warn('CAP_BACK_SKIPPED_SHAPE', 0)
+            return patch
+    # The sweep from the ring to the outline. The retained edge runs ring[i+1] -> ring[i]; these run the other way.
+    for i in range(len(ring)):
+        u, v = (i+1) % len(ring), i
+        add((top_ids[v], top_ids[u], cap_ids[owner[u]]))
+        add((top_ids[v], cap_ids[owner[u]], cap_ids[owner[v]]))
+    if not loop.triangles:
+        return patch
+    if cuts_retained(bm, loop):
+        warn('LOOP_SKIPPED_OVERLAP', 1)
+        return patch
+    colour, code, uv = neighbour_colour(bm, back['edges'])
+    uv = (uv[0], uv[1]) if uv is not None else zero
+    material_id = patch.material(colour_material(colour))
+    patch.positions.extend(loop.positions)
+    for ids in loop.triangles:
+        patch.triangle(ids, [uv, uv, uv], material_id)
+    warn(code, len(loop.triangles))
+    return patch
+
+# OC-07: a v2 report carries the turn that puts the scan's front at +Z. It is applied to the objects' transforms
+# (no vertex is edited), after checking that this geometry still gives the same turn.
+applied_yaw = 0.0
+if report.get('schemaVersion') == 2:
+    stored = report.get('alignment')
+    if stored and not stored['uncertain']:
+        bm, _mesh_count, _triangles = analysis_geometry()
+        try:
+            found = alignment(bm, report['declared'])
+        finally:
+            bm.free()
+        difference = abs(found['yaw'] - stored['yaw']) % (2*math.pi)
+        if found['uncertain'] or min(difference, 2*math.pi - difference) > math.radians(0.5):
+            # The same input gives the same answer, so this is not a fault to retry: nothing is done, and the caller
+            # reads a repair without operations as 'no safe repair'.
+            warn('ALIGNMENT_MISMATCH', 0)
+            operations = []
+        else:
+            applied_yaw = stored['yaw']
+            # A turn about glTF +Y is a turn about Blender +Z.
+            turn_matrix = Matrix.Rotation(applied_yaw, 4, 'Z')
+            for obj in bpy.context.scene.objects:
+                if obj.parent is None:
+                    obj.matrix_world = turn_matrix @ obj.matrix_world
+    else:
+        operations = [operation for operation in operations if operation != 'cap_back']
+
 for operation in operations:
     bpy.context.view_layer.update()
     current_report = analyse(src)
@@ -367,7 +520,7 @@ for operation in operations:
         continue
     bm, _mesh_count, _triangles = analysis_geometry()
     try:
-        patch = repair_mirror(bm, current_report, operation) if operation.startswith('mirror_') else repair_loops(bm, operation)
+        patch = repair_back(bm) if operation == 'cap_back' else repair_mirror(bm, current_report, operation) if operation.startswith('mirror_') else repair_loops(bm, operation)
         if patch.triangles:
             build_patch_object(patch, 'Keyif repair ' + operation)
             completed.append(operation)
@@ -381,4 +534,7 @@ bpy.context.view_layer.update()
 bpy.ops.export_scene.gltf(filepath=dst, export_format='GLB', export_apply=True, export_yup=True)
 warnings = [dict(code=code, faceCount=count) for code, count in sorted(warning_counts.items())]
 with open(os.path.join(os.path.dirname(dst), 'metrics.json'), 'w') as f:
-    json.dump(dict(schemaVersion=1, operations=completed, newFaceCount=new_count, warnings=warnings), f, allow_nan=False)
+    metrics = dict(schemaVersion=1, operations=completed, newFaceCount=new_count, warnings=warnings)
+    if report.get('schemaVersion') == 2:
+        metrics.update(schemaVersion=2, yaw=applied_yaw)
+    json.dump(metrics, f, allow_nan=False)

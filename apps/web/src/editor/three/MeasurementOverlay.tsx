@@ -1,3 +1,4 @@
+import { renderExclude } from '../render/renderTags';
 import { Html } from '@react-three/drei';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useMemo, useRef } from 'react';
@@ -71,10 +72,11 @@ export function RoomMeasurements({ room, mode }: { room: RoomDocument; mode: Cam
   });
 
   return (
-    <group>
+    <group {...renderExclude('label')}>
       {walls.map((w, i) => (
         <Html
           key={w.index}
+          {...renderExclude('label')}
           center
           zIndexRange={Z_RANGE}
           pointerEvents="none"
@@ -98,6 +100,7 @@ export function RoomMeasurements({ room, mode }: { room: RoomDocument; mode: Cam
       ))}
       {first && (
         <Html
+          {...renderExclude('label')}
           center
           zIndexRange={Z_RANGE}
           pointerEvents="none"
@@ -147,7 +150,7 @@ export function ItemMeasurement({
   const gap = 0.08; // the lines stand off the box, like on a drawing
   const y = item.anchor === 'CEILING' ? h : 0.01;
   return (
-    <group>
+    <group {...renderExclude('label')}>
       <DimensionLine
         from={[-w / 2, y, d / 2 + gap]}
         to={[w / 2, y, d / 2 + gap]}
@@ -229,7 +232,7 @@ export function SpacingLines() {
     lines.push({ key: neighbour.id, from: pair.from, to: pair.to, label: formatCm(neighbour.distance) });
   }
   return (
-    <group>
+    <group {...renderExclude('spacing')}>
       {lines
         .filter((l) => Math.hypot(l.to[0] - l.from[0], l.to[1] - l.from[1]) > 0.005)
         .map((l) => (

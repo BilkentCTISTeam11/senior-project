@@ -123,11 +123,106 @@ services:
         condition: service_healthy
     restart: 'no'
 
-  api:
+  matcher:
+    # M9-4 §3.1: the scan-to-editor matcher. The same image as `api` and `worker` with its own entrypoint, in a profile of its own, so `up`
+    # never starts it: `docker compose ... --profile matcher up -d matcher` once ROOM_MATCH_ENABLED is on in infra/.env.matcher AND in the
+    # api's env file. It differs from the worker on purpose: it reads private crops, so it gets (1) its own file, infra/.env.matcher (from
+    # infra/.env.matcher.example), which is the ONLY env it loads: no JWT, mail, fal, asset-write or API private key, and it refuses to start
+    # when one of those names is set; (2) its own read-only R2 token and its own database role (infra/matcher-db-role.sql); (3) no Docker
+    # socket, no Blender socket, a read-only root filesystem and no capabilities. It never writes a design: only room_match_runs.
+    # Egress: the compose default network does not restrict it. The `matcher-egress` network below only gives it a stable bridge and source
+    # address for infra/matcher-egress.sh (nftables); until that script was applied and its `check` passed on the host, do not claim an
+    # egress restriction.
     image: ghcr.io/${GITHUB_REPOSITORY:-ulasct0/keyif}/api:${IMAGE_TAG:-latest}
-    env_file: ${ENV_FILE:-.env.production}
+    profiles: ['matcher']
+    entrypoint: ['node', '/app/worker/dist/room-match/main.js']
+    working_dir: /app/worker
+    env_file:
+      - path: ${MATCHER_ENV_FILE:-.env.matcher}
+        required: false
     environment:
       NODE_ENV: production
+      HOME: /tmp
+    read_only: true
+    tmpfs:
+      - /tmp
+    # The SigLIP 2 image embedder (ONNX, ~372 MB, Apache-2.0): never in the repo or the image. The operator puts the file in a host directory
+    # (MATCHER_MODEL_DIR, default ./matcher-models next to the compose file) and pins its sha256 in infra/.env.matcher; the matcher refuses
+    # a file whose hash differs. Without it a PHOTO run ends PARTIAL and carries the SIZE result.
+    volumes:
+      - ${MATCHER_MODEL_DIR:-./matcher-models}:/models:ro
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    init: true
+    # A placeholder: the limit is set from the P0 measurement (peak RSS of a 64-object room plus 50 %), see the spec §3.1.
+    mem_limit: 2g
+    memswap_limit: 2g
+    pids_limit: 256
+    # ONNX Runtime must not take every core of the host (it also runs the API, Postgres and Valkey): two cores, two intra-op threads.
+    cpus: 2
+    networks:
+      default: {}
+      matcher-egress:
+        ipv4_address: 172.29.77.10
+        gw_priority: 100
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      valkey:
+        condition: service_started
+    restart: unless-stopped
+
+  vector-backfill:
+    # M9-4 §3.4: one-off embedding of the catalogue images (`product_image_vectors`). Profile `ops`, so `up` never starts it. Run it by hand:
+    #   docker compose -f infra/docker-compose.prod.yml -f infra/docker-compose.tunnel.yml --env-file infra/.env.production \
+    #     run --rm vector-backfill plan --revision <rev>
+    # It gets only the database and the public asset origin (no bucket token, no JWT, no mail), and a read-only root. A write needs `--yes`
+    # and `--expect-database keyif`. `run --embedder siglip2-onnx` embeds with the same ONNX file and sha256 pin as the matcher (the operator's
+    # MATCHER_MODEL_DIR mounted read-only; ROOM_MATCH_EMBEDDER_MODEL / _SHA256 from the shell or .env.production); `import` loads precomputed
+    # vectors. Whether the catalogue images may be embedded at all is the licence question of spec §6.
+    image: ghcr.io/${GITHUB_REPOSITORY:-ulasct0/keyif}/api:${IMAGE_TAG:-latest}
+    profiles: ['ops']
+    entrypoint: ['node', '/app/worker/dist/room-match/vectors-cli.js']
+    command: ['plan']
+    working_dir: /app/worker
+    environment:
+      NODE_ENV: production
+      HOME: /tmp
+      DATABASE_URL: ${DATABASE_URL:-}
+      ASSET_PUBLIC_URL: ${ASSET_PUBLIC_URL:-}
+      ROOM_MATCH_EMBEDDER_MODEL: ${ROOM_MATCH_EMBEDDER_MODEL:-/models/siglip2-base-patch16-224-vision-fp32.onnx}
+      ROOM_MATCH_EMBEDDER_SHA256: ${ROOM_MATCH_EMBEDDER_SHA256:-}
+    read_only: true
+    tmpfs:
+      - /tmp
+    volumes:
+      - ${MATCHER_MODEL_DIR:-./matcher-models}:/models:ro
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    init: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: 'no'
+
+  api:
+    image: ghcr.io/${GITHUB_REPOSITORY:-ulasct0/keyif}/api:${IMAGE_TAG:-latest}
+    env_file:
+      - ${ENV_FILE:-.env.production}
+      # OC-05 capture evidence: its bucket and its own key live in infra/.env.evidence (from infra/.env.evidence.example),
+      # which only this service loads; the worker, which runs Blender on vendor files, never gets them. Optional: without
+      # the file the stack starts and evidence is off.
+      - path: ${EVIDENCE_ENV_FILE:-.env.evidence}
+        required: false
+    environment:
+      NODE_ENV: production
+    # The API decodes vendor images. A starting value, to be measured on the server.
+    mem_limit: 1g
+    memswap_limit: 1g
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -145,22 +240,72 @@ services:
     env_file: ${ENV_FILE:-.env.production}
     environment:
       NODE_ENV: production
-      # M9-1a §4: the private bucket token is the api's only; the worker never reads private objects. Defence in depth, not a
-      # boundary: the worker mounts the Docker socket, so it could read the api container's environment.
+      # M9-1a §4: the private bucket token is the api's only; the worker never reads private objects.
       S3_PRIVATE_BUCKET: ''
       S3_PRIVATE_ACCESS_KEY_ID: ''
       S3_PRIVATE_SECRET_ACCESS_KEY: ''
-      BLENDER_MODE: docker
-      BLENDER_DOCKER_IMAGE: ghcr.io/${GITHUB_REPOSITORY:-ulasct0/keyif}/blender:latest
+      # OC-02: the worker listens on a Unix socket; the `blender` service connects and runs one job at a time.
+      # No Docker socket, no BLENDER_DOCKER_IMAGE. BLENDER_RUNNER_TOKEN is the secret the runner must present on every
+      # connection; set here from the same interpolation as for the `blender` service, so both always get one value.
+      BLENDER_MODE: runner
+      BLENDER_RUNNER_TOKEN: ${BLENDER_RUNNER_TOKEN:?set BLENDER_RUNNER_TOKEN (openssl rand -hex 32)}
+      BLENDER_SOCKET_PATH: /run/keyif-blender/blender.sock
+      BLENDER_THREADS: '2'
       WORKER_TMP_DIR: /work
     command: ['node', '/app/worker/dist/main.js']
     volumes:
-      # Blender runs as a sibling container: the worker needs the Docker socket and a shared temp dir.
-      - /var/run/docker.sock:/var/run/docker.sock
       - worker-tmp:/work
+      - blender-socket:/run/keyif-blender
     depends_on:
       migrate:
         condition: service_completed_successfully
+      blender:
+        condition: service_started
+    restart: unless-stopped
+
+  blender:
+    # OC-02: Blender parses files that vendors upload. It gets one job at a time over the worker's socket and nothing
+    # else: no network, no credentials (no env_file), no Docker socket, a read-only root, no capabilities. The runner is
+    # PID 1 and kills every other process after each job, so do not add `init: true`.
+    #
+    # No healthcheck, and never `docker exec` into this container while the worker is up: Docker starts such a process
+    # with the container's environment, token included, under the uid Blender runs as, and a job could read it there
+    # (the runner itself is closed to that, see blender-runner.py). Whether the runner is connected is in the worker's
+    # log ("Blender runner connected", written only after the token was checked).
+    image: ghcr.io/${GITHUB_REPOSITORY:-ulasct0/keyif}/blender:${IMAGE_TAG:-latest}
+    build:
+      context: ./docker
+      dockerfile: blender.Dockerfile
+    platform: linux/amd64
+    user: '10002:10002'
+    command: ['/usr/local/bin/blender-python', '-I', '/opt/keyif/blender-runner.py', '--socket', '/run/keyif-blender/blender.sock', '--work-root', '/tmp']
+    environment:
+      # The only variable this service gets: the secret that tells the runner from any other process that connects to
+      # the worker's socket. Blender itself never sees it. The worker gets the same value.
+      BLENDER_RUNNER_TOKEN: ${BLENDER_RUNNER_TOKEN:?set BLENDER_RUNNER_TOKEN (openssl rand -hex 32)}
+    network_mode: none
+    read_only: true
+    tmpfs:
+      # Job files live here (it counts against the memory limit).
+      - /tmp:size=1g,mode=1777,noexec,nosuid,nodev
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    ipc: private
+    shm_size: 256m
+    pids_limit: 512
+    # Starting values, to be measured on the server.
+    mem_limit: 4g
+    memswap_limit: 4g
+    cpus: 2
+    volumes:
+      - blender-socket:/run/keyif-blender
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'
     restart: unless-stopped
 
   web:
@@ -226,8 +371,27 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+networks:
+  # M9-4: a bridge of its own for the `matcher` service, with a fixed bridge name and subnet so infra/matcher-egress.sh can filter it.
+  # Not `internal`: the matcher must reach the R2 bucket. The subnet must not overlap another one on the host (check `docker network ls`).
+  matcher-egress:
+    driver: bridge
+    driver_opts:
+      com.docker.network.bridge.name: br-kmatcher
+    ipam:
+      config:
+        - subnet: 172.29.77.0/24
+
 volumes:
   postgres-data:
   worker-tmp:
+  # The worker's Blender socket. tmpfs owned by the worker (uid 10001), 0755: the runner (uid 10002) can connect but
+  # cannot remove or replace the socket. A named volume without these options would take its owner from the first image
+  # that mounts it.
+  blender-socket:
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: size=1m,uid=10001,gid=10001,mode=0755,nodev,nosuid,noexec
   caddy-data:
   caddy-config:

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { compositionBounds, countedPlacements, modularCatalogOf, modularMappingKey, rotateComposition } from '@keyif/scene-engine';
+import { compositionBounds, countedPlacements, modularCatalogOf, modularMappingKey, MODULAR_WALL_CLEARANCE, rotateComposition } from '@keyif/scene-engine';
 import { rectangularRoomPolygon, type SceneDocument } from '@keyif/scene-schema';
 import { useEditorStore } from './editor.store';
 import { room as baseRoom, state } from './recessTestKit';
@@ -235,8 +235,9 @@ describe('MOD-FIX-01 C/D: no wall snap on rotate and remove-module; rotation nea
     expect(compositionBounds(rotateComposition(compOf()!, rev, THETA), rev)!.rect.minZ).toBeLessThan(-0.05);
     expect(state().rotateCompositionBy(15, 'c1').ok).toBe(true);
     expect(minZ()).toBeGreaterThanOrEqual(-1e-6);
-    // Clamped only as far as needed: no snap pulls a member anywhere else.
-    expect(minZ()).toBeLessThan(1e-6);
+    // Clamped only as far as needed: no snap pulls a member anywhere else. MOD-7 7a-5: as far as the member boxes grown by the
+    // wall clearance need, which at 15° reach clearance·(cos θ + sin θ) past the plain rectangle.
+    expect(minZ()).toBeCloseTo(MODULAR_WALL_CLEARANCE * (Math.cos(THETA) + Math.sin(THETA)), 6);
   });
 
   it('removing the end module near a wall leaves the remaining members where they were', () => {
@@ -475,6 +476,31 @@ describe('load and setRoom (§3.2)', () => {
     expect(compOf()!.position.x).toBeLessThan(2.2);
     expect(sceneItem('g1').position.x).toBeLessThan(lampX);
     expect(issueCodes()).not.toContain('BLOCK:COMPOSITION_LAYOUT_MISMATCH');
+  });
+
+  it('MOD-7 7a-5: setRoom moving a wall flush to a group re-clamps it 5 mm off that wall', () => {
+    const rect = compositionBounds(compOf()!, rev)!.rect;
+    // The right wall moved onto the group's module footprints: they still fit, the clearance does not.
+    state().setRoom({ ...baseRoom, floorPolygon: rectangularRoomPolygon(rect.maxX, 6) });
+    const after = compositionBounds(compOf()!, rev)!.rect;
+    expect(after.maxX).toBeLessThanOrEqual(rect.maxX - MODULAR_WALL_CLEARANCE + 1e-6);
+    expect(after.maxX).toBeGreaterThan(rect.maxX - MODULAR_WALL_CLEARANCE - 0.002);
+    expect(issueCodes().filter((c) => c.startsWith('BLOCK'))).toEqual([]);
+  });
+
+  it('MOD-7 7a-5: a room edit that does not take the clearance away leaves a group flush to a wall untouched', () => {
+    // Stored flush against the back wall (placed before the clearance).
+    const first = storedGroup();
+    const rect = compositionBounds(first.comp, rev)!.rect;
+    loadGroup(storedGroup(undefined, { x: first.comp.position.x, z: first.comp.position.z - rect.minZ }).scene);
+    expect(compositionBounds(compOf()!, rev)!.rect.minZ).toBeCloseTo(0, 9);
+    const before = positions();
+    // Unrelated edit: the polygon is unchanged.
+    state().setRoom({ ...baseRoom, ceilingHeight: 2.8 });
+    expect(positions()).toEqual(before);
+    // A wall elsewhere moves: the group was already flush, so this edit did not take its clearance away.
+    state().setRoom({ ...baseRoom, floorPolygon: rectangularRoomPolygon(7, 6) });
+    expect(positions()).toEqual(before);
   });
 
   it('setRoom leaves a group that still fits exactly where it is', () => {

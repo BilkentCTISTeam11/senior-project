@@ -30,6 +30,8 @@ export type RaisedDraft =
 
 const RECT_KEYS = ['x', 'z', 'width', 'depth', 'elevation'] as const;
 export const cmText = (metres: number) => String(Math.round(metres * 100));
+/** LV-8d-3: a slab thickness in cm to one decimal (3.5 stays 3.5; 3 stays 3), so a stored 35 mm survives an edit of a neighbour field. */
+export const cmText1 = (metres: number) => String(Math.round(metres * 1000) / 10);
 
 export const rectDraftFromArea = (area: RaisedArea): RectDraft => ({
   id: area.id,

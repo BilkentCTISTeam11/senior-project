@@ -9,6 +9,7 @@ import { AppConfigService } from '../config/app-config.service';
 import { Prisma, ReviewStatus, Role } from '../generated/prisma/client';
 import { MailService } from '../mail/mail.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { purgeSurfaceData } from '../capture/room-match/surface-purge';
 import { PerUserRateCounter } from '../rate-limit/per-user-throttle';
 import { ReviewsService } from '../reviews/reviews.service';
 import { ConsentEvidenceService } from './consent-evidence.service';
@@ -145,7 +146,7 @@ export class AccountDeletionService implements OnApplicationBootstrap, OnApplica
 
     // 3. Content, in one short transaction: reviews and questions are removed (and the rating counters follow), what the person
     //    wrote to stores is blanked, public share links and copy invites are gone, favourites too, analytics and security logs
-    //    lose their link to the account, rooms and designs are soft-deleted (the 30-day shell, then cascade).
+    //    lose their link to the account, rooms and designs are soft-deleted (the 30-day shell, then cascade), buildings are hard-deleted at once (P3-8a).
     if (!row.contentRemovedAt) {
       await this.prisma.$transaction(
         async (tx) => {
@@ -165,8 +166,20 @@ export class AccountDeletionService implements OnApplicationBootstrap, OnApplica
           await tx.designCopyInvite.deleteMany({ where: { createdById: userId } });
           await tx.favorite.deleteMany({ where: { userId } });
           await tx.interactionEvent.updateMany({ where: { userId }, data: { userId: null } });
+          // P3-7 Rev 4: a home design set's name is the person's text; sets are soft-deleted with the designs and cascade with the user at the hard delete.
+          // A set the person deleted earlier is blanked too (its row stays until then).
+          await tx.homeDesign.updateMany({ where: { userId, deletedAt: null }, data: { deletedAt: now, name: '' } });
+          await tx.homeDesign.updateMany({ where: { userId, deletedAt: { not: null }, name: { not: '' } }, data: { name: '' } });
+          // After the set step on purpose: an ensure-member holds its set row until it commits, so the set update above waits for it and this
+          // statement (a new READ COMMITTED snapshot) then sees the member it inserted; the other order would leave that member live.
           await tx.design.updateMany({ where: { userId, deletedAt: null }, data: { deletedAt: now } });
-          await tx.room.updateMany({ where: { userId, deletedAt: null }, data: { deletedAt: now } });
+          await tx.room.updateMany({ where: { userId, deletedAt: null }, data: { deletedAt: now, detectionSummary: Prisma.DbNull } }); // M9-4 P3: the lane summary goes with the content
+          await purgeSurfaceData(tx, userId); // M9-4 P3 review S2: the lane copies in the match proposals and the `s-` review answers go with the summary
+          // P3-8a §4: building names, unit numbers and deed areas must not survive the anonymisation (the User cascade only fires at the hard delete).
+          // Units (with their level mappings) go first: a plain cascade deletes the levels before the mappings and the mapping's
+          // NO ACTION foreign key to the level then fails (23503), the same order as BuildingsService.remove.
+          await tx.buildingUnit.deleteMany({ where: { building: { userId } } });
+          await tx.building.deleteMany({ where: { userId } });
           await tx.accountDeletion.update({ where: { userId }, data: { contentRemovedAt: now } });
         },
         { timeout: 60_000, maxWait: 10_000 },

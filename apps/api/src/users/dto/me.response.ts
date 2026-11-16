@@ -5,6 +5,7 @@ import { type MeResponse } from '../users.controller';
 type MeVendor = NonNullable<MeResponse['vendor']>;
 type Consent = MeResponse['consents'][number];
 type ConsentRequirements = MeResponse['consentRequirements'];
+type ObjectCaptureConsent = MeResponse['objectCaptureConsent'];
 
 export class MeVendorResponse implements MeVendor {
   @ApiProperty({ type: String }) id!: string;
@@ -28,6 +29,11 @@ export class ConsentRequirementsResponse implements ConsentRequirements {
   @ApiProperty({ type: 'integer' }) TRAINING!: number;
 }
 
+export class ObjectCaptureConsentResponse implements ObjectCaptureConsent {
+  @ApiProperty({ type: 'integer', description: 'Oldest OBJECT_CAPTURE text version an upload may carry' }) required!: number;
+  @ApiProperty({ type: 'integer', description: 'Current OBJECT_CAPTURE text version' }) latest!: number;
+}
+
 export class MeResponseDto implements MeResponse {
   @ApiProperty({ type: String }) id!: string;
   @ApiProperty({ type: String }) email!: string;
@@ -43,4 +49,5 @@ export class MeResponseDto implements MeResponse {
   @ApiProperty({ type: UserEntitlementsResponse }) entitlements!: UserEntitlementsResponse;
   @ApiProperty({ type: ConsentResponse, isArray: true }) consents!: ConsentResponse[];
   @ApiProperty({ type: ConsentRequirementsResponse }) consentRequirements!: ConsentRequirementsResponse;
+  @ApiProperty({ type: ObjectCaptureConsentResponse }) objectCaptureConsent!: ObjectCaptureConsentResponse;
 }

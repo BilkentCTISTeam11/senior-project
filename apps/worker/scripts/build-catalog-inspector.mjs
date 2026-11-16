@@ -81,7 +81,7 @@ const result = await build({
 for (const input of Object.keys(result.metafile.inputs)) {
   const path = relative(root, resolve(root, input)).replaceAll('\\', '/');
   if (
-    !/^(?:apps\/worker\/src\/(?:catalog\/[^/]+\.ts|glb\.ts)|packages\/catalog-manifest\/src\/[^/]+\.ts|packages\/jobs\/src\/index\.ts|node_modules\/.*\/zod\/)/.test(
+    !/^(?:apps\/worker\/src\/(?:catalog\/[^/]+\.ts|glb\.ts)|packages\/catalog-manifest\/src\/[^/]+\.ts|packages\/jobs\/src\/(?:index|room-match-population)\.ts|node_modules\/.*\/zod\/)/.test(
       path,
     ) ||
     path.endsWith('.test.ts')

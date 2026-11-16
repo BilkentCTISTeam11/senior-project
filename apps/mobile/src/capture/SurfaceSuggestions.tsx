@@ -13,8 +13,8 @@ import { Button, Card } from '../ui';
 import { announce } from '../ui/announce';
 import { MAX_FONT_SCALE } from '../ui/fontScale';
 import { readSurfaceCrop } from './objectCrops';
-import { dismissSurfaceRow, setSurfaceFocus, useCaptureStore } from './store';
-import { surfaceItemPlaces, surfaceMarkers, surfaceRowSlug, surfaceRowSlugFor, surfaceRows, type SurfaceItemPlace, type SurfaceObject } from './surfaceLane';
+import { dismissSurfaceRow, setSurfaceFocus, setSurfaceShown, useCaptureStore } from './store';
+import { surfaceItemPlaces, surfaceMarkers, surfaceRowSlug, surfaceRows, type SurfaceItemPlace, type SurfaceObject } from './surfaceLane';
 import type { SurfaceSuggestion } from './types';
 
 /** The sentence for where an item stood ("kanepenin üstünde", "yatakta", "konumu bulunamadı"), from the RoomPlan object categories. */
@@ -152,7 +152,7 @@ function SurfaceCard({ ownerKey, rawScanId, disabled, photos = false, onShowPlan
   const focusedCls = useCaptureStore((state) => state.surfaceFocus);
   const meta = useCaptureStore((state) => state.meta);
   const surfaceDismissed = useCaptureStore((state) => state.surfaceDismissed);
-  const slugOf = (row: SurfaceSuggestion) => surfaceRowSlugFor(row, objects);
+  const slugOf = (row: SurfaceSuggestion) => surfaceRowSlug(row);
   const candidates = surfaceRows({ meta, surfaceDismissed }).filter((row) => slugOf(row));
   const slugs = [...new Set(candidates.map((row) => slugOf(row)!))];
   const counts = useSlugCounts(slugs);
@@ -169,6 +169,10 @@ function SurfaceCard({ ownerKey, rawScanId, disabled, photos = false, onShowPlan
     focus(next.target === 'header' ? header.current : nodes.current.get(next.target));
     announce(next.message);
   }, [signature]);
+  // M9-1f B1: only the rows the user could see (and dismiss) may go into the capture's detection summary.
+  // While the catalogue counts load no row is shown, so `surfaceShown` is empty: a Save in that window sends no summary and no keys (it degrades to the
+  // unkeyed B2 hand-off; accepted, the counts normally arrive long before the user reaches Save).
+  useEffect(() => { setSurfaceShown(signature ? signature.split('|') : []); }, [signature]);
   if (!rows.length) return null;
   return <Card testID="capture-surface" style={{ gap: spacing[3] }}>
     <Text ref={header} testID="capture-surface-header" accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.surface.title')}</Text>

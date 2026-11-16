@@ -4,7 +4,7 @@ import { Text } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { colors } from '../../theme';
 import { MAX_FONT_SCALE } from '../../ui/fontScale';
-import { cardOf, Choice, entryOf, EPS, round3, SectionBox, Stepper, SwitchRow } from './controls';
+import { cardOf, Choice, entryOf, EPS, round3, SectionBox, Stepper } from './controls';
 import { WellOptionPicture, type WellOptionMode } from './StairDiagrams';
 
 const pic = (mode: WellOptionMode) => (color: string) => <WellOptionPicture mode={mode} color={color} />;
@@ -49,7 +49,6 @@ export function GozSection({ view, dispatch }: Props) {
     </>}
     {w.mode === 'INFILL' && infill && <>
       {infill.kind === 'LOW_WALL' && n('infill-height', L('goz.height'), cm(infill.height ?? 0.9), 0.3, 1.2, infill.height ?? 0.9, 0.05, (v) => ({ type: 'setInfill', height: v }))}
-      {infill.kind === 'LOW_WALL' && <SwitchRow id="infill-handrail" label={L('goz.handrailOnTop')} value={infill.handrailOnTop ?? false} onChange={(value) => dispatch({ type: 'setInfill', handrailOnTop: value })} />}
     </>}
   </SectionBox>;
 }

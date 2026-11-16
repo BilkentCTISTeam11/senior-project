@@ -205,7 +205,7 @@ export function IssuePills() {
             }}
             className={cn(
               // A 32 px pill with a 44 px hit area: the transparent ::after band reaches 6 px above and below.
-              "pointer-events-auto relative min-h-8 max-w-full rounded-full px-3 py-1 text-left text-xs font-medium text-white shadow after:absolute after:inset-x-0 after:-inset-y-1.5 after:content-[''] motion-safe:transition-opacity motion-safe:duration-300",
+              "pointer-events-auto relative min-h-8 max-w-full max-md:max-w-[calc(100%-3.75rem)] max-md:self-start rounded-full px-3 py-1 text-left text-xs font-medium text-white shadow after:absolute after:inset-x-0 after:-inset-y-1.5 after:content-[''] motion-safe:transition-opacity motion-safe:duration-300",
               issue.severity === 'BLOCK' ? 'bg-danger-600' : 'bg-warning-800',
               'focus-visible:outline-2 focus-visible:outline-offset-[-4px] focus-visible:outline-white',
               gone ? 'pointer-events-none opacity-0' : 'opacity-100 motion-safe:animate-toast-in',

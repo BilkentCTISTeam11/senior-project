@@ -214,6 +214,9 @@ export class ModularPublicProductResponse {
   @ApiProperty() id!: string;
   @ApiProperty() name!: string;
   @ApiProperty() price!: number;
+  @ApiProperty({ description: 'MOD-9a: catalogue width, metres.' }) width!: number;
+  @ApiProperty({ description: 'MOD-9a: catalogue depth, metres.' }) depth!: number;
+  @ApiProperty({ description: 'MOD-9a: catalogue height, metres (the configurator preview box height).' }) height!: number;
   @ApiProperty({ type: String, nullable: true }) thumbnail!: string | null;
   @ApiProperty({ type: String, nullable: true }) glb!: string | null;
   @ApiProperty({ type: String, nullable: true }) mobileGlb!: string | null;

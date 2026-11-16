@@ -59,6 +59,8 @@ export const RECESS_ISSUE_REASONS = [
   'recess-host-disabled',
   'recess-wall-host',
   'recess-overlap',
+  // LV-8d-3: a thin slab (cloud area, cove lip) takes no recessed spot
+  'recess-slab',
   'cutout-size',
   'cutout-limit',
 ] as const;

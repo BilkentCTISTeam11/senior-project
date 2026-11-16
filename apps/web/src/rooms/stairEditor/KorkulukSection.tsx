@@ -59,6 +59,14 @@ export function KorkulukSection({ d, v, request, disabled }: SectionProps) {
             onChange={(value) => request({ type: 'setWallHandrail', value })} />
         </>
       )}
+      {/* The rail on top of a low well wall is its own choice (kept when the wall handrail is None): next to the wall handrail, with a hint. */}
+      {d.type === 'U' && v.well.mode === 'INFILL' && v.well.infill?.kind === 'LOW_WALL' && (
+        <div className="space-y-0.5">
+          <Check id="infill-handrail" label={e('handrailOnTop')} checked={v.well.infill.handrailOnTop ?? false} disabled={disabled}
+            onChange={(handrailOnTop) => request({ type: 'setInfill', handrailOnTop })} />
+          <p data-testid="stair-infill-handrail-hint" className="text-xs text-ink-500">{e('handrailOnTopHint')}</p>
+        </div>
+      )}
       <Radios name="newel-at" label={e('newelAt')} value={r.newel.at} disabled={disabled}
         options={NEWEL.filter((k) => !curved || k === 'NONE' || k === 'START').map((k) => ({ value: k, ...cardOf(t, `NEWEL_${k}` as 'NEWEL_NONE') }))}
         onChange={(at) => request({ type: 'setNewel', at })} />

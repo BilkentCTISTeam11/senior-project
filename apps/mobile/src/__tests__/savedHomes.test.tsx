@@ -21,6 +21,7 @@ jest.mock('react-native-gesture-handler', () => jest.requireActual('../test-util
 jest.mock('react-native-reanimated', () => jest.requireActual('../test-utils/gestureMocks').reanimatedMock());
 jest.mock('react-native-worklets', () => jest.requireActual('../test-utils/gestureMocks').workletsMock());
 jest.mock('../capabilities', () => ({ capabilityClass: 'A' }));
+jest.mock('../api/serverCapabilities', () => ({ ...jest.requireActual('../api/serverCapabilities'), useServerCapability: () => false })); // P3-8a R3-8: the Rooms tab reads `/health` for the buildings row; no real request here
 jest.mock('../api/client', () => ({ client: { GET: jest.fn(), PATCH: jest.fn(), DELETE: jest.fn() }, useMe: jest.fn() }));
 jest.mock('expo-router', () => ({
   router: { push: jest.fn(), back: jest.fn() }, Redirect: () => null, useLocalSearchParams: jest.fn(),
@@ -158,7 +159,7 @@ describe('home screen', () => {
     await waitFor(() => expect(screen.getByTestId('home-level-l1')).toBeTruthy());
     expect(screen.getByRole('header', { name: 'Ground' })).toBeTruthy();
     expect(screen.getByRole('header', { name: 'Upstairs' })).toBeTruthy();
-    expect(screen.getByText('Living room · 12.0 m² · 1 door links')).toBeTruthy();
+    expect(screen.getByText('Living room · 12.0 m² (net area from scan) · 1 door links')).toBeTruthy();
     expect(screen.getByText("This room can't be opened")).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Bedroom/ })).toBeNull();
     await fireEvent.press(screen.getByRole('button', { name: /Atelier/ }));

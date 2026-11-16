@@ -35,7 +35,7 @@ vi.mock('../../admin/modular.api', () => ({
 }));
 vi.mock('../../catalog/categories.api', () => ({
   useCategoryTree: () => ({
-    data: [{ id: 'root', name: 'Mobilya', nameEn: null, slug: 'mobilya', depth: 0, productCount: 0, children: [{ id: 'mk', name: 'Modüler kanepe', nameEn: null, slug: 'moduler-kanepe', depth: 1, productCount: 0, children: [{ id: 'mk2', name: 'Köşe', nameEn: null, slug: 'kose', depth: 2, productCount: 0, children: [] }] }] }],
+    data: [{ id: 'root', name: 'Mobilya', nameEn: null, slug: 'mobilya', depth: 0, productCount: 0, children: [{ id: 'mk', name: 'Modüler kanepe', nameEn: null, slug: 'moduler-kanepe', depth: 1, productCount: 0, children: [{ id: 'mk2', name: 'Köşe', nameEn: null, slug: 'kose', depth: 2, productCount: 0, children: [] }] }, { id: 'dp', name: 'Depolama', nameEn: null, slug: 'depolama', depth: 1, productCount: 0, children: [{ id: 'dp2', name: 'Kitaplık', nameEn: null, slug: 'kitaplik', depth: 2, productCount: 0, children: [] }] }] }],
   }),
 }));
 vi.mock('../../api/client', async () => (await import('../../admin/modular/testClientMock')).clientMock);
@@ -90,9 +90,40 @@ it('the create form derives the slug from the name, offers the moduler-kanepe su
   expect([...host.querySelectorAll('#mod-new-cat option')].map((o) => o.textContent)).toEqual(['Modüler kanepe', '— Köşe']);
   expect(submit.disabled).toBe(false);
   act(() => void host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
-  expect(mocks.create.mock.calls[0]![0]).toEqual({ vendorId: 'v1', name: 'Çok Güzel Köşe', slug: 'cok-guzel-kose', categoryId: 'mk' });
+  expect(mocks.create.mock.calls[0]![0]).toEqual({ vendorId: 'v1', name: 'Çok Güzel Köşe', slug: 'cok-guzel-kose', categoryId: 'mk', kind: 'SOFA' });
   act(() => mocks.create.mock.calls[0]![1].onSuccess({ id: 'new-id' }));
   expect(host.textContent).toBe('DETAIL');
+});
+
+it('MOD-9c: the kind radio (Kanepe default) switches the category tree to depolama and submits kind STORAGE', async () => {
+  act(() => root.render(
+    <MemoryRouter initialEntries={['/admin/modular-systems/new']}>
+      <Routes>
+        <Route path="/admin/modular-systems/new" element={<AdminModularNewPage />} />
+      </Routes>
+    </MemoryRouter>,
+  ));
+  const radio = (kind: string) => host.querySelector<HTMLInputElement>(`[data-testid="kind-${kind}"]`)!;
+  const options = () => [...host.querySelectorAll<HTMLOptionElement>('#mod-new-cat option')].map((o) => o.textContent);
+  expect(radio('SOFA').checked).toBe(true);
+  expect(radio('SOFA').parentElement!.textContent).toBe('admin.modular.create.kindSofa');
+  expect(radio('STORAGE').parentElement!.textContent).toBe('admin.modular.create.kindStorage');
+  expect(host.querySelector('legend')!.textContent).toBe('admin.modular.create.kind');
+  type(host.querySelector<HTMLSelectElement>('#mod-new-cat')!, 'mk2');
+  click(radio('STORAGE'));
+  expect(radio('STORAGE').checked).toBe(true);
+  expect(options()).toEqual(['Depolama', '— Kitaplık']);
+  // The sofa category picked before is dropped: the storage root is preselected.
+  expect(host.querySelector<HTMLSelectElement>('#mod-new-cat')!.value).toBe('dp');
+  type(host.querySelector<HTMLInputElement>('input[aria-label="admin.modular.vendor.search"]')!, 'bag');
+  await sleep(300);
+  click(button('Bagley Mobilya'));
+  type(host.querySelector<HTMLInputElement>('#mod-new-name')!, 'Iris CX');
+  type(host.querySelector<HTMLSelectElement>('#mod-new-cat')!, 'dp2');
+  act(() => void host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+  expect(mocks.create.mock.calls[0]![0]).toEqual({ vendorId: 'v1', name: 'Iris CX', slug: 'iris-cx', categoryId: 'dp2', kind: 'STORAGE' });
+  click(radio('SOFA'));
+  expect(options()).toEqual(['Modüler kanepe', '— Köşe']);
 });
 
 it('pending mapping changes survive a tab switch, and leaving the page with them asks first', () => {

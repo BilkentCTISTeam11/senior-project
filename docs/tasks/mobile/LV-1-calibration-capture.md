@@ -197,6 +197,9 @@ Metro 8083 is theirs). No Release build in the shared worktree.
 
 ## 6. Device run (owner, after LV-1a/b are on the phone)
 
+> 2026-11-13: the run plan is extended with stair cases and two grid additions in
+> `LV-1c-grid-additions-stair-probe.md` §4; when that build is on the phone its table replaces the one below.
+
 Single-room capture, detector off, phone cool (`nominal`) at the start. Before the run, the RoomPlan window freezes
 `apps/mobile/src` saves and dist rebuilds (a Metro reload voids a scan).
 

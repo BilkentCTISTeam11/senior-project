@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { spaceToHome, type Vec2 } from '@keyif/scene-schema';
+import { rotateY, spaceToHome, type StairParams, type Vec2 } from '@keyif/scene-schema';
 import type { MeshData } from './extrude';
 import { homeDollhouse, type DollhouseInput, type DollhouseSpace } from './homeDollhouse';
 import { homePlan } from './homePlan';
+import { polygonsOverlapArea } from './geometry';
 import { homeStairs } from './homeStairs';
 import { stairLayout } from './stairs';
-import { STAIRWELL_HEADROOM, STAIRWELL_MARGIN, STAIRWELL_SLAB, stairwellOpening } from './stairwell';
+import { STAIRWELL_COLLINEAR_ANGLE, STAIRWELL_HEADROOM, STAIRWELL_MARGIN, STAIRWELL_MIN_EDGE, STAIRWELL_SLAB, cleanOpeningRing, stairwellOpening } from './stairwell';
 
 const rect = (x0: number, z0: number, x1: number, z1: number): Vec2[] => [[x0, z0], [x1, z0], [x1, z1], [x0, z1]];
 // 14 risers of 0.2 on 2.8 m: tread k (1-based) is at y 0.2 k, from u = (k - 1) 0.25 to 0.25 k. Limit: y > 2.8 - 0.2 - 2.1 = 0.5.
@@ -98,6 +99,89 @@ describe('stairwellOpening', () => {
     const mz = (f1t.polygon.reduce((s, p) => s + p[1], 0) / 4 + f2t.polygon.reduce((s, p) => s + p[1], 0) / 4) / 2;
     expect(inside(o[0]!, mx, mz)).toBe(true);
     expect(inside(o[0]!, (last.polygon[0]![0] + last.polygon[2]![0]) / 2, (last.polygon[0]![1] + last.polygon[2]![1]) / 2)).toBe(true);
+  });
+});
+
+// ---- frame independence (finding F1 of the home corpus) -------------------------------------------------------------------
+describe('stairwellOpening: the opening of a rigidly moved stair is the moved opening', () => {
+  const U = { ...params, type: 'U', turn: 'LEFT', flightSplit: 7 } as unknown as StairParams;
+  const cases: [string, StairParams][] = [
+    ['straight', params as unknown as StairParams],
+    ['L left', { ...params, type: 'L', turn: 'LEFT', flightSplit: 7 } as unknown as StairParams],
+    ['L right', { ...params, type: 'L', turn: 'RIGHT', flightSplit: 7 } as unknown as StairParams],
+    ['U left', U],
+    ['U right', { ...U, turn: 'RIGHT' } as unknown as StairParams],
+    ['L with winders', { ...params, type: 'L', turn: 'LEFT', flightSplit: 8, landing: { kind: 'WINDERS', winderCount: 3 } } as unknown as StairParams],
+  ];
+  const perimeter = (r: Vec2[]) => r.reduce((a, p, i) => a + Math.hypot(r[(i + 1) % r.length]![0] - p[0], r[(i + 1) % r.length]![1] - p[1]), 0);
+  const sine = (r: Vec2[], i: number) => {
+    const a = r[(i + r.length - 1) % r.length]!, p = r[i]!, b = r[(i + 1) % r.length]!;
+    const u = [p[0] - a[0], p[1] - a[1]], v = [b[0] - p[0], b[1] - p[1]];
+    return Math.abs(u[0]! * v[1]! - u[1]! * v[0]!) / (Math.hypot(u[0]!, u[1]!) * Math.hypot(v[0]!, v[1]!));
+  };
+  const at = (p: StairParams, origin: Vec2, direction: number) => stairwellOpening(stairLayout({ ...p, origin, direction } as StairParams, 0, 2.8), 2.8);
+  for (const [name, p] of cases) {
+    it(`${name}: 16 angles x 3 shifts give one simple ring with the vertices, perimeter and area of the unmoved opening`, () => {
+      const ref = at(p, [0, 0], 0);
+      expect(ref).toHaveLength(1);
+      const r0 = ref[0]!;
+      expect(r0.length).toBeGreaterThanOrEqual(4);
+      // The clean outline: no redundant collinear vertex, no vertex within the minimum edge of its neighbour.
+      r0.forEach((q, i) => expect(sine(r0, i), `${name} vertex ${i}`).toBeGreaterThan(STAIRWELL_COLLINEAR_ANGLE));
+      r0.forEach((q, i) => expect(Math.hypot(r0[(i + 1) % r0.length]![0] - q[0], r0[(i + 1) % r0.length]![1] - q[1])).toBeGreaterThanOrEqual(STAIRWELL_MIN_EDGE));
+      for (let k = 0; k < 16; k++) {
+        const theta = 0.05 + (k * 2 * Math.PI) / 16;
+        for (const o of [[0, 0], [13.7, -8.4], [-61.3, 47.9]] as Vec2[]) {
+          const got = at(p, o, theta);
+          const pose = `theta ${theta.toFixed(4)}, origin ${o}`;
+          expect(got, pose).toHaveLength(1);
+          const r = got[0]!;
+          expect(r.length, `vertices (${pose})`).toBe(r0.length);
+          expect(Math.abs(perimeter(r) - perimeter(r0)), `perimeter (${pose})`).toBeLessThanOrEqual(1e-3);
+          expect(Math.abs(ringArea(r) - ringArea(r0)), `area (${pose})`).toBeLessThanOrEqual(1e-4);
+          // The same vertices: the unmoved ones turned and shifted (the ring may start elsewhere).
+          for (const q of r0) {
+            const [x, z] = rotateY(q, theta);
+            expect(r.some((w) => Math.hypot(w[0] - (x + o[0]), w[1] - (z + o[1])) < 1e-5), `vertex ${q} (${pose})`).toBe(true);
+          }
+          r.forEach((q, i) => expect(sine(r, i), `collinear vertex ${i} (${pose})`).toBeGreaterThan(STAIRWELL_COLLINEAR_ANGLE));
+        }
+      }
+    });
+  }
+  it('an axis-aligned stair is not perturbed: the values are the decimals of the geometry', () => {
+    const r = at(params as unknown as StairParams, [1, 1.5], 0)[0]!;
+    for (const q of r) for (const v of q) expect(Math.abs(v * 1e7 - Math.round(v * 1e7))).toBeLessThan(1e-6);
+  });
+  it('the well exclusion runs in the same frame: a well turned with the stair cuts the same area and keeps the ring count', () => {
+    const well = (theta: number, o: Vec2): Vec2[] => ([[2.0, 0.2], [2.7, 0.2], [2.7, 0.6], [2.0, 0.6]] as Vec2[]).map(([x, z]) => { const [a, b] = rotateY([x, z], theta); return [a + o[0], b + o[1]] as Vec2; });
+    const cut = (theta: number, o: Vec2) => stairwellOpening(stairLayout({ ...(U as object), origin: o, direction: theta } as StairParams, 0, 2.8), 2.8, { exclude: [well(theta, o)] });
+    const plain = at(U, [0, 0], 0);
+    const ref = cut(0, [0, 0]);
+    const refArea = ref.reduce((a, r) => a + ringArea(r), 0);
+    expect(refArea).toBeLessThan(plain.reduce((a, r) => a + ringArea(r), 0) - 0.1); // the well really takes a notch out of the corner (0.15 m2)
+    for (const [theta, o] of [[0.7, [13.7, -8.4]], [2.3, [-61.3, 47.9]], [-1.1, [0, 0]]] as [number, Vec2][]) {
+      const got = cut(theta, o);
+      expect(got.map((r) => r.length), `theta ${theta}`).toEqual(ref.map((r) => r.length));
+      expect(Math.abs(got.reduce((a, r) => a + ringArea(r), 0) - refArea), `theta ${theta}`).toBeLessThanOrEqual(1e-4);
+    }
+  });
+});
+
+describe('cleanOpeningRing', () => {
+  it('removes collinear vertices, repeats and spikes, and nothing else', () => {
+    const sq: Vec2[] = [[0, 0], [1, 0], [2, 0], [2, 0], [2, 1], [2, 2], [1, 2], [0, 2], [0, 1]];
+    expect(cleanOpeningRing(sq)).toEqual([[0, 0], [2, 0], [2, 2], [0, 2]]);
+    // A zero-width spike: the outline runs out to (3, 0) and back.
+    expect(cleanOpeningRing([[0, 0], [2, 0], [3, 0], [2, 0], [2, 2], [0, 2]])).toEqual([[0, 0], [2, 0], [2, 2], [0, 2]]);
+  });
+  it('keeps a real corner and a real short step', () => {
+    const step: Vec2[] = [[0, 0], [2, 0], [2, 1], [1, 1], [1, 1.05], [0, 1.05]];
+    expect(cleanOpeningRing(step)).toHaveLength(6);
+  });
+  it('a vertex within the minimum edge of its neighbour goes; one at twice that stays', () => {
+    expect(cleanOpeningRing([[0, 0], [1, 0], [1, STAIRWELL_MIN_EDGE / 2], [1, 1], [0, 1]]).length).toBe(4);
+    expect(cleanOpeningRing([[0, 0], [1, 0], [1, STAIRWELL_MIN_EDGE * 2], [1.1, 1], [0, 1]]).length).toBe(5);
   });
 });
 
@@ -229,13 +313,19 @@ describe('homeDollhouse stairwell cut', () => {
     expect(upper(d2, 'b').parts.raisedTops).toEqual(base.raisedTops);
     expect(upper(d2, 'b').parts.raisedRisers).toEqual(base.raisedRisers);
   });
-  it('a polygon raised area is cut with the same corners extrude uses (its rectangle)', () => {
+  // LV-8a: a polygon counts without a split now, so the top is the polygon (a triangle of area 1), not its rectangle.
+  it('a polygon raised area is cut with the same outline extrude uses (its polygon)', () => {
     const ra = { id: 'ra', x: 2, z: 0.5, width: 1, depth: 2, elevation: 0.15, polygon: [[2, 0.5], [3, 0.5], [2.5, 2.5]] };
     const sps = (_x: boolean) => [sp('a', 'L0', big), sp('b', 'L1', big, {}, { raisedAreas: [ra] })];
     const d = homeDollhouse(home(sps(true)));
     const base = upper(noStair(sps(true)), 'b').parts;
-    expect(meshArea(base.raisedTops[0]!)).toBeCloseTo(2, 5); // uncut top = the rectangle
-    expect(meshArea(upper(d, 'b').parts.raisedTops[0]!)).toBeCloseTo(1, 5);
+    expect(meshArea(base.raisedTops[0]!)).toBeCloseTo(1, 5); // uncut top = the triangle
+    // expected = triangle (area 1) minus its overlap with the opening rings, computed with the independent overlap helper
+    const rings = homeStairs(home(sps(true)) as never)[0]!.stairwell as Vec2[][];
+    const triangle = ra.polygon as Vec2[];
+    const removed = rings.reduce((sum, ring) => sum + polygonsOverlapArea(triangle, ring), 0);
+    expect(removed).toBeGreaterThan(0);
+    expect(meshArea(upper(d, 'b').parts.raisedTops[0]!)).toBeCloseTo(1 - removed, 5);
   });
   it('a hole through a raised platform: the strip starts at the platform elevation', () => {
     const ra = { id: 'ra', x: 2, z: 0.5, width: 1, depth: 2, elevation: 0.15 };

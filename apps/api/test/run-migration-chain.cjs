@@ -22,7 +22,8 @@
  *     catalog_source_products source/key CHECKs and the catalog_source_textures CHECKs; kind immutability, spec
  *     consistency at commit, object-only associations, commercial shape, dimensions, targets, paint, delete guard,
  *     content version), including an autocommit SURFACE insert, which must be refused.
- *     MOD-1b: the modular system, revision and mapping guards of 20261104140000 (s3ModularSystems).
+ *     MOD-1b: the modular system, revision and mapping guards of 20261104140000 (s3ModularSystems); MOD-9a: the STORAGE kind of
+ *     20261114120000 (accepted, WARDROBE still refused, kind immutable).
  *  S4 drift: `prisma migrate diff --from-migrations ... --to-schema ... --exit-code` through a shadow database
  *     (`datasource.shadowDatabaseUrl` of a CI-only config; Prisma 7 has no --shadow-database-url flag). It cannot see
  *     CHECKs or triggers, so it complements S3.
@@ -32,6 +33,7 @@
  *     other seeding migrations would otherwise leave fresh and upgraded databases with different rules. It also proves that the
  *     alignment migration 20261029100000_capture_rules_align_v2 moves only rows that still hold the exact M8-20 values.
  *
+ *     CV2-24 4c: the drape/fold columns and CHECKs of 20261114120000 (s3AssetDrape).
  *  S7 P3-0 homes backfill: migrations before 20261111090000_homes, then rooms/designs/a template/an orphan, then the homes
  *     migration; checks the one-room homes (ids reuse rooms.id), design home_id, skipped template/orphan and the user
  *     cascade. S7b: an unlinkable design (owned template room) must make the DO $$ assertion abort the whole migration.
@@ -517,8 +519,68 @@ async function s3(name) {
     count += await s3CurtainSpecs(client, refused, accepted);
     count += await s3ConfigTemplates(client, refused, accepted);
     count += await s3ModularSystems(client, refused, accepted);
+    count += await s3AssetDrape(client);
   } finally { await client.end(); }
   record('S3 row-level contract', 'ok', `${count} cases`);
+}
+
+/**
+ * CV2-24 step 4c: the drape and fold columns of 20261114120000_catalog_asset_drape. Boundary values are accepted; a partial drape set, a
+ * partial fold set, a fold without drape, NaN/Infinity, version 0, out-of-range numbers and `down >= bounds_height` are refused. Every accepted
+ * case resets the row inside its own transaction, so the cases do not depend on each other.
+ */
+async function s3AssetDrape(client) {
+  const has = (await client.query("SELECT 1 FROM information_schema.columns WHERE table_name = 'assets_3d' AND column_name = 'drape_version'")).rowCount;
+  if (!has) throw new Error('s3AssetDrape: assets_3d.drape_version is missing after the head migration');
+  let cases = 0;
+  const refused = async (...args) => { await expectRefused(client, ...args); cases++; };
+  const accepted = async (...args) => { await expectAccepted(client, ...args); cases++; };
+  const ID = "'chain-drape'";
+  await client.query(`INSERT INTO assets_3d (id, product_id, tier, source_format, bounds_height, updated_at) VALUES (${ID}, 'chain-obj', 'TIER1_TEAM', 'GLB', 0.5, now())`);
+  const DRAPE = (over = {}) => {
+    const v = { drape_version: 1, drape_side: 0.055, drape_foot: 0.055, drape_down: 0.26, drape_ref_w: 1.0, drape_ref_l: 2.0, ...over };
+    return Object.entries(v).map(([k, x]) => `${k} = ${x}`).join(', ');
+  };
+  const FOLD = (over = {}) => {
+    const v = { fold_glb_url: "'u'", fold_mobile_glb_url: "'m'", fold_bounds_width: 1.1, fold_bounds_depth: 0.6, fold_bounds_height: 0.2, fold_triangle_count: 100, fold_file_size: 1000, ...over };
+    return Object.entries(v).map(([k, x]) => `${k} = ${x}`).join(', ');
+  };
+  const RESET = `UPDATE assets_3d SET drape_version = NULL, drape_side = NULL, drape_foot = NULL, drape_down = NULL, drape_ref_w = NULL, drape_ref_l = NULL, fold_glb_url = NULL, fold_mobile_glb_url = NULL, fold_bounds_width = NULL, fold_bounds_depth = NULL, fold_bounds_height = NULL, fold_triangle_count = NULL, fold_file_size = NULL WHERE id = ${ID}`;
+  const set = (assignments) => `UPDATE assets_3d SET ${assignments} WHERE id = ${ID}`;
+  await accepted('a flat asset has no drape columns', [RESET]);
+  await accepted('drape at the lower bounds', [set(DRAPE({ drape_side: 0, drape_foot: 0, drape_down: 0.01, drape_ref_w: 0.5, drape_ref_l: 0.5 })), RESET]);
+  await accepted('drape at the upper bounds (down = 0.49 < bounds_height 0.5)', [set(DRAPE({ drape_side: 0.35, drape_foot: 0.35, drape_down: 0.49, drape_ref_w: 2.5, drape_ref_l: 2.5 })), RESET]);
+  await accepted('drape and fold together', [set(`${DRAPE()}, ${FOLD()}`), RESET]);
+  await accepted('fold at the upper bounds', [set(`${DRAPE()}, ${FOLD({ fold_bounds_width: 2.5, fold_bounds_depth: 2.5, fold_bounds_height: 2.5 })}`), RESET]);
+  await refused('partial drape set', [set('drape_version = 1, drape_side = 0.05')], 'assets_3d_drape_all_or_none_check');
+  await refused('drape version only', [set('drape_version = 1')], 'assets_3d_drape_all_or_none_check');
+  await refused('drape without a version', [set(DRAPE({ drape_version: 'NULL' }))], 'assets_3d_drape_all_or_none_check');
+  await refused('drape version 0', [set(DRAPE({ drape_version: 0 }))], 'assets_3d_drape_range_check');
+  await refused('negative side', [set(DRAPE({ drape_side: -0.01 }))], 'assets_3d_drape_range_check');
+  await refused('side above 0.35', [set(DRAPE({ drape_side: 0.36 }))], 'assets_3d_drape_range_check');
+  await refused('foot above 0.35', [set(DRAPE({ drape_foot: 0.36 }))], 'assets_3d_drape_range_check');
+  await refused('down = 0', [set(DRAPE({ drape_down: 0 }))], 'assets_3d_drape_range_check');
+  await refused('down above 0.6', [set(`${DRAPE({ drape_down: 0.61 })}, bounds_height = 1`)], 'assets_3d_drape_range_check');
+  await refused('ref width below 0.5', [set(DRAPE({ drape_ref_w: 0.49 }))], 'assets_3d_drape_range_check');
+  await refused('ref length above 2.5', [set(DRAPE({ drape_ref_l: 2.51 }))], 'assets_3d_drape_range_check');
+  for (const bad of ["'NaN'::float8", "'Infinity'::float8", "'-Infinity'::float8"]) {
+    await refused(`side ${bad}`, [set(DRAPE({ drape_side: bad }))], 'assets_3d_drape_range_check');
+    // NaN and +Infinity sort above every number in PostgreSQL, so `down < bounds_height` refuses them first; -Infinity reaches the range check.
+    await refused(`down ${bad}`, [set(`${DRAPE({ drape_down: bad })}, bounds_height = 1`)], bad === "'-Infinity'::float8" ? 'assets_3d_drape_range_check' : 'assets_3d_drape_down_height_check');
+  }
+  await refused('down equal to bounds_height', [set(DRAPE({ drape_down: 0.5 }))], 'assets_3d_drape_down_height_check');
+  await refused('down above bounds_height', [set(DRAPE({ drape_down: 0.6 }))], 'assets_3d_drape_down_height_check');
+  await refused('fold without drape', [set(FOLD())], 'assets_3d_fold_needs_drape_check');
+  await refused('partial fold set', [set(`${DRAPE()}, fold_glb_url = 'u'`)], 'assets_3d_fold_all_or_none_check');
+  await refused('fold without its mobile url', [set(`${DRAPE()}, ${FOLD({ fold_mobile_glb_url: 'NULL' })}`)], 'assets_3d_fold_all_or_none_check');
+  await refused('empty fold url', [set(`${DRAPE()}, ${FOLD({ fold_glb_url: "''" })}`)], 'assets_3d_fold_range_check');
+  await refused('fold width 0', [set(`${DRAPE()}, ${FOLD({ fold_bounds_width: 0 })}`)], 'assets_3d_fold_range_check');
+  await refused('fold depth above 2.5', [set(`${DRAPE()}, ${FOLD({ fold_bounds_depth: 2.6 })}`)], 'assets_3d_fold_range_check');
+  await refused('fold height NaN', [set(`${DRAPE()}, ${FOLD({ fold_bounds_height: "'NaN'::float8" })}`)], 'assets_3d_fold_range_check');
+  await refused('fold triangle count 0', [set(`${DRAPE()}, ${FOLD({ fold_triangle_count: 0 })}`)], 'assets_3d_fold_range_check');
+  await refused('fold file size 0', [set(`${DRAPE()}, ${FOLD({ fold_file_size: 0 })}`)], 'assets_3d_fold_range_check');
+  await accepted('cleanup drape asset', [`DELETE FROM assets_3d WHERE id = ${ID}`]);
+  return cases;
 }
 
 /**
@@ -694,7 +756,10 @@ async function s3ModularSystems(client, refused, accepted) {
   await r('modular slug upper case', [system('chain-sys-x', { slug: "'Chain-Sys'" })], 'modular_systems_slug_valid');
   await r('modular name untrimmed', [system('chain-sys-x', { name: "' S'" })], 'modular_systems_name_valid');
   await r('modular name empty', [system('chain-sys-x', { name: "''" })], 'modular_systems_name_valid');
-  await r('modular kind WARDROBE in v1', [system('chain-sys-x', { kind: "'WARDROBE'" })], 'modular_systems_kind_v1');
+  await r('modular kind WARDROBE stays reserved', [system('chain-sys-x', { kind: "'WARDROBE'" })], 'modular_systems_kind_v2');
+  // MOD-9a (20261114120000): STORAGE systems are accepted; the kind stays immutable either way.
+  await a('modular kind STORAGE', [system('chain-sys-st', { kind: "'STORAGE'" })]);
+  await r('modular kind change SOFA -> STORAGE', ["UPDATE modular_systems SET kind = 'STORAGE' WHERE id = 'chain-sys'"], 'modular_systems_identity_immutable');
   await r('modular content version 0', ["UPDATE modular_systems SET content_version = 0 WHERE id = 'chain-sys'"], 'modular_systems_content_version_positive');
   await r('modular ACTIVE without a revision', [system('chain-sys-x', { status: "'ACTIVE'" })], 'modular_systems_rev_state');
   // systems: guards

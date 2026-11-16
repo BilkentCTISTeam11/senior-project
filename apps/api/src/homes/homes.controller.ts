@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Headers, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Res } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
@@ -8,17 +8,19 @@ import {
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
+  ApiResponse,
   ApiTags,
   ApiTooManyRequestsResponse,
   ApiUnprocessableEntityResponse,
 } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
+import type { Response } from 'express';
 import { type AuthUser } from '../auth/auth.types';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { CustomerOnly } from '../common/decorators/roles.decorator';
 import { ErrorResponse } from '../common/error.response';
-import { CreateConnectionDto, CreateLevelDto, MoveSpaceDto, UpdateConnectionDto, UpdateHomeDto, UpdateLevelDto, UpdatePlacementsDto, UpdateSpaceDto } from './dto/home.dto';
-import { HomeDetailResponse, HomeSummaryResponse } from './dto/home.response';
+import { ContentsQuery, CreateConnectionDto, CreateLevelDto, MoveSpaceDto, UpdateConnectionDto, UpdateHomeDto, UpdateLevelDto, UpdatePlacementsDto, UpdateSpaceDto } from './dto/home.dto';
+import { HomeContentsResponse, HomeDetailResponse, HomeSummaryResponse } from './dto/home.response';
 import { HomesService } from './homes.service';
 
 /** P3-0 home model primitives (docs/tasks/mobile/P3-0-home-model.md §5). Foreign or unknown ids answer 404. */
@@ -43,11 +45,39 @@ export class HomesController {
     return this.homes.get(user.id, id);
   }
 
+  @Get(':id/contents')
+  @ApiOperation({
+    summary: 'Furniture boxes of the placed rooms of one level (captured objects after the latest design’s edits), with an ETag',
+    description:
+      'P3-3e-3: per room `{ i, c, x, y, z, w, d, h, r, k? }` in the room frame (`y` is the box bottom). Hidden and replaced objects (the room’s latest live design) are absent; ' +
+      'ceiling, structure, opening and surface objects never leave the server. At most 400 boxes per level (largest volume first); `truncated` counts the rest and `skipped` the dropped ones by rule. ' +
+      'The ETag covers each room’s `updated_at` and its latest design’s id, version and `updated_at` (not the home’s), is computed before any object is read, and `If-None-Match` answers 304. Owner only; a foreign home or a level of another home is 404.',
+  })
+  @ApiOkResponse({ type: HomeContentsResponse })
+  @ApiResponse({ status: 304, description: 'Not modified (If-None-Match matches the ETag)' })
+  @ApiNotFoundResponse({ type: ErrorResponse })
+  async contents(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query() query: ContentsQuery,
+    @Headers('if-none-match') ifNoneMatch: string | undefined,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const result = await this.homes.contents(user.id, id, query.levelId, ifNoneMatch);
+    res.setHeader('ETag', result.etag);
+    res.setHeader('Cache-Control', 'private, no-cache');
+    if (result.status === 304) {
+      res.status(304);
+      return undefined;
+    }
+    return result.body;
+  }
+
   @Patch(':id')
-  @ApiOperation({ summary: 'Rename (null follows the primary room); stale baseUpdatedAt → 409 HOME_CHANGED' })
+  @ApiOperation({ summary: 'Rename (null follows the primary room) and/or set the plan-export fields outerWallThickness (0.05..1.0 m) and northAngle (radians) and the P3-9 exterior settings (an object replaces, null clears, 400 EXTERIOR_INVALID); an empty body is 400; stale baseUpdatedAt → 409 HOME_CHANGED' })
   @ApiOkResponse({ type: HomeDetailResponse })
-  rename(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateHomeDto) {
-    return this.homes.rename(user.id, id, dto.name, dto.baseUpdatedAt);
+  update(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateHomeDto) {
+    return this.homes.updateHome(user.id, id, dto);
   }
 
   @Post(':id/levels')

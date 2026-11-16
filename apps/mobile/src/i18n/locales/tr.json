@@ -623,7 +623,99 @@
       "days": "{{count}} gün önce"
     }
   },
+  "buildings": {
+    "entry": {
+      "title": "Binalarım",
+      "summary_one": "{{count}} bina",
+      "summary_other": "{{count}} bina",
+      "label_one": "Binalarım, {{count}} bina",
+      "label_other": "Binalarım, {{count}} bina"
+    },
+    "listTitle": "Binalarım",
+    "screenTitle": "Bina",
+    "empty": "Henüz bina yok",
+    "unavailable": "Binalar bu sunucuda henüz kullanılamıyor.",
+    "emptyBody": "Binaları web'de oluşturabilirsiniz.",
+    "loadError": "Bina yüklenemedi. Bağlantınızı kontrol edip tekrar deneyin.",
+    "notFound": "Bina bulunamadı. Silinmiş olabilir ya da görme yetkiniz yok.",
+    "levels_one": "{{count}} kat",
+    "levels_other": "{{count}} kat",
+    "units_one": "{{count}} birim",
+    "units_other": "{{count}} birim",
+    "unitsTitle": "Birimler",
+    "unitsEmpty": "Bu binada henüz birim yok.",
+    "unit": {
+      "unnamed": "Adsız birim",
+      "number": "No {{no}}",
+      "estimate": "{{label}} (tahmini)",
+      "warnings_one": "{{count}} uyarı",
+      "warnings_other": "{{count}} uyarı",
+      "openHint": "Evi açar"
+    },
+    "kind": {
+      "FLAT": "Daire",
+      "SHOP": "Dükkan",
+      "OFFICE": "Ofis",
+      "STORAGE": "Depo",
+      "PARKING": "Otopark",
+      "COMMON": "Ortak alan",
+      "TECHNICAL": "Teknik",
+      "OTHER": "Diğer"
+    }
+  },
   "homes": {
+    "designs": {
+      "title": "Ev tasarımları",
+      "none": "Bu evde henüz ev tasarımı yok. Bir ad verip oluştur.",
+      "loadError": "Ev tasarımları yüklenemedi.",
+      "namePlaceholder": "Tasarım adı (Örn. Yaz)",
+      "adopt": "Odaların son tasarımlarını bu sete al",
+      "create": "Yeni ev tasarımı",
+      "rename": "Adını değiştir",
+      "renameNamed": "{{name}} tasarımının adını değiştir",
+      "deleteNamed": "{{name}} tasarımını sil",
+      "deleteConfirm": "“{{name}}” silinsin mi? İçindeki bütün oda tasarımları da silinir, bu geri alınamaz.",
+      "design": "Tasarla",
+      "designNamed": "{{name}} odasını tasarla",
+      "unnamedRoom": "Oda",
+      "noDesign": "Henüz tasarım yok",
+      "items_one": "Tasarım var · {{count}} ürün",
+      "items_other": "Tasarım var · {{count}} ürün",
+      "costShow": "Maliyeti göster",
+      "costHide": "Maliyeti gizle",
+      "costError": "Maliyet yüklenemedi.",
+      "total": "Toplam: {{total}}",
+      "subtotal": "Ara toplam",
+      "quantity": "{{count}} adet",
+      "inRooms": "Odalar: {{rooms}}",
+      "inquiryOn": "Talep gönderilebilir",
+      "inquiryOff": "Satıcı şu an talep almıyor",
+      "inquiryNote": "Satıcıya talep her odanın kendi tasarımından gönderilir.",
+      "configured": "Teklif için ölçülü modüller (fiyatsız)",
+      "configuredSize": "{{width}} × {{height}} × {{depth}} cm",
+      "runs": "Teklif için mutfak tezgahı ve kaideler (fiyatsız)",
+      "runKind": {
+        "BASE": "Alt dolap dizisi",
+        "WALL": "Üst dolap dizisi",
+        "OTHER": "Mutfak dizisi"
+      },
+      "unpriced_one": "{{count}} ürünün fiyatı yok, toplama katılmadı.",
+      "unpriced_other": "{{count}} ürünün fiyatı yok, toplama katılmadı.",
+      "error": {
+        "quota": "Tasarım hakkın dolmuş. Yeni bir ev tasarımı için planını yükselt ya da eski bir tasarımı sil.",
+        "limit": "Bir evde en fazla 5 ev tasarımı olabilir. Yenisi için birini sil.",
+        "gone": "Bu ev tasarımı ya da oda artık yok. Liste yenilendi.",
+        "generic": "İşlem yapılamadı. Bağlantını kontrol edip tekrar dene."
+      }
+    },
+    "netArea": "{{area}} m² (taramadan net alan)",
+    "areaTable": {
+      "title": "Alan tablosu",
+      "expand": "Tabloyu aç",
+      "collapse": "Tabloyu kapat",
+      "caption": "Alanlar {{label}} olarak gösterilir.",
+      "subtotal": "ara toplam"
+    },
     "overlap": {
       "text": "{{a}} ve {{b}} %{{share}} üst üste",
       "hint": "Aynı yer iki kez taranmış olabilir",
@@ -632,6 +724,60 @@
       "chooseTitle": "Hangi oda silinsin?",
       "deleteConfirm": "{{name}} silinsin mi?",
       "deleted": "{{name}} silindi"
+    },
+    "merge": {
+      "action": "Tek oda yap",
+      "nested": "{{b}} odası {{a}} odasının içinde taranmış. Tek oda yapıp “{{b}}” bölgesini tutalım mı?",
+      "title": "Tek oda yapılsın mı?",
+      "confirm": "Tek oda yap",
+      "changed": "Ev değişti, yeniden deneyin",
+      "refreshed": "Ev bu arada değişti; özet yenilendi. Yeniden kontrol edip onayla.",
+      "done": "Tek oda yapıldı: {{a}} (“{{b}}” bölge).",
+      "doneNoZone": "Tek oda yapıldı: {{a}}.",
+      "fitHint": "Merdiven düzenleyicide “Alana sığdır” düğmesine bas.",
+      "zoneSkipped": {
+        "TOO_SMALL": "bölge en az 2 m² olmalı",
+        "TOO_NARROW": "bölge en az 1,2 m genişliğinde olmalı",
+        "NOT_ONE_PIECE": "bölge tek parça değil",
+        "ZONE_LIMIT": "odada zaten en çok sayıda bölge var",
+        "INVALID": "bölge geçerli değil"
+      },
+      "lines": {
+        "zone": "{{b}} odası silinir; {{a}} odasında “{{zone}}” bölgesi olur ({{area}} m²).",
+        "noZone": "{{b}} odası silinir. Bölge oluşmaz: {{reason}}.",
+        "ceiling": "Tavan {{a}} odasının yüksekliğini alır: {{to}} m ({{b}}: {{from}} m).",
+        "floorDelta": "Kat farkı {{cm}} cm: bu odaya bağlı merdivenin yüksekliği {{cm}} cm değişir.",
+        "movedObjects_one": "{{count}} nesne {{a}} odasına taşınır.",
+        "movedObjects_other": "{{count}} nesne {{a}} odasına taşınır.",
+        "movedStructures_one": "{{count}} yapı {{a}} odasına taşınır.",
+        "movedStructures_other": "{{count}} yapı {{a}} odasına taşınır.",
+        "movedOpenings_one": "{{count}} kapı veya pencere {{a}} odasının duvarına taşınır.",
+        "movedOpenings_other": "{{count}} kapı veya pencere {{a}} odasının duvarına taşınır.",
+        "droppedOpenings_one": "{{count}} kapı veya pencere taşınamaz, silinir.",
+        "droppedOpenings_other": "{{count}} kapı veya pencere taşınamaz, silinir.",
+        "droppedStructures_one": "{{count}} yapı {{a}} odasının dışında kalır, silinir.",
+        "droppedStructures_other": "{{count}} yapı {{a}} odasının dışında kalır, silinir.",
+        "duplicates_one": "{{count}} nesne iki odada da taranmış görünüyor; ikisi de kalır.",
+        "duplicates_other": "{{count}} nesne iki odada da taranmış görünüyor; ikisi de kalır.",
+        "connectionsRemoved_one": "{{count}} bağlantı silinir.",
+        "connectionsRemoved_other": "{{count}} bağlantı silinir.",
+        "connectionsRepointed_one": "{{count}} bağlantı {{a}} odasına bağlanır.",
+        "connectionsRepointed_other": "{{count}} bağlantı {{a}} odasına bağlanır.",
+        "irreversible": "Bu işlem geri alınamaz."
+      },
+      "refusal": {
+        "ROOM_HAS_DESIGN": "{{name}} odasında tasarım var. Önce eşyaları kaldır ya da tasarımı sil.",
+        "MERGE_FLOOR_MISMATCH": "İki odanın zemin yüksekliği 30 cm’den fazla farklı; birleştirilemez.",
+        "MERGE_HAS_AREAS": "Silinecek odada yükseltilmiş zemin ya da tavan alanı var; bunlar taşınamadığı için birleştirilemez.",
+        "MERGE_NOT_NESTED": "Bu iki oda artık iç içe görünmüyor; ev değişmiş olabilir.",
+        "MERGE_TOO_LARGE": "Birleşik oda çok büyük olurdu (en çok 150 nesne ve 20 yapı).",
+        "MERGE_KIND_MISMATCH": "Dış mekân ile iç mekân odası birleştirilemez.",
+        "MERGE_NOT_ONE_PIECE": "Birleşik zemin tek parça olmadı; birleştirilemez.",
+        "MERGE_INVALID": "Birleşik oda geçerli olmadığı için birleştirilemedi; hiçbir şey değişmedi.",
+        "STAIR_ROOM_NOT_ELIGIBLE": "Bu odadan bir merdiven başlıyor; önce büyük odayı merdiven odası yap.",
+        "OPENING_ABOVE_CEILING": "Taşınacak bir kapı ya da pencere büyük odanın tavanından yüksek; birleştirilemez.",
+        "OTHER": "Birleştirilemedi; hiçbir şey değişmedi."
+      }
     },
     "plan": {
       "stairProjectionLegend": "Kesik çizgi: alt kattaki merdivenin izdüşümü.",
@@ -643,10 +789,76 @@
       "labelStairs_other": ", {{count}} merdiven",
       "stairUp": "Yukarı",
       "stairDown": "Aşağı",
+      "void": "BOŞLUK",
       "hint": "Bir odayı açmak için aşağıdaki oda listesini kullan.",
       "levels": "Katlar",
       "notPlaced": "Yerleşmedi",
       "empty": "Bu katta çizilecek oda yok."
+    },
+    "block": {
+      "cardTitle_one": "{{count}} yeni oda yerleştirilmeyi bekliyor",
+      "cardTitle_other": "{{count}} yeni oda yerleştirilmeyi bekliyor",
+      "cardHint": "Bu tarama eve henüz yerleştirilmedi. Odalar birbirine göre doğru konumda; bloğu planın yanından alıp yerine koyarsınız.",
+      "scanRunning": "Tarama sürüyor. \"Evi bitir\" dedikten sonra yerleştirebilirsiniz.",
+      "place": "Yerleştir",
+      "title": "Taramayı yerleştir",
+      "banner": "Yeni taramanın odaları tek parça olarak taşınır ve döndürülür; aralarındaki konum değişmez. Eski odalar yerinde kalır.",
+      "hint": "Bloğu sürükleyin ya da düğmeleri kullanın.",
+      "markClear": "Eski odalarla çakışma yok.",
+      "align": {
+        "blockName": "Yeni odalar",
+        "alreadyAligned": "Yeni odalar zaten duvarlara oturuyor.",
+        "noWall": "Evdeki odalarla ortak duvar ya da kapı bulunamadı.",
+        "tooFar": "Kayma ya da dönme çok büyük: bloğu elle yaklaştırıp döndürün.",
+        "overlaps": "Yeni odalar evdeki bir odayla çakışıyor: bloğu elle ayırın.",
+        "none": "Düzeltme bulunamadı."
+      },
+      "markCrossings_one": "Eski odalarla {{count}} oda çiftinde çakışma var.",
+      "markCrossings_other": "Eski odalarla {{count}} oda çiftinde çakışma var.",
+      "markOverlaps_one": "{{count}} oda eski bir odanın içinde kalıyor.",
+      "markOverlaps_other": "{{count}} oda eski bir odanın içinde kalıyor.",
+      "markCheckFailed": "Çakışma denetlenemedi.",
+      "saved": "Yeni odalar yerleştirildi",
+      "savedLinked": "Yeni odalar yerleştirildi, kapı bağlandı",
+      "savedLinkDropped": "Yeni odalar yerleştirildi. Blok kapıdan kaydığı için kapı bağlanmadı.",
+      "linkFailed": "Yeni odalar yerleştirildi ama kapı bağlanamadı.",
+      "linked": "Kapı bağlandı",
+      "changed": "Ev başka bir yerde değişti ve yeniden yüklendi. Bekleyen tarama değişmiş olabilir; kontrol edip tekrar yerleştirin.",
+      "changedKept": "Ev başka bir yerde değişti ve yeniden yüklendi. Yerleşiminiz korundu; kontrol edip yeniden kaydedin.",
+      "linkTitle": "Kapı bağlantısı kurulamadı",
+      "linkRetry": "Kapıyı bağla",
+      "linkClose": "Kapat",
+      "linkError": {
+        "inUse": "Bu kapılardan biri zaten başka bir bağlantıda.",
+        "unknown": "Kapılardan biri artık yok.",
+        "changed": "Ev değişti; tekrar deneyin.",
+        "gone": "Oda ya da ev bulunamadı.",
+        "other": "Bağlantı kurulamadı; tekrar deneyin."
+      },
+      "door": {
+        "open": "Kapıdan yerleştir",
+        "close": "Kapıdan yerleştirmeyi kapat",
+        "help": "Eski plandan bir kapı ve yeni odalardan bir kapı seçin; blok, iki kapı karşı karşıya gelecek yere oturur.",
+        "oldRooms": "Eski plandaki oda",
+        "newRooms": "Yeni oda",
+        "doors": "Kapı",
+        "noDoors": "Seçilebilir kapı yok.",
+        "kind": {
+          "DOOR": "Kapı",
+          "OPENING": "Açıklık"
+        },
+        "row": "{{kind}} {{cm}} cm, duvar {{wall}}",
+        "rowInner": "{{kind}} {{cm}} cm, iç duvar",
+        "ok": "Kapı {{cm}} cm, kayma {{shift}} cm. Duvar aralığı yaklaşık {{gap}} cm (tahmin).",
+        "ambiguous": "İki yerleşim mümkün. Birini seçin.",
+        "candidate": "Seçenek {{n}} (üst üste binme {{area}} m²)",
+        "level": "Bu kapılar farklı katlarda. Blok yerinden oynamadı.",
+        "width": "Kapı genişlikleri {{cm}} cm farklı; bunlar aynı kapı olamaz. Blok yerinden oynamadı.",
+        "noMatch": "Kapı eşleşmedi. Bloğu elle yerleştirin.",
+        "linkNote": "Kaydedince bu iki kapı bağlanacak.",
+        "clear": "Kapıyı değiştir",
+        "manual": "Elle yerleştir"
+      }
     },
     "placement": {
       "enter": "Yerleşimi düzenle",
@@ -760,6 +972,8 @@
     "designName": "Tasarımın adı",
     "view3d": "3B görünüm",
     "dollhouseTitle": "3B görünüm",
+    "open3d": "3B’de göster",
+    "no3d": "3B görünüm için yerleştirilmiş, geçerli oda yok.",
     "view3dFailed": "3B görünüm açılamadı. Plan gösteriliyor.",
     "invalidRoom": "Bu oda açılamıyor",
     "area": "{{area}} m²",
@@ -811,6 +1025,7 @@
           "button": "Taramadaki merdivene oturt",
           "applied": "Taramadan önerildi, kontrol edin",
           "none": "Taramadaki merdiven tanınmadı: {{reasons}}",
+          "treadEstimated": "Basamak derinliği ({{cm}} cm) tahmini: tarama basamakları ölçmedi, alan kısa olduğu için dik bir değer seçildi. Merdiveni ölçüp basamak derinliğini düzeltin.",
           "mismatch": "Tarama kutularının toplam yüksekliği kat yüksekliğinden {{cm}} cm farklı.",
           "reason": {
             "LOW_BOX_IGNORED": "çok alçak bir kutu yok sayıldı",
@@ -832,13 +1047,19 @@
             "WINDERS_DROPPED": "dönel basamaklar sığmadı, düz sahanlık kullanıldı",
             "WIDTH_REDUCED": "genişlik {{cm}} cm'ye düşürüldü",
             "TREAD_REDUCED": "basamak derinliği kısaltıldı",
+            "TREAD_ESTIMATED": "basamak derinliği ölçülmedi, {{cm}} cm tahmin edildi",
             "LAYOUT_ADJUSTED": "dönel basamak sayısı veya kol bölünmesi sığması için kaydırıldı",
             "RISERS_ESTIMATED": "basamak sayısı kat yüksekliğinden tahmin edildi",
             "STEPS_DROPPED": "basamak tek tek ayarları korunamadı, düzgün basamaklara dönüldü",
-            "EVIDENCE_RISERS_REJECTED": "ölçülen basamak yükseklikleri geçersiz, yok sayıldı",
-            "EVIDENCE_RISE_USED": "ölçülen kat yüksekliği kullanıldı",
-            "EVIDENCE_RISERS_USED": "ölçülen basamak sayısı kullanıldı",
-            "EVIDENCE_NOT_OBSERVED": "ölçüm gözlenmemiş, yalnızca not edildi"
+            "EVIDENCE_RISERS_COUNTED": "taramada {{value}} basamak sayıldı",
+            "EVIDENCE_RISERS_DERIVED": "kat yüksekliğinden {{value}} basamak hesaplandı; sayarak doğrulayın",
+            "EVIDENCE_RISERS_AMBIGUOUS": "basamak yüksekliği ≈ {{cm}} cm ölçüldü, basamak sayısı kesin değil; sayarak girin",
+            "EVIDENCE_RISE_DIFFERS": "taramadaki merdiven yüksekliği kat yüksekliğinden {{cm}} cm farklı",
+            "EVIDENCE_END_RISER_DIFFERS": "ilk veya son basamağın yüksekliği diğerlerinden {{cm}} cm farklı",
+            "EVIDENCE_TOP_UNCERTAIN": "üst sahanlık görülmedi veya kat yüksekliğiyle uyuşmuyor, basamaklar sayılamadı",
+            "EVIDENCE_FIT_POOR": "tarama hizası zayıf, basamak ölçüleri kullanılmadı",
+            "EVIDENCE_GOING_USED": "basamak genişliği düz kolda ≈ {{cm}} cm ölçüldü",
+            "EVIDENCE_NOT_OBSERVED": "taramada basamaklar okunamadı"
           }
         },
         "hallTitle": "\"{{name}}\" merdiven odası olarak işaretlensin mi?",
@@ -861,11 +1082,14 @@
         "solidPartInterior": "iç duvar",
         "solidPartColumn": "kolon",
         "issueFootprintOutside": "Merdiven odasının dışında: önce taşıyın veya alana sığdırın",
-        "saveAnyway": "{{count}} çakışma var, yine de kaydet",
-        "solidConfirmTitle": "{{count}} çakışma var, yine de kaydet?",
-        "solidConfirmBody": "Merdiven şu yerlerle çakışıyor. Kaydederseniz çakışmalar olduğu gibi kalır.",
-        "solidConfirmRow": "{{room}}: {{part}}",
-        "solidConfirmYes": "Yine de kaydet",
+        "saveBlockedWhy": "Kaydedilemiyor:",
+        "handrailOnTopHint": "Duvar küpeşteden ayrıdır: alçak duvarın üstündeki küpeşte, duvar küpeşte \"Yok\" olsa da kalır.",
+        "nestedWith": "Bu oda {{other}} ile iç içe taranmış",
+        "solidWallN": "duvar {{n}}",
+        "saveAnyway": "{{n}} çakışma var, yine de kaydet",
+        "solidTitle": "Çakışmalara rağmen kaydedilsin mi?",
+        "solidBody": "Merdiven şu katı cisimlerle çakışıyor; yine de kaydedilirse çakışma kayıt altında kalır.",
+        "solidConfirm": "Yine de kaydet",
         "solidPartShared": "ortak duvar",
         "type": "Tür",
         "typeLabels": {
@@ -1755,6 +1979,20 @@
   },
   "capture": {
     "home": {
+      "resume": {
+        "loadError": "Ev yüklenemedi. Bağlantını kontrol edip tekrar dene.",
+        "full": "Bu evde zaten {{count}} oda var, bundan fazlası eklenemez.",
+        "start": "Odaya devam / oda ekle",
+        "startHint": "Bu eve yeni odalar ekler; eski odalar değişmez.",
+        "introTitle": "Bu eve oda ekle",
+        "intro": "Bu eve ({{name}}, {{count}} oda) yeni odalar ekliyorsunuz. Yeni odalar eski odaların yanında yerleşmiş olarak başlamaz: tarama bitince onları planda elle yerleştirin (Yerleşimi düzenle) veya 'Kaymaları düzelt' ile hizalayın. Eski odalar ve kapı bağlantıları aynı kalır.",
+        "levelTitle": "Taramaya hangi katta başlıyorsunuz?",
+        "levelNewUp": "Yeni üst kat",
+        "levelNewDown": "Yeni alt kat",
+        "levelHelp": "Kat yüksekliği varsayılan 3,00 m alınır; gerçek yükseklik ölçülmez.",
+        "remaining_one": "Bu eve en fazla {{count}} oda daha eklenebilir.",
+        "remaining_other": "Bu eve en fazla {{count}} oda daha eklenebilir."
+      },
       "start": "Evi tara",
       "startHint": "Birden çok odayı ve katı tek taramada kaydeder.",
       "introTitle": "Evini oda oda tara",
@@ -1834,9 +2072,17 @@
         "generic": "Ev taraması başlatılamadı."
       },
       "review": {
+        "levelUnknown": "Bu odalar evin en alt katına eklendi.",
+        "homeGone": {
+          "question": "Ev silinmiş; yeni ev olarak kaydedilsin mi?",
+          "body": "Bu taramanın odaları telefonda duruyor. Yeni ev olarak kaydedersen odalar bu taramadaki yerleşimleriyle eklenir. Sen onaylamadan hiçbir şey kaydedilmez. Vazgeçersen bu odalar kaydedilmez ve taramaları 14 gün sonra telefondan silinir.",
+          "saveNew": "Yeni ev olarak kaydet",
+          "cancel": "Vazgeç",
+          "roomHint": "Ev silinmiş; bu oda kaydedilmedi, taraması telefonda duruyor."
+        },
         "title": "Ev taraması",
-        "interrupted_one": "Tarama yarıda kaldı; {{count}} oda kaydedildi. Kaldığın yerden devam etme sonraki sürümde gelecek.",
-        "interrupted_other": "Tarama yarıda kaldı; {{count}} oda kaydedildi. Kaldığın yerden devam etme sonraki sürümde gelecek.",
+        "interrupted_one": "Tarama yarıda kaldı; {{count}} oda kaydedildi. Devam etmek için ev sayfasındaki \"Odaya devam / oda ekle\"yi kullan.",
+        "interrupted_other": "Tarama yarıda kaldı; {{count}} oda kaydedildi. Devam etmek için ev sayfasındaki \"Odaya devam / oda ekle\"yi kullan.",
         "state": {
           "saved": "Kaydedildi",
           "pending": "Kaydediliyor…",
@@ -1848,6 +2094,7 @@
         "dismissed": "{{name}} listeden kaldırıldı",
         "badges": {
           "unplaced": "Yerleşim bulunamadı",
+          "unplacedResumed": "Yerleştirilmedi",
           "story": "Kat belirsiz",
           "duplicate": "Olası tekrar",
           "estimated": "Yerleşim tahmini",
@@ -1856,6 +2103,7 @@
         },
         "badgeHints": {
           "unplaced": "Planda yeri bulunamadı; oda kaydedildi.",
+          "unplacedResumed": "Yerleştirilmedi: evin planında yerine koyun",
           "estimated": "Konumu yaklaşık; kontrol et.",
           "duplicate": "Aynı odayı iki kez taramış olabilirsin; fazlasını silebilirsin.",
           "story": "Kat belirsiz; Düzenle'den doğru katı seç.",
@@ -1972,6 +2220,8 @@
           "removedNoObject": "Tavan basamağı kaldırılacak. Kaydetmeyi unutma.",
           "undo": "Geri al",
           "retypeFailed": "Eşya geri geldi ama türü değiştirilemedi",
+          "count_one": "Tavan: {{count}} alçak alan",
+          "count_other": "Tavan: {{count}} alçak alan",
           "rowHint": "Plandaki yerini gösterir"
         }
       }
@@ -2980,6 +3230,92 @@
           "stone": "Taş",
           "render": "Sıva"
         }
+      }
+    }
+  },
+  "consent": {
+    "privacyHint": "Tarayıcıda açılır",
+    "withdrawHint": "Geri çekme onayını açar",
+    "grantHint": "İzin metnini açar",
+    "privacyLink": "KVKK aydınlatma metni",
+    "allow": "İzin ver",
+    "notNow": "Şimdi değil",
+    "understood": "Anladım",
+    "withdraw": "Geri çek",
+    "cancel": "Vazgeç",
+    "withdrawRow": "{{name}}: izni geri çek",
+    "turkishOnly": "Onay metinleri şimdilik yalnızca Türkçedir.",
+    "saved": "İzin kaydedildi.",
+    "updateRequired": "Bu izin için uygulamanın yeni sürümü gerekli.",
+    "rows": {
+      "DETECTOR": "Nesne tanıma",
+      "OBJECT_PHOTOS": "Nesne fotoğrafları",
+      "OBJECT_PHOTOS_GEN": "3B model üretimi"
+    },
+    "status": {
+      "given": "{{date}} tarihinde verildi",
+      "notGiven": "Verilmedi",
+      "reconsent": "Yeni metin için yeniden izin gerekli",
+      "needsPhotos": "Nesne fotoğrafı izni olmadan nesne tanıma çalışmaz.",
+      "inactive": "Bu hesapta veya cihazda şu an kullanılmıyor.",
+      "update": "Uygulamayı güncelle"
+    },
+    "errors": {
+      "network": "Bağlantı yok. İnternete bağlanıp tekrar dene.",
+      "disabled": "Nesne tanıma bu hesapta açık değil.",
+      "outdated": "Bu izin metni bu uygulama sürümünde güncel değil. Uygulamayı güncelle.",
+      "validation": "İzin kaydedilemedi: sunucu isteği kabul etmedi. Uygulama güncel değilse güncelle, sonra tekrar dene.",
+      "notApproved": "Bu metin henüz onaylanmadı; şimdilik kullanılamıyor.",
+      "purgePending": "Önceki silme işlemi sürüyor. Kısa süre sonra tekrar dene.",
+      "prerequisite": "Önce önceki izin gerekli.",
+      "generic": "İzin kaydedilemedi. Tekrar dene.",
+      "withdrawGeneric": "İzin geri çekilemedi. Tekrar dene."
+    },
+    "legal": {
+      "draft": "TASLAK — avukat onayı gerekir.",
+      "notice": {
+        "title": "Taramadan önce",
+        "items": [
+          "Odada kimse olmasın.",
+          "Ekranları kapat, belgeleri ve fotoğrafları kaldır."
+        ],
+        "detectorOn": "Eşya tanıma açık.",
+        "photos": "Eşyaların küçük fotoğrafları çekilecek."
+      },
+      "withdraw": {
+        "DETECTOR": {
+          "title": "Nesne tanıma iznini geri çek?",
+          "items": [
+            "Bundan sonraki taramalarda eşyalar otomatik tanınmaz.",
+            "Nesne fotoğrafı ve 3B model izinlerin de geri çekilir.",
+            "Renoda'daki fotoğrafların ve 3B modellerin silinir.",
+            "fal.ai'ye daha önce gönderilmiş fotoğraflar orada en fazla 7 gün içinde silinir; bunu öne çekemiyoruz.",
+            "Telefonundaki tanıma modeli ve tarama dosyalarındaki tanıma bilgileri (kamera konumları dahil), uygulamayı bu telefonda bir dahaki açışında silinir.",
+            "Odalarına daha önce eklenen eşya kutuları kalır; istersen odadan silebilirsin."
+          ]
+        },
+        "OBJECT_PHOTOS": {
+          "title": "Nesne fotoğrafı iznini geri çek?",
+          "items": [
+            "Bundan sonra fotoğraf çekilmez ve 3B model üretilmez.",
+            "Nesne tanıma da çalışmaz: nesne fotoğrafı izni olmadan eşyalar otomatik tanınmaz.",
+            "Renoda'daki nesne fotoğrafların, ekip kopyaları ve 3B modellerin silinir.",
+            "fal.ai'ye gönderilmiş fotoğraflar orada en fazla 7 gün içinde silinir.",
+            "Telefonundaki fotoğraflar, uygulamayı bu telefonda bir dahaki açışında silinir."
+          ]
+        },
+        "OBJECT_PHOTOS_GEN": {
+          "title": "3B model iznini geri çek?",
+          "items": [
+            "Bundan sonra fotoğrafların yurt dışına gönderilmez.",
+            "Üretilmiş 3B modellerin silinir.",
+            "fal.ai'deki fotoğraflar orada en fazla 7 gün içinde silinir."
+          ]
+        }
+      },
+      "after": {
+        "done": "İznin geri çekildi. Silme işlemi başlatıldı; Renoda'daki dosyaların silindi.",
+        "pending": "İznin geri çekildi. Bazı dosyalar şu an silinemedi; kısa süre içinde yeniden denenecek."
       }
     }
   }

@@ -326,3 +326,26 @@ it('minting wall ids (CV3-01a) does not change the room capture fingerprint', ()
   expect(roomCaptureFingerprint({ ...plain, walls })).toBe(roomCaptureFingerprint(plain));
   expect(roomCaptureFingerprint({ ...plain, walls, ceilingHeight: 2.9 })).not.toBe(roomCaptureFingerprint(plain));
 });
+it('LV-8a: display-only area keys (groupId, preset) do not change the room capture fingerprint; geometry does', () => {
+  const plain = room();
+  const area = { id: 'a', x: 0.5, z: 0.5, width: 1, depth: 1, elevation: 0.1 };
+  const base = { ...plain, raisedAreas: [area], ceilingAreas: [area] };
+  const grouped = {
+    ...plain,
+    raisedAreas: [{ ...area, groupId: 'g', preset: { kind: 'GRID', params: { n: 2 } } }],
+    ceilingAreas: [{ ...area, groupId: 'g' }],
+  };
+  expect(roomCaptureFingerprint(grouped)).toBe(roomCaptureFingerprint(base));
+  expect(roomCaptureFingerprint({ ...grouped, raisedAreas: [{ ...grouped.raisedAreas[0]!, width: 2 }] })).not.toBe(
+    roomCaptureFingerprint(base),
+  );
+});
+it('adding, changing or removing zones (P3-4) does not change the room capture fingerprint', () => {
+  const plain = room();
+  const zone = { id: 'z', name: 'Mutfak', roomType: 'KITCHEN' as const, polygon: [[0, 0], [3, 0], [3, 5], [0, 5]] as [number, number][], source: 'USER' as const };
+  const base = roomCaptureFingerprint(plain);
+  expect(roomCaptureFingerprint({ ...plain, zones: [zone] })).toBe(base);
+  expect(roomCaptureFingerprint({ ...plain, zones: [{ ...zone, name: 'Salon', polygon: [[0, 0], [2.5, 0], [2.5, 5], [0, 5]] }] })).toBe(base);
+  expect(roomCaptureFingerprint({ ...plain, zones: [] })).toBe(base);
+  expect(roomCaptureFingerprint({ ...plain, zones: [zone], floorPolygon: [[0, 0], [5, 0], [5, 6], [0, 6]] })).not.toBe(base);
+});

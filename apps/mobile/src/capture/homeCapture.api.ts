@@ -1,5 +1,6 @@
 import { ApiError, unwrap, type ApiPaths } from '@keyif/api-client';
 import { useQuery } from '@tanstack/react-query';
+import type { RoomDocument } from '@keyif/scene-schema';
 import { client } from '../api/client';
 import { queryClient } from '../api/queryClient';
 import { refreshRooms } from '../rooms/rooms.api';
@@ -78,7 +79,15 @@ export function fetchReviewRoom(roomId: string): Promise<RoomDetail> {
  * `capturedObjectVisibility` (objects turned into walls, or shown again), only when a visibility changed. P3-2g-h A4:
  * `ceilingAreas: []` when "Bu bir dolap" removed the dropped ceiling.
  */
-export type RoomInteriorBody = Pick<JsonBody<ApiPaths['/api/v1/rooms/{id}']['patch']>, 'structures' | 'structureOpenings' | 'capturedObjectVisibility' | 'ceilingAreas'>;
+type RoomPatchBody = JsonBody<ApiPaths['/api/v1/rooms/{id}']['patch']>;
+/**
+ * LV-8a: the phone's own typing of the area lists (the generated client predates `holes`, `bandSplit`, `groupId`, `preset`
+ * and `shapes`). `ceilingAreas` is the room's FULL list, every area exactly as loaded (never `[]` while others stay);
+ * `shapes: 2` marks "this client sends full lists" and is sent only when the stored list holds more than one area, so a room
+ * with 0 or 1 areas sends exactly what it did before. The call always adds `baseUpdatedAt` (the marked path requires it).
+ */
+export type RoomInteriorBody = Pick<RoomPatchBody, 'structures' | 'structureOpenings' | 'capturedObjectVisibility'>
+  & { ceilingAreas?: readonly RoomDocument['ceilingAreas'][number][]; shapes?: number };
 /**
  * Full-replace openings PATCH (ids kept), guarded by `baseUpdatedAt` (409 ROOM_CHANGED); the home is refetched after.
  * `interior` (P3-2g-f) replaces the structures and their openings, and sets object visibility; omitted, the server keeps them.
@@ -86,9 +95,25 @@ export type RoomInteriorBody = Pick<JsonBody<ApiPaths['/api/v1/rooms/{id}']['pat
 export async function saveRoomOpenings(
   homeId: string, roomId: string, openings: RoomOpeningsBody, baseUpdatedAt: string, interior?: RoomInteriorBody,
 ): Promise<RoomDetail> {
-  const room = await unwrap<RoomDetail>(client.PATCH('/api/v1/rooms/{id}', { params: { path: { id: roomId } }, body: { openings, ...interior, baseUpdatedAt } }));
+  const room = await unwrap<RoomDetail>(client.PATCH('/api/v1/rooms/{id}', { params: { path: { id: roomId } }, body: { openings, ...interior, baseUpdatedAt } as RoomPatchBody }));
   await afterHomeEdit(homeId);
   return room;
+}
+
+// ---- P3-4d: a room scanned inside another one becomes a zone of it ("Tek oda yap") ----------------------------------
+export type MergeResult = JsonOk<ApiPaths['/api/v1/homes/{id}/spaces/{spaceId}/merge']['post'], 200>;
+export type MergeSummary = NonNullable<MergeResult['merge']>;
+const MERGE_PATH = '/api/v1/homes/{id}/spaces/{spaceId}/merge' as const;
+
+/** Dry run: every check, no lock, nothing written; the answer is the data of the confirmation (so nothing is refetched). `spaceId` is the smaller room. */
+export function previewMergeHomeSpace(homeId: string, spaceId: string, intoSpaceId: string): Promise<MergeResult> {
+  return unwrap<MergeResult>(client.POST(MERGE_PATH, { params: { path: { id: homeId, spaceId } }, body: { intoSpaceId, dryRun: true } }));
+}
+/** The real merge (not undoable), guarded by the home's `updatedAt` (409 HOME_CHANGED); `replay: true` is the retry of a merge that already happened. */
+export async function mergeHomeSpace(homeId: string, spaceId: string, intoSpaceId: string, baseUpdatedAt: string): Promise<MergeResult> {
+  const result = await unwrap<MergeResult>(client.POST(MERGE_PATH, { params: { path: { id: homeId, spaceId } }, body: { intoSpaceId, baseUpdatedAt } }));
+  await afterHomeEdit(homeId);
+  return result;
 }
 
 // ---- P3-3d: place rooms by hand (PUT /homes/:id/placements) ------------------------------------------------------
@@ -117,6 +142,46 @@ export function placementsWriteError(error: unknown): PlacementsWriteError {
   if (error.code === 'STAIR_GEOMETRY_UNRESOLVED') return 'stairSolidUnresolved';
   if (error.statusCode === 404) return 'gone';
   if (error.statusCode === 400) return 'invalid';
+  if (error.statusCode === 409) return 'changed';
+  return 'other';
+}
+
+// ---- P3-5b: place a pending scan (block) of a resumed capture session ----------------------------------------------
+const BLOCK_PATH = '/api/v1/homes/{id}/capture-blocks/{sessionKey}/placement' as const;
+export type BlockPlacementBody = JsonBody<ApiPaths[typeof BLOCK_PATH]['put']>;
+
+/**
+ * `PUT /homes/:id/capture-blocks/:sessionKey/placement`: the poses (never deltas) of EVERY member of the block, in one transaction (409 BLOCK_CHANGED when the
+ * set is not exactly the block's live unplaced members, 409 HOME_CHANGED on a stale `baseUpdatedAt`; the stair errors are those of `PUT /placements`). The answer is
+ * the home, which goes straight into the query cache like `putHomePlacements` does.
+ */
+export async function placeCaptureBlock(homeId: string, sessionKey: string, body: BlockPlacementBody): Promise<HomeDetail> {
+  const home = await unwrap<HomeDetail>(client.PUT(BLOCK_PATH, { params: { path: { id: homeId, sessionKey } }, body }));
+  queryClient.setQueryData(homeKey(homeId), home);
+  void refreshRooms().catch(() => undefined);
+  return home;
+}
+
+export type BlockWriteError = PlacementsWriteError | 'blockChanged';
+/** `BLOCK_CHANGED` first (it is a 409 like HOME_CHANGED, but the block, not the home version, is what moved); everything else is the placements mapping. */
+export function blockWriteError(error: unknown): BlockWriteError {
+  if (error instanceof ApiError && error.code === 'BLOCK_CHANGED') return 'blockChanged';
+  return placementsWriteError(error);
+}
+
+// ---- P3-5c: a door link made by the user (USER DOOR / OPENING connection; capture layouts never touch it) ---------------
+export type AddDoorBody = Omit<JsonBody<ApiPaths['/api/v1/homes/{id}/connections']['post']>, 'kind' | 'params' | 'acknowledgeConflicts'> & { kind: 'DOOR' | 'OPENING' };
+/** POST: both openings are named; 409 OPENING_IN_USE when either already belongs to a connection, 422 OPENING_UNKNOWN. The home is refetched after the write. */
+export async function addDoorConnection(homeId: string, body: AddDoorBody): Promise<void> {
+  await unwrap(client.POST('/api/v1/homes/{id}/connections', { params: { path: { id: homeId } }, body }));
+  await afterHomeEdit(homeId);
+}
+export type DoorLinkError = 'inUse' | 'unknown' | 'changed' | 'gone' | 'other';
+export function doorLinkError(error: unknown): DoorLinkError {
+  if (!(error instanceof ApiError)) return 'other';
+  if (error.code === 'OPENING_IN_USE') return 'inUse';
+  if (error.code === 'OPENING_UNKNOWN') return 'unknown';
+  if (error.statusCode === 404) return 'gone';
   if (error.statusCode === 409) return 'changed';
   return 'other';
 }

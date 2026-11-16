@@ -245,6 +245,7 @@ export function CeilingStepPicker({
   showFitError = true,
   i18nPrefix = CEILING_PREFIX,
   showSlopeHint = true,
+  wallLabels,
 }: {
   floorPolygon: Vec2[];
   draft: StepDraft;
@@ -255,6 +256,8 @@ export function CeilingStepPicker({
   i18nPrefix?: string;
   /** The slope hint belongs to the ceiling's "Geçiş" choice only. */
   showSlopeHint?: boolean;
+  /** LV-8b: the NAMED distances of a point ("Pencere duvarından 120 cm") replace the "cm from corner N" text of its field. Absent = today's text. */
+  wallLabels?: (p: Vec2) => string;
 }) {
   const { t } = useTranslation();
   const prefix = i18nPrefix;
@@ -403,7 +406,7 @@ export function CeilingStepPicker({
             return (
               <CornerDistanceField
                 key={index}
-                label={t(`${prefix}.fromCorner`, { n: index + 1, corner: info.corner + 1 })}
+                label={wallLabels ? t('editor.areaEdit.pointLabel', { n: index + 1, text: wallLabels(point.p) }) : t(`${prefix}.fromCorner`, { n: index + 1, corner: info.corner + 1 })}
                 point={point}
                 polygon={floorPolygon}
                 onMove={(moved) => onChange(moveStepPoint(draft, index === 0 ? 'a' : 'b', moved))}

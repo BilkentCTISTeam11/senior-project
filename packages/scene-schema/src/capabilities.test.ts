@@ -5,7 +5,9 @@ import {
   PlacedItemSchema,
   SCENE_CAPABILITIES,
   SCENE_CAPABILITY_FLAGS,
+  SceneDocumentSchema,
   emptyScene,
+  sceneUsesColorHex,
   requiredSceneCapabilities,
 } from './index';
 
@@ -20,19 +22,30 @@ const run = KitchenRunSchema.parse({ id: 'r1', kind: 'BASE', wall: { wallId: 'w-
 
 describe('MOD-1a scene capabilities', () => {
   it('modular-v1 is appended after the CV3 keys', () => {
-    expect(SCENE_CAPABILITIES).toEqual(['custom-furniture-v1', 'custom-furniture-v2', 'modular-v1', 'recess-ceiling-v1', 'item-params-v1', 'item-host-v1', 'curtain-layers-v1', 'skirting-v1']);
+    expect(SCENE_CAPABILITIES).toEqual(['custom-furniture-v1', 'custom-furniture-v2', 'modular-v1', 'modular-v2', 'recess-ceiling-v1', 'item-params-v1', 'item-host-v1', 'curtain-layers-v1', 'skirting-v1', 'material-color-v1', 'design-zones-v1', 'design-walls-v1', 'design-openings-v1', 'match-origin-v1']);
   });
 
   it('every capability has a flag', () => {
     for (const key of SCENE_CAPABILITIES) expect(SCENE_CAPABILITY_FLAGS[key]).toMatch(/^[A-Z_]+_ENABLED$/);
     expect(Object.keys(SCENE_CAPABILITY_FLAGS).sort()).toEqual([...SCENE_CAPABILITIES].sort());
     expect(SCENE_CAPABILITY_FLAGS['modular-v1']).toBe('MODULAR_ENABLED');
+    expect(SCENE_CAPABILITY_FLAGS['modular-v2']).toBe('MODULAR_ENABLED');
     expect(SCENE_CAPABILITY_FLAGS['custom-furniture-v1']).toBe('CUSTOM_FURNITURE_ENABLED');
     expect(SCENE_CAPABILITY_FLAGS['recess-ceiling-v1']).toBe('RECESS_ENABLED');
     expect(SCENE_CAPABILITY_FLAGS['custom-furniture-v2']).toBe('CUSTOM_FURNITURE_ENABLED');
     expect(SCENE_CAPABILITY_FLAGS['item-params-v1']).toBe('ITEM_PARAMS_ENABLED');
     expect(SCENE_CAPABILITY_FLAGS['item-host-v1']).toBe('ITEM_PARAMS_ENABLED');
     expect(SCENE_CAPABILITY_FLAGS['curtain-layers-v1']).toBe('CURTAIN_LAYERS_ENABLED');
+    expect(SCENE_CAPABILITY_FLAGS['match-origin-v1']).toBe('ROOM_MATCH_ENABLED');
+  });
+
+  it('M9-4 P1c: an item with origin MATCH needs match-origin-v1 (last in order); MANUAL and AI need nothing', () => {
+    const scene = emptyScene('room');
+    expect(PlacedItemSchema.parse({ ...item, origin: 'MATCH' }).origin).toBe('MATCH');
+    expect(PlacedItemSchema.safeParse({ ...item, origin: 'OTHER' }).success).toBe(false);
+    expect(requiredSceneCapabilities({ ...scene, items: [{ ...item, origin: 'MATCH' }] })).toEqual(['match-origin-v1']);
+    expect(requiredSceneCapabilities({ ...scene, items: [{ ...item, origin: 'AI' }, { ...item, id: 'i2', origin: 'MANUAL' }] })).toEqual([]);
+    expect(requiredSceneCapabilities({ ...scene, items: [{ ...item, runId: 'r1', origin: 'MATCH' }] })).toEqual(['custom-furniture-v1', 'match-origin-v1']);
   });
 
   it('the capability set for each scene shape, in SCENE_CAPABILITIES order', () => {
@@ -47,6 +60,19 @@ describe('MOD-1a scene capabilities', () => {
     ).toEqual(['custom-furniture-v1', 'modular-v1']);
     // Older call sites without `compositions` still type-check and work.
     expect(requiredSceneCapabilities({ items: [], kitchenRuns: [run] })).toEqual(['custom-furniture-v1']);
+  });
+
+  it('MOD-7 7b: modular-v2 (after modular-v1) when a composition module has a pose; v1 alone otherwise', () => {
+    const scene = emptyScene('room');
+    const posed = CompositionSchema.parse({
+      ...composition,
+      modules: [...composition.modules, { itemId: 'o1', moduleKey: 'footrest', pose: { x: 0, z: 1.2, rotationY: 0 } }],
+    });
+    expect(requiredSceneCapabilities({ ...scene, compositions: [composition] })).toEqual(['modular-v1']);
+    expect(requiredSceneCapabilities({ ...scene, compositions: [posed] })).toEqual(['modular-v1', 'modular-v2']);
+    expect(
+      requiredSceneCapabilities({ ...scene, kitchenRuns: [run], compositions: [posed] }),
+    ).toEqual(['custom-furniture-v1', 'modular-v1', 'modular-v2']);
   });
 
   it('CV2-04g: recess-ceiling-v1 is required only for the item ids the caller passes (default empty keeps every caller unchanged)', () => {
@@ -96,8 +122,8 @@ describe('CV2-25a1 skirting presets', () => {
   const legacy = { key: 'wall/paint-white', height: 0.1 };
   const wall = { wallIndex: 0, at: [0, 0] as [number, number], enabled: false };
 
-  it('is the last key and is gated by SKIRTING_ENABLED', () => {
-    expect(SCENE_CAPABILITIES.at(-1)).toBe('skirting-v1');
+  it('is gated by SKIRTING_ENABLED and precedes material-color-v1', () => {
+    expect(SCENE_CAPABILITIES.at(-6)).toBe('skirting-v1');
     expect(SCENE_CAPABILITY_FLAGS['skirting-v1']).toBe('SKIRTING_ENABLED');
   });
 
@@ -122,5 +148,45 @@ describe('CV2-25a1 skirting presets', () => {
     expect(
       requiredSceneCapabilities({ ...scene, items: [{ ...item, params: {} }], curtainRails: [{ id: 'r', wallIndex: 0, offset: 1, length: 1, height: 2, layers: [{}] }], baseboard: { ...legacy, profile: 'flat' } }),
     ).toEqual(['item-params-v1', 'curtain-layers-v1', 'skirting-v1']);
+  });
+});
+
+describe('LV-8 ADR-1 1a material-color-v1', () => {
+  const scene = emptyScene('room');
+  const colour = { key: 'wall/paint-white', colorHex: '#aabbcc' };
+
+  it('is gated by MATERIAL_COLOR_ENABLED and precedes the design-layer keys', () => {
+    expect(SCENE_CAPABILITIES.at(-5)).toBe('material-color-v1');
+    expect(SCENE_CAPABILITY_FLAGS['material-color-v1']).toBe('MATERIAL_COLOR_ENABLED');
+  });
+
+  it('an old document and plain refs need nothing', () => {
+    expect(requiredSceneCapabilities(scene)).toEqual([]);
+    expect(requiredSceneCapabilities({ ...scene, floor: { key: 'floor/oak-light' }, ceiling: { key: 'c' }, walls: [{ wallIndex: 0, material: { key: 'k' } }] })).toEqual([]);
+    expect(sceneUsesColorHex(scene)).toBe(false);
+  });
+
+  it('every material-like carrier of a colorHex needs it', () => {
+    const cases: Record<string, object> = {
+      floor: { floor: colour },
+      defaultWall: { defaultWall: colour },
+      walls: { walls: [{ wallIndex: 1, material: colour }] },
+      ceiling: { ceiling: colour },
+      structureFinishes: { structureFinishes: [{ structureId: 's', material: colour }] },
+    };
+    for (const [name, extra] of Object.entries(cases)) {
+      expect(sceneUsesColorHex({ ...scene, ...extra }), name).toBe(true);
+      expect(requiredSceneCapabilities({ ...scene, ...extra }), name).toContain('material-color-v1');
+    }
+  });
+
+  it('keeps SCENE_CAPABILITIES order, colour last', () => {
+    expect(requiredSceneCapabilities({ ...scene, floor: colour, items: [{ ...item, params: {} }] })).toEqual(['item-params-v1', 'material-color-v1']);
+  });
+
+  it('survives a parse round trip (old parser strips colorHex and keeps key is the old behaviour; this parser keeps both)', () => {
+    const parsed = SceneDocumentSchema.parse({ schemaVersion: 1, roomId: 'r', floor: { key: 'floor/oak-light', colorHex: '#aabbcc' } });
+    expect(parsed.floor).toEqual({ key: 'floor/oak-light', colorHex: '#aabbcc' });
+    expect(requiredSceneCapabilities(parsed)).toEqual(['material-color-v1']);
   });
 });

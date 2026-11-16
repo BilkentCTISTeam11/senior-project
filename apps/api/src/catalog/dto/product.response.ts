@@ -5,7 +5,8 @@ import { ConfigModuleTypeSchema } from '@keyif/scene-schema';
 import { RECESS_PLACEMENT_REASONS, type RecessPlacementReason } from '@keyif/scene-engine';
 import { AnchorType, AssetTier, FamilyAxis, FixtureType, OpeningSlideMode, ProductKind, SurfacePriceUnit, VariantType } from '../../generated/prisma/client';
 import { type FamilyChip, type FamilyMember, type FamilySwatch, type ProductCardFamily, type ProductFamilyDetail } from '../product-families.query';
-import { type ProductCard, type ProductPage } from '../products.service';
+import { type ProductModularSeries, type ProductModularSeriesFinish } from '../modular-series';
+import { type ProductCard, type ProductCardModular, type ProductPage } from '../products.service';
 
 export class SurfaceSpecResponse extends SurfaceSpecDto {
   @ApiProperty({ type: String, nullable: true }) declare paintHex: string;
@@ -97,6 +98,34 @@ export class ProductModularResponse {
   @ApiProperty({ type: String, description: 'The system single name, shown as is in both locales.' }) name!: string;
 }
 
+export class ProductModularSeriesFinishResponse implements ProductModularSeriesFinish {
+  @ApiProperty({ type: String }) key!: string;
+  @ApiProperty({ type: String }) labelTr!: string;
+  @ApiProperty({ type: String }) labelEn!: string;
+  @ApiProperty({ type: String, nullable: true, description: 'Lowercase #rrggbb, or null for a finish without a colour.' }) colourHex!: string | null;
+}
+
+/** MOD-8 §2.2: the series block of a card on a series-collapsed `GET /products` page. */
+export class ProductModularSeriesResponse implements ProductModularSeries {
+  @ApiProperty({ type: Number, description: 'Module keys of the current revision with at least one visible mapped product.' }) moduleCount!: number;
+  @ApiProperty({ type: ProductModularSeriesFinishResponse, isArray: true, description: 'Finishes that build at least one preset, in revision order, at most 6.' })
+  finishes!: ProductModularSeriesFinishResponse[];
+  @ApiProperty({ type: Number, description: 'All finishes that build at least one preset (for "+N").' }) finishCount!: number;
+  @ApiProperty({ type: Number, description: 'Lowest price of the visible mapped products that match the list filters (a module price, not a sofa price).' })
+  priceMin!: number;
+  @ApiProperty({ type: String }) currency!: string;
+}
+
+/** MOD-8 §6.2: card-only; the editor batch and the detail keep `ProductModularResponse`. */
+export class ProductCardModularResponse extends ProductModularResponse implements ProductCardModular {
+  @ApiProperty({
+    type: ProductModularSeriesResponse,
+    nullable: true,
+    description: 'Set only on `GET /products` with `collapseSeries=true` while modular systems are enabled; null on every other card.',
+  })
+  series!: ProductModularSeriesResponse | null;
+}
+
 export class ProductCardResponse implements ProductCard {
   @ApiProperty({ enum: ProductKind }) kind!: ProductKind;
   @ApiProperty({ type: String }) id!: string;
@@ -125,7 +154,7 @@ export class ProductCardResponse implements ProductCard {
   @ApiProperty({ type: ProductVendorResponse }) vendor!: ProductVendorResponse;
   @ApiProperty({ type: ProductCategoryResponse }) category!: ProductCategoryResponse;
   @ApiProperty({ type: ProductCardFamilyResponse, nullable: true, description: 'Colour/material/size siblings; null without a family or with fewer than two visible members.' }) family!: ProductCardFamilyResponse | null;
-  @ApiProperty({ type: ProductModularResponse, nullable: true, description: 'ACTIVE modular system this product is a module of (MOD-4); null otherwise, and always null while MODULAR_ENABLED is off.' }) modular!: ProductModularResponse | null;
+  @ApiProperty({ type: ProductCardModularResponse, nullable: true, description: 'ACTIVE modular system this product is a module of (MOD-4); null otherwise, and always null while MODULAR_ENABLED is off.' }) modular!: ProductCardModularResponse | null;
 }
 
 export class ProductFacetsResponse implements PageFacets {
@@ -152,6 +181,25 @@ export class BatchVariantResponse {
   @ApiProperty({ type: Boolean }) available!: boolean;
 }
 
+export class AssetDrapeResponse {
+  @ApiProperty({ type: Number }) version!: number;
+  @ApiProperty({ type: Number, description: 'Metres the skirt reaches beyond the support footprint on each side.' }) side!: number;
+  @ApiProperty({ type: Number, description: 'Metres the skirt reaches beyond the support footprint at the foot.' }) foot!: number;
+  @ApiProperty({ type: Number, description: 'Metres the longest hem hangs below the rest plane; the engine rests the model this far below the seat plane.' }) down!: number;
+  @ApiProperty({ type: Number, description: 'Reference mattress width (m) the model is built for.' }) refW!: number;
+  @ApiProperty({ type: Number, description: 'Reference mattress length (m) the model is built for.' }) refL!: number;
+}
+
+export class AssetFoldResponse {
+  @ApiProperty({ type: String }) glbUrl!: string;
+  @ApiProperty({ type: String }) mobileGlbUrl!: string;
+  @ApiProperty({ type: Number }) boundsWidth!: number;
+  @ApiProperty({ type: Number }) boundsDepth!: number;
+  @ApiProperty({ type: Number }) boundsHeight!: number;
+  @ApiProperty({ type: Number }) triangleCount!: number;
+  @ApiProperty({ type: Number }) fileSize!: number;
+}
+
 export class BatchAssetResponse {
   @ApiProperty({ type: String }) id!: string;
   @ApiProperty({ type: Number }) version!: number;
@@ -164,6 +212,8 @@ export class BatchAssetResponse {
   @ApiProperty({ type: Number, nullable: true }) boundsHeight!: number | null;
   @ApiProperty({ type: Number, nullable: true, description: 'Raw moderated recess depth (m): null inherits the category fallback, 0 is ordinary. For a CIRCLE ceiling spot it is the model height minus the visible flange thickness (CV2-04g).' }) recessDepth!: number | null;
   @ApiProperty({ type: String, nullable: true, description: 'Authored flange shape: RECTANGLE (surface sinks, worktops) or CIRCLE (recessed ceiling spots, CV2-04g). For CIRCLE the depth is the model height minus the visible flange thickness (the distance from the model top down to the flange top face, which lies in the ceiling plane), not the SURFACE "base to rim underside" meaning.' }) recessShape!: string | null;
+  @ApiProperty({ type: AssetDrapeResponse, nullable: true, required: false, description: 'CV2-24: per-asset drape of a duvet or bedspread (null or absent = flat).' }) drape?: AssetDrapeResponse | null;
+  @ApiProperty({ type: AssetFoldResponse, nullable: true, required: false, description: 'CV2-24: the folded model of a draped duvet or bedspread (null or absent = none).' }) fold?: AssetFoldResponse | null;
 }
 
 export class AssetVersionResponse {

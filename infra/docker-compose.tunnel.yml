@@ -9,7 +9,7 @@
 #  - Caddy listens on plain :80 inside the Docker network; Cloudflare terminates TLS and the
 #    tunnel carries the traffic, so no ports are opened on the host or the router;
 #  - Postgres is reachable from the host only (127.0.0.1) so the demo data can be seeded;
-#  - Blender is off: FBX uploads are rejected with a clear message, GLB/GLTF/OBJ work.
+#  - Blender runs in the locked-down `blender` service of the base file (OC-02), built here like the others.
 
 services:
   postgres:
@@ -32,6 +32,16 @@ services:
     image: renoda/api:${IMAGE_TAG:-local}
     pull_policy: never
 
+  matcher:
+    # M9-4: the image deploy.sh built (never pulled); started only with `--profile matcher`.
+    image: renoda/api:${IMAGE_TAG:-local}
+    pull_policy: never
+
+  vector-backfill:
+    # M9-4: the image deploy.sh built (never pulled); a one-off run, profile ops.
+    image: renoda/api:${IMAGE_TAG:-local}
+    pull_policy: never
+
   api:
     image: renoda/api:${IMAGE_TAG:-local}
     pull_policy: build
@@ -45,12 +55,10 @@ services:
   worker:
     image: renoda/api:${IMAGE_TAG:-local}
     pull_policy: never
-    environment:
-      # The api image has no Docker CLI, so the sibling Blender container cannot be started
-      # from here (see "Known limitations" in docs/ops/deploy-ai-server.md).
-      BLENDER_MODE: 'off'
-    volumes: !override
-      - worker-tmp:/work
+
+  blender:
+    image: renoda/blender:${IMAGE_TAG:-local}
+    pull_policy: build
 
   web:
     image: renoda/web:${IMAGE_TAG:-local}
@@ -61,6 +69,8 @@ services:
       args:
         VITE_MAPTILER_KEY: ${VITE_MAPTILER_KEY:-}
         VITE_DEFAULT_SPOTS: ${VITE_DEFAULT_SPOTS:-}
+        VITE_ROOM_MATCH: ${VITE_ROOM_MATCH:-}
+        VITE_ROOM_MATCH_CALIBRATION: ${VITE_ROOM_MATCH_CALIBRATION:-}
     environment:
       MOBILE_HOST: ${MOBILE_HOST:?set MOBILE_HOST}
     ports: !reset []

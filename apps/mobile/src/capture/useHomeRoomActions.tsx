@@ -1,5 +1,5 @@
 import { ApiError } from '@keyif/api-client';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { queryClient } from '../api/queryClient';
 import { createNamedDesignAndOpen, findLatestDesign, openRoom } from '../rooms/openRoom';
@@ -29,14 +29,21 @@ export function useHomeWriteGuard(homeId: string) {
  * the 3D view. `openBySpaceId` ignores unknown, foreign and invalid spaces. `action` is the 3D page's intent (P3-3e):
  * `menu` (default, also for older pages) shows the action sheet; `design` opens the room in the editor, asking for the
  * design name first when the room has no design yet (it uses design quota, so cancel creates nothing).
+ * P3-6q: `onRoomDismissed(spaceId)` runs when the user leaves the room's action sheet WITHOUT choosing an action (cancel, backdrop, back),
+ * once per sheet; the 3D screen tells the page to deselect the room then. `closeSheet()` withdraws the sheet because the PAGE cleared its
+ * selection: it never calls `onRoomDismissed` (not even when the native iOS sheet, which cannot be withdrawn, reports its dismissal later).
  */
-export function useHomeRoomActions(home: HomeDetail | undefined) {
+export function useHomeRoomActions(home: HomeDetail | undefined, options?: { onRoomDismissed?: (spaceId: string) => void }) {
   const { t } = useTranslation();
   const [actions, setActions] = useState<HomeSpaceView | null>(null);
   const [openings, setOpenings] = useState<HomeSpaceView | null>(null);
   const [renaming, setRenaming] = useState<HomeSpaceView | null>(null);
   const [naming, setNaming] = useState<HomeSpaceView | null>(null);
   const guarded = useHomeWriteGuard(home?.id ?? '');
+  const dismissed = useRef(options?.onRoomDismissed);
+  useEffect(() => { dismissed.current = options?.onRoomDismissed; });
+  // The sheet the user could still dismiss; cleared when the page withdraws it, so a late native dismissal reports nothing.
+  const dismissable = useRef<HomeSpaceView | null>(null);
 
   async function designBySpace(space: HomeSpaceView) {
     const room = { id: space.room.id, name: space.room.name };
@@ -49,8 +56,12 @@ export function useHomeRoomActions(home: HomeDetail | undefined) {
     const space = home?.spaces.find((s) => s.id === spaceId);
     if (!space || space.room.invalid) return false;
     if (action === 'design') void designBySpace(space);
-    else setActions(space);
+    else { dismissable.current = space; setActions(space); }
     return true;
+  }
+  function closeSheet() {
+    dismissable.current = null;
+    setActions(null);
   }
   function roomActions(space: HomeSpaceView): Action[] {
     return [
@@ -61,7 +72,8 @@ export function useHomeRoomActions(home: HomeDetail | undefined) {
   }
 
   const element = home ? <>
-    {actions && <ActionSheet title={actions.room.name} actions={roomActions(actions)} onClose={() => setActions(null)} />}
+    {actions && <ActionSheet title={actions.room.name} actions={roomActions(actions)} onClose={() => setActions(null)}
+      onDismiss={() => { if (dismissable.current !== actions) return; dismissable.current = null; dismissed.current?.(actions.id); }} />}
     {renaming && <NameDialog title={t('rooms.rename')} initial={renaming.room.name} onClose={() => setRenaming(null)}
       onSave={(name) => guarded(async () => { await renameHomeRoom(home.id, renaming.room.id, name); announce(t('homes.renamed', { name })); }, () => setRenaming(null))} />}
     {naming && <NameDialog title={t('homes.designName')} initial={naming.room.name} onClose={() => setNaming(null)}
@@ -71,5 +83,5 @@ export function useHomeRoomActions(home: HomeDetail | undefined) {
       }} />}
     {openings && <SavedRoomOpenings homeId={home.id} roomId={openings.room.id} roomName={openings.room.name} spaceId={openings.id} onClose={() => setOpenings(null)} />}
   </> : null;
-  return { selectedSpaceId: actions?.id ?? null, openBySpaceId, element };
+  return { selectedSpaceId: actions?.id ?? null, openBySpaceId, closeSheet, element };
 }

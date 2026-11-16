@@ -5,7 +5,7 @@ import { SURFACE_OVERHANG, surfaceSupport, type SurfaceSupport } from './surface
 import type { ProductDims } from './validation';
 import { footprintOf } from './validation';
 import { itemDims } from './itemDims';
-import { softSeatFraction, softSeatSupport } from './softHost';
+import { hostCarriesGuest, softSeatFraction, softSeatSupport } from './softHost';
 
 /** Single base-height policy: the guest rests on the top, or `depth` below it for a recessed guest (CV2-09a2). */
 export function surfaceGuestBase(topY: number, depth = 0): number {
@@ -20,7 +20,7 @@ export function itemSurfaceSupport(
   polygon: readonly Vec2[],
 ): SurfaceSupport {
   // Task 63: a host that carries only through the soft-host list (cushions on a sofa) offers the seat plane.
-  const fraction = hostDims.carriesItems === true ? null : softSeatFraction(hostDims, host.anchor, guestDims);
+  const fraction = hostCarriesGuest(hostDims, guestDims) ? null : softSeatFraction(hostDims, host.anchor, guestDims);
   if (fraction !== null)
     return softSeatSupport(footprintOf(host, hostDims, polygon), host.position.y, hostDims.height, fraction, footprintOf(guest, guestDims, polygon));
   return surfaceSupport(
