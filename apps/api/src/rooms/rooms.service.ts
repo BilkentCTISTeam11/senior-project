@@ -193,7 +193,8 @@ export class RoomsService {
 
   async listMine(userId: string): Promise<RoomView[]> {
     const rooms = await this.prisma.room.findMany({
-      where: { userId, deletedAt: null },
+      // P3-2m review L2: an ARKit outline (garden, terrace) is not a room to open in the room editor; it stays in the home detail.
+      where: { userId, deletedAt: null, source: { not: RoomSource.ARKIT } },
       orderBy: { updatedAt: 'desc' },
       include: ROOM_INCLUDE,
     });

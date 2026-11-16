@@ -6429,6 +6429,7 @@ export interface components {
                 x: number;
                 z: number;
             }[];
+            /** @description P3-2m review M1: TERRACE and GARDEN are refused here with 400 (they come only from POST /homes/:id/spaces/outline, kind OUTDOOR) */
             roomType?: components["schemas"]["RoomType"] | null;
             /** @description Radians about +Y */
             rotationY?: number;

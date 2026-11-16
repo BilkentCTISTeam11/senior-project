@@ -7,9 +7,10 @@
 --
 -- Step 1 refuses while rooms that use the new values exist, because the older API cannot read them. Acknowledge in the same session:
 --   SET keyif.p32m_drop_area_rows = 'yes';
--- Then (Step 2) rooms with source ARKIT (ARKit outlines) and rooms whose home space is TERRACE or GARDEN are DELETED (their home spaces,
--- items and other child rows cascade); ENTRANCE keeps the room and loses only its function label (home_spaces.room_type -> NULL), and
--- ENTRANCE is removed from category room_types arrays. A room document whose zones carry roomType ENTRANCE is refused (clear them first).
+-- Then (Step 2) ONLY rooms with source ARKIT (ARKit outlines: gardens, terraces) are DELETED (their home spaces, items and other child rows
+-- cascade). A room of any other source whose space the user relabelled TERRACE or GARDEN (a scanned balcony, PATCH) is kept and relabelled
+-- OUTDOOR (home_spaces.room_type -> 'OUTDOOR'); ENTRANCE keeps the room and loses only its function label (home_spaces.room_type -> NULL), and
+-- ENTRANCE, TERRACE and GARDEN are removed from category room_types arrays. A room document whose zones carry roomType ENTRANCE is refused (clear them first).
 
 BEGIN;
 SET LOCAL lock_timeout = '10s';
@@ -20,11 +21,9 @@ DECLARE
   affected bigint;
   zoned bigint;
 BEGIN
-  SELECT count(*) INTO affected FROM rooms r
-    WHERE r.source::text = 'ARKIT'
-       OR EXISTS (SELECT 1 FROM home_spaces s WHERE s.room_id = r.id AND s.room_type::text IN ('TERRACE', 'GARDEN'));
+  SELECT count(*) INTO affected FROM rooms r WHERE r.source::text = 'ARKIT';
   IF affected > 0 AND coalesce(current_setting('keyif.p32m_drop_area_rows', true), '') <> 'yes' THEN
-    RAISE EXCEPTION 'area_types rollback refused: % ARKit/terrace/garden room(s) would be deleted; SET keyif.p32m_drop_area_rows = ''yes'' to delete them', affected;
+    RAISE EXCEPTION 'area_types rollback refused: % ARKit outline room(s) would be deleted; SET keyif.p32m_drop_area_rows = ''yes'' to delete them', affected;
   END IF;
   SELECT count(*) INTO zoned FROM rooms WHERE document::text LIKE '%"roomType":"ENTRANCE"%' OR document::text LIKE '%"roomType": "ENTRANCE"%';
   IF zoned > 0 THEN
@@ -32,10 +31,9 @@ BEGIN
   END IF;
 END $$;
 
--- Step 2: delete the ARKit/terrace/garden rooms (cascade), unlabel entrances, strip the values from category arrays.
-DELETE FROM rooms r
-  WHERE r.source::text = 'ARKIT'
-     OR EXISTS (SELECT 1 FROM home_spaces s WHERE s.room_id = r.id AND s.room_type::text IN ('TERRACE', 'GARDEN'));
+-- Step 2: delete the ARKit outline rooms (cascade), relabel the other terraces/gardens OUTDOOR, unlabel entrances, strip the values from category arrays.
+DELETE FROM rooms r WHERE r.source::text = 'ARKIT';
+UPDATE home_spaces SET room_type = 'OUTDOOR' WHERE room_type::text IN ('TERRACE', 'GARDEN');
 UPDATE home_spaces SET room_type = NULL WHERE room_type::text = 'ENTRANCE';
 UPDATE categories SET room_types = ARRAY(SELECT x FROM unnest(room_types) AS x WHERE x::text NOT IN ('ENTRANCE', 'TERRACE', 'GARDEN'))
   WHERE room_types && ARRAY['ENTRANCE', 'TERRACE', 'GARDEN']::"RoomType"[];

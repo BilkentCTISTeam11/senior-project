@@ -5,11 +5,11 @@ import { catalogRoomType } from './catalog-room-type';
 import { candidateSlotFor } from '../ai/propose/pipeline';
 
 describe('P3-2m catalogue room type', () => {
-  it('TERRACE and GARDEN map to OUTDOOR; every other type, ENTRANCE included, is unchanged', () => {
+  it('TERRACE and GARDEN map to OUTDOOR, ENTRANCE to HALLWAY (review L3); every other type is unchanged', () => {
     expect(catalogRoomType('TERRACE')).toBe('OUTDOOR');
     expect(catalogRoomType('GARDEN')).toBe('OUTDOOR');
-    for (const t of Object.values(RoomType).filter((x) => x !== 'TERRACE' && x !== 'GARDEN')) expect(catalogRoomType(t)).toBe(t);
-    expect(catalogRoomType('ENTRANCE')).toBe('ENTRANCE');
+    expect(catalogRoomType('ENTRANCE')).toBe('HALLWAY');
+    for (const t of Object.values(RoomType).filter((x) => x !== 'TERRACE' && x !== 'GARDEN' && x !== 'ENTRANCE')) expect(catalogRoomType(t)).toBe(t);
   });
 
   it('the Prisma enum and the scene-schema enum agree on the new values', () => {
@@ -24,6 +24,7 @@ describe('P3-2m catalogue room type', () => {
     for (const t of ['TERRACE', 'GARDEN'] as const) {
       expect(candidateSlotFor(slot, budget, room, t as never).roomType).toBe('OUTDOOR');
     }
+    expect(candidateSlotFor(slot, budget, room, 'ENTRANCE').roomType).toBe('HALLWAY');
     expect(candidateSlotFor(slot, budget, room, 'LIVING').roomType).toBe('LIVING');
     expect(candidateSlotFor(slot, budget, room, undefined).roomType).toBeUndefined();
   });

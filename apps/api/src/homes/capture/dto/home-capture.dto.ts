@@ -16,6 +16,7 @@ import {
   Max,
   Min,
   Validate,
+  IsNotIn,
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
@@ -67,11 +68,12 @@ export class CaptureHomeRoomDto extends CaptureRoomDto {
   @IsEnum(SpaceKind)
   kind!: SpaceKind;
 
-  @ApiPropertyOptional({ enum: RoomType, enumName: 'RoomType', nullable: true })
+  @ApiPropertyOptional({ enum: RoomType, enumName: 'RoomType', nullable: true, description: 'P3-2m review M1: TERRACE and GARDEN are refused here with 400 (they come only from POST /homes/:id/spaces/outline, kind OUTDOOR)' })
   @IsOptional()
   @Raw()
   @ValidateIf((_, value) => value !== null)
   @IsEnum(RoomType)
+  @IsNotIn([RoomType.TERRACE, RoomType.GARDEN])
   roomType?: RoomType | null;
 
   @ApiPropertyOptional({ default: true, description: 'false: no placement yet; stored at the home origin on the level of levelElevation' })

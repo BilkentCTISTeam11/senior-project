@@ -95,8 +95,8 @@ export class HomeCaptureService {
    * An ARKit corner-tap outline (garden or terrace) as an OUTDOOR space of a live home, in one transaction: the home lock (owner only; unknown,
    * foreign or hidden home 404 HOME_NOT_FOUND), the room (`Room.source` ARKIT, through `RoomsService.createOutlineInTx`: no consent, no
    * entitlement, and no unit of the room quota because it joins a live home) and its space. A GARDEN that overlaps the house outline (the union of the
-   * indoor rooms of its level, inner faces) by more than `OUTLINE_OVERLAP_TOLERANCE` m2 is refused 400 GARDEN_OVERLAPS_HOUSE and nothing is written.
-   * A garden lies at the ground: its elevation is the ground (the lowest level minus the exterior's `ground.floorAboveGround`) relative to its level.
+   * indoor rooms of the GROUND level, i.e. the lowest level of the home, inner faces) by more than `OUTLINE_OVERLAP_TOLERANCE` m2 is refused 400 GARDEN_OVERLAPS_HOUSE and nothing is written.
+   * A garden lies at the ground: it is stored on the lowest level (the requested `levelId` only has to be a level of the home) and its elevation is the ground (the lowest level minus the exterior's `ground.floorAboveGround`) relative to its level.
    * Not idempotent by a key (the capture step is native and not built yet): a replay writes another outline.
    */
   async createOutline(userId: string, homeId: string, dto: CreateOutlineSpaceDto): Promise<CaptureHomeRoomView> {
@@ -109,6 +109,11 @@ export class HomeCaptureService {
       const level = levels.find((l) => l.id === dto.levelId);
       if (!level) throw new NotFoundException({ code: 'LEVEL_NOT_FOUND', message: 'Level not found.' });
 
+      // A garden lies at the ground: it is stored on the lowest level whatever `levelId` says, and checked against that level's house.
+      // `levelId` must still be a level of the home (404 above). A terrace keeps the level it was asked for.
+      const lowestLevel = levels.reduce((a, b) => (b.elevation < a.elevation ? b : a));
+      const target = dto.roomType === 'GARDEN' ? lowestLevel : level;
+
       const { room, originShift } = await this.rooms.createOutlineInTx(tx, userId, { name: dto.name, floorPolygon: dto.floorPolygon, ceilingHeight: OUTLINE_CEILING_HEIGHT });
       const placement = dto.placement ?? { x: 0, z: 0, rotationY: 0 };
       const p = capturePlacement(placement, originShift);
@@ -118,15 +123,14 @@ export class HomeCaptureService {
         const home = await tx.home.findUniqueOrThrow({ where: { id: homeId }, select: { exterior: true } });
         const exterior = home.exterior === null ? null : HomeExteriorSchema.safeParse(home.exterior);
         const above = exterior?.success ? (exterior.data.ground?.floorAboveGround ?? 0) : 0;
-        const lowest = Math.min(...levels.map((l) => l.elevation));
-        elevation = lowest - Math.max(0, above) - level.elevation;
-        await this.assertGardenOutsideHouse(tx, homeId, level, dto.floorPolygon, placement);
+        elevation = lowestLevel.elevation - Math.max(0, above) - target.elevation;
+        await this.assertGardenOutsideHouse(tx, homeId, target, dto.floorPolygon, placement);
       }
       const space = await tx.homeSpace.create({
-        data: { homeId, levelId: level.id, roomId: room.id, kind: dto.kind, roomType: dto.roomType, x: p.x, z: p.z, rotationY: p.rotationY, elevation, placed: true },
+        data: { homeId, levelId: target.id, roomId: room.id, kind: dto.kind, roomType: dto.roomType, x: p.x, z: p.z, rotationY: p.rotationY, elevation, placed: true },
       });
       const updated = await tx.home.findUniqueOrThrow({ where: { id: homeId }, select: { updatedAt: true } });
-      return { homeId, levelId: level.id, spaceId: space.id, room: { ...room, homeId, spaceId: space.id }, home: { updatedAt: updated.updatedAt.toISOString() } };
+      return { homeId, levelId: target.id, spaceId: space.id, room: { ...room, homeId, spaceId: space.id }, home: { updatedAt: updated.updatedAt.toISOString() } };
     });
   }
 
@@ -151,7 +155,9 @@ export class HomeCaptureService {
     try {
       overlap = multiArea(intersectMulti([[garden]], unionMulti(rings)));
     } catch {
-      return; // the clipper failed on a degenerate ring: the polygon check of the room write has the say
+      // the clipper failed on a degenerate ring: the polygon check of the room write has the say; logged without user data (ids only)
+      this.logger.warn({ code: 'GARDEN_OVERLAP_CLIPPER_FAILED', homeId, levelId: level.id });
+      return;
     }
     if (overlap > OUTLINE_OVERLAP_TOLERANCE)
       throw new BadRequestException({

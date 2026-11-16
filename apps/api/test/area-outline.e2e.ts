@@ -149,4 +149,55 @@ describe('area outline (P3-2m)', () => {
     const csv = await t.http().get(`${api}/buildings/${b.building.id}/schedule.csv`).set(as(u)).expect(200);
     expect(csv.text).toContain('Bahçe (bina toplamına dahil değil)');
   });
+
+  it('review M1: the capture route refuses TERRACE and GARDEN on every kind (they come only from /spaces/outline); ENTRANCE is accepted', async () => {
+    const u = await user();
+    const body = (kind: string, roomType: string) => ({
+      captureKey: randomUUID(), name: 'X', ceilingHeight: 2.6, floorPolygon: [[0, 0], [4, 0], [4, 3], [0, 3]], openings: [], capturedObjects: [],
+      consent: true, consentVersion: 3, levelElevation: 0, levelName: 'Zemin kat', kind, roomType, x: 0, z: 0, rotationY: 0, elevation: 0, homeName: 'Evim',
+    });
+    for (const [kind, roomType] of [['ROOM', 'GARDEN'], ['STAIR_HALL', 'TERRACE'], ['OUTDOOR', 'GARDEN'], ['OUTDOOR', 'TERRACE'], ['ROOM', 'TERRACE']] as const) {
+      const res = await t.http().post(`${api}/homes/capture/rooms`).set(as(u)).send(body(kind, roomType));
+      expect([kind, roomType, res.status]).toEqual([kind, roomType, 400]);
+      expect(res.body.code).toBe('VALIDATION_FAILED');
+    }
+    await t.http().post(`${api}/homes/capture/rooms`).set(as(u)).send(body('ROOM', 'ENTRANCE')).expect(201);
+  });
+
+  it('review M2: a garden is checked against the ground (lowest) level\'s indoor rooms and stored on that level, whatever levelId says', async () => {
+    const u = await user();
+    const h = await house(u); // Salon 0..4 x 0..3 on the ground level
+    const upper = (await t.http().post(`${api}/homes/capture/rooms`).set(as(u)).send({
+      captureKey: randomUUID(), name: 'Üst', ceilingHeight: 2.6, floorPolygon: [[0, 0], [4, 0], [4, 3], [0, 3]], openings: [], capturedObjects: [],
+      consent: true, consentVersion: 3, homeId: h.homeId, levelElevation: 3, levelName: 'Kat 1', kind: 'ROOM', roomType: 'BEDROOM', x: 20, z: 0, rotationY: 0, elevation: 0,
+    }).expect(201)).body as { levelId: string };
+    expect(upper.levelId).not.toBe(h.levelId);
+    // asking for the upper level must not hide the ground house: the garden over the Salon is refused
+    const refused = await outline(u, h.homeId, upper.levelId, { floorPolygon: rect(3, 0, 5, 3) }).expect(400);
+    expect(refused.body.code).toBe('GARDEN_OVERLAPS_HOUSE');
+    // a clear garden asked on the upper level lands on the ground level
+    const ok = (await outline(u, h.homeId, upper.levelId, { floorPolygon: rect(6, 0, 4, 3) }).expect(201)).body;
+    expect(ok.levelId).toBe(h.levelId);
+    expect((await t.prisma.homeSpace.findUniqueOrThrow({ where: { id: ok.spaceId } })).levelId).toBe(h.levelId);
+    // a terrace keeps the level it was asked for
+    const terrace = (await outline(u, h.homeId, upper.levelId, { roomType: 'TERRACE', name: 'Teras', floorPolygon: rect(20, 5, 3, 2) }).expect(201)).body;
+    expect(terrace.levelId).toBe(upper.levelId);
+  });
+
+  it('review L2: ARKit outlines are not in GET /rooms, cannot be opened as designs (400 ROOM_NOT_DESIGNABLE), and stay in the home detail', async () => {
+    const u = await user();
+    const h = await house(u);
+    const g = (await outline(u, h.homeId, h.levelId).expect(201)).body;
+    const list = (await t.http().get(`${api}/rooms`).set(as(u)).expect(200)).body as { id: string }[];
+    expect(list.some((r) => r.id === g.room.id)).toBe(false);
+    expect(list.some((r) => r.id !== g.room.id)).toBe(true); // the indoor room is still listed
+    const design = await t.http().post(`${api}/designs`).set(as(u)).send({ roomId: g.room.id, name: 'Bahçe tasarımı' }).expect(400);
+    expect(design.body.code).toBe('ROOM_NOT_DESIGNABLE');
+    const set = (await t.http().post(`${api}/homes/${h.homeId}/designs`).set(as(u)).send({ name: 'Set' }).expect(201)).body as { id: string };
+    const member = await t.http().put(`${api}/home-designs/${set.id}/members/${g.room.id}`).set(as(u)).send({});
+    expect(member.status).toBe(400);
+    expect(member.body.code).toBe('ROOM_NOT_DESIGNABLE');
+    expect(await t.prisma.design.count({ where: { roomId: g.room.id } })).toBe(0);
+    expect((await homeOf(u, h.homeId)).spaces.some((s: { id: string }) => s.id === g.spaceId)).toBe(true);
+  });
 });
