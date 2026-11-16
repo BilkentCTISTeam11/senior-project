@@ -221,6 +221,33 @@ export async function fetchTemplateCatalog(
   return templateCatalogOf({ products, revisions: settled(revisions).flat(), lines: settled(lines) });
 }
 
+/** CV3-05a: the palette read of an ACTIVE line (`GET /config-lines/:slug`, flag on only). */
+interface KitchenPaletteRow {
+  id: string;
+  carcassDefaults?: unknown;
+  options: unknown;
+  templates: { productId: string; currentRev: number; payloadVersion: number; payload: unknown }[];
+}
+
+/**
+ * CV3-05a §5.2 `loadKitchenCatalog` (C8): the kitchen line's palette, its template products (`/products/batch`) and its
+ * option catalogue (`/config-lines/:id/options`, hidden entries included), as a catalogue built with the engine's
+ * `templateCatalogOf` (the current revisions), plus the products. Any failed read rejects.
+ */
+export async function fetchKitchenCatalog(slug: string): Promise<{ lineId: string; products: EditorProduct[]; templates: TemplateCatalog }> {
+  const palette = await api<KitchenPaletteRow>(`/config-lines/${encodeURIComponent(slug)}`);
+  const [products, line] = await Promise.all([
+    fetchProductsBatch(palette.templates.map((t) => t.productId)),
+    api<LineRow>(`/config-lines/${palette.id}/options`),
+  ]);
+  const templates = templateCatalogOf({
+    products,
+    revisions: palette.templates.map((t) => ({ productId: t.productId, rev: t.currentRev, payloadVersion: t.payloadVersion, payload: t.payload })),
+    lines: [{ id: palette.id, options: line.options, carcassDefaults: line.carcassDefaults ?? palette.carcassDefaults }],
+  });
+  return { lineId: palette.id, products, templates };
+}
+
 /**
  * CV2-15: every device tier gets the lighter 1024 derivative (`mobileGlbUrl`) for ordinary items. CV2-09b1:
  * `currentValidatedAsset.glbUrl` (the primary model recess participants use) is never replaced by `mobileGlbUrl`,

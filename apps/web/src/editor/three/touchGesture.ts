@@ -45,8 +45,10 @@ export const isMultiTouchGesture = (): boolean => multi;
 export const isTouchDown = (pointerId: number): boolean => down.has(pointerId);
 
 /**
- * Task 65 (B3): `listener` runs at the pointerdown of every further finger of a gesture (a touch pointerdown while another touch
- * is already down), in the window capture phase. Installs the tracker on first use. Returns the unsubscribe.
+ * Task 65 (B3) + CV3-05a §6.4 (M2): `listener` runs at the pointerdown of every further finger of a gesture (a touch pointerdown while another touch
+ * is already down), in the window capture phase. Installs the tracker on first use. Returns the unsubscribe. The run drag
+ * (CV3-05a) cancels itself here, before the orbit controls see the finger; the disposer only removes this very listener, so a
+ * press that ends late cannot drop the one a newer press registered (review MJ3).
  */
 export function onSecondFinger(listener: (e: PointerEvent) => void, target: Pick<Window, 'addEventListener'> = window): () => void {
   watchTouchGesture(target);

@@ -25,6 +25,18 @@ interface Props {
   tabs?: ReactNode;
   /** Callback ref to the scrolling content box (60-D keeps the catalogue's scroll position through it). */
   scrollRef?: RefCallback<HTMLDivElement>;
+  /**
+   * CV3-05a §6.1 (M9): `false` (the Mutfak tool) also locks page zoom gestures, text selection and the iOS callout
+   * (CV2-13 A2/A3) on the panel, so a drag on it never zooms or selects. Like every sheet it is non-modal and snaps.
+   */
+  modal?: boolean;
+  /** Extra test id on the panel (replaces `editor-sheet-panel`). */
+  testId?: string;
+  /**
+   * CV3-05a §6.1: a modal sheet stacked over the non-modal kitchen sheet (above it; `aria-modal`, a non-focusable dim
+   * backdrop). It keeps its own height (half, draggable) and leaves the store's sheet height to the sheet underneath.
+   */
+  stacked?: boolean;
   /** Id of the dialog element (task 59: the status button's `aria-controls`). */
   id?: string;
   /** Task 59: focus moves to the title heading instead of the dialog box when the panel opens. */
@@ -59,11 +71,14 @@ const layoutHeightOf = (root: HTMLElement | null) =>
  * non-modal bottom sheet with three heights (small / half / full, `sheetSnap` in the store): the handle
  * and title row drag it, the handle is also a keyboard slider, and the canvas around it stays live.
  */
-export function Sheet({ title, onClose, children, tabs, scrollRef, id, focusTitle = false, halfRatio }: Props) {
+export function Sheet({ title, onClose, children, tabs, scrollRef, modal = true, testId, stacked = false, id, focusTitle = false, halfRatio }: Props) {
   const { t } = useTranslation();
   const phone = !useMediaQuery('(min-width: 768px)');
-  const snap = useEditorStore((s) => s.sheetSnap);
-  const setSheetSnap = useEditorStore((s) => s.setSheetSnap);
+  const storeSnap = useEditorStore((s) => s.sheetSnap);
+  const setStoreSnap = useEditorStore((s) => s.setSheetSnap);
+  const [stackedSnap, setStackedSnap] = useState<SheetSnap>('half');
+  const snap = stacked ? stackedSnap : storeSnap;
+  const setSheetSnap = stacked ? setStackedSnap : setStoreSnap;
   const dialog = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const chrome = useRef<HTMLDivElement>(null);
@@ -81,14 +96,59 @@ export function Sheet({ title, onClose, children, tabs, scrollRef, id, focusTitl
   const smallPx = headerPx + safePx;
 
   // Focus moves into the panel when it opens and back to whatever opened it when it closes.
+  // Review a11y M5: a stacked sheet says `aria-modal`, so it behaves that way: the panels underneath (the kitchen sheet) are
+  // `inert` while it is open (not reachable by Tab, hidden from assistive technology), and Tab / Shift+Tab loop inside it.
+  // The 3D view stays usable (a tap on another module retargets the sheet). The panels are released before focus goes back
+  // to the opener, which lives in one of them.
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null;
-    (focusTitle ? heading.current : dialog.current)?.focus();
+    const self = dialog.current;
+    const others = stacked
+      ? [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].filter((d) => d !== self && !d.contains(self) && !d.hasAttribute('inert'))
+      : [];
+    (focusTitle ? heading.current : self)?.focus();
+    for (const d of others) d.setAttribute('inert', '');
     return () => {
+      for (const d of others) d.removeAttribute('inert');
       if (opener && opener !== document.body && opener.isConnected) opener.focus();
     };
-    // Only on open: the panel keeps its focus target for its whole life.
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+    // Mount only: `stacked` and `focusTitle` never change for one sheet.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const trapTab = (event: { key: string; shiftKey: boolean; preventDefault: () => void }) => {
+    if (!stacked || event.key !== 'Tab') return;
+    const root = dialog.current;
+    if (!root || root.hasAttribute('inert')) return;
+    const focusable = [...root.querySelectorAll<HTMLElement>('a[href], button, input, select, textarea, [tabindex]')].filter(
+      (el) => !el.hasAttribute('disabled') && el.tabIndex >= 0 && el.getAttribute('aria-hidden') !== 'true',
+    );
+    if (!focusable.length) return;
+    const first = focusable[0]!;
+    const last = focusable[focusable.length - 1]!;
+    const active = document.activeElement;
+    if (!active || !root.contains(active)) {
+      // Focus fell out of the modal dialog (its focused control unmounted): pull it back in.
+      event.preventDefault();
+      (event.shiftKey ? last : first).focus();
+    } else if (event.shiftKey && (active === first || active === root)) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && active === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  };
+  // Keys from `<body>` never reach the dialog's own handler, so the top-most stacked sheet also listens on the document.
+  useEffect(() => {
+    if (!stacked) return;
+    const onDocumentKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Tab' || dialog.current?.contains(event.target as Node)) return;
+      trapTab(event);
+    };
+    document.addEventListener('keydown', onDocumentKey);
+    return () => document.removeEventListener('keydown', onDocumentKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stacked]);
 
   const setContentRef = useCallback(
     (node: HTMLDivElement | null) => {
@@ -172,12 +232,15 @@ export function Sheet({ title, onClose, children, tabs, scrollRef, id, focusTitl
   // B2: the settled height, for the bottom row and the placement hints that lift above a small sheet.
   useLayoutEffect(() => {
     const root = editorRootOf(dialog.current);
-    if (!root) return;
+    if (!root || stacked) return;
     root.style.setProperty('--editor-sheet-h', phone ? `${heights[current]}px` : '0px');
   }, [phone, current, heights[current]]); // eslint-disable-line react-hooks/exhaustive-deps
   useLayoutEffect(() => {
     const root = editorRootOf(dialog.current);
-    return () => root?.style.setProperty('--editor-sheet-h', '0px');
+    return () => {
+      if (!stacked) root?.style.setProperty('--editor-sheet-h', '0px');
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // A pick that collapses the sheet while focus is in the (now inert) content hands focus to the handle, and gets it
@@ -313,17 +376,32 @@ export function Sheet({ title, onClose, children, tabs, scrollRef, id, focusTitl
       id={id}
       tabIndex={-1}
       role="dialog"
-      aria-modal="false"
+      aria-modal={stacked ? true : false}
       aria-label={title}
-      className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col justify-end outline-none md:pointer-events-auto md:inset-auto md:right-[108px] md:top-[104px] md:block md:w-[420px] md:max-w-[calc(100%-140px)]"
+      onKeyDown={trapTab}
+      className={cn(
+        'pointer-events-none absolute inset-x-0 bottom-0 flex flex-col justify-end outline-none md:pointer-events-auto md:inset-auto md:right-[108px] md:top-[104px] md:block md:w-[420px] md:max-w-[calc(100%-140px)]',
+        stacked ? 'z-30' : 'z-20',
+      )}
     >
+      {stacked && (
+        // The backdrop is a tap target only: the X below is the named way to close (keyboard and screen readers).
+        <button
+          type="button"
+          tabIndex={-1}
+          aria-hidden="true"
+          onClick={onClose}
+          className="pointer-events-auto absolute bottom-0 left-0 h-screen w-full bg-ink-950/30 md:hidden"
+        />
+      )}
       <div
         ref={panel}
-        data-testid="editor-sheet-panel"
+        data-testid={testId ?? 'editor-sheet-panel'}
         data-snap={phone ? current : undefined}
-        style={phone ? { height: heightCss(current) } : undefined}
+        style={phone ? { height: heightCss(current), ...(modal ? {} : { WebkitTouchCallout: 'none' }) } : modal ? undefined : { WebkitTouchCallout: 'none' }}
         className={cn(
           'pointer-events-auto relative flex w-full flex-col overflow-hidden rounded-t-[20px] bg-ink-50 shadow-xl transition-[height] duration-[220ms] ease-out motion-reduce:transition-none md:max-h-[calc(100vh-200px)] md:overflow-visible md:rounded-[20px] md:transition-none',
+          !modal && 'touch-pan-y select-none',
           FLOAT_SHADOW,
         )}
       >
@@ -381,7 +459,7 @@ export function Sheet({ title, onClose, children, tabs, scrollRef, id, focusTitl
                 type="button"
                 onClick={onClose}
                 aria-label={t('common.close')}
-                className="-mr-2 flex size-9 items-center justify-center rounded-full text-ink-500 hover:bg-ink-100 hover:text-ink-950 pointer-coarse:size-11"
+                className="-mr-2 flex size-11 items-center justify-center rounded-full text-ink-500 hover:bg-ink-100 hover:text-ink-950"
               >
                 <X className="size-[18px]" aria-hidden />
               </button>
