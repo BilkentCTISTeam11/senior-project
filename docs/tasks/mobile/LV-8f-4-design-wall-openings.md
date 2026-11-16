@@ -192,3 +192,44 @@ ids is not needed for this round. Recommendation for Q2 stays: fall back, no roo
 - Q3 (shared walls): refuse (`WALL_SHARED`).
 - Q4 (balcony door without a swing arc this round): accepted as the default.
 - Q5: the server flag is turned on only in the test environment.
+
+## 13. Rev 2 — architect review (2026-11-16); overrides the sections above where it differs
+
+1. **Save path:** curtain rails carry no opening id (`CurtainRailSchema`; `railAt` / `openingOfRail` are geometric).
+   Server (`designs.service.ts` ~411, ~1107) and the client gate (`validateScene`, `validation.ts` ~1084) already
+   validate the EFFECTIVE room; an orphaned rail only gives the WARNING `CURTAIN_NOT_ON_WINDOW`, never a BLOCK, also
+   with the flag off (only new or changed zones are refused). Required: a service-level API unit spec in
+   `designs-capabilities.spec.ts`: WALL_OPENING zone + rail + curtain → 200 flag on; 422 `FEATURE_DISABLED` flag off;
+   a stored zone stays saveable flag off. The flag mock (~170-187) gains `designWallOpenings`; `FAMILIES` and key sets.
+2. **Feature bit assertions** that must gain `designWallOpenings: false`: e2e `custom-furniture-guard.e2e.ts:76`,
+   `modular-guard.e2e.ts:131/133/134`; unit `designs-capabilities.spec.ts:257-260, 272`; DTO `room.response.ts`
+   ~121-124; `design-flags-guard.spec.ts`; `openapi.json` / `schema.d.ts`.
+3. **Share view:** do NOT add the bit to the share `features` block (`sharing.service.ts` ~163-174; no edit to
+   `config-templates.e2e.ts:389`, `modular-guard.e2e.ts:298`). The copy refusal in `assertCopyFeatures` stays.
+4. **M9 contract:** `hangMatchedCurtain` can return `undefined` (overlap ≤ 0.05, an overlapping rail, a door rail not
+   over the door): M9 then skips the whole commit, so a window never exists without its curtain. `planMatchApply`
+   (`matchPlan.ts` ~218-260) calls it per pick with the raw room: M9 calls `addDesignWallOpening(rawRoom,
+   accumulatedScene, …)` per pick and passes the returned effective room. `removeDesignWallOpeningsCreatedBy` keeps the
+   opening when `withoutItems` has no room. Slice 1 does not touch `CurtainRailSchema` (M9 owns `createdByItemId` on
+   the rail); the zone's own `createdByItemId` suffices for removal.
+5. **Nested stubs** (`WALL_ZONE.opening`, `NEW_WALL.openings`) stay as they are in slice 1 (their family is
+   `design-openings-v1` today; moving them changes the rule for stored content). Later slice.
+6. **Selection:** in slice 1, `RoomShell` (~1809-1830) passes `{}` handlers for `dz:` ids (no half-wired tap);
+   deletion only through the "Kapı & pencere" list; its Sil is not gated by `designWallOpeningsAvailable()`.
+7. **Shared walls (Q3):** `sharedWallIds` comes from `WallThicknessProfile` (`homeWallThickness.ts`), which exists
+   only on the local LV branch, not on main. Slice 1 (built from main) computes the shared wall ids from main's
+   `sharedWalls` for the room's home when the editor has the home (`useEditorHomeStairs`), else passes none
+   (standalone room: no neighbours).
+8. **Raw readers:** the list in §3 is verified; add `render/renderPrepare.ts:39` (render facts). Deferred, cosmetic:
+   `AreaPresets.tsx:62`, `WallThicknessField.tsx:43`, `designWalls/wallFrame.ts:16`. Already effective: walkthrough,
+   `renderDaylight`, `validateScene`. Raw on purpose: room writers, `AreaEditLayer`, `refreshRoom`, `reconcileDesigns`.
+   In M9's files: `matchPlan.ts` 218/260, `matchCurtain.ts` 39/46/51, `withoutItems`.
+9. **Cost:** a designed window is subtracted from wall-paint area like a scanned one (`surfaces.ts:27`). Owner to know.
+10. **Cut slice 1** (~20 source files, ~600 lines): schema (`index.ts`, `designZones.ts`, `capabilities.ts`); engine
+    (`designZones.ts` resolve pass, `designOf.wallOpenings`, snap, codes; `effectiveRoom.ts`; new
+    `designWallOpenings.ts`; `index.ts`); API (`designs.service.ts`, `room.response.ts`, `sharing.service.ts` copy
+    refusal, `env.schema.ts`, `.env.example`, `infra/.env.production.example` at `=false`, `design-flags-guard.spec.ts`,
+    api-client); web (`editor.api.ts`, `EditorPage.tsx`, `editor.store.ts` flag field, `RoomShell.tsx`, `Lights.tsx`,
+    `FloorPlanView.tsx`, `StyleSheets.tsx` list row + Sil, new `designWallOpenings/designWallOpeningActions.ts`,
+    `renderPrepare.ts`). Later: nested-stub move, selection toolbar and deep link, `relevelForRoom`, `wallReproject`,
+    `openingBindings`, store rail actions on `dz:` openings, `CurtainLayerControls`, AI / worker readers.
