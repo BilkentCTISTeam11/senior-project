@@ -92,6 +92,20 @@
 }
 .ai-panel-hero { background: transparent; }
 
+/* Full-page Renoda AI: no flat band. The surface starts in the site header's colour (ink-50) and soft copper and sage glows
+   bloom out of it, so the header and the page read as one piece. Overrides the panel gradient above; the dot grid stays. */
+.ai-panel-shell.ai-page-shell {
+  background-color: var(--ai-surface);
+  background-image:
+    linear-gradient(to bottom, var(--color-ink-50) 0, transparent 7rem),
+    radial-gradient(48rem 17rem at 24% 3rem, color-mix(in srgb, var(--color-copper-100) 95%, transparent) 0%, transparent 72%),
+    radial-gradient(46rem 18rem at 80% 2rem, color-mix(in srgb, var(--color-emerald-100) 55%, var(--color-emerald-400)) 0%, transparent 72%),
+    radial-gradient(60% 14rem at 52% 5rem, color-mix(in srgb, white 55%, transparent) 0%, transparent 70%),
+    radial-gradient(70% 40% at 100% 100%, color-mix(in srgb, var(--color-emerald-100) 55%, transparent) 0%, transparent 70%);
+  background-size: 100% 100%;
+}
+
+
 /* Fine dot grid on the toolbar and the chat (same 16 px grid; the 64 px toolbar keeps both grids aligned). The toolbar's dots
    fade in from the top so they start softly under the illustration. */
 /* The toolbar sits above the chat (z 3 > log z 1) so its History popover opens over the messages, not behind them. */

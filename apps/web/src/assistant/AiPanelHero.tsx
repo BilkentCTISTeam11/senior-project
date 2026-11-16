@@ -18,7 +18,7 @@ export function AiPanelIconButton({ children, ...rest }: { children: ReactNode; 
 }
 
 /** The copper -> sage hero of the Renoda AI surfaces. It must sit inside an element with the `ai-panel-shell` class. */
-export function AiPanelHero({ compact, titleVisible, headingId, heading: Heading = 'h2', title, back, close, endActions, home }: {
+export function AiPanelHero({ compact, titleVisible, headingId, heading: Heading = 'h2', title, back, close, endActions, home, columnClassName = '' }: {
   compact: boolean;
   /** Show the icon and title in the hero; otherwise the heading stays for screen readers only. */
   titleVisible: boolean;
@@ -31,9 +31,11 @@ export function AiPanelHero({ compact, titleVisible, headingId, heading: Heading
   endActions?: ReactNode;
   /** Large headline and subtitle of the non-compact hero. */
   home?: { title: string; subtitle: string };
+  /** Constrains the hero content to a centred column on wide surfaces (the gradient stays full width). */
+  columnClassName?: string;
 }) {
   return <header className="ai-panel-hero relative shrink-0 overflow-hidden">
-    <div className={`relative z-10 flex items-center gap-2 px-3 ${compact ? 'min-h-[4.5rem] py-2' : 'pt-3'}`}>
+    <div className={`relative z-10 flex items-center gap-2 px-3 ${compact ? 'min-h-[4.5rem] py-2' : 'pt-3'} ${columnClassName}`}>
       {back && <AiPanelIconButton aria-label={back.label} onClick={back.onClick}><ArrowLeft className="size-5" aria-hidden /></AiPanelIconButton>}
       {titleVisible && <span className="ml-1 flex size-10 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-ink-50 shadow-sm ring-1 ring-white/40"><Sparkles className="size-5" aria-hidden /></span>}
       <Heading id={headingId} className={titleVisible ? 'min-w-0 flex-1 truncate pl-1 text-sm font-semibold' : 'sr-only'}>{title}</Heading>
@@ -42,7 +44,7 @@ export function AiPanelHero({ compact, titleVisible, headingId, heading: Heading
       {endActions}
       {close && <AiPanelIconButton buttonRef={close.ref} aria-label={close.label} onClick={close.onClick}><X className="size-5" aria-hidden /></AiPanelIconButton>}
     </div>
-    {!compact && home && <div className="relative z-10 grid grid-cols-[minmax(0,1fr)_auto] items-end gap-x-2 pl-5 pr-3 pt-2">
+    {!compact && home && <div className={`relative z-10 grid grid-cols-[minmax(0,1fr)_auto] items-end gap-x-2 pl-5 pr-3 pt-2 ${columnClassName}`}>
       <div className="pb-5"><p className="font-display text-[22px] font-bold leading-[1.05] tracking-[-0.025em] [font-optical-sizing:auto] [text-wrap:balance] sm:text-[30px]">{home.title}</p><p className="mt-2 text-xs leading-5 text-ink-900">{home.subtitle}</p></div>
       <RoomIllustration className="w-24 min-[340px]:w-36 sm:w-44" />
     </div>}

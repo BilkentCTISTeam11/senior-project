@@ -81,6 +81,8 @@ export interface AssistantPanel {
   actions?: ReactNode;
   onChat: () => void;
   onHome?: () => void;
+  /** Full-page surface: wider reading column, toolbar aligned to it, and no composer autofocus on arrival. */
+  fullPage?: boolean;
 }
 
 function AssistantHomeContent({ renderHome, onSendPrompt, onFocusComposer, disabled }: {
@@ -212,8 +214,8 @@ function AssistantSession({
   const [showJump, setShowJump] = useState(false);
   const editor = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
-    if (panel?.view === 'chat' && panel.active !== false) editor.current?.focus();
-  }, [panel?.view, panel?.active]);
+    if (panel?.view === 'chat' && panel.active !== false && !panel.fullPage) editor.current?.focus();
+  }, [panel?.view, panel?.active, panel?.fullPage]);
   const focusComposer = () => { panel?.onChat(); editor.current?.focus(); };
   const list = async (signal: AbortSignal, next = 1, append = false) => {
     const data = await chatJson<ConversationPage>(`/conversations?page=${next}`, signal);
@@ -640,6 +642,7 @@ function AssistantSession({
     } else setPhotoOpen(true);
   };
   const modeLocked = lockedMode(mode);
+  const column = panel?.fullPage ? 'max-w-3xl' : 'max-w-2xl';
   const labelHidden = panel ? 'sr-only' : 'max-sm:sr-only';
   const focusRing =
     'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500';
@@ -661,7 +664,7 @@ function AssistantSession({
           <p className="truncate text-xs text-ink-500 max-sm:hidden">{t('assistant.subtitle')}</p>
         </div>
         </>}
-        <div className={`flex items-center ${panel ? 'gap-2' : 'ml-auto gap-1'}`}>
+        <div className={`flex items-center ${panel ? `gap-2 ${panel.fullPage ? 'mx-auto w-full max-w-[46rem]' : ''}` : 'ml-auto gap-1'}`}>
           {authenticated && (
             <details
               ref={historyBox}
@@ -771,7 +774,7 @@ function AssistantSession({
             setShowJump(!near);
           }}
         >
-          <div className="mx-auto flex min-h-full w-full max-w-2xl flex-col gap-6 px-4 py-6">
+          <div className={`mx-auto flex min-h-full w-full ${column} flex-col gap-6 px-4 py-6`}>
             {panel?.view === 'home' && <AssistantHomeContent renderHome={panel.home} onSendPrompt={(prompt) => { void send(undefined, prompt); }} onFocusComposer={focusComposer} disabled={busy || loading || readingPhoto || !allowed} />}
             <div hidden={panel?.view === 'home'} className={panel?.view === 'home' ? 'hidden' : 'contents'}>
             {loading && (
@@ -1050,7 +1053,7 @@ function AssistantSession({
           className={`shrink-0 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3 ${panel ? 'bg-transparent' : 'border-t border-ink-100 bg-white/85 backdrop-blur-sm md:border-t-0'}`}
           onSubmit={(event) => void send(event)}
         >
-          <div className="mx-auto w-full max-w-2xl">
+          <div className={`mx-auto w-full ${column}`}>
             <div className="rounded-2xl border border-ink-300 bg-white p-2 shadow-sm transition-colors focus-within:border-emerald-500 focus-within:ring-2 focus-within:ring-emerald-500/30">
               {authenticated && (
                 <div id="assistant-photo" hidden={!photoVisible} className="mx-1 mb-1 rounded-xl bg-ink-50 p-3">

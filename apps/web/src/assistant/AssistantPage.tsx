@@ -1,13 +1,21 @@
 import { useTranslation } from 'react-i18next';
-import { Assistant } from './Assistant';
+import { AiPanelHero } from './AiPanelHero';
+import { Assistant, type AssistantPanel } from './Assistant';
+
+/** Same chat chrome as the browse dialog, widened to a full-page reading column. */
+const pagePanel: AssistantPanel = { view: 'chat', home: () => null, onChat: () => undefined, fullPage: true };
+
+/** Full-page Renoda AI: one copper -> sage surface that fills the area under the site header, content in a centred column. */
 export function AssistantPage() {
   const { t } = useTranslation();
   return (
-    <section className="mx-auto flex h-[calc(100dvh-10rem)] min-h-[400px] max-w-3xl flex-col overflow-hidden rounded-2xl border border-ink-200 bg-white max-md:-mx-4 max-md:h-[calc(100dvh-11rem)] max-md:rounded-none max-md:border-x-0">
-      {/* The panel header carries the visible branding; the page keeps one heading for screen readers. */}
-      <h1 className="sr-only">{t('assistant.title')}</h1>
+    <section
+      aria-labelledby="assistant-heading"
+      className="ai-panel-shell ai-page-shell flex h-[calc(100dvh-73px)] min-h-[28rem] flex-col overflow-hidden font-sans text-ink-950 max-md:h-[calc(100dvh-57px-3.5rem-env(safe-area-inset-bottom))]"
+    >
+      <AiPanelHero compact={false} titleVisible={false} heading="h1" headingId="assistant-heading" title={t('assistant.title')} home={{ title: t('assistant.title'), subtitle: t('assistant.subtitle') }} columnClassName="mx-auto w-full max-w-[48.5rem]" />
       <div className="min-h-0 flex-1">
-        <Assistant />
+        <Assistant panel={pagePanel} />
       </div>
     </section>
   );
