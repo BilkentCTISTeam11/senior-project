@@ -7,10 +7,13 @@ import {
   DRAPE_UNDERSIZE_MAX,
   drapeDescribesBounds,
   drapeOf,
+  drapedBeddingItemIds,
   drapeRuleFor,
   supportDimsOf,
   type DrapeMeta,
 } from './drape';
+import type { PlacedItem } from '@keyif/scene-schema';
+import type { ProductDims } from './validation';
 import { productDimsOf, type CurrentValidatedSource, type ProductDimsSource } from './productDims';
 
 // §4.2b.1 measured table (outer w x l x h, down, side, foot); refW/refL derived from the support formulas (mattress sizes).
@@ -176,5 +179,30 @@ describe('productDimsOf: drape and fold', () => {
       expect(withMeta).not.toHaveProperty('drape');
       expect(withMeta).not.toHaveProperty('fold');
     }
+  });
+});
+
+describe('drapedBeddingItemIds (66-E E1)', () => {
+  const meta: DrapeMeta = { version: 4, side: 0.2, foot: 0.16, down: 0.09, refW: 1.6, refL: 2 };
+  const dims = (categorySlug: string, drape: DrapeMeta | null) => ({ width: 2, depth: 1.6, height: 0.22, anchorType: 'SURFACE', categorySlug, drape }) as unknown as ProductDims;
+  const catalogue = new Map<string, ProductDims>([
+    ['duvet', dims('yorgan-nevresim', meta)],
+    ['spread', dims('yatak-ortusu', meta)],
+    ['flatDuvet', dims('yorgan-nevresim', null)],
+    ['throw', dims('battaniye', meta)],
+    ['pillow', dims('yastik', meta)],
+  ]);
+  const item = (id: string, productId: string, anchor: PlacedItem['anchor'] = 'SURFACE'): PlacedItem =>
+    ({ id, productId, variantId: null, assetVersion: 1, position: { x: 0, y: 0, z: 0 }, rotationY: 0, anchor, origin: 'MANUAL' }) as PlacedItem;
+
+  it('lists SURFACE items of layer-0 bedding leaves whose dims carry drape, and nothing else', () => {
+    const items = [item('a', 'duvet'), item('b', 'spread'), item('c', 'flatDuvet'), item('d', 'throw'), item('e', 'pillow'), item('f', 'duvet', 'FLOOR'), item('g', 'missing')];
+    expect([...drapedBeddingItemIds({ items }, catalogue)].sort()).toEqual(['a', 'b']);
+  });
+
+  it('returns [] while no dims carry a drape (flag off, vendor models, pinned older versions)', () => {
+    const flat = new Map([...catalogue].map(([id, d]) => [id, { ...d, drape: null }] as const));
+    expect([...drapedBeddingItemIds({ items: [item('a', 'duvet'), item('b', 'spread')] }, flat)]).toEqual([]);
+    expect([...drapedBeddingItemIds({ items: [] }, catalogue)]).toEqual([]);
   });
 });

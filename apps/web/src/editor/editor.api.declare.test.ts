@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { beddingDrapeDeclared } from './beddingDrapeGate';
 import { declaredSceneCapabilities, missingSceneCapabilities, SUPPORTED_SCENE_CAPABILITIES } from './editor.api';
 import { emptyScene, requiredSceneCapabilities, type SceneDocument } from '@keyif/scene-schema';
 
@@ -39,5 +40,25 @@ describe('LV-8g-2: design-openings-v1 declaration (spec section 6)', () => {
     expect(dev).toEqual([...BASE, 'design-walls-v1', 'design-openings-v1']);
     expect(requiredSceneCapabilities(withSkylight()).filter((key) => !dev.includes(key))).toEqual([]);
     expect(declaredSceneCapabilities(false, true)).toEqual([...BASE, 'design-openings-v1']);
+  });
+});
+
+describe('66-E E1: bedding-fold-v1 and bedding-drape-v1 declaration', () => {
+  const folded = (): SceneDocument => ({ ...emptyScene('r'), items: [{ id: 'i', productId: 'p', variantId: null, assetVersion: 1, position: { x: 1, y: 0, z: 1 }, rotationY: 0, anchor: 'FLOOR', origin: 'MANUAL', fold: true }] } as SceneDocument);
+
+  it('is NOT declared by default: the lists are unchanged and a design holding a fold opens read-only', () => {
+    expect(declaredSceneCapabilities(true)).toEqual([...BASE, 'design-walls-v1']);
+    expect(SUPPORTED_SCENE_CAPABILITIES).not.toContain('bedding-fold-v1');
+    expect(SUPPORTED_SCENE_CAPABILITIES).not.toContain('bedding-drape-v1');
+    expect(missingSceneCapabilities(folded())).toEqual(['bedding-fold-v1']);
+  });
+
+  it('the build gate adds exactly the two keys, after the other optional keys, and then opens such a design editable', () => {
+    expect(beddingDrapeDeclared()).toBe(false);
+    expect(beddingDrapeDeclared('0')).toBe(false);
+    expect(beddingDrapeDeclared('1')).toBe(true);
+    expect(declaredSceneCapabilities(true, false, true)).toEqual([...BASE, 'design-walls-v1', 'bedding-fold-v1', 'bedding-drape-v1']);
+    expect(declaredSceneCapabilities(true, true, true).slice(-3)).toEqual(['design-openings-v1', 'bedding-fold-v1', 'bedding-drape-v1']);
+    expect(requiredSceneCapabilities(folded()).filter((key) => !declaredSceneCapabilities(true, false, true).includes(key))).toEqual([]);
   });
 });

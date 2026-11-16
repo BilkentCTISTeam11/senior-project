@@ -638,6 +638,8 @@ export const PlacedItemSchema = z.object({
   params: PlacedItemParamsSchema.optional(),
   /** CV2-16e0a: the host (rail, opening, wall span) this item is bound to; exclusive with run, slot, composition and surface parent. */
   host: PlacedItemHostSchema.optional(),
+  /** 66-E E1 (capability `bedding-fold-v1`): a duvet or bedspread shown folded (the second model) instead of draped. Absent means draped. */
+  fold: z.boolean().optional(),
 });
 export type PlacedItem = z.infer<typeof PlacedItemSchema>;
 

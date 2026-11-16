@@ -9,6 +9,10 @@
  * `DRAPE_RULES_BY_VERSION` mirrors the `rules` table of `drape-v1.json` version 4 (catalogue branch,
  * `tools/catalog-cv216/blender/drape-v1.json`, still unwritten); `__fixtures__/drape-rules-v4.json` stands in for it in the parity test.
  */
+import type { PlacedItem } from '@keyif/scene-schema';
+import { itemDims } from './itemDims';
+import { beddingLayerOf } from './softHost';
+import type { ProductDims } from './validation';
 
 export interface DrapeMeta {
   version: number;
@@ -98,4 +102,23 @@ export function drapeOf(dims: { drape?: DrapeMeta | null } | null | undefined): 
 export function supportDimsOf(dims: { width: number; depth: number; drape?: DrapeMeta | null }): { width: number; depth: number } {
   const drape = drapeOf(dims);
   return drape ? { width: dims.width - 2 * drape.side, depth: dims.depth - drape.foot } : { width: dims.width, depth: dims.depth };
+}
+
+/**
+ * 66-E E1: the ids of the scene's draped bedding guests, for the `bedding-drape-v1` scene capability: SURFACE items of a layer-0
+ * bedding leaf (duvet, bedspread, fitted sheet) whose dims carry `drape`. Empty while no dims carry a drape (flag off, vendor
+ * models, pinned older versions). The `fold` flag does not matter: a folded guest of a draped product is still `bedding-fold-v1`
+ * content and its draped sibling state is one toggle away, so the scene needs both keys.
+ */
+export function drapedBeddingItemIds(
+  scene: { items: readonly Pick<PlacedItem, 'id' | 'productId' | 'anchor' | 'config' | 'params'>[] },
+  dimsById: ReadonlyMap<string, ProductDims>,
+): Set<string> {
+  const ids = new Set<string>();
+  for (const item of scene.items) {
+    if (item.anchor !== 'SURFACE') continue;
+    const dims = itemDims(item, dimsById);
+    if (dims && drapeOf(dims) !== null && beddingLayerOf(dims.categorySlug) === 0) ids.add(item.id);
+  }
+  return ids;
 }

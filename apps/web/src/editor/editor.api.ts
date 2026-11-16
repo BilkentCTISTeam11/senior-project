@@ -1,3 +1,4 @@
+import { beddingDrapeDeclared } from './beddingDrapeGate';
 import { designOpeningsDeclared } from './designOpenings/designOpeningsGate';
 import { useTranslation } from 'react-i18next';
 import { toErrorText } from '../lib/errorText';
@@ -299,10 +300,12 @@ function mapEditorProductAsset(product: EditorProduct): EditorProduct {
  * wall-family kind before the owner turns it on. `VITE_DECLARE_DESIGN_WALLS` is the override: `0` withdraws the declaration (rollback without a
  * revert), `1` or unset declares it. `design-wall-openings-v1` and `design-openings-v1` stay undeclared. Pure so both lists stay pinned by a test.
  */
-export const declaredSceneCapabilities = (declareDesignWalls: boolean, declareDesignOpenings = false): readonly SceneCapability[] => [
+export const declaredSceneCapabilities = (declareDesignWalls: boolean, declareDesignOpenings = false, declareBeddingDrape = false): readonly SceneCapability[] => [
   'custom-furniture-v1', 'custom-furniture-v2', 'modular-v1', 'modular-v2', 'recess-ceiling-v1', 'curtain-layers-v1', 'skirting-v1', 'material-color-v1', 'design-zones-v1',
   ...(declareDesignWalls ? (['design-walls-v1'] as const) : []),
   ...(declareDesignOpenings ? (['design-openings-v1'] as const) : []),
+  // 66-E E1: the two bedding keys only when this build ships the draped-bedding engine and editor (`VITE_DECLARE_BEDDING_DRAPE=1`, the API flag `BEDDING_DRAPE_ENABLED` goes with it).
+  ...(declareBeddingDrape ? (['bedding-fold-v1', 'bedding-drape-v1'] as const) : []),
 ];
 export const SUPPORTED_SCENE_CAPABILITIES: readonly SceneCapability[] = [
   ...declaredSceneCapabilities(
@@ -310,6 +313,7 @@ export const SUPPORTED_SCENE_CAPABILITIES: readonly SceneCapability[] = [
     // LV-8g-2: `design-openings-v1` (ceiling openings) is declared ONLY by an explicit dev/e2e build (`VITE_DECLARE_DESIGN_OPENINGS=1`); the production
     // declaration waits for the owner's retest and 8g-3 (spec §6). Default undeclared: a design holding a skylight opens read-only here.
     designOpeningsDeclared(),
+    beddingDrapeDeclared(),
   ),
   // M9-4 P1c: items the scan-to-editor matcher placed (`origin: 'MATCH'`) round-trip through the schema; the matcher UI is gated by its own flag.
   'match-origin-v1',

@@ -67,6 +67,12 @@ export const envSchema = z.object({
    */
   SKIRTING_ENABLED: bool.default(false),
   /**
+   * 66-E draped bedding (`bedding-fold-v1`, `bedding-drape-v1`): while false the catalogue's drape and fold metadata is ignored (every bedding
+   * product stays flat) and a new or changed `fold` on a placed item is refused (422 FEATURE_DISABLED); unchanged stored `fold` stays saveable.
+   * A client that did not declare the keys is refused 409 SCENE_CAPABILITY_REQUIRED on a design that holds a folded or draped guest.
+   */
+  BEDDING_DRAPE_ENABLED: bool.default(false),
+  /**
    * LV-8 ADR-1 free colour (`material-color-v1`): while false, a new or changed `colorHex` on a floor, wall, ceiling,
    * structure finish or baseboard is refused (422 FEATURE_DISABLED); unchanged stored colours stay saveable and removal-only
    * edits are always allowed. A client that did not declare `material-color-v1` is refused 409 SCENE_CAPABILITY_REQUIRED on a
