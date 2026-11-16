@@ -1720,3 +1720,17 @@ about 35°); only a pm-6 answer with box corners can test the pinhole fit on rea
 Not verified until the next paid trial: how well the model places the virtual box corners on real photos (the synthetic
 ±12/1000 is a guess), and whether medium effort keeps the answer within 32 000 tokens with the corners added (about 8 × 3
 more numbers a photo). A new `PHOTO_FRAME_RUN` name is needed (the prompt version and effort are in the input hash).
+
+### Part 8b — second paid trial, pm-6 (2026-11-16)
+
+| run | effort | calls | stop | output (thinking) | usd | result |
+| --- | --- | --- | --- | --- | --- | --- |
+| frame-3-pm6 | medium | frame + frameFix | `end_turn`, `max_tokens` | 15 082 (13 095) + 32 000 (32 000) | 1.115 | no camera fitted: every bar `ONE_VIEW` |
+
+The model's box corners did not fit one camera on any photo (118, 86 and 103 mm off on average; limit 60 mm). The
+Corta chair is an oval hoop on legs: its bounding box has no visible corners, so the model guesses eight imaginary
+points and the pinhole fit has nothing real to hold on to. The frame fix call at medium again used all 32 000 tokens.
+Total spent on 8b trials: 2.564 USD of the 3 USD approval; trials stopped. Conclusion: box corners are the wrong
+correspondences for round or open products; a next design would use points that exist in the photos (each leg's floor
+contact, the hoop's lowest and highest points, joints) and the fix call needs a smaller task or a higher limit. The flag
+stays off; FRAME corrections of runs at pm-6 without the flag run as PARTS, as today.
