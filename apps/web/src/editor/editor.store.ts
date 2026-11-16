@@ -1,4 +1,4 @@
-import { capturedYawToGlbFront } from '@keyif/scene-engine';
+import { capturedYawToGlbFront, type CeilingExposure } from '@keyif/scene-engine';
 import { surfaceCameraTarget } from './surfaceCamera';
 import { create } from 'zustand';
 import {
@@ -55,9 +55,14 @@ import {
   defaultWallMountHeight,
   findFreeOffsetOnWall,
   floorElevationAt,
+  FLOOR_PLACEMENT,
   footprintCorners,
   geometricSize,
   isHeightAdjustable,
+  levelOfFootprint,
+  designOf,
+  resolveFloorPlacement,
+  type FloorPlacement,
   nearestMountWall,
   pinFixedItems,
   reconcileOpeningBindings,
@@ -175,14 +180,19 @@ import {
   type ModularBaseline,
   type ModularCatalog,
   type ModularCatalogEntry,
+  effectiveRoom,
 } from '@keyif/scene-engine';
 import { type AiMergeContext, type AiProposal, type AiSelection } from './ai/ai.types';
 import { mergeAiProposal, AiMergeError, newBlockIssues } from './ai/mergeProposal';
+import { planMatchApply, planMatchRevert, type MatchApplyPlan, type MatchPick, type MatchRevertPlan } from './match/matchPlan';
+import type { MatchDesignDecisions, MatchProposal } from './match/matchTypes';
+import { joineryPlacementInput } from './designWalls/placementObstacles';
 import { buildPlacedItem } from './buildPlacedItem';
 import { lowestCeilingForWallMount, lowestCeilingOverFootprint, lowestCeilingOverItem } from './lowestCeilingOverItem';
 import { clampAlongClear, clearAlong, wallHasRoomFor } from './wallSpans';
 import { placeDecision } from './placementLimit';
-import { type PendingPlacement, type PendingPlaceResult, newPendingId } from './pendingPlacements';
+import { type PendingPlacement, type PendingPlaceResult, PENDING_KEY, keyPlaced, markKeyPlaced, newPendingId, pendingKeyId } from './pendingPlacements';
+import { carrierGuestOrigin, getCarrierLookup, notifyKeyPlaced, planCarrierGuest, reparentedGuestOrigin, type CarrierRef } from './match/carrierPlacement';
 import { isHostItem, onTopSpot, showsGuestList, siblingDims } from './guests';
 import {
   changesRunContent,
@@ -269,6 +279,8 @@ export type Sheet =
   | 'issues'
   /** Task 66-A: "Üzerindekiler", the products on the selected product (the host is the selection). */
   | 'guests'
+  /** M9-4 P1c: "Taranan eşyalar", the review of the scan-to-editor matcher's proposal. */
+  | 'match'
   | 'ai';
 
 const UNDO_DEPTH = 30; // FR-DSN-10
@@ -357,11 +369,20 @@ export interface EditorState {
   pendingPick: { guestId: string; entryId: string } | null;
   /** Products of the last hand-off that could not even enter the tray (no model, plan limit, unavailable); a dismissible count. */
   pendingSkipped: number;
-  addPendingPlacements: (entries: { productId: string; source: PendingPlacement['source'] }[]) => PendingPlacement[];
+  /**
+   * Adds chips (one quota check per item is the caller's). A keyed entry (M9-1f B1) has the deterministic id `pend-<key>`: one already in the
+   * tray, or whose key was placed before (`placedKeys` of this design), is not added again. Returns the chips actually added.
+   */
+  addPendingPlacements: (entries: { productId: string; source: PendingPlacement['source']; key?: string }[]) => PendingPlacement[];
   removePendingPlacement: (id: string) => void;
   setPendingSkipped: (count: number) => void;
   /** Tap on a chip: places the product the way the catalogue does (a SURFACE product opens the host pick, the chip then goes on placing). */
   placePendingPlacement: (id: string) => PendingPlaceResult;
+  /**
+   * LV-8h §10 (store state only; the edge line / flash / red outline render is a follow-up, see `placementHintOf`): what the last
+   * floor move of the current drag did at a raised edge. Transient, never saved; cleared on release or cancel.
+   */
+  placementHint: PlacementHint | null;
   placementNotice: string | null;
   /** CV2-04g (S2b): the values of the current notice (valid only while `key` is the shown notice). */
   placementNoticeParams: { key: string; values: NoticeParams } | null;
@@ -399,6 +420,8 @@ export interface EditorState {
   /** Stored (productId, anchor) per item of the design as loaded or last saved (CV2-07a C1). */
   validationBaseline: PreviousAnchors;
   surfaceValidationBaseline: PreviousSurfaceBindings;
+  /** LV-8 ADR-1: the saved scene's `designZones`, the baseline of the layer's issues (a stored zone only warns, as on the server). */
+  designZonesBaseline: SceneDocument['designZones'];
   /** CV3-01a: the loaded or last saved scene's custom-furniture issues, which stay WARNINGs (as on the server). */
   customFurnitureBaseline: EditorFurnitureBaseline;
   /** CV3-01b §6.1: the template catalogue of the loaded design (from the §5 reads); the baseline carries it too. */
@@ -411,6 +434,18 @@ export interface EditorState {
   curtainLayersEnabled: boolean;
   /** CV2-25 `features.skirting` (SKIRTING_ENABLED): the skirting preset controls show and write only while it is on (25d); stored skirting always renders. */
   skirtingEnabled: boolean;
+  /** LV-8 ADR-1 `features.materialColor` (MATERIAL_COLOR_ENABLED): the free-colour field of the finish pickers shows only while it is on; a stored colour always renders. */
+  materialColorEnabled: boolean;
+  /** LV-8e-3 `features.designZones` (DESIGN_ZONES_ENABLED): the zone editor ("Bölgeler") shows only while it is on (and `VITE_DESIGN_ZONES_EDIT`); stored zones always render. */
+  designZonesEnabled: boolean;
+  /** LV-8f-2 `features.designWalls` (DESIGN_WALLS_ENABLED): the wall editor ("Duvar") shows only while it is on (and `VITE_DESIGN_WALLS_EDIT`); stored wall zones always render. */
+  designWallsEnabled: boolean;
+  /** LV-8g-2 `features.designOpenings` (DESIGN_OPENINGS_ENABLED): the skylight editor shows only while it is on (and `VITE_DESIGN_OPENINGS_EDIT`); a stored skylight always renders. */
+  designOpeningsEnabled: boolean;
+  /** LV-8k `features.wallThickness` (WALL_THICKNESS_ENABLED): the "Duvar kalınlığı" field shows only while it is on (and `VITE_WALL_THICKNESS`); a stored thickness always renders. */
+  wallThicknessEnabled: boolean;
+  /** LV-8g-2: the API's hint whether the room's ceiling is open to the sky (recomputed per design GET); null = an older API. Greys the tool out and gates the sky card; the server stays the authority. */
+  ceilingExposure: CeilingExposure | null;
   /**
    * MOD-3b §3.1: the design-scoped modular catalogue (null = not loaded: the groups are then read-only), the product ids the
    * reader may see (what a save validates against) and the baseline of the loaded or last saved scene. `validateEditorScene`
@@ -598,6 +633,17 @@ export interface EditorState {
     curtainLayersEnabled?: boolean;
     /** CV2-25: `features.skirting`. */
     skirtingEnabled?: boolean;
+    /** LV-8 ADR-1: `features.materialColor`. */
+    materialColorEnabled?: boolean;
+    /** LV-8e-3: `features.designZones`. */
+    designZonesEnabled?: boolean;
+    /** LV-8f-2: `features.designWalls`. */
+    designWallsEnabled?: boolean;
+    /** LV-8g-2: `features.designOpenings` and the design's `ceilingExposure`. */
+    designOpeningsEnabled?: boolean;
+    /** LV-8k: `features.wallThickness`. */
+    wallThicknessEnabled?: boolean;
+    ceilingExposure?: CeilingExposure | null;
     /** MOD-3b §3.1: `fetchModularCatalogueForScene` (null = unavailable) and `features.modular`. */
     modularCatalog?: ModularCatalog | null;
     modularVisibleProductIds?: ReadonlySet<string>;
@@ -615,6 +661,22 @@ export interface EditorState {
   resetCaptured: (id: string) => void;
   startReplaceCaptured: (id: string) => void;
   replaceCaptured: (id: string, product: EditorProduct, limit?: number | null) => string | null;
+  /**
+   * M9-4 P1c: places the picked catalogue products over their scanned objects in ONE commit (`planMatchApply`: every item origin `MATCH`, floor
+   * height from `resolveFloorPlacement`, a pick that cannot be placed is skipped with its reason). `removeItemIds` are the matcher items a swap
+   * replaces (removed in the same commit). The products must already be in the store (`addProducts`). Null: nothing could change (read-only, no room).
+   */
+  applyMatchPicks: (picks: readonly MatchPick[], options?: { allowEdited?: boolean; removeItemIds?: readonly string[] }) => MatchApplyPlan | null;
+  /** M9-4 P1c: what `applyMatchPicks` would do on the current scene (nothing is committed). */
+  previewMatchPicks: (picks: readonly MatchPick[], options?: { allowEdited?: boolean }) => MatchApplyPlan | null;
+  /** M9-4 P1c: turns matcher items into the user's own (MANUAL) placements in one commit: what the editor does when the server refuses their origin, so the save can go through the normal quota check. */
+  demoteMatchItems: (ids: readonly string[]) => void;
+  /** M9-4 P1c: removes matcher items (`planMatchRevert`) in ONE commit; the boxes come back. */
+  revertMatch: (context: { proposal: MatchProposal | null; decisions: MatchDesignDecisions | undefined }, only?: readonly string[]) => MatchRevertPlan | null;
+  /** M9-4 P1c: hides several scanned boxes in ONE commit (a "Hangisi?" answer, "Hiçbiri"). */
+  hideCapturedMany: (ids: readonly string[]) => void;
+  /** M9-4 P1c: the replace catalogue of a scanned object, opened on a category branch (a "Hangisi?" answer). */
+  openCatalogForCaptured: (id: string, branch: string | null) => void;
   setHoveredCaptured: (id: string | null) => void;
   setHoveredItem: (id: string | null) => void;
   setHoveredHandle: (handle: 'height' | 'sun' | null) => void;
@@ -1502,6 +1564,13 @@ const EMPTY_TEMPLATES: TemplateCatalog = new Map();
  * `validateEditorScene` gives it (the baseline's catalogue and run memory, the products' dims), so the layer, `inRun`,
  * the W issues and the CostSheet all read one computation.
  */
+/**
+ * LV-8 ADR-1 §3.4: the open room as designed (facts plus the design's layer). The store keeps only the RAW room (facts: the room editors and
+ * every save of the room read it); this selector is what design-evaluating readers take. `effectiveRoom` is memoised on (room, `scene.designZones`)
+ * identity and returns the room itself when the scene has no layer.
+ */
+export const selectEffectiveRoom = (s: Pick<EditorState, 'room' | 'scene'>): RoomDocument | null => (s.room ? effectiveRoom(s.room, s.scene ?? undefined) : null);
+
 export const selectRunParts = (s: Pick<EditorState, 'room' | 'scene' | 'products' | 'customFurnitureBaseline'>) =>
   runPartsFor(s.room, s.scene, s.customFurnitureBaseline.templates ?? EMPTY_TEMPLATES, dimsOf(s.products), s.customFurnitureBaseline.runPoses);
 
@@ -1532,6 +1601,24 @@ function modularBaselineFor(
   return modularBaselineOf(saved, catalog, { room, ...(visibleProductIds ? { visibleProductIds } : {}) });
 }
 
+/** The match plan of `picks` over `base` for the editor's room, products and plan limit; validation is judged against the editor's baselines. */
+function matchPlanFor(state: EditorState, base: SceneDocument, picks: readonly MatchPick[], options: { allowEdited?: boolean }): MatchApplyPlan {
+  const { room, products } = state;
+  const verdicts = new WeakMap<SceneDocument, ValidationResult>();
+  const check = (candidate: SceneDocument) => {
+    let v = verdicts.get(candidate);
+    if (!v) {
+      v = validateEditorScene(room!, candidate, products, state.validationBaseline, state.surfaceValidationBaseline, state.customFurnitureBaseline, { skipWalkway: true });
+      verdicts.set(candidate, v);
+    }
+    return v;
+  };
+  return planMatchApply(
+    { room: room!, scene: base, products, newId, allowEdited: options.allowEdited === true, blocksNew: (before, after) => newBlockIssues(check(before), check(after)).length > 0 },
+    picks,
+  );
+}
+
 export function validateEditorScene(
   room: RoomDocument,
   scene: SceneDocument,
@@ -1547,8 +1634,10 @@ export function validateEditorScene(
   // `load` and `markSaved` validate before their state is set), so the editor computes the same COMPOSITION_* issues as the server.
   const { modularContext, ...validationOptions } = options;
   const modular = modularContext ?? modularContextOf(useEditorStore.getState());
+  const zonesBaseline = options.previousDesignZones ?? useEditorStore.getState().designZonesBaseline;
   return validateScene(room, scene, dims, {
     recessRootGeometry: recessRootGeometryMapOf(products),
+    ...(zonesBaseline ? { previousDesignZones: zonesBaseline } : {}),
     ...(modular.catalog
       ? {
           modular: modular.catalog,
@@ -1622,6 +1711,46 @@ function staysOnLegacyOverlap(
   return overlapsObstacles(obstacles, { ...footprint, cx: from.x, cz: from.z });
 }
 
+/** LV-8h §10: what a drag move did at a raised edge. `edge` is the engine's area-ring edge (`areaId`, `ring`, `index`). */
+export interface PlacementHint {
+  kind: 'magnet' | 'stepped' | 'blocked' | 'joinery';
+  edge?: NonNullable<FloorPlacement['edge']>;
+  /** Bumped on every new hint so a repeat restarts a flash. */
+  seq: number;
+}
+
+/**
+ * The hint for a floor placement result, or null when nothing happened at an edge (`ON_LEVEL`, `FLAT`, no result).
+ * FOLLOW-UP (not in this step): the render of the hint (3 px accent line on the edge in the plan and 3D next to the riser meshes,
+ * 200 ms flash on `stepped`, red outline on `blocked`, `editor.placement.*` strings) needs new drawing code and is left out; the
+ * red state stays the validator's existing STEP_STRADDLE.
+ */
+export function placementHintOf(placement: FloorPlacement | undefined, seq: number): PlacementHint | null {
+  if (!placement) return null;
+  const kind =
+    placement.reason === 'SNAPPED_TO_EDGE'
+      ? 'magnet'
+      : placement.reason === 'STEPPED_UP' || placement.reason === 'STEPPED_DOWN'
+        ? 'stepped'
+        : placement.reason === 'BLOCKED_STRADDLE'
+          ? 'blocked'
+          : // LV-8f: the position ran into a design joinery box or partial lining (the item stayed where it was).
+            placement.reason === 'BLOCKED_JOINERY'
+            ? 'joinery'
+            : null;
+  return kind ? { kind, ...(placement.edge ? { edge: placement.edge } : {}), seq: seq + 1 } : null;
+}
+
+/** LV-8h step 3 (bundle members): the y of the level a floor footprint fits; never moves it. */
+function floorYForMember(roomFacts: RoomDocument, footprint: FootprintBox, product: EditorProduct, anchor: PlacedItem['anchor'], scene: SceneDocument): number {
+  const room = effectiveRoom(roomFacts, scene);
+  return resolveFloorPlacement({
+    room,
+    footprint,
+    ...(productKind(productDimsOf(product), anchor) === 'rug' ? { ignoreStructures: true } : {}),
+  }).y;
+}
+
 /**
  * Where a floor item comes to rest at `position` (CV2-07b D6, shared with `moveItem`):
  * snapped to a nearby wall when asked (floor items only), kept inside the room and out of columns and interior walls (task 64),
@@ -1629,13 +1758,18 @@ function staysOnLegacyOverlap(
  * the side of a structure it came from; wall-to-floor and new items pass none.
  */
 function settleOnFloor(
-  room: RoomDocument,
+  roomFacts: RoomDocument,
   item: Pick<PlacedItem, 'anchor' | 'rotationY' | 'wallIndex' | 'compositionId'>,
   product: EditorProduct,
   position: { x: number; y: number; z: number },
   snap: boolean,
-  from?: { x: number; z: number },
+  from: { x: number; z: number } | undefined,
+  out: { placement?: FloorPlacement; levelOnly?: boolean } | undefined,
+  /** The scene being edited (its layer makes the designed rises levels); never read from the store. */
+  scene: SceneDocument | undefined,
 ): { x: number; y: number; z: number } {
+  // LV-8 ADR-1 §3.4: a floor item rests on the room as designed (designed rises are levels); the same object without a layer.
+  const room = effectiveRoom(roomFacts, scene);
   // MOD-1a §3.3: a modular group member is placed by its group's layout, never snapped or clamped on its own (that
   // would pull it out of the layout); MOD-3's group operations replace this. It still rests on the local floor.
   if (item.compositionId !== undefined) return { x: position.x, y: floorElevationAt(room, position.x, position.z), z: position.z };
@@ -1646,12 +1780,21 @@ function settleOnFloor(
   if (staysOnLegacyOverlap(obstacles, { cx: x, cz: z, width: size.width, depth: size.depth, rotationY }, from, position)) {
     return { x: position.x, y: floorElevationAt(room, position.x, position.z), z: position.z };
   }
+  // LV-8h step 3: a room without raised areas takes exactly the code path it always had (byte-identical).
+  const raised = (room.raisedAreas?.length ?? 0) > 0;
   if (snap && item.anchor === 'FLOOR') {
     const snapped = snapFootprintToWalls(
       { cx: x, cz: z, width: size.width, depth: size.depth, rotationY },
       room.floorPolygon,
       undefined,
-      { openings: room.openings, y: position.y, height: size.height, heightMap: product.asset?.heightMap },
+      {
+        openings: room.openings,
+        // The opening-height test reads the floor the item will stand on, not the stale input y (spec §4 step 2). Only with
+        // raised areas: a flat room keeps the input y it always used.
+        y: raised ? levelOfFootprint(room, { cx: x, cz: z, width: size.width, depth: size.depth, rotationY }).y : position.y,
+        height: size.height,
+        heightMap: product.asset?.heightMap,
+      },
       // Columns and interior walls attract furniture like the room's own walls (task 40).
       structureFaces(room.structures ?? []),
     );
@@ -1660,7 +1803,54 @@ function settleOnFloor(
   }
   // Never let a floor item leave the room or rest inside a column or interior wall.
   const clamped = clampClearOfStructures(room, obstacles, { cx: x, cz: z, width: size.width, depth: size.depth, rotationY }, from);
-  return { x: clamped.cx, y: floorElevationAt(room, clamped.cx, clamped.cz), z: clamped.cz };
+  // LV-8f: a room with design joinery runs the placement rules too (a box blocks a floor item), raised or not.
+  const joinery = joineryPlacementInput(room, size.height);
+  if ((!raised && !joinery.obstacles) || item.anchor !== 'FLOOR') return { x: clamped.cx, y: floorElevationAt(room, clamped.cx, clamped.cz), z: clamped.cz };
+  // LV-8h §4 step 4: the level rule goes last, because it is the only one that can refuse. `previous` is the level the item
+  // stands on now (the drag's level without any extra state), `from` its position before this move.
+  const placement = resolveFloorPlacement({
+    room,
+    footprint: { cx: clamped.cx, cz: clamped.cz, width: size.width, depth: size.depth, rotationY },
+    // `levelOnly` (a duplicate): the offset copy is a NEW item, so no slide: with `from` it would get an infinite budget and
+    // could slide back toward the original's level; level choice only (budget 0).
+    ...(from && !out?.levelOnly
+      ? {
+          from: [from.x, from.z] as [number, number],
+          previous: { levelId: levelOfFootprint(room, { cx: from.x, cz: from.z, width: size.width, depth: size.depth, rotationY }).levelId },
+        }
+      : {}),
+    attract: snap && !out?.levelOnly,
+    ...(productKind(productDimsOf(product), item.anchor) === 'rug' ? { ignoreStructures: true } : {}),
+    ...joinery,
+  });
+  if (out) out.placement = placement;
+  // LV-8f: a move INTO a design joinery box (or partial lining) holds the item where it was (the box blocks it, like a column does); an item with
+  // no previous position (a new one) keeps the asked-for position and the validator marks it (JOINERY_ITEM_OVERLAP).
+  // A fast drag can jump over a box between two pointer events: the segment from -> target is swept in <= 10 cm steps (at most 60), so a box is never
+  // tunnelled through. Only with joinery and a previous position; rugs ignore obstacles as above.
+  const tunnelled = (): boolean => {
+    if (!from || !joinery.obstacles || placement.reason === 'BLOCKED_JOINERY') return false;
+    const dx = clamped.cx - from.x;
+    const dz = clamped.cz - from.z;
+    const steps = Math.min(60, Math.ceil(Math.hypot(dx, dz) / 0.1));
+    for (let i = 1; i < steps; i++) {
+      const t = i / steps;
+      const probe = resolveFloorPlacement({
+        room,
+        footprint: { cx: from.x + dx * t, cz: from.z + dz * t, width: size.width, depth: size.depth, rotationY },
+        ...(productKind(productDimsOf(product), item.anchor) === 'rug' ? { ignoreStructures: true } : {}),
+        ...joinery,
+      });
+      if (probe.reason === 'BLOCKED_JOINERY') return true;
+    }
+    return false;
+  };
+  if (from && (placement.reason === 'BLOCKED_JOINERY' || tunnelled())) {
+    if (out && placement.reason !== 'BLOCKED_JOINERY') out.placement = { ...placement, reason: 'BLOCKED_JOINERY' };
+    return { x: from.x, y: floorElevationAt(room, from.x, from.z), z: from.z };
+  }
+  // BLOCKED_*: the position stays the step-3 one (the result returns it unchanged) and only the held level's y is used.
+  return { x: placement.position[0], y: placement.y, z: placement.position[1] };
 }
 
 /**
@@ -1681,6 +1871,14 @@ function wallForNewItem(
     walls.find(fits) ??
     null
   );
+}
+
+/**
+ * P3 review S4: a matcher (MATCH) surface guest that leaves its host (becomes a wall or floor root, a curtain) has no scanned replacement of its own,
+ * so the server would refuse the origin on the first save: it becomes the user's own (MANUAL) placement. Anything else keeps its origin.
+ */
+function lostHostOrigin(item: PlacedItem): { origin?: 'MANUAL' } {
+  return item.origin === 'MATCH' && item.parentItemId !== undefined ? { origin: 'MANUAL' } : {};
 }
 
 /**
@@ -1710,7 +1908,7 @@ function mountOnWall(room: RoomDocument, item: PlacedItem, product: EditorProduc
       lowestCeilingOver(room, x, z, size, rotationY),
     );
   const { parentItemId: _parent, ...rest } = item;
-  return { ...rest, anchor: 'WALL', wallIndex: wall.index, rotationY, position: { x, y, z } };
+  return { ...rest, ...lostHostOrigin(item), anchor: 'WALL', wallIndex: wall.index, rotationY, position: { x, y, z } };
 }
 
 /**
@@ -1718,7 +1916,7 @@ function mountOnWall(room: RoomDocument, item: PlacedItem, product: EditorProduc
  * wall (D5), stepped clear of it, then settled like a dropped floor item (D6). An item whose wall
  * no longer exists keeps its stored angle and position.
  */
-function standOnFloor(room: RoomDocument, item: PlacedItem, product: EditorProduct): PlacedItem {
+function standOnFloor(room: RoomDocument, item: PlacedItem, product: EditorProduct, scene: SceneDocument): PlacedItem {
   const wall =
     item.wallIndex === undefined ? undefined : wallsOf(room.floorPolygon)[item.wallIndex];
   const { wallIndex: _wallIndex, parentItemId: _parent, ...rest } = item;
@@ -1739,13 +1937,16 @@ function standOnFloor(room: RoomDocument, item: PlacedItem, product: EditorProdu
   const z = host
     ? host.position.z + Math.cos(angle) * step
     : item.position.z + (wall ? wall.inwardNormal[1] * WALL_RELEASE_STEP : 0);
-  const floorItem: PlacedItem = { ...rest, anchor: 'FLOOR', rotationY };
+  const floorItem: PlacedItem = { ...rest, ...lostHostOrigin(item), anchor: 'FLOOR', rotationY };
   const position = settleOnFloor(
     room,
     floorItem,
     product,
-    { x, y: floorElevationAt(room, x, z), z },
+    { x, y: floorElevationAt(effectiveRoom(room, scene), x, z), z },
     true,
+    undefined,
+    undefined,
+    scene,
   );
   return { ...floorItem, position };
 }
@@ -1877,6 +2078,8 @@ function remountForSwap(item: PlacedItem, product: EditorProduct, target: 'WALL'
     productId: product.id,
     assetVersion: product.asset?.version ?? 1,
     variantId: null,
+    // M9-4 P1c: another product is the user's own placement (a matcher item keeps MATCH only among its candidates, via the review sheet).
+    ...(item.origin === 'MATCH' ? { origin: 'MANUAL' as const } : {}),
   };
   // 57-D review: a curtain only ever remounts onto a korniş or a rail (the nearest one), on its rod.
   if (CURTAIN_CATEGORIES.has(product.categorySlug ?? '')) {
@@ -1898,7 +2101,7 @@ function remountForSwap(item: PlacedItem, product: EditorProduct, target: 'WALL'
     store.commit((s) => slotCurtain({ ...s, items: s.items.map((i) => (i.id === item.id ? curtain : i)) }, item.id, hung.railId, hung.layer));
     return { ok: true, value: undefined };
   }
-  const next = target === 'WALL' ? mountOnWall(room, swapped, product) : standOnFloor(room, swapped, product);
+  const next = target === 'WALL' ? mountOnWall(room, swapped, product) : standOnFloor(room, swapped, product, scene);
   if (!next) return { ok: false, reason: 'editor.mount.noWall' };
   const carried = carryAndRelevel(
     room,
@@ -2176,7 +2379,7 @@ function rotateGroup(target: { itemId: string } | { compositionId: string }, tur
 }
 
 /** `scene` without the items in `removed` (and their lighting entries, fixture link and captured replacements). */
-function withoutItems(scene: SceneDocument, removed: ReadonlySet<string>): SceneDocument {
+export function withoutItems(scene: SceneDocument, removed: ReadonlySet<string>): SceneDocument {
   let next = scene;
   for (const edit of scene.capturedEdits ?? []) {
     if (edit.replacedByItemId && removed.has(edit.replacedByItemId))
@@ -2470,7 +2673,7 @@ export function findDuplicatePlacement(
       const z = item.position.z - Math.sin(angle) * dx + Math.cos(angle) * dz;
       let position: PlacedItem['position'];
       if (item.anchor === 'FLOOR') {
-        position = settleOnFloor(room, item, product, { x, y: item.position.y, z }, false, item.position);
+        position = settleOnFloor(room, item, product, { x, y: item.position.y, z }, false, item.position, { levelOnly: true }, scene);
       } else {
         const clamped = clampFootprintToPolygon(
           { cx: x, cz: z, width: size.width, depth: size.depth, rotationY: angle },
@@ -2960,7 +3163,7 @@ function ceilingFallbackItem(
     .sort((a, b) => width(b) - width(a));
   for (const member of smaller) {
     const products = { ...state.products, [member.id]: member };
-    let candidate: PlacedItem = { ...item, productId: member.id, assetVersion: member.asset?.version ?? 1 };
+    let candidate: PlacedItem = { ...item, productId: member.id, assetVersion: member.asset?.version ?? 1, ...(item.origin === 'MATCH' ? { origin: 'MANUAL' as const } : {}) };
     const dims = itemDims(candidate, dimsOf(products));
     if (!dims || !isCeilingRecessGuest(dims)) continue;
     const pinned = pinnedY(room, scene, candidate, products, member);
@@ -3095,6 +3298,75 @@ function pickSurface(guest: PlacedItem): { ok: true } | { ok: false; notice: str
   return { ok: true };
 }
 
+/**
+ * M9-1f B1: tray chips that already showed a carrier note ("replace the carrier first" / "cannot carry"). A warned chip still re-runs the
+ * carrier plan on its next tap (the replacement may have landed since): it places when the plan is ok, else it opens the host pick without a
+ * second note, so a refused carrier is never a dead end. Not persisted (a reload starts the chip fresh).
+ */
+const carrierWarned = new Set<string>();
+
+/** A tray chip is done: it leaves the tray and a keyed one records its key (a rebuild never re-adds it) and tells the decision hook. */
+function finishPendingChip(entryId: string): void {
+  const state = useEditorStore.getState();
+  const entry = state.pendingPlacements.find((e) => e.id === entryId);
+  carrierWarned.delete(entryId);
+  useEditorStore.setState((s) => ({
+    pendingPlacements: s.pendingPlacements.filter((e) => e.id !== entryId),
+    pendingPick: s.pendingPick?.entryId === entryId ? null : s.pendingPick,
+  }));
+  if (entry?.key) recordPlacedKey(state.designId, entry.key);
+}
+function recordPlacedKey(designId: string | null, key: string): void {
+  if (designId) markKeyPlaced(designId, key);
+  notifyKeyPlaced(key);
+}
+
+/**
+ * The carrier path of `placePendingPlacement` (M9-1f B1): the guard set of the paths it bypasses (`addItem`, `pickSurface`), then the pure plan
+ * (`planCarrierGuest`), then ONE commit (origin MATCH when `carrierGuestOrigin` says so, else MANUAL). Undefined: not applicable here, the caller takes the host pick. A refusal is a
+ * chip note, shown once: a chip that was warned before (`warned`) returns undefined for a refused plan (no second note), so the host pick opens.
+ */
+function placeOnCarrier(entry: PendingPlacement, product: EditorProduct, carrier: CarrierRef, warned: boolean): PendingPlaceResult | undefined {
+  const store = useEditorStore.getState();
+  const { room, scene } = store;
+  if (!room || !scene) return undefined;
+  if (store.dragging || store.cameraMode === 'WALKTHROUGH') return { ok: false, reason: 'missing' };
+  // A recessed ceiling spot with no resolved depth is never placed as an ordinary spot (the notice is the same as `addItem`'s).
+  const flagOff = ceilingRecessProductRefusal(product);
+  if (flagOff) {
+    useEditorStore.setState({ placementNotice: flagOff, placementNoticeSeq: store.placementNoticeSeq + 1 });
+    return { ok: false, reason: flagOff };
+  }
+  // The authoritative batch geometry of the guest, as `addItem` re-hydrates it.
+  if (!store.products[product.id] || (product.resolvedRecessDepth ?? 0) > 0 || product.recessPlacementReason) store.addProducts([product]);
+  const products = useEditorStore.getState().products;
+  const plan = planCarrierGuest(
+    { room, scene, guestProduct: product, carrier, guestId: newId() },
+    { dims: dimsOf(products), hostEligible, support: (items, guest) => supportGuestDetailed(room, items, products, guest, true) },
+  );
+  if (!plan.ok) {
+    if (plan.kind === 'noCarrier' || warned) return undefined;
+    carrierWarned.add(entry.id);
+    const params = { carrierId: carrier.carrierId };
+    return plan.kind === 'cannotCarry'
+      ? { ok: false, reason: plan.reason ?? 'editor.pending.carrierCannotCarry', params }
+      : { ok: false, reason: 'editor.pending.carrierNotReplaced', params };
+  }
+  if (plan.guest.parentItemId && isRunLocked(scene, plan.guest.parentItemId)) return { ok: false, reason: RUN_LOCKED };
+  // An open host pick (or its tray link) is cancelled first: this placement replaces it.
+  if (store.surfacePick || store.pendingPick) store.cancelSurfacePick();
+  const before = useEditorStore.getState().scene;
+  // Owner decision 2026-11-15: a candidate of THIS surface entry on the MATCH host that replaced the carrier is a matcher placement (the server
+  // earns it from the run); anything else is the user's own (MANUAL, counted).
+  const guest: PlacedItem = { ...plan.guest, origin: carrierGuestOrigin(scene, carrier, product.id) };
+  useEditorStore.getState().commit((s) => ({ ...s, items: [...s.items, guest] }));
+  // A refused commit keeps its own notice (a run lock) and the chip.
+  if (useEditorStore.getState().scene === before) return { ok: false, reason: RUN_LOCKED };
+  useEditorStore.setState({ ...selectionPatch({ item: guest.id }), placementNotice: null });
+  finishPendingChip(entry.id);
+  return { ok: true, state: 'placed' };
+}
+
 /** Reason a root drag frame was refused (a carried recessed guest no longer fits), shown once when the drag ends. */
 let refusedDragNotice: string | null = null;
 /** CV2-04g (S2b): the values of `refusedDragNotice` (clearance numbers), shown with it at the drop. */
@@ -3105,7 +3377,7 @@ let refusedDragParams: NoticeParams | null = null;
  * product swapped in place, or the reason it is refused. Nothing in the store changes.
  */
 export function computeReplacement(
-  room: RoomDocument,
+  roomFacts: RoomDocument,
   scene: SceneDocument,
   products: Record<string, EditorProduct>,
   itemId: string,
@@ -3113,6 +3385,8 @@ export function computeReplacement(
   /** CV2-04g §4: the baselines the ceiling rules validate against; without them (a proposal merge) that one check is skipped. */
   baselines?: Pick<EditorState, 'validationBaseline' | 'surfaceValidationBaseline' | 'customFurnitureBaseline'>,
 ): PlacementResult<SceneDocument> {
+    // LV-8 ADR-1 §3.4: placement reads the room as designed (designed rises are levels; the same object when the scene has no layer).
+  const room = effectiveRoom(roomFacts, scene);
   const item = scene.items.find((i) => i.id === itemId);
   if (!item) return { ok: false, reason: 'editor.surface.replaceRefused' };
   if (isRunLocked(scene, itemId)) return { ok: false, reason: RUN_LOCKED };
@@ -3173,13 +3447,30 @@ export function computeReplacement(
     0,
     lowestCeilingOverItem(room, { ...item, wallIndex: wall?.index ?? item.wallIndex, position: { x, z } }, size) - size.height,
   );
+  // LV-8h step 3 (row 5): a FLOOR replacement stands on the level its NEW footprint fits (the old pose's level is the hold level
+  // of a straddler); the automatic slide is the small one (`MAGNET_RANGE`), no attraction. A flat room: `floorElevationAt` as before.
+  const floorY = (): number => {
+    const joinery = joineryPlacementInput(room, size.height);
+    if (item.anchor !== 'FLOOR' || (!room.raisedAreas?.length && !joinery.obstacles)) return floorElevationAt(room, x, z);
+    const footprint = { cx: x, cz: z, width: size.width, depth: size.depth, rotationY: placedItemRotationY(item, room.floorPolygon) };
+    const placement = resolveFloorPlacement({
+      room,
+      footprint,
+      previous: { levelId: levelOfFootprint(room, { ...footprint, cx: item.position.x, cz: item.position.z }).levelId },
+      slideBudget: FLOOR_PLACEMENT.MAGNET_RANGE,
+      ...(productKind(productDimsOf(product), item.anchor) === 'rug' ? { ignoreStructures: true } : {}),
+      ...joinery,
+    });
+    [x, z] = placement.position;
+    return placement.y;
+  };
   const y =
     pinned ??
     (item.anchor === 'CEILING'
       ? maxY
       : item.anchor === 'WALL'
         ? Math.min(item.position.y, maxY)
-        : item.anchor === 'SURFACE' ? item.position.y : floorElevationAt(room, x, z));
+        : item.anchor === 'SURFACE' ? item.position.y : floorY());
   let next: PlacedItem = {
     ...item,
     productId: product.id,
@@ -3476,15 +3767,26 @@ const state: EditorState = {
   pendingPick: null,
   pendingSkipped: 0,
   addPendingPlacements: (entries) => {
-    const added = entries.map((entry) => ({ id: newPendingId(), productId: entry.productId, source: entry.source }));
+    const { pendingPlacements: current, designId } = get();
+    const taken = new Set(current.map((e) => e.id));
+    const added: PendingPlacement[] = [];
+    for (const entry of entries) {
+      const key = entry.key !== undefined && PENDING_KEY.test(entry.key) ? entry.key : undefined;
+      const id = key ? pendingKeyId(key) : newPendingId();
+      if (taken.has(id) || (key && designId && keyPlaced(designId, key))) continue;
+      taken.add(id);
+      added.push({ id, productId: entry.productId, source: entry.source, ...(key ? { key } : {}) });
+    }
     if (added.length) set((s) => ({ pendingPlacements: [...s.pendingPlacements, ...added] }));
     return added;
   },
-  removePendingPlacement: (id) =>
+  removePendingPlacement: (id) => {
+    carrierWarned.delete(id);
     set((s) => ({
       pendingPlacements: s.pendingPlacements.filter((entry) => entry.id !== id),
       pendingPick: s.pendingPick?.entryId === id ? null : s.pendingPick,
-    })),
+    }));
+  },
   setPendingSkipped: (count) => set({ pendingSkipped: count }),
   placePendingPlacement: (id) => {
     const { pendingPlacements, products, room, scene, readOnly, placementLimit } = get();
@@ -3495,11 +3797,37 @@ const state: EditorState = {
     // unknown product is never placed from the tray, and a read-only design takes nothing.
     if (!room || !scene || readOnly || !product || product.bundleMembers?.length) return { ok: false, reason: 'missing' };
     if (product.available === false) return { ok: false, reason: 'editor.pending.unavailable' };
+    // M9-1f B1: a keyed chip whose lane item rested on a scanned carrier goes onto that carrier's replacement (one commit). Owner decision
+    // 2026-11-15: when the guest is a candidate of that surface entry and its host is the MATCH item that replaced the carrier it is a MATCH placement,
+    // which uses no plan quota (the 64 cap and the no-3D rule still apply); every other placement is MANUAL and counted.
+    // A chip without a usable carrier (no proposal, item or carrier, a product that is not a plain SURFACE guest) takes today's path below: the
+    // host pick (MANUAL). A chip that was warned before re-runs the plan (the replacement may exist now) and falls to the host pick without a second note.
+    let carrierPending = false;
+    const carrier = entry.key ? getCarrierLookup()(entry.key) : undefined;
+    const onCarrier = !!carrier && carrier !== 'pending' && product.anchorType === 'SURFACE' && !isRecessGuest(productDimsOf(product)) && !product.recessPlacementReason;
+    const matchGuest = onCarrier && carrierGuestOrigin(scene, carrier, product.id) === 'MATCH';
     // The plan limit is not known yet: wait rather than place past a limit that may apply (like duplicate, a quiet refusal).
-    if (placementLimit === undefined) return { ok: false, reason: 'missing' };
-    const decision = placeDecision(product, countedPlacements(scene, room), placementLimit);
-    if (decision === 'no3d') return { ok: false, reason: 'editor.no3dModel' };
-    if (decision === 'quota') return { ok: false, reason: 'editor.placementLimit' };
+    const refusal = (): PendingPlaceResult | undefined => {
+      if (placementLimit === undefined) return { ok: false, reason: 'missing' };
+      const decision = placeDecision(product, countedPlacements(scene, room), placementLimit);
+      return decision === 'no3d' ? { ok: false, reason: 'editor.no3dModel' } : decision === 'quota' ? { ok: false, reason: 'editor.placementLimit' } : undefined;
+    };
+    if (matchGuest) {
+      if (placeDecision(product, 0, null) === 'no3d') return { ok: false, reason: 'editor.no3dModel' };
+    } else {
+      const refused = refusal();
+      if (refused) return refused;
+    }
+    if (carrier === 'pending') carrierPending = true;
+    else if (onCarrier) {
+      const outcome = placeOnCarrier(entry, product, carrier, carrierWarned.has(id));
+      if (outcome) return outcome;
+      // The carrier path did not apply (no usable box data): the host pick below is a MANUAL placement, so the plan quota applies after all.
+      if (matchGuest) {
+        const refused = refusal();
+        if (refused) return refused;
+      }
+    }
     const result = get().addItem(product);
     if (!result.ok) {
       // The chip says what is missing; the generic host notice would only repeat it.
@@ -3508,11 +3836,14 @@ const state: EditorState = {
     }
     if (get().surfacePick?.guest.id === result.value) {
       set({ pendingPick: { guestId: result.value, entryId: id } });
+      // The tray is hidden while the pick is open, so a "waiting for the position" reason goes through the notice line.
+      if (carrierPending) set({ placementNotice: 'editor.pending.carrierPending', placementNoticeSeq: get().placementNoticeSeq + 1 });
       return { ok: true, state: 'picking' };
     }
-    set((s) => ({ pendingPlacements: s.pendingPlacements.filter((e) => e.id !== id) }));
+    finishPendingChip(id);
     return { ok: true, state: 'placed' };
   },
+  placementHint: null,
   placementNotice: null,
   placementNoticeParams: null,
   placementNoticeSeq: 0,
@@ -3610,6 +3941,7 @@ const state: EditorState = {
     if (get().scene === before) return false;
     // M9-1f part 2: a tray chip goes when its guest is placed, not when its pick opens.
     const link = get().pendingPick;
+    const linkedChip = link?.guestId === guest.id ? get().pendingPlacements.find((e) => e.id === link.entryId) : undefined;
     set((s) => ({
       surfacePick: null,
       ...selectionPatch({ item: guest.id }),
@@ -3618,6 +3950,11 @@ const state: EditorState = {
         ? { pendingPlacements: s.pendingPlacements.filter((e) => e.id !== link.entryId), pendingPick: null }
         : {}),
     }));
+    // M9-1f B1: a keyed chip placed by the host pick records its key too.
+    if (linkedChip) {
+      carrierWarned.delete(linkedChip.id);
+      if (linkedChip.key) recordPlacedKey(get().designId, linkedChip.key);
+    }
     return true;
   },
   moveSurfaceGuest: (id, origin, direction, grabOffset = { x: 0, z: 0 }, grabLift = 0) => {
@@ -3650,7 +3987,9 @@ const state: EditorState = {
       hit.host.id === guest.parentItemId,
     );
     if (!supported || sameSurfacePlacement(guest, supported)) return;
-    get().commit((s) => ({ ...s, items: s.items.map((i) => (i.id === id ? supported : i)) }), {
+    // P3 review S4: a matcher guest dragged onto another host keeps MATCH only on a MATCH host whose carrier lists its product (as the server judges it).
+    const placed: PlacedItem = hit.host.id !== guest.parentItemId && guest.origin === 'MATCH' ? { ...supported, origin: reparentedGuestOrigin(scene, guest, hit.host.id) } : supported;
+    get().commit((s) => ({ ...s, items: s.items.map((i) => (i.id === id ? placed : i)) }), {
       transient: get().dragging,
     });
   },
@@ -3682,6 +4021,7 @@ const state: EditorState = {
   products: {},
   validationBaseline: new Map(),
   surfaceValidationBaseline: new Map(),
+  designZonesBaseline: undefined,
   placementLimit: undefined,
   flushDesignSave: undefined,
   roomSavePending: false,
@@ -3691,6 +4031,12 @@ const state: EditorState = {
   customFurnitureEnabled: false,
   curtainLayersEnabled: false,
   skirtingEnabled: false,
+  materialColorEnabled: false,
+  designZonesEnabled: false,
+  designWallsEnabled: false,
+  designOpeningsEnabled: false,
+  wallThicknessEnabled: false,
+  ceilingExposure: null,
   layerTarget: null,
   modularCatalog: null,
   modularVisibleProductIds: undefined,
@@ -3837,6 +4183,12 @@ const state: EditorState = {
     customFurnitureEnabled = false,
     curtainLayersEnabled = false,
     skirtingEnabled = false,
+    materialColorEnabled = false,
+    designZonesEnabled = false,
+    designWallsEnabled = false,
+    designOpeningsEnabled = false,
+    wallThicknessEnabled = false,
+    ceilingExposure = null,
     modularCatalog = null,
     modularVisibleProductIds,
     modularEnabled = false,
@@ -3849,6 +4201,7 @@ const state: EditorState = {
     const surfaceValidationBaseline = previousSurfaceBindingsOf(saved);
     const customFurnitureBaseline = editorFurnitureBaseline(saved, templates);
     const modularBaseline = modularBaselineFor(saved, room, modularCatalog, modularVisibleProductIds);
+    carrierWarned.clear();
     set({
       surfacePick: null,
       // The tray itself is the persisted per-design record, hydrated by `usePendingPlacements` after a load (a reload of the same
@@ -3856,6 +4209,7 @@ const state: EditorState = {
       pendingPick: null,
       pendingSkipped: 0,
       placementNotice: null,
+      placementHint: null,
       deleteTarget: null,
       readOnly,
       publicCost: readOnly ? publicCost ?? null : null,
@@ -3871,6 +4225,12 @@ const state: EditorState = {
       customFurnitureEnabled,
       curtainLayersEnabled,
       skirtingEnabled,
+      materialColorEnabled,
+      designZonesEnabled,
+      designWallsEnabled,
+      designOpeningsEnabled,
+      wallThicknessEnabled,
+      ceilingExposure,
       modularCatalog,
       modularVisibleProductIds,
       modularBaseline,
@@ -3909,7 +4269,9 @@ const state: EditorState = {
       validationBaseline,
       surfaceValidationBaseline,
       customFurnitureBaseline,
+      designZonesBaseline: saved.designZones,
       validation: validateEditorScene(room, scene, map, validationBaseline, surfaceValidationBaseline, customFurnitureBaseline, {
+        previousDesignZones: saved.designZones ?? [],
         modularContext: { catalog: modularCatalog, baseline: modularBaseline, visibleProductIds: modularVisibleProductIds },
       }),
       loadSeq: get().loadSeq + 1,
@@ -4064,6 +4426,59 @@ const state: EditorState = {
     );
     set({ ...selectionPatch({ item: item.id }), capturedNotice: null, hoveredCapturedId: null });
     return item.id;
+  },
+  previewMatchPicks: (picks, options = {}) => {
+    const { room, scene, readOnly } = get();
+    if (readOnly || !room || !scene) return null;
+    return matchPlanFor(get(), scene, picks, options);
+  },
+  applyMatchPicks: (picks, options = {}) => {
+    const { room, scene, readOnly } = get();
+    if (readOnly || !room || !scene) return null;
+    let plan: MatchApplyPlan | null = null;
+    get().commit((current) => {
+      const base = options.removeItemIds?.length ? withoutItems(current, new Set(options.removeItemIds)) : current;
+      plan = matchPlanFor(get(), base, picks, options);
+      // A swap that could not place everything changes nothing (the old item stays); so does a pick list that placed nothing.
+      if (plan.placed.length === 0 || (base !== current && plan.skipped.length > 0)) {
+        plan = { ...plan, scene: current, placed: [] };
+        return current;
+      }
+      return plan.scene;
+    });
+    return plan;
+  },
+  revertMatch: (context, only) => {
+    const { room, scene, readOnly } = get();
+    if (readOnly || !room || !scene) return null;
+    let plan: MatchRevertPlan | null = null;
+    get().commit((current) => {
+      plan = planMatchRevert({ scene: current, proposal: context.proposal, decisions: context.decisions, remove: withoutItems }, only);
+      return plan.scene;
+    });
+    return plan;
+  },
+  demoteMatchItems: (ids) => {
+    const wanted = new Set(ids);
+    get().commit((scene) => {
+      if (!scene.items.some((i) => wanted.has(i.id) && i.origin === 'MATCH')) return scene;
+      return { ...scene, items: scene.items.map((i) => (wanted.has(i.id) && i.origin === 'MATCH' ? { ...i, origin: 'MANUAL' as const } : i)) };
+    });
+    // Told, not silent: these items now count toward the plan like any other placement.
+    set((s) => ({ placementNotice: s.scene?.items.some((i) => wanted.has(i.id) && i.origin === 'MANUAL') ? 'editor.match.demoted' : s.placementNotice, placementNoticeSeq: s.placementNoticeSeq + 1 }));
+  },
+  hideCapturedMany: (ids) => {
+    const room = get().room;
+    const known = ids.filter((id) => room?.capturedObjects.some((o) => o.id === id));
+    if (known.length === 0) return;
+    get().commit((scene) => known.reduce((next, id) => withCapturedEdit(next, id, { hidden: true }), scene));
+    set((s) => ({ ...(s.selectedCapturedId && known.includes(s.selectedCapturedId) ? selectionPatch(null) : {}), hoveredCapturedId: null }));
+  },
+  openCatalogForCaptured: (id, branch) => {
+    const { room, scene } = get();
+    const object = room && scene && effectiveCapturedObjects(room, scene).find((o) => o.id === id && o.visible);
+    if (object && capturedPermissions(object).replace)
+      set((s) => ({ placementNotice: null, surfacePick: null, ...sheetPatch(s, 'catalog', true), catalogBranch: branch, catalogSession: s.catalogSession + 1, replaceTarget: { kind: 'captured', id }, guestListReturn: null, addOnTopHostId: null }));
   },
   setHoveredCaptured: (id) => set({ hoveredCapturedId: id }),
   setHoveredItem: (id) => set({ hoveredItemId: id }),
@@ -4399,6 +4814,7 @@ const state: EditorState = {
         const guest = scene?.items.find((i) => i.id === get().selectedId);
         set({
           dragging: true,
+          placementHint: null,
           hoveredShell: null,
           dragStartScene: scene,
           dragPointerId: pointerId ?? null,
@@ -4436,6 +4852,7 @@ const state: EditorState = {
       dragPointerId: null,
       dragStartScene: null,
       surfaceDragSpots: [],
+      placementHint: null,
       ...(changed ? { past: [...past.slice(-(UNDO_DEPTH - 1)), dragStartScene!], future: [] } : {}),
       // Full validation (including walkway) runs on the settled scene.
       validation:
@@ -4453,6 +4870,7 @@ const state: EditorState = {
       scene: dragStartScene,
       dragging: false,
       ceilingDragProbe: null,
+      placementHint: null,
       dragPointerId: null,
       dragStartScene: null,
       ...(changed ? { dirty: true, lastChangeAt: Date.now() } : {}),
@@ -4501,9 +4919,11 @@ const state: EditorState = {
   },
 
   addItem: (product, position, options) => {
-    const { room, scene, products } = get();
+    const { room: roomFacts, scene, products } = get();
     const id = newId();
-    if (!room || !scene) return { ok: false, reason: 'editor.surface.noHost' };
+    if (!roomFacts || !scene) return { ok: false, reason: 'editor.surface.noHost' };
+    // LV-8 ADR-1 §3.4: placement reads the room as designed (designed rises are levels; the same object when the scene has no layer).
+    const room = effectiveRoom(roomFacts, scene);
     // Only products with a 3D model may be placed; the catalog panel already filters, this is the backstop.
     if (!product.asset?.glbUrl) return { ok: false, reason: 'editor.no3dModel' };
     // A recess request is placed from the authoritative batch geometry just hydrated, never from an older entry.
@@ -4624,7 +5044,22 @@ const state: EditorState = {
                 ),
               )
             : maxY
-          : floorElevationAt(room, cx, cz);
+          : anchor === 'FLOOR' && (room.raisedAreas?.length || designOf(room).obstacles.length > 0)
+            ? // LV-8h step 3 (row 6): a new FLOOR item stands on the level it fits and may slide the small automatic distance
+              // to do so (attracted to a riser within the magnet range). A flat room: `floorElevationAt` as before.
+              (() => {
+                const placed = resolveFloorPlacement({
+                  room,
+                  footprint: { cx, cz, width: size.width, depth: size.depth, rotationY: 0 },
+                  attract: true,
+                  slideBudget: FLOOR_PLACEMENT.MAGNET_RANGE,
+                  ...(productKind(productDimsOf(product), anchor) === 'rug' ? { ignoreStructures: true } : {}),
+                  ...joineryPlacementInput(room, size.height),
+                });
+                [cx, cz] = placed.position;
+                return placed.y;
+              })()
+            : floorElevationAt(room, cx, cz);
     let item: PlacedItem = {
       id,
       productId: product.id,
@@ -4676,9 +5111,11 @@ const state: EditorState = {
   },
 
   addBundle: (bundleProduct, position) => {
-    const { room, scene, products } = get();
-    if (!room || !scene || !bundleProduct.bundleMembers?.length)
+    const { room: roomFacts, scene, products } = get();
+    if (!roomFacts || !scene || !bundleProduct.bundleMembers?.length)
       return { ok: false, reason: 'editor.surface.bundleRefused' };
+    // LV-8 ADR-1 §3.4: placement reads the room as designed (designed rises are levels; the same object when the scene has no layer).
+    const room = effectiveRoom(roomFacts, scene);
     // All-or-nothing, the same backstop `addItem` applies to a lone product: the catalog panel
     // already filters this, but a bundle can't be placed with one of its pieces missing a model.
     if (bundleProduct.bundleMembers.some((m) => !m.product.asset?.glbUrl))
@@ -4777,7 +5214,13 @@ const state: EditorState = {
             ? isHeightAdjustable({ ...product, anchor })
               ? Math.min(1.4, maxY)
               : maxY
-            : anchor === 'SURFACE' ? 0 : floorElevationAt(room, mx, mz);
+            : anchor === 'SURFACE'
+              ? 0
+              : room.raisedAreas?.length && anchor === 'FLOOR'
+                ? // LV-8h step 3 (row 7): the level the member's footprint fits (no attraction, no slide: a blocked member keeps
+                  // its place at the held level and shows the validator's red state; bundles are not sets).
+                  floorYForMember(room, { cx: mx, cz: mz, width: size.width, depth: size.depth, rotationY: member.rotationDelta }, product, anchor, scene)
+                : floorElevationAt(room, mx, mz);
       return {
         id: newId(),
         productId: product.id,
@@ -4863,7 +5306,10 @@ const state: EditorState = {
       scene.lighting.fixtures?.find((fixture) => fixture.itemId === itemId),
       target ? { id: target.productId } : undefined,
     );
-    get().commit(() => stamped.scene);
+    // M9-4 P1c: a matcher item the user swaps for another product through the ordinary replace is the user's own placement now: origin MANUAL, so
+    // it uses the plan quota (a swap among the matcher's candidates goes through `applyMatchPicks` and keeps MATCH).
+    const own = target?.origin === 'MATCH' ? { ...stamped.scene, items: stamped.scene.items.map((i) => (i.id === itemId ? { ...i, origin: 'MANUAL' as const } : i)) } : stamped.scene;
+    get().commit(() => own);
     if (stamped.dropped) set({ placementNotice: 'editor.opticNotAccepted', placementNoticeSeq: get().placementNoticeSeq + 1 });
     return { ok: true, value: undefined };
   },
@@ -4983,6 +5429,7 @@ const state: EditorState = {
     // 57-D review: raised after the commit (which clears the notice), or at the drop mid-drag.
     let curtainNotice: string | null = null;
     let curtainSlot: { railId: string; layer: number | null } | null = null;
+    const floorOut: { placement?: FloorPlacement } = {};
     get().commit(
       (s) => {
         const item = s.items.find((i) => i.id === id);
@@ -5003,8 +5450,8 @@ const state: EditorState = {
         }
         if (item && room && item.anchor === 'FLOOR') {
           position = product
-            ? settleOnFloor(room, item, product, position, options?.snap ?? false, item.position)
-            : { ...position, y: floorElevationAt(room, position.x, position.z) };
+            ? settleOnFloor(room, item, product, position, options?.snap ?? false, item.position, floorOut, s)
+            : { ...position, y: floorElevationAt(effectiveRoom(room, s), position.x, position.z) };
         }
         // Never let a ceiling item leave the room either (floor/surface items were kept inside by
         // settleOnFloor) — wall items are already confined to their wall's own length in
@@ -5157,6 +5604,14 @@ const state: EditorState = {
       { transient: get().dragging },
     );
     if (curtainNotice) set({ placementNotice: curtainNotice, placementNoticeSeq: get().placementNoticeSeq + 1 });
+    // LV-8h §10: the hint of this drag move (only while dragging; a flat room never produces one).
+    if (get().dragging) {
+      const hint = placementHintOf(floorOut.placement, get().placementHint?.seq ?? 0);
+      // LV-8f: a held move into joinery repeats on every pointer move: set the hint only when it STARTS (or ends), so the store and its readers
+      // are not written per move.
+      const held = hint?.kind === 'joinery' && get().placementHint?.kind === 'joinery';
+      if (!held && (hint || get().placementHint)) set({ placementHint: hint });
+    }
   },
   setItemAnchor: (itemId, anchor) => {
     const { room, scene, products, dragging } = get();
@@ -5192,6 +5647,7 @@ const state: EditorState = {
       const { parentItemId: _parent, ...rest } = item;
       const curtain: PlacedItem = {
         ...rest,
+        ...lostHostOrigin(item),
         anchor: 'WALL',
         wallIndex: hung.wallIndex,
         rotationY: hung.rotationY,
@@ -5226,7 +5682,7 @@ const state: EditorState = {
       }
     }
     const next =
-      anchor === 'WALL' ? mountOnWall(room, item, product) : standOnFloor(room, item, product);
+      anchor === 'WALL' ? mountOnWall(room, item, product) : standOnFloor(room, item, product, scene);
     if (!next) {
       if (anchor === 'WALL') set({ placementNotice: 'editor.mount.noWall' });
       return false;
@@ -5993,11 +6449,11 @@ const state: EditorState = {
     if (!room || !scene) return { wall: false, floor: false, spots: 0 };
     // CV2-19 C: only the untouched built-ins are replaced: a ref with a product, another key or per-wall overrides is left alone.
     const wallRef: MaterialRef | null =
-      wall && scene.walls.length === 0 && !scene.defaultWall.productId && scene.defaultWall.key === BUILTIN_WALL_KEY
+      wall && scene.walls.length === 0 && !scene.defaultWall.productId && scene.defaultWall.colorHex === undefined && scene.defaultWall.key === BUILTIN_WALL_KEY
         ? { key: BUILTIN_WALL_KEY, productId: wall.id }
         : null;
     const floorRef: MaterialRef | null =
-      floor && !scene.floor.productId && scene.floor.key === BUILTIN_FLOOR_KEY ? { key: BUILTIN_FLOOR_KEY, productId: floor.id } : null;
+      floor && !scene.floor.productId && scene.floor.colorHex === undefined && scene.floor.key === BUILTIN_FLOOR_KEY ? { key: BUILTIN_FLOOR_KEY, productId: floor.id } : null;
     const items = spots ? defaultSpotItems(room, scene, get().products, spots.product, spots.points) : [];
     if (!wallRef && !floorRef && items.length === 0) return { wall: false, floor: false, spots: 0 };
     get().addProducts([...(wallRef && wall ? [wall] : []), ...(floorRef && floor ? [floor] : []), ...(items.length > 0 && spots ? [spots.product] : [])]);
@@ -6131,9 +6587,11 @@ const state: EditorState = {
         surfaceValidationBaseline,
         customFurnitureBaseline,
         modularBaseline,
+        designZonesBaseline: savedScene ? savedScene.designZones : s.designZonesBaseline,
         validation:
           s.room && s.scene
             ? validateEditorScene(s.room, s.scene, s.products, validationBaseline, surfaceValidationBaseline, customFurnitureBaseline, {
+                previousDesignZones: (savedScene ? savedScene.designZones : s.designZonesBaseline) ?? [],
                 modularContext: { catalog: s.modularCatalog, baseline: modularBaseline, visibleProductIds: s.modularVisibleProductIds },
               })
             : s.validation,
@@ -6420,6 +6878,7 @@ const state: EditorState = {
       toolbarPosition: null,
       orbiting: false,
       placementNotice: null,
+      placementHint: null,
     });
     return true;
   },

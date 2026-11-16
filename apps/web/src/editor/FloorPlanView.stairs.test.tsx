@@ -92,8 +92,9 @@ describe('FloorPlanView home stairs (P3-6i)', () => {
     const side = [...c.querySelectorAll('[data-testid="home-stair-plan-railing"]')];
     expect(wall.length).toBeGreaterThan(0);
     expect(side.length).toBeGreaterThan(0);
-    expect(Number(wall[0]!.getAttribute('stroke-width'))).toBeLessThan(Number(side[0]!.getAttribute('stroke-width')));
-    expect(wall[0]!.getAttribute('stroke')).not.toBe(side[0]!.getAttribute('stroke'));
+    // the wall handrail reads like the other railing lines: same width and colour
+    expect(Number(wall[0]!.getAttribute('stroke-width'))).toBe(Number(side[0]!.getAttribute('stroke-width')));
+    expect(wall[0]!.getAttribute('stroke')).toBe(side[0]!.getAttribute('stroke'));
     act(() => root.unmount());
     c = await draw('NONE');
     expect(c.querySelectorAll('[data-testid="home-stair-plan-wall-rail"]')).toHaveLength(0);

@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { StairParams, Vec2 } from '@keyif/scene-schema';
 import type { HomePlanInput } from './homePlan';
-import { createStairEditorState, stairEditorHasScan, stairEditorReducer, stairEditorScan, stairEditorValidation, stairScanFor } from './stairEditor';
+import { createStairEditorState, stairEditorHasScan, stairEditorReducer, stairEditorScan, stairEditorValidation, stairScanFor, stairScanPreview } from './stairEditor';
 import { seedStairParams } from './stairSeed';
 import { stairFits } from './stairDefaults';
-import type { StairScanObject } from './stairFromScan';
+import { stairScanEstimatedTread, type StairScanObject } from './stairFromScan';
 
 /** P3-6l: the editor action, the selectors, "Alana sığdır" and the seed use the scanned stairs boxes. Synthetic boxes only. */
 const HALF_PI = Math.PI / 2;
@@ -155,5 +155,36 @@ describe('seed: the scan first', () => {
   it('a hall without flight boxes still seeds from its shape', () => {
     const plain = space('a', 'L0', rect(2.6, 4.2), { kind: 'STAIR_HALL' });
     expect(seedStairParams(input(plain), ids)!.type).toBe('U');
+  });
+});
+
+describe('editor: the panel\'s preview reads with the draft\'s riser count', () => {
+  // The owner-like stair hall: three boxes that are a winder turn's quarters, 3.2 m up.
+  const HALL: Vec2[] = [[0, 0], [2.99, 0], [2.99, 0.19], [2.66, 0.19], [2.66, 1.64], [0, 1.64]];
+  const TURN = [box(1.1, 1.64, 1.31, 0.55, 0, 0.82, Math.PI), box(0.99, 1.66, 1.28, 1.83, 1.33, 1.14, -HALF_PI), box(1.07, 0.64, 0.74, 2.13, 2.18, 0.79, 0)];
+  const home = { levels: [levels[0], { id: 'L1', sortOrder: 1, elevation: 3.2 }], spaces: [space('a', 'L0', HALL, {}, { hasCapturedStairs: true, stairObjects: TURN }), space('b', 'L1', rect(4, 3))], connections: [] } as unknown as HomePlanInput;
+
+  it('15 risers: offered (U on winders) with the tread marked as a guess; the default count for the rise (19): refused, as without a draft', () => {
+    const at15 = stairScanPreview(home, 'a', 'b', 15)!;
+    expect(at15.homeParams).not.toBeNull();
+    expect(at15.homeParams!.type).toBe('U');
+    expect(at15.homeParams!.riserCount).toBe(15);
+    expect(stairScanEstimatedTread(at15)).toBe(at15.params!.treadDepth);
+    expect(stairScanPreview(home, 'a', 'b', 19)!.homeParams).toBeNull();
+    expect(stairScanFor(home, 'a', 'b')!.homeParams).toBeNull();
+  });
+
+  it('agrees with the press: the reducer\'s reading with the whole 15-riser draft gives the same stair', () => {
+    const s0 = createStairEditorState(home, { lowerSpaceId: 'a', upperSpaceId: 'b' });
+    const s15 = { ...s0, draft: { ...s0.draft, riserCount: 15 } };
+    const pressed = stairEditorReducer(s15, { type: 'applyScan' }, home);
+    expect(pressed.scanApplied).toBe(true);
+    const preview = stairScanPreview(home, 'a', 'b', 15)!.homeParams!;
+    expect(pressed.draft).toMatchObject({ type: preview.type, riserCount: preview.riserCount, treadDepth: preview.treadDepth, width: preview.width });
+  });
+
+  it('no stairs boxes, an unknown room: null', () => {
+    expect(stairScanPreview(home, 'b', 'a', 15)).toBeNull();
+    expect(stairScanPreview(home, 'zz', 'b', 15)).toBeNull();
   });
 });

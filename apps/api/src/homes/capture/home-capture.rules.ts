@@ -84,6 +84,11 @@ export function unorderedPair(a: string, b: string | null): string {
   return [a, b ?? ''].sort().join('#');
 }
 
+/** P3-5a G1: the rows with at least one side among the named spaces; the rest of the home's CAPTURE links are not this layout's business. */
+export function connectionsInScope<C extends ConnectionShape>(existing: readonly C[], named: ReadonlySet<string>): C[] {
+  return existing.filter((c) => named.has(c.spaceAId) || (c.spaceBId !== null && named.has(c.spaceBId)));
+}
+
 /**
  * Declarative diff of CAPTURE connections (§5.3 step 3): existing rows whose key is desired are kept (one per key; a
  * duplicate row is removed), the others are removed, and desired keys without a row are inserted once, in body order.

@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   type CeilingArea,
   type CeilingFrame,
+  type FrameStep,
   type RoomDocument,
   type RaisedArea,
   type RoomStructure,
@@ -11,7 +12,7 @@ import {
   type StructureOpening,
   type Vec2,
 } from '@keyif/scene-schema';
-import { api } from '../api/client';
+import { api, ApiError } from '../api/client';
 import { meQueryKey } from '../auth/auth.api';
 
 export interface RoomView {
@@ -29,6 +30,8 @@ export interface RoomView {
   designCount: number;
   /** CV2-16d0b: PATCH only; the designs of this room the edit rewrote (rails and curtains followed a moved window). */
   designVersions?: { id: string; version: number }[];
+  /** LV-8a: the API's list-marker capability (>= 2 means `shapes` is accepted). The API does not send it yet; see `areaListGate`. */
+  shapesSupported?: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -176,6 +179,15 @@ type WireTransition<T extends { transition?: unknown }> = Omit<T, 'transition'> 
   transition?: T['transition'] | null;
 };
 
+/** LV-8d: the frame on the wire; `profile: null` clears the stored profile (a client that sends `shapes >= 4`). */
+type WireFrame = Omit<WireTransition<CeilingFrame>, 'profile'> & { profile?: WireFrameStep[] | null };
+
+/** LV-8d-3: a profile entry on the wire; `thickness: null` makes the entry solid again (a client that sends `shapes >= 5`). */
+type WireFrameStep = Omit<FrameStep, 'thickness'> & { thickness?: number | null };
+
+/** LV-8d-3: a ceiling area on the wire; `thickness: null` clears a stored slab thickness (any client), a missing key keeps it below `shapes: 5`. */
+type WireCeilingArea = Omit<WireTransition<CeilingArea>, 'thickness'> & { thickness?: number | null };
+
 export const useUpdateRoom = () =>
   useRoomMutation(
     ({
@@ -185,17 +197,21 @@ export const useUpdateRoom = () =>
       id: string;
       input: {
         baseUpdatedAt?: string;
+        /** LV-8a stale-client marker (typed locally until the api-client is regenerated): the lists are the full lists. */
+        shapes?: number;
         name?: string;
         ceilingHeight?: number;
         floorPolygon?: Vec2[];
         /** CV3-01a: one id per `floorPolygon` edge; only for a room loaded with `walls`. */
         wallIds?: string[];
+        /** LV-8k: sets (metres) or clears (`null`) the thickness of the listed walls by id; never together with `floorPolygon`. */
+        wallThickness?: { wallId: string; thickness: number | null }[];
         openings?: OpeningInput[];
         // LV-4m: `split: null` turns a raised side back into a plain rectangle; a missing key keeps a stored split.
         raisedAreas?: (Omit<RaisedArea, 'split'> & { split?: RaisedArea['split'] | null })[];
         // LV-5e: `transition: null` clears a stored slope; the key is omitted only by clients that predate slopes.
-        ceilingAreas?: WireTransition<CeilingArea>[];
-        ceilingFrame?: WireTransition<CeilingFrame> | null;
+        ceilingAreas?: WireCeilingArea[];
+        ceilingFrame?: WireFrame | null;
         structures?: RoomStructure[];
         structureOpenings?: StructureOpeningInput[];
       };
@@ -229,3 +245,16 @@ export const useDuplicateDesign = () =>
   useDesignMutation((id: string) =>
     api<DesignView>(`/designs/${id}/duplicate`, { method: 'POST', body: {} }),
   );
+
+/**
+ * LV-8f: gives a room saved before wall ids its ids (idempotent, geometry unchanged). A lost race answers 409 ROOM_CHANGED: the room is then
+ * re-read, which already carries the ids the winner minted.
+ */
+export async function ensureRoomWallIds(id: string): Promise<RoomView> {
+  try {
+    return await api<RoomView>(`/rooms/${id}/wall-ids`, { method: 'POST', body: {} });
+  } catch (e) {
+    if (e instanceof ApiError && e.code === 'ROOM_CHANGED') return api<RoomView>(`/rooms/${id}`);
+    throw e;
+  }
+}

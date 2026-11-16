@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { perfBudget } from './testing/perfBudget';
 import {
   type RoomDocument,
   type RoomStructure,
@@ -302,9 +303,9 @@ describe('clampFootprintClear', () => {
     console.log(`[bench] 20 structures: ${slideMs.toFixed(3)} ms per call with from, ${plainMs.toFixed(3)} ms without`);
     // Loose bounds: the self-hosted CI runner shares the machine with other jobs (27 ms once under load for a path
     // that takes ~3 ms here); they still catch an order-of-magnitude regression.
-    expect(slideMs).toBeLessThan(20);
-    expect(plainMs).toBeLessThan(100);
-  }, 60_000);
+    expect(slideMs).toBeLessThan(perfBudget(20));
+    expect(plainMs).toBeLessThan(perfBudget(100));
+  }, perfBudget(60_000));
 });
 
 describe('blockedWallSpans', () => {

@@ -32,6 +32,16 @@ services:
     image: renoda/api:${IMAGE_TAG:-local}
     pull_policy: never
 
+  matcher:
+    # M9-4: the image deploy.sh built (never pulled); started only with `--profile matcher`.
+    image: renoda/api:${IMAGE_TAG:-local}
+    pull_policy: never
+
+  vector-backfill:
+    # M9-4: the image deploy.sh built (never pulled); a one-off run, profile ops.
+    image: renoda/api:${IMAGE_TAG:-local}
+    pull_policy: never
+
   api:
     image: renoda/api:${IMAGE_TAG:-local}
     pull_policy: build
@@ -59,6 +69,8 @@ services:
       args:
         VITE_MAPTILER_KEY: ${VITE_MAPTILER_KEY:-}
         VITE_DEFAULT_SPOTS: ${VITE_DEFAULT_SPOTS:-}
+        VITE_ROOM_MATCH: ${VITE_ROOM_MATCH:-}
+        VITE_ROOM_MATCH_CALIBRATION: ${VITE_ROOM_MATCH_CALIBRATION:-}
     environment:
       MOBILE_HOST: ${MOBILE_HOST:?set MOBILE_HOST}
     ports: !reset []

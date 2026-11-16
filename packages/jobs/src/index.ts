@@ -3,6 +3,8 @@
  * Keep payloads small and serialisable; the worker re-reads rows from the database.
  */
 
+import { createHash } from 'node:crypto';
+
 export const ASSET_QUEUE = 'asset-pipeline';
 
 export type AssetSourceFormat = 'GLB' | 'GLTF' | 'OBJ' | 'FBX' | 'USDZ' | 'GENERATED';
@@ -95,3 +97,142 @@ export const ROOM_CAPTURE_JOB_OPTIONS = {
   removeOnComplete: { age: 24 * 3600, count: 500 },
   removeOnFail: { age: 7 * 24 * 3600 },
 };
+
+// ───────────────────────── M9-4 scan-to-editor matcher (docs/tasks/mobile/M9-4-scan-to-editor-matcher-worker.md) ─────────────────────────
+
+/**
+ * The matcher proposes catalogue products for the objects of a scanned room. It runs in its own container (`matcher`), never in the
+ * asset worker, and it never writes a design: only `room_match_runs`.
+ */
+export const ROOM_MATCH_QUEUE = 'room-match';
+
+/** SIZE: size, category and colour only (right after Save). PHOTO: also the crops (after the crop manifest). */
+export const ROOM_MATCH_PASSES = ['SIZE', 'PHOTO'] as const;
+export type RoomMatchPass = typeof ROOM_MATCH_PASSES[number];
+
+export interface RoomMatchJob {
+  type: 'match-room';
+  roomId: string;
+  pass: RoomMatchPass;
+  /**
+   * The QUEUED run the producer wrote. Absent on the delayed PHOTO fallback, whose crop set is not known at Save: the matcher then
+   * opens the run for the room's current document and crops itself.
+   */
+  runId?: string;
+}
+
+/**
+ * Bump on every change of the algorithm, its weights or thresholds: it is part of the run identity, so all rooms re-run. A value with
+ * characters outside `[A-Za-z0-9._-]` would break the BullMQ job id (custom ids must not contain `:`).
+ */
+export const MATCHER_VERSION = 'p1b.3';
+// p1b.1 (audit 2026-11-15): a product whose declared size disagrees with its validated GLB's measured bounds by more than 5 % is no longer dropped, it is scored with
+// the GLB bounds (S6); the family used for AUTO is read from the normalised capture key. Entries gain the optional `autoBasis` (ROOM_MATCH_SIZE_AUTO, off by default).
+// p1b.2 (2026-11-15): ROOM_MATCH_SIZE_AUTO_AMBIGUOUS: with it on, size-based AUTO no longer needs the rank-2 margin and candidates of equal score are ordered by colour distance first;
+// entries gain the optional `autoAmbiguous`. Bumped so existing rooms re-run (the flag is env-only, the run identity does not carry it).
+// p1b.3 (2026-11-15): ROOM_MATCH_SIZE_AUTO_MODE=fits: every non-approximate suggestion that fits is AUTO (no axis tolerance, no margin); entries gain the optional `autoLoose`.
+
+/**
+ * The embedding space the matcher of this version reads and writes: SigLIP 2 base (Apache-2.0), 768-d, at this exact revision of the weights
+ * (google/siglip2-base-patch16-224). Catalogue vectors are read with `model` and `revision` both; a new revision is a MATCHER_VERSION bump and new rows.
+ */
+export const MATCHER_EMBEDDING = { model: 'siglip2-base', revision: '75de2d55ec2d0b4efc50b3e9ad70dba96a7b2fa2' } as const;
+
+/** Retries: three attempts, 5 s exponential backoff, the same retention as the other queues. */
+export const ROOM_MATCH_JOB_OPTIONS = {
+  attempts: 3,
+  backoff: { type: 'exponential' as const, delay: 5_000 },
+  removeOnComplete: { age: 24 * 3600, count: 500 },
+  removeOnFail: { age: 7 * 24 * 3600 },
+};
+
+/** The delayed PHOTO job that covers a crop manifest that never arrives (§3.2): ten minutes after Save. */
+export const ROOM_MATCH_PHOTO_FALLBACK_DELAY_MS = 10 * 60_000;
+/** The matcher sweep (§3.2): runs stuck QUEUED or RUNNING for longer than this are queued again. */
+export const ROOM_MATCH_STUCK_AFTER_MS = 15 * 60_000;
+export const ROOM_MATCH_SWEEP_MS = 10 * 60_000;
+
+export const ROOM_MATCH_STATUSES = ['QUEUED', 'RUNNING', 'READY', 'PARTIAL', 'FAILED', 'SUPERSEDED'] as const;
+export type RoomMatchStatus = typeof ROOM_MATCH_STATUSES[number];
+
+/**
+ * Allowed status moves. FAILED may be opened again by a retry, a sweep or a new enqueue of the same input after an infrastructure failure.
+ * READY and PARTIAL only get replaced. SUPERSEDED moves back to QUEUED only when the room returns to that exact document and crop set
+ * (an undo): the enqueuer then recomputes it.
+ */
+const ROOM_MATCH_TRANSITIONS: Record<RoomMatchStatus, readonly RoomMatchStatus[]> = {
+  QUEUED: ['RUNNING', 'FAILED', 'SUPERSEDED'],
+  RUNNING: ['RUNNING', 'QUEUED', 'READY', 'PARTIAL', 'FAILED', 'SUPERSEDED'],
+  READY: ['SUPERSEDED'],
+  PARTIAL: ['SUPERSEDED'],
+  FAILED: ['QUEUED', 'RUNNING', 'SUPERSEDED'],
+  SUPERSEDED: ['QUEUED'],
+};
+export const canMoveRoomMatchRun = (from: RoomMatchStatus, to: RoomMatchStatus): boolean => ROOM_MATCH_TRANSITIONS[from].includes(to);
+/** Error codes of runs that failed for infrastructure reasons: a new enqueue of the same input opens them again. */
+export const ROOM_MATCH_RETRYABLE_CODES = ['RETRIES_EXHAUSTED', 'STUCK', 'DEADLINE'] as const;
+
+/** Statuses that hold a proposal the editor may show. */
+export const ROOM_MATCH_PROPOSAL_STATUSES = ['READY', 'PARTIAL'] as const satisfies readonly RoomMatchStatus[];
+
+/** Machine-readable reasons stored in `room_match_runs.error_code` (never free text, never ids). */
+export const ROOM_MATCH_ERROR_CODES = {
+  /** The P1b engine is not plugged in yet (P1a). A deterministic failure: not retried. */
+  NOT_IMPLEMENTED: 'NOT_IMPLEMENTED',
+  /** The room or its capture is gone, or it is no longer a capture room. */
+  ROOM_GONE: 'ROOM_GONE',
+  /** The engine refused the input (invalid document). Not retried. */
+  INVALID_INPUT: 'INVALID_INPUT',
+  /** All attempts ended in an infrastructure error (database, Redis, bucket). */
+  RETRIES_EXHAUSTED: 'RETRIES_EXHAUSTED',
+  /** The run saw no progress for ROOM_MATCH_STUCK_AFTER_MS more than three times. */
+  STUCK: 'STUCK',
+  /** The proposal would exceed the 256 KB cap of the run record. */
+  PROPOSAL_TOO_LARGE: 'PROPOSAL_TOO_LARGE',
+  /** The per-job deadline of the matcher stopped the run (one stop, no automatic attempts; a load-dependent timeout may succeed later, so a new enqueue of the same input opens it again: it is in ROOM_MATCH_RETRYABLE_CODES). */
+  DEADLINE: 'DEADLINE',
+} as const;
+export type RoomMatchErrorCode = typeof ROOM_MATCH_ERROR_CODES[keyof typeof ROOM_MATCH_ERROR_CODES];
+
+/** JSON with sorted keys, so the same value always hashes the same (jsonb and JS disagree on key order). */
+function stableJson(value: unknown): string {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value ?? null);
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`;
+  const entries = Object.entries(value as Record<string, unknown>).sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0));
+  return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${stableJson(v)}`).join(',')}}`;
+}
+
+/**
+ * Hash of a room's crop set: md5 of one line per crop, `storage_key:sha256:azimuth_bin:meta`, in UTF-16 code-unit order (not the database
+ * collation). `meta` (the phone manifest) and the azimuth bin are part of it on purpose: the manifest PUT only updates them, and a late or
+ * revised manifest must give a new PHOTO run (the matcher reads them). Spec 3.2 named only key and sha256; this is a deliberate extension.
+ */
+export function roomMatchCropSetHash(crops: readonly { storageKey: string; sha256: string; azimuthBin?: number | null; meta?: unknown }[]): string {
+  const lines = crops.map((c) => `${c.storageKey}:${c.sha256}:${c.azimuthBin ?? ''}:${stableJson(c.meta ?? null)}`).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  return createHash('md5').update(lines.join('\n')).digest('hex');
+}
+/** The crop hash of a SIZE run, and of a PHOTO run whose room has no crops. */
+export const ROOM_MATCH_NO_CROPS = 'none';
+
+const JOB_ID_PART = /^[A-Za-z0-9._-]+$/;
+const jobIdPart = (value: string, label: string): string => {
+  if (!JOB_ID_PART.test(value)) throw new Error(`room-match job id: ${label} has characters BullMQ ids do not allow`);
+  return value;
+};
+
+/**
+ * Deterministic id: a duplicate enqueue is a no-op. Dashes, never `:` (BullMQ 6 refuses it in a custom id).
+ * `docHash` is `md5(rooms.document::text)` computed by Postgres on both sides; `cropHash` is `roomMatchCropSetHash` or `none`.
+ */
+export function roomMatchJobId(input: { roomId: string; pass: RoomMatchPass; docHash: string; cropHash: string; version?: string }): string {
+  const { roomId, pass, docHash, cropHash, version = MATCHER_VERSION } = input;
+  return ['room-match', jobIdPart(roomId, 'roomId'), pass, jobIdPart(docHash, 'docHash'), jobIdPart(cropHash, 'cropHash'), jobIdPart(version, 'version')].join('-');
+}
+
+/** The delayed PHOTO fallback: its crop set is unknown at Save, so it has an id of its own per document. */
+export function roomMatchFallbackJobId(input: { roomId: string; docHash: string; version?: string }): string {
+  const { roomId, docHash, version = MATCHER_VERSION } = input;
+  return ['room-match', jobIdPart(roomId, 'roomId'), 'PHOTO-fallback', jobIdPart(docHash, 'docHash'), jobIdPart(version, 'version')].join('-');
+}
+
+export * from './room-match-population';

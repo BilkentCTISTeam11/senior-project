@@ -181,6 +181,25 @@ export class BatchVariantResponse {
   @ApiProperty({ type: Boolean }) available!: boolean;
 }
 
+export class AssetDrapeResponse {
+  @ApiProperty({ type: Number }) version!: number;
+  @ApiProperty({ type: Number, description: 'Metres the skirt reaches beyond the support footprint on each side.' }) side!: number;
+  @ApiProperty({ type: Number, description: 'Metres the skirt reaches beyond the support footprint at the foot.' }) foot!: number;
+  @ApiProperty({ type: Number, description: 'Metres the longest hem hangs below the rest plane; the engine rests the model this far below the seat plane.' }) down!: number;
+  @ApiProperty({ type: Number, description: 'Reference mattress width (m) the model is built for.' }) refW!: number;
+  @ApiProperty({ type: Number, description: 'Reference mattress length (m) the model is built for.' }) refL!: number;
+}
+
+export class AssetFoldResponse {
+  @ApiProperty({ type: String }) glbUrl!: string;
+  @ApiProperty({ type: String }) mobileGlbUrl!: string;
+  @ApiProperty({ type: Number }) boundsWidth!: number;
+  @ApiProperty({ type: Number }) boundsDepth!: number;
+  @ApiProperty({ type: Number }) boundsHeight!: number;
+  @ApiProperty({ type: Number }) triangleCount!: number;
+  @ApiProperty({ type: Number }) fileSize!: number;
+}
+
 export class BatchAssetResponse {
   @ApiProperty({ type: String }) id!: string;
   @ApiProperty({ type: Number }) version!: number;
@@ -193,6 +212,8 @@ export class BatchAssetResponse {
   @ApiProperty({ type: Number, nullable: true }) boundsHeight!: number | null;
   @ApiProperty({ type: Number, nullable: true, description: 'Raw moderated recess depth (m): null inherits the category fallback, 0 is ordinary. For a CIRCLE ceiling spot it is the model height minus the visible flange thickness (CV2-04g).' }) recessDepth!: number | null;
   @ApiProperty({ type: String, nullable: true, description: 'Authored flange shape: RECTANGLE (surface sinks, worktops) or CIRCLE (recessed ceiling spots, CV2-04g). For CIRCLE the depth is the model height minus the visible flange thickness (the distance from the model top down to the flange top face, which lies in the ceiling plane), not the SURFACE "base to rim underside" meaning.' }) recessShape!: string | null;
+  @ApiProperty({ type: AssetDrapeResponse, nullable: true, required: false, description: 'CV2-24: per-asset drape of a duvet or bedspread (null or absent = flat).' }) drape?: AssetDrapeResponse | null;
+  @ApiProperty({ type: AssetFoldResponse, nullable: true, required: false, description: 'CV2-24: the folded model of a draped duvet or bedspread (null or absent = none).' }) fold?: AssetFoldResponse | null;
 }
 
 export class AssetVersionResponse {

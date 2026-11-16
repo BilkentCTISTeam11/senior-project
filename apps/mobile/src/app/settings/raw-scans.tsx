@@ -15,6 +15,7 @@ import {
 import { MAX_FONT_SCALE } from '../../ui/fontScale';
 import { ErrorText } from '../../ui/ErrorText';
 import { spacing } from '../../theme';
+import { useDetectorSweepSettled } from '../../capture/detectorConsentPurge';
 import { AppBar, Button, Card, Screen, Spinner, toast } from '../../ui';
 
 export default function RawScans() {
@@ -28,7 +29,10 @@ function Library({ ownerKey }: { ownerKey: string | undefined }) {
   const [busy, setBusy] = useState(false);
   const me = useMe();
   const purgeSettled = usePurgeWithdrawnRoomScans(me.data?.consents);
-  const enabled = !!ownerKey && !me.isPending && purgeSettled;
+  // M9-3c: nothing is listed or shared before the detector data of a withdrawn consent is stripped.
+  const detectorSettled = useDetectorSweepSettled(me.data);
+  // An unreachable `/me` (offline) must not lock the person out of listing and deleting their scans.
+  const enabled = !!ownerKey && !me.isPending && purgeSettled && (me.isError || detectorSettled);
   const query = useQuery({
     queryKey: ['rawScans', ownerKey],
     queryFn: () => (ownerKey ? listRoomScans(ownerKey) : Promise.resolve([])),

@@ -1,4 +1,4 @@
-import { ConflictException, GoneException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, GoneException, NotFoundException } from '@nestjs/common';
 import { Logger } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 import { QuotaExceededException, type EntitlementsService } from '../../entitlements/entitlements.service';
@@ -61,11 +61,13 @@ function setup() {
     get: vi.fn(async () => ({ id: 'home', levels: [], spaces: [], connections: [] })),
   };
   const rooms = {
+    decideSummaryGate: vi.fn(async (): Promise<string | null | undefined> => undefined),
     createCaptureInTx: vi.fn(async () => {
       order.push('room');
       return { room: { id: 'room-new', homeId: null, spaceId: null }, originShift: [0.5, 0.25] };
     }),
     enqueueCapture: vi.fn(async () => { order.push('enqueue'); }),
+    enqueueMatch: vi.fn(async () => { order.push('match'); }),
     getOwned: vi.fn(async () => ({ id: 'room-old', captureReport: null })),
   };
   const entitlements = { assertUser: vi.fn(async () => { order.push('entitlement'); }) };
@@ -114,7 +116,7 @@ describe('HomeCaptureService.captureRoom (§5.2)', () => {
     const { service, order, tx } = setup();
     tx.homeLevel.findMany.mockResolvedValue([{ id: 'ground', elevation: 0, sortOrder: 0, captureManaged: false }]);
     const result = await service.captureRoom('user', roomDto({ homeId: 'home' }));
-    expect(order).toEqual(['entitlement', 'lock', 'room', 'space', 'enqueue']);
+    expect(order).toEqual(['entitlement', 'lock', 'room', 'space', 'enqueue', 'match']);
     expect(result.created).toBe(true);
     // Level reused (±0.5 m), placement compensated by the origin shift (rotation 0: plain translation).
     expect(tx.homeLevel.create).not.toHaveBeenCalled();
@@ -133,6 +135,17 @@ describe('HomeCaptureService.captureRoom (§5.2)', () => {
     homes.lock.mockRejectedValueOnce(new NotFoundException({ code: 'NOT_FOUND' }));
     const error = await service.captureRoom('user', roomDto({ homeId: 'gone' })).catch((e: unknown) => e);
     expect((error as NotFoundException).getResponse()).toMatchObject({ code: 'HOME_NOT_FOUND' });
+  });
+
+  it('M9-4 P3 S1: the detection-summary gate is decided before the transaction opens and handed to the room write', async () => {
+    const { service, prisma, tx, rooms } = setup();
+    const calls: string[] = [];
+    rooms.decideSummaryGate.mockImplementation(async () => { calls.push('gate'); return null; });
+    prisma.$transaction.mockImplementation(async (fn: (t: unknown) => unknown) => { calls.push('transaction'); return fn(tx); });
+    tx.homeLevel.findMany.mockResolvedValue([{ id: 'ground', elevation: 0, sortOrder: 0, captureManaged: false }]);
+    await service.captureRoom('user', roomDto({ homeId: 'home' }));
+    expect(calls).toEqual(['gate', 'transaction']);
+    expect(rooms.createCaptureInTx).toHaveBeenLastCalledWith(tx, 'user', expect.anything(), { withHome: false, intoLiveHome: true, summaryGate: null });
   });
 
   it('P3-quota: a room into a home with live rooms uses no quota unit; a new home, or a locked home with no live room, pays one', async () => {
@@ -302,6 +315,16 @@ describe('HomeCaptureService.captureLayout (§5.3)', () => {
     const error = await service.captureLayout('user', 'home', body()).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(NotFoundException);
     expect((error as NotFoundException).getResponse()).toMatchObject({ code: 'CAPTURE_SPACE_NOT_FOUND', details: { captureKey: KEY2 } });
+    expect(tx.homeSpace.update).not.toHaveBeenCalled();
+  });
+
+  it('P3-5a review: a connection whose two spaces are both absent from spaces is 400 before any read or write; one named side is fine', async () => {
+    const { service, tx, homes } = setup();
+    const stray = body({ spaces: [body().spaces[0]!], connections: [{ kind: 'STAIR', a: { captureKey: KEY2 }, b: { captureKey: 'k3' } }] });
+    const error = await service.captureLayout('user', 'home', stray).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(BadRequestException);
+    expect((error as BadRequestException).getResponse()).toMatchObject({ code: 'CONNECTION_SPACE_NOT_NAMED', details: { ref: 'connections[0]' } });
+    expect(homes.lock).not.toHaveBeenCalled();
     expect(tx.homeSpace.update).not.toHaveBeenCalled();
   });
 

@@ -467,6 +467,8 @@ Each carries "TASLAK — avukat onayı gerekir" and an id `<TYPE>:v<n>:<locale>`
   CAPTURE v4.
 - **Q3. Weights:** (a) runtime download *(rec.)*; (b) internal configuration; (c) App Store bundle.
 - **Q4. Detector boxes after a DETECTOR withdrawal:** (a) stay *(rec., pending L7)*; (b) deleted.
+
+**Owner answers 2026-11-14 (M9 window, multiple choice):** Q3 = (a) runtime download. Q4 = (a) boxes stay, to be confirmed by the lawyer (L7). 3t (TRAINING consent screen and settings row) is built only after the lawyer review; 3c is built now with the draft texts, flag off, no Release.
 - **Q5. Controller and lawyer:** (a) a company (name, MERSİS); (b) a sole trader; (c) not founded yet. And who is the
   lawyer?
 - **Q6. fal.ai during the test phase:** (a) continue for the team with T3b + the lawyer's basis *(rec.)*; (b) pause GEN

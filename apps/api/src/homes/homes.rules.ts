@@ -8,6 +8,9 @@ export const HOME_LIMITS = { levels: 20, spaces: 200, connections: 600, rooms: 3
 export { CONNECTION_PARAMS_MAX_BYTES };
 /** Smallest floor-height difference of a STAIR's two spaces, metres (P3-6 §5 R7). */
 export const STAIR_MIN_RISE = 0.1;
+/** P3-8c §4: the user's estimate of the outer wall thickness, metres. */
+export const HOME_OUTER_WALL_MIN = 0.05;
+export const HOME_OUTER_WALL_MAX = 1.0;
 export const DEFAULT_LEVEL_NAME = 'Zemin kat';
 
 export type ConnectionKindValue = 'DOOR' | 'OPENING' | 'STAIR' | 'RAMP' | 'LIFT';

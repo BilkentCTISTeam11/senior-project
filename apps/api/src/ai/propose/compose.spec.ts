@@ -39,6 +39,25 @@ describe('composeFinishes', () => {
     const onlyAccent = compose(scene, [accent]);
     expect(onlyAccent.walls.map((x) => x.wallIndex).sort()).toEqual([1, 3]);
   });
+  it('LV-8 ADR-1 guard: a colorHex floor, ceiling, default wall and wall are the user\'s own and survive; plain refs are replaced as before', () => {
+    const floor = pick('parke', { surfaceTarget: 'FLOOR' });
+    const ceiling = pick('boya', { slotId: 's2', surfaceTarget: 'CEILING', layer: 'CEILING' }, 0);
+    const wall = pick('boya', { slotId: 's3', surfaceTarget: 'WALL', layer: 'WALL' }, 1);
+    const accent = pick('boya', { slotId: 's4', surfaceTarget: 'WALL', accentWallIndex: 1, layer: 'WALL' }, 0);
+    const coloured = {
+      ...emptyScene(roomId),
+      floor: { key: 'floor/oak-light', colorHex: '#aa0000' },
+      ceiling: { key: 'ceiling/white', colorHex: '#ffffff' },
+      defaultWall: { key: 'wall/paint-white', colorHex: '#00aa00' },
+      walls: [{ wallIndex: 1, material: { key: 'wall/paint-beige', colorHex: '#123456' } }, { wallIndex: 2, material: { key: 'wall/brick' } }],
+    };
+    const out = compose(coloured, [floor, ceiling, wall, accent]);
+    expect(out.floor).toEqual(coloured.floor);
+    expect(out.ceiling).toEqual(coloured.ceiling);
+    expect(out.defaultWall).toEqual(coloured.defaultWall);
+    expect(out.walls).toEqual([coloured.walls[0]]);
+    expect(compose(emptyScene(roomId), [floor]).floor.productId).toBe(floor.candidates[0]!.id);
+  });
   it('opening finishes carry product and variant and keep the style/colour the user chose', () => {
     const door = { ...pick('kapi', { slotId: 's5-o1', layer: 'DOOR', openingId: 'door-main', openingKind: 'DOOR' }, 0), };
     const scene = { ...emptyScene(roomId), openings: [{ openingId: 'door-main', style: 'PANEL' as const, color: 'oak' }] };

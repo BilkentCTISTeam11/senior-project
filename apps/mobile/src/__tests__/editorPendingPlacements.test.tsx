@@ -51,6 +51,15 @@ describe('pending entry store', () => {
 });
 
 describe('editor bridge hand-off', () => {
+  it('M9-1f B1: posts the keyed items with productIds (an older page ignores items and places one chip per product)', async () => {
+    const key = `s-${uuid(70)}`;
+    const entry = setPendingPlacements(DESIGN, [uuid(1)], 'capture', [{ productId: uuid(1), key }, { productId: uuid(1) }])!;
+    const send = jest.fn();
+    const bridge = await renderHook(() => useEditorBridge(send, { sendTokenOnReady: false, designId: DESIGN }));
+    await act(async () => { bridge.result.current.onMessage({ type: 'ready' }); });
+    expect(send.mock.calls.filter(([m]) => m.type === 'placePending')).toEqual([[{ type: 'placePending', designId: DESIGN, handoffId: entry.handoffId, productIds: [uuid(1)], items: [{ productId: uuid(1), key }, { productId: uuid(1) }], source: 'capture' }]]);
+    expect(parseHostToWeb(JSON.stringify(send.mock.calls[0]![0]))).not.toBeNull();
+  });
   it('posts placePending once per page ready, again after a reload until acked, and stops on the ack', async () => {
     const entry = setPendingPlacements(DESIGN, [uuid(1), uuid(2)])!;
     const send = jest.fn();

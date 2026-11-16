@@ -97,6 +97,22 @@ describe('roomGeometries (P3-2g §5.1)', () => {
     expect((await read({ stair_objects: null })).geometry?.stairObjects).toEqual([]);
   });
 
+  it('LV-8a: one unknown preset kind or extra preset parameter does not drop the whole raised list (the schema is permissive)', async () => {
+    const plain = { id: 'a', x: 0, z: 0, width: 1, depth: 1, elevation: 0.1 };
+    const grouped = { ...plain, id: 'b', x: 2, groupId: 'g', preset: { kind: 'lower-case-or-newer-kind', params: { n: 3, shape: 'ring', origin: [1, 2], extra: { nested: true } } } };
+    const ring = { id: 'r', x: 1, z: 1, width: 2, depth: 2, elevation: 0.2, polygon: [[1, 1], [3, 1], [3, 3], [1, 3]], holes: [[[1.5, 1.5], [1.5, 2.5], [2.5, 2.5]]] };
+    const { geometry } = await read({ raised_areas: [plain, grouped, ring] });
+    expect(geometry?.raisedAreas.map((a) => a.id)).toEqual(['a', 'b', 'r']);
+    expect(geometry?.raisedAreas[1]?.preset?.kind).toBe('lower-case-or-newer-kind');
+  });
+
+  it('LV-8a: one malformed raised area drops only itself, the good ones are kept', async () => {
+    const good = { id: 'a', x: 0, z: 0, width: 1, depth: 1, elevation: 0.1 };
+    const { geometry } = await read({ raised_areas: [good, { id: 'bad', x: 'x' }, { ...good, id: 'c', x: 2 }] });
+    expect(geometry?.raisedAreas.map((a) => a.id)).toEqual(['a', 'c']);
+    expect((await read({ raised_areas: 'oops' })).geometry?.raisedAreas).toEqual([]);
+  });
+
   it('reads raisedAreas leniently (P3-3c C0)', async () => {
     const area = { id: 'ra', x: 0.5, z: 0.5, width: 1, depth: 1, elevation: 0.15 };
     const ok = await read({ raised_areas: [area] });
@@ -268,3 +284,32 @@ describe('HomesService.afterRoomDocument: the scan pose follows an origin shift 
     expect(zero.tx.homeSpace.update).not.toHaveBeenCalled();
   });
 });
+
+describe('HomesService.updateHome (P3-8c)', () => {
+  it('refuses an empty body and an out-of-range thickness before any lock', async () => {
+    const { service, prisma } = setup();
+    await expect(service.updateHome('user', 'home', {})).rejects.toBeInstanceOf(BadRequestException);
+    await expect(service.updateHome('user', 'home', { outerWallThickness: 2 })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(service.updateHome('user', 'home', { outerWallThickness: 0.01 })).rejects.toBeInstanceOf(BadRequestException);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('takes the §5.1 lock with baseUpdatedAt (409 on a stale value) and writes only the given fields', async () => {
+    const { service, tx } = setup();
+    // The lock finds nothing and no home exists: 404 (the lock statement itself is covered by the moveSpace tests).
+    await expect(service.updateHome('user', 'home', { outerWallThickness: 0.3, baseUpdatedAt: '2026-11-14T10:00:00.000Z' })).rejects.toBeInstanceOf(NotFoundException);
+    expect(tx.home.updateMany.mock.calls.length + tx.$queryRaw.mock.calls.length).toBeGreaterThan(0);
+
+    const update = vi.fn(async () => ({}));
+    const lock = vi.spyOn(service, 'lock').mockResolvedValue(undefined);
+    vi.spyOn(service, 'get').mockResolvedValue({} as never);
+    const prisma2 = (service as unknown as { prisma: { $transaction: (fn: (t: unknown) => unknown) => unknown } }).prisma;
+    prisma2.$transaction = async (fn) => fn({ home: { update } });
+    await service.updateHome('user', 'home', { outerWallThickness: 0.3, baseUpdatedAt: '2026-11-14T10:00:00.000Z' });
+    expect(lock).toHaveBeenCalledWith(expect.anything(), 'user', 'home', '2026-11-14T10:00:00.000Z');
+    expect(update).toHaveBeenLastCalledWith({ where: { id: 'home' }, data: { outerWallThickness: 0.3 } });
+    await service.updateHome('user', 'home', { name: null, northAngle: null, outerWallThickness: null });
+    expect(update).toHaveBeenLastCalledWith({ where: { id: 'home' }, data: { name: null, outerWallThickness: null, northAngle: null } });
+  });
+});
+

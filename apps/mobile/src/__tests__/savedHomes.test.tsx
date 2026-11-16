@@ -158,7 +158,7 @@ describe('home screen', () => {
     await waitFor(() => expect(screen.getByTestId('home-level-l1')).toBeTruthy());
     expect(screen.getByRole('header', { name: 'Ground' })).toBeTruthy();
     expect(screen.getByRole('header', { name: 'Upstairs' })).toBeTruthy();
-    expect(screen.getByText('Living room · 12.0 m² · 1 door links')).toBeTruthy();
+    expect(screen.getByText('Living room · 12.0 m² (net area from scan) · 1 door links')).toBeTruthy();
     expect(screen.getByText("This room can't be opened")).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Bedroom/ })).toBeNull();
     await fireEvent.press(screen.getByRole('button', { name: /Atelier/ }));

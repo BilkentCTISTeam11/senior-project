@@ -17,6 +17,12 @@ ENV VITE_MAPTILER_KEY=$VITE_MAPTILER_KEY
 # CV2-16c2 ops guard: `off` stops placing default ceiling spots in new rooms (existing spots stay). Empty = on.
 ARG VITE_DEFAULT_SPOTS=
 ENV VITE_DEFAULT_SPOTS=$VITE_DEFAULT_SPOTS
+# M9-4 scan-to-editor matcher UI (default off; `1` turns it on). Baked in at build time: rebuild the web image to change it. The server flag
+# (ROOM_MATCH_ENABLED) decides the rest. The calibration admin page has its own flag.
+ARG VITE_ROOM_MATCH=
+ENV VITE_ROOM_MATCH=$VITE_ROOM_MATCH
+ARG VITE_ROOM_MATCH_CALIBRATION=
+ENV VITE_ROOM_MATCH_CALIBRATION=$VITE_ROOM_MATCH_CALIBRATION
 RUN pnpm --filter './packages/*' build && pnpm --filter @keyif/web exec vite build
 
 FROM caddy:2-alpine AS runtime

@@ -624,6 +624,210 @@ export interface paths {
         patch: operations["AdminHomeController_update_v1"];
         trace?: never;
     };
+    "/api/v1/admin/match-calibration/crop-url": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** A 60 s presigned URL of one MATCH crop of the owner's own object (never GEN, never another account) */
+        post: operations["RoomMatchCalibrationController_cropUrl_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/match-calibration/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Labels as CSV or JSON: derived ids, scores and enums only (no image, name or URL); audit-logged */
+        get: operations["RoomMatchCalibrationController_export_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/match-calibration/labels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Label up to three candidates of one object (idempotent; CLEAR removes a label). Snapshot columns come from the stored proposal. */
+        put: operations["RoomMatchCalibrationController_putLabels_v1"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/match-calibration/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Calibration overview: version, source accounts, the proposed and the approved table (owner only) */
+        get: operations["RoomMatchCalibrationController_status_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/match-calibration/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Labelling tasks (one per scanned group): candidates, scores and the labels already given */
+        get: operations["RoomMatchCalibrationController_tasks_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/match-calibration/thresholds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Per-family T_auto derivation from the labels of one matcher version (read-only report) */
+        get: operations["RoomMatchCalibrationController_thresholds_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/match-calibration/thresholds/configs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The last threshold tables and their status */
+        get: operations["RoomMatchCalibrationController_configs_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/match-calibration/thresholds/configs/{id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Owner's explicit approval of a PROPOSED table. With autoApply the matcher reads it (AUTO tiers for the owner's source accounts only); without, it is a record */
+        post: operations["RoomMatchCalibrationController_approve_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/match-calibration/thresholds/configs/{id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reject a PROPOSED table */
+        post: operations["RoomMatchCalibrationController_reject_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/match-calibration/thresholds/configs/{id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Revoke the approved table: no later matcher run reads it (existing runs keep their AUTO entries until they are re-run) */
+        post: operations["RoomMatchCalibrationController_revoke_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/match-calibration/thresholds/propose": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Derive the per-family table from the labels and store it as PROPOSED (the client sends no numbers) */
+        post: operations["RoomMatchCalibrationController_propose_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/match-calibration/tuning": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read-only tuning statistics: R1 margin and weights, APPROX_MIN_SIZE, ranking and score bands. Changes nothing. */
+        get: operations["RoomMatchCalibrationController_tuning_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/me": {
         parameters: {
             query?: never;
@@ -2367,6 +2571,179 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/buildings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** My buildings with level and unit counts */
+        get: operations["BuildingsController_list_v1"];
+        put?: never;
+        /**
+         * Create a building (and optional levels, sorted by elevation); quota check under the user lock
+         * @description The free plan has no building quota (403 QUOTA_EXCEEDED, action building.create); premium plans allow 3. Answers the detail shape of GET /buildings/:id.
+         */
+        post: operations["BuildingsController_create_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/buildings/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Building, levels, units and the unit schedule
+         * @description Units carry home id, name, kind, numbers, placement, level mapping and `removed`. The schedule is computed server-side from rooms’ floor polygons and interior structures through slim queries (never room documents); `schedule.areaBasis` says how the areas are counted.
+         */
+        get: operations["BuildingsController_get_v1"];
+        put?: never;
+        post?: never;
+        /** Delete the building for good (hard); its units and level mappings go, the homes stay */
+        delete: operations["BuildingsController_remove_v1"];
+        options?: never;
+        head?: never;
+        /** Rename, set block, kind or north angle; stale baseUpdatedAt → 409 BUILDING_CHANGED; an empty change is 400 */
+        patch: operations["BuildingsController_update_v1"];
+        trace?: never;
+    };
+    "/api/v1/buildings/{id}/footprints": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Footprints of every placed unit on one building level (home frame), with an ETag
+         * @description Closed (gaps up to 0.5 m) and simplified (at most 64 vertices per ring) outlines of the unit’s placed indoor rooms on the home levels mapped to this building level, read from `rooms.floor_polygon` only. The ETag covers the level, each unit’s home and unit row versions and its mapping; `If-None-Match` answers 304.
+         */
+        get: operations["BuildingsController_footprints_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/buildings/{id}/levels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add a level (placed in the order by elevation; at most 40, 422 BUILDING_LIMIT) */
+        post: operations["BuildingsController_addLevel_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/buildings/{id}/levels/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Rewrite the whole level order: levelIds is a permutation of the building’s levels, lowest first */
+        put: operations["BuildingsController_reorderLevels_v1"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/buildings/{id}/levels/{levelId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a level; 409 LEVEL_HAS_UNITS (details.units) while units are mapped to it */
+        delete: operations["BuildingsController_removeLevel_v1"];
+        options?: never;
+        head?: never;
+        /** Rename, set kind or elevation of a level (the order changes only through PUT levels/order) */
+        patch: operations["BuildingsController_updateLevel_v1"];
+        trace?: never;
+    };
+    "/api/v1/buildings/{id}/schedule.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The unit schedule as CSV (UTF-8 with BOM, `;` separated, decimal comma); owner only */
+        get: operations["BuildingsController_schedule_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/buildings/{id}/units": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add one of my homes as a unit (at most 50 per building)
+         * @description 422 UNIT_HOME_INVALID when the home is not one of the caller’s live homes, 422 BUILDING_LIMIT at 50 units, 422 MAPPING_INVALID for a bad level mapping; 409 HOME_IN_OTHER_BUILDING, UNIT_EXISTS, UNIT_NO_TAKEN, MAPPING_CONFLICT.
+         */
+        post: operations["BuildingsController_addUnit_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/buildings/{id}/units/{homeId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove the home from the building (the home stays) */
+        delete: operations["BuildingsController_removeUnit_v1"];
+        options?: never;
+        head?: never;
+        /**
+         * Edit a unit in one write: kind, numbers, deed area, placement (the whole triple or null), by, replace-all level mappings
+         * @description Stale baseUpdatedAt (the unit’s) → 409 UNIT_CHANGED; an empty change is 400. The unit row’s updatedAt is bumped on every write, mappings included.
+         */
+        patch: operations["BuildingsController_updateUnit_v1"];
+        trace?: never;
+    };
     "/api/v1/capture/detector-model": {
         parameters: {
             query?: never;
@@ -2959,8 +3336,8 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Rename (null follows the primary room); stale baseUpdatedAt → 409 HOME_CHANGED */
-        patch: operations["HomesController_rename_v1"];
+        /** Rename (null follows the primary room) and/or set the plan-export fields outerWallThickness (0.05..1.0 m) and northAngle (radians); an empty body is 400; stale baseUpdatedAt → 409 HOME_CHANGED */
+        patch: operations["HomesController_update_v1"];
         trace?: never;
     };
     "/api/v1/homes/{id}/capture-layout": {
@@ -3695,6 +4072,57 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rooms/{roomId}/match": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The latest scan-to-editor match run of one room (M9-4; owner only) */
+        get: operations["RoomMatchController_latest_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rooms/{roomId}/match/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Claim the automatic apply of a proposal on a fresh design (M9-4 P1c; idempotent per applyId; nothing is written to the design) */
+        post: operations["RoomMatchController_apply_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rooms/{roomId}/match/decisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Record the review state (accepted, swapped, kept, hidden, answered) of scanned objects for one design (M9-4 P1c; idempotent) */
+        patch: operations["RoomMatchController_decide_v1"];
         trace?: never;
     };
     "/api/v1/shares/{id}": {
@@ -5219,6 +5647,36 @@ export interface components {
             /** @description Optional note shown to the vendor. */
             note?: string;
         };
+        ApproveDto: {
+            /** @description true: the matcher reads this table and emits AUTO tiers for the owner's source accounts (the dialog says so). Absent or false: the approval is a record only. */
+            autoApply?: boolean;
+            /** @description Must be true: the explicit click. */
+            confirm: boolean;
+            /** @description The digest of the PROPOSED row the owner saw; the server compares it with the stored one and with a fresh derivation. */
+            digest: string;
+        };
+        AssetDrapeResponse: {
+            /** @description Metres the longest hem hangs below the rest plane; the engine rests the model this far below the seat plane. */
+            down: number;
+            /** @description Metres the skirt reaches beyond the support footprint at the foot. */
+            foot: number;
+            /** @description Reference mattress length (m) the model is built for. */
+            refL: number;
+            /** @description Reference mattress width (m) the model is built for. */
+            refW: number;
+            /** @description Metres the skirt reaches beyond the support footprint on each side. */
+            side: number;
+            version: number;
+        };
+        AssetFoldResponse: {
+            boundsDepth: number;
+            boundsHeight: number;
+            boundsWidth: number;
+            fileSize: number;
+            glbUrl: string;
+            mobileGlbUrl: string;
+            triangleCount: number;
+        };
         AssetRecessDto: {
             /** @description updatedAt of the version as loaded; a stale value is refused with 409. */
             expectedUpdatedAt: string;
@@ -5251,6 +5709,10 @@ export interface components {
             boundsDepth: number | null;
             boundsHeight: number | null;
             boundsWidth: number | null;
+            /** @description CV2-24: per-asset drape of a duvet or bedspread (null or absent = flat). */
+            drape?: components["schemas"]["AssetDrapeResponse"] | null;
+            /** @description CV2-24: the folded model of a draped duvet or bedspread (null or absent = none). */
+            fold?: components["schemas"]["AssetFoldResponse"] | null;
             glbUrl: string | null;
             heightMap: Record<string, never> | null;
             id: string;
@@ -5287,6 +5749,91 @@ export interface components {
             /** @description True when an earlier, never completed binding was replaced. */
             rebind: boolean;
             vendorId: string;
+        };
+        BuildingDetailResponse: {
+            building: components["schemas"]["BuildingResponse"];
+            levels: components["schemas"]["BuildingLevelResponse"][];
+            schedule: components["schemas"]["ScheduleResponse"];
+            units: components["schemas"]["BuildingUnitResponse"][];
+        };
+        /** @enum {string} */
+        BuildingKind: "RESIDENTIAL" | "COMMERCIAL" | "MIXED" | "OTHER";
+        BuildingLevelInputDto: {
+            /** @description Finished floor in the building frame, metres */
+            elevation: number;
+            /** @default NORMAL */
+            kind: components["schemas"]["BuildingLevelKind"];
+            /** @example 1. Kat */
+            name: string;
+        };
+        /** @enum {string} */
+        BuildingLevelKind: "BASEMENT" | "SEMI_BASEMENT" | "GROUND" | "NORMAL" | "MEZZANINE" | "ROOF_FLOOR" | "TERRACE" | "ATTIC";
+        BuildingLevelResponse: {
+            /** @description Finished floor in the building frame, metres */
+            elevation: number;
+            id: string;
+            kind: components["schemas"]["BuildingLevelKind"];
+            name: string;
+            /** @description 0 = lowest */
+            sortOrder: number;
+        };
+        BuildingResponse: {
+            blockName: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            id: string;
+            kind: components["schemas"]["BuildingKind"];
+            name: string;
+            /** @description Radians, counter-clockwise in plan view from the building frame’s -z axis to north */
+            northAngle: number | null;
+            /**
+             * Format: date-time
+             * @description Send back as baseUpdatedAt of PATCH
+             */
+            updatedAt: string;
+        };
+        BuildingSummaryResponse: {
+            blockName: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            id: string;
+            kind: components["schemas"]["BuildingKind"];
+            levelCount: number;
+            name: string;
+            /** @description Radians, counter-clockwise in plan view from the building frame’s -z axis to north */
+            northAngle: number | null;
+            /** @description Units whose home is live */
+            unitCount: number;
+            /**
+             * Format: date-time
+             * @description Send back as baseUpdatedAt of PATCH
+             */
+            updatedAt: string;
+        };
+        BuildingUnitResponse: {
+            bbNo: string | null;
+            /** @description Building elevation of home-frame y = 0 */
+            by: number;
+            /** Format: date-time */
+            createdAt: string;
+            /** @description User-typed title-deed gross area, m², display only */
+            deedGrossArea: number | null;
+            /** Format: uuid */
+            homeId: string;
+            kind: components["schemas"]["UnitKind"];
+            mappings: components["schemas"]["UnitMappingResponse"][];
+            /** @description The home’s name, or its primary room’s; empty for a removed home */
+            name: string;
+            /** @description Home frame → building frame; null = not placed */
+            placement: components["schemas"]["UnitPlacementResponse"] | null;
+            /** @description The home was deleted; the row stays until the next unit write removes it */
+            removed: boolean;
+            unitNo: string | null;
+            /**
+             * Format: date-time
+             * @description Send back as baseUpdatedAt of PATCH
+             */
+            updatedAt: string;
         };
         BulkReviewedDto: {
             ids: string[];
@@ -5359,18 +5906,55 @@ export interface components {
              */
             captureKey: string;
             capturedObjects: components["schemas"]["CapturedObjectInputDto"][];
-            /** @description At most one dropped ceiling area in metres: a rectangle or a straight step (`split`); elevation is how far it drops */
+            /** @description At most 64 dropped ceiling areas in metres: a rectangle, a straight step (`split`), the step between two lines (`bandSplit`) or a free polygon with optional `holes` (a ring, `shapes` >= 3); elevation is how far it drops */
             ceilingAreas?: {
+                bandSplit?: {
+                    first: {
+                        a: number[];
+                        b: number[];
+                        /** @enum {number} */
+                        side: 1 | -1;
+                    };
+                    second: {
+                        a: number[];
+                        b: number[];
+                        /** @enum {number} */
+                        side: 1 | -1;
+                    };
+                };
                 depth: number;
                 elevation: number;
+                /** @description LV-8a display-only group label; geometry never depends on it. A share view omits it */
+                groupId?: string | null;
+                holes?: number[][][];
                 id: string;
+                origin?: {
+                    /** @description Extractor family and revision, e.g. lv2-1 */
+                    analysis?: string;
+                    /** @enum {string} */
+                    confidence?: "HIGH" | "MEDIUM" | "LOW";
+                    /** @description What the scan measured, metres */
+                    scanElevation?: number;
+                    /** @enum {string} */
+                    source: "SCAN" | "USER";
+                };
                 polygon?: number[][];
+                preset?: {
+                    /** @example COFFER_GRID */
+                    kind: string;
+                    /** @description At most 16 numbers, texts or [x, z] points; at most 1 KB */
+                    params: {
+                        [key: string]: unknown;
+                    };
+                } | null;
                 split?: {
                     a: number[];
                     b: number[];
                     /** @enum {number} */
                     side: 1 | -1;
                 } | null;
+                /** @description LV-8d-3 slab thickness in metres; absent = a solid drop. See `shapes` 5 */
+                thickness?: number | null;
                 transition?: ({
                     /** @enum {string} */
                     kind: "CHAMFER";
@@ -5383,9 +5967,42 @@ export interface components {
                 x: number;
                 z: number;
             }[];
+            /** @description LV-3s: the whole-room tray-ceiling border of a capture (validated with the dropped-ceiling areas); `origin` is accepted here only */
+            ceilingFrame?: {
+                elevation: number;
+                origin?: {
+                    /** @description Extractor family and revision, e.g. lv2-1 */
+                    analysis?: string;
+                    /** @enum {string} */
+                    confidence?: "HIGH" | "MEDIUM" | "LOW";
+                    /** @description What the scan measured, metres */
+                    scanElevation?: number;
+                    /** @enum {string} */
+                    source: "SCAN" | "USER";
+                };
+                profile?: {
+                    drop: number;
+                    run: number;
+                    /** @description LV-8d-3 slab thickness in metres; absent = a solid drop. See `shapes` 5 */
+                    thickness?: number;
+                }[];
+                transition?: {
+                    /** @enum {string} */
+                    kind: "CHAMFER";
+                    run: number;
+                } | {
+                    /** @enum {string} */
+                    kind: "FULL";
+                };
+                width: number;
+            };
             ceilingHeight: number;
             consent?: boolean;
             consentVersion?: number;
+            /** @description M9-4 P3: capture-time lane summary `{version: 1, lane: [{cls, key, count, approx, items: [{id, size: [w, d], carrierIndex?, local?: [x, z]}]}]}` (`carrierIndex` indexes `capturedObjects`; `local` is the offset in the carrier's frame). Optional and best effort: it is stored only for a ROOM_DETECTOR account with an active DETECTOR consent while the matcher is on, and a malformed, oversized or ungated summary is dropped without failing the scan (never a 400). It is never returned by any room response. */
+            detectionSummary?: {
+                [key: string]: unknown;
+            };
             /** @description Floor offset relative to the level, metres */
             elevation?: number;
             floorPolygon: number[][];
@@ -5408,12 +6025,47 @@ export interface components {
              * @default true
              */
             placed: boolean;
-            /** @description At most one raised floor area in metres: a rectangle, or the piece on one side of a straight line (`split`) */
+            /** @description At most 32 raised floor areas in metres: a rectangle, the piece on one side of a straight line (`split`), the step between two lines (`bandSplit`) or a free polygon with optional `holes` */
             raisedAreas?: {
+                bandSplit?: {
+                    first: {
+                        a: number[];
+                        b: number[];
+                        /** @enum {number} */
+                        side: 1 | -1;
+                    };
+                    second: {
+                        a: number[];
+                        b: number[];
+                        /** @enum {number} */
+                        side: 1 | -1;
+                    };
+                };
                 depth: number;
                 elevation: number;
+                /** @description LV-8a display-only group label; geometry never depends on it. A share view omits it */
+                groupId?: string | null;
+                holes?: number[][][];
                 id: string;
+                origin?: {
+                    /** @description Extractor family and revision, e.g. lv2-1 */
+                    analysis?: string;
+                    /** @enum {string} */
+                    confidence?: "HIGH" | "MEDIUM" | "LOW";
+                    /** @description What the scan measured, metres */
+                    scanElevation?: number;
+                    /** @enum {string} */
+                    source: "SCAN" | "USER";
+                };
                 polygon?: number[][];
+                preset?: {
+                    /** @example COFFER_GRID */
+                    kind: string;
+                    /** @description At most 16 numbers, texts or [x, z] points; at most 1 KB */
+                    params: {
+                        [key: string]: unknown;
+                    };
+                } | null;
                 split?: {
                     a: number[];
                     b: number[];
@@ -5488,6 +6140,10 @@ export interface components {
             levels: components["schemas"]["HomeLevelResponse"][];
             /** @description Home name, or the primary room’s name when none was set */
             name: string;
+            /** @description P3-8a/8c: the plan’s north direction, radians; null = not set */
+            northAngle: number | null;
+            /** @description P3-8c: the user’s estimate of the outer wall thickness, metres (0.05..1.0); null = not entered */
+            outerWallThickness: number | null;
             /** @description Entries not applied; the rest of the layout was */
             skipped: components["schemas"]["CaptureSkippedResponse"][];
             /** @description Live spaces, lowest level first */
@@ -5535,18 +6191,55 @@ export interface components {
         };
         CaptureRoomDto: {
             capturedObjects: components["schemas"]["CapturedObjectInputDto"][];
-            /** @description At most one dropped ceiling area in metres: a rectangle or a straight step (`split`); elevation is how far it drops */
+            /** @description At most 64 dropped ceiling areas in metres: a rectangle, a straight step (`split`), the step between two lines (`bandSplit`) or a free polygon with optional `holes` (a ring, `shapes` >= 3); elevation is how far it drops */
             ceilingAreas?: {
+                bandSplit?: {
+                    first: {
+                        a: number[];
+                        b: number[];
+                        /** @enum {number} */
+                        side: 1 | -1;
+                    };
+                    second: {
+                        a: number[];
+                        b: number[];
+                        /** @enum {number} */
+                        side: 1 | -1;
+                    };
+                };
                 depth: number;
                 elevation: number;
+                /** @description LV-8a display-only group label; geometry never depends on it. A share view omits it */
+                groupId?: string | null;
+                holes?: number[][][];
                 id: string;
+                origin?: {
+                    /** @description Extractor family and revision, e.g. lv2-1 */
+                    analysis?: string;
+                    /** @enum {string} */
+                    confidence?: "HIGH" | "MEDIUM" | "LOW";
+                    /** @description What the scan measured, metres */
+                    scanElevation?: number;
+                    /** @enum {string} */
+                    source: "SCAN" | "USER";
+                };
                 polygon?: number[][];
+                preset?: {
+                    /** @example COFFER_GRID */
+                    kind: string;
+                    /** @description At most 16 numbers, texts or [x, z] points; at most 1 KB */
+                    params: {
+                        [key: string]: unknown;
+                    };
+                } | null;
                 split?: {
                     a: number[];
                     b: number[];
                     /** @enum {number} */
                     side: 1 | -1;
                 } | null;
+                /** @description LV-8d-3 slab thickness in metres; absent = a solid drop. See `shapes` 5 */
+                thickness?: number | null;
                 transition?: ({
                     /** @enum {string} */
                     kind: "CHAMFER";
@@ -5559,18 +6252,86 @@ export interface components {
                 x: number;
                 z: number;
             }[];
+            /** @description LV-3s: the whole-room tray-ceiling border of a capture (validated with the dropped-ceiling areas); `origin` is accepted here only */
+            ceilingFrame?: {
+                elevation: number;
+                origin?: {
+                    /** @description Extractor family and revision, e.g. lv2-1 */
+                    analysis?: string;
+                    /** @enum {string} */
+                    confidence?: "HIGH" | "MEDIUM" | "LOW";
+                    /** @description What the scan measured, metres */
+                    scanElevation?: number;
+                    /** @enum {string} */
+                    source: "SCAN" | "USER";
+                };
+                profile?: {
+                    drop: number;
+                    run: number;
+                    /** @description LV-8d-3 slab thickness in metres; absent = a solid drop. See `shapes` 5 */
+                    thickness?: number;
+                }[];
+                transition?: {
+                    /** @enum {string} */
+                    kind: "CHAMFER";
+                    run: number;
+                } | {
+                    /** @enum {string} */
+                    kind: "FULL";
+                };
+                width: number;
+            };
             ceilingHeight: number;
             consent?: boolean;
             consentVersion?: number;
+            /** @description M9-4 P3: capture-time lane summary `{version: 1, lane: [{cls, key, count, approx, items: [{id, size: [w, d], carrierIndex?, local?: [x, z]}]}]}` (`carrierIndex` indexes `capturedObjects`; `local` is the offset in the carrier's frame). Optional and best effort: it is stored only for a ROOM_DETECTOR account with an active DETECTOR consent while the matcher is on, and a malformed, oversized or ungated summary is dropped without failing the scan (never a 400). It is never returned by any room response. */
+            detectionSummary?: {
+                [key: string]: unknown;
+            };
             floorPolygon: number[][];
             name: string;
             openings: components["schemas"]["OpeningInputDto"][];
-            /** @description At most one raised floor area in metres: a rectangle, or the piece on one side of a straight line (`split`) */
+            /** @description At most 32 raised floor areas in metres: a rectangle, the piece on one side of a straight line (`split`), the step between two lines (`bandSplit`) or a free polygon with optional `holes` */
             raisedAreas?: {
+                bandSplit?: {
+                    first: {
+                        a: number[];
+                        b: number[];
+                        /** @enum {number} */
+                        side: 1 | -1;
+                    };
+                    second: {
+                        a: number[];
+                        b: number[];
+                        /** @enum {number} */
+                        side: 1 | -1;
+                    };
+                };
                 depth: number;
                 elevation: number;
+                /** @description LV-8a display-only group label; geometry never depends on it. A share view omits it */
+                groupId?: string | null;
+                holes?: number[][][];
                 id: string;
+                origin?: {
+                    /** @description Extractor family and revision, e.g. lv2-1 */
+                    analysis?: string;
+                    /** @enum {string} */
+                    confidence?: "HIGH" | "MEDIUM" | "LOW";
+                    /** @description What the scan measured, metres */
+                    scanElevation?: number;
+                    /** @enum {string} */
+                    source: "SCAN" | "USER";
+                };
                 polygon?: number[][];
+                preset?: {
+                    /** @example COFFER_GRID */
+                    kind: string;
+                    /** @description At most 16 numbers, texts or [x, z] points; at most 1 KB */
+                    params: {
+                        [key: string]: unknown;
+                    };
+                } | null;
                 split?: {
                     a: number[];
                     b: number[];
@@ -5935,6 +6696,38 @@ export interface components {
                 [key: string]: unknown;
             }[];
         };
+        CreateBuildingDto: {
+            /** @example A Blok */
+            blockName?: string;
+            /** @default RESIDENTIAL */
+            kind: components["schemas"]["BuildingKind"];
+            /** @description Sorted by elevation (stable), sortOrder 0 = lowest */
+            levels?: components["schemas"]["BuildingLevelInputDto"][];
+            /** @example Güneş Apartmanı */
+            name: string;
+            /** @description Radians, counter-clockwise in plan view from the building frame’s -z axis to north */
+            northAngle?: number;
+        };
+        CreateBuildingUnitDto: {
+            /** @description Bağımsız bölüm no; null clears it */
+            bbNo?: string | null;
+            /** @description Building elevation of home-frame y = 0 */
+            by?: number;
+            /** @description User-typed title-deed gross area, m², display only; null clears it */
+            deedGrossArea?: number | null;
+            /**
+             * Format: uuid
+             * @description One of the user’s live homes that is in no building
+             */
+            homeId: string;
+            kind?: components["schemas"]["UnitKind"];
+            /** @description Replace-all: the unit’s level mapping after the write (monotone in sortOrder); [] clears it */
+            mappings?: components["schemas"]["UnitLevelMappingDto"][];
+            /** @description The whole triple, or null for "not placed"; absent leaves it unchanged */
+            placement?: components["schemas"]["UnitPlacementDto"] | null;
+            /** @description Daire / kapı no, unique per building; null clears it */
+            unitNo?: string | null;
+        };
         CreateCategoryDto: {
             name: string;
             /** @description English name; null or omitted shows the Turkish one */
@@ -6081,18 +6874,55 @@ export interface components {
             title: string;
         };
         CreatePolygonRoomDto: {
-            /** @description At most one dropped ceiling area in metres: a rectangle or a straight step (`split`); elevation is how far it drops */
+            /** @description At most 64 dropped ceiling areas in metres: a rectangle, a straight step (`split`), the step between two lines (`bandSplit`) or a free polygon with optional `holes` (a ring, `shapes` >= 3); elevation is how far it drops */
             ceilingAreas?: {
+                bandSplit?: {
+                    first: {
+                        a: number[];
+                        b: number[];
+                        /** @enum {number} */
+                        side: 1 | -1;
+                    };
+                    second: {
+                        a: number[];
+                        b: number[];
+                        /** @enum {number} */
+                        side: 1 | -1;
+                    };
+                };
                 depth: number;
                 elevation: number;
+                /** @description LV-8a display-only group label; geometry never depends on it. A share view omits it */
+                groupId?: string | null;
+                holes?: number[][][];
                 id: string;
+                origin?: {
+                    /** @description Extractor family and revision, e.g. lv2-1 */
+                    analysis?: string;
+                    /** @enum {string} */
+                    confidence?: "HIGH" | "MEDIUM" | "LOW";
+                    /** @description What the scan measured, metres */
+                    scanElevation?: number;
+                    /** @enum {string} */
+                    source: "SCAN" | "USER";
+                };
                 polygon?: number[][];
+                preset?: {
+                    /** @example COFFER_GRID */
+                    kind: string;
+                    /** @description At most 16 numbers, texts or [x, z] points; at most 1 KB */
+                    params: {
+                        [key: string]: unknown;
+                    };
+                } | null;
                 split?: {
                     a: number[];
                     b: number[];
                     /** @enum {number} */
                     side: 1 | -1;
                 } | null;
+                /** @description LV-8d-3 slab thickness in metres; absent = a solid drop. See `shapes` 5 */
+                thickness?: number | null;
                 transition?: ({
                     /** @enum {string} */
                     kind: "CHAMFER";
@@ -6107,7 +6937,13 @@ export interface components {
             }[];
             /** @description Whole-room tray-ceiling border ("asma tavan"): a band of `width` metres around the room's own walls drops by `elevation`, following the room's actual shape */
             ceilingFrame?: {
-                elevation?: number;
+                elevation: number;
+                profile?: {
+                    drop: number;
+                    run: number;
+                    /** @description LV-8d-3 slab thickness in metres; absent = a solid drop. See `shapes` 5 */
+                    thickness?: number | null;
+                }[] | null;
                 transition?: ({
                     /** @enum {string} */
                     kind: "CHAMFER";
@@ -6116,7 +6952,7 @@ export interface components {
                     /** @enum {string} */
                     kind: "FULL";
                 }) | null;
-                width?: number;
+                width: number;
             };
             /**
              * @description metres
@@ -6152,12 +6988,47 @@ export interface components {
              * @enum {string}
              */
             originClass: "A" | "B" | "C";
-            /** @description At most one raised floor area in metres: a rectangle, or the piece on one side of a straight line (`split`) */
+            /** @description At most 32 raised floor areas in metres: a rectangle, the piece on one side of a straight line (`split`), the step between two lines (`bandSplit`) or a free polygon with optional `holes` */
             raisedAreas?: {
+                bandSplit?: {
+                    first: {
+                        a: number[];
+                        b: number[];
+                        /** @enum {number} */
+                        side: 1 | -1;
+                    };
+                    second: {
+                        a: number[];
+                        b: number[];
+                        /** @enum {number} */
+                        side: 1 | -1;
+                    };
+                };
                 depth: number;
                 elevation: number;
+                /** @description LV-8a display-only group label; geometry never depends on it. A share view omits it */
+                groupId?: string | null;
+                holes?: number[][][];
                 id: string;
+                origin?: {
+                    /** @description Extractor family and revision, e.g. lv2-1 */
+                    analysis?: string;
+                    /** @enum {string} */
+                    confidence?: "HIGH" | "MEDIUM" | "LOW";
+                    /** @description What the scan measured, metres */
+                    scanElevation?: number;
+                    /** @enum {string} */
+                    source: "SCAN" | "USER";
+                };
                 polygon?: number[][];
+                preset?: {
+                    /** @example COFFER_GRID */
+                    kind: string;
+                    /** @description At most 16 numbers, texts or [x, z] points; at most 1 KB */
+                    params: {
+                        [key: string]: unknown;
+                    };
+                } | null;
                 split?: {
                     a: number[];
                     b: number[];
@@ -6267,18 +7138,55 @@ export interface components {
             width: number;
         };
         CreateRectRoomDto: {
-            /** @description At most one dropped ceiling area in metres: a rectangle or a straight step (`split`); elevation is how far it drops */
+            /** @description At most 64 dropped ceiling areas in metres: a rectangle, a straight step (`split`), the step between two lines (`bandSplit`) or a free polygon with optional `holes` (a ring, `shapes` >= 3); elevation is how far it drops */
             ceilingAreas?: {
+                bandSplit?: {
+                    first: {
+                        a: number[];
+                        b: number[];
+                        /** @enum {number} */
+                        side: 1 | -1;
+                    };
+                    second: {
+                        a: number[];
+                        b: number[];
+                        /** @enum {number} */
+                        side: 1 | -1;
+                    };
+                };
                 depth: number;
                 elevation: number;
+                /** @description LV-8a display-only group label; geometry never depends on it. A share view omits it */
+                groupId?: string | null;
+                holes?: number[][][];
                 id: string;
+                origin?: {
+                    /** @description Extractor family and revision, e.g. lv2-1 */
+                    analysis?: string;
+                    /** @enum {string} */
+                    confidence?: "HIGH" | "MEDIUM" | "LOW";
+                    /** @description What the scan measured, metres */
+                    scanElevation?: number;
+                    /** @enum {string} */
+                    source: "SCAN" | "USER";
+                };
                 polygon?: number[][];
+                preset?: {
+                    /** @example COFFER_GRID */
+                    kind: string;
+                    /** @description At most 16 numbers, texts or [x, z] points; at most 1 KB */
+                    params: {
+                        [key: string]: unknown;
+                    };
+                } | null;
                 split?: {
                     a: number[];
                     b: number[];
                     /** @enum {number} */
                     side: 1 | -1;
                 } | null;
+                /** @description LV-8d-3 slab thickness in metres; absent = a solid drop. See `shapes` 5 */
+                thickness?: number | null;
                 transition?: ({
                     /** @enum {string} */
                     kind: "CHAMFER";
@@ -6293,7 +7201,13 @@ export interface components {
             }[];
             /** @description Whole-room tray-ceiling border ("asma tavan"): a band of `width` metres around the room's own walls drops by `elevation`, following the room's actual shape */
             ceilingFrame?: {
-                elevation?: number;
+                elevation: number;
+                profile?: {
+                    drop: number;
+                    run: number;
+                    /** @description LV-8d-3 slab thickness in metres; absent = a solid drop. See `shapes` 5 */
+                    thickness?: number | null;
+                }[] | null;
                 transition?: ({
                     /** @enum {string} */
                     kind: "CHAMFER";
@@ -6302,7 +7216,7 @@ export interface components {
                     /** @enum {string} */
                     kind: "FULL";
                 }) | null;
-                width?: number;
+                width: number;
             };
             /**
              * @description metres
@@ -6322,12 +7236,47 @@ export interface components {
              * @enum {string}
              */
             originClass: "A" | "B" | "C";
-            /** @description At most one raised floor area in metres: a rectangle, or the piece on one side of a straight line (`split`) */
+            /** @description At most 32 raised floor areas in metres: a rectangle, the piece on one side of a straight line (`split`), the step between two lines (`bandSplit`) or a free polygon with optional `holes` */
             raisedAreas?: {
+                bandSplit?: {
+                    first: {
+                        a: number[];
+                        b: number[];
+                        /** @enum {number} */
+                        side: 1 | -1;
+                    };
+                    second: {
+                        a: number[];
+                        b: number[];
+                        /** @enum {number} */
+                        side: 1 | -1;
+                    };
+                };
                 depth: number;
                 elevation: number;
+                /** @description LV-8a display-only group label; geometry never depends on it. A share view omits it */
+                groupId?: string | null;
+                holes?: number[][][];
                 id: string;
+                origin?: {
+                    /** @description Extractor family and revision, e.g. lv2-1 */
+                    analysis?: string;
+                    /** @enum {string} */
+                    confidence?: "HIGH" | "MEDIUM" | "LOW";
+                    /** @description What the scan measured, metres */
+                    scanElevation?: number;
+                    /** @enum {string} */
+                    source: "SCAN" | "USER";
+                };
                 polygon?: number[][];
+                preset?: {
+                    /** @example COFFER_GRID */
+                    kind: string;
+                    /** @description At most 16 numbers, texts or [x, z] points; at most 1 KB */
+                    params: {
+                        [key: string]: unknown;
+                    };
+                } | null;
                 split?: {
                     a: number[];
                     b: number[];
@@ -6400,6 +7349,21 @@ export interface components {
         };
         /** @enum {string} */
         CreditSource: "abo" | "renoda-fixture" | "renoda-sam3d";
+        CropUrlDto: {
+            capturedId: string;
+            /** @default 0 */
+            index: number;
+            /** Format: uuid */
+            runId: string;
+        };
+        CropUrlResponse: {
+            count: number;
+            /** Format: date-time */
+            expiresAt: string;
+            index: number;
+            /** @description A presigned GET of one MATCH crop, valid 60 s. Never log or store it. */
+            url: string;
+        };
         CurtainSpecDto: {
             /** @description SHEER (Tül), DRAPE (Fon) or BLACKOUT (Karartma). Only for OBJECT listings in the perde category. */
             curtainType: components["schemas"]["CurtainType"];
@@ -6449,6 +7413,11 @@ export interface components {
             validation: components["schemas"]["ValidationResponse"];
         };
         DesignDetailResponse: {
+            /**
+             * @description LV-8g: whether the room ceiling is open to the sky (top storey of its home, nothing on a higher level above its footprint). A hint only; the server is the authority. Recomputed on every read; present only while DESIGN_OPENINGS_ENABLED is on or the design holds a ceiling opening.
+             * @enum {string}
+             */
+            ceilingExposure?: "TOP" | "COVERED" | "UNKNOWN";
             cost: components["schemas"]["CostResponse"];
             /** Format: date-time */
             createdAt: string;
@@ -6473,12 +7442,22 @@ export interface components {
             curtainLayers: boolean;
             /** @description CV3 custom furniture is enabled in this environment (CUSTOM_FURNITURE_ENABLED). */
             customFurniture: boolean;
+            /** @description LV-8 design layer: ceiling openings and designed openings (design-openings-v1) are enabled in this environment (DESIGN_OPENINGS_ENABLED). */
+            designOpenings: boolean;
+            /** @description LV-8 design layer: wall zones, new walls and joinery (design-walls-v1) are enabled in this environment (DESIGN_WALLS_ENABLED). */
+            designWalls: boolean;
+            /** @description LV-8 design layer: floor zones and ceiling presets (design-zones-v1) are enabled in this environment (DESIGN_ZONES_ENABLED). */
+            designZones: boolean;
             /** @description CV2 stretchable products and host binding are enabled in this environment (ITEM_PARAMS_ENABLED). */
             itemParams: boolean;
+            /** @description LV-8 free colours (material-color-v1) are enabled in this environment (MATERIAL_COLOR_ENABLED). */
+            materialColor: boolean;
             /** @description MOD modular furniture (compositions) is enabled in this environment (MODULAR_ENABLED). */
             modular: boolean;
             /** @description CV2-25 skirting presets are enabled in this environment (SKIRTING_ENABLED). */
             skirting: boolean;
+            /** @description LV-8k: a wall's typed thickness can be set (WALL_THICKNESS_ENABLED); off, a new or changed thickness is refused (422 FEATURE_DISABLED). */
+            wallThickness: boolean;
         };
         DesignModularCatalogueResponse: {
             systems: components["schemas"]["DesignModularSystemResponse"][];
@@ -6681,6 +7660,21 @@ export interface components {
             /** @enum {string} */
             type: "SELECT" | "MULTI_SELECT" | "NUMBER_UNIT" | "TEXT";
         };
+        FootprintUnitResponse: {
+            by: number;
+            /** @description A clipping step threw: the un-closed outline (or the raw rooms) is shown */
+            fallback: boolean;
+            /** Format: uuid */
+            homeId: string;
+            /** @description Multi-polygon in the unit’s HOME frame: polygons of rings (outer first, holes after); the client applies the placement */
+            outline: number[][][][];
+            placement: components["schemas"]["UnitPlacementResponse"];
+        };
+        FootprintsResponse: {
+            /** Format: uuid */
+            levelId: string;
+            units: components["schemas"]["FootprintUnitResponse"][];
+        };
         ForgotPasswordDto: {
             /** @example ayse@example.com */
             email: string;
@@ -6760,6 +7754,10 @@ export interface components {
             levels: components["schemas"]["HomeLevelResponse"][];
             /** @description Home name, or the primary room’s name when none was set */
             name: string;
+            /** @description P3-8a/8c: the plan’s north direction, radians; null = not set */
+            northAngle: number | null;
+            /** @description P3-8c: the user’s estimate of the outer wall thickness, metres (0.05..1.0); null = not entered */
+            outerWallThickness: number | null;
             /** @description Live spaces, lowest level first */
             spaces: components["schemas"]["HomeSpaceResponse"][];
             /**
@@ -6808,7 +7806,7 @@ export interface components {
             openings: {
                 [key: string]: unknown;
             }[];
-            /** @description Raised floor areas (rectangles); empty when none or unreadable */
+            /** @description Raised floor areas (rectangles, split or band pieces, free polygons with optional `holes`; LV-8a); empty when none or unreadable */
             raisedAreas: {
                 [key: string]: unknown;
             }[];
@@ -7046,6 +8044,18 @@ export interface components {
             itemCount: number;
             roomName: string;
         };
+        LabelEntryDto: {
+            /**
+             * @description CLEAR removes the label (undo).
+             * @enum {string}
+             */
+            label: "SAME" | "SIMILAR" | "DIFFERENT" | "SKIP" | "CLEAR";
+            productId: string;
+        };
+        LabelsSavedResponse: {
+            cleared: number;
+            saved: number;
+        };
         LiftDto: {
             note: string;
         };
@@ -7068,6 +8078,46 @@ export interface components {
             id: string;
             productCount: number;
             slug: string;
+        };
+        MatchApplyDto: {
+            /**
+             * Format: uuid
+             * @description Client nonce: the same value on a retry makes the claim idempotent for its winner.
+             */
+            applyId: string;
+            /** Format: uuid */
+            designId: string;
+            /** @description The design version the editor loaded; the claim only succeeds while it is still the stored one. */
+            designVersion: number;
+            /** Format: uuid */
+            runId: string;
+        };
+        MatchApplyResponse: {
+            /** Format: uuid */
+            applyId: string;
+            claimed: boolean;
+            /** Format: uuid */
+            runId: string;
+        };
+        MatchDecisionEntryDto: {
+            /** @description Only with `answered`: one of the proposal entry's question options. */
+            answer?: string;
+            /** @description A captured object of the room, a door or window by its proposal key `o-<openingId>` (P2), or a table/shelf item by its proposal key `s-<itemId>` (P3), named in the run's proposal. */
+            capturedId: string;
+            /** @description Only with `swapped`. */
+            productId?: string;
+            /**
+             * @description A hidden box is read from the scene, not recorded here.
+             * @enum {string}
+             */
+            state: "accepted" | "swapped" | "kept" | "answered" | "reverted";
+        };
+        MatchDecisionsDto: {
+            /** Format: uuid */
+            designId: string;
+            entries: components["schemas"]["MatchDecisionEntryDto"][];
+            /** Format: uuid */
+            runId: string;
         };
         MeResponseDto: {
             consentRequirements: components["schemas"]["ConsentRequirementsResponse"];
@@ -7972,6 +9022,10 @@ export interface components {
             boundsDepth: number | null;
             boundsHeight: number | null;
             boundsWidth: number | null;
+            /** @description CV2-24: per-asset drape of a duvet or bedspread (null or absent = flat). */
+            drape?: components["schemas"]["AssetDrapeResponse"] | null;
+            /** @description CV2-24: the folded model of a draped duvet or bedspread (null or absent = none). */
+            fold?: components["schemas"]["AssetFoldResponse"] | null;
             glbUrl: string | null;
             heightMap: Record<string, never> | null;
             id: string;
@@ -8140,29 +9194,8 @@ export interface components {
             slug: string;
         };
         ProposeDto: {
-            /** @description Consent to move the design's own items; only with mode PLACE_ONLY. */
-            allowMoveManual?: boolean;
-            /** @description Saved-design version the editor scene is based on (as in PUT /designs/:id). */
-            baseVersion: number;
-            /** @description 1..2000 characters after normalisation (raw input up to 8000) */
-            brief: string;
-            /** @description AI-20a: suggest changes to existing items (default true; ignored in PLACE_ONLY). */
-            existingSuggestions?: boolean;
-            /**
-             * @description AI-15: language of the designer notes (the UI language); default tr.
-             * @enum {string}
-             */
-            locale?: "tr" | "en";
-            /** @enum {string} */
-            mode: "FULL_ROOM" | "PLACE_ONLY" | "PICK_ONLY";
-            /** @description Products the user chose (OBJECT, non-opening, non-bundle). */
-            pinnedProductIds?: string[];
-            /** @description AI-14 F8: absent = no budget (the AI picks what fits the design best). */
-            priceBand?: components["schemas"]["PriceBandDto"];
-            /** @description One per click; reused only for a network retry with exactly the same body. */
-            requestKey: string;
-            /** @description The editor's current SceneDocument; absent means the saved scene. */
-            scene?: Record<string, never>;
+            /** @description Must be the current MATCHER_VERSION. */
+            matcherVersion: string;
         };
         ProxyBounds: {
             d: number;
@@ -8237,6 +9270,12 @@ export interface components {
             name: string;
             /** Format: date-time */
             updatedAt: string;
+        };
+        PutLabelsDto: {
+            capturedId: string;
+            labels: components["schemas"]["LabelEntryDto"][];
+            /** Format: uuid */
+            runId: string;
         };
         PutModularMappingDto: {
             /** @description The system contentVersion the change was made from (compare-and-set). */
@@ -8322,6 +9361,10 @@ export interface components {
         RenameDto: {
             name: string;
         };
+        ReorderBuildingLevelsDto: {
+            /** @description A permutation of the building’s level ids, lowest first */
+            levelIds: string[];
+        };
         ReorderDto: {
             ids: string[];
         };
@@ -8396,6 +9439,43 @@ export interface components {
              * @enum {string}
              */
             units?: "m" | "cm";
+        };
+        RoomMatchResponse: {
+            /** @description M9-4 P1c: the review state of each live design of the room, by design id: `{applied?, entries}` (`applied` = `{runId, applyId, at, designVersion}` once the editor claimed the automatic apply; `entries` = `{[capturedId]: {state, productId?, answer?, at}}`). */
+            designs: {
+                [key: string]: unknown;
+            };
+            /** @description The newest run with a proposal for the current document, else the newest run that is not SUPERSEDED, or null when the room has none yet. */
+            run: components["schemas"]["RoomMatchRunResponse"] | null;
+            /** @description True when the run was made for an older document than the room has now: do not apply its proposal. */
+            stale: boolean;
+        };
+        RoomMatchRunResponse: {
+            catalogueVersion: string | null;
+            counts: {
+                [key: string]: unknown;
+            } | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** @description The P1a column, unused since P1c (the review state is `designs` on the response); always `{}`. */
+            decisions: {
+                [key: string]: unknown;
+            };
+            /** @description A code (NOT_IMPLEMENTED, ROOM_GONE, RETRIES_EXHAUSTED ...), never free text. */
+            errorCode: string | null;
+            /** Format: date-time */
+            finishedAt: string | null;
+            /** Format: uuid */
+            id: string;
+            matcherVersion: string;
+            /** @enum {string} */
+            pass: "SIZE" | "PHOTO";
+            /** @description Only READY and PARTIAL runs carry a proposal (ids, scores and room-local numbers; no photos). */
+            proposal: {
+                [key: string]: unknown;
+            } | null;
+            /** @enum {string} */
+            status: "QUEUED" | "RUNNING" | "READY" | "PARTIAL" | "FAILED" | "SUPERSEDED";
         };
         RoomResponse: {
             area: number;
@@ -8473,6 +9553,63 @@ export interface components {
             rotationY: number;
             x: number;
             z: number;
+        };
+        ScheduleAreaPairResponse: {
+            netArea: number;
+            openArea: number;
+        };
+        ScheduleLevelTotalResponse: {
+            /** Format: uuid */
+            levelId: string;
+            name: string;
+            netArea: number;
+            openArea: number;
+        };
+        ScheduleResponse: {
+            /**
+             * @description Per-room scan net area; without the stair-void and nested-room adjustments of the home area table
+             * @enum {string}
+             */
+            areaBasis: "SCAN_NET_PER_ROOM";
+            areaBasisNote: string;
+            /** @description "taramadan net alan" */
+            areaLabel: string;
+            notice: string;
+            rows: components["schemas"]["ScheduleRowResponse"][];
+            toleranceNote: string;
+            totals: components["schemas"]["ScheduleTotalsResponse"];
+        };
+        ScheduleRowResponse: {
+            bbNo: string | null;
+            blockName: string | null;
+            deedGrossArea: number | null;
+            /** Format: uuid */
+            homeId: string;
+            kind: components["schemas"]["UnitKind"];
+            kindLabel: string;
+            levelIds: string[];
+            levelNames: string[];
+            name: string;
+            /** @description m², taramadan net alan of the placed indoor and circulation rooms */
+            netArea: number;
+            notes: string[];
+            /** @description m², OUTDOOR spaces */
+            openArea: number;
+            removed: boolean;
+            roomCount: number;
+            unitNo: string | null;
+            unplacedRooms: number;
+        };
+        ScheduleTotalsResponse: {
+            netArea: number;
+            /** @description "Ortak alanlar dahil değildir." */
+            note: string;
+            openArea: number;
+            perLevel: components["schemas"]["ScheduleLevelTotalResponse"][];
+            removedCount: number;
+            unitCount: number;
+            /** @description Rooms on a home level with no building level */
+            unmapped: components["schemas"]["ScheduleAreaPairResponse"];
         };
         SessionResponse: {
             email: string;
@@ -8673,6 +9810,76 @@ export interface components {
             expiresIn: number;
             refreshToken: string;
         };
+        /** @enum {string} */
+        UnitKind: "FLAT" | "SHOP" | "OFFICE" | "STORAGE" | "PARKING" | "COMMON" | "TECHNICAL" | "OTHER";
+        UnitLevelMappingDto: {
+            /**
+             * Format: uuid
+             * @description A level of this building
+             */
+            buildingLevelId: string;
+            /**
+             * Format: uuid
+             * @description A level of the unit’s home
+             */
+            homeLevelId: string;
+        };
+        UnitMappingResponse: {
+            /** Format: uuid */
+            buildingLevelId: string;
+            /** Format: uuid */
+            homeLevelId: string;
+        };
+        UnitPlacementDto: {
+            /** @description Radians about +Y */
+            bRotationY: number;
+            /** @description Metres, home frame origin in the building frame */
+            bx: number;
+            bz: number;
+        };
+        UnitPlacementResponse: {
+            bRotationY: number;
+            bx: number;
+            bz: number;
+        };
+        UpdateBuildingDto: {
+            /**
+             * Format: date-time
+             * @description Building updatedAt the client loaded; required; mismatch → 409 BUILDING_CHANGED
+             */
+            baseUpdatedAt: string;
+            /** @description null clears it; absent leaves it unchanged */
+            blockName?: string | null;
+            kind?: components["schemas"]["BuildingKind"];
+            name?: string;
+            /** @description Radians; null clears it; absent leaves it unchanged */
+            northAngle?: number | null;
+        };
+        UpdateBuildingLevelDto: {
+            elevation?: number;
+            kind?: components["schemas"]["BuildingLevelKind"];
+            name?: string;
+        };
+        UpdateBuildingUnitDto: {
+            /**
+             * Format: date-time
+             * @description The unit’s updatedAt the client loaded; required; mismatch → 409 UNIT_CHANGED
+             */
+            baseUpdatedAt: string;
+            /** @description Bağımsız bölüm no; null clears it */
+            bbNo?: string | null;
+            /** @description Building elevation of home-frame y = 0 */
+            by?: number;
+            /** @description User-typed title-deed gross area, m², display only; null clears it */
+            deedGrossArea?: number | null;
+            kind?: components["schemas"]["UnitKind"];
+            /** @description Replace-all: the unit’s level mapping after the write (monotone in sortOrder); [] clears it */
+            mappings?: components["schemas"]["UnitLevelMappingDto"][];
+            /** @description The whole triple, or null for "not placed"; absent leaves it unchanged */
+            placement?: components["schemas"]["UnitPlacementDto"] | null;
+            /** @description Daire / kapı no, unique per building; null clears it */
+            unitNo?: string | null;
+        };
         UpdateCategoryDto: {
             name?: string;
             /** @description English name; null or omitted shows the Turkish one */
@@ -8754,8 +9961,12 @@ export interface components {
              * @description Home updatedAt the client loaded; mismatch → 409 HOME_CHANGED
              */
             baseUpdatedAt?: string;
-            /** @description null shows the primary room’s name */
-            name: string | null;
+            /** @description null shows the primary room’s name; absent leaves the name unchanged */
+            name?: string | null;
+            /** @description P3-8a/8c: the plan’s north direction, radians; null clears it; absent leaves it unchanged */
+            northAngle?: number | null;
+            /** @description P3-8c: the user’s estimate of the outer wall thickness, metres; null clears it; absent leaves it unchanged */
+            outerWallThickness?: number | null;
         };
         UpdateLevelDto: {
             /**
@@ -8929,18 +10140,55 @@ export interface components {
             baseUpdatedAt?: string;
             /** @description P3-2g-f: shows or hides captured objects by id in the same update (e.g. an object turned into an interior wall); omit to leave them unchanged. An unknown id is a 400 CAPTURED_OBJECT_NOT_FOUND. */
             capturedObjectVisibility?: components["schemas"]["CapturedObjectVisibilityDto"][];
-            /** @description Replaces the dropped ceiling area (empty array removes it) */
+            /** @description Replaces the dropped ceiling areas (empty array removes them). With `shapes` (>= 2) the list is the full list (at most 64). Without it, a room that stores several areas keeps the ones this list does not replace (see `shapes`) */
             ceilingAreas?: {
+                bandSplit?: {
+                    first: {
+                        a: number[];
+                        b: number[];
+                        /** @enum {number} */
+                        side: 1 | -1;
+                    };
+                    second: {
+                        a: number[];
+                        b: number[];
+                        /** @enum {number} */
+                        side: 1 | -1;
+                    };
+                };
                 depth: number;
                 elevation: number;
+                /** @description LV-8a display-only group label; geometry never depends on it. A share view omits it */
+                groupId?: string | null;
+                holes?: number[][][];
                 id: string;
+                origin?: {
+                    /** @description Extractor family and revision, e.g. lv2-1 */
+                    analysis?: string;
+                    /** @enum {string} */
+                    confidence?: "HIGH" | "MEDIUM" | "LOW";
+                    /** @description What the scan measured, metres */
+                    scanElevation?: number;
+                    /** @enum {string} */
+                    source: "SCAN" | "USER";
+                };
                 polygon?: number[][];
+                preset?: {
+                    /** @example COFFER_GRID */
+                    kind: string;
+                    /** @description At most 16 numbers, texts or [x, z] points; at most 1 KB */
+                    params: {
+                        [key: string]: unknown;
+                    };
+                } | null;
                 split?: {
                     a: number[];
                     b: number[];
                     /** @enum {number} */
                     side: 1 | -1;
                 } | null;
+                /** @description LV-8d-3 slab thickness in metres; absent = a solid drop. See `shapes` 5 */
+                thickness?: number | null;
                 transition?: ({
                     /** @enum {string} */
                     kind: "CHAMFER";
@@ -8955,7 +10203,13 @@ export interface components {
             }[];
             /** @description Replaces the whole-room tray-ceiling border (omit to leave unchanged, null/undefined value removes it) */
             ceilingFrame?: {
-                elevation?: number;
+                elevation: number;
+                profile?: {
+                    drop: number;
+                    run: number;
+                    /** @description LV-8d-3 slab thickness in metres; absent = a solid drop. See `shapes` 5 */
+                    thickness?: number | null;
+                }[] | null;
                 transition?: ({
                     /** @enum {string} */
                     kind: "CHAMFER";
@@ -8964,7 +10218,7 @@ export interface components {
                     /** @enum {string} */
                     kind: "FULL";
                 }) | null;
-                width?: number;
+                width: number;
             };
             /** @description metres */
             ceilingHeight?: number;
@@ -8972,12 +10226,47 @@ export interface components {
             name?: string;
             /** @description Replaces the opening set */
             openings?: components["schemas"]["OpeningInputDto"][];
-            /** @description Replaces the raised floor area (empty array removes it) */
+            /** @description Replaces the raised floor areas (empty array removes them). With `shapes` (>= 2) the list is the full list (at most 32). Without it, a room that stores several areas keeps the ones this list does not replace (see `shapes`) */
             raisedAreas?: {
+                bandSplit?: {
+                    first: {
+                        a: number[];
+                        b: number[];
+                        /** @enum {number} */
+                        side: 1 | -1;
+                    };
+                    second: {
+                        a: number[];
+                        b: number[];
+                        /** @enum {number} */
+                        side: 1 | -1;
+                    };
+                };
                 depth: number;
                 elevation: number;
+                /** @description LV-8a display-only group label; geometry never depends on it. A share view omits it */
+                groupId?: string | null;
+                holes?: number[][][];
                 id: string;
+                origin?: {
+                    /** @description Extractor family and revision, e.g. lv2-1 */
+                    analysis?: string;
+                    /** @enum {string} */
+                    confidence?: "HIGH" | "MEDIUM" | "LOW";
+                    /** @description What the scan measured, metres */
+                    scanElevation?: number;
+                    /** @enum {string} */
+                    source: "SCAN" | "USER";
+                };
                 polygon?: number[][];
+                preset?: {
+                    /** @example COFFER_GRID */
+                    kind: string;
+                    /** @description At most 16 numbers, texts or [x, z] points; at most 1 KB */
+                    params: {
+                        [key: string]: unknown;
+                    };
+                } | null;
                 split?: {
                     a: number[];
                     b: number[];
@@ -8988,6 +10277,8 @@ export interface components {
                 x: number;
                 z: number;
             }[];
+            /** @description LV-8a stale-client marker, shared by `raisedAreas` and `ceilingAreas`: this client knows `polygon`, `holes`, `split`, `bandSplit`, `groupId`, `preset` and `transition` and sends full lists; `3` additionally means it knows ceiling `holes` (a ring-shaped ceiling area): with `2` or no marker a ceiling ring can be neither created nor changed (400 CEILING_HOLES_UNSUPPORTED), an unchanged one is restored by id and a one whose outline changed loses its holes. A marked list replaces the stored list as sent and needs `baseUpdatedAt` (400 BASE_REQUIRED without it, 409 ROOM_CHANGED when the room moved on). Without the marker a room that stores several areas keeps the areas the payload does not mention and restores keys an older client dropped. `4` additionally means the client knows the frame `profile`: a frame object sent without it keeps the stored profile, `profile: null` clears it. `5` additionally means it knows the slab `thickness` (a ceiling area and a profile entry): below 5 an area or entry sent without it keeps the stored thickness, `thickness: null` clears it. Never stored */
+            shapes?: number;
             /** @description Replaces the doors/windows in interior walls (task 50-E); omit to leave them unchanged. Openings of an interior wall that `structures` removes are dropped. */
             structureOpenings?: components["schemas"]["StructureOpeningInputDto"][];
             /** @description Replaces the columns and interior walls (task 40); omit to leave them unchanged, an empty array removes them all. An id that does not name a structure of this room is replaced by a server id (CV3-01a). */
@@ -9014,6 +10305,8 @@ export interface components {
             }[];
             /** @description CV3-01a: one id per edge of `floorPolygon`, sent only with it (else WALL_IDS_INVALID). An id is kept when it names a wall of this room and is not repeated; any other is replaced by a new one. Send it with every edit that adds or removes a corner; without it ids carry over only when the walls clearly stay in place. */
             wallIds?: string[];
+            /** @description LV-8k: sets (a number) or clears (`null`) the thickness of the listed walls, by wall id; walls not listed keep theirs, and every PATCH keeps stored thicknesses by wall id. Never together with `floorPolygon` (400 WALL_THICKNESS_INVALID, reason WITH_POLYGON). 400 WALL_THICKNESS_INVALID with `details.reason` (and `details.wallId` when one wall is meant): NO_WALL_IDS, DUPLICATE_ID, UNKNOWN_WALL, RANGE (0.10 to 0.60 m) or SHAPE (the bodies do not make a simple outline). A new or changed value while WALL_THICKNESS_ENABLED is off answers 422 FEATURE_DISABLED; clearing and the stored value sent again are allowed. Lowering a thickness under a stored niche is never refused (the niche is drawn at the new cap and warned). */
+            wallThickness?: components["schemas"]["WallThicknessInputDto"][];
         };
         UpdateSpaceDto: {
             /**
@@ -9199,6 +10492,12 @@ export interface components {
         WallColorInputDto: {
             colorHex: string;
             wallIndex: number;
+        };
+        WallThicknessInputDto: {
+            /** @description Metres, 0.10 to 0.60 (rounded to 1 cm; 0.10 is the default and is stored as absent). `null` clears the wall's value. A range or shape problem answers 400 WALL_THICKNESS_INVALID with `details.reason`. */
+            thickness: number | null;
+            /** @description The id of a wall of the room (`document.walls[i].id`). */
+            wallId: string;
         };
         WarnDto: {
             /** @description Sent to the person. */
@@ -10271,6 +11570,376 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    RoomMatchCalibrationController_cropUrl_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CropUrlDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CropUrlResponse"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    RoomMatchCalibrationController_export_v1: {
+        parameters: {
+            query?: {
+                /** @description Default: the current MATCHER_VERSION. */
+                matcherVersion?: string;
+                format?: "csv" | "json";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    RoomMatchCalibrationController_putLabels_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PutLabelsDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LabelsSavedResponse"];
+                };
+            };
+            /** @description TASK_STALE */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    RoomMatchCalibrationController_status_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description CALIBRATION_DISABLED: flag off, allowlist empty, or not the owner's admin account. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    RoomMatchCalibrationController_tasks_v1: {
+        parameters: {
+            query?: {
+                state?: "open" | "done" | "skipped" | "all";
+                /** @description PHOTO-basis tasks by default; SIZE-basis tasks never count toward a threshold. */
+                basis?: "photo" | "size";
+                family?: string;
+                /** @description The offset returned as `nextCursor`. */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    RoomMatchCalibrationController_thresholds_v1: {
+        parameters: {
+            query?: {
+                /** @description Default: the current MATCHER_VERSION. */
+                matcherVersion?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    RoomMatchCalibrationController_configs_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    RoomMatchCalibrationController_approve_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApproveDto"];
+            };
+        };
+        responses: {
+            /** @description CONFIG_NOT_PROPOSED, CONFIG_STALE, VERSION_MISMATCH, CONFIG_CONFLICT */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    RoomMatchCalibrationController_reject_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    RoomMatchCalibrationController_revoke_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description CONFIG_NOT_APPROVED */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    RoomMatchCalibrationController_propose_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProposeDto"];
+            };
+        };
+        responses: {
+            /** @description VERSION_MISMATCH, CONFIG_CONFLICT */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description NOTHING_TO_PROPOSE, MIXED_SCORING */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    RoomMatchCalibrationController_tuning_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
             };
         };
     };
@@ -12913,6 +14582,436 @@ export interface operations {
             };
         };
     };
+    BuildingsController_list_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BuildingSummaryResponse"][];
+                };
+            };
+        };
+    };
+    BuildingsController_create_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateBuildingDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BuildingDetailResponse"];
+                };
+            };
+            /** @description QUOTA_EXCEEDED (action building.create) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    BuildingsController_get_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BuildingDetailResponse"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    BuildingsController_remove_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    BuildingsController_update_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateBuildingDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BuildingResponse"];
+                };
+            };
+            /** @description BUILDING_CHANGED */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    BuildingsController_footprints_v1: {
+        parameters: {
+            query: {
+                /** @description A level of this building */
+                levelId: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FootprintsResponse"];
+                };
+            };
+            /** @description Not modified (If-None-Match matches the ETag) */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    BuildingsController_addLevel_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BuildingLevelInputDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BuildingLevelResponse"];
+                };
+            };
+        };
+    };
+    BuildingsController_reorderLevels_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReorderBuildingLevelsDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BuildingLevelResponse"][];
+                };
+            };
+            /** @description LEVEL_ORDER_BREAKS_MAPPING (details.homeIds) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description LEVEL_ORDER_INVALID (not a permutation) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    BuildingsController_removeLevel_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                levelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LEVEL_HAS_UNITS */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    BuildingsController_updateLevel_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                levelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateBuildingLevelDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BuildingLevelResponse"];
+                };
+            };
+        };
+    };
+    BuildingsController_schedule_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description CSV */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+        };
+    };
+    BuildingsController_addUnit_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateBuildingUnitDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BuildingUnitResponse"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    BuildingsController_removeUnit_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                homeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    BuildingsController_updateUnit_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                homeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateBuildingUnitDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BuildingUnitResponse"];
+                };
+            };
+            /** @description UNIT_CHANGED, UNIT_NO_TAKEN, MAPPING_CONFLICT */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description MAPPING_INVALID */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     DetectorModelController_detectorModel_v1: {
         parameters: {
             query?: {
@@ -13333,7 +15432,7 @@ export interface operations {
                     "application/json": components["schemas"]["InviteAcceptedResponse"];
                 };
             };
-            /** @description FEATURE_DISABLED (details.feature: custom-furniture-v1 | modular-v1 | item-params-v1 | item-host-v1 | curtain-layers-v1 | skirting-v1): the design uses a gated feature whose flag (CUSTOM_FURNITURE_ENABLED, MODULAR_ENABLED, ITEM_PARAMS_ENABLED, CURTAIN_LAYERS_ENABLED, SKIRTING_ENABLED) is off in this environment */
+            /** @description FEATURE_DISABLED (details.feature: custom-furniture-v1 | modular-v1 | item-params-v1 | item-host-v1 | curtain-layers-v1 | skirting-v1 | material-color-v1 | design-zones-v1 | design-walls-v1 | design-openings-v1 | design-zones-future): the design uses a gated feature whose flag (CUSTOM_FURNITURE_ENABLED, MODULAR_ENABLED, ITEM_PARAMS_ENABLED, CURTAIN_LAYERS_ENABLED, SKIRTING_ENABLED, MATERIAL_COLOR_ENABLED, DESIGN_ZONES_ENABLED, DESIGN_WALLS_ENABLED, DESIGN_OPENINGS_ENABLED) is off in this environment */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -13511,7 +15610,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description SCENE_CAPABILITY_REQUIRED (details.missing: string[]); on save also VERSION_CONFLICT (details.currentVersion) */
+            /** @description SCENE_CAPABILITY_REQUIRED (details.missing: string[], also design-zones-future for a design-layer entry of a kind this version does not know); on save also VERSION_CONFLICT (details.currentVersion) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -13529,7 +15628,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description FEATURE_DISABLED (details.feature: custom-furniture-v1 for new or changed custom-furniture content while CUSTOM_FURNITURE_ENABLED is off; modular-v1 for a new or structurally changed composition while MODULAR_ENABLED is off; item-params-v1 | item-host-v1 for a new or changed item params/host while ITEM_PARAMS_ENABLED is off, with details.flag; curtain-layers-v1 for new or changed curtain rail layers while CURTAIN_LAYERS_ENABLED is off (removal-only edits are accepted), with details.flag; skirting-v1 for new or changed baseboard skirting content (profile, productId, variantId, matchFloor, wallOverrides) while SKIRTING_ENABLED is off (removal-only edits are accepted), with details.flag; a moved group is unchanged for the flag rule, but it still needs a loaded system revision to lay out, and with no system it is refused), CONFIG_REQUIRED, CONFIG_TEMPLATE_UNKNOWN, CONFIG_LINE_UNAVAILABLE (details.itemIds: string[]), CONFIG_REVISION_STALE (details.itemIds, details.itemId, details.currentRev), CONFIG_INVALID (details.itemIds, details.itemId, details.reasons: {field, reason}[]), COMPOSITION_DUPLICATE_ID, COMPOSITION_UNKNOWN, COMPOSITION_MEMBER_MISMATCH, COMPOSITION_MEMBER_INVALID, COMPOSITION_INVALID, COMPOSITION_SYSTEM_UNKNOWN, COMPOSITION_SYSTEM_UNAVAILABLE, COMPOSITION_REVISION_STALE, COMPOSITION_MEMBER_MISSING, COMPOSITION_FINISH_MISMATCH, COMPOSITION_LAYOUT_MISMATCH, COMPOSITION_SELF_OVERLAP, COMPOSITION_OPEN_END (save only: details.compositionIds: string[], details.itemIds: string[]; a BLOCK of the modular composition rules, unchanged compositions only warn; check returns them as BLOCK issues in its validation), SCENE_ITEM_LIMIT (details.count, details.limit: 400), SURFACE_PRODUCT_INVALID, OPENING_PRODUCT_INVALID */
+            /** @description FEATURE_DISABLED (details.feature: custom-furniture-v1 for new or changed custom-furniture content while CUSTOM_FURNITURE_ENABLED is off; modular-v1 for a new or structurally changed composition while MODULAR_ENABLED is off; item-params-v1 | item-host-v1 for a new or changed item params/host while ITEM_PARAMS_ENABLED is off, with details.flag; curtain-layers-v1 for new or changed curtain rail layers while CURTAIN_LAYERS_ENABLED is off (removal-only edits are accepted), with details.flag; skirting-v1 for new or changed baseboard skirting content (profile, productId, variantId, matchFloor, wallOverrides) while SKIRTING_ENABLED is off (removal-only edits are accepted), with details.flag; material-color-v1 for a new or changed colorHex on a floor, wall, ceiling, structure finish or baseboard while MATERIAL_COLOR_ENABLED is off (removal-only edits are accepted), with details.flag; design-zones-v1 | design-walls-v1 | design-openings-v1 for a new or changed design-layer zone (floor zones, ceiling zones and ceiling presets | wall zones, new walls and joinery | ceiling openings and designed openings) while DESIGN_ZONES_ENABLED | DESIGN_WALLS_ENABLED | DESIGN_OPENINGS_ENABLED is off (unchanged stored zones, removal and reorder are accepted), with details.flag; on save the layer is also refused 422 with its own code (DESIGN_ZONES_OVER_CAP, DESIGN_VERTEX_LIMIT, DESIGN_ZONES_TOO_LARGE, DESIGN_ZONE_ID_DUPLICATE, DESIGN_ZONE_GEOMETRY, DESIGN_ZONE_OUTSIDE_ROOM, DESIGN_ZONE_OVERLAPS_FACT with details.areaId, DESIGN_ZONE_OVERLAPS_ZONE, DESIGN_ZONE_SPANS_LEVELS with details.areaId, DESIGN_ZONE_SPANS_PLANES, DESIGN_ZONE_PRODUCT_UNSUPPORTED with details.kind, DESIGN_ZONE_ORPHAN, DESIGN_FRAME_CONFLICT, WALL_ZONE_BLOCKS_OPENING, WALL_ZONE_NICHE_OVER_OPENING, WALL_ZONE_NICHE_TOO_DEEP (details.niche, details.max), NEW_WALL_BLOCKS_OPENING, NEW_WALL_OVERLAPS_SOLID (details.otherZoneId), JOINERY_OVER_OPENING, JOINERY_OVERLAPS_JOINERY (details.otherZoneId), DESIGN_CEILING_CONCEPT_CONFLICT, and for a ceiling opening CEILING_OPENING_HOST_UNSUPPORTED, CEILING_OPENING_OVERLAPS_AREA, CEILING_OPENING_OVERLAPS_CUT (details.otherZoneId), CEILING_OPENING_CLEARANCE, CEILING_OPENING_NOT_TOP_STOREY, CEILING_OPENING_STAIRWELL) for a new or changed zone; a zone kept as stored only warns; a moved group is unchanged for the flag rule, but it still needs a loaded system revision to lay out, and with no system it is refused), CONFIG_REQUIRED, CONFIG_TEMPLATE_UNKNOWN, CONFIG_LINE_UNAVAILABLE (details.itemIds: string[]), CONFIG_REVISION_STALE (details.itemIds, details.itemId, details.currentRev), CONFIG_INVALID (details.itemIds, details.itemId, details.reasons: {field, reason}[]), COMPOSITION_DUPLICATE_ID, COMPOSITION_UNKNOWN, COMPOSITION_MEMBER_MISMATCH, COMPOSITION_MEMBER_INVALID, COMPOSITION_INVALID, COMPOSITION_SYSTEM_UNKNOWN, COMPOSITION_SYSTEM_UNAVAILABLE, COMPOSITION_REVISION_STALE, COMPOSITION_MEMBER_MISSING, COMPOSITION_FINISH_MISMATCH, COMPOSITION_LAYOUT_MISMATCH, COMPOSITION_SELF_OVERLAP, COMPOSITION_OPEN_END (save only: details.compositionIds: string[], details.itemIds: string[]; a BLOCK of the modular composition rules, unchanged compositions only warn; check returns them as BLOCK issues in its validation), SCENE_ITEM_LIMIT (details.count, details.limit: 400), SURFACE_PRODUCT_INVALID, OPENING_PRODUCT_INVALID */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -13690,7 +15789,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description SCENE_CAPABILITY_REQUIRED (details.missing: string[]); on save also VERSION_CONFLICT (details.currentVersion) */
+            /** @description SCENE_CAPABILITY_REQUIRED (details.missing: string[], also design-zones-future for a design-layer entry of a kind this version does not know); on save also VERSION_CONFLICT (details.currentVersion) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -13708,7 +15807,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description FEATURE_DISABLED (details.feature: custom-furniture-v1 for new or changed custom-furniture content while CUSTOM_FURNITURE_ENABLED is off; modular-v1 for a new or structurally changed composition while MODULAR_ENABLED is off; item-params-v1 | item-host-v1 for a new or changed item params/host while ITEM_PARAMS_ENABLED is off, with details.flag; curtain-layers-v1 for new or changed curtain rail layers while CURTAIN_LAYERS_ENABLED is off (removal-only edits are accepted), with details.flag; skirting-v1 for new or changed baseboard skirting content (profile, productId, variantId, matchFloor, wallOverrides) while SKIRTING_ENABLED is off (removal-only edits are accepted), with details.flag; a moved group is unchanged for the flag rule, but it still needs a loaded system revision to lay out, and with no system it is refused), CONFIG_REQUIRED, CONFIG_TEMPLATE_UNKNOWN, CONFIG_LINE_UNAVAILABLE (details.itemIds: string[]), CONFIG_REVISION_STALE (details.itemIds, details.itemId, details.currentRev), CONFIG_INVALID (details.itemIds, details.itemId, details.reasons: {field, reason}[]), COMPOSITION_DUPLICATE_ID, COMPOSITION_UNKNOWN, COMPOSITION_MEMBER_MISMATCH, COMPOSITION_MEMBER_INVALID, COMPOSITION_INVALID, COMPOSITION_SYSTEM_UNKNOWN, COMPOSITION_SYSTEM_UNAVAILABLE, COMPOSITION_REVISION_STALE, COMPOSITION_MEMBER_MISSING, COMPOSITION_FINISH_MISMATCH, COMPOSITION_LAYOUT_MISMATCH, COMPOSITION_SELF_OVERLAP, COMPOSITION_OPEN_END (save only: details.compositionIds: string[], details.itemIds: string[]; a BLOCK of the modular composition rules, unchanged compositions only warn; check returns them as BLOCK issues in its validation), SCENE_ITEM_LIMIT (details.count, details.limit: 400), SURFACE_PRODUCT_INVALID, OPENING_PRODUCT_INVALID */
+            /** @description FEATURE_DISABLED (details.feature: custom-furniture-v1 for new or changed custom-furniture content while CUSTOM_FURNITURE_ENABLED is off; modular-v1 for a new or structurally changed composition while MODULAR_ENABLED is off; item-params-v1 | item-host-v1 for a new or changed item params/host while ITEM_PARAMS_ENABLED is off, with details.flag; curtain-layers-v1 for new or changed curtain rail layers while CURTAIN_LAYERS_ENABLED is off (removal-only edits are accepted), with details.flag; skirting-v1 for new or changed baseboard skirting content (profile, productId, variantId, matchFloor, wallOverrides) while SKIRTING_ENABLED is off (removal-only edits are accepted), with details.flag; material-color-v1 for a new or changed colorHex on a floor, wall, ceiling, structure finish or baseboard while MATERIAL_COLOR_ENABLED is off (removal-only edits are accepted), with details.flag; design-zones-v1 | design-walls-v1 | design-openings-v1 for a new or changed design-layer zone (floor zones, ceiling zones and ceiling presets | wall zones, new walls and joinery | ceiling openings and designed openings) while DESIGN_ZONES_ENABLED | DESIGN_WALLS_ENABLED | DESIGN_OPENINGS_ENABLED is off (unchanged stored zones, removal and reorder are accepted), with details.flag; on save the layer is also refused 422 with its own code (DESIGN_ZONES_OVER_CAP, DESIGN_VERTEX_LIMIT, DESIGN_ZONES_TOO_LARGE, DESIGN_ZONE_ID_DUPLICATE, DESIGN_ZONE_GEOMETRY, DESIGN_ZONE_OUTSIDE_ROOM, DESIGN_ZONE_OVERLAPS_FACT with details.areaId, DESIGN_ZONE_OVERLAPS_ZONE, DESIGN_ZONE_SPANS_LEVELS with details.areaId, DESIGN_ZONE_SPANS_PLANES, DESIGN_ZONE_PRODUCT_UNSUPPORTED with details.kind, DESIGN_ZONE_ORPHAN, DESIGN_FRAME_CONFLICT, WALL_ZONE_BLOCKS_OPENING, WALL_ZONE_NICHE_OVER_OPENING, WALL_ZONE_NICHE_TOO_DEEP (details.niche, details.max), NEW_WALL_BLOCKS_OPENING, NEW_WALL_OVERLAPS_SOLID (details.otherZoneId), JOINERY_OVER_OPENING, JOINERY_OVERLAPS_JOINERY (details.otherZoneId), DESIGN_CEILING_CONCEPT_CONFLICT, and for a ceiling opening CEILING_OPENING_HOST_UNSUPPORTED, CEILING_OPENING_OVERLAPS_AREA, CEILING_OPENING_OVERLAPS_CUT (details.otherZoneId), CEILING_OPENING_CLEARANCE, CEILING_OPENING_NOT_TOP_STOREY, CEILING_OPENING_STAIRWELL) for a new or changed zone; a zone kept as stored only warns; a moved group is unchanged for the flag rule, but it still needs a loaded system revision to lay out, and with no system it is refused), CONFIG_REQUIRED, CONFIG_TEMPLATE_UNKNOWN, CONFIG_LINE_UNAVAILABLE (details.itemIds: string[]), CONFIG_REVISION_STALE (details.itemIds, details.itemId, details.currentRev), CONFIG_INVALID (details.itemIds, details.itemId, details.reasons: {field, reason}[]), COMPOSITION_DUPLICATE_ID, COMPOSITION_UNKNOWN, COMPOSITION_MEMBER_MISMATCH, COMPOSITION_MEMBER_INVALID, COMPOSITION_INVALID, COMPOSITION_SYSTEM_UNKNOWN, COMPOSITION_SYSTEM_UNAVAILABLE, COMPOSITION_REVISION_STALE, COMPOSITION_MEMBER_MISSING, COMPOSITION_FINISH_MISMATCH, COMPOSITION_LAYOUT_MISMATCH, COMPOSITION_SELF_OVERLAP, COMPOSITION_OPEN_END (save only: details.compositionIds: string[], details.itemIds: string[]; a BLOCK of the modular composition rules, unchanged compositions only warn; check returns them as BLOCK issues in its validation), SCENE_ITEM_LIMIT (details.count, details.limit: 400), SURFACE_PRODUCT_INVALID, OPENING_PRODUCT_INVALID */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -14296,7 +16395,7 @@ export interface operations {
             };
         };
     };
-    HomesController_rename_v1: {
+    HomesController_update_v1: {
         parameters: {
             query?: never;
             header?: never;
@@ -15729,6 +17828,154 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RoomResponse"];
+                };
+            };
+        };
+    };
+    RoomMatchController_latest_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                roomId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoomMatchResponse"];
+                };
+            };
+            /** @description MATCH_DISABLED: the matcher is off or the account has no ROOM_DETECTOR feature. NOT_FOUND: not the caller's room, or it was deleted. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    RoomMatchController_apply_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                roomId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MatchApplyDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchApplyResponse"];
+                };
+            };
+            /** @description MATCH_DISABLED, or NOT_FOUND (room, design or run is not the caller's). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description MATCH_APPLY_CLAIMED, MATCH_RUN_STALE, VERSION_CONFLICT (details.currentVersion), DESIGN_NOT_FRESH. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    RoomMatchController_decide_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                roomId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MatchDecisionsDto"];
+            };
+        };
+        responses: {
+            /** @description The merged review state of the design: `{applied?, entries}`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description DECISION_INVALID: an object not in the proposal, a wrong product or answer. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description MATCH_DISABLED, or NOT_FOUND (room, design or run is not the caller's). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description DECISIONS_TOO_LARGE */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
         };

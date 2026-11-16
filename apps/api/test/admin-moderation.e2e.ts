@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Queue } from 'bullmq';
 import { StorageService } from '../src/storage/storage.service';
 import { adminToken, bearer, createTestApp, loginAs, registerUser, registerVendor, type TestApp, unique } from './helpers/app';
+import { perfBudget } from '../src/testing/perfBudget';
 
 // Registers more vendors than the registration throttle (5/min) allows; the config is read at import time.
 vi.hoisted(() => {
@@ -281,7 +282,7 @@ describe('admin moderation', () => {
         const asset = await t.prisma.asset3D.findUniqueOrThrow({ where: { id: assetId } });
         if (asset.status === 'ADMIN_REVIEW') break;
         if (['REJECTED', 'FAILED'].includes(asset.status)) throw new Error(`worker ${asset.status}: ${asset.rejectionReason}`);
-        if (Date.now() - started > 30_000) throw new Error('worker did not process the delivery — is it running?');
+        if (Date.now() - started > perfBudget(30_000)) throw new Error('worker did not process the delivery — is it running?');
         await new Promise((r) => setTimeout(r, 400));
       }
       const detail = await t.http().get(`/api/v1/admin/assets/${assetId}`).set(bearer(admin)).expect(200);

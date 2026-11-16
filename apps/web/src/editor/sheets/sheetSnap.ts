@@ -32,12 +32,19 @@ export function releaseVelocity(samples: readonly { y: number; t: number }[], re
   return last.t > first.t ? (last.y - first.y) / (last.t - first.t) : 0;
 }
 
+/**
+ * The share of the editor a panel's "half" stop covers. A review panel that points at objects in the 3D view (the scan review sheet,
+ * M9-5) stays under half so the room stays visible above it; every other panel keeps half.
+ */
+export const SHEET_HALF_RATIO: Readonly<Partial<Record<NonNullable<Sheet>, number>>> = { match: 0.45 };
+export const halfRatioOf = (sheet: Sheet): number => (sheet ? (SHEET_HALF_RATIO[sheet] ?? 0.5) : 0.5);
+
 /** Snap heights in px for an editor of layout height `vh` (the editor root, not the visual viewport: B1). */
-export function snapHeights(vh: number): Record<SheetSnap, number> {
+export function snapHeights(vh: number, halfRatio = 0.5): Record<SheetSnap, number> {
   const height = Math.max(vh, 0);
   return {
     small: SMALL_SHEET_PX,
-    half: Math.round(height * 0.5),
+    half: Math.round(height * halfRatio),
     full: Math.max(SMALL_SHEET_PX, height - FULL_SHEET_TOP_GAP_PX),
   };
 }
@@ -100,13 +107,13 @@ export function nextSheetSnap({
  * The nominal snap heights are intended: the lighting panel is long, so its half/full are never capped at a natural
  * height, and small's measured header and safe area differ from the nominal 104 px by a few px only.
  */
-export function lightingVisibleWindow(w: number, h: number, snap: SheetSnap | null): VisibleWindow {
+export function lightingVisibleWindow(w: number, h: number, snap: SheetSnap | null, halfRatio = 0.5): VisibleWindow {
   const width = Math.max(w, 1);
   const height = Math.max(h, 1);
   const top = Math.min(0.3, 90 / height);
   if (width >= 768) return { left: 0, right: Math.max(0.3, (width - 528) / width), top, bottom: 1 };
   const covered =
-    snap === null ? 0 : snapHeights(height)[snap] + (snap === 'small' ? LIFTED_BOTTOM_ROW_PX : 0);
+    snap === null ? 0 : snapHeights(height, halfRatio)[snap] + (snap === 'small' ? LIFTED_BOTTOM_ROW_PX : 0);
   const bottom = snap === null ? 0.22 : (height - covered) / height;
   return { left: 0, right: 1, top, bottom: Math.max(top + 0.1, bottom) };
 }
