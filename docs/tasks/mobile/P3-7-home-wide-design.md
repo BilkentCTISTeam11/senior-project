@@ -242,3 +242,9 @@ the orchestrator's draft); (c) S1-S3 (the set itself) and E1-E4. S10 is ordered 
 **Tests S10 must carry:** allow-list snapshot of the public payload on the Evim fixture (no name, address, e-mail, session id); a room out of scope has
 no items and no name; revoked / expired / unknown all 404 with equal bodies; delete set / home / account revokes; merge and room delete shrink the
 scope; throttle; headers.
+
+## Rev 3 (2026-11-16): walking in villas
+Owner: walking is wanted in villas (supersedes §4 item 5 "Zoom, not walking" for villas only; flats keep zoom). A villa is a home whose rooms span
+two or more levels connected by a stair and that is not a unit of a building. New slice S11 (after S1-S4): first-person walk across rooms of the
+home (door portals from `HomeConnection`, stairs as walkable ramps from the stair geometry), reusing the single-room editor's walk controls;
+portal culling of §7 applies. Spec detail is written before S11 starts.
