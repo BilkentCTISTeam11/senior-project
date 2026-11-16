@@ -72,18 +72,13 @@ interface ConversationPage {
   hasMore: boolean;
 }
 
-/** The dialog passes its heading id and window actions so the panel has one header instead of two. */
-export interface AssistantHeader {
-  titleId: string;
-  actions: ReactNode;
-}
-
 /** Optional editor chrome; conversation, streaming, history and photos remain owned by this session. */
 export interface AssistantPanel {
   view: 'home' | 'chat';
   active?: boolean;
   home: (controls: { sendPrompt: (prompt: string) => void; focusComposer: () => void; disabled: boolean }) => ReactNode;
-  actions: ReactNode;
+  /** Extra entries of the composer's + menu; without them the photo control is a plain button (browse dialog). */
+  actions?: ReactNode;
   onChat: () => void;
   onHome?: () => void;
 }
@@ -100,9 +95,8 @@ function AssistantHomeContent({ renderHome, onSendPrompt, onFocusComposer, disab
 export function Assistant({
   designId,
   onPlacementConfirmed,
-  header,
   panel,
-}: { designId?: string; onPlacementConfirmed?: () => void; header?: AssistantHeader; panel?: AssistantPanel } = {}) {
+}: { designId?: string; onPlacementConfirmed?: () => void; panel?: AssistantPanel } = {}) {
   const identity = useAuthStore((state) => state.principal?.id ?? null);
   // A session owns all in-memory history and requests. An account change destroys the whole session.
   return (
@@ -112,7 +106,6 @@ export function Assistant({
       userId={identity}
       designId={designId}
       onPlacementConfirmed={onPlacementConfirmed}
-      header={header}
       panel={panel}
     />
   );
@@ -123,14 +116,12 @@ function AssistantSession({
   userId,
   designId,
   onPlacementConfirmed,
-  header,
   panel,
 }: {
   authenticated: boolean;
   userId: string | null;
   designId?: string;
   onPlacementConfirmed?: () => void;
-  header?: AssistantHeader;
   panel?: AssistantPanel;
 }) {
   const { t, i18n } = useTranslation();
@@ -649,8 +640,7 @@ function AssistantSession({
     } else setPhotoOpen(true);
   };
   const modeLocked = lockedMode(mode);
-  // The 440px dialog has four header actions, so the History and New chat labels stay screen-reader-only there.
-  const labelHidden = header || panel ? 'sr-only' : 'max-sm:sr-only';
+  const labelHidden = panel ? 'sr-only' : 'max-sm:sr-only';
   const focusRing =
     'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500';
   const HeaderElement = panel ? 'div' : 'header';
@@ -665,15 +655,9 @@ function AssistantSession({
           <Sparkles aria-hidden className="size-4" />
         </span>
         <div className="flex min-w-0 flex-col">
-          {header ? (
-            <h1 id={header.titleId} className="text-[15px] font-semibold leading-tight text-ink-950">
-              {t('assistant.title')}
-            </h1>
-          ) : (
-            <p className="text-[15px] font-semibold leading-tight text-ink-950">
-              {t('assistant.title')}
-            </p>
-          )}
+          <p className="text-[15px] font-semibold leading-tight text-ink-950">
+            {t('assistant.title')}
+          </p>
           <p className="truncate text-xs text-ink-500 max-sm:hidden">{t('assistant.subtitle')}</p>
         </div>
         </>}
@@ -696,7 +680,7 @@ function AssistantSession({
                 ref={historySummary}
                 className={panel
                   ? `${panelPill} border-ink-200 bg-white text-ink-900 shadow-xs hover:border-ink-300 hover:bg-ink-50 group-open:border-ink-300 group-open:bg-ink-100 [&::-webkit-details-marker]:hidden ${focusRing}`
-                  : `inline-flex size-10 cursor-pointer list-none items-center justify-center gap-1.5 rounded-full text-sm font-medium text-ink-700 transition-colors hover:bg-ink-100 whitespace-nowrap ${header ? '' : 'sm:w-auto sm:px-3'} [&::-webkit-details-marker]:hidden ${focusRing}`}
+                  : `inline-flex size-10 cursor-pointer list-none items-center justify-center gap-1.5 rounded-full text-sm font-medium text-ink-700 transition-colors hover:bg-ink-100 whitespace-nowrap sm:w-auto sm:px-3 [&::-webkit-details-marker]:hidden ${focusRing}`}
               >
                 <History aria-hidden className={panel ? 'size-4 text-ink-500' : 'size-4'} />
                 <span className={labelHidden}>{t('assistant.history')}</span>
@@ -763,14 +747,13 @@ function AssistantSession({
           <button
             className={panel
               ? `${panelPill} border-emerald-100 bg-emerald-100 text-emerald-600 hover:border-emerald-400 ${focusRing}`
-              : `inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-full border border-ink-200 text-sm font-medium text-ink-900 transition-colors hover:bg-ink-100 ${header ? 'w-10 justify-center' : 'px-3 max-sm:w-10 max-sm:justify-center max-sm:px-0'} ${focusRing}`}
+              : `inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-full border border-ink-200 text-sm font-medium text-ink-900 transition-colors hover:bg-ink-100 px-3 max-sm:w-10 max-sm:justify-center max-sm:px-0 ${focusRing}`}
             onClick={reset}
           >
             <Plus aria-hidden className="size-4" />
             <span className={labelHidden}>{t('assistant.new')}</span>
             {panel && <span aria-hidden>{t('editor.aiPanel.newChatShort')}</span>}
           </button>
-          {header?.actions}
         </div>
       </HeaderElement>
       <div className="ai-chat-surface relative min-h-0 flex-1">
@@ -1151,7 +1134,7 @@ function AssistantSession({
               {dictation.interim && <p aria-label={t('assistant.dictation.interim')} className="max-h-16 overflow-auto px-3 py-1 text-xs text-ink-500">{dictation.interim}</p>}
               {dictation.error && <p role="status" className="px-3 py-1 text-xs text-danger-600">{t(`assistant.dictation.errors.${dictation.error}`)}</p>}
               <div className="flex items-center gap-2 px-1 pt-1">
-                {panel ? (
+                {panel?.actions ? (
                   <details ref={actionsBox} className="relative" onClick={(event) => {
                     if (event.target instanceof Element && event.target.closest('button')) event.currentTarget.open = false;
                   }} onKeyDown={(event) => {

@@ -1,7 +1,8 @@
-import { ArrowLeft, ArrowUpRight, House, LayoutGrid, Search, Sparkles, X } from 'lucide-react';
+import { ArrowUpRight, House, LayoutGrid, Search } from 'lucide-react';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
+import { AiPanelHero } from '../../assistant/AiPanelHero';
 import { Assistant } from '../../assistant/Assistant';
 import { useMe } from '../../auth/auth.api';
 import { useAuthStore } from '../../auth/auth.store';
@@ -15,15 +16,6 @@ import { Sheet } from '../sheets/Sheet';
 import { useAiPanelStore } from './ai-panel.store';
 
 const focus = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600';
-/** 44 px hit area with a lighter 36 px glass disc; the focus ring hugs the disc so it never reads as a thick green circle. */
-const iconButton = 'group inline-flex size-11 shrink-0 items-center justify-center rounded-full text-ink-950 focus-visible:outline-none';
-const iconDisc = 'flex size-9 items-center justify-center rounded-full border border-white/70 bg-white/60 shadow-xs backdrop-blur-sm transition-colors group-hover:bg-white group-focus-visible:ring-2 group-focus-visible:ring-emerald-600 group-focus-visible:ring-offset-1 group-focus-visible:ring-offset-white';
-
-/** User-requested textured render of the same sofa, plant, lamp and window composition. */
-function RoomIllustration({ className }: { className: string }) {
-  return <img aria-hidden="true" alt="" src="/images/assistant-room.webp" width={560} height={420} draggable={false}
-    className={`pointer-events-none aspect-[4/3] shrink-0 select-none object-contain object-right-bottom ${className}`} />;
-}
 
 function ProposalStrip() {
   const { t } = useTranslation();
@@ -124,21 +116,10 @@ export function AiPanel({ onClose }: { onClose: () => void }) {
     else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
   };
   const body = <div ref={content} data-testid="ai-panel" onKeyDown={trap} className={`ai-panel-shell flex min-h-0 flex-col overflow-hidden font-sans text-ink-950 ${wide ? 'h-full' : 'h-[min(76dvh,52rem)]'}`}>
-    <header className="ai-panel-hero relative shrink-0 overflow-hidden">
-      <div className={`relative z-10 flex items-center gap-2 px-3 ${compact ? 'min-h-[4.5rem] py-2' : 'pt-3'}`}>
-        {view !== 'home' && <button type="button" aria-label={t('editor.aiPanel.back')} className={iconButton} onClick={() => show('home')}><span className={iconDisc}><ArrowLeft className="size-5" aria-hidden /></span></button>}
-        {/* On phones the sheet already shows the "Renoda AI" title: keep the heading for screen readers only, show it once. */}
-        {wide && <span className="ml-1 flex size-10 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-ink-50 shadow-sm ring-1 ring-white/40"><Sparkles className="size-5" aria-hidden /></span>}
-        <h2 id="ai-panel-heading" className={wide ? 'min-w-0 flex-1 truncate pl-1 text-sm font-semibold' : 'sr-only'}>{t('editor.aiPanel.title')}</h2>
-        {!wide && <span className="flex-1" aria-hidden />}
-        {compact && <RoomIllustration className="w-[5.5rem] opacity-90" />}
-        {wide && <button ref={close} type="button" aria-label={t('common.close')} className={iconButton} onClick={onClose}><span className={iconDisc}><X className="size-5" aria-hidden /></span></button>}
-      </div>
-      {!compact && <div className="relative z-10 grid grid-cols-[minmax(0,1fr)_auto] items-end gap-x-2 pl-5 pr-3 pt-2">
-        <div className="pb-5"><p className="font-display text-[22px] font-bold leading-[1.05] tracking-[-0.025em] [font-optical-sizing:auto] [text-wrap:balance] sm:text-[30px]">{t('editor.aiPanel.homeTitle')}</p><p className="mt-2 text-xs leading-5 text-ink-900">{t('editor.aiPanel.subtitle')}</p></div>
-        <RoomIllustration className="w-24 min-[340px]:w-36 sm:w-44" />
-      </div>}
-    </header>
+    <AiPanelHero compact={compact} titleVisible={wide} headingId="ai-panel-heading" title={t('editor.aiPanel.title')}
+      back={view !== 'home' ? { label: t('editor.aiPanel.back'), onClick: () => show('home') } : undefined}
+      close={wide ? { label: t('common.close'), onClick: onClose, ref: close } : undefined}
+      home={{ title: t('editor.aiPanel.homeTitle'), subtitle: t('editor.aiPanel.subtitle') }} />
     <ProposalStrip />
     <div hidden={view === 'proposal'} className="min-h-0 flex-1">
       <Assistant key={`${userId ?? 'guest'}:${designId ?? ''}`} designId={designId ?? undefined} panel={{
