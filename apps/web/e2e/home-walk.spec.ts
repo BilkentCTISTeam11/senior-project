@@ -10,6 +10,11 @@ import { collectErrors, premiumCustomer, seedNestedPair, seedTwoLevelHome, signI
  * `walk-overlay`, `walk-room-<spaceId>`, `walk-status`, `walk-level`, `walk-exit`, and the Turkish texts "Gez" / "Çık" / "1. kat".
  * Not covered here (listed in the report): a flat inside a building (needs the buildings API), the touch joystick, a screenshot gate.
  */
+// Evidence screenshots (WALK_SHOTS=1 only; not run in CI) and console errors of the walk.
+const SHOTS = '/private/tmp/claude-501/-Users-ulasctmac-projects-renoda-roomplan/20edcab4-09fa-464e-a7fc-011b4a810820/scratchpad/walk-shots';
+const shot = async (page: Page, name: string): Promise<void> => {
+  if (process.env.WALK_SHOTS === '1') await page.screenshot({ path: `${SHOTS}/${name}.png` });
+};
 const poseOf = async (page: Page): Promise<string> => (await page.getByTestId('walk-overlay').getAttribute('data-pose')) ?? '';
 
 test.describe('home walk (villa)', () => {
@@ -25,6 +30,7 @@ test.describe('home walk (villa)', () => {
     const gez = page.getByTestId('overview-walk-enter');
     await expect(gez).toBeVisible();
     await expect(gez).toHaveText('Gez');
+    await shot(page, `1-overview-gez-${test.info().project.name}`);
 
     await gez.click();
     await expect(page).toHaveURL(/walk=1/);
@@ -35,13 +41,25 @@ test.describe('home walk (villa)', () => {
     await expect(page.getByTestId('walk-status')).not.toHaveText('');
     await expect(page.getByTestId('walk-level')).toContainText('Zemin kat');
     await expect.poll(() => poseOf(page)).not.toBe(''); // the spawn wrote its pose
+    await page.waitForTimeout(800);
+    await shot(page, `2-entered-${test.info().project.name}`);
 
     // Hold W: the pose changes (the walker leaves the spawn).
     const before = await poseOf(page);
     await page.keyboard.down('KeyW');
     await expect.poll(() => poseOf(page), { timeout: 5_000 }).not.toBe(before);
+    await page.waitForTimeout(2000);
+    await shot(page, `3-walked-2s-${test.info().project.name}`);
     await page.keyboard.up('KeyW');
     await page.screenshot({ path: 'test-results/home-walk-ground.png' });
+
+    // The stair hall: hold W from the teleport (evidence of the stair; the level may change).
+    await page.getByTestId(`walk-room-${home.hallId}`).click();
+    await page.waitForTimeout(500);
+    await page.keyboard.down('KeyW');
+    await page.waitForTimeout(2500);
+    await shot(page, `4-stair-hall-W-${test.info().project.name}`);
+    await page.keyboard.up('KeyW');
 
     // The salon has no portal from the hall: the room list is the way. The upper bedroom is on another level.
     await page.getByTestId(`walk-room-${home.upperId}`).click();
@@ -49,6 +67,7 @@ test.describe('home walk (villa)', () => {
     await expect(page.getByTestId('walk-status')).toContainText('Yatak odası');
     await expect(page.getByTestId('walk-level')).toContainText(home.upperLevelName);
     await page.screenshot({ path: 'test-results/home-walk-upper.png' });
+    await shot(page, `4b-upper-${test.info().project.name}`);
 
     // Escape leaves: the walk and `at` are gone from the address and the overview shows the room the walker stood in.
     await page.keyboard.press('Escape');
@@ -71,6 +90,8 @@ test.describe('home walk (villa)', () => {
     await page.goto(`/homes/${home.homeId}?walk=1&at=${home.salonId}`);
     await expect(page.getByTestId('walk-overlay')).toBeVisible();
     await expect(page.getByTestId('walk-status')).toContainText('Salon');
+    await page.waitForTimeout(800);
+    await shot(page, `5-link-walk-${test.info().project.name}`);
     await page.getByTestId('walk-exit').click();
     await expect(page.getByTestId('walk-overlay')).toHaveCount(0);
     await expect(page).not.toHaveURL(/walk=/);
