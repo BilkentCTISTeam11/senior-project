@@ -1887,6 +1887,9 @@ model Home {
   outerWallThickness Float? @map("outer_wall_thickness")
   /// P3-8a/8c: the plan's north direction, radians; null = not set.
   northAngle         Float? @map("north_angle")
+  /// P3-9 S5: the exterior settings (`HomeExterior` of @keyif/scene-schema: roof, facade, ground, plot; at most 2 kB); null = derived defaults.
+  /// Validated by `HomeExteriorSchema` in the API (strict, versioned) and never shared, listed or copied with a design.
+  exterior           Json?
   createdAt DateTime  @default(now()) @map("created_at")
   updatedAt DateTime  @updatedAt @map("updated_at")
   deletedAt DateTime? @map("deleted_at")
@@ -2079,6 +2082,12 @@ model HomeSpace {
   /// P3-3d: where the capture put this space ({x, z, rotationY}) before the user placed it by hand; written the first time a
   /// placed, capture-managed space is moved manually, cleared when a capture layout places the space again. Lets the user restore it.
   scanPose Json? @map("scan_pose")
+  /// P3-5 5b (docs/tasks/mobile/P3-5-resume-later.md Rev 2 D1): where a resumed capture session put this still unplaced space, as
+  /// {key, x, z, rotationY}: `key` is the scan session's UUID, the pose is the space origin's stored-frame pose in that session's
+  /// own frame (metres, radians). Written by the capture layout for capture-managed `placed: false` spaces only; the spaces of one
+  /// home that are unplaced and share a key form a "block" that is placed as one. Cleared (null) by every write that sets
+  /// `placed: true`; moves with the origin shift of a room edit like `scanPose`. Never x/z (those stay the origin while unplaced).
+  sessionPose Json? @map("session_pose")
   /// P3-2: where the submitted capture polygon's origin sits in the stored room frame (room-local metres), so a later
   /// capture layout given in the submitted frame can be compensated; room edits (B4) accumulate their origin shift.
   captureAnchorX Float   @default(0) @map("capture_anchor_x")

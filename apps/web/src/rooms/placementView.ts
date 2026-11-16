@@ -1,8 +1,14 @@
+import { useMemo } from 'react';
 import {
   ALIGN_BIG_MOVE_M,
   ALIGN_BIG_TURN_DEG,
   applyPlacementDraft,
+  blockDraft,
+  blockPoseFromMember,
+  blockStartPose,
   ensureCounterClockwise,
+  homePlan,
+  homeSpaceVoids,
   placementDoorSegments,
   placementPivot,
   placementShift,
@@ -10,9 +16,12 @@ import {
   placementToHome,
   pointInPolygon,
   rotatePlanPoint,
+  sessionBlocks,
   sharedWalls,
   viewBoundsOf,
   wallsOf,
+  type BlockMember,
+  type BlockPose,
   type HomePlan,
   type PlacementAlignMove,
   type PlacementAlignResidual,
@@ -26,6 +35,7 @@ import {
   type SharedWallBody,
   type SharedWallNote,
   type SharedWalls,
+  type SpaceVoid,
 } from '@keyif/scene-engine';
 import type { Vec2 } from '@keyif/scene-schema';
 import type { HomeDetail, HomeSpaceView } from './homes.api';
@@ -104,6 +114,21 @@ export function ghostLevelId(levels: readonly { id: string; sortOrder: number }[
 export function movePoint(from: PlacementPose, to: PlacementPose, p: Vec2): Vec2 {
   // local = R(-r)(p - pos); in `rotateY`'s sense R(-r) is `rotatePlanPoint(+r)`.
   return placementToHome(to, rotatePlanPoint([p[0] - from.x, p[1] - from.z], from.rotationY));
+}
+
+/**
+ * A room drawn with pose `from`, as it looks when shown with pose `to`: the outline, the label point and the zones (outline and label
+ * point; P3-4) go through `movePoint`; the rest (name, areas, flags) is the room's own. The label of a moving room stays upright and
+ * follows the room, while the drawn outlines are carried by the `moveMatrix` transform.
+ */
+export function moveRoomPose(from: PlacementPose, to: PlacementPose, room: PlanRoom): PlanRoom {
+  const move = (p: Vec2) => movePoint(from, to, p);
+  return {
+    ...room,
+    polygon: room.polygon.map(move),
+    labelPoint: room.labelPoint ? move(room.labelPoint) : null,
+    zones: (room.zones ?? []).map((z) => ({ ...z, polygon: z.polygon.map(move), labelPoint: move(z.labelPoint) })),
+  };
 }
 
 /**
@@ -259,6 +284,63 @@ export function crossingParts(home: HomeDetail, shared: SharedWalls | undefined,
   return { fixed, moving, movingPose };
 }
 
+/** The members of block `key` in `home` (live unplaced spaces with that session key, sorted by id); empty when the block is gone. */
+export const blockMembersOf = (home: Pick<HomeDetail, 'spaces'>, key: string): BlockMember[] => sessionBlocks(home.spaces as never).find((b) => b.key === key)?.members ?? [];
+
+/**
+ * The draft that puts block `key` where a block starts: beside the placed bounds of the level(s) of its rooms with a 1 m gap, yaw 0
+ * (`blockStartPose`). One entry per member; seeded once when the block mode opens.
+ */
+export function blockStartDraft(home: HomeDetail, key: string): PlacementDraft {
+  const members = blockMembersOf(home, key);
+  const levelIds = [...new Set(members.map((m) => m.levelId))];
+  return blockDraft(members, blockStartPose(levelIds.map((id) => homePlan(home, id).bounds), members));
+}
+
+/** The block pose a draft implies (from the first member that has an entry); null when no member has one. */
+export function blockPoseOfDraft(members: readonly BlockMember[], draft: PlacementDraft): BlockPose | null {
+  const m = members.find((x) => draft[x.id]);
+  return m ? blockPoseFromMember(m.pose, draft[m.id]!) : null;
+}
+
+/** The same members (ids and session poses) in two lists: a reload that changed nothing about the block. */
+export function sameBlockMembers(a: readonly BlockMember[], b: readonly BlockMember[]): boolean {
+  return a.length === b.length && a.every((m, i) => {
+    const o = b[i]!;
+    return m.id === o.id && m.pose.x === o.pose.x && m.pose.z === o.pose.z && m.pose.rotationY === o.pose.rotationY;
+  });
+}
+
+/**
+ * P3-5 5b block mode: the red walls of the CROSSING notes with exactly ONE side in the block (the pairs `blockCrossings` counts; a scan's own
+ * member-member pairs and old-old pairs are not the block's). With `grabbedId` (a member under the pointer) the walls of the members go to
+ * `moving` and ride one rigid transform with the block; `movingPose` is then the pose of the GRABBED member in `home` (the transform is the
+ * same for every member, so one `from` pose serves all). Without it every wall is `fixed`.
+ */
+export function blockCrossingParts(
+  home: HomeDetail,
+  shared: SharedWalls | undefined,
+  levelId: string,
+  memberIds: ReadonlySet<string>,
+  grabbedId: string | null,
+): { fixed: [Vec2, Vec2][]; moving: [Vec2, Vec2][]; movingPose: PlacementPose | null } {
+  const fixed: [Vec2, Vec2][] = [];
+  const moving: [Vec2, Vec2][] = [];
+  const byId = new Map(home.spaces.map((s) => [s.id, s]));
+  const grabbed = grabbedId ? byId.get(grabbedId) : undefined;
+  for (const n of shared?.notes ?? []) {
+    if (n.kind !== 'CROSSING' || memberIds.has(n.a.spaceId) === memberIds.has(n.b.spaceId)) continue;
+    for (const side of [n.a, n.b]) {
+      const s = byId.get(side.spaceId);
+      if (!s || s.levelId !== levelId) continue;
+      const seg = wallSegmentAt(s, poseOfSpace(s), side.wallIndex);
+      if (!seg) continue;
+      if (grabbed && memberIds.has(s.id)) moving.push(seg);
+      else fixed.push(seg);
+    }
+  }
+  return { fixed, moving, movingPose: grabbed && moving.length > 0 ? poseOfSpace(grabbed) : null };
+}
 
 /** An angle in radians turned into (-pi, pi]; a saved rotation never accumulates full turns. */
 export function normaliseRotation(r: number): number {
@@ -354,4 +436,19 @@ export function alignResidualLines(residual: readonly PlacementAlignResidual[]):
     lines.push({ reason: r.reason, spaceIds: r.spaceIds, cm });
   }
   return lines;
+}
+
+/**
+ * P3-6q: the gallery voids of a home (`homeSpaceVoids`), derived once per saved version and handed to every `homePlan` and
+ * `homeAreaTable` call, which would otherwise derive them again on each call. The key is the spaces and levels (react-query keeps
+ * the very arrays across a refetch that changed nothing) plus the lower ends of the STAIR connections (the one thing the derivation
+ * reads from the connections): a stair draft frame changes the connections' params only, so it does not derive again.
+ * `null` (the caller was given the voids, or draws a plan that is not its own) derives nothing and returns `[]`.
+ */
+const NO_VOIDS: SpaceVoid[] = [];
+export function useHomeSpaceVoids(home: HomeDetail | null | undefined): SpaceVoid[] {
+  const stairLower = home ? home.connections.filter((c) => c.kind === 'STAIR').map((c) => c.spaceAId).sort().join('|') : '';
+  const spaces = home?.spaces, levels = home?.levels;
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `home` is read through its spaces, levels and stair lower ends only (see above)
+  return useMemo(() => (home ? homeSpaceVoids(home) : NO_VOIDS), [spaces, levels, stairLower]);
 }
