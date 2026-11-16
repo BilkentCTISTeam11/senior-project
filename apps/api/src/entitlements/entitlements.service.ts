@@ -95,7 +95,7 @@ export class EntitlementsService {
   ): Promise<UserEntitlements> {
     const [rooms, designs] = await Promise.all([
       this.countRoomUnits(userId, db),
-      db.design.count({ where: { userId, deletedAt: null } }),
+      this.countDesignUnits(userId, db),
     ]);
     const plan = sub.plan;
     return {
@@ -180,6 +180,22 @@ export class EntitlementsService {
       const sub = await this.activeSubscription(userId, db);
       const used = await db.building.count({ where: { userId } });
       this.check('building.create', { used: used + 1, limit: sub.plan.buildingQuota });
+    });
+  }
+
+  /**
+   * P3-7 Rev 4: the quota check of creating a home design set, inside the caller's transaction, under the user lock (held to commit, so two
+   * creates of one user cannot both pass). Lock order across the API: home row (FOR NO KEY UPDATE), then this user lock, then the adopted designs.
+   * `inLock` runs under the user lock: the caller counts its per-home set cap, locks the standalone designs the new set adopts and returns how
+   * many it adopted. The set is one unit (a member design is no unit of its own) and every adopted standalone design stops being one, so the
+   * check is `used - adopted + 1 <= limit`: adopting at a full quota passes. Same QUOTA_EXCEEDED as `assertUser('design.create')`.
+   */
+  async assertDesignUnitCreate(userId: string, tx: Prisma.TransactionClient, inLock: () => Promise<number>): Promise<void> {
+    await this.withUserLock(userId, tx, async (db) => {
+      const adopted = await inLock();
+      const sub = await this.activeSubscription(userId, db);
+      const used = await this.countDesignUnits(userId, db);
+      this.check('design.create', { used: used - adopted + 1, limit: sub.plan.designQuota });
     });
   }
 
@@ -343,6 +359,18 @@ export class EntitlementsService {
                      LEFT JOIN building_units bu ON bu.home_id = s.home_id
        WHERE r.user_id = ${userId} AND r.deleted_at IS NULL AND r.is_template = false`;
     return row?.n ?? 0;
+  }
+
+  /**
+   * P3-7 Rev 4: `designs.used` counts units: every live design that is not a member of a set, plus every live set of a live home (a set is
+   * one unit with or without members; a member design adds nothing, and neither does a set of a deleted home).
+   */
+  private async countDesignUnits(userId: string, db: Prisma.TransactionClient): Promise<number> {
+    const [standalone, sets] = await Promise.all([
+      db.design.count({ where: { userId, deletedAt: null, homeDesignId: null } }),
+      db.homeDesign.count({ where: { userId, deletedAt: null, home: { deletedAt: null } } }),
+    ]);
+    return standalone + sets;
   }
 
   private async activeSubscription(userId: string, db: Prisma.TransactionClient, now = new Date(), attempt = 0): Promise<

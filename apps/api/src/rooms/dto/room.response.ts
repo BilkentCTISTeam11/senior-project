@@ -54,6 +54,7 @@ export class DesignResponse implements DesignView {
   @ApiProperty() id!: string;
   @ApiProperty() roomId!: string;
   @ApiProperty({ type: String, nullable: true, description: 'P3-0: home of the room\'s space.' }) homeId!: string | null;
+  @ApiProperty({ type: String, nullable: true, format: 'uuid', description: 'P3-7: the home design set this design is a member of; null for a standalone design.' }) homeDesignId!: string | null;
   @ApiProperty() name!: string;
   @ApiProperty() version!: number;
   @ApiProperty() itemCount!: number;

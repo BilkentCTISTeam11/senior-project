@@ -214,6 +214,8 @@ export interface DesignView {
   roomId: string;
   /** P3-0: the home of the room's space; null only for designs of legacy rooms without an owner. */
   homeId: string | null;
+  /** P3-7: the home design set this design is a member of; null for a standalone design. */
+  homeDesignId: string | null;
   name: string;
   version: number;
   itemCount: number;
@@ -1483,6 +1485,7 @@ export class DesignsService {
       id: d.id,
       roomId: d.roomId,
       homeId: d.homeId,
+      homeDesignId: d.homeDesignId,
       name: d.name,
       version: d.version,
       itemCount: d.itemCount,

@@ -3325,6 +3325,65 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/home-designs/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One design set with its member designs (slim: no scenes) */
+        get: operations["HomeDesignsController_get_v1"];
+        put?: never;
+        post?: never;
+        /** Delete a design set and its member designs (soft delete) */
+        delete: operations["HomeDesignsController_remove_v1"];
+        options?: never;
+        head?: never;
+        /** Rename a design set */
+        patch: operations["HomeDesignsController_rename_v1"];
+        trace?: never;
+    };
+    "/api/v1/home-designs/{id}/contents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Scan furniture boxes of one level with this set’s member edits applied, with an ETag
+         * @description Same wire body as `GET /homes/:id/contents`, but a room’s `capturedEdits` come from THIS set’s member design (a room without a member shows the raw scan, not another design of the room). No design-item boxes yet. The ETag covers the room and member versions of this set only (its own recipe version); `If-None-Match` answers 304. Owner only; a foreign set or a level of another home is 404.
+         */
+        get: operations["HomeDesignsController_contents_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/home-designs/{id}/members/{roomId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Ensure the room has a design in this set (idempotent)
+         * @description Answers the room’s live member design of the set, creating an empty one when there is none (what "Tasarla" calls before opening `/editor/<designId>`). Adds no quota unit. The room must be a live room of the set’s home, else 404. Two racing calls give one member.
+         */
+        put: operations["HomeDesignsController_ensureMember_v1"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/homes": {
         parameters: {
             query?: never;
@@ -3469,6 +3528,27 @@ export interface paths {
         get: operations["HomesController_contents_v1"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/homes/{id}/designs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The live design sets of a home, oldest first, each with its member designs (slim: no scenes) */
+        get: operations["HomeDesignsController_list_v1"];
+        put?: never;
+        /**
+         * Create a home design set (one quota unit)
+         * @description A set is ONE design right with or without members. `adopt: LATEST` moves each live room’s newest standalone design of this home into the set (they stop being separate units, so it works at a full quota); `NONE` (default) makes an empty set. 403 QUOTA_EXCEEDED over the plan’s design quota, 422 HOME_LIMIT beyond 5 live sets per home.
+         */
+        post: operations["HomeDesignsController_create_v1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7039,6 +7119,16 @@ export interface components {
             /** @example bedroom-small */
             templateKey: string;
         };
+        CreateHomeDesignDto: {
+            /**
+             * @description `LATEST` moves each live room’s newest standalone design of this home into the set (they stop being separate quota units); `NONE` (default) creates an empty set.
+             * @default NONE
+             * @enum {string}
+             */
+            adopt: "LATEST" | "NONE";
+            /** @description The set’s name ("Yaz", "Kış") */
+            name: string;
+        };
         CreateLevelDto: {
             /**
              * Format: date-time
@@ -7640,6 +7730,11 @@ export interface components {
             /** Format: date-time */
             createdAt: string;
             features: components["schemas"]["DesignFeaturesResponse"];
+            /**
+             * Format: uuid
+             * @description P3-7: the home design set this design is a member of; null for a standalone design.
+             */
+            homeDesignId: string | null;
             /** @description P3-0: home of the room's space. */
             homeId: string | null;
             id: string;
@@ -7702,6 +7797,11 @@ export interface components {
         DesignResponse: {
             /** Format: date-time */
             createdAt: string;
+            /**
+             * Format: uuid
+             * @description P3-7: the home design set this design is a member of; null for a standalone design.
+             */
+            homeDesignId: string | null;
             /** @description P3-0: home of the room's space. */
             homeId: string | null;
             id: string;
@@ -8000,6 +8100,42 @@ export interface components {
             role: number;
             /** @description Non-finite or zero size, and objects that failed validation */
             size: number;
+        };
+        HomeDesignMemberResponse: {
+            /**
+             * Format: uuid
+             * @description The member design (open it with /editor/<designId>)
+             */
+            designId: string;
+            itemCount: number;
+            /** Format: uuid */
+            roomId: string;
+            /**
+             * Format: uuid
+             * @description The room’s home space
+             */
+            spaceId: string;
+            thumbnailUrl: string | null;
+            /** Format: date-time */
+            updatedAt: string;
+            /** @description The design’s version (compare-and-set base of a write) */
+            version: number;
+        };
+        HomeDesignResponse: {
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: uuid */
+            homeId: string;
+            /** Format: uuid */
+            id: string;
+            /** @description Live member designs of live rooms, by room creation; rooms without a member are not listed (no scenes in this answer) */
+            members: components["schemas"]["HomeDesignMemberResponse"][];
+            name: string;
+            /**
+             * Format: date-time
+             * @description Moves on a rename only; a member save does not move it
+             */
+            updatedAt: string;
         };
         HomeDetailResponse: {
             connections: components["schemas"]["HomeConnectionResponse"][];
@@ -9812,6 +9948,9 @@ export interface components {
             reasonCode?: "DOCUMENTS_MISSING" | "DOCUMENTS_INVALID" | "INFO_MISMATCH" | "LOCATION_UNVERIFIED" | "FRAUD_SUSPECTED" | "CUSTOMER_COMPLAINTS" | "MISLEADING" | "SPAM" | "ABUSIVE" | "PERSONAL_DATA" | "OFF_TOPIC" | "COPYRIGHT" | "QUALITY" | "POLICY_VIOLATION" | "RESOLVED" | "OTHER";
         };
         RenameDto: {
+            name: string;
+        };
+        RenameHomeDesignDto: {
             name: string;
         };
         ReorderBuildingLevelsDto: {
@@ -16965,6 +17104,172 @@ export interface operations {
             };
         };
     };
+    HomeDesignsController_get_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeDesignResponse"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    HomeDesignsController_remove_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    HomeDesignsController_rename_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RenameHomeDesignDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeDesignResponse"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    HomeDesignsController_contents_v1: {
+        parameters: {
+            query: {
+                /** @description A level of this home */
+                levelId: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeContentsResponse"];
+                };
+            };
+            /** @description Not modified (If-None-Match matches the ETag) */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    HomeDesignsController_ensureMember_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                roomId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeDesignMemberResponse"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     HomesController_list_v1: {
         parameters: {
             query?: never;
@@ -17431,6 +17736,94 @@ export interface operations {
                 content?: never;
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    HomeDesignsController_list_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeDesignResponse"][];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    HomeDesignsController_create_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateHomeDesignDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeDesignResponse"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description QUOTA_EXCEEDED */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description HOME_LIMIT: at most 5 live sets per home */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

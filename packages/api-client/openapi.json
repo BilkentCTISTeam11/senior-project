@@ -5089,6 +5089,29 @@
         ],
         "type": "object"
       },
+      "CreateHomeDesignDto": {
+        "properties": {
+          "adopt": {
+            "default": "NONE",
+            "description": "`LATEST` moves each live room’s newest standalone design of this home into the set (they stop being separate quota units); `NONE` (default) creates an empty set.",
+            "enum": [
+              "LATEST",
+              "NONE"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "description": "The set’s name (\"Yaz\", \"Kış\")",
+            "maxLength": 80,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
       "CreateLevelDto": {
         "properties": {
           "baseUpdatedAt": {
@@ -7270,6 +7293,14 @@
           "features": {
             "$ref": "#/components/schemas/DesignFeaturesResponse"
           },
+          "homeDesignId": {
+            "description": "P3-7: the home design set this design is a member of; null for a standalone design.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "homeId": {
             "description": "P3-0: home of the room's space.",
             "type": [
@@ -7314,6 +7345,7 @@
           "id",
           "roomId",
           "homeId",
+          "homeDesignId",
           "name",
           "version",
           "itemCount",
@@ -7454,6 +7486,14 @@
             "format": "date-time",
             "type": "string"
           },
+          "homeDesignId": {
+            "description": "P3-7: the home design set this design is a member of; null for a standalone design.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "homeId": {
             "description": "P3-0: home of the room's space.",
             "type": [
@@ -7495,6 +7535,7 @@
           "id",
           "roomId",
           "homeId",
+          "homeDesignId",
           "name",
           "version",
           "itemCount",
@@ -8419,6 +8460,91 @@
           "footprint",
           "outside",
           "aboveCeiling"
+        ],
+        "type": "object"
+      },
+      "HomeDesignMemberResponse": {
+        "properties": {
+          "designId": {
+            "description": "The member design (open it with /editor/<designId>)",
+            "format": "uuid",
+            "type": "string"
+          },
+          "itemCount": {
+            "type": "number"
+          },
+          "roomId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "spaceId": {
+            "description": "The room’s home space",
+            "format": "uuid",
+            "type": "string"
+          },
+          "thumbnailUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "version": {
+            "description": "The design’s version (compare-and-set base of a write)",
+            "type": "number"
+          }
+        },
+        "required": [
+          "roomId",
+          "spaceId",
+          "designId",
+          "version",
+          "itemCount",
+          "updatedAt",
+          "thumbnailUrl"
+        ],
+        "type": "object"
+      },
+      "HomeDesignResponse": {
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "homeId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "members": {
+            "description": "Live member designs of live rooms, by room creation; rooms without a member are not listed (no scenes in this answer)",
+            "items": {
+              "$ref": "#/components/schemas/HomeDesignMemberResponse"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "description": "Moves on a rename only; a member save does not move it",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "homeId",
+          "name",
+          "members",
+          "createdAt",
+          "updatedAt"
         ],
         "type": "object"
       },
@@ -15288,6 +15414,19 @@
       "RenameDto": {
         "properties": {
           "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "RenameHomeDesignDto": {
+        "properties": {
+          "name": {
+            "maxLength": 80,
+            "minLength": 1,
             "type": "string"
           }
         },
@@ -29607,6 +29746,268 @@
         ]
       }
     },
+    "/api/v1/home-designs/{id}": {
+      "delete": {
+        "operationId": "HomeDesignsController_remove_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Delete a design set and its member designs (soft delete)",
+        "tags": [
+          "home-designs"
+        ]
+      },
+      "get": {
+        "operationId": "HomeDesignsController_get_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeDesignResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "One design set with its member designs (slim: no scenes)",
+        "tags": [
+          "home-designs"
+        ]
+      },
+      "patch": {
+        "operationId": "HomeDesignsController_rename_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenameHomeDesignDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeDesignResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Rename a design set",
+        "tags": [
+          "home-designs"
+        ]
+      }
+    },
+    "/api/v1/home-designs/{id}/contents": {
+      "get": {
+        "description": "Same wire body as `GET /homes/:id/contents`, but a room’s `capturedEdits` come from THIS set’s member design (a room without a member shows the raw scan, not another design of the room). No design-item boxes yet. The ETag covers the room and member versions of this set only (its own recipe version); `If-None-Match` answers 304. Owner only; a foreign set or a level of another home is 404.",
+        "operationId": "HomeDesignsController_contents_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "A level of this home",
+            "in": "query",
+            "name": "levelId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeContentsResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "304": {
+            "description": "Not modified (If-None-Match matches the ETag)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Scan furniture boxes of one level with this set’s member edits applied, with an ETag",
+        "tags": [
+          "home-designs"
+        ]
+      }
+    },
+    "/api/v1/home-designs/{id}/members/{roomId}": {
+      "put": {
+        "description": "Answers the room’s live member design of the set, creating an empty one when there is none (what \"Tasarla\" calls before opening `/editor/<designId>`). Adds no quota unit. The room must be a live room of the set’s home, else 404. Two racing calls give one member.",
+        "operationId": "HomeDesignsController_ensureMember_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "roomId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeDesignMemberResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Ensure the room has a design in this set (idempotent)",
+        "tags": [
+          "home-designs"
+        ]
+      }
+    },
     "/api/v1/homes": {
       "get": {
         "operationId": "HomesController_list_v1",
@@ -30299,6 +30700,140 @@
         "summary": "Furniture boxes of the placed rooms of one level (captured objects after the latest design’s edits), with an ETag",
         "tags": [
           "homes"
+        ]
+      }
+    },
+    "/api/v1/homes/{id}/designs": {
+      "get": {
+        "operationId": "HomeDesignsController_list_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/HomeDesignResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The live design sets of a home, oldest first, each with its member designs (slim: no scenes)",
+        "tags": [
+          "home-designs"
+        ]
+      },
+      "post": {
+        "description": "A set is ONE design right with or without members. `adopt: LATEST` moves each live room’s newest standalone design of this home into the set (they stop being separate units, so it works at a full quota); `NONE` (default) makes an empty set. 403 QUOTA_EXCEEDED over the plan’s design quota, 422 HOME_LIMIT beyond 5 live sets per home.",
+        "operationId": "HomeDesignsController_create_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateHomeDesignDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeDesignResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "QUOTA_EXCEEDED"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "HOME_LIMIT: at most 5 live sets per home"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create a home design set (one quota unit)",
+        "tags": [
+          "home-designs"
         ]
       }
     },

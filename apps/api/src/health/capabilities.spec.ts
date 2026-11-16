@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CATALOG_CAPABILITIES } from './capabilities';
+import { CATALOG_CAPABILITIES, HOME_DESIGN_CAPABILITY_PUBLISHED } from './capabilities';
 
 describe('CATALOG_CAPABILITIES', () => {
   it('lists well-formed unique keys', () => {
@@ -35,5 +35,10 @@ describe('CATALOG_CAPABILITIES', () => {
 
   it('reports the home exterior of P3-9 S5 (`exterior` on PATCH and GET /homes/:id)', () => {
     expect(CATALOG_CAPABILITIES).toContain('home-exterior@1');
+  });
+
+  it('does NOT publish home-design@1 until P3-7 S1-S4 have all landed (Rev 4)', () => {
+    expect(HOME_DESIGN_CAPABILITY_PUBLISHED).toBe(false);
+    expect(CATALOG_CAPABILITIES).not.toContain('home-design@1');
   });
 });
