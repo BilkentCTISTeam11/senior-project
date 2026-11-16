@@ -8,10 +8,10 @@
 import type { PlacedItem, Vec2 } from '@keyif/scene-schema';
 import { convexPolygonsOverlap, footprintCorners, placedItemRotationY, type Footprint } from './geometry';
 import { BED_HEAD_ZONE_OFFSET, beddingLayerOf, softSeatFraction, softSeatSupport } from './softHost';
-import { itemSurfaceSupport, surfaceGuestBase, type SurfaceSpot } from './surfacePlacement';
+import { guestBaseY, itemSurfaceSupport, surfaceGuestFootprintOf, type SurfaceSpot } from './surfacePlacement';
+import { drapeDownOf, drapeOf, supportDimsOf } from './drape';
 import { surfaceSupport } from './surfaceSupport';
 import type { ProductDims } from './validation';
-import { footprintOf } from './validation';
 
 /** `match`: the largest member that fits (duvet, bedspread). `fitDown`: keep the chosen member while it fits, never upsize (pillow, throw). */
 export type BeddingMode = 'match' | 'fitDown';
@@ -32,16 +32,18 @@ export function beddingFitMode(categorySlug: string | undefined | null): Bedding
  * The host-local (x, z) centre where a bedding guest rests on a soft host whose guest list includes the guest's bedding category
  * (a bed, a cot, a sofa for a throw); null otherwise. Duvet, bedspread and throw: foot edge (local +Z) at the host bbox +Z end.
  * Pillow: head edge (local -Z) at the bbox -Z end plus `BED_HEAD_ZONE_OFFSET`. Always centred across.
+ * 66-E E2: for a draped guest the SUPPORT foot edge is at the host bbox end, so the (outer bbox) centre is `+foot` further
+ * (`host.depth/2 - depth/2 + foot`); a folded guest is passed with its folded dims (`itemDims`) and has no drape.
  */
 export function beddingSpotLocal(
   hostDims: Pick<ProductDims, 'width' | 'depth' | 'softHostGuests'>,
-  guestDims: Pick<ProductDims, 'depth' | 'categorySlug'>,
+  guestDims: Pick<ProductDims, 'depth' | 'categorySlug' | 'drape'>,
 ): { x: number; z: number } | null {
   const slug = guestDims.categorySlug;
   if (beddingLayerOf(slug) === null || !hostDims.softHostGuests?.includes(slug!)) return null;
   return slug === 'yastik'
     ? { x: 0, z: -hostDims.depth / 2 + BED_HEAD_ZONE_OFFSET + guestDims.depth / 2 }
-    : { x: 0, z: hostDims.depth / 2 - guestDims.depth / 2 };
+    : { x: 0, z: hostDims.depth / 2 - guestDims.depth / 2 + (drapeOf(guestDims)?.foot ?? 0) };
 }
 
 /**
@@ -64,7 +66,7 @@ export function beddingSpot(
   const z = host.position.z - local.x * s + local.z * c;
   const probe = { ...guest, rotationY, position: { x, y: 0, z } };
   const result = itemSurfaceSupport(host, hostDims, probe, guestDims, polygon);
-  return result.supported ? { hostId: host.id, position: { x, y: surfaceGuestBase(result.topY), z }, rotationY } : null;
+  return result.supported ? { hostId: host.id, position: { x, y: guestBaseY(result.topY, guestDims, guest), z }, rotationY } : null;
 }
 
 const FIT_EPSILON = 1e-9;
@@ -74,7 +76,9 @@ const area = (d: Pick<ProductDims, 'width' | 'depth'>) => d.width * d.depth;
 function fitsHost(host: ProductDims, member: ProductDims): boolean {
   const spot = beddingSpotLocal(host, member) ?? { x: 0, z: 0 }; // a host that does not list it: the centre, the most permissive spot
   const hostFp: Footprint = { cx: 0, cz: 0, width: host.width, depth: host.depth, rotationY: 0 };
-  const guestFp: Footprint = { cx: spot.x, cz: spot.z, width: member.width, depth: member.depth, rotationY: 0 };
+  // 66-E E2: a draped member is judged on its support footprint (`spot` is the outer bbox centre).
+  const memberSupport = supportDimsOf(member);
+  const guestFp: Footprint = { cx: spot.x, cz: spot.z - (drapeOf(member)?.foot ?? 0) / 2, width: memberSupport.width, depth: memberSupport.depth, rotationY: 0 };
   const fraction = softSeatFraction(host, 'FLOOR', member);
   const support = fraction !== null
     ? softSeatSupport(hostFp, 0, host.height, fraction, guestFp)
@@ -157,5 +161,7 @@ export function beddingLayerItemOf(
   dims: ProductDims,
   polygon: readonly Vec2[],
 ): BeddingLayerItem {
-  return { footprint: footprintOf(item, dims, polygon), categorySlug: dims.categorySlug, height: dims.height, y: item.position.y };
+  // 66-E E2: `y` is the rest plane and `height` the cover's thickness above it, so `y + height` is the top either way.
+  const down = drapeDownOf(item, dims);
+  return { footprint: surfaceGuestFootprintOf(item, dims, polygon), categorySlug: dims.categorySlug, height: dims.height - down, y: item.position.y + down };
 }

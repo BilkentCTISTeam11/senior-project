@@ -283,3 +283,32 @@ describe('CV3-01a item size guard', () => {
     expect(hits('fetchProductsBatch([item.productId])')).toBe(0); // an array literal, not a lookup
   });
 });
+
+/**
+ * 66-E E2: `itemDims` trusts the type of its first argument to carry `fold` (optional, so a narrower object would compile and
+ * silently judge a folded guest on its draped dims). No caller may pass an object literal without `fold` (or a spread), and no
+ * source declares a `Pick<PlacedItem, ...>` with `'productId'`, `'config'` and `'params'` but without `'fold'`.
+ */
+function foldGaps(): string[] {
+  const gaps: string[] = [];
+  const LITERAL = /\bitemDims\(\s*\{([^}]*)\}/g;
+  const PICK = /Pick<PlacedItem,\s*([^>]*)>/g;
+  for (const root of ROOTS)
+    for (const path of sources(join(REPO, root))) {
+      const file = relative(REPO, path).split('\\').join('/');
+      const text = readFileSync(path, 'utf8');
+      for (const m of text.matchAll(LITERAL)) if (!/\bfold\b|\.\.\./.test(m[1]!)) gaps.push(`${file} | itemDims({${m[1]}})`);
+      for (const m of text.matchAll(PICK)) if (/'productId'/.test(m[1]!) && /'config'/.test(m[1]!) && /'params'/.test(m[1]!) && !/'fold'/.test(m[1]!)) gaps.push(`${file} | Pick<PlacedItem, ${m[1]!.trim()}>`);
+    }
+  return gaps.sort();
+}
+
+describe('66-E E2 itemDims fold guard', () => {
+  it('has no itemDims caller or item type that would ignore `fold`', () => {
+    expect(foldGaps()).toEqual([]);
+  });
+  it('the item argument type of itemDims names `fold`', () => {
+    const text = readFileSync(join(REPO, 'packages/scene-engine/src/itemDims.ts'), 'utf8');
+    expect(text).toMatch(/item: Pick<PlacedItem, 'productId' \| 'config' \| 'params' \| 'fold'>/);
+  });
+});

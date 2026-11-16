@@ -214,7 +214,12 @@ export function recessGeometry(
     return { supported: false, reason: 'recess-clearance' };
   const cutout = recessCutoutOf(guest, guestDims, topY, guestFp.rotationY);
   if (!cutout) return { supported: false, reason: 'cutout-size' };
-  return { supported: true, topY, baseY: topY - depth, cutout };
+  return { supported: true, topY, baseY: recessGuestBase(topY, depth), cutout };
+}
+
+/** Base-height policy of a recessed guest (CV2-09a2): `depth` below the top. Every other guest uses `guestBaseY` (`surfacePlacement.ts`). */
+export function recessGuestBase(topY: number, depth: number): number {
+  return topY - depth;
 }
 
 /** Whether two full recessed footprints intersect with positive area (edge contact is allowed). */

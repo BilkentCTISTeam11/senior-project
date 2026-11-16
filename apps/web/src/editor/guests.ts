@@ -3,7 +3,6 @@ import {
   beddingLayersDiffer,
   convexPolygonsOverlap,
   footprintCorners,
-  footprintOf,
   hostAcceptsGuest,
   hostCarriesGuest,
   isRecessGuest,
@@ -11,6 +10,7 @@ import {
   itemSurfaceSupport,
   placedItemRotationY,
   productDimsOf,
+  surfaceGuestFootprintOf,
   type ProductDims,
 } from '@keyif/scene-engine';
 import type { EditorProduct } from './editor.api';
@@ -134,7 +134,7 @@ export function onTopSpot(
   // 66-D: a sibling of another bedding layer (a duvet under a pillow) is free space: they overlap by design.
   const occupied = siblings
     .filter(({ dims }) => !beddingLayersDiffer(guestDims, dims))
-    .map(({ item, dims }) => footprintCorners(footprintOf(item, dims, polygon)));
+    .map(({ item, dims }) => footprintCorners(surfaceGuestFootprintOf(item, dims, polygon)));
   const c = Math.cos(rotationY),
     s = Math.sin(rotationY);
   const nx = Math.min(GRID_MAX, Math.max(GRID_MIN, Math.ceil(hostDims.width / PITCH)));
@@ -151,13 +151,9 @@ export function onTopSpot(
     const x = host.position.x + cell.lx * c + cell.lz * s;
     const z = host.position.z - cell.lx * s + cell.lz * c;
     const probe: PlacedItem = { ...guest, anchor: 'SURFACE', parentItemId: host.id, rotationY, position: { x, y: 0, z } };
-    const corners = footprintCorners({
-      cx: x,
-      cz: z,
-      width: guestDims.width + 2 * SIBLING_GAP,
-      depth: guestDims.depth + 2 * SIBLING_GAP,
-      rotationY,
-    });
+    // 66-E E2: the probe is the guest's support footprint (a draped duvet's skirt may overhang a sibling's space) plus the gap.
+    const support = surfaceGuestFootprintOf(probe, guestDims, polygon);
+    const corners = footprintCorners({ ...support, width: support.width + 2 * SIBLING_GAP, depth: support.depth + 2 * SIBLING_GAP });
     if (occupied.some((other) => convexPolygonsOverlap(corners, other))) continue;
     const result = itemSurfaceSupport(host, hostDims, probe, guestDims, polygon);
     if (result.supported) return { position: { x, y: layeredBase(result, probe, guestDims, siblings, polygon), z }, rotationY };

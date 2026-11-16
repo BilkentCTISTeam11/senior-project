@@ -98,6 +98,11 @@ export function drapeOf(dims: { drape?: DrapeMeta | null } | null | undefined): 
   return dims?.drape ?? null;
 }
 
+/** How far (m) the item's rest plane lies above its position y: the drape's `down` for a draped guest, 0 for a folded or non-drape one. */
+export function drapeDownOf(item: Pick<PlacedItem, 'fold'>, dims: { drape?: DrapeMeta | null } | null | undefined): number {
+  return item.fold === true ? 0 : (drapeOf(dims)?.down ?? 0);
+}
+
 /** The support footprint size (the cover's outline at its rest plane); the dims' own size when there is no drape. */
 export function supportDimsOf(dims: { width: number; depth: number; drape?: DrapeMeta | null }): { width: number; depth: number } {
   const drape = drapeOf(dims);
@@ -111,13 +116,14 @@ export function supportDimsOf(dims: { width: number; depth: number; drape?: Drap
  * content and its draped sibling state is one toggle away, so the scene needs both keys.
  */
 export function drapedBeddingItemIds(
-  scene: { items: readonly Pick<PlacedItem, 'id' | 'productId' | 'anchor' | 'config' | 'params'>[] },
+  scene: { items: readonly Pick<PlacedItem, 'id' | 'productId' | 'anchor' | 'config' | 'params' | 'fold'>[] },
   dimsById: ReadonlyMap<string, ProductDims>,
 ): Set<string> {
   const ids = new Set<string>();
   for (const item of scene.items) {
     if (item.anchor !== 'SURFACE') continue;
-    const dims = itemDims(item, dimsById);
+    // The folded state is judged on the draped sibling's metadata (see above), so the lookup ignores `fold`.
+    const dims = itemDims({ ...item, fold: false }, dimsById);
     if (dims && drapeOf(dims) !== null && beddingLayerOf(dims.categorySlug) === 0) ids.add(item.id);
   }
   return ids;

@@ -12,7 +12,7 @@ import { isRecessGuest, recessGeometry } from '../recessPlacement';
 import { snapFootprintToWalls } from '../snap';
 import { angleError, besidePoint, CURTAIN_STRIP_LARGE_M2, curtainStandoff, curtainStrips, f3Target, pointPinned, reachesWindow } from './scoring';
 import { structureFaces } from '../structures';
-import { itemSurfaceSupport, surfaceSpot } from '../surfacePlacement';
+import { guestBaseY, itemSurfaceSupport, surfaceSpot } from '../surfacePlacement';
 import { footprintOf, productKind } from '../validation';
 import { alongWall, nearestMountWall, wallMountPoint } from '../wallMount';
 import { aimAlong, namedWallOf, PAIR_OFFSETS, pairGeometry, preferredFacingAngle, wallFacePoint, type EffectiveRelation } from './effective';
@@ -459,7 +459,7 @@ function* generate(
           } else {
             const support = itemSurfaceSupport(host, hostDims, probe, dims, polygon);
             if (!support.supported) continue;
-            y = support.topY;
+            y = guestBaseY(support.topY, dims, probe);
           }
           const candidate = unique({ item: { ...probe, position: { x, y, z } } });
           if (candidate) yield candidate;

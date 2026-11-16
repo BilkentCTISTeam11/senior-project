@@ -81,7 +81,7 @@ import { RUN_GEOMETRIC_CODES, runIssues } from './runs/issues';
 import { runParts, type RunPartsResult } from './runs/parts';
 import { itemWallSegment } from './runs/walls';
 import type { RunsLayout } from './runs/types';
-import type { DrapeMeta, FoldMeta } from './drape';
+import { drapeOf, supportDimsOf, type DrapeMeta, type FoldMeta } from './drape';
 
 export const CAPTURED_OBSTACLE_MAX_BOTTOM = 1.0;
 export const CAPTURED_FLOOR_TOUCH = 0.15;
@@ -502,6 +502,24 @@ export function footprintOf(
     depth: dims.depth,
     rotationY: placedItemRotationY(item, polygon),
   };
+}
+
+/**
+ * 66-E E2: the footprint a SURFACE guest with a drape occupies on its host: the support footprint (`width - 2 side`, `depth - foot`
+ * from `supportDimsOf`), its centre shifted `-foot/2` along the item's own +Z (the `footprintCorners` convention). In every other
+ * case (no drape, a folded guest, a non-SURFACE item) it equals `footprintOf`, which stays the outer bbox at the item position.
+ */
+export function supportFootprintOf(
+  item: SceneDocument['items'][number],
+  dims: ProductDims,
+  polygon: readonly Vec2[],
+): Footprint {
+  const fp = footprintOf(item, dims, polygon);
+  const drape = item.anchor === 'SURFACE' && item.fold !== true ? drapeOf(dims) : null;
+  if (!drape) return fp;
+  const { width, depth } = supportDimsOf(dims);
+  const shift = -drape.foot / 2;
+  return { ...fp, width, depth, cx: fp.cx + shift * Math.sin(fp.rotationY), cz: fp.cz + shift * Math.cos(fp.rotationY) };
 }
 
 /** One resolved item of the per-item checks. */
@@ -977,7 +995,8 @@ function placedEntryOf(
 ): PlacedEntry | null {
   const dims = itemDims(item, products);
   if (!dims) return null;
-  const fp = footprintOf(item, dims, polygon);
+  // 66-E E2: a draped SURFACE guest is judged on its support footprint (boundary, frames, structures, overlap, clearance).
+  const fp = supportFootprintOf(item, dims, polygon);
   return { id: item.id, dims, fp, corners: footprintCorners(fp), anchor: item.anchor, item };
 }
 

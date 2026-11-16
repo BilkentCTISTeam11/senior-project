@@ -6,10 +6,10 @@ import {
   beddingSpot,
   convexPolygonsOverlap,
   footprintCorners,
-  footprintOf,
   itemSurfaceSupport,
   pickFittingMember,
   productDimsOf,
+  surfaceGuestFootprintOf,
   type ProductDims,
 } from '@keyif/scene-engine';
 import type { EditorProduct } from './editor.api';
@@ -116,9 +116,9 @@ export function beddingOnTopSpot(
   const spot = beddingLayerOf(guestDims.categorySlug) === null ? null : beddingSpot(host, hostDims, guest, guestDims, polygon);
   if (spot) {
     const placed: PlacedItem = { ...guest, position: spot.position, rotationY: spot.rotationY };
-    const corners: Vec2[] = footprintCorners(footprintOf(placed, guestDims, polygon));
+    const corners: Vec2[] = footprintCorners(surfaceGuestFootprintOf(placed, guestDims, polygon));
     const clear = !siblings.some(
-      (sibling) => !beddingLayersDiffer(guestDims, sibling.dims) && convexPolygonsOverlap(corners, footprintCorners(footprintOf(sibling.item, sibling.dims, polygon))),
+      (sibling) => !beddingLayersDiffer(guestDims, sibling.dims) && convexPolygonsOverlap(corners, footprintCorners(surfaceGuestFootprintOf(sibling.item, sibling.dims, polygon))),
     );
     if (clear) {
       // An upper layer rests on the lower layers under its spot.

@@ -6,6 +6,7 @@
  * keyed by `productId`.
  */
 import type { PlacedItem, PlacedItemConfig } from '@keyif/scene-schema';
+import type { FoldMeta } from './drape';
 import { geometricSize, type GeometricSize, type ProductWithBounds } from './geometricSize';
 import { paramDimsOfProduct, stretchOf, type ParamDims } from './paramQuant';
 import { withRootGeometry, type RecessRootGeometryMap } from './recessPlacement';
@@ -58,12 +59,17 @@ export function effectiveProduct<P extends ProductWithBounds>(item: ConfiguredIt
 
 /** The engine dims of one item from a productId-keyed catalogue (`ProductDims`, `FixtureDims`, ...). */
 export function itemDims<D extends GeometricSize>(
-  item: Pick<PlacedItem, 'productId' | 'config' | 'params'>,
+  item: Pick<PlacedItem, 'productId' | 'config' | 'params' | 'fold'>,
   catalogue: ReadonlyMap<string, D>,
 ): D | undefined {
   const dims = catalogue.get(item.productId);
   if (!dims) return dims;
   if (item.config) return { ...dims, ...sizeOf(item.config), heightMap: null };
+  // 66-E E2: a folded guest occupies the folded bounds and has no drape (the folded model is a different, flat shape).
+  if (item.fold === true) {
+    const { fold, drape: _drape, ...rest } = dims as D & { fold?: FoldMeta; drape?: unknown };
+    if (fold) return { ...rest, width: fold.width, depth: fold.depth, height: fold.height, heightMap: null, fold } as unknown as D;
+  }
   // CV2-16e0b: the stretched size (clamped and snapped through the spec); the height map describes the default shape.
   const stretch = item.params ? stretchOf(dims as D & ParamDims, item.params) : null;
   return stretch ? { ...dims, [stretch.axis]: stretch.value, heightMap: null } : dims;

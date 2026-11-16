@@ -17,7 +17,7 @@ import { ceilingRecessGeometry, type CeilingClearanceDetails } from './recessCei
 import { isCeilingRecessGuest, isRecessGuest, recessPlacement, type RecessRootGeometryMap } from './recessPlacement';
 import { surfaceHostOf, surfaceItemIndex } from './surfaceBindings';
 import { beddingLayerOf } from './softHost';
-import { itemSurfaceSupport, surfaceGuestBase } from './surfacePlacement';
+import { guestBaseY, itemSurfaceSupport } from './surfacePlacement';
 import { SURFACE_BASE_TOLERANCE } from './surfaceSupport';
 import { deriveRuns } from './runs/layout';
 import { runOwnedPredicate } from './runs/frame';
@@ -67,7 +67,7 @@ export function resupportGuests(
       if (placement.supported) y = placement.baseY;
     } else if (!gd.recessPlacementReason) {
       const support = itemSurfaceSupport(host, hd, guest, gd, room.floorPolygon);
-      if (support.supported) y = surfaceGuestBase(support.topY);
+      if (support.supported) y = guestBaseY(support.topY, gd, guest);
     }
     if (y === null || Math.abs(y - guest.position.y) <= SURFACE_BASE_TOLERANCE) return guest;
     changed = true;
@@ -86,7 +86,7 @@ export function resupportGuests(
     if (!host || !hd) continue;
     const support = itemSurfaceSupport(host, hd, guest, gd, room.floorPolygon);
     if (!support.supported) continue;
-    const seat = surfaceGuestBase(support.topY);
+    const seat = guestBaseY(support.topY, gd, guest);
     const lower = current
       .filter((sibling) => sibling.id !== guest.id && sibling.parentItemId === host.id && sibling.anchor === 'SURFACE')
       .flatMap((sibling) => {

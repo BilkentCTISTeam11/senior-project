@@ -6,7 +6,7 @@ import {
   isLowerBeddingLayer,
   itemDims,
   itemSurfaceSupport,
-  surfaceGuestBase,
+  guestBaseY,
   type ProductDims,
   type SurfaceSupport,
 } from '@keyif/scene-engine';
@@ -27,7 +27,7 @@ export function layeredBase(
   siblings: readonly Sibling[],
   polygon: readonly Vec2[],
 ): number {
-  const seat = surfaceGuestBase(support.topY);
+  const seat = guestBaseY(support.topY, guestDims, guest);
   if ((beddingLayerOf(guestDims.categorySlug) ?? 0) === 0) return seat;
   const lower = siblings
     .filter((sibling) => isLowerBeddingLayer(guestDims.categorySlug, sibling.dims.categorySlug))
@@ -58,7 +58,7 @@ export function layeredGuestBase(
   dims: ReadonlyMap<string, ProductDims>,
   polygon: readonly Vec2[],
 ): number {
-  if ((beddingLayerOf(guestDims.categorySlug) ?? 0) === 0) return surfaceGuestBase(support.topY);
+  if ((beddingLayerOf(guestDims.categorySlug) ?? 0) === 0) return guestBaseY(support.topY, guestDims, guest);
   return layeredBase(support, guest, guestDims, siblingsOn(items, hostId, guest.id, dims), polygon);
 }
 

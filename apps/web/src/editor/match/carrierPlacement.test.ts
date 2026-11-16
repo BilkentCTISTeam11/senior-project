@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { rectangularRoomPolygon, type CapturedObject, type PlacedItem, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
-import { clampSurfaceGuest, hostAcceptsGuest, itemSurfaceSupport, surfaceGuestBase, productDimsOf, type ProductDims } from '@keyif/scene-engine';
+import { clampSurfaceGuest, guestBaseY, hostAcceptsGuest, itemSurfaceSupport, productDimsOf, type ProductDims } from '@keyif/scene-engine';
 import type { EditorProduct } from '../editor.api';
 import { useEditorStore } from '../editor.store';
 import { HANDLED_TTL_MS, keyPlaced, markHandoffHandled, markKeyPlaced, pendingKeyId, readPendingEntries, resetPendingStorageForTests, writePendingEntries } from '../pendingPlacements';
@@ -61,7 +61,7 @@ function engineDeps(products: EditorProduct[], r: RoomDocument) {
       const hd = dims.get(host.productId)!, gd = dims.get(guest.productId)!;
       const proposed = clampSurfaceGuest(host, hd, guest, gd, r.floorPolygon);
       const result = itemSurfaceSupport(host, hd, proposed, gd, r.floorPolygon);
-      return result.supported ? { ok: true as const, item: { ...proposed, position: { ...proposed.position, y: surfaceGuestBase(result.topY) } } } : { ok: false as const, reason: null };
+      return result.supported ? { ok: true as const, item: { ...proposed, position: { ...proposed.position, y: guestBaseY(result.topY, gd, proposed) } } } : { ok: false as const, reason: null };
     },
   };
 }
