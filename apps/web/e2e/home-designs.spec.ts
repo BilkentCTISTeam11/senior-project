@@ -20,6 +20,7 @@ async function publishHomeDesign(page: Page): Promise<void> {
 
 test.describe('home design sets', () => {
   test('create a set, Tasarla opens the editor, back returns to the set, the cost sheet shows', async ({ page, request }) => {
+    test.setTimeout(90_000); // the editor (3D canvas) loads slowly when the six parallel workers compete
     const customer = await premiumCustomer(request, 'e2e-home-designs');
     const home = await seedTwoLevelHome(request, customer);
     await signIn(page, customer);
@@ -47,6 +48,8 @@ test.describe('home design sets', () => {
     // Tasarla: ensure-member, then the editor of the member design with ?hd=<set>.
     await page.getByRole('button', { name: 'Salon odasını tasarla' }).click();
     await expect(page).toHaveURL(/\/editor\/[0-9a-f-]{36}\?hd=[0-9a-f-]{36}$/);
+    // Let the editor finish mounting; leaving while the R3F canvas is still mounting throws "reading 'addEventListener'" (a mount/unmount race, mobile).
+    await expect(page.locator('canvas').first()).toBeVisible({ timeout: 20_000 });
 
     // Browser back returns to the set; the room now has a (still empty) design and the cost sheet is visible.
     await page.goBack();
