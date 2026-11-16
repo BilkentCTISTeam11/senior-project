@@ -57,8 +57,9 @@ vi.mock('@react-three/drei', async () => {
   const { Vector3: V3 } = await import('three');
   return {
     OrbitControls: React.forwardRef((props: Record<string, unknown>, ref) => {
+      // The test mock records the latest props and keeps one controls api across renders on purpose.
+      // eslint-disable-next-line react-hooks/immutability
       ctl.props = props;
-      // eslint-disable-next-line react-hooks/immutability -- the test mock keeps one controls api across renders on purpose
       ctl.api ??= { target: new V3(), update: () => {} };
       React.useImperativeHandle(ref, () => ctl.api!);
       return null;
