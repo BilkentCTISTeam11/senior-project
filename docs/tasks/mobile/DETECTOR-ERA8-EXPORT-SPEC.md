@@ -262,3 +262,17 @@ residential AP is poor. This changes `DETECTOR-STAIRS-PLAN.md:24`, so it is the 
   Fetch started with the server `tools/public_download.py fetch` (tmux era8-oi-fetch, log `fetch-era8.log`).
 - Follow-up check at cache time: the 496 existing rows do not list `Stairs` in `classes`; confirm `_build` still emits their stairs
   boxes (or add Stairs to their row classes in manifest-era8), else ~10% of stairs images lose positives.
+- 2026-11-16 Open Images stairs fetch finished: 4160/4160 ok, 0 fail, 1.36 GB (`public/fetch-era8.log`).
+- 2026-11-16 `public prepare` (config with holdout_dhashes, c074753c): 18,801 images, 60,993 annotations, dropped rotation 433,
+  flickr_groups 45. The 496 pre-existing manifest rows keep their stairs boxes (`_oi` reads all mapped labels from the box CSV, not
+  the row `classes`): 98 of them carry 114 stairs boxes in the cache (new rows: 1,660 images, 2,039 boxes).
+- 2026-11-16 real export `final-2026-11-era8` (c074753c): train 16,350 images (owner 4,088, LVIS 2,671, OI 9,591), 82,226
+  annotations, 88 categories. dropped: holdout_dhash 2, holdout_flickr 0, holdout_oi_id 0, near_duplicates 38.
+  `public_holdout` sha 9a127455..., entries 155, unmatched_entries 0. new_class_positives stairs owner 60 / OI 2,149,
+  balustrade owner 75, handrail owner 34 (same as the read-only check). export.json sha256 e80046a846d2ce06...,
+  train.json sha256 2619c4cd7fb16cc1....
+- 2026-11-16 gate 7 on train.json: owner images with ids 86-88 in exhaustive scope = 540 (M41 90, M47 120, M51 60, M52 60,
+  M54 60, M55 90, M60 60); no public image has 87/88; 86 only on Open Images; train positives stairs owner 60 / OI 1,981,
+  balustrade 75, handrail 34; violations 0.
+- 2026-11-16 smoke fit started: `yolox-final-2026-11-era8-pilot-smoke-1ep` (pilot profile with epochs=1, warmup 1, no_aug 0,
+  eval_interval 1, init yolox_s_coco; the CLI has no 1-epoch profile, so `train.fit(settings=...)` was called directly).
