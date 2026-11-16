@@ -2422,6 +2422,17 @@ function turnLooseItem(
   return { scene: rotatedItems === rotated.scene.items ? rotated.scene : { ...rotated.scene, items: rotatedItems } };
 }
 
+/**
+ * 66-D + M9-7: `withoutItems` (with the room, so hidden boxes and a created rail go too) and, in the same scene, the upper bedding layers on a host whose lower layer
+ * was removed settle back. Shared by `removeItem` and the matcher's apply (`removeItemIds`) and revert, so no removal path leaves a pillow floating.
+ */
+function withoutItemsReseating(scene: SceneDocument, removed: ReadonlySet<string>, room?: RoomDocument | null): SceneDocument {
+  const hosts = new Set(scene.items.filter((i) => removed.has(i.id) && i.parentItemId && !removed.has(i.parentItemId)).map((i) => i.parentItemId!));
+  const next = withoutItems(scene, removed, room);
+  const items = reseatGuestHosts(next.items, hosts);
+  return items === next.items ? next : { ...next, items: [...items] };
+}
+
 /** `scene` without the items in `removed` (and their lighting entries, fixture link and captured replacements). */
 export function withoutItems(scene: SceneDocument, removed: ReadonlySet<string>, room?: RoomDocument | null): SceneDocument {
   let next = scene;
@@ -4657,7 +4668,7 @@ const state: EditorState = {
     if (readOnly || !room || !scene) return null;
     let plan: MatchApplyPlan | null = null;
     get().commit((current) => {
-      const base = options.removeItemIds?.length ? withoutItems(current, new Set(options.removeItemIds), room) : current;
+      const base = options.removeItemIds?.length ? withoutItemsReseating(current, new Set(options.removeItemIds), room) : current;
       // M9-7a: a flip or turn the user gave the items being swapped out survives (computed on the scene BEFORE the removal).
       const keepTurn = options.removeItemIds?.length ? keepTurns({ room, scene: current, products: get().products }, picks, options.removeItemIds) : undefined;
       plan = matchPlanFor(get(), base, picks, { ...options, ...(keepTurn ? { keepTurn } : {}) });
@@ -4675,7 +4686,7 @@ const state: EditorState = {
     if (readOnly || !room || !scene) return null;
     let plan: MatchRevertPlan | null = null;
     get().commit((current) => {
-      plan = planMatchRevert({ scene: current, proposal: context.proposal, decisions: context.decisions, remove: (s, ids) => withoutItems(s, ids, room) }, only);
+      plan = planMatchRevert({ scene: current, proposal: context.proposal, decisions: context.decisions, remove: (s, ids) => withoutItemsReseating(s, ids, room) }, only);
       return plan.scene;
     });
     return plan;
@@ -6039,13 +6050,7 @@ const state: EditorState = {
     // CV3-03 §8.5 (m10) and review m4: guests on or in a removed item go too (transitively), and a run left empty goes
     // with the partner's corner entry.
     const { removed, scene: pruned } = removalPlan(current, id);
-    // 66-D: the upper bedding layers on a host whose lower layer is deleted settle in the same commit (M9-7: with the room, so the apply's hidden boxes and rail go too).
-    const hosts = new Set(current.items.filter((i) => removed.has(i.id) && i.parentItemId && !removed.has(i.parentItemId)).map((i) => i.parentItemId!));
-    get().commit((s) => {
-      const next = withoutItems(s.kitchenRuns ? { ...s, kitchenRuns: pruned.kitchenRuns } : s, removed, get().room);
-      const items = reseatGuestHosts(next.items, hosts);
-      return items === next.items ? next : { ...next, items: [...items] };
-    });
+    get().commit((s) => withoutItemsReseating(s.kitchenRuns ? { ...s, kitchenRuns: pruned.kitchenRuns } : s, removed, get().room));
     // The root and every removed guest: neither the selection nor the hover may point at a deleted child.
     const { selectedId, hoveredItemId } = get();
     if (selectedId && removed.has(selectedId)) set(selectionPatch(null));

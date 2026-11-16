@@ -4,7 +4,7 @@ import { guestsOf } from './guests';
 import {
   allBeddingProducts, bedItem, cacheFamilies, guestRoom, loadBedding, pillow1, pillow2, SEAT_Y, spreadOf, state, throwBig,
 } from './bedding.fixtures';
-import { obj, product } from './match/matchTestKit';
+import { cand, entry, obj, product } from './match/matchTestKit';
 
 /**
  * Merge of main (66-D bedding layers) into M9 (M9-7a `turnItems` / M9-7 review H1+H2 `withoutItems`): the two combined paths.
@@ -110,5 +110,53 @@ describe('merge M9 x 66-D (b): deleting a matched lower layer restores its boxes
     expect(of('pillow-2').position.y).toBeCloseTo(SEAT_Y + SPREAD, 6);
     expect(state().scene!.capturedEdits?.find((e) => e.capturedId === 'twin')).toMatchObject({ hidden: true, hiddenByItemId: spreadId });
     expect((state().scene!.curtainRails ?? []).map((r) => r.id)).toEqual(['rail-match', 'rail-user']);
+  });
+});
+
+/** A bed with a MATCH bedspread (it replaced the scanned box 'box') and a pillow pair resting on it (lifted by the spread). */
+function matchedSpreadUnderPillows() {
+  loadBedding([bedItem(160)]);
+  state().addOnTop('bed', spreadOf(160));
+  state().addOnTop('bed', pillow2);
+  const spreadId = of('spread-160').id;
+  const current = state().scene!;
+  const scene: SceneDocument = {
+    ...current,
+    items: current.items.map((i) => (i.id === spreadId ? { ...i, origin: 'MATCH' as const } : i)),
+    capturedEdits: [{ capturedId: 'box', replacedByItemId: spreadId }],
+  };
+  const room = { ...guestRoom, capturedObjects: [obj('box', 'decor.plant', 6, 6)] };
+  state().load({ designId: 'd', roomId: 'room', name: 't', version: 1, room, scene, products: [...allBeddingProducts, product('p1')] });
+  cacheFamilies();
+  expect(of('pillow-2').position.y).toBeCloseTo(SEAT_Y + SPREAD, 6);
+  return spreadId;
+}
+
+describe('merge M9 x 66-D (c): the matcher\'s own removals re-seat the bedding too', () => {
+  it('revertMatch of a matched lower layer settles the pillows in the same commit; one undo restores both', () => {
+    const spreadId = matchedSpreadUnderPillows();
+    const past = state().past.length;
+    const plan = state().revertMatch({ proposal: null, decisions: undefined }, [spreadId]);
+    expect(plan!.removed).toEqual([spreadId]);
+    expect(state().past.length).toBe(past + 1);
+    expect(guests().map((g) => g.productId)).toEqual(['pillow-2']);
+    expect(of('pillow-2').position.y).toBeCloseTo(SEAT_Y, 6);
+    state().undo();
+    expect(guests()).toHaveLength(2);
+    expect(of('pillow-2').position.y).toBeCloseTo(SEAT_Y + SPREAD, 6);
+  });
+
+  it('applyMatchPicks with removeItemIds (a swap away from the lower layer) settles the pillows in the same commit; one undo restores both', () => {
+    const spreadId = matchedSpreadUnderPillows();
+    const past = state().past.length;
+    const plan = state().applyMatchPicks([{ entry: entry('box', { candidates: [cand('p1')] }), productId: 'p1' }], { allowEdited: true, removeItemIds: [spreadId] });
+    expect(plan!.skipped).toEqual([]);
+    expect(plan!.placed).toHaveLength(1);
+    expect(state().past.length).toBe(past + 1);
+    expect(state().scene!.items.some((i) => i.id === spreadId)).toBe(false);
+    expect(of('pillow-2').position.y).toBeCloseTo(SEAT_Y, 6);
+    state().undo();
+    expect(state().scene!.items.some((i) => i.id === spreadId)).toBe(true);
+    expect(of('pillow-2').position.y).toBeCloseTo(SEAT_Y + SPREAD, 6);
   });
 });
