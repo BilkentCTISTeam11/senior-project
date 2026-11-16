@@ -1,6 +1,6 @@
 import { emptyScene, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { FakeAi, FakeUsage, livingRoom, World, uuid, type Responder, type WorldProduct } from './world';
-import { inlineLayoutRunner, ProposalPipeline, type PipelineInput } from '../pipeline';
+import { inlineLayoutRunner, ProposalPipeline, type LayoutRunner, type PipelineInput } from '../pipeline';
 import { ProposalResponseSchema, type ProposalResponse } from '../propose.types';
 import { DEFAULT_OPTIONS } from '../stage-runner';
 
@@ -121,7 +121,7 @@ function fixtureRoom(): RoomDocument {
 }
 
 /** Runs the real pipeline once over the in-memory world and returns the fixture. Deterministic. */
-export async function buildContractFixture(): Promise<ContractFixture> {
+export async function buildContractFixture(layout: LayoutRunner = inlineLayoutRunner): Promise<ContractFixture> {
   const world = new World(fixtureRoom());
   // AI-07 E6f: the nearest size for the side window (2.00 x 1.30 m), cheap enough to stay within the band with the proposal.
   const sideWindow: WorldProduct = {
@@ -133,7 +133,7 @@ export async function buildContractFixture(): Promise<ContractFixture> {
   const usage = new FakeUsage();
   const ai = new FakeAi(usage, { brief: () => brief(), selection, relations });
   const pipeline = new ProposalPipeline(
-    { ai, usage, candidates: world.candidates, products: world.productsPort as never, layout: inlineLayoutRunner, model: usage.model, catalog: world.catalog },
+    { ai, usage, candidates: world.candidates, products: world.productsPort as never, layout, model: usage.model, catalog: world.catalog },
     { ...DEFAULT_OPTIONS },
   );
   // The user's own table is on the floor already (FULL_ROOM leaves it untouched) and one wall has the user's finish.

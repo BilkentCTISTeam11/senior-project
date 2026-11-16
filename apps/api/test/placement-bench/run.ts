@@ -1,5 +1,5 @@
 import { FakeAi, FakeUsage, toCandidate, uuid, type Responder } from '../../src/ai/propose/__fixtures__/world';
-import { ProposalPipeline, inlineLayoutRunner, type LayoutCapture, type PipelineInput } from '../../src/ai/propose/pipeline';
+import { ProposalPipeline, inlineLayoutRunner, type LayoutCapture, type LayoutRunner, type PipelineInput } from '../../src/ai/propose/pipeline';
 import { DEFAULT_OPTIONS } from '../../src/ai/propose/stage-runner';
 import { AiProposalFailedException } from '../../src/ai/propose/propose.errors';
 import { captureSafe, type StageTrace, type ProposalTrace } from '../../src/ai/propose/proposal-trace';
@@ -7,7 +7,7 @@ import { serialiseLayoutInput } from '../../src/ai/propose/layout-capture-serial
 import { measure } from './metrics';
 import { briefAnswer, catalogue, relationsAnswer, selectionAnswer, worldFor, type BenchScene } from './scenes';
 
-export async function runScene(scene: BenchScene, traceEnabled = true, relationResponder?: Responder, seatingIntent?: 'auto' | 'tv' | 'conversation') {
+export async function runScene(scene: BenchScene, traceEnabled = true, relationResponder?: Responder, seatingIntent?: 'auto' | 'tv' | 'conversation', layoutRunner: LayoutRunner = inlineLayoutRunner) {
   const { world, working } = worldFor(scene), usage = new FakeUsage();
   const recorded = (feature: string, fallback: Responder): Responder => (request, index) => scene.scriptedReplies?.[feature]?.[index] ?? fallback(request, index);
   const ai = new FakeAi(usage, { brief: () => briefAnswer(scene), selection: selectionAnswer, relations: recorded('relations', relationResponder ?? relationsAnswer),
@@ -15,7 +15,7 @@ export async function runScene(scene: BenchScene, traceEnabled = true, relationR
   const stages: StageTrace[] = [], events: ProposalTrace[] = [];
   let layout: LayoutCapture | undefined;
   const pipeline = new ProposalPipeline({ ai, usage, model: usage.model, products: world.productsPort as never, candidates: world.candidates,
-    catalog: world.catalog, layout: inlineLayoutRunner, observe: traceEnabled ? {
+    catalog: world.catalog, layout: layoutRunner, observe: traceEnabled ? {
       stage: (event) => stages.push(captureSafe(event) as StageTrace), proposal: (event) => events.push(captureSafe(event) as ProposalTrace),
       layout: (event) => { layout = event; },
     } : undefined }, { ...DEFAULT_OPTIONS, existingSuggestions: false });
