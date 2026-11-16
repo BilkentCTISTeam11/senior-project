@@ -41,18 +41,25 @@ function fitProductsOf(dims: Dims): Record<string, FitProduct> {
  * items. Returns the same scene object when nothing moves.
  *
  * 66-D: an upper bedding layer (throw, pillow) is layer-aware: it rests on the lower layers it overlaps (a pillow on a
- * bedspread keeps its lift), not on the flat seat plane. Every other guest is re-seated exactly as before.
+ * bedding layer lift (a pillow on a bedspread keeps its lift), not on the flat seat plane. Every other guest is re-seated exactly as before.
+ *
+ * 66-E E5 (`reseatSurfaceGuests`, same function): layer 0 included, lowest layer first. A draped layer-0 guest goes to `guestBaseY`
+ * (seat minus its `down`, so a bed replaced by one with another seat height re-sinks the duvet), a folded one (`itemDims` gives the
+ * folded bounds, no drape) to the seat; each upper layer to `beddingLayerY` over the lower ones it overlaps, capped by `beddingStackCap`.
+ * A guest saved off its rest plane (a duvet at y = seat) is MOVED back like any flat guest: the rest plane is derived, and the
+ * old seat height of a replaced bed is indistinguishable from a wrong one. First (R10-F9) a `fold` that the product cannot show is stripped.
  */
 export function resupportGuests(
   room: Pick<RoomDocument, 'floorPolygon'>,
-  scene: SceneDocument,
+  input: SceneDocument,
   dims: Dims,
   rootGeometry?: RecessRootGeometryMap,
 ): SceneDocument {
+  const scene = stripInvalidFold(input, dims);
   const index = surfaceItemIndex({ items: scene.items });
   // Merge with CV3: a run's slot guests move only with their run (`deriveRuns` carries them).
   const runOwned = runOwnedPredicate(scene);
-  let changed = false;
+  let changed = scene !== input;
   const items = scene.items.map((guest) => {
     if (guest.anchor !== 'SURFACE' || runOwned(guest)) return guest;
     if (scene.items.filter((i) => i.id === guest.id).length > 1) return guest;
@@ -104,6 +111,28 @@ export function resupportGuests(
     current = current.map((item) => (item.id === guest.id ? { ...item, position: { ...item.position, y } } : item));
   }
   return changed ? { ...scene, items: current } : scene;
+}
+
+/** The entry point under its 66-E name (the contract's `reseatSurfaceGuests`). */
+export const reseatSurfaceGuests = resupportGuests;
+
+/**
+ * 66-E E5 (R10-F9): `fold` is only meaningful on a layer-0 item whose strict-current product has fold metadata (and is not pinned to an
+ * older asset version). Anywhere else (a product without fold metadata, a flag-off catalogue, a pillow or throw) it is dropped, so it never
+ * persists invisibly. An item whose product is unknown keeps it (the validator reports the product). Same scene object when nothing is stripped.
+ */
+function stripInvalidFold(scene: SceneDocument, dims: Dims): SceneDocument {
+  let changed = false;
+  const items = scene.items.map((item) => {
+    if (item.fold !== true) return item; // `fold: false` is the explicit draped state: kept
+    const d = itemDims(item, dims);
+    if (!d) return item;
+    if (d.fold && (beddingLayerOf(d.categorySlug) ?? 0) === 0) return item;
+    changed = true;
+    const { fold: _fold, ...rest } = item;
+    return rest as PlacedItem;
+  });
+  return changed ? { ...scene, items } : scene;
 }
 
 /** An upper bedding layer (throw, pillow) that is not a recess guest: the guests the layer pass seats. */
