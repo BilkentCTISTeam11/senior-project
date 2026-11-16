@@ -45,3 +45,8 @@ class-specific ignore regions for doubts, frames viewed only in the review tool.
 - Owner follow-up: the two-sided guard applies to every frame where the spiral stair shows, not only the two asked. Re-pass done on
   the stair frames of M52 (+4 boxes: inner guard, one handrail, blurred guard) and M55 (+4: second-side guard in f7, f8, guard in f75);
   inner and outer guards are separate objects (`balustrade_1`, `balustrade_2`). Both stores re-certified.
+
+## Owner answer (2026-11-16, Commons holdout)
+- Altar/communion rails with balusters are `balustrade` (a baluster guard, like a balcony guard away from stairs).
+- Unlabelled real objects count as false positives in an eval set: anything that is or might be one of the 3 classes gets a box or a
+  class-specific ignore region; nothing is left unmarked.

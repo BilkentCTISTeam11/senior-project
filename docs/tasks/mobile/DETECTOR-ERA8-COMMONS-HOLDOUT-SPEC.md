@@ -244,4 +244,22 @@ Answered 2026-11-16:
 - VERIFY (server): the real run of the four commands (the manifest keys, formats, sizes and Flickr title pattern are verified, see S0).
 
 ## Run log
-(empty)
+- 2026-11-16 S2a: `commons-holdout-list` -> entries 155, flickr_ids 17 (not 16: one 7-digit legacy Flickr id, 'Summer Palace, Beijing
+  (3138678)', a real id; accepted), sha256 9a127455... . Config line enabled and deployed in c074753c (with the ported-licence fix:
+  3 test rows 'CC BY-SA 3.0 es' / '2.0 de' were refused; NC/ND still refused).
+- 2026-11-16 S3: `commons-review-init commons-test-2026-11` -> frames 155 (manifest sha dceb6bee...). Served on 127.0.0.1:9300
+  (tmux commons-review), Mac tunnel by the owner.
+- Labelling (Claude orchestrator + Sonnet agents, browser review tool, no teacher boxes ever loaded): three sequential labellers
+  (0-51, 52-103, 104-154), then three sequential auditors on the same ranges (adds/fixes: e.g. 11 missing atrium guards on #5,
+  merged runs split on #2/#13, hidden run on #78, unlabelled distant guards turned into ignores), then an orchestrator spot check
+  (#125 handrail replaced a whole-image ignore). Lessons: viewport 1600 vs screenshot 1512 px scale; add* writes to the last
+  rendered frame; region views do not mark a frame viewed.
+- Owner decision (2026-11-16): altar/communion rails with balusters stay `balustrade` (#33, 49, 56, 103, 117, 129).
+- Certified: 155/155 reviewed, exhaustive for the 3 classes, finished, 0 pending (server revision 194). No complex frame (>=25 boxes).
+- S4 freeze: `commons-eval commons-holdout-2026-11 --review commons-test-2026-11` -> images 155; boxes stairs 99, balustrade 257,
+  handrail 131; ignores stairs 9, balustrade 68, handrail 25, frame 0; images without objects 11; dropped 0;
+  **val.json sha256 512db992c3c4012b007bf1b7279724de583f4601d6ba5c94262b39d18234a012**; sources sha256 c02a1261... .
+  Handrail has 131 boxes (>= 20, so the bar is not `insufficient`).
+- Path proof: `renoda-train evaluate --run yolox-final-2026-11-era8-pilot-smoke-1ep --split eval/commons-holdout-2026-11` scored
+  exactly the 3 classes (status ok), the other 85 no-eval. Smoke (1 epoch) obj_cls AP50: stairs 0.107, balustrade 0.023,
+  handrail 0.021 (meaningless beyond the path proof).
