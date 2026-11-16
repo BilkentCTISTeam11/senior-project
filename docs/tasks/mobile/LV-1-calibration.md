@@ -92,3 +92,6 @@ are still to be taped. Preset defaults in LV-8d (drop 20 cm) are to be replaced 
   −5 cm), not the hanging wall's lower edge; whether the grid holds a down-facing patch near 215 is to be checked.
 - Stair hall: 364 long; 114 from a wall to the start of the column. Stair entrance opening 100 wide; wall to the
   first tread 165.
+- Salon floor step edge, console to the stair's inner wall: 405. Scan: main edge 2.69 m (L1, plus a 1.1 m piece at a
+  different angle, observed 0.31) and 2.95 m (L2). The scan finds 66–73 % of the edge as one line; the rest is either
+  unobserved (furniture, coverage 63–69 %) or bends. Whether the real edge is straight is to be confirmed.
