@@ -31,6 +31,12 @@ exports[`CV3-02a partsToMeshData and budgets (§6) > boy-dolap: every size × de
 }
 `;
 
+exports[`CV3-02a partsToMeshData and budgets (§6) > boy-dolgu: every size × declared value × run × handle ≤ 600 triangles in ≤ 4 slot meshes 1`] = `
+{
+  "boy-dolgu": 36,
+}
+`;
+
 exports[`CV3-02a partsToMeshData and budgets (§6) > bulasik-makinesi-kapagi: every size × declared value × run × handle ≤ 600 triangles in ≤ 4 slot meshes 1`] = `
 {
   "bulasik-makinesi-kapagi": 48,

@@ -3,7 +3,7 @@
  * grand total. Captured objects are never priced (FR-SCAN-10). Pure function; the server
  * computes the authoritative figures from the catalog at save/inquiry time.
  */
-import { type ParamPriceUnit, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
+import { type ParamPriceUnit, type RateCardV1, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { openingProductRefs, roomOpenings } from './openingProducts';
 import { effectiveRoom } from './effectiveRoom';
 import { ceilingArea, floorArea, structureArea, surfaceReferences, wallArea, wallZoneCoverage, zoneCoverage } from './surfaces';
@@ -11,6 +11,7 @@ import type { TemplateCatalog } from './templateCatalog';
 import type { ProductDims } from './validation';
 import { effectiveWastePct, wasteSource, type PricedSurface } from './surfaceWaste';
 import { runCostLines, type RunCostLine } from './runs/runCost';
+import { referencePrice, type ReferencePrice } from './runs/referencePrice';
 
 export type { RunCostLine } from './runs/runCost';
 
@@ -112,6 +113,11 @@ export interface CostSummary {
    * type is optional (04b review mn-7) because an older API and a stored share cost lack it: read `runLines ?? []`.
    */
   runLines?: RunCostLine[];
+  /**
+   * CV3-05a5 §5.3: the indicative reference price ("tahmini") of the configured modules and run lines. Present only when
+   * the caller passed `options.estimate`; never inferred from `templates`, never part of `total`, `vendors` or an inquiry.
+   */
+  estimate?: ReferencePrice;
   vendors: VendorSubtotal[];
   total: number;
   itemCount: number;
@@ -148,7 +154,15 @@ export function summarizeCost(
    * 04b review: `runLines` precomputed by the caller (`runCostLinesOf`, from the parts it already holds), or `false` to
    * leave them out (the editor until 04c feeds them from its `runPartsFor` selector). Omitted: computed here.
    */
-  options: { runLines?: RunCostLine[] | false } = {},
+  options: {
+    runLines?: RunCostLine[] | false;
+    /**
+     * CV3-05a5 §5.3: a rate card; only then the summary carries an `estimate`. The API does not pass one (saves, shares
+     * and inquiries stay estimate-free); the web passes the Renoda reference card. With `runLines: false` the estimate
+     * has no worktop, plinth or cornice lines.
+     */
+    estimate?: RateCardV1;
+  } = {},
 ): CostSummary {
   // LV-8 ADR-1 §3.4: the surface areas are those of the room as designed (a new wall or lining takes floor and ceiling area). With no
   // layer this is `roomInput` itself. LV-8e: floor and ceiling zone finishes are priced as surface references (net area), and the base finish area is reduced by the zones.
@@ -305,14 +319,16 @@ export function summarizeCost(
     byVendor.set(line.vendorId, v);
   }
   const vendors = [...byVendor.values()].sort((a, b) => b.subtotal - a.subtotal);
+  // A run line never reaches the total, the vendors or an inquiry (§7, M4).
+  const runLines =
+    options.runLines === false || !room || !templates ? [] : (options.runLines ?? runCostLines(room, scene, templates, dims));
   return {
     currency,
     surfaceLines,
     lines,
     configuredLines,
-    // A run line never reaches the total, the vendors or an inquiry (§7, M4).
-    runLines:
-      options.runLines === false || !room || !templates ? [] : (options.runLines ?? runCostLines(room, scene, templates, dims)),
+    runLines,
+    ...(options.estimate ? { estimate: referencePrice(scene, templates ?? new Map(), runLines, options.estimate) } : {}),
     vendors,
     total: round2(vendors.reduce((s, v) => s + v.subtotal, 0)),
     itemCount: lines.length,

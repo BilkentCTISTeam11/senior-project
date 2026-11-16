@@ -167,9 +167,10 @@ describe('CV3-03 §10 perf scene with real runs', () => {
     const parts = runPartMeshes();
     const draws = modules.meshes + parts.length;
     const tris = modules.tris + parts.reduce((sum, mesh) => sum + triangles(mesh), 0);
-    // Every module still draws its carcass (the dishwasher door, whose only carcass parts were its zones, loses that
-    // mesh); the run members draw no plinth or worktop of their own.
-    expect(modules.meshes).toBe(baseline.meshes - 1);
+    // Every module still draws its carcass, except two whose only carcass parts were their zones and so lose that mesh:
+    // the dishwasher door, and (D13/R12) the end panel, whose panel is now in the front finish and whose standalone
+    // carcass was only its worktop stub. The run members draw no plinth or worktop of their own.
+    expect(modules.meshes).toBe(baseline.meshes - 2);
     expect(modules.tris).toBeLessThan(baseline.tris);
     expect(modules.meshes).toBeLessThanOrEqual(100);
     // 3 base runs × (worktop + plinth) + 3 wall runs × cornice.

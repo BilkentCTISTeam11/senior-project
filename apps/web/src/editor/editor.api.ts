@@ -7,6 +7,7 @@ import {
   undeclarableSceneCapabilities,
   SCENE_CAPABILITIES_HEADER,
   type DESIGN_ZONES_FUTURE,
+  type ModularSystemKind,
   type ProductParamSpec,
   type RoomDocument,
   type SceneCapability,
@@ -220,6 +221,33 @@ export async function fetchTemplateCatalog(
   return templateCatalogOf({ products, revisions: settled(revisions).flat(), lines: settled(lines) });
 }
 
+/** CV3-05a: the palette read of an ACTIVE line (`GET /config-lines/:slug`, flag on only). */
+interface KitchenPaletteRow {
+  id: string;
+  carcassDefaults?: unknown;
+  options: unknown;
+  templates: { productId: string; currentRev: number; payloadVersion: number; payload: unknown }[];
+}
+
+/**
+ * CV3-05a §5.2 `loadKitchenCatalog` (C8): the kitchen line's palette, its template products (`/products/batch`) and its
+ * option catalogue (`/config-lines/:id/options`, hidden entries included), as a catalogue built with the engine's
+ * `templateCatalogOf` (the current revisions), plus the products. Any failed read rejects.
+ */
+export async function fetchKitchenCatalog(slug: string): Promise<{ lineId: string; products: EditorProduct[]; templates: TemplateCatalog }> {
+  const palette = await api<KitchenPaletteRow>(`/config-lines/${encodeURIComponent(slug)}`);
+  const [products, line] = await Promise.all([
+    fetchProductsBatch(palette.templates.map((t) => t.productId)),
+    api<LineRow>(`/config-lines/${palette.id}/options`),
+  ]);
+  const templates = templateCatalogOf({
+    products,
+    revisions: palette.templates.map((t) => ({ productId: t.productId, rev: t.currentRev, payloadVersion: t.payloadVersion, payload: t.payload })),
+    lines: [{ id: palette.id, options: line.options, carcassDefaults: line.carcassDefaults ?? palette.carcassDefaults }],
+  });
+  return { lineId: palette.id, products, templates };
+}
+
 /**
  * CV2-15: every device tier gets the lighter 1024 derivative (`mobileGlbUrl`) for ordinary items. CV2-09b1:
  * `currentValidatedAsset.glbUrl` (the primary model recess participants use) is never replaced by `mobileGlbUrl`,
@@ -266,6 +294,8 @@ function mapEditorProductAsset(product: EditorProduct): EditorProduct {
  * scene that holds a recessed ceiling spot. CV2-21: `curtain-layers-v1` (rail `layers` round-trip; the layer UI itself is gated by
  * `features.curtainLayers`, so declaring it is safe with the flag off). CV2-25a1: `skirting-v1` (baseboard `profile`, `productId`,
  * `variantId`, `matchFloor`, `wallOverrides` round-trip through the schema; the skirting UI is gated by `features.skirting`).
+ * MOD-7 7b: this build keeps free modules (`pose`) through every group edit and reconfigure, so it declares `modular-v2`;
+ * an older bundle opens such a design read-only.
  * LV-8 ADR-1 1a: `material-color-v1` (`colorHex` round-trips through the schema and renders on floor, walls, ceiling and structures; the
  * colour field is gated by `features.materialColor`, so declaring it is safe with the flag off).
  * LV-8 ADR-1 1b: `design-zones-v1` only (floor zones and ceiling presets round-trip untouched through the store and render read-only
@@ -286,7 +316,7 @@ function mapEditorProductAsset(product: EditorProduct): EditorProduct {
  * revert), `1` or unset declares it. `design-wall-openings-v1` and `design-openings-v1` stay undeclared. Pure so both lists stay pinned by a test.
  */
 export const declaredSceneCapabilities = (declareDesignWalls: boolean, declareDesignOpenings = false): readonly SceneCapability[] => [
-  'custom-furniture-v1', 'custom-furniture-v2', 'modular-v1', 'recess-ceiling-v1', 'curtain-layers-v1', 'skirting-v1', 'material-color-v1', 'design-zones-v1',
+  'custom-furniture-v1', 'custom-furniture-v2', 'modular-v1', 'modular-v2', 'recess-ceiling-v1', 'curtain-layers-v1', 'skirting-v1', 'material-color-v1', 'design-zones-v1',
   ...(declareDesignWalls ? (['design-walls-v1'] as const) : []),
   ...(declareDesignOpenings ? (['design-openings-v1'] as const) : []),
 ];
@@ -379,6 +409,8 @@ export function useRetypeCapturedObject(roomId: string) {
 export interface DesignModularSystem {
   id: string;
   status: ModularSystemStatus;
+  /** MOD-9a: the system kind. */
+  kind: ModularSystemKind;
   currentRev: number;
   revisions: Record<string, unknown>;
   mapping: {
@@ -401,7 +433,7 @@ export const fetchDesignModularCatalogue = (designId: string, signal?: AbortSign
 export function modularCatalogueOf(read: DesignModularCatalogue): { catalog: ModularCatalog; visibleProductIds: ReadonlySet<string> } {
   return {
     catalog: modularCatalogOf({
-      systems: read.systems.map((system) => ({ id: system.id, status: system.status, vendorId: '', currentRev: system.currentRev })),
+      systems: read.systems.map((system) => ({ id: system.id, status: system.status, kind: system.kind, vendorId: '', currentRev: system.currentRev })),
       revisions: read.systems.flatMap((system) =>
         Object.entries(system.revisions).map(([rev, payload]) => ({ systemId: system.id, rev: Number(rev), payload })),
       ),

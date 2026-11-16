@@ -101,6 +101,14 @@ it('builds the creation-page search: newRoom, with a valid place id kept', () =>
   expect(newRoomSearch(id)).toBe(`?newRoom=1&place=${id}`);
 });
 
+it('MOD-9d: the creation-page search keeps a configurator compose draft next to a valid place, within the length cap', () => {
+  expect(newRoomSearch(id, 'eyJ4IjoxfQ==')).toBe(`?newRoom=1&place=${id}&compose=eyJ4IjoxfQ%3D%3D`);
+  expect(newRoomSearch(id, null)).toBe(`?newRoom=1&place=${id}`);
+  expect(newRoomSearch(id, '')).toBe(`?newRoom=1&place=${id}`);
+  expect(newRoomSearch(id, 'a'.repeat(5000))).toBe(`?newRoom=1&place=${id}`);
+  expect(newRoomSearch('bad', 'abc')).toBe('?newRoom=1');
+});
+
 it('accepts only an available ceiling SPOT with a model as the default spot', () => {
   expect(usableDefaultSpot(spotProduct as never)).toBe(true);
   expect(usableDefaultSpot(undefined)).toBe(false);

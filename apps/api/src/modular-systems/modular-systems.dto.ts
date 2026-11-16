@@ -22,7 +22,11 @@ import {
 const raw = (): PropertyDecorator => Transform(({ obj, key }: { obj: Record<string, unknown>; key: string }) => obj[key]);
 
 export const MODULAR_SYSTEM_STATUSES = ['DRAFT', 'ACTIVE', 'HIDDEN'] as const;
-export const MODULAR_SYSTEM_KINDS = ['SOFA', 'WARDROBE'] as const;
+/** Every stored kind (MOD-9a: STORAGE); WARDROBE is reserved and never written (`modular_systems_kind_v2`). */
+export const MODULAR_SYSTEM_KINDS = ['SOFA', 'WARDROBE', 'STORAGE'] as const;
+/** MOD-9a: the kinds a system can be created with. */
+export const MODULAR_CREATE_KINDS = ['SOFA', 'STORAGE'] as const;
+export type ModularCreateKind = (typeof MODULAR_CREATE_KINDS)[number];
 /** MOD-1b §3: the slug rule of `modular_systems_slug_valid`; `revisions` and `by-product` would shadow public routes. */
 export const MODULAR_SLUG = /^[a-z0-9-]{2,80}$/;
 export const MODULAR_RESERVED_SLUGS = ['revisions', 'by-product'] as const;
@@ -32,7 +36,8 @@ const KEY = /^[a-z0-9_-]{1,40}$/;
 export const MAPPING_WRITE_MAX = 800;
 
 const PAYLOAD_DOC =
-  'Revision payload version 1 (scene-schema ModularSystemRevPayloadSchema): {payloadVersion: 1, modules ≤ 16, finishes ≤ 48 (the first is the default), presets ≤ 16, rules {maxModules 1..8, openEnd WARN|BLOCK}}; at most 32 kB.';
+  'Revision payload version 1 (scene-schema ModularSystemRevPayloadSchema): {payloadVersion: 1, modules ≤ 16, finishes ≤ 48 (the first is the default), presets ≤ 16, rules {maxModules 1..8, openEnd WARN|BLOCK|ALLOW}}; at most 32 kB. ' +
+  'MOD-9a: module types must belong to the system kind (SOFA: sofa types; STORAGE: UNIT, CORNER_UNIT), free modules are SOFA-only, and a STORAGE revision whose rules omit openEnd is stored with openEnd ALLOW.';
 
 export class ModularSystemListQueryDto {
   @ApiPropertyOptional({ format: 'uuid' })
@@ -89,9 +94,17 @@ export class CreateModularSystemDto {
   @NotEquals(MODULAR_RESERVED_SLUGS[1])
   slug!: string;
 
-  @ApiProperty({ format: 'uuid', description: 'The `moduler-kanepe` category or one of its descendants.' })
+  @ApiProperty({ format: 'uuid', description: 'The kind\'s root category or one of its descendants: `moduler-kanepe` (SOFA), `depolama` (STORAGE).' })
   @IsUUID('all')
   categoryId!: string;
+
+  @ApiPropertyOptional({
+    enum: MODULAR_CREATE_KINDS,
+    description: 'MOD-9a: the system kind, SOFA when omitted; immutable afterwards (no update field). It decides the category root and the module types a revision may use.',
+  })
+  @IsOptional()
+  @IsIn(MODULAR_CREATE_KINDS)
+  kind?: ModularCreateKind;
 }
 
 export class UpdateModularSystemDto {

@@ -24,6 +24,15 @@ export const validDraft = (): RevDraft => ({
   rules: { maxModules: 8, openEnd: 'WARN' },
 });
 
+/** MOD-9c: a valid STORAGE revision (three units in a run, storage profile, open ends allowed). */
+export const storageDraft = (): RevDraft => ({
+  payloadVersion: 1,
+  modules: ['a', 'b', 'c'].map((key) => ({ ...mod(key, 'UNIT', 0.4, 0.29), connectors: defaultConnectors('UNIT', { w: 0.4, d: 0.29 }) })),
+  finishes: [{ key: 'white', labelTr: 'Beyaz', labelEn: 'White' }],
+  presets: [{ key: 'run', labelTr: 'Üçlü', shape: 'STRAIGHT', chain: ['a', 'b', 'c'] }],
+  rules: { maxModules: 8, openEnd: 'ALLOW' },
+});
+
 export const row = (moduleKey: string, finishKey: string, productId: string, width: number, depth: number, extra: Partial<ModularMappingRow> = {}): ModularMappingRow => ({
   moduleKey,
   finishKey,

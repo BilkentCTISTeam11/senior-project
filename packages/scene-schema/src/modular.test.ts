@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   CompositionSchema,
+  FREE_MODULE_KINDS,
+  MODULE_TYPES_BY_KIND,
   ModularConnectorSchema,
+  ModularModuleTypeSchema,
+  ModularSystemKindSchema,
   ModularSystemRevPayloadSchema,
   PlacedItemSchema,
   SceneDocumentSchema,
@@ -68,6 +72,32 @@ describe('MOD-1a ModularSystemRevPayloadSchema', () => {
   });
 });
 
+describe('MOD-9 module types by kind', () => {
+  it('lists the sofa types for SOFA, the storage types for STORAGE and none for the reserved WARDROBE', () => {
+    expect(ModularSystemKindSchema.options).toEqual(['SOFA', 'STORAGE', 'WARDROBE']);
+    expect(MODULE_TYPES_BY_KIND.SOFA).toEqual([
+      'ARM_LEFT', 'ARM_RIGHT', 'ARMLESS', 'CORNER', 'CORNER_SOFA_LEFT', 'CORNER_SOFA_RIGHT', 'CHAISE', 'CONSOLE', 'OTTOMAN',
+    ]);
+    expect(MODULE_TYPES_BY_KIND.STORAGE).toEqual(['UNIT', 'CORNER_UNIT']);
+    expect(MODULE_TYPES_BY_KIND.WARDROBE).toEqual([]);
+    expect(FREE_MODULE_KINDS).toEqual(['SOFA']);
+  });
+
+  it('every module type belongs to exactly one kind', () => {
+    for (const type of ModularModuleTypeSchema.options) {
+      const kinds = ModularSystemKindSchema.options.filter((k) => MODULE_TYPES_BY_KIND[k].includes(type));
+      expect(kinds, type).toHaveLength(1);
+    }
+  });
+
+  it('a payload parses with UNIT and CORNER_UNIT modules (the kind rule is the engine validator\'s)', () => {
+    const unit = module({ key: 'cx1', moduleType: 'UNIT' });
+    const corner = module({ key: 'cx3c', moduleType: 'CORNER_UNIT' });
+    expect(ok(ModularSystemRevPayloadSchema, payload({ modules: [unit, corner], presets: [] }))).toBe(true);
+    expect(ok(ModularSystemRevPayloadSchema, payload({ modules: [module({ moduleType: 'SHELF' })] }))).toBe(false);
+  });
+});
+
 describe('MOD-1a CompositionSchema and scene fields', () => {
   it('accepts a composition and enforces its limits', () => {
     expect(ok(CompositionSchema, composition())).toBe(true);
@@ -90,6 +120,17 @@ describe('MOD-1a CompositionSchema and scene fields', () => {
     const attach = { toItemId: 'i0', toConnector: 'r', connector: 'l' };
     expect(ok(CompositionSchema, composition({ modules: [{ itemId: 'i1', moduleKey: 'seat', attach }] }))).toBe(true);
     expect(ok(CompositionSchema, composition({ modules: [{ itemId: 'i1', moduleKey: 'seat', attach: { ...attach, extra: 1 } }] }))).toBe(false);
+  });
+
+  it('MOD-7 7b: a module may carry a strict pose, x/z within ±30 m, rotationY required and within ±2π', () => {
+    const posed = (pose: unknown) => composition({ modules: [{ itemId: 'i0', moduleKey: 'seat' }, { itemId: 'o1', moduleKey: 'footrest', pose }] });
+    expect(ok(CompositionSchema, posed({ x: -30, z: 30, rotationY: Math.PI }))).toBe(true);
+    expect(ok(CompositionSchema, posed({ x: 30.001, z: 0, rotationY: 0 }))).toBe(false);
+    expect(ok(CompositionSchema, posed({ x: 0, z: -30.001, rotationY: 0 }))).toBe(false);
+    expect(ok(CompositionSchema, posed({ x: 0, z: 0 }))).toBe(false);
+    expect(ok(CompositionSchema, posed({ x: 0, z: 0, rotationY: 7 }))).toBe(false);
+    expect(ok(CompositionSchema, posed({ x: Number.NaN, z: 0, rotationY: 0 }))).toBe(false);
+    expect(ok(CompositionSchema, posed({ x: 0, z: 0, rotationY: 0, y: 0 }))).toBe(false);
   });
 
   it('a scene holds at most 4 compositions, and stored scenes with dangling references still parse', () => {

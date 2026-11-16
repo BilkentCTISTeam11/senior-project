@@ -490,3 +490,106 @@ describe('MOD-2 defaultConnectors (MOD-00 §3.2 table)', () => {
     expect(defaultConnectors('OTTOMAN', { w: 1, d: 1 })).toEqual([]);
   });
 });
+
+describe('MOD-9a storage module types', () => {
+  const SYSTEM_ID_FOR_STORAGE = '1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f';
+  // Iris Ohyama CX series (MOD-9 §0.1): 29 cm deep cubes and a 29 × 29 corner piece; metres.
+  const cx1 = moduleDef('cx1', 'UNIT', 0.415, 0.29);
+  const cx3 = moduleDef('cx3', 'UNIT', 0.414, 0.29);
+  const cx3c = moduleDef('cx3c', 'CORNER_UNIT', 0.29, 0.29);
+  const storage = revisionOf([cx1, cx3, cx3c], {
+    finishes: [{ key: 'brown', labelTr: 'Kahve', labelEn: 'Brown' }],
+    presets: [
+      { key: 'run', labelTr: 'Düz', shape: 'STRAIGHT', chain: ['cx1', 'cx3', 'cx1'] },
+      { key: 'l', labelTr: 'L', shape: 'L_RIGHT', chain: ['cx3', 'cx3c', 'cx1'] },
+    ],
+    rules: { maxModules: 8, openEnd: 'ALLOW' },
+  });
+
+  it('UNIT joins like ARMLESS and CORNER_UNIT like CORNER, on the storage profile', () => {
+    expect(defaultConnectors('UNIT', { w: 0.4, d: 0.3 })).toEqual([
+      { key: 'l', x: -0.2, z: -0.15, side: 'LEFT', profile: 'storage' },
+      { key: 'r', x: 0.2, z: -0.15, side: 'RIGHT', profile: 'storage' },
+    ]);
+    expect(defaultConnectors('CORNER_UNIT', { w: 0.3, d: 0.3 })).toEqual([
+      { key: 'l', x: -0.15, z: -0.15, side: 'LEFT', profile: 'storage' },
+      { key: 'f', x: 0.15, z: 0.15, side: 'FRONT', profile: 'storage', mates: 'LEFT' },
+    ]);
+    // The geometry is the sofa twin's; only the default profile differs.
+    const strip = (cs: readonly { profile: string }[]) => cs.map(({ profile: _p, ...c }) => c);
+    expect(strip(defaultConnectors('UNIT', { w: 1, d: 1 }))).toEqual(strip(defaultConnectors('ARMLESS', { w: 1, d: 1 })));
+    expect(strip(defaultConnectors('CORNER_UNIT', { w: 1, d: 1 }))).toEqual(strip(defaultConnectors('CORNER', { w: 1, d: 1 })));
+    expect(defaultConnectors('UNIT', { w: 1, d: 1 }, 'iris')[0]!.profile).toBe('iris');
+    // Sofa defaults are unchanged.
+    expect(defaultConnectors('ARMLESS', { w: 1, d: 1 })[0]!.profile).toBe('seat');
+  });
+
+  it('lays out a straight run and an L with CORNER_UNIT (the arm turns 90°, no self-overlap)', () => {
+    expect(validateModularRevPayload(storage, 'STORAGE')).toEqual([]);
+    const mapping = new Map(storage.modules.map((m) => [modularMappingKey(m.key, 'brown'), { productId: `p-${m.key}`, variantId: null }] as const));
+    const l = presetToComposition(storage, 'l', 'brown', mapping, counter());
+    if (!l.ok) throw new Error(l.reason);
+    expect(l.comp.modules[2]!.attach).toEqual({ toItemId: 'id2', toConnector: 'f', connector: 'l' });
+    const comp = { ...l.comp, systemId: SYSTEM_ID_FOR_STORAGE, systemRev: 1 } as Composition;
+    const layout = layoutComposition(comp, storage);
+    if (!layout.ok) throw new Error(layout.reasons.join(','));
+    const head = layout.transforms.get('id1')!;
+    const arm = layout.transforms.get('id3')!;
+    expect(Math.abs(normaliseAngle(arm.rotationY - head.rotationY))).toBeCloseTo(Math.PI / 2, 6);
+    expect(selfOverlaps(compositionBounds(comp, storage)!)).toEqual([]);
+    const run = presetToComposition(storage, 'run', 'brown', mapping, counter());
+    if (!run.ok) throw new Error(run.reason);
+    const runLayout = layoutComposition({ ...run.comp, systemId: SYSTEM_ID_FOR_STORAGE, systemRev: 1 } as Composition, storage);
+    expect(runLayout.ok).toBe(true);
+  });
+
+  it('refuses module types outside the kind (type-kind) and free modules outside SOFA (free-kind)', () => {
+    expect(validateModularRevPayload(bagley, 'SOFA')).toEqual([]);
+    expect(validateModularRevPayload(bagley)).toEqual([]);
+    // A sofa type in a STORAGE revision and a storage type in a SOFA revision.
+    const sofaInStorage = revisionOf([cx1, moduleDef('chair', 'ARMLESS', 0.415, 0.29, 'storage')]);
+    expect(validateModularRevPayload(sofaInStorage, 'STORAGE')).toEqual(['type-kind:chair']);
+    expect(validateModularRevPayload(sofaInStorage, 'SOFA')).toEqual(['type-kind:cx1']);
+    // An ottoman (free) in a STORAGE revision: both its type and its `free` are refused.
+    const pouf = moduleDef('pouf', 'OTTOMAN', 0.5, 0.5);
+    expect(validateModularRevPayload(revisionOf([cx1, pouf]), 'STORAGE')).toEqual(['type-kind:pouf', 'free-kind:pouf']);
+    // WARDROBE is reserved: no type is allowed.
+    expect(validateModularRevPayload(storage, 'WARDROBE')).toEqual(['type-kind:cx1', 'type-kind:cx3', 'type-kind:cx3c']);
+    // Without a kind the kind rules are not checked (today's callers).
+    expect(validateModularRevPayload(sofaInStorage)).toEqual([]);
+  });
+
+  it('carries the kind on the catalogue entry (absent = SOFA)', () => {
+    const catalog = modularCatalogOf({
+      systems: [
+        { id: 'sofa', status: 'ACTIVE', vendorId: 'v', currentRev: 1 },
+        { id: 'shelf', status: 'ACTIVE', kind: 'STORAGE', vendorId: 'v', currentRev: 1 },
+        { id: 'named-sofa', status: 'HIDDEN', kind: 'SOFA', vendorId: 'v', currentRev: 1 },
+      ],
+      revisions: [
+        { systemId: 'sofa', rev: 1, payload: bagley },
+        { systemId: 'shelf', rev: 1, payload: storage },
+      ],
+      mapping: [],
+    });
+    expect(catalog.get('sofa')!.kind).toBe('SOFA');
+    expect(catalog.get('shelf')!.kind).toBe('STORAGE');
+    expect(catalog.get('named-sofa')!.kind).toBe('SOFA');
+    expect(catalog.get('shelf')!.revisions.get(1)).toEqual(storage);
+  });
+
+  it('an older bundle drops a revision with a module type it does not know (MOD-9 §8.1)', () => {
+    const dropped: { reason: string }[] = [];
+    const unknownType = { ...storage, modules: storage.modules.map((m) => (m.key === 'cx1' ? { ...m, moduleType: 'STACK_UNIT' } : m)) };
+    const catalog = modularCatalogOf(
+      {
+        systems: [{ id: 'shelf', status: 'ACTIVE', kind: 'STORAGE', vendorId: 'v', currentRev: 2 }],
+        revisions: [{ systemId: 'shelf', rev: 1, payload: storage }, { systemId: 'shelf', rev: 2, payload: unknownType }],
+        mapping: [],
+      },
+      (d) => dropped.push(d),
+    );
+    expect([...catalog.get('shelf')!.revisions.keys()]).toEqual([1]);
+    expect(dropped).toHaveLength(1);
+  });
+});

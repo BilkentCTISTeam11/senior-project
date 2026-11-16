@@ -248,3 +248,14 @@ Decided (owner, 2026-11-04):
   (`building-architect.md`, `interior-architect.md`).
   - The in-app AI assistant (Haiku) may use a condensed form of them.
   - That work is handed to the AI window and needs the owner's go there.
+
+## Owner decisions 2026-11-16 (after the third review, asked in the RoomPlan window)
+1. **"Ayrı ayrı ölçüm" = a separate capture step per area.** The phone gets "Dış cephe", "Giriş/antre" and "Teras/bahçe" steps next to rooms; each
+   is scanned on its own and stays in the home with its own name and area. Entrance and terrace/garden can be built now; the exterior step waits
+   for the P3-1c exterior walk. (The 2026-11-15 reading in P3-4, "open indoor areas scanned separately and merged as zones", was too narrow.)
+2. **Walking in villas.** A villa (one dwelling over several levels) can be walked room to room and up the stairs; flats keep zoom. A new P3-7 slice.
+3. **Building exterior from the unit boxes now.** The P3-9 envelope and surroundings are applied to buildings (roof, facade, plot, trees, road)
+   from the placed units without a scan; the exterior capture corrects it later.
+4. **Next big build without the owner:** P3-7 S1-S4 (home design sets, scope, cost).
+Review 3 also recorded these gaps, not yet planned: two audiences (simple customer / advanced architect) nowhere in a spec; architect output is
+DXF only (no sheet, dimension chains, sections, IFC); balconies only on web behind `?exterior=1`; no home-plan templates for onboarding.

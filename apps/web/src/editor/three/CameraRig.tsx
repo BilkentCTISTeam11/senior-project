@@ -2,6 +2,7 @@ import { registerSurfaceCameraTarget } from '../surfaceCamera';
 import { OrbitControls } from '@react-three/drei';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { registerKitchenCamera } from '../kitchenCamera';
 import { MathUtils, type OrthographicCamera, type PerspectiveCamera, Vector3 } from 'three';
 import { type RoomDocument } from '@keyif/scene-schema';
 import { elevationCamera } from '@keyif/scene-engine';
@@ -75,11 +76,19 @@ const FLIGHT_MIN_DISTANCE = 0.2;
  * a fixed position (straight above the room / eye level facing a wall): from there they orbit,
  * pan and zoom like "3D", including stepping back out of the room.
  */
+/** CV3-05a2 review m3: the vertical view offset (px) under an open phone kitchen sheet of `panelHeight` px. */
+export function kitchenViewOffset(sheet: string | null, width: number, height: number, panelHeight: number): number {
+  if (sheet !== 'kitchen' || width >= 768 || panelHeight <= 0) return 0;
+  return Math.round(Math.min(panelHeight, height * 0.45) / 2);
+}
+
 export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode }) {
   const controls = useRef<React.ComponentRef<typeof OrbitControls>>(null);
   const { camera, size, gl } = useThree();
   useEffect(() => registerSurfaceCameraTarget(() => controls.current?.target ?? null), []);
   const mutableCamera = useRef(camera);
+  // CV3-05a3: the toolbar's and keys' screen direction along a run.
+  useEffect(() => registerKitchenCamera(() => mutableCamera.current), []);
   const request = useEditorStore((s) => s.cameraRequest);
   const selectedId = useEditorStore((s) => s.selectedId);
   const selectedCapturedId = useEditorStore((s) => s.selectedCapturedId);
@@ -94,6 +103,17 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
   // INS-00: only the item id matters to the rig (a flag changed on the same inspect, like `switched`, is not a new flight).
   const inspectItemId = useEditorStore((s) => s.inspect?.itemId ?? null);
   const setOrbiting = useEditorStore((s) => s.setOrbiting);
+  // CV3-05a §6.1 (M9) / 05a2 review m3: on a phone the non-modal kitchen sheet covers the bottom of the view; the
+  // projection (perspective or the top-down orthographic one) shifts by half the panel's measured height, so what the
+  // camera looks at stays centred in the part above the sheet.
+  const kitchenSheetHeight = useEditorStore((s) => s.kitchenSheetHeight);
+  const kitchenOffset = kitchenViewOffset(sheet, size.width, size.height, kitchenSheetHeight);
+  useEffect(() => {
+    const cam = camera as PerspectiveCamera | OrthographicCamera;
+    if (kitchenOffset > 0) cam.setViewOffset(size.width, size.height, 0, kitchenOffset, size.width, size.height);
+    else cam.clearViewOffset();
+    return () => cam.clearViewOffset();
+  }, [camera, kitchenOffset, size.width, size.height]);
   const lightingMode = sheet === 'lighting' && (mode === 'ORBIT' || mode === 'DOLLHOUSE')
     ? mode
     : null;

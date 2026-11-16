@@ -4,8 +4,9 @@ import { EntitlementsService, FeatureNotInPlanException, QuotaExceededException 
 
 const month = new Date('2026-10-01T00:00:00Z');
 let freeAllowance = 3;
+let designQuota = 1;
 const plan = (code = 'user_free') => ({
-  id: code, code, name: code, period: 'NONE', audience: 'END_USER', roomQuota: 1, buildingQuota: code === 'user_free' ? 0 : 3, designQuota: 1,
+  id: code, code, name: code, period: 'NONE', audience: 'END_USER', roomQuota: 1, buildingQuota: code === 'user_free' ? 0 : 3, designQuota,
   placementQuota: 15, captureEnabled: false, aiEnabled: true,
   // AI-12 F5: premium monthly and annual are both 300 per UTC month, with per-plan daily attempts and cost cap.
   aiAllowance: code === 'user_free' ? freeAllowance : 300, variantsEnabled: true,
@@ -17,8 +18,9 @@ type Subscription = {
   aiAllowancePeriodStart: Date | null; plan: ReturnType<typeof plan>;
 };
 
-function fixture(options: { legacy?: boolean; role?: string; code?: string; remaining?: number; period?: Date | null; allowance?: number; roomUnits?: number; buildings?: number } = {}) {
+function fixture(options: { legacy?: boolean; role?: string; code?: string; remaining?: number; period?: Date | null; allowance?: number; roomUnits?: number; buildings?: number; standalone?: number; sets?: number; designQuota?: number } = {}) {
   freeAllowance = options.allowance ?? 3;
+  designQuota = options.designQuota ?? 1;
   const currentPlan = plan(options.code);
   let subs: Subscription[] = options.legacy ? [] : [{
     id: 's1', userId: 'u1', planId: currentPlan.id, status: 'ACTIVE',
@@ -37,7 +39,8 @@ function fixture(options: { legacy?: boolean; role?: string; code?: string; rema
       order.push('count'); return roomUnits(strings, ...values);
     }),
     user: { findUniqueOrThrow: vi.fn(async () => ({ role: options.role ?? 'END_USER' })) },
-    design: { count: vi.fn(async () => 0) },
+    design: { count: vi.fn(async (_args?: unknown) => options.standalone ?? 0) },
+    homeDesign: { count: vi.fn(async (_args?: unknown) => options.sets ?? 0) },
     building: { count: vi.fn(async () => options.buildings ?? 0) },
     planDefinition: {
       findUnique: vi.fn(async ({ where }: { where: { code: string } }) => plan(where.code)),
@@ -448,5 +451,41 @@ describe('building quota (P3-8a §8)', () => {
     const f = fixture({ buildings: 2 });
     await expect(f.service.forUser('u1')).resolves.toBeDefined();
     await expect(f.service.assertBuildingCreate('u1', f.tx as never)).rejects.toBeInstanceOf(QuotaExceededException);
+  });
+});
+
+describe('P3-7 Rev 4: design units (a set is one unit)', () => {
+  beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date('2026-10-29T12:00:00Z')); });
+  afterEach(() => vi.useRealTimers());
+
+  it('designs.used = live standalone designs + live sets of live homes, counted with the member and home filters', async () => {
+    const f = fixture({ standalone: 2, sets: 3, designQuota: 30 });
+    expect((await f.service.forUser('u1')).designs).toEqual({ used: 5, limit: 30 });
+    expect(f.tx.design.count).toHaveBeenCalledWith({ where: { userId: 'u1', deletedAt: null, homeDesignId: null } });
+    expect(f.tx.homeDesign.count).toHaveBeenCalledWith({ where: { userId: 'u1', deletedAt: null, home: { deletedAt: null } } });
+  });
+
+  it('an EMPTY set is one unit (nothing but the set row counts)', async () => {
+    const f = fixture({ standalone: 0, sets: 1, designQuota: 3 });
+    expect((await f.service.forUser('u1')).designs.used).toBe(1);
+  });
+
+  it('create passes when used - adopted + 1 <= limit, even at a full quota, and refuses one over it; it runs `inLock` AFTER the user lock', async () => {
+    const full = fixture({ standalone: 3, designQuota: 3 });
+    await expect(full.service.assertDesignUnitCreate('u1', full.tx as never, async () => 3)).resolves.toBeUndefined();
+    expect(full.order[0]).toBe('lock');
+    const error = await fixture({ standalone: 3, designQuota: 3 }).service.assertDesignUnitCreate('u1', full.tx as never, async () => 0).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(QuotaExceededException);
+    expect((error as QuotaExceededException).getResponse()).toMatchObject({ code: 'QUOTA_EXCEEDED', action: 'design.create', used: 4, limit: 3 });
+    const partial = fixture({ standalone: 3, designQuota: 3 });
+    await expect(partial.service.assertDesignUnitCreate('u1', partial.tx as never, async () => 1)).resolves.toBeUndefined(); // 3 - 1 + 1
+  });
+
+  it('the callback sees the user lock already taken, and its own error (the per-home set cap) propagates before any quota check', async () => {
+    const f = fixture({ standalone: 0, designQuota: 3 });
+    const seen: string[] = [];
+    await expect(f.service.assertDesignUnitCreate('u1', f.tx as never, async () => { seen.push(...f.order); throw new Error('cap'); })).rejects.toThrow('cap');
+    expect(seen).toEqual(['lock']);
+    expect(f.tx.homeDesign.count).not.toHaveBeenCalled();
   });
 });

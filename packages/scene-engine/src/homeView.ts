@@ -55,14 +55,27 @@ export function normaliseQuarterAngle(angle: number): number {
  * votes (the whole home turns the same way on every level).
  */
 export function homeViewAngle(input: HomePlanInput, levelId?: string): number {
-  let sx = 0, sy = 0, total = 0;
+  const rings: (readonly (readonly [number, number])[])[] = [];
   for (const s of input.spaces) {
     if (!s.placed || s.room.invalid) continue;
     if (levelId !== undefined && s.levelId !== levelId) continue;
     const poly = s.room.floorPolygon;
     if (poly.length < 3) continue;
     if (!poly.every((p) => Number.isFinite(p[0]) && Number.isFinite(p[1])) || ![s.x, s.z, s.rotationY].every(Number.isFinite)) continue;
-    const pts = poly.map((p) => { const h = spaceToHome(s, 0, p); return [h.x, h.z] as const; });
+    rings.push(poly.map((p) => { const h = spaceToHome(s, 0, p); return [h.x, h.z] as const; }));
+  }
+  return ringsViewAngle(rings);
+}
+
+/**
+ * The same vote as `homeViewAngle` over rings that are ALREADY in the home frame (P3-8a Rev 3: the building API holds
+ * `homeFramePolygons(rows)`, not a `HomePlanInput`). Rings with fewer than 3 points or a non-finite coordinate are skipped.
+ * `homeViewAngle` is this function over the placed rooms' polygons, so the two cannot drift apart.
+ */
+export function ringsViewAngle(rings: readonly (readonly (readonly [number, number])[])[]): number {
+  let sx = 0, sy = 0, total = 0;
+  for (const pts of rings) {
+    if (pts.length < 3 || !pts.every((p) => Number.isFinite(p[0]) && Number.isFinite(p[1]))) continue;
     for (let i = 0; i < pts.length; i++) {
       const a = pts[i]!, b = pts[(i + 1) % pts.length]!;
       const dx = b[0] - a[0], dz = b[1] - a[1];
