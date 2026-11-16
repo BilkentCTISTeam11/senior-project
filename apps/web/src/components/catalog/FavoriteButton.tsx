@@ -47,7 +47,7 @@ export function FavoriteIconButton({ productId, className, prominent }: { produc
         // Chat product cards: solid white disc with a hairline border and a firmer shadow so it reads on dark photos too;
         // the pseudo-element grows the hit area to 44 px without growing the disc.
         prominent &&
-          'relative size-9 border border-ink-200 bg-white text-ink-950 shadow-md after:absolute after:-inset-1 after:content-[""] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500',
+          'relative size-9 bg-white text-ink-950 shadow-[0_2px_8px_rgb(31_27_22/0.28)] after:absolute after:-inset-1 after:content-[""] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500',
         prominent && favorited && 'text-ai-bubble',
         className,
       )}
