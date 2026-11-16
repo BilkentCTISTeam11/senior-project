@@ -118,3 +118,16 @@ swap and no issue; evidence `docs/tasks/66-D-evidence/`.
     bbox.zmax, centred across; throw on the foot zone. Generated beds keep footboard bbox.zmax − mattress foot ≤ 0.01 and
     headboard depth 0.04..0.08, so pillows clear a tufted headboard and duvets do not ride over a footboard. Spots apply
     on every soft host whose guest list includes the bedding category (cocuk-karyolasi too), not only `yatak`.
+
+## 6. Results of the Playwright part (2026-11-16)
+
+- `apps/web/e2e/bedding-fit.spec.ts`: foot-aligned duvet, pillow head zone, no overlap between pillows, layers without a warning
+  and re-seating on delete, desk refuses a duvet, dressed bed saves and reloads: pass on desktop and mobile.
+- **Not covered end to end:** the three flows that need a SIZE family (duvet picks the matching member, 2'li stays 2'li, bed replace
+  160 → 120 swaps the guests with one undo). No API creates a product family; the only fixture (`family-variants.sql`) refuses
+  anything but a database named `*_e2e`. They stay `test.skip` with their steps; the logic is covered by unit tests
+  (`editor.bedding.fit/replace/layers.test.ts`, `bedding.test.ts`) and must be checked by hand once a family exists.
+- **v1 limit (decision):** an upper layer's lift is capped by the seat range (95 % of the host height, shared with server
+  validation). On a 0.45 m bed a pillow therefore sits at most 0.0225 m above the seat plane: under a bedspread of at most 0.012 m
+  it rests on top; under a 0.04 m duvet or throw it sinks about 1.75 cm into it. Raising the cap for bedding would change the
+  shared validation and is left for a later task.
