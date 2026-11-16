@@ -157,7 +157,7 @@ export function capturedOverflows(room: RoomDocument, scene: Pick<SceneDocument,
 
 /** CV2-04g (S2b): why a placed recessed spot no longer holds under a ceiling: the drop under it got too shallow or moved away. */
 export interface RecessDropFailure {
-  reason: 'recess-clearance' | 'recess-margin';
+  reason: 'recess-clearance' | 'recess-margin' | 'recess-slab';
   details?: CeilingClearanceDetails;
 }
 
@@ -179,6 +179,8 @@ export function recessDropFailures(room: RoomDocument, scene: SceneDocument, dim
     if (geometry.reason === 'recess-clearance')
       out.set(item.id, { reason: 'recess-clearance', ...(geometry.details ? { details: geometry.details } : {}) });
     else if (geometry.reason === 'recess-margin') out.set(item.id, { reason: 'recess-margin' });
+    // LV-8d-3: a room edit that turns the plane under a spot into a thin slab leaves the spot without a host (no recess in a slab).
+    else if (geometry.reason === 'recess-slab') out.set(item.id, { reason: 'recess-slab' });
   }
   return out;
 }

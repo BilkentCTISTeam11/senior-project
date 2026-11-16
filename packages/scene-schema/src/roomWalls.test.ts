@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { RoomDocumentSchema } from './index';
+import { RoomDocumentSchema, WALL_NICHE_MAX, WALL_THICKNESS_DEFAULT, WALL_THICKNESS_MAX, WALL_THICKNESS_MIN } from './index';
 
 const room = {
   schemaVersion: 1,
@@ -53,5 +53,20 @@ describe('room wall ids (CV3-01a)', () => {
       RoomDocumentSchema.safeParse({ ...room, walls: walls('x'.repeat(64), 'b', 'c', 'd') })
         .success,
     ).toBe(true);
+  });
+});
+
+describe('wall thickness (LV-8k)', () => {
+  const thick = (thickness: unknown) => RoomDocumentSchema.safeParse({ ...room, walls: [{ id: 'a', thickness }, { id: 'b' }, { id: 'c' }, { id: 'd' }] });
+  it('an optional finite positive number, parsed leniently (the range is not a schema rule); absent stays absent', () => {
+    for (const ok of [0.1, 0.25, 0.6, 0.8, 3]) expect(thick(ok).success).toBe(true);
+    expect(thick(0.25).data?.walls?.[0]).toEqual({ id: 'a', thickness: 0.25 });
+    expect(RoomDocumentSchema.parse({ ...room, walls: walls('a', 'b', 'c', 'd') }).walls?.[1]).not.toHaveProperty('thickness');
+  });
+  it('rejects zero, negatives, NaN, Infinity and strings', () => {
+    for (const bad of [0, -0.1, NaN, Infinity, '0.25', null]) expect(thick(bad).success).toBe(false);
+  });
+  it('the constants of the range', () => {
+    expect([WALL_THICKNESS_DEFAULT, WALL_THICKNESS_MIN, WALL_THICKNESS_MAX, WALL_NICHE_MAX]).toEqual([0.1, 0.1, 0.6, 0.25]);
   });
 });

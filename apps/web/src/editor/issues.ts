@@ -1,6 +1,9 @@
 import { type TFunction } from 'i18next';
-import { type PlacementIssue } from '@keyif/scene-engine';
+import { nicheDepthMax, type PlacementIssue } from '@keyif/scene-engine';
 import { recessIssueKey } from './recessNotices';
+
+/** LV-8k: a text with `{{maxCm}}` (a niche limit) never prints it literally, whichever renderer shows the issue. */
+const DEFAULT_ISSUE_CAP_CM = Math.round(nicheDepthMax({ floorPolygon: [] }, 0) * 100);
 
 /**
  * Localised text for an engine issue; the engine's English message is the fallback. `recessGuestIds`
@@ -38,7 +41,7 @@ export function issueText(
     typeof issue.details?.depthCm === 'number' && typeof issue.details?.availableCm === 'number'
       ? { need: issue.details.depthCm, have: issue.details.availableCm }
       : {};
-  return t(key, { ...issue.details, ...clearance, defaultValue: issue.message });
+  return t(key, { maxCm: DEFAULT_ISSUE_CAP_CM, ...issue.details, ...clearance, defaultValue: issue.message });
 }
 
 /**

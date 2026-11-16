@@ -1,0 +1,335 @@
+/**
+ * LV-8i-1c: THE lazy tracer chunk. The only module that imports 'three/webgpu', 'three-gpu-pathtracer' or 'oidn-webgpu' (a test greps the
+ * import statements of this folder to keep it so); it is reached only through a dynamic import in `renderDefaults.ts`, so none of
+ * it can land in the editor's entry chunk. It implements `TracerApi` (`renderTracerTypes.ts`), which is all the session sees.
+ *
+ * Runtime network: none by design. The tracer's WebGPU path has no fetch, worker or wasm; the denoiser weights are a bundled asset (`?url`,
+ * same origin, Apache-2.0, see THIRD_PARTY.md).
+ *
+ * Moved from the 8i-1a spike (`dev/render-spike/tracerChunk.ts`): the device-with-limits request, the WebGPU-backend check, the sample loop,
+ * the float readback and the OIDN set-up. New here: denoised readback (the denoiser's rgba16float texture through a small compute copy),
+ * denoise failures surfaced as rejections (not unhandled ones), cancel/timeout, fault events, and isolation of the live geometries.
+ */
+import {
+  type BufferGeometry,
+  type Camera,
+  type Mesh,
+  type Object3D,
+  type PerspectiveCamera,
+  NoToneMapping,
+  type Scene,
+  WebGPURenderer,
+} from 'three/webgpu';
+import { OIDNDenoiser, WebGPUPathTracer } from 'three-gpu-pathtracer/webgpu';
+import { initUNetFromURL } from 'oidn-webgpu';
+import weightsUrl from './weights/rt_hdr_alb_nrm.tza?url';
+import { limitRows, requestRenderDevice, type GpuDeviceLike } from './gpuCapability';
+import type { OpenTracerResult, SampleCounts, TracerApi, TracerFault } from './renderTracerTypes';
+
+/** Pixels the tracer processes per `renderSample` call (the spike's value: ~0.5 sample per pixel per call at 1280 x 720, no GPU watchdog trouble). */
+export const FRAME_BUDGET_PIXELS = 500_000;
+/** `renderSample` calls per `sample()`: a short GPU job each, so the page stays responsive and a cancel lands quickly. */
+const PASSES_PER_BATCH = 2;
+const POLL_MS = 40;
+/**
+ * Upper bound (nits) on the contribution of one indirectly lit path segment: it keeps fireflies out of the accumulation AND out of the
+ * denoiser's input, so the denoised final is clamped too. A bias by design (the library says clamping darkens), chosen well above anything
+ * a lit interior produces in normal bounces; direct light (lamps, the window emitters) is not clamped.
+ */
+export const INDIRECT_CLAMP_NITS = 2000;
+
+export const DENOISER_WEIGHTS_URL = weightsUrl;
+
+/** What the WebGPU renderer's backend exposes (three's typings do not list it). */
+interface RendererWithBackend {
+  backend: {
+    isWebGPUBackend?: boolean;
+    device: RawDevice;
+    copyTextureToBuffer(texture: unknown, x: number, y: number, width: number, height: number, faceIndex: number): Promise<Float32Array>;
+  };
+}
+
+/** The few raw WebGPU calls the denoised readback needs. */
+interface RawBuffer {
+  mapAsync(mode: number): Promise<void>;
+  getMappedRange(): ArrayBuffer;
+  unmap(): void;
+  destroy(): void;
+}
+interface RawDevice {
+  createShaderModule(descriptor: { code: string }): unknown;
+  createComputePipeline(descriptor: { layout: 'auto'; compute: { module: unknown; entryPoint: string } }): { getBindGroupLayout(index: number): unknown };
+  createBuffer(descriptor: { size: number; usage: number }): RawBuffer;
+  createBindGroup(descriptor: { layout: unknown; entries: { binding: number; resource: unknown }[] }): unknown;
+  createCommandEncoder(): {
+    beginComputePass(): { setPipeline(p: unknown): void; setBindGroup(i: number, g: unknown): void; dispatchWorkgroups(x: number, y: number): void; end(): void };
+    copyBufferToBuffer(src: unknown, so: number, dst: unknown, d: number, size: number): void;
+    finish(): unknown;
+  };
+  queue: { submit(commands: unknown[]): void; onSubmittedWorkDone(): Promise<void> };
+}
+const GPU_BUFFER_USAGE = { MAP_READ: 1, COPY_SRC: 4, COPY_DST: 8, STORAGE: 128 } as const;
+const GPU_MAP_READ = 1;
+
+const READBACK_WGSL = /* wgsl */ `
+@group(0) @binding(0) var src : texture_2d<f32>;
+@group(0) @binding(1) var<storage, read_write> dst : array<vec4f>;
+
+@compute @workgroup_size(8, 8)
+fn main(@builtin(global_invocation_id) gid : vec3u) {
+  let dims = textureDimensions(src);
+  if (gid.x >= dims.x || gid.y >= dims.y) { return; }
+  dst[gid.y * dims.x + gid.x] = textureLoad(src, vec2i(gid.xy), 0);
+}
+`;
+
+/** A sampleable GPU texture (any float format) into a tight RGBA32F array, rows top down. */
+async function readTextureToFloats(device: RawDevice, texture: unknown, width: number, height: number): Promise<Float32Array> {
+  const bytes = width * height * 16;
+  const module = device.createShaderModule({ code: READBACK_WGSL });
+  const pipeline = device.createComputePipeline({ layout: 'auto', compute: { module, entryPoint: 'main' } });
+  const storage = device.createBuffer({ size: bytes, usage: GPU_BUFFER_USAGE.STORAGE | GPU_BUFFER_USAGE.COPY_SRC });
+  const staging = device.createBuffer({ size: bytes, usage: GPU_BUFFER_USAGE.MAP_READ | GPU_BUFFER_USAGE.COPY_DST });
+  try {
+    const view = (texture as { createView(): unknown }).createView();
+    const bindGroup = device.createBindGroup({
+      layout: pipeline.getBindGroupLayout(0),
+      entries: [
+        { binding: 0, resource: view },
+        { binding: 1, resource: { buffer: storage } },
+      ],
+    });
+    const encoder = device.createCommandEncoder();
+    const pass = encoder.beginComputePass();
+    pass.setPipeline(pipeline);
+    pass.setBindGroup(0, bindGroup);
+    pass.dispatchWorkgroups(Math.ceil(width / 8), Math.ceil(height / 8));
+    pass.end();
+    encoder.copyBufferToBuffer(storage, 0, staging, 0, bytes);
+    device.queue.submit([encoder.finish()]);
+    await staging.mapAsync(GPU_MAP_READ);
+    const out = new Float32Array(staging.getMappedRange().slice(0));
+    staging.unmap();
+    return out;
+  } finally {
+    storage.destroy();
+    staging.destroy();
+  }
+}
+
+/**
+ * The tracer's float output (rows top down, the GPU copy pads each row to 256 bytes) as a tight Float32Array.
+ * Same as the spike's `readBlock` for the whole picture.
+ */
+async function readTracerTarget(renderer: RendererWithBackend, device: GpuDeviceLike, target: unknown, width: number, height: number): Promise<Float32Array> {
+  await device.queue.onSubmittedWorkDone();
+  const padded = await renderer.backend.copyTextureToBuffer(target, 0, 0, width, height, 0);
+  const rowFloats = width * 4;
+  const strideFloats = Math.ceil((rowFloats * 4) / 256) * 64;
+  const out = new Float32Array(width * height * 4);
+  for (let row = 0; row < height; row++) out.set(padded.subarray(row * strideFloats, row * strideFloats + rowFloats), row * rowFloats);
+  return out;
+}
+
+/**
+ * The tracer builds BVHs onto the geometries (three-mesh-bvh reorders an index in place) and adds normal / tangent attributes to the ones that
+ * lack them. The hand-over shares geometries with the live editor scene, so every mesh gets its own copy first; the copies go with the tracer.
+ */
+function isolateGeometries(scene: Object3D): BufferGeometry[] {
+  const copies = new Map<BufferGeometry, BufferGeometry>();
+  scene.traverse((object) => {
+    const mesh = object as Mesh;
+    if (!mesh.isMesh || !mesh.geometry) return;
+    let copy = copies.get(mesh.geometry);
+    if (!copy) {
+      copy = mesh.geometry.clone();
+      copies.set(mesh.geometry, copy);
+    }
+    mesh.geometry = copy;
+  });
+  return [...copies.values()];
+}
+
+const abortError = (): Error => Object.assign(new Error('aborted'), { name: 'AbortError' });
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+export async function openTracer(options: { width: number; height: number }): Promise<OpenTracerResult> {
+  const requested = await requestRenderDevice();
+  if (!requested.ok) return { ok: false, reason: requested.reason, ...(requested.detail ? { detail: requested.detail } : {}) };
+  const { adapter, device, requested: requestedLimits } = requested.value;
+  const { width, height } = options;
+
+  const faultListeners: ((fault: TracerFault) => void)[] = [];
+  const faults: TracerFault[] = [];
+  const raise = (fault: TracerFault) => {
+    faults.push(fault);
+    for (const listener of faultListeners) listener(fault);
+  };
+  let disposed = false;
+  device.addEventListener('uncapturederror', (event) => raise({ kind: 'GPU_ERROR', message: event.error?.message ?? 'unknown GPU error' }));
+  void device.lost.then((info) => {
+    if (!disposed && info.reason !== 'destroyed') raise({ kind: 'DEVICE_LOST', message: `${info.reason ?? 'lost'}: ${info.message ?? ''}`.trim() });
+  });
+
+  // The WebGPU canvas stays out of the page: the picture shown to the user is drawn from the float readback.
+  const canvas = document.createElement('canvas');
+  let renderer: WebGPURenderer | null = null;
+  let pathTracer: WebGPUPathTracer;
+  let raw: RendererWithBackend;
+  const releaseDevice = () => {
+    disposed = true;
+    try {
+      renderer?.dispose();
+    } catch {
+      /* a half-built renderer releases what it can */
+    }
+    try {
+      device.destroy();
+    } catch {
+      /* already gone */
+    }
+  };
+  try {
+    renderer = new WebGPURenderer({ canvas, device, antialias: false, alpha: false } as ConstructorParameters<typeof WebGPURenderer>[0]);
+    renderer.setPixelRatio(1);
+    renderer.setSize(width, height, false);
+    renderer.setClearColor(0x000000, 1);
+    renderer.toneMapping = NoToneMapping;
+    // three's typings say the handler gets a string; the WebGPU backend actually passes an info object, so accept both.
+    renderer.onError = ((info: unknown) => {
+      raise({ kind: 'GPU_ERROR', message: `renderer: ${typeof info === 'string' ? info : ((info as { message?: string } | null)?.message ?? 'error')}` });
+    }) as (errorMessage: string) => void;
+    raw = renderer as unknown as RendererWithBackend;
+    await renderer.init();
+    // WebGPURenderer falls back to WebGL2 silently when WebGPU is unusable; the tracer needs the real backend.
+    if (!raw.backend.isWebGPUBackend) {
+      releaseDevice();
+      return { ok: false, reason: 'BACKEND_FALLBACK', detail: 'WebGPURenderer fell back to the WebGL2 backend' };
+    }
+    pathTracer = new WebGPUPathTracer(renderer);
+  } catch (error) {
+    releaseDevice();
+    return { ok: false, reason: 'DEVICE_FAILED', detail: error instanceof Error ? error.message : String(error) };
+  }
+  const gpuRenderer = renderer;
+  // Still-image settings: no low-resolution preview, no fade, size follows the renderer. Indirect fireflies are clamped (see the constant);
+  // direct light is not.
+  pathTracer.dynamicLowRes = false;
+  pathTracer.renderDelay = 0;
+  pathTracer.fadeDuration = 0;
+  pathTracer.minSamples = 0;
+  pathTracer.clampIndirect = INDIRECT_CLAMP_NITS;
+  pathTracer.clampDirect = 0;
+  pathTracer.frameBudget = FRAME_BUDGET_PIXELS;
+
+  let geometries: BufferGeometry[] = [];
+  let builtScene: Scene | null = null;
+  let denoiser: OIDNDenoiser | null = null;
+
+  const tracer: TracerApi = {
+    limits: limitRows(adapter, requestedLimits, device),
+    build(scene: Scene, camera: PerspectiveCamera) {
+      builtScene = scene;
+      geometries = isolateGeometries(scene);
+      scene.updateMatrixWorld(true);
+      pathTracer.setScene(scene, camera as Camera);
+    },
+    async sample() {
+      for (let i = 0; i < PASSES_PER_BATCH; i++) pathTracer.renderSample();
+      await device.queue.onSubmittedWorkDone();
+      await sleep(0);
+    },
+    async counts(): Promise<SampleCounts> {
+      const counts = await pathTracer.getSampleCountsAsync();
+      return { min: counts.min, avg: counts.avg };
+    },
+    async readHdr() {
+      const target = pathTracer.target;
+      if (!target) throw new Error('the tracer has no output target yet');
+      return readTracerTarget(raw, device, target, width, height);
+    },
+    async denoise({ signal, timeoutMs }) {
+      const target = pathTracer.target;
+      if (!target) throw new Error('no tracer target to denoise');
+      if (signal.aborted) throw abortError();
+      const instance = new OIDNDenoiser({ initUNetFromURL, auxWeightsUrl: weightsUrl, useAuxiliaryBuffers: true });
+      denoiser = instance;
+      pathTracer.setDenoiser(instance);
+      // `update()` does not await `denoise()`, so a weights or init failure would be an unhandled rejection: take the promise from the call.
+      const original = instance.denoise.bind(instance);
+      let started: Promise<void> | null = null;
+      instance.denoise = (...args: Parameters<typeof original>) => (started = original(...args));
+      const onAbort = () => instance.reset();
+      signal.addEventListener('abort', onAbort, { once: true });
+      try {
+        // The denoiser rasterizes albedo + normal guides with the WebGPU renderer, which cannot set up a RectAreaLight there (its LTC tables are
+        // not initialised: a console error per window) and needs no light for those buffers. The tracer has already captured the lights, so
+        // they are lifted out of the scene for that one synchronous pass and put back right after.
+        const lifted: { light: Object3D; parent: Object3D }[] = [];
+        builtScene?.traverse((object) => {
+          if ((object as Object3D & { isLight?: boolean }).isLight && object.parent) lifted.push({ light: object, parent: object.parent });
+        });
+        for (const { light, parent } of lifted) parent.remove(light);
+        try {
+          instance.update(target);
+        } finally {
+          for (const { light, parent } of lifted) parent.add(light);
+        }
+        if (started) await started;
+        const t0 = performance.now();
+        while (!instance.complete) {
+          if (signal.aborted) throw abortError();
+          if (faults.length > 0) throw new Error(faults[0]!.message);
+          if (performance.now() - t0 > timeoutMs) throw new Error(`denoise did not complete within ${Math.round(timeoutMs / 1000)} s`);
+          await sleep(POLL_MS);
+        }
+        await device.queue.onSubmittedWorkDone();
+        const texture = (instance.texture as { sourceTexture?: unknown } | null)?.sourceTexture;
+        if (!texture) throw new Error('the denoiser produced no texture');
+        return await readTextureToFloats(raw.backend.device, texture, width, height);
+      } finally {
+        signal.removeEventListener('abort', onAbort);
+        pathTracer.setDenoiser(null);
+      }
+    },
+    onFault(listener) {
+      faultListeners.push(listener);
+      for (const fault of faults) listener(fault);
+    },
+    async dispose() {
+      if (disposed) return;
+      disposed = true;
+      const safely = (work: () => void) => {
+        try {
+          work();
+        } catch {
+          /* a broken device releases what it can */
+        }
+      };
+      // The denoiser's own dispose chains `.then(unet => unet.dispose())` on each network promise; one whose weights failed to load is a rejected
+      // promise there, which would surface as an unhandled rejection after the (already reported) denoise failure. Swallow it at the source.
+      safely(() => {
+        const unets = (denoiser as unknown as { _unets?: Record<string, Promise<{ dispose(): void }> | null> } | null)?._unets;
+        if (!unets) return;
+        for (const key of Object.keys(unets)) {
+          const pending = unets[key];
+          if (pending) unets[key] = pending.catch(() => ({ dispose() {} }));
+        }
+      });
+      safely(() => denoiser?.dispose());
+      safely(() => pathTracer.dispose());
+      safely(() => gpuRenderer.dispose());
+      for (const geometry of geometries) {
+        safely(() => {
+          (geometry as BufferGeometry & { boundsTree?: unknown }).boundsTree = undefined;
+          geometry.dispose();
+        });
+      }
+      geometries = [];
+      builtScene = null;
+      canvas.remove();
+      safely(() => device.destroy()); // the device is ours (handed to the renderer), so three does not own it
+    },
+  };
+  return { ok: true, tracer };
+}

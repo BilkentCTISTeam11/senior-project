@@ -1,3 +1,4 @@
+import { renderExclude, renderTag } from '../render/renderTags';
 import { Html } from '@react-three/drei';
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
@@ -39,6 +40,9 @@ export function dim(group: Group, flat: boolean): void {
  * One handle: a screen-sized disc, a 44 px hit target and a 14 px dot, in a group that is scaled and turned to the camera by the
  * parent's frame loop (no React render). No hooks, so the press wiring is testable by calling it.
  */
+// LV-8i: every area-edit 3D handle, preview line and label is an editor helper (also the zone handles, which reuse this machinery).
+const AREA_HANDLES_DATA = renderTag('exclude', { heightHandle: 'area' }, 'handle');
+
 export function HandleDisc({
   handle,
   onPress,
@@ -50,7 +54,7 @@ export function HandleDisc({
 }) {
   const mid = handle.role === 'mid';
   return (
-    <group ref={(g: Group | null) => register(handle.key, g)} position={[handle.point[0], handle.elevation, handle.point[1]]} name={`area-handle-${handle.key}`}>
+    <group ref={(g: Group | null) => register(handle.key, g)} position={[handle.point[0], handle.elevation, handle.point[1]]} name={`area-handle-${handle.key}`} {...renderExclude('handle')}>
       <mesh
         name="area-handle-hit"
         renderOrder={40}
@@ -181,14 +185,14 @@ export function ActiveHandles({ source, useView = useRoomListsView, previewY }: 
 
   return (
     // `heightHandle` is the tag `handlePriority` reads: a handle wins the raycast over furniture and the ceiling in front of it.
-    <group name="area-edit-handles-3d" userData={{ heightHandle: 'area' }}>
+    <group name="area-edit-handles-3d" userData={AREA_HANDLES_DATA}>
       {handles.map((h) => (
         <HandleDisc key={h.key} handle={h} onPress={onPress} register={register} />
       ))}
       {/* Perf ladder step 1 (spec §3): the static labels of non-dragged handles are skipped while a drag runs. */}
       {labelled.map(({ h, lines }) =>
         lines.length > 0 ? (
-          <Html key={h.key} position={[h.point[0], h.elevation, h.point[1]]} zIndexRange={Z_RANGE} pointerEvents="none" style={{ transform: 'translate(14px, -50%)' }}>
+          <Html key={h.key} {...renderExclude('label')} position={[h.point[0], h.elevation, h.point[1]]} zIndexRange={Z_RANGE} pointerEvents="none" style={{ transform: 'translate(14px, -50%)' }}>
             <div className={LABEL} data-testid="area-handle-3d-label" aria-hidden>
               {lines.join('\n')}
             </div>
@@ -285,11 +289,11 @@ function DragPreview3D({ previewY }: { previewY?: () => number | null }) {
 
   return (
     <>
-      <lineSegments ref={lineRef} geometry={geometry} frustumCulled={false} renderOrder={39} raycast={() => null} name="area-edit-preview-3d">
+      <lineSegments ref={lineRef} geometry={geometry} frustumCulled={false} renderOrder={39} raycast={() => null} name="area-edit-preview-3d" {...renderExclude('line')}>
         <lineBasicMaterial color={BLUE} depthTest={false} depthWrite={false} transparent />
       </lineSegments>
-      <group ref={labelPos}>
-        <Html zIndexRange={Z_RANGE} pointerEvents="none" style={{ transform: 'translate(14px, -50%)' }}>
+      <group ref={labelPos} {...renderExclude('label')}>
+        <Html {...renderExclude('label')} zIndexRange={Z_RANGE} pointerEvents="none" style={{ transform: 'translate(14px, -50%)' }}>
           <div ref={labelEl} className={LABEL} style={{ display: 'none' }} data-testid="area-drag-3d-label" aria-hidden />
         </Html>
       </group>

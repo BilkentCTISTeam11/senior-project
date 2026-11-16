@@ -3968,8 +3968,21 @@
         "CEILING_TRANSITION_INVALID": "The slope does not fit this area.",
         "AREA_GROUP_INVALID": "The group information is invalid.",
         "AREA_ID_DUPLICATE": "Two areas share an id.",
-        "AREA_STEP_SHAPE": "This area cannot be split by a line."
-      }
+        "AREA_STEP_SHAPE": "This area cannot be split by a line.",
+        "CEILING_SLAB_INVALID": {
+          "THICKNESS_RANGE": "The thickness must be 1 to 30 cm and leave at least 2 cm of air above the panel.",
+          "SLAB_ON_SLOPE": "An area with a sloped edge cannot be a thin panel; remove the slope or leave the thickness empty.",
+          "SLAB_ON_RISER": "A vertical step cannot be a thin panel.",
+          "SLAB_ON_RING": "An area with a centre opening (a ring) cannot be a thin panel.",
+          "SLAB_ON_SPLIT": "An area defined by a step line cannot be a thin panel.",
+          "SLAB_AT_WALL": "A thin panel must keep at least 10 cm from every wall; move it into the room.",
+          "SLAB_OVERLAP": "A thin panel cannot overlap another dropped area or the ceiling frame.",
+          "SLAB_NOT_LAST": "The light lip must be the last step of the section, and there can be only one.",
+          "SLAB_NEEDS_LEDGE": "The light lip needs a flat solid edge of the same drop before it."
+        }
+      },
+      "thickness": "Thickness (cm)",
+      "thicknessNone": "Solid"
     },
     "ceilingStep": {
       "tapHint": "Tap the two ends of the step line.",
@@ -4042,6 +4055,17 @@
           "DEGENERATE": "This section does not fit the shape of the room.",
           "PARALLEL": "This section cannot be drawn at a corner of the room; change the measurements.",
           "NESTING": "The section must leave an open centre in the room; reduce the total width."
+        },
+        "CEILING_SLAB_INVALID": {
+          "THICKNESS_RANGE": "The lip must be 1 to 30 cm thick and leave at least 2 cm of air above it.",
+          "SLAB_ON_SLOPE": "The light lip cannot slope; its drop must equal the flat edge before it.",
+          "SLAB_ON_RISER": "A vertical step cannot be the light lip; it needs a width.",
+          "SLAB_ON_RING": "This rule does not apply to the frame.",
+          "SLAB_ON_SPLIT": "This rule does not apply to the frame.",
+          "SLAB_AT_WALL": "This rule does not apply to the frame.",
+          "SLAB_OVERLAP": "This rule does not apply to the frame.",
+          "SLAB_NOT_LAST": "The light lip must be the last step of the section, and there can be only one.",
+          "SLAB_NEEDS_LEDGE": "The light lip needs a flat solid edge of the same drop before it."
         }
       },
       "readOnly": "This ceiling section cannot be edited in this version",
@@ -4067,7 +4091,23 @@
         "addStep": "Add step",
         "removeStep": "Remove step",
         "maxSteps": "At most {{count}} steps can be added.",
-        "invalidNumbers": "All measurements must be valid numbers of 0 or more."
+        "invalidNumbers": "All measurements must be valid numbers of 0 or more.",
+        "stepThickness": "Thickness (cm)",
+        "stepThicknessNone": "Solid",
+        "lip": {
+          "label": "Hidden light lip",
+          "run": "Lip width (cm)",
+          "thickness": "Lip thickness (cm)",
+          "needsDrop": "The light lip needs a drop of at least {{min}} cm.",
+          "block": {
+            "slope": "Cannot be used with a sloped edge; remove the slope first.",
+            "noLedge": "The lip needs a flat edge with some width before it."
+          },
+          "errors": {
+            "lipSlope": "The light lip cannot be combined with a sloped edge; remove the slope or switch the lip off.",
+            "lipDrop": "The light lip needs a drop of at least 15 cm (15 to 25 cm of gap for the light strip)."
+          }
+        }
       }
     },
     "structures": {
@@ -4148,7 +4188,7 @@
       "DESIGN_CEILING_CONCEPT_CONFLICT": "Ceiling presets are not available yet.",
       "DESIGN_ZONE_PRODUCT_UNSUPPORTED": "This kind of design zone cannot use a catalogue product yet; choose a colour or a material.",
       "WALL_ZONE_NICHE_OVER_OPENING": "A wall niche would cut into a door or window.",
-      "WALL_ZONE_NICHE_TOO_DEEP": "A wall niche cannot be deeper than the wall allows (8 cm).",
+      "WALL_ZONE_NICHE_TOO_DEEP": "A wall niche cannot be deeper than the wall allows ({{maxCm}} cm).",
       "NEW_WALL_BLOCKS_OPENING": "A new wall would block a door or window.",
       "NEW_WALL_OVERLAPS_SOLID": "A new wall overlaps another new wall, a wall lining or built-in joinery.",
       "JOINERY_OVERLAPS_JOINERY": "Two built-in joinery boxes overlap.",
@@ -4336,7 +4376,8 @@
         "dropOnly": "This spot can only be placed under a dropped ceiling.",
         "overlap": "Another ceiling item is in the way. Move the spot so the rings don't touch it.",
         "limit": "A ceiling level can take at most 64 built-in spots. Remove one first.",
-        "size": "The hole for this spot would be too small, so it can't be placed. Choose another product."
+        "size": "The hole for this spot would be too small, so it can't be placed. Choose another product.",
+        "slab": "This panel is too thin for a recessed spot. Place the spot on the flat ceiling or on the solid part of the dropped ceiling."
       },
       "reasons": {
         "flagOff": "Built-in ceiling spots are not available right now, so this product can't be placed.",
@@ -4351,7 +4392,8 @@
         "limit": "A worktop can show at most 4 openings. Remove one or choose another surface.",
         "height": "The height of this item no longer matches its worktop. Move it, or reload the design to re-level it.",
         "support": "There isn't enough flat worktop here. Move it to another spot.",
-        "host": "This item isn't attached to a valid worktop. Pick a surface for it again."
+        "host": "This item isn't attached to a valid worktop. Pick a surface for it again.",
+        "slab": "This panel is thin; place the spot on the flat edge or on the ceiling."
       }
     },
     "pickWallForOpeningPrompt": "Click the wall the door/window goes on",
@@ -5024,7 +5066,8 @@
       "dropHint": "{{min}}–{{max}} cm",
       "dropClamped": "The drop can be at most {{max}} cm; it was set to {{max}} cm",
       "dropAdjusted": "Drop set to {{cm}} cm",
-      "dropReadout": "Drop {{cm}} cm"
+      "dropReadout": "Drop {{cm}} cm",
+      "reasonRecessSlab": "the panel above it is now thin, so a recessed spot cannot stay there; move the spot to the flat ceiling or the solid part, or remove it"
     },
     "run": {
       "locked": "Modules of a kitchen run can only be deleted for now.",
@@ -5390,7 +5433,8 @@
           "NO_SPLIT": "This line does not split the room in two"
         }
       },
-      "groupMixed": "Members have different heights"
+      "groupMixed": "Members have different heights",
+      "slabCleared": "Panel thickness removed: this shape cannot be a thin panel."
     },
     "areaPreset": {
       "PELMET": "Curtain pelmet",
@@ -5415,7 +5459,15 @@
         "PELMET_NO_WALL_IDS": "The walls of this room are not numbered yet; reload the page and try again.",
         "PELMET_WALL_UNKNOWN": "The chosen wall is not part of this room.",
         "PELMET_RANGE": "The pelmet must lie on the wall.",
-        "PRESET_AREA_INVALID": "A ready shape of this size does not fit the room."
+        "PRESET_AREA_INVALID": "A ready shape of this size does not fit the room.",
+        "CLOUD_AT_WALL": "A hanging panel must keep at least 10 cm from every wall; move it into the room."
+      },
+      "CLOUD": "Hanging panel",
+      "thickness": "Thickness (cm)",
+      "shape": "Panel shape",
+      "shapes": {
+        "RECT": "Rectangle",
+        "ROUND": "Round"
       }
     },
     "design": {
@@ -5718,6 +5770,29 @@
       "blockedJoinery": "This item would go into built-in joinery; it stayed where it was.",
       "blockedStraddle": "This item would span two floor levels; it stayed where it was.",
       "stepped": "Stepped onto another floor level."
+    },
+    "colour": "Colour",
+    "colourWarm": "Warm",
+    "colourCool": "Cool",
+    "wallThickness": {
+      "title": "Wall thickness",
+      "field": "Thickness (cm, {{min}} to {{max}})",
+      "default": "Default ({{cm}} cm)",
+      "hint": "{{name}}: the inside size of the room stays, the wall grows outward.",
+      "nicheLimit": "A niche in this wall can be at most {{cm}} cm deep.",
+      "nicheNotice": "This design has {{count}} niche(s) deeper than the wall's new thickness allows. They are not deleted; they are drawn as deep as the wall allows. You can make them shallower.",
+      "uniform": "These thicknesses do not fit the room's shape. The room is drawn with {{cm}} cm walls for now; make one wall thinner.",
+      "range": "Wall thickness must be between {{min}} and {{max}} cm.",
+      "saved": "Wall thickness updated",
+      "undo": "Undo thickness",
+      "err": {
+        "RANGE": "Wall thickness must be between 10 and 60 cm.",
+        "SHAPE": "This thickness does not fit the room's shape: the walls run into each other. Try a smaller value.",
+        "UNKNOWN_WALL": "This wall is no longer in the room. Reload and try again.",
+        "NO_WALL_IDS": "The walls are not numbered yet. Try again in a moment.",
+        "GENERIC": "The wall thickness could not be saved. Reload and try again.",
+        "FEATURE_DISABLED": "Wall thickness is not available in this environment yet."
+      }
     }
   },
   "messages": {
@@ -8457,6 +8532,73 @@
       "UNIT_HOME_INVALID": "This home cannot be added: it may not be yours or may be deleted.",
       "NOT_FOUND": "Building not found. It may have been deleted.",
       "CONFLICT": "The home may already be in another building, or the record changed. Reload and try again."
+    }
+  },
+  "render": {
+    "title": "Render",
+    "button": "Render",
+    "checking": "Checking this device…",
+    "unsupportedTitle": "Rendering is not available on this device",
+    "reasons": {
+      "PHONE": "This device is not supported yet; try a computer.",
+      "NO_WEBGPU": "Your browser does not support WebGPU.",
+      "NO_ADAPTER": "No usable graphics card was found.",
+      "LIMITS_TOO_LOW": "The graphics card is not capable enough for this.",
+      "DEVICE_FAILED": "The graphics card could not be started.",
+      "BACKEND_FALLBACK": "The browser cannot really use WebGPU."
+    },
+    "refusalTitle": "Render could not start",
+    "refusals": {
+      "CAMERA_OUTSIDE": "Pick a view from inside the room to render.",
+      "CAMERA_MODE": "Render works from inside the room only. Choose the walkthrough view in the Camera menu.",
+      "NOT_PERSPECTIVE": "Render works from inside the room only. Choose the walkthrough view in the Camera menu.",
+      "NO_SOURCE": "The view is not ready yet. Try again in a moment.",
+      "NO_ROOM": "The room has not loaded yet."
+    },
+    "failureTitle": "Render stopped",
+    "failures": {
+      "DEVICE_LOST": "The connection to the graphics card was lost.",
+      "GPU_ERROR": "The graphics card reported an error.",
+      "LOAD_FAILED": "The render component could not be loaded. Check your connection and try again.",
+      "BUILD_FAILED": "The scene could not be prepared for rendering.",
+      "READBACK_FAILED": "The image could not be read.",
+      "PREPARE_FAILED": "The scene could not be prepared for rendering. Reload the page and try again."
+    },
+    "phase": {
+      "preparing": "Preparing…",
+      "building": "Preparing the scene…",
+      "accumulating": "Calculating light…",
+      "denoising": "Cleaning up noise…",
+      "done": "Ready",
+      "cancelled": "Stopped",
+      "failed": "Stopped"
+    },
+    "progress": "{{percent}}% · {{seconds}} s",
+    "remaining": "about {{seconds}} s left",
+    "denoiseFailed": "Noise could not be cleaned up; the unprocessed image is shown.",
+    "stop": "Stop",
+    "stopping": "Stopping…",
+    "hiddenTab": "The tab is in the background, the render is waiting",
+    "loadingView": "Opening Render…",
+    "openFailed": "Render could not be opened, reload the page",
+    "save": "Save",
+    "share": "Share",
+    "close": "Close",
+    "retry": "Try again",
+    "brightness": "Brightness",
+    "size": "Size",
+    "sizeStandard": "Standard (1280)",
+    "sizeLarge": "Large (1920)",
+    "saveFailed": "The image could not be saved.",
+    "imageAlt": "Rendered image",
+    "notes": {
+      "estimated": "Light values are estimates",
+      "dark": "No light is on",
+      "recess": "{{name}}: the counter cut-out was not drawn",
+      "unsupported": "{{name}}: could not be drawn exactly",
+      "loading": "{{name}}: not drawn because its model has not loaded",
+      "interiorDoors": "Light through interior doors was counted as daylight",
+      "more": "and {{count}} more"
     }
   }
 }

@@ -24,6 +24,7 @@ import {
   type RaisedArea,
   type RoomDocument,
   type RoomStructure,
+  type RoomWall,
   type SceneDocument,
   type Vec2,
 } from '@keyif/scene-schema';
@@ -35,6 +36,7 @@ import { ceilingAreaRegion } from './ceilingRings';
 import { roundPointInRoom } from './areaEdit';
 import { convexPolygonsOverlap, distanceToBoundary, polygonsOverlapArea } from './geometry';
 import { WALL_THICKNESS, type WallNiche } from './extrude';
+import { NICHE_BACK, nicheDepthMax } from './wallThickness';
 import { HEADROOM_EPSILON, MIN_HEADROOM } from './headroom';
 import { ensureCounterClockwise, pointInPolygon, polygonArea, validatePolygon, wallsOf } from './polygon';
 import { areaOutline, floorElevationAt, raisedRegion } from './raisedAreas';
@@ -222,17 +224,16 @@ const WALL_OVERLAP_MIN = 1e-4;
 const STRUCTURE_OVERLAP_MIN = 1e-4;
 /** LV-8f §3.4: a new wall this close (m) to a scanned door or window on a room wall is refused. */
 const NEW_WALL_OPENING_MARGIN = 0.05;
-/** LV-8f A6: the wall body the shell draws (`WALL_THICKNESS`, the one number LV-8k will replace) and the back wall a niche leaves. */
+/** LV-8f A6: the default wall body the shell draws (a wall without its own stored `thickness`, LV-8k) and the back wall a niche leaves. */
 export const WALL_BODY = WALL_THICKNESS;
-export const NICHE_BACK_WALL = 0.02;
+export const NICHE_BACK_WALL = NICHE_BACK;
 /**
- * LV-8f A6 / §3.5: the deepest niche of a wall = body less the 2 cm back wall = 0.08 m today. ONE function, so the real wall thickness
- * (LV-8k) changes only this body. The room argument is for that future per-wall thickness.
+ * LV-8f A6 / §3.5, LV-8k: the deepest niche of a wall = ITS body (`wallThicknessOf`, 0.10 unless the room stores a thickness for it) less the
+ * 2 cm back wall, capped by the schema's niche bound: 0.08 m on a default wall, 0.23 m on a 25 cm wall. ONE function: every reader of the
+ * body depth of a niche goes through it.
  */
-export function nicheMax(room: Pick<RoomDocument, 'floorPolygon'>, wallIndex: number): number {
-  void room;
-  void wallIndex;
-  return Math.round((WALL_BODY - NICHE_BACK_WALL) * 1e6) / 1e6;
+export function nicheMax(room: Pick<RoomDocument, 'floorPolygon'> & { walls?: readonly Pick<RoomWall, 'thickness'>[] | undefined }, wallIndex: number): number {
+  return nicheDepthMax(room, wallIndex);
 }
 /** Overlap of a span / box with a scanned opening counts above this length or height (m). */
 const OPENING_TOLERANCE = 0.001;

@@ -4,6 +4,7 @@ import { CanvasTexture, DoubleSide, SRGBColorSpace, type Mesh } from 'three';
 import { ceilingVisible, resolveExterior, roomBounds, sceneBackground, type CeilingExposure } from '@keyif/scene-engine';
 import type { RoomDocument, SceneDocument } from '@keyif/scene-schema';
 import { cameraNearRoom, SKY_CARD_HEIGHT, SKY_CARD_MARGIN, skyCardVisible, skyGradient } from './skylightSky';
+import { renderExclude } from '../../render/renderTags';
 
 /**
  * LV-8g-2 THROWAWAY (spec §4.4.1; LV-8i replaces it): a procedural gradient card above the skylights so the opening shows a sky instead of the flat scene
@@ -59,7 +60,7 @@ export function SkylightSkyCard({
   if (openings === 0) return null;
   const size = 2 * (halfExtent + SKY_CARD_MARGIN);
   return (
-    <mesh ref={mesh} name="skylight-sky-card" position={[centre[0], ceilingHeight + SKY_CARD_HEIGHT, centre[1]]} rotation={[Math.PI / 2, 0, 0]} raycast={() => null} renderOrder={-1}>
+    <mesh ref={mesh} name="skylight-sky-card" {...renderExclude('sky-card')} position={[centre[0], ceilingHeight + SKY_CARD_HEIGHT, centre[1]]} rotation={[Math.PI / 2, 0, 0]} raycast={() => null} renderOrder={-1}>
       <planeGeometry args={[size, size]} />
       <meshBasicMaterial map={texture} color={texture ? '#ffffff' : skyGradient(moon, background).mid} side={DoubleSide} fog={false} toneMapped={false} depthWrite={false} />
     </mesh>

@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { type CameraMode, useEditorStore } from '../editor.store';
 import { DropdownMenu, MenuItem } from './DropdownMenu';
 import { Fab } from './Fab';
+import { useRenderUi } from '../render/renderUi.store';
 
 /** Every camera view, in the order the menu lists them. */
 const VIEWS: { mode: CameraMode; labelKey: string }[] = [
@@ -59,6 +60,17 @@ export function CameraMenu() {
               {t(labelKey)}
             </MenuItem>
           ))}
+          {/* LV-8i: Render (flag VITE_RENDER); refused with a plain text unless the camera is inside the room. */}
+          {import.meta.env.VITE_RENDER === 'true' && (
+            <MenuItem
+              onClick={() => {
+                useRenderUi.getState().openRender();
+                close();
+              }}
+            >
+              {t('render.button')}
+            </MenuItem>
+          )}
         </>
       )}
     </DropdownMenu>

@@ -1561,6 +1561,15 @@
                     "null"
                   ]
                 },
+                "thickness": {
+                  "description": "LV-8d-3 slab thickness in metres; absent = a solid drop. See `shapes` 5",
+                  "maximum": 0.3,
+                  "minimum": 0.01,
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
                 "transition": {
                   "anyOf": [
                     {
@@ -1677,6 +1686,12 @@
                         },
                         "run": {
                           "minimum": 0,
+                          "type": "number"
+                        },
+                        "thickness": {
+                          "description": "LV-8d-3 slab thickness in metres; absent = a solid drop. See `shapes` 5",
+                          "maximum": 0.3,
+                          "minimum": 0.01,
                           "type": "number"
                         }
                       },
@@ -2969,6 +2984,15 @@
                     "null"
                   ]
                 },
+                "thickness": {
+                  "description": "LV-8d-3 slab thickness in metres; absent = a solid drop. See `shapes` 5",
+                  "maximum": 0.3,
+                  "minimum": 0.01,
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
                 "transition": {
                   "anyOf": [
                     {
@@ -3085,6 +3109,12 @@
                         },
                         "run": {
                           "minimum": 0,
+                          "type": "number"
+                        },
+                        "thickness": {
+                          "description": "LV-8d-3 slab thickness in metres; absent = a solid drop. See `shapes` 5",
+                          "maximum": 0.3,
+                          "minimum": 0.01,
                           "type": "number"
                         }
                       },
@@ -5422,6 +5452,15 @@
                     "null"
                   ]
                 },
+                "thickness": {
+                  "description": "LV-8d-3 slab thickness in metres; absent = a solid drop. See `shapes` 5",
+                  "maximum": 0.3,
+                  "minimum": 0.01,
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
                 "transition": {
                   "anyOf": [
                     {
@@ -5505,6 +5544,15 @@
                         "run": {
                           "minimum": 0,
                           "type": "number"
+                        },
+                        "thickness": {
+                          "description": "LV-8d-3 slab thickness in metres; absent = a solid drop. See `shapes` 5",
+                          "maximum": 0.3,
+                          "minimum": 0.01,
+                          "type": [
+                            "number",
+                            "null"
+                          ]
                         }
                       },
                       "required": [
@@ -6330,6 +6378,15 @@
                     "null"
                   ]
                 },
+                "thickness": {
+                  "description": "LV-8d-3 slab thickness in metres; absent = a solid drop. See `shapes` 5",
+                  "maximum": 0.3,
+                  "minimum": 0.01,
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
                 "transition": {
                   "anyOf": [
                     {
@@ -6413,6 +6470,15 @@
                         "run": {
                           "minimum": 0,
                           "type": "number"
+                        },
+                        "thickness": {
+                          "description": "LV-8d-3 slab thickness in metres; absent = a solid drop. See `shapes` 5",
+                          "maximum": 0.3,
+                          "minimum": 0.01,
+                          "type": [
+                            "number",
+                            "null"
+                          ]
                         }
                       },
                       "required": [
@@ -7298,6 +7364,10 @@
           "skirting": {
             "description": "CV2-25 skirting presets are enabled in this environment (SKIRTING_ENABLED).",
             "type": "boolean"
+          },
+          "wallThickness": {
+            "description": "LV-8k: a wall's typed thickness can be set (WALL_THICKNESS_ENABLED); off, a new or changed thickness is refused (422 FEATURE_DISABLED).",
+            "type": "boolean"
           }
         },
         "required": [
@@ -7309,7 +7379,8 @@
           "materialColor",
           "designZones",
           "designWalls",
-          "designOpenings"
+          "designOpenings",
+          "wallThickness"
         ],
         "type": "object"
       },
@@ -18723,6 +18794,15 @@
                     "null"
                   ]
                 },
+                "thickness": {
+                  "description": "LV-8d-3 slab thickness in metres; absent = a solid drop. See `shapes` 5",
+                  "maximum": 0.3,
+                  "minimum": 0.01,
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
                 "transition": {
                   "anyOf": [
                     {
@@ -18806,6 +18886,15 @@
                         "run": {
                           "minimum": 0,
                           "type": "number"
+                        },
+                        "thickness": {
+                          "description": "LV-8d-3 slab thickness in metres; absent = a solid drop. See `shapes` 5",
+                          "maximum": 0.3,
+                          "minimum": 0.01,
+                          "type": [
+                            "number",
+                            "null"
+                          ]
                         }
                       },
                       "required": [
@@ -19139,7 +19228,7 @@
             "type": "array"
           },
           "shapes": {
-            "description": "LV-8a stale-client marker, shared by `raisedAreas` and `ceilingAreas`: this client knows `polygon`, `holes`, `split`, `bandSplit`, `groupId`, `preset` and `transition` and sends full lists; `3` additionally means it knows ceiling `holes` (a ring-shaped ceiling area): with `2` or no marker a ceiling ring can be neither created nor changed (400 CEILING_HOLES_UNSUPPORTED), an unchanged one is restored by id and a one whose outline changed loses its holes. A marked list replaces the stored list as sent and needs `baseUpdatedAt` (400 BASE_REQUIRED without it, 409 ROOM_CHANGED when the room moved on). Without the marker a room that stores several areas keeps the areas the payload does not mention and restores keys an older client dropped. `4` additionally means the client knows the frame `profile`: a frame object sent without it keeps the stored profile, `profile: null` clears it. Never stored",
+            "description": "LV-8a stale-client marker, shared by `raisedAreas` and `ceilingAreas`: this client knows `polygon`, `holes`, `split`, `bandSplit`, `groupId`, `preset` and `transition` and sends full lists; `3` additionally means it knows ceiling `holes` (a ring-shaped ceiling area): with `2` or no marker a ceiling ring can be neither created nor changed (400 CEILING_HOLES_UNSUPPORTED), an unchanged one is restored by id and a one whose outline changed loses its holes. A marked list replaces the stored list as sent and needs `baseUpdatedAt` (400 BASE_REQUIRED without it, 409 ROOM_CHANGED when the room moved on). Without the marker a room that stores several areas keeps the areas the payload does not mention and restores keys an older client dropped. `4` additionally means the client knows the frame `profile`: a frame object sent without it keeps the stored profile, `profile: null` clears it. `5` additionally means it knows the slab `thickness` (a ceiling area and a profile entry): below 5 an area or entry sent without it keeps the stored thickness, `thickness: null` clears it. Never stored",
             "maximum": 9,
             "minimum": 2,
             "type": "number"
@@ -19216,6 +19305,14 @@
             "items": {
               "pattern": "^[A-Za-z0-9_-]{1,64}$",
               "type": "string"
+            },
+            "maxItems": 40,
+            "type": "array"
+          },
+          "wallThickness": {
+            "description": "LV-8k: sets (a number) or clears (`null`) the thickness of the listed walls, by wall id; walls not listed keep theirs, and every PATCH keeps stored thicknesses by wall id. Never together with `floorPolygon` (400 WALL_THICKNESS_INVALID, reason WITH_POLYGON). 400 WALL_THICKNESS_INVALID with `details.reason` (and `details.wallId` when one wall is meant): NO_WALL_IDS, DUPLICATE_ID, UNKNOWN_WALL, RANGE (0.10 to 0.60 m) or SHAPE (the bodies do not make a simple outline). A new or changed value while WALL_THICKNESS_ENABLED is off answers 422 FEATURE_DISABLED; clearing and the stored value sent again are allowed. Lowering a thickness under a stored niche is never refused (the niche is drawn at the new cap and warned).",
+            "items": {
+              "$ref": "#/components/schemas/WallThicknessInputDto"
             },
             "maxItems": 40,
             "type": "array"
@@ -19875,6 +19972,27 @@
         "required": [
           "wallIndex",
           "colorHex"
+        ],
+        "type": "object"
+      },
+      "WallThicknessInputDto": {
+        "properties": {
+          "thickness": {
+            "description": "Metres, 0.10 to 0.60 (rounded to 1 cm; 0.10 is the default and is stored as absent). `null` clears the wall's value. A range or shape problem answers 400 WALL_THICKNESS_INVALID with `details.reason`.",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "wallId": {
+            "description": "The id of a wall of the room (`document.walls[i].id`).",
+            "pattern": "^[A-Za-z0-9_-]{1,64}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "wallId",
+          "thickness"
         ],
         "type": "object"
       },

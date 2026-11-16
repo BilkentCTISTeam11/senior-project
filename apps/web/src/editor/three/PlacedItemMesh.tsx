@@ -1,3 +1,5 @@
+import { renderExclude, renderKeep, renderTag } from '../render/renderTags';
+import { useRenderTag } from '../render/useRenderTag';
 import { ModelErrorBoundary } from './ModelErrorBoundary';
 import { pointerRay } from './pointerRay';
 import { Html, useGLTF } from '@react-three/drei';
@@ -1102,8 +1104,17 @@ function SimpleProxyBox({
   const [mesh, setMesh] = useState<Mesh | null>(null);
   // The box is a stand-in: picking drops hits above the opening's floor, whatever its listing height is.
   useRecessMasks(mesh, cutouts, { pick: 'above' });
+  // LV-8i: the render drops a 'loading' box and reports it. Merged into the mesh's userData (never a `userData` prop, which R3F would
+  // assign over the object and drop what the item fade stored there, e.g. `itemRaycast`, when `tone` flips while faded).
+  const attach = useCallback(
+    (m: Mesh | null) => {
+      setMesh(m);
+      if (m) m.userData.renderPlaceholder = tone;
+    },
+    [tone],
+  );
   return (
-    <mesh ref={setMesh} position={[0, size.height / 2, 0]} castShadow={!emits}>
+    <mesh ref={attach} position={[0, size.height / 2, 0]} castShadow={!emits}>
       <boxGeometry args={[size.width, size.height, size.depth]} />
       <meshStandardMaterial
         color={tone === 'loading' ? '#d9d2c8' : '#c9b9a0'}
@@ -1164,11 +1175,12 @@ function SelectionRing({
   const size = geometricSize(product);
   const color = blocked ? '#b3261e' : warned ? '#b7791f' : '#c9643a';
   const pad = 0.04;
+  const tag = useRenderTag('exclude', 'selection'); // LV-8i
   // The invisible parent only orients the decal; three.js still raycasts invisible meshes, and this
   // 1 m diamond 6 mm above the item's base would win every pick around it. Over a host top that
   // swallowed presses meant for the host (CV2-08b), so only the footprint decal stays pickable.
   return (
-    <mesh position={[0, 0.006, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={() => null}>
+    <mesh position={[0, 0.006, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={() => null} {...tag}>
       <ringGeometry args={[0, 1, 4]} />
       <meshBasicMaterial visible={false} />
       <mesh>
@@ -1185,7 +1197,7 @@ function SelectionRing({
  */
 function FloorTargetMarker({ itemY }: { itemY: number }) {
   return (
-    <group position={[0, -itemY + 0.008, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+    <group position={[0, -itemY + 0.008, 0]} rotation={[-Math.PI / 2, 0, 0]} {...renderExclude('helper')}>
       <mesh raycast={() => null}>
         <ringGeometry args={[0.1, 0.13, 40]} />
         <meshBasicMaterial color={SELECTED_OUTLINE_COLOR} transparent opacity={0.85} depthWrite={false} />
@@ -1244,8 +1256,9 @@ function TouchHandleProxy(handlers: Record<string, (e: ThreeEvent<PointerEvent>)
     const { radius, length } = touchProxySize(worldPerPixel(camera, point, size.height));
     target.scale.set(radius, length, radius);
   });
+  const data = useMemo(() => renderTag('exclude', { touchProxy: true }, 'handle'), []); // LV-8i
   return (
-    <mesh ref={mesh} scale={[TOUCH_HANDLE_RADIUS, HANDLE_LENGTH, TOUCH_HANDLE_RADIUS]} userData={{ touchProxy: true }} {...handlers}>
+    <mesh ref={mesh} scale={[TOUCH_HANDLE_RADIUS, HANDLE_LENGTH, TOUCH_HANDLE_RADIUS]} userData={data} {...handlers}>
       <cylinderGeometry args={[1, 1, 1, 12]} />
       <meshBasicMaterial transparent opacity={0} depthWrite={false} />
     </mesh>
@@ -1269,7 +1282,7 @@ export const DROP_READOUT_STYLE = {
 function DropReadout({ cm }: { cm: number }) {
   const { t } = useTranslation();
   return (
-    <Html zIndexRange={[5, 0]} pointerEvents="none" style={DROP_READOUT_STYLE}>
+    <Html zIndexRange={[5, 0]} pointerEvents="none" style={DROP_READOUT_STYLE} {...renderExclude('label')}>
       {/* aria-hidden: the toolbar's "Sarkma (cm)" field is the accessible value. */}
       <div className={READOUT} data-testid="drop-readout" aria-hidden>
         {t('editor.roomHeight.dropReadout', { cm })}
@@ -1413,12 +1426,17 @@ function VerticalHeightHandle({ item, product }: Pick<Props, 'item' | 'product'>
     },
   };
 
+  // LV-8i: the handle (cylinder, touch proxy, readout) is editor-only.
+  const handleData = useMemo(
+    () => renderTag('exclude', { editorInteraction: 'handle', heightHandle: item.id, dropHandle: hanging }, 'handle'),
+    [item.id, hanging],
+  );
   // Review N5: a chandelier's handle hangs below it. Above a flush one it would sit inside the ceiling slab, where the
   // ceiling mesh is nearer to the camera and takes the ray first; below, nothing of the room is in front of it.
   return (
     <group
       position={[0, handleOffsetY(hanging, size.height), 0]}
-      userData={{ editorInteraction: 'handle', heightHandle: item.id, dropHandle: hanging }}
+      userData={handleData}
     >
       <mesh renderOrder={10} {...handlers}>
         <cylinderGeometry args={[HANDLE_RADIUS, HANDLE_RADIUS, HANDLE_LENGTH, 12]} />
@@ -1461,6 +1479,10 @@ export function Draggable({
   children,
 }: Props & { touch: boolean; cutouts: readonly RecessCutout[]; children: React.ReactNode }) {
   const group = useRef<Group>(null);
+  // LV-8i: the item root is drawn in the render but its `visible` belongs to the shell fade; the touch hit boxes are editor-only. Stable per
+  // instance (the item fade writes userData on the meshes).
+  const rootData = useMemo(() => renderTag('keep', { editorInteraction: 'item' }), []);
+  const pickTag = useRenderTag('exclude', 'pick-box');
   // INS-00 3.5a: every canvas pointer path below reads the one gate.
   const editable = interactive ?? itemEditable;
   // The touch hit box stands in for the host's triangles, so it filters hits in an opening exactly like they do (C16).
@@ -1856,7 +1878,7 @@ export function Draggable({
   return (
     <group
       ref={group}
-      userData={{ editorInteraction: 'item' }}
+      userData={rootData}
       name={`placed-item-${item.id}`}
       position={[item.position.x, item.position.y, item.position.z]}
       rotation={rotation}
@@ -1875,19 +1897,19 @@ export function Draggable({
         // the gap goes through to the curtain behind; otherwise the one box, as before.
         panelBoxes ? (
           panelBoxes.map((box, p) => (
-            <mesh key={p} ref={p === 0 ? hitBox : undefined} name="touch-hit-box" position={[box.x, size.height / 2, 0]}>
+            <mesh key={p} ref={p === 0 ? hitBox : undefined} name="touch-hit-box" position={[box.x, size.height / 2, 0]} {...pickTag}>
               <boxGeometry args={[box.width, size.height, size.depth]} />
               <meshBasicMaterial visible={false} />
             </mesh>
           ))
         ) : (
-          <mesh ref={hitBox} name="touch-hit-box" position={[0, size.height / 2, 0]}>
+          <mesh ref={hitBox} name="touch-hit-box" position={[0, size.height / 2, 0]} {...pickTag}>
             <boxGeometry args={[size.width, size.height, size.depth]} />
             <meshBasicMaterial visible={false} />
           </mesh>
         )
       )}
-      <group ref={occlusionGroup} name="item-model">{children}</group>
+      <group ref={occlusionGroup} name="item-model" {...renderKeep()}>{children}</group>
     </group>
   );
 }
