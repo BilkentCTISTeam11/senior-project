@@ -70,3 +70,14 @@ Reading: no general vertical scale error (ceilings and the 30 cm step agree with
 floor-to-floor rise of 278.5 cm is the better-supported figure until the stair is re-taped; a residual of about 1 cm
 per riser is possible on single risers. Frame: drop 12–13 cm (tape) vs 10 cm (scan); slope run and flat ledge width
 are still to be taped. Preset defaults in LV-8d (drop 20 cm) are to be replaced by these values.
+
+## Owner tape, second batch (2026-11-16 night)
+
+- Salon ceiling frame: drop 13 (his "kenar ve köşelerdeki basamak"); flat ledge ("sahanlık gibi düz alan") 64 wide.
+  The horizontal run of the sloped part is still to be confirmed (his "13" may be the drop again).
+- Entrance lowered section: 215 from the floor to its underside; 20 below the frame's underside; depth 26.5; width 88.5
+  (area 0.23 m²). Scan: a 0.26 m² patch at 237–238 above the processed floor — the area matches; the height matches
+  only if the tape was taken on the raised side (215 + 30 = 245 vs ≈ 241 from the base): to confirm.
+- Stair: 5th → 6th tread top 20 (scan 19.0); nosing / tread board 1 deep, 3 long; width at tread 6 114–136, at
+  tread 4 114.5–140 (narrowest to widest: winder zone); winder 4: 10 at the left end, 45 at the right end; column
+  round, diameter 68; "100 cm stair opening from the 1st tread" (meaning to be confirmed).
