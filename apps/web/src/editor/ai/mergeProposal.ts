@@ -232,7 +232,8 @@ export function mergeAiProposal(input: MergeInput): SceneDocument {
       !slot.target.openingId &&
       slot.target.accentWallIndex === undefined,
   );
-  let walls = repaintsWalls ? [] : scene.walls;
+  // LV-8 ADR-1: per-wall free colours are the user's own and survive a default-wall repaint (as on the server).
+  let walls = repaintsWalls ? scene.walls.filter((w) => w.material.colorHex !== undefined) : scene.walls;
   let openings = scene.openings;
   const swapped =(slotId: string, ref: MaterialRef): MaterialRef => {
     const swap = selection.swaps[slotId];

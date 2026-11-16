@@ -40,6 +40,8 @@ import {
   stairParamsIssue,
   DEFAULT_LEVEL_NAME,
   HOME_LIMITS,
+  HOME_OUTER_WALL_MAX,
+  HOME_OUTER_WALL_MIN,
   openingIdsOf,
   prunedOpenings,
   reorderLevels,
@@ -134,6 +136,10 @@ export interface HomeDetailView {
   id: string;
   name: string;
   customName: string | null;
+  /** P3-8c: the user's estimate of the outer wall thickness, metres; null = not entered. */
+  outerWallThickness: number | null;
+  /** P3-8a/8c: the plan's north direction, radians; null = not set. */
+  northAngle: number | null;
   levels: HomeLevelView[];
   spaces: HomeSpaceView[];
   connections: HomeConnectionView[];
@@ -169,7 +175,12 @@ const RoomGeometrySchema = z.object({
   // P3-2g §5.1: read leniently; a malformed array degrades to none instead of making the whole space invalid.
   structures: RoomStructureSchema.array().nullish().transform((v) => v ?? []).catch([]),
   // P3-3c C0: raised floor areas for the dollhouse, read leniently like `structures`.
-  raisedAreas: RaisedAreaSchema.array().nullish().transform((v) => v ?? []).catch([]),
+  // LV-8a: per area, so one malformed area (or a newer shape) drops only itself, never the whole list.
+  raisedAreas: z
+    .array(z.unknown())
+    .nullish()
+    .transform((v) => (v ?? []).flatMap((area) => { const parsed = RaisedAreaSchema.safeParse(area); return parsed.success ? [parsed.data] : []; }))
+    .catch([]),
   // P3-6k: only the captured objects whose category mentions a stair (see the query); the engine decides what counts.
   stairObjects: z.array(z.unknown()).nullish().transform((v) => v ?? []).catch([]),
 }).transform(({ stairObjects, ...geometry }) => ({ ...geometry, hasCapturedStairs: hasCapturedStairs(stairObjects), stairObjects: stairScanObjectsOf(stairObjects) }));
@@ -446,6 +457,8 @@ export class HomesService {
       id: home.id,
       name: home.name ?? spaces[0]?.room.name ?? '',
       customName: home.name,
+      outerWallThickness: home.outerWallThickness,
+      northAngle: home.northAngle,
       levels: home.levels.map(levelView),
       spaces: spaces.map((s) => homeSpaceView(s, geometry.get(s.room.id) ?? null)),
       connections: home.connections.map(connectionView),
@@ -456,10 +469,27 @@ export class HomesService {
 
   // ───────────────────────── write (§5.5) ─────────────────────────
 
-  async rename(userId: string, id: string, name: string | null, baseUpdatedAt?: string): Promise<HomeDetailView> {
+  /** PATCH /homes/:id. Fields left undefined stay as they are; `name: null` follows the primary room, `null` clears the others. */
+  async updateHome(
+    userId: string,
+    id: string,
+    input: { name?: string | null; outerWallThickness?: number | null; northAngle?: number | null; baseUpdatedAt?: string },
+  ): Promise<HomeDetailView> {
+    const { name, outerWallThickness, northAngle } = input;
+    if (name === undefined && outerWallThickness === undefined && northAngle === undefined)
+      throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'Nothing to update.' });
+    if (outerWallThickness != null && !(outerWallThickness >= HOME_OUTER_WALL_MIN && outerWallThickness <= HOME_OUTER_WALL_MAX))
+      throw new BadRequestException({ code: 'VALIDATION_FAILED', message: `outerWallThickness must be ${HOME_OUTER_WALL_MIN}..${HOME_OUTER_WALL_MAX} m.` });
     return this.prisma.$transaction(async (tx) => {
-      await this.lock(tx, userId, id, baseUpdatedAt);
-      await tx.home.update({ where: { id }, data: { name } });
+      await this.lock(tx, userId, id, input.baseUpdatedAt);
+      await tx.home.update({
+        where: { id },
+        data: {
+          ...(name !== undefined ? { name } : {}),
+          ...(outerWallThickness !== undefined ? { outerWallThickness } : {}),
+          ...(northAngle !== undefined ? { northAngle } : {}),
+        },
+      });
       return this.get(userId, id, tx);
     });
   }

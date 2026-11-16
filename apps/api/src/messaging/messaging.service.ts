@@ -1,7 +1,7 @@
 import { publicContactPrefs } from '../catalog/contact-prefs';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { SceneDocumentSchema, RoomDocumentSchema } from '@keyif/scene-schema';
-import { summarizeCost, type CostLine, type VendorSubtotal } from '@keyif/scene-engine';
+import { effectiveRoom, summarizeCost, type CostLine, type VendorSubtotal } from '@keyif/scene-engine';
 import { type AuthUser } from '../auth/auth.types';
 import { InquiryStatus, InteractionType, type MessageReportReason, Prisma, ReportSide, Role, VendorStatus } from '../generated/prisma/client';
 import { MailService } from '../mail/mail.service';
@@ -363,7 +363,7 @@ export class MessagingService {
     if (!design) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Design not found.' });
     const scene = SceneDocumentSchema.parse(design.scene);
     const { priced } = await this.designs.catalogFor(scene);
-    const cost = summarizeCost(scene, priced, RoomDocumentSchema.parse(design.room.document));
+    const cost = summarizeCost(scene, priced, effectiveRoom(RoomDocumentSchema.parse(design.room.document), scene));
     const vendors = cost.vendors.filter((v) => v.vendorId === recipientVendorId);
     const lines = cost.lines.filter((l) => l.vendorId === recipientVendorId);
     const snapshot: DesignSnapshot = {

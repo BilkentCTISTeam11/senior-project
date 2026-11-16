@@ -7,6 +7,10 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
 
+// The CI runner is shared and slow: PERF_BUDGET_SCALE (CI sets 5; unset or below 1 means 1) multiplies the time the Python suite may take.
+const scale = Number(process.env.PERF_BUDGET_SCALE);
+const PERF_BUDGET_SCALE = Number.isFinite(scale) && scale >= 1 ? scale : 1;
+
 const testFile = fileURLToPath(new URL('../../../../infra/docker/blender-runner_test.py', import.meta.url));
 
 function findPython(): string | undefined {
@@ -24,8 +28,8 @@ const python = process.platform === 'win32' ? undefined : findPython();
 if (!python) console.warn('SKIPPED: Blender runner unit tests (infra/docker/blender-runner_test.py) need Python 3.9 or later on PATH (or KEYIF_PYTHON); none was found.');
 
 it.skipIf(!python)(`Blender runner unit tests pass (${python ?? 'no Python 3.9+'})`, () => {
-  const run = spawnSync(python!, ['-I', testFile], { encoding: 'utf8', timeout: 180_000 });
+  const run = spawnSync(python!, ['-I', testFile], { encoding: 'utf8', timeout: 180_000 * PERF_BUDGET_SCALE });
   if (run.status !== 0) console.error(run.stderr.slice(-8000));
   expect(run.stderr).toMatch(/\nOK/);
   expect(run.status).toBe(0);
-}, 200_000);
+}, 200_000 * PERF_BUDGET_SCALE);

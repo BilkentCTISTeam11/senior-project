@@ -10,7 +10,7 @@ import {
 } from './extrude';
 import { stairMesh } from './stairs';
 import { mergeMeshes } from './stairWellGeometry';
-import { railingsMesh } from './stairRailings';
+import { railingsMesh, type RailingPath } from './stairRailings';
 import { cutRoomFloor, stairwellWarn } from './stairwell';
 import { stairwellRingsFor } from './roomStairwell';
 import { homeStairs, type HomeStair } from './homeStairs';
@@ -89,6 +89,18 @@ export interface DollhouseStair {
   meshUpper?: MeshData;
   /** Transient wall-mounted handrails when explicitly separated; host attribution is unresolved. */
   wallHandrails?: MeshData;
+  /**
+   * The same wall handrails (rails and their brackets) split by the wall each one is mounted on, so the host can fade a rail with its wall.
+   * A rail that spans several walls belongs to the wall it follows longest; `bodyId` is set when a shared body replaces that stretch of the
+   * wall (the rail then fades with the body). A part without `spaceId` has no wall to follow and stays as it is. Only with `supportedWallHandrailsOnly`.
+   */
+  wallHandrailParts?: DollhouseWallHandrailPart[];
+}
+export interface DollhouseWallHandrailPart {
+  spaceId?: string;
+  wallIndex?: number;
+  bodyId?: string;
+  mesh: MeshData;
 }
 export interface Dollhouse {
   rooms: DollhouseRoomGeometry[];
@@ -254,7 +266,7 @@ export function homeDollhouseRooms(input: DollhouseInput, options: DollhouseOpti
  * floor. Each merge has its own try, so a failure there still renders the plain stair. Null when the stair has no
  * layout or params, the stair mesh throws, or it is empty or not finite; a non-finite `meshUpper` is dropped.
  */
-export function stairMeshes(s: HomeStair, options: { separateWallHandrails?: boolean; supportedWallHandrailsOnly?: boolean } = {}): { mesh: MeshData; meshUpper?: MeshData; wallHandrails?: MeshData } | null {
+export function stairMeshes(s: HomeStair, options: { separateWallHandrails?: boolean; supportedWallHandrailsOnly?: boolean } = {}): { mesh: MeshData; meshUpper?: MeshData; wallHandrails?: MeshData; wallHandrailParts?: DollhouseWallHandrailPart[] } | null {
   if (!s.layout || !s.params) return null;
   let mesh: MeshData;
   try {
@@ -267,6 +279,7 @@ export function stairMeshes(s: HomeStair, options: { separateWallHandrails?: boo
   // P3-6h h1.9: the guard paths go to `meshUpper`; the side rails, newels, brackets and the well handrail stay in `mesh`.
   let meshUpper: MeshData | undefined;
   let wallHandrails: MeshData | undefined;
+  let wallHandrailParts: DollhouseWallHandrailPart[] | undefined;
   const wellMesh = s.railings?.wellRaised?.mesh ?? s.well?.mesh;
   if (wellMesh) {
     try {
@@ -285,6 +298,7 @@ export function stairMeshes(s: HomeStair, options: { separateWallHandrails?: boo
       const remaining = options.separateWallHandrails ? rest.filter((q) => q.kind !== 'wall') : rest;
       const wallBrackets = supportedOnly ? wall.flatMap((q) => q.wallSupport?.brackets ?? []) : s.railings.brackets;
       if (wall.length) wallHandrails = railingsMesh(wall, [], wallBrackets) ?? undefined;
+      if (wall.length && supportedOnly) wallHandrailParts = wallHandrailPartsOf(wall);
       const lowerRail = !options.separateWallHandrails && guard.length === 0 ? s.railings.mesh : railingsMesh(remaining, s.railings.newels, options.separateWallHandrails ? [] : s.railings.brackets);
       if (lowerRail) mesh = mergeMeshes([mesh, lowerRail]);
       if (guard.length > 0) meshUpper = railingsMesh(guard, [], []) ?? undefined;
@@ -295,7 +309,42 @@ export function stairMeshes(s: HomeStair, options: { separateWallHandrails?: boo
   if (meshUpper && !meshUpper.positions.every(finite)) meshUpper = undefined;
   if (wallHandrails && !wallHandrails.positions.every(finite)) wallHandrails = undefined;
   if (mesh.positions.length === 0 || !mesh.positions.every(finite)) return null;
-  return { mesh, ...(meshUpper ? { meshUpper } : {}), ...(wallHandrails ? { wallHandrails } : {}) };
+  return { mesh, ...(meshUpper ? { meshUpper } : {}), ...(wallHandrails ? { wallHandrails } : {}), ...(wallHandrails && wallHandrailParts && wallHandrailParts.length > 0 ? { wallHandrailParts } : {}) };
+}
+
+/** The wall a rail is mounted on: the room wall its supported spans cover longest (spans of one wall add up). */
+function railHost(path: RailingPath): { spaceId: string; wallIndex: number; u0: number; u1: number } | null {
+  const per = new Map<string, { spaceId: string; wallIndex: number; len: number; u0: number; u1: number }>();
+  for (const sp of path.wallSupport?.spans ?? []) {
+    const key = `${sp.spaceId}:${sp.wallIndex}`;
+    const e = per.get(key) ?? { spaceId: sp.spaceId, wallIndex: sp.wallIndex, len: 0, u0: Infinity, u1: -Infinity };
+    e.len += Math.max(0, sp.u1 - sp.u0);
+    e.u0 = Math.min(e.u0, sp.u0);
+    e.u1 = Math.max(e.u1, sp.u1);
+    per.set(key, e);
+  }
+  let best: { spaceId: string; wallIndex: number; len: number; u0: number; u1: number } | null = null;
+  for (const e of per.values()) if (!best || e.len > best.len) best = e;
+  return best;
+}
+
+/** One mesh per host wall (rails with their own brackets); rails with no span stay together in a part with no host. Hosts are kept in first-seen order. */
+function wallHandrailPartsOf(wall: readonly RailingPath[]): DollhouseWallHandrailPart[] {
+  const groups = new Map<string, { host: ReturnType<typeof railHost>; paths: RailingPath[] }>();
+  for (const p of wall) {
+    const host = railHost(p);
+    const key = host ? `${host.spaceId}:${host.wallIndex}` : '';
+    const g = groups.get(key) ?? { host, paths: [] };
+    g.paths.push(p);
+    groups.set(key, g);
+  }
+  const out: DollhouseWallHandrailPart[] = [];
+  for (const g of groups.values()) {
+    const mesh = railingsMesh(g.paths, [], g.paths.flatMap((q) => q.wallSupport?.brackets ?? []));
+    if (!mesh || !mesh.positions.every(finite)) continue;
+    out.push({ ...(g.host ? { spaceId: g.host.spaceId, wallIndex: g.host.wallIndex } : {}), mesh });
+  }
+  return out;
 }
 
 /**
@@ -312,9 +361,9 @@ export function homeDollhouseStairs(input: DollhouseInput, roomsCtx: DollhouseRo
     if (!s.layout || !s.params) continue;
     const meshes = stairMeshes(s, options);
     if (!meshes) continue;
-    const { mesh, meshUpper, wallHandrails } = meshes;
+    const { mesh, meshUpper, wallHandrails, wallHandrailParts } = meshes;
     if (wallHandrails) wallLifts.push(...wallLiftsOf(s, roomsCtx));
-    stairs.push({ connectionId: s.connectionId, lowerLevelId: s.lowerLevelId!, upperLevelId: s.upperLevelId!, lowerY: s.lowerY!, upperY: s.upperY!, mesh, ...(meshUpper ? { meshUpper } : {}), ...(wallHandrails ? { wallHandrails } : {}) });
+    stairs.push({ connectionId: s.connectionId, lowerLevelId: s.lowerLevelId!, upperLevelId: s.upperLevelId!, lowerY: s.lowerY!, upperY: s.upperY!, mesh, ...(meshUpper ? { meshUpper } : {}), ...(wallHandrails ? { wallHandrails } : {}), ...(wallHandrailParts ? { wallHandrailParts: wallHandrailParts.map((p) => withBody(p, s, roomsCtx)) } : {}) });
     let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, minZ = Infinity, maxZ = -Infinity;
     for (const pos of [mesh.positions, ...(meshUpper ? [meshUpper.positions] : []), ...(wallHandrails ? [wallHandrails.positions] : [])]) {
       for (let i = 0; i < pos.length; i += 3) {
@@ -327,6 +376,24 @@ export function homeDollhouseStairs(input: DollhouseInput, roomsCtx: DollhouseRo
   }
   const rooms = cutStairwells(roomsCtx.rooms, roomsCtx.spaces, homeStairList);
   return { rooms, ...(roomsCtx.sharedWalls ? { sharedWalls: roomsCtx.sharedWalls } : {}), stairs, ...(wallLifts.length > 0 ? { wallLifts } : {}), bounds: b };
+}
+
+/** Sets `bodyId` on a part whose host stretch of the wall is replaced by a shared body (the rail then fades with that body). */
+function withBody(part: DollhouseWallHandrailPart, s: HomeStair, roomsCtx: DollhouseRooms): DollhouseWallHandrailPart {
+  if (part.spaceId === undefined || part.wallIndex === undefined) return part;
+  const room = roomsCtx.rooms.find((r) => r.spaceId === part.spaceId);
+  let best: { bodyId: string; len: number } | null = null;
+  for (const path of s.railings?.paths ?? []) {
+    if (path.kind !== 'wall' || !path.wallSupport?.supported) continue;
+    const host = railHost(path);
+    if (!host || host.spaceId !== part.spaceId || host.wallIndex !== part.wallIndex) continue;
+    for (const iv of room?.shared?.intervals ?? []) {
+      if (iv.wallIndex !== part.wallIndex) continue;
+      const len = Math.min(host.u1, iv.u1) - Math.max(host.u0, iv.u0);
+      if (len > 1e-6 && (!best || len > best.len)) best = { bodyId: iv.bodyId, len };
+    }
+  }
+  return best ? { ...part, bodyId: best.bodyId } : part;
 }
 
 /** P3-6m: the wall stretches behind the supported wall handrails of one stair, widened by the margin; plus the shared bodies that replace parts of them. */

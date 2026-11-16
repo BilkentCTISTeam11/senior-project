@@ -1,11 +1,11 @@
-import { axisPoint, footprintCorners, interiorWallAxis, isHangingWall, structureCorners, raisedAreaCorners, areaOutline, pointInPolygon, polygonArea, ceilingAreaOutline, wallsOf, type WallSegment } from '@keyif/scene-engine';
+import { axisPoint, footprintCorners, interiorWallAxis, isHangingWall, structureCorners, raisedAreaCorners, areaOutline, pointInPolygon, polygonArea, ceilingAreaOutline, pointInRegion, wallsOf, type WallSegment } from '@keyif/scene-engine';
 import type { RoomDocument, Vec2 } from '@keyif/scene-schema';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { useSharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
-import Svg, { Circle, G, Line, Polygon, Polyline, Text as SvgText } from 'react-native-svg';
+import Svg, { Circle, G, Line, Path, Polygon, Polyline, Text as SvgText } from 'react-native-svg';
 import { RotateCcw } from 'lucide-react-native';
 import { useTranslation } from 'react-i18next';
 import { colors } from '../theme';
@@ -155,6 +155,35 @@ export function polygonLabelPoint(polygon: readonly Vec2[]): Vec2 {
     if (xs[i + 1]! - xs[i]! > widest) { widest = xs[i + 1]! - xs[i]!; best = [(xs[i]! + xs[i + 1]!) / 2, centroid[1]]; }
   }
   return best ?? (pointInPolygon(mean, polygon) ? mean : polygon[0]!);
+}
+
+/** LV-8a: `x,z` rings of an area's holes (an area without `holes` has none). */
+const areaHoleRings = (area: { holes?: readonly (readonly Vec2[])[] }): Vec2[][] => (area.holes ?? []).filter((ring) => ring.length >= 3).map((ring) => ring.map(([x, z]) => [x, z] as Vec2));
+
+/** LV-8a: a label point inside the region (outline minus holes): the outline's own point, else the widest stretch on a row. */
+export function regionLabelPoint(outline: readonly Vec2[], holes: readonly (readonly Vec2[])[]): Vec2 {
+  const first = polygonLabelPoint(outline);
+  const region = { outline: outline as Vec2[], holes: holes as Vec2[][] };
+  if (holes.length === 0 || pointInRegion(first, region)) return first;
+  const zs = outline.map((p) => p[1]);
+  const [minZ, maxZ] = [Math.min(...zs), Math.max(...zs)];
+  let best: Vec2 | null = null, widest = 0;
+  for (let row = 1; row < 20; row++) {
+    const z = minZ + ((maxZ - minZ) * row) / 20 + 1e-7;
+    const xs: number[] = [];
+    for (const ring of [outline, ...holes]) {
+      for (let i = 0; i < ring.length; i++) {
+        const [x0, z0] = ring[i]!, [x1, z1] = ring[(i + 1) % ring.length]!;
+        if (z0 > z !== z1 > z) xs.push(x0 + ((z - z0) / (z1 - z0)) * (x1 - x0));
+      }
+    }
+    xs.sort((a, b) => a - b);
+    for (let i = 0; i + 1 < xs.length; i += 2) {
+      const mid: Vec2 = [(xs[i]! + xs[i + 1]!) / 2, z];
+      if (xs[i + 1]! - xs[i]! > widest && pointInRegion(mid, region)) { widest = xs[i + 1]! - xs[i]!; best = mid; }
+    }
+  }
+  return best ?? first;
 }
 
 /**
@@ -557,10 +586,16 @@ const PlanDrawing = memo(function PlanDrawing({
             {closed && points.length >= 3 && <Polygon points={points.map((p) => project(p).join(',')).join(' ')} fill={colors.emerald[100]} />}
             {raisedAreas.map((area) => {
               // LV-4m: a raised side is drawn along its polygon and labelled at a point inside it.
-              const [lx, lz] = area.polygon ? polygonLabelPoint(areaOutline(area)) : [area.x + area.width / 2, area.z + area.depth / 2];
+              // LV-8a: a ring (holes) is one even-odd path, so the holes stay open; every area of the list is drawn.
+              const holes = areaHoleRings(area);
+              const outline = area.polygon ? areaOutline(area) : raisedAreaCorners(area);
+              const [lx, lz] = holes.length > 0 ? regionLabelPoint(outline, holes) : area.polygon ? polygonLabelPoint(outline) : [area.x + area.width / 2, area.z + area.depth / 2];
               return <G key={area.id}>
-                <Polygon testID={`raised-footprint-${area.id}`} points={(area.polygon ? areaOutline(area) : raisedAreaCorners(area)).map((p) => project(p).join(',')).join(' ')}
-                  fill={colors.copper[500]} fillOpacity={0.3} stroke={colors.copper[600]} strokeWidth={2 * k} />
+                {holes.length > 0
+                  ? <Path testID={`raised-footprint-${area.id}`} d={[outline, ...holes].map((ring) => `M${ring.map((p) => project(p).join(',')).join(' L')} Z`).join(' ')}
+                    fillRule="evenodd" fill={colors.copper[500]} fillOpacity={0.3} stroke={colors.copper[600]} strokeWidth={2 * k} />
+                  : <Polygon testID={`raised-footprint-${area.id}`} points={outline.map((p) => project(p).join(',')).join(' ')}
+                    fill={colors.copper[500]} fillOpacity={0.3} stroke={colors.copper[600]} strokeWidth={2 * k} />}
                 <SvgText testID={`raised-label-${area.id}`} x={project([lx, lz])[0]}
                   y={project([lx, lz])[1]} textAnchor="middle" fill={colors.ink[950]} fontSize={labelFontSize * k}>
                   {t('capture.level.planHeight', { height: Math.round(area.elevation * 100) })}
@@ -643,9 +678,18 @@ const PlanDrawing = memo(function PlanDrawing({
               const [a, b] = [project(axisPoint(axis, 0, side)), project(axisPoint(axis, axis.length, side))];
               return <Line testID={`structure-fixed-face-${host.id}`} x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke={colors.copper[600]} strokeWidth={7 * k} strokeLinecap="butt" />;
             })()}
-            {ceilingAreas.map((area) => <Polygon key={area.id} testID={`ceiling-footprint-${area.id}`}
-              points={ceilingAreaOutline(area).map((p) => project(p).join(',')).join(' ')} fill="none"
-              stroke={area.id === highlightCeilingAreaId ? colors.copper[600] : colors.ink[700]} strokeWidth={(area.id === highlightCeilingAreaId ? 4 : 2) * k} strokeDasharray={dash} />)}
+            {ceilingAreas.map((area) => {
+              const holes = areaHoleRings(area);
+              const stroke = area.id === highlightCeilingAreaId ? colors.copper[600] : colors.ink[700];
+              const strokeWidth = (area.id === highlightCeilingAreaId ? 4 : 2) * k;
+              // LV-8a: holes are extra dashed rings of the same path (nothing is filled).
+              return holes.length > 0
+                ? <Path key={area.id} testID={`ceiling-footprint-${area.id}`} fillRule="evenodd" fill="none" stroke={stroke} strokeWidth={strokeWidth} strokeDasharray={dash}
+                  d={[ceilingAreaOutline(area), ...holes].map((ring) => `M${ring.map((p) => project(p).join(',')).join(' L')} Z`).join(' ')} />
+                : <Polygon key={area.id} testID={`ceiling-footprint-${area.id}`}
+                  points={ceilingAreaOutline(area).map((p) => project(p).join(',')).join(' ')} fill="none"
+                  stroke={stroke} strokeWidth={strokeWidth} strokeDasharray={dash} />;
+            })}
             {/* P3-2f8a (R6): the selected wall's halo before every wall body, so it never covers a neighbour at a corner. */}
             {haloEnds && <G>
               <Line testID="plan-selected-wall-halo" x1={haloEnds[0][0]} y1={haloEnds[0][1]} x2={haloEnds[1][0]} y2={haloEnds[1][1]}

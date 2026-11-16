@@ -9,6 +9,7 @@ import type { AiError } from './ai.errors';
 import type { AiRequest } from './ai.types';
 import type { AiLeaseService } from './ai-lease.service';
 import type { AiUsageService } from './ai-usage.service';
+import { perfBudget } from '../testing/perfBudget';
 
 /**
  * OC-04 04b: the real SDK 1.3.0 (not mocked) streams a capture call from a local HTTP server on 127.0.0.1 that this file starts
@@ -155,7 +156,7 @@ describe('AiClient OC-04 04b: real SDK streaming against a local SSE server', ()
     mode = 'hang';
     const started = Date.now();
     await expect(settle(client.generate(build({ timeoutMs: 1_000 })))).resolves.toBe('AI_TIMEOUT');
-    expect(Date.now() - started).toBeLessThan(3_000);
+    expect(Date.now() - started).toBeLessThan(perfBudget(3_000));
     await closed;
     expect(record.mock.calls[0]![0]).toMatchObject({ outcome: 'provider_error', estimatedCostMicroUsd: WORST });
   });

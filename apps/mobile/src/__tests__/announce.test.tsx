@@ -24,6 +24,19 @@ it.each(['ios', 'android', 'web'])('announces directly only on iOS (%s)', (os) =
   if (os === 'ios') expect(AccessibilityInfo.announceForAccessibilityWithOptions).toHaveBeenCalledWith('Try again', { queue: true });
 });
 
+it('a confirmation with no live region of its own can ask TalkBack to speak (android: true), and only on Android', () => {
+  const speak = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => {});
+  Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+  announce('Consent saved.');
+  expect(speak).not.toHaveBeenCalled();
+  announce('Consent saved.', { android: true });
+  expect(speak).toHaveBeenCalledWith('Consent saved.');
+  Object.defineProperty(Platform, 'OS', { configurable: true, value: 'ios' });
+  announce('Consent saved.', { android: true });
+  expect(speak).toHaveBeenCalledTimes(1);
+  expect(AccessibilityInfo.announceForAccessibilityWithOptions).toHaveBeenCalledTimes(1);
+});
+
 it.each(['ios', 'android'])('toast.show uses the iOS helper without duplicating Android live speech (%s)', (os) => {
   Object.defineProperty(Platform, 'OS', { configurable: true, value: os });
   jest.useFakeTimers();

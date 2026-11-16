@@ -22,6 +22,9 @@ import { useEditorStore } from './editor.store';
 import { IssuePills, IssuesStatusButton, useIssueNoticeClock } from './IssueNotices';
 import { IssuesSheet } from './sheets/IssuesSheet';
 import { GuestListSheet } from './sheets/GuestListSheet';
+import { MatchSheet } from './sheets/MatchSheet';
+import { MatchBanner } from './match/MatchBanner';
+import { MatchEntryChip } from './match/MatchEntryChip';
 import { FloorPlanView } from './FloorPlanView';
 import { AiPreviewBanner, AiRuntime, AiStatusPill } from './sheets/AiSheet';
 import { AiPanel } from './ai-panel/AiPanel';
@@ -33,6 +36,15 @@ import { CostSheet, useCostSummary } from './sheets/CostSheet';
 import { ModularSheet } from './sheets/ModularSheet';
 import { RoomSheet, VariantSheet } from './sheets/StyleSheets';
 import { Viewport } from './three/Viewport';
+import { designZonesEditEnabled } from './designZones/designZonesGate';
+import { DesignZonesPanel } from './designZones/DesignZonesPanel';
+import { designWallsEditEnabled } from './designWalls/designWallsGate';
+import { DesignWallsPanel } from './designWalls/DesignWallsPanel';
+import { JoineryHintText } from './designWalls/JoineryHintText';
+import { PlacementHintText } from './PlacementHintText';
+import { RenderHost, RenderWalkButton } from './render/RenderEntry';
+import { designOpeningsEditEnabled } from './designOpenings/designOpeningsGate';
+import { DesignOpeningsPanel } from './designOpenings/DesignOpeningsPanel';
 
 /** Bottom offset of the phone bottom row while it rides on a small sheet (the sheet's height already holds the safe area). */
 export const LIFTED_BOTTOM =
@@ -131,7 +143,7 @@ export function EditorShell({
       : t('editor.saved', { v: store.version });
 
   return (
-    <div className="fixed inset-0 overflow-hidden bg-ink-100" data-testid="editor">
+    <div className="fixed inset-0 overflow-hidden bg-ink-100 outline-none" tabIndex={-1} data-testid="editor">
       <SurfacePlacementUI />
       <EditorAnnouncements />
       {/* Viewport fills the screen; everything else floats above it. */}
@@ -251,6 +263,7 @@ export function EditorShell({
       </div>
 
       {/* Notices: save errors, validation badges (FR-DSN-26), elevation wall switcher (FR-DSN-25). */}
+      {/* M9-5 W2: the match banner, chip and unsaved line stay clear of the tool rail below md (they leave 60 px on the right), so their tap targets are never under a floating button. */}
       <div className="pointer-events-none absolute left-1/2 top-[68px] z-10 flex w-[min(92vw,640px)] -translate-x-1/2 flex-col items-center gap-1.5 md:top-24">
         <PlacementNotice />
         {placeNotice && (
@@ -263,6 +276,8 @@ export function EditorShell({
             {spotsNotice}
           </Alert>
         )}
+        <MatchBanner />
+        <MatchEntryChip />
         {saveError && (
           <div className="pointer-events-auto w-full">
             <Alert tone="danger">
@@ -351,6 +366,17 @@ export function EditorShell({
       {store.sheet === 'cost' && <CostSheet onClose={closeSheet} />}
       {!readOnly && !walking && store.sheet === 'issues' && <IssuesSheet onClose={closeSheet} />}
       {!readOnly && !walking && store.sheet === 'guests' && <GuestListSheet onClose={closeSheet} />}
+      {/* LV-8e-3: the zone panel (flag default off: nothing is mounted). */}
+      {!walking && designZonesEditEnabled() && <DesignZonesPanel />}
+      {/* LV-8f-2/3: the wall panel (its own flag, default off: nothing is mounted). */}
+      {!walking && designWallsEditEnabled() && <DesignWallsPanel />}
+      {/* LV-8g-2: the skylight panel (its own flag, default off: nothing is mounted). */}
+      {!walking && designOpeningsEditEnabled() && <DesignOpeningsPanel />}
+      {/* LV-8f: the held-by-joinery hint (nothing unless a move was held). */}
+      <JoineryHintText />
+      {!readOnly && !walking && store.sheet === 'match' && <MatchSheet onClose={closeSheet} />}
+      {/* LV-8h §10: stepped / blocked at a raised edge (nothing unless a floor drag hit one). */}
+      <PlacementHintText />
       {modularOpen && store.modularSheet && <ModularSheet key={modularSheetKey(store.modularSheet)} request={store.modularSheet} />}
 
       {/* Bottom row: view toggles · customize room · undo/redo — or just "exit tour" while walking. */}
@@ -369,6 +395,7 @@ export function EditorShell({
               </div>
             )}
             <WalkthroughExit />
+            {import.meta.env.VITE_RENDER === 'true' && !readOnly && <RenderWalkButton />}
           </div>
           <WalkthroughControls />
           <WalkthroughOverlay />
@@ -417,6 +444,8 @@ export function EditorShell({
           </div>
         </>
       )}
+      {/* LV-8i: the full-screen render view (flag VITE_RENDER; a build without it drops this and the lazy chunks behind it). */}
+      {import.meta.env.VITE_RENDER === 'true' && <RenderHost />}
     </div>
   );
 }

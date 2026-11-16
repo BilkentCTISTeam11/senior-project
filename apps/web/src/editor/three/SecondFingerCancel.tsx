@@ -1,5 +1,7 @@
 import { useEffect } from 'react';
 import { useEditorStore } from '../editor.store';
+import { useAreaEdit } from '../areaEdit.store';
+import { areaEdit3dEnabled } from '../sheets/areaListGate';
 import { isTouchDown, onSecondFinger } from './touchGesture';
 
 /**
@@ -23,14 +25,35 @@ export function cancelTouchDrag(): boolean {
   return true;
 }
 
+/**
+ * LV-8b step 4: a second finger also cancels an area-edit handle gesture (3D "Düzenle"): the zone goes back to where the gesture
+ * began, no history entry (the plan layer does the same through its own listener). Returns whether one was cancelled.
+ */
+export function cancelAreaEditGesture(): boolean {
+  // Flags off (or only the plan editor on): a plan gesture is the plan layer's own business, never cancelled from here.
+  if (!areaEdit3dEnabled()) return false;
+  const s = useAreaEdit.getState();
+  if (!s.gesture) return false;
+  s.cancelGesture();
+  return true;
+}
+
 /** Cancels a touch drag and sets the controls' `enabled` for the gesture that begins with this second finger. */
 export function handOverToCamera(controls: { enabled: boolean } | null | undefined, transitioning: boolean): void {
   cancelTouchDrag();
-  if (controls) controls.enabled = !transitioning && !useEditorStore.getState().dragging;
+  cancelAreaEditGesture();
+  if (controls) controls.enabled = !transitioning && !useEditorStore.getState().dragging && !(areaEdit3dEnabled() && useAreaEdit.getState().gesture !== null);
 }
 
 /** Mounted once in the viewport: covers the modes that have no camera rig of their own (CameraRig does the same, with the controls). */
 export function SecondFingerCancel() {
-  useEffect(() => onSecondFinger(() => void cancelTouchDrag()), []);
+  useEffect(
+    () =>
+      onSecondFinger(() => {
+        cancelTouchDrag();
+        cancelAreaEditGesture();
+      }),
+    [],
+  );
   return null;
 }

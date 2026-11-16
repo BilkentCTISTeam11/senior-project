@@ -147,3 +147,21 @@ describe('UpdatePlacementsDto (P3-3d)', () => {
     expect(await rejected(UpdatePlacementsDto, body({ extra: 1 }))).not.toBeNull();
   });
 });
+
+describe('UpdateHomeDto plan-export fields (P3-8c)', () => {
+  it('accepts outerWallThickness 0.05..1.0, northAngle and null, each alone', async () => {
+    expect(await rejected(UpdateHomeDto, { outerWallThickness: 0.3 })).toBeNull();
+    expect(await rejected(UpdateHomeDto, { outerWallThickness: 0.05 })).toBeNull();
+    expect(await rejected(UpdateHomeDto, { outerWallThickness: 1 })).toBeNull();
+    expect(await rejected(UpdateHomeDto, { outerWallThickness: null })).toBeNull();
+    expect(await rejected(UpdateHomeDto, { northAngle: -1.2 })).toBeNull();
+    expect(await rejected(UpdateHomeDto, { northAngle: null })).toBeNull();
+  });
+  it('rejects out-of-range, non-numeric and coerced values', async () => {
+    for (const v of [0.049, 1.01, 0, -1, Number.NaN, '', '0.3', true]) {
+      expect(await rejected(UpdateHomeDto, { outerWallThickness: v })).not.toBeNull();
+    }
+    for (const v of ['', '1', true, 5000]) expect(await rejected(UpdateHomeDto, { northAngle: v })).not.toBeNull();
+  });
+});
+

@@ -1,6 +1,8 @@
 import { EmbedPanel, panelErrorElement } from './embed/EmbedPanel';
 import { createBrowserRouter } from 'react-router';
 import { CommerceOnly, RequireAuth, RequireRole } from './auth/RequireAuth';
+import { BuildingPage } from './pages/BuildingPage';
+import { BuildingsPage } from './pages/BuildingsPage';
 import { HomeDetailPage } from './pages/HomeDetailPage';
 import { SharePage } from './pages/SharePage';
 import { PrivacyPage } from './pages/legal/PrivacyPage';
@@ -105,6 +107,15 @@ import { VendorRoute } from './vendor/components/VendorRoute';
  *   /admin     admin console (ADMIN)
  */
 export const router = createBrowserRouter([
+  // LV-8i-1d: the render harness (real editor three components + the real render session, no API, no login). Dev server only.
+  ...(import.meta.env.DEV
+    ? [
+        {
+          path: '/dev/render-harness',
+          lazy: async () => ({ Component: (await import('./dev/render-harness/RenderHarnessPage')).RenderHarnessPage }),
+        },
+      ]
+    : []),
   { path: '/share/:token', Component: SharePage },
   // M9-3 §6: the privacy notice is public and outside the app shell (the phone opens it without signing in).
   { path: '/privacy', Component: PrivacyPage },
@@ -147,6 +158,22 @@ export const router = createBrowserRouter([
         element: (
           <RequireAuth feature="rooms">
             <RoomsPage />
+          </RequireAuth>
+        ),
+      },
+      {
+        path: 'buildings',
+        element: (
+          <RequireAuth feature="rooms">
+            <BuildingsPage />
+          </RequireAuth>
+        ),
+      },
+      {
+        path: 'buildings/:id',
+        element: (
+          <RequireAuth feature="rooms">
+            <BuildingPage />
           </RequireAuth>
         ),
       },
@@ -464,6 +491,11 @@ export const router = createBrowserRouter([
       {
         path: 'modular-systems/:id',
         lazy: async () => ({ Component: (await import('./pages/admin/AdminModularSystemPage')).AdminModularSystemPage }),
+      },
+      // M9-4 P1d: the owner's calibration page (flag-gated; the API answers 404 to anyone else).
+      {
+        path: 'match-calibration',
+        lazy: async () => ({ Component: (await import('./pages/admin/AdminMatchCalibrationPage')).AdminMatchCalibrationPage }),
       },
       { path: 'categories', Component: AdminCategoriesPage },
       { path: 'showcase', Component: AdminShowcasePage },

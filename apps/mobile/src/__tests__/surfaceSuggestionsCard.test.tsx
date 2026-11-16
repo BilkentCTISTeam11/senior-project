@@ -15,11 +15,6 @@ import type { SurfaceSuggestion } from '../capture/types';
 import i18n from '../i18n';
 
 const mockParams: { cls?: string } = {};
-let mockCushionSlug = false;
-jest.mock('@keyif/scene-schema', () => {
-  const actual = jest.requireActual('@keyif/scene-schema');
-  return { ...actual, catalogCategoryForCaptureKey: (key: string) => mockCushionSlug && key === 'textiles.cushion' ? 'kirlent' : actual.catalogCategoryForCaptureKey(key) };
-});
 jest.mock('expo-router', () => ({
   router: { push: jest.fn(), back: jest.fn(), replace: jest.fn(), canGoBack: jest.fn() },
   usePathname: () => '/rooms/capture-review',
@@ -36,7 +31,7 @@ const ID = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')
 const lane = (cls: string, key: string, n: number, extra: Partial<SurfaceSuggestion> = {}): SurfaceSuggestion => ({ cls, key, count: 2, approx: false, score: 0.8, items: [{ id: ID(n), score: 0.8, observations: 5, size: [0.4, 0.4] }, { id: ID(n + 50), score: 0.7, observations: 4, size: [0.3, 0.3] }], ...extra });
 const ROWS = [
   lane('table_lamp', 'lighting.table_lamp', 1),
-  lane('cushion', 'textiles.cushion', 2),                                            // no catalogue slug: hidden
+  lane('cushion', 'textiles.cushion', 2),                                            // kirlent has no products here: hidden
   lane('hob', 'appliances.hob', 3, { count: 1, items: [{ id: ID(3), score: 0.9, observations: 6, size: [0.5, 0.5] }] }),
   lane('microwave', 'appliances.microwave', 4, { count: 3, approx: true, items: [] }),   // count-only: "≈3", icon
   lane('decoration', 'decor', 5),                                                    // category with 0 products: hidden
@@ -49,6 +44,7 @@ const PRODUCTS: Record<string, ReturnType<typeof product>[]> = {
   ocak: [product('p-hob-1', 'hob-one', 'Hob One')],
   mikrodalga: [product('p-mw-1', 'mw-one', 'Microwave One')],
   dekorasyon: [],
+  kirlent: [],
 };
 const queryString = (opts: unknown) => (opts as { params: { query: { category: string; has3d?: boolean; pageSize: number } } }).params.query;
 function wrapper() {
@@ -73,11 +69,13 @@ beforeEach(async () => {
   reviewCapture({ ...sampleScanV2(), surfaceSuggestions: ROWS }, true, 'Room', 'scan-1');
 });
 afterEach(async () => {
+  delete PRODUCTS.kirlent;
+  delete PRODUCTS['kutu-sepet'];
   await act(async () => { discardCapture(); });
   jest.restoreAllMocks();
   Object.defineProperty(Platform, 'OS', { configurable: true, value: originalOS });
   delete mockParams.cls;
-  mockCushionSlug = false;
+  PRODUCTS.kirlent = [];
 });
 
 describe('SurfaceSuggestions card', () => {
@@ -89,7 +87,7 @@ describe('SurfaceSuggestions card', () => {
     expect(screen.getByTestId('capture-surface-row-table_lamp')).toBeTruthy();
     expect(screen.getByTestId('capture-surface-row-hob')).toBeTruthy();
     expect(screen.getByTestId('capture-surface-row-microwave')).toBeTruthy();
-    expect(screen.queryByTestId('capture-surface-row-cushion')).toBeNull(); // no catalogue category
+    expect(screen.queryByTestId('capture-surface-row-cushion')).toBeNull(); // the category (kirlent) has no products
     expect(screen.queryByTestId('capture-surface-row-decoration')).toBeNull(); // the category has no products
     // The hidden classes stay in the store (picks are keyed by class; the card only hides them).
     expect(useCaptureStore.getState().meta?.surfaceSuggestions).toHaveLength(5);
@@ -236,8 +234,8 @@ describe('capture-similar screen', () => {
     await fireEvent.press(screen.getByTestId('capture-similar-add-lamp-three'));
     expect(useCaptureStore.getState().surfacePicks.table_lamp!.productId).toBe('p-lamp-3');
   });
-  it('goes back to the review for an unknown class, a class without a slug or after discard', async () => {
-    for (const cls of ['sofa', 'cushion', undefined]) {
+  it('goes back to the review for an unknown class, a class without a row or after discard', async () => {
+    for (const cls of ['sofa', 'not_a_class', undefined]) {
       if (cls) mockParams.cls = cls; else delete mockParams.cls;
       const screen = await render(<CaptureSimilar />, { wrapper: wrapper() });
       expect(screen.getByTestId('redirect').props.children).toBe('/rooms/capture-review');
@@ -337,7 +335,6 @@ describe('where the items stood (rev 3)', () => {
     expect(withCrop.queryByTestId('capture-surface-photo-reason-table_lamp')).toBeNull();
   });
   it('names the cushion carrier and keeps the class slug for the similar list', async () => {
-    mockCushionSlug = true;
     PRODUCTS.kirlent = [product('p-k-1', 'kirlent-one', 'Kirlent One')];
     await setScene([lane('cushion', 'textiles.cushion', 2, { count: 3, items: [at(1, [8, 2]), at(2, [5.2, 2]), at(3, [2, 2])] })]);
     const screen = await render(<SurfaceSuggestions ownerKey="owner" rawScanId="scan-1" disabled={false} />, { wrapper: wrapper() });
@@ -347,5 +344,42 @@ describe('where the items stood (rev 3)', () => {
     expect(screen.getByTestId('capture-surface-where-cushion-3').props.children).toBe('3. odada, eşyalardan uzakta'); // a table is not a cushion carrier
     await fireEvent.press(screen.getByTestId('capture-surface-find-cushion'));
     expect(router.push).toHaveBeenCalledWith({ pathname: '/rooms/capture-similar', params: { cls: 'cushion' } });
+  });
+  it('M9-1f B1: a cushion row is shown by its match slug (kirlent) with "Benzerini bul", and the card records the classes it shows', async () => {
+    PRODUCTS.kirlent = [product('p-k-1', 'kirlent-one', 'Kirlent One')];
+    const screen = await render(<SurfaceSuggestions ownerKey="owner" rawScanId="scan-1" disabled={false} />, { wrapper: wrapper() });
+    await waitFor(() => expect(screen.getByTestId('capture-surface-row-cushion')).toBeTruthy());
+    expect(screen.getByTestId('capture-surface-find-cushion')).toBeTruthy();
+    // decoration has no product and stays hidden; the shown list is what the detection summary may describe.
+    await waitFor(() => expect(useCaptureStore.getState().surfaceShown).toEqual(['table_lamp', 'cushion', 'hob', 'microwave']));
+    // Dismissing a shown row leaves the shown list as the card renders it (the summary also drops dismissed rows).
+    await act(async () => { dismissSurfaceRow('hob'); });
+    await waitFor(() => expect(useCaptureStore.getState().surfaceShown).toEqual(['table_lamp', 'cushion', 'microwave']));
+  });
+  it('M9-1f B1: a row hidden for a missing catalogue (0 products) is not in the shown list', async () => {
+    const screen = await render(<SurfaceSuggestions ownerKey="owner" rawScanId="scan-1" disabled={false} />, { wrapper: wrapper() });
+    await waitFor(() => expect(screen.getByTestId('capture-surface-row-hob')).toBeTruthy());
+    expect(useCaptureStore.getState().surfaceShown).not.toContain('cushion');
+    expect(useCaptureStore.getState().surfaceShown).not.toContain('decoration');
+  });
+  it('the similar list asks for kirlent for any cushion carrier (bed only, sofa only, mixed), never yastik, and kutu-sepet for a box', async () => {
+    PRODUCTS.kirlent = [product('p-k-1', 'kirlent-one', 'Kirlent One')];
+    PRODUCTS['kutu-sepet'] = [product('p-b-1', 'box-one', 'Box One')];
+    const asked = () => (client.GET as jest.Mock).mock.calls.map((call) => queryString(call[1]).category);
+    for (const where of [[8, 2], [5, 2], [2, 2]] as const) {
+      jest.clearAllMocks();
+      await setScene([lane('cushion', 'textiles.cushion', 2, { count: 1, items: [at(1, [...where])] })]);
+      mockParams.cls = 'cushion';
+      const screen = await render(<CaptureSimilar />, { wrapper: wrapper() });
+      await waitFor(() => expect(screen.getByTestId('capture-similar-add-kirlent-one')).toBeTruthy());
+      expect(new Set(asked())).toEqual(new Set(['kirlent']));
+      await screen.unmount();
+    }
+    jest.clearAllMocks();
+    await setScene([lane('box', 'decor', 3, { count: 1, items: [at(1, [2, 2])] })]);
+    mockParams.cls = 'box';
+    const box = await render(<CaptureSimilar />, { wrapper: wrapper() });
+    await waitFor(() => expect(box.getByTestId('capture-similar-add-box-one')).toBeTruthy());
+    expect(new Set(asked())).toEqual(new Set(['kutu-sepet']));
   });
 });

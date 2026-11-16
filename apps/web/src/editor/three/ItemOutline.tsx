@@ -1,3 +1,4 @@
+import { useRenderTag } from '../render/useRenderTag';
 import { Edges } from '@react-three/drei';
 
 /** Selected = red, hovered-only = yellow (no matching design token; a plain, high-contrast hex).
@@ -42,8 +43,10 @@ export function ItemOutline({
   variant?: 'primary' | 'group';
   position?: [number, number, number];
 }) {
+  // LV-8i: the outline and its invisible box are editor-only; per-instance (the item fade writes userData on every mesh of an item).
+  const tag = useRenderTag('exclude', 'outline');
   return (
-    <mesh position={position ?? [0, size.height / 2, 0]} raycast={() => null}>
+    <mesh position={position ?? [0, size.height / 2, 0]} raycast={() => null} {...tag}>
       <boxGeometry args={[size.width, size.height, size.depth]} />
       <meshBasicMaterial visible={false} />
       <ShellEdgesLine selected={selected} lineWidth={variant === 'group' ? 1 : undefined} opacity={variant === 'group' ? 0.6 : undefined} />
@@ -53,8 +56,10 @@ export function ItemOutline({
 
 /** The outline line itself, drawn from its parent mesh's geometry (drei `Edges`). */
 export function ShellEdgesLine({ selected, lineWidth, opacity = 1 }: { selected: boolean; lineWidth?: number; opacity?: number }) {
+  const tag = useRenderTag('exclude', 'outline');
   return (
     <Edges
+      {...tag}
       color={selected ? SELECTED_OUTLINE_COLOR : HOVERED_OUTLINE_COLOR}
       lineWidth={lineWidth ?? (selected ? 2 : 1.5)}
       opacity={opacity}

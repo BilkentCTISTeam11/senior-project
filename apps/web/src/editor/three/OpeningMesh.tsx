@@ -5,7 +5,7 @@ import { type ResolvedOpeningFinish, shade } from '../openings';
 const F = OPENING_FRAME_WIDTH; // frame width (shared with the fitted-product shadow caster)
 const D = OPENING_FRAME_DEPTH;
 const M = 0.04; // window mullion width
-const GLASS = '#d4e6f5';
+export const GLASS = '#d4e6f5';
 const HANDLE = '#4d4d50';
 
 /**

@@ -38,7 +38,7 @@ env:
     JWT_ACCESS_TTL=15m
     JWT_REFRESH_TTL=30d
     S3_ENDPOINT=http://127.0.0.1:59000
-    S3_REGION=auto
+    S3_REGION=us-east-1
     S3_BUCKET=keyif
     S3_ACCESS_KEY_ID=keyifadmin
     S3_SECRET_ACCESS_KEY=keyifsecret
@@ -68,7 +68,11 @@ jobs:
   verify:
     name: Lint, typecheck, unit tests
     runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '["self-hosted","macOS","keyif-ci"]') }}
-    timeout-minutes: 20
+    timeout-minutes: ${{ fromJSON(vars.CI_VERIFY_TIMEOUT_MIN || '20') }}
+    # The self-hosted runner is a shared Mac (load average often 30-60): timing budgets and timeouts in tests are multiplied by this
+    # (see perfBudget in the test helpers, the vitest/jest configs and infra/docker/blender-runner_test.py). Unset locally = 1.
+    env:
+      PERF_BUDGET_SCALE: '5'
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -128,7 +132,9 @@ jobs:
   api-e2e:
     name: API integration tests (live stack)
     runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '["self-hosted","macOS","keyif-ci"]') }}
-    timeout-minutes: 30
+    timeout-minutes: ${{ fromJSON(vars.CI_API_TIMEOUT_MIN || '30') }}
+    env:
+      PERF_BUDGET_SCALE: '5'
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -238,7 +244,7 @@ jobs:
   mobile-export:
     name: Mobile bundle (iOS, Android, web)
     runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '["self-hosted","macOS","keyif-ci"]') }}
-    timeout-minutes: 20
+    timeout-minutes: ${{ fromJSON(vars.CI_MOBILE_TIMEOUT_MIN || '20') }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4

@@ -21,6 +21,7 @@ import {
 } from './product-families.query';
 import { PUBLIC_PRODUCT_INPUT, PUBLIC_WHERE } from './public-where';
 import { PLATFORM_BINDING_SELECT, placeable, TEMPLATE_REF_SELECT, toTemplateRef } from '../config-lines/template-visibility';
+import { drapeFieldsOf, type AssetDrapeColumns } from './drape';
 import { assembleRecess, currentValidatedAssetOf, CEILING_RECESS_INPUT, CEILING_RECESS_SQL, hasCeilingRecess, NOT_CEILING_RECESS_INPUT } from './recess';
 import { resolveVisibleProduct } from './slug-redirect';
 
@@ -325,7 +326,7 @@ export class ProductsService {
       priceDelta: Prisma.Decimal;
       available: boolean;
     }[];
-    assets: {
+    assets: ({
       id: string;
       version: number;
       tier: string;
@@ -339,7 +340,7 @@ export class ProductsService {
       status: string;
       recessDepth: number | null;
       recessShape: string | null;
-    }[];
+    } & AssetDrapeColumns)[];
   }, recessOn: boolean) {
     // A SURFACE has no 3D model: asset null, assetVersions [] (CV2-03r; its spec carries the appearance).
     const object = p.kind === 'OBJECT';
@@ -393,6 +394,8 @@ export class ProductsService {
             // A fallback (non-current) version exposes no raw recess metadata: only the current row's counts.
             recessDepth: current.isCurrent ? current.recessDepth : null,
             recessShape: current.isCurrent ? current.recessShape : null,
+            // CV2-24: like the recess fields, only the current row exposes its drape and fold.
+            ...(current.isCurrent ? drapeFieldsOf(current) : { drape: null, fold: null }),
           }
         : null,
       /** CV2-09a1: the strict isCurrent && VALIDATED row (never the legacy fallback above); null when none. */
@@ -632,6 +635,7 @@ export class ProductsService {
             boundsHeight: asset.boundsHeight,
             recessDepth: asset.recessDepth,
             recessShape: asset.recessShape,
+            ...drapeFieldsOf(asset),
             usdzUrl: asset.usdzUrl,
             thumbnailUrl: asset.thumbnailUrl,
             triangleCount: asset.triangleCount,

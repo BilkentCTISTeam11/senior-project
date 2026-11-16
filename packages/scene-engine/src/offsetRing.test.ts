@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { perfBudget } from './testing/perfBudget';
 import type { Vec2 } from '@keyif/scene-schema';
 import { signedArea } from './polygon';
 import {
@@ -168,7 +169,7 @@ describe('simplifyRing and convexHull', () => {
     const t0 = performance.now();
     const grown = offsetMulti([[circle(5, 600)]], 3);
     const shrunk = offsetMulti(grown, -3);
-    expect(performance.now() - t0).toBeLessThan(2000);
+    expect(performance.now() - t0).toBeLessThan(perfBudget(2000));
     expect(multiArea(grown)).toBeGreaterThan(Math.PI * 7.9 * 7.9);
     expect(multiArea(grown)).toBeLessThan(Math.PI * 8.1 * 8.1);
     expect(multiArea(shrunk)).toBeCloseTo(Math.PI * 25, 0);

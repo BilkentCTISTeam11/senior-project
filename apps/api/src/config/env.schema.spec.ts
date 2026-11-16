@@ -132,3 +132,27 @@ describe('OC-04 capture settings', () => {
     expect(facade.ai).toEqual({ model: 'claude-haiku-5-5', key: '', baseUrl: 'https://api.anthropic.com', monthlyBudgetMicroUsd: 200_000_000n, leaseTtlSeconds: 120, draftDailyLimit: 20 });
   });
 });
+
+describe('M9-4 ROOM_MATCH_ENABLED', () => {
+  it('is off by default and for the string false, on for true or 1', () => {
+    expect(validateEnv(base).ROOM_MATCH_ENABLED).toBe(false);
+    expect(validateEnv({ ...base, ROOM_MATCH_ENABLED: 'false' }).ROOM_MATCH_ENABLED).toBe(false);
+    expect(validateEnv({ ...base, ROOM_MATCH_ENABLED: 'true' }).ROOM_MATCH_ENABLED).toBe(true);
+    expect(validateEnv({ ...base, ROOM_MATCH_ENABLED: '1' }).ROOM_MATCH_ENABLED).toBe(true);
+  });
+});
+
+describe('M9-4 P1d calibration flags', () => {
+  it('default off with empty lists', () => {
+    const env = validateEnv(base);
+    expect(env.ROOM_MATCH_CALIBRATION_ENABLED).toBe(false);
+    expect(env.ROOM_MATCH_CALIBRATION_ADMIN_IDS).toBeUndefined();
+    expect(env.ROOM_MATCH_CALIBRATION_USER_IDS).toBeUndefined();
+  });
+  it('reads the flag and trims the lists', () => {
+    const env = validateEnv({ ...base, ROOM_MATCH_CALIBRATION_ENABLED: '1', ROOM_MATCH_CALIBRATION_ADMIN_IDS: ' a ', ROOM_MATCH_CALIBRATION_USER_IDS: '' });
+    expect(env.ROOM_MATCH_CALIBRATION_ENABLED).toBe(true);
+    expect(env.ROOM_MATCH_CALIBRATION_ADMIN_IDS).toBe('a');
+    expect(env.ROOM_MATCH_CALIBRATION_USER_IDS).toBeUndefined();
+  });
+});

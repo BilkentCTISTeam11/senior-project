@@ -17,6 +17,7 @@ import {
   footprintInsidePolygon,
 } from '../geometry';
 import { withCurtainRail } from '../curtainLayers';
+import { effectiveRoom } from '../effectiveRoom';
 import { lightBudget, resolveFixtureLights } from '../lighting';
 import { signedArea, validatePolygon, wallsOf } from '../polygon';
 import { structureCorners, validateStructures } from '../structures';
@@ -291,16 +292,20 @@ export function solveLayoutWith(
   limits: { cost: number; total: number } = LAYOUT_LIMITS,
   trace?: (displacement: DisplacementTrace) => void,
 ): LayoutResult {
+  // LV-8 ADR-1 §3.4: the AI layout input is the room as designed (designed rises, linings and new walls are obstacles and levels).
+  // The same input object when the scene has no layer.
+  const designed = effectiveRoom(input.room, input.scene);
+  const layoutInput = designed === input.room ? input : { ...input, room: designed };
   // AI-29: the ghost fix is opt-in (`dropMovedGhosts`); without it a moved item stays an obstacle at its old position (HEAD behaviour).
-  const drop = input.dropMovedGhosts === true;
-  const first = solveRetries(input, zones, comfort, { cost: limits.cost, total: limits.total }, trace, !drop);
+  const drop = layoutInput.dropMovedGhosts === true;
+  const first = solveRetries(layoutInput, zones, comfort, { cost: limits.cost, total: limits.total }, trace, !drop);
   if (!drop || !movedItemUnplaced(input, first)) return first;
   // Rearrange fallback: the solve above does not treat a moved item that is still to be placed as an obstacle at its old
   // position. One of them is left unplaced (and so stays at its old position, where the other placements may overlap it), so
   // solve the old way, every moved item an obstacle at its old position until it is placed, with what the budget has left.
   const left = { cost: limits.cost - first.search.cost, total: limits.total - first.search.total };
   if (left.cost <= 0 || left.total <= 0) return first;
-  const kept = solveRetries(input, zones, comfort, left, undefined, true);
+  const kept = solveRetries(layoutInput, zones, comfort, left, undefined, true);
   return { ...kept, search: { ...kept.search, ...sumSearch(first.search, kept.search) } };
 }
 

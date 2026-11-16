@@ -30,6 +30,25 @@ const NETWORK_MODULES = [
 export default [
   ...base,
   {
+    // M9-4 §3.1: the matcher container has its own settings, database role and bucket key. Importing the asset worker's config, pool or
+    // storage (which hold the asset write key) would defeat that boundary.
+    files: ['src/room-match/**/*.ts'],
+    ignores: ['src/room-match/**/*.test.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['../config*', '../db*', '../storage*', '../pipeline*', '../convert*', '../main*', '../repair*', '../blender*', '../photo-model*', '../catalog*', 'dotenv', 'dotenv/*', '*prisma*'],
+              message: 'The matcher must not import the asset worker (config, db, storage, pipeline): it has its own settings, role and key (M9-4 §3.1).',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     files: ['src/catalog/**/*.ts'],
     rules: {
       'no-restricted-globals': [

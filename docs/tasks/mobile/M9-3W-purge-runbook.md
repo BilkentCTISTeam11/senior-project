@@ -45,6 +45,11 @@ Exit 0 = done or dry run, 1 = refused / failed / `pending` (run it again), 2 = u
 
 `crops-purge --sweep` still runs the crop sweep only; the scheduled API sweep runs both parts.
 
+M9-4 P3 detection summaries (`rooms.detection_summary`) and their derived copies (`room_match_runs.proposal.surface`, the `s-` keys of `room_match_design_state.entries`) are purged by the same
+`purge-user --yes` (database only, one transaction, account or one room), by the DETECTOR withdrawal and the ROOM_DETECTOR removal (same transaction as the change), by the account-deletion
+content step, and by the scheduled sweep for deleted rooms and accounts and accounts without ROOM_DETECTOR. There is no age limit. The matcher proposals still hold the detector boxes
+(owner decision L7). A data-subject access request must include the column and the run proposals; backups hold both until their retention ends.
+
 ## Operator-local copies (D8, D12): not automated yet
 
 After a withdrawal or a deleted account, also, on the operator's Mac (`tools/m9-match`):

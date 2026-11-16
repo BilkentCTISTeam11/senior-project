@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { perfBudget } from './testing/perfBudget';
 import { emptyScene, rectangularRoomPolygon, type PlacedItem, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { previousSurfaceBindingsOf } from './surfaceBindings';
 import { hostAcceptsGuest, softSeatFraction, SOFT_HOST_HEIGHT_BAND } from './softHost';
@@ -155,7 +156,7 @@ describe('task 63 B — two wall items overlap (BLOCK)', () => {
     const items = Array.from({ length: 300 }, (_, i) => wall(`w${i}`, 'painting', 1 + i * 1.2, 1.4));
     const t0 = performance.now();
     const r = validateScene(wide, scene(items), products());
-    expect(performance.now() - t0).toBeLessThan(2000);
+    expect(performance.now() - t0).toBeLessThan(perfBudget(2000));
     expect(kinds(r.issues)).toEqual([]);
   });
 });

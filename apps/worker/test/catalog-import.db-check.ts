@@ -38,6 +38,7 @@ import {
   insert,
   metadataDigest,
   INSERT_COLUMNS,
+  KIND_INSERT_COLUMNS,
   randomUnusablePasswordHash,
   SQL_NOW,
   type ApplyInput,
@@ -481,6 +482,19 @@ describe('CV2-05b-2 isolated seed importer DB-check', () => {
         )
       ).rows.map((r) => r.column_name);
       for (const column of columns) expect(all, `${table}.${column} exists`).toContain(column);
+    }
+  });
+
+  it('guards the per-kind INSERT contracts (assets_3d:object-drape, ...) against actual schema drift', async () => {
+    for (const [key, columns] of Object.entries(KIND_INSERT_COLUMNS)) {
+      const table = key.slice(0, key.indexOf(':'));
+      const all = (
+        await db.query(
+          "SELECT column_name FROM information_schema.columns WHERE table_schema='public' AND table_name=$1",
+          [table],
+        )
+      ).rows.map((r) => r.column_name);
+      for (const column of columns) expect(all, `${key}.${column} exists`).toContain(column);
     }
   });
 

@@ -422,7 +422,7 @@ it('texts: TR names, the floor note and the plain help sentences exist in both l
   expect(tr.homes.stairs.editor.dragHint).toBe('Merdiveni sürükleyerek taşı · R ile döndür');
   expect(tr.homes.stairs.editor.alignButton).toBe('Zemine hizala');
   expect(tr.homes.stairs.editor.guardStyle).toBe('Kat boşluğu korkuluğu dikmesi');
-  expect(tr.homes.dollhouse.onlyLevel).toBe('Sadece bu kat');
+  expect(tr.homes.dollhouse.allLevels).toBe('Tümü');
   for (const lang of [en, tr]) {
     const e = lang.homes.stairs.editor as Record<string, unknown>;
     for (const k of ['levelsLabel', 'levelAll', 'dragHint', 'innerSide', 'outerSide', 'leftSide', 'rightSide', 'balusterStyle', 'styleSQUARE', 'styleTURNED', 'guardStyle', 'alignButton', 'alignTitle', 'alignBody', 'alignOthers', 'alignConfirm', 'aligned']) expect(e[k], k).toEqual(expect.any(String));

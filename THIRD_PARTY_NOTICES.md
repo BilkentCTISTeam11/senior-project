@@ -25,3 +25,17 @@ The web app bundles the variable display font Bricolage Grotesque (`apps/web/src
 - **Bricolage Grotesque**: Copyright 2022 The Bricolage Grotesque Project Authors (https://github.com/ateliertriay/bricolage), licensed under
   the **SIL Open Font License, Version 1.1** (http://scripts.sil.org/OFL; https://openfontlicense.org). The font files are served unmodified
   as packaged by Fontsource. The licence text is the `LICENSE` file of the npm package and must accompany any redistribution of the font.
+
+## Scan-to-editor matcher image embedder (M9-4 P1b)
+
+The matcher (`apps/worker/src/room-match`, the `matcher` compose service) embeds catalogue photos and the crops of a scanned object with the vision
+tower of SigLIP 2 base and compares them. The weights are not in the repository or the image: the operator mounts one ONNX file and pins its sha256.
+
+- **SigLIP 2 base** (`google/siglip2-base-patch16-224`, revision `75de2d55ec2d0b4efc50b3e9ad70dba96a7b2fa2`): Google, licensed under the
+  **Apache License 2.0** (https://huggingface.co/google/siglip2-base-patch16-224, model card licence field). The vision tower with its projection head
+  was exported unchanged to ONNX fp32 (opset 17, `pixel_values` to `image_embeds`, 768-d); the file's sha256 is in `infra/.env.matcher.example`.
+  The licence text must accompany any redistribution of the file.
+- **ONNX Runtime for Node** (`onnxruntime-node` 1.31.1, CPU execution provider only): Microsoft, licensed under the **MIT License**
+  (https://github.com/microsoft/onnxruntime). Its install script (which only fetches optional CUDA libraries) is disabled in `pnpm-workspace.yaml`.
+- Not covered here: whether catalogue product photos (ABO, vendor photos) may be used as embedding inputs is a separate per-source licence question
+  (spec `docs/tasks/mobile/M9-4-scan-to-editor-matcher-worker.md` section 6), answered with catalog-v2 before the vectors are written on live.
