@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Host-compiled Swift tests for the capabilities module (no simulator, no device, no camera).
-# Usage: tests/run-host-tests.sh [name ...]   names: detector vote depth depthopt c4 lane laneopt crop surface color util scanstore  (default: all)
+# Usage: tests/run-host-tests.sh [name ...]   names: detector vote depth depthopt c4 lane laneopt crop surface color util scanstore level levelbridge levelprobe  (default: all except the three LV level ones, which are opt-in: `tests/run-host-tests.sh level levelbridge levelprobe`)
 # `depthopt` is the depth test built with -O (KEYIF_HOST_OPTIMISED=1): the C4 evidence cost limit of 1 ms per frame is checked there.
 # `lane` is the M9-1f surface lane test; `laneopt` is the same built with -O, where the lane cost budget (p95 <= 1.5 ms per inferred frame) is checked.
 # `assert` needs a non-optimised build, hence -Onone. RoomDetectorTests takes an optional model path as its first argument
@@ -49,6 +49,12 @@ for t in "${want[@]}"; do
       build CaptureUtilitiesTests "$ios/CaptureUtilities.swift" "$here/CaptureUtilitiesTests.swift" ;;
     scanstore)
       build RoomScanStoreTests "$ios/CaptureUtilities.swift" "$ios/SurfacePlacement.swift" "$ios/RoomColorMath.swift" "$ios/RoomDetectorMath.swift" "$ios/RoomCropSelection.swift" "$ios/RoomCropGen.swift" "$ios/RoomScanStore.swift" "$ios/RoomCropStore.swift" "$here/RoomScanStoreTests.swift" ;;
+    level)
+      build LevelGridTests "$ios/LevelProbeMath.swift" "$ios/LevelGridMath.swift" "$here/LevelGridTests.swift" ;;
+    levelbridge)
+      build LevelGridBridgeTests "$ios/LevelProbeMath.swift" "$ios/LevelGridMath.swift" "$here/LevelGridBridgeTests.swift" ;;
+    levelprobe)
+      build LevelProbeTests "$ios/LevelProbeMath.swift" "$here/LevelProbeTests.swift" ;;
     *) echo "unknown test $t"; exit 2 ;;
   esac
 done

@@ -192,7 +192,7 @@ func fill(_ store: inout WallStore, _ points: [(original: SIMD2<Double>, y: Doub
 
 func testBoxRecovery() {
   let walls = boxWalls(x0: 1.0, z0: -2.0)
-  // Unknown displacement: 2 degrees about (3, 0.5) and 30 cm / -20 cm.
+  // Unknown displacement: 2 degrees about (3, 0.5) and 30 cm / -20 cm (beyond the narrow band: the processed schedule).
   let displacement = LevelRigid2D(yaw: 2 * Double.pi / 180, pivot: SIMD2(3, 0.5), translation: SIMD2(0.3, -0.2))
   var rng = TestRandom(state: 11), counter = 0
   var store = WallStore(), kept: [(SIMD2<Double>, SIMD2<Double>)] = []
@@ -207,11 +207,11 @@ func testBoxRecovery() {
   var cleanStore = WallStore()
   var c2 = 0, r2 = TestRandom(state: 11)
   for w in walls { _ = fill(&cleanStore, wallPoints(w, by: displacement, random: &r2), counter: &c2) }
-  let withFurniture = levelRegister(store, walls: walls), without = levelRegister(cleanStore, walls: walls)
+  let withFurniture = levelRegister(store, walls: walls, band: (1, 1)), without = levelRegister(cleanStore, walls: walls, band: (1, 1))
   check(zip(withFurniture.walls, without.walls).allSatisfy { $0.compatible == $1.compatible }, "furniture/soffit outside the band: compatible counts unchanged")
   check(without.walls.allSatisfy { abs($0.coarseOffsetCm) > 5 }, "walls are visibly displaced before the fit: \(without.walls.map { $0.coarseOffsetCm })")
 
-  let fit = levelFit(store, walls: walls)
+  let fit = levelFitProcessed(store, walls: walls)!
   check(!fit.fitDegenerate && fit.normalSpanDeg > 80, "four walls span 90 degrees: \(fit.normalSpanDeg)")
   check(near(fit.transform.yawDeg, -2, 0.1), "yaw recovered within 0.1 deg: \(fit.transform.yawDeg)")
   let worst = kept.map { simd_length(fit.transform.apply($0.1) - $0.0) }.max()!
@@ -246,13 +246,13 @@ func testDegenerateFit() {
 }
 
 func testOpeningsAndCurved() {
-  // One 4 m wall along X (normal +Z) with a door-sized opening; points inside it sit 50 cm off the wall.
+  // One 4 m wall along X (normal +Z) with a door-sized opening; points inside it sit 20 cm off the wall.
   let wall = LevelWall(id: 9, a: SIMD2(0, 0), b: SIMD2(4, 0), floorY: 0, height: 2.5,
                        openings: [LevelWallOpening(from: 1.0, to: 2.0, bottom: 0, top: 2.0)])
   var store = WallStore(), expected = 0
   for along in stride(from: 0.05, to: 4, by: 0.1) { for h in stride(from: 1.05, through: 2.15, by: 0.1) {
     let inside = along >= 0.9 && along <= 2.1 && h <= 2.1
-    store.add(SIMD3(along, h, inside ? 0.5 : 0), normal: SIMD3(0, 0, 1), seconds: 1, angularSpeed: 0)
+    store.add(SIMD3(along, h, inside ? 0.2 : 0), normal: SIMD3(0, 0, 1), seconds: 1, angularSpeed: 0)
     if !inside { expected += 1 }
   } }
   let r = levelRegister(store, walls: [wall])
@@ -406,7 +406,7 @@ func testFarRoomOriginForm() {
   var rng = TestRandom(state: 21), counter = 0
   var store = WallStore(), kept: [(SIMD2<Double>, SIMD2<Double>)] = []
   for w in walls { kept += fill(&store, wallPoints(w, by: displacement, random: &rng), counter: &counter) }
-  let fit = levelFit(store, walls: walls)
+  let fit = levelFitProcessed(store, walls: walls)!
   let c = cos(fit.transform.yaw), s = sin(fit.transform.yaw), t = fit.originTranslation
   var worst = 0.0
   for (original, moved) in kept {
@@ -866,6 +866,182 @@ func testMemoryAtCap() {
   withExtendedLifetime(grid) {}
 }
 
+// MARK: - LV-1d: side-aware, nearest-wall matching with a 200-point minimum
+
+func lv1dPoints(_ store: inout WallStore, along: ClosedRange<Double>, z: Double, nz: Double, step: Double = 0.06, x: Double = 0,
+                heights: [Double] = Array(stride(from: 1.05, through: 2.15, by: 0.06)), rng: inout TestRandom) -> Int {
+  var n = 0
+  for a in stride(from: along.lowerBound, through: along.upperBound, by: step) { for h in heights {
+    if store.add(SIMD3(x + a, h, z + (rng.next() - 0.5) * 0.01), normal: SIMD3(0, 0, nz), seconds: Double(n % 100), angularSpeed: 0) { n += 1 }
+  } }
+  return n
+}
+
+func testSideAwareParallelWalls() {
+  // Two parallel walls 1.3 m apart (A: z = 0 facing +Z; B: z = 1.3 facing -Z, the room between), points from both faces.
+  let a = LevelWall(id: 1, a: SIMD2(0, 0), b: SIMD2(4, 0), floorY: 0, height: 2.5)
+  let b = LevelWall(id: 2, a: SIMD2(4, 1.3), b: SIMD2(0, 1.3), floorY: 0, height: 2.5)
+  var rng = TestRandom(state: 41), store = WallStore()
+  let na = lv1dPoints(&store, along: 0.1...3.9, z: 0, nz: 1, rng: &rng), nb = lv1dPoints(&store, along: 0.1...3.9, z: 1.3, nz: -1, rng: &rng)
+  let r = levelRegister(store, walls: [a, b])
+  check(r.walls[0].compatible == na && r.walls[1].compatible == nb, "each wall takes only its own face: \(r.walls.map { $0.compatible }) vs \(na), \(nb)")
+  check(r.walls[0].rejectedOppositeSide == nb && r.walls[1].rejectedOppositeSide == na, "the other face is counted as rejected, not matched")
+  check(r.walls.allSatisfy { abs($0.all.peakCm) < 0.3 && $0.counted && $0.roomSide == 1 }, "peaks on the wall: \(r.walls.map { $0.all.peakCm })")
+  // The same walls, back-facing normals on A's own plane: refused (signed dot, not abs).
+  var back = WallStore()
+  _ = lv1dPoints(&back, along: 0.1...3.9, z: 0, nz: -1, rng: &rng)
+  check(levelRegister(back, walls: [a, b]).walls[0].compatible == 0, "points on the plane but facing away from the room are not matched")
+  // A box given clockwise (wall normals point out): the room side comes from the other walls, inward-facing points still match.
+  let ccw = boxWalls(x0: 0, z0: 0), cw = ccw.reversed().map { LevelWall(id: $0.id, a: $0.b, b: $0.a, floorY: 0, height: 2.5) }
+  var boxStore = WallStore(), rb = TestRandom(state: 42), counter = 0
+  for w in ccw { _ = fill(&boxStore, wallPoints(w, by: LevelRigid2D(), random: &rb), counter: &counter) }
+  let rc = levelRegister(boxStore, walls: ccw), rw = levelRegister(boxStore, walls: cw)
+  check(rc.walls.allSatisfy { $0.roomSide == 1 } && rw.walls.allSatisfy { $0.roomSide == -1 }, "room side: ccw \(rc.walls.map { $0.roomSide }) cw \(rw.walls.map { $0.roomSide })")
+  check(rc.compatible == rw.compatible && rc.compatible == boxStore.points.count, "clockwise walls match the same points")
+  // Nearest compatible wall: A' 0.2 m in front of A on the same side; points 5 cm off A' are A''s only.
+  let a2 = LevelWall(id: 3, a: SIMD2(0, 0.2), b: SIMD2(4, 0.2), floorY: 0, height: 2.5)
+  var near = WallStore()
+  let nn = lv1dPoints(&near, along: 0.1...3.9, z: 0.15, nz: 1, rng: &rng)
+  let rn = levelRegister(near, walls: [a, a2])
+  check(rn.walls[0].compatible == 0 && rn.walls[1].compatible == nn && rn.walls[0].reassigned == nn, "a point goes to the nearest compatible wall only: \(rn.walls.map { ($0.compatible, $0.reassigned) })")
+  print("side-aware parallel walls ok")
+}
+
+func testCabinetFaceAndBand() {
+  let wall = LevelWall(id: 1, a: SIMD2(0, 0), b: SIMD2(4, 0), floorY: 0, height: 2.5)
+  var rng = TestRandom(state: 43), store = WallStore()
+  let nw = lv1dPoints(&store, along: 0.1...3.9, z: 0, nz: 1, rng: &rng)
+  let nc = lv1dPoints(&store, along: 0.1...3.9, z: 0.31, nz: 1, step: 0.05, rng: &rng)
+  let r = levelRegister(store, walls: [wall]).walls[0]
+  check(r.compatible == nw && abs(r.all.peakCm) < 0.3 && r.rejectedOppositeSide == nc, "cabinet face 31 cm in front is outside the band (\(levelSideFront) m): \(r.compatible) vs \(nw)")
+  // The band constants document the gate: a front limit of 0.35 m takes the cabinet face into the compatible set.
+  let wide = levelRegister(store, walls: [wall], band: (levelSideBehind, 0.35)).walls[0]
+  check(wide.compatible == nw + nc && wide.rejectedOppositeSide == 0, "with a 0.35 m band the cabinet face is compatible: \(wide.compatible)")
+  check(levelSideFront < 0.31 && levelSideBehind == 0.25, "constants: front \(levelSideFront) behind \(levelSideBehind)")
+  // Points 20 cm in front (inside) and 20 cm behind (inside the behind limit) stay compatible: misregistration still acquires.
+  var shifted = WallStore()
+  let ns = lv1dPoints(&shifted, along: 0.1...3.9, z: -0.2, nz: 1, rng: &rng)
+  check(levelRegister(shifted, walls: [wall]).walls[0].compatible == ns, "a 20 cm misregistration still matches")
+  print("cabinet face and band ok")
+}
+
+func testMinimumWallMatches() {
+  check(levelMinWallMatches == 200, "the spec gate")
+  let walls = boxWalls(x0: 0, z0: 0)
+  var rng = TestRandom(state: 44), counter = 0, store = WallStore()
+  for w in walls { _ = fill(&store, wallPoints(w, by: LevelRigid2D(), random: &rng), counter: &counter) }
+  let base = store
+  // A fifth wall (a partition inside the room, normal -X) with 150 points, 12 cm off its line (it would pull an unprotected fit).
+  let tiny = LevelWall(id: 9, a: SIMD2(2, 0.5), b: SIMD2(2, 2.5), floorY: 0, height: 2.5)
+  var withTiny = store, k = 0
+  for i in 0..<150 where withTiny.add(SIMD3(2.12, 1.05 + Double(i / 50) * 0.3, 0.55 + Double(i % 50) * 0.036), normal: SIMD3(-1, 0, 0), seconds: 1, angularSpeed: 0) { k += 1 }
+  check(k >= 100, "tiny wall points stored: \(k)")
+  let all = walls + [tiny]
+  let r = levelRegister(withTiny, walls: all)
+  let t = r.walls[4]
+  check(t.id == 9 && t.compatible > 0 && !t.counted && r.smallWalls >= 1, "the small wall is reported but does not count: \(t.matched), small \(r.smallWalls)")
+  let clean = levelRegister(base, walls: walls)
+  check(r.walls[0..<4].map { $0.matched } == clean.walls.map { $0.matched } && r.matched == clean.matched, "the small wall changes no other wall or total")
+  check(r.matched == r.walls.filter { $0.counted }.reduce(0) { $0 + $1.matched }, "totals count only walls with >= 200 matches")
+  let f1 = levelFit(withTiny, walls: all), f0 = levelFit(withTiny, walls: walls)
+  check(f1.transform == f0.transform && f1.iterations == f0.iterations, "a 150-point wall is excluded from the fit")
+  print("minimum wall matches ok")
+}
+
+func testRoomUnchangedVersusLegacy() {
+  // A clean box room, every wall 4 cm off its line on the room side: per-wall peak equals the plain median of the true signed
+  // distances (what the unrestricted legacy matcher gave in a clean room) within 1 mm; the whole-room matches are the same points.
+  let walls = boxWalls(x0: 0, z0: 0)
+  var rng = TestRandom(state: 45), counter = 0, store = WallStore()
+  var truth: [[Double]] = []
+  for w in walls {
+    let pts = wallPoints(w, by: LevelRigid2D(), offset: 0.04, random: &rng)
+    _ = fill(&store, pts, counter: &counter)
+    let v = w.b - w.a, d = v / simd_length(v), n = SIMD2(-d.y, d.x)
+    truth.append(pts.map { simd_dot($0.point - w.a, n) })
+  }
+  let r = levelRegister(store, walls: walls)
+  for (i, w) in r.walls.enumerated() {
+    let sorted = truth[i].sorted(), median = sorted[sorted.count / 2] * 100
+    check(abs(w.all.peakCm - median) < 0.1 && w.reassigned == 0 && w.rejectedOppositeSide == 0, "wall \(i) peak \(w.all.peakCm) vs median \(median)")
+  }
+  check(r.matched == store.points.count, "all points matched: \(r.matched) of \(store.points.count)")
+  print("room unchanged vs legacy ok")
+}
+
+func polygonWalls(_ v: [SIMD2<Double>]) -> [LevelWall] {
+  (0..<v.count).map { LevelWall(id: $0 + 1, a: v[$0], b: v[($0 + 1) % v.count], floorY: 0, height: 2.5) }
+}
+/// The same polygon with every wall reversed (clockwise: n points out of the room); points keep their inward normals.
+func reversedWalls(_ w: [LevelWall]) -> [LevelWall] { w.reversed().enumerated().map { LevelWall(id: $0.offset + 1, a: $0.element.b, b: $0.element.a, floorY: 0, height: 2.5) } }
+func fillPolygon(_ walls: [LevelWall], seed: UInt64) -> WallStore {
+  var rng = TestRandom(state: seed), counter = 0, store = WallStore()
+  for w in walls { _ = fill(&store, wallPoints(w, by: LevelRigid2D(), random: &rng), counter: &counter) }
+  return store
+}
+
+func testProcessedSchedule() {
+  // 36 cm shift plus 13 degrees about the room centre: the narrow band cannot hold it, the processed schedule converges.
+  let walls = boxWalls(x0: 1.0, z0: -2.0, width: 5, length: 4)
+  let displacement = LevelRigid2D(yaw: 13 * Double.pi / 180, pivot: SIMD2(1, -2), translation: SIMD2(0.36, 0))
+  var rng = TestRandom(state: 51), counter = 0, store = WallStore(), kept: [(SIMD2<Double>, SIMD2<Double>)] = []
+  for w in walls { kept += fill(&store, wallPoints(w, by: displacement, random: &rng), counter: &counter) }
+  let narrow = levelFit(store, walls: walls)
+  check(narrow.after.matched < store.points.count / 2, "the narrow band alone does not hold a 13 degree / 36 cm start: \(narrow.after.matched) of \(store.points.count)")
+  guard let fit = levelFitProcessed(store, walls: walls) else { check(false, "processed schedule found nothing"); return }
+  let worst = kept.map { simd_length(fit.transform.apply($0.1) - $0.0) }.max()!
+  check(fit.bandUsedM > 0.25 && fit.converged && worst < 0.02, "converged: band \(fit.bandUsedM) worst \(worst * 100) cm, iterations \(fit.iterations)")
+  check(fit.after.matched > store.points.count * 9 / 10 && fit.after.rmsCm < 1.5, "narrow-band after: \(fit.after.matched) of \(store.points.count), rms \(fit.after.rmsCm)")
+  let json = levelFitJSON(fit, store: store, walls: walls)
+  check((json["bandUsedM"] as? Double) == fit.bandUsedM, "bandUsedM serialised")
+  // Nothing within 1 m (the room 3.5 m away): no fit rather than an empty identity fit.
+  let far = LevelRigid2D(yaw: 0, pivot: SIMD2(0, 0), translation: SIMD2(2.7, 2.2))
+  var farStore = WallStore(), r2 = TestRandom(state: 52), c2 = 0
+  for w in walls { _ = fill(&farStore, wallPoints(w, by: far, random: &r2), counter: &c2) }
+  check(levelFitProcessed(farStore, walls: walls) == nil, "no acquisition within 1 m: nil")
+  print("processed schedule ok: band \(fit.bandUsedM), worst \(String(format: "%.2f", worst * 100)) cm")
+}
+
+func testRoomSideInference() {
+  let ell: [SIMD2<Double>] = [SIMD2(0, 0), SIMD2(4, 0), SIMD2(4, 2), SIMD2(2, 2), SIMD2(2, 4), SIMD2(0, 4)]
+  let notch: [SIMD2<Double>] = [SIMD2(0, 0), SIMD2(4, 0), SIMD2(4, 3), SIMD2(2.5, 3), SIMD2(2.5, 4), SIMD2(1.5, 4), SIMD2(1.5, 3), SIMD2(0, 3)]
+  for (name, poly) in [("L", ell), ("notched box", notch)] {
+    let ccw = polygonWalls(poly), cw = reversedWalls(ccw)
+    let store = fillPolygon(ccw, seed: 61)
+    let rc = levelRegister(store, walls: ccw), rw = levelRegister(store, walls: cw)
+    check(rc.walls.allSatisfy { $0.roomSide == 1 }, "\(name) ccw room sides \(rc.walls.map { $0.roomSide })")
+    check(rw.walls.allSatisfy { $0.roomSide == -1 }, "\(name) cw room sides \(rw.walls.map { $0.roomSide })")
+    check(rc.compatible == store.points.count && rw.compatible == store.points.count, "\(name): every point matched by its own wall, cw \(rw.compatible) ccw \(rc.compatible) of \(store.points.count)")
+    // With the floor polygon the winding decides, whatever the rays say.
+    let inside: (Double, Double) -> Bool = { x, z in
+      var c = false
+      for i in poly.indices { let a = poly[i], b = poly[(i + 1) % poly.count]
+        if (a.y > z) != (b.y > z) && x < (b.x - a.x) * (z - a.y) / (b.y - a.y) + a.x { c.toggle() } }
+      return c
+    }
+    let fromPolygon = levelRoomSides(cw, inside: inside)
+    check(fromPolygon.allSatisfy { $0.roomSide == -1 }, "\(name): the polygon gives -1 for clockwise walls")
+    check(levelRegister(store, walls: fromPolygon).walls.allSatisfy { $0.roomSide == -1 && !$0.roomSideAmbiguous }, "\(name): explicit sides are not ambiguous")
+  }
+  // A free-standing partition inside a 4 x 3 room: both rays hit; the nearer hit is inward, the far face is not matched (known limit).
+  var walls = boxWalls(x0: 0, z0: 0)
+  let part = LevelWall(id: 9, a: SIMD2(1.2, 0.8), b: SIMD2(1.2, 2.2), floorY: 0, height: 2.5)   // n = (-1, 0), room mostly at -x side? nearer: x=0 at 1.2 m, x=4 at 2.8 m
+  walls.append(part)
+  var rng = TestRandom(state: 62), counter = 0, store = WallStore()
+  for w in walls.prefix(4) { _ = fill(&store, wallPoints(w, by: LevelRigid2D(), random: &rng), counter: &counter) }
+  var faceA = 0, faceB = 0
+  for z in stride(from: 0.9, through: 2.1, by: 0.06) { for h in stride(from: 1.05, through: 2.15, by: 0.06) {
+    if store.add(SIMD3(1.2, h, z), normal: SIMD3(-1, 0, 0), seconds: 1, angularSpeed: 0) { faceA += 1 }
+    if store.add(SIMD3(1.2 + 0.001, h, z + 0.001), normal: SIMD3(1, 0, 0), seconds: 1, angularSpeed: 0) { faceB += 1 }
+  } }
+  let r = levelRegister(store, walls: walls).walls[4]
+  check(r.roomSide == 1 && !r.roomSideAmbiguous && r.compatible == faceA && r.rejectedOppositeSide >= 0, "partition: nearer side is inward, only its face matches: \(r.compatible) of \(faceA)/\(faceB), side \(r.roomSide)")
+  // Equal distances on both sides: ambiguous is flagged.
+  let mid = LevelWall(id: 10, a: SIMD2(2, 0.8), b: SIMD2(2, 2.2), floorY: 0, height: 2.5)
+  check(levelRegister(WallStore(), walls: boxWalls(x0: 0, z0: 0) + [mid]).walls[4].roomSideAmbiguous, "equidistant partition: roomSideAmbiguous")
+  print("room side inference ok")
+}
+
 @main
 struct LevelGridTests {
   static func main() {
@@ -875,7 +1051,7 @@ struct LevelGridTests {
     testCapsAndSerializer(); testBadInput()
     testFarRoomOriginForm(); testApplyingHeight(); testWallStoreBucketCaps(); testCoarsePeakRecentre()
     testNegativeCellKeys(); testSlantedIsNeitherClass(); testHuberWeights(); testAlongWallSlack(); testFineWindow()
-    testNits()
+    testNits(); testSideAwareParallelWalls(); testCabinetFaceAndBand(); testMinimumWallMatches(); testRoomUnchangedVersusLegacy(); testProcessedSchedule(); testRoomSideInference()
     testModeSplit(); testSparseSections(); testSlopeClass(); testSlopeCells(); testSlopeOnlyColumns(); testSlopeCapShare()
     print("LevelGridTests: all checks passed")
   }

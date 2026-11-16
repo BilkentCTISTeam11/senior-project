@@ -434,3 +434,30 @@ the side of the wall its normal says, with the sign recorded), nearest-compatibl
 so a parallel wall's surface is not taken), the 200-point minimum instead of 20, and the fit weighted by the surviving walls only. Also the live -> processed
 fit (`matchRoomWalls`, 62 cm RMS on L1) should be re-solved from the surviving walls, or replaced by the depth fit, so that horizontal positions land
 on the processed walls. LV-2b (Swift extractor) ports the gate, the riser-band edge rules and the coverage definition above.
+
+### Rev 5 — on-device matcher fix (2026-11-16, item 6 implemented in `LevelGridMath.swift`, DEBUG only)
+
+- **Processed candidate schedule (`levelFitProcessed`).** The processed fit starts from the app's live -> processed placement, which can be far off
+  (36 cm on L1; a 13 degree yaw at 4 m is about 0.9 m). Bands 0.25 -> 0.6 -> 1.0 m (behind = front) are tried: the first one where a wall reaches 200
+  matches and the next wider band does not bring more such walls is solved with (facing, nearest wall and the minimum apply in every pass); `after` is
+  re-registered with the narrow 0.25 m band; the JSON has `bandUsedM` (the `before` numbers use that band). If even 1.0 m acquires nothing,
+  `processed` is `available: false` with `reasonCode: 2` (1: no walls; the probe JSON is numbers and booleans only) (no empty identity fit). The live candidate keeps the narrow band. The
+  consequence paragraph below therefore applies to the live fit only.
+- **Side-aware.** A depth point matches a wall only on the room side of its plane within `levelSideBehind` = 0.25 m ... `levelSideFront` = 0.25 m, and
+  only if its normal faces the room (signed dot >= cos 20 degrees; was `abs`). The room side of a wall: from the processed floor polygon when it is the real one
+  (`floorPolygonSource` 1; probes 15 cm either side, `LevelWall.roomSide`), else from rays along +-n that hit other walls 0.5 m or more away: one side
+  hit means the room is there, both sides hit means the nearer one is inward, none means +n; `roomSideAmbiguous` is set per wall when both hits are
+  within 40 % of each other or nothing was hit. Known limit: a free-standing partition gets one face as its room side, its far face is not matched. The front limit must stay under the 31 cm cabinet face of L2 (a 0.40 m limit took it); the behind limit is the same so
+  a depth/wall misregistration of up to 25 cm still acquires. Consequence: start offsets over 25 cm (the 36 cm live -> processed placement of L1) are
+  no longer matched by the live fit (the processed candidate widens, see above).
+- **Nearest compatible wall.** A point goes to the nearest wall by |perpendicular distance| among the walls that accept it (a tie: the lower index).
+- **200-point minimum.** `levelMinWallMatches` 20 -> 200: a wall with fewer matched points is still listed but does not count in the fit, the totals
+  (`compatible`, `matched`, `matchedFraction`, `rmsCm`) or the span test.
+- **Serialisation (additive).** Per wall `rejectedOppositeSide` (compatible under the old rules, refused now), `reassigned` (lost to a nearer wall),
+  `roomSide` (+1/-1); on the registration `smallWalls`. Existing keys keep their meaning, except that the totals now exclude walls under 200 points
+  (the replay's own gate already treats them as `small`). `replay.py` is unchanged (`FIT_MIN_WALL_MATCHES` there is still 20, offline only).
+- **Tests.** Host tests in `LevelGridTests.swift` (synthetic): parallel walls 1.3 m apart, cabinet face at 0.31 m inside/outside the band, 150-point wall excluded
+  from the fit, clean room equals the legacy peak within 1 mm, clockwise walls, the processed schedule (36 cm + 13 degrees converges, 3.5 m away gives no fit; the older 30/-20 cm box and far-room tests run on it), clockwise L-shape and
+  notched box, partition. `run-host-tests.sh level levelbridge levelprobe` runs the three level suites. Two older tests moved their synthetic misregistration inside the band.
+- **Needs the phone.** A new Debug build (owner/main window builds it; nothing was built here) and 1-2 verification scans of the salon (L1 type and the L2 cabinet
+  case): `processed.before` walls must no longer show clusters at 1.3 m / 0.31 m, with `rejectedOppositeSide` > 0 on those walls.

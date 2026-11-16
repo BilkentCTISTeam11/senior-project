@@ -572,18 +572,32 @@ struct LevelWall {
   var floorY: Double, height: Double
   var openings: [LevelWallOpening] = []
   var curved = false
+  /// LV-1d: +1 / -1 when the room lies on the +n / -n side (n = (-d.y, d.x)), known from the processed floor polygon;
+  /// 0: infer it from the other walls (`levelFrames`).
+  var roomSide = 0
 }
 
 let levelWallBandLow = 1.0, levelWallBandTopMargin = 0.3
 let levelWallOpeningMargin = 0.1, levelWallSlack = 0.2
 let levelCoarseRange = 1.5, levelCoarseBin = 0.02, levelFineWindow = 0.10
 let levelNormalCos = cos(20.0 * Double.pi / 180)
+/// LV-1d: a depth point belongs to a wall only on the room side of its plane within -0.25 m (behind) ... +0.25 m (in front).
+/// The front limit must stay under the 31 cm cabinet face seen on L2 (the first value, 0.40, took it); the behind limit
+/// is the same so a depth/wall misregistration of up to 25 cm still acquires. Larger start offsets (the 36 cm live ->
+/// processed placement on L1) are not matched: solve them first (LV-2 section 14, Rev 5).
+let levelSideBehind = 0.25, levelSideFront = 0.25
 
 private struct WallFrame {
   let id: Int
   let a: SIMD2<Double>, d: SIMD2<Double>, n: SIMD2<Double>
   let length: Double, floorY: Double, low: Double, high: Double
   let openings: [LevelWallOpening]
+  /// LV-1d: +1 when the room lies on the `n` side of the wall, -1 when on the other side (set by `levelFrames`).
+  var roomSign = 1.0
+  /// LV-1d: the room side was a guess (lone wall, or both sides hit walls at similar distances).
+  var roomSideAmbiguous = false
+  /// LV-1d: the side band in metres (behind, in front); the constants unless a test widens them.
+  var bandBehind = levelSideBehind, bandFront = levelSideFront
 
   /// Planar walls with a usable length and a non-empty height band only.
   init?(_ w: LevelWall) {
@@ -596,9 +610,9 @@ private struct WallFrame {
     openings = w.openings
   }
 
-  /// Signed distance of a stored point to the wall when it is compatible: normal within 20 degrees, projection on
-  /// the wall with 20 cm slack, inside the height band, outside the openings (10 cm margin), within the +-1.5 m search.
-  func signedDistance(_ p: LevelWallPoint) -> Double? {
+  /// Legacy compatibility: normal within 20 degrees (either way), projection on the wall with 20 cm slack, inside the height
+  /// band, outside the openings (10 cm margin), within the +-1.5 m search. Returns the signed distance along `n`.
+  private func legacyDistance(_ p: LevelWallPoint) -> Double? {
     guard abs(Double(p.nx) * n.x + Double(p.nz) * n.y) >= levelNormalCos else { return nil }
     let height = Double(p.y) - floorY
     guard height >= low, height <= high else { return nil }
@@ -608,6 +622,62 @@ private struct WallFrame {
     for o in openings where along >= o.from - levelWallOpeningMargin && along <= o.to + levelWallOpeningMargin
       && height >= o.bottom - levelWallOpeningMargin && height <= o.top + levelWallOpeningMargin { return nil }
     return s
+  }
+
+  /// LV-1d: nil when the point is not compatible at all; `ok` false when it passes the legacy tests but is on the wrong
+  /// side (outside -0.10 ... +0.40 m on the room side) or its normal does not face the room (signed dot, not abs). The
+  /// stored point always has a horizontal normal (WallStore.add), so no camera-direction fallback is needed.
+  func match(_ p: LevelWallPoint) -> (s: Double, ok: Bool)? {
+    guard let s = legacyDistance(p) else { return nil }
+    let side = s * roomSign, facing = (Double(p.nx) * n.x + Double(p.nz) * n.y) * roomSign
+    return (s, facing >= levelNormalCos && side >= -bandBehind && side <= bandFront)
+  }
+}
+
+/// LV-1d: frames of the planar walls with their room side. A wall's own `roomSide` (from the processed floor polygon) wins.
+/// Otherwise rays along +-n from its middle look for other walls 0.5 m or more away: one side hit -> the room is there;
+/// both sides hit -> the nearer hit is inward, and the wall is `roomSideAmbiguous` when the two distances are within 40 %;
+/// no hit -> +n (RoomPlan's z axis), ambiguous. Known limit: a free-standing partition gets one face as its room side.
+private func levelFrames(_ walls: [LevelWall], band: (behind: Double, front: Double) = (levelSideBehind, levelSideFront)) -> [WallFrame] {
+  var frames: [WallFrame] = [], explicit: [Int] = []
+  for w in walls { if let f = WallFrame(w) { frames.append(f); explicit.append(w.roomSide) } }
+  for i in frames.indices { frames[i].bandBehind = band.behind; frames[i].bandFront = band.front }
+  func cross(_ u: SIMD2<Double>, _ v: SIMD2<Double>) -> Double { u.x * v.y - u.y * v.x }
+  for i in frames.indices {
+    if explicit[i] != 0 { frames[i].roomSign = explicit[i] > 0 ? 1 : -1; continue }
+    let f = frames[i], mid = f.a + f.d * f.length / 2
+    func hits(_ dir: SIMD2<Double>) -> (count: Int, nearest: Double) {
+      var count = 0, nearest = Double.infinity
+      for (j, g) in frames.enumerated() where j != i {
+        let denom = cross(dir, g.d)
+        guard abs(denom) > 1e-6 else { continue }
+        let w = g.a - mid, t = cross(w, g.d) / denom, u = cross(w, dir) / denom
+        if t > 0.5 && u >= -levelWallSlack && u <= g.length + levelWallSlack { count += 1; nearest = min(nearest, t) }
+      }
+      return (count, nearest)
+    }
+    let plus = hits(f.n), minus = hits(-f.n)
+    if plus.count > 0 && minus.count == 0 { frames[i].roomSign = 1 }
+    else if minus.count > 0 && plus.count == 0 { frames[i].roomSign = -1 }
+    else if plus.count > 0 {
+      frames[i].roomSign = plus.nearest <= minus.nearest ? 1 : -1
+      frames[i].roomSideAmbiguous = min(plus.nearest, minus.nearest) > 0.6 * max(plus.nearest, minus.nearest)
+    } else { frames[i].roomSign = 1; frames[i].roomSideAmbiguous = true }
+  }
+  return frames
+}
+
+/// LV-1d: sets each wall's `roomSide` from a point-in-polygon test of the processed floor polygon (probe 0.15 m either
+/// side of the middle): exactly one side inside decides; otherwise the wall keeps 0 and the rays decide.
+func levelRoomSides(_ walls: [LevelWall], inside: (Double, Double) -> Bool) -> [LevelWall] {
+  walls.map { w in
+    var out = w
+    let v = w.b - w.a, length = simd_length(v)
+    guard length > 1e-6, !w.curved else { return out }
+    let d = v / length, n = SIMD2(-d.y, d.x), mid = (w.a + w.b) / 2
+    let plus = inside(mid.x + n.x * 0.15, mid.y + n.y * 0.15), minus = inside(mid.x - n.x * 0.15, mid.y - n.y * 0.15)
+    if plus != minus { out.roomSide = plus ? 1 : -1 }
+    return out
   }
 }
 
@@ -627,7 +697,15 @@ struct LevelWallStats {
   var byTime: [LevelBucketStat]
   /// < 20, 20-60, > 60 deg/s.
   var bySpeed: [LevelBucketStat]
+  /// LV-1d: points compatible under the old rules but refused (wrong side of the plane, outside the band, or the normal
+  /// faces away from the room); points compatible here that a nearer wall took; +1/-1: the room side of the wall.
+  var rejectedOppositeSide = 0
+  var reassigned = 0
+  var roomSide = 1
+  var roomSideAmbiguous = false
   var matched: Int { all.matched }
+  /// LV-1d: only walls with at least `levelMinWallMatches` matched points count in the fit and the totals.
+  var counted: Bool { all.matched >= levelMinWallMatches }
 }
 
 struct LevelRegistration {
@@ -635,6 +713,8 @@ struct LevelRegistration {
   var skippedWalls: Int
   var compatible: Int, matched: Int
   var matchedFraction: Double
+  /// LV-1d: walls with fewer than `levelMinWallMatches` matched points (reported per wall, not in the totals).
+  var smallWalls = 0
   /// RMS distance to the wall lines of all matched points, cm.
   var rmsCm: Double
 }
@@ -647,18 +727,29 @@ private func bucketStat(_ values: [Double]) -> LevelBucketStat {
 }
 
 /// Coarse then fine matching of every wall: the densest 22 cm window of the 2 cm histogram over +-1.5 m gives the
-/// coarse offset, points within +-10 cm of it are the matches.
+/// coarse offset, points within +-10 cm of it are the matches. LV-1d: a point is compatible only on the room side of a wall
+/// (`WallFrame.match`) and goes to the NEAREST compatible wall only; `matches` hold the walls with enough points.
 private func levelMatch(_ store: WallStore, frames: [WallFrame], collect: Bool) -> (stats: [LevelWallStats], matches: [WallMatch]) {
   var stats: [LevelWallStats] = [], matches: [WallMatch] = []
   let bins = Int((2 * levelCoarseRange / levelCoarseBin).rounded())
-  for (wi, frame) in frames.enumerated() {
-    var compatible: [(index: Int, s: Double)] = []
-    var histogram = [Int](repeating: 0, count: bins)
-    for (i, p) in store.points.enumerated() {
-      guard let s = frame.signedDistance(p) else { continue }
-      compatible.append((i, s))
-      histogram[min(bins - 1, max(0, Int(((s + levelCoarseRange) / levelCoarseBin).rounded(.down))))] += 1
+  var assigned = [[(index: Int, s: Double)]](repeating: [], count: frames.count)
+  var rejected = [Int](repeating: 0, count: frames.count), reassigned = [Int](repeating: 0, count: frames.count)
+  for (i, p) in store.points.enumerated() {
+    var best: (wall: Int, s: Double)?, accepted: [Int] = []
+    for (wi, frame) in frames.enumerated() {
+      guard let m = frame.match(p) else { continue }
+      if !m.ok { rejected[wi] += 1; continue }
+      accepted.append(wi)
+      if best == nil || abs(m.s) < abs(best!.s) { best = (wi, m.s) }
     }
+    guard let b = best else { continue }
+    assigned[b.wall].append((i, b.s))
+    for wi in accepted where wi != b.wall { reassigned[wi] += 1 }
+  }
+  for (wi, frame) in frames.enumerated() {
+    let compatible = assigned[wi]
+    var histogram = [Int](repeating: 0, count: bins)
+    for c in compatible { histogram[min(bins - 1, max(0, Int(((c.s + levelCoarseRange) / levelCoarseBin).rounded(.down))))] += 1 }
     // Densest 22 cm window of the histogram; among equal windows the middle of the tied run (no pull toward 0),
     // then recentred on the median of the points inside it.
     var bestSum = 0, firstTie = 0, lastTie = 0
@@ -672,31 +763,35 @@ private func levelMatch(_ store: WallStore, frames: [WallFrame], collect: Bool) 
       let low = -levelCoarseRange + Double(centre - 5) * levelCoarseBin, high = -levelCoarseRange + Double(centre + 6) * levelCoarseBin
       coarse = levelMedian(compatible.map { $0.s }.filter { $0 >= low && $0 < high })
     }
-    var all: [Double] = []
+    var all: [Double] = [], mine: [WallMatch] = []
     var byTime = [[Double]](repeating: [], count: 4), bySpeed = [[Double]](repeating: [], count: 3)
     for (i, s) in compatible where abs(s - coarse) <= levelFineWindow {
       all.append(s)
       byTime[Int(store.points[i].timeBucket)].append(s); bySpeed[Int(store.points[i].speedBucket)].append(s)
-      if collect { matches.append((wi, i, s)) }
+      if collect { mine.append((wi, i, s)) }
     }
     stats.append(LevelWallStats(id: frame.id, compatible: compatible.count,
                                 matchedFraction: compatible.isEmpty ? 0 : Double(all.count) / Double(compatible.count),
                                 coarseOffsetCm: coarse * 100, all: bucketStat(all),
-                                byTime: byTime.map(bucketStat), bySpeed: bySpeed.map(bucketStat)))
+                                byTime: byTime.map(bucketStat), bySpeed: bySpeed.map(bucketStat),
+                                rejectedOppositeSide: rejected[wi], reassigned: reassigned[wi], roomSide: Int(frame.roomSign), roomSideAmbiguous: frame.roomSideAmbiguous))
+    if all.count >= levelMinWallMatches { matches += mine }
   }
   return (stats, matches)
 }
 
 private func registration(_ stats: [LevelWallStats], skipped: Int, matches: [WallMatch]) -> LevelRegistration {
-  let compatible = stats.reduce(0) { $0 + $1.compatible }, matched = stats.reduce(0) { $0 + $1.matched }
+  let counted = stats.filter { $0.counted }
+  let compatible = counted.reduce(0) { $0 + $1.compatible }, matched = counted.reduce(0) { $0 + $1.matched }
   let rms = matches.isEmpty ? 0 : sqrt(matches.reduce(0) { $0 + $1.s * $1.s } / Double(matches.count)) * 100
   return LevelRegistration(walls: stats, skippedWalls: skipped, compatible: compatible, matched: matched,
-                           matchedFraction: compatible == 0 ? 0 : Double(matched) / Double(compatible), rmsCm: rms)
+                           matchedFraction: compatible == 0 ? 0 : Double(matched) / Double(compatible),
+                           smallWalls: stats.count - counted.count, rmsCm: rms)
 }
 
 /// Per-wall and whole-room matching statistics of the stored points against the walls (curved walls are skipped).
-func levelRegister(_ store: WallStore, walls: [LevelWall]) -> LevelRegistration {
-  let frames = walls.compactMap { WallFrame($0) }
+func levelRegister(_ store: WallStore, walls: [LevelWall], band: (behind: Double, front: Double) = (levelSideBehind, levelSideFront)) -> LevelRegistration {
+  let frames = levelFrames(walls, band: band)
   let result = levelMatch(store, frames: frames, collect: true)
   return registration(result.stats, skipped: walls.count - frames.count, matches: result.matches)
 }
@@ -712,17 +807,21 @@ struct LevelFit {
   var normalSpanDeg: Double
   var before: LevelRegistration
   var after: LevelRegistration
+  /// LV-1d: the side band (m, behind = front) used for the matches and `before`; `after` is always the narrow band.
+  var bandUsedM = levelSideFront
 }
 
-let levelHuberDelta = 0.05, levelMaxIterations = 10, levelMinSpanDeg = 30.0, levelMinWallMatches = 20
+let levelHuberDelta = 0.05, levelMaxIterations = 10, levelMinSpanDeg = 30.0
+/// LV-1d: a wall counts in the fit and in the reported totals with at least this many matched points (LV-1 section 7; was 20).
+let levelMinWallMatches = 200
 
 /// 2D point-to-line ICP, depth -> walls: yaw about the centroid of the walls, then X/Z; matches are re-found each
 /// iteration (coarse + fine window), Huber weights at 5 cm, at most 10 iterations. When the matched wall normals
 /// span less than 30 degrees only yaw and the translation along their mean direction are solved.
 func levelFit(_ store: WallStore, walls: [LevelWall], maxIterations: Int = levelMaxIterations,
-              huberDelta: Double = levelHuberDelta) -> LevelFit {
-  let frames = walls.compactMap { WallFrame($0) }
-  let before = levelRegister(store, walls: walls)
+              huberDelta: Double = levelHuberDelta, bandM: Double = levelSideFront) -> LevelFit {
+  let frames = levelFrames(walls, band: (bandM, bandM))
+  let before = levelRegister(store, walls: walls, band: (bandM, bandM))
   let mids = walls.map { ($0.a + $0.b) / 2 }.filter { $0.x.isFinite && $0.y.isFinite }
   let pivot = mids.isEmpty ? SIMD2<Double>(0, 0) : mids.reduce(SIMD2<Double>(0, 0), +) / Double(mids.count)
   var transform = LevelRigid2D(yaw: 0, pivot: pivot, translation: SIMD2(0, 0))
@@ -784,7 +883,21 @@ func levelFit(_ store: WallStore, walls: [LevelWall], maxIterations: Int = level
   }
   let after = levelRegister(store.applying(transform), walls: walls)
   return LevelFit(transform: transform, iterations: iterations, converged: converged, fitDegenerate: degenerate,
-                  normalSpanDeg: span, before: before, after: after)
+                  normalSpanDeg: span, before: before, after: after, bandUsedM: bandM)
+}
+
+/// LV-1d, PROCESSED candidate only: the live -> processed placement can start far off (36 cm on L1, about 0.9 m for a
+/// 13 degree yaw at 4 m), beyond the narrow band. Bands 0.25 -> 0.6 -> 1.0 m (behind = front): the first band where a wall
+/// reaches `levelMinWallMatches` AND the next wider band does not bring more such walls (a partial acquisition would
+/// leave the weak directions unsolved) is solved with; facing, nearest wall and the minimum apply in every pass. `after` is
+/// re-registered with the narrow band. nil when even 1.0 m acquires nothing.
+let levelProcessedBands = [0.25, 0.6, 1.0]
+func levelFitProcessed(_ store: WallStore, walls: [LevelWall]) -> LevelFit? {
+  let counts = levelProcessedBands.map { band in levelRegister(store, walls: walls, band: (band, band)).walls.filter { $0.counted }.count }
+  for (i, band) in levelProcessedBands.enumerated() where counts[i] > 0 && (i == counts.count - 1 || counts[i + 1] <= counts[i]) {
+    return levelFit(store, walls: walls, bandM: band)
+  }
+  return nil
 }
 
 // MARK: - LV-1b: surfaces -> walls, interruption, bridge helpers, assembly (additive; no behaviour above changes)
@@ -1070,8 +1183,8 @@ struct LevelRoomBucket: Equatable {
 }
 
 /// Whole-room matched points split like the per-wall ones: 4 time buckets and 3 angular-speed buckets.
-func levelRoomBuckets(_ store: WallStore, walls: [LevelWall]) -> (byTime: [LevelRoomBucket], bySpeed: [LevelRoomBucket]) {
-  let frames = walls.compactMap { WallFrame($0) }
+func levelRoomBuckets(_ store: WallStore, walls: [LevelWall], bandM: Double = levelSideFront) -> (byTime: [LevelRoomBucket], bySpeed: [LevelRoomBucket]) {
+  let frames = levelFrames(walls, band: (bandM, bandM))
   let matches = levelMatch(store, frames: frames, collect: true).matches
   var time = [[Double]](repeating: [], count: 4), speed = [[Double]](repeating: [], count: 3)
   for m in matches {
@@ -1094,9 +1207,10 @@ func levelRegistrationJSON(_ r: LevelRegistration, buckets: (byTime: [LevelRoomB
      ["id": w.id, "compatible": w.compatible,
       "matched": w.matched, "matchedFraction": w.matchedFraction, "coarseOffsetCm": w.coarseOffsetCm,
       "peakCm": w.all.peakCm, "madCm": w.all.madCm,
+      "rejectedOppositeSide": w.rejectedOppositeSide, "reassigned": w.reassigned, "roomSide": w.roomSide, "roomSideAmbiguous": w.roomSideAmbiguous,
       "byTime": w.byTime.map(levelBucketJSON), "bySpeed": w.bySpeed.map(levelBucketJSON)]
    },
-   "skippedWalls": r.skippedWalls, "compatible": r.compatible, "matched": r.matched, "matchedFraction": r.matchedFraction,
+   "skippedWalls": r.skippedWalls, "smallWalls": r.smallWalls, "compatible": r.compatible, "matched": r.matched, "matchedFraction": r.matchedFraction,
    "rmsCm": r.rmsCm, "byTime": buckets.byTime.map(levelRoomBucketJSON), "bySpeed": buckets.bySpeed.map(levelRoomBucketJSON)]
 }
 
@@ -1107,8 +1221,8 @@ func levelFitJSON(_ fit: LevelFit, store: WallStore, walls: [LevelWall]) -> [Str
   return ["available": true, "yawDeg": t.yawDeg, "originTranslationCm": [t.originTranslationCm.x, t.originTranslationCm.y],
           "translationCm": [t.translationCm.x, t.translationCm.y], "pivot": [t.pivot.x, t.pivot.y],
           "iterations": fit.iterations, "converged": fit.converged, "fitDegenerate": fit.fitDegenerate,
-          "normalSpanDeg": fit.normalSpanDeg,
-          "before": levelRegistrationJSON(fit.before, buckets: levelRoomBuckets(store, walls: walls)),
+          "normalSpanDeg": fit.normalSpanDeg, "bandUsedM": fit.bandUsedM,
+          "before": levelRegistrationJSON(fit.before, buckets: levelRoomBuckets(store, walls: walls, bandM: fit.bandUsedM)),
           "after": levelRegistrationJSON(fit.after, buckets: levelRoomBuckets(store.applying(t), walls: walls))]
 }
 
@@ -1156,10 +1270,12 @@ func levelAssemble(grid: LevelGrid, input: LevelBuildInput) -> [String: Any] {
   }
   let chained = input.liveToProcessed.map { store.applying($0, dy: input.liveToProcessedDy) } ?? store
   var processed: [String: Any] = ["liveToProcessed": input.liveToProcessedInfo]
-  if input.processedWalls.isEmpty { processed["available"] = false } else {
-    var fit = levelFitJSON(levelFit(chained, walls: input.processedWalls), store: chained, walls: input.processedWalls)
-    fit["available"] = true
-    for (k, v) in fit { processed[k] = v }
+  if input.processedWalls.isEmpty { processed["available"] = false; processed["reasonCode"] = 1 } else {
+    // LV-1d: the processed floor polygon (when it is the real one) decides each wall's room side.
+    let pw = input.floorPolygonSource == 1 ? levelRoomSides(input.processedWalls, inside: input.insideProcessed) : input.processedWalls
+    if let f = levelFitProcessed(chained, walls: pw) {
+      for (k, v) in levelFitJSON(f, store: chained, walls: pw) { processed[k] = v }
+    } else { processed["available"] = false; processed["reasonCode"] = 2 }
   }
   registration["processed"] = processed
   let registerMs = (now() - begin) * 1000
