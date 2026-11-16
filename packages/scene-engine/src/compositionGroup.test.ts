@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { perfBudget } from './testing/perfBudget';
 import { rectangularRoomPolygon, type Composition, type PlacedItem, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import {
   applyCompositionLayout,
@@ -6,6 +7,7 @@ import {
   compositionBounds,
   compositionIssues,
   findCompositionSpot,
+  MODULAR_WALL_CLEARANCE,
   moveComposition,
   rederiveCompositionY,
   rotateComposition,
@@ -81,7 +83,8 @@ describe('MOD-3b group helpers', () => {
     const withColumn = room({ structures: [column] });
     const snapped = clampComposition(L(), bagley, withColumn);
     expect(snapped.ok).toBe(true);
-    if (snapped.ok) expect(compositionBounds(snapped.comp, bagley)!.rect.maxX).toBeCloseTo(column.x - 0.2, 2);
+    // MOD-7 7a-5: the group stops the wall clearance (5 mm) short of the column face.
+    if (snapped.ok) expect(compositionBounds(snapped.comp, bagley)!.rect.maxX).toBeCloseTo(column.x - 0.2 - MODULAR_WALL_CLEARANCE, 3);
     expect(clampComposition(L(), bagley, room({}, 1, 1))).toEqual({ ok: false, reason: 'outside' });
   });
 
@@ -125,6 +128,37 @@ describe('MOD-3b group helpers', () => {
     const comp = L();
     const out = clampComposition(comp, bagley, room());
     expect(out).toEqual({ ok: true, comp });
+  });
+
+  it('MOD-FIX-01 C: `snap: false` leaves a fitting group near a wall unmoved; the default still snaps', () => {
+    const r = room();
+    const start = L();
+    const rect = compositionBounds(start, bagley)!.rect;
+    // 5 cm from the left wall: inside the 0.12 m snap distance.
+    const near = L({ position: { x: start.position.x - rect.minX + 0.05, z: 4 } });
+    expect(compositionBounds(near, bagley)!.rect.minX).toBeCloseTo(0.05, 9);
+    expect(clampComposition(near, bagley, r, undefined, { snap: false })).toEqual({ ok: true, comp: near });
+    const snapped = clampComposition(near, bagley, r);
+    expect(snapped.ok).toBe(true);
+    // Snapped against the wall (the snap leaves its own sub-millimetre gap), not left 5 cm off it. MOD-7 7a-5: plus the
+    // 5 mm wall clearance.
+    if (snapped.ok) {
+      expect(compositionBounds(snapped.comp, bagley)!.rect.minX).toBeGreaterThanOrEqual(MODULAR_WALL_CLEARANCE - 1e-9);
+      expect(compositionBounds(snapped.comp, bagley)!.rect.minX).toBeLessThan(MODULAR_WALL_CLEARANCE + 0.002);
+    }
+    expect(clampComposition(near, bagley, r, undefined, { snap: true })).toEqual(snapped);
+  });
+
+  it('MOD-FIX-01 C: `snap: false` still clamps a group that sticks out, and reports one that cannot fit', () => {
+    const r = room();
+    const out = clampComposition(L({ position: { x: 7.9, z: 4 } }), bagley, r, undefined, { snap: false });
+    expect(out.ok).toBe(true);
+    if (out.ok) {
+      const rect = compositionBounds(out.comp, bagley)!.rect;
+      expect(rect.maxX).toBeLessThanOrEqual(8 + 1e-6);
+      expect(rect.minX).toBeGreaterThanOrEqual(-1e-6);
+    }
+    expect(clampComposition(L(), bagley, room({}, 1, 1), undefined, { snap: false })).toEqual({ ok: false, reason: 'outside' });
   });
 
   it('a group on a raised-area edge is COMPOSITION_UNEVEN_FLOOR', () => {
@@ -224,6 +258,6 @@ describe('MOD-3b group helpers', () => {
     const t0 = Date.now();
     const out = findCompositionSpot(sceneOf(items), big, comp, bagley, sized(3.2), { x: 30, z: 30 });
     expect(out).toEqual({ ok: false });
-    expect(Date.now() - t0).toBeLessThan(2000);
+    expect(Date.now() - t0).toBeLessThan(perfBudget(2000));
   });
 });

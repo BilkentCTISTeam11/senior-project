@@ -29,6 +29,7 @@ import { EmptyModularCatalogProvider } from '../../src/rooms/modular-catalog.pro
 import { PrismaClient } from '../../src/generated/prisma/client';
 import type { AppConfigService } from '../../src/config/app-config.service';
 import type { EntitlementsService } from '../../src/entitlements/entitlements.service';
+import type { HomesService } from '../../src/homes/homes.service';
 import type { PrismaService } from '../../src/prisma/prisma.service';
 
 export interface PreflightDb {
@@ -90,8 +91,8 @@ export interface PreflightReport {
 
 export async function runPreflight(db: PreflightDb): Promise<PreflightReport> {
   const safe = readOnlyDb(db);
-  const off = new DesignsService(safe, {} as EntitlementsService, gateConfig(false), new EmptyModularCatalogProvider());
-  const on = new DesignsService(safe, {} as EntitlementsService, gateConfig(true), new EmptyModularCatalogProvider());
+  const off = new DesignsService(safe, {} as EntitlementsService, gateConfig(false), new EmptyModularCatalogProvider(), {} as HomesService);
+  const on = new DesignsService(safe, {} as EntitlementsService, gateConfig(true), new EmptyModularCatalogProvider(), {} as HomesService);
   const rooms = new Map((await db.room.findMany({ select: { id: true, document: true } })).map((r) => [r.id, r.document]));
   const designs = await db.design.findMany({ where: { deletedAt: null }, select: { id: true, roomId: true, userId: true, scene: true }, orderBy: { id: 'asc' } });
   const report: PreflightReport = { designs: designs.length, designsWithNewIssues: 0, skipped: [], counts: {}, rows: [] };

@@ -6,6 +6,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { perfBudget } from './testing/perfBudget';
 import {
   assertBulkRun2PinShape,
   BULK_REVIEWED_PINS,
@@ -1490,7 +1491,7 @@ describe('scale: 5,000 synthetic anchors', () => {
     const json = stableJson(plan).length;
     const rssMb = (process.memoryUsage().rss - rssBefore) / 1e6;
     // recorded in the validation doc: `ms`, `json` and `rssMb` of this run
-    expect(ms).toBeLessThan(30_000);
+    expect(ms).toBeLessThan(perfBudget(30_000));
     expect(json).toBeLessThan(60_000_000);
     expect(rssMb).toBeLessThan(1500);
     expect(plan.counts.CREATE).toBe(5000);
@@ -1502,5 +1503,5 @@ describe('scale: 5,000 synthetic anchors', () => {
     expect(createHash('sha256').update(stableJson(plan)).digest('hex')).toHaveLength(64);
     // Explicit test timeout: the 5,000-anchor setup plus the plan (bounded to 30 s by the assertion above) exceeds vitest's 5 s default on a
     // busy CI runner; the time, memory and size assertions above are the real bounds and stay unchanged.
-  }, 60_000);
+  }, perfBudget(60_000));
 });

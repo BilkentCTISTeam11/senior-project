@@ -12,6 +12,12 @@
       "import": "./dist/index.js",
       "require": "./dist/index.cjs",
       "default": "./dist/index.js"
+    },
+    "./blueprint": {
+      "types": "./dist/blueprint.d.ts",
+      "import": "./dist/blueprint.js",
+      "require": "./dist/blueprint.cjs",
+      "default": "./dist/blueprint.js"
     }
   },
   "files": [
@@ -28,8 +34,17 @@
     "zod": "4.6.1"
   },
   "devDependencies": {
+    "earcut": "3.0.2",
+    "polygon-clipping": "0.15.7",
     "tsup": "8.5.1",
     "typescript": "5.9.3",
     "vitest": "5.0.0"
+  },
+  "typesVersions": {
+    "*": {
+      "blueprint": [
+        "./dist/blueprint.d.ts"
+      ]
+    }
   }
 }

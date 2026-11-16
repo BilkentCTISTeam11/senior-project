@@ -187,7 +187,7 @@ it('hides real React Query placeholder cards while a category or search response
   mocks.tree = [node('decor')];
   const card = { id: 'cached', name: 'Cached product', price: 1, currency: 'TRY', width: 1, depth: 1, height: 1, vendor: { companyName: 'Vendor' } };
   const page = { items: [card], page: 1, pageSize: 40, total: 1 } as ProductPage;
-  client.setQueryData(['products', 'infinite', { q: undefined, category: undefined, kind: 'OBJECT', has3d: true, anchorType: undefined, pageSize: 40 }], { pages: [page], pageParams: [1] });
+  client.setQueryData(['products', 'infinite', { q: undefined, category: undefined, kind: 'OBJECT', has3d: true, anchorType: undefined, pageSize: 40 }, { collapseSeries: true }], { pages: [page], pageParams: [1] });
   let resolve!: (page: ProductPage) => void;
   vi.mocked(api).mockImplementation(() => new Promise<ProductPage>(done => { resolve = done; }) as ReturnType<typeof api>);
   render();
@@ -314,7 +314,9 @@ it('keeps the catalogue open with a notice when replace or bundle placement is r
   );
   expect(closed).not.toHaveBeenCalled();
   vi.mocked(fetchProductsBatch).mockResolvedValue([full]);
+  // MOD-8: the add list is its own query (`collapseSeries`), so it loads its page instead of reusing the replace list's.
   await act(async () => root.render(<QueryClientProvider client={client}><CatalogSheet onClose={closed} /></QueryClientProvider>));
+  await vi.waitFor(() => expect(host.querySelector('[data-product-id="surface-card"]')).not.toBeNull());
   await act(async () => [...host.querySelectorAll('button')].find((button) => button.textContent?.includes('Surface card'))!.click());
   expect(host.querySelector('[role="status"]')?.textContent).toContain('editor.surface.noHost');
   expect(closed).not.toHaveBeenCalled();
@@ -333,4 +335,75 @@ it('CV3-05a OD1: the Mutfak branch starts with "Mutfak tasarla" (flag on only), 
   useEditorStore.setState({ customFurnitureEnabled: false });
   render('mutfak');
   expect(host.querySelector('[data-testid="kitchen-design-card"]')).toBeNull();
+});
+
+it('CV2-20: replacing a spot with one that lacks its beam/optic keeps the "removed" notice after the sheet closes', async () => {
+  const { fetchProductsBatch } = await import('../editor.api');
+  const { SPOT_ASSET_BY_PRODUCT_ID, DEFAULT_SPOT_PRODUCT_ID } = await import('@keyif/scene-engine');
+  const { emptyScene } = await import('@keyif/scene-schema');
+  const { loadScene, product } = await import('../recessTestKit');
+  const deepId = Object.entries(SPOT_ASSET_BY_PRODUCT_ID).find(([, asset]) => asset === 'spot-recd-75')![0];
+  const spot = (id: string) =>
+    product(id, { anchorType: 'CEILING', allowedAnchors: ['CEILING'], fixtureType: 'SPOT', categorySlug: 'spot', width: 0.09, depth: 0.09, height: 0.1, name: 'Deep spot' });
+  const scene = {
+    ...emptyScene('r'),
+    items: [{ id: 'item', productId: DEFAULT_SPOT_PRODUCT_ID, variantId: null, assetVersion: 1, position: { x: 3, y: 2.9, z: 3 }, rotationY: 0, anchor: 'CEILING' as const, origin: 'MANUAL' as const }],
+    lighting: { preset: 'DAYLIGHT' as const, fixtureItemId: null, fixtures: [{ itemId: 'item', on: true, intensity: 1, beam: 36, optic: 'OPAL' as const }] },
+  };
+  loadScene(scene, [spot(DEFAULT_SPOT_PRODUCT_ID)]);
+  mocks.realProducts = true;
+  const card = { id: deepId, slug: 'deep', name: 'Deep spot', anchorType: 'CEILING', price: 1, currency: 'TRY', width: 0.09, depth: 0.09, height: 0.1, has3d: true, vendor: { id: 'v', slug: 'v', companyName: 'V' } };
+  vi.mocked(fetchProductsBatch).mockResolvedValue([spot(deepId)]);
+  vi.mocked(api).mockResolvedValue({ items: [card], page: 1, pageSize: 40, total: 1 });
+  client.setQueryData(
+    ['products', 'infinite', { q: undefined, category: undefined, kind: 'OBJECT', has3d: true, allowsAnchor: undefined, mountable: undefined, pageSize: 40 }],
+    { pages: [{ items: [card], page: 1, pageSize: 40, total: 1 }], pageParams: [1] },
+  );
+  // The real sheet close: it clears the placement notice (a wide screen closes the panel).
+  const closed = vi.fn(() => useEditorStore.getState().openSheet(null));
+  await act(async () => {
+    root.render(
+      <QueryClientProvider client={client}>
+        <CatalogSheet mode="replace" replaceTarget={{ kind: 'item', id: 'item' }} onClose={closed} />
+      </QueryClientProvider>,
+    );
+    await new Promise((done) => setTimeout(done, 20));
+  });
+  await act(async () => [...host.querySelectorAll('button')].find((b) => b.textContent?.includes('Deep spot'))!.click());
+  expect(closed).toHaveBeenCalled();
+  const state = useEditorStore.getState();
+  expect(state.placementNotice).toBe('editor.opticNotAccepted');
+  // The deep family has no OPAL; 36 degrees is one of its options and stays.
+  expect(state.scene!.lighting.fixtures).toEqual([{ itemId: 'item', on: true, intensity: 1, beam: 36 }]);
+});
+
+it('a search with no hit names the term and offers to clear it instead of the 3D empty text', () => {
+  mocks.tree = [node('decor')];
+  render();
+  const input = host.querySelector('input')!;
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '  zzz ');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  expect(host.querySelector('[data-testid="catalog-search-empty"]')?.textContent).toContain('catalog.noResultsFor');
+  expect(host.textContent).not.toContain('catalog.emptyNo3d');
+  click('catalog.clearSearch');
+  expect(host.querySelector('input')!.value).toBe('');
+  expect(document.activeElement).toBe(host.querySelector('input'));
+  expect(mocks.products.mock.lastCall?.[0].q).toBeUndefined();
+  expect(host.querySelector('[data-testid="catalog-search-empty"]')).toBeNull();
+  expect(host.textContent).toContain('catalog.emptyNo3d');
+});
+
+it('a search with no hit while Montelenebilir is on says no wall-mountable product matched', () => {
+  mocks.tree = [node('decor')];
+  render();
+  click('catalog.mountable');
+  const input = host.querySelector('input')!;
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'sofa');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  expect(host.querySelector('[data-testid="catalog-search-empty"]')?.textContent).toContain('catalog.noResultsForMountable');
+  expect(host.textContent).not.toContain('catalog.emptyMountable');
 });

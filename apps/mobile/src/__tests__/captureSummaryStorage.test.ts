@@ -79,3 +79,68 @@ it('preserves fresh orphans at the exact refetch grace boundary while pruning ol
   await pruneCaptureSummaries('a', ['listed-room'], 200_000);
   expect(await readCaptureSummaries('a')).toEqual([entry('listed-room', 1)]);
 });
+it('P3-2f0: a summary with OPENINGS_MERGED round-trips (write, read, parse)', async () => {
+  const merged: CaptureSummary = { ...entry('merged', 1), warnings: [{ code: 'OPENINGS_MERGED', params: { count: 2 } }, { code: 'OPENINGS_DROPPED', params: { count: 1 } }] };
+  await upsertCaptureSummary('a', merged);
+  expect(JSON.parse((await AsyncStorage.getItem(captureSummaryKey('a')))!)).toEqual([merged]);
+  expect(await readCaptureSummaries('a')).toEqual([merged]);
+});
+describe('P3-2f7d: OPENINGS_DROPPED items', () => {
+  it('a stored OPENINGS_DROPPED without items still parses', async () => {
+    const old = { ...entry('old', 1), warnings: [{ code: 'OPENINGS_DROPPED', params: { count: 3 } }] };
+    await AsyncStorage.setItem(captureSummaryKey('a'), JSON.stringify([old]));
+    expect(await readCaptureSummaries('a')).toEqual([old]);
+  });
+  it('items round-trip', async () => {
+    const withItems: CaptureSummary = { ...entry('items', 1), warnings: [{ code: 'OPENINGS_DROPPED', params: { count: 2, items: [
+      { type: 'DOOR', width: 0.9, reason: 'COVERED' }, { type: 'OPENING', width: null, reason: 'INVALID_SIZE' },
+    ] } }] };
+    await upsertCaptureSummary('a', withItems);
+    expect(JSON.parse((await AsyncStorage.getItem(captureSummaryKey('a')))!)).toEqual([withItems]);
+    expect(await readCaptureSummaries('a')).toEqual([withItems]);
+  });
+  it('an item with an unknown reason, an extra key or more than 20 items is rejected', async () => {
+    const bad = (items: unknown[]) => ({ ...entry('bad', 1), warnings: [{ code: 'OPENINGS_DROPPED', params: { count: 1, items } }] }) as unknown as CaptureSummary;
+    await expect(upsertCaptureSummary('a', bad([{ type: 'DOOR', width: 0.9, reason: 'LOST' }]))).rejects.toBeTruthy();
+    await expect(upsertCaptureSummary('a', bad([{ type: 'DOOR', width: 0.9, reason: 'COVERED', sourceId: 'raw' }]))).rejects.toBeTruthy();
+    await expect(upsertCaptureSummary('a', bad(Array.from({ length: 21 }, () => ({ type: 'DOOR', width: 0.9, reason: 'LIMIT' }))))).rejects.toBeTruthy();
+    await AsyncStorage.setItem(captureSummaryKey('a'), JSON.stringify([bad([{ type: 'DOOR', width: 0.9, reason: 'LOST' }])]));
+    expect(await readCaptureSummaries('a')).toEqual([]);
+  });
+});
+
+describe('P3-2g: interior-wall drops and the INTERIOR_OPENINGS warning', () => {
+  it('INTERIOR_WALL items with a hostIssue and INTERIOR_OPENINGS round-trip', async () => {
+    const warnings: CaptureSummary['warnings'] = [
+      { code: 'OPENINGS_DROPPED', params: { count: 1, items: [{ type: 'DOOR', width: 0.79, reason: 'INTERIOR_WALL', hostIssue: 'API' }] } },
+      { code: 'INTERIOR_OPENINGS', params: { count: 3 } },
+    ];
+    await upsertCaptureSummary('a', { ...entry('room', 1), warnings });
+    expect((await readCaptureSummaries('a'))[0]?.warnings).toEqual(warnings);
+  });
+  it('an unknown hostIssue drops only that field, never the item or the summary', async () => {
+    await AsyncStorage.setItem(captureSummaryKey('a'), JSON.stringify([{ ...entry('room', 1), warnings: [
+      { code: 'OPENINGS_DROPPED', params: { count: 1, items: [{ type: 'DOOR', width: 0.79, reason: 'INTERIOR_WALL', hostIssue: 'FUTURE' }] } },
+    ] }]));
+    const [stored] = await readCaptureSummaries('a');
+    expect(stored?.warnings).toEqual([{ code: 'OPENINGS_DROPPED', params: { count: 1, items: [{ type: 'DOOR', width: 0.79, reason: 'INTERIOR_WALL' }] } }]);
+    expect(JSON.stringify(stored)).not.toContain('FUTURE');
+  });
+});
+
+describe('P3-2g-g: open plan and the interior-wall counts', () => {
+  it('an OPEN_PLAN item, INTERIOR_WALLS_FOUND and INTERIOR_WALLS_REMOVED round-trip (write, read, parse)', async () => {
+    const warnings: CaptureSummary['warnings'] = [
+      { code: 'OPENINGS_DROPPED', params: { count: 1, items: [{ type: 'OPENING', width: 2.72, reason: 'OPEN_PLAN' }] } },
+      { code: 'INTERIOR_WALLS_FOUND', params: { count: 5 } },
+      { code: 'INTERIOR_WALLS_REMOVED', params: { count: 1 } },
+    ];
+    await upsertCaptureSummary('a', { ...entry('room', 1), warnings });
+    expect(JSON.parse((await AsyncStorage.getItem(captureSummaryKey('a')))!)[0].warnings).toEqual(warnings);
+    expect((await readCaptureSummaries('a'))[0]?.warnings).toEqual(warnings);
+  });
+});
+it('keeps the separate DETECTED_DROPPED warning code', async () => {
+  await upsertCaptureSummary('a', { ...entry('room', 1), warnings: [{ code: 'DETECTED_DROPPED', params: { count: 3 } }, { code: 'MARKS_DROPPED', params: { count: 1 } }] });
+  expect((await readCaptureSummaries('a'))[0]?.warnings).toEqual([{ code: 'DETECTED_DROPPED', params: { count: 3 } }, { code: 'MARKS_DROPPED', params: { count: 1 } }]);
+});

@@ -11,6 +11,7 @@ import { useBlocker, useLocation } from 'react-router';
 import { usePrincipal } from '../auth/auth.store';
 import { useEditorStore } from '../editor/editor.store';
 import { isEmbedded, onHostMessage, postToHost } from './host';
+import { receivePlacePending } from './placePending';
 import { PerfMeter } from './PerfMeter';
 
 const STATE_THROTTLE_MS = 250;
@@ -89,6 +90,9 @@ function EmbeddedEditor({ children }: { children: ReactNode }) {
       }),
     [],
   );
+
+  // M9-1f part 2: the host's one-shot hand-off arrives right after `ready`, before the design is loaded; queue it for the editor.
+  useEffect(() => onHostMessage((message) => { if (message.type === 'placePending') receivePlacePending(message); }), []);
 
   // Script errors are worth seeing in the app's log during the spike.
   useEffect(() => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DESIGN_BODY_LIMIT, SceneDocumentSchema, emptyScene, type SceneDocument } from './index';
+import { DESIGN_BODY_LIMIT, DESIGN_LIMITS, SceneDocumentSchema, designZoneVertexTotal, designZonesBytes, emptyScene, type SceneDocument } from './index';
 
 /**
  * CV3-01a Part F: the design save body must stay under 90 % of the design routes' JSON limit (`DESIGN_BODY_LIMIT`,
@@ -75,6 +75,19 @@ function modularWorstCase(): SceneDocument {
   return SceneDocumentSchema.parse({ ...base, items: [...base.items.slice(4), ...members], compositions });
 }
 
+/**
+ * MOD-7 7b: the MOD-1a worst case with 2 posed (free) members per composition, each still carrying its `attach` (the
+ * schema alone allows both; validation refuses it), so the record is strictly larger than any valid one. Poses unrounded.
+ */
+function freeModulesWorstCase(): SceneDocument {
+  const scene = modularWorstCase();
+  const compositions = scene.compositions!.map((comp) => ({
+    ...comp,
+    modules: comp.modules.map((m, i) => (i >= 6 ? { ...m, pose: { x: float(-5), z: float(4), rotationY: float(2) } } : m)),
+  }));
+  return SceneDocumentSchema.parse({ ...scene, compositions });
+}
+
 const bodyOf = (scene: SceneDocument) =>
   Buffer.byteLength(JSON.stringify({ scene, baseVersion: 123, name: 'x'.repeat(80), autosave: true }));
 
@@ -92,6 +105,143 @@ describe('CV3-01a design save payload', () => {
   });
 });
 
+describe('LV-8 ADR-1 design layer payload', () => {
+  it('the existing worst case plus a layer filled to its byte budget (full-precision floats) stays under the body limit', () => {
+    const zones: NonNullable<SceneDocument['designZones']> = [];
+    for (let i = 0; i < 40; i++) {
+      const zone = {
+        id: `floor-zone-${i}`, kind: 'FLOOR_ZONE' as const, finish: { key: 'floor/oak-light' }, elevation: 0.15,
+        polygon: Array.from({ length: 32 }, (_, k) => [float(k), float(i)] as [number, number]),
+      };
+      if (designZonesBytes([...zones, zone]) > DESIGN_LIMITS.bytes) break;
+      zones.push(zone);
+    }
+    expect(zones.length).toBeGreaterThan(10);
+    const bytes = bodyOf({ ...worstCase(), designZones: zones });
+    console.info(`worst case + layer: ${bytes} B (layer ${designZonesBytes(zones)} B), limit ${DESIGN_BODY_LIMIT}`);
+    expect(designZonesBytes(zones)).toBeLessThanOrEqual(DESIGN_LIMITS.bytes);
+    expect(bytes).toBeLessThan(DESIGN_BODY_LIMIT);
+  });
+});
+
+describe('LV-8e design layer payload: the combined worst case of the 160 container', () => {
+  // 64 floor zones and 32 ceiling zones of 8 vertices, 64 wall zones: what a full 8e/8f layer holds (spec §9.1). Measured at centimetre
+  // precision (what the 8b drag model stores) and at full float precision (what an unrounded client could send).
+  const layer = (coord: (n: number) => number): NonNullable<SceneDocument['designZones']> => {
+    const ring = (i: number) => Array.from({ length: 8 }, (_, k) => [coord(1 + (k % 4) + i), coord(2 + Math.floor(k / 4) + (i % 9))] as [number, number]);
+    return [
+      ...Array.from({ length: 64 }, (_, i) => ({ id: `floor-zone-${i}`, kind: 'FLOOR_ZONE' as const, polygon: ring(i), elevation: 0.15, finish: { key: 'floor/oak-light', productId: uuid(i), variantId: uuid(5_000 + i) } })),
+      ...Array.from({ length: 32 }, (_, i) => ({ id: `ceil-zone-${i}`, kind: 'CEILING_ZONE' as const, polygon: ring(i), finish: { key: 'ceiling/paint-white', colorHex: '#aabbcc' } })),
+      ...Array.from({ length: 64 }, (_, i) => ({ id: `wall-zone-${i}`, kind: 'WALL_ZONE' as const, wallId: `w${i % 8}`, from: coord(i % 5), to: coord(i % 5) + 1, top: 2.4, finish: { key: 'wall/paint-white', colorHex: '#aabbcc' } })),
+    ];
+  };
+  it('reports the layer bytes against the 30 kB budget (the vertex cap and the container hold; the BYTE budget is the binding limit)', () => {
+    const cm = layer((n) => Math.round(n * 100) / 100);
+    const full = layer(float);
+    const cmBytes = designZonesBytes(cm);
+    const fullBytes = designZonesBytes(full);
+    console.info(`8e combined worst case (${cm.length} zones, ${designZoneVertexTotal(cm)} vertices): ${cmBytes} B at 1 cm precision, ${fullBytes} B at full precision; budget ${DESIGN_LIMITS.bytes} B, body limit ${DESIGN_BODY_LIMIT}`);
+    expect(cm).toHaveLength(DESIGN_LIMITS.zones);
+    expect(designZoneVertexTotal(cm)).toBeLessThanOrEqual(DESIGN_LIMITS.vertices);
+    // Decision 2026-11-14: the server snaps every zone coordinate to 1 cm (`snapDesignZones`), so the 1 cm figure is the real worst case and the
+    // budget was raised from 30 kB to 34 kB (34,816 B): the combined case fits with headroom.
+    expect(DESIGN_LIMITS.bytes).toBe(34 * 1024);
+    expect(cmBytes).toBeLessThanOrEqual(DESIGN_LIMITS.bytes);
+    // The byte budget is what protects the body: unbudgeted, a full-precision layer on the existing worst case would overflow the design body
+    // limit (413), so the 30 kB budget must stay enforced (it is: `designLayerIssues` -> DESIGN_ZONES_TOO_LARGE) even if it is raised a little.
+    const unbudgeted = bodyOf({ ...worstCase(), designZones: full });
+    console.info(`8e combined worst case on the existing worst-case scene at full precision, UNBUDGETED: ${unbudgeted} B (body limit ${DESIGN_BODY_LIMIT})`);
+    expect(unbudgeted).toBeGreaterThan(DESIGN_BODY_LIMIT);
+    // At centimetre precision the combined layer still fits under the body limit (the existing worst case plus the combined 1 cm layer, measured in this test).
+    const withCm = bodyOf({ ...worstCase(), designZones: cm });
+    console.info(`8e worst-case scene + combined 1 cm layer: ${withCm} B (limit ${DESIGN_BODY_LIMIT})`);
+    expect(withCm).toBeLessThan(DESIGN_BODY_LIMIT);
+  });
+  it('a layer filled to the budget with ceiling zones (full precision) fits the body', () => {
+    const zones: NonNullable<SceneDocument['designZones']> = [];
+    for (let i = 0; i < 32; i++) {
+      const zone = { id: `ceil-zone-${i}`, kind: 'CEILING_ZONE' as const, finish: { key: 'ceiling/paint-white', colorHex: '#aabbcc' }, polygon: Array.from({ length: 32 }, (_, k) => [float(k), float(i)] as [number, number]) };
+      if (designZonesBytes([...zones, zone]) > DESIGN_LIMITS.bytes) break;
+      zones.push(zone);
+    }
+    expect(zones.length).toBeGreaterThan(5);
+    expect(bodyOf({ ...worstCase(), designZones: zones })).toBeLessThan(DESIGN_BODY_LIMIT);
+  });
+});
+
+describe('LV-8f design layer payload: wall zones priced with products, real wall ids (spec 9.1, re-measured)', () => {
+  // The 8e combined case used short wall ids and colour finishes on its 64 wall zones. 8f prices wall zones (product + variant) and keys them by real
+  // wall ids (UUIDs, `mintWallId`), with `bottom`/`top`/`protrusion`: this is the realistic worst case of the 160 container, at centimetre precision.
+  const cm = (n: number) => Math.round(n * 100) / 100;
+  const ring = (i: number) => Array.from({ length: 8 }, (_, k) => [cm(1 + (k % 4) + i / 10), cm(2 + Math.floor(k / 4) + (i % 9) / 10)] as [number, number]);
+  const full = (): NonNullable<SceneDocument['designZones']> => [
+    ...Array.from({ length: 64 }, (_, i) => ({ id: `floor-zone-${i}`, kind: 'FLOOR_ZONE' as const, polygon: ring(i), elevation: 0.15, finish: { key: 'floor/oak-light', productId: uuid(i), variantId: uuid(5_000 + i) } })),
+    ...Array.from({ length: 32 }, (_, i) => ({ id: `ceil-zone-${i}`, kind: 'CEILING_ZONE' as const, polygon: ring(i), finish: { key: 'ceiling/paint-white', colorHex: '#aabbcc' } })),
+    ...Array.from({ length: 64 }, (_, i) => ({
+      id: `wall-zone-${i}`, kind: 'WALL_ZONE' as const, wallId: uuid(9_000 + (i % 8)), from: cm(i % 5), to: cm((i % 5) + 1), bottom: 0.5, top: 2.4, protrusion: 0.05,
+      finish: { key: 'wall/paint-white', productId: uuid(7_000 + i), variantId: uuid(8_000 + i) },
+    })),
+  ];
+  it('measures the combined worst case; the byte budget binds (DESIGN_ZONES_TOO_LARGE fires before the body limit) and is NOT raised silently', () => {
+    const layer = full();
+    const bytes = designZonesBytes(layer);
+    console.info(`8f combined worst case (${layer.length} zones, ${designZoneVertexTotal(layer)} vertices): ${bytes} B at 1 cm precision; budget ${DESIGN_LIMITS.bytes} B, body limit ${DESIGN_BODY_LIMIT}`);
+    expect(layer).toHaveLength(DESIGN_LIMITS.zones);
+    expect(designZoneVertexTotal(layer)).toBeLessThanOrEqual(DESIGN_LIMITS.vertices);
+    // Spec 9.1: if the byte budget binds it is raised with the ADR owner (RoomPlan), not silently. It binds here: a design full of product-priced
+    // zones is refused at save time with DESIGN_ZONES_TOO_LARGE (422), by design, until RoomPlan decides.
+    expect(DESIGN_LIMITS.bytes).toBe(34 * 1024);
+    expect(bytes).toBeGreaterThan(DESIGN_LIMITS.bytes);
+  });
+  it('a layer filled with product-priced wall zones up to the budget still fits the body limit on the existing worst case', () => {
+    const zones: NonNullable<SceneDocument['designZones']> = [];
+    for (const zone of full().slice(96)) {
+      if (designZonesBytes([...zones, zone]) > DESIGN_LIMITS.bytes) break;
+      zones.push(zone);
+    }
+    expect(zones.length).toBeGreaterThan(40);
+    expect(designZonesBytes(zones)).toBeLessThanOrEqual(DESIGN_LIMITS.bytes);
+    expect(bodyOf({ ...worstCase(), designZones: zones })).toBeLessThan(DESIGN_BODY_LIMIT);
+  });
+});
+
+describe('LV-8g design layer payload: eight skylights with every field filled (spec 9, re-measured)', () => {
+  const cm = (n: number) => Math.round(n * 100) / 100;
+  const skylights = (): NonNullable<SceneDocument['designZones']> =>
+    Array.from({ length: DESIGN_LIMITS.ceilingOpenings }, (_, i) => ({
+      id: `skylight-${i}`, kind: 'CEILING_OPENING' as const, name: 'Çatı penceresi', x: cm(1.5 + i * 1.1), z: cm(2.25 + (i % 3)), width: cm(1.25), depth: cm(0.75), rotationY: cm(0.26),
+      productId: uuid(11_000 + i), wellDepth: 0.3, splay: 0.15, host: 'ROOF' as const, planeId: `roof-plane-${i}`, roofPlaneId: `roof-plane-${i}`,
+    }));
+  it('adds a couple of kB at most, and a full 160-zone layer with them is still bounded by the (unchanged) byte budget, never by the body limit', () => {
+    const own = designZonesBytes(skylights());
+    // 8f's combined worst case, its last wall zones replaced by the eight skylights (the container stays at 160).
+    const wallZones = Array.from({ length: 56 }, (_, i) => ({
+      id: `wall-zone-${i}`, kind: 'WALL_ZONE' as const, wallId: uuid(9_000 + (i % 8)), from: cm(i % 5), to: cm((i % 5) + 1), bottom: 0.5, top: 2.4, protrusion: 0.05,
+      finish: { key: 'wall/paint-white', productId: uuid(7_000 + i), variantId: uuid(8_000 + i) },
+    }));
+    const ring = (i: number) => Array.from({ length: 8 }, (_, k) => [cm(1 + (k % 4) + i / 10), cm(2 + Math.floor(k / 4) + (i % 9) / 10)] as [number, number]);
+    const layer: NonNullable<SceneDocument['designZones']> = [
+      ...Array.from({ length: 64 }, (_, i) => ({ id: `floor-zone-${i}`, kind: 'FLOOR_ZONE' as const, polygon: ring(i), elevation: 0.15, finish: { key: 'floor/oak-light', productId: uuid(i), variantId: uuid(5_000 + i) } })),
+      ...Array.from({ length: 32 }, (_, i) => ({ id: `ceil-zone-${i}`, kind: 'CEILING_ZONE' as const, polygon: ring(i), finish: { key: 'ceiling/paint-white', colorHex: '#aabbcc' } })),
+      ...wallZones,
+      ...skylights(),
+    ];
+    const total = designZonesBytes(layer);
+    console.info(`8g: eight full skylights ${own} B (${Math.round(own / 8)} B each); 160-zone layer with them ${total} B, ${designZoneVertexTotal(layer)} vertices; budget ${DESIGN_LIMITS.bytes} B`);
+    expect(layer).toHaveLength(DESIGN_LIMITS.zones);
+    expect(own).toBeLessThan(2_600);
+    expect(designZoneVertexTotal(layer)).toBeLessThanOrEqual(DESIGN_LIMITS.vertices);
+    expect(DESIGN_LIMITS.bytes).toBe(34 * 1024);
+    // Like 8f's own worst case, the full 160 layer binds the byte budget (DESIGN_ZONES_TOO_LARGE, 422), not the body limit: filled to the budget it fits.
+    const filled: NonNullable<SceneDocument['designZones']> = [...skylights()];
+    for (const zone of layer.slice(0, -8)) {
+      if (designZonesBytes([...filled, zone]) > DESIGN_LIMITS.bytes) break;
+      filled.push(zone);
+    }
+    expect(bodyOf({ ...worstCase(), designZones: filled })).toBeLessThan(DESIGN_BODY_LIMIT);
+  });
+});
+
 describe('MOD-1a design save payload', () => {
   it('keeps 200 placements: 188 ordinary items, 8 runs and 4 compositions (+28 net items)', () => {
     const scene = modularWorstCase();
@@ -106,6 +256,15 @@ describe('MOD-1a design save payload', () => {
   // target 0.9 × 196,608 = 176,947 B, so 3,223 B headroom. Over it: lower the caps first (MOD-00 §4.5).
   it('stays under 90 % of the design body limit with 4 × 8 compositions', () => {
     const bytes = bodyOf(modularWorstCase());
+    expect(bytes).toBeLessThanOrEqual(Math.floor(LIMIT));
+  });
+
+  // MOD-7 7b: 4 compositions × 2 posed members add ~0.6 kB, inside the 3,223 B headroom above.
+  it('MOD-7 7b: stays under 90 % of the design body limit with 2 posed members in each of the 4 compositions', () => {
+    const scene = freeModulesWorstCase();
+    expect(scene.compositions!.flatMap((c) => c.modules).filter((m) => m.pose !== undefined)).toHaveLength(8);
+    const bytes = bodyOf(scene);
+    expect(bytes - bodyOf(modularWorstCase())).toBeLessThan(800);
     expect(bytes).toBeLessThanOrEqual(Math.floor(LIMIT));
   });
 });

@@ -186,3 +186,65 @@ it('an un-retyped item fixture validates identically to its pre-gating effective
     validateScene(historicalRoom, { ...scene, capturedEdits: undefined }, products),
   );
 });
+
+it('M9-1c: an edited captured object keeps its generatedModel', () => {
+  const generatedModel = { key: 'gen/0a1b2c3d-0000-4000-8000-000000000001/0a1b2c3d-0000-4000-8000-000000000002.glb', source: 'SAM3D' as const, fit: 'UNIFORM' as const };
+  const withModel = { ...room, capturedObjects: room.capturedObjects.map((o) => ({ ...o, generatedModel })) };
+  const scene = { ...emptyScene('room'), capturedEdits: [{ capturedId: 'a', colorHex: '#123456', move: { dx: 0.1, dz: 0, dRotationY: 0 } }] } as SceneDocument;
+  const edited = effectiveCapturedObjects(withModel, scene).find((o) => o.id === 'a');
+  expect(edited?.colorHex).toBe('#123456');
+  expect(edited?.generatedModel).toEqual(generatedModel);
+});
+
+describe('matcher products keep the overlaps their scanned boxes already had (M9-5)', () => {
+  const scan = RoomDocumentSchema.parse({
+    schemaVersion: 1,
+    source: 'CAPTURE',
+    originClass: 'A',
+    floorPolygon: [[0, 0], [8, 0], [8, 8], [0, 8]],
+    ceilingHeight: 3,
+    capturedObjects: [
+      { id: 'sofa', category: 'seating.sofa', width: 2, depth: 1, height: 0.9, position: { x: 2, y: 0, z: 2 }, rotationY: 0 },
+      // overlaps the sofa box by 0.3 m x 1 m in the scan itself
+      { id: 'arm', category: 'seating.sofa', width: 1, depth: 1, height: 0.9, position: { x: 3.2, y: 0, z: 2 }, rotationY: 0 },
+      { id: 'far', category: 'seating.sofa', width: 1, depth: 1, height: 0.9, position: { x: 6, y: 0, z: 6 }, rotationY: 0 },
+    ],
+  });
+  const dims = (w: number, d: number) => ({ productId: 'p', width: w, depth: d, height: 0.9, anchorType: 'FLOOR' as const });
+  const products = (id: string, w: number, d: number) => new Map([[id, { ...dims(w, d), productId: id }]]);
+  const placed = (id: string, origin: 'MATCH' | 'MANUAL', x = 2, z = 2): SceneDocument['items'][number] => ({
+    id: `item-${id}`, productId: id, assetVersion: 1, variantId: null, position: { x, y: 0, z }, rotationY: 0, anchor: 'FLOOR', origin,
+  });
+  const overlapsOf = (scene: SceneDocument, p: Map<string, ReturnType<typeof dims>>) =>
+    validateScene(scan, scene, p).issues.filter((i) => i.code === 'CAPTURED_OVERLAP' || i.code === 'ITEM_OVERLAP');
+  const scene = (items: SceneDocument['items'], edits: CapturedEdit[]): SceneDocument => ({ ...emptyScene('room'), items, capturedEdits: edits });
+
+  it('does not report the neighbour box the replaced scan box already overlapped', () => {
+    const s = scene([placed('p', 'MATCH')], [{ capturedId: 'sofa', replacedByItemId: 'item-p' }]);
+    expect(overlapsOf(s, products('p', 2, 1))).toEqual([]);
+    // a slightly smaller product overlaps less: still the scan's overlap
+    expect(overlapsOf(s, products('p', 1.9, 0.95))).toEqual([]);
+  });
+  it('still reports a product that overlaps the neighbour more than its box did', () => {
+    const s = scene([placed('p', 'MATCH')], [{ capturedId: 'sofa', replacedByItemId: 'item-p' }]);
+    const issues = overlapsOf(s, products('p', 2.6, 1));
+    expect(issues.map((i) => i.code)).toEqual(['CAPTURED_OVERLAP']);
+  });
+  it('still reports a product the user placed over the same neighbour, and a matcher product over a box it did not overlap', () => {
+    const manual = scene([placed('p', 'MANUAL')], [{ capturedId: 'sofa', replacedByItemId: 'item-p' }]);
+    expect(overlapsOf(manual, products('p', 2, 1)).map((i) => i.code)).toEqual(['CAPTURED_OVERLAP']);
+    const far = scene([placed('p', 'MATCH', 5.6, 6)], [{ capturedId: 'sofa', replacedByItemId: 'item-p' }]);
+    expect(overlapsOf(far, products('p', 2, 1)).map((i) => i.code)).toEqual(['CAPTURED_OVERLAP']);
+  });
+  it('does not report two matcher products whose scanned boxes already overlapped, but reports a new overlap', () => {
+    const items = [placed('p', 'MATCH'), placed('q', 'MATCH', 3.2, 2)];
+    const edits: CapturedEdit[] = [
+      { capturedId: 'sofa', replacedByItemId: 'item-p' },
+      { capturedId: 'arm', replacedByItemId: 'item-q' },
+    ];
+    const both = new Map([['p', dims(2, 1)], ['q', { ...dims(1, 1), productId: 'q' }]]);
+    expect(overlapsOf(scene(items, edits), both)).toEqual([]);
+    const bigger = new Map([['p', dims(2, 1)], ['q', { ...dims(1.8, 1), productId: 'q' }]]);
+    expect(overlapsOf(scene(items, edits), bigger).map((i) => i.code)).toEqual(['ITEM_OVERLAP']);
+  });
+});

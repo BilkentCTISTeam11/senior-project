@@ -1,3 +1,6 @@
+import { isHangingWall, structureCorners } from '@keyif/scene-engine';
+import type { RoomStructure, Vec2 } from '@keyif/scene-schema';
+
 export type WalkDir = 'f' | 'b' | 'l' | 'r' | 'tl' | 'tr' | 'run';
 
 export interface ScreenInput {
@@ -104,4 +107,12 @@ function notifyWalkInput(): void {
 
 function clamp(value: number): number {
   return Math.max(-1, Math.min(1, value));
+}
+
+/**
+ * Footprints the walker collides with: columns and full-height interior walls. A hanging wall (P3-2g-i) keeps at least
+ * 1.80 m of headroom under it, so the walker passes beneath.
+ */
+export function walkObstacles(structures: readonly RoomStructure[] | undefined): Vec2[][] {
+  return (structures ?? []).filter((s) => !isHangingWall(s)).map((s) => structureCorners(s));
 }

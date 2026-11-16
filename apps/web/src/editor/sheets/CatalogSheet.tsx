@@ -38,6 +38,8 @@ interface Props {
   allowsAnchor?: 'FLOOR' | 'WALL' | 'CEILING' | 'SURFACE';
   /** Replace mode only (60-E): what is being replaced. With a category the sheet opens on its size equivalents. */
   reference?: EquivalentReference;
+  /** CV2-21c: add mode scoped to one layer of a curtain rail: the pick hangs on that layer (`addCurtainToLayer`), with the family member that fits. */
+  layer?: { railId: string; layer: number };
   /**
    * Task 66-A: the placed host item whose guests are being chosen. Only products it can carry are listed (a soft host:
    * its guest categories; `carriesItems`: every surface product); in add mode the pick goes on that host (`addOnTop`).
@@ -111,6 +113,7 @@ export function CatalogSheet({
   replaceTarget,
   allowsAnchor,
   reference,
+  layer,
   hostFilter,
 }: Props) {
   const { t } = useTranslation();
@@ -185,9 +188,18 @@ export function CatalogSheet({
     mountable: mountable || undefined,
     pageSize: 40,
   };
-  const products = useInfiniteProducts(query, { ...CATALOG_CACHE, enabled: !showSimilar && !branchPending });
+  // MOD-8: the add list (where MOD-4 offers the configurator) shows one card per modular series; replace, add-on-top and the
+  // "similar" view keep single modules.
+  const collapseSeries = mode === 'add' && !addingOnTop;
+  const products = useInfiniteProducts(query, {
+    ...CATALOG_CACHE,
+    enabled: !showSimilar && !branchPending,
+    collapseSeries,
+  });
   const kitchenEnabled = useEditorStore((s) => s.customFurnitureEnabled && !s.readOnly);
   const addItem = useEditorStore((s) => s.addItem);
+  const addCurtainToLayer = useEditorStore((s) => s.addCurtainToLayer);
+  const layerCount = useEditorStore((s) => s.scene?.curtainRails?.find((r) => r.id === layer?.railId)?.layers?.length ?? 1);
   const addBundle = useEditorStore((s) => s.addBundle);
   const collapseSheetAfterPick = useEditorStore((s) => s.collapseSheetAfterPick);
   const replaceCaptured = useEditorStore((s) => s.replaceCaptured);
@@ -247,6 +259,8 @@ export function CatalogSheet({
   // After a breadcrumb or "Tüm kataloğu göster" the activated control is gone; focus goes to the "Tüm katalog" tab, or
   // without tabs (add mode) to the new current crumb.
   const focusAfterShowAll = useRef(false);
+  // "Aramayı temizle" disappears with the empty state, so focus goes back to the search box.
+  const searchInput = useRef<HTMLInputElement>(null);
   useLayoutEffect(() => {
     if (!focusAfterShowAll.current) return;
     focusAfterShowAll.current = false;
@@ -280,6 +294,20 @@ export function CatalogSheet({
       return [];
     }
   };
+  /** CV2-21c: the other available, 3D SIZE-family members of a curtain (empty without a family or when the read fails). */
+  const curtainFamilyOf = async (product: EditorProduct): Promise<EditorProduct[]> => {
+    if (!product.familyId) return [];
+    try {
+      const family = await fetchFamily(product.id);
+      const ids = (family?.members ?? [])
+        // Only SIZE members (same colour and material) are candidates for the width fit: a colour sibling is not a size of this curtain.
+        .filter((m) => m.productId !== product.id && m.available && m.has3d && m.axis === 'SIZE')
+        .map((m) => m.productId);
+      return ids.length ? await fetchProductsBatch(ids) : [];
+    } catch {
+      return [];
+    }
+  };
   // `productId` is the card's product, or the member a swatch names: the sibling is fetched, rechecked and added itself.
   // MOD-4: a card of an ACTIVE modular system (its `modular` field, flag on) offers "Tek ürün ekle" or "Yapılandır"; no extra request.
   const modularEnabled = useEditorStore((s) => s.modularEnabled);
@@ -291,7 +319,9 @@ export function CatalogSheet({
     try {
       if (!plain && mode === 'add' && !addingOnTop && modular && useEditorStore.getState().modularEnabled) {
         rememberModularSlug({ id: modular.systemId, slug: modular.slug });
-        setModularChoice({ productId, slug: modular.slug });
+        // MOD-8: a series card stands for the whole system: it opens the configurator directly (no single/configure choice).
+        if (modular.series) useEditorStore.getState().openModularSheet({ mode: 'new', systemSlug: modular.slug });
+        else setModularChoice({ productId, slug: modular.slug });
         return;
       }
       const [full] = await fetchProductsBatch([productId]);
@@ -309,6 +339,8 @@ export function CatalogSheet({
         return;
       }
       if ((mode === 'replace' || addingOnTop) && full?.isBundle) { setNotice(t('editor.surface.bundleRefused')); return; }
+      // CV2-21c: a bundle is never hung on one layer (its curtain members would spread over the rail): refused like a full rail.
+      if (layer && full?.isBundle) { setNotice(t('editor.curtainRail.layers.full')); return; }
       if (addingOnTop && full && hostFilter) {
         if (!full.asset?.glbUrl) setNotice(t('editor.no3dModel'));
         else {
@@ -339,9 +371,20 @@ export function CatalogSheet({
           }
         } else {
           const result = replaceItem(replaceTarget.id, full);
-          if (result.ok) onClose();
-          else setNotice(t(result.reason));
+          if (result.ok) {
+            // Closing the sheet clears the placement notice; "the previous beam/optic was removed" (CV2-20) must outlive it, like the fallback size one.
+            const { placementNotice, placementNoticeParams, placementNoticeSeq } = useEditorStore.getState();
+            onClose();
+            if (placementNotice === 'editor.opticNotAccepted')
+              useEditorStore.setState({ placementNotice, placementNoticeParams, placementNoticeSeq: placementNoticeSeq + 1 });
+          } else setNotice(t(result.reason));
         }
+      } else if (full && layer) {
+        // CV2-21c: hung on the chosen layer, as the SIZE-family member that fits the layer span best (products are never scaled).
+        const members = await curtainFamilyOf(full);
+        const result = addCurtainToLayer(layer.railId, layer.layer, full, { familyMembers: members });
+        if (result.ok) afterAdd();
+        else setNotice(t(result.reason));
       } else if (full) {
         // CV2-04g (S2b): a recessed spot that does not fit at the drop point falls back to the largest smaller member of its
         // family; the siblings are read only for a recessed circle product (any other product is placed as before).
@@ -362,81 +405,97 @@ export function CatalogSheet({
     }
   };
 
-  const renderCard = (p: ProductCard) => (
-    <div
-      key={p.id}
-      data-product-id={p.id}
-      className="flex flex-col overflow-hidden rounded-xl bg-white ring-1 ring-ink-200 transition-shadow hover:ring-emerald-500"
-    >
-      <button
-        type="button"
-        disabled={atLimit || adding === p.id}
-        onClick={() => void add(p.id, false, p.modular ?? null)}
-        className="flex flex-col text-left disabled:opacity-50"
+  const renderCard = (p: ProductCard) => {
+    // MOD-8: a series card shows the system name, its module count and the lowest module price; no family swatches.
+    const series = p.modular?.series ?? null;
+    return (
+      <div
+        key={p.id}
+        data-product-id={p.id}
+        className="flex flex-col overflow-hidden rounded-xl bg-white ring-1 ring-ink-200 transition-shadow hover:ring-emerald-500"
       >
-        <div className="relative aspect-[4/3] bg-ink-100">
-          {p.thumbnailUrl && (
-            <img
-              src={p.thumbnailUrl}
-              alt=""
-              className="size-full object-cover"
-              loading="lazy"
-            />
-          )}
-          <div className="absolute right-1.5 top-1.5 flex flex-col items-end gap-1">
-            {p.has3d && (
-              <span className="rounded-md bg-ink-950/80 px-1.5 py-0.5 text-[10px] font-semibold text-ink-50">
-                3D
-              </span>
+        <button
+          type="button"
+          disabled={atLimit || adding === p.id}
+          onClick={() => void add(p.id, false, p.modular ?? null)}
+          className="flex flex-col text-left disabled:opacity-50"
+        >
+          <div className="relative aspect-[4/3] bg-ink-100">
+            {p.thumbnailUrl && (
+              <img
+                src={p.thumbnailUrl}
+                alt=""
+                className="size-full object-cover"
+                loading="lazy"
+              />
             )}
-            {p.anchorType === 'SURFACE' && (
-              <span className="rounded-md bg-white/90 px-1.5 py-0.5 text-[10px]">
-                {t('catalog.surfaceBadge')}
-              </span>
-            )}
-            {p.mountable && (
-              <span className="flex items-center gap-1 rounded-md bg-white/90 px-1.5 py-0.5 text-[10px] font-semibold text-ink-700">
-                <BrickWall className="size-3" aria-hidden />
-                {t('catalog.mountableBadge')}
-              </span>
-            )}
-            {p.modular && modularEnabled && (
-              <span data-testid="card-modular-badge" className="rounded-md bg-white/90 px-1.5 py-0.5 text-[10px] font-semibold text-ink-700">
-                {t('catalog.modularBadge')}
+            <div className="absolute right-1.5 top-1.5 flex flex-col items-end gap-1">
+              {p.has3d && (
+                <span className="rounded-md bg-ink-950/80 px-1.5 py-0.5 text-[10px] font-semibold text-ink-50">
+                  3D
+                </span>
+              )}
+              {p.anchorType === 'SURFACE' && (
+                <span className="rounded-md bg-white/90 px-1.5 py-0.5 text-[10px]">
+                  {t('catalog.surfaceBadge')}
+                </span>
+              )}
+              {p.mountable && (
+                <span className="flex items-center gap-1 rounded-md bg-white/90 px-1.5 py-0.5 text-[10px] font-semibold text-ink-700">
+                  <BrickWall className="size-3" aria-hidden />
+                  {t('catalog.mountableBadge')}
+                </span>
+              )}
+              {p.modular && modularEnabled && (
+                <span data-testid="card-modular-badge" className="rounded-md bg-white/90 px-1.5 py-0.5 text-[10px] font-semibold text-ink-700">
+                  {t('catalog.modularBadge')}
+                </span>
+              )}
+            </div>
+            {p.bundleItemCount > 0 && (
+              <span className="absolute left-1.5 top-1.5 rounded-md bg-emerald-600/90 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                {t('catalog.bundleBadge', { count: p.bundleItemCount })}
               </span>
             )}
           </div>
-          {p.bundleItemCount > 0 && (
-            <span className="absolute left-1.5 top-1.5 rounded-md bg-emerald-600/90 px-1.5 py-0.5 text-[10px] font-semibold text-white">
-              {t('catalog.bundleBadge', { count: p.bundleItemCount })}
-            </span>
-          )}
-        </div>
-        <div className="p-2">
-          <p className="line-clamp-2 text-[13px] font-medium leading-snug">{p.name}</p>
-          <p className="truncate text-xs text-ink-500">{p.vendor.companyName}</p>
-          <p className="mt-1 text-[13px] font-semibold">
-            {p.family && p.family.priceMin < p.family.priceMax
-              ? t('catalog.family.priceFrom', {
-                  price: formatPrice(p.family.priceMin, p.currency),
-                  suffix: trAblativeSuffix(p.family.priceMin),
-                })
-              : formatPrice(p.price, p.currency)}
-          </p>
-          <p className="text-[11px] text-ink-500">
-            {Math.round(p.width * 100)}×{Math.round(p.depth * 100)}×{Math.round(p.height * 100)}{' '}
-            cm
-          </p>
-        </div>
-      </button>
-      <CatalogSwatches
-        card={p}
-        disabled={atLimit}
-        busyId={adding}
-        onPick={(swatch) => void add(swatch.productId)}
-      />
-    </div>
-  );
+          <div className="p-2">
+            <p className="line-clamp-2 text-[13px] font-medium leading-snug">{series ? p.modular!.name : p.name}</p>
+            <p className="truncate text-xs text-ink-500">{p.vendor.companyName}</p>
+            <p className="mt-1 text-[13px] font-semibold">
+              {series
+                ? t('catalog.series.modulesFrom', {
+                    price: formatPrice(series.priceMin, series.currency),
+                    suffix: trAblativeSuffix(series.priceMin),
+                  })
+                : p.family && p.family.priceMin < p.family.priceMax
+                ? t('catalog.family.priceFrom', {
+                    price: formatPrice(p.family.priceMin, p.currency),
+                    suffix: trAblativeSuffix(p.family.priceMin),
+                  })
+                : formatPrice(p.price, p.currency)}
+            </p>
+            <p className="text-[11px] text-ink-500" data-testid={series ? 'card-series-modules' : undefined}>
+              {series ? (
+                t('catalog.series.modules', { count: series.moduleCount })
+              ) : (
+                <>
+                  {Math.round(p.width * 100)}×{Math.round(p.depth * 100)}×{Math.round(p.height * 100)} cm
+                </>
+              )}
+            </p>
+          </div>
+        </button>
+        {!series && (
+          <CatalogSwatches
+            card={p}
+            disabled={atLimit}
+            busyId={adding}
+            onPick={(swatch) => void add(swatch.productId)}
+          />
+        )}
+      </div>
+    );
+  };
 
   const views = ['similar', 'all'] as const;
   const choice = modularChoice && (
@@ -450,7 +509,14 @@ export function CatalogSheet({
     <>
     {choice}
     <Sheet
-      title={title ?? (mode === 'replace' ? t('editor.replaceProduct') : t('editor.catalog'))}
+      title={
+        title ??
+        (layer
+          ? t('editor.curtainRail.layers.pickTitle', { layer: t(`editor.curtainRail.layers.${layerNameKey(layerCount, layer.layer)}`) })
+          : mode === 'replace'
+            ? t('editor.replaceProduct')
+            : t('editor.catalog'))
+      }
       onClose={onClose}
       scrollRef={scrollRef}
     >
@@ -489,6 +555,7 @@ export function CatalogSheet({
         </div>
       )}
       <input
+        ref={searchInput}
         type="search"
         value={showSimilar ? similarQ : q}
         onChange={(e) =>
@@ -586,6 +653,7 @@ export function CatalogSheet({
       {replaceTarget?.kind === 'captured' && (
         <p className="mb-3 text-xs text-ink-500">{t('editor.capturedSurfaceNote')}</p>
       )}
+      {layer && <p className="mb-3 text-xs text-ink-500" data-testid="curtain-layer-hint">{t('editor.curtainRail.layers.orderHint')}</p>}
       {notice && (
         <p role="status" className="mb-3 text-xs text-warning-600">
           {notice}
@@ -613,9 +681,26 @@ export function CatalogSheet({
             )}
             <div className="grid grid-cols-2 gap-3 md:grid-cols-3">{items.map(renderCard)}</div>
             {products.data && !products.isPlaceholderData && items.length === 0 && (
-              <p className="text-ink-500">
-                {mountable ? t('catalog.emptyMountable') : t('catalog.emptyNo3d')}
-              </p>
+              q.trim() ? (
+                // A search with no hit names the term and offers a way back; the 3D/mountable texts mislead here.
+                <div data-testid="catalog-search-empty" className="text-ink-500">
+                  <p>{t(mountable ? 'catalog.noResultsForMountable' : 'catalog.noResultsFor', { q: q.trim() })}</p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNavigation({ ...navigation, q: '' });
+                      searchInput.current?.focus();
+                    }}
+                    className="mt-2 min-h-11 rounded-lg px-2 text-sm font-medium text-emerald-700 underline underline-offset-2 hover:text-emerald-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40"
+                  >
+                    {t('catalog.clearSearch')}
+                  </button>
+                </div>
+              ) : (
+                <p className="text-ink-500">
+                  {mountable ? t('catalog.emptyMountable') : t('catalog.emptyNo3d')}
+                </p>
+              )
             )}
             <p role="status" className="sr-only">
               {loadMore.added ? t('catalog.loadedMore', { count: loadMore.added }) : ''}
@@ -863,4 +948,10 @@ function CatalogSwatches({
       {more > 0 && <li className="px-1 text-xs font-medium text-ink-500">{t('catalog.family.more', { count: more })}</li>}
     </ul>
   );
+}
+
+/** The translation key (under `editor.curtainRail.layers`) of layer `k` of a rail of `n` layers, for the picker title. */
+function layerNameKey(n: number, k: number): string {
+  if (n >= 3) return ['back', 'middle', 'front'][k] ?? 'back';
+  return n === 2 ? ['backShort', 'frontShort'][k]! : 'single';
 }

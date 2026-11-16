@@ -1,5 +1,5 @@
 import { type CostSummary, type SurfaceCostLine, wallArea } from '@keyif/scene-engine';
-import { type MaterialRef, type PlacedItem, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
+import { isSkirtingBaseboard, type MaterialRef, type PlacedItem, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { type EditorProduct } from '../editor.api';
 import { sameJson, suggestionProblem } from './mergeProposal';
 import { type AiProposal, type AiSelection, type AiSlot, type AiSuggestion, type AiUnplaced, FINISHES_SLOT_ID } from './ai.types';
@@ -171,7 +171,8 @@ export function buildReview({ proposal, current, room, allowMove, products, drif
   }
 
   const wantsBoard = proposal.scene.baseboard;
-  if (wantsBoard && !sameJson(wantsBoard, current.baseboard)) {
+  // CV2-25 §9: a baseboard with skirting-v1 content or a `skirting/*` key is never changed by the AI: no row.
+  if (wantsBoard && !isSkirtingBaseboard(current.baseboard) && !sameJson(wantsBoard, current.baseboard)) {
     add({
       id: 'baseboard',
       kind: 'baseboard',

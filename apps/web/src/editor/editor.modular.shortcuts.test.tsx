@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { encodeComposeDraft } from '@keyif/scene-schema';
 import { editorKeydown } from './editorShortcuts';
 import { useEditorStore } from './editor.store';
-import { loadGroup, storedGroup, SYSTEM_ID } from './modularStore.fixtures';
+import { loadGroup, storedGroup, storedGroupWithOttoman, SYSTEM_ID } from './modularStore.fixtures';
 import { state } from './recessTestKit';
 import { useEditorIntents } from './usePlaceProduct';
 
@@ -65,6 +65,23 @@ describe('shortcuts while the configurator sheet is open (MOD-3 §3.4)', () => {
     state().cancelRemoveItem();
     editorKeydown(key({ key: 'd', metaKey: true }), vi.fn());
     expect(state().placementNotice).toBe('editor.modular.configureGroup');
+  });
+});
+
+describe('a selected ottoman (MOD-7 7b-3)', () => {
+  it('the arrow keys nudge and R turns the whole group, the ottoman included', () => {
+    loadGroup(storedGroupWithOttoman().scene);
+    state().select('o1');
+    const before = state().scene!.items.map((i) => [i.id, i.position.x] as const);
+    const arrow = key({ key: 'ArrowRight' });
+    editorKeydown(arrow, vi.fn());
+    expect(arrow.defaultPrevented).toBe(true);
+    for (const [id, x] of before) expect(state().scene!.items.find((i) => i.id === id)!.position.x).toBeCloseTo(x + 0.05, 6);
+    editorKeydown(key({ key: 'r' }), vi.fn());
+    const comp = state().scene!.compositions![0]!;
+    expect(comp.rotationY).toBeCloseTo(Math.PI / 12, 6);
+    expect(comp.modules.find((m) => m.itemId === 'o1')!.pose).toBeDefined();
+    expect(state().past).toHaveLength(2);
   });
 });
 

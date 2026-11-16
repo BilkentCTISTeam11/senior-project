@@ -4,12 +4,14 @@ import { normalizeCapture } from './normalizeCapture';
 import { scanHints, type ScanHint } from './scanHints';
 import type { CaptureMeta, CaptureResult, CaptureRoomInput, CaptureWarning } from './types';
 import { MAX_OPENINGS, validateCapturedOpenings } from '../rooms/configurator';
-import { editedOpening, splitCapturedOpening, type OpeningPatch, type OpeningSplit } from './openingEdits';
+import { editedOpening, mergeReviewOpenings, splitCapturedOpening, substituteEditedOpening, type OpeningPatch, type OpeningSplit } from './openingEdits';
 import type { CapturedOpening } from './openingEdits';
 import { rawScanHasColors } from './colors';
 import { deriveLevelCandidate, isLevelObject, type LevelState } from './levels';
 import { isStructureTrusted } from './structures';
-import { getCaptureKeyDef } from '@keyif/scene-schema';
+import { isPlacedCaptureObject } from './objectSource';
+import { effectiveOpeningKind, getCaptureKeyDef } from '@keyif/scene-schema';
+import { SURFACE_PICK_MAX, surfaceRows, type SurfacePick } from './surfaceLane';
 
 type CapturedObject = CaptureRoomInput['capturedObjects'][number];
 export interface ObjectCorrection { category: string; visible: boolean; confirm?: true; width?: number; depth?: number; height?: number }
@@ -34,6 +36,16 @@ interface CaptureState {
   name: string;
   roomId: string | null;
   saving: boolean;
+  /** M9-1f: one catalogue product per surface-lane class ("Masa/raf üstü"), keyed by `cls`. Memory only; part 2 hands them to the editor. */
+  surfacePicks: Record<string, SurfacePick>;
+  /** M9-1f: classes the user removed from the card. */
+  surfaceDismissed: string[];
+  /** M9-1f B1: the classes the card showed (slug and catalogue checks passed); only these rows may go into the `detectionSummary`. Recorded by the card, memory only. */
+  surfaceShown: string[];
+  /** M9-1f B1: the room was saved with a `detectionSummary` (an older API refuses it and the save retries without): only then are hand-off chips keyed. */
+  detectionSent: boolean;
+  /** M9-1f rev 3: the class whose items the review plan shows as numbered dots (one at a time). Memory only. */
+  surfaceFocus: string | null;
 }
 const empty: CaptureState = {
   level: null,
@@ -54,7 +66,14 @@ const empty: CaptureState = {
   name: '',
   roomId: null,
   saving: false,
+  surfacePicks: {},
+  surfaceDismissed: [],
+  surfaceShown: [],
+  detectionSent: false,
+  surfaceFocus: null,
 };
+/** Every meta rebuild below keeps the memory-only surface-lane rows (M9-1f): they are not part of an object or opening edit. */
+const keepSurface = (meta: CaptureMeta | null | undefined) => meta?.surfaceSuggestions ? { surfaceSuggestions: meta.surfaceSuggestions } : {};
 /** Memory-only review geometry and a reference to the account's native scan file. */
 export const useCaptureStore = create<CaptureState>(() => ({ ...empty }));
 export function discardCapture() {
@@ -105,7 +124,7 @@ function retypeObject(object: CapturedObject, key: string): CapturedObject | nul
   if (object.category === definition.key) return object;
   const next = { ...object, category: definition.key, source: object.source ?? 'ROOMPLAN', userCorrected: true };
   if (next.anchor && !definition.allowedAnchors.includes(next.anchor)) {
-    if (object.source === 'MANUAL') return null;
+    if (isPlacedCaptureObject(object)) return null;
     delete next.anchor;
   }
   return next;
@@ -118,14 +137,14 @@ export function applyObjectCorrection(index: number, draft: ObjectCorrection): '
   if (!input || roomId || saving || !Number.isInteger(index) || !original) return false;
   const retyped = draft.category === original.category ? original : retypeObject(original, draft.category);
   if (!retyped) return false;
-  const size = original.source === 'MANUAL' ? { width: draft.width ?? original.width, depth: draft.depth ?? original.depth, height: draft.height ?? original.height } : {};
+  const size = isPlacedCaptureObject(original) ? { width: draft.width ?? original.width, depth: draft.depth ?? original.depth, height: draft.height ?? original.height } : {};
   if (Object.entries(size).some(([key, n]) => !Number.isFinite(n) || n < (key === 'height' ? 0.01 : 0.05) || n > 10 || (key === 'height' && n > input.ceilingHeight))) return false;
   const resized = Object.entries(size).some(([key, value]) => original[key as 'width' | 'depth' | 'height'] !== value);
   if (retyped === original && !resized && original.visible === draft.visible && !draft.confirm) return 'unchanged';
   const height = size.height ?? original.height;
   const depthDelta = ((size.depth ?? original.depth) - original.depth) / 2;
   const position = { ...retyped.position };
-  if (original.source === 'MANUAL' && resized) {
+  if (isPlacedCaptureObject(original) && resized) {
     if (original.anchor === 'CEILING') position.y = input.ceilingHeight - height;
     if (original.anchor === 'WALL') {
       position.x += Math.sin(original.rotationY) * depthDelta;
@@ -145,15 +164,38 @@ export function applyObjectCorrection(index: number, draft: ObjectCorrection): '
 
 export function removeObject(index: number): boolean {
   const { input, roomId, saving, meta, objectEdited, structureOptOut, typeConfirmed, level } = useCaptureStore.getState();
-  if (!input || roomId || saving || !Number.isInteger(index) || input.capturedObjects[index]?.source !== 'MANUAL') return false;
+  if (!input || roomId || saving || !Number.isInteger(index) || !input.capturedObjects[index] || !isPlacedCaptureObject(input.capturedObjects[index])) return false;
   useCaptureStore.setState({
     input: { ...input, capturedObjects: input.capturedObjects.filter((_, i) => i !== index) },
-    meta: { openings: meta?.openings ?? [], objects: input.capturedObjects.flatMap((_, i) => i === index ? [] : [meta?.objects[i] ?? {}]) },
+    meta: { ...(meta?.frame ? { frame: meta.frame } : {}), ...keepSurface(meta), openings: meta?.openings ?? [], objects: input.capturedObjects.flatMap((_, i) => i === index ? [] : [meta?.objects[i] ?? {}]) },
     objectEdited: input.capturedObjects.flatMap((_, i) => i === index ? [] : [!!objectEdited[i]]),
     level: level?.sourceIndex === undefined ? level : level.sourceIndex === index
       ? { ...level, sourceIndex: undefined, enabled: false } : { ...level, sourceIndex: level.sourceIndex > index ? level.sourceIndex - 1 : level.sourceIndex },
     structureOptOut: input.capturedObjects.flatMap((_, i) => i === index ? [] : [!!structureOptOut[i]]),
     typeConfirmed: input.capturedObjects.flatMap((_, i) => i === index ? [] : [!!typeConfirmed[i]]),
+  });
+  return true;
+}
+
+/** Suggestions are memory-only `meta.objects[i].suggested` flags on DETECTOR boxes. */
+export function isSuggestedObject(meta: CaptureMeta | null | undefined, index: number): boolean {
+  return !!meta?.objects[index]?.suggested;
+}
+export function suggestedObjectIndices(meta: CaptureMeta | null | undefined, count: number): number[] {
+  return Array.from({ length: count }, (_, index) => index).filter((index) => isSuggestedObject(meta, index));
+}
+/** "Ekle": the box becomes an ordinary editable DETECTOR object. "Kaldır" is `removeObject`. */
+export function acceptSuggestions(indices: readonly number[]): boolean {
+  const { input, roomId, saving, meta } = useCaptureStore.getState();
+  if (!input || !meta || roomId || saving) return false;
+  const accepted = indices.filter((index) => Number.isInteger(index) && input.capturedObjects[index]?.source === 'DETECTOR' && isSuggestedObject(meta, index));
+  if (!accepted.length) return false;
+  useCaptureStore.setState({
+    meta: { ...meta, objects: meta.objects.map((entry, index) => {
+      if (!accepted.includes(index)) return entry;
+      const { suggested: _suggested, ...rest } = entry;
+      return rest;
+    }) },
   });
   return true;
 }
@@ -176,7 +218,7 @@ export function removeOpening(index: number): boolean {
   if (!input || roomId || saving || !Number.isInteger(index) || !input.openings[index]) return false;
   useCaptureStore.setState({
     input: { ...input, openings: input.openings.filter((_, i) => i !== index) },
-    meta: { objects: meta?.objects ?? [], openings: input.openings.flatMap((_, i) => i === index ? [] : [meta?.openings[i] ?? {}]) },
+    meta: { ...(meta?.frame ? { frame: meta.frame } : {}), ...keepSurface(meta), objects: meta?.objects ?? [], openings: input.openings.flatMap((_, i) => i === index ? [] : [meta?.openings[i] ?? {}]) },
     openingEdited: input.openings.flatMap((_, i) => i === index ? [] : [!!openingEdited[i]]),
   });
   return true;
@@ -191,7 +233,7 @@ export function splitOpening(index: number, split: OpeningSplit): boolean {
   useCaptureStore.setState({
     // Source remainder stays at its index; the new door follows it. Never re-sort.
     input: { ...input, openings: input.openings.flatMap((value, i) => i === index ? parts : [value]) },
-    meta: { objects: meta?.objects ?? [], openings: input.openings.flatMap((_, i) =>
+    meta: { ...(meta?.frame ? { frame: meta.frame } : {}), ...keepSurface(meta), objects: meta?.objects ?? [], openings: input.openings.flatMap((_, i) =>
       i === index ? [{ ...meta?.openings[i] }, { ...meta?.openings[i] }] : [meta?.openings[i] ?? {}]) },
     openingEdited: input.openings.flatMap((_, i) => i === index ? [true, true] : [!!openingEdited[i]]),
   });
@@ -200,17 +242,85 @@ export function splitOpening(index: number, split: OpeningSplit): boolean {
 
 /** Atomically commit a normalized sheet draft, preserving its explicit offset. */
 export function applyOpeningCorrection(index: number, draft: CapturedOpening, split?: OpeningSplit): boolean {
+  const { input } = useCaptureStore.getState();
+  if (!input) return false;
+  const parts = split ? splitCapturedOpening(input, draft, split) : [draft];
+  return !!parts && applyOpeningParts(index, parts);
+}
+
+/**
+ * The `OpeningEditor` `onApply` binding: replace opening `index` with one part (an edit) or two (a split). Confirming
+ * the shown kind marks it checked but not "edited"; a geometry or kind change marks it edited.
+ */
+export function applyOpeningParts(index: number, parts: readonly CapturedOpening[]): boolean {
   const { input, roomId, saving, meta, openingEdited } = useCaptureStore.getState();
   if (!input || roomId || saving || !Number.isInteger(index) || !input.openings[index]) return false;
-  if (split && input.openings.length >= MAX_OPENINGS) return false;
-  const parts = split ? splitCapturedOpening(input, draft, split) : [draft];
-  if (!parts || validateCapturedOpenings(input.floorPolygon, parts, input.ceilingHeight).some((issue) => issue.blocking)) return false;
-  const changed = !!split || Object.keys(draft).some((key) => !Object.is(draft[key as keyof CapturedOpening], input.openings[index]![key as keyof CapturedOpening]));
+  if (parts.length < 1 || parts.length > 2 || (parts.length === 2 && input.openings.length >= MAX_OPENINGS)) return false;
+  // The new parts are checked against every other opening too (P3-2f0: an overlap blocks), but only their own
+  // issues refuse the commit, as in the editor; an unrelated opening's problem is fixed on that opening.
+  const candidate = input.openings.flatMap((value, i) => i === index ? parts : [value]);
+  if (validateCapturedOpenings(input.floorPolygon, candidate, input.ceilingHeight)
+    .some((issue) => issue.blocking && issue.index >= index && issue.index < index + parts.length)) return false;
+  const original = input.openings[index]!, draft = parts[0]!;
+  const changed = parts.length > 1 || effectiveOpeningKind(draft) !== effectiveOpeningKind(original)
+    || [...new Set([...Object.keys(draft), ...Object.keys(original)])].some((key) => key !== 'kind'
+      && !Object.is(draft[key as keyof CapturedOpening], original[key as keyof CapturedOpening]));
   useCaptureStore.setState({
     input: { ...input, openings: input.openings.flatMap((value, i) => i === index ? parts.map((part) => ({ ...part })) : [value]) },
-    meta: { objects: meta?.objects ?? [], openings: input.openings.flatMap((_, i) =>
+    meta: { ...(meta?.frame ? { frame: meta.frame } : {}), ...keepSurface(meta), objects: meta?.objects ?? [], openings: input.openings.flatMap((_, i) =>
       i === index ? parts.map(() => ({ ...meta?.openings[i] })) : [meta?.openings[i] ?? {}]) },
     openingEdited: input.openings.flatMap((_, i) => i === index ? parts.map(() => changed || !!openingEdited[i]) : [!!openingEdited[i]]),
+  });
+  return true;
+}
+/**
+ * The `OpeningEditor` `onAdd` binding (P3-2f §5.3): appends an opening drawn in review. It has no RoomPlan meta or
+ * confidence, counts as edited, and its kind is written explicitly (checked). Refused at 20 openings or when it would
+ * not fit, be out of range or overlap another opening.
+ */
+export function addOpening(opening: CapturedOpening): boolean {
+  const { input, roomId, saving, meta, openingEdited } = useCaptureStore.getState();
+  if (!input || roomId || saving || input.openings.length >= MAX_OPENINGS) return false;
+  const { captureConfidence: _confidence, ...rest } = opening;
+  const added: CapturedOpening = { ...rest, kind: effectiveOpeningKind(opening) };
+  const candidate = [...input.openings, added];
+  if (validateCapturedOpenings(input.floorPolygon, candidate, input.ceilingHeight)
+    .some((issue) => issue.blocking && issue.index === input.openings.length)) return false;
+  useCaptureStore.setState({
+    input: { ...input, openings: candidate },
+    meta: { objects: meta?.objects ?? [], openings: [...input.openings.map((_, i) => meta?.openings[i] ?? {}), {}] },
+    openingEdited: [...input.openings.map((_, i) => !!openingEdited[i]), true],
+  });
+  return true;
+}
+
+/**
+ * The `OpeningEditor` `onMerge` binding (P3-2f §5.3): neighbours `a` and `b` become one opening at the lower index.
+ * `meta.openings` and `openingEdited` are rebuilt in the same update (R7). The merged opening has no RoomPlan confidence
+ * (§3.2); it keeps the manual mark meta when either part is a manual opening, as the 2f0 merge does.
+ */
+export function mergeOpenings(a: number, b: number, edited?: CapturedOpening & { id?: string }, original?: CapturedOpening & { id?: string }): boolean {
+  const { input, roomId, saving, meta, openingEdited } = useCaptureStore.getState();
+  if (!input || roomId || saving || !Number.isInteger(a) || !Number.isInteger(b)) return false;
+  let openings = input.openings;
+  if (edited) {
+    // P3-2f6c: the editor's draft replaces opening `a` first, in this same update. Only an overlap with `b` (which the
+    // merge resolves) may block it. With `original` (the opening the editor opened on), only while it is still at `a`.
+    const { id: _id, ...opening } = edited;
+    const substituted = substituteEditedOpening(input, openings, a, b, opening, original);
+    if (!substituted) return false;
+    openings = substituted.openings;
+  }
+  const result = mergeReviewOpenings(input, openings, a, b);
+  if (!result.ok) return false;
+  const lower = meta?.openings[result.index], higher = meta?.openings[result.removed];
+  const kept = { ...(!lower?.manual && higher?.manual ? higher : lower) };
+  delete kept.confidence;
+  useCaptureStore.setState({
+    input: { ...input, openings: result.openings },
+    meta: { objects: meta?.objects ?? [], openings: input.openings.flatMap((_, i) =>
+      i === result.index ? [kept] : i === result.removed ? [] : [meta?.openings[i] ?? {}]) },
+    openingEdited: input.openings.flatMap((_, i) => i === result.index ? [true] : i === result.removed ? [] : [!!openingEdited[i]]),
   });
   return true;
 }
@@ -238,4 +348,47 @@ export function updateLevel(patch: Partial<LevelState>): boolean {
   if (!current) return false;
   useCaptureStore.setState({ level: { ...current, ...patch } });
   return true;
+}
+
+/**
+ * M9-1f "Ekle" on a surface-lane row: one product per class, replacing the class's earlier pick. Refused (false) for a class that is not a
+ * visible row, after Save started, or when a ninth class would get a pick (the hand-off carries at most 8).
+ */
+export function setSurfacePick(cls: string, pick: SurfacePick): boolean {
+  const state = useCaptureStore.getState();
+  if (state.roomId || state.saving || !pick.productId || !surfaceRows(state).some((row) => row.cls === cls)) return false;
+  if (!(cls in state.surfacePicks) && Object.keys(state.surfacePicks).length >= SURFACE_PICK_MAX) return false;
+  useCaptureStore.setState({ surfacePicks: { ...state.surfacePicks, [cls]: { productId: pick.productId, name: pick.name } } });
+  return true;
+}
+/** "Kaldır" on a picked row's product: the row stays, the pick goes. */
+export function clearSurfacePick(cls: string): boolean {
+  const state = useCaptureStore.getState();
+  if (state.roomId || state.saving || !(cls in state.surfacePicks)) return false;
+  const { [cls]: _removed, ...rest } = state.surfacePicks;
+  useCaptureStore.setState({ surfacePicks: rest });
+  return true;
+}
+/** "Kaldır" on a row: the class leaves the card and its pick with it. */
+export function dismissSurfaceRow(cls: string): boolean {
+  const state = useCaptureStore.getState();
+  if (state.roomId || state.saving || state.surfaceDismissed.includes(cls) || !state.meta?.surfaceSuggestions?.some((row) => row.cls === cls)) return false;
+  const { [cls]: _removed, ...rest } = state.surfacePicks;
+  useCaptureStore.setState({ surfaceDismissed: [...state.surfaceDismissed, cls], surfacePicks: rest, ...(state.surfaceFocus === cls ? { surfaceFocus: null } : {}) });
+  return true;
+}
+
+/** M9-1f B1: the card reports the classes it shows (after its slug and catalogue checks); an unchanged list is not written. */
+export function setSurfaceShown(classes: readonly string[]): void {
+  const state = useCaptureStore.getState();
+  if (state.roomId || state.saving) return;
+  if (classes.length === state.surfaceShown.length && classes.every((cls, i) => cls === state.surfaceShown[i])) return;
+  useCaptureStore.setState({ surfaceShown: [...classes] });
+}
+
+/** M9-1f rev 3: show (or, with the same class again, hide) a row's items on the review plan. */
+export function setSurfaceFocus(cls: string | null): void {
+  const state = useCaptureStore.getState();
+  const next = cls && state.meta?.surfaceSuggestions?.some((row) => row.cls === cls && !state.surfaceDismissed.includes(cls)) && state.surfaceFocus !== cls ? cls : null;
+  if (next !== state.surfaceFocus) useCaptureStore.setState({ surfaceFocus: next });
 }

@@ -11,7 +11,9 @@ import {
   type CabinetMaterialKey,
   type MaterialSlot,
   type WorktopMaterialKey,
+  deltaE2000,
 } from '@keyif/scene-engine';
+import { type ColorHex } from '@keyif/scene-schema';
 
 export type SurfaceKind =
   | 'planks'
@@ -560,6 +562,24 @@ export function resolveCeilingKey(key?: string): string {
   return CEILING_MATERIALS.some((m) => m.key === key) || WALL_MATERIALS.some((m) => m.key === key)
     ? key!
     : DEFAULT_CEILING_KEY;
+}
+
+/**
+ * LV-8 ADR-1 §4.1: the library key an older client shows for a free colour: the built-in of the same surface class
+ * (`floor/*`, `wall/paint-*`, ceiling) nearest by CIEDE2000; the first of equal distance wins (library order).
+ */
+export function nearestBuiltinKey(colorHex: ColorHex, target: 'FLOOR' | 'WALL' | 'CEILING'): string {
+  const pool = target === 'FLOOR' ? FLOOR_MATERIALS : target === 'CEILING' ? CEILING_MATERIALS : WALL_MATERIALS.filter((m) => m.group === 'paint');
+  let best = pool[0]!;
+  let bestDelta = Infinity;
+  for (const material of pool) {
+    const delta = deltaE2000(colorHex, material.color as ColorHex);
+    if (delta < bestDelta) {
+      best = material;
+      bestDelta = delta;
+    }
+  }
+  return best.key;
 }
 
 export function materialByKey(key: string): MaterialDef {

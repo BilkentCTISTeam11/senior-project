@@ -315,8 +315,9 @@ it('CHECK_ERROR keys identify each failing target and rule without exception tex
     'CHECK_ERROR:object:first:OBJECT_ANCHOR',
     'CHECK_ERROR:object:second:OBJECT_INSIDE',
     'CHECK_ERROR:object:second:OBJECT_ANCHOR',
+    'CHECK_ERROR:room:room:OBJECT_OVERLAP',
   ]);
-  expect(errors.map((i) => i.target.id)).toEqual(['first', 'first', 'second', 'second']);
+  expect(errors.map((i) => i.target.id)).toEqual(['first', 'first', 'second', 'second', undefined]);
   expect(JSON.stringify(errors)).not.toContain('Private scan');
 });
 it('minting wall ids (CV3-01a) does not change the room capture fingerprint', () => {
@@ -324,4 +325,18 @@ it('minting wall ids (CV3-01a) does not change the room capture fingerprint', ()
   const walls = [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd' }];
   expect(roomCaptureFingerprint({ ...plain, walls })).toBe(roomCaptureFingerprint(plain));
   expect(roomCaptureFingerprint({ ...plain, walls, ceilingHeight: 2.9 })).not.toBe(roomCaptureFingerprint(plain));
+});
+it('LV-8a: display-only area keys (groupId, preset) do not change the room capture fingerprint; geometry does', () => {
+  const plain = room();
+  const area = { id: 'a', x: 0.5, z: 0.5, width: 1, depth: 1, elevation: 0.1 };
+  const base = { ...plain, raisedAreas: [area], ceilingAreas: [area] };
+  const grouped = {
+    ...plain,
+    raisedAreas: [{ ...area, groupId: 'g', preset: { kind: 'GRID', params: { n: 2 } } }],
+    ceilingAreas: [{ ...area, groupId: 'g' }],
+  };
+  expect(roomCaptureFingerprint(grouped)).toBe(roomCaptureFingerprint(base));
+  expect(roomCaptureFingerprint({ ...grouped, raisedAreas: [{ ...grouped.raisedAreas[0]!, width: 2 }] })).not.toBe(
+    roomCaptureFingerprint(base),
+  );
 });

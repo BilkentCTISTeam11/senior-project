@@ -5,7 +5,7 @@ import { EntitlementsService, FeatureNotInPlanException, QuotaExceededException 
 const month = new Date('2026-10-01T00:00:00Z');
 let freeAllowance = 3;
 const plan = (code = 'user_free') => ({
-  id: code, code, name: code, period: 'NONE', audience: 'END_USER', roomQuota: 1, designQuota: 1,
+  id: code, code, name: code, period: 'NONE', audience: 'END_USER', roomQuota: 1, buildingQuota: code === 'user_free' ? 0 : 3, designQuota: 1,
   placementQuota: 15, captureEnabled: false, aiEnabled: true,
   // AI-12 F5: premium monthly and annual are both 300 per UTC month, with per-plan daily attempts and cost cap.
   aiAllowance: code === 'user_free' ? freeAllowance : 300, variantsEnabled: true,
@@ -17,7 +17,7 @@ type Subscription = {
   aiAllowancePeriodStart: Date | null; plan: ReturnType<typeof plan>;
 };
 
-function fixture(options: { legacy?: boolean; role?: string; code?: string; remaining?: number; period?: Date | null; allowance?: number } = {}) {
+function fixture(options: { legacy?: boolean; role?: string; code?: string; remaining?: number; period?: Date | null; allowance?: number; roomUnits?: number; buildings?: number } = {}) {
   freeAllowance = options.allowance ?? 3;
   const currentPlan = plan(options.code);
   let subs: Subscription[] = options.legacy ? [] : [{
@@ -27,10 +27,18 @@ function fixture(options: { legacy?: boolean; role?: string; code?: string; rema
   }];
   let receipts: Receipt[] = [];
   let beforeWrite: ((rows: Subscription[]) => void) | undefined;
+  // P3-quota: `rooms.used` is one raw SQL count; the user lock is the other raw query. Two spies keep them apart.
+  const lock = vi.fn(async (_strings?: TemplateStringsArray, ..._values: unknown[]) => [{ id: 'u1' }]);
+  const roomUnits = vi.fn(async (_strings?: TemplateStringsArray, ..._values: unknown[]) => [{ n: options.roomUnits ?? 0 }]);
+  const order: string[] = [];
   const tx = {
-    $queryRaw: vi.fn(async (_strings?: TemplateStringsArray, ..._values: unknown[]) => [{ id: 'u1' }]),
+    $queryRaw: vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      if (strings.join('?').includes('FOR NO KEY UPDATE')) { order.push('lock'); return lock(strings, ...values); }
+      order.push('count'); return roomUnits(strings, ...values);
+    }),
     user: { findUniqueOrThrow: vi.fn(async () => ({ role: options.role ?? 'END_USER' })) },
-    room: { count: vi.fn(async () => 0) }, design: { count: vi.fn(async () => 0) },
+    design: { count: vi.fn(async () => 0) },
+    building: { count: vi.fn(async () => options.buildings ?? 0) },
     planDefinition: {
       findUnique: vi.fn(async ({ where }: { where: { code: string } }) => plan(where.code)),
       findFirstOrThrow: vi.fn(async () => currentPlan),
@@ -83,7 +91,7 @@ function fixture(options: { legacy?: boolean; role?: string; code?: string; rema
     return task;
   }) };
   return {
-    service: new EntitlementsService(db as unknown as PrismaService), tx, db, subs: () => subs, receipts: () => receipts,
+    service: new EntitlementsService(db as unknown as PrismaService), tx, db, lock, roomUnits, order, subs: () => subs, receipts: () => receipts,
     onBeforeWrite: (hook: ((rows: Subscription[]) => void) | undefined) => { beforeWrite = hook; },
   };
 }
@@ -99,8 +107,8 @@ describe('AI proposal allowance', () => {
     expect(results.map((e) => e.aiAllowanceRemaining)).toEqual([3, 3]);
     expect(f.tx.userSubscription.create).toHaveBeenCalledTimes(1);
     // S-2: the read is lock-free; the lock is taken before the re-read that decides whether to create.
-    expect(f.tx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(f.tx.userSubscription.findFirst.mock.invocationCallOrder.at(-1)!);
-    expect(f.tx.$queryRaw).toHaveBeenCalledTimes(2);
+    expect(f.lock.mock.invocationCallOrder[0]).toBeLessThan(f.tx.userSubscription.findFirst.mock.invocationCallOrder.at(-1)!);
+    expect(f.lock).toHaveBeenCalledTimes(2);
   });
 
   it('takes a plain lock-free read for the common case: no transaction, no lock, no write (S-2)', async () => {
@@ -110,7 +118,7 @@ describe('AI proposal allowance', () => {
     await f.service.assertUser('u1', 'room.create');
     expect(ent.aiAllowanceRemaining).toBe(2);
     expect(f.db.$transaction).not.toHaveBeenCalled();
-    expect(f.tx.$queryRaw).not.toHaveBeenCalled();
+    expect(f.lock).not.toHaveBeenCalled();
     expect(f.tx.userSubscription.update).not.toHaveBeenCalled();
     expect(f.tx.userSubscription.create).not.toHaveBeenCalled();
   });
@@ -119,24 +127,24 @@ describe('AI proposal allowance', () => {
     time(); const f = fixture({ legacy: true, role });
     await f.service.forUser('u1');
     expect(f.db.$transaction).not.toHaveBeenCalled();
-    expect(f.tx.$queryRaw).not.toHaveBeenCalled();
+    expect(f.lock).not.toHaveBeenCalled();
   });
 
   it('locks only to refresh a stale free month, and still locks for debits and plan switches (S-2)', async () => {
     time(); const f = fixture({ remaining: 0 });
     vi.setSystemTime(new Date('2026-11-01T00:00:00Z'));
     await f.service.forUser('u1');
-    expect(f.tx.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(f.lock).toHaveBeenCalledTimes(1);
     await f.service.consumeAiProposal('u1', context(), {});
-    expect(f.tx.$queryRaw).toHaveBeenCalledTimes(2);
+    expect(f.lock).toHaveBeenCalledTimes(2);
     await f.service.switchUserPlan('u1', 'user_free');
-    expect(f.tx.$queryRaw).toHaveBeenCalledTimes(3);
+    expect(f.lock).toHaveBeenCalledTimes(3);
   });
 
   it('serialises with FOR NO KEY UPDATE, which does not conflict with FK inserts (S-1)', async () => {
     time(); const f = fixture();
     await f.service.consumeAiProposal('u1', context(), {});
-    const sql = (f.tx.$queryRaw.mock.calls[0]![0] as unknown as string[]).join('?');
+    const sql = (f.lock.mock.calls[0]![0] as unknown as string[]).join('?');
     expect(sql).toContain('FOR NO KEY UPDATE');
     expect(sql).not.toMatch(/FOR UPDATE/);
   });
@@ -187,7 +195,7 @@ describe('AI proposal allowance', () => {
     time(); vi.setSystemTime(new Date('2026-10-31T23:59:59.999Z'));
     const f = fixture({ remaining: 0 });
     const afterLock = new Date('2026-11-01T00:00:00.001Z');
-    f.tx.$queryRaw.mockImplementationOnce(async () => {
+    f.lock.mockImplementationOnce(async () => {
       vi.setSystemTime(afterLock); return [{ id: 'u1' }];
     });
     await f.service.consumeAiProposal('u1', context(), {});
@@ -369,5 +377,76 @@ describe('AI room draft entitlement (AI-05)', () => {
   it.each(['ADMIN', 'VENDOR_USER'])('%s is refused even though the default plan has AI on (mirrors consumeAiProposal)', async (role) => {
     const f = fixture({ legacy: true, role });
     await expect(f.service.assertUser('u1', 'ai.room.draft')).rejects.toBeInstanceOf(FeatureNotInPlanException);
+  });
+});
+
+describe('room quota counts homes (P3-quota)', () => {
+  beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date('2026-10-29T12:00:00Z')); });
+  afterEach(() => vi.useRealTimers());
+
+  it('reports the home-based count as rooms.used and counts it with one SQL over homes, rooms without a space and live non-template rooms', async () => {
+    const f = fixture({ roomUnits: 4 });
+    expect((await f.service.forUser('u1')).rooms).toEqual({ used: 4, limit: 1 });
+    const sql = (f.roomUnits.mock.calls[0]![0] as unknown as string[]).join('?');
+    // P3-8a §8: a building counts as one unit, a home outside any building as one, a legacy home-less room as one.
+    expect(sql).toContain('count(DISTINCT COALESCE(bu.building_id, s.home_id, r.id))');
+    expect(sql).toContain('LEFT JOIN home_spaces s ON s.room_id = r.id');
+    expect(sql).toContain('LEFT JOIN building_units bu ON bu.home_id = s.home_id');
+    expect(sql).toContain('r.deleted_at IS NULL');
+    expect(sql).toContain('r.is_template = false');
+    expect(f.roomUnits.mock.calls[0]!.slice(1)).toEqual(['u1']);
+  });
+
+  it('assertRoomCreate locks the user inside the given transaction (no nested transaction), then counts, then passes below the limit', async () => {
+    const f = fixture({ roomUnits: 0 });
+    await expect(f.service.assertRoomCreate('u1', f.tx as never)).resolves.toBeUndefined();
+    expect(f.db.$transaction).not.toHaveBeenCalled();
+    expect(f.order).toEqual(['lock', 'count']);
+    expect((f.lock.mock.calls[0]![0] as unknown as string[]).join('?')).toContain('FOR NO KEY UPDATE');
+  });
+
+  it('assertRoomCreate throws the QUOTA_EXCEEDED of assertUser(room.create) at the limit, with used = units + 1', async () => {
+    const f = fixture({ roomUnits: 1 });
+    const error = await f.service.assertRoomCreate('u1', f.tx as never).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(QuotaExceededException);
+    expect((error as QuotaExceededException).getResponse()).toMatchObject({ code: 'QUOTA_EXCEEDED', action: 'room.create', used: 2, limit: 1 });
+    const advisory = await f.service.assertUser('u1', 'room.create').catch((e: unknown) => e);
+    expect((advisory as QuotaExceededException).getResponse()).toEqual((error as QuotaExceededException).getResponse());
+  });
+
+  it('assertRoomCreate with an unlimited plan never refuses', async () => {
+    const f = fixture({ roomUnits: 500 });
+    f.subs()[0]!.plan.roomQuota = null as never;
+    await expect(f.service.assertRoomCreate('u1', f.tx as never)).resolves.toBeUndefined();
+  });
+});
+
+describe('building quota (P3-8a §8)', () => {
+  beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date('2026-10-29T12:00:00Z')); });
+  afterEach(() => vi.useRealTimers());
+
+  it('the free plan refuses building.create (limit 0) with the QUOTA_EXCEEDED shape, under the user lock and no nested transaction', async () => {
+    const f = fixture({ buildings: 0 });
+    const error = await f.service.assertBuildingCreate('u1', f.tx as never).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(QuotaExceededException);
+    expect((error as QuotaExceededException).getResponse()).toMatchObject({ code: 'QUOTA_EXCEEDED', action: 'building.create', used: 1, limit: 0 });
+    expect(f.db.$transaction).not.toHaveBeenCalled();
+    expect(f.order[0]).toBe('lock');
+    const advisory = await f.service.assertUser('u1', 'building.create').catch((e: unknown) => e);
+    expect((advisory as QuotaExceededException).getResponse()).toEqual((error as QuotaExceededException).getResponse());
+  });
+
+  it('a premium plan allows 3 buildings: the third passes, the fourth is refused', async () => {
+    const two = fixture({ code: 'user_premium_monthly', buildings: 2 });
+    await expect(two.service.assertBuildingCreate('u1', two.tx as never)).resolves.toBeUndefined();
+    const three = fixture({ code: 'user_premium_monthly', buildings: 3 });
+    const error = await three.service.assertBuildingCreate('u1', three.tx as never).catch((e: unknown) => e);
+    expect((error as QuotaExceededException).getResponse()).toMatchObject({ action: 'building.create', used: 4, limit: 3 });
+  });
+
+  it('a downgrade (more buildings than the quota) blocks only the create: entitlements still read', async () => {
+    const f = fixture({ buildings: 2 });
+    await expect(f.service.forUser('u1')).resolves.toBeDefined();
+    await expect(f.service.assertBuildingCreate('u1', f.tx as never)).rejects.toBeInstanceOf(QuotaExceededException);
   });
 });

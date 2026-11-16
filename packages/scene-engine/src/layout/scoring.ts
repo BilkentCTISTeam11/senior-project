@@ -1,5 +1,5 @@
 import type { PlacedItem, SceneDocument, Vec2 } from '@keyif/scene-schema';
-import { CURTAIN_RAIL_STANDOFF, railAt, railForWindow, windowRailSpan } from '../curtainRails';
+import { CURTAIN_RAIL_STANDOFF, railAt, railForWindow, railLayerStandoff, windowRailSpan } from '../curtainRails';
 import { aabbOf, footprintCorners, placedItemRotationY } from '../geometry';
 import { pointInPolygon, polygonArea, wallsOf, type WallSegment } from '../polygon';
 import { footprintOf, productKind, type ProductDims, type ValidationResult } from '../validation';
@@ -179,7 +179,12 @@ export function curtainStrips(input: LayoutInput, relations: LayoutRelations): C
       wallIndex: wall.index,
       start: Math.min(span.start, centre - half),
       end: Math.max(span.end, centre + half),
-      reach: Math.max(CURTAIN_STRIP_M, CURTAIN_RAIL_STANDOFF + (dims ? dims.depth / 2 : 0)),
+      // CV2-21: a layered rail reaches as far as its frontmost layer: a curtain already there, or the one this solve adds on a free layer
+      // (auto order may take the front), so the strip is never shorter than where a curtain can hang. A rail without layers: the legacy line.
+      reach: Math.max(
+        CURTAIN_STRIP_M,
+        (rail.layers ? railLayerStandoff(rail, rail.layers.length - 1) : CURTAIN_RAIL_STANDOFF) + (dims ? dims.depth / 2 : 0),
+      ),
     });
   }
   byInput.set(input, strips);

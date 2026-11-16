@@ -101,6 +101,14 @@ it('builds the creation-page search: newRoom, with a valid place id kept', () =>
   expect(newRoomSearch(id)).toBe(`?newRoom=1&place=${id}`);
 });
 
+it('MOD-9d: the creation-page search keeps a configurator compose draft next to a valid place, within the length cap', () => {
+  expect(newRoomSearch(id, 'eyJ4IjoxfQ==')).toBe(`?newRoom=1&place=${id}&compose=eyJ4IjoxfQ%3D%3D`);
+  expect(newRoomSearch(id, null)).toBe(`?newRoom=1&place=${id}`);
+  expect(newRoomSearch(id, '')).toBe(`?newRoom=1&place=${id}`);
+  expect(newRoomSearch(id, 'a'.repeat(5000))).toBe(`?newRoom=1&place=${id}`);
+  expect(newRoomSearch('bad', 'abc')).toBe('?newRoom=1');
+});
+
 it('accepts only an available ceiling SPOT with a model as the default spot', () => {
   expect(usableDefaultSpot(spotProduct as never)).toBe(true);
   expect(usableDefaultSpot(undefined)).toBe(false);
@@ -230,6 +238,27 @@ it('places default spots before the account has loaded; the place step waits for
   expect(fetchProductsBatch).not.toHaveBeenCalled();
   expect(waiting.router.state.location.search).toBe(`?place=${id}`);
   waiting.unmount();
+});
+
+it('a WebView remount that still carries ?place= places the product again; the app therefore drops `place` after the first ready', async () => {
+  // Probe for M9-1f part 2 (repeat-on-reload): the page cannot tell a replayed source URL from a fresh intent, so the repeat is fixed host
+  // side (apps/mobile `useOneShotPlace`, tested there). The page keeps placing whenever the URL carries `place`.
+  account.data = { entitlements: { placementsPerDesign: { limit: null } } };
+  vi.mocked(fetchProductsBatch).mockResolvedValue([product as never]);
+  const first = await mount(`?place=${id}`);
+  await act(async () => {});
+  expect(addItem).toHaveBeenCalledTimes(1);
+  first.unmount();
+  useEditorStore.setState({ version: 2, scene: { ...emptyScene('r'), items: [{} as never] } });
+  const again = await mount(`?place=${id}`);
+  await act(async () => {});
+  expect(addItem).toHaveBeenCalledTimes(2);
+  again.unmount();
+  // Without `place` (the second WebView mount of the app) nothing is placed.
+  const clean = await mount('?perf=1');
+  await act(async () => {});
+  expect(addItem).toHaveBeenCalledTimes(2);
+  clean.unmount();
 });
 
 // ───────────── CV2-19 C: the shared new-room defaults (wall, floor, doors) ─────────────

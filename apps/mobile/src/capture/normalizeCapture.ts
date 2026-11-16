@@ -12,12 +12,16 @@ import {
   RoomDocumentSchema,
   roomPlanBaseKey,
   getCaptureKeyDef,
+  OpeningCaptureConfidenceSchema,
+  isEntranceOpening,
   type Vec2,
   type Vec3,
 } from '@keyif/scene-schema';
 import {
   CaptureNormalizationError,
+  MAX_DROPPED_ITEMS,
   type CaptureWarning,
+  type DroppedOpening,
   type CaptureElement,
   type CaptureResult,
   type CaptureRoomInput,
@@ -26,7 +30,10 @@ import {
   type CaptureAttributes,
 } from './types';
 import { normalizedColor, wallEdgeColors } from './colors';
-import { markSize, pickableCaptureKey } from './markDefaults';
+import { FLAT_DETECTED_KEYS, detectedMarkSize, markSize, pickableCaptureKey } from './markDefaults';
+import { normalizeSurfaceSuggestions } from './surfaceLane';
+import { isHarmlessCover, resolveOpeningOverlaps } from './openingOverlaps';
+import { placeInteriorWalls, type InteriorCandidate, type InteriorParent } from './interiorWalls';
 
 const attributeValues: Record<keyof CaptureAttributes, readonly string[]> = {
   chairType: ['dining', 'stool', 'swivel', 'unidentified'],
@@ -49,8 +56,11 @@ function sanitizeAttributes(value: CaptureAttributes | undefined): CaptureAttrib
   return entries.length ? Object.fromEntries(entries) : undefined;
 }
 
+const CLUSTER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const finite = (n: number) => Number.isFinite(n);
 const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
+/** A detected floor or ceiling box farther than this outside the floor polygon is dropped, not clamped (fixes C4). */
+export const DETECTED_OUTSIDE_MAX = 0.5;
 function checkMatrix(m: CaptureTransform) {
   if (m.length !== 16 || !m.every(finite)) throw new CaptureNormalizationError('INVALID_SCAN');
 }
@@ -203,12 +213,22 @@ export function normalizeCapture(raw: CaptureResult): {
   let openingsDropped = 0,
     objectsDropped = 0,
     sillsClamped = 0;
+  // P3-2f7d: what each counted opening drop was and why (the count stays the source of truth). P3-2g: an interior-wall
+  // candidate holds a `null` slot here until §4 decides; a kept one leaves no item.
+  const droppedOpenings: (DroppedOpening | null)[] = [];
+  const dropOpening = (type: DroppedOpening['type'], width: number, reason: DroppedOpening['reason'], diagnostics: Partial<DroppedOpening> = {}) => {
+    openingsDropped++;
+    droppedOpenings.push({ type, width: finite(width) ? width : null, reason, ...diagnostics });
+  };
+  const interiorCandidates: InteriorCandidate[] = [];
   const floors = raw.floors.map((f) => f.polygonCorners.map((p) => world(f.transform, p)));
   const corners = floors.reduce((largest, f) =>
     polygonArea(f.map((p) => [p.x, p.z])) > polygonArea(largest.map((p) => [p.x, p.z]))
       ? f
       : largest,
   );
+  // P3-2g §4.1: with v2, only the kept floor's story has interior-wall candidates.
+  const keptStory = raw.version === 2 ? raw.floors[floors.indexOf(corners)]?.story : undefined;
   if (floors.length > 1)
     warnings.push({ code: 'MULTIPLE_FLOORS', params: { count: floors.length } });
   if (corners.length < 3) throw new CaptureNormalizationError('INVALID_POLYGON');
@@ -291,21 +311,87 @@ export function normalizeCapture(raw: CaptureResult): {
       params: { min: ROOM_CEILING_MIN, max: ROOM_CEILING_MAX },
     });
   const walls = wallsOf(floorPolygon);
+  // P3-2f7d: why a scanned opening found no wall, for the next scan's diagnosis (stored, not shown).
+  const nearestEdge = (point: Vec2) => walls.filter((wall) => wall.length)
+    .reduce<{ wall: (typeof walls)[number]; distance: number } | null>((best, wall) => {
+      const distance = segmentDistance(point, wall.start, wall.end);
+      return !best || distance < best.distance ? { wall, distance } : best;
+    }, null);
+  const angleTo = (wall: (typeof walls)[number], direction: Vec2) => {
+    const magnitude = Math.hypot(direction[0], direction[1]);
+    if (!(magnitude > 0)) return undefined;
+    const cos = Math.min(1, Math.abs(wall.dir[0] * direction[0] + wall.dir[1] * direction[1]) / magnitude);
+    return Math.round(Math.acos(cos) * 180 / Math.PI);
+  };
+  const dropDiagnostics = (point: Vec2, direction: Vec2, parent: CaptureElement | undefined): Partial<DroppedOpening> => {
+    const edge = nearestEdge(point);
+    if (!edge) return {};
+    const angle = angleTo(edge.wall, direction);
+    let onBoundary: boolean | null = null;
+    if (parent) {
+      const parentPoint = project(centre(parent));
+      const parentEdge = nearestEdge(parentPoint);
+      const parentAngle = parentEdge ? angleTo(parentEdge.wall, rotate({ x: parent.transform[0], y: 0, z: parent.transform[2] })) : undefined;
+      onBoundary = !!parentEdge && parentEdge.distance <= 0.3 + 1e-6 && parentAngle !== undefined && parentAngle <= 10;
+    }
+    return { edgeDistance: Math.round(edge.distance * 100) / 100, ...(angle !== undefined ? { angle } : {}), onBoundary };
+  };
+  const story = (element: object) => 'story' in element ? element.story : undefined;
+  /** P3-2g §4.1: a raw wall in the room frame (centre, direction, length, top above the floor), if it has a size. */
+  const interiorParent = (parent: CaptureElement): InteriorParent | undefined => {
+    const parentDir = rotate({ x: parent.transform[0], y: 0, z: parent.transform[2] });
+    const parentMagnitude = Math.hypot(...parentDir);
+    const parentLength = parent.dimensions.x;
+    if (!(parentMagnitude > 0) || !finite(parentLength) || !(parentLength > 0)) return undefined;
+    const parentCentre = centre(parent);
+    const surface = parent as CaptureElement & { polygonCorners?: Vec3[]; curve?: unknown };
+    // §4.1: a stepped top (polygonCorners) counts at its lowest point above the wall's mid-height.
+    const tops = (surface.polygonCorners ?? []).map((corner) => corner?.y).filter((y): y is number => typeof y === 'number' && finite(y) && y > 0);
+    const top = tops.length ? Math.min(...tops) + parentCentre.y - floorY : parent.dimensions.y;
+    return {
+      key: parent.identifier, order: (raw.walls as CaptureElement[]).indexOf(parent), centre: project(parentCentre),
+      dir: [parentDir[0] / parentMagnitude, parentDir[1] / parentMagnitude], length: parentLength,
+      top: finite(top) ? top : 0, curved: !!surface.curve,
+    };
+  };
+  // P3-2g-g R1: every raw wall of the kept story that is not curved and reaches 0.8 × the ceiling may be a plain interior
+  // wall (the outline's own walls are clipped away in `placeInteriorWalls`); railings and half walls never are.
+  const interiorWalls = (raw.walls as CaptureElement[]).flatMap((wall) => {
+    if ((keptStory !== undefined && story(wall) !== keptStory) || wall.transform.length !== 16 || !wall.transform.every(finite)) return [];
+    const parent = interiorParent(wall);
+    return parent && !parent.curved && parent.top >= 0.8 * ceilingHeight - 1e-9 ? [parent] : [];
+  });
   const openingPairs: { opening: CaptureRoomInput['openings'][number]; meta: CaptureMeta['openings'][number] }[] = [];
+  let openingSourceIndex = 0;
   for (const [type, entries] of [
     ['DOOR', raw.doors],
     ['WINDOW', raw.windows],
     ['OPENING', raw.openings],
   ] as const) {
     for (const entry of entries) {
+      const sourceIndex = openingSourceIndex++;
       const width = entry.dimensions.x,
         height = entry.dimensions.y;
       if (![width, height].every((n) => finite(n) && n >= 0.3 && n <= 6)) {
-        openingsDropped++;
+        dropOpening(type, width, ![width, height].every(finite) ? 'INVALID_SIZE'
+          : Math.min(width, height) < 0.3 ? 'TOO_SMALL' : 'TOO_LARGE');
         continue;
       }
       const point = centre(entry),
         [x, z] = project(point);
+      const observedBase = point.y - height / 2 - floorY;
+      // E22g: the measured bottom is kept. Only sub-centimetre floor noise snaps to zero; a bottom further below the floor
+      // keeps its observed top (the opening is shortened, never enlarged) and is counted as SILLS_CLAMPED; a top above the
+      // ceiling is cut at the ceiling. Under the 0.30 m minimum nothing representable is left: dropped with a diagnostic.
+      const belowFloor = observedBase < -0.01;
+      const base = belowFloor || Math.abs(observedBase) <= 0.01 ? 0 : observedBase;
+      const top = Math.min(ceilingHeight, observedBase + height);
+      const openingHeight = Math.min(height, top - base);
+      if (!finite(base) || !finite(openingHeight) || openingHeight < 0.3 - 1e-9) {
+        dropOpening(type, width, 'INVALID_SIZE');
+        continue;
+      }
+      const sillClamped = belowFloor;
       const direction = rotate({ x: entry.transform[0], y: 0, z: entry.transform[2] });
       const magnitude = Math.hypot(...direction);
       const parent = raw.walls.find((w) => w.identifier === entry.parentIdentifier);
@@ -345,26 +431,44 @@ export function normalizeCapture(raw: CaptureResult): {
         match.along + width / 2 < 0 ||
         match.along - width / 2 > match.wall.length
       ) {
-        openingsDropped++;
+        const diagnostics = dropDiagnostics([x, z], direction, parent);
+        if (match) {
+          dropOpening(type, width, 'OFF_WALL', diagnostics);
+          continue;
+        }
+        // P3-2g §4: a NO_WALL opening is an interior-wall candidate, decided after the outer cut.
+        const sameStory = keptStory === undefined || (story(entry) === keptStory && !!parent && story(parent) === keptStory);
+        const parentInfo = parent && sameStory ? interiorParent(parent) : undefined;
+        interiorCandidates.push({
+          slot: droppedOpenings.length, sourceIndex, type, width, height: openingHeight, centre: [x, z], centreY: base + openingHeight / 2, sillClamped,
+          ...(raw.version === 2 && 'confidence' in entry ? { confidence: entry.confidence as InteriorCandidate['confidence'] } : {}),
+          noWall: { type, width, reason: 'NO_WALL', ...diagnostics },
+          ...(parentInfo ? { parent: parentInfo } : {}),
+        });
+        droppedOpenings.push(null);
         continue;
       }
-      const sillHeight = type === 'WINDOW' ? clamp(point.y - height / 2 - floorY, 0, 3) : 0;
-      if (type === 'WINDOW' && sillHeight !== point.y - height / 2 - floorY) sillsClamped++;
+      const sillHeight = base;
+      if (sillClamped) sillsClamped++;
       openingPairs.push({ opening: {
         type,
         width,
-        height,
+        height: openingHeight,
         sillHeight,
         offset: clamp(match.along - width / 2, 0, match.wall.length - width),
         wallIndex: match.wall.index,
         swing: 'NONE',
       }, meta: raw.version === 2 && 'confidence' in entry
-        ? { confidence: entry.confidence as CaptureMeta['openings'][number]['confidence'] } : {} });
+        ? { sourceIndices: [sourceIndex], confidence: entry.confidence as CaptureMeta['openings'][number]['confidence'] } : { sourceIndices: [sourceIndex] } });
     }
   }
   const capturedObjects: CaptureRoomInput['capturedObjects'] = [];
   const objectMeta: CaptureMeta['objects'] = [];
-  let marksDropped = 0;
+  // Detected boxes follow the RoomPlan objects, so the 150 cap drops suggestions first.
+  const detectedObjects: CaptureRoomInput['capturedObjects'] = [];
+  const detectedMeta: CaptureMeta['objects'] = [];
+  let marksDropped = 0,
+    detectedDropped = 0;
   const nearestWall = (point: Vec2) => walls.map((wall) => {
     const along = clamp((point[0] - wall.start[0]) * wall.dir[0] + (point[1] - wall.start[1]) * wall.dir[1], 0, wall.length);
     return { wall, along, distance: segmentDistance(point, wall.start, wall.end) };
@@ -381,17 +485,21 @@ export function normalizeCapture(raw: CaptureResult): {
     return candidates[0]?.p ?? null;
   };
   for (const mark of raw.version === 2 ? raw.marks ?? [] : []) {
+    // Payloads without `origin` are M8-19 manual marks. Detected boxes never count as dropped marks.
+    const detected = mark.origin === 'detected';
+    const drop = () => { if (detected) detectedDropped++; else marksDropped++; };
     const def = getCaptureKeyDef(mark.key);
     if (!pickableCaptureKey(mark.key) || !def?.allowedAnchors.includes(mark.anchor)
       || ({ WALL: 'wall', FLOOR: 'floor', CEILING: 'ceiling', SURFACE: '' })[mark.anchor] !== mark.surface
-      || !Array.isArray(mark.position) || mark.position.length !== 3 || !mark.position.every(finite)) {
-      marksDropped++; continue;
+      || !Array.isArray(mark.position) || mark.position.length !== 3 || !mark.position.every(finite)
+      || (detected && (mark.key === 'openings.glass_door' || !Array.isArray(mark.size) || mark.size.length !== 2 || !mark.size.every(finite)))) {
+      drop(); continue;
     }
     const [wx, wy, wz] = mark.position;
     const point = project({ x: wx, y: wy, z: wz });
     const nearest = nearestWall(point);
     const manualMeta = { manual: true as const, method: mark.method, reseated: mark.reseated };
-    if (mark.anchor === 'WALL' && nearest.distance > 0.3 + 1e-6) { marksDropped++; continue; }
+    if (mark.anchor === 'WALL' && nearest.distance > 0.3 + 1e-6) { drop(); continue; }
     if (mark.key === 'openings.glass_door') {
       const wall = nearest.wall;
       const existing = openingPairs.find(({ opening }) => opening.wallIndex === wall.index
@@ -427,7 +535,9 @@ export function normalizeCapture(raw: CaptureResult): {
       }
       continue;
     }
-    const size = markSize(mark.key, mark.anchor, ceilingHeight);
+    const size = detected && mark.size
+      ? detectedMarkSize(mark.key, mark.anchor, ceilingHeight, mark.size)
+      : markSize(mark.key, mark.anchor, ceilingHeight);
     let xz = point, rotationY = 0;
     const wallAttached = mark.anchor === 'WALL' || (mark.anchor === 'CEILING'
       && def.allowedAnchors.includes('WALL') && nearest.distance <= 0.3 + 1e-6);
@@ -436,21 +546,75 @@ export function normalizeCapture(raw: CaptureResult): {
       xz = [wall.start[0] + wall.dir[0] * along + wall.inwardNormal[0] * size.depth / 2,
         wall.start[1] + wall.dir[1] * along + wall.inwardNormal[1] * size.depth / 2];
       rotationY = Math.atan2(wall.inwardNormal[0], wall.inwardNormal[1]);
+    } else if (detected && mark.anchor === 'FLOOR' && FLAT_DETECTED_KEYS.includes(mark.key)) {
+      // A flat item (rug) is fused at its centre: it keeps its point and takes a near wall's yaw.
+      if (nearest.distance <= 0.3 + 1e-6) rotationY = Math.atan2(nearest.wall.inwardNormal[0], nearest.wall.inwardNormal[1]);
+    } else if (detected && mark.anchor === 'FLOOR') {
+      // An upright floor item is fused at its front-bottom edge (the box's bottom centre), so its centre lies half a
+      // depth further on: against a near wall, facing into the room, or else along the viewing direction.
+      const { wall, along, distance } = nearest;
+      const view = Array.isArray(mark.view) && mark.view.length === 2 && mark.view.every(finite)
+        ? rotate({ x: mark.view[0], y: 0, z: mark.view[1] }) : null;
+      const length = view ? Math.hypot(view[0], view[1]) : 0;
+      if (distance <= 0.3 + size.depth / 2 + 1e-6) {
+        xz = [wall.start[0] + wall.dir[0] * along + wall.inwardNormal[0] * size.depth / 2,
+          wall.start[1] + wall.dir[1] * along + wall.inwardNormal[1] * size.depth / 2];
+        rotationY = Math.atan2(wall.inwardNormal[0], wall.inwardNormal[1]);
+      } else if (view && length > 1e-6) {
+        xz = [point[0] + view[0] / length * size.depth / 2, point[1] + view[1] / length * size.depth / 2];
+      }
+    }
+    // A detected floor or ceiling box well beyond the floor (a lamp seen through the door) is not this room's: the clamp
+    // would pull it onto the boundary (fixes C4). Manual marks and wall boxes keep the clamp.
+    if (detected && (mark.anchor === 'FLOOR' || mark.anchor === 'CEILING') && !pointInPolygon(xz, floorPolygon)
+      && Math.min(...floorPolygon.map((p, i) => segmentDistance(xz, p, floorPolygon[(i + 1) % floorPolygon.length]!))) > DETECTED_OUTSIDE_MAX + 1e-6) {
+      drop(); continue;
     }
     const inside = clampPoint(xz);
-    if (!inside) { marksDropped++; continue; }
+    if (!inside) { drop(); continue; }
+    const position = { x: inside[0], z: inside[1], y: mark.anchor === 'FLOOR' ? 0 : mark.anchor === 'CEILING'
+      ? ceilingHeight - size.height : clamp(wy - floorY - size.height / 2, 0, ceilingHeight - size.height) };
+    if (detected) {
+      // No id (the server mints it) and no rawCategory (the classifier skips it).
+      detectedObjects.push({ ...(normalizedColor(mark.colorHex) ? { colorHex: normalizedColor(mark.colorHex) } : {}),
+        category: mark.key, source: 'DETECTOR', anchor: mark.anchor, ...size, position, rotationY, visible: true, userCorrected: false });
+      // `det:<clusterId>` ties the saved object to the GEN photos the phone took of that cluster (M9-1c2).
+      const clusterId = typeof mark.clusterId === 'string' && CLUSTER_ID.test(mark.clusterId) ? mark.clusterId.toLowerCase() : undefined;
+      // Native A1c (M9-1d): the mark's point lies inside, or within 0.15 m of, a live RoomPlan box; kept, but low tier.
+      const lowTier = mark.tier === 'low';
+      detectedMeta.push({ detected: true, suggested: true, method: mark.method, reseated: mark.reseated, ...(clusterId ? { sourceId: `det:${clusterId}` } : {}),
+        ...(lowTier ? { tier: 'low' as const, ...(mark.overlap === 'roomPlan' || mark.overlap === 'roomPlanEdge' ? { overlap: mark.overlap } : {}) } : {}) });
+      continue;
+    }
     capturedObjects.push({ ...(normalizedColor(mark.colorHex) ? { colorHex: normalizedColor(mark.colorHex) } : {}), category: mark.key, source: 'MANUAL', anchor: mark.anchor, ...size,
-      position: { x: inside[0], z: inside[1], y: mark.anchor === 'FLOOR' ? 0 : mark.anchor === 'CEILING'
-        ? ceilingHeight - size.height : clamp(wy - floorY - size.height / 2, 0, ceilingHeight - size.height) },
-      rotationY, visible: true, userCorrected: false });
+      position, rotationY, visible: true, userCorrected: false });
     objectMeta.push(manualMeta);
   }
-  const orderedOpenings = openingPairs.sort((a, b) => Number(!!b.meta.manual) - Number(!!a.meta.manual)
+  // P3-2f0: after the marks (which can add glass doors) and before the cut, so no overlap reaches the API.
+  const resolved = resolveOpeningOverlaps(openingPairs, walls);
+  marksDropped += resolved.dropped.filter(({ pair }) => pair.meta.manual).length;
+  // P3-2f7d: only a door or passage under a window is a loss; other covered openings count as merged (in `resolved`).
+  for (const { pair, byType } of resolved.dropped) {
+    if (!pair.meta.manual && !isHarmlessCover(pair.opening.type, byType)) dropOpening(pair.opening.type, pair.opening.width, 'COVERED');
+  }
+  const orderedOpenings = resolved.pairs.sort((a, b) => Number(!!b.meta.manual) - Number(!!a.meta.manual)
     || b.opening.width * b.opening.height - a.opening.width * a.opening.height);
   marksDropped += orderedOpenings.slice(20).filter((pair) => pair.meta.manual).length;
-  openingsDropped += orderedOpenings.slice(20).filter((pair) => !pair.meta.manual).length;
+  for (const pair of orderedOpenings.slice(20)) if (!pair.meta.manual) dropOpening(pair.opening.type, pair.opening.width, 'LIMIT');
   const keptOpenings = orderedOpenings.slice(0, 20);
-  const meta: CaptureMeta = { objects: objectMeta, openings: keptOpenings.map((pair) => pair.meta) };
+  // P3-2g §4.0: interior walls after the outer resolve and cut; the kept outer openings decide what a wall blocks.
+  const interior = placeInteriorWalls({
+    floorPolygon, ceilingHeight, openings: keptOpenings.map(({ opening }) => opening), candidates: interiorCandidates, walls: interiorWalls,
+  });
+  for (const candidate of interiorCandidates) {
+    const drop = interior.drops.get(candidate.slot);
+    if (drop) {
+      openingsDropped++;
+      droppedOpenings[candidate.slot] = drop;
+    }
+  }
+  sillsClamped += interior.sillsClamped;
+  const meta: CaptureMeta = { objects: objectMeta, openings: keptOpenings.map((pair) => pair.meta), structureOpeningSources: interior.structureOpeningSources };
   for (const [index, object] of raw.objects.entries()) {
     const { x: width, y: height, z: depth } = object.dimensions;
     if (
@@ -497,11 +661,35 @@ export function normalizeCapture(raw: CaptureResult): {
         : {}),
     });
   }
+  // Safety net (M9-1d A1c): a detector floor item whose footprint centre lies inside a RoomPlan box is low tier, never dropped.
+  // Flat keys (rugs) lie under furniture legitimately; walls and ceilings are not furniture footprints.
+  for (const [index, object] of detectedObjects.entries()) {
+    const entry = detectedMeta[index];
+    if (!entry || entry.tier || object.anchor !== 'FLOOR' || FLAT_DETECTED_KEYS.includes(object.category)) continue;
+    const inside = capturedObjects.some((other) => {
+      if (other.source !== 'ROOMPLAN') return false;
+      const dx = object.position.x - other.position.x, dz = object.position.z - other.position.z;
+      const cos = Math.cos(other.rotationY), sin = Math.sin(other.rotationY);
+      return Math.abs(dx * cos - dz * sin) <= other.width / 2 && Math.abs(dx * sin + dz * cos) <= other.depth / 2;
+    });
+    if (inside) { entry.tier = 'low'; entry.overlap = 'roomPlan'; }
+  }
+  capturedObjects.push(...detectedObjects);
+  meta.objects.push(...detectedMeta);
   marksDropped += meta.objects.slice(150).filter((entry) => entry.manual).length;
-  objectsDropped += meta.objects.slice(150).filter((entry) => !entry.manual).length;
+  detectedDropped += meta.objects.slice(150).filter((entry) => entry.detected).length;
+  objectsDropped += meta.objects.slice(150).filter((entry) => !entry.manual && !entry.detected).length;
   if (marksDropped) warnings.push({ code: 'MARKS_DROPPED', params: { count: marksDropped } });
+  if (detectedDropped) warnings.push({ code: 'DETECTED_DROPPED', params: { count: detectedDropped } });
   if (openingsDropped)
-    warnings.push({ code: 'OPENINGS_DROPPED', params: { count: openingsDropped } });
+    warnings.push({ code: 'OPENINGS_DROPPED', params: { count: openingsDropped, items: droppedOpenings.filter((item) => item !== null).slice(0, MAX_DROPPED_ITEMS) } });
+  if (resolved.merged + interior.merged)
+    warnings.push({ code: 'OPENINGS_MERGED', params: { count: resolved.merged + interior.merged } });
+  if (interior.structureOpenings.length)
+    warnings.push({ code: 'INTERIOR_OPENINGS', params: { count: interior.structureOpenings.length } });
+  // P3-2g-g A5: the interior walls kept, with or without openings.
+  if (interior.structures.length)
+    warnings.push({ code: 'INTERIOR_WALLS_FOUND', params: { count: interior.structures.length } });
   if (objectsDropped) warnings.push({ code: 'OBJECTS_DROPPED', params: { count: objectsDropped } });
   if (sillsClamped) warnings.push({ code: 'SILLS_CLAMPED', params: { count: sillsClamped } });
   const surfaceColors = {
@@ -513,8 +701,13 @@ export function normalizeCapture(raw: CaptureResult): {
     ...(Object.keys(surfaceColors).length ? { surfaceColors } : {}),
     ceilingHeight,
     floorPolygon,
-    openings: keptOpenings.map((pair) => pair.opening),
+    // P3-2f §3.2: RoomPlan's confidence also travels on the opening, since a home-capture room is saved before review.
+    openings: keptOpenings.map(({ opening, meta: openingMeta }) => openingMeta.confidence
+      && OpeningCaptureConfidenceSchema.safeParse(openingMeta.confidence).success
+      ? { ...opening, captureConfidence: openingMeta.confidence } : opening),
     capturedObjects: capturedObjects.slice(0, 150),
+    // P3-2g: scanned interior walls (hosts, then plain walls; ids `w-k`) and their openings (`so-i`); the server replaces both ids.
+    ...(interior.structures.length ? { structures: interior.structures, structureOpenings: interior.structureOpenings } : {}),
   };
   const classifications = classifyCapturedObjects(input.capturedObjects.map((object, index) => ({
     ...object, attributes: meta.objects[index]?.attributes,
@@ -523,7 +716,8 @@ export function normalizeCapture(raw: CaptureResult): {
     sections: raw.version === 2 ? raw.sections
       .filter((section) => section.story === raw.story && section.label !== 'unidentified')
       .map((section) => ({ label: section.label as Exclude<typeof section.label, 'unidentified'>, center: project(section.center) })) : [],
-    entrance: input.openings.find((opening) => opening.type === 'DOOR'),
+    // "First DOOR = entrance", without folding glazing (P3-2f4); a fresh scan has no kinds yet.
+    entrance: input.openings.find(isEntranceOpening),
   });
   classifications.forEach((classification, index) => {
     input.capturedObjects[index]!.category = classification.key;
@@ -539,5 +733,9 @@ export function normalizeCapture(raw: CaptureResult): {
     capturedObjects: input.capturedObjects.map((o, i) => ({ ...o, id: String(i) })),
   });
   if (!validated.success) throw new CaptureNormalizationError('INVALID_SCAN');
-  return { input, warnings, meta: { objects: meta.objects.slice(0, 150), openings: meta.openings } };
+  // P3-2 §4.2: the frame, so a gauged room placement can be expressed against the submitted polygon.
+  // M9-1f: the surface lane's rows ride in memory only; they are never marks, objects or part of the room document.
+  const surfaceSuggestions = normalizeSurfaceSuggestions(raw.version === 2 ? raw.surfaceSuggestions : undefined);
+  return { input, warnings, meta: { objects: meta.objects.slice(0, 150), openings: meta.openings, structureOpeningSources: meta.structureOpeningSources, frame: { rotation, minX, minZ, floorY },
+    ...(surfaceSuggestions.length ? { surfaceSuggestions } : {}) } };
 }

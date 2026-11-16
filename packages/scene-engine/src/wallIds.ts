@@ -56,33 +56,35 @@ export function reconcileWallIds(
 ): WallIdReconciliation {
   const known =
     oldWalls && oldWalls.length === oldPolygon.length ? oldWalls.map((wall) => wall.id) : [];
-  let ids: (string | null)[];
+  // LV-8k: the walls keep their other fields (`thickness`) with their id: ids are tracked as old-wall indices.
+  let kept: (number | null)[];
   if (sentIds) {
     if (sentIds.length !== newPolygon.length)
       throw new RangeError('Send exactly one wall id per polygon edge.');
-    const existing = new Set(known);
+    const existing = new Map(known.map((id, k) => [id, k] as const));
     const used = new Set<string>();
-    ids = sentIds.map((id) => {
-      if (!existing.has(id) || used.has(id)) return null;
+    kept = sentIds.map((id) => {
+      const k = existing.get(id);
+      if (k === undefined || used.has(id)) return null;
       used.add(id);
-      return id;
+      return k;
     });
   } else if (known.length === 0) {
-    ids = newPolygon.map(() => null);
+    kept = newPolygon.map(() => null);
   } else if (carriesByIndex(oldPolygon, newPolygon)) {
-    ids = [...known];
+    kept = known.map((_, k) => k);
   } else {
-    ids = unchangedEdgeIds(oldPolygon, known, newPolygon);
+    kept = unchangedEdgeIndices(oldPolygon, newPolygon);
   }
   const minted: string[] = [];
-  const walls = ids.map((id) => {
-    if (id !== null) return { id };
+  const walls = kept.map((k) => {
+    if (k !== null) return { ...oldWalls![k]!, id: known[k]! };
     const fresh = mint();
     minted.push(fresh);
     return { id: fresh };
   });
-  const kept = new Set(walls.map((wall) => wall.id));
-  const retired = (oldWalls ?? []).map((wall) => wall.id).filter((id) => !kept.has(id));
+  const keptIds = new Set(walls.map((wall) => wall.id));
+  const retired = (oldWalls ?? []).map((wall) => wall.id).filter((id) => !keptIds.has(id));
   return { walls, minted, retired };
 }
 
@@ -112,11 +114,10 @@ function edgeVector(polygon: readonly Vec2[], i: number): Vec2 {
   return [b[0] - a[0], b[1] - a[1]];
 }
 
-function unchangedEdgeIds(
+function unchangedEdgeIndices(
   oldPolygon: readonly Vec2[],
-  known: readonly string[],
   newPolygon: readonly Vec2[],
-): (string | null)[] {
+): (number | null)[] {
   const used = new Set<number>();
   return newPolygon.map((start, j) => {
     const end = newPolygon[(j + 1) % newPolygon.length]!;
@@ -128,7 +129,7 @@ function unchangedEdgeIds(
     );
     if (k < 0) return null;
     used.add(k);
-    return known[k]!;
+    return k;
   });
 }
 

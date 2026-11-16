@@ -1,29 +1,58 @@
 import { wallsOf } from '@keyif/scene-engine';
 import type { RoomOpening, Vec2 } from '@keyif/scene-schema';
-import { useState } from 'react';
-import { Modal, ScrollView, Text, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { colors } from '../theme';
 import { Button, Card, Field } from '../ui';
 import { formatLength, parseLength, SWINGS } from './configurator';
 import { MAX_FONT_SCALE } from '../ui/fontScale';
 
-export function LengthField({ label, value, onChange, testID }: { label: string; value: number; onChange: (value: number) => void; testID?: string }) {
+export function LengthField({ label, value, onChange, testID, syncKey, onFocus }: {
+  label: string; value: number; onChange: (value: number) => void; testID?: string;
+  /** A change shows `value` again without remounting the field (it keeps focus), e.g. after a ±5 cm step. */
+  syncKey?: number;
+  /** P3-2f7f: the opening editor ends mark mode when a field gets focus. */
+  onFocus?: () => void;
+}) {
   const { t, i18n } = useTranslation();
   const [text, setText] = useState(() => formatLength(value, i18n.language));
+  const synced = useRef(syncKey);
+  useEffect(() => {
+    if (synced.current === syncKey) return;
+    synced.current = syncKey;
+    setText(formatLength(value, i18n.language));
+  }, [syncKey, value, i18n.language]);
   return <Field maxFontSizeMultiplier={MAX_FONT_SCALE} label={label} testID={testID} keyboardType="decimal-pad" value={text} hint={t('configurator.metres', { value: formatLength(value, i18n.language) })}
+    onFocus={onFocus ? () => onFocus() : undefined}
     onChangeText={(next) => { setText(next); onChange(parseLength(next, i18n.language)); }}
     onBlur={() => { if (Number.isFinite(value)) setText(formatLength(value, i18n.language)); }} />;
 }
 
-export function Choice({ label, value, options, onSelect, testID }: { label: string; value: string; options: { value: string; label: string }[]; onSelect: (value: string) => void; testID?: string }) {
+export interface ChoiceOption { value: string; label: string; disabled?: boolean; /** Why it is disabled (VoiceOver hint). */ hint?: string }
+
+/** Options are radios (P3-2f §6); `selected` is the chosen option value, else the option whose label is `value`. */
+export function Choice({ label, value, options, onSelect, testID, selected, disabled }: { label: string; value: string; options: ChoiceOption[]; onSelect: (value: string) => void; testID?: string; selected?: string; disabled?: boolean }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   return <View style={{ gap: 4 }}><Text style={{ color: colors.ink[700] }}>{label}</Text>
-    <Button testID={testID} variant="secondary" block accessibilityLabel={`${value}, ${label}`} onPress={() => setOpen(true)}>{value}</Button>
+    <Button testID={testID} variant="secondary" block disabled={disabled} accessibilityLabel={`${value}, ${label}`} onPress={() => setOpen(true)}>{value}</Button>
     <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
-      <View style={{ flex: 1, justifyContent: 'center', padding: 24, backgroundColor: '#0008' }}><Card accessibilityViewIsModal style={{ maxHeight: '80%', gap: 12 }}>
-        <Text accessibilityRole="header">{label}</Text><ScrollView>{options.map((option) => <Button key={option.value} variant="ghost" block onPress={() => { onSelect(option.value); setOpen(false); }}>{option.label}</Button>)}</ScrollView>
+      <View style={{ flex: 1, justifyContent: 'center', padding: 24, backgroundColor: '#0008' }}>
+        {/* P3-2f7c: a tap outside the dialog closes it like "Vazgeç" (nothing is lost). Not an accessibility element. */}
+        <Pressable testID={testID ? `${testID}-scrim` : undefined} accessible={false} importantForAccessibility="no" style={StyleSheet.absoluteFill}
+          onPress={() => setOpen(false)} />
+        <Card accessibilityViewIsModal style={{ maxHeight: '80%', gap: 12 }}>
+        <Text accessibilityRole="header">{label}</Text><ScrollView><View testID={testID ? `${testID}-options` : undefined} accessibilityRole="radiogroup" accessibilityLabel={label}>{options.map((option) => <View key={option.value}>
+          <Button testID={testID ? `${testID}-option-${option.value}` : undefined}
+            variant="ghost" block accessibilityRole="radio" disabled={option.disabled} accessibilityHint={option.disabled ? option.hint : undefined}
+            accessibilityState={{ selected: selected === undefined ? option.label === value : option.value === selected }}
+            onPress={() => { onSelect(option.value); setOpen(false); }}>{option.label}</Button>
+          {/* The hint is spoken on the option; the visible line is for sighted users. */}
+          {option.disabled && option.hint && <Text testID={testID ? `${testID}-option-${option.value}-reason` : undefined}
+            accessibilityElementsHidden importantForAccessibility="no-hide-descendants" maxFontSizeMultiplier={MAX_FONT_SCALE}
+            style={{ color: colors.ink[700], paddingHorizontal: 16 }}>{option.hint}</Text>}
+        </View>)}</View></ScrollView>
         <Button variant="secondary" block onPress={() => setOpen(false)}>{t('common.cancel')}</Button>
       </Card></View>
     </Modal>

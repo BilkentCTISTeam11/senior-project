@@ -1,4 +1,3 @@
-#if DEBUG
 import Foundation
 import CoreImage
 import CoreML
@@ -103,12 +102,12 @@ final class DetectorArrayDecoder {
       var sum: Float = 0
       vDSP_sve(scores, 1, &sum, vDSP_Length(anchors * classes))
       if sum.isFinite {
-        return detectorDecodeBest(anchors: anchors, image: image, box: box) { a in
+        return detectorDecodeBest(anchors: anchors, image: image, box: box, best: { a in
           var value: Float = 0
           var index: vDSP_Length = 0
           vDSP_maxvi(scores + a * classes, 1, &value, &index, vDSP_Length(classes))
           return (Int(index), value)
-        }
+        }, second: { a, top in detectorSecondBest(classes: classes, excluding: top) { scores[a * classes + $0] } })
       }
     }
     return detectorDecode(anchors: anchors, classes: classes, image: image, box: box,
@@ -119,4 +118,3 @@ func detectorDecodeArrays(boxes: MLMultiArray, scores: MLMultiArray, classes: In
                           decoder: DetectorArrayDecoder = DetectorArrayDecoder()) -> [DetectorBox] {
   decoder.decode(boxes: boxes, scores: scores, classes: classes, image: image)
 }
-#endif

@@ -8,6 +8,9 @@ import { captureConsentRequiredVersion, hasActiveCaptureConsent, hasCurrentCaptu
 import { CAPTURE_CONSENT_TEXT_VERSION } from '../../i18n';
 import { useCaptureStore } from '../../capture/store';
 import { deleteRoomScans, usePurgeWithdrawnRoomScans } from '../../capture/rawScans';
+import { purgeHomeCaptures } from '../../capture/homeCaptureControl';
+import { DetectorConsentSettings } from '../../capture/DetectorConsentSettings';
+import { detectorConsentRowsShown } from '../../capture/DetectorConsentSettings';
 import { useSession } from '../../auth/session';
 import { capabilityClass } from '../../capabilities';
 import { useMe } from '../../api/client';
@@ -33,10 +36,13 @@ export default function Settings() {
     if (busy) return;
     setBusy(true);
     try {
-      if (ownerKey)
-        await deleteRoomScans(ownerKey, Date.now()).catch(() => {
-          if (useSession.getState().principal?.id === ownerKey) toast.show(t('common.error'));
-        });
+      if (ownerKey) {
+        const before = Date.now();
+        const results = await Promise.allSettled([deleteRoomScans(ownerKey, before), purgeHomeCaptures(ownerKey, before)]);
+        if (results.some((result) => result.status === 'rejected') && useSession.getState().principal?.id === ownerKey) {
+          toast.show(t('common.error'));
+        }
+      }
       if (useSession.getState().principal?.id !== ownerKey) return;
       await withdrawCaptureConsent();
       if (useSession.getState().principal?.id === ownerKey) {
@@ -68,6 +74,9 @@ export default function Settings() {
             title={t('settings.changePassword')}
             onPress={() => router.push('/settings/password')}
           />
+          {me.data?.role === 'END_USER' && (
+            <ListRow title={t('settings.deleteAccount')} onPress={() => router.push('/settings/delete-account')} />
+          )}
         </ListGroup>
         <Text accessibilityRole="header" style={{ color: colors.ink[700], fontWeight: typography.weights.semibold }}>
           {t('account.appSection')}
@@ -84,7 +93,7 @@ export default function Settings() {
             plain
           />
         </ListGroup>
-        {(activeConsent || showRawScans) && (
+        {(activeConsent || showRawScans || detectorConsentRowsShown(me.data)) && (
           <>
             <Text accessibilityRole="header" style={{ color: colors.ink[700], fontWeight: typography.weights.semibold }}>
               {t('capture.privacy')}
@@ -98,6 +107,7 @@ export default function Settings() {
                   onPress={() => setConfirm(true)}
                 />
               )}
+              <DetectorConsentSettings me={me.data} />
               {showRawScans && (
                 <ListRow
                   title={t('rawScans.title')}

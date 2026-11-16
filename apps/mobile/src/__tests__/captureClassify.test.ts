@@ -12,10 +12,11 @@ it.each([sampleScanV2, guidanceScan, classifiedGuidanceScan])('snapshots synthet
   expect(input.floorPolygon).toEqual([[0, 0], [5, 0], [5, 4], [0, 4]]);
   expect(input.ceilingHeight).toBe(raw.walls[0]!.dimensions.y);
   expect(input.openings).toHaveLength(3);
+  // P3-2f: RoomPlan's opening confidence is kept on the opening (the guidance fixtures report a low door).
   expect(input.openings).toEqual([
-    { type: 'DOOR', width: 0.9, height: 2.1, sillHeight: 0, offset: 0.55, wallIndex: 0, swing: 'NONE' },
-    { type: 'WINDOW', width: raw.windows[0]!.dimensions.x, height: 1.2, sillHeight: 1, offset: 2 - raw.windows[0]!.dimensions.x / 2, wallIndex: 1, swing: 'NONE' },
-    { type: 'WINDOW', width: 1.4, height: 1.2, sillHeight: 1, offset: 1.3, wallIndex: 2, swing: 'NONE' },
+    { type: 'DOOR', width: 0.9, height: 2.1, sillHeight: 0, offset: 0.55, wallIndex: 0, swing: 'NONE', captureConfidence: raw.doors[0]!.confidence },
+    { type: 'WINDOW', width: raw.windows[0]!.dimensions.x, height: 1.2, sillHeight: 1, offset: 2 - raw.windows[0]!.dimensions.x / 2, wallIndex: 1, swing: 'NONE', captureConfidence: 'high' },
+    { type: 'WINDOW', width: 1.4, height: 1.2, sillHeight: 1, offset: 1.3, wallIndex: 2, swing: 'NONE', captureConfidence: 'high' },
   ].sort((a, b) => b.width * b.height - a.width * a.height));
   expect(input.capturedObjects).toHaveLength(raw.objects.length);
   expect(warnings).toEqual([]);

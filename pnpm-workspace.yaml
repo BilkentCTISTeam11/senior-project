@@ -12,6 +12,8 @@ allowBuilds:
   sharp: true
   msgpackr-extract: true
   '@scarf/scarf': false
+  # CPU binaries ship inside the package; the install script only fetches optional CUDA libraries (not used by the matcher).
+  onnxruntime-node: false
 
 # pnpm 12 defaults to a minimum release age; these pinned versions are newer
 # than that window and were vetted by hand when the stack was chosen (2026-09-10).

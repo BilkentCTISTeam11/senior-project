@@ -12,7 +12,7 @@ export type RunDragRefusal = Extract<RunEditResult, { ok: false }>['reason'] | '
 export type RunDragResult = { ok: true; offsets: Map<string, number> } | { ok: false; reason: RunDragRefusal; obstacleId?: string };
 
 /** Whether a member of `height` / `moduleType` at `[t0, t1]` meets a blocking obstacle of its family. */
-export function obstacleHit(
+export function runObstacleHit(
   obstacles: readonly RunObstacle[],
   member: { moduleType: RunLayout['members'][number]['moduleType']; height: number },
   t0: number,
@@ -30,7 +30,7 @@ export function runDragCheck(layout: RunLayout, itemId: string, runOffset: numbe
   const moved = moveInRun(layout, itemId, runOffset);
   if (!moved.ok) return moved;
   const member = layout.members.find((m) => m.item.id === itemId)!;
-  const hit = obstacleHit(obstacles, member, runOffset, runOffset + member.width);
+  const hit = runObstacleHit(obstacles, member, runOffset, runOffset + member.width);
   if (hit) return { ok: false, reason: 'obstacle', obstacleId: hit.id };
   if (member.moduleType !== null) {
     const placed = layout.members.map((m) => {

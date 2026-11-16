@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { ChangeNote, CreditLink } from '../catalog/CreditLines';
+import { DETECTOR_MODEL_CREDITS } from '../capture/detectorCredits';
 import { CREDIT_SOURCES, CREDITS_PAGE_SIZE, isHttpUrl, useCatalogCredits, type CreditSource } from '../catalog/credits';
 import { colors, spacing, typography } from '../theme';
 import { AppBar, Button, Card, Chip, ChipRow, EmptyState, Screen, Spinner } from '../ui';
@@ -23,6 +24,14 @@ export default function CreditsScreen() {
     {credits.isPending ? <Spinner /> : credits.isError || !data ? <EmptyState title={t('common.error')} body={t('credits.error')} action={<Button onPress={() => { void credits.refetch(); }}>{t('common.retry')}</Button>} />
       : <ScrollView testID="credits-screen" contentContainerStyle={{ padding: spacing.gutter, gap: spacing[4], paddingBottom: spacing[12] }}>
         <Text style={small}>{t('credits.intro')}</Text>
+        <View testID="credits-detector" style={{ gap: spacing[2] }}>
+          <Text accessibilityRole="header" style={{ color: colors.ink[500], fontWeight: typography.weights.semibold }}>{t('credits.detectorTitle')}</Text>
+          <Text style={small}>{t('credits.detectorIntro')}</Text>
+          {DETECTOR_MODEL_CREDITS.map((credit) => <Card key={credit.id} style={{ gap: spacing[1] }}>
+            <Text style={{ color: colors.ink[950], fontWeight: typography.weights.semibold }}>{credit.author}</Text>
+            <Text style={small}>{t(credit.id === 'yolox' ? 'credits.detectorYolox' : 'credits.detectorCoco')} · <CreditLink href={credit.licenceUrl} context={credit.author}>{credit.licenceName}</CreditLink></Text>
+          </Card>)}
+        </View>
         <Text accessibilityRole="header" style={{ color: colors.ink[500], fontWeight: typography.weights.semibold }}>{t('credits.summary')}</Text>
         {data.groups.map((group) => <Card key={`${group.source}|${group.licenceId}|${group.licenceUrl}`} style={{ gap: spacing[1] }}>
           <Text style={{ color: colors.ink[950], fontWeight: typography.weights.semibold }}>{t(`credits.sources.${group.source}`)}</Text>

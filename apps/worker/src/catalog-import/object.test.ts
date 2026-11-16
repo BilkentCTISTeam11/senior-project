@@ -612,6 +612,7 @@ describe('CV2-16c1 contracts, latch and batch kinds (§4)', () => {
               'catalog_source_families',
               'product_surface_specs',
               'product_opening_specs',
+              'product_curtain_specs',
               'catalog_source_images',
               'catalog_source_textures',
               'products',

@@ -24,7 +24,7 @@ public class CapabilitiesModule: Module {
   public func definition() -> ModuleDefinition {
     Name("KeyifCapabilities")
     OnCreate {
-      DispatchQueue.global(qos: .utility).async { RoomScanStore.prune() }
+      DispatchQueue.global(qos: .utility).async { RoomScanStore.prune(); (try? HomeCaptureStore.standard())?.prune() }
       #if !targetEnvironment(simulator)
       let cache = self.objectCaptureSupportCache
       let initialize = {
@@ -35,7 +35,7 @@ public class CapabilitiesModule: Module {
       #endif
     }
     Function("isARSupported") { () -> Bool in ARWorldTrackingConfiguration.isSupported }
-    Events("onObjectReconstructionProgress")
+    Events("onObjectReconstructionProgress", "onHomeCaptureRoom", "onHomeCaptureLayout")
     AsyncFunction("cancelARQuickLook") { (promise: Promise) in
       guard permitsCapabilityEntry(self.activeOperation, cancelling: .ar) else {
         promise.reject("BUSY", "BUSY"); return
@@ -74,6 +74,58 @@ public class CapabilitiesModule: Module {
       self.startCapture(labels: labels, options: options, promise: promise)
     }.runOnQueue(.main)
 
+    // P3-2b home capture (docs/tasks/mobile/P3-2-multi-room-capture.md §3.4). Rejects INVALID_ARGUMENT, BUSY,
+    // UNSUPPORTED, CAMERA_DENIED, INTERRUPTED or STORAGE_FAILED before a session starts; once session.json exists
+    // it resolves {sessionId, rooms, endReason}.
+    AsyncFunction("startHomeCapture") { (labels: [String: String], options: [String: String], promise: Promise) in
+      MainActor.assumeIsolated { self.startHomeCapture(labels: labels, options: options, promise: promise) }
+    }.runOnQueue(.main)
+    // Expo's default serial queue; the files are the source of truth, the events only nudges. Every input is
+    // validated (owner key, canonical UUID session id, whitelisted file name) and rejects INVALID_ARGUMENT.
+    AsyncFunction("listHomeCaptures") { (ownerKey: String, promise: Promise) in
+      homeCaptureFileWork(promise) { try $0.list(ownerKey) }
+    }
+    AsyncFunction("readHomeCaptureFile") { (ownerKey: String, sessionId: String, name: String, promise: Promise) in
+      homeCaptureFileWork(promise) { try $0.read(ownerKey, sessionId: sessionId, name: name) }
+    }
+    AsyncFunction("writeHomeCaptureLedger") { (ownerKey: String, sessionId: String, json: String, promise: Promise) in
+      homeCaptureFileWork(promise) { try $0.writeLedger(ownerKey, sessionId: sessionId, json: json); return nil }
+    }
+    AsyncFunction("markHomeCaptureUploaded") { (ownerKey: String, sessionId: String, index: Double, ids: [String: String], promise: Promise) in
+      homeCaptureFileWork(promise) {
+        guard let index = homeCaptureIndex(index) else { throw HomeCaptureStoreError.invalidArgument }
+        try $0.markUploaded(ownerKey, sessionId: sessionId, index: index, ids: ids)
+        return nil
+      }
+    }
+    AsyncFunction("deleteHomeCapture") { (ownerKey: String, sessionId: String, promise: Promise) in
+      homeCaptureFileWork(promise) { try $0.delete(ownerKey, sessionId: sessionId); return nil }
+    }
+    // Consent withdrawal purge (privacy review P5): a running scan of the same owner inside the cutoff is interrupted
+    // first, so its session is not left on disk; the store also deletes a still-active session on release.
+    AsyncFunction("deleteAllHomeCaptures") { (ownerKey: String, beforeEpochMs: Double?, promise: Promise) in
+      MainActor.assumeIsolated {
+        guard (try? homeCaptureValidateOwner(ownerKey)) != nil else { promise.reject("INVALID_ARGUMENT", "INVALID_ARGUMENT"); return }
+        if let beforeEpochMs, !beforeEpochMs.isFinite { promise.reject("INVALID_ARGUMENT", "INVALID_ARGUMENT"); return }
+        self.homeCapture?.interruptForPurge(ownerKey: ownerKey, beforeEpochMs: beforeEpochMs)
+        homeCaptureFileWork(promise) { try $0.deleteAll(ownerKey, beforeEpochMs: beforeEpochMs); return nil }
+      }
+    }.runOnQueue(.main)
+    // The detector model store is a single-flight actor; these never block or fail a capture. The request carries a
+    // presigned link: it is validated natively and never logged or echoed back.
+    AsyncFunction("ensureDetectorModel") { (request: [String: Any]) async -> [String: Any] in
+      guard let request = DetectorModelRequest(request) else {
+        return DetectorModelStatus(state: .error, code: "INVALID_REQUEST").json
+      }
+      return await DetectorModelStore.shared.ensure(request).json
+    }
+    AsyncFunction("detectorModelStatus") { () async -> [String: Any] in
+      await DetectorModelStore.shared.status().json
+    }
+    AsyncFunction("clearDetectorModel") { () async in
+      await DetectorModelStore.shared.clear()
+    }
+
     // Expo's default serial queue handles file work independently of the capture operation.
     AsyncFunction("listRoomScans") { (ownerKey: String, promise: Promise) in
       do { promise.resolve(try RoomScanStore.list(ownerKey)) }
@@ -87,6 +139,11 @@ public class CapabilitiesModule: Module {
       do { try RoomScanStore.stripRoomScanColors(ownerKey, id: id); promise.resolve() }
       catch { promise.reject((error as? RoomScanStoreError)?.code ?? "NOT_FOUND", "Room scan colours unavailable") }
     }
+    // M9-3c: removes only the detector block and lane rows of one raw scan (the scan itself stays).
+    AsyncFunction("stripRoomScanDetector") { (ownerKey: String, id: String, promise: Promise) in
+      do { try RoomScanStore.stripRoomScanDetector(ownerKey, id: id); promise.resolve() }
+      catch { promise.reject((error as? RoomScanStoreError)?.code ?? "NOT_FOUND", "Room scan detector data unavailable") }
+    }
     AsyncFunction("deleteRoomScan") { (ownerKey: String, id: String, promise: Promise) in
       do { try RoomScanStore.delete(ownerKey, id: id); promise.resolve() }
       catch { promise.reject((error as? RoomScanStoreError)?.code ?? "NOT_FOUND", "Room scan unavailable") }
@@ -94,6 +151,27 @@ public class CapabilitiesModule: Module {
     AsyncFunction("deleteRoomScans") { (ownerKey: String, beforeEpochMs: Double?, promise: Promise) in
       do { try RoomScanStore.deleteAll(ownerKey, beforeEpochMs: beforeEpochMs); promise.resolve() }
       catch { promise.reject((error as? RoomScanStoreError)?.code ?? "NOT_FOUND", "Room scans unavailable") }
+    }
+
+    // M9-1b1 object-crop sidecar (test accounts behind ROOM_DETECTOR). Never part of a raw scan, its share or upload.
+    AsyncFunction("objectCropStats") { (ownerKey: String, scanId: String, promise: Promise) in
+      do { promise.resolve(try RoomCropStore.stats(base: RoomCropStore.supportDirectory(), ownerKey: ownerKey, scanId: scanId)) }
+      catch { promise.reject((error as? RoomScanStoreError)?.code ?? "NOT_FOUND", "Object crops unavailable") }
+    }
+    AsyncFunction("deleteObjectCrops") { (ownerKey: String, promise: Promise) in
+      do { try RoomCropStore.removeOwner(base: RoomCropStore.supportDirectory(), ownerKey: ownerKey); promise.resolve() }
+      catch { promise.reject((error as? RoomScanStoreError)?.code ?? "NOT_FOUND", "Object crops unavailable") }
+    }
+
+    // M9-1b3 crop upload: one stored crop's bytes (base64, sha256, size) for the flagged upload. Read only.
+    AsyncFunction("readObjectCrop") { (ownerKey: String, scanId: String, file: String, promise: Promise) in
+      do { promise.resolve(try RoomCropReader.read(base: RoomCropStore.supportDirectory(), ownerKey: ownerKey, scanId: scanId, file: file)) }
+      catch { promise.reject((error as? RoomScanStoreError)?.code ?? "NOT_FOUND", "Object crop unavailable") }
+    }
+
+    // M9-1c2-a: GEN photos upload on an unmetered Wi-Fi path only.
+    AsyncFunction("isOnWifi") { (promise: Promise) in
+      NetworkProbe.isOnWifi { promise.resolve($0) }
     }
 
     Function("getObjectCaptureSupport") { () -> String in self.objectCaptureSupportCache.value }
@@ -178,11 +256,33 @@ public class CapabilitiesModule: Module {
       }
     }.runOnQueue(.main)
 
+    #if DEBUG
+    // P3-1 multi-room probe: registered only in Debug builds (docs/tasks/mobile/P3-1-multi-room-probe.md).
+    AsyncFunction("startMultiRoomProbe") { (labels: [String: String], options: [String: String], promise: Promise) in
+      MainActor.assumeIsolated { self.startMultiRoomProbe(labels: labels, options: options, promise: promise) }
+    }.runOnQueue(.main)
+    // Expo's default serial queue: reading run files never blocks the main thread.
+    AsyncFunction("listMultiRoomProbes") { (promise: Promise) in
+      guard let root = try? MultiRoomProbeStore.root() else { promise.resolve([[String: Any]]()); return }
+      promise.resolve(MultiRoomProbeStore.list(in: root))
+    }
+    AsyncFunction("deleteMultiRoomProbes") { (promise: Promise) in
+      guard permitsCapabilityEntry(self.activeOperation) else { promise.reject("BUSY", "BUSY"); return }
+      guard let root = try? MultiRoomProbeStore.root() else { promise.resolve(); return }
+      if MultiRoomProbeStore.deleteAll(in: root) == 0 { promise.resolve() }
+      else { promise.reject("NOT_FOUND", "Some probe runs could not be deleted") }
+    }.runOnQueue(.main)
+    #endif
+
     OnDestroy {
       DispatchQueue.main.async {
         self.finishCapture(.failure("INTERRUPTED"))
         self.arPreview?.finish(code: "INTERRUPTED")
         MainActor.assumeIsolated {
+          self.homeCapture?.interrupt()
+          #if DEBUG
+          self.multiRoomProbe?.interrupt()
+          #endif
           #if !targetEnvironment(simulator)
           self.objectCapture?.interrupt()
           self.reconstruction?.cancel(code: "INTERRUPTED")
@@ -192,9 +292,67 @@ public class CapabilitiesModule: Module {
     }
   }
 
+  private var homeCapture: HomeCapturePresenter?
+
+  @MainActor private func startHomeCapture(labels: [String: String], options: [String: String], promise: Promise) {
+    let ownerKey = options["ownerKey"] ?? ""
+    guard (try? homeCaptureValidateOwner(ownerKey)) != nil, let sessionId = homeCaptureSessionId(options["sessionId"] ?? ""),
+      let homeName = homeCaptureHomeName(options["homeName"] ?? "") else {
+      promise.reject("INVALID_ARGUMENT", "INVALID_ARGUMENT"); return
+    }
+    guard permitsCapabilityEntry(activeOperation) else { promise.reject("BUSY", "BUSY"); return }
+    guard RoomCaptureSession.isSupported else { promise.reject("UNSUPPORTED", "UNSUPPORTED"); return }
+    guard let store = try? HomeCaptureStore.standard() else { promise.reject("STORAGE_FAILED", "STORAGE_FAILED"); return }
+    // A session id is used once.
+    guard (try? store.sessionFolder(ownerKey, sessionId: sessionId)) == nil else {
+      promise.reject("INVALID_ARGUMENT", "INVALID_ARGUMENT"); return
+    }
+    activeOperation = .homeCapture
+    let operation = HomeCapturePresenter(presenter: { [weak self] in self?.appContext?.utilities?.currentViewController() })
+    homeCapture = operation
+    operation.start(labels: labels, ownerKey: ownerKey, sessionId: sessionId, homeName: homeName, store: store,
+                    onEvent: { [weak self] name, body in self?.sendEvent(name, body) }) { [weak self, weak operation] outcome in
+      if let self, self.homeCapture === operation { self.homeCapture = nil; self.activeOperation = nil }
+      switch outcome {
+      case .finished(let result): promise.resolve(result)
+      case .failure(let code): promise.reject(code, code)
+      }
+    }
+  }
+
   #if DEBUG
+  private var multiRoomProbe: MultiRoomProbePresenter?
+
+  @MainActor private func startMultiRoomProbe(labels: [String: String], options: [String: String], promise: Promise) {
+    guard permitsCapabilityEntry(activeOperation) else { promise.reject("BUSY", "BUSY"); return }
+    guard RoomCaptureSession.isSupported else { promise.reject("UNSUPPORTED", "UNSUPPORTED"); return }
+    activeOperation = .multiRoomProbe
+    let operation = MultiRoomProbePresenter(presenter: { [weak self] in self?.appContext?.utilities?.currentViewController() })
+    multiRoomProbe = operation
+    // P3-1b §7: the detector runs only to measure thermal/memory/battery; ANE only (anything else is off).
+    let detectorMode: RoomDetectorMode = options["detector"] == RoomDetectorMode.ane.rawValue ? .ane : .off
+    let detectorClasses = detectorMode == .off ? nil : detectorClassesFromJSON(options["detectorClasses"])
+    // P3-1c §5.1: start with an exterior segment, and the dev-only preview overlay (default off).
+    let exteriorOptions = MultiRoomProbeExteriorOptions(startWithExterior: options["startWith"] == "exterior",
+                                                        overlay: options["overlay"] == "1")
+    operation.start(labels: labels, presentFallback: options["presentFallback"] == "1", detectorMode: detectorMode,
+                    detectorClasses: detectorClasses, exteriorOptions: exteriorOptions) { [weak self, weak operation] outcome in
+      if let self, self.multiRoomProbe === operation { self.multiRoomProbe = nil; self.activeOperation = nil }
+      switch outcome {
+      case .finished(let result): promise.resolve(result)
+      case .failure(let code): promise.reject(code, code)
+      }
+    }
+  }
+
+  #endif
+
   private var roomDetectorMode: RoomDetectorMode = .off
   private var roomDetectorClasses: [RoomDetectorClass]?
+  private var roomDetectorVersion: String?
+  /// M9-1f: JS passes "1" only when the account has OBJECT_PHOTOS (and the flag); with the detector off it is ignored.
+  private var roomSurfaceCrops = false
+  #if DEBUG
   private var roomProbeSetup: RoomProbeSetup = .off
   #endif
 
@@ -223,9 +381,13 @@ public class CapabilitiesModule: Module {
     if let json = options["markKeys"], let data = json.data(using: .utf8), data.count <= 65536 {
       roomMarkKeys = (try? JSONDecoder().decode([RoomMarkKey].self, from: data)) ?? []
     }
-    #if DEBUG
-    roomDetectorMode = RoomDetectorMode(rawValue: options["detector"] ?? "off") ?? .off
+    roomDetectorMode = RoomDetectorMode(option: options["detector"])
     roomDetectorClasses = roomDetectorMode == .off ? nil : detectorClassesFromJSON(options["detectorClasses"])
+    roomDetectorKeyLimits = roomDetectorMode == .off ? [:] : detectorKeyLimitsFromJSON(options["detectorKeyLimits"])
+    roomDetectorVersion = options["detectorVersion"]
+    if let version = roomDetectorVersion, !detectorVersionValid(version) { roomDetectorMode = .off; roomDetectorClasses = nil }
+    roomSurfaceCrops = roomDetectorMode != .off && options["surfaceCrops"] == "1"
+    #if DEBUG
     roomProbeSetup = RoomProbeSetup(rawValue: options["probe"] ?? "off") ?? .off
     #endif
     capturePromise = promise
@@ -247,6 +409,7 @@ public class CapabilitiesModule: Module {
   }
 
   private var roomMarkKeys: [RoomMarkKey] = []
+  private var roomDetectorKeyLimits: [String: Int] = [:]
 
   private func presentCapture(labels: [String: String], ownerKey: String) {
     // Expo's scene-aware utility chooses the current controller. Never use a global root window.
@@ -270,13 +433,15 @@ public class CapabilitiesModule: Module {
       }
       #if DEBUG
       let host = MainActor.assumeIsolated {
-        RoomCaptureHost(labels: labels, ownerKey: ownerKey, markKeys: self.roomMarkKeys, probeSetup: self.roomProbeSetup, detectorMode: self.roomDetectorMode, detectorClasses: self.roomDetectorClasses) { [weak self] outcome in
+        RoomCaptureHost(labels: labels, ownerKey: ownerKey, markKeys: self.roomMarkKeys, probeSetup: self.roomProbeSetup, detectorMode: self.roomDetectorMode, detectorClasses: self.roomDetectorClasses,
+                        detectorVersion: self.roomDetectorVersion, detectorKeyLimits: self.roomDetectorKeyLimits, surfaceCrops: self.roomSurfaceCrops) { [weak self] outcome in
           self?.finishCapture(outcome)
         }
       }
       #else
       let host = MainActor.assumeIsolated {
-        RoomCaptureHost(labels: labels, ownerKey: ownerKey, markKeys: self.roomMarkKeys) { [weak self] outcome in
+        RoomCaptureHost(labels: labels, ownerKey: ownerKey, markKeys: self.roomMarkKeys, detectorMode: self.roomDetectorMode,
+                        detectorClasses: self.roomDetectorClasses, detectorVersion: self.roomDetectorVersion, detectorKeyLimits: self.roomDetectorKeyLimits, surfaceCrops: self.roomSurfaceCrops) { [weak self] outcome in
           self?.finishCapture(outcome)
         }
       }
@@ -339,5 +504,13 @@ public class CapabilitiesModule: Module {
     } else {
       dismiss()
     }
+  }
+}
+
+private func homeCaptureFileWork(_ promise: Promise, _ work: (HomeCaptureStore) throws -> Any?) {
+  do { promise.resolve(try work(HomeCaptureStore.standard())) }
+  catch {
+    let code = (error as? HomeCaptureStoreError)?.code ?? "STORAGE_FAILED"
+    promise.reject(code, code)
   }
 }

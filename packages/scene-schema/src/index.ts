@@ -22,6 +22,7 @@ import {
 } from './configPrimitives';
 import { CompositionSchema, MODULAR_LIMITS } from './modular';
 import { PARAM_MAX_M } from './paramSpec';
+import { DESIGN_ZONES_MAX, DESIGN_ZONE_ID, isKnownDesignKind } from './designZones';
 
 export * from './configPrimitives';
 export * from './modular';
@@ -51,6 +52,67 @@ export type AnchorType = z.infer<typeof AnchorTypeSchema>;
 
 export const OpeningTypeSchema = z.enum(['DOOR', 'WINDOW', 'OPENING']);
 export type OpeningType = z.infer<typeof OpeningTypeSchema>;
+
+/**
+ * Finer opening kind (P3-2f). `type` stays the geometry / rendering class; `kind` refines it and must be
+ * allowed for that type. Absent means "not checked"; there is no UNKNOWN kind.
+ */
+export const OpeningKindSchema = z.enum([
+  'DOOR', 'SLIDING_DOOR', 'WINDOW', 'FIXED_GLAZING', 'FOLDING_GLAZING', 'PASSAGE',
+]);
+export type OpeningKind = z.infer<typeof OpeningKindSchema>;
+
+/** RoomPlan confidence levels stored on scanned openings. */
+export const OpeningCaptureConfidenceSchema = z.enum(['high', 'medium', 'low']);
+export type OpeningCaptureConfidence = z.infer<typeof OpeningCaptureConfidenceSchema>;
+
+const OPENING_KIND_TYPES: Readonly<Record<OpeningKind, readonly OpeningType[]>> = Object.freeze({
+  DOOR: ['DOOR'],
+  SLIDING_DOOR: ['DOOR'],
+  WINDOW: ['WINDOW'],
+  FIXED_GLAZING: ['WINDOW'],
+  FOLDING_GLAZING: ['DOOR', 'WINDOW'],
+  PASSAGE: ['OPENING'],
+});
+
+/** Capture registry key per kind; null where the registry has none yet (catalogue task decides). */
+export const OPENING_KIND_REGISTRY_KEY: Readonly<Record<OpeningKind, string | null>> = Object.freeze({
+  DOOR: 'openings.door',
+  SLIDING_DOOR: 'openings.sliding_door',
+  WINDOW: 'openings.window',
+  FIXED_GLAZING: null,
+  FOLDING_GLAZING: null,
+  PASSAGE: 'openings.opening',
+});
+
+/** True when `kind` may refine an opening of `type`. */
+export function kindAllowed(kind: OpeningKind, type: OpeningType): boolean {
+  return OPENING_KIND_TYPES[kind]?.includes(type) ?? false;
+}
+
+const DEFAULT_OPENING_KIND: Readonly<Record<OpeningType, OpeningKind>> = Object.freeze({
+  DOOR: 'DOOR',
+  WINDOW: 'WINDOW',
+  OPENING: 'PASSAGE',
+});
+
+/** The stored kind when it fits the type, else the type's default kind (lenient read). */
+export function effectiveOpeningKind(opening: { type: OpeningType; kind?: OpeningKind | null }): OpeningKind {
+  return opening.kind && kindAllowed(opening.kind, opening.type) ? opening.kind : DEFAULT_OPENING_KIND[opening.type];
+}
+
+/**
+ * "First DOOR = entrance" (P3-2f4): a DOOR may be the room's entrance unless its effective kind is folding glazing.
+ * A sliding door still is one. (Fixed glazing is never allowed on a DOOR, so it needs no branch.)
+ */
+export function isEntranceOpening(opening: { type: OpeningType; kind?: OpeningKind | null }): boolean {
+  return opening.type === 'DOOR' && effectiveOpeningKind(opening) !== 'FOLDING_GLAZING';
+}
+
+/** The index of the room's entrance: the first `isEntranceOpening`, else −1. */
+export function entranceOpeningIndex(openings: readonly { type: OpeningType; kind?: OpeningKind | null }[]): number {
+  return openings.findIndex(isEntranceOpening);
+}
 
 /**
  * Door swing, seen from inside the room looking at the wall.
@@ -91,6 +153,10 @@ export const RoomOpeningSchema = z.object({
   /** Distance from the wall's start vertex to the opening's left edge, metres. */
   offset: z.number().nonnegative(),
   swing: SwingDirectionSchema.default('NONE'),
+  /** Finer kind; must fit `type` on write (API), ignored at read time when it does not (`effectiveOpeningKind`). */
+  kind: OpeningKindSchema.optional(),
+  /** RoomPlan's confidence for a scanned opening; absent for drawn, added or merged ones. */
+  captureConfidence: OpeningCaptureConfidenceSchema.optional(),
 });
 export type RoomOpening = z.infer<typeof RoomOpeningSchema>;
 
@@ -111,6 +177,19 @@ export const SurfaceColorsSchema = z.object({
   walls: z.array(z.object({ wallIndex: z.number().int().nonnegative(), colorHex: ColorHexSchema })).max(40).optional(),
 });
 
+/**
+ * M9-1c: a generated GLB for a captured object. Server-owned: no input DTO accepts it. `key` is a bucket key, never a
+ * URL; the API adds `url` (ASSET_PUBLIC_URL + key) on the way out, so `url` is response-only and never stored.
+ */
+export const GENERATED_MODEL_KEY = /^gen\/[0-9a-f-]{36}\/[0-9a-f-]{36}\.glb$/;
+export const GeneratedModelSchema = z.object({
+  key: z.string().regex(GENERATED_MODEL_KEY),
+  source: z.enum(['SAM3D', 'TRELLIS2', 'HUNYUAN3D']),
+  fit: z.enum(['UNIFORM', 'BOX']),
+  url: z.string().url().optional(),
+});
+export type GeneratedModel = z.infer<typeof GeneratedModelSchema>;
+
 export const CapturedObjectSchema = z.object({
   id: z.string().min(1),
   category: z.string().min(1),
@@ -126,23 +205,134 @@ export const CapturedObjectSchema = z.object({
   userCorrected: z.boolean().default(false),
   colorHex: ColorHexSchema.optional(),
   textureUrl: z.string().url().optional(),
+  generatedModel: GeneratedModelSchema.optional(),
 });
 export type CapturedObject = z.infer<typeof CapturedObjectSchema>;
 
-/** One axis-aligned raised floor rectangle. x/z are its minimum corner in room coordinates. */
-export const RaisedAreaSchema = z.object({
+/**
+ * LV-8a: display-only generator record (never geometry). Deliberately permissive: an unknown newer `kind` must
+ * parse (a schema failure would drop the whole list through `homes.service` `.catch([])`); the `kind` regex, the
+ * parameter count, parameter types (number, string or point) and the size are validator checks (`AREA_GROUP_INVALID`).
+ */
+export const AreaPresetSchema = z.object({
+  kind: z.string(),
+  params: z.record(z.string(), z.unknown()),
+});
+export type AreaPreset = z.infer<typeof AreaPresetSchema>;
+
+/**
+ * LV-3s: where an area or a frame came from. Descriptive, server-owned after capture: the server strips a client value on
+ * create and PATCH, keeps it by id, and turns `source` to USER when a person changes the geometry. `scanElevation` is what
+ * the scan measured (m) and never changes; `analysis` names the extractor family and revision ("lv2-1", "m8-11").
+ * Absent means drawn by hand, or older than this field.
+ */
+export const AreaOriginSchema = z.object({
+  source: z.enum(['SCAN', 'USER']),
+  confidence: z.enum(['HIGH', 'MEDIUM', 'LOW']).optional(),
+  scanElevation: z.number().finite().min(-5).max(5).optional(),
+  analysis: z.string().regex(/^[a-z0-9-]{1,24}$/).optional(),
+});
+export type AreaOrigin = z.infer<typeof AreaOriginSchema>;
+
+/**
+ * Shared base of a raised-floor / dropped-ceiling area. x/z/width/depth are the minimum corner and
+ * size of the (bounding) rectangle in room coordinates. When `polygon` is set it is the true
+ * outline (room coordinates, CCW, simple), and the rectangle fields are its bounding rectangle.
+ * LV-5c: only dropped-ceiling areas may carry a polygon until LV-4 lands for raised areas.
+ */
+const AreaBaseSchema = z.object({
   id: z.string().min(1),
   x: z.number().finite(),
   z: z.number().finite(),
   width: z.number().finite().positive(),
   depth: z.number().finite().positive(),
   elevation: z.number().finite().positive(),
+  polygon: z.array(Vec2Schema).min(3).max(64).optional(),
+  /**
+   * LV-8a, permissive on purpose: no length limits here (hole count, hole vertices, `groupId` pattern are validator
+   * checks) so a document above a cap still parses everywhere. Either winding is accepted.
+   */
+  holes: z.array(z.array(Vec2Schema)).optional(),
+  groupId: z.string().optional(),
+  preset: AreaPresetSchema.optional(),
+  origin: AreaOriginSchema.optional(),
+});
+
+/**
+ * LV-5c: a straight ceiling step. `a`/`b` are two points on the step line (room coordinates);
+ * `side` is the sign of cross(b - a, p - a) for points p in the lower region. The server derives
+ * the region polygon from the room outline and the line; client polygon values are not trusted.
+ */
+export const AreaSplitSchema = z.object({
+  a: Vec2Schema,
+  b: Vec2Schema,
+  side: z.union([z.literal(1), z.literal(-1)]),
+});
+export type AreaSplit = z.infer<typeof AreaSplitSchema>;
+/** The ceiling name for the shared split schema. */
+export const CeilingSplitSchema = AreaSplitSchema;
+export type CeilingSplit = z.infer<typeof CeilingSplitSchema>;
+
+/**
+ * LV-8a: a two-line area ("basamak"): the connected piece adjacent to the chord of `first` on `first.side`, further
+ * cut by `second` the same way. The server derives `polygon` and the bounding rectangle (see `deriveBandRegion`).
+ */
+export const AreaBandSchema = z.object({ first: AreaSplitSchema, second: AreaSplitSchema });
+export type AreaBand = z.infer<typeof AreaBandSchema>;
+
+/**
+ * One raised floor area: the minimum corner and size of a rectangle, or (LV-4m) a `split` region: the
+ * room cut along a straight line, the piece on `side` standing `elevation` above the base floor. With a
+ * `split` the server derives `polygon` and the bounding rectangle. A free `polygon` is not supported yet.
+ */
+export const RaisedAreaSchema = AreaBaseSchema.extend({
+  split: AreaSplitSchema.optional(),
+  bandSplit: AreaBandSchema.optional(),
 });
 export type RaisedArea = z.infer<typeof RaisedAreaSchema>;
 
-/** Same rectangle shape as `RaisedAreaSchema`, for a positioned dropped-ceiling area (task 15). */
-export const CeilingAreaSchema = RaisedAreaSchema;
-export type CeilingArea = RaisedArea;
+/**
+ * LV-5e: how a dropped ceiling meets the main ceiling. Absent means a vertical riser. The outline
+ * is where the ceiling starts to drop; the slope lies inside it, and `elevation` stays the largest drop.
+ * `CHAMFER`: an inclined face of horizontal width `run` (m) along every free edge, flat remainder at full drop.
+ * `FULL`: one plane from the free edge down to the farthest point (split areas and the frame only).
+ */
+export const CeilingTransitionSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('CHAMFER'), run: z.number().finite().positive() }),
+  z.object({ kind: z.literal('FULL') }),
+]);
+export type CeilingTransition = z.infer<typeof CeilingTransitionSchema>;
+
+/** A positioned dropped-ceiling area (task 15): a rectangle, a free `polygon`, or a `split` region. */
+export const CeilingAreaSchema = AreaBaseSchema.extend({
+  split: CeilingSplitSchema.optional(),
+  bandSplit: AreaBandSchema.optional(),
+  transition: CeilingTransitionSchema.optional(),
+  /**
+   * LV-8d-3: a thin slab instead of a solid drop. Metres, 0.01 to 0.30 and at least 0.02 less than `elevation` (validator checks,
+   * `CEILING_SLAB_INVALID`; the schema only keeps it finite and positive). Absent: solid, unchanged in every byte. Heights and
+   * collisions are those of the solid twin; only the mesh (fascia, top face, no riser to the ceiling) and the recess rule change.
+   */
+  thickness: z.number().finite().positive().optional(),
+});
+export type CeilingArea = z.infer<typeof CeilingAreaSchema>;
+
+/**
+ * LV-8d: one entry of a ceiling frame's cross-section (a polyline in the wall-normal plane, from the wall line inward,
+ * starting at the wall at drop 0). The entry moves `run` metres inward (0 is a vertical face) and ends `drop` metres below the
+ * main ceiling (absolute, not a delta). After the last entry the surface returns vertically to drop 0 (the open centre).
+ * A loose object (LV-8a precedent): unknown keys are kept, so a newer client's extra field survives a round trip.
+ */
+export const FrameStepSchema = z.looseObject({
+  run: z.number().finite().nonnegative(),
+  drop: z.number().finite().nonnegative(),
+  /**
+   * LV-8d-3: marks the LAST entry as a thin slab (a cove lip, `thickness` m thick at its `drop`) after a solid flat ledge of the same
+   * drop. Rules (`CEILING_SLAB_INVALID`) are validator checks; absent: a solid band, unchanged.
+   */
+  thickness: z.number().finite().positive().optional(),
+});
+export type FrameStep = z.infer<typeof FrameStepSchema>;
 
 /**
  * Whole-room "asma tavan"/tray-ceiling border (task 15 follow-up): a band of `width` metres drops
@@ -154,6 +344,15 @@ export type CeilingArea = RaisedArea;
 export const CeilingFrameSchema = z.object({
   width: z.number().finite().positive(),
   elevation: z.number().finite().positive(),
+  transition: CeilingTransitionSchema.optional(),
+  /**
+   * LV-8d: the frame's cross-section from the wall inward (see `FrameStep`). With a `profile` the server derives `width`
+   * (sum of the runs) and `elevation` (largest drop) and `transition` must be absent. Absent: the plain frame, unchanged.
+   * Permissive on purpose (LV-8a precedent): no length cap here, so a stored document above the cap still parses everywhere;
+   * the entry count (1 to 8) and every shape rule are validator checks (`CEILING_FRAME_PROFILE_INVALID`).
+   */
+  profile: z.array(FrameStepSchema).optional(),
+  origin: AreaOriginSchema.optional(),
 });
 export type CeilingFrame = z.infer<typeof CeilingFrameSchema>;
 
@@ -180,6 +379,12 @@ export const RoomStructureSchema = z.object({
   width: z.number().finite().positive(),
   depth: z.number().finite().positive(),
   rotationY: z.number().finite().default(0),
+  /**
+   * P3-2g-i: a WALL only. Present = the wall hangs from the ceiling: it spans `ceilingHeight − drop` to
+   * `ceilingHeight` (metres down from the flat ceiling, like `CeilingArea.elevation`) instead of
+   * floor to ceiling. The range (0.10–0.90 m) and headroom rules are checked by `validateStructures`.
+   */
+  drop: z.number().finite().positive().optional(),
 });
 export type RoomStructure = z.infer<typeof RoomStructureSchema>;
 
@@ -201,6 +406,10 @@ export const StructureOpeningSchema = z.object({
   sillHeight: z.number().nonnegative().default(0),
   offset: z.number().nonnegative(),
   swing: SwingDirectionSchema.default('NONE'),
+  /** As on `RoomOpeningSchema` (P3-2g §3): must fit `type` on write, ignored at read time when it does not. */
+  kind: OpeningKindSchema.optional(),
+  /** As on `RoomOpeningSchema`: RoomPlan's confidence for a scanned interior-wall opening. */
+  captureConfidence: OpeningCaptureConfidenceSchema.optional(),
 });
 export type StructureOpening = z.infer<typeof StructureOpeningSchema>;
 
@@ -212,7 +421,19 @@ export type StructureOpening = z.infer<typeof StructureOpeningSchema>;
  * `Object.create(null)`), never a plain object.
  */
 export const WALL_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
-export const RoomWallSchema = z.object({ id: z.string().regex(WALL_ID_PATTERN) });
+/**
+ * LV-8k: a wall body is `WALL_THICKNESS_DEFAULT` thick unless the wall stores its own `thickness`. The valid range of a typed value is
+ * `WALL_THICKNESS_MIN`..`WALL_THICKNESS_MAX` (metres); `WALL_NICHE_MAX` is the schema bound of a wall zone's niche depth.
+ */
+export const WALL_THICKNESS_DEFAULT = 0.1;
+export const WALL_THICKNESS_MIN = 0.1;
+export const WALL_THICKNESS_MAX = 0.6;
+export const WALL_NICHE_MAX = 0.25;
+export const RoomWallSchema = z.object({
+  id: z.string().regex(WALL_ID_PATTERN),
+  /** LV-8k: metres, the wall body grown outward from the inner face. Lenient here (any finite positive number); readers ignore a value outside the range, the API validates strictly on PATCH. */
+  thickness: z.number().positive().finite().optional(),
+});
 export type RoomWall = z.infer<typeof RoomWallSchema>;
 
 export const RoomDocumentSchema = z.object({
@@ -266,7 +487,8 @@ export type RoomDocument = z.infer<typeof RoomDocumentSchema>;
 
 // ───────────────────────────── scene document ─────────────────────────────
 
-export const PlacementOriginSchema = z.enum(['MANUAL', 'AI']);
+// M9-4 P1c: `MATCH` is an item the scan-to-editor matcher placed (capability `match-origin-v1`, flag ROOM_MATCH_ENABLED).
+export const PlacementOriginSchema = z.enum(['MANUAL', 'AI', 'MATCH']);
 export type PlacementOrigin = z.infer<typeof PlacementOriginSchema>;
 
 // CV3-01a (custom furniture): per-field shapes only. Cross-item rules (run and slot references, corners, limits) are
@@ -392,12 +614,22 @@ export const PlacedItemSchema = z.object({
 });
 export type PlacedItem = z.infer<typeof PlacedItemSchema>;
 
-export const MaterialRefSchema = z.object({
-  productId: z.string().uuid().optional(),
-  variantId: z.string().uuid().optional(),
-  /** Key into the platform material library (e.g. "floor/oak-light"). */
-  key: z.string().min(1),
-});
+export const MaterialRefSchema = z
+  .object({
+    productId: z.string().uuid().optional(),
+    variantId: z.string().uuid().optional(),
+    /** Key into the platform material library (e.g. "floor/oak-light"). Stays the fallback an older client reads next to `colorHex`. */
+    key: z.string().min(1),
+    /**
+     * LV-8 ADR-1 §4 (capability `material-color-v1`): a free sRGB colour instead of a catalogue product. Exclusive with
+     * `productId`/`variantId`; never priced. Strict `#rrggbb` lowercase: clients normalise (`normalizeColorHex`) before save.
+     */
+    colorHex: ColorHexSchema.optional(),
+  })
+  .superRefine((material, ctx) => {
+    if (material.colorHex !== undefined && (material.productId !== undefined || material.variantId !== undefined))
+      ctx.addIssue({ code: 'custom', path: ['colorHex'], message: 'MATERIAL_COLOR_WITH_PRODUCT' });
+  });
 export type MaterialRef = z.infer<typeof MaterialRefSchema>;
 
 export const WallFinishSchema = z.object({
@@ -430,14 +662,42 @@ export type StructureFinish = z.infer<typeof StructureFinishSchema>;
  */
 export const CurtainRailMountSchema = z.enum(['CEILING', 'WALL']);
 export type CurtainRailMount = z.infer<typeof CurtainRailMountSchema>;
-export const CurtainRailSchema = z.object({
-  id: z.string().min(1),
-  wallIndex: z.number().int().nonnegative(),
-  offset: z.number().finite(),
-  length: z.number().positive().max(20),
-  height: z.number().positive().max(10),
-  mount: CurtainRailMountSchema.optional(),
-});
+/**
+ * CV2-21: one layer of a rail; index 0 is the back layer (next to the window), the last the front (towards the room). A layer
+ * names at most one curtain item. `open` (0 = closed .. 1 = fully open, absent = closed) is the per-layer open state (step 21d).
+ */
+export const CurtainRailLayerSchema = z
+  .object({
+    /** The curtain item hanging on this layer; absent = empty layer. A dangling id is tolerated (the slot counts as empty). */
+    itemId: z.string().min(1).max(64).optional(),
+    open: z.number().min(0).max(1).optional(),
+  })
+  .strict();
+export type CurtainRailLayer = z.infer<typeof CurtainRailLayerSchema>;
+/** CV2-21: a korniş or rail holds 1..3 layers. */
+export const CURTAIN_RAIL_MAX_LAYERS = 3;
+
+export const CurtainRailSchema = z
+  .object({
+    id: z.string().min(1),
+    wallIndex: z.number().int().nonnegative(),
+    offset: z.number().finite(),
+    length: z.number().positive().max(20),
+    height: z.number().positive().max(10),
+    mount: CurtainRailMountSchema.optional(),
+    /**
+     * CV2-21: 1-3 layers, back to front (needs the `curtain-layers-v1` capability: an older client would strip this key on save).
+     * Absent = the legacy single layer: every curtain on the rail hangs at layer 0, exactly as before.
+     */
+    layers: z.array(CurtainRailLayerSchema).min(1).max(CURTAIN_RAIL_MAX_LAYERS).optional(),
+  })
+  .refine(
+    (rail) => {
+      const ids = (rail.layers ?? []).flatMap((layer) => (layer.itemId === undefined ? [] : [layer.itemId]));
+      return new Set(ids).size === ids.length;
+    },
+    { message: 'A curtain can hang on only one layer of a rail.', path: ['layers'] },
+  );
 export type CurtainRail = z.infer<typeof CurtainRailSchema>;
 
 /**
@@ -450,20 +710,118 @@ export const DEFAULT_BASEBOARD_THICKNESS = 0.015;
 export const BASEBOARD_THICKNESS_MIN = 0.008;
 export const BASEBOARD_THICKNESS_MAX = 0.03;
 
-export const BaseboardSchema = z.object({
-  key: z.string().min(1),
-  height: z.number().finite().min(0.04).max(0.2),
-  thickness: z
-    .number()
-    .finite()
-    .min(BASEBOARD_THICKNESS_MIN)
-    .max(BASEBOARD_THICKNESS_MAX)
-    .optional(),
-});
+/**
+ * CV2-25a1 (skirting-v1): the profile id is a bounded string, not an enum (architect review 2 F1). The capability header
+ * is a feature key, not a content version, so a client that declares `skirting-v1` must still parse a design holding a
+ * profile id it does not know; the engine registry (`skirting/profiles.ts`) renders an unknown id as flat and
+ * `validateScene` warns `BASEBOARD_PROFILE_UNKNOWN`. The value is preserved on save.
+ */
+export const BASEBOARD_PROFILE_PATTERN = /^[a-z0-9-]{1,24}$/;
+/** Cap on `Baseboard.wallOverrides` (CV2-25 §3). */
+export const BASEBOARD_WALL_OVERRIDES_MAX = 256;
+
+const BaseboardProfileIdSchema = z.string().regex(BASEBOARD_PROFILE_PATTERN);
+const BaseboardThicknessSchema = z.number().finite().min(BASEBOARD_THICKNESS_MIN).max(BASEBOARD_THICKNESS_MAX);
+
+/** The skirting-v1 look fields shared by the room default and a per-wall snapshot; every one of them is optional new content. */
+const baseboardLookFields = {
+  /** Surface product as the material (same shape as `MaterialRef`); `variantId` needs `productId`. */
+  productId: z.string().uuid().optional(),
+  variantId: z.string().uuid().optional(),
+  /** Use `scene.floor`'s look; wins over `key`/`productId` when set. */
+  matchFloor: z.literal(true).optional(),
+  profile: BaseboardProfileIdSchema.optional(),
+};
+
+/** A complete per-wall style snapshot (CV2-25 §3): the default's fields, not a partial merge. */
+export const BaseboardStyleSchema = z
+  .object({
+    key: z.string().min(1),
+    ...baseboardLookFields,
+    height: z.number().finite().min(0.04).max(0.2),
+    thickness: BaseboardThicknessSchema.optional(),
+  })
+  .superRefine((style, ctx) => {
+    if (style.variantId !== undefined && style.productId === undefined)
+      ctx.addIssue({ code: 'custom', path: ['variantId'], message: 'variantId needs productId' });
+  });
+export type BaseboardStyle = z.infer<typeof BaseboardStyleSchema>;
+
+/**
+ * One per-wall skirting override. A wall is identified by `wallIndex` (a hint) plus `at`, the wall's start vertex in
+ * room-local metres on the counter-clockwise polygon (CV2-25 §3.1). `enabled: false` = no skirting on that wall;
+ * `enabled: true` without `style` inherits the room default; `style` is allowed only with `enabled: true`.
+ */
+export const BaseboardWallOverrideSchema = z
+  .object({
+    wallIndex: z.number().int().nonnegative(),
+    at: Vec2Schema,
+    enabled: z.boolean(),
+    style: BaseboardStyleSchema.optional(),
+  })
+  .superRefine((override, ctx) => {
+    if (override.style !== undefined && !override.enabled)
+      ctx.addIssue({ code: 'custom', path: ['style'], message: 'style is allowed only with enabled: true' });
+  });
+export type BaseboardWallOverride = z.infer<typeof BaseboardWallOverrideSchema>;
+
+export const BaseboardSchema = z
+  .object({
+    key: z.string().min(1),
+    height: z.number().finite().min(0.04).max(0.2),
+    thickness: BaseboardThicknessSchema.optional(),
+    // CV2-25a1 (capability `skirting-v1`): additive and optional; an absent field stays absent (no Zod default).
+    ...baseboardLookFields,
+    wallOverrides: z.array(BaseboardWallOverrideSchema).max(BASEBOARD_WALL_OVERRIDES_MAX).optional(),
+  })
+  .superRefine((board, ctx) => {
+    if (board.variantId !== undefined && board.productId === undefined)
+      ctx.addIssue({ code: 'custom', path: ['variantId'], message: 'variantId needs productId' });
+    const indices = new Set<number>();
+    const starts = new Set<string>();
+    (board.wallOverrides ?? []).forEach((override, k) => {
+      if (indices.has(override.wallIndex))
+        ctx.addIssue({ code: 'custom', path: ['wallOverrides', k, 'wallIndex'], message: 'duplicate wallIndex' });
+      indices.add(override.wallIndex);
+      const at = `${override.at[0]},${override.at[1]}`;
+      if (starts.has(at)) ctx.addIssue({ code: 'custom', path: ['wallOverrides', k, 'at'], message: 'duplicate at' });
+      starts.add(at);
+    });
+  });
 export type Baseboard = z.infer<typeof BaseboardSchema>;
+
+/**
+ * CV2-25: true when the baseboard carries none of the skirting-v1 fields (`profile`, `productId`, `variantId`,
+ * `matchFloor`, a non-empty `wallOverrides`; an empty list counts as absent): the pre-CV2-25 `{key, height[, thickness]}` shape, rendered by the legacy builder.
+ */
+export function isLegacyBaseboard(board: Baseboard | undefined): boolean {
+  return (
+    board === undefined ||
+    (board.profile === undefined &&
+      board.productId === undefined &&
+      board.variantId === undefined &&
+      board.matchFloor === undefined &&
+      (board.wallOverrides === undefined || board.wallOverrides.length === 0))
+  );
+}
+
+/**
+ * CV2-25 §9 AI guard: true when the baseboard holds any skirting-v1 field or a `skirting/*` colour key. The AI composer
+ * leaves such a baseboard untouched (never auto-change existing items).
+ */
+export function isSkirtingBaseboard(board: Baseboard | undefined): boolean {
+  return board !== undefined && (!isLegacyBaseboard(board) || board.key.startsWith('skirting/'));
+}
 
 export const LightingPresetSchema = z.enum(['DAYLIGHT', 'WARM_EVENING', 'COOL_WHITE', 'DIM']);
 export type LightingPreset = z.infer<typeof LightingPresetSchema>;
+
+/**
+ * CV2-20: the optic of a SPOT fixture. `CLEAR` is the bare reflector and is never stored (an absent `optic` means CLEAR); the others
+ * are visual accessories (opal / soft diffuser, honeycomb louvre, spread lens, oval lens, wall-washer). A later snoot needs a new value.
+ */
+export const LightOpticSchema = z.enum(['CLEAR', 'OPAL', 'HONEYCOMB', 'SPREAD', 'OVAL', 'WASH']);
+export type LightOptic = z.infer<typeof LightOpticSchema>;
 
 /** Optional per-fixture overrides. Omission preserves the exact legacy scene payload. */
 export const FixtureLightSchema = z.object({
@@ -473,6 +831,14 @@ export const FixtureLightSchema = z.object({
   colorTemp: z.number().int().min(2000).max(6500).optional(),
   /** SPOT fixtures only: cone half-angle in degrees. Ignored by every other fixture type. */
   angle: z.number().min(10).max(90).optional(),
+  /**
+   * CV2-20, SPOT fixtures only: the beam's FULL angle in degrees (10..150). When present it wins over the legacy half-angle `angle`
+   * (the editor removes `angle` when it writes `beam`). Absent on every legacy entry: such a spot renders exactly as before.
+   * Tolerant on parse: an out-of-range or non-numeric value is dropped (`catch`), it never rejects the whole scene (forward-compat).
+   */
+  beam: z.number().min(10).max(150).optional().catch(undefined),
+  /** CV2-20, SPOT fixtures only: the accessory optic. Absent means CLEAR. Tolerant on parse: an unknown value (a future optic) or a stored `CLEAR` is dropped, never rejecting the scene; writers never store `CLEAR`. */
+  optic: LightOpticSchema.exclude(['CLEAR']).optional().catch(undefined),
   /**
    * SPOT fixtures only (54-B): how far, in metres, the spot sinks into the ceiling slab, so only
    * its light-emitting face shows. Absent means flush below the ceiling, as before.
@@ -605,6 +971,182 @@ export const KitchenRunSchema = z
   .strict();
 export type KitchenRun = z.infer<typeof KitchenRunSchema>;
 
+// ───────────────────────────── design layer (LV-8 ADR-1 stage 1b) ─────────────────────────────
+
+const zoneM = z.number().finite();
+const zoneId = z.string().regex(DESIGN_ZONE_ID);
+/** Display-only data every kind may carry (as LV-8a §7); never geometry. */
+const ZoneBase = {
+  id: zoneId,
+  name: z.string().max(40).optional(),
+  groupId: zoneId.optional(),
+};
+/** Metres along a wall from its start vertex (counter-clockwise polygon, `wallsOf`), `0 <= from < to`. */
+const zoneAlong = { from: zoneM.nonnegative(), to: zoneM.positive() };
+const alongOrdered = (zone: { from: number; to: number }, ctx: z.RefinementCtx): void => {
+  if (!(zone.from < zone.to)) ctx.addIssue({ code: 'custom', path: ['to'], message: 'DESIGN_ZONE_SPAN' });
+};
+
+/** 8f.2 (deferred in stage 1b: the schema carries it so the capability key exists; nothing merges or renders it yet). */
+export const DesignOpeningSchema = z
+  .object({
+    id: zoneId,
+    along: zoneM.nonnegative(),
+    width: zoneM.positive().max(5),
+    height: zoneM.positive().max(5),
+    sillHeight: zoneM.min(0).max(5),
+    productId: z.string().uuid().optional(),
+  })
+  .loose();
+export type DesignOpening = z.infer<typeof DesignOpeningSchema>;
+
+export const FloorZoneSchema = z
+  .object({
+    ...ZoneBase,
+    kind: z.literal('FLOOR_ZONE'),
+    preset: AreaPresetSchema.optional(),
+    /** 3-32 vertices, room frame. Winding and simplicity are validator checks (either winding is accepted, as for holes). */
+    polygon: z.array(Vec2Schema).min(3).max(32),
+    holes: z.array(z.array(Vec2Schema).min(3).max(32)).max(8).optional(),
+    finish: MaterialRefSchema.optional(),
+    /** Absolute metres above the base floor; absent = a finish only, no level change. */
+    elevation: zoneM.positive().max(0.6).optional(),
+  })
+  .loose();
+
+export const CeilingPresetSchema = z
+  .object({
+    ...ZoneBase,
+    kind: z.literal('CEILING_PRESET'),
+    preset: AreaPresetSchema,
+    areas: z.array(CeilingAreaSchema).min(1).max(64),
+    frame: CeilingFrameSchema.optional(),
+    finish: MaterialRefSchema.optional(),
+  })
+  .loose();
+
+/**
+ * LV-8e A2: a finish-only zone on the ceiling (one ceiling plane; the plane rule is a validator check, the schema does not know the room).
+ * The finish is required: a ceiling zone without one would be a no-op. Same polygon bounds as `FloorZoneSchema`.
+ */
+export const CeilingZoneSchema = z
+  .object({
+    ...ZoneBase,
+    kind: z.literal('CEILING_ZONE'),
+    polygon: z.array(Vec2Schema).min(3).max(32),
+    holes: z.array(z.array(Vec2Schema).min(3).max(32)).max(8).optional(),
+    finish: MaterialRefSchema,
+  })
+  .loose();
+
+export const WallZoneSchema = z
+  .object({
+    ...ZoneBase,
+    kind: z.literal('WALL_ZONE'),
+    wallId: z.string().regex(WALL_ID_PATTERN),
+    ...zoneAlong,
+    top: zoneM.positive().max(10).optional(),
+    /** LV-8f A3: the zone starts this high above the floor (an accent panel, an upper band); absent = 0. `bottom < top` when both are given. */
+    bottom: zoneM.min(0).max(10).optional(),
+    finish: MaterialRefSchema.optional(),
+    protrusion: zoneM.min(0.01).max(0.3).optional(),
+    niche: zoneM.min(0.02).max(WALL_NICHE_MAX).optional(),
+    opening: DesignOpeningSchema.optional(),
+  })
+  .loose()
+  .superRefine((zone, ctx) => {
+    alongOrdered(zone, ctx);
+    if (zone.bottom !== undefined && zone.top !== undefined && !(zone.bottom < zone.top))
+      ctx.addIssue({ code: 'custom', path: ['bottom'], message: 'WALL_ZONE_BOTTOM_ABOVE_TOP' });
+    if (zone.protrusion !== undefined && zone.niche !== undefined)
+      ctx.addIssue({ code: 'custom', path: ['niche'], message: 'WALL_ZONE_PROTRUSION_AND_NICHE' });
+  });
+
+export const NewWallSchema = z
+  .object({
+    ...ZoneBase,
+    kind: z.literal('NEW_WALL'),
+    x: zoneM,
+    z: zoneM,
+    width: zoneM.positive(),
+    depth: zoneM.positive(),
+    rotationY: zoneM.default(0),
+    drop: zoneM.positive().optional(),
+    finish: MaterialRefSchema.optional(),
+    openings: z.array(DesignOpeningSchema).max(4).optional(),
+  })
+  .loose();
+
+export const JoinerySchema = z
+  .object({
+    ...ZoneBase,
+    kind: z.literal('JOINERY'),
+    wallId: z.string().regex(WALL_ID_PATTERN),
+    ...zoneAlong,
+    depth: zoneM.min(0.15).max(0.8),
+    /** Upper bound against `ceilingHeight` is a validator check (the schema does not know the room). */
+    height: zoneM.min(0.2).max(10),
+    baseY: zoneM.min(0).max(2.4),
+    /** An unknown type renders as a plain box, like skirting profiles. */
+    type: z.string().regex(/^[a-z0-9-]{1,24}$/),
+    finish: MaterialRefSchema.optional(),
+    /** Reserved for CV3/modular; ignored in 8f. */
+    productId: z.string().uuid().optional(),
+  })
+  .loose()
+  .superRefine(alongOrdered);
+
+export const CeilingOpeningSchema = z
+  .object({
+    ...ZoneBase,
+    kind: z.literal('CEILING_OPENING'),
+    /** The CENTRE of the rectangle (like `NEW_WALL` and every footprint), room frame, metres; `rotationY` turns it about its centre. */
+    x: zoneM,
+    z: zoneM,
+    /** Bounds (0.30-3.0 m a side, `splay` <= 1) are validator checks in `resolveDesign` (DESIGN_LIMITS rule: a stored scene must keep parsing). */
+    width: zoneM.positive(),
+    depth: zoneM.positive(),
+    rotationY: zoneM.default(0),
+    /** A catalogue skylight/glazing product; carried and ignored until 8g-3 (size fit `CEILING_OPENING_PRODUCT_SIZE`, `ceilingOpeningProductFit`). */
+    productId: z.string().uuid().optional(),
+    /** Extra height of the glass above the slab top, metres (0 = flush with the slab top). */
+    wellDepth: zoneM.min(0).max(1),
+    /** How much wider each side of the well is at the top than at the ceiling, metres (0 = vertical shaft); E. */
+    splay: zoneM.min(0).optional(),
+    /** `SLAB_CUT` parses so a design never fails to load; it is refused with `CEILING_OPENING_HOST_UNSUPPORTED` (spec §4.1). */
+    host: z.enum(['SLAB_CUT', 'ROOF']),
+    /** Reserved for LV-8i/8j (sloped roofs): the roof plane the opening sits on; x/z stay its plan projection. Ignored in 8g-1. */
+    planeId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).optional(),
+    roofPlaneId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).optional(),
+  })
+  .loose();
+
+/**
+ * Known kinds are `.loose()`: a field a newer client adds to a known kind is kept verbatim and never makes the stored scene unparseable.
+ * A kind this build does not know (ADR §5.5): kept verbatim so a newer client's zone round-trips. A KNOWN kind with a
+ * malformed payload is rejected here, never accepted as unknown.
+ */
+export const UnknownDesignZoneSchema = z
+  .object({
+    // Any id: a newer client's id format must not make a stored scene unparseable (GET would 500).
+    id: z.string(),
+    kind: z.string().refine((kind) => !isKnownDesignKind(kind), { message: 'DESIGN_ZONE_KNOWN_KIND_MALFORMED' }),
+  })
+  .loose();
+
+export const DesignZoneSchema = z.union([
+  z.discriminatedUnion('kind', [FloorZoneSchema, CeilingPresetSchema, CeilingZoneSchema, WallZoneSchema, NewWallSchema, JoinerySchema, CeilingOpeningSchema]),
+  UnknownDesignZoneSchema,
+]);
+export type DesignZone = z.infer<typeof DesignZoneSchema>;
+export type FloorZone = z.infer<typeof FloorZoneSchema>;
+export type CeilingPreset = z.infer<typeof CeilingPresetSchema>;
+export type CeilingZone = z.infer<typeof CeilingZoneSchema>;
+export type WallZone = z.infer<typeof WallZoneSchema>;
+export type NewWall = z.infer<typeof NewWallSchema>;
+export type Joinery = z.infer<typeof JoinerySchema>;
+export type CeilingOpening = z.infer<typeof CeilingOpeningSchema>;
+
 export const SceneDocumentSchema = z.object({
   schemaVersion: z.literal(SCHEMA_VERSION),
   roomId: z.string().min(1),
@@ -628,6 +1170,13 @@ export const SceneDocumentSchema = z.object({
   kitchenRuns: z.array(KitchenRunSchema).max(8).optional(),
   /** Optional (MOD-1a): placed modular groups; absent on every scene without one. */
   compositions: z.array(CompositionSchema).max(MODULAR_LIMITS.compositions).optional(),
+  /**
+   * LV-8 ADR-1 (capabilities `design-zones-v1` / `design-walls-v1` / `design-openings-v1`): what the owner chose to build or
+   * finish in THIS design (floor zones, wall zones, new walls, joinery, ceiling presets and openings). Absent = no layer.
+   * The room keeps the facts; `effectiveRoom` merges the layer in. Counts, the vertex total and the byte budget are
+   * `DESIGN_LIMITS` validator / API checks, not zod limits (a stored scene must keep parsing).
+   */
+  designZones: z.array(DesignZoneSchema).max(DESIGN_ZONES_MAX).optional(),
   lighting: z
     .object({
       preset: LightingPresetSchema.default('DAYLIGHT'),
@@ -645,6 +1194,8 @@ export const SceneDocumentSchema = z.object({
       defaultSpotIds: z.array(z.string().min(1).max(64)).max(64).optional(),
       /** CV2-16c2: the "Varsayılan spotlar" switch; `false` keeps the default spots placed (and priced) but dark. Absent = on. */
       defaultSpotsOn: z.boolean().optional(),
+      /** M9-1c2-c: the design-wide switch of lights emitted by captured `lighting.*` objects; `false` = all dark. Absent = on (old designs unchanged). */
+      capturedLightsOn: z.boolean().optional(),
     })
     .default({ preset: 'DAYLIGHT', fixtureItemId: null }),
 });
@@ -685,7 +1236,12 @@ export * from './taxonomy';
 export * from './taxonomy/catalog';
 
 export * from './retypeCapturedObject';
+
+export * from './home';
+export * from './stairEvidence';
 export * from './capabilities';
+export * from './designZones';
 export * from './paramSpec';
 export * from './configTemplates';
 export * from './rateCard';
+export * from './detectionSummary';

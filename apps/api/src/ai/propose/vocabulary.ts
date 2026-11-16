@@ -228,7 +228,10 @@ export function allowedStyles(extra: readonly string[]): [string, ...string[]] {
 /**
  * The plain-paint wall keys (`group: 'paint'`) of the editor's material list (`apps/web/src/editor/materials.ts`); the spec
  * `vocabulary.spec.ts` reads that file and fails when the two lists drift. A baseboard colour must be one of these
- * (`BaseboardSchema`: it reuses the plain-paint wall materials), never a wallpaper or tile key.
+ * (`BaseboardSchema`: it reuses the plain-paint wall materials), never a wallpaper or tile key. CV2-25: this constrains what the
+ * model may PROPOSE only. A stored baseboard key is no longer limited to it (`skirting/*` finishes and product materials are
+ * user choices); the composer leaves a baseboard with any skirting-v1 field or a `skirting/*` key untouched
+ * (`isSkirtingBaseboard`). The `skirting/*` keys must never enter this list.
  */
 export const PLAIN_PAINT_WALL_KEYS: readonly string[] = [
   'wall/paint-white', 'wall/paint-cream', 'wall/paint-sage', 'wall/paint-terracotta', 'wall/paint-navy', 'wall/paint-charcoal',

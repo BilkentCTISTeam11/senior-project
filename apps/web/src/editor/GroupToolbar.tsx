@@ -4,6 +4,7 @@ import { type PlacedItem } from '@keyif/scene-schema';
 import { focusEditorMenu } from './capturedAccessibility';
 import { useEditorStore } from './editor.store';
 import { FloatingSelectionToolbar } from './FloatingSelectionToolbar';
+import { modularCopy } from '../configurator/modularCopy';
 import { GROUP_TURN_DEGREES, moduleFinishTargets } from './modularEditing';
 import { ToolbarButton } from './ToolbarButton';
 import { useGroupAccess } from './useGroupAccess';
@@ -26,11 +27,13 @@ export function GroupToolbar({ item }: { item: PlacedItem }) {
   const groupId = access?.comp.id ?? item.compositionId;
   if (groupId === undefined) return null;
   const comp = access?.comp;
+  // MOD-9c: a storage group's toolbar reads "Raf sistemi araçları".
+  const copy = modularCopy(access?.entry?.kind);
   const module = comp?.modules.find((m) => m.itemId === item.id);
   const finishes =
     access?.canConfigure && access.entry && access.rev && module ? moduleFinishTargets(access.entry, access.rev, module.moduleKey) : [];
   return (
-    <FloatingSelectionToolbar label={t('editor.modular.toolbar')} hint={access?.canLayout ? t('editor.modular.toolbarHint') : undefined}>
+    <FloatingSelectionToolbar label={t(copy('editor.modular.toolbar'))} hint={access?.canLayout ? t(copy('editor.modular.toolbarHint')) : undefined}>
       {access?.canConfigure && comp && (
         <ToolbarButton large label={t('editor.modular.reconfigure')} onClick={() => openModularSheet({ mode: 'reconfigure', compositionId: comp.id })}>
           <SlidersHorizontal className="size-4" aria-hidden />

@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { DEFAULT_SPOT_PRODUCT_ID, defaultSpotLayout } from '@keyif/scene-engine';
 import {
+  CapturedLightsControls,
   DefaultSpotsControls,
   LowLightBanner,
   LowLightDot,
@@ -137,4 +138,32 @@ it('the banner is a note; only a hidden status line announces appear/clear; the 
   const [first] = state().scene!.items;
   state().moveItem(first!.id, { ...first!.position, x: first!.position.x + 0.1 });
   expect(selectLowLight(state())).toBe(before);
+});
+
+it('shows the scanned-lights switch only when the design has scanned lights, and it never touches the default spots', async () => {
+  const lamp = (id: string, category: string) => ({
+    id, category, width: 0.5, depth: 0.5, height: 0.5, position: { x: 3, y: 2, z: 3 },
+    rotationY: 0, visible: true, userCorrected: false,
+  });
+  loadScene(sceneOf([]), [], { ...room, capturedObjects: [lamp('c1', 'lighting.chandelier'), lamp('s', 'seating.sofa')] });
+  await act(async () => {
+    root.render(<CapturedLightsControls />);
+  });
+  expect(q('captured-lights')?.textContent).toContain('editor.capturedLightsCount {"count":1}');
+  const toggle = q('captured-lights')!.querySelector('button[role="switch"]') as HTMLButtonElement;
+  expect(toggle.getAttribute('aria-checked')).toBe('true');
+  await act(async () => toggle.click());
+  expect(state().scene!.lighting.capturedLightsOn).toBe(false);
+  expect(state().scene!.lighting.defaultSpotsOn).toBeUndefined();
+  await act(async () => toggle.click());
+  expect(state().scene!.lighting).not.toHaveProperty('capturedLightsOn');
+  state().setCapturedLightOn('c1', false);
+  expect(state().scene!.lighting.fixtures).toEqual([{ itemId: 'cap:c1', on: false, intensity: 1 }]);
+  state().setDefaultSpotsOn(false);
+  expect(state().scene!.lighting.fixtures).toHaveLength(1);
+  loadScene(sceneOf([]), []);
+  await act(async () => {
+    root.render(<CapturedLightsControls />);
+  });
+  expect(q('captured-lights')).toBeNull();
 });

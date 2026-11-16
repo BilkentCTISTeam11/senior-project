@@ -21,7 +21,7 @@ import type { AuthUser } from '../auth/auth.types';
 type Row = Record<string, unknown>;
 type Query = { where?: Row; select?: Row; include?: Row; data?: Row; take?: number; skip?: number };
 const object = (id = 'p'): Row => ({ id, vendorId: 'v', kind: 'OBJECT', name: id, slug: id, width: 1, depth: 2, height: 3, anchorType: 'FLOOR', status: 'DRAFT', deletedAt: null, images: [] });
-const model = (id = 'a', productId = 'p'): Row => ({ id, productId, status: 'ADMIN_REVIEW', version: 1, tier: 'TIER3_VENDOR_SCAN', sourceFormat: 'GLB', rawObjectKey: 'accepted/raw', glbObjectKey: 'accepted/glb', isCurrent: false, rejectionReason: 'old reason', boundsWidth: 1, boundsDepth: 2, boundsHeight: 3, repairSourceAssetId: null });
+const model = (id = 'a', productId = 'p'): Row => ({ id, productId, status: 'ADMIN_REVIEW', version: 1, tier: 'TIER3_VENDOR_SCAN', sourceFormat: 'GLB', rawObjectKey: 'accepted/raw', glbObjectKey: 'accepted/glb', isCurrent: false, drapeVersion: null, rejectionReason: 'old reason', boundsWidth: 1, boundsDepth: 2, boundsHeight: 3, repairSourceAssetId: null });
 const requestRow = (id = 'r', productId = 'p'): Row => ({ id, productId, vendorId: 'v', status: 'SUBMITTED', deliveredAssetId: null });
 const user = { id: 'u' } as AuthUser;
 const req = { method: 'POST', originalUrl: '/test', res: { status: vi.fn() } } as unknown as Request;
@@ -92,6 +92,11 @@ function fixture() {
       if (sql.includes('FROM products')) {
         operations.push('lock:product'); onProductLock?.();
         return products.filter(p => p.id === values[0]).map(p => ({ kind: p.kind }));
+      }
+      if (sql.includes('current_has_drape')) {
+        // CV2-24 4c: the drape guard of a promotion (assertDrapePreserved); no drape metadata anywhere in these fixtures.
+        operations.push('drape.guard');
+        return [{ current_has_drape: false, target_has_drape: false }];
       }
       if (sql.includes('FROM assets_3d')) {
         operations.push('lock:asset');
@@ -358,7 +363,7 @@ describe('c2 product-first promotion order', () => {
   it('vendor locks product then rechecks VALIDATED target before sibling/target writes; camelCase response unchanged', async () => {
     const f = fixture(); f.assets[0]!.status = 'VALIDATED';
     const result = await f.vendor.makeCurrent('v', 'p', 'a', user, req);
-    expect(f.operations).toEqual(['lock:product', 'lock:asset', 'asset.write', 'asset.write']);
+    expect(f.operations).toEqual(['lock:product', 'lock:asset', 'drape.guard', 'asset.write', 'asset.write']);
     expect(result).toEqual({ ...f.assets[0], isCurrent: true });
     expect(result).not.toHaveProperty('product_id');
   });
@@ -381,7 +386,7 @@ describe('c2 product-first promotion order', () => {
   it('approve locks the product before claim and parent-scoped promotion writes', async () => {
     const f = fixture();
     const result = await f.admin.approve('a', user);
-    expect(f.operations).toEqual(['lock:product', 'asset.write', 'asset.write', 'asset.write', 'request.write']);
+    expect(f.operations).toEqual(['lock:product', 'asset.write', 'drape.guard', 'asset.write', 'asset.write', 'request.write']);
     const claim = f.prisma.asset3D.updateMany.mock.calls[0]![0];
     expect(claim.where).toMatchObject({ id: 'a', productId: 'p', product: { kind: 'OBJECT' }, status: 'ADMIN_REVIEW' });
     expect(result).toMatchObject({ id: 'a', productId: 'p', isCurrent: true, status: 'VALIDATED' });

@@ -12,7 +12,7 @@ import {
   gapExplained,
   insertIntoRun,
   layoutRuns,
-  obstacleHit,
+  runObstacleHit,
   runKindAccepts,
   runObstacles,
   type ProductDims,
@@ -74,7 +74,7 @@ export function insertTargets(
         const moved = r.offsets.get(m.item.id);
         if (moved !== undefined) spans.push({ moduleType: m.moduleType!, height: m.height, t0: moved, t1: moved + m.width });
       }
-      return !spans.some((s) => obstacleHit(obstacles, s, s.t0, s.t1));
+      return !spans.some((s) => runObstacleHit(obstacles, s, s.t0, s.t1));
     };
     const candidates: { t: number; at: InsertTarget['at']; room?: number }[] = [];
     const maxT1 = Math.max(0, ...l.members.map((m) => m.t1));

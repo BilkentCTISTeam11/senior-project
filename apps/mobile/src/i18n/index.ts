@@ -9,7 +9,8 @@ import en from './locales/en.json';
 import tr from './locales/tr.json';
 
 // Bump whenever capture.consentBody changes in substance (in either locale).
-export const CAPTURE_CONSENT_TEXT_VERSION = 3;
+// v4 (P3-2c): the pending home-scan geometry may wait on the phone for up to 14 days (privacy review P7).
+export const CAPTURE_CONSENT_TEXT_VERSION = 4;
 
 const storageKey = 'keyif.locale';
 export type Language = 'tr' | 'en';

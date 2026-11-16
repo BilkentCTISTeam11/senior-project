@@ -8,7 +8,7 @@
 import { FILLER_RANGE, RUN_EPS } from './constants';
 import { PLANNED_CORNER_LEGS, cornerOffsets, isCornerModule, type CornerChoice, type CornerLeg } from './corners';
 import { alongInterval } from './frame';
-import { obstacleHit } from './drag';
+import { runObstacleHit } from './drag';
 import type { RunObstacle } from './obstacles';
 import type { CornerResolution, RunLayout, RunMember, RunsLayout } from './types';
 
@@ -110,13 +110,13 @@ export function cornerChangePlan(
       for (const m of l.members) {
         if (removed.has(m.item.id) || (!result.offsets.has(m.item.id) && !result.widths.has(m.item.id))) continue;
         const t0 = result.offsets.get(m.item.id) ?? m.t0;
-        if (obstacleHit(obstacles, m, t0, t0 + (result.widths.get(m.item.id) ?? m.width))) return { ok: false, reason: 'obstacle' };
+        if (runObstacleHit(obstacles, m, t0, t0 + (result.widths.get(m.item.id) ?? m.width))) return { ok: false, reason: 'obstacle' };
       }
       const add = result.add;
       if (add && add.runId === l.run.id) {
         const moduleType = add.role === 'wallCorner' ? 'WALL_CORNER' : add.role === 'cornerL' ? 'BASE_CORNER_L' : 'BASE_CORNER_BLIND';
         const height = sizes.moduleHeight ?? (kind === 'WALL' ? 0.72 : 0.86);
-        if (obstacleHit(obstacles, { moduleType, height }, add.runOffset, add.runOffset + add.width)) return { ok: false, reason: 'obstacle' };
+        if (runObstacleHit(obstacles, { moduleType, height }, add.runOffset, add.runOffset + add.width)) return { ok: false, reason: 'obstacle' };
       }
     }
   }

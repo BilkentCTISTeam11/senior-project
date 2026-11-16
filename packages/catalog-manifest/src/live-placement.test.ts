@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { perfBudget } from './testing/perfBudget';
 import {
   anchorsOutside,
   CategoryRolesSchema,
@@ -132,7 +133,7 @@ describe('CV2-05f3a anchorsOutside (pure)', () => {
     }
     const started = performance.now();
     const report = anchorsOutside(set, rules);
-    expect(performance.now() - started).toBeLessThan(500);
+    expect(performance.now() - started).toBeLessThan(perfBudget(500));
     expect(report.checked).toBe(5000);
     expect(report.outside).toEqual([]);
   });

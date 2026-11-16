@@ -10,7 +10,7 @@
  * joiner's piece butts into it.
  */
 import type { KitchenRun, RoomDocument, SceneDocument, Vec2 } from '@keyif/scene-schema';
-import { ceilingElevationAt } from '../ceilingAreas';
+import { minCeilingOverFootprint, type CeilingMembersField } from '../ceilingSurface';
 import {
   FRONT_DEFAULT_MATERIAL_KEY,
   GRAIN_MATERIAL_KEYS,
@@ -91,7 +91,8 @@ export interface RunPartsResult {
 }
 
 type PartsRoom = Pick<RoomDocument, 'floorPolygon' | 'structures' | 'ceilingAreas' | 'ceilingHeight' | 'ceilingFrame'> &
-  Partial<Pick<RoomDocument, 'openings' | 'structureOpenings'>>;
+  Partial<Pick<RoomDocument, 'openings' | 'structureOpenings'>> &
+  CeilingMembersField;
 type PartsScene = Pick<SceneDocument, 'items' | 'kitchenRuns'>;
 type ZoneRole = 'WORKTOP' | 'PLINTH' | 'CORNICE';
 type Side = 'lo' | 'hi';
@@ -254,21 +255,14 @@ function corniceCells(c: Ctx, room: PartsRoom, m: RunMember, line: LineCarcass, 
   // O7 review 1: the fascia and its returns share one clip, the lowest ceiling over the whole module footprint (the
   // returns reach back to the wall, where a ceiling frame or a dropped area may be lower than over the fascia).
   const module = localToFrame(c, m, -W / 2, W / 2, -D / 2, D / 2);
-  let moduleCeiling = Infinity;
-  for (const fu of [0, 0.5, 1])
-    for (const fw of [0, 0.5, 1]) {
-      const [x, z] = toWorld(c, module.u[0] + (module.u[1] - module.u[0]) * fu, module.w[0] + (module.w[1] - module.w[0]) * fw);
-      moduleCeiling = Math.min(moduleCeiling, ceilingElevationAt(room, x, z));
-    }
+  // CV2-23 C0c: `minCeilingOverFootprint` of the module box, and one per return box below.
+  const over = (u: readonly [number, number], w: readonly [number, number]) =>
+    minCeilingOverFootprint(room, [toWorld(c, u[0], w[0]), toWorld(c, u[1], w[0]), toWorld(c, u[1], w[1]), toWorld(c, u[0], w[1])]);
+  const moduleCeiling = over(module.u, module.w);
   const cells: Cell[] = [];
   for (const [x0, x1, z0, z1, legB] of boxes) {
     const box = localToFrame(c, m, x0, x1, z0, z1);
-    let ceiling = moduleCeiling;
-    for (const u of [box.u[0], (box.u[0] + box.u[1]) / 2, box.u[1]])
-      for (const w of [box.w[0], box.w[1]]) {
-        const [x, z] = toWorld(c, u, w);
-        ceiling = Math.min(ceiling, ceilingElevationAt(room, x, z));
-      }
+    const ceiling = Math.min(moduleCeiling, over(box.u, box.w));
     const y1 = Math.min(top + height, ceiling);
     if (!(y1 - top >= CORNICE_MIN_H - 1e-9)) continue;
     const cell: Cell = { role: 'CORNICE', memberId: m.item.id, u0: box.u[0], u1: box.u[1], w0: box.w[0], w1: box.w[1], y0: top, y1, legB };

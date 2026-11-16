@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import {
   MAX_STRUCTURES,
   type StructureIssue,
+  structureWarnings,
   validateStructures,
   wallsOf,
 } from '@keyif/scene-engine';
@@ -92,7 +93,7 @@ export function StructuresTab({ materialPicker }: { materialPicker?: StructureMa
     if (!polygon) return [];
     const edited = saved.map((s) => {
       const d = drafts[s.id];
-      return (d && structureOf(d, polygon)) || s;
+      return (d && structureOf(d, polygon, s)) || s;
     });
     const fresh = added
       .map((id) => drafts[id] && structureOf(drafts[id], polygon))
@@ -120,6 +121,8 @@ export function StructuresTab({ materialPicker }: { materialPicker?: StructureMa
   if (!room || !roomId || !polygon) return null;
   const walls = wallsOf(polygon);
   const issues = validateStructures({ ...room, structures: preview });
+  // P3-2g-i R2: non-blocking notes (a beam hidden inside a dropped ceiling).
+  const warnings = structureWarnings({ ...room, structures: preview });
 
   const draftFor = (s: RoomStructure): StructureDraft => drafts[s.id] ?? draftOf(s, polygon);
   const edit = (id: string, base: StructureDraft, patch: Partial<StructureDraft>) => {
@@ -210,7 +213,7 @@ export function StructuresTab({ materialPicker }: { materialPicker?: StructureMa
         counters[draft.kind] = (counters[draft.kind] ?? 0) + 1;
         const { id, kind } = draft;
         const isNew = savedStructure === null;
-        const parsed = structureOf(draft, polygon);
+        const parsed = structureOf(draft, polygon, savedStructure ?? undefined);
         const changed =
           isNew || (savedStructure !== null && draftChanged(draft, savedStructure, polygon));
         const cardIssues = issues.filter((i) => i.structureId === id || (!i.structureId && isNew));
@@ -403,6 +406,18 @@ export function StructuresTab({ materialPicker }: { materialPicker?: StructureMa
                   </div>
                 </>
               )}
+              {kind === 'WALL' && savedStructure?.drop !== undefined && (
+                <p className="mt-2 text-xs text-ink-500" data-testid="structure-drop">
+                  {t('editor.structures.hangsRow', { cm: Math.round(savedStructure.drop * 100) })}
+                </p>
+              )}
+              {warnings
+                .filter((w) => w.structureId === id)
+                .map((w) => (
+                  <Alert key={w.code} tone="warning" className="mt-2">
+                    {t(`editor.structures.warnings.${w.code}`, { defaultValue: w.message })}
+                  </Alert>
+                ))}
               {!parsed && (
                 <Alert tone="danger" className="mt-2">
                   {t('editor.structures.invalidNumbers')}

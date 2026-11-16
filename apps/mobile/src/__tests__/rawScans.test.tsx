@@ -24,6 +24,8 @@ import i18n from '../i18n';
 import { toast } from '../ui';
 
 jest.mock('expo', () => ({ requireOptionalNativeModule: jest.fn() }));
+// The sign-out crop cleanup has its own suite (objectCropBoundaries.test.ts); keep these native-lookup counts raw-scan only.
+jest.mock('../capture/objectCrops', () => ({ deleteObjectCrops: jest.fn().mockResolvedValue(undefined) }));
 jest.mock('expo-router', () => ({
   router: { push: jest.fn(), back: jest.fn() },
   useFocusEffect: jest.fn((callback: () => void) =>
@@ -115,6 +117,24 @@ it('lists protected files with localized dates, sizes and optional counts, and s
     expect(share).toHaveBeenCalledWith({ url: 'file:///room-scans/account/scan.json' }),
   );
   expect(native.roomScanFileURL).toHaveBeenCalledWith(owner.id, first.id);
+});
+it('keeps the list and delete but hides sharing in a Release build (owner decision 2026-11-10)', async () => {
+  const runtime = globalThis as typeof globalThis & { __DEV__: boolean };
+  const previous = runtime.__DEV__;
+  runtime.__DEV__ = false;
+  const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: Share.sharedAction });
+  try {
+    const screen = await render(<RawScans />, { wrapper });
+    await waitFor(() => expect(screen.getByTestId(`raw-scan-${first.id}`)).toBeTruthy());
+    expect(screen.queryByTestId(`raw-scan-share-${first.id}`)).toBeNull();
+    expect(screen.queryByTestId(`raw-scan-share-${second.id}`)).toBeNull();
+    expect(screen.getByTestId(`raw-scan-delete-${first.id}`)).toBeTruthy();
+    expect(screen.getByTestId('raw-scans-delete-all')).toBeTruthy();
+    expect(share).not.toHaveBeenCalled();
+    expect(native.roomScanFileURL).not.toHaveBeenCalled();
+  } finally {
+    runtime.__DEV__ = previous;
+  }
 });
 it('confirms individual deletion, clears the matching review id, and refreshes the list', async () => {
   reviewCapture(sampleScanV2(), true, 'Kept', first.id);
@@ -415,4 +435,64 @@ it('waits for consent loading and the required purge on direct library entry', a
     done();
   });
   await waitFor(() => expect(native.listRoomScans).toHaveBeenCalledTimes(1));
+});
+
+describe('M9-3c: the library waits for the detector sweep', () => {
+  const flagged = (consents: unknown[]) => ({
+    data: { id: 'customer', role: 'END_USER', features: ['ROOM_DETECTOR'], entitlements: { captureEnabled: true }, consents,
+      consentRequirements: { CAPTURE: 4, DETECTOR: 1, OBJECT_PHOTOS: 1, OBJECT_PHOTOS_GEN: 1, TRAINING: 1 } },
+    isPending: false, isError: false,
+  });
+  it('lists nothing until the detector data of a withdrawn consent is stripped, and strips instead of deleting', async () => {
+    let done!: () => void;
+    const gate = new Promise<void>((resolve) => { done = resolve; });
+    const strip = jest.fn(() => gate);
+    (requireOptionalNativeModule as jest.Mock).mockReturnValue({ ...native, stripRoomScanDetector: strip });
+    (useMe as jest.Mock).mockReturnValue(flagged([{ type: 'DETECTOR', grantedAt: '2026-10-01T00:00:00Z', withdrawnAt: '2026-10-20T00:00:00Z', textVersion: 1 }]));
+    await render(<RawScans />, { wrapper });
+    await waitFor(() => expect(strip).toHaveBeenCalled());
+    expect(native.listRoomScans).toHaveBeenCalledTimes(1); // the strip's own listing; the screen's query has not run
+    const listedByScreen = native.listRoomScans.mock.calls.length;
+    await act(async () => { done(); await new Promise((r) => setTimeout(r, 0)); });
+    await waitFor(() => expect(native.listRoomScans.mock.calls.length).toBeGreaterThan(listedByScreen));
+    expect(native.deleteRoomScan).not.toHaveBeenCalled();
+    expect(native.deleteRoomScans).not.toHaveBeenCalled();
+  });
+  it('an unreachable /me does not lock the person out of their scans', async () => {
+    (useMe as jest.Mock).mockReturnValue({ data: undefined, isPending: false, isError: true });
+    const screen = await render(<RawScans />, { wrapper });
+    await waitFor(() => expect(native.listRoomScans).toHaveBeenCalled());
+    expect(screen.queryByTestId('raw-scans-spinner')).toBeNull();
+  });
+});
+
+describe('P3-2c: pending home scans follow the capture consent', () => {
+  const homeNative = {
+    startHomeCapture: jest.fn(), listHomeCaptures: jest.fn().mockResolvedValue([]), readHomeCaptureFile: jest.fn(),
+    writeHomeCaptureLedger: jest.fn(), markHomeCaptureUploaded: jest.fn(), deleteHomeCapture: jest.fn(),
+    deleteAllHomeCaptures: jest.fn().mockResolvedValue(undefined),
+  };
+  beforeEach(() => {
+    homeNative.deleteAllHomeCaptures.mockClear();
+    (requireOptionalNativeModule as jest.Mock).mockReturnValue({ ...native, ...homeNative });
+  });
+  it('withdraw() also deletes the owner’s pending home scans before the API call', async () => {
+    (useMe as jest.Mock).mockReturnValue(me([activeConsent]));
+    const withdrawal = jest.spyOn(captureApi, 'withdrawCaptureConsent').mockResolvedValue(undefined);
+    const screen = await render(<Settings />, { wrapper });
+    await fireEvent.press(screen.getByRole('button', { name: /^Room scan consent/ }));
+    const before = Date.now();
+    await fireEvent.press(screen.getByRole('button', { name: 'Withdraw' }));
+    await waitFor(() => expect(withdrawal).toHaveBeenCalledTimes(1));
+    expect(homeNative.deleteAllHomeCaptures).toHaveBeenCalledWith(owner.id, expect.any(Number));
+    expect(homeNative.deleteAllHomeCaptures.mock.calls[0]![1]).toBeGreaterThanOrEqual(before);
+    expect(homeNative.deleteAllHomeCaptures.mock.invocationCallOrder[0]!).toBeLessThan(withdrawal.mock.invocationCallOrder[0]!);
+  });
+  it('a withdrawal made elsewhere purges the home scans with the same cutoff as the raw scans', async () => {
+    const cutoff = Date.parse('2026-10-08T12:00:00Z') - 5 * 60 * 1000;
+    (useMe as jest.Mock).mockReturnValue(me([{ ...activeConsent, withdrawnAt: '2026-10-08T12:00:00Z' }] as unknown as (typeof activeConsent)[]));
+    await render(<Settings />, { wrapper });
+    await waitFor(() => expect(homeNative.deleteAllHomeCaptures).toHaveBeenCalledWith(owner.id, cutoff));
+    expect(native.deleteRoomScans).toHaveBeenCalledWith(owner.id, cutoff);
+  });
 });

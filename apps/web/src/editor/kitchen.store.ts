@@ -15,7 +15,7 @@ import {
   kitchenRoles,
   layoutRuns,
   newModuleConfig,
-  obstacleHit,
+  runObstacleHit,
   placementCount,
   planEndPanels,
   planKitchen,
@@ -248,7 +248,7 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
   const obstacleOf = (
     obstacles: readonly RunObstacle[],
     spans: readonly { moduleType: RunLayout['members'][number]['moduleType']; height: number; t0: number; t1: number }[],
-  ) => spans.map((s) => obstacleHit(obstacles, s, s.t0, s.t1)).find((o) => o !== undefined);
+  ) => spans.map((s) => runObstacleHit(obstacles, s, s.t0, s.t1)).find((o) => o !== undefined);
 
   const withOffsets = (scene: SceneDocument, offsets: ReadonlyMap<string, number>): SceneDocument =>
     offsets.size ? { ...scene, items: scene.items.map((i) => (offsets.has(i.id) ? { ...i, runOffset: offsets.get(i.id)! } : i)) } : scene;

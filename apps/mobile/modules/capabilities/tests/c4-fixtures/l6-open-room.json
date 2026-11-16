@@ -1,0 +1,165 @@
+{
+ "name": "l6-open-room",
+ "note": "L6 (rev 2.5): two walls are no closed footprint (an open segment would call every point outside): undecidable, nothing changes",
+ "room": {
+  "floor": 0,
+  "ceiling": 2.7,
+  "walls": [
+   {
+    "id": "6F1C2D3E-0000-4000-8000-00000000000A",
+    "x": 0,
+    "y": 1.35,
+    "z": -3,
+    "yaw": 0,
+    "width": 6,
+    "height": 2.7
+   },
+   {
+    "id": "6F1C2D3E-0000-4000-8000-00000000000B",
+    "x": 3,
+    "y": 1.35,
+    "z": 0,
+    "yaw": 1.5707963267948966,
+    "width": 6,
+    "height": 2.7
+   }
+  ],
+  "openings": [],
+  "objects": []
+ },
+ "classes": {
+  "mirror": {
+   "key": "decor.mirror",
+   "anchors": [
+    "WALL"
+   ],
+   "glassProne": true,
+   "threshold": 0.85
+  },
+  "painting_frame": {
+   "key": "decor.wall_art",
+   "anchors": [
+    "WALL"
+   ],
+   "glassProne": true,
+   "threshold": 0.85
+  },
+  "air_conditioner": {
+   "key": "climate.air_conditioner",
+   "anchors": [
+    "WALL"
+   ],
+   "glassProne": true,
+   "threshold": 0.7
+  },
+  "chandelier": {
+   "key": "lighting.chandelier",
+   "anchors": [
+    "CEILING"
+   ],
+   "glassProne": true,
+   "threshold": 0.7
+  },
+  "spotlight": {
+   "key": "lighting.spotlight",
+   "anchors": [
+    "CEILING"
+   ],
+   "glassProne": false,
+   "threshold": 0.7
+  },
+  "potted_plant": {
+   "key": "decor.plant",
+   "anchors": [
+    "FLOOR"
+   ],
+   "glassProne": false,
+   "threshold": 0.7
+  },
+  "curtain": {
+   "key": "textiles.curtain",
+   "anchors": [
+    "WALL"
+   ],
+   "glassProne": false,
+   "threshold": 0.7
+  },
+  "ceiling_fan": {
+   "key": "climate.ceiling_fan",
+   "anchors": [
+    "CEILING"
+   ],
+   "glassProne": false,
+   "threshold": 0.7
+  },
+  "vacuum_cleaner": {
+   "key": "appliances",
+   "anchors": [
+    "FLOOR"
+   ],
+   "glassProne": false,
+   "threshold": 0.7
+  },
+  "robot_vacuum": {
+   "key": "appliances",
+   "anchors": [
+    "FLOOR"
+   ],
+   "glassProne": false,
+   "threshold": 0.7
+  },
+  "linear_light": {
+   "key": "lighting.ceiling",
+   "anchors": [
+    "CEILING"
+   ],
+   "glassProne": false,
+   "threshold": 0.7
+  },
+  "track_light": {
+   "key": "lighting.track",
+   "anchors": [
+    "CEILING"
+   ],
+   "glassProne": false,
+   "threshold": 0.7
+  }
+ },
+ "clusters": [
+  {
+   "id": "S_far",
+   "cls": "spotlight",
+   "surface": "ceiling",
+   "position": [
+    0,
+    2.7,
+    0
+   ],
+   "size": [
+    0.15,
+    0.15
+   ],
+   "n": 6,
+   "maxScore": 0.95,
+   "ev": {
+    "obs": 5,
+    "depthOk": 0,
+    "points": [
+     [
+      9,
+      2.5,
+      0.0
+     ]
+    ]
+   }
+  }
+ ],
+ "expect": {
+  "S_far": {
+   "reject": null,
+   "gates": {
+    "L6": "undecidable"
+   }
+  }
+ }
+}

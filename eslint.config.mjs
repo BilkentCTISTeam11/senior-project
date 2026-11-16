@@ -18,6 +18,7 @@ export default tseslint.config(
       'infra/data/**',
       'seed/assets/**',
       'ml/**',
+      'docs/tasks/catalog/CV2-20-scripts/**',
     ],
   },
   eslint.configs.recommended,
@@ -54,6 +55,21 @@ export default tseslint.config(
     // OPS-01 owner export tooling: reads untyped rows from raw pg/JSON dumps, so `any` is deliberate here.
     files: ['tools/ops/**/*.mts'],
     rules: { '@typescript-eslint/no-explicit-any': 'off' },
+  },
+  {
+    // OC-02: the Blender runner's integration driver, a standalone Node script run by infra/docker/blender-runner-it.sh.
+    files: ['infra/docker/**/*.mjs'],
+    languageOptions: {
+      globals: {
+        process: 'readonly',
+        console: 'readonly',
+        Buffer: 'readonly',
+        URL: 'readonly',
+        AbortController: 'readonly',
+        setTimeout: 'readonly',
+        clearTimeout: 'readonly',
+      },
+    },
   },
   {
     // A-track catalogue asset tooling (standalone Node scripts run on the asset server, outside the workspaces):

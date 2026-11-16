@@ -57,6 +57,8 @@ const MINIMUM_REFERENCES: Readonly<Record<string, readonly string[]>> = {
     'product_surface_specs',
     // CV2-16d1-lite: the spec row of a seed door/window (ON DELETE CASCADE; ignored by the rollback, never deleted explicitly).
     'product_opening_specs',
+    // CV2-21 21a0: the curtain type of a G3a curtain (ON DELETE CASCADE; ignored by the rollback, never deleted explicitly).
+    'product_curtain_specs',
   ],
   assets_3d: ['catalog_source_models'],
   // CV2-16b1a: the thumbnail provenance row of a surface image must show up in the scan too.
@@ -237,6 +239,8 @@ export async function rollback(
           ...(surface ? ['product_surface_specs', 'product_variants'] : []),
           // CV2-16d1-lite: a seed door/window's own spec row goes with it (ON DELETE CASCADE); without this every door is retained.
           'product_opening_specs',
+          // CV2-21 21a0: a typed curtain's own spec row goes with it (ON DELETE CASCADE).
+          'product_curtain_specs',
         ])) ||
         (surface && (await foreignVariant(client, product.product_id, ownVariants))) ||
         (surface &&
@@ -382,6 +386,7 @@ async function rollbackOpeningFamilies(client: pg.Client, refs: ReferenceMap, ba
           'assets_3d',
           'product_images',
           'product_opening_specs',
+          'product_curtain_specs',
         ])) ||
         (await childReferenced(client, refs, 'assets_3d', id)) ||
         (await childReferenced(client, refs, 'product_images', id))

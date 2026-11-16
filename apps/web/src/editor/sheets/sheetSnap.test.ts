@@ -11,7 +11,18 @@ import {
   resolveSnap,
   type SheetSnap,
   snapHeights,
+  halfRatioOf,
 } from './sheetSnap';
+
+describe('the scan review sheet leaves the room visible (M9-5)', () => {
+  it('its half stop is 45 % of the editor, every other panel keeps one half', () => {
+    expect(halfRatioOf('match')).toBe(0.45);
+    expect(halfRatioOf('catalog')).toBe(0.5);
+    expect(halfRatioOf(null)).toBe(0.5);
+    expect(snapHeights(844, halfRatioOf('match')).half).toBe(380);
+    expect(snapHeights(844).half).toBe(422);
+  });
+});
 
 describe('snapHeights', () => {
   it('derives half and full from the editor height and keeps small fixed', () => {
