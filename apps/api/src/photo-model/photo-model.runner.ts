@@ -1,9 +1,9 @@
 import { InjectQueue } from '@nestjs/bullmq';
 import { Inject, Injectable, Logger, NotFoundException, ServiceUnavailableException, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
 import {
-  PHOTO_MODEL_JOB_OPTIONS, PHOTO_MODEL_QUEUE, PHOTO_MODEL_RENDER_JOB, PHOTO_MODEL_SCAN_JOB, PHOTO_MODEL_WORKER_DEADLINE_SECONDS, photoModelJobId, type PhotoModelJob,
+  PHOTO_MODEL_JOB_OPTIONS, PHOTO_MODEL_QUEUE, PHOTO_MODEL_RENDER_JOB, PHOTO_MODEL_WORKER_DEADLINE_SECONDS, photoModelJobId, type PhotoModelJob,
 } from '@keyif/jobs/photo-model';
-import { CHECK_CALIBRATED, PhotoModelBuildError, type CheckTable, type PhotoModelBuildOptions, type PhotoModelDraftOutput } from '@keyif/photo-model';
+import { PhotoModelBuildError, type CheckTable, type PhotoModelBuildOptions, type PhotoModelDraftOutput } from '@keyif/photo-model';
 import { blueprintFromDraft } from '@keyif/scene-engine/blueprint';
 import { missingPhotoSlots } from '@keyif/scene-schema';
 import type { Queue } from 'bullmq';
@@ -20,7 +20,7 @@ import { photoModelCallLimits, PHOTO_MODEL_FEATURE, PHOTO_MODEL_LEASE_SCOPE, typ
 import { frameAnswerOf, frameLayerCondition, framePartIds, type FrameAnswer, type StatedCounts } from './frame';
 import {
   assembleFrameSafely, boxMmOf, builtFramePiecesOf, connectionsInputOf, FRAME_MAP_LABEL, frameConditionOf, framedDraftOf, frameEvidenceOf, frameFixInput, frameMapSvg, frameNotApplied,
-  framePiecesOf, frameRecordOf, inheritedFrameRecord, isFrameNotApplied, withFrameRows, type FrameEvidence, type FrameNotApplied, type FrameRecord,
+  framePiecesOf, frameRecordOf, isFrameNotApplied, withFrameRows, type FrameEvidence, type FrameNotApplied, type FrameRecord,
 } from './frame-layer';
 import { CALL_PHOTO_EDGES, pickCallImages, type CallPhotoEdge } from './image-budget';
 import { PHOTO_MODEL_BUILDER, type PhotoModelBuilder } from './photo-model-builder';
@@ -31,12 +31,12 @@ import { countsUncheckedRow, roundInputParts, type RoundInputParts } from './rou
 import { PhotoModelRoundStore, type CorrectionRow, type QuestionRow } from './round-store';
 import {
   aiFailureEffect, callStartCounts, hasScoreKey, mayCall, mayRetryUnderCap, PHOTO_MODEL_MAX_ATTEMPTS, PHOTO_MODEL_ROUND_TASKS, PHOTO_MODEL_TASK_MAX_STARTS, PHOTO_MODEL_VENDOR_BUDGET_CODE,
-  workerDeadlineEffect, workerFailureEffect, type PhotoModelFailureEffect, type PhotoModelRoundKind, type PhotoModelStep,
+  workerDeadlineEffect, workerFailureEffect, type PhotoModelRoundKind, type PhotoModelStep,
 } from './run-state';
 import { PhotoModelRunStore, type ClaimedRun, type PhotoModelVersionFull, type PhotoModelVersionRow } from './run-store';
 import {
   draftOfRepairAnswer, PHOTO_MODEL_HOLD_RETRY_MS, PHOTO_MODEL_INPUT_RETRY_MS, PHOTO_MODEL_ROWS_PER_RUN, PHOTO_MODEL_TICK_MS, photoModelStartWarnings,
-  scanCheckInput, sizeQuestionParams, storableDraft, versionQuestions, type PhotoModelGate,
+  storableDraft, versionQuestions, type PhotoModelGate,
 } from './runner-rules';
 import { roundChangeRows, withCheckRows } from './round-checks';
 import { PHOTO_MODEL_BUILD_MAX_BYTES, PHOTO_MODEL_VIEWS, parseRenders, type PhotoModelView } from './storage-keys';
@@ -204,13 +204,16 @@ async function sentPhoto(stored: Buffer, size: { width: number; height: number }
  * a lease token every later write carries) and takes each as far as it goes without a worker:
  *
  *   PREPARE       the live set, the slots, the size, the photos of every call (`pickCallImages`, review M9)
- *   SCAN_MEASURE  when the product has a scan: the worker job `photo-model-scan`; one re-enqueue; then on, measured or not
+ *   (SCAN_MEASURE legacy only, plan rule 32(f), 2026-11-16: the run no longer measures the product's scan; the declared
+ *                 size is its measurement. A run stored while it waited there goes on to DRAFT, whatever the worker wrote.)
  *   DRAFT         `blueprintTask` through `AiClient` (`capture-build`, lease scope `build`, the run's one operation id);
  *                 an answer that cannot be read as a blueprint gets the one repair call
  *   BUILD         `runPhotoModelBuild` and the code checks, each in a thread; `build.glb` to the review bucket; the version
  *                 row with its check table and questions; the worker job `photo-model-render`
  *   FIX           the one repair call for a draft that reads but does not build, then BUILD once more
- *   FRAME         part 8: when D4's condition holds (a frame of thin metal bars, a usable scan with three feet), after BUILD
+ *   FRAME         part 8: when D4's condition holds (a frame of thin metal bars, a usable scan with three feet), after BUILD.
+ *                 Since rule 32(f) no scan is read, so the condition never holds and no round reaches FRAME; the step is
+ *                 kept, unchanged, until the owner decides whether the frame layer is rebuilt from the photos or removed
  *                 in a first round and straight from PREPARE in a FRAME correction: `frame` and at most one `frameFix`, the
  *                 bars in place of the drafted frame, then the build, the checks and the version as at BUILD
  *   RENDER        back from the worker: the round is finished (READY), sent once more, or failed
@@ -414,10 +417,12 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
   private async prepare(run: ClaimedRun, claim: Claim): Promise<StepResult> {
     // Part 9: a CORRECTION (PARTS, SURFACE), ANSWER or PHOTOS_ADDED round goes PREPARE -> REVISE. Part 8: a FRAME correction
     // goes PREPARE -> FRAME when D4's condition holds on the base draft and the run's scan, else PREPARE -> REVISE as PARTS.
+    // Rule 32(f): the run's stored scan measure is never read (null), so the condition does not hold and the round runs as
+    // PARTS with the reason the condition gives (no thin frame, or no scan).
     if (run.round.origin !== 'FIRST') {
       const size = sizeOf(claim.product);
       if (run.round.layer === 'FRAME' && size && claim.base && isObject(claim.base.draft)) {
-        const condition = frameConditionOf(claim.base.draft, run.scanMeasure, boxMmOf(size));
+        const condition = frameConditionOf(claim.base.draft, null, boxMmOf(size));
         if (condition.run) return this.prepareFrame(run, claim);
         return this.prepareRevise(run, claim, condition.skip ?? 'NOT_RUN');
       }
@@ -439,16 +444,8 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
     }
     if (!plan) return this.fail(run, 'INPUTS_UNREADABLE');
     const work: RoundWork = { photoPlan: plan };
-
-    if (run.scanAssetId) {
-      // D4: the scan is a measurement. The worker reads the scan's key from the row; the payload carries ids, the try and
-      // the wait's nonce. A refused enqueue needs nothing more: the deadline passes and counts as the try.
-      if (!(await this.store.saveWork(run, { ...work }))) return 'lost';
-      const wait = await this.store.waitForWorker(run, 'SCAN_MEASURE', PHOTO_MODEL_WORKER_DEADLINE_SECONDS.scan);
-      if (wait === null) return 'lost';
-      await this.enqueue({ type: PHOTO_MODEL_SCAN_JOB, runId: run.id, wait, tries: 1 });
-      return 'waiting-worker';
-    }
+    // Plan rule 32(f): no scan is measured, whatever the run's `scanAssetId` says (a run stored before may name one); the
+    // declared size is the measurement.
     return this.advance(run, 'DRAFT', work);
   }
 
@@ -654,31 +651,13 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
     return this.fail(answer.run, 'DRAFT_UNUSABLE');
   }
 
-  /** Back from `photo-model-scan`: a measure, a failure code, or a passed deadline. The measure is optional (D1, part 3c). */
-  private async afterScan(run: ClaimedRun): Promise<StepResult> {
-    const { worker } = run;
-    if (worker.done && worker.failureCode === null) {
-      const scan = scanCheckInput(run.scanMeasure);
-      // D4, the one waiting rule: a size mismatch holds the run before anything is spent. Asked only once the thresholds
-      // are calibrated (part 6: `CHECK_CALIBRATED.SIZE_MISMATCH`, false today); until then the mismatch is a flag on the
-      // version. SEAM (part 9): the vendor's answer (`answerSizeQuestion`) and the product's size update.
-      if (scan?.size.verdict === 'MISMATCH' && CHECK_CALIBRATED.SIZE_MISMATCH) {
-        // Flat numbers (`scanLongMm` …): the vendor's projection keeps numbers and flags of a question's params, nothing nested.
-        return (await this.store.waitForVendor(run, sizeQuestionParams(scan.size))) ? 'waiting-vendor' : 'lost';
-      }
-      return this.advance(run, 'DRAFT');
-    }
-    const effect: PhotoModelFailureEffect = worker.done
-      ? workerFailureEffect('SCAN_MEASURE', worker.failureCode!)
-      : worker.tries === 0 ? { kind: 'CONTINUE_UNMEASURED' } : workerDeadlineEffect('SCAN_MEASURE', worker.tries);
-    if (effect.kind === 'REENQUEUE') {
-      const again = await this.store.enqueueAgain(run, PHOTO_MODEL_WORKER_DEADLINE_SECONDS.scan);
-      if (!again) return 'lost';
-      await this.enqueue({ type: PHOTO_MODEL_SCAN_JOB, runId: run.id, wait: again.wait, tries: again.tries });
-      return 'waiting-worker';
-    }
-    if (effect.kind === 'FAIL_ROUND') return this.fail(run, effect.code, effect.pauseEnrolmentMs);
-    // CONTINUE_UNMEASURED: the size is SIZE_UNCHECKED and a frame FRAME_UNMEASURED on the version.
+  /**
+   * Legacy (plan rule 32(f), 2026-11-16): a run stored while it waited for `photo-model-scan`. The scan is no longer the
+   * run's measurement, so whatever the worker wrote (a measure, a failure code, nothing yet) is not read, no job is sent
+   * again and no size question is asked: the round goes on to DRAFT with the declared size. A late result of the job is
+   * refused by its own guard (the run is no longer at SCAN_MEASURE).
+   */
+  private afterScan(run: ClaimedRun): Promise<StepResult> {
     return this.advance(run, 'DRAFT');
   }
 
@@ -741,7 +720,8 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
     }
     // Part 8 (D1, D4): the drafted frame built; when the scan can measure it, the frame layer replaces it. Nothing is checked or
     // written here: FRAME builds, checks and writes the version, and falls back to this draft when the frame layer cannot apply.
-    if (kind === 'FIRST' && frameConditionOf(draft, run.scanMeasure, boxMmOf(size)).run) {
+    // Rule 32(f): no scan is read (null), so this never holds and the drafted frame is the version's.
+    if (kind === 'FIRST' && frameConditionOf(draft, null, boxMmOf(size)).run) {
       return this.advance(run, 'FRAME', { photoPlan: work.photoPlan, draft });
     }
     // A FRAME correction run as PARTS (D6): the version says the frame layer did not apply, and why.
@@ -778,21 +758,23 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
     const frames = await this.frames(run, claim);
     if (!Array.isArray(frames)) return frames;
     if (!output.glb) return this.fail(run, 'INTERNAL');
-    // A round after the first that left a measured frame exactly as it was keeps its measurement; its ends are checked again
-    // against this draft's parts (part 8).
     // D4, by part 4's one rule (`frameLayerCondition`): asked without a scan it says "unmeasured" exactly when the draft has
     // frame cylinders of a metal no thicker than a bar.
     const framePresent = frameLayerCondition(draft, null).unmeasured;
-    let record = given ?? (claim.base ? inheritedFrameRecord(claim.base.frame, claim.base.draft, draft, boxMmOf(size)) : null);
-    // Review of part 8 (minor 7): a thin frame the scan could not measure says why (NO_SCAN, LANDMARKS_BLOCKED, FEW_FEET).
+    // Part 8 let a later round keep a base's measured frame (`inheritedFrameRecord`: its scan feet, LEGS counted). Plan rule
+    // 32(f): a scan never measures a version built now, so nothing is inherited; the base keeps its own stored record.
+    let record = given;
+    // Review of part 8 (minor 7): a thin frame the scan could not measure says why. Rule 32(f): no scan is read, so that is
+    // NO_SCAN for every thin frame drawn from the photos.
     if (!record && framePresent) {
-      const condition = frameConditionOf(draft, run.scanMeasure, boxMmOf(size));
+      const condition = frameConditionOf(draft, null, boxMmOf(size));
       if (condition.skip && condition.unmeasured) record = frameNotApplied(condition.skip);
     }
     let table: CheckTable;
     try {
       table = await this.builder.check({
-        output, size, photos: frames, scan: scanCheckInput(run.scanMeasure),
+        // Rule 32(f): no scan measure; the size row is SIZE_UNCHECKED (the declared size is the measurement).
+        output, size, photos: frames, scan: null,
         // Part 8: the ends of the bars the frame layer built (`checkConnections`), for FRAME_END_LOOSE; null when it built none.
         framePresent, connections: connectionsInputOf(record),
         // The file is validated by the render job; a version that fails it never becomes READY.
@@ -874,7 +856,8 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
     const source = kind === 'FIRST' ? storableDraft(work?.draft) : storableDraft(claim.base?.draft);
     if (!work || !size || !source || kind === 'REVISE') return this.fail(run, 'INTERNAL');
     const box = boxMmOf(size);
-    const condition = frameConditionOf(source, run.scanMeasure, box);
+    // Rule 32(f): no scan is read, so a run that still reaches FRAME (none should) keeps its draft or fails the FRAME round.
+    const condition = frameConditionOf(source, null, box);
     const evidence = condition.run && condition.scan ? frameEvidenceOf(source, condition.scan, box) : null;
     // PREPARE and BUILD send a run here only under D4's condition; should it not hold now, a first round keeps its draft.
     if (!evidence) return kind === 'FIRST' ? this.buildFramed(run, claim, work, source, size, frameNotApplied('NOT_RUN'), null) : this.fail(run, 'INTERNAL');

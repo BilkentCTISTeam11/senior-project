@@ -41,14 +41,12 @@ export const emptyRound = (): RoundDraft => ({ open: false, layer: null, points:
 export const draftInProgress = (draft: RoundDraft): boolean =>
   draft.points.length > 0 || (draft.editing !== null && (draft.draft.text.trim() !== '' || draft.draft.photo !== null || draft.draft.render !== null));
 
-/**
- * Which counts code checks in a round, whatever its layer. Part 8: the stated LEGS are counted against the frame's bars
- * (COUNT_DIFFERS) exactly when the version's frame was measured: built from the scan in a FRAME round, or kept unchanged
- * from a measured base by any later round. The page cannot know before the round runs whether it will be (a FRAME
- * correction without a usable scan, or without a thin metal frame, runs as PARTS), so LEGS says "when the frame is
- * measured"; every other key is never counted and says "not checked automatically" (the API's COUNTS_UNCHECKED row).
+/*
+ * Which counts code checks in a round: part 8 counted the stated LEGS against the frame's bars (COUNT_DIFFERS) when the
+ * version's frame was measured from the product's scan, and the form said so for LEGS. Plan rule 32(f): a scan is never the
+ * photo route's measurement, so no new frame is measured and every key says "not checked automatically" (the API's
+ * COUNTS_UNCHECKED row), also on a version measured before the rule (a new round inherits no measured frame).
  */
-export const COUNTED_IF_FRAME_MEASURED: readonly CorrectionCountKey[] = ['LEGS'];
 
 /**
  * A sentence as the API stores it (`apps/api/src/photo-model/correction.ts` `cleanSentence`, mirrored): control

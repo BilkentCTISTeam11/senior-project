@@ -200,7 +200,9 @@ export class PhotoModelService {
    *     PHOTO_SLOTS_MISSING);
    *  4. consent: the caller's own OBJECT_CAPTURE grant of text version 2 or later (400 OBJECT_CAPTURE_CONSENT_REQUIRED /
    *     OUTDATED), and the set's uploader's (409 PHOTO_SET_CONSENT_OUTDATED: the photos must be uploaded again);
-   *  5. the product's newest root scan, whatever its status, is the run's measurement (D4);
+   *  5. plan rule 32(f) (2026-11-16): object capture and the photo route are separate workflows, so the product's scan is
+   *     not looked up and never measures the run: the declared size of step 2 is the run's measurement (`scanAssetId` is
+   *     always null; the column stays for runs stored before);
    *  6. the enrolment, which holds the product lock: the day's caps (3 runs per product, 10 per vendor), the product's
    *     spend cap, one live run per product (409 PHOTO_MODEL_DAY_LIMIT, PHOTO_MODEL_PRODUCT_LIMIT, PHOTO_MODEL_RUN_EXISTS);
    *     and, in the same transaction, no start while a call of the product's previous run may still be in flight (409
@@ -225,9 +227,6 @@ export class PhotoModelService {
     if (!(await this.setConsentHolds(set))) {
       throw conflict('PHOTO_SET_CONSENT_OUTDATED', 'The consent these photos were uploaded under no longer covers building a model; upload them again.');
     }
-    const [scan] = await this.prisma.$queryRaw<{ id: string }[]>`
-      SELECT id FROM assets_3d WHERE product_id = ${product.id} AND tier = 'TIER3_VENDOR_SCAN' AND repair_source_asset_id IS NULL
-      ORDER BY version DESC, id DESC LIMIT 1`;
 
     // Review of part 7 (minor 1): a live run of the product whose files are already due (its set ended) is ended HERE, in a
     // statement that commits. `enrol` would end it inside the transaction below, and a refusal after that (a call of that run
@@ -239,7 +238,7 @@ export class PhotoModelService {
     try {
       outcome = await retryOnDeadlock(() => this.prisma.$transaction(async (tx) => {
         const enrolled = await this.runs.enrol({
-          productId: product.id, vendorId: input.vendorId, evidenceId: set.id, startedById: input.userId, scanAssetId: scan?.id ?? null,
+          productId: product.id, vendorId: input.vendorId, evidenceId: set.id, startedById: input.userId, scanAssetId: null,
           promptVersion: PHOTO_MODEL_PROMPT_VERSION, caps: this.caps,
         }, tx);
         if (enrolled.kind !== 'INSERTED') return enrolled;

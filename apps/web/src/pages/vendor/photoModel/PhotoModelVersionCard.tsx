@@ -17,7 +17,7 @@ const ModelCanvas = lazy(() => import('../../../components/catalog/ModelCanvas')
  * level per row, never a number or a part's name. Here:
  *   - `OK` rows say nothing;
  *   - a `FAIL` or a `FLAG` row is one sentence the vendor can act on, when this build has one for the code;
- *   - a `NOT_CHECKED` row is one sentence where the vendor can do something about it (a scan, a look at the photos);
+ *   - a `NOT_CHECKED` row is one sentence where the vendor can do something about it (a look at the photos; plan rule 32(f): never a scan);
  *     the layers nothing checked are named separately, so "not checked" never reads as "passed";
  *   - a finding the API marks `TEAM` (our own code's fault: nothing the vendor does changes it) says that our team
  *     looks at it; one marked `ANSWER` points to its question, when that question is listed below; one marked `CORRECT`

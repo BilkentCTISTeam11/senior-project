@@ -261,19 +261,20 @@ describe('part 12: writing and sending a round', () => {
     expect([...round()!.querySelectorAll<HTMLInputElement>('input[type="radio"]')].map((input) => input.value)).toEqual(['PARTS', 'SURFACE']);
   });
 
-  it('a FRAME round is sent like the others; LEGS says it is counted when the frame is measured', async () => {
+  it('a FRAME round is sent like the others; no count says it is checked (plan rule 32(f): no frame is measured from a scan)', async () => {
     answers[`POST /vendor/products/${P}/photo-model/corrections`] = state({ status: 'WORKING', step: 'DRAFTING' }, { canCorrect: false });
     await mount();
     await openForm();
     const frame = round()!.querySelector<HTMLInputElement>('input[value="FRAME"]')!;
-    // Its label and help say what the layer is and what happens when the frame cannot be measured.
+    // Its label and help say what the layer is, and name no scan.
     expect(frame.closest('label')!.textContent).toBe(`${EN.round.layer.FRAME.title}${EN.round.layer.FRAME.hint}`);
+    expect(EN.round.layer.FRAME.hint).not.toMatch(/scan/i);
     await click(frame);
     await click(buttonIn(round(), EN.round.newPoint));
     await type(round()!.querySelector('textarea'), 'The chair has four legs.');
     const notes = [...round()!.querySelectorAll('[data-testid="round-draft"] details p')].map((p) => p.textContent);
-    // LEGS: counted when the frame is measured; the others never (BARS_AT_MARK first asks for a mark).
-    expect(notes).toEqual([EN.round.countCheckedIfMeasured, EN.round.countNotChecked, EN.round.countNotChecked, EN.round.countNotChecked, EN.round.countNotChecked, EN.round.countNeedsMark]);
+    // No count is checked automatically (BARS_AT_MARK first asks for a mark).
+    expect(notes).toEqual([EN.round.countNotChecked, EN.round.countNotChecked, EN.round.countNotChecked, EN.round.countNotChecked, EN.round.countNotChecked, EN.round.countNeedsMark]);
     await type(round()!.querySelectorAll<HTMLInputElement>('input[type="number"]')[0]!, '4');
     await click(buttonIn(round(), EN.round.addPoint));
     await click(buttonIn(round(), EN.round.send));
@@ -659,7 +660,7 @@ describe('part 13: the history', () => {
       checks: [
         { code: 'COUNT_DIFFERS', layer: 'counts', level: 'FAIL', question: false, reshoot: false, action: 'CORRECT', sources: ['STATED'] },
         { code: 'PARTS_REMOVED', layer: 'structure', level: 'FAIL', question: false, reshoot: false, action: 'CORRECT', sources: ['PARTS'] },
-        { code: 'FRAME_UNMEASURED', layer: 'frame', level: 'NOT_CHECKED', question: false, reshoot: false, action: 'NONE', reason: 'NO_SCAN' },
+        { code: 'FRAME_UNMEASURED', layer: 'frame', level: 'NOT_CHECKED', question: false, reshoot: false, action: 'NONE', reason: 'NOT_MEASURED' },
       ],
       uncheckedLayers: ['frame'],
     });
@@ -673,7 +674,7 @@ describe('part 13: the history', () => {
     expect(card.querySelector('[data-testid="photo-model-version-origin"]')!.textContent).toBe(`${EN.history.origin.CORRECTION} · ${EN.round.layer.FRAME.title}`);
     expect(card.querySelector('[data-testid="photo-model-version-ran-as"]')!.textContent).toBe(EN.version.ranAsParts);
     expect(card.querySelector('[data-check-code="COUNT_DIFFERS"]')!.firstChild!.textContent).toBe(EN.version.checks.source.COUNT_DIFFERS.STATED);
-    expect([...card.querySelectorAll('[data-testid="photo-model-unchecked"] li')].map((li) => li.textContent)).toEqual([EN.version.checks.reason.FRAME_UNMEASURED.NO_SCAN]);
+    expect([...card.querySelectorAll('[data-testid="photo-model-unchecked"] li')].map((li) => li.textContent)).toEqual([EN.version.checks.reason.FRAME_UNMEASURED.OTHER]);
     await click(buttonIn(entry, 'Compare version 2 with the previous one'));
     const origins = entry.querySelector('[data-testid="old-beside-new-origins"]')!;
     // Review of bee8df2b (m9): the new side is the entry's own version; its origin and "made as parts" are said once, above.

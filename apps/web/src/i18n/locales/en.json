@@ -8679,7 +8679,6 @@
       "workingNote": "This can take a few minutes. You can close the page; the work goes on.",
       "step": {
         "PREPARING": "Your photos are being prepared.",
-        "MEASURING": "The product's size is being compared with the scan.",
         "DRAFTING": "The product's parts and sizes are being worked out.",
         "BUILDING": "The model is being built and checked.",
         "RENDERING": "The model's images are being made."
@@ -8798,7 +8797,7 @@
           "PARTS_REMOVED": "The thin metal frame was built from the scan; it has fewer bar pieces than the frame drawn from the photos. Compare the frame in the model with your photos."
         },
         "NOT_CHECKED": {
-          "SIZE_UNCHECKED": "The size could not be checked because there was no scan that could be used for this model. Check the size you entered.",
+          "SIZE_UNCHECKED": "The size was not checked automatically; the model is built to the size you entered. Check the size you entered.",
           "FRAME_UNMEASURED": "The place of the thin metal frame was not measured. Compare the frame in the model with your photos.",
           "DETAIL_UNCHECKED": "Details such as handles and frames are not checked automatically. Compare them with your photos.",
           "COUNTS_UNCHECKED": "The numbers you stated were not checked automatically. Compare the model with your photos."
@@ -8815,8 +8814,6 @@
         },
         "reason": {
           "FRAME_UNMEASURED": {
-            "NO_SCAN": "The place of the thin metal frame was not measured because there was no scan that could be used for this model. Compare the frame in the model with your photos. If you scan the product and start a new model, the frame can sometimes be measured.",
-            "SCAN_UNUSABLE": "The place of the thin metal frame was not measured because the product's scan could not be used to measure the frame. Compare the frame in the model with your photos. In a model started with a new scan, the frame can sometimes be measured.",
             "NOT_THIN_FRAME": "The place of the thin metal frame was not measured because no frame of thin metal bars was found in the model. Compare the model with your photos.",
             "FEET_UNMATCHED": "The thin metal frame was built from the scan, but it does not count as measured because, where the scan shows the product touching the floor, nothing of the model touches it. Compare the frame in the model with your photos.",
             "OTHER": "The place of the thin metal frame was not measured. Compare the frame in the model with your photos."
@@ -8942,7 +8939,7 @@
         },
         "FRAME": {
           "title": "Thin metal frame",
-          "hint": "Legs and thin metal bars. If the model has no frame of thin metal bars, or the frame cannot be measured from the product's scan, this is made as a parts correction."
+          "hint": "Legs and thin metal bars."
         }
       },
       "pointsTitle": "Points ({{count}} / {{max}})",
@@ -8962,7 +8959,6 @@
         "BARS_AT_MARK": "Bars meeting in the marked region"
       },
       "countNotChecked": "Not checked automatically.",
-      "countCheckedIfMeasured": "Checked automatically when the frame in the new version is built from the scan.",
       "countNeedsMark": "Mark a region first.",
       "countInvalid": "Enter a whole number from 0 to 99.",
       "addPoint": "Add the point",

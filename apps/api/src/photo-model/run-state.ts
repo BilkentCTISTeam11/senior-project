@@ -66,7 +66,12 @@ export const PHOTO_MODEL_CLAIMABLE_STATUSES = ['PENDING', 'RUNNING', 'WAITING_WO
 
 // ------------------------------------------------------------------------------------------------------------------ steps
 
-/** D1's table. `BUILD` is build and code checks together (no call, no worker); `FRAME` includes its one fix. */
+/**
+ * D1's table. `BUILD` is build and code checks together (no call, no worker); `FRAME` includes its one fix.
+ * Plan rule 32(f) (2026-11-16): the photo route no longer measures the product's scan. `SCAN_MEASURE` and `SIZE_QUESTION`
+ * stay as values only so that a run stored before it still parses (the database CHECK lists them; no migration): no round
+ * enters them now, and a run found at either goes on to DRAFT.
+ */
 export const PHOTO_MODEL_STEPS = ['PREPARE', 'SCAN_MEASURE', 'SIZE_QUESTION', 'DRAFT', 'REVISE', 'BUILD', 'FIX', 'FRAME', 'RENDER', 'READY'] as const;
 export type PhotoModelStep = (typeof PHOTO_MODEL_STEPS)[number];
 
@@ -85,6 +90,9 @@ export interface PhotoModelRound {
 }
 
 const STEP_NEXT = {
+  // Rule 32(f): the runner never takes PREPARE -> SCAN_MEASURE or SCAN_MEASURE -> SIZE_QUESTION any more (it goes PREPARE ->
+  // DRAFT, and a stored run at SCAN_MEASURE -> DRAFT). The table keeps them so the stores' own guards and their database
+  // checks, and the worker's write guard, stay as they were for rows stored before.
   PREPARE: ['SCAN_MEASURE', 'DRAFT', 'REVISE', 'FRAME'],
   SCAN_MEASURE: ['SIZE_QUESTION', 'DRAFT'],
   SIZE_QUESTION: ['DRAFT'],
@@ -98,15 +106,17 @@ const STEP_NEXT = {
 } as const satisfies Record<PhotoModelStep, readonly PhotoModelStep[]>;
 export const PHOTO_MODEL_STEP_NEXT: Record<PhotoModelStep, readonly PhotoModelStep[]> = STEP_NEXT;
 
-/** Steps of the first round only: the scan is measured once, the size is asked once, a draft is written once (D1, D4). */
+/** Steps of the first round only: a draft is written once (D1); the two legacy steps of rule 32(f) belonged to it too. */
 const FIRST_ONLY: readonly PhotoModelStep[] = ['SCAN_MEASURE', 'SIZE_QUESTION', 'DRAFT'];
 
 /**
  * Whether a round may go from `from` to `to`.
  *  - Order: D1's table (`PHOTO_MODEL_STEP_NEXT`). The only loop is BUILD -> FIX -> BUILD, bounded by `mayCall` (one fix).
- *  - The first round measures, asks and drafts; every later round revises instead, and never measures or asks again.
+ *  - The first round drafts; every later round revises instead. Rule 32(f): the runner no longer measures a scan or asks
+ *    the size (it never goes PREPARE -> SCAN_MEASURE); a legacy run found at SCAN_MEASURE goes on to DRAFT.
  *  - Only a FRAME correction goes from PREPARE straight to FRAME (`replaceFrame`: nothing else changes, D6). A FRAME
- *    correction that cannot run as one (D4's condition does not hold) goes PREPARE -> REVISE like a PARTS round.
+ *    correction that cannot run as one (D4's condition does not hold) goes PREPARE -> REVISE like a PARTS round. Since rule
+ *    32(f) the condition never holds (it needs a scan's landmarks), so every FRAME correction runs as PARTS.
  */
 export function mayStep(round: PhotoModelRound, from: PhotoModelStep, to: PhotoModelStep): boolean {
   if (!among(PHOTO_MODEL_STEP_NEXT[from], to)) return false;

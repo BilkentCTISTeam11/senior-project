@@ -1421,3 +1421,43 @@ default slices find the legs of a product other than the chair and the table.
   `photo-model-queue.ts`) starts a photo-model job only while no asset job is in flight (cap `REPAIR_TASK_TIMEOUT_MS`), and
   an asset job waits for the photo-model job in flight only (cap 660 s) before its own clocks start. The deadlines stay
   1500 s (render) and 600 s (scan). Deploy order and rollback: `docs/ops/deploy-ai-server.md`, "The photo-model queue".
+
+## As built: plan rule 32(f), the scan is not the photo route's measurement (2026-11-16)
+
+Owner, OC-00 rules 32(f) and 33: object capture and the photo/video route are separate workflows; a scan is never the photo
+model's measurement. This replaces D4 ("the scan as a measurement"), the `SIZE_MISMATCH` row of D5 and D7, the scan rows of
+D5's frame layer and the `SCAN_MEASURE` step of D1. **The declared size is the run's only measurement.** No migration.
+
+- **Start:** `PhotoModelService.start` no longer looks up the product's scan; every run is enrolled with `scanAssetId: null`.
+- **Runner:** PREPARE goes to DRAFT (never to `SCAN_MEASURE`, no `photo-model-scan` job is sent). The run's `scan_measure` is
+  never read: the checks get `scan: null` (the size row is always `SIZE_UNCHECKED`, NOT_CHECKED; `SIZE_MISMATCH` and the size
+  question are never made), and `frameConditionOf` is asked with `null`. A run stored at `SCAN_MEASURE` goes on to DRAFT
+  whatever the worker wrote (no re-enqueue, no size question); a late scan result is refused by the job's own guard.
+- **Frame layer (part 8) is unreachable:** it needs a scan's landmarks, so a thin frame stays as drafted from the photos
+  (`FRAME_UNMEASURED` NOT_CHECKED, stored reason `NO_SCAN`) and every FRAME correction runs as PARTS restricted to the frame's
+  parts (`ranAs: PARTS`). `frame-layer.ts`, `frame.ts`, the FRAME step and the frame prompts are left as they were, pending
+  the owner's choice: rebuild the frame layer from the photos (a new prompt and a paid measurement) or remove it. A later
+  round no longer inherits a base's measured frame (`inheritedFrameRecord` is not called): a version built now never carries
+  the scan's feet or a LEGS count from them; the base keeps its own stored record.
+- **Prompts:** no prompt text changed; `PHOTO_MODEL_PROMPT_VERSION` stays `pm-4`.
+- **Legacy, kept readable:** the step values `SCAN_MEASURE` and `SIZE_QUESTION`, the columns `scan_asset_id` and `scan_measure`,
+  the database CHECKs, the state machine's transitions (so the stores and their database checks are unchanged), the worker's
+  `photo-model-scan` job and `@keyif/jobs` payload (a job already queued still parses), the size-answer route (it answers 409
+  `PHOTO_MODEL_NOT_WAITING`, as before), `USE_SCAN` in the stored options, and the vendor texts that describe what a version
+  made before the rule really did (`COUNT_DIFFERS` with source `SCAN`, `FEET_UNMATCHED`, the `PARTS_REMOVED` FLAG, the size
+  question). New runs never reach them.
+- **Vendor and admin projections:** the step `MEASURING` is gone (a legacy step reads `PREPARING`); the frame reasons
+  `NO_SCAN` and `SCAN_UNUSABLE` are gone: the stored `NO_SCAN`, `LANDMARKS_BLOCKED`, `FEW_FEET` read `NOT_MEASURED` (API, admin
+  web copy). OpenAPI and `@keyif/api-client` regenerated.
+- **Web texts:** removed `run.step.MEASURING`, `reason.FRAME_UNMEASURED.NO_SCAN` and `.SCAN_UNUSABLE` (both advised scanning),
+  `round.countCheckedIfMeasured` (LEGS now reads "Not checked automatically."); `round.layer.FRAME.hint` keeps only its first,
+  already read sentence. `version.checks.NOT_CHECKED.SIZE_UNCHECKED` is rewritten (it said there was no usable scan) and held
+  back under rule 29 (`PHOTO_ROUTE_SIZE_SENTENCE_RELEASED = false` in `apps/web/src/lib/unreadSentences.ts`): until the owner
+  reads it the size row shows no sentence, and the size layer is still named among the layers to compare with the photos.
+- **Tests:** `photo-model.runner.frame.spec.ts` now asserts that a run holding a usable scan measure makes no frame call and
+  that FRAME corrections run as PARTS; the runner tests of the frame call itself went with the path (history: 5881eec8 and its
+  reviews). **Stale and not changed** (database checks, run by the owner on a disposable database, not run here): in
+  `apps/api/test/photo-model-runner.db-check.ts` the part 7 case "with a scan: the newest root scan is the run's …" and the part
+  8 block "the frame layer on real rows" (`measured()` expects the runner to wait at `SCAN_MEASURE`) still expect the old
+  behaviour and will fail until rewritten as in the unit spec. `photo-model-runs.db-check.ts` and the worker's db check drive
+  the stores directly and stay valid.

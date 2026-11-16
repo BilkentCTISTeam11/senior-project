@@ -25,12 +25,15 @@ const STATUS: Readonly<Record<PhotoModelRunStatus, VendorRunStatus>> = {
   READY: 'READY', ACCEPTED: 'ACCEPTED', FAILED: 'FAILED', CANCELLED: 'CANCELLED', EXPIRED: 'EXPIRED',
 };
 
-/** The progress a vendor is shown: five steps, none of which names a model call. */
-export const VENDOR_RUN_STEPS = ['PREPARING', 'MEASURING', 'DRAFTING', 'BUILDING', 'RENDERING'] as const;
+/**
+ * The progress a vendor is shown: four steps, none of which names a model call. Plan rule 32(f): MEASURING (the size compared
+ * with the scan) is gone; a run stored at the two legacy steps reads PREPARING until the runner moves it on to DRAFT.
+ */
+export const VENDOR_RUN_STEPS = ['PREPARING', 'DRAFTING', 'BUILDING', 'RENDERING'] as const;
 export type VendorRunStep = (typeof VENDOR_RUN_STEPS)[number];
 
 const STEP: Readonly<Record<PhotoModelStep, VendorRunStep | null>> = {
-  PREPARE: 'PREPARING', SCAN_MEASURE: 'MEASURING', SIZE_QUESTION: 'MEASURING', DRAFT: 'DRAFTING', REVISE: 'DRAFTING', FRAME: 'DRAFTING',
+  PREPARE: 'PREPARING', SCAN_MEASURE: 'PREPARING', SIZE_QUESTION: 'PREPARING', DRAFT: 'DRAFTING', REVISE: 'DRAFTING', FRAME: 'DRAFTING',
   BUILD: 'BUILDING', FIX: 'BUILDING', RENDER: 'RENDERING', READY: null,
 };
 
@@ -144,20 +147,20 @@ export function vendorCheckSourcesOf(code: string, detail: unknown): VendorCheck
 }
 
 /**
- * Part 8 review: why a frame is not measured, in a closed list the page has texts for, so it suggests a quick scan only where
- * one would help (NO_SCAN, SCAN_UNUSABLE).
- *  - NO_SCAN: the product has no scan. SCAN_UNUSABLE: its scan's feet could not be used (the turn not trusted, the front
- *    undecided, the size a mismatch, fewer than three feet).
+ * Part 8 review: why a frame is not measured, in a closed list the page has texts for.
+ *  - Plan rule 32(f) (2026-11-16): a scan is never the photo route's measurement, so no reason suggests a scan any more. The
+ *    stored reasons about the scan (NO_SCAN, LANDMARKS_BLOCKED, FEW_FEET; the vendor reasons NO_SCAN and SCAN_UNUSABLE
+ *    before) read NOT_MEASURED.
  *  - NOT_THIN_FRAME: a FRAME correction on legs that are not thin metal bars (or no frame at all) ran as a parts correction.
  *  - FRAME_LAYER_FAILED: the frame step did not give a frame (the call failed, its answer could not be used or built, the
  *    images did not fit, it used its tries). BUDGET: a spending ceiling was reached. PRODUCT_LIMIT: the product's own cap.
  *  - FEET_UNMATCHED: the frame was built from the scan, but fewer of its bars stand on the floor than the scan has feet.
  *  - NOT_MEASURED: a later change took the frame away from what was measured, or nothing more is known.
  */
-export const VENDOR_FRAME_REASONS = ['NO_SCAN', 'SCAN_UNUSABLE', 'NOT_THIN_FRAME', 'FRAME_LAYER_FAILED', 'BUDGET', 'PRODUCT_LIMIT', 'FEET_UNMATCHED', 'NOT_MEASURED'] as const;
+export const VENDOR_FRAME_REASONS = ['NOT_THIN_FRAME', 'FRAME_LAYER_FAILED', 'BUDGET', 'PRODUCT_LIMIT', 'FEET_UNMATCHED', 'NOT_MEASURED'] as const;
 export type VendorFrameReason = (typeof VENDOR_FRAME_REASONS)[number];
 const FRAME_REASON: Readonly<Record<string, VendorFrameReason>> = {
-  NO_SCAN: 'NO_SCAN', LANDMARKS_BLOCKED: 'SCAN_UNUSABLE', FEW_FEET: 'SCAN_UNUSABLE', NO_FRAME: 'NOT_THIN_FRAME', BAR_TOO_THICK: 'NOT_THIN_FRAME',
+  NO_SCAN: 'NOT_MEASURED', LANDMARKS_BLOCKED: 'NOT_MEASURED', FEW_FEET: 'NOT_MEASURED', NO_FRAME: 'NOT_THIN_FRAME', BAR_TOO_THICK: 'NOT_THIN_FRAME',
   CALL_FAILED: 'FRAME_LAYER_FAILED', ANSWER_UNUSABLE: 'FRAME_LAYER_FAILED', NO_BARS: 'FRAME_LAYER_FAILED', DID_NOT_BUILD: 'FRAME_LAYER_FAILED',
   INPUT_TOO_LARGE: 'FRAME_LAYER_FAILED', MAP_FAILED: 'FRAME_LAYER_FAILED', RETRIES_USED: 'FRAME_LAYER_FAILED',
   BUDGET: 'BUDGET', PRODUCT_CAPPED: 'PRODUCT_LIMIT', FEET_UNMATCHED: 'FEET_UNMATCHED', NOT_RUN: 'NOT_MEASURED',
@@ -326,6 +329,7 @@ export const VENDOR_CAP_OPTIONS = ['ACCEPT_EXISTING', 'ASK_TEAM'] as const;
 /**
  * The layers a correction may name. Part 8: FRAME runs as the frame layer when the run's scan can measure the frame (D4), else
  * as a PARTS round; a FRAME version whose FRAME_UNMEASURED row is NOT_CHECKED is one where the frame guarantee did not apply.
+ * Since plan rule 32(f) no scan is read, so every FRAME correction runs as PARTS restricted to the frame's parts.
  */
 export const VENDOR_CORRECTION_LAYERS = ['PARTS', 'SURFACE', 'FRAME'] as const;
 

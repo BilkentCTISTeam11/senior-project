@@ -282,14 +282,15 @@ describe('OC-10a photo-model routes', () => {
   });
 
   describe('POST (build my model)', () => {
-    it('starts a run: the caller as starter, the vendor from the session, the live set, the newest scan, the caps; answers the projection', async () => {
+    it('starts a run: the caller as starter, the vendor from the session, the live set, the caps; never the product\'s scan (plan rule 32(f)); answers the projection', async () => {
+      // The product has a scan; the photo route does not look it up and never takes it as the run's measurement.
       state.scan = [{ id: 'scan-9' }];
       runs.enrol.mockImplementationOnce(async () => { state.run = runRow({ status: 'PENDING', step: 'PREPARE' }); return state.enrol; });
       const res = await http().post(base);
       expect(res.status).toBe(201);
       expect(runs.enrol).toHaveBeenCalledTimes(1);
       expect((runs.enrol.mock.calls[0] as unknown[])[0]).toEqual({
-        productId, vendorId: VENDOR, evidenceId: 'set-1', startedById: 'caller', scanAssetId: 'scan-9', promptVersion: 'pm-4', caps: { maxRounds: 6, productBudgetMicroUsd: 6_000_000n },
+        productId, vendorId: VENDOR, evidenceId: 'set-1', startedById: 'caller', scanAssetId: null, promptVersion: 'pm-4', caps: { maxRounds: 6, productBudgetMicroUsd: 6_000_000n },
       });
       expect(res.body).toEqual({
         run: expect.objectContaining({ id: RUN, status: 'WORKING', step: 'PREPARING', versions: [], questions: [], canCancel: true, rounds: [] }), roundsLeft: 4, canStart: false,

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { isApiError } from '../../../api/client';
 import { captureText } from '../../../components/capture/captureText';
+import { PHOTO_ROUTE_SIZE_SENTENCE_RELEASED } from '../../../lib/unreadSentences';
 import { PHOTO_SET_MAX_PHOTOS, PHOTO_SET_MIN_PHOTOS } from '../../../vendor/photoModel.api';
 
 /** The namespace of every text of the vendor's photo-model page. Its keys never reach the screen. */
@@ -41,13 +42,13 @@ export interface SentenceRow {
 }
 
 /**
- * FRAME_UNMEASURED (NOT_CHECKED) by its reason: five sentences (`version.checks.reason.FRAME_UNMEASURED.*`). Review of
- * bee8df2b (M2): NO_SCAN and SCAN_UNUSABLE each have their own. NO_SCAN is also what a run says whose scan could not be
- * measured (the worker failed or its time passed: `scanMeasureOf` is null either way), so its sentence never says the
- * product was not scanned; SCAN_UNUSABLE is a scan this model was started with whose feet could not be used.
+ * FRAME_UNMEASURED (NOT_CHECKED) by its reason: three sentences (`version.checks.reason.FRAME_UNMEASURED.*`). Plan rule
+ * 32(f): a scan is never the photo route's measurement, so the two sentences that suggested scanning the product (NO_SCAN,
+ * SCAN_UNUSABLE) are gone; the API reads those stored reasons as NOT_MEASURED, and a server that still sent them would get
+ * the "not measured" sentence here too.
  */
 const FRAME_REASON_SENTENCE: Readonly<Record<string, string>> = {
-  NO_SCAN: 'NO_SCAN', SCAN_UNUSABLE: 'SCAN_UNUSABLE', NOT_THIN_FRAME: 'NOT_THIN_FRAME', FEET_UNMATCHED: 'FEET_UNMATCHED',
+  NO_SCAN: 'OTHER', SCAN_UNUSABLE: 'OTHER', NOT_THIN_FRAME: 'NOT_THIN_FRAME', FEET_UNMATCHED: 'FEET_UNMATCHED',
   FRAME_LAYER_FAILED: 'OTHER', BUDGET: 'OTHER', PRODUCT_LIMIT: 'OTHER', NOT_MEASURED: 'OTHER',
 };
 /** PARTS_REMOVED: one sentence per source, in the API's order. FRAME_BARS_DRAFTED is the FLAG's own sentence. */
@@ -59,8 +60,8 @@ const PARTS_REMOVED_SENTENCE: Readonly<Record<string, string>> = {
  * The sentence a vendor reads for one check row, or null when there is none: a pass says nothing, and a code this build has
  * no sentence for has none. The base sentence is `version.checks.<level>.<code>`, true for every cause of the row; part 8's
  * review refines three codes by what the row says (a missing refinement falls back to the base):
- *  - FRAME_UNMEASURED (NOT_CHECKED) by `reason`: a scan could help (NO_SCAN, SCAN_UNUSABLE), the legs are not a thin metal
- *    frame, fewer legs than the scan's feet, or not measured (the rest). Without a reason, the base sentence, which is the
+ *  - FRAME_UNMEASURED (NOT_CHECKED) by `reason`: the legs are not a thin metal frame, fewer legs than the scan's feet (a
+ *    version made before plan rule 32(f)), or not measured (the rest). Without a reason, the base sentence, which is the
  *    "not measured" one (review of bee8df2b, m1: it suggests no scan, since it does not know the cause).
  *  - COUNT_DIFFERS (FAIL) by `sources`: the stated count alone, the scan alone; both, or none sent: the base, which says
  *    either may differ. COUNT_DIFFERS (FLAG): a scan foot nothing stands on (its base), or the stated count's sentence first
@@ -73,6 +74,8 @@ const PARTS_REMOVED_SENTENCE: Readonly<Record<string, string>> = {
  */
 export function checkRowSentence(text: PhotoModelText, row: SentenceRow): string | null {
   if (row.level === 'OK' || !WORD.test(row.level) || !WORD.test(row.code)) return null;
+  // Plan rule 32(f), rule 29: the size row's rewritten sentence waits for the owner's reading.
+  if (row.code === 'SIZE_UNCHECKED' && row.level === 'NOT_CHECKED' && !PHOTO_ROUTE_SIZE_SENTENCE_RELEASED) return null;
   const base = () => text(`version.checks.${row.level}.${row.code}`);
   const sources = row.sources ?? [];
   if (row.code === 'FRAME_UNMEASURED' && row.level === 'NOT_CHECKED' && row.reason && Object.hasOwn(FRAME_REASON_SENTENCE, row.reason)) {

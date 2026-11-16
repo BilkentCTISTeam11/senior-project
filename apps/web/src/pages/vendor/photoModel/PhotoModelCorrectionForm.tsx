@@ -8,7 +8,7 @@ import {
 } from '../../../vendor/photoModel.api';
 import { type ComparePhoto, photoName } from './PhotoModelCompare';
 import { photoModelErrorText, type PhotoModelText, usePhotoModelText } from './photoModelText';
-import { COUNTED_IF_FRAME_MEASURED, type DraftPoint, emptyPoint, pointProblem, roundInput, type RoundDraft, sentenceLength } from './roundDraft';
+import { type DraftPoint, emptyPoint, pointProblem, roundInput, type RoundDraft, sentenceLength } from './roundDraft';
 
 /**
  * The point a refusal names (`details.point`, 1-based, since the API's additions after part 10), or null when it names none.
@@ -292,7 +292,7 @@ export const PhotoModelCorrectionForm = forwardRef<HTMLElement, CorrectionFormPr
                         className="min-h-11 w-28 rounded-[9px] border border-ink-200 px-3 text-sm text-ink-950 disabled:bg-ink-100"
                       />
                       <p id={noteId} className="text-xs text-ink-500">
-                        {keyProblem ? text(`round.${keyProblem}`) : needsMark ? text('round.countNeedsMark') : COUNTED_IF_FRAME_MEASURED.includes(key) ? text('round.countCheckedIfMeasured') : text('round.countNotChecked')}
+                        {keyProblem ? text(`round.${keyProblem}`) : needsMark ? text('round.countNeedsMark') : text('round.countNotChecked')}
                       </p>
                     </div>
                   );

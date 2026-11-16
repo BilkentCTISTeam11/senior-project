@@ -208,6 +208,11 @@ product's door frames, routed band, grips and real handles "much better". From t
     needed for re-painting a blurry texture; the consent text changes only then. An unseen side: the vendor is asked
     whether the product stands against a wall; if yes the back is closed flat; if not, the phone asks for one or two
     photos of that side (the close-up slots); without them the model carries a "back not shot" label.
+35. **Photo route without the scan, 2026-11-16** (follows 32f): a photo-model run takes only the vendor's stated
+    size as its measurement. The frame layer (part 8: legs, sleds and thin metal bars) checked itself against scan
+    landmarks and can no longer run; until rebuilt, FRAME corrections run as PARTS. The owner chose to **rebuild the
+    frame layer so that it checks itself against the product photos** (front, diagonals, side) fitted to the stated
+    size; a new prompt and a paid trial of 2 to 3 USD, separate from the 10 USD of rule 33(d), are approved.
 16. **The flow:** add the product, take or upload its photos, the system sorts them and names what is missing, enter
     the measured size, then the model: scan with the phone (matte, organic products) or build from the photos (boxy,
     glossy, mirrored products), with the pre-check proposing which; the model goes to review.

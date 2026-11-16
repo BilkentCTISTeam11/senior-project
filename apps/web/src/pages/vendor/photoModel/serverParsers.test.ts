@@ -308,17 +308,12 @@ describe('the accept step against the server\'s own accept rules (review of f25b
         if (generic.includes(reason)) expect(own, `${name} ${reason}`).toBe(base);
         else expect(own, `${name} ${reason}: its own sentence, not the generic one`).not.toBe(base);
       }
-      // Review of bee8df2b (M2): NO_SCAN and SCAN_UNUSABLE each have their own sentence, and only they speak of a scan to come
-      // (each its own last sentence); no other reason, and not the base, carries either hint.
-      expect(checkRowSentence(text, { code: 'FRAME_UNMEASURED', level: 'NOT_CHECKED', reason: 'NO_SCAN' })).toBe(reasons.NO_SCAN);
-      expect(checkRowSentence(text, { code: 'FRAME_UNMEASURED', level: 'NOT_CHECKED', reason: 'SCAN_UNUSABLE' })).toBe(reasons.SCAN_UNUSABLE);
-      expect(reasons.NO_SCAN).not.toBe(reasons.SCAN_UNUSABLE);
-      const hints = [reasons.NO_SCAN, reasons.SCAN_UNUSABLE].map((own) => own.split('. ').at(-1)!);
-      for (const reason of PHOTO_MODEL_FRAME_REASONS) {
-        const own = checkRowSentence(text, { code: 'FRAME_UNMEASURED', level: 'NOT_CHECKED', reason })!;
-        expect(hints.some((hint) => own.includes(hint)), `${name} ${reason}`).toBe(reason === 'NO_SCAN' || reason === 'SCAN_UNUSABLE');
-      }
-      expect(hints.some((hint) => base!.includes(hint)), `${name} base`).toBe(false);
+      // Plan rule 32(f): a scan is never the photo route's measurement. The two reasons that suggested scanning (NO_SCAN,
+      // SCAN_UNUSABLE) are gone from the list and from both locales; a server that still sent them gets the base sentence.
+      expect(Object.keys(reasons)).not.toContain('NO_SCAN');
+      expect(Object.keys(reasons)).not.toContain('SCAN_UNUSABLE');
+      expect(checkRowSentence(text, { code: 'FRAME_UNMEASURED', level: 'NOT_CHECKED', reason: 'NO_SCAN' })).toBe(base);
+      expect(checkRowSentence(text, { code: 'FRAME_UNMEASURED', level: 'NOT_CHECKED', reason: 'SCAN_UNUSABLE' })).toBe(base);
       const counts = (sources?: string[]) => checkRowSentence(text, { code: 'COUNT_DIFFERS', level: 'FAIL', sources });
       expect(counts(['STATED'])).toBe((locale.vendorPhotoModel.version.checks.source.COUNT_DIFFERS as Record<string, string>).STATED);
       expect(counts(['SCAN'])).toBe((locale.vendorPhotoModel.version.checks.source.COUNT_DIFFERS as Record<string, string>).SCAN);
@@ -397,7 +392,7 @@ describe('the accept step against the server\'s own accept rules (review of f25b
             row({ sources: ['WHAT'] }),
             row({ sources: 'SCAN' }),
             row({ level: 'OK', sources: ['SCAN'] }),
-            row({ code: 'FRAME_UNMEASURED', layer: 'frame', level: 'NOT_CHECKED', reason: 'NO_SCAN', sources: ['SCAN'] }),
+            row({ code: 'FRAME_UNMEASURED', layer: 'frame', level: 'NOT_CHECKED', reason: 'NOT_THIN_FRAME', sources: ['SCAN'] }),
             row({ code: 'FRAME_UNMEASURED', layer: 'frame', level: 'NOT_CHECKED', reason: 'SOMETHING_NEW' }),
             row({ code: 'FRAME_UNMEASURED', layer: 'frame', level: 'OK', reason: 'NO_SCAN' }),
           ] },
@@ -410,7 +405,7 @@ describe('the accept step against the server\'s own accept rules (review of f25b
     // A list sent with no known word is an empty list (review of bee8df2b, m2); a value that is not a list is absent.
     expect(run.versions[0]!.checks.map((check) => [check.reason, check.sources])).toEqual([
       [undefined, ['SCAN']], [undefined, []], [undefined, undefined], [undefined, undefined],
-      ['NO_SCAN', undefined], [undefined, undefined], [undefined, undefined],
+      ['NOT_THIN_FRAME', undefined], [undefined, undefined], [undefined, undefined],
     ]);
   });
 
@@ -457,7 +452,7 @@ describe('the accept step against the server\'s own accept rules (review of f25b
   it('review of bee8df2b: the admin card reads the reason, sources and ranAs the API sends before its own reading of the detail', () => {
     const scanDetail = { count: 1, counted: [{ key: 'LEGS', source: 'SCAN', scanFeet: 4, built: 3 }] };
     const checks = [
-      { code: 'FRAME_UNMEASURED', layer: 'frame', level: 'NOT_CHECKED', reason: 'NO_SCAN', detail: { frameLayer: 'FEW_FEET' } },
+      { code: 'FRAME_UNMEASURED', layer: 'frame', level: 'NOT_CHECKED', reason: 'BUDGET', detail: { frameLayer: 'FEW_FEET' } },
       { code: 'FRAME_UNMEASURED', layer: 'frame', level: 'NOT_CHECKED', detail: { frameLayer: 'FEW_FEET' } },
       { code: 'COUNT_DIFFERS', layer: 'counts', level: 'FAIL', sources: ['STATED'], detail: scanDetail },
       { code: 'COUNT_DIFFERS', layer: 'counts', level: 'FAIL', detail: scanDetail },
@@ -469,7 +464,8 @@ describe('the accept step against the server\'s own accept rules (review of f25b
       rounds: [{ id: 'r', origin: 'CORRECTION', layer: 'FRAME', ranAs: 'PARTS', state: 'DONE', points: [], answers: [] }],
     }, V1)!;
     expect(block.accepted.checks.map((row) => [row.reason, row.sources])).toEqual([
-      ['NO_SCAN', undefined], ['SCAN_UNUSABLE', undefined], [undefined, ['STATED']], [undefined, ['SCAN']], [undefined, []],
+      // Plan rule 32(f): the stored scan reason (FEW_FEET) reads NOT_MEASURED.
+      ['BUDGET', undefined], ['NOT_MEASURED', undefined], [undefined, ['STATED']], [undefined, ['SCAN']], [undefined, []],
     ]);
     expect([block.accepted.ranAs, ...block.versions.map((version) => version.ranAs)]).toEqual(['PARTS', 'PARTS', undefined]);
     expect(block.rounds.map((round) => round.ranAs)).toEqual(['PARTS']);

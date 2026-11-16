@@ -104,7 +104,8 @@ export function photoSetOf(value: unknown): PhotoSet | null {
 
 export const PHOTO_MODEL_STATUSES = ['WORKING', 'WAITING_BUDGET', 'WAITING_ANSWER', 'READY', 'ACCEPTED', 'FAILED', 'CANCELLED', 'EXPIRED'] as const;
 export type PhotoModelStatus = (typeof PHOTO_MODEL_STATUSES)[number];
-export const PHOTO_MODEL_STEPS = ['PREPARING', 'MEASURING', 'DRAFTING', 'BUILDING', 'RENDERING'] as const;
+/** Plan rule 32(f): the API sends no MEASURING any more (the run no longer compares the size with a scan). */
+export const PHOTO_MODEL_STEPS = ['PREPARING', 'DRAFTING', 'BUILDING', 'RENDERING'] as const;
 export type PhotoModelStep = (typeof PHOTO_MODEL_STEPS)[number];
 /** The six views a version is rendered from (`@keyif/jobs` `PHOTO_MODEL_VIEWS`), in the worker's order. */
 export const PHOTO_MODEL_VIEWS = ['front', 'front_left', 'front_right', 'left', 'top_front', 'back_left'] as const;
@@ -121,9 +122,10 @@ export type PhotoModelCheckAction = (typeof PHOTO_MODEL_CHECK_ACTIONS)[number];
 
 /**
  * Part 8 review: why a frame is not measured, on a FRAME_UNMEASURED row that is NOT_CHECKED (the API's `VENDOR_FRAME_REASONS`).
- * A scan helps only for NO_SCAN and SCAN_UNUSABLE, and only for a model started after it.
+ * Plan rule 32(f): a scan is never the photo route's measurement, so no reason names or suggests a scan (the API reads its
+ * stored scan reasons as NOT_MEASURED).
  */
-export const PHOTO_MODEL_FRAME_REASONS = ['NO_SCAN', 'SCAN_UNUSABLE', 'NOT_THIN_FRAME', 'FRAME_LAYER_FAILED', 'BUDGET', 'PRODUCT_LIMIT', 'FEET_UNMATCHED', 'NOT_MEASURED'] as const;
+export const PHOTO_MODEL_FRAME_REASONS = ['NOT_THIN_FRAME', 'FRAME_LAYER_FAILED', 'BUDGET', 'PRODUCT_LIMIT', 'FEET_UNMATCHED', 'NOT_MEASURED'] as const;
 export type PhotoModelFrameReason = (typeof PHOTO_MODEL_FRAME_REASONS)[number];
 /**
  * Part 8 review: what a COUNT_DIFFERS or PARTS_REMOVED row that is FAIL or FLAG found (the API's `VENDOR_CHECK_SOURCES`):

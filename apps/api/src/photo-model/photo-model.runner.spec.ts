@@ -100,18 +100,30 @@ describe('a whole first round', () => {
     expect(images.length).toBeLessThanOrEqual(20);
   });
 
-  it('with a scan: the scan job is enqueued with the wait\'s nonce, and its measure reaches the checks', async () => {
+  it('plan rule 32(f): a run that names a scan never measures it: no scan job, PREPARE -> DRAFT, and the checks get no scan', async () => {
     const t = setup({ scan: true });
-    expect(await t.tick()).toEqual(['waiting-worker']);
-    expect(t.store).toMatchObject({ status: 'WAITING_WORKER', step: 'SCAN_MEASURE', work: { photoPlan: { photos: [0, 1, 2], edge: 1280 } } });
-    expect(t.jobs.jobs).toEqual([{ type: 'photo-model-scan', runId: t.store.id, wait: 'wait1', tries: 1 }]);
-    expect(t.ai.calls).toHaveLength(0);
-    t.store.scanResult({ measure: MEASURE });
-    let checked: unknown;
+    let checked: unknown = 'not called';
     t.builder.check = async (input) => { checked = input.scan; return testTable(); };
     expect(await t.tick()).toEqual(['waiting-worker']);
     expect(t.store.step).toBe('RENDER');
-    expect(checked).toMatchObject({ size: { verdict: 'MATCH' }, landmarksUsable: true, feet: 4 });
+    expect(t.jobs.jobs.map((job) => job.type)).toEqual(['photo-model-render']);
+    expect(checked).toBeNull();
+  });
+
+  it('plan rule 32(f): a run stored at SCAN_MEASURE with a measure goes on to DRAFT; neither the measure nor a size mismatch is read', async () => {
+    const t = setup({ scan: true });
+    t.store.status = 'WAITING_WORKER';
+    t.store.step = 'SCAN_MEASURE';
+    t.store.work = { photoPlan: { photos: [0, 1, 2], edge: 1280 } };
+    t.store.scanMeasure = { ...MEASURE, measure: { ...MEASURE.measure, size: { ...MEASURE.measure.size, verdict: 'MISMATCH' } } };
+    t.store.worker = { tries: 1, done: true, failureCode: null, deadlinePassed: false };
+    let checked: unknown = 'not called';
+    t.builder.check = async (input) => { checked = input.scan; return testTable(); };
+    expect(await t.tick()).toEqual(['waiting-worker']);
+    expect(t.store.step).toBe('RENDER');
+    expect(t.store.sizeQuestion).toBeNull();
+    expect(t.jobs.jobs.map((job) => job.type)).toEqual(['photo-model-render']);
+    expect(checked).toBeNull();
   });
 });
 
@@ -370,28 +382,18 @@ describe('worker jobs (D1, B4)', () => {
     expect(blender.pause.claimsPausedUntil).toBe(0);
   });
 
-  it('a scan deadline passing once sends the job again; passing twice lets the run go on unmeasured', async () => {
-    const t = setup({ scan: true });
-    await t.tick();
-    t.store.passDeadline();
-    expect(await t.tick()).toEqual(['waiting-worker']);
-    expect(t.jobs.jobs.at(-1)).toEqual({ type: 'photo-model-scan', runId: t.store.id, wait: 'wait2', tries: 2 });
-    expect(t.ai.calls).toHaveLength(0);
-    t.store.passDeadline();
-    let scan: unknown = 'unset';
-    t.builder.check = async (input) => { scan = input.scan; return testTable(); };
-    expect(await t.tick()).toEqual(['waiting-worker']);
-    expect(t.store.step).toBe('RENDER');
-    expect(scan).toBeNull();
-  });
-
-  it('a scan the worker could not read: the run continues unmeasured at once', async () => {
-    for (const failureCode of ['SCAN_UNREADABLE', 'BLENDER_UNAVAILABLE']) {
+  it('plan rule 32(f): a run stored at SCAN_MEASURE whose deadline passed or whose job failed goes on to DRAFT; no scan job is sent again, nothing pauses', async () => {
+    for (const result of ['DEADLINE', 'SCAN_UNREADABLE', 'BLENDER_UNAVAILABLE'] as const) {
       const t = setup({ scan: true });
-      await t.tick();
-      t.store.scanResult({ failureCode });
+      t.store.status = 'WAITING_WORKER';
+      t.store.step = 'SCAN_MEASURE';
+      t.store.work = { photoPlan: { photos: [0, 1, 2], edge: 1280 } };
+      t.store.worker = result === 'DEADLINE'
+        ? { tries: 1, done: false, failureCode: null, deadlinePassed: true }
+        : { tries: 1, done: true, failureCode: result, deadlinePassed: false };
       expect(await t.tick()).toEqual(['waiting-worker']);
       expect(t.store).toMatchObject({ step: 'RENDER', scanMeasure: null });
+      expect(t.jobs.jobs.map((job) => job.type)).toEqual(['photo-model-render']);
       expect(t.pause.startsPausedUntil).toBe(0);
     }
   });

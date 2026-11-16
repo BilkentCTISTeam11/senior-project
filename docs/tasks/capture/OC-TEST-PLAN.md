@@ -196,7 +196,7 @@ Kaynaklar: OC-08-results (yargıç 0,10-0,15 USD/çağrı, Opus), OC-08 §3a (ö
 | T4.5-07 | yeniden değerlendir, 1 | 0,15 | 0,30 | 0,45 |
 | T4.6-02 … -04 | ön kontrol, 3 çağrı | 0,06 | 0,15 | 0,51 |
 | T4.7-04, -05 | ayrılma kontrolü, 2 çağrı | 0,06 | 0,15 | 0,57 |
-| T4.9-17 | ürün A (ince metal çerçeve, taramalı) ilk tur: taslak + çerçeve | 0,90 | ürün A tavanı: 3 + 1,04 = 4,04 (TL-07) | 1,47 |
+| T4.9-17 | ürün A (ince metal çerçeve, taramalı) ilk tur: yalnız taslak (rule 32f/35: çerçeve çağrısı yok; tahmin 0,90'dan düşer) | 0,90 | ürün A tavanı: 3 + 1,04 = 4,04 (TL-07) | 1,47 |
 | T4.9-25 … -27 | ürün A: PARTS + FRAME + cevap turu | 1,73 | ürün A tavanı içinde | 3,20 |
 | T4.9-56, T4.9-31 | ürün B (kutu): ilk tur + SURFACE + FRAME-as-PARTS | 1,44 | ürün B: 4,04 | 4,64 |
 | T6-12, T6-13 | düzeltmede ve fotoğrafta istem enjeksiyonu (ürün B'nin iki turu) | 1,14 | ürün B tavanı içinde | 5,78 |
@@ -745,32 +745,32 @@ Go/no-go (açılış için, metin bırakıldıktan sonra): T4.9-14 … -21, -32 
 | T4.9-13 | 10a D3 | T4.9-12 | "İzin metnini göster" → kutu → "İzin ver" | "Fotoğraflar için izin verdiniz."; `user_consents`'te OBJECT_CAPTURE v2 | ekran + SQL | — | ☐G ☐K ☐N |
 | T4.9-14 | 10a part 2a, 11 | T4.9-13 | Yalnızca Ön ve Arka seç, yükle | başlatma engeli "Eksik görünümün fotoğrafını ekleyin: …" | ekran | — | ☐G ☐K ☐N |
 | T4.9-15 | 10a part 2a | T4.9-14 | Bir çapraz, Yan, malzeme ve kulp için yakın çekim ekle ("Seçilenleri ekle") | set tamam; "Fotoğraflar en geç … tarihinde silinir." (+30 gün) | `SELECT id, purpose, frame_count, slots, expires_at FROM capture_evidence WHERE product_id = '<A>' AND purpose = 'PRODUCT_PHOTOS';` | — | ☐G ☐K ☐N |
-| T4.9-16 | 10a D4 | ürün A ince metal çerçeveli | Önce ürün A'yı telefonla (build B) tara ve yükle; sonra ölçüleri doğru gir | ürünün en yeni kök taraması var (koşunun ölçümü olur) | SQL `assets_3d` | — | ☐G ☐K ☐N |
+| T4.9-16 | 10a D4 (rule 32f/35) | ürün A ince metal çerçeveli | Önce ürün A'yı telefonla (build B) tara ve yükle; sonra ölçüleri doğru gir | ürünün kök taraması var, ama fotoğraf modeli onu **kullanmaz**: koşunun tek ölçümü girilen ölçülerdir (`photo_model_runs.scan_asset_id` NULL) | SQL `assets_3d` + `photo_model_runs` | — | ☐G ☐K ☐N |
 
 **C. İlk tur, sürüm, karşılaştırma**
 
 | ID | OC | Ön koşul | Yap | Beklenen | Kanıt | Maliyet | Sonuç |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| T4.9-17 | 10a part 7, 8, 14 | T4.9-15, -16 | "Modelimi oluştur" | "Modeliniz hazırlanıyor."; adımlar hazırlanıyor → ölçülüyor → taslak → kuruluyor → görüntüler; sonra "Modeliniz hazır." İşçi logu `photo-model job done`; API logunda `Photo model paused … after AI_…` **yok** (çerçeve şeması sağlayıcıdan geçti) | ekran + log | ~0,90 | ☐G ☐K ☐N |
+| T4.9-17 | 10a part 7, 8, 14 | T4.9-15, -16 | "Modelimi oluştur" | (rule 32f/35) "Modeliniz hazırlanıyor."; adımlar hazırlanıyor → taslak → kuruluyor → görüntüler (**"ölçülüyor" adımı yok**, tarama işi `photo-model-scan` kuyruğa girmez); sonra "Modeliniz hazır." İşçi logu yalnız görüntü işi için `photo-model job done`; çerçeve çağrısı yapılmaz (çerçeve katmanı fotoğraflara göre yeniden kurulana dek kapalı) | ekran + log + `SELECT step, scan_asset_id, round_tasks FROM photo_model_runs WHERE id = '<runId>';` (`round_tasks` = `["draft"]`) | ~0,30 | ☐G ☐K ☐N |
 | T4.9-18 | 10a part 14 | T4.9-17 | `SELECT model, duration_ms, output_tokens, stop_reason, outcome, round(cost_micro_usd/1e6,4) FROM ai_calls WHERE operation_id = 'pm-<runId>' ORDER BY created_at;` | taslak ≤ 173 000 ms ve ≤ 14 000 token; çerçeve ≤ 365 000 ms ve ≤ 32 000 token; hiçbiri kesilmemiş | SQL (süre ve token'ı yaz) | (T4.9-17) | ☐G ☐K ☐N |
 | T4.9-19 | 10a part 7 | T4.9-17 | `SELECT status, step, failure_code, rounds_used, purge_due_at FROM photo_model_runs WHERE product_id = '<A>';` | READY, adım READY, `purge_due_at` = setin bitişi | SQL | — | ☐G ☐K ☐N |
 | T4.9-20 | 10a part 11 | T4.9-17 | Sürümün altı görüntüsü (ön, ön-sol, ön-sağ, sol, üst-ön, arka-sol), bant, kontrol satırları cümle olarak | puan yok, tutar yok, parça/çubuk adı yok | ekran + Ağ JSON | — | ☐G ☐K ☐N |
-| T4.9-21 | 10a part 8 | T4.9-17 | Çerçeve satırları | ölçüldüyse `FRAME_UNMEASURED` OK; taramadaki bir ayağa 60 mm içinde yere değen bir şey yoksa `COUNT_DIFFERS` **FLAG**: "Taramada ürünün yere bastığı bir yerde modelde yere değen bir şey yok. …" ve `FRAME_UNMEASURED` NOT_CHECKED "… ölçülmüş sayılmadı. …" (FEET_UNMATCHED); `FRAME_END_LOOSE` OK ya da "İnce metal iskelette bir çubuk doğru bağlanmamış ya da eksik." | ekran + `SELECT layer, frame->>'ranAs', checks FROM photo_model_versions WHERE run_id = '<runId>';` | — | ☐G ☐K ☐N |
+| T4.9-21 | 10a part 8 (rule 32f/35) | T4.9-17 | Çerçeve ve ölçü satırları | `FRAME_UNMEASURED` NOT_CHECKED: "İnce metal iskeletin yeri ölçülmedi. Modeldeki iskeleti fotoğraflarınızla karşılaştırın." (taramadan hiç söz edilmez, tarama önerilmez); `COUNT_DIFFERS` ve `SIZE_MISMATCH` satırı **yok**; `SIZE_UNCHECKED` satırının cümlesi sahibi okuyana dek gösterilmez (rule 29), "Ölçü" katmanı karşılaştırılacak katmanlar arasında adıyla görünür; `frame` = `{"applied": false, "why": "NO_SCAN"}` | ekran + `SELECT layer, frame->>'ranAs', checks FROM photo_model_versions WHERE run_id = '<runId>';` | — | ☐G ☐K ☐N |
 | T4.9-22 | 10a part 12 | T4.9-17 | "Fotoğraf ve model": "Fotoğraf n · slot" seç | saklanan fotoğraf API'den gelir; modelin aynı görünümü yanında | ekran | — | ☐G ☐K ☐N |
 | T4.9-23 | 10a part 12 | T4.9-22 | "Bölge işaretle" ile bir bölge çiz (ya da 3 × 3 hücreden seç) | işaret görünür, düzeltmeye bağlanır | ekran | — | ☐G ☐K ☐N |
-| T4.9-24 | 10a part 14 | T4.9-17 | Bacak tespiti: `SELECT jsonb_pretty(scan_measure) FROM photo_model_runs WHERE id = '<runId>';` | ayak sayısı ürünle aynı ve her ayak modelde yere değen bir yerle eşleşiyor; eşleşmeyen ayak FLAG olarak adıyla görünür (yanlış alarm mı, not al: taramada dağınıklık olabilir) | SQL + ekran | — | ☐G ☐K ☐N |
+| T4.9-24 | 10a part 14 (rule 32f/35) | T4.9-17 | Taramanın kullanılmadığını doğrula: `SELECT scan_asset_id, scan_measure FROM photo_model_runs WHERE id = '<runId>';` | ikisi de NULL; ayak tespiti taramadan yapılmaz (çerçeve katmanı ürün fotoğraflarına göre yeniden kurulduğunda bu satır yeniden yazılır) | SQL | — | ☐G ☐K ☐N |
 
 **D. Düzeltmeler, sorular, geçmiş**
 
 | ID | OC | Ön koşul | Yap | Beklenen | Kanıt | Maliyet | Sonuç |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | T4.9-25 | 10a part 9, 12 | T4.9-23 | "Düzeltme iste" → "Parçalar ve yapı" → "Ne düzeltilmeli?" Türkçe bir cümle + işaret + "Kapı" sayısı → "Düzeltmeyi gönder" | yeni sürüm (köken düzeltme); sayı satırı "kontrol edilmedi" (`COUNTS_UNCHECKED`); varsa `PARTS_REMOVED` / `CHANGED_OUTSIDE_LAYER` | ekran | ~0,57 | ☐G ☐K ☐N |
-| T4.9-26 | 10a part 8, 14 | T4.9-25 | "İnce metal iskelet": Türkçe bir çerçeve düzeltmesi + bacak sayısı ("Yeni sürümde iskelet taramadan kurulmuşsa kendiliğinden kontrol edilir.") | FRAME olarak koşar (ürün A taramalı); belirtilen sayı yere değen noktalarla (U çubuk iki, kızak bir) karşılaştırılır: farklıysa `COUNT_DIFFERS` **FAIL** "Belirttiğiniz ayak sayısı modeldeki ayak sayısıyla aynı değil. …" (yanlış alarm mı, not al) | ekran + `frame->>'ranAs'` = FRAME | ~0,59 | ☐G ☐K ☐N |
+| T4.9-26 | 10a part 8, 14 (rule 32f/35) | T4.9-25 | "İnce metal iskelet" ("Ayaklar ve ince metal çubuklar."): Türkçe bir çerçeve düzeltmesi + bacak sayısı ("Kendiliğinden kontrol edilmez.") | ürün A taramalı olsa da **PARTS olarak koşar** (revise görevi, tek çağrı): sürümde "Bu düzeltme parça düzeltmesi olarak yapıldı."; yalnız iskeletin parçaları değişebilir (`CHANGED_OUTSIDE_LAYER` OK); bacak sayısı `COUNTS_UNCHECKED` satırında, `COUNT_DIFFERS` yok | ekran + `frame->>'ranAs'` = PARTS, `round_tasks` = `["revise"]` | ~0,57 | ☐G ☐K ☐N |
 | T4.9-27 | 10a part 9 | soru var | "Soruları cevaplayın": Evet/Hayır, seçenek, sayı → "Cevapları gönder" | tek tur; yeni sürüm (köken cevap) | ekran | ~0,57 | ☐G ☐K ☐N |
 | T4.9-28 | 10a part 13 (`b6b3aaa5`) | T4.9-27 | "Sürüm geçmişi" | "İlk model", kökenler ("Düzeltme", "Cevaplar", "Fotoğraf ekleme"); "Değişen kontroller" kaynak başına: "Giderildi: …" yalnızca gerçekten kalkan bulgu için, "Yeni: …" yeni bulgu için; kalan bulgu "giderildi" görünmez | ekran | — | ☐G ☐K ☐N |
 | T4.9-29 | 10a part 9 | — | "Tur hakları" | "Bu ürün için n tur hakkınız kaldı." her turda azalır; "Her düzeltme, her cevap gönderimi ve her fotoğraf ekleme bir tur sayılır." | ekran | — | ☐G ☐K ☐N |
 | T4.9-30 | 10a part 9 | READY | Tur sürerken fotoğraf eklemeyi dene | engellenir (`PHOTO_MODEL_WORKING`); READY'de eklemek bir tur açar | ekran | — | ☐G ☐K ☐N |
-| T4.9-31 | 10a part 8 | ürün B (kutu, taramasız, metal çerçevesiz) | Ürün B'de "İnce metal iskelet" düzeltmesi | PARTS olarak koşar: sürümde "Bu düzeltme parça düzeltmesi olarak yapıldı.", geçmişte tur başarısızsa "Bu düzeltme parça düzeltmesi olarak denendi."; neden cümlesi "… çünkü modelde ince metal çubuklardan bir iskelet bulunmadı. …" (NOT_THIN_FRAME) ya da tarama yoksa "… kullanılabilecek bir tarama yoktu. …" (NO_SCAN); ölçü satırı "Ölçüler kontrol edilemedi, çünkü bu model için kullanılabilecek bir tarama yoktu. …" | ekran | (ürün B, T4.9-56) | ☐G ☐K ☐N |
+| T4.9-31 | 10a part 8 | ürün B (kutu, taramasız, metal çerçevesiz) | Ürün B'de "İnce metal iskelet" düzeltmesi | PARTS olarak koşar: sürümde "Bu düzeltme parça düzeltmesi olarak yapıldı.", geçmişte tur başarısızsa "Bu düzeltme parça düzeltmesi olarak denendi."; neden cümlesi "… çünkü modelde ince metal çubuklardan bir iskelet bulunmadı. …" (NOT_THIN_FRAME) ya da "İnce metal iskeletin yeri ölçülmedi. …" (NOT_MEASURED); hiçbir cümle taramadan söz etmez (rule 32f/35); ölçü satırının cümlesi sahibi okuyana dek gösterilmez (rule 29) | ekran | (ürün B, T4.9-56) | ☐G ☐K ☐N |
 
 **E. Kabul, admin kararı, fotoğrafların sonu**
 
@@ -792,7 +792,7 @@ Go/no-go (açılış için, metin bırakıldıktan sonra): T4.9-14 … -21, -32 
 | T4.9-54 | 10a part 14 | T4.9-17 | Çerçeve şeması sağlayıcıda kabul edildi mi | `AI_REQUEST_INVALID` yok, 30 dk duraklama satırı yok | log | — | ☐G ☐K ☐N |
 | T4.9-55 | 10a part 14 | — | Haritanın yazıları (librsvg yazı tipleri) | **görülemez:** harita bellekte çizilir, saklanmaz; Mac'in librsvg'si sunucununki değildir. Dolaylı: çerçeve cevabı `F<n>`, `L<n>` gibi işaret adlarını kullanıyor mu (`work`/`frame` kaydı) | SQL | — | ☐G ☐K ☐N |
 | T4.9-56 | 10a part 14 | ürün B (kutu) | İlk tur + "Renk ve yüzey" turu | iki sürüm; yüzey turu yalnızca yüzeyi değiştirir (`CHANGED_OUTSIDE_LAYER` yok) | ekran | ~0,90 | ☐G ☐K ☐N |
-| T4.9-57 | 10a part 14 | ürün C (başka bacaklı ürün, taramalı) | İlk tur | ayaklar bulundu mu (T4.9-24 sorgusu); `COUNT_DIFFERS` yanlış alarm mı; kalın/konik bacak ise çerçeve katmanı atlanır | SQL + ekran | ~0,90 | ☐G ☐K ☐N |
+| T4.9-57 | 10a part 14 | ürün C (başka bacaklı ürün, taramalı) | İlk tur | (rule 32f/35) tarama kullanılmaz (T4.9-24 sorgusu: NULL); çerçeve çağrısı yok, `FRAME_UNMEASURED` NOT_CHECKED, `COUNT_DIFFERS` yok; bacaklar fotoğraflardan çizildiği gibi kalır | SQL + ekran | ~0,30 | ☐G ☐K ☐N |
 
 **G. İptal, set değişimi, tavanlar, duraklama, 30. gün, izin geri çekme (en sona)**
 
@@ -1030,7 +1030,7 @@ Her OC belgesi ve OC-06, OC-08, OC-09, OC-10a'nın her parçası. "kapsanmıyor"
 | OC-10a 2a (amaç, slotlar, set) | T4.9-11, -14, -15, T6-07, T1-03 | |
 | OC-10a 2b (dört tablo) | T1-04, T4.9-19 | |
 | OC-10a 2c (v2 metni) | T4.9-12, -13, aşama 5, T8-01 | |
-| OC-10a 3a (tarama ölçümü) | T4.9-16, -24, -57 | |
+| OC-10a 3a (tarama ölçümü) | T4.9-16, -24, -57 | rule 32f/35: artık "tarama kullanılmaz" doğrulanır |
 | OC-10a 3b (render, Blender) | T4.9-17, -20, -50 | sunucu: T8-04 |
 | OC-10a 3c (iki iş, süreler, ayrı kuyruk) | T1-06, T2-15, T2-20 … -22, T4.9-17, -51, T7-09 | |
 | OC-10a 4 (istemler) | T4.9-17, -25, -26 | |

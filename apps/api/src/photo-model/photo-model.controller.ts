@@ -39,12 +39,12 @@ class PhotoModelCheckResponse implements VendorCheckView {
   @ApiProperty({ description: 'The row asks for a photo (a close-up, or a missing view)' }) reshoot!: boolean;
   @ApiPropertyOptional({
     enum: [...VENDOR_FRAME_REASONS],
-    description: 'Only on a FRAME_UNMEASURED row that is NOT_CHECKED: why the frame is not measured. A quick scan helps only for NO_SCAN and SCAN_UNUSABLE',
+    description: 'Only on a FRAME_UNMEASURED row that is NOT_CHECKED: why the frame is not measured. Plan rule 32(f): a scan is never the photo route\'s measurement, and a stored scan reason reads NOT_MEASURED',
   })
   reason?: VendorFrameReason;
   @ApiPropertyOptional({
     enum: [...VENDOR_CHECK_SOURCES], isArray: true,
-    description: 'Only on a COUNT_DIFFERS or PARTS_REMOVED row that is FAIL or FLAG: what it found. COUNT_DIFFERS: STATED (the stated leg count), SCAN (fewer bars on the floor than the scan\'s feet). ' +
+    description: 'Only on a COUNT_DIFFERS or PARTS_REMOVED row that is FAIL or FLAG: what it found. COUNT_DIFFERS: STATED (the stated leg count), SCAN (legacy, on versions made before plan rule 32(f): fewer bars on the floor than the scan\'s feet). ' +
       'PARTS_REMOVED: PARTS (parts that disappeared), FRAME_BARS (fewer bars than the measured frame corrected), FRAME_BARS_DRAFTED (fewer pieces than the drafted frame: a FLAG)',
   })
   sources?: VendorCheckSource[];
@@ -210,7 +210,7 @@ class PhotoModelCorrectionPointBody {
   @ApiPropertyOptional({ ...COUNT_SCHEMA, nullable: true, description: `Stated counts (${COUNT_KEYS_TEXT}); BARS_AT_MARK needs a mark` }) counts?: VendorRoundPointView['counts'];
 }
 export class PhotoModelCorrectionBody {
-  @ApiProperty({ enum: ['PARTS', 'SURFACE', 'FRAME'], description: 'One layer per round. FRAME runs as the frame layer when the run\'s scan can measure the frame, else as PARTS' }) layer!: string;
+  @ApiProperty({ enum: ['PARTS', 'SURFACE', 'FRAME'], description: 'One layer per round. FRAME runs as a PARTS round restricted to the frame\'s parts (plan rule 32(f): no scan measures the frame)' }) layer!: string;
   @ApiProperty({ type: [PhotoModelCorrectionPointBody], minItems: 1, maxItems: 5 }) points!: PhotoModelCorrectionPointBody[];
   @ApiPropertyOptional({ format: 'uuid', description: 'The version to correct (any rendered version of the run: that is how a vendor goes back); default the newest' }) baseVersionId?: string;
 }
@@ -330,7 +330,7 @@ export class VendorPhotoModelController {
   @ThrottlePerUser(STARTS_PER_MINUTE, 60_000)
   @ApiOperation({
     summary:
-      '"Build my model": starts a run from the product\'s photo set, its declared size and, when it has one, its newest scan. Nothing starts without this call. ' +
+      '"Build my model": starts a run from the product\'s photo set and its declared size (plan rule 32(f): the product\'s scan is never used). Nothing starts without this call. ' +
       `${GATES}; 503 PHOTO_MODEL_CONSENT_TEXT_UNRELEASED, PHOTO_MODEL_PAUSED; 400 OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED (the caller's consent, text version 2 or later); ` +
       '409 PRODUCT_SIZE_REQUIRED, PHOTO_SET_REQUIRED, PHOTO_SET_BUSY, PHOTO_SLOTS_MISSING (details.missing), PHOTO_SET_CONSENT_OUTDATED, PHOTO_MODEL_RUN_EXISTS, ' +
       'PHOTO_MODEL_DAY_LIMIT (3 runs per product and 10 per vendor a day), PHOTO_MODEL_PRODUCT_LIMIT (the product\'s cap over all of its runs), ' +
@@ -365,7 +365,7 @@ export class VendorPhotoModelController {
     summary:
       'Part 9: a correction round: 1 to 5 points of ONE layer (PARTS, SURFACE or FRAME), each one sentence (≤ 300 characters) with an optional photo rectangle, ' +
       'an optional rectangle on one of the six views of the base version and optional closed counts. Makes ONE new version from the base (default: the newest). ' +
-      'Part 8: a FRAME round runs as the frame layer when the run\'s scan can measure the frame, else as a PARTS round (its version\'s FRAME_UNMEASURED row is then NOT_CHECKED). ' +
+      'Part 8 and plan rule 32(f): a FRAME round runs as a PARTS round restricted to the frame\'s parts (no scan measures the frame; its version\'s FRAME_UNMEASURED row is NOT_CHECKED). ' +
       'Rectangles are shares (0 to 1) of the photo or the render. Answers the projection. ' +
       `${GATES}; 503 PHOTO_MODEL_CONSENT_TEXT_UNRELEASED, PHOTO_MODEL_PAUSED; 400 OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED, ROUND_INVALID, LAYER_INVALID, LAYERS_MIXED, POINTS_COUNT, ` +
       'TEXT_INVALID, PHOTO_MARK_INVALID, RENDER_MARK_INVALID, COUNTS_INVALID, BASE_INVALID (each with `field`); 409 PHOTO_MODEL_NO_RUN, PHOTO_MODEL_IN_REVIEW, PHOTO_MODEL_WORKING (a round ' +
@@ -407,6 +407,7 @@ export class VendorPhotoModelController {
   @ApiBody({ type: PhotoModelSizeAnswerBody })
   @ApiOperation({
     summary:
+      'Legacy (plan rule 32(f): the run no longer compares the size with a scan, so no run waits for the size and this route answers 409 PHOTO_MODEL_NOT_WAITING). ' +
       'Part 9: the answer to the size question while the run waits for it (WAITING_ANSWER): KEEP_ENTERED, USE_SCAN (the scan\'s long and short side go to the larger and the ' +
       'smaller of the declared width and depth) or NEW_SIZE with `size` in metres. A changed size is the product\'s own (the listing and the model check read it). Not a round. ' +
       `${GATES}; 503 PHOTO_MODEL_CONSENT_TEXT_UNRELEASED, PHOTO_MODEL_PAUSED; 400 OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED, SIZE_ANSWER_INVALID, SIZE_INVALID, SIZE_SCAN_UNKNOWN, ` +

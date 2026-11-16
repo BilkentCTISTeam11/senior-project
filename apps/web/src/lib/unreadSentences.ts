@@ -19,6 +19,15 @@ export const UNREAD_VENDOR_SENTENCES_RELEASED = true;
  */
 export const CAPTURE_HOLD_SENTENCES_RELEASED = true;
 
+/**
+ * OC-00 plan rule 32(f) (2026-11-16, the photo route no longer takes the product's scan as its measurement), the same rule 29
+ * for the one new vendor sentence it needs: `vendorPhotoModel.version.checks.NOT_CHECKED.SIZE_UNCHECKED`, rewritten so it no
+ * longer says "there was no scan that could be used for this model". While this is false the size row shows no sentence
+ * of its own (the size layer is still listed among the layers to compare with the photos, as every unchecked layer is).
+ * Not yet read by the owner.
+ */
+export const PHOTO_ROUTE_SIZE_SENTENCE_RELEASED = false;
+
 /** The re-check's own refusal codes, whose sentences waited for the owner's reading (released 2026-11-16, plan rule 31). */
 export const RECHECK_REFUSAL_CODES: readonly string[] = ['ASSET_RECHECK_BUSY', 'ASSET_RECHECK_FILE_GONE', 'ASSET_RECHECK_NOT_ALLOWED', 'QUEUE_UNAVAILABLE'];
 

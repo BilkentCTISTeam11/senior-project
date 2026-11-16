@@ -8672,7 +8672,6 @@
       "workingNote": "Bu birkaç dakika sürebilir. Sayfayı kapatabilirsiniz; hazırlık devam eder.",
       "step": {
         "PREPARING": "Fotoğraflarınız hazırlanıyor.",
-        "MEASURING": "Ürünün ölçüleri taramayla karşılaştırılıyor.",
         "DRAFTING": "Ürünün parçaları ve ölçüleri çıkarılıyor.",
         "BUILDING": "Model kuruluyor ve kontrol ediliyor.",
         "RENDERING": "Modelin görüntüleri hazırlanıyor."
@@ -8791,7 +8790,7 @@
           "PARTS_REMOVED": "İnce metal iskelet taramadan kuruldu; fotoğraflardan çizilen iskeletten daha az çubuk parçası var. Modeldeki iskeleti fotoğraflarınızla karşılaştırın."
         },
         "NOT_CHECKED": {
-          "SIZE_UNCHECKED": "Ölçüler kontrol edilemedi, çünkü bu model için kullanılabilecek bir tarama yoktu. Girdiğiniz ölçüleri kontrol edin.",
+          "SIZE_UNCHECKED": "Ölçüler kendiliğinden kontrol edilmedi; model girdiğiniz ölçülere göre hazırlanır. Girdiğiniz ölçüleri kontrol edin.",
           "FRAME_UNMEASURED": "İnce metal iskeletin yeri ölçülmedi. Modeldeki iskeleti fotoğraflarınızla karşılaştırın.",
           "DETAIL_UNCHECKED": "Kulp ve çerçeve gibi ayrıntılar kendiliğinden kontrol edilmez. Bunları fotoğraflarınızla karşılaştırın.",
           "COUNTS_UNCHECKED": "Belirttiğiniz sayılar kendiliğinden kontrol edilmedi. Modeli fotoğraflarınızla karşılaştırın."
@@ -8808,8 +8807,6 @@
         },
         "reason": {
           "FRAME_UNMEASURED": {
-            "NO_SCAN": "İnce metal iskeletin yeri ölçülmedi, çünkü bu model için kullanılabilecek bir tarama yoktu. Modeldeki iskeleti fotoğraflarınızla karşılaştırın. Ürünü tarayıp yeni bir model başlatırsanız iskelet bazen ölçülebilir.",
-            "SCAN_UNUSABLE": "İnce metal iskeletin yeri ölçülmedi, çünkü ürünün taraması iskeleti ölçmek için kullanılamadı. Modeldeki iskeleti fotoğraflarınızla karşılaştırın. Yeni bir taramayla başlatılan bir modelde iskelet bazen ölçülebilir.",
             "NOT_THIN_FRAME": "İnce metal iskeletin yeri ölçülmedi, çünkü modelde ince metal çubuklardan bir iskelet bulunmadı. Modeli fotoğraflarınızla karşılaştırın.",
             "FEET_UNMATCHED": "İnce metal iskelet taramadan kuruldu, ancak taramada ürünün yere bastığı bir yerde modelde yere değen bir şey olmadığı için ölçülmüş sayılmadı. Modeldeki iskeleti fotoğraflarınızla karşılaştırın.",
             "OTHER": "İnce metal iskeletin yeri ölçülmedi. Modeldeki iskeleti fotoğraflarınızla karşılaştırın."
@@ -8935,7 +8932,7 @@
         },
         "FRAME": {
           "title": "İnce metal iskelet",
-          "hint": "Ayaklar ve ince metal çubuklar. Modelde ince metal çubuklardan bir iskelet yoksa ya da iskelet ürünün taramasından ölçülemiyorsa bu düzeltme parça düzeltmesi olarak yapılır."
+          "hint": "Ayaklar ve ince metal çubuklar."
         }
       },
       "pointsTitle": "Noktalar ({{count}} / {{max}})",
@@ -8955,7 +8952,6 @@
         "BARS_AT_MARK": "İşaretli bölgede birleşen çubuk"
       },
       "countNotChecked": "Kendiliğinden kontrol edilmez.",
-      "countCheckedIfMeasured": "Yeni sürümde iskelet taramadan kurulmuşsa kendiliğinden kontrol edilir.",
       "countNeedsMark": "Önce bir bölge işaretleyin.",
       "countInvalid": "0 ile 99 arasında bir tam sayı girin.",
       "addPoint": "Noktayı ekle",

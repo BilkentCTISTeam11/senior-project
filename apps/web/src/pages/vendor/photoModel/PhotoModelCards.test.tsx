@@ -5,6 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { I18nextProvider } from 'react-i18next';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../../api/client';
+import { PHOTO_ROUTE_SIZE_SENTENCE_RELEASED } from '../../../lib/unreadSentences';
 import type * as Client from '../../../api/client';
 import { captureTestI18n } from '../../../components/capture/captureTestI18n';
 import en from '../../../i18n/locales/en.json';
@@ -108,7 +109,7 @@ describe('PhotoModelRunCard: every state of a run, in the vendor\'s terms', () =
   });
 
   it.each([
-    ['PREPARING', EN.run.step.PREPARING], ['MEASURING', EN.run.step.MEASURING], ['DRAFTING', EN.run.step.DRAFTING], ['BUILDING', EN.run.step.BUILDING], ['RENDERING', EN.run.step.RENDERING],
+    ['PREPARING', EN.run.step.PREPARING], ['DRAFTING', EN.run.step.DRAFTING], ['BUILDING', EN.run.step.BUILDING], ['RENDERING', EN.run.step.RENDERING],
   ])('WORKING at %s: the step in the vendor\'s words, as a status', async (step, sentence) => {
     await show(stateOf(wireRun({ status: 'WORKING', step, versions: [], questions: [] })));
     const status = host.querySelector('[data-testid="photo-model-working"]')!;
@@ -119,9 +120,11 @@ describe('PhotoModelRunCard: every state of a run, in the vendor\'s terms', () =
     expect(body()).not.toMatch(/claude|prompt|token|draft|call|PREPARE|DRAFT|BUILD|RENDER/);
   });
 
-  it('WORKING without a step this build knows: the working line alone', async () => {
-    await show(stateOf(wireRun({ status: 'WORKING', step: 'THINKING', versions: [], questions: [] })));
-    expect(host.querySelector('[data-testid="photo-model-working"]')!.textContent).toBe(`${EN.run.working}${EN.run.workingNote}`);
+  it('WORKING without a step this build knows: the working line alone (MEASURING, the size against a scan, is gone with plan rule 32(f))', async () => {
+    for (const step of ['THINKING', 'MEASURING']) {
+      await show(stateOf(wireRun({ status: 'WORKING', step, versions: [], questions: [] })));
+      expect(host.querySelector('[data-testid="photo-model-working"]')!.textContent).toBe(`${EN.run.working}${EN.run.workingNote}`);
+    }
   });
 
   it('WAITING_BUDGET: the date it goes on, never an amount or a reason', async () => {
@@ -135,7 +138,7 @@ describe('PhotoModelRunCard: every state of a run, in the vendor\'s terms', () =
   });
 
   it('WAITING_ANSWER, READY and ACCEPTED: one line each, with the date the files are deleted', async () => {
-    await show(stateOf(wireRun({ status: 'WAITING_ANSWER', step: 'MEASURING' })));
+    await show(stateOf(wireRun({ status: 'WAITING_ANSWER', step: 'PREPARING' })));
     expect(body()).toContain(EN.run.WAITING_ANSWER);
     await show(stateOf(wireRun()));
     expect(body()).toContain(EN.run.READY);
@@ -433,7 +436,10 @@ describe('PhotoModelVersionCard: the first model as its vendor sees it', () => {
     // The layers this build knows, in the order sent; an unknown layer is left out.
     expect(unchecked.textContent).toContain('Size, Thin metal frame, Details, Colour and surface');
     expect(unchecked.textContent).not.toContain('hologram');
-    expect([...unchecked.querySelectorAll('li')].map((li) => li.textContent)).toEqual([EN.version.checks.NOT_CHECKED.SIZE_UNCHECKED, EN.version.checks.NOT_CHECKED.FRAME_UNMEASURED, EN.version.checks.NOT_CHECKED.DETAIL_UNCHECKED]);
+    // Plan rule 32(f), rule 29: the size row's rewritten sentence is held back until the owner reads it (the layer is still named above).
+    const size = PHOTO_ROUTE_SIZE_SENTENCE_RELEASED ? [EN.version.checks.NOT_CHECKED.SIZE_UNCHECKED] : [];
+    expect([...unchecked.querySelectorAll('li')].map((li) => li.textContent)).toEqual([...size, EN.version.checks.NOT_CHECKED.FRAME_UNMEASURED, EN.version.checks.NOT_CHECKED.DETAIL_UNCHECKED]);
+    expect(EN.version.checks.NOT_CHECKED.SIZE_UNCHECKED).not.toMatch(/scan/i);
     expect(host.querySelector('[data-capture-band]')!.textContent).toBe('Good');
   });
 
@@ -565,9 +571,9 @@ describe('PhotoModelVersionCard: the first model as its vendor sees it', () => {
       expect(corrected).toEqual(['frame', 'structure']);
     });
 
-    it('FRAME_UNMEASURED by its reason: a scan to come only where one would help', async () => {
+    it('FRAME_UNMEASURED by its reason; plan rule 32(f): no sentence suggests a scan, and the old scan reasons read "not measured"', async () => {
       const cases: [string | undefined, string][] = [
-        ['NO_SCAN', C.reason.FRAME_UNMEASURED.NO_SCAN], ['SCAN_UNUSABLE', C.reason.FRAME_UNMEASURED.SCAN_UNUSABLE], ['NOT_THIN_FRAME', C.reason.FRAME_UNMEASURED.NOT_THIN_FRAME],
+        ['NO_SCAN', C.NOT_CHECKED.FRAME_UNMEASURED], ['SCAN_UNUSABLE', C.NOT_CHECKED.FRAME_UNMEASURED], ['NOT_THIN_FRAME', C.reason.FRAME_UNMEASURED.NOT_THIN_FRAME],
         ['FEET_UNMATCHED', C.reason.FRAME_UNMEASURED.FEET_UNMATCHED], ['BUDGET', C.reason.FRAME_UNMEASURED.OTHER], ['NOT_MEASURED', C.reason.FRAME_UNMEASURED.OTHER],
         ['SOMETHING_NEW', C.NOT_CHECKED.FRAME_UNMEASURED], [undefined, C.NOT_CHECKED.FRAME_UNMEASURED],
       ];
@@ -575,6 +581,7 @@ describe('PhotoModelVersionCard: the first model as its vendor sees it', () => {
         await showWith({ layer: 'FRAME', origin: 'CORRECTION', parentVersionId: 'p', uncheckedLayers: ['frame'], checks: [row('FRAME_UNMEASURED', 'NOT_CHECKED', 'NONE', 'frame', reason ? { reason } : {})] });
         expect([...host.querySelectorAll('[data-testid="photo-model-unchecked"] li')].map((li) => li.textContent), String(reason)).toEqual([sentence]);
       }
+      for (const own of Object.values(C.reason.FRAME_UNMEASURED)) expect(own).not.toMatch(/scan the product|new scan/i);
     });
 
     it('the version says which round and layer made it, and a frame correction run as parts says so', async () => {

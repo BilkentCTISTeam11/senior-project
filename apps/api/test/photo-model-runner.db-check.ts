@@ -322,46 +322,48 @@ describe('OC-10a part 7: a whole first round on real rows', () => {
     expect(t.reads).toEqual([photoModelRenderKey(runId, 1, SHA, 'front'), photoModelGlbKey(runId, 1, SHA)]);
   }, 120_000);
 
-  it('with a scan: the newest root scan is the run\'s; the scan job carries the wait\'s nonce; a failed scan lets the run go on unmeasured', async () => {
+  it('plan rule 32(f): a product with a root scan in review gets a run with no scan; no scan job, PREPARE -> DRAFT, the vendor never reads of the scan', async () => {
     const f = await fixture();
     await scan(f.productId);
-    const newest = await scan(f.productId);
     const t = setup();
-    const runId = await t.start(f);
-    expect((await run(runId)).scan_asset_id).toBe(newest);
-    expect(await t.tick()).toEqual(['waiting-worker']);
-    expect(await run(runId)).toMatchObject({ status: 'WAITING_WORKER', step: 'SCAN_MEASURE', worker_tries: 1, work: { photoPlan: { photos: [0, 1, 2], edge: 1280 } } });
-    const [job] = t.jobs.jobs;
-    expect(job).toMatchObject({ type: 'photo-model-scan', runId, tries: 1 });
-    expect(() => photoModelJobSchema.parse(job)).not.toThrow();
-    expect(t.ai.calls).toHaveLength(0);
-
-    // The worker could not read the scan (its own write, under its guard).
-    expect(await runs.recordScanResult({ runId, tries: 1, failureCode: 'SCAN_UNREADABLE' })).toBe(true);
     let scanSeen: unknown = 'unset';
     t.builder.check = async (input) => { scanSeen = input.scan; return testTable(); };
+    const runId = await t.start(f);
+    expect(await run(runId)).toMatchObject({ status: 'PENDING', step: 'PREPARE', scan_asset_id: null });
     expect(await t.tick()).toEqual(['waiting-worker']);
-    expect(await run(runId)).toMatchObject({ step: 'RENDER', scan_measure: null });
+    expect(await run(runId)).toMatchObject({ status: 'WAITING_WORKER', step: 'RENDER', scan_asset_id: null, scan_measure: null, round_tasks: ['draft'] });
+    expect(t.jobs.jobs.map((job) => job.type)).toEqual(['photo-model-render']);
+    expect(t.ai.calls).toHaveLength(1);
     expect(scanSeen).toBeNull();
+    const [version] = await versionsOf(runId);
+    expect((version!.checks as Row[]).map((row) => row.code)).toContain('SIZE_UNCHECKED');
+    expect((version!.checks as Row[]).map((row) => row.code)).not.toContain('SIZE_MISMATCH');
+    const noScan = /scan|MEASURING|SIZE_MISMATCH/i;
+    expect(JSON.stringify(await t.service.view(f.vendorId, f.productId))).not.toMatch(noScan);
+    expect(await rendered(version!)).toBe(true);
+    expect(await t.tick()).toEqual(['ready']);
+    expect(JSON.stringify(await t.service.view(f.vendorId, f.productId))).not.toMatch(noScan);
   });
 
-  it('a scan deadline passing once sends the job again under a new nonce; passing twice continues unmeasured', async () => {
+  it('plan rule 32(f): a run stored at SCAN_MEASURE (a legacy row) moves on to DRAFT at the next claim; its scan and measure are not read, no scan job is sent', async () => {
     const f = await fixture();
-    await scan(f.productId);
+    const scanId = await scan(f.productId);
     const t = setup();
+    let scanSeen: unknown = 'unset';
+    t.builder.check = async (input) => { scanSeen = input.scan; return testTable(); };
     const runId = await t.start(f);
-    await t.tick();
-    await passDeadline(runId);
+    // The row as the runner before the rule left it: waiting for the scan job, with a measure of a mismatched size written.
+    await q(`UPDATE photo_model_runs SET status = 'WAITING_WORKER', step = 'SCAN_MEASURE', scan_asset_id = $2, worker_tries = 1,
+      worker_deadline_at = now() + interval '10 minutes', worker_result_at = now(), scan_measure = $3::jsonb, work = $4::jsonb,
+      lease_until = NULL, lease_token = NULL WHERE id = $1`,
+    [runId, scanId, JSON.stringify(TABLE_SCAN_ROW), JSON.stringify({ photoPlan: { photos: [0, 1, 2], edge: 1280 } })]);
     expect(await t.tick()).toEqual(['waiting-worker']);
-    expect(await run(runId)).toMatchObject({ status: 'WAITING_WORKER', step: 'SCAN_MEASURE', worker_tries: 2 });
-    expect(t.jobs.jobs).toHaveLength(2);
-    expect(t.jobs.jobs[1]).toMatchObject({ type: 'photo-model-scan', runId, tries: 2 });
-    expect((t.jobs.jobs[1] as { wait: string }).wait).not.toBe((t.jobs.jobs[0] as { wait: string }).wait);
-    // A late result of the first try writes nothing.
-    expect(await runs.recordScanResult({ runId, tries: 1, measure: { schemaVersion: 1 } })).toBe(false);
-    await passDeadline(runId);
-    expect(await t.tick()).toEqual(['waiting-worker']);
-    expect((await run(runId)).step).toBe('RENDER');
+    expect(await run(runId)).toMatchObject({ status: 'WAITING_WORKER', step: 'RENDER', round_tasks: ['draft'] });
+    expect(t.jobs.jobs.map((job) => job.type)).toEqual(['photo-model-render']);
+    expect(scanSeen).toBeNull();
+    expect(await questionsOf(runId)).not.toEqual(expect.arrayContaining([expect.objectContaining({ code: 'SIZE_MISMATCH' })]));
+    // A late scan result is refused by its own guard.
+    expect(await runs.recordScanResult({ runId, tries: 1, measure: TABLE_SCAN_ROW })).toBe(false);
   });
 });
 
@@ -1815,7 +1817,8 @@ async function measured(t: ReturnType<typeof setup>, f: Fixture): Promise<string
   return runId;
 }
 
-describe('OC-10a part 8: the frame layer on real rows', () => {
+// frame layer disabled by plan rule 32(f)/35 until rebuilt against the product photos; re-enable with the rebuild
+describe.skip('OC-10a part 8: the frame layer on real rows', () => {
   it('a first round with a frame the scan can measure: DRAFT, BUILD, FRAME (real threads), the bars in the version, its ends checked, READY; what the vendor sees', async () => {
     const f = await tableProduct(true);
     const t = setup({ script: [TABLE_DRAFT, TABLE_FRAME_ANSWER], builder: new ThreadedPhotoModelBuilder() });
@@ -1903,46 +1906,6 @@ describe('OC-10a part 8: the frame layer on real rows', () => {
     expect(view.run!.rounds).toEqual([expect.objectContaining({ origin: 'CORRECTION', layer: 'FRAME', state: 'DONE', versionId: second!.id })]);
   });
 
-  it('a FRAME correction on a run without a scan runs as PARTS: the revise task, the version says the frame guarantee did not apply', async () => {
-    const f = await tableProduct(false);
-    const moved = structuredClone(TABLE_DRAFT) as { cylinders: Record<string, unknown>[] };
-    moved.cylinders[0]!.to = { x: 220, y: 720, z: 180 };
-    const t = setup({ script: [TABLE_DRAFT, revise(moved)] });
-    const runId = await t.start(f);
-    const first = await toReady(t, runId);
-    // No scan: no frame layer; the version records why (review of part 8, minor 7).
-    expect(first.frame).toEqual({ schemaVersion: 1, applied: false, why: 'NO_SCAN' });
-    await t.service.queueCorrection({ vendorId: f.vendorId, productId: f.productId, userId: f.userId, body: { layer: 'FRAME', points: [{ text: 'Ayaklar daha içeride' }] } });
-    expect(await t.tick()).toEqual(['waiting-worker']);
-    expect((await run(runId)).round_tasks).toEqual(['revise']);
-    expect(callText(t, 1)).toContain('These corrections are about the parts');
-    const [, second] = await versionsOf(runId);
-    expect(second).toMatchObject({ layer: 'FRAME', frame: { schemaVersion: 1, applied: false, why: 'NO_SCAN', ranAs: 'PARTS' } });
-    expect((second!.checks as Row[]).find((row) => row.code === 'CHANGED_OUTSIDE_LAYER')).toMatchObject({ level: 'OK' });
-    // Review of part 8: the vendor reads that it ran as PARTS, and why the frame is not measured, as closed values.
-    expect(await rendered(second!)).toBe(true);
-    expect(await t.tick()).toEqual(['ready']);
-    const view = await t.service.view(f.vendorId, f.productId);
-    expect(view.run!.versions[0]).toMatchObject({ layer: 'FRAME', ranAs: 'PARTS' });
-    expect(view.run!.versions[1]).not.toHaveProperty('ranAs');
-  });
-
-  it('review M1: a FRAME correction run as PARTS whose revise answer leaves out a frame rail: PARTS_REMOVED FAIL with the rail, source PARTS', async () => {
-    const f = await tableProduct(false);
-    const rail = { id: 'rail', role: 'frame', section: 'round', from: { x: 60, y: 300, z: 60 }, to: { x: 60, y: 300, z: 930 }, radiusFrom: 10, radiusTo: 10, material: 'steel', mirror: 'x', repeat: { count: 1, step: { x: 0, y: 0, z: 0 } } };
-    const railed = { ...structuredClone(TABLE_DRAFT), cylinders: [...(TABLE_DRAFT.cylinders as unknown[]), rail] };
-    const t = setup({ script: [railed, revise(TABLE_DRAFT)] });
-    const runId = await t.start(f);
-    await toReady(t, runId);
-    await t.service.queueCorrection({ vendorId: f.vendorId, productId: f.productId, userId: f.userId, body: { layer: 'FRAME', points: [{ text: 'Ayaklar daha içeride' }] } });
-    expect(await t.tick()).toEqual(['waiting-worker']);
-    const [, second] = await versionsOf(runId);
-    expect((second!.checks as Row[]).find((row) => row.code === 'PARTS_REMOVED')).toMatchObject({ level: 'FAIL', detail: { parts: ['rail'] } });
-    expect(await rendered(second!)).toBe(true);
-    expect(await t.tick()).toEqual(['ready']);
-    expect((await t.service.view(f.vendorId, f.productId)).run!.versions[0]!.checks.find((row) => row.code === 'PARTS_REMOVED')).toMatchObject({ level: 'FAIL', action: 'CORRECT', sources: ['PARTS'] });
-  });
-
   it('review minor 3: a first round whose frame call meets the vendor\'s monthly ceiling ships the drafted frame flagged (BUDGET) and does not wait', async () => {
     const f = await tableProduct(true);
     const t = setup({ script: [during(() => { t.ai.ceilings.vendor = true; }, TABLE_DRAFT)] });
@@ -1987,5 +1950,76 @@ describe('OC-10a part 8: the frame layer on real rows', () => {
     expect(await t.tick()).toEqual(['failed']);
     expect(await run(runId)).toMatchObject({ status: 'READY', failure_code: 'AI_REFUSAL', rounds_used: 1, round_id: null });
     expect(await versionsOf(runId)).toHaveLength(1);
+  });
+});
+
+describe('OC-10a part 8 after plan rule 32(f)/35: FRAME corrections run as PARTS on real rows', () => {
+  it('rule 32(f): a product WITH a root scan: no frame layer, no scan read; a FRAME correction runs as PARTS (the revise task), ranAs PARTS, the frame not measured', async () => {
+    const f = await tableProduct(true);
+    const moved = structuredClone(TABLE_DRAFT) as { cylinders: Record<string, unknown>[] };
+    moved.cylinders[0]!.to = { x: 220, y: 720, z: 180 };
+    const t = setup({ script: [TABLE_DRAFT, revise(moved)] });
+    const runId = await t.start(f);
+    expect((await run(runId)).scan_asset_id).toBeNull();
+    const first = await toReady(t, runId);
+    // READY clears the round (CLEAR_ROUND), so the first round's tasks are not on the row any more.
+    expect((await run(runId)).round_tasks).toEqual([]);
+    expect(first.frame).toEqual({ schemaVersion: 1, applied: false, why: 'NO_SCAN' });
+    await t.service.queueCorrection({ vendorId: f.vendorId, productId: f.productId, userId: f.userId, body: { layer: 'FRAME', points: [{ text: 'Ayaklar daha içeride', counts: { LEGS: 4 } }] } });
+    expect(await t.tick()).toEqual(['waiting-worker']);
+    expect((await run(runId)).round_tasks).toEqual(['revise']);
+    expect(t.ai.calls.every((call) => !('schema' in call) || call.schema === undefined)).toBe(true);
+    expect(t.jobs.jobs.every((job) => job.type === 'photo-model-render')).toBe(true);
+    const [, second] = await versionsOf(runId);
+    expect(second).toMatchObject({ layer: 'FRAME', frame: { schemaVersion: 1, applied: false, why: 'NO_SCAN', ranAs: 'PARTS' } });
+    const rows = second!.checks as Row[];
+    expect(rows.find((row) => row.code === 'COUNTS_UNCHECKED')).toMatchObject({ detail: { keys: ['LEGS'] } });
+    expect(rows.some((row) => row.code === 'COUNT_DIFFERS')).toBe(false);
+    expect(await rendered(second!)).toBe(true);
+    expect(await t.tick()).toEqual(['ready']);
+    const view = await t.service.view(f.vendorId, f.productId);
+    expect(view.run!.versions[0]).toMatchObject({ layer: 'FRAME', ranAs: 'PARTS' });
+    expect(view.run!.versions[0]!.checks.find((row) => row.code === 'FRAME_UNMEASURED')).toMatchObject({ level: 'NOT_CHECKED', reason: 'NOT_MEASURED' });
+    expect(JSON.stringify(view)).not.toMatch(/scan/i);
+  });
+
+  it('a FRAME correction on a run without a scan runs as PARTS: the revise task, the version says the frame guarantee did not apply', async () => {
+    const f = await tableProduct(false);
+    const moved = structuredClone(TABLE_DRAFT) as { cylinders: Record<string, unknown>[] };
+    moved.cylinders[0]!.to = { x: 220, y: 720, z: 180 };
+    const t = setup({ script: [TABLE_DRAFT, revise(moved)] });
+    const runId = await t.start(f);
+    const first = await toReady(t, runId);
+    // No scan: no frame layer; the version records why (review of part 8, minor 7).
+    expect(first.frame).toEqual({ schemaVersion: 1, applied: false, why: 'NO_SCAN' });
+    await t.service.queueCorrection({ vendorId: f.vendorId, productId: f.productId, userId: f.userId, body: { layer: 'FRAME', points: [{ text: 'Ayaklar daha içeride' }] } });
+    expect(await t.tick()).toEqual(['waiting-worker']);
+    expect((await run(runId)).round_tasks).toEqual(['revise']);
+    expect(callText(t, 1)).toContain('These corrections are about the parts');
+    const [, second] = await versionsOf(runId);
+    expect(second).toMatchObject({ layer: 'FRAME', frame: { schemaVersion: 1, applied: false, why: 'NO_SCAN', ranAs: 'PARTS' } });
+    expect((second!.checks as Row[]).find((row) => row.code === 'CHANGED_OUTSIDE_LAYER')).toMatchObject({ level: 'OK' });
+    // Review of part 8: the vendor reads that it ran as PARTS, and why the frame is not measured, as closed values.
+    expect(await rendered(second!)).toBe(true);
+    expect(await t.tick()).toEqual(['ready']);
+    const view = await t.service.view(f.vendorId, f.productId);
+    expect(view.run!.versions[0]).toMatchObject({ layer: 'FRAME', ranAs: 'PARTS' });
+    expect(view.run!.versions[1]).not.toHaveProperty('ranAs');
+  });
+
+  it('review M1: a FRAME correction run as PARTS whose revise answer leaves out a frame rail: PARTS_REMOVED FAIL with the rail, source PARTS', async () => {
+    const f = await tableProduct(false);
+    const rail = { id: 'rail', role: 'frame', section: 'round', from: { x: 60, y: 300, z: 60 }, to: { x: 60, y: 300, z: 930 }, radiusFrom: 10, radiusTo: 10, material: 'steel', mirror: 'x', repeat: { count: 1, step: { x: 0, y: 0, z: 0 } } };
+    const railed = { ...structuredClone(TABLE_DRAFT), cylinders: [...(TABLE_DRAFT.cylinders as unknown[]), rail] };
+    const t = setup({ script: [railed, revise(TABLE_DRAFT)] });
+    const runId = await t.start(f);
+    await toReady(t, runId);
+    await t.service.queueCorrection({ vendorId: f.vendorId, productId: f.productId, userId: f.userId, body: { layer: 'FRAME', points: [{ text: 'Ayaklar daha içeride' }] } });
+    expect(await t.tick()).toEqual(['waiting-worker']);
+    const [, second] = await versionsOf(runId);
+    expect((second!.checks as Row[]).find((row) => row.code === 'PARTS_REMOVED')).toMatchObject({ level: 'FAIL', detail: { parts: ['rail'] } });
+    expect(await rendered(second!)).toBe(true);
+    expect(await t.tick()).toEqual(['ready']);
+    expect((await t.service.view(f.vendorId, f.productId)).run!.versions[0]!.checks.find((row) => row.code === 'PARTS_REMOVED')).toMatchObject({ level: 'FAIL', action: 'CORRECT', sources: ['PARTS'] });
   });
 });

@@ -87,7 +87,8 @@ describe('the vendor projection of a run (D10, plan rules 12, 19, 21)', () => {
     expect(full.questions[0]).toEqual({ id: 'q-new', versionId: version(2).id, source: 'CHECK', code: 'PARTS_INTERSECT', kind: 'YES_NO', options: [], photoIndex: null, text: null, params: { count: 1 } });
     expect(full.questions[1]).toMatchObject({ source: 'MODEL', text: 'Arka ayaklar düz mü?' });
     const waiting = vendorRunOf(PRODUCT, run({ status: 'WAITING_VENDOR', step: 'SIZE_QUESTION' }), [], [question({ id: 'q-size', versionId: null, code: 'SIZE_MISMATCH', kind: 'CHOICE', options: ['KEEP_ENTERED', 'USE_SCAN', 'NEW_SIZE'], params: {} })]);
-    expect(waiting).toMatchObject({ status: 'WAITING_ANSWER', step: 'MEASURING', questions: [{ id: 'q-size', versionId: null, options: ['KEEP_ENTERED', 'USE_SCAN', 'NEW_SIZE'] }] });
+    // Plan rule 32(f): MEASURING is gone; a run stored at the legacy step reads PREPARING.
+    expect(waiting).toMatchObject({ status: 'WAITING_ANSWER', step: 'PREPARING', questions: [{ id: 'q-size', versionId: null, options: ['KEEP_ENTERED', 'USE_SCAN', 'NEW_SIZE'] }] });
   });
 
   it('the size question as it is really stored (the runner\'s params through the store\'s own question) keeps its six sizes for the vendor', () => {
@@ -242,10 +243,10 @@ describe('after part 10: each failed round\'s reason, and whether the run is in 
 
 describe('review of part 8: what the page needs to say a true sentence about the frame (closed values only)', () => {
   const frameRow = (level: string, detail: Record<string, unknown>) => ({ code: 'FRAME_UNMEASURED', layer: 'frame', level, question: false, reshoot: false, detail });
-  it('FRAME_UNMEASURED NOT_CHECKED carries a closed reason; an OK row carries none', () => {
+  it('FRAME_UNMEASURED NOT_CHECKED carries a closed reason; an OK row carries none; a stored scan reason reads NOT_MEASURED (plan rule 32(f))', () => {
     const cases: [Record<string, unknown>, string][] = [
-      [{ reason: 'NO_SCAN' }, 'NO_SCAN'], [{ reason: 'LANDMARKS_BLOCKED' }, 'SCAN_UNUSABLE'], [{ reason: 'FEW_FEET' }, 'SCAN_UNUSABLE'],
-      [{ reason: 'NO_SCAN', frameLayer: 'NO_SCAN', ranAs: 'PARTS' }, 'NO_SCAN'], [{ frameLayer: 'BAR_TOO_THICK', ranAs: 'PARTS' }, 'NOT_THIN_FRAME'],
+      [{ reason: 'NO_SCAN' }, 'NOT_MEASURED'], [{ reason: 'LANDMARKS_BLOCKED' }, 'NOT_MEASURED'], [{ reason: 'FEW_FEET' }, 'NOT_MEASURED'],
+      [{ reason: 'NO_SCAN', frameLayer: 'NO_SCAN', ranAs: 'PARTS' }, 'NOT_MEASURED'], [{ frameLayer: 'BAR_TOO_THICK', ranAs: 'PARTS' }, 'NOT_THIN_FRAME'],
       [{ frameLayer: 'CALL_FAILED' }, 'FRAME_LAYER_FAILED'], [{ frameLayer: 'RETRIES_USED' }, 'FRAME_LAYER_FAILED'], [{ frameLayer: 'BUDGET' }, 'BUDGET'],
       [{ frameLayer: 'PRODUCT_CAPPED' }, 'PRODUCT_LIMIT'], [{ frameLayer: 'FEET_UNMATCHED' }, 'FEET_UNMATCHED'], [{ frameLayer: 'NOT_RUN' }, 'NOT_MEASURED'], [{ frameLayer: 'SOMETHING_NEW' }, 'NOT_MEASURED'],
     ];
