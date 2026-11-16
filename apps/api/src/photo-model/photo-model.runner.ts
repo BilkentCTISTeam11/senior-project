@@ -940,11 +940,15 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
       const found = frameFixInput(assemblePhotoFrameSafely(attempt, evidence, source, stated));
       callText = photoFrameFixTask(text, attempt, found.dangling, found.lines);
     }
+    // Part 8b: the frame-from-photos calls (frame and frameFix) go at medium; every other task stays at high. The first paid
+    // trial (OC-10a "Part 8b — first paid trial", 2026-11-16) used all 32 000 output tokens thinking at high, with no answer;
+    // medium answered in 129 and 157 s with 10 000 to 12 000 thinking tokens.
+    const PHOTO_FRAME_EFFORT = 'medium' as const;
     // A first round's frame calls, and every frame fix, keep what the round has when they fail (see above). Review of part 8
     // (minor 3): a first round's frame calls never wait for a budget; the drafted frame ships flagged instead.
     const keep = kind === 'FIRST' || task === 'frameFix';
     const answer = await this.call(run, claim, { ...work, photoPlan: plan.photoPlan }, task, callText, kind, plan.others, input ? this.authorsRecheck(input) : undefined, {
-      schema: PHOTO_FRAME_SCHEMA, keep, budgetFallback: kind === 'FIRST',
+      schema: PHOTO_FRAME_SCHEMA, keep, budgetFallback: kind === 'FIRST', effort: PHOTO_FRAME_EFFORT,
     });
     if ('outcome' in answer) return answer.outcome;
     const json = 'json' in answer && isObject(answer.json) && !hasScoreKey(answer.json) ? answer.json : null;
@@ -1049,7 +1053,8 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
   /**
    * Part 8b: whether this run's frame layer is measured against the photos: `PHOTO_MODEL_FRAME_FROM_PHOTOS` is on (default
    * off; turning it off stops the layer at once, the kill switch) AND the run was enrolled with the prompt version that
-   * carries the traced frame (`pm-5`), so a run's recorded version always names the texts its calls were made from.
+   * carries the traced frame (`pm-6`), so a run's recorded version always names the texts its calls were made from. A run
+   * enrolled with `pm-5` (before the pinhole cameras and the box corners) behaves as with the flag off: no further frame call.
    */
   private photoFrames(run: Pick<ClaimedRun, 'promptVersion'>): boolean {
     return this.config.photoModel.frameFromPhotos === true && run.promptVersion === PHOTO_MODEL_PROMPT_VERSION_FRAME_FROM_PHOTOS;
@@ -1115,7 +1120,7 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
      * `budgetFallback` (review of part 8, minor 3): the call is optional to the round (a first round's frame calls): a budget
      * that would make the run wait comes back as `failed: 'BUDGET'` instead, and nothing waits for it.
      */
-    options: { schema?: Record<string, unknown>; keep?: boolean; budgetFallback?: boolean } = {},
+    options: { schema?: Record<string, unknown>; keep?: boolean; budgetFallback?: boolean; effort?: 'medium' | 'high' } = {},
   ): Promise<CallResult> {
     const keep = options.keep === true;
     const starts = run.roundTasks.filter((started) => started === task).length;
@@ -1196,7 +1201,7 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
         operationId: run.operationId,
         systemPrefix: SYSTEM,
         messages: [{ role: 'user', content }],
-        effort: 'high',
+        effort: options.effort ?? 'high',
         maxTokens: limits.maxTokens,
         timeoutMs: limits.timeoutMs,
         // Part 8: a frame call's answer is a structured output of `FRAME_SCHEMA`, as the spike's and part 4's frame calls were.

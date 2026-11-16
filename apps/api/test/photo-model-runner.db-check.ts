@@ -1823,7 +1823,7 @@ async function tableProduct(withScan: boolean): Promise<Fixture> {
 async function traced(t: ReturnType<typeof setup>, f: Fixture): Promise<string> {
   frameFromPhotos(true);
   const runId = await t.start(f);
-  expect(await run(runId)).toMatchObject({ scan_asset_id: null, prompt_version: 'pm-5' });
+  expect(await run(runId)).toMatchObject({ scan_asset_id: null, prompt_version: 'pm-6' });
   return runId;
 }
 
@@ -1833,8 +1833,8 @@ describe('OC-10a part 8b: the frame layer against the photos on real rows (PHOTO
     const t = setup({ script: [TABLE_DRAFT, TABLE_PHOTO_FRAME_ANSWER], builder: new ThreadedPhotoModelBuilder() });
     const runId = await traced(t, f);
     expect(await t.tick()).toEqual(['waiting-worker']);
-    expect(await run(runId)).toMatchObject({ status: 'WAITING_WORKER', step: 'RENDER', round_tasks: ['draft', 'frame'], work: null, prompt_version: 'pm-5' });
-    expect(t.ai.calls[1]).toMatchObject({ maxTokens: 32_000, timeoutMs: 365_000, schema: PHOTO_FRAME_SCHEMA, operationId: `pm-${runId}` });
+    expect(await run(runId)).toMatchObject({ status: 'WAITING_WORKER', step: 'RENDER', round_tasks: ['draft', 'frame'], work: null, prompt_version: 'pm-6' });
+    expect(t.ai.calls[1]).toMatchObject({ maxTokens: 32_000, timeoutMs: 365_000, schema: PHOTO_FRAME_SCHEMA, effort: 'medium', operationId: `pm-${runId}` });
     expect(t.jobs.jobs.map((job) => job.type)).toEqual(['photo-model-render']);
     const [version] = await versionsOf(runId);
     expect((version!.draft as { cylinders: { id: string }[] }).cylinders.map((c) => c.id)).toEqual(['front_leg', 'back_leg']);

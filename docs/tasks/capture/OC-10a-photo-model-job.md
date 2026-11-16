@@ -1476,6 +1476,7 @@ it is off.
 `.env.example` here (another agent owns it); the line to add there is
 `PHOTO_MODEL_FRAME_FROM_PHOTOS=false`. Off: exactly the behaviour of 19b79990 (no frame call; a thin frame stays as drafted,
 `NO_SCAN`; every FRAME correction runs as PARTS; prompt version `pm-4`). On: a run is enrolled with prompt version **`pm-5`**
+(since the first paid trial **`pm-6`**, see the last section)
 (`photoModelPromptVersion(flag)`; the draft, repair and revise texts are unchanged byte for byte, only the frame task and its
 schema are new), and the frame step below runs, FRAME corrections running as FRAME again, only for a run whose recorded
 version is `pm-5` while the flag is on: a run started before stays as it was, and turning the flag off stops the layer at
@@ -1516,6 +1517,9 @@ scaled, aspect kept). The schema uses only the keywords `FRAME_SCHEMA` already s
 schema pauses claims); ranges are checked in code.
 
 ### How code fits the bars to the stated size (`frame-photos.ts`, pure)
+
+**Superseded for steps 1 to 4 by "Part 8b — the camera fit after the first paid trial (pm-6)" below** (pinhole cameras from
+the box's corners); steps 5 and 6 stand. Kept as written for the pm-5 record.
 
 Coordinates are part 8's: mm, x from the left face, y from the floor, z from the back face; C is the box centre.
 
@@ -1631,4 +1635,88 @@ did what rule 19 asks (nothing was invented; the drafted frame stands), but the 
 Findings: (1) at effort high the 32 000-token limit is used up by thinking: the product runner's frame-from-photos call
 must not run at high effort with that limit (medium finished in 129 s and 157 s); (2) the camera fit needs pitch and
 perspective (or the camera angle asked from the model per photo) before another paid trial. Flag stays off. The trial
-script now takes `PHOTO_FRAME_EFFORT` (default high).
+script now takes `PHOTO_FRAME_EFFORT` (default high; medium since pm-6, below).
+
+### Part 8b — the camera fit after the first paid trial (pm-6, 2026-11-16)
+
+Both findings of the trial are acted on; nothing here was paid for (offline fit of the stored answers, synthetic tests).
+
+**Effort.** The runner's frame calls (`frame`, `frameFix`) go at `PHOTO_FRAME_EFFORT = 'medium'` (a constant next to the
+frame call in `photo-model.runner.ts`, passed as the call's `effort`); every other task stays at high. The trial script defaults to medium
+too, and the effort is now part of a stored answer's input hash (an answer of another effort is never reused).
+
+**What the model is asked (prompt version `pm-6`).** `PHOTO_FRAME_SCHEMA`'s `views[]` gains a required `corners` list:
+the measured box's corners as the photo shows them, each `{name, x, y}` with the name one of `leftBackFloor`,
+`rightBackFloor`, `leftFrontFloor`, `rightFrontFloor`, `leftBackTop`, `rightBackTop`, `leftFrontTop`, `rightFrontTop` (left
+x = 0 as one faces the front, back z = 0, floor y = 0) and x, y 0..1000 as the traces; a corner outside the photo is left out,
+one the product hides or one in the air beside it is placed where it would appear. A list, not an object of nullable points:
+structured outputs allow at most 16 union-typed (`anyOf`) parameters in a request's schemas and each costs compilation
+("Schema is too complex for compilation" is a 400, which in the product pauses claims); the pm-6 schema keeps pm-5's 4
+unions. The parser takes the first of each name and drops unknown names and points beyond −500..1500.
+The task tells the model the photos are hand-held, from above and close, and to place the floor corners first. The fix task
+restates the 0..1000 convention, never pixels (the trial's `frameFix` answer was written in pixels: y up to 1155), and says an
+unfitted photo usually has a misnamed corner. The draft, repair and revise texts are unchanged. A run enrolled with `pm-5`
+makes no further frame call (the runner's gate is the current version, so it acts as with the flag off); a `pm-5` answer
+already stored (`work.frame`, the trial's files) still assembles, its cameras from the outline (below).
+
+**The camera: pinhole, one per photo, from the box alone.** Yaw θ (θ > 0 towards the right face), pitch φ (looking down),
+roll ρ, the camera's centre (mm) and its focal length F in image units (the photo's height = 1; principal point at the
+photo's centre). Right r = (cos θ, 0, −sin θ), up u = (−sin θ sin φ, cos φ, −cos θ sin φ), forward
+f = (−sin θ cos φ, −sin φ, −cos θ cos φ), r and u turned by ρ; P lands at X = aspect/2 + F·r·d / f·d, Y = 1/2 − F·u·d / f·d
+with d = P − centre.
+
+- *Lens.* A 35 mm-equivalent focal length is defined on the 43.27 mm diagonal: F = f_mm · √(aspect² + 1) / 43.27. A phone's
+  main camera, 26 mm, is 79.5° across the diagonal and 67.3° across the long edge of a 4:3 photo (69° across the
+  diagonal would be a 31.5 mm lens, inside the search below), F = 0.75 of the long edge on a 3:4 portrait (960 px on 1280). With six corners
+  or more the lens is searched over 22, 24, 26, 28, 30, 33, 36, 40 mm (40 covers a 69° diagonal, 31.5 mm, and crops); with
+  four or five it is fixed at 26 mm. Near-ties go to 26 mm (score × (1 + 0.05 |ln(f/26)|)).
+- *Fit.* Levenberg–Marquardt on the corners' reprojection over yaw, pitch, roll and the centre, from a fixed grid of starts
+  (yaw by slot: FRONT 0, ±25; a diagonal 45, 25, 65 on its slot's side; SIDE ±90, ±65; pitch 5, 25, 45°); deterministic,
+  no random sampling. Four corners at least, else the outline fallback.
+- *A photo is not fitted* (it goes to `unfit` with its reason in the fix's lines) when its corners miss one camera by more than
+  `photoCornerRmsMaxMm` = 2 × the tolerance on average (mm at each corner's depth; uncalibrated), or the camera is not its
+  slot's (FRONT |θ| ≤ 40°, a diagonal 10..80° on its slot's side, SIDE 50..130° either way), or pitch is outside −20..75° or
+  roll over 25°. The answer's `side` is no longer used for a corner-fitted camera: the corners' names fix the side, and a
+  `side` that contradicts the fitted yaw is told to the fix as a line.
+- *Outline fallback (a pm-5 answer, or fewer than four corners).* The outline is taken as the box's projection (the extent of
+  its eight projected corners), lens 26 mm, roll 0. FRONT and SIDE take their yaw from slot and side, so the four sides fix
+  pitch and position; a diagonal's yaw is free with a light pull to ±45° (four numbers cannot fix five). An outline missing the
+  box's projection by more than 20/1000 on average leaves the photo unfitted. Weak by construction: a round or open product's
+  silhouette is not its box's. The diagonal is no longer fitted from the bars FRONT and SIDE place (that fit used the corners
+  it then checked); `fit` is `CORNERS` or `OUTLINE`.
+
+**Triangulation.** Each corner seen in two or more fitted photos: the point nearest their rays (least squares on
+Σ(I − ddᵀ)(P − O) = 0), refined on the reprojection error at the point's depth; a photo's error in mm is its image distance ×
+depth / F. Rays within 2° of each other (photos from one direction) do not fix a point: `ONE_VIEW` with that reason. A point
+behind a camera where the others put it is `VIEWS_DISAGREE`. The checks, codes and tolerance (`max(30 mm, 3 %)`) are
+unchanged: `ONE_VIEW`, `VIEWS_DISAGREE`, `OUTSIDE_BOX`, `TRACE_INVALID` (a point outside 0..1000 now says "not in pixels"),
+the count, the ends. The record's `photos.cameras[]` now holds slot, side, yaw, pitch, roll, `focalMm`, `distanceMm` (from the
+box's centre), `cornerRmsMm` and `fit`.
+
+**Offline re-fit of the trial's stored answers** (the dry run, `PHOTO_FRAME_DRY=1`, prints it; nothing is written):
+
+| answer | cameras | bars |
+| --- | --- | --- |
+| `frame-2-medium/answer-frame.json` (pm-5: outlines only) | FRONT not fitted (its outline misses the box's projection by 43/1000: the chair's tilted hoop is not its box, and the photo is not straight on); DIAGONAL_LEFT yaw −71°, pitch 0°; SIDE yaw +90°, pitch 14° | all four `ONE_VIEW` (each corner in one fitted photo). Diagnostic with every outline camera taken: all `VIEWS_DISAGREE` at 53 to 95 mm (back_spine_leg 64, front_leg 53, side_leg 59, low_rail 95; tolerance 30), against 36 to 140 mm with the orthographic cameras |
+| `frame-2-medium/answer-fix.json` (pm-5, written in pixels) | FRONT and DIAGONAL not fitted (outline bottoms 1155 and 1088, out of range) | all three `TRACE_INVALID` (points up to y 1148) |
+
+So the outline-only route stays unusable on these photos (the diagonal's 0° pitch is plainly wrong: the photo looks down at
+about 35°); only a pm-6 answer with box corners can test the pinhole fit on real photos, which is the next paid trial.
+
+**Synthetic tests** (`frame-photos.spec.ts`, observations from an independent look-at projection rounded to whole numbers;
+`frame-fixtures.ts` now builds the table's traces and corners the same way):
+
+- Table, three photos at 2.7 to 3.0 m, pitch 23 to 28°, one with a 28.6 mm lens and 2° roll: yaw, pitch within 1.5°, roll
+  within 1°, lens 28 or 30 mm, legs within 6 mm, largest error under 10 mm (tolerance 54); a pm-5 form of it (no corners)
+  still assembles from FRONT and SIDE outlines within 30 mm.
+- Chair box 820 × 700 × 800, 3:4 portrait photos at 1.4 to 1.8 m, pitch 23 to 38°, lenses 23.4 / 28.6 / 26 mm, roll up to 3°:
+  angles within 0.1°, a bent leg and a rail within 1 mm (largest error 1.4 mm; tolerance 30). At 1 m: within 12 mm. With every
+  box corner off by up to 12/1000 (by eye): angles within 2.5°, bar corners within 11 mm on each axis, largest error 8.7 mm.
+- Refused as before: a front photo filed as SIDE is not fitted (its corners put it at 1°) and a bar seen there and in one
+  other photo is `ONE_VIEW`; a trace filed under the wrong photo, or a trace of another bar, is `VIEWS_DISAGREE`; corners named
+  left for right make the photo unfit (127 mm RMS), never a quiet camera on the wrong side; a side photo whose `side` is
+  named wrong (as the trial's fix did) keeps its corner-fitted camera and the contradiction is told to the fix.
+
+Not verified until the next paid trial: how well the model places the virtual box corners on real photos (the synthetic
+±12/1000 is a guess), and whether medium effort keeps the answer within 32 000 tokens with the corners added (about 8 × 3
+more numbers a photo). A new `PHOTO_FRAME_RUN` name is needed (the prompt version and effort are in the input hash).

@@ -241,7 +241,7 @@ export const envSchema = z.object({
   /**
    * OC-10a part 8b (plan rule 35, 2026-11-16): the frame layer (legs, sleds, U bars, thin metal frames) traced in the product
    * photos and fitted to the declared size. While false (the default) a thin frame stays as drafted and every FRAME correction
-   * runs as a parts correction (rule 32(f)); true sends the frame call and its fix (prompt version pm-5).
+   * runs as a parts correction (rule 32(f)); true sends the frame call and its fix (prompt version pm-6).
    */
   PHOTO_MODEL_FRAME_FROM_PHOTOS: bool.default(false),
   /**

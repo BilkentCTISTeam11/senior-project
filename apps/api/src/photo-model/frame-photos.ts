@@ -1,15 +1,18 @@
 /**
  * OC-10a part 8b (plan rule 35, 2026-11-16): the frame layer measured against the product photos instead of a scan. The model
- * traces each bar of the frame in the frame-view photos (FRONT, the diagonals, SIDE) as 2D points; this file fits one
- * orthographic camera per photo to the declared box, triangulates every corner a bar has from two or more photos, checks
- * that the photos agree, snaps an end only onto what the answer says it meets, and hands part 8 the bars in its own language
- * (named points and `FrameBar`s), so `barsToCylinders`, `replaceFrame`, `checkConnections` and the record are part 8's.
- * Pure: no database, no storage, no model call, no clock. Spec: OC-10a "Part 8b — frame layer against the photos".
+ * traces each bar of the frame in the frame-view photos (FRONT, the diagonals, SIDE) as 2D points, and (pm-6) where the
+ * corners of the measured box appear in each of them; this file fits one pinhole camera per photo to the declared box (its
+ * angle, roll, position and lens), triangulates every corner a bar has from two or more photos as the point nearest their
+ * rays, checks that the photos agree, snaps an end only onto what the answer says it meets, and hands part 8 the bars in its
+ * own language (named points and `FrameBar`s), so `barsToCylinders`, `replaceFrame`, `checkConnections` and the record are
+ * part 8's. Pure: no database, no storage, no model call, no clock, no randomness. Spec: OC-10a "Part 8b — frame layer
+ * against the photos" and "Part 8b — the camera fit after the first paid trial".
  *
  * Rule 19: every corner comes from at least two photos and is placed where they agree; a bar the photos do not place (seen in
  * one photo only, photos that contradict each other, a corner far outside the box, a trace that cannot be read) is refused
  * with a closed code and reaches the version as an end with a problem, never silently dropped. Code moves no point except
- * onto what the answer names an end to meet, within the tolerance, and adds no bar, mirror or repeat.
+ * onto what the answer names an end to meet, within the tolerance, and adds no bar, mirror or repeat. The cameras are fitted
+ * from the box alone (its corners, else its outline), never from the bars they then check.
  */
 import { blueprintFromDraft } from '@keyif/scene-engine/blueprint';
 import {
@@ -90,7 +93,27 @@ export function photoFrameSupportsOf(geometry: DraftGeometry): { name: string; w
 export interface PhotoPoint { x: number; y: number }
 export interface PhotoTrace { photo: number; points: (PhotoPoint | null)[] }
 export type PhotoSide = 'NONE' | 'LEFT' | 'RIGHT';
-export interface PhotoViewAnswer { photo: number; side: PhotoSide; outline: { left: number; top: number; right: number; bottom: number } }
+
+/**
+ * The eight corners of the measured box (W × D × H, standing on the floor), named by the faces they join: left x = 0 and
+ * right x = W as one faces the front, back z = 0 and front z = D, floor y = 0 and top y = H. pm-6 asks where each appears.
+ */
+export const BOX_CORNER_NAMES = [
+  'leftBackFloor', 'rightBackFloor', 'leftFrontFloor', 'rightFrontFloor', 'leftBackTop', 'rightBackTop', 'leftFrontTop', 'rightFrontTop',
+] as const;
+export type BoxCornerName = (typeof BOX_CORNER_NAMES)[number];
+/** A named corner of the box, mm. */
+export const boxCornerOf = (name: BoxCornerName, box: BoxMm): Mm3 => ({
+  x: name.startsWith('right') ? box.width : 0, y: name.endsWith('Top') ? box.height : 0, z: name.includes('Front') ? box.depth : 0,
+});
+
+export interface PhotoViewAnswer {
+  photo: number;
+  side: PhotoSide;
+  outline: { left: number; top: number; right: number; bottom: number };
+  /** pm-6: the box's corners the answer placed in this photo (a pm-5 answer has none: the camera is then fitted to the outline). */
+  corners: { name: BoxCornerName; at: PhotoPoint }[];
+}
 export interface PhotoBar {
   id: string;
   mirror: 'none' | 'x';
@@ -116,6 +139,8 @@ export interface PhotoFrameAnswer {
 export const PHOTO_FRAME_LIMITS = { bars: FRAME_ANSWER_LIMITS.bars, points: FRAME_ANSWER_LIMITS.vias + 2, traces: 6, views: 12, text: 200 } as const;
 /** Image coordinates run from 0 to this across a photo's width (x) and height (y). */
 export const PHOTO_SPAN = 1000;
+/** A box corner may lie a little outside the photo (the box is wider than the product it holds): read from −500 to 1500. */
+const CORNER_SPAN_MARGIN = 500;
 
 const pointOf = (value: unknown): PhotoPoint | null => (isObject(value) && finite(value.x) && finite(value.y) ? { x: value.x, y: value.y } : null);
 
@@ -128,7 +153,15 @@ export function photoFrameAnswerOf(json: unknown): PhotoFrameAnswer | null {
   for (const v of (Array.isArray(json.views) ? json.views : []).filter(isObject).slice(0, PHOTO_FRAME_LIMITS.views)) {
     const o = isObject(v.outline) ? v.outline : {};
     if (!Number.isInteger(v.photo) || ![o.left, o.top, o.right, o.bottom].every(finite)) continue;
-    views.push({ photo: v.photo as number, side: v.side === 'LEFT' || v.side === 'RIGHT' ? v.side : 'NONE', outline: { left: o.left as number, top: o.top as number, right: o.right as number, bottom: o.bottom as number } });
+    // pm-6: a list of named corners; the first of each name counts, an unknown name or a point far outside the photo is left out.
+    const given = new Map<BoxCornerName, PhotoPoint>();
+    for (const c of (Array.isArray(v.corners) ? v.corners : []).filter(isObject).slice(0, 2 * BOX_CORNER_NAMES.length)) {
+      const at = pointOf(c);
+      const name = BOX_CORNER_NAMES.find((each) => each === c.name);
+      if (name && at && !given.has(name) && [at.x, at.y].every((value) => value >= -CORNER_SPAN_MARGIN && value <= PHOTO_SPAN + CORNER_SPAN_MARGIN)) given.set(name, at);
+    }
+    const corners = [...given].map(([name, at]) => ({ name, at }));
+    views.push({ photo: v.photo as number, side: v.side === 'LEFT' || v.side === 'RIGHT' ? v.side : 'NONE', outline: { left: o.left as number, top: o.top as number, right: o.right as number, bottom: o.bottom as number }, corners });
   }
   const refused: RefusedBar[] = [];
   const objects = json.bars.filter(isObject);
@@ -169,9 +202,12 @@ export function photoFrameAnswerOf(json: unknown): PhotoFrameAnswer | null {
 // ------------------------------------------------------------------------------------------------------- the cameras
 
 /**
- * One photo's orthographic camera (spec "How code fits"): yaw θ about the vertical (positive towards the right face), pitch φ
- * (positive looking down), scale s in image units per mm (one unit = the photo's height / 1000 × 1000, so X runs to the
- * aspect and Y to 1), and the offset where the box's centre lands.
+ * One photo's pinhole camera (spec "The camera fit after the first paid trial"). Yaw θ about the vertical (θ > 0: the camera
+ * stands towards the box's right face, x = W), pitch φ (> 0: looking down), roll ρ about the line of sight, the camera's
+ * centre `at` (mm, the box's coordinates) and its focal length in image units (one unit = the photo's height; X runs from 0 to
+ * the aspect, Y from 0 down to 1; the principal point is the photo's centre). Right r = (cos θ, 0, −sin θ), up
+ * u = (−sin θ sin φ, cos φ, −cos θ sin φ), forward f = (−sin θ cos φ, −sin φ, −cos θ cos φ), then r and u turned by ρ.
+ * A point P at d = P − at lands at X = aspect/2 + F·(r·d)/(f·d), Y = 1/2 − F·(u·d)/(f·d).
  */
 export interface PhotoCamera {
   photo: number;
@@ -179,161 +215,312 @@ export interface PhotoCamera {
   side: PhotoSide;
   yawDeg: number;
   pitchDeg: number;
-  scale: number;
-  tx: number;
-  ty: number;
+  rollDeg: number;
+  /** The focal length in image units (the photo's height = 1). */
+  focal: number;
+  /** The same as a 35 mm-equivalent focal length (on the 43.27 mm diagonal), mm. */
+  focalMm: number;
+  /** The camera's centre, mm in the box's coordinates. */
+  at: Mm3;
   aspect: number;
-  fit: 'OUTLINE' | 'BARS';
+  /** CORNERS: fitted to the box's corners the answer placed (pm-6). OUTLINE: to the outline only (a pm-5 answer, or too few corners). */
+  fit: 'CORNERS' | 'OUTLINE';
+  /** CORNERS: the corners' RMS reprojection error, mm at their depth. OUTLINE: null. */
+  cornerRmsMm: number | null;
 }
 
-const rightOf = (cam: Pick<PhotoCamera, 'yawDeg'>): Mm3 => ({ x: Math.cos(cam.yawDeg * DEG), y: 0, z: -Math.sin(cam.yawDeg * DEG) });
-const upOf = (cam: Pick<PhotoCamera, 'yawDeg' | 'pitchDeg'>): Mm3 => {
-  const [t, p] = [cam.yawDeg * DEG, cam.pitchDeg * DEG];
-  return { x: -Math.sin(t) * Math.sin(p), y: Math.cos(p), z: -Math.cos(t) * Math.sin(p) };
-};
-const dot = (a: Mm3, b: Mm3): number => a.x * b.x + a.y * b.y + a.z * b.z;
-const centreOf = (box: BoxMm): Mm3 => ({ x: box.width / 2, y: box.height / 2, z: box.depth / 2 });
+/** A 35 mm frame's diagonal, mm: the reference of a 35 mm-equivalent focal length. */
+const FULL_FRAME_DIAGONAL_MM = 43.27;
+/** A phone's main camera: 26 mm equivalent (about 79.5° across the diagonal, 67° across the long edge of a 4:3 photo). */
+export const PHOTO_FOCAL_MM = 26;
+/** The bounded search of the lens when a photo has six corners or more: 22 to 40 mm equivalent (a wider lens, crops, a 2× crop's start). */
+export const PHOTO_FOCAL_SEARCH_MM = [22, 24, 26, 28, 30, 33, 36, 40] as const;
+/** The focal length in image units of a 35 mm-equivalent lens on a photo of this aspect. */
+export const focalOf = (focalMm: number, aspect: number): number => (focalMm * Math.hypot(aspect, 1)) / FULL_FRAME_DIAGONAL_MM;
 
-/** A point of the box (mm) as the camera sees it, in image units (X across, Y down). */
-export function projectPoint(cam: PhotoCamera, p: Mm3, box: BoxMm): { X: number; Y: number } {
-  const d = { x: p.x - box.width / 2, y: p.y - box.height / 2, z: p.z - box.depth / 2 };
-  return { X: cam.scale * dot(rightOf(cam), d) + cam.tx, Y: -cam.scale * dot(upOf(cam), d) + cam.ty };
+const dot = (a: Mm3, b: Mm3): number => a.x * b.x + a.y * b.y + a.z * b.z;
+const sub = (a: Mm3, b: Mm3): Mm3 => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z });
+const centreOf = (box: BoxMm): Mm3 => ({ x: box.width / 2, y: box.height / 2, z: box.depth / 2 });
+const distance = (a: Mm3, b: Mm3): number => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+
+/** The camera's right, up and forward vectors. */
+function axesOf(yawDeg: number, pitchDeg: number, rollDeg: number): { r: Mm3; u: Mm3; f: Mm3 } {
+  const [t, p, q] = [yawDeg * DEG, pitchDeg * DEG, rollDeg * DEG];
+  const r0 = { x: Math.cos(t), y: 0, z: -Math.sin(t) };
+  const u0 = { x: -Math.sin(t) * Math.sin(p), y: Math.cos(p), z: -Math.cos(t) * Math.sin(p) };
+  const f = { x: -Math.sin(t) * Math.cos(p), y: -Math.sin(p), z: -Math.cos(t) * Math.cos(p) };
+  const [c, s] = [Math.cos(q), Math.sin(q)];
+  return {
+    r: { x: c * r0.x + s * u0.x, y: c * r0.y + s * u0.y, z: c * r0.z + s * u0.z },
+    u: { x: c * u0.x - s * r0.x, y: c * u0.y - s * r0.y, z: c * u0.z - s * r0.z },
+    f,
+  };
+}
+
+/** A point of the box (mm) as the camera sees it, in image units (X across, Y down), and its depth along the view (mm). */
+export function projectPoint(cam: Pick<PhotoCamera, 'yawDeg' | 'pitchDeg' | 'rollDeg' | 'focal' | 'at' | 'aspect'>, p: Mm3): { X: number; Y: number; depth: number } {
+  const { r, u, f } = axesOf(cam.yawDeg, cam.pitchDeg, cam.rollDeg);
+  const d = sub(p, cam.at);
+  const depth = dot(f, d);
+  return { X: cam.aspect / 2 + (cam.focal * dot(r, d)) / depth, Y: 0.5 - (cam.focal * dot(u, d)) / depth, depth };
 }
 
 /** A traced point (0..1000 of width and height) in image units. */
 const imagePoint = (p: PhotoPoint, aspect: number): { X: number; Y: number } => ({ X: (p.x / PHOTO_SPAN) * aspect, Y: p.y / PHOTO_SPAN });
 
-/** The box's extent across the image and along the view at a yaw. */
-const acrossMm = (box: BoxMm, yawDeg: number): number => box.width * Math.abs(Math.cos(yawDeg * DEG)) + box.depth * Math.abs(Math.sin(yawDeg * DEG));
-const alongMm = (box: BoxMm, yawDeg: number): number => box.width * Math.abs(Math.sin(yawDeg * DEG)) + box.depth * Math.abs(Math.cos(yawDeg * DEG));
-/** The box's extent up the image at a yaw and pitch. */
-const upMm = (box: BoxMm, yawDeg: number, pitchDeg: number): number => box.height * Math.cos(pitchDeg * DEG) + alongMm(box, yawDeg) * Math.sin(pitchDeg * DEG);
-
-/** The steepest a camera is taken to look down, degrees; an outline taller than this explains makes the photo unusable. */
-export const PHOTO_PITCH_MAX = 45;
-
-/** The pitch whose box is `target` mm high in the image (0 when it is no taller than the box), or null when no pitch up to the maximum explains it. */
-function pitchFor(box: BoxMm, yawDeg: number, target: number): number | null {
-  if (target <= box.height) return 0;
-  // H cos φ + D′ sin φ rises up to atan(D′ / H): search there, within the maximum.
-  const top = Math.min(PHOTO_PITCH_MAX, Math.atan2(alongMm(box, yawDeg), box.height) / DEG);
-  if (target > upMm(box, yawDeg, top) * 1.1) return null;
-  let [lo, hi] = [0, top];
-  for (let i = 0; i < 40; i++) {
-    const mid = (lo + hi) / 2;
-    if (upMm(box, yawDeg, mid) < target) lo = mid;
-    else hi = mid;
+/** Solves A v = b by Gaussian elimination with partial pivoting; null when A is singular. */
+function solveLinear(a: readonly (readonly number[])[], b: readonly number[]): number[] | null {
+  const n = b.length;
+  const m = a.map((row, i) => [...row, b[i]!]);
+  for (let c = 0; c < n; c++) {
+    let pivot = c;
+    for (let r = c + 1; r < n; r++) if (Math.abs(m[r]![c]!) > Math.abs(m[pivot]![c]!)) pivot = r;
+    if (!(Math.abs(m[pivot]![c]!) > 1e-14)) return null;
+    [m[c], m[pivot]] = [m[pivot]!, m[c]!];
+    for (let r = 0; r < n; r++) {
+      if (r === c) continue;
+      const k = m[r]![c]! / m[c]![c]!;
+      if (k !== 0) for (let j = c; j <= n; j++) m[r]![j]! -= k * m[c]![j]!;
+    }
   }
-  return (lo + hi) / 2;
+  const v = m.map((row, i) => row[n]! / row[i]!);
+  return v.every(Number.isFinite) ? v : null;
 }
 
-const outlineOk = (o: PhotoViewAnswer['outline']): boolean =>
-  [o.left, o.top, o.right, o.bottom].every((v) => v >= 0 && v <= PHOTO_SPAN) && o.right - o.left >= 20 && o.bottom - o.top >= 20;
+const sumSq = (values: readonly number[]): number => values.reduce((sum, value) => sum + value * value, 0);
 
-/** The yaw a slot implies for a side: FRONT 0, SIDE ±90 (null without a side). */
+/** Levenberg–Marquardt with a forward-difference Jacobian: deterministic, a few dozen steps. */
+function leastSquares(start: readonly number[], residuals: (v: readonly number[]) => number[], iterations = 80): { v: number[]; cost: number } {
+  let v = [...start];
+  let r = residuals(v);
+  let cost = sumSq(r);
+  let lambda = 1e-3;
+  const n = v.length;
+  for (let it = 0; it < iterations; it++) {
+    const jac = v.map((_, j) => {
+      const w = [...v];
+      w[j]! += 1e-6;
+      return residuals(w).map((value, i) => (value - r[i]!) / 1e-6);
+    });
+    const a = jac.map((ji) => jac.map((jk) => ji.reduce((sum, value, m) => sum + value * jk[m]!, 0)));
+    const g = jac.map((ji) => -ji.reduce((sum, value, m) => sum + value * r[m]!, 0));
+    let stepped = false;
+    for (let tries = 0; tries < 12 && !stepped; tries++) {
+      const damped = a.map((row, i) => row.map((value, k) => (i === k ? value * (1 + lambda) + 1e-12 : value)));
+      const step = solveLinear(damped, g);
+      if (step) {
+        const w = v.map((value, i) => value + step[i]!);
+        const rw = residuals(w);
+        const cw = sumSq(rw);
+        if (cw < cost) {
+          const gain = cost - cw;
+          [v, r, cost, stepped] = [w, rw, cw, true];
+          lambda = Math.max(1e-9, lambda / 3);
+          if (gain < 1e-14 * Math.max(1, cost)) return { v, cost };
+          continue;
+        }
+      }
+      lambda *= 10;
+    }
+    if (!stepped || n === 0) break;
+  }
+  return { v, cost };
+}
+
+/** A residual for a point behind the camera (in image units): far outside any photo, so the fit turns away from it. */
+const BEHIND = 10;
+
+/** The yaw range a slot allows its camera, degrees (signed; SIDE either side). */
+const slotYawOk = (slot: PhotoFrameSlot, yawDeg: number): boolean => {
+  const a = Math.abs(yawDeg);
+  if (slot === 'FRONT') return a <= 40;
+  if (slot === 'SIDE') return a >= 50 && a <= 130;
+  return slot === 'DIAGONAL_LEFT' ? yawDeg <= -10 && yawDeg >= -80 : yawDeg >= 10 && yawDeg <= 80;
+};
+const slotYawStarts = (slot: PhotoFrameSlot): number[] =>
+  slot === 'FRONT' ? [0, -25, 25] : slot === 'SIDE' ? [-90, 90, -65, 65] : slot === 'DIAGONAL_LEFT' ? [-45, -25, -65] : [45, 25, 65];
+const PITCH_STARTS = [5, 25, 45];
+/** A fitted camera is taken as a photo of the product only within these: pitch −20..75°, roll ±25°. */
+const PITCH_RANGE = [-20, 75] as const;
+const ROLL_MAX = 25;
+const wrapDeg = (deg: number): number => ((((deg + 180) % 360) + 360) % 360) - 180;
+
+/** The camera from parameters [yaw, pitch, roll (radians), x, y, z (metres)]. */
+const cameraOf = (v: readonly number[], focal: number, aspect: number) => ({
+  yawDeg: v[0]! / DEG, pitchDeg: v[1]! / DEG, rollDeg: v[2]! / DEG, focal, aspect, at: { x: v[3]! * 1000, y: v[4]! * 1000, z: v[5]! * 1000 },
+});
+/** Starting parameters: looking at the box's centre from `dist` mm along the yaw and pitch. */
+function startOf(box: BoxMm, yawDeg: number, pitchDeg: number, dist: number): number[] {
+  const { f } = axesOf(yawDeg, pitchDeg, 0);
+  const c = centreOf(box);
+  return [yawDeg * DEG, pitchDeg * DEG, 0, (c.x - f.x * dist) / 1000, (c.y - f.y * dist) / 1000, (c.z - f.z * dist) / 1000];
+}
+
+/** Why a photo could not be fitted, for the fix's lines. */
+type CameraFit = { cam: PhotoCamera } | { why: string };
+
+/**
+ * pm-6: a camera from the box's corners the answer placed in the photo (four or more): yaw, pitch, roll and position by least
+ * squares on their reprojection, from a fixed grid of starts; the lens fixed at 26 mm equivalent with fewer than six corners,
+ * else the best of the bounded search (a slight pull to 26 mm breaks near-ties). Refused when the corners do not fit one
+ * camera (RMS over `rmsMaxMm`) or the camera is not the slot's (yaw out of its range, pitch or roll out of bounds).
+ */
+function cornersCamera(view: PhotoFrameView, answer: PhotoViewAnswer, box: BoxMm, rmsMaxMm: number): CameraFit {
+  const known = answer.corners.map(({ name, at }) => ({ P: boxCornerOf(name, box), seen: imagePoint(at, view.aspect) }));
+  let spreadImage = 0;
+  let spreadBox = 0;
+  for (const a of known) {
+    for (const b of known) {
+      spreadImage = Math.max(spreadImage, Math.hypot(a.seen.X - b.seen.X, a.seen.Y - b.seen.Y));
+      spreadBox = Math.max(spreadBox, distance(a.P, b.P));
+    }
+  }
+  if (!(spreadImage > 0.02)) return { why: 'its box corners lie on top of each other' };
+  let best: { v: number[]; focal: number; focalMm: number; score: number; rms: number } | null = null;
+  for (const focalMm of known.length >= 6 ? PHOTO_FOCAL_SEARCH_MM : [PHOTO_FOCAL_MM]) {
+    const focal = focalOf(focalMm, view.aspect);
+    const residuals = (v: readonly number[]) => {
+      const cam = cameraOf(v, focal, view.aspect);
+      return known.flatMap(({ P, seen }) => {
+        const at = projectPoint(cam, P);
+        return at.depth > 1 ? [at.X - seen.X, at.Y - seen.Y] : [BEHIND, BEHIND];
+      });
+    };
+    for (const yaw of slotYawStarts(view.slot)) {
+      for (const pitch of PITCH_STARTS) {
+        const fit = leastSquares(startOf(box, yaw, pitch, (focal * spreadBox) / spreadImage), residuals);
+        const rms = Math.sqrt(fit.cost / known.length);
+        const score = rms * (1 + 0.05 * Math.abs(Math.log(focalMm / PHOTO_FOCAL_MM)));
+        if (!best || score < best.score - 1e-12) best = { v: fit.v, focal, focalMm, score, rms };
+      }
+    }
+  }
+  const cam = cameraOf(best!.v, best!.focal, view.aspect);
+  const yawDeg = wrapDeg(cam.yawDeg);
+  const rollDeg = wrapDeg(cam.rollDeg);
+  const errorsMm = known.map(({ P, seen }) => {
+    const at = projectPoint(cam, P);
+    return at.depth > 1 ? (Math.hypot(at.X - seen.X, at.Y - seen.Y) * at.depth) / cam.focal : Infinity;
+  });
+  const rmsMm = Math.sqrt(errorsMm.reduce((sum, e) => sum + e * e, 0) / errorsMm.length);
+  const camera: PhotoCamera = {
+    photo: view.photo, slot: view.slot, side: answer.side, ...cam, yawDeg, rollDeg, focalMm: best!.focalMm, fit: 'CORNERS', cornerRmsMm: Number.isFinite(rmsMm) ? rmsMm : null,
+  };
+  if (!Number.isFinite(rmsMm) || rmsMm > rmsMaxMm) return { why: `its box corners do not fit one camera (they are ${Number.isFinite(rmsMm) ? `${Math.round(rmsMm)} mm` : 'behind the camera'} off on average; at most ${Math.round(rmsMaxMm)} mm)` };
+  if (!slotYawOk(view.slot, yawDeg)) return { why: `its box corners put the camera at ${Math.round(yawDeg)}° round from the front, which is not a ${view.slot.toLowerCase().replace('_', ' ')} photo: check the corners' names (left is x = 0 as you face the front)` };
+  if (camera.pitchDeg < PITCH_RANGE[0] || camera.pitchDeg > PITCH_RANGE[1] || Math.abs(rollDeg) > ROLL_MAX) return { why: `its box corners put the camera at a pitch of ${Math.round(camera.pitchDeg)}° and a roll of ${Math.round(rollDeg)}°, which no photo of the product is taken at` };
+  return { cam: camera };
+}
+
+/** The yaw a FRONT or SIDE photo implies (SIDE by its side; null without one). */
 const fixedYaw = (slot: PhotoFrameSlot, side: PhotoSide): number | null => {
   if (slot === 'FRONT') return 0;
   if (slot === 'SIDE') return side === 'LEFT' ? -90 : side === 'RIGHT' ? 90 : null;
   return null;
 };
 
-/** A FRONT or SIDE camera from the product's outline (its width is exactly W or D), or a diagonal's with a yaw and pitch given. */
-function outlineCamera(view: PhotoFrameView, answer: PhotoViewAnswer, box: BoxMm, yawDeg: number, pitchDeg: number | null): PhotoCamera | null {
+const outlineOk = (o: PhotoViewAnswer['outline']): boolean =>
+  [o.left, o.top, o.right, o.bottom].every((v) => v >= 0 && v <= PHOTO_SPAN) && o.right - o.left >= 20 && o.bottom - o.top >= 20;
+
+/** The outline's misfit allowed, image units: 0.02 (20 of 1000) on average over its four sides. */
+const OUTLINE_RMS_MAX = 0.02;
+
+/**
+ * A pm-5 answer (or a view with fewer than four corners): the camera from the outline alone, which is taken as the box's
+ * projection (its eight corners' extent). The lens is 26 mm equivalent and the roll 0; FRONT and SIDE take their yaw from the
+ * slot and side, so four sides fix pitch and position; a diagonal's yaw is free, pulled lightly towards 45° on its slot's side
+ * (four numbers cannot fix five). Weaker than the corners: a round or open product's outline is not its box's.
+ */
+function outlineCamera(view: PhotoFrameView, answer: PhotoViewAnswer, box: BoxMm, rmsMax = OUTLINE_RMS_MAX): CameraFit {
+  if (!outlineOk(answer.outline)) return { why: `its outline is out of range (left < right, top < bottom, within 0..${PHOTO_SPAN})` };
+  const diagonal = view.slot === 'DIAGONAL_LEFT' || view.slot === 'DIAGONAL_RIGHT';
+  const yaw = diagonal ? (view.slot === 'DIAGONAL_LEFT' ? -45 : 45) : fixedYaw(view.slot, answer.side);
+  if (yaw === null) return { why: 'it is a side photo without its side (LEFT or RIGHT)' };
   const o = answer.outline;
-  const w = ((o.right - o.left) / PHOTO_SPAN) * view.aspect;
-  const h = (o.bottom - o.top) / PHOTO_SPAN;
-  const scale = w / acrossMm(box, yawDeg);
-  const pitch = pitchDeg ?? pitchFor(box, yawDeg, h / scale);
-  if (pitch === null || !(scale > 0)) return null;
-  return {
-    photo: view.photo, slot: view.slot, side: answer.side, yawDeg, pitchDeg: pitch, scale,
-    tx: (((o.left + o.right) / 2) / PHOTO_SPAN) * view.aspect, ty: ((o.top + o.bottom) / 2) / PHOTO_SPAN, aspect: view.aspect, fit: 'OUTLINE',
+  const target = [(o.left / PHOTO_SPAN) * view.aspect, o.top / PHOTO_SPAN, (o.right / PHOTO_SPAN) * view.aspect, o.bottom / PHOTO_SPAN];
+  const focal = focalOf(PHOTO_FOCAL_MM, view.aspect);
+  const corners = BOX_CORNER_NAMES.map((name) => boxCornerOf(name, box));
+  // Parameters: [yaw?, pitch, x, y, z]; the roll is 0.
+  const full = (v: readonly number[]): number[] => (diagonal ? [v[0]!, v[1]!, 0, v[2]!, v[3]!, v[4]!] : [yaw * DEG, v[0]!, 0, v[1]!, v[2]!, v[3]!]);
+  const residuals = (v: readonly number[]) => {
+    const cam = cameraOf(full(v), focal, view.aspect);
+    const seen = corners.map((p) => projectPoint(cam, p));
+    if (seen.some((s) => !(s.depth > 1))) return [BEHIND, BEHIND, BEHIND, BEHIND, ...(diagonal ? [0] : [])];
+    const xs = seen.map((s) => s.X);
+    const ys = seen.map((s) => s.Y);
+    const fit = [Math.min(...xs) - target[0]!, Math.min(...ys) - target[1]!, Math.max(...xs) - target[2]!, Math.max(...ys) - target[3]!];
+    return diagonal ? [...fit, 0.02 * (v[0]! - yaw * DEG)] : fit;
   };
-}
-
-/** A diagonal's yaw from its outline's aspect, |θ| in 15..75°, the root nearest 45° (a square footprint cannot tell 30° from 60°). */
-function diagonalYawFromOutline(view: PhotoFrameView, answer: PhotoViewAnswer, box: BoxMm, pitchDeg: number): number {
-  const o = answer.outline;
-  const target = (((o.right - o.left) / PHOTO_SPAN) * view.aspect) / ((o.bottom - o.top) / PHOTO_SPAN);
-  let best = { yaw: 45, score: Infinity };
-  for (let yaw = 15; yaw <= 75.001; yaw += 0.25) {
-    const ratio = acrossMm(box, yaw) / upMm(box, yaw, pitchDeg);
-    const score = Math.abs(ratio - target) / target + 0.0005 * Math.abs(yaw - 45);
-    if (score < best.score) best = { yaw, score };
+  const across = box.width * Math.abs(Math.cos(yaw * DEG)) + box.depth * Math.abs(Math.sin(yaw * DEG));
+  const dist = (focal * across) / Math.max(0.02, target[2]! - target[0]!);
+  let best: { v: number[]; cost: number } | null = null;
+  for (const pitch of PITCH_STARTS) {
+    const s = startOf(box, yaw, pitch, dist);
+    const fit = leastSquares(diagonal ? [s[0]!, s[1]!, s[3]!, s[4]!, s[5]!] : [s[1]!, s[3]!, s[4]!, s[5]!], residuals);
+    if (!best || fit.cost < best.cost - 1e-15) best = fit;
   }
-  return answer.side === 'LEFT' ? -best.yaw : best.yaw;
+  const cam = cameraOf(full(best!.v), focal, view.aspect);
+  const rms = Math.sqrt(sumSq(residuals(best!.v).slice(0, 4)) / 4);
+  if (!(rms <= rmsMax)) return { why: `its outline does not fit the measured box (${Math.round(rms * PHOTO_SPAN)} of ${PHOTO_SPAN} off on average)` };
+  if (cam.pitchDeg < PITCH_RANGE[0] || cam.pitchDeg > PITCH_RANGE[1] || !slotYawOk(view.slot, wrapDeg(cam.yawDeg))) return { why: `its outline puts the camera at a pitch of ${Math.round(cam.pitchDeg)}° and ${Math.round(wrapDeg(cam.yawDeg))}° round from the front` };
+  return { cam: { photo: view.photo, slot: view.slot, side: answer.side, ...cam, yawDeg: wrapDeg(cam.yawDeg), focalMm: PHOTO_FOCAL_MM, fit: 'OUTLINE', cornerRmsMm: null } };
 }
 
-/** Least squares of rows · v = rhs for three unknowns; null when the rows do not fix them. */
-function solve3(rows: readonly (readonly [number, number, number])[], rhs: readonly number[]): [number, number, number] | null {
-  const m = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
-  const b = [0, 0, 0];
-  rows.forEach((row, k) => {
-    for (let i = 0; i < 3; i++) {
-      b[i]! += row[i]! * rhs[k]!;
-      for (let j = 0; j < 3; j++) m[i]![j]! += row[i]! * row[j]!;
-    }
-  });
-  const det = (a: number[][]) => a[0]![0]! * (a[1]![1]! * a[2]![2]! - a[1]![2]! * a[2]![1]!) - a[0]![1]! * (a[1]![0]! * a[2]![2]! - a[1]![2]! * a[2]![0]!) + a[0]![2]! * (a[1]![0]! * a[2]![1]! - a[1]![1]! * a[2]![0]!);
-  const d = det(m);
-  const scaleOf = Math.max(1e-30, ...m.flat().map(Math.abs)) ** 3;
-  if (!Number.isFinite(d) || Math.abs(d) < 1e-12 * scaleOf) return null;
-  const col = (k: number) => m.map((row, i) => row.map((value, j) => (j === k ? b[i]! : value)));
-  return [det(col(0)) / d, det(col(1)) / d, det(col(2)) / d];
-}
+/** Rays closer than this in angle do not fix a point (two photos from the same direction), degrees. */
+const RAY_ANGLE_MIN = 2;
 
-/** The two linear rows a camera gives for a point seen at (X, Y). */
-function rowsOf(cam: PhotoCamera, seen: { X: number; Y: number }, box: BoxMm): { rows: [number, number, number][]; rhs: number[] } {
-  const [r, u, c] = [rightOf(cam), upOf(cam), centreOf(box)];
-  return {
-    rows: [[cam.scale * r.x, cam.scale * r.y, cam.scale * r.z], [-cam.scale * u.x, -cam.scale * u.y, -cam.scale * u.z]],
-    rhs: [seen.X - cam.tx + cam.scale * dot(r, c), seen.Y - cam.ty - cam.scale * dot(u, c)],
-  };
-}
-
-/** One corner from its observations: the point, and its error in each photo in mm (image distance / that photo's scale). */
-export function triangulate(observations: readonly { cam: PhotoCamera; seen: { X: number; Y: number } }[], box: BoxMm): { point: Mm3; errors: { photo: number; mm: number }[] } | null {
-  if (observations.length < 2) return null;
-  const rows: [number, number, number][] = [];
-  const rhs: number[] = [];
-  for (const { cam, seen } of observations) {
-    const part = rowsOf(cam, seen, box);
-    rows.push(...part.rows);
-    rhs.push(...part.rhs);
-  }
-  const v = solve3(rows, rhs);
-  if (!v) return null;
-  const point = { x: v[0], y: v[1], z: v[2] };
-  const errors = observations.map(({ cam, seen }) => {
-    const at = projectPoint(cam, point, box);
-    return { photo: cam.photo, mm: Math.hypot(at.X - seen.X, at.Y - seen.Y) / cam.scale };
-  });
-  return { point, errors };
+/** The ray from a camera through an image point: its origin (the camera's centre) and unit direction. */
+function rayOf(cam: PhotoCamera, seen: { X: number; Y: number }): { o: Mm3; d: Mm3 } {
+  const { r, u, f } = axesOf(cam.yawDeg, cam.pitchDeg, cam.rollDeg);
+  const a = (seen.X - cam.aspect / 2) / cam.focal;
+  const b = (0.5 - seen.Y) / cam.focal;
+  const d = { x: f.x + a * r.x + b * u.x, y: f.y + a * r.y + b * u.y, z: f.z + a * r.z + b * u.z };
+  const len = Math.hypot(d.x, d.y, d.z);
+  return { o: cam.at, d: { x: d.x / len, y: d.y / len, z: d.z / len } };
 }
 
 /**
- * A diagonal fitted to corners already triangulated from the other cameras (at least three): its X equation is linear in
- * (s cos θ, −s sin θ, tₓ), its Y equation, θ known, in (s cos φ, s sin φ, t_y). Null when the corners do not fix it or the
- * fit is not a diagonal of the photo's side (|θ| 10..80°, pitch −15..60°).
+ * One corner from its observations: the point nearest their rays (least squares), refined on the reprojection error; its
+ * error in each photo in mm (the image distance at the point's depth: × depth / focal). Null with fewer than two photos or
+ * rays from one direction; `behind` names a photo whose camera has the point behind it.
  */
-function diagonalFromBars(view: PhotoFrameView, answer: PhotoViewAnswer, known: readonly { point: Mm3; seen: { X: number; Y: number } }[], box: BoxMm): PhotoCamera | null {
-  if (known.length < 3) return null;
-  const c = centreOf(box);
-  const xFit = solve3(known.map(({ point }) => [point.x - c.x, point.z - c.z, 1] as const), known.map(({ seen }) => seen.X));
-  if (!xFit) return null;
-  const [a, b, tx] = xFit;
-  const scale = Math.hypot(a, b);
-  const yawDeg = Math.atan2(-b, a) / DEG;
-  if (!(scale > 0) || Math.abs(yawDeg) < 10 || Math.abs(yawDeg) > 80 || (answer.side === 'LEFT' && yawDeg > 0) || (answer.side === 'RIGHT' && yawDeg < 0)) return null;
-  const [st, ct] = [Math.sin(yawDeg * DEG), Math.cos(yawDeg * DEG)];
-  const yFit = solve3(
-    known.map(({ point }) => [-(point.y - c.y), st * (point.x - c.x) + ct * (point.z - c.z), 1] as const),
-    known.map(({ seen }) => seen.Y),
-  );
-  if (!yFit) return null;
-  const pitchDeg = Math.atan2(yFit[1], yFit[0]) / DEG;
-  if (pitchDeg < -15 || pitchDeg > 60) return null;
-  return { photo: view.photo, slot: view.slot, side: answer.side, yawDeg, pitchDeg, scale, tx, ty: yFit[2], aspect: view.aspect, fit: 'BARS' };
+export function triangulate(observations: readonly { cam: PhotoCamera; seen: { X: number; Y: number } }[]): { point: Mm3; errors: { photo: number; mm: number }[]; behind: number[] } | null {
+  if (observations.length < 2) return null;
+  const rays = observations.map(({ cam, seen }) => rayOf(cam, seen));
+  let widest = 0;
+  for (const a of rays) for (const b of rays) widest = Math.max(widest, Math.acos(Math.min(1, Math.abs(dot(a.d, b.d)))) / DEG);
+  if (widest < RAY_ANGLE_MIN) return null;
+  const a = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+  const b = [0, 0, 0];
+  for (const { o, d } of rays) {
+    const dv = [d.x, d.y, d.z];
+    const ov = [o.x, o.y, o.z];
+    for (let i = 0; i < 3; i++) {
+      for (let j = 0; j < 3; j++) {
+        const m = (i === j ? 1 : 0) - dv[i]! * dv[j]!;
+        a[i]![j]! += m;
+        b[i]! += m * ov[j]!;
+      }
+    }
+  }
+  const v = solveLinear(a, b);
+  if (!v) return null;
+  // Refined on the error the check measures: each photo's image distance at the point's depth, in metres.
+  const residuals = (w: readonly number[]) => observations.flatMap(({ cam, seen }) => {
+    const at = projectPoint(cam, { x: w[0]! * 1000, y: w[1]! * 1000, z: w[2]! * 1000 });
+    return at.depth > 1 ? [((at.X - seen.X) * at.depth) / cam.focal / 1000, ((at.Y - seen.Y) * at.depth) / cam.focal / 1000] : [BEHIND, BEHIND];
+  });
+  const start = v.map((value) => value / 1000);
+  const refined = leastSquares(start, residuals, 20);
+  const w = refined.cost <= sumSq(residuals(start)) ? refined.v : start;
+  const point = { x: w[0]! * 1000, y: w[1]! * 1000, z: w[2]! * 1000 };
+  const behind: number[] = [];
+  const errors = observations.map(({ cam, seen }) => {
+    const at = projectPoint(cam, point);
+    if (!(at.depth > 1)) behind.push(cam.photo);
+    return { photo: cam.photo, mm: at.depth > 1 ? (Math.hypot(at.X - seen.X, at.Y - seen.Y) * at.depth) / cam.focal : Infinity };
+  });
+  return { point, errors, behind };
 }
 
 // ------------------------------------------------------------------------------------------------------- the fit
@@ -356,8 +543,14 @@ export interface PhotoBarFit {
 /** What the version keeps of the fit (`FrameRecord.photos`): numbers and closed values only. */
 export interface PhotoFitRecord {
   toleranceMm: number;
-  cameras: { photo: number; slot: PhotoFrameSlot; side: PhotoSide; yawDeg: number; pitchDeg: number; fit: 'OUTLINE' | 'BARS' }[];
-  /** Frame-view photos of the answer that no camera could be fitted to (an outline out of range, a side that is missing). */
+  cameras: {
+    photo: number; slot: PhotoFrameSlot; side: PhotoSide; yawDeg: number; pitchDeg: number; rollDeg: number; focalMm: number;
+    /** The camera's distance from the box's centre, mm. */
+    distanceMm: number;
+    cornerRmsMm: number | null;
+    fit: 'CORNERS' | 'OUTLINE';
+  }[];
+  /** Frame-view photos of the answer that no camera could be fitted to (corners or an outline out of range, a side that is missing). */
   unfit: number[];
   bars: { bar: string; photos: number[]; maxErrorMm: number | null; refused: PhotoRefusal | null }[];
 }
@@ -372,6 +565,9 @@ export interface PhotoFit {
   /** Lines for the frame fix: what disagreed, by how much, and what could not be snapped. */
   lines: string[];
 }
+
+/** The box corners may miss one camera by this much on average before the photo is not fitted: twice the tolerance (uncalibrated). */
+export const photoCornerRmsMaxMm = (toleranceMm: number): number => 2 * toleranceMm;
 
 const SEP = '_';
 const pointName = (index: number, k: number): string => `pt${index + 1}${SEP}${k}`;
@@ -399,31 +595,43 @@ function onSegment(p: Mm3, a: Mm3, b: Mm3): Mm3 {
   const k = Math.max(0, Math.min(1, ((p.x - a.x) * ab.x + (p.y - a.y) * ab.y + (p.z - a.z) * ab.z) / (dot(ab, ab) || 1)));
   return { x: a.x + ab.x * k, y: a.y + ab.y * k, z: a.z + ab.z * k };
 }
-const distance = (a: Mm3, b: Mm3): number => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+
+/** The side a camera stands on, by its yaw: within 10° of the front it shows neither. */
+const sideOfYaw = (yawDeg: number): PhotoSide => (yawDeg <= -10 ? 'LEFT' : yawDeg >= 10 ? 'RIGHT' : 'NONE');
 
 /**
  * The traced answer fitted to the box: cameras, corners, the checks of part 8b (two photos a corner, agreement within the
  * tolerance, inside the box), the ends snapped onto what they name, and part 8's `FrameAnswer` with its named points.
+ * `diagnostic.outlineRmsMax` is for the trial script's re-fit only (how far the bars agree when every outline camera is
+ * taken); the product never passes it.
  */
-export function fitPhotoFrame(answer: PhotoFrameAnswer, evidence: PhotoFrameEvidence): PhotoFit {
+export function fitPhotoFrame(answer: PhotoFrameAnswer, evidence: PhotoFrameEvidence, diagnostic: { outlineRmsMax?: number } = {}): PhotoFit {
   const { box, toleranceMm: tol } = evidence;
   const lines: string[] = [];
   const unfit: number[] = [];
+  const unfitWhy: string[] = [];
   const viewOf = new Map(evidence.views.map((view) => [view.photo, view]));
   const answers = new Map<number, PhotoViewAnswer>();
   for (const v of answer.views) if (viewOf.has(v.photo) && !answers.has(v.photo)) answers.set(v.photo, v);
 
-  // FRONT and SIDE from their outlines.
+  // One camera per photo, from the box alone: its corners (pm-6, four or more), else its outline.
   const cameras = new Map<number, PhotoCamera>();
   for (const [photo, v] of answers) {
     const view = viewOf.get(photo)!;
-    if (!outlineOk(v.outline)) { unfit.push(photo); continue; }
-    if (view.slot === 'DIAGONAL_LEFT' || view.slot === 'DIAGONAL_RIGHT') continue;
-    const yaw = fixedYaw(view.slot, v.side);
-    const cam = yaw === null ? null : outlineCamera(view, v, box, yaw, null);
-    if (cam) cameras.set(photo, cam);
-    else unfit.push(photo);
+    const fitted = v.corners.length >= 4 ? cornersCamera(view, v, box, photoCornerRmsMaxMm(tol)) : outlineCamera(view, v, box, diagnostic.outlineRmsMax);
+    if ('cam' in fitted) {
+      cameras.set(photo, fitted.cam);
+      // The side the answer names is a cross-check of a camera fitted to the corners (their names fix it): told, not used.
+      const seen = sideOfYaw(fitted.cam.yawDeg);
+      if (fitted.cam.fit === 'CORNERS' && v.side !== 'NONE' && seen !== 'NONE' && seen !== v.side) {
+        lines.push(`photo ${photo}: you said it shows the ${v.side.toLowerCase()} side, but its box corners put the camera on the ${seen.toLowerCase()} side (${Math.round(fitted.cam.yawDeg)}° round from the front): check the side and the corners' names`);
+      }
+    } else {
+      unfit.push(photo);
+      unfitWhy.push(`photo ${photo}: ${fitted.why}`);
+    }
   }
+  if (unfit.length) lines.push(`the program could not fit photo${unfit.length === 1 ? '' : 's'} ${unfit.join(', ')} to the measured box: ${unfitWhy.join('; ')}`);
 
   // Each bar's traces, read: a bar whose traces cannot be read is refused at once.
   type Read = { index: number; bar: PhotoBar; id: string; n: number; obs: Map<number, (PhotoPoint | null)[]> } | { index: number; bar: PhotoBar; id: string; invalid: string };
@@ -434,46 +642,21 @@ export function fitPhotoFrame(answer: PhotoFrameAnswer, evidence: PhotoFrameEvid
     if (traces.length === 0) return { index, bar, id, invalid: 'it is traced on no frame-view photo of the request (front, a diagonal or the side)' };
     if (n < 2 || n > PHOTO_FRAME_LIMITS.points) return { index, bar, id, invalid: `a trace needs 2 to ${PHOTO_FRAME_LIMITS.points} points; it has ${n}` };
     if (traces.some((trace) => trace.points.length !== n)) return { index, bar, id, invalid: 'its traces have different numbers of points; every trace lists the same corners in the same order' };
-    if (traces.some((trace) => trace.points.some((p) => p !== null && (p.x < 0 || p.x > PHOTO_SPAN || p.y < 0 || p.y > PHOTO_SPAN)))) return { index, bar, id, invalid: `a point lies outside 0..${PHOTO_SPAN}` };
+    if (traces.some((trace) => trace.points.some((p) => p !== null && (p.x < 0 || p.x > PHOTO_SPAN || p.y < 0 || p.y > PHOTO_SPAN)))) return { index, bar, id, invalid: `a point lies outside 0..${PHOTO_SPAN} (points are in 0 to ${PHOTO_SPAN} of the photo's width and height, not in pixels)` };
     const obs = new Map<number, (PhotoPoint | null)[]>();
     for (const trace of traces) if (!obs.has(trace.photo)) obs.set(trace.photo, trace.points);
     return { index, bar, id, n, obs };
   });
 
-  const observationsOf = (read: Extract<Read, { n: number }>, k: number, only?: ReadonlyMap<number, PhotoCamera>) => {
+  const observationsOf = (read: Extract<Read, { n: number }>, k: number) => {
     const out: { cam: PhotoCamera; seen: { X: number; Y: number } }[] = [];
     for (const [photo, points] of read.obs) {
-      const cam = (only ?? cameras).get(photo);
+      const cam = cameras.get(photo);
       const p = points[k];
       if (cam && p) out.push({ cam, seen: imagePoint(p, cam.aspect) });
     }
     return out;
   };
-
-  // The diagonals: from the corners FRONT and SIDE already place, else from their outline.
-  const outlineCams = new Map(cameras);
-  const outlinePitches = [...outlineCams.values()].map((cam) => cam.pitchDeg);
-  const meanPitch = outlinePitches.length ? outlinePitches.reduce((sum, p) => sum + p, 0) / outlinePitches.length : 0;
-  for (const [photo, v] of answers) {
-    const view = viewOf.get(photo)!;
-    if (cameras.has(photo) || unfit.includes(photo) || (view.slot !== 'DIAGONAL_LEFT' && view.slot !== 'DIAGONAL_RIGHT')) continue;
-    if (v.side === 'NONE') { unfit.push(photo); continue; }
-    const known: { point: Mm3; seen: { X: number; Y: number } }[] = [];
-    for (const read of reads) {
-      if ('invalid' in read) continue;
-      const points = read.obs.get(photo);
-      if (!points) continue;
-      for (let k = 0; k < read.n; k++) {
-        const p = points[k];
-        const t = p ? triangulate(observationsOf(read, k, outlineCams), box) : null;
-        if (p && t && t.errors.every((e) => e.mm <= tol)) known.push({ point: t.point, seen: imagePoint(p, view.aspect) });
-      }
-    }
-    const cam = diagonalFromBars(view, v, known, box) ?? outlineCamera(view, v, box, diagonalYawFromOutline(view, v, box, meanPitch), meanPitch);
-    if (cam) cameras.set(photo, cam);
-    else unfit.push(photo);
-  }
-  if (unfit.length) lines.push(`the program could not fit photo${unfit.length === 1 ? '' : 's'} ${unfit.join(', ')} to the measured box: check its outline (left < right, top < bottom, within 0..${PHOTO_SPAN}) and, for a diagonal or side photo, its side`);
 
   // Every corner from its photos; the checks; the ends snapped. A refused bar's reason goes with its refusal (the fix reads
   // it as "bar … could not be built: …"), not among the lines.
@@ -492,17 +675,21 @@ export function fitPhotoFrame(answer: PhotoFrameAnswer, evidence: PhotoFrameEvid
     const why: string[] = [];
     for (let k = 0; k < read.n && refused === null; k++) {
       const obs = observationsOf(read, k);
-      const t = obs.length >= 2 ? triangulate(obs, box) : null;
+      const t = obs.length >= 2 ? triangulate(obs) : null;
       if (!t) {
         refused = 'ONE_VIEW';
-        why.push(`point ${k + 1} is seen in ${obs.length} fitted photo${obs.length === 1 ? '' : 's'} (${obs.map((o) => o.cam.photo).join(', ') || 'none'}); every point needs two`);
+        why.push(obs.length >= 2
+          ? `point ${k + 1} is seen from one direction only (photos ${obs.map((o) => o.cam.photo).join(', ')}); it needs two photos taken from different sides`
+          : `point ${k + 1} is seen in ${obs.length} fitted photo${obs.length === 1 ? '' : 's'} (${obs.map((o) => o.cam.photo).join(', ') || 'none'}); every point needs two`);
         break;
       }
       const max = Math.max(...t.errors.map((e) => e.mm));
-      worst = Math.max(worst, max);
-      if (max > tol) {
+      worst = Math.max(worst, Number.isFinite(max) ? max : 0);
+      if (t.behind.length || max > tol) {
         refused = 'VIEWS_DISAGREE';
-        why.push(`the photos disagree on point ${k + 1} by up to ${Math.round(max)} mm (${t.errors.map((e) => `photo ${e.photo}: ${Math.round(e.mm)} mm`).join(', ')}; at most ${tol} mm): the traces may not follow the same bar`);
+        why.push(t.behind.length
+          ? `the photos disagree on point ${k + 1}: where the others put it, it is behind photo ${t.behind.join(', ')}'s camera; the traces may not follow the same bar`
+          : `the photos disagree on point ${k + 1} by up to ${Math.round(max)} mm (${t.errors.map((e) => `photo ${e.photo}: ${Math.round(e.mm)} mm`).join(', ')}; at most ${tol} mm): the traces may not follow the same bar`);
         break;
       }
       const p = t.point;
@@ -620,10 +807,14 @@ export function fitPhotoFrame(answer: PhotoFrameAnswer, evidence: PhotoFrameEvid
 }
 
 /** The fit as the version keeps it. */
-export function photoFitRecordOf(fit: PhotoFit, toleranceMm: number): PhotoFitRecord {
+export function photoFitRecordOf(fit: PhotoFit, toleranceMm: number, box?: BoxMm): PhotoFitRecord {
   return {
     toleranceMm,
-    cameras: fit.cameras.map((cam) => ({ photo: cam.photo, slot: cam.slot, side: cam.side, yawDeg: tenth(cam.yawDeg), pitchDeg: tenth(cam.pitchDeg), fit: cam.fit })),
+    cameras: fit.cameras.map((cam) => ({
+      photo: cam.photo, slot: cam.slot, side: cam.side, yawDeg: tenth(cam.yawDeg), pitchDeg: tenth(cam.pitchDeg), rollDeg: tenth(cam.rollDeg), focalMm: tenth(cam.focalMm),
+      distanceMm: Math.round(box ? distance(cam.at, centreOf(box)) : Math.hypot(cam.at.x, cam.at.y, cam.at.z)),
+      cornerRmsMm: cam.cornerRmsMm === null ? null : tenth(cam.cornerRmsMm), fit: cam.fit,
+    })),
     unfit: fit.unfit,
     bars: fit.bars.slice(0, FRAME_LIST_MAX).map(({ bar, photos, maxErrorMm, refused }) => ({ bar, photos, maxErrorMm, refused })),
   };
@@ -740,6 +931,6 @@ export function photoFrameRecordOf(assembly: PhotoFrameAssembly, evidence: Photo
     notes: assembly.build.notes.slice(0, FRAME_LIST_MAX),
     landmarks: assembly.fit.landmarks.length, feet: 0,
     polylines: assembly.build.polylines.map((line) => ({ id: line.id, mirror: line.mirror, radius: line.radius, points: line.points.map(({ x, y, z }) => ({ x: tenth(x), y: tenth(y), z: tenth(z) })) })),
-    photos: photoFitRecordOf(assembly.fit, evidence.toleranceMm) as unknown as Record<string, unknown>,
+    photos: photoFitRecordOf(assembly.fit, evidence.toleranceMm, evidence.box) as unknown as Record<string, unknown>,
   };
 }

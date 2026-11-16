@@ -63,36 +63,88 @@ export const TABLE_FRAME_TWO_LEGS = { ...TABLE_FRAME_ANSWER, bars: [leg('back_le
 
 // ------------------------------------------------------------------------------------------------ part 8b: traced in photos
 
+type V3 = { x: number; y: number; z: number };
+/** A photo's camera for the fixtures: where it stands, what it looks at, its lens (35 mm equivalent) and roll. */
+export interface FixtureCamera { eye: V3; target: V3; focalMm: number; rollDeg: number }
+
 /**
- * Part 8b: the table's frame traced in three photos of aspect 1 (the stored 64 × 64 test photos), worked out by hand, not with
- * the code under test. Each camera is level (pitch 0); image coordinates are 0..1000 of the photo's width and height.
- *  - Photo 0, FRONT: scale 0.0005 per mm. x → 0.5·x + 50; y → 690 − 0.5·y. Outline 50..950 across, 310..690 down.
- *  - Photo 1, DIAGONAL_LEFT: yaw −45°, scale 0.0004. x, z → 500 + 0.28284·((x − 900) + (z − 495)); y → 652 − 0.4·y. Outline
- *    across (1800 + 990)·0.7071·0.4 = 789: 106..894; 348..652 down.
- *  - Photo 2, SIDE from the left: yaw −90°, scale 0.0008. z → 0.8·z + 104; y → 804 − 0.8·y. Outline 104..896, 196..804.
- * The left legs of the table's draft: back (60, 0, 60) → (200, 720, 160), front (60, 0, 930) → (200, 720, 830), each mirrored
- * to the right; they stand on the floor and end under the top (its underside is y = 720).
+ * An independent pinhole projection (look-at form, not the code under test): forward = target − eye, right = forward × up,
+ * up' = right × forward, the image turned by the roll about its centre, the focal length from the 35 mm equivalent on the
+ * 43.27 mm diagonal. Returns 0..1000 of the photo's width and height, rounded to whole numbers as the model writes them.
  */
+export function lookAtPoint(cam: FixtureCamera, p: V3, aspect = 1): { x: number; y: number } {
+  const sub = (a: V3, b: V3): V3 => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z });
+  const dot = (a: V3, b: V3): number => a.x * b.x + a.y * b.y + a.z * b.z;
+  const cross = (a: V3, b: V3): V3 => ({ x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x });
+  const unit = (a: V3): V3 => { const n = Math.hypot(a.x, a.y, a.z); return { x: a.x / n, y: a.y / n, z: a.z / n }; };
+  const f = unit(sub(cam.target, cam.eye));
+  const r = unit(cross(f, { x: 0, y: 1, z: 0 }));
+  const u = cross(r, f);
+  const d = sub(p, cam.eye);
+  const focal = (cam.focalMm * Math.hypot(aspect, 1)) / 43.27;
+  const a = (focal * dot(r, d)) / dot(f, d);
+  const b = (focal * dot(u, d)) / dot(f, d);
+  const q = (cam.rollDeg * Math.PI) / 180;
+  const [ar, br] = [a * Math.cos(q) - b * Math.sin(q), a * Math.sin(q) + b * Math.cos(q)];
+  return { x: Math.round(((aspect / 2 + ar) / aspect) * 1000), y: Math.round((0.5 - br) * 1000) };
+}
+
+/** The eight corners of a box W × H × D by the names the pm-6 answer gives them. */
+export function boxCornersMm(width: number, height: number, depth: number): Record<string, V3> {
+  const out: Record<string, V3> = {};
+  for (const [lr, x] of [['left', 0], ['right', width]] as const) {
+    for (const [bf, z] of [['Back', 0], ['Front', depth]] as const) {
+      for (const [ft, y] of [['Floor', 0], ['Top', height]] as const) out[`${lr}${bf}${ft}`] = { x, y, z };
+    }
+  }
+  return out;
+}
+
+/** A view of the answer as the model writes it: the side, the outline (the box's extent in the photo) and the eight corners. */
+export function lookAtView(photo: number, side: string, cam: FixtureCamera, box: { width: number; height: number; depth: number }, aspect = 1) {
+  const corners = Object.entries(boxCornersMm(box.width, box.height, box.depth)).map(([name, p]) => ({ name, ...lookAtPoint(cam, p, aspect) }));
+  const seen = corners;
+  const clamp = (value: number) => Math.max(0, Math.min(1000, value));
+  return {
+    photo, side, corners,
+    outline: { left: clamp(Math.min(...seen.map((p) => p.x))), top: clamp(Math.min(...seen.map((p) => p.y))), right: clamp(Math.max(...seen.map((p) => p.x))), bottom: clamp(Math.max(...seen.map((p) => p.y))) },
+  };
+}
+
+/**
+ * Part 8b (pm-6): the table's frame as three hand-held photos of aspect 1 (the stored 64 × 64 test photos) show it, through
+ * the independent projection above, never the code under test. Image coordinates are 0..1000 of the photo's width and height.
+ *  - Photo 0, FRONT: from 2.8 m, 1.5 m up, straight on (pitch about 26°), 26 mm lens, no roll.
+ *  - Photo 1, DIAGONAL_LEFT: from the front-left corner (yaw −45°), 3.0 m, 1.7 m up (pitch about 28°), a 28.6 mm lens (10 %
+ *    off the prior) and 2° of roll.
+ *  - Photo 2, SIDE from the left: straight on (yaw −90°), 2.7 m, 1.4 m up (pitch about 23°), 26 mm lens, no roll.
+ * FRONT and SIDE are exactly as a pm-5 answer's outline-only fit assumes (yaw 0 and −90, no roll, 26 mm), so the same views
+ * without their corners stand for a pm-5 answer. The left legs of the table's draft: back (60, 0, 60) → (200, 720, 160),
+ * front (60, 0, 930) → (200, 720, 830), each mirrored to the right; they stand on the floor and end under the top (its
+ * underside is y = 720).
+ */
+export const TABLE_PHOTO_CAMERAS: readonly FixtureCamera[] = [
+  { eye: { x: 900, y: 1500, z: 3000 }, target: { x: 900, y: 300, z: 495 }, focalMm: 26, rollDeg: 0 },
+  { eye: { x: -1000, y: 1700, z: 2395 }, target: { x: 900, y: 300, z: 495 }, focalMm: 28.6, rollDeg: 2 },
+  { eye: { x: -1600, y: 1400, z: 495 }, target: { x: 900, y: 350, z: 495 }, focalMm: 26, rollDeg: 0 },
+];
+const TABLE_BOX_MM = { width: 1800, height: 760, depth: 990 };
+/** A point of the table (mm) in photo 0, 1 or 2. */
+export const tablePhotoPoint = (photo: number, p: V3): { x: number; y: number } => lookAtPoint(TABLE_PHOTO_CAMERAS[photo]!, p);
+const tableTraces = (points: readonly V3[]) => [0, 1, 2].map((photo) => ({ photo, points: points.map((p) => tablePhotoPoint(photo, p)) }));
+
 export const TABLE_PHOTO_VIEWS = [
-  { photo: 0, side: 'NONE', outline: { left: 50, top: 310, right: 950, bottom: 690 } },
-  { photo: 1, side: 'LEFT', outline: { left: 106, top: 348, right: 894, bottom: 652 } },
-  { photo: 2, side: 'LEFT', outline: { left: 104, top: 196, right: 896, bottom: 804 } },
+  lookAtView(0, 'NONE', TABLE_PHOTO_CAMERAS[0]!, TABLE_BOX_MM),
+  lookAtView(1, 'LEFT', TABLE_PHOTO_CAMERAS[1]!, TABLE_BOX_MM),
+  lookAtView(2, 'LEFT', TABLE_PHOTO_CAMERAS[2]!, TABLE_BOX_MM),
 ];
 const traced = (id: string, traces: { photo: number; points: ({ x: number; y: number } | null)[] }[]) => ({
   id, mirror: 'x', radius: null, straight: true, bends: [], fromMeets: 'floor', toMeets: 'part top', traces, why: `${id}: from the floor to the underside of the top`,
 });
 /** The back left leg as each photo shows it (from the floor end to the top end). */
-export const TABLE_BACK_LEG_TRACES = [
-  { photo: 0, points: [{ x: 80, y: 690 }, { x: 150, y: 330 }] },
-  { photo: 1, points: [{ x: 139, y: 652 }, { x: 207, y: 364 }] },
-  { photo: 2, points: [{ x: 152, y: 804 }, { x: 232, y: 228 }] },
-];
+export const TABLE_BACK_LEG_TRACES = tableTraces([{ x: 60, y: 0, z: 60 }, { x: 200, y: 720, z: 160 }]);
 /** The front left leg. */
-export const TABLE_FRONT_LEG_TRACES = [
-  { photo: 0, points: [{ x: 80, y: 690 }, { x: 150, y: 330 }] },
-  { photo: 1, points: [{ x: 386, y: 652 }, { x: 397, y: 364 }] },
-  { photo: 2, points: [{ x: 848, y: 804 }, { x: 768, y: 228 }] },
-];
+export const TABLE_FRONT_LEG_TRACES = tableTraces([{ x: 60, y: 0, z: 930 }, { x: 200, y: 720, z: 830 }]);
 /** A traced answer whose four legs (two bars, mirrored) stand on the floor and end under the top, seen in three photos. */
 export const TABLE_PHOTO_FRAME_ANSWER = {
   topology: 'Four straight legs, one at each corner, from the floor to the underside of the top.',
@@ -104,18 +156,13 @@ export const TABLE_PHOTO_FRAME_ANSWER = {
 /**
  * A U bar on each side instead (from the floor at the back up to the top's underside, along under it to the front, down to
  * the floor), mirrored: two bars on four floor contacts. Corners (60, 0, 60), (60, 720, 60), (60, 720, 930), (60, 0, 930),
- * through the three cameras above. Its corners differ only in z and y, so the diagonal is fitted from its outline (corners
- * of one x cannot fix it), and the fit still agrees within the tolerance.
+ * through the three cameras above.
  */
 export const TABLE_PHOTO_U_ANSWER = {
   ...TABLE_PHOTO_FRAME_ANSWER,
   topology: 'A U-shaped bar on each side: up from the floor at the back, along under the top, down to the floor at the front.',
   bars: [{
-    ...traced('side_u', [
-      { photo: 0, points: [{ x: 80, y: 690 }, { x: 80, y: 330 }, { x: 80, y: 330 }, { x: 80, y: 690 }] },
-      { photo: 1, points: [{ x: 139, y: 652 }, { x: 139, y: 364 }, { x: 385, y: 364 }, { x: 385, y: 652 }] },
-      { photo: 2, points: [{ x: 152, y: 804 }, { x: 152, y: 228 }, { x: 848, y: 228 }, { x: 848, y: 804 }] },
-    ]),
+    ...traced('side_u', tableTraces([{ x: 60, y: 0, z: 60 }, { x: 60, y: 720, z: 60 }, { x: 60, y: 720, z: 930 }, { x: 60, y: 0, z: 930 }])),
     straight: false, bends: [null, null], toMeets: 'floor', why: 'side_u: a U bar on the floor at both ends, along under the top',
   }],
 };
@@ -126,10 +173,10 @@ export const TABLE_PHOTO_FRAME_ONE_VIEW = {
   bars: [traced('front_leg', TABLE_FRONT_LEG_TRACES.slice(0, 1)), traced('back_leg', TABLE_BACK_LEG_TRACES.slice(0, 1))],
 };
 /**
- * The back leg's top end traced at the wrong height in the side photo (y 500 there is 380 mm up; the front and diagonal photos
- * put it at 720): the photos contradict each other by far more than the tolerance (54 mm for this box).
+ * The back leg's top end traced at the wrong height in the side photo (where 380 mm up is; the front and diagonal photos put
+ * it at 720): the photos contradict each other by far more than the tolerance (54 mm for this box).
  */
 export const TABLE_PHOTO_FRAME_CONTRADICTS = {
   ...TABLE_PHOTO_FRAME_ANSWER,
-  bars: [traced('front_leg', TABLE_FRONT_LEG_TRACES), traced('back_leg', [TABLE_BACK_LEG_TRACES[0]!, TABLE_BACK_LEG_TRACES[1]!, { photo: 2, points: [{ x: 152, y: 804 }, { x: 232, y: 500 }] }])],
+  bars: [traced('front_leg', TABLE_FRONT_LEG_TRACES), traced('back_leg', [TABLE_BACK_LEG_TRACES[0]!, TABLE_BACK_LEG_TRACES[1]!, { photo: 2, points: [tablePhotoPoint(2, { x: 60, y: 0, z: 60 }), tablePhotoPoint(2, { x: 200, y: 380, z: 160 })] }])],
 };

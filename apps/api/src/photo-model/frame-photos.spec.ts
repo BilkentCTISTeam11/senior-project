@@ -1,20 +1,21 @@
 import type { CheckRow } from '@keyif/photo-model';
 import { describe, expect, it } from 'vitest';
 import {
-  TABLE_BACK_LEG_TRACES, TABLE_DRAFT, TABLE_PHOTO_FRAME_ANSWER, TABLE_PHOTO_FRAME_CONTRADICTS, TABLE_PHOTO_FRAME_ONE_VIEW, TABLE_PHOTO_U_ANSWER, TABLE_PHOTO_VIEWS, TABLE_SIZE,
+  lookAtPoint, lookAtView, TABLE_BACK_LEG_TRACES, TABLE_DRAFT, TABLE_PHOTO_FRAME_ANSWER, TABLE_PHOTO_FRAME_CONTRADICTS, TABLE_PHOTO_FRAME_ONE_VIEW, TABLE_PHOTO_U_ANSWER,
+  TABLE_PHOTO_VIEWS, TABLE_SIZE, tablePhotoPoint, type FixtureCamera,
 } from './__fixtures__/frame-fixtures';
 import { boxMmOf, connectionsInputOf, withFrameRows } from './frame-layer';
 import {
-  assemblePhotoFrame, assemblePhotoFrameSafely, barsThroughParts, fitPhotoFrame, photoFrameAnswerOf, photoFrameCondition, photoFrameEvidenceOf, photoFrameNoneOf,
-  photoFrameRecordOf, photoFrameToleranceMm, photoFrameViewsOf, projectPoint, triangulate, type PhotoCamera, type PhotoFrameEvidence,
+  assemblePhotoFrame, assemblePhotoFrameSafely, barsThroughParts, BOX_CORNER_NAMES, fitPhotoFrame, focalOf, photoFrameAnswerOf, photoFrameCondition, photoFrameEvidenceOf,
+  photoFrameNoneOf, photoFrameRecordOf, photoFrameToleranceMm, photoFrameViewsOf, projectPoint, triangulate, type PhotoFrameEvidence,
 } from './frame-photos';
 import { PHOTO_FRAME_SCHEMA } from './prompts';
 import { tableOfRows } from './round-checks';
 
 /**
- * OC-10a part 8b: the frame fitted from traced photos. The observations in `frame-fixtures.ts` were worked out by hand from
- * the table's draft (three level cameras: front, front-left diagonal, left side), so a fit that round-trips its own code
- * cannot pass by accident. No model call.
+ * OC-10a part 8b: the frame fitted from traced photos. The observations in `frame-fixtures.ts` and below are made by an
+ * independent look-at projection (`lookAtPoint`), rounded to whole numbers as the model writes them, so a fit that round-trips
+ * its own code cannot pass by accident. No model call.
  */
 const box = boxMmOf(TABLE_SIZE);
 const set = { slots: ['FRONT', 'DIAGONAL_LEFT', 'SIDE', 'CLOSEUP'], frames: [0, 1, 2, 3].map(() => ({ width: 64, height: 64 })) };
@@ -26,6 +27,8 @@ const near = (a: { x: number; y: number; z: number }, b: { x: number; y: number;
   expect(Math.abs(a.z - b.z), `z ${a.z} vs ${b.z}`).toBeLessThanOrEqual(mm);
 };
 const unmeasuredRow: CheckRow = { code: 'FRAME_UNMEASURED', layer: 'frame', level: 'NOT_CHECKED', independent: 'no', calibrated: true, question: false, reshoot: false, detail: { outcome: 'UNMEASURED', reason: 'NO_SCAN' } };
+/** A pm-5 answer: the same views without their box corners (the cameras then come from the outlines). */
+const withoutCorners = <T extends { views: readonly object[] }>(answer: T): T => ({ ...answer, views: answer.views.map((view) => ({ ...view, corners: undefined })) });
 
 describe('part 8b: the photos and the condition', () => {
   it('only FRONT, the diagonals and SIDE are fitted, each with its stored aspect; the condition needs a thin frame and two of them', () => {
@@ -55,63 +58,96 @@ describe('part 8b: the photos and the condition', () => {
     expect([...keys].filter((key) => !['type', 'additionalProperties', 'required', 'properties', 'items', 'enum', 'anyOf', 'description', 'minItems', 'maxItems'].includes(key))).toEqual([]);
     expect(keys.has('minimum') || keys.has('maximum')).toBe(false);
   });
+
+  it('pm-6: every view lists the box\'s corners by the names the fit reads, with no union type (structured outputs allow 16 in a schema)', () => {
+    const view = (PHOTO_FRAME_SCHEMA.properties.views as { items: { required: string[]; properties: { corners: { type: string; items: { required: string[]; properties: { name: { enum: string[] } } } } } } }).items;
+    expect(view.required).toEqual(['photo', 'side', 'outline', 'corners']);
+    expect(view.properties.corners.type).toBe('array');
+    expect(view.properties.corners.items.required).toEqual(['name', 'x', 'y']);
+    expect(view.properties.corners.items.properties.name.enum).toEqual([...BOX_CORNER_NAMES]);
+    let unions = 0;
+    const walk = (value: unknown) => {
+      if (Array.isArray(value)) value.forEach(walk);
+      else if (value && typeof value === 'object') {
+        if ('anyOf' in value || Array.isArray((value as { type?: unknown }).type)) unions++;
+        Object.values(value).forEach(walk);
+      }
+    };
+    walk(PHOTO_FRAME_SCHEMA);
+    expect(unions).toBeLessThanOrEqual(4);
+    // The parser takes the first of each name and leaves out unknown names and points far outside the photo.
+    const read = photoFrameAnswerOf({ bars: [], views: [{ photo: 0, side: 'NONE', outline: { left: 0, top: 0, right: 10, bottom: 10 }, corners: [{ name: 'leftBackFloor', x: 1, y: 2 }, { name: 'leftBackFloor', x: 9, y: 9 }, { name: 'middle', x: 1, y: 1 }, { name: 'rightBackTop', x: 1, y: 2500 }] }] })!;
+    expect(read.views[0]!.corners).toEqual([{ name: 'leftBackFloor', at: { x: 1, y: 2 } }]);
+  });
+
+  it('the lens: 26 mm equivalent is 0.75 of the long edge on a 3:4 photo (about 960 px on 1280), 0.85 on a square one', () => {
+    expect(focalOf(26, 0.75)).toBeCloseTo(0.751, 3);
+    expect(focalOf(26, 1)).toBeCloseTo(0.85, 2);
+  });
 });
 
-describe('part 8b: cameras and triangulation', () => {
-  it('a good two-and-three-view answer: FRONT and SIDE from their outlines, the diagonal from the bars, every corner within a few mm of the drawing', () => {
+describe('part 8b: cameras and triangulation (pinhole, from the box corners)', () => {
+  it('each camera from its box corners: yaw, pitch, roll and the lens recovered; every corner of the legs within a few mm of the drawing', () => {
     const fit = fitPhotoFrame(photoFrameAnswerOf(TABLE_PHOTO_FRAME_ANSWER)!, evidence());
     const cam = (photo: number) => fit.cameras.find((c) => c.photo === photo)!;
-    expect(cam(0)).toMatchObject({ slot: 'FRONT', yawDeg: 0, pitchDeg: 0, fit: 'OUTLINE' });
-    expect(cam(0).scale).toBeCloseTo(0.0005, 8);
-    expect(cam(2)).toMatchObject({ slot: 'SIDE', side: 'LEFT', yawDeg: -90, pitchDeg: 0, fit: 'OUTLINE' });
-    expect(cam(2).scale).toBeCloseTo(0.0008, 8);
-    expect(cam(1)).toMatchObject({ slot: 'DIAGONAL_LEFT', side: 'LEFT', fit: 'BARS' });
-    expect(Math.abs(cam(1).yawDeg + 45)).toBeLessThan(0.5);
-    expect(Math.abs(cam(1).pitchDeg)).toBeLessThan(0.5);
     expect(fit.unfit).toEqual([]);
+    expect(cam(0)).toMatchObject({ slot: 'FRONT', fit: 'CORNERS' });
+    expect(Math.abs(cam(0).yawDeg)).toBeLessThan(1);
+    expect(Math.abs(cam(0).pitchDeg - 25.6)).toBeLessThan(1);
+    expect(Math.abs(cam(0).focalMm - 26)).toBeLessThanOrEqual(2);
+    expect(cam(1)).toMatchObject({ slot: 'DIAGONAL_LEFT', side: 'LEFT', fit: 'CORNERS' });
+    expect(Math.abs(cam(1).yawDeg + 45)).toBeLessThan(1.5);
+    expect(Math.abs(cam(1).pitchDeg - 27.5)).toBeLessThan(1.5);
+    expect(Math.abs(Math.abs(cam(1).rollDeg) - 2)).toBeLessThan(1);
+    expect([28, 30]).toContain(cam(1).focalMm);
+    expect(cam(2)).toMatchObject({ slot: 'SIDE', side: 'LEFT', fit: 'CORNERS' });
+    expect(Math.abs(cam(2).yawDeg + 90)).toBeLessThan(1);
+    expect(Math.abs(cam(2).pitchDeg - 22.8)).toBeLessThan(1);
+    expect(fit.cameras.every((c) => c.cornerRmsMm! < 10)).toBe(true);
     const back = fit.bars.find((bar) => bar.bar === 'back_leg')!;
     const front = fit.bars.find((bar) => bar.bar === 'front_leg')!;
     expect(back).toMatchObject({ refused: null, photos: [0, 1, 2] });
     // The floor end is put on the floor and the top end against the top's underside (both named by the answer: the bar's
     // centre one radius, 12 mm, below it), each within mm of the drawing.
-    near(back.corners![0]!, { x: 60, y: 0, z: 60 }, 2);
-    near(back.corners![1]!, { x: 200, y: 708, z: 160 }, 2);
-    near(front.corners![0]!, { x: 60, y: 0, z: 930 }, 2);
-    near(front.corners![1]!, { x: 200, y: 708, z: 830 }, 2);
+    near(back.corners![0]!, { x: 60, y: 0, z: 60 }, 6);
+    near(back.corners![1]!, { x: 200, y: 708, z: 160 }, 6);
+    near(front.corners![0]!, { x: 60, y: 0, z: 930 }, 6);
+    near(front.corners![1]!, { x: 200, y: 708, z: 830 }, 6);
     expect(back.corners![0]!.y).toBe(0);
     expect(back.corners![1]!.y).toBe(708);
-    // The floor end was already on the floor (a move under 0.05 mm is not noted); the top end moved 12 mm.
-    expect(back.snapped.map((s) => [s.end, s.onto])).toEqual([['to', 'part top']]);
-    expect(Math.abs(back.snapped[0]!.mm - 12)).toBeLessThan(2);
-    expect(back.maxErrorMm!).toBeLessThan(5);
+    expect(back.snapped.map((s) => s.onto)).toContain('part top');
+    expect(back.maxErrorMm!).toBeLessThan(10);
     // Part 8's language: named points and straight bars between them.
     expect(fit.answer.bars.map((bar) => [bar.id, bar.from, bar.to, bar.mirror])).toEqual([['front_leg', 'pt1_0', 'pt1_1', 'x'], ['back_leg', 'pt2_0', 'pt2_1', 'x']]);
     expect(fit.answer.refused).toBeUndefined();
   });
 
-  it('a fitted camera projects the drawing\'s points where the hand formulas put them', () => {
+  it('a fitted camera projects the drawing\'s points where the independent projection puts them (within 2 of 1000)', () => {
     const fit = fitPhotoFrame(photoFrameAnswerOf(TABLE_PHOTO_FRAME_ANSWER)!, evidence());
-    const front = fit.cameras.find((c) => c.photo === 0)!;
-    const p = projectPoint(front, { x: 200, y: 720, z: 160 }, box);
-    // FRONT: x → 0.5·x + 50 = 150, y → 690 − 0.5·y = 330 (of 1000).
-    expect(p.X * 1000).toBeCloseTo(150, 6);
-    expect(p.Y * 1000).toBeCloseTo(330, 6);
-    const side = fit.cameras.find((c) => c.photo === 2)!;
-    const q = projectPoint(side, { x: 60, y: 0, z: 930 }, box);
-    expect(q.X * 1000).toBeCloseTo(848, 6);
-    expect(q.Y * 1000).toBeCloseTo(804, 6);
+    for (const photo of [0, 1, 2]) {
+      const cam = fit.cameras.find((c) => c.photo === photo)!;
+      for (const p of [{ x: 200, y: 720, z: 160 }, { x: 1740, y: 0, z: 930 }, { x: 900, y: 760, z: 495 }]) {
+        const seen = tablePhotoPoint(photo, p);
+        const at = projectPoint(cam, p);
+        expect(Math.abs(at.X * 1000 - seen.x), `photo ${photo} x`).toBeLessThan(2);
+        expect(Math.abs(at.Y * 1000 - seen.y), `photo ${photo} y`).toBeLessThan(2);
+      }
+    }
   });
 
-  it('triangulation needs two photos and reports each photo\'s error in mm', () => {
-    const front: PhotoCamera = { photo: 0, slot: 'FRONT', side: 'NONE', yawDeg: 0, pitchDeg: 0, scale: 0.0005, tx: 0.5, ty: 0.5, aspect: 1, fit: 'OUTLINE' };
-    const side: PhotoCamera = { photo: 2, slot: 'SIDE', side: 'LEFT', yawDeg: -90, pitchDeg: 0, scale: 0.0008, tx: 0.5, ty: 0.5, aspect: 1, fit: 'OUTLINE' };
-    expect(triangulate([{ cam: front, seen: { X: 0.15, Y: 0.33 } }], box)).toBeNull();
-    const t = triangulate([{ cam: front, seen: { X: 0.15, Y: 0.33 } }, { cam: side, seen: { X: 0.232, Y: 0.228 } }], box)!;
-    near(t.point, { x: 200, y: 720, z: 160 }, 0.01);
-    expect(Math.max(...t.errors.map((e) => e.mm))).toBeLessThan(0.01);
-    // The side photo puts the point 100 mm lower (0.08 of its height at 0.0008 a mm): the two photos split the difference.
-    const off = triangulate([{ cam: front, seen: { X: 0.15, Y: 0.33 } }, { cam: side, seen: { X: 0.232, Y: 0.308 } }], box)!;
-    expect(Math.max(...off.errors.map((e) => e.mm))).toBeGreaterThan(30);
+  it('triangulation needs two photos from different directions and reports each photo\'s error in mm at the point\'s depth', () => {
+    const fit = fitPhotoFrame(photoFrameAnswerOf(TABLE_PHOTO_FRAME_ANSWER)!, evidence());
+    const [front, side] = [fit.cameras.find((c) => c.photo === 0)!, fit.cameras.find((c) => c.photo === 2)!];
+    const seen = (photo: number, p: { x: number; y: number; z: number }) => { const q = tablePhotoPoint(photo, p); return { X: q.x / 1000, Y: q.y / 1000 }; };
+    const p = { x: 200, y: 720, z: 160 };
+    expect(triangulate([{ cam: front, seen: seen(0, p) }])).toBeNull();
+    expect(triangulate([{ cam: front, seen: seen(0, p) }, { cam: { ...front, photo: 5 }, seen: seen(0, p) }])).toBeNull();
+    const t = triangulate([{ cam: front, seen: seen(0, p) }, { cam: side, seen: seen(2, p) }])!;
+    near(t.point, p, 6);
+    expect(Math.max(...t.errors.map((e) => e.mm))).toBeLessThan(5);
+    // The side photo puts the point 340 mm lower: the two photos cannot agree.
+    const off = triangulate([{ cam: front, seen: seen(0, p) }, { cam: side, seen: seen(2, { ...p, y: 380 }) }])!;
+    expect(Math.max(...off.errors.map((e) => e.mm))).toBeGreaterThan(54);
   });
 });
 
@@ -124,7 +160,10 @@ describe('part 8b: the assembly (the four cases the owner asked for)', () => {
     expect(photoFrameNoneOf(assembly)).toBeNull();
     const record = photoFrameRecordOf(assembly, evidence(), false, 4);
     expect(record).toMatchObject({ schemaVersion: 1, applied: true, source: 'PHOTOS', fixed: false, pieces: 4, feet: 0, feetAt: [], missedFeet: [], refused: [], removed: ['leg'] });
-    expect((record as unknown as { photos: { cameras: unknown[]; toleranceMm: number } }).photos).toMatchObject({ toleranceMm: 54, cameras: [expect.objectContaining({ photo: 0, fit: 'OUTLINE' }), expect.objectContaining({ photo: 2 }), expect.objectContaining({ photo: 1, fit: 'BARS' })] });
+    const photos = (record as unknown as { photos: { cameras: { photo: number; fit: string; distanceMm: number; focalMm: number; rollDeg: number; cornerRmsMm: number }[]; toleranceMm: number } }).photos;
+    expect(photos).toMatchObject({ toleranceMm: 54, cameras: [expect.objectContaining({ photo: 0, fit: 'CORNERS' }), expect.objectContaining({ photo: 1, fit: 'CORNERS' }), expect.objectContaining({ photo: 2, fit: 'CORNERS' })] });
+    // Photo 0 stands 2.74 m from the box's centre.
+    expect(Math.abs(photos.cameras[0]!.distanceMm - 2744)).toBeLessThan(60);
     // The check thread, given no scan, says UNMEASURED; the frame layer makes the row true from the record.
     const table = withFrameRows(tableOfRows([unmeasuredRow]), { record, framePresent: true });
     expect(table.rows.find((row) => row.code === 'FRAME_UNMEASURED')).toMatchObject({ level: 'OK', detail: { outcome: 'MEASURED', source: 'PHOTOS' } });
@@ -133,7 +172,7 @@ describe('part 8b: the assembly (the four cases the owner asked for)', () => {
     expect(withFrameRows(tableOfRows([]), { record, framePresent: true }).rows.find((row) => row.code === 'FRAME_UNMEASURED')).toMatchObject({ level: 'OK' });
   });
 
-  it('a good TWO-view answer (front and side only): no diagonal needed; the corners within mm, nothing to send back', () => {
+  it('a good TWO-view answer (front and side only): the corners within mm, nothing to send back', () => {
     const two = {
       ...TABLE_PHOTO_FRAME_ANSWER,
       views: [TABLE_PHOTO_VIEWS[0]!, TABLE_PHOTO_VIEWS[2]!],
@@ -142,54 +181,51 @@ describe('part 8b: the assembly (the four cases the owner asked for)', () => {
     const assembly = assemblePhotoFrame(two, evidence(), TABLE_DRAFT, {});
     expect(assembly.fit.cameras.map((cam) => cam.photo)).toEqual([0, 2]);
     expect(assembly.fit.bars.map((bar) => [bar.bar, bar.photos, bar.refused])).toEqual([['front_leg', [0, 2], null], ['back_leg', [0, 2], null]]);
-    near(assembly.fit.bars[1]!.corners![1]!, { x: 200, y: 708, z: 160 }, 2);
-    near(assembly.fit.bars[0]!.corners![0]!, { x: 60, y: 0, z: 930 }, 2);
+    near(assembly.fit.bars[1]!.corners![1]!, { x: 200, y: 708, z: 160 }, 6);
+    near(assembly.fit.bars[0]!.corners![0]!, { x: 60, y: 0, z: 930 }, 6);
     expect(assembly).toMatchObject({ ok: true, buildable: true, oneView: false, floorContacts: 4, problems: [] });
   });
 
-  it('two views, front and diagonal only: the diagonal fitted from its outline places the bars within the tolerance', () => {
-    const two = {
+  it('a pm-5 answer (outlines, no corners) still assembles: FRONT and SIDE from their outlines place the legs within the tolerance', () => {
+    const two = withoutCorners({
       ...TABLE_PHOTO_FRAME_ANSWER,
-      views: [TABLE_PHOTO_VIEWS[0]!, TABLE_PHOTO_VIEWS[1]!],
-      bars: TABLE_PHOTO_FRAME_ANSWER.bars.map((bar) => ({ ...bar, traces: bar.traces.filter((trace) => trace.photo !== 2) })),
-    };
+      views: [TABLE_PHOTO_VIEWS[0]!, TABLE_PHOTO_VIEWS[2]!],
+      bars: TABLE_PHOTO_FRAME_ANSWER.bars.map((bar) => ({ ...bar, traces: bar.traces.filter((trace) => trace.photo !== 1) })),
+    });
     const assembly = assemblePhotoFrame(two, evidence(), TABLE_DRAFT, {});
-    const diagonal = assembly.fit.cameras.find((cam) => cam.photo === 1)!;
-    expect(diagonal.fit).toBe('OUTLINE');
-    expect(Math.abs(diagonal.yawDeg + 45)).toBeLessThan(5);
+    expect(assembly.fit.cameras.map((cam) => [cam.photo, cam.fit, cam.yawDeg, cam.focalMm])).toEqual([[0, 'OUTLINE', 0, 26], [2, 'OUTLINE', -90, 26]]);
+    expect(Math.abs(assembly.fit.cameras[0]!.pitchDeg - 25.6)).toBeLessThan(2);
     expect(assembly.fit.bars.every((bar) => bar.refused === null)).toBe(true);
-    // Depth now comes from the diagonal alone: within 40 mm of the drawing (its yaw is read from the outline's aspect).
-    near(assembly.fit.bars[1]!.corners![0]!, { x: 60, y: 0, z: 60 }, 40);
-    near(assembly.fit.bars[0]!.corners![0]!, { x: 60, y: 0, z: 930 }, 40);
+    near(assembly.fit.bars[1]!.corners![1]!, { x: 200, y: 708, z: 160 }, 30);
+    near(assembly.fit.bars[0]!.corners![0]!, { x: 60, y: 0, z: 930 }, 30);
     expect(assembly.buildable).toBe(true);
+    // The diagonal of a pm-5 answer is fitted from its outline too (its yaw pulled towards 45°), never from the bars.
+    const three = assemblePhotoFrame(withoutCorners(TABLE_PHOTO_FRAME_ANSWER), evidence(), TABLE_DRAFT, {});
+    expect(three.fit.cameras.find((cam) => cam.photo === 1)).toMatchObject({ fit: 'OUTLINE', cornerRmsMm: null });
   });
 
   it('a rail between the two mirrored back legs ends on the traced leg and on its mirror twin: both ends joined, nothing sent back', () => {
-    // At y = 360 the back leg passes (130, 360, 110); its twin (1670, 360, 110). Through the three cameras: FRONT (115, 510) and
-    // (885, 510); DIAGONAL (173, 508) and (609, 508); SIDE (192, 516) for both ends.
+    // At y = 360 the back leg passes (130, 360, 110); its twin (1670, 360, 110).
+    const ends = [{ x: 130, y: 360, z: 110 }, { x: 1670, y: 360, z: 110 }];
     const rail = {
       id: 'back_rail', mirror: 'none', radius: null, straight: true, bends: [], fromMeets: 'bar back_leg', toMeets: 'bar back_leg', why: 'a rail between the back legs',
-      traces: [
-        { photo: 0, points: [{ x: 115, y: 510 }, { x: 885, y: 510 }] },
-        { photo: 1, points: [{ x: 173, y: 508 }, { x: 609, y: 508 }] },
-        { photo: 2, points: [{ x: 192, y: 516 }, { x: 192, y: 516 }] },
-      ],
+      traces: [0, 1, 2].map((photo) => ({ photo, points: ends.map((p) => tablePhotoPoint(photo, p)) })),
     };
     const assembly = assemblePhotoFrame({ ...TABLE_PHOTO_FRAME_ANSWER, bars: [...TABLE_PHOTO_FRAME_ANSWER.bars, rail] }, evidence(), TABLE_DRAFT, {});
     const fitted = assembly.fit.bars.find((bar) => bar.bar === 'back_rail')!;
-    expect(fitted.snapped.map((s) => [s.end, s.onto])).toEqual([['from', 'bar back_leg'], ['to', 'bar back_leg']]);
-    near(fitted.corners![1]!, { x: 1670, y: 360, z: 110 }, 5);
+    expect(fitted.refused).toBeNull();
+    expect(fitted.corners![0]!.x).toBeLessThan(200);
+    near(fitted.corners![1]!, { x: 1670, y: 360, z: 110 }, 8);
     expect(assembly.problems).toEqual([]);
     expect(assembly.connections.dangling).toEqual([]);
     expect(assembly.ok).toBe(true);
   });
 
-  it('a U bar on each side (the db check\'s case): the diagonal falls back to its outline, the fit still agrees, four floor contacts, nothing to send back', () => {
+  it('a U bar on each side (the db check\'s case): the fit agrees, four floor contacts, nothing to send back', () => {
     const assembly = assemblePhotoFrame(TABLE_PHOTO_U_ANSWER, evidence(), TABLE_DRAFT, {});
-    expect(assembly.fit.cameras.find((cam) => cam.photo === 1)).toMatchObject({ fit: 'OUTLINE', side: 'LEFT' });
-    expect(Math.abs(assembly.fit.cameras.find((cam) => cam.photo === 1)!.yawDeg + 45)).toBeLessThan(3);
+    expect(assembly.fit.cameras.find((cam) => cam.photo === 1)).toMatchObject({ fit: 'CORNERS', side: 'LEFT' });
     expect(assembly.fit.bars[0]).toMatchObject({ bar: 'side_u', refused: null, photos: [0, 1, 2] });
-    expect(assembly.fit.bars[0]!.maxErrorMm!).toBeLessThan(20);
+    expect(assembly.fit.bars[0]!.maxErrorMm!).toBeLessThan(10);
     expect(assembly).toMatchObject({ ok: true, floorContacts: 4, problems: [] });
     expect(assembly.connections.dangling).toEqual([]);
   });
@@ -248,6 +284,7 @@ describe('part 8b: the other checks', () => {
     expect(invalid.build.refused).toEqual([expect.objectContaining({ id: 'back_leg', code: 'TRACE_INVALID' })]);
     const range = assemblePhotoFrame({ ...TABLE_PHOTO_FRAME_ANSWER, bars: [{ ...TABLE_PHOTO_FRAME_ANSWER.bars[1]!, traces: [{ photo: 0, points: [{ x: 80, y: 1690 }, { x: 150, y: 330 }] }, TABLE_BACK_LEG_TRACES[2]!] }] }, evidence(), TABLE_DRAFT, {});
     expect(range.build.refused.map((r) => r.code)).toEqual(['TRACE_INVALID']);
+    expect(range.build.refused[0]!.why).toContain('not in pixels');
     // A trace on the close-up does not count as a photo; the bar is then one view.
     const closeup = assemblePhotoFrame({ ...TABLE_PHOTO_FRAME_ANSWER, bars: [{ ...TABLE_PHOTO_FRAME_ANSWER.bars[1]!, traces: [TABLE_BACK_LEG_TRACES[0]!, { ...TABLE_BACK_LEG_TRACES[2]!, photo: 3 }] }] }, evidence(), TABLE_DRAFT, {});
     expect(closeup.build.refused.map((r) => r.code)).toEqual(['ONE_VIEW']);
@@ -259,7 +296,7 @@ describe('part 8b: the other checks', () => {
     expect(assembly.problems).toEqual(expect.arrayContaining([expect.stringContaining('names part nothing_here, which is not in the model')]));
     const far = { ...TABLE_PHOTO_FRAME_ANSWER, bars: TABLE_PHOTO_FRAME_ANSWER.bars.map((bar) => ({ ...bar, fromMeets: 'bar nowhere', toMeets: 'floor' })) };
     const farAssembly = assemblePhotoFrame(far, evidence(), TABLE_DRAFT, {});
-    expect(farAssembly.problems).toEqual(expect.arrayContaining([expect.stringMatching(/its to end is 720 mm from floor \(at most 54 mm/)]));
+    expect(farAssembly.problems).toEqual(expect.arrayContaining([expect.stringMatching(/its to end is 7[12]\d mm from floor \(at most 54 mm/)]));
   });
 
   it('a bar through a part is told to the fix', () => {
@@ -275,5 +312,128 @@ describe('part 8b: the other checks', () => {
     expect(safe).toMatchObject({ threw: true, buildable: false });
     expect(photoFrameNoneOf(safe)).toBe('NO_BARS');
     expect(TABLE_PHOTO_VIEWS).toHaveLength(3);
+  });
+});
+
+// ------------------------------------------------------------------------------- hand-held photos of a chair, 1 to 2 m away
+
+/**
+ * The first paid trial's case in synthetic form: a chair-sized box (820 × 700 × 800 mm) in three 3:4 portrait photos taken by
+ * hand from 1.4 to 1.8 m, looking down 23 to 38°, with a little roll and lenses 10 % either side of the 26 mm prior. A bent
+ * leg (three corners) and a straight low rail, nothing snapped (no end names what it meets).
+ */
+describe('part 8b: hand-held perspective photos of a chair (synthetic)', () => {
+  const chair = { width: 820, depth: 700, height: 800 };
+  const aspect = 0.75;
+  const target = { x: 410, y: 350, z: 350 };
+  const cameras: FixtureCamera[] = [
+    // FRONT: 1.61 m, pitch 29.7°, yaw 0.8°, a 23.4 mm lens (−10 %).
+    { eye: { x: 430, y: 1150, z: 1750 }, target, focalMm: 23.4, rollDeg: 0 },
+    // DIAGONAL_LEFT: 1.80 m, pitch 38°, yaw −45°, 28.6 mm (+10 %), roll −3°.
+    { eye: { x: -590, y: 1455, z: 1350 }, target, focalMm: 28.6, rollDeg: -3 },
+    // SIDE from the right: 1.41 m, pitch 22.9°, yaw +90°, 26 mm, roll 1.5°.
+    { eye: { x: 1710, y: 900, z: 350 }, target, focalMm: 26, rollDeg: 1.5 },
+  ];
+  const truth = { pitch: [29.7, 38, 22.9], yaw: [0.8, -45, 90] };
+  const leg = [{ x: 120, y: 0, z: 600 }, { x: 200, y: 380, z: 520 }, { x: 250, y: 700, z: 120 }];
+  const rail = [{ x: 120, y: 150, z: 600 }, { x: 700, y: 150, z: 600 }];
+  const traceOf = (points: typeof leg, photos = [0, 1, 2]) => photos.map((photo) => ({ photo, points: points.map((p) => lookAtPoint(cameras[photo]!, p, aspect)) }));
+  const bar = (id: string, points: typeof leg, traces = traceOf(points)) => ({ id, mirror: 'none', radius: null, straight: points.length === 2, bends: points.slice(1, -1).map(() => null), fromMeets: '', toMeets: '', traces, why: id });
+  const answerOf = (bars: ReturnType<typeof bar>[], sides = ['NONE', 'LEFT', 'RIGHT']) => ({
+    topology: 'a bent leg and a low rail', questions: [], uncertain: [], bars,
+    views: cameras.map((cam, photo) => lookAtView(photo, sides[photo]!, cam, chair, aspect)),
+  });
+  const chairBox = { width: 820, depth: 700, height: 800 };
+  const chairEvidence = (slots = ['FRONT', 'DIAGONAL_LEFT', 'SIDE']) =>
+    photoFrameEvidenceOf(TABLE_DRAFT, chairBox, photoFrameViewsOf({ slots, frames: slots.map(() => ({ width: 960, height: 1280 })) }, [0, 1, 2]))!;
+
+  it('every trace and box corner of the case is inside the photo (the case is a fair one)', () => {
+    const answer = answerOf([bar('leg', leg), bar('rail', rail)]);
+    const values = [...answer.bars.flatMap((b) => b.traces.flatMap((t) => t.points)), ...answer.views.flatMap((v) => v.corners)].flatMap((p) => [p.x, p.y]);
+    expect(Math.min(...values)).toBeGreaterThanOrEqual(0);
+    expect(Math.max(...values)).toBeLessThanOrEqual(1000);
+  });
+
+  it('pitch, roll, yaw and the lens are recovered from the corners; the bars are placed within the tolerance of the drawing', () => {
+    const fit = fitPhotoFrame(photoFrameAnswerOf(answerOf([bar('leg', leg), bar('rail', rail)]))!, chairEvidence());
+    expect(fit.unfit).toEqual([]);
+    expect(fit.lines).toEqual([]);
+    for (const [photo, cam] of fit.cameras.map((c) => [c.photo, c] as const)) {
+      expect(Math.abs(cam.pitchDeg - truth.pitch[photo]!), `photo ${photo} pitch ${cam.pitchDeg}`).toBeLessThan(1.5);
+      expect(Math.abs(cam.yawDeg - truth.yaw[photo]!), `photo ${photo} yaw ${cam.yawDeg}`).toBeLessThan(1.5);
+      expect(cam.fit).toBe('CORNERS');
+    }
+    expect(Math.abs(Math.abs(fit.cameras.find((c) => c.photo === 1)!.rollDeg) - 3)).toBeLessThan(1);
+    const tol = photoFrameToleranceMm(chairBox);
+    for (const [index, points] of [leg, rail].entries()) {
+      const placed = fit.bars[index]!;
+      expect(placed.refused, placed.bar).toBeNull();
+      expect(placed.maxErrorMm!).toBeLessThan(tol / 2);
+      placed.corners!.forEach((p, k) => near(p, points[k]!, 12));
+    }
+  });
+
+  it('box corners placed by eye (each off by up to 12 of 1000, a fixed pattern) still give cameras that place the bars within the tolerance', () => {
+    const answer = answerOf([bar('leg', leg), bar('rail', rail)]);
+    const wobble = [[9, -6], [-12, 4], [5, 11], [-7, -10], [12, 3], [-4, 8], [6, -12], [-10, -5]];
+    const noisy = { ...answer, views: answer.views.map((view) => ({ ...view, corners: view.corners.map((p, i) => ({ name: p.name, x: p.x + wobble[(i + view.photo) % 8]![0]!, y: p.y + wobble[(i + 3 * view.photo) % 8]![1]! })) })) };
+    const fit = fitPhotoFrame(photoFrameAnswerOf(noisy)!, chairEvidence());
+    expect(fit.unfit).toEqual([]);
+    expect(fit.cameras.every((cam) => Math.abs(cam.pitchDeg - truth.pitch[cam.photo]!) < 2.5 && Math.abs(cam.yawDeg - truth.yaw[cam.photo]!) < 2.5)).toBe(true);
+    for (const [index, points] of [leg, rail].entries()) {
+      expect(fit.bars[index]!.refused).toBeNull();
+      expect(fit.bars[index]!.maxErrorMm!).toBeLessThan(photoFrameToleranceMm(chairBox));
+      fit.bars[index]!.corners!.forEach((p, k) => near(p, points[k]!, 20));
+    }
+  });
+
+  it('the same answer at 1 m (wide-angle distortion of the box at its strongest) still places the bars', () => {
+    const close = cameras.map((cam) => ({ ...cam, eye: { x: target.x + (cam.eye.x - target.x) * 0.62, y: target.y + (cam.eye.y - target.y) * 0.62, z: target.z + (cam.eye.z - target.z) * 0.62 } }));
+    const answer = {
+      ...answerOf([]),
+      views: close.map((cam, photo) => lookAtView(photo, ['NONE', 'LEFT', 'RIGHT'][photo]!, cam, chair, aspect)),
+      bars: [leg, rail].map((points, i) => bar(i ? 'rail' : 'leg', points, [0, 1, 2].map((photo) => ({ photo, points: points.map((p) => lookAtPoint(close[photo]!, p, aspect)) })))),
+    };
+    const fit = fitPhotoFrame(photoFrameAnswerOf(answer)!, chairEvidence());
+    expect(fit.cameras.map((c) => Math.round(Math.hypot(c.at.x - 410, c.at.y - 400, c.at.z - 350) / 100) / 10).every((m) => m >= 0.8 && m <= 1.2)).toBe(true);
+    expect(fit.bars.map((b) => b.refused)).toEqual([null, null]);
+    fit.bars[0]!.corners!.forEach((p, k) => near(p, leg[k]!, 12));
+  });
+
+  it('a photo whose slot is wrong (a front photo filed as SIDE) is not fitted, and a bar seen in it and one other is ONE_VIEW', () => {
+    const answer = answerOf([bar('leg', leg, traceOf(leg, [0, 1]))]);
+    const fit = fitPhotoFrame(photoFrameAnswerOf(answer)!, chairEvidence(['SIDE', 'DIAGONAL_LEFT', 'FRONT']));
+    expect(fit.unfit).toEqual(expect.arrayContaining([0]));
+    expect(fit.lines.join('\n')).toMatch(/photo 0: its box corners put the camera at \d+° round from the front, which is not a side photo/);
+    expect(fit.bars[0]!.refused).toBe('ONE_VIEW');
+  });
+
+  it('a trace filed under the wrong photo, and traces of another bar, are refused VIEWS_DISAGREE', () => {
+    const swapped = traceOf(leg).map((trace) => (trace.photo === 1 ? { ...trace, photo: 2 } : trace.photo === 2 ? { ...trace, photo: 1 } : trace));
+    const wrongPhoto = fitPhotoFrame(photoFrameAnswerOf(answerOf([bar('leg', leg, swapped)]))!, chairEvidence());
+    expect(wrongPhoto.bars[0]!.refused).toBe('VIEWS_DISAGREE');
+    const mixed = [...traceOf(leg, [0, 2]), ...traceOf([rail[0]!, { x: 500, y: 150, z: 600 }, rail[1]!], [1])];
+    const otherBar = fitPhotoFrame(photoFrameAnswerOf(answerOf([bar('leg', leg, mixed)]))!, chairEvidence());
+    expect(otherBar.bars[0]!.refused).toBe('VIEWS_DISAGREE');
+    expect(otherBar.bars[0]!.maxErrorMm!).toBeGreaterThan(photoFrameToleranceMm(chairBox));
+  });
+
+  it('a side photo whose side is named wrong (the trial\'s fix said LEFT for a photo of the right side): the corners fix the camera, the contradiction is told', () => {
+    const fit = fitPhotoFrame(photoFrameAnswerOf(answerOf([bar('leg', leg), bar('rail', rail)], ['NONE', 'LEFT', 'LEFT']))!, chairEvidence());
+    expect(fit.unfit).toEqual([]);
+    expect(fit.cameras.find((c) => c.photo === 2)).toMatchObject({ fit: 'CORNERS', side: 'LEFT' });
+    expect(Math.abs(fit.cameras.find((c) => c.photo === 2)!.yawDeg - 90)).toBeLessThan(1.5);
+    expect(fit.lines).toEqual([expect.stringMatching(/^photo 2: you said it shows the left side, but its box corners put the camera on the right side \(90° round from the front\)/)]);
+    expect(fit.bars.map((b) => b.refused)).toEqual([null, null]);
+  });
+
+  it('box corners named left for right in one photo do not give that photo a camera on the wrong side silently', () => {
+    const answer = answerOf([bar('leg', leg), bar('rail', rail)]);
+    const swap = (name: string) => (name.startsWith('left') ? name.replace('left', 'right') : name.replace('right', 'left'));
+    const mislabelled = { ...answer, views: answer.views.map((view) => (view.photo === 1 ? { ...view, corners: view.corners.map((p) => ({ ...p, name: swap(p.name) })) } : view)) };
+    const fit = fitPhotoFrame(photoFrameAnswerOf(mislabelled)!, chairEvidence());
+    // Either the photo is not fitted, or the camera it gets contradicts its slot's side and is told; never a quiet camera.
+    const told = fit.unfit.includes(1) || fit.lines.some((line) => line.startsWith('photo 1:'));
+    expect(told).toBe(true);
   });
 });

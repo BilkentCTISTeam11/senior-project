@@ -33,7 +33,7 @@ export class MemoryRunStore {
   roundTasks: string[] = [];
   work: Record<string, unknown> | null = null;
   scanMeasure: Record<string, unknown> | null = null;
-  /** The prompt version the run was enrolled with (part 8b: `pm-5` lets the frame layer run against the photos). */
+  /** The prompt version the run was enrolled with (part 8b: `pm-6` lets the frame layer run against the photos). */
   promptVersion = 'pm-test';
   worker = { tries: 0, done: false, failureCode: null as string | null, deadlinePassed: false };
   failureCode: string | null = null;

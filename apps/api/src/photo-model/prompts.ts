@@ -743,10 +743,36 @@ const photoBar = {
     why: { type: 'string', description: 'One line: what the bar is and what it meets at each end.' },
   },
 };
+/**
+ * pm-6 (after part 8b's first paid trial): where the measured box's eight corners appear in a photo; the program fits the
+ * photo's camera (angle, roll, distance, lens) to them. Named as `BOX_CORNER_NAMES` in `frame-photos.ts`.
+ */
+const PHOTO_BOX_CORNERS = [
+  ['leftBackFloor', 'left (x = 0), back (z = 0), on the floor'], ['rightBackFloor', 'right (x = W), back, on the floor'],
+  ['leftFrontFloor', 'left, front (z = D), on the floor'], ['rightFrontFloor', 'right, front, on the floor'],
+  ['leftBackTop', 'left, back, at the top (y = H)'], ['rightBackTop', 'right, back, at the top'],
+  ['leftFrontTop', 'left, front, at the top'], ['rightFrontTop', 'right, front, at the top'],
+] as const;
+// A list of named points, not an object of nullable points: no union type (structured outputs allow 16 in a whole schema,
+// and each costs compilation; a schema refused as too complex pauses claims).
+const photoBoxCorners = {
+  type: 'array',
+  items: {
+    type: 'object',
+    additionalProperties: false,
+    required: ['name', 'x', 'y'],
+    properties: {
+      name: { type: 'string', enum: PHOTO_BOX_CORNERS.map(([name]) => name), description: `Which corner: ${PHOTO_BOX_CORNERS.map(([name, where]) => `${name} (${where})`).join('; ')}.` },
+      x: { type: 'integer', description: `0 to 1000: ${PHOTO_POINT_TEXT}.` },
+      y: { type: 'integer', description: '0 to 1000, from the top edge down.' },
+    },
+  },
+  description: 'The measured box (W × D × H as stated, standing on the floor and holding the whole product) as this photo shows it: each of its eight corners where it appears, even when the product hides it or it is in the air beside the product; leave out only a corner outside the photo. Left is x = 0 as you face the front.',
+};
 const photoView = {
   type: 'object',
   additionalProperties: false,
-  required: ['photo', 'side', 'outline'],
+  required: ['photo', 'side', 'outline', 'corners'],
   properties: {
     photo: { type: 'integer', description: 'The photo\'s number ("Photo n").' },
     side: { type: 'string', enum: ['NONE', 'LEFT', 'RIGHT'], description: 'Which side of the product the photo shows besides or instead of its front: "NONE" for a straight front photo; for a diagonal or side photo "LEFT" (the box\'s left face, x = 0, as you face the front) or "RIGHT".' },
@@ -762,6 +788,7 @@ const photoView = {
       },
       description: 'The rectangle the whole product fills in this photo, legs and feet included; nothing around it.',
     },
+    corners: photoBoxCorners,
   },
 };
 export const PHOTO_FRAME_SCHEMA = {
@@ -833,7 +860,7 @@ export function photoFrameTask(input: PhotoFrameTaskInput): string {
       '- A bar runs from its from end through its bends to its to end. A piece that is bent is one bar with its bends, not several bars: the program rounds each bend with the radius you give.',
       '- Trace every bar in every listed photo that shows it, at least two. Every trace of a bar lists the same corners in the same order (from end, each bend, to end); write null for a corner a photo does not show (hidden behind a part, outside the photo). A corner shown in fewer than two of the listed photos cannot be measured, and the bar is not built.',
       `- Trace the same physical bar in every photo: with mirror "x", choose one side (for example the bar on the box's left, x = 0) and trace that one everywhere. The program compares the photos: where they disagree by more than ${input.toleranceMm} mm the bar is not built, and you are told by how much.`,
-      '- For each listed photo you traced in, give the outline of the whole product in it, and which side it shows. The program uses the outline to fit the photo to the measured box.',
+      '- For each listed photo you traced in, give which side it shows, the outline of the whole product in it, and where the eight corners of the measured box appear in it. The box is W × D × H as stated, stands on the floor and holds the whole product; its corners are named by the faces they join: left (x = 0) or right (x = W) as you face the front, back (z = 0) or front (z = D), floor (y = 0) or top (y = H). Place every corner where it would appear, also one the product hides or one in the air beside the product; leave out only a corner outside the photo. The program fits each photo\'s camera (its angle, height, distance and lens: the photos are often taken by hand, from above and close) to these corners and the stated size, so place them with care, the four on the floor first: they lie on the floor plane, under the product\'s outermost points.',
       '- Say what each end touches (fromMeets, toMeets): the floor, a part or a ring from the list below, or another bar. The program joins an end to what you name when the photos put it within the tolerance of it, and measures every end after building; an end more than 10 mm from everything is sent back.',
       '- A piece that reaches the floor is a leg. Every bar is in the frame\'s material at its usual radius unless you give a radius.',
     ].join('\n'),
@@ -853,7 +880,7 @@ export const photoFrameFixTask = (frame: string, answer: unknown, dangling: read
     ...(dangling.length ? [`The program built your frame and measured it. These ends of bars are not joined as they must be (the gap is between the surfaces, in mm; anything over 10 mm is in the air):\n${dangling.map((d) => `- ${d.bar}.${d.end} at (${d.point.x}, ${d.point.y}, ${d.point.z}): ${d.problem ?? `nearest ${d.nearest}, ${d.gap} mm away`}`).join('\n')}`] : []),
     ...(lines.length ? [`What else the program found:\n${lines.map((line) => `- ${line}`).join('\n')}`] : []),
     `Your frame:\n${JSON.stringify(answer)}`,
-    'Answer with the same JSON object, the whole frame again, with every bar placed, every end joined to what holds it and the counts as stated. Change only what that needs, unless the photos show that something else is wrong too. Photos that disagree on a bar usually mean that a trace follows another bar (the twin on the far side, a bar behind it) or a corner listed in another order: look again at each photo. A bar seen in only one listed photo needs a second one; if no second photo shows it, keep its one trace and ask about it in "questions": the program then keeps the current frame and marks it as not measured. Never leave out a bar the photos show.',
+    `Answer with the same JSON object, the whole frame again, with every bar placed, every end joined to what holds it and the counts as stated. Every point, corner and outline is written as in the task: ${PHOTO_POINT_TEXT}; never in pixels. Change only what that needs, unless the photos show that something else is wrong too. A photo the program could not fit usually has a box corner under the wrong name (left is x = 0 as you face the front) or placed on the product instead of on the box. Photos that disagree on a bar usually mean that a trace follows another bar (the twin on the far side, a bar behind it) or a corner listed in another order: look again at each photo. A bar seen in only one listed photo needs a second one; if no second photo shows it, keep its one trace and ask about it in "questions": the program then keeps the current frame and marks it as not measured. Never leave out a bar the photos show.`,
   ].join('\n\n');
 
 /**

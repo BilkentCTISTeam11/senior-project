@@ -52,8 +52,8 @@ function setup(options: { script?: AiStep[]; frameFromPhotos?: boolean } = {}) {
   const store = new MemoryRunStore({ productId: randomUUID(), vendorId: VENDOR, evidenceId: randomUUID(), scanAssetId: null });
   // A usable scan measure on the row (a run stored before rule 32(f)): never read.
   store.scanMeasure = TABLE_SCAN_ROW;
-  // Part 8b: a run started with the flag on is enrolled with pm-5 (`photoModelPromptVersion`).
-  if (options.frameFromPhotos) store.promptVersion = 'pm-5';
+  // Part 8b: a run started with the flag on is enrolled with pm-6 (`photoModelPromptVersion`).
+  if (options.frameFromPhotos) store.promptVersion = 'pm-6';
   const world: FakeWorld = {
     product: { id: store.ids.productId, vendorId: VENDOR, name: 'Masa', category: 'Masa', ...TABLE_SIZE, object: true, vendorApproved: true },
     allowed: true, consent: true, setId: store.ids.evidenceId, slots: ['FRONT', 'DIAGONAL_LEFT', 'SIDE', 'CLOSEUP'], frames: photos, framesGone: false,
@@ -217,7 +217,10 @@ describe('part 8b (flag on): a first round measures its thin frame against the p
     const t = setup({ script: [TABLE_DRAFT, TABLE_PHOTO_FRAME_ANSWER], frameFromPhotos: true });
     expect(await t.tick()).toEqual(['waiting-worker']);
     expect(t.store.notes).toEqual(['+draft', '+frame']);
-    expect(t.ai.calls[1]).toMatchObject({ maxTokens: 32_000, timeoutMs: 365_000, schema: PHOTO_FRAME_SCHEMA, effort: 'high' });
+    // The frame call at medium (the first paid trial ran out of tokens thinking at high); the draft stays at high.
+    expect(t.ai.calls[1]).toMatchObject({ maxTokens: 32_000, timeoutMs: 365_000, schema: PHOTO_FRAME_SCHEMA, effort: 'medium' });
+    expect(t.ai.calls[0]).toMatchObject({ effort: 'high' });
+    expect(t.ai.calls[0]!.schema).toBeUndefined();
     // Four photos (the close-up travels as evidence), no other image.
     expect(imagesOf(t.ai.calls[1]!)).toBe(4);
     const text = textOf(t.ai.calls[1]!);
@@ -254,7 +257,7 @@ describe('part 8b (flag on): a first round measures its thin frame against the p
     expect(await t.tick()).toEqual(['waiting-worker']);
     expect(t.store.notes).toEqual(['+draft', '+frame', '+frameFix']);
     expect(textOf(t.ai.calls[2]!)).toMatch(/bar back_leg could not be built: the photos disagree on point 2 by up to \d+ mm \(photo 0: \d+ mm, photo 1: \d+ mm, photo 2: \d+ mm; at most 54 mm\)/);
-    expect(t.ai.calls[2]).toMatchObject({ schema: PHOTO_FRAME_SCHEMA });
+    expect(t.ai.calls[2]).toMatchObject({ schema: PHOTO_FRAME_SCHEMA, effort: 'medium' });
     expect(frameOf(t)).toMatchObject({ applied: true, source: 'PHOTOS', fixed: true, refused: [] });
     expect(rowOf(t, 'FRAME_UNMEASURED')).toMatchObject({ level: 'OK' });
   });
@@ -298,8 +301,15 @@ describe('part 8b: the flag and the run\'s prompt version', () => {
     expect(frameOf(t)).toEqual({ schemaVersion: 1, applied: false, why: 'NO_SCAN' });
   });
 
-  it('a pm-5 run with the flag turned off again (the kill switch): no frame call', async () => {
+  it('a pm-6 run with the flag turned off again (the kill switch): no frame call', async () => {
     const t = setup({ script: [TABLE_DRAFT, TABLE_PHOTO_FRAME_ANSWER] });
+    t.store.promptVersion = 'pm-6';
+    expect(await t.tick()).toEqual(['waiting-worker']);
+    expect(t.store.notes).toEqual(['+draft']);
+  });
+
+  it('a run enrolled with pm-5 (before the pinhole cameras) makes no further frame call, the flag on: its texts are gone', async () => {
+    const t = setup({ script: [TABLE_DRAFT, TABLE_PHOTO_FRAME_ANSWER], frameFromPhotos: true });
     t.store.promptVersion = 'pm-5';
     expect(await t.tick()).toEqual(['waiting-worker']);
     expect(t.store.notes).toEqual(['+draft']);
@@ -309,7 +319,7 @@ describe('part 8b: the flag and the run\'s prompt version', () => {
 describe('part 8b (flag on): the real build and check threads', () => {
   const real = (script: AiStep[]) => {
     const store = new MemoryRunStore({ productId: randomUUID(), vendorId: VENDOR, evidenceId: randomUUID(), scanAssetId: null });
-    store.promptVersion = 'pm-5';
+    store.promptVersion = 'pm-6';
     const world: FakeWorld = {
       product: { id: store.ids.productId, vendorId: VENDOR, name: 'Masa', category: 'Masa', ...TABLE_SIZE, object: true, vendorApproved: true },
       allowed: true, consent: true, setId: store.ids.evidenceId, slots: ['FRONT', 'DIAGONAL_LEFT', 'SIDE'], frames: photos.slice(0, 3), framesGone: false,

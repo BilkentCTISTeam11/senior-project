@@ -1,7 +1,7 @@
 import { LIVE_ENABLED, liveAi, liveMaxUsd, printTable, recordLiveSpend } from './guard';
 import Anthropic from '@anthropic-ai/sdk';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
@@ -10,7 +10,7 @@ import { jsonOf } from '../../src/ai/ai-plain-json';
 import { photoModelCallLimits } from '../../src/photo-model/call-limits';
 import { boxMmOf, frameFixInput, withFrameRows } from '../../src/photo-model/frame-layer';
 import {
-  assemblePhotoFrameSafely, photoFrameCondition, photoFrameEvidenceOf, photoFrameNoneOf, photoFrameRecordOf, photoFrameSupportsOf, photoFrameViewsOf, type PhotoFrameEvidence,
+  assemblePhotoFrameSafely, fitPhotoFrame, photoFrameAnswerOf, photoFrameCondition, photoFrameEvidenceOf, photoFrameNoneOf, photoFrameRecordOf, photoFrameSupportsOf, photoFrameViewsOf, type PhotoFrameEvidence,
 } from '../../src/photo-model/frame-photos';
 import { CALL_PHOTO_EDGES, estimatePromptTokens } from '../../src/photo-model/image-budget';
 import { PHOTO_FRAME_SCHEMA, photoFrameFixTask, photoFrameTask, SYSTEM } from '../../src/photo-model/prompts';
@@ -30,7 +30,9 @@ import { appendLedger, invocationMicroUsd, ledgerMicroUsd, readLedger, spendRefu
  *
  * Name this file to vitest, as above: with RUN_AI_LIVE=1 a wider filter also runs the other paid live suites.
  * Dry, free: PHOTO_FRAME_DRY=1 with PHOTO_FRAME_DIR (and without RUN_AI_LIVE) builds the call exactly as a live run would and
- * prints what it would reserve; it never reads a key or creates a client.
+ * prints what it would reserve; it never reads a key or creates a client. It also fits every answer already stored under
+ * `_runs/*` again with the current code (cameras and bars, printed only; nothing is written): an answer of an older prompt
+ * version is read as the assembly reads it (a pm-5 answer has no box corners, so its cameras come from the outline).
  *
  * PHOTO_FRAME_DIR holds `case.json` ({ name, category, widthMm, depthMm, heightMm, photos: [{ file, slot }], statedLegs? }:
  * the photos in the set's order with their slots FRONT, DIAGONAL_LEFT, DIAGONAL_RIGHT, SIDE, BACK, CLOSEUP) and `draft.json`,
@@ -40,7 +42,9 @@ import { appendLedger, invocationMicroUsd, ledgerMicroUsd, readLedger, spendRefu
  *
  * Money: each call's worst case (the prompt as a cache write plus 32 000 output tokens) is reserved against AI_LIVE_MAX_USD
  * (the guard's default of 0.10 lets no call through) and, when CAPTURE_SPIKE_DIR is given, against that ledger's cap
- * CAPTURE_SPIKE_CAP_USD (default 50) with role `frame-photos`. Model: PHOTO_FRAME_MODEL (default claude-opus-5-5), effort high.
+ * CAPTURE_SPIKE_CAP_USD (default 50) with role `frame-photos`. Model: PHOTO_FRAME_MODEL (default claude-opus-5-5), effort
+ * PHOTO_FRAME_EFFORT (default medium, as the product runner's frame calls: at high the first trial's 32 000 tokens all went to
+ * thinking). The effort is part of an answer's inputs, so an answer of another effort is never reused.
  * Expected: 0.40 to 0.60 USD a call, a round with its fix 0.80 to 1.20 USD; at most 2 × 1.04 USD.
  *
  * Not verified by this script: the product client's structured-output path (`AiClient.generate` with a schema); this calls
@@ -56,8 +60,8 @@ const ENABLED = !DRY && LIVE_ENABLED && env.RUN_PHOTO_FRAME === '1' && Boolean(e
 const RUN = /^[a-z0-9_-]{1,40}$/.test(env.PHOTO_FRAME_RUN ?? '') ? env.PHOTO_FRAME_RUN! : 'frame-1';
 const RUN_DIR = join(DIR, '_runs', RUN);
 const MODEL = env.PHOTO_FRAME_MODEL ?? 'claude-opus-5-5';
-/** Trial knob: the effort of the frame call (default high, as the product runner). */
-const EFFORT = (['low', 'medium', 'high'] as const).find((value) => value === env.PHOTO_FRAME_EFFORT) ?? 'high';
+/** Trial knob: the effort of the frame call (default medium, as the product runner's frame calls; part 8b's first trial). */
+const EFFORT = (['low', 'medium', 'high'] as const).find((value) => value === env.PHOTO_FRAME_EFFORT) ?? 'medium';
 const LIMITS = photoModelCallLimits('FIRST', 'frame');
 const LEDGER = SPIKE_DIR ? join(SPIKE_DIR, '_spike', 'calls.jsonl') : null;
 const capUsd = Number(env.CAPTURE_SPIKE_CAP_USD);
@@ -124,7 +128,7 @@ interface Answer { inputs?: string; json: Record<string, unknown> | null; stop: 
 /** A hash of everything an answer is made from: the model, the system prompt, the schema, the photos as sent and the task. */
 const inputsOf = (model: string, built: Built, text: string): string =>
   createHash('sha256').update(JSON.stringify({
-    prompt: PHOTO_MODEL_PROMPT_VERSION_FRAME_FROM_PHOTOS, model, system: SYSTEM, schema: PHOTO_FRAME_SCHEMA, maxTokens: LIMITS.maxTokens, text,
+    prompt: PHOTO_MODEL_PROMPT_VERSION_FRAME_FROM_PHOTOS, model, effort: EFFORT, system: SYSTEM, schema: PHOTO_FRAME_SCHEMA, maxTokens: LIMITS.maxTokens, text,
     photos: built.photoBlocks.map((block) => (block.type === 'image' && block.source.type === 'base64' ? createHash('sha256').update(block.source.data).digest('hex') : block.type === 'text' ? block.text : '')),
   })).digest('hex').slice(0, 24);
 
@@ -187,8 +191,40 @@ describe.skipIf(!DRY)('OC-10a part 8b: frame against the photos, dry (no network
     const built = await build();
     printTable(`OC-10a 8b dry: ${MODEL}, prompt ${PHOTO_MODEL_PROMPT_VERSION_FRAME_FROM_PHOTOS}`, [{
       photos: built.facts.photos.length, frameViews: built.evidence.views.map((view) => `${view.photo}:${view.slot}`).join(' '), toleranceMm: built.evidence.toleranceMm,
-      taskChars: built.text.length, reserveUsdPerCall: (reserveOf(MODEL, built, built.text) / 1e6).toFixed(3), maxUsdRound: ((2 * reserveOf(MODEL, built, built.text)) / 1e6).toFixed(3),
+      taskChars: built.text.length, effort: EFFORT, reserveUsdPerCall: (reserveOf(MODEL, built, built.text) / 1e6).toFixed(3), maxUsdRound: ((2 * reserveOf(MODEL, built, built.text)) / 1e6).toFixed(3),
     }]);
+    // The answers already paid for, fitted again with the current code: read only, nothing is written.
+    const runs = existsSync(join(DIR, '_runs')) ? readdirSync(join(DIR, '_runs')).filter((name) => /^[a-z0-9_-]{1,40}$/.test(name)).sort() : [];
+    const stated = built.facts.statedLegs === undefined ? {} : { legs: built.facts.statedLegs };
+    for (const run of runs) {
+      for (const file of ['answer-frame.json', 'answer-fix.json']) {
+        const path = join(DIR, '_runs', run, file);
+        if (!existsSync(path)) continue;
+        const stored = readJson(path) as Partial<Answer>;
+        if (!stored.json) continue;
+        const assembly = assemblePhotoFrameSafely(stored.json, built.evidence, built.draft, stated);
+        const title = `OC-10a 8b dry re-fit: ${run}/${file}`;
+        printTable(`${title}: cameras`, assembly.fit.cameras.map((cam) => ({
+          photo: cam.photo, slot: cam.slot, side: cam.side, fit: cam.fit, yaw: cam.yawDeg.toFixed(1), pitch: cam.pitchDeg.toFixed(1), roll: cam.rollDeg.toFixed(1),
+          focalMm: cam.focalMm, distanceMm: Math.round(Math.hypot(cam.at.x - built.evidence.box.width / 2, cam.at.y - built.evidence.box.height / 2, cam.at.z - built.evidence.box.depth / 2)), cornerRmsMm: cam.cornerRmsMm === null ? '-' : cam.cornerRmsMm.toFixed(1),
+        })));
+        printTable(`${title}: bars`, assembly.fit.bars.map((bar) => {
+          const why = assembly.answer.refused?.find((r) => r.id === bar.bar)?.why ?? '-';
+          return { bar: bar.bar, photos: bar.photos.join(' '), maxErrorMm: bar.maxErrorMm, refused: bar.refused ?? '-', why: why.slice(0, 160) };
+        }));
+        printTable(`${title}: outcome`, [{ ok: assembly.ok, buildable: assembly.buildable, none: photoFrameNoneOf(assembly) ?? '-', unfit: assembly.fit.unfit.join(' ') || '-', loose: assembly.connections.dangling.length, problems: assembly.problems.length }]);
+        if (assembly.fit.lines.length) printTable(`${title}: lines`, assembly.fit.lines.map((line) => ({ line: line.slice(0, 400) })));
+        // Diagnostic only: how far the photos agree when every outline camera is taken, however badly its outline fits.
+        const read = photoFrameAnswerOf(stored.json);
+        const loose = read ? fitPhotoFrame(read, built.evidence, { outlineRmsMax: Infinity }) : null;
+        if (loose && loose.cameras.length > assembly.fit.cameras.length) {
+          printTable(`${title}: diagnostic, every outline camera taken`, loose.bars.map((bar) => ({
+            bar: bar.bar, photos: bar.photos.join(' '), maxErrorMm: bar.maxErrorMm, refused: bar.refused ?? '-',
+            why: (loose.answer.refused?.find((r) => r.id === bar.bar)?.why ?? '-').slice(0, 160),
+          })));
+        }
+      }
+    }
   });
 });
 
@@ -224,7 +260,7 @@ describe.skipIf(!ENABLED)('OC-10a part 8b: frame against the photos (paid)', () 
       task: call.task, stop: call.stop, input: call.usage.inputTokens, cacheWrite: call.usage.cacheWriteTokens, cacheRead: call.usage.cacheReadTokens,
       output: call.usage.outputTokens, thinking: call.usage.thinkingTokens, seconds: Math.round(call.ms / 1000), usd: (call.costMicroUsd / 1e6).toFixed(3),
     })));
-    printTable('OC-10a 8b: cameras', assembly.fit.cameras.map((cam) => ({ photo: cam.photo, slot: cam.slot, side: cam.side, yaw: cam.yawDeg.toFixed(1), pitch: cam.pitchDeg.toFixed(1), fit: cam.fit })));
+    printTable('OC-10a 8b: cameras', assembly.fit.cameras.map((cam) => ({ photo: cam.photo, slot: cam.slot, side: cam.side, yaw: cam.yawDeg.toFixed(1), pitch: cam.pitchDeg.toFixed(1), roll: cam.rollDeg.toFixed(1), focalMm: cam.focalMm, cornerRmsMm: cam.cornerRmsMm?.toFixed(1) ?? '-', fit: cam.fit })));
     printTable('OC-10a 8b: bars', assembly.fit.bars.map((bar) => ({ bar: bar.bar, photos: bar.photos.join(' '), maxErrorMm: bar.maxErrorMm, refused: bar.refused ?? '-', snapped: bar.snapped.map((s) => `${s.end}->${s.onto} ${s.mm}`).join('; ') || '-' })));
     printTable('OC-10a 8b: outcome', [{
       applied: record.applied, why: record.applied ? '-' : String((record as { why: string }).why), fixed, loose: assembly.connections.dangling.length, problems: assembly.problems.length,
