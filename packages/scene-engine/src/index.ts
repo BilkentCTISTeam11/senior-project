@@ -67,6 +67,7 @@ export * from './ceilingCheck';
 
 export * from './surfaceSupport';
 export * from './softHost';
+export * from './bedding';
 export * from './wallItemChecks';
 export * from './surfaceBindings';
 

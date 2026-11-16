@@ -5107,6 +5107,9 @@
       "openingLabel": "{{type}}, duvar {{n}}",
       "designLabel": "Tasarım geneli"
     },
+    "bedding": {
+      "noSize": "Bu yatağa uyan boyutta bir ürün yok. Başka bir yatak ya da ürün seçin."
+    },
     "match": {
       "readyOpenings_one": "Kapı ve pencereler için öneriler hazır ({{count}})",
       "readyOpenings_other": "Kapı ve pencereler için öneriler hazır ({{count}})",

@@ -5114,6 +5114,9 @@
       "openingLabel": "{{type}}, wall {{n}}",
       "designLabel": "Whole design"
     },
+    "bedding": {
+      "noSize": "No size of this product fits this bed. Pick another bed or product."
+    },
     "match": {
       "readyOpenings_one": "Suggestions for doors and windows are ready ({{count}})",
       "readyOpenings_other": "Suggestions for doors and windows are ready ({{count}})",

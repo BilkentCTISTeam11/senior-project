@@ -5,6 +5,7 @@ import { geometricSize, wallMountRefusal, wallsOf } from '@keyif/scene-engine';
 import { type FamilyMember } from '../../catalog/family';
 import { Button } from '../../components/ui/Button';
 import { FamilyPicker, type FamilyOptionState } from '../../components/catalog/FamilyPicker';
+import { prefetchGuestFamilies } from '../beddingPrefetch';
 import { fetchProductsBatch, type EditorProduct, useProductFamily } from '../editor.api';
 import { familySwapPlan, useEditorStore } from '../editor.store';
 import { lowestCeilingForWallMount } from '../lowestCeilingOverItem';
@@ -70,6 +71,8 @@ export function FamilyOptionsSection({
         setError(t('editor.family.swapFailed'));
         return;
       }
+      // Task 66-D: the size families of the bedding on a bed are read first, so its guests swap to the new size in the same step.
+      await prefetchGuestFamilies(item.id);
       const result = swapFamilyMember(item.id, candidate, current);
       // On success the store closes the variant sheet (and raises the size notice) itself.
       if (!result?.ok) setError(t(result?.reason ?? 'editor.family.swapFailed', result && !result.ok ? result.params : undefined));
