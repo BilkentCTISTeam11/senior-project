@@ -325,7 +325,7 @@ export class DesignsService {
    * `inquiry=false` can be skipped up front (the server still refuses it with INQUIRY_DISABLED). Only the read
    * endpoint carries it; a save does not pay for the extra query. Absent or non-boolean prefs mean "on".
    */
-  private async withInquiryFlags(cost: CostSummary): Promise<CostSummary> {
+  async withInquiryFlags(cost: CostSummary): Promise<CostSummary> {
     if (!cost.vendors.length) return cost;
     const rows = await this.prisma.vendorProfile.findMany({
       where: { id: { in: cost.vendors.map((v) => v.vendorId) } },
@@ -340,7 +340,6 @@ export class DesignsService {
       where: { id: roomId, userId, deletedAt: null },
     });
     if (!room) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Room not found.' });
-    await this.entitlements.assertUser(userId, 'design.create');
     const scene = emptyScene(roomId);
     // P3-0 §5.2: homeId comes from the room's space (swept into existence when missing), read FOR SHARE so a
     // concurrent move of the room is waited for.
@@ -349,6 +348,8 @@ export class DesignsService {
       // Review 2 A3: the room was live when read above, but a merge or delete may have committed while this transaction waited for the
       // space lock; `ensureHome` read it again under that lock. Same answer as for a room that was already gone.
       if (!home) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Room not found.' });
+      // The quota check and the insert share this transaction and the user lock, so racing creates cannot pass the last unit together.
+      await this.entitlements.assertDesignCreate(userId, tx);
       return tx.design.create({
         data: {
           userId,
@@ -678,11 +679,11 @@ export class DesignsService {
 
   async duplicate(userId: string, id: string): Promise<DesignView> {
     const design = await this.owned(userId, id);
-    await this.entitlements.assertUser(userId, 'design.create');
     const copy = await this.prisma.$transaction(async (tx) => {
       const home = await this.homes.ensureHome(tx, userId, design.roomId);
       // Review 2 A3: the room (soft-deleted with its designs) went away while this transaction waited for the space lock.
       if (!home) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Design not found.' });
+      await this.entitlements.assertDesignCreate(userId, tx);
       return tx.design.create({
         data: {
           userId,
@@ -1245,12 +1246,58 @@ export class DesignsService {
     return { dims, priced, recess, fixtures };
   }
 
+  /**
+   * P3-7 S4: ONE catalogue load for several scenes (the member designs of a home design set): the union of the item, surface and opening product
+   * ids, the template catalogue over all items (each scene is its own stored baseline, as in `GET /designs/:id`) and the modular catalogue for all
+   * the compositions. A product used by several rooms is read once.
+   */
+  async catalogForScenes(scenes: readonly SceneDocument[], productFilter?: ReadonlySet<string>): Promise<SceneCatalogue> {
+    const items = scenes.flatMap((scene) => scene.items);
+    const ids = [
+      ...new Set([...items.map((i) => i.productId), ...scenes.flatMap((scene) => [...surfaceProductIds(scene), ...openingProductIds(scene)])]),
+    ].filter((id) => !productFilter || productFilter.has(id));
+    return this.loadCatalogue(ids, undefined, items, productFilter, { templates: true, scenes });
+  }
+
+  /**
+   * One modular catalogue for several stored scenes: the compositions of all of them, each scene being its own stored baseline (as
+   * `GET /designs/:id` loads it), in one pass of the provider's `forScene`.
+   */
+  private modularForScenes(scenes: readonly SceneDocument[], productFilter?: ReadonlySet<string>): Promise<ModularCatalog> {
+    const merged = { compositions: scenes.flatMap((s) => s.compositions ?? []) } as unknown as SceneDocument;
+    return this.modularCatalogs.forScene(merged, merged, productFilter);
+  }
+
+  /**
+   * P3-7 S4: the cost of one design against a catalogue loaded by `catalogForScenes` / `catalogFor`, exactly what `evaluate` returns as `cost`
+   * (the run lines from the same derivation) without the validation pass and without the skylight environment (neither feeds a price).
+   * `roomDoc` is the room as designed (`effectiveRoom`).
+   */
+  costOf(roomDoc: RoomDocument, scene: SceneDocument, catalogue: Pick<SceneCatalogue, 'dims' | 'priced' | 'templates'>): CostSummary {
+    const { dims, priced, templates } = catalogue;
+    const runLines = scene.kitchenRuns?.length ? this.runsOf(roomDoc, scene, dims, templates, customFurnitureBaselineOf(scene, templates).runPoses).runLines : [];
+    return summarizeCost(scene, priced, roomDoc, templates, dims, { runLines });
+  }
+
+  /** The run derivation and its parts and cost lines, once (`evaluate` and `costOf` share it, so a price and a validation never disagree). */
+  private runsOf(
+    roomDoc: RoomDocument,
+    scene: SceneDocument,
+    dims: SceneCatalogue['dims'],
+    templates: TemplateCatalog,
+    runPoses: ReturnType<typeof customFurnitureBaselineOf>['runPoses'],
+  ): { parts: ReturnType<typeof runParts>; runLines: RunCostLine[] } {
+    const { scene: derived, layout } = deriveRuns(roomDoc, scene, dims, templates, scene, runPoses);
+    const parts = runParts(roomDoc, derived, layout, templates, dims);
+    return { parts, runLines: runCostLinesOf(derived, layout, parts, templates, dims) };
+  }
+
   private async loadCatalogue(
     ids: string[],
     scene: SceneDocument | undefined,
     items: SceneDocument['items'],
     productFilter: ReadonlySet<string> | undefined,
-    options: { templates?: boolean; stored?: SceneDocument },
+    options: { templates?: boolean; stored?: SceneDocument; scenes?: readonly SceneDocument[] },
   ): Promise<SceneCatalogue> {
     const recessOn = this.config.get('RECESS_ENABLED');
     const rows = ids.length
@@ -1352,9 +1399,13 @@ export class DesignsService {
       options.templates ? this.templateCatalogFor(rows, items) : new Map(),
       // MOD-1a §5: always a catalogue (empty when no system is loaded), never absent: the engine fails open without one. The
       // provider is asked only when the submitted or the stored scene holds modular content.
-      scene && (hasModularContent(scene) || (options.stored && hasModularContent(options.stored)))
-        ? this.modularCatalogs.forScene(scene, options.stored, productFilter)
-        : Promise.resolve<ModularCatalog>(new Map()),
+      options.scenes
+        ? options.scenes.some(hasModularContent)
+          ? this.modularForScenes(options.scenes, productFilter)
+          : Promise.resolve<ModularCatalog>(new Map())
+        : scene && (hasModularContent(scene) || (options.stored && hasModularContent(options.stored)))
+          ? this.modularCatalogs.forScene(scene, options.stored, productFilter)
+          : Promise.resolve<ModularCatalog>(new Map()),
     ]);
     return { dims, priced, recess, fixtures, templates, modular, visible: shown };
   }
@@ -1416,9 +1467,7 @@ export class DesignsService {
     let parts: ReturnType<typeof runParts> | undefined;
     let runLines: RunCostLine[] = [];
     if (scene.kitchenRuns?.length) {
-      const { scene: derived, layout } = deriveRuns(roomDoc, scene, dims, templates, scene, baseline.runPoses);
-      parts = runParts(roomDoc, derived, layout, templates, dims);
-      runLines = runCostLinesOf(derived, layout, parts, templates, dims);
+      ({ parts, runLines } = this.runsOf(roomDoc, scene, dims, templates, baseline.runPoses));
     }
     // LV-8g: loaded here for the callers that did not (AI evaluate); only a design with a skylight pays for it.
     const env = openingEnv ?? (hasSkylight(scene) ? await this.ceilingOpeningEnv(roomId) : undefined);

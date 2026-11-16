@@ -1,12 +1,14 @@
 import { Injectable } from '@nestjs/common';
-import { emptyScene } from '@keyif/scene-schema';
+import { emptyScene, RoomDocumentSchema, SceneDocumentSchema } from '@keyif/scene-schema';
+import { effectiveRoom, type CostSummary, type VendorSubtotal } from '@keyif/scene-engine';
 import { Prisma, type HomeDesign } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { EntitlementsService } from '../entitlements/entitlements.service';
 import { etagMatches } from '../buildings/buildings.rules';
 import { HomesService, LIVE_SPACE, limit, notFound } from '../homes/homes.service';
 import { buildContents, type ContentsSpaceRow, type HomeContentsBody } from '../homes/homes.contents';
-import { HOME_DESIGN_LIMITS, homeDesignContentsEtag, newestPerRoom, type SetContentsSpaceRow } from './home-designs.rules';
+import { DesignsService } from '../rooms/designs.service';
+import { HOME_DESIGN_LIMITS, homeDesignContentsEtag, mergeCosts, newestPerRoom, type HomeCostMerged, type SetContentsSpaceRow } from './home-designs.rules';
 import type { AdoptMode } from './dto/home-design.dto';
 
 type Tx = Prisma.TransactionClient;
@@ -28,6 +30,22 @@ export interface HomeDesignView {
   members: HomeDesignMemberView[];
   createdAt: string;
   updatedAt: string;
+}
+
+export interface HomeDesignRoomCost {
+  roomId: string;
+  spaceId: string;
+  designId: string;
+  itemCount: number;
+  total: number;
+  /** The member's own cost, as `GET /designs/:id` answers it (vendors carry `acceptsInquiries`). */
+  cost: CostSummary;
+}
+
+export interface HomeDesignCostView extends Omit<HomeCostMerged, 'vendors'> {
+  homeDesignId: string;
+  rooms: HomeDesignRoomCost[];
+  vendors: (VendorSubtotal & { acceptsInquiries: boolean })[];
 }
 
 export type SetContentsResult = { status: 304; etag: string } | { status: 200; etag: string; body: HomeContentsBody };
@@ -52,6 +70,7 @@ export class HomeDesignsService {
     private readonly prisma: PrismaService,
     private readonly entitlements: EntitlementsService,
     private readonly homes: HomesService,
+    private readonly designs: DesignsService,
   ) {}
 
   // ───────────────────────── reads ─────────────────────────
@@ -153,25 +172,60 @@ export class HomeDesignsService {
     return this.memberView(design, home.spaceId);
   }
 
-  // ───────────────────────── contents (raw scan, no design-item boxes) ─────────────────────────
+  // ───────────────────────── contents (scan boxes + the members' design items) ─────────────────────────
 
   /**
-   * GET /home-designs/:id/contents?levelId=: the scan's furniture boxes of the placed live rooms of ONE level of the set's home, with the SET's
-   * member design's `capturedEdits` (a room without a member shows the raw scan, never another design of the room). The ETag covers the room and
-   * member versions of this set only. Design-item boxes come with S3 (they need a catalogue load).
+   * GET /home-designs/:id/contents?levelId=: the boxes of the placed live rooms of ONE level of the set's home: the scan's furniture boxes with the
+   * SET's member design's `capturedEdits` applied (a hidden or replaced scanned object is not drawn; a room without a member shows the raw scan,
+   * never another design of the room) plus the member design's placed items as boxes (`homeItemBoxesOf`: the editor's `itemDims` sizes, `y` the
+   * bottom), all under ONE per-level cap (400, largest volume first, `truncated` counted). One catalogue load serves the whole level.
+   * The ETag covers the room and member versions of this set and the newest `products.updated_at` of the products its items use, so a vendor
+   * changing a product's size moves it; the 304 path reads no scene and loads no catalogue.
    */
   async contents(userId: string, setId: string, levelId: string, ifNoneMatch?: string): Promise<SetContentsResult> {
     const set = await this.liveSet(this.prisma, userId, setId);
     const level = await this.prisma.homeLevel.findFirst({ where: { id: levelId, homeId: set.homeId }, select: { id: true } });
     if (!level) throw notFound('Level');
     const spaces = await this.readSpaces(userId, set, levelId);
-    const etag = homeDesignContentsEtag(setId, levelId, spaces);
+    const memberIds = spaces.flatMap((s) => (s.memberId ? [s.memberId] : []));
+    const etag = homeDesignContentsEtag(setId, levelId, spaces, await this.productsStamp(memberIds));
     if (etagMatches(ifNoneMatch, etag)) return { status: 304, etag };
     const rows: ContentsSpaceRow[] = spaces.map((s) => ({
       spaceId: s.spaceId, roomId: s.roomId, roomUpdatedAt: s.roomUpdatedAt,
       designId: s.memberId, designVersion: s.memberVersion, designUpdatedAt: s.memberUpdatedAt,
     }));
-    return { status: 200, etag, body: buildContents(levelId, await this.homes.readContentsRooms(rows)) };
+    const [rooms, items] = await Promise.all([this.homes.readContentsRooms(rows), this.readItems(memberIds)]);
+    const withItems = rooms.map((r) => {
+      const memberId = spaces.find((s) => s.spaceId === r.spaceId)?.memberId;
+      return memberId ? { ...r, items: items.get(memberId) ?? [] } : r;
+    });
+    const productIds = new Set<string>();
+    for (const list of items.values()) for (const it of list) if (typeof it?.productId === 'string') productIds.add(it.productId);
+    const { dims } = await this.designs.catalogForProductIds(productIds);
+    return { status: 200, etag, body: buildContents(levelId, withItems, undefined, dims) };
+  }
+
+  /** The newest `updated_at` (Postgres text, full precision) of the products the members' items use; null without items. */
+  private async productsStamp(memberIds: string[]): Promise<string | null> {
+    if (memberIds.length === 0) return null;
+    const rows = await this.prisma.$queryRaw<{ stamp: string | null }[]>`
+      SELECT max(p.updated_at)::text AS stamp FROM products p
+       WHERE p.id IN (
+         SELECT it->>'productId' FROM designs d,
+                jsonb_array_elements(CASE WHEN jsonb_typeof(d.scene->'items') = 'array' THEN d.scene->'items' ELSE '[]'::jsonb END) AS it
+          WHERE d.id = ANY(${memberIds}::text[]) AND jsonb_typeof(it) = 'object')`;
+    return rows[0]?.stamp ?? null;
+  }
+
+  /** The members' stored `scene.items` (unvalidated; `buildContents` parses each on its own). */
+  private async readItems(memberIds: string[]): Promise<Map<string, { productId?: unknown }[]>> {
+    const out = new Map<string, { productId?: unknown }[]>();
+    if (memberIds.length === 0) return out;
+    const rows = await this.prisma.$queryRaw<{ id: string; items: unknown }[]>`
+      SELECT d.id, CASE WHEN jsonb_typeof(d.scene->'items') = 'array' THEN d.scene->'items' ELSE '[]'::jsonb END AS items
+        FROM designs d WHERE d.id = ANY(${memberIds}::text[])`;
+    for (const r of rows) out.set(r.id, (Array.isArray(r.items) ? r.items : []).filter((i): i is { productId?: unknown } => i !== null && typeof i === 'object'));
+    return out;
   }
 
   private async readSpaces(userId: string, set: HomeDesign, levelId: string): Promise<SetContentsSpaceRow[]> {
@@ -191,6 +245,62 @@ export class HomeDesignsService {
       memberVersion: r.member_version === null ? null : Number(r.member_version),
       memberUpdatedAt: r.member_updated_at,
     }));
+  }
+
+  // ───────────────────────── cost (S4) ─────────────────────────
+
+  /**
+   * GET /home-designs/:id/cost?rooms=: the cost of the set's member designs, per room and together. `roomIds` (optional) narrows it to those
+   * rooms; each must be a live room of the set's home (else 404, whether or not it has a member); a home room WITHOUT a member is simply omitted.
+   * One catalogue load for all the members (`catalogForScenes`), the rooms in one `findMany`, `effectiveRoom` per member, `costOf` per member (the
+   * same figures as `GET /designs/:id`, no validation pass), the inquiry flags read once for all vendors.
+   */
+  async cost(userId: string, setId: string, roomIds?: string[]): Promise<HomeDesignCostView> {
+    const set = await this.liveSet(this.prisma, userId, setId);
+    const homeRooms = await this.prisma.homeSpace.findMany({
+      where: { homeId: set.homeId, room: { userId, deletedAt: null, isTemplate: false } },
+      select: { roomId: true },
+    });
+    const inHome = new Set(homeRooms.map((r) => r.roomId));
+    const wanted = roomIds ? [...new Set(roomIds)] : [...inHome];
+    if (wanted.some((id) => !inHome.has(id))) throw notFound('Room');
+    const members = await this.prisma.design.findMany({
+      where: { homeDesignId: setId, userId, deletedAt: null, roomId: { in: wanted } },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    });
+    const rooms = await this.prisma.room.findMany({ where: { id: { in: members.map((m) => m.roomId) }, userId, deletedAt: null } });
+    const roomOf = new Map(rooms.map((r) => [r.id, r]));
+    const loaded = members.flatMap((m) => {
+      const room = roomOf.get(m.roomId);
+      return room ? [{ member: m, room, scene: SceneDocumentSchema.parse(m.scene) }] : [];
+    });
+    const catalogue = await this.designs.catalogForScenes(loaded.map((l) => l.scene));
+    const spaces = await this.prisma.homeSpace.findMany({ where: { homeId: set.homeId, roomId: { in: loaded.map((l) => l.room.id) } }, select: { id: true, roomId: true } });
+    const spaceOf = new Map(spaces.map((s) => [s.roomId, s.id]));
+    const costs = loaded.map(({ member, room, scene }) => ({
+      roomId: room.id,
+      spaceId: spaceOf.get(room.id) ?? '',
+      designId: member.id,
+      cost: this.designs.costOf(effectiveRoom(RoomDocumentSchema.parse(room.document), scene), scene, catalogue),
+    }));
+    const merged = mergeCosts(costs);
+    // The inquiry flags once, on the merged vendors, then onto each room's own vendor list.
+    const flagged = await this.designs.withInquiryFlags({ ...emptyCost(merged.currency), vendors: merged.vendors });
+    const accepts = new Map(flagged.vendors.map((v) => [v.vendorId, (v as { acceptsInquiries?: boolean }).acceptsInquiries ?? true]));
+    const withFlags = (vendors: VendorSubtotal[]) => vendors.map((v) => Object.assign({}, v, { acceptsInquiries: accepts.get(v.vendorId) ?? true }));
+    return {
+      ...merged,
+      homeDesignId: setId,
+      vendors: withFlags(merged.vendors),
+      rooms: costs.map((c) => ({
+        roomId: c.roomId,
+        spaceId: c.spaceId,
+        designId: c.designId,
+        itemCount: c.cost.itemCount,
+        total: c.cost.total,
+        cost: { ...c.cost, vendors: withFlags(c.cost.vendors) } as CostSummary,
+      })),
+    };
   }
 
   // ───────────────────────── internals ─────────────────────────
@@ -258,3 +368,5 @@ export class HomeDesignsService {
     return { id: set.id, homeId: set.homeId, name: set.name, members, createdAt: set.createdAt.toISOString(), updatedAt: set.updatedAt.toISOString() };
   }
 }
+
+const emptyCost = (currency: string): CostSummary => ({ currency, surfaceLines: [], lines: [], configuredLines: [], runLines: [], vendors: [], total: 0, itemCount: 0, unpriced: [] });

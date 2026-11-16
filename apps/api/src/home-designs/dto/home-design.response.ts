@@ -1,4 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
+import { CostResponse } from '../../rooms/dto/room.response';
 
 export class HomeDesignMemberResponse {
   @ApiProperty({ format: 'uuid' }) roomId!: string;
@@ -18,4 +19,29 @@ export class HomeDesignResponse {
   members!: HomeDesignMemberResponse[];
   @ApiProperty({ format: 'date-time' }) createdAt!: string;
   @ApiProperty({ format: 'date-time', description: 'Moves on a rename only; a member save does not move it' }) updatedAt!: string;
+}
+
+const OBJECTS = { type: 'array', items: { type: 'object', additionalProperties: true } } as const;
+
+export class HomeDesignRoomCostResponse {
+  @ApiProperty({ format: 'uuid' }) roomId!: string;
+  @ApiProperty({ format: 'uuid' }) spaceId!: string;
+  @ApiProperty({ format: 'uuid', description: 'The member design' }) designId!: string;
+  @ApiProperty() itemCount!: number;
+  @ApiProperty() total!: number;
+  @ApiProperty({ type: CostResponse, description: 'The member’s own cost: exactly what `GET /designs/:id` answers as `cost` (vendors carry `acceptsInquiries`)' }) cost!: CostResponse;
+}
+
+export class HomeDesignCostResponse {
+  @ApiProperty({ format: 'uuid' }) homeDesignId!: string;
+  @ApiProperty() currency!: string;
+  @ApiProperty({ description: 'The sum of the rooms’ own totals (so it equals the sum of each member’s `GET /designs/:id` total)' }) total!: number;
+  @ApiProperty({ description: 'Priced item and door/window lines over all rooms' }) itemCount!: number;
+  @ApiProperty({ type: [HomeDesignRoomCostResponse], description: 'One entry per member design of the (requested) rooms, by member creation; a room without a member is omitted' }) rooms!: HomeDesignRoomCostResponse[];
+  @ApiProperty({ ...OBJECTS, description: 'Vendors merged over the rooms {vendorId, vendorSlug, companyName, itemCount, subtotal, acceptsInquiries}, largest subtotal first' }) vendors!: Record<string, unknown>[];
+  @ApiProperty({ ...OBJECTS, description: 'Product lines merged by product and variant {productId, name, variantName, vendorId, unitPrice, quantity, subtotal, roomIds}' }) lines!: Record<string, unknown>[];
+  @ApiProperty({ ...OBJECTS, description: 'Finish lines merged by product, variant and target {target, productId, name, variantName, vendorId, unit, unitPrice, area, quantity, total, roomIds}; wall indexes stay in each room’s own cost' }) surfaceLines!: Record<string, unknown>[];
+  @ApiProperty({ ...OBJECTS, description: 'Configured modules for a quote (no price), each with its roomId' }) configuredLines!: Record<string, unknown>[];
+  @ApiProperty({ ...OBJECTS, description: 'Kitchen run quantities for a quote (no price, never in the total), each with its roomId' }) runLines!: Record<string, unknown>[];
+  @ApiProperty({ type: [String] }) unpriced!: string[];
 }

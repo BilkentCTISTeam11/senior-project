@@ -19,8 +19,9 @@ import { CustomerOnly } from '../common/decorators/roles.decorator';
 import { ErrorResponse } from '../common/error.response';
 import { ContentsQuery } from '../homes/dto/home.dto';
 import { HomeContentsResponse } from '../homes/dto/home.response';
-import { CreateHomeDesignDto, RenameHomeDesignDto } from './dto/home-design.dto';
-import { HomeDesignMemberResponse, HomeDesignResponse } from './dto/home-design.response';
+import { BadRequestException } from '@nestjs/common';
+import { CreateHomeDesignDto, HomeDesignCostQuery, RenameHomeDesignDto } from './dto/home-design.dto';
+import { HomeDesignCostResponse, HomeDesignMemberResponse, HomeDesignResponse } from './dto/home-design.response';
 import { HomeDesignsService } from './home-designs.service';
 
 /**
@@ -99,10 +100,11 @@ export class HomeDesignsController {
 
   @Get('home-designs/:id/contents')
   @ApiOperation({
-    summary: 'Scan furniture boxes of one level with this set’s member edits applied, with an ETag',
+    summary: 'Furniture boxes of one level: the scan with this set’s member edits applied plus the members’ design items, with an ETag',
     description:
       'Same wire body as `GET /homes/:id/contents`, but a room’s `capturedEdits` come from THIS set’s member design (a room without a member shows the raw scan, not another design of the room). ' +
-      'No design-item boxes yet. The ETag covers the room and member versions of this set only (its own recipe version); `If-None-Match` answers 304. Owner only; a foreign set or a level of another home is 404.',
+      'Also carries the member designs’ placed items as boxes (`c` = `unknown`, `y` the bottom; stretched, configured and run members at their own size; door/window products and ceiling-anchored items are not boxes), sharing the one per-level cap of 400 with the scan boxes. ' +
+      'The ETag covers the room and member versions of this set and the newest update of the products its items use (its own recipe version); `If-None-Match` answers 304. Owner only; a foreign set or a level of another home is 404.',
   })
   @ApiOkResponse({ type: HomeContentsResponse })
   @ApiResponse({ status: 304, description: 'Not modified (If-None-Match matches the ETag)' })
@@ -123,4 +125,29 @@ export class HomeDesignsController {
     }
     return result.body;
   }
+
+  @Get('home-designs/:id/cost')
+  @ApiOperation({
+    summary: 'The cost of the set’s member designs, per room and together',
+    description:
+      'Per room: the member design’s own cost summary (exactly what `GET /designs/:id` answers as `cost`). Together: the total (sum of the rooms’ totals), vendors, product lines and finish lines merged over the rooms; configured and run lines (never priced) with their room. ' +
+      '`rooms` (optional, comma-separated, at most 100) narrows it to those rooms, each of which must be a live room of the set’s home (else 404); a room without a member is omitted. One catalogue load serves all the members; no validation pass. Owner only.',
+  })
+  @ApiOkResponse({ type: HomeDesignCostResponse })
+  @ApiBadRequestResponse({ type: ErrorResponse })
+  @ApiNotFoundResponse({ type: ErrorResponse })
+  cost(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Query() query: HomeDesignCostQuery) {
+    return this.sets.cost(user.id, id, roomIdsOf(query.rooms));
+  }
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** `?rooms=a,b`: absent or empty is "all"; more than 100 ids or a non-uuid is 400. */
+function roomIdsOf(raw: string | undefined): string[] | undefined {
+  if (raw === undefined || raw === '') return undefined;
+  const ids = raw.split(',');
+  if (ids.length > 100 || ids.some((id) => !UUID.test(id)))
+    throw new BadRequestException({ code: 'VALIDATION_FAILED', message: '`rooms` must be at most 100 comma-separated room ids.' });
+  return ids;
 }

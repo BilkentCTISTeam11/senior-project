@@ -8463,6 +8463,92 @@
         ],
         "type": "object"
       },
+      "HomeDesignCostResponse": {
+        "properties": {
+          "configuredLines": {
+            "description": "Configured modules for a quote (no price), each with its roomId",
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "homeDesignId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "itemCount": {
+            "description": "Priced item and door/window lines over all rooms",
+            "type": "number"
+          },
+          "lines": {
+            "description": "Product lines merged by product and variant {productId, name, variantName, vendorId, unitPrice, quantity, subtotal, roomIds}",
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "rooms": {
+            "description": "One entry per member design of the (requested) rooms, by member creation; a room without a member is omitted",
+            "items": {
+              "$ref": "#/components/schemas/HomeDesignRoomCostResponse"
+            },
+            "type": "array"
+          },
+          "runLines": {
+            "description": "Kitchen run quantities for a quote (no price, never in the total), each with its roomId",
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "surfaceLines": {
+            "description": "Finish lines merged by product, variant and target {target, productId, name, variantName, vendorId, unit, unitPrice, area, quantity, total, roomIds}; wall indexes stay in each room’s own cost",
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "total": {
+            "description": "The sum of the rooms’ own totals (so it equals the sum of each member’s `GET /designs/:id` total)",
+            "type": "number"
+          },
+          "unpriced": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "vendors": {
+            "description": "Vendors merged over the rooms {vendorId, vendorSlug, companyName, itemCount, subtotal, acceptsInquiries}, largest subtotal first",
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "homeDesignId",
+          "currency",
+          "total",
+          "itemCount",
+          "rooms",
+          "vendors",
+          "lines",
+          "surfaceLines",
+          "configuredLines",
+          "runLines",
+          "unpriced"
+        ],
+        "type": "object"
+      },
       "HomeDesignMemberResponse": {
         "properties": {
           "designId": {
@@ -8545,6 +8631,46 @@
           "members",
           "createdAt",
           "updatedAt"
+        ],
+        "type": "object"
+      },
+      "HomeDesignRoomCostResponse": {
+        "properties": {
+          "cost": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CostResponse"
+              }
+            ],
+            "description": "The member’s own cost: exactly what `GET /designs/:id` answers as `cost` (vendors carry `acceptsInquiries`)"
+          },
+          "designId": {
+            "description": "The member design",
+            "format": "uuid",
+            "type": "string"
+          },
+          "itemCount": {
+            "type": "number"
+          },
+          "roomId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "spaceId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "total": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "roomId",
+          "spaceId",
+          "designId",
+          "itemCount",
+          "total",
+          "cost"
         ],
         "type": "object"
       },
@@ -29895,7 +30021,7 @@
     },
     "/api/v1/home-designs/{id}/contents": {
       "get": {
-        "description": "Same wire body as `GET /homes/:id/contents`, but a room’s `capturedEdits` come from THIS set’s member design (a room without a member shows the raw scan, not another design of the room). No design-item boxes yet. The ETag covers the room and member versions of this set only (its own recipe version); `If-None-Match` answers 304. Owner only; a foreign set or a level of another home is 404.",
+        "description": "Same wire body as `GET /homes/:id/contents`, but a room’s `capturedEdits` come from THIS set’s member design (a room without a member shows the raw scan, not another design of the room). Also carries the member designs’ placed items as boxes (`c` = `unknown`, `y` the bottom; stretched, configured and run members at their own size; door/window products and ceiling-anchored items are not boxes), sharing the one per-level cap of 400 with the scan boxes. The ETag covers the room and member versions of this set and the newest update of the products its items use (its own recipe version); `If-None-Match` answers 304. Owner only; a foreign set or a level of another home is 404.",
         "operationId": "HomeDesignsController_contents_v1",
         "parameters": [
           {
@@ -29947,7 +30073,73 @@
             "bearer": []
           }
         ],
-        "summary": "Scan furniture boxes of one level with this set’s member edits applied, with an ETag",
+        "summary": "Furniture boxes of one level: the scan with this set’s member edits applied plus the members’ design items, with an ETag",
+        "tags": [
+          "home-designs"
+        ]
+      }
+    },
+    "/api/v1/home-designs/{id}/cost": {
+      "get": {
+        "description": "Per room: the member design’s own cost summary (exactly what `GET /designs/:id` answers as `cost`). Together: the total (sum of the rooms’ totals), vendors, product lines and finish lines merged over the rooms; configured and run lines (never priced) with their room. `rooms` (optional, comma-separated, at most 100) narrows it to those rooms, each of which must be a live room of the set’s home (else 404); a room without a member is omitted. One catalogue load serves all the members; no validation pass. Owner only.",
+        "operationId": "HomeDesignsController_cost_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Comma-separated room ids (uuid, at most 100) to narrow the cost to; each must be a live room of the home (else 404). Absent or empty = every room that has a member.",
+            "in": "query",
+            "name": "rooms",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeDesignCostResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The cost of the set’s member designs, per room and together",
         "tags": [
           "home-designs"
         ]

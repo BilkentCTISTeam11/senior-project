@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Vec2 } from '@keyif/scene-schema';
-import { bearer, createTestApp, registerUser, type TestApp } from './helpers/app';
+import { adminToken, bearer, createTestApp, registerUser, registerVendor, type TestApp, unique } from './helpers/app';
+import type { Prisma } from '../src/generated/prisma/client';
 
 /**
  * P3-7 S1/S2 (docs/tasks/mobile/P3-7-home-wide-design.md Rev 4): home design sets, their quota unit and lifecycle, the ensure-member route and the
@@ -155,6 +156,29 @@ describe('home design sets', () => {
     expect(await t.prisma.homeDesign.count({ where: { homeId: home.homeId, deletedAt: null } })).toBe(5);
   });
 
+  it('a set create racing a standalone create, two standalone creates, and a duplicate racing a create never pass the design quota (10 rounds)', async () => {
+    for (let round = 0; round < 10; round++) {
+      const free = await user('free');
+      const limit = (await used(free)).limit!;
+      const h = await homeOf(free, limit + 1);
+      const sources: { id: string }[] = [];
+      for (const r of h.rooms.slice(0, limit - 1)) sources.push(await standalone(free, r.room.id));
+      expect((await used(free)).used, `round ${round}`).toBe(limit - 1); // exactly one unit left
+      const spare = h.rooms[limit]!.room.id;
+      const post = () => t.http().post(`${api}/designs`).set(as(free)).send({ roomId: spare, name: 'B' });
+      const mode = limit > 1 ? round % 3 : round % 2;
+      const results =
+        mode === 0
+          ? await Promise.all([create(free, h.homeId, { name: 'A' }), post()])
+          : mode === 1
+            ? await Promise.all([post(), post()])
+            : await Promise.all([t.http().post(`${api}/designs/${sources[0]!.id}/duplicate`).set(as(free)), create(free, h.homeId, { name: 'A' })]);
+      const detail = `round ${round} mode ${mode}: ${JSON.stringify(results.map((r) => [r.status, r.body?.code]))}`;
+      expect(results.map((r) => r.status).sort(), detail).toEqual([201, 403]);
+      expect((await used(free)).used, detail).toBe(limit);
+    }
+  }, 240_000);
+
   it('ensure-member is idempotent, creates an empty design under the set, and racing calls give ONE member', async () => {
     const u = await user();
     const h = await homeOf(u, 2);
@@ -173,18 +197,45 @@ describe('home design sets', () => {
     expect(again.designId).not.toBe(live[0]!.id);
   });
 
-  it('ensure-member racing the delete of the home’s LAST room ends without a 5xx or a deadlock (20 rounds), and the set dies with the home', async () => {
+  it('ensure-member vs the delete of the home’s LAST room, both queued behind a held home lock and woken together (both orders, 10 rounds): no 5xx or deadlock, the set dies with the home', async () => {
     const u = await user();
-    for (let i = 0; i < 20; i++) {
+    const HOLD_MS = 500;
+    const outcomes = new Set<string>();
+    for (let i = 0; i < 10; i++) {
       const h = await homeOf(u, 1);
       const set = (await create(u, h.homeId).expect(201)).body as SetView;
       const roomId = h.rooms[0]!.room.id;
-      const [put, del] = await Promise.all([ensure(u, set.id, roomId), t.http().delete(`${api}/rooms/${roomId}`).set(as(u))]);
+      const timed = <T extends { status: number; body: unknown }>(request: PromiseLike<T>, since: number) => Promise.resolve(request).then((r) => ({ status: r.status, body: r.body, waited: Date.now() - since }));
+      // A raw transaction holds the home row (the lock both requests need first) while both requests are fired, so they provably overlap: both wait
+      // for it and are woken together. Even rounds queue ensure first, odd rounds the delete first (the order the lock queue then serves them in).
+      const fired = await t.prisma.$transaction(
+        async (tx) => {
+          await tx.$queryRaw`SELECT id FROM homes WHERE id = ${h.homeId} FOR NO KEY UPDATE`;
+          const since = Date.now();
+          const startEnsure = () => timed(ensure(u, set.id, roomId), since);
+          const startDelete = () => timed(t.http().delete(`${api}/rooms/${roomId}`).set(as(u)), since);
+          const first = i % 2 === 0 ? startEnsure() : startDelete();
+          await new Promise((r) => setTimeout(r, 80));
+          const second = i % 2 === 0 ? startDelete() : startEnsure();
+          await tx.$executeRaw`SELECT pg_sleep(${HOLD_MS / 1000})`;
+          return { first, second };
+        },
+        { timeout: 20_000 },
+      );
+      const [a, b] = await Promise.all([fired.first, fired.second]);
+      const put = i % 2 === 0 ? a : b;
+      const del = i % 2 === 0 ? b : a;
+      expect(put.status, `round ${i}: ensure ${put.status} ${JSON.stringify(put.body)}`).not.toBeGreaterThanOrEqual(500);
       expect([200, 404], `round ${i}: ensure ${put.status} ${JSON.stringify(put.body)}`).toContain(put.status);
-      expect([200, 204], `round ${i}: delete ${del.status} ${JSON.stringify(del.body)}`).toContain(del.status);
+      expect([204], `round ${i}: delete ${del.status} ${JSON.stringify(del.body)}`).toContain(del.status);
+      // both requests were queued behind the held lock: neither came back before it was released
+      expect(put.waited, `round ${i}: ensure did not wait`).toBeGreaterThanOrEqual(HOLD_MS - 150);
+      expect(del.waited, `round ${i}: delete did not wait`).toBeGreaterThanOrEqual(HOLD_MS - 150);
+      outcomes.add(`ensure ${put.status}`);
       expect((await t.prisma.homeDesign.findUniqueOrThrow({ where: { id: set.id } })).deletedAt, `round ${i}`).not.toBeNull();
       expect(await t.prisma.design.count({ where: { roomId, deletedAt: null } }), `round ${i}`).toBe(0);
     }
+    expect([...outcomes].sort()).toEqual(['ensure 200', 'ensure 404']);
   }, 120_000);
 
   it('deleting a room soft-deletes its member and keeps the set; deleting the last room deletes the set', async () => {
@@ -314,6 +365,27 @@ describe('home design sets', () => {
     expect(await t.prisma.design.count({ where: { userId: u.id } })).toBe(0);
   });
 
+  it('account deletion racing an ensure-member that holds the set row leaves no live member design (the design step runs after the set step)', async () => {
+    const u = await user();
+    const h = await homeOf(u, 1);
+    const set = (await create(u, h.homeId, { name: 'Yaz' }).expect(201)).body as SetView;
+    const roomId = h.rooms[0]!.room.id;
+    // What ensure-member does, left uncommitted for a while: the set row FOR NO KEY UPDATE, then the member insert.
+    const held = await t.prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM home_designs WHERE id = ${set.id} FOR NO KEY UPDATE`;
+        await tx.design.create({ data: { userId: u.id, roomId, homeId: h.homeId, homeDesignId: set.id, name: 'Yaz', scene: {}, itemCount: 0 } });
+        const request = Promise.resolve(t.http().post(`${api}/users/me/delete`).set(as(u)).send({ password: u.password })).then((r) => r);
+        await new Promise((r) => setTimeout(r, 500)); // the deletion has run its design step and waits for the set row
+        return { request }; // wrapped: returning the bare promise would make the transaction wait for it
+      },
+      { timeout: 20_000 },
+    );
+    expect((await held.request).status).toBe(202);
+    expect(await t.prisma.design.count({ where: { userId: u.id, deletedAt: null } })).toBe(0);
+    expect(await t.prisma.homeDesign.count({ where: { userId: u.id, deletedAt: null } })).toBe(0);
+  });
+
   describe('GET /home-designs/:id/contents (raw scan, this set’s edits)', () => {
     const obj = (category: string, x: number, z: number) => ({
       category, rawCategory: category.split('.')[1], anchor: 'FLOOR', width: 1, depth: 0.6, height: 0.8,
@@ -382,6 +454,225 @@ describe('home design sets', () => {
       const shown = edited.rooms.flatMap((r) => r.objects.map((o) => o.i));
       expect(shown).not.toContain(c1.ids[0]); // this set's member hides it
       expect(shown).toContain(c2.ids[0]); // c2 has no member in this set: raw scan, although a standalone design hides the object
+    });
+  });
+
+  // P3-7 S3: the member designs' placed items as boxes in the set contents route.
+  describe('GET /home-designs/:id/contents (design items as boxes)', () => {
+    let vendorEmail: string;
+    let vendorProfileId: string;
+    let categoryId: string;
+    const prod: Record<'sofa' | 'tiny' | 'radiator' | 'table' | 'floorFin', string> = { sofa: '', tiny: '', radiator: '', table: '', floorFin: '' };
+    const stamp = unique('hdbox');
+
+    beforeAll(async () => {
+      const v = await registerVendor(t, `HdBox ${stamp}`);
+      vendorEmail = v.email;
+      const admin = await adminToken(t);
+      const me = await t.http().get(`${api}/vendor/me`).set(bearer(v.accessToken)).expect(200);
+      vendorProfileId = me.body.id as string;
+      await t.http().post(`${api}/admin/vendors/${vendorProfileId}/approve`).set(bearer(admin)).send({}).expect(201);
+      categoryId = (await t.prisma.category.create({ data: { name: `Kutu ${stamp}`, slug: `kutu-${stamp}`, depth: 2 } })).id;
+      const make = async (key: keyof typeof prod, dims: [number, number, number], extra: Record<string, unknown> = {}) => {
+        prod[key] = (await t.prisma.product.create({
+          data: { vendorId: vendorProfileId, categoryId, name: `${key} ${stamp}`, slug: `${key}-${stamp}`, status: 'ACTIVE', price: 100, width: dims[0], depth: dims[1], height: dims[2], ...extra } as never,
+        })).id;
+      };
+      await make('sofa', [2, 0.9, 0.8]);
+      await make('tiny', [0.2, 0.2, 0.2]);
+      await make('table', [1.2, 0.7, 0.75]);
+      await make('floorFin', [1, 1, 0.01], { kind: 'SURFACE', price: 40, surface: { create: { targets: ['FLOOR'], priceUnit: 'M2', repeatWidth: 0.6, repeatHeight: 0.6, colorMapUrl: 'https://example.invalid/c.jpg' } } });
+      await make('radiator', [0.8, 0.1, 0.6], {
+        paramSpec: { create: { axes: [{ axis: 'width', min: 0.4, max: 2, step: 0.1, default: 0.8, mode: 'SCALE' }], hostKinds: [], priceUnit: 'PIECE', basePrice: 0 } },
+      });
+    });
+    afterAll(async () => {
+      if (!t) return;
+      await t.prisma.product.deleteMany({ where: { vendorId: vendorProfileId } });
+      await t.prisma.category.deleteMany({ where: { id: categoryId } });
+      await t.prisma.user.deleteMany({ where: { email: vendorEmail } });
+    });
+
+    const item = (id: string, productId: string, over: Record<string, unknown> = {}) => ({
+      id, productId, variantId: null, assetVersion: 1, position: { x: 3, y: 0, z: 3 }, rotationY: 0, anchor: 'FLOOR', origin: 'MANUAL', ...over,
+    });
+    const seed = async (designId: string, patch: Record<string, unknown>) => {
+      const row = await t.prisma.design.findUniqueOrThrow({ where: { id: designId } });
+      await t.prisma.design.update({ where: { id: designId }, data: { scene: { ...(row.scene as Record<string, unknown>), ...patch } as unknown as Prisma.InputJsonValue } });
+    };
+    type Box = { i: string; c: string; x: number; y: number; z: number; w: number; d: number; h: number; r: number };
+    type Body = { truncated: number; skipped: Record<string, number>; rooms: { spaceId: string; objects: Box[] }[] };
+    const contents = (u: User, setId: string, levelId: string) => t.http().get(`${api}/home-designs/${setId}/contents?levelId=${levelId}`).set(as(u));
+    async function scene2(u: User) {
+      const res = (await t.http().post(`${api}/homes/capture/rooms`).set(as(u)).send(body({
+        floorPolygon: rect(8, 8),
+        capturedObjects: [
+          { category: 'seating.sofa', rawCategory: 'sofa', anchor: 'FLOOR', width: 1, depth: 0.6, height: 0.8, position: { x: 2, y: 0, z: 2 }, rotationY: 0, visible: true, userCorrected: false },
+          { category: 'tables.dining', rawCategory: 'dining', anchor: 'FLOOR', width: 1, depth: 0.6, height: 0.8, position: { x: 5, y: 0, z: 5 }, rotationY: 0, visible: true, userCorrected: false },
+        ],
+      })).expect(201)).body as { homeId: string; levelId: string; spaceId: string; room: { id: string; document: { capturedObjects: { id: string }[] } } };
+      const set = (await create(u, res.homeId).expect(201)).body as SetView;
+      const member = (await ensure(u, set.id, res.room.id).expect(200)).body as { designId: string };
+      return { ...res, set, designId: member.designId, ids: res.room.document.capturedObjects.map((o) => o.id) };
+    }
+
+    it('a member with items shows them as boxes at their own size (plain, stretched, configured run member, wall item), a hidden scanned object is not drawn', async () => {
+      const u = await user();
+      const c = await scene2(u);
+      await seed(c.designId, {
+        items: [
+          item('plain', prod.sofa, { position: { x: 4, y: 0, z: 6 }, rotationY: 0.3 }),
+          item('stretched', prod.radiator, { position: { x: 1, y: 0.1, z: 1 }, params: { width: 1.26 } }),
+          item('config', prod.sofa, { position: { x: 6, y: 0, z: 2 }, runId: 'run-1', rotationY: 1.5, config: { templateRev: 1, width: 0.6, height: 0.72, depth: 0.56, options: {} } }),
+          item('wall', prod.table, { anchor: 'WALL', wallIndex: 0, position: { x: 4, y: 1.2, z: 0.05 }, rotationY: 2.2 }),
+          item('lamp', prod.tiny, { anchor: 'CEILING', position: { x: 4, y: 2.2, z: 4 } }),
+          item('ghost', randomUUID()),
+        ],
+        capturedEdits: [{ capturedId: c.ids[0]!, hidden: true }],
+      });
+      const res = await contents(u, c.set.id, c.levelId).expect(200);
+      const b = res.body as Body;
+      const boxes = new Map(b.rooms.flatMap((r) => r.objects).map((o) => [o.i, o]));
+      expect([...boxes.keys()].sort()).toEqual([c.ids[1], 'config', 'plain', 'stretched', 'wall'].sort());
+      expect(boxes.get('plain')).toMatchObject({ c: 'unknown', x: 4, y: 0, z: 6, w: 2, d: 0.9, h: 0.8, r: 0.3 });
+      expect(boxes.get('stretched')).toMatchObject({ w: 1.3, d: 0.1, h: 0.6, y: 0.1 }); // 1.26 snapped to the 0.1 grid
+      expect(boxes.get('config')).toMatchObject({ w: 0.6, d: 0.56, h: 0.72, r: 1.5 });
+      expect(boxes.get('wall')).toMatchObject({ w: 1.2, d: 0.7, h: 0.75, y: 1.2, r: 0 }); // y is the bottom; a wall item faces into the room
+      expect(b.skipped).toMatchObject({ hidden: 1, ceiling: 1, size: 1 });
+      expect(b.truncated).toBe(0);
+    });
+
+    it('a vendor product size change moves the ETag and the box; the old tag no longer answers 304', async () => {
+      const u = await user();
+      const c = await scene2(u);
+      await seed(c.designId, { items: [item('plain', prod.table, { position: { x: 4, y: 0, z: 6 } })] });
+      const first = await contents(u, c.set.id, c.levelId).expect(200);
+      const tag = first.headers.etag as string;
+      await contents(u, c.set.id, c.levelId).set('If-None-Match', tag).expect(304);
+      try {
+        await t.prisma.product.update({ where: { id: prod.table }, data: { width: 1.5 } });
+        const after = await contents(u, c.set.id, c.levelId).set('If-None-Match', tag).expect(200);
+        expect(after.headers.etag).not.toBe(tag);
+        expect((after.body as Body).rooms.flatMap((r) => r.objects).find((o) => o.i === 'plain')).toMatchObject({ w: 1.5 });
+        await contents(u, c.set.id, c.levelId).set('If-None-Match', after.headers.etag as string).expect(304);
+      } finally {
+        await t.prisma.product.update({ where: { id: prod.table }, data: { width: 1.2 } });
+      }
+    });
+
+    it('items and scan boxes share ONE cap of 400 (largest volume first), truncated counts the rest', async () => {
+      const u = await user();
+      const c = await scene2(u);
+      const many = Array.from({ length: 400 }, (_, n) => item(`t${n}`, prod.tiny, { position: { x: 0.5 + (n % 20) * 0.35, y: 0, z: 0.5 + Math.floor(n / 20) * 0.35 } }));
+      await seed(c.designId, { items: [...many, item('big', prod.sofa, { position: { x: 4, y: 0, z: 7 } })] });
+      const b = (await contents(u, c.set.id, c.levelId).expect(200)).body as Body;
+      const all = b.rooms.flatMap((r) => r.objects);
+      expect(all).toHaveLength(400);
+      expect(b.truncated).toBe(403 - 400); // 2 scan objects + 401 items
+      const ids = all.map((o) => o.i);
+      expect(ids).toContain('big');
+      for (const id of c.ids) expect(ids).toContain(id);
+    });
+
+    it('a room without a member still shows only the raw scan (no items of any design)', async () => {
+      const u = await user();
+      const c = await scene2(u);
+      const other = (await create(u, c.homeId, { name: 'Boş' }).expect(201)).body as SetView; // a set with no member for the room
+      const standaloneDesign = await standalone(u, c.room.id);
+      await seed(standaloneDesign.id, { items: [item('loose', prod.sofa)] });
+      const b = (await contents(u, other.id, c.levelId).expect(200)).body as Body;
+      expect(b.rooms.flatMap((r) => r.objects.map((o) => o.i)).sort()).toEqual([...c.ids].sort());
+    });
+
+    describe('GET /home-designs/:id/cost', () => {
+      type CostBody = {
+        homeDesignId: string; currency: string; total: number; itemCount: number; unpriced: string[];
+        rooms: { roomId: string; designId: string; itemCount: number; total: number; cost: { total: number; lines: unknown[]; vendors: { acceptsInquiries?: boolean }[] } }[];
+        vendors: { vendorId: string; itemCount: number; subtotal: number; acceptsInquiries: boolean }[];
+        lines: { productId: string; quantity: number; subtotal: number; roomIds: string[] }[];
+        surfaceLines: { productId: string; area: number; total: number; roomIds: string[] }[];
+      };
+      const costOf = (u: User, setId: string, rooms?: string) => t.http().get(`${api}/home-designs/${setId}/cost${rooms === undefined ? '' : `?rooms=${rooms}`}`).set(as(u));
+      /** A home of three rooms; rooms 0 and 1 get a member with items and a floor finish, room 2 none. */
+      async function costHome(u: User) {
+        const h = await homeOf(u, 3);
+        const set = (await create(u, h.homeId, { name: 'Maliyet' }).expect(201)).body as SetView;
+        const members: string[] = [];
+        for (const [n, r] of h.rooms.slice(0, 2).entries()) {
+          const m = (await ensure(u, set.id, r.room.id).expect(200)).body as { designId: string };
+          members.push(m.designId);
+          await seed(m.designId, {
+            items: [
+              item('a', prod.sofa, { position: { x: 2, y: 0, z: 1.5 } }),
+              item('b', prod.table, { position: { x: 1, y: 0, z: 1 }, variantId: null }),
+              ...(n === 0 ? [item('c', prod.sofa, { position: { x: 3, y: 0, z: 1 }, config: { templateRev: 1, width: 0.6, height: 0.72, depth: 0.56, options: {} } })] : []),
+            ],
+            floor: { key: 'floor/fayans', productId: prod.floorFin },
+          });
+        }
+        return { ...h, set, members };
+      }
+
+      it('401; the total is the sum of each member’s own GET /designs/:id cost, and each room’s cost IS that cost', async () => {
+        await t.http().get(`${api}/home-designs/${randomUUID()}/cost`).expect(401);
+        const u = await user();
+        const c = await costHome(u);
+        const res = (await costOf(u, c.set.id).expect(200)).body as CostBody;
+        expect(res.homeDesignId).toBe(c.set.id);
+        expect(res.rooms.map((r) => r.designId)).toEqual(c.members); // room 2 has no member: omitted
+        let sum = 0;
+        for (const [n, designId] of c.members.entries()) {
+          const own = (await t.http().get(`${api}/designs/${designId}`).set(as(u)).expect(200)).body as { cost: Record<string, unknown> & { total: number } };
+          expect(res.rooms[n]!.cost, `room ${n}`).toEqual(own.cost);
+          sum += own.cost.total;
+        }
+        expect(sum).toBeGreaterThan(0);
+        expect(res.total).toBeCloseTo(sum, 2);
+        expect(res.rooms.reduce((a, r) => a + r.total, 0)).toBeCloseTo(res.total, 2);
+        // merged: both rooms hold a sofa and a table (one more sofa in room 0 is configured: unpriced, never a line)
+        expect(res.lines.find((l) => l.productId === prod.sofa)).toMatchObject({ quantity: 2, roomIds: [c.rooms[0]!.room.id, c.rooms[1]!.room.id] });
+        expect(res.lines.find((l) => l.productId === prod.table)).toMatchObject({ quantity: 2 });
+        expect(res.surfaceLines).toHaveLength(1);
+        expect(res.surfaceLines[0]).toMatchObject({ productId: prod.floorFin, roomIds: [c.rooms[0]!.room.id, c.rooms[1]!.room.id] });
+        expect(res.vendors).toHaveLength(1);
+        expect(res.vendors[0]!.acceptsInquiries).toBe(true);
+        expect(res.unpriced).toContain('c');
+        expect(res.itemCount).toBe(res.rooms.reduce((a, r) => a + r.itemCount, 0));
+      });
+
+      it('?rooms= narrows to those rooms; a room of the home without a member is omitted; a room outside the home, a foreign set and a malformed list are refused', async () => {
+        const u = await user();
+        const c = await costHome(u);
+        const only = (await costOf(u, c.set.id, c.rooms[1]!.room.id).expect(200)).body as CostBody;
+        expect(only.rooms.map((r) => r.roomId)).toEqual([c.rooms[1]!.room.id]);
+        const all = (await costOf(u, c.set.id).expect(200)).body as CostBody;
+        expect(only.total).toBe(all.rooms[1]!.total);
+        const withEmpty = (await costOf(u, c.set.id, `${c.rooms[0]!.room.id},${c.rooms[2]!.room.id}`).expect(200)).body as CostBody;
+        expect(withEmpty.rooms.map((r) => r.roomId)).toEqual([c.rooms[0]!.room.id]); // room 2 has no member
+        expect(((await costOf(u, c.set.id, '').expect(200)).body as CostBody).rooms).toHaveLength(2);
+        const elsewhere = await room(u); // another home of the same user
+        await costOf(u, c.set.id, elsewhere.room.id).expect(404);
+        await costOf(u, c.set.id, `${c.rooms[0]!.room.id},${elsewhere.room.id}`).expect(404);
+        await costOf(u, c.set.id, randomUUID()).expect(404);
+        await costOf(u, c.set.id, 'not-a-uuid').expect(400);
+        const stranger = await user();
+        await costOf(stranger, c.set.id).expect(404);
+        await costOf(u, randomUUID()).expect(404);
+        // a deleted room is no longer a room of the home
+        await t.http().delete(`${api}/rooms/${c.rooms[2]!.room.id}`).set(as(u)).expect(204);
+        await costOf(u, c.set.id, c.rooms[2]!.room.id).expect(404);
+      });
+
+      it('an empty set costs nothing; a set whose member design is deleted drops that room', async () => {
+        const u = await user();
+        const h = await homeOf(u, 1);
+        const set = (await create(u, h.homeId).expect(201)).body as SetView;
+        expect(((await costOf(u, set.id).expect(200)).body as CostBody)).toMatchObject({ total: 0, itemCount: 0, rooms: [], lines: [], surfaceLines: [], vendors: [] });
+        const m = (await ensure(u, set.id, h.rooms[0]!.room.id).expect(200)).body as { designId: string };
+        expect(((await costOf(u, set.id).expect(200)).body as CostBody).rooms).toHaveLength(1);
+        await t.http().delete(`${api}/designs/${m.designId}`).set(as(u)).expect(204);
+        expect(((await costOf(u, set.id).expect(200)).body as CostBody).rooms).toHaveLength(0);
+      });
     });
   });
 });

@@ -170,6 +170,19 @@ export class EntitlementsService {
   }
 
   /**
+   * The standalone design create / duplicate quota check inside the caller's transaction, under the user lock (held to commit, so a standalone
+   * create, a duplicate and a home design set create of one user cannot all pass at the last unit). Same QUOTA_EXCEEDED as
+   * `assertUser('design.create')`, which takes no lock in its common (read-only) case. Lock order: home / space rows first, then this lock.
+   */
+  async assertDesignCreate(userId: string, tx: Prisma.TransactionClient): Promise<void> {
+    await this.withUserLock(userId, tx, async (db) => {
+      const sub = await this.activeSubscription(userId, db);
+      const used = await this.countDesignUnits(userId, db);
+      this.check('design.create', { used: used + 1, limit: sub.plan.designQuota });
+    });
+  }
+
+  /**
    * P3-8a §8: the building-create quota check inside the caller's transaction, under the user lock (held to commit, so two
    * creates of one user cannot both pass). Same QUOTA_EXCEEDED as `assertUser('building.create')`. The plan's `buildingQuota`
    * is 0 on the free plan and after a downgrade: existing buildings stay readable and editable, only a create is refused.

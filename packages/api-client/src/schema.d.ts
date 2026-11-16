@@ -3352,10 +3352,30 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Scan furniture boxes of one level with this set’s member edits applied, with an ETag
-         * @description Same wire body as `GET /homes/:id/contents`, but a room’s `capturedEdits` come from THIS set’s member design (a room without a member shows the raw scan, not another design of the room). No design-item boxes yet. The ETag covers the room and member versions of this set only (its own recipe version); `If-None-Match` answers 304. Owner only; a foreign set or a level of another home is 404.
+         * Furniture boxes of one level: the scan with this set’s member edits applied plus the members’ design items, with an ETag
+         * @description Same wire body as `GET /homes/:id/contents`, but a room’s `capturedEdits` come from THIS set’s member design (a room without a member shows the raw scan, not another design of the room). Also carries the member designs’ placed items as boxes (`c` = `unknown`, `y` the bottom; stretched, configured and run members at their own size; door/window products and ceiling-anchored items are not boxes), sharing the one per-level cap of 400 with the scan boxes. The ETag covers the room and member versions of this set and the newest update of the products its items use (its own recipe version); `If-None-Match` answers 304. Owner only; a foreign set or a level of another home is 404.
          */
         get: operations["HomeDesignsController_contents_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/home-designs/{id}/cost": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The cost of the set’s member designs, per room and together
+         * @description Per room: the member design’s own cost summary (exactly what `GET /designs/:id` answers as `cost`). Together: the total (sum of the rooms’ totals), vendors, product lines and finish lines merged over the rooms; configured and run lines (never priced) with their room. `rooms` (optional, comma-separated, at most 100) narrows it to those rooms, each of which must be a live room of the set’s home (else 404); a room without a member is omitted. One catalogue load serves all the members; no validation pass. Owner only.
+         */
+        get: operations["HomeDesignsController_cost_v1"];
         put?: never;
         post?: never;
         delete?: never;
@@ -8101,6 +8121,38 @@ export interface components {
             /** @description Non-finite or zero size, and objects that failed validation */
             size: number;
         };
+        HomeDesignCostResponse: {
+            /** @description Configured modules for a quote (no price), each with its roomId */
+            configuredLines: {
+                [key: string]: unknown;
+            }[];
+            currency: string;
+            /** Format: uuid */
+            homeDesignId: string;
+            /** @description Priced item and door/window lines over all rooms */
+            itemCount: number;
+            /** @description Product lines merged by product and variant {productId, name, variantName, vendorId, unitPrice, quantity, subtotal, roomIds} */
+            lines: {
+                [key: string]: unknown;
+            }[];
+            /** @description One entry per member design of the (requested) rooms, by member creation; a room without a member is omitted */
+            rooms: components["schemas"]["HomeDesignRoomCostResponse"][];
+            /** @description Kitchen run quantities for a quote (no price, never in the total), each with its roomId */
+            runLines: {
+                [key: string]: unknown;
+            }[];
+            /** @description Finish lines merged by product, variant and target {target, productId, name, variantName, vendorId, unit, unitPrice, area, quantity, total, roomIds}; wall indexes stay in each room’s own cost */
+            surfaceLines: {
+                [key: string]: unknown;
+            }[];
+            /** @description The sum of the rooms’ own totals (so it equals the sum of each member’s `GET /designs/:id` total) */
+            total: number;
+            unpriced: string[];
+            /** @description Vendors merged over the rooms {vendorId, vendorSlug, companyName, itemCount, subtotal, acceptsInquiries}, largest subtotal first */
+            vendors: {
+                [key: string]: unknown;
+            }[];
+        };
         HomeDesignMemberResponse: {
             /**
              * Format: uuid
@@ -8136,6 +8188,21 @@ export interface components {
              * @description Moves on a rename only; a member save does not move it
              */
             updatedAt: string;
+        };
+        HomeDesignRoomCostResponse: {
+            /** @description The member’s own cost: exactly what `GET /designs/:id` answers as `cost` (vendors carry `acceptsInquiries`) */
+            cost: components["schemas"]["CostResponse"];
+            /**
+             * Format: uuid
+             * @description The member design
+             */
+            designId: string;
+            itemCount: number;
+            /** Format: uuid */
+            roomId: string;
+            /** Format: uuid */
+            spaceId: string;
+            total: number;
         };
         HomeDetailResponse: {
             connections: components["schemas"]["HomeConnectionResponse"][];
@@ -17229,6 +17296,46 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    HomeDesignsController_cost_v1: {
+        parameters: {
+            query?: {
+                /** @description Comma-separated room ids (uuid, at most 100) to narrow the cost to; each must be a live room of the home (else 404). Absent or empty = every room that has a member. */
+                rooms?: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeDesignCostResponse"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             404: {
                 headers: {
