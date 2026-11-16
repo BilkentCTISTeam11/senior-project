@@ -649,10 +649,8 @@ function AssistantSession({
   const labelHidden = panel ? 'sr-only' : 'max-sm:sr-only';
   const focusRing =
     'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500';
-  // Phone full-page header: History and New chat shrink to 44 px icon buttons.
-  const compactPill = panel?.fullPage ? 'max-md:size-11 max-md:px-0' : '';
-  // Left-column buttons of the full page: full width, label left-aligned.
-  const pageButton = panel?.fullPage ? 'md:w-full md:justify-start' : '';
+  // Full-page buttons: 40 px content-sized rounded-xl on desktop, 44 px icon-only squares on phones.
+  const pageButton = 'inline-flex cursor-pointer list-none items-center justify-center gap-2 whitespace-nowrap rounded-xl text-sm font-semibold max-md:size-11 md:h-10 md:px-4';
   const HeaderElement = panel ? 'div' : 'header';
   // Compact pill buttons of the Renoda AI panel toolbar: 44 px touch target, same radius language as the panel header.
   const panelPill =
@@ -676,11 +674,11 @@ function AssistantSession({
           <p className="truncate text-xs text-ink-500 max-sm:hidden">{t('assistant.subtitle')}</p>
         </div>
         </>}
-        <div className={`flex items-center ${panel ? `gap-2 ${panel.fullPage ? 'max-md:ml-auto md:mt-6 md:flex-col md:items-stretch' : ''}` : 'ml-auto gap-1'}`}>
+        <div className={`flex items-center ${panel ? `gap-2 ${panel.fullPage ? 'max-md:ml-auto md:mt-6' : ''}` : 'ml-auto gap-1'}`}>
           {authenticated && (
             <details
               ref={historyBox}
-              className={`group relative ${panel?.fullPage ? 'md:w-full' : ''}`}
+              className="group relative"
               onKeyDown={(event) => {
                 if (event.key === 'Escape' && historyBox.current?.open) {
                   // The popover closes first; the dialog keeps its own Escape for the next press.
@@ -694,10 +692,12 @@ function AssistantSession({
               <summary
                 ref={historySummary}
                 className={panel
-                  ? `${panelPill} ${compactPill} ${pageButton} border-ink-200 bg-white text-ink-900 shadow-xs hover:border-ink-300 hover:bg-ink-50 group-open:border-ink-300 group-open:bg-ink-100 [&::-webkit-details-marker]:hidden ${focusRing}`
+                  ? panel.fullPage
+                    ? `${pageButton} border border-white/80 bg-white/55 text-ink-900 shadow-xs backdrop-blur-md transition-colors hover:border-ink-200 hover:bg-white/90 group-open:border-ink-200 group-open:bg-white [&::-webkit-details-marker]:hidden ${focusRing}`
+                    : `${panelPill} border-ink-200 bg-white text-ink-900 shadow-xs hover:border-ink-300 hover:bg-ink-50 group-open:border-ink-300 group-open:bg-ink-100 [&::-webkit-details-marker]:hidden ${focusRing}`
                   : `inline-flex size-10 cursor-pointer list-none items-center justify-center gap-1.5 rounded-full text-sm font-medium text-ink-700 transition-colors hover:bg-ink-100 whitespace-nowrap sm:w-auto sm:px-3 [&::-webkit-details-marker]:hidden ${focusRing}`}
               >
-                <History aria-hidden className={panel ? 'size-4 text-ink-500' : 'size-4'} />
+                <History aria-hidden className={panel ? `size-4 ${panel.fullPage ? 'text-ink-700' : 'text-ink-500'}` : 'size-4'} />
                 <span className={labelHidden}>{t('assistant.history')}</span>
                 {panel && <span aria-hidden className={panel.fullPage ? 'max-md:hidden' : undefined}>{t('editor.aiPanel.historyShort')}</span>}
               </summary>
@@ -761,7 +761,9 @@ function AssistantSession({
           )}
           <button
             className={panel
-              ? `${panelPill} ${compactPill} ${pageButton} border-emerald-100 bg-emerald-100 text-emerald-600 hover:border-emerald-400 ${focusRing}`
+              ? panel.fullPage
+                ? `${pageButton} ai-launcher text-white hover:-translate-y-px ${focusRing}`
+                : `${panelPill} border-emerald-100 bg-emerald-100 text-emerald-600 hover:border-emerald-400 ${focusRing}`
               : `inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-full border border-ink-200 text-sm font-medium text-ink-900 transition-colors hover:bg-ink-100 px-3 max-sm:w-10 max-sm:justify-center max-sm:px-0 ${focusRing}`}
             onClick={reset}
           >

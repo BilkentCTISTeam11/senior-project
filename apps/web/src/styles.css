@@ -92,19 +92,16 @@
 }
 .ai-panel-hero { background: transparent; }
 
-/* Full-page Renoda AI: no flat band. The surface starts in the site header's colour (ink-50) and soft copper and sage glows
-   bloom out of it, so the header and the page read as one piece. Overrides the panel gradient above; the dot grid stays. */
+/* Full-page Renoda AI: a calm warm off-white that starts in the site header's colour (ink-50, no seam) with only a faint copper
+   warmth behind the title. Colour clouds live behind the chat bubbles only. Overrides the panel gradient above. */
 .ai-panel-shell.ai-page-shell {
   background-color: var(--ai-surface);
   background-image:
     linear-gradient(to bottom, var(--color-ink-50) 0, transparent 7rem),
-    radial-gradient(44rem 26rem at 8% 6rem, color-mix(in srgb, var(--color-copper-100) 95%, transparent) 0%, transparent 72%),
-    radial-gradient(46rem 18rem at 80% 2rem, color-mix(in srgb, var(--color-emerald-100) 55%, var(--color-emerald-400)) 0%, transparent 72%),
-    radial-gradient(60% 14rem at 52% 5rem, color-mix(in srgb, white 55%, transparent) 0%, transparent 70%),
-    radial-gradient(70% 40% at 100% 100%, color-mix(in srgb, var(--color-emerald-100) 55%, transparent) 0%, transparent 70%);
+    radial-gradient(40rem 22rem at 6% 5rem, color-mix(in srgb, var(--color-copper-100) 70%, transparent) 0%, transparent 72%);
   background-size: 100% 100%;
 }
-/* No dot grid on the full page: the wash and the bubble haze carry the surface. */
+/* No dot grid on the full page. */
 .ai-page-shell .ai-panel-toolbar::before,
 .ai-page-shell .ai-chat-surface::before { display: none; }
 
@@ -112,15 +109,13 @@
    each bubble sits in a soft cloud. Outside the box only, so text contrast is untouched; static, no per-frame work. */
 .ai-page-shell .ai-haze-user {
   box-shadow:
-    0 0 34px 2px color-mix(in srgb, var(--color-emerald-600) 28%, transparent),
-    16px 8px 44px -6px color-mix(in srgb, var(--color-emerald-400) 34%, transparent),
-    -12px 12px 38px -8px color-mix(in srgb, var(--color-emerald-600) 20%, transparent);
+    0 0 24px 0 color-mix(in srgb, var(--color-emerald-600) 26%, transparent),
+    8px 6px 28px -6px color-mix(in srgb, var(--color-emerald-400) 34%, transparent);
 }
 .ai-page-shell .ai-haze-ai {
   box-shadow:
-    0 0 34px 2px color-mix(in srgb, var(--color-ai-bubble) 26%, transparent),
-    -16px 8px 44px -6px color-mix(in srgb, color-mix(in srgb, var(--color-ai-bubble) 55%, #ff9a4d) 32%, transparent),
-    12px 12px 38px -8px color-mix(in srgb, var(--color-ai-bubble) 20%, transparent);
+    0 0 24px 0 color-mix(in srgb, var(--color-ai-bubble) 24%, transparent),
+    -8px 6px 28px -6px color-mix(in srgb, color-mix(in srgb, var(--color-ai-bubble) 55%, #ff9a4d) 34%, transparent);
 }
 
 
