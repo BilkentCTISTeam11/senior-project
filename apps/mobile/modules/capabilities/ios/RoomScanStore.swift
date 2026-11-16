@@ -19,11 +19,13 @@ enum RoomScanStore {
   private static let lock = NSLock()
   private static let retentionMillis: Int64 = 14 * 24 * 60 * 60 * 1000
   private static let futureGraceMillis: Int64 = 24 * 60 * 60 * 1000
-  /// M9-2 N0 (owner Q2, 2026-11-15): raised from 10 per owner and 30 per device for the home-capture test round, because every home room
-  /// keeps one raw scan. Retention is still 14 days (the DETECTOR consent text names only the days). Each prune also sweeps the crop
-  /// sidecars of evicted scans, so a low cap would delete pending single-room crops after about ten home rooms.
-  static let perOwnerLimit = 40
-  static let perDeviceLimit = 60
+  /// Raw-scan retention pools (owner decision 2026-11-16, KVKK notice v1 says "son 10 tarama"). Single-room scans keep the original caps
+  /// of 10 per owner and 30 per device. Home-room raw scans (they carry a `homeCapture` member) live in their own pool with 40 per owner and
+  /// 60 per device, so a 12-room home never evicts a single-room scan (and its crop sidecar) and the reverse. Retention is 14 days for both.
+  static let perOwnerLimit = 10
+  static let perDeviceLimit = 30
+  static let homePerOwnerLimit = 40
+  static let homePerDeviceLimit = 60
 
   struct FileName {
     let id: String
@@ -33,6 +35,8 @@ enum RoomScanStore {
     let owner: String
     let name: String
     let epochMillis: Int64
+    /// true: home-room raw scan (own pool); false: single-room scan; nil: could not be classified (unreadable), only expiry applies to it.
+    var home: Bool? = nil
     var key: String { owner + "/" + name }
   }
 
@@ -76,24 +80,36 @@ enum RoomScanStore {
     epochMillis < now - retentionMillis || epochMillis > now + futureGraceMillis
   }
 
-  /// Pure filename-only decision: expiry, then `perOwnerLimit` per owner, then `perDeviceLimit` per device.
+  /// Pure decision from the entries: expiry first, then per pool (single-room / home) `limit` per owner and `limit` per device, newest first.
+  /// An entry whose pool is unknown (`home == nil`) is only subject to expiry and consumes no slot.
   static func pruningKeys(_ entries: [Entry], now: Int64) -> Set<String> {
     let newest = entries.sorted {
       $0.epochMillis != $1.epochMillis ? $0.epochMillis > $1.epochMillis : $0.key > $1.key
     }
     var removed = Set<String>()
     var ownerCounts: [String: Int] = [:]
-    var deviceCount = 0
+    var deviceCounts: [Bool: Int] = [:]
     for entry in newest {
-      if isExpired(entry.epochMillis, now: now) || ownerCounts[entry.owner, default: 0] >= perOwnerLimit || deviceCount >= perDeviceLimit {
+      if isExpired(entry.epochMillis, now: now) { removed.insert(entry.key); continue }
+      guard let home = entry.home else { continue }
+      let ownerLimit = home ? homePerOwnerLimit : perOwnerLimit, deviceLimit = home ? homePerDeviceLimit : perDeviceLimit
+      let ownerKey = (home ? "h/" : "s/") + entry.owner
+      if ownerCounts[ownerKey, default: 0] >= ownerLimit || deviceCounts[home, default: 0] >= deviceLimit {
         removed.insert(entry.key)
       } else {
-        ownerCounts[entry.owner, default: 0] += 1
-        deviceCount += 1
+        ownerCounts[ownerKey, default: 0] += 1
+        deviceCounts[home, default: 0] += 1
       }
     }
     return removed
   }
+
+  /// Pool of each stored file, by path. A scan file never changes its pool (the detector/colour strips keep `homeCapture`), so each file is
+  /// read at most once per process: `save` records the pool of the JSON it just wrote, `pruneLocked` classifies unseen files once and
+  /// forgets paths that no longer exist. Guarded by `lock`.
+  private static var poolCache: [String: Bool] = [:]
+
+  static func isHomeScan(_ json: [String: Any]) -> Bool { json["homeCapture"] is [String: Any] }
 
   private static func root(create: Bool = false) throws -> URL {
     let support = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
@@ -154,6 +170,7 @@ enum RoomScanStore {
     guard isCapturePathContained(url, in: folder) else { throw RoomScanStoreError.notFound }
     let data = try JSONSerialization.data(withJSONObject: json, options: [.sortedKeys])
     try data.write(to: url, options: [.atomic, .completeFileProtection])
+    poolCache[url.path] = isHomeScan(json)
     DispatchQueue.global(qos: .utility).async { prune() }
     return ["id": id, "createdAt": dateString(epoch), "bytes": data.count]
   }
@@ -375,20 +392,31 @@ enum RoomScanStore {
     var entries: [Entry] = []
     var paths: [String: URL] = [:]
     var unreadOwners = Set<String>()
+    let now = Int64(Date().timeIntervalSince1970 * 1000)
     for folder in folders {
       guard matches(folder.lastPathComponent, "^[a-f0-9]{64}$"), isCapturePathContained(folder, in: root),
         (try? folder.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else { continue }
       guard let urls = files(in: folder) else { unreadOwners.insert(folder.lastPathComponent); continue }
       for url in urls {
         guard let name = parseName(url.lastPathComponent) else { continue }
-        let entry = Entry(owner: folder.lastPathComponent, name: url.lastPathComponent, epochMillis: name.epochMillis)
+        var entry = Entry(owner: folder.lastPathComponent, name: url.lastPathComponent, epochMillis: name.epochMillis)
+        if let known = poolCache[url.path] { entry.home = known }
+        else if !isExpired(name.epochMillis, now: now), let data = try? Data(contentsOf: url),
+          let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
+          entry.home = isHomeScan(json)
+          poolCache[url.path] = entry.home
+        }
         entries.append(entry)
         paths[entry.key] = url
       }
     }
-    let removed = pruningKeys(entries, now: Int64(Date().timeIntervalSince1970 * 1000))
+    let removed = pruningKeys(entries, now: now)
     for key in removed {
       if let url = paths[key], isCapturePathContained(url, in: root) { try? FileManager.default.removeItem(at: url) }
+    }
+    if unreadOwners.isEmpty {
+      let alive = Set(paths.filter { !removed.contains($0.key) }.map { $0.value.path })
+      poolCache = poolCache.filter { alive.contains($0.key) }
     }
     if let base = try? RoomCropStore.supportDirectory() {
       // An owner folder that could not be listed keeps all of its sidecars until a later sweep.

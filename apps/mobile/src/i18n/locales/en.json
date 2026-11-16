@@ -2976,7 +2976,7 @@
     "deleteConfirm": "Delete this raw scan from this phone?",
     "deleteAllConfirm": "Delete all your raw scans from this phone?",
     "homeRoom": "Home scan · room {{n}}",
-    "retention": "Your newest 40 raw scans stay on this phone for up to 14 days. This phone keeps at most 60 scans across all accounts. Raw scan files are never sent to Renoda."
+    "retention": "This phone keeps your newest 10 room scans (at most 30 on the phone) and, for home scans, your newest 40 home-scan room recordings (at most 60 on the phone); all are deleted after 14 days. Raw scan files are never sent to Renoda."
   },
   "scanSummary": {
     "consentRequired": "Hints need room scan consent.",
