@@ -219,6 +219,14 @@ export const envSchema = z.object({
    */
   AI_TARGETED_MOVE: z.string().optional(),
 
+  /**
+   * Worker threads that run the AI layout solver off the API event loop. Unset or empty = max(1, min(2, CPUs - 1)) (computed by
+   * `AppConfigService.aiSolver`); 0 = solve inline on the event loop. At most 16.
+   */
+  AI_SOLVER_WORKERS: z.preprocess((v) => (typeof v === 'string' && v.trim() === '' ? undefined : v), z.coerce.number().int().min(0).max(16).optional()),
+  /** Longest one solve may run on a worker before the worker is terminated and replaced (the solve then fails like a spent deadline). */
+  AI_SOLVER_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(120_000).default(15_000),
+
   PLAN_FREE_USER_ROOMS: z.coerce.number().int().default(3),
   PLAN_FREE_USER_DESIGNS: z.coerce.number().int().default(3),
   PLAN_FREE_USER_PLACEMENTS: z.coerce.number().int().default(100),
