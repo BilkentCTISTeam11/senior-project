@@ -2,6 +2,18 @@ import { expect, test, type Page, type Route } from '@playwright/test';
 import { emptyScene, rectangularRoomPolygon } from '@keyif/scene-schema';
 import { curtainGlb } from './fixtures/curtainGlb';
 
+/** The phone review sheet opens collapsed (33 %, compact rows); these specs drive the full rows, so they take the sheet to its tall stop first (the handle's keyboard alternative). */
+async function openReview(page: Page, how: 'click' | 'tap' = 'click') {
+  await (how === 'tap' ? page.getByTestId('match-review').tap() : page.getByTestId('match-review').click());
+  const handle = page.getByTestId('sheet-handle');
+  if (await handle.isVisible().catch(() => false)) {
+    await handle.focus();
+    await page.keyboard.press('ArrowUp');
+    await expect(page.getByTestId('editor-sheet-panel')).toHaveAttribute('data-snap', 'full');
+    await page.waitForTimeout(350);
+  }
+}
+
 /**
  * M9-5: the scan review on a PHONE (390 x 844, touch), the way the WebView shows the editor. No database or real API: every /api/v1 call is answered
  * here (playwright.match.config.ts, own port, web flag on). Covers the banner clear of the tool rail with a tappable "×", the permanent entry chip, the
@@ -152,7 +164,7 @@ test.describe('phone 390 x 844, touch', () => {
   test('the sheet in plain Turkish, "Tümünü yerleştir" and the one "Tümünü geri al" with a visible "Geri al" (no Ctrl+Z)', async ({ page, baseURL }) => {
     await mockApi(page, new URL(baseURL!).port);
     await page.goto(`/editor/${DESIGN_ID}`);
-    await page.getByTestId('match-review').tap();
+    await openReview(page, 'tap');
     const panel = page.getByTestId('match-panel');
     await expect(panel).toBeVisible();
     await page.waitForTimeout(700);
@@ -194,7 +206,7 @@ test.describe('phone 390 x 844, touch', () => {
     await expect(sofa).toHaveAttribute('data-row-state', 'reviewed');
   });
 
-  test('the sheet opens at 45 %, the three bulk buttons share one row, a row tap selects its object, and the warning pills stay clear of the tool rail', async ({ page, baseURL }) => {
+  test('the sheet opens at 33 %, the three bulk buttons share one row, a row tap selects its object, and the warning pills stay clear of the tool rail', async ({ page, baseURL }) => {
     // The dining table box sits where the (wide) sofa product will reach: a real new overlap, so a warning pill appears.
     const room = { ...richRoom, capturedObjects: richRoom.capturedObjects.map((o) => (o.id === 'tbl' ? { ...o, position: { x: 5.4, y: 0, z: 3 } } : o)) };
     await mockApi(page, new URL(baseURL!).port, { room });
@@ -204,8 +216,9 @@ test.describe('phone 390 x 844, touch', () => {
     await page.waitForTimeout(700);
     await shot(page, '10-sheet-45');
     const panelBox = (await page.getByTestId('editor-sheet-panel').boundingBox())!;
-    expect(panelBox.height).toBeGreaterThan(844 * 0.4);
-    expect(panelBox.height).toBeLessThanOrEqual(844 * 0.46);
+    expect(panelBox.height).toBeGreaterThan(844 * 0.3);
+    expect(panelBox.height).toBeLessThanOrEqual(844 * 0.36);
+    // At the collapsed stop the compact rows lead with the products' names; the bulk buttons come first in the scroll box.
     const buttons = await Promise.all(['match-place-all', 'match-accept-all', 'match-revert-all'].map((id) => page.getByTestId(id).boundingBox()));
     for (const b of buttons) expect(Math.abs(b!.y - buttons[0]!.y)).toBeLessThan(2);
     expect(buttons[2]!.x + buttons[2]!.width).toBeLessThanOrEqual(390);
@@ -225,10 +238,77 @@ test.describe('phone 390 x 844, touch', () => {
     }
   });
 
+  for (const size of [{ width: 360, height: 800 }, { width: 390, height: 844 }]) {
+    test.describe(`plan stays visible, ${size.width} x ${size.height}`, () => {
+      test.use({ viewport: size, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+      test(`the view above the sheet is >= 60 % at the collapsed stop and >= 28 % at the tall one; a row tap highlights and frames the item; closing clears it`, async ({ page, baseURL }) => {
+        await mockApi(page, new URL(baseURL!).port);
+        await page.goto(`/editor/${DESIGN_ID}`);
+        await page.getByTestId('match-review').tap();
+        const panel = page.getByTestId('editor-sheet-panel');
+        await expect(page.getByTestId('match-panel')).toBeVisible();
+        await page.waitForTimeout(700);
+        await expect(panel).toHaveAttribute('data-snap', 'half');
+        const vh = size.height;
+        const topOf = async () => (await panel.boundingBox())!.y;
+        expect(await topOf()).toBeGreaterThanOrEqual(vh * 0.6);
+        // List header and at least two rows show inside the collapsed sheet.
+        const rows = page.getByTestId('match-row');
+        if (size.width === 390) { await page.waitForTimeout(300); if (SHOTS) await page.screenshot({ path: `${SHOTS}/sheet-collapsed-390x844.png` }); }
+        for (const i of [0, 1]) {
+          const b = (await rows.nth(i).boundingBox())!;
+          expect(b.y + 30).toBeLessThanOrEqual(vh);
+        }
+        await expect(rows.first()).toHaveAttribute('data-compact', 'true');
+        // A row tap: the item is selected, the row marked, the camera asked to frame it.
+        const sofa = page.locator('[data-testid="match-row"][data-captured-id="sofa"]');
+        const read = () => page.evaluate(async () => {
+          const resources = performance.getEntriesByType('resource').map((e) => e.name);
+          const { useEditorStore } = await import(/* @vite-ignore */ resources.find((n) => n.includes('/src/editor/editor.store.ts'))!);
+          const s = useEditorStore.getState();
+          return { captured: s.selectedCapturedId as string | null, item: s.selectedId as string | null, camera: s.cameraRequest?.kind as string | undefined, nonce: (s.cameraRequest?.nonce ?? 0) as number };
+        });
+        const before = await read();
+        await sofa.getByRole('heading', { level: 3 }).tap();
+        await expect(sofa).toHaveAttribute('data-focused', 'true');
+        await expect(sofa).not.toHaveAttribute('data-compact', 'true');
+        const afterTap = await read();
+        expect(afterTap.captured).toBe('sofa');
+        expect(afterTap.camera).toBe('focus');
+        expect(afterTap.nonce).toBeGreaterThan(before.nonce);
+        // Another row moves the highlight.
+        const chair = page.locator('[data-testid="match-row"][data-captured-id="c1"]');
+        await chair.getByRole('heading', { level: 3 }).tap();
+        await expect(chair).toHaveAttribute('data-focused', 'true');
+        await expect(sofa).not.toHaveAttribute('data-focused', 'true');
+        expect((await read()).captured).toBe('c1');
+        // Tall stop by the handle's keyboard alternative: the sheet stays below 70 % of the viewport.
+        const handle = page.getByTestId('sheet-handle');
+        const hb = (await handle.boundingBox())!;
+        expect(hb.width).toBeGreaterThanOrEqual(44);
+        expect(hb.height).toBeGreaterThanOrEqual(44);
+        await handle.focus();
+        await page.keyboard.press('ArrowUp');
+        await expect(panel).toHaveAttribute('data-snap', 'full');
+        await page.waitForTimeout(500);
+        expect(await topOf()).toBeGreaterThanOrEqual(vh * 0.28);
+        await expect(rows.first()).not.toHaveAttribute('data-compact', 'true');
+        if (size.width === 390) await shot(page, 'sheet-tall');
+        if (size.width === 390 && SHOTS) await page.screenshot({ path: `${SHOTS}/sheet-tall-390x844.png` });
+        // Closing the sheet clears the highlight.
+        await page.getByRole('button', { name: 'Kapat' }).tap();
+        await expect(page.getByTestId('match-panel')).toHaveCount(0);
+        const closed = await read();
+        expect(closed.captured).toBeNull();
+        expect(closed.item).toBeNull();
+      });
+    });
+  }
+
   test('decisions the server did not take are kept, said so quietly and sent again: nothing a user tapped is lost', async ({ page, baseURL }) => {
     const calls = await mockApi(page, new URL(baseURL!).port, { patchStatuses: [503, 503] });
     await page.goto(`/editor/${DESIGN_ID}`);
-    await page.getByTestId('match-review').tap();
+    await openReview(page, 'tap');
     const sofa = page.locator('[data-testid="match-row"][data-captured-id="sofa"]');
     await sofa.getByRole('button', { name: /Yerleştir: Üç/ }).tap();
     await expect(page.getByTestId('match-unsaved')).toContainText('Seçimler kaydedilemedi', { timeout: 10_000 });
@@ -259,7 +339,7 @@ test.describe('phone 390 x 844, touch', () => {
     await expect.poll(() => calls.put).toBeGreaterThan(0); // saved with the claim, as the apply requires
     await page.waitForTimeout(500);
     await shot(page, '10-auto-banner');
-    await page.getByTestId('match-review').tap();
+    await openReview(page, 'tap');
     const a1 = page.locator('[data-testid="match-row"][data-captured-id="a1"]');
     await expect(a1).toContainText('Ölçüye göre yerleştirildi');
     await expect(a1).toHaveAttribute('data-row-state', 'placed');
@@ -290,5 +370,26 @@ test.describe('phone 390 x 844, touch', () => {
     await page.waitForTimeout(2500);
     expect(calls.apply).toHaveLength(0);
     expect(await items(page)).toBe(0);
+  });
+});
+
+test.describe('desktop is unchanged', () => {
+  test.beforeEach(() => { test.skip(test.info().project.name !== 'desktop', 'desktop project only'); });
+  test.use({ viewport: { width: 1280, height: 800 } });
+  test('the card keeps its 420 px width at the right, no snap, every row full; a row tap still selects and focuses', async ({ page, baseURL }) => {
+    await mockApi(page, new URL(baseURL!).port);
+    await page.goto(`/editor/${DESIGN_ID}`);
+    await page.getByTestId('match-review').click();
+    const panel = page.getByTestId('editor-sheet-panel');
+    await expect(page.getByTestId('match-panel')).toBeVisible();
+    await expect(panel).not.toHaveAttribute('data-snap', /.+/);
+    await expect(page.getByTestId('sheet-handle')).toHaveCount(0);
+    const b = (await panel.boundingBox())!;
+    expect(Math.round(b.width)).toBe(420);
+    expect(b.x + b.width).toBeLessThan(1280);
+    await expect(page.getByTestId('match-row').first()).not.toHaveAttribute('data-compact', 'true');
+    const sofa = page.locator('[data-testid="match-row"][data-captured-id="sofa"]');
+    await sofa.getByRole('heading', { level: 3 }).click();
+    await expect(sofa).toHaveAttribute('data-focused', 'true');
   });
 });

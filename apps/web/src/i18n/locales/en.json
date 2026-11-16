@@ -5327,7 +5327,9 @@
       "failedDeadline": "Suggestions could not be prepared",
       "summaryReview_one": "{{count}} object awaits your OK",
       "summaryReview_other": "{{count}} objects await your OK",
-      "undoLast": "Undo this action"
+      "undoLast": "Undo this action",
+      "placedAs": "Placed: {{name}}",
+      "tapForOptions": "Tap to see the options"
     },
     "guests": {
       "title": "On top",

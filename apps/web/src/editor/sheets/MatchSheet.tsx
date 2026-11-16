@@ -23,7 +23,9 @@ import { MatchOpeningRow } from './MatchOpeningRow';
 import { MatchSurfaceSection } from './MatchSurfaceSection';
 import { DANGER, FOCUS_HEADING, PRIMARY, SECONDARY } from './matchSheetStyles';
 import { Sheet } from './Sheet';
-import { halfRatioOf } from './sheetSnap';
+import { fullRatioOf, halfRatioOf } from './sheetSnap';
+import { useMediaQuery } from '../../lib/useMediaQuery';
+import { isCompactRow } from './matchSheetFocus';
 
 export const MATCH_PANEL_ID = 'match-panel';
 
@@ -31,12 +33,12 @@ export const MATCH_PANEL_ID = 'match-panel';
 const BULK = 'flex-1 px-1.5 text-[13px] leading-tight md:flex-none md:px-3 md:text-sm md:leading-normal';
 
 /** The scanned box as a footprint rectangle (no photo in P1c): scaled into a 56 px square. */
-function Silhouette({ w, d }: { w: number; d: number }) {
+function Silhouette({ w, d, size = 56 }: { w: number; d: number; size?: number }) {
   const max = Math.max(w, d, 0.01);
   const sw = Math.max(8, (w / max) * 52);
   const sd = Math.max(8, (d / max) * 52);
   return (
-    <svg aria-hidden="true" width="56" height="56" viewBox="0 0 56 56" className="shrink-0 text-ink-400">
+    <svg aria-hidden="true" width={size} height={size} viewBox="0 0 56 56" className="shrink-0 text-ink-400">
       <rect x={(56 - sw) / 2} y={(56 - sd) / 2} width={sw} height={sd} rx="3" fill="currentColor" opacity="0.25" stroke="currentColor" strokeWidth="1.5" />
     </svg>
   );
@@ -80,6 +82,16 @@ export function MatchSheet({ onClose }: { onClose: () => void }) {
   const [productsFailed, setProductsFailed] = useState(false);
   const confirmHeading = useRef<HTMLParagraphElement>(null);
   const revertButton = useRef<HTMLButtonElement>(null);
+  // Phone review: the row the user pointed at stays in focus (highlighted in the view, expanded in the list) until another row or the close.
+  const phone = !useMediaQuery('(min-width: 768px)');
+  const sheetSnap = useEditorStore((s) => s.sheetSnap);
+  const [focusedKey, setFocusedKey] = useState<string | null>(null);
+  const focusedKeyRef = useRef<string | null>(null);
+  /** The selection the last row focus made: closing clears it only while it is still the selection (a placement or the user's own pick since then stays). */
+  const focusSelection = useRef<{ item: string | null; captured: string | null } | null>(null);
+  const phoneRef = useRef(phone);
+  const compact = phone && sheetSnap === 'half';
+  const compactList = compact;
 
   // P2: doors and windows (their own section below the object rows).
   const applyProduct = useApplyOpeningProduct();
@@ -105,6 +117,9 @@ export function MatchSheet({ onClose }: { onClose: () => void }) {
       const state = useEditorStore.getState();
       state.setHoveredCaptured(null);
       state.setHoveredItem(null);
+      // Closing the phone sheet clears the highlight the review made (desktop keeps the selection, as before).
+      const made = focusSelection.current;
+      if (phoneRef.current && made && state.selectedId === made.item && state.selectedCapturedId === made.captured) state.select(null);
       // The opener (the banner's "İncele" or the entry chip) is unmounted while the sheet is open: focus returns to it once it is back, if nothing took the focus.
       requestAnimationFrame(() => {
         if (document.activeElement === document.body) document.querySelector<HTMLElement>('[data-match-opener]')?.focus();
@@ -112,6 +127,14 @@ export function MatchSheet({ onClose }: { onClose: () => void }) {
     },
     [],
   );
+  // The sheet settled at another height: the camera frames the focused item into what the new height leaves visible.
+  const rowsRef = useRef(rows);
+  useEffect(() => { focusedKeyRef.current = focusedKey; rowsRef.current = rows; phoneRef.current = phone; });
+  useEffect(() => {
+    const key = focusedKeyRef.current;
+    const row = key ? rowsRef.current.find((r) => r.key === key) : undefined;
+    if (row) showRow(row);
+  }, [sheetSnap]);
   useEffect(() => {
     if (confirming) confirmHeading.current?.focus();
   }, [confirming]);
@@ -183,7 +206,7 @@ export function MatchSheet({ onClose }: { onClose: () => void }) {
   const again = () => { if (matchRoomId) refreshMatch(matchRoomId); };
 
   return (
-    <Sheet id={MATCH_PANEL_ID} title={t('editor.match.title')} onClose={onClose} focusTitle halfRatio={halfRatioOf('match')}>
+    <Sheet id={MATCH_PANEL_ID} title={t('editor.match.title')} onClose={onClose} focusTitle halfRatio={halfRatioOf('match')} fullRatio={fullRatioOf('match')}>
       <div data-testid="match-panel" className="flex flex-col gap-3">
         {notice === 'saveFailed' && <p className="rounded-lg bg-amber-50 p-3 text-sm text-ink-950">{t('editor.match.saveFailed')}</p>}
         {stale && (
@@ -203,7 +226,7 @@ export function MatchSheet({ onClose }: { onClose: () => void }) {
         ) : (
           <>
             <div role="status" data-testid="match-live" tabIndex={-1} className="outline-none">
-              <p data-testid="match-summary" className="text-sm text-ink-700">
+              <p data-testid="match-summary" className={cn('text-sm text-ink-700', compactList && 'sr-only')}>
                 {counts.open > 0 ? t('editor.match.summary', { count: counts.open }) : counts.unreviewed > 0 ? t('editor.match.summaryReview', { count: counts.unreviewed }) : t('editor.match.summaryNone')}
                 {counts.placed > 0 && ` · ${t('editor.match.summaryPlaced', { count: counts.placed })}`}
               </p>
@@ -249,7 +272,7 @@ export function MatchSheet({ onClose }: { onClose: () => void }) {
             {rows.length > 0 && (
               <ul className="flex flex-col gap-3" aria-label={t('editor.match.itemList')}>
                 {rows.map((row) => (
-                  <MatchRowView key={row.key} row={row} label={label(row)} note={notes[row.key]} readOnly={readOnly} yawContexts={yawContexts} onNotes={(n) => merge(n, [row])} />
+                  <MatchRowView key={row.key} row={row} focused={focusedKey === row.key} compact={isCompactRow(compact, focusedKey === row.key)} onFocusRow={() => { setFocusedKey(row.key); const s = useEditorStore.getState(); focusSelection.current = { item: s.selectedId, captured: s.selectedCapturedId }; }} label={label(row)} note={notes[row.key]} readOnly={readOnly} yawContexts={yawContexts} onNotes={(n) => merge(n, [row])} />
                 ))}
               </ul>
             )}
@@ -280,7 +303,7 @@ export function MatchSheet({ onClose }: { onClose: () => void }) {
   );
 }
 
-function MatchRowView({ row, label, note, readOnly, yawContexts, onNotes }: { row: MatchRow; label: string; note: string | undefined; readOnly: boolean; yawContexts: MatchYawContexts | undefined; onNotes: (n: RowNotes) => void }) {
+function MatchRowView({ row, focused, compact, onFocusRow, label, note, readOnly, yawContexts, onNotes }: { row: MatchRow; focused: boolean; compact: boolean; onFocusRow: () => void; label: string; note: string | undefined; readOnly: boolean; yawContexts: MatchYawContexts | undefined; onNotes: (n: RowNotes) => void }) {
   const { t } = useTranslation();
   const products = useEditorStore((s) => s.products);
   const room = useEditorStore((s) => s.room);
@@ -335,6 +358,11 @@ function MatchRowView({ row, label, note, readOnly, yawContexts, onNotes }: { ro
   };
   /** Runs a row action, drops the 3D highlight and moves focus to the row's heading (the focused button may be gone). */
   const act = (fn: () => void) => { fn(); highlight(false); focusRow(entry.capturedId); };
+  /** The row is the one in focus: it is highlighted in the view (the existing selection), the camera frames it above the sheet, the list marks it. */
+  const pick = () => { showRow(row); onFocusRow(); };
+  // A placed row shows the product that stands in the view, so "which selection is where" reads from the list.
+  const placedItem = row.itemIds[0] ? scene?.items.find((i) => i.id === row.itemIds[0]) : undefined;
+  const placedProduct = placedItem ? products[placedItem.productId] : undefined;
   const chips: string[] = [];
   if (row.state === 'placed') chips.push(autoPlaced ? t(`editor.match.chip.autoPlaced_${entry.autoBasis ?? 'photo'}`) : t('editor.match.chip.proposed'));
   if (row.state === 'reviewed') chips.push(t('editor.match.chip.reviewed'));
@@ -357,30 +385,35 @@ function MatchRowView({ row, label, note, readOnly, yawContexts, onNotes }: { ro
       data-row-kind={row.kind}
       data-captured-id={entry.capturedId}
       aria-labelledby={titleId}
-      className={cn('rounded-xl border border-ink-200 p-3', asking && 'border-emerald-600')}
+      data-focused={focused ? 'true' : undefined}
+      data-compact={compact ? 'true' : undefined}
+      className={cn('rounded-xl border border-ink-200', compact ? 'p-2' : 'p-3', asking && 'border-emerald-600', focused && 'border-emerald-600 bg-emerald-50 ring-2 ring-emerald-600')}
       // A tap on the row (not on one of its buttons) does what "Göster" does: the object is selected and the camera frames it above the sheet.
-      onClick={(event) => { if (!(event.target as Element).closest('button, a, input, select, textarea')) showRow(row); }}
+      onClick={(event) => { if (!(event.target as Element).closest('button, a, input, select, textarea')) pick(); }}
       onMouseEnter={() => highlight(true)}
       onMouseLeave={() => highlight(false)}
       onFocus={() => highlight(true)}
       onBlur={() => highlight(false)}
     >
       <div className="flex items-start gap-3">
-        <Silhouette w={object?.width ?? 0.5} d={object?.depth ?? 0.5} />
+        {placedProduct?.thumbnailUrl ? <img src={placedProduct.thumbnailUrl} alt="" data-testid="match-row-thumb" className={cn('shrink-0 rounded-lg object-cover', compact ? 'size-10' : 'size-14')} /> : <Silhouette w={object?.width ?? 0.5} d={object?.depth ?? 0.5} size={compact ? 40 : 56} />}
         <div className="min-w-0 flex-1">
-          {asking && <p className="text-xs font-semibold text-emerald-700">{t('editor.match.which')}</p>}
-          <h3 id={titleId} tabIndex={-1} className={cn('text-sm font-semibold text-ink-950', FOCUS_HEADING)}>{label}</h3>
-          {object && <p className="text-xs text-ink-700">{t('editor.match.size', { w: cm(object.width), d: cm(object.depth), h: cm(object.height) })}</p>}
+          {asking && <p className={cn('text-xs font-semibold text-emerald-700', compact && 'truncate')}>{t('editor.match.which')}</p>}
+          <h3 id={titleId} tabIndex={-1} className={cn('text-sm font-semibold text-ink-950', compact && 'truncate', FOCUS_HEADING)}>{label}</h3>
+          {placedProduct && <p data-testid="match-row-placed" className="line-clamp-1 text-xs font-semibold text-emerald-700">{t('editor.match.placedAs', { name: placedProduct.name })}</p>}
+          {!compact && object && <p className="text-xs text-ink-700">{t('editor.match.size', { w: cm(object.width), d: cm(object.depth), h: cm(object.height) })}</p>}
           {chips.length > 0 && (
-            <p className="mt-1 flex flex-wrap gap-1" data-testid="match-chips">
+            <p className={cn('mt-1 flex gap-1', compact ? 'flex-nowrap overflow-hidden' : 'flex-wrap')} data-testid="match-chips">
               {chips.map((c) => <span key={c} className="rounded-full bg-ink-100 px-2 py-0.5 text-xs text-ink-700">{c}</span>)}
             </p>
           )}
-          {showReason && <p id={reasonId} className="mt-1 text-xs text-ink-700">{reason}</p>}
+          {showReason && !compact && <p id={reasonId} className="mt-1 text-xs text-ink-700">{reason}</p>}
         </div>
-        <button type="button" className={SECONDARY} aria-label={named('editor.match.show')} onClick={() => showRow(row)}>{t('editor.match.show')}</button>
+        <button type="button" className={SECONDARY} aria-label={named('editor.match.show')} onClick={pick}>{t('editor.match.show')}</button>
       </div>
 
+      {compact && <p className="sr-only">{t('editor.match.tapForOptions')}</p>}
+      {!compact && <>
       {asking && (
         <div role="group" aria-labelledby={titleId} className="mt-2 flex flex-wrap gap-2" data-testid="match-question">
           {options.map((o) => (
@@ -459,6 +492,7 @@ function MatchRowView({ row, label, note, readOnly, yawContexts, onNotes }: { ro
         {(row.kind === 'choose' || row.kind === 'generic') && row.state === 'open' && <button type="button" className={SECONDARY} aria-label={named('editor.match.keepBox')} onClick={() => act(() => onNotes(keepBox(row)))}>{t('editor.match.keepBox')}</button>}
         {row.state === 'kept' && row.kind !== 'keep' && <button type="button" data-testid="match-reopen-kept" className={SECONDARY} aria-label={named('editor.match.reopenKept')} onClick={() => act(() => reopenKept(row))}>{t('editor.match.reopenKept')}</button>}
       </div>
+      </>}
     </li>
   );
 }

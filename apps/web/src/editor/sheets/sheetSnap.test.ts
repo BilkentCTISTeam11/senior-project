@@ -12,15 +12,25 @@ import {
   type SheetSnap,
   snapHeights,
   halfRatioOf,
+  fullRatioOf,
 } from './sheetSnap';
 
-describe('the scan review sheet leaves the room visible (M9-5)', () => {
-  it('its half stop is 45 % of the editor, every other panel keeps one half', () => {
-    expect(halfRatioOf('match')).toBe(0.45);
+describe('the scan review sheet keeps the plan visible (M9 phone review)', () => {
+  it('its collapsed stop is 33 % and its tall stop 70 % of the editor, every other panel keeps its own stops', () => {
+    expect(halfRatioOf('match')).toBe(0.33);
+    expect(fullRatioOf('match')).toBe(0.7);
     expect(halfRatioOf('catalog')).toBe(0.5);
     expect(halfRatioOf(null)).toBe(0.5);
-    expect(snapHeights(844, halfRatioOf('match')).half).toBe(380);
-    expect(snapHeights(844).half).toBe(422);
+    expect(fullRatioOf('catalog')).toBeUndefined();
+    expect(snapHeights(844, halfRatioOf('match'), fullRatioOf('match'))).toEqual({ small: 104, half: 279, full: 591 });
+    expect(snapHeights(800, halfRatioOf('match'), fullRatioOf('match')).full).toBe(560);
+    expect(snapHeights(844)).toEqual({ small: 104, half: 422, full: 772 });
+  });
+  it('the camera window leaves at least 60 % of the view above the collapsed sheet and 30 % above the tall one', () => {
+    const at = (snap: SheetSnap) => lightingVisibleWindow(390, 844, snap, halfRatioOf('match'), fullRatioOf('match')).bottom;
+    expect(at('half')).toBeGreaterThanOrEqual(0.66);
+    expect(at('full')).toBeGreaterThanOrEqual(0.29);
+    expect(at('full')).toBeLessThan(at('half'));
   });
 });
 
