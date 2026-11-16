@@ -1612,3 +1612,23 @@ and its web mirror (`photoModelAdmin.ts`). Tests: `frame-photos.spec.ts` (hand-c
 answer, one view, contradictory views, a count that differs), `photo-model.runner.frame.spec.ts` (flag on and off), the
 part 8 block of `test/photo-model-runner.db-check.ts` re-enabled for the photo source (flag on; one flag-off case kept).
 Trial: `apps/api/test/live/photo-frame.live.ts`.
+
+### Part 8b — first paid trial (2026-11-16, owner-approved 2 to 3 USD)
+
+Case: the owner's Corta chair (real shop photos from `capture-spike-data/owner-corta-sandalye/prepared`: 00 FRONT,
+04 DIAGONAL_LEFT, 01 SIDE, 02 BACK, 08 CLOSEUP; 820 x 700 x 800 mm, 4 legs; draft from `_spike/corta-frame-6`).
+Spent 1.449 USD of the approval.
+
+| run | effort | calls | stop | output (thinking) | usd | result |
+| --- | --- | --- | --- | --- | --- | --- |
+| frame-1 | high | frame | `max_tokens` | 32 000 (32 000) | 0.779 | no answer: the whole budget went to thinking, `NO_BARS` |
+| frame-2-medium | medium | frame + frameFix | `end_turn` | 11 390 (9 911) + 13 814 (12 201) | 0.670 | all four bars refused `VIEWS_DISAGREE` (36 to 140 mm) |
+
+Fitted cameras: FRONT pitch 36.6 degrees, SIDE 0, DIAGONAL_LEFT yaw -75 pitch 18.3: the shop photos are taken by hand
+from above and close, so the level orthographic camera per photo does not hold and the corners do not meet. The checks
+did what rule 19 asks (nothing was invented; the drafted frame stands), but the layer is not useful on real photos yet.
+
+Findings: (1) at effort high the 32 000-token limit is used up by thinking: the product runner's frame-from-photos call
+must not run at high effort with that limit (medium finished in 129 s and 157 s); (2) the camera fit needs pitch and
+perspective (or the camera angle asked from the model per photo) before another paid trial. Flag stays off. The trial
+script now takes `PHOTO_FRAME_EFFORT` (default high).

@@ -56,6 +56,8 @@ const ENABLED = !DRY && LIVE_ENABLED && env.RUN_PHOTO_FRAME === '1' && Boolean(e
 const RUN = /^[a-z0-9_-]{1,40}$/.test(env.PHOTO_FRAME_RUN ?? '') ? env.PHOTO_FRAME_RUN! : 'frame-1';
 const RUN_DIR = join(DIR, '_runs', RUN);
 const MODEL = env.PHOTO_FRAME_MODEL ?? 'claude-opus-5-5';
+/** Trial knob: the effort of the frame call (default high, as the product runner). */
+const EFFORT = (['low', 'medium', 'high'] as const).find((value) => value === env.PHOTO_FRAME_EFFORT) ?? 'high';
 const LIMITS = photoModelCallLimits('FIRST', 'frame');
 const LEDGER = SPIKE_DIR ? join(SPIKE_DIR, '_spike', 'calls.jsonl') : null;
 const capUsd = Number(env.CAPTURE_SPIKE_CAP_USD);
@@ -141,7 +143,7 @@ async function ask(client: Anthropic, model: SpikeModel, built: Built, text: str
       model, max_tokens: LIMITS.maxTokens,
       system: [{ type: 'text', text: SYSTEM, cache_control: { type: 'ephemeral' } }],
       messages: [{ role: 'user', content: [...built.photoBlocks, { type: 'text', text }] }],
-      output_config: { effort: 'high', format: { type: 'json_schema', schema: structuredClone(PHOTO_FRAME_SCHEMA) as Record<string, unknown> } },
+      output_config: { effort: EFFORT, format: { type: 'json_schema', schema: structuredClone(PHOTO_FRAME_SCHEMA) as Record<string, unknown> } },
     }).finalMessage();
   } catch (error) {
     // A request refused outright (4xx) was not billed; anything else may have been: its worst case is booked.
@@ -218,7 +220,7 @@ describe.skipIf(!ENABLED)('OC-10a part 8b: frame against the photos (paid)', () 
     const rows = record.applied ? withFrameRows(tableOfRows([]), { record: record as never, framePresent: true, ...(stated.legs === undefined ? {} : { statedLegs: stated.legs }) }).rows : [];
     writeJson(join(RUN_DIR, 'result.json'), { prompt: PHOTO_MODEL_PROMPT_VERSION_FRAME_FROM_PHOTOS, model: MODEL, record, rows, problems: assembly.problems, dangling: assembly.connections.dangling, fit: assembly.fit });
 
-    printTable(`OC-10a 8b: ${built.facts.name} (${MODEL}, effort high)`, calls.map((call) => ({
+    printTable(`OC-10a 8b: ${built.facts.name} (${MODEL}, effort ${EFFORT})`, calls.map((call) => ({
       task: call.task, stop: call.stop, input: call.usage.inputTokens, cacheWrite: call.usage.cacheWriteTokens, cacheRead: call.usage.cacheReadTokens,
       output: call.usage.outputTokens, thinking: call.usage.thinkingTokens, seconds: Math.round(call.ms / 1000), usd: (call.costMicroUsd / 1e6).toFixed(3),
     })));
