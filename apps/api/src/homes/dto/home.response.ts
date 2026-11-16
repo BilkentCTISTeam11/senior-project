@@ -45,7 +45,7 @@ export class HomeSpaceRoomResponse implements HomeSpaceRoomView {
   @ApiProperty({
     type: 'array',
     items: { type: 'object', additionalProperties: true },
-    description: 'Raised floor areas (rectangles); empty when none or unreadable',
+    description: 'Raised floor areas (rectangles, split or band pieces, free polygons with optional `holes`; LV-8a); empty when none or unreadable',
   })
   raisedAreas!: RaisedArea[];
   @ApiProperty({ description: 'RoomPlan saw a stair in this room (a visible captured structure.stairs object); false when none or unreadable. With kind STAIR_HALL it makes the room a stair room, the only kind of room a stair may start in' })
@@ -114,6 +114,8 @@ export class HomeDetailResponse implements HomeDetailView {
   @ApiProperty() id!: string;
   @ApiProperty({ description: 'Home name, or the primary room’s name when none was set' }) name!: string;
   @ApiProperty({ type: String, nullable: true, description: 'The stored name; null = follows the primary room' }) customName!: string | null;
+  @ApiProperty({ type: Number, nullable: true, description: 'P3-8c: the user’s estimate of the outer wall thickness, metres (0.05..1.0); null = not entered' }) outerWallThickness!: number | null;
+  @ApiProperty({ type: Number, nullable: true, description: 'P3-8a/8c: the plan’s north direction, radians; null = not set' }) northAngle!: number | null;
   @ApiProperty({ type: [HomeLevelResponse] }) levels!: HomeLevelResponse[];
   @ApiProperty({ type: [HomeSpaceResponse], description: 'Live spaces, lowest level first' }) spaces!: HomeSpaceResponse[];
   @ApiProperty({ type: [HomeConnectionResponse] }) connections!: HomeConnectionResponse[];

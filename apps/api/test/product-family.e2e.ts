@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { adminToken, bearer, createTestApp, registerUser, registerVendor, type TestApp, unique } from './helpers/app';
+import { perfBudget } from '../src/testing/perfBudget';
 
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -324,7 +325,7 @@ describe('product family read contract (CV2-05v-2a)', () => {
       expect(wanted).toHaveLength(100);
       const started = Date.now();
       const res = await get(`/products/batch?ids=${wanted.join(',')}`).expect(200);
-      expect(Date.now() - started).toBeLessThan(5000);
+      expect(Date.now() - started).toBeLessThan(perfBudget(5000));
       expect(res.body).toHaveLength(100);
       for (const p of res.body as Json[]) {
         if (f40Ids.includes(p.id)) expect(p).toMatchObject({ familyId: f40, familyMemberCount: 40 });

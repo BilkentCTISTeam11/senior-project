@@ -1,4 +1,4 @@
-import { lockObjectProduct } from '../assets/object-promotion';
+import { assertNotDrapeProduct, lockObjectProduct } from '../assets/object-promotion';
 import { InjectQueue } from '@nestjs/bullmq';
 import {
   BadRequestException,
@@ -186,6 +186,7 @@ export class AdminModelRequestsController {
     const request = await this.prisma.modelRequest.findUnique({ where: { id }, include: { product: true } });
     if (!request || !isObjectProduct(request.product) || !hasRequiredDimensions(request.product)) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Request not found.' });
 
+    await assertNotDrapeProduct(this.prisma, request.productId);
     if (request.deliveredAssetId) {
       const previous = await this.prisma.asset3D.findUnique({ where: { id: request.deliveredAssetId }, select: { productId: true } });
       if (previous && previous.productId !== request.productId) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Request not found.' });

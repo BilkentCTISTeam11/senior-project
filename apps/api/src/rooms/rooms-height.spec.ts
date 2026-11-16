@@ -203,6 +203,34 @@ describe('room save: products of every design (owner Q1)', () => {
     expect(tx.room.updateMany).toHaveBeenCalledTimes(1);
   });
 
+  it('LV-8d-3: turning the area under a placed recessed spot into a thin slab is refused the same way (recessSpotIds); the solid area passes', async () => {
+    const spotDims: ProductDims = {
+      productId: 'deep',
+      width: 0.106,
+      depth: 0.106,
+      height: 0.108,
+      anchorType: 'CEILING',
+      allowedAnchors: ['CEILING'],
+      fixtureType: 'SPOT',
+      resolvedRecessDepth: 0.105,
+      recessEligible: true,
+      recessShape: 'CIRCLE',
+      recessPlacementReason: null,
+    };
+    catalogFor.mockImplementation(async () => ({ dims: new Map([...dims, ['deep', spotDims]]), priced: new Map(), recess: new Map() }));
+    const drop = { id: 'drop', x: 0.5, z: 0.5, width: 3, depth: 3, elevation: 0.2 };
+    const spot: PlacedItem = { ...item('g', 'deep', { x: 2, y: 2.85 - 0.2 - 0.108 + 0.105, z: 2 }), anchor: 'CEILING' };
+    given(roomDoc({ ceilingAreas: [drop] }), [design('d2', 'Spot', [spot])]);
+    const error = await errorOf(service.update('owner', 'room', { ceilingAreas: [{ ...drop, thickness: 0.05 }] }));
+    expect(error.getResponse()).toMatchObject({
+      code: 'ROOM_ITEMS_ABOVE_CEILING',
+      details: { designs: [{ id: 'd2', itemIds: [], recessSpotIds: ['g'] }] },
+    });
+    expect(tx.room.updateMany).not.toHaveBeenCalled();
+    await service.update('owner', 'room', { ceilingAreas: [{ ...drop, elevation: 0.25 }] });
+    expect(tx.room.updateMany).toHaveBeenCalledTimes(1);
+  });
+
   it('CV2-04g S2b: a design without a recessed spot does not trip the drop gate', async () => {
     const drop = { id: 'drop', x: 0.5, z: 0.5, width: 3, depth: 3, elevation: 0.03 };
     given(roomDoc({ ceilingAreas: [drop] }), [design('d1', 'Salon', [item('s', 'sofa')])]);

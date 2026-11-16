@@ -292,8 +292,11 @@ Owner: rows like "Kirlent ×6" did not say what or where the items were. Changes
 - **Photo.** The row thumbnail is unchanged (OBJECT_PHOTOS path, no consent change). Without a crop, a reason line ("fotoğraf kapalı",
   "sayım, fotoğraf yok", "fotoğraf yok") shows in dev builds only.
 - **Cushion carrier.** A cushion only looks at beds, sofas and chairs within 30 cm: "yatakta" or "koltuk/kanepede". When every item of
-  the row is on a bed the slug is `CUSHION_BED_SLUG` (pillows), otherwise the class slug. **TODO:** `yastik` (under dekorasyon, CV2-22 W0b)
-  is not in this branch's catalogue data, so `CUSHION_BED_SLUG` is `null` and cushions keep `kirlent`; set it when the slug ships.
+  the row is on a bed or a sofa the slug is `kirlent` (decided 2026-11-14 with catalog-v2: `yastik` is the sleeping-pillow
+  leaf, never a detector cushion); `CUSHION_BED_SLUG` was removed.
 - **Tests.** Jest: normalisation of `at`, places, slug choice, row lines, focus/hide/dismiss, no-position and count-only rows, dev-only photo
   reason, cushion carrier, plan dots. Host Swift: room-local conversion with known numbers, no `world`/absolute key in the result, no-frame
   and count-only rows.
+
+## Rev 4 (2026-11-14): B1 and the server summary (privacy update to section 10)
+B1 is specified in `M9-1f-B1-carriers-spec.md` (light path: carrier link in JS, guest on the carrier's replacement item; section 8's SURFACE marks and captured hosts are not built). Owner answer Q3 (a) of M9-4 changes section 10: for ROOM_DETECTOR accounts with an active DETECTOR consent, the server now stores a **detection summary** (class keys, counts, item sizes and, for items on a RoomPlan carrier, the carrier's object id plus a carrier-local offset) in `rooms.detection_summary` (`M9-4-P3-surface-lights-spec.md` section 2). It holds no photo and no absolute or session-frame coordinate; dismissed or unseen rows are not uploaded; lane crops still never leave the phone. DETECTOR withdrawal, room deletion, account deletion and ROOM_DETECTOR removal null it, and strip the copy in match proposals (the boxes stay as decided, L7).

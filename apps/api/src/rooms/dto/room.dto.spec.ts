@@ -84,3 +84,47 @@ describe('UpdateRoomDto.capturedObjectVisibility (P3-2g-f §12 A2)', () => {
     expect(errors.every((m) => m.includes('capturedObjectVisibility')), JSON.stringify(errors)).toBe(true);
   });
 });
+
+describe('UpdateRoomDto.shapes (LV-8a stale-client marker)', () => {
+  const update = (value: unknown) => pipe.transform(value, { type: 'body', metatype: UpdateRoomDto });
+
+  it('accepts an integer from 2 to 9 next to a full list, and is optional', async () => {
+    expect((await update({ name: 'x' })).shapes).toBeUndefined();
+    for (const shapes of [2, 3, 9]) expect((await update({ shapes, raisedAreas: [], baseUpdatedAt: '2026-01-01T00:00:00.000Z' })).shapes).toBe(shapes);
+  });
+
+  it('refuses 0, 1, 10, a fraction and text; the create routes do not take it (forbidNonWhitelisted)', async () => {
+    for (const shapes of [0, 1, 10, 2.5, 'two']) expect((await messages(() => update({ shapes }))).length).toBeGreaterThan(0);
+    const capture = await messages(() => pipe.transform(body({ shapes: 2 }), { type: 'body', metatype: CaptureRoomDto }));
+    expect(capture.join(' ')).toContain('shapes');
+  });
+});
+
+describe('UpdateRoomDto.wallThickness (LV-8k)', () => {
+  const update = (value: unknown) => pipe.transform({ wallThickness: value }, { type: 'body', metatype: UpdateRoomDto });
+  it('accepts a list of { wallId, thickness } with a number or null, and is optional', async () => {
+    expect((await pipe.transform({}, { type: 'body', metatype: UpdateRoomDto })).wallThickness).toBeUndefined();
+    const dto = await update([{ wallId: 'a-1', thickness: 0.25 }, { wallId: 'b', thickness: null }]);
+    expect(dto.wallThickness).toEqual([{ wallId: 'a-1', thickness: 0.25 }, { wallId: 'b', thickness: null }]);
+  });
+  it('the range is not a DTO rule (the service answers WALL_THICKNESS_INVALID with a reason)', async () => {
+    expect((await update([{ wallId: 'a', thickness: 5 }])).wallThickness).toHaveLength(1);
+  });
+  it('allows 40 entries and refuses 41', async () => {
+    const entries = (n: number) => Array.from({ length: n }, (_, i) => ({ wallId: `w${i}`, thickness: 0.2 }));
+    expect((await update(entries(40))).wallThickness).toHaveLength(40);
+    expect((await messages(() => update(entries(41)))).join(' ')).toMatch(/wallThickness/);
+  });
+  it.each<[string, unknown]>([
+    ['null', null],
+    ['not an array', { wallId: 'a', thickness: 0.2 }],
+    ['a missing thickness', [{ wallId: 'a' }]],
+    ['a string thickness', [{ wallId: 'a', thickness: '0.2' }]],
+    ['NaN', [{ wallId: 'a', thickness: NaN }]],
+    ['a bad wall id', [{ wallId: 'a b', thickness: 0.2 }]],
+    ['a missing wall id', [{ thickness: 0.2 }]],
+    ['an unknown key', [{ wallId: 'a', thickness: 0.2, extra: 1 }]],
+  ])('refuses %s', async (_name, value) => {
+    expect((await messages(() => update(value))).length).toBeGreaterThan(0);
+  });
+});

@@ -17,6 +17,7 @@ function harness(opts: { allowed?: boolean; storageOn?: boolean; room?: boolean 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const prisma: Record<string, any> = {
     $queryRaw: vi.fn(async () => (state.room ? [{ id: ROOM }] : [])),
+    $executeRaw: vi.fn(async () => 0),
     $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
     room: { findFirst: vi.fn(async () => (state.room ? { id: ROOM } : null)) },
     roomObjectCrop: {
@@ -194,6 +195,36 @@ describe('ObjectCropsService', () => {
     expect(h.rows.size).toBe(0);
   });
 
+  describe('M9-4 PHOTO trigger', () => {
+    const dto = { objects: [{ objectRef: REF, crops: [{ index: 0, meta: { score: 1 } }] }] } as never;
+    it('the manifest PUT queues the PHOTO pass after its writes; a refused manifest queues nothing', async () => {
+      const matcher = { onCropManifest: vi.fn(async () => undefined) };
+      const service = new ObjectCropsService(h.prisma as never, h.gate as never, h.storage as never, undefined, matcher as never);
+      await put(h);
+      await service.setManifest(USER, ROOM, dto);
+      expect(matcher.onCropManifest).toHaveBeenCalledWith(ROOM);
+      matcher.onCropManifest.mockClear();
+      h.state.consent.OBJECT_PHOTOS = false;
+      await expect(service.setManifest(USER, ROOM, dto)).rejects.toMatchObject({ status: 403 });
+      await expect(service.setManifest(USER, ROOM, { objects: [{ objectRef: REF, crops: [{ index: 9, meta: {} }] }] } as never)).rejects.toBeDefined();
+      expect(matcher.onCropManifest).not.toHaveBeenCalled();
+    });
+    it('deleting crops, purging a room or an account and the retention sweep drop the PHOTO runs whose crops are gone', async () => {
+      const matcher = { onCropManifest: vi.fn(), dropPhotoRunsWithoutCrops: vi.fn(async () => 0) };
+      const service = new ObjectCropsService(h.prisma as never, h.gate as never, h.storage as never, undefined, matcher as never);
+      await service.deleteAll(USER, ROOM);
+      expect(matcher.dropPhotoRunsWithoutCrops).toHaveBeenLastCalledWith({ roomId: ROOM, userId: USER });
+      await service.purgeObjectData(USER, ROOM);
+      expect(matcher.dropPhotoRunsWithoutCrops).toHaveBeenLastCalledWith({ roomId: ROOM, userId: USER });
+      await service.purgeObjectData(USER);
+      expect(matcher.dropPhotoRunsWithoutCrops).toHaveBeenLastCalledWith({ userId: USER });
+    });
+    it('without an enqueuer (scripts, older tests) the manifest works as before', async () => {
+      await put(h);
+      expect(await h.service.setManifest(USER, ROOM, dto)).toEqual({ updated: 1 });
+    });
+  });
+
   it('setManifest sets metadata on stored rows only and bounds its size', async () => {
     await put(h);
     const dto = { objects: [{ objectRef: REF.toUpperCase(), crops: [{ index: 0, meta: { score: 0.9 } }, { index: 1, meta: { score: 0.1 } }] }] };
@@ -249,6 +280,26 @@ describe('ObjectCropsService', () => {
     h.prisma.$queryRaw.mockResolvedValueOnce([{ locked: true }]);
     h.prisma.roomObjectCrop.findMany.mockResolvedValueOnce([]);
     expect(await h.service.sweepExclusive()).toEqual({ removed: 0, failed: 0 });
+  });
+
+  it('the scheduled sweep also nulls the detection summaries and strips the surface copies of deleted rooms and accounts and of accounts without ROOM_DETECTOR (no age limit)', async () => {
+    h.prisma.$queryRaw.mockResolvedValueOnce([{ locked: true }]);
+    h.prisma.roomObjectCrop.findMany.mockResolvedValueOnce([]);
+    h.prisma.$executeRaw.mockClear();
+    await h.service.sweepExclusive();
+    const sql = h.prisma.$executeRaw.mock.calls.map((c: unknown[][]) => String(c[0]!.join('?')));
+    expect(sql).toHaveLength(5);
+    expect(sql[0]).toMatch(/UPDATE rooms r SET detection_summary = NULL/);
+    expect(sql[1]).toMatch(/UPDATE room_match_runs m SET proposal = proposal - 'surface'/);
+    expect(sql[2]).toMatch(/UPDATE room_match_design_state s/);
+    // audit 2026-11-15 (LOW): then the run and review-state rows of soft-deleted rooms go (a best-effort dropRoomRuns that failed leaves them)
+    expect(sql[3]).toMatch(/DELETE FROM room_match_design_state s .*r\.deleted_at IS NOT NULL/s);
+    expect(sql[4]).toMatch(/DELETE FROM room_match_runs m .*r\.deleted_at IS NOT NULL/s);
+    for (const q of sql.slice(0, 3)) {
+      expect(q).toMatch(/deleted_at IS NOT NULL/);
+      expect(q).toMatch(/NOT \('ROOM_DETECTOR' = ANY\(u\.features\)\)/);
+      expect(q).not.toMatch(/interval|now\(\)|created_at|updated_at/i); // owner decision: no N-day expiry
+    }
   });
 
   it('the retention sweep asks for old crops, deleted rooms or accounts and accounts without the flag, objects before rows', async () => {

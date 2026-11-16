@@ -66,6 +66,44 @@ export const envSchema = z.object({
    * SCENE_CAPABILITY_REQUIRED on a design that holds such content, whatever the flag.
    */
   SKIRTING_ENABLED: bool.default(false),
+  /**
+   * LV-8 ADR-1 free colour (`material-color-v1`): while false, a new or changed `colorHex` on a floor, wall, ceiling,
+   * structure finish or baseboard is refused (422 FEATURE_DISABLED); unchanged stored colours stay saveable and removal-only
+   * edits are always allowed. A client that did not declare `material-color-v1` is refused 409 SCENE_CAPABILITY_REQUIRED on a
+   * design that holds a colour, whatever the flag.
+   */
+  MATERIAL_COLOR_ENABLED: bool.default(false),
+  /**
+   * LV-8 ADR-1 design layer (`design-zones-v1`, `design-walls-v1`, `design-openings-v1`): one flag per content family of
+   * `SceneDocument.designZones` (floor zones, ceiling zones and ceiling presets; wall zones, new walls and joinery; ceiling openings and designed
+   * openings). While false, a new or changed zone of the family is refused (422 FEATURE_DISABLED); unchanged stored zones stay saveable
+   * and removal-only edits are always allowed. A client that did not declare the key is refused 409 SCENE_CAPABILITY_REQUIRED on a
+   * design that holds such a zone, whatever the flag. ROLLBACK means flag off, never reverting the API (an older zod strips the layer).
+   */
+  DESIGN_ZONES_ENABLED: bool.default(false),
+  DESIGN_WALLS_ENABLED: bool.default(false),
+  DESIGN_OPENINGS_ENABLED: bool.default(false),
+  /**
+   * LV-8k wall thickness: while false, a new or changed `thickness` of a room wall (`PATCH /rooms/:id` `wallThickness`) is refused
+   * (422 FEATURE_DISABLED); clearing a value (`null`) and round-trips (the stored value sent again) are always allowed. Stored thicknesses
+   * are kept on every PATCH whatever the flag. Roll back by flag, never by reverting the API (an older zod strips the field).
+   */
+  WALL_THICKNESS_ENABLED: bool.default(false),
+
+  /**
+   * M9-4 scan-to-editor matcher (docs/tasks/mobile/M9-4-scan-to-editor-matcher-worker.md §6). While false (the default) nothing is
+   * queued and `GET /rooms/:id/match` answers 404 MATCH_DISABLED. When true only accounts with the ROOM_DETECTOR feature get runs.
+   * The `matcher` container has its own switch of the same name in infra/.env.matcher.
+   */
+  ROOM_MATCH_ENABLED: bool.default(false),
+  /**
+   * M9-4 P1d calibration page (docs/tasks/mobile/M9-4-P1d-calibration-spec.md 2). All three must be set for the owner-only routes to answer; any
+   * other state (flag off, an empty or malformed list) is 404 CALIBRATION_DISABLED. ADMIN_IDS: the owner's admin account(s); USER_IDS: the owner's
+   * own test END_USER accounts whose rooms and crops may be shown. Comma-separated uuids.
+   */
+  ROOM_MATCH_CALIBRATION_ENABLED: bool.default(false),
+  ROOM_MATCH_CALIBRATION_ADMIN_IDS: optionalString,
+  ROOM_MATCH_CALIBRATION_USER_IDS: optionalString,
 
   DATABASE_URL: z.string().min(1),
   REDIS_URL: z.string().min(1).default('redis://localhost:6379'),

@@ -50,6 +50,8 @@ export interface CuttableRoomGeometry {
   floorBottom: MeshData;
   raisedTops: MeshData[];
   raisedRisers: MeshData[];
+  /** LV-8c: optional so older callers still type-check; clipped by the cut when present. */
+  raisedWallCaps?: MeshData[];
 }
 /** The room fields the floor cut reads: the polygon and the room's LIVE raised areas (the ones the geometry was extruded from). */
 export interface CuttableRoom {
@@ -77,13 +79,14 @@ export function applyStairwellCut<G extends CuttableRoomGeometry>(
       raisedAreas: [...(room.raisedAreas ?? [])] as never,
       raisedTops: geometry.raisedTops,
       raisedRisers: geometry.raisedRisers,
+      ...(geometry.raisedWallCaps ? { raisedWallCaps: geometry.raisedWallCaps } : {}),
     });
   } catch (e) {
     stairwellWarn('floor cut failed; the floor stays uncut', e);
     return geometry;
   }
   if (!cut) return geometry;
-  const ok = [cut.floor, cut.floorBottom, cut.floorHoleSides, ...cut.raisedTops, ...cut.raisedRisers].every((m) => m.positions.every(finite));
+  const ok = [cut.floor, cut.floorBottom, cut.floorHoleSides, ...cut.raisedTops, ...cut.raisedRisers, ...(cut.raisedWallCaps ?? [])].every((m) => m.positions.every(finite));
   if (!ok) return geometry;
   return {
     ...geometry,
@@ -91,6 +94,7 @@ export function applyStairwellCut<G extends CuttableRoomGeometry>(
     floorBottom: cut.floorBottom,
     raisedTops: cut.raisedTops,
     raisedRisers: cut.raisedRisers,
+    ...(cut.raisedWallCaps ? { raisedWallCaps: cut.raisedWallCaps } : {}),
     floorHoleSides: cut.floorHoleSides,
   };
 }
@@ -159,6 +163,7 @@ export function cutCeilingForStairwell(
     // CV2-23 C0b decision (review R2): this is a cut/mesh fact, so it keeps the mesh-only `ceilingFaces`; a ceiling
     // member does NOT refuse a stairwell cut in C0b (behaviour unchanged). Revisit with the member schema (C6).
     const faces = ceilingFaces(room);
+    // LV-8b: a ring's faces are its region triangles, so a stairwell inside a hole of the ring does not meet the soffit.
     if (ringsOverlapOutlines(ceilingRings, faces.map((f) => f.outline))) {
       stairwellWarn('a dropped ceiling area, frame or slope meets the stairwell; the ceiling stays uncut');
       return null;

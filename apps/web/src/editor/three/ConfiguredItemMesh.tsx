@@ -1,3 +1,4 @@
+import { renderTag } from '../render/renderTags';
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { BoxGeometry, type BufferGeometry, Group, Mesh, MeshBasicMaterial, type MeshStandardMaterial } from 'three';
 import { type ConfigFinishKind, type PlacedItem, type PlacedItemConfig } from '@keyif/scene-schema';
@@ -201,6 +202,7 @@ function useInRunPickBox(group: Group, input: CarcassInput, cutouts: readonly Re
     const mesh = new Mesh(new BoxGeometry(width, height, depth), new MeshBasicMaterial({ visible: false }));
     mesh.name = 'cabinet-pick';
     mesh.userData.pickBox = true;
+    Object.assign(mesh.userData, renderTag('exclude', {}, 'pick-box')); // LV-8i
     mesh.position.set(0, height / 2, 0);
     return mesh;
   }, [inRun, width, height, depth]);

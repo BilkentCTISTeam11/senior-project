@@ -14,10 +14,13 @@ import {
   STAIR_SCAN_MIN_TREAD,
   hasStairScanObjects,
   stairScanObjectsOf,
+  stairScanEstimatedTread,
   stairScanNotes,
   STAIR_SCAN_MAX_OBJECTS,
   stairFromScanObjects,
+  type StairScanArea,
   stairSuggestionForSpace,
+  type StairScanEvidence,
   type StairScanObject,
 } from './stairFromScan';
 
@@ -189,6 +192,19 @@ describe('stairFromScanObjects: which boxes count', () => {
     expect(codes(beside)).not.toContain('RAISED_AREA_BOX_IGNORED');
   });
 
+  it('a box that fills the bounding rectangle of an L-shaped raised polygon is not a platform; one inside the L is; a rectangle is unchanged', () => {
+    const L: Vec2[] = [[0, 0], [1.6, 0], [1.6, 0.8], [0.7, 0.8], [0.7, 2.2], [0, 2.2]];
+    const area = { x: 0, z: 0, width: 1.6, depth: 2.2, elevation: 0.9, polygon: L, split: { a: [1.6, 0], b: [0.7, 2.2], side: -1 } };
+    const run = (b: StairScanObject, a: object) => stairFromScanObjects({ objects: [...lBoxes, b], hallPolygon: hall, rise: 2.8, raisedAreas: [a as StairScanArea] });
+    // Fills the bounding rectangle but only 64 % lies in the L: kept.
+    expect(codes(run(box(1.6, 2.2, 0.9, 0.8, 0, 1.1), area))).not.toContain('RAISED_AREA_BOX_IGNORED');
+    // Fills the leg of the L: dropped.
+    expect(codes(run(box(0.7, 2.2, 0.9, 0.35, 0, 1.1), area))).toContain('RAISED_AREA_BOX_IGNORED');
+    // Same bounds on a rectangular area: dropped as before.
+    const rectArea = { x: 0, z: 0, width: 1.6, depth: 2.2 };
+    expect(codes(run(box(1.6, 2.2, 0.9, 0.8, 0, 1.1), rectArea))).toContain('RAISED_AREA_BOX_IGNORED');
+  });
+
   it('near-duplicate boxes (80 % overlap in plan and in height) are one flight; a winder turn that merely overlaps its flights stays three', async () => {
     const dup = stairFromScanObjects({ objects: [...lBoxes, box(1, 1.6, 1.4, 1.9, 1.45, 1.65, -HALF_PI)], hallPolygon: hall, rise: 2.8 });
     expect(dup.flights).toBe(2);
@@ -292,30 +308,33 @@ describe('stairFromScanObjects: rise, confidence, base', () => {
     expect(l.params!.well).toBeUndefined();
   });
 
-  it('evidence: observed totalRise (more than 3 cm off) replaces the rise, observed risers set the count; not observed only adds a reason', () => {
+  it('evidence: an observed riserCount sets the count, the evidence reasons are appended; not observed only adds its reasons', () => {
     const objects = [box(1, 3.2, 2, 1, 0, 2)];
-    const seen = stairFromScanObjects({ objects, hallPolygon: rect(2, 4), rise: 2, evidence: { observed: true, totalRise: 2.1, riserHeights: Array(12).fill(0.175) } });
+    const seen = stairFromScanObjects({ objects, hallPolygon: rect(2, 4), rise: 2, evidence: { observed: true, riserCount: 12, reasons: [{ code: 'EVIDENCE_RISERS_COUNTED', value: 12 }] } });
     expect(seen.params!.riserCount).toBe(12);
-    expect(codes(seen)).toEqual(expect.arrayContaining(['EVIDENCE_RISE_USED', 'EVIDENCE_RISERS_USED']));
+    expect(seen.reasons).toContainEqual({ code: 'EVIDENCE_RISERS_COUNTED', value: 12 });
     expect(codes(seen)).not.toContain('RISERS_ESTIMATED');
-    const small = stairFromScanObjects({ objects, hallPolygon: rect(2, 4), rise: 2, evidence: { observed: true, totalRise: 2.02 } });
-    expect(codes(small)).not.toContain('EVIDENCE_RISE_USED');
-    const unobserved = stairFromScanObjects({ objects, hallPolygon: rect(2, 4), rise: 2, evidence: { observed: false, totalRise: 5, riserHeights: [0.2, 0.2] } });
+    expect(codes(stairFromScanObjects({ objects, hallPolygon: rect(2, 4), rise: 2, evidence: { observed: true } }))).not.toContain('EVIDENCE_NOT_OBSERVED');
+    const unobserved = stairFromScanObjects({ objects, hallPolygon: rect(2, 4), rise: 2, evidence: { observed: false, riserCount: 5, going: 0.3 } });
     expect(unobserved.params!.riserCount).toBe(11);
     expect(codes(unobserved)).toContain('EVIDENCE_NOT_OBSERVED');
+    expect(codes(unobserved)).not.toContain('EVIDENCE_GOING_USED');
+    const poor = stairFromScanObjects({ objects, hallPolygon: rect(2, 4), rise: 2, evidence: { observed: false, reasons: [{ code: 'EVIDENCE_FIT_POOR' }] } });
+    expect(codes(poor)).toContain('EVIDENCE_FIT_POOR');
+    expect(codes(poor)).not.toContain('EVIDENCE_NOT_OBSERVED');
   });
 
-  it('evidence: observed riser heights that are too few or hold a bad value are rejected with a reason, not ignored silently', () => {
+  it('evidence: the rise is never replaced, and riserHeights / treadDepths / totalRise no longer exist (ignored when a stale caller sends them)', () => {
     const objects = [box(1, 3.2, 2, 1, 0, 2)];
-    for (const riserHeights of [[0.2], [], Array(12).fill(0.175).map((h, i) => (i === 3 ? 0 : h)), Array(12).fill(0.175).map((h, i) => (i === 5 ? Number.NaN : h))]) {
-      const r = stairFromScanObjects({ objects, hallPolygon: rect(2, 4), rise: 2, evidence: { observed: true, riserHeights } });
-      expect(r.reasons).toContainEqual({ code: 'EVIDENCE_RISERS_REJECTED', value: riserHeights.length });
-      expect(codes(r)).not.toContain('EVIDENCE_RISERS_USED');
-      expect(r.params!.riserCount).toBe(11); // the estimate stands
-      expect(stairScanNotes(r).map((x) => x.code)).toContain('EVIDENCE_RISERS_REJECTED');
+    const plain = stairFromScanObjects({ objects, hallPolygon: rect(2, 4), rise: 2 });
+    const stale = { observed: true, totalRise: 2.5, riserHeights: Array(12).fill(0.2), treadDepths: [0.3] } as unknown as StairScanEvidence;
+    const r = stairFromScanObjects({ objects, hallPolygon: rect(2, 4), rise: 2, evidence: stale });
+    expect(r).toEqual(plain);
+    // An unusable riserCount is ignored without a reason.
+    for (const riserCount of [1, 2.5, Number.NaN, Infinity]) {
+      const x = stairFromScanObjects({ objects, hallPolygon: rect(2, 4), rise: 2, evidence: { observed: true, riserCount } });
+      expect(x).toEqual(plain);
     }
-    // No riser heights at all is not a rejection.
-    expect(codes(stairFromScanObjects({ objects, hallPolygon: rect(2, 4), rise: 2, evidence: { observed: true } }))).not.toContain('EVIDENCE_RISERS_REJECTED');
   });
 
   describe('the riser count is the user\'s choice', () => {
@@ -349,10 +368,10 @@ describe('stairFromScanObjects: rise, confidence, base', () => {
       expect(codes(r)).toContain('RISERS_ESTIMATED');
     });
 
-    it('observed riser heights replace the base count', () => {
-      const r = run(straight(12), { observed: true, riserHeights: Array(10).fill(0.2) });
+    it('an observed riser count replaces the base count', () => {
+      const r = run(straight(12), { observed: true, riserCount: 10, reasons: [{ code: 'EVIDENCE_RISERS_DERIVED', value: 10 }] });
       expect(r.params!.riserCount).toBe(10);
-      expect(codes(r)).toContain('EVIDENCE_RISERS_USED');
+      expect(codes(r)).toContain('EVIDENCE_RISERS_DERIVED');
     });
 
     it('an L / U suggestion keeps the base count and its flight split follows it', () => {
@@ -383,8 +402,8 @@ describe('stairFromScanObjects: rise, confidence, base', () => {
         expect(l.params!.riserCount).toBe(14);
       });
 
-      it('observed riser heights replace the steps too (dropped, said)', () => {
-        const r = run(stepped, { observed: true, riserHeights: Array(10).fill(0.2) });
+      it('an observed riser count replaces the steps too (dropped, said)', () => {
+        const r = run(stepped, { observed: true, riserCount: 10 });
         expect(r.params!.steps).toBeUndefined();
         expect(r.params!.riserCount).toBe(10);
         expect(codes(r)).toContain('STEPS_DROPPED');
@@ -412,7 +431,7 @@ describe('stairFromScanObjects: rise, confidence, base', () => {
     const OBJECTS = [box(1.1, 1.64, 1.31, 0.55, 0, 0.82, Math.PI), box(0.99, 1.66, 1.28, 1.83, 1.33, 1.14, -HALF_PI), box(1.07, 0.64, 0.74, 2.13, 2.18, 0.79, 0)];
     const base = { ...defaultStairParams('STRAIGHT', 3.2), riserCount: 15 };
 
-    it('is a U with winders around a round well, steeper than 0.20 m (0.15 m, the editor minimum), medium, noted TREAD_REDUCED: offered and fitting the hall', () => {
+    it('is a U with winders around a round well, steeper than 0.20 m (0.15 m, the editor minimum), medium, noted TREAD_ESTIMATED: offered and fitting the hall', () => {
       // Earlier read as an L with winders and a 0.084 m tread (the end boxes' spans taken for the flights): refused. The owner built this stair by hand as a U.
       const r = stairFromScanObjects({ objects: OBJECTS, hallPolygon: HALL, rise: 3.2, base });
       expect(r.params).not.toBeNull();
@@ -425,6 +444,8 @@ describe('stairFromScanObjects: rise, confidence, base', () => {
       expect(r.params!.riserCount).toBe(15);
       expect(r.params!.treadDepth).toBeGreaterThanOrEqual(0.15);
       expect(r.confidence).not.toBe('high');
+      if (r.params!.treadDepth < STAIR_SCAN_MIN_TREAD) expect(codes(r)).toContain('TREAD_ESTIMATED');
+      else expect(stairScanEstimatedTread(r)).toBeNull();
       expect(codes(r)).not.toContain('OUTSIDE_HALL');
       expect(stairFits(r.params!, HALL, 0, 3.2)).toBe(true);
       const s = stairSuggestionForSpace({ x: 0, z: 0, rotationY: 0, elevation: 0, room: { floorPolygon: HALL, stairObjects: OBJECTS } }, 0, 3.2, base)!;
@@ -514,9 +535,9 @@ describe('stairFromScanObjects: usability gate (tread depth and width of the fin
 });
 
 describe('E22e2 scan dimensions', () => {
-  it('keeps observed riser evidence across hall sizes', () => {
+  it('keeps an observed riser count across hall sizes', () => {
     const objects = [box(1, 3.2, 2, 0.5, 0, 1.6)];
-    const evidence = { observed: true, riserHeights: Array(10).fill(0.2) };
+    const evidence = { observed: true, riserCount: 10 };
     const roomy = stairFromScanObjects({ objects, hallPolygon: rect(3, 4), rise: 2, evidence });
     const tight = stairFromScanObjects({ objects, hallPolygon: rect(0.93, 3.4), rise: 2, evidence });
     expect(roomy.params).not.toBeNull();
@@ -721,7 +742,13 @@ describe('Evim hall stair boxes (real data)', () => {
     expect(parts.reduce((x, y) => x + y, 0) / parts.length).toBeGreaterThan(0.8);
     expect(polygonIntersectionArea(fp, hallPolygon) / polygonArea(fp)).toBeGreaterThan(0.99);
     expect(r.confidence).not.toBe('high'); // the 0.15 m tread is the editor minimum
-    expect(codes(r)).toContain('TREAD_REDUCED');
+    // The tread was not measured: it is noted as a guess (shown at any confidence), never as a shrink.
+    expect(r.reasons).toContainEqual({ code: 'TREAD_ESTIMATED', value: p.treadDepth });
+    expect(codes(r)).not.toContain('TREAD_REDUCED');
+    expect(stairScanNotes(r).map((x) => x.code)).toContain('TREAD_ESTIMATED');
+    expect(stairScanNotes({ ...r, confidence: 'high' }).map((x) => x.code)).toContain('TREAD_ESTIMATED');
+    expect(stairScanEstimatedTread(r)).toBe(p.treadDepth);
+    expect(stairScanEstimatedTread({ params: null, reasons: r.reasons })).toBeNull();
     expect(codes(r)).not.toContain('OUTSIDE_HALL');
   });
 

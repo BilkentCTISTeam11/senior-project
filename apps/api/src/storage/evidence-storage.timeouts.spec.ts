@@ -6,6 +6,7 @@ import { CaptureEvidenceSweep } from '../capture-evidence/capture-evidence.sweep
 import type { AppConfigService } from '../config/app-config.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import { EvidenceStorage } from './evidence-storage.service';
+import { perfBudget } from '../testing/perfBudget';
 
 /**
  * OC-05 review item 3: a store that accepts the request and never answers. The real S3 client (no mock) talks to a local server
@@ -57,7 +58,7 @@ describe('OC-05 evidence storage under a store that never answers', () => {
     const storage = new EvidenceStorage(config());
     const { ms } = await timed(storage.whenReady());
     expect(storage.state).toBe('unreachable');
-    expect(ms).toBeLessThan(BOUND_MS * 3); // the check object's put, then the bounded delete of it
+    expect(ms).toBeLessThan(perfBudget(BOUND_MS * 3)); // the check object's put, then the bounded delete of it
   });
 
   it('delete and put each fail within the bound with a fixed error', async () => {
@@ -67,10 +68,10 @@ describe('OC-05 evidence storage under a store that never answers', () => {
     mode = 'hang';
     const del = await timed(storage.deleteEvidence(ID, 0));
     expect(del.error).toMatchObject({ name: 'EvidenceStorageError' });
-    expect(del.ms).toBeLessThan(BOUND_MS * 2);
+    expect(del.ms).toBeLessThan(perfBudget(BOUND_MS * 2));
     const put = await timed(storage.putEvidence(ID, 0, Buffer.from('jpeg')));
     expect(put.error).toMatchObject({ name: 'EvidenceStorageError' });
-    expect(put.ms).toBeLessThan(BOUND_MS * 2);
+    expect(put.ms).toBeLessThan(perfBudget(BOUND_MS * 2));
   });
 
   it('the HTTP handler itself throws on its request timeout (not only the outer deadline)', async () => {
@@ -82,7 +83,7 @@ describe('OC-05 evidence storage under a store that never answers', () => {
       mode = 'hang';
       const del = await timed(storage.deleteEvidence(ID, 0));
       expect(del.error).toMatchObject({ name: 'EvidenceStorageError', operation: 'delete' });
-      expect(del.ms).toBeLessThan(BOUND_MS * 2 * 2 + 500); // two attempts of the request timeout, far below the 30 s deadline
+      expect(del.ms).toBeLessThan(perfBudget(BOUND_MS * 2 * 2 + 500)); // two attempts of the request timeout, far below the 30 s deadline
     } finally {
       EvidenceStorage.timeouts = { ...EvidenceStorage.timeouts, operation: BOUND_MS };
     }
@@ -103,7 +104,7 @@ describe('OC-05 evidence storage under a store that never answers', () => {
     const sweep = new CaptureEvidenceSweep(prisma as unknown as PrismaService, storage, { isTest: true } as AppConfigService);
     const first = await timed(sweep.runOnce());
     expect(first.error).toBeNull();
-    expect(first.ms).toBeLessThan(BOUND_MS * 2);
+    expect(first.ms).toBeLessThan(perfBudget(BOUND_MS * 2));
     mode = 'ok';
     expect(await sweep.runOnce()).toMatchObject({ purged: 1, failed: 0 });
   });

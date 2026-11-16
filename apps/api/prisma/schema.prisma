@@ -58,7 +58,15 @@ model User {
   refreshTokens      RefreshToken[]
   rooms              Room[]
   homes              Home[]
+  /// P3-8a: the user's buildings (hard-deleted with the account's content, see AccountDeletionService).
+  buildings          Building[]
   roomObjectCrops    RoomObjectCrop[]
+  roomMatchRuns      RoomMatchRun[]
+  roomMatchDesignStates RoomMatchDesignState[]
+  matchCalibrationLabels RoomMatchCalibrationLabel[] @relation("CalibrationSource")
+  matchCalibrationLabelled RoomMatchCalibrationLabel[] @relation("CalibrationLabeller")
+  matchThresholdConfigsCreated RoomMatchThresholdConfig[] @relation("ThresholdCreator")
+  matchThresholdConfigsApproved RoomMatchThresholdConfig[] @relation("ThresholdApprover")
   designs            Design[]
   inquiries          InquiryThread[]
   messages           Message[]
@@ -273,6 +281,8 @@ model PlanDefinition {
   currency        String       @default("TRY")
   listingQuota    Int?         @map("listing_quota") // vendor
   roomQuota       Int?         @map("room_quota") // end user
+  /// P3-8a: buildings an end user may create (0 = none; existing buildings stay editable after a downgrade).
+  buildingQuota   Int          @default(0) @map("building_quota")
   designQuota     Int?         @map("design_quota")
   placementQuota  Int?         @map("placement_quota")
   captureEnabled  Boolean      @default(false) @map("capture_enabled")
@@ -1157,6 +1167,7 @@ model ProductImage {
 
   catalogSourceImage   CatalogSourceImage?
   catalogSourceTexture CatalogSourceTexture?
+  vectors              ProductImageVector[]
 
   @@index([productId, sortOrder])
   @@map("product_images")
@@ -1210,6 +1221,21 @@ model Asset3D {
   recessDepth      Float?            @map("recess_depth")
   /// CV2-09a1: authored flange shape; RECTANGLE or CIRCLE (CV2-04g, ceiling spots) is admitted (DB CHECK).
   recessShape      String?           @map("recess_shape")
+  /// CV2-24 4c: per-asset drape of a duvet or bedspread (importer-written; DB CHECKs: all six null or all non-null, 0<=side,foot<=0.35, 0<down<=0.6 and down<bounds_height, 0.5<=ref<=2.5, version>=1, all finite). Null = flat.
+  drapeVersion     Int?              @map("drape_version") @db.SmallInt
+  drapeSide        Float?            @map("drape_side")
+  drapeFoot        Float?            @map("drape_foot")
+  drapeDown        Float?            @map("drape_down")
+  drapeRefW        Float?            @map("drape_ref_w")
+  drapeRefL        Float?            @map("drape_ref_l")
+  /// CV2-24 4c: the folded model (all seven null or all non-null, and only with the drape columns; 0<bounds<=2.5, triangles>0, size>0).
+  foldGlbUrl       String?           @map("fold_glb_url")
+  foldMobileGlbUrl String?           @map("fold_mobile_glb_url")
+  foldBoundsWidth  Float?            @map("fold_bounds_width")
+  foldBoundsDepth  Float?            @map("fold_bounds_depth")
+  foldBoundsHeight Float?            @map("fold_bounds_height")
+  foldTriangleCount Int?            @map("fold_triangle_count")
+  foldFileSize     Int?              @map("fold_file_size")
   /// AI-08: immutable source identity for one automatic repair attempt.
   repairSourceAssetId String? @map("repair_source_asset_id")
   repairInputHash String? @map("repair_input_hash")
@@ -1542,6 +1568,8 @@ model Room {
   document      Json
   captureStatus RoomCaptureStatus? @map("capture_status")
   captureReport Json?              @map("capture_report")
+  /// M9-4 P3: the capture's lane summary (scene-schema DetectionSummary, resolved form). Never in `document`, never in a response; NULL after a delete.
+  detectionSummary Json?           @map("detection_summary")
   schemaVersion Int                @default(1) @map("schema_version")
   createdAt     DateTime           @default(now()) @map("created_at")
   updatedAt     DateTime           @updatedAt @map("updated_at")
@@ -1551,6 +1579,9 @@ model Room {
   openings    RoomOpening[]
   designs     Design[]
   objectCrops RoomObjectCrop[]
+  matchRuns   RoomMatchRun[]
+  matchDesignStates RoomMatchDesignState[]
+  matchCalibrationLabels RoomMatchCalibrationLabel[]
   space       HomeSpace?
 
   @@index([userId])
@@ -1658,6 +1689,159 @@ model RoomObjectCrop {
   @@map("room_object_crops")
 }
 
+/// M9-4 (docs/tasks/mobile/M9-4-scan-to-editor-matcher-worker.md §3.3): one run of the scan-to-editor matcher for a room
+/// document (and, for PHOTO, a crop set). The matcher writes a PROPOSAL here and never a design. Shape rules (pass and status
+/// values, proposal size, the unique run identity) repeat as CHECKs/indexes in migration 20261114120000_room_match_runs.
+/// The status moves are in @keyif/jobs (canMoveRoomMatchRun).
+model RoomMatchRun {
+  id               String    @id @default(uuid(7))
+  roomId           String    @map("room_id")
+  userId           String    @map("user_id")
+  /// SIZE or PHOTO.
+  pass             String
+  /// QUEUED | RUNNING | READY | PARTIAL | FAILED | SUPERSEDED.
+  status           String    @default("QUEUED")
+  /// md5(rooms.document::text) the run was made for.
+  docHash          String    @map("doc_hash")
+  /// roomMatchCropSetHash of the room's crops, or `none`.
+  cropHash         String    @map("crop_hash")
+  matcherVersion   String    @map("matcher_version")
+  /// Max updated_at of the ACTIVE products plus the vector table version the proposal was ranked against.
+  catalogueVersion String?   @map("catalogue_version")
+  /// Thresholds and weights used.
+  params           Json?
+  /// The proposal (ids, scores and room-local numbers only; no photo bytes, no world coordinates). At most 256 KB.
+  proposal         Json?
+  counts           Json?
+  /// A code from ROOM_MATCH_ERROR_CODES, never free text.
+  errorCode        String?   @map("error_code")
+  /// Per-design decisions of the editor (P1c): accepted, rejected, swapped, conflict answers.
+  decisions        Json      @default("{}")
+  /// Times the sweep opened the run again.
+  attempts         Int       @default(0)
+  createdAt        DateTime  @default(now()) @map("created_at")
+  /// Last status write (the sweep reads it to find stuck runs).
+  updatedAt        DateTime  @default(now()) @map("updated_at")
+  finishedAt       DateTime? @map("finished_at")
+
+  room Room @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([roomId, pass, docHash, cropHash, matcherVersion])
+  @@index([roomId, createdAt])
+  @@map("room_match_runs")
+}
+
+/// M9-4 P1c (spec 2.2): the review state and the apply claim of the matcher's proposal, one row per design. Independent of any run row, so
+/// it outlives supersede, prune and the purge of PHOTO runs; it goes with the design, the room and the user.
+model RoomMatchDesignState {
+  designId  String   @id @map("design_id")
+  roomId    String   @map("room_id")
+  userId    String   @map("user_id")
+  /// `{runId, applyId, at, designVersion}` once the editor claimed the automatic apply; null before.
+  applied   Json?
+  /// `{[capturedId]: {state, productId?, answer?, at}}`.
+  entries   Json     @default("{}")
+  updatedAt DateTime @default(now()) @map("updated_at")
+
+  design Design @relation(fields: [designId], references: [id], onDelete: Cascade)
+  room   Room   @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([roomId])
+  @@index([userId])
+  @@map("room_match_design_state")
+}
+
+/// M9-4 P1d (docs/tasks/mobile/M9-4-P1d-calibration-spec.md 3): one label of the owner's calibration page for one candidate of one scanned object. A SNAPSHOT
+/// (derived ids, scores, enums; no image): `run_id` is a plain column because runs are pruned and superseded and the labels must survive that; they cascade
+/// with the room and the source account. All snapshot columns are copied by the server from the stored proposal and room document.
+model RoomMatchCalibrationLabel {
+  id               String   @id @default(uuid(7))
+  roomId           String   @map("room_id")
+  /// The source account (the owner's test account) the room belongs to.
+  userId           String   @map("user_id")
+  labellerId       String?  @map("labeller_id")
+  runId            String   @map("run_id")
+  matcherVersion   String   @map("matcher_version")
+  catalogueVersion String?  @map("catalogue_version")
+  /// `model@revision` of the embedder that scored the run.
+  embedder         String?
+  pass             String
+  capturedId       String   @map("captured_id")
+  groupId          String?  @map("group_id")
+  category         String
+  family           String
+  productId        String   @map("product_id")
+  rank             Int
+  score            Float
+  basis            String
+  appearanceScored Boolean  @map("appearance_scored")
+  fits             Boolean
+  approximate      Boolean
+  tier             String
+  components       Json?
+  sizeDeltaCm      Json?    @map("size_delta_cm")
+  /// SAME | SIMILAR | DIFFERENT | SKIP.
+  label            String
+  labelledAt       DateTime @default(now()) @map("labelled_at")
+  updatedAt        DateTime @default(now()) @map("updated_at")
+
+  room     Room  @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user     User  @relation("CalibrationSource", fields: [userId], references: [id], onDelete: Cascade)
+  labeller User? @relation("CalibrationLabeller", fields: [labellerId], references: [id], onDelete: SetNull)
+
+  @@unique([runId, capturedId, productId])
+  @@index([matcherVersion, family])
+  @@index([roomId])
+  @@map("room_match_calibration_labels")
+}
+
+/// M9-4 P1d (spec 3, 8): a per-family T_auto table derived from the labels. PROPOSED by the server, APPROVED only by the owner's explicit click. In P1d
+/// no process reads it (the matcher does not), so an approval changes no proposal. One PROPOSED and one APPROVED per matcher version (partial unique indexes
+/// in the migration). `evidence` holds aggregates only.
+model RoomMatchThresholdConfig {
+  id             String    @id @default(uuid(7))
+  /// PROPOSED | APPROVED | SUPERSEDED | REJECTED.
+  status         String
+  matcherVersion String    @map("matcher_version")
+  params         Json
+  evidence       Json
+  digest         String
+  createdById    String?   @map("created_by")
+  approvedById   String?   @map("approved_by")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  decidedAt      DateTime? @map("decided_at")
+  note           String?
+
+  createdBy  User? @relation("ThresholdCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  approvedBy User? @relation("ThresholdApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+
+  @@index([matcherVersion, status])
+  @@map("room_match_threshold_configs")
+}
+
+/// M9-4 (§3.4): one embedding of a catalogue image per (model, revision). A new revision is written as new rows beside the old
+/// ones; the matcher reads only the revision of its MATCHER_VERSION. `vec` is SigLIP 2 base (768-d); the partial HNSW index
+/// (vector_cosine_ops, WHERE model = 'siglip2-base') lives in the migration (Prisma has no index type for it). `lab` is the dominant CIE Lab colour of the image.
+model ProductImageVector {
+  imageId   String                       @map("image_id")
+  model     String
+  revision  String
+  vec       Unsupported("vector(768)")
+  lab       Float[]                      @db.Real
+  /// The catalogue source of the image (abo, renoda-fixture, renoda-blender, renoda-sam3d today): the licence decision is per source, and a source's vectors
+  /// can be deleted by this key. 'unknown' (the default) is never read.
+  source    String                       @default("unknown")
+  createdAt DateTime                     @default(now()) @map("created_at")
+
+  image ProductImage @relation(fields: [imageId], references: [id], onDelete: Cascade)
+
+  @@id([imageId, model, revision])
+  @@index([source, model, revision], map: "product_image_vectors_source_idx")
+  @@map("product_image_vectors")
+}
+
 model Design {
   id            String    @id @default(uuid(7))
   userId        String    @map("user_id")
@@ -1681,6 +1865,7 @@ model Design {
   messages Message[]
   shares DesignShare[]
   copyInvites DesignCopyInvite[]
+  matchState RoomMatchDesignState?
 
   @@index([userId])
   @@index([roomId])
@@ -1698,6 +1883,10 @@ model Home {
   userId    String    @map("user_id")
   /// null = show the primary room's name (no dual write).
   name      String?
+  /// P3-8c: the user's estimate of the outer wall thickness, metres (0.05..1.0); null = not entered. Never changes an area.
+  outerWallThickness Float? @map("outer_wall_thickness")
+  /// P3-8a/8c: the plan's north direction, radians; null = not set.
+  northAngle         Float? @map("north_angle")
   createdAt DateTime  @default(now()) @map("created_at")
   updatedAt DateTime  @updatedAt @map("updated_at")
   deletedAt DateTime? @map("deleted_at")
@@ -1707,6 +1896,8 @@ model Home {
   spaces      HomeSpace[]
   connections HomeConnection[]
   designs     Design[]
+  /// P3-8a: the building this home is a unit of (at most one).
+  buildingUnit BuildingUnit?
 
   @@index([userId])
   @@map("homes")
@@ -1727,9 +1918,130 @@ model HomeLevel {
 
   home   Home        @relation(fields: [homeId], references: [id], onDelete: Cascade)
   spaces HomeSpace[]
+  /// P3-8a: the mapping of this level to a building level (at most one).
+  unitLevel BuildingUnitLevel?
 
+  /// P3-8a: target of the composite foreign key of building_unit_levels (the unit level's home must be this level's home).
+  @@unique([id, homeId])
   @@index([homeId])
   @@map("home_levels")
+}
+
+// ───────────────────────────── Buildings (P3-8a) ─────────────────────────────
+// docs/tasks/mobile/P3-8a-building-model.md §4. Own tables: a home write never touches a building row and vice versa.
+// The migration adds by hand: CHECK building_units_placement_all_or_none (bx, bz, b_rotation_y all null or all set) and the
+// partial unique index building_units (building_id, unit_no) WHERE unit_no IS NOT NULL. Rollback: prisma/rollbacks/20261116120000_buildings.sql.
+
+enum BuildingKind {
+  RESIDENTIAL
+  COMMERCIAL
+  MIXED
+  OTHER
+}
+
+enum BuildingLevelKind {
+  BASEMENT
+  SEMI_BASEMENT
+  GROUND
+  NORMAL
+  MEZZANINE
+  ROOF_FLOOR
+  TERRACE
+  ATTIC
+}
+
+enum UnitKind {
+  FLAT
+  SHOP
+  OFFICE
+  STORAGE
+  PARKING
+  COMMON
+  TECHNICAL
+  OTHER
+}
+
+model Building {
+  id         String       @id @default(uuid(7))
+  userId     String       @map("user_id")
+  name       String
+  /// "A Blok"
+  blockName  String?      @map("block_name")
+  kind       BuildingKind @default(RESIDENTIAL)
+  /// Radians, counter-clockwise in plan view from the building frame's -z axis to north.
+  northAngle Float?       @map("north_angle")
+  createdAt  DateTime     @default(now()) @map("created_at")
+  updatedAt  DateTime     @updatedAt @map("updated_at")
+
+  user   User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  levels BuildingLevel[]
+  units  BuildingUnit[]
+
+  @@index([userId])
+  @@map("buildings")
+}
+
+model BuildingLevel {
+  id         String            @id @default(uuid(7))
+  buildingId String            @map("building_id")
+  name       String
+  kind       BuildingLevelKind @default(NORMAL)
+  /// 0 = lowest; not unique in the database (a reorder rewrites the whole order in one transaction).
+  sortOrder  Int               @map("sort_order")
+  /// Finished floor in the building frame, metres, |e| <= 500.
+  elevation  Float
+
+  building   Building            @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+  unitLevels BuildingUnitLevel[]
+
+  @@index([buildingId])
+  @@map("building_levels")
+}
+
+model BuildingUnit {
+  /// A home is in at most one building.
+  homeId        String       @id @map("home_id")
+  buildingId    String       @map("building_id")
+  kind          UnitKind     @default(FLAT)
+  /// Daire / kapı no, unique per building when set (partial unique index).
+  unitNo        String?      @map("unit_no")
+  /// Bağımsız bölüm no, optional.
+  bbNo          String?      @map("bb_no")
+  /// User-typed title-deed gross area, m², display only.
+  deedGrossArea Float?       @map("deed_gross_area")
+  /// Placement home frame -> building frame: all three set or all three null (CHECK).
+  bx            Float?
+  bz            Float?
+  bRotationY    Float?       @map("b_rotation_y")
+  /// Building elevation of home-frame y = 0.
+  by            Float        @default(0)
+  createdAt     DateTime     @default(now()) @map("created_at")
+  updatedAt     DateTime     @updatedAt @map("updated_at")
+
+  home     Home                @relation(fields: [homeId], references: [id], onDelete: Cascade)
+  building Building            @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+  levels   BuildingUnitLevel[]
+
+  @@index([buildingId])
+  @@map("building_units")
+}
+
+model BuildingUnitLevel {
+  homeLevelId     String @id @map("home_level_id")
+  homeId          String @map("home_id")
+  buildingLevelId String @map("building_level_id")
+
+  unit          BuildingUnit  @relation(fields: [homeId], references: [homeId], onDelete: Cascade)
+  /// Composite key: the home level must belong to the unit's home.
+  homeLevel     HomeLevel     @relation(fields: [homeLevelId, homeId], references: [id, homeId], onDelete: Cascade)
+  /// NoAction: a single level delete with mappings is refused (a service rule); a building's hard delete removes the units (and mappings) first in the service.
+  buildingLevel BuildingLevel @relation(fields: [buildingLevelId], references: [id], onDelete: NoAction)
+
+  /// Redundant with the primary key; Prisma needs it to accept the one-to-one back-relation on the composite key.
+  @@unique([homeLevelId, homeId])
+  @@index([buildingLevelId])
+  @@index([homeId])
+  @@map("building_unit_levels")
 }
 
 enum SpaceKind {

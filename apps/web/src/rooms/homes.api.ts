@@ -68,6 +68,10 @@ export interface HomeDetail {
   id: string;
   name: string;
   customName: string | null;
+  /** P3-8c: the user's estimate of the outer wall thickness, metres; null = not entered. */
+  outerWallThickness?: number | null;
+  /** P3-8a/8c: the plan's north direction, radians; null = not set. */
+  northAngle?: number | null;
   levels: HomeLevelView[];
   spaces: HomeSpaceView[];
   connections: HomeConnectionView[];
@@ -112,6 +116,10 @@ export const useHome = (id: string | undefined, enabled = true, options: { retry
 /** Renames the home; a stale `baseUpdatedAt` answers 409 HOME_CHANGED (see `handleHomeChanged`). */
 export const renameHome = (id: string, name: string, baseUpdatedAt: string) =>
   api<unknown>(`/homes/${id}`, { method: 'PATCH', body: { name, baseUpdatedAt } });
+
+/** P3-8c: sets the plan-export fields of the home (`null` clears one); a stale `baseUpdatedAt` answers 409 HOME_CHANGED. */
+export const updateHomePlanSettings = (id: string, fields: { outerWallThickness?: number | null; northAngle?: number | null }, baseUpdatedAt: string) =>
+  api<unknown>(`/homes/${id}`, { method: 'PATCH', body: { ...fields, baseUpdatedAt } });
 
 /** `baseUpdatedAt` (the home's `updatedAt`) is optional; when sent, stale answers 409 HOME_CHANGED. */
 export const renameHomeLevel = (homeId: string, levelId: string, name: string, baseUpdatedAt?: string) =>

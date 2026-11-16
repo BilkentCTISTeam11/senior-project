@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { sweepMarkerKey } from '../capture/detectorConsent';
 import { clearDetectorModel } from '../capture/detectorState';
 import { deleteObjectCrops } from '../capture/objectCrops';
 import { deleteRoomScans } from '../capture/rawScans';
@@ -38,6 +39,7 @@ export async function wipeLocalData(ownerKey: string): Promise<void> {
   await deleteRoomScans(ownerKey).catch(() => {});
   await deleteObjectCrops(ownerKey).catch(() => {});
   await clearDetectorModel();
+  await AsyncStorage.removeItem(sweepMarkerKey(ownerKey)).catch(() => {});
 }
 
 let running: Promise<void> | null = null;

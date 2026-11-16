@@ -282,6 +282,66 @@ func testAssemble() {
   print("assemble ok: grid \(out["gridBytes"]!) bytes, coverage \(String(format: "%.2f", floor["fraction"] as! Double))/\(String(format: "%.2f", ceiling["fraction"] as! Double))")
 }
 
+func testLv1cSummary() {
+  // LV-1c: the JS summary gains two numbers (mixedCells, slopeCells); the sparse sections stay in the grid.
+  var (grid, live, processed) = syntheticGrid(sessionShiftX: 0.25, sessionDy: 0.10)
+  for k in 0..<24 {   // a mixed cell outside the room: 12 samples at the floor and 12 at +30 cm
+    grid.addSample(x: -5.02, z: -5.02, y: 0.10 + (k % 2 == 0 ? 0 : 0.3), up: true, rangeM: 2, incidenceDeg: 5, tiltDeg: 0, tick: 20 + k)
+  }
+  for cell in 0..<3 { for k in 0..<5 {   // three slope-only cells with 5 samples, one with 2
+    grid.addSlopeSample(x: -6.02 + Double(cell) * 0.05, z: -6.02, y: 2.3 + 0.01 * Double(k), rangeM: 2.4, incidenceDeg: 30, tiltDeg: 35, nx: 1, nz: 0, tick: 30 + k)
+  } }
+  for _ in 0..<2 { grid.addSlopeSample(x: -6.02, z: -6.07, y: 2.3, rangeM: 2.4, incidenceDeg: 30, tiltDeg: 35, nx: 1, nz: 0, tick: 40) }
+  var input = LevelBuildInput()
+  input.liveWalls = live; input.processedWalls = processed
+  input.liveToProcessed = LevelRigid2D(yaw: 0, pivot: SIMD2(0, 0), translation: SIMD2(0.25, 0))
+  input.liveToProcessedDy = -0.10
+  input.floorY = 0; input.floorAreaM2 = 12; input.floorPolygonSource = 1
+  input.insideProcessed = { x, z in x >= 1 && x <= 5 && z >= -2 && z <= 1 }
+  let out = levelAssemble(grid: grid, input: input)
+  check(JSONSerialization.isValidJSONObject(out) && out["mixedCells"] as? Int == 1 && out["slopeCells"] as? Int == 3, "summary numbers: \(String(describing: out["mixedCells"])), \(String(describing: out["slopeCells"]))")
+  check((out["gridStats"] as! [String: Any])["slopeSamples"] as? Int == 0 && (out["gridStats"] as! [String: Any])["slopeSamplesRefused"] as? Int == 0, "gridStats carries slopeSamples")
+  let g = out["grid"] as! [String: Any]
+  check((g["mixedUp"] as! [String: [Int]])["row"]!.count == 1 && (g["slope"] as! [String: [Int]])["row"]!.count == 3 && out["gridDropped"] as? Bool == false, "sections in the grid")
+  // The summary is numbers only; the bridge copy keeps the two numbers, loses the grid and with it every section.
+  var summary = out; summary.removeValue(forKey: "grid")
+  check(numbersAndBooleansOnly(summary) && !summary.keys.contains("mixedUp") && !summary.keys.contains("slope"), "summary: numbers, no sections")
+  let copy = levelBridgeCopy(["probe": ["level": out]])
+  let bridged = (copy["probe"] as! [String: Any])["level"] as! [String: Any]
+  check(bridged["grid"] == nil && bridged["mixedCells"] as? Int == 1 && bridged["slopeCells"] as? Int == 3 && numbersAndBooleansOnly(copy) && JSONSerialization.isValidJSONObject(copy), "bridge copy keeps the numbers only")
+  check(Set(bridged.keys) == Set(summary.keys), "the bridge copy is exactly the summary")
+  let stored = levelScanResultForStorage(["probe": ["level": out]])
+  check(stored.valid && stored.removed.isEmpty, "stored result is valid")
+  // Sanitising: a non-finite value in the summary is dropped and counted; the integer numbers pass untouched.
+  var replaced = 0
+  let value: [String: Any] = ["mixedCells": 1, "slopeCells": 3, "x": Double.nan]
+  let clean = levelSanitize(value, replaced: &replaced) as! [String: Any]
+  check(replaced == 1 && clean["mixedCells"] as? Int == 1 && clean["slopeCells"] as? Int == 3 && clean["x"] == nil, "sanitising keeps mixedCells and slopeCells")
+  check(out["gridSectionsDropped"] as? Bool == false, "sections kept: gridSectionsDropped false")
+  // Under a shrinking cap the sections go before the grid: a boolean in the summary, mixedCells 0, slopeCells still counted.
+  var sawEmptied = false, cap = (out["gridBytes"] as! Int)
+  while cap > 2_000 {
+    var capped = input; capped.maxGridBytes = cap
+    let r = levelAssemble(grid: grid, input: capped)
+    if r["gridDropped"] as? Bool == true { check(r["gridSectionsDropped"] as? Bool == false && r["mixedCells"] as? Int == 0, "dropped grid: no sections flag"); break }
+    if r["gridSectionsDropped"] as? Bool == true {
+      sawEmptied = true
+      let rg = r["grid"] as! [String: Any]
+      check(r["mixedCells"] as? Int == 0 && r["slopeCells"] as? Int == 3 && (rg["mixedUp"] as! [String: [Int]])["row"]!.isEmpty && (rg["slope"] as! [String: [Int]])["row"]!.isEmpty, "sections emptied: mixedCells 0, slopeCells \(String(describing: r["slopeCells"]))")
+      check(numbersAndBooleansOnly(r.filter { $0.key != "grid" }) && JSONSerialization.isValidJSONObject(r), "summary stays numbers and booleans")
+    }
+    cap -= 20
+  }
+  check(sawEmptied, "a cap between the emptied and the full size exists")
+  // A dropped grid reports no mixed cells; the slope prevalence is still measured on the cells.
+  var tiny = input; tiny.maxGridBytes = 2_000
+  let dropped = levelAssemble(grid: grid, input: tiny)
+  check(dropped["gridDropped"] as? Bool == true && dropped["mixedCells"] as? Int == 0 && dropped["slopeCells"] as? Int == 3, "dropped grid: mixedCells 0, slopeCells measured")
+  // Slope-only cells do not make zero-weight range bins.
+  check((out["histograms"] as! [String: Any])["range"] is [[String: Any]] && ((out["histograms"] as! [String: Any])["range"] as! [[String: Any]]).allSatisfy { ($0["count"] as! Int) > 0 }, "no empty range bins")
+  print("lv1c summary ok")
+}
+
 func testAssembleDegenerateInputs() {
   // No walls, no fit, no grid: everything is reported as unavailable, nothing crashes, JSON stays valid.
   let out = levelAssemble(grid: LevelGrid(), input: LevelBuildInput())
@@ -324,7 +384,7 @@ func testLevelsAndCoverage() {
 struct LevelGridBridgeTests {
   static func main() {
     testSurfacesToWalls(); testInterruption(); testBridgeSplit(); testSanitize(); testStorageValidityGridSetAside()
-    testAssemble(); testAssembleDegenerateInputs(); testLevelsAndCoverage()
+    testAssemble(); testLv1cSummary(); testAssembleDegenerateInputs(); testLevelsAndCoverage()
     print("LevelGridBridgeTests: all checks passed")
   }
 }

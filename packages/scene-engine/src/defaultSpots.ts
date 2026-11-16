@@ -3,7 +3,8 @@
  * editor (placement, low-light warning, quota display) and the API (server-enforced quota exemption) agree by construction.
  */
 import { type FixtureLight, type RoomDocument, type SceneDocument, type Vec2 } from '@keyif/scene-schema';
-import { ceilingFrameOpenPolygon } from './ceilingAreas';
+import { frameBands, frameOpenOf, frameProfileGeometry, hasFrameEffect, hasFrameProfile } from './frameProfile';
+import { ceilingAreaRings } from './ceilingRings';
 import { minCeilingOverFootprint } from './ceilingSurface';
 import { footprintCorners } from './geometry';
 import {
@@ -166,6 +167,8 @@ interface Obstacles {
   edges: { a: Vec2; b: Vec2; clearance: number }[];
   /** Solid floor-to-ceiling outlines (structures, future beams): the centre may not be inside them. */
   solids: (readonly Vec2[])[];
+  /** LV-8d: the sloped bands of a frame PROFILE (no recessed spot sits on a slope): the centre may not lie in `outer` and outside `inner`. */
+  slopes: { outer: readonly Vec2[]; inner: readonly Vec2[] }[];
   doors: { hinge: Vec2; closed: Vec2; inward: Vec2; radius: number }[];
 }
 
@@ -177,23 +180,31 @@ function obstaclesOf(
   const { footprintRadius, ceilingEdge, structure, door } = DEFAULT_SPOT_CLEARANCE;
   const edges: Obstacles['edges'] = [];
   const solids: Obstacles['solids'] = [];
+  const slopes: Obstacles['slopes'] = [];
   const ring = (points: readonly Vec2[], clearance: number) =>
     points.forEach((a, i) => edges.push({ a, b: points[(i + 1) % points.length]!, clearance }));
   // A footprint may sit inside a dropped area, never across its edge.
   for (const area of room.ceilingAreas ?? []) {
-    ring(
-      [
-        [area.x, area.z],
-        [area.x + area.width, area.z],
-        [area.x + area.width, area.z + area.depth],
-        [area.x, area.z + area.depth],
-      ],
-      footprintRadius + ceilingEdge,
-    );
+    // LV-8a: the true outline (a split region, a band or a polygon), the rectangle corners otherwise.
+    for (const edge of ceilingAreaRings(area)) ring(edge, footprintRadius + ceilingEdge); // LV-8b: and never across a ring's hole edge
   }
-  if (room.ceilingFrame) {
-    const open = ceilingFrameOpenPolygon(room.floorPolygon, room.ceilingFrame);
-    if (open) ring(open, footprintRadius + ceilingEdge);
+  if (room.ceilingFrame && hasFrameEffect(room.ceilingFrame)) {
+    // LV-8d: a frame with a profile has an edge at every ring (a step or a slope foot), not only at the open centre.
+    const geo = hasFrameProfile(room.ceilingFrame) ? frameProfileGeometry(room.floorPolygon, room.ceilingFrame) : null;
+    if (geo?.ok) {
+      for (const band of frameBands(geo)) {
+        ring(band.inner, footprintRadius + ceilingEdge);
+        if (!band.flat) {
+          // A slope takes no spot: forbidden inside the band, and the same clearance from its outer edge as from its inner one.
+          slopes.push({ outer: band.outer, inner: band.inner });
+          ring(band.outer, footprintRadius + ceilingEdge);
+        }
+      }
+    }
+    else {
+      const open = frameOpenOf(room.floorPolygon, room.ceilingFrame);
+      if (open) ring(open, footprintRadius + ceilingEdge);
+    }
   }
   for (const s of room.structures ?? []) {
     const corners = structureCorners(s);
@@ -222,11 +233,12 @@ function obstaclesOf(
       radius: opening.width + door + footprintRadius,
     });
   }
-  return { edges, solids, doors };
+  return { edges, solids, slopes, doors };
 }
 
 function blocked(point: Vec2, obstacles: Obstacles): boolean {
   if (obstacles.solids.some((solid) => pointInPolygon(point, solid))) return true;
+  if (obstacles.slopes.some((s) => pointInPolygon(point, s.outer) && !pointInPolygon(point, s.inner))) return true;
   if (
     obstacles.edges.some(
       (edge) => distancePointToSegment(point, edge.a, edge.b) < edge.clearance - EPS,
@@ -558,16 +570,36 @@ export function exemptDefaultSpotIds(
   return ids;
 }
 
+/** The most items one design may hold with origin `MATCH` (the abuse limit that replaces the plan quota for matcher placements). */
+export const MATCH_PLACEMENT_CAP = 64;
+
+/**
+ * The most surface guests (anchor SURFACE, origin `MATCH`) one host item may hold (M9-4 P3 review S2): a flat bound, so one `surface[]` entry
+ * ("2 cushions") cannot back dozens of identical free guests on one carrier. The server refuses more with `MATCH_ORIGIN_INVALID {reason: 'cap'}`
+ * and the editor makes the guest past the bound a MANUAL (counted) placement.
+ */
+export const MATCH_GUESTS_PER_HOST = 8;
+
 /**
  * The number of placements that count toward the per-design limit (§2.5): the CV3 §9 count (`placementCount`: a kitchen run
- * is one placement, its modules and slotted appliances are free) of every item except the exempt default spots.
+ * is one placement, its modules and slotted appliances are free) of every item except the exempt default spots and the items the
+ * scan-to-editor matcher placed (origin `MATCH`, owner decision 2026-11-14: they do not use the plan's placement quota; the server only
+ * accepts that origin for a real scan replacement of a room that has a matcher run, and at most `MATCH_PLACEMENT_CAP` per design).
  */
 export function countedPlacements(
   scene: Pick<SceneDocument, 'items' | 'lighting' | 'kitchenRuns' | 'compositions'>,
   room: Pick<RoomDocument, 'floorPolygon'> | null | undefined,
 ): number {
-  const exempt = exemptDefaultSpotIds(scene, room);
-  return placementCount({ ...scene, items: scene.items.filter((item) => !exempt.has(item.id)) });
+  // Matcher items never take one of the default spots' exemption slots (the cap picks the first listed default-product items).
+  const nonMatch = { ...scene, items: scene.items.filter((item) => item.origin !== 'MATCH') };
+  const exempt = exemptDefaultSpotIds(nonMatch, room);
+  const counted = scene.items.filter((item) => !exempt.has(item.id));
+  // The count is judged on the whole scene (slots and compositions need every item); then the plain matcher items, which `placementCount`
+  // counted one each, are taken off. A MATCH item that is a kitchen module, a slotted guest or a group member keeps its normal accounting.
+  const matchFree = counted.filter(
+    (item) => item.origin === 'MATCH' && item.slot === undefined && item.runId === undefined && item.compositionId === undefined && item.config === undefined,
+  ).length;
+  return placementCount({ ...scene, items: counted }) - matchFree;
 }
 
 /** A product's lumen for the estimate: the default spot's own, else the internal per-type table, else the fallback. */

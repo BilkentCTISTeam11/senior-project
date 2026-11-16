@@ -7,6 +7,7 @@ import { defaultWallMountHeight } from '../mountRules';
 import { findFreeOffsetOnWall } from '../openings';
 import { pointInPolygon, wallsOf, type WallSegment } from '../polygon';
 import { floorElevationAt } from '../raisedAreas';
+import { floorYForFootprint } from '../floorPlacement';
 import { isRecessGuest, recessGeometry } from '../recessPlacement';
 import { snapFootprintToWalls } from '../snap';
 import { angleError, besidePoint, CURTAIN_STRIP_LARGE_M2, curtainStandoff, curtainStrips, f3Target, pointPinned, reachesWindow } from './scoring';
@@ -624,7 +625,8 @@ function* generate(
                 z = point.z;
               let y =
                 request.anchor === 'FLOOR'
-                  ? floorElevationAt(input.room, x, z)
+                  ? // LV-8h step 3: the level the footprint stands on (budget 0: never moves it); a flat room reads 0 as before.
+                    floorYForFootprint(input.room, () => footprintOf({ ...probe, position: { x, y: 0, z } }, dims, polygon))
                   : defaultWallMountHeight(
                       dims.categorySlug,
                       dims.height,
@@ -648,7 +650,7 @@ function* generate(
                 );
                 x = snap.cx;
                 z = snap.cz;
-                y = floorElevationAt(input.room, x, z);
+                y = floorYForFootprint(input.room, () => footprintOf({ ...probe, position: { x, y: 0, z } }, dims, polygon));
               }
               const candidate = unique({ item: { ...probe, position: { x, y, z } } });
               if (candidate) yield candidate;
@@ -684,7 +686,10 @@ function* generate(
         const y =
           request.anchor === 'CEILING'
             ? ceilingOverFootprint(input.room, point[0], point[1], dims, rotationY) - dims.height
-            : floorElevationAt(input.room, ...point);
+            : floorYForFootprint(
+                input.room,
+                () => footprintOf({ ...base, rotationY, position: { x: point[0], y: 0, z: point[1] } }, dims, polygon),
+              );
         const candidate = unique({
           item: { ...base, rotationY, position: { x: point[0], y, z: point[1] } },
         });

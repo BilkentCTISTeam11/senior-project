@@ -63,6 +63,31 @@ it('allows the numeric LV-1 level summary but never its grid', () => {
   const withGrid = { ...sampleScanV2(), probe: { ...probe, level: { ...probe.level!, grid: { ix: [0] } } } };
   expect(() => whitelist(withGrid)).toThrow();
 });
+it('allows the LV-1c level counts as non-negative integers and nothing else new', () => {
+  const probe = levelCaptureProbe();
+  expect(probe.level).toMatchObject({ mixedCells: 12, slopeCells: 340 });
+  whitelist({ ...sampleScanV2(), probe });
+  const { mixedCells: _m, slopeCells: _s, gridSectionsDropped: _d, ...older } = probe.level!;
+  whitelist({ ...sampleScanV2(), probe: { ...probe, level: older } });
+  whitelist({ ...sampleScanV2(), probe: { ...probe, level: { ...probe.level!, mixedCells: 0, slopeCells: 0 } } });
+  const rejected = (level: Record<string, unknown>) => () =>
+    whitelist({ ...sampleScanV2(), probe: { ...probe, level: { ...probe.level!, ...level } } });
+  expect(rejected({ mixedCells: [1, 2] })).toThrow();
+  expect(rejected({ slopeCells: '340' })).toThrow();
+  expect(rejected({ mixedCells: 1.5 })).toThrow();
+  expect(rejected({ slopeCells: -1 })).toThrow();
+  expect(rejected({ mixedCells: Number.NaN })).toThrow();
+  whitelist({ ...sampleScanV2(), probe: { ...probe, level: { ...probe.level!, mixedCells: 0, gridSectionsDropped: true } } });
+  expect(rejected({ gridSectionsDropped: 1 })).toThrow();
+  expect(rejected({ gridSectionsDropped: 'true' })).toThrow();
+  expect(rejected({ gridSectionsDropped: [true] })).toThrow();
+  // The sparse sections are part of the grid and never travel on their own.
+  const sections = { row: [0], lowMm: [0], lowMadMm: [0], lowN: [4], highMm: [300], highMadMm: [0], highN: [4] };
+  expect(rejected({ mixedUp: sections })).toThrow();
+  expect(rejected({ mixedDown: sections })).toThrow();
+  expect(rejected({ slope: { row: [0], count: [3], medianMm: [2400], madMm: [0], tiltDeciDeg: [300], azimuthDeg: [0] } })).toThrow();
+  expect(rejected({ grid: { mixedUp: sections } })).toThrow();
+});
 it.each(['image', 'depthMap', 'pixelBufferBytes'])('rejects extra probe data: %s', (key) => {
   const raw = { ...sampleScanV2(), probe: { ...captureProbe(), [key]: 123 } };
   expect(() => whitelist(raw)).toThrow();

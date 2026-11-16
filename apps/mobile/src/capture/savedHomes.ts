@@ -4,6 +4,9 @@ import type { HomeConnectionView, HomeDetail, HomeSummary } from './homeCapture.
 
 /** P3-2e: pure helpers for My Rooms sections and the home screen. */
 
+/** The API's live-room cap per home (HOME_LIMITS.rooms). */
+export const HOME_ROOMS_LIMIT = 30;
+
 export interface HomeSection {
   home: HomeSummary;
   rooms: Room[];

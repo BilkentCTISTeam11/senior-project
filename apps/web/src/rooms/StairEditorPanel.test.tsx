@@ -156,7 +156,7 @@ it('steps mode lists rows, edits a rise on blur, adds and removes rows and shows
   expect(q('stair-steps')).toBeNull();
 });
 
-it('a plan click moves the draft centre and the buttons nudge, rotate and fit', async () => {
+it('a plan click does NOT move the stair (only a drag does); the buttons nudge, rotate and fit', async () => {
   await mount(baseHome());
   await click(q('stair-save')); // baseline payload (fit result)
   const base = api.add.mock.calls[0]![2].params;
@@ -165,7 +165,7 @@ it('a plan click moves the draft centre and the buttons nudge, rotate and fit', 
   await act(async () => { svg.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 400, clientY: 260 })); });
   await click(q('stair-save'));
   const moved = api.add.mock.calls[0]![2].params;
-  expect(moved.origin).not.toEqual(base.origin);
+  expect(moved.origin).toEqual(base.origin); // retest: a tap on the plan never moves the stair
   api.add.mockClear();
   await click(q('stair-right'));
   await click(q('stair-down'));
@@ -175,16 +175,10 @@ it('a plan click moves the draft centre and the buttons nudge, rotate and fit', 
   expect(nudged.origin[1]).toBeCloseTo(moved.origin[1] + 0.1);
   api.add.mockClear();
   await click(q('stair-rotate'));
+  await click(q('stair-fit')); // the quarter turn may leave the hall: Fit re-seats it keeping the new heading
   await click(q('stair-save'));
-  const rotated = api.add.mock.calls[0]![2].params;
-  expect(rotated.direction).not.toBeCloseTo(nudged.direction);
-  api.add.mockClear();
-  await click(q('stair-fit'));
-  await click(q('stair-save'));
-  // E22e: Fit keeps a heading that is already valid (in the big hall it only re-seats the pose at a wall; it does
-  // not jump back to the first heading, base.origin).
   const fitted = api.add.mock.calls[0]![2].params;
-  expect(fitted.direction).toBeCloseTo(rotated.direction);
+  expect(fitted.direction).not.toBeCloseTo(nudged.direction);
   expect(fitted.origin).not.toEqual(base.origin);
 });
 
@@ -358,6 +352,9 @@ it('a stair that does not fit warns and (STAIR_FOOTPRINT_OUTSIDE_ROOM) cannot be
   expect(q('stair-warnings')!.textContent).toContain('homes.stairs.notFit');
   expect(q('stair-issue-STAIR_FOOTPRINT_OUTSIDE_ROOM')!.textContent).toBe('homes.stairs.editor.issueFootprintOutside');
   expect(q('stair-save')!.hasAttribute('disabled')).toBe(true);
+  // Retest: the reason also stands next to the disabled Kaydet (the issue list sits in the scrolling side column).
+  expect(q('stair-save-blocked')!.textContent).toContain('homes.stairs.editor.issueFootprintOutside');
+  expect(q('stair-save')!.getAttribute('aria-describedby')).toBe('stair-save-blocked');
 });
 
 it('shows a failed Fit without changing the saved draft', async () => {

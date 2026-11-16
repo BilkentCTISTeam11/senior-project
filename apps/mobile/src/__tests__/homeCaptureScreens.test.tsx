@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, fireEvent, render, waitFor, within } from '@testing-library/react-native';
 import { AccessibilityInfo, Alert, StyleSheet } from 'react-native';
 import type * as ReactNative from 'react-native';
@@ -11,7 +12,8 @@ import { useSession } from '../auth/session';
 import * as homeCapture from '../capture/homeCapture';
 import { ApiError } from '@keyif/api-client';
 import { fetchReviewRoom, renameHomeLevel, renameHomeRoom, saveRoomOpenings, updateHomeSpace, useHome } from '../capture/homeCapture.api';
-import { scheduleHomeUpload, updateHomeLedger, useHomeCaptureStore, type HomeCaptureLedger, type HomeSessionView } from '../capture/homeUploader';
+import { readResumeIntent } from '../capture/resumeIntents';
+import { saveResumedAsNewHome, scheduleHomeUpload, updateHomeLedger, useHomeCaptureStore, type HomeCaptureLedger, type HomeSessionView } from '../capture/homeUploader';
 import { buildReviewModel, connectedOpeningIds, droppedHintKey, neighbourDoorHints, placedSpaceIds } from '../capture/homeReview';
 import type { DroppedOpening } from '../capture/types';
 import { addStateOnWall } from '../capture/OpeningList';
@@ -62,6 +64,7 @@ jest.mock('../capture/homeUploader', () => ({
   ...jest.requireActual('../capture/homeUploader'),
   scheduleHomeUpload: jest.fn().mockResolvedValue(undefined),
   updateHomeLedger: jest.fn().mockResolvedValue(undefined),
+  saveResumedAsNewHome: jest.fn().mockResolvedValue(undefined),
 }));
 
 const SESSION = '6f1c2a10-1111-4222-8333-444455556666';
@@ -75,15 +78,20 @@ const wrap = (element: ReactElement) => render(
 
 beforeEach(async () => {
   jest.clearAllMocks();
+  await AsyncStorage.clear();
   await i18n.changeLanguage('tr');
   useSession.setState({ status: 'authenticated', principal: { id: 'owner-1', email: 'o@test.local', role: 'END_USER' } });
   (useMe as jest.Mock).mockReturnValue(me());
   jest.mocked(homeCapture.isHomeCaptureAvailable).mockReturnValue(true);
-  useHomeCaptureStore.setState({ sessions: {}, consent: {} });
+  useHomeCaptureStore.setState({ sessions: {}, consent: {}, resume: {} });
+  jest.mocked(useLocalSearchParams).mockReturnValue({});
+  jest.mocked(useHome).mockReturnValue({ data: undefined } as never);
   announceSpy = jest.spyOn(announcer, 'announce').mockImplementation(() => () => {});
 });
 afterEach(() => announceSpy.mockRestore());
 afterAll(async () => { await i18n.changeLanguage('en'); });
+
+const twoLevels = [{ id: 'up', name: '1. kat', elevation: 2.8, sortOrder: 1 }, { id: 'ground', name: 'Zemin kat', elevation: 0, sortOrder: 0 }];
 
 describe('capture.tsx entry (§2.1)', () => {
   it('is hidden where home capture is unavailable (Android, no LiDAR, old client, flag off)', async () => {
@@ -119,6 +127,124 @@ describe('capture.tsx entry (§2.1)', () => {
     expect(router.replace).toHaveBeenCalledWith(`/rooms/home-review?session=${SESSION}`);
     // Current consent: nothing new to send with the rooms.
     expect(useHomeCaptureStore.getState().consent).toEqual({});
+  });
+  it('P3-5a: with ?resumeHome the session adds rooms to that home, says the new rooms are placed by hand, and asks for no name', async () => {
+    jest.mocked(useLocalSearchParams).mockReturnValue({ resumeHome: 'home-7' });
+    jest.mocked(useHome).mockReturnValue({ data: { id: 'home-7', name: 'Kadıköy evi', spaces: [{}, {}, {}], levels: twoLevels } } as never);
+    jest.mocked(homeCapture.startHomeCapture).mockResolvedValue({ sessionId: SESSION, rooms: 2, endReason: 'finished' });
+    const screen = await wrap(<Capture />);
+    expect(screen.getByTestId('capture-home-start')).toHaveTextContent(i18n.t('capture.home.resume.start'));
+    await fireEvent.press(screen.getByTestId('capture-home-start'));
+    expect(screen.queryByTestId('capture-home-name')).toBeNull();
+    expect(screen.getByTestId('capture-home-resume-note')).toHaveTextContent(i18n.t('capture.home.resume.intro', { name: 'Kadıköy evi', count: 3 }));
+    expect(screen.getByTestId('capture-home-resume-note')).toHaveTextContent(/elle yerleştirin/);
+    await act(async () => { await fireEvent.press(screen.getByTestId('capture-home-begin')); });
+    expect(homeCapture.startHomeCapture).toHaveBeenCalledWith({ ownerKey: 'owner-1', sessionId: SESSION, homeName: 'Kadıköy evi' });
+    // The uploader reads this when it builds the ledger and sends it as `homeId` with every room of the session.
+    expect(useHomeCaptureStore.getState().resume).toEqual({ [SESSION]: { homeId: 'home-7', baseElevation: 0 } });
+    expect(router.replace).toHaveBeenCalledWith(`/rooms/home-review?session=${SESSION}`);
+  });
+  it('P3-5a: the resume entry waits for the home to load', async () => {
+    jest.mocked(useLocalSearchParams).mockReturnValue({ resumeHome: 'home-7' });
+    const screen = await wrap(<Capture />);
+    expect(screen.getByTestId('capture-home-start').props.accessibilityState.disabled).toBe(true);
+    expect(useHomeCaptureStore.getState().resume).toEqual({});
+  });
+  it('P3-5a: a failed home load shows an error with a retry, and the start button stays off until it loads', async () => {
+    jest.mocked(useLocalSearchParams).mockReturnValue({ resumeHome: 'home-7' });
+    const refetch = jest.fn();
+    jest.mocked(useHome).mockReturnValue({ data: undefined, isError: true, refetch } as never);
+    const screen = await wrap(<Capture />);
+    expect(screen.getByTestId('capture-home-resume-error')).toHaveTextContent(new RegExp(i18n.t('capture.home.resume.loadError')));
+    expect(screen.getByTestId('capture-home-start').props.accessibilityState.disabled).toBe(true);
+    await fireEvent.press(screen.getByTestId('capture-home-resume-retry'));
+    expect(refetch).toHaveBeenCalled();
+  });
+  it('P3-5a: a cancelled resume scan drops its resume entry', async () => {
+    jest.mocked(useLocalSearchParams).mockReturnValue({ resumeHome: 'home-7' });
+    jest.mocked(useHome).mockReturnValue({ data: { id: 'home-7', name: 'Kadıköy evi', spaces: [] } } as never);
+    jest.mocked(homeCapture.startHomeCapture).mockRejectedValue(Object.assign(new Error('CANCELLED'), { code: 'CANCELLED' }));
+    const screen = await wrap(<Capture />);
+    await fireEvent.press(screen.getByTestId('capture-home-start'));
+    await act(async () => { await fireEvent.press(screen.getByTestId('capture-home-begin')); });
+    expect(useHomeCaptureStore.getState().resume).toEqual({});
+  });
+  describe('P3-5a: the level the resumed scan starts on', () => {
+    const resumeHomeData = (levels = twoLevels) => {
+      jest.mocked(useLocalSearchParams).mockReturnValue({ resumeHome: 'home-7' });
+      jest.mocked(useHome).mockReturnValue({ data: { id: 'home-7', name: 'Kadıköy evi', spaces: [{}, {}, {}], levels } } as never);
+      jest.mocked(homeCapture.startHomeCapture).mockResolvedValue({ sessionId: SESSION, rooms: 2, endReason: 'finished' });
+    };
+    const begin = async (screen: Awaited<ReturnType<typeof wrap>>) => {
+      await fireEvent.press(screen.getByTestId('capture-home-start'));
+      return screen;
+    };
+    it('lists the home’s levels lowest first plus "Yeni üst kat" and "Yeni alt kat", with the 3 m help line; the lowest is selected', async () => {
+      resumeHomeData();
+      const screen = await begin(await wrap(<Capture />));
+      const picker = screen.getByTestId('capture-home-levels');
+      const chips = within(picker).getAllByRole('button').map((chip) => chip.props.testID);
+      expect(chips).toEqual(['capture-home-level-ground', 'capture-home-level-up', 'capture-home-level-new-up', 'capture-home-level-new-down']);
+      expect(screen.getByTestId('capture-home-level-new-up')).toHaveTextContent('Yeni üst kat');
+      expect(screen.getByTestId('capture-home-level-new-down')).toHaveTextContent('Yeni alt kat');
+      expect(screen.getByTestId('capture-home-level-ground').props.accessibilityState.selected).toBe(true);
+      expect(screen.getByTestId('capture-home-levels-help')).toHaveTextContent(i18n.t('capture.home.resume.levelHelp'));
+    });
+    it('a home with a single level still shows the picker', async () => {
+      resumeHomeData([{ id: 'ground', name: 'Zemin kat', elevation: 0, sortOrder: 0 }]);
+      const screen = await begin(await wrap(<Capture />));
+      expect(screen.getByTestId('capture-home-level-ground')).toBeTruthy();
+      expect(screen.getByTestId('capture-home-level-new-up')).toBeTruthy();
+    });
+    it('the level the home screen shows (?level=) is the default', async () => {
+      resumeHomeData();
+      jest.mocked(useLocalSearchParams).mockReturnValue({ resumeHome: 'home-7', level: 'up' });
+      const screen = await begin(await wrap(<Capture />));
+      expect(screen.getByTestId('capture-home-level-up').props.accessibilityState.selected).toBe(true);
+      await act(async () => { await fireEvent.press(screen.getByTestId('capture-home-begin')); });
+      expect(useHomeCaptureStore.getState().resume).toEqual({ [SESSION]: { homeId: 'home-7', baseElevation: 2.8 } });
+    });
+    it.each([['capture-home-level-up', 2.8], ['capture-home-level-new-up', 5.8], ['capture-home-level-new-down', -3]])('choosing %s reaches the store and the stored intent (%s m) before the scan starts', async (testID, expected) => {
+      resumeHomeData();
+      let intentAtStart: unknown = 'not called';
+      jest.mocked(homeCapture.startHomeCapture).mockImplementation(async () => {
+        intentAtStart = await readResumeIntent('owner-1', SESSION);
+        return { sessionId: SESSION, rooms: 2, endReason: 'finished' };
+      });
+      const screen = await begin(await wrap(<Capture />));
+      await fireEvent.press(screen.getByTestId(testID));
+      expect(screen.getByTestId(testID).props.accessibilityState.selected).toBe(true);
+      await act(async () => { await fireEvent.press(screen.getByTestId('capture-home-begin')); });
+      expect(useHomeCaptureStore.getState().resume).toEqual({ [SESSION]: { homeId: 'home-7', baseElevation: expected } });
+      expect(intentAtStart).toEqual({ homeId: 'home-7', baseElevation: expected });
+    });
+    it('does not start the scan when the intent cannot be stored', async () => {
+      resumeHomeData();
+      const set = jest.spyOn(AsyncStorage, 'setItem').mockRejectedValueOnce(new Error('disk full'));
+      try {
+        const screen = await begin(await wrap(<Capture />));
+        await act(async () => { await fireEvent.press(screen.getByTestId('capture-home-begin')); });
+        expect(homeCapture.startHomeCapture).not.toHaveBeenCalled();
+        expect(screen.getByText(i18n.t('capture.home.errors.STORAGE_FAILED'))).toBeTruthy();
+      } finally {
+        set.mockRestore();
+      }
+    });
+    it('a cancelled scan drops the stored intent with the store entry', async () => {
+      resumeHomeData();
+      jest.mocked(homeCapture.startHomeCapture).mockRejectedValue(Object.assign(new Error('CANCELLED'), { code: 'CANCELLED' }));
+      const screen = await begin(await wrap(<Capture />));
+      await act(async () => { await fireEvent.press(screen.getByTestId('capture-home-begin')); });
+      expect(useHomeCaptureStore.getState().resume).toEqual({});
+      expect(await readResumeIntent('owner-1', SESSION)).toBeNull();
+    });
+    it('the home scan is the primary button with ?resumeHome, the single-room scan the secondary one', async () => {
+      resumeHomeData();
+      const screen = await wrap(<Capture />);
+      const background = (element: { props: { style?: unknown } }) => (StyleSheet.flatten(element.props.style as never) as { backgroundColor?: string } | undefined)?.backgroundColor;
+      expect(background(screen.getByTestId('capture-home-start'))).toBe(colors.emerald[500]);
+      expect(background(screen.getByTestId('capture-start'))).toBe(colors.white);
+    });
   });
   it('records a consent ticked on this screen for the scan’s first room', async () => {
     (useMe as jest.Mock).mockReturnValue(me(true, []));
@@ -314,6 +440,63 @@ describe('home-review (§2.4)', () => {
     expect(i18n.t('capture.home.review.paused.rooms', { limit: 30 })).toContain('en çok 30 oda');
     expect(screen.getByTestId('home-review-paused-retry')).toBeTruthy();
     expect(screen.queryByTestId('home-review-upgrade')).toBeNull();
+  });
+  describe('P3-5a: a resumed session in the review', () => {
+    const resumed = (resume: object, rooms: object = {}) => view({}, {
+      resume: resume as never,
+      rooms: {
+        0: { captureKey: KEYS[0]!, state: 'saved', roomId: 'r0', spaceId: 's0', chip: 'living' },
+        1: { captureKey: KEYS[1]!, state: 'saved', roomId: 'r1', spaceId: 's1', chip: 'kitchen' },
+        ...rooms,
+      } as never,
+    });
+    it('shows no level note when the base level is known, and says plainly "lowest floor" for an older ledger', async () => {
+      useHomeCaptureStore.setState({ sessions: { [SESSION]: resumed({ homeId: 'home-1', baseElevation: 2.8 }) } });
+      const known = await wrap(<HomeReview />);
+      expect(known.queryByTestId('home-review-level-unknown')).toBeNull();
+      await known.unmount();
+      useHomeCaptureStore.setState({ sessions: { [SESSION]: resumed({ homeId: 'home-1' }) } });
+      const old = await wrap(<HomeReview />);
+      expect(old.getByTestId('home-review-level-unknown')).toHaveTextContent('Bu odalar evin en alt katına eklendi.');
+      expect(i18n.t('capture.home.review.levelUnknown')).not.toMatch(/yerleşim modunda/);
+    });
+    it('a resumed room shows the unplaced state with the text that says where to place it', async () => {
+      useHomeCaptureStore.setState({ sessions: { [SESSION]: resumed({ homeId: 'home-1', baseElevation: 0 }) } });
+      const screen = await wrap(<HomeReview />);
+      expect(screen.getByTestId('home-review-badge-hint-0-unplaced')).toHaveTextContent(i18n.t('capture.home.review.badgeHints.unplacedResumed'));
+      expect(screen.getByTestId('home-review-badge-hint-0-unplaced')).toHaveTextContent('Yerleştirilmedi: evin planında yerine koyun');
+      expect(screen.queryByTestId('home-review-badge-0-duplicate')).toBeNull();
+    });
+    it('a deleted home asks "save as a new home?" and does nothing until the user taps', async () => {
+      const gone = resumed({ homeId: 'home-1', baseElevation: 0, homeGone: true }, {
+        0: { captureKey: KEYS[0]!, state: 'failed', error: 'HOME_NOT_FOUND', chip: 'living' },
+        1: { captureKey: KEYS[1]!, state: 'failed', error: 'HOME_NOT_FOUND', chip: 'kitchen' },
+      });
+      useHomeCaptureStore.setState({ sessions: { [SESSION]: gone } });
+      const screen = await wrap(<HomeReview />);
+      expect(within(screen.getByTestId('home-review-home-gone')).getByText(i18n.t('capture.home.review.homeGone.question'))).toBeTruthy();
+      expect(i18n.t('capture.home.review.homeGone.question')).toBe('Ev silinmiş; yeni ev olarak kaydedilsin mi?');
+      expect(screen.getByTestId('home-review-home-gone-new')).toHaveTextContent('Yeni ev olarak kaydet');
+      expect(screen.queryByTestId('home-review-retry-0')).toBeNull();
+      expect(saveResumedAsNewHome).not.toHaveBeenCalled();
+      expect(updateHomeLedger).not.toHaveBeenCalled();
+      await act(async () => { await fireEvent.press(screen.getByTestId('home-review-home-gone-new')); });
+      expect(saveResumedAsNewHome).toHaveBeenCalledWith('owner-1', SESSION);
+    });
+    it('"Vazgeç" leaves the review without touching the ledger (the scan files stay)', async () => {
+      const gone = resumed({ homeId: 'home-1', baseElevation: 0, homeGone: true }, { 0: { captureKey: KEYS[0]!, state: 'failed', error: 'HOME_NOT_FOUND', chip: 'living' } });
+      useHomeCaptureStore.setState({ sessions: { [SESSION]: gone } });
+      const screen = await wrap(<HomeReview />);
+      await fireEvent.press(screen.getByTestId('home-review-home-gone-cancel'));
+      expect(saveResumedAsNewHome).not.toHaveBeenCalled();
+      expect(updateHomeLedger).not.toHaveBeenCalled();
+      expect(router.replace).toHaveBeenCalledWith('/rooms');
+    });
+    it('a normal session shows no deleted-home card', async () => {
+      useHomeCaptureStore.setState({ sessions: { [SESSION]: view() } });
+      const screen = await wrap(<HomeReview />);
+      expect(screen.queryByTestId('home-review-home-gone')).toBeNull();
+    });
   });
   it('explains an early end and retries or dismisses a failed room', async () => {
     const stopped = view({ session: { version: 1, sessionId: SESSION, startedAt: '', homeName: 'Evim', end: { reason: 'background', at: '' } } });
@@ -1001,6 +1184,24 @@ describe('P3-2f6f: dropped openings and neighbour doors', () => {
     expect(neighbourDoorHints(upstairs as never, 'b', [])).toEqual([]);
     const perpendicular = { ...pair(), spaces: [space('a', 0, [{ ...doorA, wallIndex: 0, offset: 3 }]), space('b', 4.15)] };
     expect(neighbourDoorHints(perpendicular as never, 'b', [])).toEqual([]);
+  });
+  // P3-2g-d: B's partition at x = 4.15 + 1.5 runs along z; a door on it is a source, and this room's own partition door covers a hint.
+  const hostWall = (x: number) => ({ id: 'h', kind: 'WALL', shape: 'RECT', x, z: 1.5, width: 3, depth: 0.1, rotationY: -Math.PI / 2 });
+  const hostDoor = (offset: number) => ({ id: 'hd', structureId: 'h', type: 'DOOR', width: 0.9, height: 2.1, sillHeight: 0, offset, swing: 'NONE' });
+  it('P3-2g-d: a door kept on another room\'s interior wall gives a hint; a door on this room\'s own interior wall clears it', () => {
+    // C (3 x 3) at x = 4.15 has a partition on its west edge x = 0 (local), i.e. home x = 4.15, door centred at z = 1.5.
+    const withHostDoor = { ...pair(), spaces: [space('a', 0), space('c', 4.15, [], { room: { ...space('c', 0).room, structures: [hostWall(0)] as never, structureOpenings: [hostDoor(1.05)] as never } })] };
+    const hints = neighbourDoorHints(withHostDoor as never, 'a', []);
+    expect(hints).toHaveLength(1);
+    expect(hints[0]).toMatchObject({ wallIndex: 1, width: 0.9, roomName: 'C' });
+    expect(hints[0]!.along).toBeCloseTo(1.5, 3);
+    // A's own partition door at the same spot (within 0.35 m along the wall) covers it; 0.5 m away it does not.
+    const own = (offset: number) => ({ ...withHostDoor, spaces: [space('a', 0, [], { room: { ...space('a', 0).room, structures: [hostWall(4)] as never, structureOpenings: [hostDoor(offset)] as never } }), withHostDoor.spaces[1]!] });
+    expect(neighbourDoorHints(own(1.2) as never, 'a', [])).toEqual([]);
+    expect(neighbourDoorHints(own(1.95) as never, 'a', [])).toHaveLength(1);
+    // A window on the host is no door.
+    const win = { ...withHostDoor, spaces: [withHostDoor.spaces[0]!, { ...withHostDoor.spaces[1]!, room: { ...withHostDoor.spaces[1]!.room, structureOpenings: [{ ...hostDoor(1.05), type: 'WINDOW' }] as never } }] };
+    expect(neighbourDoorHints(win as never, 'a', [])).toEqual([]);
   });
   it('unplaced rooms give and get no hints (placedSpaceIds)', () => {
     expect(neighbourDoorHints(pair() as never, 'b', [], new Set(['a', 'b']))).toHaveLength(1);

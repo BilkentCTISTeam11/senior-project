@@ -330,13 +330,23 @@ export function RoomsPage() {
             </p>
           )}
         </div>
-        <Link
-          to={`/rooms/new${place}`}
-          className="inline-flex h-9 items-center gap-1 rounded-lg bg-emerald-500 px-3 text-[13px] font-semibold text-white hover:bg-emerald-600"
-        >
-          <Plus className="size-4" aria-hidden />
-          {t('rooms.list.new')}
-        </Link>
+        <div className="flex items-center gap-2">
+          {!place && (
+            <Link
+              to="/buildings"
+              className="inline-flex h-9 items-center rounded-lg border border-ink-200 bg-white px-3 text-[13px] font-semibold text-ink-950 hover:bg-ink-100"
+            >
+              {t('buildings.myBuildings')}
+            </Link>
+          )}
+          <Link
+            to={`/rooms/new${place}`}
+            className="inline-flex h-9 items-center gap-1 rounded-lg bg-emerald-500 px-3 text-[13px] font-semibold text-white hover:bg-emerald-600"
+          >
+            <Plus className="size-4" aria-hidden />
+            {t('rooms.list.new')}
+          </Link>
+        </div>
       </div>
       {Boolean(actionError) && (
         <Alert tone="danger">

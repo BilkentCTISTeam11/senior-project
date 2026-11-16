@@ -17,6 +17,7 @@ import { onSessionExpired, useSession } from '../auth/session';
 import { isCustomer } from '../auth/roles';
 import { useHomeCaptureUploads } from '../capture/useHomeCaptureUploads';
 import { installDetectorModelSessionClear } from '../capture/detectorState';
+import { DetectorConsentSweep } from '../capture/DetectorConsentSweep';
 
 void SplashScreen.preventAutoHideAsync();
 // Sign-out and account switches remove the detector model, whether or not the capture screen was opened.
@@ -99,6 +100,7 @@ export default function RootLayout() {
             <Stack.Screen name="dev/multiroom" options={{ presentation: 'card' }} />
           </Stack.Protected>
         </Stack>}
+        {customer && status === 'authenticated' && <DetectorConsentSweep />}
         <ToastViewport />
         <StatusBar style="dark" />
       </SafeAreaProvider>

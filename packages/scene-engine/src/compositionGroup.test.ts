@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { perfBudget } from './testing/perfBudget';
 import { rectangularRoomPolygon, type Composition, type PlacedItem, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import {
   applyCompositionLayout,
@@ -257,6 +258,6 @@ describe('MOD-3b group helpers', () => {
     const t0 = Date.now();
     const out = findCompositionSpot(sceneOf(items), big, comp, bagley, sized(3.2), { x: 30, z: 30 });
     expect(out).toEqual({ ok: false });
-    expect(Date.now() - t0).toBeLessThan(2000);
+    expect(Date.now() - t0).toBeLessThan(perfBudget(2000));
   });
 });
