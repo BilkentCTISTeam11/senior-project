@@ -1518,7 +1518,7 @@
       "ASSET_NOT_FAILED": "Bu iş artık hatalı değil.",
       "ASSET_NOT_RETRYABLE": "Bu işin kaynak dosyası yok; yeni yükleme gerekiyor.",
       "MODULAR_SLUG_TAKEN": "Bu URL anahtarı başka bir sistemde kullanılıyor.",
-      "MODULAR_CATEGORY_INVALID": "Kategori, Modüler kanepe veya onun alt kategorisi olmalı.",
+      "MODULAR_CATEGORY_INVALID": "Kategori, seçilen türün kökü (kanepe için Modüler kanepe, raf sistemi için Depolama) veya onun alt kategorisi olmalı.",
       "MODULAR_VENDOR_INVALID": "Bu vendor bulunamadı.",
       "MODULAR_STATUS_INVALID": "Sistem bu duruma geçemez. Nedenler aşağıda.",
       "MODULAR_PAYLOAD_INVALID": "Revizyon geçerli değil. Nedenler aşağıda.",
@@ -2510,6 +2510,7 @@
       },
       "rev": "Rev {{rev}}",
       "coveragePresets": "Bozulacak hazır düzenler: {{presets}}",
+      "kinds": { "SOFA": "Kanepe", "STORAGE": "Raf / depolama", "WARDROBE": "Gardırop" },
       "moduleTypes": {
         "ARM_LEFT": "Sol kollu",
         "ARM_RIGHT": "Sağ kollu",
@@ -2518,7 +2519,10 @@
         "CORNER_SOFA_LEFT": "Köşe kanepe (sol kol)",
         "CORNER_SOFA_RIGHT": "Köşe kanepe (sağ kol)",
         "CHAISE": "Şezlong",
-        "OTTOMAN": "Puf"
+        "CONSOLE": "Ara sehpa (konsol)",
+        "OTTOMAN": "Puf",
+        "UNIT": "Ünite",
+        "CORNER_UNIT": "Köşe ünite"
       },
       "sides": {
         "LEFT": "sol",
@@ -2554,7 +2558,10 @@
         "slug": "URL anahtarı",
         "slugInvalid": "2–80 karakter: küçük harf, rakam ve tire. “revisions” ve “by-product” kullanılamaz.",
         "category": "Kategori",
-        "submit": "Oluştur"
+        "submit": "Oluştur",
+        "kind": "Tür",
+        "kindSofa": "Kanepe",
+        "kindStorage": "Raf / depolama"
       },
       "general": {
         "title": "Genel",
@@ -2566,6 +2573,7 @@
         "slug": "URL anahtarı",
         "createdAt": "Oluşturuldu",
         "updatedAt": "Güncellendi",
+        "kind": "Tür",
         "actions": {
           "publish": "Yayınla",
           "republish": "Yeniden yayınla",
@@ -2638,6 +2646,11 @@
         "rules": "Kurallar",
         "maxModules": "En çok modül (1–8)",
         "openEnd": "Açık uç",
+        "openEndOptions": {
+          "WARN": "Uyar",
+          "BLOCK": "Engelle",
+          "ALLOW": "Uyarma (kolsuz seri)"
+        },
         "history": "Revizyon geçmişi",
         "noRevisions": "Henüz revizyon yok.",
         "revisionUnavailable": "Bu revizyon okunamadı.",
@@ -2702,6 +2715,8 @@
         "connector-face": "{{a}} modülünde “{{b}}” bağlantısı yüzeyinden 5 mm’den fazla uzakta.",
         "connector-mates": "{{a}} modülünde “{{b}}” bağlantısının eşleşme tanımı hatalı.",
         "free": "{{a}}: yalnızca puf serbesttir ve bağlantısı olmaz.",
+        "type-kind": "{{a}}: bu modül tipi bu sistem türünde kullanılamaz.",
+        "free-kind": "{{a}}: serbest modül yalnızca kanepe sistemlerinde olabilir.",
         "preset-module": "“{{a}}” düzeni olmayan “{{b}}” modülünü kullanıyor.",
         "preset-layout": "“{{a}}” düzeni dizilemiyor: {{reason}}",
         "preset-overlap": "“{{a}}” düzeninde modüller üst üste biniyor.",
@@ -3036,6 +3051,17 @@
     },
     "mountableBadge": "Duvara monte",
     "modularBadge": "Modüler",
+    "series": {
+      "label": "Modüler seri",
+      "modules_one": "{{count}} modül",
+      "modules_other": "{{count}} modül",
+      "modulesFrom": "Modüller {{price}}'{{suffix}}",
+      "colours": "Renkler",
+      "configureIn": "{{name}}, {{label}} renginde yapılandır",
+      "more": "+{{count}}",
+      "moreColours_one": "{{count}} renk daha",
+      "moreColours_other": "{{count}} renk daha"
+    },
     "modularPart": "Bu ürün <b>{{name}}</b> modüler serisinin parçası",
     "configure": "Yapılandır",
     "emptyMountable": "Bu seçimde duvara monte edilebilen ürün yok.",
@@ -5081,6 +5107,9 @@
       "announce_other": "{{count}} yeni sorun: {{list}}",
       "openingLabel": "{{type}}, duvar {{n}}",
       "designLabel": "Tasarım geneli"
+    },
+    "bedding": {
+      "noSize": "Bu yatağa uyan boyutta bir ürün yok. Başka bir yatak ya da ürün seçin."
     },
     "match": {
       "readyOpenings_one": "Kapı ve pencereler için öneriler hazır ({{count}})",
@@ -7584,6 +7613,13 @@
         "pin": "Sabitle",
         "pinNote": "Sabit oda kayma önerisinde yerinde kalır.",
         "none": "Düzeltilecek kayma bulunamadı",
+        "blockButtonTitle": "Yeni bloğu tek parça olarak, evin geri kalanına göre en az kaydırarak hizalar. Diğer odalar yerinde kalır. Kaydet'e basana kadar hiçbir şey kaydedilmez.",
+        "scopeBlock": "yeni blok",
+        "blockAligned": "Blok evin geri kalanıyla zaten hizalı",
+        "blockNothing": "Bu blok evin geri kalanıyla ortak duvar ya da kapı paylaşmıyor",
+        "blockFar": "Kayma ya da dönme çok büyük; bloğu elle yaklaştırıp döndürün.",
+        "blockOverlaps": "Yeni blok evdeki bir odayla çakışıyor; bloğu elle ayırın.",
+        "blockGeneric": "Düzeltme bulunamadı",
         "computing": "Hesaplanıyor…",
         "scopeLevel": "bu kat",
         "scopeHome": "tüm ev",
@@ -8162,6 +8198,7 @@
       "label": "Ev genel bakışı",
       "approx": "Yaklaşık, taramadan üretilmiştir",
       "stairHallNoOpenings": "Merdiven holünde kapı/açıklık yok: oda düzenleyicide ekleyin",
+      "floorCutFailed": "{{names}}: alt kata açılan boşluk çizilemedi, zemin kapalı gösteriliyor",
       "roofSchematic": "Çatı şematiktir",
       "unplaced_one": "{{count}} oda henüz yerleştirilmedi",
       "unplaced_other": "{{count}} oda henüz yerleştirilmedi",
@@ -8224,10 +8261,20 @@
       "pickerTitle": "Eklenecek modül",
       "close": "Kapat"
     },
+    "free": {
+      "add": "Puf ekle",
+      "addNamed": "Puf ekle: {{name}}",
+      "placement": "Pufun yeri",
+      "left": "Sola",
+      "front": "Öne",
+      "right": "Sağa",
+      "nudgeHint": "Ok tuşlarıyla 5 cm kaydır"
+    },
     "summary": {
       "total": "Toplam",
       "modules": "toplam {{count}} modül",
       "dimensions": "{{width}} × {{depth}} cm",
+      "dimensionsHeight": "{{width}} × {{depth}} × {{height}} cm",
       "legs": "Kollar: {{legs}} cm",
       "unpriced": "{{count}} modülün fiyatı yok"
     },
@@ -8273,7 +8320,13 @@
       "compose-system": "Paylaşılan düzen başka bir sisteme ait; hazır bir düzenle başlandı.",
       "fallback": "Bu işlem yapılamadı.",
       "from-unknown": "Bu ürün bu sistemde yok; ilk düzenle başlandı.",
-      "compose-unavailable": "Bu düzen odaya aktarılamıyor."
+      "compose-unavailable": "Bu düzen odaya aktarılamıyor.",
+      "not-free": "Bu modül serbest yerleştirilemez.",
+      "max-free": "Puf sınırına ulaşıldı.",
+      "pose": "Puf bu konuma konamıyor.",
+      "free": "Puf kanepeye bağlanamaz.",
+      "last-module-free": "Pufu bırakmak için en az bir oturma modülü gerekir.",
+      "too-far": "Puf kanepeden en fazla 2 m uzakta olabilir."
     }
   },
   "legal": {
@@ -8287,6 +8340,36 @@
       "notFoundTitle": "Bu sürüm bulunamadı",
       "notFoundBody": "İstediğin aydınlatma metni sürümü yok.",
       "currentLink": "Güncel aydınlatma metnini aç"
+    }
+  },
+  "modularStorage": {
+    "configurator": {
+      "loading": "Raf sistemi yükleniyor…",
+      "finish": {
+        "group": "Renk (tüm raf sistemi)"
+      },
+      "canvas": {
+        "alt": "Raf sistemi önizlemesi. Ölçüler: {{dimensions}}. Modüller: {{modules}}.",
+        "altNoSize": "Raf sistemi önizlemesi. Modüller: {{modules}}."
+      }
+    },
+    "editor": {
+      "modular": {
+        "lastModule": "Son modül çıkarılamaz. Raf sistemini sil.",
+        "toolbar": "Raf sistemi araçları",
+        "toolbarHint": "Ok tuşları: raf sistemini 5 cm kaydır. R: 15° döndür.",
+        "deleteTitle": "Raf sisteminden ne silinsin?",
+        "deleteBody": "Bir modülü çıkarabilir ya da tüm raf sistemini silebilirsin.",
+        "deleteGroupGuests": "Raf sisteminin üstündeki {{count}} ürün de kalkar.",
+        "removeGroup": "Raf sistemini sil",
+        "sheetTitle": "Raf sistemi yapılandırıcı",
+        "sheetUnavailable": "Bu raf sistemi şu an açılamıyor.",
+        "failed": "Raf sistemi yerleştirilemedi. Yeniden dene."
+      }
+    },
+    "placement": {
+      "systemSofa": "{{system}} raf sistemi",
+      "sofa": "Modüler raf sistemi"
     }
   },
   "buildings": {
@@ -8613,6 +8696,93 @@
       "loading": "{{name}}: model yüklenmediği için çizilmedi",
       "interiorDoors": "İç kapılardan gelen ışık gün ışığı sayıldı",
       "more": "ve {{count}} tane daha"
+    }
+  },
+  "homeDesigns": {
+    "title": "Tasarımlar",
+    "intro": "Evin odalarını birlikte tasarlamak için adlı bir set oluştur: her odanın tasarımı sette durur, kat ya da bütün ev için toplam maliyeti görürsün.",
+    "empty": "Bu evde henüz ev tasarımı yok.",
+    "new": "Yeni ev tasarımı",
+    "name": "Tasarım adı",
+    "namePlaceholder": "Örn. Yaz",
+    "adopt": "Odaların son tasarımlarını bu sete al",
+    "adoptHint": "Seçersen her odanın en yeni ayrı tasarımı sete taşınır ve ayrı hak saymaz. Seçmezsen set boş başlar.",
+    "create": "Oluştur",
+    "cancel": "Vazgeç",
+    "limit": "Bir evde en fazla {{max}} ev tasarımı olabilir. Yenisi için birini sil.",
+    "open": "Aç",
+    "openNamed": "{{name}} tasarımını aç",
+    "rename": "Adını değiştir",
+    "renameNamed": "{{name}} tasarımının adını değiştir",
+    "save": "Kaydet",
+    "delete": "Sil",
+    "deleteNamed": "{{name}} tasarımını sil",
+    "confirmTitle": "“{{name}}” silinsin mi?",
+    "confirmBody": "Setin içindeki bütün oda tasarımları da silinir. Bu geri alınamaz.",
+    "confirmDelete": "Evet, sil",
+    "rooms": "{{count}} odada tasarım",
+    "itemsInRooms": "{{rooms}} odada tasarım · {{items}} ürün",
+    "notAvailable": "Ev tasarımları bu sunucuda henüz açık değil.",
+    "notFound": "Bu ev tasarımı bulunamadı.",
+    "back": "Eve dön",
+    "stageTitle": "Evin bu tasarımdaki hali",
+    "scope": {
+      "title": "Kapsam",
+      "hint": "Maliyet seçtiğin kapsam için hesaplanır. Seçmek hiçbir şeyi değiştirmez.",
+      "wholeHome": "Bütün ev",
+      "level": "Bu kat: {{name}}",
+      "rooms": "Seçili odalar",
+      "summary": "{{count}} oda seçili",
+      "none": "Hiç oda seçili değil.",
+      "select": "{{name}} odasını seç",
+      "levelGroup": "{{name}}"
+    },
+    "room": {
+      "design": "Tasarla",
+      "designNamed": "{{name}} odasını tasarla",
+      "noDesign": "Henüz tasarım yok",
+      "hasDesign": "Tasarım var · {{count}} ürün",
+      "opening": "Açılıyor…"
+    },
+    "cost": {
+      "title": "Maliyet",
+      "loading": "Maliyet hesaplanıyor…",
+      "empty": "Seçili odalarda henüz fiyatlı ürün yok.",
+      "noMembers": "Seçili odaların bu sette tasarımı yok.",
+      "perRoom": "Odalara göre",
+      "roomItems": "{{count}} ürün",
+      "total": "Toplam",
+      "products": "Ürünler (satıcıya göre)",
+      "quantity": "{{count}} adet",
+      "inRooms": "Odalar: {{rooms}}",
+      "inquiryOn": "Talep gönderilebilir",
+      "inquiryOff": "Satıcı şu an talep almıyor",
+      "inquiryNote": "Satıcıya talep her odanın kendi tasarımından gönderilir.",
+      "unpriced": "{{count}} ürünün fiyatı yok, toplama katılmadı.",
+      "configured": "Teklif için ölçülü modüller (fiyatsız)",
+      "runs": "Teklif için mutfak tezgahı ve kaideler (fiyatsız)",
+      "packNote": "Yüzey paketleri oda başına yuvarlanır; iki odada aynı karo varsa toplam üst sınırdır.",
+      "surfaces": "Kaplamalar",
+      "runKind": {
+        "BASE": "Alt dolap dizisi",
+        "WALL": "Üst dolap dizisi",
+        "OTHER": "Mutfak dizisi"
+      },
+      "csv": "CSV indir",
+      "csvCols": {
+        "section": "Bölüm",
+        "name": "Ad",
+        "vendor": "Satıcı",
+        "rooms": "Odalar",
+        "quantity": "Adet / miktar",
+        "unitPrice": "Birim fiyat",
+        "total": "Tutar"
+      },
+      "retry": "Tekrar dene"
+    },
+    "errors": {
+      "QUOTA_EXCEEDED": "Tasarım hakkın dolmuş. Yeni bir ev tasarımı için planını yükselt ya da eski bir tasarımı sil.",
+      "HOME_LIMIT": "Bir evde en fazla 5 ev tasarımı olabilir. Yenisi için birini sil."
     }
   }
 }

@@ -423,6 +423,32 @@ const EFFECTIVE_FAMILY = Prisma.sql`(CASE WHEN m.family_id IN ${OVERSIZED_FAMILI
 /** Grouping id of a product row: its (effective) family, else the product itself. */
 const GID = Prisma.sql`coalesce(${EFFECTIVE_FAMILY}, p.id)`;
 
+/**
+ * MOD-8 §2.1/§6.10: the ACTIVE modular system of a product row, as `sr.system_id` (NULL for a product of no system and for one
+ * of a DRAFT or HIDDEN system, which therefore lists as an ordinary card). A LATERAL `LIMIT 1` and not a plain join: a product
+ * mapped through its variants has one mapping row per variant (`modular_system_products_variant_uniq`), all of the same system
+ * (MOD-1b one_system trigger), so a plain join would repeat the row. Uses `modular_system_products_product_id_idx`.
+ */
+const SERIES_JOIN = Prisma.sql`
+        LEFT JOIN LATERAL (
+        SELECT ms.system_id FROM modular_system_products ms JOIN modular_systems s ON s.id = ms.system_id
+         WHERE ms.product_id = p.id AND s.status = 'ACTIVE' LIMIT 1) sr ON true`;
+
+/** MOD-8: with the series collapse, the modules of one ACTIVE system are one group ahead of their family (`coalesce(series, family, id)`). */
+const SERIES_GID = Prisma.sql`coalesce(sr.system_id, ${EFFECTIVE_FAMILY}, p.id)`;
+
+/**
+ * MOD-8 §6.4: with the series collapse a module stays in its series card even when it is a non-picker family member (which
+ * is otherwise never a card).
+ */
+const SERIES_MEMBER_FILTER = Prisma.sql`(sr.system_id IS NOT NULL OR ${CARD_MEMBER_FILTER})`;
+
+/** The grouping pieces of one collapse: off = the CV2-05v-2b SQL unchanged (byte-identical), on = MOD-8 series grouping. */
+const grouping = (series: boolean) =>
+  series
+    ? { gid: SERIES_GID, join: SERIES_JOIN, memberFilter: SERIES_MEMBER_FILTER }
+    : { gid: GID, join: Prisma.empty, memberFilter: CARD_MEMBER_FILTER };
+
 export interface CollapseOptions {
   /** The finished list predicate over `p` and `v` (PUBLIC_WHERE included). */
   where: Prisma.Sql;
@@ -431,6 +457,11 @@ export interface CollapseOptions {
   query?: string;
   limit: number;
   offset: number;
+  /**
+   * MOD-8: also collapse the modules of one ACTIVE modular system to one card. The caller passes it only when the request
+   * asks for it AND MODULAR_ENABLED is on; absent/false keeps the SQL byte-identical to CV2-05v-2b.
+   */
+  series?: boolean;
 }
 
 /**
@@ -442,15 +473,41 @@ export interface CollapseOptions {
 export function collapsedIdsSql(o: CollapseOptions): Prisma.Sql {
   const ranked = o.sort === ProductSort.RELEVANCE && !!o.query;
   const newest = o.sort === ProductSort.NEWEST;
+  const series = o.series === true;
+  const g = grouping(series);
   const rankColumn = ranked ? Prisma.sql`, ts_rank_cd(p."searchVector", keyif_search_query(${o.query}))::float8 AS rank` : Prisma.empty;
-  const ageColumn = newest ? Prisma.sql`, coalesce(fa.family_created_at, p.created_at) AS family_created_at` : Prisma.empty;
+  // MOD-8: a series is as old as its oldest visible mapped product (the family rule, over the system's mapping).
+  const ageColumn = newest
+    ? series
+      ? Prisma.sql`, coalesce(sa.series_created_at, fa.family_created_at, p.created_at) AS family_created_at`
+      : Prisma.sql`, coalesce(fa.family_created_at, p.created_at) AS family_created_at`
+    : Prisma.empty;
   const ageJoin = newest
     ? Prisma.sql`LEFT JOIN (
         SELECT m2.family_id, min(p2.created_at) AS family_created_at
           FROM product_family_members m2 JOIN products p2 ON p2.id = m2.product_id JOIN vendor_profiles v2 ON v2.id = p2.vendor_id
          WHERE ${publicWhere('p2', 'v2')} AND ${pickerAxisSql('m2.axis')} GROUP BY m2.family_id) fa ON fa.family_id = ${EFFECTIVE_FAMILY}`
     : Prisma.empty;
-  const defaultFirst = Prisma.sql`is_default DESC, member_order ASC, id ASC`;
+  const seriesAgeJoin =
+    newest && series
+      ? Prisma.sql`
+        LEFT JOIN (
+        SELECT ms2.system_id, min(p2.created_at) AS series_created_at
+          FROM modular_system_products ms2 JOIN products p2 ON p2.id = ms2.product_id JOIN vendor_profiles v2 ON v2.id = p2.vendor_id
+         WHERE ${publicWhere('p2', 'v2')} GROUP BY ms2.system_id) sa ON sa.system_id = sr.system_id`
+      : Prisma.empty;
+  // MOD-8 §2.1: a series has no default member, so its representative is a popular, cheap module (place_count DESC, price ASC,
+  // id ASC). The two series columns are NULL outside a series and `is_default`/`member_order` are constant inside one, so a
+  // family keeps `is_default DESC, member_order ASC, id ASC` exactly.
+  const defaultFirst = series
+    ? Prisma.sql`series_place DESC NULLS LAST, series_price ASC NULLS LAST, is_default DESC, member_order ASC, id ASC`
+    : Prisma.sql`is_default DESC, member_order ASC, id ASC`;
+  const memberColumns = series
+    ? Prisma.sql`CASE WHEN sr.system_id IS NULL THEN coalesce(m.is_default, false) ELSE false END AS is_default,
+             CASE WHEN sr.system_id IS NULL THEN coalesce(m.sort_order, 0) ELSE 0 END AS member_order,
+             CASE WHEN sr.system_id IS NULL THEN NULL ELSE p.place_count END AS series_place,
+             CASE WHEN sr.system_id IS NULL THEN NULL ELSE p.price END AS series_price`
+    : Prisma.sql`coalesce(m.is_default, false) AS is_default, coalesce(m.sort_order, 0) AS member_order`;
   const repOrder =
     o.sort === ProductSort.PRICE_ASC
       ? Prisma.sql`price ASC, ${defaultFirst}`
@@ -471,25 +528,26 @@ export function collapsedIdsSql(o: CollapseOptions): Prisma.Sql {
             : Prisma.sql`place_count DESC, view_count DESC, created_at DESC, id ASC`;
   return Prisma.sql`
     WITH matched AS (
-      SELECT p.id, ${GID} AS gid, coalesce(m.is_default, false) AS is_default, coalesce(m.sort_order, 0) AS member_order,
+      SELECT p.id, ${g.gid} AS gid, ${memberColumns},
              p.price, p.created_at, p.place_count, p.view_count${rankColumn}${ageColumn}
         FROM products p JOIN vendor_profiles v ON v.id = p.vendor_id
-        LEFT JOIN product_family_members m ON m.product_id = p.id
-        ${ageJoin}
-       WHERE ${o.where} AND ${CARD_MEMBER_FILTER}
+        LEFT JOIN product_family_members m ON m.product_id = p.id${g.join}
+        ${ageJoin}${seriesAgeJoin}
+       WHERE ${o.where} AND ${g.memberFilter}
     ), reps AS (
       SELECT DISTINCT ON (gid) * FROM matched ORDER BY gid, ${repOrder}
     )
     SELECT id FROM reps ORDER BY ${finalOrder} LIMIT ${o.limit} OFFSET ${o.offset}`;
 }
 
-/** `total` of the collapsed listing: distinct groups among the members that match. */
-export function collapsedCountSql(where: Prisma.Sql): Prisma.Sql {
+/** `total` of the collapsed listing: distinct groups among the members that match (MOD-8: a series counts once with `series`). */
+export function collapsedCountSql(where: Prisma.Sql, o: { series?: boolean } = {}): Prisma.Sql {
+  const g = grouping(o.series === true);
   return Prisma.sql`
-    SELECT count(DISTINCT ${GID})::bigint AS count
+    SELECT count(DISTINCT ${g.gid})::bigint AS count
       FROM products p JOIN vendor_profiles v ON v.id = p.vendor_id
-      LEFT JOIN product_family_members m ON m.product_id = p.id
-     WHERE ${where} AND ${CARD_MEMBER_FILTER}`;
+      LEFT JOIN product_family_members m ON m.product_id = p.id${g.join}
+     WHERE ${where} AND ${g.memberFilter}`;
 }
 
 export interface FamilyAgeOptions {

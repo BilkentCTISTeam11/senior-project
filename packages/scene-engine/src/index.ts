@@ -67,6 +67,7 @@ export * from './ceilingCheck';
 
 export * from './surfaceSupport';
 export * from './softHost';
+export * from './bedding';
 export * from './wallItemChecks';
 export * from './surfaceBindings';
 
@@ -118,6 +119,7 @@ export * from './placementDraft';
 export * from './placementSnap';
 export * from './placementAlign';
 export * from './placementBlock';
+export * from './placementBlockAlign';
 export * from './blockDoorSnap';
 export * from './unitSnap';
 export * from './ceilingSurface';
@@ -139,6 +141,7 @@ export * from './runs';
 export * from './defaultSpots';
 export * from './newRoomDefaults';
 export * from './compositions';
+export * from './compositionOrient';
 export * from './openingsBelowRaisedFloor';
 export * from './roomStairwell';
 export * from './roomStairView';

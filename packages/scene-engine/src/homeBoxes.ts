@@ -6,12 +6,15 @@ import {
   toCaptureKey,
   type CapturedEdit,
   type CapturedObject,
+  type PlacedItem,
   type SceneDocument,
   type Vec2,
 } from '@keyif/scene-schema';
 import { effectiveCapturedObjects } from './capturedEdits';
+import { itemDims } from './itemDims';
+import type { GeometricSize } from './geometricSize';
 import type { DollhouseRooms } from './homeDollhouse';
-import { distanceToBoundary } from './geometry';
+import { distanceToBoundary, placedItemRotationY } from './geometry';
 import { pointInPolygon } from './polygon';
 
 /**
@@ -165,6 +168,74 @@ export function homeContentsOf(
       h: Math.max(MIN_DIMENSION, round2(h)),
       r: round3(o.rotationY),
       ...(o.colorHex !== undefined && HEX.test(o.colorHex) ? { k: o.colorHex } : {}),
+    });
+  }
+  return { objects: out, skipped };
+}
+
+/** What `homeItemBoxesOf` needs of a catalogue entry: the product's size, and whether it is a door/window product (never a room item). */
+export type HomeItemDims = GeometricSize & { opening?: unknown };
+
+/**
+ * P3-7 S3 (Rev 4 item 6): the boxes of a DESIGN's placed items, in the same wire shape and room frame as the scan's boxes, so one level cap
+ * and one drawing path serve both. Pure.
+ *
+ * - Size: `itemDims(item, dims)`, the editor's own path (`PlacedItemMesh` sizes its mesh with `effectiveProduct`): a configured item uses its
+ *   `config` size, a stretched one its clamped `params` value on the stretched axis and the product size on the others, else the product's
+ *   (measured-bounds) size. An item whose product is not in `dims` counts as `size`.
+ * - `y` is the box BOTTOM for EVERY anchor (FLOOR, WALL, CEILING, SURFACE): the editor renders an item as a group at `position` with its box at
+ *   `[0, height / 2, 0]` (`PlacedItemMesh`), and `ceilingFit` / lighting read `position.y` as the bottom. `position.x/z` is the footprint centre.
+ * - Yaw: `placedItemRotationY` (a WALL item faces into the room from its wall, a run member keeps its derived rotation).
+ * - Skipped: door/window products (`opening`; they belong to a wall opening, not the room), CEILING-anchored items (like the scan's), non-finite
+ *   or non-positive sizes, a footprint under 10 cm on both sides, and the room rules (centre more than 0.5 m outside the floor, bottom above the
+ *   ceiling; the height is clamped to the ceiling).
+ * Colour is left out (the client tones by category); `c` is `unknown` (the catalogue categories are not capture keys).
+ */
+export function homeItemBoxesOf(
+  items: readonly PlacedItem[],
+  dims: ReadonlyMap<string, HomeItemDims>,
+  room: HomeContentsRoom,
+): { objects: HomeContentObject[]; skipped: HomeBoxSkipped } {
+  const skipped = noSkips();
+  const out: HomeContentObject[] = [];
+  for (const item of items) {
+    const size = itemDims(item, dims);
+    if (!size) {
+      skipped.size++;
+      continue;
+    }
+    if (size.opening) {
+      skipped.role++;
+      continue;
+    }
+    if (item.anchor === 'CEILING') {
+      skipped.ceiling++;
+      continue;
+    }
+    const { x, y, z } = item.position;
+    const rotationY = placedItemRotationY(item, room.floorPolygon);
+    if (!finite(size.width, size.depth, size.height, x, y, z, rotationY) || size.width <= 0 || size.depth <= 0 || size.height <= 0) {
+      skipped.size++;
+      continue;
+    }
+    if (size.width < MIN_FOOTPRINT && size.depth < MIN_FOOTPRINT) {
+      skipped.footprint++;
+      continue;
+    }
+    const rule = roomRule(x, y, z, size.height, room);
+    if (rule === 'outside') skipped.outside++;
+    else if (rule === 'aboveCeiling') skipped.aboveCeiling++;
+    if (typeof rule === 'string') continue;
+    out.push({
+      i: item.id,
+      c: 'unknown',
+      x: round2(x),
+      y: round2(y),
+      z: round2(z),
+      w: Math.max(MIN_DIMENSION, round2(size.width)),
+      d: Math.max(MIN_DIMENSION, round2(size.depth)),
+      h: Math.max(MIN_DIMENSION, round2(rule)),
+      r: round3(rotationY),
     });
   }
   return { objects: out, skipped };

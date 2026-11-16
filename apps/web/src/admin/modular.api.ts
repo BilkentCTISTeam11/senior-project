@@ -15,7 +15,7 @@ export interface ModularSystem {
   vendorId: string;
   slug: string;
   name: string;
-  kind: 'SOFA' | 'WARDROBE';
+  kind: 'SOFA' | 'WARDROBE' | 'STORAGE';
   categoryId: string;
   status: ModularStatus;
   currentRev: number | null;
@@ -212,6 +212,8 @@ export interface CreateModularSystemBody {
   name: string;
   slug: string;
   categoryId: string;
+  /** MOD-9a: SOFA when omitted; immutable afterwards. */
+  kind?: 'SOFA' | 'STORAGE';
 }
 
 export interface UpdateModularSystemBody {

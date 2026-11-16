@@ -974,7 +974,7 @@ export interface paths {
         /** Modular systems, newest first, 100 per page */
         get: operations["AdminModularSystemsController_list_v1"];
         put?: never;
-        /** Create a DRAFT system of a vendor under moduler-kanepe (or a descendant) */
+        /** Create a DRAFT system of a vendor under its kind's root category (SOFA: moduler-kanepe, STORAGE: depolama) or a descendant; the kind is immutable */
         post: operations["AdminModularSystemsController_create_v1"];
         delete?: never;
         options?: never;
@@ -3325,6 +3325,85 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/home-designs/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One design set with its member designs (slim: no scenes) */
+        get: operations["HomeDesignsController_get_v1"];
+        put?: never;
+        post?: never;
+        /** Delete a design set and its member designs (soft delete) */
+        delete: operations["HomeDesignsController_remove_v1"];
+        options?: never;
+        head?: never;
+        /** Rename a design set */
+        patch: operations["HomeDesignsController_rename_v1"];
+        trace?: never;
+    };
+    "/api/v1/home-designs/{id}/contents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Furniture boxes of one level: the scan with this set’s member edits applied plus the members’ design items, with an ETag
+         * @description Same wire body as `GET /homes/:id/contents`, but a room’s `capturedEdits` come from THIS set’s member design (a room without a member shows the raw scan, not another design of the room). Also carries the member designs’ placed items as boxes (`c` = `unknown`, `y` the bottom; stretched, configured and run members at their own size; door/window products and ceiling-anchored items are not boxes), sharing the one per-level cap of 400 with the scan boxes. The ETag covers the room and member versions of this set and the newest update of the products its items use (its own recipe version); `If-None-Match` answers 304. Owner only; a foreign set or a level of another home is 404.
+         */
+        get: operations["HomeDesignsController_contents_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/home-designs/{id}/cost": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The cost of the set’s member designs, per room and together
+         * @description Per room: the member design’s own cost summary (exactly what `GET /designs/:id` answers as `cost`). Together: the total (sum of the rooms’ totals), vendors, product lines and finish lines merged over the rooms; configured and run lines (never priced) with their room. `rooms` (optional, comma-separated, at most 100) narrows it to those rooms, each of which must be a live room of the set’s home (else 404); a room without a member is omitted. One catalogue load serves all the members; no validation pass. Owner only.
+         */
+        get: operations["HomeDesignsController_cost_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/home-designs/{id}/members/{roomId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Ensure the room has a design in this set (idempotent)
+         * @description Answers the room’s live member design of the set, creating an empty one when there is none (what "Tasarla" calls before opening `/editor/<designId>`). Adds no quota unit. The room must be a live room of the set’s home, else 404. Two racing calls give one member.
+         */
+        put: operations["HomeDesignsController_ensureMember_v1"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/homes": {
         parameters: {
             query?: never;
@@ -3469,6 +3548,27 @@ export interface paths {
         get: operations["HomesController_contents_v1"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/homes/{id}/designs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The live design sets of a home, oldest first, each with its member designs (slim: no scenes) */
+        get: operations["HomeDesignsController_list_v1"];
+        put?: never;
+        /**
+         * Create a home design set (one quota unit)
+         * @description A set is ONE design right with or without members. `adopt: LATEST` moves each live room’s newest standalone design of this home into the set (they stop being separate units, so it works at a full quota); `NONE` (default) makes an empty set. 403 QUOTA_EXCEEDED over the plan’s design quota, 422 HOME_LIMIT beyond 5 live sets per home.
+         */
+        post: operations["HomeDesignsController_create_v1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7043,6 +7143,16 @@ export interface components {
             /** @example bedroom-small */
             templateKey: string;
         };
+        CreateHomeDesignDto: {
+            /**
+             * @description `LATEST` moves each live room’s newest standalone design of this home into the set (they stop being separate quota units); `NONE` (default) creates an empty set.
+             * @default NONE
+             * @enum {string}
+             */
+            adopt: "LATEST" | "NONE";
+            /** @description The set’s name ("Yaz", "Kış") */
+            name: string;
+        };
         CreateLevelDto: {
             /**
              * Format: date-time
@@ -7057,7 +7167,7 @@ export interface components {
         CreateModularRevisionDto: {
             /** @description The current revision the new one is based on (null for the first); the new revision is (baseRev ?? 0) + 1 (409 when it moved). */
             baseRev: number | null;
-            /** @description Revision payload version 1 (scene-schema ModularSystemRevPayloadSchema): {payloadVersion: 1, modules ≤ 16, finishes ≤ 48 (the first is the default), presets ≤ 16, rules {maxModules 1..8, openEnd WARN|BLOCK}}; at most 32 kB. */
+            /** @description Revision payload version 1 (scene-schema ModularSystemRevPayloadSchema): {payloadVersion: 1, modules ≤ 16, finishes ≤ 48 (the first is the default), presets ≤ 16, rules {maxModules 1..8, openEnd WARN|BLOCK|ALLOW}}; at most 32 kB. MOD-9a: module types must belong to the system kind (SOFA: sofa types; STORAGE: UNIT, CORNER_UNIT), free modules are SOFA-only, and a STORAGE revision whose rules omit openEnd is stored with openEnd ALLOW. */
             payload: {
                 [key: string]: unknown;
             };
@@ -7065,9 +7175,14 @@ export interface components {
         CreateModularSystemDto: {
             /**
              * Format: uuid
-             * @description The `moduler-kanepe` category or one of its descendants.
+             * @description The kind's root category or one of its descendants: `moduler-kanepe` (SOFA), `depolama` (STORAGE).
              */
             categoryId: string;
+            /**
+             * @description MOD-9a: the system kind, SOFA when omitted; immutable afterwards (no update field). It decides the category root and the module types a revision may use.
+             * @enum {string}
+             */
+            kind?: "SOFA" | "STORAGE";
             name: string;
             /** @description Not `revisions` or `by-product`. */
             slug: string;
@@ -7644,6 +7759,11 @@ export interface components {
             /** Format: date-time */
             createdAt: string;
             features: components["schemas"]["DesignFeaturesResponse"];
+            /**
+             * Format: uuid
+             * @description P3-7: the home design set this design is a member of; null for a standalone design.
+             */
+            homeDesignId: string | null;
             /** @description P3-0: home of the room's space. */
             homeId: string | null;
             id: string;
@@ -7689,6 +7809,11 @@ export interface components {
         DesignModularSystemResponse: {
             currentRev: number;
             id: string;
+            /**
+             * @description MOD-9a: the system kind.
+             * @enum {string}
+             */
+            kind: "SOFA" | "WARDROBE" | "STORAGE";
             /** @description The public mapping fields only; publicly visible products only. */
             mapping: components["schemas"]["ModularPublicMappingResponse"][];
             /** @description Revision payloads by revision number: the pinned ones and the current one (non-ACTIVE systems: pinned, up to the published revision). */
@@ -7706,6 +7831,11 @@ export interface components {
         DesignResponse: {
             /** Format: date-time */
             createdAt: string;
+            /**
+             * Format: uuid
+             * @description P3-7: the home design set this design is a member of; null for a standalone design.
+             */
+            homeDesignId: string | null;
             /** @description P3-0: home of the room's space. */
             homeId: string | null;
             id: string;
@@ -8004,6 +8134,89 @@ export interface components {
             role: number;
             /** @description Non-finite or zero size, and objects that failed validation */
             size: number;
+        };
+        HomeDesignCostResponse: {
+            /** @description Configured modules for a quote (no price), each with its roomId */
+            configuredLines: {
+                [key: string]: unknown;
+            }[];
+            currency: string;
+            /** Format: uuid */
+            homeDesignId: string;
+            /** @description Priced item and door/window lines over all rooms */
+            itemCount: number;
+            /** @description Product lines merged by product and variant {productId, name, variantName, vendorId, unitPrice, quantity, subtotal, roomIds} */
+            lines: {
+                [key: string]: unknown;
+            }[];
+            /** @description One entry per member design of the (requested) rooms, by member creation; a room without a member is omitted */
+            rooms: components["schemas"]["HomeDesignRoomCostResponse"][];
+            /** @description Kitchen run quantities for a quote (no price, never in the total), each with its roomId */
+            runLines: {
+                [key: string]: unknown;
+            }[];
+            /** @description Finish lines merged by product, variant and target {target, productId, name, variantName, vendorId, unit, unitPrice, area, quantity, total, roomIds}; wall indexes stay in each room’s own cost */
+            surfaceLines: {
+                [key: string]: unknown;
+            }[];
+            /** @description The sum of the rooms’ own totals (so it equals the sum of each member’s `GET /designs/:id` total) */
+            total: number;
+            unpriced: string[];
+            /** @description Vendors merged over the rooms {vendorId, vendorSlug, companyName, itemCount, subtotal, acceptsInquiries}, largest subtotal first */
+            vendors: {
+                [key: string]: unknown;
+            }[];
+        };
+        HomeDesignMemberResponse: {
+            /**
+             * Format: uuid
+             * @description The member design (open it with /editor/<designId>)
+             */
+            designId: string;
+            itemCount: number;
+            /** Format: uuid */
+            roomId: string;
+            /**
+             * Format: uuid
+             * @description The room’s home space
+             */
+            spaceId: string;
+            thumbnailUrl: string | null;
+            /** Format: date-time */
+            updatedAt: string;
+            /** @description The design’s version (compare-and-set base of a write) */
+            version: number;
+        };
+        HomeDesignResponse: {
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: uuid */
+            homeId: string;
+            /** Format: uuid */
+            id: string;
+            /** @description Live member designs of live rooms, by room creation; rooms without a member are not listed (no scenes in this answer) */
+            members: components["schemas"]["HomeDesignMemberResponse"][];
+            name: string;
+            /**
+             * Format: date-time
+             * @description Moves on a rename only; a member save does not move it
+             */
+            updatedAt: string;
+        };
+        HomeDesignRoomCostResponse: {
+            /** @description The member’s own cost: exactly what `GET /designs/:id` answers as `cost` (vendors carry `acceptsInquiries`) */
+            cost: components["schemas"]["CostResponse"];
+            /**
+             * Format: uuid
+             * @description The member design
+             */
+            designId: string;
+            itemCount: number;
+            /** Format: uuid */
+            roomId: string;
+            /** Format: uuid */
+            spaceId: string;
+            total: number;
         };
         HomeDetailResponse: {
             connections: components["schemas"]["HomeConnectionResponse"][];
@@ -8803,7 +9016,7 @@ export interface components {
             currentRev: number | null;
             id: string;
             /** @enum {string} */
-            kind: "SOFA" | "WARDROBE";
+            kind: "SOFA" | "WARDROBE" | "STORAGE";
             moderatedVersion: number | null;
             name: string;
             /** @description The highest revision made current while ACTIVE; readers outside the admin area see revisions up to it only. */
@@ -8840,18 +9053,24 @@ export interface components {
             variant: components["schemas"]["ModularPublicVariantResponse"] | null;
         };
         ModularPublicProductResponse: {
+            /** @description MOD-9a: catalogue depth, metres. */
+            depth: number;
             glb: string | null;
+            /** @description MOD-9a: catalogue height, metres (the configurator preview box height). */
+            height: number;
             id: string;
             mobileGlb: string | null;
             name: string;
             price: number;
             thumbnail: string | null;
+            /** @description MOD-9a: catalogue width, metres. */
+            width: number;
         };
         ModularPublicSystemResponse: {
             currentRev: number;
             id: string;
             /** @enum {string} */
-            kind: "SOFA" | "WARDROBE";
+            kind: "SOFA" | "WARDROBE" | "STORAGE";
             name: string;
             slug: string;
         };
@@ -8916,7 +9135,7 @@ export interface components {
             currentRevision: components["schemas"]["ModularRevisionResponse"] | null;
             id: string;
             /** @enum {string} */
-            kind: "SOFA" | "WARDROBE";
+            kind: "SOFA" | "WARDROBE" | "STORAGE";
             /** @description Rows of keys a later revision dropped stay listed (ignored by the palette). */
             mapping: components["schemas"]["ModularMappingRowResponse"][];
             moderatedVersion: number | null;
@@ -8949,7 +9168,7 @@ export interface components {
             currentRev: number | null;
             id: string;
             /** @enum {string} */
-            kind: "SOFA" | "WARDROBE";
+            kind: "SOFA" | "WARDROBE" | "STORAGE";
             moderatedVersion: number | null;
             name: string;
             /** @description The highest revision made current while ACTIVE; readers outside the admin area see revisions up to it only. */
@@ -8971,7 +9190,7 @@ export interface components {
             currentRev: number | null;
             id: string;
             /** @enum {string} */
-            kind: "SOFA" | "WARDROBE";
+            kind: "SOFA" | "WARDROBE" | "STORAGE";
             mappingCount: number;
             moderatedVersion: number | null;
             name: string;
@@ -9429,6 +9648,14 @@ export interface components {
             /** @description This card product first, then sort order, at most 6. */
             swatches: components["schemas"]["FamilySwatchResponse"][];
         };
+        ProductCardModularResponse: {
+            /** @description The system single name, shown as is in both locales. */
+            name: string;
+            /** @description Set only on `GET /products` with `collapseSeries=true` while modular systems are enabled; null on every other card. */
+            series: components["schemas"]["ProductModularSeriesResponse"] | null;
+            slug: string;
+            systemId: string;
+        };
         ProductCardResponse: {
             acceptsRecessed: boolean;
             allowedAnchors: components["schemas"]["AnchorType"][];
@@ -9449,7 +9676,7 @@ export interface components {
             /** @enum {string} */
             kind: "OBJECT" | "SURFACE";
             /** @description ACTIVE modular system this product is a module of (MOD-4); null otherwise, and always null while MODULAR_ENABLED is off. */
-            modular: components["schemas"]["ProductModularResponse"] | null;
+            modular: components["schemas"]["ProductCardModularResponse"] | null;
             mountable: boolean;
             name: string;
             price: number;
@@ -9634,6 +9861,24 @@ export interface components {
             slug: string;
             systemId: string;
         };
+        ProductModularSeriesFinishResponse: {
+            /** @description Lowercase #rrggbb, or null for a finish without a colour. */
+            colourHex: string | null;
+            key: string;
+            labelEn: string;
+            labelTr: string;
+        };
+        ProductModularSeriesResponse: {
+            currency: string;
+            /** @description All finishes that build at least one preset (for "+N"). */
+            finishCount: number;
+            /** @description Finishes that build at least one preset, in revision order, at most 6. */
+            finishes: components["schemas"]["ProductModularSeriesFinishResponse"][];
+            /** @description Module keys of the current revision with at least one visible mapped product. */
+            moduleCount: number;
+            /** @description Lowest price of the visible mapped products that match the list filters (a module price, not a sofa price). */
+            priceMin: number;
+        };
         ProductPageResponse: {
             facets: components["schemas"]["ProductFacetsResponse"];
             items: components["schemas"]["ProductCardResponse"][];
@@ -9816,6 +10061,9 @@ export interface components {
             reasonCode?: "DOCUMENTS_MISSING" | "DOCUMENTS_INVALID" | "INFO_MISMATCH" | "LOCATION_UNVERIFIED" | "FRAUD_SUSPECTED" | "CUSTOMER_COMPLAINTS" | "MISLEADING" | "SPAM" | "ABUSIVE" | "PERSONAL_DATA" | "OFF_TOPIC" | "COPYRIGHT" | "QUALITY" | "POLICY_VIOLATION" | "RESOLVED" | "OTHER";
         };
         RenameDto: {
+            name: string;
+        };
+        RenameHomeDesignDto: {
             name: string;
         };
         ReorderBuildingLevelsDto: {
@@ -12801,7 +13049,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
-            /** @description MODULAR_CATEGORY_INVALID; MODULAR_VENDOR_INVALID (no such vendor) */
+            /** @description MODULAR_CATEGORY_INVALID (details.kind, details.root); MODULAR_VENDOR_INVALID (no such vendor) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -13032,7 +13280,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
-            /** @description MODULAR_PAYLOAD_INVALID (details.reasons: schema:<path> and validateModularRevPayload reasons; while ACTIVE or HIDDEN footprint:<module>:<finish> of mapped products); MODULAR_ACTIVE_COVERAGE (details.presets) */
+            /** @description MODULAR_PAYLOAD_INVALID (details.reasons: schema:<path> and validateModularRevPayload reasons, incl. MOD-9a type-kind:<module> and free-kind:<module>; while ACTIVE or HIDDEN footprint:<module>:<finish> of mapped products); MODULAR_ACTIVE_COVERAGE (details.presets) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -16969,6 +17217,212 @@ export interface operations {
             };
         };
     };
+    HomeDesignsController_get_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeDesignResponse"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    HomeDesignsController_remove_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    HomeDesignsController_rename_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RenameHomeDesignDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeDesignResponse"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    HomeDesignsController_contents_v1: {
+        parameters: {
+            query: {
+                /** @description A level of this home */
+                levelId: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeContentsResponse"];
+                };
+            };
+            /** @description Not modified (If-None-Match matches the ETag) */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    HomeDesignsController_cost_v1: {
+        parameters: {
+            query?: {
+                /** @description Comma-separated room ids (uuid, at most 100) to narrow the cost to; each must be a live room of the home (else 404). Absent or empty = every room that has a member. */
+                rooms?: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeDesignCostResponse"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    HomeDesignsController_ensureMember_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                roomId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeDesignMemberResponse"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     HomesController_list_v1: {
         parameters: {
             query?: never;
@@ -17435,6 +17889,94 @@ export interface operations {
                 content?: never;
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    HomeDesignsController_list_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeDesignResponse"][];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    HomeDesignsController_create_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateHomeDesignDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeDesignResponse"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description QUOTA_EXCEEDED */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description HOME_LIMIT: at most 5 live sets per home */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -18077,6 +18619,8 @@ export interface operations {
                 mountable?: boolean;
                 /** @description Products whose effective anchors (category rule + own anchor) include this one */
                 allowsAnchor?: components["schemas"]["AnchorType"];
+                /** @description MOD-8: also collapse the modules of one ACTIVE modular system to one card (with `modular.series`). Ignored while modular systems are disabled. */
+                collapseSeries?: boolean;
                 sort?: "relevance" | "price_asc" | "price_desc" | "newest";
                 page?: number;
                 pageSize?: number;

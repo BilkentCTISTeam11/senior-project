@@ -302,6 +302,8 @@ olup balkonu taranmamış bir odada "Balkonu tara" uyarısı çıkmalı, balkon 
 3. Height above ground: typed by the user, default 0 (recommendation, not asked separately).
 4. Settings live in a "Dış görünüm" card on the home page (recommendation, not asked separately).
 The nullable `homes.exterior` column and its additive migration are approved.
+5. Demo default (asked after the web slices): **the skin stays OFF** (`EXTERIOR_SKIN_DEFAULT = false`, `apps/web/src/rooms/exteriorFlag.ts`). The owner
+   tries it on the web with `?exterior=1`; it is switched on (web and phone) only after he has seen it and the frame rate is measured (§5, P3-gates.md).
 
 ### After S1 (2026-11-15): findings on Evim and the owner's answers
 - Evim's upper outline has a notch, so the default gable was refused and fell back to flat. Owner: **build a gable on notched (L, T) plans by splitting

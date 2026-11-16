@@ -1519,7 +1519,7 @@
       "ASSET_NOT_FAILED": "This job is no longer failed.",
       "ASSET_NOT_RETRYABLE": "The source file of this job is gone; a new upload is needed.",
       "MODULAR_SLUG_TAKEN": "This URL key is used by another system.",
-      "MODULAR_CATEGORY_INVALID": "The category must be Modular sofas or one of its subcategories.",
+      "MODULAR_CATEGORY_INVALID": "The category must be the root of the chosen kind (Modular sofas for a sofa, Storage for a shelf system) or one of its subcategories.",
       "MODULAR_VENDOR_INVALID": "This vendor was not found.",
       "MODULAR_STATUS_INVALID": "The system cannot take this status. Reasons below.",
       "MODULAR_PAYLOAD_INVALID": "The revision is not valid. Reasons below.",
@@ -2511,6 +2511,7 @@
       },
       "rev": "Rev {{rev}}",
       "coveragePresets": "Presets that would break: {{presets}}",
+      "kinds": { "SOFA": "Sofa", "STORAGE": "Shelving / storage", "WARDROBE": "Wardrobe" },
       "moduleTypes": {
         "ARM_LEFT": "Arm left",
         "ARM_RIGHT": "Arm right",
@@ -2519,7 +2520,10 @@
         "CORNER_SOFA_LEFT": "Corner sofa (arm left)",
         "CORNER_SOFA_RIGHT": "Corner sofa (arm right)",
         "CHAISE": "Chaise",
-        "OTTOMAN": "Ottoman"
+        "CONSOLE": "Console / table",
+        "OTTOMAN": "Ottoman",
+        "UNIT": "Unit",
+        "CORNER_UNIT": "Corner unit"
       },
       "sides": {
         "LEFT": "left",
@@ -2555,7 +2559,10 @@
         "slug": "URL key",
         "slugInvalid": "2–80 characters: lowercase letters, digits and hyphens. “revisions” and “by-product” are reserved.",
         "category": "Category",
-        "submit": "Create"
+        "submit": "Create",
+        "kind": "Type",
+        "kindSofa": "Sofa",
+        "kindStorage": "Shelving / storage"
       },
       "general": {
         "title": "General",
@@ -2567,6 +2574,7 @@
         "slug": "URL key",
         "createdAt": "Created",
         "updatedAt": "Updated",
+        "kind": "Type",
         "actions": {
           "publish": "Publish",
           "republish": "Publish again",
@@ -2639,6 +2647,11 @@
         "rules": "Rules",
         "maxModules": "Max modules (1–8)",
         "openEnd": "Open end",
+        "openEndOptions": {
+          "WARN": "Warn",
+          "BLOCK": "Block",
+          "ALLOW": "Allow (armless series)"
+        },
         "history": "Revision history",
         "noRevisions": "No revisions yet.",
         "revisionUnavailable": "This revision could not be read.",
@@ -2703,6 +2716,8 @@
         "connector-face": "Connector “{{b}}” of module {{a}} is more than 5 mm off its face.",
         "connector-mates": "The mating of connector “{{b}}” of module {{a}} is wrong.",
         "free": "{{a}}: only an ottoman is free, and it has no connectors.",
+        "type-kind": "{{a}}: this module type is not allowed in this kind of system.",
+        "free-kind": "{{a}}: free modules exist only in sofa systems.",
         "preset-module": "Preset “{{a}}” uses the unknown module “{{b}}”.",
         "preset-layout": "Preset “{{a}}” cannot be laid out: {{reason}}",
         "preset-overlap": "Modules of preset “{{a}}” overlap.",
@@ -3037,6 +3052,17 @@
     },
     "mountableBadge": "Wall-mount",
     "modularBadge": "Modular",
+    "series": {
+      "label": "Modular series",
+      "modules_one": "{{count}} module",
+      "modules_other": "{{count}} modules",
+      "modulesFrom": "Modules from {{price}}",
+      "colours": "Colours",
+      "configureIn": "Configure {{name}} in {{label}}",
+      "more": "+{{count}}",
+      "moreColours_one": "{{count}} more colour",
+      "moreColours_other": "{{count}} more colours"
+    },
     "modularPart": "This product is part of the <b>{{name}}</b> modular series",
     "configure": "Configure",
     "emptyMountable": "No wall-mountable products for this selection.",
@@ -5088,6 +5114,9 @@
       "announce_other": "{{count}} new issues: {{list}}",
       "openingLabel": "{{type}}, wall {{n}}",
       "designLabel": "Whole design"
+    },
+    "bedding": {
+      "noSize": "No size of this product fits this bed. Pick another bed or product."
     },
     "match": {
       "readyOpenings_one": "Suggestions for doors and windows are ready ({{count}})",
@@ -7591,6 +7620,13 @@
         "pin": "Pin",
         "pinNote": "A pinned room stays where it is in the drift proposal.",
         "none": "No drift to fix was found",
+        "blockButtonTitle": "Aligns the new block as one piece to the rest of the home by moving it as little as possible. The other rooms stay where they are. Nothing is saved until you press Save.",
+        "scopeBlock": "new block",
+        "blockAligned": "The block is already aligned with the rest of the home",
+        "blockNothing": "This block shares no wall or door with the rest of the home",
+        "blockFar": "The shift or turn is too large; move and turn the block closer by hand.",
+        "blockOverlaps": "The new block overlaps a room of the home; separate the block by hand.",
+        "blockGeneric": "No correction was found",
         "computing": "Calculating…",
         "scopeLevel": "this level",
         "scopeHome": "whole home",
@@ -8169,6 +8205,7 @@
       "label": "Home overview",
       "approx": "Approximate, produced from the scan",
       "stairHallNoOpenings": "The stair hall has no door or opening: add one in the room editor",
+      "floorCutFailed": "{{names}}: the floor opening to the level below could not be drawn, so the floor is shown closed",
       "roofSchematic": "The roof is schematic",
       "unplaced_one": "{{count}} room is not placed yet",
       "unplaced_other": "{{count}} rooms are not placed yet",
@@ -8231,10 +8268,20 @@
       "pickerTitle": "Module to add",
       "close": "Close"
     },
+    "free": {
+      "add": "Add ottoman",
+      "addNamed": "Add ottoman: {{name}}",
+      "placement": "Ottoman position",
+      "left": "Left",
+      "front": "Front",
+      "right": "Right",
+      "nudgeHint": "Arrow keys move it by 5 cm"
+    },
     "summary": {
       "total": "Total",
       "modules": "{{count}} modules in total",
       "dimensions": "{{width}} × {{depth}} cm",
+      "dimensionsHeight": "{{width}} × {{depth}} × {{height}} cm",
       "legs": "Legs: {{legs}} cm",
       "unpriced": "{{count}} modules have no price"
     },
@@ -8280,7 +8327,13 @@
       "compose-system": "The shared layout belongs to another system; started from a ready-made layout.",
       "fallback": "That could not be done.",
       "from-unknown": "This product is not part of this system; started from the first layout.",
-      "compose-unavailable": "This layout cannot be carried to a room."
+      "compose-unavailable": "This layout cannot be carried to a room.",
+      "not-free": "This module cannot be placed freely.",
+      "max-free": "The ottoman limit is reached.",
+      "pose": "The ottoman cannot go there.",
+      "free": "An ottoman cannot be joined to the sofa.",
+      "last-module-free": "Keep at least one seat module to keep the ottoman.",
+      "too-far": "The ottoman can be at most 2 m from the sofa."
     }
   },
   "legal": {
@@ -8294,6 +8347,36 @@
       "notFoundTitle": "This version was not found",
       "notFoundBody": "The privacy notice version you asked for does not exist.",
       "currentLink": "Open the current privacy notice"
+    }
+  },
+  "modularStorage": {
+    "configurator": {
+      "loading": "Loading the shelf system…",
+      "finish": {
+        "group": "Colour (whole shelf system)"
+      },
+      "canvas": {
+        "alt": "Shelf system preview. Size: {{dimensions}}. Modules: {{modules}}.",
+        "altNoSize": "Shelf system preview. Modules: {{modules}}."
+      }
+    },
+    "editor": {
+      "modular": {
+        "lastModule": "The last module cannot be removed. Delete the shelf system.",
+        "toolbar": "Shelf system tools",
+        "toolbarHint": "Arrow keys: nudge the shelf system 5 cm. R: turn 15°.",
+        "deleteTitle": "What should be deleted?",
+        "deleteBody": "Remove one module or delete the whole shelf system.",
+        "deleteGroupGuests": "{{count}} item(s) on the shelf system go too.",
+        "removeGroup": "Delete shelf system",
+        "sheetTitle": "Shelf system configurator",
+        "sheetUnavailable": "This shelf system can't be opened right now.",
+        "failed": "The shelf system could not be placed. Try again."
+      }
+    },
+    "placement": {
+      "systemSofa": "{{system}} shelf system",
+      "sofa": "modular shelf system"
     }
   },
   "buildings": {
@@ -8620,6 +8703,93 @@
       "loading": "{{name}}: not drawn because its model has not loaded",
       "interiorDoors": "Light through interior doors was counted as daylight",
       "more": "and {{count}} more"
+    }
+  },
+  "homeDesigns": {
+    "title": "Designs",
+    "intro": "Create a named set to design the rooms of the home together: each room's design lives in the set and you see the cost for a level or the whole home.",
+    "empty": "This home has no home designs yet.",
+    "new": "New home design",
+    "name": "Design name",
+    "namePlaceholder": "e.g. Summer",
+    "adopt": "Take the rooms' latest designs into this set",
+    "adoptHint": "If ticked, each room's newest standalone design moves into the set and stops counting separately. Otherwise the set starts empty.",
+    "create": "Create",
+    "cancel": "Cancel",
+    "limit": "A home can have at most {{max}} home designs. Delete one to add another.",
+    "open": "Open",
+    "openNamed": "Open the design {{name}}",
+    "rename": "Rename",
+    "renameNamed": "Rename the design {{name}}",
+    "save": "Save",
+    "delete": "Delete",
+    "deleteNamed": "Delete the design {{name}}",
+    "confirmTitle": "Delete \"{{name}}\"?",
+    "confirmBody": "All room designs inside the set are deleted too. This cannot be undone.",
+    "confirmDelete": "Yes, delete",
+    "rooms": "Designed in {{count}} rooms",
+    "itemsInRooms": "Designed in {{rooms}} rooms · {{items}} products",
+    "notAvailable": "Home designs are not available on this server yet.",
+    "notFound": "This home design was not found.",
+    "back": "Back to the home",
+    "stageTitle": "The home in this design",
+    "scope": {
+      "title": "Scope",
+      "hint": "The cost is calculated for the scope you choose. Choosing changes nothing.",
+      "wholeHome": "Whole home",
+      "level": "This level: {{name}}",
+      "rooms": "Chosen rooms",
+      "summary": "{{count}} rooms chosen",
+      "none": "No room is chosen.",
+      "select": "Choose {{name}}",
+      "levelGroup": "{{name}}"
+    },
+    "room": {
+      "design": "Design",
+      "designNamed": "Design {{name}}",
+      "noDesign": "No design yet",
+      "hasDesign": "Designed · {{count}} products",
+      "opening": "Opening…"
+    },
+    "cost": {
+      "title": "Cost",
+      "loading": "Calculating the cost…",
+      "empty": "No priced products in the chosen rooms yet.",
+      "noMembers": "The chosen rooms have no design in this set.",
+      "perRoom": "By room",
+      "roomItems": "{{count}} products",
+      "total": "Total",
+      "products": "Products (by vendor)",
+      "quantity": "{{count}} pcs",
+      "inRooms": "Rooms: {{rooms}}",
+      "inquiryOn": "Inquiries accepted",
+      "inquiryOff": "Vendor is not taking inquiries right now",
+      "inquiryNote": "An inquiry to a vendor is sent from each room's own design.",
+      "unpriced": "{{count}} products have no price and are not in the total.",
+      "configured": "Sized modules for a quote (no price)",
+      "runs": "Kitchen worktop and plinths for a quote (no price)",
+      "packNote": "Surface packs are rounded per room; with the same tile in two rooms the total is an upper bound.",
+      "surfaces": "Finishes",
+      "runKind": {
+        "BASE": "Base cabinet run",
+        "WALL": "Wall cabinet run",
+        "OTHER": "Kitchen run"
+      },
+      "csv": "Download CSV",
+      "csvCols": {
+        "section": "Section",
+        "name": "Name",
+        "vendor": "Vendor",
+        "rooms": "Rooms",
+        "quantity": "Quantity",
+        "unitPrice": "Unit price",
+        "total": "Amount"
+      },
+      "retry": "Try again"
+    },
+    "errors": {
+      "QUOTA_EXCEEDED": "Your design quota is full. Upgrade your plan or delete an old design for a new home design.",
+      "HOME_LIMIT": "A home can have at most 5 home designs. Delete one to add another."
     }
   }
 }

@@ -360,10 +360,13 @@ export class HomesService {
       select: { id: true },
     });
     for (const room of missing) await this.ensureHomeNow(userId, room.id);
+    const now = new Date();
     await this.prisma.home.updateMany({
       where: { userId, deletedAt: null, spaces: { none: LIVE_SPACE } },
-      data: { deletedAt: new Date() },
+      data: { deletedAt: now },
     });
+    // P3-7 Rev 4: the sets of the homes it deleted go with them (idempotent: also heals a set whose home was deleted around the API).
+    await this.prisma.homeDesign.updateMany({ where: { userId, deletedAt: null, home: { deletedAt: { not: null } } }, data: { deletedAt: now } });
   }
 
   // ───────────────────────── lock (§5.1) ─────────────────────────
@@ -454,7 +457,12 @@ export class HomesService {
   async afterRoomDeleted(tx: Tx, space: LockedSpace, now: Date): Promise<void> {
     await tx.homeConnection.deleteMany({ where: { OR: [{ spaceAId: space.id }, { spaceBId: space.id }] } });
     const others = await tx.homeSpace.count({ where: { homeId: space.homeId, id: { not: space.id }, ...LIVE_SPACE } });
-    if (others === 0) await tx.home.update({ where: { id: space.homeId }, data: { deletedAt: now } });
+    if (others === 0) {
+      await tx.home.update({ where: { id: space.homeId }, data: { deletedAt: now } });
+      // P3-7 Rev 4: the home's design sets go with it (home row first, then the set rows: the lock order of the set endpoints). Their
+      // members are designs of this room, soft-deleted with it by the caller.
+      await tx.homeDesign.updateMany({ where: { homeId: space.homeId, deletedAt: null }, data: { deletedAt: now } });
+    }
   }
 
   // ───────────────────────── read (§5.4) ─────────────────────────
@@ -573,7 +581,7 @@ export class HomesService {
    * the eleven fields of each captured object the views use (no `generatedModel`, `textureUrl`, `source`), the floor polygon and ceiling
    * height columns; per design only `capturedEdits` and the ids of its items (and only when there is at least one edit).
    */
-  private async readContentsRooms(spaces: readonly ContentsSpaceRow[]): Promise<ContentsRoomInput[]> {
+  async readContentsRooms(spaces: readonly ContentsSpaceRow[]): Promise<ContentsRoomInput[]> {
     if (spaces.length === 0) return [];
     const roomIds = spaces.map((s) => s.roomId);
     const designIds = spaces.flatMap((s) => (s.designId ? [s.designId] : []));
@@ -890,8 +898,12 @@ export class HomesService {
           sessionPose: Prisma.DbNull,
         },
       });
-      await tx.design.updateMany({ where: { roomId: room.id }, data: { homeId: id } });
+      // P3-7 Rev 4: the room leaves its home, so its designs leave the source home's sets (the composite foreign key to the set needs the
+      // set id null before the home id changes).
+      await tx.design.updateMany({ where: { roomId: room.id }, data: { homeId: id, homeDesignId: null } });
       await tx.home.update({ where: { id: source }, data: { deletedAt: now } });
+      // ... and the source home's sets die with the source home (it held this one room, so no live member remains).
+      await tx.homeDesign.updateMany({ where: { homeId: source, deletedAt: null }, data: { deletedAt: now } });
       // Levels left without any space (dead ones included) are removed; the rest stay with the soft-deleted home.
       await tx.homeLevel.deleteMany({ where: { homeId: source, spaces: { none: {} } } });
       return this.get(userId, id, tx);

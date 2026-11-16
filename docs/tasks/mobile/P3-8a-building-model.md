@@ -133,7 +133,7 @@ partial unique index on `building_units (building_id, unit_no) WHERE unit_no IS 
   Storey height is not stored: it is `elevation[i+1] − elevation[i]`. A scanned clear height above the storey height
   minus 0.20 m warns (slab thickness, verify the figure).
 - **Mezzanine and double height**: a building level of kind MEZZANINE may overlap the storey of the level below; a unit
-  whose spaces are taller than its storey marks the level above as void over its footprint (no overlap warning there).
+  whose spaces are taller than its storey marks the level above as void over its footprint, except where the unit has a floor of its own on that level (2026-11-16: a duplex's overlaps over its own upstairs are real) (no overlap warning in the void).
 - **Deletion**: deleting a building is a **hard** delete that cascades to its units and mappings; the homes stay
   untouched. **Account deletion hard-deletes the user's buildings** (`account-deletion.service.ts` anonymises the user
   and soft-deletes rooms but never deletes the user row, so the `User → Building` cascade would not fire; building

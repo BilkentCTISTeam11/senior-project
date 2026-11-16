@@ -667,6 +667,50 @@
     }
   },
   "homes": {
+    "designs": {
+      "title": "Home designs",
+      "none": "No home designs in this home yet. Give it a name and create one.",
+      "loadError": "Could not load the home designs.",
+      "namePlaceholder": "Design name (e.g. Summer)",
+      "adopt": "Take the rooms' latest designs into this set",
+      "create": "New home design",
+      "rename": "Rename",
+      "renameNamed": "Rename {{name}}",
+      "deleteNamed": "Delete {{name}}",
+      "deleteConfirm": "Delete “{{name}}”? All its room designs are deleted too. This cannot be undone.",
+      "design": "Design",
+      "designNamed": "Design {{name}}",
+      "unnamedRoom": "Room",
+      "noDesign": "No design yet",
+      "items_one": "Has a design · {{count}} item",
+      "items_other": "Has a design · {{count}} items",
+      "costShow": "Show cost",
+      "costHide": "Hide cost",
+      "costError": "Could not load the cost.",
+      "total": "Total: {{total}}",
+      "subtotal": "Subtotal",
+      "quantity": "{{count}} pcs",
+      "inRooms": "Rooms: {{rooms}}",
+      "inquiryOn": "Inquiries can be sent",
+      "inquiryOff": "The vendor is not taking inquiries right now",
+      "inquiryNote": "Inquiries are sent to a vendor from each room's own design.",
+      "configured": "Custom-size modules for a quote (no price)",
+      "configuredSize": "{{width}} × {{height}} × {{depth}} cm",
+      "runs": "Kitchen worktop and plinths for a quote (no price)",
+      "runKind": {
+        "BASE": "Base cabinet run",
+        "WALL": "Wall cabinet run",
+        "OTHER": "Kitchen run"
+      },
+      "unpriced_one": "{{count}} item has no price and is not in the total.",
+      "unpriced_other": "{{count}} items have no price and are not in the total.",
+      "error": {
+        "quota": "Your design allowance is used up. Upgrade your plan or delete an old design for a new home design.",
+        "limit": "A home can have at most 5 home designs. Delete one for a new one.",
+        "gone": "This home design or room no longer exists. The list was refreshed.",
+        "generic": "That did not work. Check your connection and try again."
+      }
+    },
     "netArea": "{{area}} m² (net area from scan)",
     "areaTable": {
       "title": "Area table",
@@ -764,6 +808,14 @@
       "banner": "The rooms of the new scan move and turn as one piece; their positions relative to each other do not change. Old rooms stay where they are.",
       "hint": "Drag the block or use the buttons.",
       "markClear": "No overlap with the old rooms.",
+      "align": {
+        "blockName": "New rooms",
+        "alreadyAligned": "The new rooms already sit against the walls.",
+        "noWall": "No shared wall or door with the rooms of the home was found.",
+        "tooFar": "The shift or turn is too large: move and turn the block closer by hand.",
+        "overlaps": "The new rooms overlap a room of the home: separate the block by hand.",
+        "none": "No correction was found."
+      },
       "markCrossings_one": "Overlap with the old rooms in {{count}} room pair.",
       "markCrossings_other": "Overlap with the old rooms in {{count}} room pairs.",
       "markOverlaps_one": "{{count}} room lies inside an old room.",

@@ -18,6 +18,7 @@ import type { BoxSet } from './homeBoxMeshes';
 import { useBoxSet } from './useBoxSet';
 import type { HomeDetail } from './homes.api';
 import { bodyStance, buildBodies, buildBodyBand, buildWallCaps, disposeBodyBand, indexWallLifts, NO_WALL_LIFTS, type BodyStance, type BodyBandVisual, type BodyVisual, type WallCapVisual, type WallLiftIndex } from './cutWalls';
+import { floorCutRoomNames } from './floorCutNote';
 import { sharedWallsOf } from './overviewHome';
 import { lowWallHeight } from './overviewStage';
 import { roomTone, TONE_HEX } from './roomTone';
@@ -1052,6 +1053,9 @@ export default function HomeDollhouse({ home, levelId, selectedSpaceId, onSelect
   if (dollhouse.rooms.length === 0) {
     return <p className="rounded-xl border border-ink-200 bg-ink-50 p-6 text-sm text-ink-500">{t('homes.dollhouse.empty')}</p>;
   }
+  // Review: a floor cut that failed leaves the floor drawn closed where a gallery opening belongs; say which shown rooms (not in the editor's
+  // stair draft, where the stair panel is the focus and the view is a working surface).
+  const floorCutNames = draft ? '' : floorCutRoomNames(dollhouse.floorCutFailures, home.spaces, (s) => s.room.name.trim() || (s.roomType ? t(`roomType.${s.roomType}`) : t(`homes.kind.${s.kind}`)), new Set(shown.map((r) => r.spaceId)));
   return (
     <div className={fill ? 'flex h-full min-h-0 flex-col' : undefined}>
       <div
@@ -1071,6 +1075,7 @@ export default function HomeDollhouse({ home, levelId, selectedSpaceId, onSelect
           </Canvas>
         </WebglBoundary>
       </div>
+      {floorCutNames && <p data-testid="dollhouse-floor-cut-note" className={fill ? 'px-2 pt-2 text-xs text-ink-700' : 'mt-2 text-xs text-ink-700'}>{t('homes.overview.floorCutFailed', { names: floorCutNames })}</p>}
       <div className={fill ? 'flex gap-2 p-2' : 'mt-2 flex gap-2'}>
         <Button size="sm" variant="secondary" aria-label={t('homes.dollhouse.zoomIn')} onClick={() => api.current?.zoom(1 / STEP)}><Plus className="size-4" aria-hidden /></Button>
         <Button size="sm" variant="secondary" aria-label={t('homes.dollhouse.zoomOut')} onClick={() => api.current?.zoom(STEP)}><Minus className="size-4" aria-hidden /></Button>

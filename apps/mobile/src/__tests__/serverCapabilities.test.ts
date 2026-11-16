@@ -1,4 +1,5 @@
-import { CAPABILITIES_REFRESH_MIN_MS, CAPABILITIES_TIMEOUT_MS, fetchServerCapabilities, resetServerCapabilities } from '../api/serverCapabilities';
+import { act, renderHook, waitFor } from '@testing-library/react-native';
+import { CAPABILITIES_REFRESH_MIN_MS, CAPABILITIES_TIMEOUT_MS, fetchServerCapabilities, resetServerCapabilities, useServerCapabilityRead, useServerCapabilityStatus } from '../api/serverCapabilities';
 
 const mockFetch = jest.fn();
 jest.mock('../api/nativeFetch', () => ({ fetchWithoutNativeCacheBuster: (...args: unknown[]) => mockFetch(...args) }));
@@ -75,5 +76,25 @@ describe('serverCapabilities', () => {
         expect(await fetchServerCapabilities()).toEqual(['home-merge@1']);
       } finally { jest.useRealTimers(); }
     });
+  });
+});
+
+describe('useServerCapabilityRead', () => {
+  it('a failed read is "error" (not "absent"), retry asks again and reaches "present"; an answer without the key is "absent"', async () => {
+    mockFetch.mockRejectedValueOnce(new Error('offline'));
+    const hook = await renderHook(() => useServerCapabilityRead('building-massing@1'));
+    await waitFor(() => expect(hook.result.current.status).toBe('error'));
+    reply(async () => ({ capabilities: ['building-massing@1'] }));
+    await act(() => { hook.result.current.retry(); });
+    await waitFor(() => expect(hook.result.current.status).toBe('present'));
+    resetServerCapabilities();
+    reply(async () => ({ capabilities: [] }));
+    const other = await renderHook(() => useServerCapabilityRead('building-massing@1'));
+    await waitFor(() => expect(other.result.current.status).toBe('absent'));
+  });
+  it('the three-state hook still reports a failed read as absent', async () => {
+    mockFetch.mockRejectedValueOnce(new Error('offline'));
+    const hook = await renderHook(() => useServerCapabilityStatus('building-massing@1'));
+    await waitFor(() => expect(hook.result.current).toBe('absent'));
   });
 });

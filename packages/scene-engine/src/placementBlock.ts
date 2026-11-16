@@ -163,6 +163,77 @@ export function blockStartPose(bounds: PlanBounds | null | readonly (PlanBounds 
   return { dx: targetX - (own?.minX ?? 0), dz: targetZ - (own?.minZ ?? 0), yaw: 0 };
 }
 
+/** `blockDeltaFromProposal` accepts a proposal that is one rigid motion of the session poses to within this (1 mm rounding of the phone's drafts, plus the fit). */
+export const BLOCK_DELTA_POSITION_TOLERANCE = 0.0015;
+/** ... and to within this many radians in rotation (the phone rounds rotations to 0.001 as well). */
+export const BLOCK_DELTA_ANGLE_TOLERANCE = 0.001;
+
+/**
+ * P3-5 Rev 3: the block's pose change in a proposal that kept the block rigid (`proposeAlignment` with `rigidGroups`). The phone and
+ * the web store ONE pose per block (`session_pose`), so the per-member draft is turned back into it:
+ *
+ *   newBlock = translateBlock(rotateBlockAbout(block, [block.dx, block.dz], dRotation), dx, dz)
+ *
+ * i.e. the block turns by `dRotation` about its own origin (the session frame's origin in the home frame; NOT the alignment group's
+ * pivot, whose shift is `PlacementAlignGroup.pivotDx / pivotDz`), then moves by (dx, dz). `block` is the new pose itself (yaw in
+ * (-pi, pi]). `proposal` must list every member (the proposal's `draft` does when the block is in the draft, which block mode
+ * always does); a draft that lists none of the members means the block does not move.
+ *
+ * The listed poses may be rounded (the phone rounds drafts to 1 mm): the best rigid motion is fitted (the turn from the member
+ * positions when they are spread over 2 m or more, else from the member angles; the shift by least squares) and accepted when every
+ * member is within `BLOCK_DELTA_POSITION_TOLERANCE` and `BLOCK_DELTA_ANGLE_TOLERANCE` of it. The returned pose therefore reproduces
+ * the proposal within that tolerance. Returns null when the members are only partly listed, when there are none, or when no rigid
+ * motion fits, so a half-applied block never becomes a pose.
+ */
+export interface BlockPoseDelta {
+  block: BlockPose;
+  /** Shift of the block ORIGIN after the turn (m). */
+  dx: number;
+  dz: number;
+  /** Turn of the block about its own origin (rad, in (-pi, pi]). */
+  dRotation: number;
+}
+export function blockDeltaFromProposal(members: readonly Pick<BlockMember, 'id' | 'pose'>[], block: BlockPose, proposal: PlacementDraft): BlockPoseDelta | null {
+  if (members.length === 0) return null;
+  const listed = members.filter((m) => proposal[m.id] !== undefined);
+  if (listed.length === 0) return { block, dx: 0, dz: 0, dRotation: 0 };
+  if (listed.length !== members.length) return null;
+  const n = members.length;
+  for (const m of members) {
+    const q = proposal[m.id]!;
+    if (!finite(q.x) || !finite(q.z) || !finite(q.rotationY) || !finite(m.pose.x) || !finite(m.pose.z) || !finite(m.pose.rotationY)) return null;
+  }
+  // centroids of the session poses and of the proposed poses
+  let sx = 0, sz = 0, px = 0, pz = 0;
+  for (const m of members) {
+    sx += m.pose.x; sz += m.pose.z;
+    px += proposal[m.id]!.x; pz += proposal[m.id]!.z;
+  }
+  sx /= n; sz /= n; px /= n; pz /= n;
+  // the turn: from the positions when the members are spread out (rounding then costs the least angle), else from the angles
+  const sense = Math.sign(rotateY([1, 0], 1)[1]) || 1; // the rotateY sense: which way a positive yaw turns a vector
+  let dot = 0, cross = 0, spread = 0, sinSum = 0, cosSum = 0;
+  for (const m of members) {
+    const ax = m.pose.x - sx, az = m.pose.z - sz;
+    const bx = proposal[m.id]!.x - px, bz = proposal[m.id]!.z - pz;
+    dot += ax * bx + az * bz;
+    cross += ax * bz - az * bx;
+    spread += ax * ax + az * az;
+    const d = proposal[m.id]!.rotationY - m.pose.rotationY;
+    sinSum += Math.sin(d);
+    cosSum += Math.cos(d);
+  }
+  const yaw = placementNormaliseAngle(Math.sqrt(spread / n) >= 2 ? sense * Math.atan2(cross, dot) : Math.atan2(sinSum, cosSum));
+  const [rx, rz] = rotateY([sx, sz], yaw);
+  const next: BlockPose = { dx: px - rx, dz: pz - rz, yaw };
+  for (const m of members) {
+    const want = proposal[m.id]!, got = blockMemberPose(m.pose, next);
+    if (Math.hypot(got.x - want.x, got.z - want.z) > BLOCK_DELTA_POSITION_TOLERANCE) return null;
+    if (Math.abs(placementNormaliseAngle(got.rotationY - want.rotationY)) > BLOCK_DELTA_ANGLE_TOLERANCE) return null;
+  }
+  return { block: next, dx: next.dx - block.dx, dz: next.dz - block.dz, dRotation: placementNormaliseAngle(next.yaw - block.yaw) };
+}
+
 const oneMember = (a: string, b: string, memberIds: ReadonlySet<string>) => memberIds.has(a) !== memberIds.has(b);
 
 /**

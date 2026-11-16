@@ -7,6 +7,7 @@ import {
   compositionBounds,
   compositionIssues,
   findCompositionSpot,
+  MODULAR_WALL_CLEARANCE,
   moveComposition,
   rederiveCompositionY,
   rotateComposition,
@@ -82,7 +83,8 @@ describe('MOD-3b group helpers', () => {
     const withColumn = room({ structures: [column] });
     const snapped = clampComposition(L(), bagley, withColumn);
     expect(snapped.ok).toBe(true);
-    if (snapped.ok) expect(compositionBounds(snapped.comp, bagley)!.rect.maxX).toBeCloseTo(column.x - 0.2, 2);
+    // MOD-7 7a-5: the group stops the wall clearance (5 mm) short of the column face.
+    if (snapped.ok) expect(compositionBounds(snapped.comp, bagley)!.rect.maxX).toBeCloseTo(column.x - 0.2 - MODULAR_WALL_CLEARANCE, 3);
     expect(clampComposition(L(), bagley, room({}, 1, 1))).toEqual({ ok: false, reason: 'outside' });
   });
 
@@ -138,8 +140,12 @@ describe('MOD-3b group helpers', () => {
     expect(clampComposition(near, bagley, r, undefined, { snap: false })).toEqual({ ok: true, comp: near });
     const snapped = clampComposition(near, bagley, r);
     expect(snapped.ok).toBe(true);
-    // Snapped against the wall (the snap leaves its own sub-millimetre gap), not left 5 cm off it.
-    if (snapped.ok) expect(compositionBounds(snapped.comp, bagley)!.rect.minX).toBeLessThan(0.002);
+    // Snapped against the wall (the snap leaves its own sub-millimetre gap), not left 5 cm off it. MOD-7 7a-5: plus the
+    // 5 mm wall clearance.
+    if (snapped.ok) {
+      expect(compositionBounds(snapped.comp, bagley)!.rect.minX).toBeGreaterThanOrEqual(MODULAR_WALL_CLEARANCE - 1e-9);
+      expect(compositionBounds(snapped.comp, bagley)!.rect.minX).toBeLessThan(MODULAR_WALL_CLEARANCE + 0.002);
+    }
     expect(clampComposition(near, bagley, r, undefined, { snap: true })).toEqual(snapped);
   });
 
