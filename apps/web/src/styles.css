@@ -58,15 +58,20 @@
    Solid emerald-600 glass (white on #47664a = 6.3:1), an internal sheen that fades out before the edge (never a rim line), and
    a soft neutral shadow; no gradient, no coloured glow. */
 .ai-launcher {
-  background-color: rgb(71 102 74 / 0.96);
-  background-image: linear-gradient(to bottom, rgb(255 255 255 / 0.14), transparent 60%);
-  -webkit-backdrop-filter: blur(18px) saturate(180%);
-  backdrop-filter: blur(18px) saturate(180%);
-  box-shadow: 0 8px 22px -8px rgb(31 27 22 / 0.32), 0 2px 4px rgb(31 27 22 / 0.1);
+  /* Light liquid glass: the green lets a little of the page through, blurred and saturated; a specular bloom top-left and a
+     faint caustic glow bottom-right sit inside the shape and fade out before the edge, so there is never a rim line. */
+  /* 0.88 keeps white text at ~4.9:1 even over the light page (0.82 measured ~4.4:1). */
+  background-color: rgb(71 102 74 / 0.88);
+  background-image:
+    radial-gradient(120% 90% at 22% -10%, rgb(255 255 255 / 0.22), rgb(255 255 255 / 0.05) 45%, transparent 70%),
+    radial-gradient(70% 80% at 85% 120%, rgb(255 255 255 / 0.12), transparent 65%);
+  -webkit-backdrop-filter: blur(14px) saturate(200%) brightness(1.05);
+  backdrop-filter: blur(14px) saturate(200%) brightness(1.05);
+  box-shadow: 0 10px 28px -10px rgb(31 27 22 / 0.38), 0 2px 6px rgb(31 27 22 / 0.1);
   transition: background-color 200ms ease, box-shadow 200ms ease, transform 150ms ease;
 }
 .ai-launcher:hover {
-  background-color: rgb(58 86 62 / 0.98);
+  background-color: rgb(58 86 62 / 0.88);
   box-shadow: 0 10px 26px -8px rgb(31 27 22 / 0.36), 0 2px 4px rgb(31 27 22 / 0.1);
 }
 .ai-launcher:active { transform: scale(0.97); }
