@@ -10,6 +10,11 @@ vi.mock('../rooms/FloorPlanSvg', () => ({ FloorPlanSvg: () => null }));
 const data = vi.hoisted(() => ({ rooms: [] as unknown[], designs: [] as unknown[] }));
 vi.mock('../auth/auth.api', () => ({ useMe: () => ({ data: { onboardingSeen: true, entitlements: {} } }) }));
 vi.mock('../editor/editor.api', () => ({ fetchProductsBatch: async () => [{ name: 'Chair' }] }));
+// MOD-9d: the public system read behind a hand-off that arrives without navigation state (sign-in redirect, embed, shared link).
+const modularById = vi.hoisted(() => ({ calls: [] as string[], view: null as { system: { name: string; kind: string } } | null }));
+vi.mock('../configurator/modular.api', () => ({
+  fetchModularById: async (id: string) => { modularById.calls.push(id); if (!modularById.view) throw new Error('404'); return modularById.view; },
+}));
 vi.mock('react-i18next', async (importOriginal) => ({ ...await importOriginal<typeof ReactI18next>(), useTranslation: () => ({ t: (key: string, vars?: { name?: string; count?: number; system?: string }) =>
   key === 'placement.choose' ? `Choose where to place ${vars?.name}`
     : key === 'placement.chooseComposition' ? `Choose a room for the ${vars?.name} (${vars?.count} modules)`
@@ -71,6 +76,21 @@ describe('MOD-FIX-01 E: the banner of a configurator hand-off names the sofa', (
 
   it('uses the system name the configurator passes in the navigation state', async () => {
     expect(await banner(`?place=${id}&compose=${compose}`, { composeName: 'Bagley' })).toContain('Choose a room for the Bagley sofa (3 modules)');
+  });
+
+  it('MOD-9d: without navigation state the system the draft names is read: its name and kind fill the banner; a failed read keeps the generic wording', async () => {
+    modularById.calls.length = 0;
+    modularById.view = { system: { name: 'Iris CX', kind: 'STORAGE' } };
+    expect(await banner(`?place=${id}&compose=${compose}`, null)).toContain('Choose a room for the Iris CX shelf system (3 modules)');
+    expect(modularById.calls).toEqual(['0b9a7c1e-6f1d-4a5b-9c2e-3d4f5a6b7c8d']);
+    modularById.view = { system: { name: 'Bagley', kind: 'SOFA' } };
+    expect(await banner(`?place=${id}&compose=${compose}`, null)).toContain('Choose a room for the Bagley sofa (3 modules)');
+    // the configurator's own state needs no read
+    modularById.calls.length = 0;
+    expect(await banner(`?place=${id}&compose=${compose}`, { composeName: 'Bagley' })).toContain('Choose a room for the Bagley sofa (3 modules)');
+    expect(modularById.calls).toEqual([]);
+    modularById.view = null;
+    expect(await banner(`?place=${id}&compose=${compose}`, null)).toContain('Choose a room for the modular sofa (3 modules)');
   });
 
   it('MOD-9c: a storage hand-off names the shelf system; an unknown kind keeps the sofa wording', async () => {
