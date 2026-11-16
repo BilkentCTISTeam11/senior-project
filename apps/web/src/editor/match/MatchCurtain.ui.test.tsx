@@ -10,7 +10,7 @@ import { testI18n } from '../../test-i18n';
 import { useEditorStore } from '../editor.store';
 import { MatchSheet } from '../sheets/MatchSheet';
 import { resetMatchQueueForTests, useMatchStore } from './match.store';
-import { cand, entry, obj, product, proposalOf, scanRoom } from './matchTestKit';
+import { cand, entry, obj, product, proposalOf, scanRoom, scene as emptySceneOf } from './matchTestKit';
 
 /** M9-7b S1c (owner Q1 (c)): "Arkasında pencere ya da balkon kapısı var mı?" in the review sheet. */
 const mocks = vi.hoisted(() => ({ patch: vi.fn(), fetchProducts: vi.fn() }));
@@ -141,6 +141,26 @@ describe('the curtain question row', () => {
     boot();
     act(() => { void import('./matchActions').then((m) => m.answerQuestion({ ...rowOfModel(), entry: question } as never, 'maybe')); });
     expect(decisions()).toEqual([]);
+  });
+
+  it('LV-8f-4: with designed wall openings available, "yes: window" offers the curtain and placing it adds the window, rail and curtain in one commit (no "needs a window" text)', () => {
+    state().load({ designId: 'd', roomId: 'room', name: 't', version: 1, room: scanRoom([k1, k2], { walls: ['a', 'b', 'c', 'd'].map((id) => ({ id })) }), scene: emptySceneOf(), products: [curtain] });
+    useEditorStore.setState({ placementLimit: null, sheet: 'match', cameraMode: 'ORBIT', designWallOpeningsEnabled: true });
+    useMatchStore.getState().reset('room', 'd');
+    useMatchStore.setState({ proposal: proposalOf([question, follower]), runId: 'r1', status: 'READY', stale: false, disabled: false });
+    act(() => root.render(<QueryClientProvider client={new QueryClient()}><I18nextProvider i18n={i18n}><MatchSheet onClose={() => state().openSheet(null)} /></I18nextProvider></QueryClientProvider>));
+    click(rowOf('k1')!.querySelector('[data-answer="window"]'));
+    const row = rowOf('k1')!;
+    expect(row.querySelector('[data-testid="match-curtain-needs"]')).toBeNull();
+    expect(qa('[data-testid="match-candidate"]', row)).toHaveLength(1);
+    click(qa('[data-testid="match-candidate"] button', row)[0]);
+    expect(state().scene!.designZones).toHaveLength(1);
+    expect(state().scene!.curtainRails).toHaveLength(1);
+    expect(state().scene!.items).toHaveLength(1);
+    click(byText(rowOf('k1')!, 'Kutuya dön'));
+    expect(state().scene!.designZones ?? []).toHaveLength(0);
+    expect(state().scene!.items).toHaveLength(0);
+    expect(rowOf('k1')!.getAttribute('data-row-state')).toBe('open');
   });
 
   it('English copy', async () => {

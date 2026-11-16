@@ -65,11 +65,11 @@ const productJson = (id: string, name: string, port: string, extra: Record<strin
 });
 const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url');
 
-async function mockApi(page: Page, port: string, productExtra: Record<string, unknown> = {}, override: { room?: unknown; proposal?: unknown } = {}) {
+async function mockApi(page: Page, port: string, productExtra: Record<string, unknown> = {}, override: { room?: unknown; proposal?: unknown; features?: Record<string, boolean> } = {}) {
   const calls = { patch: [] as unknown[], put: 0 };
   const scene = JSON.parse(JSON.stringify(emptyScene(ROOM_ID)));
   const design = { id: DESIGN_ID, roomId: ROOM_ID, name: 'Tasarım', version: 1, itemCount: 0, thumbnailUrl: null, scene };
-  const evaluation = { validation: { ok: true, issues: [] }, cost: { surfaceLines: [], currency: 'TRY', lines: [], configuredLines: [], runLines: [], vendors: [], total: 0, itemCount: 0 }, features: {} };
+  const evaluation = { validation: { ok: true, issues: [] }, cost: { surfaceLines: [], currency: 'TRY', lines: [], configuredLines: [], runLines: [], vendors: [], total: 0, itemCount: 0 }, features: override.features ?? {} };
   const line = { used: 0, limit: null };
   await page.addInitScript(
     ([key, value]) => localStorage.setItem(key!, value!),
@@ -405,4 +405,34 @@ test('a curtain bound to a window is placed with its rail (a real perde, no rail
   await expect(row).toHaveAttribute('data-row-state', 'reviewed');
   await row.getByRole('button', { name: /Kutuya dön/ }).click();
   await expect(row).toHaveAttribute('data-row-state', 'open');
+});
+
+/** LV-8f-4 + M9 (owner decision 2026-11-16): "Evet, pencere" adds a window to THIS design with the curtain; "Kutuya dön" takes window, rail and curtain away. The feature bit is mocked on (the capability is declared by default). */
+const wallsRoom = { ...curtainRoom, walls: ['a', 'b', 'c', 'd'].map((id) => ({ id })), capturedObjects: [curtainBox('k1', 3, 0.9), curtainBox('k2', 2.4, 0.4)] };
+const wallsQuestion = {
+  ...proposal,
+  entries: [
+    entry('k1', { groupId: 'g', kind: 'question', tier: 'KEEP', approximate: true, reasonCode: 'CURTAIN_BEHIND', reasonTr: 'Bu perdenin arkasında pencere ya da balkon kapısı var mı?', question: { key: 'curtain-behind', options: ['window', 'balcony-door', 'none'] }, place: { x: 3, z: 0.075, width: 1.9, members: ['k1', 'k2'] } }),
+    entry('k2', { groupId: 'g', mergedInto: 'k1', kind: 'question', tier: 'KEEP', approximate: true, reasonCode: 'CURTAIN_BEHIND', reasonTr: 'x', question: { key: 'curtain-behind', options: ['window', 'balcony-door', 'none'] } }),
+  ],
+};
+test('curtain question "Evet, pencere": the curtain brings its window and rail, and "Kutuya dön" removes all three', async ({ page, baseURL }) => {
+  const port = new URL(baseURL!).port;
+  await mockApi(page, port, PERDE, { room: wallsRoom, proposal: wallsQuestion, features: { designWallOpenings: true } });
+  await page.goto(`/editor/${DESIGN_ID}`);
+  await expect(page.getByTestId('editor')).toBeVisible();
+  await openReview(page, 'click');
+  const row = page.locator('[data-testid="match-row"][data-captured-id="k1"]');
+  await row.locator('[data-answer="window"]').click();
+  await expect(row).toHaveAttribute('data-row-state', 'answered');
+  await expect(row.getByTestId('match-curtain-needs')).toHaveCount(0);
+  await row.getByTestId('match-candidate').getByRole('button', { name: /Yerleştir/ }).click();
+  await expect(row).not.toContainText('Yerleştirilemedi');
+  await expect(row).toHaveAttribute('data-row-state', 'reviewed');
+  const placed = await storeRead(page, (s) => { const sc = (s as { scene: { items: unknown[]; designZones?: unknown[]; curtainRails?: unknown[] } }).scene; return [sc.items.length, sc.designZones?.length ?? 0, sc.curtainRails?.length ?? 0]; });
+  expect(placed).toEqual([1, 1, 1]);
+  await row.getByRole('button', { name: /Kutuya dön/ }).click();
+  await expect(row).toHaveAttribute('data-row-state', 'open');
+  const gone = await storeRead(page, (s) => { const sc = (s as { scene: { items: unknown[]; designZones?: unknown[]; curtainRails?: unknown[] } }).scene; return [sc.items.length, sc.designZones?.length ?? 0, sc.curtainRails?.length ?? 0]; });
+  expect(gone).toEqual([0, 0, 0]);
 });

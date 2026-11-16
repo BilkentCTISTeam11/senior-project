@@ -8,9 +8,10 @@ import { cn } from '../../lib/cn';
 import type { RoomView } from '../../rooms/rooms.api';
 import { capturedLabel } from '../capturedEdits';
 import { useEditorStore } from '../editor.store';
-import { acceptRows, answerQuestion, boxBack, ensureCandidateProducts, keepBox, placeAll, placeRow, previewRevertAll, reopenCatalogue, reopenKept, reopenQuestion, revertAll, showRow, undoRevertAll, type RowNotes } from '../match/matchActions';
+import { acceptRows, answerQuestion, boxBack, ensureCandidateProducts, keepBox, placeAll, placeRow, previewRevertAll, reopenCatalogue, reopenKept, reopenQuestion, revertAll, showRow, skipReasonText, undoRevertAll, type RowNotes } from '../match/matchActions';
 import { reasonText } from '../match/matchCopy';
 import { useMatchStore } from '../match/match.store';
+import { designWallOpeningsAvailable } from '../designWallOpenings/designWallOpeningActions';
 import { applyFrontVeto, CURTAIN_YES, entryAxisMask, facingQuestionItemIds, isCurtainQuestion, type MatchRow } from '../match/matchPlan';
 import { applyOpeningStyles, ensureOpeningProducts } from '../match/openingActions';
 import { bulkStyleRows, openOpeningRows } from '../match/openingRows';
@@ -140,7 +141,11 @@ export function MatchSheet({ onClose }: { onClose: () => void }) {
   }, [confirming]);
 
   // The sheet's count is the banner's: what is still open (`useMatchModel`), then what awaits an OK.
-  const choices = rows.filter((r) => r.state === 'open' && r.kind === 'choose' && r.entry.candidates.some((c) => products[c.productId]));
+  // LV-8f-4: a curtain question answered "Evet" is a choice too while this design may get its own window / balcony door.
+  const openingsEnabled = useEditorStore((s) => s.designWallOpeningsEnabled);
+  const designOpenings = designWallOpeningsAvailable(openingsEnabled);
+  const answers = useMatchStore((s) => s.design?.entries);
+  const choices = rows.filter((r) => r.entry.candidates.some((c) => products[c.productId]) && ((r.state === 'open' && r.kind === 'choose') || (designOpenings && r.state === 'answered' && isCurtainQuestion(r.entry) && CURTAIN_YES.includes(answers?.[r.entry.capturedId]?.answer ?? ''))));
   const unreviewed = rows.filter((r) => r.state === 'placed');
   const removable = previewRevertAll();
   /** Placing is off while the proposal is stale; taking items back to their boxes never is. */
@@ -187,7 +192,7 @@ export function MatchSheet({ onClose }: { onClose: () => void }) {
     const skippedRows = choices.filter((r) => n[r.key]);
     if (skippedRows.length === 0) return say(t('editor.match.placedOnly', { placed }), placed > 0 ? 1 : 0);
     // Every skipped item is named with the reason that blocked it (the rows carry the same reason).
-    const shown = skippedRows.slice(0, 3).map((r) => `${label(r)}: ${t(`editor.match.reason.${n[r.key]}`)}`);
+    const shown = skippedRows.slice(0, 3).map((r) => `${label(r)}: ${skipReasonText(t, n[r.key]!)}`);
     const more = skippedRows.length - shown.length;
     say(t('editor.match.placedSkipped', { placed, skipped: skippedRows.length, list: shown.join('; ') + (more > 0 ? t('editor.match.andMore', { count: more }) : '') }), placed > 0 ? 1 : 0);
   };
@@ -321,8 +326,10 @@ function MatchRowView({ row, focused, compact, onFocusRow, label, note, readOnly
   // S1c: a curtain question never offers a curtain while it is open or answered. After a "yes" the editor still cannot hang a curtain here: a rail belongs to a window or a
   // door and the room has none on this wall (adding one to the design is not supported yet, see the spec), so the row says what is needed instead of a dead-end placement.
   const curtainAsk = isCurtainQuestion(entry);
-  const curtainOpen = curtainAsk && row.state !== 'placed' && row.state !== 'reviewed';
   const curtainYes = curtainAsk && row.state === 'answered' && answer !== undefined && CURTAIN_YES.includes(answer);
+  // LV-8f-4: when this design may get its own window / balcony door, a "yes" offers the curtain (the apply adds the opening, rail and curtain in one commit).
+  const designOpenings = designWallOpeningsAvailable(useEditorStore((s) => s.designWallOpeningsEnabled));
+  const curtainOpen = curtainAsk && row.state !== 'placed' && row.state !== 'reviewed' && !(curtainYes && designOpenings);
   const candidates = choosing && !curtainOpen ? entry.candidates.filter((c) => products[c.productId]) : [];
   // M9-7a: the size a row shows is the product as it will be PLACED (a fronted product the matcher scored sideways is placed direct), so the delta and
   // "Sığmayabilir" are recomputed for that orientation. A front-less or direct candidate keeps the matcher's numbers.
@@ -372,7 +379,7 @@ function MatchRowView({ row, focused, compact, onFocusRow, label, note, readOnly
   if (row.state === 'answered' && answer) chips.push(t('editor.match.answered', { answer: optionText(answer) }));
   if (row.kind === 'generic' && row.state === 'open') chips.push(t('editor.match.chip.generic'));
   if ((row.kind === 'keep' && row.state === 'open') || row.state === 'kept') chips.push(t('editor.match.chip.keep'));
-  if (note) chips.push(t('editor.match.chip.failed', { reason: t(`editor.match.reason.${note}`) }));
+  if (note) chips.push(t('editor.match.chip.failed', { reason: skipReasonText(t, note) }));
   const options = entry.conflict?.alternatives ?? entry.question?.options ?? [];
   const asking = row.kind === 'question' && row.state === 'open';
   const cm = (n: number) => Math.round(n * 100);
@@ -434,7 +441,7 @@ function MatchRowView({ row, focused, compact, onFocusRow, label, note, readOnly
         </div>
       )}
 
-      {curtainYes && <p data-testid="match-curtain-needs" className="mt-2 text-sm text-ink-700">{t(answer === 'balcony-door' ? 'editor.match.curtainNeedsDoor' : 'editor.match.curtainNeedsWindow')}</p>}
+      {curtainYes && !designOpenings && <p data-testid="match-curtain-needs" className="mt-2 text-sm text-ink-700">{t(answer === 'balcony-door' ? 'editor.match.curtainNeedsDoor' : 'editor.match.curtainNeedsWindow')}</p>}
 
       {facing.length > 0 && (
         <div className="mt-2 flex flex-wrap items-center gap-2" data-testid="match-facing">

@@ -1,4 +1,8 @@
+import type { TFunction } from 'i18next';
+import { designWallOpeningZones } from '@keyif/scene-engine';
 import { matchCategoryForCaptureKey, toCaptureKey } from '@keyif/scene-schema';
+import { designWallOpeningRefusalText, designWallOpeningsAvailable } from '../designWallOpenings/designWallOpeningActions';
+import { sharedWallIdsOf } from '../designWallOpenings/sharedWallIds';
 import { withCapturedEdit } from '../capturedEdits';
 import { fetchProductsBatch } from '../editor.api';
 import { guestsOf } from '../guests';
@@ -6,7 +10,8 @@ import { useEditorStore } from '../editor.store';
 import type { SceneDocument } from '@keyif/scene-schema';
 import type { DecisionPatch } from './match.api';
 import { useMatchStore } from './match.store';
-import { isCurtainQuestion, choosePicks, planMatchRevert, rowPicks, type MatchApplyPlan, type MatchRow, type MatchSkipReason } from './matchPlan';
+import { CURTAIN_YES, isCurtainQuestion, choosePicks, planMatchRevert, rowPicks, type MatchApplyContext, type MatchApplyPlan, type MatchPick, type MatchRow, type MatchSkipReason } from './matchPlan';
+import type { CurtainOpeningKind } from './matchCurtain';
 
 /**
  * M9-4 P1c: what a tap in the review sheet does (spec 3.4, 5.2, 5.3). Each action is one scene commit at most, and records its review
@@ -40,13 +45,39 @@ const notesOf = (plan: MatchApplyPlan, rows: readonly MatchRow[]): RowNotes => {
   return out;
 };
 
+/** The text of a skip reason: a `opening:<code>` (a window or balcony door could not be added for the curtain) says why through the designed-opening refusal text. */
+export const skipReasonText = (t: TFunction, reason: string): string =>
+  reason.startsWith('opening:') ? designWallOpeningRefusalText(t, { code: reason.slice('opening:'.length) } as Parameters<typeof designWallOpeningRefusalText>[1]) : t(`editor.match.reason.${reason}`);
+
+/**
+ * LV-8f-4: the answers that let a picked curtain add its window / balcony door to THIS design. Only while designed wall openings are available (else the row keeps its honest
+ * "add a window first" text and nothing is offered). The answer is the stored "Evet" of the curtain question; a row that was accepted since (the decision no longer
+ * holds the answer) keeps the kind of the opening its item created, so a swap ("Seç") adds the opening again after the old one went with the old item.
+ */
+function curtainOpeningsFor(picks: readonly MatchPick[], swappedIds: readonly string[] = []): { curtainOpenings?: MatchApplyContext['curtainOpenings'] } {
+  if (!designWallOpeningsAvailable()) return {};
+  const { scene, room, roomId } = editor();
+  const answers = new Map<string, CurtainOpeningKind>();
+  for (const { entry } of picks) {
+    if (!isCurtainQuestion(entry)) continue;
+    const stored = ui().design?.entries[entry.capturedId]?.answer;
+    const owned = scene ? designWallOpeningZones(scene).find((z) => z.createdByItemId !== undefined && swappedIds.includes(z.createdByItemId)) : undefined;
+    const kind = stored && CURTAIN_YES.includes(stored) ? stored : owned ? (owned.type === 'DOOR' ? 'balcony-door' : 'window') : undefined;
+    if (kind === 'window' || kind === 'balcony-door') answers.set(entry.capturedId, kind);
+  }
+  if (answers.size === 0) return {};
+  const sharedWallIds = room ? sharedWallIdsOf(roomId, room) : undefined;
+  return { curtainOpenings: { answers, ...(sharedWallIds ? { sharedWallIds } : {}) } };
+}
+
 /** A row tap: places (or swaps to) one candidate for every member of the row. The decision is written only for what was placed. */
 export function placeRow(row: MatchRow, productId: string): RowNotes {
   const swapped = matchItemIdsOf(row);
   // Never swap an item out from under the products the user put on it.
   const scene = editor().scene;
   if (scene && swapped.some((id) => guestsOf(scene, id).length > 0)) return { [row.key]: 'guests' };
-  const plan = editor().applyMatchPicks(rowPicks(row, productId), { allowEdited: true, removeItemIds: swapped });
+  const picks = rowPicks(row, productId);
+  const plan = editor().applyMatchPicks(picks, { allowEdited: true, removeItemIds: swapped, ...curtainOpeningsFor(picks, swapped) });
   if (!plan) return {};
   if (plan.placed.length > 0) {
     ui().decide(plan.placed.map((p) => ({ capturedId: p.capturedId, state: swapped.length > 0 ? ('swapped' as const) : ('accepted' as const), ...(swapped.length > 0 ? { productId } : {}) })));
@@ -66,7 +97,9 @@ const staleReviewed = (capturedId: string): boolean => {
  */
 export function placeAll(rows: readonly MatchRow[]): RowNotes {
   const products = editor().products;
-  const plan = editor().applyMatchPicks(choosePicks(rows, (id) => !!products[id]));
+  const withOpenings = designWallOpeningsAvailable();
+  const picks = choosePicks(rows, (id) => !!products[id], withOpenings ? (id) => ui().design?.entries[id]?.answer : undefined);
+  const plan = editor().applyMatchPicks(picks, curtainOpeningsFor(picks));
   if (!plan) return {};
   const stale = plan.placed.filter((p) => staleReviewed(p.capturedId));
   if (stale.length > 0) ui().decide(stale.map((p) => ({ capturedId: p.capturedId, state: 'reverted' as const })));

@@ -1,5 +1,6 @@
 import type { CurtainRail, PlacedItem, RoomDocument, SceneDocument } from '@keyif/scene-schema';
 import {
+  addDesignWallOpening,
   curtainOnRail,
   geometricSize,
   isCurtain,
@@ -58,4 +59,47 @@ export function hangMatchedCurtain(
     curtainRails: rails,
     items: scene.items.map((i) => (i.id === item.id ? { ...i, position: { x: hung.x, y: hung.y, z: hung.z } } : i)),
   };
+}
+
+/** The answer of the S1c curtain question that adds an opening to THIS design (owner decision 2026-11-16): a window or a balcony door (a glazed door). */
+export type CurtainOpeningKind = 'window' | 'balcony-door';
+
+export type CurtainOpeningResult = { ok: true; scene: SceneDocument } | { ok: false; code: string };
+
+/**
+ * LV-8f-4 + M9 (the curtain question answered "Evet"): adds a window (or a glazed balcony door) of the curtain span's width to THIS design only, then hangs the curtain on the
+ * rail over it, all as one pure scene change the caller commits once. `room` is the RAW room (never an effective one); `scene` already holds `item`. The opening carries
+ * `createdByItemId: item.id`, so `withoutItems` (a swap, a revert, the delete key) takes it away with the item unless a user rail still lies over it.
+ *
+ * Refused (`ok: false`, nothing written, no window without its curtain): the opening cannot be added (the layer's code, e.g. `WALL_SHARED`, `WALL_IDS_MISSING`), or
+ * the curtain cannot hang on the opening that was made (`RAIL_REFUSED`).
+ */
+export function hangMatchedCurtainOnNewOpening(
+  room: RoomDocument,
+  scene: SceneDocument,
+  item: PlacedItem,
+  product: EditorProduct,
+  newId: () => string,
+  opening: { kind: CurtainOpeningKind; width: number; sharedWallIds?: ReadonlySet<string> },
+): CurtainOpeningResult {
+  if (item.anchor !== 'WALL' || item.wallIndex === undefined) return { ok: false, code: 'RAIL_REFUSED' };
+  const wall = wallsOf(room.floorPolygon)[item.wallIndex];
+  if (!wall) return { ok: false, code: 'RAIL_REFUSED' };
+  const along = (item.position.x - wall.start[0]) * wall.dir[0] + (item.position.z - wall.start[1]) * wall.dir[1];
+  const added = addDesignWallOpening(
+    room,
+    scene,
+    {
+      wallIndex: item.wallIndex,
+      along,
+      width: opening.width,
+      type: opening.kind === 'balcony-door' ? 'DOOR' : 'WINDOW',
+      ...(opening.kind === 'balcony-door' ? { style: 'GLAZED' as const } : {}),
+      createdByItemId: item.id,
+    },
+    opening.sharedWallIds ? { sharedWallIds: opening.sharedWallIds } : {},
+  );
+  if (!added.ok) return { ok: false, code: added.issue.code };
+  const hung = hangMatchedCurtain(added.room, added.scene, item, product, newId);
+  return hung ? { ok: true, scene: hung } : { ok: false, code: 'RAIL_REFUSED' };
 }

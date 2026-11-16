@@ -3762,6 +3762,7 @@
         "WALL_IDS_MISSING": "Bu eski taramada duvarlar numaralanmamış; bu duvara tasarıma özel pencere eklenemiyor.",
         "WALL_NOT_FOUND": "Bu duvar bulunamadı; oda değişmiş olabilir.",
         "WALL_SHARED": "Bu duvar yan odayla ortak; ortak duvara tasarıma özel pencere eklenemez.",
+        "RAIL_REFUSED": "Perde bu pencerenin üstüne asılamıyor (üstüne başka bir ray ya da kapı var); bu yüzden pencere eklenmedi.",
         "DESIGN_ZONE_OUTSIDE_ROOM": "Pencere duvarın dışına taşıyor.",
         "DESIGN_ZONE_GEOMETRY": "Pencerenin ölçüsü ya da yüksekliği geçersiz (tavana sığmıyor olabilir).",
         "DESIGN_ZONE_ORPHAN": "Pencerenin duvarı artık yok.",

@@ -3763,6 +3763,7 @@
         "WALL_IDS_MISSING": "The walls of this older scan are not numbered, so a design-only window cannot be added to this wall.",
         "WALL_NOT_FOUND": "This wall was not found; the room may have changed.",
         "WALL_SHARED": "This wall is shared with the neighbouring room; a design-only window cannot be added to it.",
+        "RAIL_REFUSED": "The curtain cannot hang over this window (another rail or a door is in the way), so no window was added.",
         "DESIGN_ZONE_OUTSIDE_ROOM": "The window runs past the end of the wall.",
         "DESIGN_ZONE_GEOMETRY": "The window's size or height is not valid (it may not fit under the ceiling).",
         "DESIGN_ZONE_ORPHAN": "The window's wall no longer exists.",

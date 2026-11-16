@@ -149,6 +149,7 @@ import {
   wallMountPoint,
   wallMountRefusal,
   wallsOf,
+  removeDesignWallOpeningsCreatedBy,
   type WallSegment,
   reprojectWallItems,
   repairDetachedWallItems,
@@ -185,7 +186,7 @@ import {
 } from '@keyif/scene-engine';
 import { type AiMergeContext, type AiProposal, type AiSelection } from './ai/ai.types';
 import { mergeAiProposal, AiMergeError, newBlockIssues } from './ai/mergeProposal';
-import { keepTurns, planMatchApply, planMatchRevert, type MatchApplyPlan, type MatchPick, type MatchRevertPlan } from './match/matchPlan';
+import { keepTurns, planMatchApply, planMatchRevert, type MatchApplyContext, type MatchApplyPlan, type MatchPick, type MatchRevertPlan } from './match/matchPlan';
 import type { MatchDesignDecisions, MatchProposal } from './match/matchTypes';
 import { joineryPlacementInput } from './designWalls/placementObstacles';
 import { buildPlacedItem } from './buildPlacedItem';
@@ -671,9 +672,9 @@ export interface EditorState {
    * height from `resolveFloorPlacement`, a pick that cannot be placed is skipped with its reason). `removeItemIds` are the matcher items a swap
    * replaces (removed in the same commit). The products must already be in the store (`addProducts`). Null: nothing could change (read-only, no room).
    */
-  applyMatchPicks: (picks: readonly MatchPick[], options?: { allowEdited?: boolean; removeItemIds?: readonly string[] }) => MatchApplyPlan | null;
+  applyMatchPicks: (picks: readonly MatchPick[], options?: { allowEdited?: boolean; removeItemIds?: readonly string[]; curtainOpenings?: MatchApplyContext['curtainOpenings'] }) => MatchApplyPlan | null;
   /** M9-4 P1c: what `applyMatchPicks` would do on the current scene (nothing is committed). */
-  previewMatchPicks: (picks: readonly MatchPick[], options?: { allowEdited?: boolean }) => MatchApplyPlan | null;
+  previewMatchPicks: (picks: readonly MatchPick[], options?: { allowEdited?: boolean; curtainOpenings?: MatchApplyContext['curtainOpenings'] }) => MatchApplyPlan | null;
   /** M9-4 P1c: turns matcher items into the user's own (MANUAL) placements in one commit: what the editor does when the server refuses their origin, so the save can go through the normal quota check. */
   demoteMatchItems: (ids: readonly string[]) => void;
   /** M9-4 P1c: removes matcher items (`planMatchRevert`) in ONE commit; the boxes come back. */
@@ -1613,7 +1614,7 @@ function modularBaselineFor(
 }
 
 /** The match plan of `picks` over `base` for the editor's room, products and plan limit; validation is judged against the editor's baselines. */
-function matchPlanFor(state: EditorState, base: SceneDocument, picks: readonly MatchPick[], options: { allowEdited?: boolean; keepTurn?: ReadonlyMap<string, number> }): MatchApplyPlan {
+function matchPlanFor(state: EditorState, base: SceneDocument, picks: readonly MatchPick[], options: { allowEdited?: boolean; keepTurn?: ReadonlyMap<string, number>; curtainOpenings?: MatchApplyContext['curtainOpenings'] }): MatchApplyPlan {
   const { room, products } = state;
   const verdicts = new WeakMap<SceneDocument, ValidationResult>();
   const check = (candidate: SceneDocument) => {
@@ -1625,7 +1626,7 @@ function matchPlanFor(state: EditorState, base: SceneDocument, picks: readonly M
     return v;
   };
   return planMatchApply(
-    { room: room!, scene: base, products, newId, allowEdited: options.allowEdited === true, ...(options.keepTurn?.size ? { keepTurn: options.keepTurn } : {}), blocksNew: (before, after) => newBlockIssues(check(before), check(after)).length > 0 },
+    { room: room!, scene: base, products, newId, allowEdited: options.allowEdited === true, ...(options.keepTurn?.size ? { keepTurn: options.keepTurn } : {}), ...(options.curtainOpenings ? { curtainOpenings: options.curtainOpenings } : {}), blocksNew: (before, after) => newBlockIssues(check(before), check(after)).length > 0 },
     picks,
   );
 }
@@ -2464,7 +2465,7 @@ export function withoutItems(scene: SceneDocument, removed: ReadonlySet<string>,
     if (rails.length) next = { ...next, curtainRails: rails };
     else { const { curtainRails: _gone, ...rest } = next; next = rest; }
   }
-  return {
+  const pruned: SceneDocument = {
     ...next,
     items,
     lighting: {
@@ -2476,6 +2477,8 @@ export function withoutItems(scene: SceneDocument, removed: ReadonlySet<string>,
       ...pruneDefaultSpotIds(scene.lighting, removed),
     },
   };
+  // LV-8f-4: a window / balcony door the removed item's MATCH placement added to this design goes with it, AFTER the rail prune above (a user rail or an item still bound to it keeps it).
+  return removeDesignWallOpeningsCreatedBy(room, pruned, removed);
 }
 
 /** `scene` with the group record and the `compositionId` of its members gone (the members stay as loose items). */
